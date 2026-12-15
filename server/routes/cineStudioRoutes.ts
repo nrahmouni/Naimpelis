@@ -1,4 +1,7 @@
 import fs from 'fs';
+import {requireAdminRequest,type AdminSessionClaims} from '../services/adminAuthService.ts';
+import {parseOriginalRenderInput} from '../../shared/studioOriginalRender.ts';
+import {startOriginalRender,readOriginalRender,cancelOriginalRender,originalRenderFile} from '../services/studioOriginalRenderService.ts';
 import express from 'express';
 import { createSlidingWindowRateLimiter, asyncHandler } from '../middleware/errorHandler.ts';
 import { logger } from '../utils/logger.ts';
@@ -153,6 +156,33 @@ function streamCineStudioFileWithRanges(
 }
 
 export function registerCineStudioRoutes(app: express.Application): void {
+  // CPU-intensive rendering is administrator-only, bounded and never accepts remote source URLs.
+  const originalLimiter=createSlidingWindowRateLimiter({maxRequests:4,windowMs:60000,keyPrefix:'studio-original-render'});
+  const owner=(req:express.Request)=>(req as express.Request & {adminClaims:AdminSessionClaims}).adminClaims.sub;
+  app.post('/api/cinestudio/original/render',requireAdminRequest,originalLimiter,asyncHandler(async(req,res)=>{
+    const input=parseOriginalRenderInput(req.body);
+    if(!input){res.status(400).json({ok:false,error:'Revisa título, locución, duración y autorización.'});return;}
+    const job=await startOriginalRender(owner(req),input);
+    if(!job){res.status(409).json({ok:false,error:'Hay un vídeo procesándose. Inténtalo cuando termine.'});return;}
+    res.setHeader('Cache-Control','no-store');res.status(202).json({ok:true,job});
+  }));
+  app.get('/api/cinestudio/original/render/:id',requireAdminRequest,asyncHandler(async(req,res)=>{
+    const job=readOriginalRender(owner(req),req.params.id);
+    res.setHeader('Cache-Control','no-store');
+    if(!job){res.status(404).json({ok:false,error:'Trabajo no disponible o caducado.'});return;}
+    res.json({ok:true,job});
+  }));
+  app.post('/api/cinestudio/original/render/:id/cancel',requireAdminRequest,asyncHandler(async(req,res)=>{
+    if(!cancelOriginalRender(owner(req),req.params.id)){res.status(404).json({ok:false,error:'Trabajo no disponible.'});return;}
+    res.json({ok:true});
+  }));
+  app.get('/api/cinestudio/original/render/:id/mp4',requireAdminRequest,asyncHandler(async(req,res)=>{
+    const file=originalRenderFile(owner(req),req.params.id);
+    if(!file){res.status(404).json({ok:false,error:'Vídeo no disponible o caducado.'});return;}
+    res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');
+    res.download(file,'riffan-original.mp4',(err)=>{if(err&&!res.headersSent)res.status(404).json({ok:false,error:'Vídeo no disponible.'});});
+  }));
+
   app.get(
     '/api/cinestudio/projects',
     asyncHandler(async (_req, res) => {
