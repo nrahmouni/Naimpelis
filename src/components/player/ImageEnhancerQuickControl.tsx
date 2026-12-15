@@ -27,6 +27,7 @@ const PROFILES: readonly EnhancerProfileId[] = [
   'cinema_hdr',
   'sports_hdr',
   'sd_rescue',
+  'dehaze',
 ];
 
 const INTENSITIES: readonly EnhancerIntensity[] = ['soft', 'pro', 'max'];
@@ -211,6 +212,7 @@ export const ImageEnhancerQuickControl: React.FC<ImageEnhancerQuickControlProps>
                             setCategoryImageEnhancer(category, {
                               enabled: true,
                               profile: profileId,
+                              ...(profileId === 'dehaze' ? { intensity: 'pro' as const, sharpnessOffset: 0, hdrOffset: 0 } : {}),
                             });
                           }}
                           className={`min-h-11 px-3 rounded-xl border text-left font-bold transition-all active:scale-95 cursor-pointer flex items-center justify-between tv-focus-ring ${
@@ -226,6 +228,7 @@ export const ImageEnhancerQuickControl: React.FC<ImageEnhancerQuickControlProps>
                   </div>
                 </div>
 
+                {config.enabled && config.profile === 'dehaze' && <p className="text-[11px] leading-relaxed text-zinc-400">{pickLang(lang, { es: 'Reduce el velo de niebla y recupera contraste. Empieza en Pro y ajusta la intensidad según el partido. No recupera detalles totalmente ocultos.', ca: 'Redueix el vel de boira i recupera contrast. Comença en Pro i ajusta la intensitat. No recupera detalls totalment ocults.', en: 'Reduces haze and restores contrast. Start at Pro and adjust intensity. Cannot recover completely obscured detail.' })}</p>}
                 {/* Intensity */}
                 <div className="space-y-1.5">
                   <span className="text-[11px] font-bold text-zinc-400 block">
