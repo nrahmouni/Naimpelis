@@ -753,6 +753,7 @@ export function App() {
               <React.Suspense fallback={null}>
                 <RiffiCompanion lang={lang} movies={quickPool.movies} matches={liveScores} world={activeWorld}
                   onGame={openRiffi} onSports={()=>enterWorld('futbol')}
+                  signedIn={Boolean(authUser)} onSignOut={socialActions.handleGoogleSignOut}
                   onMovie={movie=>{void playback.handlePlayMovie(movie);}}/>
               </React.Suspense>
             </SectionErrorBoundary>
