@@ -7,6 +7,7 @@ import { Soundscape } from './audio.js';
 import { readProgress, saveProgress, awardCompletion, SKINS } from './progress.js';
 import { loading } from './loading.js';
 
+export const ready = (async function initOrbit() {
 const progress = readProgress();
 const tvMode = /[?&]platform=tv\b/.test(location.search);
 if(tvMode)progress.quality='balanced';
@@ -129,3 +130,5 @@ function frame(now) {
 requestAnimationFrame(frame);
 // Explicit opt-in harness: no gameplay/debug globals in ordinary sessions.
 if(new URLSearchParams(location.search).has('test'))window.__ORBIT__={game,view,progress,start,skin,menu};
+
+})();
