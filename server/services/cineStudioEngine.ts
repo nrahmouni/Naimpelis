@@ -846,6 +846,7 @@ export async function detectSceneBoundariesAndSampleFrames(opts: {
     const samplePath = path.join(opts.workDir, `probe_win_${idx}.mp4`);
     const thumbPath = path.join(opts.workDir, `probe_thumb_${idx}.jpg`);
     let extractedLocal = false;
+    let sampleBaseSec = probeStart;
 
     if (opts.hlsTimeline && opts.hlsTimeline.segments.length > 0) {
       const segs = opts.hlsTimeline.segments.filter(
@@ -913,6 +914,7 @@ export async function detectSceneBoundariesAndSampleFrames(opts: {
           }
           await fs.promises.rm(rawTs, { force: true }).catch(() => {});
           extractedLocal = fs.existsSync(samplePath) && fs.statSync(samplePath).size > 2048;
+          if(extractedLocal) sampleBaseSec=chosenSegs[0].startSec;
         }
       }
     }
@@ -990,7 +992,7 @@ export async function detectSceneBoundariesAndSampleFrames(opts: {
         (_err, _stdout, stderr) => {
           const m = String(stderr || '').match(/pts_time:([0-9.]+)/);
           const sec = m ? Number.parseFloat(m[1]) : 0;
-          resolve(Number.isFinite(sec) && sec > 0.2 && sec < probeDur - 1 ? sec : 0);
+          resolve(Number.isFinite(sec) && sec > 0.2 && sec < Math.min(5,probeDur) - 0.5 ? sec : 0);
         }
       );
     });
@@ -1003,14 +1005,11 @@ export async function detectSceneBoundariesAndSampleFrames(opts: {
         durationSec: probeDur,
       })),
       detectHorizontalActionPanRatio(samplePath, 'mp4').catch(() => 0.5),
-      runFfmpegClipRender(
-        ['-y', '-ss', '1.0', '-i', samplePath, '-vframes', '1', '-vf', 'scale=320:-2:flags=fast_bilinear', '-q:v', '6', thumbPath],
-        4500,
-        { signal: opts.signal }
-      ).catch(() => undefined),
     ]);
-
-    const finalStart = Math.round(probeStart + cutSec);
+    // Use the same timestamp for the visual evidence and the selected source cut.
+    const frameOffset=cutSec>0.2?cutSec+0.12:0.25;
+    await runFfmpegClipRender(['-y','-ss',String(frameOffset),'-i',samplePath,'-vframes','1','-vf','scale=320:-2:flags=fast_bilinear','-q:v','6',thumbPath],4500,{signal:opts.signal}).catch(()=>undefined);
+    const finalStart = Math.round((sampleBaseSec+frameOffset)*1000)/1000;
     if (cutSec > 0.2) {
       detectedSceneCutsSec.push(finalStart);
     }
@@ -1022,7 +1021,7 @@ export async function detectSceneBoundariesAndSampleFrames(opts: {
     const maxAudio = audioEnv.peaks.length > 0 ? Math.max(...audioEnv.peaks) : 0.4;
     const audioPeakScore = Number((maxAudio * 0.65 + avgAudio * 0.35).toFixed(2));
     if (audioPeakScore >= 0.72) {
-      peakMomentsSec.push(finalStart + (audioEnv.peakSec || 1));
+      peakMomentsSec.push(sampleBaseSec + (audioEnv.peakSec || 1));
     }
 
     let thumbnailDataUrl: string | undefined;
