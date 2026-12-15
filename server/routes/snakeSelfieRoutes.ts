@@ -25,9 +25,9 @@ export function registerSnakeSelfieRoutes(app: express.Application, getOrigin: (
     if (!['https:','http:'].includes(origin.protocol)) return res.status(400).json({error:'Origen no válido'});
     const s: Session = {read:token(),upload:token(),expires:Date.now()+TTL};
     const url = new URL('/games/snakeclassic/selfie.html', origin.origin); url.hash=s.upload;
-    const qr = renderToStaticMarkup(React.createElement(QRCodeSVG,{value:url.href,size:256,level:'M',marginSize:4}));
+    const qr = renderToStaticMarkup(React.createElement(QRCodeSVG,{value:url.href,size:256,level:'M',marginSize:4,xmlns:'http://www.w3.org/2000/svg'}));
     sessions.set(s.read,s);uploads.set(s.upload,s);
-    return res.json({read:s.read,url:url.href,qr:'data:image/svg+xml;base64,'+Buffer.from(qr).toString('base64'),expires:s.expires});
+    return res.json({read:s.read,url:url.href,qr:'data:image/svg+xml;base64,'+Buffer.from(qr).toString('base64'),qrSvg:qr,expires:s.expires});
   });
   app.post('/api/games/snake-selfie/upload', (req,res) => {
     headers(res); reap();const key=req.body?.token;

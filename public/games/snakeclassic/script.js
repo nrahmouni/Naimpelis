@@ -425,14 +425,36 @@ const isTv=/[?&]platform=tv(?:&|$)/.test(location.search);
 if(isTv)document.body.classList.add("snake-tv");
 function exitSnake(){closeSelfie();removeSelfie();stopMusic();cancelAnimationFrame(animId);clearInterval(timerId);running=false;if(parent!==window)parent.postMessage({type:"riffan-racing-exit"},location.origin==="null"?"*":location.origin);else location.href="../../../";}
 async function selfieApi(action,body){const r=await fetch('/api/games/snake-selfie/'+action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{}),cache:'no-store'});if(!r.ok)throw Error('Sesión no disponible o caducada');return r.json();}
-function closeSelfie(){selfieGeneration++;clearTimeout(selfiePoll);const token=selfieSession;selfieSession=null;if(token)selfieApi('cancel',{token}).catch(()=>{});document.getElementById('selfie-panel').hidden=true;document.getElementById('selfie-qr').removeAttribute('src');}
+// Draw the QR as integer-size black modules on white, without an SVG image decoder.
+function drawSelfieQr(data){
+ const c=document.getElementById('selfie-qr');
+ const xml=data.qrSvg||(typeof data.qr==='string'&&data.qr.indexOf('data:image/svg+xml;base64,')===0?atob(data.qr.split(',')[1]):'');
+ const doc=new DOMParser().parseFromString(xml,'image/svg+xml'),svg=doc.documentElement;
+ if(svg.localName!=='svg'||doc.getElementsByTagName('parsererror').length)throw Error('QR inválido');
+ const box=(svg.getAttribute('viewBox')||'').trim().split(/[ ,]+/).map(Number);
+ if(box.length!==4||box[0]!==0||box[1]!==0||!Number.isInteger(box[2])||box[2]!==box[3]||box[2]<21||box[2]>185)throw Error('Dimensiones QR inválidas');
+ const paths=svg.getElementsByTagName('path');if(!paths.length)throw Error('QR sin módulos');
+ const d=paths[paths.length-1].getAttribute('d')||'';
+ if(!d||d.length>200000)throw Error('QR sin módulos');
+ const n=box[2],unit=Math.max(2,Math.floor(360/n));c.width=c.height=n*unit;
+ const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#000';g.imageSmoothingEnabled=false;
+ // qrcode.react emits horizontal runs, each one module high. Fallback to Path2D
+ // for future encoder versions rather than injecting returned SVG in the DOM.
+ const pattern=/M(\d+)\s+(\d+)h(\d+)v1H(\d+)z/gi;
+ let m,count=0,matched='';
+ while((m=pattern.exec(d))!==null){const x=Number(m[1]),y=Number(m[2]),w=Number(m[3]);if(x+w>n||y>=n||w<1||Number(m[4])!==x)throw Error('Módulos QR inválidos');g.fillRect(x*unit,y*unit,w*unit,unit);count++;matched+=m[0];}
+ if(!count||matched.replace(/\s/g,'')!==d.replace(/\s/g,'')){g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.fillStyle='#000';g.save();g.scale(unit,unit);g.fill(new Path2D(d));g.restore();}
+ c.hidden=false;c.dataset.ready='true';
+}
+
+function closeSelfie(){selfieGeneration++;clearTimeout(selfiePoll);const token=selfieSession;selfieSession=null;if(token)selfieApi('cancel',{token}).catch(()=>{});document.getElementById('selfie-panel').hidden=true;const qr=document.getElementById('selfie-qr');qr.hidden=true;delete qr.dataset.ready;qr.getContext('2d').clearRect(0,0,qr.width,qr.height);}
 function selfieFocus(){document.getElementById('selfie-close').classList.toggle('remote-selected',selfieChoice===0);document.getElementById('selfie-remove').classList.toggle('remote-selected',selfieChoice===1);}
 function removeSelfie(){selfieImage=null;document.getElementById('selfie-button').textContent='📷 Mi cara (QR)';draw();}
 async function openSelfie(){
  closeSelfie();const generation=selfieGeneration,panel=document.getElementById('selfie-panel'),status=document.getElementById('selfie-status');panel.hidden=false;selfieChoice=0;selfieFocus();status.textContent='Generando código…';
- try{const data=await selfieApi('create');if(generation!==selfieGeneration){selfieApi('cancel',{token:data.read}).catch(()=>{});return;}selfieSession=data.read;document.getElementById('selfie-qr').src=data.qr;status.textContent='Escanea con la cámara del móvil. Válido 5 minutos.';
+ try{const data=await selfieApi('create');if(generation!==selfieGeneration){selfieApi('cancel',{token:data.read}).catch(()=>{});return;}selfieSession=data.read;drawSelfieQr(data);status.textContent='Escanea con la cámara del móvil. Válido 5 minutos.';
  const poll=async()=>{if(generation!==selfieGeneration)return;if(Date.now()>=data.expires){status.textContent='Código caducado. Cierra y vuelve a abrir.';return;}try{const r=await selfieApi('poll',{token:data.read});if(generation!==selfieGeneration)return;if(r.photo){const img=new Image();img.onload=()=>{if(generation!==selfieGeneration)return;selfieImage=img;closeSelfie();document.getElementById('selfie-button').textContent='📷 Foto lista · QR';notify('¡Tu cara está lista!');draw();};img.onerror=()=>{status.textContent='Foto no válida';};img.src=r.photo;return;}}catch(e){if(generation!==selfieGeneration)return;status.textContent='No se pudo conectar. Puedes cerrar y reintentar.';}selfiePoll=setTimeout(poll,1800);};selfiePoll=setTimeout(poll,900);
- }catch(e){if(generation===selfieGeneration)status.textContent='QR no disponible. Puedes jugar sin foto.';}
+ }catch(e){if(generation===selfieGeneration){const token=selfieSession;selfieSession=null;if(token)selfieApi('cancel',{token}).catch(()=>{});status.textContent='No se pudo mostrar el QR. Cierra y vuelve a abrir, o juega sin foto.';}}
 }
 
 function menuFocus(){document.querySelectorAll('.remote-selected').forEach(el=>el.classList.remove('remote-selected'));const rows=[document.querySelector('[data-skin="'+skin+'"]'),document.querySelector('[data-mode="'+mode+'"]'),document.getElementById('sound-menu'),document.getElementById('country-button'),document.getElementById('selfie-button'),startBtn];rows[menuRow].classList.add('remote-selected');}

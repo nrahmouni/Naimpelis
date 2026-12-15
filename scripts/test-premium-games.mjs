@@ -4,6 +4,9 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {QRCodeSVG} from 'qrcode.react';
 const root=path.resolve('public');
 const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.wav':'audio/wav'};
 const server=http.createServer(async(req,res)=>{
@@ -132,6 +135,25 @@ try{
   assert.ok(await classic.locator('#selfie-button').isVisible());
   await classic.locator('body[data-music-playing=true]').waitFor({state:'attached',timeout:15000});
   assert.ok(await classic.locator('#party-music').evaluate(a=>a.loop&&!a.paused&&a.duration>10));
+  // Exercise the real encoder output through the TV's canvas renderer (including old SVG-only payloads).
+  const qrUrl=origin+'/games/snakeclassic/selfie.html#'+'b'.repeat(48);
+  const qrSvg=renderToStaticMarkup(React.createElement(QRCodeSVG,{value:qrUrl,size:256,level:'M',marginSize:4}));
+  await page.route('**/api/games/snake-selfie/*',async r=>{
+    const action=r.request().url().split('/').pop();
+    await r.fulfill({json:action==='create'?{read:'a'.repeat(48),qr:'data:image/svg+xml;base64,'+Buffer.from(qrSvg).toString('base64'),expires:Date.now()+300000}:action==='poll'?{pending:true}:{ok:true}});
+  });
+  for(let i=0;i<4;i++){await key(20);await key(20,false);}
+  await key(23);await key(23,false);
+  await classic.locator('#selfie-qr[data-ready="true"]').waitFor({state:'visible'});
+  assert.ok(await classic.locator('#selfie-qr').evaluate(c=>{
+    const g=c.getContext('2d'),d=g.getImageData(0,0,c.width,c.height).data;let black=0,white=0;
+    for(let i=0;i<d.length;i+=4){if(d[i]===0&&d[i+1]===0&&d[i+2]===0)black++;if(d[i]===255&&d[i+1]===255&&d[i+2]===255)white++;}
+    return c.width===c.height&&c.width>=200&&d[0]===255&&black>c.width*c.height*.15&&white>c.width*c.height*.3;
+  }));
+  await key(23);await key(23,false);
+  await classic.locator('#selfie-panel').waitFor({state:'hidden'});
+  for(let i=0;i<2;i++){await key(20);await key(20,false);}
+  console.log('PASS Snake Party: QR rendered in canvas with readable black and white modules');
   const before=await classic.locator('[data-skin][aria-pressed="true"]').getAttribute('data-skin');
   await key(22);await key(22,false);
   await classic.locator('[data-skin="'+((Number(before)+1)%6)+'"][aria-pressed="true"]').waitFor({state:'visible'});

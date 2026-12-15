@@ -7,7 +7,7 @@
     
     
     
-    <link rel="stylesheet" href="style.css?v=party10" />
+    <link rel="stylesheet" href="style.css?v=party12" />
   </head>
   <body>
     <div class="frame">
@@ -155,7 +155,7 @@
           </button>
         </div>
 
-        <div id="selfie-panel" class="selfie-panel" hidden><div><h2>¡Tu cara en la serpiente!</h2><p>Opcional · Si eres menor, pide permiso a un adulto.</p><img id="selfie-qr" alt="QR para hacer un selfie con el móvil"><p id="selfie-status" role="status"></p><button id="selfie-close" class="overlay-btn">Cerrar · OK</button><button id="selfie-remove" class="overlay-btn secondary">Quitar foto</button></div></div><div class="overlay" id="over-overlay">
+        <div id="selfie-panel" class="selfie-panel" hidden><div><h2>¡Tu cara en la serpiente!</h2><p>Opcional · Si eres menor, pide permiso a un adulto.</p><canvas id="selfie-qr" width="256" height="256" role="img" aria-label="QR para hacer un selfie con el móvil" hidden></canvas><p id="selfie-status" role="status"></p><button id="selfie-close" class="overlay-btn">Cerrar · OK</button><button id="selfie-remove" class="overlay-btn secondary">Quitar foto</button></div></div><div class="overlay" id="over-overlay">
           <p class="overlay-title danger">Fin de partida</p>
           <p class="overlay-sub">
             Puntos: <span id="final-score">0</span>
@@ -171,6 +171,6 @@
     </div>
 
     <audio id="party-music" src="fruit-party-theme.wav" loop preload="auto" playsinline aria-hidden="true"></audio>
-    <script src="script.js?v=party11"></script>
+    <script src="script.js?v=party12"></script>
   </body>
 </html>

@@ -11,7 +11,7 @@ describe('Snake Party ephemeral selfie',()=>{
   try{
    const created=await post('create');expect(created.ok).toBe(true);expect(created.headers.get('cache-control')).toContain('no-store');
    const session=await created.json();const upload=new URL(session.url).hash.slice(1);
-   expect(upload).not.toBe(session.read);expect(session.qr).toMatch(/^data:image\/svg\+xml;base64,/);
+   expect(upload).not.toBe(session.read);expect(session.qr).toMatch(/^data:image\/svg\+xml;base64,/);expect(session.qrSvg).toContain('xmlns="http://www.w3.org/2000/svg"');expect(session.qrSvg).toContain('<path');expect(Buffer.from(session.qr.split(',')[1],'base64').toString('utf8')).toBe(session.qrSvg);
    expect((await post('poll',{token:upload})).status).toBe(410);
    expect((await post('upload',{token:session.read,photo:'invalid'})).status).toBe(410);
    expect((await post('upload',{token:upload,photo:'invalid'})).status).toBe(400);
