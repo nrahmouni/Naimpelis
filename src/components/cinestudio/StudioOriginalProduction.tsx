@@ -1,6 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Download,Film,Loader2,Square} from 'lucide-react';
-import {getFirebaseBearerHeaders,studioFetch} from '../../utils/studioApi';
+import {studioAdminFetch,studioAdminResponse,StudioAdminAuthError} from '../../utils/studioAdminApi';
 import type {StudioBriefDuration,StudioBriefLanguage} from '../../../shared/studioOriginalBrief';
 import {parseOriginalRenderInput,type OriginalRenderInput,type OriginalRenderStatus} from '../../../shared/studioOriginalRender';
 
@@ -9,11 +9,11 @@ import {StudioClipPicker,type StudioLocalClip} from './StudioClipPicker';
 
 const endpoint='/api/cinestudio/original/render';
 const running=(job:OriginalRenderStatus|null)=>Boolean(job&&['queued','voice','rendering'].includes(job.status));
-export function StudioOriginalProduction({title,narration,onNarration,language,duration}:{title:string;narration:string;onNarration:(value:string)=>void;language:StudioBriefLanguage;duration:StudioBriefDuration}){
+export function StudioOriginalProduction({title,narration,onNarration,language,duration,adminToken,onAuthRequired}:{title:string;narration:string;onNarration:(value:string)=>void;language:StudioBriefLanguage;duration:StudioBriefDuration;adminToken:string;onAuthRequired:()=>void}){
   const [images,setImages]=useState<StudioVisual[]>([]),[clips,setClips]=useState<StudioLocalClip[]>([]);
   const uploaded=useRef<string[]>([]);
   const clipEndpoint='/api/cinestudio/original/clips';
-  const removeUploads=async()=>{const ids=uploaded.current;uploaded.current=[];await Promise.all(ids.map(id=>studioFetch(clipEndpoint+'/'+encodeURIComponent(id),{method:'DELETE'}).catch(()=>undefined)));};
+  const removeUploads=async()=>{const ids=uploaded.current;uploaded.current=[];await Promise.all(ids.map(id=>studioAdminFetch(clipEndpoint+'/'+encodeURIComponent(id),adminToken,{method:'DELETE'}).catch(()=>undefined)));};
   const [theme,setTheme]=useState<OriginalRenderInput['theme']>('obsidian'),[resolution,setResolution]=useState<OriginalRenderInput['resolution']>('preview');
   const [autoSelect,setAutoSelect]=useState(true);
   const [rights,setRights]=useState(false),[job,setJob]=useState<OriginalRenderStatus|null>(null),[busy,setBusy]=useState(false),[loadingFile,setLoadingFile]=useState(false),[error,setError]=useState(''),[video,setVideo]=useState('');
@@ -28,19 +28,20 @@ export function StudioOriginalProduction({title,narration,onNarration,language,d
     const controller=new AbortController();let timer:number|undefined;let failures=0;
     const poll=async()=>{
       try{
-        const data=await studioFetch<{job:OriginalRenderStatus}>(endpoint+'/'+encodeURIComponent(id),{signal:controller.signal});
+        const data=await studioAdminFetch<{job:OriginalRenderStatus}>(endpoint+'/'+encodeURIComponent(id),adminToken,{signal:controller.signal});
         if(controller.signal.aborted)return;
         setJob(data.job);failures=0;setError('');
         if(running(data.job))timer=window.setTimeout(poll,1800);
       }catch(e){
         if(controller.signal.aborted)return;
+        if(e instanceof StudioAdminAuthError){onAuthRequired();setError(e.message);return;}
         failures++;
         if(failures<3){timer=window.setTimeout(poll,3000);return;}
         setError((e instanceof Error?e.message:'No se pudo consultar el progreso')+'. Puedes reanudar la consulta.');
       }
     };
     void poll();return()=>{controller.abort();window.clearTimeout(timer);};
-  },[id,isRunning,pollRevision]);
+  },[id,isRunning,pollRevision,adminToken]);
   const start=async()=>{
     if(startRequest.current||isRunning||loadingFile)return;
     if(images.length+clips.length>6){setError('El montaje admite un máximo de seis recursos entre imágenes y clips.');return;}
@@ -53,30 +54,29 @@ export function StudioOriginalProduction({title,narration,onNarration,language,d
       const references: {id:string;startSec:number}[]=[];
       for(const clip of clips){
         if(ctrl.signal.aborted)throw new Error('Cancelado');
-        const data=await studioFetch<{id:string}>(clipEndpoint,{method:'POST',signal:ctrl.signal,headers:{'Content-Type':'video/mp4'},body:clip.file});
+        const data=await studioAdminFetch<{id:string}>(clipEndpoint,adminToken,{method:'POST',signal:ctrl.signal,headers:{'Content-Type':'video/mp4'},body:clip.file});
         uploaded.current.push(data.id);references.push({id:data.id,startSec:clip.startSec});
       }
-      const data=await studioFetch<{job:OriginalRenderStatus}>(endpoint,{method:'POST',signal:ctrl.signal,body:JSON.stringify({...input,clips:references})});
+      const data=await studioAdminFetch<{job:OriginalRenderStatus}>(endpoint,adminToken,{method:'POST',signal:ctrl.signal,body:JSON.stringify({...input,clips:references})});
       if(!ctrl.signal.aborted)setJob(data.job);
     }
-    catch(e){await removeUploads();if(!ctrl.signal.aborted)setError(e instanceof Error?e.message:'No se pudo iniciar el render');}
+    catch(e){await removeUploads();if(!ctrl.signal.aborted){if(e instanceof StudioAdminAuthError)onAuthRequired();setError(e instanceof Error?e.message:'No se pudo iniciar el render');}}
     finally{if(startRequest.current===ctrl){startRequest.current=null;setBusy(false);}}
   };
   const cancel=async()=>{
     if(!id)return;
-    try{await studioFetch(endpoint+'/'+encodeURIComponent(id)+'/cancel',{method:'POST'});setPollRevision(v=>v+1);}
-    catch(e){setError(e instanceof Error?e.message:'No se pudo cancelar');}
+    try{await studioAdminFetch(endpoint+'/'+encodeURIComponent(id)+'/cancel',adminToken,{method:'POST'});setPollRevision(v=>v+1);}
+    catch(e){if(e instanceof StudioAdminAuthError)onAuthRequired();setError(e instanceof Error?e.message:'No se pudo cancelar');}
   };
   const loadFile=async()=>{
     if(!id||job?.status!=='completed'||fileRequest.current)return;
     setLoadingFile(true);setError('');const ctrl=new AbortController();fileRequest.current=ctrl;
     try{
-      const headers=await getFirebaseBearerHeaders();
-      const response=await fetch(endpoint+'/'+encodeURIComponent(id)+'/mp4',{headers,signal:ctrl.signal});
+      const response=await studioAdminResponse(endpoint+'/'+encodeURIComponent(id)+'/mp4',adminToken,{signal:ctrl.signal});
       if(!response.ok||!response.headers.get('content-type')?.includes('video/mp4'))throw new Error('No se pudo descargar el MP4. Comprueba la sesión y la caducidad.');
       const blob=await response.blob();if(ctrl.signal.aborted)return;
       clearVideo();const url=URL.createObjectURL(blob);objectUrl.current=url;setVideo(url);
-    }catch(e){if(!ctrl.signal.aborted)setError(e instanceof Error?e.message:'No se pudo abrir el MP4');}
+    }catch(e){if(!ctrl.signal.aborted){if(e instanceof StudioAdminAuthError)onAuthRequired();setError(e instanceof Error?e.message:'No se pudo abrir el MP4');}}
     finally{if(fileRequest.current===ctrl){fileRequest.current=null;setLoadingFile(false);}}
   };
   const words=narration.trim()?narration.trim().split(/\s+/).length:0;
