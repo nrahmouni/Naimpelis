@@ -16,8 +16,8 @@ type Bubble={text:string;movie?:CatalogMovie;sports?:boolean};
 type Effect={id:number;kind:'fire'|'lightning'|'spit'|'vomit';from:Position;to:Position};
 const PREF='riffan:riffi:companion:v1';
 function readPref(){try{const p=JSON.parse(localStorage.getItem(PREF)||'{}');return {quiet:Boolean(p.quiet),hidden:Boolean(p.hidden),voice:p.voice!==false};}catch{return {quiet:false,hidden:false,voice:true};}}
-function initialPosition(){return {x:Math.max(8,window.innerWidth-124),y:Math.max(72,window.innerHeight-245)};}
-function clamp(p:Position){return {x:Math.max(8,Math.min(window.innerWidth-116,p.x)),y:Math.max(72,Math.min(window.innerHeight-190,p.y))};}
+function initialPosition(){return {x:Math.max(8,window.innerWidth-100),y:Math.max(72,window.innerHeight-218)};}
+function clamp(p:Position){return {x:Math.max(8,Math.min(window.innerWidth-96,p.x)),y:Math.max(72,Math.min(window.innerHeight-164,p.y))};}
 export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSports,signedIn,onSignOut}:Props){
   const t=(es:string,ca:string,en:string)=>pickLang(lang,{es,ca,en});
   const [prefs,setPrefs]=useState(readPref);
@@ -80,7 +80,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   };
   const move=()=>{
     if(drag.current||document.hidden||routineRef.current)return;
-    const side=posRef.current.x>window.innerWidth/2?12:window.innerWidth-120;
+    const side=posRef.current.x>window.innerWidth/2?12:window.innerWidth-100;
     const y=72+Math.random()*Math.max(0,window.innerHeight-255);
     setPos(clamp({x:side,y}));
   };
@@ -92,7 +92,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     const targets=Array.from(document.querySelectorAll<HTMLElement>('[data-workspace-scroll] .rtv-poster-art,[data-workspace-scroll] .rtv-channel-row,[data-workspace-scroll] .rtv-match-card,[data-workspace-scroll] article')).map(el=>el.getBoundingClientRect()).filter(r=>r.width>30&&r.height>20&&r.top>60&&r.bottom<window.innerHeight-80);
     const target=targets[Math.floor(Math.random()*targets.length)];
     const to=target?{x:target.left+target.width/2,y:target.top+target.height/2}:{x:window.innerWidth*.5,y:window.innerHeight*.38};
-    setEffect({id:++sequence.current,kind,from:{x:p.x+53,y:p.y+61},to});
+    setEffect({id:++sequence.current,kind,from:{x:p.x+44,y:p.y+49},to});
     window.clearTimeout(timers.current.effect);timers.current.effect=window.setTimeout(()=>setEffect(null),kind==='spit'||kind==='vomit'?2600:1250);
     if(kind==='spit')speak({text:t('¡Pffft! Limpia eso, anda.','Pfff! Neteja això!','Pfft! Clean that up.')});
     if(kind==='vomit')speak({text:t('Uf… demasiadas palomitas. ¡Perdón!','Uf… massa crispetes. Perdó!','Ugh… too much popcorn. Sorry!')});
@@ -111,8 +111,8 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     speak({text:t('¡Espabila, hay partido!','Espavila, hi ha partit!','Wake up, match is live!')+' '+match.homeTeam+' – '+match.awayTeam+' · '+match.homeScore+'–'+match.awayScore,sports:true});return true;
   };
   const jokes=()=>[
-    t('¿Vas a elegir peli o vas a jubilarte haciendo scroll?','Triaràs una pel·li o et jubilaràs fent scroll?','Picking a movie or retiring while scrolling?'),
-    t('Eres un paquete eligiendo películas. Menos mal que me tienes.','Ets un paquet triant pel·lis. Sort que em tens.','You are hopeless at picking movies. Good thing I am here.'),
+    t('¿A qué esperas? No tengo toda la noche.','Triaràs una pel·li o et jubilaràs fent scroll?','Picking a movie or retiring while scrolling?'),
+    t('Deja de perder el tiempo. Elige una película de una vez.','Ets un paquet triant pel·lis. Sort que em tens.','You are hopeless at picking movies. Good thing I am here.'),
     t('¡No me mires así! El botón no se ha quemado solo.','No em miris així! El botó no s’ha cremat sol.','Do not look at me! That button did not burn itself.'),
     t('Tengo más energía que tú un lunes.','Tinc més energia que tu un dilluns.','I have more energy than you on a Monday.'),
     t('¿Otra vez aquí? Te voy a cobrar alquiler.','Un altre cop aquí? Et cobraré lloguer.','Here again? I should charge you rent.')
@@ -160,13 +160,13 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
           onClick={()=>{if(dragged.current){dragged.current=false;return;}if(armed){strike();return;}if(dead)return;setMenu(v=>!v);setBubble(null);}}>
           <span className="riffi-octopus-fallback" style={{visibility:avatarReady?'hidden':'visible'}} aria-hidden="true">
             <svg viewBox="0 0 142 130" width="100%" height="100%">
-              <defs><radialGradient id="riffi-skin" cx=".35" cy=".2" r=".8"><stop stopColor="#80589b"/><stop offset="1" stopColor="#23152d"/></radialGradient><linearGradient id="riffi-cloth" x2=".8" y2="1"><stop stopColor="#f3ede1"/><stop offset="1" stopColor="#b5a99b"/></linearGradient></defs>
+              <defs><radialGradient id="riffi-skin" cx=".35" cy=".2" r=".8"><stop stopColor="#604773"/><stop offset="1" stopColor="#17111f"/></radialGradient><linearGradient id="riffi-cloth" x2=".8" y2="1"><stop stopColor="#f3ede1"/><stop offset="1" stopColor="#b5a99b"/></linearGradient></defs>
               {Array.from({length:8},(_,i)=>{const a=(i-3.5)*.43;const x=60+Math.sin(a)*48;return <path key={i} d={'M '+(60+Math.sin(a)*22)+' 77 Q '+x+' 107 '+(x+Math.sin(a)*7)+' '+(108-i%2*8)} fill="none" stroke="#573866" strokeWidth="12" strokeLinecap="round"/>;})}
               <ellipse cx="60" cy="61" rx="38" ry="38" fill="url(#riffi-skin)"/>
               <ellipse cx="60" cy="27" rx="40" ry="19" fill="url(#riffi-cloth)"/>
               <path d="M22 30 Q59 9 98 31 M25 22 Q61 3 94 22 M24 36 Q60 22 96 37" fill="none" stroke="#c0b5a6" strokeWidth="4" strokeLinecap="round"/>
               <path d="M91 33 Q100 49 95 59" fill="none" stroke="#d7ccbc" strokeWidth="8" strokeLinecap="round"/>
-              {[44,76].map((x,i)=><g key={x}><ellipse cx={x} cy="60" rx="13" ry="11" fill="#ddd8e4"/><ellipse cx={x} cy="61" rx="7" ry="9" fill="#b28aff"/><ellipse cx={x} cy="62" rx="4" ry="6" fill="#17101d"/><circle cx={x-2} cy="57" r="2" fill="#fff"/><path d={i===0?'M30 48 L56 57':'M64 57 L90 48'} stroke="#35223e" strokeWidth="8" strokeLinecap="round"/></g>)}
+              {[44,76].map((x,i)=><g key={x}><ellipse cx={x} cy="60" rx="13" ry="8" fill="#ddd8e4"/><ellipse cx={x} cy="61" rx="7" ry="9" fill="#b28aff"/><ellipse cx={x} cy="62" rx="4" ry="6" fill="#17101d"/><circle cx={x-2} cy="57" r="2" fill="#fff"/><path d={i===0?'M30 48 L56 57':'M64 57 L90 48'} stroke="#35223e" strokeWidth="10" strokeLinecap="round"/></g>)}
               <path d="M49 83 Q60 76 72 83" fill="none" stroke="#180d20" strokeWidth="4" strokeLinecap="round"/>
               <g transform="translate(95 93) rotate(-8)"><path d="M0 -10 L0 22" stroke="#b3a7bc" strokeWidth="2"/><rect width="43" height="29" fill="#bd1e2d" rx=".8"/><path d="M21.5 1 L40 14.5 L21.5 28 L3 14.5 Z" fill="#fff9ec"/><circle cx="18" cy="14.5" r="6.3" fill="#17784b"/><circle cx="20" cy="13" r="5.3" fill="#fff9ec"/><path d="M27 10 L28.3 12.4 L31 12.4 L29.7 14.5 L31 16.8 L28.3 16.8 L27 19 L25.7 16.8 L23 16.8 L24.3 14.5 L23 12.4 L25.7 12.4 Z" fill="#17784b"/></g>
             </svg></span>
