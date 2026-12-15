@@ -27,7 +27,7 @@ jobs:
         run: npx vitest run tests/riffiLife.test.ts tests/riffiButtonPrank.test.ts tests/riffiOllama.test.ts
       - name: Original Studio brief regression tests
         if: always()
-        run: npx vitest run tests/studioOriginalBrief.test.ts tests/studioOriginalRender.test.ts tests/studioOriginalVisuals.test.ts tests/studioOriginalClips.test.ts
+        run: npx vitest run tests/studioOriginalBrief.test.ts tests/studioOriginalRender.test.ts tests/studioOriginalVisuals.test.ts tests/studioOriginalClips.test.ts tests/studioVisualRanking.test.ts
       - name: Picture enhancement regression tests
         if: always()
         run: npx vitest run tests/videoImageEnhancer.test.ts
