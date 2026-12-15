@@ -9,6 +9,7 @@ export function RiffiAvatar3D({mood,happy,talking=false,facing=1,onReady}:{mood:
   const notify=useRef(onReady);notify.current=onReady;
   useEffect(()=>{
     const node=canvas.current;if(!node)return;
+    notify.current(false);
     if(document.documentElement.dataset.lite==='true')return;
     const reduce=typeof window.matchMedia==='function'&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let renderer:THREE.WebGLRenderer;
@@ -23,7 +24,7 @@ export function RiffiAvatar3D({mood,happy,talking=false,facing=1,onReady}:{mood:
     const key=new THREE.DirectionalLight(0xfff0da,3);key.position.set(-3,4,5);scene.add(key);
     const rim=new THREE.DirectionalLight(0xa185ff,2.7);rim.position.set(3,1,-2);scene.add(rim);
     const fill=new THREE.DirectionalLight(0x9fe5ff,1.4);fill.position.set(-3,-2,2);scene.add(fill);
-    const rat=createRiffiOctopus();scene.add(rat.root);
+    const rat=createRiffiRat();scene.add(rat.root);
     let frame=0,last=0,elapsed=0,disposed=false;
     const resize=()=>{const w=Math.max(1,node.clientWidth),h=Math.max(1,node.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;const distance=Math.max(3.05,2.7/camera.aspect)/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)));camera.position.set(.18,.73,distance*1.05);camera.lookAt(.10,.18,0);camera.updateProjectionMatrix();renderer.render(scene,camera);};
     const observer=typeof ResizeObserver==='function'?new ResizeObserver(resize):null;observer?.observe(node);resize();
