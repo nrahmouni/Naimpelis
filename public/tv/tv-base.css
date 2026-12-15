@@ -2190,3 +2190,20 @@ html.is-smart-tv .tv-filter-pill:focus {
 }
 
 
+
+/* Inset focus stays visible inside clipped rails on older TV browsers. */
+html.is-smart-tv .tv-card:focus,
+html.is-smart-tv .tv-filter-pill:focus,
+html.is-smart-tv .rail-item:focus {
+  outline-offset: -3px !important;
+  -webkit-transition: none;
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tv-card, .rail-item, .tv-filter-pill, .tv-btn, .tv-hero {
+    -webkit-transition: none !important;
+    transition: none !important;
+    -webkit-animation: none !important;
+    animation: none !important;
+  }
+}

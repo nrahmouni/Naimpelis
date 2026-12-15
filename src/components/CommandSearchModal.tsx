@@ -418,7 +418,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   const searchResultsBody = (
     <>
       {!normQuery && (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="rtv-query-history flex flex-wrap items-center gap-1.5">
             {recentQueries.length > 0 ? (
               <>
                 <span className="text-xs font-medium text-[var(--text-secondary)] mr-1">
@@ -546,7 +546,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     })}
                   </span>
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="rtv-query-grid grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {matchedMovies.map((item) => {
                     const idx = runningIdx++;
                     const isFocused = idx === activeIndex;
@@ -603,7 +603,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     })}
                   </span>
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="rtv-query-grid grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {matchedSeries.map((item) => {
                     const idx = runningIdx++;
                     const isFocused = idx === activeIndex;
@@ -661,7 +661,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     })}
                   </span>
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="rtv-query-grid grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {matchedChannels.map((ch) => {
                     const idx = runningIdx++;
                     const isFocused = idx === activeIndex;
@@ -746,7 +746,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         aria-modal="true"
         aria-label={pickLang(lang, { es: 'Búsqueda global', ca: 'Cerca global', en: 'Global search' })}
         onKeyDown={handleKeyDown}
-        className="fixed inset-0 z-[220] bg-[#000000] flex flex-col pt-safe"
+        className="rtv-command-search fixed inset-0 z-[220] bg-[#000000] flex flex-col pt-safe"
       >
         <div
           data-testid="mobile-search-takeover"

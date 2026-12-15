@@ -566,3 +566,114 @@ header.rtv-premium-header { background: #000; border-color: #ffffff10; }
 @media (prefers-reduced-motion:reduce) {
   .rtv-transport-bar, .rtv-center-transport > button, .rtv-player-osd-actions button { transition:none !important; }
 }
+
+/* Music. Keep the queue, repeat and shuffle accessible on narrow phones. */
+.rtv-now-playing { background:#000; }
+.rtv-now-playing header > div:first-of-type {
+  border-radius:30px; background:#0b0b0dd9; overflow-x:auto; scrollbar-width:none;
+}
+.rtv-now-playing header button { border-radius:24px; min-height:40px; }
+.rtv-now-playing header button[aria-pressed=true] { background:#fff; color:#111; }
+.rtv-now-playing footer h2 { letter-spacing:-.025em; text-wrap:balance; }
+.rtv-now-playing footer > div:nth-child(2) { scroll-snap-type:x proximity; }
+.rtv-now-playing footer > div:nth-child(2) button { scroll-snap-align:start; border-radius:24px; }
+.rtv-song-controls,.rtv-song-primary,.rtv-song-secondary {
+  display:flex; align-items:center; justify-content:space-between; gap:4px;
+}
+.rtv-song-primary { flex:1; }
+.rtv-song-secondary { margin-left:12px; }
+.rtv-song-controls button { min-width:44px; min-height:44px; }
+.rtv-song-controls .rtv-song-toggle { background:#fff; color:#09090b; box-shadow:0 6px 24px #0006; }
+.rtv-song-controls button[aria-pressed=true] { color:#cebaff; background:#ae91ff20; }
+.rtv-music-home .rtv-music-spotlight {
+  background:radial-gradient(ellipse at 90% 20%,#44375c,transparent 65%),linear-gradient(125deg,#18171d,#08080a);
+  border:1px solid #ffffff17;
+}
+.rtv-music-spotlight h2 { text-wrap:balance; }
+.rtv-music-spotlight button { border-radius:25px; }
+@media (max-width:470px) {
+  .rtv-song-controls { flex-direction:column; gap:6px; }
+  .rtv-song-primary { width:100%; }
+  .rtv-song-secondary { width:68%; margin:0; justify-content:space-around; }
+  .rtv-now-playing footer { padding-bottom:max(6px,env(safe-area-inset-bottom)); }
+  .rtv-now-playing footer > div + div { margin-top:7px; }
+  .rtv-now-playing header { display:grid; grid-template-columns:44px minmax(0,1fr) auto; gap:4px; padding-inline:8px; }
+  .rtv-now-playing header > div:first-of-type button { padding-inline:10px; }
+  .rtv-now-playing header > div:last-child { gap:2px; }
+  .rtv-now-playing header > div:first-of-type { min-width:0; max-width:100%; justify-self:center; }
+  .rtv-now-playing header > div:first-of-type button { flex-shrink:0; }
+}
+@media (orientation:landscape) and (max-height:520px) {
+  .rtv-now-playing { display:grid; grid-template-columns:36% minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+  .rtv-now-playing header { grid-column:1/-1; }
+  .rtv-now-playing main { padding-inline:8px; }
+  .rtv-now-playing footer { min-height:0; overflow-y:auto; overscroll-behavior:contain; padding-inline:12px; }
+  .rtv-now-playing:has(.mask-gradient) { grid-template-columns:48% minmax(0,1fr); }
+  .rtv-now-playing .rtv-song-controls { flex-wrap:wrap; }
+  .rtv-now-playing .rtv-song-secondary { margin:0 auto; }
+}
+:root[data-lite=true] .rtv-now-playing .rtv-album-light { display:none; }
+
+/* Search, account and preferences share type, focus and selected states. */
+.rtv-command-search [role=search] { border:none; height:66px; padding-right:14px; }
+.rtv-command-search [role=search] > div { height:46px; border-radius:26px; background:#161618; }
+.rtv-command-search [role=search] > div:focus-within { border-color:#c8b7ef; box-shadow:none; }
+.rtv-query-history button { min-height:44px; max-width:100%; overflow-wrap:anywhere; }
+.rtv-query-grid > button { border-radius:14px; background-color:#101012; min-width:0; }
+.rtv-query-grid > button:is(:hover,:focus-visible) { background:#212128; }
+.rtv-universal-results .rtv-search-poster { border-radius:15px; background:#0d0d0e; min-width:0; }
+.rtv-search-poster > div:last-child { max-width:100%; }
+.rtv-search-poster > div:last-child p { overflow-wrap:anywhere; text-wrap:pretty; }
+.rtv-profile-hub { background:#050505; }
+.rtv-profile-heading { background:radial-gradient(ellipse at 0% 0%,hsl(var(--profile-hue) 65% 38% / .48),transparent 75%); }
+.rtv-profile-heading > div:first-child > :first-child { outline:2px solid hsl(var(--profile-hue) 68% 76% / .65); outline-offset:3px; }
+.rtv-profile-hub .rtv-segmented { background:#121214; border-radius:26px; }
+.rtv-profile-hub .rtv-segmented button > span[aria-hidden] { border-radius:22px; }
+.rtv-settings-layout .rtv-settings-nav { scroll-snap-type:x proximity; }
+.rtv-settings-layout .rtv-settings-nav button { border-radius:14px; scroll-snap-align:start; }
+.rtv-settings-layout .rtv-settings-nav button[aria-pressed=true] { color:#0a0a0b; background:#fff; box-shadow:none; }
+.rtv-settings-content .rtv-setting-row { border-radius:16px; background:#111113; }
+@media (max-width:639px) {
+  .rtv-settings-layout .rtv-settings-nav button { border-radius:26px; min-height:44px; }
+  .rtv-profile-hub .rtv-segmented button { flex:1 0 auto; padding-inline:10px; }
+}
+
+/* The match data and spoiler policy remain owned by LiveMatchCenter. */
+[data-match-center=docked] { background:#060607; }
+.rtv-match-header { background:linear-gradient(155deg,#1d202c,#080809 75%); }
+.rtv-match-header button { min-height:44px; min-width:44px; }
+.rtv-match-tabs { scroll-snap-type:x proximity; scroll-padding-inline:6px; }
+.rtv-match-tabs button { border-radius:28px; min-height:44px; flex:none; scroll-snap-align:start; }
+.rtv-match-tabs button[aria-pressed=false] { background:#141416; }
+.rtv-match-header .rtv-score-value { font-family:inherit; letter-spacing:-.045em; }
+:is(.rtv-match-tabs,.rtv-now-playing,.rtv-profile-hub,.rtv-settings-layout,.rtv-query-grid) button:focus-visible {
+  outline:2px solid #fff; outline-offset:-2px; box-shadow:inset 0 0 0 4px #473380;
+}
+@keyframes rtv-save-pop {
+  0% { transform:scale(.7); }
+  52% { transform:scale(1.16); }
+  100% { transform:scale(1); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-lite=true]) :is(.rtv-poster-tile,.rtv-now-playing footer,.rtv-media-body) button[aria-pressed=true] > svg {
+    animation:rtv-save-pop .28s ease-out;
+  }
+  .rtv-command-search [role=search] { animation:rtv-lift .21s ease-out; }
+  .rtv-query-grid button,.rtv-settings-nav button { transition:background-color .15s,color .15s; }
+}
+[data-testid=mobile-search-takeover] button + div:has(input[type=search]) {
+  border-radius:26px; min-height:44px; background:#161618;
+}
+[data-testid=mobile-search-takeover] button + div:focus-within { border-color:#c8b7ef; }
+.rtv-music-home > div:first-child button[aria-pressed=true] {
+  background:#fff; color:#09090b; box-shadow:none;
+}
+@media (max-width:480px) {
+  .rtv-music-home .rtv-music-spotlight { grid-template-columns:minmax(0,1fr) 32%; gap:12px; padding:16px; }
+  .rtv-music-spotlight > div:last-child { width:100%; }
+  .rtv-music-spotlight button { max-width:100%; padding-inline:12px; white-space:normal; }
+}
+@media (max-width:365px) {
+  .rtv-now-playing header > div:first-of-type button { padding-inline:7px; font-size:11px; }
+  .rtv-now-playing header > div:first-of-type button svg { display:none; }
+}

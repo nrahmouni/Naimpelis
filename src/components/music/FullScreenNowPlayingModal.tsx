@@ -96,7 +96,7 @@ export const FullScreenNowPlayingModal: React.FC<{
   const [lyricsLoading, setLyricsLoading] = useState(false);
   const [lyricsScale, setLyricsScale] = useState<'sm' | 'md' | 'lg'>('md');
   const [lyricsCopiedToast, setLyricsCopiedToast] = useState(false);
-  const [orbitDeg, setOrbitDeg] = useState(0);
+  const orbitRef = useRef<HTMLDivElement>(null);
   const activeLineRef = useRef<HTMLButtonElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const artWrapperRef = useRef<HTMLDivElement | null>(null);
@@ -157,82 +157,65 @@ export const FullScreenNowPlayingModal: React.FC<{
     if (!showNowPlayingModal || nowPlayingTab !== 'artwork' || !isPlaying || reduceMotion) return;
     const artwork = artWrapperRef.current;
     const glow = artGlowRef.current;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    const gradient = ctx?.createLinearGradient(0, 38, 0, 0);
+    gradient?.addColorStop(0, '#8556ec');
+    gradient?.addColorStop(.55, '#a998ff');
+    gradient?.addColorStop(1, '#a3e6ff');
+    const interval = document.documentElement.dataset.lite === 'true' ? 1000 / 24 : 1000 / 60;
+    let last = -Infinity;
     let raf = 0;
     let smoothedBass = 0;
     const renderCanvas = (ts: number) => {
+      raf = requestAnimationFrame(renderCanvas);
+      if (document.hidden || ts - last < interval - 1) return;
+      last = ts;
       const barsCount = 32;
       const values = sampleMusicSpectrum(barsCount);
-
-      // Drive synchronized cover artwork pulse & ambient glow directly via DOM refs at 60fps
-      if (artWrapperRef.current) {
-        if (isPlaying) {
-          const bassBins = values.slice(0, 6);
-          const bassAvg = bassBins.reduce((sum, v) => sum + v, 0) / bassBins.length;
-          const midBins = values.slice(6, 16);
-          const midAvg = midBins.reduce((sum, v) => sum + v, 0) / midBins.length;
-          const instantEnergy = bassAvg * 0.72 + midAvg * 0.28;
-          smoothedBass = smoothedBass * 0.72 + instantEnergy * 0.28;
-          const scale = 1 + Math.min(0.065, smoothedBass * 0.075);
-          const swayDeg = Math.sin(ts / 880) * Math.min(1.6, smoothedBass * 2.1);
-          const floatY = Math.cos(ts / 640) * Math.min(3, smoothedBass * 3.8);
-          artWrapperRef.current.style.transform = `translate3d(0, ${floatY.toFixed(2)}px, 0) scale(${scale.toFixed(4)}) rotate(${swayDeg.toFixed(2)}deg)`;
-          if (artGlowRef.current) {
-            const glowScale = 1 + Math.min(0.18, smoothedBass * 0.22);
-            const glowOpacity = Math.min(0.95, 0.42 + smoothedBass * 0.62);
-            artGlowRef.current.style.transform = `scale(${glowScale.toFixed(4)})`;
-            artGlowRef.current.style.opacity = glowOpacity.toFixed(3);
-          }
-        } else {
-          smoothedBass = smoothedBass * 0.85;
-          artWrapperRef.current.style.transform = 'translate3d(0, 0px, 0) scale(0.96) rotate(0deg)';
-          if (artGlowRef.current) {
-            artGlowRef.current.style.transform = 'scale(0.95)';
-            artGlowRef.current.style.opacity = '0.24';
-          }
+      if (artwork) {
+        let bass = 0, mid = 0;
+        for (let i = 0; i < 6; i++) bass += values[i];
+        for (let i = 6; i < 16; i++) mid += values[i];
+        const energy = bass / 6 * .72 + mid / 10 * .28;
+        smoothedBass = smoothedBass * .72 + energy * .28;
+        const scale = 1 + Math.min(.045, smoothedBass * .055);
+        artwork.style.transform = `scale(${scale.toFixed(4)})`;
+        if (glow) {
+          glow.style.transform = `scale(${1 + smoothedBass * .14})`;
+          glow.style.opacity = String(.32 + smoothedBass * .48);
         }
       }
-
-      const canvas = canvasRef.current;
-      if (canvas && nowPlayingTab === 'artwork') {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          const w = canvas.width;
-          const h = canvas.height;
-          ctx.clearRect(0, 0, w, h);
-          const gap = 3;
-          const barW = Math.max(2, (w - gap * (barsCount - 1)) / barsCount);
-          const grad = ctx.createLinearGradient(0, h, 0, 0);
-          grad.addColorStop(0, '#1D4ED8');
-          grad.addColorStop(0.55, '#3B82F6');
-          grad.addColorStop(1, '#60A5FA');
-          ctx.fillStyle = grad;
-
-          values.forEach((v, idx) => {
-            const barH = Math.max(4, Math.round(v * (h - 2)));
-            const x = idx * (barW + gap);
-            const y = h - barH;
-            ctx.globalAlpha = 0.45 + v * 0.55;
-            ctx.beginPath();
-            if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, barW, barH, 3);
-            else ctx.rect(x, y, barW, barH);
-            ctx.fill();
-          });
-          ctx.globalAlpha = 1;
+      if (canvas && ctx && gradient) {
+        const { width, height } = canvas;
+        ctx.clearRect(0, 0, width, height);
+        const gap = 3;
+        const barW = (width - gap * (barsCount - 1)) / barsCount;
+        ctx.fillStyle = gradient;
+        for (let i = 0; i < barsCount; i++) {
+          const value = values[i];
+          const barH = Math.max(3, Math.round(value * (height - 2)));
+          const x = i * (barW + gap);
+          const y = (height - barH) / 2;
+          ctx.globalAlpha = .45 + value * .55;
+          ctx.beginPath();
+          if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, barW, barH, 3);
+          else ctx.rect(x, y, barW, barH);
+          ctx.fill();
         }
+        ctx.globalAlpha = 1;
       }
-      if (isPlaying && nowPlayingTab === 'artwork') {
-        const telemetry = getSpatial8dTelemetry();
-        setOrbitDeg((telemetry.angleRad * 180) / Math.PI);
+      // The indicator is purely visual. Keep frame updates out of React.
+      if (orbitRef.current) {
+        orbitRef.current.style.transform = `rotate(${getSpatial8dTelemetry().angleRad}rad)`;
       }
-      raf = requestAnimationFrame(renderCanvas);
     };
     raf = requestAnimationFrame(renderCanvas);
     return () => {
       cancelAnimationFrame(raf);
       if (artwork) artwork.style.transform = '';
       if (glow) { glow.style.transform = ''; glow.style.opacity = ''; }
-      const canvas = canvasRef.current;
-      if (canvas) canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+      if (canvas) ctx?.clearRect(0, 0, canvas.width, canvas.height);
     };
   }, [showNowPlayingModal, nowPlayingTab, isPlaying, reduceMotion]);
 
@@ -309,7 +292,7 @@ export const FullScreenNowPlayingModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[var(--bg-obsidian)] text-white flex flex-col overflow-hidden animate-fade-in"
+      className="rtv-now-playing fixed inset-0 z-50 bg-[var(--bg-obsidian)] text-white flex flex-col overflow-hidden animate-fade-in"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
@@ -317,7 +300,7 @@ export const FullScreenNowPlayingModal: React.FC<{
       {coverSrc ? (
         <div
           aria-hidden="true"
-          className="absolute inset-0 pointer-events-none opacity-25 blur-2xl scale-110 motion-safe:transition-opacity duration-500"
+          className="rtv-album-light absolute inset-0 pointer-events-none opacity-25 blur-2xl scale-110 motion-safe:transition-opacity duration-500"
           style={{
             backgroundImage: `url("${coverSrc}")`,
             backgroundSize: 'cover',
@@ -423,7 +406,7 @@ export const FullScreenNowPlayingModal: React.FC<{
                   aria-hidden="true"
                   className="absolute -inset-5 sm:-inset-7 rounded-full border border-[#60A5FA]/35 pointer-events-none"
                 >
-                  <div className="w-full h-full relative" style={{ transform: `rotate(${orbitDeg}deg)` }}>
+                  <div className="w-full h-full relative" ref={orbitRef}>
                     <span className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-gradient-to-r from-[#3B82F6] to-[#60A5FA] shadow-[0_0_16px_rgba(96,165,250,0.95)]" />
                   </div>
                 </div>
@@ -597,6 +580,7 @@ export const FullScreenNowPlayingModal: React.FC<{
                   triggerHaptic('light');
                   toggleLikeTrack(currentTrack);
                 }}
+                aria-pressed={isLiked}
                 aria-label={isLiked ? m.likeRemove : m.likeAdd}
                 className={`min-w-10 min-h-10 rounded-full flex items-center justify-center cursor-pointer transition-transform active:scale-90 ${
                   isLiked ? 'text-[#FF2D55]' : 'text-zinc-400 hover:text-white'
@@ -769,19 +753,8 @@ export const FullScreenNowPlayingModal: React.FC<{
         </div>
 
         {/* Main Transport */}
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={toggleShuffle}
-            disabled={Boolean(activeRadio)}
-            aria-label={m.shuffle || 'Aleatorio'}
-            className={`min-w-10 min-h-10 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-30 ${
-              shuffle ? 'text-[#60A5FA]' : 'text-zinc-400 hover:text-white'
-            }`}
-          >
-            <Shuffle className="w-5 h-5" />
-          </button>
-
+        <div className="rtv-song-controls">
+          <div className="rtv-song-primary">
           <button
             type="button"
             onClick={playPrev}
@@ -811,7 +784,7 @@ export const FullScreenNowPlayingModal: React.FC<{
               togglePlayPause();
             }}
             aria-label={isPlaying ? m.pause : m.playNow}
-            className="w-15 h-15 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-[#3B82F6] via-[#6366F1] to-[#60A5FA] hover:scale-105 text-white flex items-center justify-center shadow-[0_14px_36px_rgba(59,130,246,0.45)] cursor-pointer transition-transform active:scale-95"
+            className="rtv-song-toggle w-15 h-15 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-[#3B82F6] via-[#6366F1] to-[#60A5FA] hover:scale-105 text-white flex items-center justify-center shadow-[0_14px_36px_rgba(59,130,246,0.45)] cursor-pointer transition-transform active:scale-95"
           >
             {isPlaying ? (
               <Pause className="w-7 h-7 fill-current" />
@@ -842,6 +815,21 @@ export const FullScreenNowPlayingModal: React.FC<{
             <SkipForward className="w-6 h-6 fill-current" />
           </button>
 
+          </div>
+          <div className="rtv-song-secondary">
+          <button
+            type="button"
+            onClick={toggleShuffle}
+            disabled={Boolean(activeRadio)}
+            aria-pressed={shuffle}
+            aria-label={m.shuffle || 'Aleatorio'}
+            className={`min-w-10 min-h-10 rounded-full flex items-center justify-center cursor-pointer disabled:opacity-30 ${
+              shuffle ? 'text-[#60A5FA]' : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            <Shuffle className="w-5 h-5" />
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -849,6 +837,7 @@ export const FullScreenNowPlayingModal: React.FC<{
               setShowNowPlayingModal(false);
               setShowQueueDrawer(true);
             }}
+            disabled={Boolean(activeRadio)}
             aria-label={m.queueTitle}
             className="min-w-10 min-h-10 rounded-full flex items-center justify-center text-zinc-400 hover:text-white cursor-pointer"
             title={m.queueTitle}
@@ -871,6 +860,7 @@ export const FullScreenNowPlayingModal: React.FC<{
               <Repeat className="w-5 h-5" />
             )}
           </button>
+          </div>
         </div>
       </footer>
     </div>

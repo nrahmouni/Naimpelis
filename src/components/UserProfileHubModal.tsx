@@ -132,6 +132,7 @@ export const UserProfileHubModal: React.FC<UserProfileHubModalProps> = ({
     >
       <div
         ref={dialogRef}
+        style={{ '--profile-hue': 202 + (displayName.codePointAt(0) || 0) % 98 } as React.CSSProperties}
         role="dialog"
         aria-modal="true"
         aria-label={pickLang(lang, {
@@ -141,14 +142,14 @@ export const UserProfileHubModal: React.FC<UserProfileHubModalProps> = ({
         })}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[880px] max-h-[92dvh] sm:max-h-[86dvh] rounded-t-3xl sm:rounded-3xl bg-[#0B0B10]/98 backdrop-blur-2xl ring-1 ring-white/[0.06] shadow-[0_32px_110px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-sheet-up outline-none"
+        className="rtv-profile-hub w-full sm:max-w-[880px] max-h-[92dvh] sm:max-h-[86dvh] rounded-t-3xl sm:rounded-3xl bg-[#0B0B10]/98 backdrop-blur-2xl ring-1 ring-white/[0.06] shadow-[0_32px_110px_rgba(0,0,0,0.95)] flex flex-col overflow-hidden animate-sheet-up outline-none"
       >
         <div className="sm:hidden pt-2.5 flex justify-center">
           <div className="sheet-handle" />
         </div>
 
         {/* Header */}
-        <div className="px-4 sm:px-6 pt-3.5 sm:pt-5 pb-3.5 border-b border-white/[0.06] flex items-center justify-between gap-3 shrink-0">
+        <div className="rtv-profile-heading px-4 sm:px-6 pt-3.5 sm:pt-5 pb-3.5 border-b border-white/[0.06] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             {authUser?.photoURL && !photoBroken ? (
               <img

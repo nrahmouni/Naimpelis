@@ -114,9 +114,9 @@ describe('Riffan Music Upgrade & Belgium Suite', () => {
     }
   });
 
-  it('defaults Riffan Music to English and wifiOnlyAutoDownload true with working Studio & Taste actions', () => {
+  it('defaults Riffan Music to Spanish and wifiOnlyAutoDownload true with working Studio & Taste actions', () => {
     const initial = useMusicStore.getState();
-    expect(initial.musicLang).toBe('en');
+    expect(initial.musicLang).toBe('es');
     expect(initial.wifiOnlyAutoDownload).toBe(true);
 
     initial.setSpatialTrajectory('figure8');
@@ -151,6 +151,7 @@ describe('Riffan Music Upgrade & Belgium Suite', () => {
       const fakeRes = {
         statusCode: 502,
         setHeader: () => undefined,
+        getHeader: () => undefined,
         on: (ev: string, cb: () => void) => {
           if (ev === 'finish') finishCb = cb;
         },

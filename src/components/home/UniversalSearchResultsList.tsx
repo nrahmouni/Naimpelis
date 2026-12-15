@@ -1,3 +1,4 @@
+import { rememberPoster } from '../../design-system/SheetGrip';
 import React from 'react';
 import { ArrowUpRight, Film, Music2, Pause, Play, Radio, Tv } from 'lucide-react';
 import type {
@@ -17,11 +18,6 @@ import { useMusicStore } from '../../store/useMusicStore';
 import { CoverArt } from '../music/CoverArt';
 import { formatMusicTime } from '../music/SpotifyPlayerBar';
 import type { HallmarkGameItem, SearchCategoryFilter } from './homeSearchTypes';
-
-const FOUR_K_FEATURED_TMDB_IDS = [
-  693134, 872585, 157336, 361743, 414906, 335984, 569094, 76600, 558449, 155,
-  27205, 299534, 533535,
-];
 
 export interface UniversalMusicMatches {
   tracks: MusicTrack[];
@@ -435,8 +431,9 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                 <button
                   key={movie.id || movie.tmdbId}
                   type="button"
-                  onClick={() => {
+                  onClick={(event) => {
                     triggerHaptic('light');
+                    rememberPoster(event.currentTarget);
                     onOpenMovieDetails(movie);
                   }}
                   className="rtv-search-poster group rounded-lg overflow-hidden bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 text-left cursor-pointer transition-all active:scale-95 flex flex-col"
@@ -450,15 +447,6 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                       imgClassName="object-cover group-hover:scale-105 transition-transform duration-200"
                       fallbackTitle={movie.title}
                     />
-                    {Boolean(
-                      movie.is4k ||
-                        (movie.tmdbId && FOUR_K_FEATURED_TMDB_IDS.includes(movie.tmdbId))
-                    ) && (
-                      <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-black/85 border border-amber-400/80 text-[9px] font-black tracking-wider text-amber-300 shadow-sm flex items-center gap-1">
-                        <span>4K</span>
-                        <span className="text-[8px] text-cyan-300">HDR</span>
-                      </span>
-                    )}
                     {movie.rating && (
                       <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[10px] font-mono font-bold text-amber-300 tabular-nums">
                         ★ {movie.rating}
@@ -470,7 +458,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                       {movie.title}
                     </p>
                     <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 mt-1">
-                      <span>{movie.year || 'HD'}</span>
+                      {movie.year && <span>{movie.year}</span>}
                       {Boolean(movie.is4k) && (
                         <span className="px-1 rounded bg-amber-400/20 text-amber-300 font-mono text-[9px] font-bold">
                           4K
@@ -507,8 +495,9 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                 <button
                   key={s.id || s.tmdbId}
                   type="button"
-                  onClick={() => {
+                  onClick={(event) => {
                     triggerHaptic('light');
+                    rememberPoster(event.currentTarget);
                     onOpenSeriesPage(s);
                   }}
                   className="rtv-search-poster group rounded-lg overflow-hidden bg-[var(--bg-surface)] hover:bg-[var(--bg-elevated)] border border-white/[0.08] hover:border-[var(--brand-primary)]/60 text-left cursor-pointer transition-all active:scale-95 flex flex-col"
@@ -533,7 +522,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                       {s.title}
                     </p>
                     <p className="text-[10px] text-zinc-400 mt-1">
-                      {s.year || 'HD'} · {pickLang(lang, { es: 'Serie', ca: 'Sèrie', en: 'Series' })}
+                      {s.year && s.year + ' · '}{pickLang(lang, { es: 'Serie', ca: 'Sèrie', en: 'Series' })}
                     </p>
                   </div>
                 </button>

@@ -165,6 +165,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
 
   return (
     <div
+      data-match-center={variant}
       className={
         variant === 'docked'
           ? 'rounded-2xl bg-[#0D0D13] ring-1 ring-white/[0.06] shadow-[0_20px_52px_rgba(0,0,0,0.82)] overflow-hidden'
@@ -173,7 +174,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
     >
       {/* Scoreboard Header */}
       {variant === 'docked' && (
-        <div className="px-4 py-3.5 bg-[#12121A] border-b border-white/[0.06] space-y-3">
+        <div className="rtv-match-header px-4 py-3.5 bg-[#12121A] border-b border-white/[0.06] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 min-w-0 flex-1">
               {resolvedState === 'live' ? (
@@ -331,7 +332,8 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
             ) : (
               <div className="flex flex-col items-center shrink-0 min-w-[72px]">
                 <div
-                  className={`text-xl sm:text-2xl font-mono font-black tabular-nums tracking-tight ${
+                  key={resolvedHomeScore + ":" + resolvedAwayScore}
+                  className={`rtv-score-value text-xl sm:text-2xl font-mono font-black tabular-nums tracking-tight ${
                     resolvedState === 'live' ? 'text-rose-400' : 'text-white'
                   }`}
                 >
@@ -370,6 +372,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
                   const isActiveSignal = idx === (activeTrackIndex ?? 0);
                   return (
                     <button
+                      aria-pressed={isActiveSignal}
                       key={`${tr.id || 'signal'}-${idx}`}
                       type="button"
                       onClick={() => {
@@ -399,7 +402,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
 
       {!isCollapsed && (
         <div className={variant === 'docked' ? 'p-3.5 sm:p-4 space-y-4' : 'space-y-4'}>
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2.5 border-b border-white/[0.06]">
+          <div className="rtv-match-tabs flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2.5 border-b border-white/[0.06]">
             {(
               [
                 {
@@ -426,6 +429,7 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
             ).map((tab) => (
               <button
                 key={tab.key}
+                aria-pressed={tab.key === activeTab}
                 type="button"
                 onClick={() => {
                   triggerHaptic('light');
