@@ -490,7 +490,7 @@ if (['tetris','hextris','game2048','tvtrivia'].indexOf(id) !== -1) return 'puzzl
 return 'arcade';
 }
 var RIFFAN_PREMIUM_GAMES = [
-  {id:'snakeclassic',name:'Snake Party',genre:'ARCADE CLÁSICO 2D',description:'6 serpientes · Frutas · Música · Bombas',art:'snakeclassic'},
+  {id:'snakeclassic',name:'Snake Party',genre:'ARCADE CLÁSICO 2D',description:'6 mundos · Frutas · Música · Bombas',art:'snakeclassic'},
   {id:'soccerfive',name:'Soccer 5-a-side',genre:'FÚTBOL 5 CONTRA 5',description:'Partidos rápidos · Torneos · Entrenamiento',art:'soccerfive'},
   {id:'padishooter',name:'PaDi Shooter 89',genre:'PENALTIS RETRO 2D',description:'5 lanzamientos · Portero · 1 o 2 jugadores',art:'padishooter'},
   {id:'pitchduel',name:'Pitch Duel',genre:'FÚTBOL ARCADE 2D',description:'Duelos 1 contra 1 · Superpoderes · Penaltis',art:'pitchduel'},
@@ -596,7 +596,7 @@ function openTvGame(gameId) {
   scr.style.display='flex';scr.tabIndex=-1;
   scr.style.outline='none';
   var frame=document.createElement('iframe');frame.id='tv-riffan-racing-frame';
-  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library18';
+  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library19';
   frame.style.cssText='display:block;width:100%;height:100%;min-height:0;border:0;background:#101318;flex:1';
   frame.setAttribute('allow','autoplay; fullscreen; gamepad');frame.setAttribute('allowfullscreen','');
   frame.tabIndex=-1;
