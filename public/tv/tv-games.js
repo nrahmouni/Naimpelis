@@ -449,6 +449,7 @@ var RIFFAN_PREMIUM_GAMES = [
   {id:'riffan-racing',name:'Velocity Rush',genre:'CARRERAS 3D',description:'9 circuitos · 20 coches · Garaje y rivales IA',art:'racing'},
   {id:'orbit',name:'ORBIT',genre:'AVENTURA · PUZLES 3D',description:'24 niveles · 4 mundos · Gravedad y exploración',art:'orbit'},
   {id:'orbit2',name:'ORBIT 2',genre:'AVENTURA · PUZLES 3D',description:'40 niveles · 4 mundos · Física Easy y Extreme',art:'orbit2'},
+  {id:'dragon',name:'Dragon’s Reach',genre:'PLATAFORMAS 3D',description:'Islas flotantes · Dragones · Exploración y combate',art:'dragon'},
   {id:'serpentine',name:'Serpentine',genre:'ARCADE 3D',description:'3 dificultades · Reflejos · Récords personales',art:'serpentine'},
   {id:'floodlight',name:'Floodlight Derby',genre:'FÚTBOL 3D',description:'16 clubes · Partidos completos · Copa eliminatoria',art:'floodlight'},
   {id:'glasswake',name:'Glasswake',genre:'ACCIÓN 3D',description:'Oleadas de enemigos · Mejoras · Récords',art:'glasswake'}
@@ -460,7 +461,7 @@ function renderTvGamesCatalogInto(container) {
   var grid=document.createElement('div');grid.className='tv-premium-games-grid';
   RIFFAN_PREMIUM_GAMES.forEach(function(game){
     var card=document.createElement('button');card.type='button';card.className='tv-premium-game '+game.art;card.setAttribute('data-game',game.id);
-    card.innerHTML='<img class="tv-premium-game-art" alt="" src="'+(location.protocol==='file:'?'./':'/')+'games/shared/'+game.art+(game.id==='floodlight'||game.id==='glasswake'||game.id==='orbit2'?'.jpg':'.svg')+'"><span class="tv-premium-game-copy"><small>'+game.genre+'</small><strong>'+game.name+'</strong><span>'+game.description+'</span><b>Jugar →</b></span>';
+    card.innerHTML='<img class="tv-premium-game-art" alt="" src="'+(location.protocol==='file:'?'./':'/')+'games/shared/'+game.art+(game.id==='floodlight'||game.id==='glasswake'||game.id==='orbit2'||game.id==='dragon'?'.jpg':'.svg')+'"><span class="tv-premium-game-copy"><small>'+game.genre+'</small><strong>'+game.name+'</strong><span>'+game.description+'</span><b>Jugar →</b></span>';
     card.onclick=function(){lastHubFocusedEl=card;openTvGame(game.id);};grid.appendChild(card);
   });
   container.appendChild(grid);
@@ -541,7 +542,7 @@ function openTvGame(gameId) {
   TV_GAME_ACTIVE=selected.id;scr.setAttribute('data-game',TV_GAME_ACTIVE);
   scr.style.display='flex';
   var frame=document.createElement('iframe');frame.id='tv-riffan-racing-frame';
-  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library7';
+  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library8';
   frame.style.cssText='display:block;width:100%;height:100%;border:0;background:#101318;flex:1';
   frame.setAttribute('allow','autoplay; fullscreen; gamepad');frame.setAttribute('allowfullscreen','');
   frame.tabIndex=0;

@@ -26,7 +26,7 @@ try{
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
   await page.goto(origin+'/host');
-  assert.equal(await page.locator('#catalog .tv-premium-game').count(),6);
+  assert.equal(await page.locator('#catalog .tv-premium-game').count(),7);
   async function key(code,down=true){
     await page.evaluate(({code,down})=>{const e=new Event(down?'keydown':'keyup',{bubbles:true,cancelable:true});Object.defineProperty(e,'keyCode',{value:code});document.dispatchEvent(e);},{code,down});
   }
@@ -83,5 +83,10 @@ try{
   await key(19);await key(19,false);await key(23);await key(23,false);await key(10009);
   await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
   console.log('PASS ORBIT 2: real level start and remote Back exit');
+  const dragon=await launch('dragon');
+  await dragon.locator('body[data-game-ready=true]').waitFor({state:'attached',timeout:120000});
+  await key(19);await key(19,false);await key(23);await key(23,false);await key(10009);
+  await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
+  console.log('PASS Dragon’s Reach: generated realm and remote exit');
   assert.deepEqual(errors,[]);
 }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}

@@ -9,7 +9,7 @@
   exitButton.style.cssText='position:fixed;z-index:110;bottom:8px;left:8px;background:#171b20;color:white;border:1px solid #ffffff55;border-radius:6px;padding:7px 10px;font:600 12px Arial;cursor:pointer;pointer-events:auto;';
   exitButton.onclick=exit;document.body.appendChild(exitButton);
   var synthetic=false,held={},timers={},lastPanel=null,selected=null,okDown=false,okTimer=null,okRelease=null;
-  if(!tv){if((game==='floodlight'||game==='glasswake')&&navigator.maxTouchPoints>0)installTouch();return;}
+  if(!tv){if((game==='floodlight'||game==='glasswake'||game==='dragon')&&navigator.maxTouchPoints>0)installTouch();return;}
   document.body.classList.add('riffan-tv-mode');
   document.addEventListener('focusin',function(e){if(e.target&&e.target.matches('button,[role="button"],input,select'))selected=e.target;});
   var codes={4:'Escape',8:'Escape',27:'Escape',10009:'Escape',461:'Escape',13:'Enter',23:'Enter',66:'Enter',32:'Enter',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',19:'ArrowUp',20:'ArrowDown',21:'ArrowLeft',22:'ArrowRight'};
@@ -17,6 +17,7 @@
   function key(e){if([4,8,27,166,461,10009].indexOf(e.keyCode||e.which)>=0||/^(Escape|Backspace|Back|BrowserBack|GoBack|NavigateBack|Return)$/.test(e.key||e.code||''))return 'Escape';return codes[e.keyCode||e.which]||names[e.key]||e.key||e.code;}
   function visible(e){if(!e||e.disabled||e.closest('[hidden],.hidden,[aria-hidden="true"]'))return false;var r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden';}
   function panel(){
+    if(game==='dragon'){return document.querySelector('.dr-screens.is-on')||(!document.body.dataset.gameReady?document.body:null);}
     if(game==='floodlight'){return document.querySelector('#screens .screen') || (!document.body.dataset.gameReady?document.body:null);}
     if(game==='glasswake'){return document.querySelector('.screen.is-open') || (!document.body.dataset.gameReady?document.body:null);}
     if(game==='orbit'||game==='orbit2'){
@@ -63,7 +64,7 @@
     var style=document.createElement('style');style.textContent='#riffan-touch .rtouch{pointer-events:auto;touch-action:none;user-select:none;min-width:48px;min-height:44px;background:#142332cc;border:1px solid #ffffff88;border-radius:10px;color:white;font:700 15px Arial;padding:8px}#riffan-touch .rtouch:active{background:#447989}#riffan-touch .rtouch-dir{display:grid;grid-template-columns:repeat(3,48px);gap:3px;grid-template-areas:". up ." "left down right"}#riffan-touch .rtouch-actions{display:grid;grid-template-columns:repeat(2,minmax(48px,auto));gap:5px}';document.head.appendChild(style);
     function button(container,label,code,area){var b=document.createElement('button');b.type='button';b.textContent=label;b.className='rtouch';if(area)b.style.gridArea=area;function up(e){e.preventDefault();send(code,false,false);}b.addEventListener('pointerdown',function(e){e.preventDefault();try{b.setPointerCapture(e.pointerId);}catch(err){}send(code,true,false);});b.addEventListener('pointerup',up);b.addEventListener('pointercancel',up);b.addEventListener('lostpointercapture',up);container.appendChild(b);}
     var dir=document.createElement('div');dir.className='rtouch-dir';[['↑','ArrowUp','up'],['←','ArrowLeft','left'],['↓','ArrowDown','down'],['→','ArrowRight','right']].forEach(function(v){button(dir,v[0],v[1],v[2]);});layer.appendChild(dir);
-    var actions=document.createElement('div');actions.className='rtouch-actions';(game==='floodlight'?[['Pase','KeyK'],['Tiro','KeyJ'],['Cambiar','KeyE'],['Sprint','ShiftLeft'],['Pausa','KeyP']]:[['Esquivar','ShiftLeft'],['Pausa','Escape']]).forEach(function(v){button(actions,v[0],v[1]);});layer.appendChild(actions);document.body.appendChild(layer);
+    var actions=document.createElement('div');actions.className='rtouch-actions';(game==='floodlight'?[['Pase','KeyK'],['Tiro','KeyJ'],['Cambiar','KeyE'],['Sprint','ShiftLeft'],['Pausa','KeyP']]:game==='dragon'?[['Saltar','Space'],['Fuego','KeyE'],['Correr','ShiftLeft'],['Pausa','Escape']]:[['Esquivar','ShiftLeft'],['Pausa','Escape']]).forEach(function(v){button(actions,v[0],v[1]);});layer.appendChild(actions);document.body.appendChild(layer);
     function update(){layer.style.display=!panel()?'flex':'none';}new MutationObserver(update).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['class','data-game-ready']});update();
   }
   function action(k,down,repeat){
