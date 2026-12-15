@@ -11,8 +11,8 @@ import type {
 } from '../types';
 import type { PrimaryWorldId } from '../store/useAppStore';
 import { pickLang } from '../utils/i18n';
-import { formatAppVersionLabel, formatFooterVersionLabel } from '../utils/versionSync';
 import { triggerHaptic } from '../utils/haptics';
+import { formatAppVersionLabel } from '../utils/versionSync';
 import { PosterImage } from './ui/PosterImage';
 import { HomeHeroSpotlight } from './home/HomeHeroSpotlight';
 import { CinePosterCard } from './catalog/CinePosterCard';
@@ -261,7 +261,10 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   }, [effectiveHeroMovies]);
 
   return (
-    <div className="rtv-home-editorial w-full bg-[var(--bg-obsidian)] overflow-x-clip">
+    <div
+      data-app-version={formatAppVersionLabel()}
+      className="rtv-home-editorial w-full bg-[var(--bg-obsidian)] overflow-x-clip"
+    >
       <div className="rtv-home-content w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-3 sm:pt-5 pb-4 space-y-8 sm:space-y-12">
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
@@ -709,24 +712,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             ) : null}
           </section>
         )}
-
-        {/* Discreet OLED Version Footer */}
-        <footer
-          aria-label={formatAppVersionLabel()}
-          className="pt-4 pb-2 border-t border-white/[0.05] flex items-center justify-between gap-2 text-[11px] text-zinc-500"
-        >
-          <span className="inline-flex items-center gap-1.5 font-mono tabular-nums tracking-tight">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500/80 shrink-0" aria-hidden="true" />
-            <span>{formatFooterVersionLabel()}</span>
-          </span>
-          <span className="text-zinc-600">
-            {pickLang(lang, {
-              es: 'Estable · OLED',
-              ca: 'Estable · OLED',
-              en: 'Stable · OLED',
-            })}
-          </span>
-        </footer>
       </div>
     </div>
   );

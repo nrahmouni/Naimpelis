@@ -756,7 +756,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
       {(worldMode === 'futbol' || (!worldMode && activeSection === 'sports')) && (
         <React.Suspense
           fallback={
-            <div className="py-12 flex items-center justify-center">
+            <div className="py-12 min-h-[68dvh] flex items-center justify-center">
               <RiffanLoaderR size={36} />
             </div>
           }
@@ -796,7 +796,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
       {(worldMode === 'tv' || (!worldMode && activeSection === 'tdt')) && (
         <React.Suspense
           fallback={
-            <div className="py-12 flex items-center justify-center">
+            <div className="py-12 min-h-[68dvh] flex items-center justify-center">
               <RiffanLoaderR size={36} />
             </div>
           }

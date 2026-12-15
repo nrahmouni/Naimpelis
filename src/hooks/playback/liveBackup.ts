@@ -32,14 +32,14 @@ export function rankLiveBackups(tracks: StreamTrack[], current: number, failed: 
 export async function chooseLiveBackup(
   candidates: number[], urlFor: (index: number) => string, current: () => boolean
 ): Promise<number | undefined> {
-  const direct = (url: string) => !/^\/api\/(?:hls-proxy|futbolvivo\/live)\b/i.test(url);
-  const deadline = Date.now() + 3200;
+  const direct = (url: string) => !/^\/api\/(?:hls-proxy|futbolvivo\/live|providers\/live)\b/i.test(url);
+  const deadline = Date.now() + 3600;
   let inconclusive: number | undefined;
   for (let offset = 0; offset < candidates.length && current(); offset += 3) {
     const batch = candidates.slice(offset, offset + 3);
     if (direct(urlFor(batch[0])) || Date.now() >= deadline) return batch[0];
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), Math.min(1600, deadline - Date.now()));
+    const timer = setTimeout(() => controller.abort(), Math.min(2000, deadline - Date.now()));
     const tasks = batch.map(async index => {
       const url = urlFor(index);
       if (direct(url)) throw new Error('Direct playback');

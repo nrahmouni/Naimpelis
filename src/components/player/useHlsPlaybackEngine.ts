@@ -324,7 +324,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
       const now = Date.now();
       const isBlackScreen = !video || video.videoWidth === 0 || (video.currentTime || 0) < 0.1;
-      const minCooldown = isBlackScreen ? 1_200 : 3_000;
+      const minCooldown = isBlackScreen ? 400 : 3_000;
       if (cancelled || (didTriggerBackupSwitch && now - lastBackupSwitchAt < minCooldown)) {
         return false;
       }

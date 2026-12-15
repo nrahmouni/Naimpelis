@@ -614,7 +614,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
         <AppErrorBoundary resetKey={world}>
           <React.Suspense
             fallback={
-              <div className="py-4">
+              <div className="py-4 min-h-[68dvh]">
                 {world === 'tv' ? (
                   <ChannelRowSkeleton rows={6} />
                 ) : world === 'futbol' ? (

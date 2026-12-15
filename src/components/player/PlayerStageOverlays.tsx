@@ -621,7 +621,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         )}
 
       {streamError && !isExtracting && !isMinimized && (
-        <div className="absolute inset-0 z-40 bg-[#07070B]/96 backdrop-blur-md flex flex-col items-center p-2.5 sm:p-6 overflow-y-auto">
+        <div className="absolute inset-0 z-40 bg-[#07070B]/[0.97] sm:backdrop-blur-md flex flex-col items-center justify-start sm:justify-center p-2.5 sm:p-6 overflow-y-auto overscroll-contain">
           <ErrorState
             lang={lang}
             compact
@@ -651,7 +651,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 ? () => onSelectTrack(recoveryTrackIndex, currentTime)
                 : undefined
             }
-            className="my-auto w-full max-w-md bg-[#0E0F16]/95 border-white/12 shadow-2xl"
+            className="w-full max-w-md bg-[#0E0F16]/95 border-white/12 shadow-2xl shrink-0"
           >
             {videoRef && (videoState.mode === 'hls' || videoState.mode === 'direct') && (
               <div className="w-full pt-1">

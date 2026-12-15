@@ -53,10 +53,10 @@ export function PlaybackDiagnostics({lang,videoRef,track,className}:Props) {
   const techInfo = extractTechnicalSourceInfo(track);
   const metrics = open ? getUxQualitySummary() : null;
   return <div className={`w-full rounded-xl border border-white/15 bg-white/5 text-left ${className ?? 'max-w-sm'}`}>
-    <button type="button" className="w-full min-h-11 px-3 flex items-center justify-between gap-2 text-sm text-zinc-200 cursor-pointer" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>
-      <Activity size={17} aria-hidden="true"/><span className="flex-1">{pickLang(lang,{es:'Diagnóstico técnico',ca:'Diagnòstic tècnic',en:'Technical diagnostics'})}</span><ChevronDown size={18} aria-hidden="true" className={open?'rotate-180 transition-transform':'transition-transform'}/>
+    <button type="button" className="w-full min-h-10 px-3 flex items-center justify-between gap-2 text-xs sm:text-sm text-zinc-200 cursor-pointer" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>
+      <Activity size={16} aria-hidden="true"/><span className="flex-1 text-left">{pickLang(lang,{es:'Diagnóstico técnico',ca:'Diagnòstic tècnic',en:'Technical diagnostics'})}</span><ChevronDown size={17} aria-hidden="true" className={open?'rotate-180 transition-transform':'transition-transform'}/>
     </button>
-    {open&&<dl className="grid grid-cols-2 gap-2 px-3 pb-3 text-[13px]">
+    {open&&<dl className="grid grid-cols-2 gap-x-2 gap-y-1.5 px-3 pb-3 text-xs sm:text-[13px] max-h-[140px] sm:max-h-none overflow-y-auto">
       <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Conexión',ca:'Connexió',en:'Connection'})}</dt><dd className={snapshot.online?'text-zinc-200':'text-amber-300'}>{snapshot.online?pickLang(lang,{es:'Red disponible',ca:'Xarxa disponible',en:'Network available'}):pickLang(lang,{es:'Sin conexión',ca:'Sense connexió',en:'Offline'})}</dd>
       <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Resolución real',ca:'Resolució real',en:'Actual resolution'})}</dt><dd>{snapshot.resolution||unknown}</dd>
       <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Búfer',ca:'Búfer',en:'Buffered'})}</dt><dd>{snapshot.bufferedSeconds===null?unknown:snapshot.bufferedSeconds.toFixed(1)+' s'}</dd>

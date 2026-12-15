@@ -102,6 +102,31 @@ export function App() {
   }, [lang]);
 
   useEffect(() => {
+    // Preload primary Cine/TV/Sports hub chunk on idle so tab switches are 0ms instant with zero skeleton flash
+    if (typeof window === 'undefined') return;
+    let cancelled = false;
+    const warmHub = () => {
+      if (cancelled) return;
+      void import('./components/MediaCatalogHub').catch(() => {});
+      void import('./components/catalog/LiveTvWorldView').catch(() => {});
+      void import('./components/catalog/FootballWorldView').catch(() => {});
+    };
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+    if (typeof ric === 'function') {
+      ric(warmHub, { timeout: 900 });
+    } else {
+      const t = window.setTimeout(warmHub, 450);
+      return () => {
+        cancelled = true;
+        window.clearTimeout(t);
+      };
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
     // A cold device would otherwise sync every provider twelve seconds into
     // playback. The full catalog is only consumed by the Servers portal.
     if (activeWorld === 'server') ensureXtreamCatalogSyncStarted(false);

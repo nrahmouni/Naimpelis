@@ -54,7 +54,14 @@
 .rtv-settings-content { min-width: 0; }
 .rtv-transport-bar { text-shadow: 0 1px 5px rgba(0,0,0,.8); }
 @media (max-width: 900px) { .rtv-home-worlds-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 420px) { .rtv-home-world-card { min-height: 80px; padding: 10px 12px; gap: 8px; } .rtv-home-world-icon { width: 36px; height: 36px; } .rtv-home-world-arrow { display: none; } }
+@media (max-width: 480px) {
+  .rtv-home-world-card { flex-direction: column; align-items: flex-start; min-height: 92px; padding: 12px 13px; gap: 8px; border-color: rgba(255,255,255,.06); }
+  .rtv-home-world-icon { width: 34px; height: 34px; border-radius: 10px; }
+  .rtv-home-world-copy { width: 100%; gap: 2px; }
+  .rtv-home-world-copy strong { font-size: .875rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rtv-home-world-copy > span { font-size: .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rtv-home-world-arrow { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { .rtv-home-world-card { transition: none; } }
 
 /* Distinctive but restrained identity across music, sports and the games lobby. */
