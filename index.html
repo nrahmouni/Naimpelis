@@ -131,7 +131,7 @@
       .ident-lockup g:first-of-type path:nth-child(1) { --fold:translateY(68%) scaleY(.1); }
       .ident-lockup g:first-of-type path:nth-child(2) { --fold:translate(-36%,-52%) scale(.22); animation-delay:.23s; }
       .ident-lockup g:first-of-type path:nth-child(3) { --fold:translateX(-22%) scaleX(.24); animation-delay:.11s; }
-      .ident-lockup g:last-of-type path { animation:ident-letters .52s 1s cubic-bezier(.18,.75,.22,1) both; }
+      .ident-lockup g:last-of-type path { animation:ident-letters .46s 1.1s cubic-bezier(.18,.75,.22,1) both; }
       .ident-lockup g:last-of-type path:last-child { animation-delay:1.15s; }
       .ident-lockup:after {
         content:""; position:absolute; top:51%; left:-7%; width:42%; height:2px;
@@ -144,7 +144,7 @@
         100% { transform:translateX(0) scale(.234375); }
       }
       @keyframes ident-letters {
-        from { opacity:0; clip-path:inset(0 100% 0 0); transform:translateX(-12%); }
+        from { opacity:0; clip-path:inset(0 100% 0 0); transform:translateX(3%); }
         to { opacity:1; clip-path:inset(0); transform:none; }
       }
       @keyframes ident-ray {
