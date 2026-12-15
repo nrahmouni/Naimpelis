@@ -36,7 +36,7 @@ export function RiffiDuel({lang,signedIn,onWin,onLose,onCancel}:{lang:AppLanguag
     <div className="riffi-duel-top"><span>RIFFI / BOSS FIGHT</span><button type="button" disabled={busy} onClick={onCancel} aria-label={t('Salir del duelo','Sortir del duel','Leave duel')}><X/></button></div>
     <div className="riffi-duel-stats"><div><span><Heart size={15}/> {t('Tu vida','La teva vida','Your HP')} {combat.hp}%</span><i><b style={{width:combat.hp+'%'}}/></i></div><div><span>RIFFI {combat.boss}%</span><i><b style={{width:combat.boss+'%'}}/></i></div></div>
     <div className={'riffi-duel-stage phase-'+combat.phase}>
-      {!ready&&<span className="riffi-boss-fallback" aria-hidden="true">🐙</span>}
+      {!ready&&<span className="riffi-boss-fallback" aria-hidden="true">🐀</span>}
       <RiffiAvatar3D mood={combat.phase==='won'?'dead':'boss'} happy={false} onReady={setReady}/>
       {slash>0&&<div key={slash} className="riffi-duel-slash" aria-hidden="true"/>}
     </div>
