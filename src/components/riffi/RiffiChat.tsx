@@ -43,7 +43,7 @@ export function RiffiChat({open,lang,movies,matches,onClose,onVoice,onMovie}:Pro
     }
     if(/riffina|novia|girlfriend|parella/.test(q))return result(t('Riffina está ocupada. Y no, no te voy a contar toda mi vida privada.','La Riffina està ocupada. No et penso explicar la meva vida privada.','Riffina is busy. No, I will not tell you my entire private life.'));
     if(/^(hola|hey|hello|hi|ei|bon dia|buenas)\b/.test(q))return result(t('¿Qué quieres, humano? Habla claro.','Què vols, humà? Parla clar.','What do you want, human? Speak up.'));
-    if(/quien eres|qui ets|who are you|tu nombre/.test(q))return result(t('Soy Riffi. Ocho tentáculos, cero paciencia y dueño autoproclamado de RiffanTV.','Soc Riffi. Vuit tentacles i zero paciència.','I am Riffi. Eight tentacles, zero patience.'));
+    if(/quien eres|qui ets|who are you|tu nombre/.test(q))return result(t('Soy Riffi. Rata ninja, cero paciencia y dueño autoproclamado de RiffanTV.','Soc Riffi. Rata ninja i zero paciència.','I am Riffi. Ninja rat, zero patience.'));
     return result(t('Mi conexión con la IA no responde. Puedo hablarte de las películas cargadas, los partidos en directo o de Riffina.','La connexió amb la IA no respon. Puc parlar de pel·lícules, partits o la Riffina.','My AI connection is unavailable. I can talk about loaded movies, live matches or Riffina.'));
   };
   const send=async(value:string)=>{
