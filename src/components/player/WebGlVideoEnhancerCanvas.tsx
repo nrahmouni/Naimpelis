@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { EnhancerTuningParams } from '../../utils/videoImageEnhancer';
+import { getDehazeStrength, type EnhancerTuningParams } from '../../utils/videoImageEnhancer';
 
 interface WebGlVideoEnhancerCanvasProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -78,7 +78,7 @@ void main() {
     max(abs(lC - calcLuma(e)), abs(lC - calcLuma(w)))
   );
   vec3 avg5 = (raw + n + s + e + w) * 0.2;
-  float flatMask = smoothstep(0.09, 0.012, maxGrad);
+  float flatMask = 1.0 - smoothstep(0.012, 0.09, maxGrad);
   vec3 base = mix(raw, avg5, clamp(u_deblock, 0.0, 0.75) * flatMask);
 
   // 2) Contrast Adaptive Sharpening (CAS-inspired 4-tap neighborhood)
@@ -93,13 +93,41 @@ void main() {
     1.0
   );
 
-  // Anti-fog: conservative local veil suppression using the already sampled neighborhood.
-  // Protect dark regions, bright graphics and saturated colors; no extra texture reads.
-  float localDark = min(mn.r, min(mn.g, mn.b));
-  float localLuma = calcLuma(avg5);
-  float fogMask = smoothstep(0.10, 0.38, localDark) * (1.0 - smoothstep(0.70, 0.94, localLuma));
-  float veil = clamp(u_dehaze * fogMask, 0.0, 0.14);
-  sharpened = clamp((sharpened - vec3(veil)) / (1.0 - veil), 0.0, 1.0);
+  // Spatial airlight recovery, inspired by dark-channel estimation. Unlike the
+  // other profiles, dehaze does not stack a global HDR S-curve over the result.
+  if (u_dehaze > 0.0) {
+    // Wider normalized taps capture the veil around a player, rather than only
+    // adjacent pixels. Only active in this profile, with no CPU readbacks.
+    vec2 radius = vec2(0.014, 0.018);
+    vec3 a0 = texture(u_tex, clamp(uv + vec2(radius.x, radius.y), 0.0, 1.0)).rgb;
+    vec3 a1 = texture(u_tex, clamp(uv + vec2(-radius.x, radius.y), 0.0, 1.0)).rgb;
+    vec3 a2 = texture(u_tex, clamp(uv + vec2(radius.x, -radius.y), 0.0, 1.0)).rgb;
+    vec3 a3 = texture(u_tex, clamp(uv - radius, 0.0, 1.0)).rgb;
+    vec3 broad = (a0 + a1 + a2 + a3) * 0.25;
+    vec3 low = min(min(a0,a1),min(a2,a3));
+    float lowDark = min(low.r,min(low.g,low.b));
+    float avgDark = min(broad.r,min(broad.g,broad.b));
+    float dark = min(raw.r,min(raw.g,raw.b));
+    float localFloor = mix(lowDark, avgDark, 0.55);
+    float estimatedVeil = clamp((localFloor - 0.035) * u_dehaze * 0.85, 0.0, 0.58);
+    // Keep clean, dark areas intact and protect white shirts, overlays and floodlights.
+    float brightest = max(raw.r,max(raw.g,raw.b));
+    float highlights = 1.0 - smoothstep(0.83,0.99,calcLuma(raw));
+    float veil = min(estimatedVeil * highlights, dark * 0.72);
+    float transmission = max(0.42, 1.0 - veil);
+    vec3 restored = clamp((sharpened - vec3(veil)) / transmission, 0.0, 1.0);
+    // Gently strengthen real local edges, without crushing the entire pitch.
+    float localDetail = clamp(calcLuma(raw) - calcLuma(broad), -0.18, 0.18);
+    float detail = localDetail * u_dehaze * 0.24 * highlights;
+    restored = clamp(restored + vec3(detail), 0.0, 1.0);
+    float mid = calcLuma(restored);
+    restored = mix(vec3(mid), restored, 1.0 + 0.045*u_dehaze);
+    // Honor fine contrast adjustment without repeating the original aggressive curve.
+    restored += vec3((mid - 0.5) * (u_contrast - 1.0) * 0.13 * highlights);
+    restored = mix(restored, raw, smoothstep(0.92,1.0,brightest) * smoothstep(0.78,0.95,calcLuma(raw)));
+    outColor = vec4(clamp(restored,0.0,1.0),1.0);
+    return;
+  }
 
   // 3) Synthetic HDR inverse tone-mapping + shadow lift preserving pure OLED blacks
   float luma = calcLuma(sharpened);
@@ -376,7 +404,7 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
       gl.uniform1f(uniforms.saturation, p.saturation);
       gl.uniform1f(uniforms.skinProtect, p.skinProtect);
       gl.uniform1f(uniforms.turfPop, p.turfPop);
-      gl.uniform1f(uniforms.dehaze, p.effectiveProfile === 'dehaze' ? (p.intensity === 'soft' ? 0.045 : p.intensity === 'max' ? 0.14 : 0.085) : 0);
+      gl.uniform1f(uniforms.dehaze, p.effectiveProfile === 'dehaze' ? getDehazeStrength(p.intensity) : 0);
       gl.uniform1f(uniforms.splitEnabled, isSplit ? 1 : 0);
       gl.uniform1f(uniforms.splitX, Math.max(0.05, Math.min(0.95, splitPct / 100)));
 
