@@ -24,7 +24,7 @@ export function CineDiscoverPanel(p:Props){
  const ranked=useMemo(()=>rank(pool,p.kind,taste,p.history,p.saved,meta,seed),[pool,p.kind,taste,p.history,p.saved,meta,seed]);
  const hero=new Set(p.heroKeys),forYou=ranked.filter(i=>!hero.has(keyOf(i,p.kind))).slice(0,10);
  const used=new Set([...p.heroKeys,...forYou.map(i=>keyOf(i,p.kind))]);
- const because=taste.enabled?becauseYouWatched(ranked,p.history,p.kind,meta,[...used]):null;
+ const because=taste.enabled?becauseYouWatched(ranked,p.history,p.kind,meta,[...used],pool):null;
  because?.items.forEach(i=>used.add(keyOf(i,p.kind)));
  const followed=taste.enabled?ranked.filter(i=>!used.has(keyOf(i,p.kind))&&taste.follows.some(label=>followsTitle(i,meta[keyOf(i,p.kind)],label))).slice(0,10):[];
  const rows=buildRows(ranked,p.kind,meta,seed,[...used,...(followed.length>=3?followed:[]).map(i=>keyOf(i,p.kind))]).slice(0,Math.max(1,3-(followed.length>=3?1:0)-(because?1:0)));
