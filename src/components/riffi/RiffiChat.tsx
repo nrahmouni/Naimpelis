@@ -52,15 +52,19 @@ export function RiffiChat({life,open,lang,movies,matches,onClose,onVoice,onMovie
     }
     if(/riffina|novia|girlfriend|parella/.test(q))return result(t('Riffina está ocupada. Y no, no te voy a contar toda mi vida privada.','La Riffina està ocupada. No et penso explicar la meva vida privada.','Riffina is busy. No, I will not tell you my entire private life.'));
     if(/^(hola|hey|hello|hi|ei|bon dia|buenas)\b/.test(q))return result(t('¿Qué quieres, humano? Habla claro.','Què vols, humà? Parla clar.','What do you want, human? Speak up.'));
+    if(/(?:como|com|how).{0,14}(?:esta|estas|va|are you|et trobes)|^que tal|^que lo que|^klk|^todo bien/.test(q)){
+      return result(life&&life.anger>60?t('Enfadado. Todavía me acuerdo de la escoba.','Enfadat. Encara recordo l’escombra.','Annoyed. I still remember the broom.'):life&&life.energy<30?t('Cansadísimo. Necesito dormir.','Estic cansat. Necessito dormir.','Exhausted. I need sleep.'):t('Bien, mi loco. Buscando algo que hacer. ¿Y tú?','Bé, crac. Buscant alguna cosa per fer. I tu?','Doing fine. Looking for trouble. How about you?'));
+    }
+    if(/^(?:j[aeiou]){2,}|^(?:ha){2,}|^lol\b/.test(q))return result(t('Ríete, ríete. Luego no llores cuando desaparezca tu botón.','Riu, riu. Després no ploris quan desaparegui el botó.','Laugh all you want. Do not cry when your button disappears.'));
     if(/quien eres|qui ets|who are you|tu nombre/.test(q))return result(t('Soy Riffi. Rata ninja, cero paciencia y dueño autoproclamado de RiffanTV.','Soc Riffi. Rata ninja i zero paciència.','I am Riffi. Ninja rat, zero patience.'));
-    return result(t('Mi conexión con la IA no responde. Puedo hablarte de las películas cargadas, los partidos en directo o de Riffina.','La connexió amb la IA no respon. Puc parlar de pel·lícules, partits o la Riffina.','My AI connection is unavailable. I can talk about loaded movies, live matches or Riffina.'));
+    return result(t('No tengo conexión al modelo ahora mismo. Prueba de nuevo en un momento.','Ara no tinc connexió al model. Torna-ho a provar.','My AI model is unavailable right now. Try again in a moment.'));
   };
   const send=async(value:string)=>{
     const text=value.trim().slice(0,500);if(!text||busy.current||!open)return;
     const history:Message[]=[...messages,{role:'user' as const,text}].slice(-30);
     setMessages(history);setDraft('');setPending(true);busy.current=true;
     const ctrl=new AbortController();request.current=ctrl;
-    const timeout=window.setTimeout(()=>ctrl.abort(),22000);
+    const timeout=window.setTimeout(()=>ctrl.abort(),45000);
     let response:Message;
     try{
       const data=await studioFetch<{reply?:string;engineMode?:string}>('/api/ai/chat',{method:'POST',signal:ctrl.signal,body:JSON.stringify({
@@ -69,7 +73,7 @@ export function RiffiChat({life,open,lang,movies,matches,onClose,onVoice,onMovie
         riffiContext:JSON.stringify({pet:life?{hunger:life.hunger,energy:life.energy,affection:life.affection,anger:life.anger,care:life.care,chases:life.chases,lastEvent:life.lastEvent}:undefined,movies:movies.filter(m=>m.mediaType!=='tv').slice(0,24).map(m=>({title:m.title,year:m.year,genres:m.genres})),live:matches.filter(m=>m.isLive).slice(0,6).map(m=>({home:m.homeTeam,away:m.awayTeam,score:m.homeScore+'–'+m.awayScore}))})
       })});
       const reply=String(data.reply||'').trim();
-      response=data.engineMode==='gemini'&&reply?{role:'assistant',text:reply.slice(0,1800)}:localReply(text);
+      response=(data.engineMode==='gemini'||data.engineMode==='ollama')&&reply&&reply!=='Sin respuesta generada.'?{role:'assistant',text:reply.slice(0,1800)}:localReply(text);
     }catch{response=localReply(text);}
     finally{window.clearTimeout(timeout);}
     if(request.current!==ctrl)return;
