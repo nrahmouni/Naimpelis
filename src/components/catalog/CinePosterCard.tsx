@@ -209,6 +209,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
         <span className="sr-only" aria-live="polite">{isBookmarked?pickLang(lang,{es:'En mi lista',ca:'A la meva llista',en:'In my list'}):''}</span>
         {onToggleBookmark && (
           <button
+            data-riffi-stealable="true"
             type="button"
             onClick={(e) => {
               e.stopPropagation();
