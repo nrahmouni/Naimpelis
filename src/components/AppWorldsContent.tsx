@@ -42,6 +42,7 @@ const DaznMovistarWorldView = lazyWithRetry(() =>
     default: m.DaznMovistarWorldView,
   }))
 );
+const TrailerFeed = lazyWithRetry(() => import('./reels/TrailerFeed').then(m=>({default:m.TrailerFeed})));
 const RiffanMusicWorldView = lazyWithRetry(() =>
   import('./music/RiffanMusicWorldView').then((m) => ({
     default: m.RiffanMusicWorldView,
@@ -294,6 +295,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'movistardazn') {
       target = { kind: 'world', world: 'movistardazn' };
       title = 'RiffanTV · Deportes Premium';
+    } else if (activeWorld === 'trailers') {
+      target = { kind: 'world', world: 'trailers' };
     } else if (activeWorld === 'music') {
       target = { kind: 'world', world: 'music' };
       title = 'RiffanTV · Música y radios';
@@ -866,6 +869,16 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         />
       </WorldShell>
     );
+  }
+
+  if (activeWorld === 'trailers') {
+    return <React.Suspense fallback={<div role="status" className="p-8 text-center">…</div>}>
+      <TrailerFeed lang={lang} movies={quickPool.movies} watchlist={watchlist}
+        suspended={suppressHomeSearchOverlay || isPlayerActive}
+        onPlay={movie=>{void playback.handlePlayMovie(movie);}}
+        onDetails={movie=>{const store=useAppStore.getState();store.setRequestedSeriesModal(null);store.setRequestedMovieModal(movie);}}
+        onSave={movie=>socialActions.handleToggleCatalogFavorite(movie)}/>
+    </React.Suspense>;
   }
 
   if (activeWorld === 'music') {
