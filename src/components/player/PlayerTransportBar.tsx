@@ -112,6 +112,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
   const transportRef = React.useRef<HTMLDivElement>(null);
   const dragRef = React.useRef<{ pointerId: number; value: number; start: number; end: number } | null>(null);
   const [previewTime, setPreviewTime] = React.useState<number | null>(null);
+  const [hoverTime, setHoverTime] = React.useState<number | null>(null);
   const pointerSupported = typeof window !== 'undefined' && 'PointerEvent' in window;
   const finiteDuration = Number.isFinite(duration) && duration > 0;
   const safeTime = Number.isFinite(currentTime) ? Math.max(0, currentTime) : 0;
@@ -120,6 +121,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
     if (!showControls || isTouchLocked) {
       dragRef.current = null;
       setPreviewTime(null);
+      setHoverTime(null);
     }
   }, [showControls, isTouchLocked]);
   const t = UI_COPY[lang];
@@ -138,6 +140,8 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
       ref={transportRef}
       data-player-transport-bar="true"
       aria-hidden={!controlsActive}
+      inert={!controlsActive}
+      onFocusCapture={revealControls}
       className={`rtv-transport-bar ${isLive ? 'rtv-transport-live' : 'rtv-transport-vod'} pointer-events-none absolute bottom-0 inset-x-0 ${
         activeHudMenu ? 'z-50' : 'z-30'
       } pt-3 bg-gradient-to-t from-black/90 via-black/60 to-transparent transition-opacity duration-300 ${
@@ -153,6 +157,8 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
         const span = Math.max(0.001, maxSec - minSec);
         const clampedVal = Math.max(minSec, Math.min(maxSec, displayTime));
         const pct = Math.min(100, Math.max(0, ((clampedVal - minSec) / span) * 100));
+        const tooltipSec = previewTime ?? hoverTime;
+        const tooltipPct = tooltipSec === null ? pct : Math.max(0, Math.min(100, (tooltipSec - minSec) / span * 100));
         return (
           <div className="rtv-transport-timeline-row">
           <div
@@ -170,9 +176,16 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
             }}
             onPointerMove={(e) => {
               const drag = dragRef.current;
-              if (!drag || drag.pointerId !== e.pointerId) return;
-              e.stopPropagation();
               const rect = e.currentTarget.getBoundingClientRect();
+              if (!drag) {
+                if (controlsActive && e.pointerType === 'mouse') {
+                  const ratio = shouldRotate90 ? (e.clientY - rect.top) / Math.max(1, rect.height) : (e.clientX - rect.left) / Math.max(1, rect.width);
+                  setHoverTime(minSec + Math.max(0, Math.min(1, ratio)) * span);
+                }
+                return;
+              }
+              if (drag.pointerId !== e.pointerId) return;
+              e.stopPropagation();
               const ratio = shouldRotate90 ? (e.clientY - rect.top) / Math.max(1, rect.height) : (e.clientX - rect.left) / Math.max(1, rect.width);
               drag.value = drag.start + Math.max(0, Math.min(1, ratio)) * (drag.end - drag.start);
               setPreviewTime(drag.value);
@@ -194,20 +207,21 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               onScrub(Math.max(minSec, Math.min(maxSec, drag.value)));
               revealControls();
             }}
-            onPointerCancel={() => { dragRef.current = null; setPreviewTime(null); }}
+            onPointerLeave={() => setHoverTime(null)}
+            onPointerCancel={() => { dragRef.current = null; setPreviewTime(null); setHoverTime(null); }}
             onLostPointerCapture={() => { dragRef.current = null; setPreviewTime(null); }}
             style={{ touchAction: pointerSupported ? 'none' : undefined }}
             className={`rtv-transport-scrubber group/scrub relative h-7 flex items-center px-1 mb-0.5 ${
               controlsActive ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none'
             }`}
           >
-            {previewTime !== null && (
+            {tooltipSec !== null && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded-md bg-black/85 backdrop-blur-md text-[11px] font-semibold text-white tabular-nums shadow-lg whitespace-nowrap"
-                style={{ left: `${Math.min(95, Math.max(5, pct))}%` }}
+                className="rtv-obsidian-seek-tooltip pointer-events-none absolute -top-7 -translate-x-1/2 px-2 py-0.5 rounded-md bg-black/85 text-[11px] font-semibold text-white tabular-nums shadow-lg whitespace-nowrap"
+                style={{ left: `${Math.min(95, Math.max(5, tooltipPct))}%` }}
               >
-                {formatTimecode(showDvrScrubber ? Math.max(0, clampedVal - minSec) : clampedVal)}
+                {formatTimecode(showDvrScrubber ? Math.max(0, tooltipSec - minSec) : tooltipSec)}
               </span>
             )}
             <div className="rtv-seek-track relative w-full h-1.5 group-hover/scrub:h-2 transition-all rounded-full bg-white/22 pointer-events-none">
@@ -215,7 +229,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 className={`h-full rounded-full ${
                   showDvrScrubber
                     ? 'bg-[#E50914]'
-                    : 'bg-gradient-to-r from-[#9146FF] via-[#6366F1] to-[#38BDF8] shadow-[0_0_12px_rgba(145,70,255,0.45)]'
+                    : 'rtv-obsidian-seek-fill bg-[#c7a6ff]'
                 }`}
                 style={{ width: `${pct}%` }}
               />
