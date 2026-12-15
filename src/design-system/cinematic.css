@@ -58,3 +58,10 @@
  .rtv-card-preview-control .rtv-preview-button {padding:0 8px;min-width:44px}
  .rtv-motion-poster .rtv-obsidian-card-synopsis {-webkit-line-clamp:2}
 }
+
+/* Keep touch actions visible without hiding the 4K/release label at top left. */
+@media(hover:none) {
+ .rtv-motion-poster .rtv-card-preview-control {opacity:1;pointer-events:auto;top:50px;left:6px;right:auto}
+ .rtv-motion-poster[data-preview-active=true] .rtv-card-preview-control {top:6px}
+}
+.rtv-motion-poster .rtv-card-preview-control .rtv-preview-button {max-width:100%;overflow:hidden;white-space:nowrap}

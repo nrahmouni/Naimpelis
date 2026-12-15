@@ -98,7 +98,7 @@ export function CinematicTrailerPreview({ item, kind, lang, compact=false, onAct
       <button ref={button} type="button" onClick={start} aria-pressed={active} aria-label={label+': '+item.title}
         className="rtv-preview-button min-h-11 rounded-full bg-black/80 border border-white/30 px-3 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-black focus-visible:ring-2 focus-visible:ring-white">
         {active ? <X size={15} aria-hidden="true" /> : <Film size={15} aria-hidden="true" />}
-        {compact&&!active ? <span className="rtv-card-preview-label">{label}</span> : phase === 'loading' ? pickLang(lang, { es: 'Cargando…', ca: 'Carregant…', en: 'Loading…' }) : label}
+        {compact ? <span className="sr-only">{label}</span> : phase === 'loading' ? pickLang(lang, { es: 'Cargando…', ca: 'Carregant…', en: 'Loading…' }) : label}
       </button>
       {phase === 'unavailable' && <span role="status" className="rounded-lg bg-black/90 px-2 py-1 text-xs text-white">
         {pickLang(lang, { es: 'Avance no disponible. Abre la ficha para más información.', ca: 'Avanç no disponible. Obre la fitxa per a més informació.', en: 'Preview unavailable. Open details for more information.' })}
