@@ -170,6 +170,7 @@ function moveFocusDirection(dir) {
       if (entries[mi] !== active) continue;
       var next = entries[mi + (dir === 'down' ? 1 : -1)];
       if (next) { next.focus(); return; }
+      if (dir === 'up') return;
       break;
     }
   }

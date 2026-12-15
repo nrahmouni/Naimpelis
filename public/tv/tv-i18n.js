@@ -104,6 +104,7 @@ var TV_I18N = {
     tabKids: 'Niños',
     tabGames: 'Juegos',
     tabMusic: 'Música',
+    tabLibrary: 'Mi lista',
     tabAirCast: 'Proyectar',
     railVoice: 'Voz IA',
     railPair: 'Conectar Móvil',
@@ -358,6 +359,7 @@ var TV_I18N = {
     tabKids: 'Niños · ES',
     tabGames: 'Jocs',
     tabMusic: 'Música',
+    tabLibrary: 'La meva llista',
     tabAirCast: 'Projectar',
     railVoice: 'Veu IA',
     railPair: 'Connectar Mòbil',
@@ -612,6 +614,7 @@ var TV_I18N = {
     tabKids: 'Niños (ES)',
     tabGames: 'Games',
     tabMusic: 'Music',
+    tabLibrary: 'My list',
     tabAirCast: 'AirCast',
     railVoice: 'Voice AI',
     railPair: 'Pair Phone',
@@ -900,6 +903,7 @@ function applyTvLanguage(nextLang) {
     kids: 'tabKids',
     games: 'tabGames',
     music: 'tabMusic',
+    library: 'tabLibrary',
     aircast: 'tabAirCast'
   };
   var tabLabels = document.querySelectorAll('#hub-nav-tabs .rail-label[data-i18n-tab]');

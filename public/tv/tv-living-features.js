@@ -62,7 +62,9 @@ function openTvMovieDetails(movie) {
   var play = tvLivingButton(tvLivingCopy('Reproducir', 'Reproduir', 'Play'), function () {
     closeTvMovieDetails(false); unlockAudio(); playMovieOnTv(movie, lang);
   }, 'tv-btn-primary');
-  content.appendChild(play); content.appendChild(options);
+  content.appendChild(play);
+  if (typeof tvFavoriteButton === 'function') content.appendChild(tvFavoriteButton(movie));
+  content.appendChild(options);
   panel.appendChild(content); modal.appendChild(panel); document.body.appendChild(modal);
   if (typeof invalidateTvFocusCache === 'function') invalidateTvFocusCache();
   play.focus();

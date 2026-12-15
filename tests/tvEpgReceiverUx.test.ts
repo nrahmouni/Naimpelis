@@ -125,3 +125,23 @@ describe('native TV music uses shared mobile contracts', () => {
     expect(resolve({ sourceType: 'youtube' }, {})).toBeNull();
   });
 });
+
+describe('native TV page layout and library identity', () => {
+  it('uses the mobile canonical ID format for movie, episode and favorite records', () => {
+    const script = readFileSync(new URL('../public/tv/tv-library.js', import.meta.url), 'utf8');
+    const helpers = runInNewContext(script + '\n({key:tvLibraryKey,resume:tvHistoryResume});', {}) as { key: (item: object, history: boolean) => string; resume: (sec: number, duration: number) => number };
+    expect(helpers.key({tmdbId:42,mediaType:'movie'},true)).toBe('movie-42');
+    expect(helpers.key({tmdbId:42,mediaType:'tv',season:2,episode:3},true)).toBe('tv-42-2-3');
+    expect(helpers.key({tmdbId:42,mediaType:'tv'},false)).toBe('series-42');
+    expect(helpers.resume(970,1000)).toBe(0);
+    expect(helpers.resume(350,1000)).toBe(350);
+  });
+  it('uses bounded pages instead of unbounded horizontal rails', () => {
+    const helper = source.slice(source.indexOf('function tvShelfPageSize'), source.indexOf('function appendSection'));
+    const size = runInNewContext(helper + '\ntvShelfPageSize;', {}) as (kind: string, full: boolean, width: number) => number;
+    expect(size('media',false,1200)).toBe(7);
+    expect(size('tdt',true,1200)).toBe(10);
+    expect(size('media',false,0)).toBe(1);
+    expect(source).toContain('tv-paged-grid');
+  });
+});

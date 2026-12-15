@@ -595,6 +595,7 @@ function pollRoomStateHttp() {
 }
 
 function exitPlayerToHubOrPairing() {
+  if (typeof tvFinishHistory === 'function') tvFinishHistory();
   var wasPaired = isPaired;
   activeTvTuneSeq += 1;
   cancelPendingTuneRequests();
@@ -726,7 +727,8 @@ function switchToLocalTrack(trackIdx, resumeSec) {
   });
 }
 
-function playLocalStream(itemTitle, itemSub, extractQueryUrl) {
+function playLocalStream(itemTitle, itemSub, extractQueryUrl, historyItem, resumeSec) {
+  if (typeof tvFinishHistory === 'function') tvFinishHistory();
   activeTvTuneSeq += 1;
   var localSeq = activeTvTuneSeq;
   cancelPendingTuneRequests();
@@ -759,6 +761,7 @@ function playLocalStream(itemTitle, itemSub, extractQueryUrl) {
       showToast(tvT('signalTempUnavail'));
       return;
     }
+    if (historyItem && typeof tvBeginHistory === 'function') tvBeginHistory(historyItem, resumeSec);
     localTracks = Array.isArray(data.tracks) ? data.tracks : [];
     localTrackIdx = 0;
     for (var i = 0; i < localTracks.length; i++) {
@@ -783,7 +786,7 @@ function playLocalStream(itemTitle, itemSub, extractQueryUrl) {
         subtitle: itemSub + (data.resolvedLabel ? ' · ' + data.resolvedLabel : ''),
         isPlaying: true,
         isLive: Boolean(data.isLive),
-        currentTime: 0
+        currentTime: Math.max(0, Number(resumeSec) || 0)
       },
       true
     );
@@ -794,6 +797,7 @@ var activeTvTuneSeq = 0;
 
 function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   if (!ch || !ch.channels || !ch.channels.length) return;
+  if (typeof tvFinishHistory === 'function') tvFinishHistory();
   if (!isFailoverAttempt && (!trackIndex || trackIndex === 0) && isTargetMovistarLaLigaChannelObj(ch) && ch.channels.length > 1) {
     var prioIdx = -1;
     for (var pi = 0; pi < ch.channels.length; pi++) {
@@ -1150,9 +1154,10 @@ function buildTvMovieRequest(movie, preferLang) {
     return encodeURIComponent(key) + '=' + encodeURIComponent(String(values[key]));
   }).join('&');
 }
-function playMovieOnTv(movie, preferLang) {
+function playMovieOnTv(movie, preferLang, resumeSec) {
   if (!movie) return;
-  playLocalStream(movie.title, (movie.year || 'HD') + ' · ' + tvT('movieLabel'), buildTvMovieRequest(movie, preferLang));
+  var lang = movie._forceEs ? 'ES' : (preferLang || 'ES');
+  playLocalStream(movie.title, (movie.year || 'HD') + ' · ' + tvT('movieLabel'), buildTvMovieRequest(movie, lang), typeof tvMakeHistory === 'function' ? tvMakeHistory(movie, lang) : null, resumeSec);
 }
 
 function openSeriesModalOnTv(item) {
@@ -1176,6 +1181,7 @@ function openSeriesModalOnTv(item) {
 
   smTitle.textContent = item.title || tvT('seriesLabel');
   smOverview.textContent = item.overview || tvT('loadingSeasons');
+  if (typeof tvAttachSeriesFavorite === 'function') tvAttachSeriesFavorite(item, smOverview);
   smBadge.textContent = item.year ? tvT('smBadge') + ' · ' + item.year : tvT('smBadge');
   smPoster.src = item.poster || '/icon.svg';
   smSeasons.innerHTML = '';
@@ -1273,7 +1279,9 @@ function loadTvSeriesSeason(tmdbId, seasonNum) {
           playLocalStream(
             (details.title || activeSeriesItem.title) + ' (' + ep.seasonNumber + 'x' + epNumStr + ')',
             (ep.title || tvT('episodeFallback')) + ' · ' + activeSeriesLang,
-            q
+            q,
+            typeof tvMakeHistory === 'function' ? tvMakeHistory(requestedItem, activeSeriesLang, ep) : null,
+            0
           );
         };
         smEpisodes.appendChild(eb);
