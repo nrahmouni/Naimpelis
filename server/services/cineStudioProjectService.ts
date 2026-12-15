@@ -1116,7 +1116,7 @@ async function executeAnalyzePipeline(
         effectiveAudioMode === 'original_only' || !project.narrationEnabled
           ? true
           : effectiveAudioMode === 'guided_narration'
-            ? false
+            ? Boolean(plan.aiEngineMeta?.fallbackUsed && act.keepOriginalDialogue && !act.narrationText)
             : Boolean(act.keepOriginalDialogue);
       const narDelay =
         keepOrig || effectiveAudioMode !== 'interleaved_hybrid' ? 0 : leadInSec;
@@ -1255,7 +1255,8 @@ async function executeAnalyzePipeline(
     project.status = 'ready';
     project.progressPct = 100;
     const missingVoices=builtScenes.filter(sc=>!sc.keepOriginalDialogue&&!sc.narrationAudioFile).length;
-    project.statusMessage = missingVoices ? `${builtScenes.length} escenas listas · ${missingVoices} locuciones pendientes; se reintentarán al exportar.` : project.editorialEvidence ? `${builtScenes.length} tomas verificadas. Revisa vídeo y audio antes de exportar.` : `${builtScenes.length} escenas listas en el editor NLE`;
+    const pendingNarrations=project.editorialEvidence&&project.narrationEnabled&&effectiveAudioMode!=='original_only'&&plan.aiEngineMeta?.fallbackUsed?builtScenes.filter(sc=>sc.keepOriginalDialogue&&!sc.narrationText&&(sc.sceneSummary.includes('narración pendiente')||sc.sceneSummary.includes('narration pending'))).length:0;
+    project.statusMessage = pendingNarrations ? `${builtScenes.length} tomas listas · ${pendingNarrations} narraciones pendientes. Se conserva el audio original; revisa y edita el guion.` : missingVoices ? `${builtScenes.length} escenas listas · ${missingVoices} locuciones pendientes; se reintentarán al exportar.` : project.editorialEvidence ? `${builtScenes.length} tomas verificadas. Revisa vídeo y audio antes de exportar.` : `${builtScenes.length} escenas listas en el editor NLE`;
     project.updatedAt = Date.now();
 
     await persistProjectToDisk(project);
