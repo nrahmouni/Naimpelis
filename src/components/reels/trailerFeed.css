@@ -1,0 +1,85 @@
+/* Scoped reels layout. Loaded with the feature, not the global design bundle. */
+.rtv-trailer-workspace.rtv-reels-workspace {
+  display:flex; flex:1 1 0; flex-direction:column; min-height:0; height:auto;
+  width:100%; overflow:hidden; padding:0; box-sizing:border-box;
+}
+.rtv-reels-workspace .rtv-reels-cinema {flex:1 1 0;height:auto;}
+.rtv-reels-cinema.rtv-trailer-feed {
+  display:flex; flex-direction:column; min-height:0; max-width:1100px;
+  width:100%; box-sizing:border-box; padding:0 16px 12px; overflow:hidden;
+  color:#f7f7f8; background:#050507;
+}
+.rtv-reels-cinema .rtv-trailer-heading {
+  display:flex; flex:none; align-items:center; justify-content:space-between;
+  height:48px; margin:0; padding:0 6px; border-bottom:1px solid #ffffff0d;
+}
+.rtv-reels-cinema .rtv-trailer-heading h1 {font-size:21px;letter-spacing:-.03em;font-weight:750;}
+.rtv-reels-cinema .rtv-trailer-heading>span {font-size:13px;border:0;padding:0;color:#d4c3f4;}
+.rtv-reels-cinema .rtv-trailer-layout {display:flex;flex:1 1 0;min-height:0;overflow:hidden;gap:12px;align-items:stretch;justify-content:center;}
+.rtv-reels-cinema .rtv-trailer-scrollport {
+  flex:0 1 560px; width:100%; height:100%; min-height:0; min-width:0;
+  overflow:auto; overflow-x:hidden; overscroll-behavior-y:contain; scroll-snap-type:y mandatory;
+  scrollbar-width:none; touch-action:pan-y; -webkit-overflow-scrolling:touch;
+  border-radius:0; position:relative;
+}
+.rtv-reels-cinema .rtv-trailer-scrollport::-webkit-scrollbar {display:none;}
+.rtv-reels-cinema .rtv-trailer-scrollport .rtv-trailer-stage {
+  display:grid; grid-template-rows:minmax(0,1fr) auto; position:relative;
+  width:100%; height:100%; min-height:100%; max-height:100%; box-sizing:border-box;
+  overflow:hidden; border:0; border-radius:0; background:#09090b; isolation:isolate;
+  scroll-snap-align:start; scroll-snap-stop:always; touch-action:pan-y;
+}
+.rtv-reels-cinema .rtv-trailer-art {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.38;z-index:-2;}
+.rtv-reels-cinema .rtv-trailer-shade {position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,#05050788,#05050712 30%,#050507bb 65%,#050507 100%);}
+.rtv-reels-cinema .rtv-trailer-counter {position:absolute;top:10px;left:14px;z-index:2;background:#09090bb8;color:#fff;font-size:12px;font-weight:700;letter-spacing:.03em;padding:6px 9px;border-radius:20px;}
+.rtv-reels-cinema .rtv-trailer-counter span {color:#b4b4bc;font-weight:500;}
+.rtv-reels-cinema .rtv-reels-media {min-height:0;min-width:0;display:grid;place-items:center;container-type:size;}
+.rtv-reels-cinema .rtv-trailer-scrollport .rtv-trailer-video {
+  width:100%; max-width:100%; max-height:100%; height:auto; aspect-ratio:16/9;
+  align-self:center; margin:0; border-radius:0; background:#050507; position:relative;
+}
+/* Keep the actual video ratio intact even on short screens. */
+@supports(width:1cqh) {
+  .rtv-reels-cinema .rtv-reels-media .rtv-trailer-video {width:min(100%,177.777cqh);}
+}
+.rtv-reels-cinema .rtv-reels-bottom {display:grid;grid-template-columns:minmax(0,1fr) 64px;gap:6px;align-items:end;padding:12px 12px 22px 16px;min-width:0;}
+.rtv-reels-cinema .rtv-trailer-scrollport .rtv-trailer-copy {padding:0;min-width:0;flex:none;}
+.rtv-reels-cinema .rtv-trailer-kicker {font-size:10px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:#cfbaff;margin:0 0 5px;}
+.rtv-reels-cinema .rtv-trailer-copy h2 {font-size:clamp(23px,5vw,36px);line-height:1.04;font-weight:800;letter-spacing:-.04em;margin:0 0 7px;-webkit-line-clamp:2;}
+.rtv-reels-cinema .rtv-trailer-meta {font-size:12px;color:#ddd;margin:0 0 8px;line-height:1.2;}
+.rtv-reels-cinema .rtv-trailer-synopsis {font-size:12px;line-height:1.4;margin:0;color:#d0d0d6;-webkit-line-clamp:2;}
+.rtv-reels-cinema .rtv-trailer-synopsis.is-expanded {-webkit-line-clamp:4;}
+.rtv-reels-cinema .rtv-reels-more {display:block;color:#fff;font-size:11px;font-weight:650;padding:4px 0 6px;text-align:left;}
+.rtv-reels-cinema .rtv-trailer-cta {margin-top:10px;gap:7px;}
+.rtv-reels-cinema .rtv-trailer-cta button {min-height:42px;font-size:13px;border-radius:8px;padding:0 12px;white-space:nowrap;}
+.rtv-reels-cinema .rtv-trailer-cta button+button {width:42px;flex-shrink:0;padding:0;}
+.rtv-reels-cinema .rtv-trailer-scrollport .rtv-trailer-actions {position:static;width:auto;display:flex;flex-direction:column;align-items:center;gap:7px;}
+.rtv-reels-cinema .rtv-trailer-actions button {min-height:43px;min-width:44px;font-size:9px;gap:3px;white-space:nowrap;line-height:1.1;}
+.rtv-reels-cinema .rtv-trailer-actions button svg {width:24px;height:24px;}
+.rtv-reels-cinema .rtv-trailer-actions button[aria-pressed=true] {color:#c7a6ff;}
+.rtv-reels-cinema .rtv-reels-swipe {position:absolute;bottom:2px;left:50%;transform:translateX(-50%);color:#ddd;pointer-events:none;opacity:.7;}
+.rtv-reels-cinema .rtv-trailer-layout>.rtv-trailer-nav {position:static;align-self:center;display:flex;flex-direction:column;flex:none;margin:0;}
+.rtv-reels-cinema .rtv-trailer-layout>.rtv-trailer-nav button {width:44px;height:44px;}
+.rtv-reels-cinema .rtv-trailer-toast {top:48px;}
+.rtv-reels-cinema .rtv-trailer-empty {flex:1;min-height:0;border:0;}
+@media(max-width:767px) {
+  .rtv-trailer-workspace.rtv-reels-workspace {padding-bottom:calc(82px + env(safe-area-inset-bottom,0px));}
+  .rtv-reels-cinema.rtv-trailer-feed {padding:0;}
+  .rtv-reels-cinema .rtv-trailer-heading {height:38px;padding:0 16px;}
+  .rtv-reels-cinema .rtv-trailer-heading h1 {font-size:19px;}
+  .rtv-reels-cinema .rtv-trailer-layout {flex-direction:column;gap:0;position:relative;}
+  .rtv-reels-cinema .rtv-trailer-scrollport {flex:1 1 0;max-width:none;min-height:0;}
+  .rtv-reels-cinema .rtv-trailer-layout>.rtv-trailer-nav {position:absolute;top:8px;right:9px;flex-direction:row;gap:6px;z-index:4;}
+  .rtv-reels-cinema .rtv-trailer-layout>.rtv-trailer-nav button {width:34px;height:34px;background:#050507b0;}
+  .rtv-reels-cinema .rtv-trailer-layout>.rtv-trailer-nav button svg {width:17px;height:17px;}
+  .rtv-reels-cinema .rtv-reels-bottom {padding-bottom:20px;}
+}
+@media(max-height:520px) and (orientation:landscape) {
+  .rtv-reels-cinema .rtv-trailer-scrollport .rtv-trailer-stage {grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr);}
+  .rtv-reels-cinema .rtv-reels-bottom {align-self:center;padding:8px;}
+  .rtv-reels-cinema .rtv-trailer-copy h2 {font-size:20px;}
+  .rtv-reels-cinema .rtv-trailer-synopsis,.rtv-reels-cinema .rtv-reels-more {display:none;}
+  .rtv-reels-cinema .rtv-trailer-actions {gap:2px;}
+  .rtv-reels-cinema .rtv-trailer-actions button {min-height:30px;}
+  .rtv-reels-cinema .rtv-trailer-actions button svg {width:19px;height:19px;}
+}
