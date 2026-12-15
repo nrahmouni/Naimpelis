@@ -812,6 +812,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
 
       const isStaticVodManifest =
         manifestText.includes('#EXT-X-ENDLIST') ||
+        /#EXT-X-PLAYLIST-TYPE:\s*VOD/i.test(manifestText) ||
         (!manifestText.includes('#EXT-X-MEDIA-SEQUENCE') && targetUrl.includes('ibra.lat'));
       if (!isStaticVodManifest) {
         finalManifest = injectHlsStartDirective(finalManifest, -4);

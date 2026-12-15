@@ -1,10 +1,8 @@
 /**
- * @module server/services/ollamaCatalogEnricher
- * @description Semantic enrichment using Ollama (`qwen2.5:1.5b`, `OLLAMA_TIMEOUT_MS=20000`)
- * for VOD title normalization, sports competition cleanup, and smart match-to-channel pairing,
- * always backed by instant deterministic fallbacks and DIAL 54 Priority #1 protection.
+ * @module server/services/catalogMetadataEnricher
+ * @description Fast deterministic metadata normalization for VOD titles, sports competitions,
+ * and match-to-channel pairing with immutable DIAL 54 Priority #1 protection.
  */
-import { ollamaService } from './ollamaService.ts';
 import { normalizeTextForDedupe } from '../db/masterCatalogRepository.ts';
 import { MOVISTAR_LALIGA_CHANNEL_ID } from './streamWarmupService.ts';
 
@@ -12,14 +10,14 @@ export interface SemanticTitleEnrichment {
   canonicalTitle: string;
   normalizedTitle: string;
   year: number | null;
-  usedOllama: boolean;
+  enriched: boolean;
   durationMs: number;
 }
 
 export interface CompetitionEnrichment {
   canonicalCompetition: string;
   sport: string;
-  usedOllama: boolean;
+  enriched: boolean;
   durationMs: number;
 }
 
@@ -28,7 +26,6 @@ export interface EventChannelMatchRecommendation {
   priorityRank: number;
   confidence: number;
   reason: string;
-  usedOllama: boolean;
 }
 
 const DETERMINISTIC_COMPETITION_RULES: Array<{ re: RegExp; name: string; sport: string }> = [
@@ -57,67 +54,34 @@ export function cleanTitleDeterministic(rawTitle: string): { title: string; year
   const cleaned = raw
     .replace(/\[[^\]]*\]/g, ' ')
     .replace(/\((?:19|20)\d{2}\)/g, ' ')
-    .replace(/\b(?:1080p|720p|480p|2160p|4k|uhd|fhd|hdrip|bluray|bdrip|webrip|web-dl|castellano|latino|vose|dual|multi|espa[nñ]ol|hevc|x264|x265|h264|h265)\b/gi, ' ')
+    .replace(
+      /\b(?:1080p|720p|480p|2160p|4k|uhd|fhd|hdrip|bluray|bdrip|webrip|web-dl|castellano|latino|vose|dual|multi|espa[nñ]ol|hevc|x264|x265|h264|h265)\b/gi,
+      ' '
+    )
     .replace(/[._|]+/g, ' ')
     .replace(/\s{2,}/g, ' ')
     .trim();
   return { title: cleaned || raw, year };
 }
 
-export async function enrichVodTitleWithOllama(
+export async function enrichVodTitleDeterministic(
   rawTitle: string,
-  mediaType: 'movie' | 'series',
-  opts?: { allowOllama?: boolean; timeoutMs?: number }
+  _mediaType: 'movie' | 'series'
 ): Promise<SemanticTitleEnrichment> {
   const det = cleanTitleDeterministic(rawTitle);
-  const deterministicResult: SemanticTitleEnrichment = {
+  const changed = det.title !== String(rawTitle || '').trim();
+  return {
     canonicalTitle: det.title,
     normalizedTitle: normalizeTextForDedupe(det.title),
     year: det.year,
-    usedOllama: false,
+    enriched: changed,
     durationMs: 0,
-  };
-
-  const looksNoisy = /[\[\]|_]|(?:1080p|720p|4k|hdrip|castellano|latino|vose|x264|x265|s\d+e\d+)/i.test(rawTitle);
-  if (!opts?.allowOllama || !looksNoisy || !ollamaService.isConfigured()) {
-    return deterministicResult;
-  }
-
-  const res = await ollamaService.generateJson<{ title?: string; year?: number | null }>({
-    purpose: 'catalog_title_normalize',
-    source: 'masterCatalogSync',
-    maxTokens: 48,
-    temperature: 0.1,
-    allowQueue: false,
-    timeoutMs: opts.timeoutMs ?? 20_000,
-    system:
-      'Solo JSON: {"title":string,"year":number|null}. Limpia etiquetas técnicas/idioma y devuelve el título canónico.',
-    prompt: `${mediaType}: "${rawTitle.slice(0, 140)}"`,
-  });
-
-  if (!res.ok || !res.data?.title) {
-    return { ...deterministicResult, durationMs: res.durationMs };
-  }
-
-  const clean = String(res.data.title).trim().slice(0, 180) || det.title;
-  const yr =
-    typeof res.data.year === 'number' && res.data.year >= 1900 && res.data.year <= 2035
-      ? Math.round(res.data.year)
-      : det.year;
-
-  return {
-    canonicalTitle: clean,
-    normalizedTitle: normalizeTextForDedupe(clean),
-    year: yr,
-    usedOllama: true,
-    durationMs: res.durationMs,
   };
 }
 
-export async function normalizeCompetitionWithOllama(
+export async function normalizeCompetitionDeterministic(
   rawCompetition: string,
-  defaultSport = 'football',
-  opts?: { allowOllama?: boolean; timeoutMs?: number }
+  defaultSport = 'football'
 ): Promise<CompetitionEnrichment> {
   const raw = String(rawCompetition || '').trim();
   for (const rule of DETERMINISTIC_COMPETITION_RULES) {
@@ -125,47 +89,16 @@ export async function normalizeCompetitionWithOllama(
       return {
         canonicalCompetition: rule.name,
         sport: rule.sport,
-        usedOllama: false,
+        enriched: rule.name !== raw,
         durationMs: 0,
       };
     }
   }
-
-  if (!raw || !opts?.allowOllama || !ollamaService.isConfigured()) {
-    return {
-      canonicalCompetition: raw || 'Deporte en Directo',
-      sport: defaultSport,
-      usedOllama: false,
-      durationMs: 0,
-    };
-  }
-
-  const res = await ollamaService.generateJson<{ competition?: string; sport?: string }>({
-    purpose: 'sports_competition_normalize',
-    source: 'masterCatalogSync',
-    maxTokens: 42,
-    temperature: 0.1,
-    allowQueue: false,
-    timeoutMs: opts.timeoutMs ?? 20_000,
-    system:
-      'Solo JSON: {"competition":string,"sport":"football"|"motor"|"basketball"|"tennis"|"other"}. Normaliza el nombre oficial en español.',
-    prompt: `"${raw.slice(0, 120)}"`,
-  });
-
-  if (!res.ok || !res.data?.competition) {
-    return {
-      canonicalCompetition: raw,
-      sport: defaultSport,
-      usedOllama: false,
-      durationMs: res.durationMs,
-    };
-  }
-
   return {
-    canonicalCompetition: String(res.data.competition).trim().slice(0, 120) || raw,
-    sport: String(res.data.sport || defaultSport).trim().toLowerCase() || defaultSport,
-    usedOllama: true,
-    durationMs: res.durationMs,
+    canonicalCompetition: raw || 'Deporte en Directo',
+    sport: defaultSport,
+    enriched: false,
+    durationMs: 0,
   };
 }
 
@@ -175,21 +108,24 @@ export async function matchSportsEventToChannels(params: {
   homeTeam?: string;
   awayTeam?: string;
   availableChannels: Array<{ id: string; name: string; dial: number; category?: string }>;
-  allowOllama?: boolean;
-  timeoutMs?: number;
 }): Promise<EventChannelMatchRecommendation[]> {
   const byId = new Map(params.availableChannels.map((c) => [c.id.toLowerCase(), c]));
   const hay = `${params.competition} ${params.title} ${params.homeTeam || ''} ${params.awayTeam || ''}`.toLowerCase();
   const picks: EventChannelMatchRecommendation[] = [];
-  const addPick = (id: string, priorityRank: number, confidence: number, reason: string, usedOllama = false) => {
+  const addPick = (id: string, priorityRank: number, confidence: number, reason: string) => {
     const cleanId = id.toLowerCase();
     if (!byId.has(cleanId)) return;
     if (picks.some((p) => p.channelId === cleanId)) return;
-    picks.push({ channelId: cleanId, priorityRank, confidence, reason, usedOllama });
+    picks.push({ channelId: cleanId, priorityRank, confidence, reason });
   };
 
   // Deterministic high-precision pairing rules (DIAL 54 ALWAYS #1 for LaLiga!)
-  if (/laliga\s*(?:ea\s*sports)?|primera\s*divisi[oó]n|barcelona|real\s*madrid|atl[eé]tico|sevilla|betis|valencia|villarreal|athletic/i.test(hay) && !/hypermotion|segunda/i.test(hay)) {
+  if (
+    /laliga\s*(?:ea\s*sports)?|primera\s*divisi[oó]n|barcelona|real\s*madrid|atl[eé]tico|sevilla|betis|valencia|villarreal|athletic/i.test(
+      hay
+    ) &&
+    !/hypermotion|segunda/i.test(hay)
+  ) {
     addPick(MOVISTAR_LALIGA_CHANNEL_ID, 1, 0.99, 'Priority #1 DIAL 54 · LaLiga EA Sports');
     addPick('dazn-laliga', 2, 0.92, 'Alternativa DAZN LaLiga');
     addPick('mplus-laliga2', 3, 0.85, 'Respaldo M+ LaLiga 2');
@@ -224,38 +160,6 @@ export async function matchSportsEventToChannels(params: {
     addPick('mplus-deportes', 1, 0.92, 'M+ Deportes');
     addPick('mplus-vamos', 2, 0.86, 'M+ Vamos');
     addPick('mplus-eurosport1', 3, 0.82, 'Eurosport 1');
-  }
-
-  // Use Ollama semantic pairing if no deterministic match was found and Ollama is enabled
-  if (picks.length === 0 && params.allowOllama && ollamaService.isConfigured()) {
-    const sportsChannels = params.availableChannels
-      .filter((c) => /movistar|dazn|sport|bein|espn|tdt-teledeporte|tdt-la1/i.test(`${c.id} ${c.category || ''}`))
-      .slice(0, 18);
-    if (sportsChannels.length > 0) {
-      const channelListStr = sportsChannels.map((c) => `${c.id} (${c.name}, dial ${c.dial})`).join('; ');
-      const res = await ollamaService.generateJson<{ channelIds?: string[]; reason?: string }>({
-        purpose: 'sports_event_channel_match',
-        source: 'masterCatalogSync',
-        maxTokens: 64,
-        temperature: 0.1,
-        allowQueue: false,
-        timeoutMs: params.timeoutMs ?? 20_000,
-        system:
-          'Solo JSON: {"channelIds":string[<=3],"reason":string}. Elige los mejores channelIds de la lista para este partido.',
-        prompt: `Evento: "${params.title}" (${params.competition}). Canales: ${channelListStr}`,
-      });
-      if (res.ok && Array.isArray(res.data?.channelIds)) {
-        res.data.channelIds.slice(0, 3).forEach((cid, i) => {
-          addPick(
-            String(cid),
-            i + 1,
-            0.84 - i * 0.08,
-            String(res.data.reason || 'Emparejado por Ollama qwen2.5:1.5b').slice(0, 140),
-            true
-          );
-        });
-      }
-    }
   }
 
   // Final guaranteed sports fallback so events never remain unlinked

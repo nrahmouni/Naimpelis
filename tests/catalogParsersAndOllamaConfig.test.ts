@@ -2,9 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { parseGnulaCardsFromHtml } from '../server/extractors/gnulaHelpers/gnulaMirrorsAndParser.ts';
 import { parseSeriesMetroCardsFromHtml } from '../server/services/catalogRefreshHelpers/catalogSourceScrapers.ts';
 import { ENV } from '../server/config/env.ts';
-import { ollamaService } from '../server/services/ollamaService.ts';
 
-describe('Catalog HTML parsers & Ollama config defaults', () => {
+describe('Catalog HTML parsers & runtime config defaults', () => {
   it('parses GnulaHD cards with multi-class gnrd-card anchors, attribute order variations, and CAST badge', () => {
     const html = `
       <div class="gnrd-grid">
@@ -96,12 +95,8 @@ describe('Catalog HTML parsers & Ollama config defaults', () => {
     });
   });
 
-  it('treats Ollama as unconfigured when OLLAMA_BASE_URL is not set in environment', () => {
-    if (!process.env.OLLAMA_BASE_URL) {
-      expect(ENV.ollamaBaseUrl).toBe('');
-      expect(ollamaService.isConfigured()).toBe(false);
-    } else {
-      expect(ENV.ollamaBaseUrl).toBeTruthy();
-    }
+  it('keeps semantic version 1.0.0 and raised PostgreSQL pool cap defaults', () => {
+    expect(ENV.appVersionName).toBe('1.0.0');
+    expect(ENV.postgresPoolMax).toBeGreaterThanOrEqual(20);
   });
 });

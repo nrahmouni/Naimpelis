@@ -2,7 +2,7 @@ import { socketService } from '../../services/socket';
 import { playCinemaSound, triggerHaptic } from '../../utils/haptics';
 import { sanitizeItemKey } from '../../utils/storage';
 import { isAbortError } from '../../utils/appSessionHelpers';
-import { safeFetchJson } from '../../utils/safeFetchJson';
+import { fetchVodSearchJson, safeFetchJson } from '../../utils/safeFetchJson';
 import type {
   CatalogMovie,
   MultiScreenSourceInput,
@@ -38,7 +38,10 @@ import {
 } from '../../utils/videoPlaybackStateMachine';
 
 const failedRuntimeUrlsByStream = new Map<string, Map<string, number>>();
+const vodRescueAttemptsByStream = new Map<string, { count: number; lastAt: number }>();
 const TRACK_FAILURE_COOLDOWN_MS = 30_000;
+const VOD_RESCUE_COOLDOWN_MS = 90_000;
+const MAX_VOD_RESCUE_ATTEMPTS = 2;
 
 interface TrackQueueDeps {
   handlePlayYouTubeVideo: (item: YouTubeSearchItem) => void;
@@ -317,7 +320,8 @@ export function createTrackAndQueuePlaybackHandlers(
     reason = 'h264_recovery',
     atSec?: number
   ): Promise<boolean> => {
-    if (!canChangeMedia || videoState.tracks.length <= 1) return false;
+    if (!canChangeMedia) return false;
+    if (videoState.isLive && videoState.tracks.length <= 1) return false;
 
     const streamKey = getFailureStreamKey({
       isLive: videoState.isLive,
@@ -404,28 +408,174 @@ export function createTrackAndQueuePlaybackHandlers(
         }
       }
     } else {
-      const maxAttempts = Math.min(4, Math.max(1, videoState.tracks.length - 1));
-      for (let attempt = 0; attempt < maxAttempts; attempt++) {
-        const failedSet = new Set<string>(failedMap.keys());
-        const nextIdx = pickNextVodBackupTrackIndex(
-          videoState.tracks,
-          videoState.activeTrackIndex,
-          failedSet
-        );
-        if (nextIdx === -1) break;
+      if (videoState.tracks.length > 1) {
+        const maxAttempts = Math.min(4, Math.max(1, videoState.tracks.length - 1));
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          const failedSet = new Set<string>(failedMap.keys());
+          const nextIdx = pickNextVodBackupTrackIndex(
+            videoState.tracks,
+            videoState.activeTrackIndex,
+            failedSet
+          );
+          if (nextIdx === -1) break;
 
-        const backupTrack = videoState.tracks[nextIdx];
-        const pendingSwitch = handleSelectTrack(nextIdx, resumeSec, { isAutoFailover: true });
-        const sequence = extractionReqSeqRef.current;
-        const switched = await pendingSwitch;
-        if (sequence !== extractionReqSeqRef.current) return true;
-        if (switched) {
-          return true;
+          const backupTrack = videoState.tracks[nextIdx];
+          const pendingSwitch = handleSelectTrack(nextIdx, resumeSec, { isAutoFailover: true });
+          const sequence = extractionReqSeqRef.current;
+          const switched = await pendingSwitch;
+          if (sequence !== extractionReqSeqRef.current) return true;
+          if (switched) {
+            return true;
+          }
+
+          const failedCandidateUrl = normalizeFailureTrackUrl(backupTrack?.sourceUrl);
+          if (failedCandidateUrl) {
+            failedMap.set(failedCandidateUrl, Date.now());
+          }
+          const failedCandidateResolved = normalizeFailureTrackUrl(backupTrack?.resolvedStreamUrl);
+          if (failedCandidateResolved) {
+            failedMap.set(failedCandidateResolved, Date.now());
+          }
+        }
+      }
+
+      // Bounded server-side rescue re-extraction (e.g. when a single VOD 4K MKV track fails with Error 4)
+      const rescueEntry = vodRescueAttemptsByStream.get(streamKey);
+      const recentRescue =
+        rescueEntry && nowMs - rescueEntry.lastAt < VOD_RESCUE_COOLDOWN_MS ? rescueEntry : null;
+      const attemptsSoFar = recentRescue?.count ?? 0;
+      const canRescueVod =
+        attemptsSoFar < MAX_VOD_RESCUE_ATTEMPTS &&
+        Boolean(videoState.tmdbId || videoState.seriesMeta?.tmdbId || videoState.title);
+
+      if (canRescueVod) {
+        vodRescueAttemptsByStream.set(streamKey, { count: attemptsSoFar + 1, lastAt: nowMs });
+        if (vodRescueAttemptsByStream.size > 64) {
+          const oldestKey = vodRescueAttemptsByStream.keys().next().value;
+          if (oldestKey !== undefined) vodRescueAttemptsByStream.delete(oldestKey);
         }
 
-        const failedCandidateUrl = normalizeFailureTrackUrl(backupTrack?.sourceUrl);
-        if (failedCandidateUrl) {
-          failedMap.set(failedCandidateUrl, Date.now());
+        const excludedList = Array.from(failedMap.keys()).filter(Boolean).slice(0, 8);
+        const currentLangRaw = String(currentTrack?.lang || 'ES').toUpperCase();
+        const langCandidates: string[] =
+          attemptsSoFar === 0
+            ? [currentLangRaw || 'ES', ...(currentLangRaw === 'ES' ? ['LAT', 'VOSE'] : ['ES', 'VOSE'])]
+            : currentLangRaw === 'ES'
+            ? ['LAT', 'VOSE']
+            : ['VOSE', 'EN'];
+        const uniqueLangs = Array.from(new Set(langCandidates));
+        const mediaType = videoState.seriesMeta ? 'tv' : 'movie';
+        const tmdbId = videoState.seriesMeta?.tmdbId || videoState.tmdbId;
+        const baseTitle =
+          videoState.seriesMeta?.seriesTitle ||
+          String(videoState.title || '').replace(/\s*·\s*\d+x\d+.*$/i, '').trim();
+
+        const { reqSeq, signal } = beginMediaExtraction();
+        setIsExtracting(true);
+        isExtractingRef.current = true;
+        setExtractionError(null);
+        setExtractionLabel(`${videoState.title} · Buscando servidor alternativo compatible...`);
+
+        try {
+          for (const targetLang of uniqueLangs) {
+            const params = new URLSearchParams({
+              mediaType,
+              preferLang: targetLang,
+              force: '1',
+              ...(tmdbId ? { tmdbId: String(tmdbId) } : {}),
+              ...(baseTitle ? { title: baseTitle } : {}),
+              ...(videoState.seriesMeta
+                ? {
+                    season: String(videoState.seriesMeta.season),
+                    episode: String(videoState.seriesMeta.episode),
+                  }
+                : {}),
+              ...(excludedList.length > 0 ? { excludeUrls: excludedList.join('|') } : {}),
+              ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
+            });
+
+            const { ok: rescueOk, data: rescueData } = await fetchVodSearchJson<{
+              success?: boolean;
+              streamUrl?: string;
+              mode?: VideoState['mode'];
+              tracks?: StreamTrack[];
+              resolvedLabel?: string;
+              subtitles?: VideoState['subtitles'];
+            }>(`/api/extract/stream?${params.toString()}`, {
+              signal,
+              timeoutMs: 18_000,
+              retries: 1,
+            });
+            if (reqSeq !== extractionReqSeqRef.current) return true;
+            if (!rescueOk || !rescueData?.success || !rescueData.streamUrl) continue;
+
+            const normalizedNewUrl = normalizeFailureTrackUrl(rescueData.streamUrl);
+            if (normalizedNewUrl && failedMap.has(normalizedNewUrl)) continue;
+
+            const rescueTracks = Array.isArray(rescueData.tracks) ? rescueData.tracks : [];
+            const rescueActiveIdx = Math.max(
+              0,
+              rescueTracks.findIndex(
+                (tr) =>
+                  tr.resolvedStreamUrl === rescueData.streamUrl ||
+                  tr.sourceUrl === rescueData.streamUrl
+              )
+            );
+            const activeRescueTrack = rescueTracks[rescueActiveIdx];
+            const rescueMode = resolveTrackPlaybackMode(
+              activeRescueTrack || {
+                id: 'rescue-track',
+                label: rescueData.resolvedLabel || targetLang,
+                lang: targetLang,
+                quality: 'HD',
+                sourceUrl: rescueData.streamUrl,
+                resolvedStreamUrl: rescueData.streamUrl,
+                resolverType: /\.m3u8/i.test(rescueData.streamUrl) ? 'direct_hls' : 'direct_mp4',
+              },
+              rescueData.mode || 'hls'
+            );
+            const validation = normalizeAndValidateVideoSource(rescueData.streamUrl, rescueMode);
+            if (!validation.valid) continue;
+
+            const nextState: VideoState = {
+              ...videoState,
+              mode: rescueMode,
+              url: validation.normalizedUrl,
+              rawSourceUrl: activeRescueTrack?.sourceUrl || rescueData.streamUrl,
+              subtitle: activeRescueTrack?.label || rescueData.resolvedLabel || videoState.subtitle,
+              currentTime: resumeSec,
+              isPlaying: true,
+              tracks: rescueTracks.length > 0 ? rescueTracks : videoState.tracks,
+              activeTrackIndex: rescueTracks.length > 0 ? rescueActiveIdx : 0,
+              subtitles:
+                Array.isArray(rescueData.subtitles) && rescueData.subtitles.length > 0
+                  ? rescueData.subtitles
+                  : videoState.subtitles,
+              manualTrackSelectedAt: undefined,
+              lastUpdated: Date.now(),
+              updatedBy: profileName,
+            };
+
+            clearExtractionSnapshot();
+            videoStateUrlRef.current = nextState.url;
+            setVideoState(nextState);
+            commitVideoStateSync('change_url', nextState);
+            if (targetLang !== currentLangRaw) {
+              showLanguageNotice({
+                type: 'warning',
+                title: `Cambio automático a ${targetLang}`,
+                subtitle: `La fuente anterior falló; reproduciendo en ${nextState.subtitle || targetLang}`,
+              });
+            }
+            return true;
+          }
+        } catch (err: unknown) {
+          if (isAbortError(err) || reqSeq !== extractionReqSeqRef.current) return true;
+        } finally {
+          if (reqSeq === extractionReqSeqRef.current) {
+            isExtractingRef.current = false;
+            setIsExtracting(false);
+          }
         }
       }
     }

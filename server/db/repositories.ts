@@ -72,8 +72,6 @@ export interface PersistedServerMetricsPoint {
   pgLatencyMs: number | null;
   pgPoolActive: number;
   pgPoolIdle: number;
-  ollamaHealthy: boolean;
-  ollamaLatencyMs: number | null;
   activeStreams: number;
   cineRendering: number;
   quarantinesActive: number;
@@ -94,51 +92,108 @@ export interface PersistedStreamInterruption {
 }
 
 export async function upsertUserInPostgres(user: UpsertPgUserInput): Promise<boolean> {
-  const ok = await pgExec(
-    `INSERT INTO app_users (
-      uid, email, display_name, avatar, avatar_url, color, role,
-      auth_provider, google_sub, email_verified, password_salt, password_hash,
-      preferences, created_at, updated_at, last_login_at
-    ) VALUES (
-      $1, $2, $3, $4, $5, $6, $7,
-      $8, $9, $10, $11, $12,
-      $13::jsonb, $14, $15, $16
-    )
-    ON CONFLICT (uid) DO UPDATE SET
-      email = EXCLUDED.email,
-      display_name = EXCLUDED.display_name,
-      avatar = EXCLUDED.avatar,
-      avatar_url = EXCLUDED.avatar_url,
-      color = EXCLUDED.color,
-      role = EXCLUDED.role,
-      auth_provider = EXCLUDED.auth_provider,
-      google_sub = COALESCE(EXCLUDED.google_sub, app_users.google_sub),
-      email_verified = EXCLUDED.email_verified,
-      password_salt = EXCLUDED.password_salt,
-      password_hash = EXCLUDED.password_hash,
-      preferences = EXCLUDED.preferences,
-      updated_at = EXCLUDED.updated_at,
-      last_login_at = COALESCE(EXCLUDED.last_login_at, app_users.last_login_at)`,
-    [
-      user.uid,
-      user.email.trim().toLowerCase(),
-      user.displayName.slice(0, 80),
-      user.avatar.slice(0, 32),
-      user.avatarUrl ? user.avatarUrl.slice(0, 500) : null,
-      user.color.slice(0, 16),
-      user.role,
-      user.authProvider,
-      user.googleSub ? user.googleSub.slice(0, 128) : null,
-      user.emailVerified !== false,
-      user.passwordSalt,
-      user.passwordHash,
-      JSON.stringify(user.preferences || {}),
-      user.createdAt,
-      user.updatedAt,
-      user.lastLoginAt ?? null,
-    ],
-    'user_upsert'
+  const normalizedEmail = user.email.trim().toLowerCase();
+  const displayName = user.displayName.slice(0, 80);
+  const avatar = user.avatar.slice(0, 32);
+  const avatarUrl = user.avatarUrl ? user.avatarUrl.slice(0, 500) : null;
+  const color = user.color.slice(0, 16);
+  const googleSub = user.googleSub ? user.googleSub.slice(0, 128) : null;
+  const emailVerified = user.emailVerified !== false;
+  const prefsJson = JSON.stringify(user.preferences || {});
+  const lastLoginAt = user.lastLoginAt ?? null;
+
+  // Check by email or uid first so syncing a local user never violates UNIQUE(email) (`app_users_email_key`)
+  const existing = await pgQuery<{ uid: string }>(
+    'SELECT uid FROM app_users WHERE email = $1 OR uid = $2 ORDER BY CASE WHEN email = $1 THEN 0 ELSE 1 END LIMIT 1',
+    [normalizedEmail, user.uid],
+    'user_upsert_lookup'
   );
+
+  let ok = false;
+  if (existing && existing.rows[0]?.uid) {
+    const canonicalUid = existing.rows[0].uid;
+    ok = await pgExec(
+      `UPDATE app_users SET
+        email = $2,
+        display_name = $3,
+        avatar = $4,
+        avatar_url = $5,
+        color = $6,
+        role = $7,
+        auth_provider = $8,
+        google_sub = COALESCE($9, google_sub),
+        email_verified = $10,
+        password_salt = $11,
+        password_hash = $12,
+        preferences = $13::jsonb,
+        updated_at = $14,
+        last_login_at = COALESCE($15, last_login_at)
+       WHERE uid = $1`,
+      [
+        canonicalUid,
+        normalizedEmail,
+        displayName,
+        avatar,
+        avatarUrl,
+        color,
+        user.role,
+        user.authProvider,
+        googleSub,
+        emailVerified,
+        user.passwordSalt,
+        user.passwordHash,
+        prefsJson,
+        user.updatedAt,
+        lastLoginAt,
+      ],
+      'user_upsert_update'
+    );
+  } else {
+    ok = await pgExec(
+      `INSERT INTO app_users (
+        uid, email, display_name, avatar, avatar_url, color, role,
+        auth_provider, google_sub, email_verified, password_salt, password_hash,
+        preferences, created_at, updated_at, last_login_at
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $12,
+        $13::jsonb, $14, $15, $16
+      )
+      ON CONFLICT (email) DO UPDATE SET
+        display_name = EXCLUDED.display_name,
+        avatar = EXCLUDED.avatar,
+        avatar_url = EXCLUDED.avatar_url,
+        color = EXCLUDED.color,
+        role = EXCLUDED.role,
+        auth_provider = EXCLUDED.auth_provider,
+        google_sub = COALESCE(EXCLUDED.google_sub, app_users.google_sub),
+        email_verified = EXCLUDED.email_verified,
+        password_salt = EXCLUDED.password_salt,
+        password_hash = EXCLUDED.password_hash,
+        preferences = EXCLUDED.preferences,
+        updated_at = EXCLUDED.updated_at,
+        last_login_at = COALESCE(EXCLUDED.last_login_at, app_users.last_login_at)`,
+      [
+        user.uid,
+        normalizedEmail,
+        displayName,
+        avatar,
+        avatarUrl,
+        color,
+        user.role,
+        user.authProvider,
+        googleSub,
+        emailVerified,
+        user.passwordSalt,
+        user.passwordHash,
+        prefsJson,
+        user.createdAt,
+        user.updatedAt,
+        lastLoginAt,
+      ],
+      'user_upsert'
+    );
+  }
   if (ok) {
     cachedUsersStats = null;
     void redisDel(USERS_STATS_REDIS_KEY).catch(() => {});
@@ -385,12 +440,12 @@ export async function insertServerMetricsSample(
       ts, cpu_percent, system_cpu_percent, load_1m, load_5m, load_15m,
       rss_mb, heap_used_mb, heap_total_mb, system_used_mb, system_total_mb, system_used_pct,
       event_loop_p95_ms, http_avg_ms, pg_latency_ms, pg_pool_active, pg_pool_idle,
-      ollama_healthy, ollama_latency_ms, active_streams, cine_rendering, quarantines_active
+      active_streams, cine_rendering, quarantines_active
     ) VALUES (
       $1, $2, $3, $4, $5, $6,
       $7, $8, $9, $10, $11, $12,
       $13, $14, $15, $16, $17,
-      $18, $19, $20, $21, $22
+      $18, $19, $20
     ) ON CONFLICT (ts) DO NOTHING`,
     [
       finiteInt(point.ts, Date.now()),
@@ -410,8 +465,6 @@ export async function insertServerMetricsSample(
       finiteNullableReal(point.pgLatencyMs),
       Math.max(0, finiteInt(point.pgPoolActive)),
       Math.max(0, finiteInt(point.pgPoolIdle)),
-      Boolean(point.ollamaHealthy),
-      finiteNullableReal(point.ollamaLatencyMs),
       Math.max(0, finiteInt(point.activeStreams)),
       Math.max(0, finiteInt(point.cineRendering)),
       Math.max(0, finiteInt(point.quarantinesActive)),
@@ -443,8 +496,6 @@ export async function loadRecentServerMetricsSamples(
     pg_latency_ms: number | null;
     pg_pool_active: number;
     pg_pool_idle: number;
-    ollama_healthy: boolean;
-    ollama_latency_ms: number | null;
     active_streams: number;
     cine_rendering: number;
     quarantines_active: number;
@@ -453,7 +504,7 @@ export async function loadRecentServerMetricsSamples(
        ts, cpu_percent, system_cpu_percent, load_1m, load_5m, load_15m,
        rss_mb, heap_used_mb, heap_total_mb, system_used_mb, system_total_mb, system_used_pct,
        event_loop_p95_ms, http_avg_ms, pg_latency_ms, pg_pool_active, pg_pool_idle,
-       ollama_healthy, ollama_latency_ms, active_streams, cine_rendering, quarantines_active
+       active_streams, cine_rendering, quarantines_active
      FROM server_metrics_samples
      WHERE ts >= $1
      ORDER BY ts DESC
@@ -481,8 +532,6 @@ export async function loadRecentServerMetricsSamples(
       pgLatencyMs: r.pg_latency_ms !== null ? Number(r.pg_latency_ms) : null,
       pgPoolActive: Number(r.pg_pool_active) || 0,
       pgPoolIdle: Number(r.pg_pool_idle) || 0,
-      ollamaHealthy: Boolean(r.ollama_healthy),
-      ollamaLatencyMs: r.ollama_latency_ms !== null ? Number(r.ollama_latency_ms) : null,
       activeStreams: Number(r.active_streams) || 0,
       cineRendering: Number(r.cine_rendering) || 0,
       quarantinesActive: Number(r.quarantines_active) || 0,
@@ -567,6 +616,14 @@ export async function prunePostgresTelemetryRows(maxAgeDays = 14): Promise<void>
      )`,
     [catalogExpiryCutoffMs],
     'xtream_catalog_prune'
+  );
+  await pgExec(
+    `DELETE FROM playback_metrics
+     WHERE ctid IN (
+       SELECT ctid FROM playback_metrics WHERE created_at < $1 LIMIT 5000
+     )`,
+    [cutoffMs],
+    'playback_metrics_prune'
   );
 }
 

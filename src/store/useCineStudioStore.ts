@@ -557,12 +557,11 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         applyProjectState(json.project);
         const metaResult: Omit<CineStudioAiAssistResult, 'project'> = {
           action: json.action || action,
-          usedOllama: Boolean(json.usedOllama),
           fallbackUsed: Boolean(json.fallbackUsed),
           fallbackReason: json.fallbackReason,
-          model: json.model || 'qwen2.5:1.5b',
+          model: json.model || 'deterministic-nle',
           durationMs: typeof json.durationMs === 'number' ? json.durationMs : 0,
-          summary: json.summary || 'Asistencia IA aplicada',
+          summary: json.summary || 'Asistencia aplicada',
           generatedText: json.generatedText,
           items: json.items,
         };

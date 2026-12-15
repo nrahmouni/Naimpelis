@@ -25,6 +25,7 @@ import { sniffStreamWithHeadless } from '../../extractors/sportsExtractor.ts';
 import { probeProviderStreamAlive } from '../../services/providers/xtreamMultiProviderService.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
+import { quarantineVodSourceUrl } from '../../services/vodSourceMapService.ts';
 
 export interface SubtitleCandidateRecord {
   id?: string;
@@ -204,6 +205,7 @@ export async function resolveOrderedCandidateTracks(opts: {
     deadTrackIndices.add(idx);
     const key = String(candidate.resolvedStreamUrl || candidate.sourceUrl || '').trim();
     if (deadUrls && key) deadUrls.add(key);
+    if (key) quarantineVodSourceUrl(key, 'track_probe_failed');
   };
 
   const tierScores = Array.from(new Set(orderedTracks.map((t) => getLangScore(t.lang)))).sort(
@@ -217,7 +219,11 @@ export async function resolveOrderedCandidateTracks(opts: {
     candidate: TrackRecord
   ): Promise<CandidateWin | null> => {
     const dedupeKey = String(candidate.resolvedStreamUrl || candidate.sourceUrl || '').trim();
-    if (deadUrls && dedupeKey && deadUrls.has(dedupeKey)) {
+    const rawSourceKey = String(candidate.sourceUrl || '').trim();
+    if (
+      deadUrls &&
+      ((dedupeKey && deadUrls.has(dedupeKey)) || (rawSourceKey && deadUrls.has(rawSourceKey)))
+    ) {
       deadTrackIndices.add(idx);
       return null;
     }
@@ -432,13 +438,18 @@ export async function resolveOrderedCandidateTracks(opts: {
         if (a.tr.id === resolvedTrack.id && b.tr.id !== resolvedTrack.id) return -1;
         if (b.tr.id === resolvedTrack.id && a.tr.id !== resolvedTrack.id) return 1;
       }
+      const aUrl = a.tr.resolvedStreamUrl || a.tr.sourceUrl || '';
+      const bUrl = b.tr.resolvedStreamUrl || b.tr.sourceUrl || '';
       const aUnprobedProv =
         !verifiedIdxSet.has(a.idx) &&
-        /^\/api\/providers\/(?:vod|series-stream)\//i.test(a.tr.resolvedStreamUrl || a.tr.sourceUrl || '');
+        /^\/api\/providers\/(?:vod|series-stream)\//i.test(aUrl);
       const bUnprobedProv =
         !verifiedIdxSet.has(b.idx) &&
-        /^\/api\/providers\/(?:vod|series-stream)\//i.test(b.tr.resolvedStreamUrl || b.tr.sourceUrl || '');
+        /^\/api\/providers\/(?:vod|series-stream)\//i.test(bUrl);
       if (aUnprobedProv !== bUnprobedProv) return aUnprobedProv ? 1 : -1;
+      const aMkv = /\.(?:mkv|avi)(?:$|\?)/i.test(aUrl);
+      const bMkv = /\.(?:mkv|avi)(?:$|\?)/i.test(bUrl);
+      if (aMkv !== bMkv) return aMkv ? 1 : -1;
       return a.idx - b.idx;
     })
     .map(({ tr }) => tr);

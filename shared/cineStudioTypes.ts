@@ -155,22 +155,19 @@ export type CineStudioAiAssistAction =
   | 'copilot_curate';
 
 export interface CineStudioAiEngineMeta {
-  engine: 'qwen2.5:1.5b' | 'gemini' | 'deterministic_fallback';
+  engine: 'gemini' | 'deterministic';
   model: string;
-  usedOllama: boolean;
   fallbackUsed: boolean;
   fallbackReason?: string;
   lastAction?: CineStudioAiAssistAction | 'analyze_plan' | 'copilot';
   durationMs?: number;
-  keepAlive?: number | string;
-  numCtx?: number;
   updatedAt?: number;
 }
 
 export interface CineStudioAiCapabilityFunction {
   action: CineStudioAiAssistAction;
   label: string;
-  engine: 'qwen2.5:1.5b';
+  engine: 'deterministic' | 'gemini';
   fallbackBehavior: string;
   description: string;
 }
@@ -179,10 +176,7 @@ export interface CineStudioAiCapabilityManifest {
   configured: boolean;
   healthy: boolean;
   model: string;
-  keepAlive: number | string;
-  numCtx: number;
-  timeoutMs: number;
-  ollamaFunctions: CineStudioAiCapabilityFunction[];
+  studioFunctions: CineStudioAiCapabilityFunction[];
   deterministicFunctions: Array<{
     feature: string;
     engine: string;
@@ -199,7 +193,6 @@ export interface CineStudioAiAssistRequest {
 
 export interface CineStudioAiAssistResult {
   action: CineStudioAiAssistAction;
-  usedOllama: boolean;
   fallbackUsed: boolean;
   fallbackReason?: string;
   model: string;

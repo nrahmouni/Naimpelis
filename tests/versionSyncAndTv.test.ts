@@ -43,9 +43,10 @@ function readDexFromApk(apkBuf: Buffer): string {
 
 describe('Cross-Platform Version Control & Google TV 10-Foot UI', () => {
   it('keeps client version synced with server ENV release metadata', () => {
+    expect(CLIENT_APP_VERSION).toBe('1.0.0');
     expect(CLIENT_APP_VERSION).toBe(ENV.appVersionName);
     expect(CLIENT_APK_VERSION_CODE).toBe(ENV.appVersionCodeMobile);
-    expect(ENV.appVersionCodeTv).toBeGreaterThanOrEqual(302);
+    expect(ENV.appVersionCodeTv).toBeGreaterThanOrEqual(100);
   });
 
   it('embeds apkv query version tracking into signed Mobile & Google TV APKs', () => {

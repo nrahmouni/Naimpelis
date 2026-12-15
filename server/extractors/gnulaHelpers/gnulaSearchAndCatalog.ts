@@ -14,6 +14,7 @@ import {
   getOrderedGnulaMirrors,
   normalizeGnulaUrl,
   parseGnulaCardsFromHtml,
+  resetGnulaMirrorAndMetaCaches,
   setActiveGnulaOrigin,
   verifyGnulaMetaMatch,
 } from './gnulaMirrorsAndParser.ts';
@@ -27,6 +28,13 @@ const gnulaCatalogCache = new LruTtlCache<
   string,
   { items: GnulaCatalogCardItem[]; hasMore: boolean }
 >(120, 8 * 60 * 1000);
+
+export function resetGnulaCaches(): void {
+  gnulaSearchCache.clear();
+  gnulaTitleLookupCache.clear();
+  gnulaCatalogCache.clear();
+  resetGnulaMirrorAndMetaCaches();
+}
 
 /**
  * Fast search query on Gnula HD via /wp-json/gnrd/v1/search?q= with mirror failover
@@ -56,16 +64,24 @@ export async function searchGnulaHd(query: string): Promise<GnulaSearchResultIte
           true
         );
         if (text && text.trim().startsWith('{')) {
-          const json = JSON.parse(text);
+          const json = JSON.parse(text) as {
+            results?: Array<{
+              title?: unknown;
+              url?: unknown;
+              img?: unknown;
+              type?: unknown;
+              year?: unknown;
+            }>;
+          };
           if (Array.isArray(json?.results) && json.results.length > 0) {
             setActiveGnulaOrigin(origin);
-            return json.results.map((r: any) => ({
+            return json.results.map((r) => ({
               title: String(r.title || '').trim(),
               url: normalizeGnulaUrl(String(r.url || '').trim(), origin),
               img: normalizeGnulaUrl(String(r.img || '').trim(), origin),
               type: String(r.type || 'Pelicula').trim(),
               year: String(r.year || '').replace(/\D/g, ''),
-            })) as GnulaSearchResultItem[];
+            }));
           }
         }
         throw new Error('empty_gnula_search_mirror');
@@ -322,6 +338,7 @@ export async function scrapeGnulaCatalog(opts: {
   page?: number;
   query?: string;
   mediaType?: 'movie' | 'tv' | 'all';
+  bypassCache?: boolean;
 }): Promise<{ items: GnulaCatalogCardItem[]; hasMore: boolean }> {
   const category = String(opts.category || 'trending').toLowerCase();
   const page = Math.max(1, opts.page || 1);
@@ -329,8 +346,10 @@ export async function scrapeGnulaCatalog(opts: {
   const mediaType = opts.mediaType || 'movie';
 
   const cacheKey = `${mediaType}|${category}|${page}|${query.toLowerCase()}`;
-  const cached = gnulaCatalogCache.get(cacheKey);
-  if (cached) return cached;
+  if (!opts.bypassCache) {
+    const cached = gnulaCatalogCache.get(cacheKey);
+    if (cached) return cached;
+  }
 
   try {
     let relPath = '/ver/peliculas/';

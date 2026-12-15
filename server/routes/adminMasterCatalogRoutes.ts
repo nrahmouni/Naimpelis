@@ -5,7 +5,7 @@
  * - Providers & stream sources (active/inactive, manual vs auto priority, health scores)
  * - VOD Catalog (`movies`, `series`, `seasons`, `episodes`) & visual duplicate detection/merge
  * - Sports events <-> channels linking, EPG inspection & manual sync worker triggers
- * - Real-time observability (PostgreSQL, Redis `riffantv:v1:*`, Ollama, signal scores & `playback_metrics`)
+ * - Real-time observability (PostgreSQL, Redis `riffantv:v1:*`, signal scores & `playback_metrics`)
  */
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
@@ -58,7 +58,6 @@ import {
   runMasterCatalogSync,
   type MasterSyncScope,
 } from '../services/masterCatalogSyncWorker.ts';
-import { ollamaService } from '../services/ollamaService.ts';
 import { upsertLiveChannelInRegistry } from '../services/liveChannelsRepository.ts';
 import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { MOVISTAR_LALIGA_CHANNEL_ID, MOVISTAR_LALIGA_DIAL } from '../services/streamWarmupService.ts';
@@ -204,7 +203,7 @@ const syncTriggerSchema = z.object({
     .enum(['all', 'providers', 'channels', 'vod', 'sports', 'epg', 'health'])
     .optional()
     .default('all'),
-  useOllama: z.boolean().optional().default(true),
+  forceResync: z.boolean().optional().default(false),
 });
 
 async function validateExternalUrlIfHttp(url: string | null | undefined): Promise<void> {
@@ -860,21 +859,21 @@ export function registerAdminMasterCatalogRoutes(app: Express): void {
         return;
       }
       const summary = await runMasterCatalogSync(parsed.data.scope as MasterSyncScope, {
-        useOllama: parsed.data.useOllama,
+        forceResync: parsed.data.forceResync,
       });
       await persistAdminAuditEvent({
         actor: getActor(req),
         action: 'master_catalog_manual_sync',
         target: parsed.data.scope,
         severity: summary.ok ? 'info' : 'warn',
-        details: summary.counts,
+        details: { ...summary.counts, forceResync: parsed.data.forceResync },
       });
       res.json({ ...summary });
     })
   );
 
   // ==========================================================================
-  // 5. REAL-TIME OBSERVABILITY (PG, Redis v1, Ollama, Signals & Playback Metrics)
+  // 5. REAL-TIME OBSERVABILITY (PG, Redis v1, Signals & Playback Metrics)
   // ==========================================================================
   app.get(
     '/api/admin/catalog/observability',
@@ -889,7 +888,6 @@ export function registerAdminMasterCatalogRoutes(app: Express): void {
         sources,
         dial54Selection,
         ,
-        ,
       ] = await Promise.all([
         getMasterCatalogTableCounts(),
         getRedisCatalogCacheStats(),
@@ -897,7 +895,6 @@ export function registerAdminMasterCatalogRoutes(app: Express): void {
         listMasterStreamSources({ limit: 250 }),
         selectBestSignalWithBackups(MOVISTAR_LALIGA_CHANNEL_ID, device),
         pingRedisAndRefreshInfo(false).catch(() => null),
-        ollamaService.checkHealth(false).catch(() => null),
       ]);
 
       const scoredSources = sources
@@ -962,7 +959,6 @@ export function registerAdminMasterCatalogRoutes(app: Express): void {
           ...getRedisHealthSnapshot(),
           cacheV1: redisCacheStats,
         },
-        ollama: ollamaService.getStatusSnapshot(),
         dial54PriorityOne: dial54Selection,
         signals: {
           total: scoredSources.length,

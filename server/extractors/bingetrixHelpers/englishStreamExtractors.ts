@@ -51,18 +51,59 @@ async function getBingetrixWasmModule(
   return compilePromise;
 }
 
+function safeJsonParse<T>(raw: string | undefined | null): T | null {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || (!trimmed.startsWith('{') && !trimmed.startsWith('['))) {
+    return null;
+  }
+  try {
+    return JSON.parse(trimmed) as T;
+  } catch {
+    return null;
+  }
+}
+
+interface BingetrixVsResponse {
+  src?: string;
+}
+
+interface BingetrixCfgResponse {
+  playerUrl?: string;
+  metaApi?: string;
+}
+
+interface BingetrixPlayerCfg {
+  apiToken?: string;
+  turnstile?: unknown;
+  metaApi?: string;
+  api?: string;
+}
+
+interface BingetrixStreamApiResponse {
+  data?: {
+    stream_urls?: string[] | string;
+  };
+  vs?: {
+    w?: string;
+    wasm_url?: string;
+    wasm?: string;
+  };
+}
+
+interface BingetrixWasmExports {
+  alloc: (len: number) => number;
+  decrypt: (ptr: number, len: number) => number;
+  memory: WebAssembly.Memory;
+}
+
 function parseStreamTokenText(raw: string): string {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return '';
   if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-    try {
-      const parsed = JSON.parse(trimmed);
-      if (typeof parsed === 'string') return parsed;
-      if (parsed && typeof parsed === 'object') {
-        return parsed.token || parsed.data || parsed.string || parsed.result || '';
-      }
-    } catch {
-      // ignore
+    const parsed = safeJsonParse<string | { token?: string; data?: string; string?: string; result?: string }>(trimmed);
+    if (typeof parsed === 'string') return parsed;
+    if (parsed && typeof parsed === 'object') {
+      return parsed.token || parsed.data || parsed.string || parsed.result || '';
     }
   }
   return trimmed;
@@ -129,19 +170,23 @@ export async function extractBingetrixEnglishTracks(opts: {
       },
       4
     ).catch(() => ({ text: '' }));
-    const vsJson: any = vsRaw.text ? JSON.parse(vsRaw.text) : null;
+    const vsJson = safeJsonParse<BingetrixVsResponse>(vsRaw.text);
     if (!vsJson?.src) return await fallbackPromise;
 
     const playerOrigin = new URL(vsJson.src).origin;
     const { text: landingHtml } = await curlGetText(
       vsJson.src,
-      { Referer: 'https://screenfetch4.cyou/', 'User-Agent': CHROME_UA },
+      {
+        Referer: 'https://screenfetch4.cyou/',
+        Origin: 'https://screenfetch4.cyou',
+        'Accept-Language': 'en-US,en;q=0.9,es;q=0.8',
+        'User-Agent': CHROME_UA,
+      },
       4
     ).catch(() => ({ text: '' }));
 
     const cfgMatch = landingHtml.match(/window\.CFG\s*=\s*(\{[^;]+\});/);
-    if (!cfgMatch) return await fallbackPromise;
-    const cfg = JSON.parse(cfgMatch[1]);
+    const cfg = safeJsonParse<BingetrixCfgResponse>(cfgMatch?.[1]);
     if (!cfg?.playerUrl) return await fallbackPromise;
 
     const { text: playerHtml } = await curlGetText(
@@ -151,8 +196,7 @@ export async function extractBingetrixEnglishTracks(opts: {
     ).catch(() => ({ text: '' }));
 
     const pCfgMatch = playerHtml.match(/window\.CONFIG\s*=\s*(\{[^;]+\});/);
-    if (!pCfgMatch) return await fallbackPromise;
-    const pCfg = JSON.parse(pCfgMatch[1]);
+    const pCfg = safeJsonParse<BingetrixPlayerCfg>(pCfgMatch?.[1]);
     if (!pCfg?.apiToken || (pCfg?.turnstile && !String(pCfg.apiToken).trim())) {
       return await fallbackPromise;
     }
@@ -173,8 +217,8 @@ export async function extractBingetrixEnglishTracks(opts: {
       },
       6
     );
-    if (!apiText) return await fallbackPromise;
-    const apiJson: any = JSON.parse(apiText);
+    const apiJson = safeJsonParse<BingetrixStreamApiResponse>(apiText);
+    if (!apiJson) return await fallbackPromise;
 
     let rawUrls: string[] = [];
     if (Array.isArray(apiJson?.data?.stream_urls)) {
@@ -187,15 +231,17 @@ export async function extractBingetrixEnglishTracks(opts: {
       );
       if (mod) {
         const inst = await WebAssembly.instantiate(mod, {});
-        const ex = inst.exports as any;
-        const enc = Buffer.from(apiJson.data.stream_urls, 'base64');
-        const ptr = ex.alloc(enc.length);
-        new Uint8Array(ex.memory.buffer, ptr, enc.length).set(enc);
-        const outLen = ex.decrypt(ptr, enc.length);
-        const plain = new TextDecoder().decode(
-          new Uint8Array(ex.memory.buffer, ptr + 12, outLen)
-        );
-        rawUrls = plain.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+        const ex = inst.exports as Partial<BingetrixWasmExports>;
+        if (typeof ex.alloc === 'function' && typeof ex.decrypt === 'function' && ex.memory) {
+          const enc = Buffer.from(apiJson.data.stream_urls, 'base64');
+          const ptr = ex.alloc(enc.length);
+          new Uint8Array(ex.memory.buffer, ptr, enc.length).set(enc);
+          const outLen = ex.decrypt(ptr, enc.length);
+          const plain = new TextDecoder().decode(
+            new Uint8Array(ex.memory.buffer, ptr + 12, outLen)
+          );
+          rawUrls = plain.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+        }
       }
     }
 
@@ -205,7 +251,7 @@ export async function extractBingetrixEnglishTracks(opts: {
       rawUrls.slice(0, 3).map(async (rawStreamUrl, idx) => {
         try {
           const streamOrigin = new URL(rawStreamUrl).origin;
-          const genUrl = `${streamOrigin}/generate.php?api_token=${encodeURIComponent(pCfg.apiToken)}`;
+          const genUrl = `${streamOrigin}/generate.php?api_token=${encodeURIComponent(pCfg.apiToken || '')}`;
           const tokRaw = await curlGetText(
             genUrl,
             {
@@ -461,8 +507,7 @@ export async function hasBingetrixEnglishStreamFast(opts: {
       },
       3
     );
-    if (!vsRaw.text) return await probeVidsrcBuzzHasContent(opts);
-    const vsJson: any = JSON.parse(vsRaw.text);
+    const vsJson = safeJsonParse<BingetrixVsResponse>(vsRaw.text);
     if (!vsJson?.src) return await probeVidsrcBuzzHasContent(opts);
 
     const playerOrigin = new URL(vsJson.src).origin;
@@ -473,8 +518,7 @@ export async function hasBingetrixEnglishStreamFast(opts: {
     );
 
     const cfgMatch = landingHtml.match(/window\.CFG\s*=\s*(\{[^;]+\});/);
-    if (!cfgMatch) return await probeVidsrcBuzzHasContent(opts);
-    const cfg = JSON.parse(cfgMatch[1]);
+    const cfg = safeJsonParse<BingetrixCfgResponse>(cfgMatch?.[1]);
     if (!cfg?.playerUrl) return await probeVidsrcBuzzHasContent(opts);
 
     const { text: playerHtml } = await curlGetText(
@@ -484,8 +528,7 @@ export async function hasBingetrixEnglishStreamFast(opts: {
     );
 
     const pCfgMatch = playerHtml.match(/window\.CONFIG\s*=\s*(\{[^;]+\});/);
-    if (!pCfgMatch) return await probeVidsrcBuzzHasContent(opts);
-    const pCfg = JSON.parse(pCfgMatch[1]);
+    const pCfg = safeJsonParse<BingetrixPlayerCfg>(pCfgMatch?.[1]);
     if (!pCfg?.apiToken || (pCfg?.turnstile && !String(pCfg.apiToken).trim())) {
       return await probeVidsrcBuzzHasContent(opts);
     }
@@ -508,8 +551,8 @@ export async function hasBingetrixEnglishStreamFast(opts: {
       },
       4
     );
-    if (!apiText) return await probeVidsrcBuzzHasContent(opts);
-    const apiJson: any = JSON.parse(apiText);
+    const apiJson = safeJsonParse<BingetrixStreamApiResponse>(apiText);
+    if (!apiJson) return await probeVidsrcBuzzHasContent(opts);
 
     if (Array.isArray(apiJson?.data?.stream_urls) && apiJson.data.stream_urls.length > 0) {
       return true;

@@ -6,6 +6,7 @@ import {
   areTitlesStrictlyEqual,
   buildHlsProxyUrl,
   curlGetText,
+  decodeBasicHtmlEntities,
   fetchTextWithCurlFallback,
   generateSpanishTitleHints,
   isMetadataCompatibleForMedia,
@@ -30,9 +31,25 @@ export interface MovidyPageMetadata {
   html: string;
 }
 
-export const MOVIDY_MIRRORS = ['https://movidy.work', 'https://movidy.pw', 'https://movidy.tv'];
+export const MOVIDY_MIRRORS = [
+  'https://movidy.work',
+  'https://movidy.pw',
+  'https://movidy.tv',
+  'https://movidy.ws',
+  'https://movidy.cc',
+];
 export const MOVIDY_ORIGIN = MOVIDY_MIRRORS[0];
 let activeMovidyOrigin = MOVIDY_ORIGIN;
+
+export interface MovidyParsedCard {
+  movidyUrl: string;
+  slug: string;
+  title: string;
+  originalTitle: string;
+  altTitle?: string;
+  posterUrl: string;
+  year: string;
+}
 
 interface MirrorCooldownState {
   fails: number;
@@ -42,6 +59,94 @@ interface MirrorCooldownState {
 const MOVIDY_MIRROR_COOLDOWN_MS = 3 * 60 * 1000;
 const MOVIDY_MIRROR_COOLDOWN_MAX = 16;
 const movidyMirrorCooldownMap = new Map<string, MirrorCooldownState>();
+
+export function resetMovidyCaches(): void {
+  movidyPageMetaCache.clear();
+  movidyUrlLookupCache.clear();
+  movidyMirrorCooldownMap.clear();
+}
+
+export function parseMovidyCardsFromHtml(
+  html: string,
+  origin = MOVIDY_ORIGIN
+): MovidyParsedCard[] {
+  if (!html) return [];
+  const cards: MovidyParsedCard[] = [];
+  const seenUrls = new Set<string>();
+
+  const toAbsPoster = (rawPoster: string): string => {
+    const p = decodeBasicHtmlEntities(rawPoster).trim();
+    if (!p || p.startsWith('data:')) return '';
+    if (p.startsWith('//')) return `https:${p}`;
+    if (p.startsWith('http')) return normalizeMovidyUrl(p);
+    return `${origin}${p.startsWith('/') ? p : `/${p}`}`;
+  };
+
+  const pushCard = (rawHref: string, rawTitle: string, rawPoster: string, rawYear = '') => {
+    const movidyUrl = normalizeMovidyUrl(decodeBasicHtmlEntities(rawHref));
+    if (!movidyUrl || !/\/ver\//i.test(movidyUrl) || seenUrls.has(movidyUrl)) return;
+    const cleanTitle = decodeBasicHtmlEntities(rawTitle).replace(/\s+/g, ' ').trim();
+    if (!cleanTitle || cleanTitle.length < 2) return;
+    seenUrls.add(movidyUrl);
+    const slug =
+      movidyUrl
+        .split('/ver/')[1]
+        ?.replace(/\//g, '')
+        .replace(/[^a-zA-Z0-9_-]/g, '') || `${cards.length}`;
+    cards.push({
+      movidyUrl,
+      slug,
+      title: cleanTitle,
+      originalTitle: cleanTitle.replace(/\s*\([^)]*\)/g, '').trim() || cleanTitle,
+      altTitle: cleanTitle.match(/\(([^)]+)\)/)?.[1]?.trim(),
+      posterUrl: toAbsPoster(rawPoster),
+      year: /^(?:19|20)\d{2}$/.test(rawYear) ? rawYear : 'HD',
+    });
+  };
+
+  // Pass 1: Classic Movidy list markup
+  const classicRe =
+    /<li\b[^>]*>\s*<a\s+[^>]*href=["']((?:https?:\/\/(?:www\.)?movidy\.[a-z]+)?\/ver\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = classicRe.exec(html)) !== null) {
+    const href = String(m[1] || '').trim();
+    const block = m[2] || '';
+    const titleMatch =
+      block.match(/<h[23][^>]*class=["'][^"']*item-title[^"']*["'][^>]*>(?:<span[^>]*>)?([^<]+)/i) ||
+      block.match(/<h[23][^>]*>(?:<span[^>]*>)?([^<]+)/i) ||
+      block.match(/<img[^>]+alt=["']([^"']{2,140})["']/i);
+    const posterMatch = block.match(/<img[^>]+(?:data-lazy-src|data-src|src)=["']([^"']+)["']/i);
+    const yearMatch = block.match(/\b((?:19|20)\d{2})\b/);
+    if (titleMatch?.[1]) {
+      pushCard(href, titleMatch[1], posterMatch?.[1] || '', yearMatch?.[1] || '');
+    }
+  }
+
+  // Pass 2: Generic anchor/article fallback if markup changes
+  if (cards.length === 0) {
+    const genericRe =
+      /<a\b([^>]*href=["']((?:https?:\/\/(?:www\.)?movidy\.[a-z]+)?\/ver\/[^"']+)["'][^>]*)>([\s\S]{0,900}?)<\/a>/gi;
+    while ((m = genericRe.exec(html)) !== null) {
+      const attrs = m[1] || '';
+      const href = String(m[2] || '').trim();
+      const block = m[3] || '';
+      const titleAttr = attrs.match(/\btitle=["']([^"']{2,140})["']/i)?.[1] || '';
+      const heading =
+        block.match(/<h[234][^>]*>(?:<[^>]+>)*([^<]{2,140})/i)?.[1] ||
+        block.match(/<span[^>]*class=["'][^"']*title[^"']*["'][^>]*>([^<]{2,140})/i)?.[1] ||
+        block.match(/<img[^>]+alt=["']([^"']{2,140})["']/i)?.[1] ||
+        titleAttr;
+      const poster =
+        block.match(/<img[^>]+(?:data-lazy-src|data-src|src)=["']([^"']+)["']/i)?.[1] || '';
+      const yearMatch = block.match(/\b((?:19|20)\d{2})\b/);
+      if (heading) {
+        pushCard(href, heading, poster, yearMatch?.[1] || '');
+      }
+    }
+  }
+
+  return cards;
+}
 
 function isMovidyMirrorCoolingDown(origin: string): boolean {
   const st = movidyMirrorCooldownMap.get(origin);
@@ -71,14 +176,14 @@ function recordMovidyMirrorOutcome(origin: string, ok: boolean): void {
 }
 
 export function isMovidyVerUrl(rawUrl: string): boolean {
-  return /movidy\.(?:work|pw|tv|ws)\/ver\//i.test(String(rawUrl || '').trim());
+  return /movidy\.(?:work|pw|tv|ws|cc)\/ver\//i.test(String(rawUrl || '').trim());
 }
 
 export function normalizeMovidyUrl(rawUrl: string): string {
   const s = String(rawUrl || '').trim();
   if (!s) return '';
   if (s.startsWith('/')) return `${MOVIDY_ORIGIN}${s}`;
-  return s.replace(/^https?:\/\/(?:www\.)?movidy\.(?:pw|tv|ws)\b/i, MOVIDY_ORIGIN);
+  return s.replace(/^https?:\/\/(?:www\.)?movidy\.(?:pw|tv|ws|cc)\b/i, MOVIDY_ORIGIN);
 }
 
 export async function fetchMovidyWithMirrorFailover(
@@ -108,7 +213,10 @@ export async function fetchMovidyWithMirrorFailover(
           `${origin}${relPath}`,
           {
             'User-Agent': CHROME_UA,
+            Origin: origin,
             Referer: `${origin}${refererPath}`,
+            Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
           },
           timeoutMs
         );
@@ -422,14 +530,20 @@ export function extractMovidyTracksFromHtml(
 ): TrackRecord[] {
   const scopedHtml = isolateMovidyEpisodeHtml(html, opts?.season, opts?.episode);
   const trackRegex =
-    /<(?:li|span)[^>]*class="[^"]*play-url[^"]*"[^>]*data-url="([^"]+)"[^>]*>([\s\S]*?)<\/(?:li|span)>/gi;
+    /<(li|span|button|div)\b([^>]*\b(?:play-url|data-url|data-embed)\b[^>]*)>([\s\S]*?)<\/\1>/gi;
   const rawTracks: TrackRecord[] = [];
+  const seenDataUrls = new Set<string>();
   let match: RegExpExecArray | null;
 
   while ((match = trackRegex.exec(scopedHtml)) !== null) {
-    const dataUrl = String(match[1] || '').trim();
-    const rawInnerHtml = String(match[2] || '').trim();
-    if (!dataUrl || dataUrl.toLowerCase() === 'array') continue;
+    const attrs = String(match[2] || '');
+    const rawInnerHtml = String(match[3] || '').trim();
+    const isPlayUrlNode = /\bplay-url\b/i.test(attrs) || /\bdata-(?:url|embed)\s*=/i.test(attrs);
+    if (!isPlayUrlNode) continue;
+    const urlAttrMatch = attrs.match(/\bdata-(?:url|embed|src|link)\s*=\s*["']([^"']+)["']/i);
+    const dataUrl = String(urlAttrMatch?.[1] || '').trim();
+    if (!dataUrl || dataUrl.toLowerCase() === 'array' || seenDataUrls.has(dataUrl)) continue;
+    seenDataUrls.add(dataUrl);
 
     let testUrl = dataUrl;
     if (!testUrl.startsWith('http')) {
@@ -443,19 +557,26 @@ export function extractMovidyTracksFromHtml(
 
     const spanTextMatch = rawInnerHtml.match(/<span>([^<]+)<\/span>/i);
     const rawLangText = (spanTextMatch?.[1] || rawInnerHtml.replace(/<[^>]+>/g, '')).trim();
+    const precedingContext = scopedHtml
+      .slice(Math.max(0, match.index - 220), match.index)
+      .replace(/<[^>]+>/g, ' ');
+    const langSignal =
+      /castellano|espa[ñn]ol|espa[ñn]a|latino|subtitulado|vose|original/i.test(rawLangText)
+        ? rawLangText
+        : `${rawLangText} ${precedingContext}`;
 
     let lang: 'ES' | 'LAT' | 'VOSE' = 'ES';
     let label = 'Castellano HD (Movidy)';
 
-    if (/castellano|espa[ñn]ol|espa[ñn]a/i.test(rawLangText) && !/latino/i.test(rawLangText)) {
-      lang = 'ES';
-      label = 'Castellano HD · Movidy';
-    } else if (/latino/i.test(rawLangText)) {
+    if (/latino/i.test(langSignal)) {
       lang = 'LAT';
       label = 'Español Latino HD · Movidy';
-    } else if (/subtitulado|vose|original/i.test(rawLangText)) {
+    } else if (/subtitulado|vose|original/i.test(langSignal)) {
       lang = 'VOSE';
       label = 'Subtitulado VOSE · Movidy';
+    } else if (/castellano|espa[ñn]ol|espa[ñn]a/i.test(langSignal)) {
+      lang = 'ES';
+      label = 'Castellano HD · Movidy';
     } else {
       lang = 'ES';
       label = `${rawLangText || 'Castellano'} HD · Movidy`;
@@ -615,22 +736,14 @@ export async function findMovidyUrlByTitle(
     }
 
     const exactMatches: string[] = [];
-    const itemRe =
-      /<li>\s*<a\s+href="((?:https?:\/\/movidy\.[a-z]+)?\/ver\/[^"]+)"[^>]*>\s*<h3\s+class="item-title">\s*<span>([^<]+)<\/span>\s*<\/h3>/gi;
 
     const collectHits = (html: string, strictOnly: boolean) => {
       if (!html) return;
-      itemRe.lastIndex = 0;
-      let m: RegExpExecArray | null;
-      while ((m = itemRe.exec(html)) !== null) {
-        const rawHref = String(m[1] || '').trim();
-        const rawSpanTitle = String(m[2] || '').trim();
-        if (!rawHref || !rawSpanTitle) continue;
-
-        const fullUrl = normalizeMovidyUrl(rawHref);
-        if (!fullUrl || exactMatches.includes(fullUrl)) continue;
-        if (!strictOnly || areTitlesStrictlyEqual(rawSpanTitle, allHints)) {
-          exactMatches.push(fullUrl);
+      const cards = parseMovidyCardsFromHtml(html, activeMovidyOrigin);
+      for (const card of cards) {
+        if (!card.movidyUrl || exactMatches.includes(card.movidyUrl)) continue;
+        if (!strictOnly || areTitlesStrictlyEqual(card.title, allHints)) {
+          exactMatches.push(card.movidyUrl);
         }
       }
     };
@@ -669,7 +782,7 @@ export async function findMovidyUrlByTitle(
                     expectedYear,
                     expectedDirector: opts?.expectedDirector,
                     expectedRuntimeMin: opts?.expectedRuntimeMin,
-                    expectedMediaType: opts?.expectedMediaType || 'movie',
+                    expectedMediaType: opts?.expectedMediaType,
                   });
                   if (verdict.ok) {
                     if (verdict.exactYear || !expectedYear) {

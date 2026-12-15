@@ -26,7 +26,12 @@ const LQSA_ARCHIVE_SEASON_ITEMS: Record<number, string[]> = {
   11: ['temporada-11-LQSA'],
 };
 
-export const SERIES_METRO_MIRRORS = ['https://www3.seriesmetro.net', 'https://magistv24.com'];
+export const SERIES_METRO_MIRRORS = [
+  'https://www3.seriesmetro.net',
+  'https://www2.seriesmetro.net',
+  'https://seriesmetro.net',
+  'https://magistv24.com',
+];
 
 interface SeriesMetroMirrorCooldown {
   fails: number;
@@ -36,6 +41,12 @@ interface SeriesMetroMirrorCooldown {
 const SERIES_METRO_MIRROR_COOLDOWN_MS = 3 * 60 * 1000;
 const SERIES_METRO_MIRROR_COOLDOWN_MAX = 12;
 const seriesMetroMirrorCooldownMap = new Map<string, SeriesMetroMirrorCooldown>();
+
+export function resetSeriesMetroCaches(): void {
+  seriesMetroTrackCache.clear();
+  seriesMetroSlugCache.clear();
+  seriesMetroMirrorCooldownMap.clear();
+}
 
 function isSeriesMetroMirrorCoolingDown(origin: string): boolean {
   const st = seriesMetroMirrorCooldownMap.get(origin);
@@ -119,6 +130,9 @@ function classifyEmbedResolver(embedUrl: string): TrackRecord['resolverType'] {
   return 'web_embed';
 }
 
+const DIRECT_VIDEO_HOST_RE =
+  /fastream\.|vidhide|smoothpre|earnvids|filelions|byse|bysevepoin|vidaraa?\.|streamwish|hglink|hlswish|wishembed|voe\./i;
+
 export function parseSeriesMetroEpisodeOptions(
   epHtml: string
 ): Array<{ optionIndex: number; trembedUrl: string; lang: 'ES' | 'LAT' | 'VOSE'; langLabel: string }> {
@@ -131,9 +145,9 @@ export function parseSeriesMetroEpisodeOptions(
   }> = [];
 
   const optionLabels = new Map<string, string>();
-  const tabListMatch = epHtml.match(/<ul[^>]*class="[^"]*aa-tbs-video[^"]*"[^>]*>([\s\S]*?)<\/ul>/i);
+  const tabListMatch = epHtml.match(/<ul[^>]*class=["'][^"']*aa-tbs-video[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i);
   if (tabListMatch?.[1]) {
-    const tabRe = /<a[^>]*href="#(options-\d+)"[^>]*>([\s\S]*?)<\/a>/gi;
+    const tabRe = /<a[^>]*href=["']#(options-\d+)["'][^>]*>([\s\S]*?)<\/a>/gi;
     let tm: RegExpExecArray | null;
     while ((tm = tabRe.exec(tabListMatch[1])) !== null) {
       const optId = tm[1];
@@ -141,15 +155,27 @@ export function parseSeriesMetroEpisodeOptions(
       optionLabels.set(optId, text);
     }
   }
+  const tplayerNavMatch = epHtml.match(/<ul[^>]*class=["'][^"']*TPlayerNv[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i);
+  if (tplayerNavMatch?.[1]) {
+    const tTabRe = /<li[^>]*data-tplayernv=["']([^"']+)["'][^>]*>([\s\S]*?)<\/li>/gi;
+    let ttm: RegExpExecArray | null;
+    while ((ttm = tTabRe.exec(tplayerNavMatch[1])) !== null) {
+      const optId = ttm[1].trim();
+      const text = decodeBasicHtmlEntities(ttm[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+      if (optId) optionLabels.set(optId, text);
+    }
+  }
 
   const panelRe =
-    /<div[^>]*id="(options-(\d+))"[^>]*class="[^"]*video[^"]*"[^>]*>[\s\S]*?<iframe[^>]+(?:data-src|src)="([^"]+)"/gi;
+    /<div[^>]*id=["']((?:options-|Opt)(\d+))["'][^>]*>[\s\S]{0,600}?<iframe[^>]+(?:data-litespeed-src|data-lazy-src|data-src|src)=["']([^"']+)["']/gi;
   let pm: RegExpExecArray | null;
   while ((pm = panelRe.exec(epHtml)) !== null) {
     const optId = pm[1];
     const optIdx = parseInt(pm[2], 10) || 0;
     const rawEmbed = decodeBasicHtmlEntities(pm[3]).trim();
-    if (!rawEmbed || !rawEmbed.includes('trembed=')) continue;
+    if (!rawEmbed || (!rawEmbed.includes('trembed=') && !DIRECT_VIDEO_HOST_RE.test(rawEmbed))) {
+      continue;
+    }
     const labelText = optionLabels.get(optId) || 'Castellano';
     const mapped = mapSeriesMetroOptionLang(labelText);
     if (!results.some((r) => r.trembedUrl === rawEmbed)) {
@@ -179,6 +205,22 @@ export function parseSeriesMetroEpisodeOptions(
     }
   }
 
+  if (results.length === 0) {
+    const directIframeRe = /<iframe[^>]+(?:data-litespeed-src|data-lazy-src|data-src|src)=["'](https?:\/\/[^"']+)["']/gi;
+    let dm: RegExpExecArray | null;
+    let idx = 0;
+    while ((dm = directIframeRe.exec(epHtml)) !== null && results.length < 6) {
+      const url = decodeBasicHtmlEntities(dm[1]).trim();
+      if (!DIRECT_VIDEO_HOST_RE.test(url) || results.some((r) => r.trembedUrl === url)) continue;
+      results.push({
+        optionIndex: idx++,
+        trembedUrl: url,
+        lang: 'ES',
+        langLabel: 'Castellano',
+      });
+    }
+  }
+
   return results;
 }
 
@@ -202,25 +244,37 @@ async function fetchSeriesMetroEpisodePage(
   season: number,
   episode: number
 ): Promise<{ epUrl: string; epHtml: string; slug: string } | null> {
-  const epUrl = `${origin}/capitulo/${slug}-temporada-${season}-capitulo-${episode}/`;
-  const epHtml = await fetchTextWithCurlFallback(
-    epUrl,
-    {
-      'User-Agent': CHROME_UA,
-      Referer: `${origin}/serie/${slug}/`,
-      'Accept-Language': 'es-ES,es;q=0.9',
-    },
-    4200
-  ).catch(() => '');
+  const epPad = String(episode).padStart(2, '0');
+  const candidateUrls = Array.from(
+    new Set([
+      `${origin}/capitulo/${slug}-temporada-${season}-capitulo-${episode}/`,
+      `${origin}/episodios/${slug}-${season}x${episode}/`,
+      `${origin}/episodios/${slug}-${season}x${epPad}/`,
+    ])
+  );
 
-  if (
-    !epHtml ||
-    /Page not found|Página no encontrada/i.test(epHtml) ||
-    !/trembed=|aa-tbs-video/i.test(epHtml)
-  ) {
-    return null;
+  for (const epUrl of candidateUrls) {
+    const epHtml = await fetchTextWithCurlFallback(
+      epUrl,
+      {
+        'User-Agent': CHROME_UA,
+        Origin: origin,
+        Referer: `${origin}/serie/${slug}/`,
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+      },
+      4000
+    ).catch(() => '');
+
+    if (
+      epHtml &&
+      !/Page not found|Página no encontrada/i.test(epHtml) &&
+      (/trembed=|aa-tbs-video/i.test(epHtml) || DIRECT_VIDEO_HOST_RE.test(epHtml))
+    ) {
+      return { epUrl, epHtml, slug };
+    }
   }
-  return { epUrl, epHtml, slug };
+  return null;
 }
 
 async function resolveSeriesMetroEpisodeForMirror(
@@ -371,20 +425,26 @@ export async function extractSeriesMetroTracks(opts: {
 
     const resolvedTracks = await Promise.all(
       orderedOpts.slice(0, 6).map(async (opt, idx): Promise<TrackRecord | null> => {
-        const tHtml = await fetchTextWithCurlFallback(
-          opt.trembedUrl,
-          {
-            'User-Agent': CHROME_UA,
-            Referer: epData.epUrl,
-            'Accept-Language': 'es-ES,es;q=0.9',
-          },
-          3800
-        ).catch(() => '');
-        if (!tHtml) return null;
-        const innerSrcMatch = tHtml.match(/<iframe[^>]+src=["']([^"']+)["']/i);
-        const innerUrl = innerSrcMatch?.[1]
-          ? decodeBasicHtmlEntities(innerSrcMatch[1]).trim()
-          : '';
+        let innerUrl = '';
+        if (DIRECT_VIDEO_HOST_RE.test(opt.trembedUrl) && !opt.trembedUrl.includes('trembed=')) {
+          innerUrl = opt.trembedUrl;
+        } else {
+          const tHtml = await fetchTextWithCurlFallback(
+            opt.trembedUrl,
+            {
+              'User-Agent': CHROME_UA,
+              Origin: origin,
+              Referer: epData.epUrl,
+              'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+            },
+            3800
+          ).catch(() => '');
+          if (!tHtml) return null;
+          const innerSrcMatch = tHtml.match(/<iframe[^>]+(?:data-src|src)=["']([^"']+)["']/i);
+          innerUrl = innerSrcMatch?.[1]
+            ? decodeBasicHtmlEntities(innerSrcMatch[1]).trim()
+            : '';
+        }
         if (!innerUrl || !/^https?:\/\//i.test(innerUrl)) return null;
 
         const resolverType = classifyEmbedResolver(innerUrl);
@@ -519,11 +579,13 @@ async function fetchArchiveItemFiles(identifier: string): Promise<ArchiveFileEnt
       signal: AbortSignal.timeout(4200),
     });
     if (!res.ok) return [];
-    const json: any = await res.json();
+    const json = (await res.json()) as {
+      files?: Array<{ name?: unknown; format?: unknown }>;
+    };
     const files: ArchiveFileEntry[] = Array.isArray(json?.files)
       ? json.files
-          .filter((f: any) => f?.name && /\.(mp4|m4v|webm)$/i.test(String(f.name)))
-          .map((f: any) => ({ name: String(f.name), format: f.format ? String(f.format) : undefined }))
+          .filter((f) => Boolean(f?.name) && /\.(mp4|m4v|webm)$/i.test(String(f.name)))
+          .map((f) => ({ name: String(f.name), format: f.format ? String(f.format) : undefined }))
       : [];
     if (files.length > 0) {
       archiveMetaCache.set(identifier, files);

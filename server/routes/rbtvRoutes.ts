@@ -4,6 +4,7 @@ import { getCuratedRbtvChannels } from '../services/rbtv/rbtvLiveCurator.ts';
 import {
   decodeRbtvInput,
   getRbtvLiveOverview,
+  normalizeDohProviderId,
   probeRbtvUrl,
   resolveDomainViaDoh,
 } from '../services/rbtvService.ts';
@@ -71,13 +72,13 @@ export function registerRbtvRoutes(app: Express): void {
     res.json({ success: true, probe });
   });
 
-  // Batched SSRF-safe live probe (max 12 hosts per call)
+  // Batched SSRF-safe live probe (max 24 hosts per call)
   app.post('/api/rbtv/probe-batch', async (req, res) => {
     const raw = Array.isArray(req.body?.hosts) ? req.body.hosts : [];
     const hosts = raw
       .map((h: unknown) => String(h || '').trim())
       .filter(Boolean)
-      .slice(0, 12);
+      .slice(0, 24);
     if (hosts.length === 0) {
       return res.status(400).json({ success: false, error: 'Lista de hosts vacía' });
     }
@@ -85,14 +86,14 @@ export function registerRbtvRoutes(app: Express): void {
     res.json({ success: true, probes });
   });
 
-  // Live DoH lookup (Cloudflare / Google) for allowed RBTV+ domains
+  // Live DoH lookup (auto multi-resolver failover or specific provider) for allowed RBTV+ domains
   app.get('/api/rbtv/doh-resolve', async (req, res) => {
     const domain = String(req.query.domain || '').trim();
-    const provider = req.query.provider === 'google' ? 'google' : 'cloudflare';
+    const rawProvider = String(req.query.provider || 'auto').trim();
     if (!domain) {
       return res.status(400).json({ success: false, error: 'Dominio requerido' });
     }
-    const resolution = await resolveDomainViaDoh(domain, provider);
+    const resolution = await resolveDomainViaDoh(domain, normalizeDohProviderId(rawProvider));
     res.json({ success: true, resolution });
   });
 

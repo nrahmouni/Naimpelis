@@ -91,6 +91,15 @@ export function registerStreamExtractRoute(
     const forceExtract = String(req.query.force || req.query.forceSpanish || '') === '1';
     const directOnly = String(req.query.directOnly || '').trim() === '1';
     const skipSubtitlesWait = String(req.query.prefetch || '').trim() === '1';
+    const rawExclude = String(req.query.excludeUrls || '').trim();
+    const excludeUrls = rawExclude
+      ? rawExclude
+          .split('|')
+          .map((u) => u.trim())
+          .filter((u) => u.length > 0 && u.length <= 1024)
+          .slice(0, 10)
+      : [];
+    const effectiveForceExtract = forceExtract || excludeUrls.length > 0;
 
     if (
       !rawInput &&
@@ -111,7 +120,7 @@ export function registerStreamExtractRoute(
         ? `v6-tmdb|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${seasonParam || ''}|${episodeParam || ''}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}`
         : '';
     if(req.query.pollId) res.set('Cache-Control','no-store');
-    const cached = !forceExtract
+    const cached = !effectiveForceExtract
       ? extractionCache.get(cacheKey) ||
         (canonicalTmdbCacheKey ? extractionCache.get(canonicalTmdbCacheKey) : undefined)
       : undefined;
@@ -125,7 +134,7 @@ export function registerStreamExtractRoute(
       (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : '') ||
       'default';
 
-    if (!forceExtract && isDistributedStoreEnabled() && !rawInput.startsWith('/api/belix/')) {
+    if (!effectiveForceExtract && isDistributedStoreEnabled() && !rawInput.startsWith('/api/belix/')) {
       const remoteCached = await Promise.race([
         loadDistributedKey<ExtractedStreamResult>(hashExtractKey(cacheKey)),
         new Promise<null>((r) => setTimeout(() => r(null), 180)),
@@ -141,7 +150,7 @@ export function registerStreamExtractRoute(
     const canonicalCoalesceKey = canonicalTmdbCacheKey ? `${belixSessionKey}|${canonicalTmdbCacheKey}` : '';
     const pollId = String(req.query.pollId || '');
     const polling = /^[a-f0-9]{32}$/.test(pollId) && isVodSearch(mediaTypeParam,tmdbIdParam,rawInput,titleHint,resolverType);
-    const pollKey = polling ? crypto.createHash('sha256').update(coalesceKey+'|'+pollId+'|'+Number(forceExtract)).digest('hex') : '';
+    const pollKey = polling ? crypto.createHash('sha256').update(coalesceKey+'|'+pollId+'|'+Number(effectiveForceExtract)+'|'+excludeUrls.join(',')).digest('hex') : '';
     if(polling) res.set('Cache-Control','no-store');
     const replyToSearch = async (task: Promise<CoalescedExtractOutcome>) => {
       const outcome = polling ? await waitForSearchSlice(task) : await task;
@@ -151,7 +160,7 @@ export function registerStreamExtractRoute(
     };
     const existingPoll = polling ? pollJobs.get(pollKey) : undefined;
     if(existingPoll) return replyToSearch(existingPoll);
-    if (!forceExtract) {
+    if (!effectiveForceExtract) {
       const existingInFlight =
         inFlightExtractMap.get(coalesceKey) ||
         (canonicalCoalesceKey ? inFlightExtractMap.get(canonicalCoalesceKey) : undefined);
@@ -229,7 +238,8 @@ export function registerStreamExtractRoute(
           episodeParam,
           episodeTitleHint,
           isSandboxedFrame,
-          forceExtract,
+          forceExtract: effectiveForceExtract,
+          excludeUrls,
           directOnly,
           skipSubtitlesWait,
           cacheKey,
@@ -384,7 +394,55 @@ export function registerStreamExtractRoute(
     if (!rawCandidate) {
       return res.status(400).json({ success: false, error: 'Missing url' });
     }
-    if (rawCandidate.startsWith('/api/')) {
+    let effectiveTarget = rawCandidate;
+    if (/^\/api\/providers\/(?:vod|series-stream|live)\//i.test(rawCandidate)) {
+      const startedProv = Date.now();
+      try {
+        const { probeProviderStreamAlive } = await import('../services/providers/xtreamMultiProviderService.ts');
+        const alive = await probeProviderStreamAlive(rawCandidate);
+        const latencyMs = Date.now() - startedProv;
+        const isMkvOrAvi = /\.(?:mkv|avi)(?:$|\?)/i.test(rawCandidate);
+        return res.json({
+          success: true,
+          reachable: alive,
+          httpStatus: alive ? 200 : 503,
+          latencyMs,
+          hasVideoCodec: alive,
+          hasAudioCodec: alive,
+          diagnosisCode: !alive
+            ? 'upstream_offline'
+            : isMkvOrAvi
+            ? 'container_remux_risk'
+            : 'healthy',
+          recommendationEs: !alive
+            ? 'El proveedor no respondió para esta fuente. Cambia automáticamente a un espejo alternativo.'
+            : isMkvOrAvi
+            ? `Proveedor operativo (${latencyMs} ms), pero el contenedor MKV/AVI puede requerir remux o un espejo HLS en móvil.`
+            : `Proveedor operativo (${latencyMs} ms).`,
+        });
+      } catch {
+        return res.json({
+          success: true,
+          reachable: false,
+          httpStatus: 0,
+          latencyMs: Date.now() - startedProv,
+          diagnosisCode: 'network_unreachable',
+          recommendationEs: 'No se pudo comprobar el proveedor remoto. Prueba otra fuente.',
+        });
+      }
+    }
+    if (/^\/api\/(?:hls-proxy|ts-proxy)/i.test(rawCandidate)) {
+      try {
+        const parsedProxy = new URL(rawCandidate, 'http://localhost');
+        const unwrappedUrl = String(parsedProxy.searchParams.get('url') || '').trim();
+        if (unwrappedUrl && /^https?:\/\//i.test(unwrappedUrl)) {
+          effectiveTarget = unwrappedUrl;
+        }
+      } catch {
+        // fallback to local_proxy response below
+      }
+    }
+    if (effectiveTarget.startsWith('/api/')) {
       return res.json({
         success: true,
         reachable: true,
@@ -396,7 +454,7 @@ export function registerStreamExtractRoute(
     }
     const { assertSafeProxyUrl } = await import('../utils/ssrfGuard.ts');
     try {
-      await assertSafeProxyUrl(rawCandidate);
+      await assertSafeProxyUrl(effectiveTarget);
     } catch {
       return res.status(400).json({
         success: false,
@@ -407,7 +465,7 @@ export function registerStreamExtractRoute(
     const started = Date.now();
     try {
       const { streamingFetch } = await import('../utils/tlsFetch.ts');
-      const probeRes = await streamingFetch(rawCandidate, {
+      const probeRes = await streamingFetch(effectiveTarget, {
         method: 'GET',
         headers: { Range: 'bytes=0-4095', 'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20' },
         timeoutMs: 5500,
@@ -417,7 +475,7 @@ export function registerStreamExtractRoute(
       let hasVideoCodec = true;
       let hasAudioCodec = true;
       let sampleText = '';
-      if (contentType.includes('mpegurl') || /\.m3u8(\?|$)/i.test(rawCandidate)) {
+      if (contentType.includes('mpegurl') || /\.m3u8(\?|$)/i.test(effectiveTarget)) {
         sampleText = await probeRes.text().catch(() => '');
         if (/CODECS=/i.test(sampleText) && !/avc1|hev1|hvc1|av01|vp09/i.test(sampleText)) {
           hasVideoCodec = false;

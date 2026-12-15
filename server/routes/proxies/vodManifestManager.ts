@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import type express from 'express';
 import { LruTtlCache } from '../../utils/lruCache.ts';
+import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxyUtils.ts';
 
 export const vodHlsManifestCache = new LruTtlCache<string, string>(400, 10 * 60 * 1000);
@@ -23,6 +24,7 @@ export function createVodManifestHandler(getPublicOrigin: (req: express.Request)
       res.status(404).send('VOD manifest expired');
       return;
     }
+    runtimeMetrics.recordVodManifestHit();
     const useAbs = req.query.abs === '1';
     const originPrefix = useAbs ? getPublicOrigin(req) : '';
     const out = originPrefix

@@ -12,7 +12,6 @@ export type ObservabilityComponentId =
   | 'hls-proxy'
   | 'ffmpeg'
   | 'catalog'
-  | 'ollama'
   | 'storage'
   | 'database'
   | 'redis'
@@ -53,56 +52,6 @@ export interface LogFilesStatsItem {
   totalLogBytes: number;
   maxAppLogBytes: number;
   maxErrorsLogBytes: number;
-}
-
-export interface OllamaCapabilityItem {
-  id: string;
-  feature: string;
-  scope: 'movies' | 'series' | 'channels' | 'sports' | 'catalog' | 'assistant' | 'cinestudio' | 'admin';
-  endpoint: string;
-  engine: string;
-  purpose: string;
-}
-
-export interface OllamaFallbackItem {
-  feature: string;
-  fallbackEngine: string;
-  trigger: string;
-}
-
-export interface OllamaStatusData {
-  configured: boolean;
-  baseUrl: string;
-  model: string;
-  timeoutMs: number;
-  keepAlive: number | string;
-  numCtx?: number;
-  maxConcurrent: number;
-  maxQueue: number;
-  activeRequests: number;
-  queuedRequests: number;
-  healthy: boolean;
-  modelAvailable: boolean;
-  installedModels: string[];
-  lastHealthCheckAt: number | null;
-  lastHealthLatencyMs: number | null;
-  totalCalls: number;
-  successCalls: number;
-  fallbackCalls: number;
-  timeoutCalls: number;
-  errorCalls: number;
-  busyRejectedCalls: number;
-  lastLatencyMs: number | null;
-  avgLatencyMs: number | null;
-  lastError: string | null;
-  capabilities?: OllamaCapabilityItem[];
-  fallbackResponsibilities?: OllamaFallbackItem[];
-  activeIntegrations: Array<{
-    feature: string;
-    endpoint: string;
-    purpose: string;
-  }>;
-  excludedHotPaths: string[];
 }
 
 export interface ManagedDataFileItem {
@@ -328,12 +277,10 @@ export interface AdminOverviewSnapshot {
       overload503Count: number;
       liveVoiceSessions: number;
       geminiKeyConfigured: boolean;
-      ollama?: OllamaStatusData;
     };
   };
   subsystems?: SubsystemSummaryItem[];
   logFiles?: LogFilesStatsItem;
-  ollama?: OllamaStatusData;
   qoe: {
     totalSamples: number;
     byPlatform: Record<string, PlatformQoeSummary>;
@@ -555,8 +502,6 @@ export interface ServerMetricsPointItem {
   pgLatencyMs: number | null;
   pgPoolActive: number;
   pgPoolIdle: number;
-  ollamaHealthy: boolean;
-  ollamaLatencyMs: number | null;
   activeStreams: number;
   cineRendering: number;
   cineQueued: number;
@@ -589,16 +534,6 @@ export interface ServerMetricsApiResponse {
     httpAvgMs: number;
     postgres: PostgresHealthInfo;
     redis: RedisHealthInfo;
-    ollama: {
-      configured: boolean;
-      healthy: boolean;
-      model: string;
-      baseUrl: string;
-      latencyMs: number | null;
-      activeRequests: number;
-      queuedRequests: number;
-      lastError: string | null;
-    };
     cineStudio: {
       totalProjects: number;
       rendering: number;
@@ -627,7 +562,6 @@ export type DokployServiceTag =
   | 'riffantv'
   | 'postgres'
   | 'redis'
-  | 'ollama'
   | 'dokploy'
   | 'other';
 

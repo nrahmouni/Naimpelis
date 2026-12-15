@@ -71,6 +71,9 @@ export interface RbtvProbeResult {
   latencyMs: number;
   finalUrl: string;
   contentType: string;
+  probeMode?: 'http' | 'http-get' | 'doh-json' | 'doh-wire' | 'doh-fallback';
+  dohProvider?: string;
+  dohResolvedIps?: string[];
   error?: string;
 }
 

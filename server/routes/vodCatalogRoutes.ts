@@ -37,15 +37,21 @@ export function registerVodCatalogRoutes(app: express.Express) {
     res.json({ success: true, ...getCatalogRefreshStatus() });
   });
 
-  app.post('/api/catalog/refresh', async (_req, res) => {
+  app.post('/api/catalog/refresh', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
+    const bodyObj =
+      req.body && typeof req.body === 'object' ? (req.body as { force?: unknown }) : null;
+    const force =
+      req.query.force === '1' ||
+      req.query.force === 'true' ||
+      bodyObj?.force === true;
     const now = Date.now();
     if (inflightCatalogRefresh) {
       const summary = await inflightCatalogRefresh;
       return res.json({ success: true, summary, status: getCatalogRefreshStatus(), deduped: true });
     }
     const elapsed = now - lastCatalogRefreshAt;
-    if (lastCatalogRefreshAt > 0 && elapsed < CATALOG_REFRESH_COOLDOWN_MS) {
+    if (!force && lastCatalogRefreshAt > 0 && elapsed < CATALOG_REFRESH_COOLDOWN_MS) {
       const retryAfterSec = Math.ceil((CATALOG_REFRESH_COOLDOWN_MS - elapsed) / 1000);
       res.setHeader('Retry-After', String(retryAfterSec));
       return res.status(429).json({
@@ -56,11 +62,11 @@ export function registerVodCatalogRoutes(app: express.Express) {
       });
     }
     lastCatalogRefreshAt = now;
-    inflightCatalogRefresh = runRefreshCycle().finally(() => {
+    inflightCatalogRefresh = runRefreshCycle(force).finally(() => {
       inflightCatalogRefresh = null;
     });
     const summary = await inflightCatalogRefresh;
-    return res.json({ success: true, summary, status: getCatalogRefreshStatus() });
+    return res.json({ success: true, forced: force, summary, status: getCatalogRefreshStatus() });
   });
 
   app.get('/api/catalog/tv/:tmdbId/languages', handleTvLanguagesRequest);

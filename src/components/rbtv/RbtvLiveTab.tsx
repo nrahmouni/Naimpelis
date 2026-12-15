@@ -138,14 +138,15 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
     setResolvingDomain(domain);
     try {
       const res = await fetch(
-        `/api/rbtv/doh-resolve?domain=${encodeURIComponent(domain)}&provider=cloudflare`
+        `/api/rbtv/doh-resolve?domain=${encodeURIComponent(domain)}&provider=auto`
       );
       const json = (await res.json().catch(() => null)) as {
         success?: boolean;
         resolution?: RbtvDohResolveResult;
       } | null;
-      if (json?.success && json.resolution) {
-        setDohByDomain((prev) => ({ ...prev, [domain]: json.resolution! }));
+      const resolution = json?.resolution;
+      if (json?.success && resolution) {
+        setDohByDomain((prev) => ({ ...prev, [domain]: resolution }));
       }
     } finally {
       setResolvingDomain(null);

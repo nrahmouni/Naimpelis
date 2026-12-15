@@ -19,7 +19,9 @@ export const GNULA_DIRECTORY_URL = 'https://dominiosgnulahd.com/';
 
 export const GNULA_MIRRORS = [
   'https://ww3.gnulahd.nu',
+  'https://ww4.gnulahd.nu',
   'https://ww2.gnulahd.nu',
+  'https://gnulahd.nu',
   'https://gnulahd.click',
   'https://gnulahd.bid',
   'https://gnula.life',
@@ -73,6 +75,12 @@ export function setActiveGnulaOrigin(origin: string): void {
 
 const gnulaMirrorsCache = new LruTtlCache<string, string[]>(4, 15 * 60 * 1000);
 const gnulaPageMetaCache = new LruTtlCache<string, GnulaPageMetadata>(350, 15 * 60 * 1000);
+
+export function resetGnulaMirrorAndMetaCaches(): void {
+  gnulaMirrorsCache.clear();
+  gnulaPageMetaCache.clear();
+  gnulaMirrorCooldownMap.clear();
+}
 
 export interface GnulaSearchResultItem {
   title: string;
@@ -213,7 +221,9 @@ export async function fetchGnulaPathWithMirrorFailover(
           fullUrl,
           {
             'User-Agent': CHROME_UA,
+            Origin: origin,
             Referer: opts?.referer ? normalizeGnulaUrl(opts.referer, origin) : `${origin}/`,
+            'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
             ...(opts?.acceptJson ? { Accept: 'application/json' } : {}),
           },
           timeoutMs
@@ -353,6 +363,57 @@ export function parseGnulaCardsFromHtml(html: string, origin = activeGnulaOrigin
       genres,
       sources: ['gnula'],
     });
+  }
+
+  // Fallback parser if a Gnula mirror uses alternate card markup (<article> or generic /ver/, /pelicula/, /serie/ anchors)
+  if (items.length === 0) {
+    const fallbackRe =
+      /<a\b([^>]*href=["']([^"']*\/(?:ver|pelicula|serie)\/(?!peliculas\/?$|series\/?$|anime\/?$)[^"']+)["'][^>]*)>([\s\S]{0,1200}?)<\/a>/gi;
+    while ((m = fallbackRe.exec(html)) !== null && items.length < 40) {
+      const attrs = m[1] || '';
+      const rawHref = String(m[2] || '').trim();
+      const block = m[3] || '';
+      const gnulaUrl = normalizeGnulaUrl(rawHref, origin);
+      if (!gnulaUrl || seenUrls.has(gnulaUrl)) continue;
+
+      const imgSrc =
+        block.match(/<img[^>]+(?:data-lazy-src|data-src|src)=["']([^"']+)["']/i)?.[1]?.trim() || '';
+      const title = (
+        block.match(/<span[^>]*class=["'][^"']*title[^"']*["'][^>]*>([^<]{2,140})<\/span>/i)?.[1] ||
+        block.match(/<h[234][^>]*>([^<]{2,140})<\/h[234]>/i)?.[1] ||
+        attrs.match(/\btitle=["']([^"']{2,140})["']/i)?.[1] ||
+        block.match(/<img[^>]+alt=["']([^"']{2,140})["']/i)?.[1] ||
+        ''
+      ).trim();
+      if (!title || title.length < 2) continue;
+
+      seenUrls.add(gnulaUrl);
+      const year = block.match(/\b((?:19|20)\d{2})\b/)?.[1] || 'HD';
+      const absImg = imgSrc ? normalizeGnulaUrl(imgSrc, origin) : '';
+      const proxiedPoster = absImg ? `/api/img-proxy?url=${encodeURIComponent(absImg)}` : '';
+      const slug =
+        gnulaUrl
+          .split(/\/(?:ver|pelicula|serie)\//i)[1]
+          ?.replace(/\//g, '')
+          .replace(/[^a-zA-Z0-9_-]/g, '') || `${items.length}`;
+      const isSeriesCard = /\/serie\//i.test(rawHref) || /Temporada|Episodio|Cap[íi]tulo|\bS\d+\b/i.test(block);
+      items.push({
+        id: `gnula-${slug}`,
+        mediaType: isSeriesCard ? 'tv' : 'movie',
+        title,
+        originalTitle: title,
+        year,
+        rating: '',
+        overview:
+          'Disponible en reproducción directa HD HLS (Castellano, Español Latino y VOSE vía GnulaHD).',
+        poster: proxiedPoster,
+        backdrop: proxiedPoster,
+        gnulaUrl,
+        languages: ['Castellano', 'Latino', 'VOSE'],
+        genres: [],
+        sources: ['gnula'],
+      });
+    }
   }
 
   return items;

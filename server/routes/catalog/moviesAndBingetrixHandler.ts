@@ -251,7 +251,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
           )
         : Promise.resolve([]);
 
-    const [tmdbData, authorizedPage, pgMovies] = await Promise.all([
+    const [tmdbDataPrimary, authorizedPage, pgMovies] = await Promise.all([
       raceWithTimerCleanup(
         fetchTmdbMovieCatalog({ lang: 'es-ES', category, sort, page, query: searchQueryForScrapers, provider }).catch(
           () => ({ movies: [], hasMore: false })
@@ -262,6 +262,37 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
       raceWithTimerCleanup(loadAuthorizedPage(), 1400, { items: [], hasMore: false }),
       pgSearchPromise,
     ]);
+
+    let tmdbData: { movies: typeof tmdbDataPrimary.movies; hasMore: boolean } = {
+      movies: tmdbDataPrimary.movies,
+      hasMore: tmdbDataPrimary.hasMore,
+    };
+    if (query && page === 1 && tmdbDataPrimary.movies.length < 3) {
+      const tmdbEnFallback = await raceWithTimerCleanup(
+        fetchTmdbMovieCatalog({
+          lang: 'en-US',
+          category,
+          sort,
+          page: 1,
+          query: searchQueryForScrapers,
+          provider,
+        }).catch(() => ({ movies: [] as typeof tmdbDataPrimary.movies, hasMore: false })),
+        2200,
+        { movies: [] as typeof tmdbDataPrimary.movies, hasMore: false }
+      );
+      if (tmdbEnFallback.movies.length > 0) {
+        const existingIds = new Set(
+          tmdbDataPrimary.movies.map((m) => Number(m.tmdbId || 0)).filter((n) => n > 0)
+        );
+        const extraMovies = tmdbEnFallback.movies.filter(
+          (m) => !m.tmdbId || !existingIds.has(Number(m.tmdbId))
+        );
+        tmdbData = {
+          movies: [...tmdbDataPrimary.movies, ...extraMovies],
+          hasMore: tmdbDataPrimary.hasMore || tmdbEnFallback.hasMore,
+        };
+      }
+    }
 
     const mappedPgMovies = pgMovies.map((m) => ({
       id: m.tmdbId ? `es-${provider}-movie-${m.tmdbId}` : m.id,
@@ -541,7 +572,9 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
       hasMore,
       ts: Date.now(),
     };
-    movieCatalogCache.set(mergedCacheKey, entry);
+    if (mergedMovies.length > 0) {
+      movieCatalogCache.set(mergedCacheKey, entry);
+    }
     if (!isTestEnv && page <= 3 && mergedMovies.length > 0) {
       const ttlSec = query ? 15 * 60 : MOVIES_REDIS_TTL_SEC;
       void redisSetJson(redisCacheKey, entry, ttlSec).catch(() => {});

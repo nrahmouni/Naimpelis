@@ -140,8 +140,6 @@ export const POSTGRES_MIGRATIONS: readonly PostgresMigration[] = [
         pg_latency_ms REAL,
         pg_pool_active INTEGER NOT NULL DEFAULT 0,
         pg_pool_idle INTEGER NOT NULL DEFAULT 0,
-        ollama_healthy BOOLEAN NOT NULL DEFAULT FALSE,
-        ollama_latency_ms REAL,
         active_streams INTEGER NOT NULL DEFAULT 0,
         cine_rendering INTEGER NOT NULL DEFAULT 0,
         quarantines_active INTEGER NOT NULL DEFAULT 0
@@ -269,8 +267,6 @@ export const POSTGRES_MIGRATIONS: readonly PostgresMigration[] = [
         ADD COLUMN IF NOT EXISTS pg_latency_ms REAL,
         ADD COLUMN IF NOT EXISTS pg_pool_active INTEGER NOT NULL DEFAULT 0,
         ADD COLUMN IF NOT EXISTS pg_pool_idle INTEGER NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS ollama_healthy BOOLEAN NOT NULL DEFAULT FALSE,
-        ADD COLUMN IF NOT EXISTS ollama_latency_ms REAL,
         ADD COLUMN IF NOT EXISTS active_streams INTEGER NOT NULL DEFAULT 0,
         ADD COLUMN IF NOT EXISTS cine_rendering INTEGER NOT NULL DEFAULT 0,
         ADD COLUMN IF NOT EXISTS quarantines_active INTEGER NOT NULL DEFAULT 0;
@@ -787,6 +783,19 @@ export const POSTGRES_MIGRATIONS: readonly PostgresMigration[] = [
       $$;
     `,
   },
+  {
+    id: '013_compat_schema_migrations_and_metrics_indexes',
+    sql: `
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        id TEXT PRIMARY KEY,
+        applied_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_playback_metrics_sample_id ON playback_metrics (sample_id);
+      INSERT INTO schema_migrations (id, applied_at)
+      SELECT id, applied_at FROM riffan_schema_migrations
+      ON CONFLICT (id) DO NOTHING;
+    `,
+  },
 ];
 
 type ReadyListener = () => void | Promise<void>;
@@ -888,9 +897,9 @@ function resolveSslOption(rawSslMode: string | undefined): {
 export function resolvePostgresConfig(
   envSource: NodeJS.ProcessEnv = process.env
 ): ResolvedPostgresConfig {
-  const poolMax = clampInt(envSource.PG_POOL_MAX, ENV.postgresPoolMax, 2, 16);
+  const poolMax = clampInt(envSource.PG_POOL_MAX, ENV.postgresPoolMax, 2, 32);
   const idleTimeoutMs = clampInt(envSource.PG_IDLE_TIMEOUT_MS, 30_000, 5_000, 120_000);
-  const connectionTimeoutMs = clampInt(envSource.PG_CONNECT_TIMEOUT_MS, 8_000, 1_500, 20_000);
+  const connectionTimeoutMs = clampInt(envSource.PG_CONNECT_TIMEOUT_MS, 12_000, 1_500, 25_000);
   const statementTimeoutMs = clampInt(envSource.PG_STATEMENT_TIMEOUT_MS, 10_000, 2_000, 45_000);
   const rawQueryTimeout = clampInt(envSource.PG_QUERY_TIMEOUT_MS, 12_000, 2_000, 45_000);
   const queryTimeoutMs = Math.max(rawQueryTimeout, statementTimeoutMs + 1_000);
@@ -1130,7 +1139,11 @@ async function runMigrations(pool: pg.Pool, forceVerifyTables = false): Promise<
       CREATE TABLE IF NOT EXISTS riffan_schema_migrations (
         id TEXT PRIMARY KEY,
         applied_at BIGINT NOT NULL
-      )
+      );
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        id TEXT PRIMARY KEY,
+        applied_at BIGINT NOT NULL
+      );
     `);
     const appliedRes = await client.query<{ id: string }>('SELECT id FROM riffan_schema_migrations');
     const appliedSet = new Set(appliedRes.rows.map((r) => r.id));
@@ -1140,10 +1153,15 @@ async function runMigrations(pool: pg.Pool, forceVerifyTables = false): Promise<
 
     for (const migration of POSTGRES_MIGRATIONS) {
       if (appliedSet.has(migration.id) && !missingCore) continue;
+      const appliedAt = Date.now();
       await client.query(migration.sql);
       await client.query(
         'INSERT INTO riffan_schema_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
-        [migration.id, Date.now()]
+        [migration.id, appliedAt]
+      );
+      await client.query(
+        'INSERT INTO schema_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING',
+        [migration.id, appliedAt]
       );
       appliedSet.add(migration.id);
     }
@@ -1403,6 +1421,19 @@ export async function initializePostgres(): Promise<boolean> {
   return initInFlight;
 }
 
+function isTransientPgConnectionError(err: unknown): boolean {
+  const code =
+    err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return (
+    code === 'ECONNRESET' ||
+    code === 'EPIPE' ||
+    code === 'ETIMEDOUT' ||
+    code === '57P01' ||
+    /connection terminated|connection reset|timeout exceeded when trying to connect/i.test(msg)
+  );
+}
+
 export async function pgQuery<T extends pg.QueryResultRow = pg.QueryResultRow>(
   sql: string,
   params: unknown[] = [],
@@ -1433,6 +1464,15 @@ export async function pgQuery<T extends pg.QueryResultRow = pg.QueryResultRow>(
         } catch (retryErr) {
           err = retryErr;
         }
+      }
+    } else if (isTransientPgConnectionError(err) && !closing) {
+      try {
+        const retryRes = await pool.query<T>(sql, params);
+        lastQueryLatencyMs = Date.now() - t0;
+        lastError = null;
+        return retryRes;
+      } catch (retryErr) {
+        err = retryErr;
       }
     }
     failedQueries += 1;

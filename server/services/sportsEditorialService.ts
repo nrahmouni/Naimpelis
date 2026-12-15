@@ -2,7 +2,7 @@
  * @module server/services/sportsEditorialService
  * @description Sofascore-grade Sports Intelligence backend backed by PostgreSQL (`sports_events`,
  * `sports_standings`, `sports_news`, `sports_match_insights`) and Redis v1 (`riffantv:v1:sports:*`)
- * with Stale-While-Revalidate, Ollama `qwen2.5:1.5b` editorial enrichment, and guaranteed zero-empty fallbacks.
+ * with Stale-While-Revalidate and guaranteed zero-empty fallbacks.
  */
 import crypto from 'node:crypto';
 import { pgExec, pgQuery, isPostgresReady } from '../db/postgresClient.ts';
@@ -17,7 +17,6 @@ import {
   REDIS_V1_TTL_SECONDS,
 } from './redisCatalogCache.ts';
 import { fetchLeagueStandings } from './footballHelpers/standingsParser.ts';
-import { ollamaService } from './ollamaService.ts';
 import { MOVISTAR_LALIGA_CHANNEL_ID } from './streamWarmupService.ts';
 import type { FootballStandingRow, FootballStandingsData } from '../../src/types.ts';
 
@@ -420,7 +419,7 @@ function buildBaselineStandingsFallback(leagueSlug: string, leagueName: string):
 }
 
 // ============================================================================
-// Sports News & Editorial Previews (ESPN News + Ollama Enrichment + PG + Redis)
+// Sports News & Editorial Previews (ESPN News + Deterministic Enrichment + PG + Redis)
 // ============================================================================
 
 async function fetchEspnNewsItems(leagueSlug: string): Promise<SportsNewsArticle[]> {
@@ -553,28 +552,6 @@ export async function getSportsNewsFeedCached(scope = 'all'): Promise<SportsNews
           /barcelona|barca|real madrid|clasico/i.test(normalizeSportsAlias(`${a.title} ${a.summary} ${a.tags.join(' ')}`))
         );
         if (clubFiltered.length > 0) articles = clubFiltered;
-      }
-
-      // Optional fast Ollama summary polish on the top editorial card when idle
-      if (articles.length > 0 && ollamaService.isConfigured() && !process.env.VITEST) {
-        const top = articles[0];
-        if (top.summary.length > 180) {
-          const ai = await ollamaService
-            .generateJson<{ summary?: string }>({
-              purpose: 'sports_news_summary',
-              maxTokens: 56,
-              temperature: 0.15,
-              allowQueue: false,
-              timeoutMs: 3200,
-              system: 'Solo JSON en español: {"summary":"resumen periodístico <=25 palabras"}.',
-              prompt: `${top.title} — ${top.summary.slice(0, 260)}`,
-            })
-            .catch(() => ({ ok: false as const }));
-          if (ai.ok && ai.data?.summary) {
-            top.summary = String(ai.data.summary).trim().slice(0, 260);
-            top.aiEnriched = true;
-          }
-        }
       }
 
       // Persist to PostgreSQL sports_news

@@ -44,6 +44,12 @@ import {
 } from './catalogTrackResolver.ts';
 import type { RankCandidateTracksFn } from '../streamExtractRoutes.ts';
 import { getAuthorizedVodFeed } from '../../services/providers/authorizedVodFeed.ts';
+import {
+  isVodSourceUrlQuarantined,
+  loadPersistedVodSourceTracks,
+  persistVodSourceMap,
+  quarantineVodSourceUrl,
+} from '../../services/vodSourceMapService.ts';
 
 const TMDB_API_KEY = ENV.tmdbApiKey;
 
@@ -65,6 +71,7 @@ export interface CatalogMediaExtractParams {
   episodeTitleHint: string;
   isSandboxedFrame: boolean;
   forceExtract: boolean;
+  excludeUrls?: string[];
   directOnly?: boolean;
   skipSubtitlesWait?: boolean;
   cacheKey: string;
@@ -98,6 +105,7 @@ export async function handleCatalogMediaExtract(
     episodeTitleHint,
     isSandboxedFrame,
     forceExtract,
+    excludeUrls = [],
     directOnly = false,
     skipSubtitlesWait = false,
     cacheKey,
@@ -245,9 +253,36 @@ export async function handleCatalogMediaExtract(
   } = { value: null };
 
   const isVerifiedClipboxNativeTrack = (t: TrackRecord): boolean =>
-    (t.id.startsWith('clipbox-') || t.id.startsWith('vidrock-') || t.id.startsWith('bingetrix-')) &&
-    (t.resolverType === 'direct_hls' || t.resolverType === 'direct_mp4') &&
-    /^\/api\//.test(String(t.resolvedStreamUrl || ''));
+    ((t.id.startsWith('clipbox-') || t.id.startsWith('vidrock-') || t.id.startsWith('bingetrix-')) &&
+      (t.resolverType === 'direct_hls' || t.resolverType === 'direct_mp4') &&
+      /^\/api\//.test(String(t.resolvedStreamUrl || ''))) ||
+    (t.resolverType === 'vidhide_hls' && Boolean(t.sourceUrl));
+
+  const excludedUrlSet = new Set<string>(
+    excludeUrls.map((u) => String(u || '').trim()).filter(Boolean)
+  );
+  if (excludedUrlSet.size > 0) {
+    for (const failedUrl of excludedUrlSet) {
+      quarantineVodSourceUrl(failedUrl, 'client_playback_failover');
+    }
+  }
+
+  let persistedSourceTracks: TrackRecord[] = [];
+  const persistedSourceP = withExtractTimeout(
+    loadPersistedVodSourceTracks({
+      mediaType: effectiveMediaType,
+      tmdbId: resolvedTmdbId,
+      title: tmdbResolvedTitle || titleHint || combinedTitleHints[0] || '',
+      season: effectiveMediaType === 'tv' ? effectiveSeason : undefined,
+      episode: effectiveMediaType === 'tv' ? effectiveEpisode : undefined,
+      excludeUrls: excludedUrlSet,
+      preferLang,
+    }),
+    260,
+    [] as TrackRecord[]
+  ).then((res) => {
+    persistedSourceTracks = res;
+  });
 
   const movidyP = withExtractTimeout(
     resolveMovidyTracksForCatalog({
@@ -503,6 +538,7 @@ export async function handleCatalogMediaExtract(
     .catch(() => {});
 
   const discoveryJobs = [
+    persistedSourceP,
     movidyP,
     gnulaP,
     providerP,
@@ -551,6 +587,7 @@ export async function handleCatalogMediaExtract(
 
     const rawDiscovered: TrackRecord[] = isVestLink
       ? [
+          ...persistedSourceTracks,
           ...vestTracks,
           ...spanishSeriesTracks,
           ...movidyTracks,
@@ -567,6 +604,7 @@ export async function handleCatalogMediaExtract(
         ]
       : !hasExplicitMovidyUrl && hasExplicitGnulaUrl
       ? [
+          ...persistedSourceTracks,
           ...gnulaTracks,
           ...spanishSeriesTracks,
           ...movidyTracks,
@@ -582,6 +620,7 @@ export async function handleCatalogMediaExtract(
           ...vidrockTracks,
         ]
       : [
+          ...persistedSourceTracks,
           ...spanishSeriesTracks,
           ...movidyTracks,
           ...gnulaTracks,
@@ -617,6 +656,19 @@ export async function handleCatalogMediaExtract(
           return false;
         }
         const rawU = String(tr.resolvedStreamUrl || tr.sourceUrl || '').trim();
+        if (
+          excludedUrlSet.size > 0 &&
+          ((tr.resolvedStreamUrl && excludedUrlSet.has(tr.resolvedStreamUrl.trim())) ||
+            (tr.sourceUrl && excludedUrlSet.has(tr.sourceUrl.trim())))
+        ) {
+          return false;
+        }
+        if (
+          (tr.resolvedStreamUrl && isVodSourceUrlQuarantined(tr.resolvedStreamUrl)) ||
+          (tr.sourceUrl && isVodSourceUrlQuarantined(tr.sourceUrl))
+        ) {
+          return false;
+        }
         const archiveNorm = rawU.match(/archive\.org\/(?:\d+\/items|download)\/([^?#]+)/i)?.[1];
         const dedupeKey = archiveNorm ? `ia:${decodeURIComponent(archiveNorm).toLowerCase()}` : rawU;
         if (!dedupeKey) return true;
@@ -648,22 +700,51 @@ export async function handleCatalogMediaExtract(
     });
   };
 
+  const isBrowserSafeHlsTrack = (track: TrackRecord): boolean =>
+    Boolean(track.resolvedStreamUrl) && track.resolverType === 'direct_hls';
+
+  const getTrackSourceGroup = (track: TrackRecord): string => {
+    const id = String(track.id || '').toLowerCase();
+    const url = String(track.resolvedStreamUrl || track.sourceUrl || '').toLowerCase();
+    const provMatch = url.match(/^\/api\/providers\/(?:vod|series-stream)\/([^/]+)/i);
+    if (provMatch) return `prov:${provMatch[1]}`;
+    if (id.startsWith('movidy')) return 'movidy';
+    if (id.startsWith('gnula')) return 'gnula';
+    if (id.startsWith('clipbox')) return 'clipbox';
+    if (id.startsWith('spanish') || id.startsWith('seriesmetro')) return 'seriesmetro';
+    if (id.startsWith('embed69') || track.resolverType === 'vidhide_hls') return 'embed69';
+    return id.split('-')[0] || 'other';
+  };
+
   const { early, all } = discoveryGate(discoveryJobs, () => {
     const { orderedTracks } = buildRankedSnapshot();
     if (orderedTracks.length === 0) return false;
-    const hasPreferredDirect = orderedTracks.some(
+    const preferredTracks = orderedTracks.filter((track) => track.lang === preferLang);
+    const hasPreferredHls = preferredTracks.some(isBrowserSafeHlsTrack);
+    if (hasPreferredHls) return true;
+    const distinctPreferredSources = new Set(
+      preferredTracks
+        .filter((t) => t.resolvedStreamUrl || t.resolverType === 'vidhide_hls' || t.resolverType === 'movidy_embed')
+        .map(getTrackSourceGroup)
+    );
+    const elapsedMs = Date.now() - extractStartedAt;
+    if (distinctPreferredSources.size >= 2 && preferredTracks.some((t) => Boolean(t.resolvedStreamUrl))) {
+      return true;
+    }
+    const hasPreferredDirect = preferredTracks.some(
       (track) =>
         track.resolvedStreamUrl &&
-        track.lang === preferLang &&
         (track.resolverType === 'direct_hls' || track.resolverType === 'direct_mp4')
     );
-    if (hasPreferredDirect) return true;
-    return Date.now() - extractStartedAt >= 900 && orderedTracks.length >= 2;
+    // Allow parallel HLS/web extractors a brief window before letting a single in-memory
+    // Xtream .mkv/MP4 provider track finish Wave 1 alone without backup mirrors.
+    if (hasPreferredDirect && elapsedMs >= 1350) return true;
+    return elapsedMs >= 1100 && orderedTracks.length >= 2;
   });
   const fullDiscoveryPromise = all.then(() => { allDiscoverySettled = true; });
-  await withExtractTimeout(early, 1800, undefined);
+  await withExtractTimeout(early, 2100, undefined);
 
-  const deadUrls = new Set<string>();
+  const deadUrls = new Set<string>(excludedUrlSet);
   let orderedTracks: TrackRecord[] = [];
   let resolvedSelection: Awaited<ReturnType<typeof resolveOrderedCandidateTracks>> = null;
   let wave1FallbackSelection: Awaited<ReturnType<typeof resolveOrderedCandidateTracks>> = null;
@@ -689,6 +770,38 @@ export async function handleCatalogMediaExtract(
         if (matchesPreferred) {
           resolvedSelection = wave1Result;
           orderedTracks = snap1.orderedTracks;
+          // If Wave 1 won with a fragile direct_mp4/.mkv or too few backups, wait briefly so
+          // parallel HLS/web mirrors are attached as ready failover backups.
+          const isFragilePrimary =
+            wave1Result.primaryMode === 'direct' ||
+            /\.(?:mkv|avi)(?:$|\?)/i.test(wave1Result.primaryStreamUrl) ||
+            wave1Result.validTracks.length < 3;
+          if (isFragilePrimary && !allDiscoverySettled) {
+            await withExtractTimeout(fullDiscoveryPromise, 950, undefined);
+            const enrichedSnap = buildRankedSnapshot();
+            if (enrichedSnap.orderedTracks.length > resolvedSelection.validTracks.length) {
+              const existingUrls = new Set<string>(
+                resolvedSelection.validTracks
+                  .map((t) => String(t.resolvedStreamUrl || t.sourceUrl || '').trim())
+                  .filter(Boolean)
+              );
+              const existingIds = new Set<string>(resolvedSelection.validTracks.map((t) => t.id));
+              const extraBackups = enrichedSnap.orderedTracks.filter((tr) => {
+                const u = String(tr.resolvedStreamUrl || tr.sourceUrl || '').trim();
+                if (!u || deadUrls.has(u) || existingUrls.has(u) || existingIds.has(tr.id)) {
+                  return false;
+                }
+                return tr.resolverType !== 'web_embed' && tr.resolverType !== 'bingetrix_en';
+              });
+              if (extraBackups.length > 0) {
+                resolvedSelection = {
+                  ...resolvedSelection,
+                  validTracks: [...resolvedSelection.validTracks, ...extraBackups],
+                };
+                orderedTracks = enrichedSnap.orderedTracks;
+              }
+            }
+          }
         } else {
           // Keep as guaranteed fallback while Wave 2 waits briefly for preferred-language providers
           wave1FallbackSelection = wave1Result;
@@ -877,6 +990,14 @@ export async function handleCatalogMediaExtract(
       subtitlesPromise,
     });
     if (authorizedVod.expiresAt > 0) result.expiresAt = Math.min(result.expiresAt, authorizedVod.expiresAt);
+    void persistVodSourceMap({
+      mediaType: effectiveMediaType,
+      tmdbId: resolvedTmdbId,
+      title: tmdbResolvedTitle || extractedMovidyCleanTitle || extractedGnulaCleanTitle || titleHint,
+      season: effectiveMediaType === 'tv' ? effectiveSeason : undefined,
+      episode: effectiveMediaType === 'tv' ? effectiveEpisode : undefined,
+      tracks: resolvedSelection.validTracks,
+    }).catch(() => {});
     setCache(cacheKey, result);
     return sendOk(result);
   }

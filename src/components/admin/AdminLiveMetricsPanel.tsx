@@ -167,7 +167,7 @@ export const AdminLiveMetricsPanel: React.FC<AdminLiveMetricsPanelProps> = ({
         <div>
           <h3 className="text-sm font-semibold text-white flex items-center gap-2">
             <Activity className="w-4 h-4 text-violet-400" />
-            Telemetría en Tiempo Real · VPS, PostgreSQL 18, Redis 8, Ollama y CinePro
+            Telemetría en Tiempo Real · VPS, PostgreSQL 18, Redis 8 y CinePro
           </h3>
           <p className="text-xs text-zinc-400 mt-0.5">
             Muestreo ligero cada {data?.sampleIntervalSec ?? 5}s con histórico en PostgreSQL (sin librerías pesadas).
@@ -205,7 +205,7 @@ export const AdminLiveMetricsPanel: React.FC<AdminLiveMetricsPanelProps> = ({
 
       {/* Infrastructure Service Status Strip */}
       {cur && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 text-xs">
           <div className="p-3 rounded-lg border border-white/10 bg-[#0C0D13] space-y-1.5">
             <div className="flex items-center justify-between">
               <span className="text-zinc-300 font-medium inline-flex items-center gap-1.5">
@@ -254,26 +254,6 @@ export const AdminLiveMetricsPanel: React.FC<AdminLiveMetricsPanelProps> = ({
                 ? `Cmds ${cur.redis.totalCommands} · ${cur.redis.host}`
                 : cur.redis.host || 'Fallback seguro en memoria'}
             </div>
-          </div>
-
-          <div className="p-3 rounded-lg border border-white/10 bg-[#0C0D13] space-y-1.5">
-            <div className="flex items-center justify-between">
-              <span className="text-zinc-300 font-medium inline-flex items-center gap-1.5">
-                <Cpu className="w-3.5 h-3.5 text-emerald-400" />
-                Ollama ({cur.ollama.model})
-              </span>
-              <StatusLabel
-                state={cur.ollama.healthy ? 'up' : 'degraded'}
-                text={cur.ollama.healthy ? 'Listo' : 'Fallback'}
-              />
-            </div>
-            <div className="font-mono text-zinc-400 tabular-nums flex justify-between">
-              <span>Activas {cur.ollama.activeRequests} · Cola {cur.ollama.queuedRequests}</span>
-              <span className="text-zinc-200">
-                {cur.ollama.latencyMs !== null ? `${cur.ollama.latencyMs} ms` : '—'}
-              </span>
-            </div>
-            <div className="text-[11px] text-zinc-500 truncate">{cur.ollama.baseUrl}</div>
           </div>
 
           <div className="p-3 rounded-lg border border-white/10 bg-[#0C0D13] space-y-1.5">

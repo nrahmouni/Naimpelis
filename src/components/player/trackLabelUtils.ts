@@ -52,18 +52,45 @@ export function extractTechnicalSourceInfo(track?: {
 } | null): { provider: string; host: string; rawLabel: string } {
   if (!track) return { provider: '—', host: '—', rawLabel: '—' };
   const rawLabel = String(track.label || '').trim() || '—';
+  const rawCandidate = String(track.resolvedStreamUrl || track.sourceUrl || '').trim();
   const unwrapped = unwrapEmbedUrl(track.sourceUrl || track.resolvedStreamUrl || '');
   let provider = 'Directa';
   for (const [rx, pretty] of TECHNICAL_PROVIDER_PATTERNS) {
-    if (rx.test(rawLabel) || rx.test(unwrapped)) {
+    if (rx.test(rawLabel) || rx.test(unwrapped) || rx.test(rawCandidate)) {
       provider = pretty;
       break;
     }
   }
+
   let host = '—';
+  const inspectUrl = unwrapped || rawCandidate;
+  const provMatch = inspectUrl.match(/^\/api\/providers\/(vod|series-stream|live)\/([^/]+)\//i);
+  if (provMatch) {
+    const provSlug = decodeURIComponent(provMatch[2]).trim();
+    if (provider === 'Directa' && provSlug) {
+      provider = provSlug.replace(/[-_]+/g, ' ').toUpperCase();
+    }
+    host = `${provSlug}.provider`;
+    return { provider, host, rawLabel };
+  }
+
   try {
-    if (unwrapped) {
-      host = new URL(unwrapped).hostname.replace(/^www\./, '');
+    if (inspectUrl) {
+      const baseOrigin =
+        typeof window !== 'undefined' && window.location?.origin
+          ? window.location.origin
+          : 'https://riffantv.local';
+      const parsed = new URL(inspectUrl, baseOrigin);
+      if (/^\/api\/(?:hls-proxy|ts-proxy)/i.test(parsed.pathname)) {
+        const inner = String(parsed.searchParams.get('url') || '').trim();
+        if (inner && /^https?:\/\//i.test(inner)) {
+          host = new URL(inner).hostname.replace(/^www\./, '');
+        } else {
+          host = parsed.hostname.replace(/^www\./, '');
+        }
+      } else {
+        host = parsed.hostname.replace(/^www\./, '');
+      }
     }
   } catch {
     host = '—';

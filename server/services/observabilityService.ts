@@ -10,7 +10,6 @@ export type ObservabilityComponent =
   | 'hls-proxy'
   | 'ffmpeg'
   | 'catalog'
-  | 'ollama'
   | 'database'
   | 'redis'
   | 'storage'
@@ -66,7 +65,6 @@ const ALL_COMPONENTS: ReadonlyArray<{ id: ObservabilityComponent; label: string 
   { id: 'hls-proxy', label: 'Proxy HLS / TS' },
   { id: 'ffmpeg', label: 'FFmpeg / DVR' },
   { id: 'catalog', label: 'Catálogo VOD / IPTV' },
-  { id: 'ollama', label: 'IA Ollama (qwen2.5:1.5b)' },
   { id: 'database', label: 'PostgreSQL 18' },
   { id: 'redis', label: 'Redis 8 (Caché/Locks)' },
   { id: 'storage', label: 'Disco / Datos (/app/data)' },

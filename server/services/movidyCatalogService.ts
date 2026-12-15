@@ -7,31 +7,56 @@ import { LruTtlCache } from '../utils/lruCache.ts';
 import {
   MOVIDY_ORIGIN,
   fetchMovidyWithMirrorFailover,
-  normalizeMovidyUrl,
+  parseMovidyCardsFromHtml,
 } from '../extractors/bingetrixMovidy.ts';
 import { MOVIDY_GENRE_SLUGS } from '../data/vodConstants.ts';
 
-const movidyCatalogCache = new LruTtlCache<string, { movies: any[]; hasMore: boolean }>(
+export interface MovidyCatalogItem {
+  id: string;
+  mediaType: 'movie';
+  title: string;
+  originalTitle: string;
+  altTitle?: string;
+  year: string;
+  rating: string;
+  overview: string;
+  poster: string;
+  backdrop: string;
+  movidyUrl: string;
+  languages: string[];
+}
+
+const movidyCatalogCache = new LruTtlCache<string, { movies: MovidyCatalogItem[]; hasMore: boolean }>(
   150,
   10 * 60 * 1000
 );
+
+export function resetMovidyCatalogCache(): void {
+  movidyCatalogCache.clear();
+}
 
 export async function scrapeMovidyCatalog(opts: {
   category: string;
   page: number;
   query: string;
-}): Promise<{ movies: any[]; hasMore: boolean }> {
+  bypassCache?: boolean;
+}): Promise<{ movies: MovidyCatalogItem[]; hasMore: boolean }> {
   try {
-    const { category, page, query } = opts;
+    const { category, page, query, bypassCache } = opts;
     const cleanQ = String(query || '').trim();
     const cacheKey = `${category || 'all'}:${page}:${cleanQ.toLowerCase()}`;
-    const cached = movidyCatalogCache.get(cacheKey);
-    if (cached) return cached;
+    if (!bypassCache) {
+      const cached = movidyCatalogCache.get(cacheKey);
+      if (cached) return cached;
+    }
 
     let relPath = '/pelis/';
 
     if (cleanQ) {
-      relPath = page > 1 ? `/page/${page}/?s=${encodeURIComponent(cleanQ)}` : `/?s=${encodeURIComponent(cleanQ)}`;
+      relPath =
+        page > 1
+          ? `/page/${page}/?s=${encodeURIComponent(cleanQ)}`
+          : `/?s=${encodeURIComponent(cleanQ)}`;
     } else if (MOVIDY_GENRE_SLUGS[category]) {
       const slug = MOVIDY_GENRE_SLUGS[category];
       relPath = page > 1 ? `/genero/${slug}/page/${page}` : `/genero/${slug}/`;
@@ -40,48 +65,29 @@ export async function scrapeMovidyCatalog(opts: {
     }
 
     const html = await fetchMovidyWithMirrorFailover(relPath, '/', 4500);
-
     if (!html) return { movies: [], hasMore: false };
 
-    const itemRe =
-      /<li>\s*<a\s+href="((?:https?:\/\/movidy\.[a-z]+)?\/ver\/[^"]+)"[^>]*>\s*<h3\s+class="item-title">\s*<span>([^<]+)<\/span>\s*<\/h3>\s*<img[^>]+data-src="([^"]+)"/gi;
-    const movies: any[] = [];
-    let m: RegExpExecArray | null;
-
-    while ((m = itemRe.exec(html)) !== null) {
-      const rawHref = String(m[1] || '').trim();
-      const rawTitle = String(m[2] || '').trim();
-      const rawPoster = String(m[3] || '').trim();
-      if (!rawHref || !rawTitle) continue;
-      const movidyUrl = normalizeMovidyUrl(rawHref);
-
-      const absPoster = rawPoster.startsWith('//')
-        ? `https:${rawPoster}`
-        : rawPoster.startsWith('http')
-        ? normalizeMovidyUrl(rawPoster)
-        : `${MOVIDY_ORIGIN}${rawPoster.startsWith('/') ? rawPoster : `/${rawPoster}`}`;
-      const proxiedPoster = `/api/img-proxy?url=${encodeURIComponent(absPoster)}`;
-      const slug =
-        movidyUrl
-          .split('/ver/')[1]
-          ?.replace(/\//g, '')
-          .replace(/[^a-zA-Z0-9_-]/g, '') || `${movies.length}`;
-
-      movies.push({
-        id: `movidy-${slug}`,
+    const parsedCards = parseMovidyCardsFromHtml(html, MOVIDY_ORIGIN);
+    const movies: MovidyCatalogItem[] = parsedCards.map((card) => {
+      const proxiedPoster = card.posterUrl
+        ? `/api/img-proxy?url=${encodeURIComponent(card.posterUrl)}`
+        : '';
+      return {
+        id: `movidy-${card.slug}`,
         mediaType: 'movie',
-        title: rawTitle,
-        originalTitle: rawTitle,
-        year: 'HD',
+        title: card.title,
+        originalTitle: card.originalTitle,
+        altTitle: card.altTitle,
+        year: card.year || 'HD',
         rating: '',
         overview:
           'Disponible en reproducción directa HLS sin anuncios en Español (Castellano, Latino y VOSE vía Movidy + Embed69).',
         poster: proxiedPoster,
         backdrop: proxiedPoster,
-        movidyUrl,
+        movidyUrl: card.movidyUrl,
         languages: ['Castellano', 'Latino', 'VOSE'],
-      });
-    }
+      };
+    });
 
     const hasNextPage = html.includes(`/page/${page + 1}`);
     const result = { movies, hasMore: hasNextPage && movies.length > 0 };

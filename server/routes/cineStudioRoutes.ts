@@ -3,8 +3,7 @@ import express from 'express';
 import { createSlidingWindowRateLimiter, asyncHandler } from '../middleware/errorHandler.ts';
 import { logger } from '../utils/logger.ts';
 import type { CineStudioAiAssistAction } from '../../shared/cineStudioTypes.ts';
-import { getCineStudioAiCapabilitiesManifest } from '../services/cineStudioOllamaService.ts';
-import { ollamaService } from '../services/ollamaService.ts';
+import { getCineStudioAiCapabilitiesManifest } from '../services/cineStudioDeterministicHelpers.ts';
 import {
   analyzeAndCreateCineStudioProject,
   createCineStudioProjectZipStream,
@@ -257,7 +256,6 @@ export function registerCineStudioRoutes(app: express.Application): void {
     '/api/cinestudio/ai/capabilities',
     asyncHandler(async (_req, res) => {
       res.setHeader('Cache-Control', 'no-store');
-      await ollamaService.checkHealth(false).catch(() => null);
       res.json({
         ok: true,
         success: true,

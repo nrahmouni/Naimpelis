@@ -12,7 +12,6 @@ const SERVICE_OPTIONS: Array<{ value: 'all' | DokployServiceTag; label: string }
   { value: 'riffantv', label: 'riffantv-engine' },
   { value: 'postgres', label: 'PostgreSQL 18' },
   { value: 'redis', label: 'Redis 8' },
-  { value: 'ollama', label: 'Ollama (qwen2.5)' },
   { value: 'dokploy', label: 'Dokploy / Traefik' },
 ];
 

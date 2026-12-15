@@ -29,8 +29,7 @@ import {
   buildDeterministicShotPrompt,
   buildDeterministicSynopsis,
   runCineStudioAiToolAction,
-} from './cineStudioOllamaService.ts';
-import { ollamaService } from './ollamaService.ts';
+} from './cineStudioDeterministicHelpers.ts';
 import { ENV } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
@@ -1037,9 +1036,7 @@ async function executeAnalyzePipeline(
     project.progressPct = 66;
     project.statusMessage =
       !getSanitizedGeminiApiKey() || isGeminiKeyCircuitOpen()
-        ? ollamaService.isConfigured()
-          ? 'Construyendo guión cronológico y planos con Ollama (qwen2.5:1.5b)...'
-          : 'Construyendo guión cronológico con análisis local y sinopsis...'
+        ? 'Construyendo guión cronológico con análisis local y sinopsis...'
         : 'Construyendo guión cronológico con Gemini Vision...';
     await persistProjectToDisk(project);
     broadcastProjectUpdate(project);

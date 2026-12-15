@@ -23,6 +23,7 @@ import {
   fetchMovidyWithMirrorFailover,
   normalizeMovidyUrl,
 } from '../../extractors/bingetrixMovidy.ts';
+import { parseMovidyCardsFromHtml } from '../../extractors/bingetrixHelpers/movidyScraper.ts';
 import {
   normalizeGnulaUrl,
   scrapeGnulaCatalog,
@@ -207,38 +208,19 @@ async function scrapeMovidySeriesCatalog(opts: {
 
     if (!html) return { series: [], hasMore: false };
 
-    const itemRe =
-      /<li>\s*<a\s+href="((?:https?:\/\/movidy\.[a-z]+)?\/ver\/[^"]+)"[^>]*>\s*<h3\s+class="item-title">\s*<span>([^<]+)<\/span>\s*<\/h3>\s*<img[^>]+data-src="([^"]+)"/gi;
+    const parsedCards = parseMovidyCardsFromHtml(html, MOVIDY_ORIGIN);
+    const maxItems = query ? 14 : 24;
     const rawItems: {
       title: string;
       movidyUrl: string;
       poster: string;
       verifyShowOnMovidy: boolean;
-    }[] = [];
-
-    const maxItems = query ? 14 : 24;
-    let m: RegExpExecArray | null;
-    while ((m = itemRe.exec(html)) !== null && rawItems.length < maxItems) {
-      const rawHref = String(m[1] || '').trim();
-      const rawTitle = String(m[2] || '').trim();
-      const rawPoster = String(m[3] || '').trim();
-      if (!rawHref || !rawTitle) continue;
-
-      const movidyUrl = normalizeMovidyUrl(rawHref);
-      const absPoster = rawPoster.startsWith('//')
-        ? `https:${rawPoster}`
-        : rawPoster.startsWith('http')
-        ? normalizeMovidyUrl(rawPoster)
-        : `${MOVIDY_ORIGIN}${rawPoster.startsWith('/') ? rawPoster : `/${rawPoster}`}`;
-      const proxiedPoster = `/api/img-proxy?url=${encodeURIComponent(absPoster)}`;
-
-      rawItems.push({
-        title: rawTitle,
-        movidyUrl,
-        poster: proxiedPoster,
-        verifyShowOnMovidy: false,
-      });
-    }
+    }[] = parsedCards.slice(0, maxItems).map((card) => ({
+      title: card.title,
+      movidyUrl: normalizeMovidyUrl(card.movidyUrl),
+      poster: card.posterUrl ? `/api/img-proxy?url=${encodeURIComponent(card.posterUrl)}` : '',
+      verifyShowOnMovidy: false,
+    }));
 
     const resolvedList: Array<Awaited<ReturnType<typeof resolveMovidyShowToTmdbSeries>>> = new Array(
       rawItems.length
@@ -632,20 +614,40 @@ export async function handleSeriesCatalogRequest(
         );
         if (!hasStrongExactMatch && results.length < 3) {
           const variants = buildSmartConcatQueryVariants(query);
-          if (variants.length > 0) {
+          const extraQueries: Array<Promise<any[]>> = [];
+          if (langParam !== 'en-US') {
+            extraQueries.push(
+              fetchTmdbJson<any>(
+                '/search/tv',
+                { language: 'en-US', query, page: 1, include_adult: false },
+                5 * 60 * 1000
+              )
+                .then((ej) => (Array.isArray(ej?.results) ? ej.results : []))
+                .catch(() => [])
+            );
+          }
+          for (const vq of variants.slice(0, 2)) {
+            extraQueries.push(
+              fetchTmdbJson<any>(
+                '/search/tv',
+                { language: langParam, query: vq, page: 1, include_adult: false },
+                5 * 60 * 1000
+              )
+                .then((ej) => (Array.isArray(ej?.results) ? ej.results : []))
+                .catch(() => [])
+            );
+          }
+          if (extraQueries.length > 0) {
+            let extraTimer: ReturnType<typeof setTimeout> | null = null;
             const extraLists = await Promise.race([
-              Promise.all(
-                variants.slice(0, 2).map(async (vq) => {
-                  const ej = await fetchTmdbJson<any>(
-                    '/search/tv',
-                    { language: langParam, query: vq, page: 1, include_adult: false },
-                    5 * 60 * 1000
-                  ).catch(() => null);
-                  return Array.isArray(ej?.results) ? ej.results : [];
-                })
-              ),
-              new Promise<any[][]>((resolve) => setTimeout(() => resolve([]), 1600)),
-            ]);
+              Promise.all(extraQueries),
+              new Promise<any[][]>((resolve) => {
+                extraTimer = setTimeout(() => resolve([]), 1800);
+                extraTimer.unref?.();
+              }),
+            ]).finally(() => {
+              if (extraTimer) clearTimeout(extraTimer);
+            });
             const flatExtra = extraLists.flat();
             if (flatExtra.length > 0) {
               const seenExtra = new Set<number>();
@@ -668,9 +670,13 @@ export async function handleSeriesCatalogRequest(
         }
       }
 
+      const withArtworkCount = results.filter((s) => s && s.id && (s.poster_path || s.backdrop_path)).length;
+      const allowMissingArtworkForQuery = Boolean(query) && withArtworkCount < 5;
+
       tmdbSeries = results
         .filter((s) => {
-          if (!s || !s.id || (!s.poster_path && !s.backdrop_path)) return false;
+          if (!s || !s.id) return false;
+          if (!s.poster_path && !s.backdrop_path && !allowMissingArtworkForQuery) return false;
           if (isAnime && query) {
             const gIds: number[] = Array.isArray(s.genre_ids) ? s.genre_ids : [];
             const origCountries: string[] = Array.isArray(s.origin_country)

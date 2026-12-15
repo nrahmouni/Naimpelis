@@ -8,7 +8,6 @@ export type DokployServiceTag =
   | 'riffantv'
   | 'postgres'
   | 'redis'
-  | 'ollama'
   | 'dokploy'
   | 'other';
 
@@ -69,7 +68,6 @@ export function classifyProjectServiceTag(name: string, image: string): DokployS
   const hay = `${name} ${image}`.toLowerCase();
   if (hay.includes('postgres') || hay.includes('9yhkmb')) return 'postgres';
   if (hay.includes('redis') || hay.includes('zh9hfm')) return 'redis';
-  if (hay.includes('ollama') || hay.includes('gmmovx') || hay.includes('qwen')) return 'ollama';
   if (hay.includes('dokploy') || hay.includes('traefik')) return 'dokploy';
   if (hay.includes('riffantv') || hay.includes('riffan-engine') || hay.includes('riffan')) {
     return 'riffantv';
@@ -312,9 +310,7 @@ export async function queryDokployAndContainerLogs(
         ? 'postgres'
         : ev.component === 'redis'
           ? 'redis'
-          : ev.component === 'ollama'
-            ? 'ollama'
-            : 'riffantv';
+          : 'riffantv';
     entries.push({
       id: `app_${ev.id}`,
       ts: ev.ts,

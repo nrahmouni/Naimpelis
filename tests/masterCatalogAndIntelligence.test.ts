@@ -26,8 +26,8 @@ import {
 import {
   cleanTitleDeterministic,
   matchSportsEventToChannels,
-  normalizeCompetitionWithOllama,
-} from '../server/services/ollamaCatalogEnricher.ts';
+  normalizeCompetitionDeterministic,
+} from '../server/services/catalogMetadataEnricher.ts';
 import {
   MOVISTAR_LALIGA_CHANNEL_ID,
   MOVISTAR_LALIGA_DIAL,
@@ -222,11 +222,9 @@ describe('Intelligent Signal Scoring Engine (< 50 ms) & Device Compatibility', (
   });
 });
 
-describe('Ollama Enricher Deterministic Fallback & Smart TV ES5 Guard', () => {
+describe('Deterministic Catalog Metadata Enricher & Smart TV ES5 Guard', () => {
   it('normalizes competitions and pairs LaLiga matches to DIAL 54 #1', async () => {
-    const comp = await normalizeCompetitionWithOllama('Spain Primera Division LaLiga', 'football', {
-      allowOllama: false,
-    });
+    const comp = await normalizeCompetitionDeterministic('Spain Primera Division LaLiga', 'football');
     expect(comp.canonicalCompetition).toBe('LaLiga EA Sports');
 
     const recs = await matchSportsEventToChannels({
@@ -239,10 +237,16 @@ describe('Ollama Enricher Deterministic Fallback & Smart TV ES5 Guard', () => {
         { id: 'dazn-laliga', name: 'DAZN LaLiga', dial: 55 },
         { id: 'mplus-champions', name: 'M+ Liga de Campeones', dial: 60 },
       ],
-      allowOllama: false,
     });
     expect(recs[0]?.channelId).toBe(MOVISTAR_LALIGA_CHANNEL_ID);
     expect(recs[0]?.priorityRank).toBe(1);
+  });
+
+  it('defines compat migration 013 for schema_migrations and playback_metrics sample_id index', () => {
+    const mig = POSTGRES_MIGRATIONS.find((m) => m.id === '013_compat_schema_migrations_and_metrics_indexes');
+    expect(mig).toBeDefined();
+    expect(mig?.sql).toContain('CREATE TABLE IF NOT EXISTS schema_migrations');
+    expect(mig?.sql).toContain('idx_playback_metrics_sample_id');
   });
 
   it('verifies all public/tv/*.js files remain strict ES5 syntax', () => {

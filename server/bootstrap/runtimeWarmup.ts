@@ -129,7 +129,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
             await hydrateChannelPrioritiesFromStore().catch(() => {});
             await hydrateChannelBenchmarksFromStore().catch(() => {});
             await pruneOldTelemetryRecords(14).catch(() => {});
-            void runMasterCatalogSync('all', { useOllama: false }).catch((err) =>
+            void runMasterCatalogSync('all').catch((err) =>
               logger.warn({ err }, 'master_catalog_boot_sync_failed')
             );
             startMasterCatalogSyncScheduler(10 * 60 * 1000);

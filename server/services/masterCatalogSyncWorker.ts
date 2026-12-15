@@ -28,17 +28,33 @@ import { SPANISH_TDT_CHANNELS } from '../data/tdtChannels.ts';
 import { getCachedFootballBoardSnapshot, getCachedSportsMatches } from '../routes/sports.ts';
 import { loadSpanishEpgSchedule } from './epgService.ts';
 import {
-  enrichVodTitleWithOllama,
+  enrichVodTitleDeterministic,
   matchSportsEventToChannels,
-  normalizeCompetitionWithOllama,
-} from './ollamaCatalogEnricher.ts';
+  normalizeCompetitionDeterministic,
+} from './catalogMetadataEnricher.ts';
 import { refreshStreamHealthAndSignalScores } from './signalScoringEngine.ts';
 import {
   invalidateRedisCatalogDomain,
   REDIS_V1_KEYS,
 } from './redisCatalogCache.ts';
 import { MOVISTAR_LALIGA_CHANNEL_ID, MOVISTAR_LALIGA_DIAL } from './streamWarmupService.ts';
+import {
+  buildEntryKey,
+  getIndexedCatalogEntriesSnapshot,
+  runRefreshCycle,
+  yieldToEventLoop,
+} from './catalogRefreshService.ts';
 import { logger } from '../utils/logger.ts';
+
+function toRecord(value: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
 
 export type MasterSyncScope =
   | 'all'
@@ -69,7 +85,7 @@ export interface MasterSyncRunSummary {
     epgPrograms: number;
     healthScored: number;
   };
-  ollamaEnrichedCount: number;
+  enrichedCount: number;
   errors: string[];
 }
 
@@ -179,20 +195,31 @@ async function syncChannelsAndSourcesInternal(): Promise<{ channels: number; sou
       });
       if (srcId) sourcesCount += 1;
     }
+    if (channelsCount > 0 && channelsCount % 20 === 0) {
+      await yieldToEventLoop();
+    }
   }
 
   await invalidateRedisCatalogDomain('channels').catch(() => 0);
   return { channels: channelsCount, sources: sourcesCount };
 }
 
-async function syncVodCatalogInternal(opts?: { useOllama?: boolean; maxItems?: number }): Promise<{
+async function syncVodCatalogInternal(opts?: {
+  maxItems?: number;
+  forceResync?: boolean;
+}): Promise<{
   movies: number;
   series: number;
   episodes: number;
-  ollamaEnriched: number;
+  enriched: number;
 }> {
-  if (!isPostgresReady()) return { movies: 0, series: 0, episodes: 0, ollamaEnriched: 0 };
+  if (!isPostgresReady()) return { movies: 0, series: 0, episodes: 0, enriched: 0 };
   const limit = Math.max(20, Math.min(400, opts?.maxItems ?? 180));
+
+  if (opts?.forceResync) {
+    await runRefreshCycle(true).catch(() => null);
+  }
+
   const indexed = await pgQuery<{
     entry_key: string;
     media_type: string;
@@ -209,27 +236,37 @@ async function syncVodCatalogInternal(opts?: { useOllama?: boolean; maxItems?: n
     'sync_vod_from_catalog_index'
   );
 
+  const rowsToSync =
+    indexed?.rows && indexed.rows.length > 0
+      ? indexed.rows
+      : getIndexedCatalogEntriesSnapshot(limit).map((entry) => ({
+          entry_key: buildEntryKey(entry),
+          media_type: entry.mediaType,
+          title: entry.title,
+          tmdb_id: entry.tmdbId && entry.tmdbId > 0 ? entry.tmdbId : null,
+          year: entry.year || null,
+          sources: entry.sources,
+        }));
+
   let movies = 0;
   let series = 0;
   let episodes = 0;
-  let ollamaEnriched = 0;
-  let ollamaBudget = opts?.useOllama ? 8 : 0;
+  let enrichedCount = 0;
+  let processed = 0;
 
-  for (const row of indexed?.rows || []) {
+  for (const row of rowsToSync) {
     const rawTitle = String(row.title || '').trim();
     if (!rawTitle) continue;
     const isSeries = row.media_type === 'tv' || row.media_type === 'series';
-    const allowOllamaForRow = ollamaBudget > 0;
-    const enriched = await enrichVodTitleWithOllama(rawTitle, isSeries ? 'series' : 'movie', {
-      allowOllama: allowOllamaForRow,
-    });
-    if (enriched.usedOllama) {
-      ollamaEnriched += 1;
-      ollamaBudget -= 1;
+    const enriched = await enrichVodTitleDeterministic(rawTitle, isSeries ? 'series' : 'movie');
+    if (enriched.enriched) {
+      enrichedCount += 1;
     }
     const parsedYear =
       enriched.year ?? (row.year && /^\d{4}$/.test(row.year) ? Number.parseInt(row.year, 10) : null);
-    const sourcesList = Array.isArray(row.sources) ? (row.sources as string[]) : [];
+    const sourcesList = Array.isArray(row.sources)
+      ? row.sources.filter((s): s is string => typeof s === 'string')
+      : [];
 
     if (isSeries) {
       const serId = await upsertMasterSeries({
@@ -238,7 +275,7 @@ async function syncVodCatalogInternal(opts?: { useOllama?: boolean; maxItems?: n
         title: enriched.canonicalTitle,
         year: parsedYear,
         languages: ['ES'],
-        aiEnriched: enriched.usedOllama,
+        aiEnriched: enriched.enriched,
         popularity: row.tmdb_id ? 60 : 30,
         metadata: { indexedSources: sourcesList },
       });
@@ -262,27 +299,32 @@ async function syncVodCatalogInternal(opts?: { useOllama?: boolean; maxItems?: n
         title: enriched.canonicalTitle,
         year: parsedYear,
         languages: ['ES'],
-        aiEnriched: enriched.usedOllama,
+        aiEnriched: enriched.enriched,
         popularity: row.tmdb_id ? 65 : 35,
         metadata: { indexedSources: sourcesList },
       });
       if (movId) movies += 1;
+    }
+    processed += 1;
+    if (processed % 20 === 0) {
+      await yieldToEventLoop();
     }
   }
 
   await Promise.all([
     invalidateRedisCatalogDomain('movies').catch(() => 0),
     invalidateRedisCatalogDomain('series').catch(() => 0),
+    invalidateRedisCatalogDomain('search').catch(() => 0),
   ]);
-  return { movies, series, episodes, ollamaEnriched };
+  return { movies, series, episodes, enriched: enrichedCount };
 }
 
-async function syncSportsEventsInternal(opts?: { useOllama?: boolean }): Promise<{
+async function syncSportsEventsInternal(): Promise<{
   sportsEvents: number;
   eventLinks: number;
-  ollamaEnriched: number;
+  enriched: number;
 }> {
-  if (!isPostgresReady()) return { sportsEvents: 0, eventLinks: 0, ollamaEnriched: 0 };
+  if (!isPostgresReady()) return { sportsEvents: 0, eventLinks: 0, enriched: 0 };
 
   const availableChannels = await listMasterChannels({ limit: 250 });
   const channelPool = availableChannels.map((c) => ({
@@ -296,8 +338,7 @@ async function syncSportsEventsInternal(opts?: { useOllama?: boolean }): Promise
   const sportsMatches = getCachedSportsMatches();
   let sportsEvents = 0;
   let eventLinks = 0;
-  let ollamaEnriched = 0;
-  let ollamaBudget = opts?.useOllama ? 6 : 0;
+  let enrichedCount = 0;
 
   type CandidateMatch = {
     id: string;
@@ -315,7 +356,7 @@ async function syncSportsEventsInternal(opts?: { useOllama?: boolean }): Promise
 
   const candidates: CandidateMatch[] = [];
   for (const m of footballSnap?.matches || []) {
-    const raw = m as unknown as Record<string, unknown>;
+    const raw = toRecord(m);
     const home = String(raw.homeTeam || raw.home || '').trim();
     const away = String(raw.awayTeam || raw.away || '').trim();
     const title = String(raw.title || (home && away ? `${home} vs ${away}` : '')).trim();
@@ -350,7 +391,7 @@ async function syncSportsEventsInternal(opts?: { useOllama?: boolean }): Promise
   }
 
   for (const sm of sportsMatches || []) {
-    const raw = sm as unknown as Record<string, unknown>;
+    const raw = toRecord(sm);
     const title = String(raw.title || raw.name || '').trim();
     if (!title) continue;
     const id = `evt_sp_${String(raw.id || title).replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 80)}`;
@@ -370,13 +411,11 @@ async function syncSportsEventsInternal(opts?: { useOllama?: boolean }): Promise
     });
   }
 
-  for (const ev of candidates.slice(0, 80)) {
-    const compInfo = await normalizeCompetitionWithOllama(ev.competition, ev.sport, {
-      allowOllama: ollamaBudget > 0,
-    });
-    if (compInfo.usedOllama) {
-      ollamaEnriched += 1;
-      ollamaBudget -= 1;
+  for (let i = 0; i < Math.min(candidates.length, 80); i += 1) {
+    const ev = candidates[i];
+    const compInfo = await normalizeCompetitionDeterministic(ev.competition, ev.sport);
+    if (compInfo.enriched) {
+      enrichedCount += 1;
     }
 
     const eventId = await upsertSportsEvent({
@@ -393,7 +432,7 @@ async function syncSportsEventsInternal(opts?: { useOllama?: boolean }): Promise
       scoreAway: ev.scoreAway,
       matchMinute: ev.minute,
       startTime: ev.startTime,
-      aiEnriched: compInfo.usedOllama,
+      aiEnriched: compInfo.enriched,
     });
     if (!eventId) continue;
     sportsEvents += 1;
@@ -404,12 +443,7 @@ async function syncSportsEventsInternal(opts?: { useOllama?: boolean }): Promise
       homeTeam: ev.homeTeam,
       awayTeam: ev.awayTeam,
       availableChannels: channelPool,
-      allowOllama: ollamaBudget > 0,
     });
-    if (recs.some((r) => r.usedOllama)) {
-      ollamaEnriched += 1;
-      ollamaBudget -= 1;
-    }
     for (const rec of recs) {
       const linked = await linkChannelToSportsEvent({
         eventId,
@@ -420,10 +454,13 @@ async function syncSportsEventsInternal(opts?: { useOllama?: boolean }): Promise
       });
       if (linked) eventLinks += 1;
     }
+    if ((i + 1) % 15 === 0) {
+      await yieldToEventLoop();
+    }
   }
 
   await invalidateRedisCatalogDomain('sports').catch(() => 0);
-  return { sportsEvents, eventLinks, ollamaEnriched };
+  return { sportsEvents, eventLinks, enriched: enrichedCount };
 }
 
 async function syncEpgInternal(): Promise<number> {
@@ -469,6 +506,9 @@ async function syncEpgInternal(): Promise<number> {
       });
       if (batch.length >= 400) break;
     }
+    if (batch.length % 50 === 0 && batch.length > 0) {
+      await yieldToEventLoop();
+    }
     if (batch.length >= 400) break;
   }
 
@@ -482,7 +522,7 @@ async function syncEpgInternal(): Promise<number> {
  */
 export async function runMasterCatalogSync(
   scope: MasterSyncScope = 'all',
-  opts?: { useOllama?: boolean; lockTtlMs?: number }
+  opts?: { lockTtlMs?: number; forceResync?: boolean }
 ): Promise<MasterSyncRunSummary> {
   const startedAt = Date.now();
   const lockKey = REDIS_V1_KEYS.workerLock(`master-sync:${scope}`);
@@ -508,7 +548,7 @@ export async function runMasterCatalogSync(
       epgPrograms: 0,
       healthScored: 0,
     },
-    ollamaEnrichedCount: 0,
+    enrichedCount: 0,
     errors: [],
   };
 
@@ -539,11 +579,11 @@ export async function runMasterCatalogSync(
 
     if (scope === 'all' || scope === 'vod') {
       try {
-        const res = await syncVodCatalogInternal({ useOllama: opts?.useOllama });
+        const res = await syncVodCatalogInternal({ forceResync: Boolean(opts?.forceResync) });
         summary.counts.movies = res.movies;
         summary.counts.series = res.series;
         summary.counts.episodes = res.episodes;
-        summary.ollamaEnrichedCount += res.ollamaEnriched;
+        summary.enrichedCount += res.enriched;
       } catch (err) {
         summary.errors.push(`vod: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -551,10 +591,10 @@ export async function runMasterCatalogSync(
 
     if (scope === 'all' || scope === 'sports') {
       try {
-        const res = await syncSportsEventsInternal({ useOllama: opts?.useOllama });
+        const res = await syncSportsEventsInternal();
         summary.counts.sportsEvents = res.sportsEvents;
         summary.counts.eventLinks = res.eventLinks;
-        summary.ollamaEnrichedCount += res.ollamaEnriched;
+        summary.enrichedCount += res.enriched;
       } catch (err) {
         summary.errors.push(`sports: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -588,7 +628,7 @@ export async function runMasterCatalogSync(
         scope,
         durationMs: summary.durationMs,
         counts: summary.counts,
-        ollamaEnrichedCount: summary.ollamaEnrichedCount,
+        enrichedCount: summary.enrichedCount,
         lockBackend: lock.backend,
       },
       'master_catalog_sync_completed'
@@ -601,7 +641,7 @@ export async function runMasterCatalogSync(
 export function startMasterCatalogSyncScheduler(intervalMs = 10 * 60_000): void {
   if (process.env.VITEST || process.env.NODE_ENV === 'test' || periodicTimer) return;
   periodicTimer = setInterval(() => {
-    void runMasterCatalogSync('all', { useOllama: true }).catch((err) => {
+    void runMasterCatalogSync('all').catch((err) => {
       logger.warn({ err }, 'master_catalog_periodic_sync_failed');
     });
   }, Math.max(60_000, intervalMs));

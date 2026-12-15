@@ -77,8 +77,9 @@ export const RbtvHostsVaultTab: React.FC<RbtvHostsVaultTabProps> = ({
         success?: boolean;
         probe?: RbtvProbeResult;
       } | null;
-      if (json?.success && json.probe) {
-        setProbes((prev) => ({ ...prev, [host]: json.probe! }));
+      const probeData = json?.probe;
+      if (json?.success && probeData) {
+        setProbes((prev) => ({ ...prev, [host]: probeData }));
       }
     } finally {
       setProbingHost(null);
@@ -88,7 +89,7 @@ export const RbtvHostsVaultTab: React.FC<RbtvHostsVaultTabProps> = ({
   const probeVisibleBatch = async () => {
     const candidates = filteredHosts
       .filter((h) => h.probeAllowed)
-      .slice(0, 12)
+      .slice(0, 24)
       .map((h) => h.host);
     if (candidates.length === 0) return;
     triggerHaptic('medium');
@@ -160,9 +161,9 @@ export const RbtvHostsVaultTab: React.FC<RbtvHostsVaultTabProps> = ({
           )}
           <span>
             {pickLang(lang, {
-              es: 'Comprobar 12 visibles',
-              ca: 'Comprovar 12 visibles',
-              en: 'Probe 12 visible',
+              es: 'Comprobar 24 visibles',
+              ca: 'Comprovar 24 visibles',
+              en: 'Probe 24 visible',
             })}
           </span>
         </button>
@@ -215,10 +216,23 @@ export const RbtvHostsVaultTab: React.FC<RbtvHostsVaultTabProps> = ({
                     {probe && (
                       <span
                         className={`text-[11px] font-mono tabular-nums ${
-                          probe.ok ? 'text-emerald-400' : 'text-red-400'
+                          probe.ok
+                            ? 'text-emerald-400'
+                            : probe.dohResolvedIps?.length
+                              ? 'text-amber-300'
+                              : 'text-red-400'
                         }`}
                       >
-                        {probe.status > 0 ? `HTTP ${probe.status}` : 'Error'} · {probe.latencyMs}ms
+                        {probe.ok
+                          ? probe.probeMode === 'doh-wire' || probe.probeMode === 'doh-json'
+                            ? `DoH OK (${probe.dohResolvedIps?.[0] || `HTTP ${probe.status}`})`
+                            : `HTTP ${probe.status}`
+                          : probe.dohResolvedIps?.length
+                            ? `${probe.status > 0 ? `HTTP ${probe.status}` : 'Bloqueo directo'} · DNS ${probe.dohResolvedIps[0]}`
+                            : probe.status > 0
+                              ? `HTTP ${probe.status}`
+                              : 'Error'}{' '}
+                        · {probe.latencyMs}ms
                       </span>
                     )}
                   </div>

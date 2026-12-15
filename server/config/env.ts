@@ -110,10 +110,6 @@ export interface AppEnvironmentConfig {
   vapidPublicKey: string;
   vapidPrivateKey: string;
   vapidSubject: string;
-  ollamaBaseUrl: string;
-  ollamaModel: string;
-  ollamaTimeoutMs: number;
-  ollamaKeepAlive: number | string;
   postgresPoolMax: number;
   pgSslMode: string;
   redisUrl: string;
@@ -145,7 +141,6 @@ function parsePortFromArgvOrEnv(): number {
   return Number.isFinite(parsedEnvPort) && parsedEnvPort > 0 ? parsedEnvPort : 3000;
 }
 const resolvedPort = parsePortFromArgvOrEnv();
-const parsedOllamaTimeout = Number(process.env.OLLAMA_TIMEOUT_MS);
 const rawProxyScope = String(process.env.RIFFAN_SPAIN_PROXY_SCOPE || 'auto_spanish')
   .trim()
   .toLowerCase();
@@ -182,22 +177,6 @@ const rawDataDir = String(process.env.DATA_DIR || './data').trim() || './data';
 const resolvedDataDir = path.isAbsolute(rawDataDir)
   ? path.resolve(rawDataDir)
   : path.resolve(ROOT_DIR, rawDataDir);
-
-const resolvedOllamaBaseUrl = normalizePublicBaseUrl(String(process.env.OLLAMA_BASE_URL || ''));
-const resolvedOllamaModel = String(process.env.OLLAMA_MODEL || 'qwen2.5:1.5b').trim() || 'qwen2.5:1.5b';
-const resolvedOllamaTimeoutMs =
-  Number.isFinite(parsedOllamaTimeout) && parsedOllamaTimeout >= 1000
-    ? Math.min(60_000, Math.round(parsedOllamaTimeout))
-    : 22_000;
-function parseOllamaKeepAlive(raw: string | undefined): number | string {
-  const clean = String(raw ?? '').trim();
-  if (!clean) return -1;
-  if (/^-?\d+$/.test(clean)) {
-    return Number.parseInt(clean, 10);
-  }
-  return clean;
-}
-const resolvedOllamaKeepAlive = parseOllamaKeepAlive(process.env.OLLAMA_KEEP_ALIVE);
 
 export const ENV: AppEnvironmentConfig = {
   port: resolvedPort,
@@ -254,10 +233,6 @@ export const ENV: AppEnvironmentConfig = {
   vapidPublicKey: String(process.env.VAPID_PUBLIC_KEY || '').trim(),
   vapidPrivateKey: String(process.env.VAPID_PRIVATE_KEY || '').trim(),
   vapidSubject: String(process.env.VAPID_SUBJECT || `mailto:admin@${defaultVapidHost}`).trim(),
-  ollamaBaseUrl: resolvedOllamaBaseUrl,
-  ollamaModel: resolvedOllamaModel,
-  ollamaTimeoutMs: resolvedOllamaTimeoutMs,
-  ollamaKeepAlive: resolvedOllamaKeepAlive,
   postgresPoolMax: Math.max(4, Math.min(32, Number(process.env.PG_POOL_MAX) || 20)),
   pgSslMode: String(process.env.PGSSLMODE || 'disable').trim().toLowerCase() || 'disable',
   redisUrl: String(process.env.REDIS_URL || '').trim(),

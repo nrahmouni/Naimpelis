@@ -2327,3 +2327,38 @@ export async function searchMasterCatalog(q: string, limit = 25): Promise<{
     channels: channelsRes,
   };
 }
+
+export async function prunePlaybackMetrics(opts?: {
+  maxAgeDays?: number;
+  sampleIdPrefix?: string;
+}): Promise<number> {
+  if (opts?.sampleIdPrefix) {
+    const safePrefix = String(opts.sampleIdPrefix).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+    if (!safePrefix) return 0;
+    const res = await pgQuery<{ deleted_count: string }>(
+      `WITH doomed AS (
+         SELECT id FROM playback_metrics WHERE sample_id LIKE $1 LIMIT 5000
+       ), removed AS (
+         DELETE FROM playback_metrics WHERE id IN (SELECT id FROM doomed) RETURNING 1
+       )
+       SELECT COUNT(*)::text AS deleted_count FROM removed`,
+      [`${safePrefix}%`],
+      'master_playback_metrics_prune_prefix'
+    );
+    return Number(res?.rows[0]?.deleted_count || 0);
+  }
+  const days = Math.max(1, Math.min(90, Math.round(opts?.maxAgeDays ?? 30)));
+  const cutoffMs = Date.now() - days * 86_400_000;
+  const res = await pgQuery<{ deleted_count: string }>(
+    `WITH doomed AS (
+       SELECT id FROM playback_metrics WHERE created_at < $1 LIMIT 5000
+     ), removed AS (
+       DELETE FROM playback_metrics WHERE id IN (SELECT id FROM doomed) RETURNING 1
+     )
+     SELECT COUNT(*)::text AS deleted_count FROM removed`,
+    [cutoffMs],
+    'master_playback_metrics_prune_age'
+  );
+  return Number(res?.rows[0]?.deleted_count || 0);
+}
+

@@ -144,16 +144,6 @@ interface MasterObservabilityData {
       keyspace: { total: number; bySegment: Record<string, number> };
     };
   };
-  ollama: {
-    configured: boolean;
-    healthy: boolean;
-    model: string;
-    modelAvailable: boolean;
-    lastLatencyMs: number | null;
-    avgLatencyMs: number | null;
-    activeRequests: number;
-    queuedRequests: number;
-  };
   dial54PriorityOne: {
     channelId: string;
     priorityLocked: boolean;
@@ -351,8 +341,7 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
   }, [adminToken, section, device, loadChannels, loadVodAndDupes, loadSportsAndEpg, loadObservability]);
 
   const triggerSync = async (
-    scope: 'all' | 'channels' | 'providers' | 'vod' | 'sports' | 'epg' | 'health',
-    useOllama = true
+    scope: 'all' | 'channels' | 'providers' | 'vod' | 'sports' | 'epg' | 'health'
   ) => {
     setBusy(true);
     onActionFeedback(null);
@@ -360,12 +349,12 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
       const res = await fetch('/api/admin/catalog/sync', {
         method: 'POST',
         headers: authHeaders(),
-        body: JSON.stringify({ scope, useOllama }),
+        body: JSON.stringify({ scope }),
       });
       const data = await res.json();
       if (res.ok) {
         onActionFeedback(
-          `Sync "${scope}" completado en ${data.durationMs} ms (lock: ${data.lockBackend}, IA: ${data.ollamaEnrichedCount}).`
+          `Sync "${scope}" completado en ${data.durationMs} ms (lock: ${data.lockBackend}, normalizados: ${data.enrichedCount ?? 0}).`
         );
         if (section === 'channels') await loadChannels();
         else if (section === 'vod') await loadVodAndDupes();
@@ -561,7 +550,7 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
             { id: 'channels' as const, label: 'Canales, Diales y Señales', icon: <Radio className="w-3.5 h-3.5" /> },
             { id: 'vod' as const, label: 'Catálogo VOD y Duplicados', icon: <Film className="w-3.5 h-3.5" /> },
             { id: 'sports_epg' as const, label: 'Deportes, EPG y Sync', icon: <Trophy className="w-3.5 h-3.5" /> },
-            { id: 'observability' as const, label: 'Observabilidad PG · Redis · IA', icon: <Activity className="w-3.5 h-3.5" /> },
+            { id: 'observability' as const, label: 'Observabilidad PG · Redis', icon: <Activity className="w-3.5 h-3.5" /> },
           ].map((item) => (
             <button
               key={item.id}
@@ -595,7 +584,7 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
           <button
             type="button"
             disabled={busy}
-            onClick={() => void triggerSync('all', true)}
+            onClick={() => void triggerSync('all')}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
@@ -679,7 +668,7 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
                 />
                 <button
                   type="button"
-                  onClick={() => void triggerSync('health', false)}
+                  onClick={() => void triggerSync('health')}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/15 hover:bg-white/5 text-xs text-zinc-200"
                 >
                   <Zap className="w-3.5 h-3.5 text-amber-400" />
@@ -910,11 +899,11 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
               />
               <button
                 type="button"
-                onClick={() => void triggerSync('vod', true)}
+                onClick={() => void triggerSync('vod')}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-violet-500/40 bg-violet-600/20 text-violet-200 text-xs"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                Sincronizar VOD + Ollama
+                Sincronizar VOD
               </button>
             </div>
           </div>
@@ -980,7 +969,7 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
                     </div>
                     {m.aiEnriched && (
                       <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 text-[10px]">
-                        Ollama IA
+                        Normalizado
                       </span>
                     )}
                   </div>
@@ -1001,7 +990,7 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
                     </div>
                     {s.aiEnriched && (
                       <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-300 text-[10px]">
-                        Ollama IA
+                        Normalizado
                       </span>
                     )}
                   </div>
@@ -1019,15 +1008,15 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
             <button
               type="button"
               disabled={busy}
-              onClick={() => void triggerSync('sports', true)}
+              onClick={() => void triggerSync('sports')}
               className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-medium"
             >
-              Sincronizar Deportes + Ollama
+              Sincronizar Deportes
             </button>
             <button
               type="button"
               disabled={busy}
-              onClick={() => void triggerSync('epg', false)}
+              onClick={() => void triggerSync('epg')}
               className="px-3 py-1.5 rounded-lg border border-white/15 hover:bg-white/5 text-zinc-200 text-xs"
             >
               Sincronizar Guía EPG
@@ -1035,7 +1024,7 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
             <button
               type="button"
               disabled={busy}
-              onClick={() => void triggerSync('channels', false)}
+              onClick={() => void triggerSync('channels')}
               className="px-3 py-1.5 rounded-lg border border-white/15 hover:bg-white/5 text-zinc-200 text-xs"
             >
               Sincronizar Canales y Diales
@@ -1126,7 +1115,7 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
         </div>
       )}
 
-      {/* SECTION 4: REAL-TIME OBSERVABILITY (PG, REDIS v1, OLLAMA, SCORES & PLAYBACK METRICS) */}
+      {/* SECTION 4: REAL-TIME OBSERVABILITY (PG, REDIS v1, SCORES & PLAYBACK METRICS) */}
       {section === 'observability' && obs && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
@@ -1193,19 +1182,15 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
             <div className="p-4 rounded-xl border border-white/10 bg-[#08080C] space-y-2">
               <div className="font-semibold text-white flex items-center gap-1.5">
                 <Cpu className="w-4 h-4 text-violet-400" />
-                Ollama ({obs.ollama.model}) & DIAL 54
+                DIAL 54 · Prioridad #1 & Motor Determinista
               </div>
               <div className="flex justify-between text-zinc-400">
-                <span>Salud / Latencia</span>
-                <span className="font-mono text-emerald-300">
-                  {obs.ollama.healthy ? 'ONLINE' : 'FALLBACK'} · {obs.ollama.avgLatencyMs ?? obs.ollama.lastLatencyMs ?? 0} ms
-                </span>
+                <span>Motor de normalización</span>
+                <span className="font-mono text-emerald-300">Determinista · 0 ms</span>
               </div>
               <div className="flex justify-between text-zinc-400">
-                <span>Cola activa / espera</span>
-                <span className="font-mono text-zinc-200">
-                  {obs.ollama.activeRequests} / {obs.ollama.queuedRequests}
-                </span>
+                <span>Caché de selección</span>
+                <span className="font-mono text-zinc-200">{obs.dial54PriorityOne.cacheStatus}</span>
               </div>
               <div className="p-2.5 rounded-lg bg-[#000000] border border-amber-500/30 space-y-1">
                 <div className="text-[11px] text-amber-300 flex items-center gap-1 font-medium">

@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { ENV } from '../../config/env.ts';
+import { isPostgresReady, pgQuery } from '../../db/postgresClient.ts';
 import { redisGetJson, redisSetJson } from '../../db/redisClient.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { CHROME_UA, curlGetText } from '../../extractors/httpHelpers.ts';
@@ -295,7 +296,7 @@ function resolveCatalogSnapshotDiskPath(customDiskPath?: string): string {
   return path.join(baseDir, 'riffan-catalog-index-v1.json');
 }
 
-function collectPersistableEntries(): IndexedCatalogEntry[] {
+function collectPersistableEntries(maxEntries = CATALOG_SNAPSHOT_MAX_ENTRIES): IndexedCatalogEntry[] {
   const rows: IndexedCatalogEntry[] = [];
   for (const key of indexedKeySet) {
     const entry = indexedCatalogCache.get(key);
@@ -306,7 +307,47 @@ function collectPersistableEntries(): IndexedCatalogEntry[] {
     rows.push(entry);
   }
   rows.sort((a, b) => (b.popularity || 0) - (a.popularity || 0) || (b.indexedAt || 0) - (a.indexedAt || 0));
-  return rows.slice(0, CATALOG_SNAPSHOT_MAX_ENTRIES);
+  return rows.slice(0, maxEntries);
+}
+
+export function getIndexedCatalogEntriesSnapshot(limit = 300): IndexedCatalogEntry[] {
+  const safeLimit = Math.max(1, Math.min(CATALOG_SNAPSHOT_MAX_ENTRIES, limit));
+  return collectPersistableEntries(safeLimit);
+}
+
+export async function persistCatalogIndexToPostgres(maxRows = 240): Promise<number> {
+  if (!isPostgresReady()) return 0;
+  const safeMax = Math.max(20, Math.min(CATALOG_SNAPSHOT_MAX_ENTRIES, maxRows));
+  const entries = collectPersistableEntries(safeMax);
+  if (entries.length === 0) return 0;
+
+  let written = 0;
+  for (let idx = 0; idx < entries.length; idx += 1) {
+    const entry = entries[idx];
+    const entryKey = buildEntryKey(entry);
+    const tmdbId = entry.tmdbId && entry.tmdbId > 0 ? Math.trunc(entry.tmdbId) : null;
+    const sourcesJson = JSON.stringify(Array.isArray(entry.sources) ? entry.sources : []);
+    const res = await pgQuery(
+      `INSERT INTO catalog_index_entries (entry_key, media_type, title, tmdb_id, year, sources, indexed_at)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, NOW())
+       ON CONFLICT (entry_key) DO UPDATE SET
+         media_type = EXCLUDED.media_type,
+         title = EXCLUDED.title,
+         tmdb_id = COALESCE(EXCLUDED.tmdb_id, catalog_index_entries.tmdb_id),
+         year = COALESCE(NULLIF(EXCLUDED.year, ''), catalog_index_entries.year),
+         sources = EXCLUDED.sources,
+         indexed_at = NOW()`,
+      [entryKey, entry.mediaType, entry.title.slice(0, 220), tmdbId, entry.year || null, sourcesJson],
+      'upsert_catalog_index_entry'
+    );
+    if (res) {
+      written += 1;
+    }
+    if ((idx + 1) % 20 === 0) {
+      await yieldToEventLoop();
+    }
+  }
+  return written;
 }
 
 export async function persistCatalogIndexSnapshot(customDiskPath?: string): Promise<number> {
@@ -436,16 +477,29 @@ export async function politeDelay(ms: number): Promise<void> {
 }
 
 export async function fetchHtmlSafe(url: string, referer: string): Promise<string> {
+  let origin = '';
+  try {
+    origin = new URL(url).origin;
+  } catch {
+    origin = '';
+  }
+  const headers: Record<string, string> = {
+    'User-Agent': CHROME_UA,
+    Referer: referer,
+    Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+    ...(origin ? { Origin: origin } : {}),
+  };
   try {
     const res = await fetch(url, {
-      headers: { 'User-Agent': CHROME_UA, Referer: referer },
-      signal: AbortSignal.timeout(3_500),
+      headers,
+      signal: AbortSignal.timeout(4_500),
     });
     if (res.ok) return await res.text();
   } catch {
     // fallback to curl with browser TLS
   }
-  const fb = await curlGetText(url, { 'User-Agent': CHROME_UA, Referer: referer }, 4).catch(
+  const fb = await curlGetText(url, headers, 5).catch(
     () => ({ text: '' })
   );
   return fb.text || '';

@@ -63,11 +63,6 @@ import {
   type ObservabilityComponent,
   type ObservabilityLevel,
 } from '../services/observabilityService.ts';
-import { ollamaService } from '../services/ollamaService.ts';
-import {
-  normalizeCatalogQueryWithOllama,
-  summarizeOrSuggestWithOllama,
-} from '../services/ollamaSearchAssist.ts';
 import {
   deleteManagedDataFile,
   generatePromoCardSvgAsset,
@@ -140,15 +135,13 @@ function mapObservabilityComponentToAdminCategory(
   if (component === 'stream' || component === 'hls-proxy') return 'iptv';
   if (component === 'ffmpeg') return 'media';
   if (component === 'catalog') return 'sports';
-  if (component === 'ollama') return 'ai';
   return 'system';
 }
 
 export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
   runtimeMetrics.sampleSystemTick();
-  const [storageDisk, , , auditEvents, featureFlags, logFiles, pgUsersStats] = await Promise.all([
+  const [storageDisk, , auditEvents, featureFlags, logFiles, pgUsersStats] = await Promise.all([
     runtimeMetrics.refreshDiskSnapshot(false),
-    ollamaService.checkHealth(false),
     pingRedisAndRefreshInfo(false).catch(() => null),
     loadRecentAdminAuditEvents(45),
     getAllFeatureFlags(),
@@ -180,7 +173,6 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
   const sseStats = livePushHub.getStats();
   const qoeSummary = summarizeQoeByPlatform();
   const improvements = getImprovementsSummary();
-  const ollamaSnapshot = ollamaService.getStatusSnapshot();
   const subsystems = observability.getSubsystemSummaries();
 
   const obsEvents = observability.getRecentEvents(80);
@@ -290,12 +282,10 @@ export async function buildAdminOverviewSnapshot(deps: AdminRouteDeps) {
       aiEngine: {
         ...runtime.ai,
         geminiKeyConfigured: Boolean(String(process.env.GEMINI_API_KEY || '').trim()),
-        ollama: ollamaSnapshot,
       },
     },
     subsystems,
     logFiles,
-    ollama: ollamaSnapshot,
     qoe: qoeSummary,
     clientVitals: runtime.clientVitals,
     latencyHistory: runtime.latencyHistory,
@@ -563,7 +553,6 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       'hls-proxy',
       'ffmpeg',
       'catalog',
-      'ollama',
       'storage',
       'database',
       'redis',
@@ -603,7 +592,6 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
       'riffantv',
       'postgres',
       'redis',
-      'ollama',
       'dokploy',
       'other',
     ]);
@@ -642,128 +630,6 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     res.json({ ok: true, ...cleared, logFiles });
   }));
 
-  app.get('/api/admin/ollama/status', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const force = req.query.force === '1';
-    await ollamaService.checkHealth(force);
-    res.json({ ok: true, status: ollamaService.getStatusSnapshot() });
-  }));
-
-  app.post('/api/admin/ollama/test', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
-    const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
-    const rawPrompt = String(req.body?.prompt || '').trim().slice(0, 400);
-    const rawMode = String(req.body?.mode || 'chat').trim().toLowerCase();
-    const mode: 'normalize' | 'chat' | 'summary' | 'capabilities' =
-      rawMode === 'normalize' || rawMode === 'summary' || rawMode === 'capabilities'
-        ? rawMode
-        : 'chat';
-
-    const prompt =
-      rawPrompt ||
-      (mode === 'capabilities'
-        ? 'Resume qué tareas soportas actualmente en RiffanTV, qué usa fallback determinista y qué rutas de streaming excluyes.'
-        : '');
-    if (!prompt) {
-      res.status(400).json({ ok: false, error: 'Escribe un texto o consulta para probar qwen2.5:1.5b.' });
-      return;
-    }
-
-    const reqId = (typeof req.headers['x-request-id'] === 'string' && req.headers['x-request-id']) || undefined;
-
-    if (mode === 'normalize') {
-      const normalized = await normalizeCatalogQueryWithOllama(prompt, 'all', reqId, {
-        allowQueue: false,
-        timeoutMs: 24_000,
-      });
-      await persistAdminAuditEvent({
-        actor,
-        action: 'ollama_live_test_normalize',
-        target: ENV.ollamaModel,
-        severity: normalized.usedOllama ? 'info' : 'warn',
-        details: { usedOllama: normalized.usedOllama, durationMs: normalized.durationMs },
-      });
-      res.json({
-        ok: true,
-        mode,
-        model: ENV.ollamaModel,
-        reply: JSON.stringify(normalized, null, 2),
-        durationMs: normalized.durationMs,
-        fallbackUsed: !normalized.usedOllama,
-        status: ollamaService.getStatusSnapshot(),
-      });
-      return;
-    }
-
-    if (mode === 'summary') {
-      const summaryRes = await summarizeOrSuggestWithOllama(prompt, 'es', reqId, {
-        allowQueue: false,
-        timeoutMs: 24_000,
-      });
-      await persistAdminAuditEvent({
-        actor,
-        action: 'ollama_live_test_summary',
-        target: ENV.ollamaModel,
-        severity: summaryRes.usedOllama ? 'info' : 'warn',
-        details: { usedOllama: summaryRes.usedOllama, durationMs: summaryRes.durationMs },
-      });
-      res.json({
-        ok: true,
-        mode,
-        model: ENV.ollamaModel,
-        reply: JSON.stringify(summaryRes, null, 2),
-        durationMs: summaryRes.durationMs,
-        fallbackUsed: !summaryRes.usedOllama,
-        status: ollamaService.getStatusSnapshot(),
-      });
-      return;
-    }
-
-    const capabilitiesContext = ollamaService.getSystemCapabilitiesPrompt();
-    const systemPrompt =
-      mode === 'capabilities'
-        ? `Responde en 2 frases en español según:\n${capabilitiesContext}`
-        : 'Asistente RiffanTV. Responde en 2 frases concisas en español.';
-
-    const chatRes = await ollamaService.chatText({
-      purpose: mode === 'capabilities' ? 'admin_capabilities_probe' : 'admin_live_test',
-      requestId: reqId,
-      maxTokens: 76,
-      temperature: 0.2,
-      allowQueue: false,
-      timeoutMs: 24_000,
-      messages: [
-        {
-          role: 'system',
-          content: systemPrompt,
-        },
-        { role: 'user', content: prompt },
-      ],
-    });
-
-    await persistAdminAuditEvent({
-      actor,
-      action: mode === 'capabilities' ? 'ollama_live_test_capabilities' : 'ollama_live_test',
-      target: ENV.ollamaModel,
-      severity: chatRes.ok ? 'info' : 'warn',
-      details: { ok: chatRes.ok, durationMs: chatRes.durationMs },
-    });
-
-    res.json({
-      ok: true,
-      mode,
-      model: ENV.ollamaModel,
-      reply: chatRes.ok
-        ? chatRes.data
-        : mode === 'capabilities'
-          ? `${capabilitiesContext}\n\n[Fallback determinista (${chatRes.reason}): ${chatRes.error}]`
-          : `Fallback activado (${chatRes.reason}): ${chatRes.error}`,
-      durationMs: chatRes.durationMs,
-      fallbackUsed: !chatRes.ok,
-      status: ollamaService.getStatusSnapshot(),
-    });
-  }));
-
   app.get('/api/admin/data-files', requireAdminRequest, asyncHandler(async (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
     const [listing, disk] = await Promise.all([
@@ -777,25 +643,11 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     res.setHeader('Cache-Control', 'no-store');
     const actor = (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
     const title = String(req.body?.title || '').trim().slice(0, 60);
-    let subtitle = String(req.body?.subtitle || '').trim().slice(0, 80);
+    const subtitle = String(req.body?.subtitle || '').trim().slice(0, 80);
     const badge = String(req.body?.badge || 'LIVE HD').trim().slice(0, 18);
     if (!title) {
       res.status(400).json({ ok: false, error: 'Indica un título para generar la carátula.' });
       return;
-    }
-    if (!subtitle && req.body?.useOllamaSubtitle && ollamaService.isConfigured()) {
-      const subRes = await ollamaService.chatText({
-        purpose: 'asset_tagline',
-        maxTokens: 32,
-        temperature: 0.3,
-        messages: [
-          { role: 'system', content: 'Escribe un subtítulo promocional corto (máximo 8 palabras en español) para esta tarjeta de TV/cine, sin comillas.' },
-          { role: 'user', content: title },
-        ],
-      });
-      if (subRes.ok && subRes.data) {
-        subtitle = subRes.data.slice(0, 72);
-      }
     }
     const asset = await generatePromoCardSvgAsset({
       title,

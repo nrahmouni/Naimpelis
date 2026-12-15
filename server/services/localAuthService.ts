@@ -216,11 +216,16 @@ async function hydrateUsersFromPostgres(): Promise<void> {
   if (!rows) return;
   const map = loadUsersSync();
   const seenInPg = new Set<string>();
+  const seenEmailToPgUid = new Map<string, string>();
   let diskNeedsUpdate = false;
 
   for (const row of rows) {
     const mapped = mapPgRowToStoredUser(row);
+    const normEmail = mapped.email.trim().toLowerCase();
     seenInPg.add(mapped.uid);
+    if (normEmail) {
+      seenEmailToPgUid.set(normEmail, mapped.uid);
+    }
     const localExisting = map.get(mapped.uid);
     if (!localExisting || mapped.updatedAt >= localExisting.updatedAt) {
       map.set(mapped.uid, mapped);
@@ -228,10 +233,16 @@ async function hydrateUsersFromPostgres(): Promise<void> {
     }
   }
 
-  for (const localUser of map.values()) {
-    if (!seenInPg.has(localUser.uid)) {
-      await persistSingleUserToPostgresAndRedis(localUser);
+  for (const [localUid, localUser] of Array.from(map.entries())) {
+    if (seenInPg.has(localUid)) continue;
+    const normEmail = localUser.email.trim().toLowerCase();
+    const canonicalPgUid = normEmail ? seenEmailToPgUid.get(normEmail) : undefined;
+    if (canonicalPgUid && canonicalPgUid !== localUid) {
+      map.delete(localUid);
+      diskNeedsUpdate = true;
+      continue;
     }
+    await persistSingleUserToPostgresAndRedis(localUser);
   }
 
   postgresUsersHydrated = true;

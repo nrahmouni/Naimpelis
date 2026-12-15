@@ -23,7 +23,6 @@ const COMPONENT_OPTIONS: Array<{ value: 'all' | ObservabilityComponentId; label:
   { value: 'hls-proxy', label: 'HLS Proxy' },
   { value: 'ffmpeg', label: 'FFmpeg / DVB' },
   { value: 'catalog', label: 'Catálogo VOD' },
-  { value: 'ollama', label: 'Ollama IA' },
   { value: 'database', label: 'PostgreSQL 18' },
   { value: 'redis', label: 'Redis 8 / Caché' },
   { value: 'storage', label: 'Disco / Storage' },
@@ -54,7 +53,6 @@ export const AdminObservabilityAndDataPanel: React.FC<AdminObservabilityAndDataP
   const [loadingFiles, setLoadingFiles] = useState<boolean>(false);
   const [assetTitle, setAssetTitle] = useState<string>('RiffanTV Champions Live');
   const [assetSubtitle, setAssetSubtitle] = useState<string>('');
-  const [useOllamaSubtitle, setUseOllamaSubtitle] = useState<boolean>(true);
   const [generatingAsset, setGeneratingAsset] = useState<boolean>(false);
   const [previewAsset, setPreviewAsset] = useState<ManagedDataFileItem | null>(null);
   const [pendingDeletePath, setPendingDeletePath] = useState<string | null>(null);
@@ -174,7 +172,6 @@ export const AdminObservabilityAndDataPanel: React.FC<AdminObservabilityAndDataP
         body: JSON.stringify({
           title,
           subtitle: assetSubtitle.trim() || undefined,
-          useOllamaSubtitle,
         }),
       });
       const data = (await res.json()) as {
@@ -446,19 +443,10 @@ export const AdminObservabilityAndDataPanel: React.FC<AdminObservabilityAndDataP
               value={assetSubtitle}
               onChange={(e) => setAssetSubtitle(e.target.value)}
               maxLength={80}
-              placeholder="Subtítulo opcional (vacío = usar Ollama si está marcado)"
+              placeholder="Subtítulo opcional"
               className="px-3 py-1.5 text-xs rounded-lg bg-[var(--bg-surface)] border border-white/15 text-white focus:outline-none focus:border-violet-500"
             />
-            <div className="flex items-center justify-between gap-2">
-              <label className="flex items-center gap-1.5 text-[11px] text-zinc-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={useOllamaSubtitle}
-                  onChange={(e) => setUseOllamaSubtitle(e.target.checked)}
-                  className="accent-violet-500"
-                />
-                Tagline con qwen2.5:1.5b
-              </label>
+            <div className="flex items-center justify-end gap-2">
               <button
                 type="submit"
                 disabled={generatingAsset || !assetTitle.trim()}

@@ -1585,7 +1585,7 @@ export function registerSportsRoutes(app: Express): void {
     }
   });
 
-  // Sports Editorial News & Matchday Previews (PostgreSQL + Redis v1 5m SWR + Ollama)
+  // Sports Editorial News & Matchday Previews (PostgreSQL + Redis v1 5m SWR)
   app.get('/api/sports/news', async (req, res) => {
     const league = String(req.query.league || 'all').trim();
     try {

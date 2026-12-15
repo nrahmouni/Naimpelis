@@ -14,7 +14,6 @@ import { channelHealthMonitor } from './channelHealthMonitor.ts';
 import { getCineStudioRuntimeSummary } from './cineStudioProjectService.ts';
 import { getClipRenderQueueStats } from './clipFfmpegRenderer.ts';
 import { getMediaPlaneSnapshot } from './mediaPlaneRouter.ts';
-import { ollamaService } from './ollamaService.ts';
 import { runtimeMetrics } from './runtimeMetricsCollector.ts';
 import { getActiveDvbSessionCount } from '../routes/proxies/dvbTranscoder.ts';
 
@@ -48,16 +47,6 @@ export interface ServerMetricsSnapshotResponse {
     httpAvgMs: number;
     postgres: PostgresHealthSnapshot;
     redis: RedisHealthSnapshot;
-    ollama: {
-      configured: boolean;
-      healthy: boolean;
-      model: string;
-      baseUrl: string;
-      latencyMs: number | null;
-      activeRequests: number;
-      queuedRequests: number;
-      lastError: string | null;
-    };
     cineStudio: {
       totalProjects: number;
       rendering: number;
@@ -165,7 +154,6 @@ class ServerMetricsCollector {
     const runtime = runtimeMetrics.getSnapshot();
     const pg = getPostgresHealthSnapshot();
     const redis = getRedisHealthSnapshot();
-    const ollama = ollamaService.getStatusSnapshot();
     const cine = getCineStudioRuntimeSummary();
     const clips = getClipRenderQueueStats();
     const media = getMediaPlaneSnapshot();
@@ -192,8 +180,6 @@ class ServerMetricsCollector {
       pgLatencyMs: pg.lastQueryLatencyMs,
       pgPoolActive,
       pgPoolIdle: pg.pool.idleCount,
-      ollamaHealthy: ollama.healthy,
-      ollamaLatencyMs: ollama.lastLatencyMs ?? ollama.lastHealthLatencyMs,
       activeStreams: media.metrics.activeMediaStreams + getActiveDvbSessionCount(),
       cineRendering: cine.rendering + clips.active,
       cineQueued: cine.queued + clips.queued,
@@ -271,7 +257,6 @@ class ServerMetricsCollector {
     const runtime = runtimeMetrics.getSnapshot();
     const pg = getPostgresHealthSnapshot();
     const redis = getRedisHealthSnapshot();
-    const ollama = ollamaService.getStatusSnapshot();
     const cine = getCineStudioRuntimeSummary();
     const clips = getClipRenderQueueStats();
     const media = getMediaPlaneSnapshot();
@@ -305,16 +290,6 @@ class ServerMetricsCollector {
         httpAvgMs: runtime.http.avgLatencyMs,
         postgres: pg,
         redis,
-        ollama: {
-          configured: ollama.configured,
-          healthy: ollama.healthy,
-          model: ollama.model,
-          baseUrl: ollama.baseUrl,
-          latencyMs: ollama.lastLatencyMs ?? ollama.lastHealthLatencyMs,
-          activeRequests: ollama.activeRequests,
-          queuedRequests: ollama.queuedRequests,
-          lastError: ollama.lastError,
-        },
         cineStudio: {
           ...cine,
           clipQueueActive: clips.active,

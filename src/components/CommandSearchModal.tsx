@@ -767,7 +767,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             <ArrowLeft className="w-5 h-5 pointer-events-none" aria-hidden="true" />
           </button>
 
-          <div className="relative flex-1 min-w-0 h-10 rounded-xl bg-[#13131A] border border-white/[0.12] focus-within:border-[#A78BFA]/70 flex items-center transition-colors">
+          <div className="relative flex-1 min-w-0 h-10 rounded-xl bg-[#13131A] border border-white/[0.12] focus-within:border-[#A78BFA]/80 focus-within:ring-2 focus-within:ring-[#A78BFA]/35 flex items-center transition-colors">
             <Search className="w-4 h-4 text-zinc-400 ml-3 mr-2 shrink-0 pointer-events-none" aria-hidden="true" />
             <input
               ref={inputRef}
@@ -780,7 +780,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                 ca: 'Títol, gènere o canal...',
                 en: 'Title, genre or channel...',
               })}
-              className="flex-1 min-w-0 h-full bg-transparent text-base text-white placeholder:text-[#9CA3B5] focus:outline-none pr-1"
+              className="flex-1 min-w-0 h-full bg-transparent text-base text-white placeholder:text-[#9CA3B5] outline-none focus:outline-none focus-visible:outline-none pr-1"
             />
             {query.length > 0 && (
               <button

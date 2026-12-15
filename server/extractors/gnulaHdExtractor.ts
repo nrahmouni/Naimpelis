@@ -165,7 +165,8 @@ export async function extractGnulaHdTracks(
 
     if (!meta.pid || !meta.token) return [];
 
-    const playerPath = `/wp-json/gnrd/v1/player?id=${meta.pid}&t=${encodeURIComponent(meta.token)}`;
+    const metaPid = meta.pid;
+    const playerPath = `/wp-json/gnrd/v1/player?id=${metaPid}&t=${encodeURIComponent(meta.token)}`;
     const playerRes = await fetchGnulaPathWithMirrorFailover(playerPath, {
       referer: targetUrl,
       acceptJson: true,
@@ -173,13 +174,25 @@ export async function extractGnulaHdTracks(
     });
     if (!playerRes?.text) return [];
 
-    const json = JSON.parse(playerRes.text);
+    const json = JSON.parse(playerRes.text) as { p?: unknown; d?: unknown };
     const rawPayload = json?.p ?? json?.d;
     if (!rawPayload) return [];
 
-    const unpacked = typeof rawPayload === 'string' ? gnrdUnpack(rawPayload) : rawPayload;
-    const langsPayload: any[] = Array.isArray(unpacked?.langs)
-      ? unpacked.langs
+    interface GnulaLangPayloadItem {
+      label?: string;
+      name?: string;
+      flag?: string;
+      servers?: Array<{ title?: string; src?: string }>;
+    }
+
+    const unpacked =
+      typeof rawPayload === 'string'
+        ? gnrdUnpack(rawPayload)
+        : (rawPayload as { langs?: GnulaLangPayloadItem[] } | GnulaLangPayloadItem[]);
+    const langsPayload: GnulaLangPayloadItem[] = Array.isArray(
+      (unpacked as { langs?: GnulaLangPayloadItem[] })?.langs
+    )
+      ? ((unpacked as { langs?: GnulaLangPayloadItem[] }).langs ?? [])
       : Array.isArray(unpacked)
       ? unpacked
       : [];
@@ -206,7 +219,7 @@ export async function extractGnulaHdTracks(
         trackLang = 'ES';
       }
 
-      const servers: any[] = Array.isArray(langItem.servers) ? langItem.servers : [];
+      const servers = Array.isArray(langItem.servers) ? langItem.servers : [];
       servers.forEach((srv, sIdx) => {
         const srcUrl = String(srv?.src || '').trim();
         if (!srcUrl.startsWith('http')) return;
@@ -249,17 +262,24 @@ export async function extractGnulaHdTracks(
             !opts?.skipUnpack &&
             lang === targetEagerLang &&
             (hostPriority <= 2 || !eagerLangHasTopHost);
-          const directHls = shouldEagerUnpack
-            ? await Promise.race([
-                unpackVidhideToHls(srcUrl).catch(() => null),
-                new Promise<null>((r) => setTimeout(() => r(null), 2400)),
-              ])
-            : null;
+          let directHls: Awaited<ReturnType<typeof unpackVidhideToHls>> = null;
+          if (shouldEagerUnpack) {
+            let unpackTimer: ReturnType<typeof setTimeout> | null = null;
+            directHls = await Promise.race([
+              unpackVidhideToHls(srcUrl).catch(() => null),
+              new Promise<null>((r) => {
+                unpackTimer = setTimeout(() => r(null), 2400);
+                unpackTimer.unref?.();
+              }),
+            ]).finally(() => {
+              if (unpackTimer) clearTimeout(unpackTimer);
+            });
+          }
           if (directHls) {
             return {
               hostPriority,
               track: {
-                id: `gnula-hls-${meta!.pid}-${lang.toLowerCase()}-${sIdx + 1}`,
+                id: `gnula-hls-${metaPid}-${lang.toLowerCase()}-${sIdx + 1}`,
                 label: `${langDisplay(lang)} HD · GnulaHD (${hostLabel})`,
                 lang,
                 quality: '1080p HLS',
@@ -273,7 +293,7 @@ export async function extractGnulaHdTracks(
           return {
             hostPriority,
             track: {
-              id: `gnula-vidhide-${meta!.pid}-${lang.toLowerCase()}-${sIdx + 1}`,
+              id: `gnula-vidhide-${metaPid}-${lang.toLowerCase()}-${sIdx + 1}`,
               label: `${langDisplay(lang)} HD · GnulaHD (${hostLabel})`,
               lang,
               quality: '1080p',
@@ -287,7 +307,7 @@ export async function extractGnulaHdTracks(
           return {
             hostPriority,
             track: {
-              id: `gnula-voe-${meta!.pid}-${lang.toLowerCase()}-${sIdx + 1}`,
+              id: `gnula-voe-${metaPid}-${lang.toLowerCase()}-${sIdx + 1}`,
               label: `${langDisplay(lang)} · GnulaHD (VOE)`,
               lang,
               quality: 'HD',
@@ -328,7 +348,7 @@ export async function extractGnulaHdTracks(
             return {
               hostPriority,
               track: {
-                id: `gnula-mp4-${meta!.pid}-${lang.toLowerCase()}-${sIdx + 1}`,
+                id: `gnula-mp4-${metaPid}-${lang.toLowerCase()}-${sIdx + 1}`,
                 label: `${langDisplay(lang)} HD · GnulaHD (${srvTitle || 'MP4'})`,
                 lang,
                 quality: '1080p MP4',

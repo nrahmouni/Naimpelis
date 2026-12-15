@@ -27,7 +27,6 @@ function inferObservabilityComponent(message: string, meta?: Record<string, unkn
     explicit === 'hls-proxy' ||
     explicit === 'ffmpeg' ||
     explicit === 'catalog' ||
-    explicit === 'ollama' ||
     explicit === 'database' ||
     explicit === 'redis' ||
     explicit === 'storage' ||
@@ -41,7 +40,6 @@ function inferObservabilityComponent(message: string, meta?: Record<string, unkn
   if (m.includes('ts_proxy') || m.includes('provider_') || m.includes('stream_') || m.includes('iptv')) return 'stream';
   if (m.includes('dvb') || m.includes('ffmpeg')) return 'ffmpeg';
   if (m.includes('catalog')) return 'catalog';
-  if (m.includes('ollama')) return 'ollama';
   if (m.includes('redis')) return 'redis';
   if (m.includes('postgres') || m.includes('pg_') || m.includes('database')) return 'database';
   if (m.includes('local_data') || m.includes('disk') || m.includes('storage')) return 'storage';

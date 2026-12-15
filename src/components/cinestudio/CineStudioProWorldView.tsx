@@ -1739,23 +1739,17 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               </button>
             </form>
 
-            {/* OLLAMA (qwen2.5:1.5b) STUDIO CREATIVE ACTIONS & TRANSPARENCY */}
+            {/* STUDIO CREATIVE ACTIONS & TRANSPARENCY */}
             <div className="pt-2.5 border-t border-white/[0.07] space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs text-zinc-300 flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-white">
-                    Motor Creativo: {activeProject.aiEngineMeta?.engine || aiCapabilities?.model || 'qwen2.5:1.5b'}
+                    Motor Creativo: {activeProject.aiEngineMeta?.engine || aiCapabilities?.model || 'deterministic-nle'}
                   </span>
-                  <span
-                    className={`px-2 py-0.5 rounded font-mono text-[11px] border ${
-                      activeProject.aiEngineMeta?.usedOllama
-                        ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-200'
-                        : 'bg-amber-500/15 border-amber-400/40 text-amber-200'
-                    }`}
-                  >
-                    {activeProject.aiEngineMeta?.usedOllama
-                      ? `Ollama activo${typeof activeProject.aiEngineMeta.durationMs === 'number' ? ` · ${activeProject.aiEngineMeta.durationMs}ms` : ''}`
-                      : `Fallback determinista${activeProject.aiEngineMeta?.fallbackReason ? ` (${activeProject.aiEngineMeta.fallbackReason})` : ''}`}
+                  <span className="px-2 py-0.5 rounded font-mono text-[11px] border bg-emerald-500/15 border-emerald-400/40 text-emerald-200">
+                    {activeProject.aiEngineMeta?.engine === 'gemini'
+                      ? 'Gemini Vision activo'
+                      : `Motor determinista${typeof activeProject.aiEngineMeta?.durationMs === 'number' ? ` · ${activeProject.aiEngineMeta.durationMs}ms` : ''}`}
                   </span>
                 </div>
 
@@ -1764,14 +1758,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   onClick={() => setShowAiCapabilities((v) => !v)}
                   className="min-h-[32px] px-2.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] font-semibold text-zinc-300 cursor-pointer"
                 >
-                  {showAiCapabilities ? 'Ocultar matriz IA / Fallback' : 'Ver qué usa qwen2.5:1.5b vs Fallback'}
+                  {showAiCapabilities ? 'Ocultar matriz de motor' : 'Ver capacidades del motor'}
                 </button>
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
-                    { action: 'generate_script', label: 'Guión Escena IA' },
+                    { action: 'generate_script', label: 'Guión Escena' },
                     { action: 'synopsis', label: 'Sinopsis Anti-Spoiler' },
                     { action: 'scene_ideas', label: 'Ideas de Escenas' },
                     { action: 'shot_prompts', label: 'Prompts Plano/Luz' },
@@ -1829,20 +1823,19 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               {showAiCapabilities && aiCapabilities && (
                 <div className="p-3 rounded-xl bg-[#07080D] border border-white/[0.09] space-y-2 text-xs">
                   <div className="font-mono text-[11px] text-zinc-400">
-                    Modelo: {aiCapabilities.model} · keep_alive={String(aiCapabilities.keepAlive)} · num_ctx={aiCapabilities.numCtx} · timeout={aiCapabilities.timeoutMs}ms · {aiCapabilities.healthy ? 'Conectado' : 'Modo Fallback activo'}
+                    Motor: {aiCapabilities.model} · {aiCapabilities.healthy ? 'Activo' : 'Modo local'}
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     <div className="space-y-1">
-                      <div className="font-bold text-[#A78BFA]">Ejecutado por {aiCapabilities.model}:</div>
-                      {aiCapabilities.ollamaFunctions.map((fn) => (
+                      <div className="font-bold text-[#A78BFA]">Herramientas de estudio ({aiCapabilities.model}):</div>
+                      {aiCapabilities.studioFunctions.map((fn) => (
                         <div key={fn.action} className="text-[11px] text-zinc-300">
-                          <span className="font-semibold text-white">{fn.label}:</span> {fn.description}{' '}
-                          <span className="text-amber-300/90">(Fallback: {fn.fallbackBehavior})</span>
+                          <span className="font-semibold text-white">{fn.label}:</span> {fn.description}
                         </div>
                       ))}
                     </div>
                     <div className="space-y-1">
-                      <div className="font-bold text-emerald-300">Determinista / Aislado de CPU IA:</div>
+                      <div className="font-bold text-emerald-300">Pipeline determinista de vídeo:</div>
                       {aiCapabilities.deterministicFunctions.map((det) => (
                         <div key={det.feature} className="text-[11px] text-zinc-300">
                           <span className="font-semibold text-white">{det.feature}:</span> {det.description}
@@ -2346,7 +2339,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             if (res) notify(res.summary);
                           });
                         }}
-                        title="Generar prompt de plano, cámara e iluminación con Ollama"
+                        title="Generar prompt de plano, cámara e iluminación"
                         className="min-h-11 px-2.5 rounded-lg bg-white/[0.05] hover:bg-[#9146FF]/20 border border-white/[0.1] text-xs font-semibold text-[#C4B5FD] inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
                       >
                         <Sparkles className="w-3.5 h-3.5" />

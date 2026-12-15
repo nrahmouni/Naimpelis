@@ -1,13 +1,17 @@
 import { ENV } from '../config/env.ts';
 import { emitStructuredLog, logger } from '../utils/logger.ts';
 import { observability } from './observabilityService.ts';
-import { normalizeCatalogQueryWithOllama } from './ollamaSearchAssist.ts';
 import { areTitlesStrictlyEqual, generateSpanishTitleHints } from '../extractors/httpHelpers.ts';
-import { scrapeGnulaCatalog } from '../extractors/gnulaHdExtractor.ts';
+import { resetGnulaCaches, scrapeGnulaCatalog } from '../extractors/gnulaHdExtractor.ts';
 import { fetchMovidyPageMetadata, findMovidyUrlByTitle } from '../extractors/bingetrixMovidy.ts';
+import { resetMovidyCaches } from '../extractors/bingetrixHelpers/movidyScraper.ts';
+import { resetSeriesMetroCaches } from '../extractors/spanishSeriesExtractor.ts';
+import { resetMovidyCatalogCache } from './movidyCatalogService.ts';
+import { invalidateRedisCatalogDomain } from './redisCatalogCache.ts';
 import {
   type IndexedCatalogEntry,
   type RefreshCycleSummary,
+  type SourceRefreshMetric,
   buildEntryKey,
   correctCommonSearchTypos,
   indexedCatalogCache,
@@ -15,6 +19,7 @@ import {
   normalizeCompactCatalogQuery,
   onDemandQueryCache,
   persistCatalogIndexSnapshot,
+  persistCatalogIndexToPostgres,
   scoreTitleRelevance,
   searchIndexedCatalog,
   sourceMetrics,
@@ -254,15 +259,16 @@ export async function liveOnDemandFallbackSearch(
     }
 
     if (directMovidyEntry) {
-      const mvYr = /^\d{4}$/.test(directMovidyEntry.year) ? Number(directMovidyEntry.year) : 0;
+      const directEntry = directMovidyEntry;
+      const mvYr = /^\d{4}$/.test(directEntry.year) ? Number(directEntry.year) : 0;
       const matchedTmdb = discovered
         .filter((d) => {
           if (!d.tmdbId) return false;
-          if (d.movidyUrl === directMovidyEntry!.movidyUrl) return true;
-          if (d.mediaType !== directMovidyEntry!.mediaType) return false;
+          if (d.movidyUrl === directEntry.movidyUrl) return true;
+          if (d.mediaType !== directEntry.mediaType) return false;
           if (
             !areTitlesStrictlyEqual(
-              directMovidyEntry!.title,
+              directEntry.title,
               [d.title, d.originalTitle, d.altTitle || ''].filter(Boolean)
             )
           ) {
@@ -274,11 +280,11 @@ export async function liveOnDemandFallbackSearch(
         .sort((a, b) => (b.voteCount || b.popularity || 0) - (a.voteCount || a.popularity || 0))[0];
 
       if (matchedTmdb) {
-        matchedTmdb.movidyUrl = matchedTmdb.movidyUrl || directMovidyEntry.movidyUrl;
+        matchedTmdb.movidyUrl = matchedTmdb.movidyUrl || directEntry.movidyUrl;
         if (!matchedTmdb.sources.includes('movidy')) matchedTmdb.sources.unshift('movidy');
         matchedTmdb.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
         upsertIndexedEntry(matchedTmdb);
-        const mvIdx = discovered.indexOf(directMovidyEntry);
+        const mvIdx = discovered.indexOf(directEntry);
         if (mvIdx !== -1) discovered.splice(mvIdx, 1);
       }
     }
@@ -359,71 +365,60 @@ export async function liveOnDemandFallbackSearch(
       })
       .map((x) => x.entry);
 
-    onDemandQueryCache.set(qCacheKey, scored);
-    if (scored.length === 0) {
-      const assisted = await normalizeCatalogQueryWithOllama(cleanQ, wantMediaType, undefined, {
-        allowQueue: false,
-        timeoutMs: 16_000,
-      }).catch(() => null);
-      if (assisted && assisted.usedOllama) {
-        const retryTitles = Array.from(
-          new Set([assisted.normalizedQuery, ...assisted.altTitles].filter((t) => t.length >= 2))
-        );
-        const retryHits: IndexedCatalogEntry[] = [];
-        for (const rt of retryTitles) {
-          const hits = searchIndexedCatalog(rt, { mediaType: wantMediaType, limit: 12 });
-          retryHits.push(...hits);
-        }
-        if (retryHits.length === 0 && ENV.tmdbApiKey && retryTitles[0]) {
-          try {
-            const ep =
+    if (scored.length === 0 && ENV.tmdbApiKey) {
+      const retryHits: IndexedCatalogEntry[] = [];
+      try {
+        const ep =
+          wantMediaType === 'movie'
+            ? 'search/movie'
+            : wantMediaType === 'tv'
+              ? 'search/tv'
+              : 'search/multi';
+        for (const tmdbLang of ['es-ES', 'en-US']) {
+          if (retryHits.length >= 6) break;
+          const r = await fetch(
+            `https://api.themoviedb.org/3/${ep}?api_key=${ENV.tmdbApiKey}&language=${tmdbLang}&query=${encodeURIComponent(cleanQ)}&page=1&include_adult=false`,
+            { signal: AbortSignal.timeout(3500) }
+          );
+          if (!r.ok) continue;
+          const json = (await r.json()) as { results?: Array<Record<string, unknown>> };
+          for (const row of (json.results || []).slice(0, 8)) {
+            const mType: 'movie' | 'tv' | null =
               wantMediaType === 'movie'
-                ? 'search/movie'
+                ? 'movie'
                 : wantMediaType === 'tv'
-                  ? 'search/tv'
-                  : 'search/multi';
-            const r = await fetch(
-              `https://api.themoviedb.org/3/${ep}?api_key=${ENV.tmdbApiKey}&language=es-ES&query=${encodeURIComponent(retryTitles[0])}&page=1&include_adult=false`,
-              { signal: AbortSignal.timeout(3500) }
+                  ? 'tv'
+                  : row.media_type === 'tv'
+                    ? 'tv'
+                    : row.media_type === 'movie'
+                      ? 'movie'
+                      : null;
+            if (!mType) continue;
+            const entry = mapTmdbRawToIndexed(
+              row,
+              mType,
+              ['bingetrix', 'tmdb'],
+              ['Castellano', 'Latino', 'VOSE', 'EN']
             );
-            if (r.ok) {
-              const json = (await r.json()) as { results?: Array<Record<string, unknown>> };
-              for (const row of (json.results || []).slice(0, 6)) {
-                const mType: 'movie' | 'tv' | null =
-                  wantMediaType === 'movie'
-                    ? 'movie'
-                    : wantMediaType === 'tv'
-                      ? 'tv'
-                      : row.media_type === 'tv'
-                        ? 'tv'
-                        : row.media_type === 'movie'
-                          ? 'movie'
-                          : null;
-                if (!mType) continue;
-                const entry = mapTmdbRawToIndexed(
-                  row,
-                  mType,
-                  ['bingetrix', 'tmdb'],
-                  ['Castellano', 'Latino', 'VOSE', 'EN']
-                );
-                if (entry) {
-                  upsertIndexedEntry(entry);
-                  retryHits.push(entry);
-                }
-              }
+            if (entry) {
+              upsertIndexedEntry(entry);
+              retryHits.push(entry);
             }
-          } catch {
-            // ignore fallback fetch error
           }
         }
-        if (retryHits.length > 0) {
-          const deduped = Array.from(
-            new Map(retryHits.map((e) => [buildEntryKey(e), e])).values()
-          );
-          onDemandQueryCache.set(qCacheKey, deduped);
-          return deduped;
-        }
+      } catch {
+        // ignore fallback fetch error
       }
+      if (retryHits.length > 0) {
+        const deduped = Array.from(
+          new Map(retryHits.map((e) => [buildEntryKey(e), e])).values()
+        );
+        onDemandQueryCache.set(qCacheKey, deduped);
+        return deduped;
+      }
+    }
+    if (scored.length > 0) {
+      onDemandQueryCache.set(qCacheKey, scored);
     }
     return scored;
   } catch (err) {
@@ -435,27 +430,88 @@ export async function liveOnDemandFallbackSearch(
   }
 }
 
+const SOURCE_REFRESH_TIMEOUT_MS = 14_000;
+
+async function withSourceTimeout<T>(
+  fn: () => Promise<T>,
+  timeoutMs: number,
+  onTimeout: () => T
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      fn(),
+      new Promise<T>((resolve) => {
+        timer = setTimeout(() => resolve(onTimeout()), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+export function resetAllCatalogSourceCaches(): void {
+  sourceBackoffMap.clear();
+  onDemandQueryCache.clear();
+  resetMovidyCaches();
+  resetMovidyCatalogCache();
+  resetGnulaCaches();
+  resetSeriesMetroCaches();
+}
+
 export async function runRefreshCycle(forceAllSources = false): Promise<RefreshCycleSummary> {
   if (refreshInFlight) return refreshInFlight;
 
   refreshInFlight = (async () => {
     const startedAt = Date.now();
-    const runWithSourceBackoff = async <T extends { source: string; ok: boolean; error?: string; itemsIndexed: number }>(
-      sourceKey: string,
-      fn: () => Promise<T>,
-      fallbackOnSkip: () => T
-    ): Promise<{ metric: T; durationMs: number; skippedBackoff: boolean }> => {
+
+    // Clear stale scraper/query/backoff caches on forced resync without wiping warm indexed entries
+    if (forceAllSources) {
+      resetAllCatalogSourceCaches();
+    }
+
+    const cachedOrFallback = (
+      source: 'vest' | 'bingetrix' | 'movidy' | 'gnula' | 'serieskao' | 'seriesmetro',
+      errorOverride?: string
+    ): SourceRefreshMetric => {
+      const prev = sourceMetrics.get(source);
+      const prevCount = prev?.itemsIndexed ?? 0;
+      return {
+        source,
+        lastRunAt: prev?.lastRunAt ?? Date.now(),
+        itemsIndexed: prevCount,
+        ok: prevCount > 0 && !errorOverride,
+        error: errorOverride || prev?.error || 'source_in_backoff',
+      };
+    };
+
+    const runWithSourceBackoff = async (
+      sourceKey: 'vest' | 'bingetrix' | 'movidy' | 'seriesmetro',
+      fn: () => Promise<SourceRefreshMetric>
+    ): Promise<{ metric: SourceRefreshMetric; durationMs: number; skippedBackoff: boolean }> => {
       const now = Date.now();
       const backoff = sourceBackoffMap.get(sourceKey);
       if (!forceAllSources && backoff && backoff.until > now) {
         return {
-          metric: fallbackOnSkip(),
+          metric: cachedOrFallback(sourceKey),
           durationMs: 0,
           skippedBackoff: true,
         };
       }
       const s0 = Date.now();
-      const metric = await fn();
+      const metric = await withSourceTimeout(
+        fn,
+        SOURCE_REFRESH_TIMEOUT_MS,
+        () => cachedOrFallback(sourceKey, 'source_refresh_timeout')
+      ).catch((err: unknown) =>
+        cachedOrFallback(
+          sourceKey,
+          err instanceof Error && err.message ? err.message : 'source_refresh_failed'
+        )
+      );
       const elapsed = Date.now() - s0;
       if (metric.ok) {
         if (backoff) {
@@ -498,82 +554,106 @@ export async function runRefreshCycle(forceAllSources = false): Promise<RefreshC
       return { metric, durationMs: elapsed, skippedBackoff: false };
     };
 
-    const cachedOrFallback = (
-      source: 'vest' | 'bingetrix' | 'movidy' | 'gnula' | 'serieskao' | 'seriesmetro'
-    ) => {
-      const prev = sourceMetrics.get(source);
-      return {
-        source,
-        lastRunAt: prev?.lastRunAt ?? Date.now(),
-        itemsIndexed: prev?.itemsIndexed ?? 0,
-        ok: false,
-        error: prev?.error || 'source_in_backoff',
-      };
-    };
-
-    const [vestRes, bingetrixRes, movidyRes, seriesMetroRes, gnulaSeriesRes] = await Promise.all([
-      runWithSourceBackoff('vest', refreshVestMirrors, () => cachedOrFallback('vest')),
-      runWithSourceBackoff('bingetrix', refreshBingetrixAndTmdb, () => cachedOrFallback('bingetrix')),
-      runWithSourceBackoff('movidy', refreshMovidySource, () => cachedOrFallback('movidy')),
-      runWithSourceBackoff('seriesmetro', refreshSeriesMetroSource, () =>
-        cachedOrFallback('seriesmetro')
-      ),
-      (async () => {
-        const g0 = Date.now();
-        const backoffG = sourceBackoffMap.get('gnula');
-        if (!forceAllSources && backoffG && backoffG.until > Date.now()) {
-          return {
-            metrics: [cachedOrFallback('gnula'), cachedOrFallback('serieskao')],
-            durationMs: 0,
-            skippedBackoff: true,
-          };
-        }
-        const metrics = await refreshGnulaAndSeriesKao();
-        const elapsed = Date.now() - g0;
-        for (const m of metrics) {
-          const prevB = sourceBackoffMap.get(m.source);
-          if (m.ok) {
-            if (prevB) {
-              sourceBackoffMap.delete(m.source);
-              emitStructuredLog({
-                level: 'info',
-                component: 'catalog',
-                durationMs: elapsed,
-                message: 'catalog_source_backoff_released',
-                context: { source: m.source, itemsIndexed: m.itemsIndexed },
+    const [vestSettled, bingetrixSettled, movidySettled, seriesMetroSettled, gnulaSeriesSettled] =
+      await Promise.allSettled([
+        runWithSourceBackoff('vest', refreshVestMirrors),
+        runWithSourceBackoff('bingetrix', refreshBingetrixAndTmdb),
+        runWithSourceBackoff('movidy', refreshMovidySource),
+        runWithSourceBackoff('seriesmetro', refreshSeriesMetroSource),
+        (async () => {
+          const g0 = Date.now();
+          const backoffG = sourceBackoffMap.get('gnula');
+          if (!forceAllSources && backoffG && backoffG.until > Date.now()) {
+            return {
+              metrics: [cachedOrFallback('gnula'), cachedOrFallback('serieskao')],
+              durationMs: 0,
+              skippedBackoff: true,
+            };
+          }
+          const metrics = await withSourceTimeout(
+            () => refreshGnulaAndSeriesKao(forceAllSources),
+            SOURCE_REFRESH_TIMEOUT_MS,
+            () => [
+              cachedOrFallback('gnula', 'source_refresh_timeout'),
+              cachedOrFallback('serieskao', 'source_refresh_timeout'),
+            ]
+          ).catch(() => [
+            cachedOrFallback('gnula', 'gnula_refresh_failed'),
+            cachedOrFallback('serieskao', 'serieskao_refresh_failed'),
+          ]);
+          const elapsed = Date.now() - g0;
+          for (const m of metrics) {
+            const prevB = sourceBackoffMap.get(m.source);
+            if (m.ok) {
+              if (prevB) {
+                sourceBackoffMap.delete(m.source);
+                emitStructuredLog({
+                  level: 'info',
+                  component: 'catalog',
+                  durationMs: elapsed,
+                  message: 'catalog_source_backoff_released',
+                  context: { source: m.source, itemsIndexed: m.itemsIndexed },
+                });
+              }
+            } else {
+              const nextFails = (prevB?.consecutiveFails || 0) + 1;
+              const backoffMs =
+                nextFails >= 2
+                  ? Math.min(60 * 60_000, 5 * 60_000 * Math.pow(2, Math.min(4, nextFails - 2)))
+                  : 0;
+              sourceBackoffMap.set(m.source, {
+                until: backoffMs > 0 ? Date.now() + backoffMs : 0,
+                consecutiveFails: nextFails,
+                backoffMs,
+                lastError: m.error,
               });
-            }
-          } else {
-            const nextFails = (prevB?.consecutiveFails || 0) + 1;
-            const backoffMs =
-              nextFails >= 2
-                ? Math.min(60 * 60_000, 5 * 60_000 * Math.pow(2, Math.min(4, nextFails - 2)))
-                : 0;
-            sourceBackoffMap.set(m.source, {
-              until: backoffMs > 0 ? Date.now() + backoffMs : 0,
-              consecutiveFails: nextFails,
-              backoffMs,
-              lastError: m.error,
-            });
-            if (backoffMs > 0) {
-              emitStructuredLog({
-                level: 'warn',
-                component: 'catalog',
-                durationMs: elapsed,
-                message: 'catalog_source_backoff_activated',
-                context: {
-                  source: m.source,
-                  consecutiveFails: nextFails,
-                  backoffMs,
-                  reason: m.error || 'source_refresh_failed',
-                },
-              });
+              if (backoffMs > 0) {
+                emitStructuredLog({
+                  level: 'warn',
+                  component: 'catalog',
+                  durationMs: elapsed,
+                  message: 'catalog_source_backoff_activated',
+                  context: {
+                    source: m.source,
+                    consecutiveFails: nextFails,
+                    backoffMs,
+                    reason: m.error || 'source_refresh_failed',
+                  },
+                });
+              }
             }
           }
-        }
-        return { metrics, durationMs: elapsed, skippedBackoff: false };
-      })(),
-    ]);
+          return { metrics, durationMs: elapsed, skippedBackoff: false };
+        })(),
+      ]);
+
+    const vestRes =
+      vestSettled.status === 'fulfilled'
+        ? vestSettled.value
+        : { metric: cachedOrFallback('vest', 'vest_refresh_failed'), durationMs: 0, skippedBackoff: false };
+    const bingetrixRes =
+      bingetrixSettled.status === 'fulfilled'
+        ? bingetrixSettled.value
+        : { metric: cachedOrFallback('bingetrix', 'bingetrix_refresh_failed'), durationMs: 0, skippedBackoff: false };
+    const movidyRes =
+      movidySettled.status === 'fulfilled'
+        ? movidySettled.value
+        : { metric: cachedOrFallback('movidy', 'movidy_refresh_failed'), durationMs: 0, skippedBackoff: false };
+    const seriesMetroRes =
+      seriesMetroSettled.status === 'fulfilled'
+        ? seriesMetroSettled.value
+        : { metric: cachedOrFallback('seriesmetro', 'seriesmetro_refresh_failed'), durationMs: 0, skippedBackoff: false };
+    const gnulaSeriesRes =
+      gnulaSeriesSettled.status === 'fulfilled'
+        ? gnulaSeriesSettled.value
+        : {
+            metrics: [
+              cachedOrFallback('gnula', 'gnula_refresh_failed'),
+              cachedOrFallback('serieskao', 'serieskao_refresh_failed'),
+            ],
+            durationMs: 0,
+            skippedBackoff: false,
+          };
 
     const vestMetric = vestRes.metric;
     const bingetrixMetric = bingetrixRes.metric;
@@ -600,7 +680,18 @@ export async function runRefreshCycle(forceAllSources = false): Promise<RefreshC
     };
     lastCycleSummary = summary;
     if (summary.totalIndexed > 0) {
-      void persistCatalogIndexSnapshot().catch(() => {});
+      const persistTasks = Promise.allSettled([
+        persistCatalogIndexSnapshot(),
+        persistCatalogIndexToPostgres(),
+        invalidateRedisCatalogDomain('movies'),
+        invalidateRedisCatalogDomain('series'),
+        invalidateRedisCatalogDomain('search'),
+      ]);
+      if (forceAllSources) {
+        await withSourceTimeout(() => persistTasks.then(() => undefined), 5_000, () => undefined);
+      } else {
+        void persistTasks;
+      }
     }
     observability.recordLatency('catalog', durationMs, {
       slowThresholdMs: 6_000,

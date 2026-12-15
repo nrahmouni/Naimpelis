@@ -34,6 +34,15 @@ export interface RbtvRequestOptions {
   timeoutMs?: number;
 }
 
+export interface RbtvClusterNodeStatus {
+  url: string;
+  host: string;
+  ok: boolean;
+  status: number;
+  latencyMs: number;
+  error?: string;
+}
+
 async function fetchJson<T>(
   url: string,
   options: RbtvRequestOptions = {}
@@ -49,6 +58,7 @@ async function fetchJson<T>(
       method: options.method ?? 'GET',
       headers: {
         ...RBTV_CONFIG.headers,
+        'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
         ...options.headers,
       },
       body: options.body,
@@ -59,14 +69,15 @@ async function fetchJson<T>(
       throw new Error(`HTTP ${res.status} en ${url}`);
     }
     if (res.status === 204) {
-      throw new Error(`HTTP 204 sin contenido en ${url}`);
+      return {} as T;
     }
 
     const text = await res.text();
-    if (!text.trim() || (!text.trim().startsWith('{') && !text.trim().startsWith('['))) {
+    const trimmed = text.trim();
+    if (!trimmed || (!trimmed.startsWith('{') && !trimmed.startsWith('['))) {
       throw new Error(`Respuesta no JSON en ${url}`);
     }
-    return JSON.parse(text) as T;
+    return JSON.parse(trimmed) as T;
   } finally {
     clearTimeout(timeout);
   }
@@ -77,9 +88,10 @@ export async function fetchWithV1Fallback<T>(
   options?: RbtvRequestOptions
 ): Promise<T> {
   const cleanPath = relativePath.startsWith('/') ? relativePath : `/${relativePath}`;
+  const candidates = [RBTV_CONFIG.hosts.announces, ...RBTV_CONFIG.fallbackV1];
   let lastError: unknown;
 
-  for (const baseUrl of RBTV_CONFIG.fallbackV1) {
+  for (const baseUrl of candidates) {
     try {
       return await fetchJson<T>(`${baseUrl}${cleanPath}`, options);
     } catch (err) {
@@ -90,6 +102,46 @@ export async function fetchWithV1Fallback<T>(
   throw lastError instanceof Error
     ? lastError
     : new Error('Todos los nodos fallback v1 fallaron');
+}
+
+export async function probeRbtvV1Cluster(timeoutMs = 3200): Promise<RbtvClusterNodeStatus[]> {
+  const candidates = [RBTV_CONFIG.hosts.announces, ...RBTV_CONFIG.fallbackV1];
+  return Promise.all(
+    candidates.map(async (url): Promise<RbtvClusterNodeStatus> => {
+      const host = new URL(url).hostname;
+      const t0 = Date.now();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const res = await fetch(url, {
+          method: 'GET',
+          headers: {
+            ...RBTV_CONFIG.headers,
+            'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+          },
+          signal: controller.signal,
+        });
+        return {
+          url,
+          host,
+          ok: res.status >= 200 && res.status < 400,
+          status: res.status,
+          latencyMs: Date.now() - t0,
+        };
+      } catch (err) {
+        return {
+          url,
+          host,
+          ok: false,
+          status: 0,
+          latencyMs: Date.now() - t0,
+          error: err instanceof Error ? err.message : 'Timeout o error de red',
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
 }
 
 export const rbtvClient = {
@@ -114,4 +166,5 @@ export const rbtvClient = {
   },
 
   getV1Fallback: fetchWithV1Fallback,
+  probeV1Cluster: probeRbtvV1Cluster,
 };

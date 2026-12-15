@@ -27,7 +27,6 @@ import {
   StatusLabel,
   TelemetryTrendChart,
 } from './AdminChartsAndMetrics';
-import { AdminOllamaPanel } from './AdminOllamaPanel';
 import { AdminObservabilityAndDataPanel } from './AdminObservabilityAndDataPanel';
 import { AdminLiveMetricsPanel } from './AdminLiveMetricsPanel';
 import { AdminDokployLogsPanel } from './AdminDokployLogsPanel';
@@ -715,7 +714,7 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                     />
                   )}
 
-                  {/* Real-time Multi-Service Charts (CPU, RAM, PostgreSQL 18, Redis 8, Ollama, CinePro) */}
+                  {/* Real-time Multi-Service Charts (CPU, RAM, PostgreSQL 18, Redis 8, CinePro) */}
                   <AdminLiveMetricsPanel
                     adminToken={adminToken}
                     livePollingPaused={livePollingPaused}
@@ -1281,13 +1280,6 @@ export const AdminConsolePage: React.FC<AdminConsolePageProps> = ({
                       </div>
                     </div>
                   </div>
-
-                  <AdminOllamaPanel
-                    adminToken={adminToken}
-                    ollama={snapshot.ollama || snapshot.verticals.aiEngine.ollama}
-                    onActionFeedback={setActionFeedback}
-                    onRefreshOverview={() => void fetchOverviewOnce(adminToken)}
-                  />
                 </div>
               )}
 
