@@ -49,7 +49,7 @@ export function StudioOriginalProduction({title,narration,onNarration,language,d
     const ctrl=new AbortController();startRequest.current=ctrl;
     try{
       await removeUploads();
-      const references=[];
+      const references: {id:string;startSec:number}[]=[];
       for(const clip of clips){
         if(ctrl.signal.aborted)throw new Error('Cancelado');
         const data=await studioFetch<{id:string}>(clipEndpoint,{method:'POST',signal:ctrl.signal,headers:{'Content-Type':'video/mp4'},body:clip.file});
