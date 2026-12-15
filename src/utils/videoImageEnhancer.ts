@@ -3,7 +3,7 @@ import { pickLang } from './i18n';
 import { isGoogleTvEnvironment } from './tvSpatialNav';
 
 export type EnhancerCategory = 'cine' | 'tv' | 'futbol';
-export type EnhancerProfileId = 'auto' | 'cinema_hdr' | 'sports_hdr' | 'sd_rescue';
+export type EnhancerProfileId = 'auto' | 'cinema_hdr' | 'sports_hdr' | 'sd_rescue' | 'dehaze';
 export type ResolvedEnhancerProfileId = Exclude<EnhancerProfileId, 'auto'>;
 export type EnhancerIntensity = 'soft' | 'pro' | 'max';
 export type EnhancerEngineMode = 'webgl2' | 'svg_css' | 'off';
@@ -37,7 +37,7 @@ export interface EnhancerTuningParams {
   deblock: number;
   /** Selective chroma boost for muted tones (-0.2..0.7). */
   vibrance: number;
-  /** Linear contrast multiplier (0.85..1.35). */
+  /** Linear contrast multiplier (up to 1.95 in explicit dehaze mode). */
   contrast: number;
   /** Linear brightness multiplier (0.88..1.20). */
   brightness: number;
@@ -102,6 +102,18 @@ const PROFILE_BASE_CURVES: Record<ResolvedEnhancerProfileId, ProfileBaseCurve> =
     skinProtect: 0.68,
     turfPop: 0.78,
   },
+  dehaze: {
+    sharpen: 0.52,
+    hdrTone: 0.16,
+    shadowLift: 0,
+    deblock: 0.14,
+    vibrance: 0.06,
+    contrast: 1.65,
+    brightness: 0.94,
+    saturation: 1.12,
+    skinProtect: 0.9,
+    turfPop: 0.18,
+  },
   sd_rescue: {
     sharpen: 0.86,
     hdrTone: 0.44,
@@ -152,7 +164,7 @@ function sanitizeCategoryConfig(
   fallback: CategoryImageEnhancerConfig
 ): CategoryImageEnhancerConfig {
   if (!raw || typeof raw !== 'object') return { ...fallback };
-  const validProfiles: EnhancerProfileId[] = ['auto', 'cinema_hdr', 'sports_hdr', 'sd_rescue'];
+  const validProfiles: EnhancerProfileId[] = ['auto', 'cinema_hdr', 'sports_hdr', 'sd_rescue', 'dehaze'];
   const validIntensities: EnhancerIntensity[] = ['soft', 'pro', 'max'];
   return {
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : fallback.enabled,
@@ -356,15 +368,15 @@ export function resolveEffectiveEnhancerParams(input: {
 
   const sharpen = clamp(base.sharpen * mult + config.sharpnessOffset + autoSdBoost, 0, 1.35);
   const hdrTone = clamp(base.hdrTone * mult + config.hdrOffset, 0, 1.0);
-  const shadowLift = clamp(base.shadowLift * (0.7 + 0.3 * mult) + config.hdrOffset * 0.16, 0, 0.36);
+  const shadowLift = effectiveProfile === 'dehaze' ? 0 : clamp(base.shadowLift * (0.7 + 0.3 * mult) + config.hdrOffset * 0.16, 0, 0.36);
   const deblock = clamp(base.deblock * mult, 0, 0.72);
   const vibrance = clamp(base.vibrance * mult, 0, 0.65);
 
   const contrastDelta = (base.contrast - 1) * mult + config.hdrOffset * 0.22;
-  const contrast = clamp(1 + contrastDelta, 0.88, 1.34);
+  const contrast = clamp(1 + contrastDelta, 0.88, effectiveProfile === 'dehaze' ? 1.95 : 1.34);
 
   const brightnessDelta = (base.brightness - 1) * mult + config.hdrOffset * 0.04;
-  const brightness = clamp(1 + brightnessDelta, 0.92, 1.14);
+  const brightness = clamp(1 + brightnessDelta, effectiveProfile === 'dehaze' ? 0.88 : 0.92, 1.14);
 
   const saturationDelta = (base.saturation - 1) * (0.75 + 0.25 * mult);
   const saturation = clamp(1 + saturationDelta, 0.90, 1.36);
@@ -426,6 +438,8 @@ export function getEnhancerProfileLabel(profile: EnhancerProfileId, lang: AppLan
       return pickLang(lang, { es: 'HDR Cine', ca: 'HDR Cinema', en: 'Cinema HDR' });
     case 'sports_hdr':
       return pickLang(lang, { es: 'Fútbol HDR', ca: 'Futbol HDR', en: 'Sports HDR' });
+    case 'dehaze':
+      return pickLang(lang, { es: 'Antiniebla', ca: 'Antiboira', en: 'Dehaze' });
     case 'sd_rescue':
       return pickLang(lang, { es: 'Rescate SD', ca: 'Rescat SD', en: 'SD Rescue' });
   }
