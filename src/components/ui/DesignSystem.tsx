@@ -470,9 +470,9 @@ export const EmptyStateCard: React.FC<EmptyStateCardProps> = ({
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.25 }}
-      className="py-12 px-6 rounded-3xl bg-[#0D0D12] border border-white/[0.08] text-center max-w-md mx-auto my-4 flex flex-col items-center shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
+      className="rtv-obsidian-empty py-12 px-6 rounded-3xl bg-[#0D0D12] border border-white/[0.08] text-center max-w-md mx-auto my-4 flex flex-col items-center shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
     >
-      <div className="w-14 h-14 rounded-2xl bg-[#9146FF]/15 border border-[#9146FF]/35 flex items-center justify-center text-[#A78BFA] mb-3.5 shadow-inner">
+      <div className="rtv-obsidian-state-icon w-14 h-14 rounded-2xl bg-[#9146FF]/15 border border-[#9146FF]/35 flex items-center justify-center text-[#A78BFA] mb-3.5 shadow-inner">
         {icon}
       </div>
       <h4 className="font-display text-base font-bold text-white tracking-tight">{title}</h4>
