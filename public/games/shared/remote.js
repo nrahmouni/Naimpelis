@@ -19,7 +19,7 @@
   function panel(){
     if(game==='floodlight'){return document.querySelector('#screens .screen') || (!document.body.dataset.gameReady?document.body:null);}
     if(game==='glasswake'){return document.querySelector('.screen.is-open') || (!document.body.dataset.gameReady?document.body:null);}
-    if(game==='orbit'){
+    if(game==='orbit'||game==='orbit2'){
       var boot=document.getElementById('boot');if(visible(boot))return boot;
       var dialog=document.getElementById('dialog-layer');if(visible(dialog))return dialog;
       var hud=document.getElementById('game-hud');if(visible(hud))return null;

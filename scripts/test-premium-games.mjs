@@ -26,7 +26,7 @@ try{
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
   await page.goto(origin+'/host');
-  assert.equal(await page.locator('#catalog .tv-premium-game').count(),5);
+  assert.equal(await page.locator('#catalog .tv-premium-game').count(),6);
   async function key(code,down=true){
     await page.evaluate(({code,down})=>{const e=new Event(down?'keydown':'keyup',{bubbles:true,cancelable:true});Object.defineProperty(e,'keyCode',{value:code});document.dispatchEvent(e);},{code,down});
   }
@@ -74,5 +74,14 @@ try{
   await key(21);await key(21,false);await key(23);await key(23,false);await key(10009);
   await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
   console.log('PASS Glasswake: run start, remote and Back exit');
+  const orbit2=await launch('orbit2');
+  await orbit2.locator('#boot').waitFor({state:'hidden',timeout:90000});
+  await orbit2.locator('[data-action="play"]').waitFor({state:'visible',timeout:90000});
+  await orbit2.locator('[data-action="play"]').focus();await page.locator('#outside').focus();await key(23);
+  await orbit2.locator('#game-hud').waitFor({state:'visible',timeout:90000});
+  await orbit2.locator('#boot').waitFor({state:'hidden',timeout:90000});
+  await key(19);await key(19,false);await key(23);await key(23,false);await key(10009);
+  await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
+  console.log('PASS ORBIT 2: real level start and remote Back exit');
   assert.deepEqual(errors,[]);
 }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}

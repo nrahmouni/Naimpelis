@@ -732,6 +732,7 @@ export const LegacyGamesHubSection: React.FC<GamesHubSectionProps> = ({
 const PREMIUM_GAMES = [
   { id: 'riffan-racing', name: 'Velocity Rush', art: 'racing', genre: 'Carreras 3D', desc: '9 circuitos · 20 coches · Garaje y rivales IA' },
   { id: 'orbit', name: 'ORBIT', art: 'orbit', genre: 'Aventura · Puzles 3D', desc: '24 niveles · 4 mundos · Gravedad y exploración' },
+  { id: 'orbit2', name: 'ORBIT 2', art: 'orbit2', genre: 'Aventura · Puzles 3D', desc: '40 niveles · 4 mundos · Física Easy y Extreme' },
   { id: 'serpentine', name: 'Serpentine', art: 'serpentine', genre: 'Arcade 3D', desc: '3 dificultades · Reflejos · Récords personales' },
   { id: 'floodlight', name: 'Floodlight Derby', art: 'floodlight', genre: 'Fútbol 3D', desc: '16 clubes · Partidos completos · Copa eliminatoria' },
   { id: 'glasswake', name: 'Glasswake', art: 'glasswake', genre: 'Acción 3D', desc: 'Oleadas de enemigos · Mejoras · Récords' },
@@ -759,7 +760,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({ lang }) => {
     <p className="mt-2 mb-6 text-zinc-400">{copy('Elige tu próxima aventura.','Tria la teva pròxima aventura.','Choose your next adventure.')}</p>
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {PREMIUM_GAMES.map(game => <button key={game.id} type="button" onClick={()=>setPlaying(game)} className="overflow-hidden rounded-xl bg-[#171b20] text-left border border-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
-        <img src={base+'shared/'+game.art+(game.id==='floodlight'||game.id==='glasswake'?'.jpg':'.svg')} alt="" className="aspect-video w-full object-cover"/>
+        <img src={base+'shared/'+game.art+(game.id==='floodlight'||game.id==='glasswake'||game.id==='orbit2'?'.jpg':'.svg')} alt="" className="aspect-video w-full object-cover"/>
         <div className="p-4"><p className="text-xs font-bold tracking-widest text-lime-300">{game.genre}</p><h3 className="mt-2 text-2xl font-bold">{game.name}</h3><p className="mt-2 text-sm text-zinc-300">{game.desc}</p><span className="mt-4 inline-block text-sm font-bold">{copy('Jugar','Jugar','Play')} →</span></div>
       </button>)}
     </div>

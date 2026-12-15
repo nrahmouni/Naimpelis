@@ -1,0 +1,1 @@
+ORBIT 2 by jaydemks. https://github.com/jaydemks/orbit_game_2 tree 991c38ffb7ae8ed78833c7ea5f7b5ba5f2e9f1be. MIT license retained. Adapted for local RiffanTV build, independent local saves and TV remote. External rankings disabled; original procedural ambient music used instead of MP3s whose redistribution rights are not specified.
