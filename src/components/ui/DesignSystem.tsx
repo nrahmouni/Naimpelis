@@ -369,7 +369,7 @@ export function SegmentedControl<T extends string>({
             {isActive && (
               <motion.span
                 layoutId={reduceMotion ? undefined : pillId}
-                transition={{ duration: reduceMotion ? 0 : 0.16, ease: 'easeOut' }}
+                transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 36, mass: 0.8 }}
                 className="absolute inset-0 rounded-lg bg-white pointer-events-none"
                 aria-hidden="true"
               />

@@ -141,8 +141,22 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
     activeWorld === 'juegos' ||
     activeWorld === 'youtube';
 
+  const header = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const node = header.current;
+    const scroller = node?.parentElement?.querySelector<HTMLElement>('[data-workspace-scroll]');
+    if (!node || !scroller) return;
+    const update = () => {
+      if (scroller.scrollTop > 80) node.toggleAttribute('data-compact', true);
+      else if (scroller.scrollTop < 24) node.toggleAttribute('data-compact', false);
+    };
+    update();
+    scroller.addEventListener('scroll', update, { passive: true });
+    return () => scroller.removeEventListener('scroll', update);
+  }, []);
+
   return (
-    <header
+    <header ref={header}
       data-testid="app-main-header"
       className={`rtv-premium-header relative shrink-0 z-40 h-[50px] md:h-14 bg-[var(--bg-obsidian)] border-b border-[var(--border-subtle)] ${
         hiddenOnMobile ? 'hidden md:block' : ''

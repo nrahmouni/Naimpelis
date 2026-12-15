@@ -495,6 +495,7 @@ export function App() {
             )}
             <div
               ref={mainScrollRef}
+              data-workspace-scroll=""
               onScroll={miniDrag.handleCatalogOrWorkspaceScroll}
               className={
                 isPlayerFullscreenStage

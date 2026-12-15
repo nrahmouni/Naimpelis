@@ -1,4 +1,4 @@
-import { SheetGrip } from '../design-system/SheetGrip';
+import { dismissDetails, SheetGrip } from '../design-system/SheetGrip';
 import { warmCatalog } from '../utils/warmCatalog';
 import { getTheatricalReleaseState } from '../utils/theatricalRelease';
 import { movieRequest } from '../utils/movieRequest';
@@ -154,20 +154,21 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     };
   }, []);
 
+  const closeDetails = useCallback(() => dismissDetails(dialogRef.current, onClose), [onClose]);
   const handleEscapeTarget = useCallback(() => {
     if (playTrailer) {
       setPlayTrailer(false);
     } else {
-      onClose();
+      closeDetails();
     }
-  }, [playTrailer, onClose]);
+  }, [playTrailer, closeDetails]);
 
   useFocusTrap(Boolean(item), handleEscapeTarget, dialogRef);
   useSuppressFloatingBubble(Boolean(item));
   useBackInterceptor(Boolean(item && playTrailer), 'media-details-trailer', () => setPlayTrailer(false), {
     priority: 17,
   });
-  useBackInterceptor(Boolean(item), 'media-details-modal', onClose, {
+  useBackInterceptor(Boolean(item), 'media-details-modal', closeDetails, {
     priority: 15,
     lockScroll: true,
   });
@@ -515,7 +516,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       aria-modal="true"
       data-tv-modal="true"
       aria-label={title}
-      onClick={onClose}
+      onClick={closeDetails}
       className="fixed inset-0 z-[65] bg-black/85 sm:backdrop-blur-sm flex items-end sm:items-center justify-center sm:p-4"
     >
       <div
@@ -543,7 +544,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
           onToggleTrailerMute={handleToggleTrailerMute}
           setPlayTrailer={setPlayTrailer}
           setTrailerMuted={setTrailerMuted}
-          onClose={onClose}
+          onClose={closeDetails}
         />
 
         {/* Scrollable Details Body */}

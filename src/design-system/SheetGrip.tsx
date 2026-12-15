@@ -1,10 +1,32 @@
 import React, { useLayoutEffect, useRef } from 'react';
 
-let origin: { x: number; y: number; time: number } | undefined;
+let origin: { art: Element; time: number } | undefined;
+const targets = new WeakMap<HTMLElement, Element>();
 
 export function rememberPoster(element: HTMLElement) {
-  const box = (element.querySelector('.rtv-poster-art') || element).getBoundingClientRect();
-  origin = { x: box.left + box.width / 2, y: box.top + box.height / 2, time: performance.now() };
+  origin = { art: element.querySelector('.rtv-poster-art') || element, time: performance.now() };
+}
+
+function posterTransform(panel: HTMLElement) {
+  const box = targets.get(panel)?.getBoundingClientRect();
+  if (!box || !box.width || box.bottom <= 0 || box.top >= window.innerHeight ||
+      box.right <= 0 || box.left >= window.innerWidth) return 'translateY(22px) scale(.97)';
+  const rect = panel.getBoundingClientRect();
+  const x = box.left + box.width / 2 - rect.left - rect.width / 2;
+  const y = box.top + box.height / 2 - rect.top - rect.height / 2;
+  const scale = Math.min(.85, box.width / rect.width, box.height / rect.height);
+  return `translate(${x}px,${y}px) scale(${scale})`;
+}
+
+export function dismissDetails(panel: HTMLElement | null, close: () => void) {
+  if (!panel?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return close();
+  if (panel.dataset.closing) return;
+  panel.dataset.closing = 'true';
+  const exit = panel.animate([{ transform: 'none', opacity: 1 }, { transform: posterTransform(panel), opacity: 0 }],
+    { duration: 185, easing: 'cubic-bezier(.4,0,.7,.5)', fill: 'forwards' });
+  exit.onfinish = () => {
+    if (panel.isConnected) close();
+  };
 }
 
 // The grip alone owns the gesture. Lists, video controls and close buttons
@@ -15,15 +37,12 @@ export function SheetGrip({ dismiss, fromPoster = false }: { dismiss: () => void
   useLayoutEffect(() => {
     const panel = grip.current?.parentElement;
     const point = origin;
-    origin = undefined;
+    if (fromPoster) origin = undefined;
     if (!panel?.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
-    if (!fromPoster) return;
-    const rect = panel.getBoundingClientRect();
-    const start = point && performance.now() - point.time < 1000
-      ? 'translate(' + (point.x - rect.x - rect.width / 2) + 'px,' + (point.y - rect.y - rect.height / 2) + 'px) scale(.38)'
-      : 'translateY(20px) scale(.98)';
+    if (fromPoster && point && performance.now() - point.time < 1200) targets.set(panel, point.art);
+    const start = fromPoster ? posterTransform(panel) : 'translateY(28px)';
     const animation = panel.animate([{ transform: start, opacity: .15 }, { transform: 'none', opacity: 1 }],
-      { duration: 255, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      { duration: fromPoster ? 315 : 225, easing: 'cubic-bezier(.2,.8,.2,1)' });
     return () => animation.cancel();
   }, [fromPoster]);
 
@@ -33,7 +52,17 @@ export function SheetGrip({ dismiss, fromPoster = false }: { dismiss: () => void
     drag.current = null;
     const panel = event.currentTarget.parentElement!;
     panel.style.removeProperty('translate');
-    if (event.type === 'pointerup' && distance >= 76) dismiss();
+    const closing = event.type === 'pointerup' && distance >= 76;
+    if (!panel.animate || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      if (closing) dismiss();
+      return;
+    }
+    const offset = Math.max(0, Math.min(140, distance * .75));
+    const settle = panel.animate([
+      { translate: '0 ' + offset + 'px', opacity: 1 },
+      { translate: closing ? '0 100%' : '0 0', opacity: closing ? 0 : 1 },
+    ], { duration: closing ? 180 : 240, easing: 'cubic-bezier(.2,.8,.25,1)' });
+    if (closing) settle.onfinish = () => { if (panel.isConnected) dismiss(); };
   }
 
   return <div ref={grip} aria-hidden="true" className="rtv-sheet-grip"
