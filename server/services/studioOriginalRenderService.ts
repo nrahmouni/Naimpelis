@@ -9,6 +9,8 @@ import {originalDimensions,originalVoice,ORIGINAL_THEMES,type OriginalRenderInpu
 import {buildAssSubtitleDocument,chunkWordsForDynamicCaptions,estimateWordTimestampsProportional,synthesizeNarrationWithTimestamps,verifyRenderedMp4Integrity} from './cineStudioEngine.ts';
 import {FFPROBE_BIN,escapeFfmpegFilterPath,runFfmpegClipRender} from './clipFfmpegRenderer.ts';
 import {planOriginalVisuals} from '../../shared/studioOriginalVisuals.ts';
+import {scoreVisualFrames,chooseVisualWindow,SAMPLE_WIDTH,SAMPLE_HEIGHT,SAMPLE_FPS} from '../../shared/studioVisualRanking.ts';
+import {FFMPEG_BIN} from '../routes/proxies/proxyUtils.ts';
 
 // Inspect JPEG frame headers before passing uploaded bytes to a media decoder.
 export function boundedOriginalJpeg(buffer:Buffer):boolean{
@@ -39,6 +41,14 @@ async function inspectOriginalClip(file:string,signal:AbortSignal){
   const data=JSON.parse(stdout);const video=data.streams?.[0],duration=Number(data.format?.duration);
   if(!video||video.codec_name!=='h264'||!Number.isFinite(duration)||duration<1||duration>30.1||!Number.isInteger(video.width)||!Number.isInteger(video.height)||video.width<32||video.height<32||video.width>1920||video.height>1920||video.width*video.height>2073600)throw new Error('Clip no válido. Usa MP4 H.264 de 1 a 30 segundos y hasta Full HD.');
   return duration;
+}
+async function suggestClipStart(file:string,duration:number,seconds:number,signal:AbortSignal){
+  if(duration<=seconds+0.4)return 0;
+  try{
+    const {stdout}=await exec(FFMPEG_BIN,['-v','error','-nostdin',...localMp4Args,'-max_pixels','2073600','-threads','1','-i',file,'-map','0:v:0','-an','-sn','-dn','-filter_threads','1','-vf','fps='+SAMPLE_FPS+',scale='+SAMPLE_WIDTH+':'+SAMPLE_HEIGHT+',format=gray','-t','30','-frames:v','90','-f','rawvideo','-pix_fmt','gray','pipe:1'],{encoding:'buffer',timeout:12000,maxBuffer:600000,signal});
+    const result=chooseVisualWindow(scoreVisualFrames(stdout),duration,seconds);
+    return result?.startSec??0;
+  }catch(e){if(signal.aborted)throw e;return null;}
 }
 type Job={owner:string;public:OriginalRenderStatus;controller:AbortController;dir:string;updated:number};
 const jobs=new Map<string,Job>();
@@ -127,6 +137,17 @@ async function execute(job:Job,input:OriginalRenderInput){
     const encoding=['-t',String(duration),'-c:v','libx264','-preset','veryfast','-crf','23','-threads','2','-pix_fmt','yuv420p','-af','apad,alimiter=limit=0.95','-c:a','aac','-b:a','128k','-movflags','+faststart',output];
     if(files.length){
       const beats=planOriginalVisuals(files.length,duration,words.filter(w=>/[.!?;:]$/.test(w.text)).map(w=>w.endSec));
+      if(input.autoSelect){
+        update(job,{progress:40,message:'Analizando movimiento, luz y detalle de los clips'});
+        for(const beat of beats){
+          const file=files[beat.imageIndex];
+          if(file.kind!=='clip'||!file.durationSec)continue;
+          if(signal.aborted)throw new Error('Cancelado');
+          const start=await suggestClipStart(file.path,file.durationSec,beat.end-beat.start,signal);
+          if(start!==null)file.startSec=start;
+        }
+        update(job,{progress:40,message:'Renderizando los fragmentos seleccionados'});
+      }
       const inputs=beats.flatMap(b=>{const file=files[b.imageIndex];return file.kind==='clip'?[...localMp4Args,'-max_pixels','2073600','-ss',String(file.startSec||0),'-i',file.path]:['-i',file.path];});
       const segments=beats.map((b,i)=>{
         const frames=Math.max(1,Math.ceil(b.end*30)-Math.ceil(b.start*30));
