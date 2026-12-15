@@ -31,7 +31,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   const [happy,setHappy]=useState(false);
   const [avatarReady,setAvatarReady]=useState(false);
   const [walking,setWalking]=useState(false),[direction,setDirection]=useState(1),[walkDuration,setWalkDuration]=useState(1800);
-  const [broom,setBroom]=useState(false),[away,setAway]=useState(false),[mess,setMess]=useState<Mess[]>([]),[sweep,setSweep]=useState<Position|null>(null);
+  const [broom,setBroom]=useState(false),[away,setAway]=useState(false),[fleeing,setFleeing]=useState(false),[mess,setMess]=useState<Mess[]>([]),[sweep,setSweep]=useState<Position|null>(null);
   const walkingRef=useRef(false),awayRef=useRef(false),broomRef=useRef(false),mascot=useRef<HTMLDivElement>(null);
   const [duel,setDuel]=useState(false),[armed,setArmed]=useState(false),[dead,setDead]=useState(false),[speaking,setSpeaking]=useState(false);
   const voiceUnlocked=useRef(false),utterance=useRef<SpeechSynthesisUtterance|null>(null);
@@ -46,7 +46,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   const lastMovie=useRef('');
   const drag=useRef<{id:number;x:number;y:number;origin:Position;moved:boolean}|null>(null);
   const dragged=useRef(false);
-  const timers=useRef<{bubble?:number;effect?:number;happy?:number;respawn?:number;walk?:number;broom?:number;sweep?:number}>({});
+  const timers=useRef<{bubble?:number;effect?:number;happy?:number;respawn?:number;walk?:number;broom?:number;sweep?:number;flee?:number}>({});
   const sequence=useRef(0);
   const setPreference=(p:typeof prefs)=>{setPrefs(p);try{localStorage.setItem(PREF,JSON.stringify(p));}catch{}};
   const stopVoice=()=>{if(utterance.current&&'speechSynthesis' in window){utterance.current.onend=null;utterance.current.onerror=null;window.speechSynthesis.cancel();utterance.current=null;}setSpeaking(false);};
@@ -76,7 +76,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   const startDuel=()=>{setChatOpen(false);clearRoutine();stopVoice();setArmed(false);broomRef.current=false;setBroom(false);setDuel(true);};
   const dropMess=(p:Position)=>{setMess(old=>[...old.slice(-11),{id:++sequence.current,x:Math.max(14,Math.min(window.innerWidth-14,p.x+38)),y:Math.max(78,Math.min(window.innerHeight-88,p.y+87)),angle:Math.random()*30-15}]);};
   const sweepAt=(p:Position)=>{setSweep(p);window.clearTimeout(timers.current.sweep);timers.current.sweep=window.setTimeout(()=>setSweep(null),480);triggerHaptic('light');};
-  const chaseAway=()=>{if(awayRef.current||!broomRef.current)return;const rect=mascot.current?.getBoundingClientRect();sweepAt({x:(rect?.left??posRef.current.x)+44,y:(rect?.top??posRef.current.y)+48});clearRoutine();stopVoice();broomRef.current=false;setBroom(false);awayRef.current=true;setAway(true);say(t('¡Eh, la escoba no! Ya volveré.','Ei, l’escombra no! Tornaré.','Not the broom! I will be back.'));window.clearTimeout(timers.current.broom);timers.current.broom=window.setTimeout(()=>{if(!awayRef.current)return;awayRef.current=false;setAway(false);setPos(initialPosition());speak({text:t('¿Me echabas de menos? He vuelto.','Em trobaves a faltar? He tornat.','Miss me? I am back.')});},25000+Math.random()*20000);};
+  const chaseAway=()=>{if(awayRef.current||!broomRef.current)return;const rect=mascot.current?.getBoundingClientRect();sweepAt({x:(rect?.left??posRef.current.x)+44,y:(rect?.top??posRef.current.y)+48});clearRoutine();stopVoice();broomRef.current=false;setBroom(false);awayRef.current=true;setFleeing(true);window.clearTimeout(timers.current.flee);timers.current.flee=window.setTimeout(()=>{setFleeing(false);setAway(true);setAvatarReady(false);},420);say(t('¡Eh, la escoba no! Ya volveré.','Ei, l’escombra no! Tornaré.','Not the broom! I will be back.'));window.clearTimeout(timers.current.broom);timers.current.broom=window.setTimeout(()=>{if(!awayRef.current)return;awayRef.current=false;setAway(false);setPos(initialPosition());speak({text:t('¿Me echabas de menos? He vuelto.','Em trobaves a faltar? He tornat.','Miss me? I am back.')});},25000+Math.random()*20000);};
 
   const doRoutine=(chosen?:Routine)=>{
     const choices:Routine[]=['eat','sleep','bathroom','date','dance'];
@@ -150,10 +150,11 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   },[matches,prefs.hidden,prefs.quiet,world,menu,duel,chatOpen,keyboardOpen]);
   useEffect(()=>{const resize=()=>setPos(p=>clamp(p));window.addEventListener('resize',resize);return ()=>window.removeEventListener('resize',resize);},[]);
   useEffect(()=>{
-    const unlock=()=>{voiceUnlocked.current=true;};const visibility=()=>{if(document.hidden)stopVoice();};
+    const unlock=()=>{voiceUnlocked.current=true;};const visibility=()=>{if(document.hidden){stopVoice();haltWalk();}};
     window.addEventListener('pointerdown',unlock,{once:true});window.addEventListener('keydown',unlock,{once:true});document.addEventListener('visibilitychange',visibility);
     return()=>{window.removeEventListener('pointerdown',unlock);window.removeEventListener('keydown',unlock);document.removeEventListener('visibilitychange',visibility);Object.values(timers.current).forEach(id=>window.clearTimeout(id));window.clearTimeout(routineTimer.current);if(utterance.current&&'speechSynthesis' in window){utterance.current.onend=null;utterance.current.onerror=null;window.speechSynthesis.cancel();}};
   },[]);
+  useEffect(()=>{if(chatOpen||keyboardOpen||duel)haltWalk();},[chatOpen,keyboardOpen,duel]);
   useEffect(()=>{if(!prefs.voice||prefs.quiet||prefs.hidden||duel)stopVoice();},[prefs.voice,prefs.quiet,prefs.hidden,duel]);
   useEffect(()=>{if(prefs.quiet||prefs.hidden){haltWalk();setMess([]);broomRef.current=false;setBroom(false);setBubble(null);setEffect(null);setMenu(false);window.clearTimeout(routineTimer.current);routineRef.current=null;setRoutine(null);}},[prefs.quiet,prefs.hidden]);
   const pet=()=>{setHappy(true);speak({text:t('¡Ey! Así sí, humano.','Ei! Així sí, humà.','Hey! That is more like it, human.')});triggerHaptic('light');window.clearTimeout(timers.current.happy);timers.current.happy=window.setTimeout(()=>setHappy(false),1000);};
@@ -173,12 +174,12 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
         {effect.kind==='lightning'?<><polyline points={[effect.from.x+','+effect.from.y,((effect.from.x+effect.to.x)/2-12)+','+((effect.from.y+effect.to.y)/2+18),((effect.from.x+effect.to.x)/2+15)+','+((effect.from.y+effect.to.y)/2-13),effect.to.x+','+effect.to.y].join(' ')} className="riffi-bolt-glow"/><polyline points={[effect.from.x+','+effect.from.y,((effect.from.x+effect.to.x)/2-12)+','+((effect.from.y+effect.to.y)/2+18),((effect.from.x+effect.to.x)/2+15)+','+((effect.from.y+effect.to.y)/2-13),effect.to.x+','+effect.to.y].join(' ')} className="riffi-bolt-core"/></>:<path d={'M '+effect.from.x+' '+effect.from.y+' Q '+((effect.from.x+effect.to.x)/2)+' '+(Math.min(effect.from.y,effect.to.y)-45)+' '+effect.to.x+' '+effect.to.y} className={effect.kind==='fire'?'riffi-fire-stream':'riffi-fluid-stream'}/>}
         <g transform={'translate('+effect.to.x+' '+effect.to.y+')'}>{effect.kind==='spit'||effect.kind==='vomit'?<g className="riffi-splat"><path d="M -40 -8 Q -28 -22 -12 -15 Q -14 -40 3 -32 L 13 -15 Q 45 -33 42 -8 L 25 2 Q 49 15 24 22 L 9 14 Q 7 42 -9 34 L -15 12 Q -46 30 -38 8 Z"/>{Array.from({length:7},(_,i)=><ellipse key={i} cx={Math.cos(i*2.4)*54} cy={Math.sin(i*2.4)*38} rx={4+i%3} ry={3+i%2}/>)}</g>:<circle r="26" className="riffi-prank-ring"/>}{Array.from({length:10},(_,i)=><path key={i} d="M 0 0 L 12 -22 L 5 -33 L -4 -16 Z" transform={'rotate('+(i*36)+')'} className="riffi-prank-spark"/>)}</g>
       </svg>}
-      {!away&&<div ref={mascot} className={'riffi-companion '+(happy?'is-happy':'')+(routine?' riffi-routine-'+routine:'')+(dead?' riffi-defeated':'')+(armed?' riffi-armed':'')+(walking?' riffi-walking':'')+(broom?' riffi-broom-target':'')} style={{left:pos.x,top:pos.y,'--riffi-walk-ms':walkDuration+'ms','--riffi-facing':direction} as React.CSSProperties} data-dragging={!!drag.current}>
+      {!away&&<div ref={mascot} className={'riffi-companion '+(happy?'is-happy':'')+(routine?' riffi-routine-'+routine:'')+(dead?' riffi-defeated':'')+(armed?' riffi-armed':'')+(walking?' riffi-walking':'')+(broom?' riffi-broom-target':'')+(fleeing?' riffi-fleeing':'')} style={{left:pos.x,top:pos.y,'--riffi-walk-ms':walkDuration+'ms','--riffi-facing':direction} as React.CSSProperties} data-dragging={!!drag.current}>
         <button type="button" className="riffi-avatar" aria-label={t('Riffi, abrir opciones o arrastrar','Riffi, obrir opcions o arrossegar','Riffi, open options or drag')} aria-expanded={menu}
           onPointerDown={e=>{haltWalk();drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,origin:posRef.current,moved:false};dragged.current=false;e.currentTarget.setPointerCapture?.(e.pointerId);}}
           onPointerMove={e=>{const d=drag.current;if(!d||d.id!==e.pointerId)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(Math.abs(dx)+Math.abs(dy)>7){d.moved=true;dragged.current=true;setPos(clamp({x:d.origin.x+dx,y:d.origin.y+dy}));}}}
           onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
-          onClick={()=>{if(dragged.current){dragged.current=false;return;}if(broomRef.current){chaseAway();return;}if(armed){strike();return;}if(dead)return;if(chatOpen){setChatOpen(false);stopVoice();return;}setMenu(v=>!v);setBubble(null);}}>
+          onClick={()=>{if(dragged.current){dragged.current=false;return;}if(awayRef.current)return;if(broomRef.current){chaseAway();return;}if(armed){strike();return;}if(dead)return;if(chatOpen){setChatOpen(false);stopVoice();return;}setMenu(v=>!v);setBubble(null);}}>
           <span className="riffi-rat-fallback" style={{visibility:avatarReady?'hidden':'visible'}} aria-hidden="true">
             <svg viewBox="0 0 120 130" width="100%" height="100%">
               <defs><radialGradient id="riffi-rat-fur"><stop stopColor="#837883"/><stop offset="1" stopColor="#37313f"/></radialGradient><linearGradient id="riffi-rat-wrap" x2=".8" y2="1"><stop stopColor="#f3ede1"/><stop offset="1" stopColor="#b5a99b"/></linearGradient></defs>
@@ -195,7 +196,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
               <path d="M48 77 Q60 91 73 77" stroke="#d4ae63" strokeWidth="3" fill="none"/><rect x="57" y="84" width="6" height="8" rx="1" fill="#d4ae63"/>
               <g transform="translate(73 94) rotate(6)"><rect width="25" height="17" fill="#bd1e2d"/><path d="M12.5 1 L23 8.5 L12.5 16 L2 8.5 Z" fill="#fff9ec"/><circle cx="10" cy="8" r="4" fill="#17784b"/><circle cx="11.5" cy="7" r="3.3" fill="#fff9ec"/><path d="M16 5 L17 7 L19 7 L18 9 L19 11 L17 11 L16 13 L15 11 L13 11 L14 9 L13 7 L15 7 Z" fill="#17784b"/></g>
             </svg></span>
-          <RiffiAvatar3D mood={dead?'dead':walking?'walk':routine||'idle'} happy={happy} talking={speaking} facing={direction} onReady={setAvatarReady}/>
+          <RiffiAvatar3D mood={dead?'dead':walking||fleeing?'walk':routine||'idle'} happy={happy} talking={speaking} facing={direction} onReady={setAvatarReady}/>
           <span className="riffi-avatar-name">RIFFI</span>
         </button>
         {routine&&<div className={'riffi-routine-scene riffi-scene-'+routine} aria-hidden="true">{routine==='eat'?<><span className="riffi-snack">🍿</span><i className="riffi-crumb">✦</i></>:routine==='sleep'?<><span className="riffi-pillow"/><span className="riffi-zzz">Z z z</span></>:routine==='bathroom'?<div className="riffi-bathroom"><span>WC</span><i/><small>🚽</small></div>:routine==='date'?<><div className="riffi-date-set"><div className="riffi-bed"><div className="riffi-bed-headboard"/><div className="riffi-bed-pillow"/><div className="riffi-bed-pillow second"/><div className="riffi-bed-pair"><span className="riffi-bed-face"><i/><i/></span><span className="riffi-bed-face riffina-face"><i/><i/></span></div><div className="riffi-bed-duvet"/><div className="riffi-bed-curtain"/></div><span className="riffi-date-hearts">♥ ♡ ♥</span><span className="riffi-date-caption">{t('No molestar','No molesteu','Do not disturb')}</span></div></>:<span className="riffi-dance-notes">♪ ♫</span>}</div>}
