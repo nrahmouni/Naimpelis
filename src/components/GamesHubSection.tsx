@@ -732,7 +732,7 @@ export const LegacyGamesHubSection: React.FC<GamesHubSectionProps> = ({
 
 /** Premium games destination. Old room implementations remain for compatibility. */
 const PREMIUM_GAMES = [
-  { id: 'snakeclassic', name: 'Snake Party', art: 'snakeclassic', genre: 'Arcade clásico 2D', desc: '6 mundos · Frutas · Música · Bombas' },
+  { id: 'snakeclassic', name: 'Snake Party', art: 'snakeclassic', genre: 'Arcade clásico 2D', desc: '6 mundos · Niveles · Frutas y obstáculos' },
   { id: 'soccerfive', name: 'Soccer 5-a-side', art: 'soccerfive', genre: 'Fútbol 5 contra 5', desc: 'Partidos rápidos · Torneos · Entrenamiento' },
   { id: 'padishooter', name: 'PaDi Shooter 89', art: 'padishooter', genre: 'Penaltis retro 2D', desc: '5 lanzamientos · Portero · 1 o 2 jugadores' },
   { id: 'pitchduel', name: 'Pitch Duel', art: 'pitchduel', genre: 'Fútbol arcade 2D', desc: 'Duelos 1 contra 1 · Superpoderes · Penaltis' },

@@ -132,7 +132,8 @@ try{
   await key(22);await key(22,false);
   await classic.locator('[data-skin="'+((Number(before)+1)%6)+'"][aria-pressed="true"]').waitFor({state:'visible'});
   assert.ok((await classic.locator('#world-name').textContent()).length>0);
-  assert.ok(await classic.locator('#board').evaluate(c=>c.width>c.height&&c.width>=1000));
+  assert.ok(await classic.locator('#board').evaluate(c=>c.width>c.height&&c.height===11*48));
+  const grid=await classic.locator('body').getAttribute('data-board-cols');assert.ok(Number(grid)<=27);
   await key(23);await key(23,false);
   await classic.locator('#start-overlay').waitFor({state:'hidden'});
   await key(19);await key(19,false);await key(21);await key(21,false);
