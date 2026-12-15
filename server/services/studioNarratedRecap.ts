@@ -49,3 +49,12 @@ export function compactRecapWindows(windows:CineStudioSceneCandidate[][],quality
 export function recapOutputBudget(scenes:number,wordsPerScene:number){
  return Math.max(256,Math.min(1200,Math.ceil(scenes*(wordsPerScene*3+100)+40)));
 }
+
+/** Preserve the verified shot and its original audio when narration is unavailable.
+ * This is an editable draft, never a fabricated AI narration. */
+export function buildVerifiedAudioDraft(candidate:CineStudioSceneCandidate,partIndex:number,slotIndex:number,language:string):RecapAct{
+ const seconds=Math.max(0,Math.floor(candidate.startSec));
+ const time=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+ const english=language==='English';
+ return {partIndex,selectedCandidateId:candidate.id,actTitle:english?'Shot '+(slotIndex+1):'Toma '+(slotIndex+1),narrationText:'',subtitleText:'',sceneSummary:english?'Verified shot at '+time+' · original audio; narration pending.':'Toma verificada en '+time+' · audio original; narración pendiente.',keepOriginalDialogue:true};
+}
