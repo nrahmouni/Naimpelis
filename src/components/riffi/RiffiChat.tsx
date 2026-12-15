@@ -1,21 +1,30 @@
 import React,{useEffect,useRef,useState} from 'react';
-import {Send,X,MessageCircle,Trash2,Play,LoaderCircle} from 'lucide-react';
+import {Send,X,MessageCircle,Trash2,Play,LoaderCircle,Mic,MicOff} from 'lucide-react';
 import type {AppLanguage,CatalogMovie,LiveScoreMatch} from '../../types';
 import {pickLang} from '../../utils/i18n';
 import {studioFetch} from '../../utils/studioApi';
+import {resolveSpeechLocale} from '../voice/voiceAudioHelpers';
+import type {LifeState} from './riffiLife';
 import {useBackInterceptor} from '../../lib/backInterceptor';
 
 type Message={role:'user'|'assistant';text:string;movie?:CatalogMovie;local?:boolean};
-type Props={open:boolean;lang:AppLanguage;movies:CatalogMovie[];matches:LiveScoreMatch[];onClose:()=>void;onVoice:(text:string)=>void;onMovie:(movie:CatalogMovie)=>void};
-export function RiffiChat({open,lang,movies,matches,onClose,onVoice,onMovie}:Props){
+type Recognition={lang:string;continuous:boolean;interimResults:boolean;onresult:((event:{results:ArrayLike<ArrayLike<{transcript:string}>>})=>void)|null;onerror:(()=>void)|null;onend:(()=>void)|null;start:()=>void;abort:()=>void};
+type SpeechWindow=Window & {SpeechRecognition?:new()=>Recognition;webkitSpeechRecognition?:new()=>Recognition};
+type Props={life?:LifeState;open:boolean;lang:AppLanguage;movies:CatalogMovie[];matches:LiveScoreMatch[];onClose:()=>void;onVoice:(text:string)=>void;onMovie:(movie:CatalogMovie)=>void};
+export function RiffiChat({life,open,lang,movies,matches,onClose,onVoice,onMovie}:Props){
   const t=(es:string,ca:string,en:string)=>pickLang(lang,{es,ca,en});
+  const [listening,setListening]=useState(false),[micError,setMicError]=useState(false);
+  const recognition=useRef<Recognition|null>(null);
+  const supported=typeof window!=='undefined'&&Boolean((window as SpeechWindow).SpeechRecognition||(window as SpeechWindow).webkitSpeechRecognition);
+  const stopMic=()=>{const r=recognition.current;recognition.current=null;if(r){r.onend=null;r.onerror=null;r.onresult=null;try{r.abort();}catch{}}setListening(false);};
+  const startMic=()=>{if(recognition.current){stopMic();return;}const Ctor=(window as SpeechWindow).SpeechRecognition||(window as SpeechWindow).webkitSpeechRecognition;if(!Ctor)return;setMicError(false);try{const r=new Ctor();recognition.current=r;r.lang=resolveSpeechLocale(lang);r.continuous=false;r.interimResults=false;r.onresult=e=>{if(recognition.current!==r)return;setDraft(Array.from(e.results).map(x=>x[0]?.transcript||'').join(' ').slice(0,500));};r.onerror=()=>{setMicError(true);stopMic();};r.onend=()=>{if(recognition.current===r){recognition.current=null;setListening(false);}};r.start();setListening(true);}catch{setMicError(true);stopMic();}};
   const [viewport,setViewport]=useState({height:0,bottom:0});
   const [messages,setMessages]=useState<Message[]>([]),[draft,setDraft]=useState(''),[pending,setPending]=useState(false);
   const request=useRef<AbortController|null>(null),busy=useRef(false),list=useRef<HTMLDivElement>(null),input=useRef<HTMLInputElement>(null);
   const callbacks=useRef({onVoice,onClose});callbacks.current={onVoice,onClose};
   useBackInterceptor(open,'riffi-chat',()=>callbacks.current.onClose(),{priority:75});
   useEffect(()=>{
-    if(!open){request.current?.abort();request.current=null;busy.current=false;setPending(false);return;}
+    if(!open){stopMic();request.current?.abort();request.current=null;busy.current=false;setPending(false);return;}
     const vv=window.visualViewport;
     const update=()=>setViewport({height:vv?.height||window.innerHeight,bottom:Math.max(0,window.innerHeight-(vv?.height||window.innerHeight)-(vv?.offsetTop||0))});
     update();vv?.addEventListener('resize',update);vv?.addEventListener('scroll',update);window.addEventListener('resize',update);
@@ -23,7 +32,7 @@ export function RiffiChat({open,lang,movies,matches,onClose,onVoice,onMovie}:Pro
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();callbacks.current.onClose();}};
     document.addEventListener('keydown',key);return()=>{document.removeEventListener('keydown',key);vv?.removeEventListener('resize',update);vv?.removeEventListener('scroll',update);window.removeEventListener('resize',update);};
   },[open]);
-  useEffect(()=>()=>request.current?.abort(),[]);
+  useEffect(()=>()=>{request.current?.abort();const r=recognition.current;if(r){r.onresult=null;r.onend=null;r.onerror=null;try{r.abort();}catch{}}},[]);
   useEffect(()=>{if(open&&list.current)list.current.scrollTop=list.current.scrollHeight;},[messages,pending,open]);
   const localReply=(question:string):Message=>{
     const q=question.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -57,7 +66,7 @@ export function RiffiChat({open,lang,movies,matches,onClose,onVoice,onMovie}:Pro
       const data=await studioFetch<{reply?:string;engineMode?:string}>('/api/ai/chat',{method:'POST',signal:ctrl.signal,body:JSON.stringify({
         persona:'riffi',lang,model:'gemini-3.1-flash-lite',grounding:'none',
         messages:history.slice(-12).map(m=>({role:m.role,text:m.text})),
-        riffiContext:JSON.stringify({movies:movies.filter(m=>m.mediaType!=='tv').slice(0,24).map(m=>({title:m.title,year:m.year,genres:m.genres})),live:matches.filter(m=>m.isLive).slice(0,6).map(m=>({home:m.homeTeam,away:m.awayTeam,score:m.homeScore+'–'+m.awayScore}))})
+        riffiContext:JSON.stringify({pet:life?{hunger:life.hunger,energy:life.energy,affection:life.affection,anger:life.anger,care:life.care,chases:life.chases,lastEvent:life.lastEvent}:undefined,movies:movies.filter(m=>m.mediaType!=='tv').slice(0,24).map(m=>({title:m.title,year:m.year,genres:m.genres})),live:matches.filter(m=>m.isLive).slice(0,6).map(m=>({home:m.homeTeam,away:m.awayTeam,score:m.homeScore+'–'+m.awayScore}))})
       })});
       const reply=String(data.reply||'').trim();
       response=data.engineMode==='gemini'&&reply?{role:'assistant',text:reply.slice(0,1800)}:localReply(text);
@@ -75,6 +84,7 @@ export function RiffiChat({open,lang,movies,matches,onClose,onVoice,onMovie}:Pro
       {messages.map((m,i)=><div key={i} className={'riffi-chat-message '+m.role}><span>{m.role==='assistant'?'Riffi':t('Tú','Tu','You')}</span><p>{m.text}</p>{m.local&&<small>{t('Modo local','Mode local','Local mode')}</small>}{m.movie&&<button type="button" className="riffi-chat-movie" onClick={()=>onMovie(m.movie!)}><Play size={15}/>{m.movie.title}</button>}</div>)}
       {pending&&<div className="riffi-chat-thinking"><LoaderCircle size={16}/>{t('Riffi está pensando…','Riffi està pensant…','Riffi is thinking…')}</div>}
     </div>
-    <form onSubmit={e=>{e.preventDefault();void send(draft);}}><input ref={input} value={draft} maxLength={500} onChange={e=>setDraft(e.target.value)} aria-label={t('Mensaje','Missatge','Message')} placeholder={t('Escríbele a Riffi…','Escriu a Riffi…','Message Riffi…')}/><button type="submit" disabled={pending||!draft.trim()} aria-label={t('Enviar','Enviar','Send')}><Send size={19}/></button></form>
+    {micError&&<p className="riffi-mic-error" role="status">{t('Micrófono no disponible. Puedes escribir.','Micròfon no disponible. Pots escriure.','Microphone unavailable. You can type.')}</p>}
+    <form onSubmit={e=>{e.preventDefault();void send(draft);}}><input ref={input} value={draft} maxLength={500} onChange={e=>setDraft(e.target.value)} aria-label={t('Mensaje','Missatge','Message')} placeholder={t('Escríbele a Riffi…','Escriu a Riffi…','Message Riffi…')}/>{supported&&<button type="button" className={'riffi-chat-mic '+(listening?'is-listening':'')} aria-pressed={listening} disabled={pending} onClick={startMic} aria-label={t('Dictar mensaje','Dictar missatge','Dictate message')}>{listening?<MicOff size={19}/>:<Mic size={19}/>}</button>}<button type="submit" disabled={pending||!draft.trim()} aria-label={t('Enviar','Enviar','Send')}><Send size={19}/></button></form>
   </section>;
 }
