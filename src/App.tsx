@@ -675,7 +675,9 @@ export function App() {
               {hideBrowseBelowPlayer ? null : (
                 <div
                   className={
-                    hasActiveMusicBar && activeWorld !== 'music'
+                    activeWorld === 'trailers' && !isPlayerActive && !hasActiveMusicBar
+                      ? 'rtv-trailer-workspace'
+                      : hasActiveMusicBar && activeWorld !== 'music'
                       ? 'pb-32 md:pb-24'
                       : !isMobileChatWithKeyboard &&
                         !isAutoImmersiveLandscape &&
@@ -689,7 +691,7 @@ export function App() {
                   <SectionErrorBoundary sectionName="Catálogo" lang={lang} resetKey={activeWorld}>
                     <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
                   </SectionErrorBoundary>
-                  {!roomState.isInActiveGame && !isPlayerFullscreenStage && activeWorld !== 'sala' && (
+                  {!roomState.isInActiveGame && !isPlayerFullscreenStage && activeWorld !== 'sala' && activeWorld !== 'trailers' && (
                     <AppFooter lang={lang} />
                   )}
                 </div>
