@@ -83,3 +83,27 @@
   .rtv-reels-cinema .rtv-trailer-actions button {min-height:30px;}
   .rtv-reels-cinema .rtv-trailer-actions button svg {width:19px;height:19px;}
 }
+
+
+/* The mobile tab bar participates in layout here, rather than covering the reel.
+   Its actual height (including device safe area) is deducted by flexbox. */
+@media(max-width:767px) {
+  [data-reels-immersive=true].rtv-app-shell {min-height:0;}
+  [data-reels-immersive=true] .rtv-trailer-workspace.rtv-reels-workspace {padding-bottom:0;}
+  [data-reels-immersive=true] .rtv-premium-bottom-nav.rtv-floating-tabs {
+    position:relative!important; inset:auto!important; flex:0 0 auto; margin:0;
+    width:100%; max-width:none; border-radius:0; border:0; border-top:1px solid #ffffff15;
+    padding:0 0 env(safe-area-inset-bottom,0px); box-shadow:none;
+    background:#050507; backdrop-filter:none!important; -webkit-backdrop-filter:none!important;
+  }
+  [data-reels-immersive=true] .rtv-premium-bottom-nav.rtv-floating-tabs>div {min-height:52px;}
+  [data-reels-immersive=true] .rtv-premium-bottom-nav .rtv-tab-indicator {border-radius:8px;}
+  .rtv-reels-cinema .rtv-trailer-scrollport .rtv-trailer-stage:first-child,
+  .rtv-reels-cinema .rtv-trailer-scrollport .rtv-trailer-stage:last-child {border-radius:0;}
+  .rtv-reels-cinema .rtv-trailer-layout>.rtv-trailer-nav button {width:40px;height:40px;}
+}
+@media(max-width:380px) {
+  .rtv-reels-cinema .rtv-reels-bottom {grid-template-columns:minmax(0,1fr) 58px;padding-left:12px;padding-right:8px;}
+  .rtv-reels-cinema .rtv-trailer-copy h2 {font-size:22px;}
+  .rtv-reels-cinema .rtv-trailer-cta button {padding-inline:9px;font-size:12px;}
+}
