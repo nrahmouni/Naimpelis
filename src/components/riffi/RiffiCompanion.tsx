@@ -194,7 +194,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
               <ellipse cx="60" cy="62" rx="16" ry="12" fill="#938188"/><ellipse cx="60" cy="57" rx="7" ry="4" fill="#251c29"/><path d="M53 69 L67 69" stroke="#30222d" strokeWidth="3"/><path d="M57 69 V73 M63 69 V73" stroke="#e6d9bb" strokeWidth="4"/>
               <path d="M48 61 L23 57 M48 65 L21 69 M72 61 L96 57 M72 65 L99 69" stroke="#b8abb0" strokeWidth="1" fill="none"/>
               <path d="M48 77 Q60 91 73 77" stroke="#d4ae63" strokeWidth="3" fill="none"/><rect x="57" y="84" width="6" height="8" rx="1" fill="#d4ae63"/>
-              <g transform="translate(73 94) rotate(6)"><rect width="25" height="17" fill="#bd1e2d"/><path d="M12.5 1 L23 8.5 L12.5 16 L2 8.5 Z" fill="#fff9ec"/><circle cx="10" cy="8" r="4" fill="#17784b"/><circle cx="11.5" cy="7" r="3.3" fill="#fff9ec"/><path d="M16 5 L17 7 L19 7 L18 9 L19 11 L17 11 L16 13 L15 11 L13 11 L14 9 L13 7 L15 7 Z" fill="#17784b"/></g>
+              <g transform="translate(49 15) rotate(-4)"><rect width="25" height="17" fill="#bd1e2d"/><path d="M12.5 1 L23 8.5 L12.5 16 L2 8.5 Z" fill="#fff9ec"/><circle cx="10" cy="8" r="4" fill="#17784b"/><circle cx="11.5" cy="7" r="3.3" fill="#fff9ec"/><path d="M16 5 L17 7 L19 7 L18 9 L19 11 L17 11 L16 13 L15 11 L13 11 L14 9 L13 7 L15 7 Z" fill="#17784b"/></g>
             </svg></span>
           <RiffiAvatar3D mood={dead?'dead':walking||fleeing?'walk':routine||'idle'} happy={happy} talking={speaking} facing={direction} onReady={setAvatarReady}/>
           <span className="riffi-avatar-name">RIFFI</span>
