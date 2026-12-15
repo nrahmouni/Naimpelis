@@ -1,9 +1,10 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Heart,Gamepad2,Volume2,VolumeX,EyeOff,X,Play,Trophy,Zap,Sword} from 'lucide-react';
+import {Heart,Gamepad2,Volume2,VolumeX,EyeOff,X,Play,Trophy,Zap,Sword,MessageCircle} from 'lucide-react';
 import type {AppLanguage,CatalogMovie,LiveScoreMatch} from '../../types';
 import {pickLang} from '../../utils/i18n';
 import {triggerHaptic} from '../../utils/haptics';
+import {RiffiChat} from './RiffiChat';
 import {RiffiDuel} from './RiffiDuel';
 import {resolveSpeechLocale} from '../voice/voiceAudioHelpers';
 import {RiffiAvatar3D} from './RiffiAvatar3D';
@@ -24,6 +25,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
   const [pos,setPos]=useState(initialPosition);
   const [bubble,setBubble]=useState<Bubble|null>(null);
   const [menu,setMenu]=useState(false);
+  const [chatOpen,setChatOpen]=useState(false);
   const [effect,setEffect]=useState<Effect|null>(null);
   const [happy,setHappy]=useState(false);
   const [avatarReady,setAvatarReady]=useState(false);
@@ -66,7 +68,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     triggerHaptic('light');window.clearTimeout(timers.current.respawn);
     timers.current.respawn=window.setTimeout(()=>{deadRef.current=false;setDead(false);speak({text:t('¡Sorpresa! Tengo más vidas que tentáculos.','Sorpresa! Tinc més vides que tentacles.','Surprise! More lives than tentacles.')});},7000);
   };
-  const startDuel=()=>{clearRoutine();stopVoice();setArmed(false);setDuel(true);};
+  const startDuel=()=>{setChatOpen(false);clearRoutine();stopVoice();setArmed(false);setDuel(true);};
 
   const doRoutine=(chosen?:Routine)=>{
     const choices:Routine[]=['eat','sleep','bathroom','date','dance'];
@@ -118,7 +120,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     t('¿Otra vez aquí? Te voy a cobrar alquiler.','Un altre cop aquí? Et cobraré lloguer.','Here again? I should charge you rent.')
   ];
   useEffect(()=>{
-    if(prefs.hidden||prefs.quiet||duel)return;
+    if(prefs.hidden||prefs.quiet||duel||chatOpen)return;
     const tick=()=>{if(document.hidden||drag.current||menu||routineRef.current||deadRef.current)return;if(document.querySelector('[aria-modal="true"]'))return;
       if(props.current.world!=='futbol'&&alertMatch())return;
       const r=Math.random();if(r<.22)recommend();else if(r<.46){mischief();}else if(r<.82){move();doRoutine();}else {const j=jokes();speak({text:j[Math.floor(Math.random()*j.length)]});}
@@ -126,11 +128,11 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     const first=window.setTimeout(tick,12000);
     const interval=window.setInterval(tick,28000);
     return ()=>{window.clearTimeout(first);window.clearInterval(interval);};
-  },[prefs.hidden,prefs.quiet,menu,lang,duel,prefs.voice]);
+  },[prefs.hidden,prefs.quiet,menu,lang,duel,prefs.voice,chatOpen]);
   useEffect(()=>{
-    if(prefs.hidden||prefs.quiet||duel||deadRef.current||world==='futbol'||document.hidden||menu||document.querySelector('[aria-modal="true"]'))return;
+    if(prefs.hidden||prefs.quiet||duel||chatOpen||deadRef.current||world==='futbol'||document.hidden||menu||document.querySelector('[aria-modal="true"]'))return;
     alertMatch();
-  },[matches,prefs.hidden,prefs.quiet,world,menu,duel]);
+  },[matches,prefs.hidden,prefs.quiet,world,menu,duel,chatOpen]);
   useEffect(()=>{const resize=()=>setPos(p=>clamp(p));window.addEventListener('resize',resize);return ()=>window.removeEventListener('resize',resize);},[]);
   useEffect(()=>{
     const unlock=()=>{voiceUnlocked.current=true;};const visibility=()=>{if(document.hidden)stopVoice();};
@@ -157,7 +159,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
           onPointerDown={e=>{drag.current={id:e.pointerId,x:e.clientX,y:e.clientY,origin:posRef.current,moved:false};dragged.current=false;e.currentTarget.setPointerCapture?.(e.pointerId);}}
           onPointerMove={e=>{const d=drag.current;if(!d||d.id!==e.pointerId)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(Math.abs(dx)+Math.abs(dy)>7){d.moved=true;dragged.current=true;setPos(clamp({x:d.origin.x+dx,y:d.origin.y+dy}));}}}
           onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
-          onClick={()=>{if(dragged.current){dragged.current=false;return;}if(armed){strike();return;}if(dead)return;setMenu(v=>!v);setBubble(null);}}>
+          onClick={()=>{if(dragged.current){dragged.current=false;return;}if(armed){strike();return;}if(dead)return;if(chatOpen){setChatOpen(false);stopVoice();return;}setMenu(v=>!v);setBubble(null);}}>
           <span className="riffi-octopus-fallback" style={{visibility:avatarReady?'hidden':'visible'}} aria-hidden="true">
             <svg viewBox="0 0 142 130" width="100%" height="100%">
               <defs><radialGradient id="riffi-skin" cx=".35" cy=".2" r=".8"><stop stopColor="#604773"/><stop offset="1" stopColor="#17111f"/></radialGradient><linearGradient id="riffi-cloth" x2=".8" y2="1"><stop stopColor="#f3ede1"/><stop offset="1" stopColor="#b5a99b"/></linearGradient></defs>
@@ -177,6 +179,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
         {(bubble||menu)&&<div className={'riffi-companion-panel '+(right?'is-right':'is-left')+' '+(above?'is-above':'is-below')}>
           <div className="riffi-companion-title"><strong>Riffi</strong><button type="button" aria-label={t('Cerrar mensaje','Tancar missatge','Close message')} onClick={()=>{setBubble(null);setMenu(false);}}><X size={15}/></button></div>
           {menu?<div className="riffi-companion-menu">
+            <button type="button" className="riffi-chat-entry" onClick={()=>{clearRoutine();stopVoice();setChatOpen(true);}}><MessageCircle size={16}/>{t('Hablar con Riffi','Parlar amb Riffi','Chat with Riffi')}</button>
             <button type="button" onClick={()=>{setMenu(false);doRoutine();}}><Heart size={16}/>{t('¿Qué haces, Riffi?','Què fas, Riffi?','What are you up to?')}</button>
             <button type="button" onClick={openGame}><Gamepad2 size={16}/>{t('Jugar · Modo caos','Jugar · Mode caos','Play · Chaos mode')}</button>
             <button type="button" onClick={()=>{setMenu(false);recommend();}}><Play size={16}/>{t('Recomiéndame una peli','Recomana’m una pel·li','Recommend a movie')}</button>
@@ -193,5 +196,6 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
         </div>}
       </div>
     </>}
+    <RiffiChat open={chatOpen&&!prefs.hidden} lang={lang} movies={movies} matches={matches} onClose={()=>{setChatOpen(false);stopVoice();}} onVoice={text=>say(text,true)} onMovie={movie=>{setChatOpen(false);chooseMovie(movie);}}/>
   </div>,document.body);
 }
