@@ -26,7 +26,7 @@ try{
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
   await page.goto(origin+'/host');
-  assert.equal(await page.locator('#catalog .tv-premium-game').count(),3);
+  assert.equal(await page.locator('#catalog .tv-premium-game').count(),5);
   async function key(code,down=true){
     await page.evaluate(({code,down})=>{const e=new Event(down?'keydown':'keyup',{bubbles:true,cancelable:true});Object.defineProperty(e,'keyCode',{value:code});document.dispatchEvent(e);},{code,down});
   }
@@ -59,6 +59,20 @@ try{
   await orbitChild.evaluate(()=>window.dispatchEvent(new KeyboardEvent('keydown',{key:'BrowserBack',bubbles:true,cancelable:true})));
 
   await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
-  assert.deepEqual(errors,[]);
   console.log('PASS ORBIT: WebGL start, parent remote jump/move and child Back exit');
+  const football=await launch('floodlight');
+  await football.locator('[data-go]').waitFor({state:'visible',timeout:90000});
+  await football.locator('[data-go]').focus();await page.locator('#outside').focus();await key(23);await key(23,false);
+  await football.locator('[data-go]').waitFor({state:'detached',timeout:90000});
+  await key(22);await key(22,false);await key(23);await key(23,false);await key(10009);
+  await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
+  console.log('PASS Floodlight Derby: match start, remote and Back exit');
+  const action=await launch('glasswake');
+  await action.locator('body[data-game-ready=true]').waitFor({state:'attached',timeout:90000});
+  await action.locator('#title-prompt').focus();await page.locator('#outside').focus();await key(23);await key(23,false);
+  await action.locator('#screen-title.is-open').waitFor({state:'detached',timeout:90000});
+  await key(21);await key(21,false);await key(23);await key(23,false);await key(10009);
+  await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
+  console.log('PASS Glasswake: run start, remote and Back exit');
+  assert.deepEqual(errors,[]);
 }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}

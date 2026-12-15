@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Floodlight Derby — 7-a-side 3D soccer</title>
+<link rel="stylesheet" href="./src/hud.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="stage" aria-label="Floodlight Derby: a 3D seven-a-side soccer match under the floodlights"></canvas>
+<div id="vignette"></div>
+<div id="hud" aria-live="polite"></div>
+<div id="screens"></div>
+<script defer src="../shared/remote.js?v=4" data-game="floodlight"></script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

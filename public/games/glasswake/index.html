@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GLASSWAKE — keep the light awake</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./styles.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.min.js"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="stage" aria-label="GLASSWAKE: steer the keeper of the light around the glass dome, aim with the mouse and ricochet bolts off the rim to break the shadow shards"></canvas>
+
+<div id="vignette" aria-hidden="true"></div>
+<div id="flash" aria-hidden="true"></div>
+<div id="reticle" aria-hidden="true"></div>
+
+<div id="hud" class="hud is-hidden" aria-live="off">
+  <div class="hud-block hud-left">
+    <div class="stat-label">HULL</div>
+    <div class="bar bar-hull"><div id="hull-fill" class="bar-fill"></div><span id="hull-text" class="bar-text">100</span></div>
+    <div class="stat-label small">DASH</div>
+    <div class="bar bar-dash"><div id="dash-fill" class="bar-fill"></div></div>
+    <div id="ward-row" class="ward-row is-hidden">
+      <div class="stat-label small">WARD</div>
+      <div class="bar bar-ward"><div id="ward-fill" class="bar-fill"></div></div>
+    </div>
+  </div>
+
+  <div class="hud-block hud-center">
+    <div id="wave-label" class="wave-label">WAVE 01</div>
+    <div class="bar bar-wave"><div id="wave-fill" class="bar-fill"></div></div>
+    <div id="wave-sub" class="wave-sub">SHARDS ADRIFT 4</div>
+  </div>
+
+  <div class="hud-block hud-right">
+    <div class="stat-label">SCORE</div>
+    <div id="score" class="score">0</div>
+    <div id="best-line" class="best-line">BEST 0</div>
+    <div id="combo" class="combo"><span id="combo-mult">x1.0</span><span class="combo-label">COMBO</span></div>
+    <div class="bar bar-combo"><div id="combo-fill" class="bar-fill"></div></div>
+  </div>
+</div>
+
+<div id="banner" class="banner" aria-hidden="true">
+  <div id="banner-main" class="banner-main"></div>
+  <div id="banner-sub" class="banner-sub"></div>
+</div>
+
+<section id="screen-title" class="screen screen-title is-open">
+  <div class="title-wrap">
+    <div class="eyebrow">A DOME, A KEEPER, AND THE DARK BETWEEN THEM</div>
+    <h1 class="title">GLASS<span>WAKE</span></h1>
+    <p class="tagline">The lighthouse is broken. The shards are awake.<br>Bend your light off the glass and hold until dawn.</p>
+    <div class="control-grid">
+      <div class="control"><span class="keys">W A S D</span><span class="what">drift</span></div>
+      <div class="control"><span class="keys">MOUSE</span><span class="what">aim</span></div>
+      <div class="control"><span class="keys">HOLD CLICK</span><span class="what">fire a bolt</span></div>
+      <div class="control"><span class="keys">SHIFT</span><span class="what">dash, briefly untouchable</span></div>
+      <div class="control"><span class="keys">ESC</span><span class="what">pause</span></div>
+      <div class="control"><span class="keys">M</span><span class="what">mute</span></div>
+    </div>
+    <div class="rule-line">Every ricochet off the rim makes a bolt hit harder. Bank your shots.</div>
+    <button id="title-prompt" type="button" class="prompt">EMPEZAR PARTIDA ▶</button>
+    <div id="title-best" class="title-best">BEST 0 · NO WAVE REACHED</div>
+  </div>
+</section>
+
+<section id="screen-upgrade" class="screen screen-upgrade">
+  <div class="upgrade-wrap">
+    <div class="eyebrow" id="upgrade-eyebrow">WAVE 01 CLEARED</div>
+    <h2 class="screen-title-text">REFRACTION</h2>
+    <p class="tagline small">Choose how the light bends. Three cards, one held until the dome falls.</p>
+    <div id="cards" class="cards"></div>
+    <div class="hint">PRESS 1, 2 OR 3 — OR CLICK A CARD</div>
+  </div>
+</section>
+
+<section id="screen-pause" class="screen screen-pause">
+  <div class="pause-wrap">
+    <div class="eyebrow">THE DOME HOLDS ITS BREATH</div>
+    <h2 class="screen-title-text">PAUSED</h2>
+    <div id="pause-tally" class="tally"></div>
+    <button id="glass-resume" type="button" class="prompt">CONTINUAR ▶</button><button id="glass-retry-paused" type="button" class="prompt">REINICIAR</button>
+  </div>
+</section>
+
+<section id="screen-dead" class="screen screen-dead">
+  <div class="dead-wrap">
+    <div class="eyebrow">THE LAST LIGHT GOES OUT</div>
+    <h2 class="dead-title">GLASSWAKE</h2>
+    <div class="dead-stats">
+      <div class="dead-stat"><span class="dead-num" id="dead-score">0</span><span class="dead-label">SCORE</span></div>
+      <div class="dead-stat"><span class="dead-num" id="dead-wave">1</span><span class="dead-label">WAVE REACHED</span></div>
+      <div class="dead-stat"><span class="dead-num" id="dead-kills">0</span><span class="dead-label">SHARDS BROKEN</span></div>
+      <div class="dead-stat"><span class="dead-num" id="dead-best">0</span><span class="dead-label">BEST</span></div>
+    </div>
+    <div id="dead-note" class="dead-note">A NEW BEST — THE DOME REMEMBERS YOU.</div>
+    <button id="glass-retry" type="button" class="prompt">VOLVER A JUGAR ▶</button><button id="glass-menu" type="button" class="prompt">MENÚ PRINCIPAL</button>
+  </div>
+</section>
+
+<div id="status" role="status" aria-live="polite"></div>
+<script defer src="../shared/remote.js?v=4" data-game="glasswake"></script>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
