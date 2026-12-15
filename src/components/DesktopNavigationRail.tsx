@@ -54,6 +54,12 @@ export function DesktopNavigationRail({
   });
   const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1440);
   useEffect(() => {
+    if (typeof window.matchMedia !== 'function') {
+      const update = () => setCompact(window.innerWidth < 1440);
+      window.addEventListener('resize', update);
+      update();
+      return () => window.removeEventListener('resize', update);
+    }
     const query = window.matchMedia('(max-width: 1439px)');
     const update = () => setCompact(query.matches);
     update();
