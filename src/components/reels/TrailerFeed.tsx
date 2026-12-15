@@ -2,9 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, Heart, ThumbsDown, Plus, Check, Play, Info, Film, Volume2, VolumeX, RefreshCw } from 'lucide-react';
 import type { AppLanguage, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
+import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
 import { safeFetchJson } from '../../utils/safeFetchJson';
 import { acquireSingleHardwareDecoder, getActiveHardwareDecoderSlot, normalizeAndValidateVideoSource, releaseIframeElement } from '../../utils/videoPlaybackStateMachine';
-import { loadReelsTasteProfile, applyReelLike, applyReelDislike, markReelSeen, saveReelsTasteProfile } from './reelsTasteStore';
+import { loadReelsTasteProfile, applyReelLike, applyReelDislike, markReelSeen } from './reelsTasteStore';
 import type { MovieReelItem } from './reelsTypes';
 
 type Entry = { movie: CatalogMovie; key: string };
@@ -16,6 +17,10 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
   const t = (es:string,ca:string,en:string) => pickLang(lang,{es,ca,en});
   const [taste,setTaste] = useState(() => loadReelsTasteProfile(watchlist));
   const [feed,setFeed] = useState<Entry[]>([]);
+  const [extraMovies,setExtraMovies] = useState<CatalogMovie[]>([]);
+  const [catalogPage,setCatalogPage] = useState(1);
+  const [catalogEnded,setCatalogEnded] = useState(false);
+  const [catalogLoading,setCatalogLoading] = useState(false);
   const [index,setIndex] = useState(0);
   const [loading,setLoading] = useState(false);
   const [done,setDone] = useState(false);
@@ -30,18 +35,20 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
   const frame = useRef<HTMLIFrameElement>(null);
   const attempted = useRef(new Set<string>());
   const request = useRef<AbortController|null>(null);
+  const catalogRequest = useRef<AbortController|null>(null);
+  const releaseSlot = useRef<(()=>void)|null>(null);
   const touch = useRef<number|null>(null);
   const wheelAt = useRef(0);
   const tasteRef = useRef(taste); tasteRef.current = taste;
   const slot = 'riffan-trailer-feed';
   const candidates = useMemo(() => {
     const seen = new Set<string>();
-    return movies.filter(m => {
+    return [...movies,...extraMovies].filter(m => {
       const id = idOf(m);
       if (!Number(m.tmdbId) || m.mediaType === 'tv' || seen.has(id)) return false;
       seen.add(id); return true;
     });
-  },[movies]);
+  },[movies,extraMovies]);
   const current = feed[index];
   const liked = !!current && taste.likedIds.includes(idOf(current.movie));
   const disliked = !!current && taste.dislikedIds.includes(idOf(current.movie));
@@ -62,7 +69,27 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
     const started = Date.now();
     return () => { const p = markReelSeen(tasteRef.current,asReel(current.movie),Date.now()-started); tasteRef.current=p; };
   },[current]);
-  useEffect(() => () => request.current?.abort(),[]);
+  useEffect(() => () => {request.current?.abort();catalogRequest.current?.abort();},[]);
+  useEffect(() => {
+    if (suspended || !visible || catalogEnded || catalogLoading || loading || (feed.length-index>3)) return;
+    if (candidates.some(m=>!attempted.current.has(idOf(m))&&!tasteRef.current.dislikedIds.includes(idOf(m)))) return;
+    const ctrl=new AbortController();catalogRequest.current=ctrl;setCatalogLoading(true);
+    void (async()=>{
+      try {
+        const {ok,data}=await safeFetchJson<{movies?:CatalogMovie[];results?:CatalogMovie[]}>('/api/catalog/movies?category=trending&page='+catalogPage+'&lang='+encodeURIComponent(lang),{signal:ctrl.signal,retries:1,timeoutMs:10000});
+        if(ctrl.signal.aborted)return;
+        if(!ok||!data){setError(true);setCatalogEnded(true);return;}
+        const list=[...(Array.isArray(data.movies)?data.movies:[]),...(Array.isArray(data.results)?data.results:[])];
+        const known=new Set(candidates.map(idOf));
+        const unseen=list.filter(m=>Number(m.tmdbId)&&!known.has(idOf(m)));
+        if(unseen.length)setExtraMovies(old=>[...old,...unseen]);
+        if(!list.length||catalogPage>=20||(!unseen.length&&catalogPage>1))setCatalogEnded(true);
+        else setCatalogPage(p=>p+1);
+        setDone(false);
+      } catch {if(!ctrl.signal.aborted){setError(true);setCatalogEnded(true);}}
+      finally {if(!ctrl.signal.aborted)setCatalogLoading(false);}
+    })();
+  },[candidates,catalogPage,catalogEnded,catalogLoading,loading,feed.length,index,lang,suspended,visible]);
   useEffect(() => {
     if (suspended || !visible || loading || done || feed.length-index>3 || !candidates.length) return;
     const profile=tasteRef.current;
@@ -71,7 +98,7 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
     if (!batch.length) {setDone(true);return;}
     const ctrl=new AbortController(); request.current=ctrl; setLoading(true);
     void (async()=>{
-      const found:Entry[]=[]; let failures=0;
+      let failures=0;
       // Bound the concurrency to two metadata requests; never preload a second video.
       for(let i=0;i<batch.length;i+=2){
         if(ctrl.signal.aborted) return;
@@ -85,39 +112,40 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
             return v.valid?{movie,key:v.normalizedUrl}:null;
           } catch { failures++; return null; }
         }));
-        for(const entry of results) if(entry) found.push(entry);
+        const found=results.filter((entry):entry is Entry=>entry!==null);
+        if(found.length&&!ctrl.signal.aborted)setFeed(old=>[...old,...found.filter(e=>!old.some(o=>idOf(o.movie)===idOf(e.movie)))]);
       }
       if(ctrl.signal.aborted)return;
-      if(found.length)setFeed(old=>[...old,...found.filter(e=>!old.some(o=>idOf(o.movie)===idOf(e.movie)))]);
       if(failures){setError(true);setDone(true);}
       setLoading(false);
     })();
   },[candidates,feed.length,index,loading,done,lang,refresh,suspended,visible]);
   useEffect(()=>{
-    setPlaying(false);setBlocked(false);
+    setPlaying(false);setBlocked(false);setMuted(true);
     if(!current || suspended || !visible)return;
     const active=getActiveHardwareDecoderSlot();
     if(active && active!==slot){setBlocked(true);return;}
     const release=acquireSingleHardwareDecoder(slot,()=>{releaseIframeElement(frame.current);setPlaying(false);});
-    setPlaying(true);
-    return release;
+    releaseSlot.current=release;setPlaying(true);
+    return () => {release();if(releaseSlot.current===release)releaseSlot.current=null;};
   },[current,suspended,visible,retry]);
   const next=(delta:number)=>setIndex(i=>Math.max(0,Math.min(feed.length-1,i+delta)));
-  const reset=()=>{request.current?.abort();attempted.current.clear();setFeed([]);setIndex(0);setLoading(false);setError(false);setDone(false);setRefresh(r=>r+1);};
+  const reset=()=>{request.current?.abort();catalogRequest.current?.abort();attempted.current.clear();setFeed([]);setExtraMovies([]);setIndex(0);setCatalogPage(1);setCatalogEnded(false);setCatalogLoading(false);setLoading(false);setError(false);setDone(false);setRefresh(r=>r+1);};
   const vote=(positive:boolean)=>{
     if(!current)return;
     const reel=asReel(current.movie);
+    if(!positive&&disliked){next(1);return;}
     const updated=positive?applyReelLike(tasteRef.current,reel,!liked):applyReelDislike(tasteRef.current,reel);
     tasteRef.current=updated;setTaste(updated);
     setNotice(positive?(liked?t('Me gusta retirado','M’agrada retirat','Like removed'):t('Me gusta guardado','M’agrada desat','Liked')):t('Verás menos de este estilo','Veuràs menys d’aquest estil','Less like this'));
     if(!positive)next(1);
   };
-  const handoff=(action:(m:CatalogMovie)=>void)=>{if(!current)return;releaseIframeElement(frame.current);setPlaying(false);action(current.movie);};
+  const handoff=(action:(m:CatalogMovie)=>void)=>{if(!current)return;releaseSlot.current?.();releaseSlot.current=null;releaseIframeElement(frame.current);setPlaying(false);action(current.movie);};
   const sendMute=()=>{const value=!muted;setMuted(value);frame.current?.contentWindow?.postMessage(JSON.stringify({event:'command',func:value?'mute':'unMute',args:[]}), 'https://www.youtube-nocookie.com');};
   const src=current?'https://www.youtube-nocookie.com/embed/'+encodeURIComponent(current.key)+'?autoplay=1&mute=1&playsinline=1&controls=1&rel=0&enablejsapi=1&origin='+encodeURIComponent(typeof window==='undefined'?'':window.location.origin):'';
   return <section className="rtv-trailer-feed" aria-label={t('Tráilers','Tràilers','Trailers')} onKeyDown={e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){if((e.target as HTMLElement).tagName==='IFRAME')return;e.preventDefault();e.stopPropagation();next(e.key==='ArrowDown'?1:-1);}}}>
     <header className="rtv-trailer-heading"><div><p>RIFFAN / DISCOVER</p><h1>{t('Tráilers','Tràilers','Trailers')}</h1></div><span>{t('Para ti','Per a tu','For you')}</span></header>
-    {!current?<div className="rtv-trailer-empty" role="status"><Film size={34}/><h2>{loading||(!candidates.length&&!done)?t('Buscando tráilers…','Cercant tràilers…','Finding trailers…'):t('No hay tráilers disponibles','No hi ha tràilers disponibles','No trailers available')}</h2><p>{error?t('No se pudo consultar el catálogo.','No s’ha pogut consultar el catàleg.','Could not load catalog.'):t('Descubre avances de películas del catálogo.','Descobreix tràilers del catàleg.','Discover trailers from the catalog.')}</p><button type="button" onClick={reset}><RefreshCw size={16}/> {t('Actualizar','Actualitzar','Refresh')}</button></div>:
+    {!current?<div className="rtv-trailer-empty" role="status"><Film size={34}/><h2>{loading||catalogLoading||(!candidates.length&&!catalogEnded)?t('Buscando tráilers…','Cercant tràilers…','Finding trailers…'):t('No hay tráilers disponibles','No hi ha tràilers disponibles','No trailers available')}</h2><p>{error?t('No se pudo consultar el catálogo.','No s’ha pogut consultar el catàleg.','Could not load catalog.'):t('Descubre avances de películas del catálogo.','Descobreix tràilers del catàleg.','Discover trailers from the catalog.')}</p><button type="button" onClick={reset}><RefreshCw size={16}/> {t('Actualizar','Actualitzar','Refresh')}</button></div>:
     <div className="rtv-trailer-layout">
       <article className="rtv-trailer-stage" tabIndex={0} aria-label={current.movie.title} onTouchStart={e=>{touch.current=e.touches[0]?.clientY??null;}} onTouchEnd={e=>{const y=e.changedTouches[0]?.clientY;if(touch.current!==null&&y!==undefined&&Math.abs(y-touch.current)>55)next(y<touch.current?1:-1);touch.current=null;}} onWheel={e=>{if(Math.abs(e.deltaY)>20&&Date.now()-wheelAt.current>500){wheelAt.current=Date.now();next(e.deltaY>0?1:-1);}}}>
         {(current.movie.backdrop||current.movie.poster)&&<img className="rtv-trailer-art" src={current.movie.backdrop||current.movie.poster} alt="" />}
@@ -127,7 +155,7 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
           {playing&&!suspended&&visible?<iframe key={current.key+':'+retry} ref={frame} src={src} title={t('Tráiler de ','Tràiler de ','Trailer of ')+current.movie.title} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>:<button type="button" onClick={()=>setRetry(r=>r+1)}><Play size={24}/>{blocked?t('Otro vídeo está en reproducción','Un altre vídeo es reprodueix','Another video is playing'):t('Ver tráiler','Veure tràiler','Watch trailer')}</button>}
         </div>
         <div className="rtv-trailer-copy"><p className="rtv-trailer-kicker">{t('TRÁILER OFICIAL','TRÀILER OFICIAL','OFFICIAL TRAILER')}</p><h2>{current.movie.title}</h2><p className="rtv-trailer-meta">{[current.movie.rating?'★ '+current.movie.rating:null,current.movie.year,...(current.movie.genres||[]).slice(0,2)].filter(Boolean).join(' · ')}</p><p className="rtv-trailer-synopsis">{current.movie.overview}</p>
-          <div className="rtv-trailer-cta"><button type="button" onClick={()=>handoff(onPlay)}><Play size={19} fill="currentColor"/>{t('Ver película','Veure pel·lícula','Watch movie')}</button><button type="button" onClick={()=>handoff(onDetails)} aria-label={t('Detalles','Detalls','Details')}><Info size={20}/></button></div>
+          <div className="rtv-trailer-cta"><button type="button" onClick={()=>handoff(getTheatricalReleaseState(current.movie,lang)?.isTheatricalOnly?onDetails:onPlay)}><Play size={19} fill="currentColor"/>{getTheatricalReleaseState(current.movie,lang)?.isTheatricalOnly?t('Ver ficha','Veure fitxa','View details'):t('Ver película','Veure pel·lícula','Watch movie')}</button><button type="button" onClick={()=>handoff(onDetails)} aria-label={t('Detalles','Detalls','Details')}><Info size={20}/></button></div>
         </div>
         <div className="rtv-trailer-actions">
           <button type="button" aria-pressed={liked} onClick={()=>vote(true)}><Heart size={25} fill={liked?'currentColor':'none'}/><span>{t('Me gusta','M’agrada','Like')}</span></button>
