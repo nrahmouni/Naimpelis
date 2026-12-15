@@ -10,7 +10,7 @@ import {
 } from '../../utils/predictivePrefetch';
 import { PosterImage } from '../ui/PosterImage';
 import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
-import { Bookmark, Check, Play } from 'lucide-react';
+import { Bookmark, Check, Info, Play } from 'lucide-react';
 
 export interface CinePosterCardProps {
   item: CatalogMovie;
@@ -23,6 +23,7 @@ export interface CinePosterCardProps {
   priority?: boolean;
   fallbackIcon?: React.ReactNode;
   onSelect: (item: CatalogMovie) => void;
+  onPlay?: (item: CatalogMovie) => void;
   onToggleBookmark?: (item: CatalogMovie, e: React.MouseEvent) => void;
   className?: string;
 }
@@ -44,6 +45,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   priority = false,
   fallbackIcon,
   onSelect,
+  onPlay,
   onToggleBookmark,
   className = 'w-full',
 }) => {
@@ -127,14 +129,14 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
               />
 
               <div aria-hidden="true" className="rtv-poster-preview pointer-events-none absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black via-black/95 to-transparent p-3 pt-8 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity"><p className="text-xs font-semibold text-white line-clamp-3 leading-relaxed">{normalized.overview||normalized.title}</p><p className="mt-1 text-[11px] text-zinc-300">{[normalized.year,genreOrDuration,ratingFormatted].filter(Boolean).join(" · ")}</p><span className="mt-2 inline-flex items-center gap-1 rounded-md bg-white text-black px-2 py-1 text-xs font-bold">{pickLang(lang,{es:'Ver ficha',ca:'Veure fitxa',en:'View details'})}</span></div>
-              {/* Subtle hover play cue (hidden for theatrical-only movies with no HD link yet) */}
-              {!theatrical?.isTheatricalOnly && (
+              {/* Details cue only when the card has no separate playback action. */}
+              {!onPlay && !theatrical?.isTheatricalOnly && (
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors duration-200 flex items-center justify-center"
                 >
                   <span className="w-12 h-12 rounded-full bg-black/85 border border-white/50 text-white flex items-center justify-center opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100 group-focus-within:opacity-100 group-focus-within:scale-100 transition-all duration-200 shadow-lg">
-                    <Play className="w-4 h-4 fill-current ml-0.5" />
+                    <Info className="w-5 h-5" />
                   </span>
                 </div>
               )}
@@ -188,6 +190,21 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
           </div>
         </a>
 
+        {onPlay && !theatrical?.isTheatricalOnly && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 aspect-[2/3] z-10 flex items-center justify-center">
+            <button type="button"
+              aria-label={pickLang(lang, { es: normalized.mediaType === 'tv' ? 'Ver episodios' : 'Reproducir', ca: normalized.mediaType === 'tv' ? 'Veure episodis' : 'Reproduir', en: normalized.mediaType === 'tv' ? 'Episodes' : 'Play' }) + ': ' + normalized.title}
+              onClick={(event) => {
+                event.stopPropagation();
+                rememberPoster(event.currentTarget);
+                triggerHaptic('light');
+                onPlay(normalized);
+              }}
+              className="pointer-events-none group-hover:pointer-events-auto group-focus-within:pointer-events-auto focus-visible:pointer-events-auto w-12 h-12 rounded-full bg-white text-black shadow-[0_8px_24px_#000a] grid place-items-center opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 motion-safe:transition-opacity focus-visible:ring-2 focus-visible:ring-violet-300">
+              <Play className="w-5 h-5 ml-0.5 fill-current" aria-hidden="true" />
+            </button>
+          </div>
+        )}
         <span className="sr-only" aria-live="polite">{isBookmarked?pickLang(lang,{es:'En mi lista',ca:'A la meva llista',en:'In my list'}):''}</span>
         {onToggleBookmark && (
           <button
