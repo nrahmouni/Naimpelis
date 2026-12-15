@@ -866,6 +866,10 @@ function triggerPlaybackFailover(reasonText) {
 }
 
 function showStandbyError(titleStr, msgStr) {
+  if (typeof tvLastVodRequest !== 'undefined' && tvLastVodRequest && isLocalPlayback && !activeLiveChannel && videoEl && !currentIsLive) {
+    var pos = Number(videoEl.currentTime);
+    if (isFinite(pos) && pos > 5) tvLastVodRequest.resume = Math.max(tvLastVodRequest.resume || 0,pos);
+  }
   ytLoadGeneration++;
   if (ytPlayer && ytPlayer.stopVideo) { try { ytPlayer.stopVideo(); } catch (e) {} }
   if (ytWrap) ytWrap.style.display = 'none';
@@ -886,6 +890,7 @@ function showStandbyError(titleStr, msgStr) {
   if (standbySpinner) standbySpinner.style.display = 'none';
   if (btnStandbyRetry) {
     var canRetry = Boolean(
+      (typeof tvLastVodRequest !== 'undefined' && tvLastVodRequest && isLocalPlayback && !activeLiveChannel) ||
       (localTracks && localTracks.length > 1) ||
       (activeLiveChannel && ((activeLiveChannel.channels && activeLiveChannel.channels.length > 1) || activeLiveChannel.id))
     );
@@ -896,7 +901,8 @@ function showStandbyError(titleStr, msgStr) {
   standbyTitleText.textContent = titleStr || 'RIFFAN TV';
   standbySubText.textContent = msgStr || tvT('standbySubFallback');
   setTimeout(function () {
-    var exitB = document.getElementById('btn-standby-exit');
+    if (activeScreen !== 'player' || standbyOverlay.style.display === 'none') return;
+    var exitB = btnStandbyRetry && btnStandbyRetry.style.display !== 'none' ? btnStandbyRetry : document.getElementById('btn-standby-exit');
     if (exitB && exitB.focus) exitB.focus();
   }, 60);
 }

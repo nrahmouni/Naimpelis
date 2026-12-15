@@ -1275,7 +1275,15 @@ function renderProgressiveIfSafe(immediate) {
     if (activeEl && activeEl.tagName === 'INPUT') return;
     if (activeEl && hubDynamicContent && hubDynamicContent.contains(activeEl)) {
       var key = activeEl.getAttribute('data-tv-focus-key');
-      if (!key) return;
+      if (!key) {
+        if (activeHubTab === 'home' && !document.getElementById('btn-hero-play') && (catalogData.cinemaReleases.length || catalogData.movies.length || catalogData.newSeasons.length)) {
+          var controlId = activeEl.id;
+          renderHubContent();
+          var replacement = controlId && document.getElementById(controlId);
+          if (replacement) replacement.focus();
+        }
+        return;
+      }
       var section = activeEl.parentNode && activeEl.parentNode.parentNode;
       var label = section && section.getAttribute && section.getAttribute('aria-label');
       var oldScroll = hubScrollBody ? hubScrollBody.scrollTop : 0;

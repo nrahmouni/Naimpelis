@@ -145,3 +145,16 @@ describe('native TV page layout and library identity', () => {
     expect(source).toContain('tv-paged-grid');
   });
 });
+
+describe('native TV VOD retry', () => {
+  it('replays the original request rather than trying an unrelated live source', () => {
+    const script = readFileSync(new URL('../public/tv/tv-player-modes.js', import.meta.url), 'utf8');
+    const helper = script.slice(script.indexOf('function retryTvVodRequest'),script.indexOf('function playLocalStream'));
+    const calls: unknown[][] = [];
+    const ctx = {tvLastVodRequest:{title:'Movie',subtitle:'ES',query:'mediaType=movie',history:{id:'movie-1'},resume:90},isLocalPlayback:true,activeLiveChannel:null,playLocalStream:(...args:unknown[])=>calls.push(args)};
+    const retry = runInNewContext(helper+'\nretryTvVodRequest;',ctx) as ()=>boolean;
+    expect(retry()).toBe(true);
+    expect(calls[0]).toEqual(['Movie','ES','mediaType=movie',{id:'movie-1'},90]);
+    expect(runInNewContext(helper+'\nretryTvVodRequest();',{...ctx,activeLiveChannel:{id:'live'}})).toBe(false);
+  });
+});

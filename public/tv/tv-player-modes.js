@@ -3,6 +3,7 @@
 // ===================================================================
 var roomHttpTimer = null;
 var activeTuneXhr = null;
+var tvLastVodRequest = null;
 var activeBgPreplayXhr = null;
 var nextPrewarmTimer = null;
 
@@ -472,6 +473,10 @@ function handleDialDigit(digitStr) {
 
 function enterRoomReceiver(roomId, roomName, token, claimedBy) {
   if (isPaired && currentRoomId === roomId) return;
+  if (typeof tvFinishHistory === 'function') tvFinishHistory();
+  tvLastVodRequest = null;
+  activeTvTuneSeq += 1;
+  cancelPendingTuneRequests();
   isPaired = true;
   isLocalPlayback = false;
   activeLiveChannel = null;
@@ -596,6 +601,7 @@ function pollRoomStateHttp() {
 
 function exitPlayerToHubOrPairing() {
   if (typeof tvFinishHistory === 'function') tvFinishHistory();
+  tvLastVodRequest = null;
   var wasPaired = isPaired;
   activeTvTuneSeq += 1;
   cancelPendingTuneRequests();
@@ -728,8 +734,18 @@ function switchToLocalTrack(trackIdx, resumeSec) {
   });
 }
 
+function retryTvVodRequest() {
+  if (!tvLastVodRequest || !isLocalPlayback || activeLiveChannel) return false;
+  var req = tvLastVodRequest;
+  playLocalStream(req.title, req.subtitle, req.query, req.history, req.resume);
+  return true;
+}
+
 function playLocalStream(itemTitle, itemSub, extractQueryUrl, historyItem, resumeSec) {
   if (typeof tvFinishHistory === 'function') tvFinishHistory();
+  tvLastVodRequest = {title:itemTitle, subtitle:itemSub, query:extractQueryUrl, history:historyItem, resume:Math.max(0,Number(resumeSec)||0)};
+  localTracks = [];
+  localTrackIdx = 0;
   activeTvTuneSeq += 1;
   var localSeq = activeTvTuneSeq;
   cancelPendingTuneRequests();
@@ -754,10 +770,15 @@ function playLocalStream(itemTitle, itemSub, extractQueryUrl, historyItem, resum
   syncPlayerDockMode(false);
   revealHud();
 
-  activeTuneXhr = xhrJson('GET', '/api/extract/stream?' + extractQueryUrl, null, function (err, data) {
-    activeTuneXhr = null;
+  var retried = false;
+  function resolveVod() {
     if (!isLocalPlayback || localSeq !== activeTvTuneSeq) return;
+    activeTuneXhr = xhrJson('GET', '/api/extract/stream?' + extractQueryUrl, null, function (err, data) {
+    if (!isLocalPlayback || localSeq !== activeTvTuneSeq) return;
+    activeTuneXhr = null;
     if (err || !data || !data.success || !data.streamUrl) {
+      var transient = err && !/^HTTP 4[0-9][0-9]$/.test(String(err.message || ''));
+      if (transient && !retried) { retried = true; resolveVod(); return; }
       showStandbyError(itemTitle, (data && data.error) || tvT('pickAnotherSource'));
       showToast(tvT('signalTempUnavail'));
       return;
@@ -791,13 +812,16 @@ function playLocalStream(itemTitle, itemSub, extractQueryUrl, historyItem, resum
       },
       true
     );
-  });
+    });
+  }
+  resolveVod();
 }
 
 var activeTvTuneSeq = 0;
 
 function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   if (!ch || !ch.channels || !ch.channels.length) return;
+  tvLastVodRequest = null;
   if (typeof tvFinishHistory === 'function') tvFinishHistory();
   if (!isFailoverAttempt && (!trackIndex || trackIndex === 0) && isTargetMovistarLaLigaChannelObj(ch) && ch.channels.length > 1) {
     var prioIdx = -1;

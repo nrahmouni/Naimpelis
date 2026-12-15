@@ -4,6 +4,7 @@ import { chromium } from '@playwright/test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 
 const publicDir = path.resolve('public');
 const movies = Array.from({length: 30}, (_, i) => ({
@@ -15,38 +16,48 @@ const series = [{...movies[0], id:'tv-100',tmdbId:100, mediaType:'tv',title:'Fix
 const channels = Array.from({length:18},(_,i)=>({id:'fixture-'+i,name:'Fixture Channel '+i,category:'generalistas',dial:i+1,channels:[{label:'Fixture',sourceUrl:'/fixture.m3u8',resolverType:'tdt_hls'}]}));
 const track = {id:'track-1',title:'Fixture Song',artist:{name:'Fixture Artist'},album:{cover:'/icon.svg'},durationSec:180};
 const mime = {'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.svg':'image/svg+xml','.png':'image/png','.json':'application/json','.webp':'image/webp','.woff2':'font/woff2'};
-const browser = await chromium.launch({headless:true,args:['--no-sandbox']});
+// Use a real same-origin HTTP server so document loading, defer scripts and XHR
+// run normally. Only the API responses are fixtures.
+const server = http.createServer(async (req,res)=>{
+  const url = new URL(req.url,'http://127.0.0.1'), p=url.pathname;
+  if(p.startsWith('/api/')){
+    let data={success:true,ok:true,channels:[]};
+    if(p==='/api/auth/me')data={ok:true,authenticated:false,user:null};
+    else if(p==='/api/tv/register')data={success:true,code:'1234'};
+    else if(p==='/api/catalog/tdt')data={success:true,channels};
+    else if(p==='/api/catalog/latest-releases')data={cinemaReleases:movies.slice(0,12),newSeasons:series};
+    else if(p==='/api/catalog/movies')data={movies:url.searchParams.has('query')?movies.filter(m=>m.title.includes(url.searchParams.get('query'))):movies};
+    else if(p==='/api/catalog/series')data={series:url.searchParams.has('query')?[]:series};
+    else if(p==='/api/music/home')data={success:true,topTracks:[track]};
+    else if(p==='/api/music/search')data={success:true,tracks:[track],albums:[],artists:[],playlists:[],radios:[]};
+    else if(p==='/api/epg/live')data={success:true,epg:{}};
+    else if(p==='/api/extract/stream'){res.writeHead(503,{'Content-Type':'application/json'});res.end(JSON.stringify({success:false,error:'Fixture unavailable'}));return;}
+    res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify(data));return;
+  }
+  const filename=path.resolve(publicDir,p==='/tv'?'tv-receiver.html':'.'+p);
+  if(!filename.startsWith(publicDir+path.sep)){res.writeHead(403);res.end();return;}
+  try{const body=await fs.readFile(filename);res.writeHead(200,{'Content-Type':mime[path.extname(filename)]||'application/octet-stream'});res.end(body);}
+  catch{res.writeHead(404);res.end();}
+});
+await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+const origin='http://127.0.0.1:'+server.address().port;
+let browser;
 let count=0;
 try {
+  browser=await chromium.launch({headless:true,args:['--no-sandbox']});
   for (const [width,height] of [[960,540],[1280,720],[1920,1080]]) {
     const context=await browser.newContext({viewport:{width,height},locale:'es-ES'});
     const page=await context.newPage();
-    const errors=[];
+    const errors=[], network=[], logs=[];
     page.on('pageerror',error=>errors.push(error.message));
+    page.on('console',message=>{if(message.type()==='error')logs.push(message.text());});
+    page.on('response',response=>{if(response.url().startsWith(origin))network.push([response.status(),new URL(response.url()).pathname]);});
     await page.routeWebSocket('**/ws',()=>{});
-    await page.route('**/*',async route=>{
-      const url=new URL(route.request().url()), p=url.pathname;
-      if(url.hostname!=='tv-fixture.test') { await route.abort(); return; }
-      if(p.startsWith('/api/')){
-        let data={success:true,ok:true,channels:[]};
-        if(p==='/api/auth/me')data={ok:true,authenticated:false,user:null};
-        else if(p==='/api/tv/register')data={success:true,code:'1234'};
-        else if(p==='/api/catalog/tdt')data={success:true,channels};
-        else if(p==='/api/catalog/latest-releases')data={cinemaReleases:movies.slice(0,12),newSeasons:series};
-        else if(p==='/api/catalog/movies')data={movies:url.searchParams.has('query')?movies.filter(m=>m.title.includes(url.searchParams.get('query'))):movies};
-        else if(p==='/api/catalog/series')data={series:url.searchParams.has('query')?[]:series};
-        else if(p==='/api/music/home')data={success:true,topTracks:[track]};
-        else if(p==='/api/music/search')data={success:true,tracks:[track],albums:[],artists:[],playlists:[],radios:[]};
-        else if(p==='/api/epg/live')data={success:true,epg:{}};
-        await route.fulfill({status:200,json:data});return;
-      }
-      const filename=path.resolve(publicDir,p==='/tv'?'tv-receiver.html':'.'+p);
-      if(!filename.startsWith(publicDir+path.sep)){await route.abort();return;}
-      try {await route.fulfill({status:200,body:await fs.readFile(filename),contentType:mime[path.extname(filename)]||'application/octet-stream'});}
-      catch {await route.fulfill({status:404,body:''});}
-    });
+    await page.route('**/*',route=>route.request().url().startsWith(origin+'/')?route.continue():route.abort());
     try {
-      await page.goto('https://tv-fixture.test/tv?platform=tizen');
+      const response=await page.goto(origin+'/tv?platform=tizen');
+      assert.equal(response.status(),200);
+      await page.waitForFunction(()=>typeof window.renderHubContent==='function' && typeof window.selectHubTabProgrammatic==='function');
       await page.locator('#btn-hero-play').waitFor({state:'visible'});
       await page.waitForFunction(()=>window.catalogData && window.catalogData.movies.length>=30);
       const geometry=await page.locator('#hub-nav-tabs').evaluate(nav=>{
@@ -72,7 +83,7 @@ try {
       await shelf.locator('.tv-card').first().click();
       await page.locator('#tv-movie-details').waitFor({state:'visible'});
       const save=page.locator('#tv-movie-details .tv-library-favorite');
-      await save.click();
+      await save.click({timeout:10000});
       assert.equal(await save.getAttribute('aria-pressed'),'true');
       await page.keyboard.press('Escape');
       await page.locator('#tv-movie-details').waitFor({state:'detached'});
@@ -95,9 +106,10 @@ try {
     }catch(error){
       await fs.mkdir('test-results/tv-browser',{recursive:true});
       await page.screenshot({path:'test-results/tv-browser/'+width+'x'+height+'.png'}).catch(()=>{});
-      console.error('Browser errors:',errors);
+      console.error('Browser errors:',errors,'console:',logs,'responses:',network);
+      console.error('State:',await page.evaluate(()=>({url:location.href,title:document.title,body:(document.body&&document.body.innerText||'').slice(0,1500),screen:window.activeScreen,tab:window.activeHubTab,catalog:window.catalogData&&{loaded:window.catalogData.loaded,movies:window.catalogData.movies.length,releases:window.catalogData.cinemaReleases.length,channels:window.catalogData.tdt.length}})).catch(()=>null));
       throw error;
     }finally{await context.close();}
   }
   console.log(count+' TV resolutions passed with synthetic API responses.');
-}finally{await browser.close();}
+}finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
