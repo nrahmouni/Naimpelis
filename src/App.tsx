@@ -499,6 +499,8 @@ export function App() {
               className={
                 isPlayerFullscreenStage
                   ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-visible'
+                  : activeWorld === 'trailers' && !isPlayerActive && !hasActiveMusicBar
+                  ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden rtv-reels-scroll-root'
                   : lockMainWorkspaceScroll
                   ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden'
                   : 'flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-clip touch-pan-y smooth-scroll-area'
@@ -676,7 +678,7 @@ export function App() {
                 <div
                   className={
                     activeWorld === 'trailers' && !isPlayerActive && !hasActiveMusicBar
-                      ? 'rtv-trailer-workspace'
+                      ? 'rtv-trailer-workspace rtv-reels-workspace'
                       : hasActiveMusicBar && activeWorld !== 'music'
                       ? 'pb-32 md:pb-24'
                       : !isMobileChatWithKeyboard &&
