@@ -3,9 +3,9 @@ import * as THREE from 'three';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {createRiffiRat} from './riffiRat';
 
-export function RiffiAvatar3D({mood,happy,talking=false,onReady}:{mood:string;happy:boolean;talking?:boolean;onReady:(ready:boolean)=>void}){
+export function RiffiAvatar3D({mood,happy,talking=false,facing=1,onReady}:{mood:string;happy:boolean;talking?:boolean;facing?:number;onReady:(ready:boolean)=>void}){
   const canvas=useRef<HTMLCanvasElement>(null);
-  const state=useRef({mood,happy,talking});state.current={mood,happy,talking};
+  const state=useRef({mood,happy,talking,facing});state.current={mood,happy,talking,facing};
   const notify=useRef(onReady);notify.current=onReady;
   useEffect(()=>{
     const node=canvas.current;if(!node)return;
@@ -28,7 +28,7 @@ export function RiffiAvatar3D({mood,happy,talking=false,onReady}:{mood:string;ha
     const resize=()=>{const w=Math.max(1,node.clientWidth),h=Math.max(1,node.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;const distance=Math.max(3.05,2.7/camera.aspect)/(2*Math.tan(THREE.MathUtils.degToRad(camera.fov/2)));camera.position.set(.18,.73,distance*1.05);camera.lookAt(.10,.18,0);camera.updateProjectionMatrix();renderer.render(scene,camera);};
     const observer=typeof ResizeObserver==='function'?new ResizeObserver(resize):null;observer?.observe(node);resize();
     const tick=(now:number)=>{if(disposed)return;frame=requestAnimationFrame(tick);if(document.hidden){last=now;return;}if(last&&now-last<33)return;const dt=Math.min(.08,last?(now-last)/1000:0);last=now;if(!reduce)elapsed+=dt;
-      const {mood,happy,talking}=state.current;rat.animate(elapsed,mood,happy,talking);renderer.render(scene,camera);
+      const {mood,happy,talking,facing}=state.current;rat.animate(elapsed,mood,happy,talking,mood==='walk'?facing:0);renderer.render(scene,camera);
     };
     const lost=(e:Event)=>{e.preventDefault();notify.current(false);cancelAnimationFrame(frame);};
     node.addEventListener('webglcontextlost',lost);renderer.render(scene,camera);notify.current(true);frame=requestAnimationFrame(tick);
