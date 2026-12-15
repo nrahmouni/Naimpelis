@@ -261,7 +261,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         query ? 3800 : 3400,
         { movies: [], hasMore: false }
       ),
-      raceWithTimerCleanup(loadAuthorizedPage(), 1400, { items: [], hasMore: false }),
+      raceWithTimerCleanup(loadAuthorizedPage(), query ? 450 : 1200, { items: [], hasMore: false }),
       pgSearchPromise,
     ]);
 

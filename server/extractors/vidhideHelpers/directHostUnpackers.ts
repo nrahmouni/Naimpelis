@@ -27,21 +27,20 @@ export async function unpackByseToHls(
     if (!code) return null;
 
     const apiUrl = `${u.origin}/api/videos/${code}`;
-    const apiRes = await curlGetText(
+    const apiText = await fetchTextWithCurlFallback(
       apiUrl,
       {
         'User-Agent': CHROME_UA,
         Referer: cleanEmbedUrl,
         Accept: 'application/json',
       },
-      6,
-      true
-    ).catch(() => ({ text: '' }));
+      4500
+    ).catch(() => '');
 
-    if (!apiRes.text) return null;
+    if (!apiText) return null;
     let json: any = null;
     try {
-      json = JSON.parse(apiRes.text);
+      json = JSON.parse(apiText);
     } catch {
       return null;
     }

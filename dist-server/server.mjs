@@ -12128,14 +12128,25 @@ function buildTsProxyUrl(rawMediaUrl, referer, transcodeAudio = false, originPre
   const needsAac = !isMp4Segment && (transcodeAudio || isDvbHeadendStream(rawMediaUrl));
   return `${originPrefix}/api/ts-proxy/${ext}?url=${encodeURIComponent(rawMediaUrl)}&referer=${encodeURIComponent(referer)}${needsAac ? "&aac=1" : ""}`;
 }
+async function withCurlSpawnSlot(fn) {
+  if (activeCurlSpawns >= MAX_CONCURRENT_CURL_SPAWNS) {
+    await new Promise((resolve) => curlSpawnQueue.push(resolve));
+  }
+  activeCurlSpawns += 1;
+  try {
+    return await fn();
+  } finally {
+    activeCurlSpawns = Math.max(0, activeCurlSpawns - 1);
+    const next = curlSpawnQueue.shift();
+    if (next) next();
+  }
+}
 function shouldBypassNodeFetch(urlStr) {
   try {
     const host = new URL(urlStr).hostname.toLowerCase();
     if (NEVER_CURL_BYPASS_HOST_RE.test(host)) return false;
     if (tlsFallbackHostsCache.has(host)) return true;
-    if (host.endsWith(".ibra.lat") || host === "ibra.lat" || /(?:^|\.)(movidy\.(?:work|pw|tv|ws)|nupload\.[a-z]+|gnulahd\.(?:nu|click|bid|com)|serieskao\.top|embed69\.org|byse[a-z]*\.[a-z]+|vidaraa?\.[a-z]+|vidhide[a-z]*\.[a-z]+|smoothpre\.[a-z]+|earnvids\.[a-z]+|streamwish\.[a-z]+|hglink\.[a-z]+|filelions\.[a-z]+)$/i.test(
-      host
-    )) {
+    if (host.endsWith(".ibra.lat") || host === "ibra.lat" || /(?:^|\.)embed69\.org$/i.test(host)) {
       return true;
     }
     return false;
@@ -12311,47 +12322,49 @@ async function curlGetText(targetUrl, headers = {}, maxTimeSec = 6, preferCurlCl
       }
     }
   }
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      return reject(new DOMException("The operation was aborted.", "AbortError"));
-    }
-    const args = [
-      ...forceIpv4 ? ["-4"] : [],
-      "-sS",
-      "-L",
-      "-k",
-      ...CURL_SAFE_PROTO_ARGS,
-      "--compressed",
-      "--connect-timeout",
-      String(Math.min(3, Math.max(2, maxTimeSec))),
-      "--max-time",
-      String(maxTimeSec),
-      ...spainProxy ? ["--proxy", spainProxy] : [],
-      "-w",
-      "\n__FINAL_URL__:%{url_effective}"
-    ];
-    for (const [k, v] of Object.entries(headers)) {
-      if (v) args.push("-H", `${k}: ${String(v).replace(/[\r\n\0]+/g, " ")}`);
-    }
-    args.push("--", targetUrl);
-    execFile("curl", args, { maxBuffer: 45 * 1024 * 1024, signal }, (err, stdout, stderr) => {
-      if (signal?.aborted || err?.name === "AbortError") {
+  return withCurlSpawnSlot(
+    () => new Promise((resolve, reject) => {
+      if (signal?.aborted) {
         return reject(new DOMException("The operation was aborted.", "AbortError"));
       }
-      if (err && !stdout) {
-        return reject(new Error(stderr || err.message));
+      const args = [
+        ...forceIpv4 ? ["-4"] : [],
+        "-sS",
+        "-L",
+        "-k",
+        ...CURL_SAFE_PROTO_ARGS,
+        "--compressed",
+        "--connect-timeout",
+        String(Math.min(3, Math.max(2, maxTimeSec))),
+        "--max-time",
+        String(maxTimeSec),
+        ...spainProxy ? ["--proxy", spainProxy] : [],
+        "-w",
+        "\n__FINAL_URL__:%{url_effective}"
+      ];
+      for (const [k, v] of Object.entries(headers)) {
+        if (v) args.push("-H", `${k}: ${String(v).replace(/[\r\n\0]+/g, " ")}`);
       }
-      const raw = String(stdout || "");
-      const markerIdx = raw.lastIndexOf("\n__FINAL_URL__:");
-      if (markerIdx !== -1) {
-        return resolve({
-          text: raw.slice(0, markerIdx),
-          effectiveUrl: raw.slice(markerIdx + 15).trim() || targetUrl
-        });
-      }
-      resolve({ text: raw, effectiveUrl: targetUrl });
-    });
-  });
+      args.push("--", targetUrl);
+      execFile("curl", args, { maxBuffer: 45 * 1024 * 1024, signal }, (err, stdout, stderr) => {
+        if (signal?.aborted || err?.name === "AbortError") {
+          return reject(new DOMException("The operation was aborted.", "AbortError"));
+        }
+        if (err && !stdout) {
+          return reject(new Error(stderr || err.message));
+        }
+        const raw = String(stdout || "");
+        const markerIdx = raw.lastIndexOf("\n__FINAL_URL__:");
+        if (markerIdx !== -1) {
+          return resolve({
+            text: raw.slice(0, markerIdx),
+            effectiveUrl: raw.slice(markerIdx + 15).trim() || targetUrl
+          });
+        }
+        resolve({ text: raw, effectiveUrl: targetUrl });
+      });
+    })
+  );
 }
 async function curlGetBufferWithStatus(targetUrl, headers = {}, maxTimeSec = 7, forceIpv4 = true) {
   const spainProxy = getSpainProxyUrlForTarget(targetUrl);
@@ -12364,49 +12377,51 @@ async function curlGetBufferWithStatus(targetUrl, headers = {}, maxTimeSec = 7, 
     } catch {
     }
   }
-  const runCurl = (hdrs) => new Promise((resolve, reject) => {
-    const marker = Buffer.from("\n__HTTP_STATUS__:");
-    const args = [
-      ...forceIpv4 ? ["-4"] : [],
-      "-sS",
-      "-L",
-      "-k",
-      ...CURL_SAFE_PROTO_ARGS,
-      "--connect-timeout",
-      String(Math.min(3, Math.max(2, maxTimeSec))),
-      "--max-time",
-      String(maxTimeSec),
-      ...spainProxy ? ["--proxy", spainProxy] : [],
-      "-w",
-      "\n__HTTP_STATUS__:%{http_code}"
-    ];
-    for (const [k, v] of Object.entries(hdrs)) {
-      if (v) args.push("-H", `${k}: ${String(v).replace(/[\r\n\0]+/g, " ")}`);
-    }
-    args.push("--", targetUrl);
-    execFile(
-      "curl",
-      args,
-      { encoding: "buffer", maxBuffer: 25 * 1024 * 1024 },
-      (err, stdout, stderr) => {
-        const outBuf = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout || "");
-        const idx = outBuf.lastIndexOf(marker);
-        if (idx !== -1) {
-          const codeStr = outBuf.subarray(idx + marker.length).toString("utf8").trim();
-          const status = parseInt(codeStr, 10) || 0;
-          const body = outBuf.subarray(0, idx);
-          if (status >= 200 && status < 400 && body.length > 0) {
-            return resolve({ buf: body, status });
-          }
-          return resolve({ buf: Buffer.alloc(0), status: status || 502 });
-        }
-        if (err && outBuf.length === 0) {
-          return reject(new Error(stderr ? stderr.toString() : err.message));
-        }
-        resolve({ buf: outBuf, status: outBuf.length > 0 ? 200 : 502 });
+  const runCurl = (hdrs) => withCurlSpawnSlot(
+    () => new Promise((resolve, reject) => {
+      const marker = Buffer.from("\n__HTTP_STATUS__:");
+      const args = [
+        ...forceIpv4 ? ["-4"] : [],
+        "-sS",
+        "-L",
+        "-k",
+        ...CURL_SAFE_PROTO_ARGS,
+        "--connect-timeout",
+        String(Math.min(3, Math.max(2, maxTimeSec))),
+        "--max-time",
+        String(maxTimeSec),
+        ...spainProxy ? ["--proxy", spainProxy] : [],
+        "-w",
+        "\n__HTTP_STATUS__:%{http_code}"
+      ];
+      for (const [k, v] of Object.entries(hdrs)) {
+        if (v) args.push("-H", `${k}: ${String(v).replace(/[\r\n\0]+/g, " ")}`);
       }
-    );
-  });
+      args.push("--", targetUrl);
+      execFile(
+        "curl",
+        args,
+        { encoding: "buffer", maxBuffer: 25 * 1024 * 1024 },
+        (err, stdout, stderr) => {
+          const outBuf = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout || "");
+          const idx = outBuf.lastIndexOf(marker);
+          if (idx !== -1) {
+            const codeStr = outBuf.subarray(idx + marker.length).toString("utf8").trim();
+            const status = parseInt(codeStr, 10) || 0;
+            const body = outBuf.subarray(0, idx);
+            if (status >= 200 && status < 400 && body.length > 0) {
+              return resolve({ buf: body, status });
+            }
+            return resolve({ buf: Buffer.alloc(0), status: status || 502 });
+          }
+          if (err && outBuf.length === 0) {
+            return reject(new Error(stderr ? stderr.toString() : err.message));
+          }
+          resolve({ buf: outBuf, status: outBuf.length > 0 ? 200 : 502 });
+        }
+      );
+    })
+  );
   const first = await runCurl(headers).catch(() => ({ buf: Buffer.alloc(0), status: 0 }));
   if (first.buf.length > 0 && first.status >= 200 && first.status < 400) {
     return first;
@@ -12495,27 +12510,26 @@ async function fetchTextWithCurlFallback(url, headers, timeoutMs = 3500) {
       if (res.ok) {
         const txt = await res.text();
         if (txt) return txt;
-      } else if (res.status === 404 || res.status === 410) {
-        void res.body?.cancel().catch(() => {
-        });
         return "";
-      } else if (res.status === 403 || res.status === 429 || res.status === 503) {
-        void res.body?.cancel().catch(() => {
-        });
-        markHostNeedsCurlFallback(url);
-      } else {
-        void res.body?.cancel().catch(() => {
-        });
       }
-    } catch {
+      void res.body?.cancel().catch(() => {
+      });
+      if (res.status !== 403 && res.status !== 406) {
+        return "";
+      }
       markHostNeedsCurlFallback(url);
+    } catch (err) {
+      const msg = err instanceof Error ? `${err.name} ${err.message} ${String(err.code || "")}` : String(err || "");
+      if (/TimeoutError|AbortError|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|EHOSTUNREACH|ERR_SSRF/i.test(msg)) {
+        return "";
+      }
     }
   }
   const fb = await curlGetText(
     url,
     headers,
     Math.max(2, Math.ceil(timeoutMs / 1e3)),
-    true,
+    false,
     false
   ).catch(() => ({ text: "" }));
   return fb.text || "";
@@ -12624,7 +12638,7 @@ async function probeHlsSegmentHealth(rawM3u8Url, origin) {
     return false;
   }
 }
-var MAX_H2_RESPONSE_BYTES, CURL_SAFE_PROTO_ARGS, gunzipAsync, inflateAsync, brotliDecompressAsync, CHROME_UA, TDT_DVB_UA, CN_IPTV_UA, easyBroadcastTokenCache, tlsFallbackHostsCache, NEVER_CURL_BYPASS_HOST_RE;
+var MAX_H2_RESPONSE_BYTES, CURL_SAFE_PROTO_ARGS, gunzipAsync, inflateAsync, brotliDecompressAsync, CHROME_UA, TDT_DVB_UA, CN_IPTV_UA, easyBroadcastTokenCache, tlsFallbackHostsCache, NEVER_CURL_BYPASS_HOST_RE, MAX_CONCURRENT_CURL_SPAWNS, activeCurlSpawns, curlSpawnQueue;
 var init_curlAndH2Client = __esm({
   "server/extractors/httpHelperParts/curlAndH2Client.ts"() {
     init_tlsFetch();
@@ -12642,6 +12656,9 @@ var init_curlAndH2Client = __esm({
     easyBroadcastTokenCache = new LruTtlCache(60, 25e3);
     tlsFallbackHostsCache = new LruTtlCache(500, 6 * 60 * 60 * 1e3);
     NEVER_CURL_BYPASS_HOST_RE = /(?:^|\.)fastream\.[a-z]+$/i;
+    MAX_CONCURRENT_CURL_SPAWNS = 3;
+    activeCurlSpawns = 0;
+    curlSpawnQueue = [];
   }
 });
 
@@ -79586,20 +79603,19 @@ async function unpackByseToHls(embedUrl) {
     const code = m ? m[1] : "";
     if (!code) return null;
     const apiUrl = `${u.origin}/api/videos/${code}`;
-    const apiRes = await curlGetText(
+    const apiText = await fetchTextWithCurlFallback(
       apiUrl,
       {
         "User-Agent": CHROME_UA,
         Referer: cleanEmbedUrl,
         Accept: "application/json"
       },
-      6,
-      true
-    ).catch(() => ({ text: "" }));
-    if (!apiRes.text) return null;
+      4500
+    ).catch(() => "");
+    if (!apiText) return null;
     let json = null;
     try {
-      json = JSON.parse(apiRes.text);
+      json = JSON.parse(apiText);
     } catch {
       return null;
     }
@@ -84771,7 +84787,7 @@ async function liveOnDemandFallbackSearch(rawQuery, wantMediaType = "all") {
         popularity: a.popularity,
         voteCount: a.voteCount
       })
-    ).slice(0, 4);
+    ).slice(0, 2);
     if (topTmdbCandidates.length > 0) {
       await Promise.all(
         topTmdbCandidates.map(async (cand) => {
@@ -87327,7 +87343,7 @@ async function scrapeMovidySeriesCatalog(opts) {
     const html = await fetchMovidyWithMirrorFailover(relPath, "/", 4800);
     if (!html) return { series: [], hasMore: false };
     const parsedCards = parseMovidyCardsFromHtml(html, MOVIDY_ORIGIN);
-    const maxItems = query ? 14 : 24;
+    const maxItems = query ? 6 : 24;
     const rawItems = parsedCards.slice(0, maxItems).map((card) => ({
       title: card.title,
       movidyUrl: normalizeMovidyUrl(card.movidyUrl),
@@ -87580,7 +87596,7 @@ async function handleSeriesCatalogRequest(req, res, deps) {
         const boundedAuthorizedPromise = Promise.race([
           authorizedPagePromise,
           new Promise(
-            (resolve) => setTimeout(() => resolve({ items: [], hasMore: false }), 1400)
+            (resolve) => setTimeout(() => resolve({ items: [], hasMore: false }), query ? 450 : 1200)
           )
         ]);
         const pgSeriesSearchPromise = preloadedPgSeriesHits.length > 0 ? Promise.resolve(preloadedPgSeriesHits) : query && !isTestEnv2 && !deps?.fetchTmdbUrlJsonFn ? Promise.race([
@@ -88223,7 +88239,7 @@ async function handleMoviesCatalogRequest(req, res) {
           query ? 3800 : 3400,
           { movies: [], hasMore: false }
         ),
-        raceWithTimerCleanup(loadAuthorizedPage(), 1400, { items: [], hasMore: false }),
+        raceWithTimerCleanup(loadAuthorizedPage(), query ? 450 : 1200, { items: [], hasMore: false }),
         pgSearchPromise
       ]);
       let tmdbData = {

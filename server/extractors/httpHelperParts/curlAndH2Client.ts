@@ -228,17 +228,38 @@ const tlsFallbackHostsCache = new LruTtlCache<string, true>(500, 6 * 60 * 60 * 1
 
 const NEVER_CURL_BYPASS_HOST_RE = /(?:^|\.)fastream\.[a-z]+$/i;
 
+// Bound concurrent child_process.execFile('curl') spawns: forking a ~680MB Node process
+// copies page tables synchronously in the Linux kernel (~80-150ms each), so unbounded
+// concurrent curl forks freeze the event loop and trigger Docker HEALTHCHECK kills.
+const MAX_CONCURRENT_CURL_SPAWNS = 3;
+let activeCurlSpawns = 0;
+const curlSpawnQueue: Array<() => void> = [];
+
+async function withCurlSpawnSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (activeCurlSpawns >= MAX_CONCURRENT_CURL_SPAWNS) {
+    await new Promise<void>((resolve) => curlSpawnQueue.push(resolve));
+  }
+  activeCurlSpawns += 1;
+  try {
+    return await fn();
+  } finally {
+    activeCurlSpawns = Math.max(0, activeCurlSpawns - 1);
+    const next = curlSpawnQueue.shift();
+    if (next) next();
+  }
+}
+
 export function shouldBypassNodeFetch(urlStr: string): boolean {
   try {
     const host = new URL(urlStr).hostname.toLowerCase();
     if (NEVER_CURL_BYPASS_HOST_RE.test(host)) return false;
     if (tlsFallbackHostsCache.has(host)) return true;
+    // Only hosts verified to reject Node TLS fingerprint bypass directly;
+    // Movidy, GnulaHD, SeriesKao, Byse, Vidara, VidHide work natively via streamingFetch!
     if (
       host.endsWith('.ibra.lat') ||
       host === 'ibra.lat' ||
-      /(?:^|\.)(movidy\.(?:work|pw|tv|ws)|nupload\.[a-z]+|gnulahd\.(?:nu|click|bid|com)|serieskao\.top|embed69\.org|byse[a-z]*\.[a-z]+|vidaraa?\.[a-z]+|vidhide[a-z]*\.[a-z]+|smoothpre\.[a-z]+|earnvids\.[a-z]+|streamwish\.[a-z]+|hglink\.[a-z]+|filelions\.[a-z]+)$/i.test(
-        host
-      )
+      /(?:^|\.)embed69\.org$/i.test(host)
     ) {
       return true;
     }
@@ -459,47 +480,50 @@ export async function curlGetText(
     }
   }
 
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      return reject(new DOMException('The operation was aborted.', 'AbortError'));
-    }
-    const args = [
-      ...(forceIpv4 ? ['-4'] : []),
-      '-sS',
-      '-L',
-      '-k',
-      ...CURL_SAFE_PROTO_ARGS,
-      '--compressed',
-      '--connect-timeout',
-      String(Math.min(3, Math.max(2, maxTimeSec))),
-      '--max-time',
-      String(maxTimeSec),
-      ...(spainProxy ? ['--proxy', spainProxy] : []),
-      '-w',
-      '\n__FINAL_URL__:%{url_effective}',
-    ];
-    for (const [k, v] of Object.entries(headers)) {
-      if (v) args.push('-H', `${k}: ${String(v).replace(/[\r\n\0]+/g, ' ')}`);
-    }
-    args.push('--', targetUrl);
-    execFile('curl', args, { maxBuffer: 45 * 1024 * 1024, signal }, (err, stdout, stderr) => {
-      if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
-        return reject(new DOMException('The operation was aborted.', 'AbortError'));
-      }
-      if (err && !stdout) {
-        return reject(new Error(stderr || err.message));
-      }
-      const raw = String(stdout || '');
-      const markerIdx = raw.lastIndexOf('\n__FINAL_URL__:');
-      if (markerIdx !== -1) {
-        return resolve({
-          text: raw.slice(0, markerIdx),
-          effectiveUrl: raw.slice(markerIdx + 15).trim() || targetUrl,
+  return withCurlSpawnSlot(
+    () =>
+      new Promise((resolve, reject) => {
+        if (signal?.aborted) {
+          return reject(new DOMException('The operation was aborted.', 'AbortError'));
+        }
+        const args = [
+          ...(forceIpv4 ? ['-4'] : []),
+          '-sS',
+          '-L',
+          '-k',
+          ...CURL_SAFE_PROTO_ARGS,
+          '--compressed',
+          '--connect-timeout',
+          String(Math.min(3, Math.max(2, maxTimeSec))),
+          '--max-time',
+          String(maxTimeSec),
+          ...(spainProxy ? ['--proxy', spainProxy] : []),
+          '-w',
+          '\n__FINAL_URL__:%{url_effective}',
+        ];
+        for (const [k, v] of Object.entries(headers)) {
+          if (v) args.push('-H', `${k}: ${String(v).replace(/[\r\n\0]+/g, ' ')}`);
+        }
+        args.push('--', targetUrl);
+        execFile('curl', args, { maxBuffer: 45 * 1024 * 1024, signal }, (err, stdout, stderr) => {
+          if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
+            return reject(new DOMException('The operation was aborted.', 'AbortError'));
+          }
+          if (err && !stdout) {
+            return reject(new Error(stderr || err.message));
+          }
+          const raw = String(stdout || '');
+          const markerIdx = raw.lastIndexOf('\n__FINAL_URL__:');
+          if (markerIdx !== -1) {
+            return resolve({
+              text: raw.slice(0, markerIdx),
+              effectiveUrl: raw.slice(markerIdx + 15).trim() || targetUrl,
+            });
+          }
+          resolve({ text: raw, effectiveUrl: targetUrl });
         });
-      }
-      resolve({ text: raw, effectiveUrl: targetUrl });
-    });
-  });
+      })
+  );
 }
 
 export async function curlGetBufferWithStatus(
@@ -521,52 +545,55 @@ export async function curlGetBufferWithStatus(
   }
 
   const runCurl = (hdrs: Record<string, string>): Promise<{ buf: Buffer; status: number }> =>
-    new Promise((resolve, reject) => {
-      const marker = Buffer.from('\n__HTTP_STATUS__:');
-      const args = [
-        ...(forceIpv4 ? ['-4'] : []),
-        '-sS',
-        '-L',
-        '-k',
-        ...CURL_SAFE_PROTO_ARGS,
-        '--connect-timeout',
-        String(Math.min(3, Math.max(2, maxTimeSec))),
-        '--max-time',
-        String(maxTimeSec),
-        ...(spainProxy ? ['--proxy', spainProxy] : []),
-        '-w',
-        '\n__HTTP_STATUS__:%{http_code}',
-      ];
-      for (const [k, v] of Object.entries(hdrs)) {
-        if (v) args.push('-H', `${k}: ${String(v).replace(/[\r\n\0]+/g, ' ')}`);
-      }
-      args.push('--', targetUrl);
-      execFile(
-        'curl',
-        args,
-        { encoding: 'buffer', maxBuffer: 25 * 1024 * 1024 },
-        (err, stdout, stderr) => {
-          const outBuf = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout || '');
-          const idx = outBuf.lastIndexOf(marker);
-          if (idx !== -1) {
-            const codeStr = outBuf
-              .subarray(idx + marker.length)
-              .toString('utf8')
-              .trim();
-            const status = parseInt(codeStr, 10) || 0;
-            const body = outBuf.subarray(0, idx);
-            if (status >= 200 && status < 400 && body.length > 0) {
-              return resolve({ buf: body, status });
+    withCurlSpawnSlot(
+      () =>
+        new Promise((resolve, reject) => {
+          const marker = Buffer.from('\n__HTTP_STATUS__:');
+          const args = [
+            ...(forceIpv4 ? ['-4'] : []),
+            '-sS',
+            '-L',
+            '-k',
+            ...CURL_SAFE_PROTO_ARGS,
+            '--connect-timeout',
+            String(Math.min(3, Math.max(2, maxTimeSec))),
+            '--max-time',
+            String(maxTimeSec),
+            ...(spainProxy ? ['--proxy', spainProxy] : []),
+            '-w',
+            '\n__HTTP_STATUS__:%{http_code}',
+          ];
+          for (const [k, v] of Object.entries(hdrs)) {
+            if (v) args.push('-H', `${k}: ${String(v).replace(/[\r\n\0]+/g, ' ')}`);
+          }
+          args.push('--', targetUrl);
+          execFile(
+            'curl',
+            args,
+            { encoding: 'buffer', maxBuffer: 25 * 1024 * 1024 },
+            (err, stdout, stderr) => {
+              const outBuf = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout || '');
+              const idx = outBuf.lastIndexOf(marker);
+              if (idx !== -1) {
+                const codeStr = outBuf
+                  .subarray(idx + marker.length)
+                  .toString('utf8')
+                  .trim();
+                const status = parseInt(codeStr, 10) || 0;
+                const body = outBuf.subarray(0, idx);
+                if (status >= 200 && status < 400 && body.length > 0) {
+                  return resolve({ buf: body, status });
+                }
+                return resolve({ buf: Buffer.alloc(0), status: status || 502 });
+              }
+              if (err && outBuf.length === 0) {
+                return reject(new Error(stderr ? stderr.toString() : err.message));
+              }
+              resolve({ buf: outBuf, status: outBuf.length > 0 ? 200 : 502 });
             }
-            return resolve({ buf: Buffer.alloc(0), status: status || 502 });
-          }
-          if (err && outBuf.length === 0) {
-            return reject(new Error(stderr ? stderr.toString() : err.message));
-          }
-          resolve({ buf: outBuf, status: outBuf.length > 0 ? 200 : 502 });
-        }
-      );
-    });
+          );
+        })
+    );
 
   const first = await runCurl(headers).catch(() => ({ buf: Buffer.alloc(0), status: 0 }));
   if (first.buf.length > 0 && first.status >= 200 && first.status < 400) {
@@ -674,24 +701,31 @@ export async function fetchTextWithCurlFallback(
       if (res.ok) {
         const txt = await res.text();
         if (txt) return txt;
-      } else if (res.status === 404 || res.status === 410) {
-        void res.body?.cancel().catch(() => {});
         return '';
-      } else if (res.status === 403 || res.status === 429 || res.status === 503) {
-        void res.body?.cancel().catch(() => {});
-        markHostNeedsCurlFallback(url);
-      } else {
-        void res.body?.cancel().catch(() => {});
       }
-    } catch {
+      void res.body?.cancel().catch(() => {});
+      // Only escalate to HTTP/2 / curl on genuine 403/406 TLS-fingerprint blocks.
+      // Never fork curl for 404/410/5xx/429 responses on dead or overloaded mirrors!
+      if (res.status !== 403 && res.status !== 406) {
+        return '';
+      }
       markHostNeedsCurlFallback(url);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? `${err.name} ${err.message} ${String((err as { code?: unknown }).code || '')}`
+          : String(err || '');
+      // Dead mirror / timeout / DNS failure / refused socket will also fail in curl — don't waste a fork!
+      if (/TimeoutError|AbortError|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|EHOSTUNREACH|ERR_SSRF/i.test(msg)) {
+        return '';
+      }
     }
   }
   const fb = await curlGetText(
     url,
     headers,
     Math.max(2, Math.ceil(timeoutMs / 1000)),
-    true,
+    false,
     false
   ).catch(() => ({ text: '' }));
   return fb.text || '';

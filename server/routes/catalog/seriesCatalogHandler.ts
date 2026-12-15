@@ -209,7 +209,7 @@ async function scrapeMovidySeriesCatalog(opts: {
     if (!html) return { series: [], hasMore: false };
 
     const parsedCards = parseMovidyCardsFromHtml(html, MOVIDY_ORIGIN);
-    const maxItems = query ? 14 : 24;
+    const maxItems = query ? 6 : 24;
     const rawItems: {
       title: string;
       movidyUrl: string;
@@ -535,7 +535,7 @@ export async function handleSeriesCatalogRequest(
     const boundedAuthorizedPromise = Promise.race([
       authorizedPagePromise,
       new Promise<{ items: any[]; hasMore: boolean }>((resolve) =>
-        setTimeout(() => resolve({ items: [], hasMore: false }), 1400)
+        setTimeout(() => resolve({ items: [], hasMore: false }), query ? 450 : 1200)
       ),
     ]);
 

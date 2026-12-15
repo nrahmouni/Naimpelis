@@ -210,7 +210,7 @@ export async function liveOnDemandFallbackSearch(
             voteCount: a.voteCount,
           })
       )
-      .slice(0, 4);
+      .slice(0, 2);
 
     if (topTmdbCandidates.length > 0) {
       await Promise.all(
