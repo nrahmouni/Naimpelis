@@ -18037,6 +18037,18 @@ async function saveProviderCatalogSnapshotToPostgres(params) {
   const db = getDrizzleDb();
   if (!db || !isPostgresReady()) return false;
   try {
+    const estimatedBytes = Buffer.byteLength(JSON.stringify(params.payload), "utf8");
+    if (estimatedBytes > XTREAM_PG_MAX_PAYLOAD_BYTES) {
+      logger.debug(
+        { providerId: params.providerId, estimatedBytes },
+        "xtream_pg_catalog_save_skipped_oversized_payload"
+      );
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  try {
     await db.insert(xtreamCatalogCache).values({
       providerId: params.providerId,
       syncedAt: params.syncedAt,
@@ -18107,7 +18119,7 @@ async function loadProviderCatalogSnapshotFromPostgres(providerId, maxAgeMs = 6 
     return null;
   }
 }
-var LOCAL_FALLBACK_FILENAME, seedPromise, memoryProvidersMeta;
+var LOCAL_FALLBACK_FILENAME, seedPromise, memoryProvidersMeta, XTREAM_PG_MAX_PAYLOAD_BYTES;
 var init_xtreamProvidersRepository = __esm({
   "server/services/providers/xtreamProvidersRepository.ts"() {
     init_schema();
@@ -18119,6 +18131,7 @@ var init_xtreamProvidersRepository = __esm({
     LOCAL_FALLBACK_FILENAME = "xtream-providers.json";
     seedPromise = null;
     memoryProvidersMeta = /* @__PURE__ */ new Map();
+    XTREAM_PG_MAX_PAYLOAD_BYTES = 3 * 1024 * 1024;
   }
 });
 
@@ -18127,7 +18140,7 @@ import fs14 from "node:fs";
 import path12 from "node:path";
 import { promisify as promisify2 } from "node:util";
 import zlib5 from "node:zlib";
-async function writeCatalogToRedisChunkedOrDirect(catalog, serialized) {
+async function writeCatalogToRedisChunkedOrDirect(catalog, serialized, precompressedGz) {
   const bytes = Buffer.byteLength(serialized, "utf8");
   if (bytes <= XTREAM_MAX_DIRECT_REDIS_BYTES) {
     await redisSetJson(`xtream:catalog:${catalog.providerId}`, catalog, XTREAM_REDIS_TTL_SEC).catch(
@@ -18137,7 +18150,7 @@ async function writeCatalogToRedisChunkedOrDirect(catalog, serialized) {
     return;
   }
   try {
-    const gz = await gzipAsync(Buffer.from(serialized, "utf8"), { level: 4 });
+    const gz = precompressedGz || await gzipAsync(Buffer.from(serialized, "utf8"), { level: 3 });
     await yieldLoop();
     const b64 = gz.toString("base64");
     if (b64.length > XTREAM_MAX_REDIS_B64_CHARS) {
@@ -18224,6 +18237,36 @@ async function readCatalogFromRedis(providerId) {
   }
   return null;
 }
+function parseCatalogDiskId(fileName) {
+  if (fileName.endsWith(".json.gz")) return fileName.slice(0, -8);
+  if (fileName.endsWith(".json")) return fileName.slice(0, -5);
+  return null;
+}
+async function readCatalogFromDiskAsync(providerId) {
+  const gzPath = path12.join(XTREAM_DISK_CACHE_DIR, `${providerId}.json.gz`);
+  try {
+    const gzBuf = await fs14.promises.readFile(gzPath);
+    await yieldLoop();
+    const jsonBuf = await gunzipAsync2(gzBuf);
+    await yieldLoop();
+    const parsed = JSON.parse(jsonBuf.toString("utf8"));
+    if (parsed && parsed.providerId === providerId && parsed.status === "ready") {
+      return parsed;
+    }
+  } catch {
+  }
+  const jsonPath = path12.join(XTREAM_DISK_CACHE_DIR, `${providerId}.json`);
+  try {
+    const rawText = await fs14.promises.readFile(jsonPath, "utf8");
+    await yieldLoop();
+    const parsed = JSON.parse(rawText);
+    if (parsed && parsed.providerId === providerId && parsed.status === "ready") {
+      return parsed;
+    }
+  } catch {
+  }
+  return null;
+}
 function hydrateWarmProviderCachesFromDiskSync(serverCatalogCache2, syncTtlMs) {
   if (process.env.NODE_ENV === "test" || Boolean(process.env.VITEST)) return 0;
   let hydrated2 = 0;
@@ -18232,8 +18275,8 @@ function hydrateWarmProviderCachesFromDiskSync(serverCatalogCache2, syncTtlMs) {
     const activeProviders = getAllActiveProviders({ includeBelix: true });
     const validProviderIds = new Set(activeProviders.map((p) => p.id));
     for (const fileName of fs14.readdirSync(XTREAM_DISK_CACHE_DIR)) {
-      if (!fileName.endsWith(".json")) continue;
-      const diskId = fileName.slice(0, -5);
+      const diskId = parseCatalogDiskId(fileName);
+      if (!diskId) continue;
       if (!validProviderIds.has(diskId)) {
         try {
           fs14.unlinkSync(path12.join(XTREAM_DISK_CACHE_DIR, fileName));
@@ -18243,20 +18286,26 @@ function hydrateWarmProviderCachesFromDiskSync(serverCatalogCache2, syncTtlMs) {
     }
     const now = Date.now();
     for (const provider of activeProviders) {
-      const filePath = path12.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
-      if (!fs14.existsSync(filePath)) continue;
+      const gzPath = path12.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json.gz`);
+      const jsonPath = path12.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
+      let raw = null;
       try {
-        const raw = JSON.parse(fs14.readFileSync(filePath, "utf8"));
-        if (!raw || raw.providerId !== provider.id || raw.status !== "ready" || now - Number(raw.syncedAt || 0) > XTREAM_DISK_CACHE_MAX_AGE_MS) {
-          continue;
+        if (fs14.existsSync(gzPath)) {
+          raw = JSON.parse(zlib5.gunzipSync(fs14.readFileSync(gzPath)).toString("utf8"));
+        } else if (fs14.existsSync(jsonPath)) {
+          raw = JSON.parse(fs14.readFileSync(jsonPath, "utf8"));
         }
-        serverCatalogCache2.set(provider.id, {
-          data: raw,
-          expiresAt: Math.min(now + syncTtlMs, Number(raw.syncedAt || now) + syncTtlMs)
-        });
-        hydrated2 += 1;
       } catch {
+        raw = null;
       }
+      if (!raw || raw.providerId !== provider.id || raw.status !== "ready" || now - Number(raw.syncedAt || 0) > XTREAM_DISK_CACHE_MAX_AGE_MS) {
+        continue;
+      }
+      serverCatalogCache2.set(provider.id, {
+        data: raw,
+        expiresAt: Math.min(now + syncTtlMs, Number(raw.syncedAt || now) + syncTtlMs)
+      });
+      hydrated2 += 1;
     }
   } catch {
   }
@@ -18272,8 +18321,8 @@ async function hydrateWarmProviderCachesFromDiskAsync(serverCatalogCache2, syncT
     if (diskDirExists) {
       const entries = await fs14.promises.readdir(XTREAM_DISK_CACHE_DIR).catch(() => []);
       for (const fileName of entries) {
-        if (!fileName.endsWith(".json")) continue;
-        const diskId = fileName.slice(0, -5);
+        const diskId = parseCatalogDiskId(fileName);
+        if (!diskId) continue;
         if (!validProviderIds.has(diskId)) {
           await fs14.promises.unlink(path12.join(XTREAM_DISK_CACHE_DIR, fileName)).catch(() => {
           });
@@ -18283,6 +18332,18 @@ async function hydrateWarmProviderCachesFromDiskAsync(serverCatalogCache2, syncT
     const now = Date.now();
     for (const provider of activeProviders) {
       if (serverCatalogCache2.has(provider.id)) continue;
+      if (diskDirExists) {
+        const fromDisk = await readCatalogFromDiskAsync(provider.id).catch(() => null);
+        if (fromDisk && now - Number(fromDisk.syncedAt || 0) <= XTREAM_DISK_CACHE_MAX_AGE_MS) {
+          serverCatalogCache2.set(provider.id, {
+            data: fromDisk,
+            expiresAt: Math.min(now + syncTtlMs, Number(fromDisk.syncedAt || now) + syncTtlMs)
+          });
+          hydrated2 += 1;
+          await yieldLoop();
+          continue;
+        }
+      }
       const fromRedis = await readCatalogFromRedis(provider.id).catch(() => null);
       if (fromRedis && fromRedis.providerId === provider.id && fromRedis.status === "ready" && now - Number(fromRedis.syncedAt || 0) <= XTREAM_DISK_CACHE_MAX_AGE_MS) {
         serverCatalogCache2.set(provider.id, {
@@ -18307,25 +18368,6 @@ async function hydrateWarmProviderCachesFromDiskAsync(serverCatalogCache2, syncT
         await yieldLoop();
         continue;
       }
-      if (!diskDirExists) {
-        await yieldLoop();
-        continue;
-      }
-      const filePath = path12.join(XTREAM_DISK_CACHE_DIR, `${provider.id}.json`);
-      try {
-        const rawText = await fs14.promises.readFile(filePath, "utf8");
-        await yieldLoop();
-        const raw = JSON.parse(rawText);
-        if (!raw || raw.providerId !== provider.id || raw.status !== "ready" || now - Number(raw.syncedAt || 0) > XTREAM_DISK_CACHE_MAX_AGE_MS) {
-          continue;
-        }
-        serverCatalogCache2.set(provider.id, {
-          data: raw,
-          expiresAt: Math.min(now + syncTtlMs, Number(raw.syncedAt || now) + syncTtlMs)
-        });
-        hydrated2 += 1;
-      } catch {
-      }
       await yieldLoop();
     }
   } catch {
@@ -18345,27 +18387,35 @@ async function drainPersistQueue() {
       try {
         await yieldLoop();
         const serialized = JSON.stringify(catalog);
+        const serializedBytes = Buffer.byteLength(serialized, "utf8");
         await yieldLoop();
-        await writeCatalogToRedisChunkedOrDirect(catalog, serialized);
-        await yieldLoop();
-        await saveProviderCatalogSnapshotToPostgres({
-          providerId: catalog.providerId,
-          syncedAt: catalog.syncedAt,
-          expiresAt: catalog.syncedAt + XTREAM_DISK_CACHE_MAX_AGE_MS,
-          counts: {
-            live: catalog.counts.live,
-            movies: catalog.counts.movies,
-            series: catalog.counts.series,
-            total: catalog.counts.live + catalog.counts.movies + catalog.counts.series
-          },
-          payload: catalog
-        }).catch(() => false);
+        const gz = await gzipAsync(Buffer.from(serialized, "utf8"), { level: 3 });
         await yieldLoop();
         await fs14.promises.mkdir(XTREAM_DISK_CACHE_DIR, { recursive: true });
-        const targetPath = path12.join(XTREAM_DISK_CACHE_DIR, `${catalog.providerId}.json`);
-        const tmpPath = `${targetPath}.${process.pid}.tmp`;
-        await fs14.promises.writeFile(tmpPath, serialized, "utf8");
-        await fs14.promises.rename(tmpPath, targetPath);
+        const gzTargetPath = path12.join(XTREAM_DISK_CACHE_DIR, `${catalog.providerId}.json.gz`);
+        const tmpPath = `${gzTargetPath}.${process.pid}.tmp`;
+        await fs14.promises.writeFile(tmpPath, gz);
+        await fs14.promises.rename(tmpPath, gzTargetPath);
+        const legacyJsonPath = path12.join(XTREAM_DISK_CACHE_DIR, `${catalog.providerId}.json`);
+        await fs14.promises.unlink(legacyJsonPath).catch(() => {
+        });
+        await yieldLoop();
+        await writeCatalogToRedisChunkedOrDirect(catalog, serialized, gz);
+        await yieldLoop();
+        if (serializedBytes <= XTREAM_MAX_PG_SNAPSHOT_BYTES) {
+          await saveProviderCatalogSnapshotToPostgres({
+            providerId: catalog.providerId,
+            syncedAt: catalog.syncedAt,
+            expiresAt: catalog.syncedAt + XTREAM_DISK_CACHE_MAX_AGE_MS,
+            counts: {
+              live: catalog.counts.live,
+              movies: catalog.counts.movies,
+              series: catalog.counts.series,
+              total: catalog.counts.live + catalog.counts.movies + catalog.counts.series
+            },
+            payload: catalog
+          }).catch(() => false);
+        }
       } catch {
       }
       await yieldLoop();
@@ -18385,7 +18435,7 @@ function persistWarmProviderCatalogToDisk(catalog) {
     void drainPersistQueue();
   });
 }
-var gzipAsync, gunzipAsync2, XTREAM_DISK_CACHE_DIR, XTREAM_DISK_CACHE_MAX_AGE_MS, XTREAM_REDIS_TTL_SEC, XTREAM_MAX_DIRECT_REDIS_BYTES, XTREAM_REDIS_CHUNK_CHAR_SIZE, XTREAM_MAX_REDIS_B64_CHARS, yieldLoop, pendingPersistCatalogs, persistQueueOrder, persistWorkerActive;
+var gzipAsync, gunzipAsync2, PERSISTENT_DATA_DIR, XTREAM_DISK_CACHE_DIR, XTREAM_DISK_CACHE_MAX_AGE_MS, XTREAM_REDIS_TTL_SEC, XTREAM_MAX_DIRECT_REDIS_BYTES, XTREAM_REDIS_CHUNK_CHAR_SIZE, XTREAM_MAX_REDIS_B64_CHARS, XTREAM_MAX_PG_SNAPSHOT_BYTES, yieldLoop, pendingPersistCatalogs, persistQueueOrder, persistWorkerActive;
 var init_xtreamWarmDiskCache = __esm({
   "server/services/providers/xtreamWarmDiskCache.ts"() {
     init_defaultProviders();
@@ -18393,12 +18443,14 @@ var init_xtreamWarmDiskCache = __esm({
     init_xtreamProvidersRepository();
     gzipAsync = promisify2(zlib5.gzip);
     gunzipAsync2 = promisify2(zlib5.gunzip);
-    XTREAM_DISK_CACHE_DIR = "/tmp/riffan-xtream-cache";
+    PERSISTENT_DATA_DIR = (process.env.DATA_DIR || "").trim();
+    XTREAM_DISK_CACHE_DIR = PERSISTENT_DATA_DIR ? path12.join(PERSISTENT_DATA_DIR, "riffan-xtream-cache") : "/tmp/riffan-xtream-cache";
     XTREAM_DISK_CACHE_MAX_AGE_MS = 6 * 60 * 60 * 1e3;
     XTREAM_REDIS_TTL_SEC = 6 * 3600;
     XTREAM_MAX_DIRECT_REDIS_BYTES = 900 * 1024;
     XTREAM_REDIS_CHUNK_CHAR_SIZE = 7e5;
     XTREAM_MAX_REDIS_B64_CHARS = 6 * 1024 * 1024;
+    XTREAM_MAX_PG_SNAPSHOT_BYTES = 3 * 1024 * 1024;
     yieldLoop = () => new Promise((resolve) => setImmediate(resolve));
     pendingPersistCatalogs = /* @__PURE__ */ new Map();
     persistQueueOrder = [];
@@ -18600,7 +18652,14 @@ function hydrateWarmProviderCachesFromDiskSync2() {
 }
 async function hydrateWarmProviderCachesFromDiskAsync2() {
   const count = await hydrateWarmProviderCachesFromDiskAsync(serverCatalogCache, SERVER_SYNC_TTL_MS);
-  if (count > 0) notifyWarmCatalogUpdated();
+  if (count > 0) {
+    for (const entry of serverCatalogCache.values()) {
+      if (entry.data.status === "ready") {
+        scheduleWarmCatalogTitleIndex(entry.data);
+      }
+    }
+    notifyWarmCatalogUpdated();
+  }
   return count;
 }
 function isAccountRejectedPayload(data) {
@@ -19286,10 +19345,15 @@ async function prewarmAllDefaultProviders() {
   prewarmRunningPromise = (async () => {
     await prewarmAllLiveProviders();
     const activeProviders = getAllActiveProviders({ includeBelix: true });
-    await runWithConcurrencyLimit(activeProviders, MAX_CONCURRENT_PROVIDER_SYNCS, async (p) => {
+    for (const p of activeProviders) {
+      const existing = serverCatalogCache.get(p.id);
+      const alreadyWarmFull = Boolean(
+        existing && existing.expiresAt > Date.now() && existing.data.status === "ready" && existing.data.liveStreams.length > 0 && (existing.data.vodStreams.length > 0 || existing.data.seriesList.length > 0)
+      );
+      if (alreadyWarmFull) continue;
       await syncProviderCatalog(p.id, false).catch(() => null);
-      await new Promise((resolve) => setImmediate(resolve));
-    });
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+    }
   })().finally(() => {
     prewarmRunningPromise = null;
   });
@@ -32319,6 +32383,22 @@ var init_channelHealthMonitor = __esm({
               if (q.length < 4 || Boolean(options?.fetchImpl)) {
                 q.push(entry);
               }
+            } else if (entry[0].startsWith("/api/belix/stream/")) {
+              if (!options?.fetchImpl && isProviderViewerActive("belix")) {
+                const existing = this.trackHealth.get(entry[0]);
+                if (existing) {
+                  this.trackHealth.set(entry[0], { ...existing, checkedAt: sweepCheckNow });
+                }
+                continue;
+              }
+              let q = providerQueues.get("belix");
+              if (!q) {
+                q = [];
+                providerQueues.set("belix", q);
+              }
+              if (q.length < 4 || Boolean(options?.fetchImpl)) {
+                q.push(entry);
+              }
             } else if (entry[0].startsWith("/api/futbolvivo/live/")) {
               if (futbolVivoQueue.length < 6 || Boolean(options?.fetchImpl)) {
                 futbolVivoQueue.push(entry);
@@ -32694,9 +32774,8 @@ var init_channelHealthMonitor = __esm({
           }
           problemAlerts.sort((a, b) => (a.info.failCount || 0) - (b.info.failCount || 0)).slice(0, 8).forEach(({ url, info }) => {
             this.lastTrackAlertAt.set(url, nowTs);
-            const isChronicDead = (info.failCount || 0) >= 10;
             emitStructuredLog({
-              level: info.status === "down" && !isChronicDead ? "error" : "warn",
+              level: "warn",
               component: "stream",
               durationMs: info.latencyMs,
               message: info.status === "down" ? "channel_track_down" : "channel_track_degraded_latency",
@@ -92220,40 +92299,47 @@ async function handleCatalogMediaExtract(params) {
       }
     }
   }
-  const hardResolveStopAt = extractStartedAt + (wave1FallbackSelection ? 8400 : 9800);
+  const fallbackLang = String(wave1FallbackSelection?.resolvedTrack?.lang || "").toUpperCase();
+  const fallbackIsForeignForSpanish = Boolean(wave1FallbackSelection) && (preferLang === "ES" || preferLang === "LAT") && fallbackLang !== "ES" && fallbackLang !== "LAT" && fallbackLang !== "VOSE";
+  const isPreferredUpgradeTrack = (tr) => {
+    if (!fallbackIsForeignForSpanish) return true;
+    const l = String(tr.lang || "").toUpperCase();
+    return l === "ES" || l === "LAT" || l === "VOSE" || l === "EN";
+  };
+  const hardResolveStopAt = extractStartedAt + (!wave1FallbackSelection ? 9800 : fallbackIsForeignForSpanish ? 9600 : 8400);
   if (!resolvedSelection) {
-    const wave2WaitCeiling = wave1FallbackSelection ? 6200 : 6800;
+    const wave2WaitCeiling = !wave1FallbackSelection || fallbackIsForeignForSpanish ? 6800 : 6200;
     const wave2RemainingForWait = Math.max(200, wave2WaitCeiling - (Date.now() - extractStartedAt));
-    const fallbackLang = String(wave1FallbackSelection?.resolvedTrack?.lang || "").toUpperCase();
-    const fallbackIsForeignForSpanish = Boolean(wave1FallbackSelection) && (preferLang === "ES" || preferLang === "LAT") && fallbackLang !== "ES" && fallbackLang !== "LAT" && fallbackLang !== "VOSE";
-    const wave2WaitCap = !wave1FallbackSelection ? 3600 : fallbackIsForeignForSpanish ? 2400 : 1e3;
+    const wave2WaitCap = !wave1FallbackSelection ? 3600 : fallbackIsForeignForSpanish ? 3400 : 1e3;
     const wave2WaitMs = Math.min(wave2WaitCap, wave2RemainingForWait);
     await withExtractTimeout2(fullDiscoveryPromise, wave2WaitMs, void 0);
     const snap2 = buildRankedSnapshot();
     orderedTracks = snap2.orderedTracks;
+    const wave2Candidates = fallbackIsForeignForSpanish ? snap2.orderedTracks.filter(isPreferredUpgradeTrack) : snap2.orderedTracks;
     const wave2BudgetRemaining = hardResolveStopAt - Date.now();
-    if (wave2BudgetRemaining >= 600) {
+    if (wave2Candidates.length > 0 && wave2BudgetRemaining >= 600) {
       resolvedSelection = await resolveOrderedCandidateTracks({
-        orderedTracks: snap2.orderedTracks,
+        orderedTracks: wave2Candidates,
         getLangScore: snap2.getLangScore,
         sourcePriority: snap2.sourcePriority,
         getTrackHealthScore: snap2.getTrackHealthScore,
         isSandboxedFrame,
         directOnly: true,
-        maxResolveBudgetMs: Math.min(3200, wave2BudgetRemaining),
+        maxResolveBudgetMs: Math.min(fallbackIsForeignForSpanish ? 3800 : 3200, wave2BudgetRemaining),
         hardStopAt: hardResolveStopAt,
         deadUrls
       });
     }
-    if (!resolvedSelection && !wave1FallbackSelection && hardResolveStopAt - Date.now() >= 900) {
+    if (!resolvedSelection && (!wave1FallbackSelection || fallbackIsForeignForSpanish) && hardResolveStopAt - Date.now() >= 900) {
       if (!allDiscoverySettled) {
-        const lateWaitMs = Math.max(0, Math.min(1200, hardResolveStopAt - Date.now() - 1200));
+        const lateWaitMs = Math.max(0, Math.min(1400, hardResolveStopAt - Date.now() - 1200));
         if (lateWaitMs > 120) {
           await withExtractTimeout2(fullDiscoveryPromise, lateWaitMs, void 0);
         }
       }
       const snapLate = buildRankedSnapshot();
-      const hasUntriedLateTracks = snapLate.orderedTracks.some((tr) => {
+      const lateCandidates = fallbackIsForeignForSpanish ? snapLate.orderedTracks.filter(isPreferredUpgradeTrack) : snapLate.orderedTracks;
+      const hasUntriedLateTracks = lateCandidates.some((tr) => {
         const key = String(tr.resolvedStreamUrl || tr.sourceUrl || "").trim();
         return Boolean(key) && !deadUrls.has(key);
       });
@@ -92261,7 +92347,7 @@ async function handleCatalogMediaExtract(params) {
       if (hasUntriedLateTracks && lateBudgetRemaining >= 600) {
         orderedTracks = snapLate.orderedTracks;
         resolvedSelection = await resolveOrderedCandidateTracks({
-          orderedTracks: snapLate.orderedTracks,
+          orderedTracks: lateCandidates,
           getLangScore: snapLate.getLangScore,
           sourcePriority: snapLate.sourcePriority,
           getTrackHealthScore: snapLate.getTrackHealthScore,
@@ -92478,6 +92564,21 @@ async function handleCatalogMediaExtract(params) {
         canUseCloudBrowser: false,
         error: `Este cap\xEDtulo a\xFAn no se ha estrenado (estreno previsto: ${formattedDate}).`
       });
+    }
+    if (effectiveMediaType === "movie" && /^\d{4}-\d{2}-\d{2}$/.test(movieReleaseDate)) {
+      const releaseTs = Date.parse(`${movieReleaseDate}T00:00:00Z`);
+      const twentyOneDaysMs = 21 * 24 * 60 * 60 * 1e3;
+      if (Number.isFinite(releaseTs) && releaseTs >= Date.now() - twentyOneDaysMs) {
+        const [y, m, d] = movieReleaseDate.split("-");
+        const formattedDate = y && m && d ? `${d}/${m}/${y}` : movieReleaseDate;
+        return sendUnavailable(404, {
+          success: false,
+          unreleased: true,
+          airDate: movieReleaseDate,
+          canUseCloudBrowser: false,
+          error: `Esta pel\xEDcula acaba de estrenarse en cines (${formattedDate}) y a\xFAn no tiene enlace HD disponible.`
+        });
+      }
     }
     if (tmdbOriginalLanguage === "es" && preferLang === "ES") {
       return sendUnavailable(503, {
@@ -129036,30 +129137,29 @@ function startRuntimeWarmupAndSchedulers() {
             (err) => logger.warn({ err }, "prewarm_cinema_editorial_failed")
           );
         });
-        scheduleOnce(1e4, () => {
+        scheduleOnce(12e3, () => {
           if (getAllWarmProviderCatalogs().length < 6) {
             void prewarmAllLiveProviders().catch(
               (err) => logger.warn({ err }, "prewarm_xtream_live_failed")
             );
           }
         });
-        scheduleOnce(16e3, () => {
+        scheduleOnce(22e3, () => {
           void refreshFamelackAndWorldCatalog(false).catch(
             (err) => logger.warn({ err }, "prewarm_world_failed")
           );
         });
-        scheduleOnce(24e3, () => {
+        scheduleOnce(32e3, () => {
+          void resolveActiveGnulaMirrors().catch(
+            (err) => logger.warn({ err }, "prewarm_gnula_failed")
+          );
+        });
+        scheduleOnce(45e3, () => {
           void prewarmAllDefaultProviders().catch(
             (err) => logger.warn({ err }, "prewarm_xtream_providers_failed")
           );
         });
-        scheduleOnce(3e4, () => {
-          void resolveActiveGnulaMirrors().catch(
-            (err) => logger.warn({ err }, "prewarm_gnula_failed")
-          );
-          startCatalogRefreshScheduler(15 * 60 * 1e3, 4e3);
-        });
-        scheduleOnce(38e3, () => {
+        scheduleOnce(65e3, () => {
           void channelHealthMonitor.prewarmFlagshipSignals(
             [
               ...TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS,
@@ -129068,8 +129168,11 @@ function startRuntimeWarmupAndSchedulers() {
             30
           ).catch((err) => logger.warn({ err }, "prewarm_flagship_signals_failed"));
         });
-        scheduleNextTopTdtWarmup(42e3, 5e3);
-        scheduleOnce(48e3, () => {
+        scheduleNextTopTdtWarmup(75e3, 5e3);
+        scheduleOnce(9e4, () => {
+          startCatalogRefreshScheduler(20 * 60 * 1e3, 1e4);
+        });
+        scheduleOnce(115e3, () => {
           channelHealthMonitor.startScheduler(
             () => [
               ...applySyncedStreamsToChannels(getLiveChannelsFromRegistry()),
@@ -129078,7 +129181,7 @@ function startRuntimeWarmupAndSchedulers() {
               ...getCachedSportsMatches()
             ],
             6 * 60 * 1e3,
-            18e3
+            2e4
           );
         });
       } catch (err) {

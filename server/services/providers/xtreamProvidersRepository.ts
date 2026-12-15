@@ -501,6 +501,8 @@ export async function upsertProviderFromAdmin(
   return found;
 }
 
+const XTREAM_PG_MAX_PAYLOAD_BYTES = 3 * 1024 * 1024;
+
 export async function saveProviderCatalogSnapshotToPostgres(params: {
   providerId: string;
   syncedAt: number;
@@ -510,6 +512,18 @@ export async function saveProviderCatalogSnapshotToPostgres(params: {
 }): Promise<boolean> {
   const db = getDrizzleDb();
   if (!db || !isPostgresReady()) return false;
+  try {
+    const estimatedBytes = Buffer.byteLength(JSON.stringify(params.payload), 'utf8');
+    if (estimatedBytes > XTREAM_PG_MAX_PAYLOAD_BYTES) {
+      logger.debug(
+        { providerId: params.providerId, estimatedBytes },
+        'xtream_pg_catalog_save_skipped_oversized_payload'
+      );
+      return false;
+    }
+  } catch {
+    return false;
+  }
   try {
     await db
       .insert(xtreamCatalogCache)

@@ -186,34 +186,33 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
           );
         });
 
-        // Phase 3 (10s / 16s / 24s): Heavy network catalogs staggered so Event Loop stays responsive
-        scheduleOnce(10_000, () => {
+        // Phase 3 (12s / 22s / 32s / 45s): Heavy network catalogs staggered so Event Loop stays responsive
+        scheduleOnce(12_000, () => {
           if (getAllWarmProviderCatalogs().length < 6) {
             void prewarmAllLiveProviders().catch((err) =>
               logger.warn({ err }, 'prewarm_xtream_live_failed')
             );
           }
         });
-        scheduleOnce(16_000, () => {
+        scheduleOnce(22_000, () => {
           void refreshFamelackAndWorldCatalog(false).catch((err) =>
             logger.warn({ err }, 'prewarm_world_failed')
           );
         });
-        scheduleOnce(24_000, () => {
+        scheduleOnce(32_000, () => {
+          void resolveActiveGnulaMirrors().catch((err) =>
+            logger.warn({ err }, 'prewarm_gnula_failed')
+          );
+        });
+        scheduleOnce(45_000, () => {
           void prewarmAllDefaultProviders().catch((err) =>
             logger.warn({ err }, 'prewarm_xtream_providers_failed')
           );
         });
 
-        // Phase 4 (30s-48s): VOD mirrors, catalog refresh scheduler, direct-CDN health sweeps
-        scheduleOnce(30_000, () => {
-          void resolveActiveGnulaMirrors().catch((err) =>
-            logger.warn({ err }, 'prewarm_gnula_failed')
-          );
-          startCatalogRefreshScheduler(15 * 60 * 1000, 4_000);
-        });
-
-        scheduleOnce(38_000, () => {
+        // Phase 4 (65s-115s): Flagship live signals, VOD catalog refresh scheduler, direct-CDN health sweeps.
+        // Staggered well past boot hydration so live probes never hit false probe_wall_timeout under startup CPU load.
+        scheduleOnce(65_000, () => {
           void channelHealthMonitor
             .prewarmFlagshipSignals(
               [
@@ -225,9 +224,13 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
             .catch((err) => logger.warn({ err }, 'prewarm_flagship_signals_failed'));
         });
 
-        scheduleNextTopTdtWarmup(42_000, 5_000);
+        scheduleNextTopTdtWarmup(75_000, 5_000);
 
-        scheduleOnce(48_000, () => {
+        scheduleOnce(90_000, () => {
+          startCatalogRefreshScheduler(20 * 60 * 1000, 10_000);
+        });
+
+        scheduleOnce(115_000, () => {
           channelHealthMonitor.startScheduler(
             () => [
               ...applySyncedStreamsToChannels(getLiveChannelsFromRegistry()),
@@ -236,7 +239,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
               ...getCachedSportsMatches(),
             ],
             6 * 60 * 1000,
-            18_000
+            20_000
           );
         });
       } catch (err) {

@@ -820,53 +820,69 @@ export async function handleCatalogMediaExtract(
 
   // Wave 2 (Bounded Rescue): stay strictly within the 12s server budget so valid streams never hit false 504s.
   // Hard stop ceiling leaves >=2.2s headroom for buildResolvedCatalogStreamResult + subtitles + response flush.
-  const hardResolveStopAt = extractStartedAt + (wave1FallbackSelection ? 8_400 : 9_800);
+  const fallbackLang = String(wave1FallbackSelection?.resolvedTrack?.lang || '').toUpperCase();
+  const fallbackIsForeignForSpanish =
+    Boolean(wave1FallbackSelection) &&
+    (preferLang === 'ES' || preferLang === 'LAT') &&
+    fallbackLang !== 'ES' &&
+    fallbackLang !== 'LAT' &&
+    fallbackLang !== 'VOSE';
+  const isPreferredUpgradeTrack = (tr: TrackRecord): boolean => {
+    if (!fallbackIsForeignForSpanish) return true;
+    const l = String(tr.lang || '').toUpperCase();
+    return l === 'ES' || l === 'LAT' || l === 'VOSE' || l === 'EN';
+  };
+  const hardResolveStopAt =
+    extractStartedAt + (!wave1FallbackSelection ? 9_800 : fallbackIsForeignForSpanish ? 9_600 : 8_400);
   if (!resolvedSelection) {
-    const wave2WaitCeiling = wave1FallbackSelection ? 6_200 : 6_800;
+    const wave2WaitCeiling = !wave1FallbackSelection || fallbackIsForeignForSpanish ? 6_800 : 6_200;
     const wave2RemainingForWait = Math.max(200, wave2WaitCeiling - (Date.now() - extractStartedAt));
-    const fallbackLang = String(wave1FallbackSelection?.resolvedTrack?.lang || '').toUpperCase();
-    const fallbackIsForeignForSpanish =
-      Boolean(wave1FallbackSelection) &&
-      (preferLang === 'ES' || preferLang === 'LAT') &&
-      fallbackLang !== 'ES' &&
-      fallbackLang !== 'LAT' &&
-      fallbackLang !== 'VOSE';
     const wave2WaitCap = !wave1FallbackSelection
       ? 3_600
       : fallbackIsForeignForSpanish
-      ? 2_400
+      ? 3_400
       : 1_000;
     const wave2WaitMs = Math.min(wave2WaitCap, wave2RemainingForWait);
     await withExtractTimeout(fullDiscoveryPromise, wave2WaitMs, undefined);
     const snap2 = buildRankedSnapshot();
     orderedTracks = snap2.orderedTracks;
+    const wave2Candidates = fallbackIsForeignForSpanish
+      ? snap2.orderedTracks.filter(isPreferredUpgradeTrack)
+      : snap2.orderedTracks;
 
     const wave2BudgetRemaining = hardResolveStopAt - Date.now();
-    if (wave2BudgetRemaining >= 600) {
+    if (wave2Candidates.length > 0 && wave2BudgetRemaining >= 600) {
       resolvedSelection = await resolveOrderedCandidateTracks({
-        orderedTracks: snap2.orderedTracks,
+        orderedTracks: wave2Candidates,
         getLangScore: snap2.getLangScore,
         sourcePriority: snap2.sourcePriority,
         getTrackHealthScore: snap2.getTrackHealthScore,
         isSandboxedFrame,
         directOnly: true,
-        maxResolveBudgetMs: Math.min(3_200, wave2BudgetRemaining),
+        maxResolveBudgetMs: Math.min(fallbackIsForeignForSpanish ? 3_800 : 3_200, wave2BudgetRemaining),
         hardStopAt: hardResolveStopAt,
         deadUrls,
       });
     }
 
-    // Late-arrival harvest: if Gnula / SeriesMetro / Xtream settled while Wave 2 was resolving,
-    // harvest and resolve them strictly inside hardResolveStopAt before giving up!
-    if (!resolvedSelection && !wave1FallbackSelection && hardResolveStopAt - Date.now() >= 900) {
+    // Late-arrival harvest: if Gnula / Movidy / SeriesMetro / Xtream settled while Wave 2 was resolving,
+    // harvest and resolve them strictly inside hardResolveStopAt before giving up or falling back to foreign audio!
+    if (
+      !resolvedSelection &&
+      (!wave1FallbackSelection || fallbackIsForeignForSpanish) &&
+      hardResolveStopAt - Date.now() >= 900
+    ) {
       if (!allDiscoverySettled) {
-        const lateWaitMs = Math.max(0, Math.min(1_200, hardResolveStopAt - Date.now() - 1_200));
+        const lateWaitMs = Math.max(0, Math.min(1_400, hardResolveStopAt - Date.now() - 1_200));
         if (lateWaitMs > 120) {
           await withExtractTimeout(fullDiscoveryPromise, lateWaitMs, undefined);
         }
       }
       const snapLate = buildRankedSnapshot();
-      const hasUntriedLateTracks = snapLate.orderedTracks.some((tr) => {
+      const lateCandidates = fallbackIsForeignForSpanish
+        ? snapLate.orderedTracks.filter(isPreferredUpgradeTrack)
+        : snapLate.orderedTracks;
+      const hasUntriedLateTracks = lateCandidates.some((tr) => {
         const key = String(tr.resolvedStreamUrl || tr.sourceUrl || '').trim();
         return Boolean(key) && !deadUrls.has(key);
       });
@@ -874,7 +890,7 @@ export async function handleCatalogMediaExtract(
       if (hasUntriedLateTracks && lateBudgetRemaining >= 600) {
         orderedTracks = snapLate.orderedTracks;
         resolvedSelection = await resolveOrderedCandidateTracks({
-          orderedTracks: snapLate.orderedTracks,
+          orderedTracks: lateCandidates,
           getLangScore: snapLate.getLangScore,
           sourcePriority: snapLate.sourcePriority,
           getTrackHealthScore: snapLate.getTrackHealthScore,
@@ -1107,6 +1123,21 @@ export async function handleCatalogMediaExtract(
         canUseCloudBrowser: false,
         error: `Este capítulo aún no se ha estrenado (estreno previsto: ${formattedDate}).`,
       });
+    }
+    if (effectiveMediaType === 'movie' && /^\d{4}-\d{2}-\d{2}$/.test(movieReleaseDate)) {
+      const releaseTs = Date.parse(`${movieReleaseDate}T00:00:00Z`);
+      const twentyOneDaysMs = 21 * 24 * 60 * 60 * 1000;
+      if (Number.isFinite(releaseTs) && releaseTs >= Date.now() - twentyOneDaysMs) {
+        const [y, m, d] = movieReleaseDate.split('-');
+        const formattedDate = y && m && d ? `${d}/${m}/${y}` : movieReleaseDate;
+        return sendUnavailable(404, {
+          success: false,
+          unreleased: true,
+          airDate: movieReleaseDate,
+          canUseCloudBrowser: false,
+          error: `Esta película acaba de estrenarse en cines (${formattedDate}) y aún no tiene enlace HD disponible.`,
+        });
+      }
     }
     if (tmdbOriginalLanguage === 'es' && preferLang === 'ES') {
       return sendUnavailable(503, {

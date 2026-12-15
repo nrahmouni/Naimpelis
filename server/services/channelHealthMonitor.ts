@@ -601,6 +601,23 @@ export class ChannelHealthMonitor {
           if (q.length < 4 || Boolean(options?.fetchImpl)) {
             q.push(entry);
           }
+        } else if (entry[0].startsWith('/api/belix/stream/')) {
+          if (!options?.fetchImpl && isProviderViewerActive('belix')) {
+            const existing = this.trackHealth.get(entry[0]);
+            if (existing) {
+              this.trackHealth.set(entry[0], { ...existing, checkedAt: sweepCheckNow });
+            }
+            continue;
+          }
+          let q = providerQueues.get('belix');
+          if (!q) {
+            q = [];
+            providerQueues.set('belix', q);
+          }
+          // Probe Belix sequentially and cap per sweep to respect Xtream max_connections
+          if (q.length < 4 || Boolean(options?.fetchImpl)) {
+            q.push(entry);
+          }
         } else if (entry[0].startsWith('/api/futbolvivo/live/')) {
           if (futbolVivoQueue.length < 6 || Boolean(options?.fetchImpl)) {
             futbolVivoQueue.push(entry);
@@ -1054,9 +1071,8 @@ export class ChannelHealthMonitor {
         .slice(0, 8)
         .forEach(({ url, info }) => {
           this.lastTrackAlertAt.set(url, nowTs);
-          const isChronicDead = (info.failCount || 0) >= 10;
           emitStructuredLog({
-            level: info.status === 'down' && !isChronicDead ? 'error' : 'warn',
+            level: 'warn',
             component: 'stream',
             durationMs: info.latencyMs,
             message: info.status === 'down' ? 'channel_track_down' : 'channel_track_degraded_latency',

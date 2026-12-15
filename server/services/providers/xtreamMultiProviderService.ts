@@ -481,7 +481,14 @@ export function hydrateWarmProviderCachesFromDiskSync(): number {
 
 export async function hydrateWarmProviderCachesFromDiskAsync(): Promise<number> {
   const count = await hydrateDiskAsync(serverCatalogCache, SERVER_SYNC_TTL_MS);
-  if (count > 0) notifyWarmCatalogUpdated();
+  if (count > 0) {
+    for (const entry of serverCatalogCache.values()) {
+      if (entry.data.status === 'ready') {
+        scheduleWarmCatalogTitleIndex(entry.data);
+      }
+    }
+    notifyWarmCatalogUpdated();
+  }
   return count;
 }
 
@@ -1338,10 +1345,20 @@ export async function prewarmAllDefaultProviders(): Promise<void> {
   prewarmRunningPromise = (async () => {
     await prewarmAllLiveProviders();
     const activeProviders = getAllActiveProviders({ includeBelix: true });
-    await runWithConcurrencyLimit(activeProviders, MAX_CONCURRENT_PROVIDER_SYNCS, async (p) => {
+    for (const p of activeProviders) {
+      const existing = serverCatalogCache.get(p.id);
+      const alreadyWarmFull = Boolean(
+        existing &&
+          existing.expiresAt > Date.now() &&
+          existing.data.status === 'ready' &&
+          existing.data.liveStreams.length > 0 &&
+          (existing.data.vodStreams.length > 0 || existing.data.seriesList.length > 0)
+      );
+      if (alreadyWarmFull) continue;
       await syncProviderCatalog(p.id, false).catch(() => null);
-      await new Promise<void>((resolve) => setImmediate(resolve));
-    });
+      // Stagger cold provider full syncs one-by-one so JSON parsing never starves live playback requests.
+      await new Promise<void>((resolve) => setTimeout(resolve, 2_500));
+    }
   })().finally(() => {
     prewarmRunningPromise = null;
   });
