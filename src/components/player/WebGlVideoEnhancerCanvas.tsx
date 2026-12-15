@@ -44,6 +44,7 @@ uniform float u_brightness;
 uniform float u_saturation;
 uniform float u_skinProtect;
 uniform float u_turfPop;
+uniform float u_dehaze;
 uniform float u_splitEnabled;
 uniform float u_splitX;
 
@@ -91,6 +92,14 @@ void main() {
     0.0,
     1.0
   );
+
+  // Anti-fog: conservative local veil suppression using the already sampled neighborhood.
+  // Protect dark regions, bright graphics and saturated colors; no extra texture reads.
+  float localDark = min(mn.r, min(mn.g, mn.b));
+  float localLuma = calcLuma(avg5);
+  float fogMask = smoothstep(0.10, 0.38, localDark) * (1.0 - smoothstep(0.70, 0.94, localLuma));
+  float veil = clamp(u_dehaze * fogMask, 0.0, 0.14);
+  sharpened = clamp((sharpened - vec3(veil)) / (1.0 - veil), 0.0, 1.0);
 
   // 3) Synthetic HDR inverse tone-mapping + shadow lift preserving pure OLED blacks
   float luma = calcLuma(sharpened);
@@ -263,6 +272,7 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
       saturation: gl.getUniformLocation(program, 'u_saturation'),
       skinProtect: gl.getUniformLocation(program, 'u_skinProtect'),
       turfPop: gl.getUniformLocation(program, 'u_turfPop'),
+      dehaze: gl.getUniformLocation(program, 'u_dehaze'),
       splitEnabled: gl.getUniformLocation(program, 'u_splitEnabled'),
       splitX: gl.getUniformLocation(program, 'u_splitX'),
     };
@@ -366,6 +376,7 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
       gl.uniform1f(uniforms.saturation, p.saturation);
       gl.uniform1f(uniforms.skinProtect, p.skinProtect);
       gl.uniform1f(uniforms.turfPop, p.turfPop);
+      gl.uniform1f(uniforms.dehaze, p.effectiveProfile === 'dehaze' ? (p.intensity === 'soft' ? 0.045 : p.intensity === 'max' ? 0.14 : 0.085) : 0);
       gl.uniform1f(uniforms.splitEnabled, isSplit ? 1 : 0);
       gl.uniform1f(uniforms.splitX, Math.max(0.05, Math.min(0.95, splitPct / 100)));
 
