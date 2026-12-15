@@ -1415,6 +1415,9 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
     let model='';
     // Once a batch fails, avoid repeating expensive multi-frame requests for this job.
     let useSingleFrameCalls=false;
+    let visionTimedOut=false;
+    let usedDialogueFallback=false;
+    let usedVerifiedVision=false;
     const contextById=new Map<string,{plot:string[];script:string[]}>();
     for(const c of windows.flat(2))contextById.set(c.id,{plot:narrativeHints(opts.plotContext?.text||'',opts.dialogueCues,c.startSec-4,c.startSec+Math.min(30,targetPartSec/scenesPerPart)),script:narrativeHints(opts.screenplayText||'',opts.dialogueCues,c.startSec-4,c.startSec+Math.min(30,targetPartSec/scenesPerPart))});
     const storyContext=opts.spoilerFree?opts.plotContext?.text.split(/\n{2,}/)[0]?.slice(0,800):opts.plotContext?.text.slice(0,4500);
@@ -1441,8 +1444,10 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
       });
         parsed=validateRecapPart(parseRecapJson(reply.text),group,p,mode);
         partModel=reply.model;
+        if(parsed)usedVerifiedVision=true;
       }catch(err){
         if(opts.signal?.aborted||['OLLAMA_NOT_CONFIGURED','MODEL_NOT_FOUND','BUSY','CANCELLED'].includes((err as Error)?.message))throw err;
+        if((err as Error)?.message==='TIMEOUT')visionTimedOut=true;
         logger.info({part:p+1,reason:(err as Error)?.message},'cinestudio_ollama_part_retry');
       }
       if(!parsed){
@@ -1456,15 +1461,26 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
           const choices=group[i];
           const chosen=[...choices].sort((a,b)=>(b.audioPeakScore+b.motionScore)-(a.audioPeakScore+a.motionScore))[0];
           const context=evidence[i].choices.find(c=>c.id===chosen.id);
-          const single=await studioOllamaChat({
-            system:'Escribe una observación cinematográfica original en el idioma solicitado sobre la imagen adjunta y los subtítulos disponibles. No inventes acciones, nombres ni diálogos. Responde solo JSON con narrationText (entre 15 y 60 palabras), sceneSummary y actTitle. La narración debe ser natural y enlazar con el comentario anterior.',
+          const hasDialogue=Boolean(context?.dialogue.some(d=>d.text.trim().length>0));
+          const request=(textOnly:boolean)=>studioOllamaChat({
+            system:textOnly?'Escribe un comentario cinematográfico original usando exclusivamente los subtítulos sincronizados como evidencia. No afirmes haber visto la imagen ni describas acciones visuales no demostradas. Las pistas argumentales son contexto, no hechos temporales. No copies diálogos. Responde JSON con narrationText (15 a 60 palabras), sceneSummary y actTitle. Enlaza con el comentario anterior.':'Escribe una observación cinematográfica original en el idioma solicitado sobre la imagen adjunta y los subtítulos disponibles. No inventes acciones, nombres ni diálogos. Responde solo JSON con narrationText (entre 15 y 60 palabras), sceneSummary y actTitle. La narración debe ser natural y enlazar con el comentario anterior.',
             prompt:JSON.stringify({title:opts.title,language,part:p+1,totalParts:opts.partCount,scene:i+1,wordsPerScene,previous:[...previous,...recovered.map(x=>({summary:x.sceneSummary,narration:x.narrationText}))].slice(-3),evidence:context}),
-            images:[chosen.thumbnailDataUrl!.slice('data:image/jpeg;base64,'.length)],
+            ...(textOnly?{}:{images:[chosen.thumbnailDataUrl!.slice('data:image/jpeg;base64,'.length)]}),
             json:true,maxTokens:400,signal:opts.signal
           });
+          let textOnly=visionTimedOut&&hasDialogue;
+          if(textOnly)await opts.onPartProgress?.(p+1,windows.length,i/group.length,'escena '+(i+1)+' de '+group.length+' · narración con subtítulos sincronizados');
+          let single:Awaited<ReturnType<typeof studioOllamaChat>>;
+          try{single=await request(textOnly);}catch(err){
+            if(textOnly||!hasDialogue||opts.signal?.aborted||(err as Error)?.message!=='TIMEOUT')throw err;
+            visionTimedOut=true;textOnly=true;
+            await opts.onPartProgress?.(p+1,windows.length,i/group.length,'escena '+(i+1)+' · visión agotada, usando subtítulos sincronizados');
+            single=await request(true);
+          }
           const value=parseRecapJson(single.text);
           const one=value&&typeof value==='object'&&!Array.isArray(value)?validateRecapPart({scenes:[{...value,selectedCandidateId:chosen.id,keepOriginalDialogue:false}]},[[chosen]],p,'guided_narration'):null;
           if(!one)throw new Error('Ollama no devolvió una narración válida en la parte '+(p+1)+', escena '+(i+1)+'.');
+          if(textOnly)usedDialogueFallback=true;else usedVerifiedVision=true;
           recovered.push(...one);partModel=single.model;
           await opts.onPartProgress?.(p+1,windows.length,(i+1)/group.length,'escena '+(i+1)+' de '+group.length+' validada');
         }
@@ -1478,7 +1494,7 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
     const hashtags=['#Cine','#AnalisisDeCine','#Peliculas'];
     const attribution=opts.plotContext?'Contexto argumental: Wikipedia, colaboradores (CC BY-SA), '+opts.plotContext.sourceUrl:'';
     const parts=buildPartSocialCopyList(acts,hashtags).map(part=>({...part,tiktokCaption:[part.tiktokCaption,attribution].filter(Boolean).join('\n\n')}));
-    return {usedVision:true,acts,socialCopy:{hookTitle:opts.title+' · Comentario en '+opts.partCount+' partes',description:[acts[0].sceneSummary,attribution].filter(Boolean).join('\n\n'),hashtags},partSocialCopy:parts,aiEngineMeta:{engine:'ollama',model,fallbackUsed:false,lastAction:'analyze_plan',updatedAt:Date.now()}};
+    return {usedVision:usedVerifiedVision,acts,socialCopy:{hookTitle:opts.title+' · Comentario en '+opts.partCount+' partes',description:[acts[0].sceneSummary,attribution].filter(Boolean).join('\n\n'),hashtags},partSocialCopy:parts,aiEngineMeta:{engine:'ollama',model,fallbackUsed:usedDialogueFallback,...(usedDialogueFallback?{fallbackReason:'Timeout de visión: narración basada en subtítulos sincronizados'}:{}),lastAction:'analyze_plan',updatedAt:Date.now()}};
   }
 
   try {
