@@ -251,6 +251,7 @@ function buildOrderedTvPreplayTracks(ch, startIdx, skipFailedMaps) {
 }
 
 function prewarmTdtChannelOnTv(ch, trackIndex) {
+  if (typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice && activeScreen === 'player') return;
   if (!ch || !ch.channels || !ch.channels.length) return;
   var idx = typeof trackIndex === 'number' ? trackIndex : 0;
   if (getCachedTvPreplay(ch.id, idx)) return;
@@ -293,6 +294,8 @@ function prewarmTdtChannelOnTv(ch, trackIndex) {
 }
 
 function scheduleNextChannelPrewarm(currentCh) {
+  // Avoid concurrent provider probes while Android TV plays the active stream.
+  if (typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice) return;
   if (!currentCh || !catalogData || !catalogData.tdt || !catalogData.tdt.length) return;
   if (nextPrewarmTimer) {
     clearTimeout(nextPrewarmTimer);

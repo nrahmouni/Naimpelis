@@ -191,3 +191,22 @@ describe('Android TV gap recovery and GPU processing', () => {
     expect(runInNewContext(helper+'\nresolveTvEffectiveHdrPreset("Sport","",null);',{...ctx,savedTvHdrPreset:'cine',tvHdrManualOverride:true})).toBe('cine');
   });
 });
+
+describe('Android TV playback path and health', () => {
+  const script=readFileSync(new URL('../public/tv/tv-player-core.js', import.meta.url),'utf8');
+  const helper=script.slice(script.indexOf('function tvShouldForceAac'),script.indexOf('function markVideoFrameActive'));
+  it('does not request blanket AAC conversion for Android TV', () => {
+    const force=runInNewContext(helper+'\ntvShouldForceAac;',{}) as (url:string,smart:boolean,google:boolean)=>boolean;
+    expect(force('/api/hls-proxy/stream.m3u8?abs=1',true,true)).toBe(false);
+    expect(force('/api/hls-proxy/stream.m3u8?abs=1',true,false)).toBe(true);
+    expect(force('/api/hls-proxy/stream.m3u8?aac=1',true,false)).toBe(false);
+    expect(force('/api/dvb-live/test',true,true)).toBe(false);
+  });
+  it('measures only buffered time contiguous with current playback', () => {
+    const ahead=runInNewContext(helper+'\ntvBufferedAhead;',{}) as (video:object)=>number;
+    const buffered={length:2,start:(i:number)=>[0,20][i],end:(i:number)=>[10,30][i]};
+    expect(ahead({currentTime:7,buffered})).toBe(3);
+    expect(ahead({currentTime:15,buffered})).toBe(0);
+    expect(ahead({currentTime:29,buffered})).toBe(1);
+  });
+});

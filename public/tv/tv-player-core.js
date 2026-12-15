@@ -404,6 +404,59 @@ function startLiveVisualWatchdog() {
   scheduleCheck(3500);
 }
 
+// Match the mobile direct-play policy on Android TV. Keep explicit AAC
+// conversion requests and existing compatibility handling for older TVs.
+function tvShouldForceAac(url, smartTv, googleTv) {
+  return smartTv && !googleTv && /^\/api\/hls-proxy/i.test(url) && !/[?&]aac=1(?:&|$)/.test(url);
+}
+var tvPlaybackHealth = { started:false, waitingAt:0, stalls:0, stallMs:0, lastError:'', baseDropped:0, baseTotal:0 };
+function tvReadFrameQuality(video) {
+  try {
+    if (video && typeof video.getVideoPlaybackQuality === 'function') {
+      var quality = video.getVideoPlaybackQuality();
+      return { dropped:Number(quality.droppedVideoFrames)||0, total:Number(quality.totalVideoFrames)||0 };
+    }
+  } catch (e) {}
+  return { dropped:0,total:0 };
+}
+function tvBufferedAhead(video) {
+  if (!video || !video.buffered) return 0;
+  var t = Number(video.currentTime);
+  try {
+    for (var i=0;i<video.buffered.length;i++) {
+      if (t >= video.buffered.start(i)-0.05 && t <= video.buffered.end(i)) return Math.max(0,video.buffered.end(i)-t);
+    }
+  } catch (e) {}
+  return 0;
+}
+function resetTvPlaybackHealth() {
+  var q=tvReadFrameQuality(videoEl);
+  tvPlaybackHealth={started:false,waitingAt:0,stalls:0,stallMs:0,lastError:'',baseDropped:q.dropped,baseTotal:q.total};
+}
+function tvRecordWaiting() {
+  if(activeScreen!=='player' || !tvPlaybackHealth.started || videoEl.paused || videoEl.seeking || tvPlaybackHealth.waitingAt) return;
+  tvPlaybackHealth.waitingAt=Date.now();
+  tvPlaybackHealth.stalls++;
+}
+function tvRecordPlaying() {
+  if(activeScreen!=='player') return;
+  if(tvPlaybackHealth.waitingAt) {
+    tvPlaybackHealth.stallMs+=Math.max(0,Date.now()-tvPlaybackHealth.waitingAt);
+    tvPlaybackHealth.waitingAt=0;
+  }
+  tvPlaybackHealth.started=true;
+}
+function showTvPlaybackHealth() {
+  if(!videoEl || (currentMode!=='hls' && currentMode!=='direct')) return;
+  var q=tvReadFrameQuality(videoEl), health=tvPlaybackHealth;
+  var dropped=q.dropped>=health.baseDropped?q.dropped-health.baseDropped:q.dropped;
+  var total=q.total>=health.baseTotal?q.total-health.baseTotal:q.total;
+  var stallMs=health.stallMs+(health.waitingAt?Date.now()-health.waitingAt:0);
+  var engine=hlsInstance?'HLS.js':'Native';
+  var info=engine+' · Buffer '+tvBufferedAhead(videoEl).toFixed(1)+'s · '+tvEpgCopy('Cortes','Talls','Stalls')+' '+health.stalls+' ('+(stallMs/1000).toFixed(1)+'s) · '+tvEpgCopy('Fotogramas perdidos','Fotogrames perduts','Dropped frames')+' '+(total?dropped+'/'+total:'—');
+  if(health.lastError)info+=' · '+health.lastError;
+  showToast(info);
+}
 function markVideoFrameActive() {
   if (!videoEl || !videoEl.videoWidth || videoEl.videoWidth === 0) {
     return;
@@ -420,7 +473,9 @@ function markVideoFrameActive() {
 }
 
 if (videoEl) {
+  videoEl.addEventListener('waiting', tvRecordWaiting);
   videoEl.addEventListener('playing', function () {
+    tvRecordPlaying();
     if (videoEl.videoWidth > 0) markVideoFrameActive();
   });
   videoEl.addEventListener('resize', function () {
@@ -444,6 +499,7 @@ if (videoEl) {
     }
   });
   videoEl.addEventListener('error', function () {
+    if (videoEl.error) tvPlaybackHealth.lastError = 'Media '+videoEl.error.code;
     if (tvNativeHlsAttemptActive) return;
     if (currentMode === 'idle' || currentMode === 'embed' || currentMode === 'youtube') return;
     if (
@@ -1045,6 +1101,9 @@ function applyVideoState(vs, forceReload) {
   currentMode = nextMode;
   currentUrl = nextUrl;
   currentIsLive = isLive;
+  resetTvPlaybackHealth();
+  var healthButton = document.getElementById('btn-dock-health');
+  if(healthButton) healthButton.style.display = (nextMode==='hls'||nextMode==='direct')?'':'none';
   autoFailoverLock = false;
   resetStablePlaybackTracker();
   clearVideoWatchdog();
@@ -1118,7 +1177,7 @@ function applyVideoState(vs, forceReload) {
     if (/^\/api\/(?:hls-proxy|dvb-live\/|iptv\/live\/|providers\/live\/|belix\/stream\/)/i.test(nextUrl) && nextUrl.indexOf('abs=1') === -1) {
       nextUrl += (nextUrl.indexOf('?') === -1 ? '?' : '&') + 'abs=1';
     }
-    if (smartTv && /^\/api\/hls-proxy/i.test(nextUrl) && nextUrl.indexOf('aac=1') === -1) {
+    if (tvShouldForceAac(nextUrl, smartTv, typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice)) {
       nextUrl += (nextUrl.indexOf('?') === -1 ? '?' : '&') + 'aac=1';
     }
     if (
@@ -1253,6 +1312,7 @@ function applyVideoState(vs, forceReload) {
     });
     hls.on(window.Hls.Events.ERROR, function (_ev, data) {
       if (hlsInstance !== hls || !data) return;
+      tvPlaybackHealth.lastError=String(data.details || data.type || '').slice(0,45);
       var httpStatus = (data.response && typeof data.response.code === 'number') ? data.response.code : 0;
       if (!data.fatal) {
         if (googleTv && isLive && shouldPlay && !videoEl.paused && !videoEl.seeking && data.details === window.Hls.ErrorDetails.BUFFER_STALLED_ERROR) {

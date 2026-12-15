@@ -520,6 +520,8 @@ if (btnConfirmRemoteFs) {
   };
 }
 document.getElementById('btn-dock-aspect').onclick = cycleVideoAspect;
+var btnDockHealth = document.getElementById('btn-dock-health');
+if(btnDockHealth) btnDockHealth.onclick = function(){ if(typeof showTvPlaybackHealth==='function') showTvPlaybackHealth(); };
 var btnDockHdr = document.getElementById('btn-dock-hdr');
 if (btnDockHdr) {
   btnDockHdr.onclick = function () {
