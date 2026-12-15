@@ -372,7 +372,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
 
   return (
     <div
-      className="@container w-full min-w-0 max-w-full space-y-4 pb-24 sm:pb-8"
+      className="@container w-full min-w-0 max-w-full space-y-4 pb-0"
       data-pillar={activePillar}
     >
       {vod.selectedCatalaSeries && (

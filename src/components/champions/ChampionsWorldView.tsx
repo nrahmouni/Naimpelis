@@ -540,7 +540,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
           </button>
         </div>
       ) : activeTab !== 'clasificacion' ? (
-        <div className="space-y-5 pb-20 sm:pb-24">
+        <div className="space-y-5 pb-2">
           {/* PASO 1: TUS PANTALLAS ELEGIDAS (P1 - P4) */}
           <section className="rounded-xl bg-gradient-to-br from-[#0A1329] via-[#0B1020] to-[var(--bg-surface)] border border-sky-400/30 p-4 sm:p-5 space-y-4 shadow-[0_18px_44px_rgba(3,10,30,0.55)]">
             <div className="flex flex-wrap items-center justify-between gap-3">

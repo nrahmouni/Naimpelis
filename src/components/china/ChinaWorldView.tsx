@@ -196,7 +196,7 @@ export const ChinaWorldView: React.FC<ChinaWorldViewProps> = ({
   }, [channels, activeTab, effectiveQuery]);
 
   return (
-    <div className="space-y-4 pb-20 sm:pb-8">
+    <div className="space-y-4 pb-2">
       {/* HEADER */}
       <section className="rounded-xl streamvid-surface p-4 sm:p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

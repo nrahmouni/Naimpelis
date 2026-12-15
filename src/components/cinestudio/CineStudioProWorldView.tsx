@@ -792,7 +792,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const activePartCard = viralPartCards[activePartTab] || viralPartCards[0] || null;
 
   return (
-    <div className="rtv-creator max-w-[1600px] mx-auto space-y-7 pb-12 font-sans">
+    <div className="rtv-creator max-w-[1600px] mx-auto space-y-7 pb-2 font-sans">
       <audio ref={audioRef} className="hidden" />
 
       <StudioWorkspaceHeader projects={projects} project={activeProject} step={mobileStep} onStep={step=>{triggerHaptic('light');setMobileStep(step);}} onProject={id=>{void selectProject(id);setMobileStep('parts');}} onDelete={id=>void deleteProject(id)} dirty={hasUnrenderedChanges}/>

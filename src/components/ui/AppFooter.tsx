@@ -76,7 +76,7 @@ export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
     <>
       <footer
         aria-label="Pie de página de RiffanTV"
-        className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-8 mt-6 border-t border-white/[0.06] text-[13px] text-[#A1A6B8]"
+        className="w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-6 mt-3 border-t border-white/[0.06] text-[13px] text-[#A1A6B8]"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">

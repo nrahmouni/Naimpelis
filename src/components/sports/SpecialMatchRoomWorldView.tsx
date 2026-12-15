@@ -459,7 +459,7 @@ export const SpecialMatchRoomWorldView: React.FC<SpecialMatchRoomWorldViewProps>
     effectiveChannels.filter((c) => c.health?.status === 'up').length;
 
   return (
-    <div className="rtv-match-room w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-3 pb-16 space-y-6">
+    <div className="rtv-match-room w-full max-w-[1440px] mx-auto px-3 sm:px-6 pt-3 pb-2 space-y-6">
       {/* 1. MATCHDAY SCOREBOARD HEADER */}
       <section className="rtv-match-room-hero rounded-2xl bg-[#0D0D12] border border-white/[0.09] overflow-hidden relative">
         <div

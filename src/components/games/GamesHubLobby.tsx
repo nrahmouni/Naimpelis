@@ -424,7 +424,7 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
   const dailyChallengeGame = gameCatalog[Math.floor(Date.now() / 86_400_000) % gameCatalog.length];
 
   return (
-    <div className="rtv-games-world w-full max-w-[1600px] mx-auto px-0 sm:px-2 pt-2 sm:pt-4 pb-12 sm:pb-12 space-y-5 sm:space-y-7 touch-pan-y">
+    <div className="rtv-games-world w-full max-w-[1600px] mx-auto px-0 sm:px-2 pt-2 sm:pt-4 pb-2 space-y-5 sm:space-y-7 touch-pan-y">
       {/* 1. COMPACT CONSOLE STATUS & ONLINE/AI SWITCH (no duplicate title under WorldShell) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-zinc-300">

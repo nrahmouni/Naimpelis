@@ -330,7 +330,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
           ? 'flex-1 min-h-0 h-full overflow-hidden'
           : isMusicWorld
           ? 'min-h-[100dvh]'
-          : 'min-h-[calc(100dvh-3.5rem)] pb-8'
+          : 'min-h-0'
       } ${className}`}
     >
       <div
@@ -431,7 +431,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
             : `w-full max-w-[1600px] mx-auto focus:outline-none ${
                 fullHeight
                   ? 'flex-1 min-h-0 flex flex-col overflow-hidden'
-                  : 'px-3 sm:px-6 lg:px-10 pt-2 sm:pt-5 pb-24 md:pb-12'
+                  : 'px-3 sm:px-6 lg:px-10 pt-2 sm:pt-5 pb-3 md:pb-4'
               }`
         }
       >
