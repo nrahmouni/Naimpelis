@@ -258,3 +258,21 @@
 @media(max-height:800px){.rtv-living-room .tv-side-rail .rail-nav-list .rail-item{height:39px;min-height:39px;margin-bottom:3px;}}
 @media(max-height:620px){.rtv-living-room .tv-side-rail .rail-nav-list .rail-item{height:32px;min-height:32px;margin-bottom:1px;font-size:14px;}}
 @media(max-width:899px){.rtv-living-room .tv-paged-grid .tv-card:not(.channel-card){-webkit-flex-basis:108px;flex-basis:108px;max-width:180px;}.rtv-living-room .tv-paged-grid .channel-card{-webkit-flex-basis:140px;flex-basis:140px;}}
+
+/* Selected section and focused control have different visual states. */
+.rtv-living-room .tv-side-rail .rail-nav-list .rail-item.active:not(:focus) {
+  background:#29223c !important; color:#f0eaff !important; border-color:#4b4064 !important;
+}
+.rtv-living-room .tv-side-rail .rail-nav-list .rail-item:focus {
+  background:#fff !important; color:#08080b !important; border-color:#fff !important;
+}
+.rtv-living-room .rail-nav-list { overflow:visible !important; }
+.rtv-living-room .tv-side-rail .rail-nav-list .rail-item { -webkit-flex-shrink:0; flex-shrink:0; }
+.rtv-living-room .tv-shelf-pager button:focus { background:#fff !important; color:#08080b !important; }
+.rtv-living-room .tv-paged-grid .tv-card:focus { outline-offset:-3px !important; }
+.rtv-living-room .tv-paged-grid .tv-card-poster-wrap { min-height:0; }
+@media(max-height:620px){
+  .rtv-living-room .rail-footer .rail-pair-pill { height:32px; min-height:32px; }
+  .rtv-living-room .rail-footer .rail-util-btn { height:30px; min-height:30px; }
+  .rtv-living-room .brand-logo-box { width:30px; height:30px; }
+}

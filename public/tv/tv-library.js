@@ -20,10 +20,15 @@ function tvLibraryGuestSave() {
   catch(e) { tvLibrary.error = tvLivingCopy('No se pudo guardar en este dispositivo.','No s’ha pogut desar en aquest dispositiu.','Could not save on this device.'); }
 }
 function tvLibraryRedraw() {
-  if(activeScreen==='hub' && activeHubTab==='library' && !document.getElementById('tv-movie-details') && seriesModal.style.display!=='block') renderHubContent();
+  if(activeScreen!=='hub' || document.getElementById('tv-movie-details') || seriesModal.style.display==='block') return;
+  if(activeHubTab==='library') renderHubContent();
+  else if(activeHubTab==='home') {
+    var resume=document.getElementById('tv-home-resume');
+    if(resume && !resume.contains(document.activeElement)){resume.innerHTML='';tvAppendContinueWatching(resume);if(typeof invalidateTvFocusCache==='function')invalidateTvFocusCache();}
+  }
 }
 function tvLibraryRefresh(callback) {
-  if(tvLibrary.loading) return;
+  if(tvLibrary.loading || tvLibrary.busy) return;
   var seq=++tvLibrary.seq; tvLibrary.loading=true; tvLibrary.error='';
   xhrJson('GET','/api/auth/me',null,function(err,data){
     if(seq!==tvLibrary.seq)return;
@@ -108,9 +113,9 @@ function tvWriteHistory(force){
   var sec=Number(videoEl.currentTime),dur=Number(videoEl.duration);
   if(!isFinite(sec)||!isFinite(dur)||dur<=0||sec<5||(!force&&Date.now()-h.lastWrite<30000))return;
   if(!tvLibrary.checked||tvLibrary.loading||(tvLibrary.user&&tvLibrary.user.uid||null)!==h.account)return;
-  if(h.initial>5&&sec<h.initial-5&&!force)return;
+  if(h.initial>5&&sec<h.initial-5)return;
   h.lastWrite=Date.now();h.initial=0;
-  var record=h.item;record.resumeTimeSec=tvHistoryResume(sec,dur);record.durationSec=Math.floor(dur);record.watchedAt=Date.now();
+  var record={};Object.keys(h.item).forEach(function(k){record[k]=h.item[k];});record.resumeTimeSec=tvHistoryResume(sec,dur);record.durationSec=Math.floor(dur);record.watchedAt=Date.now();
   tvLibrary.history=[record].concat(tvLibrary.history.filter(function(x){return x.id!==record.id;})).slice(0,80);
   if(!h.account)tvLibraryGuestSave();
   else xhrJson('PUT','/api/user/watch-history',record,function(err,data){if(err||!data||!data.ok)tvLibrary.error=tvLivingCopy('Progreso sin sincronizar.','Progrés sense sincronitzar.','Progress not synced.');});

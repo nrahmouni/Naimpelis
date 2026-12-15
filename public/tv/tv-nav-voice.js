@@ -653,7 +653,7 @@ document.addEventListener('keydown', function (e) {
   var targetTag = activeEl && activeEl.tagName ? String(activeEl.tagName).toUpperCase() : '';
 
   // Broadcast Remote & Keyboard Guide (? or H outside inputs/modals) + Dedicated Search key (/ or Search)
-  if (!document.getElementById('tv-game-details') && targetTag !== 'INPUT' && (!voiceModal || voiceModal.style.display !== 'block') && (!seriesModal || seriesModal.style.display !== 'block') && (typeof matchModal === 'undefined' || !matchModal || matchModal.style.display !== 'block')) {
+  if (!document.getElementById('tv-game-details') && !document.getElementById('tv-movie-details') && targetTag !== 'INPUT' && (!voiceModal || voiceModal.style.display !== 'block') && (!seriesModal || seriesModal.style.display !== 'block') && (typeof matchModal === 'undefined' || !matchModal || matchModal.style.display !== 'block')) {
     if (activeScreen === 'hub' && (keyName === '/' || keyName === 'Search' || keyName === 'BrowserSearch')) {
       if (e.preventDefault) e.preventDefault();
       if (btnStageSearch && btnStageSearch.click) btnStageSearch.click();
@@ -667,7 +667,7 @@ document.addEventListener('keydown', function (e) {
   }
 
   // 0-9 remote numeric dial zapping (when not typing inside an INPUT)
-  if (!document.getElementById('tv-game-details') && targetTag !== 'INPUT' && (!voiceModal || voiceModal.style.display !== 'block') && (!seriesModal || seriesModal.style.display !== 'block') && (typeof matchModal === 'undefined' || !matchModal || matchModal.style.display !== 'block')) {
+  if (!document.getElementById('tv-game-details') && !document.getElementById('tv-movie-details') && targetTag !== 'INPUT' && (!voiceModal || voiceModal.style.display !== 'block') && (!seriesModal || seriesModal.style.display !== 'block') && (typeof matchModal === 'undefined' || !matchModal || matchModal.style.display !== 'block')) {
     if (code >= 48 && code <= 57) {
       if (e.preventDefault) e.preventDefault();
       handleDialDigit(String(code - 48));
@@ -765,7 +765,7 @@ document.addEventListener('keydown', function (e) {
     return;
   }
   if (code === 23 || code === 66 || (code === 13 && targetTag !== 'INPUT')) {
-    if (activeEl && activeEl.click) {
+    if (activeEl && activeEl.click && !activeEl.disabled && getFocusableRoot().contains(activeEl)) {
       if (e.preventDefault) e.preventDefault();
       activeEl.click();
     }

@@ -653,6 +653,7 @@ function exitPlayerToHubOrPairing() {
   }
 
   switchTvScreen('hub');
+  if (typeof tvLibraryRedraw === 'function') tvLibraryRedraw();
   if (wasPaired) {
     requestPairingCode(true);
     connectPairingWs();

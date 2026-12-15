@@ -409,6 +409,8 @@ function appendSection(parent, title, subtitle, items, kind, useGrid, maxOverrid
   var size = tvShelfPageSize(kind,useGrid,sec.clientWidth || hubDynamicContent.clientWidth || 900);
   var pages = Math.max(1,Math.ceil(total/size));
   var page = Math.max(0,Math.min(pages-1,tvShelfPages[key] || 0));
+  prev.setAttribute('aria-label', tvEpgCopy('Página anterior de ', 'Pàgina anterior de ', 'Previous page of ') + title);
+  next.setAttribute('aria-label', tvEpgCopy('Página siguiente de ', 'Pàgina següent de ', 'Next page of ') + title);
   function paint(focus) {
     tvShelfPages[key] = page;
     list.innerHTML = '';
@@ -562,9 +564,10 @@ function buildHeroCard(featured, showLiveShortcut) {
   if (heroImage) heroImage.onerror = function () { heroImage.style.display = 'none'; };
 
   setTimeout(function () {
-    var pBtn = document.getElementById('btn-hero-play');
-    var lBtn = document.getElementById('btn-hero-live');
-    var sBtn = document.getElementById('btn-hero-surprise');
+    if (!document.body.contains(hero)) return;
+    var pBtn = hero.querySelector('#btn-hero-play');
+    var lBtn = hero.querySelector('#btn-hero-live');
+    var sBtn = hero.querySelector('#btn-hero-surprise');
     if (pBtn) {
       pBtn.onclick = function () {
         lastHubFocusedEl = pBtn;
@@ -1038,7 +1041,11 @@ function renderHubContent(focusFirstResult) {
       releasesForRail = filteredRel;
     }
 
-    if (typeof tvAppendContinueWatching === 'function') tvAppendContinueWatching(hubDynamicContent);
+    if (typeof tvAppendContinueWatching === 'function') {
+      var resumeSection = document.createElement('div'); resumeSection.id = 'tv-home-resume';
+      hubDynamicContent.appendChild(resumeSection);
+      tvAppendContinueWatching(resumeSection);
+    }
     appendSection(hubDynamicContent, tvT('secReleasesTitle'), '', releasesForRail, 'media', false);
     hubDynamicContent.appendChild(buildQuickActionDock());
 

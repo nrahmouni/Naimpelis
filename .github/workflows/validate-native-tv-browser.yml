@@ -1,0 +1,31 @@
+name: Native TV browser quality gate
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'public/tv-receiver.html'
+      - 'public/tv/**'
+      - 'scripts/test-tv-browser.mjs'
+      - '.github/workflows/validate-native-tv-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  receiver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --legacy-peer-deps --no-audit --no-fund
+      - run: npx playwright install --with-deps chromium
+      - name: Native receiver browser checks (mock APIs)
+        run: node scripts/test-tv-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: tv-browser-failure
+          path: test-results/tv-browser
+          if-no-files-found: ignore
