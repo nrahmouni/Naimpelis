@@ -1,4 +1,6 @@
 import fs from 'fs';
+import {storeOriginalClip,readOriginalClip,deleteOriginalClip} from '../services/studioOriginalClipStore.ts';
+import {MAX_ORIGINAL_CLIP_BYTES} from '../../shared/studioOriginalClips.ts';
 import {requireAdminRequest,type AdminSessionClaims} from '../services/adminAuthService.ts';
 import {parseOriginalRenderInput} from '../../shared/studioOriginalRender.ts';
 import {startOriginalRender,readOriginalRender,cancelOriginalRender,originalRenderFile} from '../services/studioOriginalRenderService.ts';
@@ -159,9 +161,19 @@ export function registerCineStudioRoutes(app: express.Application): void {
   // CPU-intensive rendering is administrator-only, bounded and never accepts remote source URLs.
   const originalLimiter=createSlidingWindowRateLimiter({maxRequests:4,windowMs:60000,keyPrefix:'studio-original-render'});
   const owner=(req:express.Request)=>(req as express.Request & {adminClaims:AdminSessionClaims}).adminClaims.sub;
+  const uploadLimiter=createSlidingWindowRateLimiter({maxRequests:8,windowMs:60000,keyPrefix:'studio-original-upload'});
+  app.post('/api/cinestudio/original/clips',requireAdminRequest,uploadLimiter,express.raw({type:'video/mp4',limit:MAX_ORIGINAL_CLIP_BYTES,inflate:false}),asyncHandler(async(req,res)=>{
+    const id=storeOriginalClip(owner(req),req.body);
+    if(!id){res.status(400).json({ok:false,error:'MP4 no válido o límite de clips alcanzado. Usa archivos de hasta 8 MB y elimina los que no necesites.'});return;}
+    res.setHeader('Cache-Control','no-store');res.status(201).json({ok:true,id});
+  }));
+  app.delete('/api/cinestudio/original/clips/:id',requireAdminRequest,asyncHandler(async(req,res)=>{
+    deleteOriginalClip(owner(req),req.params.id);res.json({ok:true});
+  }));
   app.post('/api/cinestudio/original/render',requireAdminRequest,originalLimiter,asyncHandler(async(req,res)=>{
     const input=parseOriginalRenderInput(req.body);
     if(!input){res.status(400).json({ok:false,error:'Revisa título, locución, duración y autorización.'});return;}
+    if((input.clips||[]).some(c=>!readOriginalClip(owner(req),c.id))){res.status(400).json({ok:false,error:'Algún clip ha caducado o no pertenece a esta sesión. Vuelve a subirlo.'});return;}
     const job=await startOriginalRender(owner(req),input);
     if(!job){res.status(409).json({ok:false,error:'Hay un vídeo procesándose. Inténtalo cuando termine.'});return;}
     res.setHeader('Cache-Control','no-store');res.status(202).json({ok:true,job});
