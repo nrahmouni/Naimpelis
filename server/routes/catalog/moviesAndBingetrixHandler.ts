@@ -26,6 +26,8 @@ import {
   scoreTitleRelevance,
   searchIndexedCatalog,
 } from '../../services/catalogRefreshService.ts';
+import { yieldToEventLoop } from '../../services/catalogRefreshHelpers/catalogIndexAndScoring.ts';
+import { loadPersistedVodOptionTree } from '../../services/vodSourceMapService.ts';
 import {
   extractLocalizedTmdbTitleHints,
   fetchTmdbMovieCatalog,
@@ -592,7 +594,8 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
           })
           .slice(0, 15);
         void (async () => {
-          for (const m of toPersist) {
+          for (let idx = 0; idx < toPersist.length; idx += 1) {
+            const m = toPersist[idx];
             await upsertMasterMovie({
               tmdbId: Number(m.tmdbId || 0) || null,
               title: String(m.title || '').trim(),
@@ -605,6 +608,9 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
               languages: Array.isArray(m.languages) ? m.languages : ['ES'],
               popularity: Number(m.popularity || 0) || 0,
             }).catch(() => {});
+            if ((idx + 1) % 5 === 0) {
+              await yieldToEventLoop();
+            }
           }
           await redisDel(REDIS_V1_KEYS.search(query)).catch(() => undefined);
         })();
@@ -772,12 +778,35 @@ export async function handleTvLanguagesRequest(req: express.Request, res: expres
 
     const cached = !force ? tvLangProbeCache.get(cacheKey) : undefined;
     if (cached && cached.availableLanguages.length > 0 && Date.now() - cached.ts < 15 * 60 * 1000) {
-      return res.json({ success: true, availableLanguages: cached.availableLanguages });
+      return res.json({ success: true, availableLanguages: cached.availableLanguages, cached: true });
     }
 
     const titleHint = String(req.query.title || '').trim();
     const origTitleHint = String(req.query.origTitle || '').trim();
     const gnulaUrlHint = String(req.query.gnulaUrl || '').trim();
+
+    if (!force) {
+      const persistedTree = await loadPersistedVodOptionTree({
+        mediaType: 'tv',
+        tmdbId: cleanId,
+        title: titleHint || origTitleHint || undefined,
+        season: seasonNum,
+        episode: episodeNum,
+      }).catch(() => null);
+      if (persistedTree && persistedTree.availableLanguages.length > 0) {
+        tvLangProbeCache.set(cacheKey, {
+          availableLanguages: persistedTree.availableLanguages,
+          ts: Date.now(),
+        });
+        return res.json({
+          success: true,
+          availableLanguages: persistedTree.availableLanguages,
+          sourceLayer: persistedTree.sourceLayer,
+          optionCount: persistedTree.options.filter((o) => o.healthy && !o.quarantined).length,
+          cached: true,
+        });
+      }
+    }
     let hints = [titleHint, origTitleHint].filter(Boolean);
     let imdbId: string | null = null;
     let yearHint = '';

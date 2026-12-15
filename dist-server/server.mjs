@@ -69247,6 +69247,804 @@ async function resolveTmdbIdByTitle(title, mediaType, expectedYear) {
 // server/routes/catalog/tvDetailsHandler.ts
 init_logger();
 init_lruCache2();
+init_redisClient();
+init_postgresClient();
+init_masterCatalogRepository();
+
+// server/services/vodSourceMapService.ts
+init_postgresClient();
+init_masterCatalogRepository();
+init_redisClient();
+init_lruCache2();
+import crypto23 from "node:crypto";
+
+// server/services/catalogRefreshHelpers/catalogIndexAndScoring.ts
+init_env();
+init_postgresClient();
+init_redisClient();
+init_lruCache2();
+init_httpHelpers();
+import fs22 from "node:fs/promises";
+import os9 from "node:os";
+import path20 from "node:path";
+var INDEX_TTL_MS = 6 * 60 * 60 * 1e3;
+var ONDEMAND_CACHE_TTL_MS = 20 * 60 * 1e3;
+var indexedCatalogCache = new LruTtlCache(
+  3e3,
+  INDEX_TTL_MS
+);
+var onDemandQueryCache = new LruTtlCache(
+  250,
+  ONDEMAND_CACHE_TTL_MS
+);
+var indexedKeySet = /* @__PURE__ */ new Set();
+var sourceMetrics = /* @__PURE__ */ new Map();
+function correctCommonSearchTypos(input) {
+  return String(input || "").replace(/\bsipidr?e?r?\b/gi, "spider").replace(/\bspyderman\b/gi, "spider man").replace(/\bspidermon\b/gi, "spider man").replace(/\binterstelar\b/gi, "interstellar").replace(/\bavater\b/gi, "avatar").replace(/\bavangers?\b/gi, "avengers").replace(/\s+/g, " ").trim();
+}
+function normalizeCatalogQuery(input) {
+  const cleaned = String(input || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\([^)]*\)/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+  return correctCommonSearchTypos(cleaned).toLowerCase();
+}
+function normalizeCompactCatalogQuery(input) {
+  return normalizeCatalogQuery(input).replace(/\s+/g, "");
+}
+function levenshteinDistance(a, b) {
+  const an = a.length;
+  const bn = b.length;
+  if (an === 0) return bn;
+  if (bn === 0) return an;
+  const matrix = [];
+  for (let i = 0; i <= bn; i++) {
+    matrix[i] = [i];
+  }
+  for (let j = 0; j <= an; j++) {
+    matrix[0][j] = j;
+  }
+  for (let i = 1; i <= bn; i++) {
+    for (let j = 1; j <= an; j++) {
+      if (b.charAt(i - 1) === a.charAt(j - 1)) {
+        matrix[i][j] = matrix[i - 1][j - 1];
+      } else {
+        matrix[i][j] = Math.min(
+          matrix[i - 1][j - 1] + 1,
+          Math.min(matrix[i - 1][j] + 1, matrix[i][j - 1] + 1)
+        );
+      }
+    }
+  }
+  return matrix[bn][an];
+}
+function doTokensMatchFuzzy(queryToken, candToken) {
+  if (queryToken === candToken) return true;
+  if (candToken.includes(queryToken) || queryToken.includes(candToken)) return true;
+  if (queryToken.length >= 3 && candToken.length >= 3) {
+    if (Math.abs(queryToken.length - candToken.length) <= 2) {
+      const dist = levenshteinDistance(queryToken, candToken);
+      if (dist <= 2 && dist <= Math.floor(queryToken.length / 2)) return true;
+    }
+  }
+  return false;
+}
+function scoreTitleRelevance(title, originalTitle, query, opts) {
+  const normQ = normalizeCatalogQuery(query);
+  const compactQ = normalizeCompactCatalogQuery(query);
+  if (!normQ || !compactQ) return 0;
+  const qTokens = normQ.split(" ").filter((w) => w.length >= 2);
+  const candidates = [title, originalTitle || "", opts?.altTitle || ""].map((s) => s.trim()).filter(Boolean);
+  let bestTier = 0;
+  for (const cand of candidates) {
+    const nSpace = normalizeCatalogQuery(cand);
+    const nCompact = normalizeCompactCatalogQuery(cand);
+    if (!nSpace) continue;
+    if (nSpace === normQ) {
+      bestTier = Math.max(bestTier, 650);
+      continue;
+    }
+    if (nCompact === compactQ) {
+      bestTier = Math.max(bestTier, 580);
+      continue;
+    }
+    if (nSpace.startsWith(normQ) || nCompact.startsWith(compactQ)) {
+      bestTier = Math.max(bestTier, 420);
+      continue;
+    }
+    const candTokens = nSpace.split(" ").filter(Boolean);
+    if (qTokens.length > 0 && qTokens.length <= candTokens.length && qTokens.every((qt) => candTokens.some((ct) => doTokensMatchFuzzy(qt, ct)))) {
+      const closeness = Math.round(qTokens.length / Math.max(1, candTokens.length) * 80);
+      const phraseBonus = nSpace.includes(normQ) ? 60 : 0;
+      bestTier = Math.max(bestTier, 320 + closeness + phraseBonus);
+      continue;
+    }
+    if (nSpace.includes(normQ) || nCompact.includes(compactQ)) {
+      bestTier = Math.max(bestTier, 240);
+      continue;
+    }
+    if (qTokens.length > 0) {
+      const hits = qTokens.filter((qt) => candTokens.some((ct) => doTokensMatchFuzzy(qt, ct))).length;
+      if (hits > 0) {
+        const ratio = hits / qTokens.length;
+        if (qTokens.length === 1 || ratio >= 0.5) {
+          bestTier = Math.max(bestTier, Math.round(ratio * 140));
+        }
+      }
+    }
+  }
+  if (bestTier === 0) return 0;
+  const votes = Number(opts?.voteCount || 0);
+  const pop = Number(opts?.popularity || 0);
+  const popBoost = Math.min(48, Math.log10(Math.max(1, votes + pop + 1)) * 14);
+  return bestTier + popBoost;
+}
+function buildEntryKey(entry) {
+  if (entry.tmdbId && entry.tmdbId > 0) {
+    return `${entry.mediaType}:${entry.tmdbId}`;
+  }
+  return `${entry.mediaType}:slug:${normalizeCompactCatalogQuery(entry.title)}`;
+}
+function upsertIndexedEntry(incoming) {
+  if (!incoming.title || !incoming.poster && !incoming.backdrop) return;
+  const key = buildEntryKey(incoming);
+  const existing = indexedCatalogCache.get(key);
+  if (existing) {
+    const mergedSources = Array.from(/* @__PURE__ */ new Set([...existing.sources, ...incoming.sources]));
+    const mergedLangs = Array.from(/* @__PURE__ */ new Set([...existing.languages, ...incoming.languages]));
+    indexedCatalogCache.set(key, {
+      ...existing,
+      ...incoming,
+      title: existing.title || incoming.title,
+      originalTitle: incoming.originalTitle || existing.originalTitle,
+      altTitle: incoming.altTitle && incoming.altTitle !== existing.title ? incoming.altTitle : existing.altTitle || (incoming.title !== existing.title ? incoming.title : void 0),
+      poster: existing.poster || incoming.poster,
+      backdrop: existing.backdrop || incoming.backdrop,
+      overview: (existing.overview?.length || 0) >= (incoming.overview?.length || 0) ? existing.overview : incoming.overview,
+      bingetrixUrl: incoming.bingetrixUrl || existing.bingetrixUrl,
+      movidyUrl: incoming.movidyUrl || existing.movidyUrl,
+      gnulaUrl: incoming.gnulaUrl || existing.gnulaUrl,
+      seriesKaoUrl: incoming.seriesKaoUrl || existing.seriesKaoUrl,
+      seriesMetroUrl: incoming.seriesMetroUrl || existing.seriesMetroUrl,
+      vestUrl: incoming.vestUrl || existing.vestUrl,
+      languages: mergedLangs,
+      sources: mergedSources,
+      popularity: Math.max(existing.popularity || 0, incoming.popularity || 0),
+      indexedAt: Date.now()
+    });
+  } else {
+    indexedCatalogCache.set(key, { ...incoming, indexedAt: Date.now() });
+  }
+  indexedKeySet.add(key);
+}
+function countIndexedEntriesBySource(source) {
+  let count = 0;
+  for (const key of indexedKeySet) {
+    const entry = indexedCatalogCache.get(key);
+    if (!entry) {
+      indexedKeySet.delete(key);
+      continue;
+    }
+    if (entry.sources.includes(source)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+var CATALOG_SNAPSHOT_REDIS_KEY = "catalog:index:snapshot:v1";
+var CATALOG_SNAPSHOT_TTL_SEC = 6 * 60 * 60;
+var CATALOG_SNAPSHOT_MAX_ENTRIES = 900;
+var CATALOG_SNAPSHOT_MAX_BYTES = 12e5;
+function resolveCatalogSnapshotDiskPath(customDiskPath) {
+  if (customDiskPath && customDiskPath.trim()) {
+    return customDiskPath.trim();
+  }
+  const baseDir = ENV.dataDir && ENV.dataDir.trim() ? ENV.dataDir.trim() : os9.tmpdir();
+  return path20.join(baseDir, "riffan-catalog-index-v1.json");
+}
+function collectPersistableEntries(maxEntries = CATALOG_SNAPSHOT_MAX_ENTRIES) {
+  const rows = [];
+  for (const key of indexedKeySet) {
+    const entry = indexedCatalogCache.get(key);
+    if (!entry) {
+      indexedKeySet.delete(key);
+      continue;
+    }
+    rows.push(entry);
+  }
+  rows.sort((a, b) => (b.popularity || 0) - (a.popularity || 0) || (b.indexedAt || 0) - (a.indexedAt || 0));
+  return rows.slice(0, maxEntries);
+}
+function getIndexedCatalogEntriesSnapshot(limit = 300) {
+  const safeLimit = Math.max(1, Math.min(CATALOG_SNAPSHOT_MAX_ENTRIES, limit));
+  return collectPersistableEntries(safeLimit);
+}
+async function persistCatalogIndexToPostgres(maxRows = 240) {
+  if (!isPostgresReady()) return 0;
+  const safeMax = Math.max(20, Math.min(CATALOG_SNAPSHOT_MAX_ENTRIES, maxRows));
+  const entries = collectPersistableEntries(safeMax);
+  if (entries.length === 0) return 0;
+  let written = 0;
+  for (let idx = 0; idx < entries.length; idx += 1) {
+    const entry = entries[idx];
+    const entryKey = buildEntryKey(entry);
+    const tmdbId = entry.tmdbId && entry.tmdbId > 0 ? Math.trunc(entry.tmdbId) : null;
+    const sourcesJson = JSON.stringify(Array.isArray(entry.sources) ? entry.sources : []);
+    const res = await pgQuery(
+      `INSERT INTO catalog_index_entries (entry_key, media_type, title, tmdb_id, year, sources, indexed_at)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, NOW())
+       ON CONFLICT (entry_key) DO UPDATE SET
+         media_type = EXCLUDED.media_type,
+         title = EXCLUDED.title,
+         tmdb_id = COALESCE(EXCLUDED.tmdb_id, catalog_index_entries.tmdb_id),
+         year = COALESCE(NULLIF(EXCLUDED.year, ''), catalog_index_entries.year),
+         sources = EXCLUDED.sources,
+         indexed_at = NOW()`,
+      [entryKey, entry.mediaType, entry.title.slice(0, 220), tmdbId, entry.year || null, sourcesJson],
+      "upsert_catalog_index_entry"
+    );
+    if (res) {
+      written += 1;
+    }
+    if ((idx + 1) % 20 === 0) {
+      await yieldToEventLoop();
+    }
+  }
+  return written;
+}
+async function persistCatalogIndexSnapshot(customDiskPath) {
+  let entries = collectPersistableEntries();
+  if (entries.length === 0) return 0;
+  let payload = {
+    version: 1,
+    savedAt: Date.now(),
+    entries
+  };
+  let serialized = JSON.stringify(payload);
+  while (Buffer.byteLength(serialized, "utf8") > CATALOG_SNAPSHOT_MAX_BYTES && entries.length > 50) {
+    entries = entries.slice(0, Math.floor(entries.length * 0.75));
+    payload = { version: 1, savedAt: Date.now(), entries };
+    serialized = JSON.stringify(payload);
+  }
+  if (!customDiskPath) {
+    await redisSetJson(CATALOG_SNAPSHOT_REDIS_KEY, payload, CATALOG_SNAPSHOT_TTL_SEC).catch(() => false);
+  }
+  const diskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
+  try {
+    await fs22.mkdir(path20.dirname(diskPath), { recursive: true });
+    const tmpPath = `${diskPath}.${process.pid}.${Date.now()}.tmp`;
+    await fs22.writeFile(tmpPath, serialized, "utf8");
+    await fs22.rename(tmpPath, diskPath);
+  } catch {
+  }
+  return entries.length;
+}
+async function hydrateCatalogIndexFromPersistence(customDiskPath) {
+  let payload = null;
+  if (!customDiskPath) {
+    payload = await redisGetJson(CATALOG_SNAPSHOT_REDIS_KEY).catch(() => null);
+  }
+  if (!payload || !Array.isArray(payload.entries) || payload.entries.length === 0) {
+    const diskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
+    try {
+      const raw = await fs22.readFile(diskPath, "utf8");
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.version === 1 && Array.isArray(parsed.entries)) {
+        payload = {
+          version: 1,
+          savedAt: Number(parsed.savedAt || 0),
+          entries: parsed.entries
+        };
+      }
+    } catch {
+      return 0;
+    }
+  }
+  if (!payload || !Array.isArray(payload.entries) || payload.entries.length === 0) {
+    return 0;
+  }
+  const maxAgeMs = 24 * 60 * 60 * 1e3;
+  if (payload.savedAt > 0 && Date.now() - payload.savedAt > maxAgeMs) {
+    return 0;
+  }
+  let hydrated2 = 0;
+  for (const rawEntry of payload.entries) {
+    if (!rawEntry || typeof rawEntry.title !== "string" || !rawEntry.title.trim()) continue;
+    if (rawEntry.mediaType !== "movie" && rawEntry.mediaType !== "tv") continue;
+    upsertIndexedEntry({
+      ...rawEntry,
+      languages: Array.isArray(rawEntry.languages) ? rawEntry.languages : ["Castellano"],
+      sources: Array.isArray(rawEntry.sources) && rawEntry.sources.length > 0 ? rawEntry.sources : ["tmdb"],
+      popularity: Number(rawEntry.popularity || 10)
+    });
+    hydrated2 += 1;
+    if (hydrated2 % 100 === 0) {
+      await yieldToEventLoop();
+    }
+  }
+  return hydrated2;
+}
+function searchIndexedCatalog(query, opts) {
+  const cleanQ = String(query || "").trim();
+  const wantType = opts?.mediaType || "all";
+  const limit = opts?.limit ?? 30;
+  const results = [];
+  for (const key of indexedKeySet) {
+    const entry = indexedCatalogCache.get(key);
+    if (!entry) {
+      indexedKeySet.delete(key);
+      continue;
+    }
+    if (wantType !== "all" && entry.mediaType !== wantType) continue;
+    if (!cleanQ) {
+      results.push({ entry, score: entry.popularity || 1 });
+      continue;
+    }
+    const score = scoreTitleRelevance(entry.title, entry.originalTitle, cleanQ, {
+      altTitle: entry.altTitle,
+      popularity: entry.popularity
+    });
+    if (score >= 70) {
+      results.push({ entry, score });
+    }
+  }
+  results.sort((a, b) => b.score - a.score);
+  return results.slice(0, limit).map((r) => r.entry);
+}
+async function yieldToEventLoop() {
+  await new Promise((resolve) => setImmediate(resolve));
+}
+async function fetchHtmlSafe(url, referer) {
+  let origin = "";
+  try {
+    origin = new URL(url).origin;
+  } catch {
+    origin = "";
+  }
+  const headers = {
+    "User-Agent": CHROME_UA,
+    Referer: referer,
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
+    ...origin ? { Origin: origin } : {}
+  };
+  try {
+    const res = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(4500)
+    });
+    if (res.ok) return await res.text();
+  } catch {
+  }
+  const fb = await curlGetText(url, headers, 5).catch(
+    () => ({ text: "" })
+  );
+  return fb.text || "";
+}
+function mapTmdbRawToIndexed(raw, mediaType, sources, langs) {
+  if (!raw?.id || !raw.poster_path && !raw.backdrop_path) return null;
+  const title = raw.title || raw.name || raw.original_title || raw.original_name || "T\xEDtulo";
+  const originalTitle = raw.original_title || raw.original_name || title;
+  return {
+    id: `${sources[0] || "tmdb"}-${mediaType}-${raw.id}`,
+    tmdbId: Number(raw.id),
+    mediaType,
+    title,
+    originalTitle,
+    year: String(raw.release_date || raw.first_air_date || "").split("-")[0] || "HD",
+    rating: raw.vote_average ? Number(raw.vote_average).toFixed(1) : "",
+    overview: raw.overview || "",
+    poster: raw.poster_path ? `https://image.tmdb.org/t/p/w500${raw.poster_path}` : "",
+    backdrop: raw.backdrop_path ? `https://image.tmdb.org/t/p/w1280${raw.backdrop_path}` : "",
+    bingetrixUrl: mediaType === "movie" ? `https://bingetrix.sc/watch/${raw.id}` : `https://bingetrix.sc/watch/tv/${raw.id}/1/1`,
+    languages: langs,
+    sources,
+    popularity: Number(raw.popularity || raw.vote_count || 10),
+    voteCount: Number(raw.vote_count || 0),
+    indexedAt: Date.now()
+  };
+}
+
+// server/services/vodSourceMapService.ts
+var SOURCE_MAP_L1_TTL_MS = 15 * 60 * 1e3;
+var SOURCE_MAP_REDIS_TTL_SEC = 15 * 60;
+var QUARANTINE_TTL_MS = 15 * 60 * 1e3;
+var QUARANTINE_REDIS_TTL_SEC = 15 * 60;
+var sourceMapL1Cache = new LruTtlCache(600, SOURCE_MAP_L1_TTL_MS);
+var quarantinedUrlCache = new LruTtlCache(
+  800,
+  QUARANTINE_TTL_MS
+);
+var LANGUAGE_FALLBACK_ORDER = {
+  ES: ["ES", "LAT", "VOSE", "EN"],
+  LAT: ["LAT", "ES", "VOSE", "EN"],
+  VOSE: ["VOSE", "EN", "ES", "LAT"],
+  EN: ["EN", "VOSE", "ES", "LAT"]
+};
+function normalizeVodLanguageCode(rawLang, rawLabel) {
+  const langUpper = String(rawLang || "").trim().toUpperCase();
+  const combined = `${langUpper} ${String(rawLabel || "").trim().toUpperCase()}`;
+  if (langUpper === "LAT" || langUpper === "LA" || langUpper === "MX" || /\b(?:LATINO|LATINOAMERICA|LATINOAMÉRICA|ESPAÑOL\s+LATINO|ESPANOL\s+LATINO|ES-MX|ES-419|LAT)\b/.test(
+    combined
+  )) {
+    return "LAT";
+  }
+  if (langUpper === "VOSE" || langUpper === "SUB" || langUpper === "SUBS" || /\b(?:VOSE|SUBTITULAD[OA]|SUB\s*ESPAÑOL|SUB\s*ESPANOL|SUB-ES|ES-SUB)\b/.test(combined)) {
+    return "VOSE";
+  }
+  if (langUpper === "ES" || langUpper === "ESP" || langUpper === "SPA" || langUpper === "CASTELLANO" || langUpper === "ES-ES" || /\b(?:CASTELLANO|ESPAÑA|ESPANA|ES-ES|ESPAÑOL\s+DE\s+ESPAÑA|ESPANOL\s+DE\s+ESPAÑA|ESPANOL\s+DE\s+ESPANA)\b/.test(
+    combined
+  )) {
+    return "ES";
+  }
+  if (langUpper === "EN" || langUpper === "ENG" || langUpper === "VO" || langUpper === "ENGLISH" || /\b(?:ENGLISH|INGLÉS|INGLES|ORIGINAL|VO\b|EN\s+1080|EN\s+HD)\b/.test(combined)) {
+    return "EN";
+  }
+  return "EN";
+}
+function extractSourceHost(url) {
+  const clean = String(url || "").trim();
+  if (!clean) return "unknown";
+  try {
+    if (clean.startsWith("/api/hls-proxy") || clean.startsWith("/api/ts-proxy")) {
+      const parsedProxy = new URL(clean, "http://localhost");
+      const inner = parsedProxy.searchParams.get("url");
+      if (inner) return new URL(inner).hostname.toLowerCase();
+    }
+    if (clean.startsWith("/api/providers/")) {
+      return "xtream-provider";
+    }
+    if (/^https?:\/\//i.test(clean)) {
+      return new URL(clean).hostname.toLowerCase();
+    }
+  } catch {
+  }
+  return "direct";
+}
+function inferSourceProviderName(id, label, sourceUrl, providerId) {
+  const hay = `${id} ${label} ${sourceUrl}`.toLowerCase();
+  if (hay.includes("seriesmetro") || hay.includes("series-metro")) return "SeriesMetro";
+  if (hay.includes("movidy")) return "Movidy";
+  if (hay.includes("gnula")) return "GNULA";
+  if (hay.includes("bingetrix")) return "Bingetrix";
+  if (hay.includes("clipbox")) return "ClipBox";
+  if (hay.includes("vidrock")) return "VidRock";
+  if (hay.includes("vest")) return "Vest";
+  if (providerId || sourceUrl.startsWith("/api/providers/")) return "Provider";
+  return "Direct";
+}
+function buildVodSourceEntityKey(opts) {
+  const cleanTmdb = String(opts.tmdbId || "").replace(/\D/g, "");
+  const slug = normalizeCompactCatalogQuery(opts.title || "").slice(0, 48) || "unknown";
+  const base = cleanTmdb ? `tmdb:${cleanTmdb}` : `slug:${slug}`;
+  if (opts.mediaType === "tv") {
+    const s = Math.max(1, Number(opts.season || 1));
+    const e = Math.max(1, Number(opts.episode || 1));
+    const entityId2 = `episode:${base}:s${s}e${e}`;
+    return {
+      entityType: "episode",
+      entityId: entityId2,
+      redisKey: `riffantv:v1:sources:${entityId2}`
+    };
+  }
+  const entityId = `movie:${base}`;
+  return {
+    entityType: "movie",
+    entityId,
+    redisKey: `riffantv:v1:sources:${entityId}`
+  };
+}
+function hashSourceUrl(url) {
+  return crypto23.createHash("sha1").update(url.trim()).digest("hex").slice(0, 20);
+}
+function getVodSourceQuarantineInfo(url) {
+  const clean = String(url || "").trim();
+  if (!clean) return null;
+  const hit = quarantinedUrlCache.get(clean);
+  if (!hit) return null;
+  if (hit.until <= Date.now()) {
+    quarantinedUrlCache.delete(clean);
+    return null;
+  }
+  return hit;
+}
+function isVodSourceUrlQuarantined(url) {
+  return getVodSourceQuarantineInfo(url) !== null;
+}
+function quarantineVodSourceUrl(url, reason = "playback_error") {
+  const clean = String(url || "").trim();
+  if (!clean) return;
+  const entry = { reason: reason.slice(0, 80), until: Date.now() + QUARANTINE_TTL_MS };
+  quarantinedUrlCache.set(clean, entry);
+  for (const [, cachedPayload] of sourceMapL1Cache.entries()) {
+    let touched = false;
+    const nextSources = cachedPayload.sources.map((src) => {
+      if (src.sourceUrl === clean || src.resolvedStreamUrl === clean) {
+        touched = true;
+        return { ...src, healthy: false, updatedAt: Date.now() };
+      }
+      return src;
+    });
+    if (touched) {
+      cachedPayload.sources = nextSources;
+    }
+  }
+  if (process.env.NODE_ENV !== "test" && !process.env.VITEST) {
+    const qKey = `riffantv:v1:sources:quarantine:${hashSourceUrl(clean)}`;
+    void redisSetJson(qKey, entry, QUARANTINE_REDIS_TTL_SEC).catch(() => {
+    });
+    if (isPostgresReady()) {
+      void pgExec(
+        `UPDATE stream_sources
+         SET is_active = FALSE, updated_at = NOW()
+         WHERE source_url = $1`,
+        [clean.slice(0, 1500)],
+        "vod_source_quarantine_pg"
+      ).catch(() => {
+      });
+    }
+  }
+}
+function rankVodOptionsByPreference(records, preferLangRaw = "ES", excludeUrls) {
+  const wantLang = normalizeVodLanguageCode(preferLangRaw);
+  const langOrder = LANGUAGE_FALLBACK_ORDER[wantLang];
+  const excluded = new Set(
+    excludeUrls ? Array.from(excludeUrls, (u) => String(u || "").trim()).filter(Boolean) : []
+  );
+  const enriched = records.map((rec) => {
+    const playUrl = rec.resolvedStreamUrl || rec.sourceUrl;
+    const qInfo = getVodSourceQuarantineInfo(playUrl) || getVodSourceQuarantineInfo(rec.sourceUrl);
+    const isExcluded = excluded.has(playUrl) || excluded.has(rec.sourceUrl);
+    const quarantined = Boolean(qInfo || isExcluded);
+    return {
+      ...rec,
+      providerName: rec.providerName || inferSourceProviderName(rec.id, rec.label, playUrl, rec.providerId),
+      healthy: rec.healthy && !quarantined,
+      quarantined,
+      ...qInfo ? { quarantineReason: qInfo.reason } : isExcluded ? { quarantineReason: "excluded" } : {}
+    };
+  });
+  enriched.sort((a, b) => {
+    if (a.healthy !== b.healthy) return a.healthy ? -1 : 1;
+    const aLangIdx = langOrder.indexOf(a.lang);
+    const bLangIdx = langOrder.indexOf(b.lang);
+    const safeALang = aLangIdx >= 0 ? aLangIdx : 99;
+    const safeBLang = bLangIdx >= 0 ? bLangIdx : 99;
+    if (safeALang !== safeBLang) return safeALang - safeBLang;
+    const aReady = a.resolvedStreamUrl ? 0 : 1;
+    const bReady = b.resolvedStreamUrl ? 0 : 1;
+    if (aReady !== bReady) return aReady - bReady;
+    return a.priority - b.priority;
+  });
+  return enriched;
+}
+function toTrackRecord(rec) {
+  return {
+    id: rec.id,
+    label: rec.label,
+    lang: rec.lang,
+    quality: rec.quality || "1080p HD",
+    sourceUrl: rec.sourceUrl,
+    ...rec.resolvedStreamUrl ? { resolvedStreamUrl: rec.resolvedStreamUrl } : {},
+    resolverType: rec.resolverType,
+    ...rec.referer ? { referer: rec.referer } : {}
+  };
+}
+function inferResolverTypeFromUrl(url, protocol) {
+  if (/^\/api\/(?:hls-proxy|vod-manifest)\//i.test(url) || protocol === "hls" || /\.m3u8(\?|$)/i.test(url)) {
+    return "direct_hls";
+  }
+  if (/^\/api\/providers\/(?:vod|series-stream)\//i.test(url) || protocol === "mp4" || /\.mp4(\?|$)/i.test(url)) {
+    return "direct_mp4";
+  }
+  if (/vidhide|smoothpre|earnvids|morencius|byse|vidara|filelions|streamwish/i.test(url)) {
+    return "vidhide_hls";
+  }
+  return "direct_hls";
+}
+function buildOptionTreeFromRecords(opts) {
+  const ranked = rankVodOptionsByPreference(
+    opts.records,
+    opts.preferLang || "ES",
+    opts.excludeUrls
+  );
+  const optionsByLanguage = {
+    ES: [],
+    LAT: [],
+    VOSE: [],
+    EN: []
+  };
+  for (const item of ranked) {
+    optionsByLanguage[item.lang].push(item);
+  }
+  const canonicalLangs = ["ES", "LAT", "VOSE", "EN"];
+  const availableLanguages = canonicalLangs.filter(
+    (langCode) => optionsByLanguage[langCode].some((opt) => opt.healthy && !opt.quarantined)
+  );
+  return {
+    entityType: opts.entityType,
+    entityId: opts.entityId,
+    cached: ranked.length > 0,
+    sourceLayer: ranked.length > 0 ? opts.sourceLayer : "none",
+    updatedAt: opts.updatedAt,
+    availableLanguages,
+    optionsByLanguage,
+    options: ranked
+  };
+}
+async function loadPersistedVodOptionTree(opts) {
+  const { entityType, entityId, redisKey } = buildVodSourceEntityKey(opts);
+  const l1 = sourceMapL1Cache.get(entityId);
+  if (l1 && l1.sources.length > 0) {
+    return buildOptionTreeFromRecords({
+      entityType,
+      entityId,
+      sourceLayer: "l1",
+      updatedAt: l1.savedAt,
+      records: l1.sources,
+      preferLang: opts.preferLang,
+      excludeUrls: opts.excludeUrls
+    });
+  }
+  if (process.env.NODE_ENV !== "test" && !process.env.VITEST) {
+    const payload = await redisGetJson(redisKey).catch(() => null);
+    if (payload && Array.isArray(payload.sources) && payload.sources.length > 0) {
+      sourceMapL1Cache.set(entityId, payload);
+      return buildOptionTreeFromRecords({
+        entityType,
+        entityId,
+        sourceLayer: "redis",
+        updatedAt: payload.savedAt || Date.now(),
+        records: payload.sources,
+        preferLang: opts.preferLang,
+        excludeUrls: opts.excludeUrls
+      });
+    }
+    if (isPostgresReady()) {
+      const pgSources = await listMasterStreamSources({
+        entityType,
+        entityId,
+        activeOnly: true,
+        limit: 24
+      }).catch(() => []);
+      if (pgSources.length > 0) {
+        const mapped = pgSources.map((row, idx) => {
+          const isDown = row.health?.status === "down" || (row.health?.failCount ?? 0) >= 3;
+          const resolverType = inferResolverTypeFromUrl(row.sourceUrl, row.protocol);
+          const isPlayableDirect = row.sourceUrl.startsWith("/api/") || resolverType === "direct_hls" || resolverType === "direct_mp4";
+          const sourceId = row.externalId || `pg-src-${row.id}`;
+          return {
+            id: sourceId,
+            label: row.label,
+            lang: normalizeVodLanguageCode(row.lang, row.label),
+            quality: row.quality || "1080p HD",
+            sourceUrl: row.sourceUrl,
+            ...isPlayableDirect ? { resolvedStreamUrl: row.sourceUrl } : {},
+            resolverType,
+            referer: typeof row.headers?.Referer === "string" ? row.headers.Referer : void 0,
+            host: extractSourceHost(row.sourceUrl),
+            providerId: row.providerId,
+            providerName: inferSourceProviderName(sourceId, row.label, row.sourceUrl, row.providerId),
+            priority: row.manualPriority || idx + 1,
+            healthy: !isDown,
+            updatedAt: row.updatedAt || Date.now()
+          };
+        });
+        const rebuilt = {
+          version: 1,
+          entityType,
+          entityId,
+          savedAt: Date.now(),
+          sources: mapped
+        };
+        sourceMapL1Cache.set(entityId, rebuilt);
+        void redisSetJson(redisKey, rebuilt, SOURCE_MAP_REDIS_TTL_SEC).catch(() => {
+        });
+        return buildOptionTreeFromRecords({
+          entityType,
+          entityId,
+          sourceLayer: "postgres",
+          updatedAt: rebuilt.savedAt,
+          records: mapped,
+          preferLang: opts.preferLang,
+          excludeUrls: opts.excludeUrls
+        });
+      }
+    }
+  }
+  return buildOptionTreeFromRecords({
+    entityType,
+    entityId,
+    sourceLayer: "none",
+    updatedAt: 0,
+    records: [],
+    preferLang: opts.preferLang,
+    excludeUrls: opts.excludeUrls
+  });
+}
+async function loadPersistedVodSourceTracks(opts) {
+  const tree = await loadPersistedVodOptionTree(opts);
+  return tree.options.filter((opt) => opt.healthy && !opt.quarantined).map(toTrackRecord);
+}
+async function persistVodSourceMap(opts) {
+  if (!Array.isArray(opts.tracks) || opts.tracks.length === 0) return 0;
+  const { entityType, entityId, redisKey } = buildVodSourceEntityKey(opts);
+  const now = Date.now();
+  const records = [];
+  const seenUrls = /* @__PURE__ */ new Set();
+  for (let i = 0; i < opts.tracks.length && records.length < 18; i += 1) {
+    const tr = opts.tracks[i];
+    if (!tr) continue;
+    if (String(tr.id || "").startsWith("authorized-vod-") || tr.resolverType === "web_embed" || tr.resolverType === "bingetrix_en") {
+      continue;
+    }
+    const playableUrl = String(tr.resolvedStreamUrl || tr.sourceUrl || "").trim();
+    if (!playableUrl || seenUrls.has(playableUrl) || isVodSourceUrlQuarantined(playableUrl)) {
+      continue;
+    }
+    seenUrls.add(playableUrl);
+    const normalizedLang = normalizeVodLanguageCode(tr.lang, tr.label);
+    const idClean = String(tr.id || `vod-src-${i}`).slice(0, 120);
+    const labelClean = String(tr.label || normalizedLang).slice(0, 140);
+    const providerId = extractProviderIdFromSourceUrl(playableUrl);
+    records.push({
+      id: idClean,
+      label: labelClean,
+      lang: normalizedLang,
+      quality: String(tr.quality || "1080p HD").slice(0, 32),
+      sourceUrl: String(tr.sourceUrl || playableUrl).slice(0, 1500),
+      ...tr.resolvedStreamUrl ? { resolvedStreamUrl: tr.resolvedStreamUrl.slice(0, 1500) } : {},
+      resolverType: tr.resolverType,
+      ...tr.referer ? { referer: tr.referer.slice(0, 500) } : {},
+      host: extractSourceHost(playableUrl),
+      providerId,
+      providerName: inferSourceProviderName(idClean, labelClean, playableUrl, providerId),
+      priority: i + 1,
+      healthy: true,
+      updatedAt: now
+    });
+  }
+  if (records.length === 0) return 0;
+  const payload = {
+    version: 1,
+    entityType,
+    entityId,
+    savedAt: now,
+    sources: records
+  };
+  sourceMapL1Cache.set(entityId, payload);
+  if (process.env.NODE_ENV !== "test" && !process.env.VITEST) {
+    void redisSetJson(redisKey, payload, SOURCE_MAP_REDIS_TTL_SEC).catch(() => {
+    });
+    if (isPostgresReady()) {
+      for (let i = 0; i < records.length; i += 1) {
+        const rec = records[i];
+        const storeUrl = rec.resolvedStreamUrl || rec.sourceUrl;
+        const protocol = rec.resolverType === "direct_mp4" || /\.mp4(\?|$)/i.test(storeUrl) ? "mp4" : "hls";
+        await upsertMasterStreamSource({
+          entityType,
+          entityId,
+          providerId: rec.providerId,
+          externalId: rec.id,
+          protocol,
+          sourceUrl: storeUrl,
+          label: rec.label,
+          lang: rec.lang,
+          quality: rec.quality,
+          resolutionHeight: parseResolutionHeight(rec.quality, rec.label),
+          headers: rec.referer ? { Referer: rec.referer } : {},
+          priorityMode: "auto",
+          manualPriority: rec.priority,
+          isActive: true
+        }).catch(() => null);
+        if ((i + 1) % 6 === 0) {
+          await yieldToEventLoop();
+        }
+      }
+    }
+  }
+  return records.length;
+}
+
+// server/routes/catalog/tvDetailsHandler.ts
+var TV_DETAILS_REDIS_TTL_SEC = 30 * 60;
 var tvDetailsFastCache = new LruTtlCache(
   350,
   20 * 60 * 1e3
@@ -69277,13 +70075,49 @@ async function fetchTvSeriesDetailsPayload(opts) {
   const force = Boolean(opts.force);
   const langParam = isEn ? "en-US" : "es-ES";
   const cacheKey = `${cleanId}:${requestedSeason}:${langParam}`;
+  const redisDetailsKey = `riffantv:v1:tv:details:${cleanId}:s${requestedSeason}:${langParam}`;
+  const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+  const attachWarmLanguages = async (baseDetails) => {
+    const activeSeasonNum = Number(baseDetails.activeSeason || requestedSeason) || 1;
+    const cachedLangs = !force ? tvLangProbeCache.get(`v2|${cleanId}:${activeSeasonNum}:1`) : void 0;
+    if (cachedLangs && cachedLangs.availableLanguages.length > 0) {
+      return {
+        ...baseDetails,
+        availableLanguages: cachedLangs.availableLanguages
+      };
+    }
+    if (!force) {
+      const optionTree = await loadPersistedVodOptionTree({
+        mediaType: "tv",
+        tmdbId: cleanId,
+        title: typeof baseDetails.title === "string" ? baseDetails.title : void 0,
+        season: activeSeasonNum,
+        episode: 1
+      }).catch(() => null);
+      if (optionTree && optionTree.availableLanguages.length > 0) {
+        return {
+          ...baseDetails,
+          availableLanguages: optionTree.availableLanguages
+        };
+      }
+    }
+    return baseDetails;
+  };
   const cached = !force ? tvDetailsFastCache.get(cacheKey) : void 0;
   if (cached && Date.now() - cached.ts < 15 * 60 * 1e3) {
-    const cachedLangs2 = tvLangProbeCache.get(`v2|${cleanId}:${cached.details.activeSeason}:1`);
-    return {
-      ...cached.details,
-      ...cachedLangs2 ? { availableLanguages: cachedLangs2.availableLanguages } : {}
-    };
+    return attachWarmLanguages(cached.details);
+  }
+  if (!force && !isTestEnv2) {
+    const redisHit = await redisGetJson(
+      redisDetailsKey
+    ).catch(() => null);
+    if (redisHit?.details && typeof redisHit.details === "object") {
+      tvDetailsFastCache.set(cacheKey, {
+        details: redisHit.details,
+        ts: redisHit.ts || Date.now()
+      });
+      return attachWarmLanguages(redisHit.details);
+    }
   }
   const showJson = await fetchTmdbJson(
     `/tv/${cleanId}`,
@@ -69450,11 +70284,33 @@ async function fetchTvSeriesDetailsPayload(opts) {
     episodes
   };
   tvDetailsFastCache.set(cacheKey, { details: detailsPayload, ts: Date.now() });
-  const cachedLangs = !force ? tvLangProbeCache.get(`v2|${cleanId}:${effectiveSeason}:1`) : void 0;
-  return {
-    ...detailsPayload,
-    ...cachedLangs ? { availableLanguages: cachedLangs.availableLanguages } : {}
-  };
+  if (!isTestEnv2) {
+    void redisSetJson(
+      redisDetailsKey,
+      { details: detailsPayload, ts: Date.now() },
+      TV_DETAILS_REDIS_TTL_SEC
+    ).catch(() => {
+    });
+    if (isPostgresReady()) {
+      setImmediate(() => {
+        const parsedYear = parseInt(String(detailsPayload.year || ""), 10);
+        const parsedRating = parseFloat(String(detailsPayload.rating || ""));
+        void upsertMasterSeries({
+          tmdbId: Number(cleanId),
+          title: showTitle,
+          originalTitle: origTitle,
+          year: Number.isFinite(parsedYear) ? parsedYear : null,
+          rating: Number.isFinite(parsedRating) ? parsedRating : void 0,
+          overview: String(detailsPayload.overview || ""),
+          posterUrl: String(detailsPayload.poster || "") || null,
+          backdropUrl: String(detailsPayload.backdrop || "") || null,
+          languages: ["ES"]
+        }).catch(() => {
+        });
+      });
+    }
+  }
+  return attachWarmLanguages(detailsPayload);
 }
 async function handleTvDetailsRequest(req, res) {
   try {
@@ -70477,8 +71333,8 @@ init_logger();
 init_tlsFetch();
 init_ssrfGuard();
 init_domainHeaderProfiles();
-import fs22 from "node:fs/promises";
-import path20 from "node:path";
+import fs23 from "node:fs/promises";
+import path21 from "node:path";
 var CURATED_IPTV_SOURCES = [
   {
     id: "tdtchannels",
@@ -70612,14 +71468,14 @@ function applyShrinkGuardToSourceCache(sourceId, nextEntries) {
 async function loadExtraIptvSourcesFromDataDir() {
   const rawRelPath = String(process.env.EXTRA_IPTV_SOURCES_FILE || "").trim();
   if (!rawRelPath) return [];
-  const dataRoot = path20.resolve(ENV.dataDir);
-  const resolved = path20.resolve(dataRoot, rawRelPath);
-  if (resolved !== dataRoot && !resolved.startsWith(dataRoot + path20.sep)) {
+  const dataRoot = path21.resolve(ENV.dataDir);
+  const resolved = path21.resolve(dataRoot, rawRelPath);
+  if (resolved !== dataRoot && !resolved.startsWith(dataRoot + path21.sep)) {
     logger.warn({ rawRelPath }, "iptv_extra_sources_path_escape_blocked");
     return [];
   }
   try {
-    const raw = await fs22.readFile(resolved, "utf8");
+    const raw = await fs23.readFile(resolved, "utf8");
     const trimmed = raw.trim();
     if (!trimmed) return [];
     if (trimmed.startsWith("[")) {
@@ -71305,11 +72161,11 @@ function getAllIptvChannels() {
 
 // server/services/teamAutoGoalDvrService.ts
 init_env();
-import crypto23 from "crypto";
+import crypto24 from "crypto";
 import { spawn as spawn9 } from "child_process";
-import fs23 from "fs";
-import os9 from "os";
-import path21 from "path";
+import fs24 from "fs";
+import os10 from "os";
+import path22 from "path";
 init_httpHelpers();
 init_proxyUtils();
 init_tlsFetch();
@@ -71319,11 +72175,11 @@ init_distributedStore();
 init_footballLiveService();
 init_liveGoalStreamService();
 init_livePushHub();
-var STORAGE_ROOT2 = process.env.AUTO_GOAL_STORAGE_DIR ? path21.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path21.join(os9.tmpdir(), "riffantv-auto-goals");
-var CLIPS_DIR = path21.resolve(STORAGE_ROOT2, "clips");
-var RECAPS_DIR = path21.resolve(STORAGE_ROOT2, "recaps");
-var INDEX_FILE2 = path21.resolve(STORAGE_ROOT2, "index.json");
-var RECAPS_INDEX_FILE = path21.resolve(STORAGE_ROOT2, "recaps-index.json");
+var STORAGE_ROOT2 = process.env.AUTO_GOAL_STORAGE_DIR ? path22.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path22.join(os10.tmpdir(), "riffantv-auto-goals");
+var CLIPS_DIR = path22.resolve(STORAGE_ROOT2, "clips");
+var RECAPS_DIR = path22.resolve(STORAGE_ROOT2, "recaps");
+var INDEX_FILE2 = path22.resolve(STORAGE_ROOT2, "index.json");
+var RECAPS_INDEX_FILE = path22.resolve(STORAGE_ROOT2, "recaps-index.json");
 var MAX_STORED_CLIPS = 30;
 var MAX_STORED_RECAPS = 20;
 var MAX_CLIP_AGE_MS = 72 * 60 * 60 * 1e3;
@@ -71549,7 +72405,7 @@ function detectRoarOffsetFromAudioFile(mediaPath, inputFormat, totalDurationSec,
     );
     const child = spawn9(FFMPEG_BIN, args, { stdio: ["ignore", "pipe", "ignore"] });
     try {
-      if (child.pid) os9.setPriority(child.pid, 15);
+      if (child.pid) os10.setPriority(child.pid, 15);
     } catch {
     }
     let stdout = "";
@@ -71601,16 +72457,16 @@ var serviceStopped = false;
 var boardFetcherFn = null;
 async function cleanupStaleTempDirs() {
   try {
-    const tmpBase = os9.tmpdir();
-    const entries = await fs23.promises.readdir(tmpBase, { withFileTypes: true });
+    const tmpBase = os10.tmpdir();
+    const entries = await fs24.promises.readdir(tmpBase, { withFileTypes: true });
     const cutoff = Date.now() - 10 * 6e4;
     const prefixRe = /^riffan-(?:bg-goal|probe|mrecap|clip|livecap|trim|reel|thumbs|pub)-/;
     for (const entry of entries) {
       if (!prefixRe.test(entry.name)) continue;
-      const full = path21.join(tmpBase, entry.name);
-      const stat = await fs23.promises.stat(full).catch(() => null);
+      const full = path22.join(tmpBase, entry.name);
+      const stat = await fs24.promises.stat(full).catch(() => null);
       if (stat && stat.mtimeMs < cutoff) {
-        await fs23.promises.rm(full, { recursive: true, force: true }).catch(() => {
+        await fs24.promises.rm(full, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -71622,8 +72478,8 @@ async function ensureStorageReady2() {
   indexInitialized = true;
   void cleanupStaleTempDirs();
   try {
-    await fs23.promises.mkdir(CLIPS_DIR, { recursive: true });
-    await fs23.promises.mkdir(RECAPS_DIR, { recursive: true });
+    await fs24.promises.mkdir(CLIPS_DIR, { recursive: true });
+    await fs24.promises.mkdir(RECAPS_DIR, { recursive: true });
     const mergedById = /* @__PURE__ */ new Map();
     const now = Date.now();
     const ingestCandidates = (items) => {
@@ -71631,14 +72487,14 @@ async function ensureStorageReady2() {
       for (const rec of items) {
         if (!rec || !isValidAutoGoalClipId(rec.id)) continue;
         if (now - Number(rec.createdAt || 0) > MAX_CLIP_AGE_MS) continue;
-        const mp4Path = path21.resolve(CLIPS_DIR, `${rec.id}.mp4`);
-        if (mp4Path.startsWith(CLIPS_DIR + path21.sep) && fs23.existsSync(mp4Path)) {
+        const mp4Path = path22.resolve(CLIPS_DIR, `${rec.id}.mp4`);
+        if (mp4Path.startsWith(CLIPS_DIR + path22.sep) && fs24.existsSync(mp4Path)) {
           mergedById.set(rec.id, rec);
         }
       }
     };
-    if (fs23.existsSync(INDEX_FILE2)) {
-      const raw = await fs23.promises.readFile(INDEX_FILE2, "utf8");
+    if (fs24.existsSync(INDEX_FILE2)) {
+      const raw = await fs24.promises.readFile(INDEX_FILE2, "utf8");
       ingestCandidates(JSON.parse(raw));
     }
     const remoteIndex = await loadDistributedKey("auto-goals:index:v1").catch(() => null);
@@ -71646,15 +72502,15 @@ async function ensureStorageReady2() {
       ingestCandidates(remoteIndex);
     }
     storedRecords = Array.from(mergedById.values()).sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_STORED_CLIPS);
-    if (fs23.existsSync(RECAPS_INDEX_FILE)) {
-      const rawRecaps = await fs23.promises.readFile(RECAPS_INDEX_FILE, "utf8");
+    if (fs24.existsSync(RECAPS_INDEX_FILE)) {
+      const rawRecaps = await fs24.promises.readFile(RECAPS_INDEX_FILE, "utf8");
       const parsedRecaps = JSON.parse(rawRecaps);
       if (Array.isArray(parsedRecaps)) {
         storedRecaps = parsedRecaps.filter((rec) => {
           if (!rec || !isValidAutoGoalClipId(rec.id)) return false;
           if (now - Number(rec.createdAt || 0) > MAX_CLIP_AGE_MS) return false;
-          const mp4Path = path21.resolve(RECAPS_DIR, `${rec.id}.mp4`);
-          return mp4Path.startsWith(RECAPS_DIR + path21.sep) && fs23.existsSync(mp4Path);
+          const mp4Path = path22.resolve(RECAPS_DIR, `${rec.id}.mp4`);
+          return mp4Path.startsWith(RECAPS_DIR + path22.sep) && fs24.existsSync(mp4Path);
         }).sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_STORED_RECAPS);
       }
     }
@@ -71663,7 +72519,7 @@ async function ensureStorageReady2() {
   }
 }
 async function persistIndexAndPrune() {
-  await fs23.promises.mkdir(CLIPS_DIR, { recursive: true });
+  await fs24.promises.mkdir(CLIPS_DIR, { recursive: true });
   const now = Date.now();
   const sorted = [...storedRecords].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -71678,25 +72534,25 @@ async function persistIndexAndPrune() {
   storedRecords = kept;
   for (const old of evicted) {
     if (!isValidAutoGoalClipId(old.id)) continue;
-    const mp4Path = path21.resolve(CLIPS_DIR, `${old.id}.mp4`);
-    const jpgPath = path21.resolve(CLIPS_DIR, `${old.id}.jpg`);
-    if (mp4Path.startsWith(CLIPS_DIR + path21.sep)) {
-      await fs23.promises.rm(mp4Path, { force: true }).catch(() => {
+    const mp4Path = path22.resolve(CLIPS_DIR, `${old.id}.mp4`);
+    const jpgPath = path22.resolve(CLIPS_DIR, `${old.id}.jpg`);
+    if (mp4Path.startsWith(CLIPS_DIR + path22.sep)) {
+      await fs24.promises.rm(mp4Path, { force: true }).catch(() => {
       });
     }
-    if (jpgPath.startsWith(CLIPS_DIR + path21.sep)) {
-      await fs23.promises.rm(jpgPath, { force: true }).catch(() => {
+    if (jpgPath.startsWith(CLIPS_DIR + path22.sep)) {
+      await fs24.promises.rm(jpgPath, { force: true }).catch(() => {
       });
     }
   }
   const tmpIndex = `${INDEX_FILE2}.tmp`;
-  await fs23.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
-  await fs23.promises.rename(tmpIndex, INDEX_FILE2);
+  await fs24.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
+  await fs24.promises.rename(tmpIndex, INDEX_FILE2);
   void saveDistributedKey("auto-goals:index:v1", kept, Math.round(MAX_CLIP_AGE_MS / 1e3)).catch(() => {
   });
 }
 async function persistRecapsAndPrune() {
-  await fs23.promises.mkdir(RECAPS_DIR, { recursive: true });
+  await fs24.promises.mkdir(RECAPS_DIR, { recursive: true });
   const now = Date.now();
   const sorted = [...storedRecaps].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -71711,20 +72567,20 @@ async function persistRecapsAndPrune() {
   storedRecaps = kept;
   for (const old of evicted) {
     if (!isValidAutoGoalClipId(old.id)) continue;
-    const mp4Path = path21.resolve(RECAPS_DIR, `${old.id}.mp4`);
-    const jpgPath = path21.resolve(RECAPS_DIR, `${old.id}.jpg`);
-    if (mp4Path.startsWith(RECAPS_DIR + path21.sep)) {
-      await fs23.promises.rm(mp4Path, { force: true }).catch(() => {
+    const mp4Path = path22.resolve(RECAPS_DIR, `${old.id}.mp4`);
+    const jpgPath = path22.resolve(RECAPS_DIR, `${old.id}.jpg`);
+    if (mp4Path.startsWith(RECAPS_DIR + path22.sep)) {
+      await fs24.promises.rm(mp4Path, { force: true }).catch(() => {
       });
     }
-    if (jpgPath.startsWith(RECAPS_DIR + path21.sep)) {
-      await fs23.promises.rm(jpgPath, { force: true }).catch(() => {
+    if (jpgPath.startsWith(RECAPS_DIR + path22.sep)) {
+      await fs24.promises.rm(jpgPath, { force: true }).catch(() => {
       });
     }
   }
   const tmpIndex = `${RECAPS_INDEX_FILE}.tmp`;
-  await fs23.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
-  await fs23.promises.rename(tmpIndex, RECAPS_INDEX_FILE);
+  await fs24.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
+  await fs24.promises.rename(tmpIndex, RECAPS_INDEX_FILE);
 }
 function isMpegTsPayload(buf) {
   return buf.length >= 189 && buf[0] === 71 && buf[188] === 71;
@@ -72020,12 +72876,12 @@ async function probeBufferedRoarForGoal(worker, detectedAtMs) {
   if (!snap || snap.totalSpanSec < CLIP_DURATION_SEC + 2) {
     return { ready: false, startOffsetSec: 0 };
   }
-  const probeDir = path21.join(os9.tmpdir(), `riffan-probe-${crypto23.randomUUID().slice(0, 8)}`);
+  const probeDir = path22.join(os10.tmpdir(), `riffan-probe-${crypto24.randomUUID().slice(0, 8)}`);
   const ext = snap.inputFormat === "ts" ? "ts" : "mp4";
-  const probeInput = path21.join(probeDir, `probe.${ext}`);
+  const probeInput = path22.join(probeDir, `probe.${ext}`);
   try {
-    await fs23.promises.mkdir(probeDir, { recursive: true });
-    await fs23.promises.writeFile(probeInput, snap.combinedBuf);
+    await fs24.promises.mkdir(probeDir, { recursive: true });
+    await fs24.promises.writeFile(probeInput, snap.combinedBuf);
     const probedDur = await probeClipDurationSec(probeInput) || snap.totalSpanSec;
     const earliestPlausibleSec = Math.max(
       0,
@@ -72051,7 +72907,7 @@ async function probeBufferedRoarForGoal(worker, detectedAtMs) {
   } catch {
     return { ready: false, startOffsetSec: Math.max(0, snap.totalSpanSec - CLIP_DURATION_SEC) };
   } finally {
-    await fs23.promises.rm(probeDir, { recursive: true, force: true }).catch(() => {
+    await fs24.promises.rm(probeDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -72078,12 +72934,12 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
     return;
   }
   const enrichedGoal = resolveLatestGoalMetadata(worker, goalInfo);
-  const clipId = `bg_${Date.now()}_${crypto23.randomUUID().slice(0, 8)}`;
+  const clipId = `bg_${Date.now()}_${crypto24.randomUUID().slice(0, 8)}`;
   const ext = snap.inputFormat === "ts" ? "ts" : "mp4";
-  const jobDir = path21.join(os9.tmpdir(), `riffan-bg-goal-${clipId}`);
-  const inputPath = path21.join(jobDir, `input.${ext}`);
-  const tempMp4 = path21.join(jobDir, "output.mp4");
-  const tempPoster = path21.join(jobDir, "poster.jpg");
+  const jobDir = path22.join(os10.tmpdir(), `riffan-bg-goal-${clipId}`);
+  const inputPath = path22.join(jobDir, `input.${ext}`);
+  const tempMp4 = path22.join(jobDir, "output.mp4");
+  const tempPoster = path22.join(jobDir, "poster.jpg");
   const hAbbr = worker.match.homeShort || worker.match.homeTeam.slice(0, 3).toUpperCase();
   const aAbbr = worker.match.awayShort || worker.match.awayTeam.slice(0, 3).toUpperCase();
   const scoreLabel = `${enrichedGoal.homeScore}-${enrichedGoal.awayScore}`;
@@ -72097,8 +72953,8 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
   );
   try {
     await ensureStorageReady2();
-    await fs23.promises.mkdir(jobDir, { recursive: true });
-    await fs23.promises.writeFile(inputPath, snap.combinedBuf);
+    await fs24.promises.mkdir(jobDir, { recursive: true });
+    await fs24.promises.writeFile(inputPath, snap.combinedBuf);
     const probedDur = await probeClipDurationSec(inputPath) || snap.totalSpanSec;
     const earliestPlausibleSec = Math.max(
       0,
@@ -72113,7 +72969,7 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
     const startOffsetSec = roarAnalysis.offsetSec;
     const fallbackStartOffset = Math.max(0, probedDur - CLIP_DURATION_SEC - 1);
     const resolvedOffset = startOffsetSec > 0.2 ? startOffsetSec : fallbackStartOffset;
-    const hasLogoMark = fs23.existsSync(LOGO_MARK_PATH);
+    const hasLogoMark = fs24.existsSync(LOGO_MARK_PATH);
     await runWithClipRenderQueue(async () => {
       const args = buildClipFfmpegArgs({
         inputPath,
@@ -72149,19 +73005,19 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
         await runFfmpegClipRenderWithTextFallback(retryArgs);
       }
     });
-    const outStat = await fs23.promises.stat(tempMp4).catch(() => null);
+    const outStat = await fs24.promises.stat(tempMp4).catch(() => null);
     const probedOutDuration = await probeClipDurationSec(tempMp4);
     if (!outStat || outStat.size < 32768 || !probedOutDuration || probedOutDuration < 6) {
       throw new Error("Rendered MP4 failed output integrity check");
     }
     const finalDuration = probedOutDuration;
     const posterBuf = await extractClipPosterBuffer(tempMp4, tempPoster, finalDuration, 18);
-    const finalMp4Path = path21.resolve(CLIPS_DIR, `${clipId}.mp4`);
-    const finalJpgPath = path21.resolve(CLIPS_DIR, `${clipId}.jpg`);
-    if (!finalMp4Path.startsWith(CLIPS_DIR + path21.sep)) return;
-    await fs23.promises.copyFile(tempMp4, finalMp4Path);
-    if (posterBuf && finalJpgPath.startsWith(CLIPS_DIR + path21.sep)) {
-      await fs23.promises.writeFile(finalJpgPath, posterBuf);
+    const finalMp4Path = path22.resolve(CLIPS_DIR, `${clipId}.mp4`);
+    const finalJpgPath = path22.resolve(CLIPS_DIR, `${clipId}.jpg`);
+    if (!finalMp4Path.startsWith(CLIPS_DIR + path22.sep)) return;
+    await fs24.promises.copyFile(tempMp4, finalMp4Path);
+    if (posterBuf && finalJpgPath.startsWith(CLIPS_DIR + path22.sep)) {
+      await fs24.promises.writeFile(finalJpgPath, posterBuf);
     }
     const record = {
       id: clipId,
@@ -72204,7 +73060,7 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
       "server_auto_goal_render_failed"
     );
   } finally {
-    await fs23.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs24.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -72510,16 +73366,16 @@ async function listServerAutoGoals(filter) {
 async function getServerAutoGoalClipFile(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return null;
   await ensureStorageReady2();
-  const filePath = path21.resolve(CLIPS_DIR, `${clipId}.mp4`);
-  if (!filePath.startsWith(CLIPS_DIR + path21.sep)) return null;
-  return fs23.existsSync(filePath) ? filePath : null;
+  const filePath = path22.resolve(CLIPS_DIR, `${clipId}.mp4`);
+  if (!filePath.startsWith(CLIPS_DIR + path22.sep)) return null;
+  return fs24.existsSync(filePath) ? filePath : null;
 }
 async function getServerAutoGoalPosterFile(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return null;
   await ensureStorageReady2();
-  const filePath = path21.resolve(CLIPS_DIR, `${clipId}.jpg`);
-  if (!filePath.startsWith(CLIPS_DIR + path21.sep)) return null;
-  return fs23.existsSync(filePath) ? filePath : null;
+  const filePath = path22.resolve(CLIPS_DIR, `${clipId}.jpg`);
+  if (!filePath.startsWith(CLIPS_DIR + path22.sep)) return null;
+  return fs24.existsSync(filePath) ? filePath : null;
 }
 async function deleteServerAutoGoalClip(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return false;
@@ -72527,14 +73383,14 @@ async function deleteServerAutoGoalClip(clipId) {
   const idx = storedRecords.findIndex((r) => r.id === clipId);
   if (idx < 0) return false;
   storedRecords.splice(idx, 1);
-  const mp4Path = path21.resolve(CLIPS_DIR, `${clipId}.mp4`);
-  const jpgPath = path21.resolve(CLIPS_DIR, `${clipId}.jpg`);
-  if (mp4Path.startsWith(CLIPS_DIR + path21.sep)) {
-    await fs23.promises.rm(mp4Path, { force: true }).catch(() => {
+  const mp4Path = path22.resolve(CLIPS_DIR, `${clipId}.mp4`);
+  const jpgPath = path22.resolve(CLIPS_DIR, `${clipId}.jpg`);
+  if (mp4Path.startsWith(CLIPS_DIR + path22.sep)) {
+    await fs24.promises.rm(mp4Path, { force: true }).catch(() => {
     });
   }
-  if (jpgPath.startsWith(CLIPS_DIR + path21.sep)) {
-    await fs23.promises.rm(jpgPath, { force: true }).catch(() => {
+  if (jpgPath.startsWith(CLIPS_DIR + path22.sep)) {
+    await fs24.promises.rm(jpgPath, { force: true }).catch(() => {
     });
   }
   await persistIndexAndPrune();
@@ -72600,8 +73456,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
   const clipPaths = [];
   const validGoalClips = [];
   for (const c of orderedClips) {
-    const p = path21.resolve(CLIPS_DIR, `${c.id}.mp4`);
-    if (p.startsWith(CLIPS_DIR + path21.sep) && fs23.existsSync(p)) {
+    const p = path22.resolve(CLIPS_DIR, `${c.id}.mp4`);
+    if (p.startsWith(CLIPS_DIR + path22.sep) && fs24.existsSync(p)) {
       clipPaths.push(p);
       validGoalClips.push(c);
     }
@@ -72610,16 +73466,16 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
     requestedExplicitCount > 0 ? requestedExplicitCount - clipPaths.length : 0,
     orderedClips.length - clipPaths.length
   );
-  const recapId = `recap_${Date.now()}_${crypto23.randomUUID().slice(0, 6)}`;
-  const jobDir = path21.join(os9.tmpdir(), `riffan-mrecap-${recapId}`);
-  const tempOut = path21.join(jobDir, "recap.mp4");
-  const tempPoster = path21.join(jobDir, "poster.jpg");
+  const recapId = `recap_${Date.now()}_${crypto24.randomUUID().slice(0, 6)}`;
+  const jobDir = path22.join(os10.tmpdir(), `riffan-mrecap-${recapId}`);
+  const tempOut = path22.join(jobDir, "recap.mp4");
+  const tempPoster = path22.join(jobDir, "poster.jpg");
   const bannerTitle = sanitizeClipText(
     recapKind === "full_match" ? `Resumen Partido ${homeTeam} vs ${awayTeam} (${scoreLabel})` : `Goles ${homeTeam} vs ${awayTeam} (${scoreLabel})`,
     48
   );
   try {
-    await fs23.promises.mkdir(jobDir, { recursive: true });
+    await fs24.promises.mkdir(jobDir, { recursive: true });
     const extraHighlightPaths = [];
     const extraHighlightLabels = [];
     if (recapKind === "full_match") {
@@ -72630,8 +73486,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
       );
       const workerSnap = matchingWorker && remainingNeedSec > 20 ? buildCombinedSegmentSnapshot(matchingWorker, [...matchingWorker.segments]) : null;
       if (workerSnap && workerSnap.combinedBuf.length >= 16384 && workerSnap.totalSpanSec >= 18) {
-        const rawWorkerIn = path21.join(jobDir, `full_worker.${workerSnap.inputFormat === "ts" ? "ts" : "mp4"}`);
-        await fs23.promises.writeFile(rawWorkerIn, workerSnap.combinedBuf);
+        const rawWorkerIn = path22.join(jobDir, `full_worker.${workerSnap.inputFormat === "ts" ? "ts" : "mp4"}`);
+        await fs24.promises.writeFile(rawWorkerIn, workerSnap.combinedBuf);
         const sliceCount = workerSnap.totalSpanSec >= 90 ? 3 : workerSnap.totalSpanSec >= 50 ? 2 : 1;
         const perSliceDur = Math.min(60, Math.max(18, Math.floor(Math.min(remainingNeedSec, workerSnap.totalSpanSec) / sliceCount)));
         for (let idx = 0; idx < sliceCount; idx += 1) {
@@ -72642,7 +73498,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
               Math.round(workerSnap.totalSpanSec * idx / Math.max(1, sliceCount))
             )
           );
-          const sliceOut = path21.join(jobDir, `hl_w_${idx}.mp4`);
+          const sliceOut = path22.join(jobDir, `hl_w_${idx}.mp4`);
           const ok = await runWithClipRenderQueue(async () => {
             await runFfmpegClipRenderWithTextFallback(
               buildClipFfmpegArgs({
@@ -72651,7 +73507,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
                 outputPath: sliceOut,
                 aspect: aspectRatio,
                 alreadyWatermarked: false,
-                hasLogoMark: fs23.existsSync(LOGO_MARK_PATH),
+                hasLogoMark: fs24.existsSync(LOGO_MARK_PATH),
                 clipTitle: bannerTitle,
                 scoreLabel,
                 startOffsetSec: offset,
@@ -72661,7 +73517,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
               }),
               7e4
             );
-            return fs23.existsSync(sliceOut) && fs23.statSync(sliceOut).size > 16384;
+            return fs24.existsSync(sliceOut) && fs24.statSync(sliceOut).size > 16384;
           }).catch(() => false);
           if (ok) {
             extraHighlightPaths.push(sliceOut);
@@ -72742,12 +73598,12 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
       );
       const snap = matchingWorker ? buildCombinedSegmentSnapshot(matchingWorker, [...matchingWorker.segments]) : null;
       if (snap && snap.combinedBuf.length >= 16384) {
-        const rawIn = path21.join(jobDir, `worker.${snap.inputFormat === "ts" ? "ts" : "mp4"}`);
-        await fs23.promises.writeFile(rawIn, snap.combinedBuf);
+        const rawIn = path22.join(jobDir, `worker.${snap.inputFormat === "ts" ? "ts" : "mp4"}`);
+        await fs24.promises.writeFile(rawIn, snap.combinedBuf);
         const peakData = await detectAudioPeakEnvelope(rawIn, snap.inputFormat).catch(() => null);
         const targetDur = Math.min(45, Math.max(22, Math.round(snap.totalSpanSec)));
         const startOffset = peakData?.peakSec !== null && peakData?.peakSec !== void 0 && peakData.durationSec > targetDur + 4 ? Math.max(0, Math.min(peakData.durationSec - targetDur, peakData.peakSec - targetDur * 0.55)) : void 0;
-        const hasLogo = fs23.existsSync(LOGO_MARK_PATH);
+        const hasLogo = fs24.existsSync(LOGO_MARK_PATH);
         await runWithClipRenderQueue(async () => {
           await runFfmpegClipRenderWithTextFallback(
             buildClipFfmpegArgs({
@@ -72824,8 +73680,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
                 if (bufs.length > 0) {
                   const joined = Buffer.concat(bufs);
                   hlsFormat = initBuf || !isMpegTsPayload(joined) ? "mp4" : "ts";
-                  hlsSavedPath = path21.join(jobDir, `hls_tail.${hlsFormat}`);
-                  await fs23.promises.writeFile(hlsSavedPath, joined);
+                  hlsSavedPath = path22.join(jobDir, `hls_tail.${hlsFormat}`);
+                  await fs24.promises.writeFile(hlsSavedPath, joined);
                 }
               }
             }
@@ -72835,7 +73691,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
         }
         if (hlsSavedPath) {
           const peakData = await detectAudioPeakEnvelope(hlsSavedPath, hlsFormat).catch(() => null);
-          const hasLogo = fs23.existsSync(LOGO_MARK_PATH);
+          const hasLogo = fs24.existsSync(LOGO_MARK_PATH);
           const startOffset = peakData?.peakSec !== null && peakData?.peakSec !== void 0 && peakData.durationSec > 38 ? Math.max(0, Math.min(peakData.durationSec - 35, peakData.peakSec - 18)) : void 0;
           await runWithClipRenderQueue(async () => {
             await runFfmpegClipRenderWithTextFallback(
@@ -72909,20 +73765,20 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
         throw new Error("No hay goles guardados ni se\xF1al en directo activa para este partido");
       }
     }
-    const outStat = await fs23.promises.stat(tempOut).catch(() => null);
+    const outStat = await fs24.promises.stat(tempOut).catch(() => null);
     const outDuration = await probeClipDurationSec(tempOut);
     if (!outStat || outStat.size < 16384 || !outDuration || outDuration < 3) {
       throw new Error("El v\xEDdeo resumen del partido no super\xF3 la verificaci\xF3n");
     }
     const posterBuf = await extractClipPosterBuffer(tempOut, tempPoster, outDuration);
-    const finalMp4 = path21.resolve(RECAPS_DIR, `${recapId}.mp4`);
-    const finalJpg = path21.resolve(RECAPS_DIR, `${recapId}.jpg`);
-    if (!finalMp4.startsWith(RECAPS_DIR + path21.sep)) {
+    const finalMp4 = path22.resolve(RECAPS_DIR, `${recapId}.mp4`);
+    const finalJpg = path22.resolve(RECAPS_DIR, `${recapId}.jpg`);
+    if (!finalMp4.startsWith(RECAPS_DIR + path22.sep)) {
       throw new Error("Ruta de archivo inv\xE1lida");
     }
-    await fs23.promises.copyFile(tempOut, finalMp4);
-    if (posterBuf && finalJpg.startsWith(RECAPS_DIR + path21.sep)) {
-      await fs23.promises.writeFile(finalJpg, posterBuf);
+    await fs24.promises.copyFile(tempOut, finalMp4);
+    if (posterBuf && finalJpg.startsWith(RECAPS_DIR + path22.sep)) {
+      await fs24.promises.writeFile(finalJpg, posterBuf);
     }
     const cleanName = (recapKind === "full_match" ? `RiffanTV_Resumen_Partido_${homeTeam}_vs_${awayTeam}_${scoreLabel}.mp4` : `RiffanTV_Goles_${homeTeam}_vs_${awayTeam}_${scoreLabel}.mp4`).replace(/[^a-zA-Z0-9._-]/g, "_");
     const record = {
@@ -72952,7 +73808,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
     logger.info({ recapId, homeTeam, awayTeam, clipsCount: clipPaths.length }, "match_recap_saved");
     return record;
   } finally {
-    await fs23.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs24.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -72972,16 +73828,16 @@ async function listMatchRecaps(filter) {
 async function getMatchRecapVideoFile(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return null;
   await ensureStorageReady2();
-  const p = path21.resolve(RECAPS_DIR, `${recapId}.mp4`);
-  if (!p.startsWith(RECAPS_DIR + path21.sep)) return null;
-  return fs23.existsSync(p) ? p : null;
+  const p = path22.resolve(RECAPS_DIR, `${recapId}.mp4`);
+  if (!p.startsWith(RECAPS_DIR + path22.sep)) return null;
+  return fs24.existsSync(p) ? p : null;
 }
 async function getMatchRecapPosterFile(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return null;
   await ensureStorageReady2();
-  const p = path21.resolve(RECAPS_DIR, `${recapId}.jpg`);
-  if (!p.startsWith(RECAPS_DIR + path21.sep)) return null;
-  return fs23.existsSync(p) ? p : null;
+  const p = path22.resolve(RECAPS_DIR, `${recapId}.jpg`);
+  if (!p.startsWith(RECAPS_DIR + path22.sep)) return null;
+  return fs24.existsSync(p) ? p : null;
 }
 async function deleteMatchRecap(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return false;
@@ -72989,14 +73845,14 @@ async function deleteMatchRecap(recapId) {
   const idx = storedRecaps.findIndex((r) => r.id === recapId);
   if (idx < 0) return false;
   storedRecaps.splice(idx, 1);
-  const mp4 = path21.resolve(RECAPS_DIR, `${recapId}.mp4`);
-  const jpg = path21.resolve(RECAPS_DIR, `${recapId}.jpg`);
-  if (mp4.startsWith(RECAPS_DIR + path21.sep)) {
-    await fs23.promises.rm(mp4, { force: true }).catch(() => {
+  const mp4 = path22.resolve(RECAPS_DIR, `${recapId}.mp4`);
+  const jpg = path22.resolve(RECAPS_DIR, `${recapId}.jpg`);
+  if (mp4.startsWith(RECAPS_DIR + path22.sep)) {
+    await fs24.promises.rm(mp4, { force: true }).catch(() => {
     });
   }
-  if (jpg.startsWith(RECAPS_DIR + path21.sep)) {
-    await fs23.promises.rm(jpg, { force: true }).catch(() => {
+  if (jpg.startsWith(RECAPS_DIR + path22.sep)) {
+    await fs24.promises.rm(jpg, { force: true }).catch(() => {
     });
   }
   await persistRecapsAndPrune();
@@ -73006,33 +73862,33 @@ async function deleteMatchRecap(recapId) {
 // server/services/sharedGoalsStore.ts
 init_logger();
 init_localDataStore();
-import crypto24 from "crypto";
-import fs24 from "fs";
-import path22 from "path";
-var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path22.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : resolveDataPath("shared-goals");
-var CLIPS_DIR2 = path22.resolve(SHARED_ROOT, "clips");
-var INDEX_FILE3 = path22.resolve(SHARED_ROOT, "index.json");
+import crypto25 from "crypto";
+import fs25 from "fs";
+import path23 from "path";
+var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path23.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : resolveDataPath("shared-goals");
+var CLIPS_DIR2 = path23.resolve(SHARED_ROOT, "clips");
+var INDEX_FILE3 = path23.resolve(SHARED_ROOT, "index.json");
 var CLIP_ID_RE2 = /^[a-zA-Z0-9_-]{4,80}$/;
 var MAX_SHARED_CLIPS = 100;
 var MAX_AGE_MS = 48 * 60 * 60 * 1e3;
 var inMemoryIndex = null;
 function isPathInsideDir(targetPath, baseDir) {
-  const resolvedBase = path22.resolve(baseDir);
-  const resolvedTarget = path22.resolve(targetPath);
-  return resolvedTarget.startsWith(resolvedBase + path22.sep);
+  const resolvedBase = path23.resolve(baseDir);
+  const resolvedTarget = path23.resolve(targetPath);
+  return resolvedTarget.startsWith(resolvedBase + path23.sep);
 }
 async function ensureStorage() {
-  await fs24.promises.mkdir(CLIPS_DIR2, { recursive: true });
+  await fs25.promises.mkdir(CLIPS_DIR2, { recursive: true });
 }
 async function readIndex() {
   if (inMemoryIndex) return inMemoryIndex;
   try {
     await ensureStorage();
-    if (!fs24.existsSync(INDEX_FILE3)) {
+    if (!fs25.existsSync(INDEX_FILE3)) {
       inMemoryIndex = [];
       return [];
     }
-    const raw = await fs24.promises.readFile(INDEX_FILE3, "utf8");
+    const raw = await fs25.promises.readFile(INDEX_FILE3, "utf8");
     const parsed = JSON.parse(raw);
     inMemoryIndex = Array.isArray(parsed) ? parsed : [];
     return inMemoryIndex;
@@ -73049,16 +73905,16 @@ async function writeIndex(records) {
   inMemoryIndex = kept;
   try {
     await ensureStorage();
-    await fs24.promises.writeFile(INDEX_FILE3, JSON.stringify(kept, null, 2), "utf8");
+    await fs25.promises.writeFile(INDEX_FILE3, JSON.stringify(kept, null, 2), "utf8");
     for (const old of pruned) {
-      const mp4 = path22.resolve(CLIPS_DIR2, `${old.id}.mp4`);
-      const jpg = path22.resolve(CLIPS_DIR2, `${old.id}.jpg`);
+      const mp4 = path23.resolve(CLIPS_DIR2, `${old.id}.mp4`);
+      const jpg = path23.resolve(CLIPS_DIR2, `${old.id}.jpg`);
       if (isPathInsideDir(mp4, CLIPS_DIR2)) {
-        await fs24.promises.rm(mp4, { force: true }).catch(() => {
+        await fs25.promises.rm(mp4, { force: true }).catch(() => {
         });
       }
       if (isPathInsideDir(jpg, CLIPS_DIR2)) {
-        await fs24.promises.rm(jpg, { force: true }).catch(() => {
+        await fs25.promises.rm(jpg, { force: true }).catch(() => {
         });
       }
     }
@@ -73073,17 +73929,17 @@ function normalizeSafeClipId(raw) {
 }
 async function publishSharedGoalClip(opts) {
   await ensureStorage();
-  const safeId = normalizeSafeClipId(opts.requestedId || "") || `gol_${Date.now()}_${crypto24.randomBytes(3).toString("hex")}`;
-  const mp4Path = path22.resolve(CLIPS_DIR2, `${safeId}.mp4`);
+  const safeId = normalizeSafeClipId(opts.requestedId || "") || `gol_${Date.now()}_${crypto25.randomBytes(3).toString("hex")}`;
+  const mp4Path = path23.resolve(CLIPS_DIR2, `${safeId}.mp4`);
   if (!isPathInsideDir(mp4Path, CLIPS_DIR2)) {
     throw new Error("Invalid shared clip path");
   }
-  await fs24.promises.writeFile(mp4Path, opts.mp4Buffer);
+  await fs25.promises.writeFile(mp4Path, opts.mp4Buffer);
   let hasPoster = false;
   if (opts.posterBuffer && opts.posterBuffer.length > 128) {
-    const posterPath = path22.resolve(CLIPS_DIR2, `${safeId}.jpg`);
+    const posterPath = path23.resolve(CLIPS_DIR2, `${safeId}.jpg`);
     if (isPathInsideDir(posterPath, CLIPS_DIR2)) {
-      await fs24.promises.writeFile(posterPath, opts.posterBuffer);
+      await fs25.promises.writeFile(posterPath, opts.posterBuffer);
       hasPoster = true;
     }
   }
@@ -73114,16 +73970,16 @@ async function getSharedGoalRecord(clipId) {
 async function getSharedGoalVideoFile(clipId) {
   const safeId = normalizeSafeClipId(clipId);
   if (!safeId) return null;
-  const filePath = path22.resolve(CLIPS_DIR2, `${safeId}.mp4`);
+  const filePath = path23.resolve(CLIPS_DIR2, `${safeId}.mp4`);
   if (!isPathInsideDir(filePath, CLIPS_DIR2)) return null;
-  return fs24.existsSync(filePath) ? filePath : null;
+  return fs25.existsSync(filePath) ? filePath : null;
 }
 async function getSharedGoalPosterFile(clipId) {
   const safeId = normalizeSafeClipId(clipId);
   if (!safeId) return null;
-  const filePath = path22.resolve(CLIPS_DIR2, `${safeId}.jpg`);
+  const filePath = path23.resolve(CLIPS_DIR2, `${safeId}.jpg`);
   if (!isPathInsideDir(filePath, CLIPS_DIR2)) return null;
-  return fs24.existsSync(filePath) ? filePath : null;
+  return fs25.existsSync(filePath) ? filePath : null;
 }
 
 // src/shared/dedicatedRoutes.ts
@@ -75098,7 +75954,7 @@ init_httpHelpers();
 // server/extractors/elahmadExtractor.ts
 init_lruCache2();
 init_httpHelpers();
-import crypto25 from "crypto";
+import crypto26 from "crypto";
 var ELAHMAD_MOBILE_UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
 var ELAHMAD_AES_KEY = Buffer.from("acf40de1dddb1addf66721d1ecfbc5d7", "utf8");
 var ELAHMAD_AES_IV = Buffer.from("b138591ee8715ee0", "utf8");
@@ -75114,7 +75970,7 @@ function decryptElahmadAesPayload(base64Payload) {
   const clean = String(base64Payload || "").trim();
   if (!clean) return "";
   try {
-    const decipher = crypto25.createDecipheriv("aes-256-cbc", ELAHMAD_AES_KEY, ELAHMAD_AES_IV);
+    const decipher = crypto26.createDecipheriv("aes-256-cbc", ELAHMAD_AES_KEY, ELAHMAD_AES_IV);
     let decrypted = decipher.update(clean, "base64", "utf8");
     decrypted += decipher.final("utf8");
     return decrypted.trim();
@@ -78090,7 +78946,7 @@ init_env();
 init_logger();
 init_tlsFetch();
 init_httpHelpers();
-import crypto26 from "crypto";
+import crypto27 from "crypto";
 var TMDB_API_KEY2 = ENV.tmdbApiKey;
 async function unpackByseToHls(embedUrl) {
   try {
@@ -78136,7 +78992,7 @@ async function unpackByseToHls(embedUrl) {
     if (payloadBuf.length <= 16) return null;
     const ciphertext = payloadBuf.subarray(0, payloadBuf.length - 16);
     const tag = payloadBuf.subarray(payloadBuf.length - 16);
-    const decipher = crypto26.createDecipheriv("aes-256-gcm", key, iv);
+    const decipher = crypto27.createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAuthTag(tag);
     const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     const data = JSON.parse(decrypted.toString("utf8"));
@@ -79287,7 +80143,7 @@ init_logger();
 init_lruCache2();
 init_tlsFetch();
 init_httpHelpers();
-import crypto27 from "crypto";
+import crypto28 from "crypto";
 
 // server/extractors/vidhideHelpers/animeAv1AndGnulaCompat.ts
 init_lruCache2();
@@ -79974,7 +80830,7 @@ async function fetchEmbed69HtmlWithMirrorAndAnubis(imdbSuffix) {
     let responseHash = "";
     const maxIters = 15e5;
     while (nonce < maxIters) {
-      const hex = crypto27.createHash("sha256").update(randomData + nonce).digest("hex");
+      const hex = crypto28.createHash("sha256").update(randomData + nonce).digest("hex");
       if (hex.startsWith(prefix)) {
         responseHash = hex;
         break;
@@ -80032,7 +80888,7 @@ function parseEmbed69OrMoeTracks(html, tagId) {
         const linkChallengeMatch = html.match(/LINK_CHALLENGE\s*=\s*["']([^"']+)["']/);
         const linkSaltMatch = html.match(/LINK_SALT\s*=\s*["']([^"']+)["']/);
         if (linkChallengeMatch && linkSaltMatch) {
-          aesKey = crypto27.createHash("sha256").update(linkChallengeMatch[1] + linkSaltMatch[1]).digest();
+          aesKey = crypto28.createHash("sha256").update(linkChallengeMatch[1] + linkSaltMatch[1]).digest();
         } else {
           const challengeMatch = html.match(/POW_CHALLENGE\s*=\s*["']([^"']+)["']/);
           const diffMatch = html.match(/POW_DIFFICULTY\s*=\s*(\d+)/);
@@ -80044,11 +80900,11 @@ function parseEmbed69OrMoeTracks(html, tagId) {
             const prefix = "0".repeat(difficulty);
             let nonce = 0;
             while (nonce < 5e5) {
-              const hex = crypto27.createHash("sha256").update(challenge + nonce).digest("hex");
+              const hex = crypto28.createHash("sha256").update(challenge + nonce).digest("hex");
               if (hex.startsWith(prefix)) break;
               nonce++;
             }
-            aesKey = crypto27.createHash("sha256").update(challenge + nonce + salt).digest();
+            aesKey = crypto28.createHash("sha256").update(challenge + nonce + salt).digest();
           }
         }
         if (aesKey) {
@@ -80057,7 +80913,7 @@ function parseEmbed69OrMoeTracks(html, tagId) {
             try {
               const raw = Buffer.from(b64, "base64");
               if (raw.length <= 16) return null;
-              const decipher = crypto27.createDecipheriv(
+              const decipher = crypto28.createDecipheriv(
                 "aes-256-cbc",
                 keyBuf,
                 raw.subarray(0, 16)
@@ -81080,7 +81936,7 @@ init_logger();
 init_lruCache2();
 init_tlsFetch();
 init_httpHelpers();
-import crypto28 from "crypto";
+import crypto29 from "crypto";
 var vidsrcBuzzEmptyCache = new LruTtlCache(300, 15 * 60 * 1e3);
 var vidRockKey = Buffer.from(
   "7f3e9c2a8b5d1f4e6a9c3b7d2e5f8a1c4b6d9e2f5a8c1b4d7e9f2a5c8b1d4e7f",
@@ -81289,7 +82145,7 @@ function decryptVidRockToken(token) {
     const iv = raw.subarray(0, 12);
     const tag = raw.subarray(raw.length - 16);
     const ciphertext = raw.subarray(12, raw.length - 16);
-    const decipher = crypto28.createDecipheriv("aes-256-gcm", vidRockKey, iv);
+    const decipher = crypto29.createDecipheriv("aes-256-gcm", vidRockKey, iv);
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
   } catch {
@@ -82434,390 +83290,6 @@ async function extractSpanishSeriesTracks(opts) {
     extractArchiveOrgSeriesTracks(opts).catch(() => [])
   ]);
   return [...metroTracks, ...archiveTracks];
-}
-
-// server/services/catalogRefreshHelpers/catalogIndexAndScoring.ts
-init_env();
-init_postgresClient();
-init_redisClient();
-init_lruCache2();
-init_httpHelpers();
-import fs25 from "node:fs/promises";
-import os10 from "node:os";
-import path23 from "node:path";
-var INDEX_TTL_MS = 6 * 60 * 60 * 1e3;
-var ONDEMAND_CACHE_TTL_MS = 20 * 60 * 1e3;
-var indexedCatalogCache = new LruTtlCache(
-  3e3,
-  INDEX_TTL_MS
-);
-var onDemandQueryCache = new LruTtlCache(
-  250,
-  ONDEMAND_CACHE_TTL_MS
-);
-var indexedKeySet = /* @__PURE__ */ new Set();
-var sourceMetrics = /* @__PURE__ */ new Map();
-function correctCommonSearchTypos(input) {
-  return String(input || "").replace(/\bsipidr?e?r?\b/gi, "spider").replace(/\bspyderman\b/gi, "spider man").replace(/\bspidermon\b/gi, "spider man").replace(/\binterstelar\b/gi, "interstellar").replace(/\bavater\b/gi, "avatar").replace(/\bavangers?\b/gi, "avengers").replace(/\s+/g, " ").trim();
-}
-function normalizeCatalogQuery(input) {
-  const cleaned = String(input || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\([^)]*\)/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
-  return correctCommonSearchTypos(cleaned).toLowerCase();
-}
-function normalizeCompactCatalogQuery(input) {
-  return normalizeCatalogQuery(input).replace(/\s+/g, "");
-}
-function levenshteinDistance(a, b) {
-  const an = a.length;
-  const bn = b.length;
-  if (an === 0) return bn;
-  if (bn === 0) return an;
-  const matrix = [];
-  for (let i = 0; i <= bn; i++) {
-    matrix[i] = [i];
-  }
-  for (let j = 0; j <= an; j++) {
-    matrix[0][j] = j;
-  }
-  for (let i = 1; i <= bn; i++) {
-    for (let j = 1; j <= an; j++) {
-      if (b.charAt(i - 1) === a.charAt(j - 1)) {
-        matrix[i][j] = matrix[i - 1][j - 1];
-      } else {
-        matrix[i][j] = Math.min(
-          matrix[i - 1][j - 1] + 1,
-          Math.min(matrix[i - 1][j] + 1, matrix[i][j - 1] + 1)
-        );
-      }
-    }
-  }
-  return matrix[bn][an];
-}
-function doTokensMatchFuzzy(queryToken, candToken) {
-  if (queryToken === candToken) return true;
-  if (candToken.includes(queryToken) || queryToken.includes(candToken)) return true;
-  if (queryToken.length >= 3 && candToken.length >= 3) {
-    if (Math.abs(queryToken.length - candToken.length) <= 2) {
-      const dist = levenshteinDistance(queryToken, candToken);
-      if (dist <= 2 && dist <= Math.floor(queryToken.length / 2)) return true;
-    }
-  }
-  return false;
-}
-function scoreTitleRelevance(title, originalTitle, query, opts) {
-  const normQ = normalizeCatalogQuery(query);
-  const compactQ = normalizeCompactCatalogQuery(query);
-  if (!normQ || !compactQ) return 0;
-  const qTokens = normQ.split(" ").filter((w) => w.length >= 2);
-  const candidates = [title, originalTitle || "", opts?.altTitle || ""].map((s) => s.trim()).filter(Boolean);
-  let bestTier = 0;
-  for (const cand of candidates) {
-    const nSpace = normalizeCatalogQuery(cand);
-    const nCompact = normalizeCompactCatalogQuery(cand);
-    if (!nSpace) continue;
-    if (nSpace === normQ) {
-      bestTier = Math.max(bestTier, 650);
-      continue;
-    }
-    if (nCompact === compactQ) {
-      bestTier = Math.max(bestTier, 580);
-      continue;
-    }
-    if (nSpace.startsWith(normQ) || nCompact.startsWith(compactQ)) {
-      bestTier = Math.max(bestTier, 420);
-      continue;
-    }
-    const candTokens = nSpace.split(" ").filter(Boolean);
-    if (qTokens.length > 0 && qTokens.length <= candTokens.length && qTokens.every((qt) => candTokens.some((ct) => doTokensMatchFuzzy(qt, ct)))) {
-      const closeness = Math.round(qTokens.length / Math.max(1, candTokens.length) * 80);
-      const phraseBonus = nSpace.includes(normQ) ? 60 : 0;
-      bestTier = Math.max(bestTier, 320 + closeness + phraseBonus);
-      continue;
-    }
-    if (nSpace.includes(normQ) || nCompact.includes(compactQ)) {
-      bestTier = Math.max(bestTier, 240);
-      continue;
-    }
-    if (qTokens.length > 0) {
-      const hits = qTokens.filter((qt) => candTokens.some((ct) => doTokensMatchFuzzy(qt, ct))).length;
-      if (hits > 0) {
-        const ratio = hits / qTokens.length;
-        if (qTokens.length === 1 || ratio >= 0.5) {
-          bestTier = Math.max(bestTier, Math.round(ratio * 140));
-        }
-      }
-    }
-  }
-  if (bestTier === 0) return 0;
-  const votes = Number(opts?.voteCount || 0);
-  const pop = Number(opts?.popularity || 0);
-  const popBoost = Math.min(48, Math.log10(Math.max(1, votes + pop + 1)) * 14);
-  return bestTier + popBoost;
-}
-function buildEntryKey(entry) {
-  if (entry.tmdbId && entry.tmdbId > 0) {
-    return `${entry.mediaType}:${entry.tmdbId}`;
-  }
-  return `${entry.mediaType}:slug:${normalizeCompactCatalogQuery(entry.title)}`;
-}
-function upsertIndexedEntry(incoming) {
-  if (!incoming.title || !incoming.poster && !incoming.backdrop) return;
-  const key = buildEntryKey(incoming);
-  const existing = indexedCatalogCache.get(key);
-  if (existing) {
-    const mergedSources = Array.from(/* @__PURE__ */ new Set([...existing.sources, ...incoming.sources]));
-    const mergedLangs = Array.from(/* @__PURE__ */ new Set([...existing.languages, ...incoming.languages]));
-    indexedCatalogCache.set(key, {
-      ...existing,
-      ...incoming,
-      title: existing.title || incoming.title,
-      originalTitle: incoming.originalTitle || existing.originalTitle,
-      altTitle: incoming.altTitle && incoming.altTitle !== existing.title ? incoming.altTitle : existing.altTitle || (incoming.title !== existing.title ? incoming.title : void 0),
-      poster: existing.poster || incoming.poster,
-      backdrop: existing.backdrop || incoming.backdrop,
-      overview: (existing.overview?.length || 0) >= (incoming.overview?.length || 0) ? existing.overview : incoming.overview,
-      bingetrixUrl: incoming.bingetrixUrl || existing.bingetrixUrl,
-      movidyUrl: incoming.movidyUrl || existing.movidyUrl,
-      gnulaUrl: incoming.gnulaUrl || existing.gnulaUrl,
-      seriesKaoUrl: incoming.seriesKaoUrl || existing.seriesKaoUrl,
-      seriesMetroUrl: incoming.seriesMetroUrl || existing.seriesMetroUrl,
-      vestUrl: incoming.vestUrl || existing.vestUrl,
-      languages: mergedLangs,
-      sources: mergedSources,
-      popularity: Math.max(existing.popularity || 0, incoming.popularity || 0),
-      indexedAt: Date.now()
-    });
-  } else {
-    indexedCatalogCache.set(key, { ...incoming, indexedAt: Date.now() });
-  }
-  indexedKeySet.add(key);
-}
-function countIndexedEntriesBySource(source) {
-  let count = 0;
-  for (const key of indexedKeySet) {
-    const entry = indexedCatalogCache.get(key);
-    if (!entry) {
-      indexedKeySet.delete(key);
-      continue;
-    }
-    if (entry.sources.includes(source)) {
-      count += 1;
-    }
-  }
-  return count;
-}
-var CATALOG_SNAPSHOT_REDIS_KEY = "catalog:index:snapshot:v1";
-var CATALOG_SNAPSHOT_TTL_SEC = 6 * 60 * 60;
-var CATALOG_SNAPSHOT_MAX_ENTRIES = 900;
-var CATALOG_SNAPSHOT_MAX_BYTES = 12e5;
-function resolveCatalogSnapshotDiskPath(customDiskPath) {
-  if (customDiskPath && customDiskPath.trim()) {
-    return customDiskPath.trim();
-  }
-  const baseDir = ENV.dataDir && ENV.dataDir.trim() ? ENV.dataDir.trim() : os10.tmpdir();
-  return path23.join(baseDir, "riffan-catalog-index-v1.json");
-}
-function collectPersistableEntries(maxEntries = CATALOG_SNAPSHOT_MAX_ENTRIES) {
-  const rows = [];
-  for (const key of indexedKeySet) {
-    const entry = indexedCatalogCache.get(key);
-    if (!entry) {
-      indexedKeySet.delete(key);
-      continue;
-    }
-    rows.push(entry);
-  }
-  rows.sort((a, b) => (b.popularity || 0) - (a.popularity || 0) || (b.indexedAt || 0) - (a.indexedAt || 0));
-  return rows.slice(0, maxEntries);
-}
-function getIndexedCatalogEntriesSnapshot(limit = 300) {
-  const safeLimit = Math.max(1, Math.min(CATALOG_SNAPSHOT_MAX_ENTRIES, limit));
-  return collectPersistableEntries(safeLimit);
-}
-async function persistCatalogIndexToPostgres(maxRows = 240) {
-  if (!isPostgresReady()) return 0;
-  const safeMax = Math.max(20, Math.min(CATALOG_SNAPSHOT_MAX_ENTRIES, maxRows));
-  const entries = collectPersistableEntries(safeMax);
-  if (entries.length === 0) return 0;
-  let written = 0;
-  for (let idx = 0; idx < entries.length; idx += 1) {
-    const entry = entries[idx];
-    const entryKey = buildEntryKey(entry);
-    const tmdbId = entry.tmdbId && entry.tmdbId > 0 ? Math.trunc(entry.tmdbId) : null;
-    const sourcesJson = JSON.stringify(Array.isArray(entry.sources) ? entry.sources : []);
-    const res = await pgQuery(
-      `INSERT INTO catalog_index_entries (entry_key, media_type, title, tmdb_id, year, sources, indexed_at)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, NOW())
-       ON CONFLICT (entry_key) DO UPDATE SET
-         media_type = EXCLUDED.media_type,
-         title = EXCLUDED.title,
-         tmdb_id = COALESCE(EXCLUDED.tmdb_id, catalog_index_entries.tmdb_id),
-         year = COALESCE(NULLIF(EXCLUDED.year, ''), catalog_index_entries.year),
-         sources = EXCLUDED.sources,
-         indexed_at = NOW()`,
-      [entryKey, entry.mediaType, entry.title.slice(0, 220), tmdbId, entry.year || null, sourcesJson],
-      "upsert_catalog_index_entry"
-    );
-    if (res) {
-      written += 1;
-    }
-    if ((idx + 1) % 20 === 0) {
-      await yieldToEventLoop();
-    }
-  }
-  return written;
-}
-async function persistCatalogIndexSnapshot(customDiskPath) {
-  let entries = collectPersistableEntries();
-  if (entries.length === 0) return 0;
-  let payload = {
-    version: 1,
-    savedAt: Date.now(),
-    entries
-  };
-  let serialized = JSON.stringify(payload);
-  while (Buffer.byteLength(serialized, "utf8") > CATALOG_SNAPSHOT_MAX_BYTES && entries.length > 50) {
-    entries = entries.slice(0, Math.floor(entries.length * 0.75));
-    payload = { version: 1, savedAt: Date.now(), entries };
-    serialized = JSON.stringify(payload);
-  }
-  if (!customDiskPath) {
-    await redisSetJson(CATALOG_SNAPSHOT_REDIS_KEY, payload, CATALOG_SNAPSHOT_TTL_SEC).catch(() => false);
-  }
-  const diskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
-  try {
-    await fs25.mkdir(path23.dirname(diskPath), { recursive: true });
-    const tmpPath = `${diskPath}.${process.pid}.${Date.now()}.tmp`;
-    await fs25.writeFile(tmpPath, serialized, "utf8");
-    await fs25.rename(tmpPath, diskPath);
-  } catch {
-  }
-  return entries.length;
-}
-async function hydrateCatalogIndexFromPersistence(customDiskPath) {
-  let payload = null;
-  if (!customDiskPath) {
-    payload = await redisGetJson(CATALOG_SNAPSHOT_REDIS_KEY).catch(() => null);
-  }
-  if (!payload || !Array.isArray(payload.entries) || payload.entries.length === 0) {
-    const diskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
-    try {
-      const raw = await fs25.readFile(diskPath, "utf8");
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.version === 1 && Array.isArray(parsed.entries)) {
-        payload = {
-          version: 1,
-          savedAt: Number(parsed.savedAt || 0),
-          entries: parsed.entries
-        };
-      }
-    } catch {
-      return 0;
-    }
-  }
-  if (!payload || !Array.isArray(payload.entries) || payload.entries.length === 0) {
-    return 0;
-  }
-  const maxAgeMs = 24 * 60 * 60 * 1e3;
-  if (payload.savedAt > 0 && Date.now() - payload.savedAt > maxAgeMs) {
-    return 0;
-  }
-  let hydrated2 = 0;
-  for (const rawEntry of payload.entries) {
-    if (!rawEntry || typeof rawEntry.title !== "string" || !rawEntry.title.trim()) continue;
-    if (rawEntry.mediaType !== "movie" && rawEntry.mediaType !== "tv") continue;
-    upsertIndexedEntry({
-      ...rawEntry,
-      languages: Array.isArray(rawEntry.languages) ? rawEntry.languages : ["Castellano"],
-      sources: Array.isArray(rawEntry.sources) && rawEntry.sources.length > 0 ? rawEntry.sources : ["tmdb"],
-      popularity: Number(rawEntry.popularity || 10)
-    });
-    hydrated2 += 1;
-    if (hydrated2 % 100 === 0) {
-      await yieldToEventLoop();
-    }
-  }
-  return hydrated2;
-}
-function searchIndexedCatalog(query, opts) {
-  const cleanQ = String(query || "").trim();
-  const wantType = opts?.mediaType || "all";
-  const limit = opts?.limit ?? 30;
-  const results = [];
-  for (const key of indexedKeySet) {
-    const entry = indexedCatalogCache.get(key);
-    if (!entry) {
-      indexedKeySet.delete(key);
-      continue;
-    }
-    if (wantType !== "all" && entry.mediaType !== wantType) continue;
-    if (!cleanQ) {
-      results.push({ entry, score: entry.popularity || 1 });
-      continue;
-    }
-    const score = scoreTitleRelevance(entry.title, entry.originalTitle, cleanQ, {
-      altTitle: entry.altTitle,
-      popularity: entry.popularity
-    });
-    if (score >= 70) {
-      results.push({ entry, score });
-    }
-  }
-  results.sort((a, b) => b.score - a.score);
-  return results.slice(0, limit).map((r) => r.entry);
-}
-async function yieldToEventLoop() {
-  await new Promise((resolve) => setImmediate(resolve));
-}
-async function fetchHtmlSafe(url, referer) {
-  let origin = "";
-  try {
-    origin = new URL(url).origin;
-  } catch {
-    origin = "";
-  }
-  const headers = {
-    "User-Agent": CHROME_UA,
-    Referer: referer,
-    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
-    ...origin ? { Origin: origin } : {}
-  };
-  try {
-    const res = await fetch(url, {
-      headers,
-      signal: AbortSignal.timeout(4500)
-    });
-    if (res.ok) return await res.text();
-  } catch {
-  }
-  const fb = await curlGetText(url, headers, 5).catch(
-    () => ({ text: "" })
-  );
-  return fb.text || "";
-}
-function mapTmdbRawToIndexed(raw, mediaType, sources, langs) {
-  if (!raw?.id || !raw.poster_path && !raw.backdrop_path) return null;
-  const title = raw.title || raw.name || raw.original_title || raw.original_name || "T\xEDtulo";
-  const originalTitle = raw.original_title || raw.original_name || title;
-  return {
-    id: `${sources[0] || "tmdb"}-${mediaType}-${raw.id}`,
-    tmdbId: Number(raw.id),
-    mediaType,
-    title,
-    originalTitle,
-    year: String(raw.release_date || raw.first_air_date || "").split("-")[0] || "HD",
-    rating: raw.vote_average ? Number(raw.vote_average).toFixed(1) : "",
-    overview: raw.overview || "",
-    poster: raw.poster_path ? `https://image.tmdb.org/t/p/w500${raw.poster_path}` : "",
-    backdrop: raw.backdrop_path ? `https://image.tmdb.org/t/p/w1280${raw.backdrop_path}` : "",
-    bingetrixUrl: mediaType === "movie" ? `https://bingetrix.sc/watch/${raw.id}` : `https://bingetrix.sc/watch/tv/${raw.id}/1/1`,
-    languages: langs,
-    sources,
-    popularity: Number(raw.popularity || raw.vote_count || 10),
-    voteCount: Number(raw.vote_count || 0),
-    indexedAt: Date.now()
-  };
 }
 
 // server/services/catalogRefreshHelpers/catalogSourceScrapers.ts
@@ -87322,7 +87794,8 @@ async function handleMoviesCatalogRequest(req, res) {
             return true;
           }).slice(0, 15);
           void (async () => {
-            for (const m of toPersist) {
+            for (let idx = 0; idx < toPersist.length; idx += 1) {
+              const m = toPersist[idx];
               await upsertMasterMovie({
                 tmdbId: Number(m.tmdbId || 0) || null,
                 title: String(m.title || "").trim(),
@@ -87336,6 +87809,9 @@ async function handleMoviesCatalogRequest(req, res) {
                 popularity: Number(m.popularity || 0) || 0
               }).catch(() => {
               });
+              if ((idx + 1) % 5 === 0) {
+                await yieldToEventLoop();
+              }
             }
             await redisDel(REDIS_V1_KEYS.search(query)).catch(() => void 0);
           })();
@@ -87480,11 +87956,33 @@ async function handleTvLanguagesRequest(req, res) {
     const cacheKey = `v2|${cleanId}:${seasonNum}:${episodeNum}`;
     const cached = !force ? tvLangProbeCache.get(cacheKey) : void 0;
     if (cached && cached.availableLanguages.length > 0 && Date.now() - cached.ts < 15 * 60 * 1e3) {
-      return res.json({ success: true, availableLanguages: cached.availableLanguages });
+      return res.json({ success: true, availableLanguages: cached.availableLanguages, cached: true });
     }
     const titleHint = String(req.query.title || "").trim();
     const origTitleHint = String(req.query.origTitle || "").trim();
     const gnulaUrlHint = String(req.query.gnulaUrl || "").trim();
+    if (!force) {
+      const persistedTree = await loadPersistedVodOptionTree({
+        mediaType: "tv",
+        tmdbId: cleanId,
+        title: titleHint || origTitleHint || void 0,
+        season: seasonNum,
+        episode: episodeNum
+      }).catch(() => null);
+      if (persistedTree && persistedTree.availableLanguages.length > 0) {
+        tvLangProbeCache.set(cacheKey, {
+          availableLanguages: persistedTree.availableLanguages,
+          ts: Date.now()
+        });
+        return res.json({
+          success: true,
+          availableLanguages: persistedTree.availableLanguages,
+          sourceLayer: persistedTree.sourceLayer,
+          optionCount: persistedTree.options.filter((o) => o.healthy && !o.quarantined).length,
+          cached: true
+        });
+      }
+    }
     let hints = [titleHint, origTitleHint].filter(Boolean);
     let imdbId = null;
     let yearHint = "";
@@ -87577,8 +88075,8 @@ function registerVodCatalogRoutes(app2) {
 import crypto30 from "crypto";
 
 // shared/playbackRequestTiming.ts
-var VOD_SERVER_SEARCH_TIMEOUT_MS = 28e3;
-var DEFAULT_STREAM_SEARCH_TIMEOUT_MS = 16e3;
+var VOD_SERVER_SEARCH_TIMEOUT_MS = 12e3;
+var DEFAULT_STREAM_SEARCH_TIMEOUT_MS = 1e4;
 function isVodSearch(mediaType, tmdbId, rawInput, title, resolverType) {
   return resolverType !== "sports_channel" && (mediaType === "movie" || mediaType === "tv" || Boolean(tmdbId) || !rawInput && Boolean(title));
 }
@@ -90757,295 +91255,6 @@ init_httpHelpers();
 init_xtreamMultiProviderService();
 init_ssrfGuard();
 init_tlsFetch();
-
-// server/services/vodSourceMapService.ts
-init_postgresClient();
-init_masterCatalogRepository();
-init_redisClient();
-init_lruCache2();
-import crypto29 from "node:crypto";
-var SOURCE_MAP_L1_TTL_MS = 15 * 60 * 1e3;
-var SOURCE_MAP_REDIS_TTL_SEC = 15 * 60;
-var QUARANTINE_TTL_MS = 15 * 60 * 1e3;
-var QUARANTINE_REDIS_TTL_SEC = 15 * 60;
-var sourceMapL1Cache = new LruTtlCache(600, SOURCE_MAP_L1_TTL_MS);
-var quarantinedUrlCache = new LruTtlCache(
-  800,
-  QUARANTINE_TTL_MS
-);
-function normalizeVodLanguageCode(rawLang, rawLabel) {
-  const langUpper = String(rawLang || "").trim().toUpperCase();
-  const combined = `${langUpper} ${String(rawLabel || "").trim().toUpperCase()}`;
-  if (langUpper === "LAT" || langUpper === "LA" || langUpper === "MX" || /\b(?:LATINO|LATINOAMERICA|LATINOAMÉRICA|ESPAÑOL\s+LATINO|ESPANOL\s+LATINO|ES-MX|ES-419|LAT)\b/.test(
-    combined
-  )) {
-    return "LAT";
-  }
-  if (langUpper === "VOSE" || langUpper === "SUB" || langUpper === "SUBS" || /\b(?:VOSE|SUBTITULAD[OA]|SUB\s*ESPAÑOL|SUB\s*ESPANOL|SUB-ES|ES-SUB)\b/.test(combined)) {
-    return "VOSE";
-  }
-  if (langUpper === "ES" || langUpper === "ESP" || langUpper === "SPA" || langUpper === "CASTELLANO" || langUpper === "ES-ES" || /\b(?:CASTELLANO|ESPAÑA|ESPANA|ES-ES|ESPAÑOL\s+DE\s+ESPAÑA|ESPANOL\s+DE\s+ESPANA)\b/.test(
-    combined
-  )) {
-    return "ES";
-  }
-  if (langUpper === "EN" || langUpper === "ENG" || langUpper === "VO" || langUpper === "ENGLISH" || /\b(?:ENGLISH|INGLÉS|INGLES|ORIGINAL|VO\b|EN\s+1080|EN\s+HD)\b/.test(combined)) {
-    return "EN";
-  }
-  return "EN";
-}
-function extractSourceHost(url) {
-  const clean = String(url || "").trim();
-  if (!clean) return "unknown";
-  try {
-    if (clean.startsWith("/api/hls-proxy") || clean.startsWith("/api/ts-proxy")) {
-      const parsedProxy = new URL(clean, "http://localhost");
-      const inner = parsedProxy.searchParams.get("url");
-      if (inner) return new URL(inner).hostname.toLowerCase();
-    }
-    if (clean.startsWith("/api/providers/")) {
-      return "xtream-provider";
-    }
-    if (/^https?:\/\//i.test(clean)) {
-      return new URL(clean).hostname.toLowerCase();
-    }
-  } catch {
-  }
-  return "direct";
-}
-function buildVodSourceEntityKey(opts) {
-  const cleanTmdb = String(opts.tmdbId || "").replace(/\D/g, "");
-  const slug = normalizeCompactCatalogQuery(opts.title || "").slice(0, 48) || "unknown";
-  const base = cleanTmdb ? `tmdb:${cleanTmdb}` : `slug:${slug}`;
-  if (opts.mediaType === "tv") {
-    const s = Math.max(1, Number(opts.season || 1));
-    const e = Math.max(1, Number(opts.episode || 1));
-    const entityId2 = `episode:${base}:s${s}e${e}`;
-    return {
-      entityType: "episode",
-      entityId: entityId2,
-      redisKey: `riffantv:v1:sources:${entityId2}`
-    };
-  }
-  const entityId = `movie:${base}`;
-  return {
-    entityType: "movie",
-    entityId,
-    redisKey: `riffantv:v1:sources:${entityId}`
-  };
-}
-function hashSourceUrl(url) {
-  return crypto29.createHash("sha1").update(url.trim()).digest("hex").slice(0, 20);
-}
-function isVodSourceUrlQuarantined(url) {
-  const clean = String(url || "").trim();
-  if (!clean) return false;
-  const hit = quarantinedUrlCache.get(clean);
-  if (!hit) return false;
-  if (hit.until <= Date.now()) {
-    quarantinedUrlCache.delete(clean);
-    return false;
-  }
-  return true;
-}
-function quarantineVodSourceUrl(url, reason = "playback_error") {
-  const clean = String(url || "").trim();
-  if (!clean) return;
-  const entry = { reason: reason.slice(0, 80), until: Date.now() + QUARANTINE_TTL_MS };
-  quarantinedUrlCache.set(clean, entry);
-  if (process.env.NODE_ENV !== "test" && !process.env.VITEST) {
-    const qKey = `riffantv:v1:sources:quarantine:${hashSourceUrl(clean)}`;
-    void redisSetJson(qKey, entry, QUARANTINE_REDIS_TTL_SEC).catch(() => {
-    });
-    if (isPostgresReady()) {
-      void pgExec(
-        `UPDATE stream_sources
-         SET is_active = FALSE, updated_at = NOW()
-         WHERE source_url = $1`,
-        [clean.slice(0, 1500)],
-        "vod_source_quarantine_pg"
-      ).catch(() => {
-      });
-    }
-  }
-}
-function toTrackRecord(rec) {
-  return {
-    id: rec.id,
-    label: rec.label,
-    lang: rec.lang,
-    quality: rec.quality || "1080p HD",
-    sourceUrl: rec.sourceUrl,
-    ...rec.resolvedStreamUrl ? { resolvedStreamUrl: rec.resolvedStreamUrl } : {},
-    resolverType: rec.resolverType,
-    ...rec.referer ? { referer: rec.referer } : {}
-  };
-}
-function inferResolverTypeFromUrl(url, protocol) {
-  if (/^\/api\/(?:hls-proxy|vod-manifest)\//i.test(url) || protocol === "hls" || /\.m3u8(\?|$)/i.test(url)) {
-    return "direct_hls";
-  }
-  if (/^\/api\/providers\/(?:vod|series-stream)\//i.test(url) || protocol === "mp4" || /\.mp4(\?|$)/i.test(url)) {
-    return "direct_mp4";
-  }
-  if (/vidhide|smoothpre|earnvids|morencius|byse|vidara|filelions|streamwish/i.test(url)) {
-    return "vidhide_hls";
-  }
-  return "direct_hls";
-}
-async function loadPersistedVodSourceTracks(opts) {
-  const { entityType, entityId, redisKey } = buildVodSourceEntityKey(opts);
-  const excluded = new Set(opts.excludeUrls ? Array.from(opts.excludeUrls) : []);
-  const wantLang = normalizeVodLanguageCode(opts.preferLang || "ES");
-  const filterAndRank = (records) => {
-    const filtered = records.filter((rec) => {
-      if (!rec.healthy) return false;
-      const playUrl = rec.resolvedStreamUrl || rec.sourceUrl;
-      if (!playUrl) return false;
-      if (excluded.has(playUrl) || excluded.has(rec.sourceUrl)) return false;
-      if (isVodSourceUrlQuarantined(playUrl) || isVodSourceUrlQuarantined(rec.sourceUrl)) return false;
-      return true;
-    });
-    filtered.sort((a, b) => {
-      const aMatch = a.lang === wantLang ? 0 : 1;
-      const bMatch = b.lang === wantLang ? 0 : 1;
-      if (aMatch !== bMatch) return aMatch - bMatch;
-      return a.priority - b.priority;
-    });
-    return filtered.map(toTrackRecord);
-  };
-  const l1 = sourceMapL1Cache.get(entityId);
-  if (l1 && l1.sources.length > 0) {
-    return filterAndRank(l1.sources);
-  }
-  let payload = null;
-  if (process.env.NODE_ENV !== "test" && !process.env.VITEST) {
-    payload = await redisGetJson(redisKey).catch(() => null);
-    if (payload && Array.isArray(payload.sources) && payload.sources.length > 0) {
-      sourceMapL1Cache.set(entityId, payload);
-      return filterAndRank(payload.sources);
-    }
-    if (isPostgresReady()) {
-      const pgSources = await listMasterStreamSources({
-        entityType,
-        entityId,
-        activeOnly: true,
-        limit: 24
-      }).catch(() => []);
-      if (pgSources.length > 0) {
-        const mapped = pgSources.map((row, idx) => {
-          const isDown = row.health?.status === "down" || (row.health?.failCount ?? 0) >= 3;
-          const resolverType = inferResolverTypeFromUrl(row.sourceUrl, row.protocol);
-          const isPlayableDirect = row.sourceUrl.startsWith("/api/") || resolverType === "direct_hls" || resolverType === "direct_mp4";
-          return {
-            id: row.externalId || `pg-src-${row.id}`,
-            label: row.label,
-            lang: normalizeVodLanguageCode(row.lang, row.label),
-            quality: row.quality || "1080p HD",
-            sourceUrl: row.sourceUrl,
-            ...isPlayableDirect ? { resolvedStreamUrl: row.sourceUrl } : {},
-            resolverType,
-            referer: typeof row.headers?.Referer === "string" ? row.headers.Referer : void 0,
-            host: extractSourceHost(row.sourceUrl),
-            providerId: row.providerId,
-            priority: row.manualPriority || idx + 1,
-            healthy: !isDown,
-            updatedAt: row.updatedAt || Date.now()
-          };
-        });
-        const rebuilt = {
-          version: 1,
-          entityType,
-          entityId,
-          savedAt: Date.now(),
-          sources: mapped
-        };
-        sourceMapL1Cache.set(entityId, rebuilt);
-        void redisSetJson(redisKey, rebuilt, SOURCE_MAP_REDIS_TTL_SEC).catch(() => {
-        });
-        return filterAndRank(mapped);
-      }
-    }
-  }
-  return [];
-}
-async function persistVodSourceMap(opts) {
-  if (!Array.isArray(opts.tracks) || opts.tracks.length === 0) return 0;
-  const { entityType, entityId, redisKey } = buildVodSourceEntityKey(opts);
-  const now = Date.now();
-  const records = [];
-  const seenUrls = /* @__PURE__ */ new Set();
-  for (let i = 0; i < opts.tracks.length && records.length < 18; i += 1) {
-    const tr = opts.tracks[i];
-    if (!tr) continue;
-    if (String(tr.id || "").startsWith("authorized-vod-") || tr.resolverType === "web_embed" || tr.resolverType === "bingetrix_en") {
-      continue;
-    }
-    const playableUrl = String(tr.resolvedStreamUrl || tr.sourceUrl || "").trim();
-    if (!playableUrl || seenUrls.has(playableUrl) || isVodSourceUrlQuarantined(playableUrl)) {
-      continue;
-    }
-    seenUrls.add(playableUrl);
-    const normalizedLang = normalizeVodLanguageCode(tr.lang, tr.label);
-    records.push({
-      id: String(tr.id || `vod-src-${i}`).slice(0, 120),
-      label: String(tr.label || normalizedLang).slice(0, 140),
-      lang: normalizedLang,
-      quality: String(tr.quality || "1080p HD").slice(0, 32),
-      sourceUrl: String(tr.sourceUrl || playableUrl).slice(0, 1500),
-      ...tr.resolvedStreamUrl ? { resolvedStreamUrl: tr.resolvedStreamUrl.slice(0, 1500) } : {},
-      resolverType: tr.resolverType,
-      ...tr.referer ? { referer: tr.referer.slice(0, 500) } : {},
-      host: extractSourceHost(playableUrl),
-      providerId: extractProviderIdFromSourceUrl(playableUrl),
-      priority: i + 1,
-      healthy: true,
-      updatedAt: now
-    });
-  }
-  if (records.length === 0) return 0;
-  const payload = {
-    version: 1,
-    entityType,
-    entityId,
-    savedAt: now,
-    sources: records
-  };
-  sourceMapL1Cache.set(entityId, payload);
-  if (process.env.NODE_ENV !== "test" && !process.env.VITEST) {
-    void redisSetJson(redisKey, payload, SOURCE_MAP_REDIS_TTL_SEC).catch(() => {
-    });
-    if (isPostgresReady()) {
-      for (let i = 0; i < records.length; i += 1) {
-        const rec = records[i];
-        const storeUrl = rec.resolvedStreamUrl || rec.sourceUrl;
-        const protocol = rec.resolverType === "direct_mp4" || /\.mp4(\?|$)/i.test(storeUrl) ? "mp4" : "hls";
-        await upsertMasterStreamSource({
-          entityType,
-          entityId,
-          providerId: rec.providerId,
-          externalId: rec.id,
-          protocol,
-          sourceUrl: storeUrl,
-          label: rec.label,
-          lang: rec.lang,
-          quality: rec.quality,
-          resolutionHeight: parseResolutionHeight(rec.quality, rec.label),
-          headers: rec.referer ? { Referer: rec.referer } : {},
-          priorityMode: "auto",
-          manualPriority: rec.priority,
-          isActive: true
-        }).catch(() => null);
-        if ((i + 1) % 6 === 0) {
-          await yieldToEventLoop();
-        }
-      }
-    }
-  }
-  return records.length;
-}
-
-// server/routes/streamExtractHelpers/catalogTrackResolver.ts
 async function withExtractTimeout(p, ms, fallback) {
   let timer;
   try {
@@ -91059,7 +91268,7 @@ async function withExtractTimeout(p, ms, fallback) {
     clearTimeout(timer);
   }
 }
-async function probeHlsProxyManifestAlive(proxyUrl, timeoutMs = 1800) {
+async function probeHlsProxyManifestAlive(proxyUrl, timeoutMs = 1400) {
   if (process.env.NODE_ENV === "test" || process.env.VITEST) return true;
   if (!/^\/api\/hls-proxy\//i.test(proxyUrl)) return true;
   try {
@@ -91082,7 +91291,7 @@ async function probeHlsProxyManifestAlive(proxyUrl, timeoutMs = 1800) {
     }
     const res = await streamingFetch(targetUrl, {
       headers,
-      timeoutMs: Math.min(2200, Math.max(900, timeoutMs))
+      timeoutMs: Math.min(1700, Math.max(700, timeoutMs))
     });
     if (!res.ok) {
       void res.body?.cancel().catch(() => {
@@ -91155,8 +91364,8 @@ async function resolveOrderedCandidateTracks(opts) {
     getLangScore,
     deadUrls
   } = opts;
-  const deadlineAt = Date.now() + Math.max(2500, opts.maxResolveBudgetMs ?? 11e3);
-  const remainingBudget = (capMs) => Math.min(capMs, Math.max(900, deadlineAt - Date.now()));
+  const deadlineAt = Date.now() + Math.max(1500, opts.maxResolveBudgetMs ?? 5500);
+  const remainingBudget = (capMs) => Math.min(capMs, Math.max(650, deadlineAt - Date.now()));
   let primaryStreamUrl = "";
   let primaryMode = "hls";
   let resolvedTrack = null;
@@ -91187,22 +91396,22 @@ async function resolveOrderedCandidateTracks(opts) {
         if (Date.now() >= deadlineAt) return null;
         const alive = await withExtractTimeout(
           probeProviderStreamAlive(u),
-          remainingBudget(3500),
+          remainingBudget(2200),
           null
         );
         if (!alive) {
-          if (alive === false) markDead(idx, candidate);
+          markDead(idx, candidate);
           return null;
         }
       } else if (/^\/api\/hls-proxy\//i.test(u)) {
         if (Date.now() >= deadlineAt) return null;
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(u, remainingBudget(1800)),
-          remainingBudget(1900),
+          probeHlsProxyManifestAlive(u, remainingBudget(1400)),
+          remainingBudget(1500),
           null
         );
         if (!alive) {
-          if (alive === false) markDead(idx, candidate);
+          markDead(idx, candidate);
           return null;
         }
       }
@@ -91219,13 +91428,13 @@ async function resolveOrderedCandidateTracks(opts) {
     if (candidate.resolverType === "movidy_embed") {
       const resolvedMv = await withExtractTimeout(
         resolveMovidyEmbedTrack(candidate.sourceUrl),
-        remainingBudget(3e3),
+        remainingBudget(2200),
         null
       );
       if (resolvedMv?.mode === "hls") {
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(resolvedMv.proxyUrl, remainingBudget(1600)),
-          remainingBudget(1700),
+          probeHlsProxyManifestAlive(resolvedMv.proxyUrl, remainingBudget(1300)),
+          remainingBudget(1400),
           false
         );
         if (alive) {
@@ -91240,13 +91449,13 @@ async function resolveOrderedCandidateTracks(opts) {
     if (candidate.resolverType === "vidhide_hls") {
       const unpacked = await withExtractTimeout(
         unpackVidhideToHls(candidate.sourceUrl, candidate.referer),
-        remainingBudget(3e3),
+        remainingBudget(2200),
         null
       );
       if (unpacked) {
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(unpacked.proxyUrl, remainingBudget(1600)),
-          remainingBudget(1700),
+          probeHlsProxyManifestAlive(unpacked.proxyUrl, remainingBudget(1300)),
+          remainingBudget(1400),
           false
         );
         if (alive) {
@@ -91265,7 +91474,7 @@ async function resolveOrderedCandidateTracks(opts) {
       }
       const sniffed = await withExtractTimeout(
         sniffStreamWithHeadless(candidate.sourceUrl),
-        remainingBudget(2800),
+        remainingBudget(2e3),
         null
       );
       if (sniffed) {
@@ -91535,12 +91744,12 @@ async function handleCatalogMediaExtract(params) {
       if (timer) clearTimeout(timer);
     }
   };
-  const authorizedVodPromise = resolvedTmdbId ? withExtractTimeout2(getAuthorizedVodFeed({ mediaType: effectiveMediaType, tmdbId: String(resolvedTmdbId), ...effectiveMediaType === "tv" ? { season: effectiveSeason, episode: effectiveEpisode } : {} }), 2800, { tracks: [], subtitles: [], expiresAt: 0 }) : Promise.resolve({ tracks: [], subtitles: [], expiresAt: 0 });
+  const authorizedVodPromise = resolvedTmdbId ? withExtractTimeout2(getAuthorizedVodFeed({ mediaType: effectiveMediaType, tmdbId: String(resolvedTmdbId), ...effectiveMediaType === "tv" ? { season: effectiveSeason, episode: effectiveEpisode } : {} }), 1800, { tracks: [], subtitles: [], expiresAt: 0 }) : Promise.resolve({ tracks: [], subtitles: [], expiresAt: 0 });
   const subtitlesPromise = !skipSubtitlesWait && (resolvedTmdbId || titleHint) ? fetchAndCacheSubtitles(
     String(resolvedTmdbId || ""),
     effectiveMediaType === "tv" ? effectiveSeason : 0,
     effectiveMediaType === "tv" ? effectiveEpisode : 0,
-    2200,
+    1400,
     {
       title: tmdbResolvedTitle || titleHint || void 0,
       mediaType: effectiveMediaType
@@ -91598,7 +91807,7 @@ async function handleCatalogMediaExtract(params) {
       season: effectiveSeason,
       episode: effectiveEpisode
     }),
-    9500,
+    4500,
     []
   ).then((res) => {
     movidyTracks = res;
@@ -91616,7 +91825,7 @@ async function handleCatalogMediaExtract(params) {
       effectiveEpisode,
       preferLang
     }),
-    9500,
+    4500,
     []
   ).then((res) => {
     gnulaTracks = res;
@@ -91631,7 +91840,7 @@ async function handleCatalogMediaExtract(params) {
       preferLang,
       limit: 20
     }),
-    6500,
+    3200,
     []
   ).then((res) => {
     providerTracks = res;
@@ -91645,7 +91854,7 @@ async function handleCatalogMediaExtract(params) {
       titleHints: combinedTitleHints,
       episodeTitleHint: effectiveEpisodeTitleHint
     }),
-    7500,
+    3500,
     []
   ).then((res) => {
     dailymotionTracks = res;
@@ -91659,7 +91868,7 @@ async function handleCatalogMediaExtract(params) {
       titleHints: combinedTitleHints,
       originalLanguage: tmdbOriginalLanguage
     }),
-    6500,
+    3e3,
     []
   ).then((res) => {
     archiveOrgTracks = res;
@@ -91672,7 +91881,7 @@ async function handleCatalogMediaExtract(params) {
       episode: effectiveEpisode,
       titleHints: combinedTitleHints
     }),
-    8500,
+    4200,
     []
   ).then((res) => {
     spanishSeriesTracks = res;
@@ -91685,7 +91894,7 @@ async function handleCatalogMediaExtract(params) {
       episode: effectiveEpisode,
       titleHints: combinedTitleHints
     }),
-    6500,
+    3500,
     { tracks: [], subtitles: [] }
   ).then((res) => {
     montepinarExtracted = res;
@@ -91706,7 +91915,7 @@ async function handleCatalogMediaExtract(params) {
       force: forceExtract,
       skipGnula: true
     }),
-    8500,
+    4e3,
     []
   ).then((res) => {
     esTracks = res;
@@ -91724,7 +91933,7 @@ async function handleCatalogMediaExtract(params) {
       tmdbApiKey: TMDB_API_KEY6,
       buildHlsProxyUrl: (m3u8Url, referer) => buildHlsProxyUrl(m3u8Url, referer)
     }),
-    7500,
+    3500,
     null
   ).then((res) => {
     vestExtractedHolder.value = res;
@@ -91738,7 +91947,7 @@ async function handleCatalogMediaExtract(params) {
       originalLanguage: tmdbOriginalLanguage,
       skipStreamProbe: false
     }),
-    8500,
+    4200,
     { tracks: [], subtitles: [] }
   ).then((res) => {
     const normalizedTracks = (res.tracks || []).map((tr) => ({
@@ -91757,7 +91966,7 @@ async function handleCatalogMediaExtract(params) {
       season: effectiveSeason,
       episode: effectiveEpisode
     }),
-    6500,
+    3200,
     []
   ).then((res) => {
     vidrockTracks = (res || []).map((tr) => ({
@@ -91772,7 +91981,7 @@ async function handleCatalogMediaExtract(params) {
       season: effectiveSeason,
       episode: effectiveEpisode
     }),
-    8500,
+    4200,
     []
   ).then((res) => {
     bingetrixTracks = (res || []).filter((tr) => /^\/api\//.test(String(tr.resolvedStreamUrl || ""))).map((tr, idx) => ({
@@ -91949,18 +92158,51 @@ async function handleCatalogMediaExtract(params) {
     const hasPreferredDirect = preferredTracks.some(
       (track) => track.resolvedStreamUrl && (track.resolverType === "direct_hls" || track.resolverType === "direct_mp4")
     );
-    if (hasPreferredDirect && elapsedMs >= 1350) return true;
-    return elapsedMs >= 1100 && orderedTracks2.length >= 2;
+    if (hasPreferredDirect && elapsedMs >= 900) return true;
+    return elapsedMs >= 750 && orderedTracks2.length >= 2;
   });
   const fullDiscoveryPromise = all.then(() => {
     allDiscoverySettled = true;
   });
-  await withExtractTimeout2(early, 2100, void 0);
   const deadUrls = new Set(excludedUrlSet);
   let orderedTracks = [];
   let resolvedSelection = null;
   let wave1FallbackSelection = null;
-  if (!allDiscoverySettled) {
+  await persistedSourceP;
+  if (!forceExtract && persistedSourceTracks.length > 0) {
+    const snap0 = buildRankedSnapshot();
+    const hasPreferredPersistedReady = snap0.orderedTracks.some((tr) => {
+      if (!tr.resolvedStreamUrl) return false;
+      const trackLang = String(tr.lang || "").toUpperCase();
+      return trackLang === preferLang || preferLang === "EN" && (trackLang === "VOSE" || trackLang === "EN");
+    });
+    if (hasPreferredPersistedReady) {
+      const wave0Result = await resolveOrderedCandidateTracks({
+        orderedTracks: snap0.orderedTracks,
+        getLangScore: snap0.getLangScore,
+        sourcePriority: snap0.sourcePriority,
+        getTrackHealthScore: snap0.getTrackHealthScore,
+        isSandboxedFrame,
+        directOnly: true,
+        maxResolveBudgetMs: 1600,
+        deadUrls
+      });
+      if (wave0Result) {
+        const resolvedLang0 = String(wave0Result.resolvedTrack?.lang || "").toUpperCase();
+        const matchesPreferred0 = resolvedLang0 === preferLang || preferLang === "EN" && (resolvedLang0 === "VOSE" || resolvedLang0 === "EN");
+        if (matchesPreferred0) {
+          resolvedSelection = wave0Result;
+          orderedTracks = snap0.orderedTracks;
+        } else {
+          wave1FallbackSelection = wave0Result;
+        }
+      }
+    }
+  }
+  if (!resolvedSelection) {
+    await withExtractTimeout2(early, 1400, void 0);
+  }
+  if (!resolvedSelection && !allDiscoverySettled) {
     const snap1 = buildRankedSnapshot();
     if (snap1.orderedTracks.length > 0) {
       const wave1Result = await resolveOrderedCandidateTracks({
@@ -91970,7 +92212,7 @@ async function handleCatalogMediaExtract(params) {
         getTrackHealthScore: snap1.getTrackHealthScore,
         isSandboxedFrame,
         directOnly: true,
-        maxResolveBudgetMs: 3200,
+        maxResolveBudgetMs: 2400,
         deadUrls
       });
       if (wave1Result) {
@@ -91981,7 +92223,7 @@ async function handleCatalogMediaExtract(params) {
           orderedTracks = snap1.orderedTracks;
           const isFragilePrimary = wave1Result.primaryMode === "direct" || /\.(?:mkv|avi)(?:$|\?)/i.test(wave1Result.primaryStreamUrl) || wave1Result.validTracks.length < 3;
           if (isFragilePrimary && !allDiscoverySettled) {
-            await withExtractTimeout2(fullDiscoveryPromise, 950, void 0);
+            await withExtractTimeout2(fullDiscoveryPromise, 600, void 0);
             const enrichedSnap = buildRankedSnapshot();
             if (enrichedSnap.orderedTracks.length > resolvedSelection.validTracks.length) {
               const existingUrls = new Set(
@@ -92011,11 +92253,11 @@ async function handleCatalogMediaExtract(params) {
     }
   }
   if (!resolvedSelection) {
-    const wave2WaitMs = wave1FallbackSelection ? 1800 : 3500;
+    const wave2WaitMs = wave1FallbackSelection ? 1200 : 2200;
     await withExtractTimeout2(fullDiscoveryPromise, wave2WaitMs, void 0);
     const snap2 = buildRankedSnapshot();
     orderedTracks = snap2.orderedTracks;
-    const maxResolveBudgetMs = Math.max(2500, Math.min(6e3, 14e3 - (Date.now() - extractStartedAt)));
+    const maxResolveBudgetMs = Math.max(1800, Math.min(3200, 8500 - (Date.now() - extractStartedAt)));
     resolvedSelection = await resolveOrderedCandidateTracks({
       orderedTracks: snap2.orderedTracks,
       getLangScore: snap2.getLangScore,
@@ -92029,7 +92271,7 @@ async function handleCatalogMediaExtract(params) {
     if (!resolvedSelection && wave1FallbackSelection) {
       resolvedSelection = wave1FallbackSelection;
     }
-    if (!resolvedSelection && Date.now() - extractStartedAt < 11e3) {
+    if (!resolvedSelection && Date.now() - extractStartedAt < 6500) {
       const retryTasks = [];
       if (resolvedTmdbId && clipboxExtracted.tracks.length === 0) {
         retryTasks.push(
@@ -92042,7 +92284,7 @@ async function handleCatalogMediaExtract(params) {
               originalLanguage: tmdbOriginalLanguage,
               skipStreamProbe: true
             }),
-            3500,
+            2200,
             { tracks: [], subtitles: [] }
           ).then((res) => {
             if (res.tracks.length > 0) {
@@ -92072,7 +92314,7 @@ async function handleCatalogMediaExtract(params) {
               effectiveEpisode,
               preferLang
             }),
-            3500,
+            2200,
             []
           ).then((res) => {
             if (res.length > 0) gnulaTracks = res;
@@ -92093,7 +92335,7 @@ async function handleCatalogMediaExtract(params) {
               season: effectiveSeason,
               episode: effectiveEpisode
             }),
-            3500,
+            2200,
             []
           ).then((res) => {
             if (res.length > 0) movidyTracks = res;
@@ -92103,7 +92345,7 @@ async function handleCatalogMediaExtract(params) {
       if (retryTasks.length > 0 || !allDiscoverySettled || orderedTracks.length > 0) {
         await withExtractTimeout2(
           Promise.allSettled([...retryTasks, fullDiscoveryPromise]).then(() => void 0),
-          Math.max(100, Math.min(4e3, 12e3 - (Date.now() - extractStartedAt))),
+          Math.max(100, Math.min(2200, 8200 - (Date.now() - extractStartedAt))),
           void 0
         );
         const snap3 = buildRankedSnapshot();
@@ -92116,7 +92358,7 @@ async function handleCatalogMediaExtract(params) {
             getTrackHealthScore: snap3.getTrackHealthScore,
             isSandboxedFrame,
             directOnly: true,
-            maxResolveBudgetMs: Math.max(2500, 14500 - (Date.now() - extractStartedAt)),
+            maxResolveBudgetMs: Math.max(1500, 9800 - (Date.now() - extractStartedAt)),
             deadUrls
           });
         }
@@ -92372,6 +92614,60 @@ async function waitForSearchSlice(task) {
 function registerStreamExtractRoute(app2, deps) {
   registerPrePlaybackRoutes(app2);
   const formatResp = (req, payload) => formatExtractResponseForClient(req, payload, deps.getPublicOrigin);
+  app2.get("/api/vod/options", async (req, res) => {
+    const mediaTypeParam = String(req.query.mediaType || req.query.type || "movie").toLowerCase() === "tv" ? "tv" : "movie";
+    const tmdbIdParam = String(req.query.tmdbId || "").replace(/\D/g, "");
+    const titleHint = String(req.query.title || "").trim();
+    if (!tmdbIdParam && !titleHint) {
+      return res.status(400).json({ success: false, error: "Missing tmdbId or title." });
+    }
+    const seasonParam = parseInt(String(req.query.season || "1"), 10) || 1;
+    const episodeParam = parseInt(String(req.query.episode || "1"), 10) || 1;
+    const preferLang = normalizeVodLanguageCode(String(req.query.preferLang || req.query.lang || "ES"));
+    const rawExclude = String(req.query.excludeUrls || "").trim();
+    const excludeUrls = rawExclude ? rawExclude.split("|").map((u) => u.trim()).filter((u) => u.length > 0 && u.length <= 1024).slice(0, 16) : [];
+    const tree = await loadPersistedVodOptionTree({
+      mediaType: mediaTypeParam,
+      tmdbId: tmdbIdParam || void 0,
+      title: titleHint || void 0,
+      season: mediaTypeParam === "tv" ? seasonParam : void 0,
+      episode: mediaTypeParam === "tv" ? episodeParam : void 0,
+      preferLang,
+      excludeUrls
+    });
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({
+      success: true,
+      preferLang,
+      ...tree
+    });
+  });
+  app2.post("/api/stream/quarantine", (req, res) => {
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const targetUrls = [String(body.url || "").trim(), String(body.sourceUrl || "").trim()].filter(
+      (u) => u.length > 0 && u.length <= 1500
+    );
+    if (targetUrls.length === 0) {
+      return res.status(400).json({ success: false, error: "Missing url or sourceUrl." });
+    }
+    const reason = String(body.reason || "playback_error").trim().slice(0, 80) || "playback_error";
+    const uniqueUrls = Array.from(new Set(targetUrls));
+    for (const u of uniqueUrls) {
+      quarantineVodSourceUrl(u, reason);
+    }
+    const quarantinedSet = new Set(uniqueUrls);
+    for (const [k, cachedVal] of extractionCache.entries()) {
+      if (quarantinedSet.has(cachedVal.streamUrl)) {
+        extractionCache.delete(k);
+      }
+    }
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({
+      success: true,
+      quarantinedCount: uniqueUrls.length,
+      reason
+    });
+  });
   app2.get("/api/extract/stream", async (req, res) => {
     const rawInput = String(req.query.url || "").trim();
     const movidyUrlParam = String(req.query.movidyUrl || "").trim();
@@ -92739,12 +93035,15 @@ function registerStreamExtractRoute(app2, deps) {
       if (httpStatus === 403 || httpStatus === 401) {
         diagnosisCode = "geo_or_token_denied";
         recommendationEs = "El servidor origen devolvi\xF3 403/401 (enlace caducado o bloqueo geogr\xE1fico). Prueba otra fuente.";
+        quarantineVodSourceUrl(effectiveTarget, diagnosisCode);
       } else if (httpStatus >= 500 || httpStatus === 404) {
         diagnosisCode = "upstream_offline";
         recommendationEs = `El servidor remoto devolvi\xF3 HTTP ${httpStatus}. Cambia al siguiente canal espejo.`;
+        quarantineVodSourceUrl(effectiveTarget, `http_${httpStatus}`);
       } else if (!hasVideoCodec) {
         diagnosisCode = "audio_only_codec";
         recommendationEs = "El manifiesto no anuncia pista de v\xEDdeo (solo audio/HEVC no soportado). Cambia de se\xF1al.";
+        quarantineVodSourceUrl(effectiveTarget, diagnosisCode);
       } else if (latencyMs > 3e3) {
         diagnosisCode = "high_latency";
         recommendationEs = `Respuesta lenta (${latencyMs} ms). Recomendado cambiar a un espejo m\xE1s r\xE1pido.`;
@@ -92764,6 +93063,7 @@ function registerStreamExtractRoute(app2, deps) {
       const latencyMs = Date.now() - started;
       const msg = String(err?.message || "");
       const isTimeout = /timeout|abort/i.test(msg);
+      quarantineVodSourceUrl(effectiveTarget, isTimeout ? "timeout" : "network_unreachable");
       return res.json({
         success: true,
         reachable: false,
@@ -126040,12 +126340,112 @@ function registerMasterCatalogPublicRoutes(app2) {
         ttlSeconds: REDIS_V1_TTL_SECONDS.searchQuery,
         fetcher: async () => {
           const local = await searchMasterCatalog(q, 25);
-          const needsMoviesFallback = local.movies.length < 5;
-          const needsSeriesFallback = local.series.length < 5;
-          if (!needsMoviesFallback && !needsSeriesFallback) {
-            return local;
+          const nowInit = Date.now();
+          const indexedMovies = searchIndexedCatalog(q, { mediaType: "movie", limit: 12 });
+          const indexedSeries = searchIndexedCatalog(q, { mediaType: "tv", limit: 12 });
+          const mergedLocalMovies = [...local.movies];
+          const seenLocalMovieTmdb = new Set(
+            mergedLocalMovies.map((m) => m.tmdbId).filter((id) => Boolean(id))
+          );
+          const seenLocalMovieTitle = new Set(
+            mergedLocalMovies.map((m) => m.title.toLowerCase().trim())
+          );
+          for (const entry of indexedMovies) {
+            const tmdbId = Number(entry.tmdbId || 0) || null;
+            const normTitle = String(entry.title || "").toLowerCase().trim();
+            if (!normTitle) continue;
+            if (tmdbId && seenLocalMovieTmdb.has(tmdbId) || seenLocalMovieTitle.has(normTitle)) continue;
+            if (tmdbId) seenLocalMovieTmdb.add(tmdbId);
+            seenLocalMovieTitle.add(normTitle);
+            const yearNum = parseInt(String(entry.year || ""), 10);
+            mergedLocalMovies.push({
+              id: entry.id || (tmdbId ? `mov_tmdb_${tmdbId}` : `mov_idx_${mergedLocalMovies.length}`),
+              externalId: tmdbId ? `tmdb:${tmdbId}` : entry.id,
+              tmdbId,
+              canonicalSlug: tmdbId ? `movie-${tmdbId}` : entry.id,
+              dedupeHash: tmdbId ? `tmdb-${tmdbId}` : entry.id,
+              title: entry.title,
+              originalTitle: entry.originalTitle || entry.title,
+              normalizedTitle: normTitle,
+              year: Number.isFinite(yearNum) ? yearNum : null,
+              overview: entry.overview || "",
+              posterUrl: entry.poster || null,
+              backdropUrl: entry.backdrop || entry.poster || null,
+              popularity: Number(entry.popularity || 0),
+              rating: parseFloat(String(entry.rating || "0")) || 0,
+              runtimeMin: null,
+              genres: [],
+              languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : ["ES"],
+              audioTracks: [],
+              aiEnriched: false,
+              isActive: true,
+              mergedIntoId: null,
+              metadata: {},
+              createdAt: nowInit,
+              updatedAt: nowInit
+            });
           }
-          const withTimeout2 = (p, ms, fallback) => Promise.race([p.catch(() => fallback), new Promise((r) => setTimeout(() => r(fallback), ms))]);
+          const mergedLocalSeries = [...local.series];
+          const seenLocalSeriesTmdb = new Set(
+            mergedLocalSeries.map((s) => s.tmdbId).filter((id) => Boolean(id))
+          );
+          const seenLocalSeriesTitle = new Set(
+            mergedLocalSeries.map((s) => s.title.toLowerCase().trim())
+          );
+          for (const entry of indexedSeries) {
+            const tmdbId = Number(entry.tmdbId || 0) || null;
+            const normTitle = String(entry.title || "").toLowerCase().trim();
+            if (!normTitle) continue;
+            if (tmdbId && seenLocalSeriesTmdb.has(tmdbId) || seenLocalSeriesTitle.has(normTitle)) continue;
+            if (tmdbId) seenLocalSeriesTmdb.add(tmdbId);
+            seenLocalSeriesTitle.add(normTitle);
+            const yearNum = parseInt(String(entry.year || ""), 10);
+            mergedLocalSeries.push({
+              id: entry.id || (tmdbId ? `ser_tmdb_${tmdbId}` : `ser_idx_${mergedLocalSeries.length}`),
+              externalId: tmdbId ? `tmdb:${tmdbId}` : entry.id,
+              tmdbId,
+              canonicalSlug: tmdbId ? `series-${tmdbId}` : entry.id,
+              dedupeHash: tmdbId ? `tmdb-${tmdbId}` : entry.id,
+              title: entry.title,
+              originalTitle: entry.originalTitle || entry.title,
+              normalizedTitle: normTitle,
+              year: Number.isFinite(yearNum) ? yearNum : null,
+              overview: entry.overview || "",
+              posterUrl: entry.poster || null,
+              backdropUrl: entry.backdrop || entry.poster || null,
+              popularity: Number(entry.popularity || 0),
+              rating: parseFloat(String(entry.rating || "0")) || 0,
+              status: "returning",
+              genres: [],
+              languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : ["ES"],
+              aiEnriched: false,
+              isActive: true,
+              mergedIntoId: null,
+              metadata: {},
+              createdAt: nowInit,
+              updatedAt: nowInit
+            });
+          }
+          const needsMoviesFallback = mergedLocalMovies.length < 4;
+          const needsSeriesFallback = mergedLocalSeries.length < 4;
+          if (!needsMoviesFallback && !needsSeriesFallback) {
+            return {
+              ...local,
+              movies: mergedLocalMovies,
+              series: mergedLocalSeries
+            };
+          }
+          const withTimeout2 = (p, ms, fallback) => {
+            let timer;
+            return Promise.race([
+              p.catch(() => fallback),
+              new Promise((r) => {
+                timer = setTimeout(() => r(fallback), ms);
+              })
+            ]).finally(() => {
+              if (timer) clearTimeout(timer);
+            });
+          };
           const [tmdbMoviesRes, tmdbSeriesRes] = await Promise.allSettled([
             needsMoviesFallback ? withTimeout2(
               fetchTmdbJson(
@@ -126053,7 +126453,7 @@ function registerMasterCatalogPublicRoutes(app2) {
                 { language: "es-ES", query: q, page: 1, include_adult: false },
                 5 * 60 * 1e3
               ),
-              3200,
+              2e3,
               null
             ) : Promise.resolve(null),
             needsSeriesFallback ? withTimeout2(
@@ -126062,12 +126462,12 @@ function registerMasterCatalogPublicRoutes(app2) {
                 { language: "es-ES", query: q, page: 1, include_adult: false },
                 5 * 60 * 1e3
               ),
-              3200,
+              2e3,
               null
             ) : Promise.resolve(null)
           ]);
           const now = Date.now();
-          const movies = [...local.movies];
+          const movies = [...mergedLocalMovies];
           const seenMovieTmdb = new Set(movies.map((m) => m.tmdbId).filter((id) => Boolean(id)));
           const moviesToPersist = [];
           if (tmdbMoviesRes.status === "fulfilled" && Array.isArray(tmdbMoviesRes.value?.results)) {
@@ -126107,7 +126507,7 @@ function registerMasterCatalogPublicRoutes(app2) {
               moviesToPersist.push(rec);
             }
           }
-          const series = [...local.series];
+          const series = [...mergedLocalSeries];
           const seenSeriesTmdb = new Set(series.map((s) => s.tmdbId).filter((id) => Boolean(id)));
           const seriesToPersist = [];
           if (tmdbSeriesRes.status === "fulfilled" && Array.isArray(tmdbSeriesRes.value?.results)) {

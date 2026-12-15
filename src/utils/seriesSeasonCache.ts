@@ -7,7 +7,11 @@ export function rememberSeriesSeason(details:TvSeriesDetails,lang:string,now=Dat
   if(!details.tmdbId||!Number.isInteger(details.activeSeason)||!details.episodes?.length||details.episodes.some(e=>e.seasonNumber!==details.activeSeason))return;
   const k=key(details.tmdbId,details.activeSeason,lang);
   seasons.delete(k);seasons.set(k,{details,expires:now+TTL});
-  while(seasons.size>LIMIT)seasons.delete(seasons.keys().next().value!);
+  while(seasons.size>LIMIT){
+    const oldestKey=seasons.keys().next().value;
+    if(oldestKey!==undefined)seasons.delete(oldestKey);
+    else break;
+  }
 }
 export function readSeriesSeason(id:number,season:number,lang:string,now=Date.now()):TvSeriesDetails|null{
   const k=key(id,season,lang),entry=seasons.get(k);

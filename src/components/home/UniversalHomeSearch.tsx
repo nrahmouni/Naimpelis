@@ -269,8 +269,10 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
           controller.abort();
           setLoadingRemote(false);
         }
-      }, 7500);
-      let pending = 3;
+      }, 4800);
+      let pendingCatalog = 2;
+      let fastMovies: CatalogMovie[] = [];
+      let fastSeries: CatalogMovie[] = [];
       let nextMovies: CatalogMovie[] = [];
       let nextSeries: CatalogMovie[] = [];
       let nextMusic: {
@@ -278,36 +280,56 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
         artists: MusicArtistRef[];
         radios: MusicRadioStation[];
       } = { tracks: [], artists: [], radios: [] };
-      const doneOne = () => {
-        pending -= 1;
-        if (active && pending <= 0) {
+
+      const commitMovies = () => {
+        if (!active) return;
+        const merged = nextMovies.length > 0 ? [...nextMovies, ...fastMovies] : fastMovies;
+        if (merged.length > 0) setRemoteMovies(merged);
+      };
+
+      const commitSeries = () => {
+        if (!active) return;
+        const merged = nextSeries.length > 0 ? [...nextSeries, ...fastSeries] : fastSeries;
+        if (merged.length > 0) setRemoteSeries(merged);
+      };
+
+      const doneCatalogOne = () => {
+        pendingCatalog -= 1;
+        if (active && pendingCatalog <= 0) {
           if (hardTimeoutId !== null) {
             window.clearTimeout(hardTimeoutId);
             hardTimeoutId = null;
           }
+          const finalMovies = nextMovies.length > 0 ? [...nextMovies, ...fastMovies] : fastMovies;
+          const finalSeries = nextSeries.length > 0 ? [...nextSeries, ...fastSeries] : fastSeries;
+          setRemoteMovies(finalMovies);
+          setRemoteSeries(finalSeries);
           setLoadingRemote(false);
-          if (remoteSearchCache.size >= REMOTE_SEARCH_CACHE_MAX) {
-            const oldestKey = remoteSearchCache.keys().next().value;
-            if (oldestKey) remoteSearchCache.delete(oldestKey);
+          if (finalMovies.length > 0 || finalSeries.length > 0) {
+            if (remoteSearchCache.size >= REMOTE_SEARCH_CACHE_MAX) {
+              const oldestKey = remoteSearchCache.keys().next().value;
+              if (oldestKey) remoteSearchCache.delete(oldestKey);
+            }
+            remoteSearchCache.set(cacheKey, {
+              ts: Date.now(),
+              movies: finalMovies,
+              series: finalSeries,
+              music: nextMusic,
+            });
           }
-          remoteSearchCache.set(cacheKey, {
-            ts: Date.now(),
-            movies: nextMovies,
-            series: nextSeries,
-            music: nextMusic,
-          });
         }
       };
 
-      // Instant PG + Redis v1 local fast-lane (< 50ms) paints results immediately while external APIs enrich
+      // Instant PG + Redis + warm index v1 local fast-lane (< 50ms) paints results immediately
       fetch(`/api/v1/catalog/search?q=${encodeURIComponent(cleanQuery)}&limit=12`, {
         signal: controller.signal,
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (!active || !data) return;
-          if (Array.isArray(data.movies) && data.movies.length > 0 && nextMovies.length === 0) {
-            const mapped: CatalogMovie[] = data.movies.slice(0, 12).map((m: Record<string, unknown>, idx: number) => ({
+          let gotHits = false;
+          if (Array.isArray(data.movies) && data.movies.length > 0) {
+            fastMovies = data.movies.slice(0, 12).map((m: Record<string, unknown>, idx: number) => ({
               id: String(m.id || `pg-hm-${idx}`),
               tmdbId: typeof m.tmdbId === 'number' ? m.tmdbId : undefined,
               mediaType: 'movie',
@@ -319,10 +341,11 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
               overview: String(m.overview || ''),
               languages: Array.isArray(m.languages) ? (m.languages as string[]) : ['ES'],
             }));
-            setRemoteMovies((prev) => (prev.length > 0 ? prev : mapped));
+            commitMovies();
+            gotHits = true;
           }
-          if (Array.isArray(data.series) && data.series.length > 0 && nextSeries.length === 0) {
-            const mapped: CatalogMovie[] = data.series.slice(0, 12).map((s: Record<string, unknown>, idx: number) => ({
+          if (Array.isArray(data.series) && data.series.length > 0) {
+            fastSeries = data.series.slice(0, 12).map((s: Record<string, unknown>, idx: number) => ({
               id: String(s.id || `pg-hs-${idx}`),
               tmdbId: typeof s.tmdbId === 'number' ? s.tmdbId : undefined,
               mediaType: 'tv',
@@ -334,7 +357,11 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
               overview: String(s.overview || ''),
               languages: Array.isArray(s.languages) ? (s.languages as string[]) : ['ES'],
             }));
-            setRemoteSeries((prev) => (prev.length > 0 ? prev : mapped));
+            commitSeries();
+            gotHits = true;
+          }
+          if (gotHits) {
+            setLoadingRemote(false);
           }
         })
         .catch(() => undefined);
@@ -352,12 +379,11 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
             ? data.items
             : [];
           nextMovies = list.slice(0, 16);
-          setRemoteMovies(nextMovies);
+          commitMovies();
+          if (nextMovies.length > 0) setLoadingRemote(false);
         })
-        .catch(() => {
-          if (active && !controller.signal.aborted) setRemoteMovies([]);
-        })
-        .finally(doneOne);
+        .catch(() => undefined)
+        .finally(doneCatalogOne);
 
       fetch(
         `/api/catalog/series?provider=all&category=trending&page=1&lang=${lang === 'en' ? 'en' : 'es'}&query=${encodeURIComponent(cleanQuery)}`,
@@ -372,13 +398,13 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
             ? data.items
             : [];
           nextSeries = list.slice(0, 16);
-          setRemoteSeries(nextSeries);
+          commitSeries();
+          if (nextSeries.length > 0) setLoadingRemote(false);
         })
-        .catch(() => {
-          if (active && !controller.signal.aborted) setRemoteSeries([]);
-        })
-        .finally(doneOne);
+        .catch(() => undefined)
+        .finally(doneCatalogOne);
 
+      // Non-blocking music enrichment: never blocks Movies/Series loading indicator or skeletons
       fetch(`/api/music/search?q=${encodeURIComponent(cleanQuery)}`, {
         signal: controller.signal,
       })
@@ -392,13 +418,8 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
           };
           setRemoteMusic(nextMusic);
         })
-        .catch(() => {
-          if (active && !controller.signal.aborted) {
-            setRemoteMusic({ tracks: [], artists: [], radios: [] });
-          }
-        })
-        .finally(doneOne);
-    }, 250);
+        .catch(() => undefined);
+    }, 140);
 
     return () => {
       active = false;
@@ -553,6 +574,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     return mergeAndRankCatalogResults(remoteMovies, movies, deferredCleanQuery, {
       limit: 12,
       minLocalScore: 60,
+      expectedMediaType: 'movie',
     });
   }, [deferredHasMinQuery, deferredNormQuery, deferredCleanQuery, movies, remoteMovies]);
 
@@ -561,6 +583,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     return mergeAndRankCatalogResults(remoteSeries, series, deferredCleanQuery, {
       limit: 12,
       minLocalScore: 60,
+      expectedMediaType: 'tv',
     });
   }, [deferredHasMinQuery, deferredNormQuery, deferredCleanQuery, series, remoteSeries]);
 

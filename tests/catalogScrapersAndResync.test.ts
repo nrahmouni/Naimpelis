@@ -21,12 +21,23 @@ import { resetAllCatalogSourceCaches } from '../server/services/catalogRefreshSe
 import {
   buildVodSourceEntityKey,
   clearVodSourceMapCachesForTests,
+  inferSourceProviderName,
   isVodSourceUrlQuarantined,
+  loadPersistedVodOptionTree,
   loadPersistedVodSourceTracks,
   normalizeVodLanguageCode,
   persistVodSourceMap,
+  pickNextHealthyVodOption,
   quarantineVodSourceUrl,
+  rankVodOptionsByPreference,
 } from '../server/services/vodSourceMapService.ts';
+import { readSeriesSeason, rememberSeriesSeason } from '../src/utils/seriesSeasonCache.ts';
+import { mergeAndRankCatalogResults } from '../src/utils/catalogSearchRank.ts';
+import {
+  DEFAULT_STREAM_SEARCH_TIMEOUT_MS,
+  VOD_CLIENT_SEARCH_TIMEOUT_MS,
+  VOD_SERVER_SEARCH_TIMEOUT_MS,
+} from '../shared/playbackRequestTiming.ts';
 
 describe('Movidy, GNULA & SeriesMetro resilient scrapers and parsers', () => {
   it('parses Movidy classic cards, lazy posters, entities, and fallback anchor markup', () => {
@@ -258,4 +269,129 @@ describe('Direct Source Mapping, strict language normalization & quarantine fail
     const snap = getIndexedCatalogEntriesSnapshot(50);
     expect(snap.some((e) => e.tmdbId === 999991)).toBe(true);
   });
+
+  it('builds option trees with provider attribution, instant quarantine failover, and season cache reuse', async () => {
+    await persistVodSourceMap({
+      mediaType: 'tv',
+      tmdbId: 292741,
+      title: 'Nocturno',
+      season: 1,
+      episode: 7,
+      tracks: [
+        {
+          id: 'seriesmetro-es-1',
+          label: 'SeriesMetro · Castellano',
+          lang: 'ES',
+          quality: '1080p',
+          sourceUrl: 'https://www3.seriesmetro.net/ver/nocturno-1x07',
+          resolvedStreamUrl: '/api/hls-proxy?url=https%3A%2F%2Fcdn.example.com%2Fnocturno-1x07-es.m3u8',
+          resolverType: 'direct_hls',
+        },
+        {
+          id: 'movidy-lat-1',
+          label: 'Movidy · Latino',
+          lang: 'LAT',
+          quality: '1080p',
+          sourceUrl: 'https://movidy.work/ver/nocturno-1x07',
+          resolvedStreamUrl: '/api/hls-proxy?url=https%3A%2F%2Fcdn.example.com%2Fnocturno-1x07-lat.m3u8',
+          resolverType: 'direct_hls',
+        },
+      ],
+    });
+
+    expect(inferSourceProviderName('seriesmetro-es-1', 'https://www3.seriesmetro.net/ver/nocturno')).toBe('SeriesMetro');
+
+    const tree = await loadPersistedVodOptionTree({
+      mediaType: 'tv',
+      tmdbId: 292741,
+      title: 'Nocturno',
+      season: 1,
+      episode: 7,
+      preferLang: 'ES',
+    });
+    expect(tree.sourceLayer).toBe('l1');
+    expect(tree.availableLanguages).toEqual(['ES', 'LAT']);
+    expect(tree.options[0].lang).toBe('ES');
+
+    const rankedLat = rankVodOptionsByPreference(tree.options, 'LAT');
+    expect(rankedLat[0].lang).toBe('LAT');
+
+    const nextHealthy = pickNextHealthyVodOption(
+      tree.options,
+      [tree.options[0].resolvedStreamUrl || ''],
+      'ES'
+    );
+    expect(nextHealthy?.id).toBe('movidy-lat-1');
+
+    rememberSeriesSeason(
+      {
+        tmdbId: 292741,
+        title: 'Nocturno',
+        overview: 'Serie de suspense',
+        poster: '',
+        backdrop: '',
+        year: '2025',
+        rating: '8.2',
+        seasons: [{ seasonNumber: 1, name: 'Temporada 1', episodeCount: 8 }],
+        activeSeason: 1,
+        episodes: [{ episodeNumber: 7, seasonNumber: 1, name: 'Capítulo 7', overview: '', still: '', airDate: '2025-01-01', runtime: 45 }],
+        availableLanguages: ['ES', 'LAT'],
+      },
+      'es'
+    );
+    const cached = readSeriesSeason(292741, 1, 'es');
+    expect(cached?.episodes).toHaveLength(1);
+    expect(cached?.availableLanguages).toEqual(['ES', 'LAT']);
+  });
 });
+
+describe('Instant search deduplication, tab consistency & tight playback budgets', () => {
+  it('deduplicates cross-source search hits by title+year and enforces Series vs Películas mediaType isolation', () => {
+    const mergedSeries = mergeAndRankCatalogResults(
+      [
+        {
+          id: 'sm-nocturno',
+          title: 'Nocturno [ES] (2025)',
+          year: '2025',
+          mediaType: 'tv',
+          languages: ['Castellano'],
+          poster: '',
+        },
+        {
+          id: 'movie-leak-1',
+          tmdbId: 777111,
+          title: 'Nocturno La Película',
+          year: '2025',
+          mediaType: 'movie',
+          poster: 'https://image.tmdb.org/t/p/w500/movie.jpg',
+        },
+      ],
+      [
+        {
+          id: 'tmdb-292741',
+          tmdbId: 292741,
+          title: 'Nocturno',
+          year: '2025',
+          mediaType: 'tv',
+          poster: 'https://image.tmdb.org/t/p/w500/nocturno.jpg',
+          languages: ['Latino'],
+        },
+      ],
+      'Nocturno',
+      { expectedMediaType: 'tv' }
+    );
+
+    expect(mergedSeries).toHaveLength(1);
+    expect(mergedSeries[0].tmdbId).toBe(292741);
+    expect(mergedSeries[0].poster).toContain('nocturno.jpg');
+    expect(mergedSeries[0].languages).toEqual(expect.arrayContaining(['Castellano', 'Latino']));
+  });
+
+  it('keeps server and client VOD search timeouts tight while maintaining >=5s client margin', () => {
+    expect(VOD_SERVER_SEARCH_TIMEOUT_MS).toBeLessThanOrEqual(12_000);
+    expect(VOD_CLIENT_SEARCH_TIMEOUT_MS).toBeLessThanOrEqual(17_000);
+    expect(DEFAULT_STREAM_SEARCH_TIMEOUT_MS).toBeLessThanOrEqual(10_000);
+    expect(VOD_CLIENT_SEARCH_TIMEOUT_MS - VOD_SERVER_SEARCH_TIMEOUT_MS).toBeGreaterThanOrEqual(5_000);
+  });
+});
+

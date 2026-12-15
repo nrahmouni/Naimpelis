@@ -31,9 +31,27 @@ export interface PersistedVodSourceRecord {
   referer?: string;
   host: string;
   providerId: string | null;
+  providerName?: string;
   priority: number;
   healthy: boolean;
   updatedAt: number;
+}
+
+export interface VodMappedOptionItem extends PersistedVodSourceRecord {
+  providerName: string;
+  quarantined: boolean;
+  quarantineReason?: string;
+}
+
+export interface VodMappedOptionTree {
+  entityType: 'movie' | 'episode';
+  entityId: string;
+  cached: boolean;
+  sourceLayer: 'l1' | 'redis' | 'postgres' | 'none';
+  updatedAt: number;
+  availableLanguages: NormalizedVodLang[];
+  optionsByLanguage: Record<NormalizedVodLang, VodMappedOptionItem[]>;
+  options: VodMappedOptionItem[];
 }
 
 interface PersistedVodSourcePayload {
@@ -54,6 +72,13 @@ const quarantinedUrlCache = new LruTtlCache<string, { reason: string; until: num
   800,
   QUARANTINE_TTL_MS
 );
+
+const LANGUAGE_FALLBACK_ORDER: Record<NormalizedVodLang, readonly NormalizedVodLang[]> = {
+  ES: ['ES', 'LAT', 'VOSE', 'EN'],
+  LAT: ['LAT', 'ES', 'VOSE', 'EN'],
+  VOSE: ['VOSE', 'EN', 'ES', 'LAT'],
+  EN: ['EN', 'VOSE', 'ES', 'LAT'],
+};
 
 /**
  * Normalizes any track language/label strictly into `ES` (Castellano), `LAT` (Latino),
@@ -93,7 +118,7 @@ export function normalizeVodLanguageCode(
     langUpper === 'SPA' ||
     langUpper === 'CASTELLANO' ||
     langUpper === 'ES-ES' ||
-    /\b(?:CASTELLANO|ESPAÑA|ESPANA|ES-ES|ESPAÑOL\s+DE\s+ESPAÑA|ESPANOL\s+DE\s+ESPANA)\b/.test(
+    /\b(?:CASTELLANO|ESPAÑA|ESPANA|ES-ES|ESPAÑOL\s+DE\s+ESPAÑA|ESPANOL\s+DE\s+ESPAÑA|ESPANOL\s+DE\s+ESPANA)\b/.test(
       combined
     )
   ) {
@@ -134,6 +159,24 @@ export function extractSourceHost(url: string): string {
   return 'direct';
 }
 
+export function inferSourceProviderName(
+  id: string,
+  label: string,
+  sourceUrl: string,
+  providerId?: string | null
+): string {
+  const hay = `${id} ${label} ${sourceUrl}`.toLowerCase();
+  if (hay.includes('seriesmetro') || hay.includes('series-metro')) return 'SeriesMetro';
+  if (hay.includes('movidy')) return 'Movidy';
+  if (hay.includes('gnula')) return 'GNULA';
+  if (hay.includes('bingetrix')) return 'Bingetrix';
+  if (hay.includes('clipbox')) return 'ClipBox';
+  if (hay.includes('vidrock')) return 'VidRock';
+  if (hay.includes('vest')) return 'Vest';
+  if (providerId || sourceUrl.startsWith('/api/providers/')) return 'Provider';
+  return 'Direct';
+}
+
 export function buildVodSourceEntityKey(opts: {
   mediaType: 'movie' | 'tv';
   tmdbId?: string | number | null;
@@ -166,16 +209,22 @@ function hashSourceUrl(url: string): string {
   return crypto.createHash('sha1').update(url.trim()).digest('hex').slice(0, 20);
 }
 
-export function isVodSourceUrlQuarantined(url: string | undefined | null): boolean {
+export function getVodSourceQuarantineInfo(
+  url: string | undefined | null
+): { reason: string; until: number } | null {
   const clean = String(url || '').trim();
-  if (!clean) return false;
+  if (!clean) return null;
   const hit = quarantinedUrlCache.get(clean);
-  if (!hit) return false;
+  if (!hit) return null;
   if (hit.until <= Date.now()) {
     quarantinedUrlCache.delete(clean);
-    return false;
+    return null;
   }
-  return true;
+  return hit;
+}
+
+export function isVodSourceUrlQuarantined(url: string | undefined | null): boolean {
+  return getVodSourceQuarantineInfo(url) !== null;
 }
 
 export function quarantineVodSourceUrl(url: string | undefined | null, reason = 'playback_error'): void {
@@ -183,6 +232,21 @@ export function quarantineVodSourceUrl(url: string | undefined | null, reason = 
   if (!clean) return;
   const entry = { reason: reason.slice(0, 80), until: Date.now() + QUARANTINE_TTL_MS };
   quarantinedUrlCache.set(clean, entry);
+
+  // Immediately flag matching records in L1 cache so subsequent option requests skip them at 0ms
+  for (const [, cachedPayload] of sourceMapL1Cache.entries()) {
+    let touched = false;
+    const nextSources = cachedPayload.sources.map((src) => {
+      if (src.sourceUrl === clean || src.resolvedStreamUrl === clean) {
+        touched = true;
+        return { ...src, healthy: false, updatedAt: Date.now() };
+      }
+      return src;
+    });
+    if (touched) {
+      cachedPayload.sources = nextSources;
+    }
+  }
 
   if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
     const qKey = `riffantv:v1:sources:quarantine:${hashSourceUrl(clean)}`;
@@ -197,6 +261,72 @@ export function quarantineVodSourceUrl(url: string | undefined | null, reason = 
       ).catch(() => {});
     }
   }
+}
+
+/**
+ * Pure deterministic ranking of mapped VOD options by preferred language, health,
+ * direct playability, and priority without ever mixing Castellano (`ES`) and Latino (`LAT`).
+ */
+export function rankVodOptionsByPreference(
+  records: readonly PersistedVodSourceRecord[],
+  preferLangRaw = 'ES',
+  excludeUrls?: Iterable<string>
+): VodMappedOptionItem[] {
+  const wantLang = normalizeVodLanguageCode(preferLangRaw);
+  const langOrder = LANGUAGE_FALLBACK_ORDER[wantLang];
+  const excluded = new Set<string>(
+    excludeUrls ? Array.from(excludeUrls, (u) => String(u || '').trim()).filter(Boolean) : []
+  );
+
+  const enriched: VodMappedOptionItem[] = records.map((rec) => {
+    const playUrl = rec.resolvedStreamUrl || rec.sourceUrl;
+    const qInfo =
+      getVodSourceQuarantineInfo(playUrl) || getVodSourceQuarantineInfo(rec.sourceUrl);
+    const isExcluded =
+      excluded.has(playUrl) || excluded.has(rec.sourceUrl);
+    const quarantined = Boolean(qInfo || isExcluded);
+    return {
+      ...rec,
+      providerName:
+        rec.providerName ||
+        inferSourceProviderName(rec.id, rec.label, playUrl, rec.providerId),
+      healthy: rec.healthy && !quarantined,
+      quarantined,
+      ...(qInfo ? { quarantineReason: qInfo.reason } : isExcluded ? { quarantineReason: 'excluded' } : {}),
+    };
+  });
+
+  enriched.sort((a, b) => {
+    // 1. Healthy non-quarantined options strictly ahead of dead/quarantined ones
+    if (a.healthy !== b.healthy) return a.healthy ? -1 : 1;
+    // 2. Language preference rank (strict ES vs LAT separation)
+    const aLangIdx = langOrder.indexOf(a.lang);
+    const bLangIdx = langOrder.indexOf(b.lang);
+    const safeALang = aLangIdx >= 0 ? aLangIdx : 99;
+    const safeBLang = bLangIdx >= 0 ? bLangIdx : 99;
+    if (safeALang !== safeBLang) return safeALang - safeBLang;
+    // 3. Immediately playable direct/resolved streams ahead of unresolved links
+    const aReady = a.resolvedStreamUrl ? 0 : 1;
+    const bReady = b.resolvedStreamUrl ? 0 : 1;
+    if (aReady !== bReady) return aReady - bReady;
+    // 4. Explicit priority order
+    return a.priority - b.priority;
+  });
+
+  return enriched;
+}
+
+/**
+ * Selects the next healthy option for automatic failover after a playback failure,
+ * preferring same-language working mirrors first before falling back across languages.
+ */
+export function pickNextHealthyVodOption(
+  options: readonly VodMappedOptionItem[],
+  failedUrls: Iterable<string>,
+  preferLangRaw = 'ES'
+): VodMappedOptionItem | null {
+  const ranked = rankVodOptionsByPreference(options, preferLangRaw, failedUrls);
+  return ranked.find((opt) => opt.healthy && !opt.quarantined) || null;
 }
 
 export function clearVodSourceMapCachesForTests(): void {
@@ -230,11 +360,51 @@ function inferResolverTypeFromUrl(url: string, protocol: string): TrackRecord['r
   return 'direct_hls';
 }
 
+function buildOptionTreeFromRecords(opts: {
+  entityType: 'movie' | 'episode';
+  entityId: string;
+  sourceLayer: 'l1' | 'redis' | 'postgres' | 'none';
+  updatedAt: number;
+  records: readonly PersistedVodSourceRecord[];
+  preferLang?: string;
+  excludeUrls?: Iterable<string>;
+}): VodMappedOptionTree {
+  const ranked = rankVodOptionsByPreference(
+    opts.records,
+    opts.preferLang || 'ES',
+    opts.excludeUrls
+  );
+  const optionsByLanguage: Record<NormalizedVodLang, VodMappedOptionItem[]> = {
+    ES: [],
+    LAT: [],
+    VOSE: [],
+    EN: [],
+  };
+  for (const item of ranked) {
+    optionsByLanguage[item.lang].push(item);
+  }
+  const canonicalLangs: NormalizedVodLang[] = ['ES', 'LAT', 'VOSE', 'EN'];
+  const availableLanguages = canonicalLangs.filter((langCode) =>
+    optionsByLanguage[langCode].some((opt) => opt.healthy && !opt.quarantined)
+  );
+  return {
+    entityType: opts.entityType,
+    entityId: opts.entityId,
+    cached: ranked.length > 0,
+    sourceLayer: ranked.length > 0 ? opts.sourceLayer : 'none',
+    updatedAt: opts.updatedAt,
+    availableLanguages,
+    optionsByLanguage,
+    options: ranked,
+  };
+}
+
 /**
- * Loads previously mapped/verified candidate sources for a movie or episode from
- * L1 -> Redis 8 -> PostgreSQL 18, filtering out quarantined or excluded URLs.
+ * Loads the complete mapped option/server/language tree for a movie or episode from
+ * L1 memory -> Redis 8 -> PostgreSQL 18 (`stream_sources`), ranked by preferred language
+ * and health status with quarantined hosts marked/deprioritized.
  */
-export async function loadPersistedVodSourceTracks(opts: {
+export async function loadPersistedVodOptionTree(opts: {
   mediaType: 'movie' | 'tv';
   tmdbId?: string | number | null;
   title?: string;
@@ -242,40 +412,35 @@ export async function loadPersistedVodSourceTracks(opts: {
   episode?: number;
   excludeUrls?: Iterable<string>;
   preferLang?: string;
-}): Promise<TrackRecord[]> {
+}): Promise<VodMappedOptionTree> {
   const { entityType, entityId, redisKey } = buildVodSourceEntityKey(opts);
-  const excluded = new Set<string>(opts.excludeUrls ? Array.from(opts.excludeUrls) : []);
-  const wantLang = normalizeVodLanguageCode(opts.preferLang || 'ES');
-
-  const filterAndRank = (records: PersistedVodSourceRecord[]): TrackRecord[] => {
-    const filtered = records.filter((rec) => {
-      if (!rec.healthy) return false;
-      const playUrl = rec.resolvedStreamUrl || rec.sourceUrl;
-      if (!playUrl) return false;
-      if (excluded.has(playUrl) || excluded.has(rec.sourceUrl)) return false;
-      if (isVodSourceUrlQuarantined(playUrl) || isVodSourceUrlQuarantined(rec.sourceUrl)) return false;
-      return true;
-    });
-    filtered.sort((a, b) => {
-      const aMatch = a.lang === wantLang ? 0 : 1;
-      const bMatch = b.lang === wantLang ? 0 : 1;
-      if (aMatch !== bMatch) return aMatch - bMatch;
-      return a.priority - b.priority;
-    });
-    return filtered.map(toTrackRecord);
-  };
 
   const l1 = sourceMapL1Cache.get(entityId);
   if (l1 && l1.sources.length > 0) {
-    return filterAndRank(l1.sources);
+    return buildOptionTreeFromRecords({
+      entityType,
+      entityId,
+      sourceLayer: 'l1',
+      updatedAt: l1.savedAt,
+      records: l1.sources,
+      preferLang: opts.preferLang,
+      excludeUrls: opts.excludeUrls,
+    });
   }
 
-  let payload: PersistedVodSourcePayload | null = null;
   if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
-    payload = await redisGetJson<PersistedVodSourcePayload>(redisKey).catch(() => null);
+    const payload = await redisGetJson<PersistedVodSourcePayload>(redisKey).catch(() => null);
     if (payload && Array.isArray(payload.sources) && payload.sources.length > 0) {
       sourceMapL1Cache.set(entityId, payload);
-      return filterAndRank(payload.sources);
+      return buildOptionTreeFromRecords({
+        entityType,
+        entityId,
+        sourceLayer: 'redis',
+        updatedAt: payload.savedAt || Date.now(),
+        records: payload.sources,
+        preferLang: opts.preferLang,
+        excludeUrls: opts.excludeUrls,
+      });
     }
 
     if (isPostgresReady()) {
@@ -294,8 +459,9 @@ export async function loadPersistedVodSourceTracks(opts: {
             row.sourceUrl.startsWith('/api/') ||
             resolverType === 'direct_hls' ||
             resolverType === 'direct_mp4';
+          const sourceId = row.externalId || `pg-src-${row.id}`;
           return {
-            id: row.externalId || `pg-src-${row.id}`,
+            id: sourceId,
             label: row.label,
             lang: normalizeVodLanguageCode(row.lang, row.label),
             quality: row.quality || '1080p HD',
@@ -305,6 +471,7 @@ export async function loadPersistedVodSourceTracks(opts: {
             referer: typeof row.headers?.Referer === 'string' ? row.headers.Referer : undefined,
             host: extractSourceHost(row.sourceUrl),
             providerId: row.providerId,
+            providerName: inferSourceProviderName(sourceId, row.label, row.sourceUrl, row.providerId),
             priority: row.manualPriority || idx + 1,
             healthy: !isDown,
             updatedAt: row.updatedAt || Date.now(),
@@ -319,12 +486,47 @@ export async function loadPersistedVodSourceTracks(opts: {
         };
         sourceMapL1Cache.set(entityId, rebuilt);
         void redisSetJson(redisKey, rebuilt, SOURCE_MAP_REDIS_TTL_SEC).catch(() => {});
-        return filterAndRank(mapped);
+        return buildOptionTreeFromRecords({
+          entityType,
+          entityId,
+          sourceLayer: 'postgres',
+          updatedAt: rebuilt.savedAt,
+          records: mapped,
+          preferLang: opts.preferLang,
+          excludeUrls: opts.excludeUrls,
+        });
       }
     }
   }
 
-  return [];
+  return buildOptionTreeFromRecords({
+    entityType,
+    entityId,
+    sourceLayer: 'none',
+    updatedAt: 0,
+    records: [],
+    preferLang: opts.preferLang,
+    excludeUrls: opts.excludeUrls,
+  });
+}
+
+/**
+ * Loads previously mapped/verified candidate sources for a movie or episode from
+ * L1 -> Redis 8 -> PostgreSQL 18, filtering out quarantined or excluded URLs.
+ */
+export async function loadPersistedVodSourceTracks(opts: {
+  mediaType: 'movie' | 'tv';
+  tmdbId?: string | number | null;
+  title?: string;
+  season?: number;
+  episode?: number;
+  excludeUrls?: Iterable<string>;
+  preferLang?: string;
+}): Promise<TrackRecord[]> {
+  const tree = await loadPersistedVodOptionTree(opts);
+  return tree.options
+    .filter((opt) => opt.healthy && !opt.quarantined)
+    .map(toTrackRecord);
 }
 
 /**
@@ -364,9 +566,12 @@ export async function persistVodSourceMap(opts: {
     seenUrls.add(playableUrl);
 
     const normalizedLang = normalizeVodLanguageCode(tr.lang, tr.label);
+    const idClean = String(tr.id || `vod-src-${i}`).slice(0, 120);
+    const labelClean = String(tr.label || normalizedLang).slice(0, 140);
+    const providerId = extractProviderIdFromSourceUrl(playableUrl);
     records.push({
-      id: String(tr.id || `vod-src-${i}`).slice(0, 120),
-      label: String(tr.label || normalizedLang).slice(0, 140),
+      id: idClean,
+      label: labelClean,
       lang: normalizedLang,
       quality: String(tr.quality || '1080p HD').slice(0, 32),
       sourceUrl: String(tr.sourceUrl || playableUrl).slice(0, 1500),
@@ -374,7 +579,8 @@ export async function persistVodSourceMap(opts: {
       resolverType: tr.resolverType,
       ...(tr.referer ? { referer: tr.referer.slice(0, 500) } : {}),
       host: extractSourceHost(playableUrl),
-      providerId: extractProviderIdFromSourceUrl(playableUrl),
+      providerId,
+      providerName: inferSourceProviderName(idClean, labelClean, playableUrl, providerId),
       priority: i + 1,
       healthy: true,
       updatedAt: now,

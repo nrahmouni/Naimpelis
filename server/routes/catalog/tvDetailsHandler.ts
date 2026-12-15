@@ -2,8 +2,14 @@ import type express from 'express';
 import { logger } from '../../utils/logger.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { fetchTmdbJson } from '../../services/tmdbService.ts';
+import { redisGetJson, redisSetJson } from '../../db/redisClient.ts';
+import { isPostgresReady } from '../../db/postgresClient.ts';
+import { upsertMasterSeries } from '../../db/masterCatalogRepository.ts';
+import { loadPersistedVodOptionTree } from '../../services/vodSourceMapService.ts';
 
-export const tvDetailsFastCache = new LruTtlCache<string, { details: any; ts: number }>(
+const TV_DETAILS_REDIS_TTL_SEC = 30 * 60;
+
+export const tvDetailsFastCache = new LruTtlCache<string, { details: Record<string, unknown>; ts: number }>(
   350,
   20 * 60 * 1000
 );
@@ -54,14 +60,56 @@ export async function fetchTvSeriesDetailsPayload(opts: {
   const force = Boolean(opts.force);
   const langParam = isEn ? 'en-US' : 'es-ES';
   const cacheKey = `${cleanId}:${requestedSeason}:${langParam}`;
+  const redisDetailsKey = `riffantv:v1:tv:details:${cleanId}:s${requestedSeason}:${langParam}`;
+  const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+
+  const attachWarmLanguages = async (
+    baseDetails: Record<string, unknown>
+  ): Promise<Record<string, unknown>> => {
+    const activeSeasonNum = Number(baseDetails.activeSeason || requestedSeason) || 1;
+    const cachedLangs = !force
+      ? tvLangProbeCache.get(`v2|${cleanId}:${activeSeasonNum}:1`)
+      : undefined;
+    if (cachedLangs && cachedLangs.availableLanguages.length > 0) {
+      return {
+        ...baseDetails,
+        availableLanguages: cachedLangs.availableLanguages,
+      };
+    }
+    if (!force) {
+      const optionTree = await loadPersistedVodOptionTree({
+        mediaType: 'tv',
+        tmdbId: cleanId,
+        title: typeof baseDetails.title === 'string' ? baseDetails.title : undefined,
+        season: activeSeasonNum,
+        episode: 1,
+      }).catch(() => null);
+      if (optionTree && optionTree.availableLanguages.length > 0) {
+        return {
+          ...baseDetails,
+          availableLanguages: optionTree.availableLanguages,
+        };
+      }
+    }
+    return baseDetails;
+  };
 
   const cached = !force ? tvDetailsFastCache.get(cacheKey) : undefined;
   if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
-    const cachedLangs = tvLangProbeCache.get(`v2|${cleanId}:${cached.details.activeSeason}:1`);
-    return {
-      ...cached.details,
-      ...(cachedLangs ? { availableLanguages: cachedLangs.availableLanguages } : {}),
-    };
+    return attachWarmLanguages(cached.details);
+  }
+
+  if (!force && !isTestEnv) {
+    const redisHit = await redisGetJson<{ details?: Record<string, unknown>; ts?: number }>(
+      redisDetailsKey
+    ).catch(() => null);
+    if (redisHit?.details && typeof redisHit.details === 'object') {
+      tvDetailsFastCache.set(cacheKey, {
+        details: redisHit.details,
+        ts: redisHit.ts || Date.now(),
+      });
+      return attachWarmLanguages(redisHit.details);
+    }
   }
 
   const showJson = await fetchTmdbJson<any>(
@@ -291,13 +339,32 @@ export async function fetchTvSeriesDetailsPayload(opts: {
 
   tvDetailsFastCache.set(cacheKey, { details: detailsPayload, ts: Date.now() });
 
-  const cachedLangs = !force
-    ? tvLangProbeCache.get(`v2|${cleanId}:${effectiveSeason}:1`)
-    : undefined;
-  return {
-    ...detailsPayload,
-    ...(cachedLangs ? { availableLanguages: cachedLangs.availableLanguages } : {}),
-  };
+  if (!isTestEnv) {
+    void redisSetJson(
+      redisDetailsKey,
+      { details: detailsPayload, ts: Date.now() },
+      TV_DETAILS_REDIS_TTL_SEC
+    ).catch(() => {});
+    if (isPostgresReady()) {
+      setImmediate(() => {
+        const parsedYear = parseInt(String(detailsPayload.year || ''), 10);
+        const parsedRating = parseFloat(String(detailsPayload.rating || ''));
+        void upsertMasterSeries({
+          tmdbId: Number(cleanId),
+          title: showTitle,
+          originalTitle: origTitle,
+          year: Number.isFinite(parsedYear) ? parsedYear : null,
+          rating: Number.isFinite(parsedRating) ? parsedRating : undefined,
+          overview: String(detailsPayload.overview || ''),
+          posterUrl: String(detailsPayload.poster || '') || null,
+          backdropUrl: String(detailsPayload.backdrop || '') || null,
+          languages: ['ES'],
+        }).catch(() => {});
+      });
+    }
+  }
+
+  return attachWarmLanguages(detailsPayload);
 }
 
 export async function handleTvDetailsRequest(req: express.Request, res: express.Response) {

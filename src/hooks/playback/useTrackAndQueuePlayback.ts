@@ -381,6 +381,17 @@ export function createTrackAndQueuePlaybackHandlers(
           stallFailoverUsed: true,
         }),
       }).catch(() => {});
+      if (!videoState.isLive) {
+        fetch('/api/stream/quarantine', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            url: currentResolvedUrl || videoState.url || currentRawUrl,
+            sourceUrl: currentRawUrl,
+            reason,
+          }),
+        }).catch(() => {});
+      }
     }
 
     const resumeSec = videoState.isLive

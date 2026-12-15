@@ -33,6 +33,7 @@ import {
 } from '../services/signalScoringEngine.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
 import { MOVISTAR_LALIGA_CHANNEL_ID } from '../services/streamWarmupService.ts';
+import { searchIndexedCatalog } from '../services/catalogRefreshService.ts';
 
 const playbackTelemetrySchema = z.object({
   sampleId: z.string().trim().min(1).max(80).optional(),
@@ -187,10 +188,103 @@ export function registerMasterCatalogPublicRoutes(app: Express): void {
         ttlSeconds: REDIS_V1_TTL_SECONDS.searchQuery,
         fetcher: async () => {
           const local = await searchMasterCatalog(q, 25);
-          const needsMoviesFallback = local.movies.length < 5;
-          const needsSeriesFallback = local.series.length < 5;
+          const nowInit = Date.now();
+          const indexedMovies = searchIndexedCatalog(q, { mediaType: 'movie', limit: 12 });
+          const indexedSeries = searchIndexedCatalog(q, { mediaType: 'tv', limit: 12 });
+
+          const mergedLocalMovies: MasterMovieRecord[] = [...local.movies];
+          const seenLocalMovieTmdb = new Set(
+            mergedLocalMovies.map((m) => m.tmdbId).filter((id): id is number => Boolean(id))
+          );
+          const seenLocalMovieTitle = new Set(
+            mergedLocalMovies.map((m) => m.title.toLowerCase().trim())
+          );
+          for (const entry of indexedMovies) {
+            const tmdbId = Number(entry.tmdbId || 0) || null;
+            const normTitle = String(entry.title || '').toLowerCase().trim();
+            if (!normTitle) continue;
+            if ((tmdbId && seenLocalMovieTmdb.has(tmdbId)) || seenLocalMovieTitle.has(normTitle)) continue;
+            if (tmdbId) seenLocalMovieTmdb.add(tmdbId);
+            seenLocalMovieTitle.add(normTitle);
+            const yearNum = parseInt(String(entry.year || ''), 10);
+            mergedLocalMovies.push({
+              id: entry.id || (tmdbId ? `mov_tmdb_${tmdbId}` : `mov_idx_${mergedLocalMovies.length}`),
+              externalId: tmdbId ? `tmdb:${tmdbId}` : entry.id,
+              tmdbId,
+              canonicalSlug: tmdbId ? `movie-${tmdbId}` : entry.id,
+              dedupeHash: tmdbId ? `tmdb-${tmdbId}` : entry.id,
+              title: entry.title,
+              originalTitle: entry.originalTitle || entry.title,
+              normalizedTitle: normTitle,
+              year: Number.isFinite(yearNum) ? yearNum : null,
+              overview: entry.overview || '',
+              posterUrl: entry.poster || null,
+              backdropUrl: entry.backdrop || entry.poster || null,
+              popularity: Number(entry.popularity || 0),
+              rating: parseFloat(String(entry.rating || '0')) || 0,
+              runtimeMin: null,
+              genres: [],
+              languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : ['ES'],
+              audioTracks: [],
+              aiEnriched: false,
+              isActive: true,
+              mergedIntoId: null,
+              metadata: {},
+              createdAt: nowInit,
+              updatedAt: nowInit,
+            });
+          }
+
+          const mergedLocalSeries: MasterSeriesRecord[] = [...local.series];
+          const seenLocalSeriesTmdb = new Set(
+            mergedLocalSeries.map((s) => s.tmdbId).filter((id): id is number => Boolean(id))
+          );
+          const seenLocalSeriesTitle = new Set(
+            mergedLocalSeries.map((s) => s.title.toLowerCase().trim())
+          );
+          for (const entry of indexedSeries) {
+            const tmdbId = Number(entry.tmdbId || 0) || null;
+            const normTitle = String(entry.title || '').toLowerCase().trim();
+            if (!normTitle) continue;
+            if ((tmdbId && seenLocalSeriesTmdb.has(tmdbId)) || seenLocalSeriesTitle.has(normTitle)) continue;
+            if (tmdbId) seenLocalSeriesTmdb.add(tmdbId);
+            seenLocalSeriesTitle.add(normTitle);
+            const yearNum = parseInt(String(entry.year || ''), 10);
+            mergedLocalSeries.push({
+              id: entry.id || (tmdbId ? `ser_tmdb_${tmdbId}` : `ser_idx_${mergedLocalSeries.length}`),
+              externalId: tmdbId ? `tmdb:${tmdbId}` : entry.id,
+              tmdbId,
+              canonicalSlug: tmdbId ? `series-${tmdbId}` : entry.id,
+              dedupeHash: tmdbId ? `tmdb-${tmdbId}` : entry.id,
+              title: entry.title,
+              originalTitle: entry.originalTitle || entry.title,
+              normalizedTitle: normTitle,
+              year: Number.isFinite(yearNum) ? yearNum : null,
+              overview: entry.overview || '',
+              posterUrl: entry.poster || null,
+              backdropUrl: entry.backdrop || entry.poster || null,
+              popularity: Number(entry.popularity || 0),
+              rating: parseFloat(String(entry.rating || '0')) || 0,
+              status: 'returning',
+              genres: [],
+              languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : ['ES'],
+              aiEnriched: false,
+              isActive: true,
+              mergedIntoId: null,
+              metadata: {},
+              createdAt: nowInit,
+              updatedAt: nowInit,
+            });
+          }
+
+          const needsMoviesFallback = mergedLocalMovies.length < 4;
+          const needsSeriesFallback = mergedLocalSeries.length < 4;
           if (!needsMoviesFallback && !needsSeriesFallback) {
-            return local;
+            return {
+              ...local,
+              movies: mergedLocalMovies,
+              series: mergedLocalSeries,
+            };
           }
 
           interface TmdbSearchRow {
@@ -208,8 +302,17 @@ export function registerMasterCatalogPublicRoutes(app: Express): void {
             vote_average?: number;
           }
 
-          const withTimeout = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
-            Promise.race([p.catch(() => fallback), new Promise<T>((r) => setTimeout(() => r(fallback), ms))]);
+          const withTimeout = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> => {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            return Promise.race([
+              p.catch(() => fallback),
+              new Promise<T>((r) => {
+                timer = setTimeout(() => r(fallback), ms);
+              }),
+            ]).finally(() => {
+              if (timer) clearTimeout(timer);
+            });
+          };
 
           const [tmdbMoviesRes, tmdbSeriesRes] = await Promise.allSettled([
             needsMoviesFallback
@@ -219,7 +322,7 @@ export function registerMasterCatalogPublicRoutes(app: Express): void {
                     { language: 'es-ES', query: q, page: 1, include_adult: false },
                     5 * 60 * 1000
                   ),
-                  3200,
+                  2000,
                   null
                 )
               : Promise.resolve(null),
@@ -230,14 +333,14 @@ export function registerMasterCatalogPublicRoutes(app: Express): void {
                     { language: 'es-ES', query: q, page: 1, include_adult: false },
                     5 * 60 * 1000
                   ),
-                  3200,
+                  2000,
                   null
                 )
               : Promise.resolve(null),
           ]);
 
           const now = Date.now();
-          const movies: MasterMovieRecord[] = [...local.movies];
+          const movies: MasterMovieRecord[] = [...mergedLocalMovies];
           const seenMovieTmdb = new Set(movies.map((m) => m.tmdbId).filter((id): id is number => Boolean(id)));
 
           const moviesToPersist: MasterMovieRecord[] = [];
@@ -279,7 +382,7 @@ export function registerMasterCatalogPublicRoutes(app: Express): void {
             }
           }
 
-          const series: MasterSeriesRecord[] = [...local.series];
+          const series: MasterSeriesRecord[] = [...mergedLocalSeries];
           const seenSeriesTmdb = new Set(series.map((s) => s.tmdbId).filter((id): id is number => Boolean(id)));
           const seriesToPersist: MasterSeriesRecord[] = [];
 

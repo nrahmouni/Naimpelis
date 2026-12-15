@@ -17,6 +17,11 @@ import {
   handleExternalSportsExtract,
 } from './streamExtractHelpers/externalSportsExtractor.ts';
 import { registerPrePlaybackRoutes } from '../services/prePlaybackVerifier.ts';
+import {
+  loadPersistedVodOptionTree,
+  normalizeVodLanguageCode,
+  quarantineVodSourceUrl,
+} from '../services/vodSourceMapService.ts';
 
 const extractionCache = new LruTtlCache<string, ExtractedStreamResult>(400, 15 * 60 * 1000);
 
@@ -67,6 +72,83 @@ export function registerStreamExtractRoute(
 
   const formatResp = (req: express.Request, payload: ExtractedStreamResult) =>
     formatExtractResponseForClient(req, payload, deps.getPublicOrigin);
+
+  app.get('/api/vod/options', async (req, res) => {
+    const mediaTypeParam =
+      String(req.query.mediaType || req.query.type || 'movie').toLowerCase() === 'tv'
+        ? 'tv'
+        : 'movie';
+    const tmdbIdParam = String(req.query.tmdbId || '').replace(/\D/g, '');
+    const titleHint = String(req.query.title || '').trim();
+    if (!tmdbIdParam && !titleHint) {
+      return res.status(400).json({ success: false, error: 'Missing tmdbId or title.' });
+    }
+    const seasonParam = parseInt(String(req.query.season || '1'), 10) || 1;
+    const episodeParam = parseInt(String(req.query.episode || '1'), 10) || 1;
+    const preferLang = normalizeVodLanguageCode(String(req.query.preferLang || req.query.lang || 'ES'));
+    const rawExclude = String(req.query.excludeUrls || '').trim();
+    const excludeUrls = rawExclude
+      ? rawExclude
+          .split('|')
+          .map((u) => u.trim())
+          .filter((u) => u.length > 0 && u.length <= 1024)
+          .slice(0, 16)
+      : [];
+
+    const tree = await loadPersistedVodOptionTree({
+      mediaType: mediaTypeParam,
+      tmdbId: tmdbIdParam || undefined,
+      title: titleHint || undefined,
+      season: mediaTypeParam === 'tv' ? seasonParam : undefined,
+      episode: mediaTypeParam === 'tv' ? episodeParam : undefined,
+      preferLang,
+      excludeUrls,
+    });
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      success: true,
+      preferLang,
+      ...tree,
+    });
+  });
+
+  app.post('/api/stream/quarantine', (req, res) => {
+    const body =
+      req.body && typeof req.body === 'object'
+        ? (req.body as {
+            url?: unknown;
+            sourceUrl?: unknown;
+            reason?: unknown;
+          })
+        : {};
+    const targetUrls = [String(body.url || '').trim(), String(body.sourceUrl || '').trim()].filter(
+      (u) => u.length > 0 && u.length <= 1500
+    );
+    if (targetUrls.length === 0) {
+      return res.status(400).json({ success: false, error: 'Missing url or sourceUrl.' });
+    }
+    const reason = String(body.reason || 'playback_error').trim().slice(0, 80) || 'playback_error';
+    const uniqueUrls = Array.from(new Set(targetUrls));
+    for (const u of uniqueUrls) {
+      quarantineVodSourceUrl(u, reason);
+    }
+
+    // Evict any cached extraction whose primary streamUrl was just quarantined so retries fail over cleanly
+    const quarantinedSet = new Set<string>(uniqueUrls);
+    for (const [k, cachedVal] of extractionCache.entries()) {
+      if (quarantinedSet.has(cachedVal.streamUrl)) {
+        extractionCache.delete(k);
+      }
+    }
+
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      success: true,
+      quarantinedCount: uniqueUrls.length,
+      reason,
+    });
+  });
 
   app.get('/api/extract/stream', async (req, res) => {
     const rawInput = String(req.query.url || '').trim();
@@ -493,12 +575,15 @@ export function registerStreamExtractRoute(
       if (httpStatus === 403 || httpStatus === 401) {
         diagnosisCode = 'geo_or_token_denied';
         recommendationEs = 'El servidor origen devolvió 403/401 (enlace caducado o bloqueo geográfico). Prueba otra fuente.';
+        quarantineVodSourceUrl(effectiveTarget, diagnosisCode);
       } else if (httpStatus >= 500 || httpStatus === 404) {
         diagnosisCode = 'upstream_offline';
         recommendationEs = `El servidor remoto devolvió HTTP ${httpStatus}. Cambia al siguiente canal espejo.`;
+        quarantineVodSourceUrl(effectiveTarget, `http_${httpStatus}`);
       } else if (!hasVideoCodec) {
         diagnosisCode = 'audio_only_codec';
         recommendationEs = 'El manifiesto no anuncia pista de vídeo (solo audio/HEVC no soportado). Cambia de señal.';
+        quarantineVodSourceUrl(effectiveTarget, diagnosisCode);
       } else if (latencyMs > 3000) {
         diagnosisCode = 'high_latency';
         recommendationEs = `Respuesta lenta (${latencyMs} ms). Recomendado cambiar a un espejo más rápido.`;
@@ -519,6 +604,7 @@ export function registerStreamExtractRoute(
       const latencyMs = Date.now() - started;
       const msg = String((err as Error)?.message || '');
       const isTimeout = /timeout|abort/i.test(msg);
+      quarantineVodSourceUrl(effectiveTarget, isTimeout ? 'timeout' : 'network_unreachable');
       return res.json({
         success: true,
         reachable: false,

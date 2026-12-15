@@ -1,4 +1,5 @@
 import { takeWarmCatalog } from './warmCatalog';
+import { VOD_CLIENT_SEARCH_TIMEOUT_MS } from '../../shared/playbackRequestTiming';
 export interface SafeJsonResult<T = unknown> {
   ok: boolean;
   status: number;
@@ -249,15 +250,15 @@ export async function fetchVodSearchJson<T>(input: string, init: SafeJsonOptions
     return `${input}${sep}pollId=${pollId}${forceRetry && !hasForce ? '&force=1' : ''}`;
   };
   let url = makePollUrl(false);
-  const deadline = Date.now() + (init.timeoutMs || 35000);
+  const deadline = Date.now() + (init.timeoutMs || VOD_CLIENT_SEARCH_TIMEOUT_MS);
   let transientFailures = 0;
   let retryableMisses = 0;
   let last: SafeJsonResult<T> | undefined;
   while (Date.now() < deadline) {
     const remaining = deadline - Date.now();
-    // On slow mobile networks repeating the same 8s cutoff can abort every
+    // On slow mobile networks repeating the same cutoff can abort every
     // poll before it reaches the proxy. Reuse the job and its global deadline.
-    const sliceMs = transientFailures > 0 ? 13_000 : 8_000;
+    const sliceMs = transientFailures > 0 ? 10_500 : 5_500;
     const response = await safeFetchJson<T>(url, {
       priority: 'high', ...init, cache: 'no-store', retries: 1, timeoutMs: Math.min(sliceMs, remaining),
     });
@@ -266,13 +267,13 @@ export async function fetchVodSearchJson<T>(input: string, init: SafeJsonOptions
     const pending = response.status===202 && dataObj?.pending===true;
     if (pending) {
       transientFailures=0;
-      const wait = Number(dataObj?.retryAfterMs) || 600;
-      await delayWithSignal(Math.min(1500, Math.max(300, wait), Math.max(0, deadline - Date.now())), init.signal);
+      const wait = Number(dataObj?.retryAfterMs) || 450;
+      await delayWithSignal(Math.min(1000, Math.max(250, wait), Math.max(0, deadline - Date.now())), init.signal);
       continue;
     }
     // A proxy's empty/HTML error is not an authoritative search result.
     if (!response.data && [0,408,502,503,504].includes(response.status) && transientFailures++<2) {
-      await delayWithSignal(Math.min(500, Math.max(0, deadline - Date.now())),init.signal);
+      await delayWithSignal(Math.min(400, Math.max(0, deadline - Date.now())),init.signal);
       continue;
     }
     // Automatically retry once on transient server-side SOURCE_UNCONFIRMED / TIMEOUT when budget remains
@@ -281,14 +282,14 @@ export async function fetchVodSearchJson<T>(input: string, init: SafeJsonOptions
       dataObj?.retryable === true &&
       (response.status === 503 || response.status === 504) &&
       retryableMisses < 1 &&
-      deadline - Date.now() > 8000
+      deadline - Date.now() > 7_500
     ) {
       retryableMisses += 1;
       url = makePollUrl(true);
-      await delayWithSignal(550, init.signal);
+      await delayWithSignal(350, init.signal);
       continue;
     }
     return response;
   }
-  return {ok:false,status:504,data:null,error:last?.status===202?'La búsqueda continúa sin un resultado confirmado. Puedes volver a intentarlo.':'No se pudo completar la conexión con el servidor.'};
+  return {ok:false,status:504,data:null,error:last?.status===202?'No se encontró una fuente activa a tiempo. Prueba otro idioma o servidor disponible.':'No se pudo completar la conexión con el servidor.'};
 }

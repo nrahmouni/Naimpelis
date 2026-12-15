@@ -108,7 +108,7 @@ export function scoreCatalogItemForQuery(
   item: Pick<
     CatalogMovie,
     'title' | 'originalTitle' | 'overview' | 'rating' | 'is4k' | 'tmdbId' | 'year'
-  >,
+  > & { poster?: string },
   rawQuery: string,
   options?: { prefer4k?: boolean }
 ): number {
@@ -202,35 +202,139 @@ export function scoreCatalogItemForQuery(
     score += 45;
   }
 
+  // Prefer real, modern catalog titles with posters and synopses over obscure posterless shorts
+  if (typeof item.poster === 'string' && item.poster.trim().length > 8) {
+    score += 28;
+  }
+  if (overview.length >= 24) {
+    score += 8;
+  }
+  const yearNum = Number.parseInt(String(item.year || ''), 10);
+  if (Number.isFinite(yearNum) && yearNum >= 2023) {
+    score += 16;
+  } else if (Number.isFinite(yearNum) && yearNum >= 2015) {
+    score += 10;
+  }
+
   const numericRating = Number.parseFloat(String(item.rating || ''));
   if (Number.isFinite(numericRating) && numericRating > 0) {
-    score += Math.min(20, Math.round(numericRating * 2));
+    score += Math.min(12, Math.round(numericRating * 1.2));
   }
 
   return score;
+}
+
+function buildCanonicalSearchDedupeKey(item: CatalogMovie): string {
+  const cleanTitle = normalizeSearchText(
+    String(item.title || '')
+      .replace(/\s*\[[^\]]+\]\s*/g, ' ')
+      .replace(/\s*\((?:19|20)\d{2}\)\s*$/g, '')
+      .trim()
+  );
+  const yearMatch = String(item.year || '').match(/\b((?:19|20)\d{2})\b/);
+  const yearPart = yearMatch ? yearMatch[1] : '';
+  if (cleanTitle) {
+    return yearPart ? `title:${cleanTitle}:${yearPart}` : `title:${cleanTitle}`;
+  }
+  return item.tmdbId ? `tmdb:${item.tmdbId}` : `id:${item.id}`;
+}
+
+function mergeDuplicateCatalogItem(primary: CatalogMovie, incoming: CatalogMovie): CatalogMovie {
+  const mergedLanguages = Array.from(
+    new Set([
+      ...(Array.isArray(primary.languages) ? primary.languages : []),
+      ...(Array.isArray(incoming.languages) ? incoming.languages : []),
+    ])
+  );
+  return {
+    ...primary,
+    tmdbId: primary.tmdbId || incoming.tmdbId,
+    poster: primary.poster || incoming.poster,
+    backdrop: primary.backdrop || incoming.backdrop,
+    overview: primary.overview || incoming.overview,
+    rating: primary.rating || incoming.rating,
+    year: /^\d{4}$/.test(String(primary.year || '')) ? primary.year : incoming.year || primary.year,
+    movidyUrl: primary.movidyUrl || incoming.movidyUrl,
+    gnulaUrl: primary.gnulaUrl || incoming.gnulaUrl,
+    vestUrl: primary.vestUrl || incoming.vestUrl,
+    directPlaybackUrl: primary.directPlaybackUrl || incoming.directPlaybackUrl,
+    bingetrixUrl: primary.bingetrixUrl || incoming.bingetrixUrl,
+    languages: mergedLanguages.length > 0 ? mergedLanguages : primary.languages,
+  };
 }
 
 export function mergeAndRankCatalogResults(
   remoteItems: CatalogMovie[],
   localItems: CatalogMovie[],
   rawQuery: string,
-  options?: { limit?: number; prefer4k?: boolean; minLocalScore?: number }
+  options?: {
+    limit?: number;
+    prefer4k?: boolean;
+    minLocalScore?: number;
+    expectedMediaType?: 'movie' | 'tv';
+  }
 ): CatalogMovie[] {
   const limit = options?.limit ?? 12;
   const prefer4k = Boolean(options?.prefer4k);
   const minLocalScore = options?.minLocalScore ?? 35;
+  const expectedMediaType = options?.expectedMediaType;
 
   const dedup = new Map<string, { item: CatalogMovie; score: number; fromRemote: boolean }>();
+  const tmdbToCanonicalKey = new Map<number, string>();
+  const bareTitleToCanonicalKey = new Map<string, string>();
 
   const upsert = (item: CatalogMovie, fromRemote: boolean) => {
-    const key = item.tmdbId ? `tmdb-${item.tmdbId}` : `id-${item.id}`;
+    if (expectedMediaType) {
+      const itemIsTv = item.mediaType === 'tv';
+      if (expectedMediaType === 'tv' && !itemIsTv) return;
+      if (expectedMediaType === 'movie' && itemIsTv) return;
+    }
+
     const score = scoreCatalogItemForQuery(item, rawQuery, { prefer4k });
     if (!fromRemote && score < minLocalScore) return;
 
     const effectiveScore = fromRemote ? Math.max(score, 60) : score;
-    const prev = dedup.get(key);
-    if (!prev || effectiveScore > prev.score) {
-      dedup.set(key, { item, score: effectiveScore, fromRemote });
+    const baseKey = buildCanonicalSearchDedupeKey(item);
+    const bareTitleKey = baseKey.replace(/:\d{4}$/, '');
+
+    let canonicalKey = baseKey;
+    if (item.tmdbId && tmdbToCanonicalKey.has(item.tmdbId)) {
+      canonicalKey = tmdbToCanonicalKey.get(item.tmdbId) || baseKey;
+    } else if (dedup.has(baseKey)) {
+      canonicalKey = baseKey;
+    } else if (bareTitleKey.startsWith('title:') && bareTitleToCanonicalKey.has(bareTitleKey)) {
+      const existingKey = bareTitleToCanonicalKey.get(bareTitleKey) || baseKey;
+      const existing = dedup.get(existingKey);
+      const existingYear = String(existing?.item.year || '').match(/\b((?:19|20)\d{2})\b/)?.[1] || '';
+      const incomingYear = String(item.year || '').match(/\b((?:19|20)\d{2})\b/)?.[1] || '';
+      // Merge when either item lacks a 4-digit year or both match the same release year
+      if (!existingYear || !incomingYear || existingYear === incomingYear) {
+        canonicalKey = existingKey;
+      }
+    }
+
+    const prev = dedup.get(canonicalKey);
+    if (!prev) {
+      dedup.set(canonicalKey, { item, score: effectiveScore, fromRemote });
+    } else if (effectiveScore > prev.score || (effectiveScore === prev.score && item.tmdbId && !prev.item.tmdbId)) {
+      dedup.set(canonicalKey, {
+        item: mergeDuplicateCatalogItem(item, prev.item),
+        score: Math.max(effectiveScore, prev.score),
+        fromRemote: prev.fromRemote || fromRemote,
+      });
+    } else {
+      dedup.set(canonicalKey, {
+        item: mergeDuplicateCatalogItem(prev.item, item),
+        score: prev.score,
+        fromRemote: prev.fromRemote || fromRemote,
+      });
+    }
+
+    if (item.tmdbId) {
+      tmdbToCanonicalKey.set(item.tmdbId, canonicalKey);
+    }
+    if (bareTitleKey.startsWith('title:') && !bareTitleToCanonicalKey.has(bareTitleKey)) {
+      bareTitleToCanonicalKey.set(bareTitleKey, canonicalKey);
     }
   };
 

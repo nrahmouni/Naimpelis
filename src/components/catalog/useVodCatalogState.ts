@@ -360,6 +360,7 @@ export function useVodCatalogState({
         limit: 18,
         prefer4k: movieSort === '4k',
         minLocalScore: 20,
+        expectedMediaType: 'movie',
       });
       if (merged.length > 0 || (markDone && primaryMoviesSettled)) {
         setHomeMovieResults(merged);
@@ -383,6 +384,7 @@ export function useVodCatalogState({
         limit: 18,
         prefer4k: seriesSort === '4k',
         minLocalScore: 20,
+        expectedMediaType: 'tv',
       });
       if (merged.length > 0 || (markDone && primarySeriesSettled)) {
         setHomeSeriesResults(merged);
@@ -399,7 +401,7 @@ export function useVodCatalogState({
       primarySeriesSettled = true;
       emitMovies(true);
       emitSeries(true);
-    }, 9500);
+    }, 5500);
 
     // Ultra-fast PG + Redis v1 local catalog fast-lane (< 50ms) paints hits immediately while external enrichment completes
     void safeFetchJson<{

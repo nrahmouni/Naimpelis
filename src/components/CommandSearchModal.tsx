@@ -130,9 +130,30 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
           controller.abort();
           setLoadingRemote(false);
         }
-      }, 7500);
+      }, 4500);
 
       let pendingPrimary = 2;
+      let fastMovies: CatalogMovie[] = [];
+      let fastSeries: CatalogMovie[] = [];
+      let primaryMovies: CatalogMovie[] = [];
+      let primarySeries: CatalogMovie[] = [];
+
+      const syncMovies = () => {
+        if (!active) return;
+        const merged = primaryMovies.length > 0 ? [...primaryMovies, ...fastMovies] : fastMovies;
+        if (merged.length > 0) {
+          setRemoteMovies(merged);
+        }
+      };
+
+      const syncSeries = () => {
+        if (!active) return;
+        const merged = primarySeries.length > 0 ? [...primarySeries, ...fastSeries] : fastSeries;
+        if (merged.length > 0) {
+          setRemoteSeries(merged);
+        }
+      };
+
       const donePrimary = () => {
         pendingPrimary -= 1;
         if (active && pendingPrimary <= 0) {
@@ -140,52 +161,54 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             window.clearTimeout(hardTimeoutId);
             hardTimeoutId = null;
           }
+          if (primaryMovies.length === 0 && fastMovies.length === 0) setRemoteMovies([]);
+          if (primarySeries.length === 0 && fastSeries.length === 0) setRemoteSeries([]);
           setLoadingRemote(false);
         }
       };
 
-      // Instant PG + Redis v1 fast-lane
+      // Instant PG + Redis + warm index v1 fast-lane (< 50ms)
       fetch(`/api/v1/catalog/search?q=${encodeURIComponent(clean)}&limit=12`, {
         signal: controller.signal,
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (!active || !data) return;
+          let gotFastHits = false;
           if (Array.isArray(data.movies) && data.movies.length > 0) {
-            setRemoteMovies((prev) =>
-              prev.length > 0
-                ? prev
-                : data.movies.slice(0, 12).map((m: Record<string, unknown>, idx: number) => ({
-                    id: String(m.id || `pg-m-${idx}`),
-                    tmdbId: typeof m.tmdbId === 'number' ? m.tmdbId : undefined,
-                    mediaType: 'movie' as const,
-                    title: String(m.title || 'Sin título'),
-                    poster: String(m.posterUrl || ''),
-                    backdrop: String(m.backdropUrl || m.posterUrl || ''),
-                    year: m.year ? String(m.year) : '',
-                    rating: m.rating ? String(m.rating) : '',
-                    overview: String(m.overview || ''),
-                    languages: Array.isArray(m.languages) ? (m.languages as string[]) : ['ES'],
-                  }))
-            );
+            fastMovies = data.movies.slice(0, 12).map((m: Record<string, unknown>, idx: number) => ({
+              id: String(m.id || `pg-m-${idx}`),
+              tmdbId: typeof m.tmdbId === 'number' ? m.tmdbId : undefined,
+              mediaType: 'movie' as const,
+              title: String(m.title || 'Sin título'),
+              poster: String(m.posterUrl || ''),
+              backdrop: String(m.backdropUrl || m.posterUrl || ''),
+              year: m.year ? String(m.year) : '',
+              rating: m.rating ? String(m.rating) : '',
+              overview: String(m.overview || ''),
+              languages: Array.isArray(m.languages) ? (m.languages as string[]) : ['ES'],
+            }));
+            syncMovies();
+            gotFastHits = true;
           }
           if (Array.isArray(data.series) && data.series.length > 0) {
-            setRemoteSeries((prev) =>
-              prev.length > 0
-                ? prev
-                : data.series.slice(0, 12).map((s: Record<string, unknown>, idx: number) => ({
-                    id: String(s.id || `pg-s-${idx}`),
-                    tmdbId: typeof s.tmdbId === 'number' ? s.tmdbId : undefined,
-                    mediaType: 'tv' as const,
-                    title: String(s.title || 'Sin título'),
-                    poster: String(s.posterUrl || ''),
-                    backdrop: String(s.backdropUrl || s.posterUrl || ''),
-                    year: s.year ? String(s.year) : 'TV',
-                    rating: s.rating ? String(s.rating) : '',
-                    overview: String(s.overview || ''),
-                    languages: Array.isArray(s.languages) ? (s.languages as string[]) : ['ES'],
-                  }))
-            );
+            fastSeries = data.series.slice(0, 12).map((s: Record<string, unknown>, idx: number) => ({
+              id: String(s.id || `pg-s-${idx}`),
+              tmdbId: typeof s.tmdbId === 'number' ? s.tmdbId : undefined,
+              mediaType: 'tv' as const,
+              title: String(s.title || 'Sin título'),
+              poster: String(s.posterUrl || ''),
+              backdrop: String(s.backdropUrl || s.posterUrl || ''),
+              year: s.year ? String(s.year) : 'TV',
+              rating: s.rating ? String(s.rating) : '',
+              overview: String(s.overview || ''),
+              languages: Array.isArray(s.languages) ? (s.languages as string[]) : ['ES'],
+            }));
+            syncSeries();
+            gotFastHits = true;
+          }
+          if (gotFastHits) {
+            setLoadingRemote(false);
           }
         })
         .catch(() => undefined);
@@ -202,11 +225,11 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             : Array.isArray(data?.items)
             ? data.items
             : [];
-          setRemoteMovies(list.slice(0, 14));
+          primaryMovies = list.slice(0, 14);
+          syncMovies();
+          if (primaryMovies.length > 0) setLoadingRemote(false);
         })
-        .catch(() => {
-          if (active && !controller.signal.aborted) setRemoteMovies([]);
-        })
+        .catch(() => undefined)
         .finally(donePrimary);
 
       fetch(
@@ -221,11 +244,11 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             : Array.isArray(data?.items)
             ? data.items
             : [];
-          setRemoteSeries(list.slice(0, 14));
+          primarySeries = list.slice(0, 14);
+          syncSeries();
+          if (primarySeries.length > 0) setLoadingRemote(false);
         })
-        .catch(() => {
-          if (active && !controller.signal.aborted) setRemoteSeries([]);
-        })
+        .catch(() => undefined)
         .finally(donePrimary);
 
       fetch(`/api/providers/search?q=${encodeURIComponent(clean)}&limit=10`, {
@@ -240,12 +263,8 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
             series: Array.isArray(data?.series) ? data.series.slice(0, 8) : [],
           });
         })
-        .catch(() => {
-          if (active && !controller.signal.aborted) {
-            setProviderHits({ live: [], movies: [], series: [] });
-          }
-        });
-    }, 240);
+        .catch(() => undefined);
+    }, 120);
 
     return () => {
       active = false;
@@ -263,61 +282,45 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
 
   const matchedMovies = useMemo(() => {
     if (!normQuery) return movies.slice(0, 6);
-    const base = mergeAndRankCatalogResults(remoteMovies, movies, query, {
-      limit: 10,
+    const providerExtras: CatalogMovie[] = providerHits.movies.map((pm) => ({
+      id: `provider-vod-${pm.id}`,
+      mediaType: 'movie',
+      title: pm.name,
+      year: pm.year || 'HD',
+      rating: '',
+      overview: pm.categoryName || pm.providerName,
+      poster: pm.poster || '',
+      backdrop: pm.poster || '',
+      bingetrixUrl: pm.playbackUrl,
+      languages: ['ES'],
+      platform: pm.providerName,
+    }));
+    return mergeAndRankCatalogResults([...remoteMovies, ...providerExtras], movies, query, {
+      limit: 12,
       minLocalScore: 40,
+      expectedMediaType: 'movie',
     });
-    if (providerHits.movies.length === 0) return base;
-    const seen = new Set(base.map((m) => normText(m.title)));
-    const extras: CatalogMovie[] = [];
-    for (const pm of providerHits.movies) {
-      const k = normText(pm.name);
-      if (!k || seen.has(k)) continue;
-      seen.add(k);
-      extras.push({
-        id: `provider-vod-${pm.id}`,
-        mediaType: 'movie',
-        title: pm.name,
-        year: pm.year || 'HD',
-        rating: '',
-        overview: pm.categoryName || pm.providerName,
-        poster: pm.poster || '',
-        backdrop: pm.poster || '',
-        bingetrixUrl: pm.playbackUrl,
-        languages: ['ES'],
-        platform: pm.providerName,
-      });
-    }
-    return [...base, ...extras].slice(0, 12);
   }, [movies, remoteMovies, providerHits.movies, normQuery, query]);
 
   const matchedSeries = useMemo(() => {
     if (!normQuery) return series.slice(0, 6);
-    const base = mergeAndRankCatalogResults(remoteSeries, series, query, {
-      limit: 10,
+    const providerExtras: CatalogMovie[] = providerHits.series.map((ps) => ({
+      id: `provider-series-${ps.id}`,
+      mediaType: 'tv',
+      title: ps.name,
+      year: ps.year || 'HD',
+      rating: '',
+      overview: ps.plot || ps.categoryName || ps.providerName,
+      poster: ps.poster || '',
+      backdrop: ps.poster || '',
+      languages: ['ES'],
+      platform: ps.providerName,
+    }));
+    return mergeAndRankCatalogResults([...remoteSeries, ...providerExtras], series, query, {
+      limit: 12,
       minLocalScore: 40,
+      expectedMediaType: 'tv',
     });
-    if (providerHits.series.length === 0) return base;
-    const seen = new Set(base.map((s) => normText(s.title)));
-    const extras: CatalogMovie[] = [];
-    for (const ps of providerHits.series) {
-      const k = normText(ps.name);
-      if (!k || seen.has(k)) continue;
-      seen.add(k);
-      extras.push({
-        id: `provider-series-${ps.id}`,
-        mediaType: 'tv',
-        title: ps.name,
-        year: ps.year || 'HD',
-        rating: '',
-        overview: ps.plot || ps.categoryName || ps.providerName,
-        poster: ps.poster || '',
-        backdrop: ps.poster || '',
-        languages: ['ES'],
-        platform: ps.providerName,
-      });
-    }
-    return [...base, ...extras].slice(0, 12);
   }, [series, remoteSeries, providerHits.series, normQuery, query]);
 
   const matchedChannels = useMemo(() => {
@@ -780,7 +783,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                 ca: 'Títol, gènere o canal...',
                 en: 'Title, genre or channel...',
               })}
-              className="flex-1 min-w-0 h-full bg-transparent text-base text-white placeholder:text-[#9CA3B5] outline-none focus:outline-none focus-visible:outline-none pr-1"
+              className="flex-1 min-w-0 h-full bg-transparent text-base text-white placeholder:text-[#9CA3B5] !outline-none focus:!outline-none focus-visible:!outline-none pr-1"
             />
             {query.length > 0 && (
               <button

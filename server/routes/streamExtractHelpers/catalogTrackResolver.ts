@@ -47,7 +47,7 @@ async function withExtractTimeout<T>(p: Promise<T>, ms: number, fallback: T): Pr
   }
 }
 
-async function probeHlsProxyManifestAlive(proxyUrl: string, timeoutMs = 1_800): Promise<boolean> {
+async function probeHlsProxyManifestAlive(proxyUrl: string, timeoutMs = 1_400): Promise<boolean> {
   if (process.env.NODE_ENV === 'test' || process.env.VITEST) return true;
   if (!/^\/api\/hls-proxy\//i.test(proxyUrl)) return true;
   try {
@@ -71,7 +71,7 @@ async function probeHlsProxyManifestAlive(proxyUrl: string, timeoutMs = 1_800): 
     }
     const res = await streamingFetch(targetUrl, {
       headers,
-      timeoutMs: Math.min(2_200, Math.max(900, timeoutMs)),
+      timeoutMs: Math.min(1_700, Math.max(700, timeoutMs)),
     });
     if (!res.ok) {
       void res.body?.cancel().catch(() => {});
@@ -192,9 +192,9 @@ export async function resolveOrderedCandidateTracks(opts: {
     deadUrls,
   } = opts;
 
-  const deadlineAt = Date.now() + Math.max(2500, opts.maxResolveBudgetMs ?? 11_000);
+  const deadlineAt = Date.now() + Math.max(1_500, opts.maxResolveBudgetMs ?? 5_500);
   const remainingBudget = (capMs: number): number =>
-    Math.min(capMs, Math.max(900, deadlineAt - Date.now()));
+    Math.min(capMs, Math.max(650, deadlineAt - Date.now()));
 
   let primaryStreamUrl = '';
   let primaryMode: 'hls' | 'direct' = 'hls';
@@ -247,22 +247,22 @@ export async function resolveOrderedCandidateTracks(opts: {
         if (Date.now() >= deadlineAt) return null;
         const alive = await withExtractTimeout(
           probeProviderStreamAlive(u),
-          remainingBudget(3500),
+          remainingBudget(2200),
           null
         );
         if (!alive) {
-          if (alive === false) markDead(idx, candidate);
+          markDead(idx, candidate);
           return null;
         }
       } else if (/^\/api\/hls-proxy\//i.test(u)) {
         if (Date.now() >= deadlineAt) return null;
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(u, remainingBudget(1800)),
-          remainingBudget(1900),
+          probeHlsProxyManifestAlive(u, remainingBudget(1400)),
+          remainingBudget(1500),
           null
         );
         if (!alive) {
-          if (alive === false) markDead(idx, candidate);
+          markDead(idx, candidate);
           return null;
         }
       }
@@ -281,13 +281,13 @@ export async function resolveOrderedCandidateTracks(opts: {
     if (candidate.resolverType === 'movidy_embed') {
       const resolvedMv = await withExtractTimeout(
         resolveMovidyEmbedTrack(candidate.sourceUrl),
-        remainingBudget(3000),
+        remainingBudget(2200),
         null
       );
       if (resolvedMv?.mode === 'hls') {
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(resolvedMv.proxyUrl, remainingBudget(1600)),
-          remainingBudget(1700),
+          probeHlsProxyManifestAlive(resolvedMv.proxyUrl, remainingBudget(1300)),
+          remainingBudget(1400),
           false
         );
         if (alive) {
@@ -303,13 +303,13 @@ export async function resolveOrderedCandidateTracks(opts: {
     if (candidate.resolverType === 'vidhide_hls') {
       const unpacked = await withExtractTimeout(
         unpackVidhideToHls(candidate.sourceUrl, candidate.referer),
-        remainingBudget(3000),
+        remainingBudget(2200),
         null
       );
       if (unpacked) {
         const alive = await withExtractTimeout(
-          probeHlsProxyManifestAlive(unpacked.proxyUrl, remainingBudget(1600)),
-          remainingBudget(1700),
+          probeHlsProxyManifestAlive(unpacked.proxyUrl, remainingBudget(1300)),
+          remainingBudget(1400),
           false
         );
         if (alive) {
@@ -329,7 +329,7 @@ export async function resolveOrderedCandidateTracks(opts: {
       }
       const sniffed = await withExtractTimeout(
         sniffStreamWithHeadless(candidate.sourceUrl),
-        remainingBudget(2800),
+        remainingBudget(2000),
         null
       );
       if (sniffed) {
