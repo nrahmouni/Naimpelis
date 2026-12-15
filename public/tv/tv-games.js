@@ -446,6 +446,7 @@ if (['tetris','hextris','game2048','tvtrivia'].indexOf(id) !== -1) return 'puzzl
 return 'arcade';
 }
 var RIFFAN_PREMIUM_GAMES = [
+  {id:'pitchduel',name:'Pitch Duel',genre:'FÚTBOL ARCADE 2D',description:'Duelos 1 contra 1 · Superpoderes · Penaltis',art:'pitchduel'},
   {id:'starfall',name:'Starfall Squadron',genre:'ACCIÓN ESPACIAL 2D',description:'8 sectores · Jefes · Escudos y disparos',art:'starfall'},
   {id:'prismbreak',name:'Prism Break',genre:'ARCADE 2D',description:'12 fases · Bloques resistentes · Combos',art:'prismbreak'},
   {id:'moonrunner',name:'Moon Runner',genre:'PLATAFORMAS 2D',description:'10 etapas · Saltos · Cristales y enemigos',art:'moonrunner'},
@@ -547,7 +548,7 @@ function openTvGame(gameId) {
   TV_GAME_ACTIVE=selected.id;scr.setAttribute('data-game',TV_GAME_ACTIVE);
   scr.style.display='flex';
   var frame=document.createElement('iframe');frame.id='tv-riffan-racing-frame';
-  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library10';
+  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library11';
   frame.style.cssText='display:block;width:100%;height:100%;border:0;background:#101318;flex:1';
   frame.setAttribute('allow','autoplay; fullscreen; gamepad');frame.setAttribute('allowfullscreen','');
   frame.tabIndex=0;
