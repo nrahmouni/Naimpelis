@@ -426,6 +426,7 @@ export function App() {
             : undefined
         }
         data-cinema-immersive={showCinemaOverlay ? 'true' : undefined}
+        data-reels-immersive={activeWorld === 'trailers' && !isPlayerActive && !hasActiveMusicBar ? 'true' : undefined}
         data-desktop-rail={isDesktopLayout && !isFramedMobileOnPc && !isTvMode && !isPlayerFullscreenStage && !isAutoImmersiveLandscape && !roomState.isInActiveGame ? 'true' : undefined}
         className={`rtv-app-shell h-[100dvh] w-full max-w-[100vw] bg-[var(--bg-obsidian)] text-[var(--text-primary)] ${
           isPlayerFullscreenStage ? 'overflow-visible' : 'overflow-hidden'
