@@ -9,11 +9,12 @@ export function createRiffiRat(){
   const mat=(color:number,roughness=.65,metalness=0,clearcoat=0)=>{
     const m=new THREE.MeshPhysicalMaterial({color,roughness,metalness,clearcoat});materials.push(m);return m;
   };
-  const fur=mat(0x48434f,.78),darkFur=mat(0x282630,.84),muzzle=mat(0x8c7d80,.78),earInside=mat(0x986877,.78),nose=mat(0x211c25,.29,0,.4);
+  const fur=mat(0x514b55,.86),darkFur=mat(0x282630,.84),muzzle=mat(0x8c7d80,.78),earInside=mat(0x986877,.78),nose=mat(0x211c25,.29,0,.4);
   const cloth=mat(0x17141e,.91),clothEdge=mat(0x342b43,.82),wrap=mat(0xe4d9c6,.88),wrapShade=mat(0xb3a38f,.94);
   const gold=mat(0xd1a34b,.3,.78),steel=mat(0x9ea9b7,.24,.84),steelEdge=mat(0xe0e5ef,.2,.9);
   const eyesWhite=mat(0xded7cf,.4),iris=mat(0xd8a24d,.27),pupil=mat(0x120c19,.17),teeth=mat(0xe7d8b8,.64);
   iris.emissive.setHex(0x9e5d19);iris.emissiveIntensity=.32;
+  const furCanvas=document.createElement('canvas');furCanvas.width=128;furCanvas.height=128;const fc=furCanvas.getContext('2d');if(fc){fc.fillStyle='#888888';fc.fillRect(0,0,128,128);let seed=17;for(let i=0;i<3200;i++){seed=(seed*1664525+1013904223)>>>0;const x=seed%128;seed=(seed*1664525+1013904223)>>>0;const y=seed%128;fc.strokeStyle=i%3?'#a1a1a1':'#666666';fc.beginPath();fc.moveTo(x,y);fc.lineTo(x+1,y+3);fc.stroke();}}const furTexture=new THREE.CanvasTexture(furCanvas);furTexture.wrapS=furTexture.wrapT=THREE.RepeatWrapping;furTexture.repeat.set(2,2);fur.bumpMap=furTexture;fur.bumpScale=.035;darkFur.bumpMap=furTexture;darkFur.bumpScale=.02;
   const sphere=new THREE.SphereGeometry(1,28,20),torus=new THREE.TorusGeometry(1,.13,10,36),box=new RoundedBoxGeometry(1,1,1,3,.12);
   geometries.push(sphere,torus,box);
   function mesh(parent:THREE.Object3D,g:THREE.BufferGeometry,m:THREE.Material,x:number,y:number,z:number,sx:number,sy:number,sz:number){
@@ -101,22 +102,24 @@ export function createRiffiRat(){
   const flag=mesh(body,flagGeo,flagMat,.30,-.47,.31,1,1,1);
   const rest=(flagGeo.getAttribute('position') as THREE.BufferAttribute).array.slice();
   function animate(time:number,mood='idle',happy=false,talking=false,look=0){
-    const dead=mood==='dead',sleep=mood==='sleep',dance=mood==='dance',boss=mood==='boss',eat=mood==='eat';
+    const dead=mood==='dead',sleep=mood==='sleep',dance=mood==='dance',boss=mood==='boss',eat=mood==='eat',walk=mood==='walk';const stride=Math.sin(time*12);
     root.rotation.z=dead?1.18:sleep?-.16:dance?Math.sin(time*8)*.16:Math.sin(time*2)*.025;
-    root.rotation.y=Math.sin(time*1.1)*.07+look*.22;
+    root.rotation.y=walk?look*.95:Math.sin(time*1.1)*.07+look*.22;
+    body.position.y=walk?Math.abs(stride)*.075:0;body.rotation.z=walk?Math.sin(time*12)*.045:0;
     head.rotation.x=sleep?.20:boss?-.075:.02*Math.sin(time*3);
     const blink=dead||sleep?.06:time%4.7>4.5?.08:happy?.87:boss?.58:.76;eyes.forEach(e=>e.scale.y=blink);
     brows.forEach((b,i)=>b.rotation.z=(i?1:-1)*(boss?.60:happy?.20:.42));
     jaw.rotation.x=eat||talking?.12+Math.abs(Math.sin(time*13))*.20:0;
+    arms[0].rotation.x=walk?stride*.48:0;
     arms[0].rotation.z=-.20+(dance||happy?Math.sin(time*8)*.40:Math.sin(time*2)*.07);
     arms[1].rotation.z=boss?.85+Math.sin(time*5)*.30:.35+Math.sin(time*2.6)*.08;
-    arms[1].rotation.x=boss?-.3+Math.sin(time*4)*.26:0;
-    legs.forEach((l,i)=>l.rotation.x=dance?Math.sin(time*8+i*Math.PI)*.35:.045*Math.sin(time*3+i));
-    tail.rotation.y=Math.sin(time*(boss?5:2.5))*.22;
+    arms[1].rotation.x=boss?-.3+Math.sin(time*4)*.26:walk?-stride*.30:0;
+    legs.forEach((l,i)=>l.rotation.x=walk?Math.sin(time*12+i*Math.PI)*.65:dance?Math.sin(time*8+i*Math.PI)*.35:.045*Math.sin(time*3+i));
+    tail.rotation.y=Math.sin(time*(walk?9:boss?5:2.5))*(walk?.35:.22);
     loose.rotation.z=.24+Math.sin(time*2.7)*.09;
     iris.color.setHex(boss?0xff8a4c:0xd8a24d);iris.emissiveIntensity=boss?.75:.32;
     const p=flagGeo.getAttribute('position') as THREE.BufferAttribute;for(let i=0;i<p.count;i++){const x=Number(rest[3*i]),y=Number(rest[3*i+1]);p.setXYZ(i,x,y,.045*Math.sin(x*20-time*3+y*7)*Math.min(1,x*4));}p.needsUpdate=true;flagGeo.computeVertexNormals();
   }
   animate(0);
-  return {root,animate,dispose:()=>{geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());tex.dispose();}};
+  return {root,animate,dispose:()=>{geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());tex.dispose();furTexture.dispose();}};
 }
