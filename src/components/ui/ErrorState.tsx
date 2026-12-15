@@ -64,12 +64,12 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
   return (
     <div
       role="alert"
-      className={`rounded-2xl bg-[#111218] border border-white/10 text-center flex flex-col items-center justify-center ${
+      className={`rtv-obsidian-error rounded-2xl bg-[#111218] border border-white/10 text-center flex flex-col items-center justify-center ${
         compact ? 'p-4 gap-2.5' : 'p-6 sm:p-8 gap-3'
       } ${className}`}
     >
       <div
-        className={`rounded-2xl flex items-center justify-center shrink-0 ${
+        className={`rtv-obsidian-state-icon rounded-2xl flex items-center justify-center shrink-0 ${
           compact ? 'w-10 h-10' : 'w-12 h-12'
         } ${isOffline ? 'bg-amber-500/15 text-amber-300' : 'bg-[#F87171]/15 text-[#F87171]'}`}
       >
