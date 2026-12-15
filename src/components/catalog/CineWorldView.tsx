@@ -7,7 +7,7 @@ import { dailySeed, hash, keyOf, unique } from './cineDiscoverEngine';
  * SegmentedControl, ES/LAT/VOSE/EN/CAT language selector, 4K Ultra HD mode,
  * dual-scrim Cinema Hero Spotlight, unified search, and modular Filter sheet.
  */
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { ChevronRight, Link2, Play, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type { AppLanguage, CatalaCatalogItem, CatalogMovie, WatchHistoryItem } from '../../types';
@@ -173,6 +173,8 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
   onOpenSurpriseMe,
 }) => {
   const t = UI_COPY[lang];
+  const [editorialOpen,setEditorialOpen]=useState(false);
+  const discoveryEnabled=typeof window==='undefined'||!new URLSearchParams(window.location.search).has('legacyCine');
 
   useBackInterceptor(
     cineSpecialPortal === 'catala',
@@ -598,7 +600,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 onPlayMovie={onPlayMovie}
               />
 
-              <CineDiscoverPanel key={discoverKind} lang={lang} kind={discoverKind} items={discoverPool} history={discoverHistory} saved={discoverSaved} heroKeys={heroSlides.map(i=>keyOf(i,discoverKind))} onSelect={openPosterItem} isBookmarked={isBookmarked} onToggleBookmark={onToggleBookmark} onSurprise={onOpenSurpriseMe} allowDeep={effectiveCineCastellano && cineSpecialPortal==='none'} />
+              {discoveryEnabled?<CineDiscoverPanel key={discoverKind} lang={lang} kind={discoverKind} items={discoverPool} history={discoverHistory} saved={discoverSaved} heroKeys={heroSlides.map(i=>keyOf(i,discoverKind))} onSelect={openPosterItem} isBookmarked={isBookmarked} onToggleBookmark={onToggleBookmark} onSurprise={onOpenSurpriseMe} allowDeep={effectiveCineCastellano && cineSpecialPortal==='none'} />:<PosterRail lang={lang} className="flex gap-3 overflow-x-auto">{discoverPool.slice(0,14).map(i=><CinePosterCard key={keyOf(i,discoverKind)} lang={lang} item={i} forcedKind={discoverKind} isBookmarked={isBookmarked(i)} onToggleBookmark={onToggleBookmark} onSelect={openPosterItem} className="w-[140px] shrink-0"/>)}</PosterRail>}
               <motion.div
                 initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -633,8 +635,8 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.25, delay: 0.15 }}
               >
-                <details className="rounded-xl border border-white/10 p-3"><summary className="cursor-pointer text-sm font-semibold">Más colecciones editoriales</summary>
-                <React.Suspense fallback={null}>
+                <details className="rounded-xl border border-white/10 p-3" onToggle={e=>setEditorialOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm font-semibold">Más colecciones editoriales</summary>
+                {editorialOpen&&<React.Suspense fallback={null}>
                   <ExpandedDiscoverySection
                     lang={lang}
                     filterState={discoveryFilterState}
@@ -653,7 +655,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                       }
                     }}
                   />
-                </React.Suspense></details>
+                </React.Suspense>}</details>
               </motion.div>
             </>
           )}

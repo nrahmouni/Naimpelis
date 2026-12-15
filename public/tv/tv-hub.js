@@ -864,6 +864,27 @@ function tvCineSort(items,kind){var seed=new Date().toISOString().slice(0,10),we
  if(lib){(lib.watchlist||[]).filter(function(i){return (i.mediaType==='tv'?'tv':'movie')===kind;}).forEach(function(i){train(i,4);});(lib.history||[]).filter(function(i){return (i.mediaType==='tv'?'tv':'movie')===kind&&Number(i.resumeTimeSec)>Number(i.durationSec)*.5;}).forEach(function(i){train(i,3);});}
  function score(i){return Math.min(20,(i.genres||[]).reduce(function(s,g){return s+(weights[g]||0);},0))+tvCineHash(seed+tvCineKey(i,kind))*12;}
  return items.slice().sort(function(a,b){return score(b)-score(a);});}
+function tvCineExplorer(parent,pool,kind){
+ var open=document.createElement('button');open.type='button';open.className='tv-filter-pill';open.textContent=tvEpgCopy('Explorar por autor, temática y saga','Explorar per autor, temàtica i saga','Explore by creator, theme and saga');parent.appendChild(open);
+ var pane=document.createElement('section');pane.className='tv-section';pane.style.display='none';parent.appendChild(pane);
+ var data={},group='themes',groups=[['themes','Temáticas'],['directors','Directores y creadores'],['people','Actores'],['collection','Sagas'],['countries','Países'],['decades','Épocas'],['duration','Duración'],['status','Series terminadas']];
+ function refreshFocus(){if(typeof invalidateTvFocusCache==='function')invalidateTvFocusCache();}
+ function btn(target,label,fn){var b=document.createElement('button');b.type='button';b.className='tv-filter-pill';b.textContent=label;b.onclick=fn;target.appendChild(b);return b;}
+ function labels(i){var m=data[tvCineKey(i,kind)]||{},y=Number(i.year),r=Number(m.runtime);
+  if(group==='themes')return (i.genres||[]).concat(m.genres||[],m.keywords||[]).slice(0,18);
+  if(group==='decades')return y>1900?[Math.floor(y/10)*10+'s']:[];
+  if(group==='duration')return r>0?[r<=90?'Hasta 90 min':r<=120?'90–120 min':'Más de 2 horas']:[];
+  if(group==='status')return m.status==='Ended'||m.status==='Canceled'?['Historias con final']:m.seasons===1?['Una temporada']:[];
+  return Array.isArray(m[group])?m[group]:m[group]?[m[group]]:[];
+ }
+ var content;
+ function results(){if(!content)return;content.innerHTML='';var map={};pool.forEach(function(i){labels(i).forEach(function(label){label=String(label||'').trim();if(!label||label==='__proto__'||label==='constructor'||label==='prototype')return;if(!map[label])map[label]=[];if(map[label].indexOf(i)<0)map[label].push(i);});});
+ var keys=Object.keys(map).sort(function(a,b){return map[b].length-map[a].length||a.localeCompare(b);});if(!keys.length){var empty=document.createElement('p');empty.textContent='Sin coincidencias todavía. Puedes cargar información adicional.';content.appendChild(empty);}
+ var choices=document.createElement('div');choices.className='tv-cinema-switch';content.appendChild(choices);keys.slice(0,36).forEach(function(label){btn(choices,label+' · '+map[label].length,function(){content.innerHTML='';var back=btn(content,'← Explorar',function(){results();var first=content.querySelector('button');if(first)first.focus();});appendSection(content,label,'',map[label],'media',true);refreshFocus();back.focus();});});refreshFocus();}
+ function render(){pane.innerHTML='';var nav=document.createElement('div');nav.className='tv-cinema-switch';pane.appendChild(nav);groups.forEach(function(g){if(g[0]==='status'&&kind!=='tv')return;var b=btn(nav,g[1],function(){group=g[0];Array.prototype.forEach.call(nav.querySelectorAll('button'),function(n){n.setAttribute('aria-pressed',String(n===b));});results();});b.setAttribute('aria-pressed',String(group===g[0]));});var load=btn(pane,'Cargar información de autores y temas',function(){var ids=pool.filter(function(i){return Number(i.tmdbId)>0&&!data[tvCineKey(i,kind)];}).slice(0,12).map(function(i){return i.tmdbId;});if(!ids.length){load.textContent='Información cargada';return;}load.disabled=true;load.textContent='Cargando…';xhrJson('GET','/api/catalog/cine-discover-meta?kind='+kind+'&lang='+encodeURIComponent(activeTvLang)+'&ids='+ids.join(','),null,function(err,d){if(!parent.contains(pane))return;load.disabled=false;load.textContent=err?'Reintentar':'Cargar más información';if(!err&&d&&d.items){ids.forEach(function(id){data[kind+':'+id]=d.items[kind+':'+id]||{};});results();}});});content=document.createElement('div');pane.appendChild(content);results();}
+ open.onclick=function(){if(pane.style.display==='none'){pane.style.display='block';render();open.setAttribute('aria-expanded','true');}else{pane.style.display='none';open.setAttribute('aria-expanded','false');}refreshFocus();};open.setAttribute('aria-expanded','false');
+}
+
 function tvCineShelves(parent,items,kind,hero){
  var pool=tvCineSort(tvCinePool(items,kind),kind),seen={};if(hero)seen[tvCineKey(hero,kind)]=true;
  function shelf(title,subtitle,candidates){var chosen=candidates.filter(function(i){return !seen[tvCineKey(i,kind)];}).slice(0,12);if(chosen.length<2)return;chosen.forEach(function(i){seen[tvCineKey(i,kind)]=true;});appendSection(parent,title,subtitle,chosen,'media',false);}
@@ -874,6 +895,7 @@ function tvCineShelves(parent,items,kind,hero){
  var keys=Object.keys(groups).sort(function(a,b){return groups[b].length-groups[a].length;});for(var j=0;j<Math.min(2,keys.length);j++)shelf(keys[j],'',groups[keys[j]]);
  shelf(tvEpgCopy('Joyas por descubrir','Joies per descobrir','Hidden gems'),'',pool.filter(function(i){return Number(i.rating)>=7.5;}));
  var remaining=pool.filter(function(i){return !seen[tvCineKey(i,kind)];});if(remaining.length)appendSection(parent,tvEpgCopy('Explorar catálogo','Explorar catàleg','Explore catalogue'),'',remaining,'media',true);
+ tvCineExplorer(parent,pool,kind);
  // Explicit on-demand deep pages; no extra requests on receiver boot.
  var button=document.createElement('button');button.type='button';button.className='tv-filter-pill';button.textContent=tvEpgCopy('Descubrir más','Descobrir més','Discover more');var next=2;var added=pool.slice();
  button.onclick=function(){if(next>5)return;button.disabled=true;var tab=activeHubTab;xhrJson('GET','/api/catalog/'+(kind==='tv'?'series':'movies')+'?provider=all&category=trending&sort=trending&page='+next+'&lang='+encodeURIComponent(activeTvLang),null,function(err,data){button.disabled=false;if(tab!==activeHubTab||!parent.contains(button))return;var a=data&&(data.items||data.movies||data.series);if(err||!Array.isArray(a)||!a.length){button.textContent=tvEpgCopy('No hay más resultados','No hi ha més resultats','No more results');return;}var old={};added.forEach(function(i){old[tvCineKey(i,kind)]=true;});var fresh=tvCinePool(a,kind).filter(function(i){return !old[tvCineKey(i,kind)];});added=added.concat(fresh);next++;if(fresh.length)appendSection(parent,tvEpgCopy('Más descubrimientos','Més descobriments','More discoveries')+' '+(next-2),'',fresh,'media',true);if(next>5)button.disabled=true;if(typeof invalidateTvFocusCache==='function')invalidateTvFocusCache();});};parent.appendChild(button);
@@ -1205,19 +1227,19 @@ function renderHubContent(focusFirstResult) {
     appendSection(hubDynamicContent, tvT('seasonsAllTitle'), tvT('seasonsAllSub'), catalogData.newSeasons, 'media', true);
   } else if (activeHubTab === 'movies') {
     appendTvCinemaTabs(hubDynamicContent);
-    var mList=tvCinePool((catalogData.movies||[]).concat(catalogData.cinemaReleases||[]),'movie');
+    var mList=tvCinePool((catalogData.movies||[]),'movie');
     var mFeat=tvCineSort(mList,'movie')[0];
     var mHero=buildHeroCard(mFeat,false);
     if(mHero)hubDynamicContent.appendChild(mHero);
-    if(mList.length)tvCineShelves(hubDynamicContent,mList,'movie',mFeat);
+    if(mList.length){if(/(?:[?&])legacyCine(?:[=&]|$)/.test(location.search))appendSection(hubDynamicContent,tvT('moviesCatalogTitle'),'',mList,'media',true);else tvCineShelves(hubDynamicContent,mList,'movie',mFeat);}
     else appendTvCatalogState(hubDynamicContent);
   } else if (activeHubTab === 'series') {
     appendTvCinemaTabs(hubDynamicContent);
-    var sList=tvCinePool((catalogData.series||[]).concat(catalogData.newSeasons||[]),'tv');
+    var sList=tvCinePool((catalogData.series||[]),'tv');
     var sFeat=tvCineSort(sList,'tv')[0];
     var sHero=buildHeroCard(sFeat,false);
     if(sHero)hubDynamicContent.appendChild(sHero);
-    if(sList.length)tvCineShelves(hubDynamicContent,sList,'tv',sFeat);
+    if(sList.length){if(/(?:[?&])legacyCine(?:[=&]|$)/.test(location.search))appendSection(hubDynamicContent,tvT('seriesCatalogTitle'),'',sList,'media',true);else tvCineShelves(hubDynamicContent,sList,'tv',sFeat);}
     else appendTvCatalogState(hubDynamicContent);
   } else if (activeHubTab === 'anime') {
     appendTvCinemaTabs(hubDynamicContent);

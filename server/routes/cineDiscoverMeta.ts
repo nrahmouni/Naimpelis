@@ -1,11 +1,12 @@
 import type { Express } from 'express';
 import {fetchTmdbJson,resolveTmdbLanguageTag} from '../services/tmdbService.ts';
+import {createSlidingWindowRateLimiter} from '../middleware/errorHandler.ts';
 import {LruTtlCache} from '../utils/lruCache.ts';
 type Meta={genres:string[];people:string[];directors:string[];keywords:string[];collection:string;countries:string[];runtime?:number;status?:string;seasons?:number};
 const cache=new LruTtlCache<string,Meta>(1000,24*60*60*1000);
 const names=(v:unknown):string[]=>Array.isArray(v)?v.map(x=>typeof x==='string'?x:String(x?.name||'')).filter(Boolean).slice(0,25):[];
 export function registerCineDiscoverMeta(app:Express){
- app.get('/api/catalog/cine-discover-meta',async(req,res)=>{
+ app.get('/api/catalog/cine-discover-meta',createSlidingWindowRateLimiter({maxRequests:8,windowMs:60_000,keyPrefix:'cine-discover-meta'}),async(req,res)=>{
   const kind=req.query.kind==='tv'?'tv':'movie',lang=resolveTmdbLanguageTag(String(req.query.lang||'es'));
   const ids=[...new Set(String(req.query.ids||'').split(',').filter(x=>/^\d{1,9}$/.test(x)&&Number(x)>0))].slice(0,12);
   const items:Record<string,Meta>={};

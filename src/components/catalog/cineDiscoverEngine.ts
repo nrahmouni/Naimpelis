@@ -40,9 +40,93 @@ export const themes:Record<string,string[]> = {
  'Historias de música':['music','musica','musical','band'],
  'Carreras y motor':['racing','automovilismo','car race','carreras'],
  'Fantasía oscura':['dark fantasy','fantasia oscura','witch','bruja'],
+ "Robos de arte":["art theft","robo de arte"],
+ "Crímenes sin resolver":["cold case","unsolved murder","crimen sin resolver"],
+ "Policías y compañeros":["buddy cop","pareja de policias"],
+ "Periodismo de investigación":["investigative journalism","periodista","journalist"],
+ "Juicios y justicia":["legal drama","courtroom","tribunal"],
+ "Cárceles y fugas":["prison","carcel","prison escape"],
+ "Venganza":["revenge","venganza"],
+ "Asesinos a sueldo":["hitman","sicario","assassin"],
+ "Agentes secretos":["secret agent","agente secreto"],
+ "Rescates imposibles":["rescue mission","mision de rescate"],
+ "Secuestros":["kidnapping","secuestro"],
+ "Cibercrimen":["cybercrime","cibercrimen","hacker"],
+ "Carreras contra el reloj":["race against time","contra el reloj"],
+ "Desapariciones":["missing person","desaparicion"],
+ "Suspense doméstico":["domestic thriller","thriller domestico"],
+ "Fantasmas":["ghost","fantasma"],
+ "Casas encantadas":["haunted house","casa encantada"],
+ "Zombis":["zombie","zombi"],
+ "Monstruos gigantes":["kaiju","giant monster","monstruo gigante"],
+ "Vampiros":["vampire","vampiro"],
+ "Brujería":["witchcraft","brujeria"],
+ "Terror espacial":["space horror","terror espacial"],
+ "Maldiciones":["curse","maldicion"],
+ "Realidades paralelas":["parallel universe","universo paralelo","multiverse"],
+ "Clones":["clone","clon"],
+ "Viajes espaciales":["space travel","viaje espacial"],
+ "Colonias espaciales":["space colony","colonia espacial"],
+ "Primer contacto":["first contact","primer contacto"],
+ "Ciudades futuristas":["cyberpunk","futuristic city","ciudad futurista"],
+ "Máquinas conscientes":["sentient robot","android","androide"],
+ "Distopías políticas":["totalitarian","totalitarismo","dystopian"],
+ "Mundos virtuales":["virtual reality","realidad virtual"],
+ "Exploración oceánica":["deep sea","ocean exploration","fondo marino"],
+ "Expediciones polares":["arctic expedition","antartida","polar expedition"],
+ "Montañismo":["mountaineering","mountaineer","alpinismo","everest"],
+ "Aventuras en la selva":["jungle","selva"],
+ "Piratas":["pirate","pirata"],
+ "Civilizaciones antiguas":["ancient civilization","civilizacion antigua","ancient egypt"],
+ "Roma antigua":["ancient rome","roma antigua","roman empire"],
+ "Samuráis":["samurai","samurai"],
+ "Antiguo Egipto":["ancient egypt","antiguo egipto"],
+ "Oeste americano":["western","wild west","viejo oeste"],
+ "Guerra fría":["cold war","guerra fria"],
+ "Primera Guerra Mundial":["world war i","primera guerra mundial"],
+ "Historias de soldados":["soldier","soldado","military"],
+ "Revoluciones":["revolution","revolucion"],
+ "Historia de reyes":["royal family","monarquia","king","queen"],
+ "Relaciones familiares":["family drama","drama familiar","parent child"],
+ "Padres e hijos":["father son","mother daughter","padre e hijo","madre e hija"],
+ "Adolescencia":["coming of age","adolescencia","teenager"],
+ "Amor a distancia":["long distance relationship","amor a distancia"],
+ "Bodas y compromisos":["wedding","boda","engagement"],
+ "Amores de verano":["summer romance","amor de verano"],
+ "Comedias románticas":["romantic comedy","comedia romantica"],
+ "Comedias de oficina":["workplace comedy","comedia de oficina"],
+ "Viajes entre amigos":["road trip","viaje por carretera"],
+ "Humor negro":["dark comedy","black comedy","humor negro"],
+ "Intercambio de identidades":["body swap","identity swap","intercambio de cuerpos"],
+ "Historias de mascotas":["pet","mascota","dog","perro"],
+ "Aventuras animadas":["animation","animacion"],
+ "Cuentos de hadas":["fairy tale","cuento de hadas"],
+ "Escuelas de magia":["magic school","escuela de magia"],
+ "Dragones":["dragon"],
+ "Superhéroes":["superhero","superheroe"],
+ "Mitos y leyendas":["mythology","mitologia","legend"],
+ "Fútbol":["football","soccer","futbol"],
+ "Baloncesto":["basketball","baloncesto"],
+ "Boxeo":["boxing","boxeo"],
+ "Automovilismo":["motor racing","automovilismo","formula one"],
+ "Juegos olímpicos":["olympic","olimpico"],
+ "Competición y rivalidad":["rivalry","rivalidad","competition"],
+ "Médicos y hospitales":["hospital","doctor","medico"],
+ "Emprendimiento y empresas":["startup","entrepreneur","emprendedor"],
+ "Historias de artistas":["painter","artist","pintor","artista"],
+ "Bandas y conciertos":["concert","concierto","rock band"],
+ "Baile":["dance","danza","bailarin"],
+ "Aventuras escolares":["school","escuela","colegio"],
+ "Viajes por el mundo":["travel","viaje","journey"],
+ "Naturaleza salvaje":["wildlife","vida salvaje"],
+ "Océanos":["ocean","oceano"],
+ "Ciencia y descubrimientos":["scientist","scientific discovery","cientifico"],
+ "Espacio real":["astronaut","astronauta","space mission"],
+ "Cocineros y chefs":["chef","cocinero"],
+ "Diseño y arquitectura":["architecture","arquitectura","design"],
 };
 export function tags(i:CatalogMovie,m?:Meta){return [...(i.genres||[]),...(m?.genres||[]),...(m?.keywords||[]),...(m?.people||[]),...(m?.directors||[]),m?.collection||'',...(m?.countries||[])].map(norm).filter(Boolean);}
-export function matchesTheme(i:CatalogMovie,m:Meta|undefined,label:string){const corpus=norm([i.title,i.overview,...tags(i,m)].join(' '));return (themes[label]||[label]).some(x=>corpus.includes(norm(x)));}
+export function matchesTheme(i:CatalogMovie,m:Meta|undefined,label:string){const corpus=norm([i.title,i.overview,...tags(i,m)].join(' '));return (themes[label]||[label]).some(x=>{const t=norm(x);return t.includes(' ')?corpus.includes(t):corpus.split(/[^a-z0-9]+/).includes(t);});}
 export function rank(items:CatalogMovie[],kind:CineKind,taste:Taste,history:WatchHistoryItem[],saved:CatalogMovie[],meta:Record<string,Meta>,seed:string){
  const liked=new Map<string,number>(),watched=new Set<string>(),byKey=new Map(items.map(i=>[keyOf(i,kind),i]));
  function add(i:CatalogMovie,w:number){for(const t of tags(i,meta[keyOf(i,kind)]))liked.set(t,(liked.get(t)||0)+w);}
@@ -62,7 +146,7 @@ export function buildRows(items:CatalogMovie[],kind:CineKind,meta:Record<string,
  take('gems','Joyas por descubrir',items.filter(i=>Number(i.rating)>=7.5));
  take('decade','Viaja al pasado',items.filter(i=>Number(i.year)<2010&&Number(i.year)>1900));
  take('discovery','Algo diferente',items.slice().sort((a,b)=>hash(seed+keyOf(a,kind))-hash(seed+keyOf(b,kind))));
- return rows.slice(0,4);
+ return rows.slice(0,3);
 }
 export function facets(items:CatalogMovie[],kind:CineKind,meta:Record<string,Meta>,group:string){
  const map=new Map<string,CatalogMovie[]>();for(const i of items){const m=meta[keyOf(i,kind)]||{};let labels:string[]=[];
@@ -73,6 +157,7 @@ export function facets(items:CatalogMovie[],kind:CineKind,meta:Record<string,Met
  if(group==='countries')labels=m.countries||[];
  if(group==='decades'&&Number(i.year)>1900)labels=[Math.floor(Number(i.year)/10)*10+'s'];
  if(group==='duration'&&m.runtime)labels=[m.runtime<=90?'Hasta 90 min':m.runtime<=120?'90–120 min':'Más de 2 horas'];
+ if(group==='mood'){for(const [label,terms] of Object.entries({'Quiero reírme':['comedia','comedy'],'Quiero pensar':['misterio','mystery','psychological','psicologico'],'Pura adrenalina':['accion','action','adventure','aventura'],'En familia':['family','familia','animation','animacion'],'Noche romántica':['romance','romantic'],'Quiero pasar miedo':['horror','terror']})){if(terms.some(t=>tags(i,m).some(g=>g.includes(t))))labels.push(label);}}
  if(group==='series'&&kind==='tv'){if(m.seasons===1)labels.push('Una temporada');if(m.status==='Ended'||m.status==='Canceled')labels.push('Historias terminadas');}
  for(const label of [...new Set(labels)]){const a=map.get(label)||[];a.push(i);map.set(label,a);}
  }return [...map.entries()].sort((a,b)=>b[1].length-a[1].length||a[0].localeCompare(b[0]));
