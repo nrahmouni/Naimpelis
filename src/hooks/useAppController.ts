@@ -1172,7 +1172,7 @@ export function useAppController() {
     isCinemaMode, setCinemaModePersist, showGuestPopup, catalogScrollRef, mainScrollRef, roomState,
     visualViewportHeight, isMobileKeyboardOpen, activeSportsMatch, activeMatchDetails,
     loadingActiveMatchDetails, showLiveMatchDock, setShowLiveMatchDock, refreshActiveMatchDetails,
-    isHostUser, currentUser, canChangeMedia, canControlRoom, voiceChat, liveMatchesCount,
+    isHostUser, currentUser, canChangeMedia, canControlRoom, voiceChat, liveMatchesCount, liveScores,
     homeFootballMatches, activePortalTransition, portalOriginRect, portalLandingActive, preloadWorld,
     enterWorld, goBackWorld, goHome, showHostLockNotice, isCurrentRoomPermanent, currentHostPin, roomHasPin,
     socialActions, isOnMobileSocialTab, effectiveVideoState, isPlayerActive, isDockedMini, miniDrag,
