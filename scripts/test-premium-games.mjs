@@ -127,6 +127,9 @@ try{
   console.log('PASS Velocity Rush: receiver focus, keyup-only Back and Tizen hardware Back');
   const classic=await launch('snakeclassic');
   await classic.locator('body[data-game-ready=true]').waitFor({state:'attached'});
+  assert.equal(await classic.locator('[data-skin]').count(),6);
+  await key(22);await key(22,false);
+  await classic.locator('[data-skin="1"][aria-pressed="true"], [data-skin="0"][aria-pressed="true"], [data-skin="2"][aria-pressed="true"]').first().waitFor({state:'visible'});
   await key(23);await key(23,false);
   await classic.locator('#start-overlay').waitFor({state:'hidden'});
   await key(19);await key(19,false);await key(21);await key(21,false);
