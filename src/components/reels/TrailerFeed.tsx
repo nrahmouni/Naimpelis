@@ -29,7 +29,8 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
   const [muted,setMuted] = useState(true);
   const [notice,setNotice] = useState('');
   const [visible,setVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
-  const [playing,setPlaying] = useState(false);
+  const [playingId,setPlayingId] = useState<string|null>(null);
+  const [embedFailed,setEmbedFailed] = useState(false);
   const [blocked,setBlocked] = useState(false);
   const [retry,setRetry] = useState(0);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -39,7 +40,7 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
   const releaseSlot = useRef<(()=>void)|null>(null);
   const touch = useRef<number|null>(null);
   const wheelAt = useRef(0);
-  const tasteRef = useRef(taste); tasteRef.current = taste;
+  const tasteRef = useRef(taste);
   const slot = 'riffan-trailer-feed';
   const candidates = useMemo(() => {
     const seen = new Set<string>();
@@ -121,12 +122,12 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
     })();
   },[candidates,feed.length,index,loading,done,lang,refresh,suspended,visible]);
   useEffect(()=>{
-    setPlaying(false);setBlocked(false);setMuted(true);
+    setPlayingId(null);setBlocked(false);setMuted(true);setEmbedFailed(false);
     if(!current || suspended || !visible)return;
     const active=getActiveHardwareDecoderSlot();
     if(active && active!==slot){setBlocked(true);return;}
-    const release=acquireSingleHardwareDecoder(slot,()=>{releaseIframeElement(frame.current);setPlaying(false);});
-    releaseSlot.current=release;setPlaying(true);
+    const release=acquireSingleHardwareDecoder(slot,()=>{releaseIframeElement(frame.current);setPlayingId(null);});
+    releaseSlot.current=release;setPlayingId(idOf(current.movie));
     return () => {release();if(releaseSlot.current===release)releaseSlot.current=null;};
   },[current,suspended,visible,retry]);
   const next=(delta:number)=>setIndex(i=>Math.max(0,Math.min(feed.length-1,i+delta)));
@@ -140,7 +141,27 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
     setNotice(positive?(liked?t('Me gusta retirado','M’agrada retirat','Like removed'):t('Me gusta guardado','M’agrada desat','Liked')):t('Verás menos de este estilo','Veuràs menys d’aquest estil','Less like this'));
     if(!positive)next(1);
   };
-  const handoff=(action:(m:CatalogMovie)=>void)=>{if(!current)return;releaseSlot.current?.();releaseSlot.current=null;releaseIframeElement(frame.current);setPlaying(false);action(current.movie);};
+  const handoff=(action:(m:CatalogMovie)=>void)=>{if(!current)return;releaseSlot.current?.();releaseSlot.current=null;releaseIframeElement(frame.current);setPlayingId(null);action(current.movie);};
+  useEffect(()=>{
+    const receive=(event:MessageEvent)=>{
+      if(event.origin!=='https://www.youtube-nocookie.com'||event.source!==frame.current?.contentWindow)return;
+      try {
+        const data=typeof event.data==='string'?JSON.parse(event.data):event.data;
+        if(data?.event==='onError'){setEmbedFailed(true);releaseSlot.current?.();releaseSlot.current=null;}
+        const state=data?.event==='onStateChange'?data.info:data?.info?.playerState;
+        if(state===0&&tasteRef.current.autoAdvance)setIndex(i=>Math.min(feed.length-1,i+1));
+        if(typeof data?.info?.muted==='boolean')setMuted(data.info.muted);
+      } catch {}
+    };
+    window.addEventListener('message',receive);
+    return ()=>window.removeEventListener('message',receive);
+  },[feed.length]);
+  const connectFrame=()=>{
+    const target=frame.current?.contentWindow;
+    if(!target)return;
+    target.postMessage(JSON.stringify({event:'listening',id:slot}), 'https://www.youtube-nocookie.com');
+    for(const name of ['onStateChange','onError'])target.postMessage(JSON.stringify({event:'command',func:'addEventListener',args:[name]}), 'https://www.youtube-nocookie.com');
+  };
   const sendMute=()=>{const value=!muted;setMuted(value);frame.current?.contentWindow?.postMessage(JSON.stringify({event:'command',func:value?'mute':'unMute',args:[]}), 'https://www.youtube-nocookie.com');};
   const src=current?'https://www.youtube-nocookie.com/embed/'+encodeURIComponent(current.key)+'?autoplay=1&mute=1&playsinline=1&controls=1&rel=0&enablejsapi=1&origin='+encodeURIComponent(typeof window==='undefined'?'':window.location.origin):'';
   return <section className="rtv-trailer-feed" aria-label={t('Tráilers','Tràilers','Trailers')} onKeyDown={e=>{if(e.key==='ArrowDown'||e.key==='ArrowUp'){if((e.target as HTMLElement).tagName==='IFRAME')return;e.preventDefault();e.stopPropagation();next(e.key==='ArrowDown'?1:-1);}}}>
@@ -150,9 +171,9 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
       <article className="rtv-trailer-stage" tabIndex={0} aria-label={current.movie.title} onTouchStart={e=>{touch.current=e.touches[0]?.clientY??null;}} onTouchEnd={e=>{const y=e.changedTouches[0]?.clientY;if(touch.current!==null&&y!==undefined&&Math.abs(y-touch.current)>55)next(y<touch.current?1:-1);touch.current=null;}} onWheel={e=>{if(Math.abs(e.deltaY)>20&&Date.now()-wheelAt.current>500){wheelAt.current=Date.now();next(e.deltaY>0?1:-1);}}}>
         {(current.movie.backdrop||current.movie.poster)&&<img className="rtv-trailer-art" src={current.movie.backdrop||current.movie.poster} alt="" />}
         <div className="rtv-trailer-shade"/>
-        <div className="rtv-trailer-counter">{index+1} / {feed.length}{loading?' +':''}</div>
+        <div className="rtv-trailer-counter">{index+1} / {feed.length}{loading||catalogLoading?' +':''}</div>
         <div className="rtv-trailer-video">
-          {playing&&!suspended&&visible?<iframe key={current.key+':'+retry} ref={frame} src={src} title={t('Tráiler de ','Tràiler de ','Trailer of ')+current.movie.title} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>:<button type="button" onClick={()=>setRetry(r=>r+1)}><Play size={24}/>{blocked?t('Otro vídeo está en reproducción','Un altre vídeo es reprodueix','Another video is playing'):t('Ver tráiler','Veure tràiler','Watch trailer')}</button>}
+          {playingId===idOf(current.movie)&&!suspended&&visible?<iframe key={current.key+':'+retry} ref={frame} onLoad={connectFrame} onError={()=>{setEmbedFailed(true);releaseSlot.current?.();releaseSlot.current=null;}} src={src} title={t('Tráiler de ','Tràiler de ','Trailer of ')+current.movie.title} allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>:<div className="rtv-trailer-recovery"><button type="button" onClick={()=>setRetry(r=>r+1)}><Play size={24}/>{embedFailed?t('Reintentar tráiler','Reintentar tràiler','Retry trailer'):blocked?t('Otro vídeo está en reproducción','Un altre vídeo es reprodueix','Another video is playing'):t('Ver tráiler','Veure tràiler','Watch trailer')}</button>{embedFailed&&<a href={'https://www.youtube.com/watch?v='+encodeURIComponent(current.key)} target="_blank" rel="noopener noreferrer">{t('Abrir avance en YouTube','Obrir tràiler a YouTube','Open trailer on YouTube')}</a>}</div>}
         </div>
         <div className="rtv-trailer-copy"><p className="rtv-trailer-kicker">{t('TRÁILER OFICIAL','TRÀILER OFICIAL','OFFICIAL TRAILER')}</p><h2>{current.movie.title}</h2><p className="rtv-trailer-meta">{[current.movie.rating?'★ '+current.movie.rating:null,current.movie.year,...(current.movie.genres||[]).slice(0,2)].filter(Boolean).join(' · ')}</p><p className="rtv-trailer-synopsis">{current.movie.overview}</p>
           <div className="rtv-trailer-cta"><button type="button" onClick={()=>handoff(getTheatricalReleaseState(current.movie,lang)?.isTheatricalOnly?onDetails:onPlay)}><Play size={19} fill="currentColor"/>{getTheatricalReleaseState(current.movie,lang)?.isTheatricalOnly?t('Ver ficha','Veure fitxa','View details'):t('Ver película','Veure pel·lícula','Watch movie')}</button><button type="button" onClick={()=>handoff(onDetails)} aria-label={t('Detalles','Detalls','Details')}><Info size={20}/></button></div>
@@ -161,7 +182,7 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
           <button type="button" aria-pressed={liked} onClick={()=>vote(true)}><Heart size={25} fill={liked?'currentColor':'none'}/><span>{t('Me gusta','M’agrada','Like')}</span></button>
           <button type="button" aria-pressed={disliked} onClick={()=>vote(false)}><ThumbsDown size={23}/><span>{t('No me gusta','No m’agrada','Dislike')}</span></button>
           <button type="button" aria-pressed={saved} onClick={()=>onSave(current.movie)}>{saved?<Check size={25}/>:<Plus size={25}/>}<span>{t('Mi lista','La meva llista','My list')}</span></button>
-          <button type="button" onClick={sendMute} aria-label={muted?t('Activar sonido','Activar so','Unmute'):t('Silenciar','Silenciar','Mute')}>{muted?<VolumeX size={23}/>:<Volume2 size={23}/>}</button>
+          <button type="button" onClick={sendMute} disabled={playingId!==idOf(current.movie)} aria-label={muted?t('Activar sonido','Activar so','Unmute'):t('Silenciar','Silenciar','Mute')}>{muted?<VolumeX size={23}/>:<Volume2 size={23}/>}</button>
         </div>
         {notice&&<div className="rtv-trailer-toast" role="status">{notice}</div>}
       </article>
