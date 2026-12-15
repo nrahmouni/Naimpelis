@@ -66,7 +66,7 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
     setArmed(false);deadRef.current=true;setDead(true);clearRoutine();
     speak({text:t('¡Ay! ¡Me has derrotado, desgraciado! Volveré…','Ai! M’has derrotat! Tornaré…','Ow! You got me! I will be back…')});
     triggerHaptic('light');window.clearTimeout(timers.current.respawn);
-    timers.current.respawn=window.setTimeout(()=>{deadRef.current=false;setDead(false);speak({text:t('¡Sorpresa! Tengo más vidas que tentáculos.','Sorpresa! Tinc més vides que tentacles.','Surprise! More lives than tentacles.')});},7000);
+    timers.current.respawn=window.setTimeout(()=>{deadRef.current=false;setDead(false);speak({text:t('¡Sorpresa! No te libras de mí tan fácil.','Sorpresa! No et deslliures de mi tan fàcilment.','Surprise! You cannot get rid of me that easily.')});},7000);
   };
   const startDuel=()=>{setChatOpen(false);clearRoutine();stopVoice();setArmed(false);setDuel(true);};
 
@@ -161,17 +161,21 @@ export function RiffiCompanion({lang,movies,matches,world,onGame,onMovie,onSport
           onPointerMove={e=>{const d=drag.current;if(!d||d.id!==e.pointerId)return;const dx=e.clientX-d.x,dy=e.clientY-d.y;if(Math.abs(dx)+Math.abs(dy)>7){d.moved=true;dragged.current=true;setPos(clamp({x:d.origin.x+dx,y:d.origin.y+dy}));}}}
           onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}}
           onClick={()=>{if(dragged.current){dragged.current=false;return;}if(armed){strike();return;}if(dead)return;if(chatOpen){setChatOpen(false);stopVoice();return;}setMenu(v=>!v);setBubble(null);}}>
-          <span className="riffi-octopus-fallback" style={{visibility:avatarReady?'hidden':'visible'}} aria-hidden="true">
-            <svg viewBox="0 0 142 130" width="100%" height="100%">
-              <defs><radialGradient id="riffi-skin" cx=".35" cy=".2" r=".8"><stop stopColor="#604773"/><stop offset="1" stopColor="#17111f"/></radialGradient><linearGradient id="riffi-cloth" x2=".8" y2="1"><stop stopColor="#f3ede1"/><stop offset="1" stopColor="#b5a99b"/></linearGradient></defs>
-              {Array.from({length:8},(_,i)=>{const a=(i-3.5)*.43;const x=60+Math.sin(a)*48;return <path key={i} d={'M '+(60+Math.sin(a)*22)+' 77 Q '+x+' 107 '+(x+Math.sin(a)*7)+' '+(108-i%2*8)} fill="none" stroke="#573866" strokeWidth="12" strokeLinecap="round"/>;})}
-              <ellipse cx="60" cy="61" rx="38" ry="38" fill="url(#riffi-skin)"/>
-              <ellipse cx="60" cy="27" rx="40" ry="19" fill="url(#riffi-cloth)"/>
-              <path d="M22 30 Q59 9 98 31 M25 22 Q61 3 94 22 M24 36 Q60 22 96 37" fill="none" stroke="#c0b5a6" strokeWidth="4" strokeLinecap="round"/>
-              <path d="M91 33 Q100 49 95 59" fill="none" stroke="#d7ccbc" strokeWidth="8" strokeLinecap="round"/>
-              {[44,76].map((x,i)=><g key={x}><ellipse cx={x} cy="60" rx="13" ry="8" fill="#ddd8e4"/><ellipse cx={x} cy="61" rx="7" ry="9" fill="#b28aff"/><ellipse cx={x} cy="62" rx="4" ry="6" fill="#17101d"/><circle cx={x-2} cy="57" r="2" fill="#fff"/><path d={i===0?'M30 48 L56 57':'M64 57 L90 48'} stroke="#35223e" strokeWidth="10" strokeLinecap="round"/></g>)}
-              <path d="M49 83 Q60 76 72 83" fill="none" stroke="#180d20" strokeWidth="4" strokeLinecap="round"/>
-              <g transform="translate(95 93) rotate(-8)"><path d="M0 -10 L0 22" stroke="#b3a7bc" strokeWidth="2"/><rect width="43" height="29" fill="#bd1e2d" rx=".8"/><path d="M21.5 1 L40 14.5 L21.5 28 L3 14.5 Z" fill="#fff9ec"/><circle cx="18" cy="14.5" r="6.3" fill="#17784b"/><circle cx="20" cy="13" r="5.3" fill="#fff9ec"/><path d="M27 10 L28.3 12.4 L31 12.4 L29.7 14.5 L31 16.8 L28.3 16.8 L27 19 L25.7 16.8 L23 16.8 L24.3 14.5 L23 12.4 L25.7 12.4 Z" fill="#17784b"/></g>
+          <span className="riffi-rat-fallback" style={{visibility:avatarReady?'hidden':'visible'}} aria-hidden="true">
+            <svg viewBox="0 0 120 130" width="100%" height="100%">
+              <defs><radialGradient id="riffi-rat-fur"><stop stopColor="#837883"/><stop offset="1" stopColor="#37313f"/></radialGradient><linearGradient id="riffi-rat-wrap" x2=".8" y2="1"><stop stopColor="#f3ede1"/><stop offset="1" stopColor="#b5a99b"/></linearGradient></defs>
+              <path d="M47 98 Q14 113 12 86 Q10 75 20 73" fill="none" stroke="#996978" strokeWidth="5" strokeLinecap="round"/>
+              <ellipse cx="36" cy="31" rx="14" ry="17" fill="#403846"/><ellipse cx="84" cy="31" rx="14" ry="17" fill="#403846"/><ellipse cx="36" cy="31" rx="9" ry="12" fill="#986877"/><ellipse cx="84" cy="31" rx="9" ry="12" fill="#986877"/>
+              <path d="M41 70 L29 102 L43 109 L49 95 L49 116 L61 116 L64 96 L70 116 L84 116 L78 72 Z" fill="#211c2c" stroke="#665775" strokeWidth="2"/>
+              <path d="M78 77 L94 88 L100 82" fill="none" stroke="#332c3d" strokeWidth="11" strokeLinecap="round"/>
+              <path d="M98 85 L102 66" stroke="#3b2b28" strokeWidth="6" strokeLinecap="round"/><path d="M99 68 L104 39 L112 32 L113 48 L108 69 Z" fill="#b9c3d1" stroke="#f3f5ff" strokeWidth="1.2"/>
+              <ellipse cx="60" cy="49" rx="29" ry="32" fill="url(#riffi-rat-fur)"/>
+              <ellipse cx="60" cy="23" rx="30" ry="14" fill="url(#riffi-rat-wrap)"/><path d="M31 25 Q61 9 89 26 M35 31 Q60 17 85 32" fill="none" stroke="#bcaf9b" strokeWidth="4" strokeLinecap="round"/><path d="M86 29 L92 45" stroke="#d8cdbb" strokeWidth="7" strokeLinecap="round"/>
+              {[47,73].map((x,i)=><g key={x}><ellipse cx={x} cy="48" rx="10" ry="6" fill="#d8d0c6"/><ellipse cx={x} cy="48" rx="4" ry="5" fill="#d9a14d"/><ellipse cx={x} cy="48" rx="2" ry="4" fill="#211723"/><path d={i===0?'M37 41 L56 46':'M64 46 L83 41'} stroke="#312936" strokeWidth="6" strokeLinecap="round"/></g>)}
+              <ellipse cx="60" cy="62" rx="16" ry="12" fill="#938188"/><ellipse cx="60" cy="57" rx="7" ry="4" fill="#251c29"/><path d="M53 69 L67 69" stroke="#30222d" strokeWidth="3"/><path d="M57 69 V73 M63 69 V73" stroke="#e6d9bb" strokeWidth="4"/>
+              <path d="M48 61 L23 57 M48 65 L21 69 M72 61 L96 57 M72 65 L99 69" stroke="#b8abb0" strokeWidth="1" fill="none"/>
+              <path d="M48 77 Q60 91 73 77" stroke="#d4ae63" strokeWidth="3" fill="none"/><rect x="57" y="84" width="6" height="8" rx="1" fill="#d4ae63"/>
+              <g transform="translate(73 94) rotate(6)"><rect width="25" height="17" fill="#bd1e2d"/><path d="M12.5 1 L23 8.5 L12.5 16 L2 8.5 Z" fill="#fff9ec"/><circle cx="10" cy="8" r="4" fill="#17784b"/><circle cx="11.5" cy="7" r="3.3" fill="#fff9ec"/><path d="M16 5 L17 7 L19 7 L18 9 L19 11 L17 11 L16 13 L15 11 L13 11 L14 9 L13 7 L15 7 Z" fill="#17784b"/></g>
             </svg></span>
           <RiffiAvatar3D mood={dead?'dead':routine||'idle'} happy={happy} talking={speaking} onReady={setAvatarReady}/>
           <span className="riffi-avatar-name">RIFFI</span>
