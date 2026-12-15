@@ -80,7 +80,7 @@ export async function runSyntheticHealthProbe(): Promise<SyntheticCheckResult> {
   const sT0 = Date.now();
   let searchHits = 0;
   try {
-    const found = await searchMasterCatalog('Breaking Bad', { limit: 6 });
+    const found = await searchMasterCatalog('Breaking Bad', 6);
     searchHits = (found.movies?.length || 0) + (found.series?.length || 0);
   } catch {
     searchHits = 0;
