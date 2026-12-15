@@ -748,12 +748,12 @@ export function App() {
               />
             )}
 
-          {canPlayRiffi && !riffiOpen && !mobileSearchActive && !isMobileKeyboardOpen && !clipboxDrawerOpen && (
+          {canPlayRiffi && !riffiOpen && !mobileSearchActive && !clipboxDrawerOpen && (
             <SectionErrorBoundary sectionName="Riffi" lang={lang} fallback={null}>
               <React.Suspense fallback={null}>
                 <RiffiCompanion lang={lang} movies={quickPool.movies} matches={liveScores} world={activeWorld}
                   onGame={openRiffi} onSports={()=>enterWorld('futbol')}
-                  signedIn={Boolean(authUser)} onSignOut={socialActions.handleGoogleSignOut}
+                  signedIn={Boolean(authUser)} onSignOut={socialActions.handleGoogleSignOut} keyboardOpen={isMobileKeyboardOpen}
                   onMovie={movie=>{void playback.handlePlayMovie(movie);}}/>
               </React.Suspense>
             </SectionErrorBoundary>
