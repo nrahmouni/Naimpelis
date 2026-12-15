@@ -114,3 +114,42 @@
 .riffi-bed-face.riffina-face{background:radial-gradient(ellipse at 30% 20%,#ffd1e7,#d878ae);box-shadow:none;border-top-color:#ffe0e8;}
 .riffi-bed-face>i{background:#281b3c;box-shadow:0 0 0 2px #fff3e9;}
 @media(max-height:400px) and (orientation:landscape){.riffi-avatar,.riffi-companion{width:92px;height:100px}.riffi-3d-canvas,.riffi-octopus-fallback{width:92px;height:98px}}
+
+
+/* Hidden arcade item and giant octopus challenge. */
+.riffi-secret-sword{position:absolute;pointer-events:auto;left:2px;bottom:calc(99px + env(safe-area-inset-bottom,0px));width:42px;height:44px;display:grid;place-items:center;color:#bdc4d5;background:#0b0b136b;border:1px solid #ffffff0f;border-radius:0 12px 12px 0;opacity:.5;transform:translateX(-11px);transition:opacity .2s,transform .2s;}
+.riffi-secret-sword:hover,.riffi-secret-sword:focus-visible,.riffi-secret-sword.is-armed{opacity:1;transform:none;}
+.riffi-secret-sword.is-armed{color:#f5dc8e;background:#29233d;border-color:#e4c96b66;}
+.riffi-armed .riffi-avatar{cursor:crosshair;outline:1px dashed #e2c47a88;outline-offset:3px;border-radius:50%;}
+.riffi-defeated .riffi-avatar{animation:none;transform:rotate(-25deg) translateY(10px);opacity:.68;}
+.riffi-duel{position:fixed;inset:0;z-index:210;display:flex;flex-direction:column;align-items:center;padding:calc(12px + env(safe-area-inset-top,0px)) 18px calc(18px + env(safe-area-inset-bottom,0px));box-sizing:border-box;overflow:auto;background:radial-gradient(ellipse at 50% 40%,#502244 0%,#1d122a 42%,#060609 86%);color:#fff;isolation:isolate;}
+.riffi-duel-top,.riffi-duel-stats,.riffi-duel-panel{width:100%;max-width:640px;flex-shrink:0;}
+.riffi-duel-top{display:flex;align-items:center;justify-content:space-between;font-size:12px;font-weight:850;letter-spacing:.14em;color:#e3a9e3;}
+.riffi-duel-top button{width:44px;height:44px;display:grid;place-items:center;background:#ffffff0d;border-radius:50%;}
+.riffi-duel-stats{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:12px 0;}
+.riffi-duel-stats>div{min-width:0;}
+.riffi-duel-stats span{display:flex;align-items:center;gap:5px;font-weight:750;font-size:12px;font-variant-numeric:tabular-nums;}
+.riffi-duel-stats i{display:block;height:8px;margin-top:8px;border-radius:20px;overflow:hidden;background:#ffffff16;}
+.riffi-duel-stats b{height:100%;display:block;background:linear-gradient(90deg,#4cc4b6,#a0f1d4);border-radius:20px;transition:width .24s;}
+.riffi-duel-stats>div+div b{background:linear-gradient(90deg,#db528f,#ff965d);}
+.riffi-duel-stage{flex:1 1 0;min-height:180px;width:min(100%,520px);position:relative;display:grid;place-items:center;overflow:hidden;isolation:isolate;}
+.riffi-duel-stage:before{content:'';position:absolute;inset:15%;border-radius:50%;background:#c9528c25;filter:blur(38px);z-index:-1;}
+.riffi-duel-stage .riffi-3d-canvas{position:absolute;inset:0;width:100%;height:100%;}
+.riffi-boss-fallback{font-size:clamp(110px,35vw,230px);}
+.riffi-duel-stage.phase-warning{animation:riffi-boss-warning .8s ease-in-out infinite;}
+.riffi-duel-stage.phase-counter:after{content:'';position:absolute;inset:7%;border:2px solid #ffe6a777;border-radius:50%;pointer-events:none;}
+.riffi-duel-slash{position:absolute;left:12%;right:12%;top:48%;height:7px;transform:rotate(-37deg);border-radius:50%;background:#fff6ce;box-shadow:0 0 16px 7px #dca35b;animation:riffi-duel-slash .45s ease-out both;pointer-events:none;}
+.riffi-duel-panel{border:1px solid #e6a8df30;border-radius:20px;background:#100e1ce8;text-align:center;padding:18px;display:flex;flex-direction:column;align-items:center;gap:10px;}
+.riffi-duel-panel h2{font-size:clamp(19px,4vw,27px);line-height:1.15;font-weight:850;letter-spacing:-.03em;margin:0;}
+.riffi-duel-panel p,.riffi-duel-panel small{color:#d2c5dd;font-size:13px;line-height:1.45;margin:0;}
+.riffi-duel-primary,.riffi-duel-actions button{min-height:50px;border-radius:12px;display:flex;align-items:center;justify-content:center;gap:9px;font-size:14px;font-weight:750;padding:10px 16px;}
+.riffi-duel-primary{background:#f1ddff;color:#21132f;max-width:100%;}
+.riffi-duel-actions{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.riffi-duel-actions button{background:#45416a;border:1px solid #b1a7ec77;}
+.riffi-duel-actions button+button{background:#835326;border-color:#eac48477;}
+.riffi-duel-actions button:disabled,.riffi-duel-primary:disabled{opacity:.35;}
+.riffi-duel button:focus-visible,.riffi-secret-sword:focus-visible{outline:2px solid #fff;outline-offset:3px;}
+@keyframes riffi-boss-warning{50%{transform:scale(1.035);filter:drop-shadow(0 0 14px #df557b80)}}
+@keyframes riffi-duel-slash{from{opacity:1;scale:.25 1}to{opacity:0;scale:1.15 .2}}
+@media(max-height:500px) and (orientation:landscape){.riffi-duel{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto 1fr;gap:8px;}.riffi-duel-top,.riffi-duel-stats{grid-column:1/-1;margin:0;max-width:none;}.riffi-duel-stage{height:100%;min-height:100px;}.riffi-duel-panel{padding:10px;gap:5px;}}
+@media(prefers-reduced-motion:reduce){.riffi-duel-stage,.riffi-duel-slash,.riffi-secret-sword,.riffi-duel-stats b{animation:none!important;transition:none!important}}
