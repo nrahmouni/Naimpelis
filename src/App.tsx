@@ -183,6 +183,9 @@ export function App() {
         } else if (tab === 'futbol') {
           setShowWatchlistOnly(false);
           enterWorld('futbol');
+        } else if (tab === 'trailers') {
+          setShowWatchlistOnly(false);
+          enterWorld('trailers');
         } else if (tab === 'music') {
           setShowWatchlistOnly(false);
           enterWorld('music');
