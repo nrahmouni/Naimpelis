@@ -40,3 +40,5 @@
 @keyframes riffi-social-bob{to{transform:translateY(-7px) rotate(6deg)}}
 @keyframes riffi-cat-chase{0%{transform:translateX(-60px)}50%{transform:translateX(50px)}100%{transform:translateX(-60px)}}
 @media(prefers-reduced-motion:reduce){.riffi-life-scene,.riffi-life-scene *{animation:none!important;transition:none!important}}
+
+.riffi-chat form .riffi-chat-mic{background:#272131;color:#e3c9ff;flex:none}.riffi-chat form .riffi-chat-mic.is-listening{background:#6b324f;color:#fff}.riffi-mic-error{font-size:11px;color:#ffccae;padding:4px 12px}.riffi-duel-stage.rage-2:before{background:#c66c463d}.riffi-duel-stage.rage-3:before{background:#f4495777;filter:blur(24px)}
