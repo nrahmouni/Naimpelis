@@ -97,3 +97,20 @@
 @keyframes riffi-date-float{0%,100%{transform:translateY(0);opacity:.65}50%{transform:translateY(-6px);opacity:1}}
 @keyframes riffi-dance{0%,100%{transform:rotate(-13deg) translateY(-2px)}50%{transform:rotate(13deg) translateY(-10px)}}
 @media(prefers-reduced-motion:reduce){.riffi-routine-scene *,.riffi-routine-scene,.riffi-routine-dance .riffi-avatar,.riffi-fluid-stream,.riffi-splat{animation:none!important;transition:none!important}}
+
+
+/* Riffi's original octopus character. Transparent 3D canvas, never a full-screen overlay. */
+.riffi-companion{width:108px;height:120px;}
+.riffi-avatar{width:108px;height:120px;filter:drop-shadow(0 6px 7px #0007);}
+.riffi-3d-canvas,.riffi-octopus-fallback{position:absolute;inset:0;width:108px;height:116px;display:block;pointer-events:none;}
+.riffi-avatar-name{top:auto;bottom:0;font-size:9px;}
+.riffi-companion-panel.is-right{right:112px}.riffi-companion-panel.is-left{left:112px}
+.riffi-companion-panel{width:min(224px,calc(100vw - 130px));}
+.riffi-snack{left:69px;top:66px}.riffi-crumb{left:54px;top:64px}
+.riffi-pillow{left:11px;top:83px;width:86px}.riffi-zzz{top:0;right:4px;}
+.riffi-date-set{left:15px;top:17px;}
+.riffi-bathroom{inset:12px 12px 3px;}
+.riffi-bed-face{border-radius:48%;background:radial-gradient(ellipse at 30% 20%,#e0adf3,#9155b8);box-shadow:none;border-top:7px solid #e8dac0;}
+.riffi-bed-face.riffina-face{background:radial-gradient(ellipse at 30% 20%,#ffd1e7,#d878ae);box-shadow:none;border-top-color:#ffe0e8;}
+.riffi-bed-face>i{background:#281b3c;box-shadow:0 0 0 2px #fff3e9;}
+@media(max-height:400px) and (orientation:landscape){.riffi-avatar,.riffi-companion{width:92px;height:100px}.riffi-3d-canvas,.riffi-octopus-fallback{width:92px;height:98px}}
