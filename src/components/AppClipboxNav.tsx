@@ -1,6 +1,7 @@
 import {shouldHandleNavigation,tabHref} from '../utils/semanticNavigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Clapperboard,
   Grid2x2,
   HardDrive,
   Landmark,
@@ -41,6 +42,7 @@ export type ClipboxTabKey =
   | 'series'
   | 'futbol'
   | 'music'
+  | 'trailers'
   | 'juegos'
   | 'servidores'
   | 'mi_lista'
@@ -58,6 +60,7 @@ export function resolveActiveClipboxTab(params: {
     return 'futbol';
   }
   if (activeWorld === 'music') return 'music';
+  if (activeWorld === 'trailers') return 'trailers';
   if (activeWorld === 'juegos') return 'juegos';
   if (activeWorld === 'server') return 'servidores';
   if (activeWorld === 'mi_lista') return 'mi_lista';
@@ -702,6 +705,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   const isMoreSectionActive =
     moreOpen ||
     activeTab === 'music' ||
+    activeTab === 'trailers' ||
     activeTab === 'juegos' ||
     activeTab === 'mi_lista' ||
     activeTab === 'sala';
@@ -720,6 +724,12 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
       label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }),
       subtitle: pickLang(lang, { es: 'Canciones, listas y radios', ca: 'Cançons, llistes i ràdios', en: 'Songs, playlists & radio' }),
       Icon: RiffanMusicIcon,
+    },
+    {
+      id: 'trailers',
+      label: pickLang(lang, { es: 'Tráilers', ca: 'Tràilers', en: 'Trailers' }),
+      subtitle: pickLang(lang, { es: 'Desliza, descubre y mira películas', ca: 'Llisca, descobreix i mira pel·lícules', en: 'Swipe, discover and watch movies' }),
+      Icon: Clapperboard,
     },
     {
       id: 'juegos',
