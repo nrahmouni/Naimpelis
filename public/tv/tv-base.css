@@ -1,12 +1,12 @@
 :root {
-  --tv-bg-oled: #06060A;
-  --tv-bg-surface: #0F0F16;
-  --tv-bg-elevated: #171722;
-  --tv-brand-primary: #8B5CF6;
+  --tv-bg-oled: #000000;
+  --tv-bg-surface: #08080C;
+  --tv-bg-elevated: #121218;
+  --tv-brand-primary: #9146FF;
   --tv-brand-cyan: #38BDF8;
   --tv-brand-glow: #C4B5FD;
   --tv-text-primary: #FFFFFF;
-  --tv-text-secondary: #C8CCD8;
+  --tv-text-secondary: #B8BCCB;
   --tv-border-subtle: rgba(255, 255, 255, 0.08);
 }
 
@@ -19,8 +19,8 @@ html,
 body {
   width: 100%;
   height: 100%;
-  background-color: #06060A;
-  background-color: var(--tv-bg-oled, #06060A);
+  background-color: #000000;
+  background-color: var(--tv-bg-oled, #000000);
   color: #FFFFFF;
   color: var(--tv-text-primary, #FFFFFF);
   font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
@@ -1737,27 +1737,456 @@ html[data-tv-tier="lite"] .ambient-glow { display:none; }
 @media(max-width: 1100px) { .tv-home-dock .tv-destination { width: calc(50% - 14px); font-size: 17px; min-height: 68px; } }
 @media(max-width: 640px) { .tv-home-dock .tv-destination { width: calc(50% - 10px); margin: 5px; font-size: 15px; min-height: 58px; padding: 12px; } }
 
-/* Editorial ten-foot legibility & unified RiffanTV obsidian palette */
-.tv-main-stage { background: #000000; }
-.tv-side-rail, .tv-side-rail.expanded, .tv-side-rail:hover { background: #0B0B0E; border-color: rgba(255,255,255,0.08); }
-.tv-side-rail .rail-item { min-height: 48px; font-size: 17px; padding: 0 18px; }
-.stage-title { font-size: 30px; font-weight: 800; letter-spacing: -0.025em; }
-.stage-meta-line { font-size: 17px; color: #B0B3C0; }
-.tv-hero { border-radius: 18px; border: 1px solid rgba(255,255,255,0.1); background-color: #0B0B0E; min-height: 390px; }
-.tv-hero-meta { font-size: 16px; color: #C4B5FD; letter-spacing: 0.06em; }
-.tv-hero-title { font-size: 46px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.08; color: #FFFFFF; overflow-wrap: break-word; }
-.tv-hero-desc { font-size: 19px; color: #E4E4E7; line-height: 1.48; }
-.tv-section-title { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; color: #FFFFFF; }
-.tv-section-sub { font-size: 17px; color: #B0B3C0; }
-.tv-quick-btn, .tv-filter-pill, .tv-btn { border-radius: 12px; box-shadow: none; font-size: 17px; }
-.tv-btn-primary { background: #FFFFFF; color: #0B0B0E; border-color: #FFFFFF; font-size: 18px; }
-.tv-card { border-radius: 12px; border-color: rgba(255,255,255,0.09); background-color: #141418; }
-.tv-epg-row { border-radius: 10px; }
-.tv-epg-row .tv-epg-dial { font-size: 17px; }
-.tv-epg-now-title, .tv-epg-now { font-weight: 600; font-size: 17px; }
-.tv-epg-progress { height: 4px; }
-.tv-epg-progress-fill { background: #FFFFFF; }
-.tv-epg-row:focus-within { outline: 3px solid #FFFFFF; outline-offset: 2px; }
-.tv-card:focus, .tv-epg-row:focus, .tv-filter-pill:focus, .tv-quick-btn:focus, .tv-btn:focus, .rail-item:focus { outline: 3px solid #FFFFFF !important; outline-offset: 3px; box-shadow: none !important; }
-@media(max-width: 1000px) { .tv-hero-desc { font-size: 17px; } .tv-hero-title { font-size: 36px; } }
+/* =================================================================== */
+/* NETFLIX / HBO MAX PURE OLED #000000 LIVING-ROOM OVERHAUL (ES5 CSS)  */
+/* =================================================================== */
+#tv-hub-screen {
+  background: #000000 !important;
+}
+.ambient-glow {
+  height: 180px;
+  background: radial-gradient(ellipse at 50% 0%, rgba(145, 70, 255, 0.08) 0%, rgba(0, 0, 0, 0) 70%);
+}
+
+/* Single-Row Netflix / Max Top Navigation Bar (replaces double header) */
+.tv-side-rail,
+.tv-side-rail.expanded,
+.tv-side-rail:hover {
+  height: 76px;
+  padding: 0 40px;
+  background: #000000 !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07) !important;
+}
+.rail-brand {
+  margin-right: 28px;
+}
+.brand-logo-box {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #0E0E14;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.brand-title {
+  font-size: 21px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+.brand-title .accent {
+  color: #9146FF;
+}
+.rail-nav-list {
+  -webkit-justify-content: flex-start;
+  justify-content: flex-start;
+  padding: 0;
+}
+.tv-side-rail .rail-item {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 18px;
+  margin: 0 6px 0 0;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #A1A1AA;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.tv-side-rail .rail-item .rail-icon {
+  width: 18px;
+  height: 18px;
+  opacity: 0.85;
+}
+.tv-side-rail .rail-item .rail-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.tv-side-rail .rail-item.active {
+  background: #FFFFFF !important;
+  color: #000000 !important;
+  border-color: #FFFFFF !important;
+  font-weight: 800;
+}
+.tv-side-rail .rail-item.active .rail-icon {
+  opacity: 1;
+}
+.tv-side-rail .rail-item.active::after {
+  display: none !important;
+}
+.tv-side-rail .rail-item:hover,
+.tv-side-rail .rail-item:focus {
+  background: #FFFFFF !important;
+  color: #000000 !important;
+  border-color: #FFFFFF !important;
+}
+
+/* Isolated Right Utility Cluster (Pairing · Voice · Lang · FS | Search · Clock) */
+.rail-footer {
+  margin-left: 20px;
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+}
+.rail-pair-pill {
+  height: 42px;
+  padding: 0 14px;
+  margin: 0 8px 0 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #0B0B10;
+  color: #D4D4D8;
+  font-size: 14px;
+  font-weight: 700;
+  display: -webkit-inline-flex;
+  display: inline-flex;
+  -webkit-align-items: center;
+  align-items: center;
+  cursor: pointer;
+}
+.rail-pair-pill .rail-icon {
+  width: 16px;
+  height: 16px;
+  margin-right: 7px;
+  color: #A78BFA;
+}
+.rail-pair-pill .rail-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.rail-pair-pill .pair-prefix-label {
+  margin-right: 4px;
+}
+.rail-pair-pill strong {
+  color: #FFFFFF;
+  font-size: 15px;
+  letter-spacing: 0.06em;
+}
+.rail-pair-pill:focus,
+.rail-pair-pill:hover {
+  background: #FFFFFF;
+  color: #000000;
+  border-color: #FFFFFF;
+}
+.rail-pair-pill:focus .rail-icon,
+.rail-pair-pill:hover .rail-icon,
+.rail-pair-pill:focus strong,
+.rail-pair-pill:hover strong {
+  color: #000000;
+}
+.tv-side-rail .rail-util-btn {
+  width: 42px;
+  height: 42px;
+  min-height: 42px;
+  padding: 0;
+  margin: 0 0 0 6px;
+  border-radius: 999px;
+  background: #0B0B10;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: #D4D4D8;
+}
+.rail-util-divider {
+  width: 1px;
+  height: 24px;
+  background: rgba(255, 255, 255, 0.14);
+  margin: 0 10px 0 14px;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+.tv-side-rail .rail-search-isolated {
+  margin-left: 0;
+  background: #14141D;
+  border-color: rgba(167, 139, 250, 0.34);
+  color: #FFFFFF;
+}
+.tv-side-rail .rail-search-isolated.active {
+  background: #9146FF !important;
+  border-color: #C4B5FD !important;
+  color: #FFFFFF !important;
+}
+.rail-footer .stage-clock {
+  margin-left: 16px;
+  font-size: 19px;
+  font-weight: 700;
+  color: #D4D4D8;
+  min-width: 58px;
+}
+
+/* Collapse redundant second header completely (keeps DOM IDs intact for JS) */
+.stage-topbar-sr {
+  display: none !important;
+}
+
+/* Full-Bleed OLED Cinema Stage */
+.tv-main-stage {
+  background: #000000 !important;
+  padding: 18px 40px 0 40px !important;
+}
+.hub-scroll-body {
+  padding: 6px 4px 56px 4px;
+}
+
+/* Netflix / HBO Max Full-Bleed Cinematic Hero */
+.tv-hero {
+  position: relative;
+  min-height: 472px !important;
+  border-radius: 22px !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background-color: #08080C !important;
+  padding: 44px 54px !important;
+  margin-bottom: 26px !important;
+  -webkit-align-items: flex-end;
+  align-items: flex-end;
+}
+.tv-hero-bg {
+  opacity: 0.9 !important;
+  object-position: center 22%;
+}
+.tv-hero-grad {
+  background:
+    linear-gradient(90deg, rgba(0, 0, 0, 0.96) 0%, rgba(0, 0, 0, 0.78) 40%, rgba(0, 0, 0, 0.22) 72%, rgba(0, 0, 0, 0.42) 100%),
+    linear-gradient(to top, #000000 0%, rgba(0, 0, 0, 0.56) 36%, rgba(0, 0, 0, 0) 80%) !important;
+}
+.tv-hero-poster-wrap {
+  display: none !important;
+}
+.tv-hero-content {
+  max-width: 760px;
+  padding-right: 0;
+}
+.tv-hero-meta {
+  font-size: 14px !important;
+  font-weight: 800;
+  color: #C4B5FD !important;
+  letter-spacing: 0.1em;
+  margin-bottom: 12px;
+}
+.tv-hero-title {
+  font-size: 54px !important;
+  font-weight: 900 !important;
+  letter-spacing: -0.025em !important;
+  line-height: 1.05 !important;
+  margin-bottom: 14px !important;
+  text-shadow: 0 4px 24px rgba(0, 0, 0, 0.72);
+}
+.tv-hero-desc {
+  font-size: 19px !important;
+  color: #E4E4E7 !important;
+  line-height: 1.48 !important;
+  margin-bottom: 26px !important;
+  max-width: 640px;
+  -webkit-line-clamp: 2;
+}
+.tv-hero-btns .tv-btn-primary,
+.tv-hero-btns .tv-btn {
+  height: 54px;
+  padding: 0 28px;
+  border-radius: 999px !important;
+  font-size: 17px !important;
+}
+.tv-hero-btns .tv-btn {
+  background: rgba(20, 20, 28, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #FFFFFF;
+}
+
+/* Compact 4-Tile Home Quick Access Strip (matches Mobile Quick Cards) */
+.tv-home-destinations {
+  margin: 0 0 28px !important;
+}
+.tv-home-destinations .tv-section-title {
+  display: none;
+}
+.tv-home-dock {
+  margin: 0 -8px !important;
+}
+.tv-home-dock .tv-destination {
+  width: calc(25% - 16px) !important;
+  min-height: 62px !important;
+  margin: 0 8px 8px 8px !important;
+  padding: 14px 20px !important;
+  border-radius: 14px !important;
+  background: #0A0A0F !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+}
+.tv-home-dock .tv-destination:focus,
+.tv-home-dock .tv-destination:hover {
+  background: #FFFFFF !important;
+  color: #000000 !important;
+  border-color: #FFFFFF !important;
+}
+
+/* Editorial Section Headings & Smooth Edge-Masked Horizontal Rails */
+.tv-section {
+  margin-bottom: 34px !important;
+}
+.tv-section-head {
+  margin-bottom: 14px;
+  padding: 0 2px;
+}
+.tv-section-title {
+  font-size: 24px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.02em !important;
+  color: #FFFFFF !important;
+}
+.tv-section-sub {
+  font-size: 15px !important;
+  color: #8E92A4 !important;
+  font-weight: 600;
+}
+.tv-rail {
+  padding: 10px 48px 18px 6px !important;
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 94%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 94%, transparent 100%);
+}
+html.is-smart-tv .tv-rail {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* Single-Row Curated Filter Bar (TV & Deportes — Max 2 Levels, White Active Pill) */
+.tv-live-toolbar {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  margin-bottom: 22px;
+  padding: 0 2px;
+}
+.tv-filter-row {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-flex-wrap: nowrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-align-items: center;
+  align-items: center;
+  margin-bottom: 0;
+  padding: 4px 2px;
+}
+.tv-filter-row::-webkit-scrollbar {
+  display: none;
+}
+.tv-filter-pill {
+  height: 46px !important;
+  padding: 0 20px !important;
+  margin: 0 10px 0 0 !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  background: #0C0C12 !important;
+  color: #D4D4D8 !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+.tv-filter-pill.active {
+  background: #FFFFFF !important;
+  border-color: #FFFFFF !important;
+  color: #000000 !important;
+  font-weight: 800 !important;
+}
+.tv-filter-pill:focus,
+.tv-filter-pill:hover {
+  background: #FFFFFF !important;
+  color: #000000 !important;
+  border-color: #FFFFFF !important;
+}
+.tv-live-epg-pill {
+  margin-left: 16px !important;
+  margin-right: 0 !important;
+  height: 46px !important;
+  border-radius: 999px !important;
+  padding: 0 22px !important;
+  font-size: 15px !important;
+  background: #12121A !important;
+  border: 1px solid rgba(167, 139, 250, 0.35) !important;
+  color: #EDE9FE !important;
+  -webkit-flex-shrink: 0;
+  flex-shrink: 0;
+}
+.tv-live-epg-pill.active-epg {
+  background: #9146FF !important;
+  border-color: #C4B5FD !important;
+  color: #FFFFFF !important;
+}
+
+/* Crisp High-Contrast Netflix / Max D-Pad Focus Ring */
+.tv-card:focus,
+.tv-epg-row:focus,
+.tv-filter-pill:focus,
+.tv-quick-btn:focus,
+.tv-btn:focus,
+.tv-btn-primary:focus,
+.rail-item:focus,
+.rail-pair-pill:focus,
+.tv-fut-tab-btn:focus,
+.tv-fut-scope-pill:focus,
+.tv-fut-day-btn:focus,
+.tv-fut-day-label:focus,
+.tv-fut-act-btn:focus,
+.tv-chip-btn:focus {
+  outline: 3px solid #FFFFFF !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 6px rgba(145, 70, 255, 0.42) !important;
+}
+html.is-smart-tv .tv-card:focus,
+html.is-smart-tv .rail-item:focus,
+html.is-smart-tv .tv-btn:focus,
+html.is-smart-tv .tv-btn-primary:focus,
+html.is-smart-tv .tv-filter-pill:focus {
+  box-shadow: none !important;
+}
+
+/* Dedicated Search Workspace Header */
+.tv-search-workspace-head {
+  display: -webkit-flex;
+  display: flex;
+  -webkit-align-items: center;
+  align-items: center;
+  -webkit-justify-content: space-between;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+.tv-search-workspace-title {
+  font-size: 28px;
+  font-weight: 800;
+  color: #FFFFFF;
+  letter-spacing: -0.02em;
+}
+.tv-search-workspace-sub {
+  font-size: 15px;
+  color: #8E92A4;
+  margin-top: 2px;
+}
+
+/* Compact Responsive Breakpoints */
+@media (max-height: 760px) {
+  .tv-hero {
+    min-height: 360px !important;
+    padding: 28px 36px !important;
+  }
+  .tv-hero-title {
+    font-size: 40px !important;
+  }
+}
+@media (max-width: 1100px) {
+  .tv-side-rail, .tv-side-rail.expanded, .tv-side-rail:hover {
+    padding: 0 18px;
+  }
+  .rail-pair-pill .pair-prefix-label {
+    display: none;
+  }
+  .tv-main-stage {
+    padding: 14px 18px 0 18px !important;
+  }
+}
+
 

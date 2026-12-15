@@ -240,6 +240,9 @@ function channelMatchesCategoryFilter(c, filterKey) {
   if (filterKey === 'es_sports') return cat === 'dazn' || cat === 'movistar';
   if (filterKey === 'es_docs_cine') return cat === 'cine_series' || cat === 'documentales';
   if (filterKey === 'es_regional') return cat === 'infantil_autonomicas';
+  if (filterKey === 'intl_all') {
+    return !(cat === 'generalistas' || cat === 'noticias_deportes' || cat === 'entretenimiento' || cat === 'dazn' || cat === 'movistar' || cat === 'cine_series' || cat === 'documentales' || cat === 'infantil_autonomicas');
+  }
   if (filterKey === 'world_cricket') return cat === 'world_cricket';
   if (filterKey === 'bein_arabic') return cat === 'bein_arabic';
   if (filterKey === 'marruecos') return cat === 'marruecos';
@@ -433,23 +436,36 @@ function updateStageHeaderTitle(tabKey) {
 }
 
 function selectHubTabProgrammatic(tabKey, filterKey) {
+  if (tabKey && tabKey !== 'search') {
+    window.__riffanLastHubTab = tabKey;
+  }
   var tabBtns = document.querySelectorAll('#hub-nav-tabs .hub-tab-btn');
   for (var k = 0; k < tabBtns.length; k++) {
     var dk = tabBtns[k].getAttribute('data-tab');
-    var cls = dk === 'search' ? 'hub-tab-btn rail-item search-left-btn' : 'hub-tab-btn rail-item';
+    var cls = 'hub-tab-btn rail-item';
     if (dk === tabKey) cls += ' active';
     tabBtns[k].className = cls;
-    if (dk === tabKey) tabBtns[k].setAttribute('aria-current','page'); else tabBtns[k].removeAttribute('aria-current');
+    if (dk === tabKey) tabBtns[k].setAttribute('aria-current', 'page');
+    else tabBtns[k].removeAttribute('aria-current');
+  }
+  var searchBtn = document.getElementById('btn-stage-search');
+  if (searchBtn) {
+    searchBtn.className = 'rail-item rail-util-btn rail-search-isolated' + (tabKey === 'search' ? ' active' : '');
   }
   activeHubTab = tabKey;
+  if (tabKey === 'tdt') {
+    activeLiveSearch = '';
+  }
   if (filterKey) {
     activeLiveFilter = filterKey;
     activeLiveVisibleLimit = 36;
   }
   if (hubScrollBody) hubScrollBody.scrollTop = 0;
   renderHubContent();
-  var selected = document.querySelector('#hub-nav-tabs .hub-tab-btn.active');
-  if (selected && selected.focus) selected.focus();
+  if (tabKey !== 'search') {
+    var selected = document.querySelector('#hub-nav-tabs .hub-tab-btn.active');
+    if (selected && selected.focus) selected.focus();
+  }
 }
 
 function findDial54Channel() {
@@ -822,6 +838,16 @@ function renderHubContent(focusFirstResult) {
   hubDynamicContent.innerHTML = '';
 
   if (activeHubTab === 'search') {
+    var searchHead = document.createElement('div');
+    searchHead.className = 'tv-search-workspace-head';
+    searchHead.innerHTML =
+      '<div>' +
+      '<div class="tv-search-workspace-title">' + escapeHtml(tvEpgCopy('Buscar en RiffanTV', 'Cercar a RiffanTV', 'Search RiffanTV')) + '</div>' +
+      '<div class="tv-search-workspace-sub">' + escapeHtml(tvEpgCopy('Canales en directo, películas y series · Pulsa Volver o Atrás para salir', 'Canals en directe, pel·lícules i sèries · Prem Tornar o Enrere per sortir', 'Live channels, movies and series · Press Back to exit')) + '</div>' +
+      '</div>' +
+      '<button type="button" id="btn-search-back" class="tv-btn" tabindex="0">← ' + escapeHtml(tvEpgCopy('Volver', 'Tornar', 'Back')) + '</button>';
+    hubDynamicContent.appendChild(searchHead);
+
     var panel = document.createElement('div');
     panel.className = 'tv-search-panel';
     panel.innerHTML =
@@ -830,14 +856,12 @@ function renderHubContent(focusFirstResult) {
       '<button type="submit" class="tv-btn-primary" tabindex="0">' + escapeHtml(tvT('searchSubmit')) + '</button>' +
       '</form>' +
       '<div class="tv-chips-row">' +
-      '<button type="button" class="tv-chip-btn" data-q="DAZN LaLiga" tabindex="0">DAZN LaLiga</button>' +
       '<button type="button" class="tv-chip-btn" data-q="Movistar LaLiga" tabindex="0">Movistar LaLiga</button>' +
-      '<button type="button" class="tv-chip-btn" data-q="M+ Liga de Campeones" tabindex="0">M+ Champions</button>' +
+      '<button type="button" class="tv-chip-btn" data-q="DAZN LaLiga" tabindex="0">DAZN LaLiga</button>' +
+      '<button type="button" class="tv-chip-btn" data-q="M+ Liga de Campeones" tabindex="0">Champions</button>' +
       '<button type="button" class="tv-chip-btn" data-q="La 1" tabindex="0">La 1 HD</button>' +
       '<button type="button" class="tv-chip-btn" data-q="Antena 3" tabindex="0">Antena 3</button>' +
-      '<button type="button" class="tv-chip-btn" data-q="Telecinco" tabindex="0">Telecinco</button>' +
       '<button type="button" class="tv-chip-btn" data-q="DAZN F1" tabindex="0">DAZN F1</button>' +
-      '<button type="button" class="tv-chip-btn" data-q="El Chiringuito" tabindex="0">El Chiringuito</button>' +
       '<button type="button" class="tv-chip-btn" data-q="Solo Leveling" tabindex="0">Solo Leveling</button>' +
       '</div>';
     hubDynamicContent.appendChild(panel);
@@ -847,6 +871,12 @@ function renderHubContent(focusFirstResult) {
     hubDynamicContent.appendChild(instantLiveStrip);
 
     setTimeout(function () {
+      var sBack = document.getElementById('btn-search-back');
+      if (sBack) {
+        sBack.onclick = function () {
+          selectHubTabProgrammatic(window.__riffanLastHubTab || 'home');
+        };
+      }
       var sForm = document.getElementById('tv-search-form');
       var sInput = document.getElementById('tv-search-input');
       if (sForm && sInput) {
@@ -918,6 +948,20 @@ function renderHubContent(focusFirstResult) {
     if (hero) hubDynamicContent.appendChild(hero);
     hubDynamicContent.appendChild(buildQuickActionDock());
 
+    // Deduplicate hero title from the first visible cinema row (Netflix / Max editorial flow)
+    var releasesForRail = catalogData.cinemaReleases || [];
+    if (featured && releasesForRail.length > 1) {
+      var filteredRel = [];
+      for (var ri = 0; ri < releasesForRail.length; ri++) {
+        if (releasesForRail[ri] && releasesForRail[ri].title !== featured.title) {
+          filteredRel.push(releasesForRail[ri]);
+        }
+      }
+      if (filteredRel.length > 0) releasesForRail = filteredRel;
+    }
+
+    appendSection(hubDynamicContent, tvT('secReleasesTitle'), tvT('secReleasesSub'), releasesForRail, 'media', false);
+
     var spainTdtList = filterTdtChannels('es_tdt');
     var daznMovistarList = filterTdtChannels('es_sports');
     if (spainTdtList.length > 0) {
@@ -930,7 +974,6 @@ function renderHubContent(focusFirstResult) {
       appendSection(hubDynamicContent, tvT('secLiveTitle'), tvT('secLiveSub'), catalogData.tdt, 'tdt', false);
     }
 
-    appendSection(hubDynamicContent, tvT('secReleasesTitle'), tvT('secReleasesSub'), catalogData.cinemaReleases, 'media', false);
     appendSection(hubDynamicContent, tvT('secSeasonsTitle'), tvT('secSeasonsSub'), catalogData.newSeasons, 'media', false);
     appendSection(hubDynamicContent, tvT('secMoviesTitle'), tvT('secMoviesSub'), catalogData.movies, 'media', false);
     if (catalogData.kidsMovies && catalogData.kidsMovies.length > 0) {
@@ -938,38 +981,33 @@ function renderHubContent(focusFirstResult) {
     }
     appendSection(hubDynamicContent, tvT('secAnimeTitle'), tvT('secAnimeSub'), catalogData.anime, 'media', false);
   } else if (activeHubTab === 'tdt') {
-    var searchPanel = document.createElement('div');
-    searchPanel.className = 'tv-search-panel';
     var isEpgMode = window.__riffanTvLiveViewMode === 'epg';
-    searchPanel.innerHTML =
-      '<form id="tv-live-search-form" class="tv-search-row" style="margin-bottom:0;">' +
-      '<input type="text" id="tv-live-search-input" class="tv-search-input" placeholder="' + escapeHtml(tvT('liveSearchPh')) + '" value="' + escapeHtml(activeLiveSearch) + '" tabindex="0" />' +
-      '<button type="submit" class="tv-btn-primary" style="margin-right:10px;" tabindex="0">' + escapeHtml(tvT('searchSubmit')) + '</button>' +
-      '<button type="button" id="btn-live-epg-toggle" class="tv-btn' + (isEpgMode ? ' active-epg' : '') + '" style="margin-right:10px;" tabindex="0">' + (isEpgMode ? 'Vista Tarjetas' : 'Guía EPG') + '</button>' +
-      (activeLiveSearch ? '<button type="button" id="btn-live-search-clear" class="tv-btn" tabindex="0">' + escapeHtml(tvT('liveSearchClear')) + '</button>' : '') +
-      '</form>';
-    hubDynamicContent.appendChild(searchPanel);
+    var validLiveFilters = {
+      es_priority: true,
+      es_tdt: true,
+      es_sports: true,
+      es_docs_cine: true,
+      es_regional: true,
+      intl_all: true,
+      all: true
+    };
+    if (!validLiveFilters[activeLiveFilter]) {
+      activeLiveFilter = 'es_priority';
+    }
 
     var filters = [
-      { key: 'es_priority', label: tvT('filterEsPriority') },
+      { key: 'es_priority', label: tvEpgCopy('Destacados', 'Destacats', 'Featured') },
       { key: 'es_tdt', label: tvT('filterEsTdt') },
-      { key: 'es_sports', label: tvT('filterEsSports') },
+      { key: 'es_sports', label: tvEpgCopy('Deportes M+ · DAZN', 'Esports M+ · DAZN', 'Sports') },
       { key: 'es_docs_cine', label: tvT('filterEsDocsCine') },
       { key: 'es_regional', label: tvT('filterRegionalEs') },
-      { key: 'all', label: tvT('filterAll') + ' (' + catalogData.tdt.length + ')' },
-      { key: 'uk_sports', label: tvT('filterUkSports') },
-      { key: 'bein_arabic', label: tvT('filterBeinAr') },
-      { key: 'marruecos', label: tvT('filterMarruecos') },
-      { key: 'europa_tv', label: tvT('filterEuropa') },
-      { key: 'adrar_europa', label: tvT('filterAdrarEuropa') },
-      { key: 'usa_tv', label: tvT('filterUsa') },
-      { key: 'noticias_intl', label: tvT('filterNoticias') },
-      { key: 'intl_sports', label: tvT('filterIntlSports') },
-      { key: 'china_football', label: tvT('filterChina') },
-      { key: 'elahmad_mena', label: tvT('filterElahmadMena') },
-      { key: 'famelack_movies', label: tvT('filterFamelackMovies') },
-      { key: 'world_cricket', label: tvT('filterWorldCricket') }
+      { key: 'intl_all', label: tvEpgCopy('Internacional', 'Internacional', 'International') },
+      { key: 'all', label: tvT('filterAll') + ' (' + catalogData.tdt.length + ')' }
     ];
+
+    var liveToolbar = document.createElement('div');
+    liveToolbar.className = 'tv-live-toolbar';
+
     var filterRow = document.createElement('div');
     filterRow.className = 'tv-filter-row';
     for (var f = 0; f < filters.length; f++) {
@@ -983,7 +1021,6 @@ function renderHubContent(focusFirstResult) {
         fb.onclick = function () {
           activeLiveFilter = fObj.key;
           activeLiveVisibleLimit = 36;
-          if (fObj.key !== 'adrar_europa') activeAdrarCountry = 'all';
           renderHubContent();
           setTimeout(function () {
             var activePill = hubDynamicContent.querySelector('.tv-filter-pill[data-filter="' + fObj.key + '"]');
@@ -993,46 +1030,26 @@ function renderHubContent(focusFirstResult) {
         filterRow.appendChild(fb);
       })(filters[f]);
     }
-    hubDynamicContent.appendChild(filterRow);
+    liveToolbar.appendChild(filterRow);
 
-    if (activeLiveFilter === 'adrar_europa') {
-      var countries = [
-        { code: 'all', label: tvT('filterAll') },
-        { code: 'es', label: 'ES' },
-        { code: 'fr', label: 'FR' },
-        { code: 'de', label: 'DE' },
-        { code: 'it', label: 'IT' },
-        { code: 'tr', label: 'TR' },
-        { code: 'uk', label: 'UK' },
-        { code: 'pt', label: 'PT' },
-        { code: 'nl', label: 'NL' },
-        { code: 'be', label: 'BE' },
-        { code: 'ru', label: 'RU' }
-      ];
-      var subRow = document.createElement('div');
-      subRow.className = 'tv-filter-row';
-      for (var ac = 0; ac < countries.length; ac++) {
-        (function (cObj) {
-          var cb = document.createElement('button');
-          cb.type = 'button';
-          cb.className = 'tv-filter-pill' + (activeAdrarCountry === cObj.code ? ' active' : '');
-          cb.textContent = cObj.label;
-          cb.tabIndex = 0;
-          cb.setAttribute('data-country', cObj.code);
-          cb.onclick = function () {
-            activeAdrarCountry = cObj.code;
-            activeLiveVisibleLimit = 36;
-            renderHubContent();
-            setTimeout(function () {
-              var activeC = hubDynamicContent.querySelector('.tv-filter-pill[data-country="' + cObj.code + '"]');
-              if (activeC && activeC.focus) activeC.focus();
-            }, 20);
-          };
-          subRow.appendChild(cb);
-        })(countries[ac]);
-      }
-      hubDynamicContent.appendChild(subRow);
-    }
+    var epgToggleBtn = document.createElement('button');
+    epgToggleBtn.type = 'button';
+    epgToggleBtn.id = 'btn-live-epg-toggle';
+    epgToggleBtn.className = 'tv-btn tv-live-epg-pill' + (isEpgMode ? ' active-epg' : '');
+    epgToggleBtn.tabIndex = 0;
+    epgToggleBtn.textContent = isEpgMode
+      ? tvEpgCopy('Canales', 'Canals', 'Channels')
+      : tvEpgCopy('Guía EPG', 'Guia EPG', 'EPG Guide');
+    epgToggleBtn.onclick = function () {
+      window.__riffanTvLiveViewMode = window.__riffanTvLiveViewMode === 'epg' ? 'grid' : 'epg';
+      renderHubContent();
+      setTimeout(function () {
+        var toggle = document.getElementById('btn-live-epg-toggle');
+        if (toggle && toggle.focus) toggle.focus();
+      }, 20);
+    };
+    liveToolbar.appendChild(epgToggleBtn);
+    hubDynamicContent.appendChild(liveToolbar);
 
     var resultsWrap = document.createElement('div');
     resultsWrap.id = 'tv-live-results-wrap';
@@ -1042,48 +1059,6 @@ function renderHubContent(focusFirstResult) {
     } else {
       renderLiveChannelGridInto(resultsWrap);
     }
-
-    setTimeout(function () {
-      var lForm = document.getElementById('tv-live-search-form');
-      var lInput = document.getElementById('tv-live-search-input');
-      var lClear = document.getElementById('btn-live-search-clear');
-      var lEpgToggle = document.getElementById('btn-live-epg-toggle');
-      var refreshLiveView = function () {
-        var wrapEl = document.getElementById('tv-live-results-wrap');
-        if (window.__riffanTvLiveViewMode === 'epg') renderLiveEpgGuideInto(wrapEl);
-        else renderLiveChannelGridInto(wrapEl);
-      };
-      if (lEpgToggle) {
-        lEpgToggle.onclick = function () {
-          window.__riffanTvLiveViewMode = window.__riffanTvLiveViewMode === 'epg' ? 'grid' : 'epg';
-          renderHubContent();
-          var toggle = document.getElementById('btn-live-epg-toggle');
-          if (toggle && toggle.focus) toggle.focus();
-        };
-      }
-      if (lForm && lInput) {
-        lInput.oninput = function () {
-          activeLiveSearch = lInput.value || '';
-          activeLiveVisibleLimit = 36;
-          if (tvLiveFilterDebounce) clearTimeout(tvLiveFilterDebounce);
-          tvLiveFilterDebounce = setTimeout(refreshLiveView, 150);
-        };
-        lForm.onsubmit = function (ev) {
-          if (ev && ev.preventDefault) ev.preventDefault();
-          activeLiveSearch = lInput.value || '';
-          activeLiveVisibleLimit = 36;
-          refreshLiveView();
-          return false;
-        };
-      }
-      if (lClear) {
-        lClear.onclick = function () {
-          activeLiveSearch = '';
-          activeLiveVisibleLimit = 36;
-          renderHubContent();
-        };
-      }
-    }, 0);
   } else if (activeHubTab === 'futbol') {
     if (typeof window.renderTvFutbolInto === 'function') {
       window.renderTvFutbolInto(hubDynamicContent);
@@ -1098,13 +1073,31 @@ function renderHubContent(focusFirstResult) {
     appendSection(hubDynamicContent, tvT('secReleasesTitle'), tvT('releasesAllSub'), catalogData.cinemaReleases, 'media', true);
     appendSection(hubDynamicContent, tvT('seasonsAllTitle'), tvT('seasonsAllSub'), catalogData.newSeasons, 'media', true);
   } else if (activeHubTab === 'movies') {
-    var mHero = buildHeroCard(catalogData.movies[0] || catalogData.cinemaReleases[0], false);
+    var mFeat = catalogData.movies[0] || catalogData.cinemaReleases[0];
+    var mHero = buildHeroCard(mFeat, false);
     if (mHero) hubDynamicContent.appendChild(mHero);
-    appendSection(hubDynamicContent, tvT('moviesCatalogTitle'), tvT('moviesCatalogSub'), catalogData.movies, 'media', true);
+    var mList = catalogData.movies || [];
+    if (mFeat && mList.length > 1) {
+      var mDedup = [];
+      for (var mi = 0; mi < mList.length; mi++) {
+        if (mList[mi] && mList[mi].title !== mFeat.title) mDedup.push(mList[mi]);
+      }
+      if (mDedup.length > 0) mList = mDedup;
+    }
+    appendSection(hubDynamicContent, tvT('moviesCatalogTitle'), tvT('moviesCatalogSub'), mList, 'media', true);
   } else if (activeHubTab === 'series') {
-    var sHero = buildHeroCard(catalogData.series[0] || catalogData.newSeasons[0], false);
+    var sFeat = catalogData.series[0] || catalogData.newSeasons[0];
+    var sHero = buildHeroCard(sFeat, false);
     if (sHero) hubDynamicContent.appendChild(sHero);
-    appendSection(hubDynamicContent, tvT('seriesCatalogTitle'), tvT('seriesCatalogSub'), catalogData.series, 'media', true);
+    var sList = catalogData.series || [];
+    if (sFeat && sList.length > 1) {
+      var sDedup = [];
+      for (var si = 0; si < sList.length; si++) {
+        if (sList[si] && sList[si].title !== sFeat.title) sDedup.push(sList[si]);
+      }
+      if (sDedup.length > 0) sList = sDedup;
+    }
+    appendSection(hubDynamicContent, tvT('seriesCatalogTitle'), tvT('seriesCatalogSub'), sList, 'media', true);
   } else if (activeHubTab === 'anime') {
     var aHero = buildHeroCard(catalogData.anime[0], false);
     if (aHero) hubDynamicContent.appendChild(aHero);
