@@ -1,5 +1,8 @@
 import {getInMemoryAuthToken} from '../firebase';
 
+export class StudioHttpError extends Error {
+  constructor(public status:number,message:string){super(message);}
+}
 export class StudioAdminAuthError extends Error {
   constructor(){super('Identifícate como administrador de RiffanTV para continuar.');}
 }
@@ -19,7 +22,7 @@ export async function studioAdminResponse(url:string,adminToken:string,options:R
 export async function studioAdminFetch<T=unknown>(url:string,adminToken:string,options:RequestInit={}):Promise<T>{
   const response=await studioAdminResponse(url,adminToken,options);
   const data=await response.json().catch(()=>({})) as T&{ok?:boolean;error?:string};
-  if(!response.ok||data.ok===false)throw new Error(data.error||'Error HTTP '+response.status);
+  if(!response.ok||data.ok===false)throw new StudioHttpError(response.status,data.error||(response.status===502||response.status===503||response.status===504?'Servidor temporalmente no disponible (HTTP '+response.status+').':'Error HTTP '+response.status));
   return data;
 }
 export async function loginStudioAdmin(email:string,password:string,signal:AbortSignal):Promise<string>{
