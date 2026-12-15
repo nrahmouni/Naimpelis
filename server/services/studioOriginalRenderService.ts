@@ -22,7 +22,7 @@ export function boundedOriginalJpeg(buffer:Buffer):boolean{
     if(marker===0xc0||marker===0xc2){
       if(length<8||buffer[p+2]!==8)return false;
       const h=buffer.readUInt16BE(p+3),w=buffer.readUInt16BE(p+5);
-      return w>=32&&h>=32&&w<=1280&&h<=1280&&w*h<=1600000;
+      return w>=32&&h>=32&&w<=1280&&h<=1280&&w*h<=1280*1280;
     }
     p+=length;
   }
