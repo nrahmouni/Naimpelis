@@ -323,7 +323,7 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
               <button
                 type="submit"
                 disabled={!dialInput}
-                className="min-h-9 px-3 rounded-lg bg-white text-zinc-950 disabled:bg-white/[0.06] disabled:text-zinc-500 text-[13px] font-bold cursor-pointer disabled:cursor-default transition-colors"
+                className="min-w-11 min-h-11 px-3.5 rounded-lg bg-white text-zinc-950 disabled:bg-white/[0.06] disabled:text-zinc-500 text-[13px] font-bold cursor-pointer disabled:cursor-default transition-colors"
               >
                 {pickLang(lang, { es: 'Ir', ca: 'Anar', en: 'Go' })}
               </button>

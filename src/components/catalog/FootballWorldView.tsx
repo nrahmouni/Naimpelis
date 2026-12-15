@@ -300,7 +300,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
           )}
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden">
-              <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-[#E50914] whitespace-nowrap shrink-0">
+              <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-[#FF4D57] whitespace-nowrap shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#E50914] animate-pulse shrink-0" aria-hidden="true" />
                 <span>{pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' })}</span>
               </span>

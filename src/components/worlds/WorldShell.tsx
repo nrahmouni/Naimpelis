@@ -450,8 +450,10 @@ export const WorldShell: React.FC<WorldShellProps> = ({
             isBottomNavWorld && !hasInlineSearchTrigger && !quickActions;
 
           return (
-            <div
-              className={`rtv-world-heading ${
+            <>
+              {hideRowOnMobile && <h1 className="sr-only lg:hidden">{title}</h1>}
+              <div
+                className={`rtv-world-heading ${
                 hideRowOnMobile
                   ? isSearchModeActive
                     ? 'hidden md:block mb-0 md:mb-3 lg:mb-4'
@@ -608,6 +610,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                 </div>
               )}
             </div>
+            </>
           );
         })()}
 
