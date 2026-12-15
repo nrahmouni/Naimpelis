@@ -20,7 +20,7 @@ export function buildStudioBriefTemplate(topic:string,format:StudioBriefFormat,d
 }
 
 export type StudioBriefInput={topic:string;format:StudioBriefFormat;duration:StudioBriefDuration;language:StudioBriefLanguage};
-export type StudioBriefResult={engineMode:'gemini'|'ollama'|'template';draft:string;narration:string;reason?:string;model?:string};
+export type StudioBriefResult={engineMode:'ollama'|'template';draft:string;narration:string;reason?:string;model?:string};
 export function parseStudioBriefInput(raw:unknown):StudioBriefInput|null{
   if(!raw||typeof raw!=='object')return null;
   const p=raw as Record<string,unknown>,topic=typeof p.topic==='string'?p.topic.trim():'';
