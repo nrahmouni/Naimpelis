@@ -1,3 +1,5 @@
+import { FeatureTitle } from '../../design-system/FeatureTitle';
+import { rememberPoster } from '../../design-system/SheetGrip';
 import { paintAmbient } from '../../design-system/ambientArtwork';
 import { warmCatalog } from '../../utils/warmCatalog';
 import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
@@ -70,7 +72,10 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
     warmup.current = warmCatalog(movieRequest(activeHeroSlide, cineAudioOverride, checkIsNestedSandboxFrame()));
   };
 
-  const openDetails = () => onOpenPosterItem({ ...activeHeroSlide, mediaType: isSeriesTab ? 'tv' : 'movie' });
+  const openDetails = (event: React.MouseEvent<HTMLButtonElement>) => {
+    rememberPoster(event.currentTarget);
+    onOpenPosterItem({ ...activeHeroSlide, mediaType: isSeriesTab ? 'tv' : 'movie' });
+  };
   const heroHasTrueBackdrop = hasDistinctBackdrop(activeHeroSlide.backdrop, activeHeroSlide.poster);
   const heroArtSrc = upgradeCineArtworkUrl(activeHeroSlide.backdrop || activeHeroSlide.poster);
   const heroPosterSrc = upgradeTmdbArtwork(activeHeroSlide.poster, 'w500');
@@ -145,8 +150,8 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
               ? pickLang(lang, { es: 'Serie destacada', ca: 'Sèrie destacada', en: 'Featured series' })
               : pickLang(lang, { es: 'Película destacada', ca: 'Pel·lícula destacada', en: 'Featured cinema' })}
           </p>
-          <h3 className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl text-white leading-[1.04] tracking-[-0.03em] text-balance line-clamp-2">
-            {activeHeroSlide.title}
+          <h3 key={activeHeroSlide.id} className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl text-white leading-[1.04] tracking-[-0.03em] text-balance line-clamp-2">
+            <FeatureTitle item={activeHeroSlide} />
           </h3>
           <p className="text-xs sm:text-sm text-zinc-200 tabular-nums break-words">
             {[
@@ -179,9 +184,9 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
             {theatrical?.isTheatricalOnly ? (
               <button
                 type="button"
-                onClick={() => {
+                onClick={(event) => {
                   triggerHaptic('light');
-                  openDetails();
+                  openDetails(event);
                 }}
                 title={theatrical.noticeText}
                 className="bg-black/85 border border-amber-400/55 text-amber-300 hover:bg-black min-h-11 px-5 rounded-xl text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all"

@@ -4,7 +4,8 @@ let origin: { art: Element; time: number } | undefined;
 const targets = new WeakMap<HTMLElement, Element>();
 
 export function rememberPoster(element: HTMLElement) {
-  origin = { art: element.querySelector('.rtv-poster-art') || element, time: performance.now() };
+  const art = element.closest('.rtv-art-frame') || element.querySelector('.rtv-poster-art') || element;
+  origin = { art, time: performance.now() };
 }
 
 function posterTransform(panel: HTMLElement) {

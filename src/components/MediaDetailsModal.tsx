@@ -1,3 +1,4 @@
+import { FeatureTitle } from '../design-system/FeatureTitle';
 import { dismissDetails, SheetGrip } from '../design-system/SheetGrip';
 import { warmCatalog } from '../utils/warmCatalog';
 import { getTheatricalReleaseState } from '../utils/theatricalRelease';
@@ -550,26 +551,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
         {/* Scrollable Details Body */}
         <div className="rtv-media-body flex-1 overflow-y-auto px-5 sm:px-9 py-4 sm:py-6 space-y-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           <div className="space-y-3">
-            {details?.logoUrl ? (
-              <div>
-                <img
-                  src={details.logoUrl}
-                  key={details.logoUrl}
-                  onError={event => {
-                    event.currentTarget.hidden = true;
-                    event.currentTarget.nextElementSibling?.classList.remove('sr-only');
-                  }}
-                  alt={title}
-                  className="rtv-title-art max-h-12 sm:max-h-16 w-auto object-contain drop-shadow-[0_6px_18px_rgba(0,0,0,0.85)]"
-                  referrerPolicy="no-referrer"
-                />
-                <h2 className="sr-only font-display text-2xl font-bold">{title}</h2>
-              </div>
-            ) : (
-              <h2 className="font-display font-extrabold text-2xl sm:text-4xl tracking-tight text-white leading-tight">
-                {title}
-              </h2>
-            )}
+            <h2 className="font-display font-extrabold text-2xl sm:text-4xl tracking-tight text-white leading-tight">
+              <FeatureTitle item={{ title, logoUrl: details?.logoUrl }} />
+            </h2>
 
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm text-[var(--text-secondary)]">
               <span className="font-semibold text-zinc-200">
@@ -740,15 +724,6 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 if (theatricalBtn?.isTheatricalOnly) {
                   return (
                     <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial">
-                      <button
-                        type="button"
-                        disabled
-                        title={theatricalBtn.noticeText}
-                        className="min-h-[48px] px-4 rounded-xl bg-amber-500/12 border border-amber-400/40 text-amber-300 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-not-allowed opacity-90"
-                      >
-                        <Clapperboard className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>{theatricalBtn.badgeText}</span>
-                      </button>
                       {resolvedTmdbForAlert > 0 && (
                         <button
                           type="button"

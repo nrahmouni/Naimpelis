@@ -1,3 +1,5 @@
+import { FeatureTitle } from '../../design-system/FeatureTitle';
+import { rememberPoster } from '../../design-system/SheetGrip';
 import { paintAmbient } from '../../design-system/ambientArtwork';
 /**
  * @module HomeHeroSpotlight
@@ -549,8 +551,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           </div>
 
           {/* Editorial Display Title */}
-          <h2 className="rtv-hero-title font-display font-extrabold text-[1.75rem] sm:text-4xl lg:text-[3.25rem] text-white leading-[1.06] tracking-[-0.03em] line-clamp-2 sm:line-clamp-3 text-balance">
-            {activeSlide.title}
+          <h2 key={activeSlide.id} className="rtv-hero-title font-display font-extrabold text-[1.75rem] sm:text-4xl lg:text-[3.25rem] text-white leading-[1.06] tracking-[-0.03em] line-clamp-2 sm:line-clamp-3 text-balance">
+            {activeSlide.kind === 'match' ? activeSlide.title : <FeatureTitle item={activeSlide.item} />}
           </h2>
 
           {/* Mobile Match Crests + Countdown Strip */}
@@ -633,8 +635,9 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                   return (
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={(event) => {
                         triggerHaptic('light');
+                        rememberPoster(event.currentTarget);
                         if (onOpenMovieDetails) {
                           onOpenMovieDetails(activeSlide.item);
                         }
@@ -675,8 +678,9 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
               {activeSlide.kind !== 'match' && (
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(event) => {
                     triggerHaptic('light');
+                    rememberPoster(event.currentTarget);
                     if (activeSlide.kind === 'series') {
                       onOpenSeries(activeSlide.item);
                     } else if (onOpenMovieDetails) {

@@ -526,7 +526,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         )}
 
       {isExtracting && (
-        <div className="rtv-tuning pointer-events-auto absolute inset-0 z-25 bg-[#000000]/92 flex flex-col items-center justify-center p-4 text-center overflow-hidden">
+        <div role="status" aria-live="polite" className="rtv-tuning pointer-events-auto absolute inset-0 z-25 bg-[#000000]/92 flex flex-col items-center justify-center p-4 text-center overflow-hidden">
           {videoState.poster && (
             <img
               src={videoState.poster}
@@ -535,7 +535,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-25 scale-105 blur-md"
             />
           )}
-          <div className="relative z-10 flex flex-col items-center">
+          <div className="rtv-tuning-copy relative z-10 flex flex-col items-center">
             <RiffanLoaderR size={isMinimized ? 36 : 54} className="mb-2.5" />
             {!isMinimized && (
               <>
