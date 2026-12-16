@@ -1,4 +1,5 @@
 import type express from 'express';
+import { tryTurboStream } from './turboStreamProxy.ts';
 import { logger } from '../../utils/logger.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
@@ -456,6 +457,8 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       res.status(403).send('Forbidden target host');
       return;
     }
+
+    if (await tryTurboStream(req, res, targetUrl, 'hls', forceAac || Boolean(referer))) return;
 
     if (isDvbHeadendStream(targetUrl) && isDvbUpstreamCoolingDown(targetUrl)) {
       const target = sanitizeUrlForDiagnosticLog(targetUrl);
