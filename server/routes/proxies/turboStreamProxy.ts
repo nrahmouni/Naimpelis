@@ -308,14 +308,18 @@ async function probeInitialMediaSegment(
     let total = 0;
     const cap = isInitMap ? MAX_INIT_SEGMENT_CACHE : 4096;
     const minProbeBytes = isInitMap ? 8 : 188;
+    let complete = false;
     try {
-      while (total < cap) {
+      while (total <= cap) {
         const { done, value } = await reader.read();
-        if (done) break;
-        const buf = Buffer.from(value);
-        chunks.push(buf);
-        total += buf.byteLength;
-        if (!isInitMap && total >= minProbeBytes) break;
+        if (done) { complete = true; break; }
+        // Never retain bytes beyond the bounded probe. A full-size init
+        // response must reach EOF before it is eligible for caching.
+        const remaining = cap - total;
+        const buf = Buffer.from(value.subarray(0, Math.max(0, remaining)));
+        if (buf.byteLength) chunks.push(buf);
+        total += value.byteLength;
+        if (total > cap || (!isInitMap && total >= minProbeBytes)) break;
       }
     } finally {
       await reader.cancel().catch(() => undefined);
@@ -332,7 +336,10 @@ async function probeInitialMediaSegment(
     }
 
     // Cache validated small fMP4 EXT-X-MAP init segment for instant player startup
-    if (isInitMap && sample.byteLength > 0 && sample.byteLength <= MAX_INIT_SEGMENT_CACHE) {
+    if (isInitMap && complete && total === sample.byteLength && probeRes.status === 200 &&
+        !probeRes.headers.has('content-range') &&
+        (!probeRes.headers.has('content-length') || Number(probeRes.headers.get('content-length')) === total) &&
+        sample.byteLength > 0 && sample.byteLength <= MAX_INIT_SEGMENT_CACHE) {
       turboCache.set(initSegmentCacheScopeKey(route, targetPath), {
         resourceType: 'init-segment',
         contentType: ct || 'video/mp4',
