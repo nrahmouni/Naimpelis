@@ -3,7 +3,7 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { parseTurboRoutes, isTurboHls, safeTurboPath, sealTurboTicket, openTurboTicket, rewriteTurboManifest, TURBO_GATEWAY_ORIGIN, type TurboRoute } from '../../services/turboStreamRouting.ts';
+import { parseTurboRoutes, isTurboHls, safeTurboPath, sealTurboTicket, openTurboTicket, rewriteTurboManifest, hasCompleteTurboMediaTimeline, TURBO_GATEWAY_ORIGIN, type TurboRoute } from '../../services/turboStreamRouting.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxyUtils.ts';
 
 const MODE = process.env.TURBOSTREAM_MODE === 'on';
@@ -128,15 +128,16 @@ async function deliver(req:express.Request,res:express.Response,route:TurboRoute
             if(!childResponse.ok)throw new Error('Gateway HTTP '+childResponse.status);
             const media=await readManifest(childResponse);
             rewriteTurboManifest(media,child,p=>p);
-            if(!/^#EXTINF:/m.test(media) || !media.split(/\r?\n/).some(line=>line.trim() && !line.trim().startsWith('#')))throw new Error('Invalid HLS');
+            if(!hasCompleteTurboMediaTimeline(media))throw new Error('Invalid HLS');
           }finally{
             clearTimeout(childTimeout);
             if(childResponse?.body && !childResponse.body.locked)await childResponse.body.cancel().catch(()=>undefined);
           }
-        }else if(!/^#EXTINF:/m.test(body) || !lines.some(line=>!line.startsWith('#'))){
+        }else if(!hasCompleteTurboMediaTimeline(body)){
           throw new Error('Invalid HLS');
         }
       }
+      if(!initial && !hasCompleteTurboMediaTimeline(body))throw new Error('Invalid HLS');
       if(ctrl.signal.aborted || res.destroyed)throw new Error('Closed');
       applyProxyCorsHeaders(res,getOrCreateRequestId(req));
       res.setHeader('Cache-Control','private, no-store');
