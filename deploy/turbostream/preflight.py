@@ -95,7 +95,15 @@ async function check(route,index){
 (async()=>{
   const entry=['/app/dist-server/server/turboEdgeServer.mjs','/app/dist-server/turboEdgeServer.mjs'].find(p=>fs.existsSync(p));
   if(!entry)throw Error('bundle_missing');
-  const child=spawn(process.execPath,[entry],{env,stdio:'ignore'});
+  const child=spawn(process.execPath,[entry],{env,stdio:['ignore','ignore','pipe']});
+  let pendingLog='', reasons=[];
+  const safeReason=/^\[TurboStream\] (Gateway HTTP [1-5][0-9]{2}|Gateway deadline|Gateway unavailable|Unsupported range|Unsupported manifest request|Unsupported master layout|Invalid HLS|Foreign HLS resource|Unsupported HLS variable|Unsupported encrypted or dynamic HLS|Unsupported URI attribute|Non-media gateway response|Unexpected compression|Invalid range response|Missing media body|Empty manifest|Oversize manifest|Not MP4|Closed|Gateway transport failure) count \d+$/;
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data',chunk=>{
+    pendingLog+=chunk;
+    const lines=pendingLog.split(/\r?\n/);pendingLog=lines.pop().slice(-1024);
+    for(const line of lines){const match=safeReason.exec(line);if(match&&reasons.length<32)reasons.push(match[1]);}
+  });
   try{
     let ready=false;
     for(let i=0;i<30;i++){
@@ -110,7 +118,10 @@ async function check(route,index){
     let passed=0;
     for(let i=0;i<input.routes.length;i++){
       try{
+        reasons=[];
         const result=await check(input.routes[i],input.indexes[i]);
+        await sleep(100);
+        result.diagnostics=[...new Set(reasons)];
         console.log(JSON.stringify(result));
         if(result.result==='media_bytes_ok')passed++;
       }catch(e){console.log(JSON.stringify({index:input.indexes[i],result:'probe_error',type:e?.name||'Error'}));}
