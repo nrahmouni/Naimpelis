@@ -25,6 +25,7 @@ import {
 } from '../routes/proxies/liveManifestWarmCache.ts';
 import { getActiveDvbSessionCount } from '../routes/proxies/dvbTranscoder.ts';
 import { logger } from '../utils/logger.ts';
+import { BoundedWarmupQueue } from './boundedWarmupQueue.ts';
 
 export const MOVISTAR_LALIGA_CHANNEL_ID = 'mplus-laliga';
 export const MOVISTAR_LALIGA_DIAL = 54;
@@ -35,6 +36,7 @@ export const MOVISTAR_LALIGA_PRIMARY_LABEL = 'Señal 2 M+ LaLiga FHD · VOD 4K';
 
 const DEFAULT_MAX_WARM_TARGETS = 6;
 const WARM_CONCURRENCY = 3;
+const globalWarmupQueue = new BoundedWarmupQueue(WARM_CONCURRENCY,12,2500);
 const WARM_MANIFEST_TIMEOUT_MS = 3200;
 const WARM_SEGMENT_TIMEOUT_MS = 2400;
 const POST_LOGIN_DEBOUNCE_MS = 12_000;
@@ -502,7 +504,9 @@ function preheatSingleTarget(target: WarmupTarget, origin: string, fetchImpl: Wa
   const key = JSON.stringify([origin, target.primarySourceUrl, target.backupTrackUrls[0]]);
   const running = warming.get(key);
   if (running) return running;
-  const job = runPreheat(target, origin, fetchImpl).finally(() => warming.delete(key));
+  const job = globalWarmupQueue.submit(()=>runPreheat(target, origin, fetchImpl))
+    .then(result=>result??{warmed:false,segmentPrefetched:false})
+    .finally(() => warming.delete(key));
   warming.set(key, job);
   return job;
 }
