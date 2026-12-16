@@ -186,20 +186,21 @@ export const RiffanOriginalsCollection: React.FC = () => {
                     setStatus('loading');
                     setActive(g.id);
                   }}
-                  className="group relative flex flex-col overflow-hidden rounded-xl bg-[#0B0B0E] border border-white/[0.07] hover:border-white/25 text-left cursor-pointer active:scale-[0.99] transition-all duration-200 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
+                  className="rtv-motion-game-card group relative flex flex-col overflow-hidden rounded-xl bg-[#0B0B0E] border border-white/[0.07] hover:border-white/25 text-left cursor-pointer active:scale-[0.99] transition-all duration-200 focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
                 >
-                  <div className="relative aspect-video w-full overflow-hidden bg-[#141418]">
+                  <div className="rtv-motion-game-art relative aspect-video w-full overflow-hidden bg-[#141418]">
                     <img
                       src={GAME_ARTWORK[g.id]}
                       alt={g.title}
                       loading="lazy"
                       decoding="async"
-                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      className="rtv-motion-game-image w-full h-full object-cover"
                     />
                     <div
                       aria-hidden="true"
                       className="absolute inset-0 bg-gradient-to-t from-[#0B0B0E] via-[#0B0B0E]/20 to-transparent"
                     />
+                    <span aria-hidden="true" className="rtv-motion-glow"/>
                     <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-black/70 backdrop-blur-md text-[11px] font-semibold text-zinc-100">
                       {g.categoryLabel}
                     </span>
