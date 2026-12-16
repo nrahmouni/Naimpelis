@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Install the dedicated ticket-only edge from the already deployed Riffan image."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+
+APP="riffan-riffan-8hyrnl"
+EDGE="riffan-turbo-edge"
+HOST="riffantv.duckdns.org"
+ROUTER=Path("/etc/dokploy/traefik/dynamic/riffan-turbo-edge.yml")
+PRIVATE=Path("/root/.riffan-turbo-edge/turbostream-private.json")
+PREFIX="/api/turbostream/media/"
+
+def docker(*args):
+    p=subprocess.run(["docker",*args],stdout=subprocess.PIPE,stderr=subprocess.PIPE,check=False)
+    if p.returncode:raise RuntimeError("Docker failed: "+args[0])
+    return p.stdout
+
+def atomic(path,data,mode):
+    tmp=path.with_suffix(".tmp")
+    fd=os.open(tmp,os.O_CREAT|os.O_EXCL|os.O_WRONLY,mode)
+    try:
+        with os.fdopen(fd,"wb") as f:f.write(data)
+        os.replace(tmp,path)
+    finally:
+        if tmp.exists():tmp.unlink()
+
+def rollback():
+    if ROUTER.exists():ROUTER.unlink()
+    if docker("ps","-aq","--filter","name=^/"+EDGE+"$").strip():
+        docker("rm","-f",EDGE)
+    if PRIVATE.exists():PRIVATE.unlink()
+    print("Dedicated edge removed; normal application router retained.")
+
+def apply():
+    if ROUTER.exists() or PRIVATE.exists() or docker("ps","-aq","--filter","name=^/"+EDGE+"$").strip():
+        raise RuntimeError("Existing edge found; use rollback before reinstalling")
+    if not ROUTER.parent.is_dir():raise RuntimeError("Dokploy dynamic directory not found")
+    ids=docker("ps","-q","--filter","label=com.docker.swarm.service.name="+APP).decode().split()
+    if len(ids)!=1:raise RuntimeError("Expected exactly one running Riffan task")
+    app=ids[0]
+    docker("exec",app,"test","-f","/app/dist-server/turboEdgeServer.mjs")
+    mode=docker("exec",app,"sh","-c",'printf "%s" "${TURBOSTREAM_MODE:-off}"').decode()
+    if mode!="on":raise RuntimeError("Provision approved media and deploy Riffan with TURBOSTREAM_MODE=on first")
+    override=docker("exec",app,"sh","-c",'test -z "$TURBOSTREAM_ROUTES_JSON" && test -z "$TURBOSTREAM_TICKET_KEY" && test -z "$TURBOSTREAM_PRIVATE_FILE" && printf yes')
+    if override!=b"yes":raise RuntimeError("Use the shared private route file without environment overrides")
+    raw=docker("exec",app,"cat","/app/data/turbostream-private.json")
+    doc=json.loads(raw)
+    if len(raw)>1_100_000 or not re.fullmatch(r"[a-fA-F0-9]{64}",doc.get("key","")) or not doc.get("routes"):
+        raise RuntimeError("Valid approved route map required")
+    image=docker("inspect","--format","{{.Image}}",app).decode().strip()
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}",image):raise RuntimeError("Invalid local image ID")
+    PRIVATE.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+    os.chmod(PRIVATE.parent,0o700)
+    try:
+        atomic(PRIVATE,raw,0o600)
+        docker("run","-d","--name",EDGE,"--network","dokploy-network",
+            "--restart","unless-stopped","--memory","384m","--cpus","0.75","--pids-limit","128",
+            "--security-opt","no-new-privileges","--cap-drop","ALL",
+            "--mount","type=bind,src="+str(PRIVATE)+",dst=/run/turbo-private.json,readonly",
+            "-e","TURBOSTREAM_MODE=on","-e","TURBOSTREAM_PRIVATE_FILE=/run/turbo-private.json",
+            "-e","PUBLIC_BASE_URL=https://"+HOST,"-e","NODE_OPTIONS=--max-old-space-size=192",
+            "--health-cmd",'node -e "fetch(\'http://127.0.0.1:3002/health\').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
+            "--health-interval","10s","--health-timeout","3s","--health-retries","3",
+            "--entrypoint","node",image,"dist-server/turboEdgeServer.mjs")
+        for _ in range(25):
+            try:
+                docker("exec",EDGE,"node","-e","fetch('http://127.0.0.1:3002/health',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))")
+                break
+            except RuntimeError:time.sleep(2)
+        else:raise RuntimeError("Edge did not become ready")
+        # Independent dynamic file: no modification of Dokploy's generated application router.
+        cfg={"http":{"routers":{"riffan-turbo-edge-router":{"rule":"Host("+chr(96)+HOST+chr(96)+") && PathPrefix("+chr(96)+PREFIX+chr(96)+")","entryPoints":["websecure"],"priority":1000,"tls":{},"service":"riffan-turbo-edge-failover"}},
+              "services":{"riffan-turbo-edge-failover":{"failover":{"service":"riffan-turbo-edge-primary","fallback":"riffan-turbo-edge-backup"}},
+              "riffan-turbo-edge-primary":{"loadBalancer":{"servers":[{"url":"http://"+EDGE+":3002"}],"healthCheck":{"path":"/health","interval":"5s","timeout":"2s"}}},
+              "riffan-turbo-edge-backup":{"loadBalancer":{"servers":[{"url":"http://"+APP+":3000"}]}}}}}
+        # JSON is a valid YAML document. Traefik reloads the .yml file.
+        atomic(ROUTER,json.dumps(cfg).encode(),0o644)
+        for _ in range(15):
+            probe=subprocess.run(["curl","-sS","--max-time","5","--resolve",HOST+":443:127.0.0.1",
+                  "-D","-","-o","/dev/null","https://"+HOST+PREFIX+"invalid-test-ticket"],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+            if probe.returncode==0 and re.search(rb"(?im)^x-riffan-turbo-edge:\s*1\s*$",probe.stdout) and re.search(rb"(?m)^HTTP/\S+\s+404\b",probe.stdout):
+                print("Edge active. Invalid ticket rejected. No public admin route.")
+                return
+            time.sleep(2)
+        raise RuntimeError("HTTPS edge smoke test failed")
+    except BaseException:
+        rollback()
+        raise
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser()
+    g=p.add_mutually_exclusive_group(required=True)
+    g.add_argument("--apply",action="store_true")
+    g.add_argument("--rollback",action="store_true")
+    a=p.parse_args()
+    try:apply() if a.apply else rollback()
+    except Exception as e:
+        print("Edge operation stopped:",type(e).__name__,file=sys.stderr)
+        if isinstance(e,RuntimeError):print(str(e),file=sys.stderr)
+        sys.exit(1)
