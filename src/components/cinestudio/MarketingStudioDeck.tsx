@@ -79,6 +79,7 @@ export const MarketingStudioDeck: React.FC<MarketingStudioDeckProps> = ({
   const [capturingShotId, setCapturingShotId] = useState<string | null>(null);
   const [renderingTrailer, setRenderingTrailer] = useState<boolean>(false);
   const [renderedTrailer, setRenderedTrailer] = useState<RenderedTrailerResult | null>(null);
+  const [renderedPlan,setRenderedPlan]=useState<MarketingTrailerPlan|null>(null);
   const [trailerError, setTrailerError] = useState<string | null>(null);
 
   // Beat-Sync Audio Engine state
@@ -88,10 +89,12 @@ export const MarketingStudioDeck: React.FC<MarketingStudioDeckProps> = ({
   const [beatError, setBeatError] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const beatAbortRef=useRef<AbortController|null>(null);
 
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      beatAbortRef.current?.abort();
     };
   }, []);
 
@@ -217,6 +220,7 @@ export const MarketingStudioDeck: React.FC<MarketingStudioDeckProps> = ({
         throw new Error(data.error || 'Error renderizando el tráiler MP4');
       }
       setRenderedTrailer(data.job);
+      setRenderedPlan(currentPlan);
       onNotify?.(`Tráiler MP4 generado (${data.job.durationSec.toFixed(1)}s · ${data.job.aspectRatio}).`);
     } catch (err) {
       if ((err as Error)?.name === 'AbortError') return;
@@ -228,9 +232,9 @@ export const MarketingStudioDeck: React.FC<MarketingStudioDeckProps> = ({
 
   const handleRunBeatSync = async (applyToProject: boolean) => {
     if (!activeProject) return;
-    abortRef.current?.abort();
+    beatAbortRef.current?.abort();
     const ctrl = new AbortController();
-    abortRef.current = ctrl;
+    beatAbortRef.current = ctrl;
     setBeatLoading(true);
     setBeatError(null);
     try {
@@ -549,6 +553,11 @@ export const MarketingStudioDeck: React.FC<MarketingStudioDeckProps> = ({
                   </span>
                 </div>
 
+                <div className="relative mx-auto w-full max-w-[360px] overflow-hidden rounded-xl border border-white/10 bg-[#070911]" style={{aspectRatio:aspectRatio.replace(':',' / ')}}>
+                  {selectedShot.captureDataUrl&&<img src={selectedShot.captureDataUrl} alt="Captura del plano" className="absolute inset-0 w-full h-full object-cover"/>}
+                  <div className="absolute inset-x-0 bottom-0 h-[30%] bg-[#05060B]/85 flex items-center px-[6%] py-[2%]"><div className="min-w-0 w-full border-l-[3px] pl-2" style={{borderColor:selectedShot.accentHex}}><p className="text-[9px] font-bold truncate" style={{color:selectedShot.accentHex}}>{selectedShot.kicker}</p><p className="text-xs sm:text-sm font-extrabold text-white break-words line-clamp-2">{selectedShot.headline}</p><p className="text-[9px] text-zinc-300 truncate">{selectedShot.subheadline}</p></div></div>
+                </div>
+                <p className="text-[10px] text-zinc-400">Vista orientativa del encuadre y los textos; el MP4 se renderiza en servidor.</p>
                 <div className="flex gap-2 flex-wrap">
                   <button type="button" disabled={selectedShot.order<=1||renderingTrailer} onClick={()=>moveShot(selectedShot.id,-1)} className="min-h-10 rounded-lg bg-white/10 px-3 text-xs text-white disabled:opacity-40">← Anterior</button>
                   <button type="button" disabled={selectedShot.order>=shots.length||renderingTrailer} onClick={()=>moveShot(selectedShot.id,1)} className="min-h-10 rounded-lg bg-white/10 px-3 text-xs text-white disabled:opacity-40">Siguiente →</button>
@@ -658,6 +667,7 @@ export const MarketingStudioDeck: React.FC<MarketingStudioDeckProps> = ({
 
               {renderedTrailer && (
                 <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-400/30 space-y-2">
+                  {renderedPlan!==currentPlan&&<p role="status" className="text-xs text-amber-200">Este vídeo corresponde a una versión anterior. Genera otro MP4 para incluir los cambios.</p>}
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-emerald-200 inline-flex items-center gap-1">
                       <Check className="w-3.5 h-3.5" />
