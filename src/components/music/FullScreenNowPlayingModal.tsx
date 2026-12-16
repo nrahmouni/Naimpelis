@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useReducedMotion } from 'motion/react';
+import { MotionPlayIcon } from '../../design-system/primitives/MotionPlayIcon';
 import {
   Car,
   ChevronDown,
@@ -786,11 +787,7 @@ export const FullScreenNowPlayingModal: React.FC<{
             aria-label={isPlaying ? m.pause : m.playNow}
             className="rtv-song-toggle w-15 h-15 sm:w-16 sm:h-16 rounded-full bg-gradient-to-br from-[#3B82F6] via-[#6366F1] to-[#60A5FA] hover:scale-105 text-white flex items-center justify-center shadow-[0_14px_36px_rgba(59,130,246,0.45)] cursor-pointer transition-transform active:scale-95"
           >
-            {isPlaying ? (
-              <Pause className="w-7 h-7 fill-current" />
-            ) : (
-              <Play className="w-7 h-7 fill-current ml-0.5" />
-            )}
+            <MotionPlayIcon playing={isPlaying} size={28}/>
           </button>
 
           <button
