@@ -669,19 +669,20 @@ export const GamesHubLobby: React.FC<GamesHubLobbyProps> = ({
           const live = isLiveGame(game.id);
           const isFav = library.favorites.includes(game.id);
           return (
-            <div key={game.id} className="nc-game-card group relative min-w-0 flex flex-col rounded-2xl bg-[#121218] hover:bg-[#191922] transition-colors">
+            <div key={game.id} className="nc-game-card rtv-motion-game-card group relative min-w-0 flex flex-col rounded-2xl bg-[#121218] hover:bg-[#191922] transition-colors">
               <button
                 type="button"
                 onClick={() => setDetailGameId(game.id)}
                 className="w-full flex-1 rounded-2xl overflow-hidden text-left flex flex-col cursor-pointer focus-visible:outline-2 focus-visible:outline-[#A78BFA] motion-safe:active:scale-[0.98] transition-transform"
               >
               <div
-                className={`relative w-full aspect-video bg-gradient-to-br ${game.backdropClass} overflow-hidden`}
+                className={`rtv-motion-game-art relative w-full aspect-video bg-gradient-to-br ${game.backdropClass} overflow-hidden`}
               >
                 <GameLogoArtwork
                   gameId={game.id}
-                  className="w-full h-full motion-safe:group-hover:scale-[1.04] transition-transform duration-300"
+                  className="rtv-motion-game-image w-full h-full"
                 />
+                <span aria-hidden="true" className="rtv-motion-glow"/>
                 {live && (
                   <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-emerald-400 text-zinc-950 text-xs font-black uppercase tracking-wider shadow-md">
                     {pickLang(lang, { es: 'En sala', ca: 'En sala', en: 'Live' })}
