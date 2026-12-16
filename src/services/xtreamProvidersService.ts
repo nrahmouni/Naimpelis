@@ -83,7 +83,7 @@ export async function fetchProvidersCatalogSummary(
 
 export async function syncSingleProviderCatalog(
   providerId: string,
-  options: { forceRefresh?: boolean; signal?: AbortSignal; summaryHint?: PublicProviderSummary } = {}
+  options: { forceRefresh?: boolean; signal?: AbortSignal; summaryHint?: PublicProviderSummary; minimumSyncedAt?: number } = {}
 ): Promise<ProviderCatalogData> {
   const summary =
     options.summaryHint ||
@@ -99,6 +99,7 @@ export async function syncSingleProviderCatalog(
     if (
       cached &&
       cached.status === 'ready' &&
+      cached.syncedAt >= (options.minimumSyncedAt || 0) &&
       cached.counts.live + cached.counts.movies + cached.counts.series > 0
     ) {
       return cached;
@@ -195,7 +196,7 @@ export async function syncAllDefaultProvidersProgressively(
   }
 
   const effectiveSummaries: PublicProviderSummary[] =
-    catalogSummary && catalogSummary.providers.length > 0
+    catalogSummary
       ? catalogSummary.providers
           .filter((p) => p.enabled !== false)
           .map((p) => ({
@@ -207,6 +208,7 @@ export async function syncAllDefaultProvidersProgressively(
           }))
       : DEFAULT_PROVIDER_SUMMARIES;
 
+  const currentServerTimes = new Map((catalogSummary?.providers || []).map(p => [p.id, p.syncedAt || 0]));
   const results: ProviderCatalogData[] = new Array(effectiveSummaries.length);
   const queueIndices: number[] = [];
 
@@ -217,6 +219,7 @@ export async function syncAllDefaultProvidersProgressively(
         if (
           cached &&
           cached.status === 'ready' &&
+          cached.syncedAt >= (currentServerTimes.get(summary.id) || 0) &&
           cached.counts.live + cached.counts.movies + cached.counts.series > 0
         ) {
           results[idx] = cached;
@@ -255,6 +258,7 @@ export async function syncAllDefaultProvidersProgressively(
           forceRefresh: opts.forceRefresh,
           signal: opts.signal,
           summaryHint: summary,
+          minimumSyncedAt: currentServerTimes.get(summary.id),
         }).catch(() => createEmptyErrorCatalog(summary));
         results[idx] = data;
         if (!opts.signal?.aborted) {
