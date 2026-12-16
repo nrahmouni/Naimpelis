@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {normalizeMotionLayers,motionLayerFrame,buildMotionLayerAss} from '../shared/studioMotionLayers';
+import {normalizeMotionLayers,motionLayerFrame,buildMotionLayerAss,buildMotionLayerTemplate} from '../shared/studioMotionLayers';
 const title={id:'title',text:'Hola mundo',startSec:1,endSec:3,x:.2,y:.3,endX:.8,endY:.7,fontScale:.04,color:'#FF9900',fade:true};
 describe('Studio motion layers',()=>{
  it('interpolates normalized keyframes and respects visibility',()=>{
@@ -21,5 +21,16 @@ describe('Studio motion layers',()=>{
   expect(ass).toContain('\\fad(250,250)');
   expect(ass).toContain('0:00:01.00,0:00:03.00');
   expect(buildMotionLayerAss([title],720,1280,.5)).toBe('');
+ });
+});
+describe('Motion title recipes',()=>{
+ it('creates three distinct editable two-layer recipes with bounded time',()=>{
+  for(const type of ['cinematic_title','lower_third','chapter_marker'] as const){
+   const layers=buildMotionLayerTemplate(type,2,'example');
+   expect(layers).toHaveLength(2);
+   expect(new Set(layers.map(l=>l.id)).size).toBe(2);
+   expect(layers.every(l=>l.endSec===2)).toBe(true);
+   expect(buildMotionLayerAss(layers,720,1280,2)).toContain('Dialogue: 1,');
+  }
  });
 });
