@@ -43,13 +43,19 @@ export function warmCatalog(params: URLSearchParams, delay = 120) {
       if (!data?.success) return invalidate();
       if (!data.streamUrl || !params.has('tmdbId') || params.has('force') ||
           params.has('url') || prepared.get(key) !== until || until <= Date.now()) return;
-      const entry = { data, expires: until };
+      // The deduplication window is not the lifetime of a playable handoff.
+      // Keep resolved links briefly and never beyond the upstream expiry.
+      const now = Date.now();
+      const advertisedExpiry = typeof data.expiresAt === 'number' && Number.isFinite(data.expiresAt) ? data.expiresAt : Infinity;
+      const expires = Math.min(until, now + 12_000, advertisedExpiry);
+      if (expires <= now) return invalidate();
+      const entry = { data, expires };
       if (ready.size >= 8) ready.delete(ready.keys().next().value!);
       ready.set(key, entry);
       setTimeout(() => {
         if (ready.get(key) === entry) ready.delete(key);
         invalidate();
-      }, until - Date.now());
+      }, Math.max(0, expires - Date.now()));
     }).catch(invalidate);
   }, delay);
   return () => { clearTimeout(timer); controller.abort(); };
