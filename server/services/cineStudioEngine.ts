@@ -1400,6 +1400,11 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
   if (opts.signal?.aborted || pool.length === 0) {
     return buildDeterministicPlan();
   }
+  if (opts.editorialEvidence && process.env.STUDIO_AI_MODE === 'browser_manual') {
+    const draft=buildDeterministicPlan();
+    if (!isOriginalAudioOnly) return {...draft,aiEngineMeta:{engine:'deterministic',model:'gemini-browser-draft',fallbackUsed:true,fallbackReason:'Montaje preparado para importar el guion desde Gemini Browser.',lastAction:'analyze_plan',updatedAt:Date.now()}};
+    return draft;
+  }
   if (!studioOllamaConfig()) {
     return buildDeterministicFallback();
   }
