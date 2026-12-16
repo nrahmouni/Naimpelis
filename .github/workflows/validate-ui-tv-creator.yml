@@ -23,7 +23,7 @@ jobs:
         if: always()
         run: |
           npx vitest run tests/turboStreamRouting.test.ts
-          python3 -m py_compile deploy/turbostream/catalog_inventory.py deploy/turbostream/provision.py deploy/turbostream/edge.py
+          python3 -m py_compile deploy/turbostream/catalog_inventory.py deploy/turbostream/provision.py deploy/turbostream/edge.py deploy/turbostream/prepare_cutover.py
       - name: Cinema discovery engine regression tests
         if: always()
         run: npx vitest run tests/cineDiscoverEngine.test.ts
