@@ -117,7 +117,7 @@ def local_url(ref,base,port):
     u=urlsplit(urljoin(base,ref))
     if u.scheme!="http" or u.hostname!="127.0.0.1" or u.port not in (8901,port) or u.username or u.password or u.fragment:
         raise ValueError("Foreign pilot resource")
-    if not re.match(r"^/(?:m3u-stream|live|hls)/",u.path) or re.search(r"%(?:2f|5c|00|2e)",u.path,re.I):
+    if not re.match(r"^/(?:m3u-stream|live|hls|cvs)/",u.path) or re.search(r"%(?:2f|5c|00|2e)",u.path,re.I):
         raise ValueError("Non-media pilot resource")
     return "http://127.0.0.1:"+str(port)+u.path+("?" + u.query if u.query else "")
 

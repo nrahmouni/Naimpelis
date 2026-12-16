@@ -16,7 +16,7 @@ const gateway='http://riffan-turbostream:8901';
 const legacy='http://127.0.0.1:3000';
 const map=JSON.parse(fs.readFileSync('/app/data/turbostream-private.json','utf8'));
 const indexes=JSON.parse(process.argv[2]);
-const safeMedia=/^\/(?:m3u-stream|live|movie|series|video|hls)\//;
+const safeMedia=/^\/(?:m3u-stream|live|movie|series|video|hls|cvs)\//;
 const safeLegacy=/^\/api\/(?:hls-proxy|ts-proxy)(?:\/|$)/;
 function classify(text){
   const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);

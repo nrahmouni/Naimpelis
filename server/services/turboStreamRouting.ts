@@ -21,7 +21,7 @@ function resolveGatewayOrigin(): string {
 }
 
 const GATEWAY = resolveGatewayOrigin();
-const MEDIA_PATH = /^\/(?:m3u-stream|live|movie|series|video|hls)\//;
+const MEDIA_PATH = /^\/(?:m3u-stream|live|movie|series|video|hls|cvs)\//;
 const kinds = new Set<TurboKind>(['live-hls', 'vod-hls', 'live-ts', 'vod-mp4']);
 
 export interface TurboMasterVariant {
@@ -100,7 +100,7 @@ export function parseTurboRoutes(raw: string): Map<string, TurboRoute> {
         continue;
       }
       const path = safeTurboPath(gatewayPath);
-      if (!path || path.startsWith('/hls/')) continue; // entry must be a provisioned stream, not a transient session
+      if (!path || path.startsWith('/hls/') || path.startsWith('/cvs/')) continue; // entry must be a provisioned stream, not a transient session or virtual segment
       const typedKind = kind as TurboKind;
       const id = createHash('sha256')
         .update(sourceUrl + '\0' + path + '\0' + typedKind)
