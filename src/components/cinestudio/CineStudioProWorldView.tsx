@@ -47,6 +47,7 @@ import { MarketingStudioDeck } from './MarketingStudioDeck';
 import { StudioWorkspaceHeader } from './StudioWorkspaceHeader';
 import { StudioGeminiManualPanel } from './StudioGeminiManualPanel';
 import { StudioMotionCaptionPreview } from './StudioMotionCaptionPreview';
+import { MotionProgressRing } from '../../design-system/primitives/MotionProgressRing';
 import { StudioMotionLayerEditor } from './StudioMotionLayerEditor';
 import { normalizeMotionLayers } from '../../../shared/studioMotionLayers';
 import {
@@ -879,11 +880,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 <p className="text-xs text-zinc-300 break-words" role="status" aria-live="polite">{activeProject.statusMessage}</p>
               </div>
             </div>
-            <span className="font-mono text-sm font-bold text-rose-300 tabular-nums shrink-0">
-              {activeProject.progressPct}%
-            </span>
+            <MotionProgressRing value={activeProject.progressPct} label="Progreso del análisis" className="text-violet-300" size={48}/>
           </div>
-          <div role="progressbar" aria-label="Progreso del análisis" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, activeProject.progressPct))} className="w-full h-3 rounded-full bg-white/[0.07] overflow-hidden">
+          <div aria-hidden="true" className="w-full h-3 rounded-full bg-white/[0.07] overflow-hidden">
             <div
               style={{ width: `${Math.max(0, Math.min(100, activeProject.progressPct))}%` }}
               className="h-full bg-gradient-to-r from-rose-500 via-[#9146FF] to-[#38BDF8] transition-all duration-300"
