@@ -1,3 +1,4 @@
+import type { StudioMotionLayer } from './studioMotionLayers';
 export type CineStudioAspectRatio = '16:9' | '9:16' | '1:1';
 export type CineStudioResolution = '576p' | '720p' | '1080p';
 export type CineStudioNarrativeStyle =
@@ -93,6 +94,7 @@ export interface CineStudioSceneCandidate {
 }
 
 export interface CineStudioSceneClip {
+  motionLayers?: StudioMotionLayer[];
   id: string;
   partIndex: number;
   actTitle: string;
