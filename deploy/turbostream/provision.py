@@ -131,6 +131,10 @@ def main():
     if len(ids)!=1:
         raise RuntimeError("Expected exactly one running Riffan service task")
     app=ids[0]
+    # Do not rotate credentials under an active accelerated deployment.
+    mode=docker("exec",app,"sh","-c",'printf "%s" "${TURBOSTREAM_MODE:-off}"').decode()
+    if mode=="on":
+        raise RuntimeError("Disable TurboStream in Dokploy and deploy before replacing an active map")
     mounts=json.loads(docker("inspect","--format","{{json .Mounts}}",app))
     if not any(m.get("Destination")==DATA and m.get("RW") and m.get("Type") in ("volume","bind") for m in mounts):
         raise RuntimeError("Riffan data directory is not persistent and writable")
@@ -141,7 +145,7 @@ def main():
     old=originals["source.yml"].decode()
     if "turbo-pilot" not in old and PREFIX not in old:
         raise RuntimeError("Gateway is not the expected dedicated pilot or managed batch")
-    # Keep a host-local and volume-local snapshot of the old configuration.
+    # Keep a volume-local snapshot of the old configuration.
     backup="/app/backup/turbo-batch-"+str(time.time_ns())
     docker("exec",GATEWAY,"mkdir","-m","700",backup)
     for n,raw in originals.items():
@@ -204,6 +208,6 @@ if __name__=="__main__":
         print("Provisioning stopped:",type(e).__name__,file=sys.stderr)
         if isinstance(e,(RuntimeError,ValueError)) and not isinstance(e,json.JSONDecodeError):
             # Our own fixed messages are safe; avoid third-party messages.
-            if str(e).startswith(("Docker operation failed:","Expected exactly","Riffan data","Gateway is not","Gateway did not","Route file","Explicit","Missing or invalid","Only stable","Non-public","Duplicate source","HLS source","MP4 source","Inventory too","Expected 1","Initial viewer","Invalid source")):
+            if str(e).startswith(("Disable TurboStream","Docker operation failed:","Expected exactly","Riffan data","Gateway is not","Gateway did not","Route file","Explicit","Missing or invalid","Only stable","Non-public","Duplicate source","HLS source","MP4 source","Inventory too","Expected 1","Initial viewer","Invalid source")):
                 print(str(e),file=sys.stderr)
         sys.exit(1)
