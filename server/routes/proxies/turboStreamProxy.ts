@@ -1,0 +1,136 @@
+import type express from 'express';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { parseTurboRoutes, isTurboHls, safeTurboPath, sealTurboTicket, openTurboTicket, rewriteTurboManifest, TURBO_GATEWAY_ORIGIN, type TurboRoute } from '../../services/turboStreamRouting.ts';
+import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxyUtils.ts';
+
+const MODE = process.env.TURBOSTREAM_MODE === 'on';
+const KEY_HEX = process.env.TURBOSTREAM_TICKET_KEY || '';
+const KEY = /^[a-fA-F0-9]{64}$/.test(KEY_HEX) ? Buffer.from(KEY_HEX,'hex') : null;
+const routes = MODE && KEY ? parseTurboRoutes(process.env.TURBOSTREAM_ROUTES_JSON || '') : new Map<string,TurboRoute>();
+const routesById = new Map([...routes.values()].map(route=>[route.id,route]));
+const cooldown = new Map<string,number>();
+const counters = { attempts:0, successes:0, initialFallbacks:0, resourceFailures:0 };
+const MAX_MANIFEST = 512*1024;
+const MAX_IN_FLIGHT = 24;
+let active = 0;
+
+export function getTurboStreamSnapshot() {
+  return { enabled:MODE && !!KEY, approvedRoutes:routes.size, active, ...counters };
+}
+function isCooling(route:TurboRoute) {
+  const expiry=cooldown.get(route.id) || 0;
+  if(expiry > Date.now())return true;
+  cooldown.delete(route.id);
+  return false;
+}
+function cool(route:TurboRoute) { cooldown.set(route.id,Date.now()+30_000); }
+function publicPrefix():string {
+  try {
+    const url=new URL(process.env.PUBLIC_BASE_URL || '');
+    return url.protocol==='https:' && !url.username && !url.password ? url.origin : '';
+  }catch{return '';}
+}
+async function readManifest(response:Response):Promise<string> {
+  const reader=response.body?.getReader();
+  if(!reader)throw new Error('Empty manifest');
+  const chunks:Uint8Array[]=[];let total=0;
+  try{
+    while(true){
+      const {done,value}=await reader.read();
+      if(done)break;
+      total+=value.byteLength;
+      if(total>MAX_MANIFEST)throw new Error('Oversize manifest');
+      chunks.push(value);
+    }
+    return Buffer.concat(chunks).toString('utf8');
+  }finally{await reader.cancel().catch(()=>undefined);}
+}
+async function deliver(req:express.Request,res:express.Response,route:TurboRoute,path:string,initial:boolean):Promise<void> {
+  if(!KEY || !safeTurboPath(path) || active>=MAX_IN_FLIGHT)throw new Error('Gateway unavailable');
+  const range=typeof req.headers.range==='string'?req.headers.range:'';
+  if(range && !/^bytes=(?:\d+-\d*|-\d+)$/i.test(range))throw new Error('Unsupported range');
+  const ctrl=new AbortController();
+  const closed=()=>{if(!res.writableEnded)ctrl.abort();};
+  res.once('close',closed);
+  const timeout=setTimeout(()=>ctrl.abort(),1800);
+  timeout.unref?.();
+  let upstream:Response|undefined;
+  active++;
+  try{
+    upstream=await fetch(TURBO_GATEWAY_ORIGIN+path,{
+      method:req.method==='HEAD'?'HEAD':'GET',redirect:'error',signal:ctrl.signal,
+      headers:{'Accept-Encoding':'identity',...(range?{Range:range}:{})}
+    });
+    if(!upstream.ok || (range && upstream.status!==206))throw new Error('Gateway status');
+    const ct=(upstream.headers.get('content-type')||'').toLowerCase();
+    const isManifest=ct.includes('mpegurl') || /\.m3u8(?:\?|$)/i.test(path) || (initial && isTurboHls(route));
+    if(isManifest){
+      if(req.method==='HEAD' || range)throw new Error('Unsupported manifest request');
+      const body=await readManifest(upstream);
+      const rewritten=rewriteTurboManifest(body,path,child=>publicPrefix()+'/api/turbostream/media/'+sealTurboTicket(KEY,route,child));
+      if(ctrl.signal.aborted || res.destroyed)throw new Error('Closed');
+      applyProxyCorsHeaders(res,getOrCreateRequestId(req));
+      res.setHeader('Cache-Control','private, no-store');
+      res.setHeader('Content-Type','application/vnd.apple.mpegurl; charset=utf-8');
+      res.setHeader('X-Riffan-Media-Route','turbostream');
+      res.status(200).send(rewritten);
+      return;
+    }
+    if(!/^(?:video\/|audio\/|application\/octet-stream|text\/vtt)/i.test(ct))throw new Error('Non-media gateway response');
+    if(initial && route.kind==='vod-mp4' && !/^(?:video\/mp4|application\/octet-stream)/i.test(ct))throw new Error('Not MP4');
+    const encoding=upstream.headers.get('content-encoding');
+    if(encoding && encoding!=='identity')throw new Error('Unexpected compression');
+    const contentRange=upstream.headers.get('content-range');
+    if(upstream.status===206 && (!contentRange || !/^bytes \d+-\d+\/(?:\d+|\*)$/i.test(contentRange)))throw new Error('Invalid range response');
+    if(req.method!=='HEAD' && !upstream.body)throw new Error('Missing media body');
+    clearTimeout(timeout);
+    if(ctrl.signal.aborted || res.destroyed)throw new Error('Closed');
+    applyProxyCorsHeaders(res,getOrCreateRequestId(req));
+    res.setHeader('Cache-Control','private, no-store');
+    res.setHeader('Content-Type',ct);
+    res.setHeader('X-Riffan-Media-Route','turbostream');
+    for(const header of ['content-length','content-range','accept-ranges']){
+      const value=upstream.headers.get(header);
+      if(value)res.setHeader(header,value);
+    }
+    res.status(upstream.status);
+    if(req.method==='HEAD'){res.end();return;}
+    res.flushHeaders();
+    await pipeline(Readable.fromWeb(upstream.body! as Parameters<typeof Readable.fromWeb>[0]),res);
+  }finally{
+    clearTimeout(timeout);
+    res.off('close',closed);
+    if(upstream?.body && !upstream.body.locked)await upstream.body.cancel().catch(()=>undefined);
+    active--;
+  }
+}
+
+/** Keep all legacy handling intact unless the exact source is explicitly provisioned. */
+export async function tryTurboStream(req:express.Request,res:express.Response,sourceUrl:string,format:'hls'|'binary',requiresLegacy:boolean):Promise<boolean>{
+  if(requiresLegacy || req.method!=='GET' || req.query.probe==='1' || req.headers['x-riffan-probe']==='1' ||
+     req.query.raw_dvb==='1' || req.query.bypass_cooldown==='1' || req.query.channelId || res.destroyed)return false;
+  const route=routes.get(sourceUrl);
+  if(!route || isTurboHls(route)!==(format==='hls') || isCooling(route))return false;
+  counters.attempts++;
+  try{
+    await deliver(req,res,route,route.gatewayPath,true);
+    counters.successes++;
+    return true;
+  }catch{
+    if(!res.destroyed){cool(route);counters.initialFallbacks++;}
+    if(res.headersSent || res.destroyed){if(!res.destroyed)res.destroy();return true;}
+    return false;
+  }
+}
+export async function handleTurboMedia(req:express.Request,res:express.Response):Promise<void>{
+  const ticket=KEY?openTurboTicket(KEY,String(req.params.ticket||'')):null;
+  const route=ticket?routesById.get(ticket.id):undefined;
+  if(!ticket || !route){res.status(404).end();return;}
+  try{await deliver(req,res,route,ticket.path,false);}
+  catch{
+    if(!res.destroyed){cool(route);counters.resourceFailures++;}
+    if(res.headersSent || res.destroyed){if(!res.destroyed)res.destroy();return;}
+    res.status(502).end();
+  }
+}
