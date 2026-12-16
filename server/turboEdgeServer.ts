@@ -4,6 +4,7 @@ import { applyProxyCorsHeaders, getOrCreateRequestId } from './routes/proxies/pr
 
 const app = express();
 app.disable('x-powered-by');
+app.use('/api/turbostream/media',(_req,res,next)=>{res.setHeader('X-Riffan-Turbo-Edge','1');next();});
 app.get('/health', (_req,res)=>{
   const snap=getTurboStreamSnapshot();
   res.status(snap.enabled && snap.approvedRoutes>0 ? 200 : 503).json({ok:snap.enabled && snap.approvedRoutes>0,role:'riffan-turbo-edge'});
