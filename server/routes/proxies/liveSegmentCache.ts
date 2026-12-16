@@ -1,4 +1,5 @@
 import { LruTtlCache } from '../../utils/lruCache.ts';
+import { isCompleteTsSegment } from './tsCacheIntegrity.ts';
 
 export interface CachedLiveManifestEntry {
   text: string;
@@ -151,7 +152,7 @@ export async function coalesceLiveTsSegmentFetch(
   const flight = (async () => {
     try {
       const res = await fetcher();
-      if (!res || !res.buf || res.buf.byteLength === 0) return null;
+      if (!res || !res.buf || !isCompleteTsSegment(res.buf) || res.buf.byteLength > MAX_LIVE_TS_SEGMENT_BYTES) return null;
       const contentType = res.contentType || 'video/mp2t';
       setCachedLiveTsSegment(url, res.buf, contentType);
       return { buf: res.buf, contentType, ts: Date.now() };
@@ -171,7 +172,7 @@ export function setCachedLiveTsSegment(
 ): void {
   if (!url || !buf) return;
   const bytes = buf.byteLength;
-  if (bytes <= 0 || bytes > MAX_LIVE_TS_SEGMENT_BYTES) return;
+  if (bytes > MAX_LIVE_TS_SEGMENT_BYTES || !isCompleteTsSegment(buf)) return;
 
   const now = Date.now();
   pruneExpiredLiveTsEntries(now);
