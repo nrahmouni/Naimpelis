@@ -63,7 +63,8 @@ async function check(route,index){
     const ct=response.headers.get('content-type')||'';
     const accelerated=response.headers.get('x-riffan-media-route')==='turbostream';
     const edge=response.headers.get('x-riffan-turbo-edge')==='1';
-    const hop={stage,http:response.status,header_ms:Date.now()-t,accelerated,edge};
+    const cache=response.headers.get('x-riffan-turbo-cache')||'none';
+    const hop={stage,http:response.status,header_ms:Date.now()-t,accelerated,edge,cache};
     hops.push(hop);
     if(response.status===307){
       await response.body?.cancel();
@@ -97,7 +98,7 @@ async function check(route,index){
   if(!entry)throw Error('bundle_missing');
   const child=spawn(process.execPath,[entry],{env,stdio:['ignore','ignore','pipe']});
   let pendingLog='', reasons=[];
-  const safeReason=/^\[TurboStream\] (Gateway HTTP [1-5][0-9]{2}|Gateway deadline|Gateway unavailable|Unsupported range|Unsupported manifest request|Unsupported master layout|Invalid HLS|Foreign HLS resource|Unsupported HLS variable|Unsupported encrypted or dynamic HLS|Unsupported URI attribute|Non-media gateway response|Unexpected compression|Invalid range response|Missing media body|Empty manifest|Oversize manifest|Not MP4|Closed|Gateway transport failure) count \d+$/;
+  const safeReason=/^\[TurboStream\] (Gateway HTTP [1-5][0-9]{2}|Gateway deadline|Gateway unavailable|Unsupported range|Unsupported manifest request|Unsupported master layout|Invalid HLS|Foreign HLS resource|Unsupported HLS variable|Unsupported encrypted or dynamic HLS|Unsupported URI attribute|Non-media gateway response|Corrupt media segment|Unexpected compression|Invalid range response|Missing media body|Empty manifest|Oversize manifest|Not MP4|Closed|Gateway transport failure) count \d+$/;
   child.stderr.setEncoding('utf8');
   child.stderr.on('data',chunk=>{
     pendingLog+=chunk;

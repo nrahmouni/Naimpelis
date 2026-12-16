@@ -46,7 +46,7 @@ def fetch(url):
         elapsed=time.monotonic()-t
         if not data:raise RuntimeError("Empty resource")
         if first==b"#" and len(data)>MAX_MANIFEST:raise RuntimeError("Manifest too large")
-        return data,{"headers":round((head-t)*1000),"first":round((first_t-t)*1000),"read":round(elapsed*1000),"bytes":len(data),"route":r.headers.get("X-Riffan-Media-Route")=="turbostream","edge":r.headers.get("X-Riffan-Turbo-Edge")=="1"},r.geturl()
+        return data,{"headers":round((head-t)*1000),"first":round((first_t-t)*1000),"read":round(elapsed*1000),"bytes":len(data),"route":r.headers.get("X-Riffan-Media-Route")=="turbostream","edge":r.headers.get("X-Riffan-Turbo-Edge")=="1","cache":r.headers.get("X-Riffan-Turbo-Cache") or "none"},r.geturl()
 
 def playback(source,bypass):
     query={"url":source}
@@ -68,12 +68,18 @@ def playback(source,bypass):
         if not body.startswith(b"#EXTM3U"):
             if len(records)<2:raise RuntimeError("Not HLS")
             if body[0]!=0x47 and body[4:8] not in (b"ftyp",b"styp",b"moof",b"sidx"):raise RuntimeError("Unrecognized video container")
-            return {"total":round((time.monotonic()-start)*1000),"segment":stats["first"],"bytes":stats["bytes"],"edge":stats["edge"],"turbo":all(x["route"] for x in records),"any_turbo":any(x["route"] for x in records),"all_edge":all(x["edge"] for x in records),"requests":len(records)}
+            return {"total":round((time.monotonic()-start)*1000),"segment":stats["first"],"bytes":stats["bytes"],"edge":stats["edge"],"turbo":all(x["route"] for x in records),"any_turbo":any(x["route"] for x in records),"all_edge":all(x["edge"] for x in records),"cache_hits":sum(x["cache"] in ("hit","coalesced") for x in records),"requests":len(records)}
         lines=body.decode("utf-8").splitlines()
         next_path=next((x.strip() for x in lines if x.strip() and not x.startswith("#")),None)
         if not next_path:raise RuntimeError("No media URI")
         url=urljoin(base,next_path)
     raise RuntimeError("Too many playlist levels")
+
+def pct(values,q):
+    if not values:return None
+    s=sorted(values)
+    idx=min(len(s)-1,max(0,int(-(-len(s)*q//1))-1))
+    return round(s[idx])
 
 def compare(index,source,rounds):
     results={"legacy":[],"turbo":[]}
@@ -103,7 +109,13 @@ def compare(index,source,rounds):
             paired.append(100*(pair["legacy"]-pair["turbo"])/pair["legacy"])
     summary={"index":index,**counts,"legacy_valid":len(results["legacy"]),"turbo_valid":len(results["turbo"]),"pairs":len(paired)}
     for label,values in results.items():
-        if values:summary[label+"_median_ms"]=round(statistics.median(values))
+        if values:
+            summary[label+"_p50_ms"]=pct(values,0.50)
+            summary[label+"_p95_ms"]=pct(values,0.95)
+            summary[label+"_p99_ms"]=pct(values,0.99)
+            summary[label+"_cold_ms"]=round(values[0])
+            if len(values)>1:
+                summary[label+"_warm_p50_ms"]=pct(values[1:],0.50)
     if paired:summary["median_paired_improvement_pct"]=round(statistics.median(paired),1)
     print("SUMMARY",json.dumps(summary),flush=True)
     return summary
@@ -113,7 +125,7 @@ def main():
     group=p.add_mutually_exclusive_group()
     group.add_argument("--index",type=int,default=1,help="1-based index into approved live-HLS routes")
     group.add_argument("--indexes",help="Comma-separated approved indexes, maximum 8 distinct routes")
-    p.add_argument("--rounds",type=int,choices=(1,2,3),default=2)
+    p.add_argument("--rounds",type=int,choices=(1,2,3,4,5),default=3)
     a=p.parse_args()
     indexes=list(dict.fromkeys(int(s.strip()) for s in a.indexes.split(","))) if a.indexes else [a.index]
     if not 1<=len(indexes)<=8:raise RuntimeError("Choose 1 to 8 distinct routes per run")

@@ -128,3 +128,44 @@ Important: the dedicated edge still streams bytes through a separate Node bridge
 First run `python3 edge.py --rollback` if the dedicated worker was installed, then set TURBOSTREAM_MODE=off and TURBOSTREAM_EDGE_ENABLED=0 in RiffanTV and redeploy. Newly started playback will use the legacy proxy; active accelerated HLS tickets will be invalidated, so reopen those streams. For the manually created gateway, docker stop riffan-turbostream is optional after the application rollback. Do not remove production volumes.
 
 Do not reuse previously shared secrets. Rotate exposed JWT, admin, database, Redis and OAuth credentials in a coordinated maintenance procedure.
+
+## 6. Plan Turbo Integral — Architecture, Verification & Rollout
+
+### Key Runtime Components
+- **Intelligent Streaming Router** (`server/services/turboTransportRouter.ts`): classifies stream kind (`live-hls`, `vod-hls`, `live-ts`, `vod-mp4`, `vod-fmp4`) and client device profile (`web`, `mobile-ios`, `mobile-android`, `android-tv`, `tizen`, `webos`), scores route health/latency EWMA, and dynamically routes compatible traffic to `turbo-edge` / `turbo-inline` or safely falls back to `node-legacy`.
+- **ABR HLS & Segment Integrity** (`server/services/turboStreamRouting.ts`, `server/services/turboSegmentValidator.ts`): supports single-variant and multi-variant ABR master playlists, `#EXT-X-MEDIA` alternate audio/subtitles (never stripped), `#EXT-X-MAP` fMP4 init segments, `#EXT-X-DISCONTINUITY`, `#EXT-X-MEDIA-SEQUENCE`, and leading-byte container verification (MPEG-TS `0x47`, ISO BMFF `ftyp`/`styp`/`moof`/`sidx`, WebVTT) before committing headers so HTML-with-200 errors never masquerade as playback.
+- **Turbo Cache & Stampede Coalescing** (`server/services/turboCacheEngine.ts`): bounded L1 LRU cache (default 16 MiB / 256 entries) with adaptive live vs VOD TTL, startup child-playlist & init-segment prewarming, and single-flight coalescing across concurrent viewers for shareable `public-authorized` routes.
+- **Redis-Shared Adaptive Recovery** (`server/services/turboRecoveryPolicy.ts`): exponential cooldown (`30/60/120/240/300s`, 15 min decay) shared between `riffan-riffan-8hyrnl` and `riffan-turbo-edge` via Redis (`riffantv:v1:turbo:breaker:<opaqueRouteId>`) with fail-open local degradation.
+- **Turbo Performance Monitor** (`server/services/turboPerformanceMonitor.ts`): bounded P50/P95/P99 latency rings and explicit separation between handoffs, manifests, verified media bytes/segments, cache hits, and legacy fallbacks exposed in `/api/health`, `/metrics`, and Edge `/health` + `/metrics`.
+
+### Local Synthetic Benchmark (Zero Production Impact)
+Run controlled synthetic Node Legacy vs Turbo comparisons locally (single/ABR HLS, fMP4, TS, MP4 Range 206, 12-viewer stampede coalescing, corrupt HTML rejection, recovery):
+
+```sh
+npx vitest run tests/turboPlanIntegral.test.ts tests/turboStreamProxy.integration.test.ts tests/turboStreamRouting.test.ts tests/turboMediaTimeline.test.ts tests/turboRecoveryPolicy.test.ts
+npx tsx scripts/turbo-benchmark-local.ts
+```
+
+### VPS Verification & Synchronization Sequence (Execute on Contabo VPS via SSH)
+1. Push reviewed commits to `main` and deploy `riffan-riffan-8hyrnl` in Dokploy (`TURBOSTREAM_MODE=on`, `TURBOSTREAM_EDGE_ENABLED=1`).
+2. Inspect parity without mutating production routing:
+   ```sh
+   python3 deploy/turbostream/edge.py --status
+   python3 deploy/turbostream/preflight.py --indexes 1,2,3
+   ```
+3. Synchronize `riffan-turbo-edge` with the new image, private map, and Redis breaker env (mode `0600` env-file):
+   ```sh
+   python3 deploy/turbostream/edge.py --refresh
+   python3 deploy/turbostream/edge.py --status
+   ```
+4. Measure real end-to-end latency (P50/P95/P99, cold vs warm, verified container bytes, excluding fallbacks):
+   ```sh
+   python3 deploy/turbostream/benchmark.py --indexes 1,2,3 --rounds 3
+   docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\t{{.NetIO}}'
+   ```
+5. Instant rollback if error rate, stalls, or resource ceilings regress:
+   ```sh
+   python3 deploy/turbostream/edge.py --rollback
+   ```
+   Then set `TURBOSTREAM_MODE=off` and `TURBOSTREAM_EDGE_ENABLED=0` in Dokploy if full legacy mode is required.
+

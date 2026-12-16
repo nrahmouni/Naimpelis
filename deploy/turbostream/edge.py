@@ -14,6 +14,7 @@ EDGE="riffan-turbo-edge"
 HOST="riffantv.duckdns.org"
 ROUTER=Path("/etc/dokploy/traefik/dynamic/riffan-turbo-edge.yml")
 PRIVATE=Path("/root/.riffan-turbo-edge/turbostream-private.json")
+PRIVATE_ENV=Path("/root/.riffan-turbo-edge/edge.env")
 PREFIX="/api/turbostream/media/"
 
 def docker(*args):
@@ -35,6 +36,7 @@ def rollback():
     if docker("ps","-aq","--filter","name=^/"+EDGE+"$").strip():
         docker("rm","-f",EDGE)
     if PRIVATE.exists():PRIVATE.unlink()
+    if PRIVATE_ENV.exists():PRIVATE_ENV.unlink()
     print("Dedicated edge removed; normal application router retained.")
 
 def status():
@@ -60,9 +62,15 @@ def status():
             result["same_image"]=docker("inspect","--format","{{.Image}}",EDGE).decode().strip()==image
     if len(edge_ids)==1:
         try:
-            health=docker("exec",EDGE,"node","-e","fetch('http://127.0.0.1:3002/health',{signal:AbortSignal.timeout(2000)}).then(r=>process.stdout.write(String(r.status))).catch(()=>process.exit(1))")
-            result["edge_health_http"]=int(health)
-        except (RuntimeError,ValueError):
+            raw_health=docker("exec",EDGE,"node","-e","fetch('http://127.0.0.1:3002/health',{signal:AbortSignal.timeout(2000)}).then(async r=>process.stdout.write(JSON.stringify({status:r.status,body:await r.json().catch(()=>null)}))).catch(()=>process.exit(1))")
+            parsed_health=json.loads(raw_health)
+            result["edge_health_http"]=int(parsed_health["status"])
+            body=parsed_health.get("body")
+            if isinstance(body,dict):
+                for key in ("redisBreakerSyncReady","coolingRoutes","cacheHitRatioPct","verifiedMediaSegments","verifiedMediaBytes","active"):
+                    if key in body:
+                        result["edge_"+key]=body[key]
+        except (RuntimeError,ValueError,KeyError,TypeError):
             result["edge_health_http"]=None
     print(json.dumps(result,indent=2))
     print("Read-only status. Health is not proof of media playback.")
@@ -117,25 +125,31 @@ def preflight():
         raise RuntimeError("Valid approved route map required")
     image=docker("inspect","--format","{{.Image}}",app).decode().strip()
     if not re.fullmatch(r"sha256:[0-9a-f]{64}",image):raise RuntimeError("Invalid local image ID")
-    return entrypoints,tls,priority,entrypoint,raw,image
+    redis_env=docker("exec",app,"node","-e","const ks=['REDIS_URL','REDIS_HOST','REDIS_PORT','REDIS_USER','REDIS_PASSWORD','REDIS_DB','REDIS_TLS','REDIS_KEY_PREFIX'];const out=ks.filter(k=>process.env[k]).map(k=>k+'='+String(process.env[k]).replace(/[\\r\\n]/g,''));process.stdout.write(out.join('\\n'));")
+    return entrypoints,tls,priority,entrypoint,raw,image,redis_env
 
 def apply():
     if ROUTER.exists() or PRIVATE.exists() or docker("ps","-aq","--filter","name=^/"+EDGE+"$").strip():
         raise RuntimeError("Existing edge found; use refresh for a deployed edge")
-    entrypoints,tls,priority,entrypoint,raw,image=preflight()
+    entrypoints,tls,priority,entrypoint,raw,image,redis_env=preflight()
     PRIVATE.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
     os.chmod(PRIVATE.parent,0o700)
     try:
         atomic(PRIVATE,raw,0o600)
-        docker("run","-d","--name",EDGE,"--network","dokploy-network",
+        run_args=["run","-d","--name",EDGE,"--network","dokploy-network",
             "--restart","unless-stopped","--memory","384m","--cpus","0.75","--pids-limit","128",
             "--security-opt","no-new-privileges","--cap-drop","ALL",
             "--mount","type=bind,src="+str(PRIVATE)+",dst=/run/turbo-private.json,readonly",
             "-e","TURBOSTREAM_MODE=on","-e","TURBOSTREAM_PRIVATE_FILE=/run/turbo-private.json",
-            "-e","PUBLIC_BASE_URL=https://"+HOST,"-e","NODE_OPTIONS=--max-old-space-size=192",
+            "-e","PUBLIC_BASE_URL=https://"+HOST,"-e","NODE_OPTIONS=--max-old-space-size=192"]
+        if redis_env.strip():
+            atomic(PRIVATE_ENV,redis_env+b"\n",0o600)
+            run_args+=["--env-file",str(PRIVATE_ENV)]
+        run_args+=[
             "--health-cmd",'node -e "fetch(\'http://127.0.0.1:3002/health\').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
             "--health-interval","10s","--health-timeout","3s","--health-retries","3",
-            "--entrypoint","node",image,entrypoint)
+            "--entrypoint","node",image,entrypoint]
+        docker(*run_args)
         for _ in range(25):
             try:
                 docker("exec",EDGE,"node","-e","fetch('http://127.0.0.1:3002/health',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))")
@@ -163,7 +177,7 @@ def apply():
 
 def refresh():
     # Validate the new deployment before changing the existing edge.
-    _,_,_,_,raw,image=preflight()
+    _,_,_,_,raw,image,_=preflight()
     ids=docker("ps","-q","--filter","name=^/"+EDGE+"$").decode().split()
     if len(ids)==1 and ROUTER.is_file() and PRIVATE.is_file():
         try:
