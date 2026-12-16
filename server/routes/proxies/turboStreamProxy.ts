@@ -151,7 +151,9 @@ export async function tryTurboStream(req:express.Request,res:express.Response,so
   const route=routes.get(sourceUrl);
   if(!route || isTurboHls(route)!==(format==='hls') || isCooling(route))return false;
   counters.attempts++;
-  if(EDGE && KEY && format==='binary') {
+  if(EDGE && KEY) {
+    // Start the HLS lease on the same worker that will request its children.
+    // Splitting the master and media playlist between Docker clients can break upstream session admission.
     applyProxyCorsHeaders(res,getOrCreateRequestId(req));
     res.setHeader('Cache-Control','private, no-store');
     res.redirect(307, publicPrefix()+'/api/turbostream/media/'+sealTurboTicket(KEY,route,route.gatewayPath,Date.now(),true));
@@ -170,7 +172,7 @@ export async function tryTurboStream(req:express.Request,res:express.Response,so
 export async function handleTurboMedia(req:express.Request,res:express.Response):Promise<void>{
   const ticket=KEY?openTurboTicket(KEY,String(req.params.ticket||'')):null;
   const route=ticket?routesById.get(ticket.id):undefined;
-  if(!ticket || !route || (ticket.initial && (isTurboHls(route) || ticket.path!==route.gatewayPath))){res.status(404).end();return;}
+  if(!ticket || !route || (ticket.initial && ticket.path!==route.gatewayPath)){res.status(404).end();return;}
   try{await deliver(req,res,route,ticket.path,Boolean(ticket.initial));}
   catch(error){
     if(!res.destroyed){recordFailure(error);cool(route);counters.resourceFailures++;}
@@ -179,7 +181,8 @@ export async function handleTurboMedia(req:express.Request,res:express.Response)
       applyProxyCorsHeaders(res,getOrCreateRequestId(req));
       res.setHeader('Cache-Control','private, no-store');
       const params = new URLSearchParams({url:route.sourceUrl,turbo_bypass:'1'});
-      res.redirect(307,publicPrefix()+'/api/ts-proxy/'+(route.kind==='vod-mp4'?'segment.m4s':'segment.ts')+'?'+params.toString());
+      const legacyPath = isTurboHls(route) ? '/api/hls-proxy' : '/api/ts-proxy/'+(route.kind==='vod-mp4'?'segment.m4s':'segment.ts');
+      res.redirect(307,publicPrefix()+legacyPath+'?'+params.toString());
       return;
     }
     res.status(502).end();
