@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { normalizeMotionLayers } from '../../shared/studioMotionLayers.ts';
 import { editorialCandidates, editorialClipDuration } from './cineStudioEditorialPlan.ts';
 import fs from 'fs';
 import os from 'os';
@@ -1524,6 +1525,7 @@ export async function patchCineStudioProject(
           : existing?.narrationDelaySec;
         return {
           ...s,
+          motionLayers: normalizeMotionLayers(s.motionLayers===undefined?existing?.motionLayers:s.motionLayers),
           narrationAudioFile: safeAudioFile,
           narrationAudioUrl: safeAudioFile ? existing?.narrationAudioUrl : undefined,
           narrationDurationSec: safeAudioFile ? existing?.narrationDurationSec : undefined,
@@ -2373,6 +2375,7 @@ export async function generateScenePreviewClip(
         ov: scene.originalVolume,
         st: scene.subtitleText || '',
         nt: scene.narrationText || '',
+        ml: normalizeMotionLayers(scene.motionLayers),
         fp: scene.focalPanRatio ?? 0.5,
         nar: scene.narrationAudioFile || '',
         vi: project.voiceId,
