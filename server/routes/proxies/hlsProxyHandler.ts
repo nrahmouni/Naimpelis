@@ -39,7 +39,6 @@ import {
   VOD_WARM_SEGMENT_CACHE_TTL_MS,
   consumeWarmRawManifest,
   prefetchSegmentToWarmCache,
-  prewarmVodHlsPipeline,
 } from './liveManifestWarmCache.ts';
 import {
   getStreamStabilitySnapshot,
@@ -552,7 +551,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
 
       let baseUrl = targetUrl;
       let manifestText = '';
-      const warmEntry = !forceAac && req.method !== 'HEAD' ? consumeWarmRawManifest(targetUrl) : null;
+      const warmEntry = !forceAac && req.method !== 'HEAD' ? consumeWarmRawManifest(targetUrl,referer) : null;
 
       if (warmEntry) {
         baseUrl = warmEntry.baseUrl || targetUrl;
@@ -841,11 +840,9 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         }
       } else if (!forceAac && manifestText.includes('#EXT-X-STREAM-INF') && req.method !== 'HEAD') {
         if(cacheTtl && Buffer.byteLength(finalManifest)<=128*1024) vodHlsManifestCache.set(vodCacheKey, finalManifest, cacheTtl);
-        if (!requestAbortCtrl.signal.aborted) {
-          void prewarmVodHlsPipeline(targetUrl, manifestText, baseUrl, effectiveReferer).catch(
-            () => {}
-          );
-        }
+        // A master alone does not establish VOD or the viewer's selected quality.
+        // Leave variant selection to the player; explicit VOD resolver warmup
+        // is separate, avoiding a speculative extra request on live masters.
       } else if (!isStaticVodManifest && req.method !== 'HEAD') {
         markStreamHealthy(`hls:${targetUrl}`, {
           component: 'hls-proxy',
