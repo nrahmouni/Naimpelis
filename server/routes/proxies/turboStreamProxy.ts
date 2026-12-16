@@ -35,7 +35,7 @@ const CHILD_MEDIA_TIMEOUT_MS = 8000;
 const failureCounts = new Map<string,number>();
 function recordFailure(error: unknown) {
   const known = error instanceof Error ? error.message : '';
-  const reason = /^(?:Gateway HTTP [1-5][0-9]{2}|Gateway deadline|Gateway unavailable|Unsupported range|Unsupported manifest request|Invalid HLS|Foreign HLS resource|Unsupported HLS variable|Unsupported encrypted or dynamic HLS|Unsupported URI attribute|Non-media gateway response|Unexpected compression|Invalid range response|Missing media body|Empty manifest|Oversize manifest|Not MP4|Closed)$/.test(known) ? known : 'Gateway transport failure';
+  const reason = /^(?:Gateway HTTP [1-5][0-9]{2}|Gateway deadline|Gateway unavailable|Unsupported range|Unsupported manifest request|Unsupported master layout|Invalid HLS|Foreign HLS resource|Unsupported HLS variable|Unsupported encrypted or dynamic HLS|Unsupported URI attribute|Non-media gateway response|Unexpected compression|Invalid range response|Missing media body|Empty manifest|Oversize manifest|Not MP4|Closed)$/.test(known) ? known : 'Gateway transport failure';
   const count = (failureCounts.get(reason) || 0) + 1;
   failureCounts.set(reason,count);
   if(count===1 || count%25===0) console.warn('[TurboStream]',reason,'count',count);
@@ -101,6 +101,38 @@ async function deliver(req:express.Request,res:express.Response,route:TurboRoute
       if(req.method==='HEAD' || range)throw new Error('Unsupported manifest request');
       const body=await readManifest(upstream);
       const rewritten=rewriteTurboManifest(body,path,child=>publicPrefix()+'/api/turbostream/media/'+sealTurboTicket(key,route,child));
+      // Validate the actual media timeline before committing the master response.
+      // Tuliprox can return HTTP 200 for a synthetic master even when the
+      // origin subsequently fails or emits a custom error playlist.
+      if(initial && isTurboHls(route)){
+        const lines=body.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+        if(lines.some(line=>line.startsWith('#EXT-X-STREAM-INF:'))){
+          const variants=lines.filter(line=>!line.startsWith('#'));
+          // Only the single shared variant is qualified here. Do not silently
+          // strip alternate audio, subtitles or quality options.
+          if(variants.length!==1 || lines.some(line=>/^#EXT-X-(?:MEDIA|I-FRAME-STREAM-INF|IMAGE-STREAM-INF):/i.test(line)))throw new Error('Unsupported master layout');
+          const child=safeTurboPath(variants[0],TURBO_GATEWAY_ORIGIN+path);
+          if(!child || child===path)throw new Error('Foreign HLS resource');
+          clearTimeout(timeout);
+          const childTimeout=setTimeout(()=>{deadlineExpired=true;ctrl.abort();},5000);
+          childTimeout.unref?.();
+          let childResponse:Response|undefined;
+          try{
+            childResponse=await fetch(TURBO_GATEWAY_ORIGIN+child,{
+              redirect:'error',signal:ctrl.signal,headers:{'Accept-Encoding':'identity'}
+            });
+            if(!childResponse.ok)throw new Error('Gateway HTTP '+childResponse.status);
+            const media=await readManifest(childResponse);
+            rewriteTurboManifest(media,child,p=>p);
+            if(!/^#EXTINF:/m.test(media) || !media.split(/\r?\n/).some(line=>line.trim() && !line.trim().startsWith('#')))throw new Error('Invalid HLS');
+          }finally{
+            clearTimeout(childTimeout);
+            if(childResponse?.body && !childResponse.body.locked)await childResponse.body.cancel().catch(()=>undefined);
+          }
+        }else if(!/^#EXTINF:/m.test(body) || !lines.some(line=>!line.startsWith('#'))){
+          throw new Error('Invalid HLS');
+        }
+      }
       if(ctrl.signal.aborted || res.destroyed)throw new Error('Closed');
       applyProxyCorsHeaders(res,getOrCreateRequestId(req));
       res.setHeader('Cache-Control','private, no-store');
@@ -173,9 +205,12 @@ export async function handleTurboMedia(req:express.Request,res:express.Response)
   const ticket=KEY?openTurboTicket(KEY,String(req.params.ticket||'')):null;
   const route=ticket?routesById.get(ticket.id):undefined;
   if(!ticket || !route || (ticket.initial && ticket.path!==route.gatewayPath)){res.status(404).end();return;}
-  try{await deliver(req,res,route,ticket.path,Boolean(ticket.initial));}
+  try{
+    if(ticket.initial && isCooling(route))throw new Error('Gateway unavailable');
+    await deliver(req,res,route,ticket.path,Boolean(ticket.initial));
+  }
   catch(error){
-    if(!res.destroyed){recordFailure(error);cool(route);counters.resourceFailures++;}
+    if(!res.destroyed){recordFailure(error);if(!isCooling(route))cool(route);counters.resourceFailures++;}
     if(res.headersSent || res.destroyed){if(!res.destroyed)res.destroy();return;}
     if(ticket.initial) {
       applyProxyCorsHeaders(res,getOrCreateRequestId(req));
