@@ -33,6 +33,11 @@ describe('TurboStream approved media routing',()=>{
     expect(openTurboTicket(Buffer.alloc(32,1),raw,2000)).toBeNull();
     expect(openTurboTicket(key,raw,1000+8*60*60_000)).toBeNull();
   });
+  it('authenticates the entry handoff flag independently of child media tickets',()=>{
+    const route=parseTurboRoutes(JSON.stringify([sample])).get(source)!;
+    expect(openTurboTicket(key,sealTurboTicket(key,route,gateway,1000,true),2000)?.initial).toBe(true);
+    expect(openTurboTicket(key,sealTurboTicket(key,route,gateway,1000),2000)?.initial).toBe(false);
+  });
   it('rewrites nested manifests and URI attributes without leaking private gateway URLs',()=>{
     const text='#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI="/hls/a/audio.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=200000\nhttp://riffan-turbostream:8901/hls/a/index.m3u8\n';
     const paths:string[]=[];
