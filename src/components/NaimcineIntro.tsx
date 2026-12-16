@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { RiffanMarkSvg } from './NaimBrandLogo';
 import { createPortal } from 'react-dom';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
+import { prefersReducedMotion } from '../design-system/motion/presets';
 import { RiffanVolumeIcon } from './ui/RiffanIcons';
 import { playRiffanIntroSound, triggerHaptic } from '../utils/haptics';
 import { pickLang } from '../utils/i18n';
@@ -52,6 +53,10 @@ export const NaimcineIntro: React.FC<NaimcineIntroProps> = ({
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
   const tiltRef = useRef<HTMLDivElement>(null);
+  const reduceMotion=useReducedMotion();
+  const staticIntro=Boolean(reduceMotion)||prefersReducedMotion()||(typeof document!=='undefined'&&document.documentElement.dataset.lite==='true');
+  const completedRef=useRef(false);
+  const completeOnce=()=>{if(completedRef.current)return;completedRef.current=true;onCompleteRef.current();};
 
   const [soundActive, setSoundActive] = useState(false);
 
@@ -78,11 +83,11 @@ export const NaimcineIntro: React.FC<NaimcineIntroProps> = ({
     }
 
     const timer = window.setTimeout(() => {
-      onCompleteRef.current();
-    }, INTRO_DURATION_MS);
+      completeOnce();
+    }, staticIntro ? 750 : INTRO_DURATION_MS);
 
     return () => window.clearTimeout(timer);
-  }, [withSound]);
+  }, [withSound,staticIntro]);
 
   const handleManualSoundTrigger = () => {
     const ok = playRiffanIntroSound();
@@ -92,8 +97,9 @@ export const NaimcineIntro: React.FC<NaimcineIntroProps> = ({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const el = tiltRef.current;
-    if (!el) return;
+    if (!el || staticIntro || e.pointerType!=='mouse' || !window.matchMedia('(hover:hover) and (pointer:fine)').matches) return;
     const r = el.getBoundingClientRect();
+    if(!r.width||!r.height)return;
     const x = (e.clientX - r.left) / r.width - 0.5;
     const y = (e.clientY - r.top) / r.height - 0.5;
     el.style.setProperty('--rx', `${(-y * 16).toFixed(1)}deg`);
@@ -127,7 +133,13 @@ export const NaimcineIntro: React.FC<NaimcineIntroProps> = ({
       en: 'ENTERING ROOM...',
     });
 
-  const content = (
+  const content = staticIntro ? (
+    <div role="dialog" aria-modal="true" aria-label="RiffanTV Studio Intro" className="fixed inset-0 z-[9999] bg-[#05060A] flex flex-col items-center justify-center gap-5 p-6 text-center">
+      <RiffanMarkSvg className="w-28 h-28"/>
+      <div className="font-display text-3xl font-black text-white">Riffan<span className="text-violet-300">TV</span></div>
+      <button type="button" onClick={completeOnce} className="min-h-11 px-5 rounded-xl bg-white/10 text-sm text-white">{pickLang(lang,{es:'Saltar intro',ca:'Saltar intro',en:'Skip intro'})}</button>
+    </div>
+  ) : (
     <div
       onClick={handleManualSoundTrigger}
       onPointerMove={handlePointerMove}
@@ -298,7 +310,7 @@ export const NaimcineIntro: React.FC<NaimcineIntroProps> = ({
           type="button"
           onClick={(e) => {
             e.stopPropagation();
-            onComplete();
+            completeOnce();
           }}
           className="pointer-events-auto min-h-[38px] px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.16] border border-white/14 text-xs font-semibold text-zinc-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
         >
