@@ -16,6 +16,7 @@ import {
 } from '../../../src/db/schema.ts';
 import {
   ALL_SEED_PROVIDERS,
+  getConfiguredSeedProviders,
   CURRENT_XTREAM_SEED_VERSION,
   getAllProviders,
   maskProviderUsername,
@@ -178,18 +179,20 @@ export async function ensureSeededXtreamProviders(): Promise<DefaultProviderConf
   seedPromise = (async () => {
     const now = Date.now();
     const db = getDrizzleDb();
+    const configuredSeeds = getConfiguredSeedProviders();
+    const privateConfig = Boolean(process.env.XTREAM_PROVIDERS_JSON?.trim());
 
     if (!db || !isPostgresReady()) {
       const localList = await readLocalFallbackProvidersFile();
       if (localList && localList.length > 0) {
         const existingMap = new Map(localList.map((p) => [p.id, p]));
         let changed = false;
-        for (const seed of ALL_SEED_PROVIDERS) {
+        for (const seed of configuredSeeds) {
           const prev = existingMap.get(seed.id);
           if (!prev) {
             existingMap.set(seed.id, seed);
             changed = true;
-          } else if (!prev.manualOverride && (prev.seedVersion || 1) < CURRENT_XTREAM_SEED_VERSION) {
+          } else if (!prev.manualOverride && (privateConfig || (prev.seedVersion || 1) < CURRENT_XTREAM_SEED_VERSION)) {
             existingMap.set(seed.id, {
               ...seed,
               accounts: mergeSeedAccountsPreservingState(normalizeAccounts(prev.accounts), seed.accounts),
@@ -205,7 +208,7 @@ export async function ensureSeededXtreamProviders(): Promise<DefaultProviderConf
         return merged;
       }
 
-      const seededDefaults = sortProvidersCanonically(ALL_SEED_PROVIDERS);
+      const seededDefaults = sortProvidersCanonically(configuredSeeds);
       setProvidersRegistry(seededDefaults);
       await writeLocalFallbackProvidersFile(seededDefaults);
       return seededDefaults;
@@ -215,7 +218,7 @@ export async function ensureSeededXtreamProviders(): Promise<DefaultProviderConf
       const existingRows = await activeDb.select().from(xtreamProviders).orderBy(asc(xtreamProviders.createdAt));
       const existingById = new Map(existingRows.map((row) => [row.id, row]));
 
-      for (const seed of ALL_SEED_PROVIDERS) {
+      for (const seed of configuredSeeds) {
         const existing = existingById.get(seed.id);
         const seedAccounts = normalizeAccounts(seed.accounts);
 
@@ -254,6 +257,7 @@ export async function ensureSeededXtreamProviders(): Promise<DefaultProviderConf
           existing.seedVersion < CURRENT_XTREAM_SEED_VERSION ||
           existing.baseUrl !== seed.baseUrl ||
           existing.name !== seed.name ||
+          (privateConfig && existing.enabled !== (seed.enabled !== false)) ||
           accountsMismatch
         ) {
           const mergedAccounts = mergeSeedAccountsPreservingState(existingAccounts, seed.accounts);
@@ -265,6 +269,7 @@ export async function ensureSeededXtreamProviders(): Promise<DefaultProviderConf
               baseUrl: seed.baseUrl,
               accentColor: seed.accentColor,
               accounts: mergedAccounts,
+              ...(privateConfig ? { enabled: seed.enabled !== false } : {}),
               seedVersion: CURRENT_XTREAM_SEED_VERSION,
               updatedAt: now,
             })
