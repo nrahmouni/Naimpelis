@@ -19,6 +19,11 @@ jobs:
         run: npm ci --legacy-peer-deps --no-audit --no-fund
       - name: Type check and lint
         run: npm run lint
+      - name: TurboStream routing and deployment syntax
+        if: always()
+        run: |
+          npx vitest run tests/turboStreamRouting.test.ts
+          python3 -m py_compile deploy/turbostream/catalog_inventory.py deploy/turbostream/provision.py deploy/turbostream/edge.py
       - name: Cinema discovery engine regression tests
         if: always()
         run: npx vitest run tests/cineDiscoverEngine.test.ts
