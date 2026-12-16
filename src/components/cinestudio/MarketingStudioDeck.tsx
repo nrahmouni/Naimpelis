@@ -20,6 +20,8 @@ import {
   MARKETING_TRAILER_TEMPLATES,
   buildMarketingTrailerPlan,
   type MarketingShotRecipe,
+  type MarketingTrailerPlan,
+  type TrailerCameraMotion,
   type TrailerAspectRatio,
   type TrailerTemplateId,
 } from '../../../shared/marketingShotcraftEngine';
@@ -48,6 +50,7 @@ interface MarketingStudioDeckProps {
 }
 
 const TRANSITION_OPTIONS: Array<{ id: RiffanMotionTransition; label: string }> = [
+  {id:'fade',label:'Fundido suave'},
   { id: 'smoothleft', label: 'Deslizamiento Fluido' },
   { id: 'wipeleft', label: 'Barrido Editorial' },
   { id: 'slideup', label: 'Subida Dinámica' },
@@ -66,6 +69,8 @@ export const MarketingStudioDeck: React.FC<MarketingStudioDeckProps> = ({
     useState<TrailerTemplateId>('riffan_apex_launch');
   const [aspectRatio, setAspectRatio] = useState<TrailerAspectRatio>('16:9');
   const [bpm, setBpm] = useState<number>(124);
+  const [title,setTitle]=useState('RiffanTV APEX · Tráiler Oficial');
+  const [audioBedStyle,setAudioBedStyle]=useState<MarketingTrailerPlan['audioBedStyle']>('cinematic_pulse');
   const [shots, setShots] = useState<MarketingShotRecipe[]>(() =>
     buildMarketingTrailerPlan('riffan_apex_launch').shots
   );
@@ -95,20 +100,40 @@ export const MarketingStudioDeck: React.FC<MarketingStudioDeckProps> = ({
       buildMarketingTrailerPlan(selectedTemplateId, {
         aspectRatio,
         bpm,
-        shots,
+        shots,title,audioBedStyle,
       }),
-    [selectedTemplateId, aspectRatio, bpm, shots]
+    [selectedTemplateId, aspectRatio, bpm, shots,title,audioBedStyle]
   );
 
   const selectedShot =
     shots.find((s) => s.id === selectedShotId) || shots[0] || null;
 
+  const updateShot=(id:string,patch:Partial<MarketingShotRecipe>)=>setShots(prev=>prev.map(s=>s.id===id?{...s,...patch}:s));
+  const moveShot=(id:string,delta:number)=>setShots(prev=>{
+    const i=prev.findIndex(s=>s.id===id),j=i+delta;
+    if(i<0||j<0||j>=prev.length)return prev;
+    const next=[...prev];[next[i],next[j]]=[next[j],next[i]];
+    return next.map((s,order)=>({...s,order:order+1}));
+  });
+  const addShot=()=>{
+    if(shots.length>=8)return;
+    const id='shot_'+Date.now().toString(36);
+    setShots(prev=>[...prev,{id,order:prev.length+1,surfaceTag:'home',kicker:'RIFFANTV',headline:'Nuevo plano',subheadline:'',accentHex:'#9146FF',durationSec:4,cameraMotion:'ken_burns_in',transitionOut:'fade'}]);
+    setSelectedShotId(id);
+  };
+  const removeShot=()=>{
+    if(!selectedShot||shots.length<=1)return;
+    const next=shots.filter(s=>s.id!==selectedShot.id).map((s,order)=>({...s,order:order+1}));
+    setShots(next);setSelectedShotId(next[0].id);
+  };
   const handleSelectTemplate = (tplId: TrailerTemplateId) => {
     setSelectedTemplateId(tplId);
     const tpl = MARKETING_TRAILER_TEMPLATES.find((t) => t.id === tplId);
     if (tpl) {
       setAspectRatio(tpl.defaultAspect);
       setBpm(tpl.defaultBpm);
+      setTitle(tpl.name);
+      setAudioBedStyle(tpl.audioBedStyle);
       const nextPlan = buildMarketingTrailerPlan(tplId);
       setShots(nextPlan.shots);
       if (nextPlan.shots[0]) setSelectedShotId(nextPlan.shots[0].id);
@@ -166,6 +191,7 @@ export const MarketingStudioDeck: React.FC<MarketingStudioDeckProps> = ({
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setRenderingTrailer(true);
+    setRenderedTrailer(null);
     setTrailerError(null);
 
     try {
@@ -178,6 +204,8 @@ export const MarketingStudioDeck: React.FC<MarketingStudioDeckProps> = ({
           aspectRatio,
           bpm,
           shots: currentPlan.shots,
+          title:currentPlan.title,
+          audioBedStyle:currentPlan.audioBedStyle,
         }),
       });
       const data = (await res.json()) as {
@@ -422,6 +450,15 @@ export const MarketingStudioDeck: React.FC<MarketingStudioDeckProps> = ({
           })}
         </div>
 
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-xs text-zinc-300">Nombre del proyecto<input maxLength={80} value={title} onChange={e=>setTitle(e.target.value)} className="mt-1 block w-full min-h-11 rounded-xl bg-black/50 border border-white/10 px-3 text-white"/></label>
+          <label className="text-xs text-zinc-300">Audio de la promoción<select value={audioBedStyle} onChange={e=>setAudioBedStyle(e.target.value as MarketingTrailerPlan['audioBedStyle'])} className="mt-1 block w-full min-h-11 rounded-xl bg-black/50 border border-white/10 px-3 text-white"><option value="cinematic_pulse">Pulso cinematográfico</option><option value="sports_percussion">Percusión deportiva</option><option value="arcade_synth">Sintetizador arcade</option><option value="silent">Sin música</option></select></label>
+        </div>
+        <div className="space-y-2 rounded-xl border border-white/10 bg-black/40 p-3">
+          <div className="flex items-center justify-between gap-2"><span className="text-xs font-semibold text-white">Secuencia · {currentPlan.shots.length} planos</span><button type="button" disabled={shots.length>=8||renderingTrailer} onClick={addShot} className="min-h-11 rounded-lg bg-violet-600 px-3 text-xs font-semibold text-white disabled:opacity-40">+ Plano</button></div>
+          <div className="flex gap-1 overflow-x-auto">{currentPlan.shots.map(shot=><button type="button" key={shot.id} aria-pressed={selectedShot?.id===shot.id} onClick={()=>setSelectedShotId(shot.id)} style={{flex:Math.max(1,shot.durationSec),borderColor:selectedShot?.id===shot.id?shot.accentHex:undefined}} className="min-w-[66px] min-h-12 rounded-md border border-white/10 bg-white/5 px-2 text-left text-xs text-white"><span className="block font-bold">#{shot.order}</span><span className="text-zinc-400">{shot.durationSec.toFixed(1)} s</span></button>)}</div>
+          <p className="text-xs text-zinc-400">Duración estimada {currentPlan.totalDurationSec.toFixed(2)} s · solapamiento de transiciones incluido.</p>
+        </div>
         {/* Shot Recipe Cards */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
           <div className="lg:col-span-7 space-y-2">
@@ -512,6 +549,16 @@ export const MarketingStudioDeck: React.FC<MarketingStudioDeckProps> = ({
                   </span>
                 </div>
 
+                <div className="flex gap-2 flex-wrap">
+                  <button type="button" disabled={selectedShot.order<=1||renderingTrailer} onClick={()=>moveShot(selectedShot.id,-1)} className="min-h-10 rounded-lg bg-white/10 px-3 text-xs text-white disabled:opacity-40">← Anterior</button>
+                  <button type="button" disabled={selectedShot.order>=shots.length||renderingTrailer} onClick={()=>moveShot(selectedShot.id,1)} className="min-h-10 rounded-lg bg-white/10 px-3 text-xs text-white disabled:opacity-40">Siguiente →</button>
+                  <button type="button" disabled={shots.length<=1||renderingTrailer} onClick={removeShot} className="min-h-10 rounded-lg bg-rose-500/10 px-3 text-xs text-rose-300 disabled:opacity-40">Eliminar</button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs text-zinc-400">Duración solicitada (s)<input type="number" min={2} max={8} step={.1} value={selectedShot.durationSec} onChange={e=>updateShot(selectedShot.id,{durationSec:Math.max(2,Math.min(8,Number(e.target.value)||2))})} className="block w-full min-h-11 rounded-lg bg-black/50 px-2 text-white"/></label>
+                  <label className="text-xs text-zinc-400">Color de acento<input type="color" value={selectedShot.accentHex} onChange={e=>updateShot(selectedShot.id,{accentHex:e.target.value})} className="block w-full h-11 rounded-lg bg-black/50"/></label>
+                </div>
+                <label className="text-xs text-zinc-400">Movimiento de cámara<select value={selectedShot.cameraMotion} onChange={e=>updateShot(selectedShot.id,{cameraMotion:e.target.value as TrailerCameraMotion})} className="block w-full min-h-11 rounded-lg bg-black/50 px-2 text-white"><option value="ken_burns_in">Acercamiento suave</option><option value="ken_burns_pan">Paneo</option><option value="slide_reveal">Desplazamiento</option><option value="steady_punch">Impacto corto</option></select></label>
                 <label className="block space-y-1">
                   <span className="text-[11px] text-zinc-400">Titular principal</span>
                   <input
