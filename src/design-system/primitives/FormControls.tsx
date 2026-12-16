@@ -32,19 +32,7 @@ export const Switch: React.FC<SwitchProps> = ({
         {description && <span className="block text-[11px] text-[var(--text-secondary)]">{description}</span>}
       </span>
     )}
-    <span
-      className={`relative w-11 h-6 rounded-full shrink-0 transition-colors duration-150 border ${
-        checked
-          ? 'bg-[var(--brand-primary)] border-[var(--brand-glow)]/50'
-          : 'bg-white/[0.12] border-[var(--border-subtle)]'
-      }`}
-    >
-      <span
-        className={`absolute top-0.5 w-4.5 h-4.5 rounded-full bg-white shadow transition-transform duration-150 ${
-          checked ? 'translate-x-5.5' : 'translate-x-0.5'
-        }`}
-      />
-    </span>
+    <span aria-hidden="true" className="rtv-motion-switch-track"><span className="rtv-motion-switch-thumb"/></span>
   </button>
 );
 
