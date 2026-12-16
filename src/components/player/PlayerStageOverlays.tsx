@@ -1,4 +1,5 @@
 import React from 'react';
+import { MotionPlayIcon } from '../../design-system/primitives/MotionPlayIcon';
 import { Check, RotateCcw, RotateCw, SkipForward, Tv, Unlock } from 'lucide-react';
 import {
   RiffanChatIcon,
@@ -498,11 +499,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 showControls ? 'pointer-events-auto' : 'pointer-events-none'
               }`}
             >
-              {localPlaying ? (
-                <RiffanPauseIcon size={30} tone="current" />
-              ) : (
-                <RiffanPlayIcon size={30} tone="current" />
-              )}
+              <MotionPlayIcon playing={localPlaying} size={30}/>
             </button>
 
             {canSeekStream && (
