@@ -12,7 +12,7 @@ import {
   MOVISTAR_LALIGA_DIAL,
   MOVISTAR_LALIGA_PRIMARY_TRACK_ID,
   MOVISTAR_LALIGA_PRIMARY_TRACK_URL,
-} from '../services/streamWarmupService.ts';
+} from '../data/priorityChannelConstants.ts';
 
 export type StreamProtocol = 'hls' | 'dash' | 'mp4' | 'dvb' | 'embed';
 export type StreamEntityType = 'channel' | 'movie' | 'episode';
