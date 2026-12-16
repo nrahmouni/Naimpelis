@@ -41,13 +41,13 @@ export function isTurboHls(route: TurboRoute): boolean {
   return route.kind === 'live-hls' || route.kind === 'vod-hls';
 }
 
-type Ticket = { id: string; path: string; exp: number };
-export function sealTurboTicket(key: Buffer, route: TurboRoute, path: string, now = Date.now()): string {
+type Ticket = { id: string; path: string; exp: number; initial?: boolean };
+export function sealTurboTicket(key: Buffer, route: TurboRoute, path: string, now = Date.now(), initial = false): string {
   const safe = safeTurboPath(path);
   if (!safe || key.length !== 32) throw new Error('Invalid gateway ticket');
   const nonce = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm',key,nonce);
-  const data = Buffer.concat([cipher.update(JSON.stringify({id:route.id,path:safe,exp:now+8*60*60_000}),'utf8'),cipher.final()]);
+  const data = Buffer.concat([cipher.update(JSON.stringify({id:route.id,path:safe,exp:now+8*60*60_000,initial}),'utf8'),cipher.final()]);
   return Buffer.concat([nonce,cipher.getAuthTag(),data]).toString('base64url');
 }
 
@@ -61,7 +61,7 @@ export function openTurboTicket(key: Buffer, raw: string, now = Date.now()): Tic
     const ticket: Ticket = JSON.parse(Buffer.concat([cipher.update(data.subarray(28)),cipher.final()]).toString('utf8'));
     return typeof ticket.id === 'string' && typeof ticket.path === 'string' &&
       Number.isFinite(ticket.exp) && ticket.exp > now && ticket.exp <= now+8*60*60_000 &&
-      safeTurboPath(ticket.path) === ticket.path ? ticket : null;
+      (ticket.initial === undefined || typeof ticket.initial === 'boolean') && safeTurboPath(ticket.path) === ticket.path ? ticket : null;
   } catch { return null; }
 }
 
