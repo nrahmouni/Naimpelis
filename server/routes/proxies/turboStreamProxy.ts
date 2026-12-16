@@ -24,7 +24,11 @@ const KEY = typeof KEY_HEX === 'string' && /^[a-fA-F0-9]{64}$/.test(KEY_HEX) ? B
 const routes = MODE && KEY ? parseTurboRoutes(process.env.TURBOSTREAM_ROUTES_JSON || JSON.stringify(privateRouting.routes || [])) : new Map<string,TurboRoute>();
 const routesById = new Map([...routes.values()].map(route=>[route.id,route]));
 const cooldown = new Map<string,number>();
-const counters = { attempts:0, successes:0, initialFallbacks:0, resourceFailures:0 };
+const counters = { attempts:0, successes:0, initialFallbacks:0, resourceFailures:0, edgeHandoffs:0, deliveredResources:0 };
+const routeDecisions = {
+  hls: { disabled:0, requiresLegacy:0, excluded:0, unapproved:0, formatMismatch:0, cooling:0, approved:0 },
+  binary: { disabled:0, requiresLegacy:0, excluded:0, unapproved:0, formatMismatch:0, cooling:0, approved:0 },
+};
 const MAX_MANIFEST = 512*1024;
 const MAX_IN_FLIGHT = 24;
 const ENTRY_TIMEOUT_MS = 1800;
@@ -43,7 +47,7 @@ function recordFailure(error: unknown) {
 let active = 0;
 
 export function getTurboStreamSnapshot() {
-  return { enabled:MODE && !!KEY, edgeRedirect:EDGE && MODE && !!KEY, approvedRoutes:routes.size, active, ...counters, failures:Object.fromEntries(failureCounts) };
+  return { enabled:MODE && !!KEY, edgeRedirect:EDGE && MODE && !!KEY, approvedRoutes:routes.size, active, ...counters, routeDecisions:{hls:{...routeDecisions.hls},binary:{...routeDecisions.binary}}, failures:Object.fromEntries(failureCounts) };
 }
 function isCooling(route:TurboRoute) {
   const expiry=cooldown.get(route.id) || 0;
@@ -178,12 +182,21 @@ async function deliver(req:express.Request,res:express.Response,route:TurboRoute
 
 /** Keep all legacy handling intact unless the exact source is explicitly provisioned. */
 export async function tryTurboStream(req:express.Request,res:express.Response,sourceUrl:string,format:'hls'|'binary',requiresLegacy:boolean):Promise<boolean>{
-  if(requiresLegacy || req.method!=='GET' || req.query.probe==='1' || req.headers['x-riffan-probe']==='1' ||
-     req.query.raw_dvb==='1' || req.query.turbo_bypass==='1' || req.query.bypass_cooldown==='1' || req.query.channelId || res.destroyed)return false;
+  // Count fixed, non-identifying decision categories only. No URLs, hosts,
+  // query values, credentials or per-viewer identifiers are retained.
+  const decisions=routeDecisions[format];
+  if(req.method!=='GET' || req.query.probe==='1' || req.headers['x-riffan-probe']==='1' ||
+     req.query.raw_dvb==='1' || req.query.turbo_bypass==='1' || req.query.bypass_cooldown==='1' || req.query.channelId || res.destroyed){decisions.excluded++;return false;}
+  if(!MODE || !KEY){decisions.disabled++;return false;}
+  if(requiresLegacy){decisions.requiresLegacy++;return false;}
   const route=routes.get(sourceUrl);
-  if(!route || isTurboHls(route)!==(format==='hls') || isCooling(route))return false;
+  if(!route){decisions.unapproved++;return false;}
+  if(isTurboHls(route)!==(format==='hls')){decisions.formatMismatch++;return false;}
+  if(isCooling(route)){decisions.cooling++;return false;}
+  decisions.approved++;
   counters.attempts++;
   if(EDGE && KEY) {
+    counters.edgeHandoffs++;
     // Start the HLS lease on the same worker that will request its children.
     // Splitting the master and media playlist between Docker clients can break upstream session admission.
     applyProxyCorsHeaders(res,getOrCreateRequestId(req));
@@ -208,11 +221,14 @@ export async function handleTurboMedia(req:express.Request,res:express.Response)
   try{
     if(ticket.initial && isCooling(route))throw new Error('Gateway unavailable');
     await deliver(req,res,route,ticket.path,Boolean(ticket.initial));
+    counters.deliveredResources++;
+    if(ticket.initial)counters.successes++;
   }
   catch(error){
     if(!res.destroyed){recordFailure(error);if(!isCooling(route))cool(route);counters.resourceFailures++;}
     if(res.headersSent || res.destroyed){if(!res.destroyed)res.destroy();return;}
     if(ticket.initial) {
+      counters.initialFallbacks++;
       applyProxyCorsHeaders(res,getOrCreateRequestId(req));
       res.setHeader('Cache-Control','private, no-store');
       const params = new URLSearchParams({url:route.sourceUrl,turbo_bypass:'1'});
