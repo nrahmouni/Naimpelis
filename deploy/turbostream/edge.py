@@ -37,6 +37,36 @@ def rollback():
     if PRIVATE.exists():PRIVATE.unlink()
     print("Dedicated edge removed; normal application router retained.")
 
+def status():
+    # Read-only checks; never display gateway paths, keys or environment values.
+    ids=docker("ps","-q","--filter","label=com.docker.swarm.service.name="+APP).decode().split()
+    edge_ids=docker("ps","-q","--filter","name=^/"+EDGE+"$").decode().split()
+    result={"app_tasks":len(ids),"edge_running":len(edge_ids)==1,"public_router_present":ROUTER.is_file()}
+    if len(ids)==1:
+        image=docker("inspect","--format","{{.Image}}",ids[0]).decode().strip()
+        result["app_mode_enabled"]=docker("exec",ids[0],"sh","-c",'printf "%s" "${TURBOSTREAM_MODE:-off}"').decode()=="on"
+        result["app_edge_handoff_enabled"]=docker("exec",ids[0],"sh","-c",'printf "%s" "${TURBOSTREAM_EDGE_ENABLED:-0}"').decode()=="1"
+        try:
+            raw=docker("exec",ids[0],"cat","/app/data/turbostream-private.json")
+            doc=json.loads(raw)
+            result["approved_route_count"]=sum(r.get("audience")=="public-authorized" for r in doc["routes"])
+            if PRIVATE.is_file():
+                result["private_map_matches_app"]=PRIVATE.read_bytes()==raw
+            if len(edge_ids)==1:
+                result["edge_map_matches_app"]=docker("exec",EDGE,"cat","/run/turbo-private.json")==raw
+        except (RuntimeError,ValueError,KeyError,OSError,TypeError):
+            result["private_map_check_failed"]=True
+        if len(edge_ids)==1:
+            result["same_image"]=docker("inspect","--format","{{.Image}}",EDGE).decode().strip()==image
+    if len(edge_ids)==1:
+        try:
+            health=docker("exec",EDGE,"node","-e","fetch('http://127.0.0.1:3002/health',{signal:AbortSignal.timeout(2000)}).then(r=>process.stdout.write(String(r.status))).catch(()=>process.exit(1))")
+            result["edge_health_http"]=int(health)
+        except (RuntimeError,ValueError):
+            result["edge_health_http"]=None
+    print(json.dumps(result,indent=2))
+    print("Read-only status. Health is not proof of media playback.")
+
 def existing_https_router():
     # Preserve the site's actual TLS and routing policy. Refuse custom middleware
     # rather than silently bypassing an authentication or rewrite middleware.
@@ -130,8 +160,9 @@ if __name__=="__main__":
     g=p.add_mutually_exclusive_group(required=True)
     g.add_argument("--apply",action="store_true")
     g.add_argument("--rollback",action="store_true")
+    g.add_argument("--status",action="store_true",help="Read-only version, route-map and health checks")
     a=p.parse_args()
-    try:apply() if a.apply else rollback()
+    try:apply() if a.apply else rollback() if a.rollback else status()
     except Exception as e:
         print("Edge operation stopped:",type(e).__name__,file=sys.stderr)
         if isinstance(e,RuntimeError):print(str(e),file=sys.stderr)
