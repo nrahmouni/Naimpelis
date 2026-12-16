@@ -34,3 +34,22 @@
 .rtv-motion-ring{transition:stroke-dashoffset 300ms cubic-bezier(.22,1,.36,1)}
 @media(prefers-reduced-motion:reduce){.rtv-motion-ring{transition:none!important}}
 :root[data-lite="true"] .rtv-motion-ring,:root[data-reduced-motion="true"] .rtv-motion-ring{transition:none!important}
+
+/* Transport state changes keep one icon, with no animated geometry dependency. */
+.rtv-motion-play-icon{flex-shrink:0;display:block}
+.rtv-motion-play-triangle,.rtv-motion-pause-bars{transform-origin:12px 12px;transition:opacity 140ms ease,transform 200ms cubic-bezier(.22,1,.36,1)}
+.rtv-motion-play-icon[data-playing="false"] .rtv-motion-pause-bars{opacity:0;transform:scaleX(.45)}
+.rtv-motion-play-icon[data-playing="true"] .rtv-motion-play-triangle{opacity:0;transform:scale(.62)}
+.rtv-motion-play-icon[data-playing="false"] .rtv-motion-play-triangle,.rtv-motion-play-icon[data-playing="true"] .rtv-motion-pause-bars{opacity:1;transform:scale(1)}
+.rtv-center-transport>button[data-player-primary-control]>.rtv-motion-play-icon{animation:none}
+.rtv-motion-seek-fill{transform-origin:left center}
+.rtv-motion-seek-track{transition:height 160ms ease,box-shadow 180ms ease}
+.rtv-motion-seek-thumb{transition:scale 180ms cubic-bezier(.22,1,.36,1);scale:1}
+.rtv-transport-scrubber:focus-within .rtv-motion-seek-thumb{scale:1.2}
+@media(hover:hover) and (pointer:fine){.rtv-transport-scrubber:hover .rtv-motion-seek-thumb{scale:1.2}}
+.rtv-motion-score{display:inline-block;white-space:nowrap;transform-origin:center}
+@media(prefers-reduced-motion:reduce){
+ .rtv-motion-play-triangle,.rtv-motion-pause-bars,.rtv-motion-seek-track,.rtv-motion-seek-thumb{transition:none!important}
+}
+:root[data-lite="true"] :is(.rtv-motion-play-triangle,.rtv-motion-pause-bars,.rtv-motion-seek-track,.rtv-motion-seek-thumb),
+:root[data-reduced-motion="true"] :is(.rtv-motion-play-triangle,.rtv-motion-pause-bars,.rtv-motion-seek-track,.rtv-motion-seek-thumb){transition:none!important}
