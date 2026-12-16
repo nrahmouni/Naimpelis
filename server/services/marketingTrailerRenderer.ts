@@ -139,14 +139,17 @@ function buildShotFilterChain(
 
   if (hasCapture) {
     // Scale + crop real RiffanTV UI screenshot with smooth Ken Burns zoompan
-    const zoomExpr =
-      shot.cameraMotion === 'steady_punch'
-        ? "if(lte(on,10),1.0+0.004*on,1.04)"
-        : "min(zoom+0.0012,1.12)";
-    const xExpr =
-      shot.cameraMotion === 'ken_burns_pan'
-        ? "iw/2-(iw/zoom/2)+sin(on/25)*18"
-        : "iw/2-(iw/zoom/2)";
+    const progress = `min(1,on/${Math.max(1,totalFrames-1)})`;
+    const zoomExpr = shot.cameraMotion === 'steady_punch'
+      ? '1+0.055*min(1,on/10)'
+      : shot.cameraMotion === 'slide_reveal' || shot.cameraMotion === 'ken_burns_pan'
+        ? '1.12'
+        : `1+0.12*(${progress})`;
+    const xExpr = shot.cameraMotion === 'slide_reveal'
+      ? `(iw-iw/zoom)*(${progress})`
+      : shot.cameraMotion === 'ken_burns_pan'
+        ? `(iw-iw/zoom)*(0.5-0.5*cos(PI*(${progress})))`
+        : 'iw/2-iw/zoom/2';
     filters.push(
       `scale=${width}:${height}:force_original_aspect_ratio=increase`,
       `crop=${width}:${height}`,
@@ -167,10 +170,13 @@ function buildShotFilterChain(
     `drawbox=x=${padX}:y=${bandY + Math.round(bandH * 0.18)}:w=${barW}:h=${Math.round(bandH * 0.62)}:color=${accent}@0.96:t=fill`
   );
 
-  const kickerSize = Math.max(18, Math.round(height * 0.026));
-  const headlineSize = Math.max(28, Math.round(height * 0.045));
-  const subSize = Math.max(16, Math.round(height * 0.024));
   const textX = padX + barW + Math.round(width * 0.022);
+  const availableWidth=width-textX-padX;
+  // Conservative glyph-width estimate prevents long editorial text from leaving the frame.
+  const fit=(text:string,desired:number)=>Math.max(10,Math.min(desired,Math.floor(availableWidth/Math.max(1,Array.from(text).length)*1.05)));
+  const kickerSize=fit(kickerText,Math.round(height*0.026));
+  const headlineSize=fit(headlineText,Math.round(height*0.045));
+  const subSize=fit(subText,Math.round(height*0.024));
 
   const kickerFilter = buildDrawtextFilter({
     text: kickerText,
@@ -203,7 +209,7 @@ function buildShotFilterChain(
     if (subFilter) filters.push(subFilter);
   }
 
-  filters.push(`trim=duration=${shot.durationSec.toFixed(2)}`, 'setpts=PTS-STARTPTS', 'format=yuv420p');
+  filters.push(`fps=${fps}`, 'setsar=1', `trim=end_frame=${totalFrames}`, 'setpts=PTS-STARTPTS', 'format=yuv420p');
   return `[${inputIdx}:v]${filters.join(',')}[v${inputIdx}]`;
 }
 
@@ -273,7 +279,7 @@ export async function renderMarketingTrailerMp4(input: {
           usedRealCapturesCount += 1;
           const imgPath = path.join(tempDir, `shot_${idx}.${decoded.ext}`);
           fs.writeFileSync(imgPath, decoded.buf);
-          ffmpegInputArgs.push('-loop', '1', '-t', shot.durationSec.toFixed(2), '-i', imgPath);
+          ffmpegInputArgs.push('-i', imgPath);
           filterSegments.push(buildShotFilterChain(idx, shot, width, height, plan.fps, true));
         } else {
           ffmpegInputArgs.push(
@@ -365,6 +371,7 @@ export async function renderMarketingTrailerMp4(input: {
       pruneOldTrailerFiles();
       return job;
     } catch (err) {
+      try { fs.rmSync(outputPath,{force:true}); } catch { /* ignore cleanup error */ }
       logger.warn({ err: (err as Error)?.message, jobId }, 'marketing_trailer_render_failed');
       throw err;
     } finally {
