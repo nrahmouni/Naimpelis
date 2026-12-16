@@ -1,4 +1,5 @@
 import React from 'react';
+import { MotionPlayIcon } from '../../design-system/primitives/MotionPlayIcon';
 import { AudioLines, Check, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Scissors, Settings2, Subtitles, Upload, Volume2, VolumeX } from 'lucide-react';
 import type { AppLanguage, SubtitleTrackItem, VideoState } from '../../types';
 import { UI_COPY, pickLang } from '../../utils/i18n';
@@ -224,17 +225,17 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 {formatTimecode(showDvrScrubber ? Math.max(0, tooltipSec - minSec) : tooltipSec)}
               </span>
             )}
-            <div className="rtv-seek-track relative w-full h-1.5 group-hover/scrub:h-2 transition-all rounded-full bg-white/22 pointer-events-none">
+            <div className="rtv-seek-track rtv-motion-seek-track relative w-full h-1.5 group-hover/scrub:h-2 rounded-full bg-white/22 pointer-events-none">
               <div
-                className={`h-full rounded-full ${
+                className={`h-full w-full rounded-full rtv-motion-seek-fill ${
                   showDvrScrubber
                     ? 'bg-[#E50914]'
                     : 'rtv-obsidian-seek-fill bg-[#c7a6ff]'
                 }`}
-                style={{ width: `${pct}%` }}
+                style={{ transform: `scaleX(${pct / 100})` }}
               />
               <span
-                className="rtv-seek-thumb transition-transform group-hover/scrub:scale-125"
+                className="rtv-seek-thumb rtv-motion-seek-thumb"
                 style={{
                   left: `${pct}%`,
                   position: 'absolute',
@@ -314,11 +315,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 : pickLang(lang, { es: 'Reproducir', ca: 'Reproduir', en: 'Play' })
             }
           >
-            {localPlaying ? (
-              <Pause size={21} fill="currentColor" aria-hidden="true"/>
-            ) : (
-              <Play size={21} fill="currentColor" aria-hidden="true"/>
-            )}
+            <MotionPlayIcon playing={localPlaying} size={21}/>
           </button>
 
           <div className="flex items-center gap-1 shrink-0">
