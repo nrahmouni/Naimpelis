@@ -82,17 +82,7 @@ export const ForceOfflineSettingsControl: React.FC<ForceOfflineSettingsControlPr
           </span>
         </span>
       </span>
-      <span
-        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-          forceOffline ? 'bg-amber-400' : 'bg-white/15'
-        }`}
-      >
-        <span
-          className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow transition-transform ${
-            forceOffline ? 'translate-x-[22px]' : 'translate-x-[3px]'
-          }`}
-        />
-      </span>
+      <span aria-hidden="true" className="rtv-motion-switch-track" style={{"--rtv-switch-on":"#fbbf24"} as React.CSSProperties}><span className="rtv-motion-switch-thumb"/></span>
     </button>
   );
 };
