@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   computeErrorCode,
   isChunkOrModuleLoadError,
+  isLazyModuleLoadError,
   sanitizeErrorDiagnostics,
 } from './errorSanitizer';
 
@@ -56,4 +57,12 @@ test('computeErrorCode produces deterministic RTV-XXXXXX references', () => {
   const c2 = computeErrorCode('test error');
   assert.match(c1, /^RTV-[0-9A-F]{6}$/);
   assert.equal(c1, c2);
+});
+
+test('lazy module recovery recognizes truncated scripts without treating truncated API JSON as a chunk error', () => {
+  assert.equal(isLazyModuleLoadError(new SyntaxError('Unexpected end of input')), true);
+  assert.equal(isLazyModuleLoadError(new SyntaxError('Unexpected EOF')), true);
+  assert.equal(isLazyModuleLoadError(new SyntaxError('Unexpected end of JSON input')), false);
+  assert.equal(isChunkOrModuleLoadError(new SyntaxError('Unexpected end of input')), false);
+  assert.equal(isLazyModuleLoadError(new Error('Normal network timeout')), false);
 });
