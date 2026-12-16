@@ -5,6 +5,7 @@
  * duplicate upstream manifest/segment roundtrips.
  */
 import { LruTtlCache } from '../../utils/lruCache.ts';
+import { manifestCacheKey, manifestCacheTtlMs } from './hlsManifestCachePolicy.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import { curlGetBufferWithStatus } from '../../extractors/httpHelpers.ts';
@@ -136,20 +137,26 @@ export function setWarmRawManifest(
   options?: { isVod?: boolean }
 ): void {
   if (!targetUrl || !entry.text) return;
+  const ttl=manifestCacheTtlMs(targetUrl,entry.baseUrl||targetUrl,entry.text);
+  // Only retain playlists eligible for short shared reuse. Rolling media
+  // and opaque access-bearing URLs are fetched fresh by the player.
+  if(!ttl)return;
+  const key=manifestCacheKey(targetUrl,entry.referer,'');
   if (options?.isVod) {
-    warmVodRawManifestCache.set(targetUrl, entry);
+    warmVodRawManifestCache.set(key, entry, Math.min(ttl,12_000));
   } else {
-    warmRawManifestCache.set(targetUrl, entry);
+    warmRawManifestCache.set(key, entry, Math.min(ttl,1500));
   }
 }
 
-export function consumeWarmRawManifest(targetUrl: string): WarmManifestEntry | null {
+export function consumeWarmRawManifest(targetUrl: string, referer = ''): WarmManifestEntry | null {
   if (!targetUrl) return null;
-  const vodHit = warmVodRawManifestCache.get(targetUrl) || null;
-  if (vodHit) return vodHit;
-  const hit = warmRawManifestCache.get(targetUrl) || null;
+  const key=manifestCacheKey(targetUrl,referer,'');
+  const vodHit = warmVodRawManifestCache.get(key) || null;
+  if (vodHit) { warmVodRawManifestCache.delete(key); return vodHit; }
+  const hit = warmRawManifestCache.get(key) || null;
   if (hit) {
-    warmRawManifestCache.delete(targetUrl);
+    warmRawManifestCache.delete(key);
   }
   return hit;
 }
@@ -173,6 +180,7 @@ export function getWarmPrefetchedSegment(targetUrl: string): WarmSegmentEntry | 
 export function clearWarmSegmentCache(): void {
   warmSegmentEntries.clear();
   warmVodRawManifestCache.clear();
+  warmRawManifestCache.clear();
   warmSegmentTotalBytes = 0;
   warmSegmentHits = 0;
   warmSegmentMisses = 0;
@@ -409,7 +417,8 @@ export function prewarmVodHlsPipeline(
   if (process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) return Promise.resolve();
   if (!masterTargetUrl || !masterText || !masterText.includes('#EXTM3U')) return Promise.resolve();
 
-  const existing = inFlightVodPipelinePrewarm.get(masterTargetUrl);
+  const flightKey=manifestCacheKey(masterTargetUrl,referer,'');
+  const existing = inFlightVodPipelinePrewarm.get(flightKey);
   if (existing) return existing;
 
   setWarmRawManifest(
@@ -426,7 +435,7 @@ export function prewarmVodHlsPipeline(
       if (masterText.includes('#EXT-X-STREAM-INF')) {
         const variantUrl = pickBestVodVariantFromMaster(masterText, mediaBaseUrl);
         if (!variantUrl) return;
-        const cachedVariant = warmVodRawManifestCache.get(variantUrl);
+        const cachedVariant = warmVodRawManifestCache.get(manifestCacheKey(variantUrl,referer,''));
         if (cachedVariant) {
           mediaText = cachedVariant.text;
           mediaBaseUrl = cachedVariant.baseUrl || variantUrl;
@@ -478,11 +487,11 @@ export function prewarmVodHlsPipeline(
     } catch {
       // Non-fatal background VOD prewarm
     } finally {
-      inFlightVodPipelinePrewarm.delete(masterTargetUrl);
+      inFlightVodPipelinePrewarm.delete(flightKey);
     }
   })();
 
-  inFlightVodPipelinePrewarm.set(masterTargetUrl, task);
+  inFlightVodPipelinePrewarm.set(flightKey, task);
   return task;
 }
 
@@ -495,12 +504,13 @@ export function prewarmVodHlsProxyUrl(proxyUrl: string): Promise<void> {
     const referer = String(parsed.searchParams.get('referer') || '').trim();
     if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) return Promise.resolve();
 
-    const cachedMaster = warmVodRawManifestCache.get(targetUrl);
+    const cachedMaster = warmVodRawManifestCache.get(manifestCacheKey(targetUrl,referer,''));
     if (cachedMaster) {
       return prewarmVodHlsPipeline(targetUrl, cachedMaster.text, cachedMaster.baseUrl, referer || cachedMaster.referer);
     }
-    if (inFlightVodPipelinePrewarm.has(targetUrl)) {
-      return inFlightVodPipelinePrewarm.get(targetUrl)!;
+    const flightKey=manifestCacheKey(targetUrl,referer,'');
+    if (inFlightVodPipelinePrewarm.has(flightKey)) {
+      return inFlightVodPipelinePrewarm.get(flightKey)!;
     }
 
     const task = Promise.resolve().then(async () => {
@@ -524,18 +534,18 @@ export function prewarmVodHlsProxyUrl(proxyUrl: string): Promise<void> {
         }
         const text = await res.text().catch(() => '');
         if (!text.includes('#EXTM3U')) return;
-        inFlightVodPipelinePrewarm.delete(targetUrl);
+        inFlightVodPipelinePrewarm.delete(flightKey);
         await prewarmVodHlsPipeline(targetUrl, text, res.url || targetUrl, referer);
       } catch {
         // non-fatal
       } finally {
-        if (inFlightVodPipelinePrewarm.get(targetUrl) === task) {
-          inFlightVodPipelinePrewarm.delete(targetUrl);
+        if (inFlightVodPipelinePrewarm.get(flightKey) === task) {
+          inFlightVodPipelinePrewarm.delete(flightKey);
         }
       }
     });
 
-    inFlightVodPipelinePrewarm.set(targetUrl, task);
+    inFlightVodPipelinePrewarm.set(flightKey, task);
     return task;
   } catch {
     return Promise.resolve();
