@@ -10,6 +10,7 @@ import subprocess
 import sys
 import time
 from urllib.parse import urljoin, urlsplit, urlencode
+from urllib.error import HTTPError
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler, Request
 
 HOST="https://riffantv.duckdns.org"
@@ -41,7 +42,7 @@ def fetch(url):
         first=r.read(1)
         first_t=time.monotonic()
         cap=MAX_MANIFEST if first==b"#" else MAX_VIDEO
-        data=first+r.read(cap)
+        data=first+r.read(cap-1 if first!=b"#" else cap)
         elapsed=time.monotonic()-t
         if not data:raise RuntimeError("Empty resource")
         if first==b"#" and len(data)>MAX_MANIFEST:raise RuntimeError("Manifest too large")
@@ -54,47 +55,79 @@ def playback(source,bypass):
     records=[]
     start=time.monotonic()
     for _ in range(5):
-        body,stats,base=fetch(url)
+        try:
+            body,stats,base=fetch(url)
+        except HTTPError as e:
+            # Never include the request URL, response body or exception text.
+            detail={"http":e.code,"request":len(records)+1,
+                    "edge":e.headers.get("X-Riffan-Turbo-Edge")=="1",
+                    "turbo":e.headers.get("X-Riffan-Media-Route")=="turbostream"}
+            e.close()
+            return {"error":detail}
         records.append(stats)
         if not body.startswith(b"#EXTM3U"):
             if len(records)<2:raise RuntimeError("Not HLS")
             if body[0]!=0x47 and body[4:8] not in (b"ftyp",b"styp",b"moof",b"sidx"):raise RuntimeError("Unrecognized video container")
-            return {"total":round((time.monotonic()-start)*1000),"segment":stats["first"],"bytes":stats["bytes"],"edge":stats["edge"],"turbo":any(x["route"] for x in records),"requests":len(records)}
+            return {"total":round((time.monotonic()-start)*1000),"segment":stats["first"],"bytes":stats["bytes"],"edge":stats["edge"],"turbo":all(x["route"] for x in records),"any_turbo":any(x["route"] for x in records),"all_edge":all(x["edge"] for x in records),"requests":len(records)}
         lines=body.decode("utf-8").splitlines()
         next_path=next((x.strip() for x in lines if x.strip() and not x.startswith("#")),None)
         if not next_path:raise RuntimeError("No media URI")
         url=urljoin(base,next_path)
     raise RuntimeError("Too many playlist levels")
 
-def main():
-    p=argparse.ArgumentParser()
-    p.add_argument("--index",type=int,default=1,help="1-based index into the already authorized live-HLS routes")
-    p.add_argument("--rounds",type=int,choices=(1,2,3),default=2)
-    a=p.parse_args()
-    ids=docker("ps","-q","--filter","label=com.docker.swarm.service.name="+SERVICE).decode().split()
-    if len(ids)!=1:raise RuntimeError("Expected one running application task")
-    app=ids[0]
-    doc=json.loads(docker("exec",app,"cat","/app/data/turbostream-private.json"))
-    routes=[r for r in doc["routes"] if r.get("kind")=="live-hls" and r.get("audience")=="public-authorized"]
-    if not 1<=a.index<=len(routes):raise RuntimeError("Index outside approved HLS inventory")
-    print("Approved HLS routes:",len(routes),"| test index:",a.index,flush=True)
-    source=routes[a.index-1]["sourceUrl"]
+def compare(index,source,rounds):
     results={"legacy":[],"turbo":[]}
-    for i in range(a.rounds):
+    counts={"legacy_errors":0,"turbo_errors":0,"fallback_or_mixed":0,"edge_complete":0}
+    paired=[]
+    for i in range(rounds):
+        pair={}
         order=[("legacy",True),("turbo",False)] if i%2==0 else [("turbo",False),("legacy",True)]
         for label,bypass in order:
             try:
                 result=playback(source,bypass)
-                print(label,i+1,json.dumps(result),flush=True)
-                if (bypass and result["turbo"]) or (not bypass and not result["turbo"]):
-                    print("Route mismatch; excluded from comparison",flush=True)
-                else:results[label].append(result["total"])
+                print("Index",index,label,i+1,json.dumps(result),flush=True)
+                if "error" in result:
+                    counts[label+"_errors"]+=1
+                elif (bypass and result["any_turbo"]) or (not bypass and not result["turbo"]):
+                    counts["fallback_or_mixed"]+=1
+                    print("Route mismatch or fallback; excluded from speed comparison",flush=True)
+                else:
+                    results[label].append(result["total"])
+                    pair[label]=result["total"]
+                    if not bypass and result["all_edge"]:counts["edge_complete"]+=1
             except Exception as e:
-                print(label,i+1,"failed",type(e).__name__,flush=True)
+                counts[label+"_errors"]+=1
+                print("Index",index,label,i+1,"failed",type(e).__name__,flush=True)
             time.sleep(2)
+        if "legacy" in pair and "turbo" in pair and pair["legacy"]>0:
+            paired.append(100*(pair["legacy"]-pair["turbo"])/pair["legacy"])
+    summary={"index":index,**counts,"legacy_valid":len(results["legacy"]),"turbo_valid":len(results["turbo"]),"pairs":len(paired)}
     for label,values in results.items():
-        if values:print(label,"median download path ms:",round(statistics.median(values)), "valid trials:",len(values))
-    if not all(results.values()):print("Comparison inconclusive: no successful matched trials for both routes.")
+        if values:summary[label+"_median_ms"]=round(statistics.median(values))
+    if paired:summary["median_paired_improvement_pct"]=round(statistics.median(paired),1)
+    print("SUMMARY",json.dumps(summary),flush=True)
+    return summary
+
+def main():
+    p=argparse.ArgumentParser()
+    group=p.add_mutually_exclusive_group()
+    group.add_argument("--index",type=int,default=1,help="1-based index into approved live-HLS routes")
+    group.add_argument("--indexes",help="Comma-separated approved indexes, maximum 8 distinct routes")
+    p.add_argument("--rounds",type=int,choices=(1,2,3),default=2)
+    a=p.parse_args()
+    indexes=list(dict.fromkeys(int(s.strip()) for s in a.indexes.split(","))) if a.indexes else [a.index]
+    if not 1<=len(indexes)<=8:raise RuntimeError("Choose 1 to 8 distinct routes per run")
+    ids=docker("ps","-q","--filter","label=com.docker.swarm.service.name="+SERVICE).decode().split()
+    if len(ids)!=1:raise RuntimeError("Expected one running application task")
+    doc=json.loads(docker("exec",ids[0],"cat","/app/data/turbostream-private.json"))
+    routes=[r for r in doc["routes"] if r.get("kind")=="live-hls" and r.get("audience")=="public-authorized"]
+    if any(not 1<=i<=len(routes) for i in indexes):raise RuntimeError("Index outside approved HLS inventory")
+    print("Approved HLS routes:",len(routes),"| test indexes:",indexes,flush=True)
+    summaries=[compare(i,routes[i-1]["sourceUrl"],a.rounds) for i in indexes]
+    print("BATCH",json.dumps({"routes_tested":len(summaries),
+          "routes_all_turbo_trials_ok":sum(s["turbo_valid"]==a.rounds for s in summaries),
+          "routes_all_edge_trials_ok":sum(s["edge_complete"]==a.rounds for s in summaries),
+          "routes_with_paired_results":sum(s["pairs"]>0 for s in summaries)}),flush=True)
     print("Download timing only; excludes decoding, player buffer and first displayed frame.")
 if __name__=="__main__":
     try:main()
