@@ -31,6 +31,7 @@ import {
   type RollingDvbSeg,
 } from './dvbTranscoder.ts';
 import { vodHlsManifestCache } from './vodManifestManager.ts';
+import { manifestCacheKey, manifestCacheTtlMs } from './hlsManifestCachePolicy.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { observability } from '../../services/observabilityService.ts';
 import { evaluateDirectPlayEligibility } from '../../services/mediaPlaneRouter.ts';
@@ -446,7 +447,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
     const forceAac = req.query.aac === '1' || isDvbHeadendStream(targetUrl);
     const useAbs = req.query.abs === '1';
     const originPrefix = useAbs ? getPublicOrigin(req) : '';
-    const vodCacheKey = useAbs ? `${originPrefix}|${targetUrl}` : targetUrl;
+    const vodCacheKey = manifestCacheKey(targetUrl, referer, originPrefix);
     if (!targetUrl) {
       res.status(400).send('Missing url');
       return;
@@ -557,7 +558,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         baseUrl = warmEntry.baseUrl || targetUrl;
         manifestText = warmEntry.text;
       } else {
-        const flightKey = `${targetUrl}|${referer}`;
+        const flightKey = manifestCacheKey(targetUrl, referer, '');
         let flight = inFlightRawManifestMap.get(flightKey);
         if (!flight || flight.abortCtrl.signal.aborted) {
           const sharedAbortCtrl = new AbortController();
@@ -826,8 +827,9 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         finalManifest = injectHlsStartDirective(finalManifest, -4);
       }
 
+      const cacheTtl = !forceAac ? manifestCacheTtlMs(targetUrl, baseUrl, manifestText) : 0;
       if (!forceAac && isStaticVodManifest) {
-        vodHlsManifestCache.set(vodCacheKey, finalManifest);
+        if(cacheTtl && Buffer.byteLength(finalManifest)<=128*1024) vodHlsManifestCache.set(vodCacheKey, finalManifest, cacheTtl);
         if (req.method !== 'HEAD' && !requestAbortCtrl.signal.aborted && discoveredTsUrls.length > 0) {
           for (const firstSeg of discoveredTsUrls.slice(0, 2)) {
             if (!firstSeg) continue;
@@ -838,7 +840,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
           }
         }
       } else if (!forceAac && manifestText.includes('#EXT-X-STREAM-INF') && req.method !== 'HEAD') {
-        vodHlsManifestCache.set(vodCacheKey, finalManifest);
+        if(cacheTtl && Buffer.byteLength(finalManifest)<=128*1024) vodHlsManifestCache.set(vodCacheKey, finalManifest, cacheTtl);
         if (!requestAbortCtrl.signal.aborted) {
           void prewarmVodHlsPipeline(targetUrl, manifestText, baseUrl, effectiveReferer).catch(
             () => {}
