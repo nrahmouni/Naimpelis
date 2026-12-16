@@ -108,7 +108,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
       data-testid="mobile-bottom-nav"
       className="rtv-mobile-navigation fixed bottom-0 left-0 right-0 z-40 md:hidden bg-[#000000]/96 backdrop-blur-xl border-t border-white/[0.08] pb-safe shadow-[0_-12px_32px_rgba(0,0,0,0.8)]"
     >
-      <div className="grid grid-cols-5 items-center h-[54px] max-w-xl mx-auto px-1">
+      <div className="rtv-motion-nav-track grid grid-cols-5 items-center h-[54px] max-w-xl mx-auto px-1">
+        <span aria-hidden="true" className="rtv-motion-nav-indicator" style={{transform:`translateX(${Math.max(0,items.findIndex(item=>item.id===currentPillar))*100}%)`}}/>
         {items.map((item) => {
           const Icon = item.icon;
           const isActive = currentPillar === item.id;
@@ -134,13 +135,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = React.memo(({
                 isActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              {isActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2px] rounded-full bg-[var(--brand-primary)] shadow-[0_0_10px_rgba(145,70,255,0.85)]"
-                />
-              )}
-              <span className="relative inline-flex items-center justify-center">
+              <span className="rtv-motion-nav-icon relative inline-flex items-center justify-center">
                 <Icon
                   filled={isActive}
                   className={`w-[20px] h-[20px] shrink-0 transition-colors ${
