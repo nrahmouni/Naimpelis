@@ -33,6 +33,7 @@ import { useMusicStore } from '../../store/useMusicStore';
 import type { LyricsPayload } from '../../types/music';
 import {
   getSpatial8dTelemetry,
+  hasLiveMusicSpectrum,
   sampleMusicSpectrum,
   saveTrackToOfflineLibrary,
   startDownloadMp3Job,
@@ -164,15 +165,16 @@ export const FullScreenNowPlayingModal: React.FC<{
     gradient?.addColorStop(0, '#8556ec');
     gradient?.addColorStop(.55, '#a998ff');
     gradient?.addColorStop(1, '#a3e6ff');
-    const interval = document.documentElement.dataset.lite === 'true' ? 1000 / 24 : 1000 / 60;
+    const interval = document.documentElement.dataset.lite === 'true' ? 1000 / 15 : 1000 / 30;
     let last = -Infinity;
     let raf = 0;
     let smoothedBass = 0;
     const renderCanvas = (ts: number) => {
       raf = requestAnimationFrame(renderCanvas);
-      if (document.hidden || ts - last < interval - 1) return;
+      if (document.hidden || document.documentElement.dataset.reducedMotion === 'true' || ts - last < interval - 1) return;
       last = ts;
       const barsCount = 32;
+      const available=hasLiveMusicSpectrum();
       const values = sampleMusicSpectrum(barsCount);
       if (artwork) {
         let bass = 0, mid = 0;
@@ -190,12 +192,15 @@ export const FullScreenNowPlayingModal: React.FC<{
       if (canvas && ctx && gradient) {
         const { width, height } = canvas;
         ctx.clearRect(0, 0, width, height);
+        if(!available){
+          ctx.fillStyle='#777787';ctx.fillRect(12,height/2,width-24,1);
+        }
         const gap = 3;
         const barW = (width - gap * (barsCount - 1)) / barsCount;
         ctx.fillStyle = gradient;
-        for (let i = 0; i < barsCount; i++) {
+        for (let i = 0; available && i < barsCount; i++) {
           const value = values[i];
-          const barH = Math.max(3, Math.round(value * (height - 2)));
+          const barH = Math.max(1, Math.round(value * (height - 2)));
           const x = i * (barW + gap);
           const y = (height - barH) / 2;
           ctx.globalAlpha = .45 + value * .55;
@@ -211,12 +216,16 @@ export const FullScreenNowPlayingModal: React.FC<{
         orbitRef.current.style.transform = `rotate(${getSpatial8dTelemetry().angleRad}rad)`;
       }
     };
-    raf = requestAnimationFrame(renderCanvas);
+    const syncVisibility=()=>{cancelAnimationFrame(raf);if(!document.hidden){last=-Infinity;raf=requestAnimationFrame(renderCanvas);}};
+    document.addEventListener('visibilitychange',syncVisibility);
+    syncVisibility();
     return () => {
+      document.removeEventListener('visibilitychange',syncVisibility);
       cancelAnimationFrame(raf);
       if (artwork) artwork.style.transform = '';
       if (glow) { glow.style.transform = ''; glow.style.opacity = ''; }
       if (canvas) ctx?.clearRect(0, 0, canvas.width, canvas.height);
+      if (orbitRef.current) orbitRef.current.style.transform='';
     };
   }, [showNowPlayingModal, nowPlayingTab, isPlaying, reduceMotion]);
 
