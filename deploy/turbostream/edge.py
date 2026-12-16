@@ -68,7 +68,15 @@ def apply():
     ids=docker("ps","-q","--filter","label=com.docker.swarm.service.name="+APP).decode().split()
     if len(ids)!=1:raise RuntimeError("Expected exactly one running Riffan task")
     app=ids[0]
-    docker("exec",app,"test","-f","/app/dist-server/turboEdgeServer.mjs")
+    entrypoint=None
+    for candidate in ("/app/dist-server/server/turboEdgeServer.mjs","/app/dist-server/turboEdgeServer.mjs"):
+        try:
+            docker("exec",app,"test","-f",candidate)
+            entrypoint=candidate
+            break
+        except RuntimeError:
+            pass
+    if entrypoint is None:raise RuntimeError("Turbo Edge bundle not found in deployed image")
     mode=docker("exec",app,"sh","-c",'printf "%s" "${TURBOSTREAM_MODE:-off}"').decode()
     if mode!="on":raise RuntimeError("Provision approved media and deploy Riffan with TURBOSTREAM_MODE=on first")
     override=docker("exec",app,"sh","-c",'test -z "$TURBOSTREAM_ROUTES_JSON" && test -z "$TURBOSTREAM_TICKET_KEY" && test -z "$TURBOSTREAM_PRIVATE_FILE" && printf yes')
@@ -91,7 +99,7 @@ def apply():
             "-e","PUBLIC_BASE_URL=https://"+HOST,"-e","NODE_OPTIONS=--max-old-space-size=192",
             "--health-cmd",'node -e "fetch(\'http://127.0.0.1:3002/health\').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"',
             "--health-interval","10s","--health-timeout","3s","--health-retries","3",
-            "--entrypoint","node",image,"dist-server/turboEdgeServer.mjs")
+            "--entrypoint","node",image,entrypoint)
         for _ in range(25):
             try:
                 docker("exec",EDGE,"node","-e","fetch('http://127.0.0.1:3002/health',{signal:AbortSignal.timeout(2000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))")
