@@ -37,10 +37,34 @@ def rollback():
     if PRIVATE.exists():PRIVATE.unlink()
     print("Dedicated edge removed; normal application router retained.")
 
+def existing_https_router():
+    # Preserve the site's actual TLS and routing policy. Refuse custom middleware
+    # rather than silently bypassing an authentication or rewrite middleware.
+    try:
+        import yaml
+    except ImportError:
+        raise RuntimeError("Install python3-yaml for safe Dokploy router inspection")
+    original=ROUTER.parent/(APP+".yml")
+    try:
+        doc=yaml.safe_load(original.read_text())
+        routers=doc["http"]["routers"]
+        matches=[r for r in routers.values() if r.get("rule")=="Host("+chr(96)+HOST+chr(96)+")"
+                 and "websecure" in r.get("entryPoints",[]) and "tls" in r]
+        if len(matches)!=1:raise ValueError()
+        selected=matches[0]
+        if selected.get("middlewares"):raise RuntimeError("Custom HTTPS middleware requires manual edge review")
+        tls=selected["tls"]
+        if not isinstance(tls,dict):raise ValueError()
+        priority=max(1000,int(selected.get("priority",0))+1)
+        return selected["entryPoints"],tls,priority
+    except RuntimeError:raise
+    except Exception:raise RuntimeError("Cannot verify the original Dokploy HTTPS router; no changes made")
+
 def apply():
     if ROUTER.exists() or PRIVATE.exists() or docker("ps","-aq","--filter","name=^/"+EDGE+"$").strip():
         raise RuntimeError("Existing edge found; use rollback before reinstalling")
     if not ROUTER.parent.is_dir():raise RuntimeError("Dokploy dynamic directory not found")
+    entrypoints,tls,priority=existing_https_router()
     ids=docker("ps","-q","--filter","label=com.docker.swarm.service.name="+APP).decode().split()
     if len(ids)!=1:raise RuntimeError("Expected exactly one running Riffan task")
     app=ids[0]
@@ -75,7 +99,7 @@ def apply():
             except RuntimeError:time.sleep(2)
         else:raise RuntimeError("Edge did not become ready")
         # Independent dynamic file: no modification of Dokploy's generated application router.
-        cfg={"http":{"routers":{"riffan-turbo-edge-router":{"rule":"Host("+chr(96)+HOST+chr(96)+") && PathPrefix("+chr(96)+PREFIX+chr(96)+")","entryPoints":["websecure"],"priority":1000,"tls":{},"service":"riffan-turbo-edge-failover"}},
+        cfg={"http":{"routers":{"riffan-turbo-edge-router":{"rule":"Host("+chr(96)+HOST+chr(96)+") && PathPrefix("+chr(96)+PREFIX+chr(96)+")","entryPoints":entrypoints,"priority":priority,"tls":tls,"service":"riffan-turbo-edge-failover"}},
               "services":{"riffan-turbo-edge-failover":{"failover":{"service":"riffan-turbo-edge-primary","fallback":"riffan-turbo-edge-backup"}},
               "riffan-turbo-edge-primary":{"loadBalancer":{"servers":[{"url":"http://"+EDGE+":3002"}],"healthCheck":{"path":"/health","interval":"5s","timeout":"2s"}}},
               "riffan-turbo-edge-backup":{"loadBalancer":{"servers":[{"url":"http://"+APP+":3000"}]}}}}}
