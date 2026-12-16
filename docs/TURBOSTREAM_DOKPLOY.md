@@ -72,6 +72,21 @@ python3 provision.py --inventory /root/turbostream-approved.json --apply
 
 The first invocation validates only. The second backs up the dedicated pilot source and API-proxy configuration, groups approved media by provider, creates local M3U inputs with explicit connection limits, configures shared live transport, and restarts only Tuliprox. It matches the generated gateway paths by unique title; if not all approved entries are present, it restores the prior gateway configuration. It checks the Riffan data mount before storing a mode-0600 private route map and generated key at `/app/data/turbostream-private.json`. It never deploys the application. This file is loaded on startup when mode is on and the legacy environment variables are unset/empty. Preserve the data volume, do not export the map, and leave the old environment overrides unset. Then set only `TURBOSTREAM_MODE=on` and deploy once in Dokploy. Do not edit the duplicated TurboStream Compose service. The script is designed for the known pilot, not an arbitrary production Tuliprox installation. VOD episodes are treated as standalone VOD items for transport; Riffan retains season/episode metadata. Expiring URLs, DRM, custom headers, and private entitlements require a different integration. Gateway credentials rotate between batches: disable mode and deploy before replacing an active map.
 
+### Guided VPS cutover and isolated edge
+
+Download the four reviewed Python scripts in this directory into one private directory on the VPS. Run `python3 prepare_cutover.py` to discover direct stable media, including recognized local HLS/TS proxy wrappers. It asks for exact approved origins, explicit redistribution confirmation and an aggregate upstream limit; the normal policy file permits separate budgets per provider. Unknown, expiring, encrypted, private, embedded or header-dependent sources stay on their original route. The scan does not dynamically execute external extractors.
+
+After a successful batch, add the following variables to the **main Riffan application** in Dokploy and deploy the updated image once. Leave the ticket key and route JSON environment overrides unset.
+
+```dotenv
+TURBOSTREAM_MODE=on
+TURBOSTREAM_EDGE_ENABLED=1
+```
+
+The main application serves accelerated tickets even before the separate worker is installed. Then run `python3 edge.py --apply` on the VPS. This requires Python's yaml module (Ubuntu package python3-yaml), the standard Dokploy HTTPS router without custom middleware, and a valid approved route map. The installer uses the same local image as RiffanTV, starts a private 384 MiB/0.75 CPU edge, verifies its readiness, and adds a separate file-provider rule for only /api/turbostream/media/. It copies the existing TLS policy, never publishes an admin domain, and verifies HTTPS routing using a deliberately invalid ticket. If setup fails it removes its own route and worker. Traefik health-based failover returns new ticket requests to the main app if the edge becomes unavailable. The edge has a private copy of the exact route map: stop/remove it before provisioning a different batch, and recreate it after deploying new code or rotating the map.
+
+HLS entry manifests remain on the main application; subsequent sealed media requests travel through the dedicated worker. Approved MP4/TS entry requests receive a same-origin 307 handoff and can return to the old binary proxy if the gateway fails before headers. Existing external extractors and incompatible formats keep their previous behavior. This is not a guarantee of uninterrupted failover midstream or proof of faster first frame. The worker is an isolated Node bridge to Tuliprox; it is not raw unrestricted Traefik routing to the Tuliprox administrative/API port.
+
 ### Manual alternative
 
 Set these variables in the main Riffan application, not the gateway:
@@ -94,9 +109,9 @@ Add all approved entries in a single batch; the map must match the exact raw sou
 
 HLS child URLs are sealed with AES-GCM tickets (8-hour maximum lifetime), bound to the configured route. The bridge only contacts the fixed private gateway, denies redirects, and does not expose admin, catalog, or arbitrary URL endpoints. Unsupported encrypted/dynamic HLS stays on the legacy route at entry; nested failures return 502 and cool the entry for future starts. Initial failure before headers falls back to the existing proxy. Once bytes have been sent, a transparent switch is not safe; a new request is required. Existing player retry/failover behavior is unchanged. A gateway response has X-Riffan-Media-Route: turbostream. Child URLs are capabilities; do not log or publish them.
 
-Important: this release still streams bytes through Node's bridge. It delegates the upstream sharing/cache to Tuliprox, but it does not yet provide direct authenticated Traefik-to-gateway media delivery. Do not claim a CPU reduction or near-instant first frame before measuring. No media route changes are made for unlisted or incompatible sources.
+Important: the dedicated edge still streams bytes through a separate Node bridge. It delegates upstream sharing/cache to Tuliprox and avoids exposing the gateway directly. Do not claim a CPU reduction or near-instant first frame before measuring. No media route changes are made for unlisted or incompatible sources.
 
 ## 5. Rollback
-Set TURBOSTREAM_MODE=off in RiffanTV and redeploy. Newly started playback will use the legacy proxy; active accelerated HLS tickets will be invalidated, so reopen those streams. For the manually created gateway, docker stop riffan-turbostream is optional after the application rollback. Do not remove production volumes.
+First run `python3 edge.py --rollback` if the dedicated worker was installed, then set TURBOSTREAM_MODE=off and TURBOSTREAM_EDGE_ENABLED=0 in RiffanTV and redeploy. Newly started playback will use the legacy proxy; active accelerated HLS tickets will be invalidated, so reopen those streams. For the manually created gateway, docker stop riffan-turbostream is optional after the application rollback. Do not remove production volumes.
 
 Do not reuse previously shared secrets. Rotate exposed JWT, admin, database, Redis and OAuth credentials in a coordinated maintenance procedure.
