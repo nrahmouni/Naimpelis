@@ -27,12 +27,8 @@ import { getActiveDvbSessionCount } from '../routes/proxies/dvbTranscoder.ts';
 import { logger } from '../utils/logger.ts';
 import { BoundedWarmupQueue } from './boundedWarmupQueue.ts';
 
-export const MOVISTAR_LALIGA_CHANNEL_ID = 'mplus-laliga';
-export const MOVISTAR_LALIGA_DIAL = 54;
-export const MOVISTAR_LALIGA_NAME = 'Movistar LaLiga TV';
-export const MOVISTAR_LALIGA_PRIMARY_TRACK_ID = 'mlaliga-vod4k';
-export const MOVISTAR_LALIGA_PRIMARY_TRACK_URL = '/api/providers/live/vod-4k/397519.m3u8';
-export const MOVISTAR_LALIGA_PRIMARY_LABEL = 'Señal 2 M+ LaLiga FHD · VOD 4K';
+import { MOVISTAR_LALIGA_CHANNEL_ID, MOVISTAR_LALIGA_DIAL, MOVISTAR_LALIGA_NAME, MOVISTAR_LALIGA_PRIMARY_TRACK_ID, MOVISTAR_LALIGA_PRIMARY_TRACK_URL, MOVISTAR_LALIGA_PRIMARY_LABEL } from '../data/priorityChannelConstants.ts';
+export { MOVISTAR_LALIGA_CHANNEL_ID, MOVISTAR_LALIGA_DIAL, MOVISTAR_LALIGA_NAME, MOVISTAR_LALIGA_PRIMARY_TRACK_ID, MOVISTAR_LALIGA_PRIMARY_TRACK_URL, MOVISTAR_LALIGA_PRIMARY_LABEL } from '../data/priorityChannelConstants.ts';
 
 const DEFAULT_MAX_WARM_TARGETS = 6;
 const WARM_CONCURRENCY = 3;
