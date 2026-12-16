@@ -1,4 +1,5 @@
 import type express from 'express';
+import { handleTurboMedia } from './proxies/turboStreamProxy.ts';
 import { applyProxyCorsHeaders, findDisguisedTsOffset, getOrCreateRequestId } from './proxies/proxyUtils.ts';
 import {
   ensureLiveDvbCleanHlsSession,
@@ -30,6 +31,7 @@ export function registerProxyRoutes(app: express.Express, deps: RegisterProxyRou
       '/api/vod-manifest/:filename',
       '/api/embed-proxy',
       '/api/embed-fetch',
+      '/api/turbostream/media/:ticket',
       '/api/hls-proxy',
       '/api/hls-proxy/:filename',
       '/api/ts-proxy',
@@ -56,6 +58,9 @@ export function registerProxyRoutes(app: express.Express, deps: RegisterProxyRou
   );
 
   registerEmbedProxyRoutes(app);
+
+  app.get('/api/turbostream/media/:ticket', handleTurboMedia);
+  app.head('/api/turbostream/media/:ticket', handleTurboMedia);
 
   const handleVodManifest = createVodManifestHandler(getPublicOrigin);
   app.get('/api/vod-manifest/:filename', handleVodManifest);
