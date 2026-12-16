@@ -1,0 +1,37 @@
+# Private pilot only. Never publish the management UI through Traefik.
+services:
+  turbostream:
+    image: ghcr.io/euzu/tuliprox-alpine:3.3.216
+    container_name: riffan-turbostream
+    working_dir: /app
+    environment:
+      TZ: Europe/Brussels
+    volumes:
+      - turbo_config:/app/config
+      - turbo_data:/app/data
+      - turbo_cache:/app/cache
+      - turbo_backup:/app/backup
+      - turbo_downloads:/app/downloads
+    ports:
+      - "127.0.0.1:8901:8901"
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "/app/tuliprox", "-p", "/app/config", "--healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  turbo_config:
+  turbo_data:
+  turbo_cache:
+  turbo_backup:
+  turbo_downloads:
