@@ -136,10 +136,11 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    // A cold device would otherwise sync every provider twelve seconds into
-    // playback. The full catalog is only consumed by the Servers portal.
-    if (activeWorld === 'server') ensureXtreamCatalogSyncStarted(false);
-  }, [activeWorld]);
+    // Start the existing bounded progressive catalog sync once at app mount.
+    // The backend owns provider credentials; the browser receives previews
+    // and uses paginated browsing rather than rendering an entire catalog.
+    ensureXtreamCatalogSyncStarted(false);
+  }, []);
 
   useEffect(() => {
     const onGlobalShortcut = (e: KeyboardEvent) => {
