@@ -64,7 +64,7 @@ function setSharedState(updater: (prev: SharedCatalogState) => SharedCatalogStat
 }
 
 export function applySharedCatalogSummary(summary: CatalogProvidersSummaryResponse | null) {
-  if (!summary || !Array.isArray(summary.providers) || summary.providers.length === 0) return;
+  if (!summary || !Array.isArray(summary.providers)) return;
   setSharedState((prev) => {
     const enabledEntries = summary.providers.filter((p) => p.enabled !== false);
     const nextOrderedIds = enabledEntries.map((p) => p.id);
@@ -72,7 +72,6 @@ export function applySharedCatalogSummary(summary: CatalogProvidersSummaryRespon
 
     for (const item of enabledEntries) {
       const existing = prev.slots[item.id];
-      const existingCounts = existing?.data?.counts;
       const incomingReady = item.status === 'ready';
       const keepExistingFullData = existing?.data && existing.data.status === 'ready';
 
@@ -89,9 +88,9 @@ export function applySharedCatalogSummary(summary: CatalogProvidersSummaryRespon
                 providerName: item.name || existing.data!.providerName,
                 syncedAt: item.syncedAt || existing.data!.syncedAt,
                 counts: {
-                  live: Math.max(item.counts.live, existingCounts?.live || 0),
-                  movies: Math.max(item.counts.movies, existingCounts?.movies || 0),
-                  series: Math.max(item.counts.series, existingCounts?.series || 0),
+                  live: item.counts.live,
+                  movies: item.counts.movies,
+                  series: item.counts.series,
                 },
               }
             : {
