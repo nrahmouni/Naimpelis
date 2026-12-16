@@ -21,7 +21,8 @@ it('delivers an error completed between polls once per search, with a fresh retr
     });
     const get = vi.fn();
     registerStreamExtractRoute({get,post:vi.fn()} as any, {getPublicOrigin:vi.fn(),rankCandidateTracks:vi.fn()});
-    const route = get.mock.calls[0][1];
+    const route = get.mock.calls.find(([path]) => path === '/api/extract/stream')?.[1];
+    expect(route).toBeTypeOf('function');
     const poll = async (id:string) => {
       const res = {set:vi.fn(),status:vi.fn().mockReturnThis(),json:vi.fn()};
       await route({query:{mediaType:'tv',tmdbId:'101',pollId:id.repeat(32)},headers:{}},res);
