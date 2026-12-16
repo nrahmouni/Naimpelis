@@ -1,6 +1,7 @@
 import { isDvbHeadendStream } from '../extractors/httpHelpers.ts';
 import { getActiveDvbSessionCount } from '../routes/proxies/dvbTranscoder.ts';
 import { runtimeMetrics } from './runtimeMetricsCollector.ts';
+import { getTurboStreamSnapshot } from '../routes/proxies/turboStreamProxy.ts';
 
 export interface DirectPlayEvaluation {
   directPlayEligible: boolean;
@@ -104,5 +105,6 @@ export function getMediaPlaneSnapshot() {
     nativeTransportPct: nativeRatioPct,
     directPlayEligiblePct: directPlayPct,
     metrics: snap.media,
+    turboStream: getTurboStreamSnapshot(),
   };
 }
