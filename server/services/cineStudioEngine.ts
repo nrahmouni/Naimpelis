@@ -7,6 +7,7 @@ import { Communicate } from 'edge-tts-universal';
 import JSZip from 'jszip';
 import { logger } from '../utils/logger.ts';
 import { studioOllamaChat, studioOllamaConfig } from './studioOllama.ts';
+import { karaokeWordCentiseconds, normalizeCaptionWords, captionGroupSize } from '../../shared/studioCaptionMotion.ts';
 import {narrativeHints,type MoviePlotContext} from './studioMovieContext.ts';
 import { recapPartWindows, validateRecapPart, parseRecapJson, compactRecapWindows, recapOutputBudget, buildVerifiedAudioDraft, type RecapAct } from './studioNarratedRecap.ts';
 import {
@@ -567,12 +568,15 @@ export function chunkWordsForDynamicCaptions(
   offsetBaseSec: number,
   maxWordsPerChunk = 4
 ): AssCueInput[] {
-  if (!words.length) return [];
+  const sorted=normalizeCaptionWords(words);
+  const size=Math.max(1,Math.floor(maxWordsPerChunk)||1);
+  if (!sorted.length) return [];
   const chunks: AssCueInput[] = [];
-  for (let i = 0; i < words.length; i += maxWordsPerChunk) {
-    const slice = words.slice(i, i + maxWordsPerChunk);
+  for (let i = 0; i < sorted.length; i += size) {
+    const slice = sorted.slice(i, i + size);
     const startSec = offsetBaseSec + slice[0].startSec;
-    const endSec = offsetBaseSec + Math.max(slice[slice.length - 1].endSec, slice[0].startSec + 0.45);
+    const endSec = offsetBaseSec + Math.min(sorted[i+size]?.startSec??Infinity,Math.max(slice[slice.length - 1].endSec, slice[0].startSec + 0.45));
+    if(endSec<=startSec)continue;
     chunks.push({
       startSec,
       endSec,
@@ -719,8 +723,9 @@ export function buildAssSubtitleDocument(opts: {
       cue.words &&
       cue.words.length > 0
     ) {
-      const kParts = cue.words.map((w) => {
-        const cs = Math.max(10, Math.round((w.endSec - w.startSec) * 100));
+      const karaokeWords=normalizeCaptionWords(cue.words);
+      const kParts = karaokeWords.map((w,i) => {
+        const cs = karaokeWordCentiseconds(karaokeWords,i);
         return `{\\kf${cs}}${escapeAssText(w.text)}`;
       });
       bodyText = `{\\fscx96\\fscy96\\t(0,90,\\fscx103\\fscy103)}${kParts.join(' ')}`;
@@ -1965,12 +1970,7 @@ export async function renderCineStudioSceneClip(opts: {
           })
         : baseWords;
 
-    const chunkSize =
-      opts.project.subtitlePreset === 'single_word_flash'
-        ? 1
-        : opts.project.subtitlePreset === 'kinetic_glow_center'
-          ? 3
-          : 4;
+    const chunkSize=captionGroupSize(opts.project.subtitlePreset);
     const cues: AssCueInput[] =
       activeWords.length > 0
         ? chunkWordsForDynamicCaptions(activeWords, 0.12, chunkSize)
