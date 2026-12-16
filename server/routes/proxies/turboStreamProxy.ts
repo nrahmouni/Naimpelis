@@ -5,6 +5,7 @@ import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { parseTurboRoutes, isTurboHls, safeTurboPath, sealTurboTicket, openTurboTicket, rewriteTurboManifest, hasCompleteTurboMediaTimeline, TURBO_GATEWAY_ORIGIN, type TurboRoute } from '../../services/turboStreamRouting.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxyUtils.ts';
+import { TurboRecoveryPolicy, shouldPenalizeTurboFailure } from '../../services/turboRecoveryPolicy.ts';
 
 const MODE = process.env.TURBOSTREAM_MODE === 'on';
 const EDGE = process.env.TURBOSTREAM_EDGE_ENABLED === '1';
@@ -23,7 +24,7 @@ const KEY_HEX = process.env.TURBOSTREAM_TICKET_KEY || privateRouting.key || '';
 const KEY = typeof KEY_HEX === 'string' && /^[a-fA-F0-9]{64}$/.test(KEY_HEX) ? Buffer.from(KEY_HEX,'hex') : null;
 const routes = MODE && KEY ? parseTurboRoutes(process.env.TURBOSTREAM_ROUTES_JSON || JSON.stringify(privateRouting.routes || [])) : new Map<string,TurboRoute>();
 const routesById = new Map([...routes.values()].map(route=>[route.id,route]));
-const cooldown = new Map<string,number>();
+const recovery = new TurboRecoveryPolicy();
 const counters = { attempts:0, successes:0, initialFallbacks:0, resourceFailures:0, edgeHandoffs:0, deliveredResources:0 };
 const routeDecisions = {
   hls: { disabled:0, requiresLegacy:0, excluded:0, unapproved:0, formatMismatch:0, cooling:0, approved:0 },
@@ -39,7 +40,7 @@ const CHILD_MEDIA_TIMEOUT_MS = 8000;
 const failureCounts = new Map<string,number>();
 function recordFailure(error: unknown) {
   const known = error instanceof Error ? error.message : '';
-  const reason = /^(?:Gateway HTTP [1-5][0-9]{2}|Gateway deadline|Gateway unavailable|Unsupported range|Unsupported manifest request|Unsupported master layout|Invalid HLS|Foreign HLS resource|Unsupported HLS variable|Unsupported encrypted or dynamic HLS|Unsupported URI attribute|Non-media gateway response|Unexpected compression|Invalid range response|Missing media body|Empty manifest|Oversize manifest|Not MP4|Closed)$/.test(known) ? known : 'Gateway transport failure';
+  const reason = /^(?:Gateway HTTP [1-5][0-9]{2}|Gateway deadline|Gateway unavailable|Gateway capacity|Gateway cooling|Unsupported range|Unsupported manifest request|Unsupported master layout|Invalid HLS|Foreign HLS resource|Unsupported HLS variable|Unsupported encrypted or dynamic HLS|Unsupported URI attribute|Non-media gateway response|Unexpected compression|Invalid range response|Missing media body|Empty manifest|Oversize manifest|Not MP4|Closed)$/.test(known) ? known : 'Gateway transport failure';
   const count = (failureCounts.get(reason) || 0) + 1;
   failureCounts.set(reason,count);
   if(count===1 || count%25===0) console.warn('[TurboStream]',reason,'count',count);
@@ -47,15 +48,9 @@ function recordFailure(error: unknown) {
 let active = 0;
 
 export function getTurboStreamSnapshot() {
-  return { enabled:MODE && !!KEY, edgeRedirect:EDGE && MODE && !!KEY, approvedRoutes:routes.size, active, ...counters, routeDecisions:{hls:{...routeDecisions.hls},binary:{...routeDecisions.binary}}, failures:Object.fromEntries(failureCounts) };
+  return { enabled:MODE && !!KEY, edgeRedirect:EDGE && MODE && !!KEY, approvedRoutes:routes.size, active, coolingRoutes:recovery.coolingCount(), ...counters, routeDecisions:{hls:{...routeDecisions.hls},binary:{...routeDecisions.binary}}, failures:Object.fromEntries(failureCounts) };
 }
-function isCooling(route:TurboRoute) {
-  const expiry=cooldown.get(route.id) || 0;
-  if(expiry > Date.now())return true;
-  cooldown.delete(route.id);
-  return false;
-}
-function cool(route:TurboRoute) { cooldown.set(route.id,Date.now()+30_000); }
+function isCooling(route:TurboRoute) { return recovery.isCooling(route.id); }
 function publicPrefix():string {
   try {
     const url=new URL(process.env.PUBLIC_BASE_URL || '');
@@ -79,7 +74,8 @@ async function readManifest(response:Response):Promise<string> {
 }
 async function deliver(req:express.Request,res:express.Response,route:TurboRoute,path:string,initial:boolean):Promise<void> {
   const key=KEY;
-  if(!key || safeTurboPath(path)!==path || active>=MAX_IN_FLIGHT)throw new Error('Gateway unavailable');
+  if(!key || safeTurboPath(path)!==path)throw new Error('Gateway unavailable');
+  if(active>=MAX_IN_FLIGHT)throw new Error('Gateway capacity');
   const range=typeof req.headers.range==='string'?req.headers.range:'';
   if(range && !/^bytes=(?:\d+-\d*|-\d+)$/i.test(range))throw new Error('Unsupported range');
   const ctrl=new AbortController();
@@ -207,10 +203,15 @@ export async function tryTurboStream(req:express.Request,res:express.Response,so
   }
   try{
     await deliver(req,res,route,route.gatewayPath,true);
+    recovery.recover(route.id);
     counters.successes++;
     return true;
   }catch(error){
-    if(!res.destroyed){recordFailure(error);cool(route);counters.initialFallbacks++;}
+    if(!res.destroyed && !req.aborted){
+      recordFailure(error);
+      if(shouldPenalizeTurboFailure(error,false)) recovery.fail(route.id);
+      counters.initialFallbacks++;
+    }
     if(res.headersSent || res.destroyed){if(!res.destroyed)res.destroy();return true;}
     return false;
   }
@@ -220,13 +221,17 @@ export async function handleTurboMedia(req:express.Request,res:express.Response)
   const route=ticket?routesById.get(ticket.id):undefined;
   if(!ticket || !route || (ticket.initial && ticket.path!==route.gatewayPath)){res.status(404).end();return;}
   try{
-    if(ticket.initial && isCooling(route))throw new Error('Gateway unavailable');
+    if(ticket.initial && isCooling(route))throw new Error('Gateway cooling');
     await deliver(req,res,route,ticket.path,Boolean(ticket.initial));
     counters.deliveredResources++;
-    if(ticket.initial)counters.successes++;
+    if(ticket.initial){recovery.recover(route.id);counters.successes++;}
   }
   catch(error){
-    if(!res.destroyed){recordFailure(error);if(!isCooling(route))cool(route);counters.resourceFailures++;}
+    if(!res.destroyed && !req.aborted){
+      recordFailure(error);
+      if(shouldPenalizeTurboFailure(error,false)) recovery.fail(route.id);
+      counters.resourceFailures++;
+    }
     if(res.headersSent || res.destroyed){if(!res.destroyed)res.destroy();return;}
     if(ticket.initial) {
       counters.initialFallbacks++;
