@@ -1,13 +1,26 @@
 import type express from 'express';
+import { lstatSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { parseTurboRoutes, isTurboHls, safeTurboPath, sealTurboTicket, openTurboTicket, rewriteTurboManifest, TURBO_GATEWAY_ORIGIN, type TurboRoute } from '../../services/turboStreamRouting.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxyUtils.ts';
 
 const MODE = process.env.TURBOSTREAM_MODE === 'on';
-const KEY_HEX = process.env.TURBOSTREAM_TICKET_KEY || '';
-const KEY = /^[a-fA-F0-9]{64}$/.test(KEY_HEX) ? Buffer.from(KEY_HEX,'hex') : null;
-const routes = MODE && KEY ? parseTurboRoutes(process.env.TURBOSTREAM_ROUTES_JSON || '') : new Map<string,TurboRoute>();
+function readPrivateRouting(): { key?: string; routes?: unknown } {
+  if (!MODE) return {};
+  try {
+    const file = join(process.env.DATA_DIR || '/app/data', 'turbostream-private.json');
+    const info = lstatSync(file);
+    if (!info.isFile() || info.size > 1_100_000 || (info.mode & 0o077) !== 0) return {};
+    const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    return parsed && typeof parsed === 'object' ? parsed as { key?: string; routes?: unknown } : {};
+  } catch { return {}; }
+}
+const privateRouting = readPrivateRouting();
+const KEY_HEX = process.env.TURBOSTREAM_TICKET_KEY || privateRouting.key || '';
+const KEY = typeof KEY_HEX === 'string' && /^[a-fA-F0-9]{64}$/.test(KEY_HEX) ? Buffer.from(KEY_HEX,'hex') : null;
+const routes = MODE && KEY ? parseTurboRoutes(process.env.TURBOSTREAM_ROUTES_JSON || JSON.stringify(privateRouting.routes || [])) : new Map<string,TurboRoute>();
 const routesById = new Map([...routes.values()].map(route=>[route.id,route]));
 const cooldown = new Map<string,number>();
 const counters = { attempts:0, successes:0, initialFallbacks:0, resourceFailures:0 };
