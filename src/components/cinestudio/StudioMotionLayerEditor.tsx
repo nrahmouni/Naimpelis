@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {Layers,Plus,Trash2,Play,Pause,Save} from 'lucide-react';
 import type {CineStudioSceneClip,CineStudioAspectRatio} from '../../../shared/cineStudioTypes';
-import {motionLayerFrame,normalizeMotionLayers,type StudioMotionLayer} from '../../../shared/studioMotionLayers';
+import {motionLayerFrame,normalizeMotionLayers,buildMotionLayerTemplate,type StudioMotionLayer,type StudioLayerTemplate} from '../../../shared/studioMotionLayers';
 
 type Props={scene:CineStudioSceneClip;aspectRatio:CineStudioAspectRatio;onSave:(layers:StudioMotionLayer[])=>Promise<void>;disabled?:boolean};
 const clamp=(v:number)=>Math.max(.05,Math.min(.95,v));
@@ -34,6 +34,12 @@ export function StudioMotionLayerEditor({scene,aspectRatio,onSave,disabled=false
   const l:StudioMotionLayer={id,text:'Nuevo título',startSec:0,endSec:Math.min(duration,3),x:.5,y:.25,endX:.5,endY:.25,fontScale:.04,color:'#FFFFFF',fade:true};
   setLayers(ls=>[...ls,l]);choose(l);
  };
+ const addTemplate=(template:StudioLayerTemplate)=>{
+  if(layers.length>6)return;
+  const items=buildMotionLayerTemplate(template,duration,'tpl_'+Date.now().toString(36));
+  if(!items.length)return;
+  setLayers(ls=>[...ls,...items]);choose(items[0]);
+ };
  const drag=(e:React.PointerEvent,id:string)=>{
   const rect=canvas.current?.getBoundingClientRect();if(!rect||!rect.width||!rect.height)return;
   const x=clamp((e.clientX-rect.left)/rect.width),y=clamp((e.clientY-rect.top)/rect.height);
@@ -41,10 +47,11 @@ export function StudioMotionLayerEditor({scene,aspectRatio,onSave,disabled=false
  };
  const save=async()=>{
   setSaving(true);setStatus('');
-  try{const clean=normalizeMotionLayers(layers,duration);if(clean.length!==layers.length)throw Error('Revisa los textos y los intervalos de las capas.');await onSave(clean);setStatus('Cambios enviados al proyecto.');}catch(e){setStatus(e instanceof Error?e.message:'No se pudieron guardar las capas.');}finally{setSaving(false);}
+  try{const clean=normalizeMotionLayers(layers,duration);if(clean.length!==layers.length)throw Error('Revisa los textos y los intervalos de las capas.');await onSave(clean);setStatus('Capas guardadas y confirmadas en el servidor.');}catch(e){setStatus(e instanceof Error?e.message:'No se pudieron guardar las capas.');}finally{setSaving(false);}
  };
  return <section className="rounded-2xl bg-[#0B0C13] border border-white/10 p-4 space-y-4">
   <div className="flex items-center justify-between gap-2"><div><h3 className="font-bold text-white flex items-center gap-2"><Layers size={18} className="text-violet-400"/> Capas de movimiento</h3><p className="text-xs text-zinc-400 mt-1">Títulos animados en la toma seleccionada · hasta 8 capas.</p></div><button type="button" onClick={add} disabled={disabled||layers.length>=8} className="min-h-11 px-3 rounded-xl bg-violet-600 text-white text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40"><Plus size={16}/> Capa</button></div>
+  <div className="flex flex-wrap gap-2"><span className="self-center text-xs text-zinc-400">Plantillas:</span>{([['cinematic_title','Título cine'],['lower_third','Rótulo inferior'],['chapter_marker','Capítulo']] as const).map(([id,label])=><button type="button" key={id} disabled={disabled||layers.length>6} onClick={()=>addTemplate(id)} className="min-h-10 rounded-lg bg-white/[0.06] hover:bg-violet-500/20 px-3 text-xs font-semibold text-zinc-200 disabled:opacity-40">{label}</button>)}</div>
   <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
    <div className="space-y-2">
     <div ref={canvas} className="relative mx-auto w-full max-w-[360px] bg-black rounded-xl overflow-hidden border border-white/10" style={{aspectRatio:aspectRatio.replace(':',' / '),containerType:'size'}}>
