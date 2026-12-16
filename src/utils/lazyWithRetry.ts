@@ -1,5 +1,5 @@
 import React, { type ComponentType } from 'react';
-import { isChunkOrModuleLoadError } from './errorSanitizer';
+import { isChunkOrModuleLoadError, isLazyModuleLoadError } from './errorSanitizer';
 import { clearStaleCachesAndReload } from './versionSync';
 
 export { isChunkOrModuleLoadError };
@@ -14,7 +14,7 @@ export function canAttemptSilentChunkReload(now = Date.now()): boolean {
   if (typeof window === 'undefined') return false;
   try {
     const prev = Number(sessionStorage.getItem(LAZY_RELOAD_GUARD_KEY) || '0');
-    if (Number.isFinite(prev) && now - prev < 15_000) {
+    if (Number.isFinite(prev) && now - prev < 60_000) {
       return false;
     }
     sessionStorage.setItem(LAZY_RELOAD_GUARD_KEY, String(now));
@@ -69,7 +69,7 @@ export function lazyWithRetry<T extends ComponentType<any>>(
       }
 
       if (
-        (isChunkOrModuleLoadError(lastErr) ||
+        (isLazyModuleLoadError(lastErr) ||
           String((lastErr as Error)?.message || '').includes('default export')) &&
         canAttemptSilentChunkReload()
       ) {
