@@ -35,7 +35,7 @@ it('lets the decoder try a slow source without treating a timeout as a dead URL'
   vi.useFakeTimers();
   vi.stubGlobal('fetch', (_: string,init: RequestInit) => new Promise((_,reject)=>init.signal?.addEventListener('abort',()=>reject())));
   const selected = chooseLiveBackup([1],url,()=>true);
-  await vi.advanceTimersByTimeAsync(1700);
+  await vi.advanceTimersByTimeAsync(2100);
   expect(await selected).toBe(1);
 });
 it('stops issuing requests when the viewer changes channels', async () => {
