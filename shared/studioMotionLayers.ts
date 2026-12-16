@@ -61,3 +61,16 @@ export function buildMotionLayerAss(input:unknown,width:number,height:number,dur
  });
  return [...header,...events,''].join('\n');
 }
+
+export type StudioLayerTemplate='cinematic_title'|'lower_third'|'chapter_marker';
+/** Original text motion recipes for the editable layer system. */
+export function buildMotionLayerTemplate(template:StudioLayerTemplate,duration:number,seed:string):StudioMotionLayer[]{
+ const end=Math.min(4,Math.max(0,duration));
+ const base={startSec:0,endSec:end,x:.5,y:.25,endX:.5,endY:.25,fontScale:.04,color:'#FFFFFF',fade:true};
+ const rows=template==='lower_third'?
+ [{...base,id:seed+'_1',text:'TÍTULO',x:.38,endX:.38,y:.73,endY:.73,fontScale:.045},{...base,id:seed+'_2',text:'Descripción breve',x:.38,endX:.38,y:.79,endY:.79,fontScale:.026,color:'#C4B5FD'}]:
+ template==='chapter_marker'?
+ [{...base,id:seed+'_1',text:'CAPÍTULO 01',y:.17,endY:.13,fontScale:.027,color:'#C4B5FD'},{...base,id:seed+'_2',text:'El comienzo',y:.24,endY:.21,fontScale:.05}]:
+ [{...base,id:seed+'_1',text:'UNA HISTORIA',y:.31,endY:.28,fontScale:.035,color:'#C4B5FD'},{...base,id:seed+'_2',text:'Título principal',y:.39,endY:.36,fontScale:.055}];
+ return normalizeMotionLayers(rows,duration);
+}
