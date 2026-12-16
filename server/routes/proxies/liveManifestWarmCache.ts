@@ -355,6 +355,38 @@ export async function prefetchSegmentToWarmCache(
   return task;
 }
 
+const MAX_WARM_MANIFEST_BYTES=64*1024;
+const MAX_CONCURRENT_VOD_PREWARM=3;
+
+// A header deadline alone cannot bound the response body. Cancel oversized
+// or stalled speculative downloads before they compete with playback.
+async function readWarmManifest(response:Response):Promise<string>{
+  const reader=response.body?.getReader();
+  if(!reader)return '';
+  const chunks:Buffer[]=[];
+  let bytes=0;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  const deadline=new Promise<never>((_,reject)=>{
+    timer=setTimeout(()=>reject(new Error('Warm manifest deadline')),3000);
+    timer.unref?.();
+  });
+  try{
+    if(Number(response.headers.get('content-length')||0)>MAX_WARM_MANIFEST_BYTES)return '';
+    while(true){
+      const {done,value}=await Promise.race([reader.read(),deadline]);
+      if(done)break;
+      bytes+=value.byteLength;
+      if(bytes>MAX_WARM_MANIFEST_BYTES)return '';
+      chunks.push(Buffer.from(value));
+    }
+    return Buffer.concat(chunks,bytes).toString('utf8');
+  }catch{return '';}
+  finally{
+    if(timer)clearTimeout(timer);
+    void reader.cancel().catch(()=>{});
+  }
+}
+
 function pickBestVodVariantFromMaster(masterText: string, masterBaseUrl: string): string | null {
   const lines = masterText.split(/\r?\n/);
   let bestUrl: string | null = null;
@@ -420,6 +452,7 @@ export function prewarmVodHlsPipeline(
   const flightKey=manifestCacheKey(masterTargetUrl,referer,'');
   const existing = inFlightVodPipelinePrewarm.get(flightKey);
   if (existing) return existing;
+  if(inFlightVodPipelinePrewarm.size>=MAX_CONCURRENT_VOD_PREWARM || !manifestCacheTtlMs(masterTargetUrl,masterBaseUrl||masterTargetUrl,masterText))return Promise.resolve();
 
   setWarmRawManifest(
     masterTargetUrl,
@@ -457,7 +490,7 @@ export function prewarmVodHlsPipeline(
             void variantRes?.body?.cancel().catch(() => {});
             return;
           }
-          const txt = await variantRes.text().catch(() => '');
+          const txt = await readWarmManifest(variantRes);
           if (!txt.includes('#EXTM3U')) return;
           mediaText = txt;
           mediaBaseUrl = variantRes.url || variantUrl;
@@ -469,6 +502,7 @@ export function prewarmVodHlsPipeline(
         }
       }
 
+      if(!manifestCacheTtlMs(mediaBaseUrl,mediaBaseUrl,mediaText))return;
       const isLiveRolling =
         !mediaText.includes('#EXT-X-ENDLIST') && /#EXT-X-MEDIA-SEQUENCE:/i.test(mediaText);
       const allSegments = extractFirstMediaSegments(mediaText, mediaBaseUrl, isLiveRolling ? 64 : 2);
@@ -513,6 +547,8 @@ export function prewarmVodHlsProxyUrl(proxyUrl: string): Promise<void> {
       return inFlightVodPipelinePrewarm.get(flightKey)!;
     }
 
+    if(inFlightVodPipelinePrewarm.size>=MAX_CONCURRENT_VOD_PREWARM)return Promise.resolve();
+    try{const u=new URL(targetUrl);if(u.protocol!=='https:'||u.search||u.username||u.password||u.hash)return Promise.resolve();}catch{return Promise.resolve();}
     const task = Promise.resolve().then(async () => {
       try {
         await assertSafeProxyUrl(targetUrl);
@@ -532,7 +568,7 @@ export function prewarmVodHlsProxyUrl(proxyUrl: string): Promise<void> {
           void res?.body?.cancel().catch(() => {});
           return;
         }
-        const text = await res.text().catch(() => '');
+        const text = await readWarmManifest(res);
         if (!text.includes('#EXTM3U')) return;
         inFlightVodPipelinePrewarm.delete(flightKey);
         await prewarmVodHlsPipeline(targetUrl, text, res.url || targetUrl, referer);
