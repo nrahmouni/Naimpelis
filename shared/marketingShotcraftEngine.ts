@@ -271,7 +271,7 @@ export function buildMarketingTrailerPlan(
 
   // Align each shot duration cleanly to an integer multiple of 2 beats for rhythmic cuts
   const shots = rawShots.slice(0, 8).map((shot, idx) => {
-    const clampedDur = Math.max(2.0, Math.min(8.0, Number(shot.durationSec) || 3.6));
+    const clampedDur = Math.max(2.0, Math.min(8.0, typeof shot.durationSec==='number'&&Number.isFinite(shot.durationSec)?shot.durationSec:3.6));
     const twoBeatUnit = beatDur * 2;
     const snapped = Math.max(
       2.0,
@@ -279,7 +279,8 @@ export function buildMarketingTrailerPlan(
     );
     const safeText=(v:unknown,fallback:string,max:number)=>typeof v==='string'?v.replace(/[\u0000-\u001f]/g,' ').trim().slice(0,max)||fallback:fallback;
     let id=typeof shot.id==='string'&&/^[a-zA-Z0-9_-]{1,60}$/.test(shot.id)?shot.id:'shot_'+(idx+1);
-    while(usedIds.has(id))id='shot_'+(idx+1)+'_'+usedIds.size+'_'+id.slice(0,20);
+    let suffix=0;
+    while(usedIds.has(id))id='shot_'+(idx+1)+'_'+(++suffix);
     usedIds.add(id);
     return {
       id,order:idx+1,
@@ -303,7 +304,7 @@ export function buildMarketingTrailerPlan(
 
   return {
     templateId: tpl.id,
-    title: String(overrides.title || tpl.name).trim().slice(0, 80),
+    title: (typeof overrides.title==='string'?overrides.title.trim().slice(0,80):'')||tpl.name,
     aspectRatio: overrides.aspectRatio && ['16:9','9:16','1:1'].includes(overrides.aspectRatio) ? overrides.aspectRatio : tpl.defaultAspect,
     fps: 30,
     bpm,
