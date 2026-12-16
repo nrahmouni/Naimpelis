@@ -23,8 +23,9 @@ jobs:
         if: always()
         run: |
           npx vitest run tests/turboStreamRouting.test.ts tests/turboStreamProxy.integration.test.ts
-          python3 -m py_compile deploy/turbostream/catalog_inventory.py deploy/turbostream/provision.py deploy/turbostream/edge.py deploy/turbostream/prepare_cutover.py deploy/turbostream/benchmark.py deploy/turbostream/preflight.py
+          python3 -m py_compile deploy/turbostream/catalog_inventory.py deploy/turbostream/provision.py deploy/turbostream/edge.py deploy/turbostream/prepare_cutover.py deploy/turbostream/benchmark.py deploy/turbostream/preflight.py deploy/turbostream/manifest_audit.py
           python3 -c "import runpy; print(runpy.run_path('deploy/turbostream/preflight.py')['WORKER'])" | node --check
+          python3 -c "import runpy; print(runpy.run_path('deploy/turbostream/manifest_audit.py')['WORKER'])" | node --check
       - name: Cinema discovery engine regression tests
         if: always()
         run: npx vitest run tests/cineDiscoverEngine.test.ts
