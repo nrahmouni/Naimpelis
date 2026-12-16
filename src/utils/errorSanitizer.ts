@@ -20,6 +20,15 @@ export function isChunkOrModuleLoadError(err: unknown): boolean {
   );
 }
 
+/** Only treat parser EOF as a broken chunk when a dynamic import actually rejected.
+ * JSON parsing errors elsewhere are not evidence of a failed JavaScript module.
+ */
+export function isLazyModuleLoadError(err:unknown):boolean {
+  if(isChunkOrModuleLoadError(err))return true;
+  const message=err instanceof Error?err.message:String(err||'');
+  return /^(unexpected end of input|unexpected eof|unexpected end of script|unterminated (?:string|template|comment)(?: literal)?)\.?$/i.test(message.trim());
+}
+
 export function computeErrorCode(msg: string): string {
   let hash = 2166136261;
   for (let i = 0; i < msg.length; i++) {
