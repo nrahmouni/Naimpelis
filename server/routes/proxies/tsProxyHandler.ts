@@ -610,6 +610,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       !isUrlMp4 &&
       !isSubtitleContent &&
       !req.headers.range &&
+      !cr &&
       upstream.status === 200 &&
       (expectedCl === 0 || expectedCl <= MAX_LIVE_TS_SEGMENT_BYTES);
     let captureLiveCache = canCacheLiveTs;
@@ -873,7 +874,9 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         let curlSettled = false;
         let headerFlushed = false;
         let isCurlFmp4 = false;
-        let captureCurlCache = !effectiveForceAac && !isUrlSubtitle && !isUrlMp4;
+        // The raw curl streaming path does not expose a verified HTTP status/body length.
+        // Do not share its bytes as a complete upstream segment.
+        let captureCurlCache = false;
         const curlCacheChunks: Buffer[] = [];
         let curlCacheBytes = 0;
         const headChunks: Buffer[] = [];
@@ -1176,14 +1179,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       if (!isFmp4Buffer) {
         const tsOff = findDisguisedTsOffset(buf);
         if (tsOff > 0) cleanFullBuf = buf.subarray(tsOff);
-        if (
-          !isUrlSubtitle &&
-          !headers['Range'] &&
-          cleanFullBuf.length > 0 &&
-          cleanFullBuf.length <= MAX_LIVE_TS_SEGMENT_BYTES
-        ) {
-          setCachedLiveTsSegment(targetUrl, cleanFullBuf, 'video/mp2t');
-        }
+        // Buffered curl bytes are request-local, not a verified complete cache object.
       }
 
       let outBuf = cleanFullBuf;
