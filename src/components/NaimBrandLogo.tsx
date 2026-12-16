@@ -45,6 +45,9 @@ export const RiffanMarkSvg: React.FC<
         </>
       )}
       <RibbonMark mono={monochrome} compact={compact} />
+      {framed && !monochrome && !compact && (
+        <path className="rtv-brand-optical-edge" d="M66 116Q66 66 116 66H396Q446 66 446 116" fill="none" stroke="#C4B5FD" strokeWidth="2" strokeLinecap="round" opacity=".32" aria-hidden="true"/>
+      )}
     </svg>
   );
 };
@@ -65,7 +68,7 @@ export const RiffanBrandLogo: React.FC<RiffanBrandLogoProps> = ({
 
   const mark = (
     <span
-      className={`relative inline-flex shrink-0 ${animated ? 'rtv-brand-reveal' : ''}`}
+      className={`relative inline-flex shrink-0 ${animated ? 'rtv-brand-reveal rtv-motion-brand' : ''}`}
       style={{ width: size, height: size }}
     >
       <RiffanMarkSvg
