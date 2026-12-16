@@ -47,6 +47,8 @@ import { MarketingStudioDeck } from './MarketingStudioDeck';
 import { StudioWorkspaceHeader } from './StudioWorkspaceHeader';
 import { StudioGeminiManualPanel } from './StudioGeminiManualPanel';
 import { StudioMotionCaptionPreview } from './StudioMotionCaptionPreview';
+import { StudioMotionLayerEditor } from './StudioMotionLayerEditor';
+import { normalizeMotionLayers } from '../../../shared/studioMotionLayers';
 import {
   buildNarrativeArcPlan,
   evaluateExportReadiness,
@@ -1686,6 +1688,16 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       ===================================================================== */}
       {activeProject && activeProject.status !== 'analyzing' && activeProject.scenes.length>0 && mobileStep === 'edit' && (
         <div className="space-y-4">
+          {selectedScene && <StudioMotionLayerEditor key={activeProject.id+':'+selectedScene.id} scene={selectedScene} aspectRatio={activeProject.aspectRatio} disabled={isRendering} onSave={async layers=>{
+            const current=useCineStudioStore.getState().activeProject;
+            if(!current||current.id!==activeProject.id||current.status==='rendering'||current.status==='analyzing'||!current.scenes.some(s=>s.id===selectedScene.id))throw Error('El proyecto ya no está disponible para editar.');
+            await patchProject({scenes:current.scenes.map(s=>s.id===selectedScene.id?{...s,motionLayers:layers}:s)},true);
+            const response=await fetch('/api/cinestudio/projects/'+encodeURIComponent(current.id),{cache:'no-store'});
+            if(!response.ok)throw Error('No se pudo confirmar el guardado.');
+            const result=await response.json();
+            const saved=result.project?.scenes?.find((s:{id:string})=>s.id===selectedScene.id);
+            if(!saved||JSON.stringify(normalizeMotionLayers(saved.motionLayers))!==JSON.stringify(normalizeMotionLayers(layers)))throw Error('El servidor no ha confirmado las capas. Reintenta el guardado.');
+          }}/>}
           {/* COPILOTO IA: EDICIÓN RÁPIDA POR INSTRUCCIÓN */}
           <section className="rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
