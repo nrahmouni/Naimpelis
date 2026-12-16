@@ -927,8 +927,12 @@ export async function syncProviderLiveCatalogOnly(
     return null;
   }
 
+  // A refresh request can join existing work; it must not start another
+  // account session while the same provider is already synchronizing.
+  const fullFlight = inFlightSyncMap.get(providerId);
+  if (fullFlight) return fullFlight;
   const existingFlight = inFlightLiveSyncMap.get(providerId);
-  if (existingFlight && !forceRefresh) return existingFlight;
+  if (existingFlight) return existingFlight;
 
   const flight = (async () => {
     const orderedAccounts = getRotatedAccountOrder(provider);
@@ -1024,11 +1028,13 @@ export async function syncProviderCatalog(
   }
 
   const existingFlight = inFlightSyncMap.get(providerId);
-  if (existingFlight && !forceRefresh) {
-    return existingFlight;
-  }
+  if (existingFlight) return existingFlight;
+  const priorLiveFlight = inFlightLiveSyncMap.get(providerId);
 
   const flight = withProviderSyncSlot(async (): Promise<ProviderCatalogData> => {
+    // Capture only the pre-existing live flight so the two paths cannot
+    // wait on one another. Keep the provider's catalog requests serialized.
+    if (priorLiveFlight) await priorLiveFlight.catch(() => null);
     const orderedAccounts = getRotatedAccountOrder(provider);
     let sawRejection = false;
     for (const { account, index } of orderedAccounts) {
