@@ -53,3 +53,21 @@
 }
 :root[data-lite="true"] :is(.rtv-motion-play-triangle,.rtv-motion-pause-bars,.rtv-motion-seek-track,.rtv-motion-seek-thumb),
 :root[data-reduced-motion="true"] :is(.rtv-motion-play-triangle,.rtv-motion-pause-bars,.rtv-motion-seek-track,.rtv-motion-seek-thumb){transition:none!important}
+
+/* Brand optics: one finite light pass, clipped to the official vector paths. */
+@keyframes rtv-brand-vector-sweep{0%{transform:translateX(0);opacity:0}18%{opacity:.9}80%{opacity:.7}100%{transform:translateX(760px);opacity:0}}
+@media(prefers-reduced-motion:no-preference){
+ :root:not([data-lite="true"]):not([data-reduced-motion="true"]) .rtv-brand-reveal .rtv-brand-vector-sheen{animation:rtv-brand-vector-sweep 1100ms 180ms ease-in-out both}
+}
+/* Console-style artwork focus. The visible focus ring remains independent. */
+.rtv-motion-game-art{isolation:isolate}
+.rtv-motion-game-art .rtv-motion-glow{z-index:1}
+.rtv-motion-game-card:focus-within .rtv-motion-glow{opacity:1}
+@media(hover:hover) and (pointer:fine){
+ .rtv-motion-game-card:hover .rtv-motion-glow{opacity:1}
+}
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+ :root:not([data-lite="true"]):not([data-reduced-motion="true"]) .rtv-motion-game-card:hover .rtv-motion-glow::after{animation:rtv-motion-sweep 550ms ease-out both}
+}
+@media(prefers-reduced-motion:reduce){.rtv-brand-vector-sheen{animation:none!important;opacity:0!important}}
+:root[data-lite="true"] .rtv-brand-vector-sheen,:root[data-reduced-motion="true"] .rtv-brand-vector-sheen{animation:none!important;opacity:0!important}
