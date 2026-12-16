@@ -637,7 +637,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
               <button
                 type="button"
                 onClick={handlePrimaryAction}
-                className="rtv-cinematic-primary min-h-11 px-5 sm:px-6 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-sm font-bold inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap shadow-sm"
+                className="rtv-cinematic-primary rtv-motion-primary min-h-11 px-5 sm:px-6 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-sm font-bold inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap shadow-sm"
               >
                 {activeSlide.kind === 'match' && activeSlide.isSpecialToday && onOpenSpecialMatch ? (
                   <Trophy className="w-4 h-4 shrink-0" />
