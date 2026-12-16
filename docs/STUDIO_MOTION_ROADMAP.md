@@ -29,3 +29,12 @@ Scope: original or authorized video material. Keep FFmpeg as production exporter
 - Persist layer geometry and animation keyframes. Verify preview/export parity.
 - Add an isolated motion composition proof of concept only after benchmarking CPU/RAM on synthetic assets; license review for renderer and imported assets.
 - Preserve Smart TV compatibility by keeping creator-only rendering tools out of TV bundle.
+
+## Phase 2 — implemented: native visual text layers and output keyframes
+- Up to eight bounded, validated text layers per scene, persisted in project scene schema.
+- Touch and keyboard-friendly position controls; editable initial and final position, text, duration, size, color, fade; static-frame animation preview.
+- Three original editable motion recipes: cinematic title, lower third and chapter marker.
+- ASS overlay compilation on the actual FFmpeg scene path, including safe retries; layer changes invalidate the preview cache.
+- Uses native React/pointer events instead of adding Konva at this stage. No additional runtime dependency.
+- Local isolated verification of the original shared layer compiler (Git blob 2aa8be0de8cab0792e1be05219d49616d75c1c89): Node assertions and synthetic 720x1280 H.264 MP4, 4 seconds at 24 fps. Pixel checks verified the moving title appeared only within the configured interval.
+- Unit tests for layers and templates committed. Full repository typecheck, UI interaction, Docker build, and deployed end-to-end rendering remain to be verified.
