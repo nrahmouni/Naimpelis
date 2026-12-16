@@ -1,0 +1,32 @@
+/* Riffan Motion: interaction-only light, physical controls and liquid navigation.
+   No continuous animation loops or JS on catalog cards. */
+.rtv-motion-nav-track{position:relative}
+.rtv-motion-nav-indicator{position:absolute;top:0;left:0;width:20%;height:3px;pointer-events:none;transition:transform 300ms cubic-bezier(.22,1,.36,1)}
+.rtv-motion-nav-indicator::after{content:"";position:absolute;left:calc(50% - 16px);width:32px;height:2px;border-radius:4px;background:var(--brand-glow,#a78bfa);box-shadow:0 0 12px #9146ff99}
+.rtv-motion-nav-icon{transition:transform 240ms cubic-bezier(.22,1,.36,1)}
+.rtv-motion-nav-track a[aria-current="page"] .rtv-motion-nav-icon{transform:translateY(-2px)}
+.rtv-motion-switch-track{position:relative;display:block;width:44px;height:26px;flex-shrink:0;border:1px solid var(--border-subtle,#34343b);border-radius:999px;background:#27272c;transition:background-color 180ms ease,border-color 180ms ease}
+.rtv-motion-switch-thumb{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 2px 6px #0006;transition:transform 300ms cubic-bezier(.22,1.35,.45,1)}
+[role="switch"][aria-checked="true"] .rtv-motion-switch-track{background:var(--brand-primary,#7c3aed);border-color:#a78bfa80}
+[role="switch"][aria-checked="true"] .rtv-motion-switch-thumb{transform:translateX(18px)}
+.rtv-motion-primary{transition:background-color 180ms ease,border-color 180ms ease,box-shadow 180ms ease,transform 160ms cubic-bezier(.22,1,.36,1)}
+.rtv-motion-primary:not(:disabled):active{transform:translateY(1px) scale(.98);box-shadow:0 2px 8px #7c3aed40}
+.rtv-motion-glow{position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:2;opacity:0;box-shadow:inset 0 0 0 1px #b4a0ff88,inset 0 1px 5px #c7d2fe50;transition:opacity 180ms ease}
+.rtv-motion-glow::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(115deg,transparent 35%,#dbeafe26 48%,transparent 61%);transform:translateX(-115%);pointer-events:none}
+.rtv-motion-poster:focus-within .rtv-motion-glow{opacity:1}
+@media (hover:hover) and (pointer:fine){
+ .rtv-motion-primary:not(:disabled):hover{box-shadow:0 8px 26px #7c3aed55,inset 0 1px 0 #ffffff35}
+ .rtv-motion-poster:hover .rtv-motion-glow{opacity:1}
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+ :root:not([data-lite="true"]):not([data-reduced-motion="true"]) .rtv-motion-poster:hover .rtv-motion-glow::after{animation:rtv-motion-sweep 550ms ease-out both}
+}
+@keyframes rtv-motion-sweep{from{transform:translateX(-115%)}to{transform:translateX(115%)}}
+.rtv-motion-progress{transform-origin:left center;transition:transform 260ms cubic-bezier(.22,1,.36,1)}
+@media(prefers-reduced-motion:reduce){
+ .rtv-motion-nav-indicator,.rtv-motion-nav-icon,.rtv-motion-switch-track,.rtv-motion-switch-thumb,.rtv-motion-primary,.rtv-motion-glow,.rtv-motion-progress{transition:none!important}
+ .rtv-motion-glow::after{animation:none!important;display:none}
+}
+:root[data-lite="true"] :is(.rtv-motion-nav-indicator,.rtv-motion-nav-icon,.rtv-motion-switch-track,.rtv-motion-switch-thumb,.rtv-motion-primary,.rtv-motion-glow,.rtv-motion-progress),
+:root[data-reduced-motion="true"] :is(.rtv-motion-nav-indicator,.rtv-motion-nav-icon,.rtv-motion-switch-track,.rtv-motion-switch-thumb,.rtv-motion-primary,.rtv-motion-glow,.rtv-motion-progress){transition:none!important}
+:root[data-lite="true"] .rtv-motion-glow::after,:root[data-reduced-motion="true"] .rtv-motion-glow::after{display:none;animation:none!important}
