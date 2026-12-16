@@ -46,6 +46,7 @@ import {
 import { MarketingStudioDeck } from './MarketingStudioDeck';
 import { StudioWorkspaceHeader } from './StudioWorkspaceHeader';
 import { StudioGeminiManualPanel } from './StudioGeminiManualPanel';
+import { StudioMotionCaptionPreview } from './StudioMotionCaptionPreview';
 import {
   buildNarrativeArcPlan,
   evaluateExportReadiness,
@@ -1318,24 +1319,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     </div>
                   )}
 
-                  {/* Dynamic Subtitle Preview */}
+                  {/* Timestamp-driven animated caption style preview (not rendered video). */}
                   {activeProject.subtitlePreset !== 'none' && selectedScene && (
-                    <div
-                      className={`absolute inset-x-2.5 text-center pointer-events-none ${
-                        activeProject.subtitlePreset === 'kinetic_glow_center'
-                          ? 'top-1/2 -translate-y-1/2'
-                          : activeProject.subtitlePreset === 'single_word_flash'
-                            ? 'bottom-24'
-                            : 'bottom-4'
-                      }`}
-                    >
-                      <div className="inline-block px-2.5 py-1 rounded-md bg-black/80 text-xs font-extrabold text-amber-300 leading-snug shadow-lg">
-                        {censorPreviewTextForTikTok(
-                          selectedScene.subtitleText || selectedScene.narrationText,
-                          activeProject.tiktokCensorSubtitles
-                        )}
-                      </div>
-                    </div>
+                    <StudioMotionCaptionPreview key={selectedScene.id} scene={selectedScene} preset={activeProject.subtitlePreset}
+                      text={censorPreviewTextForTikTok(selectedScene.subtitleText || selectedScene.narrationText,activeProject.tiktokCensorSubtitles)}/>
                   )}
                 </div>
               )}
