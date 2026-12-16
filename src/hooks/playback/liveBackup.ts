@@ -32,7 +32,7 @@ export function rankLiveBackups(tracks: StreamTrack[], current: number, failed: 
 export async function chooseLiveBackup(
   candidates: number[], urlFor: (index: number) => string, current: () => boolean
 ): Promise<number | undefined> {
-  const direct = (url: string) => !/^\/api\/(?:hls-proxy|futbolvivo\/live|providers\/live)\b/i.test(url);
+  const direct = (url: string) => !/^\/api\/(?:hls-proxy|futbolvivo\/live)\b/i.test(url);
   const deadline = Date.now() + 3600;
   let inconclusive: number | undefined;
   for (let offset = 0; offset < candidates.length && current(); offset += 3) {
