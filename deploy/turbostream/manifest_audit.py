@@ -16,7 +16,7 @@ const gateway='http://riffan-turbostream:8901';
 const legacy='http://127.0.0.1:3000';
 const map=JSON.parse(fs.readFileSync('/app/data/turbostream-private.json','utf8'));
 const indexes=JSON.parse(process.argv[2]);
-const safeMedia=/^\/(?:m3u-stream|live|movie|series|video|hls|cvs)\//;
+const safeMedia=/^\/(?:m3u-stream|live|movie|series|video|hls)\//;
 const safeLegacy=/^\/api\/(?:hls-proxy|ts-proxy)(?:\/|$)/;
 function classify(text){
   const lines=text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
@@ -41,6 +41,7 @@ function destination(value,base,mode){
     if(u.username||u.password||u.hash)return {type:'unsafe'};
     if(mode==='gateway'){
       if(u.origin!==gateway)return {type:'external'};
+      if(/^\/cvs\//.test(u.pathname))return {type:'tuliprox_custom_error_video'};
       if(!safeMedia.test(u.pathname))return {type:'private_non_media_path'};
       if(/%(?:2f|5c|00|2e)/i.test(u.pathname))return {type:'encoded_path'};
       return {type:'allowed_gateway',url:u.href};

@@ -21,7 +21,9 @@ function resolveGatewayOrigin(): string {
 }
 
 const GATEWAY = resolveGatewayOrigin();
-const MEDIA_PATH = /^\/(?:m3u-stream|live|movie|series|video|hls|cvs)\//;
+// Never allow /cvs/ here: Tuliprox serves its Custom Video Stream (error/placeholder loop) under /cvs/.
+const MEDIA_PATH = /^\/(?:m3u-stream|live|movie|series|video|hls)\//;
+const CUSTOM_VIDEO_PATH = /^\/cvs\//;
 const kinds = new Set<TurboKind>(['live-hls', 'vod-hls', 'live-ts', 'vod-mp4']);
 
 export interface TurboMasterVariant {
@@ -59,6 +61,18 @@ export interface TurboMediaTimelineSummary {
   firstSegmentPath: string | null;
   mediaSequence: number;
   targetDurationSec: number | null;
+  customErrorVideo?: boolean;
+}
+
+/** Detect Tuliprox Custom Video Stream (/cvs/) placeholder/error loops. */
+export function isTuliproxCustomVideoPath(raw: string, base = GATEWAY): boolean {
+  if (!raw || raw.length > 4096 || /[\u0000-\u0020\\]/.test(raw)) return false;
+  try {
+    const url = new URL(raw, base);
+    return url.origin === GATEWAY && CUSTOM_VIDEO_PATH.test(url.pathname);
+  } catch {
+    return false;
+  }
 }
 
 /** Only operator-provisioned paths on the dedicated private gateway, never a caller-selected host. */
@@ -179,6 +193,7 @@ export function rewriteTurboManifest(text: string, path: string, makeUrl: (path:
   const base = GATEWAY + path;
   const rewrite = (value: string) => {
     if (value.includes('{$')) throw new Error('Unsupported HLS variable');
+    if (isTuliproxCustomVideoPath(value, base)) throw new Error('Custom error video');
     const target = safeTurboPath(value, base);
     if (!target) throw new Error('Foreign HLS resource');
     return makeUrl(target);
@@ -393,10 +408,15 @@ export function inspectTurboMediaPlaylist(text: string, path?: string): TurboMed
       pending = true;
     } else if (!line.startsWith('#')) {
       if (!pending) return invalid;
-      if (base && !firstSegmentPath) {
-        const resolved = safeTurboPath(line, base);
-        if (!resolved) return invalid;
-        firstSegmentPath = resolved;
+      if (base) {
+        if (isTuliproxCustomVideoPath(line, base)) {
+          return { ...invalid, customErrorVideo: true };
+        }
+        if (!firstSegmentPath) {
+          const resolved = safeTurboPath(line, base);
+          if (!resolved) return invalid;
+          firstSegmentPath = resolved;
+        }
       }
       pending = false;
       segments++;

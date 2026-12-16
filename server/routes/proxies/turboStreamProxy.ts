@@ -191,7 +191,7 @@ const failureCounts = new Map<string, number>();
 function recordFailure(error: unknown): void {
   const known = error instanceof Error ? error.message : '';
   const reason =
-    /^(?:Gateway HTTP [1-5][0-9]{2}|Gateway deadline|Gateway unavailable|Gateway capacity|Gateway cooling|Unsupported range|Unsupported manifest request|Unsupported master layout|Invalid HLS|Foreign HLS resource|Unsupported HLS variable|Unsupported encrypted or dynamic HLS|Unsupported URI attribute|Non-media gateway response|Corrupt media segment|Truncated media transfer|Range not satisfiable|Unexpected compression|Invalid range response|Missing media body|Empty manifest|Oversize manifest|Not MP4|Closed)$/.test(
+    /^(?:Gateway HTTP [1-5][0-9]{2}|Gateway deadline|Gateway unavailable|Gateway capacity|Gateway cooling|Unsupported range|Unsupported manifest request|Unsupported master layout|Invalid HLS|Custom error video|Foreign HLS resource|Unsupported HLS variable|Unsupported encrypted or dynamic HLS|Unsupported URI attribute|Non-media gateway response|Corrupt media segment|Truncated media transfer|Range not satisfiable|Unexpected compression|Invalid range response|Missing media body|Empty manifest|Oversize manifest|Not MP4|Closed)$/.test(
       known
     )
       ? known
@@ -502,7 +502,7 @@ async function loadValidatedMediaPlaylist(
       if (!childResponse.ok) throw new Error('Gateway HTTP ' + childResponse.status);
       const media = await readManifest(childResponse);
       const timeline = inspectTurboMediaPlaylist(media, childPath);
-      if (!timeline.valid) throw new Error('Invalid HLS');
+      if (!timeline.valid) throw new Error(timeline.customErrorVideo ? 'Custom error video' : 'Invalid HLS');
       const now = Date.now();
       const ticketExpiresAt = now + TICKET_LIFETIME_MS;
       const rewrittenText = rewriteTurboManifest(
@@ -639,7 +639,7 @@ async function loadQualifiedInitialHls(
       }
 
       const timeline = inspectTurboMediaPlaylist(body, path);
-      if (!timeline.valid) throw new Error('Invalid HLS');
+      if (!timeline.valid) throw new Error(timeline.customErrorVideo ? 'Custom error video' : 'Invalid HLS');
       if (timeline.initMapPath) {
         await probeInitialMediaSegment(route, timeline.initMapPath, true, leaderSignal);
       } else if (timeline.firstSegmentPath) {
@@ -975,7 +975,7 @@ async function deliver(
       if (req.method === 'HEAD' || rangeRaw) throw new Error('Unsupported manifest request');
       const body = await readManifest(upstream);
       const timeline = inspectTurboMediaPlaylist(body, path);
-      if (!timeline.valid) throw new Error('Invalid HLS');
+      if (!timeline.valid) throw new Error(timeline.customErrorVideo ? 'Custom error video' : 'Invalid HLS');
       const rewritten = rewriteTurboManifest(
         body,
         path,
