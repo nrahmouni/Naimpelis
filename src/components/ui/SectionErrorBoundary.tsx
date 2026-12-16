@@ -2,7 +2,8 @@ import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import { pickLang } from '../../utils/i18n';
-import { computeErrorCode, sanitizeErrorDiagnostics } from '../../utils/errorSanitizer';
+import { computeErrorCode, sanitizeErrorDiagnostics, isChunkOrModuleLoadError, isLazyModuleLoadError } from '../../utils/errorSanitizer';
+import { clearStaleCachesAndReload } from '../../utils/versionSync';
 
 interface SectionErrorBoundaryProps {
   children: React.ReactNode;
@@ -55,6 +56,13 @@ export class SectionErrorBoundary extends React.Component<
   }
 
   private handleReset = () => {
+    const message=this.state.errorMessage;
+    if(isChunkOrModuleLoadError(message)||(this.props.sectionName==='Reproductor'&&isLazyModuleLoadError(message))){
+      // React.lazy remembers a rejected import for the lifetime of the page.
+      // Resetting this boundary alone would just throw the same error again.
+      void clearStaleCachesAndReload({force:true,unregisterSw:true,bypassCooldown:true});
+      return;
+    }
     this.setState({ hasError: false, errorMessage: '', diagCode: 'RTV-000000' });
   };
 
