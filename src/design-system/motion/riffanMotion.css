@@ -30,3 +30,7 @@
 :root[data-lite="true"] :is(.rtv-motion-nav-indicator,.rtv-motion-nav-icon,.rtv-motion-switch-track,.rtv-motion-switch-thumb,.rtv-motion-primary,.rtv-motion-glow,.rtv-motion-progress),
 :root[data-reduced-motion="true"] :is(.rtv-motion-nav-indicator,.rtv-motion-nav-icon,.rtv-motion-switch-track,.rtv-motion-switch-thumb,.rtv-motion-primary,.rtv-motion-glow,.rtv-motion-progress){transition:none!important}
 :root[data-lite="true"] .rtv-motion-glow::after,:root[data-reduced-motion="true"] .rtv-motion-glow::after{display:none;animation:none!important}
+
+.rtv-motion-ring{transition:stroke-dashoffset 300ms cubic-bezier(.22,1,.36,1)}
+@media(prefers-reduced-motion:reduce){.rtv-motion-ring{transition:none!important}}
+:root[data-lite="true"] .rtv-motion-ring,:root[data-reduced-motion="true"] .rtv-motion-ring{transition:none!important}
