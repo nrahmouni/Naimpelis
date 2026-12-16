@@ -5,7 +5,7 @@ import type { VideoState } from '../../types';
 import type { StreamRefreshPhase } from './playerTypes';
 import { shouldAdvanceEpisodeOnEnded } from './playerAutoNextGuard';
 import { findSmallBufferGap } from './playbackRecoveryPolicy';
-import { recordStartupTtffMetric } from '../../utils/uxQualityMetrics';
+import { recordStartupTtffMetric, recordPresentedFrameMetric } from '../../utils/uxQualityMetrics';
 
 interface UsePlayerVideoCallbacksParams {
   videoState: VideoState;
@@ -197,6 +197,17 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
       recordStartupTtffMetric(startupMs, Boolean(p.videoState.isLive));
       const activeTrack = p.videoState.tracks?.[p.videoState.activeTrackIndex];
       const v = e.currentTarget;
+      const startedAt=p.streamLoadStartRef.current;
+      const measuredUrl=p.videoState.url;
+      const isLive=Boolean(p.videoState.isLive);
+      // The playing event is not itself proof of a displayed frame. Keep the two metrics distinct.
+      if(typeof v.requestVideoFrameCallback==='function'&&startedAt>0){
+        v.requestVideoFrameCallback(()=>{
+          if(activeUrlRef.current!==measuredUrl||latestParams.current.videoRef.current!==v||
+             latestParams.current.streamLoadStartRef.current!==startedAt)return;
+          recordPresentedFrameMetric(Date.now()-startedAt,isLive);
+        });
+      }
       const resolution =
         v.videoHeight >= 1080
           ? '1080p'
