@@ -7,10 +7,11 @@ import { parseTurboRoutes, isTurboHls, safeTurboPath, sealTurboTicket, openTurbo
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxyUtils.ts';
 
 const MODE = process.env.TURBOSTREAM_MODE === 'on';
+const EDGE = process.env.TURBOSTREAM_EDGE_ENABLED === '1';
 function readPrivateRouting(): { key?: string; routes?: unknown } {
   if (!MODE) return {};
   try {
-    const file = join(process.env.DATA_DIR || '/app/data', 'turbostream-private.json');
+    const file = process.env.TURBOSTREAM_PRIVATE_FILE || join(process.env.DATA_DIR || '/app/data', 'turbostream-private.json');
     const info = lstatSync(file);
     if (!info.isFile() || info.size > 1_100_000 || (info.mode & 0o077) !== 0) return {};
     const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
@@ -29,7 +30,7 @@ const MAX_IN_FLIGHT = 24;
 let active = 0;
 
 export function getTurboStreamSnapshot() {
-  return { enabled:MODE && !!KEY, approvedRoutes:routes.size, active, ...counters };
+  return { enabled:MODE && !!KEY, edgeRedirect:EDGE && MODE && !!KEY, approvedRoutes:routes.size, active, ...counters };
 }
 function isCooling(route:TurboRoute) {
   const expiry=cooldown.get(route.id) || 0;
@@ -128,10 +129,16 @@ async function deliver(req:express.Request,res:express.Response,route:TurboRoute
 /** Keep all legacy handling intact unless the exact source is explicitly provisioned. */
 export async function tryTurboStream(req:express.Request,res:express.Response,sourceUrl:string,format:'hls'|'binary',requiresLegacy:boolean):Promise<boolean>{
   if(requiresLegacy || req.method!=='GET' || req.query.probe==='1' || req.headers['x-riffan-probe']==='1' ||
-     req.query.raw_dvb==='1' || req.query.bypass_cooldown==='1' || req.query.channelId || res.destroyed)return false;
+     req.query.raw_dvb==='1' || req.query.turbo_bypass==='1' || req.query.bypass_cooldown==='1' || req.query.channelId || res.destroyed)return false;
   const route=routes.get(sourceUrl);
   if(!route || isTurboHls(route)!==(format==='hls') || isCooling(route))return false;
   counters.attempts++;
+  if(EDGE && KEY && format==='binary') {
+    applyProxyCorsHeaders(res,getOrCreateRequestId(req));
+    res.setHeader('Cache-Control','private, no-store');
+    res.redirect(307, publicPrefix()+'/api/turbostream/media/'+sealTurboTicket(KEY,route,route.gatewayPath,Date.now(),true));
+    return true;
+  }
   try{
     await deliver(req,res,route,route.gatewayPath,true);
     counters.successes++;
@@ -145,11 +152,18 @@ export async function tryTurboStream(req:express.Request,res:express.Response,so
 export async function handleTurboMedia(req:express.Request,res:express.Response):Promise<void>{
   const ticket=KEY?openTurboTicket(KEY,String(req.params.ticket||'')):null;
   const route=ticket?routesById.get(ticket.id):undefined;
-  if(!ticket || !route){res.status(404).end();return;}
-  try{await deliver(req,res,route,ticket.path,false);}
+  if(!ticket || !route || (ticket.initial && (isTurboHls(route) || ticket.path!==route.gatewayPath))){res.status(404).end();return;}
+  try{await deliver(req,res,route,ticket.path,Boolean(ticket.initial));}
   catch{
     if(!res.destroyed){cool(route);counters.resourceFailures++;}
     if(res.headersSent || res.destroyed){if(!res.destroyed)res.destroy();return;}
+    if(ticket.initial) {
+      applyProxyCorsHeaders(res,getOrCreateRequestId(req));
+      res.setHeader('Cache-Control','private, no-store');
+      const params = new URLSearchParams({url:route.sourceUrl,turbo_bypass:'1'});
+      res.redirect(307,publicPrefix()+'/api/ts-proxy/'+(route.kind==='vod-mp4'?'segment.m4s':'segment.ts')+'?'+params.toString());
+      return;
+    }
     res.status(502).end();
   }
 }
