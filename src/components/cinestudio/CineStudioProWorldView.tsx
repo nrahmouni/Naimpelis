@@ -810,7 +810,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
       <StudioWorkspaceHeader projects={projects} project={activeProject} step={mobileStep} onStep={step=>{triggerHaptic('light');setMobileStep(step);}} onProject={id=>{void selectProject(id);setMobileStep('parts');}} onDelete={id=>void deleteProject(id)} dirty={hasUnrenderedChanges}/>
 
-      {activeProject?.editorialEvidence && activeProject.scenes.length>0 && (activeProject.status==='ready'||activeProject.status==='completed') && <StudioGeminiManualPanel key={activeProject.id} project={activeProject} onSaved={()=>selectProject(activeProject.id)}/>}
+      {activeProject?.editorialEvidence && activeProject.scenes.length>0 && activeProject.status==='ready' && <StudioGeminiManualPanel key={activeProject.id} project={activeProject} onSaved={()=>selectProject(activeProject.id)}/>}
 
       {/* TOAST / ERROR / DESKTOP TIKTOK STUDIO HELPER BANNER */}
       {(storeError || toastMsg || copilotSummary) && (
