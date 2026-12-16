@@ -317,13 +317,7 @@ export const Switch: React.FC<{
       <p className="text-xs font-semibold text-white">{label}</p>
       {description && <p className="text-[11px] text-zinc-400 mt-0.5">{description}</p>}
     </div>
-    <span
-      className={`w-10 h-6 rounded-lg p-0.5 transition-colors shrink-0 flex items-center ${
-        checked ? 'bg-[#7C3AED] justify-end' : 'bg-zinc-800 justify-start'
-      }`}
-    >
-      <span className="w-5 h-5 rounded-md bg-white shadow" />
-    </span>
+    <span aria-hidden="true" className="rtv-motion-switch-track"><span className="rtv-motion-switch-thumb"/></span>
   </button>
 );
 
