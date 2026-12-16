@@ -349,9 +349,14 @@ export function getSpatial8dTelemetry() {
   };
 }
 
+export function hasLiveMusicSpectrum(): boolean {
+  return sharedBackendKind === 'webaudio' && !!sharedAnalyserNode && !!sharedFreqArray && sharedAnalyserNode.context.state === 'running';
+}
+
 export function sampleMusicSpectrum(barCount = 24): number[] {
-  if (!sharedAnalyserNode || !sharedFreqArray) {
-    return Array.from({ length: barCount }, () => 0.14);
+  barCount = Number.isFinite(barCount) ? Math.max(1, Math.min(128, Math.floor(barCount))) : 24;
+  if (!hasLiveMusicSpectrum() || !sharedAnalyserNode || !sharedFreqArray) {
+    return Array.from({ length: barCount }, () => 0);
   }
   sharedAnalyserNode.getByteFrequencyData(sharedFreqArray);
   const out: number[] = [];
@@ -365,7 +370,7 @@ export function sampleMusicSpectrum(barCount = 24): number[] {
     const rightVal = sharedFreqArray[Math.min(sharedFreqArray.length - 1, binIdx + 1)] || 0;
     const avg = centerVal * 0.6 + (leftVal + rightVal) * 0.2;
     const boosted = (avg / 225) * (1 + ratio * 0.32);
-    out.push(Math.max(0.12, Math.min(1, boosted)));
+    out.push(Math.max(0, Math.min(1, boosted)));
   }
   return out;
 }
