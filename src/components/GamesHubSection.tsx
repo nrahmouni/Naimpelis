@@ -797,9 +797,13 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({ lang }) => {
     <h2 className="text-2xl sm:text-4xl font-black tracking-tight">Riffan Games</h2>
     <p className="mt-2 mb-6 text-zinc-400">{copy('Elige tu próxima aventura.','Tria la teva pròxima aventura.','Choose your next adventure.')}</p>
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {PREMIUM_GAMES.map(game => <button key={game.id} type="button" onClick={(event)=>{returnFocus.current=event.currentTarget;setPlaying(game);}} className="overflow-hidden rounded-xl bg-[#171b20] text-left border border-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
-        <img src={base+'shared/'+game.art+(game.id==='floodlight'||game.id==='glasswake'||game.id==='orbit2'||game.id==='dragon'?'.jpg':'.svg')} alt="" className="aspect-video w-full object-cover"/>
-        <div className="p-4"><p className="text-xs font-bold tracking-widest text-lime-300">{game.genre}</p><h3 className="mt-2 text-2xl font-bold">{game.name}</h3><p className="mt-2 text-sm text-zinc-300">{game.desc}</p><span className="mt-4 inline-block text-sm font-bold">{copy('Jugar','Jugar','Play')} →</span></div>
+      {PREMIUM_GAMES.map(game => <button key={game.id} type="button" onClick={(event)=>{returnFocus.current=event.currentTarget;setPlaying(game);}} className="rtv-motion-game-card group min-w-0 overflow-hidden rounded-2xl bg-[#111116] text-left border border-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+        <div className="rtv-motion-game-art relative aspect-video overflow-hidden bg-[#08080d]">
+          <img src={base+'shared/'+game.art+(game.id==='floodlight'||game.id==='glasswake'||game.id==='orbit2'||game.id==='dragon'?'.jpg':'.svg')} alt="" loading="lazy" decoding="async" className="rtv-motion-game-image w-full h-full object-cover"/>
+          <span aria-hidden="true" className="rtv-motion-glow"/>
+          <span aria-hidden="true" className="rtv-motion-game-play"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span>
+        </div>
+        <div className="p-4"><p className="text-xs font-bold tracking-widest text-violet-300">{game.genre}</p><h3 className="mt-2 text-xl sm:text-2xl font-bold tracking-tight">{game.name}</h3><p className="mt-2 text-sm text-zinc-300">{game.desc}</p><span className="mt-4 inline-block text-sm font-bold">{copy('Jugar','Jugar','Play')} →</span></div>
       </button>)}
     </div>
   </section>{gameOverlay}</>;
