@@ -10,18 +10,30 @@ const MAX_EVENTS = 60;
 
 export interface UxMetricEvent {
   ts: number;
-  kind: 'playback_error' | 'section_load' | 'section_abandon' | 'startup_ttff';
+  kind: 'playback_error' | 'section_load' | 'section_abandon' | 'startup_ttff' | 'startup_presented_frame';
   section: string;
   detail?: string;
   durationMs?: number;
 }
 
+export interface StartupPercentiles {
+  count:number;
+  p50Ms:number|null;
+  p95Ms:number|null;
+}
+export function summarizeStartupTimes(values:readonly number[]):StartupPercentiles {
+  const valid=values.filter(v=>Number.isFinite(v)&&v>=0&&v<=60000).slice().sort((a,b)=>a-b);
+  const at=(p:number)=>valid.length?valid[Math.ceil(valid.length*p)-1]:null;
+  return {count:valid.length,p50Ms:at(.5),p95Ms:at(.95)};
+}
 export interface UxQualitySummary {
   playbackErrors: number;
   avgSectionLoadMs: number | null;
   lastTtffMs: number | null;
   avgTtffMs: number | null;
   sectionAbandons: number;
+  startupPercentiles: { live: StartupPercentiles; vod: StartupPercentiles };
+  presentedFramePercentiles: { live: StartupPercentiles; vod: StartupPercentiles };
   recentEvents: UxMetricEvent[];
 }
 
@@ -81,6 +93,14 @@ export function recordStartupTtffMetric(durationMs: number, isLive: boolean): vo
   writeEvents(events);
 }
 
+/** Actual compositor callback, kept separate from the legacy playing-event metric. */
+export function recordPresentedFrameMetric(durationMs:number,isLive:boolean):void {
+  if(!Number.isFinite(durationMs)||durationMs<0||durationMs>60000)return;
+  const events=readEvents();
+  events.push({ts:Date.now(),kind:'startup_presented_frame',section:isLive?'live':'vod',durationMs:Math.round(durationMs)});
+  writeEvents(events);
+}
+
 export function recordSectionAbandonMetric(section: string, dwellMs: number): void {
   if (!Number.isFinite(dwellMs) || dwellMs < 0) return;
   const events = readEvents();
@@ -113,7 +133,10 @@ export function getUxQualitySummary(): UxQualitySummary {
       ? Math.round(ttffTimes.reduce((acc, v) => acc + v, 0) / ttffTimes.length)
       : null;
 
+  const summarize=(kind:UxMetricEvent['kind'],section:string)=>summarizeStartupTimes(events.filter(e=>e.kind===kind&&e.section===section).map(e=>e.durationMs??NaN));
   return {
+    startupPercentiles:{live:summarize('startup_ttff','live'),vod:summarize('startup_ttff','vod')},
+    presentedFramePercentiles:{live:summarize('startup_presented_frame','live'),vod:summarize('startup_presented_frame','vod')},
     playbackErrors,
     avgSectionLoadMs,
     lastTtffMs,
