@@ -89,4 +89,29 @@ export function rewriteTurboManifest(text: string, path: string, makeUrl: (path:
   }).join('\n');
 }
 
+/**
+ * Require a complete media timeline, not merely an HTTP 200 playlist.
+ * A master, dangling EXTINF, or URI without a duration must not be
+ * advertised as a playable media playlist. LL-HLS-only playlists use legacy.
+ */
+export function hasCompleteTurboMediaTimeline(text: string): boolean {
+  const lines = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (lines[0] !== '#EXTM3U') return false;
+  let pending = false;
+  let segments = 0;
+  for (const line of lines.slice(1)) {
+    if (/^#EXT-X-(?:STREAM-INF|I-FRAME-STREAM-INF|MEDIA):/i.test(line)) return false;
+    if (line.startsWith('#EXTINF:')) {
+      const match = /^#EXTINF:(\d+(?:\.\d+)?)(?:,.*)?$/.exec(line);
+      if (pending || !match || !Number.isFinite(Number(match[1])) || Number(match[1]) <= 0) return false;
+      pending = true;
+    } else if (!line.startsWith('#')) {
+      if (!pending) return false;
+      pending = false;
+      segments++;
+    }
+  }
+  return segments > 0 && !pending;
+}
+
 export const TURBO_GATEWAY_ORIGIN = GATEWAY;
