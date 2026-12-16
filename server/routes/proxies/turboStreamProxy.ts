@@ -27,10 +27,23 @@ const cooldown = new Map<string,number>();
 const counters = { attempts:0, successes:0, initialFallbacks:0, resourceFailures:0 };
 const MAX_MANIFEST = 512*1024;
 const MAX_IN_FLIGHT = 24;
+const ENTRY_TIMEOUT_MS = 1800;
+// A shared HLS entry can be a fast synthetic master; the first child
+// manifest performs origin acquisition and needs its own startup budget.
+const CHILD_MANIFEST_TIMEOUT_MS = 10000;
+const CHILD_MEDIA_TIMEOUT_MS = 8000;
+const failureCounts = new Map<string,number>();
+function recordFailure(error: unknown) {
+  const known = error instanceof Error ? error.message : '';
+  const reason = /^(?:Gateway HTTP [1-5][0-9]{2}|Gateway deadline|Gateway unavailable|Unsupported range|Unsupported manifest request|Invalid HLS|Foreign HLS resource|Unsupported HLS variable|Unsupported encrypted or dynamic HLS|Unsupported URI attribute|Non-media gateway response|Unexpected compression|Invalid range response|Missing media body|Empty manifest|Oversize manifest|Not MP4|Closed)$/.test(known) ? known : 'Gateway transport failure';
+  const count = (failureCounts.get(reason) || 0) + 1;
+  failureCounts.set(reason,count);
+  if(count===1 || count%25===0) console.warn('[TurboStream]',reason,'count',count);
+}
 let active = 0;
 
 export function getTurboStreamSnapshot() {
-  return { enabled:MODE && !!KEY, edgeRedirect:EDGE && MODE && !!KEY, approvedRoutes:routes.size, active, ...counters };
+  return { enabled:MODE && !!KEY, edgeRedirect:EDGE && MODE && !!KEY, approvedRoutes:routes.size, active, ...counters, failures:Object.fromEntries(failureCounts) };
 }
 function isCooling(route:TurboRoute) {
   const expiry=cooldown.get(route.id) || 0;
@@ -68,7 +81,9 @@ async function deliver(req:express.Request,res:express.Response,route:TurboRoute
   const ctrl=new AbortController();
   const closed=()=>{if(!res.writableEnded)ctrl.abort();};
   res.once('close',closed);
-  const timeout=setTimeout(()=>ctrl.abort(),1800);
+  const budget = initial ? ENTRY_TIMEOUT_MS : (/\.m3u8(?:\?|$)/i.test(path) ? CHILD_MANIFEST_TIMEOUT_MS : CHILD_MEDIA_TIMEOUT_MS);
+  let deadlineExpired=false;
+  const timeout=setTimeout(()=>{deadlineExpired=true;ctrl.abort();},budget);
   timeout.unref?.();
   let upstream:Response|undefined;
   let idleTimer:ReturnType<typeof setTimeout>|undefined;
@@ -79,7 +94,7 @@ async function deliver(req:express.Request,res:express.Response,route:TurboRoute
       method:req.method==='HEAD'?'HEAD':'GET',redirect:'error',signal:ctrl.signal,
       headers:{'Accept-Encoding':'identity',...(range?{Range:range}:{})}
     });
-    if(!upstream.ok || (range && upstream.status!==206))throw new Error('Gateway status');
+    if(!upstream.ok || (range && upstream.status!==206))throw new Error('Gateway HTTP '+upstream.status);
     const ct=(upstream.headers.get('content-type')||'').toLowerCase();
     const isManifest=ct.includes('mpegurl') || /\.m3u8(?:\?|$)/i.test(path) || (initial && isTurboHls(route));
     if(isManifest){
@@ -117,6 +132,9 @@ async function deliver(req:express.Request,res:express.Response,route:TurboRoute
     resetIdle();
     const watchdog=new Transform({transform(chunk,_encoding,callback){resetIdle();callback(null,chunk);}});
     await pipeline(Readable.fromWeb(upstream.body! as Parameters<typeof Readable.fromWeb>[0]),watchdog,res,{signal:ctrl.signal});
+  }catch(error){
+    if(deadlineExpired)throw new Error('Gateway deadline');
+    throw error;
   }finally{
     clearTimeout(timeout);
     clearTimeout(idleTimer);
@@ -143,8 +161,8 @@ export async function tryTurboStream(req:express.Request,res:express.Response,so
     await deliver(req,res,route,route.gatewayPath,true);
     counters.successes++;
     return true;
-  }catch{
-    if(!res.destroyed){cool(route);counters.initialFallbacks++;}
+  }catch(error){
+    if(!res.destroyed){recordFailure(error);cool(route);counters.initialFallbacks++;}
     if(res.headersSent || res.destroyed){if(!res.destroyed)res.destroy();return true;}
     return false;
   }
@@ -154,8 +172,8 @@ export async function handleTurboMedia(req:express.Request,res:express.Response)
   const route=ticket?routesById.get(ticket.id):undefined;
   if(!ticket || !route || (ticket.initial && (isTurboHls(route) || ticket.path!==route.gatewayPath))){res.status(404).end();return;}
   try{await deliver(req,res,route,ticket.path,Boolean(ticket.initial));}
-  catch{
-    if(!res.destroyed){cool(route);counters.resourceFailures++;}
+  catch(error){
+    if(!res.destroyed){recordFailure(error);cool(route);counters.resourceFailures++;}
     if(res.headersSent || res.destroyed){if(!res.destroyed)res.destroy();return;}
     if(ticket.initial) {
       applyProxyCorsHeaders(res,getOrCreateRequestId(req));
