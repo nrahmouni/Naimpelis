@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
 import type express from 'express';
+import { tryTurboStream } from './turboStreamProxy.ts';
 import { Readable } from 'stream';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { logger } from '../../utils/logger.ts';
@@ -69,6 +70,8 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     res.status(403).end();
     return;
   }
+
+  if (await tryTurboStream(req, res, targetUrl, 'binary', forceAac || Boolean(referer))) return;
 
   const cooledTs = tsUrlFailureCooldown.get(targetUrl);
   if (cooledTs && req.query.bypass_cooldown !== '1') {
