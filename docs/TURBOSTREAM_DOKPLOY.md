@@ -85,7 +85,20 @@ TURBOSTREAM_EDGE_ENABLED=1
 
 The main application serves accelerated tickets even before the separate worker is installed. Then run `python3 edge.py --apply` on the VPS. This requires Python's yaml module (Ubuntu package python3-yaml), the standard Dokploy HTTPS router without custom middleware, and a valid approved route map. The installer uses the same local image as RiffanTV, starts a private 384 MiB/0.75 CPU edge, verifies its readiness, and adds a separate file-provider rule for only /api/turbostream/media/. It copies the existing TLS policy, never publishes an admin domain, and verifies HTTPS routing using a deliberately invalid ticket. If setup fails it removes its own route and worker. Traefik health-based failover returns new ticket requests to the main app if the edge becomes unavailable. The edge has a private copy of the exact route map: stop/remove it before provisioning a different batch, and recreate it after deploying new code or rotating the map.
 
-HLS entry manifests remain on the main application; subsequent sealed media requests travel through the dedicated worker. Approved MP4/TS entry requests receive a same-origin 307 handoff and can return to the old binary proxy if the gateway fails before headers. Existing external extractors and incompatible formats keep their previous behavior. This is not a guarantee of uninterrupted failover midstream or proof of faster first frame. The worker is an isolated Node bridge to Tuliprox; it is not raw unrestricted Traefik routing to the Tuliprox administrative/API port.
+When edge handoff is enabled, approved HLS and MP4/TS entry requests receive a same-origin 307 to the dedicated ticket worker. Initial HLS requests qualify the shared media timeline before returning a synthetic master; unsupported layouts or invalid child playlists fall back to the existing proxy before headers. Later child failures can still require player recovery. Existing external extractors and incompatible formats keep their previous behavior. This is not a guarantee of uninterrupted failover midstream or proof of faster first frame. The worker is an isolated Node bridge to Tuliprox; it is not raw unrestricted Traefik routing to the Tuliprox administrative/API port.
+
+### Private preflight and version checks before public rollout
+
+Copy the reviewed scripts from a known commit to the VPS. After deploying a new app image, check the existing worker without changing it:
+
+```sh
+python3 edge.py --status
+python3 preflight.py --indexes 1
+```
+
+The status command reports image and private map equality, route count and HTTP health without disclosing keys or URLs. A temporary preflight container uses the currently deployed image, an independent ticket key, and only the selected approved routes. It publishes no ports and does not change Traefik or replace the existing worker. It is removed on exit. The test makes real gateway requests, so run during low usage and within approved connection limits. Start with one route; expand to at most four sequentially using indexes in the full private map. Its success means that bounded media bytes reached the isolated worker, not that a video frame was decoded or sustained playback was proven. A fallback is not an accelerated success.
+
+Only after private verification, and in an appropriate maintenance window, refresh a stale edge worker using the existing rollback/apply commands. Then use `python3 benchmark.py --indexes 1,2,3 --rounds 2` to compare public end-to-end paths for approved live-HLS routes (these indexes refer to the filtered live-HLS inventory). The benchmark excludes fallback or mixed-route trials from speed comparisons and reports how many requests were served entirely by the edge. A single successful route is not permission or evidence to activate all other sources. Keep the existing rollback plan and measure sustained playback separately.
 
 ### Manual alternative
 
