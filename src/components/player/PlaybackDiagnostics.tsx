@@ -69,6 +69,16 @@ export function PlaybackDiagnostics({lang,videoRef,track,className}:Props) {
       {metrics&&<>
         {metrics.lastTtffMs!==null&&<><dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Último arranque',ca:'Últim arranc',en:'Last TTFF'})}</dt><dd className="tabular-nums text-zinc-200">{(metrics.lastTtffMs/1000).toFixed(2)} s</dd></>}
         {metrics.avgTtffMs!==null&&<><dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Media arranque',ca:'Mitjana arranc',en:'Avg TTFF'})}</dt><dd className="tabular-nums text-zinc-300">{(metrics.avgTtffMs/1000).toFixed(2)} s</dd></>}
+        {(['live','vod'] as const).map(kind=>{
+          const frame=metrics.presentedFramePercentiles[kind];
+          const startup=metrics.startupPercentiles[kind];
+          const sample=frame.count?frame:startup;
+          if(!sample.count)return null;
+          return <React.Fragment key={kind}>
+            <dt className="text-[#A1A6B8]">{kind==='live'?pickLang(lang,{es:'Directo',ca:'Directe',en:'Live'}):'VOD'} · {frame.count?pickLang(lang,{es:'Fotograma',ca:'Fotograma',en:'Frame'}):'Playing'} p50 / p95</dt>
+            <dd className="tabular-nums text-zinc-200">{((sample.p50Ms??0)/1000).toFixed(2)} / {((sample.p95Ms??0)/1000).toFixed(2)} s <span className="text-zinc-400">({sample.count})</span></dd>
+          </React.Fragment>;
+        })}
         <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Errores sesión',ca:'Errors sessió',en:'Session errors'})}</dt><dd className="tabular-nums text-zinc-300">{metrics.playbackErrors}</dd>
         {metrics.avgSectionLoadMs!==null&&<><dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Carga media',ca:'Càrrega mitjana',en:'Avg load'})}</dt><dd className="tabular-nums text-zinc-300">{metrics.avgSectionLoadMs} ms</dd></>}
       </>}
