@@ -1546,6 +1546,12 @@ export async function patchCineStudioProject(
     project.scenes = project.scenes.filter((sc) => sc.sourceStartSec <= maxSec);
   }
 
+  if (Array.isArray(patch.scenes) && project.editorialEvidence && project.aiEngineMeta?.fallbackUsed && ['gemini-browser-draft','verified-draft'].includes(project.aiEngineMeta.model)) {
+    const pending=project.scenes.filter(sc=>sc.keepOriginalDialogue&&!sc.narrationText&&/narración pendiente|narration pending/i.test(sc.sceneSummary||'')).length;
+    project.aiEngineMeta={...project.aiEngineMeta,fallbackReason:pending?`${pending} tomas conservadas con audio original; narración pendiente.`:'Guion editado. Revisa las voces y el montaje antes de exportar.',updatedAt:Date.now()};
+    project.statusMessage=pending?`${project.scenes.length} tomas listas · ${pending} narraciones pendientes.`:'Guion actualizado. Revisa y exporta el montaje.';
+  }
+
   // Synthesize missing TTS in background if user switched a scene or project into interleaved/guided mode
   if (
     project.narrationEnabled &&
