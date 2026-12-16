@@ -8,7 +8,7 @@ export const buttonVariants = createCva(
     variants: {
       variant: {
         primary:
-          'bg-[var(--brand-primary)] hover:bg-[#6D28D9] text-white border border-[var(--brand-glow)]/40 shadow-[0_8px_24px_rgba(124,58,237,0.28)]',
+          'rtv-motion-primary bg-[var(--brand-primary)] hover:bg-[#6D28D9] text-white border border-[var(--brand-glow)]/40 shadow-[0_8px_24px_rgba(124,58,237,0.28)]',
         secondary:
           'bg-[var(--bg-elevated)] hover:bg-white/[0.11] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)]',
         ghost:
