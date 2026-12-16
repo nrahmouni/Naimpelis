@@ -9,7 +9,7 @@ import os
 import re
 import subprocess
 import sys
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
 SQL = """SELECT json_build_object('url', source_url, 'entity', entity_type)::text
 FROM stream_sources WHERE is_active = TRUE
@@ -17,7 +17,6 @@ AND entity_type IN ('channel','movie','episode')
 AND COALESCE(drm_type,'none') IN ('none','')
 AND COALESCE(headers,'{}'::jsonb) = '{}'::jsonb
 AND token_expires_at IS NULL AND token_ttl_sec IS NULL
-AND source_url LIKE 'https://%'
 ORDER BY manual_priority, id
 LIMIT 50001"""
 DB_SERVICE = "riffan-riffan-9yhkmb"
@@ -28,7 +27,23 @@ def run(*args):
         raise RuntimeError("Docker/SQL read failed; verify database service and local psql access")
     return p.stdout
 
-def discover(service):
+def unwrap_media(raw):
+    """Recognize only Riffan's existing media wrappers, not external embed pages."""
+    if not isinstance(raw,str) or len(raw)>8192 or re.search(r"[\x00-\x20\\]",raw):return None
+    try:
+        u=urlsplit(raw)
+        local=not u.netloc and not u.scheme or (u.scheme=="https" and u.hostname=="riffantv.duckdns.org" and not u.username and not u.password and u.port in (None,443))
+        if local and re.fullmatch(r"/api/(?:hls|ts)-proxy(?:/[^/]+)?",u.path):
+            q=parse_qs(u.query,keep_blank_values=True,max_num_fields=16)
+            if set(q)-{"url","referer","abs"} or len(q.get("url",[]))!=1 or any(q.get("referer",[])):return None
+            raw=q["url"][0]
+            if len(raw)>4096 or re.search(r"[\x00-\x20\\]",raw):return None
+            u=urlsplit(raw)
+        if u.scheme!="https" or not u.hostname or u.username or u.password or u.fragment or u.query or u.port not in (None,443):return None
+        return raw,u
+    except (ValueError,TypeError):return None
+
+def discover(service,stats):
     ids=run("ps","-q","--filter","label=com.docker.swarm.service.name="+service).split()
     if len(ids)!=1:
         raise RuntimeError("Expected one running database task")
@@ -39,18 +54,22 @@ def discover(service):
     for line in rows:
         row=json.loads(line)
         raw,entity=row["url"],row["entity"]
-        try:
-            if len(raw)>4096 or re.search(r"[\x00-\x20\\]",raw):continue
-            u=urlsplit(raw)
-            if u.scheme!="https" or not u.hostname or u.username or u.password or u.fragment or u.query or u.port not in (None,443):continue
-        except ValueError:continue
+        stats["scanned "+entity]+=1
+        result=unwrap_media(raw)
+        if not result:
+            stats["legacy or dynamic "+entity]+=1
+            continue
+        direct,u=result
         if u.path.lower().endswith(".m3u8"):kind="live-hls" if entity=="channel" else "vod-hls"
         elif entity=="channel" and u.path.lower().endswith(".ts"):kind="live-ts"
         elif entity!="channel" and u.path.lower().endswith(".mp4"):kind="vod-mp4"
-        else:continue
-        if (raw,kind) in seen:continue
-        seen.add((raw,kind))
-        yield u.hostname.lower(),raw,kind,entity
+        else:
+            stats["legacy or dynamic "+entity]+=1
+            continue
+        if (direct,kind) in seen:continue
+        seen.add((direct,kind))
+        if raw!=direct:stats["unwrapped "+entity]+=1
+        yield u.hostname.lower(),direct,kind,entity
 
 def main():
     p=argparse.ArgumentParser()
@@ -58,10 +77,12 @@ def main():
     p.add_argument("--policy",help="Private JSON policy mapping explicitly approved hostnames to provider and limit")
     p.add_argument("--output",default="/root/turbostream-approved.json")
     args=p.parse_args()
-    candidates=list(discover(args.db_service))
+    stats=collections.Counter()
+    candidates=list(discover(args.db_service,stats))
     by_host=collections.Counter((host,entity,kind) for host,_,kind,entity in candidates)
     if not args.policy:
         print("Stable direct catalog candidates:",len(candidates))
+        for k,n in sorted(stats.items()):print(k,n)
         for (host,entity,kind),count in sorted(by_host.items()):
             # Report hostname only, never URL path, query, credentials or title.
             print(host,entity,kind,count)
