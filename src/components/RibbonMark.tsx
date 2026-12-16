@@ -27,6 +27,16 @@ export function RibbonMark({ mono = false, compact = false }: { mono?: boolean; 
             <stop offset="78%" stopColor={compact ? '#EDE7FF' : '#DDD4FF'} />
             <stop offset="100%" stopColor={compact ? '#D4C7FF' : '#B5A6FA'} />
           </linearGradient>
+          {!compact && <>
+            <clipPath id={`${id}markClip`}>
+              <path d={RIFFAN_MARK_STEM}/><path d={RIFFAN_MARK_LEG}/><path d={RIFFAN_MARK_BODY}/>
+            </clipPath>
+            <linearGradient id={`${id}sheen`} x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0"/>
+              <stop offset="48%" stopColor="#E0F2FE" stopOpacity=".5"/>
+              <stop offset="100%" stopColor="#FFFFFF" stopOpacity="0"/>
+            </linearGradient>
+          </>}
           {!compact && (
             <linearGradient id={`${id}crease`} x1="0%" y1="0%" x2="100%" y2="100%">
               <stop offset="0%" stopColor="#09080F" stopOpacity="0.46" />
@@ -41,6 +51,9 @@ export function RibbonMark({ mono = false, compact = false }: { mono?: boolean; 
         <path d="M211 252L282 243L312 287L238 292Z" fill={ink('crease')} />
       )}
       <path d={RIFFAN_MARK_BODY} fill={ink('silk')} />
+      {!mono && !compact && <g clipPath={`url(#${id}markClip)`} aria-hidden="true">
+        <rect className="rtv-brand-vector-sheen" x="-190" y="-20" width="160" height="552" fill={`url(#${id}sheen)`} opacity="0"/>
+      </g>}
     </g>
   );
 }
