@@ -6,6 +6,7 @@
  */
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { manifestCacheKey, manifestCacheTtlMs } from './hlsManifestCachePolicy.ts';
+import { canReuseTsResponse } from './tsCacheIntegrity.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import { curlGetBufferWithStatus } from '../../extractors/httpHelpers.ts';
@@ -97,7 +98,7 @@ export function storeWarmSegmentEntry(
   ttlMs = WARM_SEGMENT_CACHE_TTL_MS
 ): void {
   const bytes = entry.buffer.byteLength;
-  if (!targetUrl || bytes <= 0 || bytes > MAX_PREFETCH_SEGMENT_BYTES) return;
+  if (!targetUrl || bytes > MAX_PREFETCH_SEGMENT_BYTES || !canReuseTsResponse(entry.status,false,null,entry.buffer)) return;
 
   const now = Date.now();
   if (
@@ -253,7 +254,7 @@ export async function prefetchSegmentToWarmCache(
           stageHint: 'segment_http',
         }).catch(() => null);
 
-        if (res && res.ok) {
+        if (res && res.status === 200 && !res.headers.get('content-range')) {
           const cl = Number(res.headers.get('content-length') || 0);
           if (cl > MAX_PREFETCH_SEGMENT_BYTES) {
             exceededSizeCap = true;
@@ -292,7 +293,8 @@ export async function prefetchSegmentToWarmCache(
             !options?.signal?.aborted &&
             !prefetchCtrl.signal.aborted &&
             totalBytes > 0 &&
-            totalBytes <= MAX_PREFETCH_SEGMENT_BYTES
+            totalBytes <= MAX_PREFETCH_SEGMENT_BYTES &&
+            (cl === 0 || cl === totalBytes)
           ) {
             storeWarmSegmentEntry(
               targetUrl,
@@ -330,8 +332,8 @@ export async function prefetchSegmentToWarmCache(
         !options?.signal?.aborted &&
         curlRes.buf.byteLength > 0 &&
         curlRes.buf.byteLength <= MAX_PREFETCH_SEGMENT_BYTES &&
-        curlRes.status >= 200 &&
-        curlRes.status < 400
+        curlRes.status === 200 &&
+        !Object.keys(headers).some(k => k.toLowerCase() === 'range')
       ) {
         storeWarmSegmentEntry(
           targetUrl,
