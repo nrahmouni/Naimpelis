@@ -38,6 +38,23 @@ def write(container, path, data):
            'umask 077; t="$1.tmp"; cat > "$t"; chmod 600 "$t"; mv "$t" "$1"',
            "sh", path, data=data)
 
+def restore_gateway(originals):
+    # A bad YAML file can make the gateway exit, so docker exec is not a
+    # reliable rollback mechanism. Restore via its existing config volume.
+    try:
+        docker("stop",GATEWAY)
+    except RuntimeError:
+        pass
+    image=docker("inspect","--format","{{.Image}}",GATEWAY).decode().strip()
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}",image):
+        raise RuntimeError("Cannot identify gateway image for rollback")
+    for name,raw in originals.items():
+        docker("run","--rm","-i","--network","none","--volumes-from",GATEWAY,
+               "--entrypoint","/bin/sh",image,"-ec",
+               'umask 077; t="$1.restore"; cat > "$t"; chmod 600 "$t"; mv "$t" "$1"',
+               "sh","/app/config/"+name,data=raw)
+    docker("start",GATEWAY)
+
 def encode(obj):
     return json.dumps(obj, separators=(",", ":"), ensure_ascii=True).encode()
 
@@ -190,9 +207,7 @@ def main():
         # No app restart here. Dokploy remains the authority for deployment.
         write(app,DATA+"/turbostream-private.json",raw)
     except BaseException:
-        for n,raw in originals.items():
-            write(GATEWAY,"/app/config/"+n,raw)
-        docker("restart",GATEWAY)
+        restore_gateway(originals)
         raise
     print("Provisioned routes:",len(routes),flush=True)
     for k in sorted(KINDS):
