@@ -93,7 +93,7 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
   className = '',
   label,
 }) => {
-  const pct = Math.max(0, Math.min(100, (value / Math.max(1, max)) * 100));
+  const pct = Number.isFinite(value) && Number.isFinite(max) && max > 0 ? Math.max(0, Math.min(100, (value / max) * 100)) : 0;
   return (
     <div
       role="progressbar"
@@ -104,8 +104,8 @@ export const ProgressBar: React.FC<ProgressBarProps> = ({
       className={`w-full h-1.5 rounded-full bg-white/[0.12] overflow-hidden ${className}`}
     >
       <div
-        className={`h-full rounded-full transition-all duration-300 ${PROGRESS_TONES[tone]}`}
-        style={{ width: `${pct}%` }}
+        className={`h-full w-full rounded-full rtv-motion-progress ${PROGRESS_TONES[tone]}`}
+        style={{ transform: `scaleX(${pct / 100})` }}
       />
     </div>
   );
