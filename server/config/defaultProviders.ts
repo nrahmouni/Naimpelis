@@ -173,8 +173,8 @@ function registerProviderSecrets(list: ReadonlyArray<DefaultProviderConfig>): vo
       }
     }
     for (const acc of p.accounts || []) {
-      if (acc.username) tokens.push(acc.username);
-      if (acc.password) tokens.push(acc.password);
+      if (acc.username) tokens.push(acc.username, encodeURIComponent(acc.username));
+      if (acc.password) tokens.push(acc.password, encodeURIComponent(acc.password));
     }
   }
   registerExtraSecretTokens(tokens);
@@ -184,7 +184,10 @@ function registerProviderSecrets(list: ReadonlyArray<DefaultProviderConfig>): vo
  * silently fall back to another account. Never log the supplied JSON. */
 export function getConfiguredSeedProviders(): DefaultProviderConfig[] {
   const rawEnv = String(process.env.XTREAM_PROVIDERS_JSON || '').trim();
-  if (!rawEnv) return ALL_SEED_PROVIDERS.map(cloneProvider);
+  if (!rawEnv) {
+    if (process.env.XTREAM_PRIVATE_CONFIG_REQUIRED === '1') throw new Error('Private provider configuration required');
+    return ALL_SEED_PROVIDERS.map(cloneProvider);
+  }
   try {
     const parsed: unknown = JSON.parse(rawEnv);
     if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 64) throw new Error();
