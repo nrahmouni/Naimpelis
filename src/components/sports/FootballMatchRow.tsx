@@ -1,4 +1,5 @@
 import React from 'react';
+import { MotionScore } from '../../design-system/primitives/MotionScore';
 import { Check, ChevronDown, ChevronRight, Columns2, Eye, EyeOff, Loader2, Play, Star, Tv } from 'lucide-react';
 import type {
   AppLanguage,
@@ -364,7 +365,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                 ) : isLiveScoreStale && item.statusState === 'live' ? (
                   <span aria-label={pickLang(lang, { es: 'Actualizando marcador', ca: 'Actualitzant marcador', en: 'Updating score' })} className="font-display text-xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0">·</span>
                 ) : showNumericScore ? (
-                  <span key={item.homeScore} className="rtv-score-value font-display text-xl font-extrabold tabular-nums text-white shrink-0">{item.homeScore}</span>
+                  <MotionScore value={item.homeScore} className="font-display text-xl font-extrabold tabular-nums text-white shrink-0"/>
                 ) : null}
               </div>
 
@@ -380,7 +381,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                 ) : isLiveScoreStale && item.statusState === 'live' ? (
                   <span aria-hidden="true" className="font-display text-xl font-extrabold tabular-nums text-zinc-400 animate-pulse shrink-0">·</span>
                 ) : showNumericScore ? (
-                  <span key={item.awayScore} className="rtv-score-value font-display text-xl font-extrabold tabular-nums text-white shrink-0">{item.awayScore}</span>
+                  <MotionScore value={item.awayScore} className="font-display text-xl font-extrabold tabular-nums text-white shrink-0"/>
                 ) : null}
               </div>
             </div>
@@ -416,9 +417,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                 ) : isLiveScoreStale && item.statusState === 'live' ? (
                   <span className="font-display text-xl font-extrabold tabular-nums text-zinc-400 animate-pulse">· – ·</span>
                 ) : showNumericScore ? (
-                  <span key={item.homeScore + ":" + item.awayScore} className="rtv-score-value font-display text-xl lg:text-2xl font-extrabold tabular-nums text-white tracking-tight">
-                    {item.homeScore} – {item.awayScore}
-                  </span>
+                  <MotionScore value={item.homeScore + ' – ' + item.awayScore} className="font-display text-xl lg:text-2xl font-extrabold tabular-nums text-white tracking-tight"/>
                 ) : (
                   <span className="font-display text-sm font-bold tabular-nums text-zinc-200">
                     {localKickoffTime || 'VS'}
