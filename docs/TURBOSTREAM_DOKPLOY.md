@@ -46,6 +46,34 @@ The shared handlers now recognize exact operator-approved source URLs across all
 
 Keep the gateway on the private Docker network, reachable from RiffanTV as http://riffan-turbostream:8901. No public admin domain. The manual Docker deployment needs its own lifecycle management; do not deploy the duplicate Dokploy Compose while it owns the same name/port.
 
+### Automated batch provisioning on the VPS
+
+The repository includes `deploy/turbostream/provision.py`. Create a private JSON inventory on the VPS (chmod 600); its contents must reflect the operator's actual public redistribution rights and stable direct media URLs. Example schema (placeholder host only, not a real source):
+
+```json
+{
+  "authorization": "public-redistribution-confirmed",
+  "max_viewers": 4,
+  "provider_limits": {"my-provider": 2},
+  "sources": [
+    {"provider": "my-provider", "sourceUrl": "https://media.example.com/channel.m3u8", "kind": "live-hls"},
+    {"provider": "my-provider", "sourceUrl": "https://media.example.com/film.mp4", "kind": "vod-mp4"},
+    {"provider": "my-provider", "sourceUrl": "https://media.example.com/episode.m3u8", "kind": "vod-hls"}
+  ]
+}
+```
+
+With TurboStream mode off and the script copied from a reviewed commit:
+
+```sh
+python3 provision.py --inventory /root/turbostream-approved.json
+python3 provision.py --inventory /root/turbostream-approved.json --apply
+```
+
+The first invocation validates only. The second backs up the dedicated pilot source and API-proxy configuration, groups approved media by provider, creates local M3U inputs with explicit connection limits, configures shared live transport, and restarts only Tuliprox. It matches the generated gateway paths by unique title; if not all approved entries are present, it restores the prior gateway configuration. It checks the Riffan data mount before storing a mode-0600 private route map and generated key at `/app/data/turbostream-private.json`. It never deploys the application. This file is loaded on startup when mode is on and the legacy environment variables are unset/empty. Preserve the data volume, do not export the map, and leave the old environment overrides unset. Then set only `TURBOSTREAM_MODE=on` and deploy once in Dokploy. Do not edit the duplicated TurboStream Compose service. The script is designed for the known pilot, not an arbitrary production Tuliprox installation. VOD episodes are treated as standalone VOD items for transport; Riffan retains season/episode metadata. Expiring URLs, DRM, custom headers, and private entitlements require a different integration. Gateway credentials rotate between batches: disable mode and deploy before replacing an active map.
+
+### Manual alternative
+
 Set these variables in the main Riffan application, not the gateway:
 
 - TURBOSTREAM_MODE=off initially; change to on in one controlled deployment after provisioning.
