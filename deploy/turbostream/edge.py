@@ -90,14 +90,14 @@ def existing_https_router():
     except RuntimeError:raise
     except Exception:raise RuntimeError("Cannot verify the original Dokploy HTTPS router; no changes made")
 
-def apply():
-    if ROUTER.exists() or PRIVATE.exists() or docker("ps","-aq","--filter","name=^/"+EDGE+"$").strip():
-        raise RuntimeError("Existing edge found; use rollback before reinstalling")
+def preflight():
     if not ROUTER.parent.is_dir():raise RuntimeError("Dokploy dynamic directory not found")
     entrypoints,tls,priority=existing_https_router()
     ids=docker("ps","-q","--filter","label=com.docker.swarm.service.name="+APP).decode().split()
     if len(ids)!=1:raise RuntimeError("Expected exactly one running Riffan task")
     app=ids[0]
+    if docker("inspect","--format","{{.State.Health.Status}}",app).decode().strip()!="healthy":
+        raise RuntimeError("Riffan task is not healthy; existing edge left unchanged")
     entrypoint=None
     for candidate in ("/app/dist-server/server/turboEdgeServer.mjs","/app/dist-server/turboEdgeServer.mjs"):
         try:
@@ -117,6 +117,12 @@ def apply():
         raise RuntimeError("Valid approved route map required")
     image=docker("inspect","--format","{{.Image}}",app).decode().strip()
     if not re.fullmatch(r"sha256:[0-9a-f]{64}",image):raise RuntimeError("Invalid local image ID")
+    return entrypoints,tls,priority,entrypoint,raw,image
+
+def apply():
+    if ROUTER.exists() or PRIVATE.exists() or docker("ps","-aq","--filter","name=^/"+EDGE+"$").strip():
+        raise RuntimeError("Existing edge found; use refresh for a deployed edge")
+    entrypoints,tls,priority,entrypoint,raw,image=preflight()
     PRIVATE.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
     os.chmod(PRIVATE.parent,0o700)
     try:
@@ -155,14 +161,34 @@ def apply():
         rollback()
         raise
 
+def refresh():
+    # Validate the new deployment before changing the existing edge.
+    _,_,_,_,raw,image=preflight()
+    ids=docker("ps","-q","--filter","name=^/"+EDGE+"$").decode().split()
+    if len(ids)==1 and ROUTER.is_file() and PRIVATE.is_file():
+        try:
+            if (docker("inspect","--format","{{.Image}}",EDGE).decode().strip()==image
+                and docker("inspect","--format","{{.State.Health.Status}}",EDGE).decode().strip()=="healthy"
+                and PRIVATE.read_bytes()==raw
+                and docker("exec",EDGE,"cat","/run/turbo-private.json")==raw):
+                print("Edge already matches the healthy application image and map.")
+                return
+        except (RuntimeError,OSError):
+            pass
+    # Remove only the dedicated router and container; the main router and
+    # gateway volumes are untouched. Failed installation falls back to main.
+    rollback()
+    apply()
+
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     g=p.add_mutually_exclusive_group(required=True)
     g.add_argument("--apply",action="store_true")
     g.add_argument("--rollback",action="store_true")
+    g.add_argument("--refresh",action="store_true",help="Synchronize edge with the healthy deployed application")
     g.add_argument("--status",action="store_true",help="Read-only version, route-map and health checks")
     a=p.parse_args()
-    try:apply() if a.apply else rollback() if a.rollback else status()
+    try:apply() if a.apply else rollback() if a.rollback else refresh() if a.refresh else status()
     except Exception as e:
         print("Edge operation stopped:",type(e).__name__,file=sys.stderr)
         if isinstance(e,RuntimeError):print(str(e),file=sys.stderr)
