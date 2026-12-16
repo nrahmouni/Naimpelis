@@ -382,14 +382,23 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         return true;
       }
       const backupCheck = normalizeAndValidateVideoSource(videoState.backupStreamUrl, videoState.mode);
-      if (backupCheck.valid && backupCheck.normalizedUrl !== playbackUrl) {
+      const backupUrl = backupCheck.valid
+        ? (videoState.mode === 'hls' || (isHttpsPage && /^http:\/\//i.test(backupCheck.normalizedUrl))
+          ? toHttpsSafeLiveStreamUrl(backupCheck.normalizedUrl)
+          : backupCheck.normalizedUrl)
+        : '';
+      if (backupUrl && backupUrl !== activeSourceUrl) {
         didTriggerBackupSwitch = true;
         lastBackupSwitchAt = now;
         setStreamRefreshPhase('switching');
         setIsBuffering(true);
         if (hlsRef.current) {
           try {
-            hlsRef.current.loadSource(backupCheck.normalizedUrl);
+            if (networkRetryTimer) clearTimeout(networkRetryTimer);
+            if (liveAutoReconnectTimer) clearTimeout(liveAutoReconnectTimer);
+            hlsRef.current.stopLoad();
+            hlsRef.current.loadSource(backupUrl);
+            activeSourceUrl = backupUrl;
             hlsRef.current.startLoad(-1);
             void startPlaybackSafely();
             return true;
@@ -398,7 +407,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           }
         }
         try {
-          video.src = backupCheck.normalizedUrl;
+          video.src = backupUrl;
+          activeSourceUrl = backupUrl;
           void startPlaybackSafely();
           return true;
         } catch {
@@ -1045,6 +1055,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       });
 
       hls.on(Hls.Events.ERROR, (_evt, data) => {
+        if (cancelled || hlsRef.current !== hls) return;
         const errResponseCode = (data as { response?: { code?: number } }).response?.code;
         const errFrag = (data as { frag?: { level?: number; sn?: number | string } }).frag;
         const errMsg = (data as { err?: { message?: string } }).err?.message || '';
@@ -1406,7 +1417,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           const preservedTimeSec = video.currentTime > 3 ? Math.floor(video.currentTime) : targetResumeSec;
           hls.destroy();
           hlsRef.current = null;
-          video.src = playbackUrl;
+          video.src = activeSourceUrl;
           video.addEventListener(
             'loadedmetadata',
             () => {
@@ -1438,7 +1449,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             mediaRecoveries = 0;
             try {
               hls.stopLoad();
-              hls.loadSource(playbackUrl);
+              hls.loadSource(activeSourceUrl);
               hls.startLoad(-1);
               void startPlaybackSafely();
             } catch {
