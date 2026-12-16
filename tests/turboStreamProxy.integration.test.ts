@@ -19,17 +19,26 @@ const packet=Buffer.alloc(188,0);packet[0]=0x47;
 const realFetch=globalThis.fetch;
 let server:Server|undefined;
 
-async function harness(timeline:string){
+async function harness(timeline:string, kind:'live-hls'|'live-ts'|'vod-mp4'='live-hls'){
+  const format=kind==='live-hls'?'hls':'binary';
+  const entryPath=kind==='live-hls'?entry:kind==='vod-mp4'?'/movie/test/placeholder/12.mp4':'/live/test/placeholder/12.ts';
   vi.resetModules();
   vi.stubEnv('TURBOSTREAM_MODE','on');
   vi.stubEnv('TURBOSTREAM_EDGE_ENABLED','1');
   vi.stubEnv('TURBOSTREAM_TICKET_KEY','07'.repeat(32));
-  vi.stubEnv('TURBOSTREAM_ROUTES_JSON',JSON.stringify([{sourceUrl:source,gatewayPath:entry,kind:'live-hls',audience:'public-authorized'}]));
+  vi.stubEnv('TURBOSTREAM_ROUTES_JSON',JSON.stringify([{sourceUrl:source,gatewayPath:entryPath,kind,audience:'public-authorized'}]));
   vi.stubEnv('PUBLIC_BASE_URL','');
-  const upstream=vi.fn(async (input:string|URL|Request)=>{
+  const upstream=vi.fn(async (input:string|URL|Request,init?:RequestInit)=>{
     const u=new URL(String(input));
     if(u.origin!=='http://riffan-turbostream:8901')throw new Error('Unexpected origin');
-    if(u.pathname===entry)return new Response(master,{headers:{'content-type':'application/vnd.apple.mpegurl'}});
+    if(u.pathname===entryPath){
+      if(kind==='live-hls')return new Response(master,{headers:{'content-type':'application/vnd.apple.mpegurl'}});
+      if(kind==='live-ts')return new Response(new Uint8Array(packet),{headers:{'content-type':'video/mp2t'}});
+      const bytes=new Uint8Array([0,0,0,16,102,116,121,112,0,1,2,3,4,5,6,7]);
+      const range=new Headers(init?.headers).get('range');
+      if(range==='bytes=4-7')return new Response(bytes.slice(4,8),{status:206,headers:{'content-type':'video/mp4','content-range':'bytes 4-7/16','content-length':'4','accept-ranges':'bytes'}});
+      return new Response(bytes,{headers:{'content-type':'video/mp4','content-length':'16','accept-ranges':'bytes'}});
+    }
     if(u.pathname===child)return new Response(timeline,{headers:{'content-type':'application/vnd.apple.mpegurl'}});
     if(u.pathname===segment)return new Response(new Uint8Array(packet),{headers:{'content-type':'video/mp2t'}});
     return new Response('',{status:404});
@@ -37,15 +46,16 @@ async function harness(timeline:string){
   vi.stubGlobal('fetch',upstream);
   const {tryTurboStream,handleTurboMedia}=await import('../server/routes/proxies/turboStreamProxy.ts');
   const app=express();
-  app.get('/api/hls-proxy',async(req,res)=>{
-    if(!await tryTurboStream(req,res,String(req.query.url),'hls',false)){
+  app.get(['/api/hls-proxy','/api/ts-proxy/segment.m4s','/api/ts-proxy/segment.ts'],async(req,res)=>{
+    if(!await tryTurboStream(req,res,String(req.query.url),format,false)){
       res.setHeader('X-Test-Legacy','1');res.send('legacy');
     }
   });
   app.get('/api/turbostream/media/:ticket',handleTurboMedia);
   server=await new Promise<Server>(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
   const base='http://127.0.0.1:'+(server.address() as AddressInfo).port;
-  return {base,upstream,start:()=>realFetch(base+'/api/hls-proxy?'+new URLSearchParams({url:source})),manual:()=>realFetch(base+'/api/hls-proxy?'+new URLSearchParams({url:source}),{redirect:'manual'})};
+  const startUrl=base+(format==='hls'?'/api/hls-proxy':'/api/ts-proxy/segment.m4s')+'?'+new URLSearchParams({url:source});
+  return {base,upstream,start:(init?:RequestInit)=>realFetch(startUrl,init),manual:()=>realFetch(startUrl,{redirect:'manual'})};
 }
 afterEach(async()=>{
   if(server){server.closeAllConnections();await new Promise<void>(resolve=>server!.close(()=>resolve()));server=undefined;}
@@ -76,6 +86,28 @@ describe('TurboStream isolated HTTP integration (synthetic licensed fixtures)',(
     expect(r.headers.get('x-test-legacy')).toBe('1');
     expect(await r.text()).toBe('legacy');
     expect(h.upstream.mock.calls.some(([u])=>String(u).includes('/error/'))).toBe(false);
+  });
+  it('streams MPEG-TS bytes without treating binary media as a manifest',async()=>{
+    const h=await harness('', 'live-ts');
+    const r=await h.start();
+    expect(r.status).toBe(200);
+    expect(r.headers.get('x-riffan-media-route')).toBe('turbostream');
+    expect(Buffer.from(await r.arrayBuffer())).toEqual(packet);
+  });
+  it('preserves MP4 single-range requests and the partial response metadata',async()=>{
+    const h=await harness('', 'vod-mp4');
+    const r=await h.start({headers:{Range:'bytes=4-7'}});
+    expect(r.status).toBe(206);
+    expect(r.headers.get('x-riffan-media-route')).toBe('turbostream');
+    expect(r.headers.get('content-range')).toBe('bytes 4-7/16');
+    expect(r.headers.get('accept-ranges')).toBe('bytes');
+    expect(Buffer.from(await r.arrayBuffer()).toString('ascii')).toBe('ftyp');
+  });
+  it('refuses a multi-range request instead of issuing an unsupported gateway request',async()=>{
+    const h=await harness('', 'vod-mp4');
+    const r=await h.start({headers:{Range:'bytes=0-1,4-7'}});
+    expect(r.headers.get('x-test-legacy')).toBe('1');
+    expect(h.upstream).not.toHaveBeenCalled();
   });
   it('does not contact upstream for a forged media ticket',async()=>{
     const h=await harness(media);
