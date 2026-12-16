@@ -6,7 +6,7 @@
  * render pipeline (avoiding external commercial Remotion licensing).
  */
 
-import type { RiffanMotionTransition } from './motionGraphicsEngine';
+import { sanitizeXfadeTransition, type RiffanMotionTransition } from './motionGraphicsEngine';
 
 export type TrailerAspectRatio = '16:9' | '9:16' | '1:1';
 export type TrailerCameraMotion = 'ken_burns_in' | 'ken_burns_pan' | 'slide_reveal' | 'steady_punch';
@@ -262,13 +262,12 @@ export function buildMarketingTrailerPlan(
     MARKETING_TRAILER_TEMPLATES.find((t) => t.id === templateId) ||
     MARKETING_TRAILER_TEMPLATES[0];
 
-  const bpm = Math.max(70, Math.min(180, Math.round(overrides.bpm ?? tpl.defaultBpm)));
+  const bpm = Math.max(70, Math.min(180, Math.round(Number.isFinite(overrides.bpm) ? overrides.bpm! : tpl.defaultBpm)));
   const beatDur = 60 / bpm;
 
-  const rawShots: MarketingShotRecipe[] =
-    overrides.shots && overrides.shots.length > 0
-      ? overrides.shots
-      : tpl.shots.map((s) => ({ ...s }));
+  const validShots=Array.isArray(overrides.shots)?overrides.shots.filter(s=>s&&typeof s==='object'):[];
+  const rawShots: MarketingShotRecipe[] = validShots.length?validShots:tpl.shots.map(s=>({...s}));
+  const usedIds=new Set<string>();
 
   // Align each shot duration cleanly to an integer multiple of 2 beats for rhythmic cuts
   const shots = rawShots.slice(0, 8).map((shot, idx) => {
@@ -278,12 +277,22 @@ export function buildMarketingTrailerPlan(
       2.0,
       Math.min(8.0, Math.round(clampedDur / twoBeatUnit) * twoBeatUnit)
     );
+    const safeText=(v:unknown,fallback:string,max:number)=>typeof v==='string'?v.replace(/[\u0000-\u001f]/g,' ').trim().slice(0,max)||fallback:fallback;
+    let id=typeof shot.id==='string'&&/^[a-zA-Z0-9_-]{1,60}$/.test(shot.id)?shot.id:'shot_'+(idx+1);
+    while(usedIds.has(id))id='shot_'+(idx+1)+'_'+usedIds.size+'_'+id.slice(0,20);
+    usedIds.add(id);
     return {
-      ...shot,
-      id: shot.id || `shot_${idx + 1}`,
-      order: idx + 1,
-      durationSec: Math.round(snapped * 100) / 100,
-    };
+      id,order:idx+1,
+      surfaceTag:['home','live_tv','sports','games','cinestudio','smart_tv'].includes(shot.surfaceTag)?shot.surfaceTag:'home',
+      kicker:safeText(shot.kicker,'RIFFANTV',42),
+      headline:safeText(shot.headline,'RiffanTV',62),
+      subheadline:safeText(shot.subheadline,'',74),
+      accentHex:typeof shot.accentHex==='string'&&/^#[a-fA-F0-9]{6}$/.test(shot.accentHex)?shot.accentHex:'#9146FF',
+      durationSec:Math.round(snapped*30)/30,
+      cameraMotion:['ken_burns_in','ken_burns_pan','slide_reveal','steady_punch'].includes(shot.cameraMotion)?shot.cameraMotion:'ken_burns_in',
+      transitionOut:sanitizeXfadeTransition(shot.transitionOut),
+      ...(typeof shot.captureDataUrl==='string'&&shot.captureDataUrl.length<3500000?{captureDataUrl:shot.captureDataUrl}:{}),
+    } as MarketingShotRecipe;
   });
 
   const transitionOverlap = Math.max(0, shots.length - 1) * 0.4;
@@ -295,10 +304,10 @@ export function buildMarketingTrailerPlan(
   return {
     templateId: tpl.id,
     title: String(overrides.title || tpl.name).trim().slice(0, 80),
-    aspectRatio: overrides.aspectRatio || tpl.defaultAspect,
+    aspectRatio: overrides.aspectRatio && ['16:9','9:16','1:1'].includes(overrides.aspectRatio) ? overrides.aspectRatio : tpl.defaultAspect,
     fps: 30,
     bpm,
-    audioBedStyle: overrides.audioBedStyle || tpl.audioBedStyle,
+    audioBedStyle: overrides.audioBedStyle && ['cinematic_pulse','sports_percussion','arcade_synth','silent'].includes(overrides.audioBedStyle) ? overrides.audioBedStyle : tpl.audioBedStyle,
     shots,
     totalDurationSec,
   };
