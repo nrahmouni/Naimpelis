@@ -180,31 +180,46 @@ function registerProviderSecrets(list: ReadonlyArray<DefaultProviderConfig>): vo
   registerExtraSecretTokens(tokens);
 }
 
-function loadInitialProviders(): DefaultProviderConfig[] {
+/** Private runtime configuration. Invalid explicit configuration must not
+ * silently fall back to another account. Never log the supplied JSON. */
+export function getConfiguredSeedProviders(): DefaultProviderConfig[] {
   const rawEnv = String(process.env.XTREAM_PROVIDERS_JSON || '').trim();
   if (!rawEnv) return ALL_SEED_PROVIDERS.map(cloneProvider);
   try {
-    const parsed = JSON.parse(rawEnv);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      return ALL_SEED_PROVIDERS.map(cloneProvider);
+    const parsed: unknown = JSON.parse(rawEnv);
+    if (!Array.isArray(parsed) || parsed.length === 0 || parsed.length > 64) throw new Error();
+    const seen = new Set<string>();
+    const valid: DefaultProviderConfig[] = [];
+    for (const p of parsed) {
+      if (!p || typeof p !== 'object' || typeof p.id !== 'string' ||
+          !/^[a-z0-9-]{1,48}$/.test(p.id) || seen.has(p.id) ||
+          typeof p.baseUrl !== 'string' || !Array.isArray(p.accounts) ||
+          p.accounts.length === 0 || p.accounts.length > 32) throw new Error();
+      const url = new URL(p.baseUrl);
+      if (!['http:','https:'].includes(url.protocol) || url.username || url.password ||
+          url.search || url.hash || url.pathname !== '/') throw new Error();
+      if (p.accounts.some((a: unknown) => !a || typeof a !== 'object' ||
+          typeof (a as XtreamAccountCredential).username !== 'string' ||
+          !(a as XtreamAccountCredential).username.length ||
+          typeof (a as XtreamAccountCredential).password !== 'string' ||
+          !(a as XtreamAccountCredential).password.length)) throw new Error();
+      seen.add(p.id);
+      const meta = getPublicProviderSummaryById(p.id);
+      valid.push(cloneProvider({
+        id: p.id, name: meta?.name || String(p.name || p.id),
+        kind: p.kind === 'belix' || meta?.kind === 'belix' ? 'belix' : 'xtream',
+        baseUrl: url.origin, accentColor: meta?.accentColor || '#7C3AED',
+        enabled: p.enabled !== false, accounts: p.accounts,
+        seedVersion: CURRENT_XTREAM_SEED_VERSION, manualOverride: false,
+      }));
     }
-    const valid = parsed.filter(
-      (p): p is DefaultProviderConfig =>
-        Boolean(
-          p &&
-            typeof p.id === 'string' &&
-            typeof p.baseUrl === 'string' &&
-            Array.isArray(p.accounts) &&
-            p.accounts.length > 0
-        )
-    );
-    return valid.length > 0 ? valid.map(cloneProvider) : ALL_SEED_PROVIDERS.map(cloneProvider);
+    return valid;
   } catch {
-    return ALL_SEED_PROVIDERS.map(cloneProvider);
+    throw new Error('Invalid private provider configuration');
   }
 }
 
-let runtimeProvidersRegistry: DefaultProviderConfig[] = loadInitialProviders();
+let runtimeProvidersRegistry: DefaultProviderConfig[] = getConfiguredSeedProviders();
 registerProviderSecrets(runtimeProvidersRegistry);
 
 /**
