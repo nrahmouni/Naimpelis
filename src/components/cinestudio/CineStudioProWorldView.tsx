@@ -45,6 +45,7 @@ import {
 } from './CineStudioTimeline';
 import { MarketingStudioDeck } from './MarketingStudioDeck';
 import { StudioWorkspaceHeader } from './StudioWorkspaceHeader';
+import { StudioGeminiManualPanel } from './StudioGeminiManualPanel';
 import {
   buildNarrativeArcPlan,
   evaluateExportReadiness,
@@ -808,6 +809,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       <audio ref={audioRef} className="hidden" />
 
       <StudioWorkspaceHeader projects={projects} project={activeProject} step={mobileStep} onStep={step=>{triggerHaptic('light');setMobileStep(step);}} onProject={id=>{void selectProject(id);setMobileStep('parts');}} onDelete={id=>void deleteProject(id)} dirty={hasUnrenderedChanges}/>
+
+      {activeProject?.editorialEvidence && activeProject.scenes.length>0 && (activeProject.status==='ready'||activeProject.status==='completed') && <StudioGeminiManualPanel key={activeProject.id} project={activeProject} onSaved={()=>selectProject(activeProject.id)}/>}
 
       {/* TOAST / ERROR / DESKTOP TIKTOK STUDIO HELPER BANNER */}
       {(storeError || toastMsg || copilotSummary) && (
