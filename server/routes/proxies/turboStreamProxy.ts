@@ -1,5 +1,5 @@
 import type express from 'express';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { parseTurboRoutes, isTurboHls, safeTurboPath, sealTurboTicket, openTurboTicket, rewriteTurboManifest, TURBO_GATEWAY_ORIGIN, type TurboRoute } from '../../services/turboStreamRouting.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxyUtils.ts';
@@ -47,7 +47,8 @@ async function readManifest(response:Response):Promise<string> {
   }finally{await reader.cancel().catch(()=>undefined);}
 }
 async function deliver(req:express.Request,res:express.Response,route:TurboRoute,path:string,initial:boolean):Promise<void> {
-  if(!KEY || !safeTurboPath(path) || active>=MAX_IN_FLIGHT)throw new Error('Gateway unavailable');
+  const key=KEY;
+  if(!key || safeTurboPath(path)!==path || active>=MAX_IN_FLIGHT)throw new Error('Gateway unavailable');
   const range=typeof req.headers.range==='string'?req.headers.range:'';
   if(range && !/^bytes=(?:\d+-\d*|-\d+)$/i.test(range))throw new Error('Unsupported range');
   const ctrl=new AbortController();
@@ -56,6 +57,8 @@ async function deliver(req:express.Request,res:express.Response,route:TurboRoute
   const timeout=setTimeout(()=>ctrl.abort(),1800);
   timeout.unref?.();
   let upstream:Response|undefined;
+  let idleTimer:ReturnType<typeof setTimeout>|undefined;
+  const resetIdle=()=>{clearTimeout(idleTimer);idleTimer=setTimeout(()=>ctrl.abort(),20_000);idleTimer.unref?.();};
   active++;
   try{
     upstream=await fetch(TURBO_GATEWAY_ORIGIN+path,{
@@ -68,7 +71,7 @@ async function deliver(req:express.Request,res:express.Response,route:TurboRoute
     if(isManifest){
       if(req.method==='HEAD' || range)throw new Error('Unsupported manifest request');
       const body=await readManifest(upstream);
-      const rewritten=rewriteTurboManifest(body,path,child=>publicPrefix()+'/api/turbostream/media/'+sealTurboTicket(KEY,route,child));
+      const rewritten=rewriteTurboManifest(body,path,child=>publicPrefix()+'/api/turbostream/media/'+sealTurboTicket(key,route,child));
       if(ctrl.signal.aborted || res.destroyed)throw new Error('Closed');
       applyProxyCorsHeaders(res,getOrCreateRequestId(req));
       res.setHeader('Cache-Control','private, no-store');
@@ -97,9 +100,12 @@ async function deliver(req:express.Request,res:express.Response,route:TurboRoute
     res.status(upstream.status);
     if(req.method==='HEAD'){res.end();return;}
     res.flushHeaders();
-    await pipeline(Readable.fromWeb(upstream.body! as Parameters<typeof Readable.fromWeb>[0]),res);
+    resetIdle();
+    const watchdog=new Transform({transform(chunk,_encoding,callback){resetIdle();callback(null,chunk);}});
+    await pipeline(Readable.fromWeb(upstream.body! as Parameters<typeof Readable.fromWeb>[0]),watchdog,res,{signal:ctrl.signal});
   }finally{
     clearTimeout(timeout);
+    clearTimeout(idleTimer);
     res.off('close',closed);
     if(upstream?.body && !upstream.body.locked)await upstream.body.cancel().catch(()=>undefined);
     active--;
