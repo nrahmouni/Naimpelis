@@ -1,9 +1,9 @@
 /**
  * Bounded-cardinality performance monitor for RiffanTV Plan Turbo.
  * - Tracks fixed-size rolling latency windows (P50 / P95 / P99) without memory leaks.
- * - Explicitly separates edge handoffs, manifests, verified media segments/bytes,
- *   cache hits, and fallbacks so an HTTP 200 or fallback is NEVER counted as verified
- *   Turbo media playback.
+ * - Explicitly separates edge handoffs, manifests, container-verified media segments/bytes,
+ *   unverified partial byte-range slices, truncated transfers, and fallbacks so an HTTP 200,
+ *   1-byte slice, truncated stream, or fallback is NEVER counted as verified Turbo media playback.
  * - Never retains source URLs, tokens, credentials, or viewer identifiers.
  */
 
@@ -26,10 +26,13 @@ export interface TurboPerformanceSnapshot {
     manifestsDelivered: number;
     verifiedMediaSegments: number;
     verifiedMediaBytes: number;
+    partialRangeSegments: number;
+    partialRangeBytes: number;
     mpegTsSegments: number;
     mp4BmffSegments: number;
     webVttSegments: number;
     prewarmedChildHits: number;
+    skippedRedundantProbes: number;
   };
   transportShare: {
     turboServed: number;
@@ -41,6 +44,8 @@ export interface TurboPerformanceSnapshot {
     cooldownRecoveries: number;
     redisSyncedTrips: number;
     corruptPayloadsBlocked: number;
+    truncatedTransfersDetected: number;
+    rangeMismatchesBlocked: number;
   };
   process: {
     rssMb: number;
@@ -103,10 +108,13 @@ export class TurboPerformanceMonitor {
   private manifestsDelivered = 0;
   private verifiedMediaSegments = 0;
   private verifiedMediaBytes = 0;
+  private partialRangeSegments = 0;
+  private partialRangeBytes = 0;
   private mpegTsSegments = 0;
   private mp4BmffSegments = 0;
   private webVttSegments = 0;
   private prewarmedChildHits = 0;
+  private skippedRedundantProbes = 0;
 
   private turboServed = 0;
   private nodeLegacyServed = 0;
@@ -115,6 +123,8 @@ export class TurboPerformanceMonitor {
   private cooldownRecoveries = 0;
   private redisSyncedTrips = 0;
   private corruptPayloadsBlocked = 0;
+  private truncatedTransfersDetected = 0;
+  private rangeMismatchesBlocked = 0;
 
   recordTtfb(ms: number): void {
     this.ttfb.record(ms);
@@ -141,6 +151,17 @@ export class TurboPerformanceMonitor {
     else if (container === 'webvtt') this.webVttSegments++;
   }
 
+  recordPartialRangeDelivery(ms: number, bytes: number): void {
+    this.partialRangeSegments++;
+    this.turboServed++;
+    this.partialRangeBytes += Math.max(0, Math.round(bytes));
+    this.segment.record(ms);
+  }
+
+  recordSkippedRedundantProbe(): void {
+    this.skippedRedundantProbes++;
+  }
+
   recordNodeLegacyFallback(ms?: number): void {
     this.nodeLegacyServed++;
     if (typeof ms === 'number') this.legacyFallback.record(ms);
@@ -159,6 +180,14 @@ export class TurboPerformanceMonitor {
     this.corruptPayloadsBlocked++;
   }
 
+  recordTruncatedTransfer(): void {
+    this.truncatedTransfersDetected++;
+  }
+
+  recordRangeMismatch(): void {
+    this.rangeMismatchesBlocked++;
+  }
+
   getSnapshot(): TurboPerformanceSnapshot {
     const totalTransport = this.turboServed + this.nodeLegacyServed;
     const mem = process.memoryUsage();
@@ -173,10 +202,13 @@ export class TurboPerformanceMonitor {
         manifestsDelivered: this.manifestsDelivered,
         verifiedMediaSegments: this.verifiedMediaSegments,
         verifiedMediaBytes: this.verifiedMediaBytes,
+        partialRangeSegments: this.partialRangeSegments,
+        partialRangeBytes: this.partialRangeBytes,
         mpegTsSegments: this.mpegTsSegments,
         mp4BmffSegments: this.mp4BmffSegments,
         webVttSegments: this.webVttSegments,
         prewarmedChildHits: this.prewarmedChildHits,
+        skippedRedundantProbes: this.skippedRedundantProbes,
       },
       transportShare: {
         turboServed: this.turboServed,
@@ -189,6 +221,8 @@ export class TurboPerformanceMonitor {
         cooldownRecoveries: this.cooldownRecoveries,
         redisSyncedTrips: this.redisSyncedTrips,
         corruptPayloadsBlocked: this.corruptPayloadsBlocked,
+        truncatedTransfersDetected: this.truncatedTransfersDetected,
+        rangeMismatchesBlocked: this.rangeMismatchesBlocked,
       },
       process: {
         rssMb: Math.round((mem.rss / (1024 * 1024)) * 10) / 10,
@@ -206,15 +240,20 @@ export class TurboPerformanceMonitor {
     this.manifestsDelivered = 0;
     this.verifiedMediaSegments = 0;
     this.verifiedMediaBytes = 0;
+    this.partialRangeSegments = 0;
+    this.partialRangeBytes = 0;
     this.mpegTsSegments = 0;
     this.mp4BmffSegments = 0;
     this.webVttSegments = 0;
     this.prewarmedChildHits = 0;
+    this.skippedRedundantProbes = 0;
     this.turboServed = 0;
     this.nodeLegacyServed = 0;
     this.cooldownTrips = 0;
     this.cooldownRecoveries = 0;
     this.redisSyncedTrips = 0;
     this.corruptPayloadsBlocked = 0;
+    this.truncatedTransfersDetected = 0;
+    this.rangeMismatchesBlocked = 0;
   }
 }

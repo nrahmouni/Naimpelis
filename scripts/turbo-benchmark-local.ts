@@ -1,19 +1,21 @@
 /**
- * Controlled local synthetic benchmark for RiffanTV Plan Turbo.
- * Compares simulated Node Legacy Proxy vs TurboStream Edge/Gateway across:
- *   - Cold vs warm live-HLS startup (master -> child -> verified TS 0x47 segment)
- *   - Multi-variant ABR + fMP4 VOD startup (master -> prewarmed child -> prewarmed init.mp4 -> moof)
- *   - 12-viewer concurrent burst (cache-stampede coalescing)
- *   - Corrupt HTML-with-200 negative scenario (fallback separation)
- *
- * Uses real local HTTP loopback servers — never touches production or external origins.
+ * Controlled local synthetic benchmark for RiffanTV Plan Turbo (Phase Final).
+ * Clearly labeled `controlled-local-synthetic-fixture` — never conflated with VPS production data.
+ * Measures Legacy Node Proxy vs TurboStream Edge across:
+ *   - Paired Live HLS latency (P50 / P95 / P99, cold vs warm)
+ *   - ABR + fMP4 VOD HLS startup (master -> child -> init.mp4 -> moof)
+ *   - Concurrency stress waves: 1, 5, 10, 25, and 50 simultaneous clients
+ *   - Mid-stream 502 automatic fallback recovery time
+ *   - CPU delta, RSS/Heap RAM, upstream call counts, error rate, and container integrity rate
  */
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
+import { withTurboBypassParam } from '../src/components/player/turboPlaybackRecovery.ts';
 
 function pct(values: number[], q: number): number {
+  if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * q) - 1));
   return Math.round(sorted[idx] * 10) / 10;
@@ -47,31 +49,35 @@ async function main(): Promise<void> {
     gatewayCalls: { master: 0, child: 0, init: 0, segment: 0 },
     legacyOriginCalls: { master: 0, child: 0, segment: 0 },
   };
+  let injectMidstream502 = false;
 
-  // 1. Mock Tuliprox local gateway (simulates local Rust gateway shared cache)
   const gatewayApp = express();
   gatewayApp.get(liveGatewayEntry, async (_req, res) => {
     stats.gatewayCalls.master++;
-    await delay(6);
+    await delay(5);
     res
       .type('application/vnd.apple.mpegurl')
       .send('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3000000\n/hls/shared/live/ch1.m3u8\n');
   });
   gatewayApp.get('/hls/shared/live/ch1.m3u8', async (_req, res) => {
     stats.gatewayCalls.child++;
-    await delay(8);
+    await delay(6);
     res
       .type('application/vnd.apple.mpegurl')
       .send('#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:50\n#EXTINF:4,\n/hls/shared/live/seg50.ts\n');
   });
   gatewayApp.get('/hls/shared/live/seg50.ts', async (_req, res) => {
     stats.gatewayCalls.segment++;
-    await delay(8);
+    if (injectMidstream502) {
+      res.status(502).send('simulated midstream outage');
+      return;
+    }
+    await delay(6);
     res.type('video/mp2t').send(tsBytes);
   });
   gatewayApp.get(vodGatewayEntry, async (_req, res) => {
     stats.gatewayCalls.master++;
-    await delay(6);
+    await delay(5);
     res.type('application/vnd.apple.mpegurl').send(
       [
         '#EXTM3U',
@@ -85,7 +91,7 @@ async function main(): Promise<void> {
   });
   gatewayApp.get('/hls/shared/vod/1080p.m3u8', async (_req, res) => {
     stats.gatewayCalls.child++;
-    await delay(8);
+    await delay(6);
     res.type('application/vnd.apple.mpegurl').send(
       [
         '#EXTM3U',
@@ -99,12 +105,12 @@ async function main(): Promise<void> {
   });
   gatewayApp.get('/hls/shared/vod/init.mp4', async (_req, res) => {
     stats.gatewayCalls.init++;
-    await delay(6);
+    await delay(5);
     res.type('video/mp4').send(initBytes);
   });
   gatewayApp.get('/hls/shared/vod/seg1.m4s', async (_req, res) => {
     stats.gatewayCalls.segment++;
-    await delay(10);
+    await delay(8);
     res.type('video/mp4').send(moofBytes);
   });
 
@@ -113,11 +119,11 @@ async function main(): Promise<void> {
   });
   const gatewayPort = (gatewayServer.address() as AddressInfo).port;
 
-  // Configure TurboStream env BEFORE dynamic import
   process.env.TURBOSTREAM_BENCHMARK_LOCAL = '1';
   process.env.TURBOSTREAM_LOCAL_BENCHMARK_GATEWAY = `http://127.0.0.1:${gatewayPort}`;
   process.env.TURBOSTREAM_MODE = 'on';
   process.env.TURBOSTREAM_EDGE_ENABLED = '1';
+  process.env.TURBOSTREAM_MAX_IN_FLIGHT = '64';
   process.env.TURBOSTREAM_TICKET_KEY = 'aa'.repeat(32);
   process.env.TURBOSTREAM_ROUTES_JSON = JSON.stringify([
     { sourceUrl: liveSource, gatewayPath: liveGatewayEntry, kind: 'live-hls', audience: 'public-authorized' },
@@ -129,28 +135,26 @@ async function main(): Promise<void> {
     '../server/routes/proxies/turboStreamProxy.ts'
   );
 
-  // 2. Combined App + Legacy Proxy simulation server
   const app = express();
   app.get('/api/hls-proxy', async (req, res) => {
     const url = String(req.query.url || '');
     if (await tryTurboStream(req, res, url, 'hls', false)) return;
-    // Simulated Node legacy proxy reaching external upstream per request
     stats.legacyOriginCalls.master++;
-    await delay(35);
+    await delay(30);
     res
       .type('application/vnd.apple.mpegurl')
       .send('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=3000000\n/legacy/child.m3u8\n');
   });
   app.get('/legacy/child.m3u8', async (_req, res) => {
     stats.legacyOriginCalls.child++;
-    await delay(35);
+    await delay(30);
     res
       .type('application/vnd.apple.mpegurl')
       .send('#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\n/legacy/seg.ts\n');
   });
   app.get('/legacy/seg.ts', async (_req, res) => {
     stats.legacyOriginCalls.segment++;
-    await delay(30);
+    await delay(25);
     res.type('video/mp2t').send(tsBytes);
   });
   app.get('/api/turbostream/media/:ticket', (req, res) => {
@@ -168,82 +172,144 @@ async function main(): Promise<void> {
     cacheHits: number;
     bytes: number;
     verified: boolean;
+    error: boolean;
+    lastSegmentUrl: string;
   }> {
     const t0 = performance.now();
     const qs = new URLSearchParams({ url: source, ...(bypass ? { turbo_bypass: '1' } : {}) });
     let nextUrl = `${baseUrl}/api/hls-proxy?${qs.toString()}`;
     let cacheHits = 0;
 
-    for (let step = 0; step < 5; step++) {
-      const res = await fetch(nextUrl);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const cacheHdr = res.headers.get('x-riffan-turbo-cache') || '';
-      if (cacheHdr === 'hit' || cacheHdr === 'coalesced') cacheHits++;
-      const ct = (res.headers.get('content-type') || '').toLowerCase();
-      if (ct.includes('mpegurl')) {
-        const text = await res.text();
-        const initMatch = /#EXT-X-MAP:URI="([^"]+)"/.exec(text);
-        if (initMatch) {
-          const initRes = await fetch(new URL(initMatch[1], baseUrl));
-          if (initRes.headers.get('x-riffan-turbo-cache') === 'hit') cacheHits++;
-          const initBuf = Buffer.from(await initRes.arrayBuffer());
-          if (initBuf.subarray(4, 8).toString('ascii') !== 'ftyp') {
-            throw new Error('Invalid init segment');
-          }
+    try {
+      for (let step = 0; step < 5; step++) {
+        const res = await fetch(nextUrl);
+        if (!res.ok) {
+          return {
+            totalMs: Math.round((performance.now() - t0) * 10) / 10,
+            cacheHits,
+            bytes: 0,
+            verified: false,
+            error: true,
+            lastSegmentUrl: nextUrl,
+          };
         }
-        const uri = text
-          .split(/\r?\n/)
-          .map((l) => l.trim())
-          .find((l) => l && !l.startsWith('#'));
-        if (!uri) throw new Error('Empty manifest');
-        nextUrl = new URL(uri, baseUrl).href;
-      } else {
-        const data = Buffer.from(await res.arrayBuffer());
-        const validTs = data.byteLength >= 188 && data[0] === 0x47;
-        const validBmff = data.byteLength >= 8 && ['ftyp', 'moof', 'styp'].includes(data.subarray(4, 8).toString('ascii'));
-        return {
-          totalMs: Math.round((performance.now() - t0) * 10) / 10,
-          cacheHits,
-          bytes: data.byteLength,
-          verified: validTs || validBmff,
-        };
+        const cacheHdr = res.headers.get('x-riffan-turbo-cache') || '';
+        if (cacheHdr === 'hit' || cacheHdr === 'coalesced') cacheHits++;
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('mpegurl')) {
+          const text = await res.text();
+          const initMatch = /#EXT-X-MAP:URI="([^"]+)"/.exec(text);
+          if (initMatch) {
+            const initRes = await fetch(new URL(initMatch[1], baseUrl));
+            if (initRes.headers.get('x-riffan-turbo-cache') === 'hit') cacheHits++;
+            const initBuf = Buffer.from(await initRes.arrayBuffer());
+            if (initBuf.subarray(4, 8).toString('ascii') !== 'ftyp') {
+              throw new Error('Invalid init segment');
+            }
+          }
+          const uri = text
+            .split(/\r?\n/)
+            .map((l) => l.trim())
+            .find((l) => l && !l.startsWith('#'));
+          if (!uri) throw new Error('Empty manifest');
+          nextUrl = new URL(uri, baseUrl).href;
+        } else {
+          const data = Buffer.from(await res.arrayBuffer());
+          const validTs = data.byteLength >= 188 && data[0] === 0x47;
+          const validBmff =
+            data.byteLength >= 8 && ['ftyp', 'moof', 'styp'].includes(data.subarray(4, 8).toString('ascii'));
+          return {
+            totalMs: Math.round((performance.now() - t0) * 10) / 10,
+            cacheHits,
+            bytes: data.byteLength,
+            verified: validTs || validBmff,
+            error: false,
+            lastSegmentUrl: nextUrl,
+          };
+        }
       }
+    } catch {
+      return {
+        totalMs: Math.round((performance.now() - t0) * 10) / 10,
+        cacheHits,
+        bytes: 0,
+        verified: false,
+        error: true,
+        lastSegmentUrl: nextUrl,
+      };
     }
     throw new Error('Exceeded playlist depth');
   }
 
   try {
+    const cpuStart = process.cpuUsage();
     const legacySamples: number[] = [];
     const turboLiveSamples: number[] = [];
     const turboVodSamples: number[] = [];
-    let turboCacheHitsTotal = 0;
+    let lastLiveSegmentUrl = '';
 
-    // 10 paired rounds: Node Legacy vs Turbo Live HLS
     for (let i = 0; i < 10; i++) {
       const leg = await runHlsTrial(liveSource, true);
       const tur = await runHlsTrial(liveSource, false);
-      if (!leg.verified || !tur.verified) throw new Error('Container verification failed');
+      if (leg.error || tur.error || !leg.verified || !tur.verified) {
+        throw new Error('Paired baseline integrity failure');
+      }
       legacySamples.push(leg.totalMs);
       turboLiveSamples.push(tur.totalMs);
-      turboCacheHitsTotal += tur.cacheHits;
+      lastLiveSegmentUrl = tur.lastSegmentUrl;
     }
 
-    // 6 rounds: Turbo ABR + fMP4 VOD HLS
     for (let i = 0; i < 6; i++) {
       const vod = await runHlsTrial(vodSource, false);
-      if (!vod.verified) throw new Error('VOD BMFF verification failed');
+      if (vod.error || !vod.verified) throw new Error('VOD BMFF verification failed');
       turboVodSamples.push(vod.totalMs);
-      turboCacheHitsTotal += vod.cacheHits;
     }
 
-    // 12 concurrent viewers hitting the same live channel simultaneously (stampede test)
-    const beforeBurstChildCalls = stats.gatewayCalls.child;
-    const burst = await Promise.all(
-      Array.from({ length: 12 }, () => runHlsTrial(liveSource, false))
-    );
-    const afterBurstChildCalls = stats.gatewayCalls.child;
+    // Concurrency waves: 1, 5, 10, 25, 50 simultaneous clients
+    const concurrencyWaves: Array<{
+      clients: number;
+      p50Ms: number;
+      p95Ms: number;
+      p99Ms: number;
+      errorRatePct: number;
+      integrityPct: number;
+      gatewayChildCallsDelta: number;
+    }> = [];
 
+    for (const clients of [1, 5, 10, 25, 50]) {
+      const childBefore = stats.gatewayCalls.child;
+      const wave = await Promise.all(
+        Array.from({ length: clients }, () => runHlsTrial(liveSource, false))
+      );
+      const childAfter = stats.gatewayCalls.child;
+      const times = wave.map((w) => w.totalMs);
+      const errors = wave.filter((w) => w.error).length;
+      const verified = wave.filter((w) => w.verified).length;
+      concurrencyWaves.push({
+        clients,
+        p50Ms: pct(times, 0.5),
+        p95Ms: pct(times, 0.95),
+        p99Ms: pct(times, 0.99),
+        errorRatePct: Math.round((errors / clients) * 1000) / 10,
+        integrityPct: Math.round((verified / clients) * 1000) / 10,
+        gatewayChildCallsDelta: childAfter - childBefore,
+      });
+    }
+
+    // Mid-stream 502 recovery latency test
+    injectMidstream502 = true;
+    const recStart = performance.now();
+    const brokenSeg = await fetch(lastLiveSegmentUrl);
+    const detectedRecoveryHeader = brokenSeg.headers.get('x-riffan-turbo-recovery') === 'fallback-required';
+    const legacyBypassUrl = withTurboBypassParam(`/api/hls-proxy?url=${encodeURIComponent(liveSource)}`);
+    const recoveredTrial = await runHlsTrial(liveSource, true);
+    const recoveryMs = Math.round((performance.now() - recStart) * 10) / 10;
+    injectMidstream502 = false;
+
+    const cpuDelta = process.cpuUsage(cpuStart);
+    const mem = process.memoryUsage();
     const snap = getTurboStreamSnapshot();
+
     const report = {
       scope: 'controlled-local-synthetic-fixture',
       legacyLiveHls: {
@@ -260,7 +326,8 @@ async function main(): Promise<void> {
         p50Ms: pct(turboLiveSamples, 0.5),
         p95Ms: pct(turboLiveSamples, 0.95),
         p99Ms: pct(turboLiveSamples, 0.99),
-        p50ImprovementPct: Math.round(((pct(legacySamples, 0.5) - pct(turboLiveSamples, 0.5)) / pct(legacySamples, 0.5)) * 1000) / 10,
+        p50ImprovementPct:
+          Math.round(((pct(legacySamples, 0.5) - pct(turboLiveSamples, 0.5)) / pct(legacySamples, 0.5)) * 1000) / 10,
       },
       turboAbrFmp4Vod: {
         trials: turboVodSamples.length,
@@ -268,17 +335,24 @@ async function main(): Promise<void> {
         warmP50Ms: pct(turboVodSamples.slice(1), 0.5),
         p95Ms: pct(turboVodSamples, 0.95),
       },
-      stampede12Viewers: {
-        viewers: burst.length,
-        allVerified: burst.every((b) => b.verified),
-        p50Ms: pct(burst.map((b) => b.totalMs), 0.5),
-        p95Ms: pct(burst.map((b) => b.totalMs), 0.95),
-        gatewayChildPlaylistFetchesDuringBurst: afterBurstChildCalls - beforeBurstChildCalls,
+      concurrencyStressWaves: concurrencyWaves,
+      midstreamRecovery: {
+        brokenHttpStatus: brokenSeg.status,
+        detectedRecoveryHeader,
+        bypassApplied: legacyBypassUrl.includes('turbo_bypass=1'),
+        recoveredSegmentValid: recoveredTrial.verified && !recoveredTrial.error,
+        recoveryTimeMs: recoveryMs,
+      },
+      resources: {
+        cpuUserMs: Math.round(cpuDelta.user / 1000),
+        cpuSystemMs: Math.round(cpuDelta.system / 1000),
+        rssMiB: Math.round((mem.rss / (1024 * 1024)) * 10) / 10,
+        heapUsedMiB: Math.round((mem.heapUsed / (1024 * 1024)) * 10) / 10,
       },
       cache: snap.cache,
       mediaDelivery: snap.performance.mediaDelivery,
       upstreamCalls: stats,
-      turboCacheHitsTotal,
+      activeLeakedTransfers: snap.active,
     };
 
     console.log(JSON.stringify(report, null, 2));

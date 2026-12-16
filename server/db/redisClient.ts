@@ -99,6 +99,39 @@ end
 return {count, pttl}
 `;
 
+const LUA_TURBO_BREAKER_TRIP = `
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local decayMs = tonumber(ARGV[2])
+local baseMs = tonumber(ARGV[3])
+local maxMs = tonumber(ARGV[4])
+local raw = redis.call("GET", key)
+local count = 0
+local untilTs = 0
+local lastFailure = 0
+if raw then
+  local ok, decoded = pcall(cjson.decode, raw)
+  if ok and type(decoded) == "table" then
+    count = tonumber(decoded["count"]) or 0
+    untilTs = tonumber(decoded["until"]) or 0
+    lastFailure = tonumber(decoded["lastFailure"]) or 0
+  end
+end
+if lastFailure > 0 and (now - lastFailure) >= decayMs then
+  count = 0
+  untilTs = 0
+  lastFailure = 0
+end
+if untilTs > now then
+  return raw
+end
+count = math.min(5, count + 1)
+local delay = math.min(maxMs, baseMs * (2 ^ (count - 1)))
+local nextObj = cjson.encode({ count = count, ["until"] = now + delay, lastFailure = now })
+redis.call("SET", key, nextObj, "PX", decayMs)
+return nextObj
+`;
+
 const REDIS_CLOSE_TIMEOUT_MS = 2_000;
 
 let sharedClient: Redis | null = null;
@@ -1150,6 +1183,49 @@ export async function redisIncrWindow(
   }
   existing.count += 1;
   return { count: existing.count, ttlMs: Math.max(1, existing.expiresAt - now), backend: 'memory' };
+}
+
+export async function redisAtomicTurboBreakerTrip<T>(
+  exactKey: string,
+  params: { now: number; decayMs: number; baseMs: number; maxMs: number; timeoutMs?: number }
+): Promise<T | null> {
+  const cleanKey = String(exactKey || '').trim();
+  if (!cleanKey) return null;
+  const client = getRedisClient();
+  if (!client) return null;
+
+  const timeoutMs = Math.max(25, Math.min(500, params.timeoutMs ?? 120));
+  const t0 = Date.now();
+  totalCommands += 1;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const raw = await Promise.race([
+      client.eval(
+        LUA_TURBO_BREAKER_TRIP,
+        1,
+        cleanKey,
+        String(params.now),
+        String(params.decayMs),
+        String(params.baseMs),
+        String(params.maxMs)
+      ),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+    if (typeof raw !== 'string') return null;
+    lastLatencyMs = Date.now() - t0;
+    lastError = null;
+    return JSON.parse(raw) as T;
+  } catch (err) {
+    failedCommands += 1;
+    fallbackHits += 1;
+    lastError = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 export function getRedisHealthSnapshot(): RedisHealthSnapshot {

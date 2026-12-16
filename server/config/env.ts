@@ -191,7 +191,7 @@ export const ENV: AppEnvironmentConfig = {
   jwtSecret: String(process.env.JWT_SECRET || '').trim(),
   adminEmail: String(process.env.ADMIN_EMAIL || '').trim().toLowerCase(),
   adminPassword: String(process.env.ADMIN_PASSWORD || '').trim(),
-  tmdbApiKey: process.env.TMDB_API_KEY || '90b2cae8d7161e8ba0f3836240d7d352',
+  tmdbApiKey: (process.env.TMDB_API_KEY || '').trim(),
   publicBaseUrl: resolvedPublicBaseUrl,
   publicDomain: resolvedPublicDomain,
   appUrl: resolvedPublicBaseUrl || resolvedLegacyAppUrl,

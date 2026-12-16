@@ -169,3 +169,18 @@ npx tsx scripts/turbo-benchmark-local.ts
    ```
    Then set `TURBOSTREAM_MODE=off` and `TURBOSTREAM_EDGE_ENABLED=0` in Dokploy if full legacy mode is required.
 
+## 7. Plan Turbo Fase Final — Hardening, Recovery & Security Audit
+
+### Production Stability Guarantees Added
+- **Strict HTTP Range & Truncation Verification** (`server/services/turboSegmentValidator.ts`, `server/routes/proxies/turboStreamProxy.ts`): validates single closed (`A-B`), open (`A-`), and suffix (`-N`) ranges; verifies exact `Content-Range` and `Content-Length` matches on `206`, propagates `416 Range Not Satisfiable` cleanly without tripping the breaker, detects truncated transfers whenever streamed bytes fall short of `Content-Length`, and distinguishes `X-Riffan-Turbo-Integrity: verified-container` (container header checked from byte 0) from `unverified-partial-range` (mid-file range slice). Preserves commit `e5ec7aea` so truncated fMP4 init segments are never cached.
+- **Controlled Mid-Stream Player Recovery** (`src/components/player/turboPlaybackRecovery.ts`, `src/components/player/useHlsPlaybackEngine.ts`, `public/tv/tv-player-core.js`): detects Turbo Edge `502`/`503`/`504`/`404`/`410` or `X-Riffan-Turbo-Recovery: fallback-required` mid-playback and performs a single-shot controlled session restart onto the original Node proxy (`turbo_bypass=1`), preserving VOD playback minute and audio track or reconnecting to the live edge, with loop prevention, timer/request cleanup, and clean hardware decoder release on Samsung Tizen and LG webOS (strict ES5). Never splices incompatible HLS timelines.
+- **Atomic Redis Circuit Breaker & Bounded Cache** (`server/db/redisClient.ts`, `server/services/turboRecoveryPolicy.ts`, `server/services/turboCacheEngine.ts`): uses a server-side Lua script (`redisAtomicTurboBreakerTrip`) with strict `120ms` timeouts so Node and Edge avoid race conditions, queries Redis only at initial entry (never per media segment), fails open on Redis outages, aligns cached playlist TTLs to sealed ticket expiry, and aborts orphan upstream loads immediately when all waiting clients disconnect.
+- **Safe VPS Automation** (`deploy/turbostream/edge.py`): detects duplicate `riffan-turbo-edge` / `riffan-turbostream` containers, verifies Tuliprox gateway reachability from Edge, reports image/map version drift (`needs_refresh`), and never deletes Docker volumes during refresh or rollback.
+
+### Mandatory Credential Rotation Checklist (Operator Action Required)
+All active hardcoded secrets have been removed from source files (`server/config/env.ts`, `server/data/internationalMenaChannels.ts`, `server/data/internationalDocAndUsChannels.ts`). Because historical git commits and prior deployments contained exposed values, rotate the following credentials in Dokploy/provider panels (never commit or paste values into chat):
+1. `TMDB_API_KEY` (previously had a hardcoded fallback in `server/config/env.ts`; set exclusively via server env).
+2. Optional international Xtream provider credentials (`INTERNATIONAL_XTREAM_BASE_URL`, `INTERNATIONAL_XTREAM_USER`, `INTERNATIONAL_XTREAM_PASS` — previously embedded in international channel definitions).
+3. Any previously shared `JWT_SECRET`, `ADMIN_PASSWORD`, `ADMIN_PASSCODE`, `ADMIN_SESSION_SECRET`, PostgreSQL password, Redis password, and Google/Spotify OAuth client secrets.
+
+

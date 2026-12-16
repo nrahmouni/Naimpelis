@@ -128,28 +128,28 @@ describe('Plan Turbo — Segment Integrity Validator', () => {
         expectedKind: 'live-hls',
         contentType: 'video/mp2t',
       })
-    ).toEqual({ valid: true, container: 'mpeg-ts' });
+    ).toEqual({ valid: true, container: 'mpeg-ts', integrityLevel: 'verified-container' });
 
     expect(
       inspectMediaContainerHeader(makeBmffBox('ftyp', 24), {
         expectedKind: 'vod-mp4',
         contentType: 'video/mp4',
       })
-    ).toEqual({ valid: true, container: 'mp4-bmff' });
+    ).toEqual({ valid: true, container: 'mp4-bmff', integrityLevel: 'verified-container' });
 
     expect(
       inspectMediaContainerHeader(makeBmffBox('moof', 64), {
         expectedKind: 'vod-hls',
         contentType: 'video/iso.segment',
       })
-    ).toEqual({ valid: true, container: 'mp4-bmff' });
+    ).toEqual({ valid: true, container: 'mp4-bmff', integrityLevel: 'verified-container' });
 
     expect(
       inspectMediaContainerHeader(Buffer.from('WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nHola\n'), {
         expectedKind: 'vod-hls',
         contentType: 'text/vtt',
       })
-    ).toEqual({ valid: true, container: 'webvtt' });
+    ).toEqual({ valid: true, container: 'webvtt', integrityLevel: 'verified-container' });
 
     const htmlDisguised = inspectMediaContainerHeader(
       Buffer.from('<!DOCTYPE html><html><body>502 Bad Gateway</body></html>'),

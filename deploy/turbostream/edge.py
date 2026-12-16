@@ -11,6 +11,7 @@ import time
 
 APP="riffan-riffan-8hyrnl"
 EDGE="riffan-turbo-edge"
+GATEWAY="riffan-turbostream"
 HOST="riffantv.duckdns.org"
 ROUTER=Path("/etc/dokploy/traefik/dynamic/riffan-turbo-edge.yml")
 PRIVATE=Path("/root/.riffan-turbo-edge/turbostream-private.json")
@@ -43,7 +44,23 @@ def status():
     # Read-only checks; never display gateway paths, keys or environment values.
     ids=docker("ps","-q","--filter","label=com.docker.swarm.service.name="+APP).decode().split()
     edge_ids=docker("ps","-q","--filter","name=^/"+EDGE+"$").decode().split()
-    result={"app_tasks":len(ids),"edge_running":len(edge_ids)==1,"public_router_present":ROUTER.is_file()}
+    edge_all_ids=docker("ps","-aq","--filter","name="+EDGE).decode().split()
+    gw_ids=docker("ps","-q","--filter","name=^/"+GATEWAY+"$").decode().split()
+    gw_all_ids=docker("ps","-aq","--filter","name="+GATEWAY).decode().split()
+    result={
+        "app_tasks":len(ids),
+        "edge_running":len(edge_ids)==1,
+        "edge_containers_total":len(edge_all_ids),
+        "gateway_running":len(gw_ids)==1,
+        "gateway_containers_total":len(gw_all_ids),
+        "duplicate_containers_detected":len(edge_all_ids)>1 or len(gw_all_ids)>1 or len(ids)>1,
+        "public_router_present":ROUTER.is_file(),
+    }
+    if len(gw_ids)==1:
+        try:
+            result["gateway_health"]=docker("inspect","--format","{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}",gw_ids[0]).decode().strip()
+        except RuntimeError:
+            result["gateway_health"]="unknown"
     if len(ids)==1:
         image=docker("inspect","--format","{{.Image}}",ids[0]).decode().strip()
         result["app_mode_enabled"]=docker("exec",ids[0],"sh","-c",'printf "%s" "${TURBOSTREAM_MODE:-off}"').decode()=="on"
@@ -60,6 +77,8 @@ def status():
             result["private_map_check_failed"]=True
         if len(edge_ids)==1:
             result["same_image"]=docker("inspect","--format","{{.Image}}",EDGE).decode().strip()==image
+            result["version_drift"]=not result.get("same_image",False) or not result.get("edge_map_matches_app",False)
+            result["needs_refresh"]=bool(result["version_drift"])
     if len(edge_ids)==1:
         try:
             raw_health=docker("exec",EDGE,"node","-e","fetch('http://127.0.0.1:3002/health',{signal:AbortSignal.timeout(2000)}).then(async r=>process.stdout.write(JSON.stringify({status:r.status,body:await r.json().catch(()=>null)}))).catch(()=>process.exit(1))")
@@ -67,11 +86,28 @@ def status():
             result["edge_health_http"]=int(parsed_health["status"])
             body=parsed_health.get("body")
             if isinstance(body,dict):
-                for key in ("redisBreakerSyncReady","coolingRoutes","cacheHitRatioPct","verifiedMediaSegments","verifiedMediaBytes","active"):
+                for key in (
+                    "redisBreakerSyncReady",
+                    "coolingRoutes",
+                    "cacheHitRatioPct",
+                    "verifiedMediaSegments",
+                    "verifiedMediaBytes",
+                    "partialRangeSegments",
+                    "truncatedTransfersDetected",
+                    "rangeMismatchesBlocked",
+                    "skippedRedundantProbes",
+                    "abortedOrphanLoads",
+                    "active",
+                ):
                     if key in body:
                         result["edge_"+key]=body[key]
         except (RuntimeError,ValueError,KeyError,TypeError):
             result["edge_health_http"]=None
+        try:
+            docker("exec",EDGE,"node","-e","const net=require('node:net');const s=net.connect({host:'riffan-turbostream',port:8901,timeout:1500},()=>{s.destroy();process.exit(0);});s.on('error',()=>process.exit(1));s.on('timeout',()=>{s.destroy();process.exit(1);});")
+            result["edge_gateway_reachable"]=True
+        except RuntimeError:
+            result["edge_gateway_reachable"]=False
     print(json.dumps(result,indent=2))
     print("Read-only status. Health is not proof of media playback.")
 
@@ -101,6 +137,12 @@ def existing_https_router():
 def preflight():
     if not ROUTER.parent.is_dir():raise RuntimeError("Dokploy dynamic directory not found")
     entrypoints,tls,priority=existing_https_router()
+    gw_ids=docker("ps","-q","--filter","name=^/"+GATEWAY+"$").decode().split()
+    if len(gw_ids)!=1:raise RuntimeError("Expected exactly one running Tuliprox gateway container ("+GATEWAY+")")
+    gw_all=docker("ps","-aq","--filter","name="+GATEWAY).decode().split()
+    if len(gw_all)>1:raise RuntimeError("Duplicate Tuliprox gateway containers detected; resolve duplicates before refreshing edge")
+    edge_all=docker("ps","-aq","--filter","name="+EDGE).decode().split()
+    if len(edge_all)>1:raise RuntimeError("Duplicate Turbo Edge containers detected; clean up duplicates first")
     ids=docker("ps","-q","--filter","label=com.docker.swarm.service.name="+APP).decode().split()
     if len(ids)!=1:raise RuntimeError("Expected exactly one running Riffan task")
     app=ids[0]

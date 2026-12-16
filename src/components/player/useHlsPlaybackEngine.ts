@@ -33,6 +33,12 @@ import { HlsSegmentDvrBuffer } from '../../utils/hlsSegmentDvrBuffer';
 import { saveTvGoodTrackIndex } from '../../utils/tvTrackPreferences';
 import { formatSportsAudioTrackName } from './trackLabelUtils';
 import { reportClientTelemetryEvent } from '../../utils/clientTelemetry';
+import {
+  computeTurboRecoveryStartSec,
+  extractTurboErrorDetails,
+  shouldTriggerTurboMidstreamFallback,
+  withTurboBypassParam,
+} from './turboPlaybackRecovery';
 
 interface UseHlsPlaybackEngineOptions {
   lang: AppLanguage;
@@ -199,6 +205,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         : rawValidatedUrl;
     let activeSourceUrl = playbackUrl;
     let didFallbackExternalToProxy = false;
+    let didTurboMidstreamBypass = false;
+    let pendingRestoredAudioTrack: number | null = null;
     const effectAbortCtrl = new AbortController();
     let cancelled = false;
     let videoWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
@@ -780,6 +788,18 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           default: Boolean(tr.default),
         }));
         setHlsAudioTracks(initialAudio);
+        if (
+          pendingRestoredAudioTrack !== null &&
+          pendingRestoredAudioTrack >= 0 &&
+          pendingRestoredAudioTrack < (hls.audioTracks?.length || 0)
+        ) {
+          try {
+            hls.audioTrack = pendingRestoredAudioTrack;
+          } catch {
+            // ignore track restore errors
+          }
+          pendingRestoredAudioTrack = null;
+        }
         setSelectedHlsAudioTrack(typeof hls.audioTrack === 'number' ? hls.audioTrack : 0);
 
         startPlaybackSafely();
@@ -1059,6 +1079,60 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         const errResponseCode = (data as { response?: { code?: number } }).response?.code;
         const errFrag = (data as { frag?: { level?: number; sn?: number | string } }).frag;
         const errMsg = (data as { err?: { message?: string } }).err?.message || '';
+        const turboErr = extractTurboErrorDetails(data);
+        if (
+          shouldTriggerTurboMidstreamFallback({
+            errorUrl: turboErr.errorUrl,
+            responseCode: turboErr.responseCode || errResponseCode || 0,
+            recoveryHeader: turboErr.recoveryHeader,
+            fatal: Boolean(data.fatal),
+            errorType: String(data.type || ''),
+            errorDetail: String(data.details || ''),
+            alreadyBypassed: didTurboMidstreamBypass,
+            activeSourceUrl,
+          })
+        ) {
+          didTurboMidstreamBypass = true;
+          if (networkRetryTimer) {
+            clearTimeout(networkRetryTimer);
+            networkRetryTimer = null;
+          }
+          clearPreManifestTimer();
+          networkRecoveries = 0;
+          singleSourceRetries = 0;
+          liveNetworkStallBurst = 0;
+          const resumeSec = computeTurboRecoveryStartSec(
+            Boolean(latestVideoStateRef.current.isLive),
+            video.currentTime || 0,
+            lastKnownVodTimeSec
+          );
+          if (!latestVideoStateRef.current.isLive && resumeSec > 1) {
+            lastKnownVodTimeSec = resumeSec;
+            pendingResumeSec = resumeSec;
+            didShowInitialResumeToast = true;
+          }
+          if (typeof hls.audioTrack === 'number' && hls.audioTrack >= 0) {
+            pendingRestoredAudioTrack = hls.audioTrack;
+          }
+          activeSourceUrl = withTurboBypassParam(activeSourceUrl);
+          setStreamRefreshPhase('reconnecting');
+          setIsBuffering(true);
+          reportClientTelemetryEvent({
+            component: 'stream',
+            severity: 'warn',
+            source: 'hls:turbo_midstream_fallback',
+            message: `${videoState.title || 'Player'}: fallback controlado Turbo Edge -> motor original (HTTP ${turboErr.responseCode || errResponseCode || 0})`,
+          });
+          try {
+            // Controlled session restart on legacy engine; never splice segments from incompatible HLS timelines
+            hls.stopLoad();
+            hls.loadSource(activeSourceUrl);
+            hls.startLoad(latestVideoStateRef.current.isLive ? -1 : resumeSec);
+            return;
+          } catch {
+            // fall through to standard recovery if restart fails
+          }
+        }
         const causal = classifyHttpOrMediaFailure({
           httpStatus: errResponseCode,
           mediaErrorMessage: errMsg,

@@ -1,13 +1,19 @@
 /**
- * Bounded L1 LRU cache and in-flight request coalescing engine for TurboStream.
+ * Bounded L1 LRU cache and stampede-safe single-flight coalescing engine for TurboStream.
  * - Strictly enforces hard byte and entry caps (zero unbounded RAM growth).
  * - Differentiates live (short adaptive TTL) vs VOD (longer TTL) manifests & init segments.
- * - Coalesces concurrent equivalent requests ONLY for shareable public-authorized routes
- *   to prevent cache stampedes against Tuliprox.
- * - Never caches corrupt, HTML, partial, encrypted, or error payloads.
+ * - Aligns entry TTL with sealed ticket expiration so cached playlists never outlive their tickets.
+ * - Cancels in-flight upstream leader fetches automatically when ALL consumers abort.
+ * - Retains optional non-secret metadata (e.g. initMapPath, firstSegmentPath) alongside cached entries.
  */
 
 export type TurboCacheResourceType = 'master' | 'live-playlist' | 'vod-playlist' | 'init-segment';
+
+export interface TurboCacheMetadata {
+  initMapPath?: string | null;
+  firstSegmentPath?: string | null;
+  isVod?: boolean;
+}
 
 export interface TurboCacheEntry {
   key: string;
@@ -17,6 +23,7 @@ export interface TurboCacheEntry {
   byteLength: number;
   createdAt: number;
   expiresAt: number;
+  meta?: TurboCacheMetadata;
 }
 
 export interface TurboCacheStats {
@@ -27,6 +34,7 @@ export interface TurboCacheStats {
   hits: number;
   misses: number;
   coalescedWaiters: number;
+  abortedOrphanLoads: number;
   evictions: number;
   rejections: number;
   hitRatioPct: number;
@@ -42,13 +50,20 @@ export interface TurboCacheConfig {
   initSegmentTtlMs?: number;
 }
 
+interface InFlightLoad {
+  promise: Promise<TurboCacheEntry>;
+  controller: AbortController;
+  waiters: number;
+}
+
 const DEFAULT_MAX_ENTRIES = 256;
 const DEFAULT_MAX_BYTES = 16 * 1024 * 1024; // 16 MiB strict ceiling
-const DEFAULT_MAX_SINGLE_ENTRY_BYTES = 512 * 1024; // 512 KiB max per cached item (manifests + init segments)
+const DEFAULT_MAX_SINGLE_ENTRY_BYTES = 512 * 1024; // 512 KiB max per cached item
 const DEFAULT_LIVE_MASTER_TTL_MS = 1800;
 const DEFAULT_LIVE_PLAYLIST_TTL_MS = 950;
 const DEFAULT_VOD_PLAYLIST_TTL_MS = 30_000;
 const DEFAULT_INIT_SEGMENT_TTL_MS = 60_000;
+const TICKET_SAFETY_MARGIN_MS = 60_000;
 
 export class TurboCacheEngine {
   private readonly maxEntries: number;
@@ -56,11 +71,12 @@ export class TurboCacheEngine {
   private readonly maxSingleEntryBytes: number;
   private readonly ttlByType: Record<TurboCacheResourceType, number>;
   private readonly entries = new Map<string, TurboCacheEntry>();
-  private readonly inFlight = new Map<string, Promise<TurboCacheEntry>>();
+  private readonly inFlight = new Map<string, InFlightLoad>();
   private bytesUsed = 0;
   private hits = 0;
   private misses = 0;
   private coalescedWaiters = 0;
+  private abortedOrphanLoads = 0;
   private evictions = 0;
   private rejections = 0;
 
@@ -80,10 +96,16 @@ export class TurboCacheEngine {
   }
 
   /**
-   * Compute adaptive TTL from HLS playlist semantics (target duration, ENDLIST/VOD).
-   * Returns 0 if the manifest must never be cached.
+   * Compute adaptive TTL from HLS playlist semantics (target duration, ENDLIST/VOD)
+   * clamped by sealed ticket expiration so cached playlists never serve expired tickets.
    */
-  computePlaylistTtlMs(manifestText: string, isMaster: boolean, isVodRoute: boolean): number {
+  computePlaylistTtlMs(
+    manifestText: string,
+    isMaster: boolean,
+    isVodRoute: boolean,
+    ticketExpiresAt?: number,
+    now = Date.now()
+  ): number {
     const trimmed = manifestText.trimStart();
     if (!trimmed.startsWith('#EXTM3U')) return 0;
     if (Buffer.byteLength(manifestText, 'utf8') > this.maxSingleEntryBytes) return 0;
@@ -91,28 +113,37 @@ export class TurboCacheEngine {
       if (!/^#EXT-X-KEY:[^\r\n]*METHOD=NONE\b/mi.test(manifestText)) return 0;
     }
 
+    let ttlMs: number;
     if (isMaster) {
-      return isVodRoute ? this.ttlByType['vod-playlist'] : this.ttlByType.master;
-    }
-
-    const isVodPlaylist =
-      isVodRoute ||
-      /^#EXT-X-ENDLIST\s*$/m.test(manifestText) ||
-      /^#EXT-X-PLAYLIST-TYPE:\s*VOD\s*$/mi.test(manifestText);
-    if (isVodPlaylist) {
-      return this.ttlByType['vod-playlist'];
-    }
-
-    // Adaptive live TTL: bounded between 500ms and 1400ms (~25% of target duration)
-    // so live-edge freshness is preserved while absorbing viewer bursts.
-    const tdMatch = /^#EXT-X-TARGETDURATION:\s*(\d+(?:\.\d+)?)/m.exec(manifestText);
-    if (tdMatch) {
-      const tdMs = Number(tdMatch[1]) * 1000;
-      if (Number.isFinite(tdMs) && tdMs > 0) {
-        return Math.max(500, Math.min(1400, Math.round(tdMs * 0.25)));
+      ttlMs = isVodRoute ? this.ttlByType['vod-playlist'] : this.ttlByType.master;
+    } else {
+      const isVodPlaylist =
+        isVodRoute ||
+        /^#EXT-X-ENDLIST\s*$/m.test(manifestText) ||
+        /^#EXT-X-PLAYLIST-TYPE:\s*VOD\s*$/mi.test(manifestText);
+      if (isVodPlaylist) {
+        ttlMs = this.ttlByType['vod-playlist'];
+      } else {
+        const tdMatch = /^#EXT-X-TARGETDURATION:\s*(\d+(?:\.\d+)?)/m.exec(manifestText);
+        if (tdMatch) {
+          const tdMs = Number(tdMatch[1]) * 1000;
+          ttlMs =
+            Number.isFinite(tdMs) && tdMs > 0
+              ? Math.max(500, Math.min(1400, Math.round(tdMs * 0.25)))
+              : this.ttlByType['live-playlist'];
+        } else {
+          ttlMs = this.ttlByType['live-playlist'];
+        }
       }
     }
-    return this.ttlByType['live-playlist'];
+
+    if (typeof ticketExpiresAt === 'number' && Number.isFinite(ticketExpiresAt)) {
+      const maxRemaining = ticketExpiresAt - now - TICKET_SAFETY_MARGIN_MS;
+      if (maxRemaining <= 0) return 0;
+      ttlMs = Math.min(ttlMs, maxRemaining);
+    }
+
+    return ttlMs;
   }
 
   get(key: string, now = Date.now()): TurboCacheEntry | null {
@@ -126,16 +157,12 @@ export class TurboCacheEngine {
       this.misses++;
       return null;
     }
-    // Refresh LRU order
     this.entries.delete(key);
     this.entries.set(key, entry);
     this.hits++;
     return entry;
   }
 
-  /**
-   * Peek without incrementing hit/miss counters (used for startup prewarm checks).
-   */
   peek(key: string, now = Date.now()): TurboCacheEntry | null {
     const entry = this.entries.get(key);
     if (!entry) return null;
@@ -154,6 +181,7 @@ export class TurboCacheEngine {
       body: Buffer;
       ttlMs?: number;
       now?: number;
+      meta?: TurboCacheMetadata;
     }
   ): boolean {
     const now = params.now ?? Date.now();
@@ -198,6 +226,7 @@ export class TurboCacheEngine {
       byteLength,
       createdAt: now,
       expiresAt: now + ttlMs,
+      meta: params.meta,
     };
     this.entries.set(key, entry);
     this.bytesUsed += byteLength;
@@ -207,18 +236,19 @@ export class TurboCacheEngine {
   /**
    * Stampede-safe single-flight loader:
    * - Checks L1 cache first.
-   * - If another identical shareable request is already in flight, awaits it (without
-   *   double-fetching upstream).
-   * - Waiter cancellations do not abort the shared leader fetch unless no waiters remain,
-   *   and failed fetches are never cached.
+   * - Coalesces concurrent equivalent requests into one upstream leader load.
+   * - If ALL consumers abort while the load is in flight, aborts the leader AbortController
+   *   immediately so no zombie upstream transfer consumes bandwidth/sockets.
+   * - If other consumers remain active, keeps the leader running for them.
    */
   async getOrLoad(
     key: string,
-    loader: () => Promise<{
+    loader: (leaderSignal: AbortSignal) => Promise<{
       resourceType: TurboCacheResourceType;
       contentType: string;
       body: Buffer;
       ttlMs?: number;
+      meta?: TurboCacheMetadata;
     }>,
     options: { now?: number; signal?: AbortSignal } = {}
   ): Promise<{ entry: TurboCacheEntry; cacheState: 'hit' | 'coalesced' | 'miss' }> {
@@ -227,15 +257,23 @@ export class TurboCacheEngine {
       return { entry: cached, cacheState: 'hit' };
     }
 
-    const existingPromise = this.inFlight.get(key);
-    if (existingPromise) {
+    if (options.signal?.aborted) {
+      throw new Error('Closed');
+    }
+
+    const existing = this.inFlight.get(key);
+    if (existing) {
       this.coalescedWaiters++;
-      const entry = await this.awaitWithAbort(existingPromise, options.signal);
+      existing.waiters++;
+      const entry = await this.awaitWaiter(existing, options.signal);
       return { entry, cacheState: 'coalesced' };
     }
 
+    const leaderCtrl = new AbortController();
+    let recordRef: InFlightLoad | null = null;
+
     const loadPromise = (async (): Promise<TurboCacheEntry> => {
-      const loaded = await loader();
+      const loaded = await loader(leaderCtrl.signal);
       const now = Date.now();
       const ttlMs = loaded.ttlMs ?? this.ttlByType[loaded.resourceType];
       const entry: TurboCacheEntry = {
@@ -246,17 +284,29 @@ export class TurboCacheEngine {
         byteLength: loaded.body.byteLength,
         createdAt: now,
         expiresAt: now + Math.max(0, ttlMs),
+        meta: loaded.meta,
       };
-      if (ttlMs > 0) {
+      if (ttlMs > 0 && !leaderCtrl.signal.aborted) {
         this.set(key, { ...loaded, ttlMs, now });
       }
       return entry;
     })().finally(() => {
-      this.inFlight.delete(key);
+      if (recordRef && this.inFlight.get(key) === recordRef) {
+        this.inFlight.delete(key);
+      }
     });
 
-    this.inFlight.set(key, loadPromise);
-    const entry = await this.awaitWithAbort(loadPromise, options.signal);
+    // Attach silent catch handler so orphan leader aborts never cause unhandled rejections
+    loadPromise.catch(() => undefined);
+    const record: InFlightLoad = {
+      promise: loadPromise,
+      controller: leaderCtrl,
+      waiters: 1,
+    };
+    recordRef = record;
+    this.inFlight.set(key, record);
+
+    const entry = await this.awaitWaiter(record, options.signal);
     return { entry, cacheState: 'miss' };
   }
 
@@ -273,6 +323,9 @@ export class TurboCacheEngine {
 
   clear(): void {
     this.entries.clear();
+    for (const load of this.inFlight.values()) {
+      load.controller.abort();
+    }
     this.inFlight.clear();
     this.bytesUsed = 0;
   }
@@ -288,6 +341,7 @@ export class TurboCacheEngine {
       hits: this.hits,
       misses: this.misses,
       coalescedWaiters: this.coalescedWaiters,
+      abortedOrphanLoads: this.abortedOrphanLoads,
       evictions: this.evictions,
       rejections: this.rejections,
       hitRatioPct: totalLookups > 0 ? Math.round((this.hits / totalLookups) * 1000) / 10 : 0,
@@ -308,19 +362,45 @@ export class TurboCacheEngine {
     }
   }
 
-  private awaitWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
-    if (!signal) return promise;
-    if (signal.aborted) return Promise.reject(new Error('Closed'));
-    return new Promise<T>((resolve, reject) => {
-      const onAbort = () => reject(new Error('Closed'));
+  private awaitWaiter(record: InFlightLoad, signal?: AbortSignal): Promise<TurboCacheEntry> {
+    if (!signal) {
+      return record.promise.finally(() => {
+        record.waiters = Math.max(0, record.waiters - 1);
+      });
+    }
+    if (signal.aborted) {
+      record.waiters = Math.max(0, record.waiters - 1);
+      if (record.waiters === 0) {
+        this.abortedOrphanLoads++;
+        record.controller.abort();
+      }
+      return Promise.reject(new Error('Closed'));
+    }
+
+    return new Promise<TurboCacheEntry>((resolve, reject) => {
+      let settled = false;
+      const releaseWaiter = (abortedByCaller: boolean) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        record.waiters = Math.max(0, record.waiters - 1);
+        if (abortedByCaller && record.waiters === 0) {
+          this.abortedOrphanLoads++;
+          record.controller.abort();
+        }
+      };
+      const onAbort = () => {
+        releaseWaiter(true);
+        reject(new Error('Closed'));
+      };
       signal.addEventListener('abort', onAbort, { once: true });
-      promise.then(
+      record.promise.then(
         (value) => {
-          signal.removeEventListener('abort', onAbort);
+          releaseWaiter(false);
           resolve(value);
         },
         (err) => {
-          signal.removeEventListener('abort', onAbort);
+          releaseWaiter(false);
           reject(err);
         }
       );

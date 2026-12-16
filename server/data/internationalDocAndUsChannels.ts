@@ -1,6 +1,10 @@
 import type { InternationalTdtChannelDef } from './internationalChannelTypes.ts';
+import {
+  buildOptionalInternationalXtreamUrl,
+  filterConfiguredInternationalChannels,
+} from './optionalXtreamChannelUrl.ts';
 
-export const INTERNATIONAL_DOC_AND_US_CHANNELS: InternationalTdtChannelDef[] = [
+const RAW_INTERNATIONAL_DOC_AND_US_CHANNELS: InternationalTdtChannelDef[] = [
   // =========================================================================
   // DOCUMENTALES Y CIENCIA (NATIONAL GEOGRAPHIC · DISCOVERY · HISTORY)
   // =========================================================================
@@ -20,7 +24,7 @@ export const INTERNATIONAL_DOC_AND_US_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'Señal National Geographic FHD',
         lang: 'EN',
         quality: '1080p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/595705.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('595705'),
         resolverType: 'tdt_hls',
       },
     ],
@@ -70,7 +74,7 @@ export const INTERNATIONAL_DOC_AND_US_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'Señal Nat Geo Wild FHD',
         lang: 'EN',
         quality: '1080p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/595706.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('595706'),
         resolverType: 'tdt_hls',
       },
     ],
@@ -91,7 +95,7 @@ export const INTERNATIONAL_DOC_AND_US_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'Señal Nat Geo Abu Dhabi HD',
         lang: 'AR',
         quality: '1080p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/595709.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('595709'),
         resolverType: 'tdt_hls',
       },
     ],
@@ -484,3 +488,6 @@ export const INTERNATIONAL_DOC_AND_US_CHANNELS: InternationalTdtChannelDef[] = [
     ],
   },
 ];
+
+export const INTERNATIONAL_DOC_AND_US_CHANNELS: InternationalTdtChannelDef[] =
+  filterConfiguredInternationalChannels(RAW_INTERNATIONAL_DOC_AND_US_CHANNELS);

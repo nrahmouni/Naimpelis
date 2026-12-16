@@ -78,13 +78,65 @@ function loadYouTubeVideo(videoId, startSec, shouldPlay) {
 
 var tvNativeHlsAttemptActive = false;
 var tvNativeHlsTimer = null;
+var tvHlsRetryTimer = null;
 var tvFailoverTimer = null;
 var tvPairedBackupXhr = null;
+var tvTurboBypassedUrls = {};
+
+function tvHasTurboBypass(url) {
+  return /[?&]turbo_bypass=1(?:&|#|$)/i.test(String(url || ''));
+}
+
+function tvAppendTurboBypass(url) {
+  var raw = String(url || '').trim();
+  if (!raw || tvHasTurboBypass(raw)) return raw;
+  var hashIdx = raw.indexOf('#');
+  var base = hashIdx >= 0 ? raw.slice(0, hashIdx) : raw;
+  var hash = hashIdx >= 0 ? raw.slice(hashIdx) : '';
+  return base + (base.indexOf('?') === -1 ? '?' : '&') + 'turbo_bypass=1' + hash;
+}
+
+function tvIsTurboEdgeFailure(data) {
+  if (!data) return false;
+  var urlCandidates = [
+    data.response && data.response.url,
+    data.networkDetails && data.networkDetails.responseURL,
+    data.context && data.context.url,
+    data.frag && data.frag.url
+  ];
+  var isTurboUrl = false;
+  for (var i = 0; i < urlCandidates.length; i++) {
+    if (typeof urlCandidates[i] === 'string' && urlCandidates[i].indexOf('/api/turbostream/media/') !== -1) {
+      isTurboUrl = true;
+      break;
+    }
+  }
+  var recoveryHdr = '';
+  if (data.networkDetails && typeof data.networkDetails.getResponseHeader === 'function') {
+    try {
+      recoveryHdr = String(data.networkDetails.getResponseHeader('X-Riffan-Turbo-Recovery') || '').toLowerCase();
+    } catch (eHdr) {}
+  }
+  if (recoveryHdr === 'fallback-required') return true;
+  if (!isTurboUrl) return false;
+  var status = (data.response && typeof data.response.code === 'number') ? data.response.code : 0;
+  if (status === 502 || status === 503 || status === 504 || status === 404 || status === 410) {
+    return true;
+  }
+  return Boolean(data.fatal && data.type === (window.Hls && window.Hls.ErrorTypes ? window.Hls.ErrorTypes.NETWORK_ERROR : 'networkError'));
+}
 
 function clearTvFailoverTimer() {
   if (tvFailoverTimer) {
     clearTimeout(tvFailoverTimer);
     tvFailoverTimer = null;
+  }
+}
+
+function clearTvHlsRetryTimer() {
+  if (tvHlsRetryTimer) {
+    clearTimeout(tvHlsRetryTimer);
+    tvHlsRetryTimer = null;
   }
 }
 
@@ -94,6 +146,7 @@ function destroyHls() {
     clearTimeout(tvNativeHlsTimer);
     tvNativeHlsTimer = null;
   }
+  clearTvHlsRetryTimer();
   if (videoEl) {
     videoEl.onloadedmetadata = null;
     videoEl.onloadeddata = null;
@@ -102,6 +155,14 @@ function destroyHls() {
   if (hlsInstance) {
     try { hlsInstance.destroy(); } catch (e) {}
     hlsInstance = null;
+  }
+  // Release Tizen/webOS hardware decoder surface cleanly on teardown
+  if (videoEl) {
+    try {
+      videoEl.pause();
+      videoEl.removeAttribute('src');
+      videoEl.load();
+    } catch (eRelease) {}
   }
 }
 
@@ -1348,6 +1409,30 @@ function applyVideoState(vs, forceReload) {
       if (hlsInstance !== hls || !data) return;
       tvPlaybackHealth.lastError=String(data.details || data.type || '').slice(0,45);
       var httpStatus = (data.response && typeof data.response.code === 'number') ? data.response.code : 0;
+      if (
+        tvIsTurboEdgeFailure(data) &&
+        currentUrl &&
+        !tvHasTurboBypass(currentUrl) &&
+        !tvTurboBypassedUrls[currentUrl]
+      ) {
+        tvTurboBypassedUrls[currentUrl] = true;
+        var bypassResumeSec = (!isLive && videoEl && isFinite(videoEl.currentTime) && videoEl.currentTime > 1)
+          ? Math.floor(videoEl.currentTime)
+          : 0;
+        var legacyUrl = tvAppendTurboBypass(currentUrl);
+        destroyHls();
+        applyVideoState({
+          mode: 'hls',
+          url: legacyUrl,
+          title: vs.title || '',
+          subtitle: vs.subtitle || '',
+          currentTime: bypassResumeSec,
+          isPlaying: true,
+          isLive: isLive,
+          _internalFailover: true
+        }, true);
+        return;
+      }
       if (!data.fatal) {
         if (googleTv && isLive && shouldPlay && !videoEl.paused && !videoEl.seeking && data.details === window.Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
           var gap = tvNextBufferedGap(videoEl.buffered, Number(videoEl.currentTime));
@@ -1406,7 +1491,9 @@ function applyVideoState(vs, forceReload) {
         }
         var isHardHttpFailure = httpStatus === 404 || httpStatus === 410 || httpStatus === 424 || httpStatus === 502 || httpStatus === 503 || httpStatus === 512;
         if (isLive && !isHardHttpFailure && netErrorCount <= 2) {
-          setTimeout(function () {
+          clearTvHlsRetryTimer();
+          tvHlsRetryTimer = setTimeout(function () {
+            tvHlsRetryTimer = null;
             if (hlsInstance === hls) {
               try {
                 hls.stopLoad();
@@ -1416,7 +1503,9 @@ function applyVideoState(vs, forceReload) {
             }
           }, 700 * netErrorCount);
         } else if (!isLive && netErrorCount <= 1 && !isHardHttpFailure) {
-          setTimeout(function () {
+          clearTvHlsRetryTimer();
+          tvHlsRetryTimer = setTimeout(function () {
+            tvHlsRetryTimer = null;
             if (hlsInstance === hls) hls.startLoad();
           }, 350);
         } else {

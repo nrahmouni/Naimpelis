@@ -1,6 +1,10 @@
 import type { InternationalTdtChannelDef } from './internationalChannelTypes.ts';
+import {
+  buildOptionalInternationalXtreamUrl,
+  filterConfiguredInternationalChannels,
+} from './optionalXtreamChannelUrl.ts';
 
-export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
+const RAW_INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
   // =========================================================================
   // BEIN SPORTS ÁRABE & DEPORTES MENA (العربية)
   // =========================================================================
@@ -20,7 +24,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 1 Arabic 1080p FHD',
         lang: 'AR',
         quality: '1080p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212325.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212325'),
         resolverType: 'tdt_hls',
       },
       {
@@ -28,7 +32,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 1 Arabic 720p HD',
         lang: 'AR',
         quality: '720p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212337.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212337'),
         resolverType: 'tdt_hls',
       },
     ],
@@ -49,7 +53,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 2 Arabic 1080p FHD',
         lang: 'AR',
         quality: '1080p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212326.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212326'),
         resolverType: 'tdt_hls',
       },
       {
@@ -57,7 +61,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 2 Arabic 720p HD',
         lang: 'AR',
         quality: '720p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212338.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212338'),
         resolverType: 'tdt_hls',
       },
     ],
@@ -78,7 +82,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 3 Arabic 1080p FHD',
         lang: 'AR',
         quality: '1080p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212328.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212328'),
         resolverType: 'tdt_hls',
       },
       {
@@ -86,7 +90,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 3 Arabic 720p HD',
         lang: 'AR',
         quality: '720p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212340.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212340'),
         resolverType: 'tdt_hls',
       },
     ],
@@ -107,7 +111,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 4 Arabic 1080p FHD',
         lang: 'AR',
         quality: '1080p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212329.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212329'),
         resolverType: 'tdt_hls',
       },
       {
@@ -115,7 +119,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 4 Arabic 720p HD',
         lang: 'AR',
         quality: '720p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212341.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212341'),
         resolverType: 'tdt_hls',
       },
     ],
@@ -136,7 +140,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 5 Arabic 1080p FHD',
         lang: 'AR',
         quality: '1080p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212330.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212330'),
         resolverType: 'tdt_hls',
       },
       {
@@ -144,7 +148,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 5 Arabic 720p HD',
         lang: 'AR',
         quality: '720p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212342.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212342'),
         resolverType: 'tdt_hls',
       },
     ],
@@ -165,7 +169,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 6 Arabic 1080p FHD',
         lang: 'AR',
         quality: '1080p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212331.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212331'),
         resolverType: 'tdt_hls',
       },
       {
@@ -173,7 +177,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 6 Arabic 720p HD',
         lang: 'AR',
         quality: '720p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212343.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212343'),
         resolverType: 'tdt_hls',
       },
     ],
@@ -194,7 +198,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 7 Arabic 1080p FHD',
         lang: 'AR',
         quality: '1080p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212332.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212332'),
         resolverType: 'tdt_hls',
       },
       {
@@ -202,7 +206,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 7 Arabic 720p HD',
         lang: 'AR',
         quality: '720p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212344.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212344'),
         resolverType: 'tdt_hls',
       },
     ],
@@ -223,7 +227,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 8 Arabic 1080p FHD',
         lang: 'AR',
         quality: '1080p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212333.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212333'),
         resolverType: 'tdt_hls',
       },
     ],
@@ -244,7 +248,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS 9 Arabic 1080p FHD',
         lang: 'AR',
         quality: '1080p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212334.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212334'),
         resolverType: 'tdt_hls',
       },
     ],
@@ -265,7 +269,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS News Arabic 1080p',
         lang: 'AR',
         quality: '1080p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212312.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212312'),
         resolverType: 'tdt_hls',
       },
     ],
@@ -286,7 +290,7 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
         label: 'beIN SPORTS Free-to-Air Arabic',
         lang: 'AR',
         quality: '1080p',
-        sourceUrl: 'http://sa.xurvani.cfd/live/564500400/3839746022/212311.m3u8',
+        sourceUrl: buildOptionalInternationalXtreamUrl('212311'),
         resolverType: 'tdt_hls',
       },
     ],
@@ -634,3 +638,6 @@ export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] = [
     ],
   },
 ];
+
+export const INTERNATIONAL_MENA_CHANNELS: InternationalTdtChannelDef[] =
+  filterConfiguredInternationalChannels(RAW_INTERNATIONAL_MENA_CHANNELS);

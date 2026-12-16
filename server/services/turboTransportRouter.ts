@@ -9,6 +9,7 @@
  * Strictly aggregates bounded decision counts (zero URLs, tokens, or viewer IDs).
  */
 import { isTurboHls, type TurboKind, type TurboRoute } from './turboStreamRouting.ts';
+import { parseSingleByteRange } from './turboSegmentValidator.ts';
 
 export type ClientDeviceClass =
   | 'web'
@@ -102,7 +103,6 @@ export function detectStreamKind(
   return 'unknown';
 }
 
-const SINGLE_RANGE_RE = /^bytes=(?:\d+-\d*|-\d+)$/i;
 const MAX_TRACKED_ROUTE_HEALTH = 512;
 const HEALTH_STALE_MS = 10 * 60_000;
 const DEGRADED_MIN_SAMPLES = 6;
@@ -142,7 +142,9 @@ export class IntelligentStreamingRouter {
       return { target, reason, deviceClass, detectedKind };
     };
 
-    if (input.method !== 'GET' || input.excluded) {
+    const allowedMethod =
+      input.method === 'GET' || (input.method === 'HEAD' && input.format === 'binary');
+    if (!allowedMethod || input.excluded) {
       return decide('node-legacy', 'excluded');
     }
     if (!input.enabled) {
@@ -157,7 +159,7 @@ export class IntelligentStreamingRouter {
     if (isTurboHls(input.route) !== (input.format === 'hls')) {
       return decide('node-legacy', 'formatMismatch');
     }
-    if (input.rangeHeader && !SINGLE_RANGE_RE.test(input.rangeHeader)) {
+    if (input.rangeHeader && !parseSingleByteRange(input.rangeHeader).valid) {
       return decide('node-legacy', 'unsupportedRange');
     }
     if (input.isCooling) {

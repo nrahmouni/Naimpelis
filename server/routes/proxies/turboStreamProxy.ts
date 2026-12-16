@@ -26,12 +26,17 @@ import {
 import { TurboCacheEngine } from '../../services/turboCacheEngine.ts';
 import {
   inspectMediaContainerHeader,
+  parseSingleByteRange,
+  parseStrictContentLength,
+  validateRangeAndLengthResponse,
   type MediaInspectionResult,
+  type ParsedRangeRequest,
 } from '../../services/turboSegmentValidator.ts';
 import { TurboPerformanceMonitor } from '../../services/turboPerformanceMonitor.ts';
 import { IntelligentStreamingRouter } from '../../services/turboTransportRouter.ts';
 import {
   isRedisReady,
+  redisAtomicTurboBreakerTrip,
   redisDelRaw,
   redisGetRawJson,
   redisSetRawJson,
@@ -75,11 +80,48 @@ const turboCache = new TurboCacheEngine({
   ),
 });
 
+// Bounded cache of recently verified first-segment probes (prevents redundant probes
+// during warm starts / multi-viewer bursts while cold starts still verify real media bytes).
+const RECENT_PROBE_TTL_MS = 8_000;
+const MAX_RECENT_PROBES = 256;
+const recentVerifiedProbes = new Map<string, number>();
+
+function hasRecentVerifiedProbe(key: string, now = Date.now()): boolean {
+  const expiresAt = recentVerifiedProbes.get(key);
+  if (!expiresAt) return false;
+  if (expiresAt <= now) {
+    recentVerifiedProbes.delete(key);
+    return false;
+  }
+  return true;
+}
+
+function recordVerifiedProbe(key: string, now = Date.now()): void {
+  if (recentVerifiedProbes.size >= MAX_RECENT_PROBES) {
+    for (const [k, exp] of recentVerifiedProbes.entries()) {
+      if (exp <= now) recentVerifiedProbes.delete(k);
+    }
+    while (recentVerifiedProbes.size >= MAX_RECENT_PROBES) {
+      const oldest = recentVerifiedProbes.keys().next().value;
+      if (!oldest) break;
+      recentVerifiedProbes.delete(oldest);
+    }
+  }
+  recentVerifiedProbes.set(key, now + RECENT_PROBE_TTL_MS);
+}
+
 const REDIS_BREAKER_PREFIX = 'riffantv:v1:turbo:breaker:';
 const redisBreakerAdapter: TurboRecoverySyncAdapter = {
   async read(routeId: string): Promise<TurboBreakerState | null> {
     if (!isRedisReady()) return null;
     return redisGetRawJson<TurboBreakerState>(`${REDIS_BREAKER_PREFIX}${routeId}`);
+  },
+  async tripAtomic(routeId, params): Promise<TurboBreakerState | null> {
+    if (!isRedisReady()) return null;
+    return redisAtomicTurboBreakerTrip<TurboBreakerState>(`${REDIS_BREAKER_PREFIX}${routeId}`, {
+      ...params,
+      timeoutMs: 120,
+    });
   },
   async write(routeId: string, state: TurboBreakerState, ttlSec: number): Promise<boolean> {
     if (!isRedisReady()) return false;
@@ -129,7 +171,8 @@ const routeDecisions = {
 
 const MAX_MANIFEST = 512 * 1024;
 const MAX_INIT_SEGMENT_CACHE = 512 * 1024;
-const MAX_IN_FLIGHT = Math.max(8, Math.min(128, Number(process.env.TURBOSTREAM_MAX_IN_FLIGHT) || 32));
+const TICKET_LIFETIME_MS = 8 * 60 * 60_000;
+const MAX_IN_FLIGHT = Math.max(8, Math.min(128, Number(process.env.TURBOSTREAM_MAX_IN_FLIGHT) || 64));
 const ENTRY_TIMEOUT_MS = 2200;
 const CHILD_MANIFEST_TIMEOUT_MS = 10_000;
 const CHILD_MEDIA_TIMEOUT_MS = 8000;
@@ -148,7 +191,7 @@ const failureCounts = new Map<string, number>();
 function recordFailure(error: unknown): void {
   const known = error instanceof Error ? error.message : '';
   const reason =
-    /^(?:Gateway HTTP [1-5][0-9]{2}|Gateway deadline|Gateway unavailable|Gateway capacity|Gateway cooling|Unsupported range|Unsupported manifest request|Unsupported master layout|Invalid HLS|Foreign HLS resource|Unsupported HLS variable|Unsupported encrypted or dynamic HLS|Unsupported URI attribute|Non-media gateway response|Corrupt media segment|Unexpected compression|Invalid range response|Missing media body|Empty manifest|Oversize manifest|Not MP4|Closed)$/.test(
+    /^(?:Gateway HTTP [1-5][0-9]{2}|Gateway deadline|Gateway unavailable|Gateway capacity|Gateway cooling|Unsupported range|Unsupported manifest request|Unsupported master layout|Invalid HLS|Foreign HLS resource|Unsupported HLS variable|Unsupported encrypted or dynamic HLS|Unsupported URI attribute|Non-media gateway response|Corrupt media segment|Truncated media transfer|Range not satisfiable|Unexpected compression|Invalid range response|Missing media body|Empty manifest|Oversize manifest|Not MP4|Closed)$/.test(
       known
     )
       ? known
@@ -157,6 +200,10 @@ function recordFailure(error: unknown): void {
   failureCounts.set(reason, count);
   if (reason === 'Non-media gateway response' || reason === 'Corrupt media segment' || reason === 'Not MP4') {
     perfMonitor.recordCorruptPayloadBlocked();
+  } else if (reason === 'Truncated media transfer') {
+    perfMonitor.recordTruncatedTransfer();
+  } else if (reason === 'Invalid range response') {
+    perfMonitor.recordRangeMismatch();
   }
   if (count === 1 || count % 25 === 0) {
     console.warn('[TurboStream]', reason, 'count', count);
@@ -180,8 +227,6 @@ async function fetchGateway(
     'Accept-Encoding': 'identity',
     ...(options.range ? { Range: options.range } : {}),
   };
-  // Under Vitest (where tests stub globalThis.fetch before dynamic import), delegate to globalThis.fetch.
-  // In live Node/Edge processes (and local loopback benchmarks), use the pooled HTTP/1.1 keep-alive Undici Agent.
   if (process.env.VITEST || 'mock' in globalThis.fetch) {
     return globalThis.fetch(url, {
       method: options.method,
@@ -233,6 +278,19 @@ function publicPrefix(): string {
   }
 }
 
+function isCacheablePublicRequest(req: express.Request, route: TurboRoute): boolean {
+  if (route.audience !== 'public-authorized') return false;
+  if (req.method !== 'GET') return false;
+  if (typeof req.headers.range === 'string' && req.headers.range.trim()) return false;
+  if (typeof req.headers.authorization === 'string' && req.headers.authorization.trim()) return false;
+  if (typeof req.headers.cookie === 'string' && req.headers.cookie.trim()) return false;
+  return true;
+}
+
+function masterCacheScopeKey(route: TurboRoute, path: string): string {
+  return `master:${route.id}:${publicPrefix()}:${path}`;
+}
+
 function manifestCacheScopeKey(route: TurboRoute, path: string): string {
   return `m:${route.id}:${publicPrefix()}:${path}`;
 }
@@ -241,7 +299,19 @@ function initSegmentCacheScopeKey(route: TurboRoute, path: string): string {
   return `init:${route.id}:${path}`;
 }
 
-async function readBoundedBytes(response: GatewayResponseLike, limit: number, oversizeError: string): Promise<Buffer> {
+function probeDedupeKey(route: TurboRoute, path: string): string {
+  return `probe:${route.id}:${path}`;
+}
+
+async function readBoundedBytes(
+  response: GatewayResponseLike,
+  limit: number,
+  oversizeError: string
+): Promise<Buffer> {
+  const declaredLen = parseStrictContentLength(response.headers.get('content-length'));
+  if (declaredLen !== null && declaredLen > limit) {
+    throw new Error(oversizeError);
+  }
   const reader = response.body?.getReader();
   if (!reader) throw new Error('Empty manifest');
   const chunks: Uint8Array[] = [];
@@ -253,6 +323,9 @@ async function readBoundedBytes(response: GatewayResponseLike, limit: number, ov
       total += value.byteLength;
       if (total > limit) throw new Error(oversizeError);
       chunks.push(value);
+    }
+    if (declaredLen !== null && total !== declaredLen) {
+      throw new Error('Truncated media transfer');
     }
     return Buffer.concat(chunks);
   } finally {
@@ -268,7 +341,8 @@ async function readManifest(response: GatewayResponseLike): Promise<string> {
 /**
  * Probe the first segment or EXT-X-MAP init segment to prove that actual valid media
  * bytes (MPEG-TS 0x47 / ISO BMFF ftyp/moof / WebVTT) are delivered by Tuliprox before
- * committing a master playlist. Never buffers full segments in RAM.
+ * committing a master playlist. Never buffers full segments in RAM and NEVER caches
+ * truncated init segments (preserves commit e5ec7aea completeness checks).
  */
 async function probeInitialMediaSegment(
   route: TurboRoute,
@@ -277,8 +351,15 @@ async function probeInitialMediaSegment(
   parentSignal: AbortSignal
 ): Promise<void> {
   if (isInitMap && turboCache.peek(initSegmentCacheScopeKey(route, targetPath))) {
+    perfMonitor.recordSkippedRedundantProbe();
     return;
   }
+  const dedupeKey = probeDedupeKey(route, targetPath);
+  if (!isInitMap && hasRecentVerifiedProbe(dedupeKey)) {
+    perfMonitor.recordSkippedRedundantProbe();
+    return;
+  }
+
   const probeCtrl = new AbortController();
   const onParentAbort = () => probeCtrl.abort();
   if (parentSignal.aborted) throw new Error('Closed');
@@ -312,7 +393,10 @@ async function probeInitialMediaSegment(
     try {
       while (total <= cap) {
         const { done, value } = await reader.read();
-        if (done) { complete = true; break; }
+        if (done) {
+          complete = true;
+          break;
+        }
         // Never retain bytes beyond the bounded probe. A full-size init
         // response must reach EOF before it is eligible for caching.
         const remaining = cap - total;
@@ -331,15 +415,29 @@ async function probeInitialMediaSegment(
       contentType: ct,
       isPartialRange: false,
     });
-    if (!inspection.valid) {
+    if (!inspection.valid || inspection.integrityLevel !== 'verified-container') {
       throw new Error(inspection.reason || 'Corrupt media segment');
     }
 
-    // Cache validated small fMP4 EXT-X-MAP init segment for instant player startup
-    if (isInitMap && complete && total === sample.byteLength && probeRes.status === 200 &&
-        !probeRes.headers.has('content-range') &&
-        (!probeRes.headers.has('content-length') || Number(probeRes.headers.get('content-length')) === total) &&
-        sample.byteLength > 0 && sample.byteLength <= MAX_INIT_SEGMENT_CACHE) {
+    const declaredLength = parseStrictContentLength(probeRes.headers.get('content-length'));
+    if (isInitMap && complete && declaredLength !== null && declaredLength !== total) {
+      throw new Error('Truncated media transfer');
+    }
+
+    recordVerifiedProbe(dedupeKey);
+
+    // Cache validated small fMP4 EXT-X-MAP init segment ONLY when EOF was reached
+    // and exact length matches (preserves commit e5ec7aea truncation protection).
+    if (
+      isInitMap &&
+      complete &&
+      total === sample.byteLength &&
+      probeRes.status === 200 &&
+      !probeRes.headers.has('content-range') &&
+      (declaredLength === null || declaredLength === total) &&
+      sample.byteLength > 0 &&
+      sample.byteLength <= MAX_INIT_SEGMENT_CACHE
+    ) {
       turboCache.set(initSegmentCacheScopeKey(route, targetPath), {
         resourceType: 'init-segment',
         contentType: ct || 'video/mp4',
@@ -359,82 +457,229 @@ async function probeInitialMediaSegment(
 }
 
 /**
- * Validate and cache a child media playlist (with stampede coalescing across concurrent viewers).
+ * Validate and cache a child media playlist (with stampede coalescing across concurrent viewers,
+ * orphan-consumer cancellation, and ticket-expiry TTL alignment).
  */
 async function loadValidatedMediaPlaylist(
   key: Buffer,
   route: TurboRoute,
   childPath: string,
   signal: AbortSignal,
-  timeoutMs: number
+  timeoutMs: number,
+  allowCache: boolean
 ): Promise<{
   rewritten: Buffer;
   cacheState: 'hit' | 'coalesced' | 'miss';
   initMapPath: string | null;
   firstSegmentPath: string | null;
 }> {
+  const fetchAndValidate = async (
+    fetchSignal: AbortSignal
+  ): Promise<{
+    resourceType: 'vod-playlist' | 'live-playlist';
+    contentType: string;
+    body: Buffer;
+    ttlMs: number;
+    meta: { initMapPath: string | null; firstSegmentPath: string | null; isVod: boolean };
+  }> => {
+    const fetchCtrl = new AbortController();
+    const onExternalAbort = () => fetchCtrl.abort();
+    if (fetchSignal.aborted) throw new Error('Closed');
+    fetchSignal.addEventListener('abort', onExternalAbort, { once: true });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      fetchCtrl.abort();
+    }, timeoutMs);
+    timer.unref?.();
+
+    let childResponse: GatewayResponseLike | undefined;
+    try {
+      childResponse = await fetchGateway(childPath, {
+        method: 'GET',
+        signal: fetchCtrl.signal,
+      });
+      if (!childResponse.ok) throw new Error('Gateway HTTP ' + childResponse.status);
+      const media = await readManifest(childResponse);
+      const timeline = inspectTurboMediaPlaylist(media, childPath);
+      if (!timeline.valid) throw new Error('Invalid HLS');
+      const now = Date.now();
+      const ticketExpiresAt = now + TICKET_LIFETIME_MS;
+      const rewrittenText = rewriteTurboManifest(
+        media,
+        childPath,
+        (nested) => publicPrefix() + '/api/turbostream/media/' + sealTurboTicket(key, route, nested, now)
+      );
+      const ttlMs = allowCache
+        ? turboCache.computePlaylistTtlMs(
+            media,
+            false,
+            route.kind === 'vod-hls' || timeline.isVod,
+            ticketExpiresAt,
+            now
+          )
+        : 0;
+      return {
+        resourceType: timeline.isVod || route.kind === 'vod-hls' ? 'vod-playlist' : 'live-playlist',
+        contentType: 'application/vnd.apple.mpegurl; charset=utf-8',
+        body: Buffer.from(rewrittenText, 'utf8'),
+        ttlMs,
+        meta: {
+          initMapPath: timeline.initMapPath,
+          firstSegmentPath: timeline.firstSegmentPath,
+          isVod: timeline.isVod,
+        },
+      };
+    } catch (err) {
+      if (timedOut) throw new Error('Gateway deadline');
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      fetchSignal.removeEventListener('abort', onExternalAbort);
+      if (childResponse?.body && !childResponse.body.locked) {
+        await childResponse.body.cancel().catch(() => undefined);
+      }
+    }
+  };
+
+  if (!allowCache) {
+    const direct = await fetchAndValidate(signal);
+    return {
+      rewritten: direct.body,
+      cacheState: 'miss',
+      initMapPath: direct.meta.initMapPath,
+      firstSegmentPath: direct.meta.firstSegmentPath,
+    };
+  }
+
   const cacheKey = manifestCacheScopeKey(route, childPath);
-  let lastInitMapPath: string | null = null;
-  let lastFirstSegmentPath: string | null = null;
+  const { entry, cacheState } = await turboCache.getOrLoad(cacheKey, fetchAndValidate, { signal });
+  return {
+    rewritten: entry.body,
+    cacheState,
+    initMapPath: entry.meta?.initMapPath ?? null,
+    firstSegmentPath: entry.meta?.firstSegmentPath ?? null,
+  };
+}
 
-  const { entry, cacheState } = await turboCache.getOrLoad(
-    cacheKey,
-    async () => {
-      const fetchCtrl = new AbortController();
-      let timedOut = false;
-      const timer = setTimeout(() => {
-        timedOut = true;
-        fetchCtrl.abort();
-      }, timeoutMs);
-      timer.unref?.();
+/**
+ * Validate, qualify (child playlist + real media bytes probe), and cache an initial HLS master/entry
+ * playlist so concurrent viewers joining the same stream coalesce into a single gateway sequence.
+ */
+async function loadQualifiedInitialHls(
+  key: Buffer,
+  route: TurboRoute,
+  path: string,
+  signal: AbortSignal,
+  allowCache: boolean
+): Promise<{ rewritten: Buffer; cacheState: 'hit' | 'coalesced' | 'miss' }> {
+  const fetchAndQualify = async (
+    leaderSignal: AbortSignal
+  ): Promise<{
+    resourceType: 'master' | 'vod-playlist' | 'live-playlist';
+    contentType: string;
+    body: Buffer;
+    ttlMs: number;
+  }> => {
+    const entryCtrl = new AbortController();
+    const onLeaderAbort = () => entryCtrl.abort();
+    if (leaderSignal.aborted) throw new Error('Closed');
+    leaderSignal.addEventListener('abort', onLeaderAbort, { once: true });
+    let timedOut = false;
+    const entryTimer = setTimeout(() => {
+      timedOut = true;
+      entryCtrl.abort();
+    }, ENTRY_TIMEOUT_MS);
+    entryTimer.unref?.();
 
-      let childResponse: GatewayResponseLike | undefined;
-      try {
-        childResponse = await fetchGateway(childPath, {
-          method: 'GET',
-          signal: fetchCtrl.signal,
-        });
-        if (!childResponse.ok) throw new Error('Gateway HTTP ' + childResponse.status);
-        const media = await readManifest(childResponse);
-        const timeline = inspectTurboMediaPlaylist(media, childPath);
-        if (!timeline.valid) throw new Error('Invalid HLS');
-        lastInitMapPath = timeline.initMapPath;
-        lastFirstSegmentPath = timeline.firstSegmentPath;
-        const rewrittenText = rewriteTurboManifest(
-          media,
-          childPath,
-          (nested) => publicPrefix() + '/api/turbostream/media/' + sealTurboTicket(key, route, nested)
+    let upstream: GatewayResponseLike | undefined;
+    try {
+      upstream = await fetchGateway(path, { method: 'GET', signal: entryCtrl.signal });
+      if (!upstream.ok) throw new Error('Gateway HTTP ' + upstream.status);
+      const body = await readManifest(upstream);
+      const now = Date.now();
+      const ticketExpiresAt = now + TICKET_LIFETIME_MS;
+      const rewrittenText = rewriteTurboManifest(
+        body,
+        path,
+        (child) => publicPrefix() + '/api/turbostream/media/' + sealTurboTicket(key, route, child, now)
+      );
+
+      const master = parseTurboMasterPlaylist(body, path);
+      if (master.unsupportedReason) {
+        throw new Error(master.unsupportedReason);
+      }
+
+      clearTimeout(entryTimer);
+      if (master.isMaster) {
+        const primaryVariant = master.variants[0];
+        if (!primaryVariant) throw new Error('Invalid HLS');
+        const childResult = await loadValidatedMediaPlaylist(
+          key,
+          route,
+          primaryVariant.path,
+          leaderSignal,
+          5000,
+          allowCache
         );
-        const ttlMs = turboCache.computePlaylistTtlMs(
-          media,
-          false,
-          route.kind === 'vod-hls' || timeline.isVod
-        );
+        if (childResult.initMapPath) {
+          await probeInitialMediaSegment(route, childResult.initMapPath, true, leaderSignal);
+        } else if (childResult.firstSegmentPath) {
+          await probeInitialMediaSegment(route, childResult.firstSegmentPath, false, leaderSignal);
+        }
+        const ttlMs = allowCache
+          ? turboCache.computePlaylistTtlMs(body, true, route.kind === 'vod-hls', ticketExpiresAt, now)
+          : 0;
         return {
-          resourceType: timeline.isVod || route.kind === 'vod-hls' ? 'vod-playlist' : 'live-playlist',
+          resourceType: route.kind === 'vod-hls' ? 'vod-playlist' : 'master',
           contentType: 'application/vnd.apple.mpegurl; charset=utf-8',
           body: Buffer.from(rewrittenText, 'utf8'),
           ttlMs,
         };
-      } catch (err) {
-        if (timedOut) throw new Error('Gateway deadline');
-        throw err;
-      } finally {
-        clearTimeout(timer);
-        if (childResponse?.body && !childResponse.body.locked) {
-          await childResponse.body.cancel().catch(() => undefined);
-        }
       }
-    },
-    { signal }
-  );
 
-  return {
-    rewritten: entry.body,
-    cacheState,
-    initMapPath: lastInitMapPath,
-    firstSegmentPath: lastFirstSegmentPath,
+      const timeline = inspectTurboMediaPlaylist(body, path);
+      if (!timeline.valid) throw new Error('Invalid HLS');
+      if (timeline.initMapPath) {
+        await probeInitialMediaSegment(route, timeline.initMapPath, true, leaderSignal);
+      } else if (timeline.firstSegmentPath) {
+        await probeInitialMediaSegment(route, timeline.firstSegmentPath, false, leaderSignal);
+      }
+      const ttlMs = allowCache
+        ? turboCache.computePlaylistTtlMs(
+            body,
+            false,
+            route.kind === 'vod-hls' || timeline.isVod,
+            ticketExpiresAt,
+            now
+          )
+        : 0;
+      return {
+        resourceType: timeline.isVod || route.kind === 'vod-hls' ? 'vod-playlist' : 'live-playlist',
+        contentType: 'application/vnd.apple.mpegurl; charset=utf-8',
+        body: Buffer.from(rewrittenText, 'utf8'),
+        ttlMs,
+      };
+    } catch (err) {
+      if (timedOut) throw new Error('Gateway deadline');
+      throw err;
+    } finally {
+      clearTimeout(entryTimer);
+      leaderSignal.removeEventListener('abort', onLeaderAbort);
+      if (upstream?.body && !upstream.body.locked) {
+        await upstream.body.cancel().catch(() => undefined);
+      }
+    }
   };
+
+  if (!allowCache) {
+    const direct = await fetchAndQualify(signal);
+    return { rewritten: direct.body, cacheState: 'miss' };
+  }
+
+  const cacheKey = masterCacheScopeKey(route, path);
+  const { entry, cacheState } = await turboCache.getOrLoad(cacheKey, fetchAndQualify, { signal });
+  return { rewritten: entry.body, cacheState };
 }
 
 /**
@@ -447,6 +692,8 @@ async function readLeadingProbeFromStream(
     expectedKind: TurboRoute['kind'];
     contentType: string;
     isPartialRange: boolean;
+    rangeStart?: number;
+    expectedLength: number | null;
   }
 ): Promise<{
   firstChunk: Buffer;
@@ -458,7 +705,14 @@ async function readLeadingProbeFromStream(
   const probeChunks: Buffer[] = [];
   let probeBytes = 0;
   let doneAfterProbe = false;
-  const minBytes = options.isPartialRange ? 1 : 188;
+  const targetProbeBytes = options.isPartialRange
+    ? options.expectedLength !== null
+      ? Math.min(options.expectedLength, options.rangeStart === 0 ? 188 : 64)
+      : options.rangeStart === 0
+        ? 188
+        : 64
+    : 188;
+  const minBytes = Math.max(1, targetProbeBytes);
 
   try {
     while (probeBytes < minBytes) {
@@ -471,13 +725,16 @@ async function readLeadingProbeFromStream(
         const buf = Buffer.from(value);
         probeChunks.push(buf);
         probeBytes += buf.byteLength;
-        // Fast-path: 8-byte ISO BMFF or WebVTT or immediate HTML error detection
-        if (!options.isPartialRange && probeBytes >= 8) {
+        if (probeBytes >= 8) {
           const quick = inspectMediaContainerHeader(
             probeChunks.length === 1 ? probeChunks[0] : Buffer.concat(probeChunks),
             options
           );
-          if (quick.valid && (quick.container === 'mp4-bmff' || quick.container === 'webvtt')) {
+          if (
+            quick.valid &&
+            quick.integrityLevel === 'verified-container' &&
+            (quick.container === 'mp4-bmff' || quick.container === 'webvtt')
+          ) {
             break;
           }
           if (!quick.valid && quick.reason === 'Non-media gateway response') {
@@ -492,6 +749,11 @@ async function readLeadingProbeFromStream(
   }
 
   const firstChunk = probeChunks.length === 1 ? probeChunks[0] : Buffer.concat(probeChunks);
+  if (doneAfterProbe && options.expectedLength !== null && firstChunk.byteLength !== options.expectedLength) {
+    await reader.cancel().catch(() => undefined);
+    throw new Error('Truncated media transfer');
+  }
+
   const inspection = inspectMediaContainerHeader(firstChunk, options);
   if (!inspection.valid) {
     await reader.cancel().catch(() => undefined);
@@ -550,15 +812,21 @@ async function deliver(
   if (!key || safeTurboPath(path) !== path) throw new Error('Gateway unavailable');
   if (active >= MAX_IN_FLIGHT) throw new Error('Gateway capacity');
 
-  const range = typeof req.headers.range === 'string' ? req.headers.range : '';
-  if (range && !/^bytes=(?:\d+-\d*|-\d+)$/i.test(range)) throw new Error('Unsupported range');
+  const rangeRaw = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+  let parsedRange: ParsedRangeRequest | null = null;
+  if (rangeRaw) {
+    parsedRange = parseSingleByteRange(rangeRaw);
+    if (!parsedRange.valid) throw new Error('Unsupported range');
+  }
 
   const startedAt = performance.now();
   const isManifestPath = /\.m3u8(?:\?|$)/i.test(path);
   const isInitialHls = initial && isTurboHls(route);
+  const allowCache = isCacheablePublicRequest(req, route);
 
-  // Fast-path L1 cache + stampede coalescing for child media playlists (and prewarmed child playlists)
-  if (!initial && isManifestPath && req.method === 'GET' && !range) {
+  // Fast-path L1 cache + stampede coalescing for initial HLS master/entry manifests
+  if (isInitialHls) {
+    if (req.method === 'HEAD' || rangeRaw) throw new Error('Unsupported manifest request');
     const ctrl = new AbortController();
     const closed = () => {
       if (!res.writableEnded) ctrl.abort();
@@ -566,12 +834,12 @@ async function deliver(
     res.once('close', closed);
     active++;
     try {
-      const { rewritten, cacheState } = await loadValidatedMediaPlaylist(
+      const { rewritten, cacheState } = await loadQualifiedInitialHls(
         key,
         route,
         path,
         ctrl.signal,
-        CHILD_MANIFEST_TIMEOUT_MS
+        allowCache
       );
       if (ctrl.signal.aborted || res.destroyed) throw new Error('Closed');
       const elapsedMs = performance.now() - startedAt;
@@ -590,8 +858,42 @@ async function deliver(
     }
   }
 
-  // Fast-path L1 cache for prewarmed immutable fMP4 init segments (GET without Range)
-  if (!initial && !isManifestPath && req.method === 'GET' && !range) {
+  // Fast-path L1 cache + stampede coalescing for child media playlists (and prewarmed child playlists)
+  if (!initial && isManifestPath && req.method === 'GET' && !rangeRaw) {
+    const ctrl = new AbortController();
+    const closed = () => {
+      if (!res.writableEnded) ctrl.abort();
+    };
+    res.once('close', closed);
+    active++;
+    try {
+      const { rewritten, cacheState } = await loadValidatedMediaPlaylist(
+        key,
+        route,
+        path,
+        ctrl.signal,
+        CHILD_MANIFEST_TIMEOUT_MS,
+        allowCache
+      );
+      if (ctrl.signal.aborted || res.destroyed) throw new Error('Closed');
+      const elapsedMs = performance.now() - startedAt;
+      perfMonitor.recordTtfb(elapsedMs);
+      perfMonitor.recordManifestDelivered(elapsedMs, cacheState === 'hit');
+      applyProxyCorsHeaders(res, getOrCreateRequestId(req));
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+      res.setHeader('X-Riffan-Media-Route', 'turbostream');
+      res.setHeader('X-Riffan-Turbo-Cache', cacheState);
+      res.status(200).send(rewritten);
+      return;
+    } finally {
+      res.off('close', closed);
+      active--;
+    }
+  }
+
+  // Fast-path L1 cache for prewarmed complete fMP4 init segments (GET without Range, public route)
+  if (!initial && !isManifestPath && allowCache) {
     const cachedInit = turboCache.get(initSegmentCacheScopeKey(route, path));
     if (cachedInit) {
       const elapsedMs = performance.now() - startedAt;
@@ -639,68 +941,46 @@ async function deliver(
     upstream = await fetchGateway(path, {
       method: req.method === 'HEAD' ? 'HEAD' : 'GET',
       signal: ctrl.signal,
-      range: range || undefined,
+      range: rangeRaw || undefined,
     });
-    if (!upstream.ok || (range && upstream.status !== 206)) {
+
+    // Handle RFC 9110 HTTP 416 Range Not Satisfiable cleanly without penalizing the route
+    if (upstream.status === 416 && parsedRange && parsedRange.valid) {
+      const rangeCheck = validateRangeAndLengthResponse({
+        requestedRange: parsedRange,
+        status: 416,
+        contentRangeHeader: upstream.headers.get('content-range'),
+        contentLengthHeader: upstream.headers.get('content-length'),
+      });
+      if (!rangeCheck.valid) throw new Error('Invalid range response');
+      clearTimeout(timeout);
+      if (ctrl.signal.aborted || res.destroyed) throw new Error('Closed');
+      applyProxyCorsHeaders(res, getOrCreateRequestId(req));
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('X-Riffan-Media-Route', 'turbostream');
+      const cr416 = upstream.headers.get('content-range');
+      if (cr416) res.setHeader('Content-Range', cr416);
+      res.status(416).end();
+      return;
+    }
+
+    if (!upstream.ok) {
       throw new Error('Gateway HTTP ' + upstream.status);
     }
 
     const ct = (upstream.headers.get('content-type') || '').toLowerCase();
-    const isManifest = ct.includes('mpegurl') || isManifestPath || isInitialHls;
+    const isManifest = ct.includes('mpegurl') || isManifestPath;
 
     if (isManifest) {
-      if (req.method === 'HEAD' || range) throw new Error('Unsupported manifest request');
+      if (req.method === 'HEAD' || rangeRaw) throw new Error('Unsupported manifest request');
       const body = await readManifest(upstream);
+      const timeline = inspectTurboMediaPlaylist(body, path);
+      if (!timeline.valid) throw new Error('Invalid HLS');
       const rewritten = rewriteTurboManifest(
         body,
         path,
         (child) => publicPrefix() + '/api/turbostream/media/' + sealTurboTicket(key, route, child)
       );
-
-      // Qualify HLS masters (single-variant and multi-variant ABR + #EXT-X-MEDIA audio/subtitles)
-      // AND validate real media bytes before committing the initial master response.
-      if (isInitialHls) {
-        const master = parseTurboMasterPlaylist(body, path);
-        if (master.unsupportedReason) {
-          throw new Error(master.unsupportedReason);
-        }
-        if (master.isMaster) {
-          clearTimeout(timeout);
-          const primaryVariant = master.variants[0];
-          if (!primaryVariant) throw new Error('Invalid HLS');
-
-          // Validate & prewarm primary variant child playlist into L1 cache
-          const childResult = await loadValidatedMediaPlaylist(
-            key,
-            route,
-            primaryVariant.path,
-            ctrl.signal,
-            5000
-          );
-
-          // Probe actual media bytes (EXT-X-MAP init or first segment) so HTML-with-200 or
-          // dead segment paths fall back cleanly to Node BEFORE headers are sent.
-          if (childResult.initMapPath) {
-            await probeInitialMediaSegment(route, childResult.initMapPath, true, ctrl.signal);
-          } else if (childResult.firstSegmentPath) {
-            await probeInitialMediaSegment(route, childResult.firstSegmentPath, false, ctrl.signal);
-          }
-        } else {
-          const timeline = inspectTurboMediaPlaylist(body, path);
-          if (!timeline.valid) throw new Error('Invalid HLS');
-          if (timeline.initMapPath) {
-            clearTimeout(timeout);
-            await probeInitialMediaSegment(route, timeline.initMapPath, true, ctrl.signal);
-          } else if (timeline.firstSegmentPath) {
-            clearTimeout(timeout);
-            await probeInitialMediaSegment(route, timeline.firstSegmentPath, false, ctrl.signal);
-          }
-        }
-      } else {
-        const timeline = inspectTurboMediaPlaylist(body, path);
-        if (!timeline.valid) throw new Error('Invalid HLS');
-      }
-
       if (ctrl.signal.aborted || res.destroyed) throw new Error('Closed');
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
@@ -724,9 +1004,14 @@ async function deliver(
     const encoding = upstream.headers.get('content-encoding');
     if (encoding && encoding !== 'identity') throw new Error('Unexpected compression');
 
-    const contentRange = upstream.headers.get('content-range');
-    if (upstream.status === 206 && (!contentRange || !/^bytes \d+-\d+\/(?:\d+|\*)$/i.test(contentRange))) {
-      throw new Error('Invalid range response');
+    const rangeValidation = validateRangeAndLengthResponse({
+      requestedRange: parsedRange,
+      status: upstream.status,
+      contentRangeHeader: upstream.headers.get('content-range'),
+      contentLengthHeader: upstream.headers.get('content-length'),
+    });
+    if (!rangeValidation.valid) {
+      throw new Error(rangeValidation.reason || 'Invalid range response');
     }
 
     if (req.method === 'HEAD') {
@@ -747,14 +1032,14 @@ async function deliver(
     const bodyStream = upstream.body;
     if (!bodyStream) throw new Error('Missing media body');
 
-    // Inspect only the leading probe bytes BEFORE sending HTTP headers so corrupt/HTML
-    // responses fall back cleanly on initial requests or return 502 on child requests.
     const { firstChunk, inspection, reader, doneAfterProbe } = await readLeadingProbeFromStream(
       bodyStream,
       {
         expectedKind: route.kind,
         contentType: ct,
         isPartialRange: upstream.status === 206,
+        rangeStart: rangeValidation.parsedContentRange?.start,
+        expectedLength: rangeValidation.expectedLength,
       }
     );
 
@@ -772,6 +1057,7 @@ async function deliver(
     res.setHeader('Content-Type', ct);
     res.setHeader('X-Riffan-Media-Route', 'turbostream');
     res.setHeader('X-Riffan-Turbo-Cache', 'bypass');
+    res.setHeader('X-Riffan-Turbo-Integrity', inspection.integrityLevel);
     for (const header of ['content-length', 'content-range', 'accept-ranges']) {
       const value = upstream.headers.get(header);
       if (value) res.setHeader(header, value);
@@ -790,11 +1076,21 @@ async function deliver(
     });
     const sourceReadable = createPrefixedReadable(firstChunk, reader, doneAfterProbe);
     await pipeline(sourceReadable, watchdog, res, { signal: ctrl.signal });
-    perfMonitor.recordVerifiedMediaSegment(
-      performance.now() - startedAt,
-      streamedBytes,
-      inspection.container
-    );
+
+    // Detect truncated transfer against declared Content-Length / Content-Range span
+    if (
+      rangeValidation.expectedLength !== null &&
+      streamedBytes !== rangeValidation.expectedLength
+    ) {
+      throw new Error('Truncated media transfer');
+    }
+
+    const totalMs = performance.now() - startedAt;
+    if (inspection.integrityLevel === 'verified-container') {
+      perfMonitor.recordVerifiedMediaSegment(totalMs, streamedBytes, inspection.container);
+    } else {
+      perfMonitor.recordPartialRangeDelivery(totalMs, streamedBytes);
+    }
   } catch (error) {
     if (deadlineExpired) throw new Error('Gateway deadline');
     throw error;
@@ -921,6 +1217,7 @@ export async function handleTurboMedia(req: express.Request, res: express.Respon
 
   const startedAt = performance.now();
   try {
+    // Only check distributed Redis cooldown on initial entry — never per segment
     if (ticket.initial && (await recovery.isCoolingDistributed(route.id))) {
       throw new Error('Gateway cooling');
     }
@@ -957,6 +1254,7 @@ export async function handleTurboMedia(req: express.Request, res: express.Respon
       res.redirect(307, publicPrefix() + legacyPath + '?' + params.toString());
       return;
     }
+    res.setHeader('X-Riffan-Turbo-Recovery', 'fallback-required');
     res.status(502).end();
   }
 }
