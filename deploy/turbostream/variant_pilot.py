@@ -17,6 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 from urllib.parse import urlsplit, urljoin, urlencode
+from urllib.error import HTTPError
 from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler, Request
 
 APP = "riffan-riffan-8hyrnl"
@@ -61,7 +62,11 @@ def manifest(url):
 def choose(source):
     host=public_origin(source)
     if urlsplit(source).query:raise ValueError("Dynamic source URL")
-    lines=manifest(source)
+    try:
+        lines=manifest(source)
+    except HTTPError as e:
+        print(json.dumps({"stage":"origin_entry","http":e.code,"redirect_refused":300<=e.code<400}),flush=True)
+        raise
     candidates=[]
     for i,line in enumerate(lines[:-1]):
         if not line.startswith("#EXT-X-STREAM-INF:"):continue
@@ -84,7 +89,11 @@ def choose(source):
         # A low-bandwidth variant is sufficient for a transport experiment.
         # This is not a permanent quality policy.
         target=min(candidates,key=lambda x:x[0])[1]
-        lines=manifest(target)
+        try:
+            lines=manifest(target)
+        except HTTPError as e:
+            print(json.dumps({"stage":"origin_variant","http":e.code,"redirect_refused":300<=e.code<400}),flush=True)
+            raise
     paired=0
     pending=False
     for line in lines:
@@ -156,7 +165,11 @@ def main():
             url=local_url(entry,base,port)
             for stage in range(1,5):
                 started=time.monotonic()
-                raw=read(url,MAX_MANIFEST+1)
+                try:
+                    raw=read(url,MAX_MANIFEST+1)
+                except HTTPError as e:
+                    print(json.dumps({"stage":stage,"http":e.code,"redirect_refused":300<=e.code<400}),flush=True)
+                    raise
                 ms=round((time.monotonic()-started)*1000)
                 if raw.startswith(b"#EXTM3U"):
                     if len(raw)>MAX_MANIFEST:raise ValueError("Oversize pilot playlist")
