@@ -8,6 +8,7 @@ import JSZip from 'jszip';
 import { logger } from '../utils/logger.ts';
 import { studioOllamaChat, studioOllamaConfig } from './studioOllama.ts';
 import { karaokeWordCentiseconds, normalizeCaptionWords, captionGroupSize } from '../../shared/studioCaptionMotion.ts';
+import { buildMotionLayerAss } from '../../shared/studioMotionLayers.ts';
 import {narrativeHints,type MoviePlotContext} from './studioMovieContext.ts';
 import { recapPartWindows, validateRecapPart, parseRecapJson, compactRecapWindows, recapOutputBudget, buildVerifiedAudioDraft, type RecapAct } from './studioNarratedRecap.ts';
 import {
@@ -1993,6 +1994,10 @@ export async function renderCineStudioSceneClip(opts: {
     }
   }
 
+  const layerAssPath=path.join(opts.workDir,`layers_${String(opts.scene.id).replace(/[^a-zA-Z0-9_-]/g,'_')}.ass`);
+  const layerAss=buildMotionLayerAss(opts.scene.motionLayers,targetW,targetH,finalTargetDur);
+  if(layerAss)await fs.promises.writeFile(layerAssPath,layerAss,'utf8');
+
   const preset = opts.project.resolution === '1080p' ? 'superfast' : 'ultrafast';
 
   interface RenderAttemptConfig {
@@ -2222,6 +2227,8 @@ export async function renderCineStudioSceneClip(opts: {
       }
     }
 
+    // User-authored layers are part of the output even on safe render retries.
+    if(layerAss)extraChain.push(`ass='${escapeFfmpegFilterPath(layerAssPath)}'`);
     let vfGraph = `${vFilters.join(';')};[vbase]${extraChain.join(',')}[vout]`;
 
     const safeSeek = Math.max(0, attempt.seekSec);
@@ -2534,6 +2541,7 @@ export async function renderCineStudioSceneClip(opts: {
   } finally {
     await fs.promises.rm(rawInputPath, { force: true }).catch(() => {});
     await fs.promises.rm(assPath, { force: true }).catch(() => {});
+    await fs.promises.rm(layerAssPath, { force: true }).catch(() => {});
   }
 
   const finalIntegrity = await verifyRenderedMp4Integrity(opts.outputPath, 1.5);
