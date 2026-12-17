@@ -225,3 +225,9 @@ Las mediciones de esta sección sustituyen las conclusiones de disponibilidad de
 | Automatización y recursos | En curso. Se guardaron imágenes y configuración privada previa en el VPS. Ante regresión, restaurar la imagen etiquetada riffan-recovery:before-c343c22 y la instantánea de Edge. Sin migraciones. |
 
 Validación local de la rama con 102 pruebas en 19 archivos Vitest. La auditoría FFmpeg mide avance, huecos PTS, vídeo estático y errores en una pasada. El muestreo opcional --headers abre una petición adicional. No acredita la ruta del decodificador ni la sincronía percibida.
+
+### Despliegue 653d38e4 · 03:22 UTC
+
+Dokploy construyó aa88fea0. Swarm confirmó completed. Edge sincronizado con la misma imagen, mapa y configuración, con respuesta 200 en la comprobación directa. La comprobación inicial de Edge tuvo un timeout. GitHub confirmó la fusión de #18. Nocturno pasó de 404 a una temporada con episodios 1–8 en la API pública. En Chromium se vio una tarjeta In Time y la lista de eventos deportivos. El primer intento de abrir la serie agotó el tiempo de arranque. La 1 y Antena 3 agotaron la espera de la interfaz. La 2 registró un único fotograma a 21575 ms, 1280×720, una espera y audio silenciado. No se acredita reproducción estable. Se interrumpió la serie de arranques en frío para reducir carga en el VPS.
+
+Se observaron 90 respuestas 401 en dos minutos. Corrección posterior en fetchTmdbJson para omitir consultas sin clave, con 16 pruebas en 3 archivos y compilación del servidor. Se conserva el acceso a las fuentes existentes.
