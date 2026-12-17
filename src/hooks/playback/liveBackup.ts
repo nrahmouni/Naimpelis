@@ -134,7 +134,7 @@ export function noteLiveResult(channel: string, url: string, ok: boolean, now = 
     if (baseUrl && baseUrl !== normalizedUrl) state.bad.set(baseUrl, now + 30_000);
     if (state.good === normalizedUrl || state.good === baseUrl || state.good === url) state.good = '';
   }
-  state.until = now + 120_000;
+  state.until = now + (ok ? 600_000 : 120_000);
   recent.delete(channel);
   if (recent.size >= 64) recent.delete(recent.keys().next().value!);
   recent.set(channel, state);
@@ -167,6 +167,7 @@ export function preferRecentLive<T extends { sig: Pick<StreamTrack, 'sourceUrl' 
     if (status === 'degraded' || recentFailureCount > 0) return -2;
     if (priority && item === list[0]) return 3;
     if (state?.good && (state.good === canonical || state.good === baseUrl || state.good === sourceUrl)) return 2;
+    if ((freshHealth?.qoeRebuffers || 0) >= 2) return -1;
     if (status === 'up' || status === 'healthy') {
       // Prefer a faster verified peer, retaining catalog order for small differences.
       const latency = health?.latencyMs;

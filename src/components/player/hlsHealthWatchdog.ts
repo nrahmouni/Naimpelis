@@ -126,6 +126,9 @@ export function scoreBackupSatelliteTrack(
     }
   }
 
+  // Repeated stalls are stronger evidence than a single fast manifest.
+  score -= Math.min(160, (track.health?.qoeRebuffers || 0) * 40);
+
   // Prefer switching to a different upstream provider/host when the active provider just failed
   if (failedProviderGroups && failedProviderGroups.size > 0) {
     const group = extractLiveProviderGroup(track.sourceUrl);

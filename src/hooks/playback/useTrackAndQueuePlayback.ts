@@ -374,7 +374,8 @@ export function createTrackAndQueuePlaybackHandlers(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          platform: isGoogleTvEnvironment() ? 'tv' : 'web',
+          platform: isGoogleTvEnvironment() ? 'android-tv' : 'web',
+          vertical: videoState.isLive ? 'tv' : 'cine',
           startupMs: 0,
           sourceUrl: currentRawUrl,
           failed: true,

@@ -60,6 +60,7 @@ interface UsePlayerVideoCallbacksParams {
 
 export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   const prefetchedNextEpForUrlRef = React.useRef<string>('');
+  const quality = React.useRef({ url: '', startupMs: 0, clock: 0, played: 0, waitingSince: 0, rebufferMs: 0, sent: false });
   const speculative = React.useRef<AbortController | null>(null);
   const activeUrlRef = React.useRef(p.videoState.url);
   activeUrlRef.current = p.videoState.url;
@@ -113,6 +114,38 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   const onTimeUpdate = (e: React.SyntheticEvent<HTMLVideoElement>) => {
     const ct = e.currentTarget.currentTime;
     const dur = e.currentTarget.duration || 0;
+    // Score a source only after 30 seconds actually watched. Ignore timeline jumps,
+    // autoplay blocks and repeated playing events. Send once per tune.
+    const sample = quality.current;
+    const video = e.currentTarget;
+    if (sample.url && sample.url === p.videoState.url && !sample.sent) {
+      const delta = ct - sample.clock;
+      sample.clock = ct;
+      if (!video.paused && !video.seeking && video.videoWidth > 0 && delta > 0 && delta < 1.5) {
+        sample.played += delta / Math.max(0.25, video.playbackRate || 1);
+        if (sample.waitingSince) {
+          sample.rebufferMs += Math.max(0, Date.now() - sample.waitingSince);
+          sample.waitingSince = 0;
+        }
+        if (sample.played >= 30) {
+          sample.sent = true;
+          const track = p.videoState.tracks?.[p.videoState.activeTrackIndex];
+          const raw = track?.sourceUrl || p.videoState.url;
+          void fetch('/api/metrics/qoe', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              platform: p.isTvMode ? 'smart-tv' : 'web',
+              vertical: p.videoState.isLive ? 'tv' : 'cine',
+              startupMs: sample.startupMs,
+              resolution: video.videoHeight ? video.videoHeight + 'p' : undefined,
+              rebufferCount: Math.min(100, p.rebufferCountRef.current),
+              rebufferMs: Math.min(600000, sample.rebufferMs),
+              sourceUrl: raw.length <= 600 ? raw : undefined,
+            }),
+          }).catch(() => {});
+        }
+      }
+    }
     const advanced = Math.abs(ct - p.latestCurrentTimeRef.current) >= 0.03;
     p.latestCurrentTimeRef.current = ct;
     if (!p.isExtracting && !e.currentTarget.paused && !e.currentTarget.seeking && advanced && e.currentTarget.videoWidth > 0) {
@@ -208,6 +241,11 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
         try { v.currentTime = gap; return; } catch { /* leave buffering visible */ }
       }
       if (Math.abs(v.currentTime - waitAtTime) < 0.08 && v.readyState < 3) {
+        const sample = quality.current;
+        if (sample.url === url && !sample.waitingSince && !sample.sent) {
+          sample.waitingSince = waitStartedAt;
+          latest.rebufferCountRef.current++;
+        }
         markPlaybackTraceRebuffer(kind, { readyState: v.readyState, netState: v.networkState, ct: v.currentTime });
         if (latest.videoState.isLive && (v.currentTime > 0.25 || v.readyState >= 2)) latest.setStreamRefreshPhase?.('recovering');
         latest.setIsBuffering(true);
@@ -241,7 +279,6 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
       p.qoeStartupSentForUrlRef.current = p.videoState.url;
       const startupMs = Math.max(0, Math.min(60_000, Date.now() - p.streamLoadStartRef.current));
       recordStartupTtffMetric(startupMs, Boolean(p.videoState.isLive));
-      const activeTrack = p.videoState.tracks?.[p.videoState.activeTrackIndex];
       const startedAt=p.streamLoadStartRef.current;
       const measuredUrl=p.videoState.url;
       const isLive=Boolean(p.videoState.isLive);
@@ -254,26 +291,8 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
           markPlaybackTracePresentedFrame();
         });
       }
-      const resolution =
-        v.videoHeight >= 1080
-          ? '1080p'
-          : v.videoHeight >= 720
-          ? '720p'
-          : v.videoHeight > 0
-          ? `${v.videoHeight}p`
-          : undefined;
-      fetch('/api/metrics/qoe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          platform: p.isTvMode ? 'smart-tv' : 'web',
-          startupMs,
-          rebufferCount: p.rebufferCountRef.current,
-          resolution,
-          stallFailoverUsed: false,
-          sourceUrl: activeTrack?.sourceUrl || p.videoState.url,
-        }),
-      }).catch(() => {});
+      quality.current = { url: measuredUrl, startupMs, clock: v.currentTime, played: 0,
+        waitingSince: 0, rebufferMs: 0, sent: false };
     }
     if (p.showControlsRef.current) {
       p.scheduleHideControls();
@@ -281,6 +300,7 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   };
 
   const onPause = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    quality.current.waitingSince = 0;
     p.clearBufferingIndicator();
     p.setLocalPlaying(false);
     if (p.controlsTimeoutRef.current) {

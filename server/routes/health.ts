@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { createHash } from 'node:crypto';
 import path from 'path';
 import type express from 'express';
 import { z } from 'zod';
@@ -69,6 +70,7 @@ export const clientErrorReportSchema = z.object({
 });
 
 const qoeBodySchema = z.object({
+  vertical: z.enum(['tv', 'cine']).optional(),
   platform: z.enum(['web', 'android-mobile', 'android-tv', 'smart-tv']).optional(),
   startupMs: z.number().finite().min(0).max(60_000),
   rebufferCount: z.number().finite().min(0).max(100).optional(),
@@ -627,7 +629,8 @@ export function registerOperationalRoutes(
       const provMatch = sample.sourceUrl.match(/\/api\/providers\/(?:stream|live|vod|series-stream)\/([^/]+)/i);
       const isLiveProv = /\/api\/providers\/(?:stream|live)\//i.test(sample.sourceUrl);
       const isVodProv = /\/api\/providers\/(?:vod|series-stream)\//i.test(sample.sourceUrl);
-      const qoeOk = !sample.failed && !sample.stallFailoverUsed;
+      const qoeOk = !sample.failed && !sample.stallFailoverUsed &&
+        sample.rebufferCount < 2 && (sample.rebufferMs || 0) < 5000;
       if (provMatch?.[1]) {
         recordSignalOutcome({
           domain: isVodProv ? 'vod' : 'live',
@@ -655,11 +658,15 @@ export function registerOperationalRoutes(
       }
     }
 
+    // Never persist provider credentials, query tokens or signed playback URLs.
+    if (sample.sourceUrl) {
+      sample.sourceUrl = 'source:' + createHash('sha256').update(sample.sourceUrl.split(/[?#]/, 1)[0]).digest('hex').slice(0, 32);
+    }
     qoeRingBuffer.push(sample);
     if (qoeRingBuffer.length > MAX_QOE_SAMPLES) {
       qoeRingBuffer.shift();
     }
-    void persistQoeSample(sample);
+    void persistQoeSample({ ...sample, vertical: body.vertical || 'tv' });
     return res.json({ success: true, requestId: sample.requestId });
   });
 

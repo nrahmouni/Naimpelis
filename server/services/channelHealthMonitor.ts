@@ -254,13 +254,15 @@ export class ChannelHealthMonitor {
     const prevRebuffers = prev?.qoeRebuffers || 0;
     const prevQoeFails = prev?.qoeFailures || 0;
     const qoeFailures = feedback.failed ? prevQoeFails + 1 : Math.max(0, prevQoeFails - 1);
-    const qoeRebuffers = prevRebuffers + (feedback.rebufferCount || 0);
+    // Retire old penalties as subsequent sustained sessions succeed.
+    const qoeRebuffers = Math.min(12, Math.max(0, prevRebuffers -
+      (feedback.failed || feedback.rebufferCount ? 0 : 1)) + (feedback.rebufferCount || 0));
     const nextStatus: ChannelHealthStatus =
       feedback.failed && qoeFailures >= 2
         ? 'down'
         : feedback.failed || (feedback.startupMs && feedback.startupMs > DEGRADED_LATENCY_MS) || (feedback.rebufferCount || 0) >= 2
           ? 'degraded'
-          : prev?.status || 'up';
+          : qoeFailures > 0 ? 'degraded' : 'up';
 
     this.trackHealth.set(key, {
       status: nextStatus,
