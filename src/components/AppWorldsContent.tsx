@@ -23,9 +23,6 @@ const MediaCatalogHub = lazyWithRetry(() =>
   import('./MediaCatalogHub').then((m) => ({ default: m.MediaCatalogHub }))
 );
 
-const GamesHubSection = lazyWithRetry(() =>
-  import('./GamesHubSection').then((m) => ({ default: m.GamesHubSection }))
-);
 const BelixWorldView = lazyWithRetry(() =>
   import('./belix/BelixWorldView').then((m) => ({ default: m.BelixWorldView }))
 );
@@ -44,11 +41,6 @@ const DaznMovistarWorldView = lazyWithRetry(() =>
   }))
 );
 const TrailerFeed = lazyWithRetry(() => import('./reels/TrailerFeed').then(m=>({default:m.TrailerFeed})));
-const RiffanMusicWorldView = lazyWithRetry(() =>
-  import('./music/RiffanMusicWorldView').then((m) => ({
-    default: m.RiffanMusicWorldView,
-  }))
-);
 const ChampionsWorldView = lazyWithRetry(() =>
   import('./champions/ChampionsWorldView').then((m) => ({
     default: m.ChampionsWorldView,
@@ -584,70 +576,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     );
   }
 
-  if (activeWorld === 'juegos') {
-    return (
-      <WorldShell
-        world="juegos"
-        title={pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' })}
-        lang={lang}
-        sessionMode={sessionMode}
-        onUpgradeSoloToParty={() =>
-          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-        }
-        onShareWorld={handleShareActiveWorld}
-        onBack={() => {
-          if (roomState.isInActiveGame) {
-            roomState.setIsInActiveGame(false);
-            roomState.setForcedOpenGame(null);
-          }
-          goBackWorld();
-        }}
-        onGoHome={() => {
-          if (roomState.isInActiveGame) {
-            roomState.setIsInActiveGame(false);
-            roomState.setForcedOpenGame(null);
-          }
-          goHome();
-        }}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
-        fullHeight={roomState.isInActiveGame}
-        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
-      >
-        <div
-          className={
-            roomState.isInActiveGame
-              ? 'flex-1 min-h-0 flex flex-col overflow-hidden'
-              : 'w-full flex flex-col'
-          }
-        >
-          <GamesHubSection
-            lang={lang}
-            roomId={roomId}
-            currentUser={currentUser}
-            participants={roomState.participants}
-            roomBoardGame={roomState.roomGameState}
-            roomPartyGame={roomState.partyGameState}
-            roomPinturilloGame={roomState.pinturilloState}
-            roomPoolGame={roomState.poolGameState}
-            roomChapasGame={roomState.chapasGameState}
-            roomHeadSoccerGame={roomState.headSoccerGameState}
-            headSoccerSyncSnapshot={roomState.headSoccerSyncSnapshot}
-            headSoccerPeerInput={roomState.headSoccerPeerInput}
-            roomPokerGame={roomState.pokerGameState}
-            roomBlackjackGame={roomState.blackjackGameState}
-            matchResponses={roomState.matchResponses}
-            gameMoveError={roomState.gameMoveError}
-            isHost={isHostUser}
-            voiceChat={voiceChat}
-            requestedGameOpen={roomState.forcedOpenGame}
-            onSelectedGameChange={handleSelectedGameChange}
-            {...roomGameActions}
-          />
-        </div>
-      </WorldShell>
-    );
-  }
-
   if (activeWorld === 'belix') {
     return (
       <WorldShell
@@ -881,30 +809,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onDetails={movie=>{const store=useAppStore.getState();store.setRequestedSeriesModal(null);store.setRequestedMovieModal(movie);}}
         onSave={movie=>socialActions.handleToggleCatalogFavorite(movie)}/>
     </React.Suspense>;
-  }
-
-  if (activeWorld === 'music') {
-    return (
-      <WorldShell
-        world="music"
-        title={pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' })}
-        lang={lang}
-        sessionMode={sessionMode}
-        onUpgradeSoloToParty={() =>
-          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-        }
-        onShareWorld={handleShareActiveWorld}
-        onBack={goBackWorld}
-        onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
-        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
-      >
-        <RiffanMusicWorldView
-          lang={lang}
-          externalSearchQuery={worldSearchQuery}
-        />
-      </WorldShell>
-    );
   }
 
   if (activeWorld === 'champions') {

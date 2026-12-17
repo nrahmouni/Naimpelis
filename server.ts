@@ -59,7 +59,6 @@ import { registerFutbolVivoRoutes } from './server/routes/futbolVivoRoutes.ts';
 import { registerProvidersRoutes } from './server/routes/providersRoutes.ts';
 import { registerAtresplayerRoutes } from './server/routes/atresplayerRoutes.ts';
 import { registerMovistarDaznRoutes } from './server/routes/movistarDaznRoutes.ts';
-import { registerMusicRoutes } from './server/routes/musicRoutes.ts';
 import { registerVpnGatewayRoutes } from './server/routes/vpnGatewayRoutes.ts';
 import { registerEleccionesRoutes } from './server/routes/eleccionesRoutes.ts';
 import { registerCastRoutes } from './server/routes/castRoutes.ts';
@@ -213,7 +212,6 @@ app.use(
         p.startsWith('/api/providers/seg') ||
         p.startsWith('/api/providers/vod') ||
         p.startsWith('/api/providers/series-stream') ||
-        p.startsWith('/api/music/stream-proxy') ||
         p.startsWith('/api/cast/media') ||
         p.startsWith('/api/drive/media/') ||
         p.startsWith('/api/clips/') ||
@@ -300,7 +298,6 @@ app.use('/api', (req, res, next) => {
   next();
 });
 app.use('/api/ai', express.json({ limit: '10mb' }));
-app.use('/api/music/match-tracks', express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use((req, res, next) => {
   if (!req.path.startsWith('/api')) return next();
@@ -381,11 +378,6 @@ const adminRateLimit = createSlidingWindowRateLimiter({
   keyPrefix: 'admin-api',
 });
 
-const musicMatchRateLimit = createSlidingWindowRateLimiter({
-  maxRequests: 20,
-  windowMs: 60_000,
-  keyPrefix: 'music-match',
-});
 
 const embedAndImgProxyRateLimit = createSlidingWindowRateLimiter({
   maxRequests: 180,
@@ -396,7 +388,6 @@ const embedAndImgProxyRateLimit = createSlidingWindowRateLimiter({
 app.use('/api/extract/stream', extractStreamRateLimit);
 app.use('/api/hls-proxy', hlsProxyRateLimit);
 app.use('/api/admin', adminRateLimit);
-app.use('/api/music/match-tracks', musicMatchRateLimit);
 app.use(['/api/img-proxy', '/api/embed-proxy', '/api/embed-script', '/api/embed-fetch'], embedAndImgProxyRateLimit);
 
 registerOperationalRoutes(app, {
@@ -448,7 +439,6 @@ registerFutbolVivoRoutes(app, { getPublicOrigin });
 registerProvidersRoutes(app, { getPublicOrigin });
 registerAtresplayerRoutes(app);
 registerMovistarDaznRoutes(app);
-registerMusicRoutes(app);
 registerVpnGatewayRoutes(app);
 registerEleccionesRoutes(app);
 registerPushRoutes(app);
