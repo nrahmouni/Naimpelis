@@ -66,7 +66,7 @@ it('retries failed preparation and coalesces successful lookups by language', as
   const { warmCatalog } = await import('../src/utils/warmCatalog');
   vi.useFakeTimers();
   const request = vi.fn().mockResolvedValueOnce(new Response('',{status:503}))
-    .mockImplementation(async()=>Response.json({success:true}));
+    .mockImplementation(async()=>Response.json({success:true,mode:'hls',streamUrl:'/api/test.m3u8'}));
   vi.stubGlobal('fetch',request);
   for (const lang of ['ES','ES','ES','EN']) {
     warmCatalog(new URLSearchParams({tmdbId:'12',preferLang:lang}));
@@ -137,7 +137,7 @@ it('uses a matching preloaded episode once, never across languages, force or exp
   const {warmCatalog, takeWarmCatalog} = await import('../src/utils/warmCatalog');
   const {fetchVodSearchJson} = await import('../src/utils/safeFetchJson');
   vi.useFakeTimers();
-  const data = {success:true, streamUrl:'/api/test.m3u8'};
+  const data = {success:true, mode:'hls',streamUrl:'/api/test.m3u8'};
   const request = vi.fn(async () => Response.json(data));
   vi.stubGlobal('fetch',request);
   const params = new URLSearchParams('tmdbId=88&mediaType=tv&season=1&episode=2&preferLang=ES');
@@ -150,8 +150,26 @@ it('uses a matching preloaded episode once, never across languages, force or exp
   expect(request).toHaveBeenCalledTimes(1);
   expect(takeWarmCatalog(url)).toBeUndefined();
   warmCatalog(params);
-  await vi.advanceTimersByTimeAsync(13000);
+  await vi.advanceTimersByTimeAsync(21000);
   expect(takeWarmCatalog(url)).toBeUndefined();
+});
+
+it('does not hand off an incomplete, mismatched, or already expiring preparation', async () => {
+  const {warmCatalog, takeWarmCatalog} = await import('../src/utils/warmCatalog');
+  vi.useFakeTimers();
+  const responses = [
+    {success:true, streamUrl:'/api/test.m3u8'},
+    {success:true, mode:'hls', streamUrl:'/api/test.m3u8', resolvedLang:'LAT'},
+    {success:true, mode:'hls', streamUrl:'/api/test.m3u8', languageFallbackUsed:true},
+    {success:true, mode:'hls', streamUrl:'/api/test.m3u8', expiresAt:Date.now()+1000},
+  ];
+  vi.stubGlobal('fetch',vi.fn(async()=>Response.json(responses.shift())));
+  for(let i=0;i<4;i++){
+    const params=new URLSearchParams({tmdbId:String(900+i),mediaType:'movie',preferLang:'ES'});
+    warmCatalog(params);
+    await vi.advanceTimersByTimeAsync(150);
+    expect(takeWarmCatalog('/api/extract/stream?'+params)).toBeUndefined();
+  }
 });
 
 it('uses measured latency only for fresh healthy alternatives', () => {

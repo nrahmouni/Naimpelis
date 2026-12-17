@@ -41,8 +41,10 @@ export function warmCatalog(params: URLSearchParams, delay = 120) {
     }).then(async response => {
       const data = response.ok ? await response.json() : null;
       if (!data?.success || data.languageFallbackUsed || !['hls','direct'].includes(data.mode)) return invalidate();
+      const preferred = String(params.get('preferLang') || '').toUpperCase();
+      if (preferred && data.resolvedLang && String(data.resolvedLang).toUpperCase() !== preferred) return invalidate();
       if (!data.streamUrl || !params.get('tmdbId') || params.has('force') || params.has('forceSpanish') ||
-          Boolean(params.get('url')) || prepared.get(key) !== until || until <= Date.now()) return;
+          Boolean(params.get('url')) || prepared.get(key) !== until || until <= Date.now()) return invalidate();
       // The deduplication window is not the lifetime of a playable handoff.
       // Keep resolved links briefly and never beyond the upstream expiry.
       const now = Date.now();

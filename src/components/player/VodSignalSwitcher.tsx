@@ -20,7 +20,7 @@ import {
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useFocusTrap } from '../../utils/useFocusTrap';
 import { SourceHealthLabel } from './SourceHealthLabel';
-import { getFeedHealth } from './playbackRecoveryPolicy';
+import { getFeedHealth, summarizeFeedHealth } from './playbackRecoveryPolicy';
 import type { AppLanguage, StreamTrack, SubtitleTrackItem } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -202,6 +202,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
       });
   }, [tracks, activeTrackIndex, mediaTitle, mediaSubtitle, lang]);
 
+  const sourceHealth = summarizeFeedHealth(tracks);
   const availableLangs = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of enriched) {
@@ -420,7 +421,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
               )}
 
               <div className="px-3 py-1.5 text-[11px] text-zinc-400 border-b border-white/[0.06]" aria-live="polite">
-                {pickLang(lang, { es: 'Mostrando', ca: 'Mostrant', en: 'Showing' })} {filteredServers.length} / {enriched.length} · {pickLang(lang, { es: 'fuentes encontradas (no todas verificadas)', ca: 'fonts trobades (no totes verificades)', en: 'sources found (not all verified)' })}
+                {filteredServers.length} / {enriched.length} {pickLang(lang,{es:'fuentes',ca:'fonts',en:'sources'})} · <span className="text-emerald-300">{sourceHealth.available} {pickLang(lang,{es:'con conexión comprobada',ca:'amb connexió comprovada',en:'connection checked'})}</span> · {sourceHealth.unchecked} {pickLang(lang,{es:'sin comprobar',ca:'sense comprovar',en:'unchecked'})}
               </div>
               {/* Server list */}
               <div className="rtv-source-list flex-1 min-h-0 overflow-y-auto p-3 space-y-2">

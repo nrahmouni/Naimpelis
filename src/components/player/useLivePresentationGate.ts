@@ -29,7 +29,7 @@ export function useLivePresentationGate(
     let canvasBlocked = false;
     const canvas = document.createElement('canvas');
     canvas.width = 32; canvas.height = 18;
-    const ctx = canvas.getContext('2d', {willReadFrequently:true});
+    const ctx = live ? canvas.getContext('2d', {willReadFrequently:true}) : null;
     const publish = (next: LivePictureState) => {
       if (disposed || next === state) return;
       state = next; setSnapshot({url,state:next});
@@ -78,12 +78,15 @@ export function useLivePresentationGate(
         if (++good >= 2 && state !== 'corrupt') publish('ready');
       }
     };
+    const resetTimeSample = () => { lastTime = -1; good = 0; bad = 0; unreadable = 0; };
+    video.addEventListener('seeking',resetTimeSample);
     video.addEventListener('loadstart',reset);
     video.addEventListener('emptied',reset);
     const interval = window.setInterval(tick,220);
     return () => {
       disposed = true;
       window.clearInterval(interval);
+      video.removeEventListener('seeking',resetTimeSample);
       video.removeEventListener('loadstart',reset);
       video.removeEventListener('emptied',reset);
     };

@@ -105,7 +105,7 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
     const dur = e.currentTarget.duration || 0;
     const advanced = Math.abs(ct - p.latestCurrentTimeRef.current) >= 0.03;
     p.latestCurrentTimeRef.current = ct;
-    if (!e.currentTarget.paused && (advanced || e.currentTarget.readyState >= 3)) {
+    if (!e.currentTarget.paused && !e.currentTarget.seeking && advanced && e.currentTarget.videoWidth > 0) {
       p.clearBufferingIndicator();
     }
     const liveDvrActive = Boolean(p.videoState.isLive && useAppStore.getState().liveDvrEnabled);
@@ -211,10 +211,9 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   };
 
   const onPlaying = (e: React.SyntheticEvent<HTMLVideoElement>) => {
-    p.clearBufferingIndicator();
-    p.setLocalPlaying(true);
-    p.setStreamError(null);
     const v = e.currentTarget;
+    // playing can fire before the media clock advances; do not clear a startup error here.
+    if (v.readyState >= 2 && v.videoWidth > 0 && !v.paused) p.setLocalPlaying(true);
     let bufferedAheadSec = 0;
     try {
       if (v.buffered && v.buffered.length > 0) {
@@ -230,7 +229,7 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
       bufferedAheadSec,
       videoElement: v,
     });
-    if (p.videoState.url && p.qoeStartupSentForUrlRef.current !== p.videoState.url) {
+    if (p.videoState.url && v.videoWidth > 0 && v.readyState >= 2 && p.qoeStartupSentForUrlRef.current !== p.videoState.url) {
       p.qoeStartupSentForUrlRef.current = p.videoState.url;
       const startupMs = Math.max(0, Math.min(60_000, Date.now() - p.streamLoadStartRef.current));
       recordStartupTtffMetric(startupMs, Boolean(p.videoState.isLive));
