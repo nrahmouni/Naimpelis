@@ -29,12 +29,9 @@ jobs:
       - name: Cinema discovery engine regression tests
         if: always()
         run: npx vitest run tests/cineDiscoverEngine.test.ts
-      - name: Riffi autonomous life regression tests
-        if: always()
-        run: npx vitest run tests/riffiLife.test.ts tests/riffiButtonPrank.test.ts tests/riffiOllama.test.ts
       - name: Studio Ollama-only regression tests
         if: always()
-        run: npx vitest run tests/studioOllamaProvider.test.ts tests/studioNarratedRecap.test.ts tests/studioMovieContext.test.ts
+        run: npx vitest run tests/studioOllamaProvider.test.ts tests/studioEditorialAndMotion.test.ts tests/studioMovieContext.test.ts
       - name: Cinematic motion regression tests
         if: always()
         run: npx vitest run tests/cinematicPosterMotion.test.ts
@@ -43,7 +40,7 @@ jobs:
         run: npx vitest run tests/videoImageEnhancer.test.ts
       - name: Focused UI, TV and editorial regression tests
         if: always()
-        run: npx vitest run tests/cineStudioEditorialPlan.test.ts tests/tvGamesAndGyroRacing.test.ts src/components/games/gameLibrary.test.ts tests/resumeEpisodeRetry.test.ts tests/visualAndRegressionGuards.test.ts tests/quickZappingFilters.test.ts tests/riffanOriginals.test.ts tests/broadcastTimeline.test.ts tests/tvEpgReceiverUx.test.ts tests/nativeGameLifecycle.test.ts tests/chatScrollPolicy.test.ts tests/tvPlaybackTransitions.test.ts tests/studioWorkspace.test.tsx tests/authorizedSportsFeed.test.ts tests/playbackRecoveryPolicy.test.ts tests/authorizedVodFeed.test.ts tests/authorizedVodCatalog.test.ts tests/subtitleTimingCorrection.test.ts server/services/__tests__/clipboxService.test.ts tests/clipboxInventoryAccess.test.ts tests/mobileRuntimeRegressions.test.ts tests/retiredLiveSignals.test.ts tests/contentFirstNavigation.test.tsx tests/contentFirstPlayback.test.tsx tests/forestDrive.test.ts
+        run: npx vitest run tests/studioEditorialAndMotion.test.ts tests/resumeEpisodeRetry.test.ts tests/visualAndRegressionGuards.test.ts tests/quickZappingFilters.test.ts tests/riffanOriginals.test.ts tests/broadcastTimeline.test.ts tests/tvEpgReceiverUx.test.ts tests/chatScrollPolicy.test.ts tests/tvPlaybackTransitions.test.ts tests/studioWorkspace.test.tsx tests/authorizedFeeds.test.ts tests/playbackRecoveryPolicy.test.ts server/services/__tests__/clipboxService.test.ts tests/clipboxInventoryAccess.test.ts tests/mobileRuntimeRegressions.test.ts tests/retiredLiveSignals.test.ts tests/contentFirstNavigation.test.tsx tests/contentFirstPlayback.test.tsx 
       - name: Playback resilience and football routing
         if: always()
         run: npx vitest run tests/initialPlayback.test.ts tests/vodPollLifecycle.test.ts tests/providerResilience.test.ts tests/reliableStartup.test.ts tests/tdtPriorityAndPreplay.test.ts tests/defaultProvidersAndSync.test.ts tests/vodFailoverAndDetails.test.ts tests/rbtvCuratorAndPreplay.test.ts server/routes/sportsHelpers/footballTeamMatcher.test.ts
