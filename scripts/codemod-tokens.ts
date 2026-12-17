@@ -33,7 +33,7 @@ const EXCLUDED_PATH_FRAGMENTS = [
 // Official 4 glass surfaces allowed to retain backdrop-blur / .glass-panel
 const GLASS_APPROVED_FILES = new Set([
   'src/design-system/primitives/CommandPalette.tsx',
-  'src/design-system/primitives/Sheet.tsx',
+  'src/design-system/primitives/DialogPrimitives.tsx',
   'src/components/CommandSearchModal.tsx',
   'src/components/FriendsInviteModal.tsx',
   'src/components/navigation/WorldSwitcher.tsx',

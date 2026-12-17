@@ -1,6 +1,6 @@
-export { Button, buttonVariants, type ButtonProps } from './Button';
-export { IconButton, iconButtonVariants, type IconButtonProps } from './IconButton';
-export { Input, type InputProps } from './Input';
+export { Button, buttonVariants, type ButtonProps } from './ActionPrimitives';
+export { IconButton, iconButtonVariants, type IconButtonProps } from './ActionPrimitives';
+export { Input, type InputProps } from './FormPrimitives';
 export {
   Chip,
   Tag,
@@ -10,7 +10,7 @@ export {
   type TagProps,
   type BadgeProps,
   type SemanticTone,
-} from './Chip';
+} from './ActionPrimitives';
 export { Avatar, type AvatarProps } from './DisplayPrimitives';
 export {
   Skeleton,
@@ -21,17 +21,17 @@ export {
 export { Divider, type DividerProps } from './DisplayPrimitives';
 export { Tooltip, type TooltipProps } from './FloatingPrimitives';
 export { Popover, type PopoverProps } from './FloatingPrimitives';
-export { Sheet, BottomSheet, type SheetProps, type BottomSheetProps } from './Sheet';
-export { Modal, type ModalProps } from './Modal';
+export { Sheet, BottomSheet, type SheetProps, type BottomSheetProps } from './DialogPrimitives';
+export { Modal, type ModalProps } from './DialogPrimitives';
 export { ToastViewport, toast, useToastStore, type ToastItem, type ToastTone } from './Toast';
-export { Tabs, type TabsProps, type TabOption } from './Tabs';
+export { Tabs, type TabsProps, type TabOption } from './NavigationPrimitives';
 export {
   Segmented,
   SegmentedControl,
   type SegmentedProps,
   type SegmentedControlProps,
   type SegmentedOption,
-} from './Segmented';
+} from './NavigationPrimitives';
 export {
   Switch,
   Checkbox,
@@ -43,8 +43,8 @@ export {
   type RadioOption,
   type SelectProps,
   type SelectOption,
-} from './FormControls';
-export { Rail, type RailProps } from './Rail';
+} from './FormPrimitives';
+export { Rail, type RailProps } from './NavigationPrimitives';
 export {
   Card,
   EmptyState,
