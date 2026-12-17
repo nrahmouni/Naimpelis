@@ -618,7 +618,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         )}
 
       {streamError && !isExtracting && !isMinimized && (
-        <div className="rtv-recovery absolute inset-0 z-40 bg-[#07070B]/[0.97] sm:backdrop-blur-md flex flex-col items-center justify-start sm:justify-center p-2.5 sm:p-6 overflow-y-auto overscroll-contain">
+        <div className="rtv-recovery absolute inset-0 z-40 bg-[#07070B]/[0.97] sm:backdrop-blur-md flex flex-col items-center justify-start p-2.5 sm:p-6 overflow-y-auto overscroll-contain">
           <ErrorState
             lang={lang}
             compact
@@ -651,12 +651,12 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
             className="w-full max-w-md bg-[#0E0F16]/95 border-white/12 shadow-2xl shrink-0"
           >
             {videoRef && (videoState.mode === 'hls' || videoState.mode === 'direct') && (
-              <div className="w-full pt-1">
+              <div className="w-full pt-0.5 flex justify-center">
                 <PlaybackDiagnostics
                   lang={lang}
                   videoRef={videoRef}
                   track={videoState.tracks[videoState.activeTrackIndex]}
-                  className="max-w-none"
+                  presentation="sheet"
                 />
               </div>
             )}

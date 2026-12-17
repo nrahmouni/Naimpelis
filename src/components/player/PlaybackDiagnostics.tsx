@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, ChevronDown } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Activity, ChevronDown, X } from 'lucide-react';
 import type { AppLanguage, StreamTrack } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { SourceHealthLabel } from './SourceHealthLabel';
@@ -17,71 +18,266 @@ function readSnapshot(video: HTMLVideoElement | null): Snapshot {
   let bufferedSeconds: number | null = null;
   if (video) {
     bufferedSeconds = 0;
-    for (let i=0;i<video.buffered.length;i++) {
-      if (video.buffered.start(i)<=video.currentTime&&video.buffered.end(i)>=video.currentTime) {
-        bufferedSeconds=Math.max(0,video.buffered.end(i)-video.currentTime);
+    for (let i = 0; i < video.buffered.length; i++) {
+      if (video.buffered.start(i) <= video.currentTime && video.buffered.end(i) >= video.currentTime) {
+        bufferedSeconds = Math.max(0, video.buffered.end(i) - video.currentTime);
         break;
       }
     }
   }
   return {
     online: typeof navigator === 'undefined' || navigator.onLine !== false,
-    resolution: video?.videoWidth && video.videoHeight ? video.videoWidth+' × '+video.videoHeight : null,
+    resolution:
+      video?.videoWidth && video.videoHeight ? `${video.videoWidth} × ${video.videoHeight}` : null,
     bufferedSeconds,
-    errorCode: video?.error?.code ?? null
+    errorCode: video?.error?.code ?? null,
   };
 }
+
 interface Props {
   lang: AppLanguage;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   track?: StreamTrack;
   className?: string;
+  presentation?: 'inline' | 'sheet';
 }
-export function PlaybackDiagnostics({lang,videoRef,track,className}:Props) {
-  const [open,setOpen]=useState(false);
-  const [snapshot,setSnapshot]=useState<Snapshot>(()=>readSnapshot(videoRef.current));
-  useEffect(()=>{
-    if(!open)return;
-    const update=()=>setSnapshot(readSnapshot(videoRef.current));
+
+export function PlaybackDiagnostics({
+  lang,
+  videoRef,
+  track,
+  className,
+  presentation = 'inline',
+}: Props) {
+  const [open, setOpen] = useState(false);
+  const [snapshot, setSnapshot] = useState<Snapshot>(() => readSnapshot(videoRef.current));
+
+  useEffect(() => {
+    if (!open) return;
+    const update = () => setSnapshot(readSnapshot(videoRef.current));
     update();
-    const timer=window.setInterval(update,2000);
-    window.addEventListener('online',update);
-    window.addEventListener('offline',update);
-    return()=>{window.clearInterval(timer);window.removeEventListener('online',update);window.removeEventListener('offline',update);};
-  },[open,videoRef]);
-  const unknown=pickLang(lang,{es:'No disponible',ca:'No disponible',en:'Not available'});
+    const timer = window.setInterval(update, 2000);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, [open, videoRef]);
+
+  useEffect(() => {
+    if (!open || presentation !== 'sheet') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, presentation]);
+
+  const unknown = pickLang(lang, { es: 'No disponible', ca: 'No disponible', en: 'Not available' });
+  const titleLabel = pickLang(lang, {
+    es: 'Diagnóstico técnico',
+    ca: 'Diagnòstic tècnic',
+    en: 'Technical diagnostics',
+  });
+  const closeLabel = pickLang(lang, { es: 'Cerrar diagnóstico', ca: 'Tancar diagnòstic', en: 'Close diagnostics' });
   const techInfo = extractTechnicalSourceInfo(track);
   const metrics = open ? getUxQualitySummary() : null;
-  return <div className={`w-full rounded-xl border border-white/15 bg-white/5 text-left ${className ?? 'max-w-sm'}`}>
-    <button type="button" className="w-full min-h-10 px-3 flex items-center justify-between gap-2 text-xs sm:text-sm text-zinc-200 cursor-pointer" aria-expanded={open} onClick={()=>setOpen(v=>!v)}>
-      <Activity size={16} aria-hidden="true"/><span className="flex-1 text-left">{pickLang(lang,{es:'Diagnóstico técnico',ca:'Diagnòstic tècnic',en:'Technical diagnostics'})}</span><ChevronDown size={17} aria-hidden="true" className={open?'rotate-180 transition-transform':'transition-transform'}/>
-    </button>
-    {open&&<dl className="grid grid-cols-2 gap-x-2 gap-y-1.5 px-3 pb-3 text-xs sm:text-[13px] max-h-[140px] sm:max-h-none overflow-y-auto">
-      <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Conexión',ca:'Connexió',en:'Connection'})}</dt><dd className={snapshot.online?'text-zinc-200':'text-amber-300'}>{snapshot.online?pickLang(lang,{es:'Red disponible',ca:'Xarxa disponible',en:'Network available'}):pickLang(lang,{es:'Sin conexión',ca:'Sense connexió',en:'Offline'})}</dd>
-      <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Resolución real',ca:'Resolució real',en:'Actual resolution'})}</dt><dd>{snapshot.resolution||unknown}</dd>
-      <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Búfer',ca:'Búfer',en:'Buffered'})}</dt><dd>{snapshot.bufferedSeconds===null?unknown:snapshot.bufferedSeconds.toFixed(1)+' s'}</dd>
-      <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Código de error',ca:'Codi d’error',en:'Error code'})}</dt><dd>{snapshot.errorCode??'—'}</dd>
-      {track&&<>
-        <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Proveedor técnico',ca:'Proveïdor tècnic',en:'Provider'})}</dt><dd className="truncate font-mono text-zinc-200">{techInfo.provider}</dd>
-        <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Host',ca:'Host',en:'Host'})}</dt><dd className="truncate font-mono text-zinc-300">{techInfo.host}</dd>
-        <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Estado de la fuente',ca:'Estat de la font',en:'Source status'})}</dt><dd><SourceHealthLabel track={track} lang={lang}/></dd>
-      </>}
-      {metrics&&<>
-        {metrics.lastTtffMs!==null&&<><dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Último arranque',ca:'Últim arranc',en:'Last TTFF'})}</dt><dd className="tabular-nums text-zinc-200">{(metrics.lastTtffMs/1000).toFixed(2)} s</dd></>}
-        {metrics.avgTtffMs!==null&&<><dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Media arranque',ca:'Mitjana arranc',en:'Avg TTFF'})}</dt><dd className="tabular-nums text-zinc-300">{(metrics.avgTtffMs/1000).toFixed(2)} s</dd></>}
-        {(['live','vod'] as const).map(kind=>{
-          const frame=metrics.presentedFramePercentiles[kind];
-          const startup=metrics.startupPercentiles[kind];
-          const sample=frame.count?frame:startup;
-          if(!sample.count)return null;
-          return <React.Fragment key={kind}>
-            <dt className="text-[#A1A6B8]">{kind==='live'?pickLang(lang,{es:'Directo',ca:'Directe',en:'Live'}):'VOD'} · {frame.count?pickLang(lang,{es:'Fotograma',ca:'Fotograma',en:'Frame'}):'Playing'} p50 / p95</dt>
-            <dd className="tabular-nums text-zinc-200">{((sample.p50Ms??0)/1000).toFixed(2)} / {((sample.p95Ms??0)/1000).toFixed(2)} s <span className="text-zinc-400">({sample.count})</span></dd>
-          </React.Fragment>;
-        })}
-        <dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Errores sesión',ca:'Errors sessió',en:'Session errors'})}</dt><dd className="tabular-nums text-zinc-300">{metrics.playbackErrors}</dd>
-        {metrics.avgSectionLoadMs!==null&&<><dt className="text-[#A1A6B8]">{pickLang(lang,{es:'Carga media',ca:'Càrrega mitjana',en:'Avg load'})}</dt><dd className="tabular-nums text-zinc-300">{metrics.avgSectionLoadMs} ms</dd></>}
-      </>}
-    </dl>}
-  </div>;
+
+  const diagnosticList = (
+    <dl className="divide-y divide-white/[0.07] text-xs sm:text-[13px]">
+      <div className="flex items-baseline justify-between gap-3 py-2">
+        <dt className="text-[#A1A6B8] shrink-0">
+          {pickLang(lang, { es: 'Conexión', ca: 'Connexió', en: 'Connection' })}
+        </dt>
+        <dd className={`text-right ${snapshot.online ? 'text-zinc-200' : 'text-amber-300'}`}>
+          {snapshot.online
+            ? pickLang(lang, { es: 'Red disponible', ca: 'Xarxa disponible', en: 'Network available' })
+            : pickLang(lang, { es: 'Sin conexión', ca: 'Sense connexió', en: 'Offline' })}
+        </dd>
+      </div>
+      <div className="flex items-baseline justify-between gap-3 py-2">
+        <dt className="text-[#A1A6B8] shrink-0">
+          {pickLang(lang, { es: 'Resolución real', ca: 'Resolució real', en: 'Actual resolution' })}
+        </dt>
+        <dd className="text-right text-zinc-200">{snapshot.resolution || unknown}</dd>
+      </div>
+      <div className="flex items-baseline justify-between gap-3 py-2">
+        <dt className="text-[#A1A6B8] shrink-0">
+          {pickLang(lang, { es: 'Búfer', ca: 'Búfer', en: 'Buffered' })}
+        </dt>
+        <dd className="text-right tabular-nums text-zinc-200">
+          {snapshot.bufferedSeconds === null ? unknown : `${snapshot.bufferedSeconds.toFixed(1)} s`}
+        </dd>
+      </div>
+      <div className="flex items-baseline justify-between gap-3 py-2">
+        <dt className="text-[#A1A6B8] shrink-0">
+          {pickLang(lang, { es: 'Código de error', ca: 'Codi d’error', en: 'Error code' })}
+        </dt>
+        <dd className="text-right tabular-nums text-zinc-200">{snapshot.errorCode ?? '—'}</dd>
+      </div>
+      {track && (
+        <>
+          <div className="flex items-baseline justify-between gap-3 py-2">
+            <dt className="text-[#A1A6B8] shrink-0">
+              {pickLang(lang, { es: 'Proveedor técnico', ca: 'Proveïdor tècnic', en: 'Provider' })}
+            </dt>
+            <dd className="min-w-0 truncate text-right font-mono text-zinc-200">{techInfo.provider}</dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-3 py-2">
+            <dt className="text-[#A1A6B8] shrink-0">
+              {pickLang(lang, { es: 'Host', ca: 'Host', en: 'Host' })}
+            </dt>
+            <dd className="min-w-0 truncate text-right font-mono text-zinc-300">{techInfo.host}</dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-3 py-2">
+            <dt className="text-[#A1A6B8] shrink-0">
+              {pickLang(lang, { es: 'Estado de la fuente', ca: 'Estat de la font', en: 'Source status' })}
+            </dt>
+            <dd className="text-right">
+              <SourceHealthLabel track={track} lang={lang} />
+            </dd>
+          </div>
+        </>
+      )}
+      {metrics && (
+        <>
+          {metrics.lastTtffMs !== null && (
+            <div className="flex items-baseline justify-between gap-3 py-2">
+              <dt className="text-[#A1A6B8] shrink-0">
+                {pickLang(lang, { es: 'Último arranque', ca: 'Últim arranc', en: 'Last TTFF' })}
+              </dt>
+              <dd className="text-right tabular-nums text-zinc-200">
+                {(metrics.lastTtffMs / 1000).toFixed(2)} s
+              </dd>
+            </div>
+          )}
+          {metrics.avgTtffMs !== null && (
+            <div className="flex items-baseline justify-between gap-3 py-2">
+              <dt className="text-[#A1A6B8] shrink-0">
+                {pickLang(lang, { es: 'Media arranque', ca: 'Mitjana arranc', en: 'Avg TTFF' })}
+              </dt>
+              <dd className="text-right tabular-nums text-zinc-300">
+                {(metrics.avgTtffMs / 1000).toFixed(2)} s
+              </dd>
+            </div>
+          )}
+          {(['live', 'vod'] as const).map((kind) => {
+            const frame = metrics.presentedFramePercentiles[kind];
+            const startup = metrics.startupPercentiles[kind];
+            const sample = frame.count ? frame : startup;
+            if (!sample.count) return null;
+            return (
+              <div key={kind} className="flex items-baseline justify-between gap-3 py-2">
+                <dt className="text-[#A1A6B8]">
+                  {kind === 'live' ? pickLang(lang, { es: 'Directo', ca: 'Directe', en: 'Live' }) : 'VOD'} ·{' '}
+                  {frame.count ? pickLang(lang, { es: 'Fotograma', ca: 'Fotograma', en: 'Frame' }) : 'Playing'} p50 / p95
+                </dt>
+                <dd className="text-right shrink-0 tabular-nums text-zinc-200">
+                  {((sample.p50Ms ?? 0) / 1000).toFixed(2)} / {((sample.p95Ms ?? 0) / 1000).toFixed(2)} s{' '}
+                  <span className="text-zinc-400">({sample.count})</span>
+                </dd>
+              </div>
+            );
+          })}
+          <div className="flex items-baseline justify-between gap-3 py-2">
+            <dt className="text-[#A1A6B8] shrink-0">
+              {pickLang(lang, { es: 'Errores sesión', ca: 'Errors sessió', en: 'Session errors' })}
+            </dt>
+            <dd className="text-right tabular-nums text-zinc-300">{metrics.playbackErrors}</dd>
+          </div>
+          {metrics.avgSectionLoadMs !== null && (
+            <div className="flex items-baseline justify-between gap-3 py-2">
+              <dt className="text-[#A1A6B8] shrink-0">
+                {pickLang(lang, { es: 'Carga media', ca: 'Càrrega mitjana', en: 'Avg load' })}
+              </dt>
+              <dd className="text-right tabular-nums text-zinc-300">{metrics.avgSectionLoadMs} ms</dd>
+            </div>
+          )}
+        </>
+      )}
+    </dl>
+  );
+
+  if (presentation === 'sheet') {
+    const sheetPortal =
+      open && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              className="fixed inset-0 z-[140] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+              onClick={() => setOpen(false)}
+            >
+              <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={titleLabel}
+                className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-white/15 bg-[#101118] text-left shadow-2xl flex flex-col max-h-[82dvh] overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 shrink-0">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                    <Activity size={16} aria-hidden="true" className="text-[#C5ACFF]" />
+                    <span>{titleLabel}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setOpen(false)}
+                    aria-label={closeLabel}
+                    className="min-h-9 min-w-9 rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 flex items-center justify-center cursor-pointer transition-colors"
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="px-4 py-2 overflow-y-auto overscroll-contain">
+                  {diagnosticList}
+                </div>
+              </div>
+            </div>,
+            document.body
+          )
+        : null;
+
+    return (
+      <>
+        <button
+          type="button"
+          className={`inline-flex items-center justify-center gap-1.5 min-h-9 px-3 rounded-full border border-white/12 bg-white/[0.06] hover:bg-white/[0.12] text-xs text-zinc-200 cursor-pointer transition-colors ${className ?? ''}`}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          onClick={() => setOpen(true)}
+        >
+          <Activity size={14} aria-hidden="true" className="shrink-0" />
+          <span>{titleLabel}</span>
+        </button>
+        {sheetPortal}
+      </>
+    );
+  }
+
+  return (
+    <div className={`w-full rounded-xl border border-white/15 bg-white/5 text-left ${className ?? 'max-w-sm'}`}>
+      <button
+        type="button"
+        className="w-full min-h-10 px-3 flex items-center justify-between gap-2 text-xs sm:text-sm text-zinc-200 cursor-pointer"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Activity size={16} aria-hidden="true" />
+        <span className="flex-1 text-left">{titleLabel}</span>
+        <ChevronDown
+          size={17}
+          aria-hidden="true"
+          className={open ? 'rotate-180 transition-transform' : 'transition-transform'}
+        />
+      </button>
+      {open && <div className="px-3 pb-2">{diagnosticList}</div>}
+    </div>
+  );
 }
+
