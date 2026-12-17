@@ -199,7 +199,9 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         const langCode = resolveTrackLang(tr, { title: mediaTitle, subtitle: mediaSubtitle });
         const qualityScore = parseTrackQualityScore(tr.quality, tr.label);
         const resLabel = getResolutionBadge(tr);
-        const displayTitle = formatSignalDisplayTitle(tr, idx, lang);
+        const rawTitle = formatSignalDisplayTitle(tr, idx, lang);
+        const prefix = `${mediaTitle || ''} · `;
+        const displayTitle = mediaTitle && rawTitle.toLowerCase().startsWith(prefix.toLowerCase()) ? rawTitle.slice(prefix.length) : rawTitle;
         const visualEntry = lookupVisualStatus(tr.sourceUrl, visualStatusByUrl);
         const healthBadge = getSignalHealthBadge(tr, idx, resLabel, lang, visualEntry?.status);
         return { tr, idx, langCode, qualityScore, resLabel, displayTitle, visualEntry, healthBadge };
@@ -434,10 +436,12 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                             <SourceHealthLabel track={tr} lang={lang} now={healthNow}/>
                           </div>
                           <div className="text-[11px] text-zinc-400 font-mono tabular-nums flex flex-wrap items-center gap-1.5 mt-0.5">
-                            <span className={`font-sans font-semibold ${healthBadge.textClass}`}>
-                              {healthBadge.label}
-                            </span>
-                            <span aria-hidden="true">·</span>
+                            {tr.health?.status !== 'down' && (
+                              <>
+                                <span className={`font-sans font-semibold ${healthBadge.textClass}`}>{healthBadge.label}</span>
+                                <span aria-hidden="true">·</span>
+                              </>
+                            )}
                             <span>{info.short}</span>
                             <span aria-hidden="true">·</span>
                             <span className={resLabel === '4K' ? 'text-amber-300 font-bold' : ''}>

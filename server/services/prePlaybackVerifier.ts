@@ -1329,6 +1329,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
           ...entry,
           alive: sig.alive,
           wrapperTimedOut,
+          deferred: outcome?.deferred === true,
           resolvedStreamUrl: sig.resolvedStreamUrl,
           verification,
         };
@@ -1567,6 +1568,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
       }
 
       if (timedOutWithoutWinner && aliveMatches.length === 0) {
+        if (allEvaluated.some((entry) => entry.deferred)) return res.status(503).json({success:false,code:'verification_pending',discardedTrackUrls:allEvaluated.filter(entry=>!entry.alive&&!entry.wrapperTimedOut).map(entry=>entry.tr.sourceUrl),error:'No se ha podido confirmar una señal todavía.',verification:null});
         const allTimedOut = allEvaluated.length === 0 || allEvaluated.every((r) => r.wrapperTimedOut);
         return res.status(allTimedOut ? 504 : 404).json({
           success: false,
@@ -1756,6 +1758,15 @@ export function registerPrePlaybackRoutes(app: Express): void {
         });
       }
 
+      if (allEvaluated.some((entry) => entry.deferred)) {
+        return res.status(503).json({
+          success: false,
+          code: 'verification_pending',
+          discardedTrackUrls,
+          error: 'No se ha podido confirmar una señal todavía.',
+          verification: null,
+        });
+      }
       const firstSignalFail = allEvaluated[0]?.verification || null;
       return res.status(404).json({
         success: false,

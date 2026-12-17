@@ -43,8 +43,8 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
 }) => {
   return (
     <div className="rtv-channel-schedule space-y-4">
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-        <div className="rtv-current-program lg:col-span-2 rounded-lg bg-[#161822]/90 border border-white/[0.08] p-3.5 sm:p-4 flex flex-col sm:flex-row gap-3.5 relative overflow-hidden">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-2">
+        <div className="rtv-current-program lg:col-span-2 rounded-lg bg-[#161822]/90 border border-white/[0.08] p-2.5 sm:p-3 flex flex-row gap-3 relative overflow-hidden">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute -top-12 -right-12 w-44 h-44 rounded-full blur-3xl opacity-25"
@@ -53,7 +53,7 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
             }}
           />
 
-          <div className="rtv-program-art relative w-full sm:w-36 aspect-video sm:aspect-[4/3] rounded-xl overflow-hidden bg-[#0B0C12] border border-white/[0.08] shrink-0 flex items-center justify-center">
+          <div className="rtv-program-art relative w-24 sm:w-36 aspect-[4/3] rounded-xl overflow-hidden bg-[#0B0C12] border border-white/[0.08] shrink-0 flex items-center justify-center">
             {activeNow?.icon ? (
               <img
                 src={activeNow.icon}
@@ -171,7 +171,7 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
           </div>
         </div>
 
-        <div className="rounded-lg bg-[#161822]/75 border border-white/[0.07] p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
+        <div className="rounded-lg bg-[#161822]/75 border border-white/[0.07] p-2.5 sm:p-3 flex flex-col justify-between gap-2">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[var(--brand-glow)]">
@@ -282,7 +282,7 @@ export const ChannelScheduleTab: React.FC<ChannelScheduleTabProps> = ({
                     onToggleProgKey(isExpanded ? null : key);
                   }}
                   data-current={isLiveNow}
-                  className={`rtv-schedule-slot w-full text-left rounded-xl px-3 py-2.5 border transition-all cursor-pointer ${
+                  className={`rtv-schedule-slot w-full text-left rounded-lg px-3 py-2 border transition-all cursor-pointer ${
                     isLiveNow
                       ? 'bg-[var(--brand-primary)]/16 border-[var(--brand-primary)]/55'
                       : 'bg-white/[0.03] hover:bg-white/[0.06] border-white/[0.06]'

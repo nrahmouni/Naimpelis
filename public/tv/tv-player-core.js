@@ -768,7 +768,7 @@ function showTvPlaybackHealth() {
   showToast(info);
 }
 function markVideoFrameActive() {
-  if (!videoEl || !videoEl.videoWidth || videoEl.videoWidth === 0) {
+  if (!videoEl || !videoEl.videoWidth || videoEl.videoWidth === 0 || (currentIsLive && (videoEl.paused || videoEl.readyState < 2))) {
     return;
   }
   if (tvPlaybackHealth.firstFrameMs === null && tvPlaybackHealth.startedAtMs > 0) {
@@ -1303,7 +1303,7 @@ function paintTvConnectionProgress(value) {
 }
 function setTvConnectionPhase(phase) {
   if (!standbySpinner || !standbyRoomPill || !standbyOverlay) return;
-  var restart = phase !== 'buffering' || !tvConnectionInterval;
+  var restart = !standbyOverlay.hasAttribute('data-connection-active') || !!tvConnectionFinishTimer;
   if (restart) {
     stopTvConnectionProgress();
     tvConnectionStartedAt = Date.now();
@@ -1316,6 +1316,12 @@ function setTvConnectionPhase(phase) {
   if (phase === 'buffering') paintTvConnectionProgress(Math.max(tvConnectionValue,62));
   if (!tvConnectionInterval) tvConnectionInterval = setInterval(function () {
     if (activeScreen !== 'player' || standbyOverlay.style.display === 'none' || standbySpinner.style.display === 'none') { stopTvConnectionProgress(); return; }
+    if (Date.now() - tvConnectionStartedAt >= 20000 && activeLiveChannel) {
+      activeTvTuneSeq += 1;
+      cancelPendingTuneRequests();
+      showStandbyError(activeLiveChannel.name, tvT('noBroadcast'));
+      return;
+    }
     var floor = tvConnectionPhase === 'buffering' ? 62 : tvConnectionPhase === 'switching' ? 24 : 8;
     var estimate = Math.min(94,Math.max(floor,Math.round(8+87*(1-Math.exp(-Math.max(0,Date.now()-tvConnectionStartedAt)/2600)))));
     paintTvConnectionProgress(Math.max(tvConnectionValue,estimate));

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useLivePresentationGate } from './useLivePresentationGate';
 import { Volume2, VolumeX } from 'lucide-react';
 import { SecondaryHlsStage } from '../SecondaryHlsStage';
 import type {
@@ -65,6 +66,7 @@ export interface PlayerViewportContentProps {
   streamError: string | null;
   extractionLabel?: string;
   extractionError?: string | null;
+  onLiveConnectionTimeout?: () => void;
   extractingTitleCopy: string;
   extractingSubCopy: string;
   floatingReactions: FloatingReaction[];
@@ -203,6 +205,13 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
       ? [p.secondaryStream]
       : [];
   const isNativePlayable = p.videoState.mode === 'hls' || p.videoState.mode === 'direct';
+  const liveExtraction = p.isExtracting && (p.videoState.isLive || /conectando (?:canal|señal)|sintonizando/i.test(p.extractionLabel || ''));
+  const checkLivePicture = Boolean(p.videoState.isLive && isNativePlayable && !p.isCastingToTv &&
+    !(p.batterySaverTvMode && p.hasConnectedSmartTv));
+  const livePicture = useLivePresentationGate(p.videoRef, p.videoState.url, checkLivePicture, p.isExtracting, Boolean(p.streamError));
+  const liveConnecting = !p.streamError && (liveExtraction || (checkLivePicture &&
+    (p.isBuffering || (p.videoState.isPlaying && livePicture !== 'ready' && livePicture !== 'uninspectable'))));
+  const liveTitle = liveExtraction ? (p.extractionLabel || '').split(' · ')[0] || p.videoState.title : p.videoState.title;
   const hasSecondary = !p.isMinimized && isNativePlayable && activeSecondaryStreams.length > 0;
   const isMultiGrid =
     hasSecondary &&
@@ -299,6 +308,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
 
   return (
     <div
+      data-live-connecting={liveConnecting ? 'true' : 'false'}
       data-player-rotated-stage={p.shouldRotate90 ? 'true' : 'false'}
       data-stage-expanded={p.isStageFullscreen}
       data-player-inline={!p.isStageFullscreen && !p.isTvMode && !p.isMinimized && !p.shouldRotate90 ? 'true' : 'false'}
@@ -352,7 +362,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         isStageFullscreen={p.isStageFullscreen}
         isFullscreen={p.isFullscreen}
         isHorizontalFullscreen={p.isHorizontalFullscreen}
-        showControls={p.showControls}
+        showControls={p.showControls && !liveConnecting}
         localPlaying={p.localPlaying}
         duration={p.duration}
         currentTime={p.currentTime}
@@ -641,6 +651,10 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         isStageFullscreen={p.isStageFullscreen}
         isExtracting={p.isExtracting}
         isBuffering={p.isBuffering}
+        liveConnecting={liveConnecting}
+        liveConnectionTitle={liveTitle}
+        livePictureReady={!liveExtraction && (livePicture === 'ready' || livePicture === 'uninspectable')}
+        onLiveConnectionTimeout={p.onLiveConnectionTimeout}
         streamRefreshPhase={p.streamRefreshPhase}
         streamError={p.streamError}
         videoRef={p.videoRef}
@@ -650,14 +664,14 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         floatingReactions={p.floatingReactions}
         seekRipple={p.seekRipple}
         activeLanguagePopup={p.activeLanguagePopup}
-        playerToast={p.playerToast}
+        playerToast={liveConnecting ? null : p.playerToast}
         recentIncomingChatBubble={p.recentIncomingChatBubble}
         floatingChatOpen={p.floatingChatOpen}
         isCastingToTv={p.isCastingToTv}
         batterySaverTvMode={p.batterySaverTvMode}
         hasConnectedSmartTv={p.hasConnectedSmartTv}
         castDeviceName={p.castDeviceName}
-        showControls={p.showControls}
+        showControls={p.showControls && !liveConnecting}
         hudMenuOpen={p.activeHudMenu !== null}
         localPlaying={p.localPlaying}
         currentTime={p.currentTime}
@@ -767,7 +781,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         />
       )}
 
-      {!p.isMinimized && !p.streamError && (p.videoState.mode === 'hls' || p.videoState.mode === 'direct') && (
+      {!p.isMinimized && !p.streamError && !liveConnecting && (p.videoState.mode === 'hls' || p.videoState.mode === 'direct') && (
         <PlayerTransportBar
           lang={p.lang}
           mode={p.videoState.mode}
@@ -815,7 +829,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         />
       )}
 
-      {p.isMinimized && (
+      {p.isMinimized && !liveConnecting && (
         <MiniPlayerHud
           lang={p.lang}
           title={p.videoState.title}

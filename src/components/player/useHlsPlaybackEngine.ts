@@ -468,8 +468,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             didTriggerBackupSwitch = false;
             setIsBuffering(false);
             setStreamRefreshPhase('idle');
+            onExhausted?.();
           }
-        }, 24_000);
+        }, 18_000);
         const liveOrCurrentSec = latestVideoStateRef.current.isLive
           ? 0
           : video.currentTime > 1
@@ -545,11 +546,34 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
       return false;
     };
+    // The local presentation gate samples the existing decoder, never opens
+    // another upstream stream. Use the same bounded recovery path as HLS errors.
+    let visualRecoveryRequested = false;
+    const onCorruptPresentation = () => {
+      if (cancelled || !videoState.isLive || visualRecoveryRequested || pendingSwitch) return;
+      visualRecoveryRequested = true;
+      setIsBuffering(true);
+      setStreamRefreshPhase('switching');
+      const exhausted = () => {
+        if (cancelled) return;
+        try { video.pause(); } catch { /* ignore */ }
+        setStreamError(pickLang(lang, {
+          es: 'La imagen de esta señal está dañada. Prueba otra señal o reintenta.',
+          ca: 'La imatge d’aquest senyal està malmesa. Prova un altre senyal o reintenta.',
+          en: 'This stream has corrupted video. Try another source or retry.',
+        }));
+        setIsBuffering(false);
+        setStreamRefreshPhase('idle');
+      };
+      reportQoeLiveFailover('visual_corruption');
+      if (!triggerBackupSwitch('visual_corruption', exhausted)) exhausted();
+    };
+    video.addEventListener('riffan-corrupt-presentation', onCorruptPresentation);
     streamLoadStartRef.current = Date.now();
     rebufferCountRef.current = 0;
     qoeStartupSentForUrlRef.current = '';
     setStreamRefreshPhase('idle');
-    setIsBuffering(false);
+    setIsBuffering(Boolean(videoState.isLive && videoState.isPlaying));
     let startupBufferingTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
       if (!cancelled && video && video.readyState < 3) {
         setIsBuffering(true);
@@ -2285,6 +2309,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     return () => {
       cancelled = true;
       video.removeEventListener('loadstart', onSourceLoadStart);
+      video.removeEventListener('riffan-corrupt-presentation', onCorruptPresentation);
       if (rvfcId !== null && typeof videoWithRvfc.cancelVideoFrameCallback === 'function') {
         try {
           videoWithRvfc.cancelVideoFrameCallback(rvfcId);

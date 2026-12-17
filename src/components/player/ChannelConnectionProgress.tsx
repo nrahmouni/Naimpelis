@@ -13,6 +13,7 @@ interface Props {
   canComplete: boolean;
   videoRef?: React.RefObject<HTMLVideoElement | null>;
   onCancel?: () => void;
+  onTimeout?: () => void;
 }
 
 // UX estimate, NOT a measurement of transferred data. Only a ready video
@@ -22,22 +23,34 @@ export function estimateConnectionProgress(elapsedMs: number, phase: ConnectionP
   return Math.min(94, Math.max(floor, Math.round(8 + 87 * (1 - Math.exp(-Math.max(0, elapsedMs) / 2600)))));
 }
 
-export function ChannelConnectionProgress({ lang, phase, title, compact, active, canComplete, videoRef, onCancel }: Props) {
+export function ChannelConnectionProgress({ lang, phase, title, compact, active, canComplete, videoRef, onCancel, onTimeout }: Props) {
   const [progress, setProgress] = React.useState(8);
   const [completing, setCompleting] = React.useState(false);
   const hadActive = React.useRef(false);
+  const startedAt = React.useRef(0);
   const phaseRef = React.useRef(phase);
   const canCompleteRef = React.useRef(canComplete);
+  const timeoutRef = React.useRef(onTimeout);
+  timeoutRef.current = onTimeout;
   phaseRef.current = phase;
   canCompleteRef.current = canComplete;
   React.useEffect(() => {
     if (active) {
+      if (!hadActive.current) {
+        startedAt.current = Date.now();
+        setProgress(8);
+      }
       hadActive.current = true;
       setCompleting(false);
-      setProgress(estimateConnectionProgress(0, phaseRef.current));
-      const started = Date.now();
+      const started = startedAt.current;
       const timer = window.setInterval(() => {
-        const estimate = estimateConnectionProgress(Date.now() - started, phaseRef.current);
+        const elapsed = Date.now() - started;
+        if (elapsed >= 20_000 && timeoutRef.current) {
+          window.clearInterval(timer);
+          timeoutRef.current();
+          return;
+        }
+        const estimate = estimateConnectionProgress(elapsed, phaseRef.current);
         setProgress(old => Math.max(old, estimate));
       }, 100);
       return () => window.clearInterval(timer);
@@ -58,7 +71,7 @@ export function ChannelConnectionProgress({ lang, phase, title, compact, active,
   const done = !active && completing;
   const shown = done ? 100 : Math.min(94, progress);
   const label = done
-    ? pickLang(lang, { es: 'Señal lista', ca: 'Senyal a punt', en: 'Stream ready' })
+    ? pickLang(lang, { es: 'Reproduciendo', ca: 'Reproduint', en: 'Playing' })
     : phase === 'switching'
       ? pickLang(lang, { es: 'Sincronizando emisión', ca: 'Sincronitzant emissió', en: 'Synchronizing stream' })
       : phase === 'recovering' || phase === 'reconnecting'

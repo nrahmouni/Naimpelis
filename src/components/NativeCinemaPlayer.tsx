@@ -2045,6 +2045,13 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           playbackSpeed={playbackSpeed} isMuted={isMuted} volume={volume} isBuffering={isBuffering}
           streamRefreshPhase={streamRefreshPhase} isExtracting={isExtracting} streamError={streamError}
           extractionLabel={extractionLabel} extractionError={extractionError}
+          onLiveConnectionTimeout={() => {
+            if (isExtracting) onCancelExtraction?.();
+            else { try { videoRef.current?.pause(); } catch { /* ignore */ } }
+            setIsBuffering(false);
+            setStreamRefreshPhase('idle');
+            setStreamError('No se ha podido establecer una emisión estable. Reintenta.');
+          }}
           extractingTitleCopy={t.extractingTitle} extractingSubCopy={t.extractingSub}
           floatingReactions={floatingReactions} seekRipple={seekRipple}
           activeLanguagePopup={activeLanguagePopup} playerToast={playerToast}

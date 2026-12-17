@@ -18,6 +18,30 @@ export interface FrameHealthCheckResult {
  * solid H.264 decoder green screens (#005200) or uniform grey corrupt frames.
  * Fails open ({ corrupt: false }) if canvas pixel access is blocked by CORS.
  */
+export function classifyLiveFramePixels(data: Uint8ClampedArray): FrameHealthCheckResult {
+  const total = data.length / 4;
+  if (!total) return { corrupt: false };
+  let green = 0;
+  let grey = 0;
+  const colors = new Map<number, number>();
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    if (g >= 45 && g <= 155 && r <= 24 && b <= 24 && g >= Math.max(r,b) * 2.5) {
+      green++;
+      const bucket = g >> 4;
+      colors.set(bucket, (colors.get(bucket) || 0) + 1);
+    }
+    if (Math.abs(r-g)<=3 && Math.abs(g-b)<=3 && r>=96 && r<=160) grey++;
+  }
+  // Strong decoder signature: most of the picture is dark green with
+  // near-zero red/blue, concentrated in one or two adjacent color bins.
+  let dominant = 0;
+  for (const [bucket, count] of colors) dominant = Math.max(dominant, count + (colors.get(bucket+1)||0));
+  if (green / total >= .70 && dominant / total >= .60) return {corrupt:true,reason:'green_frame'};
+  if (grey / total >= .98) return {corrupt:true,reason:'flat_grey'};
+  return {corrupt:false};
+}
+
 export function isRenderedFrameGreenOrCorrupt(
   video: HTMLVideoElement
 ): FrameHealthCheckResult {
@@ -39,36 +63,7 @@ export function isRenderedFrameGreenOrCorrupt(
 
     ctx.drawImage(video, 0, 0, 16, 9);
     const { data } = ctx.getImageData(0, 0, 16, 9);
-    const totalPixels = data.length / 4;
-    if (totalPixels === 0) return { corrupt: false };
-
-    const quantizedColors = new Set<string>();
-    let greenPixels = 0;
-    let uniformGreyPixels = 0;
-
-    for (let i = 0; i < data.length; i += 4) {
-      const r = data[i];
-      const g = data[i + 1];
-      const b = data[i + 2];
-      quantizedColors.add(`${r >> 4}-${g >> 4}-${b >> 4}`);
-
-      // Classic FFmpeg/H.264 #005200 (0,82,0) & YUV-zero green screen
-      if (g >= 55 && r <= 28 && b <= 28 && g >= Math.max(r, b) * 2) {
-        greenPixels += 1;
-      }
-
-      if (Math.abs(r - g) <= 6 && Math.abs(g - b) <= 6 && r >= 96 && r <= 160) {
-        uniformGreyPixels += 1;
-      }
-    }
-
-    if (greenPixels / totalPixels >= 0.45) {
-      return { corrupt: true, reason: 'green_frame' };
-    }
-    if (quantizedColors.size <= 3 && uniformGreyPixels / totalPixels >= 0.7) {
-      return { corrupt: true, reason: 'flat_grey' };
-    }
-    return { corrupt: false };
+    return classifyLiveFramePixels(data);
   } catch {
     return { corrupt: false };
   }

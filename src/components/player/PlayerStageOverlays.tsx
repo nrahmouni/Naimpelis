@@ -40,6 +40,10 @@ export interface PlayerStageOverlaysProps {
   isStageFullscreen: boolean;
   isExtracting: boolean;
   isBuffering: boolean;
+  liveConnecting?: boolean;
+  liveConnectionTitle?: string;
+  livePictureReady?: boolean;
+  onLiveConnectionTimeout?: () => void;
   streamRefreshPhase?: StreamRefreshPhase;
   streamError: string | null;
   videoRef?: React.RefObject<HTMLVideoElement | null>;
@@ -93,6 +97,10 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
   isStageFullscreen,
   isExtracting,
   isBuffering,
+  liveConnecting = false,
+  liveConnectionTitle,
+  livePictureReady = false,
+  onLiveConnectionTimeout,
   streamRefreshPhase = 'idle',
   streamError,
   videoRef,
@@ -464,6 +472,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         !hudMenuOpen &&
         (videoState.mode === 'hls' || videoState.mode === 'direct') &&
         !isExtracting &&
+        !liveConnecting &&
         !(videoState.isLive && isBuffering) &&
         !streamError && (
           <div
@@ -524,21 +533,22 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
           </div>
         )}
 
-      {videoState.isLive && !streamError && (
+      {(videoState.isLive || liveConnecting) && !streamError && (
         <ChannelConnectionProgress
-          key={videoState.title}
+          key={liveConnectionTitle || videoState.title}
           lang={lang}
-          title={videoState.title}
+          title={liveConnectionTitle || videoState.title}
           compact={isMinimized}
-          active={isExtracting || (isBuffering && (videoState.mode === 'hls' || videoState.mode === 'direct'))}
-          canComplete={!isExtracting && !streamError}
+          active={liveConnecting}
+          canComplete={livePictureReady && !isExtracting && !streamError}
           phase={streamRefreshPhase === 'idle' ? (isExtracting ? 'connecting' : 'buffering') : streamRefreshPhase}
           videoRef={videoRef}
+          onTimeout={onLiveConnectionTimeout}
           onCancel={isExtracting && onCancelExtraction ? () => { triggerHaptic('light'); onCancelExtraction(); } : undefined}
         />
       )}
 
-      {isExtracting && !videoState.isLive && (
+      {isExtracting && !videoState.isLive && !liveConnecting && (
         <div role="status" aria-live="polite" className="rtv-tuning pointer-events-auto absolute inset-0 z-25 bg-[#000000]/92 flex flex-col items-center justify-center p-4 text-center overflow-hidden">
           {videoState.poster && (
             <img
@@ -603,6 +613,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
 
       {!videoState.isLive &&
         !isExtracting &&
+        !liveConnecting &&
         !streamError &&
         isBuffering &&
         (videoState.mode === 'hls' || videoState.mode === 'direct') && (

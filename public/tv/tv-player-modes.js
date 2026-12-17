@@ -854,6 +854,7 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   cancelPendingTuneRequests();
   if (typeof stopTvMultiPlayback === 'function') stopTvMultiPlayback(true);
   if (!isFailoverAttempt) {
+    stopTvConnectionProgress();
     activeLiveFailedTrackIdxs = {};
     activeLiveFailedHostKeys = {};
   }
@@ -1058,7 +1059,10 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
       platform: getTvChannelPlatformParam(),
       tracks: probeList
     };
-    activeTuneXhr = xhrJson('POST', '/api/verify/preplay', preplayReq, function (preErr, preData) {
+    var retriedPending = false;
+    function runTunePreplay() {
+      if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;
+      activeTuneXhr = xhrJson('POST', '/api/verify/preplay', preplayReq, function (preErr, preData) {
       activeTuneXhr = null;
       if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;
       if (!preErr && preData && (preData.success || preData.ok) && preData.resolvedStreamUrl) {
@@ -1094,13 +1098,21 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
         );
         return;
       }
+      if (preData && preData.code === 'verification_pending' && !retriedPending) {
+        retriedPending = true;
+        setTimeout(runTunePreplay, 650);
+        return;
+      }
       if (requiresMultiServerCheck) {
         // Never start unverified candidates one by one after a failed batch.
         showStandbyError(ch.name, tvT('noBroadcast'));
         return;
       }
       fallbackExtractSingleTrack();
-    });
+      });
+      if (activeTuneXhr) activeTuneXhr.timeout = 8000;
+    }
+    runTunePreplay();
     return;
   }
 

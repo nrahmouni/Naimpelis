@@ -306,7 +306,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
         })}
         className="rtv-guide-panel rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] overflow-hidden shadow-[0_16px_42px_rgba(0,0,0,0.65)]"
       >
-        <div className="rtv-guide-header px-3.5 py-2.5 flex items-center justify-between gap-2 border-b border-white/[0.08] bg-white/[0.015]">
+        <div className="rtv-guide-header px-3 py-2 flex items-center justify-between gap-2 border-b border-white/[0.08] bg-white/[0.015]">
           <div className="flex items-center gap-2.5 min-w-0">
             {headerChannel ? (
               <ChannelLogoBadge channel={headerChannel} size="sm" />
@@ -361,7 +361,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                     ca: 'Canal anterior',
                     en: 'Previous channel',
                   })}
-                  className="w-11 h-11 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] hover:border-white/25 text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+                  className="w-11 h-11 rounded-lg hover:bg-white/[0.08] border border-transparent hover:border-white/15 text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -379,7 +379,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
                     ca: 'Canal següent',
                     en: 'Next channel',
                   })}
-                  className="w-11 h-11 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] border border-white/[0.08] hover:border-white/25 text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
+                  className="w-11 h-11 rounded-lg hover:bg-white/[0.08] border border-transparent hover:border-white/15 text-zinc-200 hover:text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -429,7 +429,7 @@ export const ChannelGuideDock: React.FC<ChannelGuideDockProps> = ({
           </div>
         )}
         {!collapsed && (
-          <div className="p-3.5 sm:p-4 space-y-4">
+          <div className="p-2.5 sm:p-3 space-y-3">
             {isPreviewingOtherChannel && inspectedChannel && (
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.06] border border-white/[0.1]">
                 <div className="text-xs text-zinc-200 min-w-0">

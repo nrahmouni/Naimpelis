@@ -834,11 +834,13 @@ export function useLiveAndQueuePlayback(
             ({ sig }) => !firstDiscarded.has(sig.sourceUrl)
           );
           const retryPool =
-            remainingCandidates.length > 0 && remainingCandidates.length < orderedCandidates.length
+            remainingCandidates.length > 0 && (preflight.code === 'verification_pending' || remainingCandidates.length < orderedCandidates.length)
               ? remainingCandidates.slice(0, 5)
               : [];
 
           if (retryPool.length > 0) {
+            if (preflight.code === 'verification_pending') await new Promise<void>(resolve => setTimeout(resolve, 650));
+            if (signal.aborted || reqSeq !== extractionReqSeqRef.current) return;
             const retryPreflight = await verifyChannelPreplay({
               channelId: effectiveTdtCh.id,
               channelName: effectiveTdtCh.name,
@@ -858,6 +860,8 @@ export function useLiveAndQueuePlayback(
             if (retryPreflight.ok) {
               preflight = retryPreflight;
               activeCandidatePool = retryPool;
+            } else {
+              preflight = {...retryPreflight, discardedTrackUrls: [...new Set([...(preflight.discardedTrackUrls || []), ...(retryPreflight.discardedTrackUrls || [])])]};
             }
           }
         }
@@ -892,8 +896,9 @@ export function useLiveAndQueuePlayback(
           }
         } else {
           setExtractionError(
-            preflight.error ||
-              `Ninguna señal activa con vídeo y audio disponible para ${effectiveTdtCh.name}.`
+            preflight.code === 'verification_pending'
+              ? `No se ha podido conectar con ${effectiveTdtCh.name}. Reintenta en unos segundos.`
+              : preflight.error || `Ninguna señal activa con vídeo y audio disponible para ${effectiveTdtCh.name}.`
           );
           return;
         }

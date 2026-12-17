@@ -1,4 +1,4 @@
-.rtv-live-connection-overlay {position:absolute;inset:0;z-index:36;display:flex;align-items:center;justify-content:center;pointer-events:none;background:radial-gradient(ellipse at center,rgba(17,12,25,.90),rgba(0,0,0,.68) 65%,rgba(0,0,0,.35));}
+.rtv-live-connection-overlay {position:absolute;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;pointer-events:auto;background:radial-gradient(ellipse at center,#171020 0%,#08070b 65%,#000 100%);}
 .rtv-connection-progress {position:relative;width:min(78%,400px);display:flex;flex-direction:column;gap:12px;padding:0;text-align:center;}
 .rtv-connection-title {font-size:clamp(18px,3vw,30px);font-weight:750;line-height:1.15;letter-spacing:-.04em;color:#f9f7ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px;}
 .rtv-connection-meta {display:flex;align-items:center;justify-content:space-between;gap:10px;}
@@ -21,3 +21,6 @@
 
 /* Recovery remains visually identical to initial tuning; no alarming color changes. */
 .rtv-connection-progress[data-phase="switching"] .rtv-connection-beam,.rtv-connection-progress[data-phase="recovering"] .rtv-connection-beam,.rtv-connection-progress[data-phase="reconnecting"] .rtv-connection-beam {background:linear-gradient(90deg,#7954e8,#c9adff,#fff);}
+
+/* Keep the player chrome behind the opaque connection surface. */
+[data-live-connecting="true"] .rtv-center-transport,[data-live-connecting="true"] .rtv-buffer-note,[data-live-connecting="true"] .rtv-player-osd-actions {visibility:hidden!important;pointer-events:none!important;}
