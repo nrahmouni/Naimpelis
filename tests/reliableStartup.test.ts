@@ -191,3 +191,26 @@ it('does not recover a transient six-second stall or user seeking', async () => 
   Object.defineProperty(video,'seeking',{value:true});
   expect(monitor.check(video,28000,true).action).toBe('healthy');
 });
+
+it('rearms stall escalation after an unsuccessful in-place reload', async () => {
+  const {createLivePlaybackHealthMonitor} = await import('../src/components/player/hlsHealthWatchdog');
+  const monitor = createLivePlaybackHealthMonitor();
+  const video = {paused:false,seeking:false,readyState:2,currentTime:20,videoWidth:1280} as HTMLVideoElement;
+  expect(monitor.check(video,1000,true).action).toBe('healthy');
+  expect(monitor.check(video,8000,true).action).toBe('recover_signal');
+  expect(monitor.check(video,16000,true).action).toBe('soft_reconnect');
+  monitor.reset();
+  expect(monitor.check(video,17000,true).action).toBe('healthy');
+  expect(monitor.check(video,24000,true).action).toBe('recover_signal');
+  expect(monitor.check(video,32000,true).action).toBe('soft_reconnect');
+});
+
+it('does not count a paused interval as a live stall after monitoring resumes', async () => {
+  const {createLivePlaybackHealthMonitor} = await import('../src/components/player/hlsHealthWatchdog');
+  const monitor = createLivePlaybackHealthMonitor();
+  const video = {paused:false,seeking:false,readyState:2,currentTime:20,videoWidth:1280} as HTMLVideoElement;
+  expect(monitor.check(video,1000,true).action).toBe('healthy');
+  monitor.reset();
+  expect(monitor.check(video,30000,true).action).toBe('healthy');
+  expect(monitor.check(video,33000,true).action).toBe('healthy');
+});
