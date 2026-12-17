@@ -695,6 +695,9 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           streamRefreshPhase={streamRefreshPhase} isExtracting={isExtracting} streamError={streamError}
           extractionLabel={extractionLabel} extractionError={extractionError}
           onLiveConnectionTimeout={() => {
+            // The progress overlay is presentation only for live playback.
+            // Never pause a live HLS session while its recovery is in flight.
+            if (videoState.isLive && !isExtracting) return;
             if (isExtracting) onCancelExtraction?.();
             else { try { videoRef.current?.pause(); } catch { /* ignore */ } }
             setIsBuffering(false);

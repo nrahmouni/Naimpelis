@@ -542,7 +542,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
           canComplete={livePictureReady && !isExtracting && !streamError}
           phase={streamRefreshPhase === 'idle' ? (isExtracting ? 'connecting' : 'buffering') : streamRefreshPhase}
           videoRef={videoRef}
-          onTimeout={onLiveConnectionTimeout}
+          onTimeout={videoState.isLive && !isExtracting ? undefined : onLiveConnectionTimeout}
           live={Boolean(videoState.isLive)}
           timeoutMs={videoState.isLive ? 20_000 : 35_000}
           onCancel={isExtracting && onCancelExtraction ? () => { triggerHaptic('light'); onCancelExtraction(); } : undefined}
