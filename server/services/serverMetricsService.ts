@@ -256,7 +256,7 @@ class ServerMetricsCollector {
     const pg = getPostgresHealthSnapshot();
     const redis = getRedisHealthSnapshot();
     const cine = { totalProjects: 0, rendering: 0, analyzing: 0, queued: 0, completed: 0, failed: 0, maxConcurrentRenders: 0, lockBackend: 'memory' as const };
-    const clips = { active: 0, queued: 0, lockBackend: 'memory' as const };
+    const clips = { active: 0, queued: 0, lockBackend: 'memory-fallback' as const };
     const media = getMediaPlaneSnapshot();
     const channels = channelHealthMonitor.getSummary();
     const [load1m, load5m, load15m] = os.loadavg();
