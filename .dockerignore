@@ -57,3 +57,7 @@ server/__tests__
 *.p12
 *.jks
 *.keystore
+
+# Never copy local database exports into build context
+/db_dump_tables.sql.gz
+/db_full_report.txt

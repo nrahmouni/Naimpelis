@@ -576,7 +576,7 @@ Todas las herramientas listadas en package.json (drizzle-kit, esbuild, eslint, v
 - Paquetes de Dependencias en Produccion Auditados: 36 dependencias (0 muertas)
 - Paquetes de Dependencias de Desarrollo Auditados: 24 dependencias
 - Claves de Persistencia Local (localStorage) en Cliente: 49 claves auditadas
-- Capturas de Pantalla Forenses Registradas en /audit/screenshots/: 24 imagenes (3 viewports)
+- Capturas de auditoria historicas (eliminadas del arbol activo): https://github.com/nrahmouni/Naimpelis/tree/44a52821e9fe3a6ac960e9bc9df271a95537d519/audit/screenshots
 ================================================================================
 Fin del Documento Maestro Tecnico — AUDITORIA_TECNICA.txt
 ================================================================================

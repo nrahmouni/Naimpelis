@@ -923,7 +923,7 @@ Definido en `src/components/player/useHlsPlaybackEngine.ts:L80-L240`:
 
 # 7. ÍNDICE Y REGISTRO DE INSPECCIÓN UI / VIEWPORTS
 
-Se ejecutó un recorrido de auditoría sistemático verificando todas las resoluciones reglamentarias y estados de interfaz. Todas las capturas de pantalla están almacenadas en el directorio del proyecto `/audit/screenshots/`:
+Se ejecutó un recorrido de auditoría sistemático verificando todas las resoluciones reglamentarias y estados de interfaz. Las capturas históricas se conservan en el [commit de auditoría anterior](https://github.com/nrahmouni/Naimpelis/tree/44a52821e9fe3a6ac960e9bc9df271a95537d519/audit/screenshots); ya no se incluyen en el árbol activo:
 
 | Archivo de Captura | Viewport | Ruta URL / Estado | Descripción del Contenido Auditado |
 | :--- | :---: | :--- | :--- |
