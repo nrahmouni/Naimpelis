@@ -18,11 +18,6 @@ import { PosterImage } from './ui/PosterImage';
 import { HomeHeroSpotlight } from './home/HomeHeroSpotlight';
 import { CinePosterCard } from './catalog/CinePosterCard';
 import { ChannelLogoBadge, getChannelRegionMeta } from './ui/ChannelLogoBadge';
-import { BarcaMadridDirectBanner } from './home/BarcaMadridDirectBanner';
-import {
-  getBarcaMadridHomeMatches,
-  hasPendingBarcaMadridMatchToday,
-} from './home/barcaMadridHomeHelper';
 import {
   fetchSyncedRecentChannels,
   getLocalRecentChannels,
@@ -38,7 +33,6 @@ interface EntryHomeScreenProps {
   watchHistory: WatchHistoryItem[];
   onResumeHistoryItem: (item: WatchHistoryItem) => void;
   onOpenContinueWatchingAll: () => void;
-  onOpenSurpriseMe: () => void;
   onSelectWorld: (
     world: PrimaryWorldId,
     originRect?: { left: number; top: number; width: number; height: number }
@@ -76,44 +70,6 @@ interface EntryHomeScreenProps {
   savedCount?: number;
   isAuthenticated?: boolean;
 }
-
-const BarcaMadridDirectBannerWithClock: React.FC<{
-  lang: AppLanguage;
-  liveMatches: SportsMatch[];
-  loadingItemId?: string | null;
-  onPlayMatch: (match: SportsMatch, channelIndex?: number) => void;
-}> = React.memo(({ lang, liveMatches, loadingItemId, onPlayMatch }) => {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  const hasPendingFeaturedMatch = useMemo(
-    () => hasPendingBarcaMadridMatchToday(liveMatches, nowMs),
-    [liveMatches, nowMs]
-  );
-
-  useEffect(() => {
-    if (!hasPendingFeaturedMatch) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 10_000);
-    return () => window.clearInterval(id);
-  }, [hasPendingFeaturedMatch]);
-
-  const directBarcaMadridMatches = useMemo(
-    () => getBarcaMadridHomeMatches(liveMatches, nowMs),
-    [liveMatches, nowMs]
-  );
-
-  return (
-    <BarcaMadridDirectBanner
-      lang={lang}
-      matches={directBarcaMadridMatches}
-      nowMs={nowMs}
-      loadingItemId={loadingItemId}
-      onPlayMatch={onPlayMatch}
-    />
-  );
-});
 
 export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   lang,
@@ -295,7 +251,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               {pickLang(lang, { es: 'Tu entretenimiento, en un solo lugar', ca: 'El teu entreteniment, en un sol lloc', en: 'Your entertainment, all in one place' })}
             </h1>
             <p className="relative z-10 mt-2.5 max-w-lg text-sm sm:text-base text-[var(--text-secondary)]">
-              {pickLang(lang, { es: 'Cine, directos, deportes y música sin fricción.', ca: 'Cinema, directes, esports i música sense fricció.', en: 'Cinema, live TV, sports and music effortlessly.' })}
+              {pickLang(lang, { es: 'Cine, directos y deportes sin fricción.', ca: 'Cinema, directes i esports sense fricció.', en: 'Cinema, live TV and sports effortlessly.' })}
             </p>
             <div className="relative z-10 mt-6 flex flex-wrap gap-3">
               <button type="button" onClick={(event) => handleWorldNavigate('tv', event)} className="min-h-12 rounded-xl bg-white px-6 font-bold text-sm text-black transition-colors hover:bg-zinc-200 cursor-pointer">
@@ -316,7 +272,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             onOpenMovieDetails={(m) => onOpenMovieDetails(m)}
             onOpenSeries={(s) => onOpenSeriesPage(s)}
             onPlayMatch={(m, idx = 0) => onPlayMatch(m, idx)}
-            onOpenSpecialMatch={() => handleWorldNavigate('especial')}
           />
         )}
 
@@ -394,46 +349,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
             </a>
 
-            <a
-              href="/musica"
-              className="rtv-home-world-card"
-              onClick={event=>{if(shouldHandleNavigation(event)){event.preventDefault();handleWorldNavigate('music',event);}}}
-              onPointerEnter={() => onPreloadWorld?.('music')}
-            >
-              <span className="rtv-home-world-icon">
-                <svg className="rtv-shortcut-lines" viewBox="0 0 118 48" aria-hidden="true">
-                  <path d="M2 21v6m6-14v22m6-30v38m6-27v16m6-12v8m6-16v24m6-34v44m6-37v30m6-24v18m6-14v10m6-22v34m6-29v24m6-19v14m6-10v6m6-18v30m6-34v38m6-30v22m6-17v12m6-9v6" stroke="currentColor" strokeWidth="3" strokeLinecap="round"/>
-                </svg>
-                <Music2 size={20} aria-hidden="true" />
-              </span>
-              <span className="rtv-home-world-copy">
-                <strong>{pickLang(lang, { es: 'Radios populares', ca: 'Ràdios populars', en: 'Popular radios' })}</strong>
-                <span>{pickLang(lang, { es: 'Emisoras en directo y listas', ca: 'Emissores en directe i llistes', en: 'Live stations & mixes' })}</span>
-              </span>
-              <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
-            </a>
 
-            <a
-              href="/juegos"
-              className="rtv-home-world-card"
-              onClick={event=>{if(shouldHandleNavigation(event)){event.preventDefault();handleWorldNavigate('juegos',event);}}}
-              onPointerEnter={() => onPreloadWorld?.('juegos')}
-            >
-              <span className="rtv-home-world-icon">
-                <svg className="rtv-shortcut-lines" viewBox="0 0 118 48" aria-hidden="true">
-                  <g stroke="currentColor" fill="none" strokeWidth="2.5" transform="rotate(-16 60 24)">
-                    <path d="M17 15h9v-9h9v9h9v9h-9v9h-9v-9h-9zM66 10l10 18H56z"/>
-                    <circle cx="92" cy="27" r="10"/>
-                  </g>
-                </svg>
-                <Gamepad2 size={20} aria-hidden="true" />
-              </span>
-              <span className="rtv-home-world-copy">
-                <strong>{pickLang(lang, { es: 'Juego del día', ca: 'Joc del dia', en: 'Game of the day' })}</strong>
-                <span>{pickLang(lang, { es: 'Partidas rápidas y arcade', ca: 'Partides ràpides i arcade', en: 'Quick play & arcade' })}</span>
-              </span>
-              <ChevronRight className="rtv-home-world-arrow" size={17} aria-hidden="true" />
-            </a>
           </div>
         </section>
 
@@ -585,12 +501,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           </section>
         )}
 
-        <BarcaMadridDirectBannerWithClock
-          lang={lang}
-          liveMatches={liveMatches}
-          loadingItemId={loadingItemId}
-          onPlayMatch={onPlayMatch}
-        />
 
         {/* Separate editorial shelves: avoid repeating the hero lead movie as the first poster card. */}
         {([{kind:'movies',items:movies,select:onOpenMovieDetails},{kind:'series',items:series,select:onOpenSeriesPage}] as const).map(({kind,items,select})=>items.length>0&&(

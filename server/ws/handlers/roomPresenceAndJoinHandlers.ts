@@ -10,7 +10,6 @@ import {
   canUserControlRoom,
   shouldEmitJoinSystemMessage,
 } from '../../services/roomSync.ts';
-import type { Pool8BallState } from '../../../src/shared/pool8Ball.ts';
 import type { RoomChatMessageRecord, TvPairingSession } from '../roomHubHelpers.ts';
 import {
   wsJoinRoomSchema,
@@ -44,7 +43,6 @@ export const handlePresenceAndJoinMessage: WsMessageHandler = async (
     getOnlineUsersSnapshot,
     scheduleBroadcastOnlineUsers,
     flushPendingInvitesForClient,
-    clearPoolDisconnectTimer,
   } = ctx;
 
   if (type === 'PING') {
@@ -316,26 +314,6 @@ export const handlePresenceAndJoinMessage: WsMessageHandler = async (
     flushPendingInvitesForClient(ws, userId, friendCode);
     scheduleBroadcastOnlineUsers();
 
-    let poolReconnected = false;
-    if (room.poolGameState) {
-      clearPoolDisconnectTimer(roomId, userId);
-      const seatIdx = room.poolGameState.players.findIndex((p) => p?.userId === userId);
-      if (seatIdx !== -1 && room.poolGameState.players[seatIdx]) {
-        const updatedPlayers: Pool8BallState['players'] = [
-          room.poolGameState.players[0] ? { ...room.poolGameState.players[0] } : null,
-          room.poolGameState.players[1] ? { ...room.poolGameState.players[1] } : null,
-        ];
-        updatedPlayers[seatIdx]!.connected = true;
-        updatedPlayers[seatIdx]!.disconnectedAt = null;
-        room.poolGameState = {
-          ...room.poolGameState,
-          players: updatedPlayers,
-          updatedAt: Date.now(),
-        };
-        poolReconnected = true;
-      }
-    }
-
     let joinMsg: RoomChatMessageRecord | null = null;
     if (
       shouldEmitJoinSystemMessage({
@@ -383,16 +361,6 @@ export const handlePresenceAndJoinMessage: WsMessageHandler = async (
       },
       ws
     );
-    if (poolReconnected && room.poolGameState) {
-      broadcastToRoom(
-        roomId,
-        {
-          type: 'POOL_STATE_UPDATED',
-          payload: { poolGameState: room.poolGameState },
-        },
-        ws
-      );
-    }
     return true;
   }
 

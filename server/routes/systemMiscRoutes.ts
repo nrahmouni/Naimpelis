@@ -6,7 +6,6 @@ import { getTvBuildSignature } from '../utils/tvBuildSignature.ts';
 import { applyPublicCacheHeaders } from '../middleware/errorHandler.ts';
 import { readGeneratedAssetSafe } from '../services/dataAssetsService.ts';
 import { getImprovementsSummary } from '../services/improvementsRegistry.ts';
-import { getLatestActiveGyroRoom } from '../ws/handlers/racingGyroHandlers.ts';
 import { sendApkPackageResponse } from './vodCatalogRoutes.ts';
 
 export interface SystemMiscRouteDeps {
@@ -140,10 +139,6 @@ export function registerSystemMiscRoutes(app: express.Express, deps: SystemMiscR
     return res.json({ ok: true, ...getImprovementsSummary() });
   });
 
-  app.get('/api/gyro/active-room', (_req, res) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    return res.json({ ok: true, active: getLatestActiveGyroRoom() });
-  });
 
   // ============================================================================
   // PWA SERVICE WORKER: SERVE PRODUCTION DIST SW.JS OR PUSH-CAPABLE SW IN DEV

@@ -176,19 +176,6 @@ export const PartyModerationSheets: React.FC<PartyModerationSheetsProps> = ({
               <Play className="w-4 h-4 fill-current" />
               <span>{t.playNativeBtn}</span>
             </PrimaryButton>
-            <SecondaryButton
-              disabled={!customUrlInput.trim()}
-              onClick={() => {
-                if (!customUrlInput.trim()) return;
-                onOpenCloudBrowser(customUrlInput.trim());
-                setCustomUrlInput('');
-                setShowUrlLoaderSheet(false);
-              }}
-              fullWidth
-            >
-              <Globe className="w-4 h-4 text-sky-400" />
-              <span>{t.openCloudBtn}</span>
-            </SecondaryButton>
           </div>
         </div>
       </BottomSheet>

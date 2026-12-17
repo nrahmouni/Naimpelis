@@ -45,7 +45,7 @@ import {
 } from '../shared/dedicatedRoutes';
 import { useCloudSyncSubscriptions } from './useCloudSyncSubscriptions';
 import { useTvRemoteBridge } from './useTvRemoteBridge';
-import { useGameVoiceChat } from './useGameVoiceChat';
+import { useRoomVoiceChat } from './useRoomVoiceChat';
 import { useLiveScoresQuery, useFootballBoardQuery } from './useCatalogQueries';
 import { useMiniPlayerDrag } from './useMiniPlayerDrag';
 import { useTvRoomPolling } from './useTvRoomPolling';
@@ -57,7 +57,6 @@ import { useWorldNavigation } from './useWorldNavigation';
 import { useViewportAndShortcuts } from './useViewportAndShortcuts';
 import { useRoomAuthoritativeState } from './useRoomAuthoritativeState';
 import { useRoomLifecycleActions } from './useRoomLifecycleActions';
-import { useRoomGameActions } from './useRoomGameActions';
 import { useDeepLinkRouter } from './useDeepLinkRouter';
 import { useAppNavigationHistory } from './useAppNavigationHistory';
 import { useBackInterceptor } from '../lib/backInterceptor';
@@ -216,7 +215,6 @@ export function useAppController() {
   const [showIntro, setShowIntro] = useState<boolean>(false);
   const [introWithSound, setIntroWithSound] = useState<boolean>(false);
   const [showWatchlistOnly, setShowWatchlistOnly] = useState<boolean>(false);
-  const [showVoiceAssistant, setShowVoiceAssistant] = useState<boolean>(false);
   const [quickPool, setQuickPool] = useState<{
     movies: CatalogMovie[];
     series: CatalogMovie[];
@@ -270,14 +268,6 @@ export function useAppController() {
   const setShowNotificationCenter = useAppStore((s) => s.setShowNotificationCenter);
   const showCommandSearch = useAppStore((s) => s.showCommandSearch);
   const setShowCommandSearch = useAppStore((s) => s.setShowCommandSearch);
-  const showSurpriseModal = useAppStore((s) => s.showSurpriseModal);
-  const setShowSurpriseModal = useAppStore((s) => s.setShowSurpriseModal);
-  const [aiSearchLaunch, setAiSearchLaunch] = useState<{
-    query: string;
-    mediaType?: 'all' | 'movie' | 'tv';
-    mode?: 'surprise' | 'request';
-    seq: number;
-  } | null>(null);
   const typingUsers = useAppStore((s) => s.typingUsers);
   const setTypingUser = useAppStore((s) => s.setTypingUser);
   const swUpdate = useAppStore((s) => s.swUpdate);
@@ -459,7 +449,7 @@ export function useAppController() {
 
   const canChangeMedia = sessionMode === 'solo' || true;
   const canControlRoom = true;
-  const voiceChat = useGameVoiceChat({
+  const voiceChat = useRoomVoiceChat({
     roomId,
     currentUserId: currentUser.id,
     lang,
@@ -599,7 +589,6 @@ export function useAppController() {
   });
   const setIsAutoMiniByScroll = miniDrag.setIsAutoMiniByScroll;
 
-  const roomGameActions = useRoomGameActions();
 
   const scrollDesktopToPlayer = useCallback(() => {
     const scrollTopMain = mainScrollRef.current?.scrollTop ?? 0;
@@ -811,18 +800,6 @@ export function useAppController() {
     setRoomHasPin,
     setPinPromptState,
     setActivePoll: roomState.setActivePoll,
-    setRoomGameState: roomState.setRoomGameState,
-    setPartyGameState: roomState.setPartyGameState,
-    setPinturilloState: roomState.setPinturilloState,
-    setPoolGameState: roomState.setPoolGameState,
-    setChapasGameState: roomState.setChapasGameState,
-    setHeadSoccerGameState: roomState.setHeadSoccerGameState,
-    setHeadSoccerPeerInput: roomState.setHeadSoccerPeerInput,
-    setHeadSoccerSyncSnapshot: roomState.setHeadSoccerSyncSnapshot,
-    setPokerGameState: roomState.setPokerGameState,
-    setBlackjackGameState: roomState.setBlackjackGameState,
-    setMatchResponses: roomState.setMatchResponses,
-    setGameMoveError: roomState.setGameMoveError,
     setParticipants: roomState.setParticipants,
     setMessages: roomState.setMessages,
     setPinnedMessage: roomState.setPinnedMessage,
@@ -899,10 +876,7 @@ export function useAppController() {
     setPinPromptState,
     setCinemaModePersist,
     setActivePoll: roomState.setActivePoll,
-    setRoomGameState: roomState.setRoomGameState,
-    setPartyGameState: roomState.setPartyGameState,
     setPinnedMessage: roomState.setPinnedMessage,
-    setGameMoveError: roomState.setGameMoveError,
     setHostId: roomState.setHostId,
     setCreatorId: roomState.setCreatorId,
     setHostOnlyControl: roomState.setHostOnlyControl,
@@ -1158,13 +1132,13 @@ export function useAppController() {
     isMotionCamPage, setIsMotionCamPage, motionCamPairCode,
     setTvAuthToken, savedRooms,
     pinPromptState, tvClaimStatus, smartTvModalOpen, setSmartTvModalOpen, showIntro, setShowIntro,
-    introWithSound, setIntroWithSound, showWatchlistOnly, setShowWatchlistOnly, showVoiceAssistant,
-    setShowVoiceAssistant, quickPool, quickPoolLoading, nativeApkUpdate,
+    introWithSound, setIntroWithSound, showWatchlistOnly, setShowWatchlistOnly,
+    quickPool, quickPoolLoading, nativeApkUpdate,
     setNativeApkUpdate, reducedMotion, activeWorld, lastUsedWorld, cineTab, setCineTab,
     cineCastellano, setCineCastellano, futbolTab, setFutbolTab, isFloatingRoomOpen,
     setIsFloatingRoomOpen, showDesignSystem, setShowDesignSystem, showLegalModal, setShowLegalModal,
     showNotificationCenter, setShowNotificationCenter, showCommandSearch, setShowCommandSearch,
-    showSurpriseModal, setShowSurpriseModal, aiSearchLaunch, setAiSearchLaunch, typingUsers,
+    typingUsers,
     swUpdate, applySwUpdateNow, deferredAppUpdateVersion, unreadNotificationsCount, roomId, setRoomId,
     roomName, setRoomName, inRoom, setInRoom, worldSearchQuery, setWorldSearchQuery,
     avatarMenuOpen, setAvatarMenuOpen, settingsSheetOpen, setSettingsSheetOpen, isPlayerMinimized,
@@ -1176,7 +1150,7 @@ export function useAppController() {
     homeFootballMatches, activePortalTransition, portalOriginRect, portalLandingActive, preloadWorld,
     enterWorld, goBackWorld, goHome, showHostLockNotice, isCurrentRoomPermanent, currentHostPin, roomHasPin,
     socialActions, isOnMobileSocialTab, effectiveVideoState, isPlayerActive, isDockedMini, miniDrag,
-    roomGameActions, handleToggleCinemaMode, playback, handleClaimTvCode,
+    handleToggleCinemaMode, playback, handleClaimTvCode,
     handleSendTvRemoteCommand, lifecycle, isScrollCompressed, showCinemaOverlay,
     hasConnectedSmartTv, isMobileChatWithKeyboard, isAutoImmersiveLandscape, hideBrowseBelowPlayer,
     isMoviePlaybackDockVisible, isChannelGuideDockVisible, lockMainWorkspaceScroll,

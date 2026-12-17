@@ -413,18 +413,6 @@ export const EmbedStagePanel: React.FC<EmbedStagePanelProps> = ({
               </button>
             )}
 
-            {onOpenInCloudBrowser && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('medium');
-                  onOpenInCloudBrowser(activeTrackUrl);
-                }}
-                className="min-h-7 px-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 font-semibold whitespace-nowrap cursor-pointer shrink-0 transition-colors"
-              >
-                Cloud HD
-              </button>
-            )}
 
             <a
               href={externalVidfastHref}

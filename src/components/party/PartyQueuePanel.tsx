@@ -82,18 +82,6 @@ export const PartyQueuePanel: React.FC<PartyQueuePanelProps> = ({
         </div>
         {canManageMedia && (
           <div className="flex items-center gap-2 shrink-0">
-            {roomQueue.length >= 2 && (
-              <SecondaryButton onClick={onStartPollFromQueue}>
-                <BarChart2 className="w-4 h-4 text-[var(--brand-glow)]" />
-                <span>
-                  {pickLang(lang, {
-                    es: 'Votar Cola',
-                    ca: 'Votar Cua',
-                    en: 'Vote Queue',
-                  })}
-                </span>
-              </SecondaryButton>
-            )}
 
             {roomQueue.length > 0 && (
               <SecondaryButton onClick={onOpenUrlLoaderSheet}>
@@ -123,7 +111,7 @@ export const PartyQueuePanel: React.FC<PartyQueuePanelProps> = ({
             {pickLang(lang, {
               es: 'Solo el Anfitrión o un Co-anfitrión puede cambiar de película o canal. Puedes votar los títulos en cola.',
               ca: 'Només l’Amfitrió o un Co-amfitrió pot canviar de pel·lícula o canal. Pots votar els títols a la cua.',
-              en: 'Only the Host or a Co-host can change movies or channels. You can vote on queued items.',
+              en: 'Only the Host or a Co-host can change movies or channels. ',
             })}
           </span>
         </div>
@@ -219,33 +207,6 @@ export const PartyQueuePanel: React.FC<PartyQueuePanelProps> = ({
               </div>
 
               <div className="flex items-center gap-1 shrink-0">
-                {onVoteQueueItem && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      onVoteQueueItem(item.id);
-                    }}
-                    title={pickLang(lang, {
-                      es: 'Votar este título en la cola',
-                      ca: 'Votar aquest títol a la cua',
-                      en: 'Vote for this title in queue',
-                    })}
-                    aria-label={pickLang(lang, {
-                      es: 'Votar este título en la cola',
-                      ca: 'Votar aquest títol a la cua',
-                      en: 'Vote for this title in queue',
-                    })}
-                    className={`min-h-9 px-2 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer active:scale-95 transition-all ${
-                      item.voterIds?.includes(currentUser.id)
-                        ? 'bg-white/20 border border-white/40 text-white'
-                        : 'bg-white/[0.06] hover:bg-white/[0.12] text-[var(--text-primary)]'
-                    }`}
-                  >
-                    <ThumbsUp className="w-3 h-3" />
-                    <span>{item.voterIds?.length || 0}</span>
-                  </button>
-                )}
                 {canManageMedia && (
                   <>
                     {onReorderQueueItem && roomQueue.length > 1 && (

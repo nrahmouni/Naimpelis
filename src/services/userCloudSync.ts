@@ -38,8 +38,3 @@ export {
   migrateLocalStateToCloud,
 } from './cloudSync/cloudRoomsAndFriendsSync';
 
-export {
-  buildCloudMusicPayload,
-  pushCloudMusicLibrary,
-  subscribeCloudMusicLibrary,
-} from './cloudSync/cloudMusicSync';

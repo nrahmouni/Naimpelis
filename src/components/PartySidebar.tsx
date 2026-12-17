@@ -12,7 +12,7 @@ import {
   SavedFriend,
   TvRemoteCommandType,
 } from '../types';
-import type { GameVoiceChatState } from '../hooks/useGameVoiceChat';
+import type { RoomVoiceChatState } from '../hooks/useRoomVoiceChat';
 import type { TypingUserPayload } from '../shared/protocol';
 import { UI_COPY, pickLang } from '../utils/i18n';
 import {
@@ -116,7 +116,7 @@ interface PartySidebarProps {
   onCreateNewRoom?: (customRoomName?: string) => void;
   onSwitchRoom?: (targetRoomCode: string) => void;
   onLeaveRoom: () => void;
-  voiceChat?: GameVoiceChatState;
+  voiceChat?: RoomVoiceChatState;
   worldSalaMode?: boolean;
 }
 

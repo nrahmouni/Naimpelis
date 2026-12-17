@@ -55,7 +55,6 @@ export function buildCinemaProSettingsProps(args: {
   autoActiveHeight: number | null;
   onChangeQuality: (idx: number) => void;
   onJumpToLive?: () => void;
-  onOpenInstantClip?: () => void;
   onShareCurrentMedia?: () => void;
   hasMatchContext?: boolean;
   videoRef?: React.RefObject<HTMLVideoElement | null>;
@@ -104,7 +103,6 @@ export function buildCinemaProSettingsProps(args: {
     autoActiveHeight: args.autoActiveHeight,
     onChangeQuality: args.onChangeQuality,
     onJumpToLive: args.onJumpToLive,
-    onOpenInstantClip: args.onOpenInstantClip,
     onShareCurrentMedia: args.onShareCurrentMedia,
     hasMatchContext: args.hasMatchContext,
     videoRef: args.videoRef,

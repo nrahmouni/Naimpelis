@@ -13,9 +13,8 @@ android
 tests
 audit
 docs
-# Keep maintenance scripts out except the runtime Ollama diagnostic.
+# Keep maintenance scripts out of the image.
 scripts/*
-!scripts/benchmark-ollama.mjs
 .github
 .aistudio
 .vitest
@@ -57,3 +56,7 @@ server/__tests__
 *.p12
 *.jks
 *.keystore
+
+# Never copy local database exports into build context
+/db_dump_tables.sql.gz
+/db_full_report.txt

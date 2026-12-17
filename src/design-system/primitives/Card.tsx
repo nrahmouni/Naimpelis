@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { Button } from './Button';
+import { Button } from './ActionPrimitives';
 import { RiffanSpinner } from '../icons/RiffanIcons';
 
 export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {

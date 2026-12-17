@@ -6,12 +6,6 @@ import { ENV } from './config/env.ts';
 import { logger } from './utils/logger.ts';
 import { securityHeadersMiddleware } from './middleware/errorHandler.ts';
 import { registerProxyRoutes } from './routes/proxies.ts';
-import { registerClipsRoutes } from './routes/clipsRoutes.ts';
-import { getFootballBoardMatches } from './routes/sports.ts';
-import {
-  startTeamAutoGoalDvrService,
-  stopTeamAutoGoalDvrService,
-} from './services/teamAutoGoalDvrService.ts';
 import { getMediaPlaneSnapshot } from './services/mediaPlaneRouter.ts';
 import { createGracefulShutdownHandler } from './utils/gracefulShutdown.ts';
 import { destroyAllLiveDvbSessions } from './routes/proxies/dvbTranscoder.ts';
@@ -81,14 +75,10 @@ app.get('/metrics', (_req, res) => {
 });
 
 registerProxyRoutes(app, { getPublicOrigin });
-registerClipsRoutes(app);
 
 const httpServer = createServer(app);
 httpServer.listen(MEDIA_PORT, '0.0.0.0', () => {
   logger.info({ port: MEDIA_PORT }, 'riffan_media_plane_started');
-  if (process.env.MEDIA_PLANE_CLIPS === '1') {
-    startTeamAutoGoalDvrService(() => getFootballBoardMatches({ lang: 'ES' }));
-  }
 });
 
 const shutdown = createGracefulShutdownHandler({
@@ -96,7 +86,6 @@ const shutdown = createGracefulShutdownHandler({
   cleanupSessions: [
     () => {
       destroyAllLiveDvbSessions();
-      stopTeamAutoGoalDvrService();
     },
   ],
 });

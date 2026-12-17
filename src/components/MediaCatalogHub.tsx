@@ -56,9 +56,6 @@ const CatalaEpisodePickerModal = lazyWithRetry(() =>
 const EpgChannelModal = lazyWithRetry(() =>
   import('./catalog/EpgChannelModal').then((m) => ({ default: m.EpgChannelModal }))
 );
-const YouTubeWorldView = lazyWithRetry(() =>
-  import('./catalog/YouTubeWorldView').then((m) => ({ default: m.YouTubeWorldView }))
-);
 
 export { normalizeCatalogPillar, TV_FILTER_GROUPS };
 export type { CatalogSection, CatalogPillar, TvFilterGroup };
@@ -833,30 +830,6 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
             onRetryTdtCatalog={() => {
               void liveTv.fetchTdtCatalog();
             }}
-          />
-        </React.Suspense>
-      )}
-
-      {/* WORLD 4: YOUTUBE */}
-      {(worldMode === 'youtube' || (!worldMode && activeSection === 'youtube')) && (
-        <React.Suspense
-          fallback={
-            <div className="py-12 flex items-center justify-center">
-              <RiffanLoaderR size={36} />
-            </div>
-          }
-        >
-          <YouTubeWorldView
-            lang={lang}
-            debouncedQuery={vod.debouncedYtQuery}
-            loading={vod.loadingYt}
-            results={vod.ytResults}
-            onSelectTopic={(q) => {
-              vod.setYtQuery(q);
-              vod.setDebouncedYtQuery(q);
-            }}
-            onPlayVideo={onPlayYouTubeVideo}
-            onAddToQueue={onAddToQueue}
           />
         </React.Suspense>
       )}

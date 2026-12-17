@@ -10,8 +10,8 @@ describe('mobile regressions',()=>{
     expect(isVodSearch('tv','123','','','')).toBe(true);
     expect(isVodSearch('tv','123','','','sports_channel')).toBe(false);
   });
-  it('uses a single key for the Drive menu item',()=>{
-    expect(read('src/components/AvatarMenuSheet.tsx').match(/id: 'google-drive'/g)).toHaveLength(1);
+  it('does not expose retired Drive menu item',()=>{
+    expect(read('src/components/AvatarMenuSheet.tsx')).not.toContain("id: 'google-drive'");
   });
   it('reuses season details without mixing seasons or languages and expires old data',()=>{
     const details={tmdbId:12345,activeSeason:4,episodes:[{seasonNumber:4,episodeNumber:10}]} as TvSeriesDetails;

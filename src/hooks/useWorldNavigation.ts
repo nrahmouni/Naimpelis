@@ -79,9 +79,6 @@ export function useWorldNavigation({
       } else if (nextWorld === 'youtube') {
         setCatalogSection('youtube');
         setMobileTab('youtube');
-      } else if (nextWorld === 'juegos') {
-        setCatalogSection('games');
-        setMobileTab('games');
       } else if (nextWorld === 'sala') {
         setMobileTab('room');
         setUnreadChatCount(0);
@@ -117,7 +114,7 @@ export function useWorldNavigation({
 
   useEffect(() => {
     if (!effectiveInitialRoom || !initialDeepLinkGame) return;
-    applyWorldChange('juegos');
+    applyWorldChange('sala');
     if (typeof window !== 'undefined') {
       try {
         const url = new URL(window.location.href);
@@ -149,8 +146,6 @@ export function useWorldNavigation({
     } else if (world === 'tv') {
       void import('../components/MediaCatalogHub').catch(noop);
       void import('../components/catalog/LiveTvWorldView').catch(noop);
-    } else if (world === 'juegos') {
-      void import('../components/GamesHubSection').catch(noop);
     } else if (world === 'cine') {
       void import('../components/MediaCatalogHub').catch(noop);
       void import('../components/ExpandedDiscoverySection').catch(noop);
@@ -166,22 +161,10 @@ export function useWorldNavigation({
       void import('../components/movistardazn/DaznMovistarWorldView').catch(noop);
     } else if (world === 'champions') {
       void import('../components/champions/ChampionsWorldView').catch(noop);
-    } else if (world === 'trailers') {
-      void import('../components/reels/TrailerFeed').catch(noop);
-    } else if (world === 'music') {
-      void import('../components/music/RiffanMusicWorldView').catch(noop);
     } else if (world === 'server') {
       void import('../components/providers/ServerPortalAppView').catch(noop);
     } else if (world === 'mas') {
       void import('../components/mas/MasHubWorldView').catch(noop);
-    } else if (world === 'drive') {
-      void import('../components/drive/DriveLibraryWorldView').catch(noop);
-    } else if (world === 'cinestudio') {
-      void import('../components/cinestudio/CineStudioProWorldView').catch(noop);
-    } else if (world === 'elecciones29n') {
-      void import('../components/elecciones/Elecciones29NWorldView').catch(noop);
-    } else if (world === 'especial') {
-      void import('../components/sports/SpecialMatchRoomWorldView').catch(noop);
     }
   }, []);
 
@@ -198,7 +181,7 @@ export function useWorldNavigation({
       }
     ) => {
       const nextWorld: WorldId =
-        requestedWorld === 'clipbox' ? 'cine' : requestedWorld === 'rbtv' ? 'futbol' : requestedWorld;
+        ['drive','trailers','youtube','cinestudio','music','juegos','elecciones29n'].includes(requestedWorld) ? 'cine' : requestedWorld === 'clipbox' ? 'cine' : requestedWorld === 'rbtv' || requestedWorld === 'especial' ? 'futbol' : requestedWorld;
       if (nextWorld === 'sala' && sessionMode === 'solo' && onUpgradeSoloToPartyRef.current) {
         onUpgradeSoloToPartyRef.current({ targetWorld: 'sala' });
         return;
@@ -260,7 +243,6 @@ export function useWorldNavigation({
         (nextWorld === 'cine' ||
           nextWorld === 'futbol' ||
           nextWorld === 'tv' ||
-          nextWorld === 'juegos' ||
           nextWorld === 'sala' ||
           nextWorld === 'belix' ||
           nextWorld === 'hktw' ||
@@ -268,13 +250,8 @@ export function useWorldNavigation({
           nextWorld === 'atresplayer' ||
           nextWorld === 'movistardazn' ||
           nextWorld === 'champions' ||
-          nextWorld === 'music' ||
           nextWorld === 'server' ||
-          nextWorld === 'mas' ||
-          nextWorld === 'drive' ||
-          nextWorld === 'cinestudio' ||
-          nextWorld === 'elecciones29n' ||
-          nextWorld === 'especial')
+          nextWorld === 'mas')
       ) {
         if (nextWorld !== 'sala') preloadWorld(nextWorld);
         playWorldPortalSound(nextWorld);

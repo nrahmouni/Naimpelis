@@ -1,4 +1,4 @@
-import { liveBudgetsMs } from '../../shared/liveManifestTiming.ts';
+import { liveBudgetsMs } from '../../shared/playbackRequestTiming.ts';
 import type express from 'express';
 import { z } from 'zod';
 import { getDefaultProviderById } from '../config/defaultProviders.ts';

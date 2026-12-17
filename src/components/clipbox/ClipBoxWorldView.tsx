@@ -11,10 +11,7 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useAppStore } from '../../store/useAppStore';
-import { ClipboxSourceAuditPanel } from './ClipboxSourceAuditPanel';
 import { ClipBoxSearchTab } from './ClipBoxSearchTab';
-import { ClipBoxHostsVaultTab } from './ClipBoxHostsVaultTab';
-import { ClipBoxDecoderTab } from './ClipBoxDecoderTab';
 import type {
   ClipboxInventoryResponse,
   ClipboxPlayerTrack,
@@ -169,7 +166,7 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
             ca: 'Seccions de ClipBox',
             en: 'ClipBox sections',
           })}
-          className="grid grid-cols-3 gap-2 p-1 rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08]"
+          className="grid grid-cols-1 gap-2 p-1 rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08]"
         >
           <button
             type="button"
@@ -191,66 +188,18 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
             </span>
           </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'vault'}
-            onClick={() => {
-              triggerHaptic('light');
-              setActiveTab('vault');
-            }}
-            className={`min-h-11 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all tabular-nums ${
-              activeTab === 'vault'
-                ? 'bg-[var(--brand-primary)] text-white shadow-[0_6px_18px_rgba(124,58,237,0.35)]'
-                : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
-            }`}
-          >
-            <Database className="w-4 h-4 shrink-0" />
-            <span className="truncate">
-              {pickLang(lang, {
-                es: `Hosts (${totalHosts})`,
-                ca: `Hosts (${totalHosts})`,
-                en: `Hosts (${totalHosts})`,
-              })}
-            </span>
-          </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'decoder'}
-            onClick={() => {
-              triggerHaptic('light');
-              setActiveTab('decoder');
-            }}
-            className={`min-h-11 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all tabular-nums ${
-              activeTab === 'decoder'
-                ? 'bg-[var(--brand-primary)] text-white shadow-[0_6px_18px_rgba(124,58,237,0.35)]'
-                : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
-            }`}
-          >
-            <Code2 className="w-4 h-4 shrink-0" />
-            <span className="truncate">
-              {pickLang(lang, {
-                es: `Descifrador (${totalRoutes})`,
-                ca: `Desxifrador (${totalRoutes})`,
-                en: `Decoder (${totalRoutes})`,
-              })}
-            </span>
-          </button>
         </div>
       </div>
 
       {/* TAB CONTENT */}
-      {activeTab === 'vault' && <ClipboxSourceAuditPanel lang={lang} inventory={inventory}/>}
-      {activeTab === 'search' ? (
+      {true ? (
         <ClipBoxSearchTab
           lang={lang}
           externalQuery={externalSearchQuery}
           onPlayCustomUrl={onPlayCustomUrl}
           onPlayMovie={onPlayMovie}
           onPlayClipboxMedia={onPlayClipboxMedia}
-          onInspectHostInVault={handleInspectHostInVault}
         />
       ) : loadingInventory && !inventory ? (
         <div className="rounded-[24px] bg-[var(--bg-surface)] border border-white/[0.08] p-6 space-y-3">
@@ -288,27 +237,6 @@ export const ClipBoxWorldView: React.FC<ClipBoxWorldViewProps> = ({
             <span>{pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry' })}</span>
           </button>
         </div>
-      ) : activeTab === 'vault' && inventory ? (
-        <ClipBoxHostsVaultTab
-          lang={lang}
-          hosts={inventory.hosts}
-          categoryCounts={inventory.categoryCounts}
-          initialFilterQuery={vaultFilterQuery}
-          onSendToDecoder={handleSendToDecoder}
-          onPlayCustomUrl={onPlayCustomUrl}
-        />
-      ) : inventory ? (
-        <ClipBoxDecoderTab
-          lang={lang}
-          initialInput={decoderInitialInput}
-          decodedTokens={inventory.decodedTokens}
-          decodedProviders={inventory.decodedProviders}
-          decodedExtractors={inventory.decodedExtractors}
-          routePatterns={inventory.routePatterns}
-          totalFilteredRoutes={inventory.totalFilteredRoutes}
-          mediaRefs={inventory.mediaRefs}
-          onPlayCustomUrl={onPlayCustomUrl}
-        />
       ) : null}
     </div>
   );

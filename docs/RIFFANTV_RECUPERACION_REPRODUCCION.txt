@@ -124,7 +124,7 @@ Revisa especialmente:
 - server/services/streamWarmupService.ts
 - server/services/turboTransportRouter.ts
 - server/services/providers/xtreamMultiProviderService.ts
-- shared/liveManifestTiming.ts
+- shared/playbackRequestTiming.ts
 
 Revisa todas las dependencias relacionadas.
 

@@ -19,7 +19,7 @@ import type {
   VideoState,
 } from '../types';
 import type { ActiveSportsMatchMeta } from '../hooks/useLiveSportsMatchDetails';
-import type { GameVoiceChatState } from '../hooks/useGameVoiceChat';
+import type { RoomVoiceChatState } from '../hooks/useRoomVoiceChat';
 import type { ActiveMovieContext } from './MoviePlaybackDock';
 import type { CatalogSection } from './MediaCatalogHub';
 import type { WorldId } from '../store/useAppStore';
@@ -29,7 +29,6 @@ import { shareDedicatedLink } from '../utils/shareDedicatedLink';
 import type { CanonicalLinkInput } from '../shared/dedicatedRoutes';
 import { CinemaPlaybackDocks } from './player/CinemaPlaybackDocks';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
-import { useHalftimeChiringuitoBreak } from '../hooks/useHalftimeChiringuitoBreak';
 
 const NativeCinemaPlayer = lazyWithRetry(() =>
   import('./NativeCinemaPlayer').then((m) => ({ default: m.NativeCinemaPlayer }))
@@ -88,7 +87,7 @@ interface PlayerStageContainerProps {
   messages: ChatMessage[];
   floatingChatOpen: boolean;
   unreadChatCount: number;
-  voiceChat: GameVoiceChatState;
+  voiceChat: RoomVoiceChatState;
   lockNoticeToast: string | null;
   queueAddedNotice: string | null;
   roomQueueLength: number;
@@ -233,13 +232,6 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
 }) => {
   const [quickAddMatchOpen, setQuickAddMatchOpen] = useState(false);
 
-  const halftimeBreak = useHalftimeChiringuitoBreak({
-    videoState: effectiveVideoState,
-    activeSportsMatch,
-    activeMatchDetails,
-    userName,
-    onSyncAction,
-  });
 
   const handleShareCurrentMedia = () => {
     let target: CanonicalLinkInput = { kind: 'home' };
@@ -451,7 +443,6 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
                     }
                   : null
               }
-              halftimeBreak={halftimeBreak}
             />
           </React.Suspense>
 

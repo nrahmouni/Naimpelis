@@ -18,7 +18,6 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import { useDriveStore } from '../../store/useDriveStore';
 import { shareDedicatedLink } from '../../utils/shareDedicatedLink';
 import type {
   AppLanguage,
@@ -141,7 +140,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   onChangeQuality,
   inStageFullscreen = false,
   onJumpToLive,
-  onOpenInstantClip,
   onShareCurrentMedia,
   hasMatchContext = false,
   videoRef,
@@ -170,8 +168,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   });
   const enhancerConfig = useAppStore((s) => s.imageEnhancerByCategory[enhancerCategory]);
   const setCategoryImageEnhancer = useAppStore((s) => s.setCategoryImageEnhancer);
-  const enhancerSplitView = useAppStore((s) => s.enhancerSplitView);
-  const setEnhancerSplitView = useAppStore((s) => s.setEnhancerSplitView);
   const enhancerActiveEngine = useAppStore((s) => s.enhancerActiveEngine);
 
   const audioDelaySec = useAppStore((s) => s.audioDelaySec);
@@ -394,21 +390,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
 
         <div className="p-4 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar space-y-4 pb-[max(0.65rem,env(safe-area-inset-bottom))] text-sm">
           {(() => {
-            const canClipMp4 =
-              (videoState.mode === 'hls' || videoState.mode === 'direct') &&
-              Boolean(onOpenInstantClip);
-            const canSummarizeMovie =
-              !videoState.isLive &&
-              !videoState.seriesMeta &&
-              !hasMatchContext &&
-              videoState.mode !== 'youtube' &&
-              Boolean(videoState.title);
-            const canMatchDrive = Boolean(hasMatchContext);
-            const actionCount =
-              (onToggleCinemaMode ? 1 : 0) +
-              (canUseNativePiPOrCast ? 1 : 0) +
-              (canClipMp4 ? 1 : 0) +
-              (canSummarizeMovie || canMatchDrive ? 1 : 0);
+            const actionCount = (onToggleCinemaMode ? 1 : 0) + (canUseNativePiPOrCast ? 1 : 0);
             if (actionCount === 0) return null;
             return (
               <div
@@ -460,70 +442,8 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                   </button>
                 )}
 
-                {canClipMp4 && onOpenInstantClip && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      onClose();
-                      onOpenInstantClip();
-                    }}
-                    className="min-h-11 px-3 py-2 rounded-xl bg-[#1C152E] hover:bg-[#271D40] text-white flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                    title="Crear Clip MP4 (Gol o momento favorito)"
-                  >
-                    <Scissors className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
-                    <span>{pickLang(lang, { es: 'Clip MP4', ca: 'Clip MP4', en: 'Clip MP4' })}</span>
-                  </button>
-                )}
 
-                {canSummarizeMovie && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      const activeTrack = videoState.tracks?.[videoState.activeTrackIndex];
-                      const directPlay =
-                        videoState.mode === 'hls' || videoState.mode === 'direct'
-                          ? videoState.url || videoState.rawSourceUrl || activeTrack?.sourceUrl
-                          : activeTrack?.sourceUrl;
-                      onClose();
-                      useDriveStore.getState().openMovieRecapModal({
-                        id: videoState.tmdbId ? `tmdb-${videoState.tmdbId}` : `playing-${Date.now()}`,
-                        tmdbId: videoState.tmdbId,
-                        mediaType: 'movie',
-                        title: videoState.title || 'Película',
-                        year: 'HD',
-                        rating: '',
-                        overview: videoState.subtitle || '',
-                        poster: videoState.poster || '',
-                        backdrop: videoState.backdrop || '',
-                        languages: activeTrackLangCode ? [activeTrackLangCode] : ['ES'],
-                        directPlaybackUrl: directPlay,
-                      });
-                    }}
-                    className="min-h-11 px-2 py-1 rounded-xl border bg-gradient-to-r from-[#9146FF]/25 to-[#38BDF8]/20 hover:from-[#9146FF]/40 hover:to-[#38BDF8]/35 border-[#A78BFA]/50 text-[#E9D5FF] flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                    title="Crear resumen de película de 10 min por partes y guardar en Google Drive"
-                  >
-                    <Clapperboard className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
-                    <span>{pickLang(lang, { es: 'Resumir 10m', ca: 'Resum 10m', en: '10m Recap' })}</span>
-                  </button>
-                )}
 
-                {canMatchDrive && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      onClose();
-                      useAppStore.getState().setActiveWorld('drive');
-                    }}
-                    className="min-h-11 px-2 py-1 rounded-xl border bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-400/45 text-emerald-200 flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                    title="Abrir Mi Google Drive · Goles y Resúmenes de Partidos"
-                  >
-                    <Trophy className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                    <span>{pickLang(lang, { es: 'Mi Drive', ca: 'El meu Drive', en: 'My Drive' })}</span>
-                  </button>
-                )}
               </div>
             );
           })()}
@@ -1125,7 +1045,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                     onClick={() => {
                       setCategoryImageEnhancer(enhancerCategory, { enabled: false });
                       setVideoFilterPreset('none');
-                      if (enhancerSplitView) setEnhancerSplitView(false);
                       triggerHaptic('light');
                     }}
                     className={`min-h-[30px] px-1 rounded-lg text-[10px] font-bold border cursor-pointer truncate ${
@@ -1191,22 +1110,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                         {getEnhancerIntensityLabel(lvl, lang)}
                       </button>
                     ))}
-                    {(videoState.mode === 'hls' || videoState.mode === 'direct') && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEnhancerSplitView(!enhancerSplitView);
-                          triggerHaptic('light');
-                        }}
-                        className={`min-h-[28px] px-2 rounded-lg text-[10px] font-bold border cursor-pointer whitespace-nowrap ${
-                          enhancerSplitView
-                            ? 'bg-[#9146FF] border-[#A78BFA] text-white'
-                            : 'bg-white/[0.04] border-white/[0.06] text-zinc-200'
-                        }`}
-                      >
-                        {pickLang(lang, { es: 'Comparar', ca: 'Comparar', en: 'Split' })}
-                      </button>
-                    )}
                   </div>
                 )}
               </div>

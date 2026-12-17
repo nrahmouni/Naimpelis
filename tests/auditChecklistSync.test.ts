@@ -6,7 +6,7 @@ import { shouldSkipStaleCloudWrite } from '../src/services/userCloudSync';
 const ROOT = process.cwd();
 
 describe('Audit Checklist & Asset Integrity', () => {
-  it('enforces updatedAt conflict resolution, World Shell architecture without bottom nav, online-first GamesHub, TV a11y, and WebP-only images', () => {
+  it('enforces updatedAt conflict resolution, World Shell architecture without bottom nav, TV a11y, and WebP-only images', () => {
     expect(
       shouldSkipStaleCloudWrite({
         serverUpdatedMs: 20_000,
@@ -25,8 +25,7 @@ describe('Audit Checklist & Asset Integrity', () => {
     expect(fs.existsSync(path.join(ROOT, 'src/components/worlds/WorldShell.tsx'))).toBe(true);
     expect(fs.existsSync(path.join(ROOT, 'src/components/AvatarMenuSheet.tsx'))).toBe(true);
 
-    const gamesHubSrc = fs.readFileSync(path.join(ROOT, 'src/components/GamesHubSection.tsx'), 'utf8');
-    expect(gamesHubSrc).toContain("useState<'offline' | 'online'>('online')");
+    expect(fs.existsSync(path.join(ROOT, 'src/components/GamesHubSection.tsx'))).toBe(false);
 
     const tvNavSrc = fs.readFileSync(path.join(ROOT, 'src/utils/tvSpatialNav.ts'), 'utf8');
     expect(tvNavSrc).toContain('naim-tv-a11y-live');
@@ -37,32 +36,10 @@ describe('Audit Checklist & Asset Integrity', () => {
     expect(imgFiles.some((f) => /\.png$/i.test(f))).toBe(false);
   });
 
-  it('verifies AI Movie Request pipeline, SurpriseMe 2-mode UI, scalloped Futbol Chapas, and World Shell catalog structure', () => {
-    const aiServiceSrc = fs.readFileSync(
-      path.join(ROOT, 'server/services/aiMovieRequestService.ts'),
-      'utf8'
-    );
-    expect(aiServiceSrc).toContain('gemini-4-hydrogen');
-    expect(aiServiceSrc).toContain('aistudio-build');
-    expect(aiServiceSrc).toContain('verifyAndBuildCatalogMovie');
-
+  it('keeps catalog navigation and retired AI and game routes absent', () => {
     const serverSrc = fs.readFileSync(path.join(ROOT, 'server.ts'), 'utf8');
-    expect(serverSrc).toContain("app.post('/api/ai/request-movie'");
-    expect(serverSrc).toContain("app.get('/api/ai/request-movie/:jobId'");
-
-    const surpriseSrc = fs.readFileSync(
-      path.join(ROOT, 'src/components/SurpriseMeModal.tsx'),
-      'utf8'
-    );
-    expect(surpriseSrc).toContain('Pedir película');
-    expect(surpriseSrc).toContain('/api/ai/request-movie');
-
-    const chapasSrc = fs.readFileSync(
-      path.join(ROOT, 'src/components/FutbolChapasStage.tsx'),
-      'utf8'
-    );
-    expect(chapasSrc).toContain('traceBottleCapCrownPath');
-    expect(chapasSrc).toContain('CHAPAS_PITCH_BOTTOM + 14');
+    expect(serverSrc).not.toContain("app.post('/api/ai/request-movie'");
+    expect(fs.existsSync(path.join(ROOT, 'src/components/SurpriseMeModal.tsx'))).toBe(false);
 
     const catalogSrc = fs.readFileSync(
       path.join(ROOT, 'src/components/MediaCatalogHub.tsx'),

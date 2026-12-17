@@ -27,12 +27,6 @@ const NotificationCenterSheet = lazyWithRetry(() =>
 const CommandSearchModal = lazyWithRetry(() =>
   import('../CommandSearchModal').then((m) => ({ default: m.CommandSearchModal }))
 );
-const SurpriseMeModal = lazyWithRetry(() =>
-  import('../SurpriseMeModal').then((m) => ({ default: m.SurpriseMeModal }))
-);
-const VoiceAssistantModal = lazyWithRetry(() =>
-  import('../VoiceAssistantModal').then((m) => ({ default: m.VoiceAssistantModal }))
-);
 const LegalPrivacyModal = lazyWithRetry(() =>
   import('../LegalPrivacyModal').then((m) => ({ default: m.LegalPrivacyModal }))
 );
@@ -68,24 +62,6 @@ interface AppDiscoveryModalsGroupProps {
   setShowNotificationCenter: (open: boolean) => void;
   showCommandSearch: boolean;
   setShowCommandSearch: (open: boolean) => void;
-  showSurpriseModal: boolean;
-  setShowSurpriseModal: (open: boolean) => void;
-  aiSearchLaunch: {
-    query: string;
-    mediaType?: 'all' | 'movie' | 'tv';
-    mode?: 'surprise' | 'request';
-    seq: number;
-  } | null;
-  setAiSearchLaunch: React.Dispatch<
-    React.SetStateAction<{
-      query: string;
-      mediaType?: 'all' | 'movie' | 'tv';
-      mode?: 'surprise' | 'request';
-      seq: number;
-    } | null>
-  >;
-  showVoiceAssistant: boolean;
-  setShowVoiceAssistant: (open: boolean) => void;
   showLegalModal: boolean;
   setShowLegalModal: (open: boolean) => void;
   setFriendsModalOpen: (open: boolean) => void;
@@ -126,12 +102,6 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
   setShowNotificationCenter,
   showCommandSearch,
   setShowCommandSearch,
-  showSurpriseModal,
-  setShowSurpriseModal,
-  aiSearchLaunch,
-  setAiSearchLaunch,
-  showVoiceAssistant,
-  setShowVoiceAssistant,
   showLegalModal,
   setShowLegalModal,
   setFriendsModalOpen,
@@ -191,8 +161,6 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
 
   const mountNotificationCenter = useOpened(showNotificationCenter);
   const mountCommandSearch = useOpened(showCommandSearch);
-  const mountSurpriseModal = useOpened(showSurpriseModal);
-  const mountVoiceAssistant = useOpened(showVoiceAssistant);
   const mountLegalModal = useOpened(showLegalModal);
   return (
   <>
@@ -294,135 +262,9 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
           }
         }}
         onSelectChannel={onPlayChannel}
-        onSearchWithAi={(query, mediaType = 'all') => {
-          setShowCommandSearch(false);
-          setAiSearchLaunch((prev) => ({
-            query,
-            mediaType,
-            mode: 'request',
-            seq: (prev?.seq || 0) + 1,
-          }));
-          setShowSurpriseModal(true);
-        }}
       />}
 
-      {mountSurpriseModal && <SurpriseMeModal
-        isOpen={showSurpriseModal}
-        onClose={() => setShowSurpriseModal(false)}
-        lang={lang}
-        movies={quickPool.movies}
-        series={quickPool.series}
-        isLoading={quickPoolLoading}
-        initialRequest={aiSearchLaunch}
-        onRetryLoad={() => {
-          void loadQuickPool();
-        }}
-        onPlayItem={async (item) => {
-          if (item.mediaType === 'tv' && item.tmdbId) {
-            setCatalogSection('series');
-            try {
-              const seasonNum = item.seasonNumber || 1;
-              const res = await fetch(
-                `/api/catalog/tv/${item.tmdbId}?season=${seasonNum}&lang=${lang}`
-              );
-              const data = await res.json();
-              if (data?.details?.episodes?.length > 0) {
-                await onPlaySeriesEpisode(
-                  data.details as TvSeriesDetails,
-                  data.details.episodes[0] as TvEpisodeItem,
-                  'ES'
-                );
-              }
-            } catch {
-              // keep series tab focused
-            }
-          } else {
-            await onPlayMovie(item, 'ES');
-          }
-        }}
-      />}
 
-      {mountVoiceAssistant && <VoiceAssistantModal
-        isOpen={showVoiceAssistant}
-        onClose={() => setShowVoiceAssistant(false)}
-        lang={lang}
-        userName={profile.name}
-        activeMediaTitle={videoState.mode !== 'idle' ? videoState.title : ''}
-        watchHistory={watchHistory}
-        onPlayMovie={(movieItem, preferLang = 'ES') => {
-          void onPlayMovie(movieItem, preferLang);
-        }}
-        onPlaySeries={async (seriesItem, targetSeason, targetEpisode) => {
-          if (seriesItem.tmdbId) {
-            setCatalogSection('series');
-            try {
-              const seasonNum = targetSeason || seriesItem.seasonNumber || 1;
-              const res = await fetch(
-                `/api/catalog/tv/${seriesItem.tmdbId}?season=${seasonNum}&lang=${lang}`
-              );
-              const data = await res.json();
-              const episodes = (data?.details?.episodes || []) as TvEpisodeItem[];
-              if (episodes.length > 0) {
-                const episodeNum = targetEpisode || seriesItem.episodeNumber || 1;
-                const targetEp =
-                  episodes.find((ep) => ep.episodeNumber === episodeNum) ||
-                  episodes[episodeNum - 1] ||
-                  episodes[0];
-                await onPlaySeriesEpisode(
-                  data.details as TvSeriesDetails,
-                  targetEp,
-                  cineCastellano ? 'ES' : 'VOSE'
-                );
-                return;
-              }
-            } catch {
-              // fallback below
-            }
-          }
-          enterWorld('cine');
-        }}
-        onPlayChannel={onPlayChannel}
-        onPlayMatch={onPlayMatch}
-        onAppAction={(action) => {
-          if (action.type === 'open_world' && action.payload) {
-            const target = action.payload as WorldId;
-            enterWorld(target, {
-              withPortal:
-                target === 'cine' ||
-                target === 'futbol' ||
-                target === 'tv' ||
-                target === 'juegos' ||
-                target === 'sala',
-            });
-          } else if (action.type === 'open_friends') {
-            setFriendsModalOpen(true);
-          } else if (action.type === 'surprise_me') {
-            setAiSearchLaunch((prev) => ({
-              query: '',
-              mediaType: 'all',
-              mode: 'surprise',
-              seq: (prev?.seq || 0) + 1,
-            }));
-            setShowSurpriseModal(true);
-          } else if (action.type === 'player_control') {
-            const cmd = action.payload;
-            if (cmd === 'play' || cmd === 'pause') {
-              onSyncPlayerAction(cmd, { isPlaying: cmd === 'play' });
-            } else if (cmd === 'next_episode') {
-              onNextEpisode();
-            } else if (cmd === 'mute' || cmd === 'unmute') {
-              const vid = document.querySelector('video');
-              if (vid) vid.muted = cmd === 'mute';
-            } else if (cmd === 'fullscreen') {
-              if (document.fullscreenElement) {
-                void document.exitFullscreen?.();
-              } else {
-                void document.documentElement.requestFullscreen?.();
-              }
-            }
-          }
-        }}
-      />}
 
       {mountLegalModal && <LegalPrivacyModal
         isOpen={showLegalModal}

@@ -14,7 +14,6 @@ import type { AppLanguage, CatalogMovie } from '../../types';
 import { DEFAULT_PROVIDER_SUMMARIES } from '../../config/publicProviderSummaries';
 import { useXtreamProvidersCatalog } from '../../hooks/useXtreamProvidersCatalog';
 import type { PrimaryWorldId } from '../../store/useAppStore';
-import { useMusicStore } from '../../store/useMusicStore';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import {
@@ -24,8 +23,6 @@ import {
   RiffanMoviesIcon,
   RiffanUsersIcon,
 } from '../ui/RiffanIcons';
-import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
-import { CoverArt } from '../music/CoverArt';
 
 interface EntryHomeBentoGridProps {
   lang: AppLanguage;
@@ -52,11 +49,6 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = React.memo(
   onPreloadWorld,
   onCardClick,
 }) => {
-  const currentTrack = useMusicStore((s) => s.currentTrack);
-  const activeRadio = useMusicStore((s) => s.activeRadio);
-  const isPlaying = useMusicStore((s) => s.isPlaying);
-  const likedCount = useMusicStore((s) => s.likedTracks.length);
-  const togglePlayPause = useMusicStore((s) => s.togglePlayPause);
   const { orderedSlots } = useXtreamProvidersCatalog(false);
   const providersCount = orderedSlots.length > 0 ? orderedSlots.length : DEFAULT_PROVIDER_SUMMARIES.length;
 
@@ -147,24 +139,6 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = React.memo(
       highlightBadge: '4x',
     },
     {
-      id: 'music',
-      title: 'Riffan Music',
-      subtitle:
-        likedCount > 0
-          ? pickLang(lang, {
-              es: `Hi-Fi · ${likedCount} favoritas`,
-              ca: `Hi-Fi · ${likedCount} preferides`,
-              en: `Hi-Fi · ${likedCount} liked`,
-            })
-          : pickLang(lang, {
-              es: 'Hi-Fi, letras y radios',
-              ca: 'Hi-Fi, lletres i ràdios',
-              en: 'Hi-Fi, lyrics & radio',
-            }),
-      icon: <RiffanMusicLogo variant="mark" size={36} frameStyle="obsidian" />,
-      accentClass: 'hover:border-white/25',
-    },
-    {
       id: 'sala',
       title: pickLang(lang, { es: 'Sala', ca: 'Sala', en: 'Watch Party' }),
       subtitle:
@@ -185,36 +159,6 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = React.memo(
         </span>
       ),
       accentClass: 'hover:border-white/25',
-    },
-    {
-      id: 'juegos',
-      title: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }),
-      subtitle: pickLang(lang, {
-        es: 'Billar, Parchís, UNO y más',
-        ca: 'Billar, Parxís, UNO i més',
-        en: 'Pool, Parchís, UNO & more',
-      }),
-      icon: (
-        <span className="w-9 h-9 rounded-xl bg-white/[0.08] border border-white/[0.1] text-zinc-100 flex items-center justify-center shrink-0">
-          <RiffanDiceIcon size={18} animate="hover" />
-        </span>
-      ),
-      accentClass: 'hover:border-white/25',
-    },
-    {
-      id: 'cinestudio',
-      title: 'CineStudio Pro',
-      subtitle: pickLang(lang, {
-        es: 'Editor de resúmenes de cine MP4',
-        ca: 'Editor de resums de cine MP4',
-        en: 'Pro movie recap NLE editor',
-      }),
-      icon: (
-        <span className="w-9 h-9 rounded-xl bg-[#9146FF]/18 text-[#C4B5FD] flex items-center justify-center shrink-0">
-          <Clapperboard className="w-4 h-4" />
-        </span>
-      ),
-      accentClass: 'hover:border-[#9146FF]/50',
     },
   ];
 
@@ -330,86 +274,11 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = React.memo(
     },
   ];
 
-  const activeTitle = activeRadio ? activeRadio.name : currentTrack?.title || '';
-  const activeSubtitle = activeRadio
-    ? `${activeRadio.country} · FM 24/7`
-    : currentTrack?.artist.name || '';
-  const activeCover = activeRadio
-    ? activeRadio.favicon
-    : currentTrack?.album.coverXl || currentTrack?.album.cover || '';
-
   const showWorlds = section === 'worlds' || section === 'both';
   const showPlatforms = section === 'platforms' || section === 'both';
 
   return (
     <div className="space-y-5">
-      {/* ACTIVE RIFFAN MUSIC NOW PLAYING BAR */}
-      {showWorlds && (currentTrack || activeRadio) && (
-        <motion.div
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.14 }}
-          className="flex items-center justify-between gap-3 p-2.5 sm:p-3 rounded-lg bg-white/[0.04] border border-white/[0.08] shadow-[0_12px_32px_rgba(0,0,0,0.4)]"
-        >
-          <button
-            type="button"
-            onClick={(e) => onCardClick('music', e)}
-            onPointerEnter={() => onPreloadWorld?.('music')}
-            className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer group"
-          >
-            <CoverArt
-              src={activeCover}
-              alt={activeTitle}
-              fallbackLabel={activeSubtitle || activeTitle}
-              className="w-11 h-11 rounded-xl object-cover shrink-0 border border-white/10"
-            />
-            <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-semibold text-sky-400 leading-tight">
-                {pickLang(lang, {
-                  es: 'Sonando ahora · Riffan Music',
-                  ca: 'Sonant ara · Riffan Music',
-                  en: 'Now playing · Riffan Music',
-                })}
-              </p>
-              <p className="text-sm font-bold text-white truncate mt-0.5">{activeTitle}</p>
-              <p className="text-xs text-zinc-400 truncate">{activeSubtitle}</p>
-            </div>
-          </button>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                togglePlayPause();
-              }}
-              aria-label={isPlaying ? 'Pausar' : 'Reproducir'}
-              className="w-10 h-10 rounded-full rtv-cta-primary flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
-            >
-              {isPlaying ? (
-                <Pause className="w-4 h-4 fill-current" />
-              ) : (
-                <Play className="w-4 h-4 fill-current ml-0.5" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={(e) => onCardClick('music', e)}
-              className="hidden sm:inline-flex min-h-10 px-3.5 rounded-full bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-100 items-center gap-1 cursor-pointer transition-colors"
-            >
-              <span>
-                {pickLang(lang, {
-                  es: 'Abrir Música',
-                  ca: 'Obrir Música',
-                  en: 'Open Music',
-                })}
-              </span>
-              <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
-            </button>
-          </div>
-        </motion.div>
-      )}
-
       {/* SECTION 1: SLEEK HORIZONTAL WORLDS DOCK (NO VERTICAL GREY WALL ON MOBILE) */}
       {showWorlds && (
         <section aria-label="Explorar mundos">

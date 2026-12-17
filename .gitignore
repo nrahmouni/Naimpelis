@@ -1,6 +1,7 @@
 node_modules/
 build/
 dist/
+dist-server/
 dev-dist/
 coverage/
 playwright-report/
@@ -26,3 +27,11 @@ logs/
 .agents/skills/
 GEMINI.md
 .agents/agents/
+
+.vitest/
+data/*.tmp
+
+# Local backup and generated audit evidence
+/db_dump_tables.sql.gz
+/db_full_report.txt
+/audit/screenshots/

@@ -110,7 +110,7 @@ it('uses fresh health for automatic TV tuning without reordering the source sele
 });
 
 it('allows time for provider resolution and network transfer before aborting', async () => {
-  const {liveBudgetsMs,manifestTimeoutMs} = await import('../shared/liveManifestTiming');
+  const {liveBudgetsMs,manifestTimeoutMs} = await import('../shared/playbackRequestTiming');
   const path = '/api/providers/live/test/9.m3u8';
   expect(manifestTimeoutMs(path,true,false)).toBeGreaterThan(liveBudgetsMs.automatic);
   expect(manifestTimeoutMs(path+'?manual=1',true,false)).toBeGreaterThan(liveBudgetsMs.manual);

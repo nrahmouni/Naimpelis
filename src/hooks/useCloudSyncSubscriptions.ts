@@ -11,17 +11,13 @@ import type { CatalogSection } from '../components/MediaCatalogHub';
 import { useAppStore, type SessionMode } from '../store/useAppStore';
 import { isDedicatedAppPath } from '../shared/dedicatedRoutes';
 import {
-  buildCloudMusicPayload,
   checkGoogleRedirectSignInResult,
   deleteCloudWatchHistoryItem,
   ensureCloudUserProfile,
   migrateLocalStateToCloud,
-  pushCloudMusicLibrary,
   subscribeAuthState,
-  subscribeCloudMusicLibrary,
   subscribeUserCloudCollections,
 } from '../services/userCloudSync';
-import { registerMusicCloudSyncHook, useMusicStore } from '../store/useMusicStore';
 import {
   deduplicateWatchlist,
   getFavoriteChannels,
@@ -96,8 +92,6 @@ export function useCloudSyncSubscriptions(params: {
 
   useEffect(() => {
     let detachCloudListeners: (() => void) | null = null;
-    let detachMusicCloudListener: (() => void) | null = null;
-    let musicSyncTimer: ReturnType<typeof setTimeout> | null = null;
     let migrationTimer: ReturnType<typeof setTimeout> | null = null;
     let active = true;
     let latestFirebaseUser: User | null = auth.currentUser;
@@ -115,19 +109,10 @@ export function useCloudSyncSubscriptions(params: {
         detachCloudListeners();
         detachCloudListeners = null;
       }
-      if (detachMusicCloudListener) {
-        detachMusicCloudListener();
-        detachMusicCloudListener = null;
-      }
-      if (musicSyncTimer) {
-        clearTimeout(musicSyncTimer);
-        musicSyncTimer = null;
-      }
       if (migrationTimer) {
         clearTimeout(migrationTimer);
         migrationTimer = null;
       }
-      registerMusicCloudSyncHook(null);
 
       if (!active) return;
 
@@ -265,32 +250,6 @@ export function useCloudSyncSubscriptions(params: {
             saveFriendsList(cloudFriends);
           },
         });
-        // Also wire bidirectional Riffan Music library/taste sync to /musicLibraries/{uid}
-        if (active && auth.currentUser?.uid === verifiedFbUser.uid) {
-          detachMusicCloudListener = subscribeCloudMusicLibrary(
-            verifiedFbUser.uid,
-            (payload) => {
-              useMusicStore.getState().hydrateFromCloud(payload);
-            },
-            () => {
-              const snap = useMusicStore.getState().getPersistedSnapshot();
-              const hasLocalData =
-                snap.likedTracks.length > 0 ||
-                snap.userPlaylists.length > 0 ||
-                snap.tasteProfile.favoriteArtists.length > 0 ||
-                snap.listeningStats.totalPlays > 0;
-              if (hasLocalData) {
-                void pushCloudMusicLibrary(buildCloudMusicPayload(snap));
-              }
-            }
-          );
-          registerMusicCloudSyncHook((lib) => {
-            if (musicSyncTimer) clearTimeout(musicSyncTimer);
-            musicSyncTimer = setTimeout(() => {
-              void pushCloudMusicLibrary(buildCloudMusicPayload(lib));
-            }, 1400);
-          });
-        }
       }
 
       // 3. Merge guest local history / favorites / channels / friends into Cloud (both SQL & Firestore)
@@ -313,8 +272,6 @@ export function useCloudSyncSubscriptions(params: {
       active = false;
       unsubAuth();
       if (detachCloudListeners) detachCloudListeners();
-      if (detachMusicCloudListener) detachMusicCloudListener();
-      if (musicSyncTimer) clearTimeout(musicSyncTimer);
       if (migrationTimer) clearTimeout(migrationTimer);
     };
   }, [rememberSessionPin]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -1,5 +1,5 @@
 import React from 'react';
-import { MotionPlayIcon } from '../../design-system/primitives/MotionPlayIcon';
+import { MotionPlayIcon } from '../../design-system/primitives/MotionIndicators';
 import { Check, RotateCcw, RotateCw, SkipForward, Tv, Unlock } from 'lucide-react';
 import {
   RiffanChatIcon,

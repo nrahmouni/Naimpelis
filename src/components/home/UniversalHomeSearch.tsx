@@ -7,7 +7,6 @@ import type {
   SpanishTdtChannel,
   SportsMatch,
 } from '../../types';
-import type { MusicArtistRef, MusicRadioStation, MusicTrack } from '../../types/music';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { RiffanDiceIcon, RiffanFootballIcon } from '../ui/RiffanIcons';
@@ -17,11 +16,8 @@ import { useSuppressFloatingBubble } from '../../utils/useSuppressFloatingBubble
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useAppStore } from '../../store/useAppStore';
 import {
-  HALLMARK_GAMES,
-  type AiSearchJobState,
   type SearchCategoryFilter,
 } from './homeSearchTypes';
-import { UniversalSearchAiCard } from './UniversalSearchAiCard';
 import { UniversalSearchResultsList } from './UniversalSearchResultsList';
 import { useUniversalSearch } from '../../hooks/useUniversalSearch';
 
@@ -67,8 +63,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
   onOpenSeriesPage,
   onPlayChannel,
   onPlayMatch,
-  onSelectGame,
-  onOpenMusicWorld,
 }) => {
   const query = useAppStore((s) => s.homeSearchQuery);
   const setQuery = useAppStore((s) => s.setHomeSearchQuery);
@@ -77,25 +71,13 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
   const overlayDismissed = useAppStore((s) => s.homeSearchOverlayDismissed);
   const setOverlayDismissed = useAppStore((s) => s.setHomeSearchOverlayDismissed);
 
-  const [remoteMusic, setRemoteMusic] = useState<{
-    tracks: MusicTrack[];
-    artists: MusicArtistRef[];
-    radios: MusicRadioStation[];
-  }>({ tracks: [], artists: [], radios: [] });
   const [searchFocusedOpen, setSearchFocusedOpen] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>(readRecentSearches);
 
-  const [aiJob, setAiJob] = useState<AiSearchJobState>({
-    status: 'idle',
-    progressLabel: '',
-    item: null,
-  });
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const overlayInputRef = useRef<HTMLInputElement | null>(null);
   const prevOverlayOpenRef = useRef<boolean>(false);
-  const lastAutoAiQueryRef = useRef<string>('');
-  const aiPollRef = useRef<number | null>(null);
 
   const norm = normalizeSearchText;
 
@@ -127,38 +109,24 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     };
   }, [showOverlay]);
 
-  const clearAiPoll = useCallback(() => {
-    if (aiPollRef.current !== null) {
-      window.clearInterval(aiPollRef.current);
-      aiPollRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => () => clearAiPoll(), [clearAiPoll]);
 
   const dismissSearchOverlay = useCallback(() => {
-    clearAiPoll();
     overlayInputRef.current?.blur();
     inputRef.current?.blur();
     setSearchFocusedOpen(false);
     setQuery('');
     setActiveCategory('all');
     setOverlayDismissed(false);
-    lastAutoAiQueryRef.current = '';
-    setAiJob({ status: 'idle', progressLabel: '', item: null });
     useAppStore.getState().setMobileSearchActive(false);
-  }, [clearAiPoll, setQuery, setActiveCategory, setOverlayDismissed]);
+  }, [setQuery, setActiveCategory, setOverlayDismissed]);
 
   const closeSearchOverlay = useCallback(() => {
-    clearAiPoll();
     setSearchFocusedOpen(false);
     setQuery('');
     setActiveCategory('all');
     setOverlayDismissed(false);
-    lastAutoAiQueryRef.current = '';
-    setAiJob({ status: 'idle', progressLabel: '', item: null });
     useAppStore.getState().setMobileSearchActive(false);
-  }, [clearAiPoll, setQuery, setActiveCategory, setOverlayDismissed]);
+  }, [setQuery, setActiveCategory, setOverlayDismissed]);
 
   const saveRecentSearch = useCallback((rawTerm: string) => {
     const cleaned = rawTerm.trim();
@@ -194,8 +162,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
       homeSearchQuery: store.homeSearchQuery,
       homeSearchCategory: store.homeSearchCategory,
     });
-    clearAiPoll();
-  }, [clearAiPoll, saveRecentSearch]);
+  }, [saveRecentSearch]);
 
   useBackInterceptor(showOverlay, 'entry-universal-search', dismissSearchOverlay, {
     priority: 8,
@@ -235,166 +202,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
   const remoteSeries = universalSearch.series;
   const loadingRemote = universalSearch.loading;
   const loadingExternalOnly = !universalSearch.loadingFast && universalSearch.loadingExternal;
-
-  // Non-blocking music enrichment: never blocks Movies/Series results or indicators
-  useEffect(() => {
-    if (!showOverlay || cleanQuery.length < 2) {
-      setRemoteMusic((prev) =>
-        prev.tracks.length === 0 && prev.artists.length === 0 && prev.radios.length === 0
-          ? prev
-          : { tracks: [], artists: [], radios: [] }
-      );
-      return;
-    }
-
-    const controller = new AbortController();
-    let active = true;
-    const timer = window.setTimeout(() => {
-      fetch(`/api/music/search?q=${encodeURIComponent(cleanQuery)}`, {
-        signal: controller.signal,
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!active) return;
-          setRemoteMusic({
-            tracks: Array.isArray(data?.tracks) ? data.tracks.slice(0, 10) : [],
-            artists: Array.isArray(data?.artists) ? data.artists.slice(0, 8) : [],
-            radios: Array.isArray(data?.radios) ? data.radios.slice(0, 6) : [],
-          });
-        })
-        .catch(() => undefined);
-    }, 220);
-
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [showOverlay, cleanQuery]);
-
-  const triggerAiWebSearch = useCallback(
-    async (qToSearch: string) => {
-      const q = qToSearch.trim();
-      if (q.length < 2) return;
-      clearAiPoll();
-
-      const aiMediaType =
-        activeCategory === 'movies' ? 'movie' : activeCategory === 'series' ? 'tv' : 'all';
-
-      setAiJob({
-        status: 'searching',
-        progressLabel: pickLang(lang, {
-          es: 'Analizando con IA y buscando en fuentes web...',
-          ca: 'Analitzant amb IA i cercant a fonts web...',
-          en: 'AI is analyzing query and searching web sources...',
-        }),
-        item: null,
-      });
-
-      try {
-        const res = await fetch('/api/ai/request-movie', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query: q, mediaType: aiMediaType, lang }),
-        });
-        const data = await res.json();
-        const job = data?.job;
-
-        if (data?.success && job) {
-          if (job.status === 'found' && job.item) {
-            setAiJob({
-              status: 'found',
-              progressLabel: pickLang(lang, {
-                es: '¡Encontrado y listo para ver!',
-                ca: 'Trobat i llest per veure!',
-                en: 'Found and ready to stream!',
-              }),
-              item: job.item,
-            });
-            return;
-          }
-
-          if (
-            job.status === 'searching_ai' ||
-            job.status === 'checking_catalog' ||
-            job.status === 'verifying_sources'
-          ) {
-            setAiJob((prev) => ({
-              ...prev,
-              status: 'verifying',
-              progressLabel:
-                job.progressLabel ||
-                pickLang(lang, {
-                  es: 'Verificando servidores de streaming en vivo...',
-                  ca: 'Verificant servidors de reproducció...',
-                  en: 'Verifying active streaming servers...',
-                }),
-            }));
-
-            const pollTimer = window.setInterval(async () => {
-              try {
-                const pollRes = await fetch(`/api/ai/request-movie/${job.jobId}`);
-                const pollData = await pollRes.json();
-                const updatedJob = pollData?.job;
-                if (updatedJob?.status === 'found' && updatedJob.item) {
-                  clearAiPoll();
-                  setAiJob({
-                    status: 'found',
-                    progressLabel: pickLang(lang, {
-                      es: '¡Encontrado con éxito!',
-                      ca: 'Trobat amb èxit!',
-                      en: 'Successfully found!',
-                    }),
-                    item: updatedJob.item,
-                  });
-                } else if (updatedJob?.status === 'not_found' || updatedJob?.status === 'error') {
-                  clearAiPoll();
-                  setAiJob({
-                    status: 'not_found',
-                    progressLabel: pickLang(lang, {
-                      es: 'No se encontraron enlaces activos para esta búsqueda.',
-                      ca: 'No shan trobat enllaços actius.',
-                      en: 'No active streams found for this query.',
-                    }),
-                    item: null,
-                  });
-                }
-              } catch {
-                clearAiPoll();
-              }
-            }, 1500);
-            aiPollRef.current = pollTimer;
-
-            window.setTimeout(() => {
-              if (aiPollRef.current === pollTimer) clearAiPoll();
-            }, 20000);
-            return;
-          }
-        }
-
-        setAiJob({
-          status: 'not_found',
-          progressLabel: pickLang(lang, {
-            es: 'No encontramos coincidencia directa en la web.',
-            ca: 'No hem trobat coincidència directa a la web.',
-            en: 'No direct web stream found.',
-          }),
-          item: null,
-        });
-      } catch {
-        setAiJob({
-          status: 'error',
-          progressLabel: pickLang(lang, {
-            es: 'Error de conexión con la IA de búsqueda.',
-            ca: 'Error de connexió amb la IA de cerca.',
-            en: 'Connection error with AI search.',
-          }),
-          item: null,
-        });
-      }
-    },
-    [lang, activeCategory, clearAiPoll]
-  );
 
   const queryMatchesFields = useCallback((fields: string[], rawNormQ: string): boolean => {
     if (!rawNormQ || rawNormQ.length < 2) return false;
@@ -460,93 +267,25 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
       .slice(0, 14);
   }, [deferredHasMinQuery, deferredNormQuery, tdtChannels, queryMatchesFields]);
 
-  const matchedGames = useMemo(() => {
-    if (!deferredHasMinQuery || !deferredNormQuery) return [];
-    const isGeneralGame = /\b(juego|juegos|game|games|partida|sala)\b/i.test(deferredNormQuery);
-    return HALLMARK_GAMES.filter((g) => {
-      if (isGeneralGame) return true;
-      return queryMatchesFields([g.title, ...g.matchKeywords], deferredNormQuery);
-    });
-  }, [deferredHasMinQuery, deferredNormQuery, queryMatchesFields]);
-
-  const matchedMusicCount =
-    remoteMusic.tracks.length + remoteMusic.artists.length + remoteMusic.radios.length;
-
   const totalHits =
-    matchedMusicCount +
     matchedMovies.length +
     matchedSeries.length +
     matchedSports.length +
-    matchedTdt.length +
-    matchedGames.length;
+    matchedTdt.length;
 
   const visibleCategoryHits = useMemo(() => {
-    if (activeCategory === 'music') return matchedMusicCount;
     if (activeCategory === 'movies') return matchedMovies.length;
     if (activeCategory === 'series') return matchedSeries.length;
     if (activeCategory === 'sports') return matchedSports.length;
     if (activeCategory === 'tv') return matchedTdt.length;
-    if (activeCategory === 'games') return matchedGames.length;
     return totalHits;
   }, [
     activeCategory,
-    matchedMusicCount,
     matchedMovies.length,
     matchedSeries.length,
     matchedSports.length,
     matchedTdt.length,
-    matchedGames.length,
     totalHits,
-  ]);
-
-  const looksLikeNaturalLanguage = useMemo(() => {
-    if (cleanQuery.length > 36) return true;
-    const nlPatterns = [
-      /\b(esa peli|ese capitulo|donde sale|como se llama|de miedo|de risa)\b/i,
-      /\b(algo de|quiero ver|recomienda|recomiendame|parecida a|similar a)\b/i,
-    ];
-    return nlPatterns.some((rgx) => rgx.test(cleanQuery));
-  }, [cleanQuery]);
-
-  useEffect(() => {
-    if (
-      !showOverlay ||
-      cleanQuery.length < 3 ||
-      loadingRemote ||
-      aiJob.status !== 'idle' ||
-      matchedSports.length > 0 ||
-      matchedTdt.length > 0 ||
-      matchedGames.length > 0
-    ) {
-      return;
-    }
-    const shouldAutoSearchAi =
-      totalHits === 0 ||
-      (looksLikeNaturalLanguage && matchedMovies.length === 0 && matchedSeries.length === 0);
-    if (!shouldAutoSearchAi) return;
-    const normalizedKey = norm(cleanQuery);
-    if (lastAutoAiQueryRef.current === normalizedKey) return;
-
-    const timer = window.setTimeout(() => {
-      lastAutoAiQueryRef.current = normalizedKey;
-      void triggerAiWebSearch(cleanQuery);
-    }, 650);
-
-    return () => window.clearTimeout(timer);
-  }, [
-    showOverlay,
-    cleanQuery,
-    norm,
-    loadingRemote,
-    aiJob.status,
-    totalHits,
-    looksLikeNaturalLanguage,
-    matchedMovies.length,
-    matchedSeries.length,
-    matchedSports.length,
-    matchedTdt.length,
-    matchedGames.length,
-    triggerAiWebSearch,
   ]);
 
   const categories: { id: SearchCategoryFilter; label: string; count?: number; icon: React.ReactNode }[] = [
@@ -555,12 +294,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
       label: pickLang(lang, { es: 'Todo', ca: 'Tot', en: 'All' }),
       count: totalHits,
       icon: <Sparkles className="w-3.5 h-3.5" />,
-    },
-    {
-      id: 'music',
-      label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }),
-      count: matchedMusicCount,
-      icon: <Music2 className="w-3.5 h-3.5" />,
     },
     {
       id: 'movies',
@@ -586,12 +319,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
       count: matchedTdt.length,
       icon: <Tv className="w-3.5 h-3.5" />,
     },
-    {
-      id: 'games',
-      label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }),
-      count: matchedGames.length,
-      icon: <RiffanDiceIcon size={14} animate="hover" />,
-    },
   ];
 
   return (
@@ -616,32 +343,20 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
               }
             }}
             onChange={(e) => {
-              clearAiPoll();
               setOverlayDismissed(false);
               setQuery(e.target.value);
-              if (aiJob.status !== 'idle') {
-                setAiJob({ status: 'idle', progressLabel: '', item: null });
-              }
             }}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 dismissSearchOverlay();
               } else if (e.key === 'Enter' && cleanQuery.length >= 2) {
                 e.preventDefault();
-                if (aiJob.status === 'found' && aiJob.item) {
-                  const chosen = aiJob.item;
-                  if (chosen.mediaType === 'tv') onOpenSeriesPage(chosen);
-                  else onOpenMovieDetails(chosen);
-                } else if (aiJob.status === 'idle' && (totalHits === 0 || looksLikeNaturalLanguage)) {
-                  lastAutoAiQueryRef.current = norm(cleanQuery);
-                  void triggerAiWebSearch(cleanQuery);
-                }
               }
             }}
             placeholder={pickLang(lang, {
-              es: 'Buscar películas, series, música, canales...',
-              ca: 'Cercar pel·lícules, sèries, música, canals...',
-              en: 'Search movies, series, music, channels...',
+              es: 'Buscar películas, series, canales...',
+              ca: 'Cercar pel·lícules, sèries, canals...',
+              en: 'Search movies, series, channels...',
             })}
             className="flex-1 min-w-0 bg-transparent text-sm sm:text-[15px] font-medium text-white placeholder:text-zinc-500 focus:outline-none"
           />
@@ -723,16 +438,12 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                       }
                     }}
                     onChange={(e) => {
-                      clearAiPoll();
                       setQuery(e.target.value);
-                      if (aiJob.status !== 'idle') {
-                        setAiJob({ status: 'idle', progressLabel: '', item: null });
-                      }
                     }}
                     placeholder={pickLang(lang, {
-                      es: 'Buscar películas, series, música, deportes, canales...',
-                      ca: 'Cercar pel·lícules, sèries, música, esports, canals...',
-                      en: 'Search movies, series, music, sports, channels...',
+                      es: 'Buscar películas, series, deportes, canales...',
+                      ca: 'Cercar pel·lícules, sèries, esports, canals...',
+                      en: 'Search movies, series, sports, channels...',
                     })}
                     className="flex-1 min-w-0 h-full bg-transparent text-base font-medium text-white placeholder:text-[#9CA3B5] !outline-none focus:!outline-none focus-visible:!outline-none"
                   />
@@ -756,7 +467,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                         triggerHaptic('light');
                         setQuery('');
                         setSearchFocusedOpen(true);
-                        setAiJob({ status: 'idle', progressLabel: '', item: null });
                         overlayInputRef.current?.focus();
                       }}
                       aria-label={pickLang(lang, {
@@ -827,7 +537,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                         { label: 'Música', q: 'Bad Bunny' },
                         { label: 'Fútbol hoy', q: 'futbol' },
                         { label: 'TV en vivo', q: 'tv' },
-                        { label: 'Juegos', q: 'juegos' },
                       ].map((sug) => (
                         <button
                           key={sug.q}
@@ -903,20 +612,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                     </div>
                   )}
 
-                  {/* Contextual AI Suggestion Card (only when finished loading or genuinely NL / requested) */}
-                  {((!loadingRemote && totalHits === 0) || looksLikeNaturalLanguage || aiJob.status !== 'idle') && (
-                    <UniversalSearchAiCard
-                      lang={lang}
-                      cleanQuery={cleanQuery}
-                      aiJob={aiJob}
-                      onTriggerAiSearch={(q) => void triggerAiWebSearch(q)}
-                      onSelectFoundItem={(chosen) => {
-                        if (chosen.mediaType === 'tv') onOpenSeriesPage(chosen);
-                        else onOpenMovieDetails(chosen);
-                      }}
-                    />
-                  )}
-
                   {!loadingRemote && visibleCategoryHits === 0 && totalHits > 0 && (
                     <div className="py-6 px-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] text-center space-y-3">
                       <p className="text-sm font-semibold text-zinc-200">
@@ -943,7 +638,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                     </div>
                   )}
 
-                  {!loadingRemote && totalHits === 0 && aiJob.status === 'idle' && (
+                  {!loadingRemote && totalHits === 0 && (
                     <div className="py-6 px-4 rounded-2xl bg-white/[0.03] border border-white/[0.07] text-center space-y-3">
                       <p className="text-sm font-semibold text-zinc-200">
                         {pickLang(lang, {
@@ -954,9 +649,9 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                       </p>
                       <p className="text-xs text-zinc-400">
                         {pickLang(lang, {
-                          es: 'Toca "Buscar con IA" arriba o accede directamente a nuestras secciones activas:',
-                          ca: 'Toca "Cercar amb IA" a dalt o accedeix directament a les seccions actives:',
-                          en: 'Tap "Search with AI" above or jump directly to live content:',
+                          es: 'Accede directamente a nuestras secciones activas:',
+                          ca: 'Accedeix directament a les seccions actives:',
+                          en: 'Jump directly to live content:',
                         })}
                       </p>
                       <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -998,83 +693,19 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                     </div>
                   )}
 
-                  {(() => {
-                    const qNorm = norm(cleanQuery);
-                    const matchesElection =
-                      qNorm.includes('29n') ||
-                      qNorm.includes('eleccion') ||
-                      qNorm.includes('escrutinio') ||
-                      qNorm.includes('pactometro') ||
-                      qNorm.includes('pacto') ||
-                      qNorm.includes('sumar') ||
-                      qNorm.includes('gobierno') ||
-                      qNorm.includes('congreso') ||
-                      qNorm.includes('dhondt');
-                    if (!matchesElection) return null;
-                    return (
-                      <div className="p-3.5 rounded-2xl bg-gradient-to-r from-[#1A0C15] to-[#0D1320] border border-rose-500/35 flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span className="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-300 shrink-0">
-                            <Landmark className="w-5 h-5" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-white truncate">
-                              Especial 29N · Escrutinio, Mapa de España y Sumar Gobierno
-                            </p>
-                            <p className="text-xs text-zinc-400 truncate">
-                              laSexta, Antena 3, La 1, 24h y calculadora interactiva de mayorías (176)
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              triggerHaptic('medium');
-                              const store = useAppStore.getState();
-                              store.setEleccionesTab('pactometro');
-                              store.setActiveWorld('elecciones29n');
-                              dismissSearchOverlay();
-                            }}
-                            className="min-h-9 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                          >
-                            <Scale className="w-3.5 h-3.5" />
-                            <span>Sumar Gobierno</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              triggerHaptic('medium');
-                              const store = useAppStore.getState();
-                              store.setEleccionesTab('escrutinio');
-                              store.setActiveWorld('elecciones29n');
-                              dismissSearchOverlay();
-                            }}
-                            className="min-h-9 px-3 rounded-xl bg-white/[0.1] hover:bg-white/[0.18] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                          >
-                            Abrir Escrutinio
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })()}
 
                   <UniversalSearchResultsList
                     lang={lang}
                     cleanQuery={cleanQuery}
                     activeCategory={activeCategory}
-                    matchedMusic={remoteMusic}
                     matchedSports={matchedSports}
                     matchedTdt={matchedTdt}
-                    matchedGames={matchedGames}
                     matchedMovies={matchedMovies}
                     matchedSeries={matchedSeries}
                     onDismissSearch={dismissSearchOverlay}
                     onBeforeDirectPlay={snapshotSearchOriginBeforeDirectPlay}
-                    onOpenMusicWorld={onOpenMusicWorld}
                     onPlayMatch={onPlayMatch}
                     onPlayChannel={onPlayChannel}
-                    onSelectGame={onSelectGame}
                     onOpenMovieDetails={(m) => {
                       saveRecentSearch(cleanQuery);
                       onOpenMovieDetails(m);

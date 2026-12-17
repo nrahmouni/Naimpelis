@@ -1,1 +1,0 @@
-Dragon's Reach by jaydemks. Imported from https://github.com/jaydemks/ImADragon_onepromptcode_game at e898e72ae95c31391cbe7c046fa5d6f04ba3e438. MIT license retained. TV/touch input and low quality default adapted; original game is procedural and upstream audio is a stub. Original controls remain on desktop.

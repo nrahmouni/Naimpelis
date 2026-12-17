@@ -76,10 +76,7 @@ interface UseRoomLifecycleActionsParams {
   >;
   setCinemaModePersist: (next: boolean) => void;
   setActivePoll: Dispatch<SetStateAction<any>>;
-  setRoomGameState: Dispatch<SetStateAction<any>>;
-  setPartyGameState: Dispatch<SetStateAction<any>>;
   setPinnedMessage: Dispatch<SetStateAction<any>>;
-  setGameMoveError: Dispatch<SetStateAction<string | null>>;
   setHostId: Dispatch<SetStateAction<string>>;
   setCreatorId: Dispatch<SetStateAction<string>>;
   setHostOnlyControl: Dispatch<SetStateAction<boolean>>;
@@ -287,10 +284,7 @@ export function useRoomLifecycleActions(p: UseRoomLifecycleActionsParams) {
     cur.setSecondaryStreams([]);
     cur.setActiveAudioSlot(0);
     cur.setActivePoll(null);
-    cur.setRoomGameState(null);
-    cur.setPartyGameState(null);
     cur.setPinnedMessage(null);
-    cur.setGameMoveError(null);
     cur.setHostId('');
     cur.setCreatorId('');
     cur.setHostOnlyControl(true);

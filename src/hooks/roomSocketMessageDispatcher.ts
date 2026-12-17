@@ -7,21 +7,11 @@ import type { MobileNavTab } from '../utils/appSessionHelpers';
 import type { CatalogSection } from '../components/MediaCatalogHub';
 import type {
   AppLanguage,
-  BlackjackGameState,
-  BoardGameState,
   ChatMessage,
   CloudBrowserState,
   FloatingReaction,
-  FutbolChapasState,
-  HeadSoccerInput,
-  HeadSoccerOnlineState,
-  HeadSoccerSimulation,
   Participant,
-  PartyGameState,
-  PinturilloGameState,
-  PokerGameState,
   PollProposalItem,
-  Pool8BallState,
   RoomPollState,
   RoomQueueItem,
   VideoState,
@@ -30,7 +20,6 @@ import type { SocketEvent } from '../services/socketTypes';
 import type {
   RoomGameInvite,
   RoomGameInviteType,
-  RoomMatchResponsesState,
 } from '../shared/protocol';
 
 export interface RoomSocketDispatchContext {
@@ -62,22 +51,6 @@ export interface RoomSocketDispatchContext {
     React.SetStateAction<{ open: boolean; roomName: string; invalidAttempt: boolean }>
   >;
   setActivePoll: React.Dispatch<React.SetStateAction<RoomPollState | null>>;
-  setRoomGameState: React.Dispatch<React.SetStateAction<BoardGameState | null>>;
-  setPartyGameState: React.Dispatch<React.SetStateAction<PartyGameState | null>>;
-  setPinturilloState: React.Dispatch<React.SetStateAction<PinturilloGameState | null>>;
-  setPoolGameState: React.Dispatch<React.SetStateAction<Pool8BallState | null>>;
-  setChapasGameState: React.Dispatch<React.SetStateAction<FutbolChapasState | null>>;
-  setHeadSoccerGameState: React.Dispatch<React.SetStateAction<HeadSoccerOnlineState | null>>;
-  setHeadSoccerPeerInput: React.Dispatch<
-    React.SetStateAction<{ side: 0 | 1; input: HeadSoccerInput; seq: number } | null>
-  >;
-  setHeadSoccerSyncSnapshot: React.Dispatch<
-    React.SetStateAction<{ seq: number; sim: HeadSoccerSimulation } | null>
-  >;
-  setPokerGameState: React.Dispatch<React.SetStateAction<PokerGameState | null>>;
-  setBlackjackGameState: React.Dispatch<React.SetStateAction<BlackjackGameState | null>>;
-  setMatchResponses: React.Dispatch<React.SetStateAction<RoomMatchResponsesState | null>>;
-  setGameMoveError: React.Dispatch<React.SetStateAction<string | null>>;
   setParticipants: React.Dispatch<React.SetStateAction<Participant[]>>;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
   setPinnedMessage: React.Dispatch<React.SetStateAction<ChatMessage | null>>;
@@ -143,18 +116,6 @@ export function dispatchRoomSocketEvent(event: SocketEvent, ctx: RoomSocketDispa
     setRoomHasPin,
     setPinPromptState,
     setActivePoll,
-    setRoomGameState,
-    setPartyGameState,
-    setPinturilloState,
-    setPoolGameState,
-    setChapasGameState,
-    setHeadSoccerGameState,
-    setHeadSoccerPeerInput,
-    setHeadSoccerSyncSnapshot,
-    setPokerGameState,
-    setBlackjackGameState,
-    setMatchResponses,
-    setGameMoveError,
     setParticipants,
     setMessages,
     setPinnedMessage,
@@ -184,16 +145,6 @@ export function dispatchRoomSocketEvent(event: SocketEvent, ctx: RoomSocketDispa
     setParticipants(payload.participants || []);
     React.startTransition(() => {
       setActivePoll(payload.activePoll || null);
-      setRoomGameState(payload.gameState || null);
-      setPartyGameState(payload.partyGameState || null);
-      setPinturilloState(payload.pinturilloState || null);
-      setPoolGameState(payload.poolGameState || null);
-      setChapasGameState(payload.chapasState || null);
-      setHeadSoccerGameState(payload.headSoccerState || null);
-      setPokerGameState(payload.pokerGameState || null);
-      setBlackjackGameState(payload.blackjackState || null);
-      setMatchResponses(payload.matchResponses || null);
-      setGameMoveError(null);
       setMessages(() => {
         const raw: ChatMessage[] = payload.messages || [];
         const out: ChatMessage[] = [];
@@ -449,124 +400,7 @@ export function dispatchRoomSocketEvent(event: SocketEvent, ctx: RoomSocketDispa
     if (payload.userId && payload.userId !== profileId) {
       setTypingUser(String(payload.userId), String(payload.userName || 'Amigo'), Boolean(payload.isTyping));
     }
-  } else if (type === 'GAME_STATE_UPDATED') {
-    const nextBoard = payload.gameState || null;
-    setRoomGameState(nextBoard);
-    setGameMoveError(null);
-    if (!nextBoard) {
-      setIncomingGameInvite((prev) =>
-        prev && (prev.gameType === 'chess' || prev.gameType === 'checkers' || prev.gameType === 'connect4')
-          ? null
-          : prev
-      );
-    }
-    if (payload.message) {
-      setMessages((prev) => [...prev.slice(-149), payload.message!]);
-      if (mobileTabRef.current !== 'chat') setUnreadChatCount((c) => c + 1);
-    }
-  } else if (type === 'GAME_MOVE_REJECTED') {
-    if (payload.gameState !== undefined) setRoomGameState(payload.gameState || null);
-    setGameMoveError(String(payload.error || 'Jugada no válida'));
-    setTimeout(() => setGameMoveError(null), 3200);
   } else if (type === 'PINNED_MESSAGE_UPDATED') {
     setPinnedMessage(payload.pinnedMessage || null);
-  } else if (type === 'PARTY_GAME_STATE_UPDATED') {
-    const nextParty = payload.partyGameState || null;
-    setPartyGameState(nextParty);
-    if (!nextParty) {
-      setIncomingGameInvite((prev) =>
-        prev && (prev.gameType === 'parchis' || prev.gameType === 'uno') ? null : prev
-      );
-    }
-    if (payload.message) {
-      setMessages((prev) => [...prev.slice(-149), payload.message!]);
-      if (mobileTabRef.current !== 'chat') setUnreadChatCount((c) => c + 1);
-    }
-  } else if (type === 'PINTURILLO_STATE_UPDATED') {
-    const nextPint = payload.pinturilloState || null;
-    setPinturilloState(nextPint);
-    if (!nextPint) {
-      setIncomingGameInvite((prev) => (prev && prev.gameType === 'pinturillo' ? null : prev));
-    }
-    if (payload.message) {
-      setMessages((prev) => [...prev.slice(-149), payload.message!]);
-      if (mobileTabRef.current !== 'chat') setUnreadChatCount((c) => c + 1);
-    }
-  } else if (type === 'POOL_STATE_UPDATED') {
-    const nextPool = payload.poolGameState || null;
-    setPoolGameState(nextPool);
-    if (!nextPool) setIncomingGameInvite((prev) => (prev && prev.gameType === 'pool' ? null : prev));
-    if (payload.message) {
-      setMessages((prev) => [...prev.slice(-149), payload.message!]);
-      if (mobileTabRef.current !== 'chat') setUnreadChatCount((c) => c + 1);
-    }
-  } else if (type === 'POOL_SHOT_BROADCAST') {
-    setPoolGameState((payload.authoritativeState as Pool8BallState | null) || null);
-  } else if (type === 'CHAPAS_STATE_UPDATED') {
-    const nextChapas = (payload.chapasState as FutbolChapasState | null) || null;
-    setChapasGameState(nextChapas);
-    if (!nextChapas) setIncomingGameInvite((prev) => (prev && prev.gameType === 'chapas' ? null : prev));
-    if (payload.message) {
-      setMessages((prev) => [...prev.slice(-149), payload.message!]);
-      if (mobileTabRef.current !== 'chat') setUnreadChatCount((c) => c + 1);
-    }
-  } else if (type === 'CHAPAS_SHOT_BROADCAST') {
-    setChapasGameState((payload.authoritativeState as FutbolChapasState | null) || null);
-  } else if (type === 'HEADSOCCER_STATE_UPDATED') {
-    const nextHs = (payload.headSoccerState as HeadSoccerOnlineState | null) || null;
-    setHeadSoccerGameState(nextHs);
-    if (!nextHs) setIncomingGameInvite((prev) => (prev && prev.gameType === 'headsoccer' ? null : prev));
-  } else if (type === 'HEADSOCCER_INPUT_RELAY') {
-    if (payload.input && (payload.side === 0 || payload.side === 1)) {
-      setHeadSoccerPeerInput({ side: payload.side, input: payload.input, seq: Number(payload.seq) || Date.now() });
-    }
-  } else if (type === 'HEADSOCCER_SYNC_BROADCAST') {
-    if (payload.sim) setHeadSoccerSyncSnapshot({ seq: Number(payload.seq) || Date.now(), sim: payload.sim });
-  } else if (type === 'POKER_STATE_UPDATED') {
-    const nextPoker = (payload.pokerGameState as PokerGameState | null) || null;
-    setPokerGameState(nextPoker);
-    if (!nextPoker) setIncomingGameInvite((prev) => (prev && prev.gameType === 'poker' ? null : prev));
-  } else if (type === 'BLACKJACK_STATE_UPDATED') {
-    const nextBj = (payload.blackjackState as BlackjackGameState | null) || null;
-    setBlackjackGameState(nextBj);
-    if (!nextBj) setIncomingGameInvite((prev) => (prev && prev.gameType === 'blackjack' ? null : prev));
-  } else if (type === 'GAME_SWITCHED') {
-    const rs = payload.roomState;
-    if (rs) {
-      setRoomGameState(rs.gameState ?? null);
-      setPartyGameState(rs.partyGameState ?? null);
-      setPinturilloState(rs.pinturilloState ?? null);
-      setPoolGameState(rs.poolGameState ?? null);
-      setChapasGameState(rs.chapasState ?? null);
-      setHeadSoccerGameState(rs.headSoccerState ?? null);
-      setPokerGameState(rs.pokerGameState ?? null);
-      setBlackjackGameState(rs.blackjackState ?? null);
-      setMatchResponses(rs.matchResponses ?? null);
-    }
-    setIncomingGameInvite(null);
-    if (payload.message) {
-      setMessages((prev) => [...prev.slice(-149), payload.message!]);
-      if (mobileTabRef.current !== 'chat') setUnreadChatCount((c) => c + 1);
-    }
-    if (
-      payload.targetGame &&
-      (activeHubGameRef.current !== null ||
-        (Array.isArray(payload.seatedUserIds) && payload.seatedUserIds.includes(profileId)))
-    ) {
-      setForcedOpenGame({ gameType: payload.targetGame, seq: Date.now() });
-    }
-  } else if (type === 'GAME_INVITE_STATUS_UPDATED') {
-    setMatchResponses(payload.matchResponses || null);
-  } else if (type === 'GAME_MATCH_INVITE') {
-    if (isTvMode) return;
-    const invite = payload as unknown as RoomGameInvite;
-    if (!invite || !invite.gameType || invite.inviterId === profileId) return;
-    const alreadyViewingThisGame =
-      catalogSectionRef.current === 'games' &&
-      mobileTabRef.current !== 'chat' &&
-      mobileTabRef.current !== 'room' &&
-      activeHubGameRef.current === invite.gameType;
-    if (alreadyViewingThisGame) return;
-    setIncomingGameInvite(invite);
   }
 }

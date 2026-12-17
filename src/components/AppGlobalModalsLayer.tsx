@@ -4,10 +4,7 @@ import { WorldPortalTransition } from './home/WorldPortalTransition';
 import { AppDiscoveryModalsGroup } from './app/AppDiscoveryModalsGroup';
 import { GlobalVodModals } from './catalog/GlobalVodModals';
 import { GlobalA11yHost } from './ui/A11yUtilities';
-import { DriveConfirmModal } from './drive/DriveConfirmModal';
 import { useAppStore } from '../store/useAppStore';
-import { useMusicStore } from '../store/useMusicStore';
-import { useDriveStore } from '../store/useDriveStore';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { pickLang } from '../utils/i18n';
 import type { SpanishTdtChannel } from '../types';
@@ -16,17 +13,11 @@ import type { AppGlobalModalsLayerProps } from './app/appGlobalModalsTypes';
 const FriendsInviteModal = lazyWithRetry(() =>
   import('./FriendsInviteModal').then((m) => ({ default: m.FriendsInviteModal }))
 );
-const NaimcineIntro = lazyWithRetry(() =>
-  import('./NaimcineIntro').then((m) => ({ default: m.NaimcineIntro }))
-);
 const AvatarMenuSheet = lazyWithRetry(() =>
   import('./AvatarMenuSheet').then((m) => ({ default: m.AvatarMenuSheet }))
 );
 const PWAInstallOptionsSheet = lazyWithRetry(() =>
   import('./PWAInstallPrompt').then((m) => ({ default: m.PWAInstallOptionsSheet }))
-);
-const GameMatchInviteModal = lazyWithRetry(() =>
-  import('./games/GameMatchInviteModal').then((m) => ({ default: m.GameMatchInviteModal }))
 );
 const RoomPinPromptModal = lazyWithRetry(() =>
   import('./RoomPinPromptModal').then((m) => ({ default: m.RoomPinPromptModal }))
@@ -44,17 +35,8 @@ const SmartTvQuickModal = lazyWithRetry(() =>
 const SettingsBottomSheet = lazyWithRetry(() =>
   import('./SettingsBottomSheet').then((m) => ({ default: m.SettingsBottomSheet }))
 );
-const SpotifyYtmImportModal = lazyWithRetry(() =>
-  import('./music/SpotifyYtmImportModal').then((m) => ({ default: m.SpotifyYtmImportModal }))
-);
 const SpainVpnGatewayModal = lazyWithRetry(() =>
   import('./settings/SpainVpnGatewayModal').then((m) => ({ default: m.SpainVpnGatewayModal }))
-);
-const SharedGoalModal = lazyWithRetry(() =>
-  import('./player/SharedGoalModal').then((m) => ({ default: m.SharedGoalModal }))
-);
-const MovieRecapStudioModal = lazyWithRetry(() =>
-  import('./drive/MovieRecapStudioModal').then((m) => ({ default: m.MovieRecapStudioModal }))
 );
 
 export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => {
@@ -66,10 +48,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
     return () => window.removeEventListener('rtv:open-install-sheet', onOpenInstall);
   }, []);
   const [vpnGatewayOpen, setVpnGatewayOpen] = React.useState(false);
-  const requestedSharedGoalId = useAppStore((s) => s.requestedSharedGoalId);
-  const setRequestedSharedGoalId = useAppStore((s) => s.setRequestedSharedGoalId);
-  const showMusicImportModal = useMusicStore((s) => s.showImportModal);
-  const movieRecapModalOpen = useDriveStore((s) => s.movieRecapModalOpen);
 
   const playTdtChannelById = React.useCallback(
     async (channelId: 'tdt-antena3' | 'tdt-lasexta') => {
@@ -166,12 +144,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
     setShowNotificationCenter,
     showCommandSearch,
     setShowCommandSearch,
-    showSurpriseModal,
-    setShowSurpriseModal,
-    aiSearchLaunch,
-    setAiSearchLaunch,
-    showVoiceAssistant,
-    setShowVoiceAssistant,
     showLegalModal,
     setShowLegalModal,
     setShowDesignSystem,
@@ -186,9 +158,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
     setNativeApkUpdate,
     activePortalTransition,
     portalOriginRect,
-    incomingGameInvite,
-    onAcceptGameInvite,
-    onDismissGameInvite,
     onAcceptIncomingInvite,
     onDismissIncomingInvite,
     onAddFriend,
@@ -320,22 +289,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
       />
       )}
 
-      {showIntro && (
-        <NaimcineIntro
-          withSound={introWithSound}
-          lang={lang}
-          subtitle={
-            roomName
-              ? `${pickLang(lang, {
-                  es: 'Entrando a',
-                  ca: 'Entrant a',
-                  en: 'Entering',
-                })} ${roomName}`
-              : undefined
-          }
-          onComplete={() => setShowIntro(false)}
-        />
-      )}
 
       {pinPromptState.open && (
         <RoomPinPromptModal
@@ -456,8 +409,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           onOpenNotifications={() => setShowNotificationCenter(true)}
           onOpenFriends={() => setFriendsModalOpen(true)}
           onOpenSmartTv={() => setSmartTvModalOpen(true)}
-          onOpenYouTube={() => enterWorld('youtube')}
-          onOpenDrive={() => enterWorld('drive')}
           onOpenSettings={() => setSettingsSheetOpen(true)}
           onOpenInstallApp={() => setInstallSheetOpen(true)}
           onOpenAdminConsole={p.onOpenAdminConsole}
@@ -522,7 +473,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           />
         )}
 
-        {showMusicImportModal && <SpotifyYtmImportModal />}
       </React.Suspense>
 
       <AppDiscoveryModalsGroup
@@ -544,12 +494,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
         setShowNotificationCenter={setShowNotificationCenter}
         showCommandSearch={showCommandSearch}
         setShowCommandSearch={setShowCommandSearch}
-        showSurpriseModal={showSurpriseModal}
-        setShowSurpriseModal={setShowSurpriseModal}
-        aiSearchLaunch={aiSearchLaunch}
-        setAiSearchLaunch={setAiSearchLaunch}
-        showVoiceAssistant={showVoiceAssistant}
-        setShowVoiceAssistant={setShowVoiceAssistant}
         showLegalModal={showLegalModal}
         setShowLegalModal={setShowLegalModal}
         setFriendsModalOpen={setFriendsModalOpen}
@@ -570,16 +514,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
         lang={lang}
       />
 
-      {incomingGameInvite && (
-        <React.Suspense fallback={null}>
-          <GameMatchInviteModal
-            invite={incomingGameInvite}
-            lang={lang}
-            onAccept={onAcceptGameInvite}
-            onDismiss={onDismissGameInvite}
-          />
-        </React.Suspense>
-      )}
 
       <GlobalVodModals
         lang={lang}
@@ -604,24 +538,9 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
       />
 
       <React.Suspense fallback={null}>
-        {requestedSharedGoalId && (
-          <SharedGoalModal
-            clipId={requestedSharedGoalId}
-            lang={lang}
-            onClose={() => setRequestedSharedGoalId(null)}
-          />
-        )}
 
-        {movieRecapModalOpen && (
-          <MovieRecapStudioModal
-            roomId={roomId}
-            hasConnectedSmartTv={hasConnectedSmartTv}
-            onPlayVideo={p.onPlayCustomUrl}
-          />
-        )}
       </React.Suspense>
 
-      <DriveConfirmModal />
     </>
   );
 };

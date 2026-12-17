@@ -27,7 +27,6 @@ import type {
   VideoState,
   WatchHistoryItem,
 } from '../../types';
-import type { RoomGameInvite } from '../../shared/protocol';
 
 export interface AppGlobalModalsLayerProps {
   lang: AppLanguage;
@@ -83,24 +82,6 @@ export interface AppGlobalModalsLayerProps {
   setShowNotificationCenter: (open: boolean) => void;
   showCommandSearch: boolean;
   setShowCommandSearch: (open: boolean) => void;
-  showSurpriseModal: boolean;
-  setShowSurpriseModal: (open: boolean) => void;
-  aiSearchLaunch: {
-    query: string;
-    mediaType?: 'all' | 'movie' | 'tv';
-    mode?: 'surprise' | 'request';
-    seq: number;
-  } | null;
-  setAiSearchLaunch: React.Dispatch<
-    React.SetStateAction<{
-      query: string;
-      mediaType?: 'all' | 'movie' | 'tv';
-      mode?: 'surprise' | 'request';
-      seq: number;
-    } | null>
-  >;
-  showVoiceAssistant: boolean;
-  setShowVoiceAssistant: (open: boolean) => void;
   showLegalModal: boolean;
   setShowLegalModal: (open: boolean) => void;
   setShowDesignSystem: (open: boolean) => void;
@@ -120,9 +101,6 @@ export interface AppGlobalModalsLayerProps {
   setNativeApkUpdate: (u: NativeApkUpdateAvailable | null) => void;
   activePortalTransition: WorldPortalKind | null;
   portalOriginRect: PortalOriginRect | null;
-  incomingGameInvite: RoomGameInvite | null;
-  onAcceptGameInvite: (invite: RoomGameInvite) => void;
-  onDismissGameInvite: () => void;
   onAcceptIncomingInvite: (invite: IncomingRoomInvite) => void;
   onDismissIncomingInvite: () => void;
   onAddFriend: (

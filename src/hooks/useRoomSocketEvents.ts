@@ -9,30 +9,20 @@ import type { SessionMode } from '../store/useAppStore';
 import { isDedicatedAppPath } from '../shared/dedicatedRoutes';
 import type {
   AppLanguage,
-  BlackjackGameState,
-  BoardGameState,
   ChatMessage,
   CloudBrowserState,
   CloudSavedRoom,
   FloatingReaction,
-  FutbolChapasState,
-  HeadSoccerInput,
-  HeadSoccerOnlineState,
-  HeadSoccerSimulation,
   IncomingFriendAddedNotice,
   IncomingRoomInvite,
   OnlineAppUser,
   Participant,
-  PartyGameState,
-  PinturilloGameState,
-  PokerGameState,
-  Pool8BallState,
   RestoredRoomBlueprint,
   RoomPollState,
   RoomQueueItem,
   VideoState,
 } from '../types';
-import type { RoomGameInvite, RoomGameInviteType, RoomMatchResponsesState } from '../shared/protocol';
+import type { RoomGameInvite, RoomGameInviteType } from '../shared/protocol';
 
 interface UseRoomSocketEventsOptions {
   sessionMode: SessionMode;
@@ -84,22 +74,6 @@ interface UseRoomSocketEventsOptions {
     React.SetStateAction<{ open: boolean; roomName: string; invalidAttempt: boolean }>
   >;
   setActivePoll: React.Dispatch<React.SetStateAction<RoomPollState | null>>;
-  setRoomGameState: React.Dispatch<React.SetStateAction<BoardGameState | null>>;
-  setPartyGameState: React.Dispatch<React.SetStateAction<PartyGameState | null>>;
-  setPinturilloState: React.Dispatch<React.SetStateAction<PinturilloGameState | null>>;
-  setPoolGameState: React.Dispatch<React.SetStateAction<Pool8BallState | null>>;
-  setChapasGameState: React.Dispatch<React.SetStateAction<FutbolChapasState | null>>;
-  setHeadSoccerGameState: React.Dispatch<React.SetStateAction<HeadSoccerOnlineState | null>>;
-  setHeadSoccerPeerInput: React.Dispatch<
-    React.SetStateAction<{ side: 0 | 1; input: HeadSoccerInput; seq: number } | null>
-  >;
-  setHeadSoccerSyncSnapshot: React.Dispatch<
-    React.SetStateAction<{ seq: number; sim: HeadSoccerSimulation } | null>
-  >;
-  setPokerGameState: React.Dispatch<React.SetStateAction<PokerGameState | null>>;
-  setBlackjackGameState: React.Dispatch<React.SetStateAction<BlackjackGameState | null>>;
-  setMatchResponses: React.Dispatch<React.SetStateAction<RoomMatchResponsesState | null>>;
-  setGameMoveError: React.Dispatch<React.SetStateAction<string | null>>;
   setParticipants: React.Dispatch<React.SetStateAction<Participant[]>>;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
   setPinnedMessage: React.Dispatch<React.SetStateAction<ChatMessage | null>>;
@@ -163,18 +137,6 @@ export function useRoomSocketEvents(opts: UseRoomSocketEventsOptions) {
     setRoomHasPin,
     setPinPromptState,
     setActivePoll,
-    setRoomGameState,
-    setPartyGameState,
-    setPinturilloState,
-    setPoolGameState,
-    setChapasGameState,
-    setHeadSoccerGameState,
-    setHeadSoccerPeerInput,
-    setHeadSoccerSyncSnapshot,
-    setPokerGameState,
-    setBlackjackGameState,
-    setMatchResponses,
-    setGameMoveError,
     setParticipants,
     setMessages,
     setPinnedMessage,
@@ -383,18 +345,6 @@ export function useRoomSocketEvents(opts: UseRoomSocketEventsOptions) {
         setRoomHasPin,
         setPinPromptState,
         setActivePoll,
-        setRoomGameState,
-        setPartyGameState,
-        setPinturilloState,
-        setPoolGameState,
-        setChapasGameState,
-        setHeadSoccerGameState,
-        setHeadSoccerPeerInput,
-        setHeadSoccerSyncSnapshot,
-        setPokerGameState,
-        setBlackjackGameState,
-        setMatchResponses,
-        setGameMoveError,
         setParticipants,
         setMessages,
         setPinnedMessage,

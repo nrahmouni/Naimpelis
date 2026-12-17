@@ -34,7 +34,6 @@ interface BelixLiveTabProps {
   onPlaySportsMatch: (match: SportsMatch, channelIndex: number) => void;
   onPlayTdtChannel: (channel: SpanishTdtChannel, signalIndex?: number) => void;
   onPlayCustomUrl?: (url: string) => void;
-  onSendToDecoder: (input: string) => void;
 }
 
 export const BelixLiveTab: React.FC<BelixLiveTabProps> = ({

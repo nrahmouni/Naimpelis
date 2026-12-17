@@ -12,7 +12,7 @@ import {
   LineupMetric,
   PlayerAvatarImg,
 } from './matchCenterUtils';
-import { TacticalPitchHalf } from './TacticalPitchHalf';
+import { LineupList } from './LineupList';
 
 interface LineupsTabProps {
   lang: AppLanguage;
@@ -109,7 +109,7 @@ export const LineupsTab: React.FC<LineupsTabProps> = ({
         >
           {(lineupTeamView === 'both' || lineupTeamView === 'home') &&
             details?.homeLineup && (
-              <TacticalPitchHalf
+              <LineupList
                 lineup={details.homeLineup}
                 side="home"
                 metric={lineupMetric}
@@ -120,7 +120,7 @@ export const LineupsTab: React.FC<LineupsTabProps> = ({
             )}
           {(lineupTeamView === 'both' || lineupTeamView === 'away') &&
             details?.awayLineup && (
-              <TacticalPitchHalf
+              <LineupList
                 lineup={details.awayLineup}
                 side="away"
                 metric={lineupMetric}

@@ -16,7 +16,6 @@ import type { RecentRoomEntry, StoredProfile } from '../utils/storage';
 import type { EffectiveViewMode } from './MobileViewportGuard';
 import { PreviewAutoEscapeBanner } from './player/PreviewAutoEscapeBanner';
 import { GlobalIncomingInviteBanner } from './FriendsInviteModal';
-import { NaimcineIntro } from './NaimcineIntro';
 import { LobbyScreen } from './LobbyScreen';
 import { RoomPinPromptModal } from './RoomPinPromptModal';
 import { OfflineIndicator } from './PWAInstallPrompt';
@@ -26,14 +25,6 @@ import { lazyWithRetry } from '../utils/lazyWithRetry';
 const TvReceiverPairingScreen = lazyWithRetry(() =>
   import('./TvReceiverPairingScreen').then((m) => ({
     default: m.TvReceiverPairingScreen,
-  }))
-);
-const NaimCineAdsPage = lazyWithRetry(() =>
-  import('./NaimCineAdsPage').then((m) => ({ default: m.NaimCineAdsPage }))
-);
-const DesignSystemShowcase = lazyWithRetry(() =>
-  import('./DesignSystemShowcase').then((m) => ({
-    default: m.DesignSystemShowcase,
   }))
 );
 const NativeCinemaPlayer = lazyWithRetry(() =>
@@ -48,16 +39,8 @@ const SamsungTvGuidePage = lazyWithRetry(() =>
 const LgWebOsTvGuidePage = lazyWithRetry(() =>
   import('./webos/LgWebOsTvGuidePage').then((m) => ({ default: m.LgWebOsTvGuidePage }))
 );
-const PhoneGyroController = lazyWithRetry(() =>
-  import('./games/racing/PhoneGyroController').then((m) => ({ default: m.PhoneGyroController }))
-);
 const BrowserCastSenderPage = lazyWithRetry(() =>
   import('./cast/BrowserCastSenderPage').then((m) => ({ default: m.BrowserCastSenderPage }))
-);
-const MotionCameraSenderPage = lazyWithRetry(() =>
-  import('./games/motion/MotionCameraSenderPage').then((m) => ({
-    default: m.MotionCameraSenderPage,
-  }))
 );
 
 interface AppEarlyRouteViewProps {
@@ -257,22 +240,6 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
     setFriendAddedNotice(null);
   }, [clearFriendNoticeTimer, setFriendAddedNotice]);
 
-  if (isMotionCamPage) {
-    return (
-      <React.Suspense fallback={null}>
-        <MotionCameraSenderPage
-          initialCode={motionCamPairCode}
-          onExit={() => {
-            setIsMotionCamPage(false);
-            if (typeof window !== 'undefined') {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
-            }
-          }}
-        />
-      </React.Suspense>
-    );
-  }
-
   if (isCastPage) {
     return (
       <React.Suspense fallback={null}>
@@ -281,27 +248,6 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
           initialCode={castPairCode}
           onExit={() => {
             setIsCastPage(false);
-            if (typeof window !== 'undefined') {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
-            }
-          }}
-        />
-      </React.Suspense>
-    );
-  }
-
-  if (isControllerPage) {
-    return (
-      <React.Suspense fallback={null}>
-        <PhoneGyroController
-          lang={lang}
-          initialRoomId={roomId}
-          initialPairCode={controllerPairCode}
-          userId={currentUser.id}
-          userName={currentUser.name}
-          userColor={currentUser.color}
-          onExit={() => {
-            setIsControllerPage(false);
             if (typeof window !== 'undefined') {
               window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
             }
@@ -379,43 +325,6 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
     );
   }
 
-  if (showDesignSystem) {
-    return (
-      <React.Suspense fallback={null}>
-        <DesignSystemShowcase
-          onClose={() => {
-            setShowDesignSystem(false);
-            if (
-              typeof window !== 'undefined' &&
-              window.location.pathname.toLowerCase().includes('/design-system')
-            ) {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
-            }
-          }}
-        />
-      </React.Suspense>
-    );
-  }
-
-  if (isAdsPageOpen) {
-    return (
-      <React.Suspense fallback={null}>
-        <NaimCineAdsPage
-          onBack={() => {
-            setIsAdsPageOpen(false);
-            if (
-              typeof window !== 'undefined' &&
-              (/^\/(ads|naimcine-ads)\b/i.test(window.location.pathname) ||
-                window.location.search.includes('ads=1'))
-            ) {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
-            }
-          }}
-        />
-      </React.Suspense>
-    );
-  }
-
   if (isTvPairLobby) {
     return (
       <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
@@ -446,13 +355,6 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
       <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
         <PreviewAutoEscapeBanner variant="floating" />
         <OfflineIndicator lang={lang} />
-        {showIntro && (
-          <NaimcineIntro
-            withSound={introWithSound}
-            lang={lang}
-            onComplete={() => setShowIntro(false)}
-          />
-        )}
         <GlobalIncomingInviteBanner
           invite={incomingInvite}
           friendAddedNotice={friendAddedNotice}

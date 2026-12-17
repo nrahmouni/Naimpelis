@@ -22,22 +22,15 @@ import { closeTelemetryStore } from './server/services/telemetryStore.ts';
 import { serverMetricsCollector } from './server/services/serverMetricsService.ts';
 import { registerOperationalRoutes } from './server/routes/health.ts';
 import { registerExpandedCatalogRoutes } from './server/routes/expandedCatalog.ts';
-import { registerReleaseAlertsRoutes } from './server/routes/releaseAlertsRoutes.ts';
 import { registerProxyRoutes } from './server/routes/proxies.ts';
-import { registerVoiceAssistantRoutes } from './server/routes/voiceAssistant.ts';
-import { registerAiMediaRoutes } from './server/routes/aiStudio/aiMediaRoutes.ts';
-import { setupGeminiLiveWebSocket } from './server/routes/geminiLive.ts';
-import { registerYouTubeCatalogRoutes } from './server/routes/youtubeCatalog.ts';
 import {
   registerSportsRoutes,
   getPermanent247SportsMatches,
   getCachedSportsMatches,
-  getLiveVoiceMatches,
 } from './server/routes/sports.ts';
 import { registerDeepLinkRoutes } from './server/routes/deepLinkResolver.ts';
 import {
   registerIptvAndTdtRoutes,
-  getLiveVoiceChannels,
 } from './server/routes/iptv.ts';
 import { registerOttPlaybackRoutes } from './server/routes/ottPlaybackRoutes.ts';
 import { registerWorldTvRoutes } from './server/routes/worldTvRoutes.ts';
@@ -59,15 +52,9 @@ import { registerFutbolVivoRoutes } from './server/routes/futbolVivoRoutes.ts';
 import { registerProvidersRoutes } from './server/routes/providersRoutes.ts';
 import { registerAtresplayerRoutes } from './server/routes/atresplayerRoutes.ts';
 import { registerMovistarDaznRoutes } from './server/routes/movistarDaznRoutes.ts';
-import { registerMusicRoutes } from './server/routes/musicRoutes.ts';
 import { registerVpnGatewayRoutes } from './server/routes/vpnGatewayRoutes.ts';
-import { registerEleccionesRoutes } from './server/routes/eleccionesRoutes.ts';
 import { registerCastRoutes } from './server/routes/castRoutes.ts';
 import { registerPushRoutes } from './server/routes/pushRoutes.ts';
-import { registerClipsRoutes } from './server/routes/clipsRoutes.ts';
-import { registerCineStudioRoutes } from './server/routes/cineStudioRoutes.ts';
-import { registerMarketingRoutes } from './server/routes/marketingRoutes.ts';
-import { registerDriveStreamRoutes } from './server/routes/driveStreamRoutes.ts';
 import { SPANISH_TDT_CHANNELS } from './server/data/tdtChannels.ts';
 import { CATALA_LIVE_CHANNELS } from './server/data/catalaRegistry.ts';
 import {
@@ -81,10 +68,6 @@ import { MAX_WS_PAYLOAD_BYTES } from './server/ws/roomHubHelpers.ts';
 import { fetchTmdbUrlJson } from './server/services/tmdbService.ts';
 import { channelHealthMonitor } from './server/services/channelHealthMonitor.ts';
 import { stopCatalogRefreshScheduler } from './server/services/catalogRefreshService.ts';
-import {
-  getAiMovieRequestJob,
-  startAiMovieRequest,
-} from './server/services/aiMovieRequestService.ts';
 import {
   extractLocalizedTmdbTitleHints,
   resolveTmdbIdByTitle,
@@ -108,8 +91,6 @@ import { registerTizenRoutes } from './server/routes/tizenRoutes.ts';
 import { registerWebOsRoutes } from './server/routes/webosRoutes.ts';
 import { getTvBuildSignature } from './server/utils/tvBuildSignature.ts';
 import { shutdownAllMatchEventWatchers } from './server/services/liveGoalStreamService.ts';
-import { stopTeamAutoGoalDvrService } from './server/services/teamAutoGoalDvrService.ts';
-import { registerSnakeSelfieRoutes } from './server/routes/snakeSelfieRoutes.ts';
 import { registerSystemMiscRoutes } from './server/routes/systemMiscRoutes.ts';
 import { type WarmupSchedulerHandle } from './server/bootstrap/runtimeWarmup.ts';
 import {
@@ -163,7 +144,6 @@ const wss = new WebSocketServer({
   },
 });
 
-let geminiLiveBridge: ReturnType<typeof setupGeminiLiveWebSocket> | null = null;
 
 httpServer.on('upgrade', (req, socket, head) => {
   const pathname = (req.url || '').split('?')[0];
@@ -171,8 +151,6 @@ httpServer.on('upgrade', (req, socket, head) => {
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit('connection', ws, req);
     });
-  } else if (pathname === '/ws/gemini-live' && geminiLiveBridge) {
-    geminiLiveBridge.handleUpgrade(req, socket, head);
   } else {
     socket.destroy();
   }
@@ -213,11 +191,9 @@ app.use(
         p.startsWith('/api/providers/seg') ||
         p.startsWith('/api/providers/vod') ||
         p.startsWith('/api/providers/series-stream') ||
-        p.startsWith('/api/music/stream-proxy') ||
         p.startsWith('/api/cast/media') ||
         p.startsWith('/api/drive/media/') ||
         p.startsWith('/api/clips/') ||
-        p.startsWith('/api/cinestudio/') ||
         p.startsWith('/api/sports/match-events/stream') ||
         p.startsWith('/api/v1/search/universal/stream')
       ) {
@@ -235,8 +211,7 @@ app.use('/api', (req, res, next) => {
     req.path.startsWith('/user') ||
     req.path.startsWith('/admin') ||
     req.path.startsWith('/drive') ||
-    req.path.startsWith('/push') ||
-    req.path.startsWith('/cinestudio');
+    req.path.startsWith('/push');
 
   let isTrustedOrigin = false;
   if (rawOrigin) {
@@ -300,7 +275,6 @@ app.use('/api', (req, res, next) => {
   next();
 });
 app.use('/api/ai', express.json({ limit: '10mb' }));
-app.use('/api/music/match-tracks', express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use((req, res, next) => {
   if (!req.path.startsWith('/api')) return next();
@@ -353,15 +327,9 @@ app.use((req, res, next) => {
 app.use('/api', serviceMeshGatewayMiddleware);
 
 registerSystemMiscRoutes(app, { rootDir: ROOT_DIR, getPublicOrigin });
-registerSnakeSelfieRoutes(app, getPublicOrigin);
 
 const roomHub = createRoomHub(app, wss);
 
-const aiRequestRateLimit = createSlidingWindowRateLimiter({
-  maxRequests: 24,
-  windowMs: 60_000,
-  keyPrefix: 'ai-request',
-});
 
 const extractStreamRateLimit = createSlidingWindowRateLimiter({
   maxRequests: 60,
@@ -381,11 +349,6 @@ const adminRateLimit = createSlidingWindowRateLimiter({
   keyPrefix: 'admin-api',
 });
 
-const musicMatchRateLimit = createSlidingWindowRateLimiter({
-  maxRequests: 20,
-  windowMs: 60_000,
-  keyPrefix: 'music-match',
-});
 
 const embedAndImgProxyRateLimit = createSlidingWindowRateLimiter({
   maxRequests: 180,
@@ -396,7 +359,6 @@ const embedAndImgProxyRateLimit = createSlidingWindowRateLimiter({
 app.use('/api/extract/stream', extractStreamRateLimit);
 app.use('/api/hls-proxy', hlsProxyRateLimit);
 app.use('/api/admin', adminRateLimit);
-app.use('/api/music/match-tracks', musicMatchRateLimit);
 app.use(['/api/img-proxy', '/api/embed-proxy', '/api/embed-script', '/api/embed-fetch'], embedAndImgProxyRateLimit);
 
 registerOperationalRoutes(app, {
@@ -430,7 +392,6 @@ registerMasterCatalogPublicRoutes(app);
 registerUniversalSearchRoutes(app);
 
 registerExpandedCatalogRoutes(app);
-registerReleaseAlertsRoutes(app);
 registerProxyRoutes(app, { getPublicOrigin });
 registerSportsRoutes(app);
 registerDeepLinkRoutes(app, { getPublicOrigin });
@@ -440,7 +401,6 @@ registerWorldTvRoutes(app);
 registerEpgRoutes(app);
 registerCastellanoCatalogRoutes(app);
 registerCatalaCatalogRoutes(app);
-registerYouTubeCatalogRoutes(app);
 registerClipboxRoutes(app);
 registerRbtvRoutes(app);
 registerBelixRoutes(app, { getPublicOrigin });
@@ -448,24 +408,8 @@ registerFutbolVivoRoutes(app, { getPublicOrigin });
 registerProvidersRoutes(app, { getPublicOrigin });
 registerAtresplayerRoutes(app);
 registerMovistarDaznRoutes(app);
-registerMusicRoutes(app);
 registerVpnGatewayRoutes(app);
-registerEleccionesRoutes(app);
 registerPushRoutes(app);
-registerClipsRoutes(app);
-registerCineStudioRoutes(app);
-registerMarketingRoutes(app);
-registerDriveStreamRoutes(app);
-registerVoiceAssistantRoutes(app, {
-  getChannels: getLiveVoiceChannels,
-  resolveLogoUrl: resolveOfficialChannelLogoUrl,
-  getSportsMatches: getLiveVoiceMatches,
-});
-registerAiMediaRoutes(app);
-geminiLiveBridge = setupGeminiLiveWebSocket(httpServer, {
-  getChannels: getLiveVoiceChannels,
-  getSportsMatches: getLiveVoiceMatches,
-});
 
 
 let cachedTvHtmlSig = '';
@@ -585,35 +529,6 @@ app.get('/', (req, res, next) => {
 // REST API: VOD CATALOGS, SERIES & AI MOVIE REQUESTS
 // ============================================================================
 registerVodCatalogRoutes(app);
-
-app.post('/api/ai/request-movie', aiRequestRateLimit, (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  const query = String(req.body?.query || '').trim();
-  const mediaType =
-    req.body?.mediaType === 'movie' || req.body?.mediaType === 'tv'
-      ? req.body.mediaType
-      : 'all';
-  const lang = String(req.body?.lang || 'es').slice(0, 5);
-  if (query.length < 2) {
-    res.status(400).json({
-      success: false,
-      error: 'Escribe al menos 2 caracteres para buscar la película.',
-    });
-    return;
-  }
-  const job = startAiMovieRequest({ query, mediaType, lang });
-  res.status(202).json({ success: true, job });
-});
-
-app.get('/api/ai/request-movie/:jobId', (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  const job = getAiMovieRequestJob(String(req.params.jobId || ''));
-  if (!job) {
-    res.status(404).json({ success: false, error: 'Solicitud no encontrada o expirada.' });
-    return;
-  }
-  res.json({ success: true, job });
-});
 
 app.get('/api/catalog/series', (req, res) =>
   handleSeriesCatalogRequest(req, res, {

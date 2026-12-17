@@ -21,7 +21,6 @@ interface CommandSearchModalProps {
   tdtChannels: SpanishTdtChannel[];
   onSelectCatalogItem: (item: CatalogMovie) => void;
   onSelectChannel?: (ch: SpanishTdtChannel) => void;
-  onSearchWithAi?: (query: string, mediaType?: 'all' | 'movie' | 'tv') => void;
 }
 
 const RECENT_SEARCHES_KEY = 'naimcine_recent_searches_v1';
@@ -39,7 +38,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   tdtChannels,
   onSelectCatalogItem,
   onSelectChannel,
-  onSearchWithAi,
 }) => {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -320,27 +318,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                   : 'No quick matches',
               })}
             </p>
-            {onSearchWithAi && query.trim().length >= 2 && (
-              <button
-                type="button"
-                onClick={() => {
-                  const cleanQ = query.trim();
-                  recordQuery(cleanQ);
-                  onClose();
-                  onSearchWithAi(cleanQ, 'all');
-                }}
-                className="min-h-11 px-5 rounded-full rtv-cta-primary text-xs font-bold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
-              >
-                <Wand2 className="w-4 h-4 shrink-0" />
-                <span>
-                  {pickLang(lang, {
-                    es: `Buscar «${query.trim()}»`,
-                    ca: `Cercar «${query.trim()}»`,
-                    en: `Find "${query.trim()}"`,
-                  })}
-                </span>
-              </button>
-            )}
           </div>
         ) : flatActions.length > 0 ? (
           <div className="space-y-4">
@@ -532,40 +509,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                   })}
                 </div>
               </section>
-            )}
-            {onSearchWithAi && query.trim().length >= 2 && !loadingRemote && (
-              <div className="pt-1">
-                <div className="p-3.5 rounded-lg bg-white/[0.03] border border-white/[0.08] flex flex-wrap items-center justify-between gap-2.5">
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-white">
-                      {pickLang(lang, {
-                        es: '¿No encuentras el título?',
-                        ca: 'No trobes el títol?',
-                        en: 'Cannot find the title?',
-                      })}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const cleanQ = query.trim();
-                      recordQuery(cleanQ);
-                      onClose();
-                      onSearchWithAi(cleanQ, 'all');
-                    }}
-                    className="min-h-11 px-4 rounded-lg rtv-cta-primary text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-all"
-                  >
-                    <Wand2 className="w-4 h-4 shrink-0" />
-                    <span>
-                      {pickLang(lang, {
-                        es: 'Buscar título',
-                        ca: 'Cercar títol',
-                        en: 'Find title',
-                      })}
-                    </span>
-                  </button>
-                </div>
-              </div>
             )}
           </div>
         ) : null}

@@ -12,13 +12,12 @@ import {
   X,
 } from 'lucide-react';
 import type { AppLanguage, ChatMessage, Participant, RoomPollState } from '../../types';
-import type { GameVoiceChatState } from '../../hooks/useGameVoiceChat';
+import type { RoomVoiceChatState } from '../../hooks/useRoomVoiceChat';
 import type { TypingUserPayload } from '../../shared/protocol';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { EmptyStateCard, IconButton, StandardInput } from '../ui/DesignSystem';
-import { PartyPollCard } from './PartyPollCard';
-import { GameVoiceBar } from '../games/GameVoiceBar';
+import { RoomVoiceBar } from './RoomVoiceBar';
 import { PartyChatVoiceStrip, getParticipantInitials } from './PartyChatVoiceStrip';
 
 import { countNewChatMessages, isNearChatEnd } from './chatScrollPolicy';
@@ -55,7 +54,7 @@ interface PartyChatTabProps {
   typingUsers: TypingUserPayload[];
   currentVideoTimeSec: number;
   worldSalaMode: boolean;
-  voiceChat?: GameVoiceChatState;
+  voiceChat?: RoomVoiceChatState;
   onOpenInviteAction: () => void;
   onVotePoll: (pollId: string, optionId: string) => void;
   onClosePoll: (pollId: string) => void;
@@ -91,7 +90,6 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
 }) => {
   const t = UI_COPY[lang];
   const [inputText, setInputText] = useState('');
-  const [showFloatingReactions, setShowFloatingReactions] = useState(false);
   const chatListRef = useRef<HTMLDivElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
   const followChatRef = useRef(true);
@@ -166,7 +164,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
           Boolean(voiceChat.errorMessage) ||
           voiceChat.audioPlaybackBlocked) && (
           <div className="px-3 pt-2 shrink-0">
-            <GameVoiceBar lang={lang} voice={voiceChat} compact />
+            <RoomVoiceBar lang={lang} voice={voiceChat} compact />
           </div>
         )}
 
@@ -177,18 +175,6 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
         voiceChat={voiceChat}
         onOpenInviteAction={onOpenInviteAction}
       />
-
-      {/* Active Poll Banner (if open) */}
-      {activePoll && !activePoll.isClosed && (
-        <PartyPollCard
-          activePoll={activePoll}
-          currentUser={currentUser}
-          lang={lang}
-          canManageMedia={canManageMedia}
-          onVotePoll={onVotePoll}
-          onClosePoll={onClosePoll}
-        />
-      )}
 
       {/* Pinned Chat Message Bar */}
       {pinnedMessage && (
@@ -231,7 +217,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
         role="log" aria-live="polite" aria-relevant="additions" aria-label={pickLang(lang,{es:'Mensajes de la sala',ca:'Missatges de la sala',en:'Room messages'})}
         onScroll={event => { const el=event.currentTarget; followChatRef.current=isNearChatEnd(el.scrollTop,el.scrollHeight,el.clientHeight); if(followChatRef.current)setUnreadCount(0); }}
         className={`flex-1 overflow-y-auto px-3.5 py-2.5 space-y-2.5 custom-scrollbar smooth-scroll-area ${
-          showFloatingReactions ? 'pb-16' : 'pb-3'
+          'pb-3'
         }`}
       >
         {deduplicatedMessages.length === 0 ? (
@@ -374,58 +360,6 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
         <div ref={chatEndRef} />
       </div>
 
-      {/* FLOATING REACTION PILL */}
-      <AnimatePresence>
-        {showFloatingReactions && (
-          <motion.div
-            initial={{ opacity: 0, y: 10, scale: 0.94 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.94 }}
-            transition={{ duration: 0.16 }}
-            className="absolute inset-x-2 bottom-17 z-20 flex justify-center pointer-events-none"
-          >
-            <div className="pointer-events-auto inline-flex items-center gap-0.5 px-2 py-1 rounded-full bg-[var(--bg-surface)]/95 border border-white/[0.14] shadow-[0_12px_32px_rgba(0,0,0,0.82)] max-w-full overflow-x-auto no-scrollbar">
-              {QUICK_REACTIONS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  onClick={() => onSendReaction(emoji)}
-                  className="w-8 h-8 rounded-full hover:bg-white/[0.12] active:scale-125 transition-transform flex items-center justify-center text-base shrink-0 cursor-pointer"
-                  title={pickLang(lang, {
-                    es: `Enviar ${emoji}`,
-                    ca: `Enviar ${emoji}`,
-                    en: `Send ${emoji}`,
-                  })}
-                  aria-label={pickLang(lang, {
-                    es: `Enviar reacción ${emoji}`,
-                    ca: `Enviar reacció ${emoji}`,
-                    en: `Send reaction ${emoji}`,
-                  })}
-                >
-                  {emoji}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => setShowFloatingReactions(false)}
-                className="w-7 h-7 rounded-full hover:bg-white/15 text-[var(--text-secondary)] hover:text-white flex items-center justify-center shrink-0 cursor-pointer ml-0.5 sticky right-0 bg-[var(--bg-surface)]/95"
-                title={pickLang(lang, {
-                  es: 'Ocultar barra de emojis',
-                  ca: 'Amagar barra d’emojis',
-                  en: 'Hide emoji bar',
-                })}
-                aria-label={pickLang(lang, {
-                  es: 'Ocultar emojis',
-                  ca: 'Amagar emojis',
-                  en: 'Hide emojis',
-                })}
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
 
       {/* Typing indicator above input */}
       {typingUsers.filter((u) => u.userId !== currentUser.id).length > 0 && (
@@ -510,25 +444,6 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
         onSubmit={handleSend}
         className="p-2.5 border-t border-white/[0.08] bg-[var(--bg-surface)]/95 flex items-center gap-1.5 shrink-0 z-20 pb-[max(0.625rem,env(safe-area-inset-bottom))]"
       >
-        {!showFloatingReactions && (
-          <IconButton
-            type="button"
-            onClick={() => setShowFloatingReactions(true)}
-            variant="ghost"
-            title={pickLang(lang, {
-              es: 'Mostrar reacciones',
-              ca: 'Mostrar reaccions',
-              en: 'Show reactions',
-            })}
-            aria-label={pickLang(lang, {
-              es: 'Mostrar reacciones',
-              ca: 'Mostrar reaccions',
-              en: 'Show reactions',
-            })}
-          >
-            <Smile className="w-5 h-5 text-zinc-400" />
-          </IconButton>
-        )}
 
         {currentVideoTimeSec > 1 && (
           <button

@@ -12,8 +12,6 @@ import { triggerHaptic } from '../../utils/haptics';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useAppStore } from '../../store/useAppStore';
 import { BelixLiveTab } from './BelixLiveTab';
-import { BelixVaultTab } from './BelixVaultTab';
-import { BelixDecoderTab } from './BelixDecoderTab';
 import type { BelixInventoryResponse } from './belixTypes';
 
 export type BelixSubTab = 'live' | 'vault' | 'decoder';
@@ -153,7 +151,7 @@ export const BelixWorldView: React.FC<BelixWorldViewProps> = ({
             ca: 'Seccions de Belix TV',
             en: 'Belix TV sections',
           })}
-          className="grid grid-cols-3 gap-2 p-1 rounded-2xl bg-[#000000] border border-white/[0.08]"
+          className="grid grid-cols-1 gap-2 p-1 rounded-2xl bg-[#000000] border border-white/[0.08]"
         >
           <button
             type="button"
@@ -175,43 +173,7 @@ export const BelixWorldView: React.FC<BelixWorldViewProps> = ({
             </span>
           </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'vault'}
-            onClick={() => {
-              triggerHaptic('light');
-              setActiveTab('vault');
-            }}
-            className={`min-h-11 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all tabular-nums whitespace-nowrap ${
-              activeTab === 'vault'
-                ? 'bg-[#F43F5E] text-white shadow-[0_6px_18px_rgba(244,63,94,0.32)]'
-                : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
-            }`}
-          >
-            <Database className="w-4 h-4 shrink-0" />
-            <span className="truncate">Hosts y Licencias ({totalHosts})</span>
-          </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'decoder'}
-            onClick={() => {
-              triggerHaptic('light');
-              setActiveTab('decoder');
-            }}
-            className={`min-h-11 px-3 rounded-xl text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all whitespace-nowrap ${
-              activeTab === 'decoder'
-                ? 'bg-[#F43F5E] text-white shadow-[0_6px_18px_rgba(244,63,94,0.32)]'
-                : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
-            }`}
-          >
-            <Code2 className="w-4 h-4 shrink-0" />
-            <span className="truncate">
-              {pickLang(lang, { es: 'Reporte y Arquitectura', ca: 'Informe i Arquitectura', en: 'Report & Architecture' })}
-            </span>
-          </button>
         </div>
       </div>
 
@@ -252,7 +214,7 @@ export const BelixWorldView: React.FC<BelixWorldViewProps> = ({
             <span>{pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry' })}</span>
           </button>
         </div>
-      ) : activeTab === 'live' && inventory ? (
+      ) : inventory ? (
         <BelixLiveTab
           lang={lang}
           externalQuery={externalSearchQuery}
@@ -262,27 +224,6 @@ export const BelixWorldView: React.FC<BelixWorldViewProps> = ({
           onPlaySportsMatch={onPlaySportsMatch}
           onPlayTdtChannel={onPlayTdtChannel}
           onPlayCustomUrl={onPlayCustomUrl}
-          onSendToDecoder={handleSendToDecoder}
-        />
-      ) : activeTab === 'vault' && inventory ? (
-        <BelixVaultTab
-          lang={lang}
-          hosts={inventory.hosts}
-          categoryCounts={inventory.categoryCounts}
-          onSendToDecoder={handleSendToDecoder}
-        />
-      ) : inventory ? (
-        <BelixDecoderTab
-          lang={lang}
-          initialInput={decoderInitialInput}
-          reverseEngineeringUpdate={inventory.reverseEngineeringUpdate}
-          apiEndpoints={inventory.apiEndpoints}
-          apiParams={inventory.apiParams}
-          dynamicRoutes={inventory.dynamicRoutes}
-          streamingNotes={inventory.streamingNotes}
-          appExternalUrls={inventory.appExternalUrls}
-          codeFiles={inventory.codeFiles}
-          limitations={inventory.limitations}
         />
       ) : null}
     </div>

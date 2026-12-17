@@ -1,29 +1,7 @@
 import type { WebSocket } from 'ws';
 import type { TrackRecord } from '../extractors/httpHelpers.ts';
 import type { CloudSessionLite } from '../services/streamSnifferService.ts';
-import type { BoardGameState } from '../../src/shared/boardGames.ts';
-import type { PartyGameState } from '../../src/shared/partyGames.ts';
-import {
-  redactPinturilloForUser,
-  type PinturilloGameState,
-} from '../../src/shared/pinturillo.ts';
-import type { Pool8BallState } from '../../src/shared/pool8Ball.ts';
-import type { FutbolChapasState } from '../../src/shared/futbolChapas.ts';
-import type { HeadSoccerOnlineState } from '../../src/shared/headSoccer.ts';
-import {
-  redactPokerStateForUser,
-  type PokerGameState,
-} from '../../src/shared/texasHoldem.ts';
-import {
-  redactBlackjackState,
-  type BlackjackGameState,
-} from '../../src/shared/blackjack.ts';
-import type {
-  RoomGameInvite,
-  RoomGameInviteType,
-  RoomMatchResponsesState,
-  VoicePeerState,
-} from '../../src/shared/protocol.ts';
+import type { VoicePeerState } from '../../src/shared/protocol.ts';
 
 export const MAX_WS_PAYLOAD_BYTES = 262_144;
 
@@ -114,15 +92,6 @@ export interface RoomRecord {
     senderName: string;
     ts: number;
   };
-  gameState?: BoardGameState | null;
-  partyGameState?: PartyGameState | null;
-  pinturilloState?: PinturilloGameState | null;
-  poolGameState?: Pool8BallState | null;
-  chapasState?: FutbolChapasState | null;
-  headSoccerState?: HeadSoccerOnlineState | null;
-  pokerGameState?: PokerGameState | null;
-  blackjackState?: BlackjackGameState | null;
-  matchResponses?: RoomMatchResponsesState | null;
   createdAt: number;
 }
 
@@ -152,44 +121,6 @@ export interface ClientMeta {
   friendCode?: string;
   verifiedUid?: string;
   lastSeen?: number;
-}
-
-export function buildHostGameInvitePayload(params: {
-  room: {
-    id: string;
-    name: string;
-    hostId: string;
-    creatorId: string;
-    participants: Array<{ id: string; name: string; avatar: string }>;
-  };
-  senderUserId?: string;
-  senderName?: string;
-  senderAvatar?: string;
-  gameType: RoomGameInviteType;
-  soloLocal?: boolean;
-}): RoomGameInvite | null {
-  const { room, senderUserId, senderName, senderAvatar, gameType, soloLocal } = params;
-  if (soloLocal || !senderUserId) return null;
-  const isHostStarter = room.hostId === senderUserId || room.creatorId === senderUserId;
-  if (!isHostStarter) return null;
-
-  const hasCompanion = room.participants.some(
-    (p) => p.id !== senderUserId && !p.name.includes('(TV)') && p.avatar !== '📺'
-  );
-  if (!hasCompanion) return null;
-
-  const actor = room.participants.find((p) => p.id === senderUserId);
-  const now = Date.now();
-  return {
-    id: `g-inv-${gameType}-${now}-${Math.random().toString(36).slice(2, 7)}`,
-    roomId: room.id,
-    gameType,
-    inviterId: senderUserId,
-    inviterName: actor?.name || senderName || 'Anfitrión',
-    inviterAvatar: actor?.avatar || senderAvatar || '🎮',
-    roomName: room.name || `Sala ${room.id.toUpperCase()}`,
-    createdAt: now,
-  };
 }
 
 export function sanitizeRoomFromSnapshot(item: RoomRecord): RoomRecord {
@@ -249,8 +180,6 @@ export function serializeRoomSnapshot(r: RoomRecord) {
         : r.videoState,
     queue: (r.queue || []).slice(0, 20),
     messages: (r.messages || []).slice(-60),
-    gameState: r.gameState ?? null,
-    partyGameState: r.partyGameState ?? null,
     createdAt: r.createdAt,
   };
 }
@@ -266,13 +195,6 @@ export function createInitialRoomRecord(roomId: string, roomName?: string): Room
     pinCode: undefined,
     hostOnlyControl: true,
     activePoll: null,
-    gameState: null,
-    partyGameState: null,
-    chapasState: null,
-    headSoccerState: null,
-    pokerGameState: null,
-    blackjackState: null,
-    matchResponses: null,
     pinnedMessage: null,
     videoState: {
       mode: 'idle',
@@ -328,12 +250,11 @@ export function serializeRoomForClient(
   voicePeers: VoicePeerState[] = []
 ) {
   const { pinCode, ...safeRoom } = room;
+  // Historical game properties must not be sent to streaming clients.
+  for (const key of ['gameState','partyGameState','pinturilloState','poolGameState','chapasState','headSoccerState','pokerGameState','blackjackState','matchResponses']) delete (safeRoom as unknown as Record<string, unknown>)[key];
   return {
     ...safeRoom,
     messages: Array.isArray(room.messages) ? room.messages.slice(-40) : [],
-    pinturilloState: redactPinturilloForUser(room.pinturilloState ?? null, viewerUserId),
-    pokerGameState: redactPokerStateForUser(room.pokerGameState ?? null, viewerUserId),
-    blackjackState: redactBlackjackState(room.blackjackState ?? null),
     hasPin: Boolean(pinCode),
     voicePeers,
     videoState: computeAuthoritativeVideoState(room),
@@ -346,7 +267,3 @@ export function getRoomCompanions(room: RoomRecord, excludeUserId?: string) {
   );
 }
 
-export function hasPendingMatchResponses(room: RoomRecord, gameType: RoomGameInviteType): boolean {
-  if (!room.matchResponses || room.matchResponses.gameType !== gameType) return false;
-  return room.matchResponses.responses.some((r) => r.status === 'pending');
-}

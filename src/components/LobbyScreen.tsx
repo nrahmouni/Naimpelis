@@ -26,18 +26,11 @@ import { FlagBadgeSvg, type FlagCode } from './ui/LanguageBadge';
 import { EffectiveViewMode, getMonogramInitials } from './MobileViewportGuard';
 import { SettingsBottomSheet } from './SettingsBottomSheet';
 import { PWAInstallOptionsSheet } from './PWAInstallPrompt';
-import {
-  CinemaProjectorCanvas,
-  type CinemaProjectorCanvasHandle,
-} from './lobby/CinemaProjectorCanvas';
 import { MagneticTiltCard } from './ui/MagneticTiltCard';
 import { useAppStore } from '../store/useAppStore';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { useBackInterceptor } from '../lib/backInterceptor';
 
-const SpotifyYtmImportModal = lazyWithRetry(() =>
-  import('./music/SpotifyYtmImportModal').then((m) => ({ default: m.SpotifyYtmImportModal }))
-);
 
 interface LobbyScreenProps {
   initialProfile: StoredProfile;
@@ -126,7 +119,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
   const { isIOS, isAndroid } = usePWAInstall();
   const langMenuRef = useRef<HTMLDivElement | null>(null);
   const joinInputRef = useRef<HTMLInputElement | null>(null);
-  const projectorRef = useRef<CinemaProjectorCanvasHandle | null>(null);
 
   useEffect(() => {
     setName(
@@ -210,11 +202,7 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
       enterGuardTimerRef.current = null;
       setIsEnteringStage(false);
     }, 900);
-    if (projectorRef.current) {
-      projectorRef.current.playEnterTransition(commit);
-    } else {
-      commit();
-    }
+    commit();
   };
 
   const handleCreateRoom = () => {
@@ -254,8 +242,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
 
   return (
     <div className="h-dvh w-full bg-[#000000] text-white overflow-hidden relative flex flex-col select-none">
-      {/* Three.js Volumetric Cinema Projector Beam, Bokeh Dust & Postprocessing */}
-      <CinemaProjectorCanvas ref={projectorRef} />
 
       <div
         className={`relative z-10 h-full w-full flex flex-col pt-safe pb-safe transition-all duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] ${
@@ -769,11 +755,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 {
                   index: '04',
                   spec: pickLang(lang, { es: 'Voz y Audio Hi-Fi', ca: 'Veu i Àudio Hi-Fi', en: 'Voice & Hi-Fi' }),
-                  title: pickLang(lang, { es: 'Salas & Música', ca: 'Sales & Música', en: 'Rooms & Music' }),
+                  title: pickLang(lang, { es: 'Salas compartidas', ca: 'Sales compartides', en: 'Watch together' }),
                   desc: pickLang(lang, {
                     es: 'Salas sincronizadas, minijuegos y música sin cortes.',
                     ca: 'Sales sincronitzades, minijocs i música sense talls.',
-                    en: 'Synced watch rooms, tabletop games & nonstop audio.',
+                    en: 'Synced watch rooms for movies, series and live TV.',
                   }),
                 },
               ].map((cell) => (
@@ -824,9 +810,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           isAndroid={isAndroid}
         />
 
-        <React.Suspense fallback={null}>
-          <SpotifyYtmImportModal />
-        </React.Suspense>
       </div>
     </div>
   );

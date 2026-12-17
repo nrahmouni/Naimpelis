@@ -22,7 +22,8 @@ function readPersistedForceOffline(): boolean {
   }
 }
 
-let forceOfflineActive = readPersistedForceOffline();
+let forceOfflineActive = false;
+try { if (typeof window !== 'undefined') window.localStorage.removeItem(FORCE_OFFLINE_STORAGE_KEY); } catch { /* restricted storage */ }
 
 function emitSnapshot(): void {
   const snap: OfflineModeSnapshot = {
@@ -51,7 +52,7 @@ export function getBlockedNetworkCount(): number {
 }
 
 export function setForceOfflineEnabled(enabled: boolean): void {
-  const next = Boolean(enabled);
+  const next = false;
   forceOfflineActive = next;
   if (!next) {
     blockedRequestsCount = 0;

@@ -1,5 +1,5 @@
 import React from 'react';
-import { MotionPlayIcon } from '../../design-system/primitives/MotionPlayIcon';
+import { MotionPlayIcon } from '../../design-system/primitives/MotionIndicators';
 import { AudioLines, Check, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Scissors, Settings2, Subtitles, Upload, Volume2, VolumeX } from 'lucide-react';
 import type { AppLanguage, SubtitleTrackItem, VideoState } from '../../types';
 import { UI_COPY, pickLang } from '../../utils/i18n';
@@ -49,21 +49,8 @@ interface PlayerTransportBarProps {
   dvrRange?: { start: number; end: number } | null;
   onJumpToLive?: (e?: React.MouseEvent) => void;
   onReplay25s?: (e?: React.MouseEvent) => void;
-  onOpenInstantClip?: (e?: React.MouseEvent) => void;
-  goalTimelinePins?: {
-    id: string;
-    second: number;
-    minuteLabel: string;
-    title: string;
-  }[];
 }
 
-export interface GoalTimelinePin {
-  id: string;
-  second: number;
-  minuteLabel: string;
-  title: string;
-}
 
 export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
   lang,
@@ -107,8 +94,6 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
   dvrRange = null,
   onJumpToLive,
   onReplay25s,
-  onOpenInstantClip,
-  goalTimelinePins = [],
 }) => {
   const transportRef = React.useRef<HTMLDivElement>(null);
   const dragRef = React.useRef<{ pointerId: number; value: number; start: number; end: number } | null>(null);
@@ -266,26 +251,6 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
               }
               className="rtv-seek-input absolute inset-x-1 inset-y-0 w-[calc(100%-0.5rem)] h-full z-10"
             />
-            {goalTimelinePins.length > 0 &&
-              goalTimelinePins.map((pin) => {
-                if (!Number.isFinite(pin.second) || pin.second < minSec || pin.second > maxSec) return null;
-                const pinPct = Math.min(100, Math.max(0, ((pin.second - minSec) / span) * 100));
-                return (
-                  <button
-                    key={pin.id}
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      triggerHaptic('medium');
-                      onScrub(pin.second);
-                    }}
-                    title={`${pin.title} (${pin.minuteLabel})`}
-                    aria-label={`${pickLang(lang, { es: 'Gol', ca: 'Gol', en: 'Goal' })}: ${pin.title} (${pin.minuteLabel})`}
-                    className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 z-20 w-3.5 h-3.5 rounded-full bg-amber-400 ring-2 ring-black shadow-[0_0_10px_rgba(251,191,36,0.7)] hover:scale-125 transition-transform cursor-pointer"
-                    style={{ left: `${pinPct}%` }}
-                  />
-                );
-              })}
           </div>
           {!isLive && <span className="rtv-compact-timecode tabular-nums" aria-hidden="true">{formatTimecode(displayTime)} / {(finiteDuration ? formatTimecode(duration) : '–:––')}</span>}
           </div>
@@ -409,24 +374,8 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
           )}
         </div>
 
-        {/* Right Cluster: Clip MP4 + CC + HUD Audio Track + Video Quality + Orientation Rotate + Fullscreen */}
+        {/* Right Cluster: CC + HUD Audio Track + Video Quality + Orientation Rotate + Fullscreen */}
         <div className="rtv-transport-actions relative flex flex-wrap items-center justify-end gap-1 min-w-0 max-w-full">
-          {onOpenInstantClip && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                triggerHaptic('light');
-                onOpenInstantClip(e);
-              }}
-              aria-label={pickLang(lang,{es:'Crear clip',ca:'Crear clip',en:'Create clip'})}
-              title="Crear Clip MP4 con marca de agua RiffanTV"
-              className="min-h-10 px-3 rounded-xl bg-black/55 hover:bg-white/20 ring-1 ring-white/[0.08] backdrop-blur-md text-xs font-semibold text-white flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-            >
-              <Scissors className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">Clip</span>
-            </button>
-          )}
           {!isLive && onSelectSubtitleTrack && (
             <div className="relative">
               <button

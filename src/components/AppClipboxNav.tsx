@@ -25,9 +25,7 @@ import { getMonogramInitials } from './MobileViewportGuard';
 import { formatFooterVersionLabel } from '../utils/versionSync';
 import {
   RiffanCinemaIcon,
-  RiffanGamesIcon,
   RiffanHomeIcon,
-  RiffanMusicIcon,
   RiffanPartyIcon,
   RiffanSportsIcon,
   RiffanStudioIcon,
@@ -92,7 +90,6 @@ interface ClipboxTopBarProps {
   onOpenSearch: () => void;
   onOpenProfile: () => void;
   hiddenOnMobile?: boolean;
-  onOpenRiffi?: () => void;
 }
 
 export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
@@ -114,7 +111,6 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
   onOpenSearch,
   onOpenProfile,
   hiddenOnMobile = false,
-  onOpenRiffi,
 }) => {
   const desktopTabs = useMemo<Array<{ id: ClipboxTabKey; label: string }>>(
     () => [
@@ -122,8 +118,6 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
       { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }) },
       { id: 'tv', label: pickLang(lang, { es: 'TV', ca: 'TV', en: 'TV' }) },
       { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }) },
-      { id: 'music', label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }) },
-      { id: 'juegos', label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) },
     ],
     [lang]
   );
@@ -272,7 +266,6 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
             </button>
           )}
 
-          {onOpenRiffi && <button type="button" className="hidden md:flex items-center justify-center gap-2 min-h-11 min-w-11 xl:px-3 rounded-xl text-violet-300 hover:bg-white/10" onClick={onOpenRiffi} aria-label="Riffi" title="Riffi"><Bot size={20}/><span className="hidden xl:inline text-sm font-bold">Riffi</span></button>}
           <button
             type="button"
             data-testid="header-search-trigger"
@@ -411,8 +404,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     { id: 'peliculas', label: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }), Icon: RiffanCinemaIcon },
     { id: 'tv', label: pickLang(lang, { es: 'TV', ca: 'TV', en: 'TV' }), Icon: RiffanTvIcon },
     { id: 'futbol', label: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }), Icon: RiffanSportsIcon },
-    { id: 'music', label: pickLang(lang,{es:'Música',ca:'Música',en:'Music'}), Icon: RiffanMusicIcon },
-    { id: 'juegos', label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }), Icon: RiffanGamesIcon },
     { id: 'mi_lista', label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }), Icon: RiffanWatchlistIcon },
   ];
 
@@ -428,12 +419,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
       subtitle: pickLang(lang, { es: 'Ver juntos en tiempo real', ca: 'Veure junts en directe', en: 'Watch together live' }),
       Icon: RiffanPartyIcon,
     },
-    {
-      world: 'cinestudio',
-      label: 'CineStudio',
-      subtitle: pickLang(lang, { es: 'Edición y clips', ca: 'Edició i clips', en: 'Clips & studio' }),
-      Icon: RiffanStudioIcon,
-    },
   ];
 
   const sourceAndSpecialWorlds: Array<{
@@ -443,8 +428,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
   }> = [
     { world: 'rbtv', label: 'RBTV+ Deportes', Icon: Radio },
     { world: 'server', label: pickLang(lang, { es: 'Servidores VIP', ca: 'Servidors VIP', en: 'VIP Servers' }), Icon: Server },
-    { world: 'drive', label: pickLang(lang, { es: 'Mi Drive y resúmenes', ca: 'El meu Drive i resums', en: 'My Drive & recaps' }), Icon: HardDrive },
-    { world: 'elecciones29n', label: 'Especial 29N', Icon: Landmark },
   ];
 
   const languageOptions: Array<{ code: AppLanguage; label: string }> = [
@@ -485,41 +468,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
             </button>
           </div>
 
-          {/* Mobile featured sub-brands: Music & Games directly highlighted */}
-          <div className="px-3 md:hidden space-y-2">
-            <p className="px-2 text-xs font-semibold text-[var(--text-secondary)]">
-              {pickLang(lang, { es: 'Universo Riffan', ca: 'Univers Riffan', en: 'Riffan Universe' })}
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              {primaryItems
-                .filter((item) => item.id === 'music' || item.id === 'juegos')
-                .map(({ id, label, Icon }) => {
-                  const isActive = activeTab === id;
-                  const accentClass =
-                    id === 'music'
-                      ? 'from-[#9146FF]/22 to-[#141418] text-[#D8B4FE]'
-                      : 'from-[#A78BFA]/20 to-[#141418] text-[#E9D5FF]';
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-current={isActive ? 'page' : undefined}
-                      onClick={() => {
-                        triggerHaptic('light');
-                        onSelectMainTab(id);
-                        onClose();
-                      }}
-                      className={`p-3.5 rounded-xl bg-gradient-to-br ${accentClass} text-left flex flex-col gap-2 cursor-pointer transition-all ${
-                        isActive ? 'ring-1 ring-[#A78BFA]/60' : 'hover:bg-[#1C1C22]'
-                      }`}
-                    >
-                      <Icon className="w-5 h-5" />
-                      <span className="text-sm font-bold text-white leading-tight">{label}</span>
-                    </button>
-                  );
-                })}
-            </div>
-          </div>
 
           <nav className="px-3 space-y-1" aria-label={pickLang(lang, { es: 'Secciones', ca: 'Seccions', en: 'Sections' })}>
             <p className="px-2 pb-1 text-xs font-semibold text-[var(--text-secondary)]">
@@ -677,7 +625,6 @@ interface ClipboxBottomNavProps {
   activeTab: ClipboxTabKey | null;
   onSelectTab: (tab: ClipboxTabKey) => void;
   onOpenSettings?: () => void;
-  onOpenRiffi?: () => void;
 }
 
 export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
@@ -685,7 +632,6 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   activeTab,
   onSelectTab,
   onOpenSettings,
-  onOpenRiffi,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreDialogRef=useRef<HTMLDivElement>(null);
@@ -710,9 +656,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
 
   const isMoreSectionActive =
     moreOpen ||
-    activeTab === 'music' ||
     activeTab === 'trailers' ||
-    activeTab === 'juegos' ||
     activeTab === 'mi_lista' ||
     activeTab === 'sala';
 
@@ -725,24 +669,6 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
     subtitle: string;
     Icon: React.FC<{ className?: string }>;
   }> = [
-    {
-      id: 'music',
-      label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }),
-      subtitle: pickLang(lang, { es: 'Canciones, listas y radios', ca: 'Cançons, llistes i ràdios', en: 'Songs, playlists & radio' }),
-      Icon: RiffanMusicIcon,
-    },
-    {
-      id: 'trailers',
-      label: pickLang(lang, { es: 'Tráilers', ca: 'Tràilers', en: 'Trailers' }),
-      subtitle: pickLang(lang, { es: 'Desliza, descubre y mira películas', ca: 'Llisca, descobreix i mira pel·lícules', en: 'Swipe, discover and watch movies' }),
-      Icon: Clapperboard,
-    },
-    {
-      id: 'juegos',
-      label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }),
-      subtitle: pickLang(lang, { es: 'Arcade y multijugador', ca: 'Arcade i multijugador', en: 'Arcade & multiplayer' }),
-      Icon: RiffanGamesIcon,
-    },
     {
       id: 'mi_lista',
       label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }),
@@ -793,10 +719,6 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
               </button>
             </div>
             <div className="grid grid-cols-1 gap-2 max-h-[60dvh] overflow-y-auto">
-              {onOpenRiffi && <button type="button" onClick={()=>{setMoreOpen(false);onOpenRiffi();}} className="w-full min-h-14 px-3.5 py-3 rounded-xl flex items-center gap-3 text-left bg-violet-500/15 border border-violet-400/30 text-white">
-                <Bot className="w-6 h-6 text-violet-300 shrink-0" aria-hidden="true"/>
-                <span className="min-w-0"><span className="block text-sm font-bold">Riffi</span><span className="block text-xs text-zinc-300">{pickLang(lang,{es:'Tu mascota 3D · Modo caos',ca:'La teva mascota 3D · Mode caos',en:'Your 3D pet · Chaos mode'})}</span></span>
-              </button>}
               {moreDestinations.map(({ id, label, subtitle, Icon }) => {
                 const selected = id !== 'ajustes' && activeTab === id;
                 const Destination=id==='ajustes'?'button':'a';

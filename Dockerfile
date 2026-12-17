@@ -45,7 +45,6 @@ COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/dist-server ./dist-server
 COPY --from=builder /app/public ./public
-COPY --from=builder /app/scripts/benchmark-ollama.mjs ./scripts/benchmark-ollama.mjs
 
 VOLUME ["/app/data"]
 

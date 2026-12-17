@@ -1,27 +1,17 @@
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import type {
-  BlackjackGameState,
-  BoardGameState,
   ChatMessage,
   CloudBrowserState,
   CloudSavedRoom,
   FloatingReaction,
-  FutbolChapasState,
-  HeadSoccerInput,
-  HeadSoccerOnlineState,
-  HeadSoccerSimulation,
   Participant,
-  PartyGameState,
-  PinturilloGameState,
-  PokerGameState,
-  Pool8BallState,
   RoomPollState,
   RoomQueueItem,
   SecondaryStreamState,
   VideoState,
   WatchHistoryItem,
 } from '../types';
-import type { RoomGameInvite, RoomGameInviteType, RoomMatchResponsesState } from '../shared/protocol';
+import type { RoomGameInvite, RoomGameInviteType } from '../shared/protocol';
 import type { ActiveMovieContext } from '../components/MoviePlaybackDock';
 import type { CatalogSection } from '../components/MediaCatalogHub';
 import {
@@ -47,26 +37,6 @@ export function useRoomAuthoritativeState(params: {
   const [creatorId, setCreatorId] = useState<string>('');
   const [hostOnlyControl, setHostOnlyControl] = useState<boolean>(true);
   const [activePoll, setActivePoll] = useState<RoomPollState | null>(null);
-  const [roomGameState, setRoomGameState] = useState<BoardGameState | null>(null);
-  const [partyGameState, setPartyGameState] = useState<PartyGameState | null>(null);
-  const [pinturilloState, setPinturilloState] = useState<PinturilloGameState | null>(null);
-  const [poolGameState, setPoolGameState] = useState<Pool8BallState | null>(null);
-  const [chapasGameState, setChapasGameState] = useState<FutbolChapasState | null>(null);
-  const [headSoccerGameState, setHeadSoccerGameState] =
-    useState<HeadSoccerOnlineState | null>(null);
-  const [headSoccerSyncSnapshot, setHeadSoccerSyncSnapshot] = useState<{
-    seq: number;
-    sim: HeadSoccerSimulation;
-  } | null>(null);
-  const [headSoccerPeerInput, setHeadSoccerPeerInput] = useState<{
-    side: 0 | 1;
-    input: HeadSoccerInput;
-    seq: number;
-  } | null>(null);
-  const [pokerGameState, setPokerGameState] = useState<PokerGameState | null>(null);
-  const [blackjackGameState, setBlackjackGameState] = useState<BlackjackGameState | null>(null);
-  const [matchResponses, setMatchResponses] = useState<RoomMatchResponsesState | null>(null);
-  const [gameMoveError, setGameMoveError] = useState<string | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [pinnedMessage, setPinnedMessage] = useState<ChatMessage | null>(null);
@@ -93,10 +63,10 @@ export function useRoomAuthoritativeState(params: {
   const [cloudState, setCloudState] = useState<CloudBrowserState | null>(null);
 
   const [catalogSection, setCatalogSection] = useState<CatalogSection>(() =>
-    params.effectiveInitialRoom && params.initialDeepLinkGame ? 'games' : 'home'
+    'home'
   );
   const [mobileTab, setMobileTab] = useState<MobileNavTab>(() =>
-    params.effectiveInitialRoom && params.initialDeepLinkGame ? 'games' : 'home'
+    'home'
   );
   const [openQueueTrigger, setOpenQueueTrigger] = useState<number>(0);
   const [queueAddedNotice, setQueueAddedNotice] = useState<string | null>(null);
@@ -106,16 +76,14 @@ export function useRoomAuthoritativeState(params: {
   const [activeMovieContext, setActiveMovieContext] =
     useState<ActiveMovieContext | null>(null);
   const [isInActiveGame, setIsInActiveGame] = useState<boolean>(() =>
-    Boolean(params.effectiveInitialRoom && params.initialDeepLinkGame)
+    false
   );
   const [incomingGameInvite, setIncomingGameInvite] = useState<RoomGameInvite | null>(null);
   const [forcedOpenGame, setForcedOpenGame] = useState<{
     gameType: RoomGameInviteType;
     seq: number;
   } | null>(() =>
-    params.effectiveInitialRoom && params.initialDeepLinkGame
-      ? { gameType: params.initialDeepLinkGame, seq: Date.now() }
-      : null
+    null
   );
 
   const mobileTabRef = useRef<MobileNavTab>(mobileTab);
@@ -166,30 +134,6 @@ export function useRoomAuthoritativeState(params: {
     setHostOnlyControl,
     activePoll,
     setActivePoll,
-    roomGameState,
-    setRoomGameState,
-    partyGameState,
-    setPartyGameState,
-    pinturilloState,
-    setPinturilloState,
-    poolGameState,
-    setPoolGameState,
-    chapasGameState,
-    setChapasGameState,
-    headSoccerGameState,
-    setHeadSoccerGameState,
-    headSoccerSyncSnapshot,
-    setHeadSoccerSyncSnapshot,
-    headSoccerPeerInput,
-    setHeadSoccerPeerInput,
-    pokerGameState,
-    setPokerGameState,
-    blackjackGameState,
-    setBlackjackGameState,
-    matchResponses,
-    setMatchResponses,
-    gameMoveError,
-    setGameMoveError,
     participants,
     setParticipants,
     messages,

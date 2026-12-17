@@ -141,16 +141,6 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
       icon: Trophy,
     },
     {
-      id: 'juegos',
-      label: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games', zh: '游戏' }),
-      icon: Gamepad2,
-    },
-    {
-      id: 'cinestudio',
-      label: 'CineStudio Pro NLE',
-      icon: Clapperboard,
-    },
-    {
       id: 'china',
       label: pickLang(lang, { es: 'China · CCTV', ca: 'Xina · CCTV', en: 'China · CCTV', zh: '中国频道' }),
       icon: Layers,

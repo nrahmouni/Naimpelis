@@ -17,11 +17,8 @@ import {
 } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import type { PrimaryWorldId, WorldId } from '../../store/useAppStore';
-import { useDriveStore } from '../../store/useDriveStore';
-import { useCineStudioStore } from '../../store/useCineStudioStore';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
-import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
 import { ServersPortalHub } from '../providers/ServersPortalHub';
 
 interface MasHubWorldViewProps {
@@ -41,7 +38,6 @@ interface MasHubWorldViewProps {
   onOpenSmartTvModal: () => void;
   onOpenInstallModal: () => void;
   onOpenSettingsModal: () => void;
-  onOpenVoiceAssistant: () => void;
   onOpenControllerPage: () => void;
 }
 
@@ -56,7 +52,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
   onOpenSmartTvModal,
   onOpenInstallModal,
   onOpenSettingsModal,
-  onOpenVoiceAssistant,
   onOpenControllerPage,
 }) => {
   const handleWorldClick = (
@@ -107,85 +102,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
       accentBorder: 'hover:border-[var(--brand-primary)]/60',
     },
     {
-      id: 'music',
-      title: 'Riffan Music',
-      subtitle: pickLang(lang, {
-        es: 'Audio Hi-Fi, letras sincronizadas y radios 24/7',
-        ca: 'Àudio Hi-Fi, lletres sincronitzades i ràdios 24/7',
-        en: 'Hi-Fi audio, synced lyrics & 24/7 radios',
-      }),
-      icon: <RiffanMusicLogo variant="mark" size={44} frameStyle="obsidian" />,
-      accentBorder: 'hover:border-[#3B82F6]/60',
-    },
-    {
-      id: 'juegos',
-      title: pickLang(lang, {
-        es: 'Juegos de Sala',
-        ca: 'Jocs de Sala',
-        en: 'Room Games',
-      }),
-      subtitle: pickLang(lang, {
-        es: 'Billar, Parchís, UNO, Pinturillo y Arcade 3D',
-        ca: 'Billar, Parxís, UNO, Pinturillo i Arcade 3D',
-        en: 'Pool, Parchís, UNO, Pictionary & 3D Arcade',
-      }),
-      icon: (
-        <span className="w-11 h-11 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/30 flex items-center justify-center text-fuchsia-300 shrink-0">
-          <Gamepad2 className="w-5 h-5" />
-        </span>
-      ),
-      accentBorder: 'hover:border-fuchsia-400/60',
-    },
-    {
-      id: 'youtube',
-      title: 'YouTube Sync',
-      subtitle: pickLang(lang, {
-        es: 'Busca y proyecta vídeos en sala o modo solo',
-        ca: 'Cerca i projecta vídeos en sala o mode sol',
-        en: 'Search & stream videos in sync or solo',
-      }),
-      icon: (
-        <span className="w-11 h-11 rounded-xl bg-red-500/15 border border-red-400/30 flex items-center justify-center text-red-400 shrink-0">
-          <Youtube className="w-5 h-5" />
-        </span>
-      ),
-      accentBorder: 'hover:border-red-400/60',
-    },
-    {
-      id: 'drive',
-      title: pickLang(lang, {
-        es: 'Mi Drive · Goles y Resúmenes',
-        ca: 'El meu Drive · Gols i Resums',
-        en: 'My Drive · Goals & Recaps',
-      }),
-      subtitle: pickLang(lang, {
-        es: 'Guarda goles, resúmenes de partidos y películas en Drive',
-        ca: 'Desa gols, resums de partits i pel·lícules a Drive',
-        en: 'Save goals, match recaps & 10-min movie recaps to Drive',
-      }),
-      icon: (
-        <span className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400 shrink-0">
-          <HardDrive className="w-5 h-5" />
-        </span>
-      ),
-      accentBorder: 'hover:border-sky-400/60',
-    },
-    {
-      id: 'cinestudio',
-      title: 'CineStudio Pro NLE',
-      subtitle: pickLang(lang, {
-        es: 'Analiza películas, edita escenas y exporta MP4 + ZIP',
-        ca: 'Analitza pel·lícules, edita escenes i exporta MP4 + ZIP',
-        en: 'Analyze movies, edit tracks & export MP4 + ZIP',
-      }),
-      icon: (
-        <span className="w-11 h-11 rounded-xl bg-[#9146FF]/18 border border-[#9146FF]/35 flex items-center justify-center text-[#C4B5FD] shrink-0">
-          <Clapperboard className="w-5 h-5" />
-        </span>
-      ),
-      accentBorder: 'hover:border-[#9146FF]/60',
-    },
-    {
       id: 'rbtv',
       title: 'RBTV+ Deportes',
       subtitle: pickLang(lang, {
@@ -203,35 +119,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
   ];
 
   const deviceAndSystemActions = [
-    {
-      id: 'cinestudio-pro-launch',
-      title: 'CineStudio Pro NLE · Nuevo Montaje',
-      subtitle: pickLang(lang, {
-        es: 'Timeline multipista, voz neural, karaoke .ass y descarga HD',
-        ca: 'Timeline multipista, veu neural, karaoke .ass i descàrrega HD',
-        en: 'Multi-track timeline, neural TTS, karaoke captions & HD MP4',
-      }),
-      icon: <Sparkles className="w-5 h-5 text-[#C4B5FD]" />,
-      onClick: () => {
-        useCineStudioStore.getState().setSeedMovie(null);
-        onSelectWorld('cinestudio');
-      },
-    },
-    {
-      id: 'movie-recap-studio',
-      title: pickLang(lang, {
-        es: 'Resumen de Película (10 min)',
-        ca: 'Resum de Pel·lícula (10 min)',
-        en: '10-Min Movie Recap Studio',
-      }),
-      subtitle: pickLang(lang, {
-        es: 'Elige cualquier peli y créala por partes para Drive o TV',
-        ca: 'Tria qualsevol pel·lícula i crea-la per parts per a Drive o TV',
-        en: 'Pick any movie & split into parts for Drive or TV',
-      }),
-      icon: <Clapperboard className="w-5 h-5 text-[#C4B5FD]" />,
-      onClick: () => useDriveStore.getState().openMovieRecapModal(null),
-    },
     {
       id: 'smarttv',
       title: pickLang(lang, {
@@ -284,21 +171,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
       onClick: onOpenInstallModal,
     },
     {
-      id: 'voice',
-      title: pickLang(lang, {
-        es: 'Control por Voz',
-        ca: 'Control per Veu',
-        en: 'Voice Control',
-      }),
-      subtitle: pickLang(lang, {
-        es: 'Pide canales, partidos o películas con tu voz',
-        ca: 'Demana canals, partits o pel·lícules amb la veu',
-        en: 'Ask for channels, matches or movies by voice',
-      }),
-      icon: <Mic className="w-5 h-5 text-amber-300" />,
-      onClick: onOpenVoiceAssistant,
-    },
-    {
       id: 'settings',
       title: pickLang(lang, {
         es: 'Ajustes de Reproducción',
@@ -339,9 +211,9 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
         <div className="flex items-center justify-between gap-2 px-0.5">
           <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
             {pickLang(lang, {
-              es: 'Salas, Música y Ocio',
-              ca: 'Sales, Música i Oci',
-              en: 'Rooms, Music & Play',
+              es: 'Salas compartidas',
+              ca: 'Sales compartides',
+              en: 'Watch together',
             })}
           </h2>
           <span className="text-xs text-zinc-400">

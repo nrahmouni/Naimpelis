@@ -4,8 +4,6 @@ import { Cast, Clapperboard, Globe, MessageCircle, MoreHorizontal, Play, Radio, 
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useFocusTrap } from '../../utils/useFocusTrap';
 import { useAppStore } from '../../store/useAppStore';
-import { useDriveStore } from '../../store/useDriveStore';
-import { useCineStudioStore } from '../../store/useCineStudioStore';
 import { ImageEnhancerQuickControl } from './ImageEnhancerQuickControl';
 import { LiveSignalSwitcher } from './LiveSignalSwitcher';
 import { VodSignalSwitcher } from './VodSignalSwitcher';
@@ -79,7 +77,6 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   onToggleBatterySaverTvMode,
   onDirectCastToTv,
   onOpenProMenu,
-  onOpenInstantClip,
   visualStatusByUrl,
   hasMatchContext = false,
 }) => {
@@ -123,35 +120,6 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
 
   const activeEmbedUrl =
     videoState.tracks[videoState.activeTrackIndex]?.sourceUrl || videoState.url;
-
-  const canSummarizeMovie =
-    !videoState.isLive &&
-    !videoState.seriesMeta &&
-    !hasMatchContext &&
-    videoState.mode !== 'youtube' &&
-    Boolean(videoState.title);
-
-  const handleOpenMovieRecap = () => {
-    triggerHaptic('medium');
-    const activeTrack = videoState.tracks?.[videoState.activeTrackIndex];
-    const directPlay =
-      videoState.mode === 'hls' || videoState.mode === 'direct'
-        ? videoState.url || videoState.rawSourceUrl || activeTrack?.sourceUrl
-        : activeTrack?.sourceUrl;
-    useDriveStore.getState().openMovieRecapModal({
-      id: videoState.tmdbId ? `tmdb-${videoState.tmdbId}` : `playing-${Date.now()}`,
-      tmdbId: videoState.tmdbId,
-      mediaType: 'movie',
-      title: videoState.title || 'Película',
-      year: 'HD',
-      rating: '',
-      overview: videoState.subtitle || '',
-      poster: videoState.poster || '',
-      backdrop: videoState.backdrop || '',
-      languages: activeTrackLangCode ? [activeTrackLangCode] : ['ES'],
-      directPlaybackUrl: directPlay,
-    });
-  };
 
   return (
     <div className="rtv-player-control-dock bg-[#07070A] border-t border-white/[0.06] px-2.5 sm:px-5 py-2">
@@ -288,39 +256,6 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                       </span>
                     </button>
 
-                    {canSummarizeMovie && (
-                      <button
-                        type="button"
-                        
-                        onClick={() => {
-                          triggerHaptic('medium');
-                          setMoreOpen(false);
-                          const activeTrack = videoState.tracks?.[videoState.activeTrackIndex];
-                          const directPlay =
-                            videoState.mode === 'hls' || videoState.mode === 'direct'
-                              ? videoState.url || videoState.rawSourceUrl || activeTrack?.sourceUrl
-                              : activeTrack?.sourceUrl;
-                          useCineStudioStore.getState().setSeedMovie({
-                            id: videoState.tmdbId ? `tmdb-${videoState.tmdbId}` : `playing-${Date.now()}`,
-                            tmdbId: videoState.tmdbId,
-                            mediaType: 'movie',
-                            title: videoState.title || 'Película',
-                            year: 'HD',
-                            rating: '',
-                            overview: videoState.subtitle || '',
-                            poster: videoState.poster || '',
-                            backdrop: videoState.backdrop || '',
-                            languages: activeTrackLangCode ? [activeTrackLangCode] : ['ES'],
-                            directPlaybackUrl: directPlay,
-                          });
-                          useAppStore.getState().setActiveWorld('cinestudio');
-                        }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-[#9146FF]/15 text-left text-sm font-medium text-zinc-100 flex items-center gap-2.5 cursor-pointer transition-colors"
-                      >
-                        <Sparkles className="w-4 h-4 text-zinc-300 shrink-0" />
-                        <span>CineStudio Pro NLE</span>
-                      </button>
-                    )}
 
                     {hasConnectedSmartTv && (
                       <button
@@ -362,21 +297,6 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                       </button>
                     )}
 
-                    {videoState.mode === 'embed' && onOpenInCloudBrowser && (
-                      <button
-                        type="button"
-                        
-                        onClick={() => {
-                          triggerHaptic('medium');
-                          setMoreOpen(false);
-                          onOpenInCloudBrowser(activeEmbedUrl);
-                        }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-emerald-300 flex items-center gap-2.5 cursor-pointer transition-colors"
-                      >
-                        <Globe className="w-4 h-4 shrink-0" />
-                        <span>{pickLang(lang,{es:'Abrir navegador remoto',ca:'Obrir navegador remot',en:'Open remote browser'})}</span>
-                      </button>
-                    )}
 
                     {sessionMode === 'solo' && onUpgradeSoloToParty && (
                       <button
@@ -400,47 +320,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                       </button>
                     )}
 
-                    {canSummarizeMovie && (
-                      <button
-                        type="button"
-                        
-                        onClick={() => {
-                          setMoreOpen(false);
-                          handleOpenMovieRecap();
-                        }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-[#E9D5FF] flex items-center gap-2.5 cursor-pointer transition-colors"
-                      >
-                        <Clapperboard className="w-4 h-4 text-zinc-300 shrink-0" />
-                        <span>
-                          {pickLang(lang, {
-                            es: 'Resumir película (10 min · Drive)',
-                            ca: 'Resumir pel·lícula (10 min · Drive)',
-                            en: 'Movie recap (10 min · Drive)',
-                          })}
-                        </span>
-                      </button>
-                    )}
 
-                    {hasMatchContext && (
-                      <button
-                        type="button"
-                        
-                        onClick={() => {
-                          setMoreOpen(false);
-                          useAppStore.getState().setActiveWorld('drive');
-                        }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-emerald-300 flex items-center gap-2.5 cursor-pointer transition-colors"
-                      >
-                        <Trophy className="w-4 h-4 shrink-0" />
-                        <span>
-                          {pickLang(lang, {
-                            es: 'Mi Drive · Goles y Resúmenes',
-                            ca: 'El meu Drive · Gols i Resums',
-                            en: 'My Drive · Goals & Recaps',
-                          })}
-                        </span>
-                      </button>
-                    )}
 
                     {onShareCurrentMedia && (
                       <button

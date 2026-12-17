@@ -22,12 +22,12 @@ import type {
   RoomRole,
   SavedFriend,
 } from '../../types';
-import type { GameVoiceChatState } from '../../hooks/useGameVoiceChat';
+import type { RoomVoiceChatState } from '../../hooks/useRoomVoiceChat';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { deriveFriendCode } from '../../utils/storage';
 import { triggerHaptic } from '../../utils/haptics';
 import { IconButton, PrimaryButton, SecondaryButton } from '../ui/DesignSystem';
-import { GameVoiceBar } from '../games/GameVoiceBar';
+import { RoomVoiceBar } from './RoomVoiceBar';
 import { getParticipantInitials } from './PartyChatTab';
 
 interface PartyRoomTabProps {
@@ -52,7 +52,7 @@ interface PartyRoomTabProps {
   copiedLink: boolean;
   leaveButtonSlot: React.ReactNode;
   inviteSentFeedback?: string | null;
-  voiceChat?: GameVoiceChatState;
+  voiceChat?: RoomVoiceChatState;
   onCopyRoomCode: () => void;
   onShareInvite: () => void;
   onOpenQrInvite: () => void;
@@ -111,7 +111,7 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
 
   return (
     <div className="flex-1 overflow-y-auto p-3.5 space-y-4 custom-scrollbar">
-      {voiceChat && <GameVoiceBar lang={lang} voice={voiceChat} />}
+      {voiceChat && <RoomVoiceBar lang={lang} voice={voiceChat} />}
 
       {/* Primary Action Card: Room Info + Share Link & TV Remote */}
       <div className="p-4 rounded-xl bg-[var(--bg-surface)] nc-specular-surface border border-white/[0.08] space-y-3.5">

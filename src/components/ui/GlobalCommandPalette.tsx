@@ -57,8 +57,6 @@ const FILTER_TABS: ReadonlyArray<{ id: CommandItemKind | 'all'; label: string }>
   { id: 'channel', label: 'TV Directo' },
   { id: 'match', label: 'Fútbol' },
   { id: 'movie', label: 'Cine' },
-  { id: 'game', label: 'Juegos' },
-  { id: 'cinestudio', label: 'CineStudio' },
 ];
 
 function KindIcon({ kind }: { kind: CommandItemKind }) {
@@ -86,7 +84,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
   items,
   onClose,
   onSelect,
-  placeholder = 'Marca un dial (ej. 54) o busca canales, fútbol, cine, juegos o CineStudio...',
+  placeholder = 'Marca un dial (ej. 54) o busca canales, fútbol o cine...',
 }) => {
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<CommandItemKind | 'all'>('all');

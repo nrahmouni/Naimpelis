@@ -16,7 +16,6 @@ import { PlayerStageContainer } from './components/PlayerStageContainer';
 import { useAppController } from './hooks/useAppController';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { LocalAuthModal } from './components/LocalAuthModal';
-import { useMusicStore } from './store/useMusicStore';
 import { useAppStore } from './store/useAppStore';
 import {
   ClipboxBottomNav,
@@ -31,23 +30,11 @@ import { AppFooter } from './components/ui/AppFooter';
 import { ensureXtreamCatalogSyncStarted } from './hooks/useXtreamProvidersCatalog';
 import { runViewTransition } from './utils/viewTransition';
 
-// Temporarily disabled until the next Riffi development milestone.
-const RIFFI_ENABLED = false;
-const RiffiCompanion = lazyWithRetry(() => import('./components/riffi/RiffiCompanion').then(m=>({default:m.RiffiCompanion})));
-const RiffiPlayground = lazyWithRetry(() => import('./components/riffi/RiffiPlayground').then(m=>({default:m.RiffiPlayground})));
 const PartySidebar = lazyWithRetry(() =>
   import('./components/PartySidebar').then((m) => ({ default: m.PartySidebar }))
 );
-const GlobalMusicLayer = lazyWithRetry(() =>
-  import('./components/music/GlobalMusicLayer').then((m) => ({ default: m.GlobalMusicLayer }))
-);
 const CookieConsentBanner = lazyWithRetry(() =>
   import('./components/ui/CookieConsentBanner').then((m) => ({ default: m.CookieConsentBanner }))
-);
-const BetaFeatureIntroModal = lazyWithRetry(() =>
-  import('./components/ui/BetaFeatureIntroModal').then((m) => ({
-    default: m.BetaFeatureIntroModal,
-  }))
 );
 
 export function App() {
@@ -89,14 +76,8 @@ export function App() {
   } = c;
 
   const [clipboxDrawerOpen, setClipboxDrawerOpen] = useState(false);
-  const [riffiOpen,setRiffiOpen] = useState(false);
   const isPlayerFullscreenStage = useAppStore((s) => s.isPlayerFullscreenStage);
   const mobileSearchActive = useAppStore((s) => s.mobileSearchActive);
-  const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
-  const canPlayRiffi = RIFFI_ENABLED && !isTvMode && !isPlayerActive && !isPlayerFullscreenStage && !roomState.isInActiveGame && !isAutoImmersiveLandscape;
-  useEffect(()=>{if(!canPlayRiffi)setRiffiOpen(false);},[canPlayRiffi]);
-  const openRiffi = useCallback(()=>setRiffiOpen(true),[]);
-  const closeRiffi = useCallback(()=>setRiffiOpen(false),[]);
 
   useEffect(() => {
     // Load CJK webfont only when Chinese UI language is active (saves initial mobile bandwidth)
@@ -196,12 +177,6 @@ export function App() {
         } else if (tab === 'trailers') {
           setShowWatchlistOnly(false);
           enterWorld('trailers');
-        } else if (tab === 'music') {
-          setShowWatchlistOnly(false);
-          enterWorld('music');
-        } else if (tab === 'juegos') {
-          setShowWatchlistOnly(false);
-          enterWorld('juegos');
         } else if (tab === 'servidores') {
           setShowWatchlistOnly(false);
           useAppStore.getState().setActiveServerId('all');
@@ -227,36 +202,7 @@ export function App() {
     playback.setExtractionError(null);
   }, [playback.setExtractionError]);
 
-  const handleAcceptGameInvite = useCallback(
-    (invite: NonNullable<typeof roomState.incomingGameInvite>) => {
-      socketService.respondToGameInvite(invite.gameType, 'accepted', invite.id);
-      roomState.setIncomingGameInvite(null);
-      setCinemaModePersist(false);
-      roomState.setFloatingChatOpen(false);
-      if (roomState.videoStateRef.current.mode !== 'idle') setIsPlayerMinimized(true);
-      enterWorld('juegos');
-      roomState.setForcedOpenGame({ gameType: invite.gameType, seq: Date.now() });
-      roomState.setIsInActiveGame(true);
-    },
-    [
-      roomState.setIncomingGameInvite,
-      setCinemaModePersist,
-      roomState.setFloatingChatOpen,
-      roomState.videoStateRef,
-      setIsPlayerMinimized,
-      enterWorld,
-      roomState.setForcedOpenGame,
-      roomState.setIsInActiveGame,
-    ]
-  );
 
-  const handleDismissGameInvite = useCallback(() => {
-    const current = roomState.incomingGameInvite;
-    if (current) {
-      socketService.respondToGameInvite(current.gameType, 'declined', current.id);
-    }
-    roomState.setIncomingGameInvite(null);
-  }, [roomState.incomingGameInvite, roomState.setIncomingGameInvite]);
 
   const handleDismissIncomingInvite = useCallback(() => {
     setIncomingInvite(null);
@@ -313,12 +259,6 @@ export function App() {
     [setShowWatchlistOnly, enterWorld]
   );
 
-  const handleOpenMusicWorldFromBar = useCallback(() => {
-    if (!inRoom && !hasEnteredApp) {
-      lifecycle.handleEnterSolo(profile);
-    }
-    enterWorld('music');
-  }, [inRoom, hasEnteredApp, lifecycle, profile, enterWorld]);
 
   const renderEarlyRoute = () => <AppEarlyRouteBridge controller={c} />;
 
@@ -436,7 +376,7 @@ export function App() {
             : undefined
         }
         data-cinema-immersive={showCinemaOverlay ? 'true' : undefined}
-        data-reels-immersive={activeWorld === 'trailers' && !isPlayerActive && !hasActiveMusicBar ? 'true' : undefined}
+        data-reels-immersive={activeWorld === 'trailers' && !isPlayerActive ? 'true' : undefined}
         data-desktop-rail={isDesktopLayout && !isFramedMobileOnPc && !isTvMode && !isPlayerFullscreenStage && !isAutoImmersiveLandscape && !roomState.isInActiveGame ? 'true' : undefined}
         className={`rtv-app-shell h-[100dvh] w-full max-w-[100vw] bg-[var(--bg-obsidian)] text-[var(--text-primary)] ${
           isPlayerFullscreenStage ? 'overflow-visible' : 'overflow-hidden'
@@ -483,7 +423,6 @@ export function App() {
                 onOpenSearch={handleOpenSearch}
                 onOpenProfile={handleOpenProfile}
                 hiddenOnMobile={mobileSearchActive}
-                onOpenRiffi={canPlayRiffi?openRiffi:undefined}
               />
             </SectionErrorBoundary>
           )}
@@ -511,7 +450,7 @@ export function App() {
               className={
                 isPlayerFullscreenStage
                   ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-visible'
-                  : activeWorld === 'trailers' && !isPlayerActive && !hasActiveMusicBar
+                  : activeWorld === 'trailers' && !isPlayerActive
                   ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden rtv-reels-scroll-root'
                   : lockMainWorkspaceScroll
                   ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden'
@@ -648,7 +587,6 @@ export function App() {
                   if (sec === 'tdt') enterWorld('tv');
                   else if (sec === 'sports') enterWorld('futbol');
                   else if (sec === 'youtube') enterWorld('youtube');
-                  else if (sec === 'games') enterWorld('juegos');
                   else enterWorld('cine');
                 }}
                 onSyncAction={playback.handleSyncPlayerAction}
@@ -689,10 +627,8 @@ export function App() {
               {hideBrowseBelowPlayer ? null : (
                 <div
                   className={
-                    activeWorld === 'trailers' && !isPlayerActive && !hasActiveMusicBar
+                    activeWorld === 'trailers' && !isPlayerActive
                       ? 'rtv-trailer-workspace rtv-reels-workspace'
-                      : hasActiveMusicBar && activeWorld !== 'music'
-                      ? 'pb-32 md:pb-24'
                       : !isMobileChatWithKeyboard &&
                         !isAutoImmersiveLandscape &&
                         !isPlayerFullscreenStage &&
@@ -716,8 +652,6 @@ export function App() {
           <AppWorkspaceModalsBridge
             controller={c}
             renderPartySidebar={renderPartySidebar}
-            onAcceptGameInvite={handleAcceptGameInvite}
-            onDismissGameInvite={handleDismissGameInvite}
             onDismissIncomingInvite={handleDismissIncomingInvite}
             onDismissFriendNotice={handleDismissFriendNotice}
           />
@@ -747,27 +681,9 @@ export function App() {
                 activeTab={activeClipboxTab}
                 onSelectTab={handleSelectClipboxTab}
                 onOpenSettings={handleOpenSettings}
-                onOpenRiffi={canPlayRiffi?openRiffi:undefined}
               />
             )}
 
-          {canPlayRiffi && !riffiOpen && !mobileSearchActive && !clipboxDrawerOpen && (
-            <SectionErrorBoundary sectionName="Riffi" lang={lang} fallback={null}>
-              <React.Suspense fallback={null}>
-                <RiffiCompanion lang={lang} movies={quickPool.movies} matches={liveScores} world={activeWorld}
-                  onGame={openRiffi} onSports={()=>enterWorld('futbol')}
-                  signedIn={Boolean(authUser)} onSignOut={socialActions.handleGoogleSignOut} keyboardOpen={isMobileKeyboardOpen}
-                  onMovie={movie=>{void playback.handlePlayMovie(movie);}}/>
-              </React.Suspense>
-            </SectionErrorBoundary>
-          )}
-          {riffiOpen && canPlayRiffi && (
-            <SectionErrorBoundary sectionName="Riffi" lang={lang}>
-              <React.Suspense fallback={<div className="fixed inset-0 z-[180] bg-black/80 flex flex-col items-center justify-center gap-4 text-white"><span role="status">Riffi…</span><button type="button" className="px-5 py-3 rounded-xl bg-white/10" onClick={closeRiffi}>{pickLang(lang,{es:'Cerrar',ca:'Tancar',en:'Close'})}</button></div>}>
-                <RiffiPlayground lang={lang} onClose={closeRiffi}/>
-              </React.Suspense>
-            </SectionErrorBoundary>
-          )}
           <AppStatusToasts
             lang={lang}
             deepLinkResolving={deepLinkResolving}
@@ -776,20 +692,9 @@ export function App() {
           />
           <React.Suspense fallback={null}>
             {!isTvMode && !isPlayerFullscreenStage && <CookieConsentBanner lang={lang} />}
-            <BetaFeatureIntroModal lang={lang} />
           </React.Suspense>
         </div>
       </div>
-      )}
-      {!isTvMode && (activeWorld === 'music' || hasActiveMusicBar) && (
-        <React.Suspense fallback={null}>
-          <GlobalMusicLayer
-            isFullscreenVideoActive={
-              !isEarlyRoute && isPlayerActive && !isDockedMini && !isPlayerClosedLocally
-            }
-            onOpenMusicWorld={handleOpenMusicWorldFromBar}
-          />
-        </React.Suspense>
       )}
       <LocalAuthModal />
     </MotionConfig>

@@ -23,16 +23,14 @@ import {
   shouldBypassWebGlEnhancer,
 } from '../../utils/videoImageEnhancer';
 import type { NativeCinemaPlayerProps, StreamRefreshPhase } from './playerTypes';
-import { CloudBrowserOverlay } from './CloudBrowserOverlay';
 import { EmbedStagePanel } from './EmbedStagePanel';
-import { EnhancerSplitOverlay } from './EnhancerSplitOverlay';
 import { IdleStandbyStage } from './IdleStandbyStage';
 import { ImageEnhancerQuickControl } from './ImageEnhancerQuickControl';
 import { MiniPlayerHud } from './MiniPlayerHud';
 import { WebGlVideoEnhancerCanvas } from './WebGlVideoEnhancerCanvas';
 import { PlayerStageOverlays } from './PlayerStageOverlays';
 import { PlayerTopHudBar } from './PlayerTopHudBar';
-import { PlayerTransportBar, type GoalTimelinePin } from './PlayerTransportBar';
+import { PlayerTransportBar } from './PlayerTransportBar';
 import { PlayerYoutubeStage } from './PlayerYoutubeAndVoiceAlert';
 import {
   PlayerProSettingsModal,
@@ -176,8 +174,6 @@ export interface PlayerViewportContentProps {
   liveDvrEnabled?: boolean;
   dvrRange?: { start: number; end: number } | null;
   onJumpToLive?: () => void;
-  onOpenInstantClip?: () => void;
-  goalTimelinePins?: GoalTimelinePin[];
   proSettingsProps?: PlayerProSettingsModalProps;
   hasMatchContext?: boolean;
   videoCallbacks: {
@@ -230,10 +226,6 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
     subtitle: p.videoState.subtitle,
   });
   const enhancerConfig = useAppStore((s) => s.imageEnhancerByCategory[enhancerCategory]);
-  const enhancerSplitView = useAppStore((s) => s.enhancerSplitView);
-  const enhancerSplitPercent = useAppStore((s) => s.enhancerSplitPercent);
-  const setEnhancerSplitView = useAppStore((s) => s.setEnhancerSplitView);
-  const setEnhancerSplitPercent = useAppStore((s) => s.setEnhancerSplitPercent);
   const setEnhancerActiveEngine = useAppStore((s) => s.setEnhancerActiveEngine);
 
   const activeQualityHeight = useMemo(() => {
@@ -457,7 +449,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
             onPause={p.videoCallbacks.onPause}
             onVolumeChange={p.videoCallbacks.onVolumeChange}
             style={
-              useCssFallbackFilter && !enhancerSplitView
+              useCssFallbackFilter
                 ? { filter: enhancerParams.svgFilterCss }
                 : undefined
             }
@@ -475,8 +467,8 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
               videoRef={p.videoRef}
               params={enhancerParams}
               aspectMode={p.tvAspectMode}
-              splitView={enhancerSplitView}
-              splitPercent={enhancerSplitPercent}
+              splitView={false}
+              splitPercent={50}
               pausedByThermal={p.batterySaverTvMode || p.isMinimized}
               onEngineReady={() => setWebglActiveReady(true)}
               onEngineFallback={() => {
@@ -491,36 +483,6 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
             streamKey={p.videoState.url || p.videoState.rawSourceUrl || ''}
             aspectMode={p.tvAspectMode}
           />
-
-          {!canMountWebGl &&
-            enhancerParams.enabled &&
-            enhancerSplitView &&
-            isNativePlayable &&
-            !p.isMinimized && (
-              <div
-                aria-hidden="true"
-                style={{
-                  left: `${enhancerSplitPercent}%`,
-                  backdropFilter: enhancerParams.cssOnlyFilter,
-                  WebkitBackdropFilter: enhancerParams.cssOnlyFilter,
-                }}
-                className="absolute inset-y-0 right-0 pointer-events-none z-[15]"
-              />
-            )}
-
-          {enhancerParams.enabled &&
-            enhancerSplitView &&
-            isNativePlayable &&
-            !p.isMinimized &&
-            !isMultiGrid && (
-              <EnhancerSplitOverlay
-                lang={p.lang}
-                splitPercent={enhancerSplitPercent}
-                shouldRotate90={p.shouldRotate90}
-                onChangePercent={setEnhancerSplitPercent}
-                onClose={() => setEnhancerSplitView(false)}
-              />
-            )}
 
           {isMultiGrid && (
             <div
@@ -743,29 +705,10 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
             onSelectExternalServer={p.handleSelectExternalServer}
             onMarkInlineServerWorking={p.handleMarkInlineServerWorking}
             onRetryInlineEmbed={p.handleRetryInlineEmbed}
-            onOpenInCloudBrowser={p.onOpenInCloudBrowser}
           />
         </div>
       )}
 
-      {p.videoState.mode === 'cloud' && (
-        <CloudBrowserOverlay
-          lang={p.lang}
-          videoState={p.videoState}
-          cloudFrame={p.cloudFrame}
-          cloudState={p.cloudState}
-          cloudUrlInput={p.cloudUrlInput}
-          setCloudUrlInput={p.setCloudUrlInput}
-          isTvMode={p.isTvMode}
-          isCinemaMode={p.isCinemaMode}
-          onToggleCinemaMode={p.onToggleCinemaMode}
-          onClosePlayer={p.onClosePlayer}
-          onPromoteCloudStreamToNative={p.onPromoteCloudStreamToNative}
-          onCloudWheel={p.videoCallbacks.handleCloudWheel}
-          onCloudNavigate={p.videoCallbacks.handleCloudNavigate}
-          onCloudCanvasClick={p.videoCallbacks.handleCloudCanvasClick}
-        />
-      )}
 
       {!p.isMinimized && !p.streamError && (p.videoState.mode === 'hls' || p.videoState.mode === 'direct') && (
         <PlayerTransportBar
@@ -810,8 +753,6 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
           liveDvrEnabled={p.liveDvrEnabled}
           dvrRange={p.dvrRange}
           onJumpToLive={p.onJumpToLive}
-          onOpenInstantClip={p.onOpenInstantClip}
-          goalTimelinePins={p.goalTimelinePins}
         />
       )}
 
