@@ -53,9 +53,6 @@ const SpainVpnGatewayModal = lazyWithRetry(() =>
 const SharedGoalModal = lazyWithRetry(() =>
   import('./player/SharedGoalModal').then((m) => ({ default: m.SharedGoalModal }))
 );
-const MovieRecapStudioModal = lazyWithRetry(() =>
-  import('./drive/MovieRecapStudioModal').then((m) => ({ default: m.MovieRecapStudioModal }))
-);
 
 export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => {
   const [installSheetOpen, setInstallSheetOpen] = React.useState(false);
@@ -69,7 +66,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
   const requestedSharedGoalId = useAppStore((s) => s.requestedSharedGoalId);
   const setRequestedSharedGoalId = useAppStore((s) => s.setRequestedSharedGoalId);
   const showMusicImportModal = useMusicStore((s) => s.showImportModal);
-  const movieRecapModalOpen = useDriveStore((s) => s.movieRecapModalOpen);
 
   const playTdtChannelById = React.useCallback(
     async (channelId: 'tdt-antena3' | 'tdt-lasexta') => {
@@ -612,13 +608,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           />
         )}
 
-        {movieRecapModalOpen && (
-          <MovieRecapStudioModal
-            roomId={roomId}
-            hasConnectedSmartTv={hasConnectedSmartTv}
-            onPlayVideo={p.onPlayCustomUrl}
-          />
-        )}
       </React.Suspense>
 
       <DriveConfirmModal />

@@ -64,8 +64,6 @@ import { registerEleccionesRoutes } from './server/routes/eleccionesRoutes.ts';
 import { registerCastRoutes } from './server/routes/castRoutes.ts';
 import { registerPushRoutes } from './server/routes/pushRoutes.ts';
 import { registerClipsRoutes } from './server/routes/clipsRoutes.ts';
-import { registerCineStudioRoutes } from './server/routes/cineStudioRoutes.ts';
-import { registerMarketingRoutes } from './server/routes/marketingRoutes.ts';
 import { registerDriveStreamRoutes } from './server/routes/driveStreamRoutes.ts';
 import { SPANISH_TDT_CHANNELS } from './server/data/tdtChannels.ts';
 import { CATALA_LIVE_CHANNELS } from './server/data/catalaRegistry.ts';
@@ -441,8 +439,6 @@ registerVpnGatewayRoutes(app);
 registerEleccionesRoutes(app);
 registerPushRoutes(app);
 registerClipsRoutes(app);
-registerCineStudioRoutes(app);
-registerMarketingRoutes(app);
 registerDriveStreamRoutes(app);
 registerVoiceAssistantRoutes(app, {
   getChannels: getLiveVoiceChannels,

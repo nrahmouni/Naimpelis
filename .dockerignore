@@ -13,9 +13,8 @@ android
 tests
 audit
 docs
-# Keep maintenance scripts out except the runtime Ollama diagnostic.
+# Keep maintenance scripts out of the image.
 scripts/*
-!scripts/benchmark-ollama.mjs
 .github
 .aistudio
 .vitest

@@ -176,8 +176,6 @@ export function useWorldNavigation({
       void import('../components/mas/MasHubWorldView').catch(noop);
     } else if (world === 'drive') {
       void import('../components/drive/DriveLibraryWorldView').catch(noop);
-    } else if (world === 'cinestudio') {
-      void import('../components/cinestudio/CineStudioProWorldView').catch(noop);
     } else if (world === 'elecciones29n') {
       void import('../components/elecciones/Elecciones29NWorldView').catch(noop);
     } else if (world === 'especial') {

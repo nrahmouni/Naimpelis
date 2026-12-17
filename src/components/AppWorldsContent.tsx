@@ -66,11 +66,6 @@ const DriveLibraryWorldView = lazyWithRetry(() =>
     default: m.DriveLibraryWorldView,
   }))
 );
-const CineStudioProWorldView = lazyWithRetry(() =>
-  import('./cinestudio/CineStudioProWorldView').then((m) => ({
-    default: m.CineStudioProWorldView,
-  }))
-);
 const SpecialMatchRoomWorldView = lazyWithRetry(() =>
   import('./sports/SpecialMatchRoomWorldView').then((m) => ({
     default: m.SpecialMatchRoomWorldView,
@@ -1027,32 +1022,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         <DriveLibraryWorldView
           lang={lang}
           externalSearchQuery={worldSearchQuery}
-          roomId={roomId}
-          hasConnectedSmartTv={hasConnectedSmartTv}
-          onPlayVideo={(url, meta) => playback.handlePlayCustomUrl(url, meta)}
-        />
-      </WorldShell>
-    );
-  }
-
-  if (activeWorld === 'cinestudio') {
-    return (
-      <WorldShell
-        world="cinestudio"
-        title="CineStudio Pro NLE"
-        lang={lang}
-        sessionMode={sessionMode}
-        onUpgradeSoloToParty={() =>
-          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-        }
-        onShareWorld={handleShareActiveWorld}
-        onBack={goBackWorld}
-        onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
-        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
-      >
-        <CineStudioProWorldView
-          lang={lang}
           roomId={roomId}
           hasConnectedSmartTv={hasConnectedSmartTv}
           onPlayVideo={(url, meta) => playback.handlePlayCustomUrl(url, meta)}
