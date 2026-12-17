@@ -500,7 +500,14 @@ export interface PlaybackDiagnosticsReport {
   traces: ClientPlaybackTraceRecord[];
 }
 
-export function queryPlaybackDiagnostics(query: PlaybackDiagnosticsQuery = {}): PlaybackDiagnosticsReport {
+export function getPlaybackDiagnosticsDir(): string {
+  return getDiagnosticsDir();
+}
+
+export function buildPlaybackDiagnosticsReportFromTraces(
+  sourceTraces: ClientPlaybackTraceRecord[],
+  query: PlaybackDiagnosticsQuery = {}
+): PlaybackDiagnosticsReport {
   ensureHydratedFromDisk();
   const windowHours = Math.max(1, Math.min(168, Number(query.hours) || 24));
   const limit = Math.max(1, Math.min(200, Number(query.limit) || 40));
@@ -508,7 +515,16 @@ export function queryPlaybackDiagnostics(query: PlaybackDiagnosticsQuery = {}): 
   const channelQuery = (query.channelFilter || '').trim().toLowerCase();
   const minTtff = typeof query.minTtffMs === 'number' && Number.isFinite(query.minTtffMs) ? query.minTtffMs : 0;
 
-  let filtered = Array.from(traceRing.values()).filter((t) => t.receivedAtMs >= cutoffMs);
+  // Deduplicate by traceId keeping the latest receivedAtMs
+  const dedup = new Map<string, ClientPlaybackTraceRecord>();
+  for (const t of sourceTraces) {
+    const prev = dedup.get(t.traceId);
+    if (!prev || t.receivedAtMs >= prev.receivedAtMs) {
+      dedup.set(t.traceId, t);
+    }
+  }
+
+  let filtered = Array.from(dedup.values()).filter((t) => t.receivedAtMs >= cutoffMs);
   if (query.contentType) {
     filtered = filtered.filter((t) => t.contentType === query.contentType);
   }
@@ -692,6 +708,11 @@ export function queryPlaybackDiagnostics(query: PlaybackDiagnosticsQuery = {}): 
     },
     traces: filtered.slice(0, limit),
   };
+}
+
+export function queryPlaybackDiagnostics(query: PlaybackDiagnosticsQuery = {}): PlaybackDiagnosticsReport {
+  ensureHydratedFromDisk();
+  return buildPlaybackDiagnosticsReportFromTraces(Array.from(traceRing.values()), query);
 }
 
 export function formatPlaybackDiagnosticsMarkdown(report: PlaybackDiagnosticsReport): string {

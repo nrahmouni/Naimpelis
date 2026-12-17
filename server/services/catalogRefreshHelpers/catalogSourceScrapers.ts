@@ -89,13 +89,10 @@ export async function refreshBingetrixAndTmdb(): Promise<SourceRefreshMetric> {
   try {
     const apiKey = ENV.tmdbApiKey;
     const endpoints: Array<{ url: string; mediaType: 'movie' | 'tv'; lang: 'en-US' | 'es-ES' }> = [
-      { url: `https://api.themoviedb.org/3/trending/movie/day?api_key=${apiKey}&language=en-US&page=1`, mediaType: 'movie', lang: 'en-US' },
-      { url: `https://api.themoviedb.org/3/movie/now_playing?api_key=${apiKey}&language=en-US&page=1`, mediaType: 'movie', lang: 'en-US' },
-      { url: `https://api.themoviedb.org/3/trending/tv/day?api_key=${apiKey}&language=en-US&page=1`, mediaType: 'tv', lang: 'en-US' },
       { url: `https://api.themoviedb.org/3/trending/movie/week?api_key=${apiKey}&language=es-ES&page=1`, mediaType: 'movie', lang: 'es-ES' },
       { url: `https://api.themoviedb.org/3/trending/tv/week?api_key=${apiKey}&language=es-ES&page=1`, mediaType: 'tv', lang: 'es-ES' },
-      { url: `https://api.themoviedb.org/3/movie/popular?api_key=${apiKey}&language=es-ES&page=1`, mediaType: 'movie', lang: 'es-ES' },
-      { url: `https://api.themoviedb.org/3/tv/popular?api_key=${apiKey}&language=es-ES&page=1`, mediaType: 'tv', lang: 'es-ES' },
+      { url: `https://api.themoviedb.org/3/trending/movie/day?api_key=${apiKey}&language=en-US&page=1`, mediaType: 'movie', lang: 'en-US' },
+      { url: `https://api.themoviedb.org/3/trending/tv/day?api_key=${apiKey}&language=en-US&page=1`, mediaType: 'tv', lang: 'en-US' },
     ];
 
     const fetchBingetrixHome = async (): Promise<string> => {
@@ -156,7 +153,7 @@ export async function refreshBingetrixAndTmdb(): Promise<SourceRefreshMetric> {
       const movieRe = /\/watch\/(?:movie\/)?(\d{3,9})(?:[^\d]|$)/g;
       const tvRe = /\/watch\/tv\/(\d{3,9})(?:[^\d]|$)/g;
       let m: RegExpExecArray | null;
-      while ((m = movieRe.exec(bingetrixHtml)) !== null && watchTargets.length < 18) {
+      while ((m = movieRe.exec(bingetrixHtml)) !== null && watchTargets.length < 6) {
         const id = Number(m[1]);
         const key = `movie:${id}`;
         if (id > 0 && !seenKeys.has(key) && !indexedCatalogCache.get(key)) {
@@ -164,7 +161,7 @@ export async function refreshBingetrixAndTmdb(): Promise<SourceRefreshMetric> {
           watchTargets.push({ id, mediaType: 'movie' });
         }
       }
-      while ((m = tvRe.exec(bingetrixHtml)) !== null && watchTargets.length < 28) {
+      while ((m = tvRe.exec(bingetrixHtml)) !== null && watchTargets.length < 10) {
         const id = Number(m[1]);
         const key = `tv:${id}`;
         if (id > 0 && !seenKeys.has(key) && !indexedCatalogCache.get(key)) {
@@ -251,7 +248,7 @@ export async function refreshMovidySource(): Promise<SourceRefreshMetric> {
           movidyUrl: card.movidyUrl,
           languages: ['Castellano', 'Latino', 'VOSE'],
           sources: ['movidy'],
-          popularity: 20,
+          popularity: 65,
           indexedAt: Date.now(),
         });
         count += 1;
@@ -332,7 +329,7 @@ async function refreshGnulaSource(force = false): Promise<SourceRefreshMetric> {
           gnulaUrl: item.gnulaUrl,
           languages: item.languages,
           sources: ['gnula'],
-          popularity: 21,
+          popularity: 64,
           indexedAt: Date.now(),
         });
         gCount += 1;
@@ -376,7 +373,7 @@ async function refreshSeriesKaoSource(): Promise<SourceRefreshMetric> {
       const linkRe =
         /<a[^>]+href="(https?:\/\/serieskao\.top\/(?:serie|pelicula|ver)\/[^"]+)"[^>]*>[\s\S]{0,400}?<img[^>]+src="([^"]+)"[^>]*alt="([^"]+)"/gi;
       let m: RegExpExecArray | null;
-      while ((m = linkRe.exec(sHtml)) !== null && sCount < 30) {
+      while ((m = linkRe.exec(sHtml)) !== null && sCount < 10) {
         const href = String(m[1] || '').trim();
         const poster = String(m[2] || '').trim();
         const title = String(m[3] || '').trim();
@@ -395,7 +392,7 @@ async function refreshSeriesKaoSource(): Promise<SourceRefreshMetric> {
           seriesKaoUrl: href,
           languages: ['Latino', 'Castellano', 'VOSE'],
           sources: ['serieskao'],
-          popularity: 16,
+          popularity: 10,
           indexedAt: Date.now(),
         });
         sCount += 1;
@@ -653,7 +650,7 @@ export async function refreshSeriesMetroSource(): Promise<SourceRefreshMetric> {
           seriesMetroUrl: card.href,
           languages: ['Castellano', 'Latino', 'VOSE'],
           sources: ['seriesmetro'],
-          popularity: 18,
+          popularity: 66,
           indexedAt: Date.now(),
         });
         count += 1;
@@ -713,7 +710,7 @@ export async function refreshVestMirrors(): Promise<SourceRefreshMetric> {
           : undefined,
         languages: ve.languages || ['Castellano', 'Latino', 'VOSE'],
         sources: ['vest'],
-        popularity: 22,
+        popularity: 12,
         indexedAt: Date.now(),
       });
       count += 1;

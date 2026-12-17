@@ -13,6 +13,12 @@ import {
   resetPlaybackDiagnosticsForTests,
   sanitizeDiagnosticHost,
 } from '../server/services/playbackDiagnosticLog.ts';
+import {
+  generateAndSavePlaybackDiagnosticReport,
+  getLatestSavedPlaybackReport,
+  getSavedPlaybackReportById,
+  listSavedPlaybackReports,
+} from '../server/services/playbackDiagnosticReportsStore.ts';
 
 test('Phase 3: SeriesMetro parser extracts both featured hero <article> and full anchor catalog grid without stopping at 1', () => {
   const html = `
@@ -151,6 +157,30 @@ test('Phase 4: playbackDiagnosticLog persists JSONL traces + server spans, strip
     assert.ok(md.includes('La 1 HD'));
     assert.ok(md.includes('turbostream-direct'));
     assert.ok(md.includes('playing_first_time'));
+
+    // Verify automatic saved reports snapshot, listing, latest lookup, and disk persistence
+    const saved = await generateAndSavePlaybackDiagnosticReport({
+      triggerType: 'auto-hourly',
+      windowHours: 24,
+      limit: 20,
+      onlyIfTracesPresent: true,
+    });
+    assert.ok(saved && saved.id.startsWith('rep-'));
+    assert.equal(saved.totalTraces, 1);
+    assert.equal(saved.p50TtffMs, 640);
+
+    const list = await listSavedPlaybackReports(10);
+    assert.equal(list.length, 1);
+    assert.equal(list[0].id, saved.id);
+    assert.equal(list[0].triggerType, 'auto-hourly');
+
+    const latest = await getLatestSavedPlaybackReport();
+    assert.ok(latest && latest.id === saved.id && latest.markdown.includes('La 1 HD'));
+
+    const fetched = await getSavedPlaybackReportById(saved.id);
+    assert.ok(fetched && fetched.id === saved.id);
+    assert.equal(await getSavedPlaybackReportById('../etc/passwd'), null);
+    assert.ok(fs.existsSync(path.join(tmpDir, 'reports', 'latest-report.md')));
   } finally {
     resetPlaybackDiagnosticsForTests(null);
     fs.rmSync(tmpDir, { recursive: true, force: true });

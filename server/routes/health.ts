@@ -30,9 +30,16 @@ import { getTvBuildSignature } from '../utils/tvBuildSignature.ts';
 import {
   formatPlaybackDiagnosticsMarkdown,
   playbackTraceBodySchema,
-  queryPlaybackDiagnostics,
   recordClientPlaybackTrace,
 } from '../services/playbackDiagnosticLog.ts';
+import {
+  generateAndSavePlaybackDiagnosticReport,
+  getLatestSavedPlaybackReport,
+  getSavedPlaybackReportById,
+  listSavedPlaybackReports,
+  persistPlaybackTraceToPostgres,
+  queryPlaybackDiagnosticsWithDatabase,
+} from '../services/playbackDiagnosticReportsStore.ts';
 
 export const clientErrorReportSchema = z.object({
   message: z.string().trim().min(1).max(400),
@@ -712,11 +719,12 @@ export function registerOperationalRoutes(
       res.setHeader('Cache-Control', 'no-store');
       const body = req.body as z.infer<typeof playbackTraceBodySchema>;
       const saved = recordClientPlaybackTrace(body);
+      void persistPlaybackTraceToPostgres(saved);
       return res.json({ success: true, traceId: saved.traceId });
     }
   );
 
-  app.get('/api/metrics/playback-traces', (req, res) => {
+  app.get('/api/metrics/playback-traces', async (req, res) => {
     if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
       return res.status(401).json({ ok: false, error: 'Unauthorized metrics read' });
     }
@@ -728,7 +736,7 @@ export function registerOperationalRoutes(
       req.query.type === 'live' || req.query.type === 'vod' ? req.query.type : undefined;
     const minTtffMs = Number(req.query.minTtffMs) || 0;
     const onlyIssues = req.query.issues === '1' || req.query.issues === 'true';
-    const report = queryPlaybackDiagnostics({
+    const report = await queryPlaybackDiagnosticsWithDatabase({
       hours,
       limit,
       channelFilter,
@@ -743,7 +751,7 @@ export function registerOperationalRoutes(
     return res.json(report);
   });
 
-  app.get('/api/metrics/playback-traces/report', (req, res) => {
+  app.get('/api/metrics/playback-traces/report', async (req, res) => {
     if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
       return res.status(401).json({ ok: false, error: 'Unauthorized metrics read' });
     }
@@ -754,7 +762,7 @@ export function registerOperationalRoutes(
     const contentType =
       req.query.type === 'live' || req.query.type === 'vod' ? req.query.type : undefined;
     const onlyIssues = req.query.issues === '1' || req.query.issues === 'true';
-    const report = queryPlaybackDiagnostics({
+    const report = await queryPlaybackDiagnosticsWithDatabase({
       hours,
       limit,
       channelFilter,
@@ -763,5 +771,64 @@ export function registerOperationalRoutes(
     });
     res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
     return res.send(formatPlaybackDiagnosticsMarkdown(report));
+  });
+
+  app.get('/api/metrics/playback-traces/reports', async (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized metrics read' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 30));
+    const reports = await listSavedPlaybackReports(limit);
+    return res.json({ ok: true, count: reports.length, reports });
+  });
+
+  app.get('/api/metrics/playback-traces/reports/latest', async (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized metrics read' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const latest = await getLatestSavedPlaybackReport();
+    if (!latest) {
+      return res.status(404).json({ ok: false, error: 'No saved playback diagnostic reports yet' });
+    }
+    if (req.query.format === 'markdown' || req.query.format === 'md') {
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      return res.send(latest.markdown);
+    }
+    return res.json({ ok: true, ...latest });
+  });
+
+  app.get('/api/metrics/playback-traces/reports/:id', async (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized metrics read' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const reportId = String(req.params.id || '').trim();
+    const saved = await getSavedPlaybackReportById(reportId);
+    if (!saved) {
+      return res.status(404).json({ ok: false, error: 'Saved report not found' });
+    }
+    if (req.query.format === 'markdown' || req.query.format === 'md') {
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      return res.send(saved.markdown);
+    }
+    return res.json({ ok: true, ...saved });
+  });
+
+  app.post('/api/metrics/playback-traces/reports/snapshot', async (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized metrics write' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const hours = Math.max(1, Math.min(168, Number(req.body?.hours ?? req.query.hours) || 24));
+    const limit = Math.max(10, Math.min(100, Number(req.body?.limit ?? req.query.limit) || 40));
+    const saved = await generateAndSavePlaybackDiagnosticReport({
+      triggerType: 'manual',
+      windowHours: hours,
+      limit,
+      onlyIfTracesPresent: false,
+    });
+    return res.json({ ok: true, report: saved });
   });
 }

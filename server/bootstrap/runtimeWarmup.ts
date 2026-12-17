@@ -61,6 +61,10 @@ import {
   startMasterCatalogSyncScheduler,
   stopMasterCatalogSyncScheduler,
 } from '../services/masterCatalogSyncWorker.ts';
+import {
+  startPlaybackDiagnosticReportScheduler,
+  stopPlaybackDiagnosticReportScheduler,
+} from '../services/playbackDiagnosticReportsStore.ts';
 
 export interface WarmupSchedulerHandle {
   stop: () => void;
@@ -251,6 +255,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
             6 * 60 * 1000,
             20_000
           );
+          startPlaybackDiagnosticReportScheduler(60 * 60 * 1000, 15 * 60 * 1000);
         });
       } catch (err) {
         logger.error({ err }, 'background_scheduler_init_error');
@@ -275,6 +280,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
       }
       stopMasterCatalogSyncScheduler();
       stopSyntheticHealthMonitor();
+      stopPlaybackDiagnosticReportScheduler();
     },
   };
 }

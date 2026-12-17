@@ -8738,6 +8738,60 @@ var init_postgresClient = __esm({
       SELECT id, applied_at FROM riffan_schema_migrations
       ON CONFLICT (id) DO NOTHING;
     `
+      },
+      {
+        id: "014_playback_diagnostic_traces_and_reports",
+        sql: `
+      CREATE TABLE IF NOT EXISTS playback_diagnostic_traces (
+        trace_id TEXT PRIMARY KEY,
+        started_at_iso TEXT NOT NULL,
+        received_at_ms BIGINT NOT NULL,
+        session_stage TEXT NOT NULL DEFAULT 'final',
+        outcome TEXT NOT NULL DEFAULT 'playing',
+        content_type TEXT NOT NULL DEFAULT 'live',
+        trigger TEXT NOT NULL DEFAULT 'unknown',
+        channel_id TEXT,
+        title TEXT NOT NULL,
+        platform TEXT NOT NULL DEFAULT 'web',
+        route_mode TEXT,
+        turbo_edge BOOLEAN NOT NULL DEFAULT FALSE,
+        turbo_cache TEXT,
+        source_host TEXT,
+        ttff_from_click_ms INTEGER,
+        first_presented_frame_ms INTEGER,
+        manifest_load_ms INTEGER,
+        first_frag_load_ms INTEGER,
+        rebuffer_count INTEGER NOT NULL DEFAULT 0,
+        total_rebuffer_ms INTEGER NOT NULL DEFAULT 0,
+        failover_count INTEGER NOT NULL DEFAULT 0,
+        error_count INTEGER NOT NULL DEFAULT 0,
+        failure_reason TEXT,
+        resolution TEXT,
+        payload_json JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_pb_diag_traces_received ON playback_diagnostic_traces (received_at_ms DESC);
+      CREATE INDEX IF NOT EXISTS idx_pb_diag_traces_outcome ON playback_diagnostic_traces (outcome, received_at_ms DESC);
+      CREATE INDEX IF NOT EXISTS idx_pb_diag_traces_title ON playback_diagnostic_traces (lower(title), received_at_ms DESC);
+
+      CREATE TABLE IF NOT EXISTS playback_diagnostic_reports (
+        id TEXT PRIMARY KEY,
+        trigger_type TEXT NOT NULL DEFAULT 'auto-hourly',
+        window_hours INTEGER NOT NULL DEFAULT 24,
+        total_traces INTEGER NOT NULL DEFAULT 0,
+        playing_traces INTEGER NOT NULL DEFAULT 0,
+        failed_traces INTEGER NOT NULL DEFAULT 0,
+        p50_ttff_ms INTEGER,
+        p90_ttff_ms INTEGER,
+        p95_ttff_ms INTEGER,
+        p50_first_frame_ms INTEGER,
+        traces_with_failover INTEGER NOT NULL DEFAULT 0,
+        traces_with_rebuffer INTEGER NOT NULL DEFAULT 0,
+        summary_json JSONB NOT NULL,
+        markdown_report TEXT NOT NULL,
+        created_at_ms BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_pb_diag_reports_created ON playback_diagnostic_reports (created_at_ms DESC);
+    `
       }
     ];
     sharedPool = null;
