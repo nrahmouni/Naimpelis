@@ -33,6 +33,7 @@ import {
 } from './dvbTranscoder.ts';
 import { vodHlsManifestCache } from './vodManifestManager.ts';
 import { manifestCacheKey, manifestCacheTtlMs } from './hlsManifestCachePolicy.ts';
+import { inspectHlsPlaylistStructure } from './hlsPlaylistValidation.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { recordServerProxySpan } from '../../services/playbackDiagnosticLog.ts';
 import { observability } from '../../services/observabilityService.ts';
@@ -716,6 +717,18 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         }
         baseUrl = fetched.baseUrl;
         manifestText = fetched.manifestText;
+      }
+
+      // A response containing #EXTM3U alone is not necessarily a playable
+      // HLS playlist. Do not rewrite or cache malformed upstream responses.
+      const structure = inspectHlsPlaylistStructure(manifestText);
+      if (!structure.valid) {
+        logger.warn({ reqId, host: sanitizeUrlForDiagnosticLog(targetUrl).host, reason: structure.reason }, 'hls_playlist_invalid');
+        applyProxyCorsHeaders(res, reqId);
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Riffan-Failure-Reason', 'invalid_hls_playlist');
+        res.status(424).send('Invalid upstream HLS playlist');
+        return;
       }
 
       const effectiveReferer = referer || new URL(baseUrl).origin + '/';
