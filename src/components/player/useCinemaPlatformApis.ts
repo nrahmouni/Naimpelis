@@ -3,6 +3,8 @@ import type { AppLanguage, VideoState } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { useAppStore } from '../../store/useAppStore';
 import { getOrCreateVideoAudioTap } from '../../utils/videoAudioTap';
+import { detectNativeApkContext } from '../../utils/versionSync';
+import { isCompactAndroidPipViewport, setAndroidPipPresentation } from './androidPipPresentation';
 import type { WakeLockSentinelLike, WebKitVideoElement } from './playerTypes';
 
 interface UseCinemaPlatformApisParams {
@@ -434,6 +436,44 @@ export function useCinemaPlatformApis({
       video.removeEventListener('webkitpresentationmodechanged', onWebkitModeChange);
     };
   }, []);
+
+  // Android's Activity-level PiP shrinks the entire WebView, not only the video.
+  // Keep the existing video element mounted and present it alone in the small window.
+  useEffect(() => {
+    const native = detectNativeApkContext();
+    if (!native.isNativeApkShell || !native.isAndroidMobileApk ||
+        (videoState.mode !== 'hls' && videoState.mode !== 'direct')) return;
+
+    const sync = () => {
+      const viewport = window.visualViewport;
+      const compact = isCompactAndroidPipViewport(
+        viewport?.width ?? window.innerWidth,
+        viewport?.height ?? window.innerHeight
+      );
+      const video = videoRef.current;
+      if (!video) return;
+      if (compact) {
+        setAndroidPipPresentation(video, true);
+        setIsInPiP(true);
+      } else if (document.visibilityState === 'visible' &&
+                 document.documentElement.hasAttribute('data-riffan-native-pip')) {
+        setAndroidPipPresentation(video, false);
+        setIsInPiP(false);
+      }
+    };
+    window.addEventListener('resize', sync);
+    window.addEventListener('focus', sync);
+    window.visualViewport?.addEventListener('resize', sync);
+    document.addEventListener('visibilitychange', sync);
+    sync();
+    return () => {
+      window.removeEventListener('resize', sync);
+      window.removeEventListener('focus', sync);
+      window.visualViewport?.removeEventListener('resize', sync);
+      document.removeEventListener('visibilitychange', sync);
+      setAndroidPipPresentation(videoRef.current, false);
+    };
+  }, [videoState.mode, videoRef, setIsInPiP]);
 
   // Arm browser Auto-PiP & native Android APK Home-button Auto-PiP while media plays actively
   useEffect(() => {

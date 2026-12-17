@@ -4,6 +4,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import { pickLang } from '../../utils/i18n';
 import { useAppStore } from '../../store/useAppStore';
 import { detectNativeApkContext } from '../../utils/versionSync';
+import { isCompactAndroidPipViewport, setAndroidPipPresentation } from './androidPipPresentation';
 import {
   exitDocumentFullscreen,
   getDocumentFullscreenElement,
@@ -620,18 +621,29 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     const nativeCtx = detectNativeApkContext();
     if (
       nativeCtx.isNativeApkShell &&
-      (nativeCtx.isAndroidMobileApk || nativeCtx.isGoogleTvApk) &&
-      typeof window !== 'undefined'
+      nativeCtx.isAndroidMobileApk &&
+      typeof window !== 'undefined' && video
     ) {
+      // Switch to the clean video surface before Android captures the Activity.
+      setAndroidPipPresentation(video, true);
       try {
         const ack = window.prompt('__riffan_pip__');
         if (ack === 'ok') {
           setIsInPiP(true);
+          // Older shells may acknowledge PiP even if Android rejected entry.
+          window.setTimeout(() => {
+            if (document.visibilityState === 'visible' &&
+                !isCompactAndroidPipViewport(window.innerWidth, window.innerHeight)) {
+              setAndroidPipPresentation(video, false);
+              setIsInPiP(false);
+            }
+          }, 1800);
           return;
         }
       } catch {
         // Fall through cleanly to browser/mini-player fallback
       }
+      setAndroidPipPresentation(video, false);
     }
 
     try {
