@@ -1757,7 +1757,10 @@ function applyVideoState(vs, forceReload) {
       var count = details.fragments ? details.fragments.length : 0;
       if (td > 0 && isFinite(td) && count >= 3) {
         // Prefer a larger live reserve where the source has enough history; keep Samsung memory bounded.
-        var syncCount = Math.max(1, Math.min(Math.floor(Math.min(Number(details.totalduration) || count * td, samsungTv ? 60 : 90) / td), count - 2));
+        var syncCount = Math.max(1, Math.min(Math.floor((samsungTv ? 60 : 120) / td), count - 2));
+        var retainedSeconds = 0;
+        for (var n = 2; n < count; n++) retainedSeconds += Number(details.fragments[n] && details.fragments[n].duration) || 0;
+        syncCount = Math.max(1, Math.min(syncCount, Math.floor(Math.min(90, retainedSeconds || count * td) / td)));
         hls.config.liveMaxLatencyDurationCount = Math.max(samsungTv ? 15 : 12, syncCount + 3);
         hls.config.liveSyncDurationCount = syncCount;
       }

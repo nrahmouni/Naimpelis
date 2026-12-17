@@ -1020,9 +1020,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         if (videoState.isLive && details?.live && !liveDvrEnabled && !ultraLowLatencyEnabled) {
           const td = Number(details.targetduration);
           const count = details.fragments?.length || 0;
-          const retained = details.fragments.slice(2).reduce((sum, frag) => sum + (frag?.duration || 0), 0);
           if (td > 0 && Number.isFinite(td) && count >= 3) {
-            const syncCount = Math.max(1, Math.min(Math.floor(Math.min(retained, isTvClient ? 60 : 120) / td), count - 2));
+            const maxCount = Math.min(Math.floor((isTvClient ? 60 : 120) / td), count - 2);
+            const retained = details.fragments.slice(2).reduce((sum, frag) => sum + (frag?.duration || 0), 0);
+            const syncCount = Math.max(1, Math.min(maxCount, Math.floor(retained / td)));
             hls.config.liveMaxLatencyDurationCount = Math.max(12, syncCount + 3);
             hls.config.liveSyncDurationCount = syncCount;
             hls.config.maxLiveSyncPlaybackRate = 1;

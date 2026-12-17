@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 from playwright.async_api import async_playwright
 
 # Exercise the exact presentation decision alongside the production hooks,
@@ -47,9 +48,14 @@ createRoot(document.querySelector('main')).render(<App/>);
 """
 
 async def run(root):
+    live_seconds = max(7, int(os.getenv('LIVE_SECONDS', '7')))
     subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','testsrc2=size=320x180:rate=24',
                     '-t','16','-c:v','libx264','-preset','ultrafast','-g','48','-sc_threshold','0',
                     '-hls_time','2','-hls_list_size','0',str(root/'movie.m3u8')],check=True)
+    if live_seconds > 7:
+        subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','testsrc2=size=160x90:rate=12',
+                        '-t',str(live_seconds + 20),'-c:v','libx264','-preset','ultrafast','-g','24','-sc_threshold','0',
+                        '-hls_time','2','-hls_list_size','0',str(root/'live.m3u8')],check=True)
     subprocess.run(['node_modules/.bin/esbuild','--loader=tsx','--bundle','--platform=browser',
                     '--define:process.env.NODE_ENV="production"','--define:import.meta.env={}',
                     '--outfile='+str(root/'fixture.js')],input=fixture,text=True,check=True)
@@ -61,6 +67,7 @@ async def run(root):
             errors=[]
             pg.on('pageerror',lambda e: errors.append(str(e)[:150]))
             requests=[]
+            start=time.monotonic()
             async def route(r):
                 path=r.request.url.split('?')[0].removeprefix('http://localhost/')
                 if path=='': return await r.fulfill(body='<main></main><script src="/fixture.js"></script>',content_type='text/html')
@@ -70,9 +77,14 @@ async def run(root):
                     body=(root/path).read_text()
                     if kind=='live':
                         if requests.count(path)==2: return await r.fulfill(status=503)
-                        body=body.replace('#EXT-X-ENDLIST','')
+                        if live_seconds > 7:
+                            first=int((time.monotonic()-start)//2)
+                            lines=(root/'live.m3u8').read_text().splitlines()
+                            body='\n'.join(lines[:3]+['#EXT-X-MEDIA-SEQUENCE:'+str(first)]+lines[4+2*first:20+2*first])+'\n'
+                        else:
+                            body=body.replace('#EXT-X-ENDLIST','')
                     return await r.fulfill(body=body,content_type='application/vnd.apple.mpegurl')
-                if path.startswith('movie') and path.endswith('.ts') and Path(path).name==path:
+                if path.startswith(('movie','live')) and path.endswith('.ts') and Path(path).name==path:
                     requests.append(path)
                     if kind=='episode' and path=='movie4.ts' and requests.count(path)==1:
                         return await r.fulfill(status=503)
@@ -80,7 +92,7 @@ async def run(root):
                 return await r.fulfill(status=204)
             await pg.route('**/*',route)
             await pg.goto('http://localhost/?'+kind)
-            result=await pg.evaluate("""async kind=>{
+            result=await pg.evaluate("""async ([kind,seconds])=>{
               const delay=ms=>new Promise(r=>setTimeout(r,ms));
               while(!document.querySelector('video') && performance.now()-started<2500) await delay(50);
               const v=document.querySelector('video'); if(!v)return {missing:true};
@@ -101,15 +113,15 @@ async def run(root):
                 await delay(1200);resumeError=Math.abs(v.currentTime-at);
               }
               while(kind!=='live' && !v.ended && performance.now()-started<23000)await delay(250);
-              if(kind==='live')await delay(3200);
+              if(kind==='live')await delay(seconds*1000-3600);
               return {ttff,stalledMs,resumeError,before,after,end:v.currentTime,ended:v.ended,same:!!h&&engine.current===h,
                 history:historyLog,reset:historyLog.slice(index).some(([loading,error])=>loading||error)}
-            }""",kind)
-            print(kind,mobile,result,errors,requests,flush=True)
+            }""",[kind,live_seconds])
+            print(kind,mobile,result,errors,len(requests),flush=True)
             await pg.close()
             assert not errors and result.get('ttff') and result['same'] and not result['reset']
             assert 0.3 < result['after']-result['before'] < 1.1
-            if kind=='live': assert requests.count('movie.m3u8')>=3 and result['end']>result['after']+2
+            if kind=='live': assert requests.count('movie.m3u8')>=3 and result['end']>result['after']+live_seconds-5
             else: assert result['ended'] and requests.count('movie.m3u8')==1
             if kind=='recovery': assert result['resumeError']<2
             if kind=='episode': assert requests.count('movie4.ts')>=2
