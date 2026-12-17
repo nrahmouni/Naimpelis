@@ -1,17 +1,7 @@
 #!/usr/bin/env python3
-"""Real media-decoding playback audit for RiffanTV (Turbo vs Legacy).
-
-Unlike HTTP/byte benchmarks, this script actually decodes video & audio streams
-using ffmpeg/ffprobe inside the running RiffanTV container to verify:
-- Real first decoded video frame latency (TTFF)
-- Actual video resolution (width x height), codec, and decoded frame progression
-- Non-black / non-static frame check (catches black screens and static error loops)
-- Real audio track presence, sample rate, channels, and A/V PTS sync
-- Channel zapping speed across multiple approved indexes
-- Paired comparison between Turbo (Direct/Tuliprox) and Legacy (turbo_bypass=1)
-- Real Docker CPU / RAM / NetIO usage during playback
-
-Read-only: never modifies containers, routes, or secrets; never prints URLs or keys.
+"""Compare decoded audio/video progression on approved live HLS routes.
+Header sampling is an optional separate request and cannot attest the decoder's route.
+No browser presentation, content identity or perceptual sync is inferred.
 """
 import argparse
 import json
@@ -35,7 +25,7 @@ const targetUrl = input.url;
 const durationSec = Math.max(4, Math.min(20, Number(input.durationSec) || 8));
 
 async function detectRouteHeader(url) {
-  const t0 = Date.now();
+  const t0 = performance.now();
   try {
     const res = await fetch(url, {
       redirect: 'follow',
@@ -47,15 +37,15 @@ async function detectRouteHeader(url) {
     const cache = res.headers.get('x-riffan-turbo-cache') || 'none';
     const status = res.status;
     await res.body?.cancel().catch(() => {});
-    return { status, route, edge, cache, manifestMs: Date.now() - t0 };
+    return { status, route, edge, cache, manifest_ms: performance.now() - t0 };
   } catch (e) {
-    return { status: 0, route: 'error', edge: false, cache: 'none', manifestMs: Date.now() - t0 };
+    return { status: 0, route: 'error', edge: false, cache: 'none', manifest_ms: performance.now() - t0 };
   }
 }
 
 function runSinglePassFfmpegProbe(url, sec) {
   return new Promise((resolve) => {
-    const started = Date.now();
+    const started = performance.now();
     const child = spawn(
       'ffmpeg',
       [
@@ -64,6 +54,7 @@ function runSinglePassFfmpegProbe(url, sec) {
         '-rw_timeout', '10000000',
         '-i', url,
         '-t', String(sec),
+        '-af', 'ashowinfo',
         '-vf', 'showinfo,blackdetect=d=1.5:pix_th=0.10',
         '-f', 'null',
         '-',
@@ -72,6 +63,9 @@ function runSinglePassFfmpegProbe(url, sec) {
     );
 
     let stderr = '';
+    const stats = { errors: 0, black: 0, video: 0, audio: 0, maxGap: 0, static: true };
+    const last = {};
+    let checksum;
     let timedOut = false;
     let firstFrameWallMs = null;
     let firstFramePtsSec = null;
@@ -86,17 +80,24 @@ function runSinglePassFfmpegProbe(url, sec) {
     child.stderr.setEncoding('utf8');
     let pendingLine = '';
     const inspectLine = (line) => {
-      if (firstFrameWallMs === null) {
-        const showinfoMatch = /Parsed_showinfo[^\n]*\bn:\s*(\d+)\b[^\n]*\bpts_time:([0-9.+-]+)/.exec(line);
-        if (showinfoMatch) {
-          firstFrameWallMs = Date.now() - started;
-          const pts = Number(showinfoMatch[2]);
-          if (Number.isFinite(pts)) firstFramePtsSec = pts;
-        } else {
-          const progressMatch = /\bframe=\s*([1-9]\d*)\b/.exec(line);
-          if (progressMatch) {
-            firstFrameWallMs = Date.now() - started;
+      if (/Error while decoding|Invalid data found|corrupt|non-existing PPS/i.test(line)) stats.errors++;
+      if (/black_start:/.test(line)) stats.black++;
+      const sample = /Parsed_(a?)showinfo.*?\bn:\s*\d+.*?\bpts_time:([\d.eE+-]+)/.exec(line);
+      if (sample && Number.isFinite(Number(sample[2]))) {
+        const type = sample[1] ? 'audio' : 'video';
+        const pts = Number(sample[2]);
+        if (stats[type]++) stats.maxGap = Math.max(stats.maxGap, Math.abs(pts - last[type]));
+        else stats[type + 'Start'] = pts;
+        last[type] = pts;
+        stats[type + 'Span'] = pts - stats[type + 'Start'];
+        if (type === 'video') {
+          if (firstFrameWallMs === null) {
+            firstFrameWallMs = Math.round(performance.now() - started);
+            firstFramePtsSec = pts;
           }
+          const hash = /\bchecksum:([A-F0-9]+)/i.exec(line)?.[1];
+          if (checksum && hash && checksum !== hash) stats.static = false;
+          checksum = hash;
         }
       }
       if (!firstVideoLine && /Stream #\d+:\d+[^:]*:\s*Video:/.test(line)) {
@@ -121,7 +122,8 @@ function runSinglePassFfmpegProbe(url, sec) {
       resolve({
         code,
         stderr,
-        elapsedMs: Date.now() - started,
+        stats,
+        elapsedMs: performance.now() - started,
         timedOut,
         firstFrameWallMs,
         firstFramePtsSec,
@@ -135,7 +137,8 @@ function runSinglePassFfmpegProbe(url, sec) {
       resolve({
         code: -1,
         stderr: String(err.message || err),
-        elapsedMs: Date.now() - started,
+        stats,
+        elapsedMs: performance.now() - started,
         timedOut,
         firstFrameWallMs,
         firstFramePtsSec,
@@ -147,14 +150,7 @@ function runSinglePassFfmpegProbe(url, sec) {
 }
 
 (async () => {
-  const hdr = await detectRouteHeader(targetUrl);
-  if (hdr.status < 200 || hdr.status >= 300) {
-    console.log(JSON.stringify({ ok: false, stage: 'manifest', ...hdr }));
-    process.exit(0);
-  }
-
-  // Single-pass FFmpeg decode: captures real TTFF (wall-clock to first decoded video frame),
-  // stream codecs/resolution/audio params, frame progression, black-screen detection, and decode errors.
+  const hdr = input.headers ? await detectRouteHeader(targetUrl) : {};
   const dec = await runSinglePassFfmpegProbe(targetUrl, durationSec);
   const errText = dec.stderr || '';
 
@@ -185,30 +181,28 @@ function runSinglePassFfmpegProbe(url, sec) {
     }
   }
 
-  const showinfoCount = (errText.match(/Parsed_showinfo[^\n]*\bn:\s*\d+\b/g) || []).length;
-  const frameMatches = [...errText.matchAll(/\bframe=\s*(\d+)/g)];
-  const reportedFrames = frameMatches.length ? Number(frameMatches[frameMatches.length - 1][1]) : 0;
-  const decodedFrames = Math.max(reportedFrames, showinfoCount);
+  const decodedFrames = dec.stats.video;
   const speedMatches = [...errText.matchAll(/\bspeed=\s*([0-9.]+)x/g)];
   const decodeSpeedX = speedMatches.length ? Number(speedMatches[speedMatches.length - 1][1]) : 0;
-  const blackSegments = (errText.match(/black_start:/g) || []).length;
-  const decodeErrors = (errText.match(/(?:Error while decoding|Invalid data found|corrupt|non-existing PPS)/gi) || []).length;
-
-  const hasRealVideo =
-    width > 0 &&
-    height > 0 &&
-    dec.firstFrameWallMs !== null &&
-    decodedFrames >= Math.max(15, durationSec * 5);
-  const hasRealAudio = Boolean(audioCodecMatch && audioChannels > 0);
-  const ok = dec.code === 0 && !dec.timedOut && hasRealVideo && hasRealAudio && blackSegments === 0;
+  const { black: blackSegments, errors: decodeErrors, videoSpan, audioSpan, maxGap } = dec.stats;
+  const ok = dec.code === 0 && !dec.timedOut && width > 0 && height > 0 &&
+    decodedFrames >= durationSec * 5 && dec.stats.audio > 1 && !dec.stats.static &&
+    videoSpan >= durationSec - 0.5 && audioSpan >= durationSec - 0.5 &&
+    maxGap <= 0.5 && blackSegments === 0 && decodeErrors === 0;
 
   console.log(JSON.stringify({
     ok,
-    route: hdr.route,
+    header_status: hdr.status ?? null,
+    sampled_route: hdr.route ?? null,
+    video_span_sec: videoSpan ?? null,
+    audio_span_sec: audioSpan ?? null,
+    max_pts_gap_sec: maxGap,
+    static_video: dec.stats.static,
+    decoded_audio_frames: dec.stats.audio,
     edge: hdr.edge,
     cache: hdr.cache,
-    manifest_ms: hdr.manifestMs,
-    ttff_ms: dec.firstFrameWallMs,
+    manifest_ms: hdr.manifest_ms ?? null,
+    first_decoded_frame_ms: dec.firstFrameWallMs,
     first_frame_pts_sec: dec.firstFramePtsSec,
     decode_wall_ms: dec.elapsedMs,
     duration_sec: durationSec,
@@ -267,12 +261,12 @@ def container_stats(app_id):
     return res
 
 
-def run_decode_probe(app_id, source_url, bypass, duration_sec):
+def run_decode_probe(app_id, source_url, bypass, duration_sec, headers=False):
     query = {"url": source_url}
     if bypass:
         query["turbo_bypass"] = "1"
     proxy_url = HOST + "/api/hls-proxy?" + urlencode(query)
-    payload = json.dumps({"url": proxy_url, "durationSec": duration_sec}).encode("utf-8")
+    payload = json.dumps({"url": proxy_url, "durationSec": duration_sec, "headers": headers}).encode("utf-8")
     out = docker(
         "exec",
         "-i",
@@ -294,7 +288,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--indexes", default="1,2,36", help="1-based approved live-HLS route indexes (max 6)")
     p.add_argument("--duration", type=int, default=6, help="Seconds to decode per channel (4-15)")
+    p.add_argument("--headers", action="store_true", help="Make a separate manifest request per probe")
     args = p.parse_args()
+    if not 4 <= args.duration <= 15:
+        p.error("duration must be 4-15 seconds")
 
     indexes = list(dict.fromkeys(int(s.strip()) for s in args.indexes.split(",")))
     if not 1 <= len(indexes) <= 6 or min(indexes) < 1:
@@ -310,20 +307,18 @@ def main():
     if any(i > len(routes) for i in indexes):
         raise ValueError("Index outside approved HLS inventory")
 
-    print("Real FFmpeg/FFprobe playback audit | routes:", len(routes), "| testing indexes:", indexes, flush=True)
+    print("Real FFmpeg playback audit | routes:", len(routes), "| testing indexes:", indexes, flush=True)
     print("Resources BEFORE:", json.dumps(container_stats(app_id)), flush=True)
 
     summary_rows = []
-    zap_times_ms = []
+    manifest_times_ms = []
     for idx in indexes:
         src = routes[idx - 1]["sourceUrl"]
-        t_zap = time.monotonic()
-        turbo = run_decode_probe(app_id, src, False, args.duration)
-        zap_ms = round((time.monotonic() - t_zap) * 1000)
-        zap_times_ms.append(turbo.get("manifest_ms", zap_ms))
+        turbo = run_decode_probe(app_id, src, False, args.duration, args.headers)
+        manifest_times_ms.append(turbo.get("manifest_ms"))
         print(f"Index {idx} TURBO ", json.dumps(turbo), flush=True)
         time.sleep(1)
-        legacy = run_decode_probe(app_id, src, True, args.duration)
+        legacy = run_decode_probe(app_id, src, True, args.duration, args.headers)
         print(f"Index {idx} LEGACY", json.dumps(legacy), flush=True)
         summary_rows.append({"index": idx, "turbo": turbo, "legacy": legacy})
         time.sleep(1)
@@ -337,13 +332,13 @@ def main():
             "channels_tested": len(summary_rows),
             "turbo_decoded_av_ok": turbo_ok,
             "legacy_decoded_av_ok": legacy_ok,
-            "turbo_routes_used": [r["turbo"].get("route") for r in summary_rows],
+            "turbo_sampled_routes": [r["turbo"].get("sampled_route") for r in summary_rows],
             "turbo_resolutions": [f"{r['turbo'].get('width', 0)}x{r['turbo'].get('height', 0)}" for r in summary_rows],
-            "turbo_manifest_ms": zap_times_ms,
+            "turbo_manifest_ms": manifest_times_ms,
         }),
         flush=True,
     )
-    print("Note: FFmpeg decode proves real A/V frames & sync; confirm final subjective smoothness on real devices (mobile, PC, Tizen, Android TV, webOS).")
+    print("Note: Decode only. Identity, sync and presentation unverified; confirm final subjective smoothness on real devices (mobile, PC, Tizen, Android TV, webOS).")
     sys.exit(0 if turbo_ok == len(summary_rows) else 2)
 
 

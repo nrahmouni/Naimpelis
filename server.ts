@@ -555,7 +555,7 @@ app.use('/vendor', (req, res, next) => {
   next();
 });
 
-app.use(['/tvlg', '/lgtv'], (_req, res, next) => {
+app.use(['/tvlg', '/lgtv', '/receptor-tv'], (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
@@ -563,7 +563,7 @@ app.use(['/tvlg', '/lgtv'], (_req, res, next) => {
   next();
 });
 
-app.get(['/tv', '/tv/', '/tvlg', '/tvlg/', '/lgtv', '/lgtv/'], (_req, res) => {
+app.get(['/tv', '/tv/', '/receptor-tv', '/tvlg', '/tvlg/', '/lgtv', '/lgtv/'], (_req, res) => {
   sendSmartTvReceiverHtml(res);
 });
 

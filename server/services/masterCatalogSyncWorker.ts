@@ -16,7 +16,6 @@ import {
   upsertMasterChannel,
   upsertMasterMovie,
   upsertMasterProvider,
-  upsertMasterSeasonAndEpisode,
   upsertMasterSeries,
   upsertMasterStreamSource,
   upsertSportsEvent,
@@ -250,7 +249,7 @@ async function syncVodCatalogInternal(opts?: {
 
   let movies = 0;
   let series = 0;
-  let episodes = 0;
+  const episodes = 0;
   let enrichedCount = 0;
   let processed = 0;
 
@@ -281,16 +280,6 @@ async function syncVodCatalogInternal(opts?: {
       });
       if (serId) {
         series += 1;
-        // Seed season 1 / episode 1 shell if series has no episodes yet so relational hierarchy is navigable
-        const ep = await upsertMasterSeasonAndEpisode({
-          seriesId: serId,
-          seasonNumber: 1,
-          episodeNumber: 1,
-          episodeTitle: `${enriched.canonicalTitle} · Episodio 1`,
-          languages: ['ES'],
-          metadata: { seededFromIndex: true },
-        });
-        if (ep) episodes += 1;
       }
     } else {
       const movId = await upsertMasterMovie({

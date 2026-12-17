@@ -1,3 +1,5 @@
+import { indexedSeriesDetails } from './indexedSeriesDetails.ts';
+import { ENV } from '../../config/env.ts';
 import type express from 'express';
 import { logger } from '../../utils/logger.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
@@ -52,15 +54,15 @@ export async function fetchTvSeriesDetailsPayload(opts: {
   lang?: string;
   force?: boolean;
 }): Promise<any | null> {
-  const cleanId = String(opts.cleanId || '').replace(/\D/g, '');
-  if (!cleanId) return null;
+  const cleanId = String(opts.cleanId || '').trim();
+  if (!/^[1-9]\d{0,9}$/.test(cleanId)) return null;
 
   const requestedSeason = Math.max(1, Number(opts.season) || 1);
   const isEn = String(opts.lang || 'es').toLowerCase() === 'en';
   const force = Boolean(opts.force);
   const langParam = isEn ? 'en-US' : 'es-ES';
   const cacheKey = `${cleanId}:${requestedSeason}:${langParam}`;
-  const redisDetailsKey = `riffantv:v1:tv:details:${cleanId}:s${requestedSeason}:${langParam}`;
+  const redisDetailsKey = `riffantv:v2:tv:details:${cleanId}:s${requestedSeason}:${langParam}`;
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
   const attachWarmLanguages = async (
@@ -112,6 +114,14 @@ export async function fetchTvSeriesDetailsPayload(opts: {
     }
   }
 
+  const fromIndex = async (): Promise<any | null> => {
+    const details = await indexedSeriesDetails(cleanId, requestedSeason, isEn).catch(() => null);
+    if (!details) return null;
+    if (details.episodes.length) tvDetailsFastCache.set(cacheKey, { details, ts: Date.now() });
+    return attachWarmLanguages(details);
+  };
+  if (!ENV.tmdbApiKey && !isTestEnv) return fromIndex();
+
   // Fetch show metadata AND the requested season in parallel to halve cold TV sheet latency.
   const preSeasonNum = cleanId === '95479' ? 1 : requestedSeason;
   const [showJson, preSeasonEsRaw, preSeasonEnRaw] = await Promise.all([
@@ -130,7 +140,7 @@ export async function fetchTvSeriesDetailsPayload(opts: {
       : Promise.resolve(null),
   ]);
 
-  if (!showJson) return null;
+  if (!showJson) return fromIndex();
 
     const baseSeasons = filterTmdbValidSeasons(showJson?.seasons, {
       lastAiredSeason: Number(showJson?.last_episode_to_air?.season_number || 0),
@@ -153,8 +163,6 @@ export async function fetchTvSeriesDetailsPayload(opts: {
       baseSeasons.length === 1 &&
       (baseSeasons[0]?.episodeCount || 0) >= 48;
 
-    const hasFromS4Already = baseSeasons.some((s: any) => s.seasonNumber === 4);
-
     let seasons = baseSeasons;
     if (isJjkSplit) {
       const basePoster = baseSeasons[0]?.poster || '';
@@ -174,18 +182,8 @@ export async function fetchTvSeriesDetailsPayload(opts: {
         {
           seasonNumber: 3,
           name: isEn ? 'Season 3 · The Culling Game' : 'Temporada 3 · Culling Game',
-          episodeCount: Math.max(12, (baseSeasons[0]?.episodeCount || 59) - 47),
+          episodeCount: baseSeasons[0].episodeCount - 47,
           poster: basePoster,
-        },
-      ];
-    } else if (cleanId === '124364' && !hasFromS4Already) {
-      seasons = [
-        ...baseSeasons,
-        {
-          seasonNumber: 4,
-          name: isEn ? 'Season 4 (New)' : 'Temporada 4 (Nueva)',
-          episodeCount: 10,
-          poster: baseSeasons[baseSeasons.length - 1]?.poster || '',
         },
       ];
     }
@@ -237,7 +235,7 @@ export async function fetchTvSeriesDetailsPayload(opts: {
         ? seasonEnJson.episodes
         : [];
 
-    let episodes = rawEpisodes
+    const episodes = rawEpisodes
       .filter((ep: any) => ep && typeof ep.episode_number === 'number' && ep.episode_number >= 1)
       .sort((a: any, b: any) => a.episode_number - b.episode_number)
       .filter((ep: any) => {
@@ -283,41 +281,6 @@ export async function fetchTvSeriesDetailsPayload(opts: {
         };
       });
 
-    if (isJjkSplit && effectiveSeason === 3 && episodes.length < 12) {
-      const existingNums = new Set(episodes.map((e: any) => e.episodeNumber));
-      for (let idx = 1; idx <= 12; idx++) {
-        if (!existingNums.has(idx)) {
-          episodes.push({
-            id: `ep-${cleanId}-3-${idx}`,
-            episodeNumber: idx,
-            seasonNumber: 3,
-            title: isEn ? `Episode ${idx}` : `Capítulo ${idx}`,
-            overview: '',
-            still: '',
-            runtime: 24,
-            airDate: '2026',
-            rating: undefined,
-          });
-        }
-      }
-      episodes.sort((a: any, b: any) => a.episodeNumber - b.episodeNumber);
-    }
-
-    const activeSeasonSummary = seasons.find((s: any) => s.seasonNumber === effectiveSeason);
-    if (episodes.length === 0 && activeSeasonSummary && activeSeasonSummary.episodeCount > 0) {
-      episodes = Array.from({ length: activeSeasonSummary.episodeCount }, (_, idx) => ({
-        id: `ep-${cleanId}-${effectiveSeason}-${idx + 1}`,
-        episodeNumber: idx + 1,
-        seasonNumber: effectiveSeason,
-        title: isEn ? `Episode ${idx + 1}` : `Capítulo ${idx + 1}`,
-        overview: '',
-        still: '',
-        runtime: undefined,
-        airDate: undefined,
-        rating: undefined,
-      }));
-    }
-
     const normalizedSeasons =
       seasons.length > 0
         ? seasons.map((s: any) =>
@@ -350,7 +313,15 @@ export async function fetchTvSeriesDetailsPayload(opts: {
       seasons: normalizedSeasons,
       activeSeason: effectiveSeason,
       episodes,
+      episodeLoadFailed: !Array.isArray(seasonJsonRaw?.episodes) &&
+        !Array.isArray(seasonEnJsonRaw?.episodes),
     };
+
+  // Empty seasons can change or reflect a failed upstream request.
+  if (!episodes.length) {
+    const fallback = await fromIndex();
+    return fallback?.episodes?.length ? fallback : attachWarmLanguages(detailsPayload);
+  }
 
   tvDetailsFastCache.set(cacheKey, { details: detailsPayload, ts: Date.now() });
 
@@ -384,8 +355,8 @@ export async function fetchTvSeriesDetailsPayload(opts: {
 
 export async function handleTvDetailsRequest(req: express.Request, res: express.Response) {
   try {
-    const cleanId = String(req.params.tmdbId || '').replace(/\D/g, '');
-    if (!cleanId) return res.status(400).json({ success: false });
+    const cleanId = String(req.params.tmdbId || '').trim();
+    if (!/^[1-9]\d{0,9}$/.test(cleanId)) return res.status(400).json({ success: false });
 
     const requestedSeason = Math.max(1, parseInt(String(req.query.season || '1'), 10) || 1);
     const lang = String(req.query.lang || 'es').toLowerCase() === 'en' ? 'en' : 'es';

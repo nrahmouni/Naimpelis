@@ -24,6 +24,7 @@ export interface UniversalSearchableItem {
   backdrop: string;
   movidyUrl?: string;
   gnulaUrl?: string;
+  seriesMetroUrl?: string;
   vestUrl?: string;
   bingetrixUrl?: string;
   languages: string[];
@@ -440,32 +441,15 @@ export function classifyCatalogAvailability(
   if (item.directPlaybackUrl && item.directPlaybackUrl.trim().length > 4) {
     playableSet.add(item.platform || item.sourceTag || 'direct');
   }
-  if (item.xtreamProviderId && item.xtreamSeriesId) {
-    playableSet.add(`provider:${item.xtreamProviderId}`);
-  }
-  if (item.movidyUrl && item.movidyUrl.trim().length > 4) {
-    playableSet.add('movidy');
-  }
-  if (item.gnulaUrl && item.gnulaUrl.trim().length > 4) {
-    playableSet.add('gnula');
-  }
-  if (item.vestUrl && item.vestUrl.trim().length > 4) {
-    playableSet.add('vest');
-  }
-  if (item.platform === 'Proveedor VOD autorizado' || catalogSet.has('authorized-vod')) {
-    playableSet.add('authorized-vod');
-  }
-  if (item.sourceTag === 'ClipBox' || catalogSet.has('clipbox')) {
-    playableSet.add('clipbox');
-  }
-  // Treat bingetrixUrl as confirmed playable ONLY when it is NOT a synthetic unverified TMDB placeholder
-  if (
-    item.bingetrixUrl &&
-    item.bingetrixUrl.trim().length > 4 &&
-    !/^https?:\/\/bingetrix\.sc\/watch\/(?:tv\/)?\d+(?:\/\d+\/\d+)?$/i.test(item.bingetrixUrl.trim())
-  ) {
-    playableSet.add('provider-stream');
-  }
+  // A catalog page or series identifier still needs source resolution.
+  if (item.movidyUrl) catalogSet.add('movidy');
+  if (item.gnulaUrl) catalogSet.add('gnula');
+  if (item.seriesMetroUrl) catalogSet.add('seriesmetro');
+  if (item.vestUrl) catalogSet.add('vest');
+  if (item.bingetrixUrl) catalogSet.add('bingetrix');
+  if (item.platform === 'Proveedor VOD autorizado') catalogSet.add('authorized-vod');
+  const hasResolver = Boolean(item.movidyUrl || item.gnulaUrl || item.seriesMetroUrl ||
+    item.vestUrl || (item.xtreamProviderId && item.xtreamSeriesId));
 
   if (item.tmdbId && Number(item.tmdbId) > 0) catalogSet.add('tmdb');
   if (item.imdbId) catalogSet.add('imdb');
@@ -487,7 +471,7 @@ export function classifyCatalogAvailability(
   const releaseIso = typeof item.releaseDate === 'string' ? item.releaseDate.trim() : '';
   const isFutureUnreleased = /^\d{4}-\d{2}-\d{2}$/.test(releaseIso) && releaseIso > todayIso;
 
-  if (!isFutureUnreleased && (Boolean(item.tmdbId && Number(item.tmdbId) > 0) || Boolean(item.imdbId))) {
+  if (!isFutureUnreleased && (hasResolver || Boolean(item.tmdbId && Number(item.tmdbId) > 0) || Boolean(item.imdbId))) {
     return {
       availabilityStatus: 'resolvable',
       playableSources,
@@ -869,6 +853,7 @@ export function mergeDuplicateUniversalItem<T extends UniversalSearchableItem>(
       : primary.year || incoming.year,
     releaseDate: primary.releaseDate || incoming.releaseDate,
     movidyUrl: primary.movidyUrl || incoming.movidyUrl,
+    seriesMetroUrl: primary.seriesMetroUrl || incoming.seriesMetroUrl,
     gnulaUrl: primary.gnulaUrl || incoming.gnulaUrl,
     vestUrl: primary.vestUrl || incoming.vestUrl,
     directPlaybackUrl: primary.directPlaybackUrl || incoming.directPlaybackUrl,
@@ -1023,6 +1008,13 @@ export function mergeAndRankUniversalItems<T extends UniversalSearchableItem>(
       }
     }
 
+    const candidate = dedup.get(canonicalKey)?.item;
+    if (candidate && (
+      (item.tmdbId && candidate.tmdbId && item.tmdbId !== candidate.tmdbId) ||
+      (item.imdbId && candidate.imdbId && item.imdbId.toLowerCase() !== candidate.imdbId.toLowerCase())
+    )) {
+      canonicalKey = `${baseKey}:tmdb:${item.tmdbId || ''}:imdb:${item.imdbId || ''}`;
+    }
     const prev = dedup.get(canonicalKey);
     if (!prev) {
       dedup.set(canonicalKey, { item, score: effectiveScore, fromRemote });

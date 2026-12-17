@@ -1077,7 +1077,7 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
     };
   }
   if (
-    params.get('tvpair') === '1' ||
+    (params.get('tvpair') === '1' && !['television', 'directo', 'canales'].includes(seg0)) ||
     seg0 === 'receptor-tv' ||
     seg0 === 'tv' ||
     seg0 === 'tvlg' ||

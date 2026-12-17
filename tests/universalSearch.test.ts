@@ -311,8 +311,9 @@ describe('Universal Search Core (P1): In Time (2011) + 30+ Titles Regression', (
       movidyUrl: 'https://movidy.example/watch/in-time',
       releaseDate: '2011-10-27',
     });
-    expect(playableDirect.availabilityStatus).toBe('playable');
-    expect(playableDirect.playableSources).toContain('movidy');
+    expect(playableDirect.availabilityStatus).toBe('resolvable');
+    expect(playableDirect.playableSources).toEqual([]);
+    expect(playableDirect.catalogSources).toContain('movidy');
 
     const tmdbWithSyntheticPlaceholder = classifyCatalogAvailability({
       tmdbId: 49530,

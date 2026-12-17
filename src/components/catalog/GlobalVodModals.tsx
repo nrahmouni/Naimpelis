@@ -107,7 +107,15 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
     ) => {
       const reqSeq = ++seriesFetchSeqRef.current;
       const apiLang = forceSpanishProbe ? 'es' : lang === 'en' ? 'en' : 'es';
-      const warmSeason = !forceSpanishProbe ? readSeriesSeason(tmdbId, seasonNum, apiLang) : null;
+      const source = seedShow || (selectedSeriesRef.current?.tmdbId === tmdbId ? selectedSeriesRef.current : null);
+      const keepSources = (details: TvSeriesDetails): TvSeriesDetails => ({
+        ...details,
+        movidyUrl: details.movidyUrl || source?.movidyUrl,
+        gnulaUrl: details.gnulaUrl || source?.gnulaUrl,
+        vestUrl: details.vestUrl || source?.vestUrl,
+      });
+      const cached = !forceSpanishProbe ? readSeriesSeason(tmdbId, seasonNum, apiLang) : null;
+      const warmSeason = cached && keepSources(cached);
       setLoadingSeriesDetails(!warmSeason);
       const curr = selectedSeriesRef.current;
       if (forceSpanishProbe) {
@@ -138,10 +146,14 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
       } else {
         setSelectedSeries((prev) => {
           if (prev && prev.tmdbId === tmdbId) {
-            return { ...prev, activeSeason: seasonNum };
+            return { ...prev, activeSeason: seasonNum, episodeLoadFailed: false,
+              episodes: prev.activeSeason === seasonNum ? prev.episodes : [] };
           }
           return {
             tmdbId,
+            movidyUrl: source?.movidyUrl,
+            gnulaUrl: source?.gnulaUrl,
+            vestUrl: source?.vestUrl,
             title:
               seedShow?.title ||
               pickLang(lang, {
@@ -179,8 +191,8 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
         .then(({ data }) => {
           if (reqSeq !== seriesFetchSeqRef.current) return;
           if (data?.success && data?.details) {
-            const nextSeries: TvSeriesDetails = data.details;
-            rememberSeriesSeason(nextSeries,apiLang);
+            const nextSeries = keepSources(data.details);
+            rememberSeriesSeason(data.details, apiLang);
             setSelectedSeries(nextSeries);
             setLoadingSeriesDetails(false);
 
@@ -243,11 +255,12 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
                 });
             }
           } else {
-            setLoadingSeriesDetails(false);
+            throw new Error('Series details unavailable');
           }
         })
         .catch(() => {
           if (reqSeq === seriesFetchSeqRef.current) {
+            setSelectedSeries(prev => prev && { ...prev, episodeLoadFailed: true });
             setLoadingSeriesDetails(false);
           }
         });

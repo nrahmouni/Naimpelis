@@ -153,7 +153,7 @@ export function useDeepLinkRouter({
       if (target.kind === 'system' && target.systemType === 'tv') {
         if (
           typeof window !== 'undefined' &&
-          /^\/(?:tv|tvlg|lgtv)(?:\/|$)/i.test(pathname)
+          /^\/(?:tv|tvlg|lgtv|receptor-tv)(?:\/|$)/i.test(pathname)
         ) {
           window.location.assign(`${pathname}${search}`);
         }

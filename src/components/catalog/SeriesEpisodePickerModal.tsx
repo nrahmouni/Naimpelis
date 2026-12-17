@@ -422,7 +422,11 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
             <div className="py-12 text-center rounded-2xl bg-[#121218] px-4 space-y-3">
               <Tv className="w-7 h-7 text-zinc-500 mx-auto" />
               <p className="text-sm font-semibold text-white">
-                {pickLang(lang, {
+                {selectedSeries.episodeLoadFailed ? pickLang(lang, {
+                  es: 'No se pudieron cargar los episodios. Vuelve a intentarlo.',
+                  ca: 'No s’han pogut carregar els episodis. Torna-ho a provar.',
+                  en: 'Episodes could not be loaded. Please try again.',
+                }) : pickLang(lang, {
                   es: 'No hay capítulos listados en esta temporada todavía',
                   ca: 'Encara no hi ha capítols llistats en aquesta temporada',
                   en: 'No episodes listed for this season yet',

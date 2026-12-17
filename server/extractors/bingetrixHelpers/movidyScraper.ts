@@ -539,7 +539,8 @@ function isolateMovidyEpisodeHtml(
     }
   }
 
-  return seasonSlice || html;
+  // Never offer another episode's mirrors when this episode cannot be identified.
+  return '';
 }
 
 export function extractMovidyTracksFromHtml(

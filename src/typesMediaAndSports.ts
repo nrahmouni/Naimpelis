@@ -99,6 +99,7 @@ export interface CatalogMovie {
   backdrop: string;
   movidyUrl?: string;
   gnulaUrl?: string;
+  seriesMetroUrl?: string;
   vestUrl?: string;
   bingetrixUrl?: string;
   languages: string[];
@@ -171,6 +172,7 @@ export interface TvEpisodeItem {
 }
 
 export interface TvSeriesDetails {
+  episodeLoadFailed?: boolean;
   tmdbId: number;
   title: string;
   originalTitle: string;
@@ -185,6 +187,7 @@ export interface TvSeriesDetails {
   availableLanguages?: ('ES' | 'LAT' | 'VOSE' | 'EN')[];
   movidyUrl?: string;
   gnulaUrl?: string;
+  seriesMetroUrl?: string;
   vestUrl?: string;
 }
 
@@ -268,6 +271,7 @@ export interface RoomQueueItem {
   youtubeId?: string;
   url?: string;
   gnulaUrl?: string;
+  seriesMetroUrl?: string;
   vestUrl?: string;
   preferLang?: 'ES' | 'LAT' | 'VOSE' | 'EN';
   addedBy: string;

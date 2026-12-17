@@ -207,3 +207,21 @@ cd /etc/dokploy/applications/riffan-riffan-8hyrnl/code && \
 - `python3 -m py_compile deploy/turbostream/real_playback_audit.py deploy/turbostream/edge.py`: **PASS**.
 - Pendiente únicamente en VPS de Contabo tras desplegar: ejecutar `edge.py --refresh`, `real_playback_audit.py --indexes 1,2,3,36 --duration 8` y confirmar Gnula `gnrd`/SeriesMetro/BingeTrix desde esa IP.
 
+
+## 17 de diciembre de 2026 · Recuperación sobre c343c22e y PR #18 (555552bd)
+
+Las mediciones de esta sección sustituyen las conclusiones de disponibilidad de las notas previas. En el VPS faltaba TMDB_API_KEY. Las consultas completas de Nocturno e In Time (2011) agotaron el tiempo de PostgreSQL, omitieron TMDB y el feed VOD y devolvieron resultados del índice y otros proveedores. In Time apareció primero sin ID TMDB. Nocturno (2026, 292741) figuraba disponible, pero la ficha devolvía 404. La única fila de episodio en PostgreSQL llevaba seededFromIndex. Se eliminó la generación de esas filas sin borrar datos antiguos.
+
+| Caso | Evidencia y estado |
+|---|---|
+| Rutas | Verificado en producción antes del cambio con Chromium a 1366 y 390 px, acceso y recarga de /television y /tv, con 0 y 13 scripts bajo /tv/ respectivamente. En local se corrigió la colisión con tvpair=1 y el alias /receptor-tv. |
+| Buscador y series | Cuatro regresiones fallaron antes y pasaron después. La ficha recupera referencias del catálogo y episodios explícitos si falla TMDB. Una página de catálogo por sí sola ya no acredita reproducción. |
+| Gnula | Verificado en local con metadatos reales de Nocturno, temporada 1 y episodios 1 a 8. Reproducción pendiente. |
+| Movidy | La ficha de Nocturno devolvió Array en los campos de vídeo. Bloqueada esa opción. Se evita mezclar episodios si no se identifica el solicitado. |
+| SeriesMetro y BingeTrix | Conservación de referencias en búsqueda. Reproducción pendiente de confirmación. |
+| TDT y Edge | Antes del cambio, 1 par de pruebas de 6 s del índice 1 sobre 105 rutas live-hls public-authorized. Predeterminada 7851 ms al primer fotograma decodificado, 960×540, 6 s de vídeo. Legacy 26352 ms, timeout tras 2,48 s de vídeo. Sin identificación visual ni atribución de motor. No extrapolar. |
+| Deportes y dispositivos físicos | Pendientes. |
+| HLS y MP4 | Chromium local con vídeo sintético 320×180 y audio, una observación por tamaño. Desde asignación de fuente hasta callback de presentación, MP4 1857/126 ms y HLS 2107/1322 ms a 1366/390 px. No son tiempos de clic de producción. |
+| Automatización y recursos | En curso. Se guardaron imágenes y configuración privada previa en el VPS. Ante regresión, restaurar la imagen etiquetada riffan-recovery:before-c343c22 y la instantánea de Edge. Sin migraciones. |
+
+Validación local de la rama con 102 pruebas en 19 archivos Vitest. La auditoría FFmpeg mide avance, huecos PTS, vídeo estático y errores en una pasada. El muestreo opcional --headers abre una petición adicional. No acredita la ruta del decodificador ni la sincronía percibida.

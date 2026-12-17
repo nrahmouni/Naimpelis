@@ -242,10 +242,12 @@ function mapPgMovieToUniversal(m: MasterMovieRecord): UniversalSearchableItem {
     backdrop: m.backdropUrl || m.posterUrl || '',
     movidyUrl,
     gnulaUrl,
+    seriesMetroUrl: typeof meta.seriesMetroUrl === 'string' ? meta.seriesMetroUrl : undefined,
+    bingetrixUrl: typeof meta.bingetrixUrl === 'string' ? meta.bingetrixUrl : undefined,
     vestUrl,
     directPlaybackUrl,
     genres: m.genres,
-    languages: m.languages.length > 0 ? m.languages : ['Castellano'],
+    languages: m.languages.length > 0 ? m.languages : [],
     popularity: m.popularity || 0,
     catalogSources: ['postgres'],
   };
@@ -274,9 +276,11 @@ function mapPgSeriesToUniversal(s: MasterSeriesRecord): UniversalSearchableItem 
     backdrop: s.backdropUrl || s.posterUrl || '',
     movidyUrl,
     gnulaUrl,
+    seriesMetroUrl: typeof meta.seriesMetroUrl === 'string' ? meta.seriesMetroUrl : undefined,
+    bingetrixUrl: typeof meta.bingetrixUrl === 'string' ? meta.bingetrixUrl : undefined,
     vestUrl,
     genres: s.genres,
-    languages: s.languages.length > 0 ? s.languages : ['Castellano'],
+    languages: s.languages.length > 0 ? s.languages : [],
     popularity: s.popularity || 0,
     catalogSources: ['postgres'],
   };
@@ -310,9 +314,10 @@ function mapIndexedEntryToUniversal(e: IndexedCatalogEntry): UniversalSearchable
     backdrop: e.backdrop || e.poster || '',
     movidyUrl: e.movidyUrl,
     gnulaUrl: e.gnulaUrl,
+    seriesMetroUrl: e.seriesMetroUrl,
     vestUrl: e.vestUrl,
     bingetrixUrl: e.bingetrixUrl,
-    languages: Array.isArray(e.languages) && e.languages.length > 0 ? e.languages : ['Castellano'],
+    languages: Array.isArray(e.languages) && e.languages.length > 0 ? e.languages : [],
     popularity: e.popularity,
     voteCount: e.voteCount,
     catalogSources: ['indexed_catalog', ...(Array.isArray(e.sources) ? e.sources : [])],
@@ -332,11 +337,9 @@ function mapAuthorizedVodToUniversal(v: VodCatalogItem): UniversalSearchableItem
     overview: v.overview || '',
     poster: v.poster || '',
     backdrop: v.backdrop || v.poster || '',
-    languages: v.languages.length > 0 ? v.languages : ['Castellano'],
+    languages: v.languages.length > 0 ? v.languages : [],
     platform: v.platform || 'Proveedor VOD autorizado',
     catalogSources: ['authorized-vod'],
-    playableSources: ['authorized-vod'],
-    availabilityStatus: 'playable',
   };
   return { ...item, ...classifyCatalogAvailability(item) };
 }
@@ -427,7 +430,7 @@ function mapTmdbRowToUniversal(
     poster,
     backdrop: backdrop || poster,
     genres: mapTmdbGenreLabels(row, lang),
-    languages: lang === 'en-US' ? ['English', 'VOSE', 'ES'] : ['Castellano', 'Latino', 'VOSE', 'EN'],
+    languages: [],
     seasonsCount: typeof row.number_of_seasons === 'number' ? row.number_of_seasons : undefined,
     popularity: Number(row.popularity || 0),
     voteCount: Number(row.vote_count || 0),
@@ -596,8 +599,7 @@ function createDefaultDependencies(): UniversalSearchDependencies {
               is4k: pQual.tier === '4k',
               quality: pQual.qualityLabel,
               catalogSources: ['warm_providers', ps.providerId],
-              playableSources: [`provider:${ps.providerId}`],
-              availabilityStatus: 'playable',
+              availabilityStatus: 'resolvable',
             };
             series.push(item);
           }
@@ -641,9 +643,8 @@ function createDefaultDependencies(): UniversalSearchDependencies {
             poster: e.poster || '',
             backdrop: e.backdrop || e.poster || '',
             vestUrl: e.vestUrl,
-            languages: Array.isArray(e.languages) && e.languages.length > 0 ? e.languages : ['Castellano'],
+            languages: Array.isArray(e.languages) && e.languages.length > 0 ? e.languages : [],
             catalogSources: ['vest'],
-            playableSources: e.vestUrl ? ['vest'] : [],
           };
           const classified = { ...mapped, ...classifyCatalogAvailability(mapped) };
           if (classified.mediaType === 'tv') series.push(classified);
@@ -900,10 +901,8 @@ function createDefaultDependencies(): UniversalSearchDependencies {
               poster: item.poster || '',
               backdrop: item.backdrop || item.poster || '',
               movidyUrl: item.movidyUrl,
-              languages: item.languages.length > 0 ? item.languages : ['Castellano', 'Latino', 'VOSE'],
+              languages: item.languages.length > 0 ? item.languages : [],
               catalogSources: ['movidy'],
-              playableSources: item.movidyUrl ? ['movidy'] : [],
-              availabilityStatus: item.movidyUrl ? 'playable' : 'catalog_only',
             };
             if (mapped.mediaType === 'tv') {
               if (type === 'all' || type === 'tv') series.push(mapped);
@@ -940,10 +939,8 @@ function createDefaultDependencies(): UniversalSearchDependencies {
             poster: item.poster || '',
             backdrop: item.backdrop || item.poster || '',
             gnulaUrl: item.gnulaUrl,
-            languages: Array.isArray(item.languages) && item.languages.length > 0 ? item.languages : ['Castellano', 'Latino'],
+            languages: Array.isArray(item.languages) && item.languages.length > 0 ? item.languages : [],
             catalogSources: ['gnula'],
-            playableSources: item.gnulaUrl ? ['gnula'] : [],
-            availabilityStatus: item.gnulaUrl ? 'playable' : 'catalog_only',
           };
           if (mapped.mediaType === 'tv') series.push(mapped);
           else movies.push(mapped);
@@ -989,7 +986,7 @@ function createDefaultDependencies(): UniversalSearchDependencies {
             overview: m.overview || '',
             posterUrl: m.poster || null,
             backdropUrl: m.backdrop || null,
-            languages: m.languages.length > 0 ? m.languages : ['Castellano'],
+            languages: m.languages.length > 0 ? m.languages : [],
             popularity: m.popularity || 0,
             metadata: {
               ...(m.movidyUrl ? { movidyUrl: m.movidyUrl } : {}),
@@ -1012,7 +1009,7 @@ function createDefaultDependencies(): UniversalSearchDependencies {
             overview: s.overview || '',
             posterUrl: s.poster || null,
             backdropUrl: s.backdrop || null,
-            languages: s.languages.length > 0 ? s.languages : ['Castellano'],
+            languages: s.languages.length > 0 ? s.languages : [],
             popularity: s.popularity || 0,
             metadata: {
               ...(s.movidyUrl ? { movidyUrl: s.movidyUrl } : {}),
@@ -1053,7 +1050,7 @@ function buildUniversalCacheKey(
     .filter(Boolean)
     .join(',');
   const yearPart = parsed.explicitYear ? String(parsed.explicitYear) : '';
-  return `v1|${authorizedCatalogConfigKey()}|${type}|${lang}|${limit}|${prefer4k ? '4k' : 'std'}|${parsed.normalizedQuery}|${yearPart}|${idPart}`;
+  return `v2|${authorizedCatalogConfigKey()}|${type}|${lang}|${limit}|${prefer4k ? '4k' : 'std'}|${parsed.normalizedQuery}|${yearPart}|${idPart}`;
 }
 
 export async function executeUniversalSearch(

@@ -28,6 +28,26 @@ import {
 const TEST_KEY = Buffer.from('0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'hex');
 
 describe('Turbo Universal Playback & Security (P0 & P2)', () => {
+  it('records first observed startup milestones separately from actual presented frame', () => {
+    const tracker = createPlaybackQoeTracker(1000);
+    tracker.recordStartupStage('manifestRequest', 1100);
+    tracker.recordStartupStage('manifestLoaded', 2200);
+    tracker.recordStartupStage('manifestLoaded', 4000);
+    tracker.recordStartupStage('firstFragmentLoaded', 3000);
+    expect(tracker.snapshot().startupStagesMs).toEqual({
+      manifestRequest: 100,
+      manifestLoaded: 1200,
+      firstFragmentLoaded: 2000,
+    });
+    tracker.recordFirstFrame(3500, 960, 540, 2);
+    expect(tracker.snapshot().startupStagesMs.firstPresentedFrame).toBeUndefined();
+    tracker.recordStartupStage('firstPresentedFrame', 3700);
+    expect(tracker.snapshot().startupStagesMs.firstPresentedFrame).toBe(2700);
+    const snapshot = tracker.snapshot();
+    snapshot.startupStagesMs.manifestLoaded = 99999;
+    expect(tracker.snapshot().startupStagesMs.manifestLoaded).toBe(1200);
+  });
+
   it('evaluates independent feature flags and strict authorized direct host allowlist', () => {
     const off = readTurboFeatureFlags({});
     expect(off.modeEnabled).toBe(false);

@@ -2039,15 +2039,21 @@ export async function tryTurboStream(
     res.destroyed;
 
   const safeReferer = sanitizeDirectReferer(options?.referer);
-  const route = MODE && KEY ? routes.get(sourceUrl) : undefined;
-  const preferDirectForRoute = route ? await isRoutePreferDirectDistributed(route.id) : false;
+  // Explicit legacy/bypass requests must not wait on Turbo routing state in Redis.
+  const canConsiderTurbo =
+    !excluded &&
+    !requiresLegacy &&
+    MODE &&
+    Boolean(KEY) &&
+    (req.method === 'GET' || (req.method === 'HEAD' && format === 'binary'));
+  const route = canConsiderTurbo ? routes.get(sourceUrl) : undefined;
 
   // Dynamic non-map sources are NEVER proxied openly — they require explicit feature flags
   // AND an explicitly configured authorized hostname allowlist.
   let directAuthorizedDynamic = false;
   let dynamicKind: DirectResourceKind = format === 'hls' ? 'live-hls' : 'live-ts';
   let dynamicRouteId: string | undefined;
-  if (!route && MODE && KEY && featureFlags.directEdgeEnabled && isValidDirectTargetUrl(sourceUrl)) {
+  if (!route && canConsiderTurbo && featureFlags.directEdgeEnabled && isValidDirectTargetUrl(sourceUrl)) {
     try {
       const parsed = new URL(sourceUrl);
       if (isAuthorizedDirectHostname(parsed.hostname, featureFlags.authorizedDirectHosts)) {
@@ -2068,7 +2074,11 @@ export async function tryTurboStream(
   }
 
   const effectiveRouteId = route?.id || dynamicRouteId;
-  const cooling = effectiveRouteId ? await recovery.isCoolingDistributed(effectiveRouteId) : false;
+  // Independent state lookups: do not serialize network round trips.
+  const [preferDirectForRoute, cooling] = await Promise.all([
+    route ? isRoutePreferDirectDistributed(route.id) : false,
+    effectiveRouteId ? recovery.isCoolingDistributed(effectiveRouteId) : false,
+  ]);
   const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : '';
   const userAgent = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
 
