@@ -24,6 +24,7 @@ import {
   rankTdtTracksForTv,
 } from '../../utils/tvTrackPreferences';
 import { toHttpsSafeLiveStreamUrl } from '../../utils/videoPlaybackStateMachine';
+import { beginPlaybackTrace } from '../../utils/playbackDiagnosticTracer';
 
 interface LiveQueueExtras {
   handlePlayMovie: (
@@ -266,6 +267,20 @@ export function useLiveAndQueuePlayback(
     if (!channel) {
       setExtractionError('Este partido aún no tiene señal directa activa.');
       return;
+    }
+
+    if (failedIndices.size === 0) {
+      beginPlaybackTrace({
+        channelId: match.id,
+        title: match.title,
+        contentType: 'live',
+        trigger: 'sports_click',
+        trackCount: match.channels.length,
+        activeTrackIndex: channelIndex,
+        activeTrackLabel: channel.label,
+        sourceUrl: channel.sourceUrl,
+        isTvMode: isGoogleTvEnvironment(),
+      });
     }
 
     const extraction = activeExtraction || beginMediaExtraction();
@@ -604,6 +619,20 @@ export function useLiveAndQueuePlayback(
     })();
     const chosenSignal = effectiveTdtCh.channels[signalIndex] || effectiveTdtCh.channels[0];
     if (!chosenSignal) return;
+
+    if (failedSignals.size === 0) {
+      beginPlaybackTrace({
+        channelId: effectiveTdtCh.id,
+        title: effectiveTdtCh.name,
+        contentType: 'live',
+        trigger: liveProgramHint ? 'epg_channel_click' : 'tdt_channel_click',
+        trackCount: effectiveTdtCh.channels.length,
+        activeTrackIndex: signalIndex,
+        activeTrackLabel: chosenSignal.label,
+        sourceUrl: chosenSignal.sourceUrl,
+        isTvMode: isGoogleTvEnvironment(),
+      });
+    }
 
     const extraction = activeExtraction || beginMediaExtraction();
     const { reqSeq, signal } = extraction;

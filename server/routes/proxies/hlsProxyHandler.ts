@@ -33,6 +33,7 @@ import {
 import { vodHlsManifestCache } from './vodManifestManager.ts';
 import { manifestCacheKey, manifestCacheTtlMs } from './hlsManifestCachePolicy.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
+import { recordServerProxySpan } from '../../services/playbackDiagnosticLog.ts';
 import { observability } from '../../services/observabilityService.ts';
 import { evaluateDirectPlayEligibility } from '../../services/mediaPlaneRouter.ts';
 import {
@@ -440,6 +441,7 @@ async function fetchUpstreamHlsManifestWithFallback(
 
 export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) => string) {
   return async (req: express.Request, res: express.Response): Promise<void> => {
+    const reqStartedMs = Date.now();
     const reqId = getOrCreateRequestId(req);
     const targetUrl = String(req.query.url || '');
     const referer = resolveKnownUpstreamReferer(targetUrl, String(req.query.referer || ''));
@@ -457,6 +459,36 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       res.status(403).send('Forbidden target host');
       return;
     }
+
+    const reqTraceId =
+      typeof req.headers['x-riffan-trace-id'] === 'string'
+        ? req.headers['x-riffan-trace-id']
+        : undefined;
+    res.once('finish', () => {
+      const totalMs = Math.max(0, Date.now() - reqStartedMs);
+      const routeMode = String(res.getHeader('X-Riffan-Media-Route') || 'legacy').toLowerCase();
+      const turboEdge = String(res.getHeader('X-Riffan-Turbo-Edge') || '') === '1';
+      const turboCache = String(res.getHeader('X-Riffan-Turbo-Cache') || 'none');
+      const failureHdr = res.getHeader('X-Riffan-Failure-Reason');
+      const fallbackReason =
+        typeof failureHdr === 'string' && failureHdr.trim() ? failureHdr.trim() : undefined;
+      const contentLen = Number(res.getHeader('Content-Length'));
+      recordServerProxySpan({
+        traceId: reqTraceId,
+        endpoint: 'hls-proxy',
+        method: req.method,
+        isRange: typeof req.headers.range === 'string' && req.headers.range.trim().length > 0,
+        isHead: req.method === 'HEAD',
+        targetUrlOrHost: targetUrl,
+        routeMode,
+        turboEdge,
+        turboCache,
+        statusCode: res.statusCode,
+        totalMs,
+        bytes: Number.isFinite(contentLen) && contentLen > 0 ? contentLen : undefined,
+        fallbackReason,
+      });
+    });
 
     const requiresLegacy =
       forceAac ||

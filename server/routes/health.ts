@@ -27,6 +27,12 @@ import {
   runSyntheticHealthProbe,
 } from '../services/syntheticHealthMonitor.ts';
 import { getTvBuildSignature } from '../utils/tvBuildSignature.ts';
+import {
+  formatPlaybackDiagnosticsMarkdown,
+  playbackTraceBodySchema,
+  queryPlaybackDiagnostics,
+  recordClientPlaybackTrace,
+} from '../services/playbackDiagnosticLog.ts';
 
 export const clientErrorReportSchema = z.object({
   message: z.string().trim().min(1).max(400),
@@ -690,5 +696,72 @@ export function registerOperationalRoutes(
       p95StartupMs: p95,
       avgRebuffers: Number(avgRebuffers.toFixed(2)),
     });
+  });
+
+  const playbackTraceRateLimit = createSlidingWindowRateLimiter({
+    maxRequests: 60,
+    windowMs: 60_000,
+    keyPrefix: 'playback-trace',
+  });
+
+  app.post(
+    '/api/metrics/playback-trace',
+    playbackTraceRateLimit,
+    validateBody(playbackTraceBodySchema),
+    (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const body = req.body as z.infer<typeof playbackTraceBodySchema>;
+      const saved = recordClientPlaybackTrace(body);
+      return res.json({ success: true, traceId: saved.traceId });
+    }
+  );
+
+  app.get('/api/metrics/playback-traces', (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized metrics read' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const hours = Number(req.query.hours) || 24;
+    const limit = Number(req.query.limit) || 40;
+    const channelFilter = typeof req.query.channel === 'string' ? req.query.channel : undefined;
+    const contentType =
+      req.query.type === 'live' || req.query.type === 'vod' ? req.query.type : undefined;
+    const minTtffMs = Number(req.query.minTtffMs) || 0;
+    const onlyIssues = req.query.issues === '1' || req.query.issues === 'true';
+    const report = queryPlaybackDiagnostics({
+      hours,
+      limit,
+      channelFilter,
+      contentType,
+      minTtffMs,
+      onlyIssues,
+    });
+    if (req.query.format === 'markdown' || req.query.format === 'md') {
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      return res.send(formatPlaybackDiagnosticsMarkdown(report));
+    }
+    return res.json(report);
+  });
+
+  app.get('/api/metrics/playback-traces/report', (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized metrics read' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const hours = Number(req.query.hours) || 24;
+    const limit = Number(req.query.limit) || 40;
+    const channelFilter = typeof req.query.channel === 'string' ? req.query.channel : undefined;
+    const contentType =
+      req.query.type === 'live' || req.query.type === 'vod' ? req.query.type : undefined;
+    const onlyIssues = req.query.issues === '1' || req.query.issues === 'true';
+    const report = queryPlaybackDiagnostics({
+      hours,
+      limit,
+      channelFilter,
+      contentType,
+      onlyIssues,
+    });
+    res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+    return res.send(formatPlaybackDiagnosticsMarkdown(report));
   });
 }

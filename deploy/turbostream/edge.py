@@ -16,6 +16,7 @@ HOST = "riffantv.duckdns.org"
 ROUTER = Path("/etc/dokploy/traefik/dynamic/riffan-turbo-edge.yml")
 PRIVATE = Path("/root/.riffan-turbo-edge/turbostream-private.json")
 PRIVATE_ENV = Path("/root/.riffan-turbo-edge/edge.env")
+STATE_DIR = Path("/root/.riffan-turbo-edge/state")
 PREFIX = "/api/turbostream/media/"
 SYSTEMD_SERVICE = Path("/etc/systemd/system/riffan-turbo-edge-sync.service")
 SYSTEMD_TIMER = Path("/etc/systemd/system/riffan-turbo-edge-sync.timer")
@@ -178,10 +179,18 @@ def status(quiet_return=False):
             result["edge_env_matches_app"] = False
         if len(edge_ids) == 1:
             result["same_image"] = docker("inspect", "--format", "{{.Image}}", EDGE).decode().strip() == image
+            try:
+                edge_mounts = json.loads(docker("inspect", "--format", "{{json .Mounts}}", EDGE).decode())
+                result["edge_state_dir_mounted"] = any(
+                    m.get("Destination") == "/run/turbo-state" and m.get("RW") for m in edge_mounts
+                )
+            except (RuntimeError, ValueError, TypeError):
+                result["edge_state_dir_mounted"] = False
             result["version_drift"] = (
                 not result.get("same_image", False)
                 or not result.get("edge_map_matches_app", False)
                 or not result.get("edge_env_matches_app", False)
+                or not result.get("edge_state_dir_mounted", False)
             )
             result["needs_refresh"] = bool(result["version_drift"])
         else:
@@ -338,10 +347,13 @@ def preflight():
 def start_and_verify_edge(entrypoints, tls, priority, entrypoint, raw, image, forwarded_env):
     PRIVATE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(PRIVATE.parent, 0o700)
+    STATE_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(STATE_DIR, 0o700)
     atomic(PRIVATE, raw, 0o600)
     run_args = [
         "run",
         "-d",
+        "--init",
         "--name",
         EDGE,
         "--network",
@@ -360,10 +372,14 @@ def start_and_verify_edge(entrypoints, tls, priority, entrypoint, raw, image, fo
         "ALL",
         "--mount",
         "type=bind,src=" + str(PRIVATE) + ",dst=/run/turbo-private.json,readonly",
+        "--mount",
+        "type=bind,src=" + str(STATE_DIR) + ",dst=/run/turbo-state",
         "-e",
         "TURBOSTREAM_MODE=on",
         "-e",
         "TURBOSTREAM_PRIVATE_FILE=/run/turbo-private.json",
+        "-e",
+        "DATA_DIR=/run/turbo-state",
         "-e",
         "PUBLIC_BASE_URL=https://" + HOST,
         "-e",
@@ -501,16 +517,21 @@ def refresh():
     current_env = PRIVATE_ENV.read_bytes() if PRIVATE_ENV.is_file() else b""
     if len(ids) == 1 and ROUTER.is_file() and PRIVATE.is_file():
         try:
+            edge_mounts = json.loads(docker("inspect", "--format", "{{json .Mounts}}", EDGE).decode())
+            has_state_mount = any(
+                m.get("Destination") == "/run/turbo-state" and m.get("RW") for m in edge_mounts
+            )
             if (
                 docker("inspect", "--format", "{{.Image}}", EDGE).decode().strip() == image
                 and docker("inspect", "--format", "{{.State.Health.Status}}", EDGE).decode().strip() == "healthy"
                 and PRIVATE.read_bytes() == raw
                 and current_env == forwarded_env
+                and has_state_mount
                 and docker("exec", EDGE, "cat", "/run/turbo-private.json") == raw
             ):
-                print("Edge already matches the healthy application image, env, and map.")
+                print("Edge already matches the healthy application image, env, state mount, and map.")
                 return
-        except (RuntimeError, OSError):
+        except (RuntimeError, OSError, ValueError, TypeError):
             pass
 
     prev = snapshot_previous_edge()

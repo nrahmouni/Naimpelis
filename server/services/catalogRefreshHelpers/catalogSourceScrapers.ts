@@ -461,10 +461,25 @@ export function parseSeriesMetroCardsFromHtml(
   };
 
   const extractPosterFromBlock = (block: string): string => {
-    const attrRe = /\b(?:data-litespeed-src|data-lazy-src|data-src|src)=["']([^"']+)["']/gi;
+    const attrRe =
+      /\b(?:data-litespeed-src|data-lazy-src|data-original|data-src|src)=["']([^"']+)["']/gi;
     let imgMatch: RegExpExecArray | null;
     while ((imgMatch = attrRe.exec(block)) !== null) {
       const candidate = normalizePoster(String(imgMatch[1] || ''));
+      if (candidate) return candidate;
+    }
+    const srcsetRe = /\b(?:data-lazy-srcset|data-srcset|srcset)=["']([^"']+)["']/gi;
+    while ((imgMatch = srcsetRe.exec(block)) !== null) {
+      const firstEntry = String(imgMatch[1] || '')
+        .split(',')[0]
+        ?.trim()
+        .split(/\s+/)[0];
+      const candidate = normalizePoster(firstEntry || '');
+      if (candidate) return candidate;
+    }
+    const bgRe = /background-image\s*:\s*url\((['"]?)([^'")]+)\1\)/gi;
+    while ((imgMatch = bgRe.exec(block)) !== null) {
+      const candidate = normalizePoster(String(imgMatch[2] || ''));
       if (candidate) return candidate;
     }
     return '';
@@ -476,15 +491,21 @@ export function parseSeriesMetroCardsFromHtml(
       .map((w) => (w ? w[0].toUpperCase() + w.slice(1) : ''))
       .join(' ');
 
+  const isReservedSlug = (slug: string): boolean =>
+    !slug || slug === 'page' || slug === 'category' || slug === 'tag' || slug === 'feed';
+
   const articleRe = /<article\b[^>]*>([\s\S]*?)<\/article>/gi;
   let am: RegExpExecArray | null;
   while ((am = articleRe.exec(html)) !== null && results.length < limit) {
     const block = am[1] || '';
-    const hrefMatch = block.match(/href=["']((?:https?:\/\/[^"']+)?\/serie\/([a-z0-9-]+)\/?)["']/i);
+    const hrefMatch = block.match(
+      /href=["']((?:https?:\/\/[^"']+)?\/series?\/([a-z0-9][a-z0-9_-]*)\/?(?:\?[^"']*)?)["']/i
+    );
     if (!hrefMatch) continue;
-    const href = normalizeHref(String(hrefMatch[1] || ''));
+    const rawHref = String(hrefMatch[1] || '').split('?')[0];
+    const href = normalizeHref(rawHref);
     const slug = String(hrefMatch[2] || '').trim().toLowerCase();
-    if (!href || !slug || seenSlugs.has(slug)) continue;
+    if (!href || isReservedSlug(slug) || seenSlugs.has(slug)) continue;
 
     const absPoster = extractPosterFromBlock(block);
     if (!absPoster) continue;
@@ -510,23 +531,26 @@ export function parseSeriesMetroCardsFromHtml(
     });
   }
 
-  if (results.length > 0) return results;
-
+  // Always scan anchor-based card markup too (deduplicated by slug) so a single
+  // featured <article> hero on the page never hides the rest of the catalog grid.
   const cardRe =
-    /<a[^>]+href=["']((?:https?:\/\/[^"']+)?\/serie\/([a-z0-9-]+)\/?)["'][^>]*>([\s\S]{0,750}?)<\/a>/gi;
+    /<a[^>]+href=["']((?:https?:\/\/[^"']+)?\/series?\/([a-z0-9][a-z0-9_-]*)\/?(?:\?[^"']*)?)["'][^>]*>([\s\S]{0,900}?)<\/a>/gi;
   let m: RegExpExecArray | null;
   while ((m = cardRe.exec(html)) !== null && results.length < limit) {
-    const href = normalizeHref(String(m[1] || ''));
+    const rawHref = String(m[1] || '').split('?')[0];
+    const href = normalizeHref(rawHref);
     const slug = String(m[2] || '').trim().toLowerCase();
     const block = m[3] || '';
+    if (!href || isReservedSlug(slug) || seenSlugs.has(slug)) continue;
     const absPoster = extractPosterFromBlock(block);
+    if (!absPoster) continue;
     const titleMatch =
       block.match(/<h[234][^>]*>([^<]{2,120})<\/h[234]>/i) ||
-      block.match(/alt=["'](?:Image\s+)?([^"']{2,120})["']/i);
+      block.match(/alt=["'](?:Image\s+)?([^"']{2,120})["']/i) ||
+      block.match(/title=["']([^"']{2,120})["']/i);
     const rawTitle = String(titleMatch?.[1] || '')
       .replace(/\s+/g, ' ')
       .trim();
-    if (!href || !slug || !absPoster || seenSlugs.has(slug)) continue;
     seenSlugs.add(slug);
     results.push({
       slug,
@@ -553,13 +577,16 @@ export async function refreshSeriesMetroSource(): Promise<SourceRefreshMetric> {
 
     const raceCatalogPath = async (
       catalogPath: string
-    ): Promise<{ html: string; origin: string; catalogPath: string } | null> => {
+    ): Promise<{ html: string; origin: string; catalogPath: string; parsedCount: number } | null> => {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const attempt = Promise.any(
         SERIES_METRO_MIRRORS.map(async (origin) => {
           const fetched = await fetchHtmlSafe(`${origin}${catalogPath}`, `${origin}/`);
-          if (fetched && fetched.length > 500 && /\/serie\/[a-z0-9-]+/i.test(fetched)) {
-            return { html: fetched, origin, catalogPath };
+          if (fetched && fetched.length > 500 && /\/series?\/[a-z0-9-]+/i.test(fetched)) {
+            const parsedCount = parseSeriesMetroCardsFromHtml(fetched, origin, 24).length;
+            if (parsedCount > 0) {
+              return { html: fetched, origin, catalogPath, parsedCount };
+            }
           }
           throw new Error('empty_seriesmetro_mirror');
         })
@@ -568,7 +595,7 @@ export async function refreshSeriesMetroSource(): Promise<SourceRefreshMetric> {
         return await Promise.race([
           attempt,
           new Promise<null>((resolve) => {
-            timer = setTimeout(() => resolve(null), 4_200);
+            timer = setTimeout(() => resolve(null), 5_500);
             timer.unref?.();
           }),
         ]);
@@ -577,14 +604,22 @@ export async function refreshSeriesMetroSource(): Promise<SourceRefreshMetric> {
       }
     };
 
+    let bestCandidate: { html: string; origin: string; catalogPath: string; parsedCount: number } | null = null;
     for (const catalogPath of SERIES_METRO_CATALOG_PATHS) {
       const winner = await raceCatalogPath(catalogPath);
       if (winner) {
-        htmlPages.push(winner.html);
-        activeOrigin = winner.origin;
-        activeCatalogPath = winner.catalogPath;
-        break;
+        if (!bestCandidate || winner.parsedCount > bestCandidate.parsedCount) {
+          bestCandidate = winner;
+        }
+        if (winner.parsedCount >= 4) {
+          break;
+        }
       }
+    }
+    if (bestCandidate) {
+      htmlPages.push(bestCandidate.html);
+      activeOrigin = bestCandidate.origin;
+      activeCatalogPath = bestCandidate.catalogPath;
     }
 
     if (htmlPages.length > 0 && activeCatalogPath !== '/') {
@@ -593,7 +628,7 @@ export async function refreshSeriesMetroSource(): Promise<SourceRefreshMetric> {
       await runBoundedPool(extraPageNums, 3, async (pageNum) => {
         const pageUrl = `${activeOrigin}${baseCatalogClean}/page/${pageNum}/`;
         const pageHtml = await fetchHtmlSafe(pageUrl, `${activeOrigin}${activeCatalogPath}`).catch(() => '');
-        if (pageHtml && pageHtml.length > 500 && /\/serie\/[a-z0-9-]+/i.test(pageHtml)) {
+        if (pageHtml && pageHtml.length > 500 && /\/series?\/[a-z0-9-]+/i.test(pageHtml)) {
           htmlPages.push(pageHtml);
         }
       });

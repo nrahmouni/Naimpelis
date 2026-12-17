@@ -11375,22 +11375,22 @@ function isAllowedSafePlayerLibraryUrl(absUrl) {
   try {
     const u = new URL(absUrl);
     const host = u.hostname.toLowerCase();
-    const path40 = u.pathname.toLowerCase();
+    const path41 = u.pathname.toLowerCase();
     if (host === "ajax.googleapis.com") {
-      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path40);
+      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path41);
     }
     if (host === "cdnjs.cloudflare.com") {
       return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr|font-awesome|clappr|shaka-player|dashjs)\//i.test(
-        path40
+        path41
       );
     }
     if (host === "cdn.jsdelivr.net" || host === "unpkg.com") {
       return /\/(jquery|hls\.js|video\.js|plyr|clappr|artplayer|shaka-player|dashjs)(?:@|\/)/i.test(
-        path40
+        path41
       );
     }
     if (host === "code.jquery.com") {
-      return /^\/jquery-/i.test(path40);
+      return /^\/jquery-/i.test(path41);
     }
     if (/(?:^|\.)(?:example\.com|jwplayer\.com)$/i.test(host)) {
       return true;
@@ -14027,7 +14027,7 @@ function reportStreamInterruption(rawSessionKey, input) {
   recentInterruptionAlertMap.set(throttleKey, now);
   const urlDiag = input.url ? sanitizeUrlForDiagnosticLog(input.url) : void 0;
   const host = urlDiag?.host || prev?.host;
-  const path40 = urlDiag?.path || prev?.path;
+  const path41 = urlDiag?.path || prev?.path;
   const component = input.component || prev?.component || "stream";
   const defaultMsg = wasHealthy ? "stream_sudden_stop_after_healthy" : "stream_playback_interrupted";
   if (ENV.nodeEnv !== "test" || Boolean(process.env.VITEST)) {
@@ -14051,7 +14051,7 @@ function reportStreamInterruption(rawSessionKey, input) {
         ...input.channelId || prev?.channelId ? { channelId: input.channelId || prev?.channelId } : {},
         ...input.channelName || prev?.channelName ? { channelName: input.channelName || prev?.channelName } : {},
         ...host ? { host } : {},
-        ...path40 ? { path: path40 } : {},
+        ...path41 ? { path: path41 } : {},
         ...input.extraContext || {}
       }
     });
@@ -23958,9 +23958,9 @@ function buildSignalRecord(params) {
     priorityScore
   };
 }
-async function fetchStrmApiJson(path40, timeoutMs = 4500) {
-  const sep = path40.includes("?") ? "&" : "?";
-  const url = `${STRM_API_BASE}/${path40}${sep}t=${buildCacheBusterTs()}`;
+async function fetchStrmApiJson(path41, timeoutMs = 4500) {
+  const sep = path41.includes("?") ? "&" : "?";
+  const url = `${STRM_API_BASE}/${path41}${sep}t=${buildCacheBusterTs()}`;
   const reqHeaders = {
     "User-Agent": CHROME_UA2,
     Origin: "https://futbolvivo.tv",
@@ -23979,7 +23979,7 @@ async function fetchStrmApiJson(path40, timeoutMs = 4500) {
       raw = await res.text();
     }
   } catch (err) {
-    logger.debug({ path: path40, err: err?.message }, "futbolvivo_api_native_fetch_error");
+    logger.debug({ path: path41, err: err?.message }, "futbolvivo_api_native_fetch_error");
   }
   if (!raw) {
     try {
@@ -23987,20 +23987,20 @@ async function fetchStrmApiJson(path40, timeoutMs = 4500) {
       raw = curlRes.text;
     } catch (curlErr) {
       logger.warn(
-        { path: path40, httpStatus: lastStatus, err: curlErr?.message },
+        { path: path41, httpStatus: lastStatus, err: curlErr?.message },
         "futbolvivo_api_fetch_failed"
       );
       return null;
     }
   }
   if (!raw || !raw.trim()) {
-    logger.warn({ path: path40, httpStatus: lastStatus }, "futbolvivo_api_empty_response");
+    logger.warn({ path: path41, httpStatus: lastStatus }, "futbolvivo_api_empty_response");
     return null;
   }
   const parsed = decryptFutbolVivoPayload(raw.trim());
   if (!parsed) {
     logger.warn(
-      { path: path40, httpStatus: lastStatus, preview: raw.trim().slice(0, 80) },
+      { path: path41, httpStatus: lastStatus, preview: raw.trim().slice(0, 80) },
       "futbolvivo_api_decrypt_failed"
     );
   }
@@ -25934,7 +25934,7 @@ var init_channelHealthMonitor = __esm({
           const isHttpsCdn = /^https:\/\//i.test(unwrapped) && !isResidentialDvb && !isWebEmbed && !isGeoBlockedDirectCdn;
           const qualityTier = isUhdHevc ? 4 : /576p|480p|360p/.test(q) || /azotosolutions\.com/i.test(src) ? 3 : /720p/.test(q) ? 2 : 0;
           const transportPenalty = /interactvty\.pro/i.test(src) ? 1500 : isGeoBlockedDirectCdn ? 1800 : isWebEmbed ? 2500 : 0;
-          const penaltyMs = (health?.qoeFailures || 0) * 1500 + (health?.qoeRebuffers || 0) * 250 + transportPenalty;
+          const penaltyMs = (health?.qoeFailures || 0) * 1500 + (health?.qoeRebuffers || 0) * 350 + transportPenalty;
           const effectiveLatency = Math.max(
             1,
             (health?.latencyMs ?? (health?.status === "unknown" ? 1200 : 800)) + penaltyMs
@@ -25942,6 +25942,7 @@ var init_channelHealthMonitor = __esm({
           const status = health?.status ?? "unknown";
           const isNativePrimary = isFutbolVivo || isResidentialDvb;
           const effectiveStatusRank = status === "unknown" && isNativePrimary ? STATUS_RANK.up : STATUS_RANK[status];
+          const isSlowHealthyTrack = status === "up" && effectiveLatency > 2e3;
           return {
             track: health ? { ...track, health } : { ...track },
             originalIndex,
@@ -25955,6 +25956,7 @@ var init_channelHealthMonitor = __esm({
             isProvidersLive,
             status,
             effectiveStatusRank,
+            isSlowHealthyTrack,
             qualityTier,
             latencyBucket: Math.floor(effectiveLatency / 750)
           };
@@ -25972,6 +25974,9 @@ var init_channelHealthMonitor = __esm({
           }
           const rankDiff = a.effectiveStatusRank - b.effectiveStatusRank;
           if (rankDiff !== 0) return rankDiff;
+          if (a.effectiveStatusRank === 0 && b.effectiveStatusRank === 0 && a.isSlowHealthyTrack !== b.isSlowHealthyTrack) {
+            return a.isSlowHealthyTrack ? 1 : -1;
+          }
           if (a.isBelix && b.isBelix && a.effectiveStatusRank === b.effectiveStatusRank) {
             return a.originalIndex - b.originalIndex;
           }
@@ -30708,12 +30713,12 @@ var init_tizenWgtBuilder = __esm({
 init_env();
 import crypto47 from "crypto";
 import dns5 from "dns";
-import fs44 from "fs";
+import fs45 from "fs";
 import express6 from "express";
 import compression from "compression";
 import { createServer } from "http";
 import { WebSocketServer as WebSocketServer3 } from "ws";
-import path39 from "path";
+import path40 from "path";
 import { fileURLToPath as fileURLToPath3 } from "url";
 
 // src/shared/channelLogos.ts
@@ -31209,7 +31214,10 @@ var CIRCUIT_BYPASS_PATHS = /* @__PURE__ */ new Set([
   "/api/metrics",
   "/api/metrics/qoe",
   "/api/metrics/client-vitals",
-  "/api/metrics/qoe/summary"
+  "/api/metrics/qoe/summary",
+  "/api/metrics/playback-trace",
+  "/api/metrics/playback-traces",
+  "/api/metrics/playback-traces/report"
 ]);
 function serviceMeshGatewayMiddleware(req, res, next) {
   const start = Date.now();
@@ -31254,9 +31262,9 @@ init_ssrfGuard();
 
 // server/routes/health.ts
 init_env();
-import fs21 from "fs";
-import path19 from "path";
-import { z } from "zod";
+import fs22 from "fs";
+import path20 from "path";
+import { z as z2 } from "zod";
 init_lruCache2();
 init_logger();
 
@@ -41642,8 +41650,8 @@ init_dvbTranscoder();
 init_runtimeMetricsCollector();
 
 // server/routes/proxies/turboStreamProxy.ts
-import { lstatSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { Readable as Readable2, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { Agent as Agent2, fetch as undiciFetch5 } from "undici";
@@ -41706,16 +41714,17 @@ function parseTurboRoutes(raw) {
       if (!["http:", "https:"].includes(source.protocol) || source.username || source.password || source.hash) {
         continue;
       }
-      const path40 = safeTurboPath(gatewayPath);
-      if (!path40 || path40.startsWith("/hls/") || path40.startsWith("/cvs/")) continue;
+      const path41 = safeTurboPath(gatewayPath);
+      if (!path41 || path41.startsWith("/hls/") || path41.startsWith("/cvs/")) continue;
       const typedKind = kind;
-      const id = createHash("sha256").update(sourceUrl + "\0" + path40 + "\0" + typedKind).digest("hex").slice(0, 32);
+      const id = createHash("sha256").update(sourceUrl + "\0" + path41 + "\0" + typedKind).digest("hex").slice(0, 32);
       result.set(sourceUrl, {
         id,
         sourceUrl,
-        gatewayPath: path40,
+        gatewayPath: path41,
         kind: typedKind,
-        audience: "public-authorized"
+        audience: "public-authorized",
+        ...rec.preferDirect === true ? { preferDirect: true } : {}
       });
     }
   } catch {
@@ -41726,8 +41735,8 @@ function parseTurboRoutes(raw) {
 function isTurboHls(route) {
   return route.kind === "live-hls" || route.kind === "vod-hls";
 }
-function sealTurboTicket(key, route, path40, now = Date.now(), initial = false) {
-  const safe = safeTurboPath(path40);
+function sealTurboTicket(key, route, path41, now = Date.now(), initial = false) {
+  const safe = safeTurboPath(path41);
   if (!safe || key.length !== 32) throw new Error("Invalid gateway ticket");
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, nonce);
@@ -41754,11 +41763,11 @@ function openTurboTicket(key, raw, now = Date.now()) {
     return null;
   }
 }
-function rewriteTurboManifest(text3, path40, makeUrl) {
-  if (!text3.trimStart().startsWith("#EXTM3U") || text3.length > 512 * 1024 || !safeTurboPath(path40)) {
+function rewriteTurboManifest(text3, path41, makeUrl) {
+  if (!text3.trimStart().startsWith("#EXTM3U") || text3.length > 512 * 1024 || !safeTurboPath(path41)) {
     throw new Error("Invalid HLS");
   }
-  const base = GATEWAY + path40;
+  const base = GATEWAY + path41;
   const rewrite = (value) => {
     if (value.includes("{$")) throw new Error("Unsupported HLS variable");
     if (isTuliproxCustomVideoPath(value, base)) throw new Error("Custom error video");
@@ -41791,12 +41800,12 @@ function parseAttr(line, name) {
   const bare = new RegExp(`(?:^|[:,])${name}=([^,\\s]+)`, "i").exec(line);
   return bare ? bare[1] : null;
 }
-function parseTurboMasterPlaylist(text3, path40) {
+function parseTurboMasterPlaylist(text3, path41) {
   const lines = text3.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (lines[0] !== "#EXTM3U") {
     return { isMaster: false, variants: [], renditions: [], unsupportedReason: "Invalid HLS" };
   }
-  const base = GATEWAY + path40;
+  const base = GATEWAY + path41;
   const variants = [];
   const renditions = [];
   let pendingStreamInf = null;
@@ -41816,7 +41825,7 @@ function parseTurboMasterPlaylist(text3, path40) {
       let safeRenditionPath = null;
       if (uriRaw) {
         safeRenditionPath = safeTurboPath(uriRaw, base);
-        if (!safeRenditionPath || safeRenditionPath === path40) {
+        if (!safeRenditionPath || safeRenditionPath === path41) {
           return { isMaster: true, variants, renditions, unsupportedReason: "Foreign HLS resource" };
         }
       }
@@ -41854,7 +41863,7 @@ function parseTurboMasterPlaylist(text3, path40) {
         continue;
       }
       const target = safeTurboPath(line, base);
-      if (!target || target === path40) {
+      if (!target || target === path41) {
         return { isMaster: true, variants, renditions, unsupportedReason: "Foreign HLS resource" };
       }
       const bw = Number(parseAttr(pendingStreamInf, "BANDWIDTH") || 0);
@@ -41880,7 +41889,7 @@ function parseTurboMasterPlaylist(text3, path40) {
   }
   return { isMaster: true, variants, renditions };
 }
-function inspectTurboMediaPlaylist(text3, path40) {
+function inspectTurboMediaPlaylist(text3, path41) {
   const lines = text3.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const invalid = {
     valid: false,
@@ -41894,7 +41903,7 @@ function inspectTurboMediaPlaylist(text3, path40) {
     targetDurationSec: null
   };
   if (lines[0] !== "#EXTM3U") return invalid;
-  const base = path40 ? GATEWAY + path40 : null;
+  const base = path41 ? GATEWAY + path41 : null;
   let pending = false;
   let segments = 0;
   let isVod = false;
@@ -42146,8 +42155,8 @@ function shouldPenalizeTurboFailure(error, clientClosed) {
 var DEFAULT_MAX_ENTRIES = 256;
 var DEFAULT_MAX_BYTES = 16 * 1024 * 1024;
 var DEFAULT_MAX_SINGLE_ENTRY_BYTES = 512 * 1024;
-var DEFAULT_LIVE_MASTER_TTL_MS = 1800;
-var DEFAULT_LIVE_PLAYLIST_TTL_MS = 950;
+var DEFAULT_LIVE_MASTER_TTL_MS = 8e3;
+var DEFAULT_LIVE_PLAYLIST_TTL_MS = 1200;
 var DEFAULT_VOD_PLAYLIST_TTL_MS = 3e4;
 var DEFAULT_INIT_SEGMENT_TTL_MS = 6e4;
 var TICKET_SAFETY_MARGIN_MS = 6e4;
@@ -42201,7 +42210,7 @@ var TurboCacheEngine = class {
         const tdMatch = /^#EXT-X-TARGETDURATION:\s*(\d+(?:\.\d+)?)/m.exec(manifestText);
         if (tdMatch) {
           const tdMs = Number(tdMatch[1]) * 1e3;
-          ttlMs = Number.isFinite(tdMs) && tdMs > 0 ? Math.max(500, Math.min(1400, Math.round(tdMs * 0.25))) : this.ttlByType["live-playlist"];
+          ttlMs = Number.isFinite(tdMs) && tdMs > 0 ? Math.max(500, Math.min(1800, Math.round(tdMs * 0.25))) : this.ttlByType["live-playlist"];
         } else {
           ttlMs = this.ttlByType["live-playlist"];
         }
@@ -42489,6 +42498,15 @@ function parseSingleByteRange(raw) {
     return { valid: false, reason: "Unsupported range" };
   }
   return { valid: true, kind: "closed", start, end };
+}
+function isBenignManifestRangeHeader(rangeRaw) {
+  const trimmed = String(rangeRaw || "").trim();
+  if (!trimmed) return true;
+  const parsed = parseSingleByteRange(trimmed);
+  if (!parsed.valid) return false;
+  if (parsed.kind === "open") return parsed.start === 0;
+  if (parsed.kind === "closed") return parsed.start === 0 && parsed.end >= 511;
+  return false;
 }
 function parseContentRangeHeader(raw) {
   const match = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(raw.trim());
@@ -43755,10 +43773,48 @@ var recovery = new TurboRecoveryPolicy({
   onRecover: () => perfMonitor.recordCooldownRecovery()
 });
 var REDIS_DIRECT_PREF_PREFIX = "riffantv:v1:turbo:directpref:";
-var DIRECT_PREF_TTL_MS = 30 * 6e4;
-var DIRECT_PREF_TTL_SEC = 30 * 60;
+var DIRECT_PREF_TTL_MS = 24 * 60 * 6e4;
+var DIRECT_PREF_TTL_SEC = 24 * 60 * 60;
 var MAX_DIRECT_PREF_ENTRIES = 512;
 var directPreferredRoutes = /* @__PURE__ */ new Map();
+function getDirectPrefDiskPath() {
+  if (process.env.VITEST || process.env.NODE_ENV === "test") return null;
+  return join(process.env.DATA_DIR || "/app/data", "turbo-direct-prefs.json");
+}
+function hydrateDirectPreferredRoutes() {
+  const diskPath = getDirectPrefDiskPath();
+  if (!diskPath) return;
+  try {
+    const info = lstatSync(diskPath);
+    if (!info.isFile() || info.size > 256 * 1024) return;
+    const parsed = JSON.parse(readFileSync(diskPath, "utf8"));
+    if (!parsed || typeof parsed !== "object") return;
+    const now = Date.now();
+    for (const [id, exp] of Object.entries(parsed)) {
+      if (typeof id === "string" && id && typeof exp === "number" && Number.isFinite(exp) && exp > now) {
+        directPreferredRoutes.set(id, Math.min(exp, now + DIRECT_PREF_TTL_MS));
+      }
+      if (directPreferredRoutes.size >= MAX_DIRECT_PREF_ENTRIES) break;
+    }
+  } catch {
+  }
+}
+function persistDirectPreferredRoutes(now = Date.now()) {
+  const diskPath = getDirectPrefDiskPath();
+  if (!diskPath) return;
+  try {
+    const payload = {};
+    for (const [id, exp] of directPreferredRoutes.entries()) {
+      if (exp > now) payload[id] = exp;
+    }
+    mkdirSync(dirname(diskPath), { recursive: true, mode: 488 });
+    const tmp = `${diskPath}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(payload), { encoding: "utf8", mode: 384 });
+    renameSync(tmp, diskPath);
+  } catch {
+  }
+}
+hydrateDirectPreferredRoutes();
 function markRoutePreferDirect(routeId, now = Date.now()) {
   if (!routeId) return;
   if (directPreferredRoutes.size >= MAX_DIRECT_PREF_ENTRIES) {
@@ -43776,6 +43832,7 @@ function markRoutePreferDirect(routeId, now = Date.now()) {
   if (!alreadyPreferred) {
     counters.directPromotions++;
   }
+  persistDirectPreferredRoutes(now);
   if (isRedisReady()) {
     void redisSetRawJson(
       `${REDIS_DIRECT_PREF_PREFIX}${routeId}`,
@@ -43883,8 +43940,8 @@ function recordFailure(error) {
   }
 }
 var active2 = 0;
-async function fetchGateway(path40, options) {
-  const url = TURBO_GATEWAY_ORIGIN + path40;
+async function fetchGateway(path41, options) {
+  const url = TURBO_GATEWAY_ORIGIN + path41;
   const headers2 = {
     "Accept-Encoding": "identity",
     ...options.range ? { Range: options.range } : {}
@@ -43936,25 +43993,46 @@ function publicPrefix() {
     return "";
   }
 }
-function isCacheablePublicRequest(req, route) {
+function isCacheablePublicRequest(req, route, isManifestRequest = false) {
   if (route.audience !== "public-authorized") return false;
-  if (req.method !== "GET") return false;
-  if (typeof req.headers.range === "string" && req.headers.range.trim()) return false;
+  if (isManifestRequest) {
+    if (req.method !== "GET" && req.method !== "HEAD") return false;
+    const rangeHeader = typeof req.headers.range === "string" ? req.headers.range.trim() : "";
+    if (rangeHeader && !isBenignManifestRangeHeader(rangeHeader)) return false;
+  } else {
+    if (req.method !== "GET") return false;
+    if (typeof req.headers.range === "string" && req.headers.range.trim()) return false;
+  }
   if (typeof req.headers.authorization === "string" && req.headers.authorization.trim()) return false;
   if (typeof req.headers.cookie === "string" && req.headers.cookie.trim()) return false;
   return true;
 }
-function masterCacheScopeKey(route, path40) {
-  return `master:${route.id}:${publicPrefix()}:${path40}`;
+function sendHlsManifestResponse(req, res, payload) {
+  applyProxyCorsHeaders(res, getOrCreateRequestId(req));
+  res.setHeader("Cache-Control", "private, no-store");
+  res.setHeader("Accept-Ranges", "none");
+  res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
+  res.setHeader("Content-Length", String(payload.body.byteLength));
+  res.setHeader("X-Riffan-Media-Route", payload.routeHeader);
+  res.setHeader("X-Riffan-Turbo-Cache", payload.cacheState);
+  if (payload.renewedTicket) res.setHeader("X-Riffan-Ticket-Renewed", "1");
+  if (req.method === "HEAD") {
+    res.status(200).end();
+    return;
+  }
+  res.status(200).send(payload.body);
 }
-function manifestCacheScopeKey(route, path40) {
-  return `m:${route.id}:${publicPrefix()}:${path40}`;
+function masterCacheScopeKey(route, path41) {
+  return `master:${route.id}:${publicPrefix()}:${path41}`;
 }
-function initSegmentCacheScopeKey(route, path40) {
-  return `init:${route.id}:${path40}`;
+function manifestCacheScopeKey(route, path41) {
+  return `m:${route.id}:${publicPrefix()}:${path41}`;
 }
-function probeDedupeKey(route, path40) {
-  return `probe:${route.id}:${path40}`;
+function initSegmentCacheScopeKey(route, path41) {
+  return `init:${route.id}:${path41}`;
+}
+function probeDedupeKey(route, path41) {
+  return `probe:${route.id}:${path41}`;
 }
 async function readBoundedBytes(response, limit, oversizeError) {
   const declaredLen = parseStrictContentLength(response.headers.get("content-length"));
@@ -44147,7 +44225,7 @@ async function loadValidatedMediaPlaylist(key, route, childPath, signal, timeout
     firstSegmentPath: entry.meta?.firstSegmentPath ?? null
   };
 }
-async function loadQualifiedInitialHls(key, route, path40, signal, allowCache) {
+async function loadQualifiedInitialHls(key, route, path41, signal, allowCache) {
   const fetchAndQualify = async (leaderSignal) => {
     const entryCtrl = new AbortController();
     const onLeaderAbort = () => entryCtrl.abort();
@@ -44161,17 +44239,17 @@ async function loadQualifiedInitialHls(key, route, path40, signal, allowCache) {
     entryTimer.unref?.();
     let upstream;
     try {
-      upstream = await fetchGateway(path40, { method: "GET", signal: entryCtrl.signal });
+      upstream = await fetchGateway(path41, { method: "GET", signal: entryCtrl.signal });
       if (!upstream.ok) throw new Error("Gateway HTTP " + upstream.status);
       const body = await readManifest(upstream);
       const now = Date.now();
       const ticketExpiresAt = now + TICKET_LIFETIME_MS;
       const rewrittenText = rewriteTurboManifest(
         body,
-        path40,
+        path41,
         (child) => publicPrefix() + "/api/turbostream/media/" + sealTurboTicket(key, route, child, now)
       );
-      const master = parseTurboMasterPlaylist(body, path40);
+      const master = parseTurboMasterPlaylist(body, path41);
       if (master.unsupportedReason) {
         throw new Error(master.unsupportedReason);
       }
@@ -44200,7 +44278,7 @@ async function loadQualifiedInitialHls(key, route, path40, signal, allowCache) {
           ttlMs: ttlMs2
         };
       }
-      const timeline = inspectTurboMediaPlaylist(body, path40);
+      const timeline = inspectTurboMediaPlaylist(body, path41);
       if (!timeline.valid) throw new Error(timeline.customErrorVideo ? "Custom error video" : "Invalid HLS");
       if (timeline.initMapPath) {
         await probeInitialMediaSegment(route, timeline.initMapPath, true, leaderSignal);
@@ -44235,7 +44313,7 @@ async function loadQualifiedInitialHls(key, route, path40, signal, allowCache) {
     const direct = await fetchAndQualify(signal);
     return { rewritten: direct.body, cacheState: "miss" };
   }
-  const cacheKey = masterCacheScopeKey(route, path40);
+  const cacheKey = masterCacheScopeKey(route, path41);
   const { entry, cacheState } = await turboCache.getOrLoad(cacheKey, fetchAndQualify, { signal });
   return { rewritten: entry.body, cacheState };
 }
@@ -44320,9 +44398,9 @@ function createPrefixedReadable(firstChunk, reader, doneAfterProbe) {
     }
   });
 }
-async function deliver(req, res, route, path40, initial) {
+async function deliver(req, res, route, path41, initial) {
   const key = KEY;
-  if (!key || safeTurboPath(path40) !== path40) throw new Error("Gateway unavailable");
+  if (!key || safeTurboPath(path41) !== path41) throw new Error("Gateway unavailable");
   if (active2 >= MAX_IN_FLIGHT) throw new Error("Gateway capacity");
   const rangeRaw = typeof req.headers.range === "string" ? req.headers.range.trim() : "";
   let parsedRange = null;
@@ -44331,11 +44409,16 @@ async function deliver(req, res, route, path40, initial) {
     if (!parsedRange.valid) throw new Error("Unsupported range");
   }
   const startedAt = performance.now();
-  const isManifestPath = /\.m3u8(?:\?|$)/i.test(path40);
+  const isManifestPath = /\.m3u8(?:\?|$)/i.test(path41);
   const isInitialHls = initial && isTurboHls(route);
-  const allowCache = isCacheablePublicRequest(req, route);
+  const isManifestRequest = isInitialHls || isManifestPath;
+  const allowCache = isCacheablePublicRequest(req, route, isManifestRequest);
+  const manifestMethodAllowed = req.method === "GET" || req.method === "HEAD";
+  const manifestRangeAllowed = isBenignManifestRangeHeader(rangeRaw);
   if (isInitialHls) {
-    if (req.method === "HEAD" || rangeRaw) throw new Error("Unsupported manifest request");
+    if (!manifestMethodAllowed || !manifestRangeAllowed) {
+      throw new Error("Unsupported manifest request");
+    }
     const ctrl2 = new AbortController();
     const closed2 = () => {
       if (!res.writableEnded) ctrl2.abort();
@@ -44346,7 +44429,7 @@ async function deliver(req, res, route, path40, initial) {
       const { rewritten, cacheState } = await loadQualifiedInitialHls(
         key,
         route,
-        path40,
+        path41,
         ctrl2.signal,
         allowCache
       );
@@ -44354,19 +44437,21 @@ async function deliver(req, res, route, path40, initial) {
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
       perfMonitor.recordManifestDelivered(elapsedMs, cacheState === "hit");
-      applyProxyCorsHeaders(res, getOrCreateRequestId(req));
-      res.setHeader("Cache-Control", "private, no-store");
-      res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
-      res.setHeader("X-Riffan-Media-Route", "turbostream");
-      res.setHeader("X-Riffan-Turbo-Cache", cacheState);
-      res.status(200).send(rewritten);
+      sendHlsManifestResponse(req, res, {
+        body: rewritten,
+        routeHeader: "turbostream",
+        cacheState
+      });
       return;
     } finally {
       res.off("close", closed2);
       active2--;
     }
   }
-  if (!initial && isManifestPath && req.method === "GET" && !rangeRaw) {
+  if (!initial && isManifestPath) {
+    if (!manifestMethodAllowed || !manifestRangeAllowed) {
+      throw new Error("Unsupported manifest request");
+    }
     const ctrl2 = new AbortController();
     const closed2 = () => {
       if (!res.writableEnded) ctrl2.abort();
@@ -44377,7 +44462,7 @@ async function deliver(req, res, route, path40, initial) {
       const { rewritten, cacheState } = await loadValidatedMediaPlaylist(
         key,
         route,
-        path40,
+        path41,
         ctrl2.signal,
         CHILD_MANIFEST_TIMEOUT_MS,
         allowCache
@@ -44386,12 +44471,11 @@ async function deliver(req, res, route, path40, initial) {
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
       perfMonitor.recordManifestDelivered(elapsedMs, cacheState === "hit");
-      applyProxyCorsHeaders(res, getOrCreateRequestId(req));
-      res.setHeader("Cache-Control", "private, no-store");
-      res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
-      res.setHeader("X-Riffan-Media-Route", "turbostream");
-      res.setHeader("X-Riffan-Turbo-Cache", cacheState);
-      res.status(200).send(rewritten);
+      sendHlsManifestResponse(req, res, {
+        body: rewritten,
+        routeHeader: "turbostream",
+        cacheState
+      });
       return;
     } finally {
       res.off("close", closed2);
@@ -44399,7 +44483,7 @@ async function deliver(req, res, route, path40, initial) {
     }
   }
   if (!initial && !isManifestPath && allowCache) {
-    const cachedInit = turboCache.get(initSegmentCacheScopeKey(route, path40));
+    const cachedInit = turboCache.get(initSegmentCacheScopeKey(route, path41));
     if (cachedInit) {
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
@@ -44435,7 +44519,7 @@ async function deliver(req, res, route, path40, initial) {
   };
   active2++;
   try {
-    upstream = await fetchGateway(path40, {
+    upstream = await fetchGateway(path41, {
       method: req.method === "HEAD" ? "HEAD" : "GET",
       signal: ctrl.signal,
       range: rangeRaw || void 0
@@ -44464,25 +44548,26 @@ async function deliver(req, res, route, path40, initial) {
     const ct = (upstream.headers.get("content-type") || "").toLowerCase();
     const isManifest = ct.includes("mpegurl") || isManifestPath;
     if (isManifest) {
-      if (req.method === "HEAD" || rangeRaw) throw new Error("Unsupported manifest request");
+      if (!manifestMethodAllowed || !manifestRangeAllowed) {
+        throw new Error("Unsupported manifest request");
+      }
       const body = await readManifest(upstream);
-      const timeline = inspectTurboMediaPlaylist(body, path40);
+      const timeline = inspectTurboMediaPlaylist(body, path41);
       if (!timeline.valid) throw new Error(timeline.customErrorVideo ? "Custom error video" : "Invalid HLS");
       const rewritten = rewriteTurboManifest(
         body,
-        path40,
+        path41,
         (child) => publicPrefix() + "/api/turbostream/media/" + sealTurboTicket(key, route, child)
       );
       if (ctrl.signal.aborted || res.destroyed) throw new Error("Closed");
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
       perfMonitor.recordManifestDelivered(elapsedMs, false);
-      applyProxyCorsHeaders(res, getOrCreateRequestId(req));
-      res.setHeader("Cache-Control", "private, no-store");
-      res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
-      res.setHeader("X-Riffan-Media-Route", "turbostream");
-      res.setHeader("X-Riffan-Turbo-Cache", "miss");
-      res.status(200).send(rewritten);
+      sendHlsManifestResponse(req, res, {
+        body: Buffer.from(rewritten, "utf8"),
+        routeHeader: "turbostream",
+        cacheState: "miss"
+      });
       return;
     }
     if (!/^(?:video\/|audio\/|application\/octet-stream|text\/vtt)/i.test(ct)) {
@@ -44581,10 +44666,16 @@ async function deliver(req, res, route, path40, initial) {
   }
 }
 var DIRECT_ENTRY_TIMEOUT_MS = 4500;
-function isCacheableDirectRequest(req, ticket) {
+function isCacheableDirectRequest(req, ticket, isManifestRequest = false) {
   if (ticket.kind === "aes-key") return false;
-  if (req.method !== "GET") return false;
-  if (typeof req.headers.range === "string" && req.headers.range.trim()) return false;
+  if (isManifestRequest) {
+    if (req.method !== "GET" && req.method !== "HEAD") return false;
+    const rangeHeader = typeof req.headers.range === "string" ? req.headers.range.trim() : "";
+    if (rangeHeader && !isBenignManifestRangeHeader(rangeHeader)) return false;
+  } else {
+    if (req.method !== "GET") return false;
+    if (typeof req.headers.range === "string" && req.headers.range.trim()) return false;
+  }
   if (typeof req.headers.authorization === "string" && req.headers.authorization.trim()) return false;
   if (typeof req.headers.cookie === "string" && req.headers.cookie.trim()) return false;
   return true;
@@ -44940,10 +45031,15 @@ async function deliverDirect(req, res, ticket) {
     if (!parsedRange.valid) throw new Error("Unsupported range");
   }
   const startedAt = performance.now();
-  const allowCache = isCacheableDirectRequest(req, ticket);
+  const isDirectHlsRequest = isDirectHlsKind(ticket.kind);
+  const allowCache = isCacheableDirectRequest(req, ticket, isDirectHlsRequest);
   const renewedTicket = !ticket.initial && shouldRenewDirectTicket(ticket);
-  if (ticket.initial && isDirectHlsKind(ticket.kind)) {
-    if (req.method === "HEAD" || rangeRaw) throw new Error("Unsupported manifest request");
+  const manifestMethodAllowed = req.method === "GET" || req.method === "HEAD";
+  const manifestRangeAllowed = isBenignManifestRangeHeader(rangeRaw);
+  if (ticket.initial && isDirectHlsRequest) {
+    if (!manifestMethodAllowed || !manifestRangeAllowed) {
+      throw new Error("Unsupported manifest request");
+    }
     const ctrl2 = new AbortController();
     const closed2 = () => {
       if (!res.writableEnded) ctrl2.abort();
@@ -44961,19 +45057,21 @@ async function deliverDirect(req, res, ticket) {
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
       perfMonitor.recordManifestDelivered(elapsedMs, cacheState === "hit");
-      applyProxyCorsHeaders(res, getOrCreateRequestId(req));
-      res.setHeader("Cache-Control", "private, no-store");
-      res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
-      res.setHeader("X-Riffan-Media-Route", "turbostream-direct");
-      res.setHeader("X-Riffan-Turbo-Cache", cacheState);
-      res.status(200).send(rewritten);
+      sendHlsManifestResponse(req, res, {
+        body: rewritten,
+        routeHeader: "turbostream-direct",
+        cacheState
+      });
       return;
     } finally {
       res.off("close", closed2);
       active2--;
     }
   }
-  if (!ticket.initial && isDirectHlsKind(ticket.kind) && req.method === "GET" && !rangeRaw) {
+  if (!ticket.initial && isDirectHlsRequest) {
+    if (!manifestMethodAllowed || !manifestRangeAllowed) {
+      throw new Error("Unsupported manifest request");
+    }
     const ctrl2 = new AbortController();
     const closed2 = () => {
       if (!res.writableEnded) ctrl2.abort();
@@ -44993,13 +45091,12 @@ async function deliverDirect(req, res, ticket) {
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
       perfMonitor.recordManifestDelivered(elapsedMs, cacheState === "hit");
-      applyProxyCorsHeaders(res, getOrCreateRequestId(req));
-      res.setHeader("Cache-Control", "private, no-store");
-      res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
-      res.setHeader("X-Riffan-Media-Route", "turbostream-direct");
-      res.setHeader("X-Riffan-Turbo-Cache", cacheState);
-      if (renewedTicket) res.setHeader("X-Riffan-Ticket-Renewed", "1");
-      res.status(200).send(rewritten);
+      sendHlsManifestResponse(req, res, {
+        body: rewritten,
+        routeHeader: "turbostream-direct",
+        cacheState,
+        renewedTicket
+      });
       return;
     } finally {
       res.off("close", closed2);
@@ -45255,7 +45352,7 @@ async function tryTurboStream(req, res, sourceUrl, format, requiresLegacy, optio
   }
   const effectiveRouteId = route?.id || dynamicRouteId;
   const [preferDirectForRoute, cooling] = await Promise.all([
-    route ? isRoutePreferDirectDistributed(route.id) : false,
+    route ? route.preferDirect ? true : isRoutePreferDirectDistributed(route.id) : false,
     effectiveRouteId ? recovery.isCoolingDistributed(effectiveRouteId) : false
   ]);
   const rangeHeader = typeof req.headers.range === "string" ? req.headers.range : "";
@@ -46094,44 +46191,557 @@ function getTvBuildSignature(rootDir) {
   return sig;
 }
 
+// server/services/playbackDiagnosticLog.ts
+init_logger();
+import fs21 from "node:fs";
+import path19 from "node:path";
+import { z } from "zod";
+var scalarDetailValueSchema = z.union([
+  z.string().max(240),
+  z.number().finite(),
+  z.boolean(),
+  z.null()
+]);
+var playbackTraceBodySchema = z.object({
+  traceId: z.string().trim().min(4).max(64),
+  startedAtIso: z.string().trim().min(8).max(64).optional(),
+  sessionStage: z.enum(["initial", "playing", "steady", "error", "final"]).default("final"),
+  outcome: z.enum(["playing", "failed", "abandoned", "switching", "recovering"]).default("playing"),
+  contentType: z.enum(["live", "vod"]).default("live"),
+  trigger: z.string().trim().max(48).default("unknown"),
+  channelId: z.string().trim().max(96).optional(),
+  title: z.string().trim().min(1).max(160),
+  platform: z.enum(["web", "smart-tv", "mobile", "android-tv", "tizen", "webos"]).default("web"),
+  deviceSummary: z.string().trim().max(180).default("unknown"),
+  network: z.object({
+    effectiveType: z.string().trim().max(24).optional(),
+    downlinkMbps: z.number().finite().min(0).max(1e4).optional(),
+    rttMs: z.number().finite().min(0).max(6e4).optional(),
+    saveData: z.boolean().optional()
+  }).optional(),
+  viewport: z.string().trim().max(32).optional(),
+  trackCount: z.number().int().min(0).max(200).default(1),
+  initialTrackIndex: z.number().int().min(0).max(200).default(0),
+  finalTrackIndex: z.number().int().min(0).max(200).default(0),
+  activeTrackLabel: z.string().trim().max(140).optional(),
+  sourceHost: z.string().trim().max(160).optional(),
+  proxyEndpoint: z.string().trim().max(64).optional(),
+  routeMode: z.string().trim().max(64).optional(),
+  turboEdge: z.boolean().optional(),
+  turboCache: z.string().trim().max(48).optional(),
+  turboIntegrity: z.string().trim().max(48).optional(),
+  failureReason: z.string().trim().max(180).optional(),
+  resolution: z.string().trim().max(32).optional(),
+  ttffFromClickMs: z.number().finite().min(0).max(18e4).nullable().optional(),
+  ttffFromLoadMs: z.number().finite().min(0).max(18e4).nullable().optional(),
+  firstPresentedFrameMs: z.number().finite().min(0).max(18e4).nullable().optional(),
+  manifestLoadMs: z.number().finite().min(0).max(18e4).nullable().optional(),
+  levelLoadMs: z.number().finite().min(0).max(18e4).nullable().optional(),
+  firstFragLoadMs: z.number().finite().min(0).max(18e4).nullable().optional(),
+  rebufferCount: z.number().int().min(0).max(500).default(0),
+  totalRebufferMs: z.number().finite().min(0).max(36e5).default(0),
+  failoverCount: z.number().int().min(0).max(100).default(0),
+  errorCount: z.number().int().min(0).max(200).default(0),
+  droppedFrames: z.number().int().min(0).max(1e6).optional(),
+  totalFrames: z.number().int().min(0).max(1e7).optional(),
+  bufferedAheadSec: z.number().finite().min(0).max(3600).optional(),
+  events: z.array(
+    z.object({
+      tMs: z.number().finite().min(0).max(36e5),
+      deltaMs: z.number().finite().min(0).max(36e5),
+      phase: z.string().trim().min(1).max(64),
+      detail: z.record(z.string().max(48), scalarDetailValueSchema).optional()
+    })
+  ).max(120).default([])
+});
+var MAX_IN_MEMORY_TRACES = 300;
+var MAX_IN_MEMORY_SPANS = 600;
+var MAX_LOG_FILE_BYTES = 15 * 1024 * 1024;
+var MAX_ROTATED_FILES = 3;
+var traceRing = /* @__PURE__ */ new Map();
+var serverSpanRing = [];
+var customDiagDirForTests = null;
+var hydratedFromDisk = false;
+var pendingAppendChain = Promise.resolve();
+function sanitizeDiagnosticHost(rawUrlOrHost) {
+  if (!rawUrlOrHost) return "";
+  const trimmed = rawUrlOrHost.trim();
+  if (!trimmed) return "";
+  try {
+    if (/^https?:\/\//i.test(trimmed)) {
+      const u = new URL(trimmed);
+      return u.hostname.toLowerCase().slice(0, 140);
+    }
+    if (trimmed.startsWith("/")) {
+      const u = new URL(trimmed, "https://local.invalid");
+      const nested = u.searchParams.get("url");
+      if (nested && /^https?:\/\//i.test(nested)) {
+        return new URL(nested).hostname.toLowerCase().slice(0, 140);
+      }
+      return u.pathname.slice(0, 96);
+    }
+  } catch {
+  }
+  return trimmed.replace(/^https?:\/\//i, "").replace(/\/.*$/, "").replace(/[^a-zA-Z0-9._:-]/g, "").toLowerCase().slice(0, 140);
+}
+function getDiagnosticsDir() {
+  if (customDiagDirForTests) return customDiagDirForTests;
+  const baseDataDir = path19.resolve(process.env.DATA_DIR || path19.join(process.cwd(), "data"));
+  return path19.join(baseDataDir, "diagnostics");
+}
+function getPlaybackDiagnosticsFilePath() {
+  return path19.join(getDiagnosticsDir(), "playback-traces.jsonl");
+}
+function isDiskPersistenceEnabled() {
+  if (customDiagDirForTests) return true;
+  return process.env.NODE_ENV !== "test" && !process.env.VITEST;
+}
+async function rotateIfNeeded(filePath) {
+  try {
+    const stat = await fs21.promises.stat(filePath);
+    if (stat.size < MAX_LOG_FILE_BYTES) return;
+    const dir = path19.dirname(filePath);
+    for (let idx = MAX_ROTATED_FILES; idx >= 1; idx -= 1) {
+      const src = idx === 1 ? filePath : path19.join(dir, `playback-traces.${idx - 1}.jsonl`);
+      const dst = path19.join(dir, `playback-traces.${idx}.jsonl`);
+      try {
+        await fs21.promises.rename(src, dst);
+      } catch {
+      }
+    }
+  } catch {
+  }
+}
+function appendJsonlBestEffort(entry) {
+  if (!isDiskPersistenceEnabled()) return;
+  const line = `${JSON.stringify(entry)}
+`;
+  pendingAppendChain = pendingAppendChain.then(async () => {
+    const dir = getDiagnosticsDir();
+    const filePath = getPlaybackDiagnosticsFilePath();
+    await fs21.promises.mkdir(dir, { recursive: true, mode: 448 });
+    await rotateIfNeeded(filePath);
+    await fs21.promises.appendFile(filePath, line, { encoding: "utf8", mode: 384 });
+  }).catch((err) => {
+    logger.debug(
+      { err: err instanceof Error ? err.message : String(err) },
+      "playback_diagnostics_disk_append_failed"
+    );
+  });
+}
+function upsertInMemoryTrace(record) {
+  if (traceRing.has(record.traceId)) {
+    traceRing.delete(record.traceId);
+  }
+  traceRing.set(record.traceId, record);
+  while (traceRing.size > MAX_IN_MEMORY_TRACES) {
+    const oldestKey = traceRing.keys().next().value;
+    if (!oldestKey) break;
+    traceRing.delete(oldestKey);
+  }
+}
+function pushInMemorySpan(span) {
+  serverSpanRing.push(span);
+  if (serverSpanRing.length > MAX_IN_MEMORY_SPANS) {
+    serverSpanRing.shift();
+  }
+}
+function ensureHydratedFromDisk() {
+  if (hydratedFromDisk || !isDiskPersistenceEnabled()) return;
+  hydratedFromDisk = true;
+  try {
+    const filePath = getPlaybackDiagnosticsFilePath();
+    if (!fs21.existsSync(filePath)) return;
+    const stat = fs21.statSync(filePath);
+    const maxTailBytes = 2 * 1024 * 1024;
+    const startOffset = Math.max(0, stat.size - maxTailBytes);
+    const fd = fs21.openSync(filePath, "r");
+    try {
+      const buf = Buffer.alloc(stat.size - startOffset);
+      fs21.readSync(fd, buf, 0, buf.length, startOffset);
+      const raw = buf.toString("utf8");
+      const lines = raw.split("\n");
+      if (startOffset > 0) lines.shift();
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (parsed && parsed.kind === "client_playback_trace" && typeof parsed.traceId === "string") {
+            upsertInMemoryTrace(parsed);
+          } else if (parsed && parsed.kind === "server_proxy_span" && typeof parsed.tsMs === "number") {
+            pushInMemorySpan(parsed);
+          }
+        } catch {
+        }
+      }
+    } finally {
+      fs21.closeSync(fd);
+    }
+  } catch (err) {
+    logger.debug(
+      { err: err instanceof Error ? err.message : String(err) },
+      "playback_diagnostics_disk_hydrate_failed"
+    );
+  }
+}
+function recordClientPlaybackTrace(payload) {
+  ensureHydratedFromDisk();
+  const now = Date.now();
+  const existing = traceRing.get(payload.traceId);
+  const incomingEvents = payload.events.map((ev) => ({
+    tMs: Math.round(ev.tMs),
+    deltaMs: Math.round(ev.deltaMs),
+    phase: ev.phase,
+    ...ev.detail ? { detail: ev.detail } : {}
+  }));
+  const mergedEvents = incomingEvents.length >= (existing?.events.length || 0) ? incomingEvents : existing?.events || incomingEvents;
+  const record = {
+    kind: "client_playback_trace",
+    traceId: payload.traceId,
+    receivedAt: new Date(now).toISOString(),
+    receivedAtMs: now,
+    startedAtIso: payload.startedAtIso || existing?.startedAtIso || new Date(now).toISOString(),
+    sessionStage: payload.sessionStage,
+    outcome: payload.outcome,
+    contentType: payload.contentType,
+    trigger: payload.trigger,
+    channelId: payload.channelId ?? existing?.channelId,
+    title: payload.title,
+    platform: payload.platform,
+    deviceSummary: payload.deviceSummary,
+    network: payload.network ?? existing?.network,
+    viewport: payload.viewport ?? existing?.viewport,
+    trackCount: payload.trackCount,
+    initialTrackIndex: payload.initialTrackIndex,
+    finalTrackIndex: payload.finalTrackIndex,
+    activeTrackLabel: payload.activeTrackLabel ?? existing?.activeTrackLabel,
+    sourceHost: sanitizeDiagnosticHost(payload.sourceHost) || existing?.sourceHost,
+    proxyEndpoint: payload.proxyEndpoint ?? existing?.proxyEndpoint,
+    routeMode: payload.routeMode ?? existing?.routeMode,
+    turboEdge: payload.turboEdge ?? existing?.turboEdge,
+    turboCache: payload.turboCache ?? existing?.turboCache,
+    turboIntegrity: payload.turboIntegrity ?? existing?.turboIntegrity,
+    failureReason: payload.failureReason ?? existing?.failureReason,
+    resolution: payload.resolution ?? existing?.resolution,
+    ttffFromClickMs: payload.ttffFromClickMs !== void 0 ? payload.ttffFromClickMs === null ? null : Math.round(payload.ttffFromClickMs) : existing?.ttffFromClickMs ?? null,
+    ttffFromLoadMs: payload.ttffFromLoadMs !== void 0 ? payload.ttffFromLoadMs === null ? null : Math.round(payload.ttffFromLoadMs) : existing?.ttffFromLoadMs ?? null,
+    firstPresentedFrameMs: payload.firstPresentedFrameMs !== void 0 ? payload.firstPresentedFrameMs === null ? null : Math.round(payload.firstPresentedFrameMs) : existing?.firstPresentedFrameMs ?? null,
+    manifestLoadMs: payload.manifestLoadMs !== void 0 ? payload.manifestLoadMs === null ? null : Math.round(payload.manifestLoadMs) : existing?.manifestLoadMs ?? null,
+    levelLoadMs: payload.levelLoadMs !== void 0 ? payload.levelLoadMs === null ? null : Math.round(payload.levelLoadMs) : existing?.levelLoadMs ?? null,
+    firstFragLoadMs: payload.firstFragLoadMs !== void 0 ? payload.firstFragLoadMs === null ? null : Math.round(payload.firstFragLoadMs) : existing?.firstFragLoadMs ?? null,
+    rebufferCount: Math.max(payload.rebufferCount, existing?.rebufferCount || 0),
+    totalRebufferMs: Math.round(Math.max(payload.totalRebufferMs, existing?.totalRebufferMs || 0)),
+    failoverCount: Math.max(payload.failoverCount, existing?.failoverCount || 0),
+    errorCount: Math.max(payload.errorCount, existing?.errorCount || 0),
+    droppedFrames: payload.droppedFrames ?? existing?.droppedFrames,
+    totalFrames: payload.totalFrames ?? existing?.totalFrames,
+    bufferedAheadSec: typeof payload.bufferedAheadSec === "number" ? Number(payload.bufferedAheadSec.toFixed(2)) : existing?.bufferedAheadSec,
+    events: mergedEvents
+  };
+  upsertInMemoryTrace(record);
+  appendJsonlBestEffort(record);
+  return record;
+}
+function recordServerProxySpan(input) {
+  ensureHydratedFromDisk();
+  const now = Date.now();
+  const span = {
+    kind: "server_proxy_span",
+    ts: new Date(now).toISOString(),
+    tsMs: now,
+    ...input.traceId ? { traceId: input.traceId.slice(0, 64) } : {},
+    endpoint: input.endpoint,
+    method: input.method.toUpperCase().slice(0, 8),
+    isRange: Boolean(input.isRange),
+    isHead: Boolean(input.isHead),
+    sanitizedHost: sanitizeDiagnosticHost(input.targetUrlOrHost) || "unknown",
+    routeMode: (input.routeMode || "legacy").slice(0, 64),
+    turboEdge: Boolean(input.turboEdge),
+    turboCache: (input.turboCache || "none").slice(0, 48),
+    statusCode: Math.max(0, Math.round(input.statusCode)),
+    totalMs: Math.max(0, Math.round(input.totalMs)),
+    ...typeof input.upstreamMs === "number" && Number.isFinite(input.upstreamMs) ? { upstreamMs: Math.max(0, Math.round(input.upstreamMs)) } : {},
+    ...typeof input.bytes === "number" && Number.isFinite(input.bytes) ? { bytes: Math.max(0, Math.round(input.bytes)) } : {},
+    ...input.fallbackReason ? { fallbackReason: input.fallbackReason.slice(0, 120) } : {}
+  };
+  pushInMemorySpan(span);
+  appendJsonlBestEffort(span);
+  return span;
+}
+function percentile2(sortedValues, p) {
+  if (sortedValues.length === 0) return null;
+  const idx = Math.min(
+    sortedValues.length - 1,
+    Math.max(0, Math.floor((sortedValues.length - 1) * p))
+  );
+  return sortedValues[idx];
+}
+function queryPlaybackDiagnostics(query = {}) {
+  ensureHydratedFromDisk();
+  const windowHours = Math.max(1, Math.min(168, Number(query.hours) || 24));
+  const limit = Math.max(1, Math.min(200, Number(query.limit) || 40));
+  const cutoffMs = Date.now() - windowHours * 36e5;
+  const channelQuery = (query.channelFilter || "").trim().toLowerCase();
+  const minTtff = typeof query.minTtffMs === "number" && Number.isFinite(query.minTtffMs) ? query.minTtffMs : 0;
+  let filtered = Array.from(traceRing.values()).filter((t) => t.receivedAtMs >= cutoffMs);
+  if (query.contentType) {
+    filtered = filtered.filter((t) => t.contentType === query.contentType);
+  }
+  if (channelQuery) {
+    filtered = filtered.filter(
+      (t) => t.title.toLowerCase().includes(channelQuery) || (t.channelId || "").toLowerCase().includes(channelQuery)
+    );
+  }
+  if (minTtff > 0) {
+    filtered = filtered.filter((t) => (t.ttffFromClickMs ?? 0) >= minTtff);
+  }
+  if (query.onlyIssues) {
+    filtered = filtered.filter(
+      (t) => t.outcome === "failed" || t.failoverCount > 0 || t.rebufferCount > 0 || t.errorCount > 0 || t.ttffFromClickMs !== null && t.ttffFromClickMs >= 3e3
+    );
+  }
+  filtered.sort((a, b) => b.receivedAtMs - a.receivedAtMs);
+  const ttffVals = filtered.map((t) => t.ttffFromClickMs).filter((v) => typeof v === "number" && v >= 0).sort((a, b) => a - b);
+  const frameVals = filtered.map((t) => t.firstPresentedFrameMs).filter((v) => typeof v === "number" && v >= 0).sort((a, b) => a - b);
+  const manifestVals = filtered.map((t) => t.manifestLoadMs).filter((v) => typeof v === "number" && v >= 0).sort((a, b) => a - b);
+  const fragVals = filtered.map((t) => t.firstFragLoadMs).filter((v) => typeof v === "number" && v >= 0).sort((a, b) => a - b);
+  const routeBuckets = /* @__PURE__ */ new Map();
+  const platformBuckets = /* @__PURE__ */ new Map();
+  const failureReasons = /* @__PURE__ */ new Map();
+  const channelBuckets = /* @__PURE__ */ new Map();
+  for (const t of filtered) {
+    const rKey = t.routeMode || "unknown";
+    const rb = routeBuckets.get(rKey) || { ttffs: [], count: 0, failed: 0 };
+    rb.count += 1;
+    if (t.outcome === "failed") rb.failed += 1;
+    if (typeof t.ttffFromClickMs === "number") rb.ttffs.push(t.ttffFromClickMs);
+    routeBuckets.set(rKey, rb);
+    const pb = platformBuckets.get(t.platform) || { ttffs: [], count: 0 };
+    pb.count += 1;
+    if (typeof t.ttffFromClickMs === "number") pb.ttffs.push(t.ttffFromClickMs);
+    platformBuckets.set(t.platform, pb);
+    if (t.failureReason) {
+      failureReasons.set(t.failureReason, (failureReasons.get(t.failureReason) || 0) + 1);
+    }
+    const chKey = t.title.toLowerCase();
+    const cb = channelBuckets.get(chKey) || {
+      title: t.title,
+      ttffs: [],
+      samples: 0,
+      failovers: 0,
+      rebuffers: 0,
+      routes: /* @__PURE__ */ new Set()
+    };
+    cb.samples += 1;
+    cb.failovers += t.failoverCount;
+    cb.rebuffers += t.rebufferCount;
+    cb.routes.add(rKey);
+    if (typeof t.ttffFromClickMs === "number") cb.ttffs.push(t.ttffFromClickMs);
+    channelBuckets.set(chKey, cb);
+  }
+  const byRouteMode = {};
+  for (const [k, b] of routeBuckets.entries()) {
+    b.ttffs.sort((a, c) => a - c);
+    byRouteMode[k] = { count: b.count, p50TtffMs: percentile2(b.ttffs, 0.5), failed: b.failed };
+  }
+  const byPlatform = {};
+  for (const [k, b] of platformBuckets.entries()) {
+    b.ttffs.sort((a, c) => a - c);
+    byPlatform[k] = { count: b.count, p50TtffMs: percentile2(b.ttffs, 0.5) };
+  }
+  const slowestChannels = Array.from(channelBuckets.values()).map((c) => {
+    c.ttffs.sort((a, b) => a - b);
+    return {
+      title: c.title,
+      samples: c.samples,
+      p50TtffMs: percentile2(c.ttffs, 0.5),
+      maxTtffMs: c.ttffs.length > 0 ? c.ttffs[c.ttffs.length - 1] : null,
+      failovers: c.failovers,
+      rebuffers: c.rebuffers,
+      routeModes: Array.from(c.routes)
+    };
+  }).sort((a, b) => (b.p50TtffMs ?? -1) - (a.p50TtffMs ?? -1)).slice(0, 15);
+  const recentSpans = serverSpanRing.filter((s) => s.tsMs >= cutoffMs);
+  const spanRouteBuckets = /* @__PURE__ */ new Map();
+  for (const sp of recentSpans) {
+    const sb = spanRouteBuckets.get(sp.routeMode) || { ms: [], count: 0, errors: 0 };
+    sb.count += 1;
+    if (sp.statusCode >= 400 || sp.statusCode === 0) sb.errors += 1;
+    sb.ms.push(sp.totalMs);
+    spanRouteBuckets.set(sp.routeMode, sb);
+  }
+  const spansByRoute = {};
+  for (const [k, b] of spanRouteBuckets.entries()) {
+    b.ms.sort((a, c) => a - c);
+    spansByRoute[k] = {
+      count: b.count,
+      p50Ms: percentile2(b.ms, 0.5),
+      p95Ms: percentile2(b.ms, 0.95),
+      errors: b.errors
+    };
+  }
+  const recentSlowOrFailedSpans = recentSpans.filter((s) => s.totalMs >= 1200 || s.statusCode >= 400 || Boolean(s.fallbackReason)).slice(-30).reverse();
+  return {
+    generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    logFilePath: getPlaybackDiagnosticsFilePath(),
+    windowHours,
+    summary: {
+      totalTraces: filtered.length,
+      playingTraces: filtered.filter((t) => t.outcome === "playing").length,
+      failedTraces: filtered.filter((t) => t.outcome === "failed").length,
+      abandonedTraces: filtered.filter((t) => t.outcome === "abandoned" || t.outcome === "switching").length,
+      ttffFromClickMs: {
+        p50: percentile2(ttffVals, 0.5),
+        p90: percentile2(ttffVals, 0.9),
+        p95: percentile2(ttffVals, 0.95),
+        max: ttffVals.length > 0 ? ttffVals[ttffVals.length - 1] : null
+      },
+      firstPresentedFrameMs: {
+        p50: percentile2(frameVals, 0.5),
+        p90: percentile2(frameVals, 0.9),
+        p95: percentile2(frameVals, 0.95),
+        max: frameVals.length > 0 ? frameVals[frameVals.length - 1] : null
+      },
+      manifestLoadMs: {
+        p50: percentile2(manifestVals, 0.5),
+        p90: percentile2(manifestVals, 0.9)
+      },
+      firstFragLoadMs: {
+        p50: percentile2(fragVals, 0.5),
+        p90: percentile2(fragVals, 0.9)
+      },
+      tracesWithFailover: filtered.filter((t) => t.failoverCount > 0).length,
+      tracesWithRebuffer: filtered.filter((t) => t.rebufferCount > 0).length,
+      byRouteMode,
+      byPlatform,
+      topFailureReasons: Array.from(failureReasons.entries()).map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count).slice(0, 10),
+      slowestChannels
+    },
+    serverSpansSummary: {
+      totalSpans: recentSpans.length,
+      byRouteMode: spansByRoute,
+      recentSlowOrFailedSpans
+    },
+    traces: filtered.slice(0, limit)
+  };
+}
+function formatPlaybackDiagnosticsMarkdown(report) {
+  const s = report.summary;
+  const lines = [
+    `# RiffanTV End-to-End Playback Diagnostics (${report.windowHours}h)`,
+    `Generated: ${report.generatedAt} | Log file: \`${report.logFilePath}\``,
+    "",
+    "## 1. Real User Click-to-Play Summary",
+    `- Traces: **${s.totalTraces}** (playing: ${s.playingTraces}, failed: ${s.failedTraces}, abandoned/switched: ${s.abandonedTraces})`,
+    `- Click -> playing (TTFF): p50=${s.ttffFromClickMs.p50 ?? "n/a"}ms | p90=${s.ttffFromClickMs.p90 ?? "n/a"}ms | p95=${s.ttffFromClickMs.p95 ?? "n/a"}ms | max=${s.ttffFromClickMs.max ?? "n/a"}ms`,
+    `- Click -> first painted frame: p50=${s.firstPresentedFrameMs.p50 ?? "n/a"}ms | p90=${s.firstPresentedFrameMs.p90 ?? "n/a"}ms | p95=${s.firstPresentedFrameMs.p95 ?? "n/a"}ms`,
+    `- Manifest load: p50=${s.manifestLoadMs.p50 ?? "n/a"}ms / p90=${s.manifestLoadMs.p90 ?? "n/a"}ms | First frag: p50=${s.firstFragLoadMs.p50 ?? "n/a"}ms / p90=${s.firstFragLoadMs.p90 ?? "n/a"}ms`,
+    `- Failovers: ${s.tracesWithFailover} traces | Rebuffers: ${s.tracesWithRebuffer} traces`,
+    "",
+    "## 2. Breakdown by Route Mode"
+  ];
+  const routeEntries = Object.entries(s.byRouteMode);
+  if (routeEntries.length === 0) {
+    lines.push("- No client traces captured yet.");
+  } else {
+    for (const [mode, stat] of routeEntries) {
+      lines.push(`- \`${mode}\`: count=${stat.count}, p50TTFF=${stat.p50TtffMs ?? "n/a"}ms, failed=${stat.failed}`);
+    }
+  }
+  lines.push("", "## 3. Slowest Channels");
+  if (s.slowestChannels.length === 0) {
+    lines.push("- None yet.");
+  } else {
+    for (const ch of s.slowestChannels) {
+      lines.push(
+        `- **${ch.title}** (n=${ch.samples}): p50=${ch.p50TtffMs ?? "n/a"}ms, max=${ch.maxTtffMs ?? "n/a"}ms, failovers=${ch.failovers}, rebuffers=${ch.rebuffers}, routes=[${ch.routeModes.join(", ")}]`
+      );
+    }
+  }
+  if (s.topFailureReasons.length > 0) {
+    lines.push("", "## 4. Top Failure Reasons");
+    for (const f of s.topFailureReasons) {
+      lines.push(`- \`${f.reason}\`: ${f.count}`);
+    }
+  }
+  lines.push("", "## 5. Server Proxy Spans");
+  lines.push(`- Total spans in window: ${report.serverSpansSummary.totalSpans}`);
+  for (const [mode, stat] of Object.entries(report.serverSpansSummary.byRouteMode)) {
+    lines.push(
+      `- \`${mode}\`: count=${stat.count}, p50=${stat.p50Ms ?? "n/a"}ms, p95=${stat.p95Ms ?? "n/a"}ms, errors=${stat.errors}`
+    );
+  }
+  if (report.serverSpansSummary.recentSlowOrFailedSpans.length > 0) {
+    lines.push("", "### Recent Slow / Fallback / Failed Server Spans");
+    for (const sp of report.serverSpansSummary.recentSlowOrFailedSpans.slice(0, 15)) {
+      lines.push(
+        `- [${sp.ts}] ${sp.endpoint} ${sp.method}${sp.isRange ? " RANGE" : ""} host=\`${sp.sanitizedHost}\` route=\`${sp.routeMode}\` cache=${sp.turboCache} status=${sp.statusCode} total=${sp.totalMs}ms${sp.fallbackReason ? ` fallback=${sp.fallbackReason}` : ""}${sp.traceId ? ` trace=${sp.traceId}` : ""}`
+      );
+    }
+  }
+  lines.push("", "## 6. Detailed Click-to-Play Timelines (Latest / Worst)");
+  for (const tr of report.traces.slice(0, 15)) {
+    lines.push(
+      "",
+      `### ${tr.title} [\`${tr.traceId}\`] \u2014 ${tr.outcome.toUpperCase()} (${tr.contentType}, ${tr.platform})`,
+      `- Started: ${tr.startedAtIso} | Trigger: ${tr.trigger} | Track: ${tr.initialTrackIndex}->${tr.finalTrackIndex}/${tr.trackCount} (${tr.activeTrackLabel || "n/a"})`,
+      `- Host: \`${tr.sourceHost || "n/a"}\` | Route: \`${tr.routeMode || "unknown"}\` | Edge: ${String(Boolean(tr.turboEdge))} | Cache: ${tr.turboCache || "none"} | Integrity: ${tr.turboIntegrity || "none"}`,
+      `- Click->Playing: **${tr.ttffFromClickMs ?? "n/a"}ms** | FirstFrame: **${tr.firstPresentedFrameMs ?? "n/a"}ms** | Manifest: ${tr.manifestLoadMs ?? "n/a"}ms | Level: ${tr.levelLoadMs ?? "n/a"}ms | Frag1: ${tr.firstFragLoadMs ?? "n/a"}ms | Res: ${tr.resolution || "n/a"}`,
+      `- Rebuffers: ${tr.rebufferCount} (${tr.totalRebufferMs}ms) | Failovers: ${tr.failoverCount} | Errors: ${tr.errorCount}${tr.failureReason ? ` | Failure: \`${tr.failureReason}\`` : ""}`
+    );
+    if (tr.network) {
+      lines.push(
+        `- Network: ${tr.network.effectiveType || "n/a"} downlink=${tr.network.downlinkMbps ?? "n/a"}Mbps rtt=${tr.network.rttMs ?? "n/a"}ms | Device: ${tr.deviceSummary}`
+      );
+    }
+    for (const ev of tr.events) {
+      const detailStr = ev.detail && Object.keys(ev.detail).length > 0 ? ` ${JSON.stringify(ev.detail)}` : "";
+      lines.push(`  - \`+${ev.tMs}ms\` (\u0394${ev.deltaMs}ms) **${ev.phase}**${detailStr}`);
+    }
+  }
+  return `${lines.join("\n")}
+`;
+}
+
 // server/routes/health.ts
-var clientErrorReportSchema = z.object({
-  message: z.string().trim().min(1).max(400),
-  stack: z.string().max(1200).optional(),
-  source: z.string().max(240).optional(),
-  platform: z.string().max(32).optional(),
-  vertical: z.string().max(32).optional(),
-  appVersion: z.string().max(32).optional(),
-  component: z.enum(["frontend", "stream"]).optional(),
-  severity: z.enum(["warn", "error"]).optional(),
-  durationMs: z.number().finite().min(0).max(6e5).optional()
+var clientErrorReportSchema = z2.object({
+  message: z2.string().trim().min(1).max(400),
+  stack: z2.string().max(1200).optional(),
+  source: z2.string().max(240).optional(),
+  platform: z2.string().max(32).optional(),
+  vertical: z2.string().max(32).optional(),
+  appVersion: z2.string().max(32).optional(),
+  component: z2.enum(["frontend", "stream"]).optional(),
+  severity: z2.enum(["warn", "error"]).optional(),
+  durationMs: z2.number().finite().min(0).max(6e5).optional()
 });
-var qoeBodySchema = z.object({
-  platform: z.enum(["web", "android-mobile", "android-tv", "smart-tv"]).optional(),
-  startupMs: z.number().finite().min(0).max(6e4),
-  rebufferCount: z.number().finite().min(0).max(100).optional(),
-  rebufferMs: z.number().finite().min(0).max(6e5).optional(),
-  resolution: z.string().max(24).optional(),
-  stallFailoverUsed: z.boolean().optional(),
-  sourceUrl: z.string().max(600).optional(),
-  requestId: z.string().max(64).optional(),
-  failed: z.boolean().optional()
+var qoeBodySchema = z2.object({
+  platform: z2.enum(["web", "android-mobile", "android-tv", "smart-tv"]).optional(),
+  startupMs: z2.number().finite().min(0).max(6e4),
+  rebufferCount: z2.number().finite().min(0).max(100).optional(),
+  rebufferMs: z2.number().finite().min(0).max(6e5).optional(),
+  resolution: z2.string().max(24).optional(),
+  stallFailoverUsed: z2.boolean().optional(),
+  sourceUrl: z2.string().max(600).optional(),
+  requestId: z2.string().max(64).optional(),
+  failed: z2.boolean().optional()
 });
-var clientVitalsBodySchema = z.object({
-  platform: z.string().max(32).optional(),
-  vertical: z.string().max(32).optional(),
-  ttfbMs: z.number().finite().min(0).max(12e4).optional(),
-  fcpMs: z.number().finite().min(0).max(12e4).optional(),
-  lcpMs: z.number().finite().min(0).max(12e4).optional(),
-  cls: z.number().finite().min(0).max(10).optional(),
-  domInteractiveMs: z.number().finite().min(0).max(12e4).optional(),
-  effectiveNetworkType: z.string().max(16).optional(),
-  downlinkMbps: z.number().finite().min(0).max(1e3).optional(),
-  rttMs: z.number().finite().min(0).max(3e4).optional(),
-  swActive: z.boolean().optional(),
-  standalonePwa: z.boolean().optional(),
-  jsHeapMb: z.number().finite().min(0).max(8192).optional(),
-  appVersion: z.string().max(32).optional()
+var clientVitalsBodySchema = z2.object({
+  platform: z2.string().max(32).optional(),
+  vertical: z2.string().max(32).optional(),
+  ttfbMs: z2.number().finite().min(0).max(12e4).optional(),
+  fcpMs: z2.number().finite().min(0).max(12e4).optional(),
+  lcpMs: z2.number().finite().min(0).max(12e4).optional(),
+  cls: z2.number().finite().min(0).max(10).optional(),
+  domInteractiveMs: z2.number().finite().min(0).max(12e4).optional(),
+  effectiveNetworkType: z2.string().max(16).optional(),
+  downlinkMbps: z2.number().finite().min(0).max(1e3).optional(),
+  rttMs: z2.number().finite().min(0).max(3e4).optional(),
+  swActive: z2.boolean().optional(),
+  standalonePwa: z2.boolean().optional(),
+  jsHeapMb: z2.number().finite().min(0).max(8192).optional(),
+  appVersion: z2.string().max(32).optional()
 });
 var qoeRingBuffer = [];
 var MAX_QOE_SAMPLES = 250;
@@ -46450,10 +47060,10 @@ function registerOperationalRoutes(app2, deps) {
     if (cached) {
       return res.json(cached);
     }
-    const mobileApkPath = path19.join(ROOT_DIR, "public", "RIFFAN-TV.apk");
-    const tvApkPath = path19.join(ROOT_DIR, "public", "RIFFAN-TV-TV.apk");
-    const musicApkPath = path19.join(ROOT_DIR, "public", "RIFFAN-MUSIC.apk");
-    const getStatBytes = async (p) => fs21.promises.stat(p).then((s) => s.size).catch(() => 0);
+    const mobileApkPath = path20.join(ROOT_DIR, "public", "RIFFAN-TV.apk");
+    const tvApkPath = path20.join(ROOT_DIR, "public", "RIFFAN-TV-TV.apk");
+    const musicApkPath = path20.join(ROOT_DIR, "public", "RIFFAN-MUSIC.apk");
+    const getStatBytes = async (p) => fs22.promises.stat(p).then((s) => s.size).catch(() => 0);
     let [mobileBytes, tvBytes, musicBytes] = await Promise.all([
       getStatBytes(mobileApkPath),
       getStatBytes(tvApkPath),
@@ -46678,6 +47288,67 @@ function registerOperationalRoutes(app2, deps) {
       p95StartupMs: p95,
       avgRebuffers: Number(avgRebuffers.toFixed(2))
     });
+  });
+  const playbackTraceRateLimit = createSlidingWindowRateLimiter({
+    maxRequests: 60,
+    windowMs: 6e4,
+    keyPrefix: "playback-trace"
+  });
+  app2.post(
+    "/api/metrics/playback-trace",
+    playbackTraceRateLimit,
+    validateBody(playbackTraceBodySchema),
+    (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const body = req.body;
+      const saved = recordClientPlaybackTrace(body);
+      return res.json({ success: true, traceId: saved.traceId });
+    }
+  );
+  app2.get("/api/metrics/playback-traces", (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).json({ ok: false, error: "Unauthorized metrics read" });
+    }
+    res.setHeader("Cache-Control", "no-store");
+    const hours = Number(req.query.hours) || 24;
+    const limit = Number(req.query.limit) || 40;
+    const channelFilter = typeof req.query.channel === "string" ? req.query.channel : void 0;
+    const contentType = req.query.type === "live" || req.query.type === "vod" ? req.query.type : void 0;
+    const minTtffMs = Number(req.query.minTtffMs) || 0;
+    const onlyIssues = req.query.issues === "1" || req.query.issues === "true";
+    const report = queryPlaybackDiagnostics({
+      hours,
+      limit,
+      channelFilter,
+      contentType,
+      minTtffMs,
+      onlyIssues
+    });
+    if (req.query.format === "markdown" || req.query.format === "md") {
+      res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+      return res.send(formatPlaybackDiagnosticsMarkdown(report));
+    }
+    return res.json(report);
+  });
+  app2.get("/api/metrics/playback-traces/report", (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).json({ ok: false, error: "Unauthorized metrics read" });
+    }
+    res.setHeader("Cache-Control", "no-store");
+    const hours = Number(req.query.hours) || 24;
+    const limit = Number(req.query.limit) || 40;
+    const channelFilter = typeof req.query.channel === "string" ? req.query.channel : void 0;
+    const contentType = req.query.type === "live" || req.query.type === "vod" ? req.query.type : void 0;
+    const onlyIssues = req.query.issues === "1" || req.query.issues === "true";
+    const report = queryPlaybackDiagnostics({
+      hours,
+      limit,
+      channelFilter,
+      contentType,
+      onlyIssues
+    });
+    res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+    return res.send(formatPlaybackDiagnosticsMarkdown(report));
   });
 }
 
@@ -49932,6 +50603,7 @@ ${manifestText}`);
 }
 function createHlsProxyHandler(getPublicOrigin2) {
   return async (req, res) => {
+    const reqStartedMs = Date.now();
     const reqId = getOrCreateRequestId(req);
     const targetUrl = String(req.query.url || "");
     const referer = resolveKnownUpstreamReferer(targetUrl, String(req.query.referer || ""));
@@ -49949,6 +50621,31 @@ function createHlsProxyHandler(getPublicOrigin2) {
       res.status(403).send("Forbidden target host");
       return;
     }
+    const reqTraceId = typeof req.headers["x-riffan-trace-id"] === "string" ? req.headers["x-riffan-trace-id"] : void 0;
+    res.once("finish", () => {
+      const totalMs = Math.max(0, Date.now() - reqStartedMs);
+      const routeMode = String(res.getHeader("X-Riffan-Media-Route") || "legacy").toLowerCase();
+      const turboEdge = String(res.getHeader("X-Riffan-Turbo-Edge") || "") === "1";
+      const turboCache2 = String(res.getHeader("X-Riffan-Turbo-Cache") || "none");
+      const failureHdr = res.getHeader("X-Riffan-Failure-Reason");
+      const fallbackReason = typeof failureHdr === "string" && failureHdr.trim() ? failureHdr.trim() : void 0;
+      const contentLen = Number(res.getHeader("Content-Length"));
+      recordServerProxySpan({
+        traceId: reqTraceId,
+        endpoint: "hls-proxy",
+        method: req.method,
+        isRange: typeof req.headers.range === "string" && req.headers.range.trim().length > 0,
+        isHead: req.method === "HEAD",
+        targetUrlOrHost: targetUrl,
+        routeMode,
+        turboEdge,
+        turboCache: turboCache2,
+        statusCode: res.statusCode,
+        totalMs,
+        bytes: Number.isFinite(contentLen) && contentLen > 0 ? contentLen : void 0,
+        fallbackReason
+      });
+    });
     const requiresLegacy = forceAac || isDvbHeadendStream(targetUrl) || shouldBypassNodeFetch(targetUrl) || Boolean(getSpainProxyUrlForTarget(targetUrl));
     if (await tryTurboStream(req, res, targetUrl, "hls", requiresLegacy, { referer })) return;
     if (isDvbHeadendStream(targetUrl) && isDvbUpstreamCoolingDown(targetUrl)) {
@@ -50615,6 +51312,7 @@ init_spainVpnGatewayService();
 var TS_CURL_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
 var tsUrlFailureCooldown = new LruTtlCache(400, 15e3);
 async function handleTsProxy(req, res) {
+  const reqStartedMs = Date.now();
   const reqId = getOrCreateRequestId(req);
   const targetUrl = String(req.query.url || "");
   const replayChannelId = String(req.query.channelId || "").trim();
@@ -50630,6 +51328,33 @@ async function handleTsProxy(req, res) {
     res.status(403).end();
     return;
   }
+  const reqTraceId = typeof req.headers["x-riffan-trace-id"] === "string" ? req.headers["x-riffan-trace-id"] : void 0;
+  res.once("finish", () => {
+    const totalMs = Math.max(0, Date.now() - reqStartedMs);
+    const routeMode = String(res.getHeader("X-Riffan-Media-Route") || "legacy").toLowerCase();
+    const turboEdge = String(res.getHeader("X-Riffan-Turbo-Edge") || "") === "1";
+    const turboCache2 = String(res.getHeader("X-Riffan-Turbo-Cache") || "none");
+    const failureHdr = res.getHeader("X-Riffan-Failure-Reason");
+    const fallbackReason = typeof failureHdr === "string" && failureHdr.trim() ? failureHdr.trim() : void 0;
+    if (totalMs >= 900 || res.statusCode >= 400 || routeMode !== "legacy" || Boolean(fallbackReason)) {
+      const contentLen = Number(res.getHeader("Content-Length"));
+      recordServerProxySpan({
+        traceId: reqTraceId,
+        endpoint: "ts-proxy",
+        method: req.method,
+        isRange: typeof req.headers.range === "string" && req.headers.range.trim().length > 0,
+        isHead: req.method === "HEAD",
+        targetUrlOrHost: targetUrl,
+        routeMode,
+        turboEdge,
+        turboCache: turboCache2,
+        statusCode: res.statusCode,
+        totalMs,
+        bytes: Number.isFinite(contentLen) && contentLen > 0 ? contentLen : void 0,
+        fallbackReason
+      });
+    }
+  });
   const requiresLegacy = forceAac || isDvbHeadendStream(targetUrl) || shouldBypassNodeFetch(targetUrl) || Boolean(getSpainProxyUrlForTarget(targetUrl));
   if (await tryTurboStream(req, res, targetUrl, "binary", requiresLegacy, { referer })) return;
   const cooledTs = tsUrlFailureCooldown.get(targetUrl);
@@ -74868,13 +75593,13 @@ function registerSportsRoutes(app2) {
 }
 
 // src/shared/initialPlayback.ts
-function encodeInitialPlayback(path40, result) {
+function encodeInitialPlayback(path41, result) {
   const { kind, found, requestedSeason, requestedEpisode } = result;
   if (!found || kind !== "movie" && kind !== "series" && kind !== "channel" && kind !== "match") return;
   if (!result[kind]) return;
   if (kind === "match" && (!result.match.isLive || !result.match.channels?.length)) return;
   const json = JSON.stringify({
-    path: path40.split("?")[0],
+    path: path41.split("?")[0],
     kind,
     found,
     [kind]: result[kind],
@@ -75821,9 +76546,9 @@ init_masterCatalogRepository();
 init_redisClient();
 init_lruCache2();
 init_httpHelpers();
-import fs22 from "node:fs/promises";
+import fs23 from "node:fs/promises";
 import os9 from "node:os";
-import path20 from "node:path";
+import path21 from "node:path";
 var INDEX_TTL_MS = 6 * 60 * 60 * 1e3;
 var ONDEMAND_CACHE_TTL_MS = 20 * 60 * 1e3;
 var indexedCatalogCache = new LruTtlCache(
@@ -75994,7 +76719,7 @@ function resolveCatalogSnapshotDiskPath(customDiskPath) {
     return customDiskPath.trim();
   }
   const baseDir = ENV.dataDir && ENV.dataDir.trim() ? ENV.dataDir.trim() : os9.tmpdir();
-  return path20.join(baseDir, "riffan-catalog-index-v1.json");
+  return path21.join(baseDir, "riffan-catalog-index-v1.json");
 }
 function collectPersistableEntries(maxEntries = CATALOG_SNAPSHOT_MAX_ENTRIES) {
   const rows = [];
@@ -76107,10 +76832,10 @@ async function persistCatalogIndexSnapshot(customDiskPath) {
   }
   const diskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
   try {
-    await fs22.mkdir(path20.dirname(diskPath), { recursive: true });
+    await fs23.mkdir(path21.dirname(diskPath), { recursive: true });
     const tmpPath = `${diskPath}.${process.pid}.${Date.now()}.tmp`;
-    await fs22.writeFile(tmpPath, serialized, "utf8");
-    await fs22.rename(tmpPath, diskPath);
+    await fs23.writeFile(tmpPath, serialized, "utf8");
+    await fs23.rename(tmpPath, diskPath);
   } catch {
   }
   return entries.length;
@@ -76123,7 +76848,7 @@ async function hydrateCatalogIndexFromPersistence(customDiskPath) {
   if (!payload || !Array.isArray(payload.entries) || payload.entries.length === 0) {
     const diskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
     try {
-      const raw = await fs22.readFile(diskPath, "utf8");
+      const raw = await fs23.readFile(diskPath, "utf8");
       const parsed = JSON.parse(raw);
       if (parsed && parsed.version === 1 && Array.isArray(parsed.entries)) {
         payload = {
@@ -78366,8 +79091,8 @@ init_logger();
 init_tlsFetch();
 init_ssrfGuard();
 init_domainHeaderProfiles();
-import fs23 from "node:fs/promises";
-import path21 from "node:path";
+import fs24 from "node:fs/promises";
+import path22 from "node:path";
 var CURATED_IPTV_SOURCES = [
   {
     id: "tdtchannels",
@@ -78501,14 +79226,14 @@ function applyShrinkGuardToSourceCache(sourceId, nextEntries) {
 async function loadExtraIptvSourcesFromDataDir() {
   const rawRelPath = String(process.env.EXTRA_IPTV_SOURCES_FILE || "").trim();
   if (!rawRelPath) return [];
-  const dataRoot = path21.resolve(ENV.dataDir);
-  const resolved = path21.resolve(dataRoot, rawRelPath);
-  if (resolved !== dataRoot && !resolved.startsWith(dataRoot + path21.sep)) {
+  const dataRoot = path22.resolve(ENV.dataDir);
+  const resolved = path22.resolve(dataRoot, rawRelPath);
+  if (resolved !== dataRoot && !resolved.startsWith(dataRoot + path22.sep)) {
     logger.warn({ rawRelPath }, "iptv_extra_sources_path_escape_blocked");
     return [];
   }
   try {
-    const raw = await fs23.readFile(resolved, "utf8");
+    const raw = await fs24.readFile(resolved, "utf8");
     const trimmed = raw.trim();
     if (!trimmed) return [];
     if (trimmed.startsWith("[")) {
@@ -79195,9 +79920,9 @@ function getAllIptvChannels() {
 init_env();
 import crypto24 from "crypto";
 import { spawn as spawn9 } from "child_process";
-import fs24 from "fs";
+import fs25 from "fs";
 import os10 from "os";
-import path22 from "path";
+import path23 from "path";
 init_httpHelpers();
 init_proxyUtils();
 init_tlsFetch();
@@ -79207,11 +79932,11 @@ init_distributedStore();
 init_footballLiveService();
 init_liveGoalStreamService();
 init_livePushHub();
-var STORAGE_ROOT2 = process.env.AUTO_GOAL_STORAGE_DIR ? path22.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path22.join(os10.tmpdir(), "riffantv-auto-goals");
-var CLIPS_DIR = path22.resolve(STORAGE_ROOT2, "clips");
-var RECAPS_DIR = path22.resolve(STORAGE_ROOT2, "recaps");
-var INDEX_FILE2 = path22.resolve(STORAGE_ROOT2, "index.json");
-var RECAPS_INDEX_FILE = path22.resolve(STORAGE_ROOT2, "recaps-index.json");
+var STORAGE_ROOT2 = process.env.AUTO_GOAL_STORAGE_DIR ? path23.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path23.join(os10.tmpdir(), "riffantv-auto-goals");
+var CLIPS_DIR = path23.resolve(STORAGE_ROOT2, "clips");
+var RECAPS_DIR = path23.resolve(STORAGE_ROOT2, "recaps");
+var INDEX_FILE2 = path23.resolve(STORAGE_ROOT2, "index.json");
+var RECAPS_INDEX_FILE = path23.resolve(STORAGE_ROOT2, "recaps-index.json");
 var MAX_STORED_CLIPS = 30;
 var MAX_STORED_RECAPS = 20;
 var MAX_CLIP_AGE_MS = 72 * 60 * 60 * 1e3;
@@ -79490,15 +80215,15 @@ var boardFetcherFn = null;
 async function cleanupStaleTempDirs() {
   try {
     const tmpBase = os10.tmpdir();
-    const entries = await fs24.promises.readdir(tmpBase, { withFileTypes: true });
+    const entries = await fs25.promises.readdir(tmpBase, { withFileTypes: true });
     const cutoff = Date.now() - 10 * 6e4;
     const prefixRe = /^riffan-(?:bg-goal|probe|mrecap|clip|livecap|trim|reel|thumbs|pub)-/;
     for (const entry of entries) {
       if (!prefixRe.test(entry.name)) continue;
-      const full = path22.join(tmpBase, entry.name);
-      const stat = await fs24.promises.stat(full).catch(() => null);
+      const full = path23.join(tmpBase, entry.name);
+      const stat = await fs25.promises.stat(full).catch(() => null);
       if (stat && stat.mtimeMs < cutoff) {
-        await fs24.promises.rm(full, { recursive: true, force: true }).catch(() => {
+        await fs25.promises.rm(full, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -79510,8 +80235,8 @@ async function ensureStorageReady2() {
   indexInitialized = true;
   void cleanupStaleTempDirs();
   try {
-    await fs24.promises.mkdir(CLIPS_DIR, { recursive: true });
-    await fs24.promises.mkdir(RECAPS_DIR, { recursive: true });
+    await fs25.promises.mkdir(CLIPS_DIR, { recursive: true });
+    await fs25.promises.mkdir(RECAPS_DIR, { recursive: true });
     const mergedById = /* @__PURE__ */ new Map();
     const now = Date.now();
     const ingestCandidates = (items) => {
@@ -79519,14 +80244,14 @@ async function ensureStorageReady2() {
       for (const rec of items) {
         if (!rec || !isValidAutoGoalClipId(rec.id)) continue;
         if (now - Number(rec.createdAt || 0) > MAX_CLIP_AGE_MS) continue;
-        const mp4Path = path22.resolve(CLIPS_DIR, `${rec.id}.mp4`);
-        if (mp4Path.startsWith(CLIPS_DIR + path22.sep) && fs24.existsSync(mp4Path)) {
+        const mp4Path = path23.resolve(CLIPS_DIR, `${rec.id}.mp4`);
+        if (mp4Path.startsWith(CLIPS_DIR + path23.sep) && fs25.existsSync(mp4Path)) {
           mergedById.set(rec.id, rec);
         }
       }
     };
-    if (fs24.existsSync(INDEX_FILE2)) {
-      const raw = await fs24.promises.readFile(INDEX_FILE2, "utf8");
+    if (fs25.existsSync(INDEX_FILE2)) {
+      const raw = await fs25.promises.readFile(INDEX_FILE2, "utf8");
       ingestCandidates(JSON.parse(raw));
     }
     const remoteIndex = await loadDistributedKey("auto-goals:index:v1").catch(() => null);
@@ -79534,15 +80259,15 @@ async function ensureStorageReady2() {
       ingestCandidates(remoteIndex);
     }
     storedRecords = Array.from(mergedById.values()).sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_STORED_CLIPS);
-    if (fs24.existsSync(RECAPS_INDEX_FILE)) {
-      const rawRecaps = await fs24.promises.readFile(RECAPS_INDEX_FILE, "utf8");
+    if (fs25.existsSync(RECAPS_INDEX_FILE)) {
+      const rawRecaps = await fs25.promises.readFile(RECAPS_INDEX_FILE, "utf8");
       const parsedRecaps = JSON.parse(rawRecaps);
       if (Array.isArray(parsedRecaps)) {
         storedRecaps = parsedRecaps.filter((rec) => {
           if (!rec || !isValidAutoGoalClipId(rec.id)) return false;
           if (now - Number(rec.createdAt || 0) > MAX_CLIP_AGE_MS) return false;
-          const mp4Path = path22.resolve(RECAPS_DIR, `${rec.id}.mp4`);
-          return mp4Path.startsWith(RECAPS_DIR + path22.sep) && fs24.existsSync(mp4Path);
+          const mp4Path = path23.resolve(RECAPS_DIR, `${rec.id}.mp4`);
+          return mp4Path.startsWith(RECAPS_DIR + path23.sep) && fs25.existsSync(mp4Path);
         }).sort((a, b) => b.createdAt - a.createdAt).slice(0, MAX_STORED_RECAPS);
       }
     }
@@ -79551,7 +80276,7 @@ async function ensureStorageReady2() {
   }
 }
 async function persistIndexAndPrune() {
-  await fs24.promises.mkdir(CLIPS_DIR, { recursive: true });
+  await fs25.promises.mkdir(CLIPS_DIR, { recursive: true });
   const now = Date.now();
   const sorted = [...storedRecords].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -79566,25 +80291,25 @@ async function persistIndexAndPrune() {
   storedRecords = kept;
   for (const old of evicted) {
     if (!isValidAutoGoalClipId(old.id)) continue;
-    const mp4Path = path22.resolve(CLIPS_DIR, `${old.id}.mp4`);
-    const jpgPath = path22.resolve(CLIPS_DIR, `${old.id}.jpg`);
-    if (mp4Path.startsWith(CLIPS_DIR + path22.sep)) {
-      await fs24.promises.rm(mp4Path, { force: true }).catch(() => {
+    const mp4Path = path23.resolve(CLIPS_DIR, `${old.id}.mp4`);
+    const jpgPath = path23.resolve(CLIPS_DIR, `${old.id}.jpg`);
+    if (mp4Path.startsWith(CLIPS_DIR + path23.sep)) {
+      await fs25.promises.rm(mp4Path, { force: true }).catch(() => {
       });
     }
-    if (jpgPath.startsWith(CLIPS_DIR + path22.sep)) {
-      await fs24.promises.rm(jpgPath, { force: true }).catch(() => {
+    if (jpgPath.startsWith(CLIPS_DIR + path23.sep)) {
+      await fs25.promises.rm(jpgPath, { force: true }).catch(() => {
       });
     }
   }
   const tmpIndex = `${INDEX_FILE2}.tmp`;
-  await fs24.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
-  await fs24.promises.rename(tmpIndex, INDEX_FILE2);
+  await fs25.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
+  await fs25.promises.rename(tmpIndex, INDEX_FILE2);
   void saveDistributedKey("auto-goals:index:v1", kept, Math.round(MAX_CLIP_AGE_MS / 1e3)).catch(() => {
   });
 }
 async function persistRecapsAndPrune() {
-  await fs24.promises.mkdir(RECAPS_DIR, { recursive: true });
+  await fs25.promises.mkdir(RECAPS_DIR, { recursive: true });
   const now = Date.now();
   const sorted = [...storedRecaps].sort((a, b) => b.createdAt - a.createdAt);
   const kept = [];
@@ -79599,20 +80324,20 @@ async function persistRecapsAndPrune() {
   storedRecaps = kept;
   for (const old of evicted) {
     if (!isValidAutoGoalClipId(old.id)) continue;
-    const mp4Path = path22.resolve(RECAPS_DIR, `${old.id}.mp4`);
-    const jpgPath = path22.resolve(RECAPS_DIR, `${old.id}.jpg`);
-    if (mp4Path.startsWith(RECAPS_DIR + path22.sep)) {
-      await fs24.promises.rm(mp4Path, { force: true }).catch(() => {
+    const mp4Path = path23.resolve(RECAPS_DIR, `${old.id}.mp4`);
+    const jpgPath = path23.resolve(RECAPS_DIR, `${old.id}.jpg`);
+    if (mp4Path.startsWith(RECAPS_DIR + path23.sep)) {
+      await fs25.promises.rm(mp4Path, { force: true }).catch(() => {
       });
     }
-    if (jpgPath.startsWith(RECAPS_DIR + path22.sep)) {
-      await fs24.promises.rm(jpgPath, { force: true }).catch(() => {
+    if (jpgPath.startsWith(RECAPS_DIR + path23.sep)) {
+      await fs25.promises.rm(jpgPath, { force: true }).catch(() => {
       });
     }
   }
   const tmpIndex = `${RECAPS_INDEX_FILE}.tmp`;
-  await fs24.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
-  await fs24.promises.rename(tmpIndex, RECAPS_INDEX_FILE);
+  await fs25.promises.writeFile(tmpIndex, JSON.stringify(kept, null, 2), "utf8");
+  await fs25.promises.rename(tmpIndex, RECAPS_INDEX_FILE);
 }
 function isMpegTsPayload(buf) {
   return buf.length >= 189 && buf[0] === 71 && buf[188] === 71;
@@ -79908,12 +80633,12 @@ async function probeBufferedRoarForGoal(worker, detectedAtMs) {
   if (!snap || snap.totalSpanSec < CLIP_DURATION_SEC + 2) {
     return { ready: false, startOffsetSec: 0 };
   }
-  const probeDir = path22.join(os10.tmpdir(), `riffan-probe-${crypto24.randomUUID().slice(0, 8)}`);
+  const probeDir = path23.join(os10.tmpdir(), `riffan-probe-${crypto24.randomUUID().slice(0, 8)}`);
   const ext = snap.inputFormat === "ts" ? "ts" : "mp4";
-  const probeInput = path22.join(probeDir, `probe.${ext}`);
+  const probeInput = path23.join(probeDir, `probe.${ext}`);
   try {
-    await fs24.promises.mkdir(probeDir, { recursive: true });
-    await fs24.promises.writeFile(probeInput, snap.combinedBuf);
+    await fs25.promises.mkdir(probeDir, { recursive: true });
+    await fs25.promises.writeFile(probeInput, snap.combinedBuf);
     const probedDur = await probeClipDurationSec(probeInput) || snap.totalSpanSec;
     const earliestPlausibleSec = Math.max(
       0,
@@ -79939,7 +80664,7 @@ async function probeBufferedRoarForGoal(worker, detectedAtMs) {
   } catch {
     return { ready: false, startOffsetSec: Math.max(0, snap.totalSpanSec - CLIP_DURATION_SEC) };
   } finally {
-    await fs24.promises.rm(probeDir, { recursive: true, force: true }).catch(() => {
+    await fs25.promises.rm(probeDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -79968,10 +80693,10 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
   const enrichedGoal = resolveLatestGoalMetadata(worker, goalInfo);
   const clipId = `bg_${Date.now()}_${crypto24.randomUUID().slice(0, 8)}`;
   const ext = snap.inputFormat === "ts" ? "ts" : "mp4";
-  const jobDir = path22.join(os10.tmpdir(), `riffan-bg-goal-${clipId}`);
-  const inputPath = path22.join(jobDir, `input.${ext}`);
-  const tempMp4 = path22.join(jobDir, "output.mp4");
-  const tempPoster = path22.join(jobDir, "poster.jpg");
+  const jobDir = path23.join(os10.tmpdir(), `riffan-bg-goal-${clipId}`);
+  const inputPath = path23.join(jobDir, `input.${ext}`);
+  const tempMp4 = path23.join(jobDir, "output.mp4");
+  const tempPoster = path23.join(jobDir, "poster.jpg");
   const hAbbr = worker.match.homeShort || worker.match.homeTeam.slice(0, 3).toUpperCase();
   const aAbbr = worker.match.awayShort || worker.match.awayTeam.slice(0, 3).toUpperCase();
   const scoreLabel = `${enrichedGoal.homeScore}-${enrichedGoal.awayScore}`;
@@ -79985,8 +80710,8 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
   );
   try {
     await ensureStorageReady2();
-    await fs24.promises.mkdir(jobDir, { recursive: true });
-    await fs24.promises.writeFile(inputPath, snap.combinedBuf);
+    await fs25.promises.mkdir(jobDir, { recursive: true });
+    await fs25.promises.writeFile(inputPath, snap.combinedBuf);
     const probedDur = await probeClipDurationSec(inputPath) || snap.totalSpanSec;
     const earliestPlausibleSec = Math.max(
       0,
@@ -80001,7 +80726,7 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
     const startOffsetSec = roarAnalysis.offsetSec;
     const fallbackStartOffset = Math.max(0, probedDur - CLIP_DURATION_SEC - 1);
     const resolvedOffset = startOffsetSec > 0.2 ? startOffsetSec : fallbackStartOffset;
-    const hasLogoMark = fs24.existsSync(LOGO_MARK_PATH);
+    const hasLogoMark = fs25.existsSync(LOGO_MARK_PATH);
     await runWithClipRenderQueue(async () => {
       const args = buildClipFfmpegArgs({
         inputPath,
@@ -80037,19 +80762,19 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
         await runFfmpegClipRenderWithTextFallback(retryArgs);
       }
     });
-    const outStat = await fs24.promises.stat(tempMp4).catch(() => null);
+    const outStat = await fs25.promises.stat(tempMp4).catch(() => null);
     const probedOutDuration = await probeClipDurationSec(tempMp4);
     if (!outStat || outStat.size < 32768 || !probedOutDuration || probedOutDuration < 6) {
       throw new Error("Rendered MP4 failed output integrity check");
     }
     const finalDuration = probedOutDuration;
     const posterBuf = await extractClipPosterBuffer(tempMp4, tempPoster, finalDuration, 18);
-    const finalMp4Path = path22.resolve(CLIPS_DIR, `${clipId}.mp4`);
-    const finalJpgPath = path22.resolve(CLIPS_DIR, `${clipId}.jpg`);
-    if (!finalMp4Path.startsWith(CLIPS_DIR + path22.sep)) return;
-    await fs24.promises.copyFile(tempMp4, finalMp4Path);
-    if (posterBuf && finalJpgPath.startsWith(CLIPS_DIR + path22.sep)) {
-      await fs24.promises.writeFile(finalJpgPath, posterBuf);
+    const finalMp4Path = path23.resolve(CLIPS_DIR, `${clipId}.mp4`);
+    const finalJpgPath = path23.resolve(CLIPS_DIR, `${clipId}.jpg`);
+    if (!finalMp4Path.startsWith(CLIPS_DIR + path23.sep)) return;
+    await fs25.promises.copyFile(tempMp4, finalMp4Path);
+    if (posterBuf && finalJpgPath.startsWith(CLIPS_DIR + path23.sep)) {
+      await fs25.promises.writeFile(finalJpgPath, posterBuf);
     }
     const record = {
       id: clipId,
@@ -80092,7 +80817,7 @@ async function renderAndPersistGoalFromWorker(worker, goalInfo) {
       "server_auto_goal_render_failed"
     );
   } finally {
-    await fs24.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs25.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -80398,16 +81123,16 @@ async function listServerAutoGoals(filter) {
 async function getServerAutoGoalClipFile(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return null;
   await ensureStorageReady2();
-  const filePath = path22.resolve(CLIPS_DIR, `${clipId}.mp4`);
-  if (!filePath.startsWith(CLIPS_DIR + path22.sep)) return null;
-  return fs24.existsSync(filePath) ? filePath : null;
+  const filePath = path23.resolve(CLIPS_DIR, `${clipId}.mp4`);
+  if (!filePath.startsWith(CLIPS_DIR + path23.sep)) return null;
+  return fs25.existsSync(filePath) ? filePath : null;
 }
 async function getServerAutoGoalPosterFile(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return null;
   await ensureStorageReady2();
-  const filePath = path22.resolve(CLIPS_DIR, `${clipId}.jpg`);
-  if (!filePath.startsWith(CLIPS_DIR + path22.sep)) return null;
-  return fs24.existsSync(filePath) ? filePath : null;
+  const filePath = path23.resolve(CLIPS_DIR, `${clipId}.jpg`);
+  if (!filePath.startsWith(CLIPS_DIR + path23.sep)) return null;
+  return fs25.existsSync(filePath) ? filePath : null;
 }
 async function deleteServerAutoGoalClip(clipId) {
   if (!isValidAutoGoalClipId(clipId)) return false;
@@ -80415,14 +81140,14 @@ async function deleteServerAutoGoalClip(clipId) {
   const idx = storedRecords.findIndex((r) => r.id === clipId);
   if (idx < 0) return false;
   storedRecords.splice(idx, 1);
-  const mp4Path = path22.resolve(CLIPS_DIR, `${clipId}.mp4`);
-  const jpgPath = path22.resolve(CLIPS_DIR, `${clipId}.jpg`);
-  if (mp4Path.startsWith(CLIPS_DIR + path22.sep)) {
-    await fs24.promises.rm(mp4Path, { force: true }).catch(() => {
+  const mp4Path = path23.resolve(CLIPS_DIR, `${clipId}.mp4`);
+  const jpgPath = path23.resolve(CLIPS_DIR, `${clipId}.jpg`);
+  if (mp4Path.startsWith(CLIPS_DIR + path23.sep)) {
+    await fs25.promises.rm(mp4Path, { force: true }).catch(() => {
     });
   }
-  if (jpgPath.startsWith(CLIPS_DIR + path22.sep)) {
-    await fs24.promises.rm(jpgPath, { force: true }).catch(() => {
+  if (jpgPath.startsWith(CLIPS_DIR + path23.sep)) {
+    await fs25.promises.rm(jpgPath, { force: true }).catch(() => {
     });
   }
   await persistIndexAndPrune();
@@ -80488,8 +81213,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
   const clipPaths = [];
   const validGoalClips = [];
   for (const c of orderedClips) {
-    const p = path22.resolve(CLIPS_DIR, `${c.id}.mp4`);
-    if (p.startsWith(CLIPS_DIR + path22.sep) && fs24.existsSync(p)) {
+    const p = path23.resolve(CLIPS_DIR, `${c.id}.mp4`);
+    if (p.startsWith(CLIPS_DIR + path23.sep) && fs25.existsSync(p)) {
       clipPaths.push(p);
       validGoalClips.push(c);
     }
@@ -80499,15 +81224,15 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
     orderedClips.length - clipPaths.length
   );
   const recapId = `recap_${Date.now()}_${crypto24.randomUUID().slice(0, 6)}`;
-  const jobDir = path22.join(os10.tmpdir(), `riffan-mrecap-${recapId}`);
-  const tempOut = path22.join(jobDir, "recap.mp4");
-  const tempPoster = path22.join(jobDir, "poster.jpg");
+  const jobDir = path23.join(os10.tmpdir(), `riffan-mrecap-${recapId}`);
+  const tempOut = path23.join(jobDir, "recap.mp4");
+  const tempPoster = path23.join(jobDir, "poster.jpg");
   const bannerTitle = sanitizeClipText(
     recapKind === "full_match" ? `Resumen Partido ${homeTeam} vs ${awayTeam} (${scoreLabel})` : `Goles ${homeTeam} vs ${awayTeam} (${scoreLabel})`,
     48
   );
   try {
-    await fs24.promises.mkdir(jobDir, { recursive: true });
+    await fs25.promises.mkdir(jobDir, { recursive: true });
     const extraHighlightPaths = [];
     const extraHighlightLabels = [];
     if (recapKind === "full_match") {
@@ -80518,8 +81243,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
       );
       const workerSnap = matchingWorker && remainingNeedSec > 20 ? buildCombinedSegmentSnapshot(matchingWorker, [...matchingWorker.segments]) : null;
       if (workerSnap && workerSnap.combinedBuf.length >= 16384 && workerSnap.totalSpanSec >= 18) {
-        const rawWorkerIn = path22.join(jobDir, `full_worker.${workerSnap.inputFormat === "ts" ? "ts" : "mp4"}`);
-        await fs24.promises.writeFile(rawWorkerIn, workerSnap.combinedBuf);
+        const rawWorkerIn = path23.join(jobDir, `full_worker.${workerSnap.inputFormat === "ts" ? "ts" : "mp4"}`);
+        await fs25.promises.writeFile(rawWorkerIn, workerSnap.combinedBuf);
         const sliceCount = workerSnap.totalSpanSec >= 90 ? 3 : workerSnap.totalSpanSec >= 50 ? 2 : 1;
         const perSliceDur = Math.min(60, Math.max(18, Math.floor(Math.min(remainingNeedSec, workerSnap.totalSpanSec) / sliceCount)));
         for (let idx = 0; idx < sliceCount; idx += 1) {
@@ -80530,7 +81255,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
               Math.round(workerSnap.totalSpanSec * idx / Math.max(1, sliceCount))
             )
           );
-          const sliceOut = path22.join(jobDir, `hl_w_${idx}.mp4`);
+          const sliceOut = path23.join(jobDir, `hl_w_${idx}.mp4`);
           const ok = await runWithClipRenderQueue(async () => {
             await runFfmpegClipRenderWithTextFallback(
               buildClipFfmpegArgs({
@@ -80539,7 +81264,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
                 outputPath: sliceOut,
                 aspect: aspectRatio,
                 alreadyWatermarked: false,
-                hasLogoMark: fs24.existsSync(LOGO_MARK_PATH),
+                hasLogoMark: fs25.existsSync(LOGO_MARK_PATH),
                 clipTitle: bannerTitle,
                 scoreLabel,
                 startOffsetSec: offset,
@@ -80549,7 +81274,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
               }),
               7e4
             );
-            return fs24.existsSync(sliceOut) && fs24.statSync(sliceOut).size > 16384;
+            return fs25.existsSync(sliceOut) && fs25.statSync(sliceOut).size > 16384;
           }).catch(() => false);
           if (ok) {
             extraHighlightPaths.push(sliceOut);
@@ -80630,12 +81355,12 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
       );
       const snap = matchingWorker ? buildCombinedSegmentSnapshot(matchingWorker, [...matchingWorker.segments]) : null;
       if (snap && snap.combinedBuf.length >= 16384) {
-        const rawIn = path22.join(jobDir, `worker.${snap.inputFormat === "ts" ? "ts" : "mp4"}`);
-        await fs24.promises.writeFile(rawIn, snap.combinedBuf);
+        const rawIn = path23.join(jobDir, `worker.${snap.inputFormat === "ts" ? "ts" : "mp4"}`);
+        await fs25.promises.writeFile(rawIn, snap.combinedBuf);
         const peakData = await detectAudioPeakEnvelope(rawIn, snap.inputFormat).catch(() => null);
         const targetDur = Math.min(45, Math.max(22, Math.round(snap.totalSpanSec)));
         const startOffset = peakData?.peakSec !== null && peakData?.peakSec !== void 0 && peakData.durationSec > targetDur + 4 ? Math.max(0, Math.min(peakData.durationSec - targetDur, peakData.peakSec - targetDur * 0.55)) : void 0;
-        const hasLogo = fs24.existsSync(LOGO_MARK_PATH);
+        const hasLogo = fs25.existsSync(LOGO_MARK_PATH);
         await runWithClipRenderQueue(async () => {
           await runFfmpegClipRenderWithTextFallback(
             buildClipFfmpegArgs({
@@ -80712,8 +81437,8 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
                 if (bufs.length > 0) {
                   const joined = Buffer.concat(bufs);
                   hlsFormat = initBuf || !isMpegTsPayload(joined) ? "mp4" : "ts";
-                  hlsSavedPath = path22.join(jobDir, `hls_tail.${hlsFormat}`);
-                  await fs24.promises.writeFile(hlsSavedPath, joined);
+                  hlsSavedPath = path23.join(jobDir, `hls_tail.${hlsFormat}`);
+                  await fs25.promises.writeFile(hlsSavedPath, joined);
                 }
               }
             }
@@ -80723,7 +81448,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
         }
         if (hlsSavedPath) {
           const peakData = await detectAudioPeakEnvelope(hlsSavedPath, hlsFormat).catch(() => null);
-          const hasLogo = fs24.existsSync(LOGO_MARK_PATH);
+          const hasLogo = fs25.existsSync(LOGO_MARK_PATH);
           const startOffset = peakData?.peakSec !== null && peakData?.peakSec !== void 0 && peakData.durationSec > 38 ? Math.max(0, Math.min(peakData.durationSec - 35, peakData.peakSec - 18)) : void 0;
           await runWithClipRenderQueue(async () => {
             await runFfmpegClipRenderWithTextFallback(
@@ -80797,20 +81522,20 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
         throw new Error("No hay goles guardados ni se\xF1al en directo activa para este partido");
       }
     }
-    const outStat = await fs24.promises.stat(tempOut).catch(() => null);
+    const outStat = await fs25.promises.stat(tempOut).catch(() => null);
     const outDuration = await probeClipDurationSec(tempOut);
     if (!outStat || outStat.size < 16384 || !outDuration || outDuration < 3) {
       throw new Error("El v\xEDdeo resumen del partido no super\xF3 la verificaci\xF3n");
     }
     const posterBuf = await extractClipPosterBuffer(tempOut, tempPoster, outDuration);
-    const finalMp4 = path22.resolve(RECAPS_DIR, `${recapId}.mp4`);
-    const finalJpg = path22.resolve(RECAPS_DIR, `${recapId}.jpg`);
-    if (!finalMp4.startsWith(RECAPS_DIR + path22.sep)) {
+    const finalMp4 = path23.resolve(RECAPS_DIR, `${recapId}.mp4`);
+    const finalJpg = path23.resolve(RECAPS_DIR, `${recapId}.jpg`);
+    if (!finalMp4.startsWith(RECAPS_DIR + path23.sep)) {
       throw new Error("Ruta de archivo inv\xE1lida");
     }
-    await fs24.promises.copyFile(tempOut, finalMp4);
-    if (posterBuf && finalJpg.startsWith(RECAPS_DIR + path22.sep)) {
-      await fs24.promises.writeFile(finalJpg, posterBuf);
+    await fs25.promises.copyFile(tempOut, finalMp4);
+    if (posterBuf && finalJpg.startsWith(RECAPS_DIR + path23.sep)) {
+      await fs25.promises.writeFile(finalJpg, posterBuf);
     }
     const cleanName = (recapKind === "full_match" ? `RiffanTV_Resumen_Partido_${homeTeam}_vs_${awayTeam}_${scoreLabel}.mp4` : `RiffanTV_Goles_${homeTeam}_vs_${awayTeam}_${scoreLabel}.mp4`).replace(/[^a-zA-Z0-9._-]/g, "_");
     const record = {
@@ -80840,7 +81565,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
     logger.info({ recapId, homeTeam, awayTeam, clipsCount: clipPaths.length }, "match_recap_saved");
     return record;
   } finally {
-    await fs24.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+    await fs25.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
     });
   }
 }
@@ -80860,16 +81585,16 @@ async function listMatchRecaps(filter) {
 async function getMatchRecapVideoFile(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return null;
   await ensureStorageReady2();
-  const p = path22.resolve(RECAPS_DIR, `${recapId}.mp4`);
-  if (!p.startsWith(RECAPS_DIR + path22.sep)) return null;
-  return fs24.existsSync(p) ? p : null;
+  const p = path23.resolve(RECAPS_DIR, `${recapId}.mp4`);
+  if (!p.startsWith(RECAPS_DIR + path23.sep)) return null;
+  return fs25.existsSync(p) ? p : null;
 }
 async function getMatchRecapPosterFile(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return null;
   await ensureStorageReady2();
-  const p = path22.resolve(RECAPS_DIR, `${recapId}.jpg`);
-  if (!p.startsWith(RECAPS_DIR + path22.sep)) return null;
-  return fs24.existsSync(p) ? p : null;
+  const p = path23.resolve(RECAPS_DIR, `${recapId}.jpg`);
+  if (!p.startsWith(RECAPS_DIR + path23.sep)) return null;
+  return fs25.existsSync(p) ? p : null;
 }
 async function deleteMatchRecap(recapId) {
   if (!isValidAutoGoalClipId(recapId)) return false;
@@ -80877,14 +81602,14 @@ async function deleteMatchRecap(recapId) {
   const idx = storedRecaps.findIndex((r) => r.id === recapId);
   if (idx < 0) return false;
   storedRecaps.splice(idx, 1);
-  const mp4 = path22.resolve(RECAPS_DIR, `${recapId}.mp4`);
-  const jpg = path22.resolve(RECAPS_DIR, `${recapId}.jpg`);
-  if (mp4.startsWith(RECAPS_DIR + path22.sep)) {
-    await fs24.promises.rm(mp4, { force: true }).catch(() => {
+  const mp4 = path23.resolve(RECAPS_DIR, `${recapId}.mp4`);
+  const jpg = path23.resolve(RECAPS_DIR, `${recapId}.jpg`);
+  if (mp4.startsWith(RECAPS_DIR + path23.sep)) {
+    await fs25.promises.rm(mp4, { force: true }).catch(() => {
     });
   }
-  if (jpg.startsWith(RECAPS_DIR + path22.sep)) {
-    await fs24.promises.rm(jpg, { force: true }).catch(() => {
+  if (jpg.startsWith(RECAPS_DIR + path23.sep)) {
+    await fs25.promises.rm(jpg, { force: true }).catch(() => {
     });
   }
   await persistRecapsAndPrune();
@@ -80895,32 +81620,32 @@ async function deleteMatchRecap(recapId) {
 init_logger();
 init_localDataStore();
 import crypto25 from "crypto";
-import fs25 from "fs";
-import path23 from "path";
-var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path23.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : resolveDataPath("shared-goals");
-var CLIPS_DIR2 = path23.resolve(SHARED_ROOT, "clips");
-var INDEX_FILE3 = path23.resolve(SHARED_ROOT, "index.json");
+import fs26 from "fs";
+import path24 from "path";
+var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path24.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : resolveDataPath("shared-goals");
+var CLIPS_DIR2 = path24.resolve(SHARED_ROOT, "clips");
+var INDEX_FILE3 = path24.resolve(SHARED_ROOT, "index.json");
 var CLIP_ID_RE2 = /^[a-zA-Z0-9_-]{4,80}$/;
 var MAX_SHARED_CLIPS = 100;
 var MAX_AGE_MS = 48 * 60 * 60 * 1e3;
 var inMemoryIndex = null;
 function isPathInsideDir(targetPath, baseDir) {
-  const resolvedBase = path23.resolve(baseDir);
-  const resolvedTarget = path23.resolve(targetPath);
-  return resolvedTarget.startsWith(resolvedBase + path23.sep);
+  const resolvedBase = path24.resolve(baseDir);
+  const resolvedTarget = path24.resolve(targetPath);
+  return resolvedTarget.startsWith(resolvedBase + path24.sep);
 }
 async function ensureStorage() {
-  await fs25.promises.mkdir(CLIPS_DIR2, { recursive: true });
+  await fs26.promises.mkdir(CLIPS_DIR2, { recursive: true });
 }
 async function readIndex() {
   if (inMemoryIndex) return inMemoryIndex;
   try {
     await ensureStorage();
-    if (!fs25.existsSync(INDEX_FILE3)) {
+    if (!fs26.existsSync(INDEX_FILE3)) {
       inMemoryIndex = [];
       return [];
     }
-    const raw = await fs25.promises.readFile(INDEX_FILE3, "utf8");
+    const raw = await fs26.promises.readFile(INDEX_FILE3, "utf8");
     const parsed = JSON.parse(raw);
     inMemoryIndex = Array.isArray(parsed) ? parsed : [];
     return inMemoryIndex;
@@ -80937,16 +81662,16 @@ async function writeIndex(records) {
   inMemoryIndex = kept;
   try {
     await ensureStorage();
-    await fs25.promises.writeFile(INDEX_FILE3, JSON.stringify(kept, null, 2), "utf8");
+    await fs26.promises.writeFile(INDEX_FILE3, JSON.stringify(kept, null, 2), "utf8");
     for (const old of pruned) {
-      const mp4 = path23.resolve(CLIPS_DIR2, `${old.id}.mp4`);
-      const jpg = path23.resolve(CLIPS_DIR2, `${old.id}.jpg`);
+      const mp4 = path24.resolve(CLIPS_DIR2, `${old.id}.mp4`);
+      const jpg = path24.resolve(CLIPS_DIR2, `${old.id}.jpg`);
       if (isPathInsideDir(mp4, CLIPS_DIR2)) {
-        await fs25.promises.rm(mp4, { force: true }).catch(() => {
+        await fs26.promises.rm(mp4, { force: true }).catch(() => {
         });
       }
       if (isPathInsideDir(jpg, CLIPS_DIR2)) {
-        await fs25.promises.rm(jpg, { force: true }).catch(() => {
+        await fs26.promises.rm(jpg, { force: true }).catch(() => {
         });
       }
     }
@@ -80962,16 +81687,16 @@ function normalizeSafeClipId(raw) {
 async function publishSharedGoalClip(opts) {
   await ensureStorage();
   const safeId = normalizeSafeClipId(opts.requestedId || "") || `gol_${Date.now()}_${crypto25.randomBytes(3).toString("hex")}`;
-  const mp4Path = path23.resolve(CLIPS_DIR2, `${safeId}.mp4`);
+  const mp4Path = path24.resolve(CLIPS_DIR2, `${safeId}.mp4`);
   if (!isPathInsideDir(mp4Path, CLIPS_DIR2)) {
     throw new Error("Invalid shared clip path");
   }
-  await fs25.promises.writeFile(mp4Path, opts.mp4Buffer);
+  await fs26.promises.writeFile(mp4Path, opts.mp4Buffer);
   let hasPoster = false;
   if (opts.posterBuffer && opts.posterBuffer.length > 128) {
-    const posterPath = path23.resolve(CLIPS_DIR2, `${safeId}.jpg`);
+    const posterPath = path24.resolve(CLIPS_DIR2, `${safeId}.jpg`);
     if (isPathInsideDir(posterPath, CLIPS_DIR2)) {
-      await fs25.promises.writeFile(posterPath, opts.posterBuffer);
+      await fs26.promises.writeFile(posterPath, opts.posterBuffer);
       hasPoster = true;
     }
   }
@@ -81002,16 +81727,16 @@ async function getSharedGoalRecord(clipId) {
 async function getSharedGoalVideoFile(clipId) {
   const safeId = normalizeSafeClipId(clipId);
   if (!safeId) return null;
-  const filePath = path23.resolve(CLIPS_DIR2, `${safeId}.mp4`);
+  const filePath = path24.resolve(CLIPS_DIR2, `${safeId}.mp4`);
   if (!isPathInsideDir(filePath, CLIPS_DIR2)) return null;
-  return fs25.existsSync(filePath) ? filePath : null;
+  return fs26.existsSync(filePath) ? filePath : null;
 }
 async function getSharedGoalPosterFile(clipId) {
   const safeId = normalizeSafeClipId(clipId);
   if (!safeId) return null;
-  const filePath = path23.resolve(CLIPS_DIR2, `${safeId}.jpg`);
+  const filePath = path24.resolve(CLIPS_DIR2, `${safeId}.jpg`);
   if (!isPathInsideDir(filePath, CLIPS_DIR2)) return null;
-  return fs25.existsSync(filePath) ? filePath : null;
+  return fs26.existsSync(filePath) ? filePath : null;
 }
 
 // src/shared/dedicatedRoutes.ts
@@ -81725,8 +82450,8 @@ function extractUrlLocalePrefix(pathname) {
   }
   return { locale: null, strippedPathname: pathname || "/" };
 }
-function withUrlLocalePrefix(path40, locale) {
-  const clean2 = path40.startsWith("/") ? path40 : `/${path40}`;
+function withUrlLocalePrefix(path41, locale) {
+  const clean2 = path41.startsWith("/") ? path41 : `/${path41}`;
   const qIdx = clean2.indexOf("?");
   const pathnamePart = qIdx >= 0 ? clean2.slice(0, qIdx) : clean2;
   const queryPart = qIdx >= 0 ? clean2.slice(qIdx + 1) : "";
@@ -84170,20 +84895,23 @@ function sortTdtTracksForProfile(tracks, channelId, options) {
       );
       if (providerCircuitTripped) return -25e3;
       const recentFailCount = Math.max(healthInfo?.failCount ?? 0, healthInfo?.qoeFailures ?? 0);
+      const measuredLatencyMs = healthInfo?.latencyMs ?? 0;
+      const latencyPenalty = measuredLatencyMs > 2800 ? -2200 : measuredLatencyMs > 1800 ? -Math.min(1200, Math.round((measuredLatencyMs - 1800) * 1.2)) : 0;
+      const rebufferPenalty = (healthInfo?.qoeRebuffers ?? 0) * -600;
       const degradedPenalty = healthStatus === "degraded" ? -8500 : recentFailCount > 0 ? -4e3 : 0;
       const upBonus = healthStatus === "up" && recentFailCount === 0 ? Math.max(80, 420 - Math.min(340, Math.floor((healthInfo?.latencyMs || 600) / 10))) : 0;
       const verifiedUpBonus = healthStatus === "up" && recentFailCount === 0 ? 4e3 + upBonus : 0;
       if (isManualPriorityChannelTrack(channelId, src)) {
-        return 25e4 + upBonus + degradedPenalty;
+        return 25e4 + upBonus + degradedPenalty + latencyPenalty + rebufferPenalty;
       }
       const isHevcTrack = /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) || /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
       let unverifiedPriorityTie = 0;
       if ((healthStatus !== "degraded" && recentFailCount === 0 || isPrimaryMovistarLaLigaVod4kTrack(channelId, tr)) && !providerCircuitTripped && isExplicitPriorityChannelTrack(channelId, tr, { isTvClient })) {
         const channelSpecificTieBreak = channelId === "tdt-la1" && /\/api\/providers\/live\/vod-4k\/397609/i.test(src) ? 900 : channelId === "tdt-la1" && /\/api\/providers\/live\/vod-4k\/397610/i.test(src) ? 750 : channelId === "tdt-la1" && /\/api\/providers\/live\/vod-4k\/423829/i.test(src) ? 650 : channelId === "tdt-la1" && /\/api\/providers\/live\/(?:shark-pro|octopus-tv)\/743037/i.test(src) ? 400 : channelId === "tdt-antena3" && /\/api\/providers\/live\/vod-4k\/397606/i.test(src) ? 900 : channelId === "tdt-antena3" && /\/api\/providers\/live\/octopus-tv\/743023/i.test(src) ? 500 : channelId === "tdt-cuatro" && /\/api\/providers\/live\/vod-4k\/397603/i.test(src) ? 900 : channelId === "tdt-telecinco" && /\/api\/providers\/live\/vod-4k\/397601/i.test(src) ? 900 : channelId === "tdt-teledeporte" && /\/api\/providers\/live\/vod-4k\/397526/i.test(src) ? 920 : channelId === "tdt-teledeporte" && /\/api\/providers\/live\/vod-4k\/397527/i.test(src) ? 880 : channelId === "tdt-lasexta" && /\/api\/providers\/live\/vod-4k\/397599/i.test(src) ? 900 : channelId === "mplus-canal" && /\/api\/providers\/live\/vod-4k\/397611(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-canal" && /\/api\/providers\/live\/vod-4k\/397561(?:\.m3u8)?$/i.test(src) ? 700 : channelId === "mplus-champions" && /\/api\/providers\/live\/vod-4k\/397489(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-champions" && /\/api\/providers\/live\/24tv\/182817(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "mplus-hypermotion" && /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-hypermotion" && /\/api\/providers\/live\/vod-4k\/397468(?:\.m3u8)?$/i.test(src) ? 700 : channelId === "mplus-golf" && /\/api\/providers\/live\/vod-4k\/397496(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-golf" && /\/api\/providers\/live\/vod-4k\/397495(?:\.m3u8)?$/i.test(src) ? 700 : channelId === "dazn-laliga" && /\/api\/providers\/live\/24tv\/182838(?:\.m3u8)?$/i.test(src) ? 900 : isPrimaryMovistarLaLigaVod4kTrack(channelId, tr) ? 1500 : channelId === "mplus-laliga" && /\/api\/providers\/live\/24tv\/182848(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "dazn-1" && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src) ? 800 : channelId === "dazn-1" && /\/api\/providers\/live\/24tv\/182835(?:\.m3u8)?$/i.test(src) ? 500 : 0;
-        const allowFullPriorityBoost = !hasVerifiedUpTrack || healthStatus === "up" && recentFailCount === 0 || channelId.startsWith("mplus-") || channelId.startsWith("dazn-");
+        const allowFullPriorityBoost = !hasVerifiedUpTrack || healthStatus === "up" && recentFailCount === 0 && measuredLatencyMs <= 2800 || channelId.startsWith("mplus-") || channelId.startsWith("dazn-");
         if (allowFullPriorityBoost) {
           const verifiedHealthTie = healthStatus === "up" ? 3e3 : healthStatus === "degraded" ? -500 : 0;
-          return 1e5 + verifiedHealthTie + channelSpecificTieBreak + upBonus;
+          return 1e5 + verifiedHealthTie + channelSpecificTieBreak + upBonus + latencyPenalty + rebufferPenalty;
         }
         unverifiedPriorityTie = 2500 + channelSpecificTieBreak;
       }
@@ -84203,7 +84931,7 @@ function sortTdtTracksForProfile(tracks, channelId, options) {
       const isFastPrimary = /\/api\/providers\/live\/(?:octopus-tv|vod-4k|shark-pro)\//i.test(src);
       const providerStabilityBonus = isFastPrimary ? 260 : is24Tv ? 240 : isSultVo ? 120 : isUltraVip ? healthStatus === "up" ? 180 : -320 : 0;
       const dvrPenalty = /_dvr\.m3u8(?:\?|$)/i.test(src) ? -180 : 0;
-      return isEs + trustBonus + metaScore + (isNativeTdt ? 140 : 0) + providerStabilityBonus + unverifiedPriorityTie + verifiedUpBonus + degradedPenalty + dvrPenalty;
+      return isEs + trustBonus + metaScore + (isNativeTdt ? 140 : 0) + providerStabilityBonus + unverifiedPriorityTie + verifiedUpBonus + degradedPenalty + latencyPenalty + rebufferPenalty + dvrPenalty;
     };
     return score(b) - score(a);
   });
@@ -84316,6 +85044,7 @@ function registerIptvAndTdtRoutes(app2, deps) {
         if (st === "down") return false;
         if (st === "degraded" && !allowDegradedPrimary) return false;
         if ((h?.qoeFailures ?? 0) > 0 && !allowDegradedPrimary) return false;
+        if ((h?.latencyMs ?? 0) > 3e3 && !allowDegradedPrimary) return false;
         return true;
       };
       const manualRule = getChannelTrackPriority(ch.id);
@@ -85275,7 +86004,7 @@ function registerIptvAndTdtRoutes(app2, deps) {
 }
 
 // server/routes/ottPlaybackRoutes.ts
-import { z as z2 } from "zod";
+import { z as z3 } from "zod";
 init_channelHealthMonitor();
 
 // server/services/signalScoringEngine.ts
@@ -85789,19 +86518,19 @@ function clearSignalScoreL1Cache() {
 }
 
 // server/routes/ottPlaybackRoutes.ts
-var WarmupBodySchema = z2.object({
-  reason: z2.string().trim().max(48).optional(),
-  currentChannelId: z2.string().trim().max(80).optional(),
-  channelIds: z2.array(z2.string().trim().min(1).max(80)).max(12).optional(),
-  recentChannelIds: z2.array(z2.string().trim().min(1).max(80)).max(12).optional(),
-  neighborChannelIds: z2.array(z2.string().trim().min(1).max(80)).max(4).optional(),
-  maxTargets: z2.number().int().min(1).max(12).optional(),
-  prioritizeFocused: z2.boolean().optional(),
-  awaitNetwork: z2.boolean().optional()
+var WarmupBodySchema = z3.object({
+  reason: z3.string().trim().max(48).optional(),
+  currentChannelId: z3.string().trim().max(80).optional(),
+  channelIds: z3.array(z3.string().trim().min(1).max(80)).max(12).optional(),
+  recentChannelIds: z3.array(z3.string().trim().min(1).max(80)).max(12).optional(),
+  neighborChannelIds: z3.array(z3.string().trim().min(1).max(80)).max(4).optional(),
+  maxTargets: z3.number().int().min(1).max(12).optional(),
+  prioritizeFocused: z3.boolean().optional(),
+  awaitNetwork: z3.boolean().optional()
 });
-var FailoverBodySchema = z2.object({
-  channelId: z2.string().trim().min(1).max(80),
-  failedUrl: z2.string().trim().max(1024).optional()
+var FailoverBodySchema = z3.object({
+  channelId: z3.string().trim().min(1).max(80),
+  failedUrl: z3.string().trim().max(1024).optional()
 });
 function registerOttPlaybackRoutes(app2, deps) {
   const warmupRateLimit = createSlidingWindowRateLimiter({
@@ -90512,24 +91241,39 @@ function parseSeriesMetroCardsFromHtml(html, activeOrigin, limit = 40) {
     return `${cleanOrigin}${trimmed.startsWith("/") ? "" : "/"}${trimmed}`;
   };
   const extractPosterFromBlock = (block) => {
-    const attrRe = /\b(?:data-litespeed-src|data-lazy-src|data-src|src)=["']([^"']+)["']/gi;
+    const attrRe = /\b(?:data-litespeed-src|data-lazy-src|data-original|data-src|src)=["']([^"']+)["']/gi;
     let imgMatch;
     while ((imgMatch = attrRe.exec(block)) !== null) {
       const candidate = normalizePoster(String(imgMatch[1] || ""));
       if (candidate) return candidate;
     }
+    const srcsetRe = /\b(?:data-lazy-srcset|data-srcset|srcset)=["']([^"']+)["']/gi;
+    while ((imgMatch = srcsetRe.exec(block)) !== null) {
+      const firstEntry = String(imgMatch[1] || "").split(",")[0]?.trim().split(/\s+/)[0];
+      const candidate = normalizePoster(firstEntry || "");
+      if (candidate) return candidate;
+    }
+    const bgRe = /background-image\s*:\s*url\((['"]?)([^'")]+)\1\)/gi;
+    while ((imgMatch = bgRe.exec(block)) !== null) {
+      const candidate = normalizePoster(String(imgMatch[2] || ""));
+      if (candidate) return candidate;
+    }
     return "";
   };
   const titleFromSlug = (slug) => slug.split("-").map((w) => w ? w[0].toUpperCase() + w.slice(1) : "").join(" ");
+  const isReservedSlug = (slug) => !slug || slug === "page" || slug === "category" || slug === "tag" || slug === "feed";
   const articleRe = /<article\b[^>]*>([\s\S]*?)<\/article>/gi;
   let am;
   while ((am = articleRe.exec(html)) !== null && results.length < limit) {
     const block = am[1] || "";
-    const hrefMatch = block.match(/href=["']((?:https?:\/\/[^"']+)?\/serie\/([a-z0-9-]+)\/?)["']/i);
+    const hrefMatch = block.match(
+      /href=["']((?:https?:\/\/[^"']+)?\/series?\/([a-z0-9][a-z0-9_-]*)\/?(?:\?[^"']*)?)["']/i
+    );
     if (!hrefMatch) continue;
-    const href = normalizeHref(String(hrefMatch[1] || ""));
+    const rawHref = String(hrefMatch[1] || "").split("?")[0];
+    const href = normalizeHref(rawHref);
     const slug = String(hrefMatch[2] || "").trim().toLowerCase();
-    if (!href || !slug || seenSlugs.has(slug)) continue;
+    if (!href || isReservedSlug(slug) || seenSlugs.has(slug)) continue;
     const absPoster = extractPosterFromBlock(block);
     if (!absPoster) continue;
     const titleMatch = block.match(/<h[23][^>]*class=["'][^"']*entry-title[^"']*["'][^>]*>([^<]{2,140})<\/h[23]>/i) || block.match(/<h[23][^>]*>([^<]{2,140})<\/h[23]>/i) || block.match(/<img[^>]+alt=["'](?:Image\s+)?([^"']{2,140})["']/i);
@@ -90546,17 +91290,18 @@ function parseSeriesMetroCardsFromHtml(html, activeOrigin, limit = 40) {
       rating: voteMatch?.[1] ? Number(voteMatch[1]).toFixed(1) : ""
     });
   }
-  if (results.length > 0) return results;
-  const cardRe = /<a[^>]+href=["']((?:https?:\/\/[^"']+)?\/serie\/([a-z0-9-]+)\/?)["'][^>]*>([\s\S]{0,750}?)<\/a>/gi;
+  const cardRe = /<a[^>]+href=["']((?:https?:\/\/[^"']+)?\/series?\/([a-z0-9][a-z0-9_-]*)\/?(?:\?[^"']*)?)["'][^>]*>([\s\S]{0,900}?)<\/a>/gi;
   let m;
   while ((m = cardRe.exec(html)) !== null && results.length < limit) {
-    const href = normalizeHref(String(m[1] || ""));
+    const rawHref = String(m[1] || "").split("?")[0];
+    const href = normalizeHref(rawHref);
     const slug = String(m[2] || "").trim().toLowerCase();
     const block = m[3] || "";
+    if (!href || isReservedSlug(slug) || seenSlugs.has(slug)) continue;
     const absPoster = extractPosterFromBlock(block);
-    const titleMatch = block.match(/<h[234][^>]*>([^<]{2,120})<\/h[234]>/i) || block.match(/alt=["'](?:Image\s+)?([^"']{2,120})["']/i);
+    if (!absPoster) continue;
+    const titleMatch = block.match(/<h[234][^>]*>([^<]{2,120})<\/h[234]>/i) || block.match(/alt=["'](?:Image\s+)?([^"']{2,120})["']/i) || block.match(/title=["']([^"']{2,120})["']/i);
     const rawTitle = String(titleMatch?.[1] || "").replace(/\s+/g, " ").trim();
-    if (!href || !slug || !absPoster || seenSlugs.has(slug)) continue;
     seenSlugs.add(slug);
     results.push({
       slug,
@@ -90582,8 +91327,11 @@ async function refreshSeriesMetroSource() {
       const attempt = Promise.any(
         SERIES_METRO_MIRRORS.map(async (origin) => {
           const fetched = await fetchHtmlSafe(`${origin}${catalogPath}`, `${origin}/`);
-          if (fetched && fetched.length > 500 && /\/serie\/[a-z0-9-]+/i.test(fetched)) {
-            return { html: fetched, origin, catalogPath };
+          if (fetched && fetched.length > 500 && /\/series?\/[a-z0-9-]+/i.test(fetched)) {
+            const parsedCount = parseSeriesMetroCardsFromHtml(fetched, origin, 24).length;
+            if (parsedCount > 0) {
+              return { html: fetched, origin, catalogPath, parsedCount };
+            }
           }
           throw new Error("empty_seriesmetro_mirror");
         })
@@ -90592,7 +91340,7 @@ async function refreshSeriesMetroSource() {
         return await Promise.race([
           attempt,
           new Promise((resolve) => {
-            timer = setTimeout(() => resolve(null), 4200);
+            timer = setTimeout(() => resolve(null), 5500);
             timer.unref?.();
           })
         ]);
@@ -90600,14 +91348,22 @@ async function refreshSeriesMetroSource() {
         if (timer) clearTimeout(timer);
       }
     };
+    let bestCandidate = null;
     for (const catalogPath of SERIES_METRO_CATALOG_PATHS) {
       const winner = await raceCatalogPath(catalogPath);
       if (winner) {
-        htmlPages.push(winner.html);
-        activeOrigin = winner.origin;
-        activeCatalogPath = winner.catalogPath;
-        break;
+        if (!bestCandidate || winner.parsedCount > bestCandidate.parsedCount) {
+          bestCandidate = winner;
+        }
+        if (winner.parsedCount >= 4) {
+          break;
+        }
       }
+    }
+    if (bestCandidate) {
+      htmlPages.push(bestCandidate.html);
+      activeOrigin = bestCandidate.origin;
+      activeCatalogPath = bestCandidate.catalogPath;
     }
     if (htmlPages.length > 0 && activeCatalogPath !== "/") {
       const extraPageNums = [2, 3, 4, 5, 6, 7, 8, 9, 10];
@@ -90615,7 +91371,7 @@ async function refreshSeriesMetroSource() {
       await runBoundedPool(extraPageNums, 3, async (pageNum) => {
         const pageUrl = `${activeOrigin}${baseCatalogClean}/page/${pageNum}/`;
         const pageHtml = await fetchHtmlSafe(pageUrl, `${activeOrigin}${activeCatalogPath}`).catch(() => "");
-        if (pageHtml && pageHtml.length > 500 && /\/serie\/[a-z0-9-]+/i.test(pageHtml)) {
+        if (pageHtml && pageHtml.length > 500 && /\/series?\/[a-z0-9-]+/i.test(pageHtml)) {
           htmlPages.push(pageHtml);
         }
       });
@@ -93133,15 +93889,15 @@ function registerDetailsAndSubtitlesRoutes(app2, deps) {
 
 // server/routes/catalog/apkDownloadHelper.ts
 init_logger();
-import fs26 from "fs";
-import path24 from "path";
+import fs27 from "fs";
+import path25 from "path";
 function sendApkPackageResponse(req, res, opts) {
   const candidates = [];
   for (const name of opts.candidateFilenames) {
-    candidates.push(path24.resolve(opts.rootDir, "public", name));
-    candidates.push(path24.resolve(opts.rootDir, "dist", name));
+    candidates.push(path25.resolve(opts.rootDir, "public", name));
+    candidates.push(path25.resolve(opts.rootDir, "dist", name));
   }
-  const target = candidates.find((p) => fs26.existsSync(p));
+  const target = candidates.find((p) => fs27.existsSync(p));
   res.setHeader("Content-Type", "application/vnd.android.package-archive");
   res.setHeader("Content-Disposition", `attachment; filename="${opts.filename}"`);
   res.setHeader("X-Content-Type-Options", "nosniff");
@@ -93288,8 +94044,8 @@ function text2(value, max) {
 }
 function artwork(value) {
   if (typeof value !== "string") return "";
-  const path40 = value.replace(/^https:\/\/image\.tmdb\.org\/t\/p\/(?:original|w\d+)/, "");
-  return /^\/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(path40) ? "https://image.tmdb.org/t/p/w500" + path40 : "";
+  const path41 = value.replace(/^https:\/\/image\.tmdb\.org\/t\/p\/(?:original|w\d+)/, "");
+  return /^\/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(path41) ? "https://image.tmdb.org/t/p/w500" + path41 : "";
 }
 function parseAuthorizedVodCatalog(payload, request) {
   if (!payload || typeof payload !== "object") return empty2();
@@ -100926,8 +101682,8 @@ function listClipboxSourceRows() {
 }
 
 // server/services/clipbox/clipboxParser.ts
-import fs27 from "fs";
-import path25 from "path";
+import fs28 from "fs";
+import path26 from "path";
 import { createHash as createHash5 } from "node:crypto";
 
 // server/services/clipbox/clipboxRawData.ts
@@ -101148,14 +101904,14 @@ var SDK_HOST_PATTERNS = [
 var EXTRACTOR_REGEX = /(wish|vidhide|filelions|dhtpre|dhcplay|dood|d000d|do7go|dsvplay|myvidplay|mixdrop|m1xdrop|miixdrop|mxdrop|voe\.|filemoon|dropload|dr0pstream|streamtape|vidmoly|bigwarp|luluvid|videostr|megacloud|rabbitstream|ok\.ru|sibnet|uqload|mp4upload|pcloud|pixeldrain|dailymotion|yourupload|streamlare|streamruby|streamsb|streamhub|streamix|streamup|upns\.|strp2p|rpmstream|rpmvid|rpmplay|nupload|vidloft|vidoza|guccihide|ahvsh|sfastwish|flaswish|obeywish|cdnwish|asnwish|wishembed|strwish|embedwish|swiftplayers|hlswish|playerwish|vidcloud|fembed|hexupload|krakenfiles|send\.cm|mediafire|mega\.nz|goodstream|vembed|playerp2p|vidrift|zilla-networks|jeansaispasplus|\.sbs$)/i;
 function resolveClipboxTextFile() {
   const configured = process.env.CLIPBOX_INVENTORY_FILE?.trim();
-  if (configured) return path25.resolve(configured);
+  if (configured) return path26.resolve(configured);
   const candidates = [
-    path25.resolve(process.cwd(), "rutas_clipbox.txt"),
-    path25.resolve(process.cwd(), "public/assets/aistudio/rutas_clipbox_e2495d5e.txt"),
-    path25.resolve(process.cwd(), "rutas_clipbox_e2495d5e.txt")
+    path26.resolve(process.cwd(), "rutas_clipbox.txt"),
+    path26.resolve(process.cwd(), "public/assets/aistudio/rutas_clipbox_e2495d5e.txt"),
+    path26.resolve(process.cwd(), "rutas_clipbox_e2495d5e.txt")
   ];
   for (const p of candidates) {
-    if (fs27.existsSync(p)) return p;
+    if (fs28.existsSync(p)) return p;
   }
   return candidates[0];
 }
@@ -101396,10 +102152,10 @@ function parseClipboxInventory(forceReload = false) {
   let sourceStatus = "missing";
   let sourceSha256 = null;
   try {
-    if (fs27.existsSync(filePath)) {
-      const stat = fs27.statSync(filePath);
+    if (fs28.existsSync(filePath)) {
+      const stat = fs28.statSync(filePath);
       if (!stat.isFile() || stat.size > 2 * 1024 * 1024) throw new Error("Invalid inventory file");
-      const bytes = fs27.readFileSync(filePath);
+      const bytes = fs28.readFileSync(filePath);
       const candidate = bytes.toString("utf8");
       if (!candidate.includes("1) URLS LITERALES") || !candidate.includes("2) RUTAS Y ENDPOINTS")) throw new Error("Invalid inventory format");
       raw = candidate;
@@ -101602,7 +102358,7 @@ function parseClipboxInventory(forceReload = false) {
   const streamingHosts = hosts.filter((h) => !h.isBoilerplate).length;
   const sdkHosts = hosts.filter((h) => h.isBoilerplate).length;
   const inventory = {
-    sourceFile: sourceStatus === "mounted" ? path25.basename(filePath) : CLIPBOX_SOURCE_AUDIT.sourceFile,
+    sourceFile: sourceStatus === "mounted" ? path26.basename(filePath) : CLIPBOX_SOURCE_AUDIT.sourceFile,
     sourceStatus,
     sourceSha256,
     sourceAudit: CLIPBOX_SOURCE_AUDIT,
@@ -102564,8 +103320,8 @@ function registerClipboxRoutes(app2) {
 }
 
 // server/services/rbtv/rbtvParser.ts
-import fs28 from "fs";
-import path26 from "path";
+import fs29 from "fs";
+import path27 from "path";
 
 // server/services/rbtv/rbtvRawData.ts
 var RBTV_EMBEDDED_RAW_TEXT = `Archivo analizado: RBTV+ (1).apk_Decompiler.com.zip
@@ -103004,11 +103760,11 @@ var ARCHITECTURE_NODES = [
 ];
 function resolveRbtvTextFile() {
   const candidates = [
-    path26.resolve(process.cwd(), "public/assets/aistudio/rutas_RBTV_c34416da.txt"),
-    path26.resolve(process.cwd(), "rutas_RBTV_c34416da.txt")
+    path27.resolve(process.cwd(), "public/assets/aistudio/rutas_RBTV_c34416da.txt"),
+    path27.resolve(process.cwd(), "rutas_RBTV_c34416da.txt")
   ];
   for (const p of candidates) {
-    if (fs28.existsSync(p)) return p;
+    if (fs29.existsSync(p)) return p;
   }
   return candidates[0];
 }
@@ -103066,7 +103822,7 @@ var cachedRbtvInventory = null;
 function parseRbtvInventory(forceReload = false) {
   if (cachedRbtvInventory && !forceReload) return cachedRbtvInventory;
   const filePath = resolveRbtvTextFile();
-  const raw = fs28.existsSync(filePath) ? fs28.readFileSync(filePath, "utf8") : RBTV_EMBEDDED_RAW_TEXT;
+  const raw = fs29.existsSync(filePath) ? fs29.readFileSync(filePath, "utf8") : RBTV_EMBEDDED_RAW_TEXT;
   const normalizedRaw = raw.split(/\r?\n/).length <= 3 && raw.includes("\\n") ? raw.replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n") : raw;
   const lines = normalizedRaw.split(/\r?\n/);
   let archiveName = "RBTV+ (1).apk_Decompiler.com.zip";
@@ -104028,8 +104784,8 @@ function registerRbtvRoutes(app2) {
 import crypto31 from "crypto";
 
 // server/services/belix/belixParser.ts
-import fs29 from "fs";
-import path27 from "path";
+import fs30 from "fs";
+import path28 from "path";
 
 // server/services/belix/belixRawData.ts
 var BELIX_EMBEDDED_RAW_TEXT = `INVENTARIO DE RUTAS Y ARQUITECTURA \u2014 BELIX TV
@@ -104266,11 +105022,11 @@ var APP_CODE_HOSTS = /* @__PURE__ */ new Set([
 ]);
 function resolveBelixTextFile() {
   const candidates = [
-    path27.resolve(process.cwd(), "public/assets/aistudio/rutas_Belix_TV_6fb3f038.txt"),
-    path27.resolve(process.cwd(), "rutas_Belix_TV_6fb3f038.txt")
+    path28.resolve(process.cwd(), "public/assets/aistudio/rutas_Belix_TV_6fb3f038.txt"),
+    path28.resolve(process.cwd(), "rutas_Belix_TV_6fb3f038.txt")
   ];
   for (const p of candidates) {
-    if (fs29.existsSync(p)) return p;
+    if (fs30.existsSync(p)) return p;
   }
   return candidates[0];
 }
@@ -104385,7 +105141,7 @@ var cachedBelixInventory = null;
 function parseBelixInventory(forceReload = false) {
   if (cachedBelixInventory && !forceReload) return cachedBelixInventory;
   const filePath = resolveBelixTextFile();
-  const raw = fs29.existsSync(filePath) ? fs29.readFileSync(filePath, "utf8") : BELIX_EMBEDDED_RAW_TEXT;
+  const raw = fs30.existsSync(filePath) ? fs30.readFileSync(filePath, "utf8") : BELIX_EMBEDDED_RAW_TEXT;
   const normalizedRaw = raw.split(/\r?\n/).length <= 3 && raw.includes("\\n") ? raw.replace(/\\r\\n/g, "\n").replace(/\\n/g, "\n") : raw;
   const lines = normalizedRaw.split(/\r?\n/);
   let archiveName = "Belix TV (com.shadeed.belixtv) \xB7 Fork IBO Pro Ultra / RTX";
@@ -104553,7 +105309,7 @@ function parseBelixInventory(forceReload = false) {
       if (trimmed.startsWith("- ")) {
         const body = trimmed.slice(2).trim();
         const [filePart, rolePart] = body.split("\u2014").map((p) => p.trim());
-        const fileName = path27.basename((filePart || body).replace(/^L/, "").replace(/;->.*$/, "")).replace(/\.smali$/i, "");
+        const fileName = path28.basename((filePart || body).replace(/^L/, "").replace(/;->.*$/, "")).replace(/\.smali$/i, "");
         const mechanismMap = {
           aaaaaaaaaaLogin: "Pantalla heredada de IBO RTX App donde el usuario introduce los c\xF3digos num\xE9ricos validados por licencias IBO.",
           mURL: "Descriptor Dalvik (Lcom/rtx/niceibo/mURL;->weblink) que recibe el host din\xE1mico resuelto desde librer\xEDas nativas.",
@@ -105659,7 +106415,7 @@ var liveBudgetsMs = { probe: 3800, automatic: 6500, manual: 7500 };
 
 // server/routes/providersRoutes.ts
 init_defaultProviders();
-import { z as z3 } from "zod";
+import { z as z4 } from "zod";
 init_logger();
 init_ssrfGuard();
 init_tlsFetch();
@@ -105677,25 +106433,25 @@ var ALLOWED_PROXY_ACTIONS = /* @__PURE__ */ new Set([
   "get_series",
   "get_series_info"
 ]);
-var providerSyncSchema = z3.object({
-  providerId: z3.string().trim().min(1).max(64),
-  forceRefresh: z3.boolean().optional(),
-  lite: z3.boolean().optional()
+var providerSyncSchema = z4.object({
+  providerId: z4.string().trim().min(1).max(64),
+  forceRefresh: z4.boolean().optional(),
+  lite: z4.boolean().optional()
 });
-var providerBrowseQuerySchema = z3.object({
-  scope: z3.string().max(64).optional(),
-  tab: z3.string().max(24).optional(),
-  q: z3.string().max(120).optional(),
-  category: z3.string().max(120).optional(),
-  lang: z3.string().max(16).optional(),
-  sort: z3.string().max(24).optional(),
-  offset: z3.string().max(12).optional(),
-  limit: z3.string().max(12).optional(),
-  grouped: z3.string().max(8).optional()
+var providerBrowseQuerySchema = z4.object({
+  scope: z4.string().max(64).optional(),
+  tab: z4.string().max(24).optional(),
+  q: z4.string().max(120).optional(),
+  category: z4.string().max(120).optional(),
+  lang: z4.string().max(16).optional(),
+  sort: z4.string().max(24).optional(),
+  offset: z4.string().max(12).optional(),
+  limit: z4.string().max(12).optional(),
+  grouped: z4.string().max(8).optional()
 });
-var providerProxyBodySchema = z3.object({
-  providerId: z3.string().trim().min(1).max(64),
-  action: z3.enum([
+var providerProxyBodySchema = z4.object({
+  providerId: z4.string().trim().min(1).max(64),
+  action: z4.enum([
     "get_live_categories",
     "get_live_streams",
     "get_vod_categories",
@@ -105704,10 +106460,10 @@ var providerProxyBodySchema = z3.object({
     "get_series",
     "get_series_info"
   ]),
-  seriesId: z3.union([z3.string().max(64), z3.number()]).optional()
+  seriesId: z4.union([z4.string().max(64), z4.number()]).optional()
 });
-var artworkQuerySchema = z3.object({
-  k: z3.string().trim().min(1).max(4096)
+var artworkQuerySchema = z4.object({
+  k: z4.string().trim().min(1).max(4096)
 });
 function registerProvidersRoutes(app2, opts) {
   const { getPublicOrigin: getPublicOrigin2 } = opts;
@@ -109388,9 +110144,9 @@ function registerMovistarDaznRoutes(app2) {
 // server/routes/musicRoutes.ts
 import { Readable as Readable5 } from "node:stream";
 import { spawn as spawn10 } from "node:child_process";
-import fs30 from "node:fs/promises";
+import fs31 from "node:fs/promises";
 import os11 from "node:os";
-import path28 from "node:path";
+import path29 from "node:path";
 
 // server/services/musicOAuthImporter.ts
 init_env();
@@ -110719,7 +111475,7 @@ function registerMusicRoutes(app2) {
       if (coverTmpPath) {
         const p = coverTmpPath;
         coverTmpPath = null;
-        await fs30.unlink(p).catch(() => {
+        await fs31.unlink(p).catch(() => {
         });
       }
     };
@@ -110775,11 +111531,11 @@ function registerMusicRoutes(app2) {
             const buf = Buffer.from(await covRes.arrayBuffer());
             if (buf.length === 0 || buf.length > 3 * 1024 * 1024) return null;
             const ext = ct.includes("png") ? "png" : "jpg";
-            const tmpFile = path28.join(
+            const tmpFile = path29.join(
               os11.tmpdir(),
               `riffan-cov-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
             );
-            await fs30.writeFile(tmpFile, buf);
+            await fs31.writeFile(tmpFile, buf);
             return tmpFile;
           } catch {
             return null;
@@ -111258,98 +112014,98 @@ function registerEleccionesRoutes(app2) {
 
 // server/routes/castRoutes.ts
 import crypto34 from "crypto";
-import fs31 from "fs";
+import fs32 from "fs";
 import os12 from "os";
-import path29 from "path";
+import path30 from "path";
 
 // server/ws/handlers/castHandlers.ts
 import { WebSocket as WebSocket2 } from "ws";
 
 // server/ws/wsSchemas.ts
-import { z as z4 } from "zod";
-var safeIdSchema = z4.string().trim().min(1).max(128);
-var roomIdSchema = z4.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/);
-var wsParticipantSchema = z4.object({
+import { z as z5 } from "zod";
+var safeIdSchema = z5.string().trim().min(1).max(128);
+var roomIdSchema = z5.string().trim().min(1).max(64).regex(/^[a-zA-Z0-9_-]+$/);
+var wsParticipantSchema = z5.object({
   id: safeIdSchema,
-  name: z4.string().trim().min(1).max(40),
-  avatar: z4.string().trim().min(1).max(16).optional().default("\u{1F37F}"),
-  color: z4.string().trim().min(3).max(24).optional().default("#9147FF"),
-  isHost: z4.boolean().optional(),
-  role: z4.enum(["host", "mod", "viewer"]).optional(),
-  joinedAt: z4.number().optional()
+  name: z5.string().trim().min(1).max(40),
+  avatar: z5.string().trim().min(1).max(16).optional().default("\u{1F37F}"),
+  color: z5.string().trim().min(3).max(24).optional().default("#9147FF"),
+  isHost: z5.boolean().optional(),
+  role: z5.enum(["host", "mod", "viewer"]).optional(),
+  joinedAt: z5.number().optional()
 });
-var wsJoinRoomSchema = z4.object({
+var wsJoinRoomSchema = z5.object({
   roomId: roomIdSchema,
-  roomName: z4.string().trim().max(64).optional(),
+  roomName: z5.string().trim().max(64).optional(),
   user: wsParticipantSchema,
-  pin: z4.string().max(12).optional(),
-  tvAuthToken: z4.string().max(256).optional(),
-  firebaseIdToken: z4.string().max(4096).optional(),
-  restoredBlueprint: z4.object({
-    roomName: z4.string().max(64).optional(),
-    hostOnlyControl: z4.boolean().optional(),
-    pinCode: z4.string().max(8).optional(),
-    queueItems: z4.array(z4.any()).max(25).optional()
+  pin: z5.string().max(12).optional(),
+  tvAuthToken: z5.string().max(256).optional(),
+  firebaseIdToken: z5.string().max(4096).optional(),
+  restoredBlueprint: z5.object({
+    roomName: z5.string().max(64).optional(),
+    hostOnlyControl: z5.boolean().optional(),
+    pinCode: z5.string().max(8).optional(),
+    queueItems: z5.array(z5.any()).max(25).optional()
   }).optional()
 });
-var wsRegisterPresenceSchema = z4.object({
+var wsRegisterPresenceSchema = z5.object({
   user: wsParticipantSchema,
-  roomId: z4.string().max(64).optional(),
-  roomName: z4.string().max(64).optional(),
-  mediaTitle: z4.string().max(200).optional(),
-  firebaseIdToken: z4.string().max(4096).optional()
+  roomId: z5.string().max(64).optional(),
+  roomName: z5.string().max(64).optional(),
+  mediaTitle: z5.string().max(200).optional(),
+  firebaseIdToken: z5.string().max(4096).optional()
 });
-var wsSendChatSchema = z4.object({
+var wsSendChatSchema = z5.object({
   roomId: roomIdSchema,
-  text: z4.string().trim().min(1).max(600),
+  text: z5.string().trim().min(1).max(600),
   user: wsParticipantSchema.optional(),
-  replyTo: z4.object({
-    id: z4.string().trim().min(1).max(120),
-    senderName: z4.string().trim().min(1).max(40),
-    text: z4.string().trim().min(1).max(200)
+  replyTo: z5.object({
+    id: z5.string().trim().min(1).max(120),
+    senderName: z5.string().trim().min(1).max(40),
+    text: z5.string().trim().min(1).max(200)
   }).optional()
 });
-var wsPinChatSchema = z4.object({
+var wsPinChatSchema = z5.object({
   roomId: roomIdSchema,
-  messageId: z4.string().trim().min(1).max(120).optional()
+  messageId: z5.string().trim().min(1).max(120).optional()
 });
-var wsPollStartSchema = z4.object({
+var wsPollStartSchema = z5.object({
   roomId: roomIdSchema,
-  question: z4.string().trim().min(1).max(140),
-  options: z4.array(
-    z4.object({
-      title: z4.string().trim().min(1).max(180),
-      subtitle: z4.string().max(180).optional(),
-      kind: z4.enum(["movie", "tv", "youtube", "direct"]).optional(),
-      poster: z4.string().max(600).optional(),
-      tmdbId: z4.number().optional(),
-      youtubeId: z4.string().max(64).optional(),
-      url: z4.string().max(1e3).optional(),
-      preferLang: z4.enum(["ES", "LAT", "VOSE", "EN"]).optional()
+  question: z5.string().trim().min(1).max(140),
+  options: z5.array(
+    z5.object({
+      title: z5.string().trim().min(1).max(180),
+      subtitle: z5.string().max(180).optional(),
+      kind: z5.enum(["movie", "tv", "youtube", "direct"]).optional(),
+      poster: z5.string().max(600).optional(),
+      tmdbId: z5.number().optional(),
+      youtubeId: z5.string().max(64).optional(),
+      url: z5.string().max(1e3).optional(),
+      preferLang: z5.enum(["ES", "LAT", "VOSE", "EN"]).optional()
     })
   ).min(2).max(6),
-  durationSec: z4.number().min(10).max(120).optional()
+  durationSec: z5.number().min(10).max(120).optional()
 });
-var wsGameMoveSchema = z4.object({
+var wsGameMoveSchema = z5.object({
   roomId: roomIdSchema,
-  from: z4.object({
-    r: z4.number().int().min(0).max(15),
-    c: z4.number().int().min(0).max(15)
+  from: z5.object({
+    r: z5.number().int().min(0).max(15),
+    c: z5.number().int().min(0).max(15)
   }),
-  to: z4.object({
-    r: z4.number().int().min(0).max(15),
-    c: z4.number().int().min(0).max(15)
+  to: z5.object({
+    r: z5.number().int().min(0).max(15),
+    c: z5.number().int().min(0).max(15)
   }),
-  promotionPiece: z4.enum(["q", "r", "b", "n"]).optional()
+  promotionPiece: z5.enum(["q", "r", "b", "n"]).optional()
 });
-var wsPartyGameStartSchema = z4.object({
+var wsPartyGameStartSchema = z5.object({
   roomId: roomIdSchema,
-  gameType: z4.enum(["parchis", "uno"]),
-  humanCount: z4.number().int().min(1).max(4).optional()
+  gameType: z5.enum(["parchis", "uno"]),
+  humanCount: z5.number().int().min(1).max(4).optional()
 });
-var wsPartyGameActionSchema = z4.object({
+var wsPartyGameActionSchema = z5.object({
   roomId: roomIdSchema,
-  action: z4.enum([
+  action: z5.enum([
     "roll_dice",
     "move_piece",
     "play_card",
@@ -111363,111 +112119,111 @@ var wsPartyGameActionSchema = z4.object({
     "start_match",
     "rematch"
   ]),
-  pieceId: z4.number().int().min(0).max(3).optional(),
-  cardId: z4.string().max(64).optional(),
-  chosenColor: z4.enum(["red", "blue", "yellow", "green"]).optional(),
-  seatIndex: z4.number().int().min(0).max(3).optional()
+  pieceId: z5.number().int().min(0).max(3).optional(),
+  cardId: z5.string().max(64).optional(),
+  chosenColor: z5.enum(["red", "blue", "yellow", "green"]).optional(),
+  seatIndex: z5.number().int().min(0).max(3).optional()
 });
-var wsTypingStateSchema = z4.object({
+var wsTypingStateSchema = z5.object({
   roomId: roomIdSchema,
   userId: safeIdSchema.optional(),
-  userName: z4.string().max(40).optional(),
-  isTyping: z4.boolean()
+  userName: z5.string().max(40).optional(),
+  isTyping: z5.boolean()
 });
-var wsQueueReorderSchema = z4.object({
+var wsQueueReorderSchema = z5.object({
   roomId: roomIdSchema,
-  itemId: z4.string().trim().min(1).max(120),
-  direction: z4.enum(["up", "down"]).optional(),
-  targetIndex: z4.number().int().min(0).max(40).optional()
+  itemId: z5.string().trim().min(1).max(120),
+  direction: z5.enum(["up", "down"]).optional(),
+  targetIndex: z5.number().int().min(0).max(40).optional()
 });
-var wsVoiceRoomSchema = z4.object({
+var wsVoiceRoomSchema = z5.object({
   roomId: roomIdSchema
 });
-var wsVoiceStateSchema = z4.object({
+var wsVoiceStateSchema = z5.object({
   roomId: roomIdSchema,
-  isMuted: z4.boolean()
+  isMuted: z5.boolean()
 });
-var wsVoiceSignalSchema = z4.object({
+var wsVoiceSignalSchema = z5.object({
   roomId: roomIdSchema,
   targetUserId: safeIdSchema,
-  signalType: z4.enum(["offer", "answer", "ice"]),
-  sdp: z4.object({
-    type: z4.string().min(1).max(32),
-    sdp: z4.string().max(24e3).optional()
+  signalType: z5.enum(["offer", "answer", "ice"]),
+  sdp: z5.object({
+    type: z5.string().min(1).max(32),
+    sdp: z5.string().max(24e3).optional()
   }).optional(),
-  candidate: z4.object({
-    candidate: z4.string().max(4096),
-    sdpMid: z4.string().max(64).nullable().optional(),
-    sdpMLineIndex: z4.number().int().min(0).max(64).nullable().optional(),
-    usernameFragment: z4.string().max(256).nullable().optional()
+  candidate: z5.object({
+    candidate: z5.string().max(4096),
+    sdpMid: z5.string().max(64).nullable().optional(),
+    sdpMLineIndex: z5.number().int().min(0).max(64).nullable().optional(),
+    usernameFragment: z5.string().max(256).nullable().optional()
   }).optional()
 });
-var wsPinturilloRoomSchema = z4.object({
+var wsPinturilloRoomSchema = z5.object({
   roomId: roomIdSchema
 });
-var wsPinturilloPickWordSchema = z4.object({
+var wsPinturilloPickWordSchema = z5.object({
   roomId: roomIdSchema,
   wordId: safeIdSchema
 });
-var wsPinturilloStrokeSchema = z4.object({
+var wsPinturilloStrokeSchema = z5.object({
   roomId: roomIdSchema,
-  stroke: z4.object({
+  stroke: z5.object({
     id: safeIdSchema,
-    color: z4.string().trim().min(3).max(24),
-    size: z4.number().min(2).max(28),
-    isEraser: z4.boolean().optional(),
-    points: z4.array(
-      z4.object({
-        x: z4.number().min(0).max(1),
-        y: z4.number().min(0).max(1)
+    color: z5.string().trim().min(3).max(24),
+    size: z5.number().min(2).max(28),
+    isEraser: z5.boolean().optional(),
+    points: z5.array(
+      z5.object({
+        x: z5.number().min(0).max(1),
+        y: z5.number().min(0).max(1)
       })
     ).min(1).max(400)
   })
 });
-var wsPinturilloGuessSchema = z4.object({
+var wsPinturilloGuessSchema = z5.object({
   roomId: roomIdSchema,
-  text: z4.string().trim().min(1).max(60)
+  text: z5.string().trim().min(1).max(60)
 });
-var wsPoolRoomSchema = z4.object({
+var wsPoolRoomSchema = z5.object({
   roomId: roomIdSchema
 });
-var wsPoolStartSchema = z4.object({
+var wsPoolStartSchema = z5.object({
   roomId: roomIdSchema,
-  difficulty: z4.enum(["easy", "medium", "hard"]).optional()
+  difficulty: z5.enum(["easy", "medium", "hard"]).optional()
 });
-var wsPoolJoinSeatSchema = z4.object({
+var wsPoolJoinSeatSchema = z5.object({
   roomId: roomIdSchema,
-  seatIndex: z4.union([z4.literal(0), z4.literal(1), z4.literal("spectate")])
+  seatIndex: z5.union([z5.literal(0), z5.literal(1), z5.literal("spectate")])
 });
-var wsPoolCallPocketSchema = z4.object({
+var wsPoolCallPocketSchema = z5.object({
   roomId: roomIdSchema,
-  pocketId: z4.enum(["TL", "TM", "TR", "BL", "BM", "BR"])
+  pocketId: z5.enum(["TL", "TM", "TR", "BL", "BM", "BR"])
 });
-var wsPoolPlaceCueSchema = z4.object({
+var wsPoolPlaceCueSchema = z5.object({
   roomId: roomIdSchema,
-  x: z4.number().min(0).max(1e3),
-  y: z4.number().min(0).max(500)
+  x: z5.number().min(0).max(1e3),
+  y: z5.number().min(0).max(500)
 });
-var wsPoolTakeShotSchema = z4.object({
+var wsPoolTakeShotSchema = z5.object({
   roomId: roomIdSchema,
-  shot: z4.object({
-    angle: z4.number().min(-Math.PI * 4).max(Math.PI * 4),
-    power: z4.number().min(0).max(1),
-    spinX: z4.number().min(-1).max(1),
-    spinY: z4.number().min(-1).max(1),
-    calledPocketId: z4.enum(["TL", "TM", "TR", "BL", "BM", "BR"]).nullable().optional(),
-    cueX: z4.number().min(0).max(1e3).optional(),
-    cueY: z4.number().min(0).max(500).optional()
+  shot: z5.object({
+    angle: z5.number().min(-Math.PI * 4).max(Math.PI * 4),
+    power: z5.number().min(0).max(1),
+    spinX: z5.number().min(-1).max(1),
+    spinY: z5.number().min(-1).max(1),
+    calledPocketId: z5.enum(["TL", "TM", "TR", "BL", "BM", "BR"]).nullable().optional(),
+    cueX: z5.number().min(0).max(1e3).optional(),
+    cueY: z5.number().min(0).max(500).optional()
   })
 });
-var wsPoolSyncChecksumSchema = z4.object({
+var wsPoolSyncChecksumSchema = z5.object({
   roomId: roomIdSchema,
-  turnNumber: z4.number().int().min(0).max(1e4),
-  checksum: z4.number().int().min(0)
+  turnNumber: z5.number().int().min(0).max(1e4),
+  checksum: z5.number().int().min(0)
 });
-var wsGameInviteRespondSchema = z4.object({
+var wsGameInviteRespondSchema = z5.object({
   roomId: roomIdSchema,
-  gameType: z4.enum([
+  gameType: z5.enum([
     "pool",
     "chapas",
     "headsoccer",
@@ -111500,12 +112256,12 @@ var wsGameInviteRespondSchema = z4.object({
     "checkers",
     "connect4"
   ]),
-  inviteId: z4.string().max(128).optional(),
-  response: z4.enum(["accepted", "declined"])
+  inviteId: z5.string().max(128).optional(),
+  response: z5.enum(["accepted", "declined"])
 });
-var wsGameSwitchSchema = z4.object({
+var wsGameSwitchSchema = z5.object({
   roomId: roomIdSchema,
-  targetGame: z4.enum([
+  targetGame: z5.enum([
     "pool",
     "chapas",
     "headsoccer",
@@ -111539,221 +112295,221 @@ var wsGameSwitchSchema = z4.object({
     "connect4"
   ])
 });
-var wsChapasRoomSchema = z4.object({
+var wsChapasRoomSchema = z5.object({
   roomId: roomIdSchema
 });
-var wsChapasJoinSeatSchema = z4.object({
+var wsChapasJoinSeatSchema = z5.object({
   roomId: roomIdSchema,
-  seatIndex: z4.union([z4.literal(0), z4.literal(1), z4.literal(2), z4.literal(3), z4.literal("spectate")])
+  seatIndex: z5.union([z5.literal(0), z5.literal(1), z5.literal(2), z5.literal(3), z5.literal("spectate")])
 });
-var wsChapasUpdateTeamSchema = z4.object({
+var wsChapasUpdateTeamSchema = z5.object({
   roomId: roomIdSchema,
-  team: z4.enum(["A", "B"]),
-  flag: z4.enum(["ar", "es", "br", "fr", "ma", "pt", "it", "de"])
+  team: z5.enum(["A", "B"]),
+  flag: z5.enum(["ar", "es", "br", "fr", "ma", "pt", "it", "de"])
 });
-var wsChapasToggleBotsSchema = z4.object({
+var wsChapasToggleBotsSchema = z5.object({
   roomId: roomIdSchema,
-  botsEnabled: z4.boolean()
+  botsEnabled: z5.boolean()
 });
-var chapasShotDetailsSchema = z4.object({
-  capId: z4.string().trim().min(2).max(12),
-  angle: z4.number().min(-Math.PI * 4).max(Math.PI * 4),
-  power: z4.number().min(0).max(1)
+var chapasShotDetailsSchema = z5.object({
+  capId: z5.string().trim().min(2).max(12),
+  angle: z5.number().min(-Math.PI * 4).max(Math.PI * 4),
+  power: z5.number().min(0).max(1)
 });
-var wsChapasShootSchema = z4.union([
-  z4.object({
+var wsChapasShootSchema = z5.union([
+  z5.object({
     roomId: roomIdSchema,
     shot: chapasShotDetailsSchema
   }),
-  z4.object({
+  z5.object({
     roomId: roomIdSchema,
-    capId: z4.string().trim().min(2).max(12),
-    angle: z4.number().min(-Math.PI * 4).max(Math.PI * 4),
-    power: z4.number().min(0).max(1)
+    capId: z5.string().trim().min(2).max(12),
+    angle: z5.number().min(-Math.PI * 4).max(Math.PI * 4),
+    power: z5.number().min(0).max(1)
   })
 ]);
-var wsHeadSoccerRoomSchema = z4.object({
+var wsHeadSoccerRoomSchema = z5.object({
   roomId: roomIdSchema
 });
-var wsHeadSoccerJoinSeatSchema = z4.object({
+var wsHeadSoccerJoinSeatSchema = z5.object({
   roomId: roomIdSchema,
-  seatIndex: z4.union([z4.literal(0), z4.literal(1), z4.literal("spectate")])
+  seatIndex: z5.union([z5.literal(0), z5.literal(1), z5.literal("spectate")])
 });
-var wsHeadSoccerSelectSkinSchema = z4.object({
+var wsHeadSoccerSelectSkinSchema = z5.object({
   roomId: roomIdSchema,
-  skinId: z4.enum(["striker", "maestro", "furia", "astro", "titan", "ninja"])
+  skinId: z5.enum(["striker", "maestro", "furia", "astro", "titan", "ninja"])
 });
-var wsHeadSoccerInputSchema = z4.object({
+var wsHeadSoccerInputSchema = z5.object({
   roomId: roomIdSchema,
-  side: z4.union([z4.literal(0), z4.literal(1)]),
-  input: z4.object({
-    left: z4.boolean(),
-    right: z4.boolean(),
-    jump: z4.boolean(),
-    kick: z4.boolean()
+  side: z5.union([z5.literal(0), z5.literal(1)]),
+  input: z5.object({
+    left: z5.boolean(),
+    right: z5.boolean(),
+    jump: z5.boolean(),
+    kick: z5.boolean()
   })
 });
-var wsHeadSoccerSyncStateSchema = z4.object({
+var wsHeadSoccerSyncStateSchema = z5.object({
   roomId: roomIdSchema,
-  sim: z4.object({
-    tick: z4.number(),
-    phase: z4.enum(["playing", "goal", "finished"]),
-    timeLeftSec: z4.number(),
-    isGoldenGoal: z4.boolean(),
-    goalPauseTimer: z4.number(),
-    goalBannerSide: z4.union([z4.literal(0), z4.literal(1), z4.null()]),
-    winnerSide: z4.union([z4.literal(0), z4.literal(1), z4.null()]),
-    scores: z4.tuple([z4.number(), z4.number()]),
-    players: z4.array(z4.any()).length(2),
-    ball: z4.any()
+  sim: z5.object({
+    tick: z5.number(),
+    phase: z5.enum(["playing", "goal", "finished"]),
+    timeLeftSec: z5.number(),
+    isGoldenGoal: z5.boolean(),
+    goalPauseTimer: z5.number(),
+    goalBannerSide: z5.union([z5.literal(0), z5.literal(1), z5.null()]),
+    winnerSide: z5.union([z5.literal(0), z5.literal(1), z5.null()]),
+    scores: z5.tuple([z5.number(), z5.number()]),
+    players: z5.array(z5.any()).length(2),
+    ball: z5.any()
   })
 });
-var wsPokerStartSchema = z4.object({
+var wsPokerStartSchema = z5.object({
   roomId: roomIdSchema,
-  botsEnabled: z4.boolean().optional()
+  botsEnabled: z5.boolean().optional()
 });
-var wsPokerJoinSeatSchema = z4.object({
+var wsPokerJoinSeatSchema = z5.object({
   roomId: roomIdSchema,
-  seatIndex: z4.union([z4.number().int().min(0).max(5), z4.literal("spectate")]).optional()
+  seatIndex: z5.union([z5.number().int().min(0).max(5), z5.literal("spectate")]).optional()
 });
-var wsPokerToggleBotsSchema = z4.object({
+var wsPokerToggleBotsSchema = z5.object({
   roomId: roomIdSchema,
-  botsEnabled: z4.boolean()
+  botsEnabled: z5.boolean()
 });
-var wsPokerActionSchema = z4.object({
+var wsPokerActionSchema = z5.object({
   roomId: roomIdSchema,
-  action: z4.enum(["fold", "check", "call", "raise", "all_in"]),
-  raiseTo: z4.number().min(0).max(1e6).optional()
+  action: z5.enum(["fold", "check", "call", "raise", "all_in"]),
+  raiseTo: z5.number().min(0).max(1e6).optional()
 });
-var wsBlackjackJoinSeatSchema = z4.object({
+var wsBlackjackJoinSeatSchema = z5.object({
   roomId: roomIdSchema,
-  seatIndex: z4.union([z4.number().int().min(0).max(3), z4.literal("spectate")]).optional()
+  seatIndex: z5.union([z5.number().int().min(0).max(3), z5.literal("spectate")]).optional()
 });
-var wsBlackjackBetSchema = z4.object({
+var wsBlackjackBetSchema = z5.object({
   roomId: roomIdSchema,
-  op: z4.union([
-    z4.object({ kind: z4.literal("add"), amount: z4.number().int().min(1).max(1e5) }),
-    z4.object({ kind: z4.literal("clear") }),
-    z4.object({ kind: z4.literal("rebet") }),
-    z4.object({ kind: z4.literal("rebuy") })
+  op: z5.union([
+    z5.object({ kind: z5.literal("add"), amount: z5.number().int().min(1).max(1e5) }),
+    z5.object({ kind: z5.literal("clear") }),
+    z5.object({ kind: z5.literal("rebet") }),
+    z5.object({ kind: z5.literal("rebuy") })
   ])
 });
-var wsBlackjackActionSchema = z4.object({
+var wsBlackjackActionSchema = z5.object({
   roomId: roomIdSchema,
-  action: z4.enum(["hit", "stand", "double", "split"])
+  action: z5.enum(["hit", "stand", "double", "split"])
 });
-var wsCinema3dEnterMoveSchema = z4.object({
+var wsCinema3dEnterMoveSchema = z5.object({
   roomId: roomIdSchema,
-  x: z4.number().min(-8).max(8).optional(),
-  y: z4.number().min(0).max(6).optional(),
-  z: z4.number().min(-6).max(10).optional(),
-  yaw: z4.number().min(-Math.PI * 4).max(Math.PI * 4).optional(),
-  seatId: z4.string().trim().max(24).nullable().optional(),
-  hasPopcorn: z4.boolean().optional()
+  x: z5.number().min(-8).max(8).optional(),
+  y: z5.number().min(0).max(6).optional(),
+  z: z5.number().min(-6).max(10).optional(),
+  yaw: z5.number().min(-Math.PI * 4).max(Math.PI * 4).optional(),
+  seatId: z5.string().trim().max(24).nullable().optional(),
+  hasPopcorn: z5.boolean().optional()
 });
-var wsCinema3dActionSchema = z4.object({
+var wsCinema3dActionSchema = z5.object({
   roomId: roomIdSchema,
-  action: z4.enum(["idle", "eat_popcorn", "throw_popcorn", "wave", "clap", "cheer", "say"]),
-  text: z4.string().trim().max(90).optional(),
-  hasPopcorn: z4.boolean().optional()
+  action: z5.enum(["idle", "eat_popcorn", "throw_popcorn", "wave", "clap", "cheer", "say"]),
+  text: z5.string().trim().max(90).optional(),
+  hasPopcorn: z5.boolean().optional()
 });
-var wsCinema3dInteractSchema = z4.object({
+var wsCinema3dInteractSchema = z5.object({
   roomId: roomIdSchema,
   targetUserId: safeIdSchema,
-  kind: z4.enum(["pass_popcorn", "highfive", "wave_at"])
+  kind: z5.enum(["pass_popcorn", "highfive", "wave_at"])
 });
-var wsGyroJoinSchema = z4.object({
+var wsGyroJoinSchema = z5.object({
   roomId: roomIdSchema,
-  deviceName: z4.string().trim().max(40).optional(),
-  role: z4.enum(["controller", "display"]),
-  preferredSlot: z4.union([z4.literal(1), z4.literal(2)]).optional(),
-  gameId: z4.string().trim().max(32).optional()
+  deviceName: z5.string().trim().max(40).optional(),
+  role: z5.enum(["controller", "display"]),
+  preferredSlot: z5.union([z5.literal(1), z5.literal(2)]).optional(),
+  gameId: z5.string().trim().max(32).optional()
 });
-var wsGyroInputSchema = z4.object({
+var wsGyroInputSchema = z5.object({
   roomId: roomIdSchema,
-  playerSlot: z4.union([z4.literal(1), z4.literal(2)]).optional(),
-  steer: z4.number().min(-1).max(1),
-  throttle: z4.number().min(0).max(1),
-  brake: z4.number().min(0).max(1),
-  pitch: z4.number().min(-1).max(1).optional(),
-  swing: z4.number().min(0).max(3).optional(),
-  roll: z4.number().min(-1).max(1).optional(),
-  gameMode: z4.string().trim().max(32).optional(),
-  nitro: z4.boolean().optional(),
-  handbrake: z4.boolean().optional(),
-  cameraCycle: z4.boolean().optional(),
-  horn: z4.boolean().optional(),
-  carSelect: z4.string().trim().max(32).optional(),
-  trackSelect: z4.string().trim().max(32).optional(),
-  autoGasToggle: z4.boolean().optional(),
-  seq: z4.number().int().min(0).max(1e9),
-  ts: z4.number().min(0)
+  playerSlot: z5.union([z5.literal(1), z5.literal(2)]).optional(),
+  steer: z5.number().min(-1).max(1),
+  throttle: z5.number().min(0).max(1),
+  brake: z5.number().min(0).max(1),
+  pitch: z5.number().min(-1).max(1).optional(),
+  swing: z5.number().min(0).max(3).optional(),
+  roll: z5.number().min(-1).max(1).optional(),
+  gameMode: z5.string().trim().max(32).optional(),
+  nitro: z5.boolean().optional(),
+  handbrake: z5.boolean().optional(),
+  cameraCycle: z5.boolean().optional(),
+  horn: z5.boolean().optional(),
+  carSelect: z5.string().trim().max(32).optional(),
+  trackSelect: z5.string().trim().max(32).optional(),
+  autoGasToggle: z5.boolean().optional(),
+  seq: z5.number().int().min(0).max(1e9),
+  ts: z5.number().min(0)
 });
-var wsRacingTelemetrySchema = z4.object({
+var wsRacingTelemetrySchema = z5.object({
   roomId: roomIdSchema,
-  speedKmh: z4.number().min(0).max(600),
-  rpmPct: z4.number().min(0).max(100),
-  gear: z4.number().int().min(0).max(8),
-  lap: z4.number().int().min(1).max(99),
-  totalLaps: z4.number().int().min(1).max(99),
-  position: z4.number().int().min(1).max(16),
-  totalCars: z4.number().int().min(1).max(16),
-  nitroPct: z4.number().min(0).max(100),
-  collisionImpact: z4.number().min(0).max(1).optional(),
-  offroad: z4.boolean().optional(),
-  raceState: z4.enum(["countdown", "racing", "finished"]),
-  lapTimeMs: z4.number().min(0).max(36e5).optional(),
-  bestLapMs: z4.number().min(0).max(36e5).optional(),
-  targetSlot: z4.union([z4.literal(1), z4.literal(2)]).optional(),
-  hapticPulseMs: z4.number().int().min(0).max(500).optional(),
-  scoreP1: z4.number().int().min(0).max(999).optional(),
-  scoreP2: z4.number().int().min(0).max(999).optional(),
-  eventTag: z4.string().trim().max(32).optional(),
-  carId: z4.string().trim().max(32).optional(),
-  trackId: z4.string().trim().max(32).optional(),
-  autoGas: z4.boolean().optional()
+  speedKmh: z5.number().min(0).max(600),
+  rpmPct: z5.number().min(0).max(100),
+  gear: z5.number().int().min(0).max(8),
+  lap: z5.number().int().min(1).max(99),
+  totalLaps: z5.number().int().min(1).max(99),
+  position: z5.number().int().min(1).max(16),
+  totalCars: z5.number().int().min(1).max(16),
+  nitroPct: z5.number().min(0).max(100),
+  collisionImpact: z5.number().min(0).max(1).optional(),
+  offroad: z5.boolean().optional(),
+  raceState: z5.enum(["countdown", "racing", "finished"]),
+  lapTimeMs: z5.number().min(0).max(36e5).optional(),
+  bestLapMs: z5.number().min(0).max(36e5).optional(),
+  targetSlot: z5.union([z5.literal(1), z5.literal(2)]).optional(),
+  hapticPulseMs: z5.number().int().min(0).max(500).optional(),
+  scoreP1: z5.number().int().min(0).max(999).optional(),
+  scoreP2: z5.number().int().min(0).max(999).optional(),
+  eventTag: z5.string().trim().max(32).optional(),
+  carId: z5.string().trim().max(32).optional(),
+  trackId: z5.string().trim().max(32).optional(),
+  autoGas: z5.boolean().optional()
 });
-var wsCastCodeSchema = z4.string().trim().regex(/^\d{4}$/);
-var wsCastRegisterSchema = z4.object({
+var wsCastCodeSchema = z5.string().trim().regex(/^\d{4}$/);
+var wsCastRegisterSchema = z5.object({
   code: wsCastCodeSchema,
-  deviceName: z4.string().trim().min(1).max(60).optional().default("RiffanTV Smart TV"),
-  platform: z4.string().trim().max(32).optional().default("tv"),
-  enabled: z4.boolean().optional().default(true),
-  supportsWebRtc: z4.boolean().optional().default(true)
+  deviceName: z5.string().trim().min(1).max(60).optional().default("RiffanTV Smart TV"),
+  platform: z5.string().trim().max(32).optional().default("tv"),
+  enabled: z5.boolean().optional().default(true),
+  supportsWebRtc: z5.boolean().optional().default(true)
 });
-var wsCastToggleSchema = z4.object({
+var wsCastToggleSchema = z5.object({
   code: wsCastCodeSchema,
-  enabled: z4.boolean()
+  enabled: z5.boolean()
 });
-var wsCastSenderJoinSchema = z4.object({
+var wsCastSenderJoinSchema = z5.object({
   code: wsCastCodeSchema,
   senderId: safeIdSchema,
-  senderName: z4.string().trim().min(1).max(50).optional().default("Navegador"),
-  browserInfo: z4.string().trim().max(80).optional()
+  senderName: z5.string().trim().min(1).max(50).optional().default("Navegador"),
+  browserInfo: z5.string().trim().max(80).optional()
 });
-var wsCastSenderLeaveSchema = z4.object({
+var wsCastSenderLeaveSchema = z5.object({
   code: wsCastCodeSchema,
   senderId: safeIdSchema.optional()
 });
-var wsCastSignalSchema = z4.object({
+var wsCastSignalSchema = z5.object({
   code: wsCastCodeSchema,
   senderId: safeIdSchema,
-  signalType: z4.enum(["offer", "answer", "ice"]),
-  sdp: z4.object({
-    type: z4.string().min(1).max(32),
-    sdp: z4.string().max(48e3).optional()
+  signalType: z5.enum(["offer", "answer", "ice"]),
+  sdp: z5.object({
+    type: z5.string().min(1).max(32),
+    sdp: z5.string().max(48e3).optional()
   }).optional(),
-  candidate: z4.object({
-    candidate: z4.string().max(4096),
-    sdpMid: z4.string().max(64).nullable().optional(),
-    sdpMLineIndex: z4.number().int().min(0).max(64).nullable().optional(),
-    usernameFragment: z4.string().max(256).nullable().optional()
+  candidate: z5.object({
+    candidate: z5.string().max(4096),
+    sdpMid: z5.string().max(64).nullable().optional(),
+    sdpMLineIndex: z5.number().int().min(0).max(64).nullable().optional(),
+    usernameFragment: z5.string().max(256).nullable().optional()
   }).optional()
 });
-var wsCastMediaEventSchema = z4.object({
+var wsCastMediaEventSchema = z5.object({
   code: wsCastCodeSchema,
   senderId: safeIdSchema.optional(),
-  action: z4.enum([
+  action: z5.enum([
     "mirror_start",
     "mirror_stop",
     "show_photo",
@@ -111762,17 +112518,17 @@ var wsCastMediaEventSchema = z4.object({
     "control",
     "ping"
   ]),
-  kind: z4.enum(["screen", "camera", "canvas", "photo", "video", "audio", "url"]).optional(),
-  mediaUrl: z4.string().max(1500).optional(),
-  title: z4.string().max(180).optional(),
-  subtitle: z4.string().max(180).optional(),
-  mimeType: z4.string().max(100).optional(),
-  senderName: z4.string().max(50).optional(),
-  index: z4.number().int().min(0).max(500).optional(),
-  total: z4.number().int().min(0).max(500).optional(),
-  rotation: z4.number().int().min(0).max(360).optional(),
-  hasAudio: z4.boolean().optional(),
-  cmd: z4.enum([
+  kind: z5.enum(["screen", "camera", "canvas", "photo", "video", "audio", "url"]).optional(),
+  mediaUrl: z5.string().max(1500).optional(),
+  title: z5.string().max(180).optional(),
+  subtitle: z5.string().max(180).optional(),
+  mimeType: z5.string().max(100).optional(),
+  senderName: z5.string().max(50).optional(),
+  index: z5.number().int().min(0).max(500).optional(),
+  total: z5.number().int().min(0).max(500).optional(),
+  rotation: z5.number().int().min(0).max(360).optional(),
+  hasAudio: z5.boolean().optional(),
+  cmd: z5.enum([
     "play",
     "pause",
     "toggle_play",
@@ -111789,13 +112545,13 @@ var wsCastMediaEventSchema = z4.object({
     "rotate",
     "stop"
   ]).optional(),
-  value: z4.number().min(-3600).max(86400).optional(),
-  channelId: z4.string().trim().max(120).optional(),
-  preset: z4.enum(["flat", "cinema", "stadium", "vocal", "spatial3d"]).optional()
+  value: z5.number().min(-3600).max(86400).optional(),
+  channelId: z5.string().trim().max(120).optional(),
+  preset: z5.enum(["flat", "cinema", "stadium", "vocal", "spatial3d"]).optional()
 });
-var wsSecondScreenCommandSchema = z4.object({
+var wsSecondScreenCommandSchema = z5.object({
   code: wsCastCodeSchema,
-  command: z4.enum([
+  command: z5.enum([
     "channel_switch",
     "play_pause",
     "seek",
@@ -111804,83 +112560,83 @@ var wsSecondScreenCommandSchema = z4.object({
     "subtitle_toggle",
     "audio_preset"
   ]),
-  channelId: z4.string().trim().max(120).optional(),
-  channelName: z4.string().trim().max(180).optional(),
-  sourceUrl: z4.string().trim().max(1500).optional(),
-  seekSec: z4.number().min(-3600).max(86400).optional(),
-  volume: z4.number().min(0).max(1).optional(),
-  subtitleEnabled: z4.boolean().optional(),
-  subtitleTrackId: z4.string().trim().max(80).optional(),
-  audioPreset: z4.enum(["flat", "cinema", "stadium", "vocal", "spatial3d"]).optional()
+  channelId: z5.string().trim().max(120).optional(),
+  channelName: z5.string().trim().max(180).optional(),
+  sourceUrl: z5.string().trim().max(1500).optional(),
+  seekSec: z5.number().min(-3600).max(86400).optional(),
+  volume: z5.number().min(0).max(1).optional(),
+  subtitleEnabled: z5.boolean().optional(),
+  subtitleTrackId: z5.string().trim().max(80).optional(),
+  audioPreset: z5.enum(["flat", "cinema", "stadium", "vocal", "spatial3d"]).optional()
 });
-var wsCastFrameChunkSchema = z4.object({
+var wsCastFrameChunkSchema = z5.object({
   code: wsCastCodeSchema,
   senderId: safeIdSchema,
-  frameData: z4.string().min(32).max(22e4),
-  width: z4.number().int().min(64).max(1920).optional(),
-  height: z4.number().int().min(64).max(1080).optional(),
-  seq: z4.number().int().min(0).max(1e7).optional()
+  frameData: z5.string().min(32).max(22e4),
+  width: z5.number().int().min(64).max(1920).optional(),
+  height: z5.number().int().min(64).max(1080).optional(),
+  seq: z5.number().int().min(0).max(1e7).optional()
 });
-var wsCastPlaybackStatusSchema = z4.object({
+var wsCastPlaybackStatusSchema = z5.object({
   code: wsCastCodeSchema,
   senderId: safeIdSchema.optional(),
-  activeKind: z4.enum(["idle", "screen", "camera", "canvas", "photo", "video", "audio", "url"]),
-  state: z4.enum(["idle", "connecting", "playing", "paused", "ended", "error"]),
-  title: z4.string().max(180).optional(),
-  currentTime: z4.number().min(0).max(86400).optional(),
-  duration: z4.number().min(0).max(86400).optional(),
-  paused: z4.boolean().optional(),
-  muted: z4.boolean().optional(),
-  volume: z4.number().min(0).max(1).optional(),
-  rotation: z4.number().int().min(0).max(360).optional(),
-  error: z4.string().max(200).optional()
+  activeKind: z5.enum(["idle", "screen", "camera", "canvas", "photo", "video", "audio", "url"]),
+  state: z5.enum(["idle", "connecting", "playing", "paused", "ended", "error"]),
+  title: z5.string().max(180).optional(),
+  currentTime: z5.number().min(0).max(86400).optional(),
+  duration: z5.number().min(0).max(86400).optional(),
+  paused: z5.boolean().optional(),
+  muted: z5.boolean().optional(),
+  volume: z5.number().min(0).max(1).optional(),
+  rotation: z5.number().int().min(0).max(360).optional(),
+  error: z5.string().max(200).optional()
 });
-var wsMotionCodeSchema = z4.string().trim().regex(/^\d{4}$/);
-var wsMotionTvRegisterSchema = z4.object({
+var wsMotionCodeSchema = z5.string().trim().regex(/^\d{4}$/);
+var wsMotionTvRegisterSchema = z5.object({
   code: wsMotionCodeSchema,
-  deviceName: z4.string().trim().min(1).max(60).optional().default("Pantalla TV")
+  deviceName: z5.string().trim().min(1).max(60).optional().default("Pantalla TV")
 });
-var wsMotionCamJoinSchema = z4.object({
+var wsMotionCamJoinSchema = z5.object({
   code: wsMotionCodeSchema,
   senderId: safeIdSchema,
-  deviceName: z4.string().trim().max(60).optional().default("C\xE1mara M\xF3vil")
+  deviceName: z5.string().trim().max(60).optional().default("C\xE1mara M\xF3vil")
 });
-var wsMotionCamLeaveSchema = z4.object({
+var wsMotionCamLeaveSchema = z5.object({
   code: wsMotionCodeSchema,
   senderId: safeIdSchema.optional()
 });
-var wsMotionSignalSchema = z4.object({
+var wsMotionSignalSchema = z5.object({
   code: wsMotionCodeSchema,
   senderId: safeIdSchema,
-  signalType: z4.enum(["offer", "answer", "ice", "fallback"]),
-  sdp: z4.object({
-    type: z4.string().min(1).max(32),
-    sdp: z4.string().max(48e3).optional()
+  signalType: z5.enum(["offer", "answer", "ice", "fallback"]),
+  sdp: z5.object({
+    type: z5.string().min(1).max(32),
+    sdp: z5.string().max(48e3).optional()
   }).optional(),
-  candidate: z4.object({
-    candidate: z4.string().max(4e3),
-    sdpMid: z4.string().max(128).nullable().optional(),
-    sdpMLineIndex: z4.number().int().min(0).max(32).nullable().optional(),
-    usernameFragment: z4.string().max(256).nullable().optional()
+  candidate: z5.object({
+    candidate: z5.string().max(4e3),
+    sdpMid: z5.string().max(128).nullable().optional(),
+    sdpMLineIndex: z5.number().int().min(0).max(32).nullable().optional(),
+    usernameFragment: z5.string().max(256).nullable().optional()
   }).optional()
 });
-var wsMotionVideoFrameSchema = z4.object({
+var wsMotionVideoFrameSchema = z5.object({
   code: wsMotionCodeSchema,
   senderId: safeIdSchema,
-  frameData: z4.string().min(32).max(22e4),
-  width: z4.number().int().min(64).max(1920).optional(),
-  height: z4.number().int().min(64).max(1080).optional(),
-  seq: z4.number().int().min(0).max(1e7).optional()
+  frameData: z5.string().min(32).max(22e4),
+  width: z5.number().int().min(64).max(1920).optional(),
+  height: z5.number().int().min(64).max(1080).optional(),
+  seq: z5.number().int().min(0).max(1e7).optional()
 });
-var wsMotionTrackFrameSchema = z4.object({
+var wsMotionTrackFrameSchema = z5.object({
   code: wsMotionCodeSchema,
   senderId: safeIdSchema,
-  frame: z4.record(z4.string(), z4.any())
+  frame: z5.record(z5.string(), z5.any())
 });
-var wsMotionTvCommandSchema = z4.object({
+var wsMotionTvCommandSchema = z5.object({
   code: wsMotionCodeSchema,
   senderId: safeIdSchema.optional(),
-  cmd: z4.enum([
+  cmd: z5.enum([
     "switch_camera",
     "set_quality",
     "set_mirror",
@@ -111892,11 +112648,11 @@ var wsMotionTvCommandSchema = z4.object({
     "capture_photo",
     "request_offer"
   ]),
-  value: z4.union([z4.string().max(120), z4.number(), z4.boolean()]).optional()
+  value: z5.union([z5.string().max(120), z5.number(), z5.boolean()]).optional()
 });
-var wsEnvelopeSchema = z4.object({
-  type: z4.string().trim().min(1).max(48),
-  payload: z4.record(z4.string(), z4.any()).optional().default({})
+var wsEnvelopeSchema = z5.object({
+  type: z5.string().trim().min(1).max(48),
+  payload: z5.record(z5.string(), z5.any()).optional().default({})
 });
 var WS_EVENT_LIMITS = {
   JOIN_ROOM: { max: 10, windowMs: 1e4 },
@@ -112511,15 +113267,15 @@ function registerMixesRoutes(app2) {
 }
 
 // server/routes/castRoutes.ts
-var CAST_MEDIA_DIR = path29.join(os12.tmpdir(), "riffan-cast-media");
+var CAST_MEDIA_DIR = path30.join(os12.tmpdir(), "riffan-cast-media");
 var CAST_MEDIA_TTL_MS = 45 * 60 * 1e3;
 var MAX_UPLOAD_BYTES = 350 * 1024 * 1024;
 var MAX_TRACKED_FILES = 160;
 var uploadedMediaMap = /* @__PURE__ */ new Map();
 function ensureCastDir() {
   try {
-    if (!fs31.existsSync(CAST_MEDIA_DIR)) {
-      fs31.mkdirSync(CAST_MEDIA_DIR, { recursive: true });
+    if (!fs32.existsSync(CAST_MEDIA_DIR)) {
+      fs32.mkdirSync(CAST_MEDIA_DIR, { recursive: true });
     }
   } catch {
   }
@@ -112529,7 +113285,7 @@ function sanitizeSafeMime(rawMime, rawName) {
   if (/^(video|audio|image)\/[a-z0-9.+-]+$/i.test(mime)) {
     return mime;
   }
-  const ext = path29.extname(rawName || "").toLowerCase();
+  const ext = path30.extname(rawName || "").toLowerCase();
   if (ext === ".mp4" || ext === ".m4v") return "video/mp4";
   if (ext === ".mov") return "video/quicktime";
   if (ext === ".webm") return "video/webm";
@@ -112548,7 +113304,7 @@ function removeMediaEntry(id) {
   const entry = uploadedMediaMap.get(id);
   if (!entry) return;
   uploadedMediaMap.delete(id);
-  fs31.unlink(entry.filePath, () => {
+  fs32.unlink(entry.filePath, () => {
   });
 }
 function pruneExpiredCastMedia() {
@@ -112617,8 +113373,8 @@ function registerCastRoutes(app2) {
     const mediaId = crypto34.randomBytes(12).toString("hex");
     const extMatch = safeName.match(/\.[a-z0-9]{1,8}$/i);
     const safeExt = extMatch ? extMatch[0].toLowerCase() : ".bin";
-    const filePath = path29.join(CAST_MEDIA_DIR, `${mediaId}${safeExt}`);
-    const writeStream = fs31.createWriteStream(filePath);
+    const filePath = path30.join(CAST_MEDIA_DIR, `${mediaId}${safeExt}`);
+    const writeStream = fs32.createWriteStream(filePath);
     let totalBytes = 0;
     let aborted = false;
     const cleanupFailure = () => {
@@ -112626,7 +113382,7 @@ function registerCastRoutes(app2) {
         writeStream.destroy();
       } catch {
       }
-      fs31.unlink(filePath, () => {
+      fs32.unlink(filePath, () => {
       });
     };
     req.on("data", (chunk) => {
@@ -112656,7 +113412,7 @@ function registerCastRoutes(app2) {
       if (aborted) return;
       writeStream.end(() => {
         if (totalBytes <= 0) {
-          fs31.unlink(filePath, () => {
+          fs32.unlink(filePath, () => {
           });
           return res.status(400).json({ ok: false, error: "Archivo vac\xEDo" });
         }
@@ -112699,7 +113455,7 @@ function registerCastRoutes(app2) {
   app2.get("/api/cast/media/:mediaId", (req, res) => {
     const mediaId = String(req.params.mediaId || "").replace(/[^a-f0-9]/gi, "");
     const entry = uploadedMediaMap.get(mediaId);
-    if (!entry || entry.expiresAt <= Date.now() || !fs31.existsSync(entry.filePath)) {
+    if (!entry || entry.expiresAt <= Date.now() || !fs32.existsSync(entry.filePath)) {
       if (entry) removeMediaEntry(mediaId);
       return res.status(404).json({ ok: false, error: "Archivo no encontrado o caducado" });
     }
@@ -112726,14 +113482,14 @@ function registerCastRoutes(app2) {
       res.status(206);
       res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
       res.setHeader("Content-Length", String(chunkSize));
-      const stream2 = fs31.createReadStream(entry.filePath, { start, end });
+      const stream2 = fs32.createReadStream(entry.filePath, { start, end });
       stream2.on("error", () => {
         if (!res.headersSent) res.status(500).end();
       });
       return stream2.pipe(res);
     }
     res.setHeader("Content-Length", String(totalSize));
-    const stream = fs31.createReadStream(entry.filePath);
+    const stream = fs32.createReadStream(entry.filePath);
     stream.on("error", () => {
       if (!res.headersSent) res.status(500).end();
     });
@@ -112749,27 +113505,27 @@ function registerCastRoutes(app2) {
 }
 
 // server/routes/pushRoutes.ts
-import { z as z5 } from "zod";
+import { z as z6 } from "zod";
 init_pushNotificationService();
 function normalizePlatform(raw) {
   const val = String(raw || "").trim().toLowerCase();
   if (val === "android" || val === "ios" || val === "desktop") return val;
   return "unknown";
 }
-var pushPrefsSchema = z5.record(z5.string(), z5.unknown()).optional();
-var pushSubscribeSchema = z5.object({
-  subscription: z5.unknown(),
-  userId: z5.string().max(128).optional(),
-  friendCode: z5.string().max(32).optional(),
-  platform: z5.string().max(32).optional(),
-  standalone: z5.boolean().optional(),
-  lang: z5.string().max(10).optional(),
+var pushPrefsSchema = z6.record(z6.string(), z6.unknown()).optional();
+var pushSubscribeSchema = z6.object({
+  subscription: z6.unknown(),
+  userId: z6.string().max(128).optional(),
+  friendCode: z6.string().max(32).optional(),
+  platform: z6.string().max(32).optional(),
+  standalone: z6.boolean().optional(),
+  lang: z6.string().max(10).optional(),
   prefs: pushPrefsSchema
 });
-var pushEndpointSchema = z5.object({
-  endpoint: z5.string().trim().min(1).max(2048),
+var pushEndpointSchema = z6.object({
+  endpoint: z6.string().trim().min(1).max(2048),
   prefs: pushPrefsSchema,
-  lang: z5.string().max(10).optional()
+  lang: z6.string().max(10).optional()
 });
 function registerPushRoutes(app2) {
   const subscribeRateLimit = createSlidingWindowRateLimiter({
@@ -112839,9 +113595,9 @@ function registerPushRoutes(app2) {
 init_env();
 init_httpHelpers();
 import crypto35 from "crypto";
-import fs32 from "fs";
+import fs33 from "fs";
 import os13 from "os";
-import path30 from "path";
+import path31 from "path";
 import express3 from "express";
 init_logger();
 init_ssrfGuard();
@@ -112863,7 +113619,7 @@ function sanitizeDownloadFilename(raw) {
 function streamMp4WithByteRanges(filePath, fileName, req, res) {
   let stat;
   try {
-    stat = fs32.statSync(filePath);
+    stat = fs33.statSync(filePath);
   } catch {
     res.status(404).json({ ok: false, error: "Video file not accessible" });
     return;
@@ -112905,7 +113661,7 @@ function streamMp4WithByteRanges(filePath, fileName, req, res) {
     res.status(206);
     res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
     res.setHeader("Content-Length", String(chunkSize));
-    const stream2 = fs32.createReadStream(filePath, { start, end });
+    const stream2 = fs33.createReadStream(filePath, { start, end });
     req.on("close", () => {
       try {
         stream2.destroy();
@@ -112919,7 +113675,7 @@ function streamMp4WithByteRanges(filePath, fileName, req, res) {
     return;
   }
   res.setHeader("Content-Length", String(totalSize));
-  const stream = fs32.createReadStream(filePath);
+  const stream = fs33.createReadStream(filePath);
   req.on("close", () => {
     try {
       stream.destroy();
@@ -113116,24 +113872,24 @@ function registerClipsRoutes(app2) {
       const clipTitle = sanitizeClipText(String(req.query.title || ""), 46);
       const scoreLabel = sanitizeClipText(String(req.query.scoreLabel || ""), 28);
       const downloadName = sanitizeDownloadFilename(String(req.query.filename || "riffantv_goal"));
-      const hasLogoMark = fs32.existsSync(LOGO_MARK_PATH);
+      const hasLogoMark = fs33.existsSync(LOGO_MARK_PATH);
       const contentType = String(req.headers["content-type"] || "").toLowerCase();
       const rawInputFormat = String(req.query.inputFormat || "").toLowerCase();
       const inputFormat = rawInputFormat === "ts" || contentType.includes("mp2t") ? "ts" : rawInputFormat === "fmp4" ? "fmp4" : rawInputFormat === "mp4" || contentType.includes("mp4") ? "mp4" : "webm";
       const { videoBuffer, audioBuffer } = parseDemuxedAvPacket(rawBuffer);
-      const jobDir = path30.join(os13.tmpdir(), `riffan-clip-${crypto35.randomUUID()}`);
+      const jobDir = path31.join(os13.tmpdir(), `riffan-clip-${crypto35.randomUUID()}`);
       const ext = inputFormat === "ts" ? "ts" : inputFormat === "fmp4" || inputFormat === "mp4" ? "mp4" : "webm";
-      const inputPath = path30.join(jobDir, `input.${ext}`);
-      const audioInputPath = audioBuffer ? path30.join(jobDir, `audio.${ext}`) : null;
-      const outputPath = path30.join(jobDir, "output.mp4");
-      const posterPath = path30.join(jobDir, "poster.jpg");
+      const inputPath = path31.join(jobDir, `input.${ext}`);
+      const audioInputPath = audioBuffer ? path31.join(jobDir, `audio.${ext}`) : null;
+      const outputPath = path31.join(jobDir, "output.mp4");
+      const posterPath = path31.join(jobDir, "poster.jpg");
       let detectedAudioPeakSec = null;
       try {
         await runWithClipRenderQueue(async () => {
-          await fs32.promises.mkdir(jobDir, { recursive: true });
-          await fs32.promises.writeFile(inputPath, videoBuffer);
+          await fs33.promises.mkdir(jobDir, { recursive: true });
+          await fs33.promises.writeFile(inputPath, videoBuffer);
           if (audioBuffer && audioInputPath) {
-            await fs32.promises.writeFile(audioInputPath, audioBuffer);
+            await fs33.promises.writeFile(audioInputPath, audioBuffer);
           }
           if (autoCenterAudio && startOffsetSec === null && trimLastSec === 0) {
             const audioEnvelope = await detectAudioPeakEnvelope(
@@ -113201,7 +113957,7 @@ function registerClipsRoutes(app2) {
           }
         });
         const [mp4Bytes, finalDuration] = await Promise.all([
-          fs32.promises.readFile(outputPath),
+          fs33.promises.readFile(outputPath),
           probeClipDurationSec(outputPath)
         ]);
         const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration, 18);
@@ -113227,7 +113983,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_render_mp4_failed");
         res.status(500).json({ ok: false, error: "Unable to render MP4 clip" });
       } finally {
-        await fs32.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs33.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -113249,20 +114005,20 @@ function registerClipsRoutes(app2) {
     const matchTitle = sanitizeClipText(String(req.body?.matchTitle || clipTitle), 64);
     const scoreLabel = sanitizeClipText(String(req.body?.scoreLabel || ""), 28);
     const minuteLabel = sanitizeClipText(String(req.body?.minuteLabel || "EN VIVO"), 24);
-    const hasLogoMark = fs32.existsSync(LOGO_MARK_PATH);
+    const hasLogoMark = fs33.existsSync(LOGO_MARK_PATH);
     const tail = await downloadHlsTailBuffer(streamUrl, targetDuration + 10).catch(() => null);
     if (!tail || tail.buffer.length < 4096) {
       res.status(422).json({ ok: false, error: "No hay segmentos HLS descargables en el servidor para esta se\xF1al" });
       return;
     }
-    const jobDir = path30.join(os13.tmpdir(), `riffan-livecap-${crypto35.randomUUID()}`);
-    const inputPath = path30.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
-    const outputPath = path30.join(jobDir, "output.mp4");
-    const posterPath = path30.join(jobDir, "poster.jpg");
+    const jobDir = path31.join(os13.tmpdir(), `riffan-livecap-${crypto35.randomUUID()}`);
+    const inputPath = path31.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
+    const outputPath = path31.join(jobDir, "output.mp4");
+    const posterPath = path31.join(jobDir, "poster.jpg");
     try {
       await runWithClipRenderQueue(async () => {
-        await fs32.promises.mkdir(jobDir, { recursive: true });
-        await fs32.promises.writeFile(inputPath, tail.buffer);
+        await fs33.promises.mkdir(jobDir, { recursive: true });
+        await fs33.promises.writeFile(inputPath, tail.buffer);
         const audioEnv = await detectAudioPeakEnvelope(inputPath, tail.inputFormat).catch(() => null);
         let startOffsetSec = null;
         if (audioEnv?.peakSec !== null && audioEnv?.peakSec !== void 0 && audioEnv.durationSec > targetDuration + 2) {
@@ -113289,7 +114045,7 @@ function registerClipsRoutes(app2) {
         await runFfmpegClipRenderWithTextFallback(ffArgs);
       });
       const [mp4Bytes, finalDuration] = await Promise.all([
-        fs32.promises.readFile(outputPath),
+        fs33.promises.readFile(outputPath),
         probeClipDurationSec(outputPath)
       ]);
       const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration, 18);
@@ -113324,7 +114080,7 @@ function registerClipsRoutes(app2) {
       logger.warn({ err: err?.message }, "clip_capture_live_failed");
       res.status(500).json({ ok: false, error: "Error capturando se\xF1al en vivo desde servidor" });
     } finally {
-      await fs32.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+      await fs33.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -113338,12 +114094,12 @@ function registerClipsRoutes(app2) {
         res.status(400).json({ ok: false, error: "MP4 body required" });
         return;
       }
-      const jobDir = path30.join(os13.tmpdir(), `riffan-pub-${crypto35.randomUUID()}`);
-      const mp4Temp = path30.join(jobDir, "clip.mp4");
-      const posterTemp = path30.join(jobDir, "poster.jpg");
+      const jobDir = path31.join(os13.tmpdir(), `riffan-pub-${crypto35.randomUUID()}`);
+      const mp4Temp = path31.join(jobDir, "clip.mp4");
+      const posterTemp = path31.join(jobDir, "poster.jpg");
       try {
-        await fs32.promises.mkdir(jobDir, { recursive: true });
-        await fs32.promises.writeFile(mp4Temp, mp4Buffer);
+        await fs33.promises.mkdir(jobDir, { recursive: true });
+        await fs33.promises.writeFile(mp4Temp, mp4Buffer);
         const dur = await probeClipDurationSec(mp4Temp);
         const posterBuf = await extractClipPosterBuffer(mp4Temp, posterTemp, dur);
         const rec = await publishSharedGoalClip({
@@ -113370,7 +114126,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_publish_failed");
         res.status(500).json({ ok: false, error: "Failed to publish shared goal clip" });
       } finally {
-        await fs32.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs33.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -113381,9 +114137,9 @@ function registerClipsRoutes(app2) {
     express3.raw({ type: ["video/*", "application/octet-stream"], limit: "35mb" }),
     async (req, res) => {
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path30.join(os13.tmpdir(), `riffan-thumbs-${crypto35.randomUUID()}`);
+      const jobDir = path31.join(os13.tmpdir(), `riffan-thumbs-${crypto35.randomUUID()}`);
       try {
-        await fs32.promises.mkdir(jobDir, { recursive: true });
+        await fs33.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
         if (!inputPath) {
           const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
@@ -113391,8 +114147,8 @@ function registerClipsRoutes(app2) {
             res.status(400).json({ ok: false, error: "Clip source missing" });
             return;
           }
-          inputPath = path30.join(jobDir, "clip.mp4");
-          await fs32.promises.writeFile(inputPath, rawBuf);
+          inputPath = path31.join(jobDir, "clip.mp4");
+          await fs33.promises.writeFile(inputPath, rawBuf);
         }
         const analysis = await extractClipFilmstripAndPeaks(inputPath, jobDir, 7);
         res.setHeader("Cache-Control", "no-store");
@@ -113401,7 +114157,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_thumbnails_failed");
         res.status(500).json({ ok: false, error: "Unable to extract timeline thumbnails" });
       } finally {
-        await fs32.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs33.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -113415,11 +114171,11 @@ function registerClipsRoutes(app2) {
       const endSec = Math.max(startSec + 3, Number(req.query.endSec ?? 28));
       const durSec = Math.min(180, Math.max(3, Number((endSec - startSec).toFixed(2))));
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path30.join(os13.tmpdir(), `riffan-trim-${crypto35.randomUUID()}`);
-      const outputPath = path30.join(jobDir, "trimmed.mp4");
-      const posterPath = path30.join(jobDir, "poster.jpg");
+      const jobDir = path31.join(os13.tmpdir(), `riffan-trim-${crypto35.randomUUID()}`);
+      const outputPath = path31.join(jobDir, "trimmed.mp4");
+      const posterPath = path31.join(jobDir, "poster.jpg");
       try {
-        await fs32.promises.mkdir(jobDir, { recursive: true });
+        await fs33.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
         if (!inputPath) {
           const rawBuf = Buffer.isBuffer(req.body) ? req.body : null;
@@ -113427,8 +114183,8 @@ function registerClipsRoutes(app2) {
             res.status(400).json({ ok: false, error: "Clip buffer missing" });
             return;
           }
-          inputPath = path30.join(jobDir, "input.mp4");
-          await fs32.promises.writeFile(inputPath, rawBuf);
+          inputPath = path31.join(jobDir, "input.mp4");
+          await fs33.promises.writeFile(inputPath, rawBuf);
         }
         await runWithClipRenderQueue(async () => {
           await runFfmpegClipRender(
@@ -113462,7 +114218,7 @@ function registerClipsRoutes(app2) {
           );
         });
         const [mp4Bytes, finalDuration] = await Promise.all([
-          fs32.promises.readFile(outputPath),
+          fs33.promises.readFile(outputPath),
           probeClipDurationSec(outputPath)
         ]);
         const posterBase64 = await extractClipPosterBase64(outputPath, posterPath, finalDuration);
@@ -113479,7 +114235,7 @@ function registerClipsRoutes(app2) {
         logger.warn({ err: err?.message }, "clip_trim_mp4_failed");
         res.status(500).json({ ok: false, error: "Unable to trim MP4 clip" });
       } finally {
-        await fs32.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+        await fs33.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
         });
       }
     }
@@ -113514,12 +114270,12 @@ function registerClipsRoutes(app2) {
     const resolution = rawRes === "1080p" || rawRes === "576p" ? rawRes : "720p";
     const chapterLabels = resolvedChapterLabels.length > 0 ? resolvedChapterLabels : void 0;
     const transitionSec = typeof req.body?.transitionSec === "number" && Number.isFinite(req.body.transitionSec) ? Math.min(0.6, Math.max(0, req.body.transitionSec)) : 0.5;
-    const jobDir = path30.join(os13.tmpdir(), `riffan-reel-${crypto35.randomUUID()}`);
-    const outputPath = path30.join(jobDir, "highlights.mp4");
-    const posterPath = path30.join(jobDir, "poster.jpg");
+    const jobDir = path31.join(os13.tmpdir(), `riffan-reel-${crypto35.randomUUID()}`);
+    const outputPath = path31.join(jobDir, "highlights.mp4");
+    const posterPath = path31.join(jobDir, "poster.jpg");
     try {
       await runWithClipRenderQueue(async () => {
-        await fs32.promises.mkdir(jobDir, { recursive: true });
+        await fs33.promises.mkdir(jobDir, { recursive: true });
         if (resolvedFiles.length >= 2) {
           await compileHighlightsConcatTurbo(resolvedFiles, outputPath, title, jobDir, {
             aspectRatio,
@@ -113576,7 +114332,7 @@ function registerClipsRoutes(app2) {
         }
       });
       const [mp4Bytes, finalDuration] = await Promise.all([
-        fs32.promises.readFile(outputPath),
+        fs33.promises.readFile(outputPath),
         probeClipDurationSec(outputPath)
       ]);
       const posterBuf = await extractClipPosterBuffer(outputPath, posterPath, finalDuration, 18);
@@ -113613,7 +114369,7 @@ function registerClipsRoutes(app2) {
       logger.warn({ err: err?.message }, "clip_compile_highlights_failed");
       res.status(500).json({ ok: false, error: "Unable to compile highlights MP4" });
     } finally {
-      await fs32.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
+      await fs33.promises.rm(jobDir, { recursive: true, force: true }).catch(() => {
       });
     }
   });
@@ -113972,7 +114728,7 @@ function registerClipsRoutes(app2) {
 }
 
 // server/routes/cineStudioRoutes.ts
-import fs34 from "fs";
+import fs35 from "fs";
 init_logger();
 
 // server/services/audioBeatAnalyzerService.ts
@@ -113980,9 +114736,9 @@ init_env();
 init_proxyUtils();
 init_logger();
 import { execFile as execFile7 } from "child_process";
-import fs33 from "fs";
+import fs34 from "fs";
 import os14 from "os";
-import path31 from "path";
+import path32 from "path";
 
 // shared/beatSyncEngine.ts
 function clamp2(val, min, max) {
@@ -114253,23 +115009,23 @@ function findNearestBeatFallback(targetSec, beatsSec, beatInterval) {
 }
 
 // server/services/audioBeatAnalyzerService.ts
-var LIBROSA_SCRIPT_PATH = path31.resolve(
+var LIBROSA_SCRIPT_PATH = path32.resolve(
   ROOT_DIR,
   "server",
   "scripts",
   "librosa_beat_analyze.py"
 );
 var ALLOWED_MEDIA_ROOTS = [
-  path31.resolve(ROOT_DIR, "data"),
-  path31.resolve(ROOT_DIR, "tmp"),
-  path31.resolve(os14.tmpdir())
+  path32.resolve(ROOT_DIR, "data"),
+  path32.resolve(ROOT_DIR, "tmp"),
+  path32.resolve(os14.tmpdir())
 ];
 var cachedCapabilities = null;
 function isPathConfinedToAllowedRoots(candidatePath) {
-  const resolved = path31.resolve(candidatePath);
+  const resolved = path32.resolve(candidatePath);
   for (const root of ALLOWED_MEDIA_ROOTS) {
-    const normalizedRoot = path31.resolve(root);
-    if (resolved === normalizedRoot || resolved.startsWith(normalizedRoot + path31.sep)) {
+    const normalizedRoot = path32.resolve(root);
+    if (resolved === normalizedRoot || resolved.startsWith(normalizedRoot + path32.sep)) {
       return resolved;
     }
   }
@@ -114326,7 +115082,7 @@ async function detectOpenSourceRenderCapabilities(forceRefresh = false) {
   return cachedCapabilities;
 }
 function runLibrosaPythonAnalyzer(safeFilePath) {
-  if (!fs33.existsSync(LIBROSA_SCRIPT_PATH)) return Promise.resolve(null);
+  if (!fs34.existsSync(LIBROSA_SCRIPT_PATH)) return Promise.resolve(null);
   return new Promise((resolve) => {
     execFile7(
       "python3",
@@ -114403,7 +115159,7 @@ function decodeMonoPcm16ViaFfmpeg(safeFilePath, sampleRate = 22050, maxDurationS
 }
 async function analyzeLocalMediaBeats(candidateFilePath) {
   const safePath = isPathConfinedToAllowedRoots(candidateFilePath);
-  if (!safePath || !fs33.existsSync(safePath)) {
+  if (!safePath || !fs34.existsSync(safePath)) {
     logger.warn({ candidateFilePath }, "audio_beat_analyzer_rejected_path");
     return null;
   }
@@ -114447,7 +115203,7 @@ function resolveContentTypeForFileKey(fileKey) {
 function streamCineStudioFileWithRanges(filePath, fileKey, downloadName, req, res) {
   let stat;
   try {
-    stat = fs34.statSync(filePath);
+    stat = fs35.statSync(filePath);
   } catch {
     res.status(404).json({ ok: false, error: "Archivo no disponible" });
     return;
@@ -114493,7 +115249,7 @@ function streamCineStudioFileWithRanges(filePath, fileKey, downloadName, req, re
     res.status(206);
     res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
     res.setHeader("Content-Length", String(chunkSize));
-    const stream2 = fs34.createReadStream(filePath, { start, end });
+    const stream2 = fs35.createReadStream(filePath, { start, end });
     req.on("close", () => {
       try {
         stream2.destroy();
@@ -114507,7 +115263,7 @@ function streamCineStudioFileWithRanges(filePath, fileKey, downloadName, req, re
     return;
   }
   res.setHeader("Content-Length", String(totalSize));
-  const stream = fs34.createReadStream(filePath);
+  const stream = fs35.createReadStream(filePath);
   req.on("close", () => {
     try {
       stream.destroy();
@@ -114972,7 +115728,7 @@ data: ${JSON.stringify(proj)}
 }
 
 // server/routes/marketingRoutes.ts
-import fs36 from "fs";
+import fs37 from "fs";
 
 // shared/motionGraphicsEngine.ts
 var ALLOWED_XFADE_TRANSITIONS = /* @__PURE__ */ new Set([
@@ -115294,25 +116050,25 @@ init_env();
 init_proxyUtils();
 import { execFile as execFile8 } from "child_process";
 import crypto36 from "crypto";
-import fs35 from "fs";
+import fs36 from "fs";
 import os15 from "os";
-import path32 from "path";
+import path33 from "path";
 init_logger();
-var MARKETING_OUT_DIR = path32.resolve(ROOT_DIR, "data", "marketing-trailers");
+var MARKETING_OUT_DIR = path33.resolve(ROOT_DIR, "data", "marketing-trailers");
 var MAX_CAPTURE_BYTES = 2.5 * 1024 * 1024;
 var MAX_RETAINED_JOBS = 16;
 var renderedJobs = /* @__PURE__ */ new Map();
 function ensureOutputDir() {
-  fs35.mkdirSync(MARKETING_OUT_DIR, { recursive: true });
+  fs36.mkdirSync(MARKETING_OUT_DIR, { recursive: true });
 }
 function isValidMarketingJobId(id) {
   return /^mkt_[a-f0-9]{16}$/.test(id);
 }
 function resolveSafeMarketingVideoPath(jobId) {
   if (!isValidMarketingJobId(jobId)) return null;
-  const resolved = path32.resolve(MARKETING_OUT_DIR, `${jobId}.mp4`);
-  if (!resolved.startsWith(MARKETING_OUT_DIR + path32.sep)) return null;
-  return fs35.existsSync(resolved) ? resolved : null;
+  const resolved = path33.resolve(MARKETING_OUT_DIR, `${jobId}.mp4`);
+  if (!resolved.startsWith(MARKETING_OUT_DIR + path33.sep)) return null;
+  return fs36.existsSync(resolved) ? resolved : null;
 }
 function listMarketingTrailerJobs() {
   return Array.from(renderedJobs.values()).sort((a, b) => b.createdAt - a.createdAt);
@@ -115445,7 +116201,7 @@ function pruneOldTrailerFiles() {
     const filePath = resolveSafeMarketingVideoPath(job.jobId);
     if (filePath) {
       try {
-        fs35.unlinkSync(filePath);
+        fs36.unlinkSync(filePath);
       } catch {
       }
     }
@@ -115462,8 +116218,8 @@ async function renderMarketingTrailerMp4(input) {
   const { width, height } = resolveTrailerDimensions(plan.aspectRatio);
   const jobId = `mkt_${crypto36.randomBytes(8).toString("hex")}`;
   ensureOutputDir();
-  const outputPath = path32.resolve(MARKETING_OUT_DIR, `${jobId}.mp4`);
-  const tempDir = fs35.mkdtempSync(path32.join(os15.tmpdir(), "riffan-mkt-"));
+  const outputPath = path33.resolve(MARKETING_OUT_DIR, `${jobId}.mp4`);
+  const tempDir = fs36.mkdtempSync(path33.join(os15.tmpdir(), "riffan-mkt-"));
   return runWithClipRenderQueue(async () => {
     try {
       const ffmpegInputArgs = [];
@@ -115473,8 +116229,8 @@ async function renderMarketingTrailerMp4(input) {
         const decoded = decodeValidatedImageDataUrl(shot.captureDataUrl);
         if (decoded) {
           usedRealCapturesCount += 1;
-          const imgPath = path32.join(tempDir, `shot_${idx}.${decoded.ext}`);
-          fs35.writeFileSync(imgPath, decoded.buf);
+          const imgPath = path33.join(tempDir, `shot_${idx}.${decoded.ext}`);
+          fs36.writeFileSync(imgPath, decoded.buf);
           ffmpegInputArgs.push("-i", imgPath);
           filterSegments.push(buildShotFilterChain(idx, shot, width, height, plan.fps, true));
         } else {
@@ -115540,7 +116296,7 @@ async function renderMarketingTrailerMp4(input) {
         outputPath
       ];
       await runFfmpegArgs(args, 55e3);
-      const stat = fs35.statSync(outputPath);
+      const stat = fs36.statSync(outputPath);
       const safeTitle = plan.title.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/_+/g, "_").slice(0, 32) || "trailer";
       const job = {
         jobId,
@@ -115563,14 +116319,14 @@ async function renderMarketingTrailerMp4(input) {
       return job;
     } catch (err) {
       try {
-        fs35.rmSync(outputPath, { force: true });
+        fs36.rmSync(outputPath, { force: true });
       } catch {
       }
       logger.warn({ err: err?.message, jobId }, "marketing_trailer_render_failed");
       throw err;
     } finally {
       try {
-        fs35.rmSync(tempDir, { recursive: true, force: true });
+        fs36.rmSync(tempDir, { recursive: true, force: true });
       } catch {
       }
     }
@@ -115652,7 +116408,7 @@ function registerMarketingRoutes(app2) {
         res.status(404).json({ ok: false, error: "Tr\xE1iler no encontrado o expirado" });
         return;
       }
-      const stat = fs36.statSync(filePath);
+      const stat = fs37.statSync(filePath);
       const totalSize = stat.size;
       const forceDownload = req.query.download === "1" || req.query.dl === "1";
       res.setHeader("Content-Type", "video/mp4");
@@ -115681,7 +116437,7 @@ function registerMarketingRoutes(app2) {
         res.status(206);
         res.setHeader("Content-Range", `bytes ${start}-${end}/${totalSize}`);
         res.setHeader("Content-Length", String(end - start + 1));
-        const stream2 = fs36.createReadStream(filePath, { start, end });
+        const stream2 = fs37.createReadStream(filePath, { start, end });
         req.on("close", () => {
           stream2.destroy();
         });
@@ -115689,7 +116445,7 @@ function registerMarketingRoutes(app2) {
         return;
       }
       res.setHeader("Content-Length", String(totalSize));
-      const stream = fs36.createReadStream(filePath);
+      const stream = fs37.createReadStream(filePath);
       req.on("close", () => {
         stream.destroy();
       });
@@ -128992,14 +129748,14 @@ function rankCandidateTracks({
 
 // server/routes/spaFrontendMount.ts
 init_logger();
-import fs37 from "fs";
-import path33 from "path";
+import fs38 from "fs";
+import path34 from "path";
 import express5 from "express";
 function mountSpaFrontend(app2, deps) {
   const { rootDir, isProd, httpServer: httpServer2, getPublicOrigin: getPublicOrigin2, sendSmartTvReceiverHtml: sendSmartTvReceiverHtml2 } = deps;
-  const distDir = path33.resolve(rootDir, "dist");
-  const distIndex = path33.join(distDir, "index.html");
-  const serveBuiltDist = isProd || process.env.DISABLE_HMR === "true" && process.env.FORCE_VITE_DEV !== "1" && fs37.existsSync(distIndex);
+  const distDir = path34.resolve(rootDir, "dist");
+  const distIndex = path34.join(distDir, "index.html");
+  const serveBuiltDist = isProd || process.env.DISABLE_HMR === "true" && process.env.FORCE_VITE_DEV !== "1" && fs38.existsSync(distIndex);
   if (!serveBuiltDist) {
     let viteMiddleware = null;
     let viteInstance = null;
@@ -129041,9 +129797,9 @@ function mountSpaFrontend(app2, deps) {
       const isMusicReq = isMusicAppPath(req.path);
       if (req.method === "GET" && viteInstance && (isMusicReq || shouldInjectDeepLinkOg(req.path))) {
         try {
-          const indexHtmlPath = path33.resolve(rootDir, "index.html");
+          const indexHtmlPath = path34.resolve(rootDir, "index.html");
           const [rawHtml, ogMeta] = await Promise.all([
-            fs37.promises.readFile(indexHtmlPath, "utf8"),
+            fs38.promises.readFile(indexHtmlPath, "utf8"),
             shouldInjectDeepLinkOg(req.path) ? resolveOpenGraphMetaForRequest(req.originalUrl, getPublicOrigin2(req)) : Promise.resolve(null)
           ]);
           const transformed = await viteInstance.transformIndexHtml(req.originalUrl, rawHtml);
@@ -129060,7 +129816,7 @@ function mountSpaFrontend(app2, deps) {
         } catch {
         }
       }
-      const isHtmlNav = req.method === "GET" && (req.path === "/" || req.path === "/index.html" || !path33.extname(req.path) && String(req.headers.accept || "").includes("text/html"));
+      const isHtmlNav = req.method === "GET" && (req.path === "/" || req.path === "/index.html" || !path34.extname(req.path) && String(req.headers.accept || "").includes("text/html"));
       if (isHtmlNav) {
         const noStoreValue = "no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0";
         const origSetHeader = res.setHeader.bind(res);
@@ -129084,12 +129840,12 @@ function mountSpaFrontend(app2, deps) {
   let cachedAssetsMap = null;
   let cachedAssetsMapAt = 0;
   const ASSETS_MAP_TTL_MS = 3e4;
-  const publicDir = path33.resolve(rootDir, "public");
+  const publicDir = path34.resolve(rootDir, "public");
   const getDistIndexHtml = async () => {
     try {
-      const st = await fs37.promises.stat(distIndex);
+      const st = await fs38.promises.stat(distIndex);
       if (cachedDistIndexHtml === null || st.mtimeMs !== cachedDistIndexMtimeMs) {
-        cachedDistIndexHtml = await fs37.promises.readFile(distIndex, "utf8");
+        cachedDistIndexHtml = await fs38.promises.readFile(distIndex, "utf8");
         cachedDistIndexMtimeMs = st.mtimeMs;
         cachedDistIndexEtag = `W/"${st.size}-${Math.floor(st.mtimeMs)}"`;
       }
@@ -129099,16 +129855,16 @@ function mountSpaFrontend(app2, deps) {
     }
   };
   const resolveHashedAssetCandidate = async (stem, ext) => {
-    const assetsDir = path33.join(distDir, "assets");
+    const assetsDir = path34.join(distDir, "assets");
     const now = Date.now();
     if (!cachedAssetsMap || now - cachedAssetsMapAt > ASSETS_MAP_TTL_MS) {
       try {
-        const files = await fs37.promises.readdir(assetsDir);
+        const files = await fs38.promises.readdir(assetsDir);
         const nextMap = /* @__PURE__ */ new Map();
         for (const f of files) {
           const m = f.match(/^([A-Za-z0-9_]+)-[A-Za-z0-9_-]{6,12}\.(js|css)$/);
           if (m) {
-            nextMap.set(`${m[1]}.${m[2]}`, path33.join(assetsDir, f));
+            nextMap.set(`${m[1]}.${m[2]}`, path34.join(assetsDir, f));
           }
         }
         cachedAssetsMap = nextMap;
@@ -129124,28 +129880,28 @@ function mountSpaFrontend(app2, deps) {
     etag: true,
     lastModified: true,
     setHeaders: (res, filePath) => {
-      if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.endsWith("manifest.webmanifest") || filePath.includes(`${path33.sep}tv${path33.sep}`)) {
+      if (filePath.endsWith(".html") || filePath.endsWith("sw.js") || filePath.endsWith("manifest.webmanifest") || filePath.includes(`${path34.sep}tv${path34.sep}`)) {
         res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
         return;
       }
       if (/\.(?:js|css|svg|json|html)$/i.test(filePath)) {
         res.setHeader("Vary", "Accept-Encoding");
       }
-      if (filePath.includes(`${path33.sep}assets${path33.sep}`) && /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath) || filePath.includes(`${path33.sep}draco${path33.sep}`)) {
+      if (filePath.includes(`${path34.sep}assets${path34.sep}`) && /\.[a-zA-Z0-9_-]{6,}\.(js|css|woff2|svg|png|webp|jpg|wasm)$/i.test(filePath) || filePath.includes(`${path34.sep}draco${path34.sep}`)) {
         res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
         return;
       }
-      if (filePath.includes(`${path33.sep}assets${path33.sep}games${path33.sep}`)) {
+      if (filePath.includes(`${path34.sep}assets${path34.sep}games${path34.sep}`)) {
         res.setHeader("Cache-Control", "public, max-age=2592000, stale-while-revalidate=86400");
       }
     }
   };
-  if (fs37.existsSync(distDir)) {
+  if (fs38.existsSync(distDir)) {
     app2.use(express5.static(distDir, staticCacheOptions));
   } else {
     logger.warn({ distDir }, "production_dist_directory_missing");
   }
-  if (fs37.existsSync(publicDir)) {
+  if (fs38.existsSync(publicDir)) {
     app2.use(express5.static(publicDir, staticCacheOptions));
   }
   app2.get("*", async (req, res) => {
@@ -129156,7 +129912,7 @@ function mountSpaFrontend(app2, deps) {
       return sendSmartTvReceiverHtml2(res);
     }
     if (req.path.startsWith("/assets/")) {
-      const requestedBase = path33.basename(req.path);
+      const requestedBase = path34.basename(req.path);
       const hashMatch = requestedBase.match(/^([A-Za-z0-9_]+)-[A-Za-z0-9_-]{6,12}\.(js|css)$/);
       if (hashMatch) {
         const [, stem, ext] = hashMatch;
@@ -129204,20 +129960,20 @@ init_livePushHub();
 // server/services/workerBridge.ts
 init_logger();
 init_runtimeMetricsCollector();
-import fs38 from "fs";
-import path34 from "path";
+import fs39 from "fs";
+import path35 from "path";
 import { fileURLToPath as fileURLToPath2 } from "url";
 import { Worker } from "worker_threads";
 var __filename2 = fileURLToPath2(import.meta.url);
-var __dirname2 = path34.dirname(__filename2);
+var __dirname2 = path35.dirname(__filename2);
 var BackgroundWorkerBridge = class {
   worker = null;
   heartbeatTimer = null;
   lastPongAt = 0;
   start() {
     if (process.env.NODE_ENV === "test" || this.worker) return;
-    const tsPath = path34.resolve(__dirname2, "../workers/backgroundWorker.ts");
-    if (!fs38.existsSync(tsPath)) {
+    const tsPath = path35.resolve(__dirname2, "../workers/backgroundWorker.ts");
+    if (!fs39.existsSync(tsPath)) {
       runtimeMetrics.updateWorkerStatus({ mode: "in-process", healthy: true });
       return;
     }
@@ -129289,7 +130045,7 @@ var workerBridge = new BackgroundWorkerBridge();
 
 // server/routes/adminRoutes.ts
 init_env();
-import { z as z8 } from "zod";
+import { z as z9 } from "zod";
 init_logger();
 init_dvbTranscoder();
 init_channelHealthMonitor();
@@ -129682,8 +130438,8 @@ init_observabilityService();
 init_localDataStore();
 init_logger();
 import crypto44 from "crypto";
-import fs39 from "fs";
-import path35 from "path";
+import fs40 from "fs";
+import path36 from "path";
 var GENERATED_IMAGES_DIR = "generated-images";
 var MAX_ASSET_BYTES = 2 * 1024 * 1024;
 var PROTECTED_RELATIVE_FILES = /* @__PURE__ */ new Set([
@@ -129709,7 +130465,7 @@ function escapeXml(raw) {
   return String(raw || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 function sanitizeAssetFilename(filename) {
-  const base = path35.basename(String(filename || "").trim());
+  const base = path36.basename(String(filename || "").trim());
   if (!base || base.includes("..") || !/^[a-zA-Z0-9._-]+$/.test(base)) {
     throw new Error("Invalid asset filename");
   }
@@ -129727,12 +130483,12 @@ async function saveGeneratedAssetBuffer(options) {
   const slug = options.slugHint.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 36) || "asset";
   const suffix = crypto44.randomBytes(4).toString("hex");
   const filename = `${slug}-${suffix}.${ext}`;
-  const relativePath = path35.posix.join(GENERATED_IMAGES_DIR, filename);
+  const relativePath = path36.posix.join(GENERATED_IMAGES_DIR, filename);
   const fullPath = resolveDataPath(relativePath);
-  await fs39.promises.writeFile(fullPath, options.buffer, { mode: 416 });
+  await fs40.promises.writeFile(fullPath, options.buffer, { mode: 416 });
   if (options.metadata) {
-    const metaPath = resolveDataPath(path35.posix.join(GENERATED_IMAGES_DIR, `${slug}-${suffix}.json`));
-    await fs39.promises.writeFile(
+    const metaPath = resolveDataPath(path36.posix.join(GENERATED_IMAGES_DIR, `${slug}-${suffix}.json`));
+    await fs40.promises.writeFile(
       metaPath,
       JSON.stringify(
         {
@@ -129799,10 +130555,10 @@ async function readGeneratedAssetSafe(rawFilename) {
   try {
     const clean2 = sanitizeAssetFilename(rawFilename);
     const fullPath = resolveDataPath(GENERATED_IMAGES_DIR, clean2);
-    const ext = path35.extname(clean2).toLowerCase();
+    const ext = path36.extname(clean2).toLowerCase();
     const mimeType = EXT_TO_MIME[ext];
     if (!mimeType) return null;
-    const st = await fs39.promises.stat(fullPath).catch(() => null);
+    const st = await fs40.promises.stat(fullPath).catch(() => null);
     if (!st || !st.isFile()) return null;
     return { fullPath, mimeType, sizeBytes: st.size };
   } catch {
@@ -129810,26 +130566,26 @@ async function readGeneratedAssetSafe(rawFilename) {
   }
 }
 async function listManagedDataFiles() {
-  const baseDir = path35.resolve(getDataDir());
-  await fs39.promises.mkdir(baseDir, { recursive: true }).catch(() => {
+  const baseDir = path36.resolve(getDataDir());
+  await fs40.promises.mkdir(baseDir, { recursive: true }).catch(() => {
   });
   const files = [];
   let totalBytes = 0;
   const walk = async (dir, relPrefix, depth) => {
     if (depth > 2) return;
-    const entries = await fs39.promises.readdir(dir, { withFileTypes: true }).catch(() => []);
+    const entries = await fs40.promises.readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       if (files.length >= 250) break;
-      const rel = relPrefix ? path35.posix.join(relPrefix, entry.name) : entry.name;
-      const full = path35.join(dir, entry.name);
+      const rel = relPrefix ? path36.posix.join(relPrefix, entry.name) : entry.name;
+      const full = path36.join(dir, entry.name);
       if (entry.isDirectory()) {
         await walk(full, rel, depth + 1);
       } else if (entry.isFile()) {
-        const st = await fs39.promises.stat(full).catch(() => null);
+        const st = await fs40.promises.stat(full).catch(() => null);
         if (!st) continue;
         totalBytes += st.size;
         const folder = relPrefix || "root";
-        const ext = path35.extname(entry.name).toLowerCase();
+        const ext = path36.extname(entry.name).toLowerCase();
         const isImage = [".svg", ".png", ".jpg", ".jpeg", ".webp"].includes(ext);
         files.push({
           relativePath: rel,
@@ -129862,11 +130618,11 @@ async function deleteManagedDataFile(rawRelativePath) {
   }
   try {
     const fullPath = resolveDataPath(cleanRel);
-    const st = await fs39.promises.stat(fullPath).catch(() => null);
+    const st = await fs40.promises.stat(fullPath).catch(() => null);
     if (!st || !st.isFile()) {
       return { ok: false, error: "Archivo no encontrado" };
     }
-    await fs39.promises.rm(fullPath, { force: true });
+    await fs40.promises.rm(fullPath, { force: true });
     emitStructuredLog({
       level: "info",
       component: "storage",
@@ -130104,7 +130860,7 @@ var serverMetricsCollector = new ServerMetricsCollector();
 init_env();
 init_repositories();
 init_observabilityService();
-import fs40 from "fs";
+import fs41 from "fs";
 import http3 from "http";
 function classifyProjectServiceTag(name, image) {
   const hay = `${name} ${image}`.toLowerCase();
@@ -130229,7 +130985,7 @@ async function queryDokployAndContainerLogs(opts = {}) {
   const containers = [];
   const entries = [];
   try {
-    const stat = await fs40.promises.stat(socketPath).catch(() => null);
+    const stat = await fs41.promises.stat(socketPath).catch(() => null);
     if (!stat) {
       dockerSocketError = `Socket ${socketPath} no montado en el contenedor`;
     } else {
@@ -130378,7 +131134,7 @@ init_xtreamMultiProviderService();
 init_ssrfGuard();
 
 // server/routes/adminChannelBenchmarkRoutes.ts
-import { z as z6 } from "zod";
+import { z as z7 } from "zod";
 
 // server/services/channelBenchmarkService.ts
 init_env();
@@ -131786,17 +132542,17 @@ function isChannelBenchmarkRunning() {
 }
 
 // server/routes/adminChannelBenchmarkRoutes.ts
-var benchmarkRunSchema = z6.object({
-  group: z6.enum(["all", "laliga_movistar", "champions", "dazn", "tdt"]).optional().default("all"),
-  channelId: z6.string().trim().min(1).max(96).optional(),
-  mode: z6.enum(["standard", "deep"]).optional().default("standard"),
-  async: z6.boolean().optional().default(true)
+var benchmarkRunSchema = z7.object({
+  group: z7.enum(["all", "laliga_movistar", "champions", "dazn", "tdt"]).optional().default("all"),
+  channelId: z7.string().trim().min(1).max(96).optional(),
+  mode: z7.enum(["standard", "deep"]).optional().default("standard"),
+  async: z7.boolean().optional().default(true)
 });
-var prioritySetSchema = z6.object({
-  channelId: z6.string().trim().min(2).max(96),
-  trackUrl: z6.string().trim().min(1).max(1e3).nullable(),
-  trackLabel: z6.string().trim().max(140).optional().default(""),
-  providerId: z6.string().trim().max(48).optional()
+var prioritySetSchema = z7.object({
+  channelId: z7.string().trim().min(2).max(96),
+  trackUrl: z7.string().trim().min(1).max(1e3).nullable(),
+  trackLabel: z7.string().trim().max(140).optional().default(""),
+  providerId: z7.string().trim().max(48).optional()
 });
 function registerAdminChannelBenchmarkRoutes(app2) {
   app2.get(
@@ -131890,7 +132646,7 @@ function registerAdminChannelBenchmarkRoutes(app2) {
 }
 
 // server/routes/adminMasterCatalogRoutes.ts
-import { z as z7 } from "zod";
+import { z as z8 } from "zod";
 init_masterCatalogRepository();
 init_postgresClient();
 init_redisClient();
@@ -132476,127 +133232,127 @@ init_ssrfGuard();
 function getActor(req) {
   return req.adminClaims?.email || "admin";
 }
-var channelCreateSchema = z7.object({
-  id: z7.string().trim().min(2).max(96),
-  dial: z7.number().int().min(1).max(9999).optional(),
-  name: z7.string().trim().min(1).max(140),
-  shortMark: z7.string().trim().max(16).optional(),
-  brandTone: z7.string().trim().max(16).optional(),
-  network: z7.string().trim().max(80).optional(),
-  category: z7.string().trim().max(48).optional(),
-  quality: z7.string().trim().max(32).optional(),
-  description: z7.string().trim().max(360).optional(),
-  logoUrl: z7.string().trim().max(500).nullable().optional(),
-  priorityRank: z7.number().int().min(1).max(9999).optional(),
-  enabled: z7.boolean().optional(),
-  sourceUrl: z7.string().trim().max(1500).optional(),
-  sourceLabel: z7.string().trim().max(140).optional()
+var channelCreateSchema = z8.object({
+  id: z8.string().trim().min(2).max(96),
+  dial: z8.number().int().min(1).max(9999).optional(),
+  name: z8.string().trim().min(1).max(140),
+  shortMark: z8.string().trim().max(16).optional(),
+  brandTone: z8.string().trim().max(16).optional(),
+  network: z8.string().trim().max(80).optional(),
+  category: z8.string().trim().max(48).optional(),
+  quality: z8.string().trim().max(32).optional(),
+  description: z8.string().trim().max(360).optional(),
+  logoUrl: z8.string().trim().max(500).nullable().optional(),
+  priorityRank: z8.number().int().min(1).max(9999).optional(),
+  enabled: z8.boolean().optional(),
+  sourceUrl: z8.string().trim().max(1500).optional(),
+  sourceLabel: z8.string().trim().max(140).optional()
 });
-var channelPatchSchema = z7.object({
-  dial: z7.number().int().min(1).max(9999).optional(),
-  name: z7.string().trim().min(1).max(140).optional(),
-  category: z7.string().trim().max(48).optional(),
-  quality: z7.string().trim().max(32).optional(),
-  logoUrl: z7.string().trim().max(500).nullable().optional(),
-  priorityRank: z7.number().int().min(1).max(9999).optional(),
-  enabled: z7.boolean().optional()
+var channelPatchSchema = z8.object({
+  dial: z8.number().int().min(1).max(9999).optional(),
+  name: z8.string().trim().min(1).max(140).optional(),
+  category: z8.string().trim().max(48).optional(),
+  quality: z8.string().trim().max(32).optional(),
+  logoUrl: z8.string().trim().max(500).nullable().optional(),
+  priorityRank: z8.number().int().min(1).max(9999).optional(),
+  enabled: z8.boolean().optional()
 });
-var reorderSchema = z7.object({
-  items: z7.array(
-    z7.object({
-      id: z7.string().trim().min(1).max(96),
-      dial: z7.number().int().min(1).max(9999),
-      priorityRank: z7.number().int().min(1).max(9999).optional()
+var reorderSchema = z8.object({
+  items: z8.array(
+    z8.object({
+      id: z8.string().trim().min(1).max(96),
+      dial: z8.number().int().min(1).max(9999),
+      priorityRank: z8.number().int().min(1).max(9999).optional()
     })
   ).min(1).max(200)
 });
-var sourceCreateSchema = z7.object({
-  entityType: z7.enum(["channel", "movie", "episode"]),
-  entityId: z7.string().trim().min(1).max(128),
-  providerId: z7.string().trim().max(64).nullable().optional(),
-  protocol: z7.enum(["hls", "dash", "mp4", "dvb", "embed"]).optional(),
-  sourceUrl: z7.string().trim().min(3).max(1500),
-  label: z7.string().trim().max(140).optional(),
-  lang: z7.string().trim().max(16).optional(),
-  quality: z7.string().trim().max(32).optional(),
-  priorityMode: z7.enum(["auto", "manual"]).optional(),
-  manualPriority: z7.number().int().min(1).max(999).optional(),
-  tokenTtlSec: z7.number().int().min(5).max(86400).nullable().optional(),
-  isActive: z7.boolean().optional()
+var sourceCreateSchema = z8.object({
+  entityType: z8.enum(["channel", "movie", "episode"]),
+  entityId: z8.string().trim().min(1).max(128),
+  providerId: z8.string().trim().max(64).nullable().optional(),
+  protocol: z8.enum(["hls", "dash", "mp4", "dvb", "embed"]).optional(),
+  sourceUrl: z8.string().trim().min(3).max(1500),
+  label: z8.string().trim().max(140).optional(),
+  lang: z8.string().trim().max(16).optional(),
+  quality: z8.string().trim().max(32).optional(),
+  priorityMode: z8.enum(["auto", "manual"]).optional(),
+  manualPriority: z8.number().int().min(1).max(999).optional(),
+  tokenTtlSec: z8.number().int().min(5).max(86400).nullable().optional(),
+  isActive: z8.boolean().optional()
 });
-var sourcePatchSchema = z7.object({
-  sourceUrl: z7.string().trim().min(3).max(1500).optional(),
-  label: z7.string().trim().max(140).optional(),
-  isActive: z7.boolean().optional(),
-  priorityMode: z7.enum(["auto", "manual"]).optional(),
-  manualPriority: z7.number().int().min(1).max(999).optional(),
-  tokenTtlSec: z7.number().int().min(5).max(86400).nullable().optional()
+var sourcePatchSchema = z8.object({
+  sourceUrl: z8.string().trim().min(3).max(1500).optional(),
+  label: z8.string().trim().max(140).optional(),
+  isActive: z8.boolean().optional(),
+  priorityMode: z8.enum(["auto", "manual"]).optional(),
+  manualPriority: z8.number().int().min(1).max(999).optional(),
+  tokenTtlSec: z8.number().int().min(5).max(86400).nullable().optional()
 });
-var providerPatchSchema = z7.object({
-  enabled: z7.boolean().optional(),
-  maxConcurrency: z7.number().int().min(1).max(64).optional(),
-  rateLimitRpm: z7.number().int().min(10).max(2e3).optional(),
-  healthStatus: z7.string().trim().max(32).optional(),
-  healthScore: z7.number().min(0).max(100).optional(),
-  baseUrl: z7.string().trim().max(512).optional(),
-  name: z7.string().trim().min(1).max(120).optional()
+var providerPatchSchema = z8.object({
+  enabled: z8.boolean().optional(),
+  maxConcurrency: z8.number().int().min(1).max(64).optional(),
+  rateLimitRpm: z8.number().int().min(10).max(2e3).optional(),
+  healthStatus: z8.string().trim().max(32).optional(),
+  healthScore: z8.number().min(0).max(100).optional(),
+  baseUrl: z8.string().trim().max(512).optional(),
+  name: z8.string().trim().min(1).max(120).optional()
 });
-var movieUpsertSchema = z7.object({
-  id: z7.string().trim().max(96).optional(),
-  tmdbId: z7.number().int().positive().nullable().optional(),
-  title: z7.string().trim().min(1).max(220),
-  originalTitle: z7.string().trim().max(220).nullable().optional(),
-  year: z7.number().int().min(1900).max(2035).nullable().optional(),
-  overview: z7.string().max(2e3).optional(),
-  posterUrl: z7.string().max(600).nullable().optional(),
-  backdropUrl: z7.string().max(600).nullable().optional(),
-  popularity: z7.number().min(0).max(1e5).optional(),
-  rating: z7.number().min(0).max(10).optional(),
-  genres: z7.array(z7.string().max(48)).max(12).optional(),
-  languages: z7.array(z7.string().max(16)).max(12).optional(),
-  isActive: z7.boolean().optional()
+var movieUpsertSchema = z8.object({
+  id: z8.string().trim().max(96).optional(),
+  tmdbId: z8.number().int().positive().nullable().optional(),
+  title: z8.string().trim().min(1).max(220),
+  originalTitle: z8.string().trim().max(220).nullable().optional(),
+  year: z8.number().int().min(1900).max(2035).nullable().optional(),
+  overview: z8.string().max(2e3).optional(),
+  posterUrl: z8.string().max(600).nullable().optional(),
+  backdropUrl: z8.string().max(600).nullable().optional(),
+  popularity: z8.number().min(0).max(1e5).optional(),
+  rating: z8.number().min(0).max(10).optional(),
+  genres: z8.array(z8.string().max(48)).max(12).optional(),
+  languages: z8.array(z8.string().max(16)).max(12).optional(),
+  isActive: z8.boolean().optional()
 });
-var seriesUpsertSchema = z7.object({
-  id: z7.string().trim().max(96).optional(),
-  tmdbId: z7.number().int().positive().nullable().optional(),
-  title: z7.string().trim().min(1).max(220),
-  originalTitle: z7.string().trim().max(220).nullable().optional(),
-  year: z7.number().int().min(1900).max(2035).nullable().optional(),
-  overview: z7.string().max(2e3).optional(),
-  posterUrl: z7.string().max(600).nullable().optional(),
-  backdropUrl: z7.string().max(600).nullable().optional(),
-  popularity: z7.number().min(0).max(1e5).optional(),
-  rating: z7.number().min(0).max(10).optional(),
-  status: z7.string().max(32).optional(),
-  genres: z7.array(z7.string().max(48)).max(12).optional(),
-  languages: z7.array(z7.string().max(16)).max(12).optional(),
-  isActive: z7.boolean().optional()
+var seriesUpsertSchema = z8.object({
+  id: z8.string().trim().max(96).optional(),
+  tmdbId: z8.number().int().positive().nullable().optional(),
+  title: z8.string().trim().min(1).max(220),
+  originalTitle: z8.string().trim().max(220).nullable().optional(),
+  year: z8.number().int().min(1900).max(2035).nullable().optional(),
+  overview: z8.string().max(2e3).optional(),
+  posterUrl: z8.string().max(600).nullable().optional(),
+  backdropUrl: z8.string().max(600).nullable().optional(),
+  popularity: z8.number().min(0).max(1e5).optional(),
+  rating: z8.number().min(0).max(10).optional(),
+  status: z8.string().max(32).optional(),
+  genres: z8.array(z8.string().max(48)).max(12).optional(),
+  languages: z8.array(z8.string().max(16)).max(12).optional(),
+  isActive: z8.boolean().optional()
 });
-var episodeUpsertSchema = z7.object({
-  seriesId: z7.string().trim().min(1).max(96),
-  seasonNumber: z7.number().int().min(0).max(99),
-  episodeNumber: z7.number().int().min(1).max(999),
-  episodeTitle: z7.string().trim().min(1).max(220),
-  overview: z7.string().max(2e3).optional(),
-  stillUrl: z7.string().max(600).nullable().optional(),
-  sourceUrl: z7.string().trim().max(1500).optional(),
-  lang: z7.string().trim().max(16).optional(),
-  quality: z7.string().trim().max(32).optional()
+var episodeUpsertSchema = z8.object({
+  seriesId: z8.string().trim().min(1).max(96),
+  seasonNumber: z8.number().int().min(0).max(99),
+  episodeNumber: z8.number().int().min(1).max(999),
+  episodeTitle: z8.string().trim().min(1).max(220),
+  overview: z8.string().max(2e3).optional(),
+  stillUrl: z8.string().max(600).nullable().optional(),
+  sourceUrl: z8.string().trim().max(1500).optional(),
+  lang: z8.string().trim().max(16).optional(),
+  quality: z8.string().trim().max(32).optional()
 });
-var mergeDuplicatesSchema = z7.object({
-  entityType: z7.enum(["movie", "series"]),
-  winnerId: z7.string().trim().min(1).max(96),
-  loserIds: z7.array(z7.string().trim().min(1).max(96)).min(1).max(25)
+var mergeDuplicatesSchema = z8.object({
+  entityType: z8.enum(["movie", "series"]),
+  winnerId: z8.string().trim().min(1).max(96),
+  loserIds: z8.array(z8.string().trim().min(1).max(96)).min(1).max(25)
 });
-var sportsChannelLinkSchema = z7.object({
-  channelId: z7.string().trim().min(1).max(96),
-  priorityRank: z7.number().int().min(1).max(999).optional(),
-  manualPinned: z7.boolean().optional().default(true),
-  matchReason: z7.string().trim().max(200).optional().default("Vinculado manualmente desde /admin")
+var sportsChannelLinkSchema = z8.object({
+  channelId: z8.string().trim().min(1).max(96),
+  priorityRank: z8.number().int().min(1).max(999).optional(),
+  manualPinned: z8.boolean().optional().default(true),
+  matchReason: z8.string().trim().max(200).optional().default("Vinculado manualmente desde /admin")
 });
-var syncTriggerSchema = z7.object({
-  scope: z7.enum(["all", "providers", "channels", "vod", "sports", "epg", "health"]).optional().default("all"),
-  forceResync: z7.boolean().optional().default(false)
+var syncTriggerSchema = z8.object({
+  scope: z8.enum(["all", "providers", "channels", "vod", "sports", "epg", "health"]).optional().default("all"),
+  forceResync: z8.boolean().optional().default(false)
 });
 async function validateExternalUrlIfHttp(url) {
   const clean2 = String(url || "").trim();
@@ -133848,29 +134604,29 @@ function registerAdminRoutes(app2, deps) {
     });
     res.json({ ok: true, relativePath });
   }));
-  const adminProviderAccountSchema = z8.object({
-    username: z8.string().min(1).max(160),
-    password: z8.string().max(160).optional().default(""),
-    active: z8.boolean().optional().default(true)
+  const adminProviderAccountSchema = z9.object({
+    username: z9.string().min(1).max(160),
+    password: z9.string().max(160).optional().default(""),
+    active: z9.boolean().optional().default(true)
   });
-  const adminProviderCreateSchema = z8.object({
-    id: z8.string().trim().min(2).max(64),
-    kind: z8.enum(["belix", "xtream"]).optional().default("xtream"),
-    name: z8.string().trim().min(1).max(64),
-    baseUrl: z8.string().trim().min(4).max(512),
-    accentColor: z8.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
-    enabled: z8.boolean().optional().default(true),
-    accounts: z8.array(adminProviderAccountSchema).min(1).max(24)
+  const adminProviderCreateSchema = z9.object({
+    id: z9.string().trim().min(2).max(64),
+    kind: z9.enum(["belix", "xtream"]).optional().default("xtream"),
+    name: z9.string().trim().min(1).max(64),
+    baseUrl: z9.string().trim().min(4).max(512),
+    accentColor: z9.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
+    enabled: z9.boolean().optional().default(true),
+    accounts: z9.array(adminProviderAccountSchema).min(1).max(24)
   });
-  const adminProviderPatchSchema = z8.object({
-    kind: z8.enum(["belix", "xtream"]).optional(),
-    name: z8.string().trim().min(1).max(64).optional(),
-    baseUrl: z8.string().trim().min(4).max(512).optional(),
-    accentColor: z8.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
-    enabled: z8.boolean().optional(),
-    accounts: z8.array(adminProviderAccountSchema).min(1).max(24).optional(),
-    toggleAccountIndex: z8.number().int().min(0).max(50).optional(),
-    toggleAccountActive: z8.boolean().optional()
+  const adminProviderPatchSchema = z9.object({
+    kind: z9.enum(["belix", "xtream"]).optional(),
+    name: z9.string().trim().min(1).max(64).optional(),
+    baseUrl: z9.string().trim().min(4).max(512).optional(),
+    accentColor: z9.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
+    enabled: z9.boolean().optional(),
+    accounts: z9.array(adminProviderAccountSchema).min(1).max(24).optional(),
+    toggleAccountIndex: z9.number().int().min(0).max(50).optional(),
+    toggleAccountActive: z9.boolean().optional()
   });
   app2.get("/api/admin/providers", requireAdminRequest, asyncHandler(async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -134015,30 +134771,30 @@ function registerAdminRoutes(app2, deps) {
       res.status(500).json({ ok: false, error: message });
     }
   });
-  const adminLiveChannelTrackSchema = z8.object({
-    id: z8.string().min(1).max(96),
-    label: z8.string().min(1).max(120),
-    lang: z8.string().max(10).optional(),
-    quality: z8.string().max(24).optional(),
-    sourceUrl: z8.string().min(1).max(1e3),
-    resolverType: z8.string().max(32).optional(),
-    referer: z8.string().max(500).optional()
+  const adminLiveChannelTrackSchema = z9.object({
+    id: z9.string().min(1).max(96),
+    label: z9.string().min(1).max(120),
+    lang: z9.string().max(10).optional(),
+    quality: z9.string().max(24).optional(),
+    sourceUrl: z9.string().min(1).max(1e3),
+    resolverType: z9.string().max(32).optional(),
+    referer: z9.string().max(500).optional()
   });
-  const adminLiveChannelUpsertSchema = z8.object({
-    id: z8.string().min(2).max(96),
-    dial: z8.number().int().min(1).max(9999).optional(),
-    name: z8.string().min(1).max(140),
-    shortMark: z8.string().max(16).optional(),
-    brandTone: z8.string().max(16).optional(),
-    network: z8.string().max(80).optional(),
-    category: z8.string().max(48).optional(),
-    quality: z8.string().max(32).optional(),
-    description: z8.string().max(360).optional(),
-    logoUrl: z8.string().max(500).nullable().optional(),
-    countryCode: z8.string().max(8).nullable().optional(),
-    sourceHub: z8.string().max(32).nullable().optional(),
-    enabled: z8.boolean().optional(),
-    tracks: z8.array(adminLiveChannelTrackSchema).min(1).max(16)
+  const adminLiveChannelUpsertSchema = z9.object({
+    id: z9.string().min(2).max(96),
+    dial: z9.number().int().min(1).max(9999).optional(),
+    name: z9.string().min(1).max(140),
+    shortMark: z9.string().max(16).optional(),
+    brandTone: z9.string().max(16).optional(),
+    network: z9.string().max(80).optional(),
+    category: z9.string().max(48).optional(),
+    quality: z9.string().max(32).optional(),
+    description: z9.string().max(360).optional(),
+    logoUrl: z9.string().max(500).nullable().optional(),
+    countryCode: z9.string().max(8).nullable().optional(),
+    sourceHub: z9.string().max(32).nullable().optional(),
+    enabled: z9.boolean().optional(),
+    tracks: z9.array(adminLiveChannelTrackSchema).min(1).max(16)
   });
   app2.get("/api/admin/live-channels", requireAdminRequest, async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -134106,29 +134862,29 @@ function registerAdminRoutes(app2, deps) {
 }
 
 // server/routes/masterCatalogPublicRoutes.ts
-import { z as z9 } from "zod";
+import { z as z10 } from "zod";
 init_masterCatalogRepository();
 init_channelHealthMonitor();
-var playbackTelemetrySchema = z9.object({
-  sampleId: z9.string().trim().min(1).max(80).optional(),
-  uid: z9.string().trim().max(80).nullable().optional(),
-  platform: z9.string().trim().max(32).optional().default("web"),
-  deviceProfile: z9.string().trim().max(32).optional(),
-  vertical: z9.string().trim().max(32).optional().default("tv"),
-  entityType: z9.enum(["channel", "movie", "episode", "sports_event"]).optional().default("channel"),
-  entityId: z9.string().trim().max(128).nullable().optional(),
-  channelId: z9.string().trim().max(96).nullable().optional(),
-  sourceId: z9.string().trim().max(128).nullable().optional(),
-  sourceUrl: z9.string().trim().max(1024).nullable().optional(),
-  ttffMs: z9.number().finite().min(0).max(6e4).optional(),
-  startupMs: z9.number().finite().min(0).max(6e4),
-  rebufferCount: z9.number().int().min(0).max(200).optional().default(0),
-  rebufferMs: z9.number().int().min(0).max(6e5).optional().default(0),
-  bitrateKbps: z9.number().int().min(0).max(2e5).nullable().optional(),
-  resolution: z9.string().trim().max(32).nullable().optional(),
-  failoverUsed: z9.boolean().optional().default(false),
-  failed: z9.boolean().optional().default(false),
-  errorCode: z9.string().trim().max(80).nullable().optional()
+var playbackTelemetrySchema = z10.object({
+  sampleId: z10.string().trim().min(1).max(80).optional(),
+  uid: z10.string().trim().max(80).nullable().optional(),
+  platform: z10.string().trim().max(32).optional().default("web"),
+  deviceProfile: z10.string().trim().max(32).optional(),
+  vertical: z10.string().trim().max(32).optional().default("tv"),
+  entityType: z10.enum(["channel", "movie", "episode", "sports_event"]).optional().default("channel"),
+  entityId: z10.string().trim().max(128).nullable().optional(),
+  channelId: z10.string().trim().max(96).nullable().optional(),
+  sourceId: z10.string().trim().max(128).nullable().optional(),
+  sourceUrl: z10.string().trim().max(1024).nullable().optional(),
+  ttffMs: z10.number().finite().min(0).max(6e4).optional(),
+  startupMs: z10.number().finite().min(0).max(6e4),
+  rebufferCount: z10.number().int().min(0).max(200).optional().default(0),
+  rebufferMs: z10.number().int().min(0).max(6e5).optional().default(0),
+  bitrateKbps: z10.number().int().min(0).max(2e5).nullable().optional(),
+  resolution: z10.string().trim().max(32).nullable().optional(),
+  failoverUsed: z10.boolean().optional().default(false),
+  failed: z10.boolean().optional().default(false),
+  errorCode: z10.string().trim().max(80).nullable().optional()
 });
 function registerMasterCatalogPublicRoutes(app2) {
   const telemetryLimiter = createSlidingWindowRateLimiter({
@@ -134632,7 +135388,7 @@ data: ${JSON.stringify(payload)}
 
 // server/routes/authRoutes.ts
 init_env();
-import { z as z10 } from "zod";
+import { z as z11 } from "zod";
 
 // server/services/googleAuthService.ts
 init_env();
@@ -134774,25 +135530,25 @@ async function exchangeGoogleAuthCodeForProfile(params) {
 
 // server/routes/authRoutes.ts
 init_repositories();
-var RecentChannelBodySchema = z10.object({
-  channelId: z10.string().trim().min(1).max(160),
-  channelName: z10.string().trim().min(1).max(200),
-  sourceUrl: z10.string().trim().min(1).max(2048),
-  dial: z10.number().int().min(0).max(99999).nullable().optional(),
-  logoUrl: z10.string().trim().max(2048).nullable().optional()
+var RecentChannelBodySchema = z11.object({
+  channelId: z11.string().trim().min(1).max(160),
+  channelName: z11.string().trim().min(1).max(200),
+  sourceUrl: z11.string().trim().min(1).max(2048),
+  dial: z11.number().int().min(0).max(99999).nullable().optional(),
+  logoUrl: z11.string().trim().max(2048).nullable().optional()
 });
-var VodResumeBodySchema = z10.object({
-  itemId: z10.string().trim().min(1).max(160),
-  mediaType: z10.enum(["movie", "tv"]).default("movie"),
-  tmdbId: z10.number().int().min(1).max(999999999).nullable().optional(),
-  title: z10.string().trim().min(1).max(300),
-  poster: z10.string().trim().max(2048).nullable().optional(),
-  backdrop: z10.string().trim().max(2048).nullable().optional(),
-  season: z10.number().int().min(1).max(200).nullable().optional(),
-  episode: z10.number().int().min(1).max(5e3).nullable().optional(),
-  resumeTimeSec: z10.number().min(0).max(86400),
-  durationSec: z10.number().min(0).max(86400).default(0),
-  deviceKind: z10.string().trim().max(20).nullable().optional()
+var VodResumeBodySchema = z11.object({
+  itemId: z11.string().trim().min(1).max(160),
+  mediaType: z11.enum(["movie", "tv"]).default("movie"),
+  tmdbId: z11.number().int().min(1).max(999999999).nullable().optional(),
+  title: z11.string().trim().min(1).max(300),
+  poster: z11.string().trim().max(2048).nullable().optional(),
+  backdrop: z11.string().trim().max(2048).nullable().optional(),
+  season: z11.number().int().min(1).max(200).nullable().optional(),
+  episode: z11.number().int().min(1).max(5e3).nullable().optional(),
+  resumeTimeSec: z11.number().min(0).max(86400),
+  durationSec: z11.number().min(0).max(86400).default(0),
+  deviceKind: z11.string().trim().max(20).nullable().optional()
 });
 var AUTH_COOKIE_NAME = "riffan_auth_token";
 var COOKIE_MAX_AGE_SEC = 14 * 24 * 60 * 60;
@@ -135430,8 +136186,8 @@ function registerAuthRoutes(app2) {
 init_env();
 init_ssrfGuard();
 init_tizenConfigGenerator();
-import fs41 from "fs";
-import path36 from "path";
+import fs42 from "fs";
+import path37 from "path";
 var MAX_MANIFEST_FILES = 400;
 var SKIP_EXTS = /* @__PURE__ */ new Set([".apk", ".wgt", ".map", ".ipa", ".aab"]);
 var SKIP_FILES = /* @__PURE__ */ new Set(["sw.js", "config.xml", "registerSW.js"]);
@@ -135439,19 +136195,19 @@ function walkSafeDistFiles(baseDir, currentDir, out) {
   if (out.length >= MAX_MANIFEST_FILES) return;
   let entries = [];
   try {
-    entries = fs41.readdirSync(currentDir, { withFileTypes: true });
+    entries = fs42.readdirSync(currentDir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     if (out.length >= MAX_MANIFEST_FILES) break;
-    const fullPath = path36.join(currentDir, entry.name);
-    const rel = path36.relative(baseDir, fullPath).replace(/\\/g, "/");
+    const fullPath = path37.join(currentDir, entry.name);
+    const rel = path37.relative(baseDir, fullPath).replace(/\\/g, "/");
     if (entry.isDirectory()) {
       if (rel === "assets/aistudio" || rel.startsWith(".")) continue;
       walkSafeDistFiles(baseDir, fullPath, out);
     } else if (entry.isFile()) {
-      const ext = path36.extname(entry.name).toLowerCase();
+      const ext = path37.extname(entry.name).toLowerCase();
       if (SKIP_EXTS.has(ext) || SKIP_FILES.has(entry.name) || entry.name.startsWith("workbox-")) {
         continue;
       }
@@ -135487,10 +136243,10 @@ function registerTizenRoutes(app2, rootDir) {
     });
   });
   app2.get("/api/tv/tizen-wgt-manifest", (_req, res) => {
-    const distDir = path36.resolve(rootDir, "dist");
-    const distIndex = path36.join(distDir, "index.html");
+    const distDir = path37.resolve(rootDir, "dist");
+    const distIndex = path37.join(distDir, "index.html");
     const files = [];
-    if (fs41.existsSync(distIndex)) {
+    if (fs42.existsSync(distIndex)) {
       walkSafeDistFiles(distDir, distDir, files);
       res.setHeader("Cache-Control", "no-cache");
       return res.json({
@@ -135501,7 +136257,7 @@ function registerTizenRoutes(app2, rootDir) {
         defaultPackageId: "RiffanTv01"
       });
     }
-    const publicDir = path36.resolve(rootDir, "public");
+    const publicDir = path37.resolve(rootDir, "public");
     const candidatePublic = [
       "pwa-192x192.png",
       "pwa-512x512.png",
@@ -135540,11 +136296,11 @@ function registerTizenRoutes(app2, rootDir) {
       "draco/gltf/draco_wasm_wrapper.js"
     ];
     for (const rel of candidatePublic) {
-      if (fs41.existsSync(path36.join(publicDir, rel))) {
+      if (fs42.existsSync(path37.join(publicDir, rel))) {
         files.push(rel);
       }
     }
-    walkSafeDistFiles(publicDir, path36.join(publicDir, "assets", "games"), files);
+    walkSafeDistFiles(publicDir, path37.join(publicDir, "assets", "games"), files);
     res.setHeader("Cache-Control", "no-cache");
     return res.json({
       ok: true,
@@ -135597,29 +136353,29 @@ function registerTizenRoutes(app2, rootDir) {
         disableScreenSaver: true
       });
       zip.file("config.xml", xml);
-      const publicDir = path36.resolve(rootDir, "public");
-      const iconPath512 = path36.join(publicDir, "pwa-512x512.png");
-      const iconPath192 = path36.join(publicDir, "pwa-192x192.png");
-      if (fs41.existsSync(iconPath512)) {
-        zip.file("icon.png", fs41.readFileSync(iconPath512));
-      } else if (fs41.existsSync(iconPath192)) {
-        zip.file("icon.png", fs41.readFileSync(iconPath192));
+      const publicDir = path37.resolve(rootDir, "public");
+      const iconPath512 = path37.join(publicDir, "pwa-512x512.png");
+      const iconPath192 = path37.join(publicDir, "pwa-192x192.png");
+      if (fs42.existsSync(iconPath512)) {
+        zip.file("icon.png", fs42.readFileSync(iconPath512));
+      } else if (fs42.existsSync(iconPath192)) {
+        zip.file("icon.png", fs42.readFileSync(iconPath192));
       }
-      const distDir = path36.resolve(rootDir, "dist");
-      const distIndex = path36.join(distDir, "index.html");
-      if (fs41.existsSync(distIndex) && req.query.mode === "bundle") {
+      const distDir = path37.resolve(rootDir, "dist");
+      const distIndex = path37.join(distDir, "index.html");
+      if (fs42.existsSync(distIndex) && req.query.mode === "bundle") {
         const files = [];
         walkSafeDistFiles(distDir, distDir, files);
         for (const rel of files) {
-          const fullPath = path36.join(distDir, rel);
+          const fullPath = path37.join(distDir, rel);
           if (rel === "index.html") {
-            let html = fs41.readFileSync(fullPath, "utf8");
+            let html = fs42.readFileSync(fullPath, "utf8");
             html = html.replace(/(href|src)="\/assets\//g, '$1="./assets/').replace(/(href|src)="\/tv\//g, '$1="./tv/').replace(/(href|src)="\/vendor\//g, '$1="./vendor/').replace(/(href|src)="\/(favicon[^"]*|apple-touch-icon\.png|icon\.svg|pwa-[^"]*|music-[^"]*|logo-[^"]*|manifest\.webmanifest)"/g, '$1="./$2"').replace(/<script[^>]*src=["\x27]\.?\/registerSW\.js["\x27][^>]*><\/script>/gi, "");
             const { buildTizenRuntimeShimScript: buildTizenRuntimeShimScript2 } = await Promise.resolve().then(() => (init_tizenWgtBuilder(), tizenWgtBuilder_exports));
             html = html.replace("<head>", "<head>\n" + buildTizenRuntimeShimScript2(targetOrigin));
             zip.file("index.html", html);
-          } else if (fs41.existsSync(fullPath)) {
-            zip.file(rel, fs41.readFileSync(fullPath));
+          } else if (fs42.existsSync(fullPath)) {
+            zip.file(rel, fs42.readFileSync(fullPath));
           }
         }
       } else {
@@ -135644,8 +136400,8 @@ function registerTizenRoutes(app2, rootDir) {
     }
   });
   app2.get("/api/tv/tizen-workflow.yml", (_req, res) => {
-    const workflowPath = path36.resolve(rootDir, ".github", "workflows", "build-tizen-wgt.yml");
-    if (!fs41.existsSync(workflowPath)) {
+    const workflowPath = path37.resolve(rootDir, ".github", "workflows", "build-tizen-wgt.yml");
+    if (!fs42.existsSync(workflowPath)) {
       return res.status(404).json({ ok: false, error: "Workflow file not found" });
     }
     res.setHeader("Content-Type", "text/yaml; charset=utf-8");
@@ -135657,8 +136413,8 @@ function registerTizenRoutes(app2, rootDir) {
 // server/routes/webosRoutes.ts
 init_env();
 init_ssrfGuard();
-import fs42 from "fs";
-import path37 from "path";
+import fs43 from "fs";
+import path38 from "path";
 
 // src/utils/webosConfigGenerator.ts
 var PUBLISHED_RIFFAN_ORIGIN = "https://riffantv.duckdns.org";
@@ -136249,19 +137005,19 @@ function walkSafeDistFiles2(baseDir, currentDir, out) {
   if (out.length >= MAX_MANIFEST_FILES2) return;
   let entries = [];
   try {
-    entries = fs42.readdirSync(currentDir, { withFileTypes: true });
+    entries = fs43.readdirSync(currentDir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     if (out.length >= MAX_MANIFEST_FILES2) break;
-    const fullPath = path37.join(currentDir, entry.name);
-    const rel = path37.relative(baseDir, fullPath).replace(/\\/g, "/");
+    const fullPath = path38.join(currentDir, entry.name);
+    const rel = path38.relative(baseDir, fullPath).replace(/\\/g, "/");
     if (entry.isDirectory()) {
       if (rel === "assets/aistudio" || rel.startsWith(".")) continue;
       walkSafeDistFiles2(baseDir, fullPath, out);
     } else if (entry.isFile()) {
-      const ext = path37.extname(entry.name).toLowerCase();
+      const ext = path38.extname(entry.name).toLowerCase();
       if (SKIP_EXTS2.has(ext) || SKIP_FILES2.has(entry.name) || entry.name.startsWith("workbox-")) {
         continue;
       }
@@ -136277,10 +137033,10 @@ function parseTargetTier(raw) {
 }
 function registerWebOsRoutes(app2, rootDir) {
   app2.get("/api/tv/webos-manifest", (_req, res) => {
-    const distDir = path37.resolve(rootDir, "dist");
-    const distIndex = path37.join(distDir, "index.html");
+    const distDir = path38.resolve(rootDir, "dist");
+    const distIndex = path38.join(distDir, "index.html");
     const files = [];
-    if (fs42.existsSync(distIndex)) {
+    if (fs43.existsSync(distIndex)) {
       walkSafeDistFiles2(distDir, distDir, files);
       res.setHeader("Cache-Control", "no-cache");
       return res.json({
@@ -136291,7 +137047,7 @@ function registerWebOsRoutes(app2, rootDir) {
         defaultAppId: "com.riffantv.webos"
       });
     }
-    const publicDir = path37.resolve(rootDir, "public");
+    const publicDir = path38.resolve(rootDir, "public");
     const candidatePublic = [
       "pwa-192x192.png",
       "pwa-512x512.png",
@@ -136330,11 +137086,11 @@ function registerWebOsRoutes(app2, rootDir) {
       "draco/gltf/draco_wasm_wrapper.js"
     ];
     for (const rel of candidatePublic) {
-      if (fs42.existsSync(path37.join(publicDir, rel))) {
+      if (fs43.existsSync(path38.join(publicDir, rel))) {
         files.push(rel);
       }
     }
-    walkSafeDistFiles2(publicDir, path37.join(publicDir, "assets", "games"), files);
+    walkSafeDistFiles2(publicDir, path38.join(publicDir, "assets", "games"), files);
     res.setHeader("Cache-Control", "no-cache");
     return res.json({
       ok: true,
@@ -136380,26 +137136,26 @@ function registerWebOsRoutes(app2, rootDir) {
       const files = [];
       const appInfoJson = generateWebOsAppInfoJson({ appId, appName, version, targetTier });
       files.push({ relPath: "appinfo.json", bytes: Buffer.from(appInfoJson, "utf8") });
-      const publicDir = path37.resolve(rootDir, "public");
-      const iconPath192 = path37.join(publicDir, "pwa-192x192.png");
-      const iconPath512 = path37.join(publicDir, "pwa-512x512.png");
-      if (fs42.existsSync(iconPath192)) {
-        files.push({ relPath: "icon.png", bytes: fs42.readFileSync(iconPath192) });
+      const publicDir = path38.resolve(rootDir, "public");
+      const iconPath192 = path38.join(publicDir, "pwa-192x192.png");
+      const iconPath512 = path38.join(publicDir, "pwa-512x512.png");
+      if (fs43.existsSync(iconPath192)) {
+        files.push({ relPath: "icon.png", bytes: fs43.readFileSync(iconPath192) });
       }
-      if (fs42.existsSync(iconPath512)) {
-        files.push({ relPath: "largeIcon.png", bytes: fs42.readFileSync(iconPath512) });
-      } else if (fs42.existsSync(iconPath192)) {
-        files.push({ relPath: "largeIcon.png", bytes: fs42.readFileSync(iconPath192) });
+      if (fs43.existsSync(iconPath512)) {
+        files.push({ relPath: "largeIcon.png", bytes: fs43.readFileSync(iconPath512) });
+      } else if (fs43.existsSync(iconPath192)) {
+        files.push({ relPath: "largeIcon.png", bytes: fs43.readFileSync(iconPath192) });
       }
-      const distDir = path37.resolve(rootDir, "dist");
-      const distIndex = path37.join(distDir, "index.html");
-      if (fs42.existsSync(distIndex) && req.query.mode === "bundle") {
+      const distDir = path38.resolve(rootDir, "dist");
+      const distIndex = path38.join(distDir, "index.html");
+      if (fs43.existsSync(distIndex) && req.query.mode === "bundle") {
         const distFiles = [];
         walkSafeDistFiles2(distDir, distDir, distFiles);
         for (const rel of distFiles) {
-          const fullPath = path37.join(distDir, rel);
+          const fullPath = path38.join(distDir, rel);
           if (rel === "index.html") {
-            const rawHtml = fs42.readFileSync(fullPath, "utf8");
+            const rawHtml = fs43.readFileSync(fullPath, "utf8");
             files.push({
               relPath: "index.html",
               bytes: Buffer.from(
@@ -136407,8 +137163,8 @@ function registerWebOsRoutes(app2, rootDir) {
                 "utf8"
               )
             });
-          } else if (fs42.existsSync(fullPath)) {
-            files.push({ relPath: rel, bytes: fs42.readFileSync(fullPath) });
+          } else if (fs43.existsSync(fullPath)) {
+            files.push({ relPath: rel, bytes: fs43.readFileSync(fullPath) });
           }
         }
       } else {
@@ -136456,8 +137212,8 @@ function registerWebOsRoutes(app2, rootDir) {
     }
   });
   app2.get("/api/tv/webos-workflow.yml", (_req, res) => {
-    const workflowPath = path37.resolve(rootDir, ".github", "workflows", "build-webos-ipk.yml");
-    if (!fs42.existsSync(workflowPath)) {
+    const workflowPath = path38.resolve(rootDir, ".github", "workflows", "build-webos-ipk.yml");
+    if (!fs43.existsSync(workflowPath)) {
       return res.status(404).json({ ok: false, error: "Workflow file not found" });
     }
     res.setHeader("Content-Type", "text/yaml; charset=utf-8");
@@ -136558,8 +137314,8 @@ function registerSnakeSelfieRoutes(app2, getOrigin) {
 
 // server/routes/systemMiscRoutes.ts
 init_env();
-import fs43 from "fs";
-import path38 from "path";
+import fs44 from "fs";
+import path39 from "path";
 function registerSystemMiscRoutes(app2, deps) {
   const { rootDir, getPublicOrigin: getPublicOrigin2 } = deps;
   app2.get("/api/assets/generated/:filename", async (req, res) => {
@@ -136574,9 +137330,9 @@ function registerSystemMiscRoutes(app2, deps) {
     res.sendFile(asset.fullPath);
   });
   app2.get("/vendor/hls.min.js", (_req, res) => {
-    const bundledPath = path38.resolve(rootDir, "public/vendor/hls.min.js");
-    const hlsPath = fs43.existsSync(bundledPath) ? bundledPath : path38.resolve(rootDir, "node_modules/hls.js/dist/hls.min.js");
-    if (fs43.existsSync(hlsPath)) {
+    const bundledPath = path39.resolve(rootDir, "public/vendor/hls.min.js");
+    const hlsPath = fs44.existsSync(bundledPath) ? bundledPath : path39.resolve(rootDir, "node_modules/hls.js/dist/hls.min.js");
+    if (fs44.existsSync(hlsPath)) {
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       applyPublicCacheHeaders(res, 86400, 86400);
       return res.sendFile(hlsPath);
@@ -136622,10 +137378,10 @@ function registerSystemMiscRoutes(app2, deps) {
   app2.get("/manifest.webmanifest", (_req, res) => {
     res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
-    const publicPath = path38.resolve(rootDir, "public", "manifest.webmanifest");
-    const distPath = path38.resolve(rootDir, "dist", "manifest.webmanifest");
-    const target = fs43.existsSync(publicPath) ? publicPath : distPath;
-    if (fs43.existsSync(target)) {
+    const publicPath = path39.resolve(rootDir, "public", "manifest.webmanifest");
+    const distPath = path39.resolve(rootDir, "dist", "manifest.webmanifest");
+    const target = fs44.existsSync(publicPath) ? publicPath : distPath;
+    if (fs44.existsSync(target)) {
       return res.sendFile(target);
     }
     return res.status(404).json({ error: "App manifest not found" });
@@ -136633,17 +137389,17 @@ function registerSystemMiscRoutes(app2, deps) {
   app2.get("/music-manifest.webmanifest", (_req, res) => {
     res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
-    const publicPath = path38.resolve(rootDir, "public", "music-manifest.webmanifest");
-    const distPath = path38.resolve(rootDir, "dist", "music-manifest.webmanifest");
-    const target = fs43.existsSync(publicPath) ? publicPath : distPath;
-    if (fs43.existsSync(target)) {
+    const publicPath = path39.resolve(rootDir, "public", "music-manifest.webmanifest");
+    const distPath = path39.resolve(rootDir, "dist", "music-manifest.webmanifest");
+    const target = fs44.existsSync(publicPath) ? publicPath : distPath;
+    if (fs44.existsSync(target)) {
       return res.sendFile(target);
     }
     return res.status(404).json({ error: "Music manifest not found" });
   });
   app2.get("/api/audit/100-points", (_req, res) => {
-    const auditPath = path38.resolve(rootDir, "auditoria-riffantv-100-puntos.md");
-    if (!fs43.existsSync(auditPath)) {
+    const auditPath = path39.resolve(rootDir, "auditoria-riffantv-100-puntos.md");
+    if (!fs44.existsSync(auditPath)) {
       return res.status(404).json({ error: "Audit report not found" });
     }
     res.setHeader("Content-Type", "text/markdown; charset=utf-8");
@@ -136652,8 +137408,8 @@ function registerSystemMiscRoutes(app2, deps) {
     return res.sendFile(auditPath);
   });
   app2.get("/api/audit/100-improvements", (_req, res) => {
-    const auditPath = path38.resolve(rootDir, "auditoria-100-mejoras-f1-f11.md");
-    if (!fs43.existsSync(auditPath)) {
+    const auditPath = path39.resolve(rootDir, "auditoria-100-mejoras-f1-f11.md");
+    if (!fs44.existsSync(auditPath)) {
       return res.status(404).json({ error: "100 improvements report not found" });
     }
     res.setHeader("Content-Type", "text/markdown; charset=utf-8");
@@ -136670,19 +137426,19 @@ function registerSystemMiscRoutes(app2, deps) {
     return res.json({ ok: true, active: getLatestActiveGyroRoom() });
   });
   app2.get("/sw-push.js", (_req, res) => {
-    const publicPushSw = path38.resolve(rootDir, "public", "sw-push.js");
-    const distPushSw = path38.resolve(rootDir, "dist", "sw-push.js");
-    const target = fs43.existsSync(publicPushSw) ? publicPushSw : distPushSw;
+    const publicPushSw = path39.resolve(rootDir, "public", "sw-push.js");
+    const distPushSw = path39.resolve(rootDir, "dist", "sw-push.js");
+    const target = fs44.existsSync(publicPushSw) ? publicPushSw : distPushSw;
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
-    if (fs43.existsSync(target)) {
+    if (fs44.existsSync(target)) {
       return res.sendFile(target);
     }
     return res.status(404).type("text/plain").send("// sw-push.js not found");
   });
   app2.get(["/sw.js", "/service-worker.js"], (_req, res) => {
-    const distSw = path38.resolve(rootDir, "dist", "sw.js");
-    if (ENV.isProd && fs43.existsSync(distSw)) {
+    const distSw = path39.resolve(rootDir, "dist", "sw.js");
+    if (ENV.isProd && fs44.existsSync(distSw)) {
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
       return res.sendFile(distSw);
@@ -137381,9 +138137,9 @@ var cachedTvHtmlBody = "";
 var cachedTvHtmlPath = "";
 function resolveSmartTvHtmlPath() {
   if (ENV.isProd && cachedTvHtmlPath) return cachedTvHtmlPath;
-  const publicPath = path39.resolve(__dirname3, "public", "tv-receiver.html");
-  const distPath = path39.resolve(__dirname3, "dist", "tv-receiver.html");
-  const target = fs44.existsSync(publicPath) ? publicPath : fs44.existsSync(distPath) ? distPath : null;
+  const publicPath = path40.resolve(__dirname3, "public", "tv-receiver.html");
+  const distPath = path40.resolve(__dirname3, "dist", "tv-receiver.html");
+  const target = fs45.existsSync(publicPath) ? publicPath : fs45.existsSync(distPath) ? distPath : null;
   if (target && ENV.isProd) {
     cachedTvHtmlPath = target;
   }
@@ -137412,7 +138168,7 @@ function sendSmartTvReceiverHtml(res) {
   try {
     const sig = getTvBuildSignature(__dirname3);
     if (!cachedTvHtmlBody || cachedTvHtmlSig !== sig) {
-      const raw = fs44.readFileSync(target, "utf8");
+      const raw = fs45.readFileSync(target, "utf8");
       const buildMetaTag = `<script>window.__RIFFAN_TV_BUILD__=${JSON.stringify(sig)};window.__RIFFAN_TV_AUTO_UPDATE__=true;</script>`;
       cachedTvHtmlBody = raw.replace("<head>", `<head>
     ${buildMetaTag}`).replace(

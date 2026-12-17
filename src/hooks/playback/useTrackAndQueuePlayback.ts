@@ -24,6 +24,7 @@ import {
   normalizeFailureTrackUrl,
   pickNextVodBackupTrackIndex,
 } from '../../utils/playbackFailureState';
+import { markPlaybackTraceFailover } from '../../utils/playbackDiagnosticTracer';
 import {
   extractLiveStreamWithFallbacks,
   inferResolverType,
@@ -420,6 +421,14 @@ export function createTrackAndQueuePlaybackHandlers(
             noteLiveResult(videoState.channelId || videoState.title, tr.sourceUrl, false, failNow);
           }
         };
+        const nextTrack = videoState.tracks[winner];
+        markPlaybackTraceFailover({
+          reason,
+          fromTrackIndex: videoState.activeTrackIndex,
+          toTrackIndex: winner,
+          nextTrackLabel: nextTrack?.label,
+          nextSourceUrl: nextTrack?.resolvedStreamUrl || nextTrack?.sourceUrl,
+        });
         const pendingSwitch = handleSelectTrack(winner, 0, { isAutoFailover: true });
         const attemptSeq = extractionReqSeqRef.current;
         if (await pendingSwitch || attemptSeq !== extractionReqSeqRef.current) return true;

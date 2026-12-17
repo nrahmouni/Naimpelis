@@ -35,6 +35,12 @@ import { saveTvGoodTrackIndex } from '../../utils/tvTrackPreferences';
 import { formatSportsAudioTrackName } from './trackLabelUtils';
 import { reportClientTelemetryEvent } from '../../utils/clientTelemetry';
 import {
+  ensureActivePlaybackTrace,
+  markPlaybackTraceError,
+  markPlaybackTraceEvent,
+  recordPlaybackTraceNetworkEvent,
+} from '../../utils/playbackDiagnosticTracer';
+import {
   computeFastAdaptiveAbrConfig,
   computeTurboRecoveryStartSec,
   createPlaybackQoeTracker,
@@ -843,41 +849,131 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         }
       };
 
-      const inspectRouteHeaderFromEvent = (data: unknown) => {
-        const net = (data as { networkDetails?: { getResponseHeader?: (name: string) => string | null; responseURL?: string } })?.networkDetails;
-        if (!net) return;
-        if (typeof net.responseURL === 'string' && net.responseURL.includes('/api/turbostream/media/')) {
-          didSeeTurboTraffic = true;
-        }
-        if (typeof net.getResponseHeader === 'function') {
-          try {
-            const routeHdr = net.getResponseHeader('X-Riffan-Media-Route');
-            if (routeHdr) {
-              if (routeHdr.toLowerCase().startsWith('turbostream')) didSeeTurboTraffic = true;
-              qoeTracker.markRouteMode(routeHdr);
-              publishPlaybackQoe();
+      const activeTrackForTrace = videoState.tracks?.[videoState.activeTrackIndex];
+      ensureActivePlaybackTrace({
+        channelId: videoState.channelId,
+        title: videoState.title || 'Player',
+        contentType: videoState.isLive ? 'live' : 'vod',
+        trigger: 'hls_attach',
+        trackCount: videoState.tracks?.length || 1,
+        activeTrackIndex: videoState.activeTrackIndex || 0,
+        activeTrackLabel: activeTrackForTrace?.label,
+        sourceUrl: playbackUrl,
+        isTvMode,
+      });
+      markPlaybackTraceEvent('engine_load_start', {
+        engine: 'hls.js',
+        isDvb: isDvbLiveUrl,
+        lowLatency: useLowLatency,
+        manifestTimeoutMs: manifestMs,
+      });
+
+      const inspectRouteHeaderFromEvent = (
+        phase: 'manifest_loaded' | 'level_loaded' | 'frag_loaded',
+        data: unknown
+      ) => {
+        const typed = data as {
+          networkDetails?: {
+            getResponseHeader?: (name: string) => string | null;
+            responseURL?: string;
+            status?: number;
+          };
+          stats?: {
+            loading?: { start?: number; first?: number; end?: number };
+            loaded?: number;
+            total?: number;
+          };
+          frag?: { sn?: number | string; level?: number };
+          level?: number;
+          details?: { targetduration?: number; fragments?: unknown[] };
+        };
+        const net = typed?.networkDetails;
+        let routeHdr: string | null = null;
+        let edgeHdr = false;
+        let cacheHdr: string | null = null;
+        let integrityHdr: string | null = null;
+        let failureHdr: string | null = null;
+        let responseUrl: string | undefined;
+        let httpStatus: number | undefined;
+
+        if (net) {
+          responseUrl = typeof net.responseURL === 'string' ? net.responseURL : undefined;
+          httpStatus = typeof net.status === 'number' ? net.status : undefined;
+          if (responseUrl && responseUrl.includes('/api/turbostream/media/')) {
+            didSeeTurboTraffic = true;
+          }
+          if (typeof net.getResponseHeader === 'function') {
+            try {
+              routeHdr = net.getResponseHeader('X-Riffan-Media-Route');
+              edgeHdr = net.getResponseHeader('X-Riffan-Turbo-Edge') === '1';
+              cacheHdr = net.getResponseHeader('X-Riffan-Turbo-Cache');
+              integrityHdr = net.getResponseHeader('X-Riffan-Turbo-Integrity');
+              failureHdr = net.getResponseHeader('X-Riffan-Failure-Reason');
+              if (routeHdr) {
+                if (routeHdr.toLowerCase().startsWith('turbostream')) didSeeTurboTraffic = true;
+                qoeTracker.markRouteMode(routeHdr);
+                publishPlaybackQoe();
+              }
+            } catch {
+              // ignore CORS header access
             }
-          } catch {
-            // ignore CORS header access
           }
         }
+
+        const loading = typed?.stats?.loading;
+        const ttfbMs =
+          loading && typeof loading.start === 'number' && typeof loading.first === 'number'
+            ? Math.max(0, loading.first - loading.start)
+            : undefined;
+        const loadMs =
+          loading && typeof loading.start === 'number' && typeof loading.end === 'number'
+            ? Math.max(0, loading.end - loading.start)
+            : undefined;
+        const byteLength =
+          typeof typed?.stats?.loaded === 'number'
+            ? typed.stats.loaded
+            : typeof typed?.stats?.total === 'number'
+            ? typed.stats.total
+            : undefined;
+
+        recordPlaybackTraceNetworkEvent(phase, {
+          routeMode: routeHdr,
+          turboEdge: edgeHdr,
+          turboCache: cacheHdr,
+          turboIntegrity: integrityHdr,
+          failureReason: failureHdr,
+          httpStatus,
+          ttfbMs,
+          loadMs,
+          byteLength,
+          fragSn: typed?.frag?.sn,
+          level: typeof typed?.frag?.level === 'number' ? typed.frag.level : typed?.level,
+          responseUrl,
+        });
       };
 
       hls.on(Hls.Events.MANIFEST_LOADED, (_evt, data) => {
         markStartupStage('manifestLoaded');
-        inspectRouteHeaderFromEvent(data);
+        inspectRouteHeaderFromEvent('manifest_loaded', data);
       });
-      hls.on(Hls.Events.MEDIA_ATTACHED, () => markStartupStage('mediaAttached'));
-      hls.on(Hls.Events.LEVEL_LOADED, () => markStartupStage('levelLoaded'));
+      hls.on(Hls.Events.MEDIA_ATTACHED, () => {
+        markStartupStage('mediaAttached');
+        markPlaybackTraceEvent('hls_media_attached');
+      });
+      hls.on(Hls.Events.LEVEL_LOADED, (_evt, data) => {
+        markStartupStage('levelLoaded');
+        inspectRouteHeaderFromEvent('level_loaded', data);
+      });
 
       hls.on(Hls.Events.FRAG_LOADED, (_evt, data) => {
         fragLoadedCount += 1;
         markStartupStage('firstFragmentLoaded');
         clearPreManifestTimer();
-        inspectRouteHeaderFromEvent(data);
+        inspectRouteHeaderFromEvent('frag_loaded', data);
       });
 
       markStartupStage('manifestRequest');
+      markPlaybackTraceEvent('hls_manifest_request');
       hls.loadSource(playbackUrl);
       hls.attachMedia(video);
 
@@ -915,6 +1011,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
         markStartupStage('manifestParsed');
+        markPlaybackTraceEvent('hls_manifest_parsed', {
+          levels: data.levels?.length || 0,
+        });
         manifestParsed = true;
         clearPreManifestTimer();
         playlistTracker.reset();
@@ -1617,6 +1716,17 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         const isRecoverableMedia = data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < maxMediaRecoveries;
         const isRecoverableNet = data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRecoveries < maxNetRecoveries;
 
+        markPlaybackTraceError(
+          `hls:${String(data.type || 'unknown')}`,
+          {
+            details: String(data.details || 'unknown'),
+            fatal: Boolean(data.fatal),
+            httpCode: errResponseCode || 0,
+            recoverableNet: isRecoverableNet,
+            recoverableMedia: isRecoverableMedia,
+          },
+          Boolean(data.fatal && !isRecoverableMedia && !isRecoverableNet)
+        );
         if (data.fatal && !isRecoverableMedia && !isRecoverableNet) {
           reportClientTelemetryEvent({
             component: 'stream',
