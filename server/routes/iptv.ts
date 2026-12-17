@@ -283,7 +283,24 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
 ): T[] {
   const isTvClient = Boolean(options?.isTvClient);
   const belixActive = Boolean(options?.belixActive);
-  return tracks.filter(tr => !isRetiredMovistarLaLigaOctopusSignal(tr, channelId)).sort((a, b) => {
+  const activeTracks = tracks.filter(tr => !isRetiredMovistarLaLigaOctopusSignal(tr, channelId));
+  const resolveHealth = (tr: T) => {
+    const src = String(tr.sourceUrl || '');
+    const monitorHealth = src ? channelHealthMonitor.getTrackHealth(src) : undefined;
+    if (
+      monitorHealth &&
+      (!tr.health || !tr.health.checkedAt || (monitorHealth.checkedAt ?? 0) >= tr.health.checkedAt)
+    ) {
+      return monitorHealth;
+    }
+    return tr.health || monitorHealth;
+  };
+  const hasVerifiedUpTrack = activeTracks.some((tr) => {
+    const h = resolveHealth(tr);
+    const st = h?.status === 'healthy' ? 'up' : h?.status;
+    return st === 'up' && (h?.failCount ?? 0) === 0 && (h?.qoeFailures ?? 0) === 0;
+  });
+  return activeTracks.sort((a, b) => {
     const score = (tr: T) => {
       const src = String(tr.sourceUrl || '');
       const labelAndSrc = `${src} ${tr.label || ''}`;
@@ -308,8 +325,8 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       const metaScore = inferProviderQualityMeta(cleanQ || strippedLbl).score;
       const isBelix = src.startsWith('/api/belix/');
       if (isBelix && !belixActive) return -50_000;
-      const healthInfo = tr.health || channelHealthMonitor.getTrackHealth(src);
-      const healthStatus = healthInfo?.status;
+      const healthInfo = resolveHealth(tr);
+      const healthStatus = healthInfo?.status === 'healthy' ? 'up' : healthInfo?.status;
       if (healthStatus === 'down') return -20_000;
       const provMatch = src.match(/^\/api\/providers\/(?:live|stream)\/([^/]+)\//i);
       const providerId = provMatch ? decodeURIComponent(provMatch[1]).toLowerCase() : '';
@@ -324,19 +341,25 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
           (isProviderCircuitOpen(providerId) || isProviderCircuitOpen(`${providerId}:live`))
       );
       if (providerCircuitTripped) return -25_000;
-      const degradedPenalty = healthStatus === 'degraded' ? -800 : 0;
+      const recentFailCount = Math.max(healthInfo?.failCount ?? 0, healthInfo?.qoeFailures ?? 0);
+      const degradedPenalty =
+        healthStatus === 'degraded' ? -8_500 : recentFailCount > 0 ? -4_000 : 0;
       const upBonus =
-        healthStatus === 'up'
+        healthStatus === 'up' && recentFailCount === 0
           ? Math.max(80, 420 - Math.min(340, Math.floor((healthInfo?.latencyMs || 600) / 10)))
           : 0;
+      const verifiedUpBonus =
+        healthStatus === 'up' && recentFailCount === 0 ? 4_000 + upBonus : 0;
       if (isManualPriorityChannelTrack(channelId, src)) {
         return 250_000 + upBonus + degradedPenalty;
       }
       const isHevcTrack =
         /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) ||
         /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
+      let unverifiedPriorityTie = 0;
       if (
-        (healthStatus !== 'degraded' || isPrimaryMovistarLaLigaVod4kTrack(channelId, tr)) &&
+        ((healthStatus !== 'degraded' && recentFailCount === 0) ||
+          isPrimaryMovistarLaLigaVod4kTrack(channelId, tr)) &&
         !providerCircuitTripped &&
         isExplicitPriorityChannelTrack(channelId, tr, { isTvClient })
       ) {
@@ -390,9 +413,17 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
                                                       : channelId === 'dazn-1' && /\/api\/providers\/live\/24tv\/182835(?:\.m3u8)?$/i.test(src)
                                                         ? 500
                                                         : 0;
-        const verifiedHealthTie =
-          healthStatus === 'up' ? 3_000 : healthStatus === 'degraded' ? -500 : 0;
-        return 100_000 + verifiedHealthTie + channelSpecificTieBreak + upBonus;
+        const allowFullPriorityBoost =
+          !hasVerifiedUpTrack ||
+          (healthStatus === 'up' && recentFailCount === 0) ||
+          channelId.startsWith('mplus-') ||
+          channelId.startsWith('dazn-');
+        if (allowFullPriorityBoost) {
+          const verifiedHealthTie =
+            healthStatus === 'up' ? 3_000 : healthStatus === 'degraded' ? -500 : 0;
+          return 100_000 + verifiedHealthTie + channelSpecificTieBreak + upBonus;
+        }
+        unverifiedPriorityTie = 2_500 + channelSpecificTieBreak;
       }
       const isEs = String(tr.lang || '').toUpperCase() === 'ES' ? 10_000 : 0;
       const isProviderFeed = src.startsWith('/api/providers/');
@@ -401,14 +432,18 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
         src.includes('90.163.85.113:8093') ||
         src.startsWith('/api/dvb-live') ||
         (tr.resolverType === 'tdt_hls' &&
-          /(?:rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net|atresmedia|mediaset|dvb-live)/i.test(
+          /(?:rtvelivestream\.rtve\.es|otteravision\.com|ottera\.tv|lovetv\.es|samsung\.wurl\.tv|plex\.tv|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net|atresmedia|mediaset|dvb-live)/i.test(
             src
           ));
       const isScraper =
         tr.resolverType === 'sports_channel' ||
         /streamxhd|footunder|rojadirectv|tilinhd/i.test(src);
       const trustBonus = !isScraper && (isProviderFeed || isNativeTdt) ? 5_000 : 0;
-      if (isHevcTrack) return isTvClient ? isEs - 2_000 : isEs + trustBonus + 150 + upBonus + degradedPenalty;
+      if (isHevcTrack) {
+        return isTvClient
+          ? isEs - 2_000 + degradedPenalty
+          : isEs + trustBonus + 150 + verifiedUpBonus + degradedPenalty;
+      }
       const isSultVo =
         /\/api\/providers\/live\/sult-vo\//i.test(src) || /sult[\s-]*vo/i.test(tr.label || '');
       const is24Tv =
@@ -427,14 +462,17 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
           ? 180
           : -320
         : 0;
+      const dvrPenalty = /_dvr\.m3u8(?:\?|$)/i.test(src) ? -180 : 0;
       return (
         isEs +
         trustBonus +
         metaScore +
         (isNativeTdt ? 140 : 0) +
         providerStabilityBonus +
-        upBonus +
-        degradedPenalty
+        unverifiedPriorityTie +
+        verifiedUpBonus +
+        degradedPenalty +
+        dvrPenalty
       );
     };
     return score(b) - score(a);
@@ -575,13 +613,35 @@ export function registerIptvAndTdtRoutes(
         isTvClient,
         belixActive,
       });
+      const resolveLiveTrackHealth = (tr: SpanishTdtChannel['channels'][number]) => {
+        const src = String(tr.sourceUrl || '');
+        const monitorHealth = src ? channelHealthMonitor.getTrackHealth(src) : undefined;
+        if (
+          monitorHealth &&
+          (!tr.health || !tr.health.checkedAt || (monitorHealth.checkedAt ?? 0) >= tr.health.checkedAt)
+        ) {
+          return monitorHealth;
+        }
+        return tr.health || monitorHealth;
+      };
+      const isHealthyTrackForHoist = (
+        tr: SpanishTdtChannel['channels'][number],
+        allowDegradedPrimary = false
+      ) => {
+        const h = resolveLiveTrackHealth(tr);
+        const st = h?.status === 'healthy' ? 'up' : h?.status;
+        if (st === 'down') return false;
+        if (st === 'degraded' && !allowDegradedPrimary) return false;
+        if ((h?.qoeFailures ?? 0) > 0 && !allowDegradedPrimary) return false;
+        return true;
+      };
       const manualRule = getChannelTrackPriority(ch.id);
       let appliedManualRule = false;
       if (manualRule) {
         const manualIdx = nextChannels.findIndex(
           (tr) =>
             normalizeTrackUrl(String(tr.sourceUrl || '')) === manualRule.trackUrl &&
-            tr.health?.status !== 'down' &&
+            isHealthyTrackForHoist(tr, false) &&
             !isPromoTrapStream(String(tr.sourceUrl || '')) &&
             (belixActive || !String(tr.sourceUrl || '').startsWith('/api/belix/'))
         );
@@ -617,14 +677,14 @@ export function registerIptvAndTdtRoutes(
             ? (() => {
                 const vod4kIdx = nextChannels.findIndex(
                   (tr) =>
-                    tr.health?.status !== 'down' &&
+                    isHealthyTrackForHoist(tr, isPrimaryMovistarLaLigaVod4kTrack(ch.id, tr)) &&
                     !isPromoTrapStream(String(tr.sourceUrl || '')) &&
                     isPrimaryMovistarLaLigaVod4kTrack(ch.id, tr)
                 );
                 if (vod4kIdx >= 0) return vod4kIdx;
                 return nextChannels.findIndex(
                   (tr) =>
-                    tr.health?.status !== 'down' &&
+                    isHealthyTrackForHoist(tr, false) &&
                     !isPromoTrapStream(String(tr.sourceUrl || '')) &&
                     (belixActive || !String(tr.sourceUrl || '').startsWith('/api/belix/')) &&
                     isExplicitPriorityChannelTrack(ch.id, tr, { isTvClient })
@@ -632,13 +692,19 @@ export function registerIptvAndTdtRoutes(
               })()
             : nextChannels.findIndex(
                 (tr) =>
-                  tr.health?.status !== 'down' &&
+                  isHealthyTrackForHoist(tr, false) &&
                   !isPromoTrapStream(String(tr.sourceUrl || '')) &&
                   (belixActive || !String(tr.sourceUrl || '').startsWith('/api/belix/')) &&
                   isExplicitPriorityChannelTrack(ch.id, tr, { isTvClient })
               );
-        const firstIsVerifiedUp = nextChannels[0]?.health?.status === 'up';
-        const pickedIsVerifiedUp = prefIdx > 0 && nextChannels[prefIdx]?.health?.status === 'up';
+        const firstH = nextChannels[0] ? resolveLiveTrackHealth(nextChannels[0]) : undefined;
+        const firstSt = firstH?.status === 'healthy' ? 'up' : firstH?.status;
+        const firstIsVerifiedUp =
+          firstSt === 'up' && (firstH?.failCount ?? 0) === 0 && (firstH?.qoeFailures ?? 0) === 0;
+        const pickedH = prefIdx > 0 ? resolveLiveTrackHealth(nextChannels[prefIdx]) : undefined;
+        const pickedSt = pickedH?.status === 'healthy' ? 'up' : pickedH?.status;
+        const pickedIsVerifiedUp =
+          pickedSt === 'up' && (pickedH?.failCount ?? 0) === 0 && (pickedH?.qoeFailures ?? 0) === 0;
         if (prefIdx > 0 && (!firstIsVerifiedUp || pickedIsVerifiedUp)) {
           const copy = [...nextChannels];
           const [picked] = copy.splice(prefIdx, 1);

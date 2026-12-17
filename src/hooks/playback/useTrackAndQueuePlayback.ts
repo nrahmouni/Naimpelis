@@ -408,14 +408,28 @@ export function createTrackAndQueuePlaybackHandlers(
       }, isCurrent);
       if (!isCurrent()) return true; // new user selection owns the UI
       if (winner !== undefined) {
+        const markLiveCandidateFailed = (idx: number) => {
+          const tr = videoState.tracks[idx];
+          if (!tr) return;
+          const failNow = Date.now();
+          const u1 = normalizeFailureTrackUrl(tr.sourceUrl);
+          const u2 = normalizeFailureTrackUrl(tr.resolvedStreamUrl);
+          if (u1) failedMap.set(u1, failNow);
+          if (u2) failedMap.set(u2, failNow);
+          if (tr.sourceUrl) {
+            noteLiveResult(videoState.channelId || videoState.title, tr.sourceUrl, false, failNow);
+          }
+        };
         const pendingSwitch = handleSelectTrack(winner, 0, { isAutoFailover: true });
         const attemptSeq = extractionReqSeqRef.current;
         if (await pendingSwitch || attemptSeq !== extractionReqSeqRef.current) return true;
+        markLiveCandidateFailed(winner);
         // A non-HLS source may need extraction. Do not stop on its first failed lookup.
         for (const index of candidates.filter(index => index !== winner).slice(0, 3)) {
           const pending = handleSelectTrack(index, 0, { isAutoFailover: true });
           const nextSeq = extractionReqSeqRef.current;
           if (await pending || nextSeq !== extractionReqSeqRef.current) return true;
+          markLiveCandidateFailed(index);
         }
       }
     } else {

@@ -1,4 +1,5 @@
-import { preferRecentLive } from './liveBackup';
+import { noteLiveResult, preferRecentLive } from './liveBackup';
+import { normalizeFailureTrackUrl } from '../../utils/playbackFailureState';
 import { socketService } from '../../services/socket';
 import { playCinemaSound } from '../../utils/haptics';
 import { isAbortError } from '../../utils/appSessionHelpers';
@@ -690,13 +691,20 @@ export function useLiveAndQueuePlayback(
         resolvedSignalIndex = primaryCandidate.idx;
         resolvedSignal = primaryCandidate.sig;
       }
-      const orderedCandidates =
+      const orderedCandidatesRaw =
         (autoTune || isTvEnv) && failedSignals.size === 0 && signalIndex === 0
           ? candidateSlice
           : [
               ...candidateSlice.filter(({ idx }) => idx === signalIndex),
               ...candidateSlice.filter(({ idx }) => idx !== signalIndex),
             ];
+      const seenCandidateUrls = new Set<string>();
+      const orderedCandidates = orderedCandidatesRaw.filter(({ sig }) => {
+        const norm = normalizeFailureTrackUrl(sig.sourceUrl);
+        if (!norm || seenCandidateUrls.has(norm)) return false;
+        seenCandidateUrls.add(norm);
+        return true;
+      });
 
       const resolvedSigResolver = resolvedSignal.resolverType || 'tdt_hls';
       const canZapOptimistically =
@@ -825,6 +833,9 @@ export function useLiveAndQueuePlayback(
         }
 
         discardedSet = new Set(preflight.discardedTrackUrls || []);
+        for (const discardedUrl of discardedSet) {
+          noteLiveResult(effectiveTdtCh.id, discardedUrl, false);
+        }
         if (preflight.ok) {
           const picked = activeCandidatePool[preflight.selectedTrackIndex] || activeCandidatePool[0];
           if (picked) {
@@ -923,6 +934,9 @@ export function useLiveAndQueuePlayback(
       if (reqSeq !== extractionReqSeqRef.current) return;
 
       if (!resOk || !data?.success || !data?.streamUrl) {
+        if (resolvedSignal?.sourceUrl) {
+          noteLiveResult(effectiveTdtCh.id, resolvedSignal.sourceUrl, false);
+        }
         if (!parallelPreflightRan && allowSameChannelBackup && effectiveTdtCh.channels.length > 1) {
           const nextFailed = getNextFailedSet(failedSignals);
           const nextIdx = effectiveTdtCh.channels.findIndex((_, idx) => !nextFailed.has(idx));

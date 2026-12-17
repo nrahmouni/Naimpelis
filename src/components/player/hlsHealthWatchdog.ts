@@ -1,4 +1,5 @@
 import type { StreamTrack } from '../../types';
+import { normalizeFailureTrackUrl } from '../../utils/playbackFailureState';
 
 export function isAndroidChromeBrowser(uaRaw?: string): boolean {
   const ua =
@@ -114,19 +115,20 @@ export function scoreBackupSatelliteTrack(
   const isHevcOr4k = /\b(?:4k|uhd|2160|hevc|h\.?265|x265|raw)\b/i.test(hay);
   let score = 0;
 
-  // Real-time server health status takes top priority so failover never wastes time on down tracks
+  // Real-time server health status takes top priority so failover never wastes time on down/failed tracks
   const healthStatus = track.health?.status;
-  if (healthStatus === 'up' || healthStatus === 'healthy') {
+  const recentFailures = Math.max(track.health?.failCount ?? 0, track.health?.qoeFailures ?? 0);
+  if (healthStatus === 'down') {
+    score -= 260;
+  } else if (healthStatus === 'degraded' || recentFailures > 0) {
+    score -= 120;
+  } else if (healthStatus === 'up' || healthStatus === 'healthy') {
     score += 110;
     const latency = track.health?.latencyMs;
     if (typeof latency === 'number' && latency > 0) {
       if (latency <= 900) score += 20;
       else if (latency >= 2500) score -= 30;
     }
-  } else if (healthStatus === 'degraded') {
-    score -= 35;
-  } else if (healthStatus === 'down') {
-    score -= 260;
   }
 
   // Prefer switching to a different upstream provider/host when the active provider just failed
@@ -175,6 +177,10 @@ export function pickBestCleanSatelliteTrackIndex(
       if (idx === currentIndex) return false;
       if (!track.sourceUrl) return false;
       if (failedUrls.has(track.sourceUrl)) return false;
+      const normSource = normalizeFailureTrackUrl(track.sourceUrl);
+      const normResolved = normalizeFailureTrackUrl(track.resolvedStreamUrl);
+      if (normSource && failedUrls.has(normSource)) return false;
+      if (normResolved && failedUrls.has(normResolved)) return false;
       if (track.resolverType === 'cloud_browser') return false;
       return true;
     })

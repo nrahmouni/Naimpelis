@@ -4996,13 +4996,16 @@ export async function resolveProviderLiveManifest(
         );
       }
     }
-    // Only mark stream broken in cache on confirmed offline status (404/410), never on transient timeouts
+    // Quarantine and demote failed viewer live streams immediately so subsequent clicks do not burn 5-7s on HTTP 424 streams.
     if (sawConfirmedOfflineStatus) {
       brokenLiveStreamCache.set(streamKey, true);
       if (!isTestEnv) {
         channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, { failed: true });
       }
-    } else if (sawGlobalProvider512 && !isTestEnv) {
+    } else if (!isTestEnv && (sawGlobalProvider512 || (allowDvbTranscode && !isBackgroundProbe))) {
+      if (allowDvbTranscode && !isBackgroundProbe) {
+        brokenLiveStreamCache.set(streamKey, true);
+      }
       channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, { failed: true });
     }
     return null;

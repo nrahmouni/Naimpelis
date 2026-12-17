@@ -1337,6 +1337,18 @@ var MAX_TRACKED_ROUTE_HEALTH = 512;
 var HEALTH_STALE_MS = 10 * 6e4;
 var DEGRADED_MIN_SAMPLES = 6;
 var DEGRADED_FAILURE_RATIO = 0.75;
+var DEGRADED_MIN_LATENCY_SAMPLES = 3;
+var DEGRADED_EWMA_LATENCY_MS = 2800;
+function isRouteDegraded(health) {
+  const total = health.recentSuccesses + health.recentFailures;
+  if (total >= DEGRADED_MIN_SAMPLES && health.recentFailures / total >= DEGRADED_FAILURE_RATIO) {
+    return true;
+  }
+  if (total >= DEGRADED_MIN_LATENCY_SAMPLES && health.ewmaLatencyMs > DEGRADED_EWMA_LATENCY_MS) {
+    return true;
+  }
+  return false;
+}
 var IntelligentStreamingRouter = class {
   routeHealth = /* @__PURE__ */ new Map();
   byDevice = {
@@ -1402,11 +1414,8 @@ var IntelligentStreamingRouter = class {
         return decide("node-legacy", "featureDisabled");
       }
       const health = this.getFreshHealth(input.route.id, now);
-      if (health) {
-        const total = health.recentSuccesses + health.recentFailures;
-        if (total >= DEGRADED_MIN_SAMPLES && health.recentFailures / total >= DEGRADED_FAILURE_RATIO) {
-          return decide("node-legacy", "degradedRoute");
-        }
+      if (health && isRouteDegraded(health)) {
+        return decide("node-legacy", "degradedRoute");
       }
       const mustUseDirect = Boolean(input.preferDirectForRoute) || Boolean(input.hasCustomReferer) || !tuliproxEnabled;
       if (mustUseDirect) {
@@ -1427,11 +1436,8 @@ var IntelligentStreamingRouter = class {
       }
       if (input.dynamicRouteId) {
         const dynHealth = this.getFreshHealth(input.dynamicRouteId, now);
-        if (dynHealth) {
-          const total = dynHealth.recentSuccesses + dynHealth.recentFailures;
-          if (total >= DEGRADED_MIN_SAMPLES && dynHealth.recentFailures / total >= DEGRADED_FAILURE_RATIO) {
-            return decide("node-legacy", "degradedRoute");
-          }
+        if (dynHealth && isRouteDegraded(dynHealth)) {
+          return decide("node-legacy", "degradedRoute");
         }
       }
       return decide(
@@ -3773,7 +3779,7 @@ var turboCache = new TurboCacheEngine({
     Math.min(64 * 1024 * 1024, Number(process.env.TURBOSTREAM_CACHE_MAX_BYTES) || 16 * 1024 * 1024)
   )
 });
-var RECENT_PROBE_TTL_MS = 8e3;
+var RECENT_PROBE_TTL_MS = 6e4;
 var MAX_RECENT_PROBES = 256;
 var recentVerifiedProbes = /* @__PURE__ */ new Map();
 function hasRecentVerifiedProbe(key, now = Date.now()) {
@@ -4045,10 +4051,11 @@ async function probeInitialMediaSegment(route, targetPath, isInitMap, parentSign
   if (parentSignal.aborted) throw new Error("Closed");
   parentSignal.addEventListener("abort", onParentAbort, { once: true });
   let timedOut = false;
+  const probeBudgetMs = isInitMap ? Math.min(SEGMENT_PROBE_TIMEOUT_MS, 2500) : Math.min(SEGMENT_PROBE_TIMEOUT_MS, 1600);
   const timer = setTimeout(() => {
     timedOut = true;
     probeCtrl.abort();
-  }, SEGMENT_PROBE_TIMEOUT_MS);
+  }, probeBudgetMs);
   timer.unref?.();
   let probeRes;
   try {
@@ -4228,7 +4235,7 @@ async function loadQualifiedInitialHls(key, route, path3, signal, allowCache) {
           route,
           primaryVariant.path,
           leaderSignal,
-          5e3,
+          2500,
           allowCache
         );
         if (childResult.initMapPath) {
@@ -4838,7 +4845,7 @@ async function loadValidatedDirectHlsPlaylist(key, ticket, targetUrl, signal, ti
   };
 }
 function scheduleDirectPrewarm(key, ticket, variants, alreadyWarmedUrl, allowCache) {
-  if (!featureFlags.prewarmEnabled || !allowCache || variants.length <= 1) return;
+  if (!featureFlags.prewarmEnabled || !allowCache || variants.length === 0) return;
   const candidates = selectPrewarmVariants(variants).filter((v) => v.url !== alreadyWarmedUrl);
   if (candidates.length === 0) return;
   const underBackpressure = active >= Math.floor(MAX_IN_FLIGHT * 0.7);
@@ -4850,7 +4857,7 @@ function scheduleDirectPrewarm(key, ticket, variants, alreadyWarmedUrl, allowCac
       const timer = setTimeout(() => ctrl.abort(), DIRECT_PREWARM_TIMEOUT_MS);
       timer.unref?.();
       try {
-        await loadValidatedDirectHlsPlaylist(
+        const warmed = await loadValidatedDirectHlsPlaylist(
           key,
           ticket,
           variant.url,
@@ -4858,6 +4865,16 @@ function scheduleDirectPrewarm(key, ticket, variants, alreadyWarmedUrl, allowCac
           DIRECT_PREWARM_TIMEOUT_MS,
           true
         );
+        if (warmed.initMapUrl) {
+          await probeDirectMediaSegment(
+            ticket.id,
+            warmed.initMapUrl,
+            "vod-mp4",
+            true,
+            ticket.referer,
+            ctrl.signal
+          );
+        }
       } finally {
         clearTimeout(timer);
       }
@@ -4914,29 +4931,7 @@ async function loadQualifiedInitialDirectHls(key, ticket, signal, allowCache) {
         const prewarmSelection = selectPrewarmVariants(inspection.variants);
         const primaryVariant = prewarmSelection[0] || inspection.variants[0];
         if (!primaryVariant) throw new Error("Invalid HLS");
-        const childResult = await loadValidatedDirectHlsPlaylist(
-          key,
-          ticket,
-          primaryVariant.url,
-          leaderSignal,
-          5e3,
-          allowCache
-        );
-        if (childResult.initMapUrl && featureFlags.prewarmEnabled && allowCache) {
-          const underBackpressure = active >= Math.floor(MAX_IN_FLIGHT * 0.7);
-          const initUrl = childResult.initMapUrl;
-          prewarmController.schedule(async () => {
-            const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), DIRECT_PREWARM_TIMEOUT_MS);
-            timer.unref?.();
-            try {
-              await probeDirectMediaSegment(ticket.id, initUrl, "vod-mp4", true, ticket.referer, ctrl.signal);
-            } finally {
-              clearTimeout(timer);
-            }
-          }, underBackpressure);
-        }
-        scheduleDirectPrewarm(key, ticket, inspection.variants, primaryVariant.url, allowCache);
+        scheduleDirectPrewarm(key, ticket, inspection.variants, "", allowCache);
         const ttlMs2 = allowCache ? turboCache.computePlaylistTtlMs(body, true, isVod, ticketExpiresAt, now) : 0;
         return {
           resourceType: isVod ? "vod-playlist" : "master",

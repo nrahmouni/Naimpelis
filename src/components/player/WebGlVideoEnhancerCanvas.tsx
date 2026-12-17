@@ -180,6 +180,24 @@ function compileShader(
   return shader;
 }
 
+const SOFTWARE_WEBGL_RENDERER_RE =
+  /swiftshader|llvmpipe|softpipe|subzero|microsoft basic render/i;
+
+function isSoftwareWebGlRenderer(gl: WebGL2RenderingContext): boolean {
+  try {
+    const renderer = String(gl.getParameter(gl.RENDERER) || '');
+    if (SOFTWARE_WEBGL_RENDERER_RE.test(renderer)) return true;
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    if (dbg) {
+      const unmasked = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+      if (SOFTWARE_WEBGL_RENDERER_RE.test(unmasked)) return true;
+    }
+  } catch {
+    // ignore debug extension errors
+  }
+  return false;
+}
+
 export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> = ({
   videoRef,
   params,
@@ -229,7 +247,7 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
       preserveDrawingBuffer: false,
     });
 
-    if (!gl) {
+    if (!gl || isSoftwareWebGlRenderer(gl)) {
       latestPropsRef.current.onEngineFallback('webgl_unsupported');
       return;
     }
@@ -339,10 +357,6 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
 
     syncCanvasBackingSize();
 
-    let activeDrawCount = 0;
-    let verifiedNonBlackTexture = false;
-    const probePixels = new Uint8Array(16 * 4);
-
     const drawFrame = () => {
       if (disposed) return;
       const vid = videoRef.current;
@@ -410,40 +424,16 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
 
       gl.drawArrays(gl.TRIANGLES, 0, 6);
 
-      if (!verifiedNonBlackTexture && !vid.paused && vid.currentTime > 0.15) {
-        activeDrawCount += 1;
-        if (activeDrawCount === 2 || activeDrawCount === 12 || activeDrawCount === 24) {
-          try {
-            const cx = Math.max(0, Math.floor(canvas.width / 2) - 2);
-            const cy = Math.max(0, Math.floor(canvas.height / 2) - 2);
-            gl.readPixels(cx, cy, 4, 4, gl.RGBA, gl.UNSIGNED_BYTE, probePixels);
-            let lumaSum = 0;
-            for (let i = 0; i < probePixels.length; i += 4) {
-              lumaSum += probePixels[i] + probePixels[i + 1] + probePixels[i + 2];
-            }
-            if (lumaSum > 24) {
-              verifiedNonBlackTexture = true;
-            } else if (activeDrawCount >= 24) {
-              disposed = true;
-              setHasRenderedFrame(false);
-              latestPropsRef.current.onEngineFallback('cors_tainted');
-              return;
-            }
-          } catch {
-            disposed = true;
-            setHasRenderedFrame(false);
-            latestPropsRef.current.onEngineFallback('cors_tainted');
-            return;
-          }
+      if (!markedReady) {
+        if (gl.getError() !== gl.NO_ERROR) {
+          disposed = true;
+          setHasRenderedFrame(false);
+          latestPropsRef.current.onEngineFallback('webgl_unsupported');
+          return;
         }
-      }
-
-      if (!markedReady && (verifiedNonBlackTexture || vid.paused || vid.currentTime <= 0.15)) {
-        if (verifiedNonBlackTexture || activeDrawCount === 0) {
-          markedReady = true;
-          setHasRenderedFrame(true);
-          latestPropsRef.current.onEngineReady();
-        }
+        markedReady = true;
+        setHasRenderedFrame(true);
+        latestPropsRef.current.onEngineReady();
       }
     };
 
@@ -468,9 +458,15 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
 
       if (lastFrameAt > 0 && !vid.paused && !vid.ended) {
         const dt = now - lastFrameAt;
-        if (dt > 56 && dt < 320) {
+        if (dt >= 600) {
+          disposed = true;
+          cancelLoop();
+          latestPropsRef.current.onEngineFallback('low_fps');
+          return;
+        }
+        if (dt > 56) {
           slowFramesStreak += 1;
-          if (slowFramesStreak >= 20) {
+          if (slowFramesStreak >= 8) {
             disposed = true;
             cancelLoop();
             latestPropsRef.current.onEngineFallback('low_fps');

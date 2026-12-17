@@ -9,6 +9,7 @@ export interface TrackHealthInfo {
   statusCode?: number;
   failureReason?: string;
   reason?: string;
+  qoeFailures?: number;
 }
 
 export type StreamTrackHealth = TrackHealthInfo;

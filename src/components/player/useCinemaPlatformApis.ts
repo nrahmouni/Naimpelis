@@ -98,12 +98,28 @@ export function useCinemaPlatformApis({
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
 
+    let cancelled = false;
+    let intervalTimer: ReturnType<typeof setInterval> | null = null;
+
     const sampleFrame = () => {
+      if (cancelled) return;
       const video = videoRef.current;
       if (!video || video.paused || video.readyState < 2 || !stageWrapperRef.current) return;
       try {
+        const readStartAt = typeof performance !== 'undefined' ? performance.now() : 0;
         ctx.drawImage(video, 0, 0, 6, 4);
         const data = ctx.getImageData(0, 0, 6, 4).data;
+        if (readStartAt > 0 && performance.now() - readStartAt > 14) {
+          cancelled = true;
+          if (intervalTimer) {
+            clearInterval(intervalTimer);
+            intervalTimer = null;
+          }
+          if (stageWrapperRef.current) {
+            stageWrapperRef.current.style.boxShadow = '';
+          }
+          return;
+        }
         let rL = 0,
           gL = 0,
           bL = 0,
@@ -141,10 +157,21 @@ export function useCinemaPlatformApis({
       }
     };
 
-    sampleFrame();
-    const timer = setInterval(sampleFrame, 750);
+    const initialDelayTimer = setTimeout(() => {
+      if (cancelled) return;
+      sampleFrame();
+      if (!cancelled) {
+        intervalTimer = setInterval(sampleFrame, 750);
+      }
+    }, 1500);
+
     return () => {
-      clearInterval(timer);
+      cancelled = true;
+      clearTimeout(initialDelayTimer);
+      if (intervalTimer) {
+        clearInterval(intervalTimer);
+        intervalTimer = null;
+      }
       if (stageWrapperRef.current) {
         stageWrapperRef.current.style.boxShadow = '';
       }
