@@ -3,7 +3,6 @@ import { ArrowLeft, Camera, Film, Sparkles, Trophy, Tv, Youtube } from 'lucide-r
 import type { AppLanguage } from '../../types';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
-import { motionAudio } from '../games/motion/motionAudio';
 import {
   RiffanExitFullscreenIcon,
   RiffanFullscreenIcon,
@@ -12,11 +11,6 @@ import {
 } from '../ui/RiffanIcons';
 import { RiffanBrandLogo } from '../NaimBrandLogo';
 
-const MotionTvArenaStage = lazyWithRetry(() =>
-  import('../games/motion/MotionTvArenaStage').then((m) => ({
-    default: m.MotionTvArenaStage,
-  }))
-);
 
 interface IdleStandbyStageProps {
   lang: AppLanguage;
@@ -44,26 +38,6 @@ export const IdleStandbyStage: React.FC<IdleStandbyStageProps> = ({
   onOpenCatalogSection,
 }) => {
   const t = UI_COPY[lang];
-  const [showTvMotionArena, setShowTvMotionArena] = useState(false);
-
-  if (isTvMode && showTvMotionArena) {
-    return (
-      <React.Suspense
-        fallback={
-          <div className="fixed inset-0 z-[140] bg-[#05070E] flex items-center justify-center text-base font-bold text-cyan-300">
-            Iniciando Riffan Motion Arena AR...
-          </div>
-        }
-      >
-        <MotionTvArenaStage
-          lang={lang}
-          userName={roomDisplayName || 'Smart TV'}
-          tvMode
-          onClose={() => setShowTvMotionArena(false)}
-        />
-      </React.Suspense>
-    );
-  }
 
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center pt-14 sm:pt-8 pb-5 px-5 text-center bg-[radial-gradient(ellipse_at_50%_20%,rgba(145,70,255,0.16),#07070A_58%,#000000_100%)] overflow-y-auto">
@@ -102,24 +76,6 @@ export const IdleStandbyStage: React.FC<IdleStandbyStageProps> = ({
       </p>
       {isTvMode && (
         <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-          <button
-            type="button"
-            data-tv-focusable="true"
-            onClick={() => {
-              motionAudio.unlock();
-              setShowTvMotionArena(true);
-            }}
-            className="min-h-[48px] px-5 rounded-full bg-cyan-400 hover:bg-cyan-300 text-[#04111A] text-xs sm:text-sm font-extrabold flex items-center gap-2 cursor-pointer transition-colors shadow-[0_8px_24px_rgba(34,211,238,0.28)]"
-          >
-            <Camera className="w-4 h-4" />
-            <span>
-              {pickLang(lang, {
-                es: 'Juegos Cámara AR (Motion Arena)',
-                ca: 'Jocs Càmera AR (Motion Arena)',
-                en: 'AR Camera Games (Motion Arena)',
-              })}
-            </span>
-          </button>
 
           <button
             type="button"

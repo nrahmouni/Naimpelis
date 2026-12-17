@@ -35,9 +35,6 @@ import { useAppStore } from '../store/useAppStore';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { useBackInterceptor } from '../lib/backInterceptor';
 
-const SpotifyYtmImportModal = lazyWithRetry(() =>
-  import('./music/SpotifyYtmImportModal').then((m) => ({ default: m.SpotifyYtmImportModal }))
-);
 
 interface LobbyScreenProps {
   initialProfile: StoredProfile;
@@ -769,11 +766,11 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
                 {
                   index: '04',
                   spec: pickLang(lang, { es: 'Voz y Audio Hi-Fi', ca: 'Veu i Àudio Hi-Fi', en: 'Voice & Hi-Fi' }),
-                  title: pickLang(lang, { es: 'Salas & Música', ca: 'Sales & Música', en: 'Rooms & Music' }),
+                  title: pickLang(lang, { es: 'Salas compartidas', ca: 'Sales compartides', en: 'Watch together' }),
                   desc: pickLang(lang, {
                     es: 'Salas sincronizadas, minijuegos y música sin cortes.',
                     ca: 'Sales sincronitzades, minijocs i música sense talls.',
-                    en: 'Synced watch rooms, tabletop games & nonstop audio.',
+                    en: 'Synced watch rooms for movies, series and live TV.',
                   }),
                 },
               ].map((cell) => (
@@ -824,9 +821,6 @@ export const LobbyScreen: React.FC<LobbyScreenProps> = ({
           isAndroid={isAndroid}
         />
 
-        <React.Suspense fallback={null}>
-          <SpotifyYtmImportModal />
-        </React.Suspense>
       </div>
     </div>
   );

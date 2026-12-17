@@ -1,5 +1,4 @@
 import React from 'react';
-import type { RoomGameInviteType } from '../shared/protocol';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { socketService } from '../services/socket';
@@ -136,7 +135,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     goBackWorld,
     goHome,
     socialActions,
-    roomGameActions,
     playback,
     lifecycle,
     hasConnectedSmartTv,
@@ -176,13 +174,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     { priority: 5 }
   );
 
-  const handleSelectedGameChange = React.useCallback(
-    (game: Parameters<typeof roomState.activeHubGameRef.current extends infer T ? (g: T) => void : never>[0]) => {
-      roomState.activeHubGameRef.current = game;
-      roomState.setIsInActiveGame(game !== null);
-    },
-    [roomState.activeHubGameRef, roomState.setIsInActiveGame]
-  );
 
   const shareRoomId = sessionMode !== 'solo' && roomId ? roomId : undefined;
 
@@ -254,11 +245,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           : { kind: 'world', world: 'futbol', futbolTab: 'matches' };
       }
       title = futbolTab === 'rbtv' ? 'RiffanTV · RBTV+ Deportes' : 'RiffanTV · Deportes';
-    } else if (activeWorld === 'juegos') {
-      target = roomState.activeHubGameRef.current
-        ? { kind: 'game', gameId: roomState.activeHubGameRef.current }
-        : { kind: 'world', world: 'juegos' };
-      title = 'RiffanTV · Juegos';
     } else if (activeWorld === 'mi_lista') {
       target = { kind: 'world', world: 'mi_lista' };
       title = 'RiffanTV · Mi lista';
@@ -285,9 +271,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       title = 'RiffanTV · Deportes Premium';
     } else if (activeWorld === 'trailers') {
       target = { kind: 'world', world: 'trailers' };
-    } else if (activeWorld === 'music') {
-      target = { kind: 'world', world: 'music' };
-      title = 'RiffanTV · Música y radios';
     } else if (activeWorld === 'champions') {
       target = { kind: 'world', world: 'champions' };
       title = 'RiffanTV · Champions League & Multi-Partido';
@@ -358,14 +341,12 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
                 world === 'cine' ||
                 world === 'futbol' ||
                 world === 'tv' ||
-                world === 'juegos' ||
                 world === 'sala' ||
                 world === 'belix' ||
                 world === 'hktw' ||
                 world === 'china' ||
                 world === 'atresplayer' ||
                 world === 'movistardazn' ||
-                world === 'music' ||
                 world === 'champions' ||
                 world === 'server' ||
                 world === 'elecciones29n' ||
@@ -439,12 +420,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
             void playback.handlePlaySportsMatch(matchItem, channelIndex);
           }}
           loadingItemId={playback.loadingItemId}
-          onSelectGame={(gid) => {
-            const mappedGame = (gid === 'billar' ? 'pool' : gid) as RoomGameInviteType;
-            roomState.setForcedOpenGame({ gameType: mappedGame, seq: Date.now() });
-            roomState.setIsInActiveGame(true);
-            enterWorld('juegos', { withPortal: true });
-          }}
           onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         />
       </main>
@@ -1077,7 +1052,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       ? 'cine'
       : activeWorld === 'rbtv'
       ? 'futbol'
-      : activeWorld;
+      : activeWorld === 'tv' || activeWorld === 'youtube' || activeWorld === 'futbol' ? activeWorld : 'cine';
 
   return (
     <WorldShell
@@ -1156,7 +1131,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           if (sec === 'tdt') enterWorld('tv');
           else if (sec === 'sports') enterWorld('futbol');
           else if (sec === 'youtube') enterWorld('youtube');
-          else if (sec === 'games') enterWorld('juegos');
           else if (sec === 'direct') enterWorld('sala');
           else roomState.setCatalogSection(sec);
         }}

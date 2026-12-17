@@ -23,10 +23,9 @@ describe('riffanMotionRegression', () => {
   const source=(p:string)=>readFileSync(new URL('../src/'+p,import.meta.url),'utf8');
   
   describe('Riffan Motion integration guards',()=>{
-   it('uses the actual play state in all three transport controls',()=>{
+   it('uses the actual play state in both streaming transport controls',()=>{
     expect(source('components/player/PlayerStageOverlays.tsx')).toContain('MotionPlayIcon playing={localPlaying}');
     expect(source('components/player/PlayerTransportBar.tsx')).toContain('MotionPlayIcon playing={localPlaying}');
-    expect(source('components/music/FullScreenNowPlayingModal.tsx')).toContain('MotionPlayIcon playing={isPlaying}');
    });
    it('keeps the poster, switch and transport motion stylesheet lightweight and accessible',()=>{
     const css=source('design-system/motion/riffanMotion.css');
@@ -41,14 +40,6 @@ describe('riffanMotionRegression', () => {
     expect(row).toContain('maskMatchScore');
     expect(row).toContain('isLiveScoreStale');
     expect(source('design-system/primitives/MotionScore.tsx')).toContain('previous.current!==next');
-   });
-   it('does not simulate FFT data without an active audio analyser',()=>{
-    const engine=source('components/music/MusicAudioEngine.tsx');
-    expect(engine).toContain("sharedBackendKind === 'webaudio'");
-    expect(engine).toContain('Array.from({ length: barCount }, () => 0)');
-    const modal=source('components/music/FullScreenNowPlayingModal.tsx');
-    expect(modal).toContain('available && i < barsCount');
-    expect(modal).toContain("removeEventListener('visibilitychange',syncVisibility)");
    });
   });
 });

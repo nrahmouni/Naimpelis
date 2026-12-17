@@ -48,16 +48,8 @@ const SamsungTvGuidePage = lazyWithRetry(() =>
 const LgWebOsTvGuidePage = lazyWithRetry(() =>
   import('./webos/LgWebOsTvGuidePage').then((m) => ({ default: m.LgWebOsTvGuidePage }))
 );
-const PhoneGyroController = lazyWithRetry(() =>
-  import('./games/racing/PhoneGyroController').then((m) => ({ default: m.PhoneGyroController }))
-);
 const BrowserCastSenderPage = lazyWithRetry(() =>
   import('./cast/BrowserCastSenderPage').then((m) => ({ default: m.BrowserCastSenderPage }))
-);
-const MotionCameraSenderPage = lazyWithRetry(() =>
-  import('./games/motion/MotionCameraSenderPage').then((m) => ({
-    default: m.MotionCameraSenderPage,
-  }))
 );
 
 interface AppEarlyRouteViewProps {
@@ -257,22 +249,6 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
     setFriendAddedNotice(null);
   }, [clearFriendNoticeTimer, setFriendAddedNotice]);
 
-  if (isMotionCamPage) {
-    return (
-      <React.Suspense fallback={null}>
-        <MotionCameraSenderPage
-          initialCode={motionCamPairCode}
-          onExit={() => {
-            setIsMotionCamPage(false);
-            if (typeof window !== 'undefined') {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
-            }
-          }}
-        />
-      </React.Suspense>
-    );
-  }
-
   if (isCastPage) {
     return (
       <React.Suspense fallback={null}>
@@ -281,27 +257,6 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
           initialCode={castPairCode}
           onExit={() => {
             setIsCastPage(false);
-            if (typeof window !== 'undefined') {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
-            }
-          }}
-        />
-      </React.Suspense>
-    );
-  }
-
-  if (isControllerPage) {
-    return (
-      <React.Suspense fallback={null}>
-        <PhoneGyroController
-          lang={lang}
-          initialRoomId={roomId}
-          initialPairCode={controllerPairCode}
-          userId={currentUser.id}
-          userName={currentUser.name}
-          userColor={currentUser.color}
-          onExit={() => {
-            setIsControllerPage(false);
             if (typeof window !== 'undefined') {
               window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
             }

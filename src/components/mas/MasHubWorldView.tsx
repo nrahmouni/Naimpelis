@@ -20,7 +20,6 @@ import type { PrimaryWorldId, WorldId } from '../../store/useAppStore';
 import { useDriveStore } from '../../store/useDriveStore';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
-import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
 import { ServersPortalHub } from '../providers/ServersPortalHub';
 
 interface MasHubWorldViewProps {
@@ -104,36 +103,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
         </span>
       ),
       accentBorder: 'hover:border-[var(--brand-primary)]/60',
-    },
-    {
-      id: 'music',
-      title: 'Riffan Music',
-      subtitle: pickLang(lang, {
-        es: 'Audio Hi-Fi, letras sincronizadas y radios 24/7',
-        ca: 'Àudio Hi-Fi, lletres sincronitzades i ràdios 24/7',
-        en: 'Hi-Fi audio, synced lyrics & 24/7 radios',
-      }),
-      icon: <RiffanMusicLogo variant="mark" size={44} frameStyle="obsidian" />,
-      accentBorder: 'hover:border-[#3B82F6]/60',
-    },
-    {
-      id: 'juegos',
-      title: pickLang(lang, {
-        es: 'Juegos de Sala',
-        ca: 'Jocs de Sala',
-        en: 'Room Games',
-      }),
-      subtitle: pickLang(lang, {
-        es: 'Billar, Parchís, UNO, Pinturillo y Arcade 3D',
-        ca: 'Billar, Parxís, UNO, Pinturillo i Arcade 3D',
-        en: 'Pool, Parchís, UNO, Pictionary & 3D Arcade',
-      }),
-      icon: (
-        <span className="w-11 h-11 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/30 flex items-center justify-center text-fuchsia-300 shrink-0">
-          <Gamepad2 className="w-5 h-5" />
-        </span>
-      ),
-      accentBorder: 'hover:border-fuchsia-400/60',
     },
     {
       id: 'youtube',
@@ -294,9 +263,9 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
         <div className="flex items-center justify-between gap-2 px-0.5">
           <h2 className="font-display font-bold text-base sm:text-lg text-white tracking-tight">
             {pickLang(lang, {
-              es: 'Salas, Música y Ocio',
-              ca: 'Sales, Música i Oci',
-              en: 'Rooms, Music & Play',
+              es: 'Salas compartidas',
+              ca: 'Sales compartides',
+              en: 'Watch together',
             })}
           </h2>
           <span className="text-xs text-zinc-400">
