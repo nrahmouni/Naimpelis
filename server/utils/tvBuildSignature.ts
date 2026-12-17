@@ -84,7 +84,11 @@ function computeTvBuildSignature(resolvedRoot: string, isProd: boolean): string 
   for (const fp of candidatePaths) {
     try {
       const st = fs.statSync(fp);
-      hash.update(`|${path.basename(fp)}:${st.size}:${Math.round(st.mtimeMs)}`);
+      if (!st.isFile()) continue;
+      // Identical contents must yield the same signature across containers
+      // and restarts, regardless of COPY/extraction timestamps.
+      hash.update(`|${path.relative(resolvedRoot, fp).split(path.sep).join('/')}:\0`);
+      hash.update(fs.readFileSync(fp));
     } catch {
       // ignore stat failure
     }

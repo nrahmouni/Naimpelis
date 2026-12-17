@@ -1,11 +1,11 @@
 import React from 'react';
 import { Download, RefreshCw } from 'lucide-react';
-import type { WorldId } from '../../store/useAppStore';
+import { useAppStore, type WorldId } from '../../store/useAppStore';
 import type { CatalogSection } from '../MediaCatalogHub';
 import { deriveFriendCode, type StoredProfile } from '../../utils/storage';
 import type { NativeApkUpdateAvailable } from '../../utils/versionSync';
 import { triggerApkDownload } from '../../utils/apkDownload';
-import { clearStaleCachesAndReload } from '../../utils/versionSync';
+import { checkRemoteAppVersion, clearStaleCachesAndReload } from '../../utils/versionSync';
 import { pickLang } from '../../utils/i18n';
 import { syncPushSubscriptionIdentity } from '../../utils/webPushClient';
 import { useNotificationStore } from '../../store/useNotificationStore';
@@ -189,6 +189,7 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
     };
   }, [roomId, onSwitchRoom, enterWorld]);
 
+  const [appUpdateInProgress, setAppUpdateInProgress] = React.useState(false);
   const mountNotificationCenter = useOpened(showNotificationCenter);
   const mountCommandSearch = useOpened(showCommandSearch);
   const mountSurpriseModal = useOpened(showSurpriseModal);
@@ -232,17 +233,36 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
         ) : (
           <button
             type="button"
-            onClick={() => {
-              if (swUpdate) {
-                applySwUpdateNow();
-              } else if (deferredAppUpdateVersion) {
-                void clearStaleCachesAndReload();
+            disabled={appUpdateInProgress}
+            onClick={async () => {
+              if (appUpdateInProgress) return;
+              setAppUpdateInProgress(true);
+              try {
+                // Commit the remote build through the same version-check path
+                // as automatic updates, rather than reloading without it.
+                const result = await checkRemoteAppVersion({ manualCheck: true });
+                if (result.status === 'reloading' || result.status === 'up-to-date') {
+                  useAppStore.getState().setDeferredAppUpdateVersion(null);
+                  if (result.status === 'reloading') {
+                    useAppStore.getState().setSwUpdate(null);
+                    return;
+                  }
+                }
+                if (swUpdate) applySwUpdateNow();
+                else if (result.status === 'offline') {
+                  // Keep the pending version visible when it cannot be verified.
+                  return;
+                } else if (result.status === 'deferred') {
+                  await clearStaleCachesAndReload({ force: true });
+                }
+              } finally {
+                setAppUpdateInProgress(false);
               }
             }}
             className="min-h-8 px-3 rounded-xl bg-[var(--brand-primary)] hover:bg-[#772CE8] text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            <span>{pickLang(lang, { es: 'Actualizar', ca: 'Actualitzar', en: 'Update' })}</span>
+            <span>{appUpdateInProgress ? pickLang(lang, { es: 'Actualizando…', ca: 'Actualitzant…', en: 'Updating…' }) : pickLang(lang, { es: 'Actualizar', ca: 'Actualitzar', en: 'Update' })}</span>
           </button>
         )}
       </div>

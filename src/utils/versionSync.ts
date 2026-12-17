@@ -180,10 +180,10 @@ export async function clearStaleCachesAndReload(opts?: {
       }
     }
     sessionStorage.setItem(AUTO_RELOAD_GUARD_KEY, String(Date.now()));
-    opts?.onBeforeReload?.();
   } catch {
-    // ignore storage errors
+    // Storage restrictions must not prevent a manual update.
   }
+  opts?.onBeforeReload?.();
 
   try {
     if ('caches' in window) {

@@ -148,6 +148,18 @@ describe('Riffan TV 1.0 (1.0.0) Semantic Versioning & Safe Update Flow', () => {
     expect(tvGamesSrc).toContain('applyPendingTvAutoUpdate()');
   });
 
+  it('uses the verified update flow for the floating banner and clears stale deferred notices', () => {
+    const read = (file: string) => fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+    const banner = read('src/components/app/AppDiscoveryModalsGroup.tsx');
+    const hook = read('src/hooks/useViewportAndShortcuts.ts');
+    const signature = read('server/utils/tvBuildSignature.ts');
+    expect(banner).toContain('checkRemoteAppVersion({ manualCheck: true })');
+    expect(banner).toContain('setDeferredAppUpdateVersion(null)');
+    expect(hook).toContain("result.status === 'up-to-date' || result.status === 'reloading'");
+    expect(signature).toContain('hash.update(fs.readFileSync(fp))');
+    expect(signature).not.toContain('st.mtimeMs');
+  });
+
   it('does not overwrite localStorage build key when reload cooldown guard blocks an automatic web reload', async () => {
     const storageMap = new Map<string, string>([
       ['naim_cine_web_build_v1', 'old-build-001'],

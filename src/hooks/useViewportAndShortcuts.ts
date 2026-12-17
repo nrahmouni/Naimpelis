@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import type { VideoState } from '../types';
 import { flushPendingCloudWatchProgress } from '../services/userCloudSync';
@@ -22,6 +22,7 @@ export function useViewportAndShortcuts({
   const setShowCommandSearch = useAppStore((s) => s.setShowCommandSearch);
   const deferredAppUpdateVersion = useAppStore((s) => s.deferredAppUpdateVersion);
   const setDeferredAppUpdateVersion = useAppStore((s) => s.setDeferredAppUpdateVersion);
+  const versionCheckInFlight = useRef(false);
 
   const [visualViewportHeight, setVisualViewportHeight] = useState<number | null>(null);
   const [isMobileKeyboardOpen, setIsMobileKeyboardOpen] = useState<boolean>(false);
@@ -121,6 +122,8 @@ export function useViewportAndShortcuts({
 
   useEffect(() => {
     const runVersionCheck = () => {
+      if (versionCheckInFlight.current) return;
+      versionCheckInFlight.current = true;
       void checkRemoteAppVersion({
         onApkUpdate: (apkUpdate) => onApkUpdate(apkUpdate),
         shouldDeferReload: () => {
@@ -128,7 +131,9 @@ export function useViewportAndShortcuts({
           return (vs.mode !== 'idle' && vs.isPlaying) || isCinemaModeRef.current;
         },
         onDeferredUpdate: (remoteVer) => setDeferredAppUpdateVersion(remoteVer),
-      });
+      }).then(result => {
+        if (result.status === 'up-to-date' || result.status === 'reloading') setDeferredAppUpdateVersion(null);
+      }).finally(() => { versionCheckInFlight.current = false; });
     };
     runVersionCheck();
     const onVisible = () => {
@@ -151,7 +156,8 @@ export function useViewportAndShortcuts({
     const flushTimer = window.setInterval(() => {
       const vs = videoStateRef.current;
       const busy = (vs.mode !== 'idle' && vs.isPlaying) || isCinemaModeRef.current;
-      if (busy) return;
+      if (busy || versionCheckInFlight.current) return;
+      versionCheckInFlight.current = true;
       void checkRemoteAppVersion({
         onApkUpdate: (apkUpdate) => onApkUpdate(apkUpdate),
         shouldDeferReload: () => {
@@ -159,7 +165,9 @@ export function useViewportAndShortcuts({
           return (nextVs.mode !== 'idle' && nextVs.isPlaying) || isCinemaModeRef.current;
         },
         onDeferredUpdate: (remoteVer) => setDeferredAppUpdateVersion(remoteVer),
-      });
+      }).then(result => {
+        if (result.status === 'up-to-date' || result.status === 'reloading') setDeferredAppUpdateVersion(null);
+      }).finally(() => { versionCheckInFlight.current = false; });
     }, 4000);
     return () => window.clearInterval(flushTimer);
   }, [deferredAppUpdateVersion, setDeferredAppUpdateVersion, onApkUpdate, videoStateRef, isCinemaModeRef]);
