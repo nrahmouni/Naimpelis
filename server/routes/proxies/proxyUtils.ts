@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import type express from 'express';
 import fs from 'fs';
 import { createRequire } from 'module';
+import { processBudgetGuard } from '../../services/processBudgetGuard.ts';
 
 const require = createRequire(import.meta.url);
 
@@ -200,43 +201,50 @@ export function probeMediaViaFfmpeg(
     timeoutMs?: number;
   }
 ): Promise<FfmpegParsedProbeInfo> {
-  return new Promise((resolve) => {
-    const args: string[] = [
-      '-hide_banner',
-      ...(opts?.preInputArgs || []),
-      ...(opts?.headersArgs || []),
-      '-i',
-      inputPathOrUrl,
-    ];
-    let settled = false;
-    let stderr = '';
-    const proc = spawn(FFMPEG_BIN, args, {
-      stdio: [opts?.stdinBuffer ? 'pipe' : 'ignore', 'ignore', 'pipe'],
-    });
-    const finish = (info: FfmpegParsedProbeInfo) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(info);
-    };
-    const timer = setTimeout(() => {
-      try {
-        proc.kill('SIGKILL');
-      } catch {}
-      finish(parseFfmpegProbeStderr(stderr));
-    }, opts?.timeoutMs || 10_000);
+  return processBudgetGuard
+    .runWithSlot(
+      'ffmpeg',
+      { label: 'probe-media', priority: 'live', timeoutMs: 12_000 },
+      () =>
+        new Promise<FfmpegParsedProbeInfo>((resolve) => {
+          const args: string[] = [
+            '-hide_banner',
+            ...(opts?.preInputArgs || []),
+            ...(opts?.headersArgs || []),
+            '-i',
+            inputPathOrUrl,
+          ];
+          let settled = false;
+          let stderr = '';
+          const proc = spawn(FFMPEG_BIN, args, {
+            stdio: [opts?.stdinBuffer ? 'pipe' : 'ignore', 'ignore', 'pipe'],
+          });
+          const finish = (info: FfmpegParsedProbeInfo) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(info);
+          };
+          const timer = setTimeout(() => {
+            try {
+              proc.kill('SIGKILL');
+            } catch {}
+            finish(parseFfmpegProbeStderr(stderr));
+          }, opts?.timeoutMs || 10_000);
 
-    proc.stderr?.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString('utf8');
-      if (stderr.length > 24_000) stderr = stderr.slice(-24_000);
-    });
-    proc.on('error', () => finish({ probed: false, durationSec: 0, audioStreams: [], subtitleStreams: [] }));
-    proc.on('close', () => finish(parseFfmpegProbeStderr(stderr)));
-    if (opts?.stdinBuffer) {
-      proc.stdin?.on('error', () => {});
-      proc.stdin?.end(opts.stdinBuffer);
-    }
-  });
+          proc.stderr?.on('data', (chunk: Buffer) => {
+            stderr += chunk.toString('utf8');
+            if (stderr.length > 24_000) stderr = stderr.slice(-24_000);
+          });
+          proc.on('error', () => finish({ probed: false, durationSec: 0, audioStreams: [], subtitleStreams: [] }));
+          proc.on('close', () => finish(parseFfmpegProbeStderr(stderr)));
+          if (opts?.stdinBuffer) {
+            proc.stdin?.on('error', () => {});
+            proc.stdin?.end(opts.stdinBuffer);
+          }
+        })
+    )
+    .catch(() => ({ probed: false, durationSec: 0, audioStreams: [], subtitleStreams: [] }));
 }
 
 export function getOrCreateRequestId(req: express.Request): string {

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Film } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
+import { useVisibilityInterval } from '../../utils/visibilityInterval';
 
 interface AmbientScreensaverProps {
   isPaused: boolean;
@@ -23,20 +24,15 @@ export const AmbientScreensaver: React.FC<AmbientScreensaverProps> = ({
   const [currentDateStr, setCurrentDateStr] = useState('');
   const ambientScreensaverEnabled = useAppStore((s) => s.ambientScreensaverEnabled);
 
-  useEffect(() => {
-    const updateTime = () => {
-      const now = new Date();
-      setCurrentTimeStr(
-        now.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
-      );
-      setCurrentDateStr(
-        now.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
-      );
-    };
-    updateTime();
-    const interval = setInterval(updateTime, 1000);
-    return () => clearInterval(interval);
-  }, []);
+  useVisibilityInterval(() => {
+    const now = new Date();
+    setCurrentTimeStr(
+      now.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })
+    );
+    setCurrentDateStr(
+      now.toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })
+    );
+  }, 1000, true);
 
   useEffect(() => {
     if (!ambientScreensaverEnabled || !isPaused) {

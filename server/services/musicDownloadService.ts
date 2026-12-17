@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { FFMPEG_BIN } from '../routes/proxies/proxyUtils.ts';
 import { resolveTrackPlayback } from './riffanMusicService.ts';
 import { logger } from '../utils/logger.ts';
+import { processBudgetGuard } from './processBudgetGuard.ts';
 
 export type DownloadStemType = 'both' | 'vocals' | 'instrumental';
 
@@ -229,6 +230,18 @@ export async function handleMp3DownloadRequest(req: Request, res: Response): Pro
       'pipe:1',
     ];
 
+    const releaseFfmpegSlot = await processBudgetGuard.acquireSlot('ffmpeg', {
+      label: 'music-mp3-export',
+      priority: 'live',
+      timeoutMs: 15_000,
+    });
+    let slotReleased = false;
+    const releaseOnce = () => {
+      if (slotReleased) return;
+      slotReleased = true;
+      releaseFfmpegSlot();
+    };
+
     const proc = spawn(FFMPEG_BIN, ffmpegArgs, {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -242,6 +255,7 @@ export async function handleMp3DownloadRequest(req: Request, res: Response): Pro
         closedByClient = true;
         proc.kill('SIGKILL');
       }
+      releaseOnce();
     });
 
     proc.stderr?.on('data', (chunk: Buffer) => {
@@ -250,6 +264,7 @@ export async function handleMp3DownloadRequest(req: Request, res: Response): Pro
 
     const killTimer = setTimeout(() => {
       if (!proc.killed) proc.kill('SIGKILL');
+      releaseOnce();
     }, 180_000);
 
     proc.stdout?.on('data', (chunk: Buffer) => {
@@ -275,6 +290,7 @@ export async function handleMp3DownloadRequest(req: Request, res: Response): Pro
 
     proc.on('error', (err) => {
       clearTimeout(killTimer);
+      releaseOnce();
       logger.error({ err: err.message, title }, 'riffan_music_mp3_spawn_failed');
       if (!headersSent && !res.headersSent) {
         res.status(500).json({ success: false, error: 'Error al iniciar codificador MP3' });
@@ -285,6 +301,7 @@ export async function handleMp3DownloadRequest(req: Request, res: Response): Pro
 
     proc.on('close', (code) => {
       clearTimeout(killTimer);
+      releaseOnce();
       if (closedByClient) return;
       if (!headersSent && !res.headersSent) {
         logger.warn({ code, stderrTail, title, stem }, 'riffan_music_mp3_failed');

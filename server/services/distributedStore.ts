@@ -88,16 +88,52 @@ const EPHEMERAL_REDIS_ONLY_PREFIXES = [
 interface PendingPgKvUpsert {
   value: unknown;
   ttlSeconds: number;
+  bytes: number;
 }
 
 const MAX_PG_KV_BYTES = 160_000;
+const MAX_PENDING_PG_KV_UPERTS = 300;
+const MAX_PENDING_PG_KV_TOTAL_BYTES = 12 * 1024 * 1024;
 const inFlightPgKvUpserts = new Map<string, Promise<void>>();
 const pendingPgKvUpserts = new Map<string, PendingPgKvUpsert>();
+let pendingPgKvTotalBytes = 0;
+let pendingPgKvDropped = 0;
+let pgUpsertFailures = 0;
+let lastPgUpsertWarnAt = 0;
+
+function enqueuePendingPgKvUpsert(key: string, value: unknown, ttlSeconds: number, bytes: number): void {
+  const existing = pendingPgKvUpserts.get(key);
+  if (existing) {
+    pendingPgKvTotalBytes = Math.max(0, pendingPgKvTotalBytes - existing.bytes);
+    pendingPgKvUpserts.delete(key);
+  }
+  while (
+    pendingPgKvUpserts.size >= MAX_PENDING_PG_KV_UPERTS ||
+    (pendingPgKvUpserts.size > 0 && pendingPgKvTotalBytes + bytes > MAX_PENDING_PG_KV_TOTAL_BYTES)
+  ) {
+    const oldestKey = pendingPgKvUpserts.keys().next().value;
+    if (oldestKey === undefined) break;
+    const evicted = pendingPgKvUpserts.get(oldestKey);
+    if (evicted) pendingPgKvTotalBytes = Math.max(0, pendingPgKvTotalBytes - evicted.bytes);
+    pendingPgKvUpserts.delete(oldestKey);
+    pendingPgKvDropped += 1;
+  }
+  pendingPgKvUpserts.set(key, { value, ttlSeconds, bytes });
+  pendingPgKvTotalBytes += bytes;
+}
+
+function dequeuePendingPgKvUpsert(key: string): PendingPgKvUpsert | undefined {
+  const next = pendingPgKvUpserts.get(key);
+  if (!next) return undefined;
+  pendingPgKvUpserts.delete(key);
+  pendingPgKvTotalBytes = Math.max(0, pendingPgKvTotalBytes - next.bytes);
+  return next;
+}
 
 function schedulePgKvUpsert(key: string, value: unknown, ttlSeconds: number): Promise<void> {
   const existing = inFlightPgKvUpserts.get(key);
   if (existing) {
-    pendingPgKvUpserts.set(key, { value, ttlSeconds });
+    enqueuePendingPgKvUpsert(key, value, ttlSeconds, estimateSerializedBytes(value));
     return existing;
   }
 
@@ -105,24 +141,43 @@ function schedulePgKvUpsert(key: string, value: unknown, ttlSeconds: number): Pr
     let currentValue = value;
     let currentTtl = ttlSeconds;
     for (;;) {
-      await upsertAppKvInPostgres(key, currentValue, currentTtl).catch(() => false);
-      const next = pendingPgKvUpserts.get(key);
+      const ok = await upsertAppKvInPostgres(key, currentValue, currentTtl).catch((err) => {
+        pgUpsertFailures += 1;
+        const now = Date.now();
+        if (now - lastPgUpsertWarnAt >= 15_000) {
+          lastPgUpsertWarnAt = now;
+          logger.warn({ err, key, pgUpsertFailures }, 'distributed_store_pg_kv_upsert_failed');
+        }
+        return false;
+      });
+      if (!ok) {
+        pgUpsertFailures += 1;
+      }
+      const next = dequeuePendingPgKvUpsert(key);
       if (!next) break;
-      pendingPgKvUpserts.delete(key);
       currentValue = next.value;
       currentTtl = next.ttlSeconds;
     }
   })().finally(() => {
     inFlightPgKvUpserts.delete(key);
-    const latePending = pendingPgKvUpserts.get(key);
+    const latePending = dequeuePendingPgKvUpsert(key);
     if (latePending) {
-      pendingPgKvUpserts.delete(key);
       void schedulePgKvUpsert(key, latePending.value, latePending.ttlSeconds);
     }
   });
 
   inFlightPgKvUpserts.set(key, drainLoop);
   return drainLoop;
+}
+
+export function getDistributedStoreStats() {
+  return {
+    inFlightPgUpserts: inFlightPgKvUpserts.size,
+    pendingPgUpserts: pendingPgKvUpserts.size,
+    pendingPgBytes: pendingPgKvTotalBytes,
+    pendingPgDropped: pendingPgKvDropped,
+    pgUpsertFailures,
+  };
 }
 
 function isEphemeralCacheKey(key: string): boolean {

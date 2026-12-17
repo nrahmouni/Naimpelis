@@ -6,6 +6,7 @@ export interface GracefulShutdownDeps {
   httpServer: http.Server;
   wss?: WebSocketServer;
   stopTimers?: Array<() => void>;
+  closeStreams?: Array<() => void>;
   cleanupSessions?: Array<() => void | Promise<void>>;
   timeoutMs?: number;
   exitFn?: (code: number) => void;
@@ -53,15 +54,15 @@ export function createGracefulShutdownHandler(deps: GracefulShutdownDeps) {
     exitFn(code);
   };
 
-  return async function handleShutdown(signal: string): Promise<void> {
+  return async function handleShutdown(signal: string, exitCode = 0): Promise<void> {
     if (shuttingDown) return;
     shuttingDown = true;
 
-    logger.info({ signal }, 'graceful_shutdown_started');
+    logger.info({ signal, exitCode }, 'graceful_shutdown_started');
 
     const forceTimer = setTimeout(() => {
-      logger.warn({ signal, timeoutMs }, 'graceful_shutdown_forced_exit');
-      safeExit(0);
+      logger.warn({ signal, exitCode, timeoutMs }, 'graceful_shutdown_forced_exit');
+      safeExit(exitCode);
     }, timeoutMs);
     forceTimer.unref?.();
 
@@ -74,7 +75,16 @@ export function createGracefulShutdownHandler(deps: GracefulShutdownDeps) {
       }
     }
 
-    // 2. Stop accepting new HTTP connections and close idle keep-alive sockets
+    // 2. Explicitly end active SSE / streaming responses so httpServer.close() drains cleanly
+    for (const closeStream of deps.closeStreams || []) {
+      try {
+        closeStream();
+      } catch (err) {
+        logger.warn({ err }, 'graceful_shutdown_stream_close_error');
+      }
+    }
+
+    // 3. Stop accepting new HTTP connections and close idle keep-alive sockets
     const httpServerWithExtras = deps.httpServer as http.Server & {
       closeIdleConnections?: () => void;
       closeAllConnections?: () => void;
@@ -103,7 +113,7 @@ export function createGracefulShutdownHandler(deps: GracefulShutdownDeps) {
       }
     }
 
-    // 3. Notify and close WebSocket clients (code 1001) + bounded wss.close()
+    // 4. Notify and close WebSocket clients (code 1001) + bounded wss.close()
     if (deps.wss) {
       try {
         for (const client of deps.wss.clients) {
@@ -129,7 +139,7 @@ export function createGracefulShutdownHandler(deps: GracefulShutdownDeps) {
       }
     }
 
-    // 4. Wait for active HTTP requests to drain before force-closing remaining sockets
+    // 5. Wait for active HTTP requests to drain before force-closing remaining sockets
     const httpDrainTimeoutMs = Math.max(100, Math.min(4000, Math.floor(timeoutMs * 0.5)));
     const drained = await withTimeout(httpClosePromise, httpDrainTimeoutMs);
     if (!drained && !httpClosed) {
@@ -143,7 +153,7 @@ export function createGracefulShutdownHandler(deps: GracefulShutdownDeps) {
       }
     }
 
-    // 5. Cleanup DVB sessions and persistence stores (PG/Redis) with individual timeouts
+    // 6. Cleanup DVB sessions and persistence stores (PG/Redis) with individual timeouts
     for (const cleanup of deps.cleanupSessions || []) {
       const completed = await withTimeout(
         Promise.resolve()
@@ -159,7 +169,7 @@ export function createGracefulShutdownHandler(deps: GracefulShutdownDeps) {
     }
 
     clearTimeout(forceTimer);
-    logger.info({ signal }, 'graceful_shutdown_complete');
-    safeExit(0);
+    logger.info({ signal, exitCode }, 'graceful_shutdown_complete');
+    safeExit(exitCode);
   };
 }

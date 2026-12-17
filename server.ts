@@ -12,6 +12,7 @@ import { resolveOfficialChannelLogoUrl } from './src/shared/channelLogos.ts';
 import { emitStructuredLog, logger } from './server/utils/logger.ts';
 import { observability } from './server/services/observabilityService.ts';
 import {
+  createApiRequestDeadlineMiddleware,
   createSlidingWindowRateLimiter,
   expressErrorHandler,
   securityHeadersMiddleware,
@@ -115,6 +116,7 @@ import { type WarmupSchedulerHandle } from './server/bootstrap/runtimeWarmup.ts'
 import {
   bindHttpServerWithRetry,
   installServerProcessLifecycle,
+  isServerShuttingDown,
 } from './server/bootstrap/serverLifecycle.ts';
 
 // Prefer IPv4 to avoid transient container IPv6 socket resets with upstream CDNs
@@ -145,7 +147,7 @@ function getPublicOrigin(req: express.Request): string {
 // ============================================================================
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', true);
+app.set('trust proxy', ENV.trustProxySetting);
 app.set('etag', 'strong');
 const httpServer = createServer(app);
 httpServer.keepAliveTimeout = 65_000;
@@ -350,6 +352,7 @@ app.use((req, res, next) => {
   });
   next();
 });
+app.use('/api', createApiRequestDeadlineMiddleware());
 app.use('/api', serviceMeshGatewayMiddleware);
 
 registerSystemMiscRoutes(app, { rootDir: ROOT_DIR, getPublicOrigin });
@@ -406,6 +409,7 @@ registerOperationalRoutes(app, {
     activeDvbSessions: getActiveDvbSessionCount(),
   }),
   getPublicOrigin,
+  isShuttingDown: isServerShuttingDown,
   refreshChannelHealth: async (force = true) => {
     const t0 = Date.now();
     const channels = [
@@ -536,7 +540,8 @@ app.use('/tv', (req, res, next) => {
     if (hasNonEmptyVersionParam(req)) {
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     } else {
-      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      res.setHeader('Pragma', 'no-cache');
     }
     next();
     return;
@@ -555,7 +560,7 @@ app.use('/vendor', (req, res, next) => {
   next();
 });
 
-app.use(['/tvlg', '/lgtv', '/receptor-tv'], (_req, res, next) => {
+app.use(['/tvlg', '/lgtv', '/receptor-tv', '/tv-receiver', '/tv-receiver.html'], (_req, res, next) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
@@ -563,9 +568,12 @@ app.use(['/tvlg', '/lgtv', '/receptor-tv'], (_req, res, next) => {
   next();
 });
 
-app.get(['/tv', '/tv/', '/receptor-tv', '/tvlg', '/tvlg/', '/lgtv', '/lgtv/'], (_req, res) => {
-  sendSmartTvReceiverHtml(res);
-});
+app.get(
+  ['/tv', '/tv/', '/tv-receiver', '/tv-receiver.html', '/receptor-tv', '/tvlg', '/tvlg/', '/lgtv', '/lgtv/'],
+  (_req, res) => {
+    sendSmartTvReceiverHtml(res);
+  }
+);
 
 app.get('/', (req, res, next) => {
   if (req.query.web === '1' || req.query.tizen === '1' || req.query.webos === '1' || req.query.room) {

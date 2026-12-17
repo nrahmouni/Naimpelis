@@ -20,6 +20,7 @@ export function useViewportAndShortcuts({
 }: UseViewportAndShortcutsParams) {
   const syncDomAttributes = useThemeStore((s) => s.syncDomAttributes);
   const setShowCommandSearch = useAppStore((s) => s.setShowCommandSearch);
+  const deferredAppUpdateVersion = useAppStore((s) => s.deferredAppUpdateVersion);
   const setDeferredAppUpdateVersion = useAppStore((s) => s.setDeferredAppUpdateVersion);
 
   const [visualViewportHeight, setVisualViewportHeight] = useState<number | null>(null);
@@ -134,12 +135,34 @@ export function useViewportAndShortcuts({
       if (document.visibilityState === 'visible') runVersionCheck();
     };
     document.addEventListener('visibilitychange', onVisible);
-    const interval = window.setInterval(runVersionCheck, 10 * 60 * 1000);
+    window.addEventListener('focus', runVersionCheck);
+    window.addEventListener('online', runVersionCheck);
+    const interval = window.setInterval(runVersionCheck, 60 * 1000);
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', runVersionCheck);
+      window.removeEventListener('online', runVersionCheck);
       window.clearInterval(interval);
     };
   }, [setDeferredAppUpdateVersion, onApkUpdate, videoStateRef, isCinemaModeRef]);
+
+  useEffect(() => {
+    if (!deferredAppUpdateVersion) return;
+    const flushTimer = window.setInterval(() => {
+      const vs = videoStateRef.current;
+      const busy = (vs.mode !== 'idle' && vs.isPlaying) || isCinemaModeRef.current;
+      if (busy) return;
+      void checkRemoteAppVersion({
+        onApkUpdate: (apkUpdate) => onApkUpdate(apkUpdate),
+        shouldDeferReload: () => {
+          const nextVs = videoStateRef.current;
+          return (nextVs.mode !== 'idle' && nextVs.isPlaying) || isCinemaModeRef.current;
+        },
+        onDeferredUpdate: (remoteVer) => setDeferredAppUpdateVersion(remoteVer),
+      });
+    }, 4000);
+    return () => window.clearInterval(flushTimer);
+  }, [deferredAppUpdateVersion, setDeferredAppUpdateVersion, onApkUpdate, videoStateRef, isCinemaModeRef]);
 
   return {
     visualViewportHeight,

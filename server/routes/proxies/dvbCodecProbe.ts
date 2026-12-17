@@ -17,6 +17,7 @@ import {
   getSpainFfmpegHttpProxyArgs,
   getSpainProxyDispatcherForTarget,
 } from '../../services/spainVpnGatewayService.ts';
+import { processBudgetGuard } from '../../services/processBudgetGuard.ts';
 
 export interface ProbedStreamCodecInfo {
   videoCodec: string;
@@ -230,70 +231,77 @@ export async function probeDvbStreamFromBuffer(
     return info;
   }
 
-  return await new Promise<ProbedStreamCodecInfo | null>((resolve) => {
-    let settled = false;
-    const stdoutChunks: Buffer[] = [];
-    let stdoutBytes = 0;
-    const proc = spawn(
-      FFPROBE_BIN,
-      [
-        '-v',
-        'error',
-        '-f',
-        'mpegts',
-        '-analyzeduration',
-        '1200000',
-        '-probesize',
-        String(preamble.length),
-        '-show_streams',
-        '-of',
-        'json',
-        'pipe:0',
-      ],
-      { stdio: ['pipe', 'pipe', 'ignore'] }
-    );
-    try {
-      if (proc.pid) os.setPriority(proc.pid, 15);
-    } catch {
-      // ignore
-    }
+  return await processBudgetGuard
+    .runWithSlot(
+      'ffprobe',
+      { label: 'dvb-probe-buffer', priority: 'live', timeoutMs: 2500 },
+      () =>
+        new Promise<ProbedStreamCodecInfo | null>((resolve) => {
+          let settled = false;
+          const stdoutChunks: Buffer[] = [];
+          let stdoutBytes = 0;
+          const proc = spawn(
+            FFPROBE_BIN,
+            [
+              '-v',
+              'error',
+              '-f',
+              'mpegts',
+              '-analyzeduration',
+              '1200000',
+              '-probesize',
+              String(preamble.length),
+              '-show_streams',
+              '-of',
+              'json',
+              'pipe:0',
+            ],
+            { stdio: ['pipe', 'pipe', 'ignore'] }
+          );
+          try {
+            if (proc.pid) os.setPriority(proc.pid, 15);
+          } catch {
+            // ignore
+          }
 
-    const finish = (val: ProbedStreamCodecInfo | null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(val);
-    };
+          const finish = (val: ProbedStreamCodecInfo | null) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(val);
+          };
 
-    const timer = setTimeout(() => {
-      try {
-        proc.kill('SIGKILL');
-      } catch {
-        // ignore
-      }
-      finish(null);
-    }, 1600);
-    timer.unref?.();
+          const timer = setTimeout(() => {
+            try {
+              proc.kill('SIGKILL');
+            } catch {
+              // ignore
+            }
+            finish(null);
+          }, 1600);
+          timer.unref?.();
 
-    proc.stdout?.on('data', (chunk: Buffer) => {
-      if (stdoutBytes >= MAX_FFPROBE_STDOUT_BYTES) return;
-      stdoutBytes += chunk.length;
-      stdoutChunks.push(chunk);
-    });
-    proc.on('error', () => finish(null));
-    proc.on('close', () => {
-      const info = parseFfprobeStreamJson(Buffer.concat(stdoutChunks).toString('utf8'));
-      const incompleteAudioProbe = Boolean(
-        info?.hasAudio && ((info.audioSampleRate ?? 0) <= 0 || (info.audioChannels ?? 0) <= 0)
-      );
-      if (info && cacheKeyUrl && !incompleteAudioProbe) {
-        probedStreamCache.set(cacheKeyUrl, info);
-      }
-      finish(info);
-    });
-    proc.stdin?.on('error', () => {});
-    proc.stdin?.end(preamble);
-  });
+          proc.stdout?.on('data', (chunk: Buffer) => {
+            if (stdoutBytes >= MAX_FFPROBE_STDOUT_BYTES) return;
+            stdoutBytes += chunk.length;
+            stdoutChunks.push(chunk);
+          });
+          proc.on('error', () => finish(null));
+          proc.on('close', () => {
+            const info = parseFfprobeStreamJson(Buffer.concat(stdoutChunks).toString('utf8'));
+            const incompleteAudioProbe = Boolean(
+              info?.hasAudio && ((info.audioSampleRate ?? 0) <= 0 || (info.audioChannels ?? 0) <= 0)
+            );
+            if (info && cacheKeyUrl && !incompleteAudioProbe) {
+              probedStreamCache.set(cacheKeyUrl, info);
+            }
+            finish(info);
+          });
+          proc.stdin?.on('error', () => {});
+          proc.stdin?.end(preamble);
+        })
+    )
+    .catch(() => null);
 }
 
 export async function probeDvbStreamCodec(
@@ -344,50 +352,55 @@ export async function probeDvbStreamCodec(
     cleanUpstream,
   ];
 
-  return await new Promise<ProbedStreamCodecInfo | null>((resolve) => {
-    let settled = false;
-    const stdoutChunks: Buffer[] = [];
-    let stdoutBytes = 0;
-    let stderrStr = '';
-    const proc = spawn(FFPROBE_BIN, probeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
-    try {
-      if (proc.pid) os.setPriority(proc.pid, 15);
-    } catch {
-      // ignore
-    }
+  return await processBudgetGuard
+    .runWithSlot(
+      'ffprobe',
+      { label: 'dvb-probe-url', priority: 'live', timeoutMs: 3000 },
+      () =>
+        new Promise<ProbedStreamCodecInfo | null>((resolve) => {
+          let settled = false;
+          const stdoutChunks: Buffer[] = [];
+          let stdoutBytes = 0;
+          let stderrStr = '';
+          const proc = spawn(FFPROBE_BIN, probeArgs, { stdio: ['ignore', 'pipe', 'pipe'] });
+          try {
+            if (proc.pid) os.setPriority(proc.pid, 15);
+          } catch {
+            // ignore
+          }
 
-    const finish = (val: ProbedStreamCodecInfo | null) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(val);
-    };
+          const finish = (val: ProbedStreamCodecInfo | null) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(val);
+          };
 
-    const timer = setTimeout(() => {
-      try {
-        proc.kill('SIGKILL');
-      } catch {
-        // ignore
-      }
-      finish(null);
-    }, 1900);
-    timer.unref?.();
+          const timer = setTimeout(() => {
+            try {
+              proc.kill('SIGKILL');
+            } catch {
+              // ignore
+            }
+            finish(null);
+          }, 1900);
+          timer.unref?.();
 
-    proc.stdout?.on('data', (chunk: Buffer) => {
-      if (stdoutBytes >= MAX_FFPROBE_STDOUT_BYTES) return;
-      stdoutBytes += chunk.length;
-      stdoutChunks.push(chunk);
-    });
-    proc.stderr?.on('data', (chunk: Buffer) => {
-      stderrStr = (stderrStr + chunk.toString('utf8')).slice(-300);
-    });
-    proc.on('error', () => finish(null));
-    proc.on('close', (code) => {
-      if (code !== 0 && stdoutChunks.length === 0) {
-        if (/404 not found|connection refused|502 bad gateway|timed out/i.test(stderrStr)) {
-          onUpstreamError?.(stderrStr.slice(0, 120));
-        }
-        finish(null);
+          proc.stdout?.on('data', (chunk: Buffer) => {
+            if (stdoutBytes >= MAX_FFPROBE_STDOUT_BYTES) return;
+            stdoutBytes += chunk.length;
+            stdoutChunks.push(chunk);
+          });
+          proc.stderr?.on('data', (chunk: Buffer) => {
+            stderrStr = (stderrStr + chunk.toString('utf8')).slice(-300);
+          });
+          proc.on('error', () => finish(null));
+          proc.on('close', (code) => {
+            if (code !== 0 && stdoutChunks.length === 0) {
+              if (/404 not found|connection refused|502 bad gateway|timed out/i.test(stderrStr)) {
+                onUpstreamError?.(stderrStr.slice(0, 120));
+              }
+              finish(null);
         return;
       }
       const info = parseFfprobeStreamJson(Buffer.concat(stdoutChunks).toString('utf8'));
@@ -396,7 +409,8 @@ export async function probeDvbStreamCodec(
       }
       finish(info);
     });
-  });
+  })
+  ).catch(() => null);
 }
 
 export function buildDvbLiveFfmpegArgs(options: {

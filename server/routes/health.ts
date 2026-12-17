@@ -136,8 +136,7 @@ const VALID_CLIENT_VERTICALS = new Set<AppFeatureVertical>([
 ]);
 
 function getClientIp(req: express.Request): string {
-  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return fwd || req.ip || 'unknown';
+  return req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
 function hasValidInternalMetricsToken(req: express.Request): boolean {
@@ -158,6 +157,7 @@ export interface HealthRouteDeps {
   };
   getPublicOrigin: (req: express.Request) => string;
   refreshChannelHealth?: (force?: boolean) => Promise<void>;
+  isShuttingDown?: () => boolean;
 }
 
 export function getQoeRingBufferSnapshot(): QoeSample[] {
@@ -288,8 +288,32 @@ export function registerOperationalRoutes(
   });
 
   app.get(['/ready', '/api/ready'], (_req, res) => {
-    res.json({
-      ready: true,
+    res.setHeader('Cache-Control', 'no-store');
+    const shuttingDown = Boolean(deps.isShuttingDown?.());
+    const storage = getTelemetryStorageStatus();
+    const snap = runtimeMetrics.getSnapshot();
+    const eventLoopMaxMs = Number(process.env.READY_MAX_EVENT_LOOP_P95_MS || 500);
+    const eventLoopHealthy = snap.eventLoop.p95Ms <= eventLoopMaxMs;
+    const postgresHealthy = !storage.postgresConfigured || storage.postgresReady;
+    const redisHealthy = !storage.redisConfigured || storage.redisReady;
+
+    const reasons: string[] = [];
+    if (shuttingDown) reasons.push('shutting_down');
+    if (!postgresHealthy) reasons.push('postgres_not_ready');
+    if (!redisHealthy) reasons.push('redis_not_ready');
+    if (!eventLoopHealthy) reasons.push('event_loop_overloaded');
+
+    const ready = reasons.length === 0;
+    return res.status(ready ? 200 : 503).json({
+      ready,
+      reasons,
+      checks: {
+        shuttingDown,
+        postgres: storage.postgresConfigured ? (storage.postgresReady ? 'ready' : 'degraded') : 'unconfigured',
+        redis: storage.redisConfigured ? (storage.redisReady ? 'ready' : 'degraded') : 'unconfigured',
+        eventLoopP95Ms: snap.eventLoop.p95Ms,
+        eventLoopHealthy,
+      },
       ts: Date.now(),
     });
   });

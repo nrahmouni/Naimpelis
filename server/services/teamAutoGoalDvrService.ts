@@ -10,6 +10,7 @@ import { FFMPEG_BIN } from '../routes/proxies/proxyUtils.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import { logger } from '../utils/logger.ts';
+import { processBudgetGuard } from './processBudgetGuard.ts';
 import { loadDistributedKey, saveDistributedKey } from './distributedStore.ts';
 import {
   doFootballTeamNamesMatch,
@@ -431,28 +432,33 @@ function detectRoarOffsetFromAudioFile(
   totalDurationSec: number,
   earliestPlausibleTimeSec = 0
 ): Promise<RoarWindowAnalysis> {
-  return new Promise((resolve) => {
-    const fallbackOffset = Math.max(0, Number((totalDurationSec - CLIP_DURATION_SEC).toFixed(2)));
-    const fallback: RoarWindowAnalysis = {
-      offsetSec: fallbackOffset,
-      peakTimeSec: null,
-      confident: false,
-      tailAfterPeakSec: 0,
-    };
-    const args: string[] = ['-v', 'error', '-threads', '1'];
-    if (inputFormat === 'ts') args.push('-f', 'mpegts');
-    args.push(
-      '-i',
-      mediaPath,
-      '-vn',
-      '-af',
-      'astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-',
-      '-f',
-      'null',
-      '-'
-    );
+  const fallbackOffset = Math.max(0, Number((totalDurationSec - CLIP_DURATION_SEC).toFixed(2)));
+  const fallback: RoarWindowAnalysis = {
+    offsetSec: fallbackOffset,
+    peakTimeSec: null,
+    confident: false,
+    tailAfterPeakSec: 0,
+  };
+  return processBudgetGuard
+    .runWithSlot(
+      'ffmpeg',
+      { label: 'auto-goal-roar', priority: 'background', timeoutMs: 12_000 },
+      () =>
+        new Promise<RoarWindowAnalysis>((resolve) => {
+          const args: string[] = ['-v', 'error', '-threads', '1'];
+          if (inputFormat === 'ts') args.push('-f', 'mpegts');
+          args.push(
+            '-i',
+            mediaPath,
+            '-vn',
+            '-af',
+            'astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-',
+            '-f',
+            'null',
+            '-'
+          );
 
-    const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+          const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'pipe', 'ignore'] });
     try {
       if (child.pid) os.setPriority(child.pid, 15);
     } catch {
@@ -500,7 +506,8 @@ function detectRoarOffsetFromAudioFile(
         analyzeAudioPeakWindow(samples, totalDurationSec, CLIP_DURATION_SEC, earliestPlausibleTimeSec)
       );
     });
-  });
+  })
+  ).catch(() => fallback);
 }
 
 let storedRecords: ServerAutoGoalRecord[] = [];

@@ -24,7 +24,8 @@ var activeLiveSearch = '';
 var activeLiveVisibleLimit = 36;
 var lastHubFocusedEl = null;
 
-var currentTvBuildSig = typeof window.__RIFFAN_TV_BUILD__ === 'string' ? window.__RIFFAN_TV_BUILD__ : '';
+var hasInjectedTvBuildSig = typeof window.__RIFFAN_TV_BUILD__ === 'string' && Boolean(window.__RIFFAN_TV_BUILD__);
+var currentTvBuildSig = hasInjectedTvBuildSig ? String(window.__RIFFAN_TV_BUILD__) : '';
 var pendingTvAutoUpdateBuild = '';
 
 // Zero-Reinstall WGT/IPK Domain Migration: if an already-installed Tizen .wgt or webOS .ipk
@@ -39,9 +40,9 @@ var pendingTvAutoUpdateBuild = '';
       webosReceiverPath: '/tvlg'
     });
     if (window.localStorage) {
-      window.localStorage.setItem('riffan_tv_bootstrap_tizen_v1', bootPayload);
-      window.localStorage.setItem('riffan_tv_bootstrap_tizen_v2', bootPayload);
-      window.localStorage.setItem('riffan_tv_bootstrap_webos_v1', bootPayload);
+      safeStorageSet('riffan_tv_bootstrap_tizen_v1', bootPayload);
+      safeStorageSet('riffan_tv_bootstrap_tizen_v2', bootPayload);
+      safeStorageSet('riffan_tv_bootstrap_webos_v1', bootPayload);
     }
     var loc = window.location;
     if (loc && (loc.protocol === 'http:' || loc.protocol === 'https:')) {
@@ -87,13 +88,74 @@ function safeStorageGet(key) {
   }
 }
 
-function safeStorageSet(key, value) {
+function pruneDisposableTvStorage(preserveKey) {
   try {
-    if (!window.localStorage) return false;
-    window.localStorage.setItem(key, String(value));
+    if (!window.localStorage) return;
+    var disposableKeys = [
+      'naim_tv_tdt_snap_v2',
+      'riffan_tv_recent_games_v1',
+      TV_BAD_TRACKS_KEY
+    ];
+    var i;
+    for (i = 0; i < disposableKeys.length; i++) {
+      if (disposableKeys[i] && disposableKeys[i] !== preserveKey) {
+        try { window.localStorage.removeItem(disposableKeys[i]); } catch (eDel) {}
+      }
+    }
+    var toDelete = [];
+    for (i = 0; i < window.localStorage.length; i++) {
+      var k = window.localStorage.key(i);
+      if (!k || k === preserveKey) continue;
+      if (
+        k.indexOf('naim_epg_') === 0 ||
+        k.indexOf('riffan_epg_') === 0 ||
+        k.indexOf('riffan_tv_cache_') === 0 ||
+        k.indexOf('naim_tv_snap_') === 0
+      ) {
+        toDelete.push(k);
+      }
+    }
+    for (i = 0; i < toDelete.length; i++) {
+      try { window.localStorage.removeItem(toDelete[i]); } catch (eDel2) {}
+    }
+    if (preserveKey !== TV_GOOD_TRACK_KEY) {
+      var rawGood = window.localStorage.getItem(TV_GOOD_TRACK_KEY);
+      if (rawGood && rawGood.length > 2048) {
+        try {
+          var parsedGood = JSON.parse(rawGood);
+          if (parsedGood && typeof parsedGood === 'object') {
+            var goodKeys = Object.keys(parsedGood);
+            if (goodKeys.length > 25) {
+              var trimmed = {};
+              var keepStart = goodKeys.length - 25;
+              for (var gi = keepStart; gi < goodKeys.length; gi++) {
+                trimmed[goodKeys[gi]] = parsedGood[goodKeys[gi]];
+              }
+              window.localStorage.setItem(TV_GOOD_TRACK_KEY, JSON.stringify(trimmed));
+            }
+          }
+        } catch (eGood) {
+          try { window.localStorage.removeItem(TV_GOOD_TRACK_KEY); } catch (eDelGood) {}
+        }
+      }
+    }
+  } catch (ePrune) {}
+}
+
+function safeStorageSet(key, value) {
+  if (!window.localStorage) return false;
+  var serialized = String(value);
+  try {
+    window.localStorage.setItem(key, serialized);
     return true;
   } catch (e) {
-    return false;
+    pruneDisposableTvStorage(key);
+    try {
+      window.localStorage.setItem(key, serialized);
+      return true;
+    } catch (eRetry) {
+      return false;
+    }
   }
 }
 
@@ -285,13 +347,11 @@ setInterval(updateTvClocks, 15000);
 
 function saveLastWatchedChannel(ch) {
   if (!ch || !ch.id) return;
-  try {
-    localStorage.setItem(TV_LAST_CHANNEL_KEY, JSON.stringify({
-      id: ch.id,
-      name: ch.name || '',
-      dial: ch.dial || ''
-    }));
-  } catch (e) {}
+  safeStorageSet(TV_LAST_CHANNEL_KEY, JSON.stringify({
+    id: ch.id,
+    name: ch.name || '',
+    dial: ch.dial || ''
+  }));
 }
 
 function getLastWatchedChannelObj() {
@@ -725,7 +785,7 @@ function applyTvHdrEnhancerPreset(preset, persist) {
   if (persist !== false) {
     savedTvHdrPreset = p;
     tvHdrManualOverride = (p !== 'auto');
-    try { localStorage.setItem(TV_HDR_PRESET_KEY, p); } catch (e) {}
+    safeStorageSet(TV_HDR_PRESET_KEY, p);
   }
   var isTizenTv = typeof isTizenDevice !== 'undefined' && Boolean(isTizenDevice);
   var convolveEl = document.getElementById('tv-hdr-convolve-matrix');
@@ -792,7 +852,7 @@ function syncTvBelixSessionKey(nextSid) {
   var clean = nextSid ? String(nextSid).replace(/^\s+|\s+$/g, '') : '';
   if (!clean) return;
   tvBelixSessionKey = clean;
-  try { localStorage.setItem(TV_BELIX_SID_KEY, clean); } catch (e) {}
+  safeStorageSet(TV_BELIX_SID_KEY, clean);
   xhrJson('GET', '/api/belix/status', null, function () {});
 }
 
@@ -894,7 +954,7 @@ function saveTvGoodTrackIndex(channelId, index) {
     var parsed = raw ? JSON.parse(raw) : {};
     if (!parsed || typeof parsed !== 'object') parsed = {};
     parsed[channelId] = index;
-    localStorage.setItem(TV_GOOD_TRACK_KEY, JSON.stringify(parsed));
+    safeStorageSet(TV_GOOD_TRACK_KEY, JSON.stringify(parsed));
   } catch (e) {}
 }
 
@@ -1083,6 +1143,23 @@ function clearTvCachesForUpdate() {
   } catch (e) {}
 }
 
+function nudgeTvServiceWorkers() {
+  try {
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+      navigator.serviceWorker.getRegistrations().then(function (regs) {
+        for (var i = 0; i < regs.length; i++) {
+          try {
+            if (regs[i].waiting && regs[i].waiting.postMessage) {
+              regs[i].waiting.postMessage({ type: 'SKIP_WAITING' });
+            }
+            if (regs[i].update) regs[i].update();
+          } catch (e2) {}
+        }
+      });
+    }
+  } catch (e) {}
+}
+
 // Clear stale channel snapshot immediately if server build changed since last boot
 try {
   if (currentTvBuildSig) {
@@ -1090,7 +1167,7 @@ try {
     if (prevBootBuild && prevBootBuild !== currentTvBuildSig) {
       clearTvCachesForUpdate();
     }
-    localStorage.setItem(TV_WEB_BUILD_KEY, currentTvBuildSig);
+    safeStorageSet(TV_WEB_BUILD_KEY, currentTvBuildSig);
   }
 } catch (e) {}
 
@@ -1104,9 +1181,10 @@ function applyPendingTvAutoUpdate(forceBuildSig, forceManualReload) {
   if (!forceManualReload && Date.now() - lastReload < 25000) return false;
   try {
     sessionStorage.setItem(TV_RELOAD_GUARD_KEY, String(Date.now()));
-    localStorage.setItem(TV_WEB_BUILD_KEY, String(nextBuild));
   } catch (e) {}
+  safeStorageSet(TV_WEB_BUILD_KEY, String(nextBuild));
   clearTvCachesForUpdate();
+  nudgeTvServiceWorkers();
   var apiOrigin = (typeof window.__RIFFAN_API_ORIGIN__ === 'string' && window.__RIFFAN_API_ORIGIN__.indexOf('http') === 0)
     ? window.__RIFFAN_API_ORIGIN__.replace(/\/+$/, '')
     : '';
@@ -1148,6 +1226,7 @@ function runTvVersionCheck(isManual) {
   if (isManual && btnCheckTvUpdate) {
     btnCheckTvUpdate.textContent = tvT('otaChecking');
   }
+  nudgeTvServiceWorkers();
   xhrJson('GET', '/api/app/latest?platform=tv&_=' + Date.now(), null, function (err, data) {
     if (isManual && btnCheckTvUpdate) {
       btnCheckTvUpdate.textContent = tvT('otaCheckBtn');
@@ -1160,7 +1239,7 @@ function runTvVersionCheck(isManual) {
     var remoteBuild = String((data.tvWeb && data.tvWeb.build) || (data.web && data.web.build) || remoteWebVer || '');
 
     if (remoteWebVer) {
-      try { localStorage.setItem(TV_WEB_VER_KEY, remoteWebVer); } catch (e) {}
+      safeStorageSet(TV_WEB_VER_KEY, remoteWebVer);
     }
 
     var semverChanged = Boolean(
@@ -1170,23 +1249,33 @@ function runTvVersionCheck(isManual) {
     );
 
     if (remoteBuild || semverChanged) {
+      var isHttpOrigin = Boolean(
+        window.location &&
+        (window.location.protocol === 'http:' || window.location.protocol === 'https:')
+      );
       var prevBuild = currentTvBuildSig;
-      if (!prevBuild) {
+      if (!prevBuild && !isHttpOrigin) {
         try { prevBuild = localStorage.getItem(TV_WEB_BUILD_KEY) || ''; } catch (e) {}
-        currentTvBuildSig = remoteBuild;
       }
-      if (remoteBuild) {
-        try { localStorage.setItem(TV_WEB_BUILD_KEY, remoteBuild); } catch (e) {}
-      }
+      var missingInjectedBuildOnHttp = Boolean(isHttpOrigin && !hasInjectedTvBuildSig && remoteBuild);
+      var buildChanged = Boolean(prevBuild && remoteBuild && remoteBuild !== prevBuild);
 
-      if ((prevBuild && remoteBuild && remoteBuild !== prevBuild) || semverChanged) {
+      if (buildChanged || semverChanged || missingInjectedBuildOnHttp) {
         pendingTvAutoUpdateBuild = remoteBuild || remoteWebVer;
         updateOtaStatusLabels(remoteWebVer ? ('v' + remoteWebVer) : remoteBuild);
-        var activelyWatching = activeScreen === 'player' && currentMode !== 'idle';
+        var activelyPlayingGame = typeof isTvGameActive === 'function' && isTvGameActive();
+        var activelyWatching = (activeScreen === 'player' && currentMode !== 'idle') || Boolean(activelyPlayingGame);
         if (!activelyWatching || isManual) {
           if (applyPendingTvAutoUpdate(pendingTvAutoUpdateBuild, Boolean(isManual))) return;
         }
       } else {
+        if (!currentTvBuildSig && remoteBuild) {
+          currentTvBuildSig = remoteBuild;
+        }
+        if (remoteBuild) {
+          safeStorageSet(TV_WEB_BUILD_KEY, remoteBuild);
+        }
+        pendingTvAutoUpdateBuild = '';
         updateOtaStatusLabels(remoteWebVer ? ('v' + remoteWebVer) : remoteBuild);
         if (isManual) {
           // Allow manual click to force a clean cache-free reload & fresh channel catalog
@@ -1252,8 +1341,8 @@ function forceHardTvAppUpdate() {
     var stamp = String(remoteBuild || currentTvBuildSig || 'latest').replace(/[^a-zA-Z0-9_-]/g, '');
     try {
       sessionStorage.setItem(TV_RELOAD_GUARD_KEY, String(Date.now()));
-      if (remoteBuild) localStorage.setItem(TV_WEB_BUILD_KEY, String(remoteBuild));
     } catch (stErr) {}
+    if (remoteBuild) safeStorageSet(TV_WEB_BUILD_KEY, String(remoteBuild));
 
     var apiOrigin = (typeof window.__RIFFAN_API_ORIGIN__ === 'string' && window.__RIFFAN_API_ORIGIN__.indexOf('http') === 0)
       ? window.__RIFFAN_API_ORIGIN__.replace(/\/+$/, '')
@@ -1296,9 +1385,15 @@ window.forceHardTvAppUpdate = forceHardTvAppUpdate;
 updateOtaStatusLabels(currentTvBuildSig);
 setTimeout(function () {
   runTvVersionCheck(false);
-}, 4000);
+}, 900);
 document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'visible') runTvVersionCheck(false);
+});
+window.addEventListener('focus', function () {
+  runTvVersionCheck(false);
+});
+window.addEventListener('online', function () {
+  runTvVersionCheck(false);
 });
 setInterval(function () {
   runTvVersionCheck(false);

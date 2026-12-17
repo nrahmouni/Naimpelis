@@ -125,6 +125,7 @@ export interface AppEnvironmentConfig {
   googleRedirectUri: string;
   cineMaxConcurrentRenders: number;
   dockerSocketPath: string;
+  trustProxySetting: boolean | number | string;
 }
 
 const isProdEnv = process.env.NODE_ENV === 'production';
@@ -251,4 +252,13 @@ export const ENV: AppEnvironmentConfig = {
   ).trim(),
   cineMaxConcurrentRenders: Math.max(1, Math.min(2, Number(process.env.CINE_MAX_CONCURRENT_RENDERS) || 1)),
   dockerSocketPath: String(process.env.DOCKER_SOCKET_PATH || '/var/run/docker.sock').trim() || '/var/run/docker.sock',
+  trustProxySetting: (() => {
+    const raw = String(process.env.TRUST_PROXY || '').trim();
+    if (!raw) return 1;
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    const num = Number(raw);
+    if (Number.isInteger(num) && num >= 0 && num <= 10) return num;
+    return raw;
+  })(),
 };

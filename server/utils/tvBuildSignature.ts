@@ -47,17 +47,25 @@ function computeTvBuildSignature(resolvedRoot: string, isProd: boolean): string 
     candidatePaths.push(vendorRacingBundle);
   }
 
-  const distFingerprints = [
+  const alwaysFingerprints = [
+    path.join(baseDir, 'games', 'shared', 'arcade2d.css'),
+    path.join(baseDir, 'games', 'snakeclassic', 'style.css'),
+    path.join(baseDir, 'games', 'snakeclassic', 'index.html'),
+    path.join(baseDir, 'games', 'riffan-racing', 'css', 'riffan.css'),
     path.resolve(resolvedRoot, 'dist', 'index.html'),
     path.resolve(resolvedRoot, 'dist', 'sw.js'),
     path.resolve(resolvedRoot, 'dist', 'manifest.webmanifest'),
+    path.resolve(resolvedRoot, 'server', 'routes', 'proxies', 'dvbLiveHandler.ts'),
+    path.resolve(resolvedRoot, 'server', 'routes', 'proxies', 'dvbCodecProbe.ts'),
+    path.resolve(resolvedRoot, 'server', 'routes', 'proxies', 'dvbTranscoder.ts'),
+    path.resolve(resolvedRoot, 'server', 'routes', 'proxies', 'hlsProxyHandler.ts'),
+    path.resolve(resolvedRoot, 'server', 'routes', 'proxies', 'tsProxyHandler.ts'),
+    path.resolve(resolvedRoot, 'server', 'services', 'prePlaybackVerifier.ts'),
   ];
 
   const devOnlyFingerprints = isProd
     ? []
     : [
-        path.resolve(resolvedRoot, 'server', 'routes', 'proxies', 'dvbCodecProbe.ts'),
-        path.resolve(resolvedRoot, 'server', 'routes', 'proxies', 'dvbTranscoder.ts'),
         path.resolve(resolvedRoot, 'server', 'services', 'belix', 'belixProxyHelpers.ts'),
         path.resolve(resolvedRoot, 'server', 'data', 'tdtNationalAndPayChannels.ts'),
         path.resolve(resolvedRoot, 'server', 'routes', 'streamExtractHelpers', 'directCasesHandler.ts'),
@@ -67,7 +75,7 @@ function computeTvBuildSignature(resolvedRoot: string, isProd: boolean): string 
         path.resolve(resolvedRoot, 'src', 'main.tsx'),
       ];
 
-  for (const extraFile of [...distFingerprints, ...devOnlyFingerprints]) {
+  for (const extraFile of [...alwaysFingerprints, ...devOnlyFingerprints]) {
     if (fs.existsSync(extraFile)) {
       candidatePaths.push(extraFile);
     }

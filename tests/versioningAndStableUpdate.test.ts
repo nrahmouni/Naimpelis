@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as acorn from 'acorn';
 import {
   CLIENT_APP_CHANNEL,
@@ -91,12 +91,132 @@ describe('Riffan TV 1.0 (1.0.0) Semantic Versioning & Safe Update Flow', () => {
     expect(swRouteSrc).toContain('SW_APP_VERSION');
   });
 
-  it('keeps public/tv/tv-state.js and public/tv/tv-i18n.js strictly ES5-compatible', () => {
-    for (const file of ['tv-state.js', 'tv-i18n.js']) {
+  it('keeps public/tv/*.js modules strictly ES5-compatible', () => {
+    for (const file of ['tv-state.js', 'tv-i18n.js', 'tv-games.js']) {
       const code = fs.readFileSync(path.resolve(process.cwd(), 'public/tv', file), 'utf8');
       expect(() => {
         acorn.parse(code, { ecmaVersion: 5, sourceType: 'script' });
       }, `ES5 parse failed for public/tv/${file}`).not.toThrow();
+    }
+  });
+
+  it('routes /tv-receiver.html through sendSmartTvReceiverHtml and tracks games/proxies in tvBuildSignature', () => {
+    const serverSrc = fs.readFileSync(path.resolve(process.cwd(), 'server.ts'), 'utf8');
+    expect(serverSrc).toContain("'/tv-receiver.html'");
+    expect(serverSrc).toContain("'/tv-receiver'");
+
+    const spaMountSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/routes/spaFrontendMount.ts'),
+      'utf8'
+    );
+    expect(spaMountSrc).toContain("req.path === '/tv-receiver.html'");
+    expect(spaMountSrc).toContain('!isProd && fs.existsSync(publicDir)');
+
+    const sigSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/utils/tvBuildSignature.ts'),
+      'utf8'
+    );
+    expect(sigSrc).toContain("'games', 'snakeclassic', 'style.css'");
+    expect(sigSrc).toContain("'games', 'shared', 'arcade2d.css'");
+    expect(sigSrc).toContain("'dvbLiveHandler.ts'");
+  });
+
+  it('auto-heals un-stamped HTTP HTML on Smart TV and flushes pending OTA updates after exiting games', () => {
+    const tvStateSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'public/tv/tv-state.js'),
+      'utf8'
+    );
+    expect(tvStateSrc).toContain('hasInjectedTvBuildSig');
+    expect(tvStateSrc).toContain('missingInjectedBuildOnHttp');
+    expect(tvStateSrc).toContain('isTvGameActive');
+    expect(tvStateSrc).toContain('nudgeTvServiceWorkers');
+
+    // TV_WEB_BUILD_KEY must NOT be overwritten inside the mismatch branch before applyPendingTvAutoUpdate commits
+    const mismatchStart = tvStateSrc.indexOf('if (buildChanged || semverChanged || missingInjectedBuildOnHttp)');
+    const elseStart = tvStateSrc.indexOf('} else {', mismatchStart);
+    expect(mismatchStart).toBeGreaterThan(-1);
+    expect(elseStart).toBeGreaterThan(mismatchStart);
+    const mismatchBlock = tvStateSrc.slice(mismatchStart, elseStart);
+    expect(mismatchBlock).not.toContain('localStorage.setItem(TV_WEB_BUILD_KEY');
+
+    const tvGamesSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'public/tv/tv-games.js'),
+      'utf8'
+    );
+    expect(tvGamesSrc).not.toContain('v=library24');
+    expect(tvGamesSrc).toContain('pendingTvAutoUpdateBuild');
+    expect(tvGamesSrc).toContain('applyPendingTvAutoUpdate()');
+  });
+
+  it('does not overwrite localStorage build key when reload cooldown guard blocks an automatic web reload', async () => {
+    const storageMap = new Map<string, string>([
+      ['naim_cine_web_build_v1', 'old-build-001'],
+      ['naim_cine_client_version_v1', CLIENT_APP_VERSION],
+    ]);
+    const sessionMap = new Map<string, string>([
+      ['naim_cine_auto_reload_ts_v1', String(Date.now())],
+    ]);
+
+    const localStorageMock = {
+      getItem: (k: string) => storageMap.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        storageMap.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        storageMap.delete(k);
+      },
+    };
+    const sessionStorageMock = {
+      getItem: (k: string) => sessionMap.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        sessionMap.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        sessionMap.delete(k);
+      },
+    };
+
+    try {
+      vi.stubGlobal('localStorage', localStorageMock);
+      vi.stubGlobal('sessionStorage', sessionStorageMock);
+      vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0' });
+      vi.stubGlobal('window', {
+        location: {
+          search: '',
+          pathname: '/',
+          href: 'http://localhost:3000/',
+          replace: () => {},
+          reload: () => {},
+        },
+        setTimeout,
+      });
+      vi.stubGlobal(
+        'fetch',
+        (async () =>
+          new Response(
+            JSON.stringify({
+              success: true,
+              versionName: CLIENT_APP_VERSION,
+              web: { version: CLIENT_APP_VERSION, build: 'new-build-999' },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          )) as typeof fetch
+      );
+
+      const { checkRemoteAppVersion } = await import('../src/utils/versionSync');
+      let deferredLabel = '';
+      const result = await checkRemoteAppVersion({
+        onDeferredUpdate: (v) => {
+          deferredLabel = v;
+        },
+      });
+
+      expect(result.status).toBe('deferred');
+      expect(deferredLabel).toContain(CLIENT_APP_VERSION);
+      // Critical assertion: old build stays stored until reload actually executes
+      expect(storageMap.get('naim_cine_web_build_v1')).toBe('old-build-001');
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

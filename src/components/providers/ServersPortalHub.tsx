@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useVisibilityInterval } from '../../utils/visibilityInterval';
 import { ChevronRight, Globe, Layers, RefreshCw, Server } from 'lucide-react';
 import { DEFAULT_PROVIDER_SUMMARIES } from '../../config/publicProviderSummaries';
 import type { AppLanguage } from '../../types';
@@ -112,18 +113,19 @@ export const ServersPortalHub: React.FC<ServersPortalHubProps> = ({
     [providerList, effectiveCountsById]
   );
 
+  const warmPollAttemptsRef = useRef(0);
   useEffect(() => {
-    if (readyCount >= providerList.length) return;
-    let attempts = 0;
-    const id = window.setInterval(() => {
-      attempts += 1;
+    warmPollAttemptsRef.current = 0;
+  }, [readyCount, providerList.length]);
+
+  useVisibilityInterval(
+    () => {
+      if (readyCount >= providerList.length || warmPollAttemptsRef.current >= 5) return;
+      warmPollAttemptsRef.current += 1;
       void loadWarmSummary(undefined, false);
-      if (attempts >= 5) {
-        window.clearInterval(id);
-      }
-    }, POLL_INTERVAL_MS);
-    return () => window.clearInterval(id);
-  }, [readyCount, providerList.length, loadWarmSummary]);
+    },
+    readyCount < providerList.length ? POLL_INTERVAL_MS : null
+  );
 
   const totals = useMemo(() => {
     let live = 0;

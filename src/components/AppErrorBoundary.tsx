@@ -7,6 +7,7 @@ import {
   sanitizeErrorDiagnostics,
 } from '../utils/errorSanitizer';
 import { clearStaleCachesAndReload } from '../utils/versionSync';
+import { reportClientTelemetryEvent } from '../utils/clientTelemetry';
 import type { AppLanguage } from '../types';
 
 interface State {
@@ -34,6 +35,7 @@ function getBoundaryLang(): AppLanguage {
 interface AppErrorBoundaryProps {
   children: React.ReactNode;
   resetKey?: string;
+  onReset?: () => void;
 }
 
 export class AppErrorBoundary extends React.Component<
@@ -91,7 +93,22 @@ export class AppErrorBoundary extends React.Component<
     }
   }
 
-  componentDidCatch(error: unknown) {
+  componentDidCatch(error: unknown, errorInfo?: React.ErrorInfo) {
+    const msg = error instanceof Error ? error.message : String(error || 'React boundary crash');
+    const stack = [
+      error instanceof Error ? error.stack : '',
+      errorInfo?.componentStack ? errorInfo.componentStack : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    reportClientTelemetryEvent({
+      message: msg,
+      source: 'AppErrorBoundary',
+      stack: stack || undefined,
+      component: 'frontend',
+      severity: 'error',
+    });
+
     if (!isChunkOrModuleLoadError(error)) return;
     try {
       const lastReloadAt = Number(sessionStorage.getItem(CHUNK_RELOAD_GUARD_KEY) || '0');
@@ -236,7 +253,13 @@ export class AppErrorBoundary extends React.Component<
                   });
                   return;
                 }
-                this.setState({ hasError: false, message: '', copied: false });
+                try {
+                  sessionStorage.removeItem(CHUNK_RELOAD_GUARD_KEY);
+                } catch {
+                  // ignore storage errors
+                }
+                this.props.onReset?.();
+                this.setState({ hasError: false, message: '', copied: false, isRecoveringChunk: false });
               }}
               className="min-h-[44px] px-4 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs sm:text-sm font-semibold text-zinc-200 inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-transform"
             >

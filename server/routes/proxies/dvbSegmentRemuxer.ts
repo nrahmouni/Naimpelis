@@ -9,6 +9,7 @@ import { LruTtlCache } from '../../utils/lruCache.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import { FFMPEG_BIN } from './proxyUtils.ts';
 import { probeDvbStreamFromBuffer } from './dvbCodecProbe.ts';
+import { processBudgetGuard } from '../../services/processBudgetGuard.ts';
 
 export interface DvbCachedSegmentEntry {
   promise: Promise<Buffer>;
@@ -210,9 +211,17 @@ const MAX_CONCURRENT_DVB_TRANSCODES = 2;
 const dvbTranscodeQueue: DvbTranscodeTask[] = [];
 
 export function scheduleDvbTranscode<T>(fn: () => Promise<T>, highPriority: boolean): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const execTask = () => {
-      activeDvbTranscodes++;
+  return processBudgetGuard.runWithSlot(
+    'ffmpeg',
+    {
+      label: 'dvb-segment-remux',
+      priority: highPriority ? 'live' : 'background',
+      timeoutMs: 12_000,
+    },
+    () =>
+      new Promise<T>((resolve, reject) => {
+        const execTask = () => {
+          activeDvbTranscodes++;
       fn()
         .then(resolve, reject)
         .finally(() => {
@@ -232,7 +241,8 @@ export function scheduleDvbTranscode<T>(fn: () => Promise<T>, highPriority: bool
     } else {
       dvbTranscodeQueue.push({ run: execTask, highPriority: false });
     }
-  });
+  })
+  );
 }
 
 async function readBoundedResponseBuffer(resp: Response, maxBytes: number): Promise<Buffer> {

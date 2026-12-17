@@ -15,6 +15,7 @@ import { videoTranscodeGuard } from '../../services/videoTranscodeGuard.ts';
 export interface DvbLiveSessionRef {
   dir: string;
   lastAccessAt: number;
+  lastPlaylistMtimeMs?: number;
   readyPromise: Promise<boolean>;
   dead: boolean;
   startNumber?: number;
@@ -115,6 +116,9 @@ export function createDvbLiveHandlers(deps: {
     if (!fileStat) {
       res.status(404).send('Segment not ready');
       return;
+    }
+    if (filename === 'index.m3u8') {
+      sess.lastPlaylistMtimeMs = Math.max(sess.lastPlaylistMtimeMs ?? 0, fileStat.mtimeMs);
     }
 
     applyProxyCorsHeaders(res, reqId);

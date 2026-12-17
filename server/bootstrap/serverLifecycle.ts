@@ -12,10 +12,17 @@ import { destroyAllLiveDvbSessions } from '../routes/proxies/dvbTranscoder.ts';
 import { shutdownAllMatchEventWatchers } from '../services/liveGoalStreamService.ts';
 import { stopTeamAutoGoalDvrService } from '../services/teamAutoGoalDvrService.ts';
 import { closeTelemetryStore } from '../services/telemetryStore.ts';
+import { closeAllActiveStreams } from '../utils/activeStreamRegistry.ts';
 import {
   startRuntimeWarmupAndSchedulers,
   type WarmupSchedulerHandle,
 } from './runtimeWarmup.ts';
+
+let serverShuttingDown = false;
+
+export function isServerShuttingDown(): boolean {
+  return serverShuttingDown;
+}
 
 export function bindHttpServerWithRetry(params: {
   httpServer: http.Server;
@@ -62,12 +69,16 @@ export function installServerProcessLifecycle(params: {
   clearWarmupHandle: () => void;
 }): void {
   const { httpServer, wss, getWarmupHandle, clearWarmupHandle } = params;
+  const rejectionWindowMs = 60_000;
+  const maxRejectionsInWindow = 5;
+  const recentRejectionTs: number[] = [];
 
   const shutdownHandler = createGracefulShutdownHandler({
     httpServer,
     wss,
     stopTimers: [
       () => {
+        serverShuttingDown = true;
         getWarmupHandle()?.stop();
         clearWarmupHandle();
         serverMetricsCollector.stop();
@@ -77,6 +88,11 @@ export function installServerProcessLifecycle(params: {
       () => livePushHub.stop(),
       () => workerBridge.stop(),
       () => roomPubSubBridge.stopSyncLoop(),
+    ],
+    closeStreams: [
+      () => {
+        closeAllActiveStreams();
+      },
     ],
     cleanupSessions: [
       () => {
@@ -89,25 +105,52 @@ export function installServerProcessLifecycle(params: {
   });
 
   process.on('uncaughtException', (err) => {
+    const alreadyShuttingDown = serverShuttingDown;
+    serverShuttingDown = true;
     emitStructuredLog({
       level: 'error',
       component: 'http',
       message: `uncaught_exception: ${err instanceof Error ? err.message : String(err)}`,
-      context: { stack: err instanceof Error ? err.stack?.slice(0, 600) : undefined },
+      context: {
+        stack: err instanceof Error ? err.stack?.slice(0, 600) : undefined,
+        alreadyShuttingDown,
+      },
     });
+    if (alreadyShuttingDown) {
+      process.exit(1);
+    }
+    void shutdownHandler('uncaughtException', 1);
   });
+
   process.on('unhandledRejection', (reason) => {
+    const now = Date.now();
+    recentRejectionTs.push(now);
+    while (recentRejectionTs.length > 0 && now - recentRejectionTs[0] > rejectionWindowMs) {
+      recentRejectionTs.shift();
+    }
+    const stormDetected = recentRejectionTs.length >= maxRejectionsInWindow;
     emitStructuredLog({
       level: 'error',
       component: 'http',
       message: `unhandled_rejection: ${reason instanceof Error ? reason.message : String(reason)}`,
-      context: { stack: reason instanceof Error ? reason.stack?.slice(0, 600) : undefined },
+      context: {
+        stack: reason instanceof Error ? reason.stack?.slice(0, 600) : undefined,
+        recentRejectionsInWindow: recentRejectionTs.length,
+        stormDetected,
+      },
     });
+    if (stormDetected && !serverShuttingDown) {
+      serverShuttingDown = true;
+      void shutdownHandler('unhandledRejection_storm', 1);
+    }
   });
+
   process.on('SIGTERM', () => {
-    void shutdownHandler('SIGTERM');
+    serverShuttingDown = true;
+    void shutdownHandler('SIGTERM', 0);
   });
   process.on('SIGINT', () => {
-    void shutdownHandler('SIGINT');
+    serverShuttingDown = true;
+    void shutdownHandler('SIGINT', 0);
   });
 }

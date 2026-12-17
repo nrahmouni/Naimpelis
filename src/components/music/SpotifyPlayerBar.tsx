@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useVisibilityInterval } from '../../utils/visibilityInterval';
 import {
   Car,
   Clock,
@@ -83,13 +84,17 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
   useEffect(() => {
     if (!sleepTimerEndsAt) {
       setSleepRemainingSec(0);
-      return;
     }
-    const tick = () => setSleepRemainingSec(Math.max(0, Math.ceil((sleepTimerEndsAt - Date.now()) / 1000)));
-    tick();
-    const id = window.setInterval(tick, 1000);
-    return () => window.clearInterval(id);
   }, [sleepTimerEndsAt]);
+
+  useVisibilityInterval(
+    () => {
+      if (!sleepTimerEndsAt) return;
+      setSleepRemainingSec(Math.max(0, Math.ceil((sleepTimerEndsAt - Date.now()) / 1000)));
+    },
+    sleepTimerEndsAt ? 1000 : null,
+    Boolean(sleepTimerEndsAt)
+  );
 
   const togglePlayPause = useMusicStore((s) => s.togglePlayPause);
   const playNext = useMusicStore((s) => s.playNext);

@@ -1,4 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useVisibilityInterval } from '../../utils/visibilityInterval';
 import type {
   AppLanguage,
   ChannelLiveEpg,
@@ -356,38 +357,39 @@ export function useLiveTvAndSportsCatalog({
     }
   }, []);
 
-  useEffect(() => {
-    const tick = setInterval(() => {
-      const now = Date.now();
-      setEpgClockMs(now);
-      try {
-        setEpgMadridClock(
-          new Intl.DateTimeFormat('es-ES', {
-            timeZone: 'Europe/Madrid',
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: false,
-          }).format(new Date(now))
-        );
-      } catch {
-        // Ignore Intl fallback
-      }
-    }, 30000);
-    return () => clearInterval(tick);
-  }, []);
+  useVisibilityInterval(() => {
+    const now = Date.now();
+    setEpgClockMs(now);
+    try {
+      setEpgMadridClock(
+        new Intl.DateTimeFormat('es-ES', {
+          timeZone: 'Europe/Madrid',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: false,
+        }).format(new Date(now))
+      );
+    } catch {
+      // Ignore Intl fallback
+    }
+  }, 30000);
+
+  const needsEpg =
+    worldMode === 'tv' ||
+    activeSection === 'home' ||
+    activeSection === 'tdt' ||
+    activeSection === 'catala';
 
   useEffect(() => {
-    const needsEpg =
-      worldMode === 'tv' ||
-      activeSection === 'home' ||
-      activeSection === 'tdt' ||
-      activeSection === 'catala';
     if (!needsEpg) return;
+    void fetchLiveEpg(false);
+  }, [needsEpg, fetchLiveEpg]);
 
-    fetchLiveEpg(false);
-    const refreshTimer = setInterval(() => fetchLiveEpg(false), 180000);
-    return () => clearInterval(refreshTimer);
-  }, [worldMode, activeSection, fetchLiveEpg]);
+  useVisibilityInterval(() => {
+    if (needsEpg) {
+      void fetchLiveEpg(false);
+    }
+  }, needsEpg ? 180000 : null);
 
   useEffect(() => {
     const onBelixSynced = () => {

@@ -2,6 +2,7 @@ import express from 'express';
 import type { Express, Request, Response } from 'express';
 import { logger } from '../utils/logger.ts';
 import { runtimeMetrics } from './runtimeMetricsCollector.ts';
+import { registerActiveStreamResponse } from '../utils/activeStreamRegistry.ts';
 
 export type PublicPushEventName =
   | 'connected'
@@ -129,6 +130,7 @@ class LivePushHub {
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
+    registerActiveStreamResponse(res);
     this.publicClients.set(id, { id, res, connectedAt: Date.now() });
     this.writeSse(res, 'connected', { id, ts: Date.now() });
 
@@ -195,6 +197,7 @@ class LivePushHub {
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
 
+    registerActiveStreamResponse(res);
     this.adminClients.set(id, { id, res, connectedAt: Date.now() });
     this.writeSse(res, 'connected', { id, ts: Date.now() });
 

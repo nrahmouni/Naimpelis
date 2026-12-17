@@ -18,6 +18,7 @@ import {
 } from './socketTypes';
 
 const MAX_PENDING_MESSAGES = 50;
+const MAX_WS_BUFFERED_BYTES = 512 * 1024;
 
 export class SocketTransport {
   protected ws: WebSocket | null = null;
@@ -30,31 +31,39 @@ export class SocketTransport {
   private hasConnectedOnce = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private backpressureFlushTimer: ReturnType<typeof setTimeout> | null = null;
   private lastPongAt = 0;
   private burstTimers: Array<ReturnType<typeof setTimeout>> = [];
   private pingSamples: Array<{ rtt: number; offsetMs: number }> = [];
   private pendingMessages: Array<{ type: string; payload: unknown }> = [];
   private intentionalClose = false;
   private pausedByOfflineMode = false;
+  private destroyed = false;
   private cachedIdToken: { uid: string; token: string; fetchedAt: number } | null = null;
+  private boundForceOfflineHandler: ((ev: Event) => void) | null = null;
+  private boundOnlineHandler: (() => void) | null = null;
+  private boundVisibilityHandler: (() => void) | null = null;
+  private authUnsubscribe: (() => void) | null = null;
   public latencyMs = 24;
   public serverClockOffsetMs = 0;
 
   constructor() {
     if (typeof window !== 'undefined') {
-      window.addEventListener(FORCE_OFFLINE_CHANGED_EVENT, (ev: Event) => {
+      this.boundForceOfflineHandler = (ev: Event) => {
         const enabled = Boolean((ev as CustomEvent<{ enabled?: boolean }>).detail?.enabled);
         if (enabled) {
           this.pauseForForceOffline();
         } else {
           this.resumeFromForceOffline();
         }
-      });
-      window.addEventListener('online', () => {
+      };
+      this.boundOnlineHandler = () => {
         this.forceImmediateReconnect();
-      });
+      };
+      window.addEventListener(FORCE_OFFLINE_CHANGED_EVENT, this.boundForceOfflineHandler);
+      window.addEventListener('online', this.boundOnlineHandler);
       if (typeof document !== 'undefined') {
-        document.addEventListener('visibilitychange', () => {
+        this.boundVisibilityHandler = () => {
           if (document.visibilityState === 'visible') {
             if (this.ws && this.ws.readyState === WebSocket.OPEN) {
               this.lastPongAt = Date.now();
@@ -63,12 +72,17 @@ export class SocketTransport {
               this.forceImmediateReconnect();
             }
           }
-        });
+        };
+        document.addEventListener('visibilitychange', this.boundVisibilityHandler);
       }
     }
     try {
-      const maybeAuth = auth as { onAuthStateChanged?: (cb: (u: { uid: string; getIdToken: () => Promise<string> } | null) => void) => void } | null;
-      maybeAuth?.onAuthStateChanged?.((u) => {
+      const maybeAuth = auth as {
+        onAuthStateChanged?: (
+          cb: (u: { uid: string; getIdToken: () => Promise<string> } | null) => void
+        ) => (() => void) | void;
+      } | null;
+      const unsub = maybeAuth?.onAuthStateChanged?.((u) => {
         if (!u) {
           this.cachedIdToken = null;
           return;
@@ -82,6 +96,9 @@ export class SocketTransport {
           })
           .catch(() => {});
       });
+      if (typeof unsub === 'function') {
+        this.authUnsubscribe = unsub;
+      }
     } catch {
       // ignore in environments without Firebase auth initialized
     }
@@ -188,14 +205,44 @@ export class SocketTransport {
     }
   }
 
+  private scheduleBackpressureFlush() {
+    if (this.backpressureFlushTimer || this.intentionalClose || this.destroyed) return;
+    this.backpressureFlushTimer = setTimeout(() => {
+      this.backpressureFlushTimer = null;
+      this.flushPendingMessages();
+    }, 150);
+  }
+
   private flushPendingMessages() {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     const queued = this.pendingMessages.splice(0, 20);
-    for (const item of queued) {
+    for (let i = 0; i < queued.length; i += 1) {
+      const item = queued[i];
+      if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+        this.pendingMessages.unshift(...queued.slice(i));
+        if (this.pendingMessages.length > MAX_PENDING_MESSAGES) {
+          this.pendingMessages.length = MAX_PENDING_MESSAGES;
+        }
+        return;
+      }
+      const buffered = typeof this.ws.bufferedAmount === 'number' ? this.ws.bufferedAmount : 0;
+      if (buffered >= MAX_WS_BUFFERED_BYTES) {
+        this.pendingMessages.unshift(...queued.slice(i));
+        if (this.pendingMessages.length > MAX_PENDING_MESSAGES) {
+          this.pendingMessages.length = MAX_PENDING_MESSAGES;
+        }
+        this.scheduleBackpressureFlush();
+        return;
+      }
       try {
         this.ws.send(JSON.stringify(item));
       } catch {
-        // ignore dropped message
+        this.pendingMessages.unshift(...queued.slice(i));
+        if (this.pendingMessages.length > MAX_PENDING_MESSAGES) {
+          this.pendingMessages.length = MAX_PENDING_MESSAGES;
+        }
+        this.scheduleBackpressureFlush();
+        return;
       }
     }
   }
@@ -433,10 +480,42 @@ export class SocketTransport {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    if (this.backpressureFlushTimer) {
+      clearTimeout(this.backpressureFlushTimer);
+      this.backpressureFlushTimer = null;
+    }
     if (this.ws) {
       this.ws.onclose = null;
       this.ws.close();
       this.ws = null;
+    }
+  }
+
+  public destroy(): void {
+    this.destroyed = true;
+    this.disconnect();
+    this.listeners.clear();
+    if (typeof window !== 'undefined') {
+      if (this.boundForceOfflineHandler) {
+        window.removeEventListener(FORCE_OFFLINE_CHANGED_EVENT, this.boundForceOfflineHandler);
+        this.boundForceOfflineHandler = null;
+      }
+      if (this.boundOnlineHandler) {
+        window.removeEventListener('online', this.boundOnlineHandler);
+        this.boundOnlineHandler = null;
+      }
+    }
+    if (typeof document !== 'undefined' && this.boundVisibilityHandler) {
+      document.removeEventListener('visibilitychange', this.boundVisibilityHandler);
+      this.boundVisibilityHandler = null;
+    }
+    if (this.authUnsubscribe) {
+      try {
+        this.authUnsubscribe();
+      } catch {
+        // ignore auth unsubscribe error
+      }
+      this.authUnsubscribe = null;
     }
   }
 
@@ -467,19 +546,34 @@ export class SocketTransport {
 
   protected sendRaw(type: string, payload: unknown) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type, payload }));
+      try {
+        this.ws.send(JSON.stringify({ type, payload }));
+      } catch {
+        // ignore raw control frame failure
+      }
     }
   }
 
   protected send(type: string, payload: unknown) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type, payload }));
-      return;
+    const canSendNow =
+      this.ws &&
+      this.ws.readyState === WebSocket.OPEN &&
+      (typeof this.ws.bufferedAmount !== 'number' || this.ws.bufferedAmount < MAX_WS_BUFFERED_BYTES);
+    if (canSendNow && this.ws) {
+      try {
+        this.ws.send(JSON.stringify({ type, payload }));
+        return;
+      } catch {
+        // Fall through to pending queue on send error
+      }
     }
-    if (!NON_QUEUEABLE_TYPES.has(type) && !this.intentionalClose) {
+    if (!NON_QUEUEABLE_TYPES.has(type) && !this.intentionalClose && !this.destroyed) {
       this.pendingMessages.push({ type, payload });
       if (this.pendingMessages.length > MAX_PENDING_MESSAGES) {
         this.pendingMessages.shift();
+      }
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        this.scheduleBackpressureFlush();
       }
     }
   }

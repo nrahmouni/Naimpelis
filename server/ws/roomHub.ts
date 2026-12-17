@@ -175,9 +175,9 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
     persistDiskTimer.unref?.();
   }
 
-  function cleanupInactiveRooms() {
-    const now = Date.now();
-    const maxInactiveMs = 24 * 60 * 60 * 1000;
+  const MAX_IN_MEMORY_ROOMS = 2_000;
+
+  function deleteRoomAndRelatedState(id: string) {
     const clearTimerMap = (map: Map<string, ReturnType<typeof setTimeout>>, key: string) => {
       const t = map.get(key);
       if (t) {
@@ -185,31 +185,55 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
         map.delete(key);
       }
     };
-    for (const [id, r] of rooms.entries()) {
-      if ((!r.participants || r.participants.length === 0) && now - (r.createdAt || 0) > maxInactiveMs) {
-        rooms.delete(id);
-        clearTimerMap(roomPollTimers, id);
-        clearTimerMap(partyBotTimers, id);
-        clearTimerMap(boardTurnTimers, id);
-        clearTimerMap(pinturilloTimers, id);
-        clearTimerMap(poolTurnTimers, id);
-        clearTimerMap(chapasTurnTimers, id);
-        clearTimerMap(pokerBotTimers, id);
-        headSoccerSeqByRoom.delete(id);
-        roomVoicePeers.delete(id);
-        cloudSessions.delete(id);
-        const prefix = `${id}:`;
-        for (const [poolKey, poolTimer] of poolDisconnectTimers.entries()) {
-          if (poolKey.startsWith(prefix)) {
-            clearTimeout(poolTimer);
-            poolDisconnectTimers.delete(poolKey);
-          }
-        }
+    rooms.delete(id);
+    clearTimerMap(roomPollTimers, id);
+    clearTimerMap(partyBotTimers, id);
+    clearTimerMap(boardTurnTimers, id);
+    clearTimerMap(pinturilloTimers, id);
+    clearTimerMap(poolTurnTimers, id);
+    clearTimerMap(chapasTurnTimers, id);
+    clearTimerMap(pokerBotTimers, id);
+    headSoccerSeqByRoom.delete(id);
+    roomVoicePeers.delete(id);
+    cloudSessions.delete(id);
+    const prefix = `${id}:`;
+    for (const [poolKey, poolTimer] of poolDisconnectTimers.entries()) {
+      if (poolKey.startsWith(prefix)) {
+        clearTimeout(poolTimer);
+        poolDisconnectTimers.delete(poolKey);
       }
     }
+  }
+
+  function enforceMaxRoomsCap() {
+    if (rooms.size <= MAX_IN_MEMORY_ROOMS) return;
+    // Prefer evicting empty rooms first (oldest insertion/access order)
+    for (const [id, r] of rooms.entries()) {
+      if (rooms.size <= MAX_IN_MEMORY_ROOMS) break;
+      if (!r.participants || r.participants.length === 0) {
+        deleteRoomAndRelatedState(id);
+      }
+    }
+    while (rooms.size > MAX_IN_MEMORY_ROOMS) {
+      const oldestId = rooms.keys().next().value;
+      if (oldestId === undefined) break;
+      deleteRoomAndRelatedState(oldestId);
+    }
+  }
+
+  function cleanupInactiveRooms() {
+    const now = Date.now();
+    const maxInactiveMs = 2 * 60 * 60 * 1000;
+    for (const [id, r] of rooms.entries()) {
+      const lastActiveAt = (r as { updatedAt?: number; createdAt?: number }).updatedAt || r.createdAt || 0;
+      if ((!r.participants || r.participants.length === 0) && now - lastActiveAt > maxInactiveMs) {
+        deleteRoomAndRelatedState(id);
+      }
+    }
+    enforceMaxRoomsCap();
     pruneJoinCooldownCache(now);
   }
-  setInterval(cleanupInactiveRooms, 15 * 60 * 1000).unref();
+  setInterval(cleanupInactiveRooms, 5 * 60 * 1000).unref();
 
   function generateTvPairingCode(): string {
     const now = Date.now();
@@ -228,10 +252,16 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
 
   function getOrCreateRoom(roomId: string, roomName?: string): { room: RoomRecord; isFresh: boolean } {
     const existing = rooms.get(roomId);
-    if (existing) return { room: existing, isFresh: false };
+    if (existing) {
+      // Touch insertion order for LRU eviction
+      rooms.delete(roomId);
+      rooms.set(roomId, existing);
+      return { room: existing, isFresh: false };
+    }
 
     const created = createInitialRoomRecord(roomId, roomName);
     rooms.set(roomId, created);
+    enforceMaxRoomsCap();
     schedulePersistRoom(roomId);
     return { room: created, isFresh: true };
   }

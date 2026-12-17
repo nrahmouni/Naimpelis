@@ -79,6 +79,7 @@ interface LiveDvbRelaySession {
   abortController?: AbortController;
   startedAt: number;
   lastAccessAt: number;
+  lastPlaylistMtimeMs: number;
   readyPromise: Promise<boolean>;
   dead: boolean;
   startNumber: number;
@@ -106,18 +107,18 @@ const dvbSessionUpstreamMeta = new LruTtlCache<string, DvbSessionUpstreamRecord>
 function captureSessionLastMaxSeq(key: string, dir: string): void {
   const remembered = dvbSessionUpstreamMeta.get(key);
   if (!remembered) return;
-  try {
-    const plFile = path.join(dir, 'index.m3u8');
-    if (fs.existsSync(plFile)) {
-      const raw = fs.readFileSync(plFile, 'utf8');
+  const plFile = path.join(dir, 'index.m3u8');
+  void fs.promises
+    .readFile(plFile, 'utf8')
+    .then((raw) => {
       const seq = extractHighestDvbSegmentSeq(raw);
       if (seq >= 0) {
         remembered.lastMaxSeq = Math.max(remembered.lastMaxSeq ?? -1, seq);
       }
-    }
-  } catch {
-    // ignore
-  }
+    })
+    .catch(() => {
+      // ignore if directory was already cleaned up
+    });
 }
 
 export function hasActiveDvbSessionForAccount(rawUpstreamUrl: string): boolean {
@@ -156,18 +157,11 @@ export function getActiveDvbSessionPath(
   const sessionKey = buildDvbSessionKey(rawUpstreamUrl, profile);
   const existing = liveDvbSessions.get(sessionKey);
   if (!existing || existing.dead) return null;
-  const plFile = path.join(existing.dir, 'index.m3u8');
-  if (!fs.existsSync(plFile)) return null;
-  try {
-    const st = fs.statSync(plFile);
-    if (Date.now() - st.mtimeMs < 28_000) {
-      if (touchSession) {
-        existing.lastAccessAt = Date.now();
-      }
-      return `/api/dvb-live/${sessionKey}/index.m3u8`;
+  if (existing.lastPlaylistMtimeMs > 0 && Date.now() - existing.lastPlaylistMtimeMs < 28_000) {
+    if (touchSession) {
+      existing.lastAccessAt = Date.now();
     }
-  } catch {
-    // ignore
+    return `/api/dvb-live/${sessionKey}/index.m3u8`;
   }
   return null;
 }
@@ -176,14 +170,7 @@ export function hasLiveDvbSessionReady(sessionKey: string): boolean {
   const cleanKey = String(sessionKey || '').replace(/[^a-zA-Z0-9_-]/g, '');
   const existing = liveDvbSessions.get(cleanKey);
   if (!existing || existing.dead) return false;
-  const plFile = path.join(existing.dir, 'index.m3u8');
-  if (!fs.existsSync(plFile)) return false;
-  try {
-    const st = fs.statSync(plFile);
-    return Date.now() - st.mtimeMs < 32_000;
-  } catch {
-    return false;
-  }
+  return existing.lastPlaylistMtimeMs > 0 && Date.now() - existing.lastPlaylistMtimeMs < 32_000;
 }
 
 export function destroyLiveDvbSession(key: string): void {
@@ -232,6 +219,7 @@ setInterval(() => {
       void fs.promises
         .stat(plFile)
         .then((st) => {
+          sess.lastPlaylistMtimeMs = st.mtimeMs;
           if (!sess.dead && Date.now() - st.mtimeMs > 45_000) {
             reportStreamInterruption(`dvb:${key}`, {
               cutReason: 'dvb_playlist_stalled',
@@ -481,6 +469,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
     abortController: mpegTsPipe?.abortController,
     startedAt: Date.now(),
     lastAccessAt: Date.now(),
+    lastPlaylistMtimeMs: 0,
     dead: false,
     readyPromise: Promise.resolve(false),
     startNumber: nextStartNumber,
@@ -653,6 +642,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
           const firstSegPath = path.join(sessionDir, segMatches[0]);
           const st = await fs.promises.stat(firstSegPath);
           if (st.size > 512) {
+            session.lastPlaylistMtimeMs = Date.now();
             clearInterval(poll);
             resolve(true);
             return;

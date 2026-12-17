@@ -23,6 +23,7 @@ import {
 } from './proxyUtils.ts';
 import { remuxDvbTsToAac } from './dvbTranscoder.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
+import { processBudgetGuard } from '../../services/processBudgetGuard.ts';
 import { observability } from '../../services/observabilityService.ts';
 import { getWarmPrefetchedSegment } from './liveManifestWarmCache.ts';
 import {
@@ -893,10 +894,39 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     }
     if (!rangeMatch) {
       if (clientAborted || req.destroyed || res.writableEnded) return;
+      const curlSlotCtrl = new AbortController();
+      const abortCurlSlot = () => curlSlotCtrl.abort();
+      req.once('close', abortCurlSlot);
+      let releaseCurlSlot: (() => void) | null = null;
+      try {
+        releaseCurlSlot = await processBudgetGuard.acquireSlot('curl', {
+          label: 'ts-proxy-curl',
+          priority: 'live',
+          signal: curlSlotCtrl.signal,
+          timeoutMs: 8_000,
+        });
+      } catch {
+        req.off('close', abortCurlSlot);
+        if (!res.headersSent) {
+          applyProxyCorsHeaders(res, reqId);
+          res.setHeader('X-Riffan-Failure-Reason', 'curl_concurrency_saturated');
+          res.status(503);
+        }
+        if (!res.writableEnded) res.end();
+        return;
+      } finally {
+        req.off('close', abortCurlSlot);
+      }
+      if (clientAborted || req.destroyed || res.writableEnded) {
+        releaseCurlSlot();
+        return;
+      }
+
       await new Promise<void>((resolve) => {
         const args = [
           '-4',
           '-sS',
+          '-f',
           '-L',
           '-k',
           '--proto',
@@ -922,8 +952,8 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         let curlSettled = false;
         let headerFlushed = false;
         let isCurlFmp4 = false;
-        // The raw curl streaming path does not expose a verified HTTP status/body length.
-        // Do not share its bytes as a complete upstream segment.
+        // The raw curl streaming path verifies HTTP >= 400 rejection via curl --fail,
+        // but still avoids caching untrusted partial bodies without verified Content-Length.
         let captureCurlCache = false;
         const curlCacheChunks: Buffer[] = [];
         let curlCacheBytes = 0;
@@ -955,6 +985,8 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           if (curlSettled) return;
           curlSettled = true;
           cleanupCurl();
+          releaseCurlSlot?.();
+          releaseCurlSlot = null;
           resolve();
         };
 

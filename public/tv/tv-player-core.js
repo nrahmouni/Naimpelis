@@ -1592,8 +1592,9 @@ function applyVideoState(vs, forceReload) {
       liveMaxLatencyDurationCount: isLive ? (samsungTv ? 15 : (googleTv ? 12 : (smartTv ? 9 : 8))) : 12,
       maxLiveSyncPlaybackRate: isLive && !googleTv && !samsungTv ? 1.03 : 1,
       backBufferLength: smartTv ? 15 : (isLive ? 24 : 30),
-      maxBufferLength: smartTv ? 32 : (isLive ? 36 : 45),
-      maxMaxBufferLength: smartTv ? 64 : (isLive ? 72 : 90),
+      maxBufferLength: samsungTv ? 24 : (smartTv ? 32 : (isLive ? 36 : 45)),
+      maxMaxBufferLength: samsungTv ? 45 : (smartTv ? 64 : (isLive ? 72 : 90)),
+      maxBufferSize: samsungTv ? 28 * 1000 * 1000 : (smartTv ? 38 * 1000 * 1000 : 60 * 1000 * 1000),
       maxBufferHole: samsungTv ? 1.2 : 0.5,
       highBufferWatchdogPeriod: 2,
       nudgeOffset: 0.1,
@@ -1654,15 +1655,61 @@ function applyVideoState(vs, forceReload) {
     var nonFatalMediaErrors = 0;
     var nonFatalNetErrors = 0;
     var lastNonFatalMediaAt = 0;
+    var bufferQuotaBursts = 0;
+    var lastBufferFlushAt = 0;
+    function trimTvMseBufferBehindPlayhead(reasonTag) {
+      var nowTrim = Date.now();
+      if (nowTrim - lastBufferFlushAt < 1800) return false;
+      lastBufferFlushAt = nowTrim;
+      try {
+        if (hls.config) {
+          hls.config.backBufferLength = 4;
+          hls.config.maxBufferLength = Math.min(hls.config.maxBufferLength || 24, 14);
+          hls.config.maxMaxBufferLength = Math.min(hls.config.maxMaxBufferLength || 45, 24);
+          hls.config.maxBufferSize = Math.min(hls.config.maxBufferSize || 28 * 1000 * 1000, 18 * 1000 * 1000);
+        }
+        var curPos = (videoEl && isFinite(videoEl.currentTime)) ? Number(videoEl.currentTime) : 0;
+        if (curPos > 6 && window.Hls && window.Hls.Events && window.Hls.Events.BUFFER_FLUSHING) {
+          hls.trigger(window.Hls.Events.BUFFER_FLUSHING, {
+            startOffset: 0,
+            endOffset: Math.max(0, curPos - 4),
+            type: null
+          });
+        }
+        if (typeof tvPlaybackHealth !== 'undefined' && tvPlaybackHealth) {
+          tvPlaybackHealth.lastError = String(reasonTag || 'mse_quota_trim').slice(0, 45);
+        }
+        return true;
+      } catch (eTrim) {
+        return false;
+      }
+    }
     hls.on(window.Hls.Events.FRAG_BUFFERED, function () {
       nonFatalMediaErrors = 0;
       nonFatalNetErrors = 0;
+      if (bufferQuotaBursts > 0) bufferQuotaBursts = 0;
       if (netErrorCount > 0) netErrorCount = 0;
       if (mediaErrorCount > 0) mediaErrorCount = 0;
     });
     hls.on(window.Hls.Events.ERROR, function (_ev, data) {
       if (hlsInstance !== hls || !data) return;
       tvPlaybackHealth.lastError=String(data.details || data.type || '').slice(0,45);
+      var rawErrTxt = data.err ? String((data.err.name || '') + ' ' + (data.err.message || '')) : '';
+      var isMseQuotaOrFull =
+        /quota/i.test(rawErrTxt) ||
+        (window.Hls && window.Hls.ErrorDetails && (
+          data.details === window.Hls.ErrorDetails.BUFFER_FULL_ERROR ||
+          data.details === window.Hls.ErrorDetails.BUFFER_APPEND_ERROR
+        ));
+      if (isMseQuotaOrFull) {
+        bufferQuotaBursts += 1;
+        if (/quota/i.test(rawErrTxt) || data.details === window.Hls.ErrorDetails.BUFFER_FULL_ERROR || bufferQuotaBursts >= 2) {
+          trimTvMseBufferBehindPlayhead(/quota/i.test(rawErrTxt) ? 'mse_quota_exceeded' : 'mse_buffer_full');
+          if (!data.fatal && data.details === window.Hls.ErrorDetails.BUFFER_FULL_ERROR) {
+            try { hls.startLoad(-1); } catch (eReloadBuf) {}
+          }
+        }
+      }
       if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
         tvPlaybackHealth.decodeErrors += 1;
       }

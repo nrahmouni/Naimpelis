@@ -49,6 +49,7 @@ export interface DistributedLockHandle {
 
 interface MemoryCacheEntry {
   raw: string;
+  bytes: number;
   expiresAt: number;
 }
 
@@ -70,8 +71,41 @@ interface MemoryCounterEntry {
 type ReadyListener = () => void | Promise<void>;
 
 const MAX_MEMORY_CACHE_ENTRIES = 600;
+const MAX_MEMORY_CACHE_BYTES = Math.max(
+  4 * 1024 * 1024,
+  (Number(process.env.REDIS_MEMORY_FALLBACK_MAX_MB) || 48) * 1024 * 1024
+);
 const MAX_REDIS_JSON_BYTES = Math.round(1.5 * 1024 * 1024);
 const INFO_REFRESH_MIN_MS = 10_000;
+let memoryCacheTotalBytes = 0;
+
+function setMemoryCacheEntry(key: string, raw: string, expiresAt: number): void {
+  const existing = memoryCache.get(key);
+  if (existing) {
+    memoryCacheTotalBytes = Math.max(0, memoryCacheTotalBytes - existing.bytes);
+    memoryCache.delete(key);
+  }
+  const bytes = Buffer.byteLength(raw, 'utf8');
+  memoryCache.set(key, { raw, bytes, expiresAt });
+  memoryCacheTotalBytes += bytes;
+}
+
+function deleteMemoryCacheEntry(key: string): boolean {
+  const existing = memoryCache.get(key);
+  if (!existing) return false;
+  memoryCacheTotalBytes = Math.max(0, memoryCacheTotalBytes - existing.bytes);
+  return memoryCache.delete(key);
+}
+
+function touchMemoryCacheEntry(key: string, entry: MemoryCacheEntry): void {
+  memoryCache.delete(key);
+  memoryCache.set(key, entry);
+}
+
+function clearMemoryCache(): void {
+  memoryCache.clear();
+  memoryCacheTotalBytes = 0;
+}
 
 const LUA_RELEASE_LOCK = `
 if redis.call("GET", KEYS[1]) == ARGV[1] then
@@ -374,17 +408,19 @@ const MAX_MEMORY_COUNTERS = 1000;
 
 function evictExpiredMemoryEntries(): void {
   const now = Date.now();
-  if (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+  if (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES || memoryCacheTotalBytes > MAX_MEMORY_CACHE_BYTES) {
     for (const [k, v] of memoryCache.entries()) {
       if (v.expiresAt <= now) {
-        memoryCache.delete(k);
+        deleteMemoryCacheEntry(k);
       }
-      if (memoryCache.size <= MAX_MEMORY_CACHE_ENTRIES) break;
+      if (memoryCache.size <= MAX_MEMORY_CACHE_ENTRIES && memoryCacheTotalBytes <= MAX_MEMORY_CACHE_BYTES) {
+        break;
+      }
     }
-    while (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+    while (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES || memoryCacheTotalBytes > MAX_MEMORY_CACHE_BYTES) {
       const oldestKey = memoryCache.keys().next().value;
       if (!oldestKey) break;
-      memoryCache.delete(oldestKey);
+      deleteMemoryCacheEntry(oldestKey);
     }
   }
   if (memoryLists.size > MAX_MEMORY_LISTS) {
@@ -643,16 +679,15 @@ export async function redisGetJson<T>(key: string): Promise<T | null> {
   const entry = memoryCache.get(fullKey);
   if (!entry) return null;
   if (entry.expiresAt <= Date.now()) {
-    memoryCache.delete(fullKey);
+    deleteMemoryCacheEntry(fullKey);
     return null;
   }
   // Refresh LRU recency order
-  memoryCache.delete(fullKey);
-  memoryCache.set(fullKey, entry);
+  touchMemoryCacheEntry(fullKey, entry);
   try {
     return JSON.parse(entry.raw) as T;
   } catch {
-    memoryCache.delete(fullKey);
+    deleteMemoryCacheEntry(fullKey);
     return null;
   }
 }
@@ -692,19 +727,15 @@ export async function redisSetJson(
     fallbackHits += 1;
   }
 
-  // Refresh LRU recency order
-  memoryCache.delete(fullKey);
-  memoryCache.set(fullKey, {
-    raw,
-    expiresAt: Date.now() + safeTtlSec * 1000,
-  });
+  // Refresh LRU recency order with byte-bounded eviction
+  setMemoryCacheEntry(fullKey, raw, Date.now() + safeTtlSec * 1000);
   evictExpiredMemoryEntries();
   return true;
 }
 
 export async function redisDel(key: string): Promise<void> {
   const fullKey = buildRedisKey(key);
-  memoryCache.delete(fullKey);
+  deleteMemoryCacheEntry(fullKey);
   memoryLists.delete(fullKey);
   const client = getRedisClient();
   if (!client) return;
@@ -752,15 +783,14 @@ export async function redisGetRawJson<T>(exactKey: string): Promise<T | null> {
   const entry = memoryCache.get(cleanKey);
   if (!entry) return null;
   if (entry.expiresAt <= Date.now()) {
-    memoryCache.delete(cleanKey);
+    deleteMemoryCacheEntry(cleanKey);
     return null;
   }
-  memoryCache.delete(cleanKey);
-  memoryCache.set(cleanKey, entry);
+  touchMemoryCacheEntry(cleanKey, entry);
   try {
     return JSON.parse(entry.raw) as T;
   } catch {
-    memoryCache.delete(cleanKey);
+    deleteMemoryCacheEntry(cleanKey);
     return null;
   }
 }
@@ -801,11 +831,7 @@ export async function redisSetRawJson(
     fallbackHits += 1;
   }
 
-  memoryCache.delete(cleanKey);
-  memoryCache.set(cleanKey, {
-    raw,
-    expiresAt: Date.now() + safeTtlSec * 1000,
-  });
+  setMemoryCacheEntry(cleanKey, raw, Date.now() + safeTtlSec * 1000);
   evictExpiredMemoryEntries();
   return true;
 }
@@ -813,7 +839,7 @@ export async function redisSetRawJson(
 export async function redisDelRaw(exactKey: string): Promise<void> {
   const cleanKey = String(exactKey || '').trim();
   if (!cleanKey) return;
-  memoryCache.delete(cleanKey);
+  deleteMemoryCacheEntry(cleanKey);
   memoryLists.delete(cleanKey);
   const client = getRedisClient();
   if (!client) return;
@@ -835,7 +861,7 @@ export async function redisDelByPatternRaw(pattern: string, maxKeys = 500): Prom
 
   for (const key of Array.from(memoryCache.keys())) {
     if (prefix ? key.startsWith(prefix) : key === cleanPattern) {
-      memoryCache.delete(key);
+      deleteMemoryCacheEntry(key);
       removed += 1;
     }
   }
@@ -1330,8 +1356,17 @@ export async function resetRedisForTest(): Promise<void> {
   failedCommands = 0;
   fallbackHits = 0;
   resolvedMeta = null;
-  memoryCache.clear();
+  clearMemoryCache();
   memoryLists.clear();
   memoryLocks.clear();
   memoryCounters.clear();
+}
+
+export function getRedisMemoryCacheStats() {
+  return {
+    entries: memoryCache.size,
+    totalBytes: memoryCacheTotalBytes,
+    maxEntries: MAX_MEMORY_CACHE_ENTRIES,
+    maxBytes: MAX_MEMORY_CACHE_BYTES,
+  };
 }

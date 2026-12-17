@@ -169,6 +169,7 @@ export async function clearStaleCachesAndReload(opts?: {
   force?: boolean;
   unregisterSw?: boolean;
   bypassCooldown?: boolean;
+  onBeforeReload?: () => void;
 }): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   try {
@@ -179,6 +180,7 @@ export async function clearStaleCachesAndReload(opts?: {
       }
     }
     sessionStorage.setItem(AUTO_RELOAD_GUARD_KEY, String(Date.now()));
+    opts?.onBeforeReload?.();
   } catch {
     // ignore storage errors
   }
@@ -336,15 +338,22 @@ export async function checkRemoteAppVersion(
             remoteBuild,
           };
         }
-        try {
-          localStorage.setItem(BUILD_STORAGE_KEY, remoteBuild);
-          localStorage.setItem(VERSION_STORAGE_KEY, remoteWebVersion);
-        } catch {
-          // ignore
+        const triggered = await clearStaleCachesAndReload({
+          bypassCooldown: Boolean(opts.manualCheck),
+          onBeforeReload: () => {
+            try {
+              localStorage.setItem(BUILD_STORAGE_KEY, remoteBuild);
+              localStorage.setItem(VERSION_STORAGE_KEY, remoteWebVersion);
+            } catch {
+              // ignore
+            }
+          },
+        });
+        if (!triggered) {
+          opts.onDeferredUpdate?.(displayVersionLabel);
         }
-        const triggered = await clearStaleCachesAndReload({ bypassCooldown: Boolean(opts.manualCheck) });
         return {
-          status: triggered ? 'reloading' : 'up-to-date',
+          status: triggered ? 'reloading' : 'deferred',
           currentVersion: CLIENT_APP_VERSION,
           remoteVersion: remoteWebVersion,
           remoteBuild,
@@ -365,15 +374,22 @@ export async function checkRemoteAppVersion(
           remoteBuild,
         };
       }
-      try {
-        localStorage.setItem(VERSION_STORAGE_KEY, remoteWebVersion);
-        if (remoteBuild) localStorage.setItem(BUILD_STORAGE_KEY, remoteBuild);
-      } catch {
-        // ignore
+      const triggered = await clearStaleCachesAndReload({
+        bypassCooldown: Boolean(opts.manualCheck),
+        onBeforeReload: () => {
+          try {
+            localStorage.setItem(VERSION_STORAGE_KEY, remoteWebVersion);
+            if (remoteBuild) localStorage.setItem(BUILD_STORAGE_KEY, remoteBuild);
+          } catch {
+            // ignore
+          }
+        },
+      });
+      if (!triggered) {
+        opts.onDeferredUpdate?.(displayVersionLabel);
       }
-      const triggered = await clearStaleCachesAndReload({ bypassCooldown: Boolean(opts.manualCheck) });
       return {
-        status: triggered ? 'reloading' : 'up-to-date',
+        status: triggered ? 'reloading' : 'deferred',
         currentVersion: CLIENT_APP_VERSION,
         remoteVersion: remoteWebVersion,
         remoteBuild,

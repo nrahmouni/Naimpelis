@@ -7,6 +7,7 @@ import { SourceHealthLabel } from './SourceHealthLabel';
 import { extractTechnicalSourceInfo } from './trackLabelUtils';
 import { getUxQualitySummary } from '../../utils/uxQualityMetrics';
 import { getActivePlaybackDiagnosticError } from '../../utils/playbackDiagnosticTracer';
+import { useVisibilityInterval } from '../../utils/visibilityInterval';
 
 interface Snapshot {
   online: boolean;
@@ -60,15 +61,18 @@ export function PlaybackDiagnostics({
   const [open, setOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<Snapshot>(() => readSnapshot(videoRef.current));
 
+  useVisibilityInterval(() => {
+    if (!open) return;
+    setSnapshot(readSnapshot(videoRef.current));
+  }, open ? 2000 : null);
+
   useEffect(() => {
     if (!open) return;
     const update = () => setSnapshot(readSnapshot(videoRef.current));
     update();
-    const timer = window.setInterval(update, 2000);
     window.addEventListener('online', update);
     window.addEventListener('offline', update);
     return () => {
-      window.clearInterval(timer);
       window.removeEventListener('online', update);
       window.removeEventListener('offline', update);
     };

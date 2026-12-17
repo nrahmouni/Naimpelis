@@ -139,10 +139,15 @@ export function reportClientVitalsOnce(vertical: ClientVerticalKind = 'tv'): voi
 const MAX_CLIENT_ERROR_REPORTS = 6;
 const TELEMETRY_RATE_WINDOW_MS = 60_000;
 const TELEMETRY_MAX_IN_WINDOW = 10;
+const ERROR_DEDUP_TTL_MS = 90_000;
+const MAX_QUEUED_TELEMETRY_EVENTS = 15;
 let errorReporterInstalled = false;
+let onlineRetryListenerInstalled = false;
 const recentTelemetryFingerprints = new Map<string, number>();
+const pendingTelemetryQueue: Array<Record<string, unknown>> = [];
 let windowStartedAt = 0;
 let windowCount = 0;
+let flushingPendingTelemetry = false;
 
 export function buildClientErrorFingerprint(message: string, source = ''): string {
   return `${String(message || '').trim().slice(0, 120)}|${String(source || '').trim().slice(0, 80)}`;
@@ -164,6 +169,94 @@ export function shouldReportClientError(
   return true;
 }
 
+export function shouldReportClientErrorWithTtl(
+  seenTimestamps: Map<string, number>,
+  message: string,
+  source = '',
+  nowMs = Date.now(),
+  ttlMs = ERROR_DEDUP_TTL_MS,
+  maxActiveEntries = 32
+): boolean {
+  const cleanMsg = String(message || '').trim();
+  if (!cleanMsg) return false;
+  if (/ResizeObserver loop|Script error\.?$/i.test(cleanMsg)) return false;
+  for (const [k, ts] of seenTimestamps.entries()) {
+    if (nowMs - ts >= ttlMs) {
+      seenTimestamps.delete(k);
+    }
+  }
+  const fp = buildClientErrorFingerprint(cleanMsg, source);
+  const prevAt = seenTimestamps.get(fp);
+  if (prevAt !== undefined && nowMs - prevAt < ttlMs) return false;
+  if (seenTimestamps.size >= maxActiveEntries) {
+    const oldestKey = seenTimestamps.keys().next().value;
+    if (oldestKey) seenTimestamps.delete(oldestKey);
+  }
+  seenTimestamps.set(fp, nowMs);
+  return true;
+}
+
+function enqueuePendingTelemetry(payload: Record<string, unknown>): void {
+  pendingTelemetryQueue.push(payload);
+  while (pendingTelemetryQueue.length > MAX_QUEUED_TELEMETRY_EVENTS) {
+    pendingTelemetryQueue.shift();
+  }
+}
+
+export function getPendingTelemetryQueueSize(): number {
+  return pendingTelemetryQueue.length;
+}
+
+export async function flushPendingTelemetryEvents(): Promise<number> {
+  if (typeof window === 'undefined' || flushingPendingTelemetry || pendingTelemetryQueue.length === 0) {
+    return 0;
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return 0;
+  }
+  flushingPendingTelemetry = true;
+  let sentCount = 0;
+  try {
+    const batch = pendingTelemetryQueue.splice(0, MAX_QUEUED_TELEMETRY_EVENTS);
+    for (let i = 0; i < batch.length; i += 1) {
+      const item = batch[i];
+      try {
+        const res = await fetch('/api/metrics/client-errors', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(item),
+          keepalive: true,
+        });
+        if (!res.ok && res.status >= 500) {
+          pendingTelemetryQueue.unshift(...batch.slice(i));
+          while (pendingTelemetryQueue.length > MAX_QUEUED_TELEMETRY_EVENTS) {
+            pendingTelemetryQueue.pop();
+          }
+          break;
+        }
+        sentCount += 1;
+      } catch {
+        pendingTelemetryQueue.unshift(...batch.slice(i));
+        while (pendingTelemetryQueue.length > MAX_QUEUED_TELEMETRY_EVENTS) {
+          pendingTelemetryQueue.pop();
+        }
+        break;
+      }
+    }
+    return sentCount;
+  } finally {
+    flushingPendingTelemetry = false;
+  }
+}
+
+function ensureOnlineTelemetryFlushListener(): void {
+  if (onlineRetryListenerInstalled || typeof window === 'undefined') return;
+  onlineRetryListenerInstalled = true;
+  window.addEventListener('online', () => {
+    void flushPendingTelemetryEvents();
+  });
+}
+
 export function reportClientTelemetryEvent(input: {
   message: string;
   source?: string;
@@ -174,6 +267,7 @@ export function reportClientTelemetryEvent(input: {
   durationMs?: number;
 }): void {
   if (typeof window === 'undefined') return;
+  ensureOnlineTelemetryFlushListener();
   const cleanMsg = String(input.message || '').trim();
   if (!cleanMsg || /ResizeObserver loop|Script error\.?$/i.test(cleanMsg)) return;
 
@@ -195,35 +289,53 @@ export function reportClientTelemetryEvent(input: {
   }
   windowCount += 1;
 
+  const payload: Record<string, unknown> = {
+    message: cleanMsg.slice(0, 380),
+    source: input.source ? String(input.source).slice(0, 220) : undefined,
+    stack: input.stack ? String(input.stack).slice(0, 1100) : undefined,
+    platform: detectClientPlatformKind(),
+    vertical: input.vertical || 'tv',
+    component: input.component || 'frontend',
+    severity: input.severity || 'error',
+    durationMs: typeof input.durationMs === 'number' ? Math.max(0, Math.round(input.durationMs)) : undefined,
+    appVersion: CLIENT_APP_VERSION,
+  };
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    enqueuePendingTelemetry(payload);
+    return;
+  }
+
+  void flushPendingTelemetryEvents();
+
   try {
     void fetch('/api/metrics/client-errors', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        message: cleanMsg.slice(0, 380),
-        source: input.source ? String(input.source).slice(0, 220) : undefined,
-        stack: input.stack ? String(input.stack).slice(0, 1100) : undefined,
-        platform: detectClientPlatformKind(),
-        vertical: input.vertical || 'tv',
-        component: input.component || 'frontend',
-        severity: input.severity || 'error',
-        durationMs: typeof input.durationMs === 'number' ? Math.max(0, Math.round(input.durationMs)) : undefined,
-        appVersion: CLIENT_APP_VERSION,
-      }),
+      body: JSON.stringify(payload),
       keepalive: true,
-    }).catch(() => {});
+    })
+      .then((res) => {
+        if (!res.ok && res.status >= 500) {
+          enqueuePendingTelemetry(payload);
+        }
+      })
+      .catch(() => {
+        enqueuePendingTelemetry(payload);
+      });
   } catch {
-    // non-fatal telemetry
+    enqueuePendingTelemetry(payload);
   }
 }
 
 export function installGlobalClientErrorReporter(): void {
   if (errorReporterInstalled || typeof window === 'undefined') return;
   errorReporterInstalled = true;
-  const seen = new Set<string>();
+  ensureOnlineTelemetryFlushListener();
+  const seenWithTtl = new Map<string, number>();
 
   const postError = (message: string, source?: string, stack?: string) => {
-    if (!shouldReportClientError(seen, message, source)) return;
+    if (!shouldReportClientErrorWithTtl(seenWithTtl, message, source)) return;
     reportClientTelemetryEvent({
       message,
       source,

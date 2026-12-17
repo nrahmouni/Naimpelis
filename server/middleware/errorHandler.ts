@@ -1,7 +1,43 @@
 import type express from 'express';
 import type { ZodType } from 'zod';
 import { ENV } from '../config/env.ts';
+import { isRedisReady, redisIncrWindow } from '../db/redisClient.ts';
 import { logger } from '../utils/logger.ts';
+
+export function buildContentSecurityPolicy(options?: {
+  isProd?: boolean;
+  publicBaseUrl?: string;
+  extraFrameAncestors?: string;
+  allowUnsafeEval?: boolean;
+}): string {
+  const isProd = options?.isProd ?? ENV.isProd;
+  const publicBaseUrl = options?.publicBaseUrl ?? ENV.publicBaseUrl;
+  const extraFrameAncestors =
+    options?.extraFrameAncestors ?? String(process.env.CSP_FRAME_ANCESTORS || '').trim();
+  const allowUnsafeEval =
+    options?.allowUnsafeEval ??
+    (!isProd || String(process.env.CSP_ALLOW_UNSAFE_EVAL || '').trim() === '1');
+  const frameAncestors = ["'self'", publicBaseUrl || '', extraFrameAncestors]
+    .filter(Boolean)
+    .join(' ');
+
+  const scriptTokens = ["'self'", 'https:', "'unsafe-inline'", ...(allowUnsafeEval ? ["'unsafe-eval'"] : [])];
+
+  return [
+    "default-src 'self' https:",
+    `script-src ${scriptTokens.join(' ')}`,
+    "style-src 'self' https: 'unsafe-inline'",
+    "img-src 'self' https: data: blob:",
+    "media-src 'self' https: http: data: blob:",
+    "connect-src 'self' https: http: ws: wss: data: blob:",
+    "font-src 'self' https: data:",
+    "worker-src 'self' blob:",
+    "form-action 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    `frame-ancestors ${frameAncestors}`,
+  ].join('; ') + ';';
+}
 
 export function securityHeadersMiddleware(
   req: express.Request,
@@ -15,18 +51,102 @@ export function securityHeadersMiddleware(
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('X-DNS-Prefetch-Control', 'on');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
-  const extraFrameAncestors = String(process.env.CSP_FRAME_ANCESTORS || '').trim();
-  const frameAncestors = ["'self'", ENV.publicBaseUrl || '', extraFrameAncestors]
-    .filter(Boolean)
-    .join(' ');
-  res.setHeader(
-    'Content-Security-Policy',
-    `default-src 'self' https: data: blob: ws: wss: 'unsafe-inline' 'unsafe-eval'; object-src 'none'; base-uri 'self'; frame-ancestors ${frameAncestors};`
-  );
+  res.setHeader('Content-Security-Policy', buildContentSecurityPolicy());
   if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
   next();
+}
+
+const STREAM_OR_LONG_POLL_API_PREFIXES = [
+  '/api/hls-proxy',
+  '/api/ts-proxy',
+  '/api/dvb-live',
+  '/api/belix/stream',
+  '/api/belix/seg',
+  '/api/belix/sub',
+  '/api/futbolvivo/live',
+  '/api/futbolvivo/seg',
+  '/api/futbolvivo/sub',
+  '/api/providers/live',
+  '/api/providers/seg',
+  '/api/providers/sub',
+  '/api/providers/vod',
+  '/api/providers/series-stream',
+  '/api/iptv/live',
+  '/api/live-replay',
+  '/api/music/stream-proxy',
+  '/api/cast/media',
+  '/api/drive/media',
+  '/api/events/stream',
+  '/api/sports/match-events/stream',
+  '/api/v1/search/universal/stream',
+  '/api/admin/logs/stream',
+  '/api/clips/',
+  '/api/cinestudio/',
+];
+
+const HEAVY_API_PREFIXES = [
+  '/api/extract',
+  '/api/ai',
+  '/api/clipbox',
+  '/api/apk',
+  '/api/marketing',
+];
+
+export function resolveApiRouteDeadlineMs(path: string): number | null {
+  const cleanPath = String(path || '').toLowerCase();
+  if (!cleanPath.startsWith('/api')) return null;
+  if (STREAM_OR_LONG_POLL_API_PREFIXES.some((prefix) => cleanPath.startsWith(prefix))) {
+    return null;
+  }
+  if (HEAVY_API_PREFIXES.some((prefix) => cleanPath.startsWith(prefix))) {
+    return 90_000;
+  }
+  return 30_000;
+}
+
+export function createApiRequestDeadlineMiddleware() {
+  return function apiRequestDeadlineMiddleware(
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+  ): void {
+    const deadlineMs = resolveApiRouteDeadlineMs(req.path);
+    if (!deadlineMs) {
+      next();
+      return;
+    }
+
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled || res.writableEnded || res.destroyed) return;
+      settled = true;
+      const requestId =
+        (typeof req.headers['x-request-id'] === 'string' && req.headers['x-request-id']) || undefined;
+      logger.warn(
+        { component: 'http', requestId, method: req.method, path: req.path, deadlineMs },
+        'api_request_deadline_exceeded'
+      );
+      if (!res.headersSent) {
+        res.status(504).json({
+          success: false,
+          ok: false,
+          error: 'Request timeout',
+          ...(requestId ? { requestId } : {}),
+        });
+      }
+    }, deadlineMs);
+    timer.unref?.();
+
+    const cleanup = () => {
+      settled = true;
+      clearTimeout(timer);
+    };
+    res.once('finish', cleanup);
+    res.once('close', cleanup);
+    next();
+  };
 }
 
 export function applyPublicCacheHeaders(
@@ -69,6 +189,11 @@ export interface SlidingRateLimiterOptions {
   skip?: (req: express.Request) => boolean;
 }
 
+function resolveTrustedClientIp(req: express.Request): string {
+  const direct = String(req.ip || req.socket?.remoteAddress || '').trim();
+  return direct || 'unknown';
+}
+
 export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOptions) {
   const buckets = new Map<string, RateBucket>();
   const { maxRequests, windowMs, keyPrefix = 'api', skip } = options;
@@ -91,29 +216,13 @@ export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOption
     }
   };
 
-  return function rateLimitMiddleware(
-    req: express.Request,
+  const applyLocalRateLimit = (
+    key: string,
+    now: number,
     res: express.Response,
     next: express.NextFunction
-  ): void {
-    if (skip && skip(req)) {
-      next();
-      return;
-    }
-    const now = Date.now();
+  ) => {
     pruneExpired(now);
-
-    let clientIp = req.ip || '';
-    if (!clientIp || clientIp === 'unknown') {
-      const xff = req.headers['x-forwarded-for'];
-      if (typeof xff === 'string' && xff.length > 0) {
-        const commaIdx = xff.indexOf(',');
-        clientIp = (commaIdx === -1 ? xff : xff.slice(0, commaIdx)).trim();
-      }
-    }
-    if (!clientIp) clientIp = 'unknown';
-
-    const key = `${keyPrefix}:${clientIp}`;
     let bucket = buckets.get(key);
 
     if (!bucket || now >= bucket.resetAt) {
@@ -139,6 +248,53 @@ export function createSlidingWindowRateLimiter(options: SlidingRateLimiterOption
       return;
     }
     next();
+  };
+
+  return function rateLimitMiddleware(
+    req: express.Request,
+    res: express.Response,
+    next: express.NextFunction
+  ): void {
+    if (skip && skip(req)) {
+      next();
+      return;
+    }
+    const now = Date.now();
+    const clientIp = resolveTrustedClientIp(req);
+    const key = `${keyPrefix}:${clientIp}`;
+
+    if (isRedisReady()) {
+      void redisIncrWindow(`rl:${key}`, windowMs)
+        .then((result) => {
+          if (!result) {
+            applyLocalRateLimit(key, Date.now(), res, next);
+            return;
+          }
+          const ttlMs = Math.max(1000, result.ttlMs);
+          const resetHeader = String(Math.ceil((Date.now() + ttlMs) / 1000));
+          const remaining = maxRequests > result.count ? maxRequests - result.count : 0;
+          res.setHeader('X-RateLimit-Limit', maxRequestsHeader);
+          res.setHeader('X-RateLimit-Remaining', String(remaining));
+          res.setHeader('X-RateLimit-Reset', resetHeader);
+          if (result.count > maxRequests) {
+            const retryAfterSec = Math.max(1, Math.ceil(ttlMs / 1000));
+            res.setHeader('Retry-After', String(retryAfterSec));
+            res.status(429).json({
+              success: false,
+              error: 'Rate limit exceeded. Please retry shortly.',
+              retryAfterSec,
+            });
+            return;
+          }
+          next();
+        })
+        .catch(() => {
+          applyLocalRateLimit(key, Date.now(), res, next);
+        });
+      return;
+    }
+
+    applyLocalRateLimit(key, now, res, next);
   };
 }
 

@@ -72,7 +72,7 @@ function loadTvGameScriptOnce(src, done) {
 if (TV_GAME_LOADED_SCRIPTS[src]) { done(null); return; }
 if (TV_GAME_LOADING_SCRIPTS[src]) { TV_GAME_LOADING_SCRIPTS[src].push(done); return; }
 TV_GAME_LOADING_SCRIPTS[src] = [done];
-var ver = '?v=' + encodeURIComponent(String(window.__RIFFAN_TV_BUILD__ || '20261213-tv-console-3'));
+var ver = '?v=' + encodeURIComponent(String((typeof currentTvBuildSig === 'string' && currentTvBuildSig) ? currentTvBuildSig : (window.__RIFFAN_TV_BUILD__ || '20261217-tizen-fix5')));
 var s = document.createElement('script');
 s.async = true;
 s.src = (window.location.protocol === 'file:' && src.charAt(0) === '/' ? '.' + src : src) + ver;
@@ -248,6 +248,9 @@ if(embeddedFrame){
   tvGameKeyHandler=null;tvGameKeyUpHandler=null;
   if(oldScreen){oldScreen.style.display='none';oldScreen.innerHTML='';oldScreen.removeAttribute('data-game');}
   tvGameReleaseHistory(fromPop===true);
+  if (typeof pendingTvAutoUpdateBuild !== 'undefined' && pendingTvAutoUpdateBuild && typeof applyPendingTvAutoUpdate === 'function') {
+    if (applyPendingTvAutoUpdate()) return;
+  }
   setTimeout(function(){if(!TV_GAME_ACTIVE){var card=(typeof lastHubFocusedEl!=='undefined'&&lastHubFocusedEl&&document.documentElement.contains(lastHubFocusedEl))?lastHubFocusedEl:document.querySelector('#hub-dynamic-content .tv-premium-game,#catalog .tv-premium-game');if(card&&card.focus)card.focus();}},40);
   return;
 }
@@ -299,6 +302,9 @@ try { TV_GAME_CTX_AUDIO.suspend(); } catch (e) {}
 TV_GAME_ACTIVE = '';
 var scr = document.getElementById('tv-games-screen');
 if (scr) { scr.style.display = 'none'; scr.innerHTML = ''; }
+if (typeof pendingTvAutoUpdateBuild !== 'undefined' && pendingTvAutoUpdateBuild && typeof applyPendingTvAutoUpdate === 'function') {
+  if (applyPendingTvAutoUpdate()) return;
+}
 setTimeout(function () {
 if (!TV_GAME_ACTIVE && lastHubFocusedEl && lastHubFocusedEl.focus && document.documentElement.contains(lastHubFocusedEl)) {
 lastHubFocusedEl.focus();
@@ -528,7 +534,8 @@ function renderTvGamesCatalogInto(container) {
 window.renderTvGamesCatalogInto = renderTvGamesCatalogInto;
 function launchLoadedTvGame(gameId, scr) {
 if (window.RiffanOriginals && window.RiffanOriginals.catalog.some(function(g){return g.id===gameId;})) {
-var css=document.getElementById('riffan-originals-css');if(!css){css=document.createElement('link');css.id='riffan-originals-css';css.rel='stylesheet';css.href=(window.location.protocol==='file:'?'.':'')+'/tv/riffan-originals.css?v=20261213-ux3';document.head.appendChild(css);}
+var tvOrigVer=(typeof currentTvBuildSig==='string'&&currentTvBuildSig)?currentTvBuildSig:(window.__RIFFAN_TV_BUILD__||'20261217-tizen-fix5');
+var css=document.getElementById('riffan-originals-css');if(!css){css=document.createElement('link');css.id='riffan-originals-css';css.rel='stylesheet';css.href=(window.location.protocol==='file:'?'.':'')+'/tv/riffan-originals.css?v='+encodeURIComponent(String(tvOrigVer));document.head.appendChild(css);}
 window.riffanOriginalHandle=window.RiffanOriginals.mount(scr,gameId,closeTvGame,true);
 tvGameKeyHandler=function(e,c){return window.riffanOriginalHandle.key(e,c,true);};tvGameKeyUpHandler=function(e,c){return window.riffanOriginalHandle.key(e,c,false);};return;}
 if (gameId === 'motiontv' && typeof window.startTvMotionArenaGame === 'function') {
@@ -630,7 +637,8 @@ function openTvGame(gameId) {
   scr.style.display='flex';scr.tabIndex=-1;
   scr.style.outline='none';
   var frame=document.createElement('iframe');frame.id='tv-riffan-racing-frame';
-  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v=library24';
+  var tvGameVer=(typeof currentTvBuildSig==='string'&&currentTvBuildSig)?currentTvBuildSig:(window.__RIFFAN_TV_BUILD__||'20261217-tizen-fix5');
+  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v='+encodeURIComponent(String(tvGameVer));
   frame.style.cssText='display:block;width:100%;height:100%;min-height:0;border:0;background:#101318;flex:1';
   frame.setAttribute('allow','autoplay; fullscreen; gamepad');frame.setAttribute('allowfullscreen','');
   frame.tabIndex=-1;

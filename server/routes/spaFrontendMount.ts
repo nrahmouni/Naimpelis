@@ -180,6 +180,9 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
         return;
       }
+      if (filePath.includes(`${path.sep}games${path.sep}`)) {
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      }
       if (/\.(?:js|css|svg|json|html)$/i.test(filePath)) {
         res.setHeader('Vary', 'Accept-Encoding');
       }
@@ -197,13 +200,17 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
     },
   };
 
+  if (!isProd && fs.existsSync(publicDir)) {
+    app.use(express.static(publicDir, staticCacheOptions));
+  }
+
   if (fs.existsSync(distDir)) {
     app.use(express.static(distDir, staticCacheOptions));
   } else {
     logger.warn({ distDir }, 'production_dist_directory_missing');
   }
 
-  if (fs.existsSync(publicDir)) {
+  if (isProd && fs.existsSync(publicDir)) {
     app.use(express.static(publicDir, staticCacheOptions));
   }
 
@@ -214,6 +221,9 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
     if (
       req.path === '/tv' ||
       req.path === '/tv/' ||
+      req.path === '/tv-receiver' ||
+      req.path === '/tv-receiver.html' ||
+      req.path === '/receptor-tv' ||
       req.path === '/tvlg' ||
       req.path === '/tvlg/' ||
       req.path === '/lgtv' ||

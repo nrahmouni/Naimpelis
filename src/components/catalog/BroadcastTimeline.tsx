@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Clock, Play } from 'lucide-react';
 import type { AppLanguage, ChannelLiveEpg, SpanishTdtChannel } from '../../types';
 import { pickLang } from '../../utils/i18n';
+import { useVisibilityInterval } from '../../utils/visibilityInterval';
 import { ChannelLogoBadge } from '../ui/ChannelLogoBadge';
 import { getTimelineBlocks, GUIDE_WINDOW_MS, HALF_HOUR_MS } from './epgTimelineGeometry';
 
@@ -16,10 +17,7 @@ interface Props {
 export function BroadcastTimeline({ lang, channels, getChannelLiveEpg, onPlayChannel, onOpenDetails }: Props) {
   const [now, setNow] = useState(Date.now);
   const [offset, setOffset] = useState(0);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  useVisibilityInterval(() => setNow(Date.now()), 30_000);
   const base = Math.floor(now / HALF_HOUR_MS) * HALF_HOUR_MS;
   const start = base + offset * HALF_HOUR_MS;
   const end = start + GUIDE_WINDOW_MS;

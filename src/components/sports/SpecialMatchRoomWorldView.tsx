@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useVisibilityInterval } from '../../utils/visibilityInterval';
 import {
   Activity,
   AlertTriangle,
@@ -181,11 +182,8 @@ export const SpecialMatchRoomWorldView: React.FC<SpecialMatchRoomWorldViewProps>
   const [lineupTeamView, setLineupTeamView] = useState<'both' | 'home' | 'away'>('both');
   const [selectedPlayer, setSelectedPlayer] = useState<FootballMatchLineupPlayer | null>(null);
 
-  // 1-second local countdown ticker
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
+  // 1-second local countdown ticker (pauses when tab hidden)
+  useVisibilityInterval(() => setNowMs(Date.now()), 1000);
 
   // Fetch football board standalone if user opened /especial-partido directly or matches haven't hydrated
   const fetchFreshBoard = useCallback(async (forceRefresh = false) => {
@@ -332,20 +330,25 @@ export const SpecialMatchRoomWorldView: React.FC<SpecialMatchRoomWorldViewProps>
     }
   }, []);
 
+  const detailsPollKickoffMs = Number(baseMatch?.matchMeta?.kickoffMs || 0);
+  const isNearOrLive = Boolean(
+    baseMatch &&
+      (baseMatch.isLive ||
+        baseMatch.matchMeta?.statusState === 'live' ||
+        (detailsPollKickoffMs > 0 && detailsPollKickoffMs - Date.now() <= 60 * 60 * 1000))
+  );
+  const matchDetailsPollMs = baseMatch ? (isNearOrLive ? 25_000 : 60_000) : null;
+
   useEffect(() => {
     if (!baseMatch) return;
     void loadMatchDetails(baseMatch);
-    const kickoffMs = Number(baseMatch.matchMeta?.kickoffMs || 0);
-    const isNearOrLive =
-      baseMatch.isLive ||
-      baseMatch.matchMeta?.statusState === 'live' ||
-      (kickoffMs > 0 && kickoffMs - Date.now() <= 60 * 60 * 1000);
-    const pollMs = isNearOrLive ? 25_000 : 60_000;
-    const timer = window.setInterval(() => {
-      void loadMatchDetails(baseMatch);
-    }, pollMs);
-    return () => window.clearInterval(timer);
   }, [baseMatch?.id, loadMatchDetails]);
+
+  useVisibilityInterval(() => {
+    if (baseMatch) {
+      void loadMatchDetails(baseMatch);
+    }
+  }, matchDetailsPollMs);
 
   if (!activeMatchWithVerifiedChannels || !activeMatchWithVerifiedChannels.matchMeta) {
     return (

@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
+import { useVisibilityInterval } from '../utils/visibilityInterval';
 import {
   Maximize2,
   Minimize2,
@@ -117,12 +118,11 @@ export const RoomBoardGamePanel: React.FC<RoomBoardGamePanelProps> = ({
     return m;
   }, [voiceChat]);
 
-  useEffect(() => {
-    if (!gameState || gameState.status !== 'playing') return;
-    setNowTs(Date.now());
-    const id = window.setInterval(() => setNowTs(Date.now()), 250);
-    return () => window.clearInterval(id);
-  }, [gameState?.status, gameState?.turnDeadlineAt, gameState?.updatedAt]);
+  useVisibilityInterval(
+    () => setNowTs(Date.now()),
+    gameState?.status === 'playing' ? 250 : null,
+    gameState?.status === 'playing'
+  );
 
   useEffect(() => {
     setSelected(null);

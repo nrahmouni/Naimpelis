@@ -11,6 +11,7 @@ import {
   isPostgresConfigured,
   isPostgresReady,
   isUndefinedTableError,
+  onPostgresReady,
   recordPostgresOperationError,
   type PostgresHealthSnapshot,
 } from '../db/postgresClient.ts';
@@ -74,6 +75,11 @@ const memoryAuditLog: StoredAuditEvent[] = [];
 const qoeWriteQueue: QueuedQoeInsertRow[] = [];
 let qoeFlushTimer: ReturnType<typeof setTimeout> | null = null;
 let qoeFlushInFlight: Promise<boolean> | null = null;
+let qoePgReadyHookRegistered = false;
+
+export function getQoeWriteQueueSize(): number {
+  return qoeWriteQueue.length;
+}
 
 async function flushQoeWriteQueue(): Promise<boolean> {
   if (qoeFlushTimer) {
@@ -87,7 +93,8 @@ async function flushQoeWriteQueue(): Promise<boolean> {
     let allOk = true;
     while (qoeWriteQueue.length > 0) {
       if (!isPostgresReady()) {
-        qoeWriteQueue.length = 0;
+        // Keep bounded ring buffer intact until PostgreSQL recovers
+        scheduleQoeFlush(10_000);
         return false;
       }
       const batch = qoeWriteQueue.splice(0, QOE_BATCH_FLUSH_SIZE);
@@ -97,10 +104,25 @@ async function flushQoeWriteQueue(): Promise<boolean> {
           await db.insert(qoeMetrics).values(batch);
           return true;
         });
-        if (!inserted) allOk = false;
+        if (!inserted) {
+          allOk = false;
+          // Re-queue tail up to QOE_BATCH_MAX_QUEUE without overflowing
+          for (const item of batch) {
+            if (qoeWriteQueue.length >= QOE_BATCH_MAX_QUEUE) qoeWriteQueue.shift();
+            qoeWriteQueue.push(item);
+          }
+          scheduleQoeFlush(10_000);
+          return false;
+        }
       } catch (err) {
         allOk = false;
         logger.warn({ err, batchSize: batch.length }, 'qoe_postgres_insert_fallback');
+        for (const item of batch) {
+          if (qoeWriteQueue.length >= QOE_BATCH_MAX_QUEUE) qoeWriteQueue.shift();
+          qoeWriteQueue.push(item);
+        }
+        scheduleQoeFlush(10_000);
+        return false;
       }
     }
     return allOk;
@@ -112,12 +134,12 @@ async function flushQoeWriteQueue(): Promise<boolean> {
   return qoeFlushInFlight;
 }
 
-function scheduleQoeFlush(): void {
+function scheduleQoeFlush(delayMs = QOE_BATCH_FLUSH_INTERVAL_MS): void {
   if (qoeFlushTimer) return;
   qoeFlushTimer = setTimeout(() => {
     qoeFlushTimer = null;
     void flushQoeWriteQueue();
-  }, QOE_BATCH_FLUSH_INTERVAL_MS);
+  }, Math.max(500, delayMs));
   qoeFlushTimer.unref?.();
 }
 
@@ -182,6 +204,15 @@ export async function initializeTelemetryStore(): Promise<void> {
     }
   } catch {
     // ignore corrupted audit cache
+  }
+
+  if (!qoePgReadyHookRegistered) {
+    qoePgReadyHookRegistered = true;
+    onPostgresReady(() => {
+      if (qoeWriteQueue.length > 0) {
+        scheduleQoeFlush(500);
+      }
+    });
   }
 
   const [pgConnected] = await Promise.all([
@@ -262,22 +293,23 @@ export function getTelemetryStorageStatus(): {
 export async function persistQoeSample(
   sample: QoeSample & { vertical?: string }
 ): Promise<void> {
+  while (qoeWriteQueue.length >= QOE_BATCH_MAX_QUEUE) {
+    qoeWriteQueue.shift();
+  }
+  qoeWriteQueue.push({
+    sampleId: sample.id,
+    platform: sample.platform,
+    vertical: sample.vertical || 'tv',
+    startupMs: sample.startupMs,
+    rebufferCount: sample.rebufferCount,
+    rebufferMs: sample.rebufferMs,
+    resolution: sample.resolution || null,
+    stallFailoverUsed: Boolean(sample.stallFailoverUsed),
+    failed: Boolean(sample.failed),
+    sourceUrl: sample.sourceUrl || null,
+  });
+
   if (isPostgresReady()) {
-    while (qoeWriteQueue.length >= QOE_BATCH_MAX_QUEUE) {
-      qoeWriteQueue.shift();
-    }
-    qoeWriteQueue.push({
-      sampleId: sample.id,
-      platform: sample.platform,
-      vertical: sample.vertical || 'tv',
-      startupMs: sample.startupMs,
-      rebufferCount: sample.rebufferCount,
-      rebufferMs: sample.rebufferMs,
-      resolution: sample.resolution || null,
-      stallFailoverUsed: Boolean(sample.stallFailoverUsed),
-      failed: Boolean(sample.failed),
-      sourceUrl: sample.sourceUrl || null,
-    });
     void insertPlaybackMetric({
       sampleId: sample.id,
       platform: sample.platform,
@@ -302,6 +334,8 @@ export async function persistQoeSample(
       scheduleQoeFlush();
       return;
     }
+  } else if (isPostgresConfigured()) {
+    scheduleQoeFlush(10_000);
   }
 
   if (isDistributedStoreEnabled()) {

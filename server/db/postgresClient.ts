@@ -1432,22 +1432,19 @@ export function recordPostgresOperationError(label: string, err: unknown): void 
   });
 }
 
-function isNonRetryablePostgresInitError(err: unknown, cfg: ResolvedPostgresConfig): boolean {
+export function isNonRetryablePostgresInitError(err: unknown, cfg: ResolvedPostgresConfig): boolean {
   const code =
     err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code || '') : '';
   const msg = err instanceof Error ? err.message : String(err || '');
-  if (code === 'ENOENT' || code === 'EACCES' || code === '28P01' || code === '28000' || code === '3D000') {
+  // Only permanent credential / permissions / missing database errors should disable reconnects.
+  // Transient socket ENOENT or unexpected termination during sidecar startup can recover with backoff.
+  if (code === 'EACCES' || code === '28P01' || code === '28000' || code === '3D000') {
     return true;
   }
-  if (/connect\s+ENOENT|password authentication failed|database\s+"[^"]+"\s+does not exist/i.test(msg)) {
+  if (/password authentication failed|database\s+"[^"]+"\s+does not exist/i.test(msg)) {
     return true;
   }
-  if (
-    (cfg.discoveredSocketFallback || cfg.host.startsWith('/app/cloudsql/')) &&
-    /Connection terminated unexpectedly/i.test(msg)
-  ) {
-    return true;
-  }
+  void cfg;
   return false;
 }
 
@@ -1512,6 +1509,9 @@ export async function initializePostgres(): Promise<boolean> {
         message: 'postgres_socket_absent_using_fallback',
         context: { host: cfg.host, port: cfg.port, database: cfg.database },
       });
+    }
+    if (!closing && reconnectAttempts < 8) {
+      scheduleReconnect();
     }
     return false;
   }
