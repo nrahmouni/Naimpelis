@@ -43,7 +43,6 @@ import {
   generateContentWithResilience,
 } from '../server/routes/aiStudio/shared';
 import { normalizeSpanishLiveStatusLabel } from '../server/services/footballHelpers/liveScoreFallback';
-import { GoalReplaysGallery } from '../src/components/player/GoalReplaysGallery';
 import { useAppStore } from '../src/store/useAppStore';
 
 describe('H.264 frame & green-screen (#005200) validator', () => {
@@ -599,14 +598,14 @@ describe('Live stream stall watchdog & AI match broadcast insights', () => {
     expect(calls).toEqual(['gemini-4-hydrogen', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
   });
 
-  it('removes Estadísticas IA cleanly, normalizes Spanish live statuses, and wires GoalReplaysGallery + RiffanTV MP4 aspect ratios', () => {
+  it('removes Estadísticas IA cleanly, normalizes Spanish live statuses, and retires goal recording while preserving other clip rendering', () => {
     expect(normalizeSpanishLiveStatusLabel('HT', 'live')).toBe('Descanso');
     expect(normalizeSpanishLiveStatusLabel('HALF-TIME', 'live')).toBe('Descanso');
     expect(normalizeSpanishLiveStatusLabel('FT', 'finished')).toBe('Final');
     expect(normalizeSpanishLiveStatusLabel('STATUS_SCHEDULED', 'upcoming')).toBe('Por empezar');
 
-    // Default player audio/DVR preferences remain active as requested
-    expect(useAppStore.getState().liveDvrEnabled).toBe(true);
+    // DVR recording is opt-in; regular live playback uses its adaptive reserve.
+    expect(useAppStore.getState().liveDvrEnabled).toBe(false);
     expect((useAppStore.getState() as unknown as Record<string, unknown>).tacticalVisionEnabled).toBeUndefined();
 
     const stripSrc = fs.readFileSync(
@@ -633,13 +632,17 @@ describe('Live stream stall watchdog & AI match broadcast insights', () => {
     expect(transportSrc).not.toContain('Estadísticas IA');
     expect(transportSrc).toContain('isStageFullscreen && (');
 
-    expect(typeof GoalReplaysGallery).toBe('function');
     const playerSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/NativeCinemaPlayer.tsx'),
       'utf8'
     );
-    expect(playerSrc).toContain('GoalReplaysGallery');
-    expect(playerSrc).toContain('captureGoalToGallery');
+    expect(playerSrc).not.toContain('GoalReplaysGallery');
+    expect(playerSrc).not.toContain('captureGoalToGallery');
+    expect(playerSrc).not.toContain('GoalAudioSyncController');
+    expect(playerSrc).not.toContain('onOpenInstantClip');
+    for (const file of ['server/bootstrap/runtimeWarmup.ts', 'server/mediaServer.ts']) {
+      expect(fs.readFileSync(path.resolve(process.cwd(), file), 'utf8')).not.toContain('startTeamAutoGoalDvrService(');
+    }
 
     const clipsRouteSrc = [
       fs.readFileSync(path.resolve(process.cwd(), 'server/routes/clipsRoutes.ts'), 'utf8'),

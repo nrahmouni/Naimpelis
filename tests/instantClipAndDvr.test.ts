@@ -204,10 +204,10 @@ describe('Instant Clip MP4 Render & Social Sharing', () => {
 });
 
 describe('Live DVR, Ultra Low Latency, Stadium Audio, and Video Filters Store State', () => {
-  it('enables Live DVR (10m) and Vocal Boost by default and supports live toggles', () => {
+  it('keeps DVR opt-in and Vocal Boost enabled by default and supports live toggles', () => {
     const store = useAppStore.getState();
 
-    expect(store.liveDvrEnabled).toBe(true);
+    expect(store.liveDvrEnabled).toBe(false);
     expect(store.vocalPreset).toBe('vocal');
 
     store.setLiveDvrEnabled(false);

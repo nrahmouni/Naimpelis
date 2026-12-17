@@ -462,7 +462,8 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   kidsModeEnabled: false,
   kidsPin: '0000',
   ambientScreensaverEnabled: true,
-  liveDvrEnabled: true,
+  // Normal live mode prioritizes adaptive playback buffering, not recording.
+  liveDvrEnabled: false,
   pinnedMatchIds: [],
   pendingDeepLinkStartSec: null,
   miniPlayerDismissed: false,

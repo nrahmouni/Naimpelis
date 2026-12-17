@@ -736,7 +736,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         startFragPrefetch: !isTvClient && netProfile.allowPrefetch,
         testBandwidth: fastAbr.testBandwidth,
         capLevelToPlayerSize: fastAbr.capLevelToPlayerSize,
-        startPosition: targetResumeSec > 3 ? targetResumeSec : -1,
+        startPosition: !videoState.isLive && targetResumeSec > 3 ? targetResumeSec : -1,
         liveSyncDurationCount: isDvbLiveUrl
           ? (useLowLatency ? 2 : 3)
           : videoState.isLive
