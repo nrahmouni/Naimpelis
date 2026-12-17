@@ -175,6 +175,12 @@ const CIRCUIT_BYPASS_PATHS = new Set([
   '/api/metrics/qoe',
   '/api/metrics/client-vitals',
   '/api/metrics/qoe/summary',
+  '/api/metrics/playback-trace',
+  '/api/metrics/playback-traces',
+  '/api/metrics/playback-traces/report',
+  '/api/metrics/playback-traces/reports',
+  '/api/metrics/playback-traces/reports/latest',
+  '/api/metrics/playback-traces/reports/snapshot',
 ]);
 
 export function serviceMeshGatewayMiddleware(

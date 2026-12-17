@@ -46,6 +46,7 @@ import {
 } from '../../services/hostTrafficController.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { getSpainProxyUrlForTarget } from '../../services/spainVpnGatewayService.ts';
+import { recordServerProxySpan } from '../../services/playbackDiagnosticLog.ts';
 
 const TS_CURL_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
 const tsUrlFailureCooldown = new LruTtlCache<string, { status: number; reason: string }>(400, 15_000);
@@ -55,6 +56,7 @@ export function clearTsProxyFailureCooldownForTest(): void {
 }
 
 export async function handleTsProxy(req: express.Request, res: express.Response): Promise<void> {
+  const reqStartedMs = Date.now();
   const reqId = getOrCreateRequestId(req);
   const targetUrl = String(req.query.url || '');
   const replayChannelId = String(req.query.channelId || '').trim();
@@ -70,6 +72,44 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     res.status(403).end();
     return;
   }
+
+  const reqTraceId =
+    typeof req.headers['x-riffan-trace-id'] === 'string'
+      ? req.headers['x-riffan-trace-id']
+      : undefined;
+  res.once('finish', () => {
+    const totalMs = Math.max(0, Date.now() - reqStartedMs);
+    const routeMode = String(res.getHeader('X-Riffan-Media-Route') || 'legacy').toLowerCase();
+    const turboEdge = String(res.getHeader('X-Riffan-Turbo-Edge') || '') === '1';
+    const turboCache = String(res.getHeader('X-Riffan-Turbo-Cache') || 'none');
+    const failureHdr = res.getHeader('X-Riffan-Failure-Reason');
+    const fallbackReason =
+      typeof failureHdr === 'string' && failureHdr.trim() ? failureHdr.trim() : undefined;
+    // Record TS/MP4 spans when slow, failed, redirected to Turbo, or carrying a failure reason
+    if (
+      totalMs >= 900 ||
+      res.statusCode >= 400 ||
+      routeMode !== 'legacy' ||
+      Boolean(fallbackReason)
+    ) {
+      const contentLen = Number(res.getHeader('Content-Length'));
+      recordServerProxySpan({
+        traceId: reqTraceId,
+        endpoint: 'ts-proxy',
+        method: req.method,
+        isRange: typeof req.headers.range === 'string' && req.headers.range.trim().length > 0,
+        isHead: req.method === 'HEAD',
+        targetUrlOrHost: targetUrl,
+        routeMode,
+        turboEdge,
+        turboCache,
+        statusCode: res.statusCode,
+        totalMs,
+        bytes: Number.isFinite(contentLen) && contentLen > 0 ? contentLen : undefined,
+        fallbackReason,
+      });
+    }
+  });
 
   const requiresLegacy =
     forceAac ||

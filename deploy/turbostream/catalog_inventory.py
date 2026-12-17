@@ -96,7 +96,8 @@ def main():
     limits={}
     for host,spec in hosts.items():
         provider,limit=spec.get("provider"),spec.get("max_connections")
-        if not isinstance(provider,str) or not re.fullmatch(r"[a-z0-9-]{1,48}",provider) or type(limit) is not int or not 1<=limit<=8:
+        prefer_direct=spec.get("prefer_direct",False)
+        if not isinstance(provider,str) or not re.fullmatch(r"[a-z0-9-]{1,48}",provider) or type(limit) is not int or not 1<=limit<=8 or type(prefer_direct) is not bool:
             raise RuntimeError("Invalid provider policy")
         if provider in limits and limits[provider]!=limit:raise RuntimeError("Conflicting provider limits")
         limits[provider]=limit
@@ -105,7 +106,10 @@ def main():
         if host not in hosts:continue
         if url in entries and entries[url]["kind"]!=kind:
             raise RuntimeError("Conflicting live/VOD identity; review catalog")
-        entries[url]={"provider":hosts[host]["provider"],"sourceUrl":url,"kind":kind}
+        entry={"provider":hosts[host]["provider"],"sourceUrl":url,"kind":kind}
+        if hosts[host].get("prefer_direct") is True:
+            entry["preferDirect"]=True
+        entries[url]=entry
     if not 1<=len(entries)<=2000:
         raise RuntimeError("Expected 1 to 2000 approved stable sources")
     result={"authorization":"public-redistribution-confirmed","max_viewers":policy.get("max_viewers",4),"provider_limits":limits,"sources":list(entries.values())}

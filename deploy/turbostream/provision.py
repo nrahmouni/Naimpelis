@@ -78,9 +78,11 @@ def validate_inventory(path):
     seen, groups, dns_cache = set(), {}, {}
     for e in entries:
         url, kind, provider = e.get("sourceUrl"), e.get("kind"), e.get("provider")
+        prefer_direct = e.get("preferDirect", False)
         if (not isinstance(url, str) or len(url)>4096 or
                 re.search(r"[\x00-\x20\\]", url) or kind not in KINDS or
-                not isinstance(provider,str) or not re.fullmatch(r"[a-z0-9-]{1,48}",provider)):
+                not isinstance(provider,str) or not re.fullmatch(r"[a-z0-9-]{1,48}",provider) or
+                type(prefer_direct) is not bool):
             raise ValueError("Invalid source entry")
         if url in seen:
             raise ValueError("Duplicate source URL")
@@ -101,7 +103,7 @@ def validate_inventory(path):
         if not dns_cache[p.hostname]:
             raise ValueError("Non-public media origin")
         title = "Riffan-" + hashlib.sha256(url.encode()).hexdigest()[:32]
-        groups.setdefault(provider,[]).append((title,url,kind))
+        groups.setdefault(provider,[]).append((title,url,kind,prefer_direct))
     return groups,limits,viewers
 
 class NoRedirect(HTTPRedirectHandler):
@@ -139,7 +141,7 @@ def main():
     parser.add_argument("--service",default=SERVICE)
     args=parser.parse_args()
     groups,limits,viewers=validate_inventory(args.inventory)
-    expected={title:(url,kind) for items in groups.values() for title,url,kind in items}
+    expected={title:(url,kind,prefer_direct) for items in groups.values() for title,url,kind,prefer_direct in items}
     print("Approved entries:",len(expected),"providers:",len(groups),flush=True)
     if not args.apply:
         print("Validation only; no changes made.")
@@ -174,7 +176,7 @@ def main():
         name=PREFIX+provider
         filename="/app/config/"+name+"-"+batch+".m3u"
         lines=["#EXTM3U"]
-        for title,url,kind in items:
+        for title,url,kind,_prefer_direct in items:
             typ="movie" if kind.startswith("vod") else "live"
             lines += ['#EXTINF:-1 tvg-id="'+title+'" tvg-type="'+typ+'" group-title="'+typ+'",'+title,url]
         write(GATEWAY,filename,("\n".join(lines)+"\n").encode())
@@ -199,8 +201,14 @@ def main():
             time.sleep(2)
         if paths is None:
             raise RuntimeError("Gateway did not return every approved identity")
-        routes=[{"sourceUrl":url,"kind":kind,"gatewayPath":paths[title],"audience":"public-authorized"}
-                for title,(url,kind) in expected.items()]
+        routes=[
+            (
+                {"sourceUrl":url,"kind":kind,"gatewayPath":paths[title],"audience":"public-authorized","preferDirect":True}
+                if prefer_direct
+                else {"sourceUrl":url,"kind":kind,"gatewayPath":paths[title],"audience":"public-authorized"}
+            )
+            for title,(url,kind,prefer_direct) in expected.items()
+        ]
         raw=encode({"key":secrets.token_hex(32),"routes":routes})
         if len(encode(routes))>MAX_BYTES or len(raw)>1_100_000:
             raise RuntimeError("Route file exceeds runtime size limit")

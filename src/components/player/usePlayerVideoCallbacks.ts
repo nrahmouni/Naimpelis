@@ -6,6 +6,12 @@ import type { StreamRefreshPhase } from './playerTypes';
 import { shouldAdvanceEpisodeOnEnded } from './playerAutoNextGuard';
 import { findSmallBufferGap } from './playbackRecoveryPolicy';
 import { recordStartupTtffMetric, recordPresentedFrameMetric } from '../../utils/uxQualityMetrics';
+import {
+  markPlaybackTraceEvent,
+  markPlaybackTracePlaying,
+  markPlaybackTracePresentedFrame,
+  markPlaybackTraceRebuffer,
+} from '../../utils/playbackDiagnosticTracer';
 
 interface UsePlayerVideoCallbacksParams {
   videoState: VideoState;
@@ -56,6 +62,11 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   }, [p.videoState.url, p.bufferingDelayTimerRef]);
 
   const onLoadedMetadata = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    markPlaybackTraceEvent('video_loadedmetadata', {
+      w: e.currentTarget.videoWidth || 0,
+      h: e.currentTarget.videoHeight || 0,
+      readyState: e.currentTarget.readyState,
+    });
     if (p.playbackSpeed !== 1) {
       e.currentTarget.playbackRate = p.playbackSpeed;
     }
@@ -180,10 +191,22 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   };
 
   const onWaiting = () => {
+    const v = p.videoRef.current;
+    markPlaybackTraceRebuffer('waiting', {
+      readyState: v?.readyState ?? 0,
+      netState: v?.networkState ?? 0,
+      ct: v && Number.isFinite(v.currentTime) ? Number(v.currentTime.toFixed(2)) : 0,
+    });
     handleStallSignal(false);
   };
 
   const onStalled = () => {
+    const v = p.videoRef.current;
+    markPlaybackTraceRebuffer('stalled', {
+      readyState: v?.readyState ?? 0,
+      netState: v?.networkState ?? 0,
+      ct: v && Number.isFinite(v.currentTime) ? Number(v.currentTime.toFixed(2)) : 0,
+    });
     handleStallSignal(true);
   };
 
@@ -191,12 +214,27 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
     p.clearBufferingIndicator();
     p.setLocalPlaying(true);
     p.setStreamError(null);
+    const v = e.currentTarget;
+    let bufferedAheadSec = 0;
+    try {
+      if (v.buffered && v.buffered.length > 0) {
+        bufferedAheadSec = Math.max(0, v.buffered.end(v.buffered.length - 1) - (v.currentTime || 0));
+      }
+    } catch {
+      // ignore buffered range read error
+    }
+    markPlaybackTracePlaying({
+      videoWidth: v.videoWidth,
+      videoHeight: v.videoHeight,
+      readyState: v.readyState,
+      bufferedAheadSec,
+      videoElement: v,
+    });
     if (p.videoState.url && p.qoeStartupSentForUrlRef.current !== p.videoState.url) {
       p.qoeStartupSentForUrlRef.current = p.videoState.url;
       const startupMs = Math.max(0, Math.min(60_000, Date.now() - p.streamLoadStartRef.current));
       recordStartupTtffMetric(startupMs, Boolean(p.videoState.isLive));
       const activeTrack = p.videoState.tracks?.[p.videoState.activeTrackIndex];
-      const v = e.currentTarget;
       const startedAt=p.streamLoadStartRef.current;
       const measuredUrl=p.videoState.url;
       const isLive=Boolean(p.videoState.isLive);
@@ -206,6 +244,7 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
           if(activeUrlRef.current!==measuredUrl||latestParams.current.videoRef.current!==v||
              latestParams.current.streamLoadStartRef.current!==startedAt)return;
           recordPresentedFrameMetric(Date.now()-startedAt,isLive);
+          markPlaybackTracePresentedFrame();
         });
       }
       const resolution =

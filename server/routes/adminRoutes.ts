@@ -32,6 +32,12 @@ import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
 import { getImprovementsSummary } from '../services/improvementsRegistry.ts';
 import { runtimeMetrics, type AdminEventRecord } from '../services/runtimeMetricsCollector.ts';
 import { getTelemetryStorageStatus, loadRecentAdminAuditEvents, persistAdminAuditEvent } from '../services/telemetryStore.ts';
+import {
+  generateAndSavePlaybackDiagnosticReport,
+  getLatestSavedPlaybackReport,
+  getSavedPlaybackReportById,
+  listSavedPlaybackReports,
+} from '../services/playbackDiagnosticReportsStore.ts';
 import { livePushHub } from '../services/livePushHub.ts';
 import { getMediaPlaneSnapshot } from '../services/mediaPlaneRouter.ts';
 import { roomPubSubBridge } from '../services/roomPubSubBridge.ts';
@@ -582,6 +588,56 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     const windowMinutes = Math.max(5, Math.min(360, Number(req.query.windowMinutes) || 30));
     const snapshot = await serverMetricsCollector.getMetricsSnapshot(windowMinutes);
     res.json(snapshot);
+  }));
+
+  app.get('/api/admin/playback-reports', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 30));
+    const reports = await listSavedPlaybackReports(limit);
+    res.json({ ok: true, count: reports.length, reports });
+  }));
+
+  app.get('/api/admin/playback-reports/latest', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const latest = await getLatestSavedPlaybackReport();
+    if (!latest) {
+      res.status(404).json({ ok: false, error: 'No saved playback diagnostic reports yet' });
+      return;
+    }
+    if (req.query.format === 'markdown' || req.query.format === 'md') {
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      res.send(latest.markdown);
+      return;
+    }
+    res.json({ ok: true, ...latest });
+  }));
+
+  app.get('/api/admin/playback-reports/:id', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const saved = await getSavedPlaybackReportById(String(req.params.id || '').trim());
+    if (!saved) {
+      res.status(404).json({ ok: false, error: 'Saved report not found' });
+      return;
+    }
+    if (req.query.format === 'markdown' || req.query.format === 'md') {
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      res.send(saved.markdown);
+      return;
+    }
+    res.json({ ok: true, ...saved });
+  }));
+
+  app.post('/api/admin/playback-reports/generate', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const hours = Math.max(1, Math.min(168, Number(req.body?.hours ?? req.query.hours) || 24));
+    const limit = Math.max(10, Math.min(100, Number(req.body?.limit ?? req.query.limit) || 40));
+    const saved = await generateAndSavePlaybackDiagnosticReport({
+      triggerType: 'manual',
+      windowHours: hours,
+      limit,
+      onlyIfTracesPresent: false,
+    });
+    res.json({ ok: true, report: saved });
   }));
 
   app.get('/api/admin/dokploy-logs', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {

@@ -377,6 +377,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       !resolvedTmdbId &&
       !item.movidyUrl &&
       !item.gnulaUrl &&
+      !item.seriesMetroUrl &&
       !item.vestUrl &&
       !item.directPlaybackUrl
     ) {

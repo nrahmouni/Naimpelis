@@ -21,12 +21,18 @@ import {
 import {
   correctCommonSearchTypos,
   getCatalogRefreshStatus,
+  getIndexedCatalogEntriesSnapshot,
   liveOnDemandFallbackSearch,
   runRefreshCycle,
   scoreTitleRelevance,
   searchIndexedCatalog,
 } from '../../services/catalogRefreshService.ts';
 import { yieldToEventLoop } from '../../services/catalogRefreshHelpers/catalogIndexAndScoring.ts';
+import {
+  type PrioritizableCatalogItem,
+  prioritizeAndReduceCatalogFeed,
+  selectWarmPrimaryEntriesForPage,
+} from '../../services/catalogSourcePrioritization.ts';
 import { loadPersistedVodOptionTree } from '../../services/vodSourceMapService.ts';
 import {
   extractLocalizedTmdbTitleHints,
@@ -117,8 +123,8 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
 
     const normalizedSearchKey = query ? normalizeTitleForMatch(query) || query.toLowerCase() : '';
     const mergedCacheKey = query
-      ? `merged-es-search-v15|${provider}|${page}|${normalizedSearchKey}`
-      : `merged-es-v15|${authorizedCatalogConfigKey()}|${provider}|${category}|${sort}|${page}|`;
+      ? `merged-es-search-v16|${provider}|${page}|${normalizedSearchKey}`
+      : `merged-es-v16|${authorizedCatalogConfigKey()}|${provider}|${category}|${sort}|${page}|`;
     const redisCacheKey = `catalog:movies:${mergedCacheKey}`;
     const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
     const loadAuthorizedPage = () => !isTestEnv && provider === 'all' ? getAuthorizedVodCatalog({mediaType:'movie', query, category, sort, page, language:'es-ES'}) : Promise.resolve({items:[],hasMore:false});
@@ -166,7 +172,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     }
 
     if (cachedMerged && Date.now() - cachedMerged.ts < MOVIES_STALE_TTL_MS && cachedMerged.movies.length > 0) {
-      if (!inFlightMovieRefreshes.has(mergedCacheKey)) {
+      if (!inFlightMovieRefreshes.has(mergedCacheKey) && (STREAMING_PROVIDER_MAP[provider] || ANIME_PROVIDER_IDS.has(provider))) {
         const bgRefresh = Promise.all([fetchTmdbMovieCatalog({
           lang: 'es-ES',
           category,
@@ -337,11 +343,44 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
       popularity: m.popularity || 0,
     }));
 
+    const isGeneralBrowseCategory =
+      !category ||
+      category === 'trending' ||
+      category === 'popular' ||
+      category === 'now_playing' ||
+      category === 'top_rated' ||
+      category === 'all';
+    const isSpecialMovieBrowse = category === '4k' || sort === '4k' || category === 'kids' || category === 'anime';
+    const shouldPrioritizePrimaryMovies = !query && provider === 'all' && !isSpecialMovieBrowse;
+
+    const warmPrimaryMovies =
+      shouldPrioritizePrimaryMovies && isGeneralBrowseCategory
+        ? selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(2000), {
+            mediaType: 'movie',
+            page,
+            perPage: 24,
+          })
+        : { buckets: {}, hasMore: false, totalPrimaryAvailable: 0 };
+
+    const warmPrimaryCount =
+      (warmPrimaryMovies.buckets.movidy?.length || 0) +
+      (warmPrimaryMovies.buckets.gnula?.length || 0);
+
     const hasPrimaryCatalog =
       tmdbData.movies.length >= 3 ||
       authorizedPage.items.length >= 3 ||
       mappedPgMovies.length >= MIN_LOCAL_PG_MOVIE_SEARCH_RESULTS;
-    const scraperGraceMs = hasPrimaryCatalog ? (query ? 220 : 280) : (query ? 2200 : 1500);
+    const scraperGraceMs = shouldPrioritizePrimaryMovies
+      ? warmPrimaryCount >= 12
+        ? 500
+        : 1800
+      : hasPrimaryCatalog
+      ? query
+        ? 220
+        : 280
+      : query
+      ? 2200
+      : 1500;
     const [movidyData, gnulaData] = await raceWithTimerCleanup(
       Promise.all([movidyPromise, gnulaPromise]),
       scraperGraceMs,
@@ -353,184 +392,12 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
 
     const seenNormTitles = new Set<string>();
     const seenTmdbIds = new Set<number>();
-    const combinedMovies: any[] = [];
+    let combinedMovies: PrioritizableCatalogItem[] = [];
 
-    for (const tm of [...tmdbData.movies, ...mappedPgMovies]) {
-      const numTmdb = Number(tm.tmdbId || 0);
-      if (numTmdb > 0) {
-        if (seenTmdbIds.has(numTmdb)) continue;
-        seenTmdbIds.add(numTmdb);
-      }
-      const kTitle = normalizeTitleForMatch(tm.title);
-      const kOrig = normalizeTitleForMatch(tm.originalTitle || '');
-      if (kTitle) seenNormTitles.add(kTitle);
-      if (kOrig) seenNormTitles.add(kOrig);
-      combinedMovies.push(tm);
-    }
-
-    const filteredMovidyMovies = searchQueryForScrapers
-      ? movidyData.movies.filter(
-          (mv) => scoreTitleRelevance(mv.title, mv.originalTitle, searchQueryForScrapers) >= 70
-        )
-      : movidyData.movies;
-
-    for (const mv of filteredMovidyMovies) {
-      const kFull = normalizeTitleForMatch(mv.title);
-      const kOutside = normalizeTitleForMatch(String(mv.title || '').replace(/\s*\([^)]*\)/g, ''));
-      const kInside = normalizeTitleForMatch(String(mv.title || '').match(/\(([^)]+)\)/)?.[1] || '');
-
-      const matchedExisting = combinedMovies.find((m) =>
-        areTitlesStrictlyEqual(mv.title, [m.title, m.originalTitle, m.altTitle || ''].filter(Boolean))
-      );
-
-      if (matchedExisting) {
-        if (!matchedExisting.movidyUrl && mv.movidyUrl) {
-          matchedExisting.movidyUrl = mv.movidyUrl;
-        }
-        matchedExisting.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
-        continue;
-      }
-
-      if (
-        (kFull && seenNormTitles.has(kFull)) ||
-        (kOutside && seenNormTitles.has(kOutside))
-      ) {
-        continue;
-      }
-      if (kFull) seenNormTitles.add(kFull);
-      if (kOutside) seenNormTitles.add(kOutside);
-      if (kInside && !/^(?:19|20)\d{2}$/.test(kInside)) seenNormTitles.add(kInside);
-      combinedMovies.push(mv);
-    }
-
-    const filteredGnulaMovies = searchQueryForScrapers
-      ? gnulaData.items.filter(
-          (gn: any) => scoreTitleRelevance(gn.title, gn.originalTitle, searchQueryForScrapers) >= 70
-        )
-      : gnulaData.items;
-
-    for (const gn of filteredGnulaMovies) {
-      const gnYear = /^\d{4}$/.test(String(gn.year || '')) ? Number(gn.year) : 0;
-      const existingMatch = combinedMovies.find((m) => {
-        if (!areTitlesStrictlyEqual(gn.title, [m.title, m.originalTitle].filter(Boolean))) {
-          return false;
-        }
-        const mYear = /^\d{4}$/.test(String(m.year || '')) ? Number(m.year) : 0;
-        return !gnYear || !mYear || Math.abs(gnYear - mYear) <= 1;
-      });
-      if (existingMatch) {
-        if (!existingMatch.gnulaUrl && gn.gnulaUrl) {
-          existingMatch.gnulaUrl = gn.gnulaUrl;
-        }
-        continue;
-      }
-      const kGn = normalizeTitleForMatch(gn.title);
-      if (kGn && seenNormTitles.has(kGn)) continue;
-      if (kGn) seenNormTitles.add(kGn);
-      combinedMovies.push(gn);
-    }
-
-    if (query) {
-      const indexedHits = searchIndexedCatalog(searchQueryForScrapers, { mediaType: 'movie', limit: 16 });
-      const topExistingScore = combinedMovies.reduce(
-        (mx, m) => Math.max(mx, scoreTitleRelevance(m.title, m.originalTitle, searchQueryForScrapers)),
-        0
-      );
-      const topMovieHasMovidy = Boolean(combinedMovies[0]?.movidyUrl);
-      const shouldBlockOnLiveFallback = combinedMovies.length < 3 && indexedHits.length === 0;
-      if (!shouldBlockOnLiveFallback && (topExistingScore < 240 || !topMovieHasMovidy)) {
-        void liveOnDemandFallbackSearch(searchQueryForScrapers, 'movie').catch(() => []);
-      }
-      const fallbackHits = shouldBlockOnLiveFallback
-        ? await raceWithTimerCleanup(
-            liveOnDemandFallbackSearch(searchQueryForScrapers, 'movie').catch(() => []),
-            2200,
-            []
-          )
-        : [];
-
-      for (const extra of [...indexedHits, ...fallbackHits]) {
-        if (extra.tmdbId) {
-          const existingById = combinedMovies.find((m) => Number(m.tmdbId) === Number(extra.tmdbId));
-          if (existingById) {
-            if (!existingById.movidyUrl && extra.movidyUrl) existingById.movidyUrl = extra.movidyUrl;
-            if (!existingById.gnulaUrl && extra.gnulaUrl) existingById.gnulaUrl = extra.gnulaUrl;
-            if (!existingById.altTitle && extra.altTitle) existingById.altTitle = extra.altTitle;
-            if (existingById.movidyUrl) {
-              existingById.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
-            }
-            continue;
-          }
-        }
-        if (!extra.tmdbId) {
-          const existingByTitle = combinedMovies.find((m) =>
-            areTitlesStrictlyEqual(extra.title, [m.title, m.originalTitle, m.altTitle || ''].filter(Boolean))
-          );
-          if (existingByTitle) {
-            if (!existingByTitle.movidyUrl && extra.movidyUrl) existingByTitle.movidyUrl = extra.movidyUrl;
-            if (!existingByTitle.gnulaUrl && extra.gnulaUrl) existingByTitle.gnulaUrl = extra.gnulaUrl;
-            if (existingByTitle.movidyUrl) {
-              existingByTitle.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
-            }
-            continue;
-          }
-        }
-        if (extra.movidyUrl && combinedMovies.some((m) => m.movidyUrl === extra.movidyUrl)) {
-          continue;
-        }
-        const kEx = normalizeTitleForMatch(extra.title);
-        const kExOrig = normalizeTitleForMatch(extra.originalTitle || '');
-        if ((kEx && seenNormTitles.has(kEx)) || (kExOrig && seenNormTitles.has(kExOrig))) {
-          continue;
-        }
-        if (kEx) seenNormTitles.add(kEx);
-        if (kExOrig) seenNormTitles.add(kExOrig);
-        combinedMovies.push(extra);
-      }
-
-      combinedMovies.sort((a, b) => {
-        const sA = scoreTitleRelevance(a.title, a.originalTitle, searchQueryForScrapers, {
-          altTitle: a.altTitle,
-          popularity: a.popularity,
-          voteCount: a.voteCount,
-        });
-        const sB = scoreTitleRelevance(b.title, b.originalTitle, searchQueryForScrapers, {
-          altTitle: b.altTitle,
-          popularity: b.popularity,
-          voteCount: b.voteCount,
-        });
-        const diff = sB - sA;
-        if (Math.abs(diff) <= 35) {
-          const aMov = a.movidyUrl ? 1 : 0;
-          const bMov = b.movidyUrl ? 1 : 0;
-          if (aMov !== bMov) return bMov - aMov;
-        }
-        return diff;
-      });
-    }
-
-    if (page === 1 || query) {
-      const vestEntries = listVestCatalogEntries({ mediaType: 'movie', query: searchQueryForScrapers || query });
-      for (const ve of vestEntries) {
-        const kVe = normalizeTitleForMatch(ve.title);
-        if (ve.tmdbId) {
-          const existing = combinedMovies.find((m) => Number(m.tmdbId) === Number(ve.tmdbId));
-          if (existing) {
-            if (!existing.vestUrl) existing.vestUrl = ve.vestUrl;
-            continue;
-          }
-        }
-        if (kVe && seenNormTitles.has(kVe)) continue;
-        if (kVe) seenNormTitles.add(kVe);
-        combinedMovies.push(ve);
-      }
-
-      const warmMovies = searchQueryForScrapers
-        ? searchWarmProviderCatalog(searchQueryForScrapers, 'movie', 40).movies
-        : !query && provider === 'all'
-        ? getCuratedWarmProviderMovies(48)
-        : [];
-
+    if (shouldPrioritizePrimaryMovies) {
+      const vestEntries =
+        page === 1 ? listVestCatalogEntries({ mediaType: 'movie', query: '' }) : [];
+      const warmMovies = page === 1 ? getCuratedWarmProviderMovies(8) : [];
       const langDisplayMap: Record<string, string> = {
         ES: 'Castellano',
         LAT: 'Latino',
@@ -543,38 +410,16 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         IT: 'IT',
         DE: 'DE',
       };
-
-      for (const pm of warmMovies) {
-        const cleanPmTitle = pm.name.replace(/^\[[^\]]+\]\s*/g, '').replace(/\s*\((?:19|20)\d{2}\)\s*$/g, '').trim() || pm.name;
+      const mappedWarmProviderMovies: PrioritizableCatalogItem[] = warmMovies.map((pm) => {
+        const cleanPmTitle =
+          pm.name
+            .replace(/^\[[^\]]+\]\s*/g, '')
+            .replace(/\s*\((?:19|20)\d{2}\)\s*$/g, '')
+            .trim() || pm.name;
         const pLang = inferProviderTrackLang(pm.categoryName, pm.name);
         const pQual = inferProviderQualityMeta(pm.name, pm.categoryName);
         const langLabel = langDisplayMap[pLang] || pLang;
-
-        const existingMatch = combinedMovies.find((m) =>
-          areTitlesStrictlyEqual(cleanPmTitle, [m.title, m.originalTitle, m.altTitle || ''].filter(Boolean))
-        );
-        if (existingMatch) {
-          if (!existingMatch.directPlaybackUrl) {
-            existingMatch.directPlaybackUrl = pm.playbackUrl;
-          }
-          if (pQual.tier === '4k') {
-            existingMatch.is4k = true;
-            existingMatch.quality = '4K UHD';
-          } else if (!existingMatch.quality && pQual.tier === 'fhd') {
-            existingMatch.quality = '1080p FHD';
-          }
-          const prevLangs: string[] = Array.isArray(existingMatch.languages) ? existingMatch.languages : [];
-          if (!prevLangs.includes(langLabel)) {
-            existingMatch.languages = pLang === 'ES' ? [langLabel, ...prevLangs] : [...prevLangs, langLabel];
-          }
-          continue;
-        }
-
-        const kPm = normalizeProviderSearchText(cleanPmTitle);
-        if (kPm && seenNormTitles.has(kPm)) continue;
-        if (kPm) seenNormTitles.add(kPm);
-
-        combinedMovies.push({
+        return {
           id: `prov-mov-${pm.providerId}-${pm.streamId}`,
           mediaType: 'movie',
           title: cleanPmTitle,
@@ -589,12 +434,280 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
           platform: pm.providerName,
           is4k: pQual.tier === '4k',
           quality: pQual.qualityLabel,
+        };
+      });
+
+      const prioritized = prioritizeAndReduceCatalogFeed<PrioritizableCatalogItem>({
+        mediaType: 'movie',
+        primaryBuckets: {
+          movidy: [
+            ...movidyData.movies,
+            ...(warmPrimaryMovies.buckets.movidy || []),
+          ],
+          gnula: [
+            ...gnulaData.items,
+            ...(warmPrimaryMovies.buckets.gnula || []),
+          ],
+        },
+        enrichmentPool: [
+          ...tmdbData.movies,
+          ...mappedPgMovies,
+        ],
+        secondaryItems: [
+          ...vestEntries,
+          ...mappedWarmProviderMovies,
+        ],
+        maxSecondaryWhenPrimaryRich: 6,
+      });
+      combinedMovies = prioritized.items;
+    } else {
+      for (const tm of [...tmdbData.movies, ...mappedPgMovies]) {
+        const numTmdb = Number(tm.tmdbId || 0);
+        if (numTmdb > 0) {
+          if (seenTmdbIds.has(numTmdb)) continue;
+          seenTmdbIds.add(numTmdb);
+        }
+        const kTitle = normalizeTitleForMatch(tm.title);
+        const kOrig = normalizeTitleForMatch(tm.originalTitle || '');
+        if (kTitle) seenNormTitles.add(kTitle);
+        if (kOrig) seenNormTitles.add(kOrig);
+        combinedMovies.push(tm as PrioritizableCatalogItem);
+      }
+
+      const filteredMovidyMovies = searchQueryForScrapers
+        ? movidyData.movies.filter(
+            (mv) => scoreTitleRelevance(mv.title, mv.originalTitle, searchQueryForScrapers) >= 70
+          )
+        : movidyData.movies;
+
+      for (const mv of filteredMovidyMovies) {
+        const kFull = normalizeTitleForMatch(mv.title);
+        const kOutside = normalizeTitleForMatch(String(mv.title || '').replace(/\s*\([^)]*\)/g, ''));
+        const kInside = normalizeTitleForMatch(String(mv.title || '').match(/\(([^)]+)\)/)?.[1] || '');
+
+        const matchedExisting = combinedMovies.find((m) =>
+          areTitlesStrictlyEqual(mv.title, [m.title, m.originalTitle || '', m.altTitle || ''].filter(Boolean))
+        );
+
+        if (matchedExisting) {
+          if (!matchedExisting.movidyUrl && mv.movidyUrl) {
+            matchedExisting.movidyUrl = mv.movidyUrl;
+          }
+          matchedExisting.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
+          continue;
+        }
+
+        if (
+          (kFull && seenNormTitles.has(kFull)) ||
+          (kOutside && seenNormTitles.has(kOutside))
+        ) {
+          continue;
+        }
+        if (kFull) seenNormTitles.add(kFull);
+        if (kOutside) seenNormTitles.add(kOutside);
+        if (kInside && !/^(?:19|20)\d{2}$/.test(kInside)) seenNormTitles.add(kInside);
+        combinedMovies.push(mv as PrioritizableCatalogItem);
+      }
+
+      const filteredGnulaMovies = searchQueryForScrapers
+        ? gnulaData.items.filter(
+            (gn) => scoreTitleRelevance(gn.title, gn.originalTitle, searchQueryForScrapers) >= 70
+          )
+        : gnulaData.items;
+
+      for (const gn of filteredGnulaMovies) {
+        const gnYear = /^\d{4}$/.test(String(gn.year || '')) ? Number(gn.year) : 0;
+        const existingMatch = combinedMovies.find((m) => {
+          if (!areTitlesStrictlyEqual(gn.title, [m.title, m.originalTitle || ''].filter(Boolean))) {
+            return false;
+          }
+          const mYear = /^\d{4}$/.test(String(m.year || '')) ? Number(m.year) : 0;
+          return !gnYear || !mYear || Math.abs(gnYear - mYear) <= 1;
         });
+        if (existingMatch) {
+          if (!existingMatch.gnulaUrl && gn.gnulaUrl) {
+            existingMatch.gnulaUrl = gn.gnulaUrl;
+          }
+          continue;
+        }
+        const kGn = normalizeTitleForMatch(gn.title);
+        if (kGn && seenNormTitles.has(kGn)) continue;
+        if (kGn) seenNormTitles.add(kGn);
+        combinedMovies.push(gn);
+      }
+
+      if (query) {
+        const indexedHits = searchIndexedCatalog(searchQueryForScrapers, { mediaType: 'movie', limit: 16 });
+        const topExistingScore = combinedMovies.reduce(
+          (mx, m) => Math.max(mx, scoreTitleRelevance(m.title, m.originalTitle, searchQueryForScrapers)),
+          0
+        );
+        const topMovieHasMovidy = Boolean(combinedMovies[0]?.movidyUrl);
+        const shouldBlockOnLiveFallback = combinedMovies.length < 3 && indexedHits.length === 0;
+        if (!shouldBlockOnLiveFallback && (topExistingScore < 240 || !topMovieHasMovidy)) {
+          void liveOnDemandFallbackSearch(searchQueryForScrapers, 'movie').catch(() => []);
+        }
+        const fallbackHits = shouldBlockOnLiveFallback
+          ? await raceWithTimerCleanup(
+              liveOnDemandFallbackSearch(searchQueryForScrapers, 'movie').catch(() => []),
+              2200,
+              []
+            )
+          : [];
+
+        for (const extra of [...indexedHits, ...fallbackHits]) {
+          if (extra.tmdbId) {
+            const existingById = combinedMovies.find((m) => Number(m.tmdbId) === Number(extra.tmdbId));
+            if (existingById) {
+              if (!existingById.movidyUrl && extra.movidyUrl) existingById.movidyUrl = extra.movidyUrl;
+              if (!existingById.gnulaUrl && extra.gnulaUrl) existingById.gnulaUrl = extra.gnulaUrl;
+              if (!existingById.altTitle && extra.altTitle) existingById.altTitle = extra.altTitle;
+              if (existingById.movidyUrl) {
+                existingById.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
+              }
+              continue;
+            }
+          }
+          if (!extra.tmdbId) {
+            const existingByTitle = combinedMovies.find((m) =>
+              areTitlesStrictlyEqual(extra.title, [m.title, m.originalTitle || '', m.altTitle || ''].filter(Boolean))
+            );
+            if (existingByTitle) {
+              if (!existingByTitle.movidyUrl && extra.movidyUrl) existingByTitle.movidyUrl = extra.movidyUrl;
+              if (!existingByTitle.gnulaUrl && extra.gnulaUrl) existingByTitle.gnulaUrl = extra.gnulaUrl;
+              if (existingByTitle.movidyUrl) {
+                existingByTitle.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
+              }
+              continue;
+            }
+          }
+          if (extra.movidyUrl && combinedMovies.some((m) => m.movidyUrl === extra.movidyUrl)) {
+            continue;
+          }
+          const kEx = normalizeTitleForMatch(extra.title);
+          const kExOrig = normalizeTitleForMatch(extra.originalTitle || '');
+          if ((kEx && seenNormTitles.has(kEx)) || (kExOrig && seenNormTitles.has(kExOrig))) {
+            continue;
+          }
+          if (kEx) seenNormTitles.add(kEx);
+          if (kExOrig) seenNormTitles.add(kExOrig);
+          combinedMovies.push(extra);
+        }
+
+        combinedMovies.sort((a, b) => {
+          const sA = scoreTitleRelevance(a.title, a.originalTitle, searchQueryForScrapers, {
+            altTitle: a.altTitle,
+            popularity: a.popularity,
+            voteCount: a.voteCount,
+          });
+          const sB = scoreTitleRelevance(b.title, b.originalTitle, searchQueryForScrapers, {
+            altTitle: b.altTitle,
+            popularity: b.popularity,
+            voteCount: b.voteCount,
+          });
+          const diff = sB - sA;
+          if (Math.abs(diff) <= 35) {
+            const aMov = a.movidyUrl ? 1 : 0;
+            const bMov = b.movidyUrl ? 1 : 0;
+            if (aMov !== bMov) return bMov - aMov;
+          }
+          return diff;
+        });
+      }
+
+      if (page === 1 || query) {
+        const vestEntries = listVestCatalogEntries({ mediaType: 'movie', query: searchQueryForScrapers || query });
+        for (const ve of vestEntries) {
+          const kVe = normalizeTitleForMatch(ve.title);
+          if (ve.tmdbId) {
+            const existing = combinedMovies.find((m) => Number(m.tmdbId) === Number(ve.tmdbId));
+            if (existing) {
+              if (!existing.vestUrl) existing.vestUrl = ve.vestUrl;
+              continue;
+            }
+          }
+          if (kVe && seenNormTitles.has(kVe)) continue;
+          if (kVe) seenNormTitles.add(kVe);
+          combinedMovies.push(ve as PrioritizableCatalogItem);
+        }
+
+        const warmMovies = searchQueryForScrapers
+          ? searchWarmProviderCatalog(searchQueryForScrapers, 'movie', 40).movies
+          : !query && provider === 'all'
+          ? getCuratedWarmProviderMovies(8)
+          : [];
+
+        const langDisplayMap: Record<string, string> = {
+          ES: 'Castellano',
+          LAT: 'Latino',
+          VOSE: 'VOSE',
+          EN: 'EN',
+          CAT: 'Català',
+          FR: 'FR',
+          PT: 'PT',
+          AR: 'AR',
+          IT: 'IT',
+          DE: 'DE',
+        };
+
+        for (const pm of warmMovies) {
+          const cleanPmTitle = pm.name.replace(/^\[[^\]]+\]\s*/g, '').replace(/\s*\((?:19|20)\d{2}\)\s*$/g, '').trim() || pm.name;
+          const pLang = inferProviderTrackLang(pm.categoryName, pm.name);
+          const pQual = inferProviderQualityMeta(pm.name, pm.categoryName);
+          const langLabel = langDisplayMap[pLang] || pLang;
+
+          const existingMatch = combinedMovies.find((m) =>
+            areTitlesStrictlyEqual(cleanPmTitle, [m.title, m.originalTitle || '', m.altTitle || ''].filter(Boolean))
+          );
+          if (existingMatch) {
+            if (!existingMatch.directPlaybackUrl) {
+              existingMatch.directPlaybackUrl = pm.playbackUrl;
+            }
+            if (pQual.tier === '4k') {
+              existingMatch.is4k = true;
+              existingMatch.quality = '4K UHD';
+            } else if (!existingMatch.quality && pQual.tier === 'fhd') {
+              existingMatch.quality = '1080p FHD';
+            }
+            const prevLangs: string[] = Array.isArray(existingMatch.languages) ? existingMatch.languages : [];
+            if (!prevLangs.includes(langLabel)) {
+              existingMatch.languages = pLang === 'ES' ? [langLabel, ...prevLangs] : [...prevLangs, langLabel];
+            }
+            continue;
+          }
+
+          const kPm = normalizeProviderSearchText(cleanPmTitle);
+          if (kPm && seenNormTitles.has(kPm)) continue;
+          if (kPm) seenNormTitles.add(kPm);
+
+          combinedMovies.push({
+            id: `prov-mov-${pm.providerId}-${pm.streamId}`,
+            mediaType: 'movie',
+            title: cleanPmTitle,
+            originalTitle: cleanPmTitle,
+            year: pm.year || 'HD',
+            rating: pm.rating || '',
+            overview: `Disponible en ${pQual.qualityLabel} (${langLabel}) · ${pm.categoryName}`,
+            poster: pm.poster,
+            backdrop: pm.poster,
+            directPlaybackUrl: pm.playbackUrl,
+            languages: [langLabel],
+            platform: pm.providerName,
+            is4k: pQual.tier === '4k',
+            quality: pQual.qualityLabel,
+          });
+        }
       }
     }
 
     const mergedMovies = mergeAuthorizedVodCatalog(combinedMovies,authorizedPage.items);
-    const hasMore = Boolean(movidyData.hasMore || gnulaData.hasMore || tmdbData.hasMore || authorizedPage.hasMore);
+    const hasMore = Boolean(
+      warmPrimaryMovies.hasMore ||
+        movidyData.hasMore ||
+        gnulaData.hasMore ||
+        tmdbData.hasMore ||
+        authorizedPage.hasMore
+    );
     const entry = {
       movies: mergedMovies,
       hasMore,
@@ -632,7 +745,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
               posterUrl: String(m.poster || '') || null,
               backdropUrl: String(m.backdrop || '') || null,
               languages: Array.isArray(m.languages) ? m.languages : ['ES'],
-              popularity: Number(m.popularity || 0) || 0,
+              popularity: 'popularity' in m ? Number(m.popularity || 0) || 0 : 0,
             }).catch(() => {});
             if ((idx + 1) % 5 === 0) {
               await yieldToEventLoop();

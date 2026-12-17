@@ -261,6 +261,37 @@ def container_stats(app_id):
     return res
 
 
+def read_edge_counters():
+    try:
+        ids = subprocess.run(
+            ["docker", "ps", "-q", "--filter", "name=^/" + EDGE + "$"],
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        if not ids:
+            return None
+        raw = docker(
+            "exec",
+            EDGE,
+            "node",
+            "-e",
+            "fetch('http://127.0.0.1:3002/health',{signal:AbortSignal.timeout(2000)}).then(async r=>process.stdout.write(await r.text())).catch(()=>process.exit(1))",
+            timeout=10,
+        )
+        body = json.loads(raw)
+        if not isinstance(body, dict):
+            return None
+        return {
+            "directDelivered": int(body.get("directDelivered") or 0),
+            "verifiedMediaSegments": int(body.get("verifiedMediaSegments") or 0),
+            "verifiedMediaBytes": int(body.get("verifiedMediaBytes") or 0),
+            "directPreferredRoutes": int(body.get("directPreferredRoutes") or 0),
+            "directPromotions": int(body.get("directPromotions") or 0),
+        }
+    except Exception:
+        return None
+
+
 def run_decode_probe(app_id, source_url, bypass, duration_sec, headers=False):
     query = {"url": source_url}
     if bypass:
@@ -288,7 +319,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--indexes", default="1,2,36", help="1-based approved live-HLS route indexes (max 6)")
     p.add_argument("--duration", type=int, default=6, help="Seconds to decode per channel (4-15)")
-    p.add_argument("--headers", action="store_true", help="Make a separate manifest request per probe")
+    p.add_argument("--headers", dest="headers", action="store_true", default=True, help="Sample manifest route headers per probe (default: enabled)")
+    p.add_argument("--no-headers", dest="headers", action="store_false", help="Disable separate manifest header probe")
     args = p.parse_args()
     if not 4 <= args.duration <= 15:
         p.error("duration must be 4-15 seconds")
@@ -309,6 +341,7 @@ def main():
 
     print("Real FFmpeg playback audit | routes:", len(routes), "| testing indexes:", indexes, flush=True)
     print("Resources BEFORE:", json.dumps(container_stats(app_id)), flush=True)
+    edge_before = read_edge_counters()
 
     summary_rows = []
     manifest_times_ms = []
@@ -323,6 +356,17 @@ def main():
         summary_rows.append({"index": idx, "turbo": turbo, "legacy": legacy})
         time.sleep(1)
 
+    edge_after = read_edge_counters()
+    edge_delta = None
+    if edge_before and edge_after:
+        edge_delta = {
+            "directDelivered_delta": edge_after["directDelivered"] - edge_before["directDelivered"],
+            "verifiedMediaSegments_delta": edge_after["verifiedMediaSegments"] - edge_before["verifiedMediaSegments"],
+            "verifiedMediaBytes_delta": edge_after["verifiedMediaBytes"] - edge_before["verifiedMediaBytes"],
+            "directPreferredRoutes_after": edge_after["directPreferredRoutes"],
+            "directPromotions_delta": edge_after["directPromotions"] - edge_before["directPromotions"],
+        }
+
     print("Resources AFTER: ", json.dumps(container_stats(app_id)), flush=True)
     turbo_ok = sum(1 for r in summary_rows if r["turbo"].get("ok"))
     legacy_ok = sum(1 for r in summary_rows if r["legacy"].get("ok"))
@@ -333,8 +377,10 @@ def main():
             "turbo_decoded_av_ok": turbo_ok,
             "legacy_decoded_av_ok": legacy_ok,
             "turbo_sampled_routes": [r["turbo"].get("sampled_route") for r in summary_rows],
+            "turbo_edge_flags": [r["turbo"].get("edge") for r in summary_rows],
             "turbo_resolutions": [f"{r['turbo'].get('width', 0)}x{r['turbo'].get('height', 0)}" for r in summary_rows],
             "turbo_manifest_ms": manifest_times_ms,
+            "edge_delta": edge_delta,
         }),
         flush=True,
     )

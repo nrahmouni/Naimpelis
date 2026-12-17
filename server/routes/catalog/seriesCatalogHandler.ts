@@ -37,10 +37,17 @@ import {
 } from '../../services/vestMirrorService.ts';
 import {
   correctCommonSearchTypos,
+  getIndexedCatalogEntriesSnapshot,
   liveOnDemandFallbackSearch,
   scoreTitleRelevance,
   searchIndexedCatalog,
 } from '../../services/catalogRefreshService.ts';
+import { refreshSeriesMetroSource } from '../../services/catalogRefreshHelpers/catalogSourceScrapers.ts';
+import {
+  type PrioritizableCatalogItem,
+  prioritizeAndReduceCatalogFeed,
+  selectWarmPrimaryEntriesForPage,
+} from '../../services/catalogSourcePrioritization.ts';
 import {
   SERIES_GENRE_MAP,
   buildSmartConcatQueryVariants,
@@ -295,8 +302,8 @@ export async function handleSeriesCatalogRequest(
 
     const normalizedSearchKey = query ? normalizeTitleForMatch(query) || query.toLowerCase() : '';
     const cacheKey = query
-      ? `v11-search|${langParam}|${provider}|${page}|${normalizedSearchKey}`
-      : `v11|${authorizedCatalogConfigKey()}|${langParam}|${provider}|${category}|${sort}|${page}|`;
+      ? `v12-search|${langParam}|${provider}|${page}|${normalizedSearchKey}`
+      : `v12|${authorizedCatalogConfigKey()}|${langParam}|${provider}|${category}|${sort}|${page}|`;
     const redisCacheKey = `catalog:series:${cacheKey}`;
     const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
@@ -596,22 +603,88 @@ export async function handleSeriesCatalogRequest(
       pgSeriesSearchPromise,
     ]);
 
+    const isGeneralSeriesBrowseCategory =
+      !category ||
+      category === 'trending' ||
+      category === 'popular' ||
+      category === 'now_playing' ||
+      category === 'top_rated' ||
+      category === 'all';
+    const isSpecialSeriesCategory =
+      category === 'anime' || category === 'kids' || category === '4k' || sort === '4k';
+    const shouldPrioritizePrimarySeries =
+      !query && isSpanishCatalog && !provCfg && !isAnime && !isSpecialSeriesCategory;
+
+    let warmPrimarySeries =
+      shouldPrioritizePrimarySeries && isGeneralSeriesBrowseCategory
+        ? selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(2000), {
+            mediaType: 'tv',
+            page,
+            perPage: 24,
+          })
+        : { buckets: {}, hasMore: false, totalPrimaryAvailable: 0 };
+
+    // On a cold boot before the background scheduler fires, kick off a bounded SeriesMetro refresh
+    // so SeriesMetro shows appear immediately in the Series section without blocking slow requests.
+    if (
+      shouldPrioritizePrimarySeries &&
+      isGeneralSeriesBrowseCategory &&
+      !isTestEnv &&
+      !deps?.fetchTmdbUrlJsonFn &&
+      (warmPrimarySeries.buckets.seriesmetro?.length || 0) === 0
+    ) {
+      let smTimer: ReturnType<typeof setTimeout> | null = null;
+      await Promise.race([
+        refreshSeriesMetroSource().catch(() => null),
+        new Promise<null>((resolve) => {
+          smTimer = setTimeout(() => resolve(null), 1600);
+          smTimer.unref?.();
+        }),
+      ]).finally(() => {
+        if (smTimer) clearTimeout(smTimer);
+      });
+      warmPrimarySeries = selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(2000), {
+        mediaType: 'tv',
+        page,
+        perPage: 24,
+      });
+    }
+
+    const warmPrimarySeriesCount =
+      (warmPrimarySeries.buckets.seriesmetro?.length || 0) +
+      (warmPrimarySeries.buckets.movidy?.length || 0) +
+      (warmPrimarySeries.buckets.gnula?.length || 0);
+
     const primaryTmdbCount = Array.isArray(json?.results) ? json.results.length : 0;
     const hasPrimarySeries =
       curatedAnimeRaw.length > 0 ||
       pgSeriesHits.length >= MIN_LOCAL_PG_SEARCH_RESULTS ||
       (Array.isArray(oJson?.results) && oJson.results.length > 0) ||
       primaryTmdbCount >= 2;
-    const seriesScraperGraceMs = hasPrimarySeries ? (query ? 180 : 250) : (query ? 1300 : 1400);
+    const seriesScraperGraceMs = shouldPrioritizePrimarySeries
+      ? warmPrimarySeriesCount >= 12
+        ? 500
+        : 1800
+      : hasPrimarySeries
+      ? query
+        ? 180
+        : 250
+      : query
+      ? 1300
+      : 1400;
+    let scraperGraceTimer: ReturnType<typeof setTimeout> | null = null;
     const [movidySeriesData, gnulaSeriesData] = await Promise.race([
       Promise.all([movidySeriesPromise, gnulaSeriesPromise]),
-      new Promise<[MovidySeriesResult, GnulaSeriesResult]>((resolve) =>
-        setTimeout(
+      new Promise<[MovidySeriesResult, GnulaSeriesResult]>((resolve) => {
+        scraperGraceTimer = setTimeout(
           () => resolve([{ series: [], hasMore: false }, { items: [], hasMore: false }]),
           seriesScraperGraceMs
-        )
-      ),
-    ]);
+        );
+        scraperGraceTimer.unref?.();
+      }),
+    ]).finally(() => {
+      if (scraperGraceTimer) clearTimeout(scraperGraceTimer);
+    });
 
     const curatedLead = curatedAnimeRaw.map(mapTmdbSeriesItem);
 
@@ -725,13 +798,13 @@ export async function handleSeriesCatalogRequest(
     }
 
     const seenTmdbIds = new Set<number>();
-    const combinedSeries: any[] = [];
-    const seriesByTmdbId = new Map<number, any>();
-    const seriesByNormTitle = new Map<string, any>();
-    const seriesByProviderNormTitle = new Map<string, any>();
+    let combinedSeries: PrioritizableCatalogItem[] = [];
+    const seriesByTmdbId = new Map<number, PrioritizableCatalogItem>();
+    const seriesByNormTitle = new Map<string, PrioritizableCatalogItem>();
+    const seriesByProviderNormTitle = new Map<string, PrioritizableCatalogItem>();
     const seenMovidyUrls = new Set<string>();
 
-    const indexSeriesEntry = (entry: any) => {
+    const indexSeriesEntry = (entry: PrioritizableCatalogItem) => {
       if (entry?.tmdbId) {
         const numId = Number(entry.tmdbId);
         if (numId > 0) {
@@ -749,23 +822,15 @@ export async function handleSeriesCatalogRequest(
       }
     };
 
-    const pushSeriesEntry = (entry: any) => {
+    const pushSeriesEntry = (entry: PrioritizableCatalogItem) => {
       combinedSeries.push(entry);
       indexSeriesEntry(entry);
     };
 
-    for (const cs of curatedLead) {
-      if (cs?.tmdbId && !seenTmdbIds.has(cs.tmdbId)) {
-        pushSeriesEntry(cs);
-      }
-    }
-
-    for (const pgS of pgSeriesHits) {
-      const numId = Number(pgS?.tmdbId || 0);
-      if (numId > 0 && seenTmdbIds.has(numId)) continue;
-      pushSeriesEntry({
+    if (shouldPrioritizePrimarySeries) {
+      const mappedPgSeries: PrioritizableCatalogItem[] = pgSeriesHits.map((pgS) => ({
         id: String(pgS.id),
-        tmdbId: numId || undefined,
+        tmdbId: Number(pgS?.tmdbId || 0) || undefined,
         mediaType: 'tv',
         title: pgS.title,
         originalTitle: pgS.originalTitle || pgS.title,
@@ -776,162 +841,10 @@ export async function handleSeriesCatalogRequest(
         backdrop: pgS.backdropUrl || pgS.posterUrl || '',
         languages: Array.isArray(pgS.languages) && pgS.languages.length ? pgS.languages : ['ES'],
         popularity: pgS.popularity || 0,
-      });
-    }
+      }));
 
-    const filteredMovidySeries = query
-      ? movidySeriesData.series.filter(
-          (ms: any) => scoreTitleRelevance(ms.title, ms.originalTitle, query) >= 70
-        )
-      : movidySeriesData.series;
-
-    for (const ms of filteredMovidySeries) {
-      if (ms?.tmdbId) {
-        const existing = seriesByTmdbId.get(Number(ms.tmdbId));
-        if (existing) {
-          if (!existing.movidyUrl && ms.movidyUrl) {
-            existing.movidyUrl = ms.movidyUrl;
-            seenMovidyUrls.add(ms.movidyUrl);
-            existing.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
-          }
-          continue;
-        }
-      } else {
-        const normKey = normalizeTitleForMatch(String(ms.title || ''));
-        const existingByTitle = normKey ? seriesByNormTitle.get(normKey) : undefined;
-        if (
-          existingByTitle &&
-          areTitlesStrictlyEqual(ms.title, [existingByTitle.title, existingByTitle.originalTitle].filter(Boolean))
-        ) {
-          if (!existingByTitle.movidyUrl && ms.movidyUrl) {
-            existingByTitle.movidyUrl = ms.movidyUrl;
-            seenMovidyUrls.add(ms.movidyUrl);
-            existingByTitle.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
-          }
-          continue;
-        }
-      }
-      pushSeriesEntry(ms);
-    }
-
-    for (const orig of originalsLead) {
-      if (orig?.tmdbId && !seenTmdbIds.has(orig.tmdbId)) {
-        pushSeriesEntry(orig);
-      }
-    }
-
-    for (const ts of tmdbSeries) {
-      if (ts?.tmdbId && !seenTmdbIds.has(ts.tmdbId)) {
-        pushSeriesEntry(ts);
-      }
-    }
-
-    const filteredGnulaSeries = query
-      ? gnulaSeriesData.items.filter(
-          (gs: any) => scoreTitleRelevance(gs.title, gs.originalTitle, query) >= 70
-        )
-      : gnulaSeriesData.items;
-
-    const seenGnulaSeriesUrls = new Set<string>();
-    for (const gs of filteredGnulaSeries) {
-      if (gs?.mediaType && gs.mediaType !== 'tv') continue;
-      const normUrl = gs?.gnulaUrl ? normalizeGnulaUrl(gs.gnulaUrl) : '';
-      if (normUrl && seenGnulaSeriesUrls.has(normUrl)) continue;
-      if (normUrl) seenGnulaSeriesUrls.add(normUrl);
-      const existing = seriesByNormTitle.get(normalizeTitleForMatch(gs.title));
-      if (existing && areTitlesStrictlyEqual(gs.title, [existing.title, existing.originalTitle].filter(Boolean))) {
-        if (!existing.gnulaUrl && gs.gnulaUrl) {
-          existing.gnulaUrl = gs.gnulaUrl;
-        }
-        continue;
-      }
-      pushSeriesEntry(gs);
-    }
-
-    if (query) {
-      const cleanSeriesQ = correctCommonSearchTypos(query) || query;
-      const indexedTv = searchIndexedCatalog(cleanSeriesQ, { mediaType: 'tv', limit: 16 });
-      const topScore = combinedSeries.reduce(
-        (mx, s) => Math.max(mx, scoreTitleRelevance(s.title, s.originalTitle, cleanSeriesQ)),
-        0
-      );
-      const topSeriesHasMovidy = Boolean(combinedSeries[0]?.movidyUrl);
-      const shouldBlockOnLiveFallback = combinedSeries.length < 3 && indexedTv.length === 0;
-      if (!shouldBlockOnLiveFallback && (topScore < 240 || !topSeriesHasMovidy)) {
-        void liveOnDemandFallbackSearch(cleanSeriesQ, 'tv').catch(() => []);
-      }
-      const fallbackTv = shouldBlockOnLiveFallback
-        ? await Promise.race([
-            liveOnDemandFallbackSearch(cleanSeriesQ, 'tv').catch(() => []),
-            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 1200)),
-          ])
-        : [];
-
-      for (const extra of [...indexedTv, ...fallbackTv]) {
-        if (extra.tmdbId) {
-          const existingById = seriesByTmdbId.get(Number(extra.tmdbId));
-          if (existingById) {
-            if (!existingById.movidyUrl && extra.movidyUrl) {
-              existingById.movidyUrl = extra.movidyUrl;
-              seenMovidyUrls.add(extra.movidyUrl);
-            }
-            if (!existingById.gnulaUrl && extra.gnulaUrl) existingById.gnulaUrl = extra.gnulaUrl;
-            if (!existingById.altTitle && extra.altTitle) {
-              existingById.altTitle = extra.altTitle;
-              indexSeriesEntry(existingById);
-            }
-            continue;
-          }
-        }
-        if (extra.movidyUrl && seenMovidyUrls.has(extra.movidyUrl)) {
-          continue;
-        }
-        pushSeriesEntry(extra);
-      }
-
-      combinedSeries.sort((a, b) => {
-        const sA = scoreTitleRelevance(a.title, a.originalTitle, cleanSeriesQ, {
-          altTitle: a.altTitle,
-          popularity: a.popularity,
-          voteCount: a.voteCount,
-        });
-        const sB = scoreTitleRelevance(b.title, b.originalTitle, cleanSeriesQ, {
-          altTitle: b.altTitle,
-          popularity: b.popularity,
-          voteCount: b.voteCount,
-        });
-        const diff = sB - sA;
-        if (Math.abs(diff) <= 35) {
-          const aMov = a.movidyUrl ? 1 : 0;
-          const bMov = b.movidyUrl ? 1 : 0;
-          if (aMov !== bMov) return bMov - aMov;
-        }
-        return diff;
-      });
-    }
-
-    if (page === 1 || query) {
-      const vestSeries = listVestCatalogEntries({ mediaType: 'tv', query });
-      for (const vs of vestSeries) {
-        if (vs.tmdbId) {
-          const existing = seriesByTmdbId.get(Number(vs.tmdbId));
-          if (existing) {
-            if (!existing.vestUrl) existing.vestUrl = vs.vestUrl;
-            continue;
-          }
-        } else {
-          const kVs = normalizeTitleForMatch(vs.title);
-          if (kVs && seriesByNormTitle.has(kVs)) continue;
-        }
-        pushSeriesEntry(vs);
-      }
-
-      const warmSeries = query
-        ? searchWarmProviderCatalog(query, 'series', 40).series
-        : !provCfg && !isAnime
-        ? getCuratedWarmProviderSeries(48)
-        : [];
-
+      const vestSeries = page === 1 ? listVestCatalogEntries({ mediaType: 'tv', query: '' }) : [];
+      const warmSeries = page === 1 ? getCuratedWarmProviderSeries(8) : [];
       const langDisplayMap: Record<string, string> = {
         ES: 'Castellano',
         LAT: 'Latino',
@@ -944,43 +857,16 @@ export async function handleSeriesCatalogRequest(
         IT: 'IT',
         DE: 'DE',
       };
-
-      for (const ps of warmSeries) {
-        const cleanTitle = ps.name.replace(/^\[[^\]]+\]\s*/g, '').replace(/\s*\((?:19|20)\d{2}\)\s*$/g, '').trim() || ps.name;
+      const mappedWarmProviderSeries: PrioritizableCatalogItem[] = warmSeries.map((ps) => {
+        const cleanTitle =
+          ps.name
+            .replace(/^\[[^\]]+\]\s*/g, '')
+            .replace(/\s*\((?:19|20)\d{2}\)\s*$/g, '')
+            .trim() || ps.name;
         const pLang = inferProviderTrackLang(ps.categoryName, ps.name);
         const pQual = inferProviderQualityMeta(ps.name, ps.categoryName);
         const langLabel = langDisplayMap[pLang] || pLang;
-
-        const normClean = normalizeTitleForMatch(cleanTitle);
-        const existingMatch = normClean ? seriesByNormTitle.get(normClean) : undefined;
-        if (
-          existingMatch &&
-          areTitlesStrictlyEqual(
-            cleanTitle,
-            [existingMatch.title, existingMatch.originalTitle, existingMatch.altTitle || ''].filter(Boolean)
-          )
-        ) {
-          if (!existingMatch.xtreamProviderId) {
-            existingMatch.xtreamProviderId = ps.providerId;
-            existingMatch.xtreamSeriesId = ps.seriesId;
-          }
-          if (pQual.tier === '4k') {
-            existingMatch.is4k = true;
-            existingMatch.quality = '4K UHD';
-          }
-          const prevLangs: string[] = Array.isArray(existingMatch.languages) ? existingMatch.languages : [];
-          if (!prevLangs.includes(langLabel)) {
-            existingMatch.languages = pLang === 'ES' ? [langLabel, ...prevLangs] : [...prevLangs, langLabel];
-          }
-          continue;
-        }
-
-        const kPs = normalizeProviderSearchText(cleanTitle);
-        if (kPs && seriesByProviderNormTitle.has(kPs)) {
-          continue;
-        }
-
-        pushSeriesEntry({
+        return {
           id: `prov-tv-${ps.providerId}-${ps.seriesId}`,
           mediaType: 'tv',
           title: cleanTitle,
@@ -996,7 +882,285 @@ export async function handleSeriesCatalogRequest(
           platform: ps.providerName,
           is4k: pQual.tier === '4k',
           quality: pQual.qualityLabel,
+        };
+      });
+
+      const liveGnulaTvItems = (gnulaSeriesData.items || []).filter(
+        (gs) => !gs?.mediaType || gs.mediaType === 'tv'
+      );
+
+      const prioritized = prioritizeAndReduceCatalogFeed<PrioritizableCatalogItem>({
+        mediaType: 'tv',
+        primaryBuckets: {
+          seriesmetro: warmPrimarySeries.buckets.seriesmetro || [],
+          movidy: [
+            ...movidySeriesData.series,
+            ...(warmPrimarySeries.buckets.movidy || []),
+          ],
+          gnula: [
+            ...liveGnulaTvItems,
+            ...(warmPrimarySeries.buckets.gnula || []),
+          ],
+        },
+        enrichmentPool: [
+          ...curatedLead,
+          ...mappedPgSeries,
+          ...originalsLead,
+          ...tmdbSeries,
+        ],
+        secondaryItems: [
+          ...vestSeries,
+          ...mappedWarmProviderSeries,
+        ],
+        maxSecondaryWhenPrimaryRich: 6,
+      });
+      combinedSeries = prioritized.items;
+    } else {
+      for (const cs of curatedLead) {
+        if (cs?.tmdbId && !seenTmdbIds.has(cs.tmdbId)) {
+          pushSeriesEntry(cs);
+        }
+      }
+
+      for (const pgS of pgSeriesHits) {
+        const numId = Number(pgS?.tmdbId || 0);
+        if (numId > 0 && seenTmdbIds.has(numId)) continue;
+        pushSeriesEntry({
+          id: String(pgS.id),
+          tmdbId: numId || undefined,
+          mediaType: 'tv',
+          title: pgS.title,
+          originalTitle: pgS.originalTitle || pgS.title,
+          year: pgS.year ? String(pgS.year) : 'TV',
+          rating: pgS.rating ? String(pgS.rating) : '',
+          overview: pgS.overview || '',
+          poster: pgS.posterUrl || '',
+          backdrop: pgS.backdropUrl || pgS.posterUrl || '',
+          languages: Array.isArray(pgS.languages) && pgS.languages.length ? pgS.languages : ['ES'],
+          popularity: pgS.popularity || 0,
         });
+      }
+
+      const filteredMovidySeries = query
+        ? movidySeriesData.series.filter(
+            (ms) => scoreTitleRelevance(ms.title, ms.originalTitle, query) >= 70
+          )
+        : movidySeriesData.series;
+
+      for (const ms of filteredMovidySeries) {
+        if (ms?.tmdbId) {
+          const existing = seriesByTmdbId.get(Number(ms.tmdbId));
+          if (existing) {
+            if (!existing.movidyUrl && ms.movidyUrl) {
+              existing.movidyUrl = ms.movidyUrl;
+              seenMovidyUrls.add(ms.movidyUrl);
+              existing.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
+            }
+            continue;
+          }
+        } else {
+          const normKey = normalizeTitleForMatch(String(ms.title || ''));
+          const existingByTitle = normKey ? seriesByNormTitle.get(normKey) : undefined;
+          if (
+            existingByTitle &&
+            areTitlesStrictlyEqual(ms.title, [existingByTitle.title, existingByTitle.originalTitle || ''].filter(Boolean))
+          ) {
+            if (!existingByTitle.movidyUrl && ms.movidyUrl) {
+              existingByTitle.movidyUrl = ms.movidyUrl;
+              seenMovidyUrls.add(ms.movidyUrl);
+              existingByTitle.languages = ['Castellano', 'Latino', 'VOSE', 'EN'];
+            }
+            continue;
+          }
+        }
+        pushSeriesEntry(ms);
+      }
+
+      for (const orig of originalsLead) {
+        if (orig?.tmdbId && !seenTmdbIds.has(orig.tmdbId)) {
+          pushSeriesEntry(orig);
+        }
+      }
+
+      for (const ts of tmdbSeries) {
+        if (ts?.tmdbId && !seenTmdbIds.has(ts.tmdbId)) {
+          pushSeriesEntry(ts);
+        }
+      }
+
+      const filteredGnulaSeries = query
+        ? gnulaSeriesData.items.filter(
+            (gs) => scoreTitleRelevance(gs.title, gs.originalTitle, query) >= 70
+          )
+        : gnulaSeriesData.items;
+
+      const seenGnulaSeriesUrls = new Set<string>();
+      for (const gs of filteredGnulaSeries) {
+        if (gs?.mediaType && gs.mediaType !== 'tv') continue;
+        const normUrl = gs?.gnulaUrl ? normalizeGnulaUrl(gs.gnulaUrl) : '';
+        if (normUrl && seenGnulaSeriesUrls.has(normUrl)) continue;
+        if (normUrl) seenGnulaSeriesUrls.add(normUrl);
+        const existing = seriesByNormTitle.get(normalizeTitleForMatch(gs.title));
+        if (existing && areTitlesStrictlyEqual(gs.title, [existing.title, existing.originalTitle || ''].filter(Boolean))) {
+          if (!existing.gnulaUrl && gs.gnulaUrl) {
+            existing.gnulaUrl = gs.gnulaUrl;
+          }
+          continue;
+        }
+        pushSeriesEntry(gs);
+      }
+
+      if (query) {
+        const cleanSeriesQ = correctCommonSearchTypos(query) || query;
+        const indexedTv = searchIndexedCatalog(cleanSeriesQ, { mediaType: 'tv', limit: 16 });
+        const topScore = combinedSeries.reduce(
+          (mx, s) => Math.max(mx, scoreTitleRelevance(s.title, s.originalTitle, cleanSeriesQ)),
+          0
+        );
+        const topSeriesHasMovidy = Boolean(combinedSeries[0]?.movidyUrl);
+        const shouldBlockOnLiveFallback = combinedSeries.length < 3 && indexedTv.length === 0;
+        if (!shouldBlockOnLiveFallback && (topScore < 240 || !topSeriesHasMovidy)) {
+          void liveOnDemandFallbackSearch(cleanSeriesQ, 'tv').catch(() => []);
+        }
+        const fallbackTv = shouldBlockOnLiveFallback
+          ? await Promise.race([
+              liveOnDemandFallbackSearch(cleanSeriesQ, 'tv').catch(() => []),
+              new Promise<PrioritizableCatalogItem[]>((resolve) => setTimeout(() => resolve([]), 1200)),
+            ])
+          : [];
+
+        for (const extra of [...indexedTv, ...fallbackTv]) {
+          if (extra.tmdbId) {
+            const existingById = seriesByTmdbId.get(Number(extra.tmdbId));
+            if (existingById) {
+              if (!existingById.movidyUrl && extra.movidyUrl) {
+                existingById.movidyUrl = extra.movidyUrl;
+                seenMovidyUrls.add(extra.movidyUrl);
+              }
+              if (!existingById.gnulaUrl && extra.gnulaUrl) existingById.gnulaUrl = extra.gnulaUrl;
+              if (!existingById.seriesMetroUrl && extra.seriesMetroUrl) existingById.seriesMetroUrl = extra.seriesMetroUrl;
+              if (!existingById.altTitle && extra.altTitle) {
+                existingById.altTitle = extra.altTitle;
+                indexSeriesEntry(existingById);
+              }
+              continue;
+            }
+          }
+          if (extra.movidyUrl && seenMovidyUrls.has(extra.movidyUrl)) {
+            continue;
+          }
+          pushSeriesEntry(extra as PrioritizableCatalogItem);
+        }
+
+        combinedSeries.sort((a, b) => {
+          const sA = scoreTitleRelevance(a.title, a.originalTitle, cleanSeriesQ, {
+            altTitle: a.altTitle,
+            popularity: a.popularity,
+            voteCount: a.voteCount,
+          });
+          const sB = scoreTitleRelevance(b.title, b.originalTitle, cleanSeriesQ, {
+            altTitle: b.altTitle,
+            popularity: b.popularity,
+            voteCount: b.voteCount,
+          });
+          const diff = sB - sA;
+          if (Math.abs(diff) <= 35) {
+            const aPrimary = a.seriesMetroUrl || a.movidyUrl || a.gnulaUrl ? 1 : 0;
+            const bPrimary = b.seriesMetroUrl || b.movidyUrl || b.gnulaUrl ? 1 : 0;
+            if (aPrimary !== bPrimary) return bPrimary - aPrimary;
+          }
+          return diff;
+        });
+      }
+
+      if (page === 1 || query) {
+        const vestSeries = listVestCatalogEntries({ mediaType: 'tv', query });
+        for (const vs of vestSeries) {
+          if (vs.tmdbId) {
+            const existing = seriesByTmdbId.get(Number(vs.tmdbId));
+            if (existing) {
+              if (!existing.vestUrl) existing.vestUrl = vs.vestUrl;
+              continue;
+            }
+          } else {
+            const kVs = normalizeTitleForMatch(vs.title);
+            if (kVs && seriesByNormTitle.has(kVs)) continue;
+          }
+          pushSeriesEntry(vs as PrioritizableCatalogItem);
+        }
+
+        const warmSeries = query
+          ? searchWarmProviderCatalog(query, 'series', 40).series
+          : !provCfg && !isAnime
+          ? getCuratedWarmProviderSeries(8)
+          : [];
+
+        const langDisplayMap: Record<string, string> = {
+          ES: 'Castellano',
+          LAT: 'Latino',
+          VOSE: 'VOSE',
+          EN: 'EN',
+          CAT: 'Català',
+          FR: 'FR',
+          PT: 'PT',
+          AR: 'AR',
+          IT: 'IT',
+          DE: 'DE',
+        };
+
+        for (const ps of warmSeries) {
+          const cleanTitle = ps.name.replace(/^\[[^\]]+\]\s*/g, '').replace(/\s*\((?:19|20)\d{2}\)\s*$/g, '').trim() || ps.name;
+          const pLang = inferProviderTrackLang(ps.categoryName, ps.name);
+          const pQual = inferProviderQualityMeta(ps.name, ps.categoryName);
+          const langLabel = langDisplayMap[pLang] || pLang;
+
+          const normClean = normalizeTitleForMatch(cleanTitle);
+          const existingMatch = normClean ? seriesByNormTitle.get(normClean) : undefined;
+          if (
+            existingMatch &&
+            areTitlesStrictlyEqual(
+              cleanTitle,
+              [existingMatch.title, existingMatch.originalTitle || '', existingMatch.altTitle || ''].filter(Boolean)
+            )
+          ) {
+            if (!existingMatch.xtreamProviderId) {
+              existingMatch.xtreamProviderId = ps.providerId;
+              existingMatch.xtreamSeriesId = ps.seriesId;
+            }
+            if (pQual.tier === '4k') {
+              existingMatch.is4k = true;
+              existingMatch.quality = '4K UHD';
+            }
+            const prevLangs: string[] = Array.isArray(existingMatch.languages) ? existingMatch.languages : [];
+            if (!prevLangs.includes(langLabel)) {
+              existingMatch.languages = pLang === 'ES' ? [langLabel, ...prevLangs] : [...prevLangs, langLabel];
+            }
+            continue;
+          }
+
+          const kPs = normalizeProviderSearchText(cleanTitle);
+          if (kPs && seriesByProviderNormTitle.has(kPs)) {
+            continue;
+          }
+
+          pushSeriesEntry({
+            id: `prov-tv-${ps.providerId}-${ps.seriesId}`,
+            mediaType: 'tv',
+            title: cleanTitle,
+            originalTitle: cleanTitle,
+            year: ps.year || 'TV',
+            rating: ps.rating || '',
+            overview: ps.plot || `Serie disponible en ${pQual.qualityLabel} (${langLabel}) · ${ps.categoryName}`,
+            poster: ps.poster,
+            backdrop: ps.poster,
+            xtreamProviderId: ps.providerId,
+            xtreamSeriesId: ps.seriesId,
+            languages: [langLabel],
+            platform: ps.providerName,
+            is4k: pQual.tier === '4k',
+            quality: pQual.qualityLabel,
+          });
+        }
       }
     }
 
@@ -1014,7 +1178,7 @@ export async function handleSeriesCatalogRequest(
     }
 
     const hasMore =
-      Boolean(movidySeriesData.hasMore || gnulaSeriesData.hasMore) ||
+      Boolean(warmPrimarySeries.hasMore || movidySeriesData.hasMore || gnulaSeriesData.hasMore) ||
       (page < totalPages && tmdbSeries.length > 0) || authorizedPage.hasMore;
     if (mergedSeries.length > 0) {
       const entry = { series: mergedSeries, hasMore, ts: Date.now() };
@@ -1048,7 +1212,7 @@ export async function handleSeriesCatalogRequest(
                 posterUrl: String(s.poster || '') || null,
                 backdropUrl: String(s.backdrop || '') || null,
                 languages: Array.isArray(s.languages) ? s.languages : ['ES'],
-                popularity: Number(s.popularity || 0) || 0,
+                popularity: 'popularity' in s ? Number(s.popularity || 0) || 0 : 0,
               }).catch(() => {});
             }
             await redisDel(REDIS_V1_KEYS.search(query)).catch(() => undefined);
