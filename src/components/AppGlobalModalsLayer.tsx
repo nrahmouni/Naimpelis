@@ -6,7 +6,6 @@ import { GlobalVodModals } from './catalog/GlobalVodModals';
 import { GlobalA11yHost } from './ui/A11yUtilities';
 import { DriveConfirmModal } from './drive/DriveConfirmModal';
 import { useAppStore } from '../store/useAppStore';
-import { useMusicStore } from '../store/useMusicStore';
 import { useDriveStore } from '../store/useDriveStore';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { pickLang } from '../utils/i18n';
@@ -25,9 +24,6 @@ const AvatarMenuSheet = lazyWithRetry(() =>
 const PWAInstallOptionsSheet = lazyWithRetry(() =>
   import('./PWAInstallPrompt').then((m) => ({ default: m.PWAInstallOptionsSheet }))
 );
-const GameMatchInviteModal = lazyWithRetry(() =>
-  import('./games/GameMatchInviteModal').then((m) => ({ default: m.GameMatchInviteModal }))
-);
 const RoomPinPromptModal = lazyWithRetry(() =>
   import('./RoomPinPromptModal').then((m) => ({ default: m.RoomPinPromptModal }))
 );
@@ -43,9 +39,6 @@ const SmartTvQuickModal = lazyWithRetry(() =>
 );
 const SettingsBottomSheet = lazyWithRetry(() =>
   import('./SettingsBottomSheet').then((m) => ({ default: m.SettingsBottomSheet }))
-);
-const SpotifyYtmImportModal = lazyWithRetry(() =>
-  import('./music/SpotifyYtmImportModal').then((m) => ({ default: m.SpotifyYtmImportModal }))
 );
 const SpainVpnGatewayModal = lazyWithRetry(() =>
   import('./settings/SpainVpnGatewayModal').then((m) => ({ default: m.SpainVpnGatewayModal }))
@@ -65,7 +58,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
   const [vpnGatewayOpen, setVpnGatewayOpen] = React.useState(false);
   const requestedSharedGoalId = useAppStore((s) => s.requestedSharedGoalId);
   const setRequestedSharedGoalId = useAppStore((s) => s.setRequestedSharedGoalId);
-  const showMusicImportModal = useMusicStore((s) => s.showImportModal);
 
   const playTdtChannelById = React.useCallback(
     async (channelId: 'tdt-antena3' | 'tdt-lasexta') => {
@@ -182,9 +174,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
     setNativeApkUpdate,
     activePortalTransition,
     portalOriginRect,
-    incomingGameInvite,
-    onAcceptGameInvite,
-    onDismissGameInvite,
     onAcceptIncomingInvite,
     onDismissIncomingInvite,
     onAddFriend,
@@ -518,7 +507,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           />
         )}
 
-        {showMusicImportModal && <SpotifyYtmImportModal />}
       </React.Suspense>
 
       <AppDiscoveryModalsGroup
@@ -566,16 +554,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
         lang={lang}
       />
 
-      {incomingGameInvite && (
-        <React.Suspense fallback={null}>
-          <GameMatchInviteModal
-            invite={incomingGameInvite}
-            lang={lang}
-            onAccept={onAcceptGameInvite}
-            onDismiss={onDismissGameInvite}
-          />
-        </React.Suspense>
-      )}
 
       <GlobalVodModals
         lang={lang}

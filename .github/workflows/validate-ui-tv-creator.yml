@@ -1,7 +1,7 @@
-name: Validate UI, TV and Creator Studio
+name: Validate streaming UI and TV
 on:
   push:
-    branches: [main]
+    branches: [main, 'cleanup/**']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -35,7 +35,7 @@ jobs:
       - name: Picture enhancement regression tests
         if: always()
         run: npx vitest run tests/videoImageEnhancer.test.ts
-      - name: Focused UI, TV and editorial regression tests
+      - name: Focused UI, TV and subtitle regression tests
         if: always()
         run: npx vitest run tests/resumeEpisodeRetry.test.ts tests/visualAndRegressionGuards.test.ts tests/quickZappingFilters.test.ts tests/riffanOriginals.test.ts tests/broadcastTimeline.test.ts tests/tvEpgReceiverUx.test.ts tests/chatScrollPolicy.test.ts tests/tvPlaybackTransitions.test.ts tests/authorizedFeeds.test.ts tests/playbackRecoveryPolicy.test.ts tests/subtitleTimingCorrection.test.ts tests/footballClipGuarantees.test.ts server/services/__tests__/clipboxService.test.ts tests/clipboxInventoryAccess.test.ts tests/mobileRuntimeRegressions.test.ts tests/retiredLiveSignals.test.ts tests/contentFirstNavigation.test.tsx tests/contentFirstPlayback.test.tsx 
       - name: Playback resilience and football routing

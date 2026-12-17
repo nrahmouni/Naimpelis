@@ -114,6 +114,7 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
   const filteredItems = useMemo(() => {
     const q = externalSearchQuery.trim().toLowerCase();
     return libraryItems.filter((item) => {
+      if (item.folderKind === 'movie_recaps') return false;
       if (activeTab !== 'all' && item.folderKind !== activeTab) return false;
       if (!q) return true;
       return (
@@ -375,7 +376,7 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  { id: 'all', label: `Todos (${libraryItems.length})` },
+                  { id: 'all', label: `Todos (${libraryItems.filter((i) => i.folderKind !== 'movie_recaps').length})` },
                   {
                     id: 'goals',
                     label: `Goles (${libraryItems.filter((i) => i.folderKind === 'goals').length})`,
@@ -383,10 +384,6 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
                   {
                     id: 'match_recaps',
                     label: `Partidos (${libraryItems.filter((i) => i.folderKind === 'match_recaps').length})`,
-                  },
-                  {
-                    id: 'movie_recaps',
-                    label: `Películas (${libraryItems.filter((i) => i.folderKind === 'movie_recaps').length})`,
                   },
                 ] as Array<{ id: DriveTabFilter; label: string }>
               ).map((tab) => (
