@@ -1,21 +1,20 @@
-.rtv-connection-progress {
-  width: min(100%, 340px);
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 9px;
-  padding: 2px 6px;
-  text-align: center;
-}
-.rtv-connection-title {font-size:clamp(17px,3vw,27px);font-weight:700;line-height:1.15;letter-spacing:-.035em;color:#f9f7ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.rtv-connection-label {font-size:12px;color:#d0c4e9;font-weight:600;letter-spacing:.035em;}
-.rtv-connection-track {height:5px;border-radius:20px;overflow:hidden;background:rgba(195,167,255,.2);}
-.rtv-connection-beam {height:100%;width:42%;border-radius:20px;background:linear-gradient(90deg,#7954e8,#c9adff,#fff);animation:rtv-connection-sweep 1.65s ease-in-out infinite;will-change:transform;}
-.rtv-connection-progress[data-phase="switching"] .rtv-connection-beam,
-.rtv-connection-progress[data-phase="recovering"] .rtv-connection-beam,
-.rtv-connection-progress[data-phase="reconnecting"] .rtv-connection-beam {background:linear-gradient(90deg,#b4773d,#ffcc95,#fff2d6);}
-.rtv-connection-progress.is-inline {width:min(190px,42vw);gap:5px;padding:1px 3px;}
-.rtv-connection-progress.is-inline .rtv-connection-label {font-size:10px;}
-.rtv-connection-progress.is-compact {width:64px;gap:0;padding:0;}
-@keyframes rtv-connection-sweep {from{transform:translateX(-105%);}to{transform:translateX(245%);}}
-@media(prefers-reduced-motion:reduce){.rtv-connection-beam {animation:none;width:100%;opacity:.8;}}
+.rtv-live-connection-overlay {position:absolute;inset:0;z-index:36;display:flex;align-items:center;justify-content:center;pointer-events:none;background:radial-gradient(ellipse at center,rgba(17,12,25,.90),rgba(0,0,0,.68) 65%,rgba(0,0,0,.35));}
+.rtv-connection-progress {position:relative;width:min(78%,400px);display:flex;flex-direction:column;gap:12px;padding:0;text-align:center;}
+.rtv-connection-title {font-size:clamp(18px,3vw,30px);font-weight:750;line-height:1.15;letter-spacing:-.04em;color:#f9f7ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px;}
+.rtv-connection-meta {display:flex;align-items:center;justify-content:space-between;gap:10px;}
+.rtv-connection-label {font-size:12px;color:#d0c4e9;font-weight:600;letter-spacing:.025em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.rtv-connection-percent {font-size:13px;font-weight:750;color:#f5edff;font-variant-numeric:tabular-nums;}
+.rtv-connection-track {height:7px;border-radius:20px;overflow:hidden;background:rgba(195,167,255,.17);}
+.rtv-connection-beam {height:100%;border-radius:20px;background:linear-gradient(90deg,#7954e8,#c9adff,#fff);transition:width 180ms ease-out;box-shadow:0 0 12px rgba(177,134,255,.48);}
+.rtv-connection-progress[data-phase="switching"] .rtv-connection-beam,.rtv-connection-progress[data-phase="recovering"] .rtv-connection-beam,.rtv-connection-progress[data-phase="reconnecting"] .rtv-connection-beam {background:linear-gradient(90deg,#b4773d,#ffcc95,#fff2d6);}
+.rtv-connection-progress[data-phase="ready"] .rtv-connection-beam {background:linear-gradient(90deg,#7954e8,#e8d8ff,#fff);}
+.rtv-connection-cancel {position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:16px;padding:7px 15px;border:1px solid rgba(255,255,255,.2);border-radius:8px;color:#e3dbea;background:#18141e;font-size:12px;pointer-events:auto;cursor:pointer;}
+.rtv-connection-cancel:focus-visible {outline:2px solid #fff;outline-offset:3px;}
+.rtv-live-connection-overlay.is-done {animation:rtv-connection-exit 220ms ease-out both;}
+.rtv-live-connection-overlay.is-compact .rtv-connection-progress {width:70%;gap:4px;}
+.rtv-live-connection-overlay.is-compact .rtv-connection-label,.rtv-live-connection-overlay.is-compact .rtv-connection-percent {font-size:9px;}
+.rtv-live-connection-overlay.is-compact .rtv-connection-track {height:4px;}
+@keyframes rtv-connection-exit {0%,45%{opacity:1;}100%{opacity:0;}}
+@media(prefers-reduced-motion:reduce){.rtv-connection-beam {transition:none;}.rtv-live-connection-overlay.is-done {animation:none;}}
+
+.rtv-live-connection-overlay.is-compact .rtv-connection-cancel {margin-top:5px;padding:3px 8px;font-size:9px;}

@@ -789,7 +789,7 @@ function markVideoFrameActive() {
   // the stall monitor can reset the timer on real media clock progress.
   if (videoLastProgressTime < 0) videoLastProgressTime = Number(videoEl.currentTime || 0);
   if (standbyOverlay && standbyOverlay.style.display !== 'none') {
-    standbyOverlay.style.display = 'none';
+    if (!currentIsLive || !finishTvConnectionProgress()) standbyOverlay.style.display = 'none';
   }
   syncPlayPauseButton();
 }
@@ -1278,14 +1278,69 @@ function triggerPlaybackFailover(reasonText) {
   showStandbyError(hudTitle.textContent || 'RIFFAN TV', tvT('noServerAvail'));
 }
 
-// The indicator describes the actual pipeline phase, not a guessed percentage.
+// Visual estimate only. A decoded video frame is required to show 100%.
+var tvConnectionInterval = null;
+var tvConnectionFinishTimer = null;
+var tvConnectionStartedAt = 0;
+var tvConnectionValue = 8;
+var tvConnectionPhase = 'connecting';
+var tvConnectionGeneration = 0;
+function stopTvConnectionProgress() {
+  tvConnectionGeneration++;
+  clearInterval(tvConnectionInterval);
+  clearTimeout(tvConnectionFinishTimer);
+  tvConnectionInterval = null;
+  tvConnectionFinishTimer = null;
+  if (standbyOverlay) standbyOverlay.removeAttribute('data-connection-active');
+}
+function paintTvConnectionProgress(value) {
+  tvConnectionValue = value;
+  var fill = document.getElementById('standby-connection-fill');
+  var pct = document.getElementById('standby-connection-percent');
+  if (fill) fill.style.width = value + '%';
+  if (pct) pct.textContent = value + '%';
+  if (standbySpinner) standbySpinner.setAttribute('aria-valuetext', tvT(value === 100 ? 'connectionReady' : 'connectionEstimate') + ' ' + value + '%');
+}
 function setTvConnectionPhase(phase) {
-  if (!standbySpinner || !standbyRoomPill) return;
+  if (!standbySpinner || !standbyRoomPill || !standbyOverlay) return;
+  var restart = phase !== 'buffering' || !tvConnectionInterval;
+  if (restart) {
+    stopTvConnectionProgress();
+    tvConnectionStartedAt = Date.now();
+    paintTvConnectionProgress(phase === 'buffering' ? 62 : phase === 'switching' ? 24 : 8);
+  }
+  tvConnectionPhase = phase;
+  standbyOverlay.setAttribute('data-connection-active','true');
   standbySpinner.setAttribute('data-phase', phase);
   standbyRoomPill.textContent = tvT(phase === 'switching' ? 'connectionSwitching' : phase === 'buffering' ? 'connectionBuffering' : 'connectionConnecting');
+  if (phase === 'buffering') paintTvConnectionProgress(Math.max(tvConnectionValue,62));
+  if (!tvConnectionInterval) tvConnectionInterval = setInterval(function () {
+    if (activeScreen !== 'player' || standbyOverlay.style.display === 'none' || standbySpinner.style.display === 'none') { stopTvConnectionProgress(); return; }
+    var floor = tvConnectionPhase === 'buffering' ? 62 : tvConnectionPhase === 'switching' ? 24 : 8;
+    var estimate = Math.min(94,Math.max(floor,Math.round(8+87*(1-Math.exp(-Math.max(0,Date.now()-tvConnectionStartedAt)/2600)))));
+    paintTvConnectionProgress(Math.max(tvConnectionValue,estimate));
+  },100);
+}
+function finishTvConnectionProgress() {
+  if (!standbySpinner || !standbyOverlay || standbySpinner.style.display === 'none' || !standbyOverlay.hasAttribute('data-connection-active')) return false;
+  if (tvConnectionFinishTimer) return true;
+  clearInterval(tvConnectionInterval);
+  tvConnectionInterval = null;
+  standbySpinner.setAttribute('data-phase','ready');
+  standbyRoomPill.textContent = tvT('connectionReady');
+  paintTvConnectionProgress(100);
+  var generation = tvConnectionGeneration;
+  var url = currentUrl;
+  tvConnectionFinishTimer = setTimeout(function () {
+    if (generation !== tvConnectionGeneration) return;
+    if (activeScreen === 'player' && currentUrl === url && standbySpinner.style.display !== 'none') standbyOverlay.style.display = 'none';
+    stopTvConnectionProgress();
+  },220);
+  return true;
 }
 
 function showStandbyError(titleStr, msgStr) {
+  stopTvConnectionProgress();
   if (typeof tvLastVodRequest !== 'undefined' && tvLastVodRequest && isLocalPlayback && !activeLiveChannel && videoEl && !currentIsLive) {
     var pos = Number(videoEl.currentTime);
     if (isFinite(pos) && pos > 5) tvLastVodRequest.resume = Math.max(tvLastVodRequest.resume || 0,pos);
@@ -1386,6 +1441,7 @@ function applyVideoState(vs, forceReload) {
   syncPlayerDockMode(isLive);
 
   if (nextMode === 'idle' || !nextUrl) {
+    stopTvConnectionProgress();
     ytLoadGeneration++;
     currentMode = 'idle';
     currentUrl = '';
@@ -1461,6 +1517,7 @@ function applyVideoState(vs, forceReload) {
     videoEl.style.display = 'none';
     ytWrap.style.display = 'block';
     if (standbySpinner) standbySpinner.style.display = 'block';
+    setTvConnectionPhase('connecting');
     standbyOverlay.style.display = 'flex';
     loadYouTubeVideo(nextUrl, targetSec, shouldPlay);
     return;
@@ -1482,6 +1539,7 @@ function applyVideoState(vs, forceReload) {
     if (embedWrap && embedFrame) {
       embedWrap.style.display = 'block';
       if (standbySpinner) standbySpinner.style.display = 'block';
+      setTvConnectionPhase('connecting');
       standbyOverlay.style.display = 'flex';
       embedFrame.onload = function () {
         if ((currentMode === 'embed' || currentMode === 'cloud') && currentUrl === nextUrl) standbyOverlay.style.display = 'none';
@@ -1504,6 +1562,7 @@ function applyVideoState(vs, forceReload) {
   clearEmbedFrame();
   videoEl.style.display = 'block';
   if (standbySpinner) standbySpinner.style.display = 'block';
+  if (isLive && standbyTitleText) standbyTitleText.textContent = vs.title || 'RIFFAN TV';
   setTvConnectionPhase('buffering');
   if (btnStandbyRetry) btnStandbyRetry.style.display = 'none';
   standbyOverlay.style.display = 'flex';

@@ -524,7 +524,21 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
           </div>
         )}
 
-      {isExtracting && (
+      {videoState.isLive && !streamError && (
+        <ChannelConnectionProgress
+          key={videoState.title}
+          lang={lang}
+          title={videoState.title}
+          compact={isMinimized}
+          active={isExtracting || (isBuffering && (videoState.mode === 'hls' || videoState.mode === 'direct'))}
+          canComplete={!isExtracting && !streamError}
+          phase={streamRefreshPhase === 'idle' ? (isExtracting ? 'connecting' : 'buffering') : streamRefreshPhase}
+          videoRef={videoRef}
+          onCancel={isExtracting && onCancelExtraction ? () => { triggerHaptic('light'); onCancelExtraction(); } : undefined}
+        />
+      )}
+
+      {isExtracting && !videoState.isLive && (
         <div role="status" aria-live="polite" className="rtv-tuning pointer-events-auto absolute inset-0 z-25 bg-[#000000]/92 flex flex-col items-center justify-center p-4 text-center overflow-hidden">
           {videoState.poster && (
             <img
@@ -535,10 +549,8 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
             />
           )}
           <div className="rtv-tuning-copy relative z-10 flex flex-col items-center w-full">
-            {videoState.isLive ? (
-              <ChannelConnectionProgress lang={lang} title={videoState.title} compact={isMinimized} phase={streamRefreshPhase === 'idle' ? 'connecting' : streamRefreshPhase} />
-            ) : <RiffanLoaderR size={isMinimized ? 36 : 54} className="mb-2.5" />}
-            {!videoState.isLive && !isMinimized && (
+            <RiffanLoaderR size={isMinimized ? 36 : 54} className="mb-2.5" />
+            {!isMinimized && (
               <>
                 <p className="font-display font-bold text-sm sm:text-base text-white max-w-md tracking-tight">
                   {extractionLabel || extractingTitleCopy}
@@ -589,7 +601,8 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         </div>
       )}
 
-      {!isExtracting &&
+      {!videoState.isLive &&
+        !isExtracting &&
         !streamError &&
         isBuffering &&
         (videoState.mode === 'hls' || videoState.mode === 'direct') && (
@@ -602,10 +615,8 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 : 'bottom-4 left-1/2 -translate-x-1/2 px-3.5 py-2 rounded-xl max-w-[calc(100%-24px)]'
             }`}
           >
-            {videoState.isLive ? (
-              <ChannelConnectionProgress lang={lang} compact={isMinimized} inline phase={streamRefreshPhase === 'idle' ? 'buffering' : streamRefreshPhase} />
-            ) : <RiffanLoaderR size={isMinimized ? 18 : 22} className="shrink-0" />}
-            {!videoState.isLive && !isMinimized && (
+            <RiffanLoaderR size={isMinimized ? 18 : 22} className="shrink-0" />
+            {!isMinimized && (
               <span className="font-display text-xs font-semibold text-white truncate">
                 {streamRefreshPhase === 'switching'
                   ? pickLang(lang, {
