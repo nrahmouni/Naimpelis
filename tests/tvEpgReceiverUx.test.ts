@@ -88,7 +88,7 @@ describe('native TV living-room search and navigation', () => {
     const css = readFileSync(new URL('../public/tv/tv-living-room.css', import.meta.url), 'utf8');
     expect(html).toContain('/tv/tv-living-room.css');
     expect(html.match(/data-tab="movies"/g)).toHaveLength(1);
-    expect(html).not.toContain('data-tab="series"');
+    expect(html.match(/data-tab="series"/g)).toHaveLength(1);
     expect(source).toContain('appendTvCinemaTabs(hubDynamicContent)');
     expect(css).toContain('@media(min-width:900px)');
     expect(css).not.toContain('backdrop-filter');
@@ -139,7 +139,7 @@ describe('native TV page layout and library identity', () => {
   it('uses bounded pages instead of unbounded horizontal rails', () => {
     const helper = source.slice(source.indexOf('function tvShelfPageSize'), source.indexOf('function appendSection'));
     const size = runInNewContext(helper + '\ntvShelfPageSize;', {}) as (kind: string, full: boolean, width: number) => number;
-    expect(size('media',false,1200)).toBe(10);
+    expect(size('media',false,1200)).toBe(9);
     expect(size('tdt',true,1200)).toBe(12);
     expect(size('media',false,0)).toBe(1);
     expect(source).toContain('tv-paged-grid');
@@ -231,5 +231,31 @@ describe('bounded TV live resynchronisation', () => {
     expect(runInNewContext(helper+'\ntryTvAutoResync();',ctx)).toBe(true);
     expect(calls[0]).toEqual([ch,2]);
     expect(runInNewContext(helper+'\ntryTvAutoResync();',{...ctx,isPaired:true})).toBe(false);
+  });
+});
+
+
+describe('Riffan Lounge TV navigation', () => {
+  it('moves only among visible rail entries and stops at boundaries', () => {
+    const nav = readFileSync(new URL('../public/tv/tv-nav-voice.js', import.meta.url), 'utf8');
+    const helper = nav.slice(nav.indexOf('function tvNextMenuEntry'), nav.indexOf('var tvLastContentFocus'));
+    const next = runInNewContext(helper + '\ntvNextMenuEntry;', {}) as (items: object[], active: object, dir: string) => object | null;
+    const items = [{ id: 'home' }, { id: 'movies' }, { id: 'series' }, { id: 'tdt' }];
+    expect(next(items, items[1], 'down')).toBe(items[2]);
+    expect(next(items, items[0], 'up')).toBeNull();
+    expect(next(items, items[3], 'down')).toBeNull();
+    expect(next(items, items[2], 'up')).toBe(items[1]);
+  });
+  it('uses the existing native receiver and keeps legacy navigation out of the D-pad path', () => {
+    const html = readFileSync(new URL('../public/tv-receiver.html', import.meta.url), 'utf8');
+    const css = readFileSync(new URL('../public/tv/tv-density.css', import.meta.url), 'utf8');
+    expect(html).toContain('data-tab="series" tabindex="0"');
+    expect(html).toContain('data-tab="games" tabindex="-1" hidden');
+    expect(html).toContain('data-tab="music" tabindex="-1" hidden');
+    expect(html).toContain('tv-lounge-topbar');
+    expect(css).toContain('.tv-legacy-nav {display:none!important;}');
+    expect(source).toContain('btn-hero-details');
+    expect(source).not.toContain('btn-hero-surprise');
+    expect(source).toContain('list.tvMovePage');
   });
 });

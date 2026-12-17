@@ -121,6 +121,20 @@ function ensureFocusVisibleInContainer(el, chosenRect) {
   } catch (e) {}
 }
 
+// The menu uses the filtered focus list, never raw hidden DOM buttons.
+function tvNextMenuEntry(entries, active, dir) {
+  for (var i = 0; i < entries.length; i++) {
+    if (entries[i] === active) return entries[i + (dir === 'down' ? 1 : -1)] || null;
+  }
+  return null;
+}
+var tvLastContentFocus = Object.create(null);
+document.addEventListener('focusin', function(e) {
+  if (typeof activeHubTab !== 'undefined' && hubDynamicContent && hubDynamicContent.contains(e.target)) {
+    var key = e.target.getAttribute('data-tv-focus-key');
+    if (key) tvLastContentFocus[activeHubTab] = key;
+  }
+});
 function moveFocusDirection(dir) {
   var list = getVisibleFocusables();
   if (!list.length) return;
@@ -149,7 +163,13 @@ function moveFocusDirection(dir) {
       if (element.getAttribute('aria-current') === 'page' && topRailEl && topRailEl.contains(element)) activeTab = list[n];
     }
     var boundaryTarget = null;
-    if (dir === 'right' && topRailEl && topRailEl.contains(active) && document.getElementById('hub-nav-tabs').contains(active)) boundaryTarget = firstContent;
+    if (dir === 'right' && topRailEl && topRailEl.contains(active)) {
+      var remembered = tvLastContentFocus[activeHubTab];
+      boundaryTarget = firstContent;
+      if (remembered) for (var ri = 0; ri < list.length; ri++) {
+        if (hubDynamicContent.contains(list[ri].el) && list[ri].el.getAttribute('data-tv-focus-key') === remembered) { boundaryTarget = list[ri]; break; }
+      }
+    }
     if (dir === 'left' && firstContent && active === firstContent.el) boundaryTarget = activeTab || document.getElementById('btn-stage-search');
     if (boundaryTarget && boundaryTarget.el) {
       boundaryTarget.el.focus();
@@ -165,14 +185,11 @@ function moveFocusDirection(dir) {
   // Menus are fixed, not horizontally scrolling strips. Vertical movement stays in the menu.
   var menu = document.getElementById('hub-nav-tabs');
   if (getFocusableRoot() === hubScreen && menu && menu.contains(active) && (dir === 'up' || dir === 'down')) {
-    var entries = menu.querySelectorAll('button');
-    for (var mi = 0; mi < entries.length; mi++) {
-      if (entries[mi] !== active) continue;
-      var next = entries[mi + (dir === 'down' ? 1 : -1)];
-      if (next) { next.focus(); return; }
-      if (dir === 'up') return;
-      break;
-    }
+    var entries = [];
+    for (var mi = 0; mi < list.length; mi++) if (menu.contains(list[mi].el)) entries.push(list[mi].el);
+    var next = tvNextMenuEntry(entries, active, dir);
+    if (next) { next.focus(); ensureFocusVisibleInContainer(next); return; }
+    if (dir === 'up') return;
   }
   var cx = activeRect.left + activeRect.width / 2;
   var cy = activeRect.top + activeRect.height / 2;
@@ -185,6 +202,7 @@ function moveFocusDirection(dir) {
   for (var j = 0; j < list.length; j++) {
     var cand = list[j];
     if (cand.el === active) continue;
+    if (getFocusableRoot() === hubScreen && hubDynamicContent && hubDynamicContent.contains(active) && !hubDynamicContent.contains(cand.el)) continue;
     var r = cand.rect;
     var tx = r.left + r.width / 2;
     var ty = r.top + r.height / 2;
@@ -226,6 +244,14 @@ function moveFocusDirection(dir) {
     }
   }
 
+  if (getFocusableRoot() === hubScreen && hubDynamicContent && hubDynamicContent.contains(active) && (dir === 'left' || dir === 'right') && !bestSameBand) {
+    var shelf = active.parentNode;
+    if (shelf && shelf.getAttribute && shelf.getAttribute('data-tv-paged-shelf') === 'true' && typeof shelf.tvMovePage === 'function' && shelf.tvMovePage(dir === 'right' ? 1 : -1)) return;
+    if (dir === 'left') {
+      var selectedRail = document.querySelector('#hub-nav-tabs [aria-current="page"]');
+      if (selectedRail && selectedRail.focus) { selectedRail.focus(); return; }
+    }
+  }
   var chosen = bestSameBand || bestAny;
   if (chosen) {
     chosen.el.focus();
@@ -850,6 +876,17 @@ document.addEventListener('keydown', function (e) {
     if (activeScreen === 'pairing') {
       if (e.preventDefault) e.preventDefault();
       switchTvScreen('hub');
+      return;
+    }
+    if (activeScreen === 'hub' && getFocusableRoot() === hubScreen && hubDynamicContent && hubDynamicContent.contains(activeEl)) {
+      if (e.preventDefault) e.preventDefault();
+      var currentRail = document.querySelector('#hub-nav-tabs [aria-current="page"]');
+      if (currentRail) currentRail.focus();
+      return;
+    }
+    if (activeScreen === 'hub' && getFocusableRoot() === hubScreen && activeHubTab !== 'home' && typeof selectHubTabProgrammatic === 'function') {
+      if (e.preventDefault) e.preventDefault();
+      selectHubTabProgrammatic('home');
       return;
     }
     if (activeScreen === 'hub' && ((code === 10009 && window.tizen && window.tizen.application) || (code === 461 && typeof isWebOsDevice !== 'undefined' && isWebOsDevice))) {

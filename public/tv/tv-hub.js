@@ -384,7 +384,7 @@ var tvShelfPages = Object.create(null);
 function tvShelfPageSize(kind, full, width, height) {
   var h = Math.max(360, Number(height) || 720);
   var target = kind === 'tdt' ? Math.max(115, Math.min(290, h * 0.235)) : Math.max(76, Math.min(190, h * 0.155));
-  var columns = Math.max(1, Math.min(kind === 'tdt' ? 9 : 12, Math.floor(Math.max(0, Number(width) || 0) / (target + 8))));
+  var columns = Math.max(1, Math.min(kind === 'tdt' ? 7 : 9, Math.floor(Math.max(0, Number(width) || 0) / (target + 8))));
   return columns * (full ? 2 : 1);
 }
 function appendSection(parent, title, subtitle, items, kind, useGrid, maxOverride) {
@@ -441,6 +441,8 @@ function appendSection(parent, title, subtitle, items, kind, useGrid, maxOverrid
   }
   prev.onclick = function(){if(page>0){page--;paint(true);}};
   next.onclick = function(){if(page<pages-1){page++;paint(true);}};
+  list.setAttribute('data-tv-paged-shelf', 'true');
+  list.tvMovePage = function(delta) { if (page + delta < 0 || page + delta >= pages) return false; page += delta; paint(true); return true; };
   paint(false);
 }
 
@@ -477,8 +479,8 @@ function selectHubTabProgrammatic(tabKey, filterKey) {
   var tabBtns = document.querySelectorAll('#hub-nav-tabs .hub-tab-btn');
   for (var k = 0; k < tabBtns.length; k++) {
     var dk = tabBtns[k].getAttribute('data-tab');
-    var cls = 'hub-tab-btn rail-item';
-    var selectedTab = dk === tabKey || (dk === 'movies' && (tabKey === 'series' || tabKey === 'releases' || tabKey === 'anime'));
+    var cls = 'hub-tab-btn rail-item' + (tabBtns[k].hidden ? ' tv-legacy-nav' : '');
+    var selectedTab = dk === tabKey || (dk === 'movies' && (tabKey === 'releases' || tabKey === 'anime'));
     if (selectedTab) cls += ' active';
     tabBtns[k].className = cls;
     if (selectedTab) tabBtns[k].setAttribute('aria-current', 'page');
@@ -526,7 +528,6 @@ function buildQuickActionDock() {
   var dock = document.createElement('div');
   dock.className = 'tv-quick-dock tv-home-dock';
   var resumeCh = typeof getLastWatchedChannelObj === 'function' ? getLastWatchedChannelObj() : null;
-  var dial54Ch = findDial54Channel();
   function addAction(id, icon, title, action, primary) {
     var button = document.createElement('button');
     button.type = 'button';
@@ -558,7 +559,7 @@ function buildQuickActionDock() {
 function buildHeroCard(featured, showLiveShortcut) {
   if (!featured) return null;
   var hero = document.createElement('div');
-  hero.className = 'tv-hero';
+  hero.className = 'tv-hero tv-lounge-hero';
   var bgSrc = featured.backdrop || featured.poster || '';
   var isTv = featured.mediaType === 'tv';
   var metaStr = (isTv ? tvT('heroSeriesMeta') : tvT('heroMovieMeta')) +
@@ -568,13 +569,14 @@ function buildHeroCard(featured, showLiveShortcut) {
     (bgSrc ? '<img class="tv-hero-bg' + (featured.backdrop ? '' : ' tv-hero-poster-fallback-art') + '" src="' + escapeHtml(bgSrc) + '" alt="" />' : '') +
     '<div class="tv-hero-grad"></div>' +
     '<div class="tv-hero-content">' +
+    '<div class="tv-lounge-kicker">' + escapeHtml(tvEpgCopy('DESTACADO', 'DESTACAT', 'FEATURED')) + '</div>' +
     '<div class="tv-hero-meta">' + escapeHtml(metaStr) + '</div>' +
     '<h1 class="tv-hero-title">' + escapeHtml(featured.title) + '</h1>' +
     '<p class="tv-hero-desc">' + escapeHtml(featured.overview || tvT('heroDescFallback')) + '</p>' +
     '<div class="tv-hero-btns">' +
     '<button type="button" class="tv-btn-primary" id="btn-hero-play" tabindex="0">' + SVG_ICON_PLAY + '<span>' + escapeHtml(isTv ? tvT('heroWatchSeasons') : tvT('heroPlayNow')) + '</span></button>' +
     (showLiveShortcut ? '<button type="button" class="tv-btn" id="btn-hero-live" tabindex="0">' + escapeHtml(tvT('heroLiveAction')) + '</button>' : '') +
-    '<button type="button" class="tv-btn" id="btn-hero-surprise" tabindex="0">' + escapeHtml(tvT('heroSurprise')) + '</button>' +
+    (!isTv ? '<button type="button" class="tv-btn" id="btn-hero-details" tabindex="0">' + escapeHtml(tvEpgCopy('Más información', 'Més informació', 'More info')) + '</button>' : '') +
     '</div></div>';
   var heroImage = hero.querySelector('.tv-hero-bg');
   if (heroImage) heroImage.onerror = function () { heroImage.style.display = 'none'; };
@@ -583,7 +585,7 @@ function buildHeroCard(featured, showLiveShortcut) {
     if (!document.body.contains(hero)) return;
     var pBtn = hero.querySelector('#btn-hero-play');
     var lBtn = hero.querySelector('#btn-hero-live');
-    var sBtn = hero.querySelector('#btn-hero-surprise');
+    var sBtn = hero.querySelector('#btn-hero-details');
     if (pBtn) {
       pBtn.onclick = function () {
         lastHubFocusedEl = pBtn;
@@ -600,12 +602,8 @@ function buildHeroCard(featured, showLiveShortcut) {
     if (sBtn) {
       sBtn.onclick = function () {
         lastHubFocusedEl = sBtn;
-        unlockAudio();
-        var pool = catalogData.movies.concat(catalogData.series, catalogData.anime, catalogData.cinemaReleases);
-        if (!pool.length) return;
-        var pick = pool[Math.floor(Math.random() * pool.length)];
-        if (pick.mediaType === 'tv') openSeriesModalOnTv(pick);
-        else playMovieOnTv(pick);
+        if (typeof openTvMovieDetails === 'function') openTvMovieDetails(featured);
+        else { unlockAudio(); playMovieOnTv(featured); }
       };
     }
   }, 0);
@@ -1139,8 +1137,8 @@ function renderHubContent(focusFirstResult) {
       hubDynamicContent.appendChild(resumeSection);
       tvAppendContinueWatching(resumeSection);
     }
-    appendSection(hubDynamicContent, tvT('secReleasesTitle'), '', releasesForRail, 'media', false);
     hubDynamicContent.appendChild(buildQuickActionDock());
+    appendSection(hubDynamicContent, tvT('secReleasesTitle'), '', releasesForRail, 'media', false);
 
     var spainTdtList = filterTdtChannels('es_tdt');
     var daznMovistarList = filterTdtChannels('es_sports');

@@ -17,7 +17,7 @@
     <link rel="stylesheet" href="/tv/tv-player.css?v=20261215-nf1" />
     <link rel="stylesheet" href="/tv/tv-games.css?v=20261215-library8" />
     <link rel="stylesheet" href="/tv/tv-living-room.css?v=20261215-lr10" />
-    <link rel="stylesheet" href="/tv/tv-density.css?v=20261215-obsidian1" />
+    <link rel="stylesheet" href="/tv/tv-density.css?v=20261217-lounge1" />
     <script defer src="/vendor/hls.min.js"></script>
   </head>
   <body class="rtv-living-room">
@@ -60,6 +60,11 @@
             <span class="rail-label" data-i18n-tab="movies">Cine</span>
           </button>
 
+          <button type="button" class="hub-tab-btn rail-item" data-tab="series" tabindex="0">
+            <span class="rail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M8 2h8M8 22h8"/><path d="m10 9 5 3-5 3z"/></svg></span>
+            <span class="rail-label" data-i18n-tab="series">Series</span>
+          </button>
+
           <button type="button" class="hub-tab-btn rail-item" data-tab="tdt" tabindex="0">
             <span class="rail-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="14" rx="2"/><polyline points="8 2 12 6 16 2"/></svg>
@@ -85,12 +90,12 @@
             <span class="rail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg></span>
             <span class="rail-label" data-i18n-tab="library">Mi lista</span>
           </button>
-          <button type="button" class="hub-tab-btn rail-item" data-tab="music" tabindex="0">
+          <button type="button" class="hub-tab-btn rail-item tv-legacy-nav" data-tab="music" tabindex="-1" hidden aria-hidden="true">
             <span class="rail-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><ellipse cx="6" cy="18" rx="3" ry="3"/><ellipse cx="18" cy="16" rx="3" ry="3"/></svg></span>
             <span class="rail-label" data-i18n-tab="music">Música</span>
           </button>
 
-          <button type="button" class="hub-tab-btn rail-item" data-tab="games" tabindex="0">
+          <button type="button" class="hub-tab-btn rail-item tv-legacy-nav" data-tab="games" tabindex="-1" hidden aria-hidden="true">
             <span class="rail-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="4"/><line x1="6" y1="12" x2="10" y2="12"/><line x1="8" y1="10" x2="8" y2="14"/><circle cx="15.5" cy="10.5" r="1"/><circle cx="17.5" cy="13" r="1"/></svg>
             </span>
@@ -107,7 +112,7 @@
             <span class="rail-label" id="lbl-rail-pair" style="display:none;">Móvil</span>
           </button>
 
-          <button type="button" id="btn-hub-voice" class="rail-item rail-util-btn" tabindex="0" aria-label="Asistente por Voz" title="Voz">
+          <button type="button" id="btn-hub-voice" class="rail-item rail-util-btn tv-legacy-nav" tabindex="-1" hidden aria-hidden="true" aria-label="Asistente por Voz" title="Voz">
             <span class="rail-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0"/><line x1="12" y1="17" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>
             </span>
@@ -141,11 +146,12 @@
       </aside>
 
       <main id="tv-main-stage" class="tv-main-stage">
-        <header class="stage-topbar stage-topbar-sr" aria-hidden="true">
+        <header class="stage-topbar tv-lounge-topbar">
           <div class="stage-heading-group">
             <div class="stage-title" id="tv-stage-title">Inicio</div>
             <div class="stage-meta-line" id="hub-version-label">TDT España · Deportes · Cine y Series</div>
           </div>
+          <div class="tv-lounge-remote-hint" aria-hidden="true">← ↑ ↓ → &nbsp; OK &nbsp; ↩</div>
         </header>
 
         <div class="hub-scroll-body" id="hub-scroll-body">
@@ -632,7 +638,7 @@
     <script defer src="/tv/tv-state.js?v=20261215-lr10"></script>
     <script defer src="/tv/tv-player-core.js?v=20261215-autoresync1"></script>
     <script defer src="/tv/tv-player-modes.js?v=20261215-lr10"></script>
-    <script defer src="/tv/tv-hub.js?v=20261215-discover5"></script>
+    <script defer src="/tv/tv-hub.js?v=20261217-lounge1"></script>
     <script defer src="/tv/tv-champions-multi.js"></script>
     <script defer src="/tv/tv-futbol.js?v=20261215-nf1"></script>
     <script defer src="/tv/tv-games.js?v=20261215-library24"></script>
@@ -640,6 +646,6 @@
     <script defer src="/tv/tv-aircast.js"></script>
     <script defer src="/tv/tv-living-features.js?v=20261215-lr10"></script>
     <script defer src="/tv/tv-library.js?v=20261215-lr10"></script>
-    <script defer src="/tv/tv-nav-voice.js?v=20261215-lr10"></script>
+    <script defer src="/tv/tv-nav-voice.js?v=20261217-lounge1"></script>
   </body>
 </html>
