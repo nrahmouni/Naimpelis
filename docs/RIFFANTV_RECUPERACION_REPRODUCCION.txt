@@ -1,0 +1,414 @@
+# RIFFANTV — RECUPERACIÓN DEFINITIVA DE LA REPRODUCCIÓN
+
+Actúa como ingeniero sénior especializado en streaming HLS, IPTV,
+FFmpeg, HLS.js, React, Node.js, Docker y optimización multimedia.
+
+Tu misión es recuperar la velocidad, estabilidad y fiabilidad de
+RiffanTV aprovechando el trabajo existente.
+
+## 1. OBJETIVO PRINCIPAL
+
+Quiero pulsar un canal y comenzar a verlo prácticamente de inmediato.
+
+Actualmente existen pantallas negras, tiempos de espera excesivos,
+señales que no arrancan y posibles comprobaciones redundantes.
+
+Congela temporalmente el desarrollo de nuevas funcionalidades.
+
+Prioriza exclusivamente la reproducción.
+
+## 2. CONTEXTO EXISTENTE
+
+Repositorio:
+https://github.com/nrahmouni/Naimpelis
+
+Producción:
+https://riffantv.duckdns.org
+
+Directorio de trabajo:
+/root/antigravity-workspace/RiffanTV
+
+Directorio de producción:
+/etc/dokploy/applications/riffan-riffan-8hyrnl/code
+
+Documento maestro:
+docs/RIFFANTV_MASTER_RECOVERY_STATUS.md
+
+Último commit conocido:
+1891e3ef
+
+El PR #18 ya fue fusionado.
+
+Infraestructura existente:
+
+- VPS Contabo, aproximadamente 8 GB de RAM y 4 vCPU.
+- Ubuntu 24.04.
+- Dokploy con Auto Deploy.
+- Docker Swarm.
+- PostgreSQL.
+- Redis.
+- Traefik.
+- TurboStream.
+- Turbo Edge.
+- Tuliprox.
+- Reproducción Legacy.
+- HLS.js.
+- FFmpeg.
+
+Comprueba el estado actual antes de modificar nada.
+No repitas auditorías ya realizadas innecesariamente.
+
+## 3. PROBLEMAS REALES COMPROBADOS
+
+En las últimas pruebas de producción se observaron:
+
+- La 1 descargó fragmentos, pero permaneció en pantalla negra.
+- La 2 tardó 13,38 segundos desde el clic hasta presentar imagen.
+- La 2 había tardado anteriormente 21,57 segundos.
+- En una prueba FFmpeg, la ruta predeterminada tardó 7,85 segundos
+  hasta el primer fotograma decodificado.
+- Legacy tardó 26,35 segundos y terminó en timeout en esa muestra.
+- Se observaron consumos superiores al 200 % de CPU.
+- Se produjeron timeouts del healthcheck y un reinicio de Swarm.
+- Existen señales repetidas o compartidas entre diferentes canales.
+- Algunas solicitudes de catálogo tardan varios segundos.
+
+Estos resultados son muestras individuales. No extrapoles ni
+atribuyas causas sin comprobarlas.
+
+## 4. FASE P0 — LOCALIZAR EL CUELLO DE BOTELLA
+
+Analiza el recorrido completo desde el clic hasta la imagen.
+
+Mide individualmente:
+
+1. Clic del usuario.
+2. Actualización del estado React.
+3. Selección de la fuente.
+4. Resolución de la señal.
+5. Validaciones previas.
+6. Consultas Redis y PostgreSQL.
+7. Paso por los proxies.
+8. Solicitud del manifiesto HLS.
+9. Descarga del manifiesto.
+10. Selección de variante.
+11. Descarga del primer segmento.
+12. Procesamiento y demultiplexado.
+13. Inserción en MediaSource.
+14. Inicio de decodificación.
+15. Primer fotograma presentado.
+16. Inicio efectivo del audio.
+
+Utiliza performance.now(), Performance API, eventos HLS.js,
+requestVideoFrameCallback y las métricas existentes.
+
+Reutiliza window.__riffanPlaybackQoe.
+
+Identifica exactamente dónde se pierden los segundos.
+
+No confundas HTTP 200, manifiesto válido, descarga de bytes,
+loadedmetadata o readyState con reproducción exitosa.
+
+## 5. FASE P0 — SIMPLIFICAR EL MOTOR DE REPRODUCCIÓN
+
+Revisa especialmente:
+
+- src/hooks/playback/useLiveAndQueuePlayback.ts
+- src/components/player/useHlsPlaybackEngine.ts
+- src/components/player/turboPlaybackRecovery.ts
+- src/components/NativeCinemaPlayer.tsx
+- src/utils/streamPrewarm.ts
+- src/utils/predictivePrefetch.ts
+- server/routes/proxies/turboStreamProxy.ts
+- server/routes/providersRoutes.ts
+- server/services/streamWarmupService.ts
+- server/services/turboTransportRouter.ts
+- server/services/providers/xtreamMultiProviderService.ts
+- shared/liveManifestTiming.ts
+
+Revisa todas las dependencias relacionadas.
+
+Comprueba y corrige cuando exista evidencia:
+
+- Peticiones duplicadas al mismo origen.
+- Validaciones ejecutadas innecesariamente en serie.
+- Consultas Redis bloqueantes.
+- FFprobe o FFmpeg bloqueando el arranque.
+- Descargas especulativas que compiten con la reproducción.
+- Destrucción y reconstrucción innecesaria del reproductor.
+- Renderizados React que reinician HLS.js.
+- useEffect ejecutados repetidamente.
+- AbortController cancelando solicitudes válidas.
+- Temporizadores antiguos.
+- Recuperaciones que interrumpen una reproducción que está arrancando.
+- Reintentos excesivos.
+- Reproducciones simultáneas que agotan sesiones del proveedor.
+- Segmentos descargados que nunca llegan a decodificarse.
+- Problemas de codecs, timestamps, discontinuidades y MediaSource.
+- Errores de audio que impiden iniciar vídeo.
+
+Elimina únicamente las redundancias demostradas.
+
+Mantén autenticación, aislamiento, límites de conexión,
+validación de fuentes, seguridad SSRF y demás protecciones.
+
+## 6. ARRANQUE RÁPIDO DE CANALES
+
+El comportamiento deseado es:
+
+- Reutilizar la última señal válida del canal cuando siga vigente.
+- Dar prioridad absoluta al canal seleccionado.
+- Reutilizar manifiestos válidos cuando sea seguro.
+- Evitar resolver nuevamente una fuente ya resuelta.
+- Comenzar con una variante compatible y rápida.
+- Adaptar automáticamente la calidad.
+- Mantener un búfer inicial proporcionado.
+- Preparar canales vecinos únicamente cuando el actual esté estable.
+- Cancelar trabajo obsoleto al cambiar de canal.
+- Recuperar automáticamente señales interrumpidas.
+- Evitar bucles de recuperación.
+
+No abras conexiones adicionales que incumplan los límites
+de los proveedores.
+
+No sustituyas un canal por otro diferente.
+
+## 7. TURBO, TULIPROX Y LEGACY
+
+No fuerces ninguna tecnología.
+
+Compara en igualdad de condiciones:
+
+- Turbo Directo.
+- Turbo mediante Tuliprox.
+- Legacy.
+
+Mide estabilidad, latencia, consumo y errores por fuente.
+
+Determina si existen dobles proxies, reprocesamientos,
+validaciones repetidas o conexiones innecesarias.
+
+Si una capa empeora el rendimiento de una ruta concreta,
+utiliza el mecanismo existente más fiable para esa ruta.
+
+No elimines el respaldo Legacy.
+
+Mantén el rechazo de placeholders y rutas de error /cvs/.
+
+No declares ganador a ningún motor sin pruebas suficientes.
+
+## 8. VPS Y RENDIMIENTO
+
+Investiga:
+
+- Saturación del event loop de Node.js.
+- CPU por proceso y contenedor.
+- RAM y presión de memoria.
+- Procesos FFmpeg simultáneos.
+- Consultas PostgreSQL lentas.
+- Esperas Redis.
+- Tareas periódicas de actualización.
+- Indexaciones masivas.
+- Scrapers y trabajos de fondo.
+- Conexiones abiertas.
+- Consumo de ancho de banda.
+- Bloqueos durante el arranque.
+- Causas de los healthchecks fallidos.
+
+Prioriza los recursos necesarios para reproducir contenido.
+
+Evita ejecutar compilaciones, navegadores pesados y pruebas
+intensivas simultáneamente durante las mediciones.
+
+No ocultes problemas aumentando indiscriminadamente los timeouts.
+
+No contrates infraestructura adicional sin autorización.
+
+## 9. PRUEBAS REALES OBLIGATORIAS
+
+Empieza por estos canales autorizados:
+
+- La 1.
+- La 2.
+- Antena 3.
+- Telecinco.
+- Cuatro.
+- La Sexta.
+- Boing.
+- Neox.
+- Nova.
+- FDF.
+- Divinity.
+
+Utiliza Playwright y Chromium sobre la plataforma de producción.
+
+Simula el comportamiento real de un usuario.
+
+Entra en /television, pulsa el canal, espera al primer
+fotograma, comprueba el contenido y escucha el audio cuando
+el entorno lo permita.
+
+Realiza pruebas en frío, caliente y cambios entre canales.
+
+Comienza con muestras pequeñas y amplíalas progresivamente
+cuando el servidor esté estable.
+
+Respeta siempre los límites de los proveedores.
+
+Registra por canal:
+
+| Canal | Motor | Primer frame | Resolución | Audio | Cortes | CPU | Resultado |
+|-------|-------|--------------|------------|-------|--------|-----|-----------|
+
+Calcula p50 y p95 cuando exista una muestra suficiente.
+Incluye todos los fallos en los resultados.
+
+Comprueba la identidad del canal mediante capturas cuando
+sea posible.
+
+No confundas una prueba sintética con una prueba de producción.
+
+## 10. OBJETIVOS DE RENDIMIENTO
+
+- Canal caliente: 0,5–1,5 segundos.
+- Canal frío: 1–3 segundos.
+- Zapping: menos de 1,5 segundos cuando sea posible.
+- Recuperación automática: 2–5 segundos.
+- Pantallas negras persistentes: cero.
+- Cargas infinitas: cero.
+- Reproducción sostenida: mínimo 30 minutos en muestras representativas.
+
+Son objetivos de optimización. Si el origen impide alcanzarlos,
+documenta la limitación real.
+
+## 11. COMPATIBILIDAD
+
+Mantén estrictamente:
+
+- /television para televisión web y móvil.
+- /tv para la aplicación Smart TV.
+- /cine para películas.
+- /series para series.
+- /deportes para eventos deportivos.
+
+Conserva compatibilidad con:
+
+- Navegadores de escritorio.
+- Android móvil.
+- iPhone y Safari.
+- Samsung Tizen.
+- LG webOS.
+- Android TV.
+
+Distingue emulación de pruebas físicas reales.
+
+## 12. SEGUNDA PRIORIDAD — CINE Y SERIES
+
+Únicamente después de estabilizar televisión, continúa con:
+
+- Movidy.
+- Gnula.
+- SeriesMetro.
+- BingeTrix.
+- Proveedores autorizados existentes.
+
+Conserva los avances de Nocturno, que ya recupera ocho
+episodios mediante los metadatos de Gnula.
+
+No conviertas TMDB en una dependencia obligatoria.
+
+Recupera fichas unificadas conservando:
+
+- Identificadores originales.
+- Idiomas.
+- Calidad.
+- Servidores.
+- Temporadas.
+- Episodios.
+- Audio.
+- Subtítulos.
+- Reanudación.
+
+No inventes episodios ni disponibilidad.
+
+Utiliza exclusivamente contenido y fuentes autorizadas.
+
+## 13. DESPLIEGUE Y ROLLBACK
+
+Tienes autorización para trabajar directamente desde el VPS,
+modificar el repositorio, realizar commits, push a main y
+desplegar cambios validados.
+
+Agrupa las correcciones relacionadas para evitar despliegues
+innecesarios.
+
+Cada iteración debe incluir:
+
+1. Diagnóstico concreto.
+2. Corrección.
+3. Pruebas de regresión.
+4. Compilación.
+5. Revisión del diff.
+6. Copia de seguridad cuando corresponda.
+7. Commit y push a main.
+8. Comprobación del Auto Deploy de Dokploy.
+9. Verificación del SHA desplegado.
+10. Sincronización segura de Turbo Edge cuando proceda.
+11. Pruebas reales de producción.
+12. Comparación antes y después.
+13. Rollback si aparecen regresiones.
+
+Protege usuarios, favoritos, bases de datos, configuraciones,
+credenciales y volúmenes persistentes.
+
+No afectes al proyecto independiente RiffanFilm.
+
+## 14. OPTIMIZACIÓN DEL CONSUMO DE TOKENS
+
+- No releas documentos completos innecesariamente.
+- Utiliza búsquedas específicas y diffs.
+- No generes auditorías interminables.
+- No repitas explicaciones.
+- No imprimas logs masivos.
+- No publiques secretos.
+- No solicites confirmaciones técnicas rutinarias.
+- Realiza correcciones pequeñas y medibles.
+- Actualiza únicamente el documento maestro existente.
+- Comunica resultados breves y concretos.
+
+## 15. FUERA DEL ALCANCE
+
+No trabajar en:
+
+- Ollama.
+- Gemma.
+- Riffi.
+- CineStudio Pro.
+- Juegos.
+- Rediseños visuales.
+- Nuevas funcionalidades.
+- Nuevas arquitecturas innecesarias.
+
+## 16. PRIMERA TAREA INMEDIATA
+
+Empieza ahora investigando La 1 y La 2.
+
+Determina por qué La 1 descarga fragmentos pero mantiene
+la pantalla negra y por qué La 2 tarda más de 13 segundos
+desde el clic.
+
+Comprueba especialmente cuánto tiempo transcurre entre el clic
+y la creación efectiva del reproductor, y si HLS.js está
+reiniciándose antes de presentar vídeo.
+
+Corrige el cuello de botella más importante que puedas demostrar.
+
+Despliega, mide y compara.
+
+No dediques otra sesión entera a diseñar un plan.
+
+EJECUTA.
+
+La prioridad absoluta de RiffanTV es que el usuario pulse
+un canal y disfrute inmediatamente de una emisión correcta,
+estable y con sonido.
