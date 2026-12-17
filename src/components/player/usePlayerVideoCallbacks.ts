@@ -4,7 +4,7 @@ import { useAppStore } from '../../store/useAppStore';
 import type { VideoState } from '../../types';
 import type { StreamRefreshPhase } from './playerTypes';
 import { shouldAdvanceEpisodeOnEnded } from './playerAutoNextGuard';
-import { findSmallBufferGap } from './playbackRecoveryPolicy';
+import { findSmallBufferGap, hasActualLiveStall } from './playbackRecoveryPolicy';
 import { recordStartupTtffMetric, recordPresentedFrameMetric } from '../../utils/uxQualityMetrics';
 import {
   markPlaybackTraceEvent,
@@ -173,12 +173,19 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
     if (p.bufferingDelayTimerRef.current) return;
     const url = p.videoState.url;
     const waitAtTime = originalVideo.currentTime;
-    const delayMs = p.videoState.isLive ? (immediate ? 500 : 650) : 1500;
+    const waitStartedAt = Date.now();
+    const delayMs = p.videoState.isLive ? 2200 : (immediate ? 1500 : 1500);
     p.bufferingDelayTimerRef.current = setTimeout(() => {
       p.bufferingDelayTimerRef.current = null;
       const latest = latestParams.current;
       const v = latest.videoRef.current;
       if (activeUrlRef.current !== url || v !== originalVideo || !v || v.paused || v.seeking || v.ended) return;
+      // Network stalled/waiting events can occur while buffered video plays.
+      // Check the actual clock before attempting any seek or showing recovery.
+      if (latest.videoState.isLive && !hasActualLiveStall(waitAtTime, v.currentTime, Date.now() - waitStartedAt)) {
+        latest.clearBufferingIndicator();
+        return;
+      }
       const gap = findSmallBufferGap(v.buffered, v.currentTime);
       if (gap !== null) {
         try { v.currentTime = gap; v.play().catch(() => {}); return; } catch { /* leave buffering visible */ }
@@ -186,7 +193,7 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
       if (Math.abs(v.currentTime - waitAtTime) < 0.08 && v.readyState < 3) {
         if (latest.videoState.isLive && (v.currentTime > 0.25 || v.readyState >= 2)) latest.setStreamRefreshPhase?.('recovering');
         latest.setIsBuffering(true);
-      } else if (v.readyState < 2) latest.setIsBuffering(true);
+      } else if (!latest.videoState.isLive && v.readyState < 2) latest.setIsBuffering(true);
     }, delayMs);
   };
 

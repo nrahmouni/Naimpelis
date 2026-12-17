@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { singleSourceRetryMs, chooseRecoveryTrack, findSmallBufferGap, getFeedHealth, summarizeFeedHealth, mergeFeedHealth } from '../src/components/player/playbackRecoveryPolicy';
+import { singleSourceRetryMs, chooseRecoveryTrack, findSmallBufferGap, hasActualLiveStall, getFeedHealth, summarizeFeedHealth, mergeFeedHealth } from '../src/components/player/playbackRecoveryPolicy';
 import type { StreamTrack } from '../src/types';
 const now=1_800_000_000_000;
 const track=(id:string, extra:Partial<StreamTrack>={}):StreamTrack=>({id,label:id,lang:'ES',sourceUrl:'https://example.com/'+id+'.m3u8',resolverType:'direct_hls',...extra});
@@ -53,4 +53,17 @@ it('retries a transient manifest outage once only if no distinct backup exists',
   expect(singleSourceRetryMs(503,0,[ch,track('other')])).toBeNull();
   expect(singleSourceRetryMs(503,0,[ch],track('other').sourceUrl)).toBeNull();
   for (const code of [401,403,404,410]) expect(singleSourceRetryMs(code,0,[ch])).toBeNull();
+});
+
+ describe('confirmed live stalls', () => {
+  it('does not jump over a nearby playable range', () => {
+    const ranges = {length:2,start:(i:number)=>[0,12][i],end:(i:number)=>[10,20][i]};
+    expect(findSmallBufferGap(ranges,9)).toBeNull();
+    expect(findSmallBufferGap(ranges,10)).toBeCloseTo(12.06);
+  });
+  it('requires a stationary clock for at least two seconds', () => {
+    expect(hasActualLiveStall(30,31,2200)).toBe(false);
+    expect(hasActualLiveStall(30,30,500)).toBe(false);
+    expect(hasActualLiveStall(30,30,2200)).toBe(true);
+  });
 });

@@ -218,6 +218,33 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
     presentedLiveRef.current.presented = true;
   }
   const recoveringPresentedLive = Boolean(p.videoState.isLive && presentedLiveRef.current.presented && !p.isExtracting);
+  // Keep the recovery note tied to a confirmed stationary media clock, not
+  // a stale HLS loading flag. Never suppress the terminal error UI.
+  const [confirmedLiveStall, setConfirmedLiveStall] = useState(false);
+  useEffect(() => {
+    setConfirmedLiveStall(false);
+    if (!recoveringPresentedLive || !p.isBuffering || p.streamError) return;
+    let lastTime = p.videoRef.current?.currentTime ?? NaN;
+    let lastProgressAt = performance.now();
+    const timer = window.setInterval(() => {
+      const v = p.videoRef.current;
+      if (!v || v.paused || v.seeking || v.ended || document.visibilityState === 'hidden') {
+        lastTime = v?.currentTime ?? NaN;
+        lastProgressAt = performance.now();
+        setConfirmedLiveStall(false);
+        return;
+      }
+      const now = performance.now();
+      if (!Number.isFinite(lastTime) || Math.abs(v.currentTime - lastTime) >= 0.08) {
+        lastTime = v.currentTime;
+        lastProgressAt = now;
+        setConfirmedLiveStall(false);
+      } else if (now - lastProgressAt >= 2000) {
+        setConfirmedLiveStall(true);
+      }
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [recoveringPresentedLive, p.isBuffering, p.streamError, p.videoState.url, p.videoRef]);
   const liveConnecting = !p.streamError && (p.isExtracting || (checkLivePicture && !recoveringPresentedLive &&
     (p.isBuffering || (p.videoState.isPlaying && livePicture !== 'ready' && livePicture !== 'uninspectable'))));
   const liveTitle = p.isExtracting ? (p.extractionLabel || '').split(' · ')[0] || p.videoState.title : p.videoState.title;
@@ -663,7 +690,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         isTvMode={p.isTvMode}
         isStageFullscreen={p.isStageFullscreen}
         isExtracting={p.isExtracting}
-        isBuffering={p.isBuffering}
+        isBuffering={p.isBuffering && (!recoveringPresentedLive || confirmedLiveStall)}
         liveConnecting={liveConnecting}
         liveConnectionTitle={connectionTitleRef.current || liveTitle}
         livePictureReady={!p.isExtracting && !p.extractionError && (livePicture === 'ready' || livePicture === 'uninspectable')}

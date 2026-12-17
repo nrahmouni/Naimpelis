@@ -1309,7 +1309,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               try {
                 // Jump real gap >= 80ms if buffered ahead, otherwise gently pull edge only if buffer ran dry
                 let nudged = false;
+                const current = video.currentTime;
+                let playableAhead = false;
                 for (let i = 0; i < video.buffered.length; i++) {
+                  if (video.buffered.start(i) <= current && video.buffered.end(i) - current > 0.1) playableAhead = true;
+                }
+                for (let i = 0; !playableAhead && i < video.buffered.length; i++) {
                   const bStart = video.buffered.start(i);
                   const bEnd = video.buffered.end(i);
                   if (bStart > video.currentTime + 0.08 && bStart - video.currentTime <= 4 && bEnd - bStart >= 0.3) {

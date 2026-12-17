@@ -51,11 +51,20 @@ export function chooseRecoveryTrack(tracks: readonly StreamTrack[], currentIndex
 
 export function findSmallBufferGap(ranges: TimeRanges, currentTime: number, maxGap = 3.5): number | null {
   if (!Number.isFinite(currentTime)) return null;
+  // Never jump over playable media just because another range starts nearby.
+  for (let i=0;i<ranges.length;i++) {
+    if (ranges.start(i) <= currentTime && ranges.end(i) - currentTime > 0.1) return null;
+  }
   for (let i=0;i<ranges.length;i++) {
     const start=ranges.start(i), end=ranges.end(i);
     if (start>currentTime && start-currentTime<=maxGap && end-start>=0.35) return start+0.06;
   }
   return null;
+}
+
+export function hasActualLiveStall(previousTime: number, currentTime: number, elapsedMs: number): boolean {
+  return Number.isFinite(previousTime) && Number.isFinite(currentTime) &&
+    elapsedMs >= 2000 && Math.abs(currentTime - previousTime) < 0.08;
 }
 
 // A missing channel or a rejected token needs a new source, not a retry loop.
