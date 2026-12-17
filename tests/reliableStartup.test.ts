@@ -214,3 +214,33 @@ it('does not count a paused interval as a live stall after monitoring resumes', 
   expect(monitor.check(video,30000,true).action).toBe('healthy');
   expect(monitor.check(video,33000,true).action).toBe('healthy');
 });
+
+it('does not retry permanent HTML client errors', async () => {
+  const {safeFetchJson} = await import('../src/utils/safeFetchJson');
+  const fetchMock = vi.fn(async () => new Response('<html>Not found</html>', {status:404}));
+  vi.stubGlobal('fetch', fetchMock);
+  const result = await safeFetchJson('/api/catalog/missing');
+  expect(result.status).toBe(404);
+  expect(result.ok).toBe(false);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it('never replays a mutating Request even when retries were requested', async () => {
+  const {safeFetchJson} = await import('../src/utils/safeFetchJson');
+  const fetchMock = vi.fn(async () => new Response('<html>Unavailable</html>', {status:503}));
+  vi.stubGlobal('fetch', fetchMock);
+  const request = new Request('https://example.test/api/settings', {method:'POST', body:'{}'});
+  expect((await safeFetchJson(request, {retries:3})).status).toBe(503);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it('respects a Request already cancelled before the network call', async () => {
+  const {safeFetchJson} = await import('../src/utils/safeFetchJson');
+  const fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  const ctrl = new AbortController();
+  const request = new Request('https://example.test/api/catalog', {signal:ctrl.signal});
+  ctrl.abort();
+  await expect(safeFetchJson(request)).rejects.toMatchObject({name:'AbortError'});
+  expect(fetchMock).not.toHaveBeenCalled();
+});
