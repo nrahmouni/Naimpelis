@@ -594,6 +594,26 @@ export function markPlaybackTraceError(
   }
 }
 
+export function getActivePlaybackDiagnosticError(): string | null {
+  if (!activeTrace) return null;
+  for (let i = activeTrace.events.length - 1; i >= 0; i -= 1) {
+    const ev = activeTrace.events[i];
+    if (ev.phase !== 'fatal_error' && ev.phase !== 'recoverable_error') continue;
+    const d = ev.detail;
+    const status =
+      typeof d?.status === 'number' && d.status > 0
+        ? d.status
+        : typeof d?.code === 'number' && d.code > 0
+          ? d.code
+          : null;
+    const label = String(d?.failureReason || d?.details || d?.reason || d?.source || '').trim();
+    if (status && label) return `HTTP ${status} · ${label}`;
+    if (status) return `HTTP ${status}`;
+    if (label) return label;
+  }
+  return activeTrace.failureReason || null;
+}
+
 export function resetPlaybackTracerForTests(): void {
   if (activeTrace) clearSteadyTimer(activeTrace);
   activeTrace = null;

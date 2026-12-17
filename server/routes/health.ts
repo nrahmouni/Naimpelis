@@ -40,6 +40,13 @@ import {
   persistPlaybackTraceToPostgres,
   queryPlaybackDiagnosticsWithDatabase,
 } from '../services/playbackDiagnosticReportsStore.ts';
+import {
+  getDeploySignalAuditById,
+  getLatestDeploySignalAudit,
+  isDeploySignalAuditRunning,
+  listDeploySignalAudits,
+  runDeploySignalAudit,
+} from '../services/deploySignalAuditService.ts';
 
 export const clientErrorReportSchema = z.object({
   message: z.string().trim().min(1).max(400),
@@ -830,5 +837,88 @@ export function registerOperationalRoutes(
       onlyIfTracesPresent: false,
     });
     return res.json({ ok: true, report: saved });
+  });
+
+  app.get('/api/metrics/deploy-audits', async (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized metrics read' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 20));
+    const audits = await listDeploySignalAudits(limit);
+    return res.json({
+      ok: true,
+      running: isDeploySignalAuditRunning(),
+      count: audits.length,
+      audits,
+    });
+  });
+
+  app.get('/api/metrics/deploy-audits/latest', async (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized metrics read' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const includeTracks = req.query.tracks === '1' || req.query.tracks === 'true';
+    const group = typeof req.query.group === 'string' ? req.query.group : undefined;
+    const onlyIssues = req.query.issues === '1' || req.query.issues === 'true';
+    const latest = await getLatestDeploySignalAudit({ includeTracks, group, onlyIssues });
+    if (!latest) {
+      return res.status(404).json({ ok: false, error: 'No deploy signal audits recorded yet' });
+    }
+    if (req.query.format === 'markdown' || req.query.format === 'md') {
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      return res.send(latest.markdownReport);
+    }
+    return res.json({ ok: true, running: isDeploySignalAuditRunning(), audit: latest });
+  });
+
+  app.get('/api/metrics/deploy-audits/:id', async (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized metrics read' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const includeTracks = req.query.tracks === '1' || req.query.tracks === 'true';
+    const group = typeof req.query.group === 'string' ? req.query.group : undefined;
+    const onlyIssues = req.query.issues === '1' || req.query.issues === 'true';
+    const audit = await getDeploySignalAuditById(String(req.params.id || ''), {
+      includeTracks,
+      group,
+      onlyIssues,
+    });
+    if (!audit) {
+      return res.status(404).json({ ok: false, error: 'Deploy signal audit not found' });
+    }
+    if (req.query.format === 'markdown' || req.query.format === 'md') {
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      return res.send(audit.markdownReport);
+    }
+    return res.json({ ok: true, audit });
+  });
+
+  app.post('/api/metrics/deploy-audits/run', async (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized metrics write' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const rawGroup = String(req.body?.group ?? req.query.group ?? 'all');
+    const group =
+      rawGroup === 'tdt' ||
+      rawGroup === 'laliga_movistar' ||
+      rawGroup === 'champions' ||
+      rawGroup === 'dazn'
+        ? rawGroup
+        : 'all';
+    const runAsync = req.body?.async !== false && req.query.async !== '0';
+    if (isDeploySignalAuditRunning()) {
+      return res.status(202).json({ ok: true, running: true, message: 'Deploy audit already running' });
+    }
+    const task = runDeploySignalAudit({ triggerType: 'manual', group, force: true });
+    if (runAsync) {
+      void task.catch(() => {});
+      return res.status(202).json({ ok: true, running: true, group });
+    }
+    const audit = await task;
+    return res.json({ ok: Boolean(audit), audit });
   });
 }

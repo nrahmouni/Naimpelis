@@ -55,10 +55,10 @@ export const XTREAM_SEED_PROVIDERS: DefaultProviderConfig[] = [
     seedVersion: CURRENT_XTREAM_SEED_VERSION,
     manualOverride: false,
     accounts: [
-      { username: '17518770', password: '98488775', active: true },
-      { username: '2C6B3523', password: '2377241482', active: true },
       { username: '8996754342', password: '4228202130', active: true },
       { username: '7561512170', password: '5952254616', active: true },
+      { username: '17518770', password: '98488775', active: true },
+      { username: '2C6B3523', password: '2377241482', active: true },
     ],
   },
   {

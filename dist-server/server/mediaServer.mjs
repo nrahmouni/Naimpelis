@@ -8792,6 +8792,73 @@ var init_postgresClient = __esm({
       );
       CREATE INDEX IF NOT EXISTS idx_pb_diag_reports_created ON playback_diagnostic_reports (created_at_ms DESC);
     `
+      },
+      {
+        id: "015_deploy_signal_audits",
+        sql: `
+      CREATE TABLE IF NOT EXISTS deploy_signal_audits (
+        id TEXT PRIMARY KEY,
+        deploy_id TEXT NOT NULL,
+        trigger_type TEXT NOT NULL DEFAULT 'post-deploy',
+        scope TEXT NOT NULL DEFAULT 'tdt+football',
+        status TEXT NOT NULL DEFAULT 'completed',
+        started_at_ms BIGINT NOT NULL,
+        finished_at_ms BIGINT,
+        duration_ms INTEGER,
+        channels_total INTEGER NOT NULL DEFAULT 0,
+        channels_playable INTEGER NOT NULL DEFAULT 0,
+        channels_degraded INTEGER NOT NULL DEFAULT 0,
+        channels_down INTEGER NOT NULL DEFAULT 0,
+        tracks_total INTEGER NOT NULL DEFAULT 0,
+        tracks_up INTEGER NOT NULL DEFAULT 0,
+        tracks_degraded INTEGER NOT NULL DEFAULT 0,
+        tracks_down INTEGER NOT NULL DEFAULT 0,
+        p50_manifest_ms INTEGER,
+        p95_manifest_ms INTEGER,
+        p50_segment_ms INTEGER,
+        p95_segment_ms INTEGER,
+        better_alternatives INTEGER NOT NULL DEFAULT 0,
+        provider_summary_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        group_summary_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        diff_vs_prev_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        user_correlation_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        markdown_report TEXT NOT NULL DEFAULT '',
+        created_at_ms BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_deploy_signal_audits_created ON deploy_signal_audits (created_at_ms DESC);
+      CREATE INDEX IF NOT EXISTS idx_deploy_signal_audits_deploy ON deploy_signal_audits (deploy_id, trigger_type, created_at_ms DESC);
+
+      CREATE TABLE IF NOT EXISTS deploy_signal_audit_tracks (
+        audit_id TEXT NOT NULL REFERENCES deploy_signal_audits(id) ON DELETE CASCADE,
+        channel_id TEXT NOT NULL,
+        channel_name TEXT NOT NULL,
+        channel_group TEXT NOT NULL,
+        provider_id TEXT NOT NULL,
+        track_label TEXT NOT NULL,
+        source_url TEXT NOT NULL,
+        is_current_primary BOOLEAN NOT NULL DEFAULT FALSE,
+        recommended_rank INTEGER NOT NULL DEFAULT 0,
+        score INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'unknown',
+        http_status INTEGER,
+        failure_stage TEXT NOT NULL DEFAULT 'none',
+        failure_reason TEXT,
+        manifest_ms INTEGER,
+        segment_ms INTEGER,
+        throughput_kbps INTEGER,
+        estimated_bitrate_kbps INTEGER,
+        buffer_margin_ratio REAL,
+        video_codec TEXT,
+        audio_codec TEXT,
+        needs_remux BOOLEAN NOT NULL DEFAULT FALSE,
+        container_valid BOOLEAN,
+        historical_cuts INTEGER NOT NULL DEFAULT 0,
+        measured_at_ms BIGINT NOT NULL,
+        PRIMARY KEY (audit_id, channel_id, source_url)
+      );
+      CREATE INDEX IF NOT EXISTS idx_deploy_audit_tracks_group_status ON deploy_signal_audit_tracks (audit_id, channel_group, status);
+      CREATE INDEX IF NOT EXISTS idx_deploy_audit_tracks_channel_time ON deploy_signal_audit_tracks (channel_id, measured_at_ms DESC);
+    `
       }
     ];
     sharedPool = null;
@@ -9538,10 +9605,10 @@ var init_defaultProviders = __esm({
         seedVersion: CURRENT_XTREAM_SEED_VERSION,
         manualOverride: false,
         accounts: [
-          { username: "17518770", password: "98488775", active: true },
-          { username: "2C6B3523", password: "2377241482", active: true },
           { username: "8996754342", password: "4228202130", active: true },
-          { username: "7561512170", password: "5952254616", active: true }
+          { username: "7561512170", password: "5952254616", active: true },
+          { username: "17518770", password: "98488775", active: true },
+          { username: "2C6B3523", password: "2377241482", active: true }
         ]
       },
       {
@@ -10013,6 +10080,11 @@ function rankProviderAccounts(providerId, accounts, metaMap, preferredIdx = 0, n
   const pool = nonCooling.length > 0 ? nonCooling : entries;
   return [...pool].sort((a, b) => {
     if (a.cooling !== b.cooling) return a.cooling ? 1 : -1;
+    const aMeta = metaMap.get(buildAccountMetaKey(providerId, a.account));
+    const bMeta = metaMap.get(buildAccountMetaKey(providerId, b.account));
+    const aFails = aMeta?.failCount || 0;
+    const bFails = bMeta?.failCount || 0;
+    if (aFails !== bFails) return aFails - bFails;
     const aHasFree = a.freeSlots > 0 ? 1 : 0;
     const bHasFree = b.freeSlots > 0 ? 1 : 0;
     if (aHasFree !== bHasFree) return bHasFree - aHasFree;
@@ -10020,8 +10092,6 @@ function rankProviderAccounts(providerId, accounts, metaMap, preferredIdx = 0, n
     const aPreferred = a.index === preferredIdx ? 1 : 0;
     const bPreferred = b.index === preferredIdx ? 1 : 0;
     if (aPreferred !== bPreferred) return bPreferred - aPreferred;
-    const aMeta = metaMap.get(buildAccountMetaKey(providerId, a.account));
-    const bMeta = metaMap.get(buildAccountMetaKey(providerId, b.account));
     return (bMeta?.lastSuccessAt || 0) - (aMeta?.lastSuccessAt || 0) || a.index - b.index;
   });
 }
@@ -10200,7 +10270,7 @@ function shouldSkipOriginAfterTimeouts(originTimeouts, cleanOrigin, isSiblingMir
 }
 function computeLiveCandidateBudget(opts) {
   const totalBudgetMs = Math.max(1e3, opts.resolveDeadline - opts.startedAt);
-  const reserveMs = opts.reserveForCrossProviderFallback && totalBudgetMs >= 7e3 ? 4500 : 0;
+  const reserveMs = !opts.reserveForCrossProviderFallback ? 0 : totalBudgetMs >= 1e4 ? 4500 : totalBudgetMs >= 5e3 ? Math.min(2300, Math.floor(totalBudgetMs * 0.35)) : 0;
   const primaryDeadline = opts.resolveDeadline - reserveMs;
   const remainingForPrimary = primaryDeadline - opts.now;
   if (remainingForPrimary <= 350) {
@@ -10208,8 +10278,8 @@ function computeLiveCandidateBudget(opts) {
   }
   const safeRemaining = Math.max(700, remainingForPrimary);
   const candidatesLeft = Math.max(1, opts.candidatesLeft);
-  const fairSliceMs = candidatesLeft > 1 ? Math.max(1250, Math.floor(safeRemaining / candidatesLeft) + 200) : safeRemaining;
-  const baseTimeout = opts.isTestEnv ? 1800 : !opts.allowDvbTranscode ? 3400 : reserveMs > 0 ? opts.attemptIdx === 0 ? 3400 : 2500 : opts.attemptIdx === 0 ? 4800 : 3400;
+  const fairSliceMs = candidatesLeft > 1 ? opts.attemptIdx === 0 && candidatesLeft === 2 ? Math.max(1800, Math.floor(safeRemaining * 0.9)) : Math.max(1250, Math.floor(safeRemaining / candidatesLeft) + 200) : safeRemaining;
+  const baseTimeout = opts.isTestEnv ? 1800 : !opts.allowDvbTranscode ? 3400 : reserveMs >= 4500 ? opts.attemptIdx === 0 ? 3400 : 2500 : reserveMs > 0 ? opts.attemptIdx === 0 ? 3900 : 2200 : opts.attemptIdx === 0 ? 4800 : 3400;
   const m3u8Timeout = Math.max(850, Math.min(baseTimeout, fairSliceMs, safeRemaining));
   return { exhausted: false, primaryDeadline, m3u8Timeout };
 }
@@ -10219,6 +10289,101 @@ function isIndependentFallbackProvider(otherProviderId, otherBaseUrl, excludedPr
   const normOrigin = normalizeProviderOrigin(otherBaseUrl);
   if (normOrigin && excludedOrigins.has(normOrigin)) return false;
   return true;
+}
+async function raceHedgedCandidates(count, runner, opts) {
+  if (count <= 0) {
+    return { winner: null, winnerIndex: -1, launchedCount: 0 };
+  }
+  const hedgeDelayMs = Math.max(50, opts.hedgeDelayMs);
+  const maxConcurrent = Math.max(1, Math.min(count, opts.maxConcurrent ?? count));
+  const totalTimeoutMs = Math.max(200, opts.totalTimeoutMs);
+  return new Promise((resolve) => {
+    const controllers = [];
+    let settled = false;
+    let nextIdx = 0;
+    let activeCount = 0;
+    let completedCount = 0;
+    let launchedCount = 0;
+    let hedgeTimer = null;
+    let deadlineTimer = null;
+    const cleanup = () => {
+      if (hedgeTimer) {
+        clearTimeout(hedgeTimer);
+        hedgeTimer = null;
+      }
+      if (deadlineTimer) {
+        clearTimeout(deadlineTimer);
+        deadlineTimer = null;
+      }
+      for (const ctrl of controllers) {
+        if (!ctrl.signal.aborted) {
+          ctrl.abort();
+        }
+      }
+    };
+    const finish = (winner, winnerIndex) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ winner, winnerIndex, launchedCount });
+    };
+    const scheduleNextHedge = () => {
+      if (settled || nextIdx >= count || activeCount >= maxConcurrent) return;
+      if (hedgeTimer) clearTimeout(hedgeTimer);
+      hedgeTimer = setTimeout(() => {
+        hedgeTimer = null;
+        launchNext();
+      }, hedgeDelayMs);
+    };
+    const launchNext = () => {
+      if (settled || nextIdx >= count || activeCount >= maxConcurrent) return;
+      const idx = nextIdx;
+      nextIdx += 1;
+      activeCount += 1;
+      launchedCount += 1;
+      const ctrl = new AbortController();
+      controllers.push(ctrl);
+      Promise.resolve().then(() => runner(idx, ctrl.signal)).then((res) => {
+        activeCount -= 1;
+        completedCount += 1;
+        if (settled) return;
+        if (res !== null) {
+          finish(res, idx);
+          return;
+        }
+        if (nextIdx < count) {
+          if (hedgeTimer) {
+            clearTimeout(hedgeTimer);
+            hedgeTimer = null;
+          }
+          launchNext();
+        } else if (completedCount >= launchedCount && activeCount === 0) {
+          finish(null, -1);
+        }
+      }).catch(() => {
+        activeCount -= 1;
+        completedCount += 1;
+        if (settled) return;
+        if (nextIdx < count) {
+          if (hedgeTimer) {
+            clearTimeout(hedgeTimer);
+            hedgeTimer = null;
+          }
+          launchNext();
+        } else if (completedCount >= launchedCount && activeCount === 0) {
+          finish(null, -1);
+        }
+      });
+      if (nextIdx < count && activeCount < maxConcurrent) {
+        scheduleNextHedge();
+      }
+    };
+    deadlineTimer = setTimeout(() => {
+      deadlineTimer = null;
+      finish(null, -1);
+    }, totalTimeoutMs);
+    launchNext();
+  });
 }
 var TS_FIRST_PROVIDER_IDS, DIRECT_COMPAT_CONTAINERS, DIRECT_COMPAT_VIDEO, DIRECT_COMPAT_AUDIO, FOREIGN_CHANNEL_PREFIX_RE, FOREIGN_CATEGORY_RE, FOREIGN_BROADCAST_BRAND_RE, SPANISH_ORIGIN_NAME_PREFIX_RE, SPANISH_ORIGIN_CATEGORY_RE, PROVIDER_RELIABILITY_SCORE;
 var init_xtreamSignalSelector = __esm({
@@ -14224,7 +14389,16 @@ async function prefetchProviderSegmentBuffer(token, rawUrl, referer) {
   inFlightProviderSegmentPrefetch.set(token, task);
   return task;
 }
-async function fetchProviderPlaylistText(targetUrl, referer, timeoutMs = 6500) {
+async function fetchProviderPlaylistText(targetUrl, referer, timeoutMs = 6500, externalSignal) {
+  if (externalSignal?.aborted) {
+    return {
+      text: "",
+      baseUrl: targetUrl,
+      rejectedAuth: false,
+      status: void 0,
+      reason: "aborted"
+    };
+  }
   await assertSafeProxyUrl(targetUrl);
   const headers = {
     Accept: "*/*",
@@ -14237,6 +14411,12 @@ async function fetchProviderPlaylistText(targetUrl, referer, timeoutMs = 6500) {
   let allowCurlFallbackOnHttp = false;
   const startedAt = Date.now();
   const controller = new AbortController();
+  const onExternalAbort = () => {
+    controller.abort(new DOMException("Playlist fetch cancelled by hedged winner", "AbortError"));
+  };
+  if (externalSignal) {
+    externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
   const abortTimer = setTimeout(() => {
     controller.abort(new DOMException(`Playlist fetch timeout (${timeoutMs}ms)`, "TimeoutError"));
   }, timeoutMs);
@@ -14337,7 +14517,11 @@ async function fetchProviderPlaylistText(targetUrl, referer, timeoutMs = 6500) {
         };
       }
     } catch (err) {
-      lastReason = controller.signal.aborted ? "timeout" : classifyStreamErrorReason(err);
+      if (externalSignal?.aborted) {
+        lastReason = "aborted";
+      } else {
+        lastReason = controller.signal.aborted ? "timeout" : classifyStreamErrorReason(err);
+      }
     }
     const remainingMs = timeoutMs - (Date.now() - startedAt);
     if (controller.signal.aborted || !allowCurlFallbackOnHttp && httpResponded || !allowCurlFallbackOnHttp && lastReason === "timeout" || remainingMs < 1400) {
@@ -14372,10 +14556,13 @@ async function fetchProviderPlaylistText(targetUrl, referer, timeoutMs = 6500) {
       baseUrl: targetUrl,
       rejectedAuth: allowCurlFallbackOnHttp,
       status: lastStatus,
-      reason: controller.signal.aborted ? "timeout" : lastReason
+      reason: externalSignal?.aborted ? "aborted" : controller.signal.aborted ? "timeout" : lastReason
     };
   } finally {
     clearTimeout(abortTimer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
   }
 }
 function markProviderViewerActive(providerId, ttlMs = 45e3) {
@@ -14435,7 +14622,7 @@ async function probeInlinePlaylistFirstSegmentCodec(playlistText, baseUrl, refer
 function normalizeChannelRelookupName(val) {
   return String(val || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(?:f?hd|uhd|4k|1080p|720p|es|esp|vip|backup|raw|hevc)\b/gi, " ").replace(/[^a-z0-9]+/g, " ").trim();
 }
-async function reResolveProviderStreamIdByName(targetProvider, account, oldStreamId, sourceProviderId) {
+async function reResolveProviderStreamIdByName(targetProvider, account, oldStreamId, sourceProviderId, timeoutMs = 2200) {
   const sourceCatalog = serverCatalogCache.get(targetProvider.id)?.data || serverCatalogCache.get(sourceProviderId)?.data;
   const knownItem = sourceCatalog?.liveStreams.find((s) => s.streamId === oldStreamId);
   const hint = normalizeChannelRelookupName(knownItem?.name || "");
@@ -14448,7 +14635,7 @@ async function reResolveProviderStreamIdByName(targetProvider, account, oldStrea
     account,
     "get_live_streams",
     void 0,
-    7500
+    Math.max(800, Math.min(3e3, timeoutMs))
   ).catch(() => ({ ok: false, accountRejected: false }));
   if (!liveRes.ok || !Array.isArray(liveRes.data)) return null;
   let partialId = null;
@@ -14538,6 +14725,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
     );
     const recordSuccess = (manifest, resolvedProviderId) => {
       brokenLiveStreamCache.delete(streamKey);
+      transientLiveTimeoutCache.delete(streamKey);
       if (!isTestEnv2) {
         const elapsedMs = Math.max(1, Date.now() - startedAt);
         recordProviderOutcome(resolvedProviderId, true, elapsedMs);
@@ -14570,7 +14758,7 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
     const candidates = [];
     const rotatedPrimary = getRotatedAccountOrder(provider);
     const siblingIds = allowDvbTranscode && !isTestEnv2 && !skipReplacements ? SIBLING_PROVIDER_MIRRORS[provider.id] || [] : [];
-    const maxPrimaryAccounts = siblingIds.length > 0 ? Math.min(3, rotatedPrimary.length) : Math.min(6, rotatedPrimary.length);
+    const maxPrimaryAccounts = siblingIds.length > 0 ? Math.min(4, rotatedPrimary.length) : Math.min(6, rotatedPrimary.length);
     const altServerInfoOrigin = providerServerInfoOriginMap.get(provider.id);
     for (const entry of rotatedPrimary.slice(0, maxPrimaryAccounts)) {
       candidates.push({
@@ -14655,7 +14843,204 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
     const triedOrigins = /* @__PURE__ */ new Set([normalizeProviderOrigin(provider.baseUrl)]);
     const triedProviderIds = /* @__PURE__ */ new Set([provider.id.toLowerCase(), ...siblingIds.map((s) => s.toLowerCase())]);
     const reserveForCrossProviderFallback = allowDvbTranscode && !isTestEnv2 && !skipReplacements;
-    for (let attemptIdx = 0; attemptIdx < candidates.length; attemptIdx++) {
+    const distinctHedgeCandidates = [];
+    const seenHedgeUsernames = /* @__PURE__ */ new Set();
+    for (const c of candidates) {
+      const unameKey = `${c.targetProvider.id}:${c.account.username}`;
+      if (!seenHedgeUsernames.has(unameKey)) {
+        seenHedgeUsernames.add(unameKey);
+        distinctHedgeCandidates.push(c);
+      }
+    }
+    const useHedgedMultiAccountRace = allowDvbTranscode && !isTestEnv2 && !forceTranscode && distinctHedgeCandidates.length > 1;
+    if (useHedgedMultiAccountRace) {
+      for (const cand of distinctHedgeCandidates) {
+        const cleanOrigin = (cand.overrideOrigin || cand.targetProvider.baseUrl).replace(/\/+$/, "");
+        const u = encodeURIComponent(cand.account.username);
+        const p = encodeURIComponent(cand.account.password);
+        const tsUrl = `${cleanOrigin}/live/${u}/${p}/${idEnc}.ts`;
+        await assertSafeProxyUrl(tsUrl);
+        const warmPath = getActiveDvbSessionPath(tsUrl, "hd", allowDvbTranscode);
+        if (warmPath) {
+          const warmManifest = readLiveDvbPlaylistForIptv(warmPath, originPrefix, {
+            touchSession: allowDvbTranscode
+          });
+          if (warmManifest) {
+            activeAccountIndexMap.set(cand.targetProvider.id, cand.index);
+            recordAccountSuccessMeta(cand.targetProvider.id, cand.account);
+            return recordSuccess(warmManifest, cand.targetProvider.id);
+          }
+        }
+      }
+      const totalBudgetSpanMs = Math.max(0, resolveDeadline - startedAt);
+      const hedgeReserveMs = reserveForCrossProviderFallback && totalBudgetSpanMs >= 1e4 ? 4500 : reserveForCrossProviderFallback && totalBudgetSpanMs >= 5e3 ? Math.min(2300, Math.floor(totalBudgetSpanMs * 0.35)) : 250;
+      const hedgeTotalTimeoutMs = Math.max(1800, resolveDeadline - hedgeReserveMs - Date.now());
+      const perAttemptCapMs = Math.min(3900, hedgeTotalTimeoutMs);
+      const promoManifestRe = /(?:1001tv|canal_?1001|promo[_-]?1001|channel[_-]?1001|app[_-]?1001|1001[_-]?app|\/1001\/|\/1001\.(?:ts|m3u8)\b)/i;
+      const raceResult = await raceHedgedCandidates(
+        distinctHedgeCandidates.length,
+        async (candIdx, signal) => {
+          const cand = distinctHedgeCandidates[candIdx];
+          const { targetProvider, account, isSiblingMirror, overrideOrigin } = cand;
+          const cleanOrigin = (overrideOrigin || targetProvider.baseUrl).replace(/\/+$/, "");
+          const normOrigin = normalizeProviderOrigin(cleanOrigin);
+          triedOrigins.add(normOrigin);
+          triedProviderIds.add(targetProvider.id.toLowerCase());
+          accountsTried += 1;
+          const referer = `${cleanOrigin}/`;
+          const u = encodeURIComponent(account.username);
+          const p = encodeURIComponent(account.password);
+          const tsUrl = `${cleanOrigin}/live/${u}/${p}/${idEnc}.ts`;
+          const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
+          const remainingForAttempt = Math.max(900, Math.min(perAttemptCapMs, resolveDeadline - hedgeReserveMs - Date.now()));
+          const loaded = await fetchProviderPlaylistText(
+            m3u8Url,
+            referer,
+            remainingForAttempt,
+            signal
+          ).catch(() => null);
+          if (signal.aborted || loaded?.reason === "aborted") {
+            return null;
+          }
+          if (loaded) {
+            lastHttpStatus = typeof loaded.status === "number" ? loaded.status : 0;
+            if (loaded.reason) lastFailureReason = loaded.reason;
+          } else {
+            lastHttpStatus = 0;
+            lastFailureReason = "timeout";
+          }
+          if (loaded && loaded.text) {
+            if (promoManifestRe.test(`${loaded.baseUrl}
+${loaded.text}`)) {
+              lastFailureReason = "promo_trap_1001";
+              quarantinePromoTrapStream(streamKey, "manifest_1001_promo_trap", {
+                providerId: targetProvider.id,
+                streamId: cleanId,
+                sourceUrl: feedbackTrackUrl
+              });
+              channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, { failed: true });
+              return null;
+            }
+            return {
+              candidate: cand,
+              text: loaded.text,
+              baseUrl: loaded.baseUrl,
+              tsUrl,
+              referer
+            };
+          }
+          if (loaded?.status === 512 || loaded?.status === 451 || loaded?.status === 458) {
+            sawGlobalProvider512 = true;
+            applyRejectedCooldown(targetProvider, account, loaded.status);
+            if (!isSiblingMirror && !isBackgroundProbe) {
+              recordProviderOutcome(
+                targetProvider.id,
+                false,
+                Math.max(1, Date.now() - startedAt),
+                `http_${loaded.status}_upstream`
+              );
+            }
+            return null;
+          }
+          if (loaded?.status === 404 || loaded?.status === 410) {
+            brokenLiveStreamCache.delete(streamKey);
+            liveManifestResponseCache.delete(cacheKey);
+            if (!isSiblingMirror) {
+              sawConfirmedOfflineStatus = true;
+            }
+            return null;
+          }
+          if (loaded?.status === 502 || loaded?.status === 503 || loaded?.rejectedAuth) {
+            applyRejectedCooldown(targetProvider, account, loaded.status);
+            return null;
+          }
+          if (!loaded || !loaded.text && (loaded.reason === "timeout" || loaded.reason === "network_error")) {
+            originTimeouts.set(normOrigin, (originTimeouts.get(normOrigin) || 0) + 1);
+            if (targetProvider.accounts.length > 1) {
+              markAccountCooldown(targetProvider.id, account, 9e4);
+            }
+          }
+          return null;
+        },
+        {
+          hedgeDelayMs: 650,
+          maxConcurrent: Math.min(3, distinctHedgeCandidates.length),
+          totalTimeoutMs: hedgeTotalTimeoutMs
+        }
+      );
+      if (raceResult.winner) {
+        const { candidate: winCand, text: winText, baseUrl: winBaseUrl, tsUrl: winTsUrl, referer: winReferer } = raceResult.winner;
+        const isMasterManifest = winText.includes("#EXT-X-STREAM-INF");
+        if (preferAac && baseIncompatibleCodec && !isMasterManifest && Date.now() <= resolveDeadline - 3500) {
+          const dvbBudgetMs = Math.max(3500, resolveDeadline - Date.now() - 400);
+          const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(
+            winTsUrl,
+            "hd",
+            winReferer,
+            0,
+            dvbBudgetMs
+          ).catch(() => null);
+          if (dvbM3u8Path) {
+            const cleanM3u8Manifest = readLiveDvbPlaylistForIptv(dvbM3u8Path, originPrefix);
+            if (cleanM3u8Manifest) {
+              activeAccountIndexMap.set(winCand.targetProvider.id, winCand.index);
+              recordAccountSuccessMeta(winCand.targetProvider.id, winCand.account);
+              return recordSuccess(cleanM3u8Manifest, winCand.targetProvider.id);
+            }
+          }
+        }
+        activeAccountIndexMap.set(winCand.targetProvider.id, winCand.index);
+        recordAccountSuccessMeta(winCand.targetProvider.id, winCand.account);
+        providerLiveProtoPreference.set(winCand.targetProvider.id, "m3u8");
+        const rewritten = rewriteProviderPlaylist(
+          winText,
+          winBaseUrl,
+          winReferer,
+          originPrefix,
+          false,
+          { providerId: winCand.targetProvider.id, streamId: cleanId }
+        );
+        liveManifestResponseCache.set(cacheKey, rewritten);
+        return recordSuccess(rewritten, winCand.targetProvider.id);
+      }
+      if (sawConfirmedOfflineStatus && resolveDeadline - Date.now() >= 3200) {
+        const primaryCand = distinctHedgeCandidates[0];
+        const freshStreamId = await reResolveProviderStreamIdByName(
+          primaryCand.targetProvider,
+          primaryCand.account,
+          cleanId,
+          provider.id,
+          Math.min(2e3, resolveDeadline - Date.now() - 2200)
+        ).catch(() => null);
+        if (freshStreamId && freshStreamId !== cleanId) {
+          const cleanOrigin = (primaryCand.overrideOrigin || primaryCand.targetProvider.baseUrl).replace(/\/+$/, "");
+          const u = encodeURIComponent(primaryCand.account.username);
+          const p = encodeURIComponent(primaryCand.account.password);
+          const freshM3u8Url = `${cleanOrigin}/live/${u}/${p}/${encodeURIComponent(freshStreamId)}.m3u8`;
+          const retried = await fetchProviderPlaylistText(
+            freshM3u8Url,
+            `${cleanOrigin}/`,
+            Math.max(900, Math.min(2400, resolveDeadline - Date.now()))
+          ).catch(() => null);
+          if (retried?.text) {
+            activeAccountIndexMap.set(primaryCand.targetProvider.id, primaryCand.index);
+            recordAccountSuccessMeta(primaryCand.targetProvider.id, primaryCand.account);
+            providerLiveProtoPreference.set(primaryCand.targetProvider.id, "m3u8");
+            const rewritten = rewriteProviderPlaylist(
+              retried.text,
+              retried.baseUrl,
+              `${cleanOrigin}/`,
+              originPrefix,
+              false,
+              { providerId: primaryCand.targetProvider.id, streamId: freshStreamId }
+            );
+            liveManifestResponseCache.set(cacheKey, rewritten);
+            return recordSuccess(rewritten, primaryCand.targetProvider.id);
+          }
+        }
+      }
+    }
+    for (let attemptIdx = 0; !useHedgedMultiAccountRace && attemptIdx < candidates.length; attemptIdx++) {
       const { targetProvider, account, index, isSiblingMirror, overrideOrigin } = candidates[attemptIdx];
       const cleanOrigin = (overrideOrigin || targetProvider.baseUrl).replace(/\/+$/, "");
       const normOrigin = normalizeProviderOrigin(cleanOrigin);
@@ -14797,12 +15182,13 @@ ${loaded.text}`)) {
         brokenLiveStreamCache.delete(streamKey);
         liveManifestResponseCache.delete(cacheKey);
         const remainingForRelookup = resolveDeadline - Date.now();
-        if (remainingForRelookup >= 1800) {
+        if (remainingForRelookup >= 3200) {
           const freshStreamId = await reResolveProviderStreamIdByName(
             targetProvider,
             account,
             cleanId,
-            provider.id
+            provider.id,
+            Math.min(2e3, remainingForRelookup - 2200)
           ).catch(() => null);
           if (freshStreamId && freshStreamId !== cleanId) {
             const freshM3u8Url = `${cleanOrigin}/live/${u}/${p}/${encodeURIComponent(freshStreamId)}.m3u8`;
@@ -14893,7 +15279,7 @@ ${loaded.text}`)) {
     }
     if (allowDvbTranscode && !isTestEnv2 && !skipReplacements) {
       const remainingDynamicBudget = resolveDeadline - Date.now();
-      if (remainingDynamicBudget >= 1800) {
+      if (remainingDynamicBudget >= 1200) {
         const dynamicMirrors = [];
         const triedMirrorKeys = /* @__PURE__ */ new Set([streamKey]);
         const sourceCatalog = serverCatalogCache.get(provider.id)?.data;
@@ -14961,8 +15347,8 @@ ${loaded.text}`)) {
         }
         dynamicMirrors.sort((a, b) => b.score - a.score);
         for (const mirror of dynamicMirrors.slice(0, 3)) {
-          const perMirrorBudget = Math.min(4500, Math.max(1800, resolveDeadline - Date.now()));
-          if (perMirrorBudget < 1500) break;
+          const perMirrorBudget = Math.min(4500, Math.max(1200, resolveDeadline - Date.now()));
+          if (perMirrorBudget < 1100) break;
           const mirrorManifest = await resolveProviderLiveManifest(
             mirror.providerId,
             mirror.streamId,
@@ -14984,12 +15370,23 @@ ${loaded.text}`)) {
         }
       }
     }
+    const isTransientTimeoutOnly = !sawConfirmedOfflineStatus && !sawGlobalProvider512 && lastHttpStatus === 0 && (lastFailureReason === "timeout" || lastFailureReason === "budget_timeout");
+    const shouldQuarantineBrokenStream = (() => {
+      if (sawConfirmedOfflineStatus || sawGlobalProvider512) return true;
+      if (lastHttpStatus >= 400) return true;
+      if (isTransientTimeoutOnly) {
+        const nextCount = (transientLiveTimeoutCache.get(streamKey) || 0) + 1;
+        transientLiveTimeoutCache.set(streamKey, nextCount);
+        return nextCount >= 2;
+      }
+      return allowDvbTranscode && !isBackgroundProbe;
+    })();
     if (!isTestEnv2) {
       const elapsedMs = Math.max(1, Date.now() - startedAt);
-      if (!isBackgroundProbe && allowDvbTranscode) {
+      if (!isBackgroundProbe && allowDvbTranscode && shouldQuarantineBrokenStream) {
         brokenLiveStreamCache.set(streamKey, true);
       }
-      if (!isBackgroundProbe && !manualSelection && !sawConfirmedOfflineStatus && (allowDvbTranscode || sawGlobalProvider512)) {
+      if (!isBackgroundProbe && !manualSelection && (allowDvbTranscode || sawGlobalProvider512)) {
         const distinctFailCount = recordDistinctLiveStreamFailure(provider.id, cleanId);
         if (sawGlobalProvider512 || distinctFailCount >= DISTINCT_FAIL_THRESHOLD) {
           recordProviderOutcome(`${provider.id}:live`, false, elapsedMs, lastFailureReason);
@@ -15046,7 +15443,7 @@ ${loaded.text}`)) {
         channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, { failed: true });
       }
     } else if (!isTestEnv2 && (sawGlobalProvider512 || allowDvbTranscode && !isBackgroundProbe)) {
-      if (allowDvbTranscode && !isBackgroundProbe) {
+      if (shouldQuarantineBrokenStream && allowDvbTranscode && !isBackgroundProbe) {
         brokenLiveStreamCache.set(streamKey, true);
       }
       channelHealthMonitor.recordPlaybackFeedback(feedbackTrackUrl, { failed: true });
@@ -16365,7 +16762,7 @@ async function probeProviderLiveHealth(providerId, streamId) {
     };
   }
 }
-var execFileAsync, ACCOUNT_COOLDOWN_MS, TRANSIENT_COOLDOWN_MS, SERVER_SYNC_TTL_MS, XTREAM_PROBE_TIMEOUT_MS, XTREAM_BULK_TIMEOUT_MS, XTREAM_ACTION_TIMEOUT_MS, activeAccountIndexMap, accountMetaMap, providerCooldownMap, serverCatalogCache, inFlightSyncMap, seriesInfoCache, vodCodecProbeCache, probeAliveCache, brokenLiveStreamCache, providerDistinctFailingStreams, DISTINCT_FAIL_WINDOW_MS, DISTINCT_FAIL_THRESHOLD, DEAD_XTREAM_STREAM_IDS, providerServerInfoOriginMap, probeSkippedActiveViewerSet, liveHealthProbeCache, activeSyncCount, syncWaitQueue, MAX_CONCURRENT_PROVIDER_SYNCS, PROVIDER_SEG_MAX_ENTRIES, PROVIDER_SEG_MAX_SINGLE_BYTES, PROVIDER_SEG_MAX_TOTAL_BYTES, PROVIDER_REMUX_MAX_BYTES, opaqueSubPlaylistCache2, opaqueSegmentCache2, liveManifestResponseCache, inFlightLiveManifestMap, providerLiveProtoPreference, prefetchedProviderSegmentCache, prefetchedSegmentByteOrder, prefetchedSegmentTotalBytes, inFlightProviderSegmentPrefetch, warmCatalogUpdateListeners, inFlightLiveSyncMap, warmCatalogTitleIndexMap, prewarmLiveRunningPromise, prewarmRunningPromise, itemSearchMetaWeakCache, warmProviderSearchCache, curatedMoviesCache, curatedSeriesCache, unifiedBestQualityLiveCache, warmLiveSportsIndexCache, priorityXtreamTracksCache, latestProviderStreamSegmentsMap, activeProviderViewerUntilMap, SIBLING_PROVIDER_MIRRORS, DEAD_STREAM_LIVE_REPLACEMENTS, LIVE_FAILOVER_FALLBACK_TARGETS, activeLiveMirrorOverrideCache, liveStreamRelookupCooldown, activeSegmentFetchLocks;
+var execFileAsync, ACCOUNT_COOLDOWN_MS, TRANSIENT_COOLDOWN_MS, SERVER_SYNC_TTL_MS, XTREAM_PROBE_TIMEOUT_MS, XTREAM_BULK_TIMEOUT_MS, XTREAM_ACTION_TIMEOUT_MS, activeAccountIndexMap, accountMetaMap, providerCooldownMap, serverCatalogCache, inFlightSyncMap, seriesInfoCache, vodCodecProbeCache, probeAliveCache, brokenLiveStreamCache, transientLiveTimeoutCache, providerDistinctFailingStreams, DISTINCT_FAIL_WINDOW_MS, DISTINCT_FAIL_THRESHOLD, DEAD_XTREAM_STREAM_IDS, providerServerInfoOriginMap, probeSkippedActiveViewerSet, liveHealthProbeCache, activeSyncCount, syncWaitQueue, MAX_CONCURRENT_PROVIDER_SYNCS, PROVIDER_SEG_MAX_ENTRIES, PROVIDER_SEG_MAX_SINGLE_BYTES, PROVIDER_SEG_MAX_TOTAL_BYTES, PROVIDER_REMUX_MAX_BYTES, opaqueSubPlaylistCache2, opaqueSegmentCache2, liveManifestResponseCache, inFlightLiveManifestMap, providerLiveProtoPreference, prefetchedProviderSegmentCache, prefetchedSegmentByteOrder, prefetchedSegmentTotalBytes, inFlightProviderSegmentPrefetch, warmCatalogUpdateListeners, inFlightLiveSyncMap, warmCatalogTitleIndexMap, prewarmLiveRunningPromise, prewarmRunningPromise, itemSearchMetaWeakCache, warmProviderSearchCache, curatedMoviesCache, curatedSeriesCache, unifiedBestQualityLiveCache, warmLiveSportsIndexCache, priorityXtreamTracksCache, latestProviderStreamSegmentsMap, activeProviderViewerUntilMap, SIBLING_PROVIDER_MIRRORS, DEAD_STREAM_LIVE_REPLACEMENTS, LIVE_FAILOVER_FALLBACK_TARGETS, activeLiveMirrorOverrideCache, liveStreamRelookupCooldown, activeSegmentFetchLocks;
 var init_xtreamMultiProviderService = __esm({
   "server/services/providers/xtreamMultiProviderService.ts"() {
     init_defaultProviders();
@@ -16401,6 +16798,7 @@ var init_xtreamMultiProviderService = __esm({
     vodCodecProbeCache = new LruTtlCache(600, 60 * 60 * 1e3);
     probeAliveCache = new LruTtlCache(800, 45e3);
     brokenLiveStreamCache = new LruTtlCache(400, 5 * 60 * 1e3);
+    transientLiveTimeoutCache = new LruTtlCache(400, 45e3);
     providerDistinctFailingStreams = /* @__PURE__ */ new Map();
     DISTINCT_FAIL_WINDOW_MS = 2 * 60 * 1e3;
     DISTINCT_FAIL_THRESHOLD = 3;
@@ -16552,8 +16950,9 @@ var init_xtreamMultiProviderService = __esm({
     latestProviderStreamSegmentsMap = new LruTtlCache(200, 10 * 60 * 1e3);
     activeProviderViewerUntilMap = /* @__PURE__ */ new Map();
     SIBLING_PROVIDER_MIRRORS = {
-      "octopus-tv": ["shark-pro"],
-      "shark-pro": ["octopus-tv"]
+      "octopus-tv": ["shark-pro", "belix"],
+      "shark-pro": ["belix", "octopus-tv"],
+      belix: ["shark-pro"]
     };
     DEAD_STREAM_LIVE_REPLACEMENTS = {
       // Dead ultra-vip (HTTP 512) -> live-verified Octopus TV / Shark Pro / VOD 4K equivalents
@@ -16610,10 +17009,24 @@ var init_xtreamMultiProviderService = __esm({
       "shark-pro:742787": [{ providerId: "vod-4k", streamId: "397503" }],
       "octopus-tv:742787": [{ providerId: "vod-4k", streamId: "397503" }],
       "shark-pro:742765": [{ providerId: "vod-4k", streamId: "397489" }],
+      "belix:742765": [{ providerId: "vod-4k", streamId: "397489" }],
       "octopus-tv:742765": [{ providerId: "vod-4k", streamId: "397489" }],
       "shark-pro:742723": [{ providerId: "vod-4k", streamId: "397468" }],
       "octopus-tv:742723": [{ providerId: "vod-4k", streamId: "397468" }],
-      "shark-pro:742666": [{ providerId: "vod-4k", streamId: "397522" }]
+      "shark-pro:742666": [{ providerId: "vod-4k", streamId: "397522" }],
+      // Bidirectional VOD 4K -> Shark Pro / Belix fallbacks when vod4k.cc slots stall
+      "vod-4k:397489": [{ providerId: "shark-pro", streamId: "742765" }, { providerId: "belix", streamId: "742765" }],
+      "vod-4k:397509": [{ providerId: "shark-pro", streamId: "742788" }, { providerId: "belix", streamId: "742788" }],
+      "vod-4k:397506": [{ providerId: "shark-pro", streamId: "742788" }, { providerId: "belix", streamId: "742788" }],
+      "vod-4k:397519": [{ providerId: "vod-4k", streamId: "397518" }],
+      // Dead/404 24TV sports feeds -> verified live VOD 4K / Shark Pro / Belix equivalents
+      "24tv:182817": [{ providerId: "vod-4k", streamId: "397489" }, { providerId: "shark-pro", streamId: "742765" }],
+      "24tv:182820": [{ providerId: "vod-4k", streamId: "397489" }, { providerId: "shark-pro", streamId: "742765" }],
+      "24tv:182848": [{ providerId: "vod-4k", streamId: "397519" }, { providerId: "vod-4k", streamId: "397518" }],
+      "24tv:182838": [{ providerId: "vod-4k", streamId: "397519" }, { providerId: "vod-4k", streamId: "397518" }],
+      "24tv:182835": [{ providerId: "vod-4k", streamId: "397509" }, { providerId: "shark-pro", streamId: "742788" }],
+      "24tv:182837": [{ providerId: "vod-4k", streamId: "397506" }, { providerId: "shark-pro", streamId: "742788" }],
+      "24tv:182839": [{ providerId: "vod-4k", streamId: "397509" }, { providerId: "shark-pro", streamId: "742787" }]
     };
     activeLiveMirrorOverrideCache = new LruTtlCache(128, 9e4);
     liveStreamRelookupCooldown = new LruTtlCache(64, 15e3);
@@ -16930,24 +17343,27 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
     if (backupRes.manifest) return backupRes.manifest;
   }
   const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
-  if (options?.allowDvbTranscode !== false && !isTestEnv2 && resolveDeadline - Date.now() >= 2200) {
+  if (options?.allowDvbTranscode !== false && !isTestEnv2 && resolveDeadline - Date.now() >= 1600) {
     const cleanId = String(streamId || "").replace(/\.m3u8$/i, "").trim();
     const BELIX_CROSS_PROVIDER_FALLBACK = {
-      "531071": [{ providerId: "octopus-tv", streamId: "743023" }, { providerId: "shark-pro", streamId: "743023" }],
-      "743023": [{ providerId: "octopus-tv", streamId: "743023" }, { providerId: "shark-pro", streamId: "743056" }],
-      "743056": [{ providerId: "octopus-tv", streamId: "743023" }, { providerId: "octopus-tv", streamId: "743056" }],
-      "742765": [{ providerId: "vod-4k", streamId: "397489" }, { providerId: "octopus-tv", streamId: "742765" }],
-      "729724": [{ providerId: "vod-4k", streamId: "397519" }, { providerId: "octopus-tv", streamId: "729724" }],
-      "743037": [{ providerId: "vod-4k", streamId: "397609" }, { providerId: "octopus-tv", streamId: "743037" }],
-      "743022": [{ providerId: "vod-4k", streamId: "397603" }, { providerId: "octopus-tv", streamId: "743022" }],
-      "743021": [{ providerId: "vod-4k", streamId: "397601" }, { providerId: "octopus-tv", streamId: "743021" }],
-      "743002": [{ providerId: "vod-4k", streamId: "397599" }, { providerId: "octopus-tv", streamId: "743002" }]
+      "531071": [{ providerId: "shark-pro", streamId: "743023" }, { providerId: "vod-4k", streamId: "397599" }],
+      "743023": [{ providerId: "shark-pro", streamId: "743023" }, { providerId: "shark-pro", streamId: "743056" }],
+      "743056": [{ providerId: "shark-pro", streamId: "743056" }, { providerId: "shark-pro", streamId: "743023" }],
+      "742765": [{ providerId: "vod-4k", streamId: "397489" }, { providerId: "shark-pro", streamId: "742765" }],
+      "729724": [{ providerId: "vod-4k", streamId: "397519" }, { providerId: "shark-pro", streamId: "729724" }],
+      "743037": [{ providerId: "vod-4k", streamId: "397609" }, { providerId: "shark-pro", streamId: "743037" }],
+      "743036": [{ providerId: "vod-4k", streamId: "397608" }, { providerId: "shark-pro", streamId: "743036" }],
+      "743022": [{ providerId: "vod-4k", streamId: "397603" }, { providerId: "shark-pro", streamId: "743022" }],
+      "743021": [{ providerId: "vod-4k", streamId: "397601" }, { providerId: "shark-pro", streamId: "743021" }],
+      "743019": [{ providerId: "vod-4k", streamId: "397594" }, { providerId: "shark-pro", streamId: "743019" }],
+      "743002": [{ providerId: "vod-4k", streamId: "397599" }, { providerId: "shark-pro", streamId: "743002" }]
     };
     const crossTargets = BELIX_CROSS_PROVIDER_FALLBACK[cleanId] || [];
     if (crossTargets.length > 0) {
       const { resolveProviderLiveManifest: resolveProviderLiveManifest2 } = await Promise.resolve().then(() => (init_xtreamMultiProviderService(), xtreamMultiProviderService_exports));
       for (const target of crossTargets) {
-        if (resolveDeadline - Date.now() < 2e3) break;
+        const remainingForFallback = resolveDeadline - Date.now();
+        if (remainingForFallback < 1500) break;
         const fallbackManifest = await resolveProviderLiveManifest2(
           target.providerId,
           target.streamId,
@@ -16955,7 +17371,7 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
           {
             allowDvbTranscode: true,
             skipReplacements: true,
-            maxBudgetMs: Math.max(2200, Math.min(6500, resolveDeadline - Date.now()))
+            maxBudgetMs: Math.max(3200, Math.min(6500, remainingForFallback))
           }
         ).catch(() => null);
         if (fallbackManifest) return fallbackManifest;

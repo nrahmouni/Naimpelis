@@ -330,6 +330,14 @@ async function probeSingleTrackForBenchmark(
       });
       const manifestMs = Math.max(1, Date.now() - t0);
       if (!manifest || !manifest.includes('#EXTM3U')) {
+        channelHealthMonitor.setTrackHealth(cleanUrl, {
+          status: 'down',
+          latencyMs: manifestMs,
+          statusCode: 503,
+          failureReason: 'belix_manifest_unavailable',
+          failCount: (prevHealth?.failCount || 0) + 1,
+          checkedAt: Date.now(),
+        });
         return {
           sourceUrl: cleanUrl,
           status: 'down',
@@ -344,9 +352,22 @@ async function probeSingleTrackForBenchmark(
       }
       const meta = parseHlsMediaMetadata(manifest);
       const codec = inspectHlsCodecManifest(manifest);
+      const belixStatus: 'up' | 'degraded' =
+        codec.audioOnly ? 'degraded' : manifestMs <= 2600 ? 'up' : 'degraded';
+      channelHealthMonitor.setTrackHealth(cleanUrl, {
+        status: belixStatus,
+        latencyMs: manifestMs,
+        statusCode: 200,
+        failCount: 0,
+        checkedAt: Date.now(),
+        hasVideo: codec.hasVideo,
+        audioOnly: codec.audioOnly,
+        videoCodec: codec.videoCodec || prevHealth?.videoCodec || 'h264',
+        audioCodec: codec.audioCodec || prevHealth?.audioCodec || 'aac',
+      });
       return {
         sourceUrl: cleanUrl,
-        status: codec.audioOnly ? 'degraded' : manifestMs <= 2600 ? 'up' : 'degraded',
+        status: belixStatus,
         httpStatus: 200,
         manifestMs,
         targetDurationSec: meta.targetDurationSec,
@@ -359,11 +380,20 @@ async function probeSingleTrackForBenchmark(
         measuredAt: Date.now(),
       };
     } catch (err) {
+      const reason = classifyStreamErrorReason(err);
+      const manifestMs = Math.max(1, Date.now() - t0);
+      channelHealthMonitor.setTrackHealth(cleanUrl, {
+        status: 'down',
+        latencyMs: manifestMs,
+        failureReason: reason,
+        failCount: (prevHealth?.failCount || 0) + 1,
+        checkedAt: Date.now(),
+      });
       return {
         sourceUrl: cleanUrl,
         status: 'down',
-        manifestMs: Math.max(1, Date.now() - t0),
-        failureReason: classifyStreamErrorReason(err),
+        manifestMs,
+        failureReason: reason,
         continuityProbes: 1,
         continuityOk: 0,
         audioOnly: false,
@@ -427,6 +457,14 @@ async function probeSingleTrackForBenchmark(
       });
       const manifestMs = Math.max(1, Date.now() - t0);
       if (!manifest || !manifest.includes('#EXTM3U')) {
+        channelHealthMonitor.setTrackHealth(cleanUrl, {
+          status: 'down',
+          latencyMs: manifestMs,
+          statusCode: 503,
+          failureReason: 'provider_manifest_unavailable',
+          failCount: (prevHealth?.failCount || 0) + 1,
+          checkedAt: Date.now(),
+        });
         return {
           sourceUrl: cleanUrl,
           status: 'down',
@@ -640,12 +678,21 @@ async function probeSingleTrackForBenchmark(
     const manifestMs = Math.max(1, Date.now() - t0);
     if (!res.ok) {
       await res.body?.cancel?.().catch(() => {});
+      const reason = classifyStreamErrorReason(null, res.status);
+      channelHealthMonitor.setTrackHealth(cleanUrl, {
+        status: 'down',
+        latencyMs: manifestMs,
+        statusCode: res.status,
+        failureReason: reason,
+        failCount: (prevHealth?.failCount || 0) + 1,
+        checkedAt: Date.now(),
+      });
       return {
         sourceUrl: cleanUrl,
         status: 'down',
         httpStatus: res.status,
         manifestMs,
-        failureReason: classifyStreamErrorReason(null, res.status),
+        failureReason: reason,
         continuityProbes: 1,
         continuityOk: 0,
         audioOnly: false,
@@ -1421,6 +1468,38 @@ export async function runChannelQualityBenchmark(options?: {
 
 export function isChannelBenchmarkRunning(): boolean {
   return Boolean(runningBenchmarkPromise);
+}
+
+export interface BenchmarkTrackScoreHint {
+  status: 'up' | 'degraded' | 'down' | 'unknown';
+  manifestMs?: number;
+  segmentMs?: number;
+  throughputKbps?: number;
+  measuredAt: number;
+  failureReason?: string;
+}
+
+export function getBenchmarkTrackScoreHint(
+  sourceUrl: string,
+  maxAgeMs = 6 * 60 * 60 * 1000
+): BenchmarkTrackScoreHint | null {
+  const cleanUrl = normalizeTrackUrl(sourceUrl);
+  if (!cleanUrl) return null;
+  const probe = benchmarkState.probesByUrl[cleanUrl];
+  if (!probe || !probe.measuredAt) return null;
+  if (Date.now() - probe.measuredAt > maxAgeMs) return null;
+  return {
+    status: probe.status,
+    manifestMs: probe.manifestMs,
+    segmentMs: probe.segmentMs,
+    throughputKbps: probe.throughputKbps,
+    measuredAt: probe.measuredAt,
+    failureReason: probe.failureReason,
+  };
+}
+
+export function getLastBenchmarkRunTimestamp(): number | null {
+  return benchmarkState.lastRunAt;
 }
 
 export function getBenchmarkDirInfo(): string {

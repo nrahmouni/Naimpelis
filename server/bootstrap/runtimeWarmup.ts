@@ -65,6 +65,10 @@ import {
   startPlaybackDiagnosticReportScheduler,
   stopPlaybackDiagnosticReportScheduler,
 } from '../services/playbackDiagnosticReportsStore.ts';
+import {
+  startDeploySignalAuditScheduler,
+  stopDeploySignalAuditScheduler,
+} from '../services/deploySignalAuditService.ts';
 
 export interface WarmupSchedulerHandle {
   stop: () => void;
@@ -256,6 +260,10 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
             20_000
           );
           startPlaybackDiagnosticReportScheduler(60 * 60 * 1000, 15 * 60 * 1000);
+          startDeploySignalAuditScheduler({
+            bootDelayMs: 25_000,
+            periodicIntervalMs: 3 * 60 * 60 * 1000,
+          });
         });
       } catch (err) {
         logger.error({ err }, 'background_scheduler_init_error');
@@ -281,6 +289,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
       stopMasterCatalogSyncScheduler();
       stopSyntheticHealthMonitor();
       stopPlaybackDiagnosticReportScheduler();
+      stopDeploySignalAuditScheduler();
     },
   };
 }

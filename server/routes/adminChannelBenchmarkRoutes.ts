@@ -13,6 +13,13 @@ import {
   setChannelTrackPriority,
 } from '../services/channelPriorityStore.ts';
 import { persistAdminAuditEvent } from '../services/telemetryStore.ts';
+import {
+  getDeploySignalAuditById,
+  getLatestDeploySignalAudit,
+  isDeploySignalAuditRunning,
+  listDeploySignalAudits,
+  runDeploySignalAudit,
+} from '../services/deploySignalAuditService.ts';
 
 const benchmarkRunSchema = z.object({
   group: z.enum(['all', 'laliga_movistar', 'champions', 'dazn', 'tdt']).optional().default('all'),
@@ -127,6 +134,102 @@ export function registerAdminChannelBenchmarkRoutes(app: Express): void {
 
       const snapshot = await getChannelBenchmarkSnapshot();
       res.json(snapshot);
+    })
+  );
+
+  app.get(
+    '/api/admin/deploy-audits',
+    requireAdminRequest,
+    asyncHandler(async (req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const limit = Math.max(1, Math.min(100, Number(req.query.limit) || 20));
+      const audits = await listDeploySignalAudits(limit);
+      res.json({ ok: true, running: isDeploySignalAuditRunning(), count: audits.length, audits });
+    })
+  );
+
+  app.get(
+    '/api/admin/deploy-audits/latest',
+    requireAdminRequest,
+    asyncHandler(async (req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const includeTracks = req.query.tracks === '1' || req.query.tracks === 'true';
+      const group = typeof req.query.group === 'string' ? req.query.group : undefined;
+      const onlyIssues = req.query.issues === '1' || req.query.issues === 'true';
+      const audit = await getLatestDeploySignalAudit({ includeTracks, group, onlyIssues });
+      if (!audit) {
+        res.status(404).json({ ok: false, error: 'Todavía no hay auditorías post-deploy guardadas.' });
+        return;
+      }
+      if (req.query.format === 'markdown' || req.query.format === 'md') {
+        res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+        res.send(audit.markdownReport);
+        return;
+      }
+      res.json({ ok: true, running: isDeploySignalAuditRunning(), audit });
+    })
+  );
+
+  app.get(
+    '/api/admin/deploy-audits/:id',
+    requireAdminRequest,
+    asyncHandler(async (req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const includeTracks = req.query.tracks === '1' || req.query.tracks === 'true';
+      const group = typeof req.query.group === 'string' ? req.query.group : undefined;
+      const onlyIssues = req.query.issues === '1' || req.query.issues === 'true';
+      const audit = await getDeploySignalAuditById(String(req.params.id || ''), {
+        includeTracks,
+        group,
+        onlyIssues,
+      });
+      if (!audit) {
+        res.status(404).json({ ok: false, error: 'Auditoría no encontrada.' });
+        return;
+      }
+      if (req.query.format === 'markdown' || req.query.format === 'md') {
+        res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+        res.send(audit.markdownReport);
+        return;
+      }
+      res.json({ ok: true, audit });
+    })
+  );
+
+  app.post(
+    '/api/admin/deploy-audits/run',
+    requireAdminRequest,
+    asyncHandler(async (req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const parsed = benchmarkRunSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        res.status(400).json({ ok: false, error: 'Parámetros de auditoría inválidos.' });
+        return;
+      }
+      const actor =
+        (req as Request & { adminClaims?: AdminSessionClaims }).adminClaims?.email || 'admin';
+      const { group, async: runAsync } = parsed.data;
+      await persistAdminAuditEvent({
+        actor,
+        action: 'deploy_signal_audit_run',
+        target: group,
+        severity: 'info',
+        details: { group, async: runAsync },
+      });
+
+      if (isDeploySignalAuditRunning()) {
+        res.status(202).json({ ok: true, running: true });
+        return;
+      }
+
+      const task = runDeploySignalAudit({ triggerType: 'manual', group, force: true });
+      if (runAsync) {
+        void task.catch(() => {});
+        res.status(202).json({ ok: true, running: true, group });
+        return;
+      }
+      const audit = await task;
+      res.json({ ok: Boolean(audit), audit });
     })
   );
 }

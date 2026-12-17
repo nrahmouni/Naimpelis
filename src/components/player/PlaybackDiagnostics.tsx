@@ -6,12 +6,13 @@ import { pickLang } from '../../utils/i18n';
 import { SourceHealthLabel } from './SourceHealthLabel';
 import { extractTechnicalSourceInfo } from './trackLabelUtils';
 import { getUxQualitySummary } from '../../utils/uxQualityMetrics';
+import { getActivePlaybackDiagnosticError } from '../../utils/playbackDiagnosticTracer';
 
 interface Snapshot {
   online: boolean;
   resolution: string | null;
   bufferedSeconds: number | null;
-  errorCode: number | null;
+  errorCode: string | null;
 }
 
 function readSnapshot(video: HTMLVideoElement | null): Snapshot {
@@ -25,12 +26,19 @@ function readSnapshot(video: HTMLVideoElement | null): Snapshot {
       }
     }
   }
+  const mediaCode = video?.error?.code;
+  const traceError = getActivePlaybackDiagnosticError();
   return {
     online: typeof navigator === 'undefined' || navigator.onLine !== false,
     resolution:
       video?.videoWidth && video.videoHeight ? `${video.videoWidth} × ${video.videoHeight}` : null,
     bufferedSeconds,
-    errorCode: video?.error?.code ?? null,
+    errorCode:
+      typeof mediaCode === 'number'
+        ? traceError
+          ? `MEDIA ${mediaCode} · ${traceError}`
+          : `MEDIA ${mediaCode}`
+        : traceError,
   };
 }
 
@@ -120,7 +128,9 @@ export function PlaybackDiagnostics({
         <dt className="text-[#A1A6B8] shrink-0">
           {pickLang(lang, { es: 'Código de error', ca: 'Codi d’error', en: 'Error code' })}
         </dt>
-        <dd className="text-right tabular-nums text-zinc-200">{snapshot.errorCode ?? '—'}</dd>
+        <dd className="min-w-0 truncate text-right font-mono tabular-nums text-zinc-200">
+          {snapshot.errorCode ?? '—'}
+        </dd>
       </div>
       {track && (
         <>

@@ -295,4 +295,96 @@ test('isIndependentFallbackProvider excludes same-origin panels like belix for s
   assert.equal(isIndependentFallbackProvider('vod-4k', 'http://vod4k.cc:80', excludedIds, excludedOrigins), true);
 });
 
+test('rankProviderAccounts demotes accounts with prior failCount even after cooldown expires', () => {
+  const accounts = [
+    { username: 'flaky', password: '1' },
+    { username: 'healthy', password: '2' },
+  ];
+  const now = 1_700_000_000_000;
+  const meta = new Map<string, AccountRuntimeMeta>([
+    ['shark-pro:flaky', { activeCons: 0, maxConnections: 2, failCount: 2, cooldownUntil: now - 1_000 }],
+    ['shark-pro:healthy', { activeCons: 1, maxConnections: 1, failCount: 0, lastSuccessAt: now - 2_000 }],
+  ]);
+
+  const ranked = rankProviderAccounts('shark-pro', accounts, meta, 0, now);
+  assert.equal(ranked[0].account.username, 'healthy');
+  assert.equal(ranked[1].account.username, 'flaky');
+});
+
+test('computeLiveCandidateBudget reserves cross-provider fallback time inside 6.5s automatic budget while giving attempt 0 enough slice', () => {
+  const startedAt = 200_000;
+  const resolveDeadline = startedAt + 6_500;
+  const attempt0 = computeLiveCandidateBudget({
+    startedAt,
+    resolveDeadline,
+    now: startedAt,
+    candidatesLeft: 2,
+    attemptIdx: 0,
+    isTestEnv: false,
+    allowDvbTranscode: true,
+    reserveForCrossProviderFallback: true,
+  });
+  assert.equal(attempt0.exhausted, false);
+  assert.ok(resolveDeadline - attempt0.primaryDeadline >= 2_000, 'must reserve >= 2s for cross-provider fallback');
+  assert.ok(attempt0.m3u8Timeout >= 3_600, `attempt 0 needs >= 3.6s for slow redirects, got ${attempt0.m3u8Timeout}`);
+
+  const afterPrimary = computeLiveCandidateBudget({
+    startedAt,
+    resolveDeadline,
+    now: startedAt + 4_000,
+    candidatesLeft: 1,
+    attemptIdx: 1,
+    isTestEnv: false,
+    allowDvbTranscode: true,
+    reserveForCrossProviderFallback: true,
+  });
+  assert.equal(afterPrimary.exhausted, true);
+});
+
+test('raceHedgedCandidates uses only 1 connection when candidate 0 is fast and hedges stalled primary cleanly', async () => {
+  const { raceHedgedCandidates } = await import('./xtreamSignalSelector.ts');
+
+  // Case 1: fast candidate 0 wins before hedgeDelayMs -> only 1 launched
+  const fastResult = await raceHedgedCandidates<string>(
+    3,
+    async (idx) => {
+      if (idx === 0) {
+        await new Promise((r) => setTimeout(r, 15));
+        return 'ok-0';
+      }
+      return 'ok-other';
+    },
+    { hedgeDelayMs: 120, totalTimeoutMs: 1_000 }
+  );
+  assert.equal(fastResult.winner, 'ok-0');
+  assert.equal(fastResult.winnerIndex, 0);
+  assert.equal(fastResult.launchedCount, 1);
+
+  // Case 2: candidate 0 hangs, candidate 1 responds fast -> candidate 1 wins and aborts candidate 0
+  let cand0Aborted = false;
+  const hedgedResult = await raceHedgedCandidates<string>(
+    3,
+    async (idx, signal) => {
+      if (idx === 0) {
+        return new Promise<string | null>((resolve) => {
+          const t = setTimeout(() => resolve('slow-0'), 5_000);
+          signal.addEventListener('abort', () => {
+            clearTimeout(t);
+            cand0Aborted = true;
+            resolve(null);
+          }, { once: true });
+        });
+      }
+      await new Promise((r) => setTimeout(r, 20));
+      return `fast-${idx}`;
+    },
+    { hedgeDelayMs: 60, totalTimeoutMs: 1_000 }
+  );
+  assert.equal(hedgedResult.winner, 'fast-1');
+  assert.equal(hedgedResult.winnerIndex, 1);
+  assert.equal(cand0Aborted, true);
+});
+
+
+
 

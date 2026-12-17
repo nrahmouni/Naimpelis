@@ -56,6 +56,11 @@ export function rankProviderAccounts(
 
   return [...pool].sort((a, b) => {
     if (a.cooling !== b.cooling) return a.cooling ? 1 : -1;
+    const aMeta = metaMap.get(buildAccountMetaKey(providerId, a.account));
+    const bMeta = metaMap.get(buildAccountMetaKey(providerId, b.account));
+    const aFails = aMeta?.failCount || 0;
+    const bFails = bMeta?.failCount || 0;
+    if (aFails !== bFails) return aFails - bFails;
     const aHasFree = a.freeSlots > 0 ? 1 : 0;
     const bHasFree = b.freeSlots > 0 ? 1 : 0;
     if (aHasFree !== bHasFree) return bHasFree - aHasFree;
@@ -63,8 +68,6 @@ export function rankProviderAccounts(
     const aPreferred = a.index === preferredIdx ? 1 : 0;
     const bPreferred = b.index === preferredIdx ? 1 : 0;
     if (aPreferred !== bPreferred) return bPreferred - aPreferred;
-    const aMeta = metaMap.get(buildAccountMetaKey(providerId, a.account));
-    const bMeta = metaMap.get(buildAccountMetaKey(providerId, b.account));
     return (bMeta?.lastSuccessAt || 0) - (aMeta?.lastSuccessAt || 0) || a.index - b.index;
   });
 }
@@ -418,8 +421,13 @@ export function computeLiveCandidateBudget(opts: {
   reserveForCrossProviderFallback: boolean;
 }): { exhausted: boolean; primaryDeadline: number; m3u8Timeout: number } {
   const totalBudgetMs = Math.max(1_000, opts.resolveDeadline - opts.startedAt);
-  const reserveMs =
-    opts.reserveForCrossProviderFallback && totalBudgetMs >= 7_000 ? 4_500 : 0;
+  const reserveMs = !opts.reserveForCrossProviderFallback
+    ? 0
+    : totalBudgetMs >= 10_000
+      ? 4_500
+      : totalBudgetMs >= 5_000
+        ? Math.min(2_300, Math.floor(totalBudgetMs * 0.35))
+        : 0;
   const primaryDeadline = opts.resolveDeadline - reserveMs;
   const remainingForPrimary = primaryDeadline - opts.now;
   if (remainingForPrimary <= 350) {
@@ -429,19 +437,25 @@ export function computeLiveCandidateBudget(opts: {
   const candidatesLeft = Math.max(1, opts.candidatesLeft);
   const fairSliceMs =
     candidatesLeft > 1
-      ? Math.max(1_250, Math.floor(safeRemaining / candidatesLeft) + 200)
+      ? opts.attemptIdx === 0 && candidatesLeft === 2
+        ? Math.max(1_800, Math.floor(safeRemaining * 0.9))
+        : Math.max(1_250, Math.floor(safeRemaining / candidatesLeft) + 200)
       : safeRemaining;
   const baseTimeout = opts.isTestEnv
     ? 1_800
     : !opts.allowDvbTranscode
-    ? 3_400
-    : reserveMs > 0
-    ? opts.attemptIdx === 0
       ? 3_400
-      : 2_500
-    : opts.attemptIdx === 0
-    ? 4_800
-    : 3_400;
+      : reserveMs >= 4_500
+        ? opts.attemptIdx === 0
+          ? 3_400
+          : 2_500
+        : reserveMs > 0
+          ? opts.attemptIdx === 0
+            ? 3_900
+            : 2_200
+          : opts.attemptIdx === 0
+            ? 4_800
+            : 3_400;
   const m3u8Timeout = Math.max(850, Math.min(baseTimeout, fairSliceMs, safeRemaining));
   return { exhausted: false, primaryDeadline, m3u8Timeout };
 }
@@ -458,4 +472,136 @@ export function isIndependentFallbackProvider(
   if (normOrigin && excludedOrigins.has(normOrigin)) return false;
   return true;
 }
+
+export interface HedgedRaceOptions {
+  hedgeDelayMs: number;
+  maxConcurrent?: number;
+  totalTimeoutMs: number;
+}
+
+export interface HedgedRaceResult<T> {
+  winner: T | null;
+  winnerIndex: number;
+  launchedCount: number;
+}
+
+/**
+ * Tail-at-scale hedged race: launches candidate 0 alone so healthy accounts consume
+ * zero extra connections. If candidate 0 fails fast or stays silent past `hedgeDelayMs`,
+ * launches the next candidate in parallel while keeping earlier ones in flight.
+ * First non-null result wins immediately and aborts every other in-flight controller.
+ */
+export async function raceHedgedCandidates<T>(
+  count: number,
+  runner: (index: number, signal: AbortSignal) => Promise<T | null>,
+  opts: HedgedRaceOptions
+): Promise<HedgedRaceResult<T>> {
+  if (count <= 0) {
+    return { winner: null, winnerIndex: -1, launchedCount: 0 };
+  }
+  const hedgeDelayMs = Math.max(50, opts.hedgeDelayMs);
+  const maxConcurrent = Math.max(1, Math.min(count, opts.maxConcurrent ?? count));
+  const totalTimeoutMs = Math.max(200, opts.totalTimeoutMs);
+
+  return new Promise<HedgedRaceResult<T>>((resolve) => {
+    const controllers: AbortController[] = [];
+    let settled = false;
+    let nextIdx = 0;
+    let activeCount = 0;
+    let completedCount = 0;
+    let launchedCount = 0;
+    let hedgeTimer: ReturnType<typeof setTimeout> | null = null;
+    let deadlineTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const cleanup = () => {
+      if (hedgeTimer) {
+        clearTimeout(hedgeTimer);
+        hedgeTimer = null;
+      }
+      if (deadlineTimer) {
+        clearTimeout(deadlineTimer);
+        deadlineTimer = null;
+      }
+      for (const ctrl of controllers) {
+        if (!ctrl.signal.aborted) {
+          ctrl.abort();
+        }
+      }
+    };
+
+    const finish = (winner: T | null, winnerIndex: number) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve({ winner, winnerIndex, launchedCount });
+    };
+
+    const scheduleNextHedge = () => {
+      if (settled || nextIdx >= count || activeCount >= maxConcurrent) return;
+      if (hedgeTimer) clearTimeout(hedgeTimer);
+      hedgeTimer = setTimeout(() => {
+        hedgeTimer = null;
+        launchNext();
+      }, hedgeDelayMs);
+    };
+
+    const launchNext = () => {
+      if (settled || nextIdx >= count || activeCount >= maxConcurrent) return;
+      const idx = nextIdx;
+      nextIdx += 1;
+      activeCount += 1;
+      launchedCount += 1;
+      const ctrl = new AbortController();
+      controllers.push(ctrl);
+
+      Promise.resolve()
+        .then(() => runner(idx, ctrl.signal))
+        .then((res) => {
+          activeCount -= 1;
+          completedCount += 1;
+          if (settled) return;
+          if (res !== null) {
+            finish(res, idx);
+            return;
+          }
+          if (nextIdx < count) {
+            // Fast failure: immediately launch the next candidate instead of waiting for hedge timer
+            if (hedgeTimer) {
+              clearTimeout(hedgeTimer);
+              hedgeTimer = null;
+            }
+            launchNext();
+          } else if (completedCount >= launchedCount && activeCount === 0) {
+            finish(null, -1);
+          }
+        })
+        .catch(() => {
+          activeCount -= 1;
+          completedCount += 1;
+          if (settled) return;
+          if (nextIdx < count) {
+            if (hedgeTimer) {
+              clearTimeout(hedgeTimer);
+              hedgeTimer = null;
+            }
+            launchNext();
+          } else if (completedCount >= launchedCount && activeCount === 0) {
+            finish(null, -1);
+          }
+        });
+
+      if (nextIdx < count && activeCount < maxConcurrent) {
+        scheduleNextHedge();
+      }
+    };
+
+    deadlineTimer = setTimeout(() => {
+      deadlineTimer = null;
+      finish(null, -1);
+    }, totalTimeoutMs);
+
+    launchNext();
+  });
+}
+
 
