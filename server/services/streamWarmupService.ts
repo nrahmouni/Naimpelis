@@ -26,6 +26,7 @@ import {
 import { getActiveDvbSessionCount } from '../routes/proxies/dvbTranscoder.ts';
 import { logger } from '../utils/logger.ts';
 import { BoundedWarmupQueue } from './boundedWarmupQueue.ts';
+import { isProviderViewerActive } from './providers/xtreamMultiProviderService.ts';
 
 import { MOVISTAR_LALIGA_CHANNEL_ID, MOVISTAR_LALIGA_DIAL, MOVISTAR_LALIGA_NAME, MOVISTAR_LALIGA_PRIMARY_TRACK_ID, MOVISTAR_LALIGA_PRIMARY_TRACK_URL, MOVISTAR_LALIGA_PRIMARY_LABEL } from '../data/priorityChannelConstants.ts';
 export { MOVISTAR_LALIGA_CHANNEL_ID, MOVISTAR_LALIGA_DIAL, MOVISTAR_LALIGA_NAME, MOVISTAR_LALIGA_PRIMARY_TRACK_ID, MOVISTAR_LALIGA_PRIMARY_TRACK_URL, MOVISTAR_LALIGA_PRIMARY_LABEL } from '../data/priorityChannelConstants.ts';
@@ -532,6 +533,12 @@ async function runPreheat(
       return { warmed: true, segmentPrefetched: false };
     }
 
+    // A speculative connection must never evict a real viewer, even for
+    // priority channels or warmup jobs queued before playback started.
+    const providerId = rawUrl.match(/\/api\/providers\/live\/([^/?#]+)\//i)?.[1];
+    if (providerId && isProviderViewerActive(providerId)) {
+      continue;
+    }
     const res = await readWarmupResource(resolvedUrl, WARM_MANIFEST_TIMEOUT_MS, 512 * 1024, fetchImpl);
     if (!res) continue;
 

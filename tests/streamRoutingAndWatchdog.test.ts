@@ -49,6 +49,17 @@ describe('Stream routing, Nginx 424 bypass & player startup watchdog regressions
     expect(tsProxy).toContain('res.status(424)');
   });
 
+  it('protects 1-slot Xtream viewers from background warmup contention', () => {
+    const warmupSrc = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/services/streamWarmupService.ts'),
+      'utf8'
+    );
+    expect(warmupSrc).toContain('providerId && isProviderViewerActive(providerId)');
+    expect(warmupSrc.indexOf('providerId && isProviderViewerActive(providerId)')).toBeLessThan(
+      warmupSrc.indexOf('const res = await readWarmupResource(resolvedUrl')
+    );
+  });
+
   it('protects 1-slot Xtream viewers from probe contention and marks interlaced feeds mseIncompatible', () => {
     const xtreamSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'server/services/providers/xtreamMultiProviderService.ts'),
