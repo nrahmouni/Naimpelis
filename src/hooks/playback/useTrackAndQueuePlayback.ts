@@ -639,41 +639,6 @@ export function createTrackAndQueuePlaybackHandlers(
     );
 
     try {
-      if (rawUrl.startsWith('/api/cinestudio/')) {
-        const headRes = await fetch(rawUrl, { method: 'HEAD', signal }).catch(() => null);
-        if (reqSeq !== extractionReqSeqRef.current) return;
-        if (!headRes || !headRes.ok) {
-          clearExtractionSnapshot();
-          setExtractionError(
-            'El archivo MP4 temporal ya no está en el servidor. Pulsa «Re-Renderizar Master HD» en CineStudio Pro.'
-          );
-          return;
-        }
-        const nextState: VideoState = {
-          mode: 'direct',
-          url: rawUrl,
-          rawSourceUrl: rawUrl,
-          title: meta?.title || 'Resumen CineStudio Pro',
-          subtitle: meta?.subtitle || 'MP4 HD Verificado',
-          poster: meta?.poster || undefined,
-          backdrop: meta?.poster || undefined,
-          currentTime: 0,
-          isPlaying: true,
-          isLive: false,
-          tracks: [],
-          activeTrackIndex: 0,
-          seriesMeta: undefined,
-          lastUpdated: Date.now(),
-          updatedBy: profileName,
-        };
-        clearExtractionSnapshot();
-        videoStateUrlRef.current = nextState.url;
-        setVideoState(nextState);
-        commitVideoStateSync('change_url', nextState);
-        playCinemaSound('play');
-        return;
-      }
-
       const params = new URLSearchParams({
         url: rawUrl,
         ...(meta?.title ? { title: meta.title } : {}),

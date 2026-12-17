@@ -314,9 +314,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'drive') {
       target = { kind: 'world', world: 'drive' };
       title = 'RiffanTV · Mi Drive y Resúmenes';
-    } else if (activeWorld === 'cinestudio') {
-      target = { kind: 'world', world: 'cinestudio' };
-      title = 'RiffanTV · Estudio';
     }
 
     void shareDedicatedLink({ target, roomId: shareRoomId, title });

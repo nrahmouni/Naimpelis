@@ -1,5 +1,4 @@
 import { create } from 'zustand';
-import type { CatalogMovie } from '../types';
 import {
   clearInMemoryDriveToken,
   deleteFileFromGoogleDrive,
@@ -50,70 +49,6 @@ export interface DrivePendingConfirm {
   resolve: (confirmed: boolean) => void;
 }
 
-export interface MovieRecapPartClient {
-  partKey: 'part-1' | 'part-2' | 'part-3' | 'part-4' | 'part-5';
-  partNumber: number;
-  actTitle: string;
-  targetDurationSec: number;
-  actualDurationSec: number;
-  status: 'pending' | 'rendering' | 'ready' | 'error';
-  fileName: string;
-  sizeBytes?: number;
-  videoUrl?: string;
-  error?: string;
-}
-
-export type MovieRecapLayoutOption = '2_parts' | '3_parts' | '4_parts' | '5_parts';
-export type MovieRecapDurationOption = 3 | 4 | 5 | 6 | 10;
-export type MovieRecapStageKey =
-  | 'narrative_analysis'
-  | 'key_moments'
-  | 'subtitles'
-  | 'rendering_mp4'
-  | 'completed';
-
-export interface MovieRecapChapterMarker {
-  partKey: string;
-  actTitle: string;
-  startSec: number;
-  durationSec: number;
-  summary?: string;
-}
-
-export interface MovieRecapJobClient {
-  id: string;
-  tmdbId?: number;
-  title: string;
-  origTitle?: string;
-  year?: string;
-  poster?: string;
-  preferLang: string;
-  layout: MovieRecapLayoutOption;
-  speedMode?: 'turbo' | 'hd';
-  targetDurationMin?: MovieRecapDurationOption;
-  aspectRatio?: '16:9' | '9:16';
-  spoilerFree?: boolean;
-  narrationEnabled?: boolean;
-  stageKey?: MovieRecapStageKey;
-  chapters?: MovieRecapChapterMarker[];
-  status: 'queued' | 'resolving' | 'rendering' | 'stitching' | 'completed' | 'failed' | 'cancelled';
-  progressPct: number;
-  statusMessage: string;
-  error?: string;
-  sourceDurationSec: number;
-  totalTargetSec: number;
-  createdAt: number;
-  updatedAt: number;
-  hasPoster: boolean;
-  posterUrl?: string;
-  parts: MovieRecapPartClient[];
-  masterStatus: 'pending' | 'rendering' | 'ready' | 'error';
-  masterDurationSec: number;
-  masterFileName: string;
-  masterSizeBytes?: number;
-  masterUrl?: string;
-}
-
 export interface ServerMatchRecapClient {
   id: string;
   matchKey: string;
@@ -148,13 +83,8 @@ interface DriveStoreState {
   loadingLibrary: boolean;
   uploads: DriveUploadTask[];
   pendingConfirm: DrivePendingConfirm | null;
-  movieRecapJobs: MovieRecapJobClient[];
   matchRecaps: ServerMatchRecapClient[];
-  movieRecapModalOpen: boolean;
-  movieRecapSeed: CatalogMovie | null;
 
-  openMovieRecapModal: (seed?: CatalogMovie | null) => void;
-  closeMovieRecapModal: () => void;
   setAutoSaveToDrive: (enabled: boolean) => void;
   connectDrive: () => Promise<boolean>;
   disconnectDrive: () => Promise<void>;
@@ -190,34 +120,6 @@ interface DriveStoreState {
     appProperties?: Record<string, string>;
     silent?: boolean;
   }) => Promise<boolean>;
-  refreshMovieRecapJobs: () => Promise<void>;
-  startMovieRecap: (payload: {
-    tmdbId?: number;
-    title: string;
-    origTitle?: string;
-    year?: string;
-    poster?: string;
-    runtimeMin?: number;
-    preferLang?: string;
-    layout?: MovieRecapLayoutOption;
-    speedMode?: 'turbo' | 'hd';
-    targetDurationMin?: MovieRecapDurationOption;
-    aspectRatio?: '16:9' | '9:16';
-    spoilerFree?: boolean;
-    narrationEnabled?: boolean;
-    force?: boolean;
-    movidyUrl?: string;
-    gnulaUrl?: string;
-    vestUrl?: string;
-    directUrl?: string;
-  }) => Promise<MovieRecapJobClient>;
-  cancelMovieRecap: (jobId: string) => Promise<MovieRecapJobClient | null>;
-  retryMovieRecapPart: (jobId: string, partKey: string) => Promise<MovieRecapJobClient | null>;
-  subscribeMovieRecapStream: (
-    jobId: string,
-    onUpdate?: (job: MovieRecapJobClient) => void
-  ) => () => void;
-  deleteMovieRecap: (jobId: string) => Promise<void>;
   refreshMatchRecaps: (filter?: { homeTeam?: string; awayTeam?: string }) => Promise<ServerMatchRecapClient[]>;
   generateMatchRecap: (payload: {
     matchKey?: string;
@@ -258,10 +160,7 @@ export function buildMp4DownloadUrl(rawUrl?: string | null): string {
   const qIndex = clean.indexOf('?');
   const base = qIndex >= 0 ? clean.slice(0, qIndex) : clean;
   const qsRaw = qIndex >= 0 ? clean.slice(qIndex + 1) : '';
-  const finalBase =
-    base.includes('/api/clips/movie-recap/') && base.includes('/video/') && !/\.mp4$/i.test(base)
-      ? `${base}.mp4`
-      : base;
+  const finalBase = base;
   const params = new URLSearchParams(qsRaw);
   params.set('download', '1');
   return `${finalBase}?${params.toString()}`;
@@ -377,17 +276,7 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
     loadingLibrary: false,
     uploads: [],
     pendingConfirm: null,
-    movieRecapJobs: [],
     matchRecaps: [],
-    movieRecapModalOpen: false,
-    movieRecapSeed: null,
-
-    openMovieRecapModal: (seed = null) => {
-      set({ movieRecapModalOpen: true, movieRecapSeed: seed });
-    },
-    closeMovieRecapModal: () => {
-      set({ movieRecapModalOpen: false });
-    },
 
     setAutoSaveToDrive: (enabled) => {
       set({ autoSaveToDrive: enabled });
@@ -712,189 +601,6 @@ export const useDriveStore = create<DriveStoreState>((set, get) => {
         }));
         return false;
       }
-    },
-
-    refreshMovieRecapJobs: async () => {
-      try {
-        const { status, data } = await fetchClipApiJson<{
-          success?: boolean;
-          jobs?: MovieRecapJobClient[];
-        }>('/api/clips/movie-recap', { method: 'GET' }, 2);
-        if (status >= 200 && status < 300 && data?.success && Array.isArray(data.jobs)) {
-          set({ movieRecapJobs: data.jobs });
-        }
-      } catch {
-        // ignore
-      }
-    },
-
-    startMovieRecap: async (payload) => {
-      const { status, data, rawText } = await fetchClipApiJson<{
-        success?: boolean;
-        job?: MovieRecapJobClient;
-        error?: string;
-      }>(
-        '/api/clips/movie-recap',
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        },
-        3
-      );
-
-      if (status >= 200 && status < 300 && data?.success && data.job) {
-        set((s) => ({
-          movieRecapJobs: [data.job!, ...s.movieRecapJobs.filter((j) => j.id !== data.job!.id)],
-        }));
-        return data.job;
-      }
-
-      const trimmed = rawText.trim();
-      const looksHtml = trimmed.startsWith('<!') || trimmed.startsWith('<html') || trimmed.startsWith('<script');
-      const errMsg =
-        data?.error ||
-        (looksHtml
-          ? 'Conexión temporalmente ocupada con el servidor. Inténtalo de nuevo en un momento.'
-          : status >= 500
-            ? 'El servidor de vídeo está ocupado en este momento. Inténtalo de nuevo.'
-            : 'No se pudo iniciar la creación del resumen.');
-      throw new Error(errMsg);
-    },
-
-    cancelMovieRecap: async (jobId) => {
-      try {
-        const { status, data } = await fetchClipApiJson<{
-          success?: boolean;
-          job?: MovieRecapJobClient;
-        }>(`/api/clips/movie-recap/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' }, 2);
-        if (status >= 200 && status < 300 && data?.job) {
-          set((s) => ({
-            movieRecapJobs: s.movieRecapJobs.map((j) => (j.id === jobId ? data.job! : j)),
-          }));
-          return data.job;
-        }
-      } catch {
-        // ignore cancel failure
-      }
-      return null;
-    },
-
-    retryMovieRecapPart: async (jobId, partKey) => {
-      try {
-        const { status, data } = await fetchClipApiJson<{
-          success?: boolean;
-          job?: MovieRecapJobClient;
-        }>(
-          `/api/clips/movie-recap/${encodeURIComponent(jobId)}/parts/${encodeURIComponent(partKey)}/retry`,
-          { method: 'POST' },
-          2
-        );
-        if (status >= 200 && status < 300 && data?.job) {
-          set((s) => ({
-            movieRecapJobs: s.movieRecapJobs.map((j) => (j.id === jobId ? data.job! : j)),
-          }));
-          return data.job;
-        }
-      } catch {
-        // ignore retry failure
-      }
-      return null;
-    },
-
-    subscribeMovieRecapStream: (jobId, onUpdate) => {
-      let closed = false;
-      let pollTimer: number | null = null;
-      let es: EventSource | null = null;
-
-      const applyJob = (job: MovieRecapJobClient) => {
-        set((s) => {
-          const exists = s.movieRecapJobs.some((j) => j.id === job.id);
-          return {
-            movieRecapJobs: exists
-              ? s.movieRecapJobs.map((j) => (j.id === job.id ? job : j))
-              : [job, ...s.movieRecapJobs],
-          };
-        });
-        onUpdate?.(job);
-      };
-
-      const pollOnce = async () => {
-        if (closed) return;
-        try {
-          const res = await fetch(`/api/clips/movie-recap/${encodeURIComponent(jobId)}`, {
-            cache: 'no-store',
-          });
-          if (!res.ok || closed) return;
-          const data = (await res.json().catch(() => null)) as { job?: MovieRecapJobClient } | null;
-          if (data?.job && !closed) {
-            applyJob(data.job);
-          }
-        } catch {
-          // ignore transient poll error
-        }
-      };
-
-      const startPollingFallback = () => {
-        if (closed || pollTimer !== null) return;
-        void pollOnce();
-        pollTimer = window.setInterval(() => {
-          void pollOnce();
-        }, 2500);
-      };
-
-      if (typeof EventSource !== 'undefined') {
-        try {
-          es = new EventSource(`/api/clips/movie-recap/${encodeURIComponent(jobId)}/stream`);
-          es.onmessage = (ev) => {
-            if (closed || !ev.data) return;
-            try {
-              const job = JSON.parse(ev.data) as MovieRecapJobClient;
-              if (job && job.id) {
-                applyJob(job);
-                if (
-                  job.status === 'completed' ||
-                  job.status === 'failed' ||
-                  job.status === 'cancelled'
-                ) {
-                  es?.close();
-                  es = null;
-                }
-              }
-            } catch {
-              // ignore malformed SSE packet
-            }
-          };
-          es.onerror = () => {
-            es?.close();
-            es = null;
-            startPollingFallback();
-          };
-        } catch {
-          startPollingFallback();
-        }
-      } else {
-        startPollingFallback();
-      }
-
-      return () => {
-        closed = true;
-        if (es) {
-          es.close();
-          es = null;
-        }
-        if (pollTimer !== null) {
-          window.clearInterval(pollTimer);
-          pollTimer = null;
-        }
-      };
-    },
-
-    deleteMovieRecap: async (jobId) => {
-      await fetch(`/api/clips/movie-recap/${encodeURIComponent(jobId)}`, { method: 'DELETE' }).catch(() => {});
-      set((s) => ({
-        movieRecapJobs: s.movieRecapJobs.filter((j) => j.id !== jobId),
-      }));
     },
 
     refreshMatchRecaps: async (filter) => {

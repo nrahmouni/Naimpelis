@@ -1285,7 +1285,7 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
   if (seg0 === 'mas') return { kind: 'world', world: 'mas', roomId: queryRoomId };
   if (seg0 === 'drive' || seg0 === 'mi-drive') return { kind: 'world', world: 'drive', roomId: queryRoomId };
   if (seg0 === 'cinestudio' || seg0 === 'resumen-pro') {
-    return { kind: 'world', world: 'cinestudio', roomId: queryRoomId };
+    return { kind: 'world', world: 'cine', roomId: queryRoomId };
   }
   if (seg0 === 'elecciones-29n' || seg0 === 'elecciones' || seg0 === 'especial-29n' || seg0 === 'pactometro') {
     return {

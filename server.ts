@@ -212,7 +212,6 @@ app.use(
         p.startsWith('/api/cast/media') ||
         p.startsWith('/api/drive/media/') ||
         p.startsWith('/api/clips/') ||
-        p.startsWith('/api/cinestudio/') ||
         p.startsWith('/api/sports/match-events/stream') ||
         p.startsWith('/api/v1/search/universal/stream')
       ) {
@@ -230,8 +229,7 @@ app.use('/api', (req, res, next) => {
     req.path.startsWith('/user') ||
     req.path.startsWith('/admin') ||
     req.path.startsWith('/drive') ||
-    req.path.startsWith('/push') ||
-    req.path.startsWith('/cinestudio');
+    req.path.startsWith('/push');
 
   let isTrustedOrigin = false;
   if (rawOrigin) {
