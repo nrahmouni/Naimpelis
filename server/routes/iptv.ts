@@ -971,6 +971,19 @@ export function registerIptvAndTdtRoutes(
     return task;
   };
 
+  // Read only: expose existing health observations for the client's existing tracks.
+  // Never resolve or fetch a user-supplied URL here. The monitor remains the source of truth.
+  app.post('/api/tdt/track-health', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const urls: unknown = req.body?.sourceUrls;
+    if (!Array.isArray(urls) || urls.length > 64 ||
+        urls.some((url: unknown) => typeof url !== 'string' || url.length > 4096)) {
+      return res.status(400).json({ ok: false, error: 'Invalid track list' });
+    }
+    const health = channelHealthMonitor.readTrackHealthSnapshot(urls as string[]);
+    return res.json({ ok: true, health });
+  });
+
   app.get(['/api/catalog/tdt', '/api/tdt/channels'], async (req, res) => {
     const forceRefresh = req.query.refresh === '1';
     if (forceRefresh) {

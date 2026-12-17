@@ -213,6 +213,17 @@ export class ChannelHealthMonitor {
     return key ? this.trackHealth.get(key) : undefined;
   }
 
+  /** Read existing observations without probing, renewing timestamps or returning source URLs. */
+  readTrackHealthSnapshot(sourceUrls: readonly string[]): Array<TrackHealthInfo | null> {
+    return sourceUrls.map((url) => {
+      const current = this.getTrackHealth(url);
+      if (!current) return null;
+      const { status, latencyMs, checkedAt, failCount, statusCode, qoeFailures, qoeRebuffers } = current;
+      // Do not expose provider error details or credentials in this public response.
+      return { status, latencyMs, checkedAt, failCount, statusCode, qoeFailures, qoeRebuffers };
+    });
+  }
+
   setTrackHealth(sourceUrl: string, info: TrackHealthInfo): void {
     const key = normalizeTrackUrl(sourceUrl);
     if (key) {

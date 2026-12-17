@@ -13,5 +13,9 @@ export function SourceHealthLabel({track,lang,now}:{track:StreamTrack;lang:AppLa
     ? pickLang(lang,{es:'No disponible',ca:'No disponible',en:'Unavailable'})
     : pickLang(lang,{es:'Sin comprobación reciente',ca:'Sense comprovació recent',en:'Not recently checked'});
   const color=state==='available'?'text-emerald-300':state==='degraded'?'text-amber-300':state==='unavailable'?'text-rose-300':'text-zinc-400';
-  return <span className={color+' text-xs font-medium'}>{label}{state==='available'&&typeof track.health?.latencyMs==='number'&&Number.isFinite(track.health.latencyMs)&&track.health.latencyMs>0?' · '+Math.round(track.health.latencyMs)+' ms':''}</span>;
+  const checkedAt = track.health?.checkedAt ?? track.health?.lastCheckedAt;
+  const checkedTitle = typeof checkedAt === 'number' && Number.isFinite(checkedAt)
+    ? pickLang(lang, { es: 'Última comprobación: ', ca: 'Última comprovació: ', en: 'Last checked: ' }) + new Date(checkedAt).toLocaleString(lang === 'ca' ? 'ca-ES' : lang === 'es' ? 'es-ES' : 'en-GB')
+    : undefined;
+  return <span title={checkedTitle} className={color+' text-xs font-medium'}>{label}{state==='available'&&typeof track.health?.latencyMs==='number'&&Number.isFinite(track.health.latencyMs)&&track.health.latencyMs>0?' · '+Math.round(track.health.latencyMs)+' ms':''}</span>;
 }

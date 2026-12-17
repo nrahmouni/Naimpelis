@@ -54,6 +54,9 @@ describe('Design audit regression guards', () => {
     expect(source).toContain('summarizeFeedHealth(filteredSignals.map(({ tr }) => tr), healthNow)');
     expect(source).toContain('healthSummary.checked');
     expect(source).toContain('healthSummary.available');
+    expect(source).toContain("fetch('/api/tdt/track-health'");
+    expect(source).toContain('healthSnapshot?.key === sourceKey');
+    expect(source).toContain('controller.abort()');
     expect(source).not.toContain('No todas comprobadas');
     expect(source).toContain('aria-pressed={langFilter === \'ALL\'}');
   });

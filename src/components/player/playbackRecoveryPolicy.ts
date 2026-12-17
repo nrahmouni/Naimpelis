@@ -13,6 +13,22 @@ export function getFeedHealth(track?: StreamTrack, now = Date.now()): FeedHealth
   return 'unchecked';
 }
 
+/** Merge only newer observations of the exact source, preserving playback identity and index. */
+export function mergeFeedHealth(
+  track: StreamTrack,
+  observation: StreamTrack['health'] | null | undefined,
+  now = Date.now()
+): StreamTrack {
+  const checkedAt = observation?.checkedAt ?? observation?.lastCheckedAt;
+  if (!observation || typeof checkedAt !== 'number' || !Number.isFinite(checkedAt) ||
+      checkedAt > now + 60_000 || !['up', 'healthy', 'degraded', 'down', 'unknown'].includes(observation.status)) return track;
+  const previousAt = track.health?.checkedAt ?? track.health?.lastCheckedAt;
+  if (typeof previousAt === 'number' && Number.isFinite(previousAt) &&
+      previousAt <= now + 60_000 && previousAt > checkedAt) return track;
+  // Do not carry old status/error details over to a new observation.
+  return { ...track, health: { ...observation, checkedAt } };
+}
+
 /** Count real, recent status observations, including failed checks. */
 export function summarizeFeedHealth(tracks: readonly StreamTrack[], now = Date.now()) {
   const counts: Record<FeedHealth, number> = { available: 0, degraded: 0, unavailable: 0, unchecked: 0 };

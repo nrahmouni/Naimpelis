@@ -11,7 +11,7 @@ import { Check, ChevronDown, Radio, Sparkles, X } from 'lucide-react';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useFocusTrap } from '../../utils/useFocusTrap';
 import { SourceHealthLabel } from './SourceHealthLabel';
-import { getFeedHealth, summarizeFeedHealth } from './playbackRecoveryPolicy';
+import { getFeedHealth, mergeFeedHealth, summarizeFeedHealth } from './playbackRecoveryPolicy';
 import type { AppLanguage, StreamTrack } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -115,12 +115,54 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [healthNow, setHealthNow] = useState(() => Date.now());
+  const sourceKey = JSON.stringify(tracks.map((track) => track.sourceUrl || ''));
+  const [healthSnapshot, setHealthSnapshot] = useState<{
+    key: string;
+    values: Array<StreamTrack['health'] | null>;
+  } | null>(null);
   useEffect(() => {
     if (!drawerOpen) return;
-    setHealthNow(Date.now());
-    const timer = window.setInterval(() => setHealthNow(Date.now()), 15_000);
-    return () => window.clearInterval(timer);
-  }, [drawerOpen]);
+    let disposed = false;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sourceUrls: string[] = JSON.parse(sourceKey);
+    const refresh = async () => {
+      if (disposed) return;
+      setHealthNow(Date.now());
+      try {
+        const values: Array<StreamTrack['health'] | null> = [];
+        for (let offset = 0; offset < sourceUrls.length; offset += 64) {
+          const batch = sourceUrls.slice(offset, offset + 64);
+          const response = await fetch('/api/tdt/track-health', {
+            method: 'POST',
+            cache: 'no-store',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sourceUrls: batch }),
+            signal: controller.signal,
+          });
+          if (!response.ok) return;
+          const data = await response.json();
+          if (!data?.ok || !Array.isArray(data.health) || data.health.length !== batch.length) return;
+          values.push(...data.health);
+        }
+        if (!disposed) {
+          setHealthSnapshot({ key: sourceKey, values });
+          setHealthNow(Date.now());
+        }
+      } catch {
+        // Keep the last genuine observation; a failed refresh is not a failed signal.
+      } finally {
+        if (!disposed) timer = setTimeout(refresh, 15_000);
+      }
+    };
+    void refresh();
+    return () => {
+      disposed = true;
+      controller.abort();
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [drawerOpen, sourceKey]);
   const [langFilter, setLangFilter] = useState<string>('ALL');
   useEffect(() => { setLangFilter('ALL'); setDrawerOpen(false); }, [mediaTitle]);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -152,7 +194,8 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
 
   const enriched = useMemo(() => {
     return tracks
-      .map((tr, idx) => {
+      .map((track, idx) => {
+        const tr = mergeFeedHealth(track, healthSnapshot?.key === sourceKey ? healthSnapshot.values[idx] : null, healthNow);
         const langCode = resolveTrackLang(tr, { title: mediaTitle, subtitle: mediaSubtitle });
         const qualityScore = parseTrackQualityScore(tr.quality, tr.label);
         const resLabel = getResolutionBadge(tr);
@@ -181,8 +224,8 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         const vrDiff = visRank(b.visualEntry?.status) - visRank(a.visualEntry?.status);
         if (vrDiff !== 0) return vrDiff;
         const rank = { available: 0, degraded: 1, unchecked: 2, unavailable: 3 };
-        const aHealth = rank[getFeedHealth(a.tr)];
-        const bHealth = rank[getFeedHealth(b.tr)];
+        const aHealth = rank[getFeedHealth(a.tr, healthNow)];
+        const bHealth = rank[getFeedHealth(b.tr, healthNow)];
         if (aHealth === 3 && bHealth !== 3) return 1;
         if (bHealth === 3 && aHealth !== 3) return -1;
         const sourcePriority = (t: StreamTrack) => {
@@ -206,7 +249,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         if (b.qualityScore !== a.qualityScore) return b.qualityScore - a.qualityScore;
         return bEs - aEs || a.idx - b.idx;
       });
-  }, [tracks, activeTrackIndex, mediaTitle, mediaSubtitle, lang, visualStatusByUrl]);
+  }, [tracks, activeTrackIndex, mediaTitle, mediaSubtitle, lang, visualStatusByUrl, sourceKey, healthSnapshot, healthNow]);
 
   const availableLangs = useMemo(() => {
     const counts = new Map<string, number>();

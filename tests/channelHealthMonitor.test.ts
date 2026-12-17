@@ -237,3 +237,20 @@ it('preserves the original timestamp when reusing cached health', async () => {
   });
   expect(result.checkedAt).toBe(checkedAt);
 });
+
+// Snapshot reads must not create new probes, share source references or renew timestamps.
+it('returns only existing health measurements in requested order', () => {
+  const monitor = new ChannelHealthMonitor();
+  const a = 'https://example.com/a.m3u8';
+  const b = 'https://example.com/b.m3u8';
+  const checkedAt = Date.now() - 150_000;
+  monitor.setTrackHealth(a, { status: 'up', latencyMs: 69, checkedAt });
+  monitor.setTrackHealth(b, { status: 'down', checkedAt, failureReason: 'private upstream detail' });
+  const result = monitor.readTrackHealthSnapshot([b, 'https://example.com/missing.m3u8', a]);
+  expect(result[0]).toMatchObject({ status: 'down', checkedAt });
+  expect(result[0]).not.toHaveProperty('failureReason');
+  expect(result[1]).toBeNull();
+  expect(result[2]).toMatchObject({ status: 'up', latencyMs: 69, checkedAt });
+  expect(monitor.getTrackHealth(a)?.checkedAt).toBe(checkedAt);
+  expect(monitor.getSummary().totalTracked).toBe(2);
+});

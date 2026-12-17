@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { singleSourceRetryMs, chooseRecoveryTrack, findSmallBufferGap, getFeedHealth, summarizeFeedHealth } from '../src/components/player/playbackRecoveryPolicy';
+import { singleSourceRetryMs, chooseRecoveryTrack, findSmallBufferGap, getFeedHealth, summarizeFeedHealth, mergeFeedHealth } from '../src/components/player/playbackRecoveryPolicy';
 import type { StreamTrack } from '../src/types';
 const now=1_800_000_000_000;
 const track=(id:string, extra:Partial<StreamTrack>={}):StreamTrack=>({id,label:id,lang:'ES',sourceUrl:'https://example.com/'+id+'.m3u8',resolverType:'direct_hls',...extra});
@@ -19,6 +19,20 @@ describe('playback recovery across cinema and live TV',()=>{
     expect(summarizeFeedHealth(tracks, now)).toEqual({ available: 1, degraded: 1, unavailable: 1, unchecked: 2, checked: 3, total: 5 });
     expect(summarizeFeedHealth(tracks, now + 60_001).available).toBe(0);
     expect(summarizeFeedHealth([], now).checked).toBe(0);
+  });
+  it('updates the live drawer with exact-source observations without reassigning playback indices', () => {
+    const initial = [track('la1'), track('telecinco'), track('lasexta')];
+    const health = [{ status: 'up' as const, checkedAt: now, latencyMs: 112 },
+      { status: 'up' as const, checkedAt: now, latencyMs: 69 },
+      { status: 'degraded' as const, checkedAt: now, latencyMs: 3000 }];
+    const updated = initial.map((item, index) => mergeFeedHealth(item, health[index], now));
+    expect(updated.map(item => item.sourceUrl)).toEqual(initial.map(item => item.sourceUrl));
+    expect(summarizeFeedHealth(updated, now)).toEqual({ available: 2, degraded: 1, unavailable: 0, unchecked: 0, checked: 3, total: 3 });
+    expect(mergeFeedHealth(updated[1], { status: 'down', checkedAt: now - 1 }, now)).toBe(updated[1]);
+    expect(mergeFeedHealth(updated[1], null, now)).toBe(updated[1]);
+    expect(mergeFeedHealth(updated[1], { status: 'down', checkedAt: now + 1 }, now).health?.status).toBe('down');
+    expect(getFeedHealth(updated[1], now + 300_001)).toBe('unchecked');
+    expect(mergeFeedHealth(initial[1], { status: 'up', checkedAt: now + 60_001 }, now)).toBe(initial[1]);
   });
   it('prefers a recently healthy alternate with the original language',()=>{
     const active=track('a'),bad=track('b',{health:{status:'down',checkedAt:now}}),other=track('c',{lang:'EN',health:{status:'up',checkedAt:now}}),good=track('d',{health:{status:'up',checkedAt:now}});
