@@ -22,9 +22,7 @@ import { closeTelemetryStore } from './server/services/telemetryStore.ts';
 import { serverMetricsCollector } from './server/services/serverMetricsService.ts';
 import { registerOperationalRoutes } from './server/routes/health.ts';
 import { registerExpandedCatalogRoutes } from './server/routes/expandedCatalog.ts';
-import { registerReleaseAlertsRoutes } from './server/routes/releaseAlertsRoutes.ts';
 import { registerProxyRoutes } from './server/routes/proxies.ts';
-import { registerAiMediaRoutes } from './server/routes/aiStudio/aiMediaRoutes.ts';
 import {
   registerSportsRoutes,
   getPermanent247SportsMatches,
@@ -403,7 +401,6 @@ registerMasterCatalogPublicRoutes(app);
 registerUniversalSearchRoutes(app);
 
 registerExpandedCatalogRoutes(app);
-registerReleaseAlertsRoutes(app);
 registerProxyRoutes(app, { getPublicOrigin });
 registerSportsRoutes(app);
 registerDeepLinkRoutes(app, { getPublicOrigin });
@@ -422,7 +419,6 @@ registerAtresplayerRoutes(app);
 registerMovistarDaznRoutes(app);
 registerVpnGatewayRoutes(app);
 registerPushRoutes(app);
-registerAiMediaRoutes(app);
 
 
 let cachedTvHtmlSig = '';

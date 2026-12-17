@@ -13,9 +13,6 @@ import type { AppGlobalModalsLayerProps } from './app/appGlobalModalsTypes';
 const FriendsInviteModal = lazyWithRetry(() =>
   import('./FriendsInviteModal').then((m) => ({ default: m.FriendsInviteModal }))
 );
-const NaimcineIntro = lazyWithRetry(() =>
-  import('./NaimcineIntro').then((m) => ({ default: m.NaimcineIntro }))
-);
 const AvatarMenuSheet = lazyWithRetry(() =>
   import('./AvatarMenuSheet').then((m) => ({ default: m.AvatarMenuSheet }))
 );
@@ -296,22 +293,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
       />
       )}
 
-      {showIntro && (
-        <NaimcineIntro
-          withSound={introWithSound}
-          lang={lang}
-          subtitle={
-            roomName
-              ? `${pickLang(lang, {
-                  es: 'Entrando a',
-                  ca: 'Entrant a',
-                  en: 'Entering',
-                })} ${roomName}`
-              : undefined
-          }
-          onComplete={() => setShowIntro(false)}
-        />
-      )}
 
       {pinPromptState.open && (
         <RoomPinPromptModal
@@ -517,10 +498,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
         setShowNotificationCenter={setShowNotificationCenter}
         showCommandSearch={showCommandSearch}
         setShowCommandSearch={setShowCommandSearch}
-        showSurpriseModal={showSurpriseModal}
-        setShowSurpriseModal={setShowSurpriseModal}
-        aiSearchLaunch={aiSearchLaunch}
-        setAiSearchLaunch={setAiSearchLaunch}
         showLegalModal={showLegalModal}
         setShowLegalModal={setShowLegalModal}
         setFriendsModalOpen={setFriendsModalOpen}

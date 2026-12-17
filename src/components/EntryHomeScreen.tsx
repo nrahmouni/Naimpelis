@@ -18,11 +18,6 @@ import { PosterImage } from './ui/PosterImage';
 import { HomeHeroSpotlight } from './home/HomeHeroSpotlight';
 import { CinePosterCard } from './catalog/CinePosterCard';
 import { ChannelLogoBadge, getChannelRegionMeta } from './ui/ChannelLogoBadge';
-import { BarcaMadridDirectBanner } from './home/BarcaMadridDirectBanner';
-import {
-  getBarcaMadridHomeMatches,
-  hasPendingBarcaMadridMatchToday,
-} from './home/barcaMadridHomeHelper';
 import {
   fetchSyncedRecentChannels,
   getLocalRecentChannels,
@@ -38,7 +33,6 @@ interface EntryHomeScreenProps {
   watchHistory: WatchHistoryItem[];
   onResumeHistoryItem: (item: WatchHistoryItem) => void;
   onOpenContinueWatchingAll: () => void;
-  onOpenSurpriseMe: () => void;
   onSelectWorld: (
     world: PrimaryWorldId,
     originRect?: { left: number; top: number; width: number; height: number }
@@ -76,44 +70,6 @@ interface EntryHomeScreenProps {
   savedCount?: number;
   isAuthenticated?: boolean;
 }
-
-const BarcaMadridDirectBannerWithClock: React.FC<{
-  lang: AppLanguage;
-  liveMatches: SportsMatch[];
-  loadingItemId?: string | null;
-  onPlayMatch: (match: SportsMatch, channelIndex?: number) => void;
-}> = React.memo(({ lang, liveMatches, loadingItemId, onPlayMatch }) => {
-  const [nowMs, setNowMs] = useState(() => Date.now());
-
-  const hasPendingFeaturedMatch = useMemo(
-    () => hasPendingBarcaMadridMatchToday(liveMatches, nowMs),
-    [liveMatches, nowMs]
-  );
-
-  useEffect(() => {
-    if (!hasPendingFeaturedMatch) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 10_000);
-    return () => window.clearInterval(id);
-  }, [hasPendingFeaturedMatch]);
-
-  const directBarcaMadridMatches = useMemo(
-    () => getBarcaMadridHomeMatches(liveMatches, nowMs),
-    [liveMatches, nowMs]
-  );
-
-  return (
-    <BarcaMadridDirectBanner
-      lang={lang}
-      matches={directBarcaMadridMatches}
-      nowMs={nowMs}
-      loadingItemId={loadingItemId}
-      onPlayMatch={onPlayMatch}
-    />
-  );
-});
 
 export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   lang,
@@ -316,7 +272,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             onOpenMovieDetails={(m) => onOpenMovieDetails(m)}
             onOpenSeries={(s) => onOpenSeriesPage(s)}
             onPlayMatch={(m, idx = 0) => onPlayMatch(m, idx)}
-            onOpenSpecialMatch={() => handleWorldNavigate('especial')}
           />
         )}
 
@@ -546,12 +501,6 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           </section>
         )}
 
-        <BarcaMadridDirectBannerWithClock
-          lang={lang}
-          liveMatches={liveMatches}
-          loadingItemId={loadingItemId}
-          onPlayMatch={onPlayMatch}
-        />
 
         {/* Separate editorial shelves: avoid repeating the hero lead movie as the first poster card. */}
         {([{kind:'movies',items:movies,select:onOpenMovieDetails},{kind:'series',items:series,select:onOpenSeriesPage}] as const).map(({kind,items,select})=>items.length>0&&(

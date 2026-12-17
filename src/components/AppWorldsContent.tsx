@@ -54,11 +54,6 @@ const MasHubWorldView = lazyWithRetry(() =>
     default: m.MasHubWorldView,
   }))
 );
-const SpecialMatchRoomWorldView = lazyWithRetry(() =>
-  import('./sports/SpecialMatchRoomWorldView').then((m) => ({
-    default: m.SpecialMatchRoomWorldView,
-  }))
-);
 const MyListWorldView = lazyWithRetry(() =>
   import('./watchlist/MyListWorldView').then((m) => ({
     default: m.MyListWorldView,
@@ -101,9 +96,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     setProfileHubTab,
     setShowCommandSearch,
     showCommandSearch,
-    setShowSurpriseModal,
-    showSurpriseModal,
-    setAiSearchLaunch,
     setShowWatchlistOnly,
     showWatchlistOnly,
     roomId,
@@ -141,7 +133,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     requestedMovieModal ||
       requestedSeriesModal ||
       (isPlayerActive && !isDockedMini) ||
-      showSurpriseModal ||
       showCommandSearch ||
       profileHubOpen
   );
@@ -299,15 +290,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           onOpenContinueWatchingAll={() => {
             setProfileHubTab('history');
             setProfileHubOpen(true);
-          }}
-          onOpenSurpriseMe={() => {
-            setAiSearchLaunch((prev) => ({
-              query: '',
-              mediaType: 'all',
-              mode: 'surprise',
-              seq: (prev?.seq || 0) + 1,
-            }));
-            setShowSurpriseModal(true);
           }}
           onSelectWorld={(world, originRect) =>
             enterWorld(world, {
@@ -781,40 +763,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     );
   }
 
-  if (activeWorld === 'especial') {
-    return (
-      <WorldShell
-        world="especial"
-        title={pickLang(lang, {
-          es: 'Especial Champions League',
-          ca: 'Especial Champions League',
-          en: 'Champions League Special',
-        })}
-        lang={lang}
-        sessionMode={sessionMode}
-        onUpgradeSoloToParty={() =>
-          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-        }
-        onShareWorld={handleShareActiveWorld}
-        onBack={goBackWorld}
-        onGoHome={goHome}
-        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
-      >
-        <SpecialMatchRoomWorldView
-          lang={lang}
-          liveMatches={homeFootballMatches}
-          activeVideoRawUrl={roomState.videoState.rawSourceUrl}
-          loadingItemId={playback.loadingItemId}
-          onPlaySportsMatch={(match, idx = 0) => {
-            void playback.handlePlaySportsMatch(match, idx);
-          }}
-          onOpenChampionsHub={() => enterWorld('champions', { withPortal: true })}
-          onOpenFootballHub={() => enterWorld('futbol', { withPortal: true })}
-        />
-      </WorldShell>
-    );
-  }
-
   if (activeWorld === 'mas') {
     return (
       <WorldShell
@@ -1036,25 +984,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onWatchlistOnlyChange={setShowWatchlistOnly}
         currentUser={currentUser}
         participants={roomState.participants}
-        onSearchWithAi={(query, mediaType = 'all') => {
-          setShowCommandSearch(false);
-          setAiSearchLaunch((prev) => ({
-            query,
-            mediaType,
-            mode: 'request',
-            seq: (prev?.seq || 0) + 1,
-          }));
-          setShowSurpriseModal(true);
-        }}
-        onOpenSurpriseMe={() => {
-          setAiSearchLaunch((prev) => ({
-            query: '',
-            mediaType: 'all',
-            mode: 'surprise',
-            seq: (prev?.seq || 0) + 1,
-          }));
-          setShowSurpriseModal(true);
-        }}
       />
     </WorldShell>
   );

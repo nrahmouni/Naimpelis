@@ -29,7 +29,6 @@ import type { EffectiveViewMode } from './MobileViewportGuard';
 import { BottomSheet, SecondaryButton, StandardInput } from './ui/DesignSystem';
 import { PWAInstallOptionsSheet } from './PWAInstallPrompt';
 import { useAppStore } from '../store/useAppStore';
-import { ForceOfflineSettingsControl } from './settings/ForceOfflineSettingsControl';
 import { getNotificationPermissionState } from '../utils/webPushClient';
 import { detectPushPlatform } from '../utils/webPushHelpers';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
@@ -302,7 +301,6 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
             </button>
 
-            <ForceOfflineSettingsControl lang={lang} rowClass={rowClass} />
 
             {/* Language Selector */}
             <div className="pt-2 border-t border-white/[0.04] space-y-1.5">

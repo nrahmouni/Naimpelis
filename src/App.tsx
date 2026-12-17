@@ -36,11 +36,6 @@ const PartySidebar = lazyWithRetry(() =>
 const CookieConsentBanner = lazyWithRetry(() =>
   import('./components/ui/CookieConsentBanner').then((m) => ({ default: m.CookieConsentBanner }))
 );
-const BetaFeatureIntroModal = lazyWithRetry(() =>
-  import('./components/ui/BetaFeatureIntroModal').then((m) => ({
-    default: m.BetaFeatureIntroModal,
-  }))
-);
 
 export function App() {
   const c = useAppController();
@@ -697,7 +692,6 @@ export function App() {
           />
           <React.Suspense fallback={null}>
             {!isTvMode && !isPlayerFullscreenStage && <CookieConsentBanner lang={lang} />}
-            <BetaFeatureIntroModal lang={lang} />
           </React.Suspense>
         </div>
       </div>

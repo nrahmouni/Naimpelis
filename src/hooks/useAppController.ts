@@ -1140,8 +1140,7 @@ export function useAppController() {
     isMotionCamPage, setIsMotionCamPage, motionCamPairCode,
     setTvAuthToken, savedRooms,
     pinPromptState, tvClaimStatus, smartTvModalOpen, setSmartTvModalOpen, showIntro, setShowIntro,
-    introWithSound, setIntroWithSound, showWatchlistOnly, setShowWatchlistOnly
-
+    introWithSound, setIntroWithSound, showWatchlistOnly, setShowWatchlistOnly,
     quickPool, quickPoolLoading, nativeApkUpdate,
     setNativeApkUpdate, reducedMotion, activeWorld, lastUsedWorld, cineTab, setCineTab,
     cineCastellano, setCineCastellano, futbolTab, setFutbolTab, isFloatingRoomOpen,
