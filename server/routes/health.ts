@@ -18,7 +18,6 @@ import {
   type AppPlatformVertical,
 } from '../services/runtimeMetricsCollector.ts';
 import { getTelemetryStorageStatus, persistQoeSample } from '../services/telemetryStore.ts';
-import { getCineStudioRuntimeSummary } from '../services/cineStudioProjectService.ts';
 import { livePushHub } from '../services/livePushHub.ts';
 import { getMediaPlaneSnapshot } from '../services/mediaPlaneRouter.ts';
 import { getWorkerPlaneMode } from '../services/backgroundLoadGuard.ts';
@@ -273,7 +272,6 @@ export function registerOperationalRoutes(
     const stats = deps.getStats();
     const snap = runtimeMetrics.getSnapshot();
     const storage = getTelemetryStorageStatus();
-    const cineSummary = getCineStudioRuntimeSummary();
     const mediaPlane = getMediaPlaneSnapshot();
     const services = serviceMesh.getAllStatuses();
     const channelSummary = channelHealthMonitor.getSummary();
@@ -303,12 +301,6 @@ export function registerOperationalRoutes(
       '# HELP riffan_redis_ready Redis 8 connection readiness (1=ready, 0=memory-fallback)',
       '# TYPE riffan_redis_ready gauge',
       `riffan_redis_ready ${storage.redisReady ? 1 : 0}`,
-      '# HELP riffan_cine_render_active Active CinePro FFmpeg render jobs',
-      '# TYPE riffan_cine_render_active gauge',
-      `riffan_cine_render_active ${cineSummary.rendering}`,
-      '# HELP riffan_cine_render_queued Queued CinePro FFmpeg render jobs',
-      '# TYPE riffan_cine_render_queued gauge',
-      `riffan_cine_render_queued ${cineSummary.queued}`,
       '# HELP riffan_http_requests_total Total API HTTP requests recorded',
       '# TYPE riffan_http_requests_total counter',
       `riffan_http_requests_total ${snap.http.totalRequests}`,

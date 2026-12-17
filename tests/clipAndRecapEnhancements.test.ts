@@ -4,9 +4,8 @@ import {
   smoothSmartPanPositions,
   stripDrawtextFromArgs,
 } from '../server/services/clipFfmpegRenderer';
-import { computePartScenePlan } from '../server/services/movieRecapService';
 
-describe('Clip FFmpeg Renderer & Movie Recap Enhancements', () => {
+describe('Clip FFmpeg Renderer', () => {
   it('builds escaped drawtext filters with bundled fontfile when available', () => {
     const filter = buildDrawtextFilter({
       text: "Parte 1: Gol 'Mbappé' 100%",
@@ -64,31 +63,4 @@ describe('Clip FFmpeg Renderer & Movie Recap Enhancements', () => {
     }
   });
 
-  it('computes movie recap scene plans for 3, 5, and 10 min durations and caps spoilerFree <= 68%', () => {
-    const sourceDurationSec = 7200; // 120-minute film
-
-    for (const durMin of [3, 5, 10] as const) {
-      const plan = computePartScenePlan(sourceDurationSec, '4_parts', {
-        targetDurationMin: durMin,
-        spoilerFree: false,
-      });
-      expect(plan).toHaveLength(4);
-      const totalPlannedSec = plan.reduce(
-        (sum, part) => sum + part.scenes.reduce((s, sc) => s + sc.durationSec, 0),
-        0
-      );
-      expect(Math.abs(totalPlannedSec - durMin * 60)).toBeLessThanOrEqual(16);
-    }
-
-    const spoilerFreePlan = computePartScenePlan(sourceDurationSec, '5_parts', {
-      targetDurationMin: 10,
-      spoilerFree: true,
-    });
-    expect(spoilerFreePlan).toHaveLength(5);
-    const maxStartRatio =
-      Math.max(...spoilerFreePlan.flatMap((p) => p.scenes.map((s) => s.startSec))) /
-      sourceDurationSec;
-    expect(maxStartRatio).toBeLessThanOrEqual(0.681);
-    expect(spoilerFreePlan[4].actTitle).toContain('Sin Spoilers');
-  });
 });

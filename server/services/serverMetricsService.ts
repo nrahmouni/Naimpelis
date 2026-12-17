@@ -11,7 +11,6 @@ import {
   type PersistedServerMetricsPoint,
 } from '../db/repositories.ts';
 import { channelHealthMonitor } from './channelHealthMonitor.ts';
-import { getCineStudioRuntimeSummary } from './cineStudioProjectService.ts';
 import { getClipRenderQueueStats } from './clipFfmpegRenderer.ts';
 import { getMediaPlaneSnapshot } from './mediaPlaneRouter.ts';
 import { runtimeMetrics } from './runtimeMetricsCollector.ts';
@@ -154,7 +153,7 @@ class ServerMetricsCollector {
     const runtime = runtimeMetrics.getSnapshot();
     const pg = getPostgresHealthSnapshot();
     const redis = getRedisHealthSnapshot();
-    const cine = getCineStudioRuntimeSummary();
+    const cine = { totalProjects: 0, rendering: 0, analyzing: 0, queued: 0, completed: 0, failed: 0, maxConcurrentRenders: 0, lockBackend: 'memory' as const };
     const clips = getClipRenderQueueStats();
     const media = getMediaPlaneSnapshot();
     const channels = channelHealthMonitor.getSummary();
@@ -257,7 +256,7 @@ class ServerMetricsCollector {
     const runtime = runtimeMetrics.getSnapshot();
     const pg = getPostgresHealthSnapshot();
     const redis = getRedisHealthSnapshot();
-    const cine = getCineStudioRuntimeSummary();
+    const cine = { totalProjects: 0, rendering: 0, analyzing: 0, queued: 0, completed: 0, failed: 0, maxConcurrentRenders: 0, lockBackend: 'memory' as const };
     const clips = getClipRenderQueueStats();
     const media = getMediaPlaneSnapshot();
     const channels = channelHealthMonitor.getSummary();

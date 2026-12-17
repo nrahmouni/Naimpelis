@@ -86,14 +86,3 @@ test('Smart TV verifies 6+ servers before opening Antena 3/laSexta, preserves pa
   assert.ok(preplaySrc.includes('probeVisualStreamHealth'));
 });
 
-test('Movie Recap turbo 16:9 passes fastCopy to avoid slow xfade/loudnorm re-encode during 92% stitching', () => {
-  const recapSrc = fs.readFileSync(
-    path.join(process.cwd(), 'server/services/movieRecapService.ts'),
-    'utf8'
-  );
-  assert.ok(recapSrc.includes('const fastCopy = Boolean(opts?.fastCopy)'));
-  assert.ok(recapSrc.includes('loudnorm: !fastCopy'));
-  assert.ok(recapSrc.includes('transitionSec: fastCopy ? 0 : 0.35'));
-  assert.ok(recapSrc.includes('fastCopy: useFastMasterCopy'));
-});
-
