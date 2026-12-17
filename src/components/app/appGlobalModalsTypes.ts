@@ -27,7 +27,6 @@ import type {
   VideoState,
   WatchHistoryItem,
 } from '../../types';
-import type { RoomGameInvite } from '../../shared/protocol';
 
 export interface AppGlobalModalsLayerProps {
   lang: AppLanguage;
@@ -120,9 +119,6 @@ export interface AppGlobalModalsLayerProps {
   setNativeApkUpdate: (u: NativeApkUpdateAvailable | null) => void;
   activePortalTransition: WorldPortalKind | null;
   portalOriginRect: PortalOriginRect | null;
-  incomingGameInvite: RoomGameInvite | null;
-  onAcceptGameInvite: (invite: RoomGameInvite) => void;
-  onDismissGameInvite: () => void;
   onAcceptIncomingInvite: (invite: IncomingRoomInvite) => void;
   onDismissIncomingInvite: () => void;
   onAddFriend: (

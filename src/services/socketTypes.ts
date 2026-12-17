@@ -1,23 +1,9 @@
 import {
-  BlackjackGameState,
-  BoardGameState,
   CatalogMovie,
-  ChapasShotInput,
   ChatMessage,
-  FutbolChapasState,
-  HeadSoccerInput,
-  HeadSoccerOnlineState,
-  HeadSoccerSimulation,
   OnlineAppUser,
   Participant,
-  PartyGameState,
-  PinturilloGameState,
-  PinturilloStroke,
-  PokerGameState,
   PollProposalItem,
-  Pool8BallState,
-  PoolBallState,
-  PoolShotInput,
   RestoredRoomBlueprint,
   RoomPollState,
   RoomQueueItem,
@@ -25,8 +11,6 @@ import {
   VideoState,
 } from '../types';
 import type {
-  RoomGameInviteType,
-  RoomMatchResponsesState,
   VoicePeerState,
 } from '../shared/protocol';
 
@@ -49,30 +33,7 @@ export interface SocketPayload {
   hasPin?: boolean;
   activePoll?: RoomPollState | null;
   poll?: RoomPollState | null;
-  gameState?: BoardGameState | null;
-  partyGameState?: PartyGameState | null;
-  pinturilloState?: PinturilloGameState | null;
-  stroke?: PinturilloStroke;
-  poolGameState?: Pool8BallState | null;
-  chapasState?: FutbolChapasState | null;
-  headSoccerState?: HeadSoccerOnlineState | null;
-  pokerGameState?: PokerGameState | null;
-  blackjackState?: BlackjackGameState | null;
-  side?: 0 | 1;
-  input?: HeadSoccerInput;
-  sim?: HeadSoccerSimulation;
   seq?: number;
-  preShotState?: FutbolChapasState | null;
-  matchResponses?: RoomMatchResponsesState | null;
-  authoritativeState?: Pool8BallState | FutbolChapasState | null;
-  shot?: (PoolShotInput | ChapasShotInput) & {
-    shooterUserId: string;
-    turnNumber: number;
-    cueStartX?: number;
-    cueStartY?: number;
-  };
-  preShotBalls?: PoolBallState[];
-  checksum?: number;
   pinnedMessage?: ChatMessage | null;
   participants?: Participant[];
   messages?: ChatMessage[];
@@ -117,21 +78,6 @@ export interface SocketPayload {
     sdpMid?: string | null;
     sdpMLineIndex?: number | null;
     usernameFragment?: string | null;
-  };
-  targetGame?: RoomGameInviteType;
-  switchedByUserId?: string;
-  switchedByName?: string;
-  seatedUserIds?: string[];
-  roomState?: {
-    gameState?: BoardGameState | null;
-    partyGameState?: PartyGameState | null;
-    pinturilloState?: PinturilloGameState | null;
-    poolGameState?: Pool8BallState | null;
-    chapasState?: FutbolChapasState | null;
-    headSoccerState?: HeadSoccerOnlineState | null;
-    pokerGameState?: PokerGameState | null;
-    blackjackState?: BlackjackGameState | null;
-    matchResponses?: RoomMatchResponsesState | null;
   };
   controllers?: Array<{ userId: string; deviceName: string; slot?: 1 | 2 }>;
   displays?: number;

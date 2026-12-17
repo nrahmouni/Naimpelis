@@ -207,36 +207,7 @@ export function App() {
     playback.setExtractionError(null);
   }, [playback.setExtractionError]);
 
-  const handleAcceptGameInvite = useCallback(
-    (invite: NonNullable<typeof roomState.incomingGameInvite>) => {
-      socketService.respondToGameInvite(invite.gameType, 'accepted', invite.id);
-      roomState.setIncomingGameInvite(null);
-      setCinemaModePersist(false);
-      roomState.setFloatingChatOpen(false);
-      if (roomState.videoStateRef.current.mode !== 'idle') setIsPlayerMinimized(true);
-      enterWorld('juegos');
-      roomState.setForcedOpenGame({ gameType: invite.gameType, seq: Date.now() });
-      roomState.setIsInActiveGame(true);
-    },
-    [
-      roomState.setIncomingGameInvite,
-      setCinemaModePersist,
-      roomState.setFloatingChatOpen,
-      roomState.videoStateRef,
-      setIsPlayerMinimized,
-      enterWorld,
-      roomState.setForcedOpenGame,
-      roomState.setIsInActiveGame,
-    ]
-  );
 
-  const handleDismissGameInvite = useCallback(() => {
-    const current = roomState.incomingGameInvite;
-    if (current) {
-      socketService.respondToGameInvite(current.gameType, 'declined', current.id);
-    }
-    roomState.setIncomingGameInvite(null);
-  }, [roomState.incomingGameInvite, roomState.setIncomingGameInvite]);
 
   const handleDismissIncomingInvite = useCallback(() => {
     setIncomingInvite(null);
@@ -686,8 +657,6 @@ export function App() {
           <AppWorkspaceModalsBridge
             controller={c}
             renderPartySidebar={renderPartySidebar}
-            onAcceptGameInvite={handleAcceptGameInvite}
-            onDismissGameInvite={handleDismissGameInvite}
             onDismissIncomingInvite={handleDismissIncomingInvite}
             onDismissFriendNotice={handleDismissFriendNotice}
           />

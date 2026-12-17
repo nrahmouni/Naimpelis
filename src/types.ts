@@ -1,77 +1,4 @@
 import type {
-  BoardClockMinutes,
-  BoardCoord,
-  BoardGameState,
-  BoardGameType,
-  BoardSide,
-  ChessPromotionPiece,
-} from './shared/boardGames';
-import type { BlackjackGameState } from './shared/blackjack';
-import type {
-  ChapasBall,
-  ChapasCap,
-  ChapasFlagId,
-  ChapasPlayerSeat,
-  ChapasShotInput,
-  ChapasTeamId,
-  FutbolChapasState,
-} from './shared/futbolChapas';
-import type {
-  HeadSoccerInput,
-  HeadSoccerOnlineState,
-  HeadSoccerSimulation,
-  HeadSoccerSkinId,
-} from './shared/headSoccer';
-import type { PartyColor, PartyGameState, PartyGameType } from './shared/partyGames';
-import type { PinturilloGameState, PinturilloStroke } from './shared/pinturillo';
-import type { PokerActionKind, PokerGameState } from './shared/texasHoldem';
-import type {
-  Pool8BallState,
-  PoolBallGroup,
-  PoolBallState,
-  PoolDifficulty,
-  PoolPocketId,
-  PoolShotInput,
-  PoolSimRuntime,
-} from './shared/pool8Ball';
-
-export type {
-  BlackjackGameState,
-  BoardClockMinutes,
-  BoardCoord,
-  BoardGameState,
-  BoardGameType,
-  BoardSide,
-  ChapasBall,
-  ChapasCap,
-  ChapasFlagId,
-  ChapasPlayerSeat,
-  ChapasShotInput,
-  ChapasTeamId,
-  ChessPromotionPiece,
-  FutbolChapasState,
-  HeadSoccerInput,
-  HeadSoccerOnlineState,
-  HeadSoccerSimulation,
-  HeadSoccerSkinId,
-  PartyColor,
-  PartyGameState,
-  PartyGameType,
-  PinturilloGameState,
-  PinturilloStroke,
-  PokerGameState,
-  Pool8BallState,
-  PoolBallGroup,
-  PoolBallState,
-  PoolDifficulty,
-  PoolPocketId,
-  PoolShotInput,
-  PoolSimRuntime,
-};
-
-export type PokerActionType = PokerActionKind;
-
-import type {
   RoomPollState,
   RoomQueueItem,
   StreamTrack,
@@ -361,15 +288,6 @@ export interface RoomData {
   hasPin?: boolean;
   hostOnlyControl?: boolean;
   activePoll?: RoomPollState | null;
-  gameState?: BoardGameState | null;
-  partyGameState?: PartyGameState | null;
-  pinturilloState?: PinturilloGameState | null;
-  poolGameState?: Pool8BallState | null;
-  chapasState?: FutbolChapasState | null;
-  headSoccerState?: HeadSoccerOnlineState | null;
-  pokerGameState?: PokerGameState | null;
-  blackjackState?: BlackjackGameState | null;
-  matchResponses?: import('./shared/protocol').RoomMatchResponsesState | null;
   videoState: VideoState;
   queue?: RoomQueueItem[];
   cloudState?: CloudBrowserState;
