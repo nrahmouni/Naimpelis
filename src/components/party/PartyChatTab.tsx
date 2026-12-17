@@ -12,13 +12,13 @@ import {
   X,
 } from 'lucide-react';
 import type { AppLanguage, ChatMessage, Participant, RoomPollState } from '../../types';
-import type { GameVoiceChatState } from '../../hooks/useGameVoiceChat';
+import type { RoomVoiceChatState } from '../../hooks/useRoomVoiceChat';
 import type { TypingUserPayload } from '../../shared/protocol';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { EmptyStateCard, IconButton, StandardInput } from '../ui/DesignSystem';
 import { PartyPollCard } from './PartyPollCard';
-import { GameVoiceBar } from '../games/GameVoiceBar';
+import { RoomVoiceBar } from './RoomVoiceBar';
 import { PartyChatVoiceStrip, getParticipantInitials } from './PartyChatVoiceStrip';
 
 import { countNewChatMessages, isNearChatEnd } from './chatScrollPolicy';
@@ -55,7 +55,7 @@ interface PartyChatTabProps {
   typingUsers: TypingUserPayload[];
   currentVideoTimeSec: number;
   worldSalaMode: boolean;
-  voiceChat?: GameVoiceChatState;
+  voiceChat?: RoomVoiceChatState;
   onOpenInviteAction: () => void;
   onVotePoll: (pollId: string, optionId: string) => void;
   onClosePoll: (pollId: string) => void;
@@ -166,7 +166,7 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
           Boolean(voiceChat.errorMessage) ||
           voiceChat.audioPlaybackBlocked) && (
           <div className="px-3 pt-2 shrink-0">
-            <GameVoiceBar lang={lang} voice={voiceChat} compact />
+            <RoomVoiceBar lang={lang} voice={voiceChat} compact />
           </div>
         )}
 

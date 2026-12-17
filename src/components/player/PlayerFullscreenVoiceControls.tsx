@@ -4,7 +4,7 @@ import type { AppLanguage } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { RiffanVoiceCallIcon } from '../ui/RiffanIcons';
-import { VoiceWaveBars } from '../games/GameVoiceBar';
+import { VoiceWaveBars } from '../party/RoomVoiceBar';
 import type { NativeCinemaPlayerProps } from './playerTypes';
 
 interface PlayerFullscreenVoiceControlsProps {

@@ -19,7 +19,7 @@ import type {
   RoomQueueItem,
   SavedFriend,
 } from '../../types';
-import type { GameVoiceChatState } from '../../hooks/useGameVoiceChat';
+import type { RoomVoiceChatState } from '../../hooks/useRoomVoiceChat';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { deriveFriendCode } from '../../utils/storage';
 import {
@@ -29,7 +29,7 @@ import {
   SecondaryButton,
   StandardInput,
 } from '../ui/DesignSystem';
-import { GameVoiceBar } from '../games/GameVoiceBar';
+import { RoomVoiceBar } from './RoomVoiceBar';
 import { PartyQueuePanel } from './PartyQueuePanel';
 import { getParticipantInitials } from './PartyChatTab';
 
@@ -53,7 +53,7 @@ interface PartySalaOptionsSheetProps {
   joinRoomCodeDraft: string;
   showSalaOptionsSheet: boolean;
   showQuickInviteSheet: boolean;
-  voiceChat?: GameVoiceChatState;
+  voiceChat?: RoomVoiceChatState;
   setShowSalaOptionsSheet: (open: boolean) => void;
   setShowQuickInviteSheet: (open: boolean) => void;
   setShowQrInviteSheet: (open: boolean) => void;
@@ -192,7 +192,7 @@ export const PartySalaOptionsSheet: React.FC<PartySalaOptionsSheetProps> = ({
             </a>
           </div>
 
-          {voiceChat && <GameVoiceBar lang={lang} voice={voiceChat} />}
+          {voiceChat && <RoomVoiceBar lang={lang} voice={voiceChat} />}
 
           {/* Queue */}
           <div className="space-y-2">

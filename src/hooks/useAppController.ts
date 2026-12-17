@@ -45,7 +45,7 @@ import {
 } from '../shared/dedicatedRoutes';
 import { useCloudSyncSubscriptions } from './useCloudSyncSubscriptions';
 import { useTvRemoteBridge } from './useTvRemoteBridge';
-import { useGameVoiceChat } from './useGameVoiceChat';
+import { useRoomVoiceChat } from './useRoomVoiceChat';
 import { useLiveScoresQuery, useFootballBoardQuery } from './useCatalogQueries';
 import { useMiniPlayerDrag } from './useMiniPlayerDrag';
 import { useTvRoomPolling } from './useTvRoomPolling';
@@ -57,7 +57,6 @@ import { useWorldNavigation } from './useWorldNavigation';
 import { useViewportAndShortcuts } from './useViewportAndShortcuts';
 import { useRoomAuthoritativeState } from './useRoomAuthoritativeState';
 import { useRoomLifecycleActions } from './useRoomLifecycleActions';
-import { useRoomGameActions } from './useRoomGameActions';
 import { useDeepLinkRouter } from './useDeepLinkRouter';
 import { useAppNavigationHistory } from './useAppNavigationHistory';
 import { useBackInterceptor } from '../lib/backInterceptor';
@@ -459,7 +458,7 @@ export function useAppController() {
 
   const canChangeMedia = sessionMode === 'solo' || true;
   const canControlRoom = true;
-  const voiceChat = useGameVoiceChat({
+  const voiceChat = useRoomVoiceChat({
     roomId,
     currentUserId: currentUser.id,
     lang,
@@ -599,7 +598,6 @@ export function useAppController() {
   });
   const setIsAutoMiniByScroll = miniDrag.setIsAutoMiniByScroll;
 
-  const roomGameActions = useRoomGameActions();
 
   const scrollDesktopToPlayer = useCallback(() => {
     const scrollTopMain = mainScrollRef.current?.scrollTop ?? 0;
@@ -1176,7 +1174,7 @@ export function useAppController() {
     homeFootballMatches, activePortalTransition, portalOriginRect, portalLandingActive, preloadWorld,
     enterWorld, goBackWorld, goHome, showHostLockNotice, isCurrentRoomPermanent, currentHostPin, roomHasPin,
     socialActions, isOnMobileSocialTab, effectiveVideoState, isPlayerActive, isDockedMini, miniDrag,
-    roomGameActions, handleToggleCinemaMode, playback, handleClaimTvCode,
+    handleToggleCinemaMode, playback, handleClaimTvCode,
     handleSendTvRemoteCommand, lifecycle, isScrollCompressed, showCinemaOverlay,
     hasConnectedSmartTv, isMobileChatWithKeyboard, isAutoImmersiveLandscape, hideBrowseBelowPlayer,
     isMoviePlaybackDockVisible, isChannelGuideDockVisible, lockMainWorkspaceScroll,

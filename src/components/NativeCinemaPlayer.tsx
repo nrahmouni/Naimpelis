@@ -6,7 +6,7 @@ import { useBackInterceptor } from '../lib/backInterceptor';
 import { type NativeCinemaPlayerProps, type StreamRefreshPhase } from './player/playerTypes';
 import { useDirectCast } from './player/useDirectCast';
 import { PlayerProSettingsModal } from './player/PlayerProSettingsModal';
-import { VoiceWaveBars } from './games/GameVoiceBar';
+import { VoiceWaveBars } from './party/RoomVoiceBar';
 import { resolveTrackLang } from './player/trackLabelUtils';
 import { useEmbedExternalWindow } from './player/useEmbedExternalWindow';
 import { usePlayerSubtitles } from './player/usePlayerSubtitles';

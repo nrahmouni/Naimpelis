@@ -1,10 +1,10 @@
 import React from 'react';
 import { Loader2, Mic, MicOff, PhoneCall, PhoneOff, UserPlus } from 'lucide-react';
 import type { AppLanguage, Participant } from '../../types';
-import type { GameVoiceChatState } from '../../hooks/useGameVoiceChat';
+import type { RoomVoiceChatState } from '../../hooks/useRoomVoiceChat';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
-import { VoiceWaveBars } from '../games/GameVoiceBar';
+import { VoiceWaveBars } from './RoomVoiceBar';
 
 export function getParticipantInitials(name: string): string {
   const clean = (name || 'U').trim();
@@ -19,7 +19,7 @@ interface PartyChatVoiceStripProps {
   lang: AppLanguage;
   currentUser: Participant;
   participants: Participant[];
-  voiceChat?: GameVoiceChatState;
+  voiceChat?: RoomVoiceChatState;
   onOpenInviteAction: () => void;
 }
 

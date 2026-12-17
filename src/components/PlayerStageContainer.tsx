@@ -19,7 +19,7 @@ import type {
   VideoState,
 } from '../types';
 import type { ActiveSportsMatchMeta } from '../hooks/useLiveSportsMatchDetails';
-import type { GameVoiceChatState } from '../hooks/useGameVoiceChat';
+import type { RoomVoiceChatState } from '../hooks/useRoomVoiceChat';
 import type { ActiveMovieContext } from './MoviePlaybackDock';
 import type { CatalogSection } from './MediaCatalogHub';
 import type { WorldId } from '../store/useAppStore';
@@ -88,7 +88,7 @@ interface PlayerStageContainerProps {
   messages: ChatMessage[];
   floatingChatOpen: boolean;
   unreadChatCount: number;
-  voiceChat: GameVoiceChatState;
+  voiceChat: RoomVoiceChatState;
   lockNoticeToast: string | null;
   queueAddedNotice: string | null;
   roomQueueLength: number;

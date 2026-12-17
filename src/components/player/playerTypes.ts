@@ -13,7 +13,7 @@ import type {
   TvRemoteCommandType,
   VideoState,
 } from '../../types';
-import type { GameVoiceChatState } from '../../hooks/useGameVoiceChat';
+import type { RoomVoiceChatState } from '../../hooks/useRoomVoiceChat';
 import type { HalftimeChiringuitoState } from '../../hooks/useHalftimeChiringuitoBreak';
 
 export interface PlayerMatchContext {
@@ -235,7 +235,7 @@ export interface NativeCinemaPlayerProps {
   unreadChatCount?: number;
   compactVideoForMobileKeyboard?: boolean;
   onOpenInCloudBrowser?: (url: string) => void;
-  voiceChat?: GameVoiceChatState;
+  voiceChat?: RoomVoiceChatState;
   savedFriends?: SavedFriend[];
   onlineUsers?: OnlineAppUser[];
   onOpenFriendsModal?: () => void;
