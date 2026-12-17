@@ -556,7 +556,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
           tracks?: StreamTrack[];
           subtitles?: VideoState['subtitles'];
         }>(`/api/extract/stream?${params.toString()}`, signal, () => {
-          if (reqSeq === extractionReqSeqRef.current) setExtractionLabel('Comprobando disponibilidad del episodio…');
+          if (reqSeq === extractionReqSeqRef.current) setExtractionLabel(`${item.title} · Preparando reproducción...`);
         });
         if (reqSeq !== extractionReqSeqRef.current) return;
         if (!resOk || !data?.success || !data?.streamUrl) {

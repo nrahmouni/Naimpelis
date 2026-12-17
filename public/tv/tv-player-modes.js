@@ -613,6 +613,7 @@ function pollRoomStateHttp() {
 }
 
 function exitPlayerToHubOrPairing() {
+  stopTvConnectionProgress();
   if (typeof tvFinishHistory === 'function') tvFinishHistory();
   tvLastVodRequest = null;
   var wasPaired = isPaired;
@@ -755,6 +756,7 @@ function retryTvVodRequest() {
 }
 
 function playLocalStream(itemTitle, itemSub, extractQueryUrl, historyItem, resumeSec) {
+  stopTvConnectionProgress();
   if (typeof tvFinishHistory === 'function') tvFinishHistory();
   tvLastVodRequest = {title:itemTitle, subtitle:itemSub, query:extractQueryUrl, history:historyItem, resume:Math.max(0,Number(resumeSec)||0)};
   localTracks = [];
@@ -924,7 +926,7 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   if (standbySpinner) standbySpinner.style.display = 'block';
   if (btnStandbyRetry) btnStandbyRetry.style.display = 'none';
   standbyOverlay.style.display = 'flex';
-  setTvConnectionPhase('connecting');
+  setTvConnectionPhase(isFailoverAttempt ? 'switching' : 'connecting');
   standbyTitleText.textContent = ch.name;
   standbySubText.textContent = epgLabel;
   syncPlayerDockMode(true);

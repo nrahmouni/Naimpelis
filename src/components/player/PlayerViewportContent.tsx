@@ -211,6 +211,10 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
   const liveConnecting = !p.streamError && (p.isExtracting || (checkLivePicture &&
     (p.isBuffering || (p.videoState.isPlaying && livePicture !== 'ready' && livePicture !== 'uninspectable'))));
   const liveTitle = p.isExtracting ? (p.extractionLabel || '').split(' · ')[0] || p.videoState.title : p.videoState.title;
+  const connectionTitleRef = useRef(liveTitle);
+  const connectionActiveRef = useRef(false);
+  if (liveConnecting && !connectionActiveRef.current) connectionTitleRef.current = liveTitle;
+  connectionActiveRef.current = liveConnecting;
   const hasSecondary = !p.isMinimized && isNativePlayable && activeSecondaryStreams.length > 0;
   const isMultiGrid =
     hasSecondary &&
@@ -651,8 +655,8 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         isExtracting={p.isExtracting}
         isBuffering={p.isBuffering}
         liveConnecting={liveConnecting}
-        liveConnectionTitle={liveTitle}
-        livePictureReady={!p.isExtracting && (livePicture === 'ready' || livePicture === 'uninspectable')}
+        liveConnectionTitle={connectionTitleRef.current || liveTitle}
+        livePictureReady={!p.isExtracting && !p.extractionError && (livePicture === 'ready' || livePicture === 'uninspectable')}
         onLiveConnectionTimeout={p.onLiveConnectionTimeout}
         streamRefreshPhase={p.streamRefreshPhase}
         streamError={p.streamError}

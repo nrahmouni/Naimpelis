@@ -227,9 +227,7 @@ export function createTrackAndQueuePlaybackHandlers(
     isExtractingRef.current = true;
     setExtractionError(null);
     setExtractionLabel(
-      videoState.isLive
-        ? `Conectando señal: ${targetTrack.label}...`
-        : `Cambiando idioma a ${targetTrack.label}...`
+      `${videoState.title} · Preparando reproducción...`
     );
 
     try {

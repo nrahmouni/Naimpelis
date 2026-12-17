@@ -362,7 +362,7 @@ function tryTvAutoResync() {
   if(ch.id&&typeof clearTvChannelBadTracks==='function')clearTvChannelBadTracks(ch.id);
   if(ch.id&&typeof clearCachedTvPreplay==='function')clearCachedTvPreplay(ch.id);
   // Refresh the actual source, not a potentially expired HLS manifest.
-  playTdtChannelOnTv(ch,activeLiveTrackIdx);
+  playTdtChannelOnTv(ch,activeLiveTrackIdx,true);
   return true;
 }
 // Older Tizen engines may expose only webkitDecodedFrameCount. A zero or
@@ -767,8 +767,10 @@ function showTvPlaybackHealth() {
   if(health.lastError)info+=' · '+health.lastError;
   showToast(info);
 }
+var tvPresentationClock = null;
+var tvPresentationAdvanced = false;
 function markVideoFrameActive() {
-  if (!videoEl || !videoEl.videoWidth || videoEl.videoWidth === 0 || (currentIsLive && (videoEl.paused || videoEl.readyState < 2))) {
+  if (!videoEl || !videoEl.videoWidth || videoEl.paused || videoEl.seeking || videoEl.readyState < 2 || !tvPresentationAdvanced || activeTuneXhr) {
     return;
   }
   if (tvPlaybackHealth.firstFrameMs === null && tvPlaybackHealth.startedAtMs > 0) {
@@ -789,7 +791,7 @@ function markVideoFrameActive() {
   // the stall monitor can reset the timer on real media clock progress.
   if (videoLastProgressTime < 0) videoLastProgressTime = Number(videoEl.currentTime || 0);
   if (standbyOverlay && standbyOverlay.style.display !== 'none') {
-    if (!currentIsLive || !finishTvConnectionProgress()) standbyOverlay.style.display = 'none';
+    if (!finishTvConnectionProgress()) standbyOverlay.style.display = 'none';
   }
   syncPlayPauseButton();
 }
@@ -813,7 +815,19 @@ if (videoEl) {
   videoEl.addEventListener('loadeddata', function () {
     if (videoEl.videoWidth > 0) markVideoFrameActive();
   });
+  videoEl.addEventListener('seeking', function () { tvPresentationClock = null; });
+  videoEl.addEventListener('loadstart', function () { tvPresentationClock = null; tvPresentationAdvanced = false; });
   videoEl.addEventListener('timeupdate', function () {
+    if (!videoEl.paused && !videoEl.seeking && videoEl.readyState >= 2 && videoEl.videoWidth > 0) {
+      var time = Number(videoEl.currentTime);
+      if (tvPresentationClock === null || time < tvPresentationClock) tvPresentationClock = time;
+      else if (time - tvPresentationClock >= 0.12) {
+        var firstAdvance = !tvPresentationAdvanced;
+        tvPresentationAdvanced = true;
+        tvPresentationClock = time;
+        if (firstAdvance || (standbyOverlay && standbyOverlay.style.display !== 'none')) markVideoFrameActive();
+      }
+    }
     if (!currentIsLive && videoEl.duration && !isNaN(videoEl.duration) && videoEl.duration > 0) {
       if (dockTimeCur) dockTimeCur.textContent = formatSecClock(videoEl.currentTime || 0);
       if (dockTimeDur) dockTimeDur.textContent = formatSecClock(videoEl.duration);
@@ -1138,7 +1152,7 @@ function triggerPlaybackFailover(reasonText) {
         var queuedUrl = ch._healthyBackupQueue.shift();
         var qHost = extractTvTrackHostKey(queuedUrl);
         if (queuedUrl && queuedUrl !== currentUrl && (!qHost || !activeLiveFailedHostKeys[qHost])) {
-          showToast(tvT('switchingBackup'));
+          if (!standbyOverlay.hasAttribute('data-connection-active')) showToast(tvT('switchingBackup'));
           clearTvFailoverTimer();
           tvFailoverTimer = setTimeout(function () {
             tvFailoverTimer = null;
@@ -1170,7 +1184,7 @@ function triggerPlaybackFailover(reasonText) {
     ) {
       var backupUrl = ch._activeBackupUrl;
       ch._activeBackupUrl = '';
-      showToast(tvT('switchingBackup'));
+      if (!standbyOverlay.hasAttribute('data-connection-active')) showToast(tvT('switchingBackup'));
       clearTvFailoverTimer();
       tvFailoverTimer = setTimeout(function () {
         tvFailoverTimer = null;
@@ -1282,6 +1296,7 @@ function triggerPlaybackFailover(reasonText) {
 var tvConnectionInterval = null;
 var tvConnectionFinishTimer = null;
 var tvConnectionStartedAt = 0;
+var tvConnectionLastTickAt = 0;
 var tvConnectionValue = 8;
 var tvConnectionPhase = 'connecting';
 var tvConnectionGeneration = 0;
@@ -1298,8 +1313,8 @@ function paintTvConnectionProgress(value) {
   var fill = document.getElementById('standby-connection-fill');
   var pct = document.getElementById('standby-connection-percent');
   if (fill) fill.style.width = value + '%';
-  if (pct) pct.textContent = value + '%';
-  if (standbySpinner) standbySpinner.setAttribute('aria-valuetext', tvT(value === 100 ? 'connectionReady' : 'connectionEstimate') + ' ' + value + '%');
+  if (pct) pct.textContent = Math.round(value) + '%';
+  if (standbySpinner) standbySpinner.setAttribute('aria-valuetext', tvT(value === 100 ? 'connectionReady' : 'connectionEstimate') + ' ' + Math.round(value) + '%');
 }
 function setTvConnectionPhase(phase) {
   if (!standbySpinner || !standbyRoomPill || !standbyOverlay) return;
@@ -1307,24 +1322,28 @@ function setTvConnectionPhase(phase) {
   if (restart) {
     stopTvConnectionProgress();
     tvConnectionStartedAt = Date.now();
-    paintTvConnectionProgress(phase === 'buffering' ? 62 : phase === 'switching' ? 24 : 8);
+    tvConnectionLastTickAt = tvConnectionStartedAt;
+    paintTvConnectionProgress(8);
   }
   tvConnectionPhase = phase;
   standbyOverlay.setAttribute('data-connection-active','true');
   standbySpinner.setAttribute('data-phase', phase);
   standbyRoomPill.textContent = tvT(phase === 'switching' || phase === 'buffering' ? 'connectionBuffering' : 'connectionConnecting');
-  if (phase === 'buffering') paintTvConnectionProgress(Math.max(tvConnectionValue,62));
+
   if (!tvConnectionInterval) tvConnectionInterval = setInterval(function () {
     if (activeScreen !== 'player' || standbyOverlay.style.display === 'none' || standbySpinner.style.display === 'none') { stopTvConnectionProgress(); return; }
-    if (Date.now() - tvConnectionStartedAt >= 20000 && activeLiveChannel) {
+    var budget = activeLiveChannel ? 20000 : tvLastVodRequest ? 35000 : currentIsLive ? 20000 : 35000;
+    if (Date.now() - tvConnectionStartedAt >= budget && (activeLiveChannel || tvLastVodRequest)) {
       activeTvTuneSeq += 1;
       cancelPendingTuneRequests();
-      showStandbyError(activeLiveChannel.name, tvT('noBroadcast'));
+      showStandbyError(activeLiveChannel ? activeLiveChannel.name : (tvLastVodRequest && tvLastVodRequest.title), tvT('pickAnotherSource'));
       return;
     }
-    var floor = tvConnectionPhase === 'buffering' ? 62 : tvConnectionPhase === 'switching' ? 24 : 8;
-    var estimate = Math.min(94,Math.max(floor,Math.round(8+87*(1-Math.exp(-Math.max(0,Date.now()-tvConnectionStartedAt)/2600)))));
-    paintTvConnectionProgress(Math.max(tvConnectionValue,estimate));
+    var now = Date.now();
+    var delta = Math.min(1000,Math.max(0,now-tvConnectionLastTickAt));
+    tvConnectionLastTickAt = now;
+    var slow = tvConnectionPhase === 'switching';
+    paintTvConnectionProgress(Math.min(94,tvConnectionValue+(95-tvConnectionValue)*(1-Math.exp(-delta/(slow?6500:2600)))));
   },100);
 }
 function finishTvConnectionProgress() {
@@ -1497,6 +1516,8 @@ function applyVideoState(vs, forceReload) {
   }
 
   if (nextMode !== 'youtube') ytLoadGeneration++;
+  tvPresentationClock = null;
+  tvPresentationAdvanced = false;
   currentMode = nextMode;
   currentUrl = nextUrl;
   currentIsLive = isLive;

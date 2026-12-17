@@ -229,7 +229,7 @@ describe('bounded TV live resynchronisation', () => {
     const ch={id:'boing',name:'Boing'};
     const ctx={activeScreen:'player',currentIsLive:true,isLocalPlayback:true,isPaired:false,activeLiveChannel:ch,autoFailoverLock:false,activeLiveTrackIdx:2,currentUrl:'/live',tvAutoResyncState:{key:'',attempts:[],last:0},clearTvChannelBadTracks:()=>{},playTdtChannelOnTv:(...args:unknown[])=>calls.push(args)};
     expect(runInNewContext(helper+'\ntryTvAutoResync();',ctx)).toBe(true);
-    expect(calls[0]).toEqual([ch,2]);
+    expect(calls[0]).toEqual([ch,2,true]);
     expect(runInNewContext(helper+'\ntryTvAutoResync();',{...ctx,isPaired:true})).toBe(false);
   });
 });

@@ -105,7 +105,7 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
     const dur = e.currentTarget.duration || 0;
     const advanced = Math.abs(ct - p.latestCurrentTimeRef.current) >= 0.03;
     p.latestCurrentTimeRef.current = ct;
-    if (!e.currentTarget.paused && !e.currentTarget.seeking && advanced && e.currentTarget.videoWidth > 0) {
+    if (!p.isExtracting && !e.currentTarget.paused && !e.currentTarget.seeking && advanced && e.currentTarget.videoWidth > 0) {
       p.clearBufferingIndicator();
     }
     const liveDvrActive = Boolean(p.videoState.isLive && useAppStore.getState().liveDvrEnabled);

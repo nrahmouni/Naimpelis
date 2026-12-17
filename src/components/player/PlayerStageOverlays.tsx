@@ -535,7 +535,6 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
 
       {(videoState.isLive || videoState.mode === 'hls' || videoState.mode === 'direct' || liveConnecting) && !streamError && (
         <ChannelConnectionProgress
-          key={videoState.isLive ? liveConnectionTitle || videoState.title : 'vod-connection'}
           lang={lang}
           title={liveConnectionTitle || videoState.title}
           compact={isMinimized}

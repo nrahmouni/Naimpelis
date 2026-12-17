@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { estimateConnectionProgress } from '../src/components/player/ChannelConnectionProgress';
+import { estimateConnectionProgress, advanceConnectionProgress } from '../src/components/player/ChannelConnectionProgress';
 
 describe('estimated live connection progress', () => {
   it('advances with time but never claims readiness', () => {
