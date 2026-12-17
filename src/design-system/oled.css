@@ -481,8 +481,8 @@ header.rtv-premium-header { background: #000; border-color: #ffffff10; }
 @media (max-width:560px),(max-height:480px) {
   .rtv-recovery [role=alert] { gap:6px; padding:4px; }
   .rtv-recovery [role=alert] > div:first-child { display:none; }
-  .rtv-recovery [role=alert] p { line-height:1.32; }
-  .rtv-recovery [role=alert] button { font-size:12px; padding-inline:11px; }
+  .rtv-recovery [role=alert] p { line-height:1.3; font-size:12px; }
+  .rtv-recovery [role=alert] button { min-height:36px; font-size:12px; padding-inline:12px; }
   .rtv-series-sheet .rtv-episode-card { padding:8px; gap:10px; }
   .rtv-series-sheet .rtv-episode-thumbnail { width:clamp(88px,28vw,126px); }
 }
