@@ -186,12 +186,9 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       const activeTrack = tracks[activeIdx];
       const activeLabel = activeTrack?.label || data.resolvedLabel || requestedLangName;
 
-      if (data.languageFallbackUsed) {
-        showLanguageNotice({
-          type: 'warning',
-          title: `Idioma ${requestedLangName} no disponible en esta película`,
-          subtitle: `Reproduciendo en: ${activeLabel}`,
-        });
+      if (data.languageFallbackUsed || (activeTrack?.lang && activeTrack.lang.toUpperCase() !== preferLang.toUpperCase())) {
+        setExtractionError(`No se ha confirmado una fuente en ${requestedLangName}. Selecciona otro idioma si lo deseas.`);
+        return;
       }
 
       activeHistoryIdRef.current = histId;
@@ -414,20 +411,9 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       }
       const activeEpLabel = tracks[activeIdx]?.label || data.resolvedLabel || preferLang;
 
-      if (data.languageFallbackUsed) {
-        const reqLabel =
-          preferLang === 'ES'
-            ? 'Castellano'
-            : preferLang === 'LAT'
-            ? 'Español Latino'
-            : preferLang === 'VOSE'
-            ? 'VOSE'
-            : 'Inglés / VOSE';
-        showLanguageNotice({
-          type: 'warning',
-          title: `Idioma ${reqLabel} no disponible en este episodio`,
-          subtitle: `Reproduciendo en: ${activeEpLabel}`,
-        });
+      if (data.languageFallbackUsed || (tracks[activeIdx]?.lang && tracks[activeIdx].lang.toUpperCase() !== preferLang.toUpperCase())) {
+        setExtractionError('No se ha confirmado una fuente en el idioma elegido. Selecciona otro idioma si lo deseas.');
+        return;
       }
 
       activeHistoryIdRef.current = epLoadId;

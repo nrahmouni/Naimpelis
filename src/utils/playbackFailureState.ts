@@ -55,7 +55,7 @@ export function pickNextVodBackupTrackIndex(
 
   const candidates = tracks
     .map((tr, idx) => ({ tr, idx }))
-    .filter(({ tr, idx }) => isUnfailed(tr, idx));
+    .filter(({ tr, idx }) => isUnfailed(tr, idx) && Boolean(currentLang) && String(tr.lang || '').toUpperCase() === currentLang);
 
   const preferred =
     candidates.find(

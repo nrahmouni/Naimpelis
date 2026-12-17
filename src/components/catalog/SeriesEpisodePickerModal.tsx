@@ -546,7 +546,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                       <button
                         type="button"
                         onClick={() => {
-                          if (loadingItemId) return;
+                          if (loadingItemId || probingSeriesLangs || loadingSeriesDetails) return;
                           triggerHaptic('success');
                           onPlaySeriesEpisode(
                             selectedSeries,
@@ -558,6 +558,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
                             }
                           );
                         }}
+                        disabled={Boolean(loadingItemId) || probingSeriesLangs || loadingSeriesDetails}
                         aria-label={`${pickLang(lang, { es: 'Reproducir', ca: 'Reproduir', en: 'Play' })} ${displayEpHeading}`}
                         className="absolute inset-0 z-0 cursor-pointer rounded-2xl focus-visible:outline-2 focus-visible:outline-[#9146FF]"
                       />

@@ -456,7 +456,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       if (cancelled || (didTriggerBackupSwitch && now - lastBackupSwitchAt < minCooldown)) {
         return false;
       }
-      if (onAutoSwitchBackupTrack && (videoState.tracks?.length || 0) > 1) {
+      if (onAutoSwitchBackupTrack && (!videoState.isLive || (videoState.tracks?.length || 0) > 1)) {
         didTriggerBackupSwitch = true;
         lastBackupSwitchAt = now;
         setStreamRefreshPhase('switching');
@@ -510,7 +510,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         }
         return true;
       }
-      const backupCheck = normalizeAndValidateVideoSource(videoState.backupStreamUrl, videoState.mode);
+      const backupCheck = normalizeAndValidateVideoSource(videoState.isLive ? videoState.backupStreamUrl : undefined, videoState.mode);
       const backupUrl = backupCheck.valid
         ? (videoState.mode === 'hls' || (isHttpsPage && /^http:\/\//i.test(backupCheck.normalizedUrl))
           ? toHttpsSafeLiveStreamUrl(backupCheck.normalizedUrl)
@@ -573,7 +573,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     rebufferCountRef.current = 0;
     qoeStartupSentForUrlRef.current = '';
     setStreamRefreshPhase('idle');
-    setIsBuffering(Boolean(videoState.isLive && videoState.isPlaying));
+    setIsBuffering(Boolean(videoState.isPlaying));
     let startupBufferingTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
       if (!cancelled && video && video.readyState < 3) {
         setIsBuffering(true);
@@ -2168,11 +2168,16 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         en: 'This direct stream failed to start or uses an unsupported codec. Press Retry or choose another server.',
       });
 
+      let directStallAnchor: number | null = null;
+      let directClockAdvanced = false;
       const armDirectStallTimer = (ms: number, stallReason: string) => {
         clearDirectTimer();
+        directStallAnchor = null;
+        directClockAdvanced = false;
         directStalledTimer = setTimeout(() => {
           if (cancelled) return;
-          if (video.readyState < 2 && video.currentTime <= 0.1) {
+          if (video.dataset.riffanUserPaused !== '1' && latestVideoStateRef.current.isPlaying &&
+              (video.readyState < 2 || video.videoWidth === 0 || !directClockAdvanced)) {
             void handleDirectFailure(stallReason);
           }
         }, ms);
@@ -2277,14 +2282,21 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
       armDirectStallTimer(stallMs, isMatroskaOrAvi ? 'direct_mkv_stall' : 'direct_mp4_stall');
       const onDirectLoaded = () => {
-        clearDirectTimer();
-        setStreamRefreshPhase('idle');
-        setIsBuffering(false);
+        // Metadata and canplay are not proof that the media clock advances.
         startPlaybackSafely();
       };
       const onDirectPlaying = () => {
-        clearDirectTimer();
         directFailInFlight = false;
+      };
+      const onDirectProgress = () => {
+        if (video.paused || video.seeking || video.readyState < 2 || video.videoWidth === 0) return;
+        if (directStallAnchor === null || video.currentTime < directStallAnchor) {
+          directStallAnchor = video.currentTime;
+          return;
+        }
+        if (video.currentTime - directStallAnchor < 0.15) return;
+        directClockAdvanced = true;
+        clearDirectTimer();
         setStreamRefreshPhase('idle');
         setIsBuffering(false);
       };
@@ -2292,16 +2304,21 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         clearDirectTimer();
         void handleDirectFailure(isMatroskaOrAvi ? 'direct_mkv_error' : 'direct_mp4_error');
       };
+      const onDirectSeeking = () => { if (!directClockAdvanced) directStallAnchor = null; };
       cleanupDirectListeners = () => {
         clearDirectTimer();
+        video.removeEventListener('seeking', onDirectSeeking);
         video.removeEventListener('loadedmetadata', onDirectLoaded);
         video.removeEventListener('playing', onDirectPlaying);
         video.removeEventListener('canplay', onDirectPlaying);
+        video.removeEventListener('timeupdate', onDirectProgress);
         video.removeEventListener('error', onDirectError);
       };
       video.addEventListener('loadedmetadata', onDirectLoaded);
       video.addEventListener('playing', onDirectPlaying);
       video.addEventListener('canplay', onDirectPlaying);
+      video.addEventListener('timeupdate', onDirectProgress);
+      video.addEventListener('seeking', onDirectSeeking);
       video.addEventListener('error', onDirectError);
       video.src = initialDirectUrl;
     }

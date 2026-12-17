@@ -533,9 +533,9 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
           </div>
         )}
 
-      {(videoState.isLive || liveConnecting) && !streamError && (
+      {(videoState.isLive || videoState.mode === 'hls' || videoState.mode === 'direct' || liveConnecting) && !streamError && (
         <ChannelConnectionProgress
-          key={liveConnectionTitle || videoState.title}
+          key={videoState.isLive ? liveConnectionTitle || videoState.title : 'vod-connection'}
           lang={lang}
           title={liveConnectionTitle || videoState.title}
           compact={isMinimized}
@@ -544,6 +544,8 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
           phase={streamRefreshPhase === 'idle' ? (isExtracting ? 'connecting' : 'buffering') : streamRefreshPhase}
           videoRef={videoRef}
           onTimeout={onLiveConnectionTimeout}
+          live={Boolean(videoState.isLive)}
+          timeoutMs={videoState.isLive ? 20_000 : 35_000}
           onCancel={isExtracting && onCancelExtraction ? () => { triggerHaptic('light'); onCancelExtraction(); } : undefined}
         />
       )}

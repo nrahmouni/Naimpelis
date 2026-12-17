@@ -2050,7 +2050,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
             else { try { videoRef.current?.pause(); } catch { /* ignore */ } }
             setIsBuffering(false);
             setStreamRefreshPhase('idle');
-            setStreamError('No se ha podido establecer una emisión estable. Reintenta.');
+            setStreamError(videoState.isLive ? 'No se ha podido establecer una emisión estable. Reintenta.' : 'No se ha podido iniciar la reproducción. Reintenta o elige otro servidor.');
           }}
           extractingTitleCopy={t.extractingTitle} extractingSubCopy={t.extractingSub}
           floatingReactions={floatingReactions} seekRipple={seekRipple}

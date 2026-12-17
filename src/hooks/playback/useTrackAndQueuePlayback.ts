@@ -128,6 +128,7 @@ export function createTrackAndQueuePlaybackHandlers(
     }
     const targetTrack = videoState.tracks[trackIndex];
     if (!targetTrack) return false;
+    if (!videoState.isLive && selectOpts?.isAutoFailover && String(targetTrack.lang || '').toUpperCase() !== String(videoState.tracks[videoState.activeTrackIndex]?.lang || '').toUpperCase()) return false;
 
     if (targetTrack.resolverType === 'cloud_browser' && targetTrack.sourceUrl) {
       if (sessionMode === 'solo') {
@@ -491,12 +492,7 @@ export function createTrackAndQueuePlaybackHandlers(
 
         const excludedList = Array.from(failedMap.keys()).filter(Boolean).slice(0, 8);
         const currentLangRaw = String(currentTrack?.lang || 'ES').toUpperCase();
-        const langCandidates: string[] =
-          attemptsSoFar === 0
-            ? [currentLangRaw || 'ES', ...(currentLangRaw === 'ES' ? ['LAT', 'VOSE'] : ['ES', 'VOSE'])]
-            : currentLangRaw === 'ES'
-            ? ['LAT', 'VOSE']
-            : ['VOSE', 'EN'];
+        const langCandidates: string[] = [currentLangRaw || 'ES'];
         const uniqueLangs = Array.from(new Set(langCandidates));
         const mediaType = videoState.seriesMeta ? 'tv' : 'movie';
         const tmdbId = videoState.seriesMeta?.tmdbId || videoState.tmdbId;
@@ -534,6 +530,8 @@ export function createTrackAndQueuePlaybackHandlers(
               mode?: VideoState['mode'];
               tracks?: StreamTrack[];
               resolvedLabel?: string;
+              resolvedLang?: string;
+              languageFallbackUsed?: boolean;
               subtitles?: VideoState['subtitles'];
             }>(`/api/extract/stream?${params.toString()}`, {
               signal,
@@ -556,6 +554,7 @@ export function createTrackAndQueuePlaybackHandlers(
               )
             );
             const activeRescueTrack = rescueTracks[rescueActiveIdx];
+            if (rescueData.languageFallbackUsed || String(activeRescueTrack?.lang || rescueData.resolvedLang || '').toUpperCase() !== currentLangRaw) continue;
             const rescueMode = resolveTrackPlaybackMode(
               activeRescueTrack || {
                 id: 'rescue-track',

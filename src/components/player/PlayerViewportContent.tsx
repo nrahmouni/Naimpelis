@@ -205,13 +205,12 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
       ? [p.secondaryStream]
       : [];
   const isNativePlayable = p.videoState.mode === 'hls' || p.videoState.mode === 'direct';
-  const liveExtraction = p.isExtracting && (p.videoState.isLive || /conectando (?:canal|señal)|sintonizando/i.test(p.extractionLabel || ''));
-  const checkLivePicture = Boolean(p.videoState.isLive && isNativePlayable && !p.isCastingToTv &&
+  const checkLivePicture = Boolean(isNativePlayable && !p.isCastingToTv &&
     !(p.batterySaverTvMode && p.hasConnectedSmartTv));
-  const livePicture = useLivePresentationGate(p.videoRef, p.videoState.url, checkLivePicture, p.isExtracting, Boolean(p.streamError));
-  const liveConnecting = !p.streamError && (liveExtraction || (checkLivePicture &&
+  const livePicture = useLivePresentationGate(p.videoRef, p.videoState.url, checkLivePicture, p.isExtracting, Boolean(p.streamError), Boolean(p.videoState.isLive));
+  const liveConnecting = !p.streamError && (p.isExtracting || (checkLivePicture &&
     (p.isBuffering || (p.videoState.isPlaying && livePicture !== 'ready' && livePicture !== 'uninspectable'))));
-  const liveTitle = liveExtraction ? (p.extractionLabel || '').split(' · ')[0] || p.videoState.title : p.videoState.title;
+  const liveTitle = p.isExtracting ? (p.extractionLabel || '').split(' · ')[0] || p.videoState.title : p.videoState.title;
   const hasSecondary = !p.isMinimized && isNativePlayable && activeSecondaryStreams.length > 0;
   const isMultiGrid =
     hasSecondary &&
@@ -653,7 +652,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         isBuffering={p.isBuffering}
         liveConnecting={liveConnecting}
         liveConnectionTitle={liveTitle}
-        livePictureReady={!liveExtraction && (livePicture === 'ready' || livePicture === 'uninspectable')}
+        livePictureReady={!p.isExtracting && (livePicture === 'ready' || livePicture === 'uninspectable')}
         onLiveConnectionTimeout={p.onLiveConnectionTimeout}
         streamRefreshPhase={p.streamRefreshPhase}
         streamError={p.streamError}
@@ -663,7 +662,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         extractingSubCopy={p.extractingSubCopy}
         floatingReactions={p.floatingReactions}
         seekRipple={p.seekRipple}
-        activeLanguagePopup={p.activeLanguagePopup}
+        activeLanguagePopup={liveConnecting ? null : p.activeLanguagePopup}
         playerToast={liveConnecting ? null : p.playerToast}
         recentIncomingChatBubble={p.recentIncomingChatBubble}
         floatingChatOpen={p.floatingChatOpen}

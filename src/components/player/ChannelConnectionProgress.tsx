@@ -14,6 +14,8 @@ interface Props {
   videoRef?: React.RefObject<HTMLVideoElement | null>;
   onCancel?: () => void;
   onTimeout?: () => void;
+  live?: boolean;
+  timeoutMs?: number;
 }
 
 // UX estimate, NOT a measurement of transferred data. Only a ready video
@@ -23,7 +25,7 @@ export function estimateConnectionProgress(elapsedMs: number, phase: ConnectionP
   return Math.min(94, Math.max(floor, Math.round(8 + 87 * (1 - Math.exp(-Math.max(0, elapsedMs) / 2600)))));
 }
 
-export function ChannelConnectionProgress({ lang, phase, title, compact, active, canComplete, videoRef, onCancel, onTimeout }: Props) {
+export function ChannelConnectionProgress({ lang, phase, title, compact, active, canComplete, videoRef, onCancel, onTimeout, live = true, timeoutMs = 20_000 }: Props) {
   const [progress, setProgress] = React.useState(8);
   const [completing, setCompleting] = React.useState(false);
   const hadActive = React.useRef(false);
@@ -32,6 +34,8 @@ export function ChannelConnectionProgress({ lang, phase, title, compact, active,
   const canCompleteRef = React.useRef(canComplete);
   const timeoutRef = React.useRef(onTimeout);
   timeoutRef.current = onTimeout;
+  const budgetRef = React.useRef(timeoutMs);
+  budgetRef.current = timeoutMs;
   phaseRef.current = phase;
   canCompleteRef.current = canComplete;
   React.useEffect(() => {
@@ -45,7 +49,7 @@ export function ChannelConnectionProgress({ lang, phase, title, compact, active,
       const started = startedAt.current;
       const timer = window.setInterval(() => {
         const elapsed = Date.now() - started;
-        if (elapsed >= 20_000 && timeoutRef.current) {
+        if (elapsed >= budgetRef.current && timeoutRef.current) {
           window.clearInterval(timer);
           timeoutRef.current();
           return;
@@ -72,6 +76,7 @@ export function ChannelConnectionProgress({ lang, phase, title, compact, active,
   const shown = done ? 100 : Math.min(94, progress);
   const label = done
     ? pickLang(lang, { es: 'Reproduciendo', ca: 'Reproduint', en: 'Playing' })
+    : !live ? pickLang(lang, { es: 'Preparando reproducción', ca: 'Preparant reproducció', en: 'Preparing playback' })
     : phase === 'switching'
       ? pickLang(lang, { es: 'Sincronizando emisión', ca: 'Sincronitzant emissió', en: 'Synchronizing stream' })
       : phase === 'recovering' || phase === 'reconnecting'

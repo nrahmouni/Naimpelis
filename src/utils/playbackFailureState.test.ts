@@ -42,6 +42,15 @@ describe('playbackFailureState pure helpers', () => {
     assert.equal(key1, 'vod:el señor de los anillos: los anillos de poder:1:1');
   });
 
+  it('does not silently switch audio languages when the chosen language is exhausted', () => {
+    const tracks: StreamTrack[] = [
+      {id:'es',label:'ES',lang:'ES',sourceUrl:'https://example.com/es.mp4',resolverType:'direct_mp4'},
+      {id:'lat',label:'LAT',lang:'LAT',sourceUrl:'https://example.com/lat.m3u8',resolverType:'direct_hls'},
+      {id:'en',label:'EN',lang:'EN',sourceUrl:'https://example.com/en.mp4',resolverType:'direct_mp4'},
+    ];
+    assert.equal(pickNextVodBackupTrackIndex(tracks,0,new Set()),-1);
+  });
+
   it('cycles through native tracks without ping-ponging and returns -1 once all backups fail', () => {
     const tracks: StreamTrack[] = [
       {

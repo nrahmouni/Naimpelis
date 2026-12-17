@@ -10,7 +10,8 @@ export function useLivePresentationGate(
   url: string,
   enabled: boolean,
   extracting: boolean,
-  failed: boolean
+  failed: boolean,
+  live = true
 ): LivePictureState {
   const [snapshot, setSnapshot] = useState<{url:string;state:LivePictureState}>({url:'',state:'pending'});
   const extractingRef = useRef(extracting);
@@ -48,6 +49,12 @@ export function useLivePresentationGate(
       const mediaTime = video.currentTime;
       if (lastTime >= 0 && Math.abs(mediaTime-lastTime) < .035) return;
       lastTime = mediaTime;
+      // A film may legitimately start with a still studio logo or a black frame.
+      // For VOD require advancing media time, not a particular image color.
+      if (!live) {
+        if (++good >= 2) publish('ready');
+        return;
+      }
       let result: ReturnType<typeof classifyLiveFramePixels> | null = null;
       if (ctx && !canvasBlocked) {
         try {
@@ -80,6 +87,6 @@ export function useLivePresentationGate(
       video.removeEventListener('loadstart',reset);
       video.removeEventListener('emptied',reset);
     };
-  },[url,enabled,failed,videoRef]);
+  },[url,enabled,failed,videoRef,live]);
   return enabled && !failed && snapshot.url === url ? snapshot.state : 'pending';
 }
