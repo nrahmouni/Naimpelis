@@ -720,12 +720,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         videoState.isLive && liveDvrNow
           ? Math.max(30, netProfile.maxBufferLength)
           : videoState.isLive && !useLowLatency
-          ? Math.max(isTvClient ? 18 : 24, netProfile.maxBufferLength)
+          ? Math.max(isTvClient ? 24 : 45, netProfile.maxBufferLength)
           : isTvClient
           ? Math.min(netProfile.maxBufferLength, 10)
           : netProfile.maxBufferLength;
       const tvMaxMaxBuf = videoState.isLive && !useLowLatency && !liveDvrNow
-        ? Math.max(tvMaxBuf, isTvClient ? 30 : 48)
+        ? Math.max(tvMaxBuf, isTvClient ? 45 : 60)
         : isTvClient
         ? Math.min(netProfile.maxMaxBufferLength, 18)
         : netProfile.maxMaxBufferLength;
@@ -748,7 +748,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             : useLowLatency
             ? 5
             : 12,
-        maxLiveSyncPlaybackRate: liveDvrNow ? 1.0 : useLowLatency ? 1.06 : 1.02,
+        maxLiveSyncPlaybackRate: liveDvrNow ? 1.0 : useLowLatency ? 1.06 : 1.0,
         backBufferLength: videoState.isLive && liveDvrNow ? (isTvClient ? 180 : 600) : isTvClient ? 8 : netProfile.tier === 'saver' ? 15 : 30,
         maxBufferLength: tvMaxBuf,
         maxMaxBufferLength: tvMaxMaxBuf,
@@ -989,6 +989,19 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       hls.on(Hls.Events.LEVEL_LOADED, (_evt, data) => {
         markStartupStage('levelLoaded');
         inspectRouteHeaderFromEvent('level_loaded', data);
+        // Prefer continuity without requesting expired segments.
+        const { liveDvrEnabled, ultraLowLatencyEnabled } = useAppStore.getState();
+        const details = data.details;
+        if (videoState.isLive && details?.live && !liveDvrEnabled && !ultraLowLatencyEnabled) {
+          const td = Number(details.targetduration);
+          const count = details.fragments?.length || 0;
+          if (td > 0 && Number.isFinite(td) && count >= 3) {
+            const syncCount = Math.max(1, Math.min(Math.floor(60 / td), count - 2));
+            hls.config.liveMaxLatencyDurationCount = Math.max(12, syncCount + 3);
+            hls.config.liveSyncDurationCount = syncCount;
+            hls.config.maxLiveSyncPlaybackRate = 1;
+          }
+        }
       });
 
       hls.on(Hls.Events.FRAG_LOADED, (_evt, data) => {
@@ -1284,13 +1297,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               try {
                 // Jump real gap >= 80ms if buffered ahead, otherwise gently pull edge only if buffer ran dry
                 let nudged = false;
-                let bufferedAhead = 0;
                 for (let i = 0; i < video.buffered.length; i++) {
                   const bStart = video.buffered.start(i);
                   const bEnd = video.buffered.end(i);
-                  if (video.currentTime >= bStart && video.currentTime <= bEnd) {
-                    bufferedAhead = Math.max(bufferedAhead, bEnd - video.currentTime);
-                  }
                   if (bStart > video.currentTime + 0.08 && bStart - video.currentTime <= 4 && bEnd - bStart >= 0.3) {
                     video.currentTime = bStart + 0.05;
                     video.play().catch(() => {});
@@ -1298,9 +1307,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                     break;
                   }
                 }
-                if (!nudged && bufferedAhead < 1.5) {
-                  hls.startLoad(-1);
-                }
+                // Let the ongoing HLS fragment retry finish before escalating.
+                if (!nudged) void video.play().catch(() => {});
               } catch {
                 // ignore
               }
@@ -2430,7 +2438,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       hls.config.liveMaxLatencyDurationCount = liveDvrEnabled
         ? Infinity
         : useLowLatency ? 5 : 12;
-      hls.config.maxLiveSyncPlaybackRate = liveDvrEnabled ? 1.0 : useLowLatency ? 1.06 : 1.02;
+      hls.config.maxLiveSyncPlaybackRate = liveDvrEnabled ? 1.0 : useLowLatency ? 1.06 : 1.0;
     } catch {
       // ignore read-only config edge cases
     }

@@ -505,14 +505,11 @@ function startLiveStallMonitor() {
     var recoveryStage = tvLiveRecoveryStage(stalledElapsedMs, videoStallReconnectTried, typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice);
     if (recoveryStage === 1) {
       videoStallReconnectTried = true;
-      if (typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice && hlsInstance) {
+      if (hlsInstance) {
         var gap = tvNextBufferedGap(videoEl.buffered, curT);
         if (gap !== null) { try { videoEl.currentTime = gap; } catch (eGap) {} }
-        // HLS.js already retries transient network errors. Do not abort those requests.
+        // HLS owns transient retries. Never abort a fragment download in stage 1.
         return;
-      }
-      if (hlsInstance && typeof hlsInstance.startLoad === 'function') {
-        try { hlsInstance.startLoad(); } catch (eLoad) {}
       }
       return;
     }
@@ -1691,10 +1688,10 @@ function applyVideoState(vs, forceReload) {
       startPosition: isLive ? -1 : targetSec,
       liveSyncDurationCount: isLive ? (samsungTv ? 5 : (googleTv ? 5 : (isDvbLive ? 3 : 4))) : 3,
       liveMaxLatencyDurationCount: isLive ? (samsungTv ? 15 : 12) : 12,
-      maxLiveSyncPlaybackRate: isLive && !googleTv && !samsungTv ? 1.03 : 1,
+      maxLiveSyncPlaybackRate: 1,
       backBufferLength: smartTv ? 15 : (isLive ? 24 : 30),
-      maxBufferLength: samsungTv ? 24 : (smartTv ? 32 : (isLive ? 36 : 45)),
-      maxMaxBufferLength: samsungTv ? 45 : (smartTv ? 64 : (isLive ? 72 : 90)),
+      maxBufferLength: isLive ? (samsungTv ? 24 : (smartTv ? 40 : 45)) : (samsungTv ? 24 : (smartTv ? 32 : 45)),
+      maxMaxBufferLength: isLive ? (samsungTv ? 45 : 60) : (samsungTv ? 45 : (smartTv ? 64 : 90)),
       maxBufferSize: samsungTv ? 28 * 1000 * 1000 : (smartTv ? 38 * 1000 * 1000 : 60 * 1000 * 1000),
       maxBufferHole: samsungTv ? 1.2 : 0.5,
       highBufferWatchdogPeriod: 2,
@@ -1752,6 +1749,18 @@ function applyVideoState(vs, forceReload) {
     hls.on(window.Hls.Events.FRAG_LOADED, function (_ev, data) {
       if (hlsInstance !== hls) return;
       tvInspectTurboRouteHeader(data);
+    });
+    hls.on(window.Hls.Events.LEVEL_LOADED, function (_ev, data) {
+      if (hlsInstance !== hls || !isLive || !data || !data.details || !data.details.live) return;
+      var details = data.details;
+      var td = Number(details.targetduration);
+      var count = details.fragments ? details.fragments.length : 0;
+      if (td > 0 && isFinite(td) && count >= 3) {
+        // Up to one minute behind live when the source has enough history.
+        var syncCount = Math.max(1, Math.min(Math.floor(60 / td), count - 2));
+        hls.config.liveMaxLatencyDurationCount = Math.max(samsungTv ? 15 : 12, syncCount + 3);
+        hls.config.liveSyncDurationCount = syncCount;
+      }
     });
     var nonFatalMediaErrors = 0;
     var lastNonFatalMediaAt = 0;
