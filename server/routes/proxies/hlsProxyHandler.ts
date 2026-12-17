@@ -9,6 +9,7 @@ import {
   buildTsProxyUrl,
   curlGetText,
   getPreferredUpstreamUa,
+  isCleanAacPublicCdnUrl,
   isDvbHeadendStream,
   markHostNeedsCurlFallback,
   resolveKnownUpstreamReferer,
@@ -445,7 +446,9 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
     const reqId = getOrCreateRequestId(req);
     const targetUrl = String(req.query.url || '');
     const referer = resolveKnownUpstreamReferer(targetUrl, String(req.query.referer || ''));
-    const forceAac = req.query.aac === '1' || isDvbHeadendStream(targetUrl);
+    const forceAac =
+      (req.query.aac === '1' && !isCleanAacPublicCdnUrl(targetUrl)) ||
+      isDvbHeadendStream(targetUrl);
     const useAbs = req.query.abs === '1';
     const originPrefix = useAbs ? getPublicOrigin(req) : '';
     const vodCacheKey = manifestCacheKey(targetUrl, referer, originPrefix);
@@ -661,10 +664,20 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
             fetched.diagnosticReason === 'timeout' ||
             fetched.diagnosticReason === 'nosignal_placeholder'
           ) {
-            hlsUrlFailureCooldown.set(targetUrl, {
-              status: st || fetched.status,
-              reason: fetched.diagnosticReason,
-            }, st === 503 || st === 424 || fetched.diagnosticReason === 'timeout' ? 2000 : 20_000);
+            const shortCooldown =
+              st === 503 ||
+              st === 424 ||
+              fetched.diagnosticReason === 'timeout' ||
+              isCleanAacPublicCdnUrl(targetUrl) ||
+              isDvbHeadendStream(targetUrl);
+            hlsUrlFailureCooldown.set(
+              targetUrl,
+              {
+                status: st || fetched.status,
+                reason: fetched.diagnosticReason,
+              },
+              shortCooldown ? 2000 : 20_000
+            );
           }
           const target = sanitizeUrlForDiagnosticLog(targetUrl);
           const hlsKey = `hls:${targetUrl}`;

@@ -6,6 +6,7 @@ import {
   curlGetText,
   getPreferredUpstreamUa,
   isChineseIptvStream,
+  isCleanAacPublicCdnUrl,
   isDvbHeadendStream,
   maybeSignEasyBroadcastUrl,
   resolveKnownUpstreamReferer,
@@ -1650,6 +1651,14 @@ export function registerPrePlaybackRoutes(app: Express): void {
             return next;
           }
           if (rawPlayUrl.startsWith('/api/hls-proxy') && !/[?&]aac=1\b/i.test(rawPlayUrl)) {
+            const codec = String(verMeta?.audioCodec || '').toLowerCase();
+            const isVerifiedCleanAudio =
+              Boolean(codec) &&
+              ['aac', 'mp3', 'mp4a'].includes(codec) &&
+              !verMeta?.mseIncompatible;
+            if (isCleanAacPublicCdnUrl(rawPlayUrl) || isVerifiedCleanAudio) {
+              return rawPlayUrl;
+            }
             return `${rawPlayUrl}${rawPlayUrl.includes('?') ? '&' : '?'}aac=1`;
           }
           return rawPlayUrl;

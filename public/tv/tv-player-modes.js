@@ -84,6 +84,16 @@ function setCachedTvPreplay(chId, idx, data) {
   };
 }
 
+function clearCachedTvPreplay(chId) {
+  var prefix = 'preplay|' + String(chId || '') + '|';
+  var keys = Object.keys(liveExtractCache);
+  for (var i = 0; i < keys.length; i++) {
+    if (keys[i].indexOf(prefix) === 0) {
+      delete liveExtractCache[keys[i]];
+    }
+  }
+}
+
 function isTargetMovistarLaLigaChannelObj(ch) {
   if (!ch) return false;
   if (Number(ch.dial) === 54) return true;

@@ -5,7 +5,10 @@ import { ENV } from '../../config/env.ts';
 import type { LruTtlCache } from '../../utils/lruCache.ts';
 import { resolveSafePublicOrigin } from '../../utils/ssrfGuard.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './proxyUtils.ts';
-import { rewriteLiveDvbPlaylistFromDisk } from './dvbUpstreamHelpers.ts';
+import {
+  extractHighestDvbSegmentSeq,
+  rewriteLiveDvbPlaylistFromDisk,
+} from './dvbUpstreamHelpers.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { videoTranscodeGuard } from '../../services/videoTranscodeGuard.ts';
 
@@ -14,12 +17,16 @@ export interface DvbLiveSessionRef {
   lastAccessAt: number;
   readyPromise: Promise<boolean>;
   dead: boolean;
+  startNumber?: number;
+  restartCount?: number;
 }
 
 export interface DvbSessionUpstreamRecord {
   upstreamUrl: string;
   profile: 'hd' | 'fast' | 'iptv';
   referer: string;
+  lastMaxSeq?: number;
+  restartCount?: number;
 }
 
 export function createDvbLiveHandlers(deps: {
@@ -46,7 +53,18 @@ export function createDvbLiveHandlers(deps: {
     if (options?.touchSession !== false) {
       sess.lastAccessAt = Date.now();
     }
-    return rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, publicOrigin);
+    const rewritten = rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, publicOrigin, {
+      startNumber: sess.startNumber,
+      restartCount: sess.restartCount,
+    });
+    if (rewritten) {
+      const remembered = dvbSessionUpstreamMeta.get(sessionKey);
+      const maxSeq = extractHighestDvbSegmentSeq(rewritten);
+      if (remembered && maxSeq >= 0) {
+        remembered.lastMaxSeq = Math.max(remembered.lastMaxSeq ?? -1, maxSeq);
+      }
+    }
+    return rewritten;
   };
 
   const handleDvbLive = async (
@@ -103,26 +121,37 @@ export function createDvbLiveHandlers(deps: {
     if (filename.endsWith('.m3u8')) {
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      if (req.query.abs === '1') {
-        const origin = resolveSafePublicOrigin(
-          {
-            queryOrigin: String(req.query.origin || ''),
-            forwardedProto: String(req.headers['x-forwarded-proto'] || ''),
-            forwardedHost: String(req.headers['x-forwarded-host'] || ''),
-            hostHeader: String(req.get('host') || ''),
-            protocol: req.protocol,
-          },
-          ENV.publicDomain || undefined
-        );
-        const absPlaylist = rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, origin);
-        if (absPlaylist) {
+      const origin =
+        req.query.abs === '1'
+          ? resolveSafePublicOrigin(
+              {
+                queryOrigin: String(req.query.origin || ''),
+                forwardedProto: String(req.headers['x-forwarded-proto'] || ''),
+                forwardedHost: String(req.headers['x-forwarded-host'] || ''),
+                hostHeader: String(req.get('host') || ''),
+                protocol: req.protocol,
+              },
+              ENV.publicDomain || undefined
+            )
+          : '';
+      const playlistText = rewriteLiveDvbPlaylistFromDisk(sessionKey, sess.dir, origin, {
+        startNumber: sess.startNumber,
+        restartCount: sess.restartCount,
+      });
+      if (playlistText) {
+        const remembered = dvbSessionUpstreamMeta.get(sessionKey);
+        const maxSeq = extractHighestDvbSegmentSeq(playlistText);
+        if (remembered && maxSeq >= 0) {
+          remembered.lastMaxSeq = Math.max(remembered.lastMaxSeq ?? -1, maxSeq);
+        }
+        if (req.query.abs === '1' || (sess.restartCount ?? 0) > 0) {
           if (req.method === 'HEAD') {
-            res.setHeader('Content-Length', String(Buffer.byteLength(absPlaylist, 'utf8')));
+            res.setHeader('Content-Length', String(Buffer.byteLength(playlistText, 'utf8')));
             res.status(200).end();
             return;
           }
-          res.setHeader('Content-Length', String(Buffer.byteLength(absPlaylist, 'utf8')));
-          res.send(absPlaylist);
+          res.setHeader('Content-Length', String(Buffer.byteLength(playlistText, 'utf8')));
+          res.send(playlistText);
           return;
         }
       }
@@ -130,6 +159,14 @@ export function createDvbLiveHandlers(deps: {
       res.setHeader('Content-Type', 'video/mp2t');
       res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Cache-Control', 'public, max-age=15');
+      const segMatch = filename.match(/^seg_(\d+)\.ts$/i);
+      if (segMatch && segMatch[1]) {
+        const seqNum = Number.parseInt(segMatch[1], 10);
+        const remembered = dvbSessionUpstreamMeta.get(sessionKey);
+        if (remembered && Number.isFinite(seqNum)) {
+          remembered.lastMaxSeq = Math.max(remembered.lastMaxSeq ?? -1, seqNum);
+        }
+      }
     }
     if (req.method === 'HEAD') {
       res.setHeader('Content-Length', String(fileStat.size));

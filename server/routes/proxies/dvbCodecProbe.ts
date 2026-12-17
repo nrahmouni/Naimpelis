@@ -410,6 +410,7 @@ export function buildDvbLiveFfmpegArgs(options: {
   probe: ProbedStreamCodecInfo | null;
   disableAudio?: boolean;
   disableAudioCopy?: boolean;
+  startNumber?: number;
 }): string[] {
   const {
     cleanUpstream,
@@ -422,6 +423,7 @@ export function buildDvbLiveFfmpegArgs(options: {
     probe,
     disableAudio = false,
     disableAudioCopy = false,
+    startNumber = 0,
   } = options;
 
   const actualInput = inputUrl || cleanUpstream;
@@ -572,10 +574,10 @@ export function buildDvbLiveFfmpegArgs(options: {
                 '-reconnect_streamed',
                 '1',
                 '-reconnect_delay_max',
-                '2',
+                '3',
               ]),
           '-rw_timeout',
-          isXtreamLive ? '7000000' : '5000000',
+          isXtreamLive ? '9000000' : '12000000',
           ...(/\.m3u8(\?|$)/i.test(cleanUpstream) ? ['-live_start_index', '-3'] : []),
         ]),
     '-analyzeduration',
@@ -603,7 +605,10 @@ export function buildDvbLiveFfmpegArgs(options: {
     '-hls_time',
     '2',
     '-hls_list_size',
-    '24',
+    '30',
+    ...(Number.isFinite(startNumber) && startNumber > 0
+      ? ['-start_number', String(Math.floor(startNumber))]
+      : []),
     '-hls_flags',
     'delete_segments+independent_segments+omit_endlist+temp_file+split_by_time',
     '-hls_segment_filename',

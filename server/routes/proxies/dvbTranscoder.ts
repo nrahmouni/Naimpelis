@@ -25,6 +25,7 @@ import {
 import {
   buildDvbSessionKey,
   dvbRollingPlaylistMap,
+  extractHighestDvbSegmentSeq,
   getDvbHostKey,
   getXtreamSlotKey,
   isDvbUpstreamCoolingDown,
@@ -34,7 +35,7 @@ import {
   probeDvbUpstreamReachable,
   type RollingDvbSeg,
 } from './dvbUpstreamHelpers.ts';
-import { createDvbLiveHandlers } from './dvbLiveHandler.ts';
+import { createDvbLiveHandlers, type DvbSessionUpstreamRecord } from './dvbLiveHandler.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { videoTranscodeGuard } from '../../services/videoTranscodeGuard.ts';
 import { recordStreamStageEvent } from '../../services/hostTrafficController.ts';
@@ -80,6 +81,8 @@ interface LiveDvbRelaySession {
   lastAccessAt: number;
   readyPromise: Promise<boolean>;
   dead: boolean;
+  startNumber: number;
+  restartCount: number;
 }
 
 const DVB_LIVE_ROOT = '/tmp/naim-dvb-live';
@@ -91,14 +94,31 @@ try {
 } catch {
   // ignore cleanup permission errors
 }
-const MAX_LIVE_DVB_SESSIONS = 4;
-const DVB_SESSION_IDLE_MS = 45_000;
+const MAX_LIVE_DVB_SESSIONS = 6;
+const DVB_SESSION_IDLE_MS = 90_000;
 const liveDvbSessions = new Map<string, LiveDvbRelaySession>();
 const inflightDvbSessionStarts = new Map<string, Promise<string | null>>();
-const dvbSessionUpstreamMeta = new LruTtlCache<
-  string,
-  { upstreamUrl: string; profile: 'hd' | 'fast' | 'iptv'; referer: string }
->(200, 24 * 60 * 60 * 1000);
+const dvbSessionUpstreamMeta = new LruTtlCache<string, DvbSessionUpstreamRecord>(
+  200,
+  24 * 60 * 60 * 1000
+);
+
+function captureSessionLastMaxSeq(key: string, dir: string): void {
+  const remembered = dvbSessionUpstreamMeta.get(key);
+  if (!remembered) return;
+  try {
+    const plFile = path.join(dir, 'index.m3u8');
+    if (fs.existsSync(plFile)) {
+      const raw = fs.readFileSync(plFile, 'utf8');
+      const seq = extractHighestDvbSegmentSeq(raw);
+      if (seq >= 0) {
+        remembered.lastMaxSeq = Math.max(remembered.lastMaxSeq ?? -1, seq);
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
 
 export function hasActiveDvbSessionForAccount(rawUpstreamUrl: string): boolean {
   const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
@@ -171,6 +191,7 @@ export function destroyLiveDvbSession(key: string): void {
   videoTranscodeGuard.releaseSlot(`dvb:${key}`);
   markStreamCleanClose(`dvb:${key}`);
   if (!sess) return;
+  captureSessionLastMaxSeq(key, sess.dir);
   sess.dead = true;
   liveDvbSessions.delete(key);
   try {
@@ -211,7 +232,7 @@ setInterval(() => {
       void fs.promises
         .stat(plFile)
         .then((st) => {
-          if (!sess.dead && Date.now() - st.mtimeMs > 35_000) {
+          if (!sess.dead && Date.now() - st.mtimeMs > 45_000) {
             reportStreamInterruption(`dvb:${key}`, {
               cutReason: 'dvb_playlist_stalled',
               component: 'ffmpeg',
@@ -219,7 +240,9 @@ setInterval(() => {
               url: sess.upstreamUrl,
               channelName: key,
             });
-            markDvbUpstreamDown(sess.upstreamUrl, 'Live HLS playlist stalled', 20_000);
+            if (Date.now() - sess.startedAt < 20_000) {
+              markDvbUpstreamDown(sess.upstreamUrl, 'Live HLS playlist stalled', 15_000);
+            }
             destroyLiveDvbSession(key);
           }
         })
@@ -239,7 +262,14 @@ export async function ensureLiveDvbCleanHlsSession(
 ): Promise<string | null> {
   const cleanUpstream = normalizeDvbUpstream(rawUpstreamUrl);
   const sessionKey = buildDvbSessionKey(cleanUpstream, profile);
-  dvbSessionUpstreamMeta.set(sessionKey, { upstreamUrl: cleanUpstream, profile, referer });
+  const prevMeta = dvbSessionUpstreamMeta.get(sessionKey);
+  dvbSessionUpstreamMeta.set(sessionKey, {
+    upstreamUrl: cleanUpstream,
+    profile,
+    referer,
+    lastMaxSeq: prevMeta?.lastMaxSeq,
+    restartCount: prevMeta?.restartCount,
+  });
 
   const inflight = inflightDvbSessionStarts.get(sessionKey);
   if (inflight) {
@@ -390,6 +420,17 @@ async function startOrReuseLiveDvbCleanHlsSession(
     return null;
   }
 
+  const continuityMeta = dvbSessionUpstreamMeta.get(sessionKey);
+  const nextStartNumber =
+    continuityMeta?.lastMaxSeq !== undefined && continuityMeta.lastMaxSeq >= 0
+      ? continuityMeta.lastMaxSeq + 4
+      : 0;
+  const nextRestartCount =
+    nextStartNumber > 0 ? (continuityMeta?.restartCount ?? 0) + 1 : 0;
+  if (continuityMeta && nextStartNumber > 0) {
+    continuityMeta.restartCount = nextRestartCount;
+  }
+
   const ffArgs = buildDvbLiveFfmpegArgs({
     cleanUpstream,
     inputUrl: mpegTsPipe ? 'pipe:0' : cleanUpstream,
@@ -401,6 +442,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
     probe,
     disableAudio: optionsOverride.disableAudio,
     disableAudioCopy: optionsOverride.disableAudioCopy,
+    startNumber: nextStartNumber,
   });
 
   const isFullVideoTranscode = ffArgs.includes('libx264');
@@ -441,6 +483,8 @@ async function startOrReuseLiveDvbCleanHlsSession(
     lastAccessAt: Date.now(),
     dead: false,
     readyPromise: Promise.resolve(false),
+    startNumber: nextStartNumber,
+    restartCount: nextRestartCount,
   };
 
   if (mpegTsPipe && proc.stdin) {
@@ -472,7 +516,9 @@ async function startOrReuseLiveDvbCleanHlsSession(
         });
       },
       onStall: () => {
-        markDvbUpstreamDown(cleanUpstream, 'Upstream TS stream stalled', 25_000);
+        if (Date.now() - session.startedAt < 20_000) {
+          markDvbUpstreamDown(cleanUpstream, 'Upstream TS stream stalled', 15_000);
+        }
         destroyLiveDvbSession(sessionKey);
       },
     });
@@ -486,6 +532,7 @@ async function startOrReuseLiveDvbCleanHlsSession(
   });
   proc.on('exit', (code, signal) => {
     const elapsedMs = Date.now() - session.startedAt;
+    captureSessionLastMaxSeq(sessionKey, sessionDir);
     try {
       session.abortController?.abort();
     } catch {
@@ -502,7 +549,9 @@ async function startOrReuseLiveDvbCleanHlsSession(
         );
       if (hadNetworkFailure) {
         const target = sanitizeUrlForDiagnosticLog(cleanUpstream);
-        markDvbUpstreamDown(cleanUpstream, stderrTail.slice(0, 120), 25_000);
+        if (elapsedMs < 20_000) {
+          markDvbUpstreamDown(cleanUpstream, stderrTail.slice(0, 120), 15_000);
+        }
         reportStreamInterruption(`dvb:${sessionKey}`, {
           cutReason: 'dvb_upstream_unreachable',
           component: 'ffmpeg',

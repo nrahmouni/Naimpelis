@@ -157,10 +157,24 @@ export async function probeDvbUpstreamReachable(
   }
 }
 
+export function extractHighestDvbSegmentSeq(rawPlaylist: string): number {
+  let maxSeq = -1;
+  const re = /seg_(\d+)\.ts/gi;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(rawPlaylist)) !== null) {
+    const seq = Number.parseInt(match[1], 10);
+    if (Number.isFinite(seq) && seq > maxSeq) {
+      maxSeq = seq;
+    }
+  }
+  return maxSeq;
+}
+
 export function rewriteLiveDvbPlaylistFromDisk(
   sessionKey: string,
   sessionDir: string,
-  publicOrigin = ''
+  publicOrigin = '',
+  continuity?: { startNumber?: number; restartCount?: number }
 ): string | null {
   const playlistPath = path.join(sessionDir, 'index.m3u8');
   if (!fs.existsSync(playlistPath)) return null;
@@ -168,20 +182,54 @@ export function rewriteLiveDvbPlaylistFromDisk(
     const raw = fs.readFileSync(playlistPath, 'utf8');
     if (!raw.includes('#EXTM3U')) return null;
     const prefix = publicOrigin ? publicOrigin.replace(/\/+$/, '') : '';
-    return (
-      raw
-        .split(/\r?\n/)
-        .map((line) => {
-          const trimmed = line.trim();
-          if (!trimmed) return '';
-          if (/^seg_\d+\.ts$/i.test(trimmed)) {
-            return `${prefix}/api/dvb-live/${sessionKey}/${trimmed}`;
-          }
-          return trimmed;
-        })
-        .filter((line) => line.length > 0)
-        .join('\n') + '\n'
-    );
+    const startNumber = continuity?.startNumber ?? 0;
+    const restartCount = continuity?.restartCount ?? 0;
+    const startSegName = startNumber > 0 ? `seg_${String(startNumber).padStart(5, '0')}.ts` : '';
+    const containsBoundarySeg = Boolean(startSegName && raw.includes(startSegName));
+    const discSeqValue = restartCount > 0 ? Math.max(0, containsBoundarySeg ? restartCount - 1 : restartCount) : 0;
+
+    const outLines: string[] = [];
+    const lines = raw.split(/\r?\n/);
+    let injectedDiscSeq = false;
+    let injectedBoundaryDisc = false;
+
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+      if (!trimmed) continue;
+      if (trimmed.startsWith('#EXT-X-DISCONTINUITY-SEQUENCE:')) {
+        if (restartCount > 0 && !injectedDiscSeq) {
+          outLines.push(`#EXT-X-DISCONTINUITY-SEQUENCE:${discSeqValue}`);
+          injectedDiscSeq = true;
+        } else {
+          outLines.push(trimmed);
+        }
+        continue;
+      }
+      if (trimmed === '#EXTM3U') {
+        outLines.push(trimmed);
+        if (restartCount > 0 && !injectedDiscSeq && !raw.includes('#EXT-X-DISCONTINUITY-SEQUENCE:')) {
+          outLines.push(`#EXT-X-DISCONTINUITY-SEQUENCE:${discSeqValue}`);
+          injectedDiscSeq = true;
+        }
+        continue;
+      }
+      if (
+        containsBoundarySeg &&
+        !injectedBoundaryDisc &&
+        trimmed.startsWith('#EXTINF:') &&
+        lines[i + 1] &&
+        lines[i + 1].trim().toLowerCase() === startSegName.toLowerCase()
+      ) {
+        outLines.push('#EXT-X-DISCONTINUITY');
+        injectedBoundaryDisc = true;
+      }
+      if (/^seg_\d+\.ts$/i.test(trimmed)) {
+        outLines.push(`${prefix}/api/dvb-live/${sessionKey}/${trimmed}`);
+      } else {
+        outLines.push(trimmed);
+      }
+    }
+    return outLines.join('\n') + '\n';
   } catch {
     return null;
   }

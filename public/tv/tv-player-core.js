@@ -178,6 +178,7 @@ function clearTvFailoverTimer() {
     clearTimeout(tvFailoverTimer);
     tvFailoverTimer = null;
   }
+  clearTvStandbyAutoRetry();
 }
 
 function clearTvHlsRetryTimer() {
@@ -224,7 +225,7 @@ function clearEmbedFrame() {
 function extractTvTrackHostKey(rawUrl) {
   var s = String(rawUrl || '').trim();
   if (!s) return '';
-  if (s.indexOf('/api/hls-proxy') === 0 || s.indexOf('/api/dvb-live') === 0) {
+  if (s.indexOf('/api/hls-proxy') !== -1 || s.indexOf('/api/dvb-live') !== -1) {
     var mUrl = s.match(/[?&]url=([^&]+)/);
     if (mUrl && mUrl[1]) {
       try { s = decodeURIComponent(mUrl[1]); } catch (e) { s = mUrl[1]; }
@@ -248,6 +249,41 @@ function clearVideoWatchdog() {
   }
 }
 
+var tvStandbyAutoRetryTimer = null;
+var tvStandbyRetryCount = 0;
+var tvHealthyStreakSince = 0;
+
+function clearTvStandbyAutoRetry() {
+  if (tvStandbyAutoRetryTimer) {
+    clearTimeout(tvStandbyAutoRetryTimer);
+    tvStandbyAutoRetryTimer = null;
+  }
+}
+
+function scheduleTvStandbyAutoRetry(ch) {
+  clearTvStandbyAutoRetry();
+  if (!ch || !isLocalPlayback || isPaired || activeScreen !== 'player') return;
+  if (tvStandbyRetryCount >= 8) return;
+  var delayMs = tvStandbyRetryCount < 3 ? 6500 : 12000;
+  tvStandbyAutoRetryTimer = setTimeout(function () {
+    tvStandbyAutoRetryTimer = null;
+    if (activeScreen !== 'player' || !isLocalPlayback || isPaired || activeLiveChannel !== ch) return;
+    tvStandbyRetryCount += 1;
+    tvAutoResyncState = { key: '', attempts: [], last: 0 };
+    activeLiveFailedTrackIdxs = {};
+    activeLiveFailedHostKeys = {};
+    ch._inPlaceRecoveryAttempted = false;
+    ch._stage2ManifestRetried = false;
+    if (ch.id && typeof clearTvChannelBadTracks === 'function') {
+      clearTvChannelBadTracks(ch.id);
+    }
+    if (ch.id && typeof clearCachedTvPreplay === 'function') {
+      clearCachedTvPreplay(ch.id);
+    }
+    playTdtChannelOnTv(ch, 0);
+  }, delayMs);
+}
+
 var videoAudioOnlyStartedAt = 0;
 var videoStableAnchorTime = -1;
 var videoStableAnchorSince = 0;
@@ -259,6 +295,7 @@ function resetStablePlaybackTracker() {
   videoStableAnchorTime = -1;
   videoStableAnchorSince = 0;
   videoStableTrackSaved = false;
+  tvHealthyStreakSince = 0;
 }
 
 var videoNoAudioStartedAt = 0;
@@ -281,6 +318,7 @@ function stopLiveStallMonitor() {
   videoNoAudioStartedAt = 0;
   videoNoAudioAnchorTime = 0;
   videoStallReconnectTried = false;
+  tvHealthyStreakSince = 0;
   tvFrameWatch = { count: null, since: 0 };
   tvUnexpectedPauseAt = 0;
 }
@@ -319,7 +357,10 @@ function tryTvAutoResync() {
   var ch=activeLiveChannel;
   var key=String(ch.id||ch.name||currentUrl);
   if(!tvCanAutoResync(tvAutoResyncState,key,Date.now()))return false;
+  ch._inPlaceRecoveryAttempted = false;
+  ch._stage2ManifestRetried = false;
   if(ch.id&&typeof clearTvChannelBadTracks==='function')clearTvChannelBadTracks(ch.id);
+  if(ch.id&&typeof clearCachedTvPreplay==='function')clearCachedTvPreplay(ch.id);
   // Refresh the actual source, not a potentially expired HLS manifest.
   playTdtChannelOnTv(ch,activeLiveTrackIdx);
   return true;
@@ -418,6 +459,20 @@ function startLiveStallMonitor() {
       videoLastProgressTime = curT;
       videoStallStartedAt = 0;
       videoStallReconnectTried = false;
+      if (!tvHealthyStreakSince) {
+        tvHealthyStreakSince = nowMs;
+      } else if (nowMs - tvHealthyStreakSince >= 15000) {
+        tvAutoResyncState = { key: tvAutoResyncState.key || '', attempts: [], last: 0 };
+        tvStandbyRetryCount = 0;
+        if (activeLiveChannel) {
+          activeLiveChannel._inPlaceRecoveryAttempted = false;
+          activeLiveChannel._stage2ManifestRetried = false;
+        }
+        if (Object.keys(activeLiveFailedTrackIdxs).length > 0 || Object.keys(activeLiveFailedHostKeys).length > 0) {
+          activeLiveFailedTrackIdxs = {};
+          activeLiveFailedHostKeys = {};
+        }
+      }
       if (!videoStableTrackSaved && activeLiveChannel && activeLiveChannel.id && typeof saveTvGoodTrackIndex === 'function') {
         if (videoStableAnchorTime < 0) {
           videoStableAnchorTime = curT;
@@ -429,6 +484,7 @@ function startLiveStallMonitor() {
       }
       return;
     }
+    tvHealthyStreakSince = 0;
     if (!videoStallStartedAt) {
       videoStallStartedAt = nowMs;
       return;
@@ -457,6 +513,15 @@ function startLiveStallMonitor() {
       videoStallStartedAt = nowMs;
       videoStallReconnectTried = false;
       if (activeLiveChannel && isLocalPlayback && !isPaired) {
+        if (samsung && !activeLiveChannel._stage2ManifestRetried && hlsInstance && currentUrl) {
+          activeLiveChannel._stage2ManifestRetried = true;
+          try {
+            hlsInstance.stopLoad();
+            hlsInstance.loadSource(currentUrl);
+            hlsInstance.startLoad(-1);
+            return;
+          } catch (eStage2) {}
+        }
         // Bounded retunes have already been attempted; don't keep reloading
         // the same stale manifest in an endless loop.
         triggerPlaybackFailover('Automatic live recovery exhausted');
@@ -602,9 +667,16 @@ function startLiveVisualWatchdog() {
 }
 
 // Match the mobile direct-play policy on Android TV. Keep explicit AAC
-// conversion requests and existing compatibility handling for older TVs.
+// conversion requests and existing compatibility handling for older TVs,
+// while skipping forced per-segment remuxing on clean AAC public CDNs.
 function tvShouldForceAac(url, smartTv, googleTv) {
-  return smartTv && !googleTv && /^\/api\/hls-proxy/i.test(url) && !/[?&]aac=1(?:&|$)/.test(url);
+  if (!smartTv || googleTv || !/^\/api\/hls-proxy/i.test(url) || /[?&]aac=1(?:&|$)/.test(url)) return false;
+  var decoded = String(url || '');
+  try { decoded = decodeURIComponent(decoded); } catch (eDec) {}
+  if (/(?:otteravision\.com|ottera\.tv|rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net|lovetv\.es|samsung\.wurl\.tv|samsungtvplus|pluto\.tv|amagi\.tv|plex\.tv)/i.test(decoded)) {
+    return false;
+  }
+  return true;
 }
 var tvPlaybackHealth = {
   started: false,
@@ -703,6 +775,7 @@ function markVideoFrameActive() {
     tvPlaybackHealth.recoverySucceeded += 1;
   }
   clearVideoWatchdog();
+  clearTvStandbyAutoRetry();
   autoFailoverLock = false;
   videoAudioOnlyStartedAt = 0;
   // Metadata/canplay may fire repeatedly without advancing playback. Only
@@ -1175,7 +1248,11 @@ function triggerPlaybackFailover(reasonText) {
       }, 150);
       return;
     }
+    var retryTargetCh = ch;
     showStandbyError(ch.name || hudTitle.textContent, tvT('signalTempUnavail') + (reasonText ? ' (' + reasonText + ')' : '') + '.');
+    if (isLocalPlayback && !isPaired && currentIsLive) {
+      scheduleTvStandbyAutoRetry(retryTargetCh);
+    }
     return;
   }
 
@@ -1511,16 +1588,16 @@ function applyVideoState(vs, forceReload) {
       startFragPrefetch: true,
       testBandwidth: false,
       startPosition: isLive ? -1 : targetSec,
-      liveSyncDurationCount: isLive ? ((googleTv || samsungTv) ? 4 : (smartTv ? 3 : (isDvbLive ? 2 : 3))) : 3,
-      liveMaxLatencyDurationCount: isLive ? (googleTv ? 12 : (smartTv ? 9 : 8)) : 12,
+      liveSyncDurationCount: isLive ? (samsungTv ? 5 : (googleTv ? 4 : (smartTv ? 3 : (isDvbLive ? 2 : 3)))) : 3,
+      liveMaxLatencyDurationCount: isLive ? (samsungTv ? 15 : (googleTv ? 12 : (smartTv ? 9 : 8))) : 12,
       maxLiveSyncPlaybackRate: isLive && !googleTv && !samsungTv ? 1.03 : 1,
       backBufferLength: smartTv ? 15 : (isLive ? 24 : 30),
-      maxBufferLength: smartTv ? 30 : (isLive ? 36 : 45),
-      maxMaxBufferLength: smartTv ? 60 : (isLive ? 72 : 90),
-      maxBufferHole: 0.5,
+      maxBufferLength: smartTv ? 32 : (isLive ? 36 : 45),
+      maxMaxBufferLength: smartTv ? 64 : (isLive ? 72 : 90),
+      maxBufferHole: samsungTv ? 1.2 : 0.5,
       highBufferWatchdogPeriod: 2,
       nudgeOffset: 0.1,
-      nudgeMaxRetry: 10,
+      nudgeMaxRetry: samsungTv ? 16 : 10,
       capLevelToPlayerSize: true,
       maxAudioFramesDrift: isLive ? 3 : 4,
       abrEwmaDefaultEstimate: googleTv && isLive ? 1600000 : (smartTv ? 2400000 : (isLive ? 3600000 : 4500000)),
@@ -1528,15 +1605,15 @@ function applyVideoState(vs, forceReload) {
       abrEwmaSlowLive: 6.0,
       abrBandWidthFactor: 0.9,
       abrBandWidthUpFactor: 0.78,
-      manifestLoadingTimeOut: isDvbLive ? 12000 : 12000,
-      manifestLoadingMaxRetry: 4,
-      manifestLoadingRetryDelay: 250,
-      levelLoadingTimeOut: 12000,
-      levelLoadingMaxRetry: 4,
-      levelLoadingRetryDelay: 250,
-      fragLoadingTimeOut: 14000,
-      fragLoadingMaxRetry: 6,
-      fragLoadingRetryDelay: 300,
+      manifestLoadingTimeOut: isDvbLive ? 14000 : 12000,
+      manifestLoadingMaxRetry: (samsungTv && isLive) ? 8 : 4,
+      manifestLoadingRetryDelay: 350,
+      levelLoadingTimeOut: isDvbLive ? 14000 : 12000,
+      levelLoadingMaxRetry: (samsungTv && isLive) ? 8 : 4,
+      levelLoadingRetryDelay: 350,
+      fragLoadingTimeOut: isDvbLive ? 16000 : 14000,
+      fragLoadingMaxRetry: (samsungTv && isLive) ? 10 : 6,
+      fragLoadingRetryDelay: 350,
       xhrSetup: function (xhr, url) {
         if (typeof tvBelixSessionKey === 'string' && tvBelixSessionKey && url && url.indexOf('/api/belix/') !== -1) {
           try { xhr.setRequestHeader('X-Belix-Session', tvBelixSessionKey); } catch (eHdr) {}
@@ -1580,6 +1657,8 @@ function applyVideoState(vs, forceReload) {
     hls.on(window.Hls.Events.FRAG_BUFFERED, function () {
       nonFatalMediaErrors = 0;
       nonFatalNetErrors = 0;
+      if (netErrorCount > 0) netErrorCount = 0;
+      if (mediaErrorCount > 0) mediaErrorCount = 0;
     });
     hls.on(window.Hls.Events.ERROR, function (_ev, data) {
       if (hlsInstance !== hls || !data) return;
@@ -1632,9 +1711,15 @@ function applyVideoState(vs, forceReload) {
           (data.details === window.Hls.ErrorDetails.FRAG_PARSING_ERROR ||
             data.details === window.Hls.ErrorDetails.BUFFER_APPEND_ERROR)
         ) {
+          if (samsungTv && isLive && videoEl && !videoEl.seeking) {
+            var ssaiGap = tvNextBufferedGap(videoEl.buffered, Number(videoEl.currentTime));
+            if (ssaiGap !== null) { try { videoEl.currentTime = ssaiGap; } catch (eSsai) {} }
+          }
           nonFatalMediaErrors++;
           var nowMs = Date.now();
-          if (nonFatalMediaErrors >= 3 && nowMs - lastNonFatalMediaAt > 12000) {
+          var recoveryThreshold = (samsungTv && isLive) ? 2 : 3;
+          var recoveryCooldownMs = (samsungTv && isLive) ? 6000 : 12000;
+          if (nonFatalMediaErrors >= recoveryThreshold && nowMs - lastNonFatalMediaAt > recoveryCooldownMs) {
             lastNonFatalMediaAt = nowMs;
             nonFatalMediaErrors = 0;
             try { hls.recoverMediaError(); } catch (e) {}
@@ -1658,8 +1743,21 @@ function applyVideoState(vs, forceReload) {
           hls.loadSource(absProxied);
           return;
         }
-        var isHardHttpFailure = httpStatus === 404 || httpStatus === 410 || httpStatus === 424 || httpStatus === 502 || httpStatus === 503 || httpStatus === 512;
-        if (isLive && !isHardHttpFailure && netErrorCount <= 2) {
+        var isDvbOrLiveProxy =
+          currentUrl.indexOf('/api/dvb-live/') !== -1 ||
+          currentUrl.indexOf('/api/iptv/live/') !== -1;
+        var isRecoverableLiveHls =
+          isLive &&
+          (isDvbOrLiveProxy ||
+            currentUrl.indexOf('/api/hls-proxy') !== -1 ||
+            /^https?:\/\//i.test(currentUrl));
+        var isHardHttpFailure =
+          !isDvbOrLiveProxy &&
+          (isRecoverableLiveHls
+            ? (httpStatus === 401 || httpStatus === 403 || httpStatus === 410)
+            : (httpStatus === 404 || httpStatus === 410 || httpStatus === 424 || httpStatus === 502 || httpStatus === 503 || httpStatus === 512));
+        var maxLiveNetRetries = isDvbOrLiveProxy ? 4 : (isRecoverableLiveHls ? 3 : 2);
+        if (isLive && !isHardHttpFailure && netErrorCount <= maxLiveNetRetries) {
           clearTvHlsRetryTimer();
           tvHlsRetryTimer = setTimeout(function () {
             tvHlsRetryTimer = null;
@@ -1670,7 +1768,7 @@ function applyVideoState(vs, forceReload) {
                 hls.startLoad(-1);
               } catch (e) {}
             }
-          }, 700 * netErrorCount);
+          }, Math.min(2400, 650 * netErrorCount));
         } else if (!isLive && netErrorCount <= 1 && !isHardHttpFailure) {
           clearTvHlsRetryTimer();
           tvHlsRetryTimer = setTimeout(function () {

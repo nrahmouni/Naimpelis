@@ -8,6 +8,7 @@ import { streamingFetch } from '../../utils/tlsFetch.ts';
 import {
   curlGetBuffer,
   getPreferredUpstreamUa,
+  isCleanAacPublicCdnUrl,
   isDvbHeadendStream,
   markHostNeedsCurlFallback,
   resolveKnownUpstreamReferer,
@@ -61,7 +62,9 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
   const targetUrl = String(req.query.url || '');
   const replayChannelId = String(req.query.channelId || '').trim();
   const referer = resolveKnownUpstreamReferer(targetUrl, String(req.query.referer || ''));
-  const forceAac = req.query.aac === '1' || isDvbHeadendStream(targetUrl);
+  const forceAac =
+    (req.query.aac === '1' && !isCleanAacPublicCdnUrl(targetUrl)) ||
+    isDvbHeadendStream(targetUrl);
   if (!targetUrl) {
     res.status(400).end();
     return;

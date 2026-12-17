@@ -980,6 +980,13 @@ try {
         if (window.webapis && window.webapis.appcommon && window.webapis.appcommon.setScreenSaver) {
           window.webapis.appcommon.setScreenSaver(prevent ? 0 : 1);
         }
+        if (window.tizen && window.tizen.power) {
+          if (prevent && window.tizen.power.request) {
+            window.tizen.power.request('SCREEN', 'SCREEN_NORMAL');
+          } else if (!prevent && window.tizen.power.release) {
+            window.tizen.power.release('SCREEN');
+          }
+        }
         if (window.webOS && window.webOS.service && window.webOS.service.request) {
           window.webOS.service.request('luna://com.webos.service.tvpower', {
             method: 'power/setScreenSaver',

@@ -20,7 +20,13 @@ function tvGamePushHistory() {
   try {
     if(TV_GAME_HISTORY_CLOSING)return;
     TV_GAME_HISTORY_TOKEN='riffan-game-'+TV_GAME_OPEN_TOKEN+'-'+Date.now();
-    var state=Object.assign({},history.state||{});
+    var state={};
+    var prevState=history.state;
+    if(prevState&&typeof prevState==='object'){
+      for(var k in prevState){
+        if(Object.prototype.hasOwnProperty.call(prevState,k))state[k]=prevState[k];
+      }
+    }
     state.riffanGameToken=TV_GAME_HISTORY_TOKEN;
     history.pushState(state,'',location.href);
   } catch(e) { TV_GAME_HISTORY_TOKEN=null; }
@@ -588,6 +594,34 @@ function launchTvGameSafely(gameId, scr) {
     showTvGameLoadError(scr, gameId);
   }
 }
+function injectTvGameHudScaleStyles(frame) {
+  try {
+    var doc = frame && frame.contentDocument;
+    if (!doc || !doc.head) return;
+    if (doc.documentElement && doc.documentElement.className.indexOf('is-tv-hud-large') === -1) {
+      doc.documentElement.className += (doc.documentElement.className ? ' ' : '') + 'is-tv-hud-large';
+    }
+    if (doc.getElementById('tv-10ft-game-hud-override')) return;
+    var styleEl = doc.createElement('style');
+    styleEl.id = 'tv-10ft-game-hud-override';
+    styleEl.textContent =
+      '.is-tv-hud-large #hud:not(.dr-plate){font-size:clamp(18px,2.6vh,28px)!important;padding-right:196px!important;}' +
+      '.is-tv-hud-large #panel .sheet{width:min(620px,92%)!important;padding:clamp(22px,4.5vh,40px)!important;}' +
+      '.is-tv-hud-large #panel .sheet small{font-size:clamp(13px,1.7vh,17px)!important;}' +
+      '.is-tv-hud-large #panel .sheet p,.is-tv-hud-large #panel .sheet .help{font-size:clamp(16px,2.2vh,22px)!important;}' +
+      '.is-tv-hud-large #panel button,.is-tv-hud-large .overlay .btn,.is-tv-hud-large #overlay .btn,' +
+      '.is-tv-hud-large .screen .btn,.is-tv-hud-large .menu-nav .menu-btn{font-size:clamp(18px,2.5vh,25px)!important;min-height:48px!important;padding:12px 22px!important;}' +
+      '.is-tv-hud-large #back,.is-tv-hud-large #hint,.is-tv-hud-large .game-guide,.is-tv-hud-large .controls-hint{font-size:clamp(15px,2vh,20px)!important;}' +
+      '.is-tv-hud-large .dialog{width:min(680px,94%)!important;padding:clamp(24px,4vh,42px)!important;}' +
+      '.is-tv-hud-large .dialog-description,.is-tv-hud-large .instructions p,.is-tv-hud-large .setting-row strong{font-size:clamp(17px,2.2vh,22px)!important;}' +
+      '.is-tv-hud-large .hud-level,.is-tv-hud-large .hud-meters{padding:18px 24px!important;}' +
+      '.is-tv-hud-large .hud-level>strong,.is-tv-hud-large .hud-meters strong{font-size:clamp(22px,3vh,32px)!important;}' +
+      '.is-tv-hud-large .hud-level>small,.is-tv-hud-large .hud-meters span,.is-tv-hud-large .eyebrow{font-size:clamp(12px,1.6vh,16px)!important;}' +
+      '.is-tv-hud-large .topbar .main-nav button,.is-tv-hud-large .text-button,.is-tv-hud-large .primary-button{font-size:clamp(16px,2.1vh,22px)!important;}';
+    doc.head.appendChild(styleEl);
+  } catch (eHud) {}
+}
+
 function openTvGame(gameId) {
   closeTvGame();
   var scr=document.getElementById('tv-games-screen');if(!scr)return;
@@ -605,10 +639,13 @@ function openTvGame(gameId) {
   scr.appendChild(frame);
   var escapeButton=document.createElement('button');escapeButton.type='button';escapeButton.id='tv-premium-exit';
   escapeButton.textContent='Atrás · Salir';escapeButton.setAttribute('aria-label','Salir del juego');
-  escapeButton.style.cssText='position:absolute;top:8px;right:10px;z-index:2147483647;background:#101827e8;border:1px solid #ffffff66;border-radius:8px;padding:6px 12px;color:#fff;font:600 13px Arial;cursor:pointer;';
+  escapeButton.style.cssText='position:absolute;top:12px;right:16px;z-index:2147483647;background:#101827f2;border:2px solid #ffffffc4;border-radius:12px;padding:10px 20px;min-height:46px;color:#fff;font:800 19px Arial,sans-serif;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,0.65);';
   escapeButton.onclick=function(){TV_GAME_BACK_UNTIL=Date.now()+500;closeTvGame();};scr.appendChild(escapeButton);
   tvGamePushHistory();tvGameFocusHost();
-  frame.onload=function(){if(TV_GAME_ACTIVE===selected.id&&frame===document.getElementById('tv-riffan-racing-frame'))tvGameFocusHost();};
+  frame.onload=function(){
+    injectTvGameHudScaleStyles(frame);
+    if(TV_GAME_ACTIVE===selected.id&&frame===document.getElementById('tv-riffan-racing-frame'))tvGameFocusHost();
+  };
   clearInterval(TV_GAME_FOCUS_TIMER);
   TV_GAME_FOCUS_TIMER=setInterval(function(){if(TV_GAME_ACTIVE&&document.activeElement!==scr&&document.activeElement!==escapeButton)tvGameFocusHost();},250);
 }

@@ -102,8 +102,26 @@ export interface ExtractedStreamResult {
   expiresAt: number;
 }
 
+const CLEAN_AAC_PUBLIC_CDN_RE =
+  /(?:^|[./])(otteravision\.com|ottera\.tv|rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net|lovetv\.es|samsung\.wurl\.tv|samsungtvplus|pluto\.tv|amagi\.tv|plex\.tv)(?:[/:?&#]|$)/i;
+
 export function isDvbHeadendStream(urlStr: string): boolean {
   return urlStr.includes('90.163.85.113:8093');
+}
+
+export function isCleanAacPublicCdnUrl(urlStr: string): boolean {
+  const raw = String(urlStr || '').trim();
+  if (!raw) return false;
+  let candidate = raw;
+  if (raw.includes('/api/hls-proxy') || raw.includes('/api/ts-proxy')) {
+    try {
+      const parsed = new URL(raw, 'http://localhost');
+      candidate = parsed.searchParams.get('url') || raw;
+    } catch {
+      // keep raw
+    }
+  }
+  return !isDvbHeadendStream(candidate) && CLEAN_AAC_PUBLIC_CDN_RE.test(candidate);
 }
 
 export function isChineseIptvStream(urlStr: string): boolean {
@@ -206,7 +224,9 @@ export function buildHlsProxyUrl(
   transcodeAudio = false,
   originPrefix = ''
 ): string {
-  const needsAac = transcodeAudio || isDvbHeadendStream(rawM3u8Url);
+  const needsAac =
+    isDvbHeadendStream(rawM3u8Url) ||
+    (transcodeAudio && !isCleanAacPublicCdnUrl(rawM3u8Url));
   return `${originPrefix}/api/hls-proxy/stream.m3u8?url=${encodeURIComponent(rawM3u8Url)}&referer=${encodeURIComponent(referer)}${needsAac ? '&aac=1' : ''}${originPrefix ? '&abs=1' : ''}`;
 }
 
@@ -220,7 +240,10 @@ export function buildTsProxyUrl(
     /\.(m4s|mp4|cmfv|cmfa)(\?|$)/i.test(rawMediaUrl) ||
     /\/segs\/[^/]+\/init\./i.test(rawMediaUrl);
   const ext = isMp4Segment ? 'segment.m4s' : 'segment.ts';
-  const needsAac = !isMp4Segment && (transcodeAudio || isDvbHeadendStream(rawMediaUrl));
+  const needsAac =
+    !isMp4Segment &&
+    (isDvbHeadendStream(rawMediaUrl) ||
+      (transcodeAudio && !isCleanAacPublicCdnUrl(rawMediaUrl)));
   return `${originPrefix}/api/ts-proxy/${ext}?url=${encodeURIComponent(rawMediaUrl)}&referer=${encodeURIComponent(referer)}${needsAac ? '&aac=1' : ''}`;
 }
 
