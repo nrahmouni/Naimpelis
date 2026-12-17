@@ -1312,7 +1312,7 @@ function setTvConnectionPhase(phase) {
   tvConnectionPhase = phase;
   standbyOverlay.setAttribute('data-connection-active','true');
   standbySpinner.setAttribute('data-phase', phase);
-  standbyRoomPill.textContent = tvT(phase === 'switching' ? 'connectionSwitching' : phase === 'buffering' ? 'connectionBuffering' : 'connectionConnecting');
+  standbyRoomPill.textContent = tvT(phase === 'switching' || phase === 'buffering' ? 'connectionBuffering' : 'connectionConnecting');
   if (phase === 'buffering') paintTvConnectionProgress(Math.max(tvConnectionValue,62));
   if (!tvConnectionInterval) tvConnectionInterval = setInterval(function () {
     if (activeScreen !== 'player' || standbyOverlay.style.display === 'none' || standbySpinner.style.display === 'none') { stopTvConnectionProgress(); return; }

@@ -80,7 +80,7 @@ function setCachedTvPreplay(chId, idx, data) {
   var k = getTvPreplayCacheKey(chId, idx);
   liveExtractCache[k] = {
     data: data,
-    expiresAt: Date.now() + 90 * 1000
+    expiresAt: Date.now() + 20 * 1000
   };
 }
 
@@ -1001,15 +1001,14 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
 
   var preplayCandidates = buildOrderedTvPreplayTracks(ch, idx, Boolean(isFailoverAttempt));
   var isVerifiedProviderStream = streamUrl.indexOf('/api/providers/live/') === 0;
-  var requiresMultiServerCheck = Boolean(
-    !isFailoverAttempt &&
-    !isVerifiedProviderStream &&
-    preplayCandidates.length >= 1 &&
-    isVisualProtectedChannel
-  );
+  var requiresMultiServerCheck = Boolean(ch.channels.length > 1 || isVisualProtectedChannel);
+  if (requiresMultiServerCheck && !preplayCandidates.length) {
+    showStandbyError(ch.name, tvT('noBroadcast'));
+    return;
+  }
 
   // 3. Optimistic zapping for verified IPTV provider streams & fast direct channels while refining in background
-  if (isInstantDirectUrl && !requiresMultiServerCheck) {
+  if (isInstantDirectUrl && !requiresMultiServerCheck && ch.channels.length === 1) {
     startMatchedLiveUrl(streamUrl, idx, '', track.label);
     if (preplayCandidates.length > 0 && !isVerifiedProviderStream) {
       var bgPreplayReq = {
@@ -1049,12 +1048,7 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   // 4. Multi-server pre-playback verification BEFORE opening (mandatory for Sports, DAZN, Movistar, Antena 3 & laSexta on Smart TV)
   if (preplayCandidates.length > 0) {
     var probeList = preplayCandidates.slice(0, 12);
-    if (requiresMultiServerCheck && standbySubText) {
-      standbySubText.textContent =
-        probeList.length > 1
-          ? 'Verificando señal en directo entre ' + Math.min(12, probeList.length) + ' fuentes...'
-          : 'Comprobando que la señal esté emitiendo en directo...';
-    }
+    if (requiresMultiServerCheck && standbySubText) standbySubText.textContent = epgLabel;
     var preplayReq = {
       channelId: ch.id,
       channelName: ch.name || 'Live TV',
@@ -1100,12 +1094,9 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
         );
         return;
       }
-      if (preData && preData.success === false && (preData.code === 'slate_waiting' || preData.code === 'no_working_stream' || isVisualProtectedChannel)) {
-        if (ch.channels && ch.channels.length > 1 && idx + 1 < ch.channels.length) {
-          playTdtChannelOnTv(ch, idx + 1, true);
-          return;
-        }
-        fallbackExtractSingleTrack();
+      if (requiresMultiServerCheck) {
+        // Never start unverified candidates one by one after a failed batch.
+        showStandbyError(ch.name, tvT('noBroadcast'));
         return;
       }
       fallbackExtractSingleTrack();

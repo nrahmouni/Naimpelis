@@ -1525,3 +1525,5 @@
 .tv-connection-progress[data-phase="switching"] .tv-connection-beam {background:linear-gradient(90deg,#a16a38,#ffc88f,#fff3d4);}
 @media(max-height:460px){#standby-overlay .standby-channel-badge {height:42px;margin-bottom:6px;}#standby-overlay .standby-title {font-size:22px!important;}#standby-overlay .room-live-pill {font-size:12px;margin-bottom:8px;}#standby-overlay .standby-sub {font-size:11px;margin:6px 0;} .tv-connection-progress {max-width:58%;}.tv-connection-percent {font-size:13px;margin-bottom:5px;}}
 @media(prefers-reduced-motion:reduce){.tv-connection-beam {-webkit-transition:none;transition:none;}}
+
+.tv-connection-progress[data-phase="switching"] .tv-connection-beam {background:linear-gradient(90deg,#7354e8,#c9adff,#faf7ff);}

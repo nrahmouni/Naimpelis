@@ -1,4 +1,7 @@
 import { collectVisualRound } from './visualStartup';
+import { createPreplayLimiter } from './preplayConcurrency.ts';
+
+const foregroundPreplayLimiter = createPreplayLimiter(12);
 import type { Express, Request, Response } from 'express';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import {
@@ -1243,36 +1246,37 @@ export function registerPrePlaybackRoutes(app: Express): void {
       const epgPromise = ensureEpgScheduleReady(650).catch(() => false);
 
       let belixProbeChain: Promise<unknown> = Promise.resolve();
+      let preplayClosed = false;
+      res.once('close', () => { preplayClosed = true; });
 
       const verifyOne = async (entry: { tr: typeof rawTracks[number]; origIdx: number }) => {
         const isBelix = entry.tr.sourceUrl.startsWith('/api/belix/');
-        const doVerify = async () =>
-          verifySignalHealth({
+        const doVerify = async () => {
+          if (preplayClosed) return null;
+          return foregroundPreplayLimiter.tryRun(() => verifySignalHealth({
             sourceUrl: entry.tr.sourceUrl,
             resolverType: entry.tr.resolverType || 'tdt_hls',
             belixSessionKey,
-          });
+          }));
+        };
 
         const sigPromise = isBelix
           ? (belixProbeChain = belixProbeChain.then(doVerify, doVerify))
           : doVerify();
 
         const timeoutMs = isBelix ? 2_800 : 2_600;
-        let wrapperTimedOut = false;
-        const sig = await Promise.race([
-          sigPromise,
-          new Promise<Awaited<ReturnType<typeof verifySignalHealth>>>((resolve) =>
-            setTimeout(() => {
-              wrapperTimedOut = true;
-              resolve({
-                alive: false,
-                reason: 'Tiempo de espera agotado al comprobar la señal.',
-                latencyMs: timeoutMs,
-                detectedAudioLangs: [],
-              });
-            }, timeoutMs)
-          ),
-        ]);
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const outcome = await Promise.race([
+          sigPromise.catch(() => null),
+          new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); }),
+        ]).finally(() => { if (timer) clearTimeout(timer); });
+        const wrapperTimedOut = outcome === null;
+        const sig: Awaited<ReturnType<typeof verifySignalHealth>> = outcome ?? {
+          alive: false,
+          reason: 'Comprobación pendiente o tiempo de espera agotado.',
+          latencyMs: timeoutMs,
+          detectedAudioLangs: [],
+        };
         const detected =
           sig.detectedAudioLangs.length > 0
             ? sig.detectedAudioLangs
@@ -1315,12 +1319,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
             startupMs: sig.latencyMs,
             failed: true,
           });
-        } else {
-          channelHealthMonitor.recordPlaybackFeedback(entry.tr.sourceUrl, {
-            startupMs: sig.latencyMs,
-            failed: false,
-          });
         }
+        // A probe is not a successful viewer playback. Do not reinforce
+        // ranking with simulated successes or wrapper timeouts.
         return {
           ...entry,
           alive: sig.alive,
@@ -1376,6 +1377,13 @@ export function registerPrePlaybackRoutes(app: Express): void {
         _tr: PreplayTrackInput
       ): boolean => false;
 
+      const isEligibleWinner = (r: EvaluatedEntry): boolean => {
+        if (!r.alive || r.verification.mseIncompatible || (r.verification.macroblockErrors || 0) > 0) return false;
+        const status = getCachedVisualStatus(r.resolvedStreamUrl || r.tr.sourceUrl) || getCachedVisualStatus(r.tr.sourceUrl);
+        return status?.status !== 'promo_trap' && status?.status !== 'slate_waiting' &&
+          !isPromoTrapStream(r.resolvedStreamUrl || r.tr.sourceUrl) && !isPromoTrapStream(r.tr.sourceUrl);
+      };
+
       const runWave = async (entries: typeof workingList) => {
         let waveResolved = false;
         let graceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1398,7 +1406,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
           let cursor = 0;
           const workerCount = Math.min(5, entries.length);
           const runNext = () => {
-            if (waveResolved) return;
+            if (waveResolved || preplayClosed) { finishWave(); return; }
             const idx = cursor;
             cursor += 1;
             if (idx >= entries.length) return;
@@ -1407,6 +1415,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
             const isTrustedEntry = isOfficialTdtTrack(entry.tr) || isWarmProviderTrack(entry.tr);
             void verifyOne(entry)
               .then((evaluated) => {
+                if (waveResolved || preplayClosed) return;
                 pushEvaluated(evaluated);
                 if (isTrustedEntry) {
                   pendingTrustedCount = Math.max(0, pendingTrustedCount - 1);
@@ -1417,6 +1426,11 @@ export function registerPrePlaybackRoutes(app: Express): void {
                     graceTimer = setTimeout(finishWave, 200);
                     return;
                   }
+                }
+                if (!preferSelectedSignal && !requireVisualSync && isEligibleWinner(evaluated) &&
+                    evaluated.verification.langVerified && !graceTimer &&
+                    !isFlagshipAtresmedia && !isLiveSportsEvent) {
+                  graceTimer = setTimeout(finishWave, 180);
                 }
                 const enoughAlive = isFlagshipAtresmedia
                   ? aliveMatches.length >= 2 || pendingTrustedCount === 0
@@ -1435,6 +1449,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
                   graceTimer = setTimeout(finishWave, 140);
                 }
               })
+              .catch(() => { /* unexpected probe failure is isolated */ })
               .finally(() => {
                 pending -= 1;
                 if (pending <= 0) {
@@ -1454,8 +1469,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
         await runWave(workingList.slice(0, 5));
         if (
           workingList.length > 5 &&
-          aliveMatches.length === 0 &&
-          Date.now() - routeStartedAt < 2_400
+          !preplayClosed &&
+          !aliveMatches.some(isEligibleWinner) &&
+          Date.now() - routeStartedAt < 2_800
         ) {
           await runWave(workingList.slice(5, 10));
         }
@@ -1464,8 +1480,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
           timedOutWithoutWinner = aliveMatches.length === 0;
+          preplayClosed = true;
           resolve();
-        }, 3_200);
+        }, 4_800);
         void runBatchedPreplay()
           .then(() => {
             clearTimeout(timer);
@@ -1477,6 +1494,9 @@ export function registerPrePlaybackRoutes(app: Express): void {
             resolve();
           });
       });
+
+      preplayClosed = true;
+      if (res.destroyed || res.writableEnded) return;
 
       // Move heavy FFmpeg visual motion verification to non-blocking background by default so Play never stalls.
       // Cached visual results are still respected immediately during ranking below.
@@ -1537,7 +1557,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         return res.status(allTimedOut ? 504 : 404).json({
           success: false,
           discardedTrackUrls: allEvaluated
-            .filter((r) => !r.alive)
+            .filter((r) => !r.alive && !r.wrapperTimedOut)
             .map((r) => r.tr.sourceUrl),
           error: allTimedOut
             ? 'Tiempo de espera agotado al verificar la señal en origen.'
@@ -1550,7 +1570,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
       }
 
       const discardedSet = new Set<string>(
-        allEvaluated.filter((r) => !r.alive).map((r) => r.tr.sourceUrl)
+        allEvaluated.filter((r) => !r.alive && !r.wrapperTimedOut).map((r) => r.tr.sourceUrl)
       );
 
       const rankedAlive = rankVerifiedSignals(
@@ -1667,7 +1687,6 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const rawBackupMatch =
           playableAlive[1]?.resolvedStreamUrl ||
           playableAlive[1]?.tr.sourceUrl ||
-          workingList.find((w) => w.origIdx !== primaryMatch.origIdx && !discardedSet.has(w.tr.sourceUrl))?.tr.sourceUrl ||
           null;
         const backupMatch = rawBackupMatch
           ? adaptTvPlayableUrl(rawBackupMatch, playableAlive[1]?.verification)

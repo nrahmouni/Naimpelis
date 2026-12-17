@@ -60,9 +60,9 @@ export function ChannelConnectionProgress({ lang, phase, title, compact, active,
   const label = done
     ? pickLang(lang, { es: 'Señal lista', ca: 'Senyal a punt', en: 'Stream ready' })
     : phase === 'switching'
-      ? pickLang(lang, { es: 'Cambiando señal', ca: 'Canviant senyal', en: 'Switching source' })
+      ? pickLang(lang, { es: 'Sincronizando emisión', ca: 'Sincronitzant emissió', en: 'Synchronizing stream' })
       : phase === 'recovering' || phase === 'reconnecting'
-        ? pickLang(lang, { es: 'Restableciendo conexión', ca: 'Restablint connexió', en: 'Restoring connection' })
+        ? pickLang(lang, { es: 'Sincronizando emisión', ca: 'Sincronitzant emissió', en: 'Synchronizing stream' })
         : phase === 'buffering'
           ? pickLang(lang, { es: 'Sincronizando emisión', ca: 'Sincronitzant emissió', en: 'Synchronizing stream' })
           : pickLang(lang, { es: 'Conectando', ca: 'Connectant', en: 'Connecting' });

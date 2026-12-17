@@ -25,6 +25,8 @@ test('prePlaybackVerifier preserves wrapper-timeout signals, expands wave batchi
   assert.ok(Number(batches[1][2]) >= 10);
   assert.ok(preplaySrc.includes('const isTvClient ='));
   assert.ok(preplaySrc.includes('tvMode: isTvClient'));
+  assert.ok(preplaySrc.includes('createPreplayLimiter(12)'));
+  assert.ok(preplaySrc.includes('!r.alive && !r.wrapperTimedOut'));
 });
 
 test('useLiveAndQueuePlayback retries remaining untried candidates before reporting failure', () => {

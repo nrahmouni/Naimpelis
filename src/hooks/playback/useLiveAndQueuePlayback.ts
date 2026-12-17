@@ -25,6 +25,7 @@ import {
 } from '../../utils/tvTrackPreferences';
 import { toHttpsSafeLiveStreamUrl } from '../../utils/videoPlaybackStateMachine';
 import { beginPlaybackTrace } from '../../utils/playbackDiagnosticTracer';
+import { fetchWithHardTimeout } from './preplayClientGuard';
 
 interface LiveQueueExtras {
   handlePlayMovie: (
@@ -116,7 +117,7 @@ async function verifyChannelPreplay(opts: {
 }> {
   try {
     const isTvEnv = isGoogleTvEnvironment();
-    const res = await fetch('/api/verify/preplay', {
+    const res = await fetchWithHardTimeout('/api/verify/preplay', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -130,8 +131,7 @@ async function verifyChannelPreplay(opts: {
         platform: isTizenTvRuntime() ? 'tizen' : isWebOsTvRuntime() ? 'webos' : undefined,
         tracks: opts.tracks,
       }),
-      signal: opts.signal,
-    });
+    }, opts.signal, 8_000);
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.success) {
       return {
@@ -737,6 +737,7 @@ export function useLiveAndQueuePlayback(
 
       const resolvedSigResolver = resolvedSignal.resolverType || 'tdt_hls';
       const canZapOptimistically =
+        orderedCandidates.length === 1 &&
         allowSameChannelBackup &&
         isInstantDirectTdtStream(resolvedSignal.sourceUrl, resolvedSigResolver);
 
@@ -821,7 +822,7 @@ export function useLiveAndQueuePlayback(
               sourceUrl: sig.sourceUrl,
               resolverType: sig.resolverType || 'tdt_hls',
             })),
-            fastMode: true,
+            fastMode: false,
             signal,
           });
         if (reqSeq !== extractionReqSeqRef.current) return;
@@ -834,7 +835,7 @@ export function useLiveAndQueuePlayback(
           );
           const retryPool =
             remainingCandidates.length > 0 && remainingCandidates.length < orderedCandidates.length
-              ? remainingCandidates.slice(0, 4)
+              ? remainingCandidates.slice(0, 5)
               : [];
 
           if (retryPool.length > 0) {
@@ -850,7 +851,7 @@ export function useLiveAndQueuePlayback(
                 sourceUrl: sig.sourceUrl,
                 resolverType: sig.resolverType || 'tdt_hls',
               })),
-              fastMode: true,
+              fastMode: false,
               signal,
             });
             if (reqSeq !== extractionReqSeqRef.current) return;
@@ -913,7 +914,7 @@ export function useLiveAndQueuePlayback(
                 resolverType: 'tdt_hls',
               },
             ],
-            fastMode: true,
+            fastMode: false,
             signal,
           });
           if (reqSeq !== extractionReqSeqRef.current) return;
@@ -1049,21 +1050,6 @@ export function useLiveAndQueuePlayback(
       playCinemaSound('play');
     } catch {
       if (signal.aborted || reqSeq !== extractionReqSeqRef.current) return;
-      if (allowSameChannelBackup && effectiveTdtCh.channels.length > 1) {
-        const nextFailed = getNextFailedSet(failedSignals);
-        const nextIdx = effectiveTdtCh.channels.findIndex((_, idx) => !nextFailed.has(idx));
-        if (nextIdx !== -1) {
-          await handlePlayTdtChannel(
-            effectiveTdtCh,
-            nextIdx,
-            liveProgramHint,
-            extraction,
-            true,
-            nextFailed
-          );
-          return;
-        }
-      }
       setExtractionError(
         `No se pudo conectar con ${effectiveTdtCh.name}. Prueba otra señal o activa VPN España.`
       );

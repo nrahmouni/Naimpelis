@@ -18,3 +18,6 @@
 @media(prefers-reduced-motion:reduce){.rtv-connection-beam {transition:none;}.rtv-live-connection-overlay.is-done {animation:none;}}
 
 .rtv-live-connection-overlay.is-compact .rtv-connection-cancel {margin-top:5px;padding:3px 8px;font-size:9px;}
+
+/* Recovery remains visually identical to initial tuning; no alarming color changes. */
+.rtv-connection-progress[data-phase="switching"] .rtv-connection-beam,.rtv-connection-progress[data-phase="recovering"] .rtv-connection-beam,.rtv-connection-progress[data-phase="reconnecting"] .rtv-connection-beam {background:linear-gradient(90deg,#7954e8,#c9adff,#fff);}
