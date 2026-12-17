@@ -44,6 +44,7 @@ import {
   shouldTriggerTurboMidstreamFallback,
   withTurboBypassParam,
   type PlaybackQoeSnapshot,
+  type PlaybackStartupStage,
 } from './turboPlaybackRecovery';
 
 interface UseHlsPlaybackEngineOptions {
@@ -230,6 +231,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         // ignore read-only window edge cases
       }
     };
+    const markStartupStage = (stage: PlaybackStartupStage) => {
+      if (cancelled) return;
+      qoeTracker.recordStartupStage(stage, Date.now());
+      publishPlaybackQoe();
+    };
     const readVideoPlaybackStats = () => {
       let decoded = 0;
       let dropped = 0;
@@ -280,6 +286,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       try {
         rvfcId = videoWithRvfc.requestVideoFrameCallback(() => {
           rvfcId = null;
+          if (!cancelled && video.videoWidth > 0 && video.videoHeight > 0) {
+            markStartupStage('firstPresentedFrame');
+          }
           recordRealVideoFrame();
         });
       } catch {
@@ -843,15 +852,20 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       };
 
       hls.on(Hls.Events.MANIFEST_LOADED, (_evt, data) => {
+        markStartupStage('manifestLoaded');
         inspectRouteHeaderFromEvent(data);
       });
+      hls.on(Hls.Events.MEDIA_ATTACHED, () => markStartupStage('mediaAttached'));
+      hls.on(Hls.Events.LEVEL_LOADED, () => markStartupStage('levelLoaded'));
 
       hls.on(Hls.Events.FRAG_LOADED, (_evt, data) => {
         fragLoadedCount += 1;
+        markStartupStage('firstFragmentLoaded');
         clearPreManifestTimer();
         inspectRouteHeaderFromEvent(data);
       });
 
+      markStartupStage('manifestRequest');
       hls.loadSource(playbackUrl);
       hls.attachMedia(video);
 
@@ -888,6 +902,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       };
 
       hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+        markStartupStage('manifestParsed');
         manifestParsed = true;
         clearPreManifestTimer();
         playlistTracker.reset();
@@ -1277,6 +1292,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let lastNonFatalRecoverAt = 0;
 
       hls.on(Hls.Events.FRAG_BUFFERED, () => {
+        markStartupStage('firstFragmentBuffered');
         clearPreManifestTimer();
         networkRecoveries = 0;
         liveNetworkStallBurst = 0;
