@@ -1851,6 +1851,8 @@ function applyVideoState(vs, forceReload) {
             data.details === window.Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
             data.details === window.Hls.ErrorDetails.LEVEL_LOAD_ERROR ||
             data.details === window.Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT ||
+            String(data.details) === 'levelParsingError' ||
+            String(data.details) === 'levelEmptyError' ||
             data.details === window.Hls.ErrorDetails.MANIFEST_LOAD_ERROR)
         ) {
           // HLS.js owns nonfatal retries on every TV platform. Restarting here
@@ -1916,9 +1918,8 @@ function applyVideoState(vs, forceReload) {
             tvHlsRetryTimer = null;
             if (hlsInstance === hls) {
               try {
-                hls.stopLoad();
-                hls.loadSource(currentUrl);
-                hls.startLoad(-1);
+                // Resume loading without replacing the existing MediaSource.
+                hls.startLoad(videoEl.currentTime > 0 ? videoEl.currentTime : -1);
               } catch (e) {}
             }
           }, Math.min(2400, 650 * netErrorCount));

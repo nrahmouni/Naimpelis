@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
+import { inspectHlsPlaylistStructure } from '../../routes/proxies/hlsPlaylistValidation.ts';
 import { curlGetBufferWithStatus, curlGetText } from '../../extractors/httpHelpers.ts';
 import {
   ensureLiveDvbCleanHlsSession,
@@ -209,12 +210,12 @@ export async function fetchBelixPlaylistResult(
     }
     if (res.ok) {
       const text = await res.text();
-      if (text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(text)) {
+      if (inspectHlsPlaylistStructure(text).valid && !/nosignal|<!doctype|<html/i.test(text)) {
         const finalUrl = res.url || targetUrl;
         await assertSafeProxyUrl(finalUrl);
         return { ok: true, status: res.status, text, baseUrl: finalUrl };
       }
-      return { ok: false, status: res.status, text: '', baseUrl: targetUrl };
+      return { ok: false, status: 424, text: '', baseUrl: targetUrl };
     }
     void res.body?.cancel().catch(() => {});
     if (res.status === 404 || res.status === 410 || res.status === 401) {
@@ -240,7 +241,7 @@ export async function fetchBelixPlaylistResult(
     text: '',
     effectiveUrl: targetUrl,
   }));
-  if (fb.text && fb.text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(fb.text)) {
+  if (fb.text && inspectHlsPlaylistStructure(fb.text).valid && !/nosignal|<!doctype|<html/i.test(fb.text)) {
     const finalUrl = fb.effectiveUrl || targetUrl;
     await assertSafeProxyUrl(finalUrl);
     return { ok: true, status: 200, text: fb.text, baseUrl: finalUrl };

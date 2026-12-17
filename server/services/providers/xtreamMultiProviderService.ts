@@ -28,6 +28,7 @@ import { LruTtlCache } from '../../utils/lruCache.ts';
 import { logger } from '../../utils/logger.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
+import { inspectHlsPlaylistStructure } from '../../routes/proxies/hlsPlaylistValidation.ts';
 import { curlGetBufferWithStatus, curlGetText } from '../../extractors/httpHelpers.ts';
 import {
   ensureLiveDvbCleanHlsSession,
@@ -4016,7 +4017,7 @@ async function fetchProviderPlaylistText(
           }).catch(() => null);
           if (cleanRetryRes && cleanRetryRes.ok) {
             const retryText = await cleanRetryRes.text();
-            if (retryText.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(retryText)) {
+            if (inspectHlsPlaylistStructure(retryText).valid && !/nosignal|<!doctype|<html/i.test(retryText)) {
               const finalUrl = cleanRetryRes.url || targetUrl;
               await assertSafeProxyUrl(finalUrl);
               return { text: retryText, baseUrl: finalUrl, status: cleanRetryRes.status };
@@ -4055,7 +4056,7 @@ async function fetchProviderPlaylistText(
         };
       } else if (res.ok) {
         const text = await res.text();
-        if (text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(text)) {
+        if (inspectHlsPlaylistStructure(text).valid && !/nosignal|<!doctype|<html/i.test(text)) {
           // Detect stale VOD-placeholder loops on live Xtream streams (e.g. #EXT-X-ENDLIST + TARGETDURATION >= 30)
           const tdMatch = text.match(/#EXT-X-TARGETDURATION:(\d+)/i);
           const targetDuration = tdMatch ? Number.parseInt(tdMatch[1], 10) : 0;
@@ -4126,7 +4127,7 @@ async function fetchProviderPlaylistText(
       text: '',
       effectiveUrl: targetUrl,
     }));
-    if (fb.text && fb.text.includes('#EXTM3U') && !/nosignal|<!doctype|<html/i.test(fb.text)) {
+    if (fb.text && inspectHlsPlaylistStructure(fb.text).valid && !/nosignal|<!doctype|<html/i.test(fb.text)) {
       const finalUrl = fb.effectiveUrl || targetUrl;
       await assertSafeProxyUrl(finalUrl);
       return { text: fb.text, baseUrl: finalUrl };

@@ -1464,6 +1464,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let liveNetworkStallBurst = 0;
       let liveExhaustedReconnects = 0;
       let lastNonFatalRecoverAt = 0;
+      let playlistErrorAt = 0;
 
       hls.on(Hls.Events.FRAG_BUFFERED, () => {
         markStartupStage('firstFragmentBuffered');
@@ -1500,6 +1501,32 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         const errResponseCode = (data as { response?: { code?: number } }).response?.code;
         const errFrag = (data as { frag?: { level?: number; sn?: number | string } }).frag;
         const errMsg = (data as { err?: { message?: string } }).err?.message || '';
+        if (videoState.isLive && /^(levelParsingError|levelEmptyError)$/.test(String(data.details))) {
+          const now = Date.now();
+          if (!playlistErrorAt || now - playlistErrorAt >= 5000) {
+            playlistErrorAt = now;
+            const reason = String((data as { reason?: string }).reason || errMsg);
+            // Do not log raw URLs, tokens or key attributes from upstream errors.
+            const category = /target duration/i.test(reason) ? 'target_duration'
+              : /duplicate|multiple|more than once/i.test(reason) ? 'duplicate_tag'
+              : /before.*segment/i.test(reason) ? 'tag_order'
+              : /no segments/i.test(reason) ? 'empty_playlist'
+              : /key|encrypt/i.test(reason) ? 'key_or_encryption'
+              : 'other_playlist_parse_error';
+            reportClientTelemetryEvent({
+              component: 'stream', severity: 'warn',
+              source: 'hls:playlist_parse_error',
+              message: category,
+            });
+          }
+          if (video.readyState < 3) {
+            healthyClockSince = 0;
+            setIsBuffering(true);
+          }
+          // HLS owns nonfatal playlist retries. Fatal errors continue through
+          // the bounded network-recovery path, rather than resetting media here.
+          if (!data.fatal) return;
+        }
         // Transient network errors are already retried internally by HLS.
         // Never tear down a session that has presented video for a nonfatal
         // fragment/playlist error; leave the buffered media playing.
