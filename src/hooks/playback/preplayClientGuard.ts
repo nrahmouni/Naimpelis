@@ -1,4 +1,4 @@
-import { sanitizeClientSignalError } from '../../utils/signalErrorMessages';
+import { sanitizeClientSignalError } from '../../utils/errorSanitizer';
 
 export class PreplayTimeoutError extends Error {
   readonly isTimeout = true;

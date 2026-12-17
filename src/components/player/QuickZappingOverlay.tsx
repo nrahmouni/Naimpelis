@@ -3,7 +3,7 @@ import { ChevronDown, ChevronUp, Radio, Search, X } from 'lucide-react';
 import type { AppLanguage, SpanishTdtChannel } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { computePredictiveZapTargets } from '../../../shared/signalFailover';
-import { isSportsZapChannel } from './quickZappingFilters';
+import { isSportsZapChannel } from '../../utils/channelFilters';
 
 export interface QuickZappingOverlayProps {
   open: boolean;

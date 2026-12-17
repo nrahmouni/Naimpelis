@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { countNewChatMessages, isNearChatEnd } from '../src/components/party/chatScrollPolicy';
-import { isSportsZapChannel } from '../src/components/player/quickZappingFilters';
+import { isSportsZapChannel } from '../src/utils/channelFilters';
 import { formatLocalDateKey, formatLocalKickoffDateLabel, formatLocalKickoffTime, formatMinutesUntilKickoff } from '../src/utils/localMatchTime';
 import { getTimelineBlocks } from '../src/components/catalog/epgTimelineGeometry';
 import { readFileSync } from 'node:fs';

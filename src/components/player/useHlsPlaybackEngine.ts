@@ -1,5 +1,5 @@
 import { triggerBackgroundZappingWarmup } from '../../utils/streamPrewarm';
-import { manifestTimeoutMs } from '../../../shared/liveManifestTiming';
+import { manifestTimeoutMs } from '../../../shared/playbackRequestTiming';
 import { singleSourceRetryMs } from './playbackRecoveryPolicy';
 import { noteLiveResult } from '../../hooks/playback/liveBackup';
 import { useEffect, useRef, type MutableRefObject } from 'react';
