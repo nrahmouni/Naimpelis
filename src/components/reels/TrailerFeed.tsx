@@ -200,9 +200,9 @@ export function TrailerFeed({lang,movies,watchlist,suspended,onPlay,onDetails,on
           <div className="rtv-trailer-cta"><button type="button" onClick={()=>handoff(getTheatricalReleaseState(entry.movie,lang)?.isTheatricalOnly?onDetails:onPlay)}><Play size={19} fill="currentColor"/>{getTheatricalReleaseState(entry.movie,lang)?.isTheatricalOnly?t('Ver ficha','Veure fitxa','View details'):t('Ver película','Veure pel·lícula','Watch movie')}</button><button type="button" onClick={()=>handoff(onDetails)} aria-label={t('Detalles','Detalls','Details')}><Info size={20}/></button></div>
         </div>
         <div className="rtv-trailer-actions">
-          <button type="button" data-riffi-stealable="true" aria-pressed={liked} onClick={()=>vote(true)}><Heart size={25} fill={liked?'currentColor':'none'}/><span>{t('Me gusta','M’agrada','Like')}</span></button>
-          <button type="button" data-riffi-stealable="true" aria-pressed={disliked} onClick={()=>vote(false)}><ThumbsDown size={23}/><span>{t('No me gusta','No m’agrada','Dislike')}</span></button>
-          <button type="button" data-riffi-stealable="true" aria-pressed={saved} onClick={()=>onSave(entry.movie)}>{saved?<Check size={25}/>:<Plus size={25}/>}<span>{t('Mi lista','La meva llista','My list')}</span></button>
+          <button type="button" aria-pressed={liked} onClick={()=>vote(true)}><Heart size={25} fill={liked?'currentColor':'none'}/><span>{t('Me gusta','M’agrada','Like')}</span></button>
+          <button type="button" aria-pressed={disliked} onClick={()=>vote(false)}><ThumbsDown size={23}/><span>{t('No me gusta','No m’agrada','Dislike')}</span></button>
+          <button type="button" aria-pressed={saved} onClick={()=>onSave(entry.movie)}>{saved?<Check size={25}/>:<Plus size={25}/>}<span>{t('Mi lista','La meva llista','My list')}</span></button>
           <button type="button" onClick={()=>video.current?.toggleMute()} disabled={suspended||!visible} aria-label={muted?t('Activar sonido','Activar so','Unmute'):t('Silenciar','Silenciar','Mute')}>{muted?<VolumeX size={23}/>:<Volume2 size={23}/>}</button>
         </div>
                 </div>

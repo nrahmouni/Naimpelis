@@ -476,38 +476,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                   </button>
                 )}
 
-                {canSummarizeMovie && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      const activeTrack = videoState.tracks?.[videoState.activeTrackIndex];
-                      const directPlay =
-                        videoState.mode === 'hls' || videoState.mode === 'direct'
-                          ? videoState.url || videoState.rawSourceUrl || activeTrack?.sourceUrl
-                          : activeTrack?.sourceUrl;
-                      onClose();
-                      useDriveStore.getState().openMovieRecapModal({
-                        id: videoState.tmdbId ? `tmdb-${videoState.tmdbId}` : `playing-${Date.now()}`,
-                        tmdbId: videoState.tmdbId,
-                        mediaType: 'movie',
-                        title: videoState.title || 'Película',
-                        year: 'HD',
-                        rating: '',
-                        overview: videoState.subtitle || '',
-                        poster: videoState.poster || '',
-                        backdrop: videoState.backdrop || '',
-                        languages: activeTrackLangCode ? [activeTrackLangCode] : ['ES'],
-                        directPlaybackUrl: directPlay,
-                      });
-                    }}
-                    className="min-h-11 px-2 py-1 rounded-xl border bg-gradient-to-r from-[#9146FF]/25 to-[#38BDF8]/20 hover:from-[#9146FF]/40 hover:to-[#38BDF8]/35 border-[#A78BFA]/50 text-[#E9D5FF] flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                    title="Crear resumen de película de 10 min por partes y guardar en Google Drive"
-                  >
-                    <Clapperboard className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
-                    <span>{pickLang(lang, { es: 'Resumir 10m', ca: 'Resum 10m', en: '10m Recap' })}</span>
-                  </button>
-                )}
 
                 {canMatchDrive && (
                   <button

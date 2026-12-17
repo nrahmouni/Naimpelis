@@ -82,7 +82,6 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
   const libraryItems = useDriveStore((s) => s.libraryItems);
   const uploads = useDriveStore((s) => s.uploads);
   const matchRecaps = useDriveStore((s) => s.matchRecaps);
-  const movieRecapJobs = useDriveStore((s) => s.movieRecapJobs);
 
   const connectDrive = useDriveStore((s) => s.connectDrive);
   const disconnectDrive = useDriveStore((s) => s.disconnectDrive);
@@ -91,9 +90,7 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
   const deleteDriveLibraryItem = useDriveStore((s) => s.deleteDriveLibraryItem);
   const mintPlaybackUrl = useDriveStore((s) => s.mintPlaybackUrl);
   const shareDriveItemAnyone = useDriveStore((s) => s.shareDriveItemAnyone);
-  const openMovieRecapModal = useDriveStore((s) => s.openMovieRecapModal);
   const refreshMatchRecaps = useDriveStore((s) => s.refreshMatchRecaps);
-  const refreshMovieRecapJobs = useDriveStore((s) => s.refreshMovieRecapJobs);
   const uploadUrlToDrive = useDriveStore((s) => s.uploadUrlToDrive);
 
   const [activeTab, setActiveTab] = useState<DriveTabFilter>('all');
@@ -109,11 +106,10 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
 
   useEffect(() => {
     void refreshMatchRecaps();
-    void refreshMovieRecapJobs();
     if (isConnected) {
       void refreshDriveLibrary();
     }
-  }, [isConnected, refreshDriveLibrary, refreshMatchRecaps, refreshMovieRecapJobs]);
+  }, [isConnected, refreshDriveLibrary, refreshMatchRecaps]);
 
   const filteredItems = useMemo(() => {
     const q = externalSearchQuery.trim().toLowerCase();
@@ -316,55 +312,6 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
         </div>
       )}
 
-      <section className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('medium');
-            useAppStore.getState().setActiveWorld('cinestudio');
-          }}
-          className="rounded-2xl bg-gradient-to-br from-[#9146FF]/22 via-[#0D101B] to-[#38BDF8]/18 hover:from-[#9146FF]/32 border border-[#9146FF]/50 p-4 text-left flex items-center justify-between gap-3 cursor-pointer transition-all"
-        >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <span className="w-11 h-11 rounded-xl bg-[#9146FF]/25 border border-[#A78BFA]/45 text-[#E9D5FF] flex items-center justify-center shrink-0">
-              <Clapperboard className="w-5 h-5" />
-            </span>
-            <div className="min-w-0">
-              <h3 className="text-sm font-extrabold text-white truncate">
-                CineStudio Pro NLE · Editor de Pelis y Resúmenes
-              </h3>
-              <p className="text-xs text-zinc-300 truncate">
-                Timeline multipista, locución neural, karaoke .ass y descarga MP4/ZIP
-              </p>
-            </div>
-          </div>
-          <Sparkles className="w-5 h-5 text-[#38BDF8] shrink-0" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('medium');
-            openMovieRecapModal(null);
-          }}
-          className="rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] border border-white/[0.1] p-4 text-left flex items-center justify-between gap-3 cursor-pointer transition-all"
-        >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <span className="w-11 h-11 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 flex items-center justify-center shrink-0">
-              <Trophy className="w-5 h-5" />
-            </span>
-            <div className="min-w-0">
-              <h3 className="text-sm font-extrabold text-white truncate">
-                Resumen Express (4-5 actos) · {matchRecaps.length + movieRecapJobs.filter((j) => j.status === 'completed').length} listos
-              </h3>
-              <p className="text-xs text-zinc-400 truncate">
-                Generador rápido en 1 clic sin línea de tiempo
-              </p>
-            </div>
-          </div>
-          <Sparkles className="w-4 h-4 text-emerald-300 shrink-0" />
-        </button>
-      </section>
 
       {uploads.some((u) => u.status === 'uploading' || u.status === 'error') && (
         <section className="rounded-2xl bg-[#0D0F16] border border-white/12 p-4 space-y-2.5">
@@ -471,7 +418,7 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
                 Aún no hay vídeos en esta sección de tu Google Drive
               </p>
               <p className="text-xs text-zinc-400 max-w-md mx-auto">
-                Cuando marques un gol, compiles un resumen de partido o crees un resumen de película de 10 minutos, podrás guardarlo aquí en un clic.
+                Cuando marques un gol o compiles un resumen de partido, podrás guardarlo aquí en un clic.
               </p>
             </div>
           ) : (

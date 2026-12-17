@@ -419,12 +419,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
       subtitle: pickLang(lang, { es: 'Ver juntos en tiempo real', ca: 'Veure junts en directe', en: 'Watch together live' }),
       Icon: RiffanPartyIcon,
     },
-    {
-      world: 'cinestudio',
-      label: 'CineStudio',
-      subtitle: pickLang(lang, { es: 'Edición y clips', ca: 'Edició i clips', en: 'Clips & studio' }),
-      Icon: RiffanStudioIcon,
-    },
   ];
 
   const sourceAndSpecialWorlds: Array<{

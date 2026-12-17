@@ -18,7 +18,6 @@ import {
 import type { AppLanguage } from '../../types';
 import type { PrimaryWorldId, WorldId } from '../../store/useAppStore';
 import { useDriveStore } from '../../store/useDriveStore';
-import { useCineStudioStore } from '../../store/useCineStudioStore';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { RiffanMusicLogo } from '../music/RiffanMusicLogo';
@@ -159,9 +158,9 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
         en: 'My Drive · Goals & Recaps',
       }),
       subtitle: pickLang(lang, {
-        es: 'Guarda goles, resúmenes de partidos y películas en Drive',
-        ca: 'Desa gols, resums de partits i pel·lícules a Drive',
-        en: 'Save goals, match recaps & 10-min movie recaps to Drive',
+        es: 'Guarda goles y resúmenes de partidos en Drive',
+        ca: 'Desa gols i resums de partits a Drive',
+        en: 'Save goals and match recaps to Drive',
       }),
       icon: (
         <span className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400 shrink-0">
@@ -169,21 +168,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
         </span>
       ),
       accentBorder: 'hover:border-sky-400/60',
-    },
-    {
-      id: 'cinestudio',
-      title: 'CineStudio Pro NLE',
-      subtitle: pickLang(lang, {
-        es: 'Analiza películas, edita escenas y exporta MP4 + ZIP',
-        ca: 'Analitza pel·lícules, edita escenes i exporta MP4 + ZIP',
-        en: 'Analyze movies, edit tracks & export MP4 + ZIP',
-      }),
-      icon: (
-        <span className="w-11 h-11 rounded-xl bg-[#9146FF]/18 border border-[#9146FF]/35 flex items-center justify-center text-[#C4B5FD] shrink-0">
-          <Clapperboard className="w-5 h-5" />
-        </span>
-      ),
-      accentBorder: 'hover:border-[#9146FF]/60',
     },
     {
       id: 'rbtv',
@@ -203,35 +187,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
   ];
 
   const deviceAndSystemActions = [
-    {
-      id: 'cinestudio-pro-launch',
-      title: 'CineStudio Pro NLE · Nuevo Montaje',
-      subtitle: pickLang(lang, {
-        es: 'Timeline multipista, voz neural, karaoke .ass y descarga HD',
-        ca: 'Timeline multipista, veu neural, karaoke .ass i descàrrega HD',
-        en: 'Multi-track timeline, neural TTS, karaoke captions & HD MP4',
-      }),
-      icon: <Sparkles className="w-5 h-5 text-[#C4B5FD]" />,
-      onClick: () => {
-        useCineStudioStore.getState().setSeedMovie(null);
-        onSelectWorld('cinestudio');
-      },
-    },
-    {
-      id: 'movie-recap-studio',
-      title: pickLang(lang, {
-        es: 'Resumen de Película (10 min)',
-        ca: 'Resum de Pel·lícula (10 min)',
-        en: '10-Min Movie Recap Studio',
-      }),
-      subtitle: pickLang(lang, {
-        es: 'Elige cualquier peli y créala por partes para Drive o TV',
-        ca: 'Tria qualsevol pel·lícula i crea-la per parts per a Drive o TV',
-        en: 'Pick any movie & split into parts for Drive or TV',
-      }),
-      icon: <Clapperboard className="w-5 h-5 text-[#C4B5FD]" />,
-      onClick: () => useDriveStore.getState().openMovieRecapModal(null),
-    },
     {
       id: 'smarttv',
       title: pickLang(lang, {

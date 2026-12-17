@@ -9,7 +9,6 @@ import { Play, Bookmark, Plus, Share2, Clapperboard, Sparkles, RotateCw, Chevron
 import { RiffanSpinner } from './ui/RiffanIcons';
 import { useAppStore } from '../store/useAppStore';
 import { useDriveStore } from '../store/useDriveStore';
-import { useCineStudioStore } from '../store/useCineStudioStore';
 import {
   AppLanguage,
   CatalogMovie,
@@ -920,72 +919,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
               </div>
             </details>
 
-            {!isSeries && (
-              <details className="rtv-media-advanced group rounded-xl bg-[#121219] overflow-hidden">
-                <summary className="px-4 py-3 flex items-center justify-between gap-2 text-[13px] sm:text-sm font-semibold text-zinc-200 hover:text-white cursor-pointer select-none">
-                  <span>{pickLang(lang, { es: 'Más opciones', ca: 'Més opcions', en: 'More options' })}</span>
-                  <ChevronDown className="w-4 h-4 text-zinc-400 transition-transform group-open:rotate-180 shrink-0" />
-                </summary>
-                <div className="flex flex-wrap gap-2 px-4 pb-4 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      onClose();
-                      useDriveStore.getState().openMovieRecapModal({
-                        ...item,
-                        tmdbId: item.tmdbId || details?.tmdbId,
-                        originalTitle: item.originalTitle || details?.originalTitle,
-                        year:
-                          item.year && item.year !== 'HD'
-                            ? item.year
-                            : details?.year || item.year,
-                        poster: item.poster || details?.poster || '',
-                      });
-                    }}
-                    className="min-h-11 px-3.5 rounded-xl bg-[#9146FF]/18 hover:bg-[#9146FF]/28 text-[13px] font-semibold text-[#E9D5FF] flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <Clapperboard className="w-4 h-4 text-[#C4B5FD]" />
-                    <span>
-                      {pickLang(lang, {
-                        es: 'Resumen guiado',
-                        ca: 'Resum guiat',
-                        en: 'Guided recap',
-                      })}
-                    </span>
-                  </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      useCineStudioStore.getState().setSeedMovie({
-                        ...item,
-                        tmdbId: item.tmdbId || details?.tmdbId,
-                        originalTitle: item.originalTitle || details?.originalTitle,
-                        year:
-                          item.year && item.year !== 'HD'
-                            ? item.year
-                            : details?.year || item.year,
-                        poster: item.poster || details?.poster || '',
-                      });
-                      onClose();
-                      useAppStore.getState().setActiveWorld('cinestudio');
-                    }}
-                    className="min-h-11 px-3.5 rounded-xl bg-[#38BDF8]/15 hover:bg-[#38BDF8]/25 text-[13px] font-semibold text-[#BAE6FD] flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <Sparkles className="w-4 h-4 text-[#38BDF8]" />
-                    <span>
-                      {pickLang(lang, {
-                        es: 'Abrir en Estudio',
-                        ca: 'Obrir a Estudi',
-                        en: 'Open in Studio',
-                      })}
-                    </span>
-                  </button>
-                </div>
-              </details>
-            )}
           </div>
 
           {loading ? (
