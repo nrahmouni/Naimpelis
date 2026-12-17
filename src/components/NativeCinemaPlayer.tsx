@@ -28,7 +28,6 @@ import {
   type ActiveGoalSyncStatus,
 } from './player/GoalReplaysGallery';
 import {
-  captureServerLiveWindowAsMp4,
   compileGoalHighlightsMp4,
   exportHlsBufferWindowAsMp4,
   loadPreferredClipAspect,
@@ -172,6 +171,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
   );
   const [goalReplays, setGoalReplays] = useState<GoalReplayItem[]>([]);
   const [isCapturingGoalReplay, setIsCapturingGoalReplay] = useState(false);
+  const goalCaptureInFlightRef = useRef(false);
   const [shiftingReplayId, setShiftingReplayId] = useState<string | null>(null);
   const [trimmingReplayId, setTrimmingReplayId] = useState<string | null>(null);
   const [isCompilingHighlights, setIsCompilingHighlights] = useState(false);
@@ -832,8 +832,9 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       source?: 'auto_goal' | 'manual_goal';
       centerTimestampMs?: number;
       centerMediaTimeSec?: number;
-      openModalIfBufferEmpty?: boolean;
     }) => {
+      // Never compete with a capture already exporting buffered data.
+      if (goalCaptureInFlightRef.current) return;
       if (opts?.goalKey) {
         if (recordedGoalKeysRef.current.has(opts.goalKey)) return;
         recordedGoalKeysRef.current.add(opts.goalKey);
@@ -843,29 +844,19 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       const hlsBufferedSec = hlsBuf?.getBufferedSeconds() || 0;
       const rollingCtrl = rollingClipBufferRef.current;
       const rollingBufferedSec = rollingCtrl?.getBufferedSeconds() || 0;
-      const canServerLiveFallback =
-        Boolean(videoState.isLive && videoState.url) &&
-        (videoState.mode === 'hls' || videoState.mode === 'direct');
-
-      if (
-        hlsBufferedSec < 5 &&
-        (!rollingCtrl || rollingBufferedSec < 5) &&
-        !canServerLiveFallback
-      ) {
+      // Opening another live manifest for a clip may consume an upstream
+      // playback slot. Only export bytes already buffered by this player.
+      if (hlsBufferedSec < 5 && (!rollingCtrl || rollingBufferedSec < 5)) {
         if (opts?.goalKey) {
           recordedGoalKeysRef.current.delete(opts.goalKey);
         }
         setGoalCaptureFeedback(
           'Aún no hay suficientes segundos grabados de la señal. Espera unos instantes y pulsa Capturar gol.'
         );
-        if (opts?.openModalIfBufferEmpty) {
-          setClipFromGoalTrigger(false);
-          setInstantClipOpen(true);
-        } else {
-          scheduleClearGoalSync('audio_sync', 1500);
-        }
+        scheduleClearGoalSync('audio_sync', 1500);
         return;
       }
+      goalCaptureInFlightRef.current = true;
       setGoalCaptureFeedback(null);
 
       const ratio = loadPreferredClipAspect();
@@ -942,18 +933,6 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
             title: `${matchName} ${scoreLabel}`,
           });
           resolvedCenterMs = Date.now() - 14_000;
-        } else if (canServerLiveFallback) {
-          clip = await captureServerLiveWindowAsMp4({
-            streamUrl: videoState.url,
-            aspectRatio: ratio,
-            cropMode: activeCrop,
-            title,
-            matchTitle: matchName,
-            scoreLabel: scorebugLabel || scoreLabel,
-            minuteLabel,
-            durationSec: 28,
-          });
-          resolvedCenterMs = Date.now() - 14_000;
         } else {
           return;
         }
@@ -989,11 +968,8 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           'No se pudo generar el clip MP4 de esta señal. Pulsa "Capturar gol" para reintentar.'
         );
         scheduleClearGoalSync('rendering', 1_200);
-        if (opts?.openModalIfBufferEmpty) {
-          setClipFromGoalTrigger(false);
-          setInstantClipOpen(true);
-        }
       } finally {
+        goalCaptureInFlightRef.current = false;
         setIsCapturingGoalReplay(false);
       }
     },
@@ -2205,7 +2181,6 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
               minuteLabel: hint?.minuteLabel,
               scorerLabel: hint?.scorerLabel,
               source: 'manual_goal',
-              openModalIfBufferEmpty: true,
             });
           }}
           onChangeAspectRatio={handleChangeAspectRatioPref}
