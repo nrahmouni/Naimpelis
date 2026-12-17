@@ -1407,24 +1407,27 @@ async function resolveBelixManifestInternal(
   }
 
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-  if (options?.allowDvbTranscode !== false && !isTestEnv && resolveDeadline - Date.now() >= 2_200) {
+  if (options?.allowDvbTranscode !== false && !isTestEnv && resolveDeadline - Date.now() >= 1_600) {
     const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
     const BELIX_CROSS_PROVIDER_FALLBACK: Record<string, Array<{ providerId: string; streamId: string }>> = {
-      '531071': [{ providerId: 'octopus-tv', streamId: '743023' }, { providerId: 'shark-pro', streamId: '743023' }],
-      '743023': [{ providerId: 'octopus-tv', streamId: '743023' }, { providerId: 'shark-pro', streamId: '743056' }],
-      '743056': [{ providerId: 'octopus-tv', streamId: '743023' }, { providerId: 'octopus-tv', streamId: '743056' }],
-      '742765': [{ providerId: 'vod-4k', streamId: '397489' }, { providerId: 'octopus-tv', streamId: '742765' }],
-      '729724': [{ providerId: 'vod-4k', streamId: '397519' }, { providerId: 'octopus-tv', streamId: '729724' }],
-      '743037': [{ providerId: 'vod-4k', streamId: '397609' }, { providerId: 'octopus-tv', streamId: '743037' }],
-      '743022': [{ providerId: 'vod-4k', streamId: '397603' }, { providerId: 'octopus-tv', streamId: '743022' }],
-      '743021': [{ providerId: 'vod-4k', streamId: '397601' }, { providerId: 'octopus-tv', streamId: '743021' }],
-      '743002': [{ providerId: 'vod-4k', streamId: '397599' }, { providerId: 'octopus-tv', streamId: '743002' }],
+      '531071': [{ providerId: 'shark-pro', streamId: '743023' }, { providerId: 'vod-4k', streamId: '397599' }],
+      '743023': [{ providerId: 'shark-pro', streamId: '743023' }, { providerId: 'shark-pro', streamId: '743056' }],
+      '743056': [{ providerId: 'shark-pro', streamId: '743056' }, { providerId: 'shark-pro', streamId: '743023' }],
+      '742765': [{ providerId: 'vod-4k', streamId: '397489' }, { providerId: 'shark-pro', streamId: '742765' }],
+      '729724': [{ providerId: 'vod-4k', streamId: '397519' }, { providerId: 'shark-pro', streamId: '729724' }],
+      '743037': [{ providerId: 'vod-4k', streamId: '397609' }, { providerId: 'shark-pro', streamId: '743037' }],
+      '743036': [{ providerId: 'vod-4k', streamId: '397608' }, { providerId: 'shark-pro', streamId: '743036' }],
+      '743022': [{ providerId: 'vod-4k', streamId: '397603' }, { providerId: 'shark-pro', streamId: '743022' }],
+      '743021': [{ providerId: 'vod-4k', streamId: '397601' }, { providerId: 'shark-pro', streamId: '743021' }],
+      '743019': [{ providerId: 'vod-4k', streamId: '397594' }, { providerId: 'shark-pro', streamId: '743019' }],
+      '743002': [{ providerId: 'vod-4k', streamId: '397599' }, { providerId: 'shark-pro', streamId: '743002' }],
     };
     const crossTargets = BELIX_CROSS_PROVIDER_FALLBACK[cleanId] || [];
     if (crossTargets.length > 0) {
       const { resolveProviderLiveManifest } = await import('../providers/xtreamMultiProviderService.ts');
       for (const target of crossTargets) {
-        if (resolveDeadline - Date.now() < 2_000) break;
+        const remainingForFallback = resolveDeadline - Date.now();
+        if (remainingForFallback < 1_500) break;
         const fallbackManifest = await resolveProviderLiveManifest(
           target.providerId,
           target.streamId,
@@ -1432,7 +1435,7 @@ async function resolveBelixManifestInternal(
           {
             allowDvbTranscode: true,
             skipReplacements: true,
-            maxBudgetMs: Math.max(2_200, Math.min(6_500, resolveDeadline - Date.now())),
+            maxBudgetMs: Math.max(3_200, Math.min(6_500, remainingForFallback)),
           }
         ).catch(() => null);
         if (fallbackManifest) return fallbackManifest;

@@ -850,6 +850,73 @@ export const POSTGRES_MIGRATIONS: readonly PostgresMigration[] = [
       CREATE INDEX IF NOT EXISTS idx_pb_diag_reports_created ON playback_diagnostic_reports (created_at_ms DESC);
     `,
   },
+  {
+    id: '015_deploy_signal_audits',
+    sql: `
+      CREATE TABLE IF NOT EXISTS deploy_signal_audits (
+        id TEXT PRIMARY KEY,
+        deploy_id TEXT NOT NULL,
+        trigger_type TEXT NOT NULL DEFAULT 'post-deploy',
+        scope TEXT NOT NULL DEFAULT 'tdt+football',
+        status TEXT NOT NULL DEFAULT 'completed',
+        started_at_ms BIGINT NOT NULL,
+        finished_at_ms BIGINT,
+        duration_ms INTEGER,
+        channels_total INTEGER NOT NULL DEFAULT 0,
+        channels_playable INTEGER NOT NULL DEFAULT 0,
+        channels_degraded INTEGER NOT NULL DEFAULT 0,
+        channels_down INTEGER NOT NULL DEFAULT 0,
+        tracks_total INTEGER NOT NULL DEFAULT 0,
+        tracks_up INTEGER NOT NULL DEFAULT 0,
+        tracks_degraded INTEGER NOT NULL DEFAULT 0,
+        tracks_down INTEGER NOT NULL DEFAULT 0,
+        p50_manifest_ms INTEGER,
+        p95_manifest_ms INTEGER,
+        p50_segment_ms INTEGER,
+        p95_segment_ms INTEGER,
+        better_alternatives INTEGER NOT NULL DEFAULT 0,
+        provider_summary_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        group_summary_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        diff_vs_prev_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        user_correlation_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        markdown_report TEXT NOT NULL DEFAULT '',
+        created_at_ms BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_deploy_signal_audits_created ON deploy_signal_audits (created_at_ms DESC);
+      CREATE INDEX IF NOT EXISTS idx_deploy_signal_audits_deploy ON deploy_signal_audits (deploy_id, trigger_type, created_at_ms DESC);
+
+      CREATE TABLE IF NOT EXISTS deploy_signal_audit_tracks (
+        audit_id TEXT NOT NULL REFERENCES deploy_signal_audits(id) ON DELETE CASCADE,
+        channel_id TEXT NOT NULL,
+        channel_name TEXT NOT NULL,
+        channel_group TEXT NOT NULL,
+        provider_id TEXT NOT NULL,
+        track_label TEXT NOT NULL,
+        source_url TEXT NOT NULL,
+        is_current_primary BOOLEAN NOT NULL DEFAULT FALSE,
+        recommended_rank INTEGER NOT NULL DEFAULT 0,
+        score INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'unknown',
+        http_status INTEGER,
+        failure_stage TEXT NOT NULL DEFAULT 'none',
+        failure_reason TEXT,
+        manifest_ms INTEGER,
+        segment_ms INTEGER,
+        throughput_kbps INTEGER,
+        estimated_bitrate_kbps INTEGER,
+        buffer_margin_ratio REAL,
+        video_codec TEXT,
+        audio_codec TEXT,
+        needs_remux BOOLEAN NOT NULL DEFAULT FALSE,
+        container_valid BOOLEAN,
+        historical_cuts INTEGER NOT NULL DEFAULT 0,
+        measured_at_ms BIGINT NOT NULL,
+        PRIMARY KEY (audit_id, channel_id, source_url)
+      );
+      CREATE INDEX IF NOT EXISTS idx_deploy_audit_tracks_group_status ON deploy_signal_audit_tracks (audit_id, channel_group, status);
+      CREATE INDEX IF NOT EXISTS idx_deploy_audit_tracks_channel_time ON deploy_signal_audit_tracks (channel_id, measured_at_ms DESC);
+    `,
+  },
 ];
 
 type ReadyListener = () => void | Promise<void>;

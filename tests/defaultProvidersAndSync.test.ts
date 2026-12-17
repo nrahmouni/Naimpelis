@@ -90,10 +90,10 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
 
     const shark = DEFAULT_PROVIDERS.find((p) => p.id === 'shark-pro')!;
     expect(shark.accounts.map((a) => a.username)).toEqual([
-      '17518770',
-      '2C6B3523',
       '8996754342',
       '7561512170',
+      '17518770',
+      '2C6B3523',
     ]);
 
     const p2m2h = DEFAULT_PROVIDERS.find((p) => p.id === '2m2h')!;
@@ -105,7 +105,7 @@ describe('DEFAULT_PROVIDERS & Multi-Provider Xtream Sync', () => {
       shark.accounts[0],
       'get_live_streams'
     );
-    expect(urlSpecial).toContain('username=17518770');
+    expect(urlSpecial).toContain('username=8996754342');
     expect(urlSpecial).toContain('action=get_live_streams');
   });
 
