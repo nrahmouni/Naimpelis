@@ -74,7 +74,11 @@ async def run(root):
                 if path=='fixture.js': return await r.fulfill(path=root/path,content_type='text/javascript')
                 if path=='movie.m3u8':
                     requests.append(path)
+                    if kind=='offline': return await r.fulfill(status=404)
+                    if kind in ('startup','live-startup') and requests.count(path)<=(3 if kind=='startup' else 2):
+                        return await r.fulfill(status=503)
                     body=(root/path).read_text()
+                    if kind=='live-startup': body=body.replace('#EXT-X-ENDLIST','')
                     if kind=='live':
                         if requests.count(path)==2: return await r.fulfill(status=503)
                         if live_seconds > 7:
@@ -100,7 +104,10 @@ async def run(root):
               v.addEventListener('waiting',()=>{if(ttff&&!v.seeking&&!waiting)waiting=performance.now()});
               v.addEventListener('playing',()=>{if(waiting)stalledMs+=performance.now()-waiting;waiting=0});
               v.requestVideoFrameCallback(()=>ttff=performance.now()-started);
-              await delay(3000);
+              if(kind.endsWith('startup')){
+                while(!ttff && performance.now()-started<7500) await delay(50);
+                await delay(1000);
+              } else await delay(3000);
               const h=engine.current,before=v.currentTime,index=historyLog.length;
               window.rename('score updated');window.signal(true);v.dispatchEvent(new Event('stalled'));
               await delay(600);const after=v.currentTime;window.signal(false);
@@ -112,20 +119,25 @@ async def run(root):
                 h.trigger('hlsError',{type:'mediaError',details:'bufferAppendError',fatal:true,error:new Error('fixture')});
                 await delay(1200);resumeError=Math.abs(v.currentTime-at);
               }
-              while(kind!=='live' && !v.ended && performance.now()-started<23000)await delay(250);
+              while(['episode','movie','recovery'].includes(kind) && !v.ended && performance.now()-started<23000)await delay(250);
               if(kind==='live')await delay(seconds*1000-3600);
               return {ttff,stalledMs,resumeError,before,after,end:v.currentTime,ended:v.ended,same:!!h&&engine.current===h,
                 history:historyLog,reset:historyLog.slice(index).some(([loading,error])=>loading||error)}
             }""",[kind,live_seconds])
             print(kind,mobile,result,errors,len(requests),flush=True)
             await pg.close()
+            if kind=='offline':
+                assert not errors and requests==['movie.m3u8'] and any(row[1] for row in result['history'])
+                return
             assert not errors and result.get('ttff') and result['same'] and not result['reset']
             assert 0.3 < result['after']-result['before'] < 1.1
             if kind=='live': assert requests.count('movie.m3u8')>=3 and result['end']>result['after']+live_seconds-5
+            elif kind=='live-startup': assert requests.count('movie.m3u8')>=3
+            elif kind=='startup': assert requests.count('movie.m3u8')==4
             else: assert result['ended'] and requests.count('movie.m3u8')==1
             if kind=='recovery': assert result['resumeError']<2
             if kind=='episode': assert requests.count('movie4.ts')>=2
-        results=await asyncio.gather(*(check(k,m) for k in ['live','movie','episode','recovery'] for m in [True,False]),return_exceptions=True)
+        results=await asyncio.gather(*(check(k,m) for k in ['live','movie','episode','recovery','startup','live-startup','offline'] for m in [True,False]),return_exceptions=True)
         await browser.close()
         for result in results:
             if isinstance(result,Exception): raise result

@@ -68,10 +68,10 @@ export function hasActualLiveStall(previousTime: number, currentTime: number, el
 }
 
 // A missing channel or a rejected token needs a new source, not a retry loop.
-// For temporary upstream failures give a lone live manifest one fresh attempt.
+// For temporary upstream failures give a lone manifest one fresh attempt.
 export function singleSourceRetryMs(status: number | undefined, attempts: number,
   tracks: readonly StreamTrack[], backup?: string): number | null {
-  if (attempts > 0 || !status || ![408,424,502,503,504].includes(status)) return null;
+  if (attempts > 0 || !status || ![408,424,500,502,503,504].includes(status)) return null;
   const urls = new Set(tracks.map(track => track.sourceUrl).filter(Boolean));
   if (urls.size > 1 || (backup && !urls.has(backup))) return null;
   return 2200;

@@ -106,3 +106,23 @@ Pendiente verificar sesiones reales, duración 90–120 min, dispositivos físic
 renovación firmada, pistas, Range/206 y persistencia de progreso en producción.
 Los eventos registrados no cubren todos los motores nativos ni garantizan
 correlación de extremo a extremo. No hay certificación de estabilidad externa.
+
+## Segunda comprobación de arranque
+
+La revisión 307dbb3 se desplegó en Dokploy con firma pública 526e9eba4aca.
+Las cuatro acciones de GitHub pasaron. Entre 22:34 y 22:49 UTC se observaron
+38 eventos channel_track_down, 13 provider_live_resolve_failed y 115 errores
+HTTP 401 de metadatos. Incluyen comprobaciones automáticas y no representan
+38 cortes observados por espectadores. No se encontró TMDB_API_KEY en la
+configuración de la aplicación. Se omiten llamadas sin clave. La recuperación de
+los metadatos requiere configurar una clave válida en Dokploy.
+
+Al devolver 503 en las primeras tres peticiones de lista VOD en 307dbb3,
+ambos navegadores quedaron sin primer fotograma y solo se vieron tres peticiones.
+startLoad no solicita una lista inicial ausente. El reproductor ahora vuelve a
+pedir la lista una vez para una fuente única tras fallos transitorios. En la
+prueba aislada el primer fotograma llegó a los 2942 y 2951 ms. Con un 404
+definitivo y sin alternativas se hizo una petición y se mostró el error.
+La prueba ampliada de 14 escenarios pasó, junto con 85 pruebas específicas,
+lint y build con 1536 MB. Las cifras de ocho casos anteriores pertenecen al
+ensayo original. La prueba larga iniciada sobre 307dbb3 no valida esta revisión.

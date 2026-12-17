@@ -1646,9 +1646,18 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         const isHtmlManifestError =
           data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR ||
           /<!doctype|<html\b|manifestparsing/i.test(`${errMsg} ${String(data.details || '')}`);
-        if (videoState.isLive && !manifestParsed && data.fatal &&
-            data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR) {
-          const delay = singleSourceRetryMs(errResponseCode, singleSourceRetries,
+        // startLoad cannot acquire a missing manifest. Allow one fresh
+        // request after HLS has exhausted its retries on a lone source.
+        const missingManifest = !manifestParsed && data.fatal && (
+          data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR ||
+          data.details === Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT ||
+          data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR
+        );
+        const allowInitialProxyFallback = !errResponseCode && !didFallbackExternalToProxy &&
+          /^https?:\/\//i.test(activeSourceUrl) && !activeSourceUrl.includes('/api/hls-proxy') &&
+          data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR;
+        if (missingManifest && !isHtmlManifestError && !allowInitialProxyFallback) {
+          const delay = singleSourceRetryMs(errResponseCode || 408, singleSourceRetries,
             videoState.tracks || [], videoState.backupStreamUrl);
           if (delay !== null) {
             singleSourceRetries++;
@@ -1664,21 +1673,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             return;
           }
         }
-        const isFastFailProviderStatus =
-          videoState.isLive &&
-          (errResponseCode === 424 ||
-            errResponseCode === 410 ||
-            errResponseCode === 502 ||
-            errResponseCode === 503 ||
-            errResponseCode === 404 ||
-            isHtmlManifestError) &&
-          (video.videoWidth === 0 || (video.currentTime || 0) < 0.5);
-        if (isFastFailProviderStatus) {
+        if (missingManifest && !allowInitialProxyFallback) {
           reportClientTelemetryEvent({
             component: 'stream',
             severity: 'error',
-            source: `hls:fast_fail_${errResponseCode || 'html'}`,
-            message: `${videoState.title || 'Canal'}: fallo rápido HTTP ${errResponseCode || 'HTML'} (${String(data.details || '')})`,
+            source: errResponseCode === 424 ? 'hls:provider_unavailable' : `hls:fast_fail_${errResponseCode || data.details}`,
+            message: `Manifest HTTP ${errResponseCode || 0} (${String(data.details || '')})`,
           });
           clearPreManifestTimer();
           const showUnavailableError = () => {
@@ -1691,12 +1691,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               })
             );
           };
-          if (triggerBackupSwitch(`live_http_${errResponseCode || 'html'}`, showUnavailableError)) {
+          if (triggerBackupSwitch(`${videoState.isLive ? 'live' : 'vod'}_http_${errResponseCode || data.details}`, showUnavailableError)) {
             return;
           }
-          if (data.fatal) {
-            showUnavailableError();
-          }
+          showUnavailableError();
           return;
         }
 

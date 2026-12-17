@@ -1658,6 +1658,7 @@ function applyVideoState(vs, forceReload) {
     var directCorsRetried = false;
     var fallbackNativeTried = false;
     var netErrorCount = 0;
+    var parsedInitialManifest = false;
     var mediaErrorCount = 0;
 
     var switchToNativeHls = function () {
@@ -1728,6 +1729,7 @@ function applyVideoState(vs, forceReload) {
     });
     hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
       if (hlsInstance !== hls) return;
+      parsedInitialManifest = true;
       if (isLive && smartTv && (!videoEl.videoWidth || videoEl.readyState < 2)) {
         scheduleVideoWatchdog(10500);
       }
@@ -1901,6 +1903,17 @@ function applyVideoState(vs, forceReload) {
           var absProxied = currentUrl + (currentUrl.indexOf('?') === -1 ? '?' : '&') + 'abs=1';
           currentUrl = absProxied;
           hls.loadSource(absProxied);
+          return;
+        }
+        if (!parsedInitialManifest) {
+          if (netErrorCount === 1 && (!httpStatus || [408, 424, 500, 502, 503, 504].indexOf(httpStatus) !== -1)) {
+            tvHlsRetryTimer = setTimeout(function () {
+              tvHlsRetryTimer = null;
+              if (hlsInstance === hls && !parsedInitialManifest) hls.loadSource(currentUrl);
+            }, 1200);
+          } else {
+            triggerPlaybackFailover('No se pudo cargar la lista de reproducción');
+          }
           return;
         }
         var isDvbOrLiveProxy =
