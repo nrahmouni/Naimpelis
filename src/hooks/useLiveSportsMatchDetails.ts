@@ -50,6 +50,11 @@ export function mergeMatchSnapshot(previous: FootballMatchDetails | null, incomi
     awayLineup: incoming.awayLineup?.starters?.length ? incoming.awayLineup : previous.awayLineup,
     lineupsConfirmed: incoming.lineupsConfirmed || previous.lineupsConfirmed,
     stats: incoming.stats?.length ? incoming.stats : previous.stats,
+    events: incoming.events?.length ? incoming.events : previous.events,
+    commentary: incoming.commentary?.length ? incoming.commentary : previous.commentary,
+    shotsMap: incoming.shotsMap?.length ? incoming.shotsMap : previous.shotsMap,
+    momentum: incoming.momentum?.length ? incoming.momentum : previous.momentum,
+    standings: incoming.standings?.groups?.length ? incoming.standings : previous.standings,
     statsByPeriod: incoming.statsByPeriod ? {
       all: incoming.statsByPeriod.all?.length ? incoming.statsByPeriod.all : previous.statsByPeriod?.all || [],
       firstHalf: incoming.statsByPeriod.firstHalf?.length ? incoming.statsByPeriod.firstHalf : previous.statsByPeriod?.firstHalf || [],
@@ -81,7 +86,11 @@ export function useLiveSportsMatchDetails({
   matchQueryRef.current = matchQuery;
   const matchSessionActive = Boolean(matchQuery && (videoMode !== 'idle' || isExtracting));
   const matchFinishedRef = useRef(false);
-  matchFinishedRef.current = activeMatchDetails?.statusState === 'finished';
+  // A final score is not a complete match report. Keep polling if the
+  // final snapshot lacks official lineups or match statistics.
+  matchFinishedRef.current = activeMatchDetails?.statusState === 'finished' &&
+    Boolean(activeMatchDetails.stats?.length && activeMatchDetails.homeLineup?.starters?.length &&
+      activeMatchDetails.awayLineup?.starters?.length);
 
   // Keep live Football Match Center synced with room state (for host + guests joining mid-match)
   useEffect(() => {

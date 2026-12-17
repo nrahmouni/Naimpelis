@@ -141,9 +141,9 @@ export const LineupsTab: React.FC<LineupsTabProps> = ({
                   en: 'Official lineups are published ~60 minutes before kickoff.',
                 })
               : pickLang(lang, {
-                  es: 'No hay alineaciones oficiales publicadas en las fuentes para esta competición.',
-                  ca: 'No hi ha alineacions oficials publicades a les fonts per a aquesta competició.',
-                  en: 'No official lineups published for this competition.',
+                  es: 'Las fuentes aún no han devuelto las alineaciones de este partido. Se actualizarán cuando estén disponibles.',
+                  ca: 'Les fonts encara no han retornat les alineacions del partit. S’actualitzaran quan estiguin disponibles.',
+                  en: 'Sources have not returned lineups for this match yet. They will update when available.',
                 })}
           </p>
         </div>

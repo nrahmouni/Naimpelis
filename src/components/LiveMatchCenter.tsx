@@ -99,6 +99,12 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
 
   const resolvedHomeTeam = details?.homeTeam || homeTeam;
   const resolvedAwayTeam = details?.awayTeam || awayTeam;
+  const candidateHomeShort = details?.homeShort || homeShort;
+  const candidateAwayShort = details?.awayShort || awayShort;
+  const duplicateShort = Boolean(candidateHomeShort && candidateAwayShort &&
+    candidateHomeShort.toUpperCase() === candidateAwayShort.toUpperCase());
+  const displayHomeShort = duplicateShort ? resolvedHomeTeam : candidateHomeShort;
+  const displayAwayShort = duplicateShort ? resolvedAwayTeam : candidateAwayShort;
   const resolvedHomeLogo = details?.homeLogo || homeLogo;
   const resolvedAwayLogo = details?.awayLogo || awayLogo;
   const resolvedHomeScore = normalizeBoardScore(details?.homeScore ?? homeScore);
@@ -484,8 +490,8 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
               lang={lang}
               details={details}
               resolvedState={resolvedState}
-              homeShort={homeShort}
-              awayShort={awayShort}
+              homeShort={displayHomeShort}
+              awayShort={displayAwayShort}
               hasAnyHeight={hasAnyHeight}
               lineupMetric={lineupMetric}
               setLineupMetric={setLineupMetric}
@@ -559,8 +565,8 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
               lang={lang}
               details={details}
               resolvedState={resolvedState}
-              homeShort={homeShort}
-              awayShort={awayShort}
+              homeShort={displayHomeShort}
+              awayShort={displayAwayShort}
             />
           ) : activeTab === 'standings' ? (
             <StandingsTab
@@ -568,8 +574,8 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
               details={details}
               resolvedHomeTeam={resolvedHomeTeam}
               resolvedAwayTeam={resolvedAwayTeam}
-              homeShort={homeShort}
-              awayShort={awayShort}
+              homeShort={displayHomeShort}
+              awayShort={displayAwayShort}
               resolvedState={resolvedState}
             />
           ) : (
@@ -579,8 +585,8 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
               resolvedState={resolvedState}
               resolvedHomeTeam={resolvedHomeTeam}
               resolvedAwayTeam={resolvedAwayTeam}
-              homeShort={homeShort}
-              awayShort={awayShort}
+              homeShort={displayHomeShort}
+              awayShort={displayAwayShort}
             />
           )}
 

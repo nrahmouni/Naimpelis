@@ -413,8 +413,9 @@ export async function findMatchingEspnGlobalFixture(params: {
   homeTeam?: string;
   awayTeam?: string;
   dateKey?: string;
+  competitionContext?: string;
 }): Promise<EspnGlobalFixtureHit | null> {
-  const { homeTeam, awayTeam, dateKey } = params;
+  const { homeTeam, awayTeam, dateKey, competitionContext } = params;
   if (!homeTeam || !awayTeam) return null;
 
   const baseDate = dateKey && /^\d{8}$/.test(dateKey) ? dateKey : getMadridDateKey(0);
@@ -423,5 +424,5 @@ export async function findMatchingEspnGlobalFixture(params: {
   );
 
   const dayLists = await Promise.all(candidateDates.map((dk) => fetchEspnGlobalDayIndex(dk)));
-  return findEspnGlobalMatchInPool(dayLists.flat(), homeTeam, awayTeam);
+  return findEspnGlobalMatchInPool(dayLists.flat(), homeTeam, awayTeam, { competitionContext });
 }

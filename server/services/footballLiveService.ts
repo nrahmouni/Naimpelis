@@ -5,6 +5,7 @@ import type {
 } from '../../src/types.ts';
 import {
   FOTMOB_HEADERS,
+  doFootballTeamNamesMatch,
   findMatchingFotmobFixture,
   isFotmobAuthBlocked,
   markFotmobAuthBlocked,
@@ -38,12 +39,19 @@ export async function fetchRealFootballMatchDetails(params: {
   const cleanEventId = String(params.eventId || '').trim();
   let cleanLeagueSlug = String(params.leagueSlug || 'all').replace(/[^a-z0-9._-]/gi, '') || 'all';
   const requestedFotmobId = String(params.fotmobMatchId || '').replace(/\D/g, '');
-  let numericEspnId = /^\d+$/.test(cleanEventId) ? cleanEventId : '';
+  const ambiguousLeague = /^(all$|live\.|fotmob\.)/.test(cleanLeagueSlug);
+  // FotMob and ESPN use independent numeric identifiers.
+  let numericEspnId = /^\d+$/.test(cleanEventId) &&
+    !(requestedFotmobId && cleanEventId === requestedFotmobId && ambiguousLeague)
+    ? cleanEventId : '';
 
   const cacheKey = `${requestedFotmobId || numericEspnId || `${params.homeTeam || ''}-${params.awayTeam || ''}:${params.dateKey || ''}`}:${cleanLeagueSlug}`;
   const cached = fotmobDetailsCache.get(cacheKey);
   if (cached) {
+    const missingDetails = !cached.details.stats?.length ||
+      !cached.details.homeLineup?.starters?.length || !cached.details.awayLineup?.starters?.length;
     const defaultTtl =
+      missingDetails ? 10 * 1000 :
       cached.details.statusState === 'live'
         ? 12 * 1000
         : cached.details.source === 'none' || cached.details.statusState === 'upcoming'
@@ -73,6 +81,7 @@ export async function fetchRealFootballMatchDetails(params: {
           homeTeam: params.homeTeam,
           awayTeam: params.awayTeam,
           dateKey: params.dateKey,
+          competitionContext: cleanLeagueSlug,
         }).catch(() => null)
       : Promise.resolve(null),
     params.homeTeam && params.awayTeam
@@ -88,7 +97,7 @@ export async function fetchRealFootballMatchDetails(params: {
   if (!fotmobId && matchedFotmob) {
     fotmobId = matchedFotmob.fotmobId;
   }
-  if (matchedEspnGlobal?.eventId && (!numericEspnId || numericEspnId === matchedEspnGlobal.eventId)) {
+  if (matchedEspnGlobal?.eventId && (ambiguousLeague || !numericEspnId || numericEspnId === matchedEspnGlobal.eventId)) {
     numericEspnId = matchedEspnGlobal.eventId;
     if (matchedEspnGlobal.leagueSlug && matchedEspnGlobal.leagueSlug !== 'all') {
       cleanLeagueSlug = matchedEspnGlobal.leagueSlug;
@@ -99,6 +108,27 @@ export async function fetchRealFootballMatchDetails(params: {
     cleanLeagueSlug.startsWith('live.') || cleanLeagueSlug.startsWith('fotmob.')
       ? 'all'
       : cleanLeagueSlug;
+
+  // Validate team identity before accepting a summary, and retry with the
+  // generic competition endpoint if the specific competition is unavailable.
+  const fetchEspnSummary = async (id: string, league: string) => {
+    for (const slug of Array.from(new Set([league, 'all']))) {
+      const raw = await fetch(
+        `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary?event=${id}&lang=es&region=es`,
+        { signal: AbortSignal.timeout(4500) }
+      ).then(r => r.ok ? r.json() : null).catch(() => null);
+      const competitors = raw?.header?.competitions?.[0]?.competitors;
+      if (!Array.isArray(competitors) || competitors.length < 2) continue;
+      const home = competitors.find((c: any) => c.homeAway === 'home');
+      const away = competitors.find((c: any) => c.homeAway === 'away');
+      const matches = (expected: string | undefined, team: any) =>
+        !expected || [team?.shortDisplayName, team?.displayName, team?.name]
+          .some(name => typeof name === 'string' && doFootballTeamNamesMatch(expected, name));
+      if (!matches(params.homeTeam, home?.team) || !matches(params.awayTeam, away?.team)) continue;
+      return raw;
+    }
+    return null;
+  };
 
   const canCallFotmob = Boolean(fotmobId) && !isFotmobAuthBlocked();
   const [fotmobRaw, fotmobCommentary, espnRaw] = await Promise.all([
@@ -118,12 +148,7 @@ export async function fetchRealFootballMatchDetails(params: {
       : Promise.resolve(null),
     canCallFotmob ? fetchFotmobLiveCommentary(fotmobId) : Promise.resolve([]),
     numericEspnId
-      ? fetch(
-          `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${espnSummaryLeague}/summary?event=${numericEspnId}&lang=es&region=es`,
-          { signal: AbortSignal.timeout(4500) }
-        )
-          .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null)
+      ? fetchEspnSummary(numericEspnId, espnSummaryLeague)
       : Promise.resolve(null),
   ]);
 
@@ -352,11 +377,9 @@ export async function fetchRealFootballMatchDetails(params: {
       tournamentName: resolvedTournament,
     }));
 
-  const resolvedSource = espnParsed
+  const resolvedSource = espnParsed || matchedEspnGlobal
     ? 'espn'
-    : matchedEspnGlobal || matchedLiveScore
-    ? 'espn'
-    : 'none';
+    : matchedLiveScore ? 'livescore' : 'none';
 
   const fallbackDetails: FootballMatchDetails = {
     eventId: numericEspnId || cleanEventId || matchedLiveScore?.liveScoreId || '',
