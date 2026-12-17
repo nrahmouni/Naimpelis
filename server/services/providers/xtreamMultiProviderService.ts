@@ -1,4 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createProviderSessionMemo, createProviderSingleFlight } from './providerSessionMemo.ts';
 import { promisify } from 'node:util';
 import type express from 'express';
 import { Readable } from 'node:stream';
@@ -125,6 +127,18 @@ const SERVER_SYNC_TTL_MS = 6 * 60 * 60 * 1000;
 const XTREAM_PROBE_TIMEOUT_MS = 5_000;
 const XTREAM_BULK_TIMEOUT_MS = 18_000;
 const XTREAM_ACTION_TIMEOUT_MS = 10_000;
+
+// Short-lived account information, not an upstream authorization token.
+type AccountInfoResult = Awaited<ReturnType<typeof fetchXtreamJsonAction>>;
+const providerAccountInfo = createProviderSessionMemo<AccountInfoResult>(256, 30_000);
+const providerHealthFlights = createProviderSingleFlight<LiveHealthProbeResult>();
+function providerAccountInfoKey(baseUrl: string, account: XtreamAccountCredential): string {
+  return createHash('sha256').update(JSON.stringify([baseUrl.replace(/\/+$/, ''), account.username, account.password])).digest('hex');
+}
+function invalidateProviderAccountInfo(providerId: string, account: XtreamAccountCredential): void {
+  const provider = getDefaultProviderById(providerId);
+  if (provider) providerAccountInfo.invalidate(providerAccountInfoKey(provider.baseUrl, account));
+}
 
 const activeAccountIndexMap = new Map<string, number>();
 const accountMetaMap = new Map<string, AccountRuntimeMeta>();
@@ -292,6 +306,7 @@ export interface LiveHealthProbeResult {
   videoCodec?: string;
   audioCodec?: string;
   reason?: string;
+  deferred?: boolean;
 }
 const liveHealthProbeCache = new LruTtlCache<string, LiveHealthProbeResult>(400, 90_000);
 
@@ -400,6 +415,7 @@ const inFlightProviderSegmentPrefetch = new Map<
 >();
 
 function markAccountCooldown(providerId: string, account: XtreamAccountCredential, durationMs = ACCOUNT_COOLDOWN_MS): void {
+  invalidateProviderAccountInfo(providerId, account);
   const key = buildAccountMetaKey(providerId, account);
   const prev = accountMetaMap.get(key) || {};
   accountMetaMap.set(key, {
@@ -441,6 +457,9 @@ export function getRotatedAccountOrder(provider: DefaultProviderConfig): Array<{
 
 export function clearProviderRuntimeStateForTest(): void {
   probeAliveCache.clear();
+  providerAccountInfo.clear();
+  providerHealthFlights.clear();
+  liveHealthProbeCache.clear();
   activeAccountIndexMap.clear();
   accountMetaMap.clear();
   providerCooldownMap.clear();
@@ -534,6 +553,7 @@ export async function fetchXtreamJsonAction(
       res.status === 429
     ) {
       void res.body?.cancel().catch(() => {});
+      providerAccountInfo.invalidate(providerAccountInfoKey(baseUrl, account));
       return { ok: false, accountRejected: true, status: res.status };
     }
     if (res.ok) {
@@ -541,6 +561,7 @@ export async function fetchXtreamJsonAction(
       if (rawText && !/^\s*<!doctype|^\s*<html/i.test(rawText)) {
         const parsed = JSON.parse(rawText) as unknown;
         if (isAccountRejectedPayload(parsed)) {
+          providerAccountInfo.invalidate(providerAccountInfoKey(baseUrl, account));
           return { ok: false, accountRejected: true, status: res.status };
         }
         return { ok: true, data: parsed };
@@ -563,6 +584,7 @@ export async function fetchXtreamJsonAction(
     if (fb.text && !/^\s*<!doctype|^\s*<html/i.test(fb.text)) {
       const parsed = JSON.parse(fb.text) as unknown;
       if (isAccountRejectedPayload(parsed)) {
+        providerAccountInfo.invalidate(providerAccountInfoKey(baseUrl, account));
         return { ok: false, accountRejected: true };
       }
       return { ok: true, data: parsed };
@@ -724,13 +746,36 @@ function normalizeSeriesList(
   return out;
 }
 
+// Share the informational authentication query, retaining only the fields
+// used by catalog sync. Stream requests still authenticate at the origin.
+async function getProviderAccountInfo(provider: DefaultProviderConfig, account: XtreamAccountCredential): Promise<AccountInfoResult> {
+  const key = providerAccountInfoKey(provider.baseUrl, account);
+  return providerAccountInfo.get(key, async () => {
+    const result = await fetchXtreamJsonAction(provider.baseUrl, account, undefined, undefined, 2_500);
+    if (!result.ok || !result.data || typeof result.data !== 'object') return result;
+    const raw = result.data as { user_info?: Record<string, unknown>; server_info?: Record<string, unknown> };
+    const u = raw.user_info;
+    const s = raw.server_info;
+    return { ok: true, data: {
+      user_info: u ? { auth: u.auth, status: u.status, active_cons: u.active_cons, max_connections: u.max_connections, exp_date: u.exp_date } : undefined,
+      server_info: s ? { url: s.url, port: s.port, https_port: s.https_port, server_protocol: s.server_protocol } : undefined,
+    } };
+  }, result => {
+    if (!result.ok) return false;
+    const u = (result.data as { user_info?: { auth?: unknown; status?: unknown; exp_date?: unknown } } | null)?.user_info;
+    if (!u || Number(u.auth) !== 1 || String(u.status || '').toLowerCase() !== 'active') return false;
+    const expires = Number(u.exp_date);
+    return !Number.isFinite(expires) || expires <= 0 || expires * 1000 > Date.now() + 30_000;
+  });
+}
+
 async function fetchLiveCatalogForAccount(
   provider: DefaultProviderConfig,
   account: XtreamAccountCredential,
   existing?: ProviderCatalogData
 ): Promise<{ catalog: ProviderCatalogData | null; accountRejected: boolean }> {
   const [infoRes, probe] = await Promise.all([
-    fetchXtreamJsonAction(provider.baseUrl, account, undefined, undefined, 2_500).catch(() => ({
+    getProviderAccountInfo(provider, account).catch(() => ({
       ok: false as const,
       accountRejected: false,
     })),
@@ -1123,6 +1168,8 @@ export function purgeProviderFromCache(providerId: string): void {
   if (!cleanId) return;
   serverCatalogCache.delete(cleanId);
   providerCooldownMap.delete(cleanId);
+  const provider = getDefaultProviderById(cleanId);
+  if (provider) for (const account of provider.accounts) providerAccountInfo.invalidate(providerAccountInfoKey(provider.baseUrl, account));
   notifyWarmCatalogUpdated();
 }
 
@@ -6573,6 +6620,14 @@ export async function probeProviderLiveHealth(
   providerId: string,
   streamId: string
 ): Promise<LiveHealthProbeResult> {
+  const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
+  return providerHealthFlights.run(JSON.stringify([providerId, cleanId]), () => probeProviderLiveHealthOnce(providerId, cleanId));
+}
+
+async function probeProviderLiveHealthOnce(
+  providerId: string,
+  streamId: string
+): Promise<LiveHealthProbeResult> {
   const startedAt = Date.now();
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
   const streamKey = `${providerId}:${cleanId}`;
@@ -6608,9 +6663,10 @@ export async function probeProviderLiveHealth(
     if (!manifest || !manifest.includes('#EXTM3U')) {
       if (probeSkippedActiveViewerSet.get(streamKey) || isProviderViewerActive(providerId)) {
         return {
-          ok: true,
+          ok: false,
+          deferred: true,
           latencyMs: Math.max(1, Date.now() - startedAt),
-          reason: 'Ranura reservada para reproducción activa',
+          reason: 'Comprobación aplazada para proteger una reproducción activa',
         };
       }
       if (!manifestTimedOut && brokenLiveStreamCache.get(streamKey)) {

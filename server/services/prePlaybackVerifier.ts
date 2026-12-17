@@ -204,6 +204,7 @@ export async function verifySignalHealth(opts: {
   timeoutMs?: number;
 }): Promise<{
   alive: boolean;
+  deferred?: boolean;
   reason?: string;
   latencyMs: number;
   detectedAudioLangs: string[];
@@ -370,6 +371,7 @@ export async function verifySignalHealth(opts: {
     }
     const probeRes = await probeProviderLiveHealth(providerId, streamId).catch(() => ({
       ok: false,
+      deferred: false,
       latencyMs: Date.now() - t0,
       width: undefined,
       height: undefined,
@@ -384,6 +386,7 @@ export async function verifySignalHealth(opts: {
     }));
     return {
       alive: Boolean(probeRes.ok),
+      deferred: probeRes.deferred,
       reason: probeRes.ok
         ? undefined
         : sanitizeSignalErrorReason(probeRes.reason || 'Canal del proveedor sin señal activa'),
@@ -1270,7 +1273,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
           sigPromise.catch(() => null),
           new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), timeoutMs); }),
         ]).finally(() => { if (timer) clearTimeout(timer); });
-        const wrapperTimedOut = outcome === null;
+        const wrapperTimedOut = outcome === null || outcome.deferred === true;
         const sig: Awaited<ReturnType<typeof verifySignalHealth>> = outcome ?? {
           alive: false,
           reason: 'Comprobación pendiente o tiempo de espera agotado.',
@@ -1551,6 +1554,17 @@ export function registerPrePlaybackRoutes(app: Express): void {
         titleHint: channelName,
         expectedProgram,
       });
+
+      if (aliveMatches.length === 0 && allEvaluated.length > 0 &&
+          allEvaluated.every((entry) => entry.wrapperTimedOut)) {
+        return res.status(503).json({
+          success: false,
+          code: 'verification_pending',
+          discardedTrackUrls: [],
+          error: 'No se ha podido confirmar una señal todavía.',
+          verification: null,
+        });
+      }
 
       if (timedOutWithoutWinner && aliveMatches.length === 0) {
         const allTimedOut = allEvaluated.length === 0 || allEvaluated.every((r) => r.wrapperTimedOut);
