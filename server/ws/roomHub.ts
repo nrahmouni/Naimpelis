@@ -9,9 +9,7 @@ import {
 } from '../extractors/httpHelpers.ts';
 import {
   MAX_WS_PAYLOAD_BYTES,
-  buildHostGameInvitePayload,
   createInitialRoomRecord,
-  getRoomCompanions,
   sanitizeRoomFromSnapshot,
   serializeRoomForClient as serializeRoomForClientBase,
   serializeRoomSnapshot,
@@ -23,7 +21,6 @@ import {
 } from './roomHubHelpers.ts';
 
 export {
-  buildHostGameInvitePayload,
   type CloudRoomSession,
   type RoomChatMessageRecord,
   type RoomRecord,
@@ -42,35 +39,22 @@ import {
   saveDistributedKey,
   writeRoomsSnapshotToDisk,
 } from '../services/distributedStore.ts';
-import { redactPinturilloForUser } from '../../src/shared/pinturillo.ts';
-import { redactPokerStateForUser } from '../../src/shared/texasHoldem.ts';
-import { redactBlackjackState } from '../../src/shared/blackjack.ts';
 import type {
-  RoomGameInviteType,
   VoicePeerState,
 } from '../../src/shared/protocol.ts';
-import { createRoomGameTimers } from './roomGameTimers.ts';
 import { registerRoomHttpRoutes } from './roomHttpRoutes.ts';
 import { handleSocketDisconnect } from './roomDisconnectHandler.ts';
 import { handlePresenceAndJoinMessage } from './handlers/roomPresenceAndJoinHandlers.ts';
 import { handleSyncAndChatMessage } from './handlers/roomSyncAndChatHandlers.ts';
-import { handleBoardAndPartyMessage } from './handlers/boardAndPartyHandlers.ts';
-import { handleArcadeGameMessage } from './handlers/arcadeGameHandlers.ts';
-import { handleCasinoAndVoiceMessage } from './handlers/casinoAndVoiceHandlers.ts';
-import { handleRacingGyroMessage } from './handlers/racingGyroHandlers.ts';
+import { handleRoomVoiceMessage } from './handlers/roomVoiceHandlers.ts';
 import { handleCastMessage } from './handlers/castHandlers.ts';
-import { handleMotionCameraMessage } from './handlers/motionCameraHandlers.ts';
 import type { OnlineUserSnapshot, RoomHubContext, WsMessageHandler } from './handlers/types.ts';
 
 const MESSAGE_HANDLERS: WsMessageHandler[] = [
   handlePresenceAndJoinMessage,
   handleSyncAndChatMessage,
-  handleBoardAndPartyMessage,
-  handleArcadeGameMessage,
-  handleCasinoAndVoiceMessage,
-  handleRacingGyroMessage,
+  handleRoomVoiceMessage,
   handleCastMessage,
-  handleMotionCameraMessage,
 ];
 
 const MAX_WS_BUFFERED_BYTES = 512 * 1024;
@@ -90,14 +74,6 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
   const rooms = new Map<string, RoomRecord>();
   const cloudSessions = new Map<string, CloudRoomSession>();
   const roomPollTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const partyBotTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const boardTurnTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const pinturilloTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const poolTurnTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const poolDisconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const chapasTurnTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const pokerBotTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const headSoccerSeqByRoom = new Map<string, number>();
   const roomVoicePeers = new Map<string, Map<string, VoicePeerState>>();
 
   const tvPairingSessions = new LruTtlCache<string, TvPairingSession>(400, 15 * 60 * 1000);
@@ -189,22 +165,8 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
       if ((!r.participants || r.participants.length === 0) && now - (r.createdAt || 0) > maxInactiveMs) {
         rooms.delete(id);
         clearTimerMap(roomPollTimers, id);
-        clearTimerMap(partyBotTimers, id);
-        clearTimerMap(boardTurnTimers, id);
-        clearTimerMap(pinturilloTimers, id);
-        clearTimerMap(poolTurnTimers, id);
-        clearTimerMap(chapasTurnTimers, id);
-        clearTimerMap(pokerBotTimers, id);
-        headSoccerSeqByRoom.delete(id);
         roomVoicePeers.delete(id);
         cloudSessions.delete(id);
-        const prefix = `${id}:`;
-        for (const [poolKey, poolTimer] of poolDisconnectTimers.entries()) {
-          if (poolKey.startsWith(prefix)) {
-            clearTimeout(poolTimer);
-            poolDisconnectTimers.delete(poolKey);
-          }
-        }
       }
     }
     pruneJoinCooldownCache(now);
@@ -278,120 +240,6 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
 
   function serializeRoomForClient(room: RoomRecord, viewerUserId = '') {
     return serializeRoomForClientBase(room, viewerUserId, getVoicePeersForRoom(room.id));
-  }
-
-  function broadcastPokerState(room: RoomRecord, message?: RoomChatMessageRecord | null) {
-    const targets = roomSockets.get(room.id);
-    if (!targets || targets.size === 0) return;
-    for (const clientWs of targets) {
-      if (clientWs.readyState === WebSocket.OPEN) {
-        const meta = clients.get(clientWs);
-        safeSendWs(
-          clientWs,
-          JSON.stringify({
-            type: 'POKER_STATE_UPDATED',
-            payload: {
-              pokerGameState: redactPokerStateForUser(room.pokerGameState ?? null, meta?.userId || ''),
-              message: message ?? null,
-            },
-          })
-        );
-      }
-    }
-  }
-
-  function broadcastBlackjackState(room: RoomRecord, message?: RoomChatMessageRecord | null) {
-    broadcastToRoom(room.id, {
-      type: 'BLACKJACK_STATE_UPDATED',
-      payload: {
-        blackjackState: redactBlackjackState(room.blackjackState ?? null),
-        message: message ?? null,
-      },
-    });
-  }
-
-  function broadcastPinturilloState(room: RoomRecord, message?: RoomChatMessageRecord | null) {
-    const targets = roomSockets.get(room.id);
-    if (!targets || targets.size === 0) return;
-    for (const clientWs of targets) {
-      if (clientWs.readyState === WebSocket.OPEN) {
-        const meta = clients.get(clientWs);
-        safeSendWs(
-          clientWs,
-          JSON.stringify({
-            type: 'PINTURILLO_STATE_UPDATED',
-            payload: {
-              pinturilloState: redactPinturilloForUser(
-                room.pinturilloState ?? null,
-                meta?.userId || ''
-              ),
-              message: message ?? null,
-            },
-          })
-        );
-      }
-    }
-  }
-
-  function clearMatchResponses(room: RoomRecord, onlyGameType?: RoomGameInviteType) {
-    if (!room.matchResponses) return;
-    if (onlyGameType && room.matchResponses.gameType !== onlyGameType) return;
-    room.matchResponses = null;
-    broadcastToRoom(room.id, {
-      type: 'GAME_INVITE_STATUS_UPDATED',
-      payload: { matchResponses: null },
-    });
-  }
-
-  function maybeBroadcastHostGameInvite(
-    room: RoomRecord,
-    senderWs: WebSocket,
-    senderMeta: ClientMeta | undefined,
-    gameType: RoomGameInviteType,
-    soloLocal = false
-  ) {
-    const invite = buildHostGameInvitePayload({
-      room,
-      senderUserId: senderMeta?.userId,
-      senderName: senderMeta?.userName,
-      senderAvatar: senderMeta?.userAvatar,
-      gameType,
-      soloLocal,
-    });
-    if (!invite) {
-      clearMatchResponses(room);
-      return;
-    }
-
-    const now = Date.now();
-    const companions = getRoomCompanions(room, senderMeta?.userId);
-    room.matchResponses = {
-      inviteId: invite.id,
-      gameType,
-      hostId: invite.inviterId,
-      hostName: invite.inviterName,
-      createdAt: now,
-      responses: companions.map((p) => ({
-        userId: p.id,
-        userName: p.name,
-        avatar: p.avatar || '🍿',
-        status: 'pending',
-        updatedAt: now,
-      })),
-    };
-    broadcastToRoom(room.id, {
-      type: 'GAME_INVITE_STATUS_UPDATED',
-      payload: { matchResponses: room.matchResponses },
-    });
-
-    broadcastToRoom(
-      room.id,
-      {
-        type: 'GAME_MATCH_INVITE',
-        payload: invite,
-      },
-      senderWs
-    );
   }
 
   function claimTvPairingCodeCore(params: {
@@ -671,33 +519,11 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
     });
   }
 
-  const timers = createRoomGameTimers({
-    rooms,
-    pokerBotTimers,
-    pinturilloTimers,
-    poolTurnTimers,
-    poolDisconnectTimers,
-    chapasTurnTimers,
-    boardTurnTimers,
-    partyBotTimers,
-    schedulePersistRoom,
-    broadcastToRoom,
-    broadcastPokerState,
-    broadcastPinturilloState,
-  });
 
   const ctx: RoomHubContext = {
     rooms,
     cloudSessions,
     roomPollTimers,
-    partyBotTimers,
-    boardTurnTimers,
-    pinturilloTimers,
-    poolTurnTimers,
-    poolDisconnectTimers,
-    chapasTurnTimers,
-    pokerBotTimers,
-    headSoccerSeqByRoom,
     roomVoicePeers,
     tvPairingSessions,
     tvSocketToCode,
@@ -713,11 +539,6 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
     removeVoicePeer,
     serializeRoomForClient,
     broadcastToRoom,
-    broadcastPokerState,
-    broadcastBlackjackState,
-    broadcastPinturilloState,
-    clearMatchResponses,
-    maybeBroadcastHostGameInvite,
     claimTvPairingCodeCore,
     deriveServerFriendCode,
     getOnlineUsersSnapshot,
@@ -726,7 +547,6 @@ export function createRoomHub(app: express.Express, wss: WebSocketServer) {
     finalizeRoomPoll,
     stopCloudSession,
     startCloudSession,
-    ...timers,
   };
 
   const socketAliveMap = new WeakMap<WebSocket, boolean>();

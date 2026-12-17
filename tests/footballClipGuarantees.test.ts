@@ -5,10 +5,10 @@ import { resolveHighlightsDimensions } from '../server/services/clipFfmpegRender
 import { compareAutoGoalChronological } from '../server/services/teamAutoGoalDvrService';
 
 describe('Football clips and public origins', () => {
-  it('allows both tvriffan.aimstudio and tvriffan.ai.studio public origins', () => {
-    expect(isAllowedPublicOriginHostname('tvriffan.aimstudio')).toBe(true);
-    expect(isAllowedPublicOriginHostname('app.aimstudio')).toBe(true);
-    expect(isAllowedPublicOriginHostname('tvriffan.ai.studio')).toBe(true);
+  it('allows explicitly configured origins and rejects unrelated domains', () => {
+    expect(isAllowedPublicOriginHostname('tvriffan.aimstudio', 'aimstudio')).toBe(true);
+    expect(isAllowedPublicOriginHostname('app.aimstudio', 'aimstudio')).toBe(true);
+    expect(isAllowedPublicOriginHostname('tvriffan.ai.studio', 'ai.studio')).toBe(true);
     expect(isAllowedPublicOriginHostname('127.0.0.1')).toBe(true);
     expect(isAllowedPublicOriginHostname('evil.example.com')).toBe(false);
   });
