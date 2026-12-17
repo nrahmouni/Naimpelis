@@ -11,6 +11,7 @@ import {
   markFotmobAuthBlocked,
 } from './footballHelpers/teamMatchingAndFotmobDay.ts';
 import { parseEspnSummaryFallback } from './footballHelpers/espnSummaryFallback.ts';
+import { mergeMatchSnapshot } from '../../shared/footballMatchSnapshot.ts';
 import {
   fetchFotmobLiveCommentary,
   parseFotmobEvents,
@@ -45,7 +46,7 @@ export async function fetchRealFootballMatchDetails(params: {
     !(requestedFotmobId && cleanEventId === requestedFotmobId && ambiguousLeague)
     ? cleanEventId : '';
 
-  const cacheKey = `${requestedFotmobId || numericEspnId || `${params.homeTeam || ''}-${params.awayTeam || ''}:${params.dateKey || ''}`}:${cleanLeagueSlug}`;
+  const cacheKey = `${requestedFotmobId ? 'fotmob:' + requestedFotmobId : numericEspnId ? 'espn:' + numericEspnId : `teams:${params.homeTeam || ''}-${params.awayTeam || ''}`}:${cleanLeagueSlug}:${params.dateKey || ''}`;
   const cached = fotmobDetailsCache.get(cacheKey);
   if (cached) {
     const missingDetails = !cached.details.stats?.length ||
@@ -65,6 +66,22 @@ export async function fetchRealFootballMatchDetails(params: {
       return cached.details;
     }
   }
+
+  const cacheSnapshot = (incoming: FootballMatchDetails): FootballMatchDetails => {
+    // Preserve known real details during partial upstream responses. A fully
+    // unavailable provider must not keep refreshing the age of stale data.
+    const previous = fotmobDetailsCache.get(cacheKey);
+    if (incoming.source === 'none') {
+      return previous && Date.now() - previous.ts < 120_000 ? previous.details : incoming;
+    }
+    const details = mergeMatchSnapshot(previous?.details || null, incoming);
+    fotmobDetailsCache.set(cacheKey, { details, ts: Date.now() });
+    if (fotmobDetailsCache.size > 512) {
+      const oldest = fotmobDetailsCache.keys().next().value;
+      if (oldest !== undefined) fotmobDetailsCache.delete(oldest);
+    }
+    return details;
+  };
 
   let fotmobId = requestedFotmobId;
   const [matchedFotmob, matchedEspnGlobal, matchedLiveScore] = await Promise.all([
@@ -337,8 +354,7 @@ export async function fetchRealFootballMatchDetails(params: {
       updatedAt: Date.now(),
     };
 
-    fotmobDetailsCache.set(cacheKey, { details, ts: Date.now() });
-    return details;
+    return cacheSnapshot(details);
   }
 
   const baseState = espnParsed?.statusState || matchedEspnGlobal?.statusState || matchedLiveScore?.statusState;
@@ -419,6 +435,5 @@ export async function fetchRealFootballMatchDetails(params: {
     updatedAt: Date.now(),
   };
 
-  fotmobDetailsCache.set(cacheKey, { details: fallbackDetails, ts: Date.now() });
-  return fallbackDetails;
+  return cacheSnapshot(fallbackDetails);
 }

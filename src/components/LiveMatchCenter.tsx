@@ -103,8 +103,9 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
   const candidateAwayShort = details?.awayShort || awayShort;
   const duplicateShort = Boolean(candidateHomeShort && candidateAwayShort &&
     candidateHomeShort.toUpperCase() === candidateAwayShort.toUpperCase());
-  const displayHomeShort = duplicateShort ? resolvedHomeTeam : candidateHomeShort;
-  const displayAwayShort = duplicateShort ? resolvedAwayTeam : candidateAwayShort;
+  const distinctShort = (name: string) => name.trim().split(/\s+/).pop()?.slice(0, 3).toUpperCase() || name;
+  const displayHomeShort = duplicateShort ? distinctShort(resolvedHomeTeam) : candidateHomeShort;
+  const displayAwayShort = duplicateShort ? distinctShort(resolvedAwayTeam) : candidateAwayShort;
   const resolvedHomeLogo = details?.homeLogo || homeLogo;
   const resolvedAwayLogo = details?.awayLogo || awayLogo;
   const resolvedHomeScore = normalizeBoardScore(details?.homeScore ?? homeScore);
