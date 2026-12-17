@@ -377,4 +377,31 @@ describe('Channel benchmark classifier, scorer, and priority overrides', () => {
       })
     ).toBe(false);
   });
+
+  it('demotes sluggish (>2800ms) or rebuffering up tracks below fast healthy tracks in sortTdtTracksForProfile', () => {
+    const now = Date.now();
+    const tracks: SpanishTdtChannel['channels'] = [
+      {
+        id: 'slow-lagging',
+        label: 'La 1 · VOD 4K',
+        quality: '1080p',
+        lang: 'ES',
+        sourceUrl: '/api/providers/live/vod-4k/397609.m3u8',
+        health: { status: 'up', latencyMs: 3200, qoeRebuffers: 3, checkedAt: now },
+      },
+      {
+        id: 'fast-clean',
+        label: 'La 1 · 24TV',
+        quality: '1080p',
+        lang: 'ES',
+        sourceUrl: '/api/providers/live/24tv/999001.m3u8',
+        health: { status: 'up', latencyMs: 260, qoeRebuffers: 0, checkedAt: now },
+      },
+    ];
+    const ordered = sortTdtTracksForProfile(tracks, 'tdt-la1', {
+      isTvClient: false,
+      belixActive: false,
+    });
+    expect(ordered[0].id).toBe('fast-clean');
+  });
 });

@@ -59,8 +59,8 @@ interface InFlightLoad {
 const DEFAULT_MAX_ENTRIES = 256;
 const DEFAULT_MAX_BYTES = 16 * 1024 * 1024; // 16 MiB strict ceiling
 const DEFAULT_MAX_SINGLE_ENTRY_BYTES = 512 * 1024; // 512 KiB max per cached item
-const DEFAULT_LIVE_MASTER_TTL_MS = 1800;
-const DEFAULT_LIVE_PLAYLIST_TTL_MS = 950;
+const DEFAULT_LIVE_MASTER_TTL_MS = 8000;
+const DEFAULT_LIVE_PLAYLIST_TTL_MS = 1200;
 const DEFAULT_VOD_PLAYLIST_TTL_MS = 30_000;
 const DEFAULT_INIT_SEGMENT_TTL_MS = 60_000;
 const TICKET_SAFETY_MARGIN_MS = 60_000;
@@ -129,7 +129,7 @@ export class TurboCacheEngine {
           const tdMs = Number(tdMatch[1]) * 1000;
           ttlMs =
             Number.isFinite(tdMs) && tdMs > 0
-              ? Math.max(500, Math.min(1400, Math.round(tdMs * 0.25)))
+              ? Math.max(500, Math.min(1800, Math.round(tdMs * 0.25)))
               : this.ttlByType['live-playlist'];
         } else {
           ttlMs = this.ttlByType['live-playlist'];

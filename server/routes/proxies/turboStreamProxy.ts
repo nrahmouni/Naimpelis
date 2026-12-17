@@ -1,6 +1,6 @@
 import type express from 'express';
-import { lstatSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { Agent, fetch as undiciFetch, type Response as UndiciResponse } from 'undici';
@@ -26,6 +26,7 @@ import {
 import { TurboCacheEngine } from '../../services/turboCacheEngine.ts';
 import {
   inspectMediaContainerHeader,
+  isBenignManifestRangeHeader,
   parseSingleByteRange,
   parseStrictContentLength,
   validateRangeAndLengthResponse,
@@ -164,10 +165,54 @@ const recovery = new TurboRecoveryPolicy({
 });
 
 const REDIS_DIRECT_PREF_PREFIX = 'riffantv:v1:turbo:directpref:';
-const DIRECT_PREF_TTL_MS = 30 * 60_000;
-const DIRECT_PREF_TTL_SEC = 30 * 60;
+const DIRECT_PREF_TTL_MS = 24 * 60 * 60_000;
+const DIRECT_PREF_TTL_SEC = 24 * 60 * 60;
 const MAX_DIRECT_PREF_ENTRIES = 512;
 const directPreferredRoutes = new Map<string, number>();
+
+function getDirectPrefDiskPath(): string | null {
+  if (process.env.VITEST || process.env.NODE_ENV === 'test') return null;
+  return join(process.env.DATA_DIR || '/app/data', 'turbo-direct-prefs.json');
+}
+
+function hydrateDirectPreferredRoutes(): void {
+  const diskPath = getDirectPrefDiskPath();
+  if (!diskPath) return;
+  try {
+    const info = lstatSync(diskPath);
+    if (!info.isFile() || info.size > 256 * 1024) return;
+    const parsed: unknown = JSON.parse(readFileSync(diskPath, 'utf8'));
+    if (!parsed || typeof parsed !== 'object') return;
+    const now = Date.now();
+    for (const [id, exp] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof id === 'string' && id && typeof exp === 'number' && Number.isFinite(exp) && exp > now) {
+        directPreferredRoutes.set(id, Math.min(exp, now + DIRECT_PREF_TTL_MS));
+      }
+      if (directPreferredRoutes.size >= MAX_DIRECT_PREF_ENTRIES) break;
+    }
+  } catch {
+    // ignore missing or unreadable cache file
+  }
+}
+
+function persistDirectPreferredRoutes(now = Date.now()): void {
+  const diskPath = getDirectPrefDiskPath();
+  if (!diskPath) return;
+  try {
+    const payload: Record<string, number> = {};
+    for (const [id, exp] of directPreferredRoutes.entries()) {
+      if (exp > now) payload[id] = exp;
+    }
+    mkdirSync(dirname(diskPath), { recursive: true, mode: 0o750 });
+    const tmp = `${diskPath}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(payload), { encoding: 'utf8', mode: 0o600 });
+    renameSync(tmp, diskPath);
+  } catch {
+    // ignore best-effort persistence errors
+  }
+}
+
+hydrateDirectPreferredRoutes();
 
 function markRoutePreferDirect(routeId: string, now = Date.now()): void {
   if (!routeId) return;
@@ -186,6 +231,7 @@ function markRoutePreferDirect(routeId: string, now = Date.now()): void {
   if (!alreadyPreferred) {
     counters.directPromotions++;
   }
+  persistDirectPreferredRoutes(now);
   if (isRedisReady()) {
     void redisSetRawJson(
       `${REDIS_DIRECT_PREF_PREFIX}${routeId}`,
@@ -375,13 +421,48 @@ function publicPrefix(): string {
   }
 }
 
-function isCacheablePublicRequest(req: express.Request, route: TurboRoute): boolean {
+function isCacheablePublicRequest(
+  req: express.Request,
+  route: TurboRoute,
+  isManifestRequest = false
+): boolean {
   if (route.audience !== 'public-authorized') return false;
-  if (req.method !== 'GET') return false;
-  if (typeof req.headers.range === 'string' && req.headers.range.trim()) return false;
+  if (isManifestRequest) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+    const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+    if (rangeHeader && !isBenignManifestRangeHeader(rangeHeader)) return false;
+  } else {
+    if (req.method !== 'GET') return false;
+    if (typeof req.headers.range === 'string' && req.headers.range.trim()) return false;
+  }
   if (typeof req.headers.authorization === 'string' && req.headers.authorization.trim()) return false;
   if (typeof req.headers.cookie === 'string' && req.headers.cookie.trim()) return false;
   return true;
+}
+
+function sendHlsManifestResponse(
+  req: express.Request,
+  res: express.Response,
+  payload: {
+    body: Buffer;
+    routeHeader: 'turbostream' | 'turbostream-direct';
+    cacheState: 'hit' | 'coalesced' | 'miss';
+    renewedTicket?: boolean;
+  }
+): void {
+  applyProxyCorsHeaders(res, getOrCreateRequestId(req));
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Accept-Ranges', 'none');
+  res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+  res.setHeader('Content-Length', String(payload.body.byteLength));
+  res.setHeader('X-Riffan-Media-Route', payload.routeHeader);
+  res.setHeader('X-Riffan-Turbo-Cache', payload.cacheState);
+  if (payload.renewedTicket) res.setHeader('X-Riffan-Ticket-Renewed', '1');
+  if (req.method === 'HEAD') {
+    res.status(200).end();
+    return;
+  }
+  res.status(200).send(payload.body);
 }
 
 function masterCacheScopeKey(route: TurboRoute, path: string): string {
@@ -920,11 +1001,16 @@ async function deliver(
   const startedAt = performance.now();
   const isManifestPath = /\.m3u8(?:\?|$)/i.test(path);
   const isInitialHls = initial && isTurboHls(route);
-  const allowCache = isCacheablePublicRequest(req, route);
+  const isManifestRequest = isInitialHls || isManifestPath;
+  const allowCache = isCacheablePublicRequest(req, route, isManifestRequest);
+  const manifestMethodAllowed = req.method === 'GET' || req.method === 'HEAD';
+  const manifestRangeAllowed = isBenignManifestRangeHeader(rangeRaw);
 
   // Fast-path L1 cache + stampede coalescing for initial HLS master/entry manifests
   if (isInitialHls) {
-    if (req.method === 'HEAD' || rangeRaw) throw new Error('Unsupported manifest request');
+    if (!manifestMethodAllowed || !manifestRangeAllowed) {
+      throw new Error('Unsupported manifest request');
+    }
     const ctrl = new AbortController();
     const closed = () => {
       if (!res.writableEnded) ctrl.abort();
@@ -943,12 +1029,11 @@ async function deliver(
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
       perfMonitor.recordManifestDelivered(elapsedMs, cacheState === 'hit');
-      applyProxyCorsHeaders(res, getOrCreateRequestId(req));
-      res.setHeader('Cache-Control', 'private, no-store');
-      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-      res.setHeader('X-Riffan-Media-Route', 'turbostream');
-      res.setHeader('X-Riffan-Turbo-Cache', cacheState);
-      res.status(200).send(rewritten);
+      sendHlsManifestResponse(req, res, {
+        body: rewritten,
+        routeHeader: 'turbostream',
+        cacheState,
+      });
       return;
     } finally {
       res.off('close', closed);
@@ -957,7 +1042,10 @@ async function deliver(
   }
 
   // Fast-path L1 cache + stampede coalescing for child media playlists (and prewarmed child playlists)
-  if (!initial && isManifestPath && req.method === 'GET' && !rangeRaw) {
+  if (!initial && isManifestPath) {
+    if (!manifestMethodAllowed || !manifestRangeAllowed) {
+      throw new Error('Unsupported manifest request');
+    }
     const ctrl = new AbortController();
     const closed = () => {
       if (!res.writableEnded) ctrl.abort();
@@ -977,12 +1065,11 @@ async function deliver(
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
       perfMonitor.recordManifestDelivered(elapsedMs, cacheState === 'hit');
-      applyProxyCorsHeaders(res, getOrCreateRequestId(req));
-      res.setHeader('Cache-Control', 'private, no-store');
-      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-      res.setHeader('X-Riffan-Media-Route', 'turbostream');
-      res.setHeader('X-Riffan-Turbo-Cache', cacheState);
-      res.status(200).send(rewritten);
+      sendHlsManifestResponse(req, res, {
+        body: rewritten,
+        routeHeader: 'turbostream',
+        cacheState,
+      });
       return;
     } finally {
       res.off('close', closed);
@@ -1070,7 +1157,9 @@ async function deliver(
     const isManifest = ct.includes('mpegurl') || isManifestPath;
 
     if (isManifest) {
-      if (req.method === 'HEAD' || rangeRaw) throw new Error('Unsupported manifest request');
+      if (!manifestMethodAllowed || !manifestRangeAllowed) {
+        throw new Error('Unsupported manifest request');
+      }
       const body = await readManifest(upstream);
       const timeline = inspectTurboMediaPlaylist(body, path);
       if (!timeline.valid) throw new Error(timeline.customErrorVideo ? 'Custom error video' : 'Invalid HLS');
@@ -1084,12 +1173,11 @@ async function deliver(
       perfMonitor.recordTtfb(elapsedMs);
       perfMonitor.recordManifestDelivered(elapsedMs, false);
 
-      applyProxyCorsHeaders(res, getOrCreateRequestId(req));
-      res.setHeader('Cache-Control', 'private, no-store');
-      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-      res.setHeader('X-Riffan-Media-Route', 'turbostream');
-      res.setHeader('X-Riffan-Turbo-Cache', 'miss');
-      res.status(200).send(rewritten);
+      sendHlsManifestResponse(req, res, {
+        body: Buffer.from(rewritten, 'utf8'),
+        routeHeader: 'turbostream',
+        cacheState: 'miss',
+      });
       return;
     }
 
@@ -1205,10 +1293,20 @@ async function deliver(
 
 const DIRECT_ENTRY_TIMEOUT_MS = 4500;
 
-function isCacheableDirectRequest(req: express.Request, ticket: DirectTurboTicket): boolean {
+function isCacheableDirectRequest(
+  req: express.Request,
+  ticket: DirectTurboTicket,
+  isManifestRequest = false
+): boolean {
   if (ticket.kind === 'aes-key') return false;
-  if (req.method !== 'GET') return false;
-  if (typeof req.headers.range === 'string' && req.headers.range.trim()) return false;
+  if (isManifestRequest) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+    const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+    if (rangeHeader && !isBenignManifestRangeHeader(rangeHeader)) return false;
+  } else {
+    if (req.method !== 'GET') return false;
+    if (typeof req.headers.range === 'string' && req.headers.range.trim()) return false;
+  }
   if (typeof req.headers.authorization === 'string' && req.headers.authorization.trim()) return false;
   if (typeof req.headers.cookie === 'string' && req.headers.cookie.trim()) return false;
   return true;
@@ -1692,12 +1790,17 @@ async function deliverDirect(
   }
 
   const startedAt = performance.now();
-  const allowCache = isCacheableDirectRequest(req, ticket);
+  const isDirectHlsRequest = isDirectHlsKind(ticket.kind);
+  const allowCache = isCacheableDirectRequest(req, ticket, isDirectHlsRequest);
   const renewedTicket = !ticket.initial && shouldRenewDirectTicket(ticket);
+  const manifestMethodAllowed = req.method === 'GET' || req.method === 'HEAD';
+  const manifestRangeAllowed = isBenignManifestRangeHeader(rangeRaw);
 
   // 1. Initial Direct HLS (master or direct media playlist)
-  if (ticket.initial && isDirectHlsKind(ticket.kind)) {
-    if (req.method === 'HEAD' || rangeRaw) throw new Error('Unsupported manifest request');
+  if (ticket.initial && isDirectHlsRequest) {
+    if (!manifestMethodAllowed || !manifestRangeAllowed) {
+      throw new Error('Unsupported manifest request');
+    }
     const ctrl = new AbortController();
     const closed = () => {
       if (!res.writableEnded) ctrl.abort();
@@ -1715,12 +1818,11 @@ async function deliverDirect(
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
       perfMonitor.recordManifestDelivered(elapsedMs, cacheState === 'hit');
-      applyProxyCorsHeaders(res, getOrCreateRequestId(req));
-      res.setHeader('Cache-Control', 'private, no-store');
-      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-      res.setHeader('X-Riffan-Media-Route', 'turbostream-direct');
-      res.setHeader('X-Riffan-Turbo-Cache', cacheState);
-      res.status(200).send(rewritten);
+      sendHlsManifestResponse(req, res, {
+        body: rewritten,
+        routeHeader: 'turbostream-direct',
+        cacheState,
+      });
       return;
     } finally {
       res.off('close', closed);
@@ -1729,7 +1831,10 @@ async function deliverDirect(
   }
 
   // 2. Child Direct HLS playlist (L1 cache + coalescing + automatic sliding ticket renewal)
-  if (!ticket.initial && isDirectHlsKind(ticket.kind) && req.method === 'GET' && !rangeRaw) {
+  if (!ticket.initial && isDirectHlsRequest) {
+    if (!manifestMethodAllowed || !manifestRangeAllowed) {
+      throw new Error('Unsupported manifest request');
+    }
     const ctrl = new AbortController();
     const closed = () => {
       if (!res.writableEnded) ctrl.abort();
@@ -1749,13 +1854,12 @@ async function deliverDirect(
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
       perfMonitor.recordManifestDelivered(elapsedMs, cacheState === 'hit');
-      applyProxyCorsHeaders(res, getOrCreateRequestId(req));
-      res.setHeader('Cache-Control', 'private, no-store');
-      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-      res.setHeader('X-Riffan-Media-Route', 'turbostream-direct');
-      res.setHeader('X-Riffan-Turbo-Cache', cacheState);
-      if (renewedTicket) res.setHeader('X-Riffan-Ticket-Renewed', '1');
-      res.status(200).send(rewritten);
+      sendHlsManifestResponse(req, res, {
+        body: rewritten,
+        routeHeader: 'turbostream-direct',
+        cacheState,
+        renewedTicket,
+      });
       return;
     } finally {
       res.off('close', closed);
@@ -2074,9 +2178,12 @@ export async function tryTurboStream(
   }
 
   const effectiveRouteId = route?.id || dynamicRouteId;
-  // Independent state lookups: do not serialize network round trips.
   const [preferDirectForRoute, cooling] = await Promise.all([
-    route ? isRoutePreferDirectDistributed(route.id) : false,
+    route
+      ? route.preferDirect
+        ? true
+        : isRoutePreferDirectDistributed(route.id)
+      : false,
     effectiveRouteId ? recovery.isCoolingDistributed(effectiveRouteId) : false,
   ]);
   const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : '';

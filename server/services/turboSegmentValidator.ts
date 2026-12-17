@@ -105,6 +105,22 @@ export function parseSingleByteRange(raw: string): ParsedRangeRequest {
   return { valid: true, kind: 'closed', start, end };
 }
 
+/**
+ * Returns true when an HLS manifest request either omits `Range` or uses a
+ * benign player startup probe starting at byte 0 (`bytes=0-` or `bytes=0-N`
+ * with `N >= 511`) so native Smart TV / FFmpeg / AVPlayer clients do not trigger
+ * unnecessary fallbacks, while rejecting mid-playlist slices or multi-ranges.
+ */
+export function isBenignManifestRangeHeader(rangeRaw: string): boolean {
+  const trimmed = String(rangeRaw || '').trim();
+  if (!trimmed) return true;
+  const parsed = parseSingleByteRange(trimmed);
+  if (!parsed.valid) return false;
+  if (parsed.kind === 'open') return parsed.start === 0;
+  if (parsed.kind === 'closed') return parsed.start === 0 && parsed.end >= 511;
+  return false;
+}
+
 export function parseContentRangeHeader(raw: string): ParsedContentRange | null {
   const match = /^bytes (\d+)-(\d+)\/(\d+|\*)$/i.exec(raw.trim());
   if (!match) return null;

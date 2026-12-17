@@ -374,7 +374,7 @@ export class ChannelHealthMonitor {
         : isWebEmbed
         ? 2500
         : 0;
-      const penaltyMs = (health?.qoeFailures || 0) * 1500 + (health?.qoeRebuffers || 0) * 250 + transportPenalty;
+      const penaltyMs = (health?.qoeFailures || 0) * 1500 + (health?.qoeRebuffers || 0) * 350 + transportPenalty;
       const effectiveLatency = Math.max(
         1,
         (health?.latencyMs ?? (health?.status === 'unknown' ? 1200 : 800)) + penaltyMs
@@ -383,6 +383,7 @@ export class ChannelHealthMonitor {
       const isNativePrimary = isFutbolVivo || isResidentialDvb;
       const effectiveStatusRank =
         status === 'unknown' && isNativePrimary ? STATUS_RANK.up : STATUS_RANK[status];
+      const isSlowHealthyTrack = status === 'up' && effectiveLatency > 2000;
       return {
         track: health ? { ...track, health } : { ...track },
         originalIndex,
@@ -396,6 +397,7 @@ export class ChannelHealthMonitor {
         isProvidersLive,
         status,
         effectiveStatusRank,
+        isSlowHealthyTrack,
         qualityTier,
         latencyBucket: Math.floor(effectiveLatency / 750),
       };
@@ -421,6 +423,13 @@ export class ChannelHealthMonitor {
       }
       const rankDiff = a.effectiveStatusRank - b.effectiveStatusRank;
       if (rankDiff !== 0) return rankDiff;
+      if (
+        a.effectiveStatusRank === 0 &&
+        b.effectiveStatusRank === 0 &&
+        a.isSlowHealthyTrack !== b.isSlowHealthyTrack
+      ) {
+        return a.isSlowHealthyTrack ? 1 : -1;
+      }
       if (a.isBelix && b.isBelix && a.effectiveStatusRank === b.effectiveStatusRank) {
         return a.originalIndex - b.originalIndex;
       }

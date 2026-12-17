@@ -52,6 +52,7 @@ async function harness(timeline:string, kind:'live-hls'|'live-ts'|'vod-mp4'='liv
     }
   });
   app.get('/api/turbostream/media/:ticket',handleTurboMedia);
+  app.head('/api/turbostream/media/:ticket',handleTurboMedia);
   server=await new Promise<Server>(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
   const base='http://127.0.0.1:'+(server.address() as AddressInfo).port;
   const startUrl=base+(format==='hls'?'/api/hls-proxy':'/api/ts-proxy/segment.m4s')+'?'+new URLSearchParams({url:source});
@@ -78,6 +79,32 @@ describe('TurboStream isolated HTTP integration (synthetic licensed fixtures)',(
     expect(s.status).toBe(200);
     expect(Buffer.from(await s.arrayBuffer())).toEqual(packet);
     expect(h.upstream.mock.calls.length).toBeGreaterThanOrEqual(4);
+  });
+  it('accepts Range: bytes=0- and HEAD on ticketed HLS manifests without falling back to legacy',async()=>{
+    const h=await harness(media);
+    const r=await h.start({headers:{Range:'bytes=0-'}});
+    expect(r.status).toBe(200);
+    expect(r.headers.get('x-riffan-media-route')).toBe('turbostream');
+    expect(r.headers.get('accept-ranges')).toBe('none');
+    const masterBody=await r.text();
+    expect(masterBody).toContain('#EXTM3U');
+
+    const manual=await h.manual();
+    expect(manual.status).toBe(307);
+    const ticketUrl=new URL(manual.headers.get('location')!,h.base);
+    const headMaster=await realFetch(ticketUrl,{method:'HEAD'});
+    expect(headMaster.status).toBe(200);
+    expect(headMaster.headers.get('x-riffan-media-route')).toBe('turbostream');
+    expect(headMaster.headers.get('x-riffan-turbo-cache')).toBe('hit');
+    expect(Number(headMaster.headers.get('content-length'))).toBeGreaterThan(0);
+
+    const next=masterBody.split('\n').find(l=>l.trim()&&!l.startsWith('#'))!;
+    const childRange=await realFetch(new URL(next,h.base),{headers:{Range:'bytes=0-'}});
+    expect(childRange.status).toBe(200);
+    expect(childRange.headers.get('x-riffan-media-route')).toBe('turbostream');
+
+    const midRange=await realFetch(new URL(next,h.base),{headers:{Range:'bytes=500-'}});
+    expect(midRange.status).toBe(502);
   });
   it('falls back before sending a master if the child has an unsupported resource',async()=>{
     const h=await harness(bad);
@@ -114,5 +141,60 @@ describe('TurboStream isolated HTTP integration (synthetic licensed fixtures)',(
     const r=await realFetch(h.base+'/api/turbostream/media/invalid-ticket');
     expect(r.status).toBe(404);
     expect(h.upstream).not.toHaveBeenCalled();
+  });
+  it('routes preferDirect HLS manifests directly and handles Range: bytes=0- and HEAD cleanly',async()=>{
+    vi.resetModules();
+    vi.stubEnv('TURBOSTREAM_MODE','on');
+    vi.stubEnv('TURBOSTREAM_EDGE_ENABLED','1');
+    vi.stubEnv('TURBOSTREAM_DIRECT_EDGE_ENABLED','1');
+    vi.stubEnv('TURBOSTREAM_TICKET_KEY','07'.repeat(32));
+    const directMasterUrl='https://93.184.216.34/direct-live.m3u8';
+    const directChildUrl='https://93.184.216.34/direct-child.m3u8';
+    vi.stubEnv('TURBOSTREAM_ROUTES_JSON',JSON.stringify([
+      {sourceUrl:directMasterUrl,gatewayPath:'/m3u-stream/live/u/p/direct.m3u8',kind:'live-hls',audience:'public-authorized',preferDirect:true}
+    ]));
+    vi.stubEnv('PUBLIC_BASE_URL','');
+    const directUpstream=vi.fn(async(input:string|URL|Request)=>{
+      const u=new URL(String(input));
+      if(u.origin==='http://riffan-turbostream:8901')throw new Error('Should not hit Tuliprox when preferDirect=true');
+      if(u.href===directMasterUrl){
+        return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000\n'+directChildUrl+'\n',{headers:{'content-type':'application/vnd.apple.mpegurl'}});
+      }
+      if(u.href===directChildUrl){
+        return new Response('#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nhttps://93.184.216.34/seg0.ts\n',{headers:{'content-type':'application/vnd.apple.mpegurl'}});
+      }
+      return new Response(new Uint8Array(packet),{headers:{'content-type':'video/mp2t'}});
+    });
+    vi.stubGlobal('fetch',directUpstream);
+    const {tryTurboStream,handleTurboMedia}=await import('../server/routes/proxies/turboStreamProxy.ts');
+    const app=express();
+    app.get('/api/hls-proxy',async(req,res)=>{
+      if(!await tryTurboStream(req,res,String(req.query.url),'hls',false)){
+        res.setHeader('X-Test-Legacy','1');res.send('legacy');
+      }
+    });
+    app.get('/api/turbostream/media/:ticket',handleTurboMedia);
+    app.head('/api/turbostream/media/:ticket',handleTurboMedia);
+    server=await new Promise<Server>(resolve=>{const s=app.listen(0,'127.0.0.1',()=>resolve(s));});
+    const base='http://127.0.0.1:'+(server.address() as AddressInfo).port;
+    const startUrl=base+'/api/hls-proxy?'+new URLSearchParams({url:directMasterUrl});
+
+    const r=await realFetch(startUrl,{headers:{Range:'bytes=0-'}});
+    expect(r.status).toBe(200);
+    expect(r.headers.get('x-riffan-media-route')).toBe('turbostream-direct');
+    expect(r.headers.get('accept-ranges')).toBe('none');
+    const masterBody=await r.text();
+    expect(masterBody).toContain('#EXTM3U');
+
+    const childUrl=new URL(masterBody.split('\n').find(l=>l.trim()&&!l.startsWith('#'))!,base);
+    const childHead=await realFetch(childUrl,{method:'HEAD'});
+    expect(childHead.status).toBe(200);
+    expect(childHead.headers.get('x-riffan-media-route')).toBe('turbostream-direct');
+    expect(Number(childHead.headers.get('content-length'))).toBeGreaterThan(0);
+
+    const childRange=await realFetch(childUrl,{headers:{Range:'bytes=0-'}});
+    expect(childRange.status).toBe(200);
+    expect(childRange.headers.get('x-riffan-turbo-cache')).toBe('hit');
+    expect(await childRange.text()).toContain('#EXTM3U');
   });
 });

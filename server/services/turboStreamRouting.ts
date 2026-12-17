@@ -7,6 +7,7 @@ export type TurboRoute = {
   gatewayPath: string;
   kind: TurboKind;
   audience: 'public-authorized';
+  preferDirect?: boolean;
 };
 
 function resolveGatewayOrigin(): string {
@@ -126,6 +127,7 @@ export function parseTurboRoutes(raw: string): Map<string, TurboRoute> {
         gatewayPath: path,
         kind: typedKind,
         audience: 'public-authorized',
+        ...(rec.preferDirect === true ? { preferDirect: true } : {}),
       });
     }
   } catch {

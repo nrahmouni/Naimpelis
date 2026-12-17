@@ -342,6 +342,14 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       );
       if (providerCircuitTripped) return -25_000;
       const recentFailCount = Math.max(healthInfo?.failCount ?? 0, healthInfo?.qoeFailures ?? 0);
+      const measuredLatencyMs = healthInfo?.latencyMs ?? 0;
+      const latencyPenalty =
+        measuredLatencyMs > 2800
+          ? -2_200
+          : measuredLatencyMs > 1800
+            ? -Math.min(1_200, Math.round((measuredLatencyMs - 1800) * 1.2))
+            : 0;
+      const rebufferPenalty = (healthInfo?.qoeRebuffers ?? 0) * -600;
       const degradedPenalty =
         healthStatus === 'degraded' ? -8_500 : recentFailCount > 0 ? -4_000 : 0;
       const upBonus =
@@ -351,7 +359,7 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       const verifiedUpBonus =
         healthStatus === 'up' && recentFailCount === 0 ? 4_000 + upBonus : 0;
       if (isManualPriorityChannelTrack(channelId, src)) {
-        return 250_000 + upBonus + degradedPenalty;
+        return 250_000 + upBonus + degradedPenalty + latencyPenalty + rebufferPenalty;
       }
       const isHevcTrack =
         /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) ||
@@ -415,13 +423,13 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
                                                         : 0;
         const allowFullPriorityBoost =
           !hasVerifiedUpTrack ||
-          (healthStatus === 'up' && recentFailCount === 0) ||
+          (healthStatus === 'up' && recentFailCount === 0 && measuredLatencyMs <= 2800) ||
           channelId.startsWith('mplus-') ||
           channelId.startsWith('dazn-');
         if (allowFullPriorityBoost) {
           const verifiedHealthTie =
             healthStatus === 'up' ? 3_000 : healthStatus === 'degraded' ? -500 : 0;
-          return 100_000 + verifiedHealthTie + channelSpecificTieBreak + upBonus;
+          return 100_000 + verifiedHealthTie + channelSpecificTieBreak + upBonus + latencyPenalty + rebufferPenalty;
         }
         unverifiedPriorityTie = 2_500 + channelSpecificTieBreak;
       }
@@ -472,6 +480,8 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
         unverifiedPriorityTie +
         verifiedUpBonus +
         degradedPenalty +
+        latencyPenalty +
+        rebufferPenalty +
         dvrPenalty
       );
     };
@@ -633,6 +643,7 @@ export function registerIptvAndTdtRoutes(
         if (st === 'down') return false;
         if (st === 'degraded' && !allowDegradedPrimary) return false;
         if ((h?.qoeFailures ?? 0) > 0 && !allowDegradedPrimary) return false;
+        if ((h?.latencyMs ?? 0) > 3000 && !allowDegradedPrimary) return false;
         return true;
       };
       const manualRule = getChannelTrackPriority(ch.id);
