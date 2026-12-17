@@ -4,6 +4,7 @@ import {
   getTurboStreamSnapshot,
   closeTurboGatewayPool,
 } from './routes/proxies/turboStreamProxy.ts';
+import { closeTurboDirectPool } from './services/turboDirectEngine.ts';
 import { applyProxyCorsHeaders, getOrCreateRequestId } from './routes/proxies/proxyUtils.ts';
 import { closeRedis, initializeRedis, isRedisConfigured } from './db/redisClient.ts';
 
@@ -23,17 +24,26 @@ app.use('/api/turbostream/media', (_req, res, next) => {
 
 app.get('/health', (_req, res) => {
   const snap = getTurboStreamSnapshot();
-  const ok = snap.enabled && snap.approvedRoutes > 0;
+  const ok = snap.enabled && (snap.approvedRoutes > 0 || Boolean(snap.featureFlags.directEdgeEnabled));
   res.status(ok ? 200 : 503).json({
     ok,
     role: 'riffan-turbo-edge',
     approvedRoutes: snap.approvedRoutes,
     active: snap.active,
     coolingRoutes: snap.coolingRoutes,
+    directPreferredRoutes: snap.directPreferredRoutes,
+    directPromotions: snap.directPromotions,
+    directDelivered: snap.directDelivered,
     redisBreakerSyncReady: snap.redisBreakerSyncReady,
     cacheHitRatioPct: snap.cache.hitRatioPct,
     verifiedMediaSegments: snap.performance.mediaDelivery.verifiedMediaSegments,
     verifiedMediaBytes: snap.performance.mediaDelivery.verifiedMediaBytes,
+    partialRangeSegments: snap.performance.mediaDelivery.partialRangeSegments,
+    skippedRedundantProbes: snap.performance.mediaDelivery.skippedRedundantProbes,
+    abortedOrphanLoads: snap.cache.abortedOrphanLoads,
+    prewarmStarted: snap.prewarm.started,
+    prewarmSucceeded: snap.prewarm.succeeded,
+    featureFlags: snap.featureFlags,
   });
 });
 
@@ -65,7 +75,7 @@ function shutdown(): void {
   if (shuttingDown) return;
   shuttingDown = true;
   server.close(() => {
-    void Promise.allSettled([closeTurboGatewayPool(), closeRedis()]).finally(() => {
+    void Promise.allSettled([closeTurboGatewayPool(), closeTurboDirectPool(), closeRedis()]).finally(() => {
       process.exit(0);
     });
   });

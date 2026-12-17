@@ -16,6 +16,10 @@ import {
   normalizeTitleForMatch,
 } from '../extractors/httpHelpers.ts';
 import { fetchTmdbJson, fetchTmdbUrlJson } from './tmdbService.ts';
+import {
+  classifyCatalogAvailability,
+  parseUniversalSearchQuery,
+} from '../../src/shared/universalSearch.ts';
 
 const TMDB_API_KEY = ENV.tmdbApiKey;
 
@@ -223,8 +227,19 @@ export async function fetchTmdbMovieCatalog(opts: {
   let endpoint = '';
   let curatedSeedItems: any[] = [];
 
+  const parsedSearch = query ? parseUniversalSearchQuery(query) : null;
+  const searchCleanTitle = parsedSearch?.cleanQuery || query;
+  const searchYearParam =
+    parsedSearch?.explicitYear ? `&year=${encodeURIComponent(String(parsedSearch.explicitYear))}` : '';
+
   if (query) {
-    endpoint = `https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY}&language=${lang}&query=${encodeURIComponent(query)}&page=${page}&include_adult=false`;
+    if (parsedSearch?.tmdbId && !parsedSearch.cleanQuery) {
+      endpoint = `https://api.themoviedb.org/3/movie/${parsedSearch.tmdbId}?api_key=${TMDB_API_KEY}&language=${lang}`;
+    } else if (parsedSearch?.imdbId) {
+      endpoint = `https://api.themoviedb.org/3/find/${encodeURIComponent(parsedSearch.imdbId)}?api_key=${TMDB_API_KEY}&external_source=imdb_id&language=${lang}`;
+    } else {
+      endpoint = `https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY}&language=${lang}&query=${encodeURIComponent(searchCleanTitle)}${searchYearParam}&page=${page}&include_adult=false`;
+    }
   } else if (isAnime) {
     const animeGenres = ANIME_MOVIE_GENRE_EXTRAS[category] || '16';
     const sortBy =
@@ -315,11 +330,18 @@ export async function fetchTmdbMovieCatalog(opts: {
       results: [],
       total_pages: 1,
     };
-  let results: any[] = Array.isArray(json?.results) ? json.results : [];
+  let results: any[] = Array.isArray(json?.results)
+    ? json.results
+    : Array.isArray(json?.movie_results)
+    ? json.movie_results
+    : json?.id && json?.title
+    ? [json]
+    : [];
   let totalPages = Number(json?.total_pages || 1);
 
-  if (query && page === 1) {
-    const compactQ = normalizeNoSpaceForSearch(query);
+  if (query && page === 1 && !parsedSearch?.imdbId) {
+    const queryTerm = searchCleanTitle || query;
+    const compactQ = normalizeNoSpaceForSearch(queryTerm);
     const hasStrongExactMatch = results.some(
       (r) =>
         (normalizeNoSpaceForSearch(r?.title || '') === compactQ ||
@@ -328,28 +350,49 @@ export async function fetchTmdbMovieCatalog(opts: {
     );
 
     const otherLang = lang === 'es-ES' ? 'en-US' : 'es-ES';
-    const [otherLangRes, multiRes] = await Promise.all([
+    const extraFetches: Promise<any>[] = [
       fetchTmdbJson<any>(
         '/search/movie',
-        { language: otherLang, query, page: 1, include_adult: false },
+        {
+          language: otherLang,
+          query: queryTerm,
+          ...(parsedSearch?.explicitYear ? { year: parsedSearch.explicitYear } : {}),
+          page: 1,
+          include_adult: false,
+        },
         5 * 60 * 1000
       ).catch(() => null),
       fetchTmdbJson<any>(
         '/search/multi',
-        { language: 'en-US', query, page: 1, include_adult: false },
+        { language: 'en-US', query: queryTerm, page: 1, include_adult: false },
         5 * 60 * 1000
       ).catch(() => null),
-    ]);
+    ];
+    if (parsedSearch?.explicitYear) {
+      extraFetches.push(
+        fetchTmdbJson<any>(
+          '/search/movie',
+          { language: lang, query: queryTerm, page: 1, include_adult: false },
+          5 * 60 * 1000
+        ).catch(() => null)
+      );
+    }
+
+    const [otherLangRes, multiRes, noYearRes] = await Promise.all(extraFetches);
 
     const extraRows: any[] = [
       ...(Array.isArray(otherLangRes?.results) ? otherLangRes.results : []),
       ...(Array.isArray(multiRes?.results)
         ? multiRes.results.filter((x: any) => !x?.media_type || x.media_type === 'movie')
         : []),
+      ...(Array.isArray(noYearRes?.results) ? noYearRes.results : []),
     ];
 
     if (!hasStrongExactMatch) {
-      const variants = buildSmartConcatQueryVariants(query);
+      const aliasVariants = (parsedSearch?.aliases || []).slice(0, 2);
+      const variants = Array.from(
+        new Set([...aliasVariants, ...buildSmartConcatQueryVariants(queryTerm)])
+      ).slice(0, 4);
       if (variants.length > 0) {
         const extraLists = await Promise.all(
           variants.map(async (vq) => {
@@ -460,6 +503,11 @@ export async function fetchTmdbMovieCatalog(opts: {
         genres: mapTmdbGenreLabels(m, lang),
         popularity: Number(m.popularity || 0),
         voteCount: Number(m.vote_count || 0),
+        catalogSources: ['tmdb'],
+        availabilityStatus: classifyCatalogAvailability({
+          tmdbId: m.id,
+          releaseDate: m.release_date ? String(m.release_date).trim() : undefined,
+        }).availabilityStatus,
       };
     });
 
@@ -468,7 +516,9 @@ export async function fetchTmdbMovieCatalog(opts: {
     hasMore: page < totalPages && movies.length > 0,
     ts: Date.now(),
   };
-  movieCatalogCache.set(cacheKey, payload);
+  if (!query || movies.length > 0) {
+    movieCatalogCache.set(cacheKey, payload);
+  }
   return payload;
 }
 

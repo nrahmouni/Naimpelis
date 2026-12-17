@@ -37,6 +37,7 @@ import {
   listProviderHistoricalScores,
   recordProviderModeOutcome,
 } from '../services/providerCircuitBreaker.ts';
+import { parseUniversalSearchQuery } from '../../src/shared/universalSearch.ts';
 
 const ALLOWED_PROXY_ACTIONS = new Set([
   'get_live_categories',
@@ -268,10 +269,52 @@ export function registerProvidersRoutes(
         : 'all';
     const limit = Math.max(8, Math.min(80, parseInt(String(req.query.limit || '30'), 10) || 30));
 
-    const results = searchWarmProviderCatalog(q, type, limit);
+    const parsed = parseUniversalSearchQuery(q);
+    const terms = Array.from(
+      new Set(
+        [
+          parsed.cleanQuery,
+          parsed.correctedQuery,
+          ...parsed.aliases.slice(0, 2),
+          q,
+        ].filter((t) => t && t.trim().length >= 2)
+      )
+    ).slice(0, 4);
+
+    if (terms.length <= 1) {
+      const results = searchWarmProviderCatalog(terms[0] || q, type, limit);
+      res.json({
+        success: true,
+        ...results,
+      });
+      return;
+    }
+
+    const mergedLive = new Map<string, ReturnType<typeof searchWarmProviderCatalog>['live'][number]>();
+    const mergedMovies = new Map<string, ReturnType<typeof searchWarmProviderCatalog>['movies'][number]>();
+    const mergedSeries = new Map<string, ReturnType<typeof searchWarmProviderCatalog>['series'][number]>();
+
+    for (const term of terms) {
+      const partial = searchWarmProviderCatalog(term, type, limit);
+      for (const item of partial.live) {
+        const key = `${item.providerId}:${item.id}:${item.name.toLowerCase()}`;
+        if (!mergedLive.has(key)) mergedLive.set(key, item);
+      }
+      for (const item of partial.movies) {
+        const key = `${item.providerId}:${item.id}:${item.name.toLowerCase()}`;
+        if (!mergedMovies.has(key)) mergedMovies.set(key, item);
+      }
+      for (const item of partial.series) {
+        const key = `${item.providerId}:${item.id}:${item.name.toLowerCase()}`;
+        if (!mergedSeries.has(key)) mergedSeries.set(key, item);
+      }
+    }
+
     res.json({
       success: true,
-      ...results,
+      live: Array.from(mergedLive.values()).slice(0, limit),
+      movies: Array.from(mergedMovies.values()).slice(0, limit),
+      series: Array.from(mergedSeries.values()).slice(0, limit),
     });
   });
 

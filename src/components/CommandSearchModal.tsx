@@ -2,12 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, CornerDownLeft, Film, Loader2, Search, Sparkles, Trophy, Tv, Wand2, X } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SpanishTdtChannel } from '../types';
-import type { ProviderLiveItem, ProviderMovieItem, ProviderSeriesItem } from '../types/providers';
 import { pickLang } from '../utils/i18n';
 import { useGlobalEscape } from '../utils/useGlobalEscape';
 import { useBackInterceptor } from '../lib/backInterceptor';
 import { useAppStore } from '../store/useAppStore';
 import { mergeAndRankCatalogResults, compactSearchText, normalizeSearchText } from '../utils/catalogSearchRank';
+import { useUniversalSearch } from '../hooks/useUniversalSearch';
 import { BottomSheet, StandardInput } from './ui/DesignSystem';
 import { PosterImage } from './ui/PosterImage';
 import { ChannelLogoBadge } from './ui/ChannelLogoBadge';
@@ -96,183 +96,18 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
     }
   };
 
-  const [remoteMovies, setRemoteMovies] = useState<CatalogMovie[]>([]);
-  const [remoteSeries, setRemoteSeries] = useState<CatalogMovie[]>([]);
-  const [providerHits, setProviderHits] = useState<{
-    live: ProviderLiveItem[];
-    movies: ProviderMovieItem[];
-    series: ProviderSeriesItem[];
-  }>({ live: [], movies: [], series: [] });
-  const [loadingRemote, setLoadingRemote] = useState(false);
+  const universalSearch = useUniversalSearch({
+    query,
+    enabled: isOpen && query.trim().length >= 2 && !/^https?:\/\//i.test(query.trim()),
+    type: 'all',
+    lang,
+    limit: 16,
+    debounceMs: 160,
+  });
 
-  useEffect(() => {
-    const clean = query.trim();
-    if (!isOpen || clean.length < 2 || /^https?:\/\//i.test(clean)) {
-      setRemoteMovies((prev) => (prev.length === 0 ? prev : []));
-      setRemoteSeries((prev) => (prev.length === 0 ? prev : []));
-      setProviderHits((prev) =>
-        prev.live.length === 0 && prev.movies.length === 0 && prev.series.length === 0
-          ? prev
-          : { live: [], movies: [], series: [] }
-      );
-      setLoadingRemote((prev) => (prev ? false : prev));
-      return;
-    }
-
-    const controller = new AbortController();
-    let active = true;
-    setLoadingRemote(true);
-    let hardTimeoutId: number | null = null;
-
-    const timer = window.setTimeout(() => {
-      hardTimeoutId = window.setTimeout(() => {
-        if (active) {
-          controller.abort();
-          setLoadingRemote(false);
-        }
-      }, 10_500);
-
-      let pendingPrimary = 2;
-      let fastMovies: CatalogMovie[] = [];
-      let fastSeries: CatalogMovie[] = [];
-      let primaryMovies: CatalogMovie[] = [];
-      let primarySeries: CatalogMovie[] = [];
-
-      const syncMovies = () => {
-        if (!active) return;
-        const merged = primaryMovies.length > 0 ? [...primaryMovies, ...fastMovies] : fastMovies;
-        if (merged.length > 0) {
-          setRemoteMovies(merged);
-        }
-      };
-
-      const syncSeries = () => {
-        if (!active) return;
-        const merged = primarySeries.length > 0 ? [...primarySeries, ...fastSeries] : fastSeries;
-        if (merged.length > 0) {
-          setRemoteSeries(merged);
-        }
-      };
-
-      const donePrimary = () => {
-        pendingPrimary -= 1;
-        if (active && pendingPrimary <= 0) {
-          if (hardTimeoutId !== null) {
-            window.clearTimeout(hardTimeoutId);
-            hardTimeoutId = null;
-          }
-          if (primaryMovies.length === 0 && fastMovies.length === 0) setRemoteMovies([]);
-          if (primarySeries.length === 0 && fastSeries.length === 0) setRemoteSeries([]);
-          setLoadingRemote(false);
-        }
-      };
-
-      // Instant PG + Redis + warm index v1 fast-lane (< 50ms)
-      fetch(`/api/v1/catalog/search?q=${encodeURIComponent(clean)}&limit=12`, {
-        signal: controller.signal,
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!active || !data) return;
-          let gotFastHits = false;
-          if (Array.isArray(data.movies) && data.movies.length > 0) {
-            fastMovies = data.movies.slice(0, 12).map((m: Record<string, unknown>, idx: number) => ({
-              id: String(m.id || `pg-m-${idx}`),
-              tmdbId: typeof m.tmdbId === 'number' ? m.tmdbId : undefined,
-              mediaType: 'movie' as const,
-              title: String(m.title || 'Sin título'),
-              poster: String(m.posterUrl || ''),
-              backdrop: String(m.backdropUrl || m.posterUrl || ''),
-              year: m.year ? String(m.year) : '',
-              rating: m.rating ? String(m.rating) : '',
-              overview: String(m.overview || ''),
-              languages: Array.isArray(m.languages) ? (m.languages as string[]) : ['ES'],
-            }));
-            syncMovies();
-            gotFastHits = true;
-          }
-          if (Array.isArray(data.series) && data.series.length > 0) {
-            fastSeries = data.series.slice(0, 12).map((s: Record<string, unknown>, idx: number) => ({
-              id: String(s.id || `pg-s-${idx}`),
-              tmdbId: typeof s.tmdbId === 'number' ? s.tmdbId : undefined,
-              mediaType: 'tv' as const,
-              title: String(s.title || 'Sin título'),
-              poster: String(s.posterUrl || ''),
-              backdrop: String(s.backdropUrl || s.posterUrl || ''),
-              year: s.year ? String(s.year) : 'TV',
-              rating: s.rating ? String(s.rating) : '',
-              overview: String(s.overview || ''),
-              languages: Array.isArray(s.languages) ? (s.languages as string[]) : ['ES'],
-            }));
-            syncSeries();
-            gotFastHits = true;
-          }
-          if (gotFastHits) {
-            setLoadingRemote(false);
-          }
-        })
-        .catch(() => undefined);
-
-      fetch(
-        `/api/catalog/movies?provider=all&category=trending&page=1&query=${encodeURIComponent(clean)}`,
-        { signal: controller.signal }
-      )
-        .then((r) => (r.ok ? r.json() : { movies: [] }))
-        .then((data) => {
-          if (!active) return;
-          const list = Array.isArray(data?.movies)
-            ? data.movies
-            : Array.isArray(data?.items)
-            ? data.items
-            : [];
-          primaryMovies = list.slice(0, 14);
-          syncMovies();
-          if (primaryMovies.length > 0) setLoadingRemote(false);
-        })
-        .catch(() => undefined)
-        .finally(donePrimary);
-
-      fetch(
-        `/api/catalog/series?provider=all&category=trending&page=1&lang=${lang === 'en' ? 'en' : 'es'}&query=${encodeURIComponent(clean)}`,
-        { signal: controller.signal }
-      )
-        .then((r) => (r.ok ? r.json() : { series: [] }))
-        .then((data) => {
-          if (!active) return;
-          const list = Array.isArray(data?.series)
-            ? data.series
-            : Array.isArray(data?.items)
-            ? data.items
-            : [];
-          primarySeries = list.slice(0, 14);
-          syncSeries();
-          if (primarySeries.length > 0) setLoadingRemote(false);
-        })
-        .catch(() => undefined)
-        .finally(donePrimary);
-
-      fetch(`/api/providers/search?q=${encodeURIComponent(clean)}&limit=10`, {
-        signal: controller.signal,
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!active) return;
-          setProviderHits({
-            live: Array.isArray(data?.live) ? data.live.slice(0, 8) : [],
-            movies: Array.isArray(data?.movies) ? data.movies.slice(0, 8) : [],
-            series: Array.isArray(data?.series) ? data.series.slice(0, 8) : [],
-          });
-        })
-        .catch(() => undefined);
-    }, 260);
-
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-      if (hardTimeoutId !== null) window.clearTimeout(hardTimeoutId);
-      controller.abort();
-    };
-  }, [isOpen, query, lang]);
+  const remoteMovies = universalSearch.movies;
+  const remoteSeries = universalSearch.series;
+  const loadingRemote = universalSearch.loading;
 
   const normText = normalizeSearchText;
   const normCompact = compactSearchText;
@@ -282,46 +117,21 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
 
   const matchedMovies = useMemo(() => {
     if (!normQuery) return movies.slice(0, 6);
-    const providerExtras: CatalogMovie[] = providerHits.movies.map((pm) => ({
-      id: `provider-vod-${pm.id}`,
-      mediaType: 'movie',
-      title: pm.name,
-      year: pm.year || 'HD',
-      rating: '',
-      overview: pm.categoryName || pm.providerName,
-      poster: pm.poster || '',
-      backdrop: pm.poster || '',
-      bingetrixUrl: pm.playbackUrl,
-      languages: ['ES'],
-      platform: pm.providerName,
-    }));
-    return mergeAndRankCatalogResults([...remoteMovies, ...providerExtras], movies, query, {
+    return mergeAndRankCatalogResults(remoteMovies, movies, query, {
       limit: 12,
       minLocalScore: 40,
       expectedMediaType: 'movie',
     });
-  }, [movies, remoteMovies, providerHits.movies, normQuery, query]);
+  }, [movies, remoteMovies, normQuery, query]);
 
   const matchedSeries = useMemo(() => {
     if (!normQuery) return series.slice(0, 6);
-    const providerExtras: CatalogMovie[] = providerHits.series.map((ps) => ({
-      id: `provider-series-${ps.id}`,
-      mediaType: 'tv',
-      title: ps.name,
-      year: ps.year || 'HD',
-      rating: '',
-      overview: ps.plot || ps.categoryName || ps.providerName,
-      poster: ps.poster || '',
-      backdrop: ps.poster || '',
-      languages: ['ES'],
-      platform: ps.providerName,
-    }));
-    return mergeAndRankCatalogResults([...remoteSeries, ...providerExtras], series, query, {
+    return mergeAndRankCatalogResults(remoteSeries, series, query, {
       limit: 12,
       minLocalScore: 40,
       expectedMediaType: 'tv',
     });
-  }, [series, remoteSeries, providerHits.series, normQuery, query]);
+  }, [series, remoteSeries, normQuery, query]);
 
   const matchedChannels = useMemo(() => {
     if (!normQuery) return tdtChannels.slice(0, 4);
@@ -334,10 +144,10 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         );
       })
       .slice(0, 6);
-    if (providerHits.live.length === 0) return base;
+    if (universalSearch.live.length === 0) return base;
     const seen = new Set(base.map((c) => normText(c.name)));
     const extras: SpanishTdtChannel[] = [];
-    for (const item of providerHits.live) {
+    for (const item of universalSearch.live) {
       const k = normText(item.name);
       if (!k || seen.has(k)) continue;
       seen.add(k);
@@ -346,25 +156,25 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         dial: 0,
         name: item.name,
         category: 'entretenimiento',
-        network: item.providerName,
-        quality: 'HD',
-        description: item.categoryName,
+        network: item.providerName || 'Directo',
+        quality: item.quality || 'HD',
+        description: item.category,
         shortMark: item.name.slice(0, 3).toUpperCase(),
         brandTone: '#8B5CF6',
         logoUrl: item.logo || undefined,
         channels: [
           {
             id: `${item.id}-hls`,
-            label: `${item.providerName} · ${item.categoryName}`,
+            label: `${item.providerName || 'TV'} · ${item.category}`,
             lang: 'ES',
-            sourceUrl: item.playbackUrl,
+            sourceUrl: item.streamUrl,
             resolverType: 'tdt_hls',
           },
         ],
       });
     }
     return [...base, ...extras].slice(0, 10);
-  }, [tdtChannels, providerHits.live, normQuery, compactQuery]);
+  }, [tdtChannels, universalSearch.live, normQuery, compactQuery, normText, normCompact]);
 
   const flatActions = useMemo<FlatSearchAction[]>(() => {
     const list: FlatSearchAction[] = [];
@@ -577,8 +387,20 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                         </div>
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="text-sm font-semibold text-white leading-snug line-clamp-2">{item.title}</div>
-                          <div className="text-xs text-[var(--text-secondary)] tabular-nums">
-                            {item.year} {item.rating ? `· ★ ${item.rating}` : ''}
+                          <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] tabular-nums">
+                            <span>
+                              {item.year} {item.rating ? `· ★ ${item.rating}` : ''}
+                            </span>
+                            {item.availabilityStatus === 'playable' && (
+                              <span className="text-[11px] font-medium text-emerald-400">
+                                · {pickLang(lang, { es: 'Disponible', ca: 'Disponible', en: 'Ready' })}
+                              </span>
+                            )}
+                            {item.availabilityStatus === 'catalog_only' && (
+                              <span className="text-[11px] text-zinc-500">
+                                · {pickLang(lang, { es: 'Catálogo', ca: 'Catàleg', en: 'Catalog' })}
+                              </span>
+                            )}
                           </div>
                         </div>
                         {isFocused && (
@@ -634,9 +456,21 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                         </div>
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="text-sm font-semibold text-white leading-snug line-clamp-2">{item.title}</div>
-                          <div className="text-xs text-[var(--text-secondary)] tabular-nums">
-                            {pickLang(lang, { es: 'Serie', ca: 'Sèrie', en: 'Series' })}{' '}
-                            {item.year ? `· ${item.year}` : ''}
+                          <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] tabular-nums">
+                            <span>
+                              {pickLang(lang, { es: 'Serie', ca: 'Sèrie', en: 'Series' })}{' '}
+                              {item.year ? `· ${item.year}` : ''}
+                            </span>
+                            {item.availabilityStatus === 'playable' && (
+                              <span className="text-[11px] font-medium text-emerald-400">
+                                · {pickLang(lang, { es: 'Disponible', ca: 'Disponible', en: 'Ready' })}
+                              </span>
+                            )}
+                            {item.availabilityStatus === 'catalog_only' && (
+                              <span className="text-[11px] text-zinc-500">
+                                · {pickLang(lang, { es: 'Catálogo', ca: 'Catàleg', en: 'Catalog' })}
+                              </span>
+                            )}
                           </div>
                         </div>
                         {isFocused && (

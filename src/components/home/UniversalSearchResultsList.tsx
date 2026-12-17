@@ -457,7 +457,7 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                     <p className="text-xs font-bold text-white leading-snug group-hover:text-[#D8B4FE]">
                       {movie.title}
                     </p>
-                    <div className="flex items-center gap-1.5 text-[10px] text-zinc-400 mt-1">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-400 mt-1">
                       {movie.year && <span>{movie.year}</span>}
                       {Boolean(movie.is4k) && (
                         <span className="px-1 rounded bg-amber-400/20 text-amber-300 font-mono text-[9px] font-bold">
@@ -466,6 +466,17 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                       )}
                       {movie.languages && movie.languages.length > 0 && (
                         <LanguageBadge code={movie.languages[0]} size="xs" />
+                      )}
+                      {movie.availabilityStatus === 'playable' && (
+                        <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                          {pickLang(lang, { es: 'Disponible', ca: 'Disponible', en: 'Ready' })}
+                        </span>
+                      )}
+                      {movie.availabilityStatus === 'catalog_only' && (
+                        <span className="text-zinc-500">
+                          {pickLang(lang, { es: 'Solo catálogo', ca: 'Només catàleg', en: 'Catalog only' })}
+                        </span>
                       )}
                     </div>
                   </div>
@@ -521,9 +532,22 @@ export const UniversalSearchResultsList: React.FC<UniversalSearchResultsListProp
                     <p className="text-xs font-bold text-white leading-snug group-hover:text-[#D8B4FE]">
                       {s.title}
                     </p>
-                    <p className="text-[10px] text-zinc-400 mt-1">
-                      {s.year && s.year + ' · '}{pickLang(lang, { es: 'Serie', ca: 'Sèrie', en: 'Series' })}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-400 mt-1">
+                      <span>
+                        {s.year && s.year + ' · '}{pickLang(lang, { es: 'Serie', ca: 'Sèrie', en: 'Series' })}
+                      </span>
+                      {s.availabilityStatus === 'playable' && (
+                        <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                          {pickLang(lang, { es: 'Disponible', ca: 'Disponible', en: 'Ready' })}
+                        </span>
+                      )}
+                      {s.availabilityStatus === 'catalog_only' && (
+                        <span className="text-zinc-500">
+                          {pickLang(lang, { es: 'Solo catálogo', ca: 'Només catàleg', en: 'Catalog only' })}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </button>
               ))}

@@ -96,6 +96,27 @@ function tvAppendTurboBypass(url) {
   return base + (base.indexOf('?') === -1 ? '?' : '&') + 'turbo_bypass=1' + hash;
 }
 
+var tvTurboSawActiveTraffic = false;
+
+function tvInspectTurboRouteHeader(data) {
+  if (!data || !data.networkDetails) return;
+  var net = data.networkDetails;
+  if (typeof net.responseURL === 'string' && net.responseURL.indexOf('/api/turbostream/media/') !== -1) {
+    tvTurboSawActiveTraffic = true;
+  }
+  if (typeof net.getResponseHeader === 'function') {
+    try {
+      var routeHdr = String(net.getResponseHeader('X-Riffan-Media-Route') || '').toLowerCase();
+      if (routeHdr) {
+        if (routeHdr.indexOf('turbostream') === 0) tvTurboSawActiveTraffic = true;
+        if (typeof tvPlaybackHealth !== 'undefined' && tvPlaybackHealth) {
+          tvPlaybackHealth.routeMode = routeHdr;
+        }
+      }
+    } catch (eHdr) {}
+  }
+}
+
 function tvIsTurboEdgeFailure(data) {
   if (!data) return false;
   var urlCandidates = [
@@ -111,6 +132,7 @@ function tvIsTurboEdgeFailure(data) {
       break;
     }
   }
+  if (isTurboUrl) tvTurboSawActiveTraffic = true;
   var recoveryHdr = '';
   if (data.networkDetails && typeof data.networkDetails.getResponseHeader === 'function') {
     try {
@@ -124,6 +146,31 @@ function tvIsTurboEdgeFailure(data) {
     return true;
   }
   return Boolean(data.fatal && data.type === (window.Hls && window.Hls.ErrorTypes ? window.Hls.ErrorTypes.NETWORK_ERROR : 'networkError'));
+}
+
+function tvTriggerControlledTurboBypass(vsTitle, vsSub, isLiveFlag) {
+  if (!currentUrl || tvHasTurboBypass(currentUrl) || tvTurboBypassedUrls[currentUrl]) return false;
+  tvTurboBypassedUrls[currentUrl] = true;
+  if (typeof tvPlaybackHealth !== 'undefined' && tvPlaybackHealth) {
+    tvPlaybackHealth.recoveryAttempts += 1;
+    tvPlaybackHealth._recoveryPending = true;
+  }
+  var bypassResumeSec = (!isLiveFlag && videoEl && isFinite(videoEl.currentTime) && videoEl.currentTime > 1)
+    ? Math.floor(videoEl.currentTime)
+    : 0;
+  var legacyUrl = tvAppendTurboBypass(currentUrl);
+  destroyHls();
+  applyVideoState({
+    mode: 'hls',
+    url: legacyUrl,
+    title: vsTitle || (hudTitle ? hudTitle.textContent : ''),
+    subtitle: vsSub || (hudSub ? hudSub.textContent : ''),
+    currentTime: bypassResumeSec,
+    isPlaying: true,
+    isLive: Boolean(isLiveFlag),
+    _internalFailover: true
+  }, true);
+  return true;
 }
 
 function clearTvFailoverTimer() {
@@ -296,6 +343,9 @@ function startLiveStallMonitor() {
         videoAudioOnlyStartedAt = nowMs;
       } else if (nowMs - videoAudioOnlyStartedAt >= 7500) {
         videoAudioOnlyStartedAt = nowMs;
+        if (tvTurboSawActiveTraffic && tvTriggerControlledTurboBypass('', '', true)) {
+          return;
+        }
         if (hlsInstance && typeof hlsInstance.recoverMediaError === 'function') {
           try { hlsInstance.recoverMediaError(); } catch (eRec) {}
         }
@@ -500,7 +550,23 @@ function startLiveVisualWatchdog() {
 function tvShouldForceAac(url, smartTv, googleTv) {
   return smartTv && !googleTv && /^\/api\/hls-proxy/i.test(url) && !/[?&]aac=1(?:&|$)/.test(url);
 }
-var tvPlaybackHealth = { started:false, waitingAt:0, stalls:0, stallMs:0, lastError:'', baseDropped:0, baseTotal:0 };
+var tvPlaybackHealth = {
+  started: false,
+  startedAtMs: 0,
+  firstFrameMs: null,
+  waitingAt: 0,
+  stalls: 0,
+  stallMs: 0,
+  decodeErrors: 0,
+  recoveryAttempts: 0,
+  recoverySucceeded: 0,
+  effectiveHeight: 0,
+  routeMode: 'unknown',
+  lastError: '',
+  baseDropped: 0,
+  baseTotal: 0,
+  _recoveryPending: false
+};
 function tvReadFrameQuality(video) {
   try {
     if (video && typeof video.getVideoPlaybackQuality === 'function') {
@@ -522,7 +588,25 @@ function tvBufferedAhead(video) {
 }
 function resetTvPlaybackHealth() {
   var q=tvReadFrameQuality(videoEl);
-  tvPlaybackHealth={started:false,waitingAt:0,stalls:0,stallMs:0,lastError:'',baseDropped:q.dropped,baseTotal:q.total};
+  tvTurboSawActiveTraffic = false;
+  tvPlaybackHealth={
+    started:false,
+    startedAtMs:Date.now(),
+    firstFrameMs:null,
+    waitingAt:0,
+    stalls:0,
+    stallMs:0,
+    decodeErrors:0,
+    recoveryAttempts:0,
+    recoverySucceeded:0,
+    effectiveHeight:0,
+    routeMode:'unknown',
+    lastError:'',
+    baseDropped:q.dropped,
+    baseTotal:q.total,
+    _recoveryPending:false
+  };
+  try { window.__riffanTvPlaybackQoe = tvPlaybackHealth; } catch (eQoe) {}
 }
 function tvRecordWaiting() {
   if(activeScreen!=='player' || !tvPlaybackHealth.started || videoEl.paused || videoEl.seeking || tvPlaybackHealth.waitingAt) return;
@@ -551,6 +635,16 @@ function showTvPlaybackHealth() {
 function markVideoFrameActive() {
   if (!videoEl || !videoEl.videoWidth || videoEl.videoWidth === 0) {
     return;
+  }
+  if (tvPlaybackHealth.firstFrameMs === null && tvPlaybackHealth.startedAtMs > 0) {
+    tvPlaybackHealth.firstFrameMs = Math.max(0, Date.now() - tvPlaybackHealth.startedAtMs);
+  }
+  if (videoEl.videoHeight > 0 && !tvPlaybackHealth.effectiveHeight) {
+    tvPlaybackHealth.effectiveHeight = videoEl.videoHeight;
+  }
+  if (tvPlaybackHealth._recoveryPending) {
+    tvPlaybackHealth._recoveryPending = false;
+    tvPlaybackHealth.recoverySucceeded += 1;
   }
   clearVideoWatchdog();
   autoFailoverLock = false;
@@ -1296,6 +1390,9 @@ function applyVideoState(vs, forceReload) {
     videoWatchdogTimer = setTimeout(function () {
       if (currentMode !== nextMode || currentUrl !== nextUrl) return;
       if (!videoEl.videoWidth || videoEl.videoWidth === 0 || videoEl.readyState < 2) {
+        if (tvTurboSawActiveTraffic && tvTriggerControlledTurboBypass(vs.title || '', vs.subtitle || '', isLive)) {
+          return;
+        }
         triggerPlaybackFailover('Tiempo de carga agotado');
       }
     }, timeoutMs);
@@ -1353,6 +1450,7 @@ function applyVideoState(vs, forceReload) {
       enableWorker: !smartTv || googleTv,
       lowLatencyMode: false,
       startFragPrefetch: true,
+      testBandwidth: false,
       startPosition: isLive ? -1 : targetSec,
       liveSyncDurationCount: isLive ? (googleTv ? 4 : (smartTv ? 3 : (isDvbLive ? 2 : 3))) : 3,
       liveMaxLatencyDurationCount: isLive ? (googleTv ? 12 : (smartTv ? 9 : 8)) : 12,
@@ -1366,7 +1464,11 @@ function applyVideoState(vs, forceReload) {
       nudgeMaxRetry: 10,
       capLevelToPlayerSize: true,
       maxAudioFramesDrift: isLive ? 3 : 4,
-      abrEwmaDefaultEstimate: googleTv && isLive ? 1600000 : (smartTv ? 2400000 : (isLive ? 4500000 : 5500000)),
+      abrEwmaDefaultEstimate: googleTv && isLive ? 1600000 : (smartTv ? 2400000 : (isLive ? 3600000 : 4500000)),
+      abrEwmaFastLive: 2.0,
+      abrEwmaSlowLive: 6.0,
+      abrBandWidthFactor: 0.9,
+      abrBandWidthUpFactor: 0.78,
       manifestLoadingTimeOut: isDvbLive ? 12000 : 12000,
       manifestLoadingMaxRetry: 4,
       manifestLoadingRetryDelay: 250,
@@ -1385,6 +1487,10 @@ function applyVideoState(vs, forceReload) {
     hlsInstance = hls;
     hls.loadSource(nextUrl);
     hls.attachMedia(videoEl);
+    hls.on(window.Hls.Events.MANIFEST_LOADED, function (_ev, data) {
+      if (hlsInstance !== hls) return;
+      tvInspectTurboRouteHeader(data);
+    });
     hls.on(window.Hls.Events.MANIFEST_PARSED, function () {
       if (hlsInstance !== hls) return;
       if (isLive && smartTv && (!videoEl.videoWidth || videoEl.readyState < 2)) {
@@ -1392,11 +1498,22 @@ function applyVideoState(vs, forceReload) {
       }
       playVideoSafely(targetSec, shouldPlay);
     });
+    hls.on(window.Hls.Events.LEVEL_SWITCHED, function (_ev, data) {
+      if (hlsInstance !== hls || !data) return;
+      var lvl = hls.levels && hls.levels[data.level];
+      if (lvl && lvl.height) {
+        tvPlaybackHealth.effectiveHeight = lvl.height;
+      }
+    });
     hls.on(window.Hls.Events.FRAG_LOADING, function () {
       if (hlsInstance !== hls) return;
       if (isLive && smartTv && (!videoEl.videoWidth || videoEl.readyState < 2)) {
         scheduleVideoWatchdog(12000);
       }
+    });
+    hls.on(window.Hls.Events.FRAG_LOADED, function (_ev, data) {
+      if (hlsInstance !== hls) return;
+      tvInspectTurboRouteHeader(data);
     });
     var nonFatalMediaErrors = 0;
     var nonFatalNetErrors = 0;
@@ -1408,29 +1525,22 @@ function applyVideoState(vs, forceReload) {
     hls.on(window.Hls.Events.ERROR, function (_ev, data) {
       if (hlsInstance !== hls || !data) return;
       tvPlaybackHealth.lastError=String(data.details || data.type || '').slice(0,45);
+      if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR) {
+        tvPlaybackHealth.decodeErrors += 1;
+      }
       var httpStatus = (data.response && typeof data.response.code === 'number') ? data.response.code : 0;
       if (
         tvIsTurboEdgeFailure(data) &&
-        currentUrl &&
-        !tvHasTurboBypass(currentUrl) &&
-        !tvTurboBypassedUrls[currentUrl]
+        tvTriggerControlledTurboBypass(vs.title || '', vs.subtitle || '', isLive)
       ) {
-        tvTurboBypassedUrls[currentUrl] = true;
-        var bypassResumeSec = (!isLive && videoEl && isFinite(videoEl.currentTime) && videoEl.currentTime > 1)
-          ? Math.floor(videoEl.currentTime)
-          : 0;
-        var legacyUrl = tvAppendTurboBypass(currentUrl);
-        destroyHls();
-        applyVideoState({
-          mode: 'hls',
-          url: legacyUrl,
-          title: vs.title || '',
-          subtitle: vs.subtitle || '',
-          currentTime: bypassResumeSec,
-          isPlaying: true,
-          isLive: isLive,
-          _internalFailover: true
-        }, true);
+        return;
+      }
+      if (
+        tvTurboSawActiveTraffic &&
+        data.type === window.Hls.ErrorTypes.MEDIA_ERROR &&
+        (data.fatal || tvPlaybackHealth.decodeErrors >= 2) &&
+        tvTriggerControlledTurboBypass(vs.title || '', vs.subtitle || '', isLive)
+      ) {
         return;
       }
       if (!data.fatal) {

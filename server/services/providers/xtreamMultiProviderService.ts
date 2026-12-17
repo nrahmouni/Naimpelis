@@ -21,6 +21,7 @@ import type {
   ProviderStreamAlternative,
 } from '../../../src/types/providers.ts';
 import type { SpanishTdtChannel } from '../../../src/typesMediaAndSports.ts';
+import { damerauLevenshteinDistance } from '../../../src/shared/universalSearch.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { logger } from '../../utils/logger.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
@@ -1996,23 +1997,24 @@ const warmProviderSearchCache = new LruTtlCache<
   { live: ProviderLiveItem[]; movies: ProviderMovieItem[]; series: ProviderSeriesItem[] }
 >(250, 90 * 1000);
 
-export function searchWarmProviderCatalog(
+export function searchProviderCatalogsByQuery(
+  catalogs: ProviderCatalogData[],
   query: string,
   kind: 'live' | 'movie' | 'series' | 'all' = 'all',
   limit = 20
-): { live: ProviderLiveItem[]; movies: ProviderMovieItem[]; series: ProviderSeriesItem[] } {
+): {
+  live: ProviderLiveItem[];
+  movies: ProviderMovieItem[];
+  series: ProviderSeriesItem[];
+  truncated: boolean;
+} {
   const normQ = normalizeProviderSearchText(query);
-  if (!normQ || normQ.length < 2) return { live: [], movies: [], series: [] };
-  const catalogs = getAllWarmProviderCatalogs();
-  if (catalogs.length === 0) return { live: [], movies: [], series: [] };
-
-  const cacheSig = `${kind}|${limit}|${normQ}|${catalogs.map((c) => c.syncedAt || 0).join(',')}`;
-  const cached = warmProviderSearchCache.get(cacheSig);
-  if (cached) return cached;
+  if (!normQ || normQ.length < 2 || catalogs.length === 0) {
+    return { live: [], movies: [], series: [], truncated: false };
+  }
 
   const tokens = normQ.split(' ').filter((t) => t.length >= 2);
-  const scanDeadlineMs = Date.now() + 85;
-  const maxGoodHits = Math.max(limit * 3, 40);
+  let truncated = false;
 
   const scoreItem = (
     item: ProviderLiveItem | ProviderMovieItem | ProviderSeriesItem
@@ -2020,15 +2022,28 @@ export function searchWarmProviderCatalog(
     const meta = getCachedItemSearchMeta(item);
     const normN = meta.normName;
     if (!normN) return 0;
+
     let base = 0;
-    if (normN === normQ) base = 300;
-    else if (normN.startsWith(`${normQ} `)) base = 240;
-    else if (normN.includes(normQ)) base = 180;
-    else if (tokens.length > 0 && tokens.every((tok) => normN.includes(tok))) {
+    if (normN === normQ) {
+      base = 340;
+    } else if (normN.includes(normQ)) {
+      const strictVariants = extractStrictNormalizedVariants(item.name).variants;
+      if (strictVariants.some((v) => v === normQ)) {
+        base = 335;
+      } else if (
+        normN.startsWith(`${normQ} `) ||
+        strictVariants.some((v) => v.startsWith(`${normQ} `))
+      ) {
+        base = 240;
+      } else {
+        base = 180;
+      }
+    } else if (tokens.length > 0 && tokens.every((tok) => normN.includes(tok))) {
       base = 140;
     } else if (meta.lowerCat.includes(normQ)) {
       base = 90;
     }
+
     if (base === 0) return 0;
     const lang =
       (item.langTag as ProviderTrackLang | undefined) ||
@@ -2043,49 +2058,154 @@ export function searchWarmProviderCatalog(
   const movieHits: Array<{ item: ProviderMovieItem; score: number }> = [];
   const seriesHits: Array<{ item: ProviderSeriesItem; score: number }> = [];
 
-  for (const cat of catalogs) {
-    if (Date.now() > scanDeadlineMs) break;
-    if (kind === 'all' || kind === 'live') {
-      for (let i = 0; i < cat.liveStreams.length; i += 1) {
-        if ((i & 511) === 0 && Date.now() > scanDeadlineMs) break;
-        const item = cat.liveStreams[i];
-        const sc = scoreItem(item);
-        if (sc > 0) {
-          liveHits.push({ item, score: sc });
-          if (liveHits.length >= maxGoodHits && sc >= 180) break;
-        }
+  // Scan each media kind with its OWN independent budget (movies & series before live)
+  // and NEVER break early on partial substring matches so exact titles are never skipped.
+  if (kind === 'all' || kind === 'movie') {
+    const movieDeadlineMs = Date.now() + 240;
+    for (const cat of catalogs) {
+      if (Date.now() > movieDeadlineMs) {
+        truncated = true;
+        break;
       }
-    }
-    if ((kind === 'all' || kind === 'movie') && Date.now() <= scanDeadlineMs) {
       for (let i = 0; i < cat.vodStreams.length; i += 1) {
-        if ((i & 511) === 0 && Date.now() > scanDeadlineMs) break;
+        if ((i & 1023) === 0 && Date.now() > movieDeadlineMs) {
+          truncated = true;
+          break;
+        }
         const item = cat.vodStreams[i];
         const sc = scoreItem(item);
-        if (sc > 0) {
-          movieHits.push({ item, score: sc });
-          if (movieHits.length >= maxGoodHits && sc >= 180) break;
+        if (sc > 0) movieHits.push({ item, score: sc });
+      }
+    }
+  }
+
+  if (kind === 'all' || kind === 'series') {
+    const seriesDeadlineMs = Date.now() + 180;
+    for (const cat of catalogs) {
+      if (Date.now() > seriesDeadlineMs) {
+        truncated = true;
+        break;
+      }
+      for (let i = 0; i < cat.seriesList.length; i += 1) {
+        if ((i & 1023) === 0 && Date.now() > seriesDeadlineMs) {
+          truncated = true;
+          break;
+        }
+        const item = cat.seriesList[i];
+        const sc = scoreItem(item);
+        if (sc > 0) seriesHits.push({ item, score: sc });
+      }
+    }
+  }
+
+  if (kind === 'all' || kind === 'live') {
+    const liveDeadlineMs = Date.now() + 140;
+    for (const cat of catalogs) {
+      if (Date.now() > liveDeadlineMs) {
+        truncated = true;
+        break;
+      }
+      for (let i = 0; i < cat.liveStreams.length; i += 1) {
+        if ((i & 1023) === 0 && Date.now() > liveDeadlineMs) {
+          truncated = true;
+          break;
+        }
+        const item = cat.liveStreams[i];
+        const sc = scoreItem(item);
+        if (sc > 0) liveHits.push({ item, score: sc });
+      }
+    }
+  }
+
+  // Bounded typo-tolerant fallback for movies & series when exact/substring pass found 0 VOD hits.
+  if (
+    (kind === 'all' || kind === 'movie' || kind === 'series') &&
+    movieHits.length === 0 &&
+    seriesHits.length === 0 &&
+    normQ.length >= 4
+  ) {
+    const fuzzyDeadlineMs = Date.now() + 110;
+    const maxDist = normQ.length >= 7 ? 2 : 1;
+    const qFirstChar = normQ.charCodeAt(0);
+    const scoreFuzzy = (
+      item: ProviderMovieItem | ProviderSeriesItem
+    ): number => {
+      const meta = getCachedItemSearchMeta(item);
+      const normN = meta.normName;
+      if (!normN) return 0;
+      let candidate = normN;
+      if (Math.abs(candidate.length - normQ.length) > maxDist) {
+        if (candidate.length > normQ.length + 8) return 0;
+        const primaryVariant = extractStrictNormalizedVariants(item.name).variants[0];
+        if (!primaryVariant || Math.abs(primaryVariant.length - normQ.length) > maxDist) return 0;
+        candidate = primaryVariant;
+      }
+      if (candidate.charCodeAt(0) !== qFirstChar && normQ.length <= 6) return 0;
+      const dist = damerauLevenshteinDistance(normQ, candidate, maxDist);
+      if (dist > maxDist) return 0;
+      const lang =
+        (item.langTag as ProviderTrackLang | undefined) ||
+        inferProviderTrackLang(item.categoryName, item.name);
+      const qScore = item.qualityScore ?? 400;
+      const langBonus = lang === 'ES' ? 36 : lang === 'LAT' ? 18 : 0;
+      return (dist === 1 ? 210 : 165) + langBonus + Math.round(qScore / 20);
+    };
+
+    if (kind === 'all' || kind === 'movie') {
+      for (const cat of catalogs) {
+        if (Date.now() > fuzzyDeadlineMs) break;
+        for (let i = 0; i < cat.vodStreams.length; i += 1) {
+          if ((i & 1023) === 0 && Date.now() > fuzzyDeadlineMs) break;
+          const item = cat.vodStreams[i];
+          const sc = scoreFuzzy(item);
+          if (sc > 0) movieHits.push({ item, score: sc });
         }
       }
     }
-    if ((kind === 'all' || kind === 'series') && Date.now() <= scanDeadlineMs) {
-      for (let i = 0; i < cat.seriesList.length; i += 1) {
-        if ((i & 511) === 0 && Date.now() > scanDeadlineMs) break;
-        const item = cat.seriesList[i];
-        const sc = scoreItem(item);
-        if (sc > 0) {
-          seriesHits.push({ item, score: sc });
-          if (seriesHits.length >= maxGoodHits && sc >= 180) break;
+    if (kind === 'all' || kind === 'series') {
+      for (const cat of catalogs) {
+        if (Date.now() > fuzzyDeadlineMs) break;
+        for (let i = 0; i < cat.seriesList.length; i += 1) {
+          if ((i & 1023) === 0 && Date.now() > fuzzyDeadlineMs) break;
+          const item = cat.seriesList[i];
+          const sc = scoreFuzzy(item);
+          if (sc > 0) seriesHits.push({ item, score: sc });
         }
       }
     }
   }
 
-  const out = {
+  return {
     live: liveHits.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.item),
     movies: movieHits.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.item),
     series: seriesHits.sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.item),
+    truncated,
   };
-  warmProviderSearchCache.set(cacheSig, out);
+}
+
+export function searchWarmProviderCatalog(
+  query: string,
+  kind: 'live' | 'movie' | 'series' | 'all' = 'all',
+  limit = 20
+): { live: ProviderLiveItem[]; movies: ProviderMovieItem[]; series: ProviderSeriesItem[] } {
+  const normQ = normalizeProviderSearchText(query);
+  if (!normQ || normQ.length < 2) return { live: [], movies: [], series: [] };
+  const catalogs = getAllWarmProviderCatalogs();
+  if (catalogs.length === 0) return { live: [], movies: [], series: [] };
+
+  const cacheSig = `${kind}|${limit}|${normQ}|${catalogs.map((c) => c.syncedAt || 0).join(',')}`;
+  const cached = warmProviderSearchCache.get(cacheSig);
+  if (cached) return cached;
+
+  const result = searchProviderCatalogsByQuery(catalogs, query, kind, limit);
+  const out = {
+    live: result.live,
+    movies: result.movies,
+    series: result.series,
+  };
+  if (!result.truncated) {
+    warmProviderSearchCache.set(cacheSig, out);
+  }
   return out;
 }
 

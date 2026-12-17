@@ -46,7 +46,8 @@ def fetch(url):
         elapsed=time.monotonic()-t
         if not data:raise RuntimeError("Empty resource")
         if first==b"#" and len(data)>MAX_MANIFEST:raise RuntimeError("Manifest too large")
-        return data,{"headers":round((head-t)*1000),"first":round((first_t-t)*1000),"read":round(elapsed*1000),"bytes":len(data),"route":r.headers.get("X-Riffan-Media-Route")=="turbostream","edge":r.headers.get("X-Riffan-Turbo-Edge")=="1","cache":r.headers.get("X-Riffan-Turbo-Cache") or "none","integrity":r.headers.get("X-Riffan-Turbo-Integrity") or "none"},r.geturl()
+        route_hdr=(r.headers.get("X-Riffan-Media-Route") or "").lower()
+        return data,{"headers":round((head-t)*1000),"first":round((first_t-t)*1000),"read":round(elapsed*1000),"bytes":len(data),"route_mode":route_hdr or "legacy","route":route_hdr in ("turbostream","turbostream-direct"),"edge":r.headers.get("X-Riffan-Turbo-Edge")=="1","cache":r.headers.get("X-Riffan-Turbo-Cache") or "none","integrity":r.headers.get("X-Riffan-Turbo-Integrity") or "none"},r.geturl()
 
 def playback(source,bypass):
     query={"url":source}
@@ -59,16 +60,18 @@ def playback(source,bypass):
             body,stats,base=fetch(url)
         except HTTPError as e:
             # Never include the request URL, response body or exception text.
+            err_route=(e.headers.get("X-Riffan-Media-Route") or "").lower()
             detail={"http":e.code,"request":len(records)+1,
                     "edge":e.headers.get("X-Riffan-Turbo-Edge")=="1",
-                    "turbo":e.headers.get("X-Riffan-Media-Route")=="turbostream"}
+                    "route_mode":err_route or "legacy",
+                    "turbo":err_route in ("turbostream","turbostream-direct")}
             e.close()
             return {"error":detail}
         records.append(stats)
         if not body.startswith(b"#EXTM3U"):
             if len(records)<2:raise RuntimeError("Not HLS")
             if body[0]!=0x47 and body[4:8] not in (b"ftyp",b"styp",b"moof",b"sidx"):raise RuntimeError("Unrecognized video container")
-            return {"total":round((time.monotonic()-start)*1000),"segment":stats["first"],"bytes":stats["bytes"],"edge":stats["edge"],"turbo":all(x["route"] for x in records),"any_turbo":any(x["route"] for x in records),"all_edge":all(x["edge"] for x in records),"integrity":stats["integrity"],"cache_hits":sum(x["cache"] in ("hit","coalesced") for x in records),"requests":len(records)}
+            return {"total":round((time.monotonic()-start)*1000),"segment":stats["first"],"bytes":stats["bytes"],"route_mode":stats["route_mode"],"edge":stats["edge"],"turbo":all(x["route"] for x in records),"any_turbo":any(x["route"] for x in records),"all_edge":all(x["edge"] for x in records),"integrity":stats["integrity"],"cache_hits":sum(x["cache"] in ("hit","coalesced") for x in records),"requests":len(records)}
         lines=body.decode("utf-8").splitlines()
         next_path=next((x.strip() for x in lines if x.strip() and not x.startswith("#")),None)
         if not next_path:raise RuntimeError("No media URI")

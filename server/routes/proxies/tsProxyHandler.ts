@@ -71,7 +71,12 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     return;
   }
 
-  if (await tryTurboStream(req, res, targetUrl, 'binary', forceAac || Boolean(referer))) return;
+  const requiresLegacy =
+    forceAac ||
+    isDvbHeadendStream(targetUrl) ||
+    shouldBypassNodeFetch(targetUrl) ||
+    Boolean(getSpainProxyUrlForTarget(targetUrl));
+  if (await tryTurboStream(req, res, targetUrl, 'binary', requiresLegacy, { referer })) return;
 
   const cooledTs = tsUrlFailureCooldown.get(targetUrl);
   if (cooledTs && req.query.bypass_cooldown !== '1') {

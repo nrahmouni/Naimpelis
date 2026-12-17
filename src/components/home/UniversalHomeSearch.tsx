@@ -23,6 +23,7 @@ import {
 } from './homeSearchTypes';
 import { UniversalSearchAiCard } from './UniversalSearchAiCard';
 import { UniversalSearchResultsList } from './UniversalSearchResultsList';
+import { useUniversalSearch } from '../../hooks/useUniversalSearch';
 
 export type { SearchCategoryFilter };
 
@@ -42,17 +43,6 @@ interface UniversalHomeSearchProps {
 }
 
 const RECENT_SEARCHES_KEY = 'riffantv_home_recent_searches_v1';
-const REMOTE_SEARCH_CACHE_TTL_MS = 60_000;
-const REMOTE_SEARCH_CACHE_MAX = 40;
-const remoteSearchCache = new Map<
-  string,
-  {
-    ts: number;
-    movies: CatalogMovie[];
-    series: CatalogMovie[];
-    music: { tracks: MusicTrack[]; artists: MusicArtistRef[]; radios: MusicRadioStation[] };
-  }
->();
 
 function readRecentSearches(): string[] {
   try {
@@ -87,14 +77,11 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
   const overlayDismissed = useAppStore((s) => s.homeSearchOverlayDismissed);
   const setOverlayDismissed = useAppStore((s) => s.setHomeSearchOverlayDismissed);
 
-  const [remoteMovies, setRemoteMovies] = useState<CatalogMovie[]>([]);
-  const [remoteSeries, setRemoteSeries] = useState<CatalogMovie[]>([]);
   const [remoteMusic, setRemoteMusic] = useState<{
     tracks: MusicTrack[];
     artists: MusicArtistRef[];
     radios: MusicRadioStation[];
   }>({ tracks: [], artists: [], radios: [] });
-  const [loadingRemote, setLoadingRemote] = useState(false);
   const [searchFocusedOpen, setSearchFocusedOpen] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>(readRecentSearches);
 
@@ -235,199 +222,55 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     return undefined;
   }, [showOverlay, searchFocusedOpen, cleanQuery.length]);
 
+  const universalSearch = useUniversalSearch({
+    query: cleanQuery,
+    enabled: showOverlay && cleanQuery.length >= 2,
+    type: 'all',
+    lang,
+    limit: 20,
+    debounceMs: 160,
+  });
+
+  const remoteMovies = universalSearch.movies;
+  const remoteSeries = universalSearch.series;
+  const loadingRemote = universalSearch.loading;
+  const loadingExternalOnly = !universalSearch.loadingFast && universalSearch.loadingExternal;
+
+  // Non-blocking music enrichment: never blocks Movies/Series results or indicators
   useEffect(() => {
-    if (cleanQuery.length < 2) {
-      setRemoteMovies((prev) => (prev.length === 0 ? prev : []));
-      setRemoteSeries((prev) => (prev.length === 0 ? prev : []));
+    if (!showOverlay || cleanQuery.length < 2) {
       setRemoteMusic((prev) =>
         prev.tracks.length === 0 && prev.artists.length === 0 && prev.radios.length === 0
           ? prev
           : { tracks: [], artists: [], radios: [] }
       );
-      setLoadingRemote((prev) => (prev ? false : prev));
-      return;
-    }
-
-    const cacheKey = `${lang === 'en' ? 'en' : 'es'}:${cleanQuery.toLowerCase()}`;
-    const cachedHit = remoteSearchCache.get(cacheKey);
-    if (cachedHit && Date.now() - cachedHit.ts < REMOTE_SEARCH_CACHE_TTL_MS) {
-      setRemoteMovies(cachedHit.movies);
-      setRemoteSeries(cachedHit.series);
-      setRemoteMusic(cachedHit.music);
-      setLoadingRemote(false);
       return;
     }
 
     const controller = new AbortController();
     let active = true;
-    setLoadingRemote(true);
-    let hardTimeoutId: number | null = null;
-
     const timer = window.setTimeout(() => {
-      hardTimeoutId = window.setTimeout(() => {
-        if (active) {
-          controller.abort();
-          setLoadingRemote(false);
-        }
-      }, 10_500);
-      let pendingCatalog = 2;
-      let fastMovies: CatalogMovie[] = [];
-      let fastSeries: CatalogMovie[] = [];
-      let nextMovies: CatalogMovie[] = [];
-      let nextSeries: CatalogMovie[] = [];
-      let nextMusic: {
-        tracks: MusicTrack[];
-        artists: MusicArtistRef[];
-        radios: MusicRadioStation[];
-      } = { tracks: [], artists: [], radios: [] };
-
-      const commitMovies = () => {
-        if (!active) return;
-        const merged = nextMovies.length > 0 ? [...nextMovies, ...fastMovies] : fastMovies;
-        if (merged.length > 0) setRemoteMovies(merged);
-      };
-
-      const commitSeries = () => {
-        if (!active) return;
-        const merged = nextSeries.length > 0 ? [...nextSeries, ...fastSeries] : fastSeries;
-        if (merged.length > 0) setRemoteSeries(merged);
-      };
-
-      const doneCatalogOne = () => {
-        pendingCatalog -= 1;
-        if (active && pendingCatalog <= 0) {
-          if (hardTimeoutId !== null) {
-            window.clearTimeout(hardTimeoutId);
-            hardTimeoutId = null;
-          }
-          const finalMovies = nextMovies.length > 0 ? [...nextMovies, ...fastMovies] : fastMovies;
-          const finalSeries = nextSeries.length > 0 ? [...nextSeries, ...fastSeries] : fastSeries;
-          setRemoteMovies(finalMovies);
-          setRemoteSeries(finalSeries);
-          setLoadingRemote(false);
-          if (finalMovies.length > 0 || finalSeries.length > 0) {
-            if (remoteSearchCache.size >= REMOTE_SEARCH_CACHE_MAX) {
-              const oldestKey = remoteSearchCache.keys().next().value;
-              if (oldestKey) remoteSearchCache.delete(oldestKey);
-            }
-            remoteSearchCache.set(cacheKey, {
-              ts: Date.now(),
-              movies: finalMovies,
-              series: finalSeries,
-              music: nextMusic,
-            });
-          }
-        }
-      };
-
-      // Instant PG + Redis + warm index v1 local fast-lane (< 50ms) paints results immediately
-      fetch(`/api/v1/catalog/search?q=${encodeURIComponent(cleanQuery)}&limit=12`, {
-        signal: controller.signal,
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (!active || !data) return;
-          let gotHits = false;
-          if (Array.isArray(data.movies) && data.movies.length > 0) {
-            fastMovies = data.movies.slice(0, 12).map((m: Record<string, unknown>, idx: number) => ({
-              id: String(m.id || `pg-hm-${idx}`),
-              tmdbId: typeof m.tmdbId === 'number' ? m.tmdbId : undefined,
-              mediaType: 'movie',
-              title: String(m.title || 'Sin título'),
-              poster: String(m.posterUrl || ''),
-              backdrop: String(m.backdropUrl || m.posterUrl || ''),
-              year: m.year ? String(m.year) : '',
-              rating: m.rating ? String(m.rating) : '',
-              overview: String(m.overview || ''),
-              languages: Array.isArray(m.languages) ? (m.languages as string[]) : ['ES'],
-            }));
-            commitMovies();
-            gotHits = true;
-          }
-          if (Array.isArray(data.series) && data.series.length > 0) {
-            fastSeries = data.series.slice(0, 12).map((s: Record<string, unknown>, idx: number) => ({
-              id: String(s.id || `pg-hs-${idx}`),
-              tmdbId: typeof s.tmdbId === 'number' ? s.tmdbId : undefined,
-              mediaType: 'tv',
-              title: String(s.title || 'Sin título'),
-              poster: String(s.posterUrl || ''),
-              backdrop: String(s.backdropUrl || s.posterUrl || ''),
-              year: s.year ? String(s.year) : 'TV',
-              rating: s.rating ? String(s.rating) : '',
-              overview: String(s.overview || ''),
-              languages: Array.isArray(s.languages) ? (s.languages as string[]) : ['ES'],
-            }));
-            commitSeries();
-            gotHits = true;
-          }
-          if (gotHits) {
-            setLoadingRemote(false);
-          }
-        })
-        .catch(() => undefined);
-
-      fetch(
-        `/api/catalog/movies?provider=all&category=trending&page=1&query=${encodeURIComponent(cleanQuery)}`,
-        { signal: controller.signal }
-      )
-        .then((r) => (r.ok ? r.json() : { movies: [] }))
-        .then((data) => {
-          if (!active) return;
-          const list = Array.isArray(data?.movies)
-            ? data.movies
-            : Array.isArray(data?.items)
-            ? data.items
-            : [];
-          nextMovies = list.slice(0, 16);
-          commitMovies();
-          if (nextMovies.length > 0) setLoadingRemote(false);
-        })
-        .catch(() => undefined)
-        .finally(doneCatalogOne);
-
-      fetch(
-        `/api/catalog/series?provider=all&category=trending&page=1&lang=${lang === 'en' ? 'en' : 'es'}&query=${encodeURIComponent(cleanQuery)}`,
-        { signal: controller.signal }
-      )
-        .then((r) => (r.ok ? r.json() : { series: [] }))
-        .then((data) => {
-          if (!active) return;
-          const list = Array.isArray(data?.series)
-            ? data.series
-            : Array.isArray(data?.items)
-            ? data.items
-            : [];
-          nextSeries = list.slice(0, 16);
-          commitSeries();
-          if (nextSeries.length > 0) setLoadingRemote(false);
-        })
-        .catch(() => undefined)
-        .finally(doneCatalogOne);
-
-      // Non-blocking music enrichment: never blocks Movies/Series loading indicator or skeletons
       fetch(`/api/music/search?q=${encodeURIComponent(cleanQuery)}`, {
         signal: controller.signal,
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
           if (!active) return;
-          nextMusic = {
+          setRemoteMusic({
             tracks: Array.isArray(data?.tracks) ? data.tracks.slice(0, 10) : [],
             artists: Array.isArray(data?.artists) ? data.artists.slice(0, 8) : [],
             radios: Array.isArray(data?.radios) ? data.radios.slice(0, 6) : [],
-          };
-          setRemoteMusic(nextMusic);
+          });
         })
         .catch(() => undefined);
-    }, 260);
+    }, 220);
 
     return () => {
       active = false;
       window.clearTimeout(timer);
-      if (hardTimeoutId !== null) window.clearTimeout(hardTimeoutId);
       controller.abort();
     };
-  }, [cleanQuery, lang]);
+  }, [showOverlay, cleanQuery]);
 
   const triggerAiWebSearch = useCallback(
     async (qToSearch: string) => {
@@ -1037,17 +880,23 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                     })}
                   </div>
 
-                  {/* Loading Status Banner & Skeletons */}
+                  {/* Progressive Loading Status Banner & Skeletons */}
                   {loadingRemote && (
                     <div className="space-y-4">
                       <div className="px-4 py-2.5 rounded-2xl bg-[#9146FF]/12 border border-[#9146FF]/30 flex items-center gap-2.5 text-xs font-semibold text-white">
                         <Loader2 className="w-4 h-4 text-[#A78BFA] animate-spin shrink-0" />
                         <span>
-                          {pickLang(lang, {
-                            es: `Buscando «${cleanQuery}» en todo el catálogo...`,
-                            ca: `Cercant «${cleanQuery}» a tot el catàleg...`,
-                            en: `Searching "${cleanQuery}" across full catalog...`,
-                          })}
+                          {loadingExternalOnly && visibleCategoryHits > 0
+                            ? pickLang(lang, {
+                                es: `Ampliando resultados de «${cleanQuery}» en más catálogos...`,
+                                ca: `Ampliant resultats de «${cleanQuery}» a més catàlegs...`,
+                                en: `Expanding "${cleanQuery}" across external catalogs...`,
+                              })
+                            : pickLang(lang, {
+                                es: `Buscando «${cleanQuery}» en todo el catálogo...`,
+                                ca: `Cercant «${cleanQuery}» a tot el catàleg...`,
+                                en: `Searching "${cleanQuery}" across full catalog...`,
+                              })}
                         </span>
                       </div>
                       {visibleCategoryHits === 0 && <SkeletonPosterGrid count={8} />}

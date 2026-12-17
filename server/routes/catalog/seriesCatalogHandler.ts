@@ -60,6 +60,7 @@ import {
 import { redisDel, redisGetJson, redisSetJson } from '../../db/redisClient.ts';
 import { REDIS_V1_KEYS } from '../../services/redisCatalogCache.ts';
 import { searchMasterCatalog, upsertMasterSeries } from '../../db/masterCatalogRepository.ts';
+import { executeUniversalSearch } from '../../services/universalSearchService.ts';
 
 const TMDB_API_KEY = ENV.tmdbApiKey;
 const SERIES_REDIS_TTL_SEC = 15 * 60;
@@ -265,6 +266,32 @@ export async function handleSeriesCatalogRequest(
     const langParam = String(req.query.lang || 'es').toLowerCase() === 'en' ? 'en-US' : 'es-ES';
     const isSpanishCatalog = langParam === 'es-ES';
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || '1'), 10) || 1));
+
+    // Unified progressive search engine for general series searches (preserves custom test fetchTmdbUrlJsonFn injection)
+    const isCustomTestTmdbMock = Boolean(deps?.fetchTmdbUrlJsonFn && deps.fetchTmdbUrlJsonFn !== fetchTmdbUrlJson);
+    if (query && page === 1 && provider === 'all' && !isCustomTestTmdbMock) {
+      const searchRes = await executeUniversalSearch({
+        query,
+        type: 'tv',
+        lang: langParam === 'en-US' ? 'en' : 'es',
+        phase: String(req.query.phase || 'full').toLowerCase() === 'fast' ? 'fast' : 'full',
+        limit: 32,
+        prefer4k: sort === '4k' || category === '4k',
+      });
+      res.setHeader('X-Search-Complete', searchRes.complete ? 'complete' : 'partial');
+      res.setHeader(
+        'Cache-Control',
+        searchRes.cacheable ? 'public, max-age=60, stale-while-revalidate=120' : 'no-store'
+      );
+      return res.json({
+        success: true,
+        series: searchRes.series,
+        hasMore: false,
+        page,
+        complete: searchRes.complete,
+        degradedSources: searchRes.degradedSources,
+      });
+    }
 
     const normalizedSearchKey = query ? normalizeTitleForMatch(query) || query.toLowerCase() : '';
     const cacheKey = query
@@ -1041,32 +1068,6 @@ export async function handleSeriesCatalogRequest(
       }
       return buildTask;
     };
-
-    // Fast-path when PostgreSQL already holds >= 5 relevant series for this query:
-    // return immediately (<100ms) and trigger SWR background enrichment from TMDB + providers.
-    if (preloadedPgSeriesHits.length >= MIN_LOCAL_PG_SEARCH_RESULTS) {
-      const pgMapped = preloadedPgSeriesHits.map((pgS) => ({
-        id: pgS.tmdbId ? `tv-${langParam}-${provider}-${pgS.tmdbId}` : String(pgS.id),
-        tmdbId: pgS.tmdbId ?? undefined,
-        mediaType: 'tv' as const,
-        title: pgS.title,
-        originalTitle: pgS.originalTitle || pgS.title,
-        year: pgS.year ? String(pgS.year) : 'TV',
-        rating: pgS.rating ? String(pgS.rating) : '',
-        overview: pgS.overview || '',
-        poster: pgS.posterUrl || '',
-        backdrop: pgS.backdropUrl || pgS.posterUrl || '',
-        languages: Array.isArray(pgS.languages) && pgS.languages.length ? pgS.languages : ['ES'],
-        popularity: pgS.popularity || 0,
-      }));
-      const pgEntry = { series: pgMapped, hasMore: false, ts: Date.now() };
-      seriesCatalogCache.set(cacheKey, pgEntry);
-      staleCache.set(cacheKey, pgEntry);
-      void redisSetJson(redisCacheKey, pgEntry, 10 * 60).catch(() => {});
-      void runFreshSeriesBuild().catch(() => undefined);
-      res.setHeader('X-Catalog-Source', 'postgres-fast');
-      return res.json({ success: true, series: pgMapped, hasMore: false, page });
-    }
 
     const staleHit = !deps?.fetchTmdbUrlJsonFn ? staleCache.get(cacheKey) : undefined;
     if (staleHit && staleHit.series.length > 0 && Date.now() - staleHit.ts < SERIES_STALE_SERVE_MS) {

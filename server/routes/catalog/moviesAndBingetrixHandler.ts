@@ -44,6 +44,7 @@ import { tvLangProbeCache } from './tvDetailsHandler.ts';
 import { redisDel, redisGetJson, redisSetJson } from '../../db/redisClient.ts';
 import { REDIS_V1_KEYS } from '../../services/redisCatalogCache.ts';
 import { searchMasterCatalog, upsertMasterMovie } from '../../db/masterCatalogRepository.ts';
+import { executeUniversalSearch } from '../../services/universalSearchService.ts';
 import { authorizedCatalogConfigKey, getAuthorizedVodCatalog, mergeAuthorizedVodCatalog } from '../../services/providers/authorizedVodCatalog.ts';
 
 const TMDB_API_KEY = ENV.tmdbApiKey;
@@ -88,6 +89,31 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     const category = String(req.query.category || 'trending').toLowerCase();
     const sort = String(req.query.sort || '').toLowerCase();
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || '1'), 10) || 1));
+
+    // Unified progressive search engine for all general movie searches (no PG cutoff, no incomplete cache)
+    if (query && page === 1 && provider === 'all') {
+      const searchRes = await executeUniversalSearch({
+        query,
+        type: 'movie',
+        lang: 'es',
+        phase: String(req.query.phase || 'full').toLowerCase() === 'fast' ? 'fast' : 'full',
+        limit: 32,
+        prefer4k: sort === '4k' || category === '4k',
+      });
+      res.setHeader('X-Search-Complete', searchRes.complete ? 'complete' : 'partial');
+      res.setHeader(
+        'Cache-Control',
+        searchRes.cacheable ? 'public, max-age=60, stale-while-revalidate=120' : 'no-store'
+      );
+      return res.json({
+        success: true,
+        movies: searchRes.movies,
+        hasMore: false,
+        page,
+        complete: searchRes.complete,
+        degradedSources: searchRes.degradedSources,
+      });
+    }
 
     const normalizedSearchKey = query ? normalizeTitleForMatch(query) || query.toLowerCase() : '';
     const mergedCacheKey = query
@@ -626,29 +652,6 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
 
     inFlightMovieBuilds.set(mergedCacheKey, coldBuildTask);
 
-    if (preloadedPgMovies.length >= MIN_LOCAL_PG_MOVIE_SEARCH_RESULTS) {
-      const fastMovies = preloadedPgMovies.map((m) => ({
-        id: m.tmdbId ? `es-${provider}-movie-${m.tmdbId}` : m.id,
-        tmdbId: m.tmdbId ?? undefined,
-        mediaType: 'movie' as const,
-        title: m.title,
-        originalTitle: m.originalTitle || m.title,
-        year: m.year ? String(m.year) : '',
-        rating: m.rating ? String(m.rating) : '',
-        overview: m.overview || '',
-        poster: m.posterUrl || '',
-        backdrop: m.backdropUrl || m.posterUrl || '',
-        languages: Array.isArray(m.languages) && m.languages.length ? m.languages : ['ES'],
-        popularity: m.popularity || 0,
-      }));
-      const fastEntry = { movies: fastMovies, hasMore: false, ts: Date.now() };
-      movieCatalogCache.set(mergedCacheKey, fastEntry);
-      void redisSetJson(redisCacheKey, fastEntry, 10 * 60).catch(() => {});
-      void coldBuildTask.catch(() => undefined);
-      res.setHeader('X-Catalog-Source', 'postgres-fast');
-      return res.json({ success: true, movies: fastMovies, hasMore: false, page });
-    }
-
     const built = await coldBuildTask;
     res.json({ success: true, movies: built.movies, hasMore: built.hasMore, page });
   } catch (err) {
@@ -693,6 +696,30 @@ export async function handleBingetrixCatalogRequest(req: express.Request, res: e
     const category = String(req.query.category || 'trending').toLowerCase();
     const sort = String(req.query.sort || '').toLowerCase();
     const page = Math.max(1, Math.min(100, parseInt(String(req.query.page || '1'), 10) || 1));
+
+    if (query && page === 1 && provider === 'all') {
+      const searchRes = await executeUniversalSearch({
+        query,
+        type: 'movie',
+        lang: 'en',
+        phase: String(req.query.phase || 'full').toLowerCase() === 'fast' ? 'fast' : 'full',
+        limit: 32,
+        prefer4k: sort === '4k' || category === '4k',
+      });
+      res.setHeader('X-Search-Complete', searchRes.complete ? 'complete' : 'partial');
+      res.setHeader(
+        'Cache-Control',
+        searchRes.cacheable ? 'public, max-age=60, stale-while-revalidate=120' : 'no-store'
+      );
+      return res.json({
+        success: true,
+        movies: searchRes.movies,
+        hasMore: false,
+        page,
+        complete: searchRes.complete,
+        degradedSources: searchRes.degradedSources,
+      });
+    }
 
     const data = await fetchTmdbMovieCatalog({
       lang: 'en-US',

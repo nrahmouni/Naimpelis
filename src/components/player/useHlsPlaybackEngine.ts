@@ -34,10 +34,16 @@ import { saveTvGoodTrackIndex } from '../../utils/tvTrackPreferences';
 import { formatSportsAudioTrackName } from './trackLabelUtils';
 import { reportClientTelemetryEvent } from '../../utils/clientTelemetry';
 import {
+  computeFastAdaptiveAbrConfig,
   computeTurboRecoveryStartSec,
+  createPlaybackQoeTracker,
   extractTurboErrorDetails,
+  isDecodeFatalOrRepeatedError,
+  shouldTriggerFrozenFrameRecovery,
+  shouldTriggerStartupStallRecovery,
   shouldTriggerTurboMidstreamFallback,
   withTurboBypassParam,
+  type PlaybackQoeSnapshot,
 } from './turboPlaybackRecovery';
 
 interface UseHlsPlaybackEngineOptions {
@@ -207,8 +213,95 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     let didFallbackExternalToProxy = false;
     let didTurboMidstreamBypass = false;
     let pendingRestoredAudioTrack: number | null = null;
-    const effectAbortCtrl = new AbortController();
     let cancelled = false;
+    let manifestHasAudioCodec = false;
+    let didSeeTurboTraffic = false;
+    let recoveryPendingConfirmation = false;
+    let lastDecodedFramesSample = -1;
+    let frozenFramesSinceMs = 0;
+    let rvfcId: number | null = null;
+    const qoeTracker = createPlaybackQoeTracker(Date.now());
+    const publishPlaybackQoe = () => {
+      if (typeof window === 'undefined') return;
+      try {
+        (window as Window & { __riffanPlaybackQoe?: PlaybackQoeSnapshot }).__riffanPlaybackQoe =
+          qoeTracker.snapshot();
+      } catch {
+        // ignore read-only window edge cases
+      }
+    };
+    const readVideoPlaybackStats = () => {
+      let decoded = 0;
+      let dropped = 0;
+      try {
+        const quality =
+          typeof video.getVideoPlaybackQuality === 'function'
+            ? video.getVideoPlaybackQuality()
+            : null;
+        if (quality) {
+          decoded = Number(quality.totalVideoFrames) || 0;
+          dropped = Number(quality.droppedVideoFrames) || 0;
+        }
+      } catch {
+        // ignore
+      }
+      const audioCount =
+        (hlsRef.current?.audioTracks?.length || 0) > 0
+          ? hlsRef.current?.audioTracks?.length || 0
+          : manifestHasAudioCodec
+          ? 1
+          : 0;
+      return { decoded, dropped, audioCount };
+    };
+    const recordRealVideoFrame = () => {
+      if (cancelled || video.videoWidth <= 0 || video.videoHeight <= 0) return;
+      const stats = readVideoPlaybackStats();
+      qoeTracker.recordFirstFrame(Date.now(), video.videoWidth, video.videoHeight, stats.audioCount);
+      qoeTracker.recordFrameProgress(
+        stats.decoded,
+        stats.dropped,
+        video.videoWidth,
+        video.videoHeight,
+        stats.audioCount
+      );
+      qoeTracker.recordStallEnd(Date.now());
+      qoeTracker.resetDecodeErrors();
+      if (recoveryPendingConfirmation) {
+        recoveryPendingConfirmation = false;
+        qoeTracker.recordRecoverySuccess();
+      }
+      publishPlaybackQoe();
+    };
+    const videoWithRvfc = video as HTMLVideoElement & {
+      requestVideoFrameCallback?: (cb: () => void) => number;
+      cancelVideoFrameCallback?: (id: number) => void;
+    };
+    if (typeof videoWithRvfc.requestVideoFrameCallback === 'function') {
+      try {
+        rvfcId = videoWithRvfc.requestVideoFrameCallback(() => {
+          rvfcId = null;
+          recordRealVideoFrame();
+        });
+      } catch {
+        rvfcId = null;
+      }
+    }
+    const onQoeWaiting = () => {
+      if (cancelled || video.paused || video.seeking) return;
+      qoeTracker.recordStallStart(Date.now());
+      publishPlaybackQoe();
+    };
+    const onQoePlayingOrData = () => {
+      if (cancelled) return;
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
+        recordRealVideoFrame();
+      }
+    };
+    video.addEventListener('waiting', onQoeWaiting);
+    video.addEventListener('loadeddata', onQoePlayingOrData);
+    video.addEventListener('playing', onQoePlayingOrData);
+
+    const effectAbortCtrl = new AbortController();
     let videoWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
     let frameHealthInterval: ReturnType<typeof setInterval> | null = null;
     let liveAutoReconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -220,13 +313,13 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       if (cancelled || decodedLive || !videoState.isLive || video.videoWidth === 0 ||
           video.readyState < 2 || latestVideoStateRef.current.url !== videoState.url) return;
       decodedLive = true;
+      recordRealVideoFrame();
       const raw = videoState.tracks?.[videoState.activeTrackIndex]?.sourceUrl || videoState.rawSourceUrl;
       if (raw) noteLiveResult(videoState.channelId || videoState.title, raw, true);
     };
     let pendingSwitch = false;
     let didTriggerBackupSwitch = false;
     let lastBackupSwitchAt = 0;
-    let manifestHasAudioCodec = false;
     let liveAudioGuardTriggered = false;
     const playlistTracker = createPlaylistSequenceTracker();
     const ptsGuard = createPtsDiscontinuityGuard();
@@ -559,10 +652,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       const isTvClient = shouldUseLowMemoryTvBuffer(uaNow, isTvMode);
       const netProfile = computeNetworkAdaptationProfile();
       const savedAbr = readSavedAbrBw();
-      const adaptiveAbrEstimate =
-        netProfile.tier === 'saver' || netProfile.tier === 'congested'
-          ? Math.min(savedAbr, netProfile.defaultAbrEstimate)
-          : savedAbr;
+      const fastAbr = computeFastAdaptiveAbrConfig({
+        savedBandwidthBps: savedAbr,
+        netDefaultAbrEstimate: netProfile.defaultAbrEstimate,
+        netTier: netProfile.tier,
+        isTvClient,
+        isLive: Boolean(videoState.isLive),
+        capLevelToPlayerSize: netProfile.capLevelToPlayerSize,
+      });
       const useLowLatency = Boolean(videoState.isLive && !liveDvrNow && ultraLowNow);
       const tvMaxBuf =
         videoState.isLive && liveDvrNow
@@ -578,7 +675,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         progressive: true,
         lowLatencyMode: useLowLatency && !isDvbLiveUrl,
         startFragPrefetch: !isTvClient && netProfile.allowPrefetch,
-        capLevelToPlayerSize: netProfile.capLevelToPlayerSize,
+        testBandwidth: fastAbr.testBandwidth,
+        capLevelToPlayerSize: fastAbr.capLevelToPlayerSize,
         startPosition: targetResumeSec > 3 ? targetResumeSec : -1,
         liveSyncDurationCount: isDvbLiveUrl
           ? 1
@@ -613,7 +711,13 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         nudgeMaxRetry: 10,
         stretchShortVideoTrack: !videoState.isLive,
         maxAudioFramesDrift: videoState.isLive ? 3 : 4,
-        abrEwmaDefaultEstimate: adaptiveAbrEstimate,
+        abrEwmaDefaultEstimate: fastAbr.abrEwmaDefaultEstimate,
+        abrEwmaFastLive: fastAbr.abrEwmaFastLive,
+        abrEwmaSlowLive: fastAbr.abrEwmaSlowLive,
+        abrEwmaFastVoD: fastAbr.abrEwmaFastVoD,
+        abrEwmaSlowVoD: fastAbr.abrEwmaSlowVoD,
+        abrBandWidthFactor: fastAbr.abrBandWidthFactor,
+        abrBandWidthUpFactor: fastAbr.abrBandWidthUpFactor,
         manifestLoadingTimeOut: manifestMs,
         manifestLoadingMaxRetry: videoState.isLive
           ? /^\/api\/(?:providers\/live|belix\/stream)\//.test(playbackUrl)
@@ -674,9 +778,78 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         }
       };
 
-      hls.on(Hls.Events.FRAG_LOADED, () => {
+      const triggerControlledTurboBypass = (reasonTag: string, httpCode = 0): boolean => {
+        if (didTurboMidstreamBypass || !activeSourceUrl) return false;
+        didTurboMidstreamBypass = true;
+        recoveryPendingConfirmation = true;
+        qoeTracker.recordRecoveryAttempt();
+        publishPlaybackQoe();
+        if (networkRetryTimer) {
+          clearTimeout(networkRetryTimer);
+          networkRetryTimer = null;
+        }
+        clearPreManifestTimer();
+        const resumeSec = computeTurboRecoveryStartSec(
+          Boolean(latestVideoStateRef.current.isLive),
+          video.currentTime || 0,
+          lastKnownVodTimeSec
+        );
+        if (!latestVideoStateRef.current.isLive && resumeSec > 1) {
+          lastKnownVodTimeSec = resumeSec;
+          pendingResumeSec = resumeSec;
+          didShowInitialResumeToast = true;
+        }
+        if (typeof hls.audioTrack === 'number' && hls.audioTrack >= 0) {
+          pendingRestoredAudioTrack = hls.audioTrack;
+        }
+        activeSourceUrl = withTurboBypassParam(activeSourceUrl);
+        setStreamRefreshPhase('reconnecting');
+        setIsBuffering(true);
+        reportClientTelemetryEvent({
+          component: 'stream',
+          severity: 'warn',
+          source: `hls:turbo_recovery_${reasonTag}`,
+          message: `${videoState.title || 'Player'}: recuperación controlada Turbo -> motor original (${reasonTag}${httpCode ? ` HTTP ${httpCode}` : ''})`,
+        });
+        try {
+          hls.stopLoad();
+          hls.loadSource(activeSourceUrl);
+          hls.startLoad(latestVideoStateRef.current.isLive ? -1 : resumeSec);
+          void startPlaybackSafely();
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+      const inspectRouteHeaderFromEvent = (data: unknown) => {
+        const net = (data as { networkDetails?: { getResponseHeader?: (name: string) => string | null; responseURL?: string } })?.networkDetails;
+        if (!net) return;
+        if (typeof net.responseURL === 'string' && net.responseURL.includes('/api/turbostream/media/')) {
+          didSeeTurboTraffic = true;
+        }
+        if (typeof net.getResponseHeader === 'function') {
+          try {
+            const routeHdr = net.getResponseHeader('X-Riffan-Media-Route');
+            if (routeHdr) {
+              if (routeHdr.toLowerCase().startsWith('turbostream')) didSeeTurboTraffic = true;
+              qoeTracker.markRouteMode(routeHdr);
+              publishPlaybackQoe();
+            }
+          } catch {
+            // ignore CORS header access
+          }
+        }
+      };
+
+      hls.on(Hls.Events.MANIFEST_LOADED, (_evt, data) => {
+        inspectRouteHeaderFromEvent(data);
+      });
+
+      hls.on(Hls.Events.FRAG_LOADED, (_evt, data) => {
         fragLoadedCount += 1;
         clearPreManifestTimer();
+        inspectRouteHeaderFromEvent(data);
       });
 
       hls.loadSource(playbackUrl);
@@ -822,9 +995,26 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           const isAudioOnlyBlack =
             !video.paused && video.readyState >= 2 && video.currentTime > 1.5 && video.videoWidth === 0;
           if (isStuckStartup || isAudioOnlyBlack) {
+            if (
+              didSeeTurboTraffic &&
+              shouldTriggerStartupStallRecovery({
+                elapsedSinceLoadMs: Date.now() - streamLoadStartRef.current,
+                readyState: video.readyState,
+                videoWidth: video.videoWidth,
+                currentTime: video.currentTime || 0,
+                isLive: Boolean(videoState.isLive),
+                alreadyRecovered: didTurboMidstreamBypass,
+              }) &&
+              triggerControlledTurboBypass(isAudioOnlyBlack ? 'missing_frames' : 'startup_stall')
+            ) {
+              return;
+            }
             // Only intervene with recoverMediaError if fragments already downloaded or video is black-audio-only;
             // never abort an active first 1080p segment download on mobile connections.
             if (fragLoadedCount > 0 || isAudioOnlyBlack) {
+              qoeTracker.recordRecoveryAttempt();
+              recoveryPendingConfirmation = true;
+              publishPlaybackQoe();
               try {
                 if (!videoState.isLive && (hls.levels?.length || 0) > 1 && hls.currentLevel !== 0) {
                   hls.nextLevel = 0;
@@ -885,7 +1075,42 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             if (video.paused && video.readyState >= 2) return;
             void liveAudioGuardTriggered;
             void manifestHasAudioCodec;
-            const res = liveHealthMonitor.check(video, Date.now(), decodedLive && !pendingSwitch);
+            const nowFrameMs = Date.now();
+            const frameStats = readVideoPlaybackStats();
+            if (frameStats.decoded !== lastDecodedFramesSample && frameStats.decoded > 0) {
+              lastDecodedFramesSample = frameStats.decoded;
+              frozenFramesSinceMs = 0;
+              qoeTracker.recordFrameProgress(
+                frameStats.decoded,
+                frameStats.dropped,
+                video.videoWidth,
+                video.videoHeight,
+                frameStats.audioCount
+              );
+              publishPlaybackQoe();
+            } else if (!video.paused && !video.seeking && video.readyState >= 2) {
+              if (!frozenFramesSinceMs) frozenFramesSinceMs = nowFrameMs;
+              const frozenElapsed = nowFrameMs - frozenFramesSinceMs;
+              if (
+                didSeeTurboTraffic &&
+                shouldTriggerFrozenFrameRecovery({
+                  isPlaying: true,
+                  paused: video.paused,
+                  seeking: video.seeking,
+                  readyState: video.readyState,
+                  videoWidth: video.videoWidth,
+                  decodedFrames: frameStats.decoded,
+                  lastDecodedFrames: lastDecodedFramesSample,
+                  frozenElapsedMs: frozenElapsed,
+                  alreadyRecovered: didTurboMidstreamBypass,
+                }) &&
+                triggerControlledTurboBypass('frozen_frames')
+              ) {
+                frozenFramesSinceMs = 0;
+                return;
+              }
+            }
+            const res = liveHealthMonitor.check(video, nowFrameMs, decodedLive && !pendingSwitch);
             if (res.isStalled) {
               setIsBuffering(true);
             }
@@ -994,6 +1219,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         const lvl = hls.levels?.[data.level];
         if (lvl?.height) {
           setAutoActiveHeight(lvl.height);
+          qoeTracker.recordEffectiveHeight(lvl.height);
+          publishPlaybackQoe();
         }
       });
 
@@ -1080,6 +1307,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         const errFrag = (data as { frag?: { level?: number; sn?: number | string } }).frag;
         const errMsg = (data as { err?: { message?: string } }).err?.message || '';
         const turboErr = extractTurboErrorDetails(data);
+        if (turboErr.isTurboUrl) {
+          didSeeTurboTraffic = true;
+        }
+        const consecutiveDecodeErrs =
+          data.type === Hls.ErrorTypes.MEDIA_ERROR ||
+          /fragparsing|bufferappend|bufferaddcodec|remuxalloc/i.test(String(data.details || ''))
+            ? qoeTracker.recordDecodeError()
+            : 0;
         if (
           shouldTriggerTurboMidstreamFallback({
             errorUrl: turboErr.errorUrl,
@@ -1092,46 +1327,25 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             activeSourceUrl,
           })
         ) {
-          didTurboMidstreamBypass = true;
-          if (networkRetryTimer) {
-            clearTimeout(networkRetryTimer);
-            networkRetryTimer = null;
-          }
-          clearPreManifestTimer();
           networkRecoveries = 0;
           singleSourceRetries = 0;
           liveNetworkStallBurst = 0;
-          const resumeSec = computeTurboRecoveryStartSec(
-            Boolean(latestVideoStateRef.current.isLive),
-            video.currentTime || 0,
-            lastKnownVodTimeSec
-          );
-          if (!latestVideoStateRef.current.isLive && resumeSec > 1) {
-            lastKnownVodTimeSec = resumeSec;
-            pendingResumeSec = resumeSec;
-            didShowInitialResumeToast = true;
-          }
-          if (typeof hls.audioTrack === 'number' && hls.audioTrack >= 0) {
-            pendingRestoredAudioTrack = hls.audioTrack;
-          }
-          activeSourceUrl = withTurboBypassParam(activeSourceUrl);
-          setStreamRefreshPhase('reconnecting');
-          setIsBuffering(true);
-          reportClientTelemetryEvent({
-            component: 'stream',
-            severity: 'warn',
-            source: 'hls:turbo_midstream_fallback',
-            message: `${videoState.title || 'Player'}: fallback controlado Turbo Edge -> motor original (HTTP ${turboErr.responseCode || errResponseCode || 0})`,
-          });
-          try {
-            // Controlled session restart on legacy engine; never splice segments from incompatible HLS timelines
-            hls.stopLoad();
-            hls.loadSource(activeSourceUrl);
-            hls.startLoad(latestVideoStateRef.current.isLive ? -1 : resumeSec);
+          if (triggerControlledTurboBypass('midstream', turboErr.responseCode || errResponseCode || 0)) {
             return;
-          } catch {
-            // fall through to standard recovery if restart fails
           }
+        }
+        if (
+          didSeeTurboTraffic &&
+          !didTurboMidstreamBypass &&
+          isDecodeFatalOrRepeatedError({
+            errorType: String(data.type || ''),
+            errorDetail: String(data.details || ''),
+            fatal: Boolean(data.fatal),
+            consecutiveDecodeErrors: consecutiveDecodeErrs,
+          }) &&
+          triggerControlledTurboBypass('decode_error', turboErr.responseCode || errResponseCode || 0)
+        ) {
+          return;
         }
         const causal = classifyHttpOrMediaFailure({
           httpStatus: errResponseCode,
@@ -1932,6 +2146,17 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
     return () => {
       cancelled = true;
+      if (rvfcId !== null && typeof videoWithRvfc.cancelVideoFrameCallback === 'function') {
+        try {
+          videoWithRvfc.cancelVideoFrameCallback(rvfcId);
+        } catch {
+          // ignore
+        }
+        rvfcId = null;
+      }
+      video.removeEventListener('waiting', onQoeWaiting);
+      video.removeEventListener('loadeddata', onQoePlayingOrData);
+      video.removeEventListener('playing', onQoePlayingOrData);
       video.removeEventListener('playing', recordPlaying);
       clearStartupBufferingTimer();
       effectAbortCtrl.abort();

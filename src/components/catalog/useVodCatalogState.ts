@@ -8,6 +8,7 @@ import type {
 } from '../../types';
 import { useAppStore } from '../../store/useAppStore';
 import { mergeAndRankCatalogResults } from '../../utils/catalogSearchRank';
+import { useUniversalSearch } from '../../hooks/useUniversalSearch';
 import { safeFetchJson } from '../../utils/safeFetchJson';
 import type { CatalogSection } from './catalogConstants';
 
@@ -238,36 +239,38 @@ export function useVodCatalogState({
     };
   }, [worldMode, activeSection, homeShowcaseMovies.length, homeShowcaseSeries.length]);
 
-  // Unified Home/Cine Search
+  // Unified Home/Cine Progressive Search (single engine across local PG + warm IPTV + TMDB + Authorized VOD + Movidy + Gnula + optional ClipBox)
+  const activeForHomeSearch = (worldMode === 'cine' || activeSection === 'home') && debouncedHomeQuery.length >= 2;
+  const useEnglishHomeSearch =
+    activeSection === 'vose' ||
+    (worldMode === 'cine' && !effectiveCineCastellano && (cineAudioOverride === 'EN' || seriesLangMode === 'EN' || seriesLangMode === 'VOSE'));
+
+  const unifiedHomeSearch = useUniversalSearch({
+    query: debouncedHomeQuery,
+    enabled: activeForHomeSearch,
+    type: 'all',
+    lang: useEnglishHomeSearch ? 'en' : lang,
+    limit: 20,
+    prefer4k: movieSort === '4k' || seriesSort === '4k',
+    debounceMs: 0,
+    retryNonce: homeSearchRetryNonce,
+  });
+
+  const [clipboxMovies, setClipboxMovies] = useState<CatalogMovie[]>([]);
+  const [clipboxSeries, setClipboxSeries] = useState<CatalogMovie[]>([]);
+
   useEffect(() => {
-    const activeForHomeSearch = worldMode === 'cine' || activeSection === 'home';
-    if (!activeForHomeSearch || debouncedHomeQuery.length < 2) {
-      setHomeMovieResults((prev) => (prev.length === 0 ? prev : []));
-      setHomeSeriesResults((prev) => (prev.length === 0 ? prev : []));
-      setLoadingHomeMovies((prev) => (prev ? false : prev));
-      setLoadingHomeSeries((prev) => (prev ? false : prev));
-      setSettledHomeQuery((prev) => (prev ? '' : prev));
+    if (!activeForHomeSearch) {
+      setClipboxMovies((prev) => (prev.length === 0 ? prev : []));
+      setClipboxSeries((prev) => (prev.length === 0 ? prev : []));
       return;
     }
 
     const controller = new AbortController();
     let active = true;
-    setLoadingHomeMovies(true);
-    setLoadingHomeSeries(true);
 
-    const useVoseMovies =
-      activeSection === 'vose' ||
-      (worldMode === 'cine' && !effectiveCineCastellano && cineAudioOverride === 'EN');
-    const movieEndpoint = useVoseMovies
-      ? `/api/catalog/bingetrix?provider=all&category=trending&sort=${encodeURIComponent(
-          movieSort
-        )}&page=1&query=${encodeURIComponent(debouncedHomeQuery)}`
-      : `/api/catalog/movies?provider=all&category=trending&sort=${encodeURIComponent(
-          movieSort
-        )}&page=1&query=${encodeURIComponent(debouncedHomeQuery)}`;
-
-    const mapClipboxHits = (
-      hits: Array<{
+    void safeFetchJson<{
+      items?: Array<{
         id?: string;
         tmdbId?: number;
         title?: string;
@@ -277,327 +280,101 @@ export function useVodCatalogState({
         year?: string;
         rating?: string;
         overview?: string;
-      }>,
-      expectedType: 'movie' | 'tv'
-    ): CatalogMovie[] =>
-      hits
-        .filter((h) => {
-          const isTv = h.mediaType === 'tv';
-          return expectedType === 'tv' ? isTv : !isTv;
-        })
-        .map((h, idx) => ({
-          id: h.id || `clipbox-${expectedType}-${h.tmdbId || idx}`,
-          tmdbId: h.tmdbId,
-          mediaType: expectedType,
-          title: h.title || 'Sin título',
-          poster: h.poster || '',
-          backdrop: h.backdrop || h.poster || '',
-          year: h.year || 'HD',
-          rating: h.rating || 'ClipBox',
-          overview: h.overview || '',
-          languages: ['ES'],
-          sourceTag: 'ClipBox',
-        }));
-
-    const mapProviderHits = (
-      hits: Array<{
-        id?: string;
-        name?: string;
-        poster?: string;
-        cover?: string;
-        providerName?: string;
-        categoryName?: string;
-        playbackUrl?: string;
-      }>,
-      expectedType: 'movie' | 'tv'
-    ): CatalogMovie[] =>
-      hits.map((p, idx) => ({
-        id: p.id || `prov-${expectedType}-${idx}`,
-        mediaType: expectedType,
-        title: p.name || 'Sin título',
-        poster: p.poster || p.cover || '',
-        backdrop: p.poster || p.cover || '',
-        year: 'VIP',
-        rating: p.providerName || 'VIP',
-        overview: p.categoryName || '',
-        languages: ['ES'],
-        directPlaybackUrl: expectedType === 'movie' ? p.playbackUrl : undefined,
-        sourceTag: p.providerName || 'VIP',
-      }));
-
-    const apiSeriesLang =
-      !effectiveCineCastellano && (seriesLangMode === 'EN' || seriesLangMode === 'VOSE')
-        ? 'en'
-        : 'es';
-
-    let pgFastMovieHits: CatalogMovie[] = [];
-    let pgFastSeriesHits: CatalogMovie[] = [];
-    let primaryMovieHits: CatalogMovie[] = [];
-    let primarySeriesHits: CatalogMovie[] = [];
-    let primaryMoviesSettled = false;
-    let primarySeriesSettled = false;
-    let clipboxRawItems: Array<{
-      id?: string;
-      tmdbId?: number;
-      title?: string;
-      mediaType?: string;
-      poster?: string;
-      backdrop?: string;
-      year?: string;
-      rating?: string;
-      overview?: string;
-    }> = [];
-    let providerMovieHits: Array<{
-      id?: string;
-      name?: string;
-      poster?: string;
-      providerName?: string;
-      categoryName?: string;
-      playbackUrl?: string;
-    }> = [];
-    let providerSeriesHits: Array<{
-      id?: string;
-      name?: string;
-      cover?: string;
-      providerName?: string;
-      categoryName?: string;
-    }> = [];
-
-    const emitMovies = (markDone = false) => {
-      if (!active) return;
-      const combinedPrimary =
-        primaryMovieHits.length > 0
-          ? [...primaryMovieHits, ...pgFastMovieHits]
-          : pgFastMovieHits;
-      const extraRaw = [
-        ...mapClipboxHits(clipboxRawItems, 'movie'),
-        ...mapProviderHits(providerMovieHits, 'movie'),
-      ];
-      const merged = mergeAndRankCatalogResults(combinedPrimary, extraRaw, debouncedHomeQuery, {
-        limit: 18,
-        prefer4k: movieSort === '4k',
-        minLocalScore: 20,
-        expectedMediaType: 'movie',
-      });
-      if (merged.length > 0 || (markDone && primaryMoviesSettled)) {
-        setHomeMovieResults(merged);
-      }
-      if (merged.length > 0 || (markDone && primaryMoviesSettled)) {
-        setLoadingHomeMovies(false);
-      }
-    };
-
-    const emitSeries = (markDone = false) => {
-      if (!active) return;
-      const combinedPrimary =
-        primarySeriesHits.length > 0
-          ? [...primarySeriesHits, ...pgFastSeriesHits]
-          : pgFastSeriesHits;
-      const extraRaw = [
-        ...mapClipboxHits(clipboxRawItems, 'tv'),
-        ...mapProviderHits(providerSeriesHits, 'tv'),
-      ];
-      const merged = mergeAndRankCatalogResults(combinedPrimary, extraRaw, debouncedHomeQuery, {
-        limit: 18,
-        prefer4k: seriesSort === '4k',
-        minLocalScore: 20,
-        expectedMediaType: 'tv',
-      });
-      if (merged.length > 0 || (markDone && primarySeriesSettled)) {
-        setHomeSeriesResults(merged);
-      }
-      if (merged.length > 0 || (markDone && primarySeriesSettled)) {
-        setLoadingHomeSeries(false);
-      }
-    };
-
-    // Safety ceiling: give cold searches enough room so we never falsely flash "Sin series directas"
-    // before /api/catalog/movies or /api/catalog/series finishes, while still preventing infinite spinners.
-    const hardDeadlineTimer = window.setTimeout(() => {
-      if (!active) return;
-      primaryMoviesSettled = true;
-      primarySeriesSettled = true;
-      setSettledHomeQuery(`${debouncedHomeQuery}#${homeSearchRetryNonce}`);
-      emitMovies(true);
-      emitSeries(true);
-    }, 12_000);
-
-    // Ultra-fast PG + Redis v1 local catalog fast-lane (< 50ms) paints hits immediately while external enrichment completes
-    const pgFastPromise = safeFetchJson<{
-      movies?: Array<{
-        id?: string;
-        tmdbId?: number | null;
-        title?: string;
-        originalTitle?: string | null;
-        posterUrl?: string | null;
-        backdropUrl?: string | null;
-        year?: number | null;
-        rating?: number | null;
-        overview?: string | null;
-        languages?: string[];
       }>;
-      series?: Array<{
-        id?: string;
-        tmdbId?: number | null;
-        title?: string;
-        originalTitle?: string | null;
-        posterUrl?: string | null;
-        backdropUrl?: string | null;
-        year?: number | null;
-        rating?: number | null;
-        overview?: string | null;
-        languages?: string[];
-      }>;
-    }>(`/api/v1/catalog/search?q=${encodeURIComponent(debouncedHomeQuery)}&limit=16`, {
-      signal: controller.signal,
-      retries: 1,
-      timeoutMs: 6500,
-    })
-      .then((r) => {
-        if (!active || !r.data) return;
-        const fastMovies: CatalogMovie[] = (r.data.movies || []).map((m, idx) => ({
-          id: m.id || `pg-movie-${m.tmdbId || idx}`,
-          tmdbId: m.tmdbId ?? undefined,
-          mediaType: 'movie',
-          title: m.title || 'Sin título',
-          originalTitle: m.originalTitle || m.title || '',
-          poster: m.posterUrl || '',
-          backdrop: m.backdropUrl || m.posterUrl || '',
-          year: m.year ? String(m.year) : '',
-          rating: m.rating ? String(m.rating) : '',
-          overview: m.overview || '',
-          languages: Array.isArray(m.languages) && m.languages.length ? m.languages : ['ES'],
-        }));
-        const fastSeries: CatalogMovie[] = (r.data.series || []).map((s, idx) => ({
-          id: s.id || `pg-series-${s.tmdbId || idx}`,
-          tmdbId: s.tmdbId ?? undefined,
-          mediaType: 'tv',
-          title: s.title || 'Sin título',
-          originalTitle: s.originalTitle || s.title || '',
-          poster: s.posterUrl || '',
-          backdrop: s.backdropUrl || s.posterUrl || '',
-          year: s.year ? String(s.year) : 'TV',
-          rating: s.rating ? String(s.rating) : '',
-          overview: s.overview || '',
-          languages: Array.isArray(s.languages) && s.languages.length ? s.languages : ['ES'],
-        }));
-        if (fastMovies.length > 0) {
-          pgFastMovieHits = fastMovies;
-          emitMovies(false);
-        }
-        if (fastSeries.length > 0) {
-          pgFastSeriesHits = fastSeries;
-          emitSeries(false);
-        }
-      })
-      .catch(() => undefined);
-
-    const moviePrimaryPromise = safeFetchJson<{ movies?: CatalogMovie[]; items?: CatalogMovie[] }>(
-      movieEndpoint,
-      { signal: controller.signal, retries: 2, timeoutMs: 11_000 }
-    )
-      .then((r) => {
-        if (!active) return;
-        const mData = r.data;
-        const nextHits = Array.isArray(mData?.movies)
-          ? mData.movies
-          : Array.isArray(mData?.items)
-          ? mData.items
-          : [];
-        primaryMovieHits = nextHits;
-        primaryMoviesSettled = true;
-        emitMovies(true);
-      })
-      .catch(() => {
-        if (active) {
-          primaryMoviesSettled = true;
-          emitMovies(true);
-        }
-      });
-
-    const seriesPrimaryPromise = safeFetchJson<{ series?: CatalogMovie[]; items?: CatalogMovie[] }>(
-      `/api/catalog/series?provider=all&category=trending&sort=${encodeURIComponent(
-        seriesSort
-      )}&page=1&lang=${apiSeriesLang}&query=${encodeURIComponent(debouncedHomeQuery)}`,
-      { signal: controller.signal, retries: 2, timeoutMs: 11_000 }
-    )
-      .then((r) => {
-        if (!active) return;
-        const sData = r.data;
-        const nextHits = Array.isArray(sData?.series)
-          ? sData.series
-          : Array.isArray(sData?.items)
-          ? sData.items
-          : [];
-        primarySeriesHits = nextHits;
-        primarySeriesSettled = true;
-        emitSeries(true);
-      })
-      .catch(() => {
-        if (active) {
-          primarySeriesSettled = true;
-          emitSeries(true);
-        }
-      });
-
-    const sharedProvidersPromise = safeFetchJson<{
-      movies?: typeof providerMovieHits;
-      series?: typeof providerSeriesHits;
-    }>(`/api/providers/search?q=${encodeURIComponent(debouncedHomeQuery)}&limit=14`, {
+    }>(`/api/clipbox/search?q=${encodeURIComponent(debouncedHomeQuery)}`, {
       signal: controller.signal,
       retries: 1,
       timeoutMs: 5000,
     })
       .then((r) => {
         if (!active) return;
-        providerMovieHits = Array.isArray(r.data?.movies) ? r.data.movies : [];
-        providerSeriesHits = Array.isArray(r.data?.series) ? r.data.series : [];
-        if (providerMovieHits.length > 0) emitMovies(false);
-        if (providerSeriesHits.length > 0) emitSeries(false);
+        const raw = Array.isArray(r.data?.items) ? r.data.items : [];
+        const mappedMovies: CatalogMovie[] = [];
+        const mappedSeries: CatalogMovie[] = [];
+        raw.forEach((h, idx) => {
+          const expectedType: 'movie' | 'tv' = h.mediaType === 'tv' ? 'tv' : 'movie';
+          const mapped: CatalogMovie = {
+            id: h.id || `clipbox-${expectedType}-${h.tmdbId || idx}`,
+            tmdbId: h.tmdbId,
+            mediaType: expectedType,
+            title: h.title || 'Sin título',
+            poster: h.poster || '',
+            backdrop: h.backdrop || h.poster || '',
+            year: h.year || 'HD',
+            rating: h.rating || 'ClipBox',
+            overview: h.overview || '',
+            languages: ['ES'],
+            sourceTag: 'ClipBox',
+            availabilityStatus: 'playable',
+            playableSources: ['clipbox'],
+          };
+          if (expectedType === 'tv') mappedSeries.push(mapped);
+          else mappedMovies.push(mapped);
+        });
+        setClipboxMovies(mappedMovies);
+        setClipboxSeries(mappedSeries);
       })
       .catch(() => undefined);
-
-    const sharedClipboxPromise = safeFetchJson<{ items?: typeof clipboxRawItems }>(
-      `/api/clipbox/search?q=${encodeURIComponent(debouncedHomeQuery)}`,
-      { signal: controller.signal, retries: 1, timeoutMs: 5000 }
-    )
-      .then((r) => {
-        if (!active) return;
-        clipboxRawItems = Array.isArray(r.data?.items) ? r.data.items : [];
-        if (clipboxRawItems.length > 0) {
-          emitMovies(false);
-          emitSeries(false);
-        }
-      })
-      .catch(() => undefined);
-
-    Promise.all([pgFastPromise, moviePrimaryPromise, sharedProvidersPromise, sharedClipboxPromise]).finally(() => {
-      if (!active) return;
-      primaryMoviesSettled = true;
-      setSettledHomeQuery(`${debouncedHomeQuery}#${homeSearchRetryNonce}`);
-      emitMovies(true);
-    });
-
-    Promise.all([pgFastPromise, seriesPrimaryPromise, sharedProvidersPromise, sharedClipboxPromise]).finally(() => {
-      if (!active) return;
-      primarySeriesSettled = true;
-      setSettledHomeQuery(`${debouncedHomeQuery}#${homeSearchRetryNonce}`);
-      emitSeries(true);
-    });
 
     return () => {
       active = false;
-      window.clearTimeout(hardDeadlineTimer);
       controller.abort();
     };
+  }, [activeForHomeSearch, debouncedHomeQuery, homeSearchRetryNonce]);
+
+  useEffect(() => {
+    if (!activeForHomeSearch) {
+      setHomeMovieResults((prev) => (prev.length === 0 ? prev : []));
+      setHomeSeriesResults((prev) => (prev.length === 0 ? prev : []));
+      setLoadingHomeMovies((prev) => (prev ? false : prev));
+      setLoadingHomeSeries((prev) => (prev ? false : prev));
+      setSettledHomeQuery((prev) => (prev ? '' : prev));
+      return;
+    }
+
+    const mergedMovies = mergeAndRankCatalogResults(
+      unifiedHomeSearch.movies,
+      clipboxMovies,
+      debouncedHomeQuery,
+      {
+        limit: 20,
+        prefer4k: movieSort === '4k',
+        minLocalScore: 20,
+        expectedMediaType: 'movie',
+      }
+    );
+    const mergedSeries = mergeAndRankCatalogResults(
+      unifiedHomeSearch.series,
+      clipboxSeries,
+      debouncedHomeQuery,
+      {
+        limit: 20,
+        prefer4k: seriesSort === '4k',
+        minLocalScore: 20,
+        expectedMediaType: 'tv',
+      }
+    );
+
+    setHomeMovieResults(mergedMovies);
+    setHomeSeriesResults(mergedSeries);
+
+    const stillLoadingMovies = unifiedHomeSearch.loading && mergedMovies.length === 0;
+    const stillLoadingSeries = unifiedHomeSearch.loading && mergedSeries.length === 0;
+    setLoadingHomeMovies(stillLoadingMovies);
+    setLoadingHomeSeries(stillLoadingSeries);
+
+    if (!unifiedHomeSearch.loading) {
+      setSettledHomeQuery(`${debouncedHomeQuery}#${homeSearchRetryNonce}`);
+    }
   }, [
-    worldMode,
-    activeSection,
+    activeForHomeSearch,
+    unifiedHomeSearch.movies,
+    unifiedHomeSearch.series,
+    unifiedHomeSearch.loading,
+    clipboxMovies,
+    clipboxSeries,
     debouncedHomeQuery,
     homeSearchRetryNonce,
-    effectiveCineCastellano,
-    cineAudioOverride,
-    seriesLangMode,
     movieSort,
     seriesSort,
   ]);

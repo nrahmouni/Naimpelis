@@ -61,11 +61,12 @@ async function check(route,index){
     const t=Date.now();
     const response=await fetch(url,{redirect:'manual',signal:AbortSignal.timeout(12000),headers:{'Accept-Encoding':'identity'}});
     const ct=response.headers.get('content-type')||'';
-    const accelerated=response.headers.get('x-riffan-media-route')==='turbostream';
+    const routeHeader=(response.headers.get('x-riffan-media-route')||'').toLowerCase();
+    const accelerated=routeHeader==='turbostream'||routeHeader==='turbostream-direct';
     const edge=response.headers.get('x-riffan-turbo-edge')==='1';
     const cache=response.headers.get('x-riffan-turbo-cache')||'none';
     const integrity=response.headers.get('x-riffan-turbo-integrity')||'none';
-    const hop={stage,http:response.status,header_ms:Date.now()-t,accelerated,edge,cache,integrity};
+    const hop={stage,http:response.status,header_ms:Date.now()-t,route_mode:routeHeader||'legacy',accelerated,edge,cache,integrity};
     hops.push(hop);
     if(response.status===307){
       await response.body?.cancel();

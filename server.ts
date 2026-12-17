@@ -102,6 +102,7 @@ import { workerBridge } from './server/services/workerBridge.ts';
 import { roomPubSubBridge } from './server/services/roomPubSubBridge.ts';
 import { registerAdminRoutes } from './server/routes/adminRoutes.ts';
 import { registerMasterCatalogPublicRoutes } from './server/routes/masterCatalogPublicRoutes.ts';
+import { registerUniversalSearchRoutes } from './server/routes/universalSearchRoutes.ts';
 import { registerAuthRoutes } from './server/routes/authRoutes.ts';
 import { registerTizenRoutes } from './server/routes/tizenRoutes.ts';
 import { registerWebOsRoutes } from './server/routes/webosRoutes.ts';
@@ -217,7 +218,8 @@ app.use(
         p.startsWith('/api/drive/media/') ||
         p.startsWith('/api/clips/') ||
         p.startsWith('/api/cinestudio/') ||
-        p.startsWith('/api/sports/match-events/stream')
+        p.startsWith('/api/sports/match-events/stream') ||
+        p.startsWith('/api/v1/search/universal/stream')
       ) {
         return false;
       }
@@ -425,6 +427,7 @@ registerAdminRoutes(app, {
   getPublicOrigin,
 });
 registerMasterCatalogPublicRoutes(app);
+registerUniversalSearchRoutes(app);
 
 registerExpandedCatalogRoutes(app);
 registerReleaseAlertsRoutes(app);

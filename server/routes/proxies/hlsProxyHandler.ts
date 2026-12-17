@@ -458,7 +458,12 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       return;
     }
 
-    if (await tryTurboStream(req, res, targetUrl, 'hls', forceAac || Boolean(referer))) return;
+    const requiresLegacy =
+      forceAac ||
+      isDvbHeadendStream(targetUrl) ||
+      shouldBypassNodeFetch(targetUrl) ||
+      Boolean(getSpainProxyUrlForTarget(targetUrl));
+    if (await tryTurboStream(req, res, targetUrl, 'hls', requiresLegacy, { referer })) return;
 
     if (isDvbHeadendStream(targetUrl) && isDvbUpstreamCoolingDown(targetUrl)) {
       const target = sanitizeUrlForDiagnosticLog(targetUrl);

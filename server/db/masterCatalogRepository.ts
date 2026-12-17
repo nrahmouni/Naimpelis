@@ -13,6 +13,7 @@ import {
   MOVISTAR_LALIGA_PRIMARY_TRACK_ID,
   MOVISTAR_LALIGA_PRIMARY_TRACK_URL,
 } from '../data/priorityChannelConstants.ts';
+import { parseUniversalSearchQuery } from '../../src/shared/universalSearch.ts';
 
 export type StreamProtocol = 'hls' | 'dash' | 'mp4' | 'dvb' | 'embed';
 export type StreamEntityType = 'channel' | 'movie' | 'episode';
@@ -1471,15 +1472,45 @@ export async function listMasterMovies(opts?: {
   if (!opts?.includeInactive) {
     conds.push('is_active = TRUE AND merged_into_id IS NULL');
   }
+  let whereParamCount = 0;
   let orderBy = 'ORDER BY popularity DESC, updated_at DESC';
   if (opts?.q && opts.q.trim()) {
-    const norm = normalizeTextForDedupe(opts.q);
-    conds.push(
-      `(normalized_title LIKE $${idx} OR LOWER(title) LIKE $${idx + 1} OR LOWER(COALESCE(original_title, '')) LIKE $${idx + 1})`
-    );
-    params.push(`%${norm}%`, `%${opts.q.trim().toLowerCase()}%`, norm, `${norm}%`);
-    orderBy = `ORDER BY CASE WHEN normalized_title = $${idx + 2} THEN 0 WHEN normalized_title LIKE $${idx + 3} THEN 1 ELSE 2 END, popularity DESC, updated_at DESC`;
-    idx += 4;
+    const parsed = parseUniversalSearchQuery(opts.q);
+    const rawTerm = (parsed.cleanQuery || opts.q.trim()).toLowerCase();
+    const norm = normalizeTextForDedupe(parsed.cleanQuery || opts.q);
+    const orParts: string[] = [
+      `normalized_title LIKE $${idx}`,
+      `LOWER(title) LIKE $${idx + 1}`,
+      `LOWER(COALESCE(original_title, '')) LIKE $${idx + 1}`,
+      `LOWER(COALESCE(metadata->>'altTitle', '')) LIKE $${idx + 1}`,
+    ];
+    params.push(`%${norm}%`, `%${rawTerm}%`);
+    idx += 2;
+    if (parsed.tmdbId) {
+      orParts.push(`tmdb_id = $${idx}`);
+      params.push(parsed.tmdbId);
+      idx += 1;
+    }
+    if (parsed.imdbId) {
+      orParts.push(`LOWER(COALESCE(metadata->>'imdbId', '')) = $${idx}`);
+      params.push(parsed.imdbId);
+      idx += 1;
+    }
+    conds.push(`(${orParts.join(' OR ')})`);
+    whereParamCount = params.length;
+
+    const exactIdx = idx;
+    const prefixIdx = idx + 1;
+    params.push(norm, `${norm}%`);
+    idx += 2;
+    if (parsed.explicitYear) {
+      const yearIdx = idx;
+      params.push(Number(parsed.explicitYear));
+      idx += 1;
+      orderBy = `ORDER BY CASE WHEN normalized_title = $${exactIdx} AND year = $${yearIdx} THEN 0 WHEN normalized_title = $${exactIdx} THEN 1 WHEN normalized_title LIKE $${prefixIdx} THEN 2 ELSE 3 END, popularity DESC, updated_at DESC`;
+    } else {
+      orderBy = `ORDER BY CASE WHEN normalized_title = $${exactIdx} THEN 0 WHEN normalized_title LIKE $${prefixIdx} THEN 1 ELSE 2 END, popularity DESC, updated_at DESC`;
+    }
   }
   const where = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
   const limit = Math.max(1, Math.min(200, opts?.limit ?? 50));
@@ -1488,7 +1519,7 @@ export async function listMasterMovies(opts?: {
   const [countRes, rowsRes] = await Promise.all([
     opts?.skipCount
       ? Promise.resolve(null)
-      : pgQuery<{ total: string }>(`SELECT COUNT(*)::text AS total FROM movies ${where}`, params.slice(0, conds.length > 0 && opts?.q?.trim() ? 2 : 0), 'master_movies_count'),
+      : pgQuery<{ total: string }>(`SELECT COUNT(*)::text AS total FROM movies ${where}`, params.slice(0, whereParamCount), 'master_movies_count'),
     pgQuery<Record<string, unknown>>(
       `SELECT * FROM movies ${where}
        ${orderBy}
@@ -1540,15 +1571,45 @@ export async function listMasterSeries(opts?: {
   if (!opts?.includeInactive) {
     conds.push('is_active = TRUE AND merged_into_id IS NULL');
   }
+  let whereParamCount = 0;
   let orderBy = 'ORDER BY popularity DESC, updated_at DESC';
   if (opts?.q && opts.q.trim()) {
-    const norm = normalizeTextForDedupe(opts.q);
-    conds.push(
-      `(normalized_title LIKE $${idx} OR LOWER(title) LIKE $${idx + 1} OR LOWER(COALESCE(original_title, '')) LIKE $${idx + 1})`
-    );
-    params.push(`%${norm}%`, `%${opts.q.trim().toLowerCase()}%`, norm, `${norm}%`);
-    orderBy = `ORDER BY CASE WHEN normalized_title = $${idx + 2} THEN 0 WHEN normalized_title LIKE $${idx + 3} THEN 1 ELSE 2 END, popularity DESC, updated_at DESC`;
-    idx += 4;
+    const parsed = parseUniversalSearchQuery(opts.q);
+    const rawTerm = (parsed.cleanQuery || opts.q.trim()).toLowerCase();
+    const norm = normalizeTextForDedupe(parsed.cleanQuery || opts.q);
+    const orParts: string[] = [
+      `normalized_title LIKE $${idx}`,
+      `LOWER(title) LIKE $${idx + 1}`,
+      `LOWER(COALESCE(original_title, '')) LIKE $${idx + 1}`,
+      `LOWER(COALESCE(metadata->>'altTitle', '')) LIKE $${idx + 1}`,
+    ];
+    params.push(`%${norm}%`, `%${rawTerm}%`);
+    idx += 2;
+    if (parsed.tmdbId) {
+      orParts.push(`tmdb_id = $${idx}`);
+      params.push(parsed.tmdbId);
+      idx += 1;
+    }
+    if (parsed.imdbId) {
+      orParts.push(`LOWER(COALESCE(metadata->>'imdbId', '')) = $${idx}`);
+      params.push(parsed.imdbId);
+      idx += 1;
+    }
+    conds.push(`(${orParts.join(' OR ')})`);
+    whereParamCount = params.length;
+
+    const exactIdx = idx;
+    const prefixIdx = idx + 1;
+    params.push(norm, `${norm}%`);
+    idx += 2;
+    if (parsed.explicitYear) {
+      const yearIdx = idx;
+      params.push(Number(parsed.explicitYear));
+      idx += 1;
+      orderBy = `ORDER BY CASE WHEN normalized_title = $${exactIdx} AND year = $${yearIdx} THEN 0 WHEN normalized_title = $${exactIdx} THEN 1 WHEN normalized_title LIKE $${prefixIdx} THEN 2 ELSE 3 END, popularity DESC, updated_at DESC`;
+    } else {
+      orderBy = `ORDER BY CASE WHEN normalized_title = $${exactIdx} THEN 0 WHEN normalized_title LIKE $${prefixIdx} THEN 1 ELSE 2 END, popularity DESC, updated_at DESC`;
+    }
   }
   const where = conds.length > 0 ? `WHERE ${conds.join(' AND ')}` : '';
   const limit = Math.max(1, Math.min(200, opts?.limit ?? 50));
@@ -1557,7 +1618,7 @@ export async function listMasterSeries(opts?: {
   const [countRes, rowsRes] = await Promise.all([
     opts?.skipCount
       ? Promise.resolve(null)
-      : pgQuery<{ total: string }>(`SELECT COUNT(*)::text AS total FROM series ${where}`, params.slice(0, conds.length > 0 && opts?.q?.trim() ? 2 : 0), 'master_series_count'),
+      : pgQuery<{ total: string }>(`SELECT COUNT(*)::text AS total FROM series ${where}`, params.slice(0, whereParamCount), 'master_series_count'),
     pgQuery<Record<string, unknown>>(
       `SELECT * FROM series ${where}
        ${orderBy}

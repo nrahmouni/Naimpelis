@@ -21,10 +21,18 @@ export type ClientDeviceClass =
 
 export type DetectedStreamKind = TurboKind | 'vod-fmp4' | 'unknown';
 
-export type TransportTarget = 'turbo-edge' | 'turbo-inline' | 'node-legacy';
+export type TransportTarget =
+  | 'turbo-edge'
+  | 'turbo-inline'
+  | 'turbo-direct-edge'
+  | 'turbo-direct-inline'
+  | 'node-legacy';
 
 export type RoutingReason =
   | 'approved'
+  | 'directPreferred'
+  | 'directAuthorized'
+  | 'featureDisabled'
   | 'disabled'
   | 'excluded'
   | 'requiresLegacy'
@@ -63,6 +71,13 @@ export interface EvaluateTransportInput {
   activeInFlight: number;
   maxInFlight: number;
   sourceUrl: string;
+  tuliproxEnabled?: boolean;
+  directEdgeEnabled?: boolean;
+  vodEnabled?: boolean;
+  preferDirectForRoute?: boolean;
+  directAuthorizedDynamic?: boolean;
+  dynamicRouteId?: string;
+  hasCustomReferer?: boolean;
 }
 
 export function detectClientDeviceClass(userAgent: string): ClientDeviceClass {
@@ -120,6 +135,9 @@ export class IntelligentStreamingRouter {
   };
   private readonly byReason: Record<RoutingReason, number> = {
     approved: 0,
+    directPreferred: 0,
+    directAuthorized: 0,
+    featureDisabled: 0,
     disabled: 0,
     excluded: 0,
     requiresLegacy: 0,
@@ -153,12 +171,6 @@ export class IntelligentStreamingRouter {
     if (input.requiresLegacy) {
       return decide('node-legacy', 'requiresLegacy');
     }
-    if (!input.route) {
-      return decide('node-legacy', 'unapproved');
-    }
-    if (isTurboHls(input.route) !== (input.format === 'hls')) {
-      return decide('node-legacy', 'formatMismatch');
-    }
     if (input.rangeHeader && !parseSingleByteRange(input.rangeHeader).valid) {
       return decide('node-legacy', 'unsupportedRange');
     }
@@ -169,18 +181,70 @@ export class IntelligentStreamingRouter {
       return decide('node-legacy', 'capacityBackpressure');
     }
 
-    const health = this.getFreshHealth(input.route.id, now);
-    if (health) {
-      const total = health.recentSuccesses + health.recentFailures;
-      if (
-        total >= DEGRADED_MIN_SAMPLES &&
-        health.recentFailures / total >= DEGRADED_FAILURE_RATIO
-      ) {
-        return decide('node-legacy', 'degradedRoute');
+    const tuliproxEnabled = input.tuliproxEnabled ?? true;
+    const directEdgeEnabled = input.directEdgeEnabled ?? false;
+    const vodEnabled = input.vodEnabled ?? true;
+
+    if (input.route) {
+      if (isTurboHls(input.route) !== (input.format === 'hls')) {
+        return decide('node-legacy', 'formatMismatch');
       }
+      const isVodRoute = input.route.kind === 'vod-hls' || input.route.kind === 'vod-mp4';
+      if (isVodRoute && !vodEnabled) {
+        return decide('node-legacy', 'featureDisabled');
+      }
+
+      const health = this.getFreshHealth(input.route.id, now);
+      if (health) {
+        const total = health.recentSuccesses + health.recentFailures;
+        if (
+          total >= DEGRADED_MIN_SAMPLES &&
+          health.recentFailures / total >= DEGRADED_FAILURE_RATIO
+        ) {
+          return decide('node-legacy', 'degradedRoute');
+        }
+      }
+
+      const mustUseDirect =
+        Boolean(input.preferDirectForRoute) || Boolean(input.hasCustomReferer) || !tuliproxEnabled;
+      if (mustUseDirect) {
+        if (directEdgeEnabled) {
+          return decide(
+            input.edgeEnabled ? 'turbo-direct-edge' : 'turbo-direct-inline',
+            'directPreferred'
+          );
+        }
+        return decide('node-legacy', input.hasCustomReferer ? 'requiresLegacy' : 'featureDisabled');
+      }
+
+      return decide(input.edgeEnabled ? 'turbo-edge' : 'turbo-inline', 'approved');
     }
 
-    return decide(input.edgeEnabled ? 'turbo-edge' : 'turbo-inline', 'approved');
+    if (directEdgeEnabled && input.directAuthorizedDynamic) {
+      const isVodDetected =
+        detectedKind === 'vod-hls' || detectedKind === 'vod-mp4' || detectedKind === 'vod-fmp4';
+      if (isVodDetected && !vodEnabled) {
+        return decide('node-legacy', 'featureDisabled');
+      }
+      if (input.dynamicRouteId) {
+        const dynHealth = this.getFreshHealth(input.dynamicRouteId, now);
+        if (dynHealth) {
+          const total = dynHealth.recentSuccesses + dynHealth.recentFailures;
+          if (
+            total >= DEGRADED_MIN_SAMPLES &&
+            dynHealth.recentFailures / total >= DEGRADED_FAILURE_RATIO
+          ) {
+            return decide('node-legacy', 'degradedRoute');
+          }
+        }
+      }
+      return decide(
+        input.edgeEnabled ? 'turbo-direct-edge' : 'turbo-direct-inline',
+        'directAuthorized'
+      );
+    }
+
+    return decide('node-legacy', 'unapproved');
   }
 
   recordOutcome(routeId: string, ok: boolean, latencyMs: number, now = Date.now()): void {

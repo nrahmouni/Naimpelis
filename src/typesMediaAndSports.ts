@@ -78,6 +78,8 @@ export type StreamingProviderId =
   | 'jkanime'
   | 'animeflv';
 
+export type CatalogAvailabilityStatus = 'playable' | 'resolvable' | 'catalog_only';
+
 export interface CatalogMovie {
   id: string;
   tmdbId?: number;
@@ -87,6 +89,8 @@ export interface CatalogMovie {
   episodeNumber?: number;
   title: string;
   originalTitle?: string;
+  altTitle?: string;
+  alternativeTitles?: string[];
   year: string;
   releaseDate?: string;
   rating: string;
@@ -108,6 +112,12 @@ export interface CatalogMovie {
   directPlaybackUrl?: string;
   xtreamProviderId?: string;
   xtreamSeriesId?: string;
+  sourceTag?: string;
+  popularity?: number;
+  voteCount?: number;
+  availabilityStatus?: CatalogAvailabilityStatus;
+  playableSources?: string[];
+  catalogSources?: string[];
 }
 
 export interface CastMemberItem {
