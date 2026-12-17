@@ -24,7 +24,8 @@ function App(){
  const [wait,set]=useState(false), [error,setError]=useState(null);
  const [title,rename]=useState('fixture');
  const p={videoRef,hlsRef,lang:'es',userMuted:true,playbackSpeed:1,syncOffsetMs:0,activeSubId:'off',
- videoState:{mode:'hls',url:'/movie.m3u8',title,isLive:location.search.includes('live'),isPlaying:true,
+ videoState:{mode:location.search.includes('direct')?'direct':'hls',
+ url:location.search.includes('direct')?'/api/providers/vod/fixture.mp4':'/movie.m3u8',title,isLive:location.search.includes('live'),isPlaying:true,
  seriesMeta:location.search.includes('episode')?{episode:8,season:1}:undefined,tracks:[],activeTrackIndex:0},
  isExtracting:false,isBuffering:wait,streamError:error,
  streamLoadStartRef:useRef(0),rebufferCountRef:useRef(0),qoeStartupSentForUrlRef:useRef(''),
@@ -52,6 +53,8 @@ async def run(root):
     subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','testsrc2=size=320x180:rate=24',
                     '-t','16','-c:v','libx264','-preset','ultrafast','-g','48','-sc_threshold','0',
                     '-hls_time','2','-hls_list_size','0',str(root/'movie.m3u8')],check=True)
+    subprocess.run(['ffmpeg','-loglevel','error','-i',str(root/'movie.m3u8'),'-c','copy',
+                    '-movflags','+faststart',str(root/'fixture.mp4')],check=True)
     if live_seconds > 7:
         subprocess.run(['ffmpeg','-loglevel','error','-f','lavfi','-i','testsrc2=size=160x90:rate=12',
                         '-t',str(live_seconds + 20),'-c:v','libx264','-preset','ultrafast','-g','24','-sc_threshold','0',
@@ -72,6 +75,12 @@ async def run(root):
                 path=r.request.url.split('?')[0].removeprefix('http://localhost/')
                 if path=='': return await r.fulfill(body='<main></main><script src="/fixture.js"></script>',content_type='text/html')
                 if path=='fixture.js': return await r.fulfill(path=root/path,content_type='text/javascript')
+                if path=='api/providers/vod/fixture.mp4':
+                    requests.append(r.request.url)
+                    content=(root/'fixture.mp4').read_bytes()
+                    offset=int(r.request.headers.get('range','bytes=0-').split('=')[1].split('-')[0])
+                    return await r.fulfill(status=206,body=content[offset:],content_type='video/mp4',
+                        headers={'Accept-Ranges':'bytes','Content-Range':f'bytes {offset}-{len(content)-1}/{len(content)}'})
                 if path=='movie.m3u8':
                     requests.append(path)
                     if kind=='offline': return await r.fulfill(status=404)
@@ -111,6 +120,21 @@ async def run(root):
               const h=engine.current,before=v.currentTime,index=historyLog.length;
               window.rename('score updated');window.signal(true);v.dispatchEvent(new Event('stalled'));
               await delay(600);const after=v.currentTime;window.signal(false);
+              if(kind==='direct'){
+                v.currentTime=8;
+                await delay(700);
+                const at=v.currentTime;
+                v.dispatchEvent(new Event('error'));
+                await delay(700);
+                return {ttff,at,offset:new URL(v.src).searchParams.get('t'),advancing:v.currentTime>0};
+              }
+              if(kind==='live'){
+                const at=v.currentTime;
+                Object.defineProperty(v,'buffered',{configurable:true,value:{length:2,start:i=>i?at+2:0,end:i=>at+(i?4:1)}});
+                h.trigger('hlsError',{type:'mediaError',details:'bufferStalledError',fatal:false,error:new Error('fixture')});
+                delete v.buffered;
+                if(Math.abs(v.currentTime-at)>0.1) throw Error('Skipped playable media');
+              }
               if(kind==='episode'){
                 v.pause();await delay(400);v.currentTime=6.125;await delay(500);await Promise.race([v.play(),delay(2000)]);
               }
@@ -126,6 +150,10 @@ async def run(root):
             }""",[kind,live_seconds])
             print(kind,mobile,result,errors,len(requests),flush=True)
             await pg.close()
+            if kind=='direct':
+                assert not errors and result['ttff'] and result['advancing'] and result['offset']
+                assert abs(float(result['offset'])-result['at']) < 1
+                return
             if kind=='offline':
                 assert not errors and requests==['movie.m3u8'] and any(row[1] for row in result['history'])
                 return
@@ -137,7 +165,7 @@ async def run(root):
             else: assert result['ended'] and requests.count('movie.m3u8')==1
             if kind=='recovery': assert result['resumeError']<2
             if kind=='episode': assert requests.count('movie4.ts')>=2
-        results=await asyncio.gather(*(check(k,m) for k in ['live','movie','episode','recovery','startup','live-startup','offline'] for m in [True,False]),return_exceptions=True)
+        results=await asyncio.gather(*(check(k,m) for k in ['live','movie','episode','recovery','startup','live-startup','offline','direct'] for m in [True,False]),return_exceptions=True)
         await browser.close()
         for result in results:
             if isinstance(result,Exception): raise result

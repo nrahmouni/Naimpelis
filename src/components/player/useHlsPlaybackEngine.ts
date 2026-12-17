@@ -1,6 +1,6 @@
 import { observePlayback } from './observePlayback';
 import { manifestTimeoutMs } from '../../../shared/liveManifestTiming';
-import { singleSourceRetryMs } from './playbackRecoveryPolicy';
+import { findSmallBufferGap, singleSourceRetryMs } from './playbackRecoveryPolicy';
 import { noteLiveResult } from '../../hooks/playback/liveBackup';
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import Hls from 'hls.js';
@@ -21,8 +21,6 @@ import {
   createPlaylistSequenceTracker,
   createPtsDiscontinuityGuard,
   detectHlsPlatformStrategy,
-  extractBufferedRanges,
-  findNextBufferedGapJumpSec,
   isRealAppleEngine,
   normalizeAndValidateVideoSource,
   releaseHtmlVideoElement,
@@ -1716,9 +1714,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           data.details === Hls.ErrorDetails.BUFFER_SEEK_OVER_HOLE ||
           (data.type === Hls.ErrorTypes.MEDIA_ERROR && data.fatal)
         ) {
-          const ranges = extractBufferedRanges(video.buffered);
           const gapJumpSec = videoState.isLive && !video.seeking && !video.paused && video.readyState < 3
-            ? findNextBufferedGapJumpSec(ranges, video.currentTime || 0) : null;
+            ? findSmallBufferGap(video.buffered, video.currentTime, 0.5) : null;
           const hasAltLevels =
             (hls.levels?.length || 0) > 1 &&
             hls.levels.some((_, idx) => !ptsGuard.isLevelBlacklisted(idx) && idx !== errFrag?.level);
@@ -1760,17 +1757,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               data.details === Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT ||
               data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR)
           ) {
-            const ranges = extractBufferedRanges(video.buffered);
-            const holeJump = findNextBufferedGapJumpSec(ranges, video.currentTime || 0);
-            if (holeJump !== null && data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
-              try {
-                video.currentTime = holeJump;
-                void video.play().catch(() => {});
-                return;
-              } catch {
-                // fall through
-              }
-            }
+            // The DOM stall timer owns gap jumps after a confirmed clock
+            // stop. A single HLS event can occur with playable media ahead.
+            if (video.paused || video.seeking || video.ended || video.readyState >= 3) return;
             const isActuallyStarving =
               data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR || video.readyState < 3;
             // Nonfatal errors already have an HLS.js retry in flight. Calling
@@ -2238,7 +2227,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         directStallAnchor = null;
         directClockAdvanced = false;
         directStalledTimer = setTimeout(() => {
-          if (cancelled) return;
+          directStalledTimer = null;
+          if (cancelled || video.seeking || video.ended || pendingSwitch ||
+              (stallReason === 'direct_midstream_stall' && video.paused)) return;
           if (video.dataset.riffanUserPaused !== '1' && latestVideoStateRef.current.isPlaying &&
               (video.readyState < 2 || video.videoWidth === 0 || !directClockAdvanced)) {
             void handleDirectFailure(stallReason);
@@ -2247,8 +2238,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       };
 
       const handleDirectFailure = async (reason: string) => {
-        if (cancelled || directFailInFlight) return;
+        if (cancelled || pendingSwitch || directFailInFlight) return;
         directFailInFlight = true;
+        const atFailure = video.currentTime;
         const mediaErr = video.error;
         let resolvedFailure = classifyHttpOrMediaFailure({
           mediaErrorCode: mediaErr?.code,
@@ -2276,6 +2268,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               headers: { Range: 'bytes=0-1' },
               signal: probeCtrl.signal,
             });
+            // Some origins ignore Range and send the entire film.
+            void probeRes.body?.cancel().catch(() => {});
             const probed = classifyHttpOrMediaFailure({
               httpStatus: probeRes.status,
               acceptRangesHeader: probeRes.headers.get('accept-ranges'),
@@ -2296,7 +2290,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             effectAbortCtrl.signal.removeEventListener('abort', onEffectAbort);
           }
         }
-        if (cancelled) {
+        if (cancelled || pendingSwitch || (!video.error && (video.seeking ||
+            video.dataset.riffanUserPaused === '1' || Math.abs(video.currentTime - atFailure) >= 0.15))) {
           directFailInFlight = false;
           return;
         }
@@ -2308,7 +2303,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         ) {
           remuxRetryAttempted = true;
           const sep = videoState.url.includes('?') ? '&' : '?';
-          const seekParam = targetResumeSec > 3 ? `&t=${targetResumeSec}` : '';
+          const resume = atFailure > 0 ? atFailure : lastKnownVodTimeSec;
+          const seekParam = !videoState.isLive && resume > 0 ? `&t=${Math.floor(resume)}` : '';
           activeDirectSrcUrl = `${videoState.url}${sep}remux=1${seekParam}`;
           setStreamError(null);
           setStreamRefreshPhase('recovering');
@@ -2348,8 +2344,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         // Metadata and canplay are not proof that the media clock advances.
         startPlaybackSafely();
       };
-      const onDirectPlaying = () => {
-        directFailInFlight = false;
+      const onDirectWaiting = () => {
+        if (cancelled || pendingSwitch || directFailInFlight || directStalledTimer ||
+            video.paused || video.seeking || video.ended || !directClockAdvanced) return;
+        armDirectStallTimer(stallMs, 'direct_midstream_stall');
       };
       const onDirectProgress = () => {
         if (video.paused || video.seeking || video.readyState < 2 || video.videoWidth === 0) return;
@@ -2372,14 +2370,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         clearDirectTimer();
         video.removeEventListener('seeking', onDirectSeeking);
         video.removeEventListener('loadedmetadata', onDirectLoaded);
-        video.removeEventListener('playing', onDirectPlaying);
-        video.removeEventListener('canplay', onDirectPlaying);
+        video.removeEventListener('waiting', onDirectWaiting);
+        video.removeEventListener('stalled', onDirectWaiting);
         video.removeEventListener('timeupdate', onDirectProgress);
         video.removeEventListener('error', onDirectError);
       };
       video.addEventListener('loadedmetadata', onDirectLoaded);
-      video.addEventListener('playing', onDirectPlaying);
-      video.addEventListener('canplay', onDirectPlaying);
+      video.addEventListener('waiting', onDirectWaiting);
+      video.addEventListener('stalled', onDirectWaiting);
       video.addEventListener('timeupdate', onDirectProgress);
       video.addEventListener('seeking', onDirectSeeking);
       video.addEventListener('error', onDirectError);

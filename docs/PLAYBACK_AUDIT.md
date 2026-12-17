@@ -126,3 +126,18 @@ definitivo y sin alternativas se hizo una petición y se mostró el error.
 La prueba ampliada de 14 escenarios pasó, junto con 85 pruebas específicas,
 lint y build con 1536 MB. Las cifras de ocho casos anteriores pertenecen al
 ensayo original. La prueba larga iniciada sobre 307dbb3 no valida esta revisión.
+
+## Comprobación de cortes durante reproducción
+
+Sobre 9e951d8, con vídeo HLS en marcha, un bufferStalledError no fatal
+y dos rangos inyectados (1 s disponible y siguiente tramo a 2 s), se observó
+un salto inmediato. Se eliminó la segunda ruta de salto. El temporizador DOM
+mantiene la comprobación del reloj y de la reserva. En el ensayo corregido la
+actualización del marcador y el evento no cambiaron la instancia ni saltaron
+la imagen. La prueba usa un evento de fallo inyectado y no un partido real.
+
+En MP4 local con Range/206 y fallo inyectado a 8,7 s se solicitaba remux sin
+posición. Tras corregirlo, las dos solicitudes llevan t=8, según la precisión
+del servicio. Se comprobó el parámetro solicitado al servidor, no el resultado
+de FFmpeg de un proveedor externo. El motor cancela el cuerpo de la sonda
+y descarta la recuperación si el reloj ha vuelto a avanzar durante la consulta.
