@@ -21,11 +21,8 @@ interface UseLiveSportsMatchDetailsOptions {
 }
 
 function buildMatchDetailsQueryParams(match: ActiveSportsMatchMeta): URLSearchParams {
-  const todayMadrid = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Europe/Madrid',
-  })
-    .format(new Date())
-    .replace(/-/g, '');
+  const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+  const todayMadrid = ['year','month','day'].map(type => parts.find(part => part.type === type)?.value || '').join('');
   const params = new URLSearchParams();
   if (match.eventId) params.set('eventId', match.eventId);
   if (match.fotmobMatchId) {
@@ -38,6 +35,29 @@ function buildMatchDetailsQueryParams(match: ActiveSportsMatchMeta): URLSearchPa
   if (match.awayTeam) params.set('awayTeam', match.awayTeam);
   params.set('date', todayMadrid);
   return params;
+}
+
+export function mergeMatchSnapshot(previous: FootballMatchDetails | null, incoming: FootballMatchDetails): FootballMatchDetails {
+  if (!previous) return incoming;
+  const sameMatch = (Boolean(previous.eventId && incoming.eventId && previous.eventId === incoming.eventId) ||
+    Boolean(previous.fotmobMatchId && incoming.fotmobMatchId && previous.fotmobMatchId === incoming.fotmobMatchId) ||
+    Boolean(previous.homeTeam && previous.awayTeam && previous.homeTeam === incoming.homeTeam && previous.awayTeam === incoming.awayTeam));
+  if (!sameMatch) return incoming;
+  if (previous.updatedAt && incoming.updatedAt && incoming.updatedAt < previous.updatedAt) return previous;
+  return {
+    ...previous, ...incoming,
+    homeLineup: incoming.homeLineup?.starters?.length ? incoming.homeLineup : previous.homeLineup,
+    awayLineup: incoming.awayLineup?.starters?.length ? incoming.awayLineup : previous.awayLineup,
+    lineupsConfirmed: incoming.lineupsConfirmed || previous.lineupsConfirmed,
+    stats: incoming.stats?.length ? incoming.stats : previous.stats,
+    statsByPeriod: incoming.statsByPeriod ? {
+      all: incoming.statsByPeriod.all?.length ? incoming.statsByPeriod.all : previous.statsByPeriod?.all || [],
+      firstHalf: incoming.statsByPeriod.firstHalf?.length ? incoming.statsByPeriod.firstHalf : previous.statsByPeriod?.firstHalf || [],
+      secondHalf: incoming.statsByPeriod.secondHalf?.length ? incoming.statsByPeriod.secondHalf : previous.statsByPeriod?.secondHalf || [],
+    } : previous.statsByPeriod,
+    lastGoalSignal: previous.lastGoalSignal,
+    lastDisallowedSignal: previous.lastDisallowedSignal,
+  };
 }
 
 export function useLiveSportsMatchDetails({
@@ -56,6 +76,12 @@ export function useLiveSportsMatchDetails({
   const [loadingActiveMatchDetails, setLoadingActiveMatchDetails] = useState<boolean>(false);
   const [showLiveMatchDock, setShowLiveMatchDock] = useState<boolean>(true);
   const activeMatchAbortRef = useRef<AbortController | null>(null);
+  const matchQuery = activeSportsMatch ? buildMatchDetailsQueryParams(activeSportsMatch).toString() : '';
+  const matchQueryRef = useRef(matchQuery);
+  matchQueryRef.current = matchQuery;
+  const matchSessionActive = Boolean(matchQuery && (videoMode !== 'idle' || isExtracting));
+  const matchFinishedRef = useRef(false);
+  matchFinishedRef.current = activeMatchDetails?.statusState === 'finished';
 
   // Keep live Football Match Center synced with room state (for host + guests joining mid-match)
   useEffect(() => {
@@ -87,36 +113,35 @@ export function useLiveSportsMatchDetails({
 
   const refreshActiveMatchDetails = useCallback(
     async (showSpinner = false) => {
-      if (!activeSportsMatch) return;
-      activeMatchAbortRef.current?.abort();
+      if (!matchQuery || activeMatchAbortRef.current) return;
       const ctrl = new AbortController();
+      const timeout = setTimeout(() => ctrl.abort(), 20_000);
       activeMatchAbortRef.current = ctrl;
       if (showSpinner) setLoadingActiveMatchDetails(true);
       try {
-        const params = buildMatchDetailsQueryParams(activeSportsMatch);
-        const res = await fetch(`/api/sports/match-details?${params.toString()}`, {
+        const res = await fetch(`/api/sports/match-details?${matchQuery}`, {
           signal: ctrl.signal,
+          cache: 'no-store',
         });
         const data = (await res.json()) as {
           success?: boolean;
           details?: FootballMatchDetails;
         };
-        if (!ctrl.signal.aborted && data?.success && data.details) {
-          setActiveMatchDetails((prev) => ({
-            ...data.details!,
-            lastGoalSignal: prev?.lastGoalSignal,
-            lastDisallowedSignal: prev?.lastDisallowedSignal,
-          }));
+        if (!ctrl.signal.aborted && matchQueryRef.current === matchQuery && res.ok && data?.success && data.details && data.details.source !== 'none') {
+          setActiveMatchDetails(prev => mergeMatchSnapshot(prev, data.details!));
         }
       } catch {
         // ignore transient errors or aborts
       } finally {
-        if (!ctrl.signal.aborted) {
+        clearTimeout(timeout);
+        const ownsRequest = activeMatchAbortRef.current === ctrl;
+        if (ownsRequest) activeMatchAbortRef.current = null;
+        if (ownsRequest && matchQueryRef.current === matchQuery) {
           setLoadingActiveMatchDetails(false);
         }
       }
     },
-    [activeSportsMatch]
+    [matchQuery]
   );
 
   const matchSseEnabled = Boolean(
@@ -128,50 +153,48 @@ export function useLiveSportsMatchDetails({
 
   // Initial fetch + shared multiplexed SSE Push (1 connection per tab) + 20s visibility fallback
   useEffect(() => {
-    if (!activeSportsMatch) {
+    if (!matchQuery) {
       activeMatchAbortRef.current?.abort();
+      activeMatchAbortRef.current = null;
       setActiveMatchDetails(null);
       setLoadingActiveMatchDetails(false);
       return;
     }
 
+    if (!matchSessionActive) return;
     refreshActiveMatchDetails(true);
 
-    if (videoMode === 'idle' && !isExtracting) return;
-    if (activeMatchDetails?.statusState === 'finished') return;
-
-    let sseHealthy = false;
-    const todayMadrid = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Europe/Madrid',
-    })
-      .format(new Date())
-      .replace(/-/g, '');
-
+    let lastSnapshotAt = 0;
+    const queryParams = new URLSearchParams(matchQuery);
     subscribeMatchOnSharedSse({
-      eventId: activeSportsMatch.eventId,
-      fotmobMatchId: activeSportsMatch.fotmobMatchId,
-      leagueSlug: activeSportsMatch.leagueSlug,
-      homeTeam: activeSportsMatch.homeTeam,
-      awayTeam: activeSportsMatch.awayTeam,
-      dateKey: todayMadrid,
+      eventId: queryParams.get('eventId') || undefined,
+      fotmobMatchId: queryParams.get('fotmobMatchId') || undefined,
+      leagueSlug: queryParams.get('leagueSlug') || undefined,
+      homeTeam: queryParams.get('homeTeam') || undefined,
+      awayTeam: queryParams.get('awayTeam') || undefined,
+      dateKey: queryParams.get('date') || undefined,
     });
 
     const onMatchSnapshot = (ev: Event) => {
       const parsed = (ev as CustomEvent<{ details?: FootballMatchDetails }>).detail;
-      if (!parsed?.details) return;
-      sseHealthy = true;
-      setActiveMatchDetails((prev) => ({
-        ...parsed.details!,
-        lastGoalSignal: prev?.lastGoalSignal,
-        lastDisallowedSignal: prev?.lastDisallowedSignal,
-      }));
+      if (!parsed?.details || parsed.details.source === 'none' || matchQueryRef.current !== matchQuery) return;
+      const details = parsed.details;
+      const normalize = (value?: string) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
+      const matchesId = Boolean(queryParams.get('eventId') && queryParams.get('eventId') === details.eventId ||
+        queryParams.get('fotmobMatchId') && queryParams.get('fotmobMatchId') === details.fotmobMatchId);
+      const matchesTeams = Boolean(queryParams.get('homeTeam') && queryParams.get('awayTeam') &&
+        normalize(queryParams.get('homeTeam') || undefined) === normalize(details.homeTeam) &&
+        normalize(queryParams.get('awayTeam') || undefined) === normalize(details.awayTeam));
+      if (!matchesId && !matchesTeams) return;
+      // A score-only push must not permanently suppress richer HTTP data.
+      if (details.stats?.length && details.homeLineup?.starters?.length && details.awayLineup?.starters?.length) lastSnapshotAt = Date.now();
+      setActiveMatchDetails(prev => mergeMatchSnapshot(prev, details));
       setLoadingActiveMatchDetails(false);
     };
 
     const onMatchGoal = (ev: Event) => {
       const goalSignal = (ev as CustomEvent<LiveGoalSseSignal>).detail;
       if (!goalSignal) return;
-      sseHealthy = true;
       setActiveMatchDetails((prev) =>
         prev
           ? {
@@ -187,7 +210,6 @@ export function useLiveSportsMatchDetails({
     const onMatchGoalDisallowed = (ev: Event) => {
       const varSignal = (ev as CustomEvent<LiveDisallowedGoalSseSignal>).detail;
       if (!varSignal) return;
-      sseHealthy = true;
       setActiveMatchDetails((prev) =>
         prev
           ? {
@@ -205,19 +227,21 @@ export function useLiveSportsMatchDetails({
     window.addEventListener('riffan:match-goal-disallowed', onMatchGoalDisallowed);
 
     const fallbackTimer = setInterval(() => {
-      if (!sseHealthy && document.visibilityState === 'visible') {
+      if (!matchFinishedRef.current && Date.now() - lastSnapshotAt >= 25_000 && document.visibilityState === 'visible') {
         refreshActiveMatchDetails(false);
       }
     }, 20_000);
 
     const onVisChange = () => {
-      if (document.visibilityState === 'visible' && !sseHealthy) {
+      if (!matchFinishedRef.current && document.visibilityState === 'visible' && Date.now() - lastSnapshotAt >= 25_000) {
         refreshActiveMatchDetails(false);
       }
     };
     document.addEventListener('visibilitychange', onVisChange);
 
     return () => {
+      activeMatchAbortRef.current?.abort();
+      activeMatchAbortRef.current = null;
       subscribeMatchOnSharedSse(null);
       window.removeEventListener('riffan:match-snapshot', onMatchSnapshot);
       window.removeEventListener('riffan:match-goal', onMatchGoal);
@@ -226,10 +250,8 @@ export function useLiveSportsMatchDetails({
       document.removeEventListener('visibilitychange', onVisChange);
     };
   }, [
-    activeSportsMatch,
-    videoMode,
-    isExtracting,
-    activeMatchDetails?.statusState,
+    matchQuery,
+    matchSessionActive,
     refreshActiveMatchDetails,
   ]);
 

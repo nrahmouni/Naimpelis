@@ -221,7 +221,7 @@ export function createLivePlaybackHealthMonitor() {
       lastStallActionTier = 0;
     },
     check(video: HTMLVideoElement, nowMs = Date.now(), started = true): LiveHealthEvaluation {
-      if (!started || !video || video.paused) {
+      if (!started || !video || video.paused || video.seeking || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) {
         lastObservedTime = -1;
         stalledSinceMs = 0;
         lastStallActionTier = 0;
@@ -260,7 +260,7 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 3_000 && lastStallActionTier < 1) {
+        if (stallDurationMs >= 6_500 && lastStallActionTier < 1) {
           lastStallActionTier = 1;
           return {
             action: 'recover_signal',

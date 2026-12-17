@@ -335,6 +335,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     let nativeRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let cleanupUnmuteListener: (() => void) | null = null;
     let decodedLive = false;
+    let liveWatchdogReloads = 0;
+    let lastHealthyClock = -1;
+    let healthyClockSince = 0;
     const recordPlaying = () => {
       if (cancelled || decodedLive || !videoState.isLive || video.videoWidth === 0 ||
           video.readyState < 2 || latestVideoStateRef.current.url !== videoState.url) return;
@@ -523,7 +526,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         setIsBuffering(true);
         if (hlsRef.current) {
           try {
-            if (networkRetryTimer) clearTimeout(networkRetryTimer);
+            if (networkRetryTimer) { clearTimeout(networkRetryTimer); networkRetryTimer = null; }
             if (liveAutoReconnectTimer) clearTimeout(liveAutoReconnectTimer);
             hlsRef.current.stopLoad();
             hlsRef.current.loadSource(backupUrl);
@@ -1221,11 +1224,17 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           if (frameHealthInterval) clearInterval(frameHealthInterval);
           liveHealthMonitor.reset();
           frameHealthInterval = setInterval(() => {
-            if (cancelled || !video || hlsRef.current !== hls) return;
+            if (cancelled || !video || hlsRef.current !== hls || pendingSwitch || networkRetryTimer || video.seeking || document.visibilityState === 'hidden') return;
             if (video.paused && video.readyState >= 2) return;
             void liveAudioGuardTriggered;
             void manifestHasAudioCodec;
             const nowFrameMs = Date.now();
+            const clock = video.currentTime;
+            if (!video.paused && lastHealthyClock >= 0 && clock > lastHealthyClock + 0.1) {
+              if (!healthyClockSince) healthyClockSince = nowFrameMs;
+              if (nowFrameMs - healthyClockSince >= 15_000) liveWatchdogReloads = 0;
+            } else healthyClockSince = 0;
+            lastHealthyClock = clock;
             const frameStats = readVideoPlaybackStats();
             if (frameStats.decoded !== lastDecodedFramesSample && frameStats.decoded > 0) {
               lastDecodedFramesSample = frameStats.decoded;
@@ -1299,6 +1308,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 // ignore
               }
             } else if (res.action === 'soft_reconnect') {
+              if (liveWatchdogReloads >= 1) {
+                const exhausted = () => { setIsBuffering(false); setStreamRefreshPhase('idle'); setStreamError('La emisión sigue interrumpida. Reintenta o elige otra fuente.'); };
+                if (!triggerBackupSwitch('persistent_live_stall', exhausted)) exhausted();
+                return;
+              }
+              liveWatchdogReloads += 1;
               setStreamRefreshPhase('reconnecting');
               setIsBuffering(true);
               try {
@@ -1313,7 +1328,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               reportQoeLiveFailover(res.reason || 'live_corruption');
               const switched = triggerBackupSwitch(res.reason || 'live_corruption');
               if (!switched) {
-                // Single-track live stream: softly reconnect instead of dying
+                // One in-place reload; do not loop forever on the same stalled source.
+                if (liveWatchdogReloads >= 1) {
+                  setIsBuffering(false);
+                  setStreamRefreshPhase('idle');
+                  setStreamError('La emisión sigue interrumpida. Reintenta o elige otra fuente.');
+                  return;
+                }
+                liveWatchdogReloads += 1;
                 setStreamRefreshPhase('reconnecting');
                 setIsBuffering(true);
                 try {
@@ -1431,7 +1453,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         clearPreManifestTimer();
         networkRecoveries = 0;
         liveNetworkStallBurst = 0;
-        liveExhaustedReconnects = 0;
+        if (!videoState.isLive || (healthyClockSince && Date.now() - healthyClockSince >= 15_000)) liveExhaustedReconnects = 0;
         setStreamError(null);
         if (video.readyState >= 2 && (videoState.isLive || video.videoWidth > 0)) {
           clearStartupBufferingTimer();
@@ -1534,6 +1556,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             setIsBuffering(true);
             if (networkRetryTimer) clearTimeout(networkRetryTimer);
             networkRetryTimer = setTimeout(() => {
+              networkRetryTimer = null;
               if (cancelled || pendingSwitch || manifestParsed || hlsRef.current !== hls) return;
               hls.loadSource(activeSourceUrl);
             }, delay);
@@ -1788,6 +1811,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           setIsBuffering(true);
           if (networkRetryTimer) clearTimeout(networkRetryTimer);
           networkRetryTimer = setTimeout(() => {
+            networkRetryTimer = null;
             if (!cancelled && hlsRef.current === hls) {
               hls.startLoad(-1);
             }

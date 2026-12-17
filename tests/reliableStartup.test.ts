@@ -95,7 +95,8 @@ it('keeps the stall monitor off the first segment and still recovers a later fre
   }
   video.currentTime = 3;
   expect(monitor.check(video,15000,true).action).toBe('healthy');
-  expect(monitor.check(video,18000,true).action).toBe('recover_signal');
+  expect(monitor.check(video,18000,true).action).toBe('healthy');
+  expect(monitor.check(video,22000,true).action).toBe('recover_signal');
 });
 
 it('uses fresh health for automatic TV tuning without reordering the source selector', () => {
@@ -177,4 +178,16 @@ it('uses measured latency only for fresh healthy alternatives', () => {
   expect(preferRecentLive('sport',list,false,10,true)[0]).toBe(list[1]);
   expect(preferRecentLive('sport',list,false,100000,true)[0]).toBe(list[0]);
   expect(preferRecentLive('sport',list,true,10,true)[0]).toBe(list[0]);
+});
+
+it('does not recover a transient six-second stall or user seeking', async () => {
+  const {createLivePlaybackHealthMonitor} = await import('../src/components/player/hlsHealthWatchdog');
+  const monitor = createLivePlaybackHealthMonitor();
+  const video = {paused:false,seeking:false,readyState:2,currentTime:20,videoWidth:1280} as HTMLVideoElement;
+  expect(monitor.check(video,1000,true).action).toBe('healthy');
+  expect(monitor.check(video,7000,true).action).toBe('healthy');
+  video.currentTime = 21;
+  expect(monitor.check(video,8000,true).action).toBe('healthy');
+  Object.defineProperty(video,'seeking',{value:true});
+  expect(monitor.check(video,28000,true).action).toBe('healthy');
 });

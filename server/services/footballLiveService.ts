@@ -40,7 +40,7 @@ export async function fetchRealFootballMatchDetails(params: {
   const requestedFotmobId = String(params.fotmobMatchId || '').replace(/\D/g, '');
   let numericEspnId = /^\d+$/.test(cleanEventId) ? cleanEventId : '';
 
-  const cacheKey = `${requestedFotmobId || numericEspnId || `${params.homeTeam || ''}-${params.awayTeam || ''}`}:${cleanLeagueSlug}`;
+  const cacheKey = `${requestedFotmobId || numericEspnId || `${params.homeTeam || ''}-${params.awayTeam || ''}:${params.dateKey || ''}`}:${cleanLeagueSlug}`;
   const cached = fotmobDetailsCache.get(cacheKey);
   if (cached) {
     const defaultTtl =
@@ -68,7 +68,7 @@ export async function fetchRealFootballMatchDetails(params: {
           competitionContext: cleanLeagueSlug,
         }).catch(() => null)
       : Promise.resolve(null),
-    !numericEspnId && params.homeTeam && params.awayTeam
+    (!numericEspnId || /^(all|live\.|fotmob\.)/.test(cleanLeagueSlug)) && params.homeTeam && params.awayTeam
       ? findMatchingEspnGlobalFixture({
           homeTeam: params.homeTeam,
           awayTeam: params.awayTeam,
@@ -88,7 +88,7 @@ export async function fetchRealFootballMatchDetails(params: {
   if (!fotmobId && matchedFotmob) {
     fotmobId = matchedFotmob.fotmobId;
   }
-  if (!numericEspnId && matchedEspnGlobal?.eventId) {
+  if (matchedEspnGlobal?.eventId && (!numericEspnId || numericEspnId === matchedEspnGlobal.eventId)) {
     numericEspnId = matchedEspnGlobal.eventId;
     if (matchedEspnGlobal.leagueSlug && matchedEspnGlobal.leagueSlug !== 'all') {
       cleanLeagueSlug = matchedEspnGlobal.leagueSlug;

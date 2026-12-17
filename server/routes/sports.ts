@@ -1552,11 +1552,16 @@ export function registerSportsRoutes(app: Express): void {
       const details = await fetchRealFootballMatchDetails({
         eventId, fotmobMatchId, leagueSlug, homeTeam, awayTeam, dateKey: dateKey || undefined,
       });
+      if (details.source === 'none') {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(503).json({success:false,error:'Datos del partido todavía no disponibles.'});
+      }
       applyEdgeCacheHeaders(res, 20, 8, 40);
       res.json({ success: true, details });
     } catch (err) {
       logger.warn({ err, eventId, fotmobMatchId }, 'match_details_fetch_error');
-      res.json({ success: true, details: { eventId: eventId || fotmobMatchId, stats: [], events: [], commentary: [], shotsMap: [] } });
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(503).json({ success: false, error: 'Datos del partido temporalmente no disponibles.' });
     }
   });
 

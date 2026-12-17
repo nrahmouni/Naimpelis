@@ -68,8 +68,9 @@ export function useLivePresentationGate(
       } else if (result.corrupt) {
         good = unreadable = 0;
         bad++;
-        if (bad >= 2) publish('corrupt');
-        if (bad >= 3 && !notified) {
+        const required = state === 'ready' ? 10 : 4;
+        if (bad >= required && !notified) {
+          publish('corrupt');
           notified = true;
           video.dispatchEvent(new Event(CORRUPT_PRESENTATION_EVENT));
         }
