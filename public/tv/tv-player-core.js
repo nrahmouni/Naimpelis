@@ -1278,6 +1278,13 @@ function triggerPlaybackFailover(reasonText) {
   showStandbyError(hudTitle.textContent || 'RIFFAN TV', tvT('noServerAvail'));
 }
 
+// The indicator describes the actual pipeline phase, not a guessed percentage.
+function setTvConnectionPhase(phase) {
+  if (!standbySpinner || !standbyRoomPill) return;
+  standbySpinner.setAttribute('data-phase', phase);
+  standbyRoomPill.textContent = tvT(phase === 'switching' ? 'connectionSwitching' : phase === 'buffering' ? 'connectionBuffering' : 'connectionConnecting');
+}
+
 function showStandbyError(titleStr, msgStr) {
   if (typeof tvLastVodRequest !== 'undefined' && tvLastVodRequest && isLocalPlayback && !activeLiveChannel && videoEl && !currentIsLive) {
     var pos = Number(videoEl.currentTime);
@@ -1497,6 +1504,7 @@ function applyVideoState(vs, forceReload) {
   clearEmbedFrame();
   videoEl.style.display = 'block';
   if (standbySpinner) standbySpinner.style.display = 'block';
+  setTvConnectionPhase('buffering');
   if (btnStandbyRetry) btnStandbyRetry.style.display = 'none';
   standbyOverlay.style.display = 'flex';
   destroyHls();

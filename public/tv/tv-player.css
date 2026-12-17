@@ -1508,3 +1508,20 @@
 .mg-ch-row:focus,.tv-ucl-match-card:focus { outline:3px solid #fff; outline-offset:2px; }
 .mg-filter-btn,.tv-ucl-mini-btn { min-height:44px; }
 .tv-mv-hud { line-height:1.4; }
+
+/* Connection progress — indeterminate, no fabricated network percentage.
+   Keep the existing standby visibility/remote controls and use compositor-friendly motion. */
+#standby-overlay {background:radial-gradient(ellipse at 50% 42%,#181125 0%,#08070c 42%,#000 85%);}
+#standby-overlay .standby-title {font-weight:700;letter-spacing:-.025em;margin:0 0 8px;max-width:90%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#standby-overlay .room-live-pill {background:transparent;border:0;color:#d9cdec;font-size:14px;letter-spacing:.045em;font-weight:600;padding:0;margin:0 0 15px;}
+#standby-overlay .standby-sub {margin:10px 0 14px;max-width:80%;font-size:14px;color:#aca7b6;}
+#standby-overlay .standby-sub:empty {display:none;}
+#standby-overlay .standby-channel-badge {background:transparent;border:0;margin-bottom:12px;}
+.tv-connection-progress {width:380px;max-width:72%;margin:0 0 9px;}
+.tv-connection-track {position:relative;overflow:hidden;height:6px;border-radius:20px;background:#302a3d;}
+.tv-connection-beam {width:42%;height:100%;border-radius:20px;background:linear-gradient(90deg,#7354e8,#c9adff,#faf7ff);-webkit-animation:tv-connection-sweep 1.65s ease-in-out infinite;animation:tv-connection-sweep 1.65s ease-in-out infinite;}
+.tv-connection-progress[data-phase="switching"] .tv-connection-beam {background:linear-gradient(90deg,#a16a38,#ffc88f,#fff3d4);}
+@-webkit-keyframes tv-connection-sweep {0%{-webkit-transform:translateX(-105%);}100%{-webkit-transform:translateX(245%);}}
+@keyframes tv-connection-sweep {0%{transform:translateX(-105%);}100%{transform:translateX(245%);}}
+@media(max-height:460px){#standby-overlay .standby-channel-badge {height:42px;margin-bottom:6px;}#standby-overlay .standby-title {font-size:22px!important;}#standby-overlay .room-live-pill {font-size:12px;margin-bottom:8px;}#standby-overlay .standby-sub {font-size:11px;margin:6px 0;} .tv-connection-progress {max-width:58%;}}
+@media(prefers-reduced-motion:reduce){.tv-connection-beam {-webkit-animation:none;animation:none;width:100%;opacity:.8;}}

@@ -716,7 +716,7 @@ function switchToLocalTrack(trackIdx, resumeSec) {
   }
   standbyOverlay.style.display = 'flex';
   if (standbySpinner) standbySpinner.style.display = 'block';
-  standbyRoomPill.textContent = tvT('tryingAltServer');
+  setTvConnectionPhase('switching');
   abortTrackedXhr(activeTuneXhr);
   activeTuneXhr = null;
   var q =
@@ -777,7 +777,7 @@ function playLocalStream(itemTitle, itemSub, extractQueryUrl, historyItem, resum
   if (standbySpinner) standbySpinner.style.display = 'block';
   if (btnStandbyRetry) btnStandbyRetry.style.display = 'none';
   standbyOverlay.style.display = 'flex';
-  standbyRoomPill.textContent = tvT('loadingHdTv');
+  setTvConnectionPhase('connecting');
   standbyTitleText.textContent = itemTitle;
   standbySubText.textContent = itemSub || tvT('connectingEngine');
   syncPlayerDockMode(false);
@@ -923,7 +923,7 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
   if (standbySpinner) standbySpinner.style.display = 'block';
   if (btnStandbyRetry) btnStandbyRetry.style.display = 'none';
   standbyOverlay.style.display = 'flex';
-  standbyRoomPill.textContent = tvT('tuningLive');
+  setTvConnectionPhase('connecting');
   standbyTitleText.textContent = ch.name;
   standbySubText.textContent = epgLabel;
   syncPlayerDockMode(true);

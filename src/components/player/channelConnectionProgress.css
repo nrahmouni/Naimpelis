@@ -1,0 +1,21 @@
+.rtv-connection-progress {
+  width: min(100%, 340px);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+  padding: 2px 6px;
+  text-align: center;
+}
+.rtv-connection-title {font-size:clamp(17px,3vw,27px);font-weight:700;line-height:1.15;letter-spacing:-.035em;color:#f9f7ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.rtv-connection-label {font-size:12px;color:#d0c4e9;font-weight:600;letter-spacing:.035em;}
+.rtv-connection-track {height:5px;border-radius:20px;overflow:hidden;background:rgba(195,167,255,.2);}
+.rtv-connection-beam {height:100%;width:42%;border-radius:20px;background:linear-gradient(90deg,#7954e8,#c9adff,#fff);animation:rtv-connection-sweep 1.65s ease-in-out infinite;will-change:transform;}
+.rtv-connection-progress[data-phase="switching"] .rtv-connection-beam,
+.rtv-connection-progress[data-phase="recovering"] .rtv-connection-beam,
+.rtv-connection-progress[data-phase="reconnecting"] .rtv-connection-beam {background:linear-gradient(90deg,#b4773d,#ffcc95,#fff2d6);}
+.rtv-connection-progress.is-inline {width:min(190px,42vw);gap:5px;padding:1px 3px;}
+.rtv-connection-progress.is-inline .rtv-connection-label {font-size:10px;}
+.rtv-connection-progress.is-compact {width:64px;gap:0;padding:0;}
+@keyframes rtv-connection-sweep {from{transform:translateX(-105%);}to{transform:translateX(245%);}}
+@media(prefers-reduced-motion:reduce){.rtv-connection-beam {animation:none;width:100%;opacity:.8;}}

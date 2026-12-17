@@ -1,4 +1,5 @@
 import React from 'react';
+import { ChannelConnectionProgress } from './ChannelConnectionProgress';
 import { MotionPlayIcon } from '../../design-system/primitives/MotionPlayIcon';
 import { Check, RotateCcw, RotateCw, SkipForward, Tv, Unlock } from 'lucide-react';
 import {
@@ -463,6 +464,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         !hudMenuOpen &&
         (videoState.mode === 'hls' || videoState.mode === 'direct') &&
         !isExtracting &&
+        !(videoState.isLive && isBuffering) &&
         !streamError && (
           <div
             aria-hidden={!showControls}
@@ -532,9 +534,11 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-25 scale-105 blur-md"
             />
           )}
-          <div className="rtv-tuning-copy relative z-10 flex flex-col items-center">
-            <RiffanLoaderR size={isMinimized ? 36 : 54} className="mb-2.5" />
-            {!isMinimized && (
+          <div className="rtv-tuning-copy relative z-10 flex flex-col items-center w-full">
+            {videoState.isLive ? (
+              <ChannelConnectionProgress lang={lang} title={videoState.title} compact={isMinimized} phase={streamRefreshPhase === 'idle' ? 'connecting' : streamRefreshPhase} />
+            ) : <RiffanLoaderR size={isMinimized ? 36 : 54} className="mb-2.5" />}
+            {!videoState.isLive && !isMinimized && (
               <>
                 <p className="font-display font-bold text-sm sm:text-base text-white max-w-md tracking-tight">
                   {extractionLabel || extractingTitleCopy}
@@ -598,8 +602,10 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                 : 'bottom-4 left-1/2 -translate-x-1/2 px-3.5 py-2 rounded-xl max-w-[calc(100%-24px)]'
             }`}
           >
-            <RiffanLoaderR size={isMinimized ? 18 : 22} className="shrink-0" />
-            {!isMinimized && (
+            {videoState.isLive ? (
+              <ChannelConnectionProgress lang={lang} compact={isMinimized} inline phase={streamRefreshPhase === 'idle' ? 'buffering' : streamRefreshPhase} />
+            ) : <RiffanLoaderR size={isMinimized ? 18 : 22} className="shrink-0" />}
+            {!videoState.isLive && !isMinimized && (
               <span className="font-display text-xs font-semibold text-white truncate">
                 {streamRefreshPhase === 'switching'
                   ? pickLang(lang, {
