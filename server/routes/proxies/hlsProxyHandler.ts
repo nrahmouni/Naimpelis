@@ -28,7 +28,6 @@ import {
   ensureLiveDvbCleanHlsSession,
   isDvbUpstreamCoolingDown,
   readLiveDvbPlaylistForIptv,
-  remuxDvbTsToAac,
   type RollingDvbSeg,
 } from './dvbTranscoder.ts';
 import { vodHlsManifestCache } from './vodManifestManager.ts';
@@ -39,13 +38,10 @@ import { recordServerProxySpan } from '../../services/playbackDiagnosticLog.ts';
 import { observability } from '../../services/observabilityService.ts';
 import { evaluateDirectPlayEligibility } from '../../services/mediaPlaneRouter.ts';
 import {
-  VOD_WARM_SEGMENT_CACHE_TTL_MS,
   consumeWarmRawManifest,
-  prefetchSegmentToWarmCache,
 } from './liveManifestWarmCache.ts';
 import {
   getStreamStabilitySnapshot,
-  markStreamHealthy,
   quarantinePromoTrapStream,
   reportStreamInterruption,
 } from '../../services/streamStabilityTracker.ts';
@@ -723,7 +719,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       // HLS playlist. Do not rewrite or cache malformed upstream responses.
       const structure = inspectHlsPlaylistStructure(manifestText);
       if (!structure.valid) {
-        logger.warn({ reqId, host: sanitizeUrlForDiagnosticLog(targetUrl).host, reason: structure.reason }, 'hls_playlist_invalid');
+        logger.warn({ reqId, stage: 'original', bytes: Buffer.byteLength(manifestText), reason: structure.reason }, 'hls_playlist_invalid');
         applyProxyCorsHeaders(res, reqId);
         res.setHeader('Cache-Control', 'no-store');
         res.setHeader('X-Riffan-Failure-Reason', 'invalid_hls_playlist');
@@ -804,17 +800,15 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
 
       let finalManifest = rewritten.join('\n');
       if (forceAac && discoveredTsUrls.length > 0 && req.method !== 'HEAD') {
-        for (const segUrl of discoveredTsUrls.slice(-2)) {
-          remuxDvbTsToAac(segUrl, effectiveReferer, false).catch(() => {});
-        }
-
-        if (isDvbHeadendStream(targetUrl) && !manifestText.includes('#EXT-X-STREAM-INF')) {
+        // A rolling TS window cannot reconstruct encryption, initialization,
+        // byte ranges, discontinuities or delta updates. Preserve these as-is.
+        if (isDvbHeadendStream(targetUrl) && !/^#EXT-X-(?:STREAM-INF|MAP|KEY|BYTERANGE|DISCONTINUITY|PART|SKIP|GAP|ENDLIST|PLAYLIST-TYPE)/m.test(manifestText)) {
           const seqMatch = manifestText.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/i);
           if (seqMatch) {
             const baseSeq = parseInt(seqMatch[1], 10);
             const nowMs = Date.now();
             const currentSegs: RollingDvbSeg[] = [];
-            let pendingExtinf = '#EXTINF:2.500000,';
+            let pendingExtinf = '';
             let segOffset = 0;
             for (const rawLine of lines) {
               const t = rawLine.trim();
@@ -862,7 +856,8 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
 
               if (contiguous.length > currentSegs.length) {
                 const targetDurMatch = manifestText.match(/#EXT-X-TARGETDURATION:(\d+)/i);
-                const targetDur = targetDurMatch ? targetDurMatch[1] : '4';
+                const targetDur = targetDurMatch?.[1];
+                if (!targetDur) throw new Error('invalid_target_duration');
                 const headerLines = [
                   '#EXTM3U',
                   '#EXT-X-VERSION:3',
@@ -889,44 +884,22 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         finalManifest = injectAdaptiveLiveHlsStart(finalManifest, 120);
       }
 
+      const output = inspectHlsPlaylistStructure(finalManifest);
+      if (!output.valid) {
+        logger.warn({ reqId, stage: 'rewritten', reason: output.reason, bytes: Buffer.byteLength(finalManifest) }, 'hls_playlist_invalid');
+        applyProxyCorsHeaders(res, reqId);
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Riffan-Failure-Reason', 'invalid_hls_playlist');
+        res.status(424).send('Invalid rewritten HLS playlist');
+        return;
+      }
+
+      // Only the player knows which rendition and segments are in demand.
+      // A playlist response is neither sustained playback nor a reason to
+      // launch speculative remux/downloads on every refresh.
       const cacheTtl = !forceAac ? manifestCacheTtlMs(targetUrl, baseUrl, manifestText) : 0;
-      if (!forceAac && isStaticVodManifest) {
-        if(cacheTtl && Buffer.byteLength(finalManifest)<=128*1024) vodHlsManifestCache.set(vodCacheKey, finalManifest, cacheTtl);
-        if (req.method !== 'HEAD' && !requestAbortCtrl.signal.aborted && discoveredTsUrls.length > 0) {
-          for (const firstSeg of discoveredTsUrls.slice(0, 2)) {
-            if (!firstSeg) continue;
-            void prefetchSegmentToWarmCache(firstSeg, effectiveReferer, {
-              ttlMs: VOD_WARM_SEGMENT_CACHE_TTL_MS,
-              timeoutMs: 6_000,
-            }).catch(() => {});
-          }
-        }
-      } else if (!forceAac && manifestText.includes('#EXT-X-STREAM-INF') && req.method !== 'HEAD') {
-        if(cacheTtl && Buffer.byteLength(finalManifest)<=128*1024) vodHlsManifestCache.set(vodCacheKey, finalManifest, cacheTtl);
-        // A master alone does not establish VOD or the viewer's selected quality.
-        // Leave variant selection to the player; explicit VOD resolver warmup
-        // is separate, avoiding a speculative extra request on live masters.
-      } else if (!isStaticVodManifest && req.method !== 'HEAD') {
-        markStreamHealthy(`hls:${targetUrl}`, {
-          component: 'hls-proxy',
-          url: targetUrl,
-          bytes: Buffer.byteLength(finalManifest),
-        });
-        if (!forceAac && discoveredTsUrls.length > 0 && !requestAbortCtrl.signal.aborted) {
-          // Prefetch the 2 live-edge segments (matching liveSyncDurationCount=1..2) into RAM so HLS.js hits cache in <15ms
-          const edgeSegments = discoveredTsUrls.slice(-2);
-          for (const prefetchSeg of edgeSegments) {
-            if (!prefetchSeg) continue;
-            const prefetchAc = new AbortController();
-            const prefetchTimer = setTimeout(() => prefetchAc.abort(), 2_800);
-            prefetchTimer.unref?.();
-            prefetchSegmentToWarmCache(prefetchSeg, effectiveReferer, {
-              signal: prefetchAc.signal,
-            })
-              .catch(() => {})
-              .finally(() => clearTimeout(prefetchTimer));
-          }
-        }
+      if (cacheTtl && Buffer.byteLength(finalManifest) <= 128 * 1024) {
+        vodHlsManifestCache.set(vodCacheKey, finalManifest, cacheTtl);
       }
 
       applyProxyCorsHeaders(res, reqId);

@@ -699,7 +699,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
             // Never pause a live HLS session while its recovery is in flight.
             if (videoState.isLive && !isExtracting) return;
             if (isExtracting) onCancelExtraction?.();
-            else { try { videoRef.current?.pause(); } catch { /* ignore */ } }
+            else if (videoRef.current && (videoRef.current.seeking || videoRef.current.readyState >= 2)) return;
             setIsBuffering(false);
             setStreamRefreshPhase('idle');
             setStreamError(videoState.isLive ? 'No se ha podido establecer una emisión estable. Reintenta.' : 'No se ha podido iniciar la reproducción. Reintenta o elige otro servidor.');

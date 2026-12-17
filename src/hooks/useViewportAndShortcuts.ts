@@ -128,7 +128,7 @@ export function useViewportAndShortcuts({
         onApkUpdate: (apkUpdate) => onApkUpdate(apkUpdate),
         shouldDeferReload: () => {
           const vs = videoStateRef.current;
-          return (vs.mode !== 'idle' && vs.isPlaying) || isCinemaModeRef.current;
+          return (vs.mode !== 'idle') || isCinemaModeRef.current;
         },
         onDeferredUpdate: (remoteVer) => setDeferredAppUpdateVersion(remoteVer),
       }).then(result => {
@@ -155,14 +155,14 @@ export function useViewportAndShortcuts({
     if (!deferredAppUpdateVersion) return;
     const flushTimer = window.setInterval(() => {
       const vs = videoStateRef.current;
-      const busy = (vs.mode !== 'idle' && vs.isPlaying) || isCinemaModeRef.current;
+      const busy = (vs.mode !== 'idle') || isCinemaModeRef.current;
       if (busy || versionCheckInFlight.current) return;
       versionCheckInFlight.current = true;
       void checkRemoteAppVersion({
         onApkUpdate: (apkUpdate) => onApkUpdate(apkUpdate),
         shouldDeferReload: () => {
           const nextVs = videoStateRef.current;
-          return (nextVs.mode !== 'idle' && nextVs.isPlaying) || isCinemaModeRef.current;
+          return (nextVs.mode !== 'idle') || isCinemaModeRef.current;
         },
         onDeferredUpdate: (remoteVer) => setDeferredAppUpdateVersion(remoteVer),
       }).then(result => {

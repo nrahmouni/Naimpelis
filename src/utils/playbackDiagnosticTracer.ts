@@ -248,7 +248,8 @@ function appendEvent(
   phase: string,
   detail?: Record<string, string | number | boolean | null>
 ): void {
-  if (trace.events.length >= MAX_EVENTS_PER_TRACE) return;
+  // Preserve startup and a rolling tail, including cuts late in a match.
+  if (trace.events.length >= MAX_EVENTS_PER_TRACE) trace.events.splice(20, 1);
   const now = nowPerf();
   const tMs = Math.max(0, Math.round(now - trace.clickPerfMs));
   const deltaMs = Math.max(0, Math.round(now - trace.lastEventPerfMs));

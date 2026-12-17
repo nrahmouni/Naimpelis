@@ -71,7 +71,10 @@ export function useLivePresentationGate(
       } else if (result.corrupt) {
         good = unreadable = 0;
         bad++;
-        if (bad >= 10 && !notified) {
+        // Uniform pixels with an advancing clock are not a decoder failure.
+        if (bad >= 10 && !video.error) {
+          publish('uninspectable');
+        } else if (bad >= 10 && !notified) {
           publish('corrupt');
           notified = true;
           video.dispatchEvent(new Event(CORRUPT_PRESENTATION_EVENT));

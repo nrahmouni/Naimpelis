@@ -207,23 +207,27 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
   const isNativePlayable = p.videoState.mode === 'hls' || p.videoState.mode === 'direct';
   const checkLivePicture = Boolean(isNativePlayable && !p.isCastingToTv &&
     !(p.batterySaverTvMode && p.hasConnectedSmartTv));
-  const livePicture = useLivePresentationGate(p.videoRef, p.videoState.url, checkLivePicture, p.isExtracting, Boolean(p.streamError), Boolean(p.videoState.isLive));
-  // A transient wait is not a new tune. Keep the video and controls visible
-  // once this live URL has presented a frame, even after an MSE recovery.
-  const presentedLiveRef = useRef({ url: p.videoState.url, presented: false });
-  if (presentedLiveRef.current.url !== p.videoState.url || !p.videoState.isLive) {
-    presentedLiveRef.current = { url: p.videoState.url, presented: false };
-  }
-  if (p.videoState.isLive && (livePicture === 'ready' || livePicture === 'uninspectable')) {
-    presentedLiveRef.current.presented = true;
-  }
-  const recoveringPresentedLive = Boolean(p.videoState.isLive && presentedLiveRef.current.presented && !p.isExtracting);
+  const episode = p.videoState.seriesMeta;
+  const presentationKey = p.videoState.url && JSON.stringify([
+    p.videoState.mode, p.videoState.isLive, episode?.tmdbId, episode?.season, episode?.episode, p.videoState.url,
+  ]);
+  const livePicture = useLivePresentationGate(p.videoRef, presentationKey, checkLivePicture, p.isExtracting, Boolean(p.streamError), Boolean(p.videoState.isLive));
+  // An MSE reset can make the picture pending again without a new tune.
+  const [presentedKey, setPresentedKey] = useState('');
+  const ready = livePicture === 'ready' || livePicture === 'uninspectable';
+  useEffect(() => {
+    if (ready) setPresentedKey(presentationKey);
+    else setPresentedKey(previous => previous === presentationKey ? previous : '');
+  }, [ready, presentationKey]);
+  const presented = checkLivePicture && Boolean(presentationKey) && (ready || presentedKey === presentationKey);
+  const recoveringPresentedLive = presented && p.videoState.isLive;
+  const recoveringPresentedVod = presented && !p.videoState.isLive;
   // Keep the recovery note tied to a confirmed stationary media clock, not
   // a stale HLS loading flag. Never suppress the terminal error UI.
   const [confirmedLiveStall, setConfirmedLiveStall] = useState(false);
   useEffect(() => {
     setConfirmedLiveStall(false);
-    if (!recoveringPresentedLive || !p.isBuffering || p.streamError) return;
+    if (!presented || !p.isBuffering || p.streamError) return;
     let lastTime = p.videoRef.current?.currentTime ?? NaN;
     let lastProgressAt = performance.now();
     const timer = window.setInterval(() => {
@@ -244,8 +248,8 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
       }
     }, 250);
     return () => window.clearInterval(timer);
-  }, [recoveringPresentedLive, p.isBuffering, p.streamError, p.videoState.url, p.videoRef]);
-  const liveConnecting = !p.streamError && (p.isExtracting || (checkLivePicture && !recoveringPresentedLive &&
+  }, [presented, p.isBuffering, p.streamError, p.videoState.url, p.videoRef]);
+  const liveConnecting = !p.streamError && !recoveringPresentedLive && !recoveringPresentedVod && (p.isExtracting || (checkLivePicture &&
     (p.isBuffering || (p.videoState.isPlaying && livePicture !== 'ready' && livePicture !== 'uninspectable'))));
   const liveTitle = p.isExtracting ? (p.extractionLabel || '').split(' · ')[0] || p.videoState.title : p.videoState.title;
   const connectionTitleRef = useRef(liveTitle);
@@ -689,8 +693,8 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         isCompressed={p.isCompressed}
         isTvMode={p.isTvMode}
         isStageFullscreen={p.isStageFullscreen}
-        isExtracting={p.isExtracting}
-        isBuffering={p.isBuffering && (!recoveringPresentedLive || confirmedLiveStall)}
+        isExtracting={p.isExtracting && !presented}
+        isBuffering={p.isBuffering && (!presented || confirmedLiveStall)}
         liveConnecting={liveConnecting}
         liveConnectionTitle={connectionTitleRef.current || liveTitle}
         livePictureReady={!p.isExtracting && !p.extractionError && (livePicture === 'ready' || livePicture === 'uninspectable')}

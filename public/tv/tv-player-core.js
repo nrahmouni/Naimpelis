@@ -1757,7 +1757,7 @@ function applyVideoState(vs, forceReload) {
       var count = details.fragments ? details.fragments.length : 0;
       if (td > 0 && isFinite(td) && count >= 3) {
         // Prefer a larger live reserve where the source has enough history; keep Samsung memory bounded.
-        var syncCount = Math.max(1, Math.min(Math.floor((samsungTv ? 60 : 120) / td), count - 2));
+        var syncCount = Math.max(1, Math.min(Math.floor(Math.min(Number(details.totalduration) || count * td, samsungTv ? 60 : 90) / td), count - 2));
         hls.config.liveMaxLatencyDurationCount = Math.max(samsungTv ? 15 : 12, syncCount + 3);
         hls.config.liveSyncDurationCount = syncCount;
       }
@@ -1839,6 +1839,7 @@ function applyVideoState(vs, forceReload) {
         return;
       }
       if (!data.fatal) {
+        if (videoEl.seeking || videoEl.paused || videoEl.readyState >= 3) return;
         if ((googleTv || samsungTv) && isLive && shouldPlay && !videoEl.paused && !videoEl.seeking && data.details === window.Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
           var gap = tvNextBufferedGap(videoEl.buffered, Number(videoEl.currentTime));
           if (gap !== null) { try { videoEl.currentTime = gap; } catch (eGap) {} }
@@ -1883,15 +1884,16 @@ function applyVideoState(vs, forceReload) {
       }
       if (isLive) tvHealthyStreakSince = 0;
       if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
+        if (tvHlsRetryTimer) return;
         netErrorCount++;
-        if (!directCorsRetried && nextUrl.indexOf('http') === 0 && nextUrl.indexOf('/api/') === -1) {
+        if (!directCorsRetried && !videoEl.currentTime && !videoEl.videoWidth && nextUrl.indexOf('http') === 0 && nextUrl.indexOf('/api/') === -1) {
           directCorsRetried = true;
           var proxied = '/api/hls-proxy/stream.m3u8?abs=1&url=' + encodeURIComponent(nextUrl);
           currentUrl = proxied;
           hls.loadSource(proxied);
           return;
         }
-        if (!directCorsRetried && currentUrl.indexOf('/api/hls-proxy') !== -1 && currentUrl.indexOf('abs=1') === -1) {
+        if (!directCorsRetried && !videoEl.currentTime && !videoEl.videoWidth && currentUrl.indexOf('/api/hls-proxy') !== -1 && currentUrl.indexOf('abs=1') === -1) {
           directCorsRetried = true;
           var absProxied = currentUrl + (currentUrl.indexOf('?') === -1 ? '?' : '&') + 'abs=1';
           currentUrl = absProxied;
@@ -1927,7 +1929,7 @@ function applyVideoState(vs, forceReload) {
           clearTvHlsRetryTimer();
           tvHlsRetryTimer = setTimeout(function () {
             tvHlsRetryTimer = null;
-            if (hlsInstance === hls) hls.startLoad();
+            if (hlsInstance === hls) hls.startLoad(videoEl.currentTime || targetSec || 0);
           }, 350);
         } else {
           triggerPlaybackFailover('Señal de red interrumpida');

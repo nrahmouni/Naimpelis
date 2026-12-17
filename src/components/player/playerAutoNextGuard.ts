@@ -49,7 +49,8 @@ export function evaluateSeriesAutoNext(input: AutoNextEvaluationInput): AutoNext
   }
 
   const remaining = input.domDuration - input.domCurrentTime;
-  if (remaining <= 0.4 || input.domEnded) {
+  if (remaining < -0.4 || (input.domEnded && remaining > 0.4)) return { action: 'none' };
+  if (remaining <= 0.4 && (input.domEnded || input.domReadyState >= 3)) {
     return { action: 'trigger_next' };
   }
   if (remaining <= 10) {
@@ -95,7 +96,7 @@ export function shouldAdvanceEpisodeOnEnded(opts: {
     return false;
   }
 
-  return opts.domCurrentTime >= opts.domDuration - 8;
+  return Math.abs(opts.domDuration - opts.domCurrentTime) <= 3;
 }
 
 export function sanitizeSavedResumeSec(

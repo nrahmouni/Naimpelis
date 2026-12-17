@@ -13,6 +13,14 @@ import {
   markPlaybackTraceRebuffer,
 } from '../../utils/playbackDiagnosticTracer';
 
+function hasReserve(video: HTMLVideoElement, seconds: number) {
+  const ranges = video.buffered;
+  for (let i = 0; i < ranges.length; i++) {
+    if (ranges.start(i) <= video.currentTime && ranges.end(i) >= video.currentTime + seconds) return true;
+  }
+  return false;
+}
+
 interface UsePlayerVideoCallbacksParams {
   videoState: VideoState;
   isTvMode: boolean;
@@ -52,13 +60,14 @@ interface UsePlayerVideoCallbacksParams {
 
 export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   const prefetchedNextEpForUrlRef = React.useRef<string>('');
+  const speculative = React.useRef<AbortController | null>(null);
   const activeUrlRef = React.useRef(p.videoState.url);
   activeUrlRef.current = p.videoState.url;
   const latestParams = React.useRef(p);
   latestParams.current = p;
   React.useEffect(() => {
     const timer = p.bufferingDelayTimerRef;
-    return () => { if (timer.current) clearTimeout(timer.current); timer.current = null; };
+    return () => { speculative.current?.abort(); if (timer.current) clearTimeout(timer.current); timer.current = null; };
   }, [p.videoState.url, p.bufferingDelayTimerRef]);
 
   const onLoadedMetadata = (e: React.SyntheticEvent<HTMLVideoElement>) => {
@@ -74,6 +83,7 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
 
   const onEnded = (e: React.SyntheticEvent<HTMLVideoElement>) => {
     const vid = e.currentTarget || p.videoRef.current;
+    if (!vid?.ended || vid.error || vid.seeking || vid !== p.videoRef.current) return;
     const domCurrentTime = vid && Number.isFinite(vid.currentTime) ? vid.currentTime : 0;
     const domDuration = vid && Number.isFinite(vid.duration) ? vid.duration : 0;
     if (p.videoState.url && domDuration >= 10 && domCurrentTime >= domDuration - 10) {
@@ -121,7 +131,10 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
       p.videoState.seriesMeta &&
       p.videoState.url &&
       dur > 60 &&
-      ct / dur >= 0.8 &&
+      ct / dur >= 0.8 && dur - ct > 2 &&
+      !e.currentTarget.paused && !e.currentTarget.seeking && !p.isTvMode &&
+      e.currentTarget.readyState >= 4 &&
+      hasReserve(e.currentTarget, Math.min(12, dur - ct - 0.5)) &&
       prefetchedNextEpForUrlRef.current !== p.videoState.url
     ) {
       prefetchedNextEpForUrlRef.current = p.videoState.url;
@@ -150,7 +163,9 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
           title: meta.seriesTitle || '',
           prefetch: '1',
         });
-        fetch(`/api/extract/stream?${q.toString()}`, { priority: 'low' as RequestInit['priority'] }).catch(
+        speculative.current?.abort();
+        speculative.current = new AbortController();
+        fetch(`/api/extract/stream?${q.toString()}`, { signal: speculative.current.signal, priority: 'low' as RequestInit['priority'] }).catch(
           () => {}
         );
       }
@@ -166,7 +181,7 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
     }
   };
 
-  const handleStallSignal = (immediate: boolean) => {
+  const handleStallSignal = (kind: 'waiting' | 'stalled') => {
     const originalVideo = p.videoRef.current;
     if (!originalVideo || originalVideo.paused || originalVideo.seeking || originalVideo.ended) return;
     // Repeated waiting/stalled events must not postpone recovery indefinitely.
@@ -174,7 +189,7 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
     const url = p.videoState.url;
     const waitAtTime = originalVideo.currentTime;
     const waitStartedAt = Date.now();
-    const delayMs = p.videoState.isLive ? 2200 : (immediate ? 1500 : 1500);
+    const delayMs = p.videoState.isLive ? 2200 : 1500;
     p.bufferingDelayTimerRef.current = setTimeout(() => {
       p.bufferingDelayTimerRef.current = null;
       const latest = latestParams.current;
@@ -182,40 +197,26 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
       if (activeUrlRef.current !== url || v !== originalVideo || !v || v.paused || v.seeking || v.ended) return;
       // Network stalled/waiting events can occur while buffered video plays.
       // Check the actual clock before attempting any seek or showing recovery.
-      if (latest.videoState.isLive && !hasActualLiveStall(waitAtTime, v.currentTime, Date.now() - waitStartedAt)) {
+      if (Math.abs(v.currentTime - waitAtTime) >= 0.08 ||
+          (latest.videoState.isLive && !hasActualLiveStall(waitAtTime, v.currentTime, Date.now() - waitStartedAt))) {
         latest.clearBufferingIndicator();
         return;
       }
-      const gap = findSmallBufferGap(v.buffered, v.currentTime);
+      speculative.current?.abort();
+      const gap = latest.videoState.isLive ? findSmallBufferGap(v.buffered, v.currentTime) : null;
       if (gap !== null) {
-        try { v.currentTime = gap; v.play().catch(() => {}); return; } catch { /* leave buffering visible */ }
+        try { v.currentTime = gap; return; } catch { /* leave buffering visible */ }
       }
       if (Math.abs(v.currentTime - waitAtTime) < 0.08 && v.readyState < 3) {
+        markPlaybackTraceRebuffer(kind, { readyState: v.readyState, netState: v.networkState, ct: v.currentTime });
         if (latest.videoState.isLive && (v.currentTime > 0.25 || v.readyState >= 2)) latest.setStreamRefreshPhase?.('recovering');
         latest.setIsBuffering(true);
       } else if (!latest.videoState.isLive && v.readyState < 2) latest.setIsBuffering(true);
     }, delayMs);
   };
 
-  const onWaiting = () => {
-    const v = p.videoRef.current;
-    markPlaybackTraceRebuffer('waiting', {
-      readyState: v?.readyState ?? 0,
-      netState: v?.networkState ?? 0,
-      ct: v && Number.isFinite(v.currentTime) ? Number(v.currentTime.toFixed(2)) : 0,
-    });
-    handleStallSignal(false);
-  };
-
-  const onStalled = () => {
-    const v = p.videoRef.current;
-    markPlaybackTraceRebuffer('stalled', {
-      readyState: v?.readyState ?? 0,
-      netState: v?.networkState ?? 0,
-      ct: v && Number.isFinite(v.currentTime) ? Number(v.currentTime.toFixed(2)) : 0,
-    });
-    handleStallSignal(true);
-  };
+  const onWaiting = () => handleStallSignal('waiting');
+  const onStalled = () => handleStallSignal('stalled');
 
   const onPlaying = (e: React.SyntheticEvent<HTMLVideoElement>) => {
     const v = e.currentTarget;

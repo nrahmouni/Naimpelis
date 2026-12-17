@@ -14,3 +14,22 @@ describe('HLS playlist structural validation', () => {
     expect(inspectHlsPlaylistStructure(body).valid).toBe(false);
   });
 });
+
+describe('HLS continuity boundaries', () => {
+  const head = '#EXTM3U\n#EXT-X-TARGETDURATION:6\n';
+  it.each([
+    '#EXT-X-MAP:URI="init.mp4"\n#EXT-X-DISCONTINUITY\n#EXTINF:5,\n#EXT-X-BYTERANGE:4000@0\na.mp4',
+    '#EXT-X-MEDIA-SEQUENCE:45\n#EXT-X-SKIP:SKIPPED-SEGMENTS=3\n#EXT-X-PART:DURATION=0.3,URI="f.m4s"',
+    '#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:6,\ns.ts\n#EXT-X-ENDLIST',
+  ])('preserves legal media tags %s', part => {
+    expect(inspectHlsPlaylistStructure(head + part)).toEqual({ valid: true });
+  });
+  it.each([
+    ['#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000\na.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=5000', 'missing_variant'],
+    [head + '#EXT-X-TARGETDURATION:7\n#EXTINF:5,\na.ts', 'duplicate_targetduration'],
+    [head + '#EXT-X-MEDIA-SEQUENCE:1\n#EXT-X-MEDIA-SEQUENCE:1\n#EXTINF:5,\na.ts', 'duplicate_media-sequence'],
+    [head + '#EXT-X-MAP:BYTERANGE="1@0"\n#EXTINF:4,\ns.mp4', 'missing_resource_uri'],
+  ])('classifies invalid response %s', (body, reason) => {
+    expect(inspectHlsPlaylistStructure(body)).toEqual({ valid: false, reason });
+  });
+});
