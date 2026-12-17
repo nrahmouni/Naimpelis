@@ -27,3 +27,6 @@ logs/
 .agents/skills/
 GEMINI.md
 .agents/agents/
+
+.vitest/
+data/*.tmp
