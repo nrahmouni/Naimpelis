@@ -1,3 +1,4 @@
+import { triggerBackgroundZappingWarmup } from '../../utils/streamPrewarm';
 import { manifestTimeoutMs } from '../../../shared/liveManifestTiming';
 import { singleSourceRetryMs } from './playbackRecoveryPolicy';
 import { noteLiveResult } from '../../hooks/playback/liveBackup';
@@ -282,6 +283,13 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       requestVideoFrameCallback?: (cb: () => void) => number;
       cancelVideoFrameCallback?: (id: number) => void;
     };
+    let neighborsRequested = false;
+    const warmNeighbors = () => {
+      if (neighborsRequested || cancelled || !videoState.isLive || !videoState.channelId ||
+          latestVideoStateRef.current.url !== videoState.url || video.paused) return;
+      neighborsRequested = true;
+      triggerBackgroundZappingWarmup(videoState.channelId);
+    };
     const onSourceLoadStart = () => {
       if (cancelled || rvfcId !== null || typeof videoWithRvfc.requestVideoFrameCallback !== 'function') return;
       try {
@@ -289,6 +297,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           rvfcId = null;
           if (!cancelled && video.videoWidth > 0 && video.videoHeight > 0) {
             markStartupStage('firstPresentedFrame');
+            warmNeighbors();
           }
           recordRealVideoFrame();
         });
@@ -324,6 +333,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       if (cancelled || decodedLive || !videoState.isLive || video.videoWidth === 0 ||
           video.readyState < 2 || latestVideoStateRef.current.url !== videoState.url) return;
       decodedLive = true;
+      if (typeof videoWithRvfc.requestVideoFrameCallback !== 'function') warmNeighbors();
       recordRealVideoFrame();
       const raw = videoState.tracks?.[videoState.activeTrackIndex]?.sourceUrl || videoState.rawSourceUrl;
       if (raw) noteLiveResult(videoState.channelId || videoState.title, raw, true);

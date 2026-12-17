@@ -98,6 +98,11 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
   onRetryTdtCatalog,
 }) => {
   const [slowCatalog,setSlowCatalog]=useState(false);
+  // Load the player bundle while browsing TV, without opening a stream.
+  useEffect(() => {
+    void import('../NativeCinemaPlayer').catch(() => undefined);
+  }, []);
+
   useEffect(()=>{setSlowCatalog(false);if(!loadingTdt||tdtChannels.length>0)return;const t=window.setTimeout(()=>setSlowCatalog(true),5000);return()=>window.clearTimeout(t);},[loadingTdt,tdtChannels.length]);
   const [visibleLimit, setVisibleLimit] = useState(CHANNELS_BATCH_SIZE);
   const [viewMode, setViewMode] = useState<'channels' | 'guide'>('channels');

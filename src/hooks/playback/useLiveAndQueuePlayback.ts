@@ -178,23 +178,6 @@ function isInstantDirectTdtStream(sourceUrl: string, resolverType: string): bool
   return false;
 }
 
-function triggerBackgroundZappingWarmup(channelId?: string): void {
-  const cleanId = String(channelId || '').trim();
-  if (!cleanId || typeof fetch === 'undefined') return;
-  void fetch('/api/stream/warmup', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      reason: 'zapping_neighbor',
-      currentChannelId: cleanId,
-      maxTargets: 3,
-      prioritizeFocused: true,
-      awaitNetwork: false,
-    }),
-    keepalive: true,
-  }).catch(() => {});
-}
-
 function extractBackupDiversityKey(sourceUrl: string): string {
   const raw = String(sourceUrl || '').trim();
   const providerMatch = raw.match(/^\/api\/providers\/(?:live|stream)\/([^/]+)\//i);
@@ -780,7 +763,6 @@ export function useLiveAndQueuePlayback(
         setVideoState(optimisticState);
         commitVideoStateSync('change_url', optimisticState);
         playCinemaSound('play');
-        triggerBackgroundZappingWarmup(effectiveTdtCh.id);
         return;
       }
 

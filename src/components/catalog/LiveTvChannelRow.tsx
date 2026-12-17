@@ -13,7 +13,6 @@ import type {
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { buildChannelFavId } from '../../utils/storage';
-import { prewarmStreamHead } from '../../utils/streamPrewarm';
 import {
   cancelFocusDwellPrewarm,
   scheduleFocusDwellPrewarm,
@@ -49,9 +48,6 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
 
   const primaryUrl = ch.channels[0]?.sourceUrl || '';
   const handleWarmChannel = () => {
-    if (primaryUrl && primaryUrl.startsWith('/api/')) {
-      prewarmStreamHead(primaryUrl);
-    }
     scheduleFocusDwellPrewarm(
       {
         id: ch.id,
@@ -98,7 +94,10 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
         onPointerLeave={handleCancelWarmChannel}
         onFocus={handleWarmChannel}
         onBlur={handleCancelWarmChannel}
-        onClick={() => onPlayChannel(ch, chEpg?.now?.title)}
+        onClick={() => {
+          handleCancelWarmChannel();
+          onPlayChannel(ch, chEpg?.now?.title);
+        }}
         aria-label={`${pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })} ${ch.name}`}
         className="flex-1 min-w-0 flex items-center gap-3 text-left rounded-lg cursor-pointer focus-visible:outline-2 focus-visible:outline-white focus-visible:outline-offset-2"
       >

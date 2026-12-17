@@ -155,7 +155,6 @@ export async function fetchTmdbJson<T>(
   params: Record<string, string | number | boolean | undefined> = {},
   cacheTtlMs = 5 * 60 * 1000
 ): Promise<T | null> {
-  if (!ENV.tmdbApiKey) return null;
   const url = new URL(`https://api.themoviedb.org/3${endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`}`);
   url.searchParams.set('api_key', ENV.tmdbApiKey);
 

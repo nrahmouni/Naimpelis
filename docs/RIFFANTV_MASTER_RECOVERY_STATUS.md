@@ -231,3 +231,9 @@ Validación local de la rama con 102 pruebas en 19 archivos Vitest. La auditorí
 Dokploy construyó aa88fea0. Swarm confirmó completed. Edge sincronizado con la misma imagen, mapa y configuración, con respuesta 200 en la comprobación directa. La comprobación inicial de Edge tuvo un timeout. GitHub confirmó la fusión de #18. Nocturno pasó de 404 a una temporada con episodios 1–8 en la API pública. En Chromium se vio una tarjeta In Time y la lista de eventos deportivos. El primer intento de abrir la serie agotó el tiempo de arranque. La 1 y Antena 3 agotaron la espera de la interfaz. La 2 registró un único fotograma a 21575 ms, 1280×720, una espera y audio silenciado. No se acredita reproducción estable. Se interrumpió la serie de arranques en frío para reducir carga en el VPS.
 
 Se observaron 90 respuestas 401 en dos minutos. Corrección posterior en fetchTmdbJson para omitir consultas sin clave, con 16 pruebas en 3 archivos y compilación del servidor. Se conserva el acceso a las fuentes existentes.
+
+### Despliegue 6a088e17 y recuperación
+
+Swarm completó la actualización, Edge coincidió con la imagen y respondió 200. Después se observaron timeouts del healthcheck de 4 s y un reinicio de la tarea por unhealthy, sin OOM. Chromium mostró pantalla negra en La 1 y la prueba de La 2 quedó interrumpida por el reinicio. Se detuvo la carga y se restauró el código servidor de 653d38e4 por precaución. No se ha aislado causalidad.
+
+Ajuste de cliente para directo, compilación Vite y 42 pruebas en 7 archivos. Se adelanta la descarga del reproductor al abrir TV. Se elimina el GET parcial al enfocar una fila y se cancela la preparación pendiente al pulsar. La preparación de vecinos espera al primer fotograma presentado o al evento playing sin soporte de callback. Validación de velocidad pendiente.

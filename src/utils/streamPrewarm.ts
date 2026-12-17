@@ -125,3 +125,20 @@ export function prewarmZappingNeighbors(
     // non-fatal neighbor prewarm
   }
 }
+
+export function triggerBackgroundZappingWarmup(channelId?: string): void {
+  const cleanId = String(channelId || '').trim();
+  if (!cleanId || typeof fetch === 'undefined') return;
+  void fetch('/api/stream/warmup', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      reason: 'zapping_neighbor',
+      currentChannelId: cleanId,
+      maxTargets: 3,
+      prioritizeFocused: true,
+      awaitNetwork: false,
+    }),
+    keepalive: true,
+  }).catch(() => {});
+}
