@@ -52,6 +52,7 @@ import {
   resolveProviderSubPlaylist,
 } from './providers/xtreamMultiProviderService.ts';
 import { isPromoTrapStream } from './streamStabilityTracker.ts';
+import { recordProviderOutcome } from './providerCircuitBreaker.ts';
 import { isRemovedLaligaTrackSignal, sortTdtTracksForProfile } from '../routes/iptv.ts';
 
 const BENCHMARK_FILE_REL_PATH = 'channel-benchmarks.json';
@@ -453,7 +454,7 @@ async function probeSingleTrackForBenchmark(
         allowDvbTranscode: false,
         manualSelection: true,
         isBackgroundProbe: true,
-        maxBudgetMs: 5600,
+        maxBudgetMs: 6500,
       });
       const manifestMs = Math.max(1, Date.now() - t0);
       if (!manifest || !manifest.includes('#EXTM3U')) {
@@ -1215,25 +1216,51 @@ async function runConcurrentTrackPass(
   const results = new Map<string, ActiveTrackProbeResult>();
   const inFlightByProvider = new Map<string, number>();
   const lastFinishedByProvider = new Map<string, number>();
+  const providerStats = new Map<string, { ok: number; fail: number }>();
+  const deadProvidersFastSkipped = new Set<string>();
+  const viewerDeferStartedAt = new Map<string, number>();
   const MAX_PER_PROVIDER = 1;
-  const XTREAM_PROVIDER_COOLDOWN_MS = 1_250;
-  const DIRECT_PROVIDER_COOLDOWN_MS = 250;
+  const XTREAM_PROVIDER_COOLDOWN_MS = 1_100;
+  const DIRECT_PROVIDER_COOLDOWN_MS = 220;
+  const VIEWER_DEFER_MAX_WAIT_MS = 55_000;
+  const DEAD_PROVIDER_FAIL_THRESHOLD = 4;
   const MAX_WORKERS = 6;
   const unprobed = new Set<number>(queue.map((_, i) => i));
+  const isDirectProvider = (pId: string): boolean =>
+    pId === 'external' || pId === 'dvb-es' || pId === 'official-cdn';
 
   const worker = async () => {
     while (unprobed.size > 0) {
       let pickedIdx: number | null = null;
       let pickedProvider = 'external';
+      let fastSkipDead = false;
       const now = Date.now();
 
       for (const idx of unprobed) {
         const [url, tr] = queue[idx];
         const pId = extractProviderMetaFromUrl(url, tr.label).providerId;
-        const cooldownMs =
-          pId === 'external' || pId === 'dvb-es' || pId === 'official-cdn'
-            ? DIRECT_PROVIDER_COOLDOWN_MS
-            : XTREAM_PROVIDER_COOLDOWN_MS;
+        if (deadProvidersFastSkipped.has(pId)) {
+          pickedIdx = idx;
+          pickedProvider = pId;
+          fastSkipDead = true;
+          break;
+        }
+        const direct = isDirectProvider(pId);
+        // Defer probing Xtream providers while a real viewer is active (up to 55s > 45s TTL)
+        // instead of discarding 100+ football/TDT tracks as unknown.
+        if (!direct && isProviderViewerActive(pId)) {
+          const deferSince = viewerDeferStartedAt.get(pId) ?? now;
+          if (!viewerDeferStartedAt.has(pId)) {
+            viewerDeferStartedAt.set(pId, deferSince);
+          }
+          if (now - deferSince < VIEWER_DEFER_MAX_WAIT_MS) {
+            continue;
+          }
+        } else {
+          viewerDeferStartedAt.delete(pId);
+        }
+
+        const cooldownMs = direct ? DIRECT_PROVIDER_COOLDOWN_MS : XTREAM_PROVIDER_COOLDOWN_MS;
         const active = inFlightByProvider.get(pId) || 0;
         const lastDone = lastFinishedByProvider.get(pId) || 0;
         if (active < MAX_PER_PROVIDER && now - lastDone >= cooldownMs) {
@@ -1244,17 +1271,70 @@ async function runConcurrentTrackPass(
       }
 
       if (pickedIdx === null) {
-        await new Promise((r) => setTimeout(r, 90));
+        await new Promise((r) => setTimeout(r, 120));
         continue;
       }
 
       unprobed.delete(pickedIdx);
+      const [cleanUrl, track] = queue[pickedIdx];
+
+      if (fastSkipDead) {
+        const prevHealth = channelHealthMonitor.getTrackHealth(cleanUrl);
+        channelHealthMonitor.setTrackHealth(cleanUrl, {
+          status: 'down',
+          latencyMs: 0,
+          statusCode: 503,
+          failureReason: 'provider_dead_fast_skip',
+          failCount: (prevHealth?.failCount || 0) + 1,
+          checkedAt: Date.now(),
+        });
+        results.set(cleanUrl, {
+          sourceUrl: cleanUrl,
+          status: 'down',
+          httpStatus: 503,
+          failureReason: 'provider_dead_fast_skip',
+          continuityProbes: 1,
+          continuityOk: 0,
+          audioOnly: false,
+          measuredAt: Date.now(),
+        });
+        onTrackDone?.();
+        continue;
+      }
+
       inFlightByProvider.set(pickedProvider, (inFlightByProvider.get(pickedProvider) || 0) + 1);
 
       try {
-        const [cleanUrl, track] = queue[pickedIdx];
         const result = await probeSingleTrackForBenchmark(track);
         results.set(cleanUrl, result);
+
+        if (!isDirectProvider(pickedProvider) && result.failureReason !== 'viewer_active_protected') {
+          const st = providerStats.get(pickedProvider) || { ok: 0, fail: 0 };
+          if (result.status === 'up' || result.status === 'degraded') {
+            st.ok += 1;
+          } else if (result.status === 'down') {
+            st.fail += 1;
+          }
+          providerStats.set(pickedProvider, st);
+
+          if (
+            st.ok === 0 &&
+            st.fail >= DEAD_PROVIDER_FAIL_THRESHOLD &&
+            !deadProvidersFastSkipped.has(pickedProvider)
+          ) {
+            deadProvidersFastSkipped.add(pickedProvider);
+            // Immediately trip provider circuit breaker so live viewers skip dead 0%-up panels in 0ms
+            for (let t = 0; t < 3; t += 1) {
+              recordProviderOutcome(pickedProvider, false, result.manifestMs || 800, 'audit_provider_dead');
+              recordProviderOutcome(
+                `${pickedProvider}:live`,
+                false,
+                result.manifestMs || 800,
+                'audit_provider_dead'
+              );
+            }
+          }
+        }
       } finally {
         lastFinishedByProvider.set(pickedProvider, Date.now());
         onTrackDone?.();

@@ -300,6 +300,31 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
     const st = h?.status === 'healthy' ? 'up' : h?.status;
     return st === 'up' && (h?.failCount ?? 0) === 0 && (h?.qoeFailures ?? 0) === 0;
   });
+  const isFastDirectTdtTrack = (tr: T): boolean => {
+    const u = String(tr.sourceUrl || '');
+    return (
+      u.includes('90.163.85.113:8093') ||
+      u.startsWith('/api/dvb-live') ||
+      (tr.resolverType === 'tdt_hls' && !u.startsWith('/api/providers/') && !u.startsWith('/api/belix/'))
+    );
+  };
+  const hasFastVerifiedNativeTdt =
+    channelId.startsWith('tdt-') &&
+    activeTracks.some((tr) => {
+      if (!isFastDirectTdtTrack(tr)) return false;
+      const h = resolveHealth(tr);
+      const st = h?.status === 'healthy' ? 'up' : h?.status;
+      const isAudioOnly = Boolean(h && 'audioOnly' in h && h.audioOnly);
+      return (
+        st === 'up' &&
+        (h?.failCount ?? 0) === 0 &&
+        (h?.qoeFailures ?? 0) === 0 &&
+        !isAudioOnly &&
+        typeof h?.latencyMs === 'number' &&
+        h.latencyMs > 0 &&
+        h.latencyMs <= 600
+      );
+    });
   return activeTracks.sort((a, b) => {
     const score = (tr: T) => {
       const src = String(tr.sourceUrl || '');
@@ -421,11 +446,16 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
                                                       : channelId === 'dazn-1' && /\/api\/providers\/live\/24tv\/182835(?:\.m3u8)?$/i.test(src)
                                                         ? 500
                                                         : 0;
+        const tdtBlockedByFastNative =
+          hasFastVerifiedNativeTdt &&
+          (src.startsWith('/api/providers/') || src.startsWith('/api/belix/')) &&
+          (healthStatus !== 'up' || measuredLatencyMs <= 0 || measuredLatencyMs > 1_500);
         const allowFullPriorityBoost =
-          !hasVerifiedUpTrack ||
-          (healthStatus === 'up' && recentFailCount === 0 && measuredLatencyMs <= 2800) ||
-          channelId.startsWith('mplus-') ||
-          channelId.startsWith('dazn-');
+          !tdtBlockedByFastNative &&
+          (!hasVerifiedUpTrack ||
+            (healthStatus === 'up' && recentFailCount === 0 && measuredLatencyMs <= 2800) ||
+            channelId.startsWith('mplus-') ||
+            channelId.startsWith('dazn-'));
         if (allowFullPriorityBoost) {
           const verifiedHealthTie =
             healthStatus === 'up' ? 3_000 : healthStatus === 'degraded' ? -500 : 0;
@@ -471,11 +501,21 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
           : -320
         : 0;
       const dvrPenalty = /_dvr\.m3u8(?:\?|$)/i.test(src) ? -180 : 0;
+      const ultraFastNativeTdtBonus =
+        hasFastVerifiedNativeTdt &&
+        isFastDirectTdtTrack(tr) &&
+        healthStatus === 'up' &&
+        recentFailCount === 0 &&
+        measuredLatencyMs > 0 &&
+        measuredLatencyMs <= 600
+          ? 8_000
+          : 0;
       return (
         isEs +
         trustBonus +
         metaScore +
         (isNativeTdt ? 140 : 0) +
+        ultraFastNativeTdtBonus +
         providerStabilityBonus +
         unverifiedPriorityTie +
         verifiedUpBonus +

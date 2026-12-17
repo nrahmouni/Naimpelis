@@ -55868,6 +55868,7 @@ init_dvbTranscoder();
 init_proxyUtils();
 init_xtreamMultiProviderService();
 init_streamStabilityTracker();
+init_providerCircuitBreaker();
 
 // server/routes/iptv.ts
 init_retiredLiveSignals();
@@ -69679,6 +69680,17 @@ function sortTdtTracksForProfile(tracks, channelId, options) {
     const st = h?.status === "healthy" ? "up" : h?.status;
     return st === "up" && (h?.failCount ?? 0) === 0 && (h?.qoeFailures ?? 0) === 0;
   });
+  const isFastDirectTdtTrack = (tr) => {
+    const u = String(tr.sourceUrl || "");
+    return u.includes("90.163.85.113:8093") || u.startsWith("/api/dvb-live") || tr.resolverType === "tdt_hls" && !u.startsWith("/api/providers/") && !u.startsWith("/api/belix/");
+  };
+  const hasFastVerifiedNativeTdt = channelId.startsWith("tdt-") && activeTracks.some((tr) => {
+    if (!isFastDirectTdtTrack(tr)) return false;
+    const h = resolveHealth(tr);
+    const st = h?.status === "healthy" ? "up" : h?.status;
+    const isAudioOnly = Boolean(h && "audioOnly" in h && h.audioOnly);
+    return st === "up" && (h?.failCount ?? 0) === 0 && (h?.qoeFailures ?? 0) === 0 && !isAudioOnly && typeof h?.latencyMs === "number" && h.latencyMs > 0 && h.latencyMs <= 600;
+  });
   return activeTracks.sort((a, b) => {
     const score = (tr) => {
       const src = String(tr.sourceUrl || "");
@@ -69729,7 +69741,8 @@ function sortTdtTracksForProfile(tracks, channelId, options) {
       let unverifiedPriorityTie = 0;
       if ((healthStatus !== "degraded" && recentFailCount === 0 || isPrimaryMovistarLaLigaVod4kTrack(channelId, tr)) && !providerCircuitTripped && isExplicitPriorityChannelTrack(channelId, tr, { isTvClient })) {
         const channelSpecificTieBreak = channelId === "tdt-la1" && /\/api\/providers\/live\/vod-4k\/397609/i.test(src) ? 900 : channelId === "tdt-la1" && /\/api\/providers\/live\/vod-4k\/397610/i.test(src) ? 750 : channelId === "tdt-la1" && /\/api\/providers\/live\/vod-4k\/423829/i.test(src) ? 650 : channelId === "tdt-la1" && /\/api\/providers\/live\/(?:shark-pro|octopus-tv)\/743037/i.test(src) ? 400 : channelId === "tdt-antena3" && /\/api\/providers\/live\/vod-4k\/397606/i.test(src) ? 900 : channelId === "tdt-antena3" && /\/api\/providers\/live\/octopus-tv\/743023/i.test(src) ? 500 : channelId === "tdt-cuatro" && /\/api\/providers\/live\/vod-4k\/397603/i.test(src) ? 900 : channelId === "tdt-telecinco" && /\/api\/providers\/live\/vod-4k\/397601/i.test(src) ? 900 : channelId === "tdt-teledeporte" && /\/api\/providers\/live\/vod-4k\/397526/i.test(src) ? 920 : channelId === "tdt-teledeporte" && /\/api\/providers\/live\/vod-4k\/397527/i.test(src) ? 880 : channelId === "tdt-lasexta" && /\/api\/providers\/live\/vod-4k\/397599/i.test(src) ? 900 : channelId === "mplus-canal" && /\/api\/providers\/live\/vod-4k\/397611(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-canal" && /\/api\/providers\/live\/vod-4k\/397561(?:\.m3u8)?$/i.test(src) ? 700 : channelId === "mplus-champions" && /\/api\/providers\/live\/vod-4k\/397489(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-champions" && /\/api\/providers\/live\/24tv\/182817(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "mplus-hypermotion" && /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-hypermotion" && /\/api\/providers\/live\/vod-4k\/397468(?:\.m3u8)?$/i.test(src) ? 700 : channelId === "mplus-golf" && /\/api\/providers\/live\/vod-4k\/397496(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-golf" && /\/api\/providers\/live\/vod-4k\/397495(?:\.m3u8)?$/i.test(src) ? 700 : channelId === "dazn-laliga" && /\/api\/providers\/live\/24tv\/182838(?:\.m3u8)?$/i.test(src) ? 900 : isPrimaryMovistarLaLigaVod4kTrack(channelId, tr) ? 1500 : channelId === "mplus-laliga" && /\/api\/providers\/live\/24tv\/182848(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "dazn-1" && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src) ? 800 : channelId === "dazn-1" && /\/api\/providers\/live\/24tv\/182835(?:\.m3u8)?$/i.test(src) ? 500 : 0;
-        const allowFullPriorityBoost = !hasVerifiedUpTrack || healthStatus === "up" && recentFailCount === 0 && measuredLatencyMs <= 2800 || channelId.startsWith("mplus-") || channelId.startsWith("dazn-");
+        const tdtBlockedByFastNative = hasFastVerifiedNativeTdt && (src.startsWith("/api/providers/") || src.startsWith("/api/belix/")) && (healthStatus !== "up" || measuredLatencyMs <= 0 || measuredLatencyMs > 1500);
+        const allowFullPriorityBoost = !tdtBlockedByFastNative && (!hasVerifiedUpTrack || healthStatus === "up" && recentFailCount === 0 && measuredLatencyMs <= 2800 || channelId.startsWith("mplus-") || channelId.startsWith("dazn-"));
         if (allowFullPriorityBoost) {
           const verifiedHealthTie = healthStatus === "up" ? 3e3 : healthStatus === "degraded" ? -500 : 0;
           return 1e5 + verifiedHealthTie + channelSpecificTieBreak + upBonus + latencyPenalty + rebufferPenalty;
@@ -69752,7 +69765,8 @@ function sortTdtTracksForProfile(tracks, channelId, options) {
       const isFastPrimary = /\/api\/providers\/live\/(?:octopus-tv|vod-4k|shark-pro)\//i.test(src);
       const providerStabilityBonus = isFastPrimary ? 260 : is24Tv ? 240 : isSultVo ? 120 : isUltraVip ? healthStatus === "up" ? 180 : -320 : 0;
       const dvrPenalty = /_dvr\.m3u8(?:\?|$)/i.test(src) ? -180 : 0;
-      return isEs + trustBonus + metaScore + (isNativeTdt ? 140 : 0) + providerStabilityBonus + unverifiedPriorityTie + verifiedUpBonus + degradedPenalty + latencyPenalty + rebufferPenalty + dvrPenalty;
+      const ultraFastNativeTdtBonus = hasFastVerifiedNativeTdt && isFastDirectTdtTrack(tr) && healthStatus === "up" && recentFailCount === 0 && measuredLatencyMs > 0 && measuredLatencyMs <= 600 ? 8e3 : 0;
+      return isEs + trustBonus + metaScore + (isNativeTdt ? 140 : 0) + ultraFastNativeTdtBonus + providerStabilityBonus + unverifiedPriorityTie + verifiedUpBonus + degradedPenalty + latencyPenalty + rebufferPenalty + dvrPenalty;
     };
     return score(b) - score(a);
   });
@@ -71132,7 +71146,7 @@ async function probeSingleTrackForBenchmark(track) {
         allowDvbTranscode: false,
         manualSelection: true,
         isBackgroundProbe: true,
-        maxBudgetMs: 5600
+        maxBudgetMs: 6500
       });
       const manifestMs = Math.max(1, Date.now() - t02);
       if (!manifest || !manifest.includes("#EXTM3U")) {
@@ -71756,20 +71770,45 @@ async function runConcurrentTrackPass(queue, onTrackDone) {
   const results = /* @__PURE__ */ new Map();
   const inFlightByProvider = /* @__PURE__ */ new Map();
   const lastFinishedByProvider = /* @__PURE__ */ new Map();
+  const providerStats = /* @__PURE__ */ new Map();
+  const deadProvidersFastSkipped = /* @__PURE__ */ new Set();
+  const viewerDeferStartedAt = /* @__PURE__ */ new Map();
   const MAX_PER_PROVIDER = 1;
-  const XTREAM_PROVIDER_COOLDOWN_MS = 1250;
-  const DIRECT_PROVIDER_COOLDOWN_MS = 250;
+  const XTREAM_PROVIDER_COOLDOWN_MS = 1100;
+  const DIRECT_PROVIDER_COOLDOWN_MS = 220;
+  const VIEWER_DEFER_MAX_WAIT_MS = 55e3;
+  const DEAD_PROVIDER_FAIL_THRESHOLD = 4;
   const MAX_WORKERS = 6;
   const unprobed = new Set(queue.map((_, i) => i));
+  const isDirectProvider = (pId) => pId === "external" || pId === "dvb-es" || pId === "official-cdn";
   const worker = async () => {
     while (unprobed.size > 0) {
       let pickedIdx = null;
       let pickedProvider = "external";
+      let fastSkipDead = false;
       const now = Date.now();
       for (const idx of unprobed) {
         const [url, tr] = queue[idx];
         const pId = extractProviderMetaFromUrl(url, tr.label).providerId;
-        const cooldownMs = pId === "external" || pId === "dvb-es" || pId === "official-cdn" ? DIRECT_PROVIDER_COOLDOWN_MS : XTREAM_PROVIDER_COOLDOWN_MS;
+        if (deadProvidersFastSkipped.has(pId)) {
+          pickedIdx = idx;
+          pickedProvider = pId;
+          fastSkipDead = true;
+          break;
+        }
+        const direct = isDirectProvider(pId);
+        if (!direct && isProviderViewerActive(pId)) {
+          const deferSince = viewerDeferStartedAt.get(pId) ?? now;
+          if (!viewerDeferStartedAt.has(pId)) {
+            viewerDeferStartedAt.set(pId, deferSince);
+          }
+          if (now - deferSince < VIEWER_DEFER_MAX_WAIT_MS) {
+            continue;
+          }
+        } else {
+          viewerDeferStartedAt.delete(pId);
+        }
+        const cooldownMs = direct ? DIRECT_PROVIDER_COOLDOWN_MS : XTREAM_PROVIDER_COOLDOWN_MS;
         const active4 = inFlightByProvider.get(pId) || 0;
         const lastDone = lastFinishedByProvider.get(pId) || 0;
         if (active4 < MAX_PER_PROVIDER && now - lastDone >= cooldownMs) {
@@ -71779,15 +71818,59 @@ async function runConcurrentTrackPass(queue, onTrackDone) {
         }
       }
       if (pickedIdx === null) {
-        await new Promise((r) => setTimeout(r, 90));
+        await new Promise((r) => setTimeout(r, 120));
         continue;
       }
       unprobed.delete(pickedIdx);
+      const [cleanUrl, track] = queue[pickedIdx];
+      if (fastSkipDead) {
+        const prevHealth = channelHealthMonitor.getTrackHealth(cleanUrl);
+        channelHealthMonitor.setTrackHealth(cleanUrl, {
+          status: "down",
+          latencyMs: 0,
+          statusCode: 503,
+          failureReason: "provider_dead_fast_skip",
+          failCount: (prevHealth?.failCount || 0) + 1,
+          checkedAt: Date.now()
+        });
+        results.set(cleanUrl, {
+          sourceUrl: cleanUrl,
+          status: "down",
+          httpStatus: 503,
+          failureReason: "provider_dead_fast_skip",
+          continuityProbes: 1,
+          continuityOk: 0,
+          audioOnly: false,
+          measuredAt: Date.now()
+        });
+        onTrackDone?.();
+        continue;
+      }
       inFlightByProvider.set(pickedProvider, (inFlightByProvider.get(pickedProvider) || 0) + 1);
       try {
-        const [cleanUrl, track] = queue[pickedIdx];
         const result = await probeSingleTrackForBenchmark(track);
         results.set(cleanUrl, result);
+        if (!isDirectProvider(pickedProvider) && result.failureReason !== "viewer_active_protected") {
+          const st = providerStats.get(pickedProvider) || { ok: 0, fail: 0 };
+          if (result.status === "up" || result.status === "degraded") {
+            st.ok += 1;
+          } else if (result.status === "down") {
+            st.fail += 1;
+          }
+          providerStats.set(pickedProvider, st);
+          if (st.ok === 0 && st.fail >= DEAD_PROVIDER_FAIL_THRESHOLD && !deadProvidersFastSkipped.has(pickedProvider)) {
+            deadProvidersFastSkipped.add(pickedProvider);
+            for (let t = 0; t < 3; t += 1) {
+              recordProviderOutcome(pickedProvider, false, result.manifestMs || 800, "audit_provider_dead");
+              recordProviderOutcome(
+                `${pickedProvider}:live`,
+                false,
+                result.manifestMs || 800,
+                "audit_provider_dead"
+              );
+            }
+          }
+        }
       } finally {
         lastFinishedByProvider.set(pickedProvider, Date.now());
         onTrackDone?.();
