@@ -365,7 +365,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       releaseHtmlVideoElement(video);
     });
     const isAndroidChrome = isAndroidChromeBrowser();
-    const liveHealthMonitor = createLivePlaybackHealthMonitor();
+    const liveHealthMonitor = createLivePlaybackHealthMonitor({ continuityFirst: true });
     const vodHealthMonitor = createVodPlaybackHealthMonitor();
     const liveDvrNow = useAppStore.getState().liveDvrEnabled;
     const ultraLowNow = useAppStore.getState().ultraLowLatencyEnabled;
@@ -455,7 +455,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
       const now = Date.now();
       const isBlackScreen = !video || video.videoWidth === 0 || (video.currentTime || 0) < 0.1;
-      const minCooldown = isBlackScreen ? 400 : 3_000;
+      const minCooldown = isBlackScreen ? 400 : videoState.isLive ? 30_000 : 3_000;
       if (cancelled || (didTriggerBackupSwitch && now - lastBackupSwitchAt < minCooldown)) {
         return false;
       }
@@ -1327,18 +1327,16 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 return;
               }
               liveWatchdogReloads += 1;
-              liveHealthMonitor.reset();
-              lastHealthyClock = -1;
               healthyClockSince = 0;
-              setStreamRefreshPhase('reconnecting');
+              setStreamRefreshPhase('recovering');
               setIsBuffering(true);
               try {
-                hls.stopLoad();
-                hls.loadSource(activeSourceUrl);
-                hls.startLoad(-1);
+                // Restart the loader, not the MediaSource or manifest session.
+                // Keep the playhead and downloaded video/audio in place.
+                hls.startLoad(video.currentTime > 0 ? video.currentTime : -1);
                 video.play().catch(() => {});
               } catch {
-                // ignore
+                // The persistent-stall tier handles escalation.
               }
             } else if (res.action === 'switch_backup') {
               reportQoeLiveFailover(res.reason || 'live_corruption');
@@ -1502,6 +1500,17 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         const errResponseCode = (data as { response?: { code?: number } }).response?.code;
         const errFrag = (data as { frag?: { level?: number; sn?: number | string } }).frag;
         const errMsg = (data as { err?: { message?: string } }).err?.message || '';
+        // Transient network errors are already retried internally by HLS.
+        // Never tear down a session that has presented video for a nonfatal
+        // fragment/playlist error; leave the buffered media playing.
+        if (videoState.isLive && decodedLive && !data.fatal && data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+          if (video.readyState < 3) {
+            healthyClockSince = 0;
+            setIsBuffering(true);
+          }
+          return;
+        }
+        if (videoState.isLive && (pendingSwitch || networkRetryTimer || liveAutoReconnectTimer) && data.fatal) return;
         const turboErr = extractTurboErrorDetails(data);
         if (turboErr.isTurboUrl) {
           didSeeTurboTraffic = true;
@@ -1784,7 +1793,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         );
         const maxMediaRecoveries = isAndroidChrome ? 2 : 3;
 
-        const maxNetRecoveries = videoState.isLive ? (video.videoWidth === 0 ? 1 : 2) : 5;
+        const maxNetRecoveries = videoState.isLive ? (decodedLive ? 4 : 1) : 5;
         const isRecoverableMedia = data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < maxMediaRecoveries;
         const isRecoverableNet = data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRecoveries < maxNetRecoveries;
 
@@ -1832,13 +1841,15 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRecoveries < maxNetRecoveries) {
           const backoffMs = computeRetryBackoffMs(networkRecoveries, 400, 3000);
           networkRecoveries += 1;
-          setStreamRefreshPhase(networkRecoveries >= 2 ? 'reconnecting' : 'recovering');
-          setIsBuffering(true);
+          if (!videoState.isLive || video.readyState < 3) {
+            setStreamRefreshPhase('recovering');
+            setIsBuffering(true);
+          }
           if (networkRetryTimer) clearTimeout(networkRetryTimer);
           networkRetryTimer = setTimeout(() => {
             networkRetryTimer = null;
-            if (!cancelled && hlsRef.current === hls) {
-              hls.startLoad(-1);
+            if (!cancelled && !pendingSwitch && hlsRef.current === hls) {
+              hls.startLoad(videoState.isLive && decodedLive && video.currentTime > 0 ? video.currentTime : -1);
             }
           }, backoffMs);
         } else if (
@@ -1951,9 +1962,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             networkRecoveries = 0;
             mediaRecoveries = 0;
             try {
-              hls.stopLoad();
-              hls.loadSource(activeSourceUrl);
-              hls.startLoad(-1);
+              hls.startLoad(video.currentTime > 0 ? video.currentTime : -1);
               void startPlaybackSafely();
             } catch {
               // ignore

@@ -499,7 +499,7 @@ function startLiveStallMonitor() {
     var stalledElapsedMs = nowMs - videoStallStartedAt;
     // Give transient buffering a chance to resolve first. If the media clock
     // remains stuck, use a fresh channel resolution (including Google TV).
-    if (stalledElapsedMs >= (samsung ? 6500 : 10000) && activeLiveChannel && isLocalPlayback && !isPaired) {
+    if (stalledElapsedMs >= (hlsInstance ? 30000 : (samsung ? 6500 : 10000)) && activeLiveChannel && isLocalPlayback && !isPaired) {
       if (tryTvAutoResync()) return;
     }
     var recoveryStage = tvLiveRecoveryStage(stalledElapsedMs, videoStallReconnectTried, typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice);
@@ -514,15 +514,15 @@ function startLiveStallMonitor() {
       return;
     }
     if (recoveryStage === 2) {
+      // Give HLS fragment retries and the buffered media priority over retuning.
+      if (hlsInstance && stalledElapsedMs < 35000) return;
       videoStallStartedAt = nowMs;
       videoStallReconnectTried = false;
       if (activeLiveChannel && isLocalPlayback && !isPaired) {
         if (samsung && !activeLiveChannel._stage2ManifestRetried && hlsInstance && currentUrl) {
           activeLiveChannel._stage2ManifestRetried = true;
           try {
-            hlsInstance.stopLoad();
-            hlsInstance.loadSource(currentUrl);
-            hlsInstance.startLoad(-1);
+            hlsInstance.startLoad(curT > 0 ? curT : -1);
             return;
           } catch (eStage2) {}
         }

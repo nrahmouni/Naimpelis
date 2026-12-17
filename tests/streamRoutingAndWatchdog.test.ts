@@ -2,8 +2,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { classifyHttpOrMediaFailure } from '../src/utils/videoPlaybackStateMachine.ts';
+import { createLivePlaybackHealthMonitor } from '../src/components/player/hlsHealthWatchdog';
 
 describe('Stream routing, Nginx 424 bypass & player startup watchdog regressions', () => {
+  it('gives a previously playing live stream time to recover before escalating', () => {
+    const monitor = createLivePlaybackHealthMonitor({ continuityFirst: true });
+    const video = { paused: false, seeking: false, currentTime: 50, videoWidth: 1280, readyState: 2 } as HTMLVideoElement;
+    expect(monitor.check(video, 1000).action).toBe('healthy');
+    expect(monitor.check(video, 8000).action).toBe('recover_signal');
+    expect(monitor.check(video, 16000).action).toBe('healthy');
+    expect(monitor.check(video, 26000).action).toBe('soft_reconnect');
+    expect(monitor.check(video, 45000).action).toBe('healthy');
+    expect(monitor.check(video, 46000).action).toBe('switch_backup');
+    video.currentTime = 51;
+    expect(monitor.check(video, 47000).action).toBe('healthy');
+  });
   it('classifies HTTP 424 as retryable network error requiring re-resolution', () => {
     const res = classifyHttpOrMediaFailure({ httpStatus: 424 });
     expect(res.kind).toBe('network');
@@ -63,6 +76,8 @@ describe('Stream routing, Nginx 424 bypass & player startup watchdog regressions
     expect(engineSrc).toContain('Date.now() - healthyClockSince >= 30_000');
     expect(engineSrc).toContain('Math.min(Math.floor(60 / td), count - 2)');
     expect(engineSrc).toContain('isTvClient ? 45 : 60');
+    expect(engineSrc).toContain('createLivePlaybackHealthMonitor({ continuityFirst: true })');
+    expect(engineSrc).toContain('hls.startLoad(video.currentTime > 0 ? video.currentTime : -1)');
     expect(engineSrc).toContain('manifest_startup_timeout');
     expect(engineSrc).toContain('live_startup_black_screen');
     expect(engineSrc).toContain('errResponseCode === 424');

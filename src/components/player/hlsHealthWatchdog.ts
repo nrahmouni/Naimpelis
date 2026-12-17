@@ -198,7 +198,7 @@ export interface LiveHealthEvaluation {
   stallDurationMs?: number;
 }
 
-export function createLivePlaybackHealthMonitor() {
+export function createLivePlaybackHealthMonitor(options: { continuityFirst?: boolean } = {}) {
   let prevTotalFrames = 0;
   let prevDroppedFrames = 0;
   let consecutiveDropSpikes = 0;
@@ -251,7 +251,18 @@ export function createLivePlaybackHealthMonitor() {
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 15_000 && lastStallActionTier < 2) {
+        // For an already playing HLS session, allow transient origin/network
+        // delays to settle before reconnecting. Escalate only if it never resumes.
+        if (options.continuityFirst && !isBlackScreen && stallDurationMs >= 45_000 && lastStallActionTier < 3) {
+          lastStallActionTier = 3;
+          return {
+            action: 'switch_backup',
+            reason: 'live_stream_persistent_midstream_stall',
+            isStalled: true,
+            stallDurationMs,
+          };
+        }
+        if (stallDurationMs >= (options.continuityFirst && !isBlackScreen ? 25_000 : 15_000) && lastStallActionTier < 2) {
           lastStallActionTier = 2;
           return {
             action: 'soft_reconnect',
