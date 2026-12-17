@@ -96,13 +96,16 @@ export async function safeFetchJson<T = unknown>(
   init?: SafeJsonOptions
 ): Promise<SafeJsonResult<T>> {
   const { timeoutMs, retries, ...fetchInit } = init ?? {};
-  const method = String(fetchInit.method || 'GET').toUpperCase();
+  const request = typeof Request !== 'undefined' && input instanceof Request ? input : undefined;
+  const externalSignal = fetchInit.signal === undefined ? request?.signal : fetchInit.signal;
+  const method = String(fetchInit.method || request?.method || 'GET').toUpperCase();
   const canRetry = method === 'GET' || method === 'HEAD';
-  const maxAttempts = Math.max(1, retries ?? (canRetry ? 3 : 1));
+  const maxAttempts = canRetry ? Math.max(1, retries ?? 3) : 1;
   const effectiveTimeoutMs = timeoutMs ?? (canRetry ? 15_000 : undefined);
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const attemptControl = createAttemptSignal(fetchInit.signal, effectiveTimeoutMs);
+    if (externalSignal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
+    const attemptControl = createAttemptSignal(externalSignal, effectiveTimeoutMs);
     try {
       const res = await fetch(input, {
         ...fetchInit,
@@ -110,12 +113,13 @@ export async function safeFetchJson<T = unknown>(
       });
       const contentType = String(res.headers.get('content-type') || '').toLowerCase();
       const rawText = await res.text();
+      if (externalSignal?.aborted) throw new DOMException('The operation was aborted.', 'AbortError');
       attemptControl.cleanup();
       const trimmed = rawText.trim();
 
       if (res.status === 429 && attempt + 1 < maxAttempts) {
         const waitMs = parseRetryAfterMs(res, withJitter(1_100 * 2 ** attempt));
-        await delayWithSignal(waitMs, fetchInit.signal);
+        await delayWithSignal(waitMs, externalSignal);
         continue;
       }
 
@@ -129,7 +133,7 @@ export async function safeFetchJson<T = unknown>(
             res.status === 429
               ? parseRetryAfterMs(res, withJitter(1_200 * (attempt + 1)))
               : withJitter(280 * (attempt + 1));
-          await delayWithSignal(waitMs, fetchInit.signal);
+          await delayWithSignal(waitMs, externalSignal);
           continue;
         }
         return {
@@ -149,12 +153,13 @@ export async function safeFetchJson<T = unknown>(
         (!contentType.includes('json') && !trimmed.startsWith('{') && !trimmed.startsWith('['));
 
       if (looksLikeHtmlOrNonJson) {
-        if (attempt + 1 < maxAttempts) {
+        // Permanent HTTP client errors cannot be repaired by repeating the same request.
+        if (attempt + 1 < maxAttempts && (res.ok || res.status === 408 || res.status === 429 || res.status >= 500)) {
           const waitMs =
             res.status === 429
               ? parseRetryAfterMs(res, withJitter(1_200 * (attempt + 1)))
               : withJitter(280 * (attempt + 1));
-          await delayWithSignal(waitMs, fetchInit.signal);
+          await delayWithSignal(waitMs, externalSignal);
           continue;
         }
         const status = res.status || 502;
@@ -185,8 +190,8 @@ export async function safeFetchJson<T = unknown>(
               : undefined,
         };
       } catch {
-        if (attempt + 1 < maxAttempts && (res.status >= 500 || !res.ok)) {
-          await delayWithSignal(withJitter(350 * (attempt + 1)), fetchInit.signal);
+        if (attempt + 1 < maxAttempts && (res.status >= 500 || res.status === 408 || res.status === 429)) {
+          await delayWithSignal(withJitter(350 * (attempt + 1)), externalSignal);
           continue;
         }
         return {
@@ -198,13 +203,13 @@ export async function safeFetchJson<T = unknown>(
       }
     } catch (err: unknown) {
       attemptControl.cleanup();
-      if (fetchInit.signal?.aborted) {
+      if (externalSignal?.aborted) {
         throw err instanceof Error
           ? err
           : new DOMException('The operation was aborted.', 'AbortError');
       }
       if (attempt + 1 < maxAttempts) {
-        await delayWithSignal(withJitter(350 * (attempt + 1)), fetchInit.signal);
+        await delayWithSignal(withJitter(350 * (attempt + 1)), externalSignal);
         continue;
       }
       if (attemptControl.didTimeout()) {
