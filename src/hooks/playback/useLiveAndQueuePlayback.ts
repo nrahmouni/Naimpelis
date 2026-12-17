@@ -593,16 +593,25 @@ export function useLiveAndQueuePlayback(
     liveProgramHint?: string,
     activeExtraction?: { reqSeq: number; signal: AbortSignal },
     allowSameChannelBackup = true,
-    failedSignals: Set<number> = new Set()
+    failedSignals: Set<number> = new Set(),
+    selectedSourceUrl?: string
   ) => {
     if (!canChangeMedia) {
       showHostLockNotice(participants.find((p) => p.id === hostId)?.name);
       return;
     }
     const mergedTdtCh = failedSignals.size === 0 ? mergeCustomTdtTracks(tdtCh) : tdtCh;
+    // Custom backups can shift indexes between opening the picker and confirming.
+    if (selectedSourceUrl) {
+      signalIndex = mergedTdtCh.channels.findIndex(track => track.sourceUrl === selectedSourceUrl);
+      if (signalIndex < 0) {
+        setExtractionError('La señal elegida ya no está en la lista. Vuelve a seleccionar el canal.');
+        return;
+      }
+    }
     const effectiveTdtCh = (() => {
       if (
-        signalIndex !== 0 ||
+        selectedSourceUrl || signalIndex !== 0 ||
         failedSignals.size > 0 ||
         (!isTargetMovistarLaLigaChannel(mergedTdtCh.id, mergedTdtCh.dial) &&
           !isTargetMovistarLaLigaChannel(mergedTdtCh.name, mergedTdtCh.dial))
@@ -706,24 +715,24 @@ export function useLiveAndQueuePlayback(
         .filter(({ idx }) => !failedSignals.has(idx));
       const isTvEnv = isGoogleTvEnvironment();
       const rankedCandidates =
-        isTvEnv && failedSignals.size === 0 && signalIndex === 0
+        isTvEnv && failedSignals.size === 0 && signalIndex === 0 && !selectedSourceUrl
           ? rankTdtTracksForTv(effectiveTdtCh.name || effectiveTdtCh.id, effectiveTdtCh.channels).map(({ tr, origIdx }) => ({
               sig: tr,
               idx: origIdx,
             }))
           : candidateSliceBase;
-      const autoTune = failedSignals.size === 0 && signalIndex === 0 && allowSameChannelBackup;
+      const autoTune = failedSignals.size === 0 && signalIndex === 0 && !selectedSourceUrl && allowSameChannelBackup;
       const candidateSlice = autoTune
         ? preferRecentLive(effectiveTdtCh.id, rankedCandidates,
             isTargetMovistarLaLigaChannel(effectiveTdtCh.id, effectiveTdtCh.dial), Date.now(), true)
         : rankedCandidates;
       const primaryCandidate = candidateSlice[0];
-      if ((autoTune || isTvEnv) && failedSignals.size === 0 && signalIndex === 0 && primaryCandidate) {
+      if ((autoTune || isTvEnv) && failedSignals.size === 0 && signalIndex === 0 && !selectedSourceUrl && primaryCandidate) {
         resolvedSignalIndex = primaryCandidate.idx;
         resolvedSignal = primaryCandidate.sig;
       }
       const orderedCandidatesRaw =
-        (autoTune || isTvEnv) && failedSignals.size === 0 && signalIndex === 0
+        (autoTune || isTvEnv) && failedSignals.size === 0 && signalIndex === 0 && !selectedSourceUrl
           ? candidateSlice
           : [
               ...candidateSlice.filter(({ idx }) => idx === signalIndex),
@@ -832,7 +841,7 @@ export function useLiveAndQueuePlayback(
           signal,
           timeoutMs: Math.min(8_000, Math.max(250, preplayDeadline - Date.now())),
         });
-        let preflight = await probe(activeCandidatePool, signalIndex > 0);
+        let preflight = await probe(activeCandidatePool, Boolean(selectedSourceUrl) || signalIndex > 0);
         while (true) {
           if (signal.aborted || reqSeq !== extractionReqSeqRef.current) return;
           for (const url of preflight.discardedTrackUrls || []) discardedSet.add(url);

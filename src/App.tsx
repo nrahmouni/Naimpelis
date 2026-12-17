@@ -1,3 +1,4 @@
+import { usePlaybackPicker } from './components/PlaybackPicker';
 import React, { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { ChannelRowSkeleton } from './components/ui/Skeleton';
@@ -52,6 +53,7 @@ const BetaFeatureIntroModal = lazyWithRetry(() =>
 
 export function App() {
   const c = useAppController();
+  const { catalog, picker } = usePlaybackPicker(c);
   const {
     lang, setLang, profile, savedFriends, onlineUsers, setFriendsModalOpen,
     setIncomingInvite, setFriendAddedNotice,
@@ -703,7 +705,7 @@ export function App() {
                   }
                 >
                   <SectionErrorBoundary sectionName="Catálogo" lang={lang} resetKey={activeWorld}>
-                    <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
+                    <AppWorldsContent controller={catalog} renderPartySidebar={renderPartySidebar} />
                   </SectionErrorBoundary>
                   {!roomState.isInActiveGame && !isPlayerFullscreenStage && activeWorld !== 'sala' && activeWorld !== 'trailers' && (
                     <AppFooter lang={lang} />
@@ -713,8 +715,9 @@ export function App() {
             </div>
           </div>
 
+          {picker}
           <AppWorkspaceModalsBridge
-            controller={c}
+            controller={catalog}
             renderPartySidebar={renderPartySidebar}
             onAcceptGameInvite={handleAcceptGameInvite}
             onDismissGameInvite={handleDismissGameInvite}
@@ -757,7 +760,7 @@ export function App() {
                 <RiffiCompanion lang={lang} movies={quickPool.movies} matches={liveScores} world={activeWorld}
                   onGame={openRiffi} onSports={()=>enterWorld('futbol')}
                   signedIn={Boolean(authUser)} onSignOut={socialActions.handleGoogleSignOut} keyboardOpen={isMobileKeyboardOpen}
-                  onMovie={movie=>{void playback.handlePlayMovie(movie);}}/>
+                  onMovie={movie=>{void catalog.playback.handlePlayMovie(movie);}}/>
               </React.Suspense>
             </SectionErrorBoundary>
           )}
