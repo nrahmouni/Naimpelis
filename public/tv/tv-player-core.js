@@ -1690,9 +1690,9 @@ function applyVideoState(vs, forceReload) {
       liveMaxLatencyDurationCount: isLive ? (samsungTv ? 15 : 12) : 12,
       maxLiveSyncPlaybackRate: 1,
       backBufferLength: smartTv ? 15 : (isLive ? 24 : 30),
-      maxBufferLength: isLive ? (samsungTv ? 24 : (smartTv ? 40 : 45)) : (samsungTv ? 24 : (smartTv ? 32 : 45)),
-      maxMaxBufferLength: isLive ? (samsungTv ? 45 : 60) : (samsungTv ? 45 : (smartTv ? 64 : 90)),
-      maxBufferSize: samsungTv ? 28 * 1000 * 1000 : (smartTv ? 38 * 1000 * 1000 : 60 * 1000 * 1000),
+      maxBufferLength: isLive ? (samsungTv ? 35 : (smartTv ? 60 : 100)) : (samsungTv ? 24 : (smartTv ? 32 : 45)),
+      maxMaxBufferLength: isLive ? (samsungTv ? 60 : (smartTv ? 90 : 120)) : (samsungTv ? 45 : (smartTv ? 64 : 90)),
+      maxBufferSize: isLive ? (samsungTv ? 40 : (smartTv ? 64 : 100)) * 1000 * 1000 : (samsungTv ? 28 : (smartTv ? 38 : 60)) * 1000 * 1000,
       maxBufferHole: samsungTv ? 1.2 : 0.5,
       highBufferWatchdogPeriod: 2,
       nudgeOffset: 0.1,
@@ -1756,8 +1756,8 @@ function applyVideoState(vs, forceReload) {
       var td = Number(details.targetduration);
       var count = details.fragments ? details.fragments.length : 0;
       if (td > 0 && isFinite(td) && count >= 3) {
-        // Up to one minute behind live when the source has enough history.
-        var syncCount = Math.max(1, Math.min(Math.floor(60 / td), count - 2));
+        // Prefer a larger live reserve where the source has enough history; keep Samsung memory bounded.
+        var syncCount = Math.max(1, Math.min(Math.floor((samsungTv ? 60 : 120) / td), count - 2));
         hls.config.liveMaxLatencyDurationCount = Math.max(samsungTv ? 15 : 12, syncCount + 3);
         hls.config.liveSyncDurationCount = syncCount;
       }

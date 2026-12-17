@@ -720,12 +720,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         videoState.isLive && liveDvrNow
           ? Math.max(30, netProfile.maxBufferLength)
           : videoState.isLive && !useLowLatency
-          ? Math.max(isTvClient ? 24 : 45, netProfile.maxBufferLength)
+          ? Math.max(isTvClient ? 35 : 100, netProfile.maxBufferLength)
           : isTvClient
           ? Math.min(netProfile.maxBufferLength, 10)
           : netProfile.maxBufferLength;
       const tvMaxMaxBuf = videoState.isLive && !useLowLatency && !liveDvrNow
-        ? Math.max(tvMaxBuf, isTvClient ? 45 : 60)
+        ? Math.max(tvMaxBuf, isTvClient ? 60 : 120)
         : isTvClient
         ? Math.min(netProfile.maxMaxBufferLength, 18)
         : netProfile.maxMaxBufferLength;
@@ -754,6 +754,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         maxMaxBufferLength: tvMaxMaxBuf,
         ...(videoState.isLive && liveDvrNow
           ? { maxBufferSize: (isTvClient ? 64 : 165) * 1000 * 1000 }
+          : videoState.isLive && !useLowLatency
+          ? { maxBufferSize: (isTvClient ? 48 : 100) * 1000 * 1000 }
           : isTvClient
           ? { maxBufferSize: 32 * 1000 * 1000 }
           : {}),
@@ -996,7 +998,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           const td = Number(details.targetduration);
           const count = details.fragments?.length || 0;
           if (td > 0 && Number.isFinite(td) && count >= 3) {
-            const syncCount = Math.max(1, Math.min(Math.floor(60 / td), count - 2));
+            const syncCount = Math.max(1, Math.min(Math.floor((isTvClient ? 60 : 120) / td), count - 2));
             hls.config.liveMaxLatencyDurationCount = Math.max(12, syncCount + 3);
             hls.config.liveSyncDurationCount = syncCount;
             hls.config.maxLiveSyncPlaybackRate = 1;

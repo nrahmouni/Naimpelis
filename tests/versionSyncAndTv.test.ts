@@ -93,6 +93,6 @@ describe('Cross-Platform Version Control & Google TV 10-Foot UI', () => {
     expect(combined).toContain('liveSyncDurationCount: isLive ? (samsungTv ? 5 : (googleTv ? 5 : (isDvbLive ? 3 : 4))) : 3');
     expect(combined).toContain('Date.now() - tvHealthyStreakSince >= 30000');
     expect(combined).not.toContain('nonFatalNetErrors++');
-    expect(combined).toContain('Math.min(Math.floor(60 / td), count - 2)');
+    expect(combined).toContain('Math.min(Math.floor((samsungTv ? 60 : 120) / td), count - 2)');
   });
 });

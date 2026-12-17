@@ -85,8 +85,8 @@ describe('Stream routing, Nginx 424 bypass & player startup watchdog regressions
     expect(engineSrc).toContain('? (useLowLatency ? 2 : 4)');
     expect(engineSrc).toContain('hls.config.liveSyncDurationCount = useLowLatency ? 2 : isDvbLiveUrl ? 3 : 4');
     expect(engineSrc).toContain('Date.now() - healthyClockSince >= 30_000');
-    expect(engineSrc).toContain('Math.min(Math.floor(60 / td), count - 2)');
-    expect(engineSrc).toContain('isTvClient ? 45 : 60');
+    expect(engineSrc).toContain('Math.min(Math.floor((isTvClient ? 60 : 120) / td), count - 2)');
+    expect(engineSrc).toContain('isTvClient ? 60 : 120');
     expect(engineSrc).toContain('createLivePlaybackHealthMonitor({ continuityFirst: true })');
     expect(engineSrc).toContain('hls.startLoad(video.currentTime > 0 ? video.currentTime : -1)');
     expect(engineSrc).toContain('manifest_startup_timeout');

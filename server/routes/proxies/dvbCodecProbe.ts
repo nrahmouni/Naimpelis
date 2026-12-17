@@ -619,7 +619,7 @@ export function buildDvbLiveFfmpegArgs(options: {
     '-hls_time',
     '2',
     '-hls_list_size',
-    '30',
+    '90',
     ...(Number.isFinite(startNumber) && startNumber > 0
       ? ['-start_number', String(Math.floor(startNumber))]
       : []),

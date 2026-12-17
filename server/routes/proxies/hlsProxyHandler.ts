@@ -51,7 +51,7 @@ import {
 } from '../../services/streamStabilityTracker.ts';
 import {
   enforceRangePolicy,
-  injectHlsStartDirective,
+  injectAdaptiveLiveHlsStart,
   resolveDomainHeaderProfile,
   stripProxyAndInternalHeaders,
 } from './domainHeaderProfiles.ts';
@@ -886,7 +886,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         /#EXT-X-PLAYLIST-TYPE:\s*VOD/i.test(manifestText) ||
         (!manifestText.includes('#EXT-X-MEDIA-SEQUENCE') && targetUrl.includes('ibra.lat'));
       if (!isStaticVodManifest) {
-        finalManifest = injectHlsStartDirective(finalManifest, -4);
+        finalManifest = injectAdaptiveLiveHlsStart(finalManifest, 120);
       }
 
       const cacheTtl = !forceAac ? manifestCacheTtlMs(targetUrl, baseUrl, manifestText) : 0;

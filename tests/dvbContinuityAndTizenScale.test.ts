@@ -100,7 +100,7 @@ describe('DVB live playlist continuity across FFmpeg restarts', () => {
 
     const listSizeIdx = args.indexOf('-hls_list_size');
     expect(listSizeIdx).toBeGreaterThan(-1);
-    expect(args[listSizeIdx + 1]).toBe('30');
+    expect(args[listSizeIdx + 1]).toBe('90');
 
     const startNumIdx = args.indexOf('-start_number');
     expect(startNumIdx).toBeGreaterThan(-1);

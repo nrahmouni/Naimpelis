@@ -21,7 +21,7 @@ import {
 import { sanitizeLiveSegmentPayload } from '../../routes/proxies/proxyUtils.ts';
 import {
   enforceRangePolicy,
-  injectHlsStartDirective,
+  injectAdaptiveLiveHlsStart,
   stripProxyAndInternalHeaders,
 } from '../../routes/proxies/domainHeaderProfiles.ts';
 
@@ -165,7 +165,7 @@ export function rewritePlaylistWithOpaqueTokens(
     }
   }
 
-  return injectHlsStartDirective(out.join('\n') + '\n', -12);
+  return injectAdaptiveLiveHlsStart(out.join('\n') + '\n', 120);
 }
 
 export interface BelixPlaylistFetchResult {

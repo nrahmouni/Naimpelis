@@ -362,3 +362,13 @@ export function injectHlsStartDirective(manifestText: string, offsetSeconds = -1
 
   return out.join('\n');
 }
+
+/** Choose a live start offset from actual complete segment durations. Never ask for expired media. */
+export function injectAdaptiveLiveHlsStart(manifestText: string, maxDelaySeconds = 120): string {
+  const durations = Array.from(manifestText.matchAll(/^#EXTINF:\s*(\d+(?:\.\d+)?),/gm), m => Number(m[1]));
+  if (durations.length < 3 || durations.some(d => !Number.isFinite(d) || d <= 0)) return manifestText;
+  const available = durations.slice(2).reduce((sum, d) => sum + d, 0);
+  const delay = Math.min(maxDelaySeconds, available);
+  if (!Number.isFinite(delay) || delay < 1) return manifestText;
+  return injectHlsStartDirective(manifestText, -Math.floor(delay));
+}
