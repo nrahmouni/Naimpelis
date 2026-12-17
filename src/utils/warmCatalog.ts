@@ -14,7 +14,7 @@ export function takeWarmCatalog<T>(input: string): T | undefined {
   const prefix = '/api/extract/stream?';
   if (!input.startsWith(prefix)) return;
   const params = new URLSearchParams(input.slice(prefix.length));
-  if (params.has('force') || params.has('url') || params.has('pollId')) return;
+  if (params.has('force') || params.has('forceSpanish') || Boolean(params.get('url')) || params.has('pollId')) return;
   const key = catalogKey(params);
   const entry = ready.get(key);
   if (!entry) return;
@@ -40,14 +40,14 @@ export function warmCatalog(params: URLSearchParams, delay = 120) {
       priority: 'low', signal: controller.signal, cache: 'no-store',
     }).then(async response => {
       const data = response.ok ? await response.json() : null;
-      if (!data?.success) return invalidate();
-      if (!data.streamUrl || !params.has('tmdbId') || params.has('force') ||
-          params.has('url') || prepared.get(key) !== until || until <= Date.now()) return;
+      if (!data?.success || data.languageFallbackUsed || !['hls','direct'].includes(data.mode)) return invalidate();
+      if (!data.streamUrl || !params.get('tmdbId') || params.has('force') || params.has('forceSpanish') ||
+          Boolean(params.get('url')) || prepared.get(key) !== until || until <= Date.now()) return;
       // The deduplication window is not the lifetime of a playable handoff.
       // Keep resolved links briefly and never beyond the upstream expiry.
       const now = Date.now();
       const advertisedExpiry = typeof data.expiresAt === 'number' && Number.isFinite(data.expiresAt) ? data.expiresAt : Infinity;
-      const expires = Math.min(until, now + 12_000, advertisedExpiry);
+      const expires = Math.min(until, now + 20_000, advertisedExpiry - 2_000);
       if (expires <= now) return invalidate();
       const entry = { data, expires };
       if (ready.size >= 8) ready.delete(ready.keys().next().value!);

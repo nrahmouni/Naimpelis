@@ -198,11 +198,19 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
       episodes[0]?.episodeNumber ||
       1;
     if (forceSpanishSeriesActive) return; // Explicit fresh lookup bypasses the shared cache.
+    const target = episodes.find(ep => ep.episodeNumber === targetEp);
+    if (!target) return;
     return warmCatalog(new URLSearchParams({
       mediaType: 'tv',
       tmdbId: String(selectedSeries.tmdbId),
-      season: String(selectedSeries.activeSeason),
-      episode: String(targetEp),
+      season: String(target.seasonNumber),
+      episode: String(target.episodeNumber),
+      ...(selectedSeries.movidyUrl ? { movidyUrl: selectedSeries.movidyUrl } : {}),
+      ...(selectedSeries.gnulaUrl ? { gnulaUrl: selectedSeries.gnulaUrl } : {}),
+      ...(selectedSeries.vestUrl ? { vestUrl: selectedSeries.vestUrl } : {}),
+      ...(selectedSeries.originalTitle ? { origTitle: selectedSeries.originalTitle } : {}),
+      ...(selectedSeries.year && /^\d{4}$/.test(selectedSeries.year) ? { year: selectedSeries.year } : {}),
+      episodeTitle: target.title || '',
       preferLang: seriesModalLang || 'ES',
       title: selectedSeries.title || '',
       ...(checkIsNestedSandboxFrame() ? { sandboxed: '1' } : {}),

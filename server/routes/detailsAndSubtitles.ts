@@ -241,7 +241,7 @@ export function registerDetailsAndSubtitlesRoutes(
       if (!cleanId || cleanId === '0') return res.status(400).json({ success: false });
 
       const langParam = String(req.query.lang || 'es').toLowerCase() === 'en' ? 'en-US' : 'es-ES';
-      const cacheKey = `v7|${effectiveMediaType}|${cleanId}|${langParam}|${movidyUrlHint}|${gnulaUrlHint}`;
+      const cacheKey = `v8|${effectiveMediaType}|${cleanId}|${langParam}|${movidyUrlHint}|${gnulaUrlHint}`;
       const cached = !force ? richDetailsCache.get(cacheKey) : undefined;
       if (cached && Date.now() - cached.ts < 10 * 60 * 1000) {
         return res.json({ success: true, details: cached.details });
@@ -371,7 +371,7 @@ export function registerDetailsAndSubtitlesRoutes(
             force,
           }).catch(() => [] as ('ES' | 'LAT' | 'VOSE' | 'EN')[]),
           new Promise<('ES' | 'LAT' | 'VOSE' | 'EN')[]>((resolve) =>
-            setTimeout(() => resolve([]), force ? 4400 : 750)
+            setTimeout(() => resolve([]), force ? 8000 : 6500)
           ),
         ]),
         fetchTmdbTitleLogo(Number(cleanId), effectiveMediaType, req.query.lang === 'en' ? 'en' : 'es'),
@@ -383,16 +383,8 @@ export function registerDetailsAndSubtitlesRoutes(
         : [];
       const isSpanishNative = origLang === 'es' || origCountries.includes('ES');
 
-      const availableLanguages: ('ES' | 'LAT' | 'VOSE' | 'EN')[] =
-        probedLanguages.length > 0
-          ? isSpanishNative && !probedLanguages.includes('ES')
-            ? ['ES', ...probedLanguages]
-            : probedLanguages
-          : isReleasedTmdbTitle
-          ? isSpanishNative || langParam === 'es-ES'
-            ? ['ES', 'EN']
-            : ['EN']
-          : [];
+      // Catalog metadata alone is not evidence that an audio option exists.
+      const availableLanguages: ('ES' | 'LAT' | 'VOSE' | 'EN')[] = probedLanguages;
 
       const ytVideos = allVideosResolved.filter((v) => v && v.site === 'YouTube' && v.key);
       const officialTrailer =

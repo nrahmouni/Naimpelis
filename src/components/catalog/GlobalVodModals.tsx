@@ -117,6 +117,7 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
       const cached = !forceSpanishProbe ? readSeriesSeason(tmdbId, seasonNum, apiLang) : null;
       const warmSeason = cached && keepSources(cached);
       setLoadingSeriesDetails(!warmSeason);
+      setProbingSeriesLangs(true);
       const curr = selectedSeriesRef.current;
       if (forceSpanishProbe) {
         setSeriesModalLang('ES');
@@ -262,6 +263,7 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
           if (reqSeq === seriesFetchSeqRef.current) {
             setSelectedSeries(prev => prev && { ...prev, episodeLoadFailed: true });
             setLoadingSeriesDetails(false);
+            setProbingSeriesLangs(false);
           }
         });
     },

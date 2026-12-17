@@ -1,6 +1,7 @@
 import { FeatureTitle } from '../design-system/FeatureTitle';
 import { dismissDetails, SheetGrip } from '../design-system/SheetGrip';
 import { warmCatalog } from '../utils/warmCatalog';
+import { LanguageLoadingProgress } from './catalog/LanguageLoadingProgress';
 import { getTheatricalReleaseState } from '../utils/theatricalRelease';
 import { movieRequest } from '../utils/movieRequest';
 import { checkIsNestedSandboxFrame } from '../utils/appSessionHelpers';
@@ -501,13 +502,10 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const overview = details?.overview || item.overview;
   const rawBackdrop = details?.backdrop || item.backdrop || item.poster;
   const backdrop = upgradeTmdbArtwork(rawBackdrop, 'w1280');
-  const hasProbedLanguages = Array.isArray(details?.availableLanguages);
-  const probedLanguages = Array.isArray(details?.availableLanguages) ? details.availableLanguages : null;
-  const availableLangSet = new Set<MovieAudioLangPreference>(
-    probedLanguages && probedLanguages.length > 0
-      ? probedLanguages
-      : ['ES', 'LAT', 'VOSE', 'EN']
-  );
+  const probedLanguages = Array.isArray(details?.availableLanguages) ? details.availableLanguages : [];
+  const availableLangSet = new Set<MovieAudioLangPreference>(probedLanguages);
+  const checkingLanguages = loading || forcingSpanish;
+  const visibleAudioOptions = AUDIO_LANGUAGE_OPTIONS.filter(opt => availableLangSet.has(opt.code));
 
   const ambientGlow = details?.dominantColor || extractSafeAmbientColor(title);
 
@@ -635,16 +633,14 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 <span className="font-semibold text-zinc-200">
                   {pickLang(lang, { es: 'Idioma de audio', ca: "Idioma d'àudio", en: 'Audio language' })}
                 </span>
-                {loading && !hasProbedLanguages && (
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[#A1A6B8]">
-                    <RiffanSpinner size={12} />
-                    {pickLang(lang, { es: 'Comprobando disponibilidad…', ca: 'Comprovant…', en: 'Checking availability…' })}
-                  </span>
-                )}
               </div>
-              <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={pickLang(lang, { es: 'Idioma de audio', ca: "Idioma d'àudio", en: 'Audio language' })}>
-                {AUDIO_LANGUAGE_OPTIONS.map((opt) => {
-                  const isAvailable = !hasProbedLanguages || availableLangSet.has(opt.code);
+              <LanguageLoadingProgress key={item.id} lang={lang} active={checkingLanguages} confirmed={visibleAudioOptions.length > 0} />
+              {!checkingLanguages && visibleAudioOptions.length === 0 && (
+                <p className="text-xs text-zinc-400">{pickLang(lang,{es:'Idiomas sin confirmar. Puedes comprobarlos al reproducir.',ca:'Idiomes sense confirmar. Pots comprovar-los en reproduir.',en:'Languages not confirmed. You can check them when playing.'})}</p>
+              )}
+              {!checkingLanguages && <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={pickLang(lang, { es: 'Idioma de audio', ca: "Idioma d'àudio", en: 'Audio language' })}>
+                {visibleAudioOptions.map((opt) => {
+                  const isAvailable = availableLangSet.has(opt.code);
                   const isSelected = selectedAudioLang === opt.code;
                   const label = pickLang(lang, { es: opt.labelEs, ca: opt.labelCa, en: opt.labelEn });
                   return (
@@ -685,7 +681,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     </button>
                   );
                 })}
-              </div>
+              </div>}
             </div>
               );
             })()}

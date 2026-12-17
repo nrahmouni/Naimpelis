@@ -1038,13 +1038,8 @@ export async function handleTvLanguagesRequest(req: express.Request, res: expres
       force,
     });
 
-    const normalizedProbed =
-      isSpanishOriginShow && probedLanguages.length > 0 && !probedLanguages.includes('ES')
-        ? (['ES', ...probedLanguages] as ('ES' | 'LAT' | 'VOSE' | 'EN')[])
-        : probedLanguages;
-
-    const availableLanguages: ('ES' | 'LAT' | 'VOSE' | 'EN')[] =
-      normalizedProbed.length > 0 ? normalizedProbed : isReleasedShow ? ['ES', 'EN'] : [];
+    const normalizedProbed = probedLanguages;
+    const availableLanguages: ('ES' | 'LAT' | 'VOSE' | 'EN')[] = normalizedProbed;
 
     if (normalizedProbed.length > 0) {
       tvLangProbeCache.set(cacheKey, { availableLanguages: normalizedProbed, ts: Date.now() });

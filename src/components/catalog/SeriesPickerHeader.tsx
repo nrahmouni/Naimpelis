@@ -23,7 +23,7 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { shareDedicatedLink } from '../../utils/shareDedicatedLink';
 import { PosterImage } from '../ui/PosterImage';
-import { RiffanSpinner } from '../ui/RiffanIcons';
+import { LanguageLoadingProgress } from './LanguageLoadingProgress';
 import {
   FlagBadgeSvg,
   LANGUAGE_LABELS,
@@ -157,7 +157,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
       Array.isArray(selectedSeries.availableLanguages) &&
       selectedSeries.availableLanguages.length > 0
         ? selectedSeries.availableLanguages
-        : (['ES', 'LAT', 'VOSE', 'EN'] as const);
+        : [];
     return Array.from(new Set(raw.map((c) => normalizeLangCode(c))));
   }, [selectedSeries.availableLanguages]);
 
@@ -418,8 +418,9 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
         )}
 
         {/* Compact Language Chip with Integrated "Force Spanish" Popover */}
-        <div ref={langMenuRef} className="relative shrink-0">
-          <button
+        <div ref={langMenuRef} className="relative shrink-0 min-w-0">
+          <LanguageLoadingProgress key={selectedSeries.tmdbId + ':' + selectedSeries.activeSeason} lang={lang} active={loadingSeriesDetails || probingSeriesLangs} confirmed={availableLangs.length > 0} compact />
+          {!loadingSeriesDetails && !probingSeriesLangs && <button
             type="button"
             onClick={() => {
               triggerHaptic('light');
@@ -438,20 +439,12 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
                 : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/12 text-white'
             }`}
           >
-            <FlagBadgeSvg code={activeLangMeta.flag} className="w-4.5 h-3 shrink-0" />
-            <span>{activeLangMeta.short}</span>
-            {probingSeriesLangs ? (
-              <RiffanSpinner size={13} className="shrink-0" />
-            ) : (
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${
-                  langMenuOpen ? 'rotate-180 text-[#A78BFA]' : ''
-                }`}
-              />
-            )}
-          </button>
+            {availableLangs.length > 0 && <FlagBadgeSvg code={activeLangMeta.flag} className="w-4.5 h-3 shrink-0" />}
+            <span>{availableLangs.length > 0 ? activeLangMeta.short : pickLang(lang,{es:'Idiomas sin confirmar',ca:'Idiomes sense confirmar',en:'Languages unconfirmed'})}</span>
+            <ChevronDown className={`w-3.5 h-3.5 text-zinc-400 transition-transform ${langMenuOpen ? 'rotate-180 text-[#A78BFA]' : ''}`} />
+          </button>}
 
-          {langMenuOpen && (
+          {langMenuOpen && !loadingSeriesDetails && !probingSeriesLangs && (
             <div
               role="listbox"
               className="absolute right-0 mt-2 z-[120] w-64 rounded-2xl bg-[#0D0D12]/98 backdrop-blur-2xl border border-white/[0.1] p-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.9)] space-y-1"

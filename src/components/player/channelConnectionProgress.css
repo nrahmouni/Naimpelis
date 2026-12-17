@@ -24,3 +24,11 @@
 
 /* Keep the player chrome behind the opaque connection surface. */
 [data-live-connecting="true"] .rtv-center-transport,[data-live-connecting="true"] .rtv-buffer-note,[data-live-connecting="true"] .rtv-player-osd-actions {visibility:hidden!important;pointer-events:none!important;}
+
+/* Catalog language lookup shares the player's visual vocabulary, without covering metadata. */
+.rtv-language-progress {width:100%;max-width:400px;display:flex;flex-direction:column;gap:8px;margin:6px auto 10px;padding:12px 0;}
+.rtv-language-progress.is-compact {width:clamp(124px,24vw,200px);padding:4px 0;margin:0;gap:5px;}
+.rtv-language-progress .rtv-connection-label {font-size:12px;}
+.rtv-language-progress.is-compact .rtv-connection-label {font-size:10px;}
+.rtv-language-progress.is-compact .rtv-connection-percent {font-size:11px;}
+.rtv-language-progress.is-compact .rtv-connection-track {height:4px;}
