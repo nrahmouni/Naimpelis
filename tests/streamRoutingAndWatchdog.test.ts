@@ -51,12 +51,16 @@ describe('Stream routing, Nginx 424 bypass & player startup watchdog regressions
     expect(probeSrc).toContain('isProviderViewerActive(targetProviderId)');
   });
 
-  it('wires dvb-live liveSyncDurationCount=1, pre-manifest timer, and live black-screen failover', () => {
+  it('keeps stable live-edge distance, pre-manifest timer, and live black-screen failover', () => {
     const engineSrc = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/player/useHlsPlaybackEngine.ts'),
       'utf8'
     );
     expect(engineSrc).toContain('liveSyncDurationCount: isDvbLiveUrl');
+    expect(engineSrc).toContain('? (useLowLatency ? 2 : 3)');
+    expect(engineSrc).toContain('? (useLowLatency ? 2 : 4)');
+    expect(engineSrc).toContain('hls.config.liveSyncDurationCount = useLowLatency ? 2 : isDvbLiveUrl ? 3 : 4');
+    expect(engineSrc).toContain('Date.now() - healthyClockSince >= 30_000');
     expect(engineSrc).toContain('manifest_startup_timeout');
     expect(engineSrc).toContain('live_startup_black_screen');
     expect(engineSrc).toContain('errResponseCode === 424');

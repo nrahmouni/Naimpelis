@@ -468,7 +468,7 @@ function startLiveStallMonitor() {
       videoStallReconnectTried = false;
       if (!tvHealthyStreakSince) {
         tvHealthyStreakSince = nowMs;
-      } else if (nowMs - tvHealthyStreakSince >= 15000) {
+      } else if (nowMs - tvHealthyStreakSince >= 30000) {
         tvAutoResyncState = { key: tvAutoResyncState.key || '', attempts: [], last: 0 };
         tvStandbyRetryCount = 0;
         if (activeLiveChannel) {
@@ -1689,8 +1689,8 @@ function applyVideoState(vs, forceReload) {
       startFragPrefetch: true,
       testBandwidth: false,
       startPosition: isLive ? -1 : targetSec,
-      liveSyncDurationCount: isLive ? (samsungTv ? 5 : (googleTv ? 4 : (smartTv ? 3 : (isDvbLive ? 2 : 3)))) : 3,
-      liveMaxLatencyDurationCount: isLive ? (samsungTv ? 15 : (googleTv ? 12 : (smartTv ? 9 : 8))) : 12,
+      liveSyncDurationCount: isLive ? (samsungTv ? 5 : (googleTv ? 5 : (isDvbLive ? 3 : 4))) : 3,
+      liveMaxLatencyDurationCount: isLive ? (samsungTv ? 15 : 12) : 12,
       maxLiveSyncPlaybackRate: isLive && !googleTv && !samsungTv ? 1.03 : 1,
       backBufferLength: smartTv ? 15 : (isLive ? 24 : 30),
       maxBufferLength: samsungTv ? 24 : (smartTv ? 32 : (isLive ? 36 : 45)),
@@ -1754,7 +1754,6 @@ function applyVideoState(vs, forceReload) {
       tvInspectTurboRouteHeader(data);
     });
     var nonFatalMediaErrors = 0;
-    var nonFatalNetErrors = 0;
     var lastNonFatalMediaAt = 0;
     var bufferQuotaBursts = 0;
     var lastBufferFlushAt = 0;
@@ -1786,11 +1785,12 @@ function applyVideoState(vs, forceReload) {
       }
     }
     hls.on(window.Hls.Events.FRAG_BUFFERED, function () {
-      nonFatalMediaErrors = 0;
-      nonFatalNetErrors = 0;
-      if (bufferQuotaBursts > 0) bufferQuotaBursts = 0;
-      if (netErrorCount > 0) netErrorCount = 0;
-      if (mediaErrorCount > 0) mediaErrorCount = 0;
+      if (!isLive || (tvHealthyStreakSince && Date.now() - tvHealthyStreakSince >= 30000)) {
+        nonFatalMediaErrors = 0;
+        if (bufferQuotaBursts > 0) bufferQuotaBursts = 0;
+        if (netErrorCount > 0) netErrorCount = 0;
+        if (mediaErrorCount > 0) mediaErrorCount = 0;
+      }
     });
     hls.on(window.Hls.Events.ERROR, function (_ev, data) {
       if (hlsInstance !== hls || !data) return;
@@ -1844,15 +1844,10 @@ function applyVideoState(vs, forceReload) {
             data.details === window.Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT ||
             data.details === window.Hls.ErrorDetails.MANIFEST_LOAD_ERROR)
         ) {
-          // The mobile engine leaves nonfatal requests to HLS.js. Android TV
-          // must do the same instead of aborting an active fragment retry.
-          if (googleTv || samsungTv) return;
-          nonFatalNetErrors++;
-          if (nonFatalNetErrors >= 3) {
-            nonFatalNetErrors = 0;
-            try { hls.startLoad(-1); } catch (e) {}
-            return;
-          }
+          // HLS.js owns nonfatal retries on every TV platform. Restarting here
+          // aborts its in-flight request and can cause a permanent retry loop.
+          if (videoEl.readyState < 3) tvHealthyStreakSince = 0;
+          return;
         }
         if (
           data.type === window.Hls.ErrorTypes.MEDIA_ERROR &&
@@ -1875,6 +1870,7 @@ function applyVideoState(vs, forceReload) {
         }
         return;
       }
+      if (isLive) tvHealthyStreakSince = 0;
       if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR) {
         netErrorCount++;
         if (!directCorsRetried && nextUrl.indexOf('http') === 0 && nextUrl.indexOf('/api/') === -1) {

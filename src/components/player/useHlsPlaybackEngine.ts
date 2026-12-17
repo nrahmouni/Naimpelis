@@ -719,10 +719,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       const tvMaxBuf =
         videoState.isLive && liveDvrNow
           ? Math.max(30, netProfile.maxBufferLength)
+          : videoState.isLive && !useLowLatency
+          ? Math.max(isTvClient ? 18 : 24, netProfile.maxBufferLength)
           : isTvClient
           ? Math.min(netProfile.maxBufferLength, 10)
           : netProfile.maxBufferLength;
-      const tvMaxMaxBuf = isTvClient
+      const tvMaxMaxBuf = videoState.isLive && !useLowLatency && !liveDvrNow
+        ? Math.max(tvMaxBuf, isTvClient ? 30 : 48)
+        : isTvClient
         ? Math.min(netProfile.maxMaxBufferLength, 18)
         : netProfile.maxMaxBufferLength;
       const hls = new Hls({
@@ -734,23 +738,17 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         capLevelToPlayerSize: fastAbr.capLevelToPlayerSize,
         startPosition: targetResumeSec > 3 ? targetResumeSec : -1,
         liveSyncDurationCount: isDvbLiveUrl
-          ? 1
+          ? (useLowLatency ? 2 : 3)
           : videoState.isLive
-          ? useLowLatency
-            ? 1
-            : 2
+          ? (useLowLatency ? 2 : 4)
           : 2,
         liveMaxLatencyDurationCount:
           videoState.isLive && liveDvrNow
             ? Infinity
-            : isDvbLiveUrl
-            ? 5
             : useLowLatency
-            ? 4
-            : isTvClient
-            ? 6
-            : 6,
-        maxLiveSyncPlaybackRate: liveDvrNow ? 1.0 : useLowLatency ? 1.12 : 1.06,
+            ? 5
+            : 12,
+        maxLiveSyncPlaybackRate: liveDvrNow ? 1.0 : useLowLatency ? 1.06 : 1.02,
         backBufferLength: videoState.isLive && liveDvrNow ? (isTvClient ? 180 : 600) : isTvClient ? 8 : netProfile.tier === 'saver' ? 15 : 30,
         maxBufferLength: tvMaxBuf,
         maxMaxBufferLength: tvMaxMaxBuf,
@@ -780,12 +778,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             : 1
           : 2,
         manifestLoadingRetryDelay: 200,
-        levelLoadingTimeOut: videoState.isLive ? (isDvbLiveUrl ? 7_500 : 4_800) : 5_000,
-        levelLoadingMaxRetry: videoState.isLive ? 1 : 2,
-        levelLoadingRetryDelay: 200,
+        levelLoadingTimeOut: videoState.isLive ? 10_000 : 5_000,
+        levelLoadingMaxRetry: videoState.isLive ? 3 : 2,
+        levelLoadingRetryDelay: videoState.isLive ? 500 : 200,
         fragLoadingTimeOut: videoState.isLive ? 14_000 : 10_000,
-        fragLoadingMaxRetry: videoState.isLive ? 3 : 2,
-        fragLoadingRetryDelay: 250,
+        fragLoadingMaxRetry: videoState.isLive ? 4 : 2,
+        fragLoadingRetryDelay: videoState.isLive ? 500 : 250,
       });
       hlsRef.current = hls;
 
@@ -1237,9 +1235,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             void manifestHasAudioCodec;
             const nowFrameMs = Date.now();
             const clock = video.currentTime;
-            if (!video.paused && lastHealthyClock >= 0 && clock > lastHealthyClock + 0.1) {
+            if (!video.paused && video.readyState >= 3 && lastHealthyClock >= 0 && clock > lastHealthyClock + 0.1) {
               if (!healthyClockSince) healthyClockSince = nowFrameMs;
-              if (nowFrameMs - healthyClockSince >= 15_000) liveWatchdogReloads = 0;
+              if (nowFrameMs - healthyClockSince >= 30_000) liveWatchdogReloads = 0;
             } else healthyClockSince = 0;
             lastHealthyClock = clock;
             const frameStats = readVideoPlaybackStats();
@@ -1464,9 +1462,13 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       hls.on(Hls.Events.FRAG_BUFFERED, () => {
         markStartupStage('firstFragmentBuffered');
         clearPreManifestTimer();
-        networkRecoveries = 0;
-        liveNetworkStallBurst = 0;
-        if (!videoState.isLive || (healthyClockSince && Date.now() - healthyClockSince >= 15_000)) liveExhaustedReconnects = 0;
+        // A single buffered fragment does not prove that the live feed recovered.
+        if (!videoState.isLive || (healthyClockSince && Date.now() - healthyClockSince >= 30_000)) {
+          networkRecoveries = 0;
+          liveNetworkStallBurst = 0;
+          liveExhaustedReconnects = 0;
+          if (videoState.isLive) mediaRecoveries = 0;
+        }
         setStreamError(null);
         if (video.readyState >= 2 && (videoState.isLive || video.videoWidth > 0)) {
           clearStartupBufferingTimer();
@@ -1735,6 +1737,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             // Nonfatal errors already have an HLS.js retry in flight. Calling
             // startLoad here aborts that request and resets its retry budget.
             if (!isActuallyStarving || pendingSwitch) return;
+            healthyClockSince = 0;
             liveNetworkStallBurst += 1;
             if (liveNetworkStallBurst >= 2 && video.readyState < 3) {
               setStreamRefreshPhase(liveNetworkStallBurst >= 3 ? 'reconnecting' : 'recovering');
@@ -1763,6 +1766,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           }
           return;
         }
+        if (videoState.isLive) healthyClockSince = 0;
         const uaErr = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
         const touchPtsErr = typeof navigator !== 'undefined' ? navigator.maxTouchPoints || 0 : 0;
         const isRealAppleHls = isRealAppleEngine(
@@ -2422,15 +2426,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     try {
       hls.config.backBufferLength = liveDvrEnabled ? 600 : 30;
       hls.config.lowLatencyMode = useLowLatency && !isDvbLiveUrl;
-      hls.config.liveSyncDurationCount = isDvbLiveUrl ? 1 : useLowLatency ? 2 : 3;
+      hls.config.liveSyncDurationCount = useLowLatency ? 2 : isDvbLiveUrl ? 3 : 4;
       hls.config.liveMaxLatencyDurationCount = liveDvrEnabled
         ? Infinity
-        : useLowLatency
-        ? isDvbLiveUrl
-          ? 5
-          : 4
-        : 8;
-      hls.config.maxLiveSyncPlaybackRate = liveDvrEnabled ? 1.0 : useLowLatency ? 1.12 : 1.05;
+        : useLowLatency ? 5 : 12;
+      hls.config.maxLiveSyncPlaybackRate = liveDvrEnabled ? 1.0 : useLowLatency ? 1.06 : 1.02;
     } catch {
       // ignore read-only config edge cases
     }
