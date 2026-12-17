@@ -266,6 +266,9 @@ var videoNoAudioAnchorTime = 0;
 var videoNoAudioTranscodeRetriedUrl = '';
 var videoStallReconnectTried = false;
 var tvAutoResyncState = {key:'',attempts:[],last:0};
+var tvLivePlayRequested = false;
+var tvFrameWatch = { count: null, since: 0 };
+var tvUnexpectedPauseAt = 0;
 
 function stopLiveStallMonitor() {
   if (videoStallWatchInterval) {
@@ -278,6 +281,8 @@ function stopLiveStallMonitor() {
   videoNoAudioStartedAt = 0;
   videoNoAudioAnchorTime = 0;
   videoStallReconnectTried = false;
+  tvFrameWatch = { count: null, since: 0 };
+  tvUnexpectedPauseAt = 0;
 }
 
 // Only restart a live stream when playback really stopped; a depleted buffer
@@ -319,6 +324,39 @@ function tryTvAutoResync() {
   playTdtChannelOnTv(ch,activeLiveTrackIdx);
   return true;
 }
+// Older Tizen engines may expose only webkitDecodedFrameCount. A zero or
+// unavailable counter is not evidence of a freeze.
+function tvReadFrameCount(video) {
+  try {
+    if (typeof video.getVideoPlaybackQuality === 'function') {
+      var quality = video.getVideoPlaybackQuality();
+      if (quality && isFinite(quality.totalVideoFrames) && quality.totalVideoFrames > 0) {
+        return Math.max(0, quality.totalVideoFrames - (quality.droppedVideoFrames || 0));
+      }
+    }
+    if (typeof video.webkitDecodedFrameCount === 'number' && video.webkitDecodedFrameCount > 0) {
+      return Math.max(0, video.webkitDecodedFrameCount - (video.webkitDroppedFrameCount || 0));
+    }
+  } catch (e) {}
+  return null;
+}
+function tvFrameFreezeMs(state, count, now) {
+  if (count === null || !isFinite(count) || count <= 0) {
+    state.count = null; state.since = 0; return 0;
+  }
+  if (state.count === null || state.count !== count) {
+    state.count = count; state.since = now; return 0;
+  }
+  return Math.max(0, now - state.since);
+}
+function tvSetUserPlaybackIntent(playing) {
+  tvLivePlayRequested = Boolean(playing);
+  tvUnexpectedPauseAt = 0;
+  tvFrameWatch = {count:null,since:0};
+  videoStallStartedAt = 0;
+  videoStallReconnectTried = false;
+  videoLastProgressTime = -1;
+}
 function startLiveStallMonitor() {
   stopLiveStallMonitor();
   videoStallWatchInterval = setInterval(function () {
@@ -326,7 +364,7 @@ function startLiveStallMonitor() {
       activeScreen !== 'player' ||
       !currentIsLive ||
       !videoEl ||
-      videoEl.paused ||
+      !tvLivePlayRequested ||
       autoFailoverLock ||
       (currentMode !== 'hls' && currentMode !== 'direct')
     ) {
@@ -334,9 +372,22 @@ function startLiveStallMonitor() {
       videoAudioOnlyStartedAt = 0;
       videoNoAudioStartedAt = 0;
       videoStallReconnectTried = false;
+      tvFrameWatch = {count:null,since:0};
+      tvUnexpectedPauseAt = 0;
       return;
     }
     var nowMs = Date.now();
+    var samsung = typeof isTizenDevice !== 'undefined' && isTizenDevice;
+    // Never auto-resume a deliberate pause or a paired session. Only recover
+    // a local live decoder which previously produced video.
+    if (videoEl.paused || videoEl.ended) {
+      if (samsung && isLocalPlayback && !isPaired && (videoLastProgressTime >= 0 || videoEl.ended)) {
+        if (!tvUnexpectedPauseAt) tvUnexpectedPauseAt = nowMs;
+        if (nowMs - tvUnexpectedPauseAt >= 4500 && tryTvAutoResync()) return;
+      }
+      return;
+    }
+    tvUnexpectedPauseAt = 0;
     // Recover video pipeline in-place if audio plays while videoWidth stays 0; never switch live signals automatically
     if (videoEl.readyState >= 2 && (!videoEl.videoWidth || videoEl.videoWidth === 0)) {
       if (!videoAudioOnlyStartedAt) {
@@ -355,8 +406,13 @@ function startLiveStallMonitor() {
     videoAudioOnlyStartedAt = 0;
     // Wait for initial metadata, but monitor rebuffering after playback has started.
     if (videoLastProgressTime < 0 && (videoEl.readyState < 2 || !videoEl.videoWidth)) return;
-    if (videoEl.seeking) { videoStallStartedAt = 0; videoLastProgressTime = -1; return; }
+    if (videoEl.seeking) { videoStallStartedAt = 0; videoLastProgressTime = -1; tvFrameWatch = {count:null,since:0}; return; }
     var curT = Number(videoEl.currentTime || 0);
+    // A Samsung decoder can freeze video while the audio/media clock moves.
+    if (samsung && isLocalPlayback && !isPaired && videoEl.videoWidth > 0) {
+      var freezeMs = tvFrameFreezeMs(tvFrameWatch, tvReadFrameCount(videoEl), nowMs);
+      if (freezeMs >= 6000 && tryTvAutoResync()) return;
+    }
 
     if (videoLastProgressTime < 0 || Math.abs(curT - videoLastProgressTime) >= 0.05) {
       videoLastProgressTime = curT;
@@ -380,7 +436,7 @@ function startLiveStallMonitor() {
     var stalledElapsedMs = nowMs - videoStallStartedAt;
     // Give transient buffering a chance to resolve first. If the media clock
     // remains stuck, use a fresh channel resolution (including Google TV).
-    if (stalledElapsedMs >= 10000 && activeLiveChannel && isLocalPlayback && !isPaired) {
+    if (stalledElapsedMs >= (samsung ? 6500 : 10000) && activeLiveChannel && isLocalPlayback && !isPaired) {
       if (tryTvAutoResync()) return;
     }
     var recoveryStage = tvLiveRecoveryStage(stalledElapsedMs, videoStallReconnectTried, typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice);
@@ -661,7 +717,7 @@ function markVideoFrameActive() {
 if (videoEl) {
   videoEl.addEventListener('waiting', tvRecordWaiting);
   videoEl.addEventListener('ended', function () {
-    if (currentIsLive && (currentMode==='hls'||currentMode==='direct') && activeScreen==='player') tryTvAutoResync();
+    if (tvLivePlayRequested && currentIsLive && (currentMode==='hls'||currentMode==='direct') && activeScreen==='player') tryTvAutoResync();
   });
   videoEl.addEventListener('playing', function () {
     tvRecordPlaying();
@@ -1189,6 +1245,7 @@ function applyVideoState(vs, forceReload) {
   var nextUrl = vs.url || '';
   var shouldPlay = Boolean(vs.isPlaying);
   var isLive = Boolean(vs.isLive);
+  if (isLive && tvLivePlayRequested !== shouldPlay) tvSetUserPlaybackIntent(shouldPlay);
   var targetSec = !isLive && vs.currentTime > 0 ? Number(vs.currentTime) : 0;
 
   if (isPaired && !vs._internalFailover && !forceReload && nextMode !== 'idle' && nextUrl) {
@@ -1399,6 +1456,7 @@ function applyVideoState(vs, forceReload) {
   };
   scheduleVideoWatchdog(isLive ? 10500 : 16000);
   if (isLive) {
+    tvLivePlayRequested = shouldPlay;
     startLiveStallMonitor();
     startLiveVisualWatchdog();
   } else {
@@ -1446,15 +1504,16 @@ function applyVideoState(vs, forceReload) {
       nextUrl.indexOf('/api/belix/stream/') !== -1;
 
     var googleTv = typeof isGoogleTvDevice !== 'undefined' && isGoogleTvDevice;
+    var samsungTv = typeof isTizenDevice !== 'undefined' && isTizenDevice;
     var hls = new window.Hls({
       enableWorker: !smartTv || googleTv,
       lowLatencyMode: false,
       startFragPrefetch: true,
       testBandwidth: false,
       startPosition: isLive ? -1 : targetSec,
-      liveSyncDurationCount: isLive ? (googleTv ? 4 : (smartTv ? 3 : (isDvbLive ? 2 : 3))) : 3,
+      liveSyncDurationCount: isLive ? ((googleTv || samsungTv) ? 4 : (smartTv ? 3 : (isDvbLive ? 2 : 3))) : 3,
       liveMaxLatencyDurationCount: isLive ? (googleTv ? 12 : (smartTv ? 9 : 8)) : 12,
-      maxLiveSyncPlaybackRate: isLive && !googleTv ? 1.03 : 1,
+      maxLiveSyncPlaybackRate: isLive && !googleTv && !samsungTv ? 1.03 : 1,
       backBufferLength: smartTv ? 15 : (isLive ? 24 : 30),
       maxBufferLength: smartTv ? 30 : (isLive ? 36 : 45),
       maxMaxBufferLength: smartTv ? 60 : (isLive ? 72 : 90),
@@ -1544,7 +1603,7 @@ function applyVideoState(vs, forceReload) {
         return;
       }
       if (!data.fatal) {
-        if (googleTv && isLive && shouldPlay && !videoEl.paused && !videoEl.seeking && data.details === window.Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
+        if ((googleTv || samsungTv) && isLive && shouldPlay && !videoEl.paused && !videoEl.seeking && data.details === window.Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
           var gap = tvNextBufferedGap(videoEl.buffered, Number(videoEl.currentTime));
           if (gap !== null) { try { videoEl.currentTime = gap; } catch (eGap) {} }
         }
@@ -1560,7 +1619,7 @@ function applyVideoState(vs, forceReload) {
         ) {
           // The mobile engine leaves nonfatal requests to HLS.js. Android TV
           // must do the same instead of aborting an active fragment retry.
-          if (googleTv) return;
+          if (googleTv || samsungTv) return;
           nonFatalNetErrors++;
           if (nonFatalNetErrors >= 3) {
             nonFatalNetErrors = 0;

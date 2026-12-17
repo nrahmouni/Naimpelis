@@ -630,8 +630,8 @@ document.getElementById('btn-hud-reload').onclick = function () { handleRemoteCo
 document.getElementById('btn-hud-playpause').onclick = function () {
   unlockAudio();
   if (currentMode === 'hls' || currentMode === 'direct') {
-    if (videoEl.paused) videoEl.play();
-    else videoEl.pause();
+    if (videoEl.paused) { tvSetUserPlaybackIntent(true); videoEl.play(); }
+    else { tvSetUserPlaybackIntent(false); videoEl.pause(); }
     syncPlayPauseButton();
   } else if (currentMode === 'youtube' && ytPlayer) {
     var st = ytPlayer.getPlayerState ? ytPlayer.getPlayerState() : -1;
@@ -766,7 +766,7 @@ document.addEventListener('keydown', function (e) {
   }
   if (code === 38 || code === 19) {
     if (keyName === 'MediaPause') {
-      if (activeScreen === 'player' && !multiNowActive && videoEl && !videoEl.paused) videoEl.pause();
+      if (activeScreen === 'player' && !multiNowActive && videoEl) { tvSetUserPlaybackIntent(false); if (!videoEl.paused) videoEl.pause(); }
       return;
     }
     if (e.preventDefault) e.preventDefault();
@@ -925,15 +925,16 @@ document.addEventListener('keydown', function (e) {
   revealHud();
   if (code === 32 && (currentMode === 'hls' || currentMode === 'direct')) {
     if (e.preventDefault) e.preventDefault();
-    if (videoEl.paused) videoEl.play();
-    else videoEl.pause();
+    if (videoEl.paused) { tvSetUserPlaybackIntent(true); videoEl.play(); }
+    else { tvSetUserPlaybackIntent(false); videoEl.pause(); }
     syncPlayPauseButton();
   } else if (code === 415 || code === 126) {
+    tvSetUserPlaybackIntent(true);
     if (videoEl.paused) videoEl.play();
     syncPlayPauseButton();
   } else if (code === 10252 || code === 179 || code === 85) {
-    if (videoEl.paused) videoEl.play();
-    else videoEl.pause();
+    if (videoEl.paused) { tvSetUserPlaybackIntent(true); videoEl.play(); }
+    else { tvSetUserPlaybackIntent(false); videoEl.pause(); }
     syncPlayPauseButton();
   } else if (code === 412 && !currentIsLive) {
     videoEl.currentTime = Math.max(0, (videoEl.currentTime || 0) - 15);

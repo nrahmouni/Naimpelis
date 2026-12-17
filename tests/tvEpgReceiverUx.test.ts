@@ -259,3 +259,32 @@ describe('Riffan Lounge TV navigation', () => {
     expect(source).toContain('list.tvMovePage');
   });
 });
+
+
+describe('Samsung decoder freeze recovery', () => {
+  const script=readFileSync(new URL('../public/tv/tv-player-core.js', import.meta.url),'utf8');
+  const helper=script.slice(script.indexOf('function tvReadFrameCount'),script.indexOf('function tvSetUserPlaybackIntent'));
+  it('detects frozen frame counters even when audio keeps advancing', () => {
+    const freeze=runInNewContext(helper+'\ntvFrameFreezeMs;',{}) as (s:object,count:number|null,now:number)=>number;
+    const state={count:null,since:0};
+    expect(freeze(state,120,1000)).toBe(0);
+    expect(freeze(state,120,7000)).toBe(6000);
+    expect(freeze(state,121,8500)).toBe(0);
+    expect(freeze(state,null,15000)).toBe(0);
+    expect(freeze(state,0,18000)).toBe(0);
+  });
+  it('supports standard and older Samsung frame counters', () => {
+    const frames=runInNewContext(helper+'\ntvReadFrameCount;',{}) as (v:object)=>number|null;
+    expect(frames({getVideoPlaybackQuality:()=>({totalVideoFrames:50,droppedVideoFrames:3})})).toBe(47);
+    expect(frames({webkitDecodedFrameCount:40,webkitDroppedFrameCount:2})).toBe(38);
+    expect(frames({webkitDecodedFrameCount:0})).toBeNull();
+    expect(frames({})).toBeNull();
+  });
+  it('preserves explicit remote pauses and excludes paired sessions from Samsung-specific recovery', () => {
+    const nav=readFileSync(new URL('../public/tv/tv-nav-voice.js', import.meta.url),'utf8');
+    expect(nav).toContain('tvSetUserPlaybackIntent(false); videoEl.pause();');
+    expect(script).toContain('!tvLivePlayRequested ||');
+    expect(script).toContain('samsung && isLocalPlayback && !isPaired');
+    expect(script).toContain('freezeMs >= 6000 && tryTvAutoResync()');
+  });
+});
