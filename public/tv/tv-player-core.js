@@ -422,6 +422,7 @@ function startLiveStallMonitor() {
     // Never auto-resume a deliberate pause or a paired session. Only recover
     // a local live decoder which previously produced video.
     if (videoEl.paused || videoEl.ended) {
+      tvHealthyStreakSince = 0;
       if (samsung && isLocalPlayback && !isPaired && (videoLastProgressTime >= 0 || videoEl.ended)) {
         if (!tvUnexpectedPauseAt) tvUnexpectedPauseAt = nowMs;
         if (nowMs - tvUnexpectedPauseAt >= 4500 && tryTvAutoResync()) return;
@@ -431,6 +432,7 @@ function startLiveStallMonitor() {
     tvUnexpectedPauseAt = 0;
     // Recover video pipeline in-place if audio plays while videoWidth stays 0; never switch live signals automatically
     if (videoEl.readyState >= 2 && (!videoEl.videoWidth || videoEl.videoWidth === 0)) {
+      tvHealthyStreakSince = 0;
       if (!videoAudioOnlyStartedAt) {
         videoAudioOnlyStartedAt = nowMs;
       } else if (nowMs - videoAudioOnlyStartedAt >= 7500) {
@@ -447,12 +449,17 @@ function startLiveStallMonitor() {
     videoAudioOnlyStartedAt = 0;
     // Wait for initial metadata, but monitor rebuffering after playback has started.
     if (videoLastProgressTime < 0 && (videoEl.readyState < 2 || !videoEl.videoWidth)) return;
-    if (videoEl.seeking) { videoStallStartedAt = 0; videoLastProgressTime = -1; tvFrameWatch = {count:null,since:0}; return; }
+    if (videoEl.seeking) { tvHealthyStreakSince = 0; videoStallStartedAt = 0; videoLastProgressTime = -1; tvFrameWatch = {count:null,since:0}; return; }
     var curT = Number(videoEl.currentTime || 0);
     // A Samsung decoder can freeze video while the audio/media clock moves.
     if (samsung && isLocalPlayback && !isPaired && videoEl.videoWidth > 0) {
       var freezeMs = tvFrameFreezeMs(tvFrameWatch, tvReadFrameCount(videoEl), nowMs);
-      if (freezeMs >= 6000 && tryTvAutoResync()) return;
+      if (freezeMs >= 6000) {
+        tvHealthyStreakSince = 0;
+        if (tryTvAutoResync()) return;
+        // Do not count audio-only clock progress as a healthy video streak.
+        return;
+      }
     }
 
     if (videoLastProgressTime < 0 || Math.abs(curT - videoLastProgressTime) >= 0.05) {

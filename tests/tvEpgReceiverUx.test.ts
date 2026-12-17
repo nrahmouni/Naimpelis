@@ -285,6 +285,7 @@ describe('Samsung decoder freeze recovery', () => {
     expect(nav).toContain('tvSetUserPlaybackIntent(false); videoEl.pause();');
     expect(script).toContain('!tvLivePlayRequested ||');
     expect(script).toContain('samsung && isLocalPlayback && !isPaired');
-    expect(script).toContain('freezeMs >= 6000 && tryTvAutoResync()');
+    expect(script).toContain('if (freezeMs >= 6000)');
+    expect(script).toContain('Do not count audio-only clock progress as a healthy video streak.');
   });
 });

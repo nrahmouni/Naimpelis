@@ -64,7 +64,7 @@ try {
         const rail=nav.closest('#tv-side-rail'), r=rail.getBoundingClientRect();
         const stage=document.querySelector('.tv-main-stage').getBoundingClientRect();
         return {vertical:getComputedStyle(nav).flexDirection==='column',left:r.left<stage.left,
-          inside:[...nav.querySelectorAll('button')].every(b=>{const x=b.getBoundingClientRect();return x.height>0&&x.top>=r.top-1&&x.bottom<=r.bottom+1;})};
+          inside:[...nav.querySelectorAll('button:not([hidden])')].every(b=>{const x=b.getBoundingClientRect();return x.height>0&&x.top>=r.top-1&&x.bottom<=r.bottom+1;})};
       });
       assert.deepEqual(geometry,{vertical:true,left:true,inside:true},'Menu must fit at '+width+'x'+height);
       const density=await page.evaluate(()=>{
@@ -109,9 +109,11 @@ try {
       await page.locator('#tv-search-form button[type=submit]').click();
       await page.locator('#tv-search-results .tv-card').first().waitFor({state:'visible'});
       assert.equal(await page.locator('#tv-search-results .tv-card').first().getAttribute('aria-label'),'Fixture Movie 20');
-      await page.locator('[data-tab="music"]').click();
-      await page.locator('#tv-music-result-0').waitFor({state:'visible'});
-      assert.match(await page.locator('#tv-music-result-0').innerText(),/Fixture Song/);
+      assert.equal(await page.locator('[data-tab="music"]').isVisible(),false,'Legacy music must stay hidden');
+      assert.equal(await page.locator('[data-tab="games"]').isVisible(),false,'Legacy games must stay hidden');
+      await page.locator('[data-tab="series"]').click();
+      await page.locator('#tv-cinema-series').waitFor({state:'visible'});
+      assert.equal(await page.locator('[data-tab="series"]').getAttribute('aria-current'),'page');
       await page.locator('[data-tab="tdt"]').click();
       await page.locator('.tv-paged-channels .channel-card').first().waitFor({state:'visible'});
       await page.locator('[data-tab="kids"]').click();
@@ -126,7 +128,7 @@ try {
       assert.ok(layout.count<=layout.columns && layout.badgesFit,'All channel badges must fit');
       assert.equal(errors.length,0,errors.join('\n'));
       count++;
-      console.log('PASS '+width+'x'+height+': menu, D-pad, pagination, movie dialog, favorites, search, music, live catalogue');
+      console.log('PASS '+width+'x'+height+': menu, D-pad, pagination, movie dialog, favorites, search, series, live catalogue');
     }catch(error){
       await fs.mkdir('test-results/tv-browser',{recursive:true});
       await page.screenshot({path:'test-results/tv-browser/'+width+'x'+height+'.png'}).catch(()=>{});

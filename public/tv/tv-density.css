@@ -262,3 +262,39 @@ html,body.rtv-living-room{-webkit-text-size-adjust:100%;text-size-adjust:100%;}
   .rtv-living-room .tv-side-rail .rail-nav-list .rail-item {min-height:36px;height:6.2vh;margin-bottom:3px;font-size:16px;}
   .rtv-living-room .rail-brand {margin-bottom:6px;}
 }
+
+/* Compact CSS viewports (including UHD televisions with DPR scaling).
+   Keep the same vertical menu at every supported TV resolution. */
+.rtv-living-room #tv-hub-screen {-webkit-flex-direction:row;flex-direction:row;}
+.rtv-living-room .tv-side-rail,.rtv-living-room .tv-side-rail.expanded,.rtv-living-room .tv-side-rail:hover {box-sizing:border-box;width:13.5vw;min-width:0;max-width:260px;height:100%;-webkit-flex-shrink:0;flex-shrink:0;}
+.rtv-living-room .rail-nav-list {-webkit-flex-direction:column;flex-direction:column;-webkit-flex-wrap:nowrap;flex-wrap:nowrap;}
+.rtv-living-room .rail-footer {-webkit-flex-shrink:0;flex-shrink:0;}
+@media(max-height:800px) {
+  .rtv-living-room .tv-side-rail,.rtv-living-room .tv-side-rail.expanded,.rtv-living-room .tv-side-rail:hover {padding:8px 6px;}
+  .rtv-living-room .rail-brand {margin:0 0 7px;padding:0 2px;}
+  .rtv-living-room .brand-logo-box {width:28px;height:28px;}
+  .rtv-living-room .brand-logo-img {width:23px;height:23px;}
+  .rtv-living-room .brand-title {font-size:15px;}
+  .rtv-living-room .tv-side-rail .rail-nav-list .rail-item {height:5.8vh;min-height:5.8vh;max-height:5.8vh;margin:0 0 2px;padding:0 4px;font-size:13px;font-size:2.1vh;}
+  .rtv-living-room .tv-side-rail .rail-item .rail-icon,.rtv-living-room .tv-side-rail .rail-item .rail-icon svg {width:14px;height:14px;}
+  .rtv-living-room .rail-footer {margin:3px 0 0;padding:3px 0 0;}
+  .rtv-living-room .rail-footer .rail-pair-pill {min-height:26px;height:26px;padding:0 3px;font-size:11px;}
+  .rtv-living-room .rail-footer .rail-util-btn {width:26px;min-width:26px;height:26px;min-height:26px;margin:0 2px 2px;}
+  .rtv-living-room .rail-footer .stage-clock {display:none;}
+  .rtv-living-room .tv-main-stage {padding:10px 16px 0!important;}
+  .rtv-living-room .tv-lounge-hero {min-height:38vh!important;padding:12px 18px!important;margin-bottom:12px!important;}
+  .rtv-living-room .tv-lounge-hero .tv-hero-title {font-size:5.1vh!important;}
+  .rtv-living-room .tv-lounge-hero .tv-hero-desc {font-size:2.15vh!important;}
+  .rtv-living-room .tv-lounge-kicker {font-size:10px;margin-bottom:4px;}
+  .rtv-living-room .tv-hero-meta {font-size:2vh!important;margin-bottom:4px;}
+  .rtv-living-room .tv-lounge-hero .tv-hero-btns .tv-btn,.rtv-living-room .tv-lounge-hero .tv-hero-btns .tv-btn-primary {min-height:5.4vh!important;padding:3px 8px!important;font-size:2vh!important;}
+}
+@media(max-height:460px) {
+  .rtv-living-room .tv-side-rail,.rtv-living-room .tv-side-rail.expanded,.rtv-living-room .tv-side-rail:hover {padding:4px 4px;}
+  .rtv-living-room .tv-side-rail .rail-nav-list .rail-item {height:25px;min-height:25px;max-height:25px;font-size:10px;margin:0 0 1px;}
+  .rtv-living-room .rail-brand {margin:0 0 4px;}
+  .rtv-living-room .rail-nav-list .rail-label {font-size:10px;margin-left:3px;}
+  .rtv-living-room .tv-lounge-topbar .stage-title {font-size:18px;}
+  .rtv-living-room .tv-lounge-hero {padding:9px 12px!important;}
+  .rtv-living-room .tv-lounge-hero .tv-hero-desc {-webkit-line-clamp:1;margin-bottom:5px!important;}
+}
