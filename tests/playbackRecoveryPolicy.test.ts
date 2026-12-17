@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { singleSourceRetryMs, chooseRecoveryTrack, findSmallBufferGap, getFeedHealth } from '../src/components/player/playbackRecoveryPolicy';
+import { singleSourceRetryMs, chooseRecoveryTrack, findSmallBufferGap, getFeedHealth, summarizeFeedHealth } from '../src/components/player/playbackRecoveryPolicy';
 import type { StreamTrack } from '../src/types';
 const now=1_800_000_000_000;
 const track=(id:string, extra:Partial<StreamTrack>={}):StreamTrack=>({id,label:id,lang:'ES',sourceUrl:'https://example.com/'+id+'.m3u8',resolverType:'direct_hls',...extra});
@@ -7,6 +7,18 @@ describe('playback recovery across cinema and live TV',()=>{
   it('does not present stale health data as current',()=>{
     expect(getFeedHealth(track('old',{health:{status:'up',checkedAt:now-600000}}),now)).toBe('unchecked');
     expect(getFeedHealth(track('fresh',{health:{status:'up',checkedAt:now}}),now)).toBe('available');
+  });
+  it('counts available, failed and unchecked signals separately without refreshing old checks', () => {
+    const tracks = [
+      track('up', { health: { status: 'up', checkedAt: now - 240_000 } }),
+      track('down', { health: { status: 'down', checkedAt: now } }),
+      track('degraded', { health: { status: 'degraded', checkedAt: now } }),
+      track('stale', { health: { status: 'up', checkedAt: now - 300_001 } }),
+      track('missing'),
+    ];
+    expect(summarizeFeedHealth(tracks, now)).toEqual({ available: 1, degraded: 1, unavailable: 1, unchecked: 2, checked: 3, total: 5 });
+    expect(summarizeFeedHealth(tracks, now + 60_001).available).toBe(0);
+    expect(summarizeFeedHealth([], now).checked).toBe(0);
   });
   it('prefers a recently healthy alternate with the original language',()=>{
     const active=track('a'),bad=track('b',{health:{status:'down',checkedAt:now}}),other=track('c',{lang:'EN',health:{status:'up',checkedAt:now}}),good=track('d',{health:{status:'up',checkedAt:now}});

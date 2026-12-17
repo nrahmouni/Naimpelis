@@ -11,7 +11,7 @@ import { Check, ChevronDown, Radio, Sparkles, X } from 'lucide-react';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useFocusTrap } from '../../utils/useFocusTrap';
 import { SourceHealthLabel } from './SourceHealthLabel';
-import { getFeedHealth } from './playbackRecoveryPolicy';
+import { getFeedHealth, summarizeFeedHealth } from './playbackRecoveryPolicy';
 import type { AppLanguage, StreamTrack } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -114,6 +114,13 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
   onSelectTrack,
 }) => {
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [healthNow, setHealthNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!drawerOpen) return;
+    setHealthNow(Date.now());
+    const timer = window.setInterval(() => setHealthNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [drawerOpen]);
   const [langFilter, setLangFilter] = useState<string>('ALL');
   useEffect(() => { setLangFilter('ALL'); setDrawerOpen(false); }, [mediaTitle]);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -213,6 +220,8 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
     if (langFilter === 'ALL' || !enriched.some(item => item.langCode === langFilter)) return enriched;
     return enriched.filter((item) => item.langCode === langFilter);
   }, [enriched, langFilter]);
+
+  const healthSummary = summarizeFeedHealth(filteredSignals.map(({ tr }) => tr), healthNow);
 
   const activeEntry = useMemo(
     () => enriched.find((e) => e.idx === activeTrackIndex) || enriched[0],
@@ -349,7 +358,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
               )}
 
               <div className="px-4 py-2 text-xs text-zinc-400 border-b border-white/[0.05]" aria-live="polite">
-                {pickLang(lang, { es: 'Mostrando', ca: 'Mostrant', en: 'Showing' })} {filteredSignals.length} / {enriched.length} · {pickLang(lang, { es: 'No todas comprobadas', ca: 'No totes comprovades', en: 'Not all verified' })}
+                {pickLang(lang, { es: 'Mostrando', ca: 'Mostrant', en: 'Showing' })} {filteredSignals.length} / {enriched.length} · {healthSummary.checked}/{healthSummary.total} {pickLang(lang, { es: 'comprobadas', ca: 'comprovades', en: 'checked' })} · {healthSummary.available} {pickLang(lang, { es: 'disponibles', ca: 'disponibles', en: 'available' })}
               </div>
               <div className="rtv-source-list flex-1 min-h-0 overflow-y-auto p-2.5 space-y-1.5">
                 {filteredSignals.map(({ tr, idx, langCode, resLabel, displayTitle, visualEntry }) => {
@@ -379,7 +388,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                             <span className="text-xs font-bold leading-snug text-white break-words">
                               {displayTitle}
                             </span>
-                            <SourceHealthLabel track={tr} lang={lang}/>
+                            <SourceHealthLabel track={tr} lang={lang} now={healthNow}/>
                           </div>
                           <div className="text-[11px] text-zinc-400 font-mono tabular-nums flex flex-wrap items-center gap-1.5 mt-0.5">
                             <span className={`font-sans font-semibold ${healthBadge.textClass}`}>

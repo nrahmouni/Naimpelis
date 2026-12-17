@@ -290,17 +290,15 @@ export async function probeChannelTrack(
       now - options.previous.checkedAt < belixCacheWindowMs &&
       typeof options.previous.latencyMs === 'number'
     ) {
-      return {
-        ...options.previous,
-        checkedAt: now,
-      };
+      // A cached result must retain its original observation time.
+      return { ...options.previous };
     }
     if (options?.fetchImpl) {
       return { status: 'up', latencyMs: options?.previous?.latencyMs ?? 650, checkedAt: now, failCount: 0 };
     }
     if (isProviderViewerActive('belix')) {
       return options?.previous
-        ? { ...options.previous, checkedAt: now }
+        ? { ...options.previous }
         : { status: 'unknown', checkedAt: now, failCount: prevFails };
     }
     const probeStart = Date.now();
@@ -341,7 +339,7 @@ export async function probeChannelTrack(
       now - options.previous.checkedAt < fvCacheWindowMs &&
       typeof options.previous.latencyMs === 'number'
     ) {
-      return { ...options.previous, checkedAt: now };
+      return { ...options.previous };
     }
     const t0 = Date.now();
     const probeBudget = options?.timeoutMs ?? 3800;
@@ -467,7 +465,7 @@ export async function probeChannelTrack(
       now - options.previous.checkedAt < providerCacheWindowMs &&
       typeof options.previous.latencyMs === 'number'
     ) {
-      return { ...options.previous, checkedAt: now };
+      return { ...options.previous };
     }
 
     const verifyProviderManifestPlayable = async (
@@ -573,7 +571,7 @@ export async function probeChannelTrack(
           isProviderCircuitOpen(`${targetProviderId}:live`))
       ) {
         return options?.previous
-          ? { ...options.previous, checkedAt: now }
+          ? { ...options.previous }
           : { status: 'unknown', checkedAt: now, failCount: prevFails };
       }
       const t0 = Date.now();
@@ -607,7 +605,7 @@ export async function probeChannelTrack(
         isProviderCircuitOpen(`${targetProviderId}:live`);
       if (wasSkippedOrProtected) {
         return options?.previous
-          ? { ...options.previous, checkedAt: now }
+          ? { ...options.previous }
           : { status: 'unknown', latencyMs: options?.previous?.latencyMs, checkedAt: now, failCount: prevFails };
       }
       return {
@@ -649,7 +647,7 @@ export async function probeChannelTrack(
         isProviderCircuitOpen(`${providerId}:live`))
     ) {
       return options?.previous
-        ? { ...options.previous, checkedAt: now }
+        ? { ...options.previous }
         : { status: 'unknown', checkedAt: now, failCount: prevFails };
     }
     const t0 = Date.now();
@@ -683,7 +681,7 @@ export async function probeChannelTrack(
       isProviderCircuitOpen(`${providerId}:live`);
     if (wasSkippedOrProtected) {
       return options?.previous
-        ? { ...options.previous, checkedAt: now }
+        ? { ...options.previous }
         : { status: 'unknown', latencyMs: options?.previous?.latencyMs, checkedAt: now, failCount: prevFails };
     }
     return {
@@ -755,7 +753,7 @@ export async function probeChannelTrack(
     probeHostBucket = resolveProbeCircuitBucket(cleanUrl);
     if (probeHostBucket && isProviderCircuitOpen(probeHostBucket)) {
       return options?.previous
-        ? { ...options.previous, checkedAt: now }
+        ? { ...options.previous }
         : { status: 'unknown', checkedAt: now, failCount: prevFails };
     }
   }

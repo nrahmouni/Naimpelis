@@ -227,3 +227,13 @@ describe('channelHealthMonitor', () => {
     expect(res.failCount).toBe(1);
   });
 });
+
+// Cached health must never masquerade as a newly performed network observation.
+it('preserves the original timestamp when reusing cached health', async () => {
+  const checkedAt = Date.now() - 10_000;
+  const previous = { status: 'up' as const, checkedAt, latencyMs: 200, failCount: 0 };
+  const result = await probeChannelTrack({ sourceUrl: '/api/belix/stream/test-cache.m3u8' }, {
+    previous, belixConnected: true,
+  });
+  expect(result.checkedAt).toBe(checkedAt);
+});

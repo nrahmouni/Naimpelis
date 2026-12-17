@@ -593,11 +593,7 @@ export class ChannelHealthMonitor {
             continue;
           }
           if (!options?.fetchImpl && isProviderViewerActive(provId)) {
-            // Keep existing health info without probing during active viewing to protect max_connections
-            const existing = this.trackHealth.get(entry[0]);
-            if (existing) {
-              this.trackHealth.set(entry[0], { ...existing, checkedAt: sweepCheckNow });
-            }
+            // A deferred probe is not a new observation. Preserve the last actual check.
             continue;
           }
           const groupKey = resolveProviderMirrorGroup(provId);
@@ -612,10 +608,7 @@ export class ChannelHealthMonitor {
           }
         } else if (entry[0].startsWith('/api/belix/stream/')) {
           if (!options?.fetchImpl && isProviderViewerActive('belix')) {
-            const existing = this.trackHealth.get(entry[0]);
-            if (existing) {
-              this.trackHealth.set(entry[0], { ...existing, checkedAt: sweepCheckNow });
-            }
+            // Preserve the original check timestamp when playback takes priority.
             continue;
           }
           let q = providerQueues.get('belix');

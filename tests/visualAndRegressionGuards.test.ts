@@ -51,7 +51,10 @@ describe('Design audit regression guards', () => {
   it('identifies unverified live candidates and resets filters when content changes', () => {
     const source = component('player/LiveSignalSwitcher.tsx');
     expect(source).toContain('setLangFilter(\'ALL\'); setDrawerOpen(false); }, [mediaTitle]');
-    expect(source).toContain('No todas comprobadas');
+    expect(source).toContain('summarizeFeedHealth(filteredSignals.map(({ tr }) => tr), healthNow)');
+    expect(source).toContain('healthSummary.checked');
+    expect(source).toContain('healthSummary.available');
+    expect(source).not.toContain('No todas comprobadas');
     expect(source).toContain('aria-pressed={langFilter === \'ALL\'}');
   });
 });

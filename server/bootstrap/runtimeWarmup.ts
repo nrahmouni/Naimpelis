@@ -256,7 +256,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
               ...getPermanent247SportsMatches(),
               ...getCachedSportsMatches(),
             ],
-            6 * 60 * 1000,
+            4 * 60 * 1000,
             20_000
           );
           startPlaybackDiagnosticReportScheduler(60 * 60 * 1000, 15 * 60 * 1000);

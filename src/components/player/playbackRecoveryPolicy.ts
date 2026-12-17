@@ -13,6 +13,13 @@ export function getFeedHealth(track?: StreamTrack, now = Date.now()): FeedHealth
   return 'unchecked';
 }
 
+/** Count real, recent status observations, including failed checks. */
+export function summarizeFeedHealth(tracks: readonly StreamTrack[], now = Date.now()) {
+  const counts: Record<FeedHealth, number> = { available: 0, degraded: 0, unavailable: 0, unchecked: 0 };
+  for (const track of tracks) counts[getFeedHealth(track, now)] += 1;
+  return { ...counts, checked: tracks.length - counts.unchecked, total: tracks.length };
+}
+
 export function chooseRecoveryTrack(tracks: readonly StreamTrack[], currentIndex: number, now = Date.now()): number | null {
   const current = tracks[currentIndex];
   const priority: Record<FeedHealth, number> = { available: 0, degraded: 1, unchecked: 2, unavailable: 3 };
