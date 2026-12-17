@@ -20,7 +20,6 @@ import { PlayerStripVoiceControls } from './player/PlayerStripVoiceControls';
 import { PlayerViewportContent } from './player/PlayerViewportContent';
 import { HalftimeChiringuitoBar } from './player/HalftimeChiringuitoBar';
 import { useLiveVisualWatchdog } from '../hooks/playback/useLiveVisualWatchdog';
-import type { HlsSegmentDvrBuffer } from '../utils/hlsSegmentDvrBuffer';
 import {
   buildCinemaProSettingsProps,
   shouldRenderBottomControlStrip,
@@ -121,7 +120,6 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
   const [embedRescueDismissedUrl, setEmbedRescueDismissedUrl] = useState<string>('');
   const [showProMenu, setShowProMenu] = useState<boolean>(false);
   const [dvrRange, setDvrRange] = useState<{ start: number; end: number } | null>(null);
-  const hlsDvrBufferRef = useRef<HlsSegmentDvrBuffer | null>(null);
   const proMenuRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(showProMenu, () => setShowProMenu(false), proMenuRef);
   const isFullscreenLike = isFullscreen || isHorizontalFullscreen;
@@ -291,7 +289,6 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     stageWrapperRef,
     videoRef,
     hlsRef,
-    hlsDvrBufferRef,
     ytPlayerRef,
     ytContainerId,
     isApplyingRemoteRef,
@@ -367,10 +364,6 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     stageWrapperRef,
     videoRef,
     hlsRef,
-    hlsDvrBufferRef,
-    onRequestEvictedDvrReplay: (targetSec: number) => {
-      void handleEvictedDvrSeekReplay(targetSec);
-    },
     ytPlayerRef,
     showControlsRef,
     lastMousePosRef,
@@ -568,7 +561,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     showTransientToast,
   });
 
-  // Track active 10-minute Live DVR seekable range (combining video MSE + IndexedDB/RAM HLS segments)
+  // Track the real seekable DVR range exposed by the video element.
   useEffect(() => {
     const canDvr =
       Boolean(videoState.isLive) &&
@@ -592,13 +585,6 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
         const lastIdx = video.buffered.length - 1;
         start = video.buffered.start(lastIdx);
         end = video.buffered.end(lastIdx);
-      }
-      const hlsMediaRange = hlsDvrBufferRef.current?.getMediaRange();
-      if (hlsMediaRange && hlsMediaRange.endSec > end) {
-        end = hlsMediaRange.endSec;
-      }
-      if (hlsMediaRange && (start === 0 || hlsMediaRange.startSec < start)) {
-        start = hlsMediaRange.startSec;
       }
       if (Number.isFinite(end) && Number.isFinite(start) && end - start > 1) {
         const clampedStart = Math.max(start, end - 600);
