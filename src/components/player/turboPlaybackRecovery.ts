@@ -295,7 +295,19 @@ export function shouldTriggerFrozenFrameRecovery(input: FrozenFrameCheckInput): 
 
 export type PlaybackRouteMode = 'turbostream' | 'turbostream-direct' | 'legacy' | 'unknown';
 
+export type PlaybackStartupStage =
+  | 'manifestRequest'
+  | 'manifestLoaded'
+  | 'manifestParsed'
+  | 'mediaAttached'
+  | 'levelLoaded'
+  | 'firstFragmentLoaded'
+  | 'firstFragmentBuffered'
+  | 'firstPresentedFrame';
+
 export interface PlaybackQoeSnapshot {
+  /** Elapsed milliseconds from player startup; absent stages have not been observed. */
+  startupStagesMs: Partial<Record<PlaybackStartupStage, number>>;
   startedAtMs: number;
   firstFrameMs: number | null;
   hasRealFirstFrame: boolean;
@@ -315,6 +327,7 @@ export interface PlaybackQoeSnapshot {
 }
 
 export interface PlaybackQoeTracker {
+  recordStartupStage: (stage: PlaybackStartupStage, nowMs: number) => void;
   markRouteMode: (headerValue: string | null | undefined) => void;
   recordFirstFrame: (
     nowMs: number,
@@ -340,6 +353,7 @@ export interface PlaybackQoeTracker {
 }
 
 export function createPlaybackQoeTracker(startedAtMs = Date.now()): PlaybackQoeTracker {
+  const startupStagesMs: Partial<Record<PlaybackStartupStage, number>> = {};
   let firstFrameMs: number | null = null;
   let decodedFrames = 0;
   let droppedFrames = 0;
@@ -357,6 +371,11 @@ export function createPlaybackQoeTracker(startedAtMs = Date.now()): PlaybackQoeT
   let routeMode: PlaybackRouteMode = 'unknown';
 
   return {
+    recordStartupStage(stage, nowMs) {
+      if (startupStagesMs[stage] === undefined && Number.isFinite(nowMs)) {
+        startupStagesMs[stage] = Math.max(0, Math.round(nowMs - startedAtMs));
+      }
+    },
     markRouteMode(headerValue) {
       const val = String(headerValue || '').trim().toLowerCase();
       if (val === 'turbostream-direct') routeMode = 'turbostream-direct';
@@ -416,6 +435,7 @@ export function createPlaybackQoeTracker(startedAtMs = Date.now()): PlaybackQoeT
         activeStallStartMs !== null ? Math.max(0, Math.round(nowMs - activeStallStartMs)) : 0;
       return {
         startedAtMs,
+        startupStagesMs: { ...startupStagesMs },
         firstFrameMs,
         hasRealFirstFrame: firstFrameMs !== null && videoWidth > 0,
         decodedFrames,
