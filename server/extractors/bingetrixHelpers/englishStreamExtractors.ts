@@ -130,30 +130,45 @@ export async function extractBingetrixEnglishTracks(opts: {
   const cleanId = String(opts.tmdbId || '').replace(/\D/g, '');
   if (!cleanId) return [];
 
-  const fallbackPromise = raceWithTimeout(
-    (async (): Promise<TrackRecord[]> => {
-      const [buzzRes, rockRes] = await Promise.allSettled([
+  const stampFallbackLabel = (t: TrackRecord): TrackRecord => ({
+    ...t,
+    label: /^bingetrix\b/i.test(String(t.label || ''))
+      ? t.label
+      : `BingeTrix · ${String(t.label || 'English HD').trim()}`,
+  });
+
+  const fallbackPromise = (async (): Promise<TrackRecord[]> => {
+    const [buzzRes, rockRes] = await Promise.allSettled([
+      raceWithTimeout(
         extractVidsrcBuzzHlsTracks({
           tmdbId: cleanId,
           mediaType: opts.mediaType,
           season: opts.season,
           episode: opts.episode,
         }),
+        6_500,
+        [] as TrackRecord[]
+      ),
+      raceWithTimeout(
         extractVidRockHlsTracks({
           tmdbId: cleanId,
           mediaType: opts.mediaType,
           season: opts.season,
           episode: opts.episode,
         }),
-      ]);
-      const combined: TrackRecord[] = [];
-      if (rockRes.status === 'fulfilled' && rockRes.value.length > 0) combined.push(...rockRes.value);
-      if (buzzRes.status === 'fulfilled' && buzzRes.value.length > 0) combined.push(...buzzRes.value);
-      return combined;
-    })(),
-    5_000,
-    [] as TrackRecord[]
-  );
+        6_500,
+        [] as TrackRecord[]
+      ),
+    ]);
+    const combined: TrackRecord[] = [];
+    if (rockRes.status === 'fulfilled' && rockRes.value.length > 0) {
+      combined.push(...rockRes.value.map(stampFallbackLabel));
+    }
+    if (buzzRes.status === 'fulfilled' && buzzRes.value.length > 0) {
+      combined.push(...buzzRes.value.map(stampFallbackLabel));
+    }
+    return combined;
+  })();
 
   try {
     const mType = opts.mediaType === 'tv' ? 'tv' : 'movie';

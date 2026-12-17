@@ -168,3 +168,42 @@ cd /etc/dokploy/applications/riffan-riffan-8hyrnl/code && \
 
 ### 4. Higiene de seguridad pendiente
 - Rotar fuera del chat cualquier contraseña SSH, token de Dokploy o clave que se haya pegado en conversaciones anteriores.
+
+---
+
+## Actualización 2026-12-17 — Separación de rutas (`/television` vs `/tv`), recuperación VOD y latencia Turbo
+
+### 1. Separación de enrutamiento (`/television` vs `/tv`) — `verificado` (local + Playwright)
+- **`/tv`** (y alias `/tv/`, `/tvlg`, `/lgtv`, `/receptor-tv`): reservado en exclusiva para la plataforma Smart TV (`public/tv-receiver.html`, Samsung Tizen, LG webOS, Android TV y navegación con mando).
+- **`/television`** (y `/television/:packSlug`, `/en/television`, etc.): nueva ruta canónica de la sección Televisión en directo de la aplicación web y móvil normal.
+- **Archivos actualizados**: `src/shared/dedicatedRoutes.ts`, `src/utils/semanticNavigation.ts`, `src/hooks/useDeepLinkRouter.ts`, `src/utils/versionSync.ts`, `server/routes/deepLinkResolver.ts`, `tests/theatricalAndCircuitBreaker.test.ts`.
+- **Verificación real en navegador (`playwright-cli`, escritorio `1440×900` y móvil `390×844`)**:
+  - Navegación SPA desde `/` al botón `TV`, acceso directo a `/television`, `reload()` y retorno (`goBack()`) conservan `/television` con la interfaz normal.
+  - Acceso directo a `/tv` y `reload()` cargan `Riffan TV — Smart TV 1080p (Samsung Tizen & Google TV)` sin colisión con la SPA normal.
+  - Barra inferior móvil y barra lateral de escritorio enlazan a `/television`.
+
+### 2. Recuperación e inspección honesta de integraciones VOD (Movidy, Gnula, SeriesMetro, BingeTrix)
+- **Nota sobre Git**: no existe carpeta `.git` en este entorno local, por lo que no fue posible hacer `git diff`/`git checkout` automático contra commits antiguos de GitHub; se auditó directamente el código actual y la conectividad real.
+- **Correcciones aplicadas**:
+  - `src/shared/universalSearch.ts` + `AppWorldsContent.tsx`, `MediaCatalogHub.tsx`, `GlobalVodModals.tsx`: exportación de `extractValidTmdbId` para no corromper IDs propios de proveedores (`prov-tv-*`, `movidy-*`, `gnula-*`).
+  - `src/components/MediaDetailsModal.tsx` y `server/routes/detailsAndSubtitles.ts`: resolución automática de ficha, año e idiomas (`ES`, `LAT`, `EN`) vía Movidy/Gnula aunque `tmdbId=0` o no haya `TMDB_API_KEY`.
+  - `src/components/player/trackLabelUtils.ts`: restauración en `VodSignalSwitcher` de nombres identificables de integración y servidor (`Movidy`, `GnulaHD`, `SeriesMetro`, `BingeTrix` + `StreamWish`, `VidHide`, `Fastream`, `FileLions`, `FileMoon`, `VOE`, `Byse`, `Vidara`, `VidBuzz`, `VidRock`, `OK.ru`, `Dood`, `MixDrop`).
+  - `server/extractors/bingetrixHelpers/movidyScraper.ts`: corregido el parser cuando `<h3 class="item-title">` contiene saltos de línea/espacios antes de `<span>` (`31` tarjetas reales en `?s=In+Time`).
+  - `server/extractors/gnulaHelpers/gnulaMirrorsAndParser.ts`, `server/routes/catalog/moviesAndBingetrixHandler.ts`, `server/extractors/bingetrixHelpers/englishStreamExtractors.ts`, `server/extractors/bingetrixMovidy.ts`, `server/routes/streamExtractHelpers/catalogMediaExtractor.ts`: reordenado de mirrors vivos de Gnula (`ww3.gnulahd.nu` primero), fallback de catálogo Movidy+Gnula (`71` películas en `/api/catalog/bingetrix` sin doble `/api/img-proxy`), gate anticipado en Wave 2 para no ahogar pistas `ES`/`LAT` disponibles cuando otros hosts expiran, y presupuesto independiente para `VidBuzz`/`VidRock`.
+- **Estado real medido desde este contenedor**:
+  - **Movidy (`movidy.work`)**: `verificado` en vivo (catálogo, búsqueda `In Time (2011)`, ficha, selección `Castellano`/`Latino` y manifiesto `#EXTM3U` real en ~296 ms).
+  - **Gnula (`ww3.gnulahd.nu` / `gnula.life`)**: catálogo (`50` películas) y metadatos vivos; desde la IP del contenedor su endpoint `wp-json/gnrd/v1/player` devuelve `langs: []` por filtrado/protección externa.
+  - **SeriesMetro (`www3.seriesmetro.net`)**: parser verificado en unitarias; desde la IP del contenedor responde Cloudflare `403` (`Just a moment...`).
+  - **BingeTrix (`bingetrix.sc`)**: ficha HTTP `200`; desde la IP del contenedor los hosts embebidos (`vidsrc.buzz`, `screenfetch4.cyou`, `vidrock.net`) agotan tiempo de espera. Pendiente validar estas tres fuentes directamente desde la IP residencial/VPS de producción.
+
+### 3. Latencia de manifiesto Turbo, auto-degradación, `real_playback_audit.py` y `edge.py`
+- `server/routes/proxies/turboStreamProxy.ts`: eliminado el `await` bloqueante al playlist hijo en el arranque de maestros HLS directos (el precalentamiento de variantes e `init` fMP4 queda asíncrono); ampliado el caché de sondeo reciente de `8 s` a `60 s` y acotado el sondeo inicial a `1600 ms`.
+- `server/services/turboTransportRouter.ts`: degradación automática a `node-legacy` (`degradedRoute`) cuando la latencia EWMA de una ruta supera `2800 ms` tras `>= 3` muestras.
+- `deploy/turbostream/real_playback_audit.py`: reescrito `DECODE_PROBE_NODE` en una sola pasada de `ffmpeg` (`-vf showinfo,blackdetect=d=1.5:pix_th=0.10`) para medir la latencia real al primer fotograma decodificado (`ttff_ms`), resolución y canales de audio sin procesos `ffprobe` separados.
+- `deploy/turbostream/edge.py`: `auto_refresh()` pospone el reinicio de Edge si hay emisiones activas (`edge_active > 0`) para no cortar usuarios en directo.
+
+### 4. Comprobaciones locales tras el último cambio
+- `npx vitest run tests/theatricalAndCircuitBreaker.test.ts tests/universalSearch.test.ts tests/integrationsAndTurboLatency.test.ts tests/turbo*.test.ts`: **11 archivos / 80 tests PASS**.
+- `python3 -m py_compile deploy/turbostream/real_playback_audit.py deploy/turbostream/edge.py`: **PASS**.
+- Pendiente únicamente en VPS de Contabo tras desplegar: ejecutar `edge.py --refresh`, `real_playback_audit.py --indexes 1,2,3,36 --duration 8` y confirmar Gnula `gnrd`/SeriesMetro/BingeTrix desde esa IP.
+

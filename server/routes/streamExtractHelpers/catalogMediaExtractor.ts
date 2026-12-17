@@ -508,6 +508,21 @@ export async function handleCatalogMediaExtract(
     })
     .catch(() => {});
 
+  const bingetrixP = resolvedTmdbId
+    ? withExtractTimeout(
+        extractBingetrixEnglishTracks({
+          tmdbId: resolvedTmdbId,
+          mediaType: effectiveMediaType,
+          season: effectiveMediaType === 'tv' ? effectiveSeason : undefined,
+          episode: effectiveMediaType === 'tv' ? effectiveEpisode : undefined,
+        }),
+        5200,
+        [] as TrackRecord[]
+      ).then((res) => {
+        bingetrixTracks = res;
+      })
+    : Promise.resolve();
+
   const discoveryJobs = [
     persistedSourceP,
     embed69P,
@@ -515,6 +530,7 @@ export async function handleCatalogMediaExtract(
     providerP,
     gnulaExplicitP,
     seriesMetroP,
+    bingetrixP,
     clipboxTier1P,
     montepinarP,
     vestP,
@@ -874,15 +890,28 @@ export async function handleCatalogMediaExtract(
   const hardResolveStopAt =
     extractStartedAt + (!wave1FallbackSelection ? 9_800 : fallbackIsForeignForSpanish ? 9_600 : 8_400);
   if (!resolvedSelection) {
-    const wave2WaitCeiling = !wave1FallbackSelection || fallbackIsForeignForSpanish ? 6_800 : 6_200;
+    const wave2WaitCeiling = !wave1FallbackSelection || fallbackIsForeignForSpanish ? 6_000 : 5_400;
     const wave2RemainingForWait = Math.max(200, wave2WaitCeiling - (Date.now() - extractStartedAt));
     const wave2WaitCap = !wave1FallbackSelection
-      ? 3_600
+      ? 2_800
       : fallbackIsForeignForSpanish
-      ? 3_400
-      : 1_000;
+      ? 2_600
+      : 900;
     const wave2WaitMs = Math.min(wave2WaitCap, wave2RemainingForWait);
-    await withExtractTimeout(fullDiscoveryPromise, wave2WaitMs, undefined);
+    const wave2PreferredReady = discoveryGate(
+      [movidyP, gnulaExplicitP, seriesMetroP, embed69P, bingetrixP, fullDiscoveryPromise],
+      () => {
+        const snapNow = buildRankedSnapshot();
+        return snapNow.orderedTracks.some((tr) => {
+          const langCode = String(tr.lang || '').toUpperCase();
+          return (
+            langCode === preferLang ||
+            (preferLang === 'EN' && (langCode === 'VOSE' || langCode === 'EN'))
+          );
+        });
+      }
+    );
+    await withExtractTimeout(wave2PreferredReady.early, wave2WaitMs, undefined);
     const snap2 = buildRankedSnapshot();
     orderedTracks = snap2.orderedTracks;
     const wave2Candidates = fallbackIsForeignForSpanish

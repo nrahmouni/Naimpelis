@@ -23,6 +23,8 @@ import {
   verifyMovidyMetaMatch,
 } from './bingetrixHelpers/movidyScraper.ts';
 import { findBestWarmProviderStreams } from '../services/providers/xtreamMultiProviderService.ts';
+import { extractSpanishSeriesTracks } from './spanishSeriesExtractor.ts';
+import { extractBingetrixEnglishTracks } from './bingetrixHelpers/englishStreamExtractors.ts';
 
 export * from './bingetrixHelpers/englishStreamExtractors.ts';
 export * from './bingetrixHelpers/movidyScraper.ts';
@@ -167,6 +169,28 @@ export async function probeAvailableLanguages(opts: {
         }).catch(() => [] as TrackRecord[])
       : Promise.resolve([] as TrackRecord[]);
 
+  // 5. SeriesMetro (TV Series ES / LAT / VOSE)
+  const seriesMetroPromise =
+    opts.mediaType === 'tv' && hints.length > 0
+      ? extractSpanishSeriesTracks({
+          tmdbId: cleanId || undefined,
+          mediaType: 'tv',
+          season,
+          episode,
+          titleHints: hints,
+        }).catch(() => [] as TrackRecord[])
+      : Promise.resolve([] as TrackRecord[]);
+
+  // 6. BingeTrix (English)
+  const bingetrixPromise = cleanId
+    ? extractBingetrixEnglishTracks({
+        tmdbId: cleanId,
+        mediaType: opts.mediaType,
+        season: opts.mediaType === 'tv' ? season : undefined,
+        episode: opts.mediaType === 'tv' ? episode : undefined,
+      }).catch(() => [] as TrackRecord[])
+    : Promise.resolve([] as TrackRecord[]);
+
   const withProbeTimeout = <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
     Promise.race([
       p.catch(() => fallback),
@@ -174,15 +198,17 @@ export async function probeAvailableLanguages(opts: {
     ]);
 
   const probeBudgetMs = opts.force ? 4200 : 2600;
-  const [mvTracks, gnTracks, esTracks, warmProvTracks] = await Promise.all([
+  const [mvTracks, gnTracks, esTracks, warmProvTracks, smTracks, btTracks] = await Promise.all([
     withProbeTimeout(movidyPromise, probeBudgetMs, [] as TrackRecord[]),
     withProbeTimeout(gnulaPromise, probeBudgetMs, [] as TrackRecord[]),
     withProbeTimeout(embedPromise, probeBudgetMs, [] as TrackRecord[]),
     withProbeTimeout(providerPromise, 950, [] as TrackRecord[]),
+    withProbeTimeout(seriesMetroPromise, probeBudgetMs, [] as TrackRecord[]),
+    withProbeTimeout(bingetrixPromise, probeBudgetMs, [] as TrackRecord[]),
   ]);
   const foundSet = new Set<'ES' | 'LAT' | 'VOSE' | 'EN'>();
 
-  for (const t of [...mvTracks, ...gnTracks, ...esTracks, ...warmProvTracks]) {
+  for (const t of [...mvTracks, ...gnTracks, ...esTracks, ...warmProvTracks, ...smTracks, ...btTracks]) {
     const code = String(t.lang || '').toUpperCase();
     if (code === 'ES' || code === 'LAT' || code === 'VOSE' || code === 'EN') {
       foundSet.add(code);

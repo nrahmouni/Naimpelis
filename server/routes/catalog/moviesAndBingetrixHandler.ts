@@ -731,6 +731,54 @@ export async function handleBingetrixCatalogRequest(req: express.Request, res: e
     });
 
     const movies = [...data.movies];
+    let hasMore = data.hasMore;
+
+    if (movies.length === 0 && !query && (provider === 'all' || !STREAMING_PROVIDER_MAP[provider])) {
+      const [mvFallback, gnFallback] = await Promise.all([
+        raceWithTimerCleanup(
+          scrapeMovidyCatalog({ category, page, query: '' }).catch(() => ({
+            movies: [],
+            hasMore: false,
+          })),
+          3200,
+          { movies: [], hasMore: false }
+        ),
+        raceWithTimerCleanup(
+          scrapeGnulaCatalog({ category, page, mediaType: 'movie' }).catch(() => ({
+            items: [],
+            hasMore: false,
+          })),
+          3200,
+          { items: [], hasMore: false }
+        ),
+      ]);
+      const seenFallback = new Set<string>();
+      for (const mv of mvFallback.movies) {
+        const key = (mv.movidyUrl || mv.title || '').toLowerCase();
+        if (!key || seenFallback.has(key)) continue;
+        seenFallback.add(key);
+        movies.push(mv);
+      }
+      for (const gn of gnFallback.items) {
+        const key = (gn.gnulaUrl || gn.title || '').toLowerCase();
+        if (!key || seenFallback.has(key)) continue;
+        seenFallback.add(key);
+        movies.push({
+          ...gn,
+          poster: gn.poster
+            ? gn.poster.startsWith('/api/img-proxy')
+              ? gn.poster
+              : `/api/img-proxy?url=${encodeURIComponent(gn.poster)}`
+            : '',
+          backdrop: gn.backdrop
+            ? gn.backdrop.startsWith('/api/img-proxy')
+              ? gn.backdrop
+              : `/api/img-proxy?url=${encodeURIComponent(gn.backdrop)}`
+            : '',
+        });
+      }
+      hasMore = Boolean(mvFallback.hasMore || gnFallback.hasMore);
+    }
 
     if (query) {
       const cleanBingQuery = correctCommonSearchTypos(query) || query;
@@ -747,7 +795,7 @@ export async function handleBingetrixCatalogRequest(req: express.Request, res: e
       const fallbackHits = shouldBlockBingetrixFallback
         ? await raceWithTimerCleanup(
             liveOnDemandFallbackSearch(cleanBingQuery, 'all').catch(() => []),
-            900,
+            2600,
             []
           )
         : [];
@@ -786,7 +834,7 @@ export async function handleBingetrixCatalogRequest(req: express.Request, res: e
       });
     }
 
-    res.json({ success: true, movies, hasMore: data.hasMore, page });
+    res.json({ success: true, movies, hasMore, page });
   } catch (err) {
     logger.error({ err }, 'Bingetrix catalog error');
     res.status(500).json({ success: false, movies: [], hasMore: false });

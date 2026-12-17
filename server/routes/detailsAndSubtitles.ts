@@ -10,11 +10,13 @@ import { streamingFetch } from '../utils/tlsFetch.ts';
 import { CHROME_UA, curlGetBuffer } from '../extractors/httpHelpers.ts';
 import {
   fetchMovidyPageMetadata,
+  findMovidyUrlByTitle,
   probeAvailableLanguages,
   type MovidyPageMetadata,
 } from '../extractors/bingetrixMovidy.ts';
 import {
   fetchGnulaPageMetadata,
+  findGnulaHdUrlByTitle,
   type GnulaPageMetadata,
 } from '../extractors/gnulaHdExtractor.ts';
 import { fetchTmdbJson, fetchTmdbTitleLogo, resolveLocalizedTmdbTitle } from '../services/tmdbService.ts';
@@ -158,39 +160,82 @@ export function registerDetailsAndSubtitlesRoutes(
         }
       }
 
-      if ((!cleanId || cleanId === '0') && (movidyMeta || gnulaMeta)) {
-        const metaYear = movidyMeta?.year || gnulaMeta?.year || '';
+      const buildIntegrationFallbackDetails = async () => {
+        let resolvedMovidyUrl = movidyUrlHint;
+        let resolvedGnulaUrl = gnulaUrlHint;
+        const lookupTitle = cleanTitleHint || titleHint;
+        if (lookupTitle && (!resolvedMovidyUrl || !resolvedGnulaUrl)) {
+          const [foundMv, foundGn] = await Promise.all([
+            resolvedMovidyUrl
+              ? Promise.resolve(resolvedMovidyUrl)
+              : findMovidyUrlByTitle(lookupTitle, explicitYearHint || undefined, {
+                  titleHints: [lookupTitle, titleHint].filter(Boolean),
+                  expectedMediaType: effectiveMediaType,
+                }).catch(() => ''),
+            resolvedGnulaUrl
+              ? Promise.resolve(resolvedGnulaUrl)
+              : findGnulaHdUrlByTitle([lookupTitle, titleHint].filter(Boolean), explicitYearHint || undefined, {
+                  titleHints: [lookupTitle, titleHint].filter(Boolean),
+                  expectedMediaType: effectiveMediaType,
+                }).catch(() => ''),
+          ]);
+          if (!resolvedMovidyUrl && foundMv) resolvedMovidyUrl = foundMv;
+          if (!resolvedGnulaUrl && foundGn) resolvedGnulaUrl = foundGn;
+        }
+        if (!movidyMeta && resolvedMovidyUrl) {
+          movidyMeta = await fetchMovidyPageMetadata(resolvedMovidyUrl).catch(() => null);
+        }
+        if (!gnulaMeta && resolvedGnulaUrl) {
+          gnulaMeta = await fetchGnulaPageMetadata(resolvedGnulaUrl).catch(() => null);
+        }
+        if (movidyMeta?.isTvShow || gnulaMeta?.isTvShow) {
+          effectiveMediaType = 'tv';
+        }
+        const metaYear = movidyMeta?.year || gnulaMeta?.year || explicitYearHint || '';
         const metaTitle = movidyMeta?.cleanTitle || gnulaMeta?.cleanTitle || titleHint;
+        const numericTmdb = cleanId && cleanId !== '0' ? Number(cleanId) : undefined;
         const availableLanguages = await probeAvailableLanguages({
-          tmdbId: '',
+          tmdbId: cleanId && cleanId !== '0' ? cleanId : '',
           mediaType: effectiveMediaType,
-          titleHints: [metaTitle, gnulaMeta?.origTitle || ''].filter(Boolean),
-          movidyUrl: movidyUrlHint || undefined,
-          gnulaUrl: gnulaUrlHint || undefined,
+          titleHints: [metaTitle, cleanTitleHint, gnulaMeta?.origTitle || ''].filter(Boolean),
+          movidyUrl: resolvedMovidyUrl || undefined,
+          gnulaUrl: resolvedGnulaUrl || undefined,
           yearHint: metaYear || undefined,
           force,
         });
-        return res.json({
-          success: true,
-          details: {
-            tmdbId: undefined,
-            mediaType: effectiveMediaType,
-            title: titleHint || metaTitle || 'Película',
-            originalTitle: gnulaMeta?.origTitle || metaTitle || undefined,
-            year: metaYear || 'HD',
-            rating: gnulaMeta?.rating || '',
-            runtimeText: movidyMeta?.durationText || gnulaMeta?.durationText || undefined,
-            genres: gnulaMeta?.genres || [],
-            overview: movidyMeta?.overview || gnulaMeta?.overview || '',
-            poster: gnulaMeta?.poster ? `/api/img-proxy?url=${encodeURIComponent(gnulaMeta.poster)}` : '',
-            backdrop: gnulaMeta?.backdrop ? `/api/img-proxy?url=${encodeURIComponent(gnulaMeta.backdrop)}` : '',
-            directorOrCreator: movidyMeta?.director || gnulaMeta?.director || undefined,
-            watchProviders: [],
-            availableLanguages,
-            cast: movidyMeta?.cast || [],
-            similar: [],
-          },
-        });
+        return {
+          tmdbId: numericTmdb,
+          mediaType: effectiveMediaType,
+          title: titleHint || metaTitle || 'Película',
+          originalTitle: gnulaMeta?.origTitle || metaTitle || undefined,
+          year: metaYear || 'HD',
+          rating: gnulaMeta?.rating || '',
+          runtimeText: movidyMeta?.durationText || gnulaMeta?.durationText || undefined,
+          genres: gnulaMeta?.genres || [],
+          overview: movidyMeta?.overview || gnulaMeta?.overview || '',
+          poster: gnulaMeta?.poster
+            ? gnulaMeta.poster.startsWith('/api/img-proxy')
+              ? gnulaMeta.poster
+              : `/api/img-proxy?url=${encodeURIComponent(gnulaMeta.poster)}`
+            : '',
+          backdrop: gnulaMeta?.backdrop
+            ? gnulaMeta.backdrop.startsWith('/api/img-proxy')
+              ? gnulaMeta.backdrop
+              : `/api/img-proxy?url=${encodeURIComponent(gnulaMeta.backdrop)}`
+            : '',
+          directorOrCreator: movidyMeta?.director || gnulaMeta?.director || undefined,
+          watchProviders: [],
+          availableLanguages,
+          cast: movidyMeta?.cast || [],
+          similar: [],
+          ...(resolvedMovidyUrl ? { movidyUrl: resolvedMovidyUrl } : {}),
+          ...(resolvedGnulaUrl ? { gnulaUrl: resolvedGnulaUrl } : {}),
+        };
+      };
+
+      if ((!cleanId || cleanId === '0') && (movidyMeta || gnulaMeta || cleanTitleHint)) {
+        const details = await buildIntegrationFallbackDetails();
+        return res.json({ success: true, details });
       }
 
       if (!cleanId || cleanId === '0') return res.status(400).json({ success: false });
@@ -211,7 +256,13 @@ export function registerDetailsAndSubtitlesRoutes(
         },
         15 * 60 * 1000
       ).catch(() => null);
-      if (!data) return res.status(404).json({ success: false });
+      if (!data) {
+        if (cleanTitleHint || movidyUrlHint || gnulaUrlHint) {
+          const fallbackDetails = await buildIntegrationFallbackDetails();
+          return res.json({ success: true, details: fallbackDetails });
+        }
+        return res.status(404).json({ success: false });
+      }
 
       const esWp = data?.['watch/providers']?.results?.ES;
       const rawProviderEntries: any[] = [

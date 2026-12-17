@@ -104,6 +104,13 @@ export function parseMovidyCardsFromHtml(
     });
   };
 
+  const extractHeadingText = (htmlBlock: string, tagPattern: string): string => {
+    const re = new RegExp(`<(${tagPattern})\\b[^>]*>([\\s\\S]*?)<\\/\\1>`, 'i');
+    const match = re.exec(htmlBlock);
+    if (!match?.[2]) return '';
+    return decodeBasicHtmlEntities(match[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+  };
+
   // Pass 1: Classic Movidy list markup
   const classicRe =
     /<li\b[^>]*>\s*<a\s+[^>]*href=["']((?:https?:\/\/(?:www\.)?movidy\.[a-z]+)?\/ver\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
@@ -111,14 +118,20 @@ export function parseMovidyCardsFromHtml(
   while ((m = classicRe.exec(html)) !== null) {
     const href = String(m[1] || '').trim();
     const block = m[2] || '';
-    const titleMatch =
-      block.match(/<h[23][^>]*class=["'][^"']*item-title[^"']*["'][^>]*>(?:<span[^>]*>)?([^<]+)/i) ||
-      block.match(/<h[23][^>]*>(?:<span[^>]*>)?([^<]+)/i) ||
-      block.match(/<img[^>]+alt=["']([^"']{2,140})["']/i);
+    const itemHeadingMatch = block.match(
+      /<(h[23])\b[^>]*class=["'][^"']*item-title[^"']*["'][^>]*>([\s\S]*?)<\/\1>/i
+    );
+    const extractedTitle =
+      (itemHeadingMatch?.[2]
+        ? decodeBasicHtmlEntities(itemHeadingMatch[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()
+        : '') ||
+      extractHeadingText(block, 'h[23]') ||
+      block.match(/<img[^>]+alt=["']([^"']{2,140})["']/i)?.[1] ||
+      '';
     const posterMatch = block.match(/<img[^>]+(?:data-lazy-src|data-src|src)=["']([^"']+)["']/i);
     const yearMatch = block.match(/\b((?:19|20)\d{2})\b/);
-    if (titleMatch?.[1]) {
-      pushCard(href, titleMatch[1], posterMatch?.[1] || '', yearMatch?.[1] || '');
+    if (extractedTitle) {
+      pushCard(href, extractedTitle, posterMatch?.[1] || '', yearMatch?.[1] || '');
     }
   }
 
@@ -131,9 +144,15 @@ export function parseMovidyCardsFromHtml(
       const href = String(m[2] || '').trim();
       const block = m[3] || '';
       const titleAttr = attrs.match(/\btitle=["']([^"']{2,140})["']/i)?.[1] || '';
+      const spanTitleRaw = block.match(
+        /<span[^>]*class=["'][^"']*title[^"']*["'][^>]*>([\s\S]*?)<\/span>/i
+      )?.[1];
+      const spanTitle = spanTitleRaw
+        ? decodeBasicHtmlEntities(spanTitleRaw.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim()
+        : '';
       const heading =
-        block.match(/<h[234][^>]*>(?:<[^>]+>)*([^<]{2,140})/i)?.[1] ||
-        block.match(/<span[^>]*class=["'][^"']*title[^"']*["'][^>]*>([^<]{2,140})/i)?.[1] ||
+        extractHeadingText(block, 'h[234]') ||
+        spanTitle ||
         block.match(/<img[^>]+alt=["']([^"']{2,140})["']/i)?.[1] ||
         titleAttr;
       const poster =

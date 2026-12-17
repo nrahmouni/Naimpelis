@@ -18,13 +18,13 @@ import { logger } from '../../utils/logger.ts';
 export const GNULA_DIRECTORY_URL = 'https://dominiosgnulahd.com/';
 
 export const GNULA_MIRRORS = [
-  'https://gnulahd.bid',
   'https://ww3.gnulahd.nu',
-  'https://gnulahd.click',
   'https://gnulahd.nu',
+  'https://gnula.life',
+  'https://gnulahd.bid',
+  'https://gnulahd.click',
   'https://ww4.gnulahd.nu',
   'https://ww2.gnulahd.nu',
-  'https://gnula.life',
 ];
 
 interface GnulaMirrorCooldown {
@@ -224,7 +224,16 @@ export async function fetchGnulaPathWithMirrorFailover(
             Origin: origin,
             Referer: opts?.referer ? normalizeGnulaUrl(opts.referer, origin) : `${origin}/`,
             'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
-            ...(opts?.acceptJson ? { Accept: 'application/json' } : {}),
+            ...(opts?.acceptJson
+              ? {
+                  Accept: 'application/json, text/plain, */*',
+                  'X-Gn-Scr': '1',
+                  'X-Gn-Dev': '0',
+                  'Sec-Fetch-Dest': 'empty',
+                  'Sec-Fetch-Mode': 'cors',
+                  'Sec-Fetch-Site': 'same-origin',
+                }
+              : {}),
           },
           timeoutMs
         );
