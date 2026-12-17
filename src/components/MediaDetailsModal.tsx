@@ -8,7 +8,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Play, Bookmark, Plus, Share2, Clapperboard, Sparkles, RotateCw, ChevronDown, Bell, BellRing } from 'lucide-react';
 import { RiffanSpinner } from './ui/RiffanIcons';
 import { useAppStore } from '../store/useAppStore';
-import { useDriveStore } from '../store/useDriveStore';
 import {
   AppLanguage,
   CatalogMovie,

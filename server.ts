@@ -57,7 +57,6 @@ import { registerMovistarDaznRoutes } from './server/routes/movistarDaznRoutes.t
 import { registerVpnGatewayRoutes } from './server/routes/vpnGatewayRoutes.ts';
 import { registerCastRoutes } from './server/routes/castRoutes.ts';
 import { registerPushRoutes } from './server/routes/pushRoutes.ts';
-import { registerClipsRoutes } from './server/routes/clipsRoutes.ts';
 import { SPANISH_TDT_CHANNELS } from './server/data/tdtChannels.ts';
 import { CATALA_LIVE_CHANNELS } from './server/data/catalaRegistry.ts';
 import {
@@ -98,7 +97,6 @@ import { registerTizenRoutes } from './server/routes/tizenRoutes.ts';
 import { registerWebOsRoutes } from './server/routes/webosRoutes.ts';
 import { getTvBuildSignature } from './server/utils/tvBuildSignature.ts';
 import { shutdownAllMatchEventWatchers } from './server/services/liveGoalStreamService.ts';
-import { stopTeamAutoGoalDvrService } from './server/services/teamAutoGoalDvrService.ts';
 import { registerSystemMiscRoutes } from './server/routes/systemMiscRoutes.ts';
 import { type WarmupSchedulerHandle } from './server/bootstrap/runtimeWarmup.ts';
 import {
@@ -424,7 +422,6 @@ registerAtresplayerRoutes(app);
 registerMovistarDaznRoutes(app);
 registerVpnGatewayRoutes(app);
 registerPushRoutes(app);
-registerClipsRoutes(app);
 registerAiMediaRoutes(app);
 
 

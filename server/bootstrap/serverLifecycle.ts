@@ -10,7 +10,6 @@ import { workerBridge } from '../services/workerBridge.ts';
 import { roomPubSubBridge } from '../services/roomPubSubBridge.ts';
 import { destroyAllLiveDvbSessions } from '../routes/proxies/dvbTranscoder.ts';
 import { shutdownAllMatchEventWatchers } from '../services/liveGoalStreamService.ts';
-import { stopTeamAutoGoalDvrService } from '../services/teamAutoGoalDvrService.ts';
 import { closeTelemetryStore } from '../services/telemetryStore.ts';
 import {
   startRuntimeWarmupAndSchedulers,
@@ -82,7 +81,6 @@ export function installServerProcessLifecycle(params: {
       () => {
         destroyAllLiveDvbSessions();
         shutdownAllMatchEventWatchers();
-        stopTeamAutoGoalDvrService();
       },
       () => closeTelemetryStore(),
     ],

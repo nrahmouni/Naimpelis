@@ -4,7 +4,6 @@ import { Cast, Clapperboard, Globe, MessageCircle, MoreHorizontal, Play, Radio, 
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useFocusTrap } from '../../utils/useFocusTrap';
 import { useAppStore } from '../../store/useAppStore';
-import { useDriveStore } from '../../store/useDriveStore';
 import { ImageEnhancerQuickControl } from './ImageEnhancerQuickControl';
 import { LiveSignalSwitcher } from './LiveSignalSwitcher';
 import { VodSignalSwitcher } from './VodSignalSwitcher';
@@ -78,7 +77,6 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   onToggleBatterySaverTvMode,
   onDirectCastToTv,
   onOpenProMenu,
-  onOpenInstantClip,
   visualStatusByUrl,
   hasMatchContext = false,
 }) => {
@@ -338,26 +336,6 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                     )}
 
 
-                    {hasMatchContext && (
-                      <button
-                        type="button"
-                        
-                        onClick={() => {
-                          setMoreOpen(false);
-                          useAppStore.getState().setActiveWorld('drive');
-                        }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-emerald-300 flex items-center gap-2.5 cursor-pointer transition-colors"
-                      >
-                        <Trophy className="w-4 h-4 shrink-0" />
-                        <span>
-                          {pickLang(lang, {
-                            es: 'Mi Drive · Goles y Resúmenes',
-                            ca: 'El meu Drive · Gols i Resums',
-                            en: 'My Drive · Goals & Recaps',
-                          })}
-                        </span>
-                      </button>
-                    )}
 
                     {onShareCurrentMedia && (
                       <button

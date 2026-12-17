@@ -32,7 +32,7 @@ import { MiniPlayerHud } from './MiniPlayerHud';
 import { WebGlVideoEnhancerCanvas } from './WebGlVideoEnhancerCanvas';
 import { PlayerStageOverlays } from './PlayerStageOverlays';
 import { PlayerTopHudBar } from './PlayerTopHudBar';
-import { PlayerTransportBar, type GoalTimelinePin } from './PlayerTransportBar';
+import { PlayerTransportBar } from './PlayerTransportBar';
 import { PlayerYoutubeStage } from './PlayerYoutubeAndVoiceAlert';
 import {
   PlayerProSettingsModal,
@@ -176,8 +176,6 @@ export interface PlayerViewportContentProps {
   liveDvrEnabled?: boolean;
   dvrRange?: { start: number; end: number } | null;
   onJumpToLive?: () => void;
-  onOpenInstantClip?: () => void;
-  goalTimelinePins?: GoalTimelinePin[];
   proSettingsProps?: PlayerProSettingsModalProps;
   hasMatchContext?: boolean;
   videoCallbacks: {
@@ -810,8 +808,6 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
           liveDvrEnabled={p.liveDvrEnabled}
           dvrRange={p.dvrRange}
           onJumpToLive={p.onJumpToLive}
-          onOpenInstantClip={p.onOpenInstantClip}
-          goalTimelinePins={p.goalTimelinePins}
         />
       )}
 

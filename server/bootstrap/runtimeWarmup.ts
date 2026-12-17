@@ -51,7 +51,6 @@ import {
   hydrateCatalogIndexFromPersistence,
   startCatalogRefreshScheduler,
 } from '../services/catalogRefreshService.ts';
-import { startTeamAutoGoalDvrService } from '../services/teamAutoGoalDvrService.ts';
 import {
   getEditorialCollections,
   getLatestCinemaAndSeasons,
@@ -177,7 +176,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
           );
         });
 
-        // Phase 2 (2.8s): Sports board, AutoGoal DVR, Movistar/DAZN home & editorial collections
+        // Phase 2 (2.8s): Sports board, Movistar/DAZN home & editorial collections
         scheduleOnce(2_800, () => {
           void waitForWarmLiveCatalogs(2_000)
             .catch(() => [])
@@ -187,7 +186,6 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
                 logger.warn({ err }, 'prewarm_football_failed')
               );
             });
-          startTeamAutoGoalDvrService(() => getFootballBoardMatches({ lang: 'ES' }));
           void getMovistarDaznHome().catch((err) => logger.warn({ err }, 'prewarm_dazn_failed'));
           void getEditorialCollections('es').catch((err) =>
             logger.warn({ err }, 'prewarm_cinema_editorial_failed')

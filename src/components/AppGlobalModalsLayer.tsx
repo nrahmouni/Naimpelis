@@ -41,9 +41,6 @@ const SettingsBottomSheet = lazyWithRetry(() =>
 const SpainVpnGatewayModal = lazyWithRetry(() =>
   import('./settings/SpainVpnGatewayModal').then((m) => ({ default: m.SpainVpnGatewayModal }))
 );
-const SharedGoalModal = lazyWithRetry(() =>
-  import('./player/SharedGoalModal').then((m) => ({ default: m.SharedGoalModal }))
-);
 
 export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => {
   const [installSheetOpen, setInstallSheetOpen] = React.useState(false);
@@ -54,8 +51,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
     return () => window.removeEventListener('rtv:open-install-sheet', onOpenInstall);
   }, []);
   const [vpnGatewayOpen, setVpnGatewayOpen] = React.useState(false);
-  const requestedSharedGoalId = useAppStore((s) => s.requestedSharedGoalId);
-  const setRequestedSharedGoalId = useAppStore((s) => s.setRequestedSharedGoalId);
 
   const playTdtChannelById = React.useCallback(
     async (channelId: 'tdt-antena3' | 'tdt-lasexta') => {
@@ -570,13 +565,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
       />
 
       <React.Suspense fallback={null}>
-        {requestedSharedGoalId && (
-          <SharedGoalModal
-            clipId={requestedSharedGoalId}
-            lang={lang}
-            onClose={() => setRequestedSharedGoalId(null)}
-          />
-        )}
 
       </React.Suspense>
 

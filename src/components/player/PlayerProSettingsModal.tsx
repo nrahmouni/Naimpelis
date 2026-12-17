@@ -18,7 +18,6 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import { useDriveStore } from '../../store/useDriveStore';
 import { shareDedicatedLink } from '../../utils/shareDedicatedLink';
 import type {
   AppLanguage,
@@ -141,7 +140,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   onChangeQuality,
   inStageFullscreen = false,
   onJumpToLive,
-  onOpenInstantClip,
   onShareCurrentMedia,
   hasMatchContext = false,
   videoRef,
@@ -394,21 +392,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
 
         <div className="p-4 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar space-y-4 pb-[max(0.65rem,env(safe-area-inset-bottom))] text-sm">
           {(() => {
-            const canClipMp4 =
-              (videoState.mode === 'hls' || videoState.mode === 'direct') &&
-              Boolean(onOpenInstantClip);
-            const canSummarizeMovie =
-              !videoState.isLive &&
-              !videoState.seriesMeta &&
-              !hasMatchContext &&
-              videoState.mode !== 'youtube' &&
-              Boolean(videoState.title);
-            const canMatchDrive = Boolean(hasMatchContext);
-            const actionCount =
-              (onToggleCinemaMode ? 1 : 0) +
-              (canUseNativePiPOrCast ? 1 : 0) +
-              (canClipMp4 ? 1 : 0) +
-              (canSummarizeMovie || canMatchDrive ? 1 : 0);
+            const actionCount = (onToggleCinemaMode ? 1 : 0) + (canUseNativePiPOrCast ? 1 : 0);
             if (actionCount === 0) return null;
             return (
               <div
@@ -460,38 +444,8 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                   </button>
                 )}
 
-                {canClipMp4 && onOpenInstantClip && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      onClose();
-                      onOpenInstantClip();
-                    }}
-                    className="min-h-11 px-3 py-2 rounded-xl bg-[#1C152E] hover:bg-[#271D40] text-white flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                    title="Crear Clip MP4 (Gol o momento favorito)"
-                  >
-                    <Scissors className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
-                    <span>{pickLang(lang, { es: 'Clip MP4', ca: 'Clip MP4', en: 'Clip MP4' })}</span>
-                  </button>
-                )}
 
 
-                {canMatchDrive && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      onClose();
-                      useAppStore.getState().setActiveWorld('drive');
-                    }}
-                    className="min-h-11 px-2 py-1 rounded-xl border bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-400/45 text-emerald-200 flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
-                    title="Abrir Mi Google Drive · Goles y Resúmenes de Partidos"
-                  >
-                    <Trophy className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                    <span>{pickLang(lang, { es: 'Mi Drive', ca: 'El meu Drive', en: 'My Drive' })}</span>
-                  </button>
-                )}
               </div>
             );
           })()}
