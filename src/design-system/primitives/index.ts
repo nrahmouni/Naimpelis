@@ -11,16 +11,16 @@ export {
   type BadgeProps,
   type SemanticTone,
 } from './Chip';
-export { Avatar, type AvatarProps } from './Avatar';
+export { Avatar, type AvatarProps } from './DisplayPrimitives';
 export {
   Skeleton,
   SkeletonPosterGrid,
   SkeletonRow,
   type SkeletonProps,
-} from './Skeleton';
-export { Divider, type DividerProps } from './Divider';
-export { Tooltip, type TooltipProps } from './Tooltip';
-export { Popover, type PopoverProps } from './Popover';
+} from './DisplayPrimitives';
+export { Divider, type DividerProps } from './DisplayPrimitives';
+export { Tooltip, type TooltipProps } from './FloatingPrimitives';
+export { Popover, type PopoverProps } from './FloatingPrimitives';
 export { Sheet, BottomSheet, type SheetProps, type BottomSheetProps } from './Sheet';
 export { Modal, type ModalProps } from './Modal';
 export { ToastViewport, toast, useToastStore, type ToastItem, type ToastTone } from './Toast';
@@ -62,7 +62,7 @@ export {
   type CommandPaletteProps,
   type CommandPaletteItem,
 } from './CommandPalette';
-export { LiveBadge, type LiveBadgeProps } from './LiveBadge';
+export { LiveBadge, type LiveBadgeProps } from './DisplayPrimitives';
 export {
   MediaCard,
   Poster,

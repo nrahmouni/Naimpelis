@@ -1,5 +1,5 @@
 import React from 'react';
-import { MotionPlayIcon } from '../../design-system/primitives/MotionPlayIcon';
+import { MotionPlayIcon } from '../../design-system/primitives/MotionIndicators';
 import { AudioLines, Check, Maximize, Minimize, Pause, Play, RotateCcw, RotateCw, Scissors, Settings2, Subtitles, Upload, Volume2, VolumeX } from 'lucide-react';
 import type { AppLanguage, SubtitleTrackItem, VideoState } from '../../types';
 import { UI_COPY, pickLang } from '../../utils/i18n';

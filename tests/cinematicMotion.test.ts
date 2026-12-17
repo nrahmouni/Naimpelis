@@ -32,14 +32,14 @@ describe('riffanMotionRegression', () => {
     expect(css).toContain('prefers-reduced-motion');
     expect(css).toContain('data-lite');
     expect(css).toContain('data-reduced-motion');
-    expect(source('design-system/primitives/MotionPlayIcon.tsx')).toContain('aria-hidden="true"');
+    expect(source('design-system/primitives/MotionIndicators.tsx')).toContain('aria-hidden="true"');
    });
    it('renders actual football score values only within existing reveal guards',()=>{
     const row=source('components/sports/FootballMatchRow.tsx');
     expect(row.match(/showNumericScore \? \(\s*<MotionScore/g)).toHaveLength(3);
     expect(row).toContain('maskMatchScore');
     expect(row).toContain('isLiveScoreStale');
-    expect(source('design-system/primitives/MotionScore.tsx')).toContain('previous.current!==next');
+    expect(source('design-system/primitives/MotionIndicators.tsx')).toContain('previous.current!==next');
    });
   });
 });

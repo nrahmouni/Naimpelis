@@ -1,5 +1,5 @@
 import React from 'react';
-import { MotionScore } from '../../design-system/primitives/MotionScore';
+import { MotionScore } from '../../design-system/primitives/MotionIndicators';
 import { Check, ChevronDown, ChevronRight, Columns2, Eye, EyeOff, Loader2, Play, Star, Tv } from 'lucide-react';
 import type {
   AppLanguage,
