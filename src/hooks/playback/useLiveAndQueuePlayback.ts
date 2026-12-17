@@ -105,6 +105,7 @@ async function verifyChannelPreplay(opts: {
   fastMode?: boolean;
   tracks: Array<{ id?: string; label?: string; lang?: string; sourceUrl: string; resolverType?: string }>;
   signal: AbortSignal;
+  timeoutMs?: number;
 }): Promise<{
   ok: boolean;
   code?: string;
@@ -131,12 +132,12 @@ async function verifyChannelPreplay(opts: {
         platform: isTizenTvRuntime() ? 'tizen' : isWebOsTvRuntime() ? 'webos' : undefined,
         tracks: opts.tracks,
       }),
-    }, opts.signal, 8_000);
+    }, opts.signal, opts.timeoutMs ?? 8_000);
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.success) {
       return {
         ok: false,
-        code: typeof json?.code === 'string' ? json.code : undefined,
+        code: typeof json?.code === 'string' ? json.code : ([408, 429, 502, 503, 504].includes(res.status) ? 'verification_pending' : undefined),
         selectedTrackIndex: 0,
         discardedTrackUrls: Array.isArray(json?.discardedTrackUrls) ? json.discardedTrackUrls : undefined,
         verification: json?.verification,
@@ -157,6 +158,7 @@ async function verifyChannelPreplay(opts: {
     }
     return {
       ok: false,
+      code: 'verification_pending',
       selectedTrackIndex: 0,
       error: 'No se pudo completar la verificación previa de la señal.',
     };
@@ -809,64 +811,47 @@ export function useLiveAndQueuePlayback(
         orderedCandidates.length > 1
       ) {
         parallelPreflightRan = true;
-        let preflight = await verifyChannelPreplay({
+        // Keep one extraction alive across temporary provider reservations.
+        // Leave part of the 20s connection budget for the decoder.
+        const preplayDeadline = Date.now() + 18_500;
+        let activeCandidatePool = orderedCandidates;
+        const probe = (pool: typeof orderedCandidates, preferSelected = false) => verifyChannelPreplay({
           channelId: effectiveTdtCh.id,
           channelName: effectiveTdtCh.name,
           preferLang: chosenSignal.lang || 'ES',
           expectedProgram: liveProgramHint || '',
-          preferSelectedSignal: signalIndex > 0,
-            tracks: orderedCandidates.map(({ sig }) => ({
-              id: sig.id,
-              label: sig.label,
-              lang: sig.lang || 'ES',
-              sourceUrl: sig.sourceUrl,
-              resolverType: sig.resolverType || 'tdt_hls',
-            })),
-            fastMode: false,
-            signal,
-          });
-        if (reqSeq !== extractionReqSeqRef.current) return;
-
-        let activeCandidatePool = orderedCandidates;
-        if (!preflight.ok) {
-          const firstDiscarded = new Set(preflight.discardedTrackUrls || []);
-          const remainingCandidates = orderedCandidates.filter(
-            ({ sig }) => !firstDiscarded.has(sig.sourceUrl)
-          );
-          const retryPool =
-            remainingCandidates.length > 0 && (preflight.code === 'verification_pending' || remainingCandidates.length < orderedCandidates.length)
-              ? remainingCandidates.slice(0, 5)
-              : [];
-
-          if (retryPool.length > 0) {
-            if (preflight.code === 'verification_pending') await new Promise<void>(resolve => setTimeout(resolve, 650));
+          preferSelectedSignal: preferSelected,
+          tracks: pool.map(({ sig }) => ({
+            id: sig.id,
+            label: sig.label,
+            lang: sig.lang || 'ES',
+            sourceUrl: sig.sourceUrl,
+            resolverType: sig.resolverType || 'tdt_hls',
+          })),
+          fastMode: false,
+          signal,
+          timeoutMs: Math.min(8_000, Math.max(250, preplayDeadline - Date.now())),
+        });
+        let preflight = await probe(activeCandidatePool, signalIndex > 0);
+        while (true) {
+          if (signal.aborted || reqSeq !== extractionReqSeqRef.current) return;
+          for (const url of preflight.discardedTrackUrls || []) discardedSet.add(url);
+          if (preflight.ok) break;
+          const remainingCandidates = orderedCandidates.filter(({ sig }) => !discardedSet.has(sig.sourceUrl));
+          const pending = preflight.code === 'verification_pending';
+          const remainingMs = preplayDeadline - Date.now();
+          if (!remainingCandidates.length || remainingMs < 350 ||
+              (!pending && remainingCandidates.length === activeCandidatePool.length &&
+                remainingCandidates.every(({ idx }, i) => idx === activeCandidatePool[i]?.idx))) break;
+          if (pending) {
+            await new Promise<void>(resolve => setTimeout(resolve, Math.min(1000, remainingMs)));
             if (signal.aborted || reqSeq !== extractionReqSeqRef.current) return;
-            const retryPreflight = await verifyChannelPreplay({
-              channelId: effectiveTdtCh.id,
-              channelName: effectiveTdtCh.name,
-              preferLang: chosenSignal.lang || 'ES',
-              expectedProgram: liveProgramHint || '',
-              tracks: retryPool.map(({ sig }) => ({
-                id: sig.id,
-                label: sig.label,
-                lang: sig.lang || 'ES',
-                sourceUrl: sig.sourceUrl,
-                resolverType: sig.resolverType || 'tdt_hls',
-              })),
-              fastMode: false,
-              signal,
-            });
-            if (reqSeq !== extractionReqSeqRef.current) return;
-            if (retryPreflight.ok) {
-              preflight = retryPreflight;
-              activeCandidatePool = retryPool;
-            } else {
-              preflight = {...retryPreflight, discardedTrackUrls: [...new Set([...(preflight.discardedTrackUrls || []), ...(retryPreflight.discardedTrackUrls || [])])]};
-            }
           }
+          if (preplayDeadline - Date.now() < 250) break;
+          activeCandidatePool = remainingCandidates;
+          preflight = await probe(activeCandidatePool);
         }
 
-        discardedSet = new Set(preflight.discardedTrackUrls || []);
         for (const discardedUrl of discardedSet) {
           noteLiveResult(effectiveTdtCh.id, discardedUrl, false);
         }
@@ -897,7 +882,7 @@ export function useLiveAndQueuePlayback(
         } else {
           setExtractionError(
             preflight.code === 'verification_pending'
-              ? `No se ha podido conectar con ${effectiveTdtCh.name}. Reintenta en unos segundos.`
+              ? `No se ha confirmado una emisión de ${effectiveTdtCh.name} dentro del tiempo de espera. Reintenta.`
               : preflight.error || `Ninguna señal activa con vídeo y audio disponible para ${effectiveTdtCh.name}.`
           );
           return;

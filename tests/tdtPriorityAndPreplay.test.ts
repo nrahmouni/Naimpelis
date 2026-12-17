@@ -35,7 +35,9 @@ test('useLiveAndQueuePlayback retries remaining untried candidates before report
     'utf8'
   );
   assert.ok(hookSrc.includes('const remainingCandidates = orderedCandidates.filter'));
-  assert.ok(hookSrc.includes('if (retryPool.length > 0)'));
+  assert.ok(hookSrc.includes('const preplayDeadline = Date.now() + 18_500'));
+  assert.ok(hookSrc.includes("const pending = preflight.code === 'verification_pending'"));
+  assert.ok(hookSrc.includes('preflight = await probe(activeCandidatePool)'));
 });
 
 test('safeFetchJson retries transient HTML 502 responses on GET and recovers with JSON', async () => {

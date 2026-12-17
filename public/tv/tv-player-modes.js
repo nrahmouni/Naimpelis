@@ -1061,7 +1061,8 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
       platform: getTvChannelPlatformParam(),
       tracks: probeList
     };
-    var retriedPending = false;
+    var preplayDeadline = tvConnectionStartedAt + 18500;
+    var discardedPreplayUrls = {};
     function runTunePreplay() {
       if (!isLocalPlayback || activeLiveChannel !== ch || tuneSeq !== activeTvTuneSeq) return;
       activeTuneXhr = xhrJson('POST', '/api/verify/preplay', preplayReq, function (preErr, preData) {
@@ -1100,9 +1101,15 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
         );
         return;
       }
-      if (preData && preData.code === 'verification_pending' && !retriedPending) {
-        retriedPending = true;
-        setTimeout(runTunePreplay, 650);
+      var discarded = preData && preData.discardedTrackUrls;
+      if (Array.isArray(discarded)) for (var di = 0; di < discarded.length; di++) discardedPreplayUrls[discarded[di]] = true;
+      var remaining = probeList.filter(function (candidate) { return !discardedPreplayUrls[candidate.sourceUrl]; });
+      var pending = (preData && preData.code === 'verification_pending') ||
+        (preErr && /Timeout|Network error|HTTP (408|429|502|503|504)/i.test(String(preErr.message || '')));
+      if (remaining.length && Date.now() + 1000 < preplayDeadline && (pending || remaining.length < probeList.length)) {
+        probeList = remaining;
+        preplayReq.tracks = probeList;
+        setTimeout(runTunePreplay, pending ? 1000 : 0);
         return;
       }
       if (requiresMultiServerCheck) {
@@ -1112,7 +1119,7 @@ function playTdtChannelOnTv(ch, trackIndex, isFailoverAttempt) {
       }
       fallbackExtractSingleTrack();
       });
-      if (activeTuneXhr) activeTuneXhr.timeout = 8000;
+      if (activeTuneXhr) activeTuneXhr.timeout = Math.max(250, Math.min(8000, preplayDeadline - Date.now()));
     }
     runTunePreplay();
     return;
