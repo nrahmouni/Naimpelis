@@ -789,7 +789,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       });
       hlsRef.current = hls;
 
-      if (videoState.isLive && hlsDvrBufferRef) {
+      if (videoState.isLive && liveDvrNow && hlsDvrBufferRef) {
         if (hlsDvrBufferRef.current) {
           hlsDvrBufferRef.current.dispose();
         }
@@ -2469,6 +2469,18 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     if (!hls || !videoState.isLive) return;
     const isDvbLiveUrl = /\/api\/(?:dvb-live|belix\/stream)\//i.test(videoState.url || '');
     const useLowLatency = Boolean(!liveDvrEnabled && ultraLowLatencyEnabled);
+    // Keep the separate segment recorder opt-in. Ordinary live playback uses
+    // HLS/MSE buffering only, without recording or copying every fragment.
+    if (hlsDvrBufferRef) {
+      if (!liveDvrEnabled && hlsDvrBufferRef.current) {
+        hlsDvrBufferRef.current.dispose();
+        hlsDvrBufferRef.current = null;
+      } else if (liveDvrEnabled && !hlsDvrBufferRef.current) {
+        const dvr = new HlsSegmentDvrBuffer(videoState.url || '', 600);
+        dvr.attachToHls(hls);
+        hlsDvrBufferRef.current = dvr;
+      }
+    }
     try {
       hls.config.backBufferLength = liveDvrEnabled ? 600 : 30;
       hls.config.lowLatencyMode = useLowLatency && !isDvbLiveUrl;

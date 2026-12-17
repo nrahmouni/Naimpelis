@@ -1,16 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   CornerDownLeft,
-  Film,
   Maximize,
   Maximize2,
   Play,
   Radio,
-  RefreshCw,
   RotateCcw,
   RotateCw,
   Send,
@@ -18,7 +16,6 @@ import {
   Tv,
   Volume2,
   VolumeX,
-  X,
 } from 'lucide-react';
 import type { TvRemoteCommandType } from '../../types';
 import { triggerHaptic } from '../../utils/haptics';
@@ -34,22 +31,6 @@ export interface TvCompanionRemoteTabProps {
   onExit: () => void;
 }
 
-interface AutoGoalClip {
-  id: string;
-  matchId: string;
-  matchTeams: string;
-  matchMinute: string;
-  scoreLine: string;
-  team: string;
-  opponentTeam: string;
-  goalScorer: string;
-  clipFileName: string;
-  clipUrl: string;
-  durationSec: number;
-  captureCenterMs?: number;
-  timestamp: number;
-}
-
 export const TvCompanionRemoteTab: React.FC<TvCompanionRemoteTabProps> = ({
   roomId,
   userId,
@@ -61,9 +42,6 @@ export const TvCompanionRemoteTab: React.FC<TvCompanionRemoteTabProps> = ({
   onExit,
 }) => {
   const [castInput, setCastInput] = useState('');
-  const [goals, setGoals] = useState<AutoGoalClip[]>([]);
-  const [loadingGoals, setLoadingGoals] = useState(false);
-  const [previewClip, setPreviewClip] = useState<AutoGoalClip | null>(null);
   const [lastActionToast, setLastActionToast] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
@@ -83,31 +61,6 @@ export const TvCompanionRemoteTab: React.FC<TvCompanionRemoteTabProps> = ({
     showToast(`${delta > 0 ? '+' : ''}${delta}s`);
   };
 
-  const fetchRecentGoals = async () => {
-    setLoadingGoals(true);
-    try {
-      const res = await fetch('/api/clips/auto-goals');
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data?.clips)) {
-          setGoals(data.clips);
-        }
-      }
-    } catch {
-      // non-blocking
-    } finally {
-      setLoadingGoals(false);
-    }
-  };
-
-  useEffect(() => {
-    void fetchRecentGoals();
-    const timer = setInterval(() => {
-      void fetchRecentGoals();
-    }, 12000);
-    return () => clearInterval(timer);
-  }, []);
-
   const handleCastSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const clean = castInput.trim();
@@ -116,13 +69,6 @@ export const TvCompanionRemoteTab: React.FC<TvCompanionRemoteTabProps> = ({
     onCastUrl(clean, 'Vídeo transmitido desde móvil');
     showToast('🚀 Transmitiendo a la TV...');
     setCastInput('');
-  };
-
-  const handleCastGoal = (goal: AutoGoalClip) => {
-    triggerHaptic('medium');
-    const title = `⚽ ¡GOL! ${goal.goalScorer || goal.team} (${goal.matchMinute}')`;
-    onCastUrl(goal.clipUrl, title);
-    showToast(`📺 Enviando repetición de ${goal.team} a la TV...`);
   };
 
   return (
@@ -381,128 +327,6 @@ export const TvCompanionRemoteTab: React.FC<TvCompanionRemoteTabProps> = ({
         </button>
       </form>
 
-      {/* Live Barça & Madrid Goal Companion */}
-      <div className="p-4 rounded-3xl bg-zinc-900/60 border border-white/10 shadow-lg">
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-            <h3 className="text-xs font-black uppercase tracking-wider text-white">
-              Goles en Directo · Barça y Madrid
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={() => void fetchRecentGoals()}
-            disabled={loadingGoals}
-            className="p-1.5 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingGoals ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-
-        {goals.length === 0 ? (
-          <div className="py-6 text-center text-xs text-zinc-500">
-            {loadingGoals
-              ? 'Buscando goles automáticos de FC Barcelona y Real Madrid...'
-              : 'Auto-DVR activo. En cuanto haya un gol de Barça o Madrid, aparecerá aquí al instante para lanzarlo a la TV.'}
-          </div>
-        ) : (
-          <div className="space-y-2">
-            {goals.slice(0, 6).map((g) => {
-              const isBarca = g.team.toLowerCase().includes('bar') || g.team.toLowerCase().includes('fcb');
-              return (
-                <div
-                  key={g.id}
-                  className="p-2.5 rounded-2xl bg-black/60 border border-white/10 flex items-center justify-between gap-2 hover:border-white/20 transition-all"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span
-                        className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
-                          isBarca
-                            ? 'bg-red-700/80 text-white'
-                            : 'bg-white/90 text-black'
-                        }`}
-                      >
-                        {isBarca ? 'FCB' : 'RMA'}
-                      </span>
-                      <p className="text-xs font-bold text-white truncate">
-                        {g.goalScorer || g.team} ({g.matchMinute}')
-                      </p>
-                    </div>
-                    <p className="text-[11px] text-zinc-400 truncate mt-0.5">
-                      {g.matchTeams} · {g.scoreLine}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setPreviewClip(g)}
-                      className="p-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-zinc-300 hover:text-white"
-                      title="Ver en el móvil"
-                    >
-                      <Film className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCastGoal(g)}
-                      className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white flex items-center gap-1 shadow-md active:scale-95 transition-all"
-                      title="Lanzar a la TV"
-                    >
-                      <Tv className="w-3.5 h-3.5" />
-                      <span>TV</span>
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Inline Goal Clip Modal Preview */}
-      {previewClip && (
-        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex flex-col items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-3xl bg-zinc-950 border border-white/20 p-4 shadow-2xl flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-black text-white">
-                  ⚽ {previewClip.goalScorer || previewClip.team} ({previewClip.matchMinute}')
-                </p>
-                <p className="text-[11px] text-zinc-400">{previewClip.matchTeams}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPreviewClip(null)}
-                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-zinc-300"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <video
-              src={previewClip.clipUrl}
-              controls
-              autoPlay
-              playsInline
-              className="w-full rounded-2xl bg-black aspect-video object-contain"
-            />
-
-            <button
-              type="button"
-              onClick={() => {
-                handleCastGoal(previewClip);
-                setPreviewClip(null);
-              }}
-              className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-black text-white flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition-all"
-            >
-              <Tv className="w-4 h-4" />
-              <span>Enviar esta repetición a la TV</span>
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

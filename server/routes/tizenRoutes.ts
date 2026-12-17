@@ -57,7 +57,7 @@ export function registerTizenRoutes(app: express.Express, rootDir: string): void
       unifiedAppPath: '/?tv=1&unified=1',
       version: ENV.appVersionName,
       featureFlags: {
-        autoGoalDvr: process.env.DISABLE_BACKGROUND_DVR !== '1',
+        autoGoalDvr: false,
         unifiedTvMode: true,
         secondScreenControlPath: '/control',
       },

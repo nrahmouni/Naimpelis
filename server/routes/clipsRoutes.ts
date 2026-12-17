@@ -360,6 +360,12 @@ async function resolveExistingClipPath(clipId: string): Promise<string | null> {
 }
 
 export function registerClipsRoutes(app: express.Application): void {
+  // Retire live goal recording endpoints, including requests from old clients.
+  // Existing stored files are not deleted; ordinary movie recap APIs remain.
+  app.use(['/api/clips/auto-goals', '/api/clips/capture-live', '/api/clips/compile-highlights'], (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(410).json({ success: false, error: 'Live goal recording has been retired' });
+  });
   app.post(
     '/api/clips/render-mp4',
     clipRenderRateLimit,
