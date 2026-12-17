@@ -22,7 +22,7 @@ jobs:
       - name: TurboStream routing and deployment syntax
         if: always()
         run: |
-          npx vitest run tests/turboCorePolicies.test.ts tests/turboStreamRouting.test.ts tests/turboStreamProxy.integration.test.ts tests/hlsManifestCachePolicy.test.ts tests/hlsWarmManifestIsolation.test.ts tests/tsCacheIntegrity.test.ts tests/privateProviderConfig.test.ts
+          npx vitest run tests/turboCorePolicies.test.ts tests/turboStreamRouting.test.ts tests/turboStreamProxy.integration.test.ts tests/liveCacheIntegrity.test.ts tests/hlsWarmManifestIsolation.test.ts tests/privateProviderConfig.test.ts
           python3 -m py_compile deploy/turbostream/catalog_inventory.py deploy/turbostream/provision.py deploy/turbostream/edge.py deploy/turbostream/prepare_cutover.py deploy/turbostream/benchmark.py deploy/turbostream/preflight.py deploy/turbostream/manifest_audit.py deploy/turbostream/source_coverage.py deploy/turbostream/variant_pilot.py
           python3 -c "import runpy; print(runpy.run_path('deploy/turbostream/preflight.py')['WORKER'])" | node --check
           python3 -c "import runpy; print(runpy.run_path('deploy/turbostream/manifest_audit.py')['WORKER'])" | node --check
@@ -37,10 +37,10 @@ jobs:
         run: npx vitest run tests/videoImageEnhancer.test.ts
       - name: Focused UI, TV and subtitle regression tests
         if: always()
-        run: npx vitest run tests/resumeEpisodeRetry.test.ts tests/visualAndRegressionGuards.test.ts tests/liveNavigationPolicies.test.ts tests/tvEpgReceiverUx.test.ts tests/tvPlaybackTransitions.test.ts tests/authorizedFeeds.test.ts tests/playbackRecoveryPolicy.test.ts tests/subtitleTimingCorrection.test.ts tests/footballClipGuarantees.test.ts server/services/__tests__/clipboxService.test.ts tests/clipboxInventoryAccess.test.ts tests/mobileRuntimeRegressions.test.ts tests/retiredLiveSignals.test.ts tests/contentFirstNavigation.test.tsx tests/contentFirstPlayback.test.tsx 
+        run: npx vitest run tests/playbackStartupAndRecovery.test.ts tests/visualAndRegressionGuards.test.ts tests/liveNavigationPolicies.test.ts tests/tvEpgReceiverUx.test.ts tests/tvVersionAndPlayback.test.ts tests/authorizedFeeds.test.ts tests/subtitles.test.ts tests/footballClipGuarantees.test.ts server/services/__tests__/clipboxService.test.ts tests/clipboxInventoryAccess.test.ts tests/mobileRuntimeRegressions.test.ts tests/retiredLiveSignals.test.ts tests/contentFirstNavigation.test.tsx tests/contentFirstPlayback.test.tsx 
       - name: Playback resilience and football routing
         if: always()
-        run: npx vitest run tests/initialPlayback.test.ts tests/vodPollLifecycle.test.ts tests/providerResilience.test.ts tests/reliableStartup.test.ts tests/tdtPriorityAndPreplay.test.ts tests/defaultProvidersAndSync.test.ts tests/vodFailoverAndDetails.test.ts tests/rbtvCuratorAndPreplay.test.ts server/routes/sportsHelpers/footballTeamMatcher.test.ts
+        run: npx vitest run tests/playbackStartupAndRecovery.test.ts tests/vodPollLifecycle.test.ts tests/providerResilience.test.ts tests/reliableStartup.test.ts tests/tdtPriorityAndPreplay.test.ts tests/defaultProvidersAndSync.test.ts tests/vodFailoverAndDetails.test.ts tests/rbtvCuratorAndPreplay.test.ts server/routes/sportsHelpers/footballTeamMatcher.test.ts
       - name: Build production bundle
         if: always()
         env:
