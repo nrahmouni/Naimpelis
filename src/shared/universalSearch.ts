@@ -90,6 +90,41 @@ export function compactSearchText(raw: string): string {
   return normalizeSearchText(raw).replace(/\s+/g, '');
 }
 
+const STRICT_TMDB_ID_PATTERNS = [
+  /^(?:movie|tv|tmdb)[-_](?:[a-z]{2}-[A-Z]{2}-)?(\d{1,10})$/i,
+  /^(?:es|en|fr|de|it|pt)-all-(?:movie|tv)-(\d{1,10})$/i,
+  /^(?:movie|tv)-[a-z]{2}-[A-Z]{2}-all-(\d{1,10})$/i,
+];
+
+/**
+ * Extracts a genuine numeric TMDB ID from a catalog item.
+ * Never strips digits from non-TMDB IDs such as Movidy, Gnula, SeriesMetro, or Xtream IDs
+ * (e.g. "prov-tv-vod-4k-12345", "movidy-in-time-2011", "gnula-23757").
+ */
+export function extractValidTmdbId(
+  item?: { id?: string | number | null; tmdbId?: number | string | null } | null
+): number {
+  if (!item) return 0;
+  const direct = Number(item.tmdbId);
+  if (Number.isFinite(direct) && direct > 0) {
+    return Math.trunc(direct);
+  }
+  const rawId = String(item.id ?? '').trim();
+  if (!rawId) return 0;
+  if (/^\d{1,10}$/.test(rawId)) {
+    const parsed = Number(rawId);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : 0;
+  }
+  for (const pattern of STRICT_TMDB_ID_PATTERNS) {
+    const match = pattern.exec(rawId);
+    if (match) {
+      const parsed = Number(match[1]);
+      if (Number.isFinite(parsed) && parsed > 0) return Math.trunc(parsed);
+    }
+  }
+  return 0;
+}
+
 /**
  * Optimal String Alignment (Damerau-Levenshtein) distance with optional early exit.
  * Treats adjacent character transpositions (e.g. "in tiem" -> "in time") as distance 1.
@@ -907,7 +942,13 @@ export function mergeAndRankUniversalItems<T extends UniversalSearchableItem>(
       item.altTitle,
       ...(Array.isArray(item.alternativeTitles) ? item.alternativeTitles : []),
     ]
-      .map((t) => normalizeSearchText(String(t || '')))
+      .flatMap((t) => {
+        const raw = String(t || '').trim();
+        if (!raw) return [];
+        const stripped = stripSearchTitleDecorations(raw);
+        return stripped && stripped !== raw ? [raw, stripped] : [raw];
+      })
+      .map((t) => normalizeSearchText(t))
       .filter(Boolean);
     for (const normTitle of allTitles) {
       const k = `${mediaPrefix}:title:${normTitle}`;
@@ -955,12 +996,16 @@ export function mergeAndRankUniversalItems<T extends UniversalSearchableItem>(
     } else {
       // Check title/originalTitle/alias equivalence when years are compatible
       const incomingYear = extractItemYearNumber(item.year, item.releaseDate);
+      const cleanIncomingTitle = stripSearchTitleDecorations(item.title || '');
+      const cleanIncomingOrig = stripSearchTitleDecorations(item.originalTitle || '');
       const titleLookups = [
         bareTitleKey,
+        cleanIncomingTitle ? `${mediaPrefix}:title:${normalizeSearchText(cleanIncomingTitle)}` : '',
+        cleanIncomingOrig ? `${mediaPrefix}:title:${normalizeSearchText(cleanIncomingOrig)}` : '',
         item.originalTitle
           ? `${mediaPrefix}:title:${normalizeSearchText(item.originalTitle)}`
           : '',
-        ...expandSearchQueryAliases(item.title).map(
+        ...expandSearchQueryAliases(cleanIncomingTitle || item.title).map(
           (a) => `${mediaPrefix}:title:${normalizeSearchText(a)}`
         ),
       ].filter(Boolean);

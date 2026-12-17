@@ -34,39 +34,13 @@ const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const targetUrl = input.url;
 const durationSec = Math.max(4, Math.min(20, Number(input.durationSec) || 8));
 
-function runCmd(bin, args, timeoutMs) {
-  return new Promise((resolve) => {
-    const started = Date.now();
-    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      child.kill('SIGKILL');
-    }, timeoutMs);
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    child.stdout.on('data', (c) => { if (stdout.length < 131072) stdout += c; });
-    child.stderr.on('data', (c) => { if (stderr.length < 131072) stderr += c; });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      resolve({ code, stdout, stderr, elapsedMs: Date.now() - started, timedOut });
-    });
-    child.on('error', (err) => {
-      clearTimeout(timer);
-      resolve({ code: -1, stdout, stderr: String(err.message || err), elapsedMs: Date.now() - started, timedOut });
-    });
-  });
-}
-
 async function detectRouteHeader(url) {
   const t0 = Date.now();
   try {
     const res = await fetch(url, {
       redirect: 'follow',
       signal: AbortSignal.timeout(10000),
-      headers: { 'Accept-Encoding': 'identity', 'User-Agent': 'Riffan-Real-Playback-Audit/1' },
+      headers: { 'Accept-Encoding': 'identity', 'User-Agent': 'Riffan-Real-Playback-Audit/2' },
     });
     const route = (res.headers.get('x-riffan-media-route') || 'legacy').toLowerCase();
     const edge = res.headers.get('x-riffan-turbo-edge') === '1';
@@ -79,6 +53,99 @@ async function detectRouteHeader(url) {
   }
 }
 
+function runSinglePassFfmpegProbe(url, sec) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const child = spawn(
+      'ffmpeg',
+      [
+        '-hide_banner',
+        '-loglevel', 'info',
+        '-rw_timeout', '10000000',
+        '-i', url,
+        '-t', String(sec),
+        '-vf', 'showinfo,blackdetect=d=1.5:pix_th=0.10',
+        '-f', 'null',
+        '-',
+      ],
+      { stdio: ['ignore', 'ignore', 'pipe'] }
+    );
+
+    let stderr = '';
+    let timedOut = false;
+    let firstFrameWallMs = null;
+    let firstFramePtsSec = null;
+    let firstVideoLine = null;
+    let firstAudioLine = null;
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGKILL');
+    }, (sec + 22) * 1000);
+
+    child.stderr.setEncoding('utf8');
+    let pendingLine = '';
+    const inspectLine = (line) => {
+      if (firstFrameWallMs === null) {
+        const showinfoMatch = /Parsed_showinfo[^\n]*\bn:\s*(\d+)\b[^\n]*\bpts_time:([0-9.+-]+)/.exec(line);
+        if (showinfoMatch) {
+          firstFrameWallMs = Date.now() - started;
+          const pts = Number(showinfoMatch[2]);
+          if (Number.isFinite(pts)) firstFramePtsSec = pts;
+        } else {
+          const progressMatch = /\bframe=\s*([1-9]\d*)\b/.exec(line);
+          if (progressMatch) {
+            firstFrameWallMs = Date.now() - started;
+          }
+        }
+      }
+      if (!firstVideoLine && /Stream #\d+:\d+[^:]*:\s*Video:/.test(line)) {
+        firstVideoLine = line;
+      }
+      if (!firstAudioLine && /Stream #\d+:\d+[^:]*:\s*Audio:/.test(line)) {
+        firstAudioLine = line;
+      }
+    };
+
+    child.stderr.on('data', (chunk) => {
+      if (stderr.length < 262144) stderr += chunk;
+      const combined = pendingLine + chunk;
+      const parts = combined.split(/\r\n|\n|\r/);
+      pendingLine = parts.pop() || '';
+      for (const line of parts) inspectLine(line);
+    });
+
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (pendingLine) inspectLine(pendingLine);
+      resolve({
+        code,
+        stderr,
+        elapsedMs: Date.now() - started,
+        timedOut,
+        firstFrameWallMs,
+        firstFramePtsSec,
+        firstVideoLine,
+        firstAudioLine,
+      });
+    });
+
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      resolve({
+        code: -1,
+        stderr: String(err.message || err),
+        elapsedMs: Date.now() - started,
+        timedOut,
+        firstFrameWallMs,
+        firstFramePtsSec,
+        firstVideoLine,
+        firstAudioLine,
+      });
+    });
+  });
+}
+
 (async () => {
   const hdr = await detectRouteHeader(targetUrl);
   if (hdr.status < 200 || hdr.status >= 300) {
@@ -86,66 +153,54 @@ async function detectRouteHeader(url) {
     process.exit(0);
   }
 
-  // Step 1: ffprobe real streams + first decoded packet timestamps
-  const probeStart = Date.now();
-  const probe = await runCmd(
-    'ffprobe',
-    [
-      '-v', 'error',
-      '-rw_timeout', '10000000',
-      '-show_streams',
-      '-show_format',
-      '-print_format', 'json',
-      targetUrl,
-    ],
-    18000
-  );
-  const ffprobeMs = Date.now() - probeStart;
-  let videoStream = null;
-  let audioStream = null;
-  if (probe.code === 0 && probe.stdout.trim()) {
-    try {
-      const parsed = JSON.parse(probe.stdout);
-      const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
-      videoStream = streams.find((s) => s.codec_type === 'video' && Number(s.width) > 0) || null;
-      audioStream = streams.find((s) => s.codec_type === 'audio' && Number(s.channels) > 0) || null;
-    } catch {}
+  // Single-pass FFmpeg decode: captures real TTFF (wall-clock to first decoded video frame),
+  // stream codecs/resolution/audio params, frame progression, black-screen detection, and decode errors.
+  const dec = await runSinglePassFfmpegProbe(targetUrl, durationSec);
+  const errText = dec.stderr || '';
+
+  const videoCodecMatch = dec.firstVideoLine
+    ? /Video:\s*([a-zA-Z0-9_]+)/.exec(dec.firstVideoLine)
+    : null;
+  const dimMatch = dec.firstVideoLine
+    ? /,\s*(\d{2,5})x(\d{2,5})\b/.exec(dec.firstVideoLine)
+    : null;
+  const width = dimMatch ? Number(dimMatch[1]) || 0 : 0;
+  const height = dimMatch ? Number(dimMatch[2]) || 0 : 0;
+
+  const audioCodecMatch = dec.firstAudioLine
+    ? /Audio:\s*([a-zA-Z0-9_]+)/.exec(dec.firstAudioLine)
+    : null;
+  const sampleRateMatch = dec.firstAudioLine
+    ? /(\d{4,6})\s*Hz\b/.exec(dec.firstAudioLine)
+    : null;
+  let audioChannels = 0;
+  if (dec.firstAudioLine) {
+    if (/\b5\.1\b/.test(dec.firstAudioLine)) audioChannels = 6;
+    else if (/\b7\.1\b/.test(dec.firstAudioLine)) audioChannels = 8;
+    else if (/\bstereo\b/i.test(dec.firstAudioLine)) audioChannels = 2;
+    else if (/\bmono\b/i.test(dec.firstAudioLine)) audioChannels = 1;
+    else {
+      const chMatch = /(\d+)\s*channels\b/i.exec(dec.firstAudioLine);
+      if (chMatch) audioChannels = Number(chMatch[1]) || 0;
+    }
   }
 
-  // Step 2: Real frame decoding via ffmpeg (measures TTFF, decoded frames, black frames, A/V sync)
-  const decodeStart = Date.now();
-  const dec = await runCmd(
-    'ffmpeg',
-    [
-      '-hide_banner',
-      '-loglevel', 'info',
-      '-rw_timeout', '10000000',
-      '-i', targetUrl,
-      '-t', String(durationSec),
-      '-vf', 'blackdetect=d=1.5:pix_th=0.10',
-      '-f', 'null',
-      '-',
-    ],
-    (durationSec + 22) * 1000
-  );
-
-  const errText = dec.stderr || '';
-  const frameMatches = [...errText.matchAll(/frame=\s*(\d+)/g)];
-  const decodedFrames = frameMatches.length ? Number(frameMatches[frameMatches.length - 1][1]) : 0;
-  const speedMatches = [...errText.matchAll(/speed=\s*([0-9.]+)x/g)];
+  const showinfoCount = (errText.match(/Parsed_showinfo[^\n]*\bn:\s*\d+\b/g) || []).length;
+  const frameMatches = [...errText.matchAll(/\bframe=\s*(\d+)/g)];
+  const reportedFrames = frameMatches.length ? Number(frameMatches[frameMatches.length - 1][1]) : 0;
+  const decodedFrames = Math.max(reportedFrames, showinfoCount);
+  const speedMatches = [...errText.matchAll(/\bspeed=\s*([0-9.]+)x/g)];
   const decodeSpeedX = speedMatches.length ? Number(speedMatches[speedMatches.length - 1][1]) : 0;
   const blackSegments = (errText.match(/black_start:/g) || []).length;
   const decodeErrors = (errText.match(/(?:Error while decoding|Invalid data found|corrupt|non-existing PPS)/gi) || []).length;
 
-  const vStart = videoStream && Number.isFinite(Number(videoStream.start_time)) ? Number(videoStream.start_time) : null;
-  const aStart = audioStream && Number.isFinite(Number(audioStream.start_time)) ? Number(audioStream.start_time) : null;
-  const avStartDeltaMs = vStart !== null && aStart !== null ? Math.round(Math.abs(vStart - aStart) * 1000) : null;
-
-  const width = videoStream ? Number(videoStream.width) || 0 : 0;
-  const height = videoStream ? Number(videoStream.height) || 0 : 0;
-  const hasRealVideo = width > 0 && height > 0 && decodedFrames >= Math.max(15, durationSec * 5);
-  const hasRealAudio = Boolean(audioStream && Number(audioStream.channels) > 0);
-  const ok = dec.code === 0 && hasRealVideo && hasRealAudio && blackSegments === 0;
+  const hasRealVideo =
+    width > 0 &&
+    height > 0 &&
+    dec.firstFrameWallMs !== null &&
+    decodedFrames >= Math.max(15, durationSec * 5);
+  const hasRealAudio = Boolean(audioCodecMatch && audioChannels > 0);
+  const ok = dec.code === 0 && !dec.timedOut && hasRealVideo && hasRealAudio && blackSegments === 0;
 
   console.log(JSON.stringify({
     ok,
@@ -153,16 +208,16 @@ async function detectRouteHeader(url) {
     edge: hdr.edge,
     cache: hdr.cache,
     manifest_ms: hdr.manifestMs,
-    ffprobe_ms: ffprobeMs,
+    ttff_ms: dec.firstFrameWallMs,
+    first_frame_pts_sec: dec.firstFramePtsSec,
     decode_wall_ms: dec.elapsedMs,
     duration_sec: durationSec,
-    video_codec: videoStream ? videoStream.codec_name : null,
+    video_codec: videoCodecMatch ? videoCodecMatch[1] : null,
     width,
     height,
-    audio_codec: audioStream ? audioStream.codec_name : null,
-    audio_channels: audioStream ? Number(audioStream.channels) : 0,
-    audio_sample_rate: audioStream ? Number(audioStream.sample_rate) : 0,
-    av_start_delta_ms: avStartDeltaMs,
+    audio_codec: audioCodecMatch ? audioCodecMatch[1] : null,
+    audio_channels: audioChannels,
+    audio_sample_rate: sampleRateMatch ? Number(sampleRateMatch[1]) || 0 : 0,
     decoded_frames: decodedFrames,
     decode_speed_x: decodeSpeedX,
     black_segments: blackSegments,

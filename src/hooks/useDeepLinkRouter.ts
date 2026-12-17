@@ -150,6 +150,15 @@ export function useDeepLinkRouter({
         setIsSamsungPageRef.current?.(false);
         return;
       }
+      if (target.kind === 'system' && target.systemType === 'tv') {
+        if (
+          typeof window !== 'undefined' &&
+          /^\/(?:tv|tvlg|lgtv)(?:\/|$)/i.test(pathname)
+        ) {
+          window.location.assign(`${pathname}${search}`);
+        }
+        return;
+      }
       if (isAdminPageRef.current) {
         setIsAdminPageRef.current?.(false);
       }
@@ -480,7 +489,7 @@ export function useDeepLinkRouter({
       });
       nextRoute = packSlug
         ? buildCanonicalRoute({ kind: 'pack', packSlug })
-        : '/tv';
+        : '/television';
     } else if (activeWorld === 'futbol') {
       if (futbolTab === 'rbtv') {
         nextRoute = '/deportes/rbtv';

@@ -540,13 +540,16 @@ def refresh():
 
 
 def auto_refresh():
-    """Idempotent hook for Dokploy Auto Deploy sync: only refreshes when healthy & drifted."""
+    """Idempotent hook for Dokploy Auto Deploy sync: only refreshes when healthy, drifted, and idle."""
     st = status(quiet_return=True)
     if st.get("app_tasks") != 1 or st.get("app_health") != "healthy":
         return
     if not st.get("app_mode_enabled") or not st.get("app_edge_handoff_enabled"):
         return
     if not st.get("needs_refresh") and st.get("edge_running") and st.get("edge_health_http") == 200:
+        return
+    if st.get("edge_running") and int(st.get("edge_active") or 0) > 0:
+        print("Deferring edge auto-refresh while active playback streams are in flight.")
         return
     refresh()
 

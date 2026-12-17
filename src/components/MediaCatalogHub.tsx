@@ -25,6 +25,7 @@ import type {
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { isSameCatalogItem } from '../utils/storage';
+import { extractValidTmdbId } from '../shared/universalSearch';
 import { useAppStore, type PlaybackReturnContext } from '../store/useAppStore';
 import {
   normalizeCatalogPillar,
@@ -307,9 +308,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
           ? 'tv'
           : 'movie';
       if (resolvedKind === 'tv') {
-        const tmdbId = Number(
-          item.tmdbId || String(item.id || '').replace(/[^\d]/g, '') || 0
-        );
+        const tmdbId = extractValidTmdbId(item);
         if (tmdbId > 0) {
           store.setRequestedMovieModal(null);
           store.setRequestedSeriesModal({

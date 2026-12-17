@@ -718,6 +718,7 @@ export const GAME_TITLES: Record<RoomGameInviteType, { es: string; ca: string; e
 export const DEDICATED_WORLD_ROUTES = new Set<string>([
   'cine',
   'series',
+  'television',
   'directo',
   'canales',
   'futbol',
@@ -1075,28 +1076,14 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
       motionCode: rawMotionCode.length === 4 ? rawMotionCode : undefined,
     };
   }
-  const isSmartTvUa =
-    typeof navigator !== 'undefined' &&
-    /Tizen|SMART-TV|SmartTV|Web0S|webOS|NetCast|BRAVIA|AFT|HbbTV|Viera|Android TV|Google TV/i.test(
-      navigator.userAgent || ''
-    );
   if (
     params.get('tvpair') === '1' ||
     seg0 === 'receptor-tv' ||
+    seg0 === 'tv' ||
     seg0 === 'tvlg' ||
-    seg0 === 'lgtv' ||
-    (seg0 === 'tv' && isSmartTvUa)
+    seg0 === 'lgtv'
   ) {
     return { kind: 'system', systemType: 'tv', roomId: queryRoomId };
-  }
-  if (seg0 === 'tv') {
-    if (seg1) {
-      const pack = resolveTvPackMapping(seg1);
-      if (pack) {
-        return { kind: 'pack', packSlug: pack.slug, pack, roomId: queryRoomId };
-      }
-    }
-    return { kind: 'world', world: 'tv', roomId: queryRoomId };
   }
 
   if (segments.length === 0) {
@@ -1253,7 +1240,7 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
       roomId: queryRoomId,
     };
   }
-  if (seg0 === 'directo' || seg0 === 'canales') {
+  if (seg0 === 'television' || seg0 === 'directo' || seg0 === 'canales') {
     if (seg1) {
       const pack = resolveTvPackMapping(seg1);
       if (pack) {
@@ -1391,7 +1378,7 @@ export function buildCanonicalRoute(
       } else if (input.world === 'champions') {
         basePath = '/champions';
       } else if (input.world === 'tv') {
-        basePath = '/tv';
+        basePath = '/television';
       } else if (input.world === 'mi_lista') {
         basePath = '/mi-lista';
       } else if (input.world === 'sala') {

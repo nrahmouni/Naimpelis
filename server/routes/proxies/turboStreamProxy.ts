@@ -106,7 +106,7 @@ const turboCache = new TurboCacheEngine({
 
 // Bounded cache of recently verified first-segment probes (prevents redundant probes
 // during warm starts / multi-viewer bursts while cold starts still verify real media bytes).
-const RECENT_PROBE_TTL_MS = 8_000;
+const RECENT_PROBE_TTL_MS = 60_000;
 const MAX_RECENT_PROBES = 256;
 const recentVerifiedProbes = new Map<string, number>();
 
@@ -462,10 +462,11 @@ async function probeInitialMediaSegment(
   if (parentSignal.aborted) throw new Error('Closed');
   parentSignal.addEventListener('abort', onParentAbort, { once: true });
   let timedOut = false;
+  const probeBudgetMs = isInitMap ? Math.min(SEGMENT_PROBE_TIMEOUT_MS, 2500) : Math.min(SEGMENT_PROBE_TIMEOUT_MS, 1600);
   const timer = setTimeout(() => {
     timedOut = true;
     probeCtrl.abort();
-  }, SEGMENT_PROBE_TIMEOUT_MS);
+  }, probeBudgetMs);
   timer.unref?.();
 
   let probeRes: GatewayResponseLike | undefined;
@@ -716,7 +717,7 @@ async function loadQualifiedInitialHls(
           route,
           primaryVariant.path,
           leaderSignal,
-          5000,
+          2500,
           allowCache
         );
         if (childResult.initMapPath) {
@@ -1498,7 +1499,7 @@ function scheduleDirectPrewarm(
   alreadyWarmedUrl: string,
   allowCache: boolean
 ): void {
-  if (!featureFlags.prewarmEnabled || !allowCache || variants.length <= 1) return;
+  if (!featureFlags.prewarmEnabled || !allowCache || variants.length === 0) return;
   const candidates = selectPrewarmVariants(variants).filter((v) => v.url !== alreadyWarmedUrl);
   if (candidates.length === 0) return;
 
@@ -1511,7 +1512,7 @@ function scheduleDirectPrewarm(
       const timer = setTimeout(() => ctrl.abort(), DIRECT_PREWARM_TIMEOUT_MS);
       timer.unref?.();
       try {
-        await loadValidatedDirectHlsPlaylist(
+        const warmed = await loadValidatedDirectHlsPlaylist(
           key,
           ticket,
           variant.url,
@@ -1519,6 +1520,16 @@ function scheduleDirectPrewarm(
           DIRECT_PREWARM_TIMEOUT_MS,
           true
         );
+        if (warmed.initMapUrl) {
+          await probeDirectMediaSegment(
+            ticket.id,
+            warmed.initMapUrl,
+            'vod-mp4',
+            true,
+            ticket.referer,
+            ctrl.signal
+          );
+        }
       } finally {
         clearTimeout(timer);
       }
@@ -1600,33 +1611,9 @@ async function loadQualifiedInitialDirectHls(
         const primaryVariant = prewarmSelection[0] || inspection.variants[0];
         if (!primaryVariant) throw new Error('Invalid HLS');
 
-        // Validate and warm the fast-start variant playlist into L1 cache (1ms HIT on player's immediate next request)
-        const childResult = await loadValidatedDirectHlsPlaylist(
-          key,
-          ticket,
-          primaryVariant.url,
-          leaderSignal,
-          5000,
-          allowCache
-        );
-        // Non-blocking prewarm of fMP4 init segment (if any) and secondary ABR rung (e.g., 1080p)
-        // Avoid blocking first-frame startup with throwaway TS probes; deliverDirect validates every segment container.
-        if (childResult.initMapUrl && featureFlags.prewarmEnabled && allowCache) {
-          const underBackpressure = active >= Math.floor(MAX_IN_FLIGHT * 0.7);
-          const initUrl = childResult.initMapUrl;
-          prewarmController.schedule(async () => {
-            const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), DIRECT_PREWARM_TIMEOUT_MS);
-            timer.unref?.();
-            try {
-              await probeDirectMediaSegment(ticket.id, initUrl, 'vod-mp4', true, ticket.referer, ctrl.signal);
-            } finally {
-              clearTimeout(timer);
-            }
-          }, underBackpressure);
-        }
-
-        scheduleDirectPrewarm(key, ticket, inspection.variants, primaryVariant.url, allowCache);
+        // Return the validated master manifest immediately without blocking on a second upstream
+        // round-trip; warm primary + secondary ABR variants (and any fMP4 init segment) in the background.
+        scheduleDirectPrewarm(key, ticket, inspection.variants, '', allowCache);
 
         const ttlMs = allowCache
           ? turboCache.computePlaylistTtlMs(body, true, isVod, ticketExpiresAt, now)

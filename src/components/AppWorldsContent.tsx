@@ -11,6 +11,7 @@ import {
   type CanonicalLinkInput,
 } from '../shared/dedicatedRoutes';
 import { getDynamicProviderSummaryById } from '../hooks/useXtreamProvidersCatalog';
+import { extractValidTmdbId } from '../shared/universalSearch';
 import { useAppStore } from '../store/useAppStore';
 import { EntryHomeScreen } from './EntryHomeScreen';
 import { WorldShell } from './worlds/WorldShell';
@@ -414,9 +415,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           }}
           onOpenSeriesPage={(seriesItem) => {
             const store = useAppStore.getState();
-            const resolvedTmdbId = Number(
-              seriesItem.tmdbId || String(seriesItem.id || '').replace(/[^\d]/g, '') || 0
-            );
+            const resolvedTmdbId = extractValidTmdbId(seriesItem);
             if (resolvedTmdbId > 0) {
               store.setRequestedMovieModal(null);
               store.setRequestedSeriesModal({

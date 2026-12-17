@@ -171,7 +171,12 @@ describe('localized URL routing (/zh, /en, /ca, /rif, /es)', () => {
     expect(extractUrlLocalePrefix('/zh/cine')).toEqual({ locale: 'zh', strippedPathname: '/cine' });
     expect(parseAppRoute('/zh').kind).toBe('home');
     expect(parseAppRoute('/zh/cine')).toMatchObject({ kind: 'world', world: 'cine' });
-    expect(parseAppRoute('/en/tv')).toMatchObject({ kind: 'world', world: 'tv' });
+    expect(parseAppRoute('/en/television')).toMatchObject({ kind: 'world', world: 'tv' });
+    expect(parseAppRoute('/television')).toMatchObject({ kind: 'world', world: 'tv' });
+    expect(parseAppRoute('/television/generalistas')).toMatchObject({ kind: 'pack', packSlug: 'generalistas' });
+    expect(parseAppRoute('/tv')).toMatchObject({ kind: 'system', systemType: 'tv' });
+    expect(parseAppRoute('/tv/')).toMatchObject({ kind: 'system', systemType: 'tv' });
+    expect(parseAppRoute('/en/tv')).toMatchObject({ kind: 'system', systemType: 'tv' });
     expect(parseAppRoute('/rif/deportes')).toMatchObject({ kind: 'world', world: 'futbol' });
   });
 
@@ -181,6 +186,8 @@ describe('localized URL routing (/zh, /en, /ca, /rif, /es)', () => {
     expect(withUrlLocalePrefix('/zh/cine', 'es')).toBe('/cine');
     expect(withUrlLocalePrefix('/', 'zh')).toBe('/zh');
     expect(buildCanonicalRoute({ kind: 'world', world: 'cine', cineTab: 'movies' }, { lang: 'zh' })).toBe('/zh/cine');
+    expect(buildCanonicalRoute({ kind: 'world', world: 'tv' })).toBe('/television');
+    expect(buildCanonicalRoute({ kind: 'world', world: 'tv' }, { lang: 'en' })).toBe('/en/television');
     expect(buildCanonicalRoute({ kind: 'home' }, { lang: 'zh' })).toBe('/zh');
   });
 });

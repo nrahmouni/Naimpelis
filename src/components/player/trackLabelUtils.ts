@@ -117,11 +117,12 @@ export function sanitizeUserFacingSourceLabel(
 }
 
 /**
- * Returns a clean, user-friendly neutral source label (`Fuente 1`, `Fuente 2`, etc.)
- * without exposing scraper or third-party host branding in standard UI (T-06).
+ * Returns a clean, distinguishing source/server label for VOD tracks
+ * preserving recognized integrations (Movidy, GnulaHD, SeriesMetro, BingeTrix)
+ * and server host names while falling back to a neutral `Fuente N` label.
  */
 export function extractDistinguishingTrackName(
-  track: { label?: string; sourceUrl?: string; resolvedStreamUrl?: string; resolverType?: string },
+  track: { id?: string; label?: string; sourceUrl?: string; resolvedStreamUrl?: string; resolverType?: string },
   idx: number,
   lang: AppLanguage
 ): string {
@@ -129,6 +130,43 @@ export function extractDistinguishingTrackName(
     const cleaned = sanitizeUserFacingSourceLabel(track.label, '');
     if (cleaned) return cleaned.length > 20 ? `${cleaned.slice(0, 19)}…` : cleaned;
   }
+
+  const rawLabel = String(track.label || '').trim();
+  const inspectStr = `${String(track.id || '')} ${rawLabel} ${String(track.sourceUrl || '')} ${String(
+    track.resolvedStreamUrl || ''
+  )}`;
+
+  let integration = '';
+  if (/\bmovidy\b/i.test(inspectStr)) integration = 'Movidy';
+  else if (/\bgnula(?:hd)?\b/i.test(inspectStr)) integration = 'GnulaHD';
+  else if (/\bseriesmetro\b/i.test(inspectStr)) integration = 'SeriesMetro';
+  else if (
+    track.resolverType === 'bingetrix_en' ||
+    /\b(?:bingetrix|vidbuzz|vidrock|screenfetch)\b/i.test(inspectStr)
+  ) {
+    integration = 'BingeTrix';
+  } else if (/\bclipbox\b/i.test(inspectStr)) integration = 'ClipBox';
+  else if (/\bembed69\b/i.test(inspectStr)) integration = 'Embed69';
+  else if (/\barchive(?:\.org)?\b/i.test(inspectStr)) integration = 'Archive';
+
+  let hostTag = '';
+  if (/streamwish|hglink|hlswish|wishembed/i.test(inspectStr)) hostTag = 'StreamWish';
+  else if (/vidhide|dhtpre|peymin|smoothpre|earnvids/i.test(inspectStr)) hostTag = 'VidHide';
+  else if (/fastream/i.test(inspectStr)) hostTag = 'Fastream';
+  else if (/filelions/i.test(inspectStr)) hostTag = 'FileLions';
+  else if (/filemoon/i.test(inspectStr)) hostTag = 'FileMoon';
+  else if (/voe\.sx|\bvoe\b/i.test(inspectStr)) hostTag = 'VOE';
+  else if (/byse|bysevepoin/i.test(inspectStr)) hostTag = 'Byse';
+  else if (/vidara/i.test(inspectStr)) hostTag = 'Vidara';
+  else if (/vidsrc\.buzz|vidbuzz/i.test(inspectStr)) hostTag = 'VidBuzz';
+  else if (/vidrock/i.test(inspectStr)) hostTag = 'VidRock';
+  else if (/ok\.ru|okru/i.test(inspectStr)) hostTag = 'OK.ru';
+  else if (/dood|d000d/i.test(inspectStr)) hostTag = 'Dood';
+  else if (/mixdrop/i.test(inspectStr)) hostTag = 'MixDrop';
+
+  if (integration && hostTag) return `${integration} · ${hostTag}`;
+  if (integration) return `${integration} · #${idx + 1}`;
+  if (hostTag) return `${hostTag} · #${idx + 1}`;
 
   const prefix =
     lang === 'zh'

@@ -122,6 +122,19 @@ const MAX_TRACKED_ROUTE_HEALTH = 512;
 const HEALTH_STALE_MS = 10 * 60_000;
 const DEGRADED_MIN_SAMPLES = 6;
 const DEGRADED_FAILURE_RATIO = 0.75;
+const DEGRADED_MIN_LATENCY_SAMPLES = 3;
+const DEGRADED_EWMA_LATENCY_MS = 2800;
+
+function isRouteDegraded(health: RouteHealthSample): boolean {
+  const total = health.recentSuccesses + health.recentFailures;
+  if (total >= DEGRADED_MIN_SAMPLES && health.recentFailures / total >= DEGRADED_FAILURE_RATIO) {
+    return true;
+  }
+  if (total >= DEGRADED_MIN_LATENCY_SAMPLES && health.ewmaLatencyMs > DEGRADED_EWMA_LATENCY_MS) {
+    return true;
+  }
+  return false;
+}
 
 export class IntelligentStreamingRouter {
   private readonly routeHealth = new Map<string, RouteHealthSample>();
@@ -195,14 +208,8 @@ export class IntelligentStreamingRouter {
       }
 
       const health = this.getFreshHealth(input.route.id, now);
-      if (health) {
-        const total = health.recentSuccesses + health.recentFailures;
-        if (
-          total >= DEGRADED_MIN_SAMPLES &&
-          health.recentFailures / total >= DEGRADED_FAILURE_RATIO
-        ) {
-          return decide('node-legacy', 'degradedRoute');
-        }
+      if (health && isRouteDegraded(health)) {
+        return decide('node-legacy', 'degradedRoute');
       }
 
       const mustUseDirect =
@@ -228,14 +235,8 @@ export class IntelligentStreamingRouter {
       }
       if (input.dynamicRouteId) {
         const dynHealth = this.getFreshHealth(input.dynamicRouteId, now);
-        if (dynHealth) {
-          const total = dynHealth.recentSuccesses + dynHealth.recentFailures;
-          if (
-            total >= DEGRADED_MIN_SAMPLES &&
-            dynHealth.recentFailures / total >= DEGRADED_FAILURE_RATIO
-          ) {
-            return decide('node-legacy', 'degradedRoute');
-          }
+        if (dynHealth && isRouteDegraded(dynHealth)) {
+          return decide('node-legacy', 'degradedRoute');
         }
       }
       return decide(

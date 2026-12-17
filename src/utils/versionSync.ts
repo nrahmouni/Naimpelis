@@ -137,7 +137,7 @@ export function detectNativeApkContext(): {
     platformParam === 'googletv' ||
     storedFlavor === 'tv' ||
     /NaimCineGoogleTV|GoogleTV|Android TV|BRAVIA|AFT/i.test(ua) ||
-    window.location.pathname.startsWith('/tv');
+    /^\/(?:tv|tvlg|lgtv)(?:\/|$)/i.test(window.location.pathname);
 
   const isMusicApk =
     !isGoogleTvApk &&

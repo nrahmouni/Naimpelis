@@ -793,7 +793,8 @@ export function shouldInjectDeepLinkOg(pathname: string): boolean {
     cleanPath.startsWith('/src/') ||
     cleanPath.startsWith('/vendor/') ||
     cleanPath.startsWith('/@') ||
-    cleanPath.startsWith('/node_modules/')
+    cleanPath.startsWith('/node_modules/') ||
+    /^\/(?:tv|tvlg|lgtv)(?:\/|$)/i.test(cleanPath)
   ) {
     return false;
   }

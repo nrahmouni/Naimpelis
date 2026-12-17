@@ -322,17 +322,17 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
 
     const mediaType = item.mediaType === 'tv' ? 'tv' : 'movie';
     const idSegment = item.tmdbId || 0;
-    if (!idSegment && item.directPlaybackUrl) {
-      setLoading(false);
-      return () => ctrl.abort();
-    }
     const movidyParam = item.movidyUrl ? `&movidyUrl=${encodeURIComponent(item.movidyUrl)}` : '';
     const gnulaParam = item.gnulaUrl ? `&gnulaUrl=${encodeURIComponent(item.gnulaUrl)}` : '';
     const vestParam = item.vestUrl ? `&vestUrl=${encodeURIComponent(item.vestUrl)}` : '';
+    const yearParam =
+      item.year && /^\d{4}$/.test(String(item.year).trim())
+        ? `&year=${encodeURIComponent(String(item.year).trim())}`
+        : '';
     safeFetchJson<{ success?: boolean; details?: MediaRichDetails }>(
       `/api/catalog/details/${mediaType}/${idSegment}?lang=${lang}&title=${encodeURIComponent(
         item.title || ''
-      )}${movidyParam}${gnulaParam}${vestParam}`,
+      )}${yearParam}${movidyParam}${gnulaParam}${vestParam}`,
       { signal: ctrl.signal }
     )
       .then(({ data }) => {

@@ -19,6 +19,7 @@ import { safeFetchJson } from '../../utils/safeFetchJson';
 import { readSeriesSeason, rememberSeriesSeason } from '../../utils/seriesSeasonCache';
 import { triggerHaptic } from '../../utils/haptics';
 import { isSameCatalogItem } from '../../utils/storage';
+import { extractValidTmdbId } from '../../shared/universalSearch';
 import { useAppStore, type PlaybackReturnContext } from '../../store/useAppStore';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
@@ -404,7 +405,7 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
         onToggleBookmark={(m) => onToggleCatalogFavorite(m)}
         onAddToQueue={onAddToQueue}
         onSelectSimilar={(sim) => {
-          const resolvedId = Number(sim.tmdbId || String(sim.id || '').replace(/[^\d]/g, '') || 0);
+          const resolvedId = extractValidTmdbId(sim);
           if (sim.mediaType === 'tv' && resolvedId > 0) {
             setRequestedMovieModal(null);
             setRequestedSeriesModal({
