@@ -40,6 +40,18 @@ describe('Stream routing, Nginx 424 bypass & player startup watchdog regressions
     expect(read('src/components/player/PlayerStageOverlays.tsx')).toContain('Recuperando emisión');
   });
 
+  it('prioritizes recent signal health over static catalog ordering and remembers sustained live playback', () => {
+    const read = (file: string) => fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+    const selector = read('src/components/player/LiveSignalSwitcher.tsx');
+    expect(selector.indexOf('const healthDiff = aHealth - bHealth')).toBeLessThan(
+      selector.indexOf('const prioDiff = sourcePriority(a.tr) - sourcePriority(b.tr)')
+    );
+    const engine = read('src/components/player/useHlsPlaybackEngine.ts');
+    expect(engine).toContain('nowFrameMs - healthyClockSince >= 30_000');
+    expect(engine).toContain('noteLiveResult(videoState.channelId || videoState.title, raw, true, nowFrameMs)');
+    expect(engine).toContain('lastStableLiveRecordedAt = nowFrameMs');
+  });
+
   it('classifies HTTP 424 as retryable network error requiring re-resolution', () => {
     const res = classifyHttpOrMediaFailure({ httpStatus: 424 });
     expect(res.kind).toBe('network');

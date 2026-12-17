@@ -329,6 +329,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     let liveWatchdogReloads = 0;
     let lastHealthyClock = -1;
     let healthyClockSince = 0;
+    let lastStableLiveRecordedAt = 0;
     const recordPlaying = () => {
       if (cancelled || decodedLive || !videoState.isLive || video.videoWidth === 0 ||
           video.readyState < 2 || latestVideoStateRef.current.url !== videoState.url) return;
@@ -338,8 +339,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         videoWatchdogTimer = null;
       }
       recordRealVideoFrame();
-      const raw = videoState.tracks?.[videoState.activeTrackIndex]?.sourceUrl || videoState.rawSourceUrl;
-      if (raw) noteLiveResult(videoState.channelId || videoState.title, raw, true);
+      // A first frame is evidence of startup, not of sustained playback.
+      // Remember the live source only after continuous clock progress.
     };
     let pendingSwitch = false;
     let didTriggerBackupSwitch = false;
@@ -1246,7 +1247,21 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             const clock = video.currentTime;
             if (!video.paused && video.readyState >= 3 && lastHealthyClock >= 0 && clock > lastHealthyClock + 0.1) {
               if (!healthyClockSince) healthyClockSince = nowFrameMs;
-              if (nowFrameMs - healthyClockSince >= 30_000) liveWatchdogReloads = 0;
+              if (decodedLive && video.videoWidth > 0) {
+                clearBufferingIndicator();
+                setStreamError(null);
+              }
+              if (nowFrameMs - healthyClockSince >= 30_000) {
+                liveWatchdogReloads = 0;
+                if (decodedLive && video.videoWidth > 0 && (!lastStableLiveRecordedAt || nowFrameMs - lastStableLiveRecordedAt >= 60_000)) {
+                  const raw = videoState.tracks?.[videoState.activeTrackIndex]?.sourceUrl || videoState.rawSourceUrl;
+                  if (raw) noteLiveResult(videoState.channelId || videoState.title, raw, true, nowFrameMs);
+                  if (isTvClient && videoState.title && videoState.activeTrackIndex >= 0) {
+                    saveTvGoodTrackIndex(videoState.title, videoState.activeTrackIndex);
+                  }
+                  lastStableLiveRecordedAt = nowFrameMs;
+                }
+              }
             } else healthyClockSince = 0;
             lastHealthyClock = clock;
             const frameStats = readVideoPlaybackStats();
@@ -1484,9 +1499,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         if (hls.bandwidthEstimate > 0) {
           saveAbrBw(hls.bandwidthEstimate);
         }
-        if (isTvClient && videoState.isLive && videoState.title && videoState.activeTrackIndex >= 0) {
-          saveTvGoodTrackIndex(videoState.title, videoState.activeTrackIndex);
-        }
+        // Do not remember a source as good from a single buffered fragment.
       });
 
       hls.on(Hls.Events.ERROR, (_evt, data) => {

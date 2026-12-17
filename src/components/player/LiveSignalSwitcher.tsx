@@ -76,13 +76,13 @@ function getSignalHealthBadge(
     return {
       label: is50fps
         ? pickLang(lang, { es: 'Principal · 50 fps', ca: 'Principal · 50 fps', en: 'Top · 50 fps' })
-        : pickLang(lang, { es: 'Recomendada', ca: 'Recomanada', en: 'Recommended' }),
+        : pickLang(lang, { es: 'Principal', ca: 'Principal', en: 'Primary' }),
       textClass: 'text-[#C4B5FD]',
     };
   }
   if (is50fps) {
     return {
-      label: pickLang(lang, { es: '50 fps fluido', ca: '50 fps fluid', en: '50 fps smooth' }),
+      label: pickLang(lang, { es: '50 fps', ca: '50 fps', en: '50 fps' }),
       textClass: 'text-[#C4B5FD]',
     };
   }
@@ -242,10 +242,11 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
           }
           return 2;
         };
-        const prioDiff = sourcePriority(a.tr) - sourcePriority(b.tr);
-        if (prioDiff !== 0) return prioDiff;
+        // Recent health observations outrank static catalog/provider preference.
         const healthDiff = aHealth - bHealth;
         if (healthDiff) return healthDiff;
+        const prioDiff = sourcePriority(a.tr) - sourcePriority(b.tr);
+        if (prioDiff !== 0) return prioDiff;
         const aEs = a.langCode === 'ES' ? 1 : 0;
         const bEs = b.langCode === 'ES' ? 1 : 0;
         if (b.qualityScore !== a.qualityScore) return b.qualityScore - a.qualityScore;
@@ -403,7 +404,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
               )}
 
               <div className="px-4 py-2 text-xs text-zinc-400 border-b border-white/[0.05]" aria-live="polite">
-                {pickLang(lang, { es: 'Mostrando', ca: 'Mostrant', en: 'Showing' })} {filteredSignals.length} / {enriched.length} · {healthSummary.checked}/{healthSummary.total} {pickLang(lang, { es: 'comprobadas', ca: 'comprovades', en: 'checked' })} · {healthSummary.available} {pickLang(lang, { es: 'disponibles', ca: 'disponibles', en: 'available' })}
+                {pickLang(lang, { es: 'Mostrando', ca: 'Mostrant', en: 'Showing' })} {filteredSignals.length} / {enriched.length} · {healthSummary.checked}/{healthSummary.total} {pickLang(lang, { es: 'comprobadas', ca: 'comprovades', en: 'checked' })} · {healthSummary.available} {pickLang(lang, { es: 'con respuesta', ca: 'amb resposta', en: 'responding' })}
               </div>
               <div className="rtv-source-list flex-1 min-h-0 overflow-y-auto p-2.5 space-y-1.5">
                 {filteredSignals.map(({ tr, idx, langCode, resLabel, displayTitle, visualEntry }) => {
