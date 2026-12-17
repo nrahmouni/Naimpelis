@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import type { PrimaryWorldId, WorldId } from '../../store/useAppStore';
-import { useDriveStore } from '../../store/useDriveStore';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { ServersPortalHub } from '../providers/ServersPortalHub';
@@ -39,7 +38,6 @@ interface MasHubWorldViewProps {
   onOpenSmartTvModal: () => void;
   onOpenInstallModal: () => void;
   onOpenSettingsModal: () => void;
-  onOpenVoiceAssistant: () => void;
   onOpenControllerPage: () => void;
 }
 
@@ -54,7 +52,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
   onOpenSmartTvModal,
   onOpenInstallModal,
   onOpenSettingsModal,
-  onOpenVoiceAssistant,
   onOpenControllerPage,
 }) => {
   const handleWorldClick = (
@@ -103,40 +100,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
         </span>
       ),
       accentBorder: 'hover:border-[var(--brand-primary)]/60',
-    },
-    {
-      id: 'youtube',
-      title: 'YouTube Sync',
-      subtitle: pickLang(lang, {
-        es: 'Busca y proyecta vídeos en sala o modo solo',
-        ca: 'Cerca i projecta vídeos en sala o mode sol',
-        en: 'Search & stream videos in sync or solo',
-      }),
-      icon: (
-        <span className="w-11 h-11 rounded-xl bg-red-500/15 border border-red-400/30 flex items-center justify-center text-red-400 shrink-0">
-          <Youtube className="w-5 h-5" />
-        </span>
-      ),
-      accentBorder: 'hover:border-red-400/60',
-    },
-    {
-      id: 'drive',
-      title: pickLang(lang, {
-        es: 'Mi Drive · Goles y Resúmenes',
-        ca: 'El meu Drive · Gols i Resums',
-        en: 'My Drive · Goals & Recaps',
-      }),
-      subtitle: pickLang(lang, {
-        es: 'Guarda goles y resúmenes de partidos en Drive',
-        ca: 'Desa gols i resums de partits a Drive',
-        en: 'Save goals and match recaps to Drive',
-      }),
-      icon: (
-        <span className="w-11 h-11 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400 shrink-0">
-          <HardDrive className="w-5 h-5" />
-        </span>
-      ),
-      accentBorder: 'hover:border-sky-400/60',
     },
     {
       id: 'rbtv',
@@ -206,21 +169,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
       }),
       icon: <Download className="w-5 h-5 text-[var(--brand-glow)]" />,
       onClick: onOpenInstallModal,
-    },
-    {
-      id: 'voice',
-      title: pickLang(lang, {
-        es: 'Control por Voz',
-        ca: 'Control per Veu',
-        en: 'Voice Control',
-      }),
-      subtitle: pickLang(lang, {
-        es: 'Pide canales, partidos o películas con tu voz',
-        ca: 'Demana canals, partits o pel·lícules amb la veu',
-        en: 'Ask for channels, matches or movies by voice',
-      }),
-      icon: <Mic className="w-5 h-5 text-amber-300" />,
-      onClick: onOpenVoiceAssistant,
     },
     {
       id: 'settings',

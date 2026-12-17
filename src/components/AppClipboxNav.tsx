@@ -428,8 +428,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
   }> = [
     { world: 'rbtv', label: 'RBTV+ Deportes', Icon: Radio },
     { world: 'server', label: pickLang(lang, { es: 'Servidores VIP', ca: 'Servidors VIP', en: 'VIP Servers' }), Icon: Server },
-    { world: 'drive', label: pickLang(lang, { es: 'Mi Drive y resúmenes', ca: 'El meu Drive i resums', en: 'My Drive & recaps' }), Icon: HardDrive },
-    { world: 'elecciones29n', label: 'Especial 29N', Icon: Landmark },
   ];
 
   const languageOptions: Array<{ code: AppLanguage; label: string }> = [
@@ -671,12 +669,6 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
     subtitle: string;
     Icon: React.FC<{ className?: string }>;
   }> = [
-    {
-      id: 'trailers',
-      label: pickLang(lang, { es: 'Tráilers', ca: 'Tràilers', en: 'Trailers' }),
-      subtitle: pickLang(lang, { es: 'Desliza, descubre y mira películas', ca: 'Llisca, descobreix i mira pel·lícules', en: 'Swipe, discover and watch movies' }),
-      Icon: Clapperboard,
-    },
     {
       id: 'mi_lista',
       label: pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' }),

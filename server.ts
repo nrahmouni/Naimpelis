@@ -24,20 +24,15 @@ import { registerOperationalRoutes } from './server/routes/health.ts';
 import { registerExpandedCatalogRoutes } from './server/routes/expandedCatalog.ts';
 import { registerReleaseAlertsRoutes } from './server/routes/releaseAlertsRoutes.ts';
 import { registerProxyRoutes } from './server/routes/proxies.ts';
-import { registerVoiceAssistantRoutes } from './server/routes/voiceAssistant.ts';
 import { registerAiMediaRoutes } from './server/routes/aiStudio/aiMediaRoutes.ts';
-import { setupGeminiLiveWebSocket } from './server/routes/geminiLive.ts';
-import { registerYouTubeCatalogRoutes } from './server/routes/youtubeCatalog.ts';
 import {
   registerSportsRoutes,
   getPermanent247SportsMatches,
   getCachedSportsMatches,
-  getLiveVoiceMatches,
 } from './server/routes/sports.ts';
 import { registerDeepLinkRoutes } from './server/routes/deepLinkResolver.ts';
 import {
   registerIptvAndTdtRoutes,
-  getLiveVoiceChannels,
 } from './server/routes/iptv.ts';
 import { registerOttPlaybackRoutes } from './server/routes/ottPlaybackRoutes.ts';
 import { registerWorldTvRoutes } from './server/routes/worldTvRoutes.ts';
@@ -60,11 +55,9 @@ import { registerProvidersRoutes } from './server/routes/providersRoutes.ts';
 import { registerAtresplayerRoutes } from './server/routes/atresplayerRoutes.ts';
 import { registerMovistarDaznRoutes } from './server/routes/movistarDaznRoutes.ts';
 import { registerVpnGatewayRoutes } from './server/routes/vpnGatewayRoutes.ts';
-import { registerEleccionesRoutes } from './server/routes/eleccionesRoutes.ts';
 import { registerCastRoutes } from './server/routes/castRoutes.ts';
 import { registerPushRoutes } from './server/routes/pushRoutes.ts';
 import { registerClipsRoutes } from './server/routes/clipsRoutes.ts';
-import { registerDriveStreamRoutes } from './server/routes/driveStreamRoutes.ts';
 import { SPANISH_TDT_CHANNELS } from './server/data/tdtChannels.ts';
 import { CATALA_LIVE_CHANNELS } from './server/data/catalaRegistry.ts';
 import {
@@ -159,7 +152,6 @@ const wss = new WebSocketServer({
   },
 });
 
-let geminiLiveBridge: ReturnType<typeof setupGeminiLiveWebSocket> | null = null;
 
 httpServer.on('upgrade', (req, socket, head) => {
   const pathname = (req.url || '').split('?')[0];
@@ -167,8 +159,6 @@ httpServer.on('upgrade', (req, socket, head) => {
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit('connection', ws, req);
     });
-  } else if (pathname === '/ws/gemini-live' && geminiLiveBridge) {
-    geminiLiveBridge.handleUpgrade(req, socket, head);
   } else {
     socket.destroy();
   }
@@ -425,7 +415,6 @@ registerWorldTvRoutes(app);
 registerEpgRoutes(app);
 registerCastellanoCatalogRoutes(app);
 registerCatalaCatalogRoutes(app);
-registerYouTubeCatalogRoutes(app);
 registerClipboxRoutes(app);
 registerRbtvRoutes(app);
 registerBelixRoutes(app, { getPublicOrigin });
@@ -434,20 +423,9 @@ registerProvidersRoutes(app, { getPublicOrigin });
 registerAtresplayerRoutes(app);
 registerMovistarDaznRoutes(app);
 registerVpnGatewayRoutes(app);
-registerEleccionesRoutes(app);
 registerPushRoutes(app);
 registerClipsRoutes(app);
-registerDriveStreamRoutes(app);
-registerVoiceAssistantRoutes(app, {
-  getChannels: getLiveVoiceChannels,
-  resolveLogoUrl: resolveOfficialChannelLogoUrl,
-  getSportsMatches: getLiveVoiceMatches,
-});
 registerAiMediaRoutes(app);
-geminiLiveBridge = setupGeminiLiveWebSocket(httpServer, {
-  getChannels: getLiveVoiceChannels,
-  getSportsMatches: getLiveVoiceMatches,
-});
 
 
 let cachedTvHtmlSig = '';

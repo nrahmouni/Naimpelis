@@ -161,16 +161,12 @@ export function useWorldNavigation({
       void import('../components/movistardazn/DaznMovistarWorldView').catch(noop);
     } else if (world === 'champions') {
       void import('../components/champions/ChampionsWorldView').catch(noop);
-    } else if (world === 'trailers') {
-      void import('../components/reels/TrailerFeed').catch(noop);
     } else if (world === 'server') {
       void import('../components/providers/ServerPortalAppView').catch(noop);
     } else if (world === 'mas') {
       void import('../components/mas/MasHubWorldView').catch(noop);
     } else if (world === 'drive') {
       void import('../components/drive/DriveLibraryWorldView').catch(noop);
-    } else if (world === 'elecciones29n') {
-      void import('../components/elecciones/Elecciones29NWorldView').catch(noop);
     } else if (world === 'especial') {
       void import('../components/sports/SpecialMatchRoomWorldView').catch(noop);
     }

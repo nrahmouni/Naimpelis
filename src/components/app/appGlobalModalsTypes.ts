@@ -98,8 +98,6 @@ export interface AppGlobalModalsLayerProps {
       seq: number;
     } | null>
   >;
-  showVoiceAssistant: boolean;
-  setShowVoiceAssistant: (open: boolean) => void;
   showLegalModal: boolean;
   setShowLegalModal: (open: boolean) => void;
   setShowDesignSystem: (open: boolean) => void;

@@ -28,7 +28,6 @@ interface WorldShellProps {
   searchPlaceholder?: string;
   headerActions?: React.ReactNode;
   quickActions?: React.ReactNode;
-  onOpenVoiceAssistant?: () => void;
   sessionMode?: 'solo' | 'party';
   onUpgradeSoloToParty?: () => void;
   onShareWorld?: () => void;
@@ -48,7 +47,6 @@ export const WorldShell: React.FC<WorldShellProps> = ({
   searchPlaceholder,
   headerActions,
   quickActions,
-  onOpenVoiceAssistant,
   sessionMode,
   onUpgradeSoloToParty,
   onShareWorld,
@@ -209,7 +207,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
     sessionMode === 'solo' && onUpgradeSoloToParty && world !== 'sala'
   );
   const hasSecondaryActions = Boolean(
-    headerActions || showWatchPartyAction || onShareWorld || onOpenVoiceAssistant
+    headerActions || showWatchPartyAction || onShareWorld
   );
 
   const isMusicWorld = world === 'music';
@@ -257,26 +255,6 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                 es: 'Compartir enlace',
                 ca: 'Compartir enllaç',
                 en: 'Share link',
-              })}
-            </span>
-          </button>
-        )}
-        {onOpenVoiceAssistant && (
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setMoreMenuOpen(false);
-              onOpenVoiceAssistant();
-            }}
-            className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.07] text-left text-xs font-semibold text-zinc-100 flex items-center gap-2.5 cursor-pointer transition-colors"
-          >
-            <Mic className="w-4 h-4 shrink-0 text-[#C4B5FD]" />
-            <span>
-              {pickLang(lang, {
-                es: 'Asistente por voz',
-                ca: 'Assistent per veu',
-                en: 'Voice assistant',
               })}
             </span>
           </button>

@@ -36,8 +36,6 @@ interface AvatarMenuSheetProps {
   onOpenNotifications: () => void;
   onOpenFriends: () => void;
   onOpenSmartTv: () => void;
-  onOpenYouTube: () => void;
-  onOpenDrive?: () => void;
   onOpenSettings: () => void;
   onOpenInstallApp?: () => void;
   onOpenAdminConsole?: () => void;
@@ -72,8 +70,6 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
   onOpenNotifications,
   onOpenFriends,
   onOpenSmartTv,
-  onOpenYouTube,
-  onOpenDrive,
   onOpenSettings,
   onOpenInstallApp,
   onOpenAdminConsole,
@@ -198,27 +194,6 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
       id: 'services',
       title: pickLang(lang, { es: 'Servicios', ca: 'Serveis', en: 'Services' }),
       items: [
-        {
-          id: 'youtube',
-          iconEl: <RiffanYouTubeIcon size={20} animate="hover" className="shrink-0" />,
-          label: 'YouTube',
-          onClick: onOpenYouTube,
-        },
-        ...(onOpenDrive
-          ? [
-              {
-                id: 'google-drive',
-                iconEl: <HardDrive className="w-5 h-5 text-zinc-300 shrink-0" />,
-                label: pickLang(lang, {
-                  es: 'Mi Drive y resúmenes',
-                  ca: 'El meu Drive i resums',
-                  en: 'My Drive & recaps',
-                }),
-                onClick: onOpenDrive,
-                badge: neutralBadge('Drive'),
-              },
-            ]
-          : []),
         ...(onOpenAdminConsole && isDefaultAdminEmail(authUser?.email)
           ? [
               {

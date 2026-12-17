@@ -4,9 +4,7 @@ import { WorldPortalTransition } from './home/WorldPortalTransition';
 import { AppDiscoveryModalsGroup } from './app/AppDiscoveryModalsGroup';
 import { GlobalVodModals } from './catalog/GlobalVodModals';
 import { GlobalA11yHost } from './ui/A11yUtilities';
-import { DriveConfirmModal } from './drive/DriveConfirmModal';
 import { useAppStore } from '../store/useAppStore';
-import { useDriveStore } from '../store/useDriveStore';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { pickLang } from '../utils/i18n';
 import type { SpanishTdtChannel } from '../types';
@@ -158,8 +156,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
     setShowSurpriseModal,
     aiSearchLaunch,
     setAiSearchLaunch,
-    showVoiceAssistant,
-    setShowVoiceAssistant,
     showLegalModal,
     setShowLegalModal,
     setShowDesignSystem,
@@ -441,8 +437,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
           onOpenNotifications={() => setShowNotificationCenter(true)}
           onOpenFriends={() => setFriendsModalOpen(true)}
           onOpenSmartTv={() => setSmartTvModalOpen(true)}
-          onOpenYouTube={() => enterWorld('youtube')}
-          onOpenDrive={() => enterWorld('drive')}
           onOpenSettings={() => setSettingsSheetOpen(true)}
           onOpenInstallApp={() => setInstallSheetOpen(true)}
           onOpenAdminConsole={p.onOpenAdminConsole}
@@ -532,8 +526,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
         setShowSurpriseModal={setShowSurpriseModal}
         aiSearchLaunch={aiSearchLaunch}
         setAiSearchLaunch={setAiSearchLaunch}
-        showVoiceAssistant={showVoiceAssistant}
-        setShowVoiceAssistant={setShowVoiceAssistant}
         showLegalModal={showLegalModal}
         setShowLegalModal={setShowLegalModal}
         setFriendsModalOpen={setFriendsModalOpen}
@@ -588,7 +580,6 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
 
       </React.Suspense>
 
-      <DriveConfirmModal />
     </>
   );
 };

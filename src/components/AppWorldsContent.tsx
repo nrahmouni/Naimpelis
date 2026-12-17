@@ -39,7 +39,6 @@ const DaznMovistarWorldView = lazyWithRetry(() =>
     default: m.DaznMovistarWorldView,
   }))
 );
-const TrailerFeed = lazyWithRetry(() => import('./reels/TrailerFeed').then(m=>({default:m.TrailerFeed})));
 const ChampionsWorldView = lazyWithRetry(() =>
   import('./champions/ChampionsWorldView').then((m) => ({
     default: m.ChampionsWorldView,
@@ -50,19 +49,9 @@ const ServerPortalAppView = lazyWithRetry(() =>
     default: m.ServerPortalAppView,
   }))
 );
-const Elecciones29NWorldView = lazyWithRetry(() =>
-  import('./elecciones/Elecciones29NWorldView').then((m) => ({
-    default: m.Elecciones29NWorldView,
-  }))
-);
 const MasHubWorldView = lazyWithRetry(() =>
   import('./mas/MasHubWorldView').then((m) => ({
     default: m.MasHubWorldView,
-  }))
-);
-const DriveLibraryWorldView = lazyWithRetry(() =>
-  import('./drive/DriveLibraryWorldView').then((m) => ({
-    default: m.DriveLibraryWorldView,
   }))
 );
 const SpecialMatchRoomWorldView = lazyWithRetry(() =>
@@ -117,8 +106,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     setAiSearchLaunch,
     setShowWatchlistOnly,
     showWatchlistOnly,
-    setShowVoiceAssistant,
-    showVoiceAssistant,
     roomId,
     worldSearchQuery,
     setWorldSearchQuery,
@@ -156,7 +143,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       (isPlayerActive && !isDockedMini) ||
       showSurpriseModal ||
       showCommandSearch ||
-      showVoiceAssistant ||
       profileHubOpen
   );
 
@@ -269,8 +255,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'movistardazn') {
       target = { kind: 'world', world: 'movistardazn' };
       title = 'RiffanTV · Deportes Premium';
-    } else if (activeWorld === 'trailers') {
-      target = { kind: 'world', world: 'trailers' };
     } else if (activeWorld === 'champions') {
       target = { kind: 'world', world: 'champions' };
       title = 'RiffanTV · Champions League & Multi-Partido';
@@ -281,22 +265,12 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           : getDynamicProviderSummaryById(activeServerId)?.name || activeServerId;
       target = { kind: 'world', world: 'server', serverId: activeServerId };
       title = `RiffanTV · ${serverName}`;
-    } else if (activeWorld === 'elecciones29n') {
-      const tab = store.eleccionesTab;
-      target = { kind: 'world', world: 'elecciones29n', eleccionesTab: tab };
-      title =
-        tab === 'pactometro'
-          ? 'Sumar Gobierno · Pactómetro 29N — RiffanTV'
-          : 'Especial 29N · Escrutinio, Mapa y Canales TV — RiffanTV';
     } else if (activeWorld === 'especial') {
       target = { kind: 'world', world: 'especial' };
       title = 'Especial Champions League · Directo y Señales — RiffanTV';
     } else if (activeWorld === 'mas') {
       target = { kind: 'world', world: 'mas' };
       title = 'RiffanTV · Más secciones';
-    } else if (activeWorld === 'drive') {
-      target = { kind: 'world', world: 'drive' };
-      title = 'RiffanTV · Mi Drive y Resúmenes';
     }
 
     void shareDedicatedLink({ target, roomId: shareRoomId, title });
@@ -420,7 +394,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
             void playback.handlePlaySportsMatch(matchItem, channelIndex);
           }}
           loadingItemId={playback.loadingItemId}
-          onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         />
       </main>
     );
@@ -443,7 +416,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
         <MyListWorldView
@@ -522,7 +494,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         fullHeight={sessionMode === 'party'}
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
@@ -556,7 +527,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
         searchPlaceholder={pickLang(lang, {
@@ -594,7 +564,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
         searchPlaceholder={pickLang(lang, {
@@ -636,7 +605,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
         searchPlaceholder={pickLang(lang, {
@@ -674,7 +642,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
         searchPlaceholder={pickLang(lang, {
@@ -726,7 +693,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
         searchPlaceholder={pickLang(lang, {
@@ -768,16 +734,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     );
   }
 
-  if (activeWorld === 'trailers') {
-    return <React.Suspense fallback={<div role="status" className="p-8 text-center">…</div>}>
-      <TrailerFeed lang={lang} movies={quickPool.movies} watchlist={watchlist}
-        suspended={suppressHomeSearchOverlay || isPlayerActive}
-        onPlay={movie=>{void playback.handlePlayMovie(movie);}}
-        onDetails={movie=>{const store=useAppStore.getState();store.setRequestedSeriesModal(null);store.setRequestedMovieModal(movie);}}
-        onSave={movie=>socialActions.handleToggleCatalogFavorite(movie)}/>
-    </React.Suspense>;
-  }
-
   if (activeWorld === 'champions') {
     return (
       <WorldShell
@@ -791,7 +747,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
         searchPlaceholder={pickLang(lang, {
@@ -843,7 +798,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
         <SpecialMatchRoomWorldView
@@ -856,57 +810,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           }}
           onOpenChampionsHub={() => enterWorld('champions', { withPortal: true })}
           onOpenFootballHub={() => enterWorld('futbol', { withPortal: true })}
-        />
-      </WorldShell>
-    );
-  }
-
-  if (activeWorld === 'elecciones29n') {
-    return (
-      <WorldShell
-        world="elecciones29n"
-        title={pickLang(lang, {
-          es: 'Especial 29N · Escrutinio',
-          ca: 'Especial 29N · Escrutini',
-          en: '29N Election Special',
-        })}
-        lang={lang}
-        sessionMode={sessionMode}
-        onUpgradeSoloToParty={() =>
-          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-        }
-        onShareWorld={handleShareActiveWorld}
-        onBack={goBackWorld}
-        onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
-        searchValue={worldSearchQuery}
-        onSearchChange={setWorldSearchQuery}
-        searchPlaceholder={pickLang(lang, {
-          es: 'Buscar provincia, CCAA o cadena TV (laSexta, La 1, Antena 3...)',
-          ca: 'Cercar província, CCAA o cadena TV...',
-          en: 'Search province, region or TV channel...',
-        })}
-        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
-      >
-        <Elecciones29NWorldView
-          lang={lang}
-          externalSearchQuery={worldSearchQuery}
-          activeVideoRawUrl={roomState.videoState.rawSourceUrl}
-          activeMultiUrls={activeMultiUrls}
-          activeMultiCount={activeMultiCount}
-          loadingItemId={playback.loadingItemId}
-          isChannelFavorited={isChannelFavorited}
-          onToggleChannelFavorite={socialActions.handleToggleChannelFavorite}
-          onPlayTdtChannel={(ch, idx, liveHint) => {
-            void playback.handlePlayTdtChannel(ch, idx, liveHint?.label);
-          }}
-          onPlaySecondaryChannel={(src) => {
-            void playback.handlePlaySecondaryChannel(src);
-          }}
-          onLaunchMultiMatchPreset={(sources) => {
-            void playback.handleLaunchMultiMatchPreset(sources);
-          }}
-          onCloseAllMultiScreens={playback.handleCloseAllSecondaryStreams}
         />
       </WorldShell>
     );
@@ -929,7 +832,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         className={portalLandingActive ? 'rtv-world-touchdown' : ''}
       >
         <MasHubWorldView
@@ -961,42 +863,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
             }
           }}
           onOpenSettingsModal={() => c.setSettingsSheetOpen(true)}
-          onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
           onOpenControllerPage={() => c.setIsControllerPage(true)}
-        />
-      </WorldShell>
-    );
-  }
-
-  if (activeWorld === 'drive') {
-    return (
-      <WorldShell
-        world="drive"
-        title="Mi Drive · Resúmenes"
-        lang={lang}
-        sessionMode={sessionMode}
-        onUpgradeSoloToParty={() =>
-          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-        }
-        onShareWorld={handleShareActiveWorld}
-        onBack={goBackWorld}
-        onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
-        searchValue={worldSearchQuery}
-        onSearchChange={setWorldSearchQuery}
-        searchPlaceholder={pickLang(lang, {
-          es: 'Buscar goles o resúmenes en Mi Drive...',
-          ca: 'Cercar gols o resums al meu Drive...',
-          en: 'Search goals or recaps in My Drive...',
-        })}
-        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
-      >
-        <DriveLibraryWorldView
-          lang={lang}
-          externalSearchQuery={worldSearchQuery}
-          roomId={roomId}
-          hasConnectedSmartTv={hasConnectedSmartTv}
-          onPlayVideo={(url, meta) => playback.handlePlayCustomUrl(url, meta)}
         />
       </WorldShell>
     );
@@ -1020,7 +887,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onShareWorld={handleShareActiveWorld}
         onBack={goBackWorld}
         onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
         searchValue={worldSearchQuery}
         onSearchChange={setWorldSearchQuery}
         searchPlaceholder={pickLang(lang, {
@@ -1079,7 +945,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       lang={lang}
       onBack={goBackWorld}
       onGoHome={goHome}
-      onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
       quickActions={undefined}
       searchValue={worldSearchQuery}
       onSearchChange={setWorldSearchQuery}
