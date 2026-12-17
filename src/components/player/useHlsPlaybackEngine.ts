@@ -527,7 +527,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         if (hlsRef.current) {
           try {
             if (networkRetryTimer) { clearTimeout(networkRetryTimer); networkRetryTimer = null; }
-            if (liveAutoReconnectTimer) clearTimeout(liveAutoReconnectTimer);
+            if (liveAutoReconnectTimer) { clearTimeout(liveAutoReconnectTimer); liveAutoReconnectTimer = null; }
+            liveHealthMonitor.reset();
             hlsRef.current.stopLoad();
             hlsRef.current.loadSource(backupUrl);
             activeSourceUrl = backupUrl;
@@ -1224,8 +1225,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           if (frameHealthInterval) clearInterval(frameHealthInterval);
           liveHealthMonitor.reset();
           frameHealthInterval = setInterval(() => {
-            if (cancelled || !video || hlsRef.current !== hls || pendingSwitch || networkRetryTimer || video.seeking || document.visibilityState === 'hidden') return;
-            if (video.paused && video.readyState >= 2) return;
+            if (cancelled || !video || hlsRef.current !== hls) return;
+            if (pendingSwitch || networkRetryTimer || liveAutoReconnectTimer || video.seeking || document.visibilityState === 'hidden' || video.paused) {
+              liveHealthMonitor.reset();
+              lastHealthyClock = -1;
+              healthyClockSince = 0;
+              frozenFramesSinceMs = 0;
+              return;
+            }
             void liveAudioGuardTriggered;
             void manifestHasAudioCodec;
             const nowFrameMs = Date.now();
@@ -1314,6 +1321,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 return;
               }
               liveWatchdogReloads += 1;
+              liveHealthMonitor.reset();
+              lastHealthyClock = -1;
+              healthyClockSince = 0;
               setStreamRefreshPhase('reconnecting');
               setIsBuffering(true);
               try {
@@ -1336,6 +1346,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                   return;
                 }
                 liveWatchdogReloads += 1;
+                liveHealthMonitor.reset();
+                lastHealthyClock = -1;
+                healthyClockSince = 0;
                 setStreamRefreshPhase('reconnecting');
                 setIsBuffering(true);
                 try {
@@ -1918,7 +1931,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           if (liveAutoReconnectTimer) clearTimeout(liveAutoReconnectTimer);
           const liveReconnectMs = computeRetryBackoffMs(networkRecoveries, 1800, 4500);
           liveAutoReconnectTimer = setTimeout(() => {
-            if (cancelled || hlsRef.current !== hls) return;
+            liveAutoReconnectTimer = null;
+            if (cancelled || pendingSwitch || hlsRef.current !== hls) return;
+            liveHealthMonitor.reset();
+            lastHealthyClock = -1;
+            healthyClockSince = 0;
             networkRecoveries = 0;
             mediaRecoveries = 0;
             try {
