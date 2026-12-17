@@ -14,7 +14,6 @@ import type {
   VideoState,
 } from '../../types';
 import type { RoomVoiceChatState } from '../../hooks/useRoomVoiceChat';
-import type { HalftimeChiringuitoState } from '../../hooks/useHalftimeChiringuitoBreak';
 
 export interface PlayerMatchContext {
   homeTeam: string;
@@ -249,5 +248,4 @@ export interface NativeCinemaPlayerProps {
   onUpgradeSoloToParty?: () => void;
   onShareCurrentMedia?: () => void;
   matchContext?: PlayerMatchContext | null;
-  halftimeBreak?: HalftimeChiringuitoState | null;
 }

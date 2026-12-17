@@ -292,22 +292,6 @@ export const handleSyncAndChatMessage: WsMessageHandler = async (
     return true;
   }
 
-  if (type === 'QUEUE_VOTE') {
-    const { roomId: rawRoomId, itemId, userId } = payload || {};
-    const roomId = String(rawRoomId || '').trim().toLowerCase();
-    const room = rooms.get(roomId);
-    const senderMeta = clients.get(ws);
-    const voterId = senderMeta?.userId || (!senderMeta ? userId : undefined);
-    if (!room || !itemId || !voterId) return true;
-    room.queue = toggleQueueItemVote(room.queue, String(itemId), String(voterId));
-    schedulePersistRoom(roomId);
-    broadcastToRoom(roomId, {
-      type: 'QUEUE_UPDATED',
-      payload: { queue: room.queue },
-    });
-    return true;
-  }
-
   if (type === 'SET_PARTICIPANT_ROLE') {
     const { roomId: rawRoomId, targetUserId, role } = payload || {};
     const roomId = String(rawRoomId || '').trim().toLowerCase();
@@ -436,29 +420,6 @@ export const handleSyncAndChatMessage: WsMessageHandler = async (
     broadcastToRoom(roomId, {
       type: 'PINNED_MESSAGE_UPDATED',
       payload: { pinnedMessage: room.pinnedMessage ?? null },
-    });
-    return true;
-  }
-
-  if (type === 'SEND_REACTION') {
-    const { roomId: rawRoomId, emoji, audioStickerId, user } = payload || {};
-    const roomId = String(rawRoomId || '').trim().toLowerCase();
-    if (!rooms.has(roomId) || typeof emoji !== 'string' || !emoji) return true;
-    const senderMeta = clients.get(ws);
-    if (!senderMeta?.userId || senderMeta.roomId !== roomId) return true;
-    broadcastToRoom(roomId, {
-      type: 'FLOATING_REACTION',
-      payload: {
-        id: `react-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        emoji: emoji.slice(0, 16),
-        ...(typeof audioStickerId === 'string' && audioStickerId
-          ? { audioStickerId: audioStickerId.slice(0, 32) }
-          : {}),
-        senderName: senderMeta.userName || user?.name || 'Invitado',
-        senderColor: senderMeta.userColor || user?.color || '#e11d48',
-        xOffset: 12 + Math.floor(Math.random() * 76),
-        timestamp: Date.now(),
-      },
     });
     return true;
   }

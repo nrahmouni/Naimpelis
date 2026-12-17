@@ -21,8 +21,6 @@ import { useAppStore } from '../../store/useAppStore';
 import { RiffanSubBrandLockup } from '../ui/RiffanIcons';
 import { ChannelRowSkeleton } from '../ui/Skeleton';
 import { RbtvLiveTab } from './RbtvLiveTab';
-import { RbtvHostsVaultTab } from './RbtvHostsVaultTab';
-import { RbtvDecoderTab } from './RbtvDecoderTab';
 import type { RbtvInventoryResponse } from './rbtvTypes';
 
 export type RbtvSubTab = 'live' | 'vault' | 'decoder';
@@ -172,7 +170,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
             ca: 'Seccions de RBTV+',
             en: 'RBTV+ sections',
           })}
-          className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#08080D]"
+          className="grid grid-cols-1 gap-1.5 p-1 rounded-xl bg-[#08080D]"
         >
           <button
             type="button"
@@ -194,49 +192,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
             </span>
           </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'vault'}
-            onClick={() => {
-              triggerHaptic('light');
-              setActiveTab('vault');
-            }}
-            className={`min-h-11 px-3 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors tabular-nums whitespace-nowrap ${
-              activeTab === 'vault'
-                ? 'bg-white text-black'
-                : 'text-[#A4A8B8] hover:text-white hover:bg-white/[0.05]'
-            }`}
-          >
-            <Database className="w-4 h-4 shrink-0" />
-            <span className="truncate">
-              {pickLang(lang, {
-                es: `Fuentes (${totalHosts})`,
-                ca: `Fonts (${totalHosts})`,
-                en: `Sources (${totalHosts})`,
-              })}
-            </span>
-          </button>
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'decoder'}
-            onClick={() => {
-              triggerHaptic('light');
-              setActiveTab('decoder');
-            }}
-            className={`min-h-11 px-3 rounded-lg text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap ${
-              activeTab === 'decoder'
-                ? 'bg-white text-black'
-                : 'text-[#A4A8B8] hover:text-white hover:bg-white/[0.05]'
-            }`}
-          >
-            <Code2 className="w-4 h-4 shrink-0" />
-            <span className="truncate">
-              {pickLang(lang, { es: 'Herramientas', ca: 'Eines', en: 'Tools' })}
-            </span>
-          </button>
         </div>
       </div>
 
@@ -267,7 +223,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
             <span>{pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry' })}</span>
           </button>
         </div>
-      ) : activeTab === 'live' && inventory ? (
+      ) : inventory ? (
         <RbtvLiveTab
           lang={lang}
           externalQuery={externalSearchQuery}
@@ -278,22 +234,6 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
           onPlaySportsMatch={onPlaySportsMatch}
           onPlayTdtChannel={onPlayTdtChannel}
           onPlaySecondaryChannel={onPlaySecondaryChannel}
-          onSendToDecoder={handleSendToDecoder}
-        />
-      ) : activeTab === 'vault' && inventory ? (
-        <RbtvHostsVaultTab
-          lang={lang}
-          hosts={inventory.hosts}
-          categoryCounts={inventory.categoryCounts}
-          onSendToDecoder={handleSendToDecoder}
-        />
-      ) : inventory ? (
-        <RbtvDecoderTab
-          lang={lang}
-          initialInput={decoderInitialInput}
-          architectureNodes={inventory.architectureNodes}
-          pathsByHost={inventory.pathsByHost}
-          mediaFormats={inventory.mediaFormats}
         />
       ) : null}
     </div>

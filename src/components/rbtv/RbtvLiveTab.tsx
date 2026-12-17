@@ -53,7 +53,6 @@ interface RbtvLiveTabProps {
   onPlaySportsMatch: (match: SportsMatch, channelIndex: number) => void;
   onPlayTdtChannel: (channel: SpanishTdtChannel, signalIndex?: number) => void;
   onPlaySecondaryChannel?: (opts: MultiScreenSourceInput) => void;
-  onSendToDecoder: (input: string) => void;
 }
 
 function normalizeMatchSearch(val: string): string {
@@ -74,7 +73,6 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
   onPlaySportsMatch,
   onPlayTdtChannel,
   onPlaySecondaryChannel,
-  onSendToDecoder,
 }) => {
   const [filterText, setFilterText] = useState(externalQuery);
   const [loading, setLoading] = useState(true);
@@ -1152,17 +1150,6 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
                         <span>DoH DNS</span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          triggerHaptic('light');
-                          onSendToDecoder(firstUrl);
-                        }}
-                        className="min-h-10 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Code2 className="w-3.5 h-3.5 text-[#F59E0B]" />
-                        <span>Descifrar</span>
-                      </button>
                     </div>
                   </div>
                 );

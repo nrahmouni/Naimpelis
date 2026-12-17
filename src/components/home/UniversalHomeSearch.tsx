@@ -16,10 +16,8 @@ import { useSuppressFloatingBubble } from '../../utils/useSuppressFloatingBubble
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useAppStore } from '../../store/useAppStore';
 import {
-  type AiSearchJobState,
   type SearchCategoryFilter,
 } from './homeSearchTypes';
-import { UniversalSearchAiCard } from './UniversalSearchAiCard';
 import { UniversalSearchResultsList } from './UniversalSearchResultsList';
 import { useUniversalSearch } from '../../hooks/useUniversalSearch';
 
@@ -76,17 +74,10 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
   const [searchFocusedOpen, setSearchFocusedOpen] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>(readRecentSearches);
 
-  const [aiJob, setAiJob] = useState<AiSearchJobState>({
-    status: 'idle',
-    progressLabel: '',
-    item: null,
-  });
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const overlayInputRef = useRef<HTMLInputElement | null>(null);
   const prevOverlayOpenRef = useRef<boolean>(false);
-  const lastAutoAiQueryRef = useRef<string>('');
-  const aiPollRef = useRef<number | null>(null);
 
   const norm = normalizeSearchText;
 
@@ -118,38 +109,24 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     };
   }, [showOverlay]);
 
-  const clearAiPoll = useCallback(() => {
-    if (aiPollRef.current !== null) {
-      window.clearInterval(aiPollRef.current);
-      aiPollRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => () => clearAiPoll(), [clearAiPoll]);
 
   const dismissSearchOverlay = useCallback(() => {
-    clearAiPoll();
     overlayInputRef.current?.blur();
     inputRef.current?.blur();
     setSearchFocusedOpen(false);
     setQuery('');
     setActiveCategory('all');
     setOverlayDismissed(false);
-    lastAutoAiQueryRef.current = '';
-    setAiJob({ status: 'idle', progressLabel: '', item: null });
     useAppStore.getState().setMobileSearchActive(false);
-  }, [clearAiPoll, setQuery, setActiveCategory, setOverlayDismissed]);
+  }, [setQuery, setActiveCategory, setOverlayDismissed]);
 
   const closeSearchOverlay = useCallback(() => {
-    clearAiPoll();
     setSearchFocusedOpen(false);
     setQuery('');
     setActiveCategory('all');
     setOverlayDismissed(false);
-    lastAutoAiQueryRef.current = '';
-    setAiJob({ status: 'idle', progressLabel: '', item: null });
     useAppStore.getState().setMobileSearchActive(false);
-  }, [clearAiPoll, setQuery, setActiveCategory, setOverlayDismissed]);
+  }, [setQuery, setActiveCategory, setOverlayDismissed]);
 
   const saveRecentSearch = useCallback((rawTerm: string) => {
     const cleaned = rawTerm.trim();
@@ -185,8 +162,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
       homeSearchQuery: store.homeSearchQuery,
       homeSearchCategory: store.homeSearchCategory,
     });
-    clearAiPoll();
-  }, [clearAiPoll, saveRecentSearch]);
+  }, [saveRecentSearch]);
 
   useBackInterceptor(showOverlay, 'entry-universal-search', dismissSearchOverlay, {
     priority: 8,
@@ -226,130 +202,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
   const remoteSeries = universalSearch.series;
   const loadingRemote = universalSearch.loading;
   const loadingExternalOnly = !universalSearch.loadingFast && universalSearch.loadingExternal;
-
-  const triggerAiWebSearch = useCallback(
-    async (qToSearch: string) => {
-      const q = qToSearch.trim();
-      if (q.length < 2) return;
-      clearAiPoll();
-
-      const aiMediaType =
-        activeCategory === 'movies' ? 'movie' : activeCategory === 'series' ? 'tv' : 'all';
-
-      setAiJob({
-        status: 'searching',
-        progressLabel: pickLang(lang, {
-          es: 'Analizando con IA y buscando en fuentes web...',
-          ca: 'Analitzant amb IA i cercant a fonts web...',
-          en: 'AI is analyzing query and searching web sources...',
-        }),
-        item: null,
-      });
-
-      try {
-        const res = await fetch('/api/ai/request-movie', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query: q, mediaType: aiMediaType, lang }),
-        });
-        const data = await res.json();
-        const job = data?.job;
-
-        if (data?.success && job) {
-          if (job.status === 'found' && job.item) {
-            setAiJob({
-              status: 'found',
-              progressLabel: pickLang(lang, {
-                es: '¡Encontrado y listo para ver!',
-                ca: 'Trobat i llest per veure!',
-                en: 'Found and ready to stream!',
-              }),
-              item: job.item,
-            });
-            return;
-          }
-
-          if (
-            job.status === 'searching_ai' ||
-            job.status === 'checking_catalog' ||
-            job.status === 'verifying_sources'
-          ) {
-            setAiJob((prev) => ({
-              ...prev,
-              status: 'verifying',
-              progressLabel:
-                job.progressLabel ||
-                pickLang(lang, {
-                  es: 'Verificando servidores de streaming en vivo...',
-                  ca: 'Verificant servidors de reproducció...',
-                  en: 'Verifying active streaming servers...',
-                }),
-            }));
-
-            const pollTimer = window.setInterval(async () => {
-              try {
-                const pollRes = await fetch(`/api/ai/request-movie/${job.jobId}`);
-                const pollData = await pollRes.json();
-                const updatedJob = pollData?.job;
-                if (updatedJob?.status === 'found' && updatedJob.item) {
-                  clearAiPoll();
-                  setAiJob({
-                    status: 'found',
-                    progressLabel: pickLang(lang, {
-                      es: '¡Encontrado con éxito!',
-                      ca: 'Trobat amb èxit!',
-                      en: 'Successfully found!',
-                    }),
-                    item: updatedJob.item,
-                  });
-                } else if (updatedJob?.status === 'not_found' || updatedJob?.status === 'error') {
-                  clearAiPoll();
-                  setAiJob({
-                    status: 'not_found',
-                    progressLabel: pickLang(lang, {
-                      es: 'No se encontraron enlaces activos para esta búsqueda.',
-                      ca: 'No shan trobat enllaços actius.',
-                      en: 'No active streams found for this query.',
-                    }),
-                    item: null,
-                  });
-                }
-              } catch {
-                clearAiPoll();
-              }
-            }, 1500);
-            aiPollRef.current = pollTimer;
-
-            window.setTimeout(() => {
-              if (aiPollRef.current === pollTimer) clearAiPoll();
-            }, 20000);
-            return;
-          }
-        }
-
-        setAiJob({
-          status: 'not_found',
-          progressLabel: pickLang(lang, {
-            es: 'No encontramos coincidencia directa en la web.',
-            ca: 'No hem trobat coincidència directa a la web.',
-            en: 'No direct web stream found.',
-          }),
-          item: null,
-        });
-      } catch {
-        setAiJob({
-          status: 'error',
-          progressLabel: pickLang(lang, {
-            es: 'Error de conexión con la IA de búsqueda.',
-            ca: 'Error de connexió amb la IA de cerca.',
-            en: 'Connection error with AI search.',
-          }),
-          item: null,
-        });
-      }
-    },
-    [lang, activeCategory, clearAiPoll]
-  );
 
   const queryMatchesFields = useCallback((fields: string[], rawNormQ: string): boolean => {
     if (!rawNormQ || rawNormQ.length < 2) return false;
@@ -436,54 +288,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
     totalHits,
   ]);
 
-  const looksLikeNaturalLanguage = useMemo(() => {
-    if (cleanQuery.length > 36) return true;
-    const nlPatterns = [
-      /\b(esa peli|ese capitulo|donde sale|como se llama|de miedo|de risa)\b/i,
-      /\b(algo de|quiero ver|recomienda|recomiendame|parecida a|similar a)\b/i,
-    ];
-    return nlPatterns.some((rgx) => rgx.test(cleanQuery));
-  }, [cleanQuery]);
-
-  useEffect(() => {
-    if (
-      !showOverlay ||
-      cleanQuery.length < 3 ||
-      loadingRemote ||
-      aiJob.status !== 'idle' ||
-      matchedSports.length > 0 ||
-      matchedTdt.length > 0
-    ) {
-      return;
-    }
-    const shouldAutoSearchAi =
-      totalHits === 0 ||
-      (looksLikeNaturalLanguage && matchedMovies.length === 0 && matchedSeries.length === 0);
-    if (!shouldAutoSearchAi) return;
-    const normalizedKey = norm(cleanQuery);
-    if (lastAutoAiQueryRef.current === normalizedKey) return;
-
-    const timer = window.setTimeout(() => {
-      lastAutoAiQueryRef.current = normalizedKey;
-      void triggerAiWebSearch(cleanQuery);
-    }, 650);
-
-    return () => window.clearTimeout(timer);
-  }, [
-    showOverlay,
-    cleanQuery,
-    norm,
-    loadingRemote,
-    aiJob.status,
-    totalHits,
-    looksLikeNaturalLanguage,
-    matchedMovies.length,
-    matchedSeries.length,
-    matchedSports.length,
-    matchedTdt.length,
-    triggerAiWebSearch,
-  ]);
-
   const categories: { id: SearchCategoryFilter; label: string; count?: number; icon: React.ReactNode }[] = [
     {
       id: 'all',
@@ -539,26 +343,14 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
               }
             }}
             onChange={(e) => {
-              clearAiPoll();
               setOverlayDismissed(false);
               setQuery(e.target.value);
-              if (aiJob.status !== 'idle') {
-                setAiJob({ status: 'idle', progressLabel: '', item: null });
-              }
             }}
             onKeyDown={(e) => {
               if (e.key === 'Escape') {
                 dismissSearchOverlay();
               } else if (e.key === 'Enter' && cleanQuery.length >= 2) {
                 e.preventDefault();
-                if (aiJob.status === 'found' && aiJob.item) {
-                  const chosen = aiJob.item;
-                  if (chosen.mediaType === 'tv') onOpenSeriesPage(chosen);
-                  else onOpenMovieDetails(chosen);
-                } else if (aiJob.status === 'idle' && (totalHits === 0 || looksLikeNaturalLanguage)) {
-                  lastAutoAiQueryRef.current = norm(cleanQuery);
-                  void triggerAiWebSearch(cleanQuery);
-                }
               }
             }}
             placeholder={pickLang(lang, {
@@ -646,11 +438,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                       }
                     }}
                     onChange={(e) => {
-                      clearAiPoll();
                       setQuery(e.target.value);
-                      if (aiJob.status !== 'idle') {
-                        setAiJob({ status: 'idle', progressLabel: '', item: null });
-                      }
                     }}
                     placeholder={pickLang(lang, {
                       es: 'Buscar películas, series, deportes, canales...',
@@ -679,7 +467,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                         triggerHaptic('light');
                         setQuery('');
                         setSearchFocusedOpen(true);
-                        setAiJob({ status: 'idle', progressLabel: '', item: null });
                         overlayInputRef.current?.focus();
                       }}
                       aria-label={pickLang(lang, {
@@ -825,20 +612,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                     </div>
                   )}
 
-                  {/* Contextual AI Suggestion Card (only when finished loading or genuinely NL / requested) */}
-                  {((!loadingRemote && totalHits === 0) || looksLikeNaturalLanguage || aiJob.status !== 'idle') && (
-                    <UniversalSearchAiCard
-                      lang={lang}
-                      cleanQuery={cleanQuery}
-                      aiJob={aiJob}
-                      onTriggerAiSearch={(q) => void triggerAiWebSearch(q)}
-                      onSelectFoundItem={(chosen) => {
-                        if (chosen.mediaType === 'tv') onOpenSeriesPage(chosen);
-                        else onOpenMovieDetails(chosen);
-                      }}
-                    />
-                  )}
-
                   {!loadingRemote && visibleCategoryHits === 0 && totalHits > 0 && (
                     <div className="py-6 px-4 rounded-2xl bg-white/[0.03] border border-white/[0.08] text-center space-y-3">
                       <p className="text-sm font-semibold text-zinc-200">
@@ -865,7 +638,7 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                     </div>
                   )}
 
-                  {!loadingRemote && totalHits === 0 && aiJob.status === 'idle' && (
+                  {!loadingRemote && totalHits === 0 && (
                     <div className="py-6 px-4 rounded-2xl bg-white/[0.03] border border-white/[0.07] text-center space-y-3">
                       <p className="text-sm font-semibold text-zinc-200">
                         {pickLang(lang, {
@@ -876,9 +649,9 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                       </p>
                       <p className="text-xs text-zinc-400">
                         {pickLang(lang, {
-                          es: 'Toca "Buscar con IA" arriba o accede directamente a nuestras secciones activas:',
-                          ca: 'Toca "Cercar amb IA" a dalt o accedeix directament a les seccions actives:',
-                          en: 'Tap "Search with AI" above or jump directly to live content:',
+                          es: 'Accede directamente a nuestras secciones activas:',
+                          ca: 'Accedeix directament a les seccions actives:',
+                          en: 'Jump directly to live content:',
                         })}
                       </p>
                       <div className="flex flex-wrap items-center justify-center gap-2 pt-1">

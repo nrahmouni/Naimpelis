@@ -50,7 +50,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
   currentUserId = '', floatingChatOpen = false, onToggleFloatingChat,
   unreadChatCount = 0, compactVideoForMobileKeyboard = false,
   onOpenInCloudBrowser, voiceChat, onVideoEnded, sessionMode = 'party',
-  onUpgradeSoloToParty, onShareCurrentMedia, matchContext = null, halftimeBreak = null,
+  onUpgradeSoloToParty, onShareCurrentMedia, matchContext = null,
 }) => {
   const subtitleStyle = useAppStore((s) => s.subtitleStyle);
   const setSubtitleStyle = useAppStore((s) => s.setSubtitleStyle);
