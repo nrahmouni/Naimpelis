@@ -168,8 +168,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   });
   const enhancerConfig = useAppStore((s) => s.imageEnhancerByCategory[enhancerCategory]);
   const setCategoryImageEnhancer = useAppStore((s) => s.setCategoryImageEnhancer);
-  const enhancerSplitView = useAppStore((s) => s.enhancerSplitView);
-  const setEnhancerSplitView = useAppStore((s) => s.setEnhancerSplitView);
   const enhancerActiveEngine = useAppStore((s) => s.enhancerActiveEngine);
 
   const audioDelaySec = useAppStore((s) => s.audioDelaySec);
@@ -1047,7 +1045,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                     onClick={() => {
                       setCategoryImageEnhancer(enhancerCategory, { enabled: false });
                       setVideoFilterPreset('none');
-                      if (enhancerSplitView) setEnhancerSplitView(false);
                       triggerHaptic('light');
                     }}
                     className={`min-h-[30px] px-1 rounded-lg text-[10px] font-bold border cursor-pointer truncate ${
@@ -1113,22 +1110,6 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                         {getEnhancerIntensityLabel(lvl, lang)}
                       </button>
                     ))}
-                    {(videoState.mode === 'hls' || videoState.mode === 'direct') && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEnhancerSplitView(!enhancerSplitView);
-                          triggerHaptic('light');
-                        }}
-                        className={`min-h-[28px] px-2 rounded-lg text-[10px] font-bold border cursor-pointer whitespace-nowrap ${
-                          enhancerSplitView
-                            ? 'bg-[#9146FF] border-[#A78BFA] text-white'
-                            : 'bg-white/[0.04] border-white/[0.06] text-zinc-200'
-                        }`}
-                      >
-                        {pickLang(lang, { es: 'Comparar', ca: 'Comparar', en: 'Split' })}
-                      </button>
-                    )}
                   </div>
                 )}
               </div>

@@ -165,10 +165,6 @@ export function useWorldNavigation({
       void import('../components/providers/ServerPortalAppView').catch(noop);
     } else if (world === 'mas') {
       void import('../components/mas/MasHubWorldView').catch(noop);
-    } else if (world === 'drive') {
-      void import('../components/drive/DriveLibraryWorldView').catch(noop);
-    } else if (world === 'especial') {
-      void import('../components/sports/SpecialMatchRoomWorldView').catch(noop);
     }
   }, []);
 
@@ -185,7 +181,7 @@ export function useWorldNavigation({
       }
     ) => {
       const nextWorld: WorldId =
-        requestedWorld === 'clipbox' ? 'cine' : requestedWorld === 'rbtv' ? 'futbol' : requestedWorld;
+        ['drive','trailers','youtube','cinestudio','music','juegos','elecciones29n'].includes(requestedWorld) ? 'cine' : requestedWorld === 'clipbox' ? 'cine' : requestedWorld === 'rbtv' || requestedWorld === 'especial' ? 'futbol' : requestedWorld;
       if (nextWorld === 'sala' && sessionMode === 'solo' && onUpgradeSoloToPartyRef.current) {
         onUpgradeSoloToPartyRef.current({ targetWorld: 'sala' });
         return;

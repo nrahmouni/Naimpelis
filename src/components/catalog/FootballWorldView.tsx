@@ -20,7 +20,6 @@ import type { FootballBrandFilter } from './useLiveTvAndSportsCatalog';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { FootballMatchboard } from '../FootballMatchboard';
 import { SportsStandingsView } from '../sports/SportsStandingsView';
-import { SportsNewsView } from '../sports/SportsNewsView';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { RiffanLoaderR } from '../ui/RiffanIcons';
 
@@ -251,7 +250,6 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             options={[
               { id: 'matches', label: pickLang(lang, { es: 'Partidos', ca: 'Partits', en: 'Matches' }) },
               { id: 'standings', label: pickLang(lang, { es: 'Clasificaciones', ca: 'Classificacions', en: 'Standings' }) },
-              { id: 'news', label: pickLang(lang, { es: 'Noticias', ca: 'Notícies', en: 'News' }) },
               { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
               { id: 'rbtv', label: 'RBTV+' },
             ]}
@@ -382,15 +380,6 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
         <SportsStandingsView
           lang={lang}
           initialLeagueSlug={futbolLeagueFilter === 'champions' ? 'uefa.champions' : 'esp.1'}
-        />
-      ) : effectiveFutbolTab === 'news' ? (
-        <SportsNewsView
-          lang={lang}
-          onOpenDial54={
-            laLigaDial54Channel
-              ? () => handleLaunchChannel(laLigaDial54Channel)
-              : () => setEffectiveFutbolTab('channels')
-          }
         />
       ) : effectiveFutbolTab === 'rbtv' ? (
         <React.Suspense

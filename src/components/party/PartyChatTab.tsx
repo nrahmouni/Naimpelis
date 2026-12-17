@@ -17,7 +17,6 @@ import type { TypingUserPayload } from '../../shared/protocol';
 import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { EmptyStateCard, IconButton, StandardInput } from '../ui/DesignSystem';
-import { PartyPollCard } from './PartyPollCard';
 import { RoomVoiceBar } from './RoomVoiceBar';
 import { PartyChatVoiceStrip, getParticipantInitials } from './PartyChatVoiceStrip';
 
@@ -177,18 +176,6 @@ export const PartyChatTab: React.FC<PartyChatTabProps> = ({
         voiceChat={voiceChat}
         onOpenInviteAction={onOpenInviteAction}
       />
-
-      {/* Active Poll Banner (if open) */}
-      {activePoll && !activePoll.isClosed && (
-        <PartyPollCard
-          activePoll={activePoll}
-          currentUser={currentUser}
-          lang={lang}
-          canManageMedia={canManageMedia}
-          onVotePoll={onVotePoll}
-          onClosePoll={onClosePoll}
-        />
-      )}
 
       {/* Pinned Chat Message Bar */}
       {pinnedMessage && (

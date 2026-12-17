@@ -18,7 +18,6 @@ import { useNativePlayerStageState } from './player/useNativePlayerStageState';
 import { PlayerVoiceBanner } from './player/PlayerYoutubeAndVoiceAlert';
 import { PlayerStripVoiceControls } from './player/PlayerStripVoiceControls';
 import { PlayerViewportContent } from './player/PlayerViewportContent';
-import { HalftimeChiringuitoBar } from './player/HalftimeChiringuitoBar';
 import { useLiveVisualWatchdog } from '../hooks/playback/useLiveVisualWatchdog';
 import type { HlsSegmentDvrBuffer } from '../utils/hlsSegmentDvrBuffer';
 import {
@@ -801,9 +800,6 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
         />
       )}
 
-      {!isTvMode && !isMinimized && !isCompressed && !isFullscreenLike && halftimeBreak && (
-        <HalftimeChiringuitoBar state={halftimeBreak} />
-      )}
 
 
       {!isTvMode && !isMinimized && !isCompressed && voiceChat && (
