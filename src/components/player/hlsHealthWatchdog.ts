@@ -242,7 +242,7 @@ export function createLivePlaybackHealthMonitor(options: { continuityFirst?: boo
 
         // Never punish normal mobile buffering: gentle nudge at 6.5s, soft reconnect at 15s,
         // and only auto-switch backup if the stream NEVER rendered a frame (black screen startup failure).
-        if (isBlackScreen && stallDurationMs >= 15_000 && lastStallActionTier < 3) {
+        if (!options.continuityFirst && isBlackScreen && stallDurationMs >= 15_000 && lastStallActionTier < 3) {
           lastStallActionTier = 3;
           return {
             action: 'switch_backup',
@@ -253,7 +253,7 @@ export function createLivePlaybackHealthMonitor(options: { continuityFirst?: boo
         }
         // For an already playing HLS session, allow transient origin/network
         // delays to settle before reconnecting. Escalate only if it never resumes.
-        if (options.continuityFirst && !isBlackScreen && stallDurationMs >= 45_000 && lastStallActionTier < 3) {
+        if (options.continuityFirst && stallDurationMs >= 45_000 && lastStallActionTier < 3) {
           lastStallActionTier = 3;
           return {
             action: 'switch_backup',
@@ -262,7 +262,7 @@ export function createLivePlaybackHealthMonitor(options: { continuityFirst?: boo
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= (options.continuityFirst && !isBlackScreen ? 25_000 : 15_000) && lastStallActionTier < 2) {
+        if (stallDurationMs >= (options.continuityFirst ? 25_000 : 15_000) && lastStallActionTier < 2) {
           lastStallActionTier = 2;
           return {
             action: 'soft_reconnect',

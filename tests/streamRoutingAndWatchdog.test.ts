@@ -17,6 +17,29 @@ describe('Stream routing, Nginx 424 bypass & player startup watchdog regressions
     video.currentTime = 51;
     expect(monitor.check(video, 47000).action).toBe('healthy');
   });
+  it('does not apply startup black-screen failover to an established live session', () => {
+    const monitor = createLivePlaybackHealthMonitor({ continuityFirst: true });
+    const video = { paused: false, seeking: false, currentTime: 0, videoWidth: 0, readyState: 0 } as HTMLVideoElement;
+    expect(monitor.check(video, 1000).action).toBe('healthy');
+    expect(monitor.check(video, 8000).action).toBe('recover_signal');
+    expect(monitor.check(video, 16000).action).toBe('healthy');
+    expect(monitor.check(video, 26000).action).toBe('soft_reconnect');
+    expect(monitor.check(video, 46000).action).toBe('switch_backup');
+  });
+
+  it('keeps UI presentation and startup checks from interrupting active live playback', () => {
+    const read = (file: string) => fs.readFileSync(path.resolve(process.cwd(), file), 'utf8');
+    const player = read('src/components/NativeCinemaPlayer.tsx');
+    const engine = read('src/components/player/useHlsPlaybackEngine.ts');
+    const viewport = read('src/components/player/PlayerViewportContent.tsx');
+    expect(player).toContain('if (videoState.isLive && !isExtracting) return;');
+    expect(engine).toContain('decodedLive || visualRecoveryRequested');
+    expect(engine).toContain('frozenElapsed >= 25_000');
+    expect(engine).not.toContain('triggerBackgroundZappingWarmup');
+    expect(viewport).toContain('!recoveringPresentedLive');
+    expect(read('src/components/player/PlayerStageOverlays.tsx')).toContain('Recuperando emisión');
+  });
+
   it('classifies HTTP 424 as retryable network error requiring re-resolution', () => {
     const res = classifyHttpOrMediaFailure({ httpStatus: 424 });
     expect(res.kind).toBe('network');

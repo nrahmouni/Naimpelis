@@ -208,7 +208,17 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
   const checkLivePicture = Boolean(isNativePlayable && !p.isCastingToTv &&
     !(p.batterySaverTvMode && p.hasConnectedSmartTv));
   const livePicture = useLivePresentationGate(p.videoRef, p.videoState.url, checkLivePicture, p.isExtracting, Boolean(p.streamError), Boolean(p.videoState.isLive));
-  const liveConnecting = !p.streamError && (p.isExtracting || (checkLivePicture &&
+  // A transient wait is not a new tune. Keep the video and controls visible
+  // once this live URL has presented a frame, even after an MSE recovery.
+  const presentedLiveRef = useRef({ url: p.videoState.url, presented: false });
+  if (presentedLiveRef.current.url !== p.videoState.url || !p.videoState.isLive) {
+    presentedLiveRef.current = { url: p.videoState.url, presented: false };
+  }
+  if (p.videoState.isLive && (livePicture === 'ready' || livePicture === 'uninspectable')) {
+    presentedLiveRef.current.presented = true;
+  }
+  const recoveringPresentedLive = Boolean(p.videoState.isLive && presentedLiveRef.current.presented && !p.isExtracting);
+  const liveConnecting = !p.streamError && (p.isExtracting || (checkLivePicture && !recoveringPresentedLive &&
     (p.isBuffering || (p.videoState.isPlaying && livePicture !== 'ready' && livePicture !== 'uninspectable'))));
   const liveTitle = p.isExtracting ? (p.extractionLabel || '').split(' · ')[0] || p.videoState.title : p.videoState.title;
   const connectionTitleRef = useRef(liveTitle);

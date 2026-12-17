@@ -49,6 +49,9 @@ export function useLivePresentationGate(
       const mediaTime = video.currentTime;
       if (lastTime >= 0 && Math.abs(mediaTime-lastTime) < .035) return;
       lastTime = mediaTime;
+      // Pixel inspection is a startup compatibility check, not a reason to
+      // interrupt a session that already presented usable video.
+      if (state === 'ready' || state === 'uninspectable') return;
       // A film may legitimately start with a still studio logo or a black frame.
       // For VOD require advancing media time, not a particular image color.
       if (!live) {
@@ -68,15 +71,14 @@ export function useLivePresentationGate(
       } else if (result.corrupt) {
         good = unreadable = 0;
         bad++;
-        const required = state === 'ready' ? 10 : 4;
-        if (bad >= required && !notified) {
+        if (bad >= 10 && !notified) {
           publish('corrupt');
           notified = true;
           video.dispatchEvent(new Event(CORRUPT_PRESENTATION_EVENT));
         }
       } else {
         bad = unreadable = 0;
-        if (++good >= 2 && state !== 'corrupt') publish('ready');
+        if (++good >= 2) { notified = false; publish('ready'); }
       }
     };
     const resetTimeSample = () => { lastTime = -1; good = 0; bad = 0; unreadable = 0; };

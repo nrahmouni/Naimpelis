@@ -548,7 +548,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     // another upstream stream. Use the same bounded recovery path as HLS errors.
     let visualRecoveryRequested = false;
     const onCorruptPresentation = () => {
-      if (cancelled || !videoState.isLive || visualRecoveryRequested || pendingSwitch) return;
+      if (cancelled || !videoState.isLive || decodedLive || visualRecoveryRequested || pendingSwitch) return;
       visualRecoveryRequested = true;
       setIsBuffering(true);
       setStreamRefreshPhase('switching');
@@ -1265,7 +1265,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               if (!frozenFramesSinceMs) frozenFramesSinceMs = nowFrameMs;
               const frozenElapsed = nowFrameMs - frozenFramesSinceMs;
               if (
-                didSeeTurboTraffic &&
+                didSeeTurboTraffic && frameStats.decoded > 0 &&
+                frozenElapsed >= 25_000 &&
                 shouldTriggerFrozenFrameRecovery({
                   isPlaying: true,
                   paused: video.paused,
@@ -1317,11 +1318,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 // ignore
               }
             } else if (res.action === 'soft_reconnect') {
-              if (liveWatchdogReloads >= 1) {
-                const exhausted = () => { setIsBuffering(false); setStreamRefreshPhase('idle'); setStreamError('La emisión sigue interrumpida. Reintenta o elige otra fuente.'); };
-                if (!triggerBackupSwitch('persistent_live_stall', exhausted)) exhausted();
-                return;
-              }
+              // Do not escalate at the 25s tier merely because an earlier
+              // stall used its recovery budget. The persistent 45s tier owns failover.
+              if (liveWatchdogReloads >= 1) return;
               liveWatchdogReloads += 1;
               healthyClockSince = 0;
               setStreamRefreshPhase('recovering');
@@ -1352,9 +1351,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 setStreamRefreshPhase('reconnecting');
                 setIsBuffering(true);
                 try {
-                  hls.stopLoad();
-                  hls.loadSource(activeSourceUrl);
-                  hls.startLoad(-1);
+                  hls.startLoad(video.currentTime > 0 ? video.currentTime : -1);
                   video.play().catch(() => {});
                 } catch {
                   // ignore

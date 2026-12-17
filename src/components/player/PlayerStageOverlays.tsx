@@ -612,8 +612,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
         </div>
       )}
 
-      {!videoState.isLive &&
-        !isExtracting &&
+      {!isExtracting &&
         !liveConnecting &&
         !streamError &&
         isBuffering &&
@@ -636,6 +635,8 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
                       ca: 'Canviant senyal…',
                       en: 'Switching source…',
                     })
+                  : videoState.isLive
+                  ? pickLang(lang, { es: 'Recuperando emisión…', ca: 'Recuperant emissió…', en: 'Recovering stream…' })
                   : pickLang(lang, {
                       es: 'Cargando…',
                       ca: 'Carregant…',
