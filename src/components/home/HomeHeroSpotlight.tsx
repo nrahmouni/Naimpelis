@@ -27,7 +27,6 @@ import {
   formatSpecialMatchCountdown,
   getPreferredBarcaMadridChannelIndex,
   isBlocked1001TrackLabel,
-  pickTodaySpecialMatch,
 } from './barcaMadridHomeHelper';
 
 interface HomeHeroSpotlightProps {
@@ -203,10 +202,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       });
     }
 
-    const specialTodayMatch = pickTodaySpecialMatch(liveMatches, nowMs);
     const eligibleMatches = liveMatches.filter(isHeroEligibleMatch);
     const activeMatch =
-      specialTodayMatch ||
       eligibleMatches.find(
         (m) => (m.isLive || m.matchMeta?.statusState === 'live') && isEuropeanOrFeaturedMatch(m)
       ) ||
@@ -221,7 +218,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       const isLiveNow = Boolean(
         (activeMatch.isLive || activeMatch.matchMeta?.statusState === 'live') && !isPrematureFuture
       );
-      const isSpecialToday = Boolean(specialTodayMatch && activeMatch.id === specialTodayMatch.id);
+      const isSpecialToday = false;
       const home = activeMatch.matchMeta?.homeTeam || activeMatch.title.split(/\s+vs\s+/i)[0] || '';
       const away = activeMatch.matchMeta?.awayTeam || activeMatch.title.split(/\s+vs\s+/i)[1] || '';
       const title = home && away ? `${home} vs ${away}` : activeMatch.title;

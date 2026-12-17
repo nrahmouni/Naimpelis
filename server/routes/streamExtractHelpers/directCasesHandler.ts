@@ -29,10 +29,6 @@ import {
   getActiveDvbSessionPath,
   isDvbUpstreamCoolingDown,
 } from '../proxies/dvbTranscoder.ts';
-import {
-  MEGA_CHIRINGUITO_TV_URL,
-  resolveChiringuitoLiveStream,
-} from '../../services/chiringuitoLiveService.ts';
 import { isAnyBelixConnected, resolveBelixManifest } from '../../services/belix/belixXtreamClient.ts';
 import {
   prefetchSegmentToWarmCache,
@@ -201,45 +197,6 @@ export async function handleDirectExtractCases(params: {
     sendOk,
     sendErr,
   } = params;
-
-  // CASE -2: Dynamic El Chiringuito de Jugones / Chiringuito Inside Live Resolver
-  if (rawInput.startsWith('chiringuito://')) {
-    const prefer = rawInput.includes('inside') ? 'inside' : 'live';
-    const resolved = await resolveChiringuitoLiveStream({
-      prefer,
-      matchHint: titleHint,
-      forceRefresh: false,
-    }).catch(() => null);
-    if (resolved?.activeStream?.videoId) {
-      const ytResult: ExtractedStreamResult = {
-        success: true,
-        mode: 'youtube',
-        streamUrl: resolved.activeStream.videoId,
-        youtubeId: resolved.activeStream.videoId,
-        title: resolved.activeStream.title || titleHint || 'Chiringuito Inside · Directo',
-        requestedLang: 'ES',
-        resolvedLang: 'ES',
-        expiresAt: Date.now() + 60 * 1000,
-      };
-      setCache(cacheKey, ytResult);
-      return sendOk(ytResult);
-    }
-    const megaUrl = MEGA_CHIRINGUITO_TV_URL.startsWith('/api/')
-      ? MEGA_CHIRINGUITO_TV_URL
-      : buildHlsProxyUrl(MEGA_CHIRINGUITO_TV_URL, new URL(MEGA_CHIRINGUITO_TV_URL).origin + '/', true);
-    const megaResult: ExtractedStreamResult = {
-      success: true,
-      mode: 'hls',
-      streamUrl: megaUrl,
-      rawStreamUrl: MEGA_CHIRINGUITO_TV_URL,
-      title: titleHint || 'El Chiringuito de Jugones · MEGA HD',
-      requestedLang: 'ES',
-      resolvedLang: 'ES',
-      expiresAt: Date.now() + 60 * 1000,
-    };
-    setCache(cacheKey, megaResult);
-    return sendOk(megaResult);
-  }
 
   // CASE -1: Internal proxy / Belix / FutbolVivo / Providers stream URLs must never pass through external host resolvers
   if (

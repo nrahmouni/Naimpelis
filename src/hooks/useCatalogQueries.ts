@@ -6,7 +6,6 @@ import type {
   SportsMatch,
 } from '../types';
 
-import { isFirstTeamBarcaOrMadridMatch } from '../components/home/barcaMadridHomeHelper';
 import {
   formatLocalDateKey,
   formatLocalKickoffTime,
@@ -378,7 +377,6 @@ export function useFootballBoardQuery(enabled = true, lang = 'es') {
       if (Array.isArray(matches)) {
         const now = Date.now();
         const nearOrLiveFeatured = matches.some((m) => {
-          if (!isFirstTeamBarcaOrMadridMatch(m)) return false;
           if (m.matchMeta?.statusState === 'live' || m.isLive) return true;
           const k = Number(m.matchMeta?.kickoffMs || 0);
           return k > 0 && k - now <= 35 * 60 * 1000 && k - now >= -150 * 60 * 1000;

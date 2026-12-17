@@ -60,7 +60,6 @@ import { ensureEpgScheduleReady, extractEspnCompBroadcastNames, runWithConcurren
 import { fetchLeagueStandings } from '../services/footballHelpers/standingsParser.ts';
 import { TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS } from '../data/tdtDaznSportsChannels.ts';
 import { TDT_NATIONAL_AND_PAY_CHANNELS } from '../data/tdtNationalAndPayChannels.ts';
-import { registerChiringuitoRoutes } from './chiringuitoRoutes.ts';
 import { extractLiveSportsHlsDirect } from '../extractors/sportsExtractor.ts';
 import { livePushHub } from '../services/livePushHub.ts';
 import { getHydratedHkTwLiveChannels } from '../services/providers/asianSportsBroadcasters.ts';
@@ -81,7 +80,6 @@ import {
 import {
   getLeagueStandingsCached,
   getMatchCenterInsightsCached,
-  getSportsNewsFeedCached,
   loadFallbackBoardMatchesFromPostgres,
   persistBoardMatchesToPostgres,
 } from '../services/sportsEditorialService.ts';
@@ -465,7 +463,6 @@ export async function prewarmTodayFootballBoard(): Promise<void> {
       getFootballBoardMatches({ calendar: 'barca_madrid', lang: 'ES' }),
       getLeagueStandingsCached('esp.1'),
       getLeagueStandingsCached('uefa.champions'),
-      getSportsNewsFeedCached('all'),
     ]);
     const topTracks = (board.matches || [])
       .filter((m: any) => m.statusState === 'live' || isFeaturedSpanishClubMatch(m.homeTeam || '', m.awayTeam || ''))
@@ -1203,7 +1200,6 @@ async function fetchAndCacheFootballBoard(opts: {
 }
 
 export function registerSportsRoutes(app: Express): void {
-  registerChiringuitoRoutes(app);
   startFootballGoalPushWatcher(() => cachedFootballBoard?.matches || [], 60_000);
   channelHealthMonitor.onHealthChange(() => {
     // Do NOT clear footballBoardByTzDateCache: getFootballBoardMatches dynamically calls
@@ -1582,19 +1578,6 @@ export function registerSportsRoutes(app: Express): void {
     } catch (err) {
       logger.warn({ err, league }, 'sports_standings_route_error');
       res.status(500).json({ success: false, error: 'No se pudo cargar la clasificación.' });
-    }
-  });
-
-  // Sports Editorial News & Matchday Previews (PostgreSQL + Redis v1 5m SWR)
-  app.get('/api/sports/news', async (req, res) => {
-    const league = String(req.query.league || 'all').trim();
-    try {
-      const articles = await getSportsNewsFeedCached(league);
-      applyEdgeCacheHeaders(res, 120, 60, 300);
-      res.json({ success: true, count: articles.length, articles });
-    } catch (err) {
-      logger.warn({ err, league }, 'sports_news_route_error');
-      res.json({ success: true, count: 0, articles: [] });
     }
   });
 

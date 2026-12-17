@@ -297,21 +297,6 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                       </button>
                     )}
 
-                    {videoState.mode === 'embed' && onOpenInCloudBrowser && (
-                      <button
-                        type="button"
-                        
-                        onClick={() => {
-                          triggerHaptic('medium');
-                          setMoreOpen(false);
-                          onOpenInCloudBrowser(activeEmbedUrl);
-                        }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-emerald-300 flex items-center gap-2.5 cursor-pointer transition-colors"
-                      >
-                        <Globe className="w-4 h-4 shrink-0" />
-                        <span>{pickLang(lang,{es:'Abrir navegador remoto',ca:'Obrir navegador remot',en:'Open remote browser'})}</span>
-                      </button>
-                    )}
 
                     {sessionMode === 'solo' && onUpgradeSoloToParty && (
                       <button

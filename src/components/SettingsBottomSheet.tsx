@@ -671,38 +671,6 @@ export const SettingsBottomSheet: React.FC<SettingsBottomSheetProps> = ({
               <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
             </button>
 
-            {onOpenDesignSystem && (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic('light');
-                  onClose();
-                  onOpenDesignSystem();
-                }}
-                className={`${rowClass} cursor-pointer active:scale-[0.98]`}
-              >
-                <span className="flex items-center gap-3 min-w-0">
-                  <Palette className="w-5 h-5 text-zinc-400 shrink-0" />
-                  <span className="min-w-0">
-                    <span className="block text-sm font-semibold text-zinc-200">
-                      {pickLang(lang, {
-                        es: 'Acerca de · Design System',
-                        ca: 'Quant a · Design System',
-                        en: 'About · Design System',
-                      })}
-                    </span>
-                    <span className="block text-xs text-zinc-400">
-                      {pickLang(lang, {
-                        es: 'Identidad visual, logos y recursos',
-                        ca: 'Identitat visual, logos i recursos',
-                        en: 'Visual identity, logos & assets',
-                      })}
-                    </span>
-                  </span>
-                </span>
-                <ChevronRight className="w-4 h-4 text-zinc-400 shrink-0" />
-              </button>
-            )}
           </section>
 
           {/* Cerrar sesión */}

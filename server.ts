@@ -69,10 +69,6 @@ import { fetchTmdbUrlJson } from './server/services/tmdbService.ts';
 import { channelHealthMonitor } from './server/services/channelHealthMonitor.ts';
 import { stopCatalogRefreshScheduler } from './server/services/catalogRefreshService.ts';
 import {
-  getAiMovieRequestJob,
-  startAiMovieRequest,
-} from './server/services/aiMovieRequestService.ts';
-import {
   extractLocalizedTmdbTitleHints,
   resolveTmdbIdByTitle,
 } from './server/services/tmdbCatalogHelpers.ts';
@@ -334,11 +330,6 @@ registerSystemMiscRoutes(app, { rootDir: ROOT_DIR, getPublicOrigin });
 
 const roomHub = createRoomHub(app, wss);
 
-const aiRequestRateLimit = createSlidingWindowRateLimiter({
-  maxRequests: 24,
-  windowMs: 60_000,
-  keyPrefix: 'ai-request',
-});
 
 const extractStreamRateLimit = createSlidingWindowRateLimiter({
   maxRequests: 60,
@@ -538,35 +529,6 @@ app.get('/', (req, res, next) => {
 // REST API: VOD CATALOGS, SERIES & AI MOVIE REQUESTS
 // ============================================================================
 registerVodCatalogRoutes(app);
-
-app.post('/api/ai/request-movie', aiRequestRateLimit, (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  const query = String(req.body?.query || '').trim();
-  const mediaType =
-    req.body?.mediaType === 'movie' || req.body?.mediaType === 'tv'
-      ? req.body.mediaType
-      : 'all';
-  const lang = String(req.body?.lang || 'es').slice(0, 5);
-  if (query.length < 2) {
-    res.status(400).json({
-      success: false,
-      error: 'Escribe al menos 2 caracteres para buscar la película.',
-    });
-    return;
-  }
-  const job = startAiMovieRequest({ query, mediaType, lang });
-  res.status(202).json({ success: true, job });
-});
-
-app.get('/api/ai/request-movie/:jobId', (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  const job = getAiMovieRequestJob(String(req.params.jobId || ''));
-  if (!job) {
-    res.status(404).json({ success: false, error: 'Solicitud no encontrada o expirada.' });
-    return;
-  }
-  res.json({ success: true, job });
-});
 
 app.get('/api/catalog/series', (req, res) =>
   handleSeriesCatalogRequest(req, res, {
