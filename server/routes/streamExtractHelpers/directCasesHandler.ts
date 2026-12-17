@@ -1,5 +1,4 @@
 import type express from 'express';
-import { parseYouTubeVideoId } from '../youtubeCatalog.ts';
 import { logger } from '../../utils/logger.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import {
@@ -833,21 +832,6 @@ export async function handleDirectExtractCases(params: {
       404,
       'Reproductores web externos desactivados; usa una señal directa nativa estable.'
     );
-  }
-
-  // CASE 2: YouTube URL
-  const ytId = parseYouTubeVideoId(rawInput);
-  if (ytId) {
-    const result: ExtractedStreamResult = {
-      success: true,
-      mode: 'youtube',
-      streamUrl: ytId,
-      youtubeId: ytId,
-      title: titleHint || 'YouTube Video',
-      expiresAt: Date.now() + 60 * 60 * 1000,
-    };
-    setCache(cacheKey, result);
-    return sendOk(result);
   }
 
   // CASE 3: Direct .m3u8, .mp4, or internal proxy URL

@@ -8,10 +8,6 @@ import type { useAppController } from '../hooks/useAppController';
 export interface AppWorkspaceModalsBridgeProps {
   controller: ReturnType<typeof useAppController>;
   renderPartySidebar: () => React.ReactNode;
-  onAcceptGameInvite: (
-    invite: NonNullable<ReturnType<typeof useAppController>['roomState']['incomingGameInvite']>
-  ) => void;
-  onDismissGameInvite: () => void;
   onDismissIncomingInvite: () => void;
   onDismissFriendNotice: () => void;
 }
@@ -19,8 +15,6 @@ export interface AppWorkspaceModalsBridgeProps {
 export const AppWorkspaceModalsBridge: React.FC<AppWorkspaceModalsBridgeProps> = ({
   controller: c,
   renderPartySidebar,
-  onAcceptGameInvite,
-  onDismissGameInvite,
   onDismissIncomingInvite,
   onDismissFriendNotice,
 }) => {
@@ -36,8 +30,7 @@ export const AppWorkspaceModalsBridge: React.FC<AppWorkspaceModalsBridgeProps> =
     avatarMenuOpen, setAvatarMenuOpen, settingsSheetOpen, setSettingsSheetOpen,
     unreadNotificationsCount, showGuestPopup, showNotificationCenter,
     setShowNotificationCenter, showCommandSearch, setShowCommandSearch,
-    showSurpriseModal, setShowSurpriseModal, aiSearchLaunch, setAiSearchLaunch,
-    showVoiceAssistant, setShowVoiceAssistant, showLegalModal, setShowLegalModal,
+    showLegalModal, setShowLegalModal,
     setShowDesignSystem, setIsAdminPage, quickPool, quickPoolLoading,
     cineCastellano, swUpdate, applySwUpdateNow, deferredAppUpdateVersion,
     nativeApkUpdate, setNativeApkUpdate, activePortalTransition, portalOriginRect,
@@ -58,16 +51,13 @@ export const AppWorkspaceModalsBridge: React.FC<AppWorkspaceModalsBridgeProps> =
           activeWorld !== 'sala' &&
           !isTvMode &&
           !showCommandSearch &&
-          !showSurpriseModal &&
-          !showVoiceAssistant &&
           !showLegalModal &&
           !showNotificationCenter &&
           !showDesignSystem &&
           !isAdminPage &&
           !profileHubOpen &&
           !settingsSheetOpen &&
-          !smartTvModalOpen &&
-          !aiSearchLaunch
+          !smartTvModalOpen
         }
         participantsCount={roomState.participants.length}
         voiceActive={voiceChat.isJoined}
@@ -142,12 +132,6 @@ export const AppWorkspaceModalsBridge: React.FC<AppWorkspaceModalsBridgeProps> =
           setShowNotificationCenter={setShowNotificationCenter}
           showCommandSearch={showCommandSearch}
           setShowCommandSearch={setShowCommandSearch}
-          showSurpriseModal={showSurpriseModal}
-          setShowSurpriseModal={setShowSurpriseModal}
-          aiSearchLaunch={aiSearchLaunch}
-          setAiSearchLaunch={setAiSearchLaunch}
-          showVoiceAssistant={showVoiceAssistant}
-          setShowVoiceAssistant={setShowVoiceAssistant}
           showLegalModal={showLegalModal}
           setShowLegalModal={setShowLegalModal}
           setShowDesignSystem={setShowDesignSystem}
@@ -166,9 +150,6 @@ export const AppWorkspaceModalsBridge: React.FC<AppWorkspaceModalsBridgeProps> =
           setNativeApkUpdate={setNativeApkUpdate}
           activePortalTransition={activePortalTransition}
           portalOriginRect={portalOriginRect}
-          incomingGameInvite={roomState.incomingGameInvite}
-          onAcceptGameInvite={onAcceptGameInvite}
-          onDismissGameInvite={onDismissGameInvite}
           onAcceptIncomingInvite={lifecycle.handleAcceptIncomingRoomInvite}
           onDismissIncomingInvite={onDismissIncomingInvite}
           onAddFriend={socialActions.handleAddFriend}

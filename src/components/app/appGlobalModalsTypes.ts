@@ -82,22 +82,6 @@ export interface AppGlobalModalsLayerProps {
   setShowNotificationCenter: (open: boolean) => void;
   showCommandSearch: boolean;
   setShowCommandSearch: (open: boolean) => void;
-  showSurpriseModal: boolean;
-  setShowSurpriseModal: (open: boolean) => void;
-  aiSearchLaunch: {
-    query: string;
-    mediaType?: 'all' | 'movie' | 'tv';
-    mode?: 'surprise' | 'request';
-    seq: number;
-  } | null;
-  setAiSearchLaunch: React.Dispatch<
-    React.SetStateAction<{
-      query: string;
-      mediaType?: 'all' | 'movie' | 'tv';
-      mode?: 'surprise' | 'request';
-      seq: number;
-    } | null>
-  >;
   showLegalModal: boolean;
   setShowLegalModal: (open: boolean) => void;
   setShowDesignSystem: (open: boolean) => void;

@@ -251,10 +251,7 @@ export function useWorldNavigation({
           nextWorld === 'movistardazn' ||
           nextWorld === 'champions' ||
           nextWorld === 'server' ||
-          nextWorld === 'mas' ||
-          nextWorld === 'drive' ||
-          nextWorld === 'elecciones29n' ||
-          nextWorld === 'especial')
+          nextWorld === 'mas')
       ) {
         if (nextWorld !== 'sala') preloadWorld(nextWorld);
         playWorldPortalSound(nextWorld);

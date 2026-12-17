@@ -268,14 +268,6 @@ export function useAppController() {
   const setShowNotificationCenter = useAppStore((s) => s.setShowNotificationCenter);
   const showCommandSearch = useAppStore((s) => s.showCommandSearch);
   const setShowCommandSearch = useAppStore((s) => s.setShowCommandSearch);
-  const showSurpriseModal = useAppStore((s) => s.showSurpriseModal);
-  const setShowSurpriseModal = useAppStore((s) => s.setShowSurpriseModal);
-  const [aiSearchLaunch, setAiSearchLaunch] = useState<{
-    query: string;
-    mediaType?: 'all' | 'movie' | 'tv';
-    mode?: 'surprise' | 'request';
-    seq: number;
-  } | null>(null);
   const typingUsers = useAppStore((s) => s.typingUsers);
   const setTypingUser = useAppStore((s) => s.setTypingUser);
   const swUpdate = useAppStore((s) => s.swUpdate);
@@ -1146,7 +1138,7 @@ export function useAppController() {
     cineCastellano, setCineCastellano, futbolTab, setFutbolTab, isFloatingRoomOpen,
     setIsFloatingRoomOpen, showDesignSystem, setShowDesignSystem, showLegalModal, setShowLegalModal,
     showNotificationCenter, setShowNotificationCenter, showCommandSearch, setShowCommandSearch,
-    showSurpriseModal, setShowSurpriseModal, aiSearchLaunch, setAiSearchLaunch, typingUsers,
+    typingUsers,
     swUpdate, applySwUpdateNow, deferredAppUpdateVersion, unreadNotificationsCount, roomId, setRoomId,
     roomName, setRoomName, inRoom, setInRoom, worldSearchQuery, setWorldSearchQuery,
     avatarMenuOpen, setAvatarMenuOpen, settingsSheetOpen, setSettingsSheetOpen, isPlayerMinimized,
