@@ -169,7 +169,7 @@ export function inferSourceProviderName(
   if (hay.includes('seriesmetro') || hay.includes('series-metro')) return 'SeriesMetro';
   if (hay.includes('movidy')) return 'Movidy';
   if (hay.includes('gnula')) return 'GNULA';
-  if (hay.includes('bingetrix')) return 'Bingetrix';
+  if (hay.includes('bingetrix') || hay.includes('vidbuzz')) return 'Bingetrix';
   if (hay.includes('clipbox')) return 'ClipBox';
   if (hay.includes('vidrock')) return 'VidRock';
   if (hay.includes('vest')) return 'Vest';
@@ -272,8 +272,41 @@ export function quarantineVodSourceUrl(url: string | undefined | null, reason = 
   }
 }
 
+function getPersistedVodOptionTier(item: VodMappedOptionItem): number {
+  const idLower = String(item.id || '').toLowerCase();
+  const provLower = String(item.providerName || '').toLowerCase();
+  const urlLower = String(item.resolvedStreamUrl || item.sourceUrl || '').toLowerCase();
+  if (
+    item.resolverType === 'movidy_embed' ||
+    item.resolverType === 'bingetrix_en' ||
+    idLower.startsWith('movidy-') ||
+    idLower.startsWith('gnula-') ||
+    idLower.startsWith('seriesmetro-') ||
+    idLower.startsWith('bingetrix-') ||
+    idLower.startsWith('vidbuzz-') ||
+    idLower.startsWith('vidrock-') ||
+    provLower === 'movidy' ||
+    provLower === 'gnula' ||
+    provLower === 'seriesmetro' ||
+    provLower === 'bingetrix' ||
+    provLower === 'vidrock'
+  ) {
+    return 0;
+  }
+  if (
+    item.providerId ||
+    idLower.startsWith('provider-') ||
+    idLower.startsWith('provider-clicked-') ||
+    urlLower.startsWith('/api/providers/')
+  ) {
+    return 2;
+  }
+  return 1;
+}
+
 /**
  * Pure deterministic ranking of mapped VOD options by preferred language, health,
+ * Core VOD source tier (Movidy/Gnula/SeriesMetro/BingeTrix strictly > Xtream),
  * direct playability, and priority without ever mixing Castellano (`ES`) and Latino (`LAT`).
  */
 export function rankVodOptionsByPreference(
@@ -314,11 +347,14 @@ export function rankVodOptionsByPreference(
     const safeALang = aLangIdx >= 0 ? aLangIdx : 99;
     const safeBLang = bLangIdx >= 0 ? bLangIdx : 99;
     if (safeALang !== safeBLang) return safeALang - safeBLang;
-    // 3. Immediately playable direct/resolved streams ahead of unresolved links
+    // 3. Core VOD integrations strictly ahead of generic direct & Xtream backup sources
+    const tierDiff = getPersistedVodOptionTier(a) - getPersistedVodOptionTier(b);
+    if (tierDiff !== 0) return tierDiff;
+    // 4. Immediately playable direct/resolved streams ahead of unresolved links
     const aReady = a.resolvedStreamUrl ? 0 : 1;
     const bReady = b.resolvedStreamUrl ? 0 : 1;
     if (aReady !== bReady) return aReady - bReady;
-    // 4. Explicit priority order
+    // 5. Explicit priority order
     return a.priority - b.priority;
   });
 

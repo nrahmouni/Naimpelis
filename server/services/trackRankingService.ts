@@ -1,6 +1,11 @@
 import type { TrackRecord } from '../extractors/httpHelpers.ts';
 import type { TrackHealthInfo } from '../services/channelHealthMonitor.ts';
-import { getVodHostPenaltyScore, isVodHostInCooldown } from './vodHostCircuitBreaker.ts';
+import { extractVodHostKey, getVodHostPenaltyScore, isVodHostInCooldown } from './vodHostCircuitBreaker.ts';
+import { getLearnedEntityPenalty } from './signalLearningEngine.ts';
+
+export type TrackHealthMapInput =
+  | Record<string, TrackHealthInfo>
+  | ReadonlyMap<string, TrackHealthInfo>;
 
 export interface RankCandidateTracksInput {
   allDiscovered: TrackRecord[];
@@ -8,7 +13,7 @@ export interface RankCandidateTracksInput {
   isVestLink: boolean;
   hasExplicitMovidyUrl: boolean;
   hasExplicitGnulaUrl: boolean;
-  healthMap: Record<string, TrackHealthInfo>;
+  healthMap: TrackHealthMapInput;
 }
 
 export interface RankCandidateTracksOutput {
@@ -19,6 +24,63 @@ export interface RankCandidateTracksOutput {
 }
 
 export type RankCandidateTracksFn = (input: RankCandidateTracksInput) => RankCandidateTracksOutput;
+
+export function isXtreamProviderVodTrack(tr: TrackRecord | null | undefined): boolean {
+  if (!tr) return false;
+  const id = String(tr.id || '').toLowerCase();
+  const resolved = String(tr.resolvedStreamUrl || '').toLowerCase();
+  const src = String(tr.sourceUrl || '').toLowerCase();
+  return (
+    id.startsWith('provider-') ||
+    id.startsWith('provider-clicked-') ||
+    /^\/api\/providers\/(?:vod|series-stream)\//i.test(resolved) ||
+    /^\/api\/providers\/(?:vod|series-stream)\//i.test(src)
+  );
+}
+
+export function isCoreVodIntegrationTrack(tr: TrackRecord | null | undefined): boolean {
+  if (!tr || isXtreamProviderVodTrack(tr)) return false;
+  const id = String(tr.id || '').toLowerCase();
+  const label = String(tr.label || '').toLowerCase();
+  const rt = String(tr.resolverType || '').toLowerCase();
+  return (
+    id.startsWith('movidy-') ||
+    id.startsWith('gnula-') ||
+    id.startsWith('seriesmetro-') ||
+    id.startsWith('spanish-') ||
+    id.startsWith('bingetrix-') ||
+    id.startsWith('vidbuzz-') ||
+    id.startsWith('vidrock-') ||
+    rt === 'movidy_embed' ||
+    rt === 'bingetrix_en' ||
+    /^(?:movidy|gnula|gnulahd|seriesmetro|bingetrix)\b/.test(label) ||
+    /\b(?:movidy|gnulahd|gnula|seriesmetro|bingetrix)\b/.test(label)
+  );
+}
+
+/**
+ * Strict 3-tier VOD ranking model:
+ * - Tier 0: Core VOD integrations (Movidy, Gnula, SeriesMetro, BingeTrix, VidBuzz/VidRock)
+ * - Tier 1: Secondary/specialized VOD sources (Embed69, Vest, ClipBox, Archive, Dailymotion, LQSA, Authorized)
+ * - Tier 2: Xtream provider VOD/Series fallbacks (`provider-*` / `/api/providers/`)
+ */
+export function getVodSourceTier(tr: TrackRecord | null | undefined): 0 | 1 | 2 {
+  if (!tr) return 2;
+  if (isXtreamProviderVodTrack(tr)) return 2;
+  if (isCoreVodIntegrationTrack(tr)) return 0;
+  return 1;
+}
+
+function readHealthInfo(
+  healthMap: TrackHealthMapInput,
+  key: string
+): TrackHealthInfo | undefined {
+  if (!key) return undefined;
+  if (healthMap instanceof Map) {
+    return healthMap.get(key);
+  }
+  return (healthMap as Record<string, TrackHealthInfo>)[key];
+}
 
 export function rankCandidateTracks({
   allDiscovered,
@@ -97,6 +159,9 @@ export function rankCandidateTracks({
     ) {
       return 1;
     }
+    if (rt === 'bingetrix_en' && /^\/api\//.test(String(tr.resolvedStreamUrl || ''))) {
+      return 1;
+    }
     if (rt === 'direct_mp4') return 2;
     if (rt === 'embed_sniff') return 3;
     if (rt === 'web_embed' || rt === 'bingetrix_en') return 4;
@@ -104,10 +169,14 @@ export function rankCandidateTracks({
   };
 
   const isSeriesMetroTrack = (tr: TrackRecord): boolean =>
-    tr.id.startsWith('seriesmetro-') || /^SeriesMetro\b/i.test(tr.label || '');
+    tr.id.startsWith('seriesmetro-') ||
+    tr.id.startsWith('spanish-') ||
+    /^SeriesMetro\b/i.test(tr.label || '');
 
   const isBingetrixTrack = (tr: TrackRecord): boolean =>
-    tr.id.startsWith('bingetrix-') || /^Bingetrix\b/i.test(tr.label || '');
+    tr.id.startsWith('bingetrix-') ||
+    tr.id.startsWith('vidbuzz-') ||
+    /^Bingetrix\b/i.test(tr.label || '');
 
   const sourcePriority = (tr: TrackRecord): number => {
     if (isVestLink && tr.resolverType === 'vest_hls') return 0;
@@ -117,14 +186,14 @@ export function rankCandidateTracks({
     if (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed') return 1;
     if (tr.id.startsWith('cm-lqsa-') && tr.resolverType === 'direct_mp4') return 1;
     if (tr.id.startsWith('gnula-')) return 2;
-    if (isBingetrixTrack(tr)) return 3;
+    if (isBingetrixTrack(tr) || tr.id.startsWith('vidrock-')) return 3;
     if (tr.id.startsWith('ia-')) return 4;
     if (tr.id.startsWith('dm-')) return 4;
-    if (tr.id.startsWith('provider-') || tr.id.startsWith('provider-clicked-')) return 5;
-    if (tr.id.startsWith('clipbox-') || tr.id.startsWith('vidrock-')) return 5;
+    if (tr.id.startsWith('provider-') || tr.id.startsWith('provider-clicked-')) return 6;
+    if (tr.id.startsWith('clipbox-')) return 4;
     if (tr.id.startsWith('archive-')) return 5;
     if (tr.id.startsWith('cm-lqsa-')) return 5;
-    return 6;
+    return 5;
   };
 
   const healthStatusRank = (status?: string): number => {
@@ -136,7 +205,9 @@ export function rankCandidateTracks({
 
   const getEffectiveDownPenalty = (tr: TrackRecord): number => {
     const key = String(tr.resolvedStreamUrl || tr.sourceUrl || '').trim();
-    const info = (key && healthMap[key]) || healthMap[String(tr.sourceUrl || '').trim()];
+    const info =
+      readHealthInfo(healthMap, key) ||
+      readHealthInfo(healthMap, String(tr.sourceUrl || '').trim());
     const hostCooldownPenalty =
       isVodHostInCooldown(tr.resolvedStreamUrl) || isVodHostInCooldown(tr.sourceUrl) ? 1 : 0;
     if (!info) return hostCooldownPenalty;
@@ -147,19 +218,25 @@ export function rankCandidateTracks({
 
   const getTrackHealthScore = (tr: TrackRecord): number => {
     const key = String(tr.resolvedStreamUrl || tr.sourceUrl || '').trim();
-    const info = (key && healthMap[key]) || healthMap[String(tr.sourceUrl || '').trim()];
+    const info =
+      readHealthInfo(healthMap, key) ||
+      readHealthInfo(healthMap, String(tr.sourceUrl || '').trim());
     const hostPenalty = Math.max(
       getVodHostPenaltyScore(tr.resolvedStreamUrl),
       getVodHostPenaltyScore(tr.sourceUrl)
     );
-    if (!info) return 100 + hostPenalty;
+    const hostKey = extractVodHostKey(tr.resolvedStreamUrl || tr.sourceUrl);
+    const learnedHostPenalty = hostKey
+      ? getLearnedEntityPenalty('vod', 'vod_host', hostKey) * 1.5
+      : 0;
+    if (!info) return 100 + hostPenalty + learnedHostPenalty;
     const statusBase = healthStatusRank(info.status) * 1000;
     const qoePenalty =
       (info.qoeFailures || 0) * 80 +
       (info.qoeRebuffers || 0) * 15 +
       (info.failCount || 0) * 50;
     const latencyScore = Math.min(400, Math.round((info.latencyMs || 150) / 10));
-    return statusBase + qoePenalty + latencyScore + hostPenalty;
+    return statusBase + qoePenalty + latencyScore + hostPenalty + learnedHostPenalty;
   };
 
   const orderedTracks: TrackRecord[] = [...allDiscovered].sort((a, b) => {
@@ -170,6 +247,8 @@ export function rankCandidateTracks({
     if (aIsWeb !== bIsWeb) {
       return aIsWeb ? 1 : -1;
     }
+    const tierDiff = getVodSourceTier(a) - getVodSourceTier(b);
+    if (tierDiff !== 0) return tierDiff;
     const dDiff = getEffectiveDownPenalty(a) - getEffectiveDownPenalty(b);
     if (dDiff !== 0) return dDiff;
     const rDiff = resolverPriority(a) - resolverPriority(b);

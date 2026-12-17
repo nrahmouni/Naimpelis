@@ -4,9 +4,14 @@ import {
   CHROME_UA,
   decodeBasicHtmlEntities,
   fetchTextWithCurlFallback,
+  fetchTextWithStatusAndCurlFallback,
   normalizeTitleForMatch,
   type TrackRecord,
 } from './httpHelpers.ts';
+import {
+  isLearnedEntityInCooldown,
+  recordSignalOutcome,
+} from '../services/signalLearningEngine.ts';
 
 const seriesMetroTrackCache = new LruTtlCache<string, TrackRecord[]>(300, 30 * 60 * 1000);
 const seriesMetroSlugCache = new LruTtlCache<string, string | null>(200, 60 * 60 * 1000);
@@ -49,6 +54,9 @@ export function resetSeriesMetroCaches(): void {
 }
 
 function isSeriesMetroMirrorCoolingDown(origin: string): boolean {
+  if (isLearnedEntityInCooldown('vod', 'vod_mirror', `seriesmetro:${origin}`)) {
+    return true;
+  }
   const st = seriesMetroMirrorCooldownMap.get(origin);
   if (!st) return false;
   if (st.until <= Date.now()) {
@@ -58,7 +66,25 @@ function isSeriesMetroMirrorCoolingDown(origin: string): boolean {
   return true;
 }
 
-function recordSeriesMetroMirrorOutcome(origin: string, ok: boolean): void {
+function recordSeriesMetroMirrorOutcome(
+  origin: string,
+  ok: boolean,
+  latencyMs?: number,
+  httpStatus?: number | null,
+  errorMessage?: string,
+  htmlSnippet?: string
+): void {
+  recordSignalOutcome({
+    domain: 'vod',
+    entityType: 'vod_mirror',
+    entityKey: `seriesmetro:${origin}`,
+    ok,
+    latencyMs,
+    httpStatus,
+    errorMessage,
+    htmlSnippet,
+    source: 'runtime',
+  });
   if (ok) {
     seriesMetroMirrorCooldownMap.delete(origin);
     return;
@@ -254,7 +280,8 @@ async function fetchSeriesMetroEpisodePage(
   );
 
   for (const epUrl of candidateUrls) {
-    const epHtml = await fetchTextWithCurlFallback(
+    const started = Date.now();
+    const { text: epHtml, status } = await fetchTextWithStatusAndCurlFallback(
       epUrl,
       {
         'User-Agent': CHROME_UA,
@@ -263,14 +290,24 @@ async function fetchSeriesMetroEpisodePage(
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
       },
-      4000
-    ).catch(() => '');
+      3600
+    ).catch(() => ({ text: '', status: 0 }));
+    const latencyMs = Date.now() - started;
+
+    if (status === 404 || status === 410 || /Page not found|Página no encontrada/i.test(epHtml.slice(0, 1200))) {
+      recordSeriesMetroMirrorOutcome(origin, true, latencyMs, 404);
+      continue;
+    }
+    if (status === 403 || /Just a moment|cf-mitigated|challenges\.cloudflare\.com|Attention Required/i.test(epHtml.slice(0, 1200))) {
+      recordSeriesMetroMirrorOutcome(origin, false, latencyMs, status || 403, 'waf_cloudflare_challenge', epHtml);
+      return null;
+    }
 
     if (
       epHtml &&
-      !/Page not found|Página no encontrada/i.test(epHtml) &&
       (/trembed=|aa-tbs-video/i.test(epHtml) || DIRECT_VIDEO_HOST_RE.test(epHtml))
     ) {
+      recordSeriesMetroMirrorOutcome(origin, true, latencyMs, status || 200);
       return { epUrl, epHtml, slug };
     }
   }
@@ -463,6 +500,7 @@ export async function extractSeriesMetroTracks(opts: {
             unpackVidhideToHls(innerUrl, epData.epUrl).catch(() => null),
             new Promise<null>((r) => {
               unpackTimeout = setTimeout(() => r(null), 1900);
+              unpackTimeout.unref?.();
             }),
           ]).finally(() => {
             if (unpackTimeout) clearTimeout(unpackTimeout);

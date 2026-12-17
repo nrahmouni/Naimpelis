@@ -15,6 +15,22 @@ import {
   getLastBenchmarkRunTimestamp,
   runChannelQualityBenchmark,
 } from './channelBenchmarkService.ts';
+import {
+  flushSignalLearningToPersistence,
+  formatSignalLearningMarkdown,
+  getSignalLearningSnapshot,
+  inferLiveContextBucket,
+  recordSignalOutcome,
+  rememberVodIdentity,
+  setSignalLearningDeployId,
+} from './signalLearningEngine.ts';
+import {
+  extractBingetrixEnglishTracks,
+  extractMovidyPageTracks,
+  findMovidyUrlByTitle,
+} from '../extractors/bingetrixMovidy.ts';
+import { extractGnulaHdTracks, findGnulaHdUrlByTitle } from '../extractors/gnulaHdExtractor.ts';
+import { extractSpanishSeriesTracks } from '../extractors/spanishSeriesExtractor.ts';
 
 export type DeployAuditTriggerType = 'post-deploy' | 'periodic-drift' | 'pre-match' | 'manual';
 export type DeployAuditFailureStage =
@@ -543,6 +559,11 @@ export function formatDeployAuditMarkdown(
     lines.push('');
   }
 
+  const learningSnap = getSignalLearningSnapshot();
+  if (learningSnap.trackedEntities > 0) {
+    lines.push(formatSignalLearningMarkdown(learningSnap));
+  }
+
   return lines.join('\n');
 }
 
@@ -983,6 +1004,41 @@ export async function runDeploySignalAudit(options?: {
       const diffVsPrev = computeDeployAuditDiff(diffChannelStates, p50ManifestMs, prevAudit);
       const userCorrelation = await buildUserCorrelationFromPostgres(snapshot);
 
+      // Feed Live TV audit tracks into closed-loop signal learning
+      setSignalLearningDeployId(deployId);
+      const liveBucket = inferLiveContextBucket(finishedAtMs);
+      for (const tr of tracks) {
+        const isUp = tr.status === 'up' || tr.status === 'degraded';
+        const isViewerProtected = tr.failureStage === 'viewer_active';
+        recordSignalOutcome({
+          domain: 'live',
+          entityType: 'live_provider',
+          entityKey: tr.providerId,
+          ok: isUp,
+          latencyMs: tr.manifestMs ?? tr.segmentMs ?? 500,
+          httpStatus: tr.httpStatus ?? undefined,
+          errorMessage: tr.failureReason ?? undefined,
+          errorClass: isUp ? 'none' : isViewerProtected ? 'viewer_active_slot_busy' : undefined,
+          contextBucket: liveBucket,
+          source: 'audit',
+          deployId,
+          nowMs: finishedAtMs,
+        });
+      }
+
+      if (ENV.nodeEnv !== 'test' && !process.env.VITEST) {
+        let canaryTimer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          runVodCanaryProbe().catch(() => null),
+          new Promise<null>((resolve) => {
+            canaryTimer = setTimeout(() => resolve(null), 12_000);
+            canaryTimer.unref?.();
+          }),
+        ]);
+        if (canaryTimer) clearTimeout(canaryTimer);
+      }
+      await flushSignalLearningToPersistence().catch(() => {});
+
       const summary: DeploySignalAuditSummary = {
         id: auditId,
         deployId,
@@ -1379,4 +1435,267 @@ export function stopDeploySignalAuditScheduler(): void {
     clearInterval(periodicAuditTimer);
     periodicAuditTimer = null;
   }
+}
+
+export interface VodCanaryProbeItem {
+  extractor: 'movidy' | 'gnula' | 'seriesmetro' | 'bingetrix';
+  target: string;
+  ok: boolean;
+  tracksCount: number;
+  latencyMs: number;
+  canonicalUrl?: string;
+  error?: string;
+}
+
+export interface VodCanaryProbeReport {
+  ranAtMs: number;
+  durationMs: number;
+  results: VodCanaryProbeItem[];
+}
+
+export async function runVodCanaryProbe(): Promise<VodCanaryProbeReport> {
+  const startedAtMs = Date.now();
+  const deployId = getCurrentDeployId();
+  setSignalLearningDeployId(deployId);
+
+  const probeMovidy = async (): Promise<VodCanaryProbeItem> => {
+    const t0 = Date.now();
+    try {
+      const url = await findMovidyUrlByTitle('In Time', '2011', {
+        titleHints: ['In Time'],
+        expectedMediaType: 'movie',
+      });
+      const tracks = url
+        ? await extractMovidyPageTracks(url, {
+            expectedYear: '2011',
+            requireMovieOnly: true,
+            expectedTitleHints: ['In Time'],
+          })
+        : [];
+      const latencyMs = Math.max(1, Date.now() - t0);
+      const ok = tracks.length > 0;
+      if (ok && url) {
+        rememberVodIdentity({
+          mediaType: 'movie',
+          tmdbId: '49530',
+          sourceFamily: 'movidy',
+          canonicalUrl: url,
+          verifiedLangs: tracks.map((t) => String(t.lang || '')).filter(Boolean),
+        });
+      }
+      recordSignalOutcome({
+        domain: 'vod',
+        entityType: 'vod_extractor',
+        entityKey: 'movidy',
+        ok,
+        latencyMs,
+        errorClass: ok ? 'none' : 'manifest_invalid',
+        source: 'canary',
+        deployId,
+      });
+      return {
+        extractor: 'movidy',
+        target: 'In Time (49530)',
+        ok,
+        tracksCount: tracks.length,
+        latencyMs,
+        ...(url ? { canonicalUrl: url } : {}),
+      };
+    } catch (err) {
+      const latencyMs = Math.max(1, Date.now() - t0);
+      const msg = err instanceof Error ? err.message : String(err || 'error');
+      recordSignalOutcome({
+        domain: 'vod',
+        entityType: 'vod_extractor',
+        entityKey: 'movidy',
+        ok: false,
+        latencyMs,
+        errorMessage: msg,
+        source: 'canary',
+        deployId,
+      });
+      return {
+        extractor: 'movidy',
+        target: 'In Time (49530)',
+        ok: false,
+        tracksCount: 0,
+        latencyMs,
+        error: msg,
+      };
+    }
+  };
+
+  const probeGnula = async (): Promise<VodCanaryProbeItem> => {
+    const t0 = Date.now();
+    try {
+      const url = await findGnulaHdUrlByTitle(['Oppenheimer'], '2023', {
+        titleHints: ['Oppenheimer'],
+        expectedMediaType: 'movie',
+      });
+      const tracks = url
+        ? await extractGnulaHdTracks(url, {
+            expectedYear: '2023',
+            expectedTitleHints: ['Oppenheimer'],
+            mediaType: 'movie',
+            tmdbId: '872585',
+          })
+        : [];
+      const latencyMs = Math.max(1, Date.now() - t0);
+      const ok = tracks.length > 0;
+      recordSignalOutcome({
+        domain: 'vod',
+        entityType: 'vod_extractor',
+        entityKey: 'gnula',
+        ok,
+        latencyMs,
+        errorClass: ok ? 'none' : 'manifest_invalid',
+        source: 'canary',
+        deployId,
+      });
+      return {
+        extractor: 'gnula',
+        target: 'Oppenheimer (872585)',
+        ok,
+        tracksCount: tracks.length,
+        latencyMs,
+        ...(url ? { canonicalUrl: url } : {}),
+      };
+    } catch (err) {
+      const latencyMs = Math.max(1, Date.now() - t0);
+      const msg = err instanceof Error ? err.message : String(err || 'error');
+      recordSignalOutcome({
+        domain: 'vod',
+        entityType: 'vod_extractor',
+        entityKey: 'gnula',
+        ok: false,
+        latencyMs,
+        errorMessage: msg,
+        source: 'canary',
+        deployId,
+      });
+      return {
+        extractor: 'gnula',
+        target: 'Oppenheimer (872585)',
+        ok: false,
+        tracksCount: 0,
+        latencyMs,
+        error: msg,
+      };
+    }
+  };
+
+  const probeSeriesMetro = async (): Promise<VodCanaryProbeItem> => {
+    const t0 = Date.now();
+    try {
+      const tracks = await extractSpanishSeriesTracks({
+        tmdbId: '66732',
+        mediaType: 'tv',
+        season: 1,
+        episode: 1,
+        titleHints: ['Stranger Things'],
+      });
+      const latencyMs = Math.max(1, Date.now() - t0);
+      const ok = tracks.length > 0;
+      recordSignalOutcome({
+        domain: 'vod',
+        entityType: 'vod_extractor',
+        entityKey: 'seriesmetro',
+        ok,
+        latencyMs,
+        errorClass: ok ? 'none' : 'manifest_invalid',
+        source: 'canary',
+        deployId,
+      });
+      return {
+        extractor: 'seriesmetro',
+        target: 'Stranger Things S01E01 (66732)',
+        ok,
+        tracksCount: tracks.length,
+        latencyMs,
+      };
+    } catch (err) {
+      const latencyMs = Math.max(1, Date.now() - t0);
+      const msg = err instanceof Error ? err.message : String(err || 'error');
+      recordSignalOutcome({
+        domain: 'vod',
+        entityType: 'vod_extractor',
+        entityKey: 'seriesmetro',
+        ok: false,
+        latencyMs,
+        errorMessage: msg,
+        source: 'canary',
+        deployId,
+      });
+      return {
+        extractor: 'seriesmetro',
+        target: 'Stranger Things S01E01 (66732)',
+        ok: false,
+        tracksCount: 0,
+        latencyMs,
+        error: msg,
+      };
+    }
+  };
+
+  const probeBingetrix = async (): Promise<VodCanaryProbeItem> => {
+    const t0 = Date.now();
+    try {
+      const tracks = await extractBingetrixEnglishTracks({
+        tmdbId: '872585',
+        mediaType: 'movie',
+      });
+      const latencyMs = Math.max(1, Date.now() - t0);
+      const ok = tracks.length > 0;
+      recordSignalOutcome({
+        domain: 'vod',
+        entityType: 'vod_extractor',
+        entityKey: 'bingetrix',
+        ok,
+        latencyMs,
+        errorClass: ok ? 'none' : 'manifest_invalid',
+        source: 'canary',
+        deployId,
+      });
+      return {
+        extractor: 'bingetrix',
+        target: 'Oppenheimer (872585)',
+        ok,
+        tracksCount: tracks.length,
+        latencyMs,
+      };
+    } catch (err) {
+      const latencyMs = Math.max(1, Date.now() - t0);
+      const msg = err instanceof Error ? err.message : String(err || 'error');
+      recordSignalOutcome({
+        domain: 'vod',
+        entityType: 'vod_extractor',
+        entityKey: 'bingetrix',
+        ok: false,
+        latencyMs,
+        errorMessage: msg,
+        source: 'canary',
+        deployId,
+      });
+      return {
+        extractor: 'bingetrix',
+        target: 'Oppenheimer (872585)',
+        ok: false,
+        tracksCount: 0,
+        latencyMs,
+        error: msg,
+      };
+    }
+  };
+
+  const primaryBatch = await Promise.all([probeMovidy(), probeGnula()]);
+  const secondaryBatch = await Promise.all([probeBingetrix(), probeSeriesMetro()]);
+  const results = [...primaryBatch, ...secondaryBatch];
+
+  await flushSignalLearningToPersistence().catch(() => {});
+
+  return {
+    ranAtMs: Date.now(),
+    durationMs: Math.max(1, Date.now() - startedAtMs),
+    results,
+  };
 }

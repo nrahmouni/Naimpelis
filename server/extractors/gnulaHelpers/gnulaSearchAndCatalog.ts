@@ -1,11 +1,16 @@
 import {
   CHROME_UA,
   areTitlesStrictlyEqual,
-  curlGetText,
+  decodeBasicHtmlEntities,
+  fetchTextWithStatusAndCurlFallback,
   normalizeTitleForMatch,
 } from '../httpHelpers.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { logger } from '../../utils/logger.ts';
+import {
+  isLearnedEntityInCooldown,
+  recordSignalOutcome,
+} from '../../services/signalLearningEngine.ts';
 import {
   type GnulaCatalogCardItem,
   type GnulaSearchResultItem,
@@ -47,22 +52,27 @@ export async function searchGnulaHd(query: string): Promise<GnulaSearchResultIte
   const cached = gnulaSearchCache.get(cacheKey);
   if (cached) return cached;
 
-  const mirrors = await getOrderedGnulaMirrors();
+  const allMirrors = await getOrderedGnulaMirrors();
+  const healthy = allMirrors.filter(
+    (origin) => !isLearnedEntityInCooldown('vod', 'vod_mirror', `gnula:${origin}`)
+  );
+  const mirrors = (healthy.length > 0 ? healthy : allMirrors).slice(0, 2);
 
   try {
     const fastestResults = await Promise.any(
       mirrors.map(async (origin) => {
+        const started = Date.now();
         const searchApi = `${origin}/wp-json/gnrd/v1/search?q=${encodeURIComponent(q)}`;
-        const { text } = await curlGetText(
+        const { text, status } = await fetchTextWithStatusAndCurlFallback(
           searchApi,
           {
             'User-Agent': CHROME_UA,
             Referer: `${origin}/`,
             Accept: 'application/json',
           },
-          3.5,
-          true
+          4600
         );
+        const latencyMs = Date.now() - started;
         if (text && text.trim().startsWith('{')) {
           const json = JSON.parse(text) as {
             results?: Array<{
@@ -75,15 +85,48 @@ export async function searchGnulaHd(query: string): Promise<GnulaSearchResultIte
           };
           if (Array.isArray(json?.results) && json.results.length > 0) {
             setActiveGnulaOrigin(origin);
+            recordSignalOutcome({
+              domain: 'vod',
+              entityType: 'vod_mirror',
+              entityKey: `gnula:${origin}`,
+              ok: true,
+              latencyMs,
+              httpStatus: status || 200,
+              phase: 'search',
+              source: 'runtime',
+            });
             return json.results.map((r) => ({
-              title: String(r.title || '').trim(),
+              title: decodeBasicHtmlEntities(String(r.title || '')).trim(),
               url: normalizeGnulaUrl(String(r.url || '').trim(), origin),
               img: normalizeGnulaUrl(String(r.img || '').trim(), origin),
               type: String(r.type || 'Pelicula').trim(),
               year: String(r.year || '').replace(/\D/g, ''),
             }));
           }
+          recordSignalOutcome({
+            domain: 'vod',
+            entityType: 'vod_mirror',
+            entityKey: `gnula:${origin}`,
+            ok: true,
+            latencyMs,
+            httpStatus: 200,
+            phase: 'search_empty',
+            source: 'runtime',
+          });
+          throw new Error('empty_gnula_search_results');
         }
+        recordSignalOutcome({
+          domain: 'vod',
+          entityType: 'vod_mirror',
+          entityKey: `gnula:${origin}`,
+          ok: false,
+          latencyMs,
+          httpStatus: status || null,
+          errorMessage: !text ? 'timeout_or_empty' : 'waf_or_invalid',
+          htmlSnippet: text,
+          phase: 'search',
+          source: 'runtime',
+        });
         throw new Error('empty_gnula_search_mirror');
       })
     );
@@ -247,7 +290,7 @@ export async function findGnulaHdUrlByTitle(
   const candidateSlugs = Array.from(
     new Set(
       hints
-        .slice(0, 3)
+        .slice(0, 2)
         .map((h) =>
           h
             .normalize('NFD')

@@ -917,6 +917,69 @@ export const POSTGRES_MIGRATIONS: readonly PostgresMigration[] = [
       CREATE INDEX IF NOT EXISTS idx_deploy_audit_tracks_channel_time ON deploy_signal_audit_tracks (channel_id, measured_at_ms DESC);
     `,
   },
+  {
+    id: '016_signal_learning_intelligence',
+    sql: `
+      CREATE TABLE IF NOT EXISTS signal_learning_state (
+        domain TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_key TEXT NOT NULL,
+        context_bucket TEXT NOT NULL DEFAULT 'global',
+        alpha_ok REAL NOT NULL DEFAULT 0,
+        beta_fail REAL NOT NULL DEFAULT 0,
+        ewma_fast_ms INTEGER NOT NULL DEFAULT 350,
+        ewma_slow_ms INTEGER NOT NULL DEFAULT 350,
+        p95_ms INTEGER NOT NULL DEFAULT 350,
+        consecutive_fails INTEGER NOT NULL DEFAULT 0,
+        total_ok INTEGER NOT NULL DEFAULT 0,
+        total_fail INTEGER NOT NULL DEFAULT 0,
+        cooldown_until_ms BIGINT NOT NULL DEFAULT 0,
+        backoff_level INTEGER NOT NULL DEFAULT 0,
+        last_error_class TEXT NOT NULL DEFAULT 'none',
+        last_success_at_ms BIGINT NOT NULL DEFAULT 0,
+        last_failure_at_ms BIGINT NOT NULL DEFAULT 0,
+        learned_score INTEGER NOT NULL DEFAULT 50,
+        updated_at_ms BIGINT NOT NULL,
+        PRIMARY KEY (domain, entity_type, entity_key, context_bucket)
+      );
+      CREATE INDEX IF NOT EXISTS idx_signal_learning_state_updated ON signal_learning_state (updated_at_ms DESC);
+      CREATE INDEX IF NOT EXISTS idx_signal_learning_state_score ON signal_learning_state (domain, entity_type, learned_score DESC);
+
+      CREATE TABLE IF NOT EXISTS signal_learning_events (
+        id BIGSERIAL PRIMARY KEY,
+        source TEXT NOT NULL DEFAULT 'runtime',
+        domain TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_key TEXT NOT NULL,
+        phase TEXT NOT NULL DEFAULT 'default',
+        ok BOOLEAN NOT NULL,
+        latency_ms INTEGER NOT NULL DEFAULT 0,
+        http_status INTEGER,
+        error_class TEXT NOT NULL DEFAULT 'none',
+        deploy_id TEXT NOT NULL DEFAULT 'runtime',
+        context_bucket TEXT NOT NULL DEFAULT 'global',
+        created_at_ms BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_signal_learning_events_created ON signal_learning_events (created_at_ms DESC);
+      CREATE INDEX IF NOT EXISTS idx_signal_learning_events_entity ON signal_learning_events (domain, entity_type, entity_key, created_at_ms DESC);
+
+      CREATE TABLE IF NOT EXISTS vod_identity_memory (
+        media_type TEXT NOT NULL,
+        tmdb_id TEXT NOT NULL,
+        source_family TEXT NOT NULL,
+        canonical_url TEXT NOT NULL,
+        slug TEXT NOT NULL DEFAULT '',
+        verified_langs JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ok_count INTEGER NOT NULL DEFAULT 0,
+        fail_count INTEGER NOT NULL DEFAULT 0,
+        consecutive_fails INTEGER NOT NULL DEFAULT 0,
+        last_verified_at_ms BIGINT NOT NULL DEFAULT 0,
+        updated_at_ms BIGINT NOT NULL,
+        PRIMARY KEY (media_type, tmdb_id, source_family)
+      );
+      CREATE INDEX IF NOT EXISTS idx_vod_identity_memory_updated ON vod_identity_memory (updated_at_ms DESC);
+    `,
+  },
 ];
 
 type ReadyListener = () => void | Promise<void>;

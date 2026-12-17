@@ -8,10 +8,12 @@ import {
   buildHlsProxyUrl,
   curlGetBufferWithStatus,
   curlGetText,
+  fetchTextWithStatusAndCurlFallback,
   probeHlsSegmentHealth,
   rewriteVidsrcBuzzM3u8,
 } from '../httpHelpers.ts';
 import { registerVodManifest } from '../../routes/proxies.ts';
+import { recordSignalOutcome } from '../../services/signalLearningEngine.ts';
 
 export { rewriteVidsrcBuzzM3u8 };
 
@@ -91,13 +93,24 @@ export async function extractVidsrcBuzzHlsTracks(opts: {
         const embedReferer = baseOrigin.includes('videm.buzz')
           ? 'https://vidsrc.buzz/'
           : `${baseOrigin}/`;
-        const page = await curlGetText(
+        const started = Date.now();
+        const page = await fetchTextWithStatusAndCurlFallback(
           embedUrl,
           { 'User-Agent': CHROME_UA, Referer: embedReferer },
-          7,
-          true
+          4000
         );
         const html = page.text || '';
+        recordSignalOutcome({
+          domain: 'vod',
+          entityType: 'vod_mirror',
+          entityKey: `bingetrix:${new URL(baseOrigin).hostname}`,
+          ok: Boolean(html) || page.status === 404,
+          latencyMs: Date.now() - started,
+          httpStatus: page.status || null,
+          errorMessage: !html ? 'empty_or_timeout' : undefined,
+          htmlSnippet: html,
+          source: 'runtime',
+        });
         if (!html || /not\s*found|unavailable/i.test(html.slice(0, 600))) continue;
 
         const qObj = parseQConfigFromHtml(html);
@@ -131,7 +144,7 @@ export async function extractVidsrcBuzzHlsTracks(opts: {
           ? `${baseOrigin}/pl/`
           : `${baseOrigin}/`;
 
-        for (const srv of servers.slice(0, 5)) {
+        for (const srv of servers.slice(0, 3)) {
           if (!srv?.ref) continue;
           const apiUrl = new URL(
             `api.php?a=play&ref=${encodeURIComponent(String(srv.ref))}&t=${encodeURIComponent(
@@ -139,16 +152,15 @@ export async function extractVidsrcBuzzHlsTracks(opts: {
             )}`,
             resolvedBase
           ).href;
-          const apiResp = await curlGetText(
+          const apiResp = await fetchTextWithStatusAndCurlFallback(
             apiUrl,
             {
               'User-Agent': CHROME_UA,
               Referer: embedUrl,
               Accept: 'application/json, text/plain, */*',
             },
-            7,
-            true
-          ).catch(() => ({ text: '' }));
+            3800
+          ).catch(() => ({ text: '', status: 0 }));
           if (!apiResp.text) continue;
 
           let playJson: any = null;
@@ -164,8 +176,8 @@ export async function extractVidsrcBuzzHlsTracks(opts: {
           const mResp = await curlGetText(
             manifestUrl,
             { 'User-Agent': CHROME_UA, Referer: embedUrl },
-            7,
-            true
+            4,
+            false
           ).catch(() => ({ text: '', effectiveUrl: manifestUrl }));
           let manifestText = mResp.text || '';
           manifestUrl = mResp.effectiveUrl || manifestUrl;
@@ -198,8 +210,8 @@ export async function extractVidsrcBuzzHlsTracks(opts: {
               const varResp = await curlGetText(
                 bestVar,
                 { 'User-Agent': CHROME_UA, Referer: embedUrl },
-                5,
-                true
+                4,
+                false
               ).catch(() => ({ text: '', effectiveUrl: bestVar }));
               if (varResp.text && varResp.text.includes('#EXTM3U')) {
                 manifestText = varResp.text;
@@ -332,6 +344,7 @@ export async function extractVidRockHlsTracks(opts: {
       ? `https://vidrock.net/api/tv/${cleanId}/${s}/${e}`
       : `https://vidrock.net/api/movie/${cleanId}`;
 
+  const started = Date.now();
   try {
     const resp = await streamingFetch(apiUrl, {
       headers: {
@@ -339,15 +352,15 @@ export async function extractVidRockHlsTracks(opts: {
         Referer: 'https://vidrock.net/',
         Accept: 'application/json, text/plain, */*',
       },
-      timeoutMs: 4500,
+      timeoutMs: 3600,
     }).catch(() => null);
 
     let rawJson: any = null;
     if (resp && resp.ok) {
       rawJson = await resp.json().catch(() => null);
     }
-    if (!rawJson) {
-      const fb = await curlGetText(apiUrl, { 'User-Agent': CHROME_UA, Referer: 'https://vidrock.net/' }, 5, true, false).catch(
+    if (!rawJson && (!resp || (resp.status !== 404 && resp.status !== 410))) {
+      const fb = await curlGetText(apiUrl, { 'User-Agent': CHROME_UA, Referer: 'https://vidrock.net/' }, 4, false, false).catch(
         () => ({ text: '' })
       );
       if (fb.text) {
@@ -358,6 +371,16 @@ export async function extractVidRockHlsTracks(opts: {
         }
       }
     }
+    recordSignalOutcome({
+      domain: 'vod',
+      entityType: 'vod_mirror',
+      entityKey: 'bingetrix:vidrock.net',
+      ok: Boolean(rawJson) || resp?.status === 404,
+      latencyMs: Date.now() - started,
+      httpStatus: resp?.status ?? null,
+      errorMessage: rawJson || resp?.status === 404 ? undefined : 'vidrock_unavailable',
+      source: 'runtime',
+    });
 
     const rawEntries: { name: string; url: string; rawLang?: string }[] = [];
     if (Array.isArray(rawJson)) {

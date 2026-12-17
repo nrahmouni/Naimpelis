@@ -29,6 +29,8 @@ import { quarantineVodSourceUrl } from '../../services/vodSourceMapService.ts';
 import { recordVodHostOutcome } from '../../services/vodHostCircuitBreaker.ts';
 import { resolveDomainHeaderProfile } from '../proxies/domainHeaderProfiles.ts';
 import { prewarmVodHlsPipeline, setWarmRawManifest } from '../proxies/liveManifestWarmCache.ts';
+import { getVodSourceTier } from '../../services/trackRankingService.ts';
+import { rememberVodIdentity } from '../../services/signalLearningEngine.ts';
 
 export interface SubtitleCandidateRecord {
   id?: string;
@@ -133,7 +135,7 @@ export async function resolveMovidyTracksForCatalog(opts: {
         })) || '';
     }
     if (!mvUrl) return [];
-    return await extractMovidyPageTracks(mvUrl, {
+    const mvTracks = await extractMovidyPageTracks(mvUrl, {
       expectedYear: opts.effectiveYearForExtract,
       requireMovieOnly: opts.effectiveMediaType === 'movie',
       expectedTitleHints:
@@ -144,6 +146,16 @@ export async function resolveMovidyTracksForCatalog(opts: {
       season: opts.effectiveMediaType === 'tv' ? opts.season : undefined,
       episode: opts.effectiveMediaType === 'tv' ? opts.episode : undefined,
     });
+    if (mvTracks.length > 0 && opts.resolvedTmdbId) {
+      rememberVodIdentity({
+        mediaType: opts.effectiveMediaType,
+        tmdbId: opts.resolvedTmdbId,
+        sourceFamily: 'movidy',
+        canonicalUrl: mvUrl,
+        verifiedLangs: mvTracks.map((t) => String(t.lang || '')).filter(Boolean),
+      });
+    }
+    return mvTracks;
   } catch {
     return [];
   }
@@ -174,7 +186,7 @@ export async function resolveGnulaTracksForCatalog(opts: {
         })) || '';
     }
     if (!gnUrl) return [];
-    return await extractGnulaHdTracks(gnUrl, {
+    const gnTracks = await extractGnulaHdTracks(gnUrl, {
       expectedYear: opts.effectiveYearForExtract,
       expectedTitleHints:
         opts.resolvedTmdbId || opts.combinedTitleHints.length > 0 ? opts.combinedTitleHints : undefined,
@@ -182,10 +194,12 @@ export async function resolveGnulaTracksForCatalog(opts: {
       expectedRuntimeMin:
         opts.effectiveMediaType === 'movie' ? opts.tmdbRuntimeMin || undefined : undefined,
       mediaType: opts.effectiveMediaType,
+      tmdbId: opts.resolvedTmdbId || undefined,
       season: opts.effectiveSeason,
       episode: opts.effectiveEpisode,
       preferLang: opts.preferLang,
     });
+    return gnTracks;
   } catch {
     return [];
   }
@@ -442,25 +456,40 @@ export async function resolveOrderedCandidateTracks(opts: {
     });
   };
 
+  const isUnresolvedEmbedOnly = (tr: TrackRecord): boolean =>
+    tr.resolverType === 'web_embed' ||
+    (tr.resolverType === 'bingetrix_en' && !/^\/api\//.test(String(tr.resolvedStreamUrl || '')));
+
   for (const tierScore of tierScores) {
     if (Date.now() >= deadlineAt) break;
-    const tierIndices: number[] = [];
-    for (let i = 0; i < orderedTracks.length; i++) {
-      if (getLangScore(orderedTracks[i].lang) === tierScore) {
-        tierIndices.push(i);
+    // Strict tier gating within each language: resolve all Tier 0 Core VOD tracks before
+    // ever racing Tier 1 secondary or Tier 2 Xtream tracks in the same concurrent batch.
+    for (const sourceTier of [0, 1, 2] as const) {
+      if (Date.now() >= deadlineAt) break;
+      const tierIndices: number[] = [];
+      for (let i = 0; i < orderedTracks.length; i++) {
+        if (
+          getLangScore(orderedTracks[i].lang) === tierScore &&
+          getVodSourceTier(orderedTracks[i]) === sourceTier
+        ) {
+          tierIndices.push(i);
+        }
       }
-    }
+      if (tierIndices.length === 0) continue;
 
-    for (let b = 0; b < tierIndices.length; b += 6) {
-      if (Date.now() >= deadlineAt && b > 0) break;
-      const batchIndices = tierIndices.slice(b, b + 6);
-      const winner = await raceBatchForFirstWinner(batchIndices);
-      if (winner) {
-        primaryStreamUrl = winner.streamUrl;
-        primaryMode = winner.mode;
-        resolvedTrack = winner.updatedTrack;
-        break;
+      for (let b = 0; b < tierIndices.length; b += 6) {
+        if (Date.now() >= deadlineAt && b > 0) break;
+        const batchIndices = tierIndices.slice(b, b + 6);
+        const winner = await raceBatchForFirstWinner(batchIndices);
+        if (winner) {
+          primaryStreamUrl = winner.streamUrl;
+          primaryMode = winner.mode;
+          resolvedTrack = winner.updatedTrack;
+          break;
+        }
       }
+
+      if (primaryStreamUrl) break;
     }
 
     if (primaryStreamUrl) break;
@@ -473,15 +502,13 @@ export async function resolveOrderedCandidateTracks(opts: {
     const untouchedResolvedIndices: number[] = [];
     for (let i = 0; i < orderedTracks.length; i++) {
       const tr = orderedTracks[i];
-      if (
-        !deadTrackIndices.has(i) &&
-        tr.resolvedStreamUrl &&
-        tr.resolverType !== 'web_embed' &&
-        tr.resolverType !== 'bingetrix_en'
-      ) {
+      if (!deadTrackIndices.has(i) && tr.resolvedStreamUrl && !isUnresolvedEmbedOnly(tr)) {
         untouchedResolvedIndices.push(i);
       }
     }
+    untouchedResolvedIndices.sort(
+      (a, b) => getVodSourceTier(orderedTracks[a]) - getVodSourceTier(orderedTracks[b])
+    );
     if (untouchedResolvedIndices.length > 0) {
       const rescueCeiling = opts.hardStopAt
         ? Math.min(Date.now() + 1_200, opts.hardStopAt)
@@ -520,17 +547,14 @@ export async function resolveOrderedCandidateTracks(opts: {
 
   const validTracks = orderedTracks
     .map((tr, idx) => ({ tr, idx }))
-    .filter(
-      ({ tr, idx }) =>
-        !deadTrackIndices.has(idx) &&
-        tr.resolverType !== 'web_embed' &&
-        tr.resolverType !== 'bingetrix_en'
-    )
+    .filter(({ tr, idx }) => !deadTrackIndices.has(idx) && !isUnresolvedEmbedOnly(tr))
     .sort((a, b) => {
       if (resolvedTrack) {
         if (a.tr.id === resolvedTrack.id && b.tr.id !== resolvedTrack.id) return -1;
         if (b.tr.id === resolvedTrack.id && a.tr.id !== resolvedTrack.id) return 1;
       }
+      const tierDiff = getVodSourceTier(a.tr) - getVodSourceTier(b.tr);
+      if (tierDiff !== 0) return tierDiff;
       const aUrl = a.tr.resolvedStreamUrl || a.tr.sourceUrl || '';
       const bUrl = b.tr.resolvedStreamUrl || b.tr.sourceUrl || '';
       const aUnprobedProv =

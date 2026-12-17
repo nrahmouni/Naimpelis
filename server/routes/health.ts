@@ -46,7 +46,15 @@ import {
   isDeploySignalAuditRunning,
   listDeploySignalAudits,
   runDeploySignalAudit,
+  runVodCanaryProbe,
 } from '../services/deploySignalAuditService.ts';
+import {
+  formatSignalLearningMarkdown,
+  getSignalLearningSnapshot,
+  inferLiveContextBucket,
+  recordSignalOutcome,
+} from '../services/signalLearningEngine.ts';
+import { extractVodHostKey } from '../services/vodHostCircuitBreaker.ts';
 
 export const clientErrorReportSchema = z.object({
   message: z.string().trim().min(1).max(400),
@@ -592,6 +600,35 @@ export function registerOperationalRoutes(
         rebufferCount: sample.rebufferCount,
         failed: sample.failed || sample.stallFailoverUsed,
       });
+      const provMatch = sample.sourceUrl.match(/\/api\/providers\/(?:stream|live|vod|series-stream)\/([^/]+)/i);
+      const isLiveProv = /\/api\/providers\/(?:stream|live)\//i.test(sample.sourceUrl);
+      const isVodProv = /\/api\/providers\/(?:vod|series-stream)\//i.test(sample.sourceUrl);
+      const qoeOk = !sample.failed && !sample.stallFailoverUsed;
+      if (provMatch?.[1]) {
+        recordSignalOutcome({
+          domain: isVodProv ? 'vod' : 'live',
+          entityType: isLiveProv ? 'live_provider' : 'vod_host',
+          entityKey: provMatch[1].toLowerCase(),
+          ok: qoeOk,
+          latencyMs: sample.startupMs,
+          contextBucket: isLiveProv ? inferLiveContextBucket() : 'global',
+          errorClass: qoeOk ? 'none' : sample.stallFailoverUsed ? 'timeout' : 'network_error',
+          source: 'user_qoe',
+        });
+      } else {
+        const hostKey = extractVodHostKey(sample.sourceUrl);
+        if (hostKey) {
+          recordSignalOutcome({
+            domain: 'vod',
+            entityType: 'vod_host',
+            entityKey: hostKey,
+            ok: qoeOk,
+            latencyMs: sample.startupMs,
+            errorClass: qoeOk ? 'none' : sample.stallFailoverUsed ? 'timeout' : 'network_error',
+            source: 'user_qoe',
+          });
+        }
+      }
     }
 
     qoeRingBuffer.push(sample);
@@ -727,6 +764,31 @@ export function registerOperationalRoutes(
       const body = req.body as z.infer<typeof playbackTraceBodySchema>;
       const saved = recordClientPlaybackTrace(body);
       void persistPlaybackTraceToPostgres(saved);
+      if (saved.outcome === 'playing' || saved.outcome === 'failed' || saved.outcome === 'abandoned') {
+        const proxyPath = String(saved.proxyEndpoint || '');
+        const provMatch = proxyPath.match(/\/api\/providers\/(?:stream|live|vod|series-stream)\/([^/?#]+)/i);
+        const entityKey = (provMatch?.[1] || saved.sourceHost || '').trim().toLowerCase();
+        if (entityKey && entityKey !== 'localhost' && entityKey !== '127.0.0.1') {
+          const isOk = saved.outcome === 'playing';
+          const isAbort = saved.outcome === 'abandoned';
+          recordSignalOutcome({
+            domain: saved.contentType === 'vod' ? 'vod' : 'live',
+            entityType: saved.contentType === 'live' ? (provMatch ? 'live_provider' : 'live_track') : 'vod_host',
+            entityKey,
+            ok: isOk,
+            latencyMs: saved.ttffFromClickMs ?? saved.manifestLoadMs ?? 500,
+            errorMessage: saved.failureReason || undefined,
+            errorClass: isOk ? 'none' : isAbort ? 'client_abort' : undefined,
+            contextBucket:
+              saved.contentType === 'live'
+                ? saved.platform === 'mobile'
+                  ? 'mobile'
+                  : inferLiveContextBucket()
+                : 'global',
+            source: 'user_qoe',
+          });
+        }
+      }
       return res.json({ success: true, traceId: saved.traceId });
     }
   );
@@ -920,5 +982,37 @@ export function registerOperationalRoutes(
     }
     const audit = await task;
     return res.json({ ok: Boolean(audit), audit });
+  });
+
+  app.get('/api/metrics/signal-learning', (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized metrics read' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const snapshot = getSignalLearningSnapshot();
+    if (req.query.format === 'markdown' || req.query.format === 'md') {
+      res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+      return res.send(formatSignalLearningMarkdown(snapshot));
+    }
+    return res.json({ ok: true, snapshot, ts: Date.now() });
+  });
+
+  app.get('/api/metrics/signal-learning/report.md', (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).send('# Unauthorized\n');
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+    return res.send(formatSignalLearningMarkdown(getSignalLearningSnapshot()));
+  });
+
+  app.post('/api/metrics/signal-learning/canary-vod', async (req, res) => {
+    if (process.env.INTERNAL_METRICS_TOKEN && !hasValidInternalMetricsToken(req)) {
+      return res.status(401).json({ ok: false, error: 'Unauthorized metrics write' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    const report = await runVodCanaryProbe();
+    const snapshot = getSignalLearningSnapshot();
+    return res.json({ ok: true, report, snapshot, ts: Date.now() });
   });
 }

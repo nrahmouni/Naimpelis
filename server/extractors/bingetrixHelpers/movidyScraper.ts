@@ -8,11 +8,17 @@ import {
   curlGetText,
   decodeBasicHtmlEntities,
   fetchTextWithCurlFallback,
+  fetchTextWithStatusAndCurlFallback,
   generateSpanishTitleHints,
   isMetadataCompatibleForMedia,
   parseDurationTextToMinutes,
 } from '../httpHelpers.ts';
 import { unpackVidhideToHls } from '../vidhideHelpers/directHostUnpackers.ts';
+import {
+  isLearnedEntityInCooldown,
+  isSignalLearningOutageFreezeActive,
+  recordSignalOutcome,
+} from '../../services/signalLearningEngine.ts';
 
 const movidyPageMetaCache = new LruTtlCache<string, MovidyPageMetadata>(350, 15 * 60 * 1000);
 const movidyUrlLookupCache = new LruTtlCache<string, { url: string | null; ts: number }>(
@@ -34,8 +40,6 @@ export interface MovidyPageMetadata {
 export const MOVIDY_MIRRORS = [
   'https://movidy.work',
   'https://movidy.pw',
-  'https://movidy.tv',
-  'https://movidy.ws',
   'https://movidy.cc',
 ];
 export const MOVIDY_ORIGIN = MOVIDY_MIRRORS[0];
@@ -54,6 +58,7 @@ export interface MovidyParsedCard {
 interface MirrorCooldownState {
   fails: number;
   until: number;
+  lastFailAt: number;
 }
 
 const MOVIDY_MIRROR_COOLDOWN_MS = 3 * 60 * 1000;
@@ -168,21 +173,50 @@ export function parseMovidyCardsFromHtml(
 }
 
 function isMovidyMirrorCoolingDown(origin: string): boolean {
+  if (isSignalLearningOutageFreezeActive()) return false;
+  if (isLearnedEntityInCooldown('vod', 'vod_mirror', `movidy:${origin}`)) {
+    return true;
+  }
   const st = movidyMirrorCooldownMap.get(origin);
   if (!st) return false;
   if (st.until <= Date.now()) {
     if (st.until > 0) movidyMirrorCooldownMap.delete(origin);
     return false;
   }
-  return true;
+  return st.until > 0;
 }
 
-function recordMovidyMirrorOutcome(origin: string, ok: boolean): void {
+function recordMovidyMirrorOutcome(
+  origin: string,
+  ok: boolean,
+  latencyMs?: number,
+  httpStatus?: number | null,
+  errorMessage?: string,
+  htmlSnippet?: string
+): void {
+  recordSignalOutcome({
+    domain: 'vod',
+    entityType: 'vod_mirror',
+    entityKey: `movidy:${origin}`,
+    ok,
+    latencyMs,
+    httpStatus,
+    errorMessage,
+    htmlSnippet,
+    source: 'runtime',
+  });
   if (ok) {
     movidyMirrorCooldownMap.delete(origin);
     return;
   }
+  if (isSignalLearningOutageFreezeActive()) {
+    return;
+  }
+  const now = Date.now();
   const prev = movidyMirrorCooldownMap.get(origin);
+  if (prev && now - prev.lastFailAt < 2_000) {
+    return;
+  }
   const fails = (prev?.fails || 0) + 1;
   if (movidyMirrorCooldownMap.size >= MOVIDY_MIRROR_COOLDOWN_MAX && !prev) {
     const oldest = movidyMirrorCooldownMap.keys().next().value;
@@ -190,7 +224,8 @@ function recordMovidyMirrorOutcome(origin: string, ok: boolean): void {
   }
   movidyMirrorCooldownMap.set(origin, {
     fails,
-    until: fails >= 2 ? Date.now() + MOVIDY_MIRROR_COOLDOWN_MS : 0,
+    until: fails >= 3 ? now + MOVIDY_MIRROR_COOLDOWN_MS : 0,
+    lastFailAt: now,
   });
 }
 
@@ -224,11 +259,12 @@ export async function fetchMovidyWithMirrorFailover(
 
   const allMirrors = Array.from(new Set([activeMovidyOrigin, ...MOVIDY_MIRRORS]));
   const healthyMirrors = allMirrors.filter((origin) => !isMovidyMirrorCoolingDown(origin));
-  const mirrors = healthyMirrors.length > 0 ? healthyMirrors : allMirrors;
+  const mirrors = (healthyMirrors.length > 0 ? healthyMirrors : allMirrors).slice(0, 2);
   try {
     return await Promise.any(
       mirrors.map(async (origin) => {
-        const html = await fetchTextWithCurlFallback(
+        const started = Date.now();
+        const { text: html, status } = await fetchTextWithStatusAndCurlFallback(
           `${origin}${relPath}`,
           {
             'User-Agent': CHROME_UA,
@@ -239,17 +275,32 @@ export async function fetchMovidyWithMirrorFailover(
           },
           timeoutMs
         );
-        if (html && html.length > 200 && !/Access denied|Just a moment\.\.\./i.test(html.slice(0, 300))) {
-          const is404Page = /<title>\s*404|p[áa]gina no encontrada|not found<\/title>/i.test(
-            html.slice(0, 1500)
-          );
-          recordMovidyMirrorOutcome(origin, true);
-          if (!is404Page) {
-            activeMovidyOrigin = origin;
-          }
+        const latencyMs = Date.now() - started;
+        const snippet = String(html || '').slice(0, 1500);
+        const is404Status = status === 404 || status === 410;
+        const is404Html = /<title>\s*404|p[áa]gina no encontrada|not found<\/title>/i.test(snippet);
+        if (is404Status || is404Html) {
+          // A genuine 404 means the mirror is online and healthy; never poison its cooldown!
+          recordMovidyMirrorOutcome(origin, true, latencyMs, 404);
+          throw new Error('movidy_path_not_found');
+        }
+        if (
+          html &&
+          html.length > 200 &&
+          !/Access denied|Just a moment\.\.\.|Page cannot be displayed/i.test(html.slice(0, 350))
+        ) {
+          recordMovidyMirrorOutcome(origin, true, latencyMs, status || 200);
+          activeMovidyOrigin = origin;
           return html;
         }
-        recordMovidyMirrorOutcome(origin, false);
+        recordMovidyMirrorOutcome(
+          origin,
+          false,
+          latencyMs,
+          status || null,
+          !html ? 'timeout_or_empty' : 'waf_or_error_page',
+          snippet
+        );
         throw new Error('empty_or_blocked_movidy_mirror');
       })
     );
@@ -427,7 +478,9 @@ export async function resolveMovidyEmbedTrack(
 export function parseMovidyHtmlMetadata(html: string): MovidyPageMetadata {
   const isTvShow = html.includes('id="eps"');
   const h2Match = html.match(/<h2>\s*Ver\s+([\s\S]*?)\s+Movidy\s*<\/h2>/i);
-  const cleanTitle = h2Match?.[1] ? h2Match[1].replace(/<[^>]+>/g, '').trim() : '';
+  const cleanTitle = h2Match?.[1]
+    ? decodeBasicHtmlEntities(h2Match[1].replace(/<[^>]+>/g, '')).trim()
+    : '';
 
   const numbersBlock =
     html.match(/<div\s+class="numbers">([\s\S]*?)<\/div>\s*<div\s+class="links">/i)?.[1] ||
@@ -441,11 +494,11 @@ export function parseMovidyHtmlMetadata(html: string): MovidyPageMetadata {
   const linksBlock =
     html.match(/<div\s+class="links">([\s\S]*?)<\/div>\s*<p>/i)?.[1] || '';
   const dirMatch = linksBlock.match(/<b>\s*Director:\s*<\/b>\s*<a[^>]*>([^<]+)<\/a>/i);
-  const director = dirMatch?.[1] ? dirMatch[1].trim() : '';
+  const director = dirMatch?.[1] ? decodeBasicHtmlEntities(dirMatch[1]).trim() : '';
 
   const castBlock = linksBlock.split(/<b>\s*Reparto:\s*<\/b>/i)[1] || '';
   const castNames = [...castBlock.matchAll(/<a[^>]*>([^<]+)<\/a>/gi)]
-    .map((m) => String(m[1] || '').replace(/,+$/, '').trim())
+    .map((m) => decodeBasicHtmlEntities(String(m[1] || '')).replace(/,+$/, '').trim())
     .filter(Boolean)
     .slice(0, 8);
   const cast = castNames.map((name, idx) => ({
@@ -455,7 +508,9 @@ export function parseMovidyHtmlMetadata(html: string): MovidyPageMetadata {
   }));
 
   const pMatch = html.match(/<div\s+class="links">[\s\S]*?<\/div>\s*<p>([\s\S]*?)<\/p>/i);
-  const overview = pMatch?.[1] ? pMatch[1].replace(/<[^>]+>/g, '').trim() : '';
+  const overview = pMatch?.[1]
+    ? decodeBasicHtmlEntities(pMatch[1].replace(/<[^>]+>/g, '')).trim()
+    : '';
 
   return {
     isTvShow,
@@ -778,7 +833,7 @@ export async function findMovidyUrlByTitle(
     }
 
     const slugCandidates = buildMovidySlugCandidates(allHints, expectedYear)
-      .slice(0, 5)
+      .slice(0, 3)
       .map((slug) => `${MOVIDY_ORIGIN}/ver/${slug}/`);
 
     const verifyCandidateList = (urls: string[]): Promise<string | null> => {
@@ -835,9 +890,9 @@ export async function findMovidyUrlByTitle(
 
     const searchHtmlPromise = Promise.all(
       searchTerms
-        .slice(0, 3)
+        .slice(0, 2)
         .map((term) =>
-          fetchMovidyWithMirrorFailover(`/?s=${encodeURIComponent(term)}&_=${Date.now()}`, '/', 3800)
+          fetchMovidyWithMirrorFailover(`/?s=${encodeURIComponent(term)}&_=${Date.now()}`, '/', 4600)
         )
     );
 
@@ -852,12 +907,12 @@ export async function findMovidyUrlByTitle(
       collectHits(html, true);
     }
 
-    if (exactMatches.length === 0 && searchTerms.length > 3) {
+    if (exactMatches.length === 0 && searchTerms.length > 2) {
       const extraHtmls = await Promise.all(
         searchTerms
-          .slice(3, 5)
+          .slice(2, 4)
           .map((term) =>
-            fetchMovidyWithMirrorFailover(`/?s=${encodeURIComponent(term)}&_=${Date.now()}`, '/', 2500)
+            fetchMovidyWithMirrorFailover(`/?s=${encodeURIComponent(term)}&_=${Date.now()}`, '/', 3000)
           )
       );
       for (const html of extraHtmls) {

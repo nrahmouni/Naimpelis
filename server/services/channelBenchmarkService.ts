@@ -54,6 +54,7 @@ import {
 import { isPromoTrapStream } from './streamStabilityTracker.ts';
 import { recordProviderOutcome } from './providerCircuitBreaker.ts';
 import { isRemovedLaligaTrackSignal, sortTdtTracksForProfile } from '../routes/iptv.ts';
+import { inferLiveContextBucket, recordSignalOutcome } from './signalLearningEngine.ts';
 
 const BENCHMARK_FILE_REL_PATH = 'channel-benchmarks.json';
 const BENCHMARK_PG_KV_KEY = 'channel_benchmarks_v1';
@@ -366,6 +367,16 @@ async function probeSingleTrackForBenchmark(
         videoCodec: codec.videoCodec || prevHealth?.videoCodec || 'h264',
         audioCodec: codec.audioCodec || prevHealth?.audioCodec || 'aac',
       });
+      recordSignalOutcome({
+        domain: 'live',
+        entityType: 'live_provider',
+        entityKey: 'belix',
+        ok: belixStatus === 'up' || belixStatus === 'degraded',
+        latencyMs: manifestMs,
+        httpStatus: 200,
+        contextBucket: inferLiveContextBucket(),
+        source: 'audit',
+      });
       return {
         sourceUrl: cleanUrl,
         status: belixStatus,
@@ -389,6 +400,16 @@ async function probeSingleTrackForBenchmark(
         failureReason: reason,
         failCount: (prevHealth?.failCount || 0) + 1,
         checkedAt: Date.now(),
+      });
+      recordSignalOutcome({
+        domain: 'live',
+        entityType: 'live_provider',
+        entityKey: 'belix',
+        ok: false,
+        latencyMs: manifestMs,
+        errorMessage: reason,
+        contextBucket: inferLiveContextBucket(),
+        source: 'audit',
       });
       return {
         sourceUrl: cleanUrl,
@@ -581,6 +602,25 @@ async function probeSingleTrackForBenchmark(
         audioCodec: codec.audioCodec || prevHealth?.audioCodec,
       });
 
+      const isUp = effectiveStatus === 'up' || effectiveStatus === 'degraded';
+      const provFailureReason =
+        effectiveStatus === 'down'
+          ? containerValid === false
+            ? 'invalid_segment_binary'
+            : 'provider_segment_unreachable'
+          : undefined;
+      recordSignalOutcome({
+        domain: 'live',
+        entityType: 'live_provider',
+        entityKey: providerId,
+        ok: isUp,
+        latencyMs: manifestMs,
+        httpStatus: isUp ? 200 : 502,
+        errorMessage: provFailureReason,
+        contextBucket: inferLiveContextBucket(),
+        source: 'audit',
+      });
+
       return {
         sourceUrl: cleanUrl,
         status: effectiveStatus,
@@ -610,11 +650,23 @@ async function probeSingleTrackForBenchmark(
         measuredAt: Date.now(),
       };
     } catch (err) {
+      const reason = classifyStreamErrorReason(err);
+      const elapsed = Math.max(1, Date.now() - t0);
+      recordSignalOutcome({
+        domain: 'live',
+        entityType: 'live_provider',
+        entityKey: providerId,
+        ok: false,
+        latencyMs: elapsed,
+        errorMessage: reason,
+        contextBucket: inferLiveContextBucket(),
+        source: 'audit',
+      });
       return {
         sourceUrl: cleanUrl,
         status: 'down',
-        manifestMs: Math.max(1, Date.now() - t0),
-        failureReason: classifyStreamErrorReason(err),
+        manifestMs: elapsed,
+        failureReason: reason,
         continuityProbes: 1,
         continuityOk: 0,
         audioOnly: false,

@@ -69,6 +69,11 @@ import {
   startDeploySignalAuditScheduler,
   stopDeploySignalAuditScheduler,
 } from '../services/deploySignalAuditService.ts';
+import {
+  hydrateSignalLearningFromPersistence,
+  pruneOldSignalLearningEvents,
+  stopSignalLearningEngine,
+} from '../services/signalLearningEngine.ts';
 
 export interface WarmupSchedulerHandle {
   stop: () => void;
@@ -143,10 +148,14 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
             await hydrateChannelPrioritiesFromStore().catch(() => {});
             await hydrateChannelBenchmarksFromStore().catch(() => {});
             await hydrateVodHostCircuitBreakerFromRedis().catch(() => {});
+            await hydrateSignalLearningFromPersistence().catch(() => {});
             await pruneOldTelemetryRecords(14).catch(() => {});
-            void runMasterCatalogSync('all').catch((err) =>
-              logger.warn({ err }, 'master_catalog_boot_sync_failed')
-            );
+            await pruneOldSignalLearningEvents(14).catch(() => {});
+            scheduleOnce(15_000, () => {
+              void runMasterCatalogSync('all').catch((err) =>
+                logger.warn({ err }, 'master_catalog_boot_sync_failed')
+              );
+            });
             startMasterCatalogSyncScheduler(10 * 60 * 1000);
           })
           .catch(() => {})
@@ -155,6 +164,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
             serverMetricsCollector.start();
             pgPruneInterval = setInterval(() => {
               void pruneOldTelemetryRecords(14).catch(() => {});
+              void pruneOldSignalLearningEvents(14).catch(() => {});
             }, 6 * 60 * 60 * 1000);
             pgPruneInterval.unref?.();
           });
@@ -290,6 +300,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
       stopSyntheticHealthMonitor();
       stopPlaybackDiagnosticReportScheduler();
       stopDeploySignalAuditScheduler();
+      stopSignalLearningEngine();
     },
   };
 }

@@ -7,7 +7,7 @@ import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
-import { CHROME_UA, curlGetBuffer } from '../extractors/httpHelpers.ts';
+import { CHROME_UA, curlGetBuffer, decodeBasicHtmlEntities } from '../extractors/httpHelpers.ts';
 import {
   fetchMovidyPageMetadata,
   findMovidyUrlByTitle,
@@ -206,13 +206,13 @@ export function registerDetailsAndSubtitlesRoutes(
         return {
           tmdbId: numericTmdb,
           mediaType: effectiveMediaType,
-          title: titleHint || metaTitle || 'Película',
-          originalTitle: gnulaMeta?.origTitle || metaTitle || undefined,
+          title: decodeBasicHtmlEntities(titleHint || metaTitle || 'Película'),
+          originalTitle: decodeBasicHtmlEntities(gnulaMeta?.origTitle || metaTitle || '') || undefined,
           year: metaYear || 'HD',
           rating: gnulaMeta?.rating || '',
           runtimeText: movidyMeta?.durationText || gnulaMeta?.durationText || undefined,
-          genres: gnulaMeta?.genres || [],
-          overview: movidyMeta?.overview || gnulaMeta?.overview || '',
+          genres: (gnulaMeta?.genres || []).map((g) => decodeBasicHtmlEntities(g)),
+          overview: decodeBasicHtmlEntities(movidyMeta?.overview || gnulaMeta?.overview || ''),
           poster: gnulaMeta?.poster
             ? gnulaMeta.poster.startsWith('/api/img-proxy')
               ? gnulaMeta.poster
@@ -223,7 +223,7 @@ export function registerDetailsAndSubtitlesRoutes(
               ? gnulaMeta.backdrop
               : `/api/img-proxy?url=${encodeURIComponent(gnulaMeta.backdrop)}`
             : '',
-          directorOrCreator: movidyMeta?.director || gnulaMeta?.director || undefined,
+          directorOrCreator: decodeBasicHtmlEntities(movidyMeta?.director || gnulaMeta?.director || '') || undefined,
           watchProviders: [],
           availableLanguages,
           cast: movidyMeta?.cast || [],
@@ -408,27 +408,27 @@ export function registerDetailsAndSubtitlesRoutes(
       const details = {
         tmdbId: Number(cleanId),
         mediaType: effectiveMediaType,
-        title: primaryTitle,
-        originalTitle,
-        tagline: data.tagline || undefined,
+        title: decodeBasicHtmlEntities(primaryTitle),
+        originalTitle: decodeBasicHtmlEntities(originalTitle),
+        tagline: data.tagline ? decodeBasicHtmlEntities(String(data.tagline)) : undefined,
         year: tmdbYear || 'HD',
         releaseDate: rawReleaseDate || undefined,
         rating: data.vote_average ? Number(data.vote_average).toFixed(1) : '',
         runtimeText,
         genres: (Array.isArray(data?.genres) ? data.genres : [])
-          .map((g: any) => g?.name)
+          .map((g: any) => decodeBasicHtmlEntities(String(g?.name || '')))
           .filter(Boolean)
           .slice(0, 4),
-        overview: localizedTitleData.overview || data.overview || '',
+        overview: decodeBasicHtmlEntities(localizedTitleData.overview || data.overview || ''),
         poster: data.poster_path ? `https://image.tmdb.org/t/p/w500${data.poster_path}` : '',
         backdrop: data.backdrop_path ? `https://image.tmdb.org/t/p/w1280${data.backdrop_path}` : '',
         logoUrl: titleLogoUrl || undefined,
         trailerKey: officialTrailer?.key || undefined,
-        directorOrCreator: director,
+        directorOrCreator: director ? decodeBasicHtmlEntities(String(director)) : undefined,
         cast: rawCast.slice(0, 10).map((c) => ({
           id: c.id,
-          name: c.name || '',
-          character: c.character || '',
+          name: decodeBasicHtmlEntities(String(c.name || '')),
+          character: decodeBasicHtmlEntities(String(c.character || '')),
           photo: c.profile_path ? `https://image.tmdb.org/t/p/w185${c.profile_path}` : undefined,
         })),
         similar: recs
@@ -438,12 +438,12 @@ export function registerDetailsAndSubtitlesRoutes(
             id: `${effectiveMediaType}-${item.id}`,
             tmdbId: item.id,
             mediaType: effectiveMediaType,
-            title: item.title || item.name || 'Título',
-            originalTitle: item.original_title || item.original_name || '',
+            title: decodeBasicHtmlEntities(item.title || item.name || 'Título'),
+            originalTitle: decodeBasicHtmlEntities(item.original_title || item.original_name || ''),
             year: String(item.release_date || item.first_air_date || '').split('-')[0] || 'HD',
             releaseDate: String(item.release_date || item.first_air_date || '').trim() || undefined,
             rating: item.vote_average ? Number(item.vote_average).toFixed(1) : '',
-            overview: item.overview || '',
+            overview: decodeBasicHtmlEntities(item.overview || ''),
             poster: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : '',
             backdrop: item.backdrop_path ? `https://image.tmdb.org/t/p/w780${item.backdrop_path}` : '',
             bingetrixUrl: effectiveMediaType === 'movie' ? `https://bingetrix.sc/watch/${item.id}` : undefined,

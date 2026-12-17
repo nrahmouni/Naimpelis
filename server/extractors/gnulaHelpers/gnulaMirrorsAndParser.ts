@@ -1,12 +1,19 @@
 import {
   CHROME_UA,
   areTitlesStrictlyEqual,
+  decodeBasicHtmlEntities,
   fetchTextWithCurlFallback,
+  fetchTextWithStatusAndCurlFallback,
   isMetadataCompatibleForMedia,
   parseDurationTextToMinutes,
 } from '../httpHelpers.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { logger } from '../../utils/logger.ts';
+import {
+  isLearnedEntityInCooldown,
+  isSignalLearningOutageFreezeActive,
+  recordSignalOutcome,
+} from '../../services/signalLearningEngine.ts';
 
 /**
  * GNULA HD EXTRACTOR & CATALOG SERVICE
@@ -30,6 +37,7 @@ export const GNULA_MIRRORS = [
 interface GnulaMirrorCooldown {
   fails: number;
   until: number;
+  lastFailAt: number;
 }
 
 const GNULA_MIRROR_COOLDOWN_MS = 3 * 60 * 1000;
@@ -37,21 +45,50 @@ const GNULA_MIRROR_COOLDOWN_MAX = 24;
 const gnulaMirrorCooldownMap = new Map<string, GnulaMirrorCooldown>();
 
 function isGnulaMirrorCoolingDown(origin: string): boolean {
+  if (isSignalLearningOutageFreezeActive()) return false;
+  if (isLearnedEntityInCooldown('vod', 'vod_mirror', `gnula:${origin}`)) {
+    return true;
+  }
   const entry = gnulaMirrorCooldownMap.get(origin);
   if (!entry) return false;
   if (entry.until <= Date.now()) {
     if (entry.until > 0) gnulaMirrorCooldownMap.delete(origin);
     return false;
   }
-  return true;
+  return entry.until > 0;
 }
 
-function recordGnulaMirrorOutcome(origin: string, ok: boolean): void {
+function recordGnulaMirrorOutcome(
+  origin: string,
+  ok: boolean,
+  latencyMs?: number,
+  httpStatus?: number | null,
+  errorMessage?: string,
+  htmlSnippet?: string
+): void {
+  recordSignalOutcome({
+    domain: 'vod',
+    entityType: 'vod_mirror',
+    entityKey: `gnula:${origin}`,
+    ok,
+    latencyMs,
+    httpStatus,
+    errorMessage,
+    htmlSnippet,
+    source: 'runtime',
+  });
   if (ok) {
     gnulaMirrorCooldownMap.delete(origin);
     return;
   }
+  if (isSignalLearningOutageFreezeActive()) {
+    return;
+  }
+  const now = Date.now();
   const prev = gnulaMirrorCooldownMap.get(origin);
+  if (prev && now - prev.lastFailAt < 2_000) {
+    return;
+  }
   const fails = (prev?.fails || 0) + 1;
   if (gnulaMirrorCooldownMap.size >= GNULA_MIRROR_COOLDOWN_MAX && !prev) {
     const oldest = gnulaMirrorCooldownMap.keys().next().value;
@@ -59,7 +96,8 @@ function recordGnulaMirrorOutcome(origin: string, ok: boolean): void {
   }
   gnulaMirrorCooldownMap.set(origin, {
     fails,
-    until: fails >= 2 ? Date.now() + GNULA_MIRROR_COOLDOWN_MS : 0,
+    until: fails >= 3 ? now + GNULA_MIRROR_COOLDOWN_MS : 0,
+    lastFailAt: now,
   });
 }
 
@@ -126,9 +164,22 @@ export interface GnulaCatalogCardItem {
   sources: ['gnula'];
 }
 
+export function isGnulaDirectoryOrigin(rawUrl: string): boolean {
+  const s = String(rawUrl || '').trim();
+  if (!s) return false;
+  try {
+    const host = new URL(s.startsWith('http') ? s : `https://${s}`).hostname.toLowerCase();
+    return host === 'dominiosgnulahd.com' || host.endsWith('.dominiosgnulahd.com');
+  } catch {
+    return /dominiosgnulahd\.com/i.test(s);
+  }
+}
+
 export function isGnulaHdUrl(rawUrl: string): boolean {
-  return /(?:gnulahd\.(?:nu|click|bid|com)|gnula\.(?:life|nu))\/(?:ver\/|[a-z0-9-]+-\d+x\d+\/?)/i.test(
-    String(rawUrl || '').trim()
+  const clean = String(rawUrl || '').trim();
+  if (isGnulaDirectoryOrigin(clean)) return false;
+  return /(?:gnulahd\.(?:nu|click|bid|com)|gnula\.(?:life|nu|space))\/(?:ver\/|[a-z0-9-]+-\d+x\d+\/?)/i.test(
+    clean
   );
 }
 
@@ -137,7 +188,10 @@ export function normalizeGnulaUrl(rawUrl: string, targetOrigin = activeGnulaOrig
   if (!s) return '';
   if (s.startsWith('//')) return `https:${s}`;
   if (s.startsWith('/')) return `${targetOrigin}${s}`;
-  return s.replace(/^https?:\/\/(?:ww\d+\.)?(?:gnulahd\.(?:nu|click|bid|com)|gnula\.(?:life|nu))/i, targetOrigin);
+  return s.replace(
+    /^https?:\/\/(?:ww\d+\.)?(?:gnulahd\.(?:nu|click|bid|com)|gnula\.(?:life|nu|space))/i,
+    targetOrigin
+  );
 }
 
 /**
@@ -155,12 +209,15 @@ export async function resolveActiveGnulaMirrors(): Promise<string[]> {
       5000
     );
     if (dirHtml) {
-      const re = /href=["'](https:\/\/[^"'\s<>]*(?:gnulahd\.(?:nu|click|bid|com)|gnula\.(?:life|nu))[^"'\s<>]*)["']/gi;
+      const re =
+        /href=["'](https:\/\/[^"'\s<>]*(?:gnulahd\.(?:nu|click|bid|com)|gnula\.(?:life|nu|space))[^"'\s<>]*)["']/gi;
       let m: RegExpExecArray | null;
       while ((m = re.exec(dirHtml)) !== null) {
         try {
           const origin = new URL(m[1]).origin;
-          if (!discovered.includes(origin)) discovered.push(origin);
+          if (!isGnulaDirectoryOrigin(origin) && !discovered.includes(origin)) {
+            discovered.push(origin);
+          }
         } catch {
           // ignore invalid URL
         }
@@ -170,7 +227,9 @@ export async function resolveActiveGnulaMirrors(): Promise<string[]> {
     // fallback to static mirror list
   }
 
-  const ordered = Array.from(new Set([...discovered, activeGnulaOrigin, ...GNULA_MIRRORS]));
+  const ordered = Array.from(new Set([...discovered, activeGnulaOrigin, ...GNULA_MIRRORS])).filter(
+    (origin) => !isGnulaDirectoryOrigin(origin)
+  );
   if (ordered.length > 0) {
     activeGnulaOrigin = ordered[0];
     gnulaMirrorsCache.set('mirrors', ordered);
@@ -216,8 +275,9 @@ export async function fetchGnulaPathWithMirrorFailover(
   try {
     return await Promise.any(
       mirrors.map(async (origin) => {
+        const started = Date.now();
         const fullUrl = `${origin}${relPath}`;
-        const html = await fetchTextWithCurlFallback(
+        const { text: html, status } = await fetchTextWithStatusAndCurlFallback(
           fullUrl,
           {
             'User-Agent': CHROME_UA,
@@ -227,8 +287,8 @@ export async function fetchGnulaPathWithMirrorFailover(
             ...(opts?.acceptJson
               ? {
                   Accept: 'application/json, text/plain, */*',
-                  'X-Gn-Scr': '1',
-                  'X-Gn-Dev': '0',
+                  'X-Gn-Scr': '1920x1080|1920x1040|1920x950|1|0|0|8|8|24|0|1|hw',
+                  'X-Gn-Dev': 'a1b2c3d4e5f6',
                   'Sec-Fetch-Dest': 'empty',
                   'Sec-Fetch-Mode': 'cors',
                   'Sec-Fetch-Site': 'same-origin',
@@ -237,15 +297,19 @@ export async function fetchGnulaPathWithMirrorFailover(
           },
           timeoutMs
         );
+        const latencyMs = Date.now() - started;
         const snippet = String(html || '').slice(0, 1400);
         const trimmedStart = String(html || '').trimStart();
-        const isValidJsonIfNeeded = !opts?.acceptJson || trimmedStart.startsWith('{') || trimmedStart.startsWith('[');
+        const isValidJsonIfNeeded =
+          !opts?.acceptJson || trimmedStart.startsWith('{') || trimmedStart.startsWith('[');
         const is404ErrorPage =
+          status === 404 ||
+          status === 410 ||
           /<title>[^<]*(?:404|p[áa]gina no encontrada|page not found|nothing found)/i.test(snippet) ||
           /<body[^>]+class=["'][^"']*error404/i.test(snippet);
         if (is404ErrorPage) {
           // A genuine GnulaHD 404 page means the mirror is alive and healthy; never poison its cooldown.
-          recordGnulaMirrorOutcome(origin, true);
+          recordGnulaMirrorOutcome(origin, true, latencyMs, 404);
           throw new Error('gnula_path_not_found');
         }
         if (
@@ -254,11 +318,18 @@ export async function fetchGnulaPathWithMirrorFailover(
           isValidJsonIfNeeded &&
           !/^<\?xml|Access denied|Just a moment\.\.\./i.test(html.slice(0, 300))
         ) {
-          recordGnulaMirrorOutcome(origin, true);
+          recordGnulaMirrorOutcome(origin, true, latencyMs, status || 200);
           activeGnulaOrigin = origin;
           return { text: html, origin, url: fullUrl };
         }
-        recordGnulaMirrorOutcome(origin, false);
+        recordGnulaMirrorOutcome(
+          origin,
+          false,
+          latencyMs,
+          status || null,
+          !html ? 'timeout_or_empty' : 'blocked_or_invalid',
+          snippet
+        );
         throw new Error('empty_or_blocked_gnula_mirror');
       })
     );
@@ -321,7 +392,7 @@ export function parseGnulaCardsFromHtml(html: string, origin = activeGnulaOrigin
 
     const titleSpanMatch = block.match(/<span\s+class="gnrd-card-title">([^<]+)<\/span>/i);
     const titleAttrMatch = attrs.match(/\btitle="([^"]+)"/i);
-    const title = (titleSpanMatch?.[1] || titleAttrMatch?.[1] || altTitle || '').trim();
+    const title = decodeBasicHtmlEntities(titleSpanMatch?.[1] || titleAttrMatch?.[1] || altTitle || '').trim();
     if (!title || title.length < 2) continue;
 
     const ratingMatch = block.match(/class="gnrd-(?:cm-)?rating"[^>]*>★?\s*([\d.]+)/i);
@@ -334,7 +405,7 @@ export function parseGnulaCardsFromHtml(html: string, origin = activeGnulaOrigin
     const genres = genresMatch?.[1]
       ? genresMatch[1]
           .split('·')
-          .map((g) => g.trim())
+          .map((g) => decodeBasicHtmlEntities(g).trim())
           .filter(Boolean)
       : [];
 
@@ -391,12 +462,12 @@ export function parseGnulaCardsFromHtml(html: string, origin = activeGnulaOrigin
 
       const imgSrc =
         block.match(/<img[^>]+(?:data-lazy-src|data-src|src)=["']([^"']+)["']/i)?.[1]?.trim() || '';
-      const title = (
+      const title = decodeBasicHtmlEntities(
         block.match(/<span[^>]*class=["'][^"']*title[^"']*["'][^>]*>([^<]{2,140})<\/span>/i)?.[1] ||
-        block.match(/<h[234][^>]*>([^<]{2,140})<\/h[234]>/i)?.[1] ||
-        attrs.match(/\btitle=["']([^"']{2,140})["']/i)?.[1] ||
-        block.match(/<img[^>]+alt=["']([^"']{2,140})["']/i)?.[1] ||
-        ''
+          block.match(/<h[234][^>]*>([^<]{2,140})<\/h[234]>/i)?.[1] ||
+          attrs.match(/\btitle=["']([^"']{2,140})["']/i)?.[1] ||
+          block.match(/<img[^>]+alt=["']([^"']{2,140})["']/i)?.[1] ||
+          ''
       ).trim();
       if (!title || title.length < 2) continue;
 
@@ -440,16 +511,16 @@ export function parseGnulaHtmlMetadata(html: string, resolvedUrl = ''): GnulaPag
     html.match(/<span\s+class="gnrd-sr">([^<]+)<\/span>/i) ||
     html.match(/<h1[^>]*class="[^"]*gnrd-fi-title[^"]*"[^>]*>([^<]+)<\/h1>/i);
   const titleTagMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-  const tagClean = String(titleTagMatch?.[1] || '')
+  const tagClean = decodeBasicHtmlEntities(String(titleTagMatch?.[1] || ''))
     .replace(/\(((?:19|20)\d{2})\)[\s\S]*$/i, '')
     .replace(/\s*\|\s*Gnula[\s\S]*$/i, '')
     .replace(/^Ver\s+/i, '')
     .replace(/\s+Online[\s\S]*$/i, '')
     .trim();
-  const cleanTitle = h1Match?.[1] ? h1Match[1].trim() : tagClean;
+  const cleanTitle = decodeBasicHtmlEntities(h1Match?.[1] || '').trim() || tagClean;
 
   const origMatch = html.match(/<div\s+class="gnrd-fi-orig">([^<]+)<\/div>/i);
-  const origTitle = origMatch?.[1] ? origMatch[1].trim() : '';
+  const origTitle = decodeBasicHtmlEntities(origMatch?.[1] || '').trim();
 
   const yearMatch =
     html.match(/<span\s+class="gnrd-eyebrow">[^<]*?((?:19|20)\d{2})<\/span>/i) ||
@@ -469,13 +540,16 @@ export function parseGnulaHtmlMetadata(html: string, resolvedUrl = ''): GnulaPag
   const durationMin =
     parseDurationTextToMinutes(isoDur) || parseDurationTextToMinutes(durationText) || 0;
 
-  const director =
+  const director = decodeBasicHtmlEntities(
     html.match(/"director"\s*:\s*\[\s*\{[^}]*"name"\s*:\s*"([^"]+)"/i)?.[1]?.trim() ||
-    html.match(/"director"\s*:\s*\{\s*[^}]*"name"\s*:\s*"([^"]+)"/i)?.[1]?.trim() ||
-    '';
+      html.match(/"director"\s*:\s*\{\s*[^}]*"name"\s*:\s*"([^"]+)"/i)?.[1]?.trim() ||
+      ''
+  ).trim();
 
   const pMatch = html.match(/<p\s+class="gnrd-fi-syn[^"]*"[^>]*>([\s\S]*?)<\/p>/i);
-  const overview = pMatch?.[1] ? pMatch[1].replace(/<[^>]+>/g, '').trim() : '';
+  const overview = pMatch?.[1]
+    ? decodeBasicHtmlEntities(pMatch[1].replace(/<[^>]+>/g, '')).trim()
+    : '';
 
   const bgMatch = html.match(
     /class="gnrd-fi-bg\s*"[^>]*style="background-image:url\(['"]([^'"]+)['"]\)"/i
@@ -486,7 +560,7 @@ export function parseGnulaHtmlMetadata(html: string, resolvedUrl = ''): GnulaPag
   const poster = posterMatch?.[1] ? posterMatch[1].trim() : '';
 
   const genres = [...html.matchAll(/class="gnrd-fi-genre"[^>]*>([^<]+)</gi)]
-    .map((gm) => String(gm[1] || '').trim())
+    .map((gm) => decodeBasicHtmlEntities(String(gm[1] || '')).trim())
     .filter(Boolean);
 
   const pidTokMatch = html.match(

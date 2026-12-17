@@ -505,23 +505,33 @@ export async function curlGetText(
           if (v) args.push('-H', `${k}: ${String(v).replace(/[\r\n\0]+/g, ' ')}`);
         }
         args.push('--', targetUrl);
-        execFile('curl', args, { maxBuffer: 45 * 1024 * 1024, signal }, (err, stdout, stderr) => {
-          if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
-            return reject(new DOMException('The operation was aborted.', 'AbortError'));
+        execFile(
+          'curl',
+          args,
+          {
+            maxBuffer: 45 * 1024 * 1024,
+            signal,
+            timeout: Math.max(4_000, maxTimeSec * 1000 + 2_000),
+            killSignal: 'SIGKILL',
+          },
+          (err, stdout, stderr) => {
+            if (signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
+              return reject(new DOMException('The operation was aborted.', 'AbortError'));
+            }
+            if (err && !stdout) {
+              return reject(new Error(stderr || err.message));
+            }
+            const raw = String(stdout || '');
+            const markerIdx = raw.lastIndexOf('\n__FINAL_URL__:');
+            if (markerIdx !== -1) {
+              return resolve({
+                text: raw.slice(0, markerIdx),
+                effectiveUrl: raw.slice(markerIdx + 15).trim() || targetUrl,
+              });
+            }
+            resolve({ text: raw, effectiveUrl: targetUrl });
           }
-          if (err && !stdout) {
-            return reject(new Error(stderr || err.message));
-          }
-          const raw = String(stdout || '');
-          const markerIdx = raw.lastIndexOf('\n__FINAL_URL__:');
-          if (markerIdx !== -1) {
-            return resolve({
-              text: raw.slice(0, markerIdx),
-              effectiveUrl: raw.slice(markerIdx + 15).trim() || targetUrl,
-            });
-          }
-          resolve({ text: raw, effectiveUrl: targetUrl });
-        });
+        );
       })
   );
 }
@@ -570,7 +580,12 @@ export async function curlGetBufferWithStatus(
           execFile(
             'curl',
             args,
-            { encoding: 'buffer', maxBuffer: 25 * 1024 * 1024 },
+            {
+              encoding: 'buffer',
+              maxBuffer: 25 * 1024 * 1024,
+              timeout: Math.max(4_000, maxTimeSec * 1000 + 2_000),
+              killSignal: 'SIGKILL',
+            },
             (err, stdout, stderr) => {
               const outBuf = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout || '');
               const idx = outBuf.lastIndexOf(marker);
@@ -656,42 +671,54 @@ export async function curlPostJsonText(
   maxTimeSec = 5
 ): Promise<string> {
   const spainProxy = getSpainProxyUrlForTarget(url);
-  return new Promise((resolve) => {
-    const args = [
-      '-4',
-      '-sS',
-      '-L',
-      '-k',
-      ...CURL_SAFE_PROTO_ARGS,
-      '--compressed',
-      '--connect-timeout',
-      String(Math.min(3, Math.max(2, maxTimeSec))),
-      '--max-time',
-      String(maxTimeSec),
-      ...(spainProxy ? ['--proxy', spainProxy] : []),
-      '-X',
-      'POST',
-      '-H',
-      'Content-Type: application/json',
-    ];
-    for (const [k, v] of Object.entries(headers)) {
-      if (v && k.toLowerCase() !== 'content-type') {
-        args.push('-H', `${k}: ${String(v).replace(/[\r\n\0]+/g, ' ')}`);
-      }
-    }
-    args.push('-d', JSON.stringify(payload), '--', url);
-    execFile('curl', args, { maxBuffer: 4 * 1024 * 1024 }, (err, stdout) => {
-      if (err && !stdout) return resolve('');
-      resolve(String(stdout || ''));
-    });
-  });
+  return withCurlSpawnSlot(
+    () =>
+      new Promise((resolve) => {
+        const args = [
+          '-4',
+          '-sS',
+          '-L',
+          '-k',
+          ...CURL_SAFE_PROTO_ARGS,
+          '--compressed',
+          '--connect-timeout',
+          String(Math.min(3, Math.max(2, maxTimeSec))),
+          '--max-time',
+          String(maxTimeSec),
+          ...(spainProxy ? ['--proxy', spainProxy] : []),
+          '-X',
+          'POST',
+          '-H',
+          'Content-Type: application/json',
+        ];
+        for (const [k, v] of Object.entries(headers)) {
+          if (v && k.toLowerCase() !== 'content-type') {
+            args.push('-H', `${k}: ${String(v).replace(/[\r\n\0]+/g, ' ')}`);
+          }
+        }
+        args.push('-d', JSON.stringify(payload), '--', url);
+        execFile(
+          'curl',
+          args,
+          {
+            maxBuffer: 4 * 1024 * 1024,
+            timeout: Math.max(4_000, maxTimeSec * 1000 + 2_000),
+            killSignal: 'SIGKILL',
+          },
+          (err, stdout) => {
+            if (err && !stdout) return resolve('');
+            resolve(String(stdout || ''));
+          }
+        );
+      })
+  );
 }
 
-export async function fetchTextWithCurlFallback(
+export async function fetchTextWithStatusAndCurlFallback(
   url: string,
   headers: Record<string, string>,
   timeoutMs = 3500
-): Promise<string> {
+): Promise<{ text: string; status: number }> {
   if (!shouldBypassNodeFetch(url)) {
     try {
       const res = await streamingFetch(url, {
@@ -700,14 +727,13 @@ export async function fetchTextWithCurlFallback(
       });
       if (res.ok) {
         const txt = await res.text();
-        if (txt) return txt;
-        return '';
+        return { text: txt || '', status: res.status || 200 };
       }
       void res.body?.cancel().catch(() => {});
       // Only escalate to HTTP/2 / curl on genuine 403/406 TLS-fingerprint blocks.
       // Never fork curl for 404/410/5xx/429 responses on dead or overloaded mirrors!
       if (res.status !== 403 && res.status !== 406) {
-        return '';
+        return { text: '', status: res.status || 0 };
       }
       markHostNeedsCurlFallback(url);
     } catch (err) {
@@ -717,7 +743,7 @@ export async function fetchTextWithCurlFallback(
           : String(err || '');
       // Dead mirror / timeout / DNS failure / refused socket will also fail in curl — don't waste a fork!
       if (/TimeoutError|AbortError|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|EHOSTUNREACH|ERR_SSRF/i.test(msg)) {
-        return '';
+        return { text: '', status: 0 };
       }
     }
   }
@@ -728,7 +754,17 @@ export async function fetchTextWithCurlFallback(
     false,
     false
   ).catch(() => ({ text: '' }));
-  return fb.text || '';
+  const txt = fb.text || '';
+  return { text: txt, status: txt ? 200 : 0 };
+}
+
+export async function fetchTextWithCurlFallback(
+  url: string,
+  headers: Record<string, string>,
+  timeoutMs = 3500
+): Promise<string> {
+  const res = await fetchTextWithStatusAndCurlFallback(url, headers, timeoutMs);
+  return res.text;
 }
 
 export async function probeHlsSegmentHealth(rawM3u8Url: string, origin: string): Promise<boolean> {

@@ -11,6 +11,10 @@ import {
 } from '../httpHelpers.ts';
 import { unpackVidhideToHls } from '../vidhideHelpers/directHostUnpackers.ts';
 import {
+  isLearnedEntityInCooldown,
+  recordSignalOutcome,
+} from '../../services/signalLearningEngine.ts';
+import {
   decryptVidRockToken,
   extractVidRockHlsTracks,
   extractVidsrcBuzzHlsTracks,
@@ -115,6 +119,7 @@ function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T)
     promise,
     new Promise<T>((resolve) => {
       timer = setTimeout(() => resolve(fallback), timeoutMs);
+      timer.unref?.();
     }),
   ]).finally(() => {
     if (timer) clearTimeout(timer);
@@ -130,11 +135,25 @@ export async function extractBingetrixEnglishTracks(opts: {
   const cleanId = String(opts.tmdbId || '').replace(/\D/g, '');
   if (!cleanId) return [];
 
-  const stampFallbackLabel = (t: TrackRecord): TrackRecord => ({
+  const mType = opts.mediaType === 'tv' ? 'tv' : 'movie';
+  const sourceRef =
+    mType === 'tv' && opts.season && opts.episode
+      ? `https://bingetrix.sc/watch/tv/${cleanId}/${opts.season}/${opts.episode}`
+      : `https://bingetrix.sc/watch/${cleanId}`;
+
+  const stampFallbackTrack = (t: TrackRecord, idx: number): TrackRecord => ({
     ...t,
-    label: /^bingetrix\b/i.test(String(t.label || ''))
+    id:
+      String(t.id || '').startsWith('bingetrix-') || String(t.id || '').startsWith('vidbuzz-')
+        ? t.id
+        : `bingetrix-${mType}-${cleanId}-s${idx + 1}`,
+    label: /bingetrix/i.test(String(t.label || ''))
       ? t.label
       : `BingeTrix · ${String(t.label || 'English HD').trim()}`,
+    sourceUrl: String(t.sourceUrl || '').startsWith('https://vidsrc.buzz')
+      ? t.sourceUrl
+      : sourceRef,
+    resolverType: t.resolverType || 'direct_hls',
   });
 
   const fallbackPromise = (async (): Promise<TrackRecord[]> => {
@@ -146,7 +165,7 @@ export async function extractBingetrixEnglishTracks(opts: {
           season: opts.season,
           episode: opts.episode,
         }),
-        6_500,
+        4_500,
         [] as TrackRecord[]
       ),
       raceWithTimeout(
@@ -156,69 +175,109 @@ export async function extractBingetrixEnglishTracks(opts: {
           season: opts.season,
           episode: opts.episode,
         }),
-        6_500,
+        4_500,
         [] as TrackRecord[]
       ),
     ]);
     const combined: TrackRecord[] = [];
     if (rockRes.status === 'fulfilled' && rockRes.value.length > 0) {
-      combined.push(...rockRes.value.map(stampFallbackLabel));
+      combined.push(...rockRes.value);
     }
     if (buzzRes.status === 'fulfilled' && buzzRes.value.length > 0) {
-      combined.push(...buzzRes.value.map(stampFallbackLabel));
+      combined.push(...buzzRes.value);
     }
-    return combined;
+    return combined.map(stampFallbackTrack);
   })();
 
-  try {
-    const mType = opts.mediaType === 'tv' ? 'tv' : 'movie';
-    const vsQuery =
-      mType === 'tv' && opts.season && opts.episode
-        ? `type=tv&id=${cleanId}&season=${opts.season}&episode=${opts.episode}`
-        : `type=movie&id=${cleanId}`;
+  const screenfetchCool = isLearnedEntityInCooldown('vod', 'vod_mirror', 'bingetrix:screenfetch4.cyou');
+  if (screenfetchCool) {
+    return await fallbackPromise.catch(() => []);
+  }
 
-    const vsRaw = await curlGetText(
-      `https://screenfetch4.cyou/vs_src.php?${vsQuery}`,
-      {
-        Referer: `https://screenfetch4.cyou/embed/${mType}?tmdb=${cleanId}&o=https%3A%2F%2Fbingetrix.sc`,
-        'User-Agent': CHROME_UA,
-      },
-      4
-    ).catch(() => ({ text: '' }));
-    const vsJson = safeJsonParse<BingetrixVsResponse>(vsRaw.text);
-    if (!vsJson?.src) return await fallbackPromise;
+  const screenfetchPromise = (async (): Promise<TrackRecord[]> => {
+    const started = Date.now();
+    try {
+      const vsQuery =
+        mType === 'tv' && opts.season && opts.episode
+          ? `type=tv&id=${cleanId}&season=${opts.season}&episode=${opts.episode}`
+          : `type=movie&id=${cleanId}`;
 
-    const playerOrigin = new URL(vsJson.src).origin;
-    const { text: landingHtml } = await curlGetText(
-      vsJson.src,
-      {
-        Referer: 'https://screenfetch4.cyou/',
-        Origin: 'https://screenfetch4.cyou',
-        'Accept-Language': 'en-US,en;q=0.9,es;q=0.8',
-        'User-Agent': CHROME_UA,
-      },
-      4
-    ).catch(() => ({ text: '' }));
+      const vsRaw = await curlGetText(
+        `https://screenfetch4.cyou/vs_src.php?${vsQuery}`,
+        {
+          Referer: `https://screenfetch4.cyou/embed/${mType}?tmdb=${cleanId}&o=https%3A%2F%2Fbingetrix.sc`,
+          'User-Agent': CHROME_UA,
+        },
+        3
+      ).catch(() => ({ text: '' }));
+      const vsJson = safeJsonParse<BingetrixVsResponse>(vsRaw.text);
+      if (!vsJson?.src) {
+        recordSignalOutcome({
+          domain: 'vod',
+          entityType: 'vod_mirror',
+          entityKey: 'bingetrix:screenfetch4.cyou',
+          ok: false,
+          latencyMs: Date.now() - started,
+          errorMessage: 'screenfetch_no_src',
+          htmlSnippet: vsRaw.text,
+          source: 'runtime',
+        });
+        return [];
+      }
 
-    const cfgMatch = landingHtml.match(/window\.CFG\s*=\s*(\{[^;]+\});/);
-    const cfg = safeJsonParse<BingetrixCfgResponse>(cfgMatch?.[1]);
-    if (!cfg?.playerUrl) return await fallbackPromise;
+      const playerOrigin = new URL(vsJson.src).origin;
+      const { text: landingHtml } = await curlGetText(
+        vsJson.src,
+        {
+          Referer: 'https://screenfetch4.cyou/',
+          Origin: 'https://screenfetch4.cyou',
+          'Accept-Language': 'en-US,en;q=0.9,es;q=0.8',
+          'User-Agent': CHROME_UA,
+        },
+        3
+      ).catch(() => ({ text: '' }));
 
-    const { text: playerHtml } = await curlGetText(
-      `${playerOrigin}${cfg.playerUrl}`,
-      { Referer: vsJson.src, 'User-Agent': CHROME_UA },
-      4
-    ).catch(() => ({ text: '' }));
+      const cfgMatch = landingHtml.match(/window\.CFG\s*=\s*(\{[^;]+\});/);
+      const cfg = safeJsonParse<BingetrixCfgResponse>(cfgMatch?.[1]);
+      if (!cfg?.playerUrl) {
+        recordSignalOutcome({
+          domain: 'vod',
+          entityType: 'vod_mirror',
+          entityKey: 'bingetrix:screenfetch4.cyou',
+          ok: false,
+          latencyMs: Date.now() - started,
+          errorMessage: 'screenfetch_no_cfg',
+          htmlSnippet: landingHtml,
+          source: 'runtime',
+        });
+        return [];
+      }
 
-    const pCfgMatch = playerHtml.match(/window\.CONFIG\s*=\s*(\{[^;]+\});/);
-    const pCfg = safeJsonParse<BingetrixPlayerCfg>(pCfgMatch?.[1]);
-    if (!pCfg?.apiToken || (pCfg?.turnstile && !String(pCfg.apiToken).trim())) {
-      return await fallbackPromise;
-    }
+      const { text: playerHtml } = await curlGetText(
+        `${playerOrigin}${cfg.playerUrl}`,
+        { Referer: vsJson.src, 'User-Agent': CHROME_UA },
+        3
+      ).catch(() => ({ text: '' }));
+
+      const pCfgMatch = playerHtml.match(/window\.CONFIG\s*=\s*(\{[^;]+\});/);
+      const pCfg = safeJsonParse<BingetrixPlayerCfg>(pCfgMatch?.[1]);
+      if (!pCfg?.apiToken || (pCfg?.turnstile && !String(pCfg.apiToken).trim())) {
+        recordSignalOutcome({
+          domain: 'vod',
+          entityType: 'vod_mirror',
+          entityKey: 'bingetrix:screenfetch4.cyou',
+          ok: false,
+          latencyMs: Date.now() - started,
+          errorMessage: pCfg?.turnstile ? 'turnstile_waf_challenge' : 'screenfetch_no_token',
+          htmlSnippet: playerHtml,
+          source: 'runtime',
+        });
+        return [];
+      }
 
     const baseMetaApi = pCfg.metaApi || cfg.metaApi || '';
     const baseStreamApi = pCfg.api || (baseMetaApi ? `${baseMetaApi}&stream_urls` : '');
-    if (!baseStreamApi) return await fallbackPromise;
+    if (!baseStreamApi) return [];
 
     const streamApiUrl = `${baseStreamApi}${baseStreamApi.includes('?') ? '&' : '?'}api_token=${encodeURIComponent(pCfg.apiToken)}`;
 
@@ -230,10 +289,10 @@ export async function extractBingetrixEnglishTracks(opts: {
         Accept: 'application/json',
         'User-Agent': CHROME_UA,
       },
-      6
+      4
     );
     const apiJson = safeJsonParse<BingetrixStreamApiResponse>(apiText);
-    if (!apiJson) return await fallbackPromise;
+    if (!apiJson) return [];
 
     let rawUrls: string[] = [];
     if (Array.isArray(apiJson?.data?.stream_urls)) {
@@ -260,7 +319,7 @@ export async function extractBingetrixEnglishTracks(opts: {
       }
     }
 
-    if (rawUrls.length === 0) return await fallbackPromise;
+    if (rawUrls.length === 0) return [];
 
     const stampedTracks = await Promise.all(
       rawUrls.slice(0, 3).map(async (rawStreamUrl, idx) => {
@@ -274,7 +333,7 @@ export async function extractBingetrixEnglishTracks(opts: {
               Origin: playerOrigin,
               'User-Agent': CHROME_UA,
             },
-            4
+            3
           )
             .then((r) => r.text)
             .catch(() => '');
@@ -289,10 +348,6 @@ export async function extractBingetrixEnglishTracks(opts: {
           if (!healthy) return null;
 
           const proxyUrl = buildHlsProxyUrl(finalMasterUrl, `${playerOrigin}/`);
-          const sourceRef =
-            mType === 'tv' && opts.season && opts.episode
-              ? `https://bingetrix.sc/watch/tv/${cleanId}/${opts.season}/${opts.episode}`
-              : `https://bingetrix.sc/watch/${cleanId}`;
 
           return {
             id: `bingetrix-en-${mType}-${cleanId}-${idx + 1}`,
@@ -310,10 +365,56 @@ export async function extractBingetrixEnglishTracks(opts: {
     );
 
     const ready = stampedTracks.filter((t): t is NonNullable<typeof t> => Boolean(t));
-    return ready.length > 0 ? ready : await fallbackPromise;
+    recordSignalOutcome({
+      domain: 'vod',
+      entityType: 'vod_mirror',
+      entityKey: 'bingetrix:screenfetch4.cyou',
+      ok: ready.length > 0,
+      latencyMs: Date.now() - started,
+      errorMessage: ready.length > 0 ? undefined : 'screenfetch_no_healthy_hls',
+      source: 'runtime',
+    });
+    return ready;
+    } catch {
+      return [];
+    }
+  })();
+
+  try {
+    const firstWinner = await Promise.any([
+      screenfetchPromise.then((list) => {
+        if (list.length === 0) throw new Error('empty_screenfetch');
+        return list;
+      }),
+      fallbackPromise.then((list) => {
+        if (list.length === 0) throw new Error('empty_fallback');
+        return list;
+      }),
+    ]);
+
+    // Give the sibling a brief 500ms grace to contribute extra mirrors without delaying startup
+    await Promise.race([
+      Promise.allSettled([screenfetchPromise, fallbackPromise]),
+      new Promise<void>((r) => {
+        const t = setTimeout(r, 500);
+        t.unref?.();
+      }),
+    ]);
+
+    const [sfRes, fbRes] = await Promise.all([
+      raceWithTimeout(screenfetchPromise, 30, [] as TrackRecord[]),
+      raceWithTimeout(fallbackPromise, 30, [] as TrackRecord[]),
+    ]);
+
+    const merged = new Map<string, TrackRecord>();
+    for (const tr of [...sfRes, ...fbRes, ...firstWinner]) {
+      const k = tr.resolvedStreamUrl || tr.sourceUrl || tr.id;
+      if (k && !merged.has(k)) merged.set(k, tr);
+    }
+    return Array.from(merged.values());
   } catch (err) {
     logger.warn({ err }, 'extractBingetrixEnglishTracks error');
-    return await fallbackPromise.catch(() => []);
+    return [];
   }
 }
 

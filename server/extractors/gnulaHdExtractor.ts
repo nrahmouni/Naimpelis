@@ -10,6 +10,7 @@ import {
   normalizeGnulaUrl,
   verifyGnulaMetaMatch,
 } from './gnulaHelpers/gnulaMirrorsAndParser.ts';
+import { recordSignalOutcome, rememberVodIdentity } from '../services/signalLearningEngine.ts';
 
 export * from './gnulaHelpers/gnulaMirrorsAndParser.ts';
 export * from './gnulaHelpers/gnulaSearchAndCatalog.ts';
@@ -61,6 +62,7 @@ function resolveGnulaServerHostLabel(rawTitle: string, srcUrl: string): string {
 export async function extractGnulaHdTracks(
   pageUrl: string,
   opts?: {
+    tmdbId?: string | number;
     expectedYear?: string;
     expectedTitleHints?: string[];
     expectedDirector?: string;
@@ -378,7 +380,7 @@ export async function extractGnulaHdTracks(
     const resolverRank = (rt: string) =>
       rt === 'direct_hls' ? 0 : rt === 'vidhide_hls' ? 1 : rt === 'embed_sniff' ? 2 : 3;
 
-    return resolvedItems
+    const tracks = resolvedItems
       .filter((x): x is { track: TrackRecord; hostPriority: number } => Boolean(x))
       .sort((a, b) => {
         const rDiff = resolverRank(a.track.resolverType) - resolverRank(b.track.resolverType);
@@ -388,6 +390,26 @@ export async function extractGnulaHdTracks(
         return a.hostPriority - b.hostPriority;
       })
       .map((x) => x.track);
+
+    if (tracks.length > 0 && opts?.tmdbId) {
+      rememberVodIdentity({
+        mediaType: opts.mediaType === 'tv' ? 'tv' : 'movie',
+        tmdbId: opts.tmdbId,
+        sourceFamily: 'gnula',
+        canonicalUrl: targetUrl,
+        verifiedLangs: tracks.map((t) => t.lang),
+      });
+    }
+    recordSignalOutcome({
+      domain: 'vod',
+      entityType: 'vod_extractor',
+      entityKey: 'gnula',
+      ok: tracks.length > 0,
+      errorClass: tracks.length > 0 ? 'none' : 'item_not_found_404',
+      source: 'runtime',
+    });
+
+    return tracks;
   } catch (err) {
     logger.warn({ err }, 'extractGnulaHdTracks_error');
     return [];

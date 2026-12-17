@@ -55,6 +55,16 @@ import {
   quarantineVodSourceUrl,
 } from '../../services/vodSourceMapService.ts';
 import { isPostgresReady, pgQuery } from '../../db/postgresClient.ts';
+import {
+  getVodSourceTier,
+  isCoreVodIntegrationTrack,
+  isXtreamProviderVodTrack,
+} from '../../services/trackRankingService.ts';
+import {
+  getAdaptiveExtractorBudgetMs,
+  lookupVodIdentity,
+  recordSignalOutcome,
+} from '../../services/signalLearningEngine.ts';
 
 const TMDB_API_KEY = ENV.tmdbApiKey;
 
@@ -280,10 +290,28 @@ export async function handleCatalogMediaExtract(
     persistedSourceTracks = res;
   });
 
-  // Enrich missing direct Movidy/Gnula URLs from our warm indexed catalog (0ms RAM lookup)
-  // and fallback to PostgreSQL master movies/series metadata (<15ms PK lookup) when needed.
+  // Enrich missing direct Movidy/Gnula URLs from learned identity memory, warm indexed catalog (0ms RAM),
+  // and PostgreSQL master movies/series metadata (<15ms PK lookup) when needed.
   let resolvedMovidyUrl = effectiveMovidyUrl;
   let resolvedGnulaUrl = effectiveGnulaUrl;
+  if ((!resolvedMovidyUrl || !resolvedGnulaUrl) && resolvedTmdbId) {
+    if (!resolvedMovidyUrl) {
+      resolvedMovidyUrl =
+        lookupVodIdentity({
+          mediaType: effectiveMediaType,
+          tmdbId: resolvedTmdbId,
+          sourceFamily: 'movidy',
+        })?.canonicalUrl || '';
+    }
+    if (!resolvedGnulaUrl) {
+      resolvedGnulaUrl =
+        lookupVodIdentity({
+          mediaType: effectiveMediaType,
+          tmdbId: resolvedTmdbId,
+          sourceFamily: 'gnula',
+        })?.canonicalUrl || '';
+    }
+  }
   if ((!resolvedMovidyUrl || !resolvedGnulaUrl) && (combinedTitleHints.length > 0 || resolvedTmdbId)) {
     const idxQuery = tmdbResolvedTitle || combinedTitleHints[0] || titleHint || '';
     if (idxQuery.length >= 2) {
@@ -352,6 +380,8 @@ export async function handleCatalogMediaExtract(
         })
       : Promise.resolve();
 
+  const movidyBudgetMs = getAdaptiveExtractorBudgetMs('movidy', 4400);
+  const movidyStartAt = Date.now();
   const movidyP = withExtractTimeout(
     resolveMovidyTracksForCatalog({
       effectiveMovidyUrl: resolvedMovidyUrl,
@@ -364,10 +394,19 @@ export async function handleCatalogMediaExtract(
       season: effectiveSeason,
       episode: effectiveEpisode,
     }),
-    4400,
+    movidyBudgetMs,
     [] as TrackRecord[]
   ).then((res) => {
     movidyTracks = res;
+    recordSignalOutcome({
+      domain: 'vod',
+      entityType: 'vod_extractor',
+      entityKey: 'movidy',
+      ok: res.length > 0,
+      latencyMs: Date.now() - movidyStartAt,
+      errorClass: res.length > 0 ? 'none' : 'item_not_found_404',
+      source: 'runtime',
+    });
   });
 
   const providerP =
@@ -389,6 +428,8 @@ export async function handleCatalogMediaExtract(
         })
       : Promise.resolve();
 
+  const gnulaBudgetMs = getAdaptiveExtractorBudgetMs('gnula', 5600);
+  const gnulaStartAt = Date.now();
   const gnulaExplicitP =
     resolvedGnulaUrl || combinedTitleHints.length > 0
       ? withExtractTimeout(
@@ -404,13 +445,24 @@ export async function handleCatalogMediaExtract(
             effectiveEpisode,
             preferLang,
           }),
-          5600,
+          gnulaBudgetMs,
           [] as TrackRecord[]
         ).then((res) => {
           gnulaTracks = res;
+          recordSignalOutcome({
+            domain: 'vod',
+            entityType: 'vod_extractor',
+            entityKey: 'gnula',
+            ok: res.length > 0,
+            latencyMs: Date.now() - gnulaStartAt,
+            errorClass: res.length > 0 ? 'none' : 'item_not_found_404',
+            source: 'runtime',
+          });
         })
       : Promise.resolve();
 
+  const seriesMetroBudgetMs = getAdaptiveExtractorBudgetMs('seriesmetro', 5200);
+  const seriesMetroStartAt = Date.now();
   const seriesMetroP =
     effectiveMediaType === 'tv' && combinedTitleHints.length > 0
       ? withExtractTimeout(
@@ -421,10 +473,19 @@ export async function handleCatalogMediaExtract(
             episode: effectiveEpisode,
             titleHints: combinedTitleHints,
           }),
-          5200,
+          seriesMetroBudgetMs,
           [] as TrackRecord[]
         ).then((res) => {
           spanishSeriesTracks = res;
+          recordSignalOutcome({
+            domain: 'vod',
+            entityType: 'vod_extractor',
+            entityKey: 'seriesmetro',
+            ok: res.length > 0,
+            latencyMs: Date.now() - seriesMetroStartAt,
+            errorClass: res.length > 0 ? 'none' : 'item_not_found_404',
+            source: 'runtime',
+          });
         })
       : Promise.resolve();
 
@@ -508,6 +569,8 @@ export async function handleCatalogMediaExtract(
     })
     .catch(() => {});
 
+  const bingetrixBudgetMs = getAdaptiveExtractorBudgetMs('bingetrix', 5200);
+  const bingetrixStartAt = Date.now();
   const bingetrixP = resolvedTmdbId
     ? withExtractTimeout(
         extractBingetrixEnglishTracks({
@@ -516,10 +579,19 @@ export async function handleCatalogMediaExtract(
           season: effectiveMediaType === 'tv' ? effectiveSeason : undefined,
           episode: effectiveMediaType === 'tv' ? effectiveEpisode : undefined,
         }),
-        5200,
+        bingetrixBudgetMs,
         [] as TrackRecord[]
       ).then((res) => {
         bingetrixTracks = res;
+        recordSignalOutcome({
+          domain: 'vod',
+          entityType: 'vod_extractor',
+          entityKey: 'bingetrix',
+          ok: res.length > 0,
+          latencyMs: Date.now() - bingetrixStartAt,
+          errorClass: res.length > 0 ? 'none' : 'item_not_found_404',
+          source: 'runtime',
+        });
       })
     : Promise.resolve();
 
@@ -700,19 +772,6 @@ export async function handleCatalogMediaExtract(
     return id.split('-')[0] || 'other';
   };
 
-  const isCoreVodIntegrationTrack = (track: TrackRecord): boolean => {
-    const group = getTrackSourceGroup(track);
-    return (
-      group === 'movidy' ||
-      group === 'gnula' ||
-      group === 'seriesmetro' ||
-      group === 'bingetrix' ||
-      group === 'vidbuzz' ||
-      group === 'vidrock' ||
-      group === 'embed69'
-    );
-  };
-
   const attachDiscoveredIntegrationTracks = async (
     baseSelection: NonNullable<Awaited<ReturnType<typeof resolveOrderedCandidateTracks>>>,
     waitBudgetMs: number
@@ -740,9 +799,65 @@ export async function handleCatalogMediaExtract(
     });
     if (extraBackups.length === 0) return baseSelection;
     orderedTracks = enrichedSnap.orderedTracks;
+
+    const currentPrimaryTier = getVodSourceTier(baseSelection.resolvedTrack);
+    const coreUpgradeCandidates = enrichedSnap.orderedTracks.filter(
+      (tr) => getVodSourceTier(tr) < currentPrimaryTier && isCoreVodIntegrationTrack(tr)
+    );
+
+    if (coreUpgradeCandidates.length > 0 && Date.now() - extractStartedAt < 9_200) {
+      const upgradeResolveBudget = Math.min(3_200, Math.max(900, 9_600 - (Date.now() - extractStartedAt)));
+      const upgraded = await resolveOrderedCandidateTracks({
+        orderedTracks: coreUpgradeCandidates,
+        getLangScore: enrichedSnap.getLangScore,
+        sourcePriority: enrichedSnap.sourcePriority,
+        getTrackHealthScore: enrichedSnap.getTrackHealthScore,
+        isSandboxedFrame,
+        directOnly: true,
+        maxResolveBudgetMs: upgradeResolveBudget,
+        hardStopAt: extractStartedAt + 9_800,
+        deadUrls,
+      });
+
+      if (upgraded && upgraded.resolvedTrack) {
+        const mergedMap = new Map<string, TrackRecord>();
+        for (const tr of [
+          ...upgraded.validTracks,
+          ...extraBackups,
+          ...baseSelection.validTracks,
+        ]) {
+          if (!mergedMap.has(tr.id)) {
+            mergedMap.set(tr.id, tr);
+          }
+        }
+        const reRanked = rankCandidateTracks({
+          allDiscovered: Array.from(mergedMap.values()),
+          preferLang,
+          isVestLink,
+          hasExplicitMovidyUrl,
+          hasExplicitGnulaUrl,
+          healthMap: channelHealthMonitor.getAllTrackStatuses(),
+        }).orderedTracks;
+        const primaryId = upgraded.resolvedTrack.id;
+        const sortedValid = [
+          upgraded.resolvedTrack,
+          ...reRanked.filter((tr) => tr.id !== primaryId),
+        ];
+        return {
+          primaryStreamUrl: upgraded.primaryStreamUrl,
+          primaryMode: upgraded.primaryMode,
+          resolvedTrack: upgraded.resolvedTrack,
+          validTracks: sortedValid,
+        };
+      }
+    }
+
+    const mergedSimple = [...baseSelection.validTracks, ...extraBackups].sort(
+      (a, b) => getVodSourceTier(a) - getVodSourceTier(b)
+    );
     return {
       ...baseSelection,
-      validTracks: [...baseSelection.validTracks, ...extraBackups],
+      validTracks: mergedSimple,
     };
   };
 
@@ -817,9 +932,13 @@ export async function handleCatalogMediaExtract(
         if (matchesPreferred0) {
           resolvedSelection = wave0Result;
           orderedTracks = snap0.orderedTracks;
+          const hasCorePrimary0 = isCoreVodIntegrationTrack(wave0Result.resolvedTrack);
           const hasCoreInWave0 = wave0Result.validTracks.some(isCoreVodIntegrationTrack);
-          if (!hasCoreInWave0 || wave0Result.validTracks.length < 3) {
-            resolvedSelection = await attachDiscoveredIntegrationTracks(resolvedSelection, 2400);
+          if (!hasCorePrimary0 || !hasCoreInWave0 || wave0Result.validTracks.length < 3) {
+            resolvedSelection = await attachDiscoveredIntegrationTracks(
+              resolvedSelection,
+              !hasCorePrimary0 ? 3_000 : 2_200
+            );
           }
         } else {
           wave1FallbackSelection = wave0Result;
@@ -834,7 +953,14 @@ export async function handleCatalogMediaExtract(
 
   if (!resolvedSelection && !allDiscoverySettled) {
     const snap1 = buildRankedSnapshot();
-    if (snap1.orderedTracks.length > 0) {
+    const wave1HasCoreVod = snap1.orderedTracks.some(isCoreVodIntegrationTrack);
+    const wave1HasUsefulLang = snap1.orderedTracks.some((tr) => {
+      const l = String(tr.lang || '').toUpperCase();
+      return l === preferLang || ((preferLang === 'ES' || preferLang === 'LAT') && (l === 'ES' || l === 'LAT' || l === 'VOSE'));
+    });
+    // Only run Wave 1 probing now if Core VOD arrived OR we already have a useful language track;
+    // never burn 2.5s probing foreign Xtream MKVs while Movidy/Gnula/BingeTrix are still discovering!
+    if (snap1.orderedTracks.length > 0 && (wave1HasCoreVod || wave1HasUsefulLang)) {
       const wave1Result = await resolveOrderedCandidateTracks({
         orderedTracks: snap1.orderedTracks,
         getLangScore: snap1.getLangScore,
@@ -854,7 +980,10 @@ export async function handleCatalogMediaExtract(
           resolvedSelection = wave1Result;
           orderedTracks = snap1.orderedTracks;
           const hasCoreInWave1 = wave1Result.validTracks.some(isCoreVodIntegrationTrack);
+          const landedOnXtream =
+            Boolean(wave1Result.resolvedTrack) && isXtreamProviderVodTrack(wave1Result.resolvedTrack);
           const isFragilePrimary =
+            landedOnXtream ||
             wave1Result.primaryMode === 'direct' ||
             /\.(?:mkv|avi)(?:$|\?)/i.test(wave1Result.primaryStreamUrl) ||
             wave1Result.validTracks.length < 3 ||
@@ -862,7 +991,7 @@ export async function handleCatalogMediaExtract(
           if (isFragilePrimary && !allDiscoverySettled) {
             resolvedSelection = await attachDiscoveredIntegrationTracks(
               resolvedSelection,
-              hasCoreInWave1 ? 900 : 2200
+              landedOnXtream || !hasCoreInWave1 ? 2600 : 900
             );
           }
         } else {
@@ -1159,14 +1288,23 @@ export async function handleCatalogMediaExtract(
       subtitlesPromise,
     });
     if (authorizedVod.expiresAt > 0) result.expiresAt = Math.min(result.expiresAt, authorizedVod.expiresAt);
-    void persistVodSourceMap({
-      mediaType: effectiveMediaType,
-      tmdbId: resolvedTmdbId,
-      title: tmdbResolvedTitle || extractedMovidyCleanTitle || extractedGnulaCleanTitle || titleHint,
-      season: effectiveMediaType === 'tv' ? effectiveSeason : undefined,
-      episode: effectiveMediaType === 'tv' ? effectiveEpisode : undefined,
-      tracks: resolvedSelection.validTracks,
-    }).catch(() => {});
+    const hasCoreVodTrack = resolvedSelection.validTracks.some(isCoreVodIntegrationTrack);
+    if (!hasCoreVodTrack) {
+      result.expiresAt = Math.min(result.expiresAt, Date.now() + 60_000);
+    }
+    const shouldPersistSourceMap =
+      hasCoreVodTrack ||
+      !persistedSourceTracks.some(isCoreVodIntegrationTrack);
+    if (shouldPersistSourceMap) {
+      void persistVodSourceMap({
+        mediaType: effectiveMediaType,
+        tmdbId: resolvedTmdbId,
+        title: tmdbResolvedTitle || extractedMovidyCleanTitle || extractedGnulaCleanTitle || titleHint,
+        season: effectiveMediaType === 'tv' ? effectiveSeason : undefined,
+        episode: effectiveMediaType === 'tv' ? effectiveEpisode : undefined,
+        tracks: resolvedSelection.validTracks,
+      }).catch(() => {});
+    }
     setCache(cacheKey, result);
     return sendOk(result);
   }

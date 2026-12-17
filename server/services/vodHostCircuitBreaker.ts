@@ -8,6 +8,11 @@
  */
 import { redisGetRawJson, redisSetRawJson } from '../db/redisClient.ts';
 import { REDIS_V1_PREFIX } from './redisCatalogCache.ts';
+import {
+  getLearnedEntityPenalty,
+  isLearnedEntityInCooldown,
+  recordSignalOutcome,
+} from './signalLearningEngine.ts';
 
 interface HostStats {
   consecutiveFailures: number;
@@ -122,6 +127,15 @@ export function recordVodHostOutcome(
     });
   }
 
+  recordSignalOutcome({
+    domain: 'vod',
+    entityType: 'vod_host',
+    entityKey: host,
+    ok,
+    latencyMs: clampedLatency,
+    source: 'runtime',
+  });
+
   scheduleRedisFlush();
 }
 
@@ -129,22 +143,22 @@ export function isVodHostInCooldown(rawUrl: string | undefined | null): boolean 
   const host = extractVodHostKey(rawUrl);
   if (!host) return false;
   const stat = hostStatsMap.get(host);
-  if (!stat) return false;
-  if (stat.cooldownUntil > Date.now()) return true;
-  return false;
+  if (stat && stat.cooldownUntil > Date.now()) return true;
+  return isLearnedEntityInCooldown('vod', 'vod_host', host);
 }
 
 export function getVodHostPenaltyScore(rawUrl: string | undefined | null): number {
   const host = extractVodHostKey(rawUrl);
   if (!host) return 0;
+  const learnedPenalty = getLearnedEntityPenalty('vod', 'vod_host', host);
   const stat = hostStatsMap.get(host);
-  if (!stat) return 0;
+  if (!stat) return learnedPenalty;
   const now = Date.now();
-  if (now - stat.updatedAt > STATS_TTL_MS) return 0;
-  if (stat.cooldownUntil > now) return 2500;
+  if (now - stat.updatedAt > STATS_TTL_MS) return learnedPenalty;
+  if (stat.cooldownUntil > now) return Math.max(2500, learnedPenalty);
   const failPenalty = stat.consecutiveFailures * 180;
   const latencyScore = Math.min(350, Math.round(stat.ewmaLatencyMs / 12));
-  return failPenalty + latencyScore;
+  return Math.max(failPenalty + latencyScore, learnedPenalty);
 }
 
 export function resetVodHostCircuitBreakerForTest(): void {

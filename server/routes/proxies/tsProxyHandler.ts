@@ -944,6 +944,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           }
           clearCurlDrainListener();
           req.off('close', onCurlClose);
+          res.off('close', onCurlClose);
           res.off('close', clearCurlDrainListener);
         };
 
@@ -993,6 +994,8 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           }
           if (!res.writableEnded) res.end();
           try {
+            child.stdout.destroy();
+            child.stderr.destroy();
             child.kill('SIGKILL');
           } catch {
             // ignore
@@ -1062,6 +1065,8 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           if (!res.writableEnded) {
             clientAborted = true;
             try {
+              child.stdout.destroy();
+              child.stderr.destroy();
               child.kill('SIGKILL');
             } catch {
               // ignore
@@ -1070,6 +1075,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           settleCurl();
         };
         req.once('close', onCurlClose);
+        res.once('close', onCurlClose);
         res.once('close', clearCurlDrainListener);
 
         child.stdout.on('data', (chunk: Buffer) => {

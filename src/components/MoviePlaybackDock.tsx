@@ -17,6 +17,26 @@ import { PosterImage } from './ui/PosterImage';
 import { LanguageBadge } from './ui/LanguageBadge';
 import { studioFetch } from '../utils/studioApi';
 
+function decodeUiHtmlEntities(raw: string | undefined | null): string {
+  const s = String(raw || '');
+  if (!s || !s.includes('&')) return s;
+  return s
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;|&apos;|&#x0*27;/gi, "'")
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#(\d+);/g, (_m, dec) => {
+      const n = Number(dec);
+      return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+      const n = parseInt(hex, 16);
+      return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : '';
+    });
+}
+
 export interface ActiveMovieContext {
   tmdbId?: number;
   title: string;
@@ -100,16 +120,18 @@ export const MoviePlaybackDock: React.FC<MoviePlaybackDockProps> = ({
     };
   }, [movie.tmdbId, movie.title, movie.year, movie.mediaType, lang]);
 
-  const title = details?.title || movie.title;
+  const title = decodeUiHtmlEntities(details?.title || movie.title);
   const poster = details?.poster || movie.poster;
-  const overview = details?.overview || movie.overview;
+  const overview = decodeUiHtmlEntities(details?.overview || movie.overview);
   const year = details?.year || movie.year;
   const rating = details?.rating;
   const runtime = details?.runtimeText;
-  const genres = details?.genres || [];
+  const genres = (details?.genres || []).map((g) => decodeUiHtmlEntities(g));
   const cast = details?.cast || [];
   const isSeriesDock = movie.mediaType === 'tv';
-  const similarMovies = (details?.similar || []).filter((item) => item.title && item.title !== title);
+  const similarMovies = (details?.similar || [])
+    .map((item) => ({ ...item, title: decodeUiHtmlEntities(item.title) }))
+    .filter((item) => item.title && item.title !== title);
 
   const askMovieAi = async (question: string) => {
     const q = question.trim();

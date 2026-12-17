@@ -1,4 +1,10 @@
 import type { XtreamAccountCredential } from '../../config/defaultProviders.ts';
+import {
+  getLearnedEntityPenalty,
+  inferLiveContextBucket,
+  isLearnedEntityInCooldown,
+  recordSignalOutcome,
+} from '../signalLearningEngine.ts';
 
 export interface AccountRuntimeMeta {
   activeCons?: number;
@@ -40,9 +46,12 @@ export function rankProviderAccounts(
   const activeAccounts = accounts.filter((acc) => acc.active !== false);
   const effectiveAccounts = activeAccounts.length > 0 ? activeAccounts : [];
   if (effectiveAccounts.length === 0) return [];
+  const contextBucket = inferLiveContextBucket(now);
   const entries: RankedAccountEntry[] = effectiveAccounts.map((account, index) => {
-    const meta = metaMap.get(buildAccountMetaKey(providerId, account));
-    const cooling = Boolean(meta?.cooldownUntil && meta.cooldownUntil > now);
+    const accountKey = buildAccountMetaKey(providerId, account);
+    const meta = metaMap.get(accountKey);
+    const learnedCooling = isLearnedEntityInCooldown('live', 'live_account', accountKey, contextBucket, now);
+    const cooling = Boolean((meta?.cooldownUntil && meta.cooldownUntil > now) || learnedCooling);
     const maxCons =
       typeof meta?.maxConnections === 'number' && meta.maxConnections > 0 ? meta.maxConnections : 1;
     const activeCons =
@@ -56,8 +65,10 @@ export function rankProviderAccounts(
 
   return [...pool].sort((a, b) => {
     if (a.cooling !== b.cooling) return a.cooling ? 1 : -1;
-    const aMeta = metaMap.get(buildAccountMetaKey(providerId, a.account));
-    const bMeta = metaMap.get(buildAccountMetaKey(providerId, b.account));
+    const aKey = buildAccountMetaKey(providerId, a.account);
+    const bKey = buildAccountMetaKey(providerId, b.account);
+    const aMeta = metaMap.get(aKey);
+    const bMeta = metaMap.get(bKey);
     const aFails = aMeta?.failCount || 0;
     const bFails = bMeta?.failCount || 0;
     if (aFails !== bFails) return aFails - bFails;
@@ -65,6 +76,9 @@ export function rankProviderAccounts(
     const bHasFree = b.freeSlots > 0 ? 1 : 0;
     if (aHasFree !== bHasFree) return bHasFree - aHasFree;
     if (a.freeSlots !== b.freeSlots) return b.freeSlots - a.freeSlots;
+    const aLearnedPen = getLearnedEntityPenalty('live', 'live_account', aKey, contextBucket, now);
+    const bLearnedPen = getLearnedEntityPenalty('live', 'live_account', bKey, contextBucket, now);
+    if (aLearnedPen !== bLearnedPen) return aLearnedPen - bLearnedPen;
     const aPreferred = a.index === preferredIdx ? 1 : 0;
     const bPreferred = b.index === preferredIdx ? 1 : 0;
     if (aPreferred !== bPreferred) return bPreferred - aPreferred;
@@ -289,7 +303,59 @@ export const PROVIDER_RELIABILITY_SCORE: Record<string, number> = {
 
 export function getProviderReliabilityScore(providerId: string): number {
   const norm = String(providerId || '').trim().toLowerCase();
-  return PROVIDER_RELIABILITY_SCORE[norm] ?? 90;
+  const base = PROVIDER_RELIABILITY_SCORE[norm] ?? 90;
+  if (!norm) return base;
+  const penalty = getLearnedEntityPenalty('live', 'live_provider', norm, inferLiveContextBucket());
+  const adjustment = Math.min(120, Math.round(penalty * 0.2));
+  return Math.max(10, base - adjustment);
+}
+
+export function recordXtreamSignalOutcome(opts: {
+  providerId: string;
+  username?: string;
+  ok: boolean;
+  latencyMs?: number;
+  httpStatus?: number;
+  failureReason?: string;
+  source?: 'runtime' | 'audit';
+}): void {
+  const prov = String(opts.providerId || '').trim().toLowerCase();
+  if (!prov) return;
+  const reason = String(opts.failureReason || '').toLowerCase();
+  const isViewerBusy = reason.includes('viewer_active');
+  const contextBucket = inferLiveContextBucket();
+  const errorClass = opts.ok
+    ? 'none'
+    : isViewerBusy
+      ? 'viewer_active_slot_busy'
+      : undefined;
+
+  recordSignalOutcome({
+    domain: 'live',
+    entityType: 'live_provider',
+    entityKey: prov,
+    ok: opts.ok,
+    latencyMs: opts.latencyMs,
+    httpStatus: opts.httpStatus,
+    errorMessage: opts.failureReason,
+    errorClass,
+    contextBucket,
+    source: opts.source || 'runtime',
+  });
+
+  if (opts.username && !isViewerBusy) {
+    recordSignalOutcome({
+      domain: 'live',
+      entityType: 'live_account',
+      entityKey: `${prov}:${opts.username}`,
+      ok: opts.ok,
+      latencyMs: opts.latencyMs,
+      httpStatus: opts.httpStatus,
+      errorMessage: opts.failureReason,
+      contextBucket,
+      source: opts.source || 'runtime',
+    });
+  }
 }
 
 export function scorePriorityLiveTrack(opts: {
@@ -543,6 +609,7 @@ export async function raceHedgedCandidates<T>(
         hedgeTimer = null;
         launchNext();
       }, hedgeDelayMs);
+      hedgeTimer.unref?.();
     };
 
     const launchNext = () => {
@@ -599,6 +666,7 @@ export async function raceHedgedCandidates<T>(
       deadlineTimer = null;
       finish(null, -1);
     }, totalTimeoutMs);
+    deadlineTimer.unref?.();
 
     launchNext();
   });
