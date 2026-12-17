@@ -13,8 +13,6 @@ import {
   type UrlLocaleCode,
 } from '../shared/dedicatedRoutes';
 import { useAppStore, type SessionMode, type WorldId } from '../store/useAppStore';
-import { useMusicStore } from '../store/useMusicStore';
-import { decodeMusicTrackShare } from '../utils/musicDedupe';
 import { normalizeDeepLinkGameType } from '../utils/appSessionHelpers';
 import { showAppShareToast } from '../utils/shareDedicatedLink';
 import { getLastBackPopHandledAt } from '../lib/backInterceptor';
@@ -185,50 +183,7 @@ export function useDeepLinkRouter({
           store.setActiveServerId(target.serverId);
           store.setServerTab('overview');
         }
-        enterWorldRef.current(target.world);
-        if (target.world === 'music' && (target.musicTrackParam || target.musicQuery)) {
-          void (async () => {
-            const musicState = useMusicStore.getState();
-            if (target.musicTrackParam) {
-              const decoded = decodeMusicTrackShare(target.musicTrackParam);
-              if (decoded) {
-                musicState.playTrack(decoded);
-                musicState.setShowNowPlayingModal(true);
-                return;
-              }
-              const res = await fetch(
-                `/api/music/search?q=${encodeURIComponent(target.musicTrackParam)}`
-              )
-                .then((r) => (r.ok ? r.json() : null))
-                .catch(() => null);
-              const firstTrack = Array.isArray(res?.tracks) ? res.tracks[0] : null;
-              if (firstTrack) {
-                musicState.playTrack(firstTrack, res.tracks);
-                musicState.setShowNowPlayingModal(true);
-              }
-              return;
-            }
-            if (target.musicQuery) {
-              musicState.clearMusicDetailStack();
-              musicState.setMusicNavTab('search');
-              musicState.setMusicSearchQuery(target.musicQuery);
-              const res = await fetch(
-                `/api/music/search?q=${encodeURIComponent(target.musicQuery)}`
-              )
-                .then((r) => (r.ok ? r.json() : null))
-                .catch(() => null);
-              if (res && Array.isArray(res.tracks)) {
-                musicState.setMusicSearchResults({
-                  tracks: res.tracks || [],
-                  albums: res.albums || [],
-                  artists: res.artists || [],
-                  playlists: res.playlists || [],
-                  radios: res.radios || [],
-                });
-              }
-            }
-          })().catch(() => undefined);
-        }
+        enterWorldRef.current(target.world === 'music' || target.world === 'juegos' || target.world === 'cinestudio' ? 'cine' : target.world);
         return;
       }
 
@@ -572,15 +527,7 @@ export function useDeepLinkRouter({
       : undefined;
     const localizedNextRoute = withUrlLocalePrefix(nextRoute, activeUrlLocale);
     const currentFull = `${window.location.pathname}${window.location.search}`;
-    const hasMusicDeepQuery =
-      activeWorld === 'music' &&
-      (window.location.search.includes('install=music') ||
-        window.location.search.includes('track=') ||
-        window.location.search.includes('musicq=') ||
-        window.location.search.includes('view=') ||
-        window.location.search.includes('import=') ||
-        window.location.search.includes('url='));
-    if (currentFull !== localizedNextRoute && !hasMusicDeepQuery) {
+    if (currentFull !== localizedNextRoute) {
       lastObservedHrefRef.current = localizedNextRoute;
       window.history.replaceState(window.history.state, '', localizedNextRoute);
     }
@@ -612,16 +559,15 @@ export function useDeepLinkRouter({
     activeServerId,
   ]);
 
-  // Keep PWA manifest, iOS Safari apple-touch-icon, and browser theme synced with Riffan Music vs RiffanTV
+  // Keep PWA manifest, iOS Safari apple-touch-icon, and browser theme synced with RiffanTV
   useEffect(() => {
     if (typeof document === 'undefined' || isTvMode || isTvPairLobby) return;
-    const isMusic = activeWorld === 'music';
 
     const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
     if (manifestLink) {
       manifestLink.setAttribute(
         'href',
-        isMusic ? '/music-manifest.webmanifest' : '/manifest.webmanifest'
+        '/manifest.webmanifest'
       );
     }
 
@@ -629,13 +575,13 @@ export function useDeepLinkRouter({
     if (appleTouchIcon) {
       appleTouchIcon.setAttribute(
         'href',
-        isMusic ? '/music-apple-touch-icon.png' : '/apple-touch-icon.png'
+        '/apple-touch-icon.png'
       );
     }
 
     const svgIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"][type="image/svg+xml"]');
     if (svgIcon) {
-      svgIcon.setAttribute('href', isMusic ? '/music-icon.svg' : '/icon.svg');
+      svgIcon.setAttribute('href', '/icon.svg');
     }
 
     const appleTitle = document.querySelector<HTMLMetaElement>(
