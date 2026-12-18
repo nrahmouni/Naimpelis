@@ -52,7 +52,6 @@ import {
   isVodSourceUrlQuarantined,
   loadPersistedVodSourceTracks,
   persistVodSourceMap,
-  quarantineVodSourceUrl,
 } from '../../services/vodSourceMapService.ts';
 import { isPostgresReady, pgQuery } from '../../db/postgresClient.ts';
 import {
@@ -266,12 +265,6 @@ export async function handleCatalogMediaExtract(
   const excludedUrlSet = new Set<string>(
     excludeUrls.map((u) => String(u || '').trim()).filter(Boolean)
   );
-  if (excludedUrlSet.size > 0) {
-    for (const failedUrl of excludedUrlSet) {
-      quarantineVodSourceUrl(failedUrl, 'client_playback_failover');
-    }
-  }
-
   let persistedSourceTracks: TrackRecord[] = [];
   const persistedSourceP = withExtractTimeout(
     loadPersistedVodSourceTracks({
@@ -844,7 +837,7 @@ export async function handleCatalogMediaExtract(
   // Wave 0 (Instant Persisted Source Fast-Path): reuse warm L1/Redis/PG verified tracks in <500ms
   // while still attaching live Movidy/Gnula/SeriesMetro/BingeTrix language mirrors if missing.
   await persistedSourceP;
-  if (!forceExtract && persistedSourceTracks.length > 0) {
+  if ((!forceExtract || excludedUrlSet.size > 0) && persistedSourceTracks.length > 0) {
     const snap0 = buildRankedSnapshot();
     const hasPreferredPersistedReady = snap0.orderedTracks.some((tr) => {
       if (!tr.resolvedStreamUrl) return false;
@@ -1211,7 +1204,7 @@ export async function handleCatalogMediaExtract(
     const shouldPersistSourceMap =
       hasCoreVodTrack ||
       !persistedSourceTracks.some(isCoreVodIntegrationTrack);
-    if (shouldPersistSourceMap) {
+    if (shouldPersistSourceMap && !excludedUrlSet.size) {
       void persistVodSourceMap({
         mediaType: effectiveMediaType,
         tmdbId: resolvedTmdbId,

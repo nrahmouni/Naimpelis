@@ -242,14 +242,15 @@ export function quarantineVodSourceUrl(url: string | undefined | null, reason = 
   const clean = String(url || '').trim();
   if (!clean) return;
   const nowMs = Date.now();
-  const ttl = reason === 'track_probe_failed' ? 30_000 : QUARANTINE_TTL_MS;
+  const transient = /^(?:track_probe_failed|timeout|network_unreachable|http_5\d\d|fragLoadError|client_playback_failover)$/i;
+  const ttl = transient.test(reason) ? 30_000 : QUARANTINE_TTL_MS;
   const entry = { reason: reason.slice(0, 80), until: nowMs + ttl };
   quarantinedUrlCache.set(clean, entry);
 
   // Apply quarantine at read time. Mutating cached health would outlive the penalty.
   if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
     const qKey = `riffantv:v1:sources:quarantine:${hashSourceUrl(clean)}`;
-    void redisSetJson(qKey, entry, QUARANTINE_REDIS_TTL_SEC).catch(() => {});
+    void redisSetJson(qKey, entry, Math.min(QUARANTINE_REDIS_TTL_SEC, ttl / 1000)).catch(() => {});
     if (isPostgresReady()) {
       void pgExec(
         `UPDATE stream_sources
@@ -645,12 +646,19 @@ export async function persistVodSourceMap(opts: {
 
   if (records.length === 0) return 0;
 
+  // Fast extraction can finish after just one language. Keep other recent options
+  // with their own timestamps, without re-writing them as fresh observations in PG.
+  const refreshed = new Set(records.map(rec => rec.lang));
+  const carried = (sourceMapL1Cache.get(entityId)?.sources || []).filter(rec =>
+    !refreshed.has(rec.lang) && rec.updatedAt > now - SOURCE_MAP_L1_TTL_MS &&
+    !seenUrls.has(rec.resolvedStreamUrl || rec.sourceUrl)
+  );
   const payload: PersistedVodSourcePayload = {
     version: 1,
     entityType,
     entityId,
     savedAt: now,
-    sources: records,
+    sources: [...records, ...carried].slice(0, 24),
   };
 
   sourceMapL1Cache.set(entityId, payload);

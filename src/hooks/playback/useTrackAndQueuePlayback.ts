@@ -381,17 +381,7 @@ export function createTrackAndQueuePlaybackHandlers(
           stallFailoverUsed: true,
         }),
       }).catch(() => {});
-      if (!videoState.isLive) {
-        fetch('/api/stream/quarantine', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            url: currentResolvedUrl || videoState.url || currentRawUrl,
-            sourceUrl: currentRawUrl,
-            reason,
-          }),
-        }).catch(() => {});
-      }
+      // failedMap is scoped to this playback. One client cannot establish a global outage.
     }
 
     const resumeSec = videoState.isLive

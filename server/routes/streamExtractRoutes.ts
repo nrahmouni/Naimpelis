@@ -99,7 +99,7 @@ export function registerStreamExtractRoute(
       ? rawExclude
           .split('|')
           .map((u) => u.trim())
-          .filter((u) => u.length > 0 && u.length <= 1024)
+          .filter((u) => u.length > 0 && u.length <= 16384)
           .slice(0, 16)
       : [];
 
@@ -189,7 +189,7 @@ export function registerStreamExtractRoute(
       ? rawExclude
           .split('|')
           .map((u) => u.trim())
-          .filter((u) => u.length > 0 && u.length <= 1024)
+          .filter((u) => u.length > 0 && u.length <= 16384)
           .slice(0, 10)
       : [];
     const effectiveForceExtract = forceExtract || excludeUrls.length > 0;
@@ -267,6 +267,8 @@ export function registerStreamExtractRoute(
       }
       let outcome: CoalescedExtractOutcome | null = null;
       const setCache = (k: string, val: ExtractedStreamResult) => {
+        // Rescue results reflect one device's exclusions. Do not replace the shared primary.
+        if (excludeUrls.length) return;
         extractionCache.set(k, val);
         if (canonicalTmdbCacheKey && val.success) {
           extractionCache.set(canonicalTmdbCacheKey, val);
