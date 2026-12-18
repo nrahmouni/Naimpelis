@@ -203,6 +203,7 @@ export async function verifySignalHealth(opts: {
   resolverType?: string;
   belixSessionKey?: string;
   timeoutMs?: number;
+  foreground?: boolean;
 }): Promise<{
   alive: boolean;
   deferred?: boolean;
@@ -370,7 +371,9 @@ export async function verifySignalHealth(opts: {
         detectedAudioLangs: ['ES'],
       };
     }
-    const probeRes = await probeProviderLiveHealth(providerId, streamId).catch(() => ({
+    const probeRes = await probeProviderLiveHealth(providerId, streamId, {
+      foreground: Boolean(opts.foreground),
+    }).catch(() => ({
       ok: false,
       deferred: true,
       latencyMs: Date.now() - t0,
@@ -1075,9 +1078,21 @@ export function registerPrePlaybackRoutes(app: Express): void {
         /^\/api\/futbolvivo\/live\//i.test(String(tr.sourceUrl || ''));
       const isOfficialTdtTrack = (tr: PreplayTrackInput): boolean =>
         tr.resolverType === 'tdt_hls' &&
-        /(?:rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net)/i.test(
+        /(?:rtvelivestream\.rtve\.es|otteravision\.com|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net)/i.test(
           String(tr.sourceUrl || '')
         );
+      const isDvbTdtTrack = (tr: PreplayTrackInput): boolean => {
+        const src = String(tr.sourceUrl || '');
+        if (src.startsWith('/api/dvb-live/') || isDvbHeadendStream(src)) return true;
+        if (src.startsWith('/api/hls-proxy')) {
+          try {
+            return isDvbHeadendStream(decodeURIComponent(src));
+          } catch {
+            return false;
+          }
+        }
+        return false;
+      };
       const isScraperTrack = (tr: PreplayTrackInput): boolean =>
         /(?:footunder\.online|streamxhd\.sbs|streamxhd1\.com|tilinhd|rojadirecta)/i.test(
           String(tr.sourceUrl || '')
@@ -1104,7 +1119,8 @@ export function registerPrePlaybackRoutes(app: Express): void {
         }
         if (isPromoTrap) p += 2500;
         else if (cachedVis?.status === 'slate_waiting') p += 400;
-        if (isOfficialTdtTrack(entry.tr) || isWarmProviderTrack(entry.tr)) p += 0;
+        if (isOfficialTdtTrack(entry.tr) || isDvbTdtTrack(entry.tr)) p -= 10;
+        else if (isWarmProviderTrack(entry.tr)) p += 0;
         else if (isScraperTrack(entry.tr)) p += 30;
         else p += 15;
         if (!belixConnectedNow && src.startsWith('/api/belix/')) {
@@ -1276,6 +1292,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
             sourceUrl: entry.tr.sourceUrl,
             resolverType: entry.tr.resolverType || 'tdt_hls',
             belixSessionKey,
+            foreground: true,
           }));
         };
 
@@ -1283,8 +1300,14 @@ export function registerPrePlaybackRoutes(app: Express): void {
           ? (belixProbeChain = belixProbeChain.then(doVerify, doVerify))
           : doVerify();
 
+        const isDvbOrOfficial = isDvbTdtTrack(entry.tr) || isOfficialTdtTrack(entry.tr);
         const timeoutMs = entry.tr.sourceUrl.startsWith('/api/providers/live/')
-          ? 5_200 : isBelix ? 2_800 : 2_600;
+          ? 6_200
+          : isDvbOrOfficial
+            ? 4_500
+            : isBelix
+              ? 2_800
+              : 2_600;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const outcome = await Promise.race([
           sigPromise.catch(() => null),
@@ -1405,12 +1428,25 @@ export function registerPrePlaybackRoutes(app: Express): void {
           !isPromoTrapStream(r.resolvedStreamUrl || r.tr.sourceUrl) && !isPromoTrapStream(r.tr.sourceUrl);
       };
 
+      const getProviderClusterKey = (sourceUrl: string): string | null => {
+        const m = sourceUrl.match(/^\/api\/providers\/live\/([^/]+)\//i);
+        if (!m?.[1]) return null;
+        const prov = decodeURIComponent(m[1]).toLowerCase();
+        if (prov === 'shark-pro' || prov === 'belix' || prov === 'octopus-tv') {
+          return 'xtream-belix-cluster';
+        }
+        if (prov === 'vod-4k' || prov === 'sult-vo') {
+          return 'xtream-vod4k-cluster';
+        }
+        return `xtream-${prov}`;
+      };
+
       const runWave = async (entries: typeof workingList) => {
         let waveResolved = false;
         let graceTimer: ReturnType<typeof setTimeout> | null = null;
         let pendingExplicitCount = entries.filter((entry) => isExplicitPreferredTrack(entry.tr)).length;
         let pendingTrustedCount = entries.filter(
-          (entry) => isOfficialTdtTrack(entry.tr) || isWarmProviderTrack(entry.tr)
+          (entry) => isOfficialTdtTrack(entry.tr) || isDvbTdtTrack(entry.tr) || isWarmProviderTrack(entry.tr)
         ).length;
         await new Promise<void>((resolveWave) => {
           let pending = entries.length;
@@ -1424,69 +1460,90 @@ export function registerPrePlaybackRoutes(app: Express): void {
             if (graceTimer) clearTimeout(graceTimer);
             resolveWave();
           };
-          let cursor = 0;
+          const remainingQueue = [...entries];
+          const busyClusters = new Set<string>();
+          let inFlight = 0;
+          let launchedCount = 0;
           const workerCount = Math.min(5, entries.length);
-          const runNext = () => {
-            if (waveResolved || preplayClosed) { finishWave(); return; }
-            if (cursor >= 5 && aliveMatches.some(isEligibleWinner)) {
-              if (!graceTimer && !pendingExplicitCount) graceTimer = setTimeout(finishWave, 150);
+
+          const pump = () => {
+            if (waveResolved || preplayClosed) {
+              finishWave();
               return;
             }
-            const idx = cursor;
-            cursor += 1;
-            if (idx >= entries.length) return;
-            const entry = entries[idx];
-            const isExplicitEntry = isExplicitPreferredTrack(entry.tr);
-            const isTrustedEntry = isOfficialTdtTrack(entry.tr) || isWarmProviderTrack(entry.tr);
-            void verifyOne(entry)
-              .then((evaluated) => {
-                if (waveResolved || preplayClosed) return;
-                pushEvaluated(evaluated);
-                if (isTrustedEntry) {
-                  pendingTrustedCount = Math.max(0, pendingTrustedCount - 1);
-                }
-                if (isExplicitEntry) {
-                  pendingExplicitCount = Math.max(0, pendingExplicitCount - 1);
-                  if (isEligibleWinner(evaluated) && !graceTimer) {
-                    graceTimer = setTimeout(finishWave, 200);
-                    return;
+            while (inFlight < workerCount && remainingQueue.length > 0) {
+              if (launchedCount >= 5 && aliveMatches.some(isEligibleWinner)) {
+                if (!graceTimer && !pendingExplicitCount) graceTimer = setTimeout(finishWave, 150);
+                return;
+              }
+              const nextIdx = remainingQueue.findIndex((item) => {
+                const ck = getProviderClusterKey(item.tr.sourceUrl);
+                return !ck || !busyClusters.has(ck);
+              });
+              if (nextIdx === -1) break;
+              const [entry] = remainingQueue.splice(nextIdx, 1);
+              const clusterKey = getProviderClusterKey(entry.tr.sourceUrl);
+              if (clusterKey) busyClusters.add(clusterKey);
+              inFlight += 1;
+              launchedCount += 1;
+
+              const isExplicitEntry = isExplicitPreferredTrack(entry.tr);
+              const isTrustedEntry =
+                isOfficialTdtTrack(entry.tr) || isDvbTdtTrack(entry.tr) || isWarmProviderTrack(entry.tr);
+
+              void verifyOne(entry)
+                .then((evaluated) => {
+                  if (waveResolved || preplayClosed) return;
+                  pushEvaluated(evaluated);
+                  if (isTrustedEntry) {
+                    pendingTrustedCount = Math.max(0, pendingTrustedCount - 1);
                   }
-                }
-                if (!preferSelectedSignal && !requireVisualSync && isEligibleWinner(evaluated) &&
-                    evaluated.verification.langVerified && !graceTimer &&
-                    !isFlagshipAtresmedia && !isLiveSportsEvent) {
-                  graceTimer = setTimeout(finishWave, 180);
-                }
-                const enoughAlive = isFlagshipAtresmedia
-                  ? aliveMatches.length >= 2 || pendingTrustedCount === 0
-                  : isLiveSportsEvent
+                  if (isExplicitEntry) {
+                    pendingExplicitCount = Math.max(0, pendingExplicitCount - 1);
+                    if (isEligibleWinner(evaluated) && !graceTimer) {
+                      graceTimer = setTimeout(finishWave, 200);
+                      return;
+                    }
+                  }
+                  if (!preferSelectedSignal && !requireVisualSync && isEligibleWinner(evaluated) &&
+                      evaluated.verification.langVerified && !graceTimer) {
+                    if (!isFlagshipAtresmedia && !isLiveSportsEvent) {
+                      graceTimer = setTimeout(finishWave, 180);
+                    } else if (isLiveSportsEvent) {
+                      // Allow brief window for a second concurrent cluster to arrive without stalling playback for 6.8s
+                      graceTimer = setTimeout(finishWave, 450);
+                    }
+                  }
+                  const enoughAlive = isFlagshipAtresmedia
                     ? aliveMatches.length >= 2 || pendingTrustedCount === 0
                     : true;
-                const trustedWinnerOrNoTrustedPending =
-                  hasTrustedHighDef(aliveMatches) || pendingTrustedCount === 0;
-                if (
-                  pendingExplicitCount === 0 &&
-                  !graceTimer &&
-                  enoughAlive &&
-                  trustedWinnerOrNoTrustedPending &&
-                  ((evaluated.alive && hasCleanHighDef([evaluated])) || hasCleanHighDef(aliveMatches))
-                ) {
-                  graceTimer = setTimeout(finishWave, 140);
-                }
-              })
-              .catch(() => { /* unexpected probe failure is isolated */ })
-              .finally(() => {
-                pending -= 1;
-                if (pending <= 0) {
-                  finishWave();
-                } else {
-                  runNext();
-                }
-              });
+                  const trustedWinnerOrNoTrustedPending =
+                    hasTrustedHighDef(aliveMatches) || pendingTrustedCount === 0;
+                  if (
+                    pendingExplicitCount === 0 &&
+                    !graceTimer &&
+                    enoughAlive &&
+                    trustedWinnerOrNoTrustedPending &&
+                    ((evaluated.alive && hasCleanHighDef([evaluated])) || hasCleanHighDef(aliveMatches))
+                  ) {
+                    graceTimer = setTimeout(finishWave, 140);
+                  }
+                })
+                .catch(() => { /* unexpected probe failure is isolated */ })
+                .finally(() => {
+                  if (clusterKey) busyClusters.delete(clusterKey);
+                  inFlight -= 1;
+                  pending -= 1;
+                  if (pending <= 0) {
+                    finishWave();
+                  } else {
+                    pump();
+                  }
+                });
+            }
           };
-          for (let w = 0; w < workerCount; w += 1) {
-            runNext();
-          }
+
+          pump();
         });
       };
 
@@ -1498,7 +1555,18 @@ export function registerPrePlaybackRoutes(app: Express): void {
           timedOutWithoutWinner = aliveMatches.length === 0;
           preplayClosed = true;
           resolve();
-        }, workingList.some(e => e.tr.sourceUrl.startsWith('/api/providers/live/')) ? 5_600 : 4_800);
+        }, workingList.some(e => e.tr.sourceUrl.startsWith('/api/providers/live/'))
+          ? 6_800
+          : workingList.some(e => {
+              if (e.tr.sourceUrl.startsWith('/api/dvb-live/') || isDvbHeadendStream(e.tr.sourceUrl)) return true;
+              try {
+                return e.tr.sourceUrl.startsWith('/api/hls-proxy') && isDvbHeadendStream(decodeURIComponent(e.tr.sourceUrl));
+              } catch {
+                return false;
+              }
+            })
+            ? 6_200
+            : 4_800);
         void runBatchedPreplay()
           .then(() => {
             clearTimeout(timer);

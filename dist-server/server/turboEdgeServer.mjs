@@ -336,6 +336,150 @@ var TURBO_GATEWAY_ORIGIN = GATEWAY;
 import crypto from "crypto";
 import fs from "fs";
 import { createRequire } from "module";
+
+// server/services/processBudgetGuard.ts
+var DEFAULT_LIMITS = {
+  ffmpeg: Math.max(2, Math.min(12, Number(process.env.SUBPROCESS_MAX_FFMPEG) || 6)),
+  ffprobe: Math.max(2, Math.min(16, Number(process.env.SUBPROCESS_MAX_FFPROBE) || 8)),
+  curl: Math.max(4, Math.min(48, Number(process.env.SUBPROCESS_MAX_CURL) || 20))
+};
+var BACKGROUND_RSS_HARD_CAP_BYTES = Math.max(512, Number(process.env.SUBPROCESS_BG_RSS_CAP_MB) || 2300) * 1024 * 1024;
+var ProcessBudgetGuard = class {
+  limits;
+  activeCount = {
+    ffmpeg: 0,
+    ffprobe: 0,
+    curl: 0
+  };
+  queues = {
+    ffmpeg: [],
+    ffprobe: [],
+    curl: []
+  };
+  backgroundRssCapBytes;
+  rejectedByMemoryCount = 0;
+  constructor(customLimits, backgroundRssCapBytes = BACKGROUND_RSS_HARD_CAP_BYTES) {
+    this.limits = {
+      ...DEFAULT_LIMITS,
+      ...customLimits || {}
+    };
+    this.backgroundRssCapBytes = backgroundRssCapBytes;
+  }
+  createReleaseFn(kind) {
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.activeCount[kind] = Math.max(0, this.activeCount[kind] - 1);
+      this.pumpQueue(kind);
+    };
+  }
+  pumpQueue(kind) {
+    const queue = this.queues[kind];
+    while (queue.length > 0 && this.activeCount[kind] < this.limits[kind]) {
+      const next = queue.shift();
+      if (!next || next.settled) continue;
+      next.settled = true;
+      if (next.timer) clearTimeout(next.timer);
+      if (next.onAbort) {
+      }
+      this.activeCount[kind] += 1;
+      next.resolve(this.createReleaseFn(kind));
+    }
+  }
+  acquireSlot(kind, options = {}) {
+    const priority = options.priority || "live";
+    if (options.signal?.aborted) {
+      return Promise.reject(new Error(`Subprocess slot aborted (${kind})`));
+    }
+    if (priority === "background") {
+      const rss = process.memoryUsage().rss;
+      if (rss > this.backgroundRssCapBytes) {
+        this.rejectedByMemoryCount += 1;
+        return Promise.reject(new Error(`Background subprocess rejected due to high RSS (${Math.round(rss / (1024 * 1024))}MB)`));
+      }
+    }
+    if (this.activeCount[kind] < this.limits[kind]) {
+      this.activeCount[kind] += 1;
+      return Promise.resolve(this.createReleaseFn(kind));
+    }
+    const waitTimeoutMs = Math.max(250, options.timeoutMs ?? (priority === "live" ? 12e3 : 25e3));
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        kind,
+        priority,
+        resolve,
+        reject,
+        timer: null,
+        onAbort: null,
+        settled: false
+      };
+      const cleanupListeners = () => {
+        if (waiter.timer) {
+          clearTimeout(waiter.timer);
+          waiter.timer = null;
+        }
+        if (waiter.onAbort && options.signal) {
+          options.signal.removeEventListener("abort", waiter.onAbort);
+          waiter.onAbort = null;
+        }
+      };
+      waiter.timer = setTimeout(() => {
+        if (waiter.settled) return;
+        waiter.settled = true;
+        cleanupListeners();
+        const idx = this.queues[kind].indexOf(waiter);
+        if (idx !== -1) this.queues[kind].splice(idx, 1);
+        reject(new Error(`Subprocess slot timeout (${kind}, label=${options.label || "unknown"})`));
+      }, waitTimeoutMs);
+      waiter.timer.unref?.();
+      if (options.signal) {
+        waiter.onAbort = () => {
+          if (waiter.settled) return;
+          waiter.settled = true;
+          cleanupListeners();
+          const idx = this.queues[kind].indexOf(waiter);
+          if (idx !== -1) this.queues[kind].splice(idx, 1);
+          reject(new Error(`Subprocess slot aborted (${kind})`));
+        };
+        options.signal.addEventListener("abort", waiter.onAbort, { once: true });
+      }
+      if (priority === "live") {
+        const firstBgIdx = this.queues[kind].findIndex((w) => w.priority === "background");
+        if (firstBgIdx === -1) {
+          this.queues[kind].push(waiter);
+        } else {
+          this.queues[kind].splice(firstBgIdx, 0, waiter);
+        }
+      } else {
+        this.queues[kind].push(waiter);
+      }
+    });
+  }
+  async runWithSlot(kind, options, fn) {
+    const release = await this.acquireSlot(kind, options);
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  }
+  getSnapshot() {
+    return {
+      limits: { ...this.limits },
+      active: { ...this.activeCount },
+      queued: {
+        ffmpeg: this.queues.ffmpeg.length,
+        ffprobe: this.queues.ffprobe.length,
+        curl: this.queues.curl.length
+      },
+      rejectedByMemoryCount: this.rejectedByMemoryCount
+    };
+  }
+};
+var processBudgetGuard = new ProcessBudgetGuard();
+
+// server/routes/proxies/proxyUtils.ts
 var require2 = createRequire(import.meta.url);
 function ensureExecutableFile(candidate) {
   const clean = String(candidate || "").trim();
@@ -1665,7 +1809,16 @@ var ENV = {
     process.env.GOOGLE_REDIRECT_URI || (resolvedPublicBaseUrl ? `${resolvedPublicBaseUrl}/api/auth/google/callback` : "")
   ).trim(),
   cineMaxConcurrentRenders: Math.max(1, Math.min(2, Number(process.env.CINE_MAX_CONCURRENT_RENDERS) || 1)),
-  dockerSocketPath: String(process.env.DOCKER_SOCKET_PATH || "/var/run/docker.sock").trim() || "/var/run/docker.sock"
+  dockerSocketPath: String(process.env.DOCKER_SOCKET_PATH || "/var/run/docker.sock").trim() || "/var/run/docker.sock",
+  trustProxySetting: (() => {
+    const raw = String(process.env.TRUST_PROXY || "").trim();
+    if (!raw) return 1;
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+    const num = Number(raw);
+    if (Number.isInteger(num) && num >= 0 && num <= 10) return num;
+    return raw;
+  })()
 };
 
 // server/utils/logger.ts
@@ -2289,8 +2442,33 @@ function emitStructuredLog(input) {
 
 // server/db/redisClient.ts
 var MAX_MEMORY_CACHE_ENTRIES = 600;
+var MAX_MEMORY_CACHE_BYTES = Math.max(
+  4 * 1024 * 1024,
+  (Number(process.env.REDIS_MEMORY_FALLBACK_MAX_MB) || 48) * 1024 * 1024
+);
 var MAX_REDIS_JSON_BYTES = Math.round(1.5 * 1024 * 1024);
 var INFO_REFRESH_MIN_MS = 1e4;
+var memoryCacheTotalBytes = 0;
+function setMemoryCacheEntry(key, raw, expiresAt) {
+  const existing = memoryCache.get(key);
+  if (existing) {
+    memoryCacheTotalBytes = Math.max(0, memoryCacheTotalBytes - existing.bytes);
+    memoryCache.delete(key);
+  }
+  const bytes = Buffer.byteLength(raw, "utf8");
+  memoryCache.set(key, { raw, bytes, expiresAt });
+  memoryCacheTotalBytes += bytes;
+}
+function deleteMemoryCacheEntry(key) {
+  const existing = memoryCache.get(key);
+  if (!existing) return false;
+  memoryCacheTotalBytes = Math.max(0, memoryCacheTotalBytes - existing.bytes);
+  return memoryCache.delete(key);
+}
+function touchMemoryCacheEntry(key, entry) {
+  memoryCache.delete(key);
+  memoryCache.set(key, entry);
+}
 var LUA_TURBO_BREAKER_TRIP = `
 local key = KEYS[1]
 local now = tonumber(ARGV[1])
@@ -2513,17 +2691,19 @@ var MAX_MEMORY_LISTS = 120;
 var MAX_MEMORY_COUNTERS = 1e3;
 function evictExpiredMemoryEntries() {
   const now = Date.now();
-  if (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+  if (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES || memoryCacheTotalBytes > MAX_MEMORY_CACHE_BYTES) {
     for (const [k, v] of memoryCache.entries()) {
       if (v.expiresAt <= now) {
-        memoryCache.delete(k);
+        deleteMemoryCacheEntry(k);
       }
-      if (memoryCache.size <= MAX_MEMORY_CACHE_ENTRIES) break;
+      if (memoryCache.size <= MAX_MEMORY_CACHE_ENTRIES && memoryCacheTotalBytes <= MAX_MEMORY_CACHE_BYTES) {
+        break;
+      }
     }
-    while (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES) {
+    while (memoryCache.size > MAX_MEMORY_CACHE_ENTRIES || memoryCacheTotalBytes > MAX_MEMORY_CACHE_BYTES) {
       const oldestKey = memoryCache.keys().next().value;
       if (!oldestKey) break;
-      memoryCache.delete(oldestKey);
+      deleteMemoryCacheEntry(oldestKey);
     }
   }
   if (memoryLists.size > MAX_MEMORY_LISTS) {
@@ -2761,15 +2941,14 @@ async function redisGetRawJson(exactKey) {
   const entry = memoryCache.get(cleanKey);
   if (!entry) return null;
   if (entry.expiresAt <= Date.now()) {
-    memoryCache.delete(cleanKey);
+    deleteMemoryCacheEntry(cleanKey);
     return null;
   }
-  memoryCache.delete(cleanKey);
-  memoryCache.set(cleanKey, entry);
+  touchMemoryCacheEntry(cleanKey, entry);
   try {
     return JSON.parse(entry.raw);
   } catch {
-    memoryCache.delete(cleanKey);
+    deleteMemoryCacheEntry(cleanKey);
     return null;
   }
 }
@@ -2803,18 +2982,14 @@ async function redisSetRawJson(exactKey, value, ttlSeconds = 300) {
   } else {
     fallbackHits += 1;
   }
-  memoryCache.delete(cleanKey);
-  memoryCache.set(cleanKey, {
-    raw,
-    expiresAt: Date.now() + safeTtlSec * 1e3
-  });
+  setMemoryCacheEntry(cleanKey, raw, Date.now() + safeTtlSec * 1e3);
   evictExpiredMemoryEntries();
   return true;
 }
 async function redisDelRaw(exactKey) {
   const cleanKey = String(exactKey || "").trim();
   if (!cleanKey) return;
-  memoryCache.delete(cleanKey);
+  deleteMemoryCacheEntry(cleanKey);
   memoryLists.delete(cleanKey);
   const client = getRedisClient();
   if (!client) return;

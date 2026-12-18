@@ -152,6 +152,8 @@ export interface MediaRichDetails {
   similar: CatalogMovie[];
   availableLanguages?: ('ES' | 'LAT' | 'VOSE' | 'EN')[];
   watchProviders?: string[];
+  movidyUrl?: string;
+  gnulaUrl?: string;
 }
 
 export interface TvSeasonSummary {

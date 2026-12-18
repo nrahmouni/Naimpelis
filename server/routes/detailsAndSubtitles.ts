@@ -144,19 +144,26 @@ export function registerDetailsAndSubtitlesRoutes(
             effectiveMediaType = 'movie';
           }
         }
-        const lookupTitle = movidyMeta?.cleanTitle || gnulaMeta?.cleanTitle || cleanTitleHint || titleHint;
+        const lookupTitles = Array.from(
+          new Set(
+            [movidyMeta?.cleanTitle, gnulaMeta?.cleanTitle, gnulaMeta?.origTitle, cleanTitleHint, titleHint]
+              .map((t) => String(t || '').trim())
+              .filter(Boolean)
+          )
+        );
         const lookupYear = movidyMeta?.year || gnulaMeta?.year || explicitYearHint || undefined;
-        if (lookupTitle) {
-          const resolved = await resolveTmdbIdByTitle(lookupTitle, effectiveMediaType, lookupYear);
+        for (const candidateTitle of lookupTitles) {
+          const resolved = await resolveTmdbIdByTitle(candidateTitle, effectiveMediaType, lookupYear);
           if (resolved) {
             cleanId = String(resolved);
-          } else {
-            const altType: 'movie' | 'tv' = effectiveMediaType === 'tv' ? 'movie' : 'tv';
-            const altResolved = await resolveTmdbIdByTitle(lookupTitle, altType, lookupYear);
-            if (altResolved) {
-              cleanId = String(altResolved);
-              effectiveMediaType = altType;
-            }
+            break;
+          }
+          const altType: 'movie' | 'tv' = effectiveMediaType === 'tv' ? 'movie' : 'tv';
+          const altResolved = await resolveTmdbIdByTitle(candidateTitle, altType, lookupYear);
+          if (altResolved) {
+            cleanId = String(altResolved);
+            effectiveMediaType = altType;
+            break;
           }
         }
       }

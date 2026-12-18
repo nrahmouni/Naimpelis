@@ -75,8 +75,13 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
       if (meta.season <= 1) return;
       targetSeason = meta.season - 1;
       try {
+        const seasonParams = new URLSearchParams({
+          season: String(targetSeason),
+          lang,
+          title: meta.seriesTitle,
+        });
         const { data: seasonData } = await safeFetchJson<{ details?: { episodes?: unknown[] } }>(
-          `/api/catalog/tv/${meta.tmdbId}?season=${targetSeason}&lang=${lang}`
+          `/api/catalog/tv/${meta.tmdbId > 0 ? meta.tmdbId : 0}?${seasonParams.toString()}`
         );
         const epsCount = Array.isArray(seasonData?.details?.episodes)
           ? seasonData.details.episodes.length
@@ -94,7 +99,9 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
         ? rawActiveLang
         : 'ES';
 
-    const epLoadId = sanitizeItemKey(`tv-${meta.tmdbId}-${targetSeason}-${targetEp}`);
+    const epLoadId = sanitizeItemKey(
+      `tv-${meta.tmdbId > 0 ? meta.tmdbId : meta.seriesTitle}-${targetSeason}-${targetEp}`
+    );
     if (isExtractingRef.current && inFlightStepKeyRef.current === epLoadId) {
       return;
     }
@@ -140,7 +147,7 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
     try {
       const params = new URLSearchParams({
         mediaType: 'tv',
-        tmdbId: String(meta.tmdbId),
+        ...(meta.tmdbId > 0 ? { tmdbId: String(meta.tmdbId) } : {}),
         season: String(targetSeason),
         episode: String(targetEp),
         preferLang,
@@ -230,12 +237,12 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
       // Low-priority background pre-extraction of the following episode (E+1)
       const followingEp = targetEp + 1;
       if (
-        meta.tmdbId &&
+        (meta.tmdbId > 0 || meta.seriesTitle) &&
         (!meta.totalEpisodesInSeason || followingEp <= meta.totalEpisodesInSeason)
       ) {
         const nextPreParams = new URLSearchParams({
           mediaType: 'tv',
-          tmdbId: String(meta.tmdbId),
+          ...(meta.tmdbId > 0 ? { tmdbId: String(meta.tmdbId) } : {}),
           season: String(targetSeason),
           episode: String(followingEp),
           preferLang,

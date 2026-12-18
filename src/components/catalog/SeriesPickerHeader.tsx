@@ -534,7 +534,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
                 onClick={() => {
                   if (!prevSeason) return;
                   triggerHaptic('light');
-                  onOpenSeriesDetails(selectedSeries.tmdbId, prevSeason.seasonNumber);
+                  onOpenSeriesDetails(selectedSeries.tmdbId, prevSeason.seasonNumber, selectedSeries);
                 }}
                 aria-label={pickLang(lang, {
                   es: 'Temporada anterior',
@@ -577,7 +577,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
                 onClick={() => {
                   if (!nextSeason) return;
                   triggerHaptic('light');
-                  onOpenSeriesDetails(selectedSeries.tmdbId, nextSeason.seasonNumber);
+                  onOpenSeriesDetails(selectedSeries.tmdbId, nextSeason.seasonNumber, selectedSeries);
                 }}
                 aria-label={pickLang(lang, {
                   es: 'Siguiente temporada',
@@ -608,7 +608,7 @@ export const SeriesPickerHeader: React.FC<SeriesPickerHeaderProps> = ({
                             return;
                           }
                           triggerHaptic('light');
-                          onOpenSeriesDetails(selectedSeries.tmdbId, s.seasonNumber);
+                          onOpenSeriesDetails(selectedSeries.tmdbId, s.seasonNumber, selectedSeries);
                         }}
                         className={`w-full min-h-11 px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-left text-xs font-semibold cursor-pointer transition-colors tabular-nums ${
                           isActive

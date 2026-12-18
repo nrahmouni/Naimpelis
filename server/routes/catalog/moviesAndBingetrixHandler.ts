@@ -957,23 +957,31 @@ export async function handleBingetrixCatalogRequest(req: express.Request, res: e
 export async function handleTvLanguagesRequest(req: express.Request, res: express.Response) {
   try {
     const cleanId = String(req.params.tmdbId || '').replace(/\D/g, '');
-    if (!cleanId) return res.status(400).json({ success: false, availableLanguages: [] });
+    const titleHint = String(req.query.title || '').trim();
+    const origTitleHint = String(req.query.origTitle || '').trim();
+    const gnulaUrlHint = String(req.query.gnulaUrl || '').trim();
+    const movidyUrlHint = String(req.query.movidyUrl || '').trim();
+    const rawYearHint = String(req.query.year || '').trim();
+    const hasNumericTmdb = /^[1-9]\d{0,9}$/.test(cleanId);
+
+    if (!hasNumericTmdb && !titleHint && !gnulaUrlHint && !movidyUrlHint) {
+      return res.status(400).json({ success: false, availableLanguages: [] });
+    }
 
     const seasonNum = Math.max(1, parseInt(String(req.query.season || '1'), 10) || 1);
     const episodeNum = Math.max(1, parseInt(String(req.query.episode || '1'), 10) || 1);
     const force = String(req.query.force || req.query.forceSpanish || '') === '1';
-    const cacheKey = `v2|${cleanId}:${seasonNum}:${episodeNum}`;
+    const identityKey = hasNumericTmdb
+      ? cleanId
+      : (gnulaUrlHint || movidyUrlHint || titleHint || origTitleHint).toLowerCase().slice(0, 140);
+    const cacheKey = `v2|${identityKey}:${seasonNum}:${episodeNum}`;
 
     const cached = !force ? tvLangProbeCache.get(cacheKey) : undefined;
     if (cached && cached.availableLanguages.length > 0 && Date.now() - cached.ts < 15 * 60 * 1000) {
       return res.json({ success: true, availableLanguages: cached.availableLanguages, cached: true });
     }
 
-    const titleHint = String(req.query.title || '').trim();
-    const origTitleHint = String(req.query.origTitle || '').trim();
-    const gnulaUrlHint = String(req.query.gnulaUrl || '').trim();
-
-    if (!force) {
+    if (!force && hasNumericTmdb) {
       const persistedTree = await loadPersistedVodOptionTree({
         mediaType: 'tv',
         tmdbId: cleanId,
@@ -997,52 +1005,41 @@ export async function handleTvLanguagesRequest(req: express.Request, res: expres
     }
     let hints = [titleHint, origTitleHint].filter(Boolean);
     let imdbId: string | null = null;
-    let yearHint = '';
-    let isSpanishOriginShow = false;
-    let isReleasedShow = false;
+    let yearHint = /^(?:19|20)\d{2}$/.test(rawYearHint) ? rawYearHint : '';
 
-    const showRes = await fetch(
-      `https://api.themoviedb.org/3/tv/${cleanId}?api_key=${TMDB_API_KEY}&language=es-ES&append_to_response=external_ids,translations,alternative_titles`,
-      { signal: AbortSignal.timeout(3500) }
-    ).catch(() => null);
-    if (showRes?.ok) {
-      const showJson: any = await showRes.json();
-      imdbId = showJson?.external_ids?.imdb_id || null;
-      const firstAirDate = String(showJson?.first_air_date || '').trim();
-      yearHint = firstAirDate.split('-')[0] || '';
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const tvStatus = String(showJson?.status || '').trim();
-      isReleasedShow =
-        !/^(Planned|In Production|Rumored)$/i.test(tvStatus) &&
-        (!firstAirDate || firstAirDate <= todayIso);
-      const origLang = String(showJson?.original_language || '').toLowerCase();
-      const origCountries: string[] = Array.isArray(showJson?.origin_country)
-        ? showJson.origin_country
-        : [];
-      isSpanishOriginShow = origLang === 'es' || origCountries.includes('ES');
-
-      hints = Array.from(
-        new Set([...hints, ...extractLocalizedTmdbTitleHints(showJson)].filter(Boolean))
-      );
+    if (hasNumericTmdb && TMDB_API_KEY) {
+      const showRes = await fetch(
+        `https://api.themoviedb.org/3/tv/${cleanId}?api_key=${TMDB_API_KEY}&language=es-ES&append_to_response=external_ids,translations,alternative_titles`,
+        { signal: AbortSignal.timeout(3500) }
+      ).catch(() => null);
+      if (showRes?.ok) {
+        const showJson: any = await showRes.json();
+        imdbId = showJson?.external_ids?.imdb_id || null;
+        const firstAirDate = String(showJson?.first_air_date || '').trim();
+        if (!yearHint) yearHint = firstAirDate.split('-')[0] || '';
+        hints = Array.from(
+          new Set([...hints, ...extractLocalizedTmdbTitleHints(showJson)].filter(Boolean))
+        );
+      }
     }
 
     const probedLanguages = await probeAvailableLanguages({
-      tmdbId: cleanId,
+      tmdbId: hasNumericTmdb ? cleanId : '',
       imdbId,
       mediaType: 'tv',
       season: seasonNum,
       episode: episodeNum,
       titleHints: hints,
+      movidyUrl: movidyUrlHint || undefined,
       gnulaUrl: gnulaUrlHint || undefined,
       yearHint: yearHint || undefined,
       force,
     });
 
-    const normalizedProbed = probedLanguages;
-    const availableLanguages: ('ES' | 'LAT' | 'VOSE' | 'EN')[] = normalizedProbed;
+    const availableLanguages: ('ES' | 'LAT' | 'VOSE' | 'EN')[] = probedLanguages;
 
-    if (normalizedProbed.length > 0) {
-      tvLangProbeCache.set(cacheKey, { availableLanguages: normalizedProbed, ts: Date.now() });
+    if (availableLanguages.length > 0) {
+      tvLangProbeCache.set(cacheKey, { availableLanguages, ts: Date.now() });
     }
     res.json({ success: true, availableLanguages });
   } catch {

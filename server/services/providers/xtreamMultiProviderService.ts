@@ -4400,19 +4400,24 @@ export async function resolveProviderLiveManifest(
     skipReplacements?: boolean;
     manualSelection?: boolean;
     isBackgroundProbe?: boolean;
+    foreground?: boolean;
   }
 ): Promise<string | null> {
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
+  const foreground = Boolean(options?.foreground);
+  const allowFailoverMirrors = allowDvbTranscode || foreground;
   const forceTranscode = Boolean(options?.forceTranscode);
   const preferAac = Boolean(options?.preferAac);
   const manualSelection = Boolean(options?.manualSelection);
   const skipReplacements = Boolean(options?.skipReplacements) || manualSelection;
-  const isBackgroundProbe = Boolean(options?.isBackgroundProbe);
+  const isBackgroundProbe = Boolean(options?.isBackgroundProbe) && !foreground;
   const maxBudgetMs =
     typeof options?.maxBudgetMs === 'number' && options.maxBudgetMs > 0
       ? options.maxBudgetMs
       : allowDvbTranscode
       ? 7_500
+      : foreground
+      ? 4_800
       : 2_800;
   const provider = getDefaultProviderById(providerId);
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
@@ -4422,18 +4427,18 @@ export async function resolveProviderLiveManifest(
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
   // Immediately reroute known dead/503/512 streams (ultra-vip 512, 103.163.132.49 TNT 503)
-  // to live-verified equivalents during automatic playback.
+  // to live-verified equivalents during automatic playback and foreground preplay.
   // Never reroute when the user explicitly selected a signal manually (manualSelection / skipReplacements).
   const replacementTargets = !skipReplacements && !isTestEnv ? DEAD_STREAM_LIVE_REPLACEMENTS[streamKey] : undefined;
   if (replacementTargets && replacementTargets.length > 0) {
-    if (!allowDvbTranscode) {
+    if (!allowFailoverMirrors) {
       return null;
     }
     for (const repl of replacementTargets) {
       const replManifest = await resolveProviderLiveManifest(repl.providerId, repl.streamId, originPrefix, {
         ...options,
         skipReplacements: true,
-        maxBudgetMs: Math.min(maxBudgetMs, 9_000),
+        maxBudgetMs: Math.min(maxBudgetMs, allowDvbTranscode ? 9_000 : 4_800),
       }).catch(() => null);
       if (replManifest) {
         return replManifest;
@@ -4443,16 +4448,12 @@ export async function resolveProviderLiveManifest(
 
   // Skip hammering providers whose upstream panel is down/returning 512 during background probes
   if (
-    !allowDvbTranscode &&
+    !allowFailoverMirrors &&
     !manualSelection &&
     !isTestEnv &&
     (isProviderCircuitOpen(provider.id) || isProviderCircuitOpen(`${provider.id}:live`))
   ) {
     return null;
-  }
-
-  if (allowDvbTranscode) {
-    markProviderViewerActive(provider.id);
   }
 
   // Deduplicate overlapping requests for the same stream so single-slot Xtream edges don't get double-hit
@@ -4505,6 +4506,10 @@ export async function resolveProviderLiveManifest(
           failed: false,
         });
         if (allowDvbTranscode) {
+          markProviderViewerActive(resolvedProviderId);
+          if (resolvedProviderId !== provider.id) {
+            markProviderViewerActive(provider.id);
+          }
           markStreamHealthy(`prov:${streamKey}`, {
             component: 'stream',
             providerId: resolvedProviderId,
@@ -4544,7 +4549,7 @@ export async function resolveProviderLiveManifest(
     const candidates: AttemptCandidate[] = [];
     const rotatedPrimary = getRotatedAccountOrder(provider);
     const siblingIds =
-      allowDvbTranscode && !isTestEnv && !skipReplacements
+      allowFailoverMirrors && !isTestEnv && !skipReplacements
         ? SIBLING_PROVIDER_MIRRORS[provider.id] || []
         : [];
     const maxPrimaryAccounts = siblingIds.length > 0
@@ -4595,7 +4600,7 @@ export async function resolveProviderLiveManifest(
       }
     }
 
-    if (!allowDvbTranscode && !isTestEnv && isProviderViewerActive(provider.id)) {
+    if (!allowFailoverMirrors && !isTestEnv && isProviderViewerActive(provider.id)) {
       const activeCached = getAnyCachedLiveManifestForStream(
         provider.id,
         cleanId,
@@ -4609,7 +4614,7 @@ export async function resolveProviderLiveManifest(
       return null;
     }
 
-    if (allowDvbTranscode && !isTestEnv && !skipReplacements && !manualSelection) {
+    if (allowFailoverMirrors && !isTestEnv && !skipReplacements && !manualSelection) {
       const stickyMirror = activeLiveMirrorOverrideCache.get(streamKey);
       if (stickyMirror) {
         const stickyManifest = await resolveProviderLiveManifest(
@@ -4639,7 +4644,7 @@ export async function resolveProviderLiveManifest(
     const originTimeouts = new Map<string, number>();
     const triedOrigins = new Set<string>([normalizeProviderOrigin(provider.baseUrl)]);
     const triedProviderIds = new Set<string>([provider.id.toLowerCase(), ...siblingIds.map((s) => s.toLowerCase())]);
-    const reserveForCrossProviderFallback = allowDvbTranscode && !isTestEnv && !skipReplacements;
+    const reserveForCrossProviderFallback = allowFailoverMirrors && !isTestEnv && !skipReplacements;
 
     // Fast tail-at-scale hedged path for multi-account live providers (e.g. shark-pro + belix sibling):
     // Launches candidate 0 alone (0 extra slots when healthy), hedges distinct accounts after 650ms or fast failure,
@@ -4654,7 +4659,7 @@ export async function resolveProviderLiveManifest(
       }
     }
     const useHedgedMultiAccountRace =
-      allowDvbTranscode &&
+      allowFailoverMirrors &&
       !isTestEnv &&
       !forceTranscode &&
       distinctHedgeCandidates.length > 1;
@@ -4923,7 +4928,7 @@ export async function resolveProviderLiveManifest(
         }
       }
 
-      if (!allowDvbTranscode && !isTestEnv) {
+      if (!allowFailoverMirrors && !isTestEnv) {
         if (hasActiveDvbSessionForAccount(tsUrl)) {
           skippedForActiveViewer = true;
           continue;
@@ -5156,9 +5161,9 @@ export async function resolveProviderLiveManifest(
         }
       }
     }
-    // Dynamic cross-provider live mirror fallback on real viewer playback:
+    // Dynamic cross-provider live mirror fallback on real viewer playback & foreground preplay:
     // Never substitute another provider behind the user's back when manualSelection / skipReplacements is active.
-    if (allowDvbTranscode && !isTestEnv && !skipReplacements) {
+    if (allowFailoverMirrors && !isTestEnv && !skipReplacements) {
       const remainingDynamicBudget = resolveDeadline - Date.now();
       if (remainingDynamicBudget >= 1_200) {
         const dynamicMirrors: Array<{ providerId: string; streamId: string; score: number }> = [];
@@ -6621,15 +6626,21 @@ export async function streamProviderVodOrSeries(
 
 export async function probeProviderLiveHealth(
   providerId: string,
-  streamId: string
+  streamId: string,
+  opts?: { foreground?: boolean }
 ): Promise<LiveHealthProbeResult> {
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
-  return providerHealthFlights.run(JSON.stringify([providerId, cleanId]), () => probeProviderLiveHealthOnce(providerId, cleanId));
+  const foreground = Boolean(opts?.foreground);
+  return providerHealthFlights.run(
+    JSON.stringify([providerId, cleanId, foreground ? 'fg' : 'bg']),
+    () => probeProviderLiveHealthOnce(providerId, cleanId, foreground)
+  );
 }
 
 async function probeProviderLiveHealthOnce(
   providerId: string,
-  streamId: string
+  streamId: string,
+  foreground = false
 ): Promise<LiveHealthProbeResult> {
   const startedAt = Date.now();
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
@@ -6648,24 +6659,27 @@ async function probeProviderLiveHealthOnce(
     return { ...cachedProbe, latencyMs: Math.max(1, cachedProbe.latencyMs) };
   }
 
-  const probeDeadline = startedAt + 5_000;
+  const manifestBudgetMs = foreground ? 4_800 : 3_600;
+  const manifestRaceMs = foreground ? 5_000 : 3_750;
+  const probeDeadline = startedAt + (foreground ? 6_200 : 5_000);
   try {
     let manifestTimedOut = false;
     const manifest = await Promise.race([
       resolveProviderLiveManifest(providerId, cleanId, '', {
         allowDvbTranscode: false,
-        isBackgroundProbe: true,
-        maxBudgetMs: 3_600,
+        foreground,
+        isBackgroundProbe: !foreground,
+        maxBudgetMs: manifestBudgetMs,
       }),
       new Promise<null>((resolve) =>
         setTimeout(() => {
           manifestTimedOut = true;
           resolve(null);
-        }, 3_750)
+        }, manifestRaceMs)
       ),
     ]);
     if (!manifest || !manifest.includes('#EXTM3U')) {
-      if (probeSkippedActiveViewerSet.get(streamKey) || isProviderViewerActive(providerId)) {
+      if (!foreground && (probeSkippedActiveViewerSet.get(streamKey) || isProviderViewerActive(providerId))) {
         return {
           ok: false,
           deferred: true,
@@ -6742,18 +6756,18 @@ async function probeProviderLiveHealthOnce(
     let mseIncompatible = false;
 
     const remainingForSegMs = probeDeadline - Date.now();
-    if (!segTokenMatch?.[1] || remainingForSegMs < 450) {
+    if (!segTokenMatch?.[1]) {
       return {
         ok: false, deferred: true, latencyMs: Date.now() - startedAt,
         reason: 'Lista recibida, pendiente de verificar el vídeo',
       };
     }
-    {
-      const segTimeoutMs = Math.min(1_450, remainingForSegMs);
+    if (remainingForSegMs >= 450) {
+      const segTimeoutMs = Math.min(1_650, remainingForSegMs);
       let segTimedOut = false;
       const seg = await Promise.race([
-        fetchProviderOpaqueSegment(segTokenMatch[1], 'bytes=0-196607', {
-          maxBytes: 196_608,
+        fetchProviderOpaqueSegment(segTokenMatch[1], 'bytes=0-524287', {
+          maxBytes: 524_288,
           timeoutMs: segTimeoutMs,
           skipCurl: true,
         }).catch(() => null),
@@ -6764,87 +6778,86 @@ async function probeProviderLiveHealthOnce(
           }, segTimeoutMs + 80)
         ),
       ]);
-      if (!seg || !seg.buffer || seg.buffer.length < 564) {
-        // A single short response or expired segment never quarantines the channel.
-        return {
-          ok: false, deferred: true, latencyMs: Date.now() - startedAt,
-          reason: segTimedOut ? 'Tiempo agotado al verificar vídeo' : 'Segmento no confirmado. Actualizando la emisión.',
-        };
-      }
-
-      const headText = seg.buffer
-        .subarray(0, Math.min(96, seg.buffer.length))
-        .toString('utf8')
-        .trimStart()
-        .toLowerCase();
-      if (
-        headText.startsWith('<!doc') ||
-        headText.startsWith('<html') ||
-        headText.startsWith('{"')
-      ) {
-        return {
-          ok: false, deferred: true, latencyMs: Date.now() - startedAt,
-          reason: 'El servidor devolvió un error en lugar de vídeo',
-        };
-      }
-
-      const probeKey = `${providerId}:${cleanId}`;
-      const codecInfo =
-        probedStreamCache.get(probeKey) ||
-        (await probeDvbStreamFromBuffer(
-          seg.buffer.subarray(0, Math.min(393_216, seg.buffer.length)),
-          probeKey
-        ).catch(() => null));
-
-      if (codecInfo) {
-        const hasDeclaredAudioCodec = Boolean(codecInfo.hasAudio && codecInfo.audioCodec);
+      if (seg && seg.buffer && seg.buffer.length >= 564) {
+        const headText = seg.buffer
+          .subarray(0, Math.min(96, seg.buffer.length))
+          .toString('utf8')
+          .trimStart()
+          .toLowerCase();
         if (
-          !codecInfo.hasAudio ||
-          (!hasDeclaredAudioCodec &&
-            ((codecInfo.audioSampleRate !== undefined && codecInfo.audioSampleRate <= 0) ||
-              (codecInfo.audioChannels !== undefined && codecInfo.audioChannels <= 0)))
+          headText.startsWith('<!doc') ||
+          headText.startsWith('<html') ||
+          headText.startsWith('{"')
         ) {
-          const noAudioRes: LiveHealthProbeResult = {
-            ok: false,
-            latencyMs: Date.now() - startedAt,
-            width: codecInfo.width || width,
-            height: codecInfo.height || height,
-            fps: codecInfo.fps ? Math.round(codecInfo.fps) : fps,
-            reason: 'Señal descartada por llegar sin pista de audio válida.',
+          return {
+            ok: false, deferred: true, latencyMs: Date.now() - startedAt,
+            reason: 'El servidor devolvió un error en lugar de vídeo',
           };
-          liveHealthProbeCache.set(streamKey, noAudioRes);
-          return noAudioRes;
         }
 
-        if (codecInfo.width > 0) width = codecInfo.width;
-        if (codecInfo.height > 0) height = codecInfo.height;
-        if (codecInfo.fps > 0) fps = Math.round(codecInfo.fps);
-        videoCodec = codecInfo.videoCodec || undefined;
-        audioCodec = codecInfo.audioCodec || undefined;
+        const probeKey = `${providerId}:${cleanId}`;
+        const codecInfo =
+          probedStreamCache.get(probeKey) ||
+          (await probeDvbStreamFromBuffer(
+            seg.buffer.subarray(0, Math.min(524_288, seg.buffer.length)),
+            probeKey
+          ).catch(() => null));
 
-        const isHevcOr10Bit =
-          videoCodec === 'hevc' ||
-          videoCodec === 'h265' ||
-          codecInfo.pixFmt.includes('10le') ||
-          codecInfo.pixFmt.includes('10be');
-        const isSafeLcAac =
-          codecInfo.audioCodec === 'aac' &&
-          /^(?:lc)$/i.test(codecInfo.audioProfile || '') &&
-          (codecInfo.audioSampleRate ?? 0) >= 44100 &&
-          (codecInfo.audioChannels ?? 0) === 2 &&
-          (codecInfo.audioStreamIndex ?? 0) === 0;
-        const isBrowserAudio =
-          isSafeLcAac ||
-          (['mp3', 'opus', 'vorbis'].includes(codecInfo.audioCodec || '') &&
-            (codecInfo.audioChannels ?? 2) <= 2 &&
-            (codecInfo.audioStreamIndex ?? 0) === 0);
-        const isInterlaced = /^(?:tt|bb|tb|bt|top|bottom|tff|bff)$/i.test(codecInfo.fieldOrder || '');
-        mseIncompatible = Boolean(isHevcOr10Bit || !isBrowserAudio || isInterlaced);
-        if (isInterlaced && height) {
-          // Ensure progressive H.264+AAC feeds always outrank 1080i interlaced streams
-          height = Math.max(480, height - 180);
+        if (codecInfo) {
+          const hasDeclaredAudioCodec = Boolean(codecInfo.hasAudio && codecInfo.audioCodec);
+          const missingAudioTrack =
+            !codecInfo.hasAudio ||
+            (!hasDeclaredAudioCodec &&
+              ((codecInfo.audioSampleRate !== undefined && codecInfo.audioSampleRate <= 0) ||
+                (codecInfo.audioChannels !== undefined && codecInfo.audioChannels <= 0)));
+          if (missingAudioTrack && (!foreground || seg.buffer.length >= 393_216)) {
+            const noAudioRes: LiveHealthProbeResult = {
+              ok: false,
+              latencyMs: Date.now() - startedAt,
+              width: codecInfo.width || width,
+              height: codecInfo.height || height,
+              fps: codecInfo.fps ? Math.round(codecInfo.fps) : fps,
+              reason: 'Señal descartada por llegar sin pista de audio válida.',
+            };
+            liveHealthProbeCache.set(streamKey, noAudioRes);
+            return noAudioRes;
+          }
+
+          if (codecInfo.width > 0) width = codecInfo.width;
+          if (codecInfo.height > 0) height = codecInfo.height;
+          if (codecInfo.fps > 0) fps = Math.round(codecInfo.fps);
+          videoCodec = codecInfo.videoCodec || undefined;
+          audioCodec = codecInfo.audioCodec || undefined;
+
+          const isHevcOr10Bit =
+            videoCodec === 'hevc' ||
+            videoCodec === 'h265' ||
+            codecInfo.pixFmt.includes('10le') ||
+            codecInfo.pixFmt.includes('10be');
+          const isBrowserOrRemuxableAudio =
+            !codecInfo.audioCodec ||
+            ['aac', 'mp3', 'opus', 'vorbis', 'mp2', 'ac3', 'eac3'].includes(codecInfo.audioCodec);
+          const isInterlaced = /^(?:tt|bb|tb|bt|top|bottom|tff|bff)$/i.test(codecInfo.fieldOrder || '');
+          // Provider segments served via /api/providers/seg/ automatically remux MP2/AC-3/E-AC-3 to AAC-LC.
+          // Only genuinely non-MSE video codecs (HEVC/H.265/10-bit) or unplayable audio should be flagged mseIncompatible.
+          mseIncompatible = Boolean(isHevcOr10Bit || !isBrowserOrRemuxableAudio);
+          if (isInterlaced && height) {
+            // Ensure progressive H.264+AAC feeds always outrank 1080i interlaced streams
+            height = Math.max(480, height - 180);
+          }
         }
+      } else if (!foreground && !segTimedOut) {
+        // In background probes, keep strict segment confirmation; in foreground, a valid live #EXTM3U with segments is playable.
+        return {
+          ok: false, deferred: true, latencyMs: Date.now() - startedAt,
+          reason: 'Segmento no confirmado. Actualizando la emisión.',
+        };
       }
+    } else if (!foreground) {
+      return {
+        ok: false, deferred: true, latencyMs: Date.now() - startedAt,
+        reason: 'Lista recibida, pendiente de verificar el vídeo',
+      };
     }
 
     const baseHeightScore = (height || 720) + (fps && fps >= 48 ? 220 : 0);

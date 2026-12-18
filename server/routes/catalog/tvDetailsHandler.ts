@@ -1,5 +1,8 @@
 import { indexSeason } from '../../db/episodeIndex.ts';
-import { indexedSeriesDetails } from './indexedSeriesDetails.ts';
+import {
+  indexedSeriesDetails,
+  resolveSeriesDetailsWithoutTmdb,
+} from './indexedSeriesDetails.ts';
 import { ENV } from '../../config/env.ts';
 import type express from 'express';
 import { logger } from '../../utils/logger.ts';
@@ -375,21 +378,44 @@ export async function fetchTvSeriesDetailsPayload(opts: {
 export async function handleTvDetailsRequest(req: express.Request, res: express.Response) {
   try {
     const cleanId = String(req.params.tmdbId || '').trim();
-    if (!/^[1-9]\d{0,9}$/.test(cleanId)) return res.status(400).json({ success: false });
-
     const requestedSeason = Math.max(1, parseInt(String(req.query.season || '1'), 10) || 1);
     const lang = String(req.query.lang || 'es').toLowerCase() === 'en' ? 'en' : 'es';
     const force = String(req.query.force || req.query.forceSpanish || '') === '1';
+    const titleHint = String(req.query.title || '').trim();
+    const origTitleHint = String(req.query.origTitle || '').trim();
+    const yearHint = String(req.query.year || '').trim();
+    const gnulaUrlHint = String(req.query.gnulaUrl || '').trim();
+    const movidyUrlHint = String(req.query.movidyUrl || '').trim();
 
-    const details = await fetchTvSeriesDetailsPayload({
-      cleanId,
-      season: requestedSeason,
-      lang,
-      force,
-    });
-    if (!details) return res.status(404).json({ success: false });
+    if (/^[1-9]\d{0,9}$/.test(cleanId)) {
+      const details = await fetchTvSeriesDetailsPayload({
+        cleanId,
+        season: requestedSeason,
+        lang,
+        force,
+      });
+      if (details) return res.json({ success: true, details });
+    } else if (cleanId !== '0') {
+      return res.status(400).json({ success: false });
+    }
 
-    return res.json({ success: true, details });
+    if (titleHint || gnulaUrlHint || movidyUrlHint) {
+      const fallbackDetails = await resolveSeriesDetailsWithoutTmdb({
+        tmdbId: /^[1-9]\d{0,9}$/.test(cleanId) ? Number(cleanId) : 0,
+        title: titleHint,
+        originalTitle: origTitleHint,
+        year: yearHint,
+        gnulaUrl: gnulaUrlHint,
+        movidyUrl: movidyUrlHint,
+        season: requestedSeason,
+        en: lang === 'en',
+      });
+      if (fallbackDetails) {
+        return res.json({ success: true, details: fallbackDetails });
+      }
+    }
+
+    return res.status(404).json({ success: false });
   } catch (err) {
     logger.error({ err, tmdbId: req.params.tmdbId }, 'tv_details_fetch_error');
     return res.status(500).json({ success: false });

@@ -41,25 +41,54 @@ function chooseVodSource(data: {
   const index = tracks.findIndex(t => t.resolvedStreamUrl === data.streamUrl || t.sourceUrl === data.streamUrl);
   const primaryLang = tracks[index]?.lang || data.resolvedLang;
   const primary = normalizeAndValidateVideoSource(data.streamUrl, targetMode);
-  if (primary.valid && !data.languageFallbackUsed && (!primaryLang || primaryLang.toUpperCase() === lang)) {
+  const buildPrimarySelection = (usedFallbackLang: boolean) => {
+    if (!primary.valid) return null;
     if (index < 0 && tracks.length && (targetMode === 'hls' || targetMode === 'direct')) {
       const current: StreamTrack = {
         id: 'resolved-primary', label: data.resolvedLabel || data.resolvedLang || 'Principal',
         lang: data.resolvedLang || '', sourceUrl: primary.normalizedUrl, resolvedStreamUrl: primary.normalizedUrl,
         resolverType: targetMode === 'hls' ? 'direct_hls' : 'direct_mp4',
       };
-      return { tracks: [current, ...tracks], targetMode, resolvedUrl: primary.normalizedUrl, activeIdx: 0 };
+      return {
+        tracks: [current, ...tracks],
+        targetMode,
+        resolvedUrl: primary.normalizedUrl,
+        activeIdx: 0,
+        usedFallbackLang,
+        resolvedLang: data.resolvedLang || primaryLang || '',
+      };
     }
-    return { tracks, targetMode, resolvedUrl: primary.normalizedUrl, activeIdx: Math.max(0, index) };
+    return {
+      tracks,
+      targetMode,
+      resolvedUrl: primary.normalizedUrl,
+      activeIdx: Math.max(0, index),
+      usedFallbackLang,
+      resolvedLang: primaryLang || data.resolvedLang || '',
+    };
+  };
+
+  if (primary.valid && !data.languageFallbackUsed && (!primaryLang || primaryLang.toUpperCase() === lang)) {
+    return buildPrimarySelection(false);
   }
   // An extractor page URL is not playable media. Only consider already resolved alternatives.
   for (const [activeIdx, t] of tracks.entries()) {
     if (t.lang?.toUpperCase() !== lang || !t.resolvedStreamUrl || t.resolvedStreamUrl === data.streamUrl) continue;
     const mode = resolvePlaybackModeFromTrack(t, targetMode);
     const check = normalizeAndValidateVideoSource(t.resolvedStreamUrl, mode);
-    if (check.valid) return { tracks, targetMode: mode, resolvedUrl: check.normalizedUrl, activeIdx };
+    if (check.valid) {
+      return {
+        tracks,
+        targetMode: mode,
+        resolvedUrl: check.normalizedUrl,
+        activeIdx,
+        usedFallbackLang: false,
+        resolvedLang: t.lang || lang,
+      };
+    }
   }
-  return null;
+  // If the requested language has no active source for this episode/movie, play the verified fallback stream instead of failing.
+  return buildPrimarySelection(true);
 }
 
 
@@ -193,8 +222,15 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
 
       const selection = chooseVodSource(data, preferLang);
       if (!selection) {
-        setExtractionError('No se encontró una fuente válida en el idioma elegido. Prueba otro idioma.');
+        setExtractionError('No se encontró una fuente válida para esta película. Prueba otra opción.');
         return;
+      }
+      if (selection.usedFallbackLang && selection.resolvedLang) {
+        showLanguageNotice({
+          type: 'warning',
+          title: `Reproduciendo en ${selection.resolvedLang}`,
+          subtitle: 'Único idioma disponible actualmente para esta película.',
+        });
       }
       const { tracks, targetMode, resolvedUrl, activeIdx } = selection;
       const activeTrack = tracks[activeIdx];
@@ -274,8 +310,9 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       typeof startOrOpts === 'object' && startOrOpts !== null
         ? Boolean(startOrOpts.forceSpanish)
         : false;
+    const seriesIdentity = series.tmdbId > 0 ? String(series.tmdbId) : (series.title || 'series');
     const epLoadId = sanitizeItemKey(
-      `tv-${series.tmdbId}-${episode.seasonNumber}-${episode.episodeNumber}`
+      `tv-${seriesIdentity}-${episode.seasonNumber}-${episode.episodeNumber}`
     );
     const resumeAtSec =
       startAtOverrideSec !== undefined ? startAtOverrideSec : findSavedResumeSec(epLoadId);
@@ -349,7 +386,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
     try {
       const params = new URLSearchParams({
         mediaType: 'tv',
-        tmdbId: String(series.tmdbId),
+        ...(series.tmdbId > 0 ? { tmdbId: String(series.tmdbId) } : {}),
         season: String(episode.seasonNumber),
         episode: String(episode.episodeNumber),
         ...(series.movidyUrl ? { movidyUrl: series.movidyUrl } : {}),
@@ -395,8 +432,15 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
 
       const selection = chooseVodSource(data, preferLang);
       if (!selection) {
-        setExtractionError('No se encontró una fuente válida en el idioma elegido. Prueba otro idioma.');
+        setExtractionError('No se encontró una fuente válida para este episodio. Prueba otro idioma.');
         return;
+      }
+      if (selection.usedFallbackLang && selection.resolvedLang) {
+        showLanguageNotice({
+          type: 'warning',
+          title: `Episodio disponible en ${selection.resolvedLang}`,
+          subtitle: 'Reproduciendo esta pista activa automáticamente.',
+        });
       }
       const { tracks, targetMode, resolvedUrl, activeIdx } = selection;
       activeHistoryIdRef.current = epLoadId;

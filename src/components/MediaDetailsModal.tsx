@@ -388,8 +388,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   function playAudio(code: MovieAudioLangPreference, forceSpanish = false) {
     if (!item) return;
     if (isSeries) {
-      const id = item.tmdbId || details?.tmdbId;
-      if (id) { onClose(); onOpenSeriesEpisodes(id, forceSpanish); }
+      const id = item.tmdbId || details?.tmdbId || 0;
+      onClose();
+      onOpenSeriesEpisodes(id, forceSpanish);
       return;
     }
     triggerHaptic('success');
@@ -399,6 +400,8 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       ...item,
       mediaType: resolvedMediaType,
       tmdbId: resolvedTmdbId,
+      movidyUrl: item.movidyUrl || details?.movidyUrl,
+      gnulaUrl: item.gnulaUrl || details?.gnulaUrl,
       originalTitle: item.originalTitle || details?.originalTitle,
       year:
         item.year && item.year !== 'HD'
@@ -557,13 +560,12 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
 
             {/* Action Buttons Row */}
             <div className="pt-2 flex flex-wrap items-center gap-2.5">
-              {isSeries && (item.tmdbId || details?.tmdbId) ? (
+              {isSeries ? (
                 <>
                   <button
                     type="button"
                     onClick={() => {
-                      const id = item.tmdbId || details?.tmdbId;
-                      if (!id) return;
+                      const id = item.tmdbId || details?.tmdbId || 0;
                       triggerHaptic('success');
                       onClose();
                       onOpenSeriesEpisodes(id);

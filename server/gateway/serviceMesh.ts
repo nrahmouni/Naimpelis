@@ -232,7 +232,9 @@ export function serviceMeshGatewayMiddleware(
       fullPath.startsWith('/api/dvb-live');
 
     const isExpectedUpstreamFailover =
-      fullPath === '/api/extract/stream' &&
+      (fullPath === '/api/extract/stream' ||
+        fullPath === '/api/verify/preplay' ||
+        fullPath === '/api/live/resolve-best') &&
       !res.getHeader('Retry-After') &&
       (res.statusCode === 502 || res.statusCode === 503 || res.statusCode === 504);
 

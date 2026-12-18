@@ -106,15 +106,28 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
       forceSpanishProbe = false
     ) => {
       const reqSeq = ++seriesFetchSeqRef.current;
+      const numericTmdbId = Number.isFinite(tmdbId) && tmdbId > 0 ? Math.trunc(tmdbId) : 0;
       const apiLang = forceSpanishProbe ? 'es' : lang === 'en' ? 'en' : 'es';
-      const source = seedShow || (selectedSeriesRef.current?.tmdbId === tmdbId ? selectedSeriesRef.current : null);
+      const isSameSeries = (curr: TvSeriesDetails | null): boolean => {
+        if (!curr) return false;
+        if (numericTmdbId > 0) return curr.tmdbId === numericTmdbId;
+        if (!seedShow) return curr.tmdbId <= 0;
+        if (seedShow.gnulaUrl && curr.gnulaUrl === seedShow.gnulaUrl) return true;
+        if (seedShow.movidyUrl && curr.movidyUrl === seedShow.movidyUrl) return true;
+        return Boolean(seedShow.title && curr.title === seedShow.title);
+      };
+      const source = seedShow || (isSameSeries(selectedSeriesRef.current) ? selectedSeriesRef.current : null);
       const keepSources = (details: TvSeriesDetails): TvSeriesDetails => ({
         ...details,
         movidyUrl: details.movidyUrl || source?.movidyUrl,
         gnulaUrl: details.gnulaUrl || source?.gnulaUrl,
         vestUrl: details.vestUrl || source?.vestUrl,
+        poster: details.poster || source?.poster || '',
+        backdrop: details.backdrop || source?.backdrop || source?.poster || '',
       });
-      const cached = !forceSpanishProbe ? readSeriesSeason(tmdbId, seasonNum, apiLang) : null;
+      const cached = !forceSpanishProbe && numericTmdbId > 0
+        ? readSeriesSeason(numericTmdbId, seasonNum, apiLang)
+        : null;
       const warmSeason = cached && keepSources(cached);
       setLoadingSeriesDetails(!warmSeason);
       setProbingSeriesLangs(true);
@@ -122,7 +135,7 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
       if (forceSpanishProbe) {
         setSeriesModalLang('ES');
         setForceSpanishSeriesActive(true);
-      } else if (!curr || curr.tmdbId !== tmdbId) {
+      } else if (!isSameSeries(curr)) {
         setSeriesModalLang(effectiveCineCastellano ? 'ES' : 'VOSE');
         setForceSpanishSeriesActive(false);
       }
@@ -146,28 +159,32 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
         }
       } else {
         setSelectedSeries((prev) => {
-          if (prev && prev.tmdbId === tmdbId) {
-            return { ...prev, activeSeason: seasonNum, episodeLoadFailed: false,
-              episodes: prev.activeSeason === seasonNum ? prev.episodes : [] };
+          if (isSameSeries(prev) && prev) {
+            return {
+              ...prev,
+              activeSeason: seasonNum,
+              episodeLoadFailed: false,
+              episodes: prev.activeSeason === seasonNum ? prev.episodes : [],
+            };
           }
           return {
-            tmdbId,
+            tmdbId: numericTmdbId,
             movidyUrl: source?.movidyUrl,
             gnulaUrl: source?.gnulaUrl,
             vestUrl: source?.vestUrl,
             title:
-              seedShow?.title ||
+              source?.title ||
               pickLang(lang, {
                 es: 'Cargando serie...',
                 ca: 'Carregant sèrie...',
                 en: 'Loading series...',
               }),
-            originalTitle: seedShow?.originalTitle || seedShow?.title || '',
-            year: seedShow?.year || 'TV',
-            rating: seedShow?.rating || '',
-            overview: seedShow?.overview || '',
-            poster: seedShow?.poster || '',
-            backdrop: seedShow?.backdrop || seedShow?.poster || '',
+            originalTitle: source?.originalTitle || source?.title || '',
+            year: source?.year || 'TV',
+            rating: source?.rating || '',
+            overview: source?.overview || '',
+            poster: source?.poster || '',
+            backdrop: source?.backdrop || source?.poster || '',
             seasons: [
               {
                 seasonNumber: seasonNum,
@@ -184,16 +201,27 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
           };
         });
       }
+      const detailsParams = new URLSearchParams({
+        season: String(seasonNum),
+        lang: apiLang,
+        ...(forceSpanishProbe ? { force: '1', forceSpanish: '1' } : {}),
+        ...(source?.title ? { title: source.title } : {}),
+        ...(source?.originalTitle ? { origTitle: source.originalTitle } : {}),
+        ...(source?.year && /^\d{4}$/.test(source.year) ? { year: source.year } : {}),
+        ...(source?.gnulaUrl ? { gnulaUrl: source.gnulaUrl } : {}),
+        ...(source?.movidyUrl ? { movidyUrl: source.movidyUrl } : {}),
+      });
       safeFetchJson<{ success?: boolean; details?: TvSeriesDetails }>(
-        `/api/catalog/tv/${tmdbId}?season=${seasonNum}&lang=${apiLang}${
-          forceSpanishProbe ? '&force=1&forceSpanish=1' : ''
-        }`
+        `/api/catalog/tv/${numericTmdbId}?${detailsParams.toString()}`
       )
         .then(({ data }) => {
           if (reqSeq !== seriesFetchSeqRef.current) return;
           if (data?.success && data?.details) {
             const nextSeries = keepSources(data.details);
-            rememberSeriesSeason(data.details, apiLang);
+            const resolvedId = nextSeries.tmdbId > 0 ? nextSeries.tmdbId : numericTmdbId;
+            if (resolvedId > 0) {
+              rememberSeriesSeason(nextSeries, apiLang);
+            }
             setSelectedSeries(nextSeries);
             setLoadingSeriesDetails(false);
 
@@ -214,12 +242,18 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
             } else {
               setProbingSeriesLangs(true);
               const firstEp = nextSeries.episodes[0]?.episodeNumber || 1;
+              const langParams = new URLSearchParams({
+                season: String(nextSeries.activeSeason),
+                episode: String(firstEp),
+                title: nextSeries.title || '',
+                origTitle: nextSeries.originalTitle || '',
+                ...(nextSeries.year && /^\d{4}$/.test(nextSeries.year) ? { year: nextSeries.year } : {}),
+                ...(nextSeries.gnulaUrl ? { gnulaUrl: nextSeries.gnulaUrl } : {}),
+                ...(nextSeries.movidyUrl ? { movidyUrl: nextSeries.movidyUrl } : {}),
+                ...(forceSpanishProbe ? { force: '1', forceSpanish: '1' } : {}),
+              });
               safeFetchJson<{ availableLanguages?: ('ES' | 'LAT' | 'VOSE' | 'EN')[] }>(
-                `/api/catalog/tv/${tmdbId}/languages?season=${nextSeries.activeSeason}&episode=${firstEp}&title=${encodeURIComponent(
-                  nextSeries.title || ''
-                )}&origTitle=${encodeURIComponent(nextSeries.originalTitle || '')}${
-                  forceSpanishProbe ? '&force=1&forceSpanish=1' : ''
-                }`
+                `/api/catalog/tv/${resolvedId}/languages?${langParams.toString()}`
               )
                 .then(({ data: langData }) => {
                   if (reqSeq !== seriesFetchSeqRef.current) return;
@@ -229,12 +263,17 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
                     ? langData.availableLanguages
                     : [];
                   if (avail.length > 0) {
-                    rememberSeriesSeason({ ...nextSeries, availableLanguages: avail }, apiLang);
-                    setSelectedSeries((currSeries) =>
-                      currSeries && currSeries.tmdbId === tmdbId
-                        ? { ...currSeries, availableLanguages: avail }
-                        : currSeries
-                    );
+                    if (resolvedId > 0) {
+                      rememberSeriesSeason({ ...nextSeries, availableLanguages: avail }, apiLang);
+                    }
+                    setSelectedSeries((currSeries) => {
+                      if (!currSeries) return currSeries;
+                      const matches =
+                        resolvedId > 0
+                          ? currSeries.tmdbId === resolvedId
+                          : currSeries.title === nextSeries.title;
+                      return matches ? { ...currSeries, availableLanguages: avail } : currSeries;
+                    });
                     setSeriesModalLang((prev) =>
                       forceSpanishProbe
                         ? avail.includes('ES')
@@ -261,7 +300,7 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
         })
         .catch(() => {
           if (reqSeq === seriesFetchSeqRef.current) {
-            setSelectedSeries(prev => prev && { ...prev, episodeLoadFailed: true });
+            setSelectedSeries((prev) => prev && { ...prev, episodeLoadFailed: true });
             setLoadingSeriesDetails(false);
             setProbingSeriesLangs(false);
           }
@@ -313,9 +352,9 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
           setSeriesModalLang(avail.includes('ES') ? 'ES' : avail[0]);
         }
         setProbingSeriesLangs(false);
-      } else if (rawSeries.tmdbId) {
+      } else {
         openSeriesDetails(
-          Number(rawSeries.tmdbId),
+          Number(rawSeries.tmdbId) || 0,
           reqSeason,
           rawSeries,
           Boolean(requestedSeriesModal.forceSpanish)
@@ -324,14 +363,12 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
       return;
     }
 
-    if (rawSeries.tmdbId) {
-      openSeriesDetails(
-        Number(rawSeries.tmdbId),
-        reqSeason,
-        rawSeries,
-        Boolean(requestedSeriesModal.forceSpanish)
-      );
-    }
+    openSeriesDetails(
+      Number(rawSeries.tmdbId) || 0,
+      reqSeason,
+      rawSeries,
+      Boolean(requestedSeriesModal.forceSpanish)
+    );
   }, [requestedSeriesModal, openSeriesDetails]);
 
   const captureOriginContext = useCallback(

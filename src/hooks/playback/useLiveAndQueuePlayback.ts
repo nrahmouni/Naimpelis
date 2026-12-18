@@ -898,11 +898,39 @@ export function useLiveAndQueuePlayback(
               verification: preflight.verification,
             };
           }
+        } else if (preflight.code === 'verification_pending') {
+          const fallbackPool = orderedCandidates.filter(({ sig }) => !discardedSet.has(sig.sourceUrl));
+          const directFallback = fallbackPool.find(({ sig }) =>
+            isInstantDirectTdtStream(sig.sourceUrl, sig.resolverType || 'tdt_hls')
+          );
+          if (directFallback) {
+            resolvedSignalIndex = directFallback.idx;
+            resolvedSignal = directFallback.sig;
+            const backupDirect = fallbackPool.find(
+              ({ sig }) =>
+                sig.sourceUrl !== directFallback.sig.sourceUrl &&
+                isInstantDirectTdtStream(sig.sourceUrl, sig.resolverType || 'tdt_hls')
+            );
+            resOk = true;
+            data = {
+              success: true,
+              streamUrl: directFallback.sig.sourceUrl,
+              backupStreamUrl: backupDirect?.sig.sourceUrl || null,
+              mode: /\.(mp4|mkv|webm)(\?|$)/i.test(directFallback.sig.sourceUrl) ? 'direct' : 'hls',
+              verification: undefined,
+            };
+          } else if (fallbackPool[0]) {
+            resolvedSignalIndex = fallbackPool[0].idx;
+            resolvedSignal = fallbackPool[0].sig;
+          } else {
+            setExtractionError(
+              preflight.error || `Ninguna señal activa con vídeo y audio disponible para ${effectiveTdtCh.name}.`
+            );
+            return;
+          }
         } else {
           setExtractionError(
-            preflight.code === 'verification_pending'
-              ? `No se ha confirmado una emisión de ${effectiveTdtCh.name} dentro del tiempo de espera. Reintenta.`
-              : preflight.error || `Ninguna señal activa con vídeo y audio disponible para ${effectiveTdtCh.name}.`
+            preflight.error || `Ninguna señal activa con vídeo y audio disponible para ${effectiveTdtCh.name}.`
           );
           return;
         }

@@ -593,6 +593,22 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         sourceUrl: '/api/providers/live/24tv/182848.m3u8',
         resolverType: 'tdt_hls',
       },
+      {
+        id: 'mlaliga-sharkpro-vip',
+        label: 'Señal 4 LaLiga TV VIP · Shark Pro',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/shark-pro/654342.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'mlaliga-belix-vip',
+        label: 'Señal 5 LaLiga TV VIP · Belix',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/live/belix/654342.m3u8',
+        resolverType: 'tdt_hls',
+      },
     ],
   },
   {

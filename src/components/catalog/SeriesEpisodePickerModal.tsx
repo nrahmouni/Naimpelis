@@ -183,12 +183,14 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
   useEffect(() => {
     if (!selectedSeries || loadingSeriesDetails) return;
     const episodes = selectedSeries.episodes || [];
-    if (!selectedSeries.tmdbId || episodes.length === 0) return;
+    if (episodes.length === 0) return;
 
     const savedInSeason = watchHistory.find(
       (h) =>
         h.mediaType === 'tv' &&
-        h.tmdbId === selectedSeries.tmdbId &&
+        (selectedSeries.tmdbId > 0
+          ? h.tmdbId === selectedSeries.tmdbId
+          : h.title === selectedSeries.title) &&
         h.season === selectedSeries.activeSeason &&
         Boolean(h.episode)
     );
@@ -202,7 +204,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
     if (!target) return;
     return warmCatalog(new URLSearchParams({
       mediaType: 'tv',
-      tmdbId: String(selectedSeries.tmdbId),
+      ...(selectedSeries.tmdbId > 0 ? { tmdbId: String(selectedSeries.tmdbId) } : {}),
       season: String(target.seasonNumber),
       episode: String(target.episodeNumber),
       ...(selectedSeries.movidyUrl ? { movidyUrl: selectedSeries.movidyUrl } : {}),

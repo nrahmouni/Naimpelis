@@ -308,15 +308,6 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
           ? 'tv'
           : 'movie';
       if (resolvedKind === 'tv') {
-        const tmdbId = extractValidTmdbId(item);
-        if (tmdbId > 0) {
-          store.setRequestedMovieModal(null);
-          store.setRequestedSeriesModal({
-            series: { ...item, tmdbId, mediaType: 'tv' },
-            season: item.seasonNumber || 1,
-          });
-          return;
-        }
         if (item.xtreamProviderId && item.xtreamSeriesId) {
           store.setRequestedMovieModal(null);
           store.setRequestedSeriesModal(null);
@@ -335,6 +326,13 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
           });
           return;
         }
+        const tmdbId = extractValidTmdbId(item);
+        store.setRequestedMovieModal(null);
+        store.setRequestedSeriesModal({
+          series: { ...item, ...(tmdbId > 0 ? { tmdbId } : {}), mediaType: 'tv' },
+          season: item.seasonNumber || 1,
+        });
+        return;
       }
       store.setRequestedSeriesModal(null);
       store.setRequestedMovieModal(item);
