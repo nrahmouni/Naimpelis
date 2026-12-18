@@ -57,18 +57,10 @@ export function pickNextVodBackupTrackIndex(
     .map((tr, idx) => ({ tr, idx }))
     .filter(({ tr, idx }) => isUnfailed(tr, idx) && Boolean(currentLang) && String(tr.lang || '').toUpperCase() === currentLang);
 
-  const preferred =
-    candidates.find(
-      ({ tr }) =>
-        !isNonNative(tr) &&
-        tr.resolverType !== 'direct_mp4' &&
-        String(tr.lang || '').toUpperCase() === currentLang
-    ) ||
-    candidates.find(({ tr }) => !isNonNative(tr) && tr.resolverType !== 'direct_mp4') ||
-    candidates.find(
-      ({ tr }) => !isNonNative(tr) && String(tr.lang || '').toUpperCase() === currentLang
-    ) ||
-    candidates.find(({ tr }) => !isNonNative(tr));
+  // Prefer an already resolved native source over another extraction round trip.
+  const native = candidates.filter(({ tr }) => !isNonNative(tr));
+  const preferred = native.find(({ tr }) => Boolean(tr.resolvedStreamUrl)) ||
+    native.find(({ tr }) => tr.resolverType !== 'direct_mp4') || native[0];
 
   return preferred ? preferred.idx : -1;
 }

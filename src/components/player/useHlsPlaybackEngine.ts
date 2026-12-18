@@ -1826,7 +1826,13 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         );
         const maxMediaRecoveries = isAndroidChrome ? 2 : 3;
 
-        const maxNetRecoveries = videoState.isLive ? (decodedLive ? 4 : 1) : 5;
+        // HLS has already exhausted its own fragment retry policy. Before
+        // first frame, do not restart the same empty playlist five more times.
+        const failedVodStart = !videoState.isLive && !started && !continuity.started &&
+          video.readyState < 2 && !video.seeking && !video.buffered.length &&
+          (data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR || data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT);
+        const maxNetRecoveries = videoState.isLive ? (decodedLive ? 4 : 1)
+          : failedVodStart && (videoState.tmdbId || videoState.tracks.length > 1) ? 0 : 5;
         const isRecoverableMedia = data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < maxMediaRecoveries;
         const isRecoverableNet = data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRecoveries < maxNetRecoveries;
 

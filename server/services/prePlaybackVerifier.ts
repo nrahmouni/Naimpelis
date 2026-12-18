@@ -1,3 +1,4 @@
+import { isServerUnderMediaLoad } from './backgroundLoadGuard.ts';
 import { collectVisualRound } from './visualStartup';
 import { createPreplayLimiter } from './preplayConcurrency.ts';
 
@@ -371,7 +372,7 @@ export async function verifySignalHealth(opts: {
     }
     const probeRes = await probeProviderLiveHealth(providerId, streamId).catch(() => ({
       ok: false,
-      deferred: false,
+      deferred: true,
       latencyMs: Date.now() - t0,
       width: undefined,
       height: undefined,
@@ -389,7 +390,7 @@ export async function verifySignalHealth(opts: {
       deferred: probeRes.deferred,
       reason: probeRes.ok
         ? undefined
-        : sanitizeSignalErrorReason(probeRes.reason || 'Canal del proveedor sin señal activa'),
+        : sanitizeSignalErrorReason(probeRes.reason || 'No se pudo confirmar la emisión del proveedor'),
       latencyMs: probeRes.latencyMs || Date.now() - t0,
       detectedAudioLangs: probeRes.ok ? ['ES'] : [],
       width: probeRes.width,
@@ -1066,12 +1067,8 @@ export function registerPrePlaybackRoutes(app: Express): void {
         );
       const belixConnectedNow = isAnyBelixConnected(belixSessionKey);
 
-      const candidateIndices = rawTracks
-        .map((tr: PreplayTrackInput, origIdx: number) => ({ tr, origIdx }))
-        .filter(({ tr }) => {
-          const h = channelHealthMonitor.getTrackHealth(tr.sourceUrl);
-          return !h || (h.status !== 'down' && h.statusCode !== 422 && (h.qoeFailures || 0) < 2);
-        });
+      // Preserve source indexes. A stale failure demotes a track, never removes it.
+      const candidateIndices = rawTracks.map((tr, origIdx) => ({ tr, origIdx }));
       const isWarmProviderTrack = (tr: PreplayTrackInput): boolean =>
         /^\/api\/(?:providers\/live|iptv\/live|futbolvivo\/live)\//i.test(String(tr.sourceUrl || ''));
       const isFutbolVivoTrack = (tr: PreplayTrackInput): boolean =>
@@ -1086,10 +1083,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
           String(tr.sourceUrl || '')
         ) || tr.resolverType === 'sports_channel';
 
-      const workingBase =
-        candidateIndices.length > 0
-          ? candidateIndices
-          : rawTracks.map((tr: PreplayTrackInput, origIdx: number) => ({ tr, origIdx }));
+      const workingBase = candidateIndices;
       const preferSelectedSignal = Boolean(body.preferSelectedSignal);
       const scoredWorking = [...workingBase].map((entry) => {
         const src = String(entry.tr.sourceUrl || '');
@@ -1100,6 +1094,13 @@ export function registerPrePlaybackRoutes(app: Express): void {
         if (preferSelectedSignal && entry.origIdx === 0) {
           p = isPromoTrap ? 2500 : cachedVis?.status === 'slate_waiting' ? 400 : -100;
           return { entry, penalty: p };
+        }
+        const health = channelHealthMonitor.getTrackHealth(src);
+        const age = Date.now() - (health?.checkedAt || 0);
+        if (health && age >= 0 && age < 90000) {
+          if (health.status === 'down' || health.statusCode === 422 || (health.qoeFailures || 0) >= 2) p += 200;
+          else if (health.status === 'degraded' || health.qoeRebuffers) p += 40;
+          else if (health.status === 'up' && age < 30000) p -= 20;
         }
         if (isPromoTrap) p += 2500;
         else if (cachedVis?.status === 'slate_waiting') p += 400;
@@ -1195,11 +1196,20 @@ export function registerPrePlaybackRoutes(app: Express): void {
         return rt === 'direct_hls' || rt === 'direct_mp4';
       };
 
-      if (fastMode && workingList.length > 0) {
+      const recentlyPlayable = (url: string) => {
+        const h = channelHealthMonitor.getTrackHealth(url);
+        const age = Date.now() - (h?.checkedAt || 0);
+        return h?.status === 'up' && age >= 0 && age < 30000 && !h.audioOnly &&
+          h.hasVideo !== false && !h.qoeFailures && !h.qoeRebuffers;
+      };
+      if (fastMode && !isTvClient && !requireVisualSync && workingList.length > 0 &&
+          recentlyPlayable(workingList[0].tr.sourceUrl) &&
+          !isPromoTrapStream(workingList[0].tr.sourceUrl) &&
+          !['promo_trap','slate_waiting'].includes(getCachedVisualStatus(workingList[0].tr.sourceUrl)?.status || '')) {
         const fastOrdered = workingList.filter((entry) => {
           const src = String(entry.tr.sourceUrl || '');
           const vis = getCachedVisualStatus(src);
-          return vis?.status !== 'promo_trap' && vis?.status !== 'slate_waiting' && !isPromoTrapStream(src);
+          return recentlyPlayable(src) && vis?.status !== 'promo_trap' && vis?.status !== 'slate_waiting' && !isPromoTrapStream(src);
         });
         const pool = fastOrdered.length > 0 ? fastOrdered : workingList;
         const primary = pool[0];
@@ -1220,7 +1230,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const h = channelHealthMonitor.getTrackHealth(primarySrc);
         const detectedLang = normalizeLangCode(primary.tr.lang || (isChineseIptvStream(primarySrc) ? 'ZH' : 'ES'));
         const fastVerification: PrePlaybackVerificationResult = {
-          signalVerified: h ? h.status !== 'down' : true,
+          signalVerified: recentlyPlayable(primarySrc),
           signalLatencyMs: typeof h?.latencyMs === 'number' ? h.latencyMs : 0,
           langVerified: detectedLang === preferLang,
           requestedLang: preferLang,
@@ -1267,7 +1277,8 @@ export function registerPrePlaybackRoutes(app: Express): void {
           ? (belixProbeChain = belixProbeChain.then(doVerify, doVerify))
           : doVerify();
 
-        const timeoutMs = isBelix ? 2_800 : 2_600;
+        const timeoutMs = entry.tr.sourceUrl.startsWith('/api/providers/live/')
+          ? 5_200 : isBelix ? 2_800 : 2_600;
         let timer: ReturnType<typeof setTimeout> | undefined;
         const outcome = await Promise.race([
           sigPromise.catch(() => null),
@@ -1378,8 +1389,8 @@ export function registerPrePlaybackRoutes(app: Express): void {
         );
 
       const isExplicitPreferredTrack = (
-        _tr: PreplayTrackInput
-      ): boolean => false;
+        tr: PreplayTrackInput
+      ): boolean => preferSelectedSignal && tr === rawTracks[0];
 
       const isEligibleWinner = (r: EvaluatedEntry): boolean => {
         if (!r.alive || r.verification.mseIncompatible || (r.verification.macroblockErrors || 0) > 0) return false;
@@ -1411,6 +1422,10 @@ export function registerPrePlaybackRoutes(app: Express): void {
           const workerCount = Math.min(5, entries.length);
           const runNext = () => {
             if (waveResolved || preplayClosed) { finishWave(); return; }
+            if (cursor >= 5 && aliveMatches.some(isEligibleWinner)) {
+              if (!graceTimer && !pendingExplicitCount) graceTimer = setTimeout(finishWave, 150);
+              return;
+            }
             const idx = cursor;
             cursor += 1;
             if (idx >= entries.length) return;
@@ -1426,7 +1441,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
                 }
                 if (isExplicitEntry) {
                   pendingExplicitCount = Math.max(0, pendingExplicitCount - 1);
-                  if (evaluated.alive && !graceTimer) {
+                  if (isEligibleWinner(evaluated) && !graceTimer) {
                     graceTimer = setTimeout(finishWave, 200);
                     return;
                   }
@@ -1469,24 +1484,15 @@ export function registerPrePlaybackRoutes(app: Express): void {
         });
       };
 
-      const runBatchedPreplay = async () => {
-        await runWave(workingList.slice(0, 5));
-        if (
-          workingList.length > 5 &&
-          !preplayClosed &&
-          !aliveMatches.some(isEligibleWinner) &&
-          Date.now() - routeStartedAt < 2_800
-        ) {
-          await runWave(workingList.slice(5, 10));
-        }
-      };
+      // Refill each free slot immediately instead of waiting for the slowest provider.
+      const runBatchedPreplay = () => runWave(workingList.slice(0, 10));
 
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
           timedOutWithoutWinner = aliveMatches.length === 0;
           preplayClosed = true;
           resolve();
-        }, 4_800);
+        }, workingList.some(e => e.tr.sourceUrl.startsWith('/api/providers/live/')) ? 5_600 : 4_800);
         void runBatchedPreplay()
           .then(() => {
             clearTimeout(timer);
@@ -1544,7 +1550,10 @@ export function registerPrePlaybackRoutes(app: Express): void {
           await collectVisualRound(preVisTargets.map(inspectMotion), firstRoundBudgetMs);
         } else {
           // Non-blocking background refresh of visual status cache
-          void collectVisualRound(preVisTargets.slice(0, 3).map(inspectMotion), 4_500).catch(() => {});
+          // Do not open a second media session on single-slot IPTV accounts.
+          const background = preVisTargets.filter(c => ![c.tr.sourceUrl, c.resolvedStreamUrl]
+            .some(url => url?.startsWith('/api/providers/live/')));
+          if (background.length && !isServerUnderMediaLoad()) void collectVisualRound(background.slice(0, 3).map(inspectMotion), 4_500).catch(() => {});
         }
       }
 
@@ -1758,7 +1767,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         });
       }
 
-      if (allEvaluated.some((entry) => entry.deferred)) {
+      if (allEvaluated.some((entry) => entry.wrapperTimedOut)) {
         return res.status(503).json({
           success: false,
           code: 'verification_pending',

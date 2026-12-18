@@ -350,15 +350,14 @@ export function createTrackAndQueuePlaybackHandlers(
     const currentRawUrl = normalizeFailureTrackUrl(
       currentTrack?.sourceUrl || videoState.rawSourceUrl
     );
-    const currentResolvedUrl = normalizeFailureTrackUrl(currentTrack?.resolvedStreamUrl);
+    const currentResolvedUrl = normalizeFailureTrackUrl(currentTrack?.resolvedStreamUrl || videoState.url);
+    if (currentResolvedUrl) failedMap.set(currentResolvedUrl, nowMs);
     if (currentRawUrl) {
       if (videoState.isLive && currentTrack?.sourceUrl) {
         noteLiveResult(videoState.channelId || videoState.title, currentTrack.sourceUrl, false, nowMs);
       }
       failedMap.set(currentRawUrl, nowMs);
-      if (currentResolvedUrl) {
-        failedMap.set(currentResolvedUrl, nowMs);
-      }
+
       if (reason === 'signed_url_expired' && currentTrack?.resolvedStreamUrl) {
         setVideoState((prev) => ({
           ...prev,
@@ -442,6 +441,9 @@ export function createTrackAndQueuePlaybackHandlers(
         }
       }
     } else {
+      // End before the engine's 18s switch guard. A late rescue must not
+      // replace the user's next choice after the player has given up.
+      const rescueDeadline = Date.now() + 15_000;
       if (videoState.tracks.length > 1) {
         const maxAttempts = Math.min(4, Math.max(1, videoState.tracks.length - 1));
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
@@ -454,6 +456,7 @@ export function createTrackAndQueuePlaybackHandlers(
           if (nextIdx === -1) break;
 
           const backupTrack = videoState.tracks[nextIdx];
+          if (!backupTrack.resolvedStreamUrl && rescueDeadline - Date.now() < 10000) break;
           const pendingSwitch = handleSelectTrack(nextIdx, resumeSec, { isAutoFailover: true });
           const sequence = extractionReqSeqRef.current;
           const switched = await pendingSwitch;
@@ -489,7 +492,7 @@ export function createTrackAndQueuePlaybackHandlers(
           if (oldestKey !== undefined) vodRescueAttemptsByStream.delete(oldestKey);
         }
 
-        const excludedList = Array.from(failedMap.keys()).filter(Boolean).slice(0, 8);
+        const excludedList = Array.from(new Set([currentResolvedUrl, currentRawUrl, ...failedMap.keys()])).filter(Boolean).slice(0, 8);
         const currentLangRaw = String(currentTrack?.lang || 'ES').toUpperCase();
         const langCandidates: string[] = [currentLangRaw || 'ES'];
         const uniqueLangs = Array.from(new Set(langCandidates));
@@ -534,7 +537,7 @@ export function createTrackAndQueuePlaybackHandlers(
               subtitles?: VideoState['subtitles'];
             }>(`/api/extract/stream?${params.toString()}`, {
               signal,
-              timeoutMs: 18_000,
+              timeoutMs: Math.max(250, rescueDeadline - Date.now()),
               retries: 1,
             });
             if (reqSeq !== extractionReqSeqRef.current) return true;
@@ -616,7 +619,7 @@ export function createTrackAndQueuePlaybackHandlers(
       setIsExtracting(false);
       isExtractingRef.current = false;
       setExtractionError(
-        'Ninguno de los servidores disponibles respondió para este título. Prueba otra versión o título.'
+        'No se pudo iniciar el vídeo en el idioma elegido. Prueba otra fuente o idioma.'
       );
     }
     return false;

@@ -4493,6 +4493,8 @@ export async function resolveProviderLiveManifest(
 
     const recordSuccess = (manifest: string, resolvedProviderId: string) => {
       brokenLiveStreamCache.delete(streamKey);
+      probeSkippedActiveViewerSet.delete(streamKey);
+      if (liveHealthProbeCache.get(streamKey)?.ok === false) liveHealthProbeCache.delete(streamKey);
       transientLiveTimeoutCache.delete(streamKey);
       if (!isTestEnv) {
         const elapsedMs = Math.max(1, Date.now() - startedAt);
@@ -6652,6 +6654,7 @@ async function probeProviderLiveHealthOnce(
     const manifest = await Promise.race([
       resolveProviderLiveManifest(providerId, cleanId, '', {
         allowDvbTranscode: false,
+        isBackgroundProbe: true,
         maxBudgetMs: 3_600,
       }),
       new Promise<null>((resolve) =>
@@ -6670,20 +6673,16 @@ async function probeProviderLiveHealthOnce(
           reason: 'Comprobación aplazada para proteger una reproducción activa',
         };
       }
-      if (!manifestTimedOut && brokenLiveStreamCache.get(streamKey)) {
-        // Only persist negative health when resolveProviderLiveManifest confirmed the stream is offline
-      }
-      const failRes: LiveHealthProbeResult = {
+      // A protected slot, open circuit or exhausted probe budget is not an offline channel.
+      const unavailable = Boolean(brokenLiveStreamCache.get(streamKey));
+      return {
         ok: false,
+        deferred: !unavailable,
         latencyMs: Date.now() - startedAt,
-        reason: manifestTimedOut
-          ? 'Tiempo de espera agotado al conectar con el servidor IPTV'
-          : 'Canal del proveedor sin señal activa',
+        reason: unavailable ? 'Origen temporalmente no disponible'
+          : manifestTimedOut ? 'Tiempo agotado al consultar al proveedor'
+          : 'El proveedor aún no ha confirmado la emisión',
       };
-      if (!manifestTimedOut && brokenLiveStreamCache.get(streamKey)) {
-        liveHealthProbeCache.set(streamKey, failRes);
-      }
-      return failRes;
     }
 
     let width: number | undefined;
@@ -6735,13 +6734,21 @@ async function probeProviderLiveHealthOnce(
       }
     }
 
-    const segTokenMatch = mediaManifest.match(/\/api\/providers\/seg\/([a-f0-9]+)\.[a-z0-9]+/i);
+    // The oldest segment in a rolling playlist may already be evicted.
+    const segmentTokens = Array.from(mediaManifest.matchAll(/\/api\/providers\/seg\/([a-f0-9]+)\.[a-z0-9]+/gi));
+    const segTokenMatch = segmentTokens[Math.max(0, segmentTokens.length - 2)];
     let videoCodec: string | undefined;
     let audioCodec: string | undefined;
     let mseIncompatible = false;
 
     const remainingForSegMs = probeDeadline - Date.now();
-    if (segTokenMatch?.[1] && remainingForSegMs >= 450) {
+    if (!segTokenMatch?.[1] || remainingForSegMs < 450) {
+      return {
+        ok: false, deferred: true, latencyMs: Date.now() - startedAt,
+        reason: 'Lista recibida, pendiente de verificar el vídeo',
+      };
+    }
+    {
       const segTimeoutMs = Math.min(1_450, remainingForSegMs);
       let segTimedOut = false;
       const seg = await Promise.race([
@@ -6758,20 +6765,11 @@ async function probeProviderLiveHealthOnce(
         ),
       ]);
       if (!seg || !seg.buffer || seg.buffer.length < 564) {
-        if (!segTimedOut) {
-          brokenLiveStreamCache.set(streamKey, true);
-        }
-        const deadSegRes: LiveHealthProbeResult = {
-          ok: false,
-          latencyMs: Date.now() - startedAt,
-          reason: segTimedOut
-            ? 'Tiempo de espera agotado al descargar segmento de vídeo'
-            : 'Segmento de vídeo inaccesible o error 502 en origen',
+        // A single short response or expired segment never quarantines the channel.
+        return {
+          ok: false, deferred: true, latencyMs: Date.now() - startedAt,
+          reason: segTimedOut ? 'Tiempo agotado al verificar vídeo' : 'Segmento no confirmado. Actualizando la emisión.',
         };
-        if (!segTimedOut) {
-          liveHealthProbeCache.set(streamKey, deadSegRes);
-        }
-        return deadSegRes;
       }
 
       const headText = seg.buffer
@@ -6784,14 +6782,10 @@ async function probeProviderLiveHealthOnce(
         headText.startsWith('<html') ||
         headText.startsWith('{"')
       ) {
-        brokenLiveStreamCache.set(streamKey, true);
-        const badBodyRes: LiveHealthProbeResult = {
-          ok: false,
-          latencyMs: Date.now() - startedAt,
+        return {
+          ok: false, deferred: true, latencyMs: Date.now() - startedAt,
           reason: 'El servidor devolvió un error en lugar de vídeo',
         };
-        liveHealthProbeCache.set(streamKey, badBodyRes);
-        return badBodyRes;
       }
 
       const probeKey = `${providerId}:${cleanId}`;
@@ -6875,7 +6869,7 @@ async function probeProviderLiveHealthOnce(
     return okRes;
   } catch {
     return {
-      ok: false,
+      ok: false, deferred: true,
       latencyMs: Date.now() - startedAt,
       reason: 'Sin respuesta del servidor IPTV',
     };

@@ -227,18 +227,6 @@ export function registerStreamExtractRoute(
       (belixSidMatch ? decodeURIComponent(belixSidMatch[1].trim()) : '') ||
       'default';
 
-    if (!effectiveForceExtract && isDistributedStoreEnabled() && !rawInput.startsWith('/api/belix/')) {
-      const remoteCached = await Promise.race([
-        loadDistributedKey<ExtractedStreamResult>(hashExtractKey(cacheKey)),
-        new Promise<null>((r) => setTimeout(() => r(null), 180)),
-      ]);
-      if (remoteCached && remoteCached.expiresAt > Date.now()) {
-        extractionCache.set(cacheKey, remoteCached);
-        if (canonicalTmdbCacheKey) extractionCache.set(canonicalTmdbCacheKey, remoteCached);
-        return res.json(formatResp(req, remoteCached));
-      }
-    }
-
     const coalesceKey = `${belixSessionKey}|${cacheKey}`;
     const canonicalCoalesceKey = canonicalTmdbCacheKey ? `${belixSessionKey}|${canonicalTmdbCacheKey}` : '';
     const pollId = String(req.query.pollId || '');
@@ -247,7 +235,7 @@ export function registerStreamExtractRoute(
     if(polling) res.set('Cache-Control','no-store');
     const replyToSearch = async (task: Promise<CoalescedExtractOutcome>) => {
       const outcome = polling ? await waitForSearchSlice(task) : await task;
-      if(outcome === POLL_PENDING) return res.status(202).json({success:false,pending:true,retryAfterMs:600});
+      if(outcome === POLL_PENDING) return res.status(202).json({success:false,pending:true,retryAfterMs:300});
       if(outcome.ok) return res.json(formatResp(req,outcome.payload));
       return res.status(outcome.status).json(outcome.body);
     };
@@ -265,6 +253,18 @@ export function registerStreamExtractRoute(
 
     const requestDeadlineMs = isVodSearch(mediaTypeParam,tmdbIdParam,rawInput,titleHint,resolverType) ? VOD_SERVER_SEARCH_TIMEOUT_MS : DEFAULT_STREAM_SEARCH_TIMEOUT_MS;
     const runExtraction = async (): Promise<CoalescedExtractOutcome> => {
+      // Attach followers and polls before touching Redis: one lookup per extraction.
+      if (!effectiveForceExtract && isDistributedStoreEnabled() && !rawInput.startsWith('/api/belix/')) {
+        const remoteCached = await Promise.race([
+          loadDistributedKey<ExtractedStreamResult>(hashExtractKey(cacheKey)).catch(() => null),
+          new Promise<null>((r) => setTimeout(() => r(null), 90)),
+        ]);
+        if (remoteCached && remoteCached.expiresAt > Date.now()) {
+          extractionCache.set(cacheKey, remoteCached);
+          if (canonicalTmdbCacheKey) extractionCache.set(canonicalTmdbCacheKey, remoteCached);
+          return { ok: true, payload: remoteCached };
+        }
+      }
       let outcome: CoalescedExtractOutcome | null = null;
       const setCache = (k: string, val: ExtractedStreamResult) => {
         extractionCache.set(k, val);
@@ -415,7 +415,7 @@ export function registerStreamExtractRoute(
         deadlineTimer=setTimeout(()=>resolve(timeoutOutcome),requestDeadlineMs);
       }),
     ]);
-    if(!forceExtract) {
+    if(!effectiveForceExtract) {
       inFlightExtractMap.set(coalesceKey, boundedExtraction);
       if (canonicalCoalesceKey) inFlightExtractMap.set(canonicalCoalesceKey, boundedExtraction);
     }

@@ -1027,7 +1027,7 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
                         </>
                       ) : (
                         <span className="text-[10px] font-mono text-zinc-500 whitespace-nowrap">
-                          Sin señal activa
+                          Sin fuentes configuradas
                         </span>
                       )}
                     </div>

@@ -326,6 +326,7 @@ export function useLiveAndQueuePlayback(
     setExtractionLabel(`${match.title} · Conectando ${channel.label}...`);
     activeHistoryIdRef.current = null;
 
+    const sportsStartedAt = Date.now();
     let activeChannelIndex = channelIndex;
     let activeChannel = channel;
 
@@ -369,7 +370,9 @@ export function useLiveAndQueuePlayback(
           directUrlCandidate
         );
 
-      if (isDirectIptvSignal && directUrlCandidate) {
+      // A playlist URL alone does not establish that the match is on this signal.
+      if (isDirectIptvSignal && directUrlCandidate && orderedCandidates.length === 1 &&
+          !directUrlCandidate.startsWith('/api/providers/live/')) {
         const safeDirectUrl = toHttpsSafeLiveStreamUrl(
           directUrlCandidate,
           (directCandidate as { referer?: string }).referer
@@ -471,10 +474,14 @@ export function useLiveAndQueuePlayback(
         if (
           allowSameMatchMirrorFallback &&
           match.channels.length > 1 &&
-          failedIndices.size < Math.min(4, match.channels.length - 1)
+          failedIndices.size === 0 && Date.now() - sportsStartedAt < 3000
         ) {
           const nextFailed = new Set(failedIndices);
           nextFailed.add(activeChannelIndex);
+          const discarded = new Set(sportsPrecheck.discardedTrackUrls);
+          match.channels.forEach((tr, idx) => {
+            if (discarded.has(tr.resolvedStreamUrl || tr.sourceUrl)) nextFailed.add(idx);
+          });
           const remaining = match.channels
             .map((ch, idx) => ({ ch, idx }))
             .filter(({ idx }) => !nextFailed.has(idx));
@@ -485,7 +492,7 @@ export function useLiveAndQueuePlayback(
         }
         setExtractionError(
           sportsPrecheck.error ||
-            `Ninguna señal activa con audio y vídeo limpio disponible para ${match.title}.`
+            `No se pudo confirmar la emisión de ${match.title}.`
         );
         return;
       }
@@ -749,6 +756,7 @@ export function useLiveAndQueuePlayback(
       const resolvedSigResolver = resolvedSignal.resolverType || 'tdt_hls';
       const canZapOptimistically =
         orderedCandidates.length === 1 &&
+        !resolvedSignal.sourceUrl.startsWith('/api/providers/live/') &&
         allowSameChannelBackup &&
         isInstantDirectTdtStream(resolvedSignal.sourceUrl, resolvedSigResolver);
 
@@ -822,7 +830,8 @@ export function useLiveAndQueuePlayback(
         parallelPreflightRan = true;
         // Keep one extraction alive across temporary provider reservations.
         // Leave part of the 20s connection budget for the decoder.
-        const preplayDeadline = Date.now() + 18_500;
+        const preplayDeadline = Date.now() + 9_000;
+        let pendingRetries = 0;
         let activeCandidatePool = orderedCandidates;
         const probe = (pool: typeof orderedCandidates, preferSelected = false) => verifyChannelPreplay({
           channelId: effectiveTdtCh.id,
@@ -837,7 +846,7 @@ export function useLiveAndQueuePlayback(
             sourceUrl: sig.sourceUrl,
             resolverType: sig.resolverType || 'tdt_hls',
           })),
-          fastMode: false,
+          fastMode: !isTvEnv && !preferSelected,
           signal,
           timeoutMs: Math.min(8_000, Math.max(250, preplayDeadline - Date.now())),
         });
@@ -853,7 +862,8 @@ export function useLiveAndQueuePlayback(
               (!pending && remainingCandidates.length === activeCandidatePool.length &&
                 remainingCandidates.every(({ idx }, i) => idx === activeCandidatePool[i]?.idx))) break;
           if (pending) {
-            await new Promise<void>(resolve => setTimeout(resolve, Math.min(1000, remainingMs)));
+            if (++pendingRetries > 1 || remainingMs < 1200) break;
+            await new Promise<void>(resolve => setTimeout(resolve, 350));
             if (signal.aborted || reqSeq !== extractionReqSeqRef.current) return;
           }
           if (preplayDeadline - Date.now() < 250) break;

@@ -1105,6 +1105,7 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                 <button
                   key={ch.id}
                   type="button"
+                  disabled={!ch.channels.some(t => t.sourceUrl)}
                   onClick={() => {
                     triggerHaptic('medium');
                     onPlayChannel(ch);
@@ -1133,15 +1134,15 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
                         {getChinaSportRegionLabel(ch.countryCode)}
                       </span>{' '}
                       · {ch.quality || 'HD'} ·{' '}
-                      {ch.channels.length > 0
+                      {ch.channels.some(t => t.sourceUrl)
                         ? `${ch.channels.length} ${ch.channels.length === 1 ? 'señal' : 'señales'}`
-                        : 'Sin señal activa'}
+                        : 'Sin fuentes configuradas'}
                     </p>
                     <p className="text-[10px] text-zinc-500 truncate">{ch.description}</p>
                   </div>
-                  <span className="w-8 h-8 rounded-full bg-white/[0.06] group-hover:bg-red-600 text-zinc-300 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                  {ch.channels.some(t => t.sourceUrl) && <span className="w-8 h-8 rounded-full bg-white/[0.06] group-hover:bg-red-600 text-zinc-300 group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
                     <Play className="w-3.5 h-3.5 fill-current" />
-                  </span>
+                  </span>}
                 </button>
               ))}
             </div>
