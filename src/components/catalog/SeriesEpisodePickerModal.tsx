@@ -1,3 +1,5 @@
+import { safeFetchJson } from '../../utils/safeFetchJson';
+import { AUDIO_LANGUAGE_OPTIONS } from './MediaDetailsSections';
 import { SheetGrip } from '../../design-system/SheetGrip';
 import { warmCatalog } from '../../utils/warmCatalog';
 import { checkIsNestedSandboxFrame } from '../../utils/appSessionHelpers';
@@ -98,7 +100,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
   onOpenSeriesDetails,
   onToggleBookmark,
   onReplayHistoryItem,
-  onPlaySeriesEpisode,
+  onPlaySeriesEpisode: launchEpisode,
   onAddToQueue,
 }) => {
   const modalRef = useRef<HTMLDivElement | null>(null);
@@ -224,6 +226,53 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
     watchHistory,
   ]);
 
+  // Season metadata can describe the pilot. Only use the selected episode's probe here.
+  const lookup = useRef<AbortController | null>(null);
+  const [audio, setAudio] = useState<{
+    label: string; options?: string[]; choose: (code: string) => void; preferred: string;
+  } | null>(null);
+  useEffect(() => {
+    setAudio(null);
+    return () => lookup.current?.abort();
+  }, [seriesTmdbId, activeSeason, seriesModalLang, forceSpanishSeriesActive]);
+
+  function checkAudio(series: TvSeriesDetails, season: number, episode: number,
+    preferred: string, force: boolean, start: (code: string) => void) {
+    lookup.current?.abort();
+    const ctrl = new AbortController();
+    lookup.current = ctrl;
+    const choose = (code: string) => {
+      if (ctrl.signal.aborted) return;
+      ctrl.abort();
+      setAudio(null);
+      start(code);
+    };
+    if (!series.tmdbId || season < 1 || episode < 1) return choose(preferred);
+    const label = 'T' + season + ' · E' + episode;
+    setAudio({ label, preferred, choose });
+    const params = new URLSearchParams({
+      season: String(season), episode: String(episode), title: series.title,
+      origTitle: series.originalTitle || '',
+      ...(series.gnulaUrl ? { gnulaUrl: series.gnulaUrl } : {}),
+      ...(force ? { forceSpanish: '1' } : {}),
+    });
+    const finish = (codes: string[]) => {
+      if (ctrl.signal.aborted) return;
+      const options = AUDIO_LANGUAGE_OPTIONS.filter(opt => codes.includes(opt.code)).map(opt => opt.code);
+      if (options.some(code => code === preferred)) return choose(preferred);
+      setAudio({ label, options, preferred, choose });
+    };
+    void safeFetchJson<{availableLanguages?: string[]}>(
+      '/api/catalog/tv/' + series.tmdbId + '/languages?' + params,
+      { signal: ctrl.signal, retries: 1, timeoutMs: 6500 }
+    ).then(({ data }) => finish(Array.isArray(data?.availableLanguages) ? data.availableLanguages : []),
+      () => finish([]));
+  }
+  const onPlaySeriesEpisode: SeriesEpisodePickerModalProps['onPlaySeriesEpisode'] =
+    (series, ep, preferred, opts) => checkAudio(series, ep.seasonNumber, ep.episodeNumber,
+      preferred || 'ES', Boolean(opts?.forceSpanish), code =>
+        launchEpisode(series, ep, code, { ...opts, forceSpanish: code === 'ES' && Boolean(opts?.forceSpanish) }));
+
   if (!selectedSeries) return null;
 
   const t = UI_COPY[lang];
@@ -331,9 +380,13 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
           onSeriesModalLangChange={onSeriesModalLangChange}
           onOpenSeriesDetails={onOpenSeriesDetails}
           onToggleBookmark={onToggleBookmark}
-          onReplayHistoryItem={(item, forceRestart) =>
-            onReplayHistoryItem(item, forceRestart, captureListScrollTop())
-          }
+          onReplayHistoryItem={(item, forceRestart) => {
+            if (item.episode == null || item.season == null) return;
+            checkAudio(selectedSeries, item.season, item.episode,
+              forceSpanishSeriesActive ? 'ES' : seriesModalLang || item.preferLang, forceSpanishSeriesActive,
+              code => onReplayHistoryItem({ ...item, preferLang: code as WatchHistoryItem['preferLang'] },
+                forceRestart, captureListScrollTop()));
+          }}
           onPlaySeriesEpisode={(series, ep, preferLang, opts) =>
             onPlaySeriesEpisode(series, ep, preferLang, {
               ...opts,
@@ -342,6 +395,28 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
           }
         />
 
+        {audio && <div role="status" className="shrink-0 flex flex-wrap items-center gap-2 px-4 py-3 bg-black text-sm text-white">
+          <strong>{audio.label}</strong>
+          {!audio.options ? <>
+            <Loader2 className="animate-spin" size={16}/>
+            {pickLang(lang, { es: 'Buscando idiomas…', ca: 'Cercant idiomes…', en: 'Checking languages…' })}
+          </> : audio.options.length ? <>
+            {pickLang(lang, { es: 'Reproducir en', ca: 'Reproduir en', en: 'Play in' })}
+            {AUDIO_LANGUAGE_OPTIONS.filter(opt => audio.options?.includes(opt.code)).map(opt =>
+              <button type="button" className="min-h-11 rounded-full bg-white px-4 font-bold text-black"
+                key={opt.code} onClick={() => audio.choose(opt.code)}>
+                {pickLang(lang, { es: opt.labelEs, ca: opt.labelCa, en: opt.labelEn })}
+              </button>)}
+          </> : <>
+            {pickLang(lang, { es: 'Audio sin confirmar', ca: 'Àudio sense confirmar', en: 'Audio unconfirmed' })}
+            <button type="button" className="min-h-11 rounded-full bg-white px-4 font-bold text-black"
+              onClick={() => audio.choose(audio.preferred)}>
+              {pickLang(lang, { es: 'Buscar fuente', ca: 'Cercar font', en: 'Find source' })} · {audio.preferred}
+            </button>
+          </>}
+          <button type="button" className="ml-auto p-3" aria-label={pickLang(lang, { es: 'Cancelar', ca: 'Cancel·lar', en: 'Cancel' })}
+            onClick={() => { lookup.current?.abort(); setAudio(null); }}><X size={18}/></button>
+        </div>}
         {showEpisodeSearchBar && (
           <div className="rtv-episode-search px-4 py-2.5 sm:px-6 bg-[#0B0B10] border-b border-white/[0.06] space-y-2 shrink-0">
             <div className="relative flex-1 min-w-0">

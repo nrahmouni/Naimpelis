@@ -75,7 +75,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   onSelectSimilar,
 }) => {
   const [details, setDetails] = useState<MediaRichDetails | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [playTrailer, setPlayTrailer] = useState(false);
   const [trailerMuted, setTrailerMuted] = useState(false);
   const [trailerState, setTrailerState] = useState<VideoModuleState>({ status: 'idle' });
@@ -308,6 +308,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     forceSpanishCtrlRef.current?.abort();
     forceSpanishCtrlRef.current = null;
     if (!item) {
+      setLoading(true);
       setDetails(null);
       return;
     }
@@ -361,64 +362,20 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     };
   }, [item?.id, item?.tmdbId, item?.mediaType, item?.title, item?.movidyUrl, item?.gnulaUrl, item?.vestUrl, lang, defaultAudioLang]);
 
-  // Pre-warm movie or S1E1 series extraction immediately on modal open (120ms debounce, deduped, non-blocking)
+  // Wait for this title's audio probe. The episode sheet owns series warmup.
   useEffect(() => {
-    if (!item) return;
-    const isSeriesMedia = (details?.mediaType || item.mediaType) === 'tv';
-    if (!isSeriesMedia) {
-      const theatricalCheck = getTheatricalReleaseState(
-        { ...item, releaseDate: details?.releaseDate || item.releaseDate },
-        lang,
-        { availableLanguages: details?.availableLanguages }
-      );
-      if (theatricalCheck?.isTheatricalOnly) return;
-    }
-    const resolvedTmdbId = item.tmdbId || details?.tmdbId;
-    if (
-      !resolvedTmdbId &&
-      !item.movidyUrl &&
-      !item.gnulaUrl &&
-      !item.seriesMetroUrl &&
-      !item.vestUrl &&
-      !item.directPlaybackUrl
-    ) {
-      return;
-    }
-
-    let params: URLSearchParams;
-    if (isSeriesMedia) {
-      const normalizedYear =
-        item.year && /^\d{4}$/.test(item.year)
-          ? item.year
-          : details?.year && /^\d{4}$/.test(details.year)
-          ? details.year
-          : '';
-      params = new URLSearchParams({
-        mediaType: 'tv',
-        ...(resolvedTmdbId ? { tmdbId: String(resolvedTmdbId) } : {}),
-        season: '1',
-        episode: '1',
-        preferLang: selectedAudioLang,
-        title: item.title || '',
-        ...(item.originalTitle || details?.originalTitle
-          ? { origTitle: item.originalTitle || details?.originalTitle || '' }
-          : {}),
-        ...(normalizedYear ? { year: normalizedYear } : {}),
-        ...(item.movidyUrl ? { movidyUrl: item.movidyUrl } : {}),
-        ...(item.gnulaUrl ? { gnulaUrl: item.gnulaUrl } : {}),
-        ...(item.vestUrl ? { vestUrl: item.vestUrl } : {}),
-        ...(checkIsNestedSandboxFrame() ? { sandboxed: '1' } : {}),
-      });
-    } else {
-      params = movieRequest({
-        ...item, tmdbId: resolvedTmdbId,
-        originalTitle: item.originalTitle || details?.originalTitle,
-        year: item.year && item.year !== 'HD' ? item.year : details?.year || item.year,
-      }, selectedAudioLang, checkIsNestedSandboxFrame());
-    }
-
-    return warmCatalog(params);
-  }, [item, details, selectedAudioLang, lang]);
+    if (!item || loading || !details || (details.mediaType || item.mediaType) === 'tv' ||
+        !details.availableLanguages?.includes(selectedAudioLang)) return;
+    if (getTheatricalReleaseState(
+      { ...item, releaseDate: details.releaseDate || item.releaseDate }, lang,
+      { availableLanguages: details.availableLanguages }
+    )?.isTheatricalOnly) return;
+    return warmCatalog(movieRequest({
+      ...item, tmdbId: item.tmdbId || details.tmdbId,
+      originalTitle: item.originalTitle || details.originalTitle,
+      year: item.year && item.year !== 'HD' ? item.year : details.year || item.year,
+    }, selectedAudioLang, checkIsNestedSandboxFrame()));
+  }, [item, details, loading, selectedAudioLang, lang]);
 
   const handleForceSpanishSearch = useCallback(async () => {
     if (!item || forcingSpanish) return;
@@ -504,6 +461,25 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const availableLangSet = new Set<MovieAudioLangPreference>(probedLanguages);
   const checkingLanguages = loading || forcingSpanish;
   const visibleAudioOptions = AUDIO_LANGUAGE_OPTIONS.filter(opt => availableLangSet.has(opt.code));
+
+  function playAudio(code: MovieAudioLangPreference) {
+    if (!item || checkingLanguages) return;
+    triggerHaptic('success');
+    const resolvedMediaType = details?.mediaType || item.mediaType;
+    const resolvedTmdbId = item.tmdbId || details?.tmdbId;
+    const enrichedMovie: CatalogMovie = {
+      ...item,
+      mediaType: resolvedMediaType,
+      tmdbId: resolvedTmdbId,
+      originalTitle: item.originalTitle || details?.originalTitle,
+      year:
+        item.year && item.year !== 'HD'
+          ? item.year
+          : details?.year || item.year,
+    };
+    onClose();
+    onPlayMovie(enrichedMovie, code);
+  }
 
   const ambientGlow = details?.dominantColor || extractSafeAmbientColor(title);
 
@@ -625,62 +601,29 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                   </div>
                 );
               }
+              if (isSeries) return null;
               return (
-            <div className="pt-1 space-y-2">
-              <div className="flex items-center gap-2 text-[13px] text-[#C2C6D4]">
-                <span className="font-semibold text-zinc-200">
-                  {pickLang(lang, { es: 'Idioma de audio', ca: "Idioma d'àudio", en: 'Audio language' })}
-                </span>
-              </div>
-              <LanguageLoadingProgress key={item.id} lang={lang} active={checkingLanguages} confirmed={visibleAudioOptions.length > 0} />
-              {!checkingLanguages && visibleAudioOptions.length === 0 && (
-                <p className="text-xs text-zinc-400">{pickLang(lang,{es:'Idiomas sin confirmar. Puedes comprobarlos al reproducir.',ca:'Idiomes sense confirmar. Pots comprovar-los en reproduir.',en:'Languages not confirmed. You can check them when playing.'})}</p>
-              )}
-              {!checkingLanguages && <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label={pickLang(lang, { es: 'Idioma de audio', ca: "Idioma d'àudio", en: 'Audio language' })}>
-                {visibleAudioOptions.map((opt) => {
-                  const isAvailable = availableLangSet.has(opt.code);
-                  const isSelected = selectedAudioLang === opt.code;
-                  const label = pickLang(lang, { es: opt.labelEs, ca: opt.labelCa, en: opt.labelEn });
-                  return (
-                    <button
-                      key={opt.code}
-                      type="button"
-                      role="radio"
-                      aria-checked={isSelected}
-                      disabled={!isAvailable}
-                      title={
-                        isAvailable
-                          ? label
-                          : pickLang(lang, {
-                              es: `${label} no disponible para este título`,
-                              ca: `${label} no disponible per a aquest títol`,
-                              en: `${label} is not available for this title`,
-                            })
-                      }
-                      onClick={() => {
-                        if (!isAvailable) return;
-                        triggerHaptic('light');
-                        setSelectedAudioLang(opt.code);
-                      }}
-                      className={`min-h-11 px-3.5 rounded-xl text-[13px] font-semibold inline-flex items-center gap-2 transition-colors border ${
-                        !isAvailable
-                          ? 'bg-white/[0.02] border-white/[0.06] text-zinc-500 opacity-50 cursor-not-allowed line-through'
-                          : isSelected
-                          ? 'bg-[#9146FF] border-[#9146FF] text-white cursor-pointer'
-                          : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.1] text-zinc-100 cursor-pointer'
-                      }`}
-                    >
-                      <span>{label}</span>
-                      {!isAvailable && (
-                        <span className="text-[11px] no-underline font-normal text-zinc-400">
-                          ({pickLang(lang, { es: 'No disponible', ca: 'No disponible', en: 'Unavailable' })})
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>}
-            </div>
+                <div className="pt-1 space-y-2" aria-live="polite">
+                  <LanguageLoadingProgress key={item.id} lang={lang} active={checkingLanguages} confirmed={visibleAudioOptions.length > 0} />
+                  {!checkingLanguages && visibleAudioOptions.length > 0 && <>
+                    <p className="text-sm font-semibold text-zinc-200">
+                      {pickLang(lang, { es: 'Reproducir en', ca: 'Reproduir en', en: 'Play in' })}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {visibleAudioOptions.map(opt => (
+                        <button key={opt.code} type="button" onClick={() => playAudio(opt.code)}
+                          className={'min-h-12 px-4 rounded-full text-sm font-bold inline-flex items-center gap-2 active:scale-95 transition-transform ' +
+                            (opt.code === selectedAudioLang ? 'bg-white text-black' : 'bg-white/10 text-white')}>
+                          <Play size={16} fill="currentColor"/>
+                          {pickLang(lang, { es: opt.labelEs, ca: opt.labelCa, en: opt.labelEn })}
+                        </button>
+                      ))}
+                    </div>
+                  </>}
+                  {!checkingLanguages && !visibleAudioOptions.length && <p className="text-xs text-zinc-400">
+                    {pickLang(lang,{es:'Idiomas sin confirmar. Puedes buscar una fuente directamente.',ca:'Idiomes sense confirmar. Pots cercar una font.',en:'Languages unconfirmed. Search for a source directly.'})}
+                  </p>}
+                </div>
               );
             })()}
 
@@ -758,6 +701,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     </div>
                   );
                 }
+                if (visibleAudioOptions.length || checkingLanguages) return null;
                 return (
                 <>
                   <button
@@ -765,27 +709,13 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     disabled={checkingLanguages}
                     onClick={() => {
                       if (checkingLanguages) return;
-                      triggerHaptic('success');
-                      const resolvedMediaType = details?.mediaType || item.mediaType;
-                      const resolvedTmdbId = item.tmdbId || details?.tmdbId;
-                      const enrichedMovie: CatalogMovie = {
-                        ...item,
-                        mediaType: resolvedMediaType,
-                        tmdbId: resolvedTmdbId,
-                        originalTitle: item.originalTitle || details?.originalTitle,
-                        year:
-                          item.year && item.year !== 'HD'
-                            ? item.year
-                            : details?.year || item.year,
-                      };
-                      onClose();
-                      onPlayMovie(enrichedMovie, selectedAudioLang);
+                      playAudio(selectedAudioLang);
                     }}
                     className="rtv-cta-primary flex-1 sm:flex-initial min-h-[48px] px-6 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95"
                   >
                     <Play className="w-4 h-4 fill-current shrink-0" />
                     <span>
-                      {pickLang(lang,{es:'Reproducir',ca:'Reproduir',en:'Play'})}
+                      {pickLang(lang,{es:'Buscar fuente',ca:'Cercar font',en:'Find source'})} · {selectedAudioLang}
                     </span>
                   </button>
 

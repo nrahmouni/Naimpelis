@@ -14,7 +14,6 @@ import { resolveHistoryEpisodeOnceWithRetry } from './resumeEpisodeRetry';
 import {
   normalizeAndValidateVideoSource,
   resolvePlaybackModeFromTrack,
-  selectNextAlternativeTrackIndex,
 } from '../../utils/videoPlaybackStateMachine';
 import { sanitizeSavedResumeSec } from '../../components/player/playerAutoNextGuard';
 import type { ActiveMovieContext } from '../../components/MoviePlaybackDock';
@@ -30,6 +29,39 @@ import type { PlaybackCoreContext } from './playbackTypes';
 
 import { useEpisodeAndCatalaPlayback } from './useEpisodeAndCatalaPlayback';
 import { useClipboxPlayback } from './useClipboxPlayback';
+
+// Bind the active index to the actual resolved media, never to an unrelated first row.
+function chooseVodSource(data: {
+  streamUrl?: string; tracks?: StreamTrack[]; mode?: VideoState['mode'];
+  languageFallbackUsed?: boolean; resolvedLang?: string; resolvedLabel?: string;
+}, requested: string) {
+  const tracks = data.tracks || [];
+  const targetMode = data.mode || 'hls';
+  const lang = requested.toUpperCase();
+  const index = tracks.findIndex(t => t.resolvedStreamUrl === data.streamUrl || t.sourceUrl === data.streamUrl);
+  const primaryLang = tracks[index]?.lang || data.resolvedLang;
+  const primary = normalizeAndValidateVideoSource(data.streamUrl, targetMode);
+  if (primary.valid && !data.languageFallbackUsed && (!primaryLang || primaryLang.toUpperCase() === lang)) {
+    if (index < 0 && tracks.length && (targetMode === 'hls' || targetMode === 'direct')) {
+      const current: StreamTrack = {
+        id: 'resolved-primary', label: data.resolvedLabel || data.resolvedLang || 'Principal',
+        lang: data.resolvedLang || '', sourceUrl: primary.normalizedUrl, resolvedStreamUrl: primary.normalizedUrl,
+        resolverType: targetMode === 'hls' ? 'direct_hls' : 'direct_mp4',
+      };
+      return { tracks: [current, ...tracks], targetMode, resolvedUrl: primary.normalizedUrl, activeIdx: 0 };
+    }
+    return { tracks, targetMode, resolvedUrl: primary.normalizedUrl, activeIdx: Math.max(0, index) };
+  }
+  // An extractor page URL is not playable media. Only consider already resolved alternatives.
+  for (const [activeIdx, t] of tracks.entries()) {
+    if (t.lang?.toUpperCase() !== lang || !t.resolvedStreamUrl || t.resolvedStreamUrl === data.streamUrl) continue;
+    const mode = resolvePlaybackModeFromTrack(t, targetMode);
+    const check = normalizeAndValidateVideoSource(t.resolvedStreamUrl, mode);
+    if (check.valid) return { tracks, targetMode: mode, resolvedUrl: check.normalizedUrl, activeIdx };
+  }
+  return null;
+}
+
 
 export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
   const {
@@ -138,6 +170,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         tracks?: StreamTrack[];
         resolvedLabel?: string;
         languageFallbackUsed?: boolean;
+        resolvedLang?: string;
         subtitles?: VideoState['subtitles'];
       }>(`/api/extract/stream?${params.toString()}`, { signal, timeoutMs: VOD_CLIENT_SEARCH_TIMEOUT_MS, retries: 1 });
       if (reqSeq !== extractionReqSeqRef.current) return;
@@ -158,39 +191,14 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         return;
       }
 
-      const tracks: StreamTrack[] = data.tracks || [];
-      const targetMode = data.mode || 'hls';
-      let resolvedUrl = data.streamUrl;
-      let activeIdx = Math.max(
-        0,
-        tracks.findIndex((tr) => tr.resolvedStreamUrl === data.streamUrl)
-      );
-      const primaryCheck = normalizeAndValidateVideoSource(resolvedUrl, targetMode);
-      if (!primaryCheck.valid) {
-        const failed = new Set<string>([resolvedUrl]);
-        const fallbackIdx = selectNextAlternativeTrackIndex(tracks, activeIdx, failed);
-        const fallbackTrack = fallbackIdx !== null ? tracks[fallbackIdx] : undefined;
-        const fallbackCheck = normalizeAndValidateVideoSource(
-          fallbackTrack?.resolvedStreamUrl || fallbackTrack?.sourceUrl,
-          resolvePlaybackModeFromTrack(fallbackTrack, targetMode)
-        );
-        if (!fallbackCheck.valid || fallbackIdx === null) {
-          setExtractionError('La señal obtenida tiene una URL no válida. Prueba otro servidor.');
-          return;
-        }
-        resolvedUrl = fallbackCheck.normalizedUrl;
-        activeIdx = fallbackIdx;
-      } else {
-        resolvedUrl = primaryCheck.normalizedUrl;
-      }
-      const activeTrack = tracks[activeIdx];
-      const activeLabel = activeTrack?.label || data.resolvedLabel || requestedLangName;
-
-      if (data.languageFallbackUsed || (activeTrack?.lang && activeTrack.lang.toUpperCase() !== preferLang.toUpperCase())) {
-        setExtractionError(`No se ha confirmado una fuente en ${requestedLangName}. Selecciona otro idioma si lo deseas.`);
+      const selection = chooseVodSource(data, preferLang);
+      if (!selection) {
+        setExtractionError('No se encontró una fuente válida en el idioma elegido. Prueba otro idioma.');
         return;
       }
-
+      const { tracks, targetMode, resolvedUrl, activeIdx } = selection;
+      const activeTrack = tracks[activeIdx];
+      const activeLabel = activeTrack?.label || data.resolvedLabel || requestedLangName;
       activeHistoryIdRef.current = histId;
 
       const nextState: VideoState = {
@@ -364,6 +372,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         tracks?: StreamTrack[];
         resolvedLabel?: string;
         languageFallbackUsed?: boolean;
+        resolvedLang?: string;
         subtitles?: VideoState['subtitles'];
       }>(`/api/extract/stream?${params.toString()}`, { signal, timeoutMs: VOD_CLIENT_SEARCH_TIMEOUT_MS, retries: 1 });
       if (reqSeq !== extractionReqSeqRef.current) return;
@@ -384,38 +393,12 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         return;
       }
 
-      const tracks: StreamTrack[] = data.tracks || [];
-      const targetMode = data.mode || 'hls';
-      let resolvedUrl = data.streamUrl;
-      let activeIdx = Math.max(
-        0,
-        tracks.findIndex((tr) => tr.resolvedStreamUrl === data.streamUrl)
-      );
-      const primaryCheck = normalizeAndValidateVideoSource(resolvedUrl, targetMode);
-      if (!primaryCheck.valid) {
-        const failed = new Set<string>([resolvedUrl]);
-        const fallbackIdx = selectNextAlternativeTrackIndex(tracks, activeIdx, failed);
-        const fallbackTrack = fallbackIdx !== null ? tracks[fallbackIdx] : undefined;
-        const fallbackCheck = normalizeAndValidateVideoSource(
-          fallbackTrack?.resolvedStreamUrl || fallbackTrack?.sourceUrl,
-          resolvePlaybackModeFromTrack(fallbackTrack, targetMode)
-        );
-        if (!fallbackCheck.valid || fallbackIdx === null) {
-          setExtractionError('La señal obtenida tiene una URL no válida. Prueba otro servidor.');
-          return;
-        }
-        resolvedUrl = fallbackCheck.normalizedUrl;
-        activeIdx = fallbackIdx;
-      } else {
-        resolvedUrl = primaryCheck.normalizedUrl;
-      }
-      const activeEpLabel = tracks[activeIdx]?.label || data.resolvedLabel || preferLang;
-
-      if (data.languageFallbackUsed || (tracks[activeIdx]?.lang && tracks[activeIdx].lang.toUpperCase() !== preferLang.toUpperCase())) {
-        setExtractionError('No se ha confirmado una fuente en el idioma elegido. Selecciona otro idioma si lo deseas.');
+      const selection = chooseVodSource(data, preferLang);
+      if (!selection) {
+        setExtractionError('No se encontró una fuente válida en el idioma elegido. Prueba otro idioma.');
         return;
       }
-
+      const { tracks, targetMode, resolvedUrl, activeIdx } = selection;
       activeHistoryIdRef.current = epLoadId;
 
       const nextState: VideoState = {
@@ -552,6 +535,8 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
           streamUrl?: string;
           error?: string;
           unreleased?: boolean;
+          languageFallbackUsed?: boolean;
+          resolvedLang?: string;
           mode?: VideoState['mode'];
           tracks?: StreamTrack[];
           subtitles?: VideoState['subtitles'];
@@ -574,32 +559,12 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
           return;
         }
 
-        const tracks: StreamTrack[] = data.tracks || [];
-        const targetMode = data.mode || 'hls';
-        let resolvedUrl = data.streamUrl;
-        let activeIdx = Math.max(
-          0,
-          tracks.findIndex((tr) => tr.resolvedStreamUrl === data.streamUrl)
-        );
-        const primaryCheck = normalizeAndValidateVideoSource(resolvedUrl, targetMode);
-        if (!primaryCheck.valid) {
-          const failed = new Set<string>([resolvedUrl]);
-          const fallbackIdx = selectNextAlternativeTrackIndex(tracks, activeIdx, failed);
-          const fallbackTrack = fallbackIdx !== null ? tracks[fallbackIdx] : undefined;
-          const fallbackCheck = normalizeAndValidateVideoSource(
-            fallbackTrack?.resolvedStreamUrl || fallbackTrack?.sourceUrl,
-            resolvePlaybackModeFromTrack(fallbackTrack, targetMode)
-          );
-          if (!fallbackCheck.valid || fallbackIdx === null) {
-            setExtractionError('La señal obtenida tiene una URL no válida.');
-            return;
-          }
-          resolvedUrl = fallbackCheck.normalizedUrl;
-          activeIdx = fallbackIdx;
-        } else {
-          resolvedUrl = primaryCheck.normalizedUrl;
+        const selection = chooseVodSource(data, item.preferLang || 'ES');
+        if (!selection) {
+          setExtractionError('No se encontró una fuente válida en el idioma elegido. Prueba otro idioma.');
+          return;
         }
-
+        const { tracks, targetMode, resolvedUrl, activeIdx } = selection;
         setActiveSportsMatch(null);
         setActiveMatchDetails(null);
         setActiveMovieContext(null);

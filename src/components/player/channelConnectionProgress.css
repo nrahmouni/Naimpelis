@@ -32,3 +32,9 @@
 .rtv-language-progress.is-compact .rtv-connection-label {font-size:10px;}
 .rtv-language-progress.is-compact .rtv-connection-percent {font-size:11px;}
 .rtv-language-progress.is-compact .rtv-connection-track {height:4px;}
+
+.rtv-language-scan { width: 40%; }
+@media (prefers-reduced-motion: no-preference) {
+  .rtv-language-scan { animation: rtv-language-scan 1.15s ease-in-out infinite alternate; }
+  @keyframes rtv-language-scan { from { transform: translateX(0); } to { transform: translateX(150%); } }
+}

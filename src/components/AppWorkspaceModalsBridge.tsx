@@ -4,7 +4,7 @@ import { AppGlobalModalsLayer } from './AppGlobalModalsLayer';
 import { SectionErrorBoundary } from './ui/SectionErrorBoundary';
 import { PinnedLiveMatchPill } from './liveMatch/PinnedLiveMatchPill';
 import type { useAppController } from '../hooks/useAppController';
-import { openFichaForHistoryItem, openMovieFicha, openSeriesFicha } from '../utils/openFicha';
+import { openMovieFicha, openSeriesFicha } from '../utils/openFicha';
 
 export interface AppWorkspaceModalsBridgeProps {
   controller: ReturnType<typeof useAppController>;
@@ -185,7 +185,7 @@ export const AppWorkspaceModalsBridge: React.FC<AppWorkspaceModalsBridgeProps> =
           onSwitchThisDeviceToTvLobby={lifecycle.handleSwitchThisDeviceToTvLobby}
           onUpdateProfile={socialActions.handleUpdateProfile}
           onDismissGuestPopup={socialActions.handleDismissGuestPopup}
-          onReplayHistoryItem={async (item) => { openFichaForHistoryItem(item); }}
+          onReplayHistoryItem={playback.handleReplayHistoryItem}
           onRemoveHistoryItem={socialActions.handleRemoveHistoryItem}
           onClearHistory={socialActions.handleClearAllHistory}
           onPlayFromProfileCatalog={async (item) => {

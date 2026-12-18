@@ -1,3 +1,4 @@
+import { openFichaForHistoryItem } from '../utils/openFicha';
 import React from 'react';
 import { GlobalIncomingInviteBanner } from './FriendsInviteModal';
 import { WorldPortalTransition } from './home/WorldPortalTransition';
@@ -413,7 +414,7 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
             onUpdateDisplayName={(newName) =>
               onUpdateProfile(newName, profile.avatar, profile.color)
             }
-            onReplayHistoryItem={onReplayHistoryItem}
+            onReplayHistoryItem={async (item) => { openFichaForHistoryItem(item); }}
             onRemoveHistoryItem={onRemoveHistoryItem}
             onClearHistory={onClearHistory}
             onPlayCatalogItem={onPlayFromProfileCatalog}
