@@ -111,6 +111,7 @@ var init_env = __esm({
       jwtSecret: String(process.env.JWT_SECRET || "").trim(),
       adminEmail: String(process.env.ADMIN_EMAIL || "").trim().toLowerCase(),
       adminPassword: String(process.env.ADMIN_PASSWORD || "").trim(),
+      externalCatalogApiKey: String(process.env.EXTERNAL_CATALOG_API_KEY || "").trim(),
       tmdbApiKey: (process.env.TMDB_API_KEY || "").trim(),
       publicBaseUrl: resolvedPublicBaseUrl,
       publicDomain: resolvedPublicDomain,

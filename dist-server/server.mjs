@@ -117,6 +117,7 @@ var init_env = __esm({
       jwtSecret: String(process.env.JWT_SECRET || "").trim(),
       adminEmail: String(process.env.ADMIN_EMAIL || "").trim().toLowerCase(),
       adminPassword: String(process.env.ADMIN_PASSWORD || "").trim(),
+      externalCatalogApiKey: String(process.env.EXTERNAL_CATALOG_API_KEY || "").trim(),
       tmdbApiKey: (process.env.TMDB_API_KEY || "").trim(),
       publicBaseUrl: resolvedPublicBaseUrl,
       publicDomain: resolvedPublicDomain,
@@ -16541,13 +16542,13 @@ function computeDecayedBeta(alphaOk, betaFail, elapsedMs, halfLifeMs = FAST_DECA
     betaFail: Math.max(0, betaFail * decay)
   };
 }
-function computeWilsonLowerBound(ok, total, z13 = 1.645) {
+function computeWilsonLowerBound(ok, total, z14 = 1.645) {
   if (total <= 0) return 0.5;
   const p = Math.max(0, Math.min(1, ok / total));
-  const z22 = z13 * z13;
+  const z22 = z14 * z14;
   const denom = 1 + z22 / total;
   const center = p + z22 / (2 * total);
-  const spread = z13 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total);
+  const spread = z14 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total);
   return Math.max(0, Math.min(1, (center - spread) / denom));
 }
 function computeExponentialBackoffMs(backoffLevel) {
@@ -41301,10 +41302,48 @@ async function scrapeGnulaCatalog(opts) {
       const qs = params.toString();
       relPath = qs ? `${base}?${qs}` : base;
     }
-    const [res, jsonHits] = await Promise.all([
-      fetchGnulaPathWithMirrorFailover(relPath, { timeoutMs: 4800 }),
-      query && page === 1 ? searchGnulaHd(query).catch(() => []) : Promise.resolve([])
-    ]);
+    const buildItemsFromJsonHits = (hits) => {
+      const seenUrls = /* @__PURE__ */ new Set();
+      const mapped = [];
+      for (const hit of hits) {
+        if (!hit.url) continue;
+        const normHitUrl = normalizeGnulaUrl(hit.url);
+        if (!normHitUrl || seenUrls.has(normHitUrl)) continue;
+        const isTvHit = /serie|anime/i.test(hit.type || "") && !/pelicula/i.test(hit.type || "");
+        if (mediaType === "movie" && isTvHit) continue;
+        if (mediaType === "tv" && !isTvHit) continue;
+        seenUrls.add(normHitUrl);
+        const slug = normHitUrl.split("/ver/")[1]?.replace(/\//g, "").replace(/[^a-zA-Z0-9_-]/g, "") || `${mapped.length}`;
+        const posterUrl = hit.img ? `/api/img-proxy?url=${encodeURIComponent(normalizeGnulaUrl(hit.img))}` : "";
+        mapped.push({
+          id: `gnula-${slug}`,
+          mediaType: isTvHit ? "tv" : "movie",
+          title: hit.title,
+          originalTitle: hit.title,
+          year: /^\d{4}$/.test(hit.year) ? hit.year : "HD",
+          rating: "",
+          overview: "Disponible en reproducci\xF3n directa HD HLS (Castellano, Espa\xF1ol Latino y VOSE v\xEDa GnulaHD).",
+          poster: posterUrl,
+          backdrop: posterUrl,
+          gnulaUrl: normHitUrl,
+          languages: ["Castellano", "Latino", "VOSE"],
+          genres: [],
+          sources: ["gnula"]
+        });
+      }
+      return mapped;
+    };
+    let jsonHits = [];
+    if (query && page === 1) {
+      jsonHits = await searchGnulaHd(query).catch(() => []);
+      const fastItems = buildItemsFromJsonHits(jsonHits);
+      if (fastItems.length > 0) {
+        const fastPayload = { items: fastItems, hasMore: false };
+        gnulaCatalogCache.set(cacheKey, fastPayload);
+        return fastPayload;
+      }
+    }
+    const res = await fetchGnulaPathWithMirrorFailover(relPath, { timeoutMs: query ? 3200 : 4800 });
     const jsonTypeByUrl = /* @__PURE__ */ new Map();
     for (const hit of jsonHits) {
       if (!hit.url) continue;
@@ -41327,33 +41366,12 @@ async function scrapeGnulaCatalog(opts) {
         return it.mediaType === mediaType;
       });
     }
-    if (query && page === 1) {
+    if (query && page === 1 && jsonHits.length > 0) {
       const existingUrls = new Set(items.map((it) => normalizeGnulaUrl(it.gnulaUrl)));
-      for (const hit of jsonHits) {
-        if (!hit.url) continue;
-        const normHitUrl = normalizeGnulaUrl(hit.url);
-        if (existingUrls.has(normHitUrl)) continue;
-        const isTvHit = /serie|anime/i.test(hit.type || "") && !/pelicula/i.test(hit.type || "");
-        if (mediaType === "movie" && isTvHit) continue;
-        if (mediaType === "tv" && !isTvHit) continue;
-        existingUrls.add(normHitUrl);
-        const slug = normHitUrl.split("/ver/")[1]?.replace(/\//g, "").replace(/[^a-zA-Z0-9_-]/g, "") || `${items.length}`;
-        const posterUrl = hit.img ? `/api/img-proxy?url=${encodeURIComponent(normalizeGnulaUrl(hit.img))}` : "";
-        items.push({
-          id: `gnula-${slug}`,
-          mediaType: isTvHit ? "tv" : "movie",
-          title: hit.title,
-          originalTitle: hit.title,
-          year: /^\d{4}$/.test(hit.year) ? hit.year : "HD",
-          rating: "",
-          overview: "Disponible en reproducci\xF3n directa HD HLS (Castellano, Espa\xF1ol Latino y VOSE v\xEDa GnulaHD).",
-          poster: posterUrl,
-          backdrop: posterUrl,
-          gnulaUrl: normHitUrl,
-          languages: ["Castellano", "Latino", "VOSE"],
-          genres: [],
-          sources: ["gnula"]
-        });
+      for (const mapped of buildItemsFromJsonHits(jsonHits)) {
+        if (existingUrls.has(mapped.gnulaUrl)) continue;
+        existingUrls.add(mapped.gnulaUrl);
+        items.push(mapped);
       }
     }
     const hasMore = Boolean(res?.text && (res.text.includes("gnrd-loadmore") || items.length >= 24));
@@ -47106,7 +47124,7 @@ async function probeAvailableLanguages(opts) {
     withProbeTimeout(providerPromise, 900, []),
     withProbeTimeout(embedPromise, probeBudgetMs, []),
     withProbeTimeout(seriesMetroPromise, probeBudgetMs, []),
-    withProbeTimeout(bingetrixPromise, 1800, [])
+    withProbeTimeout(bingetrixPromise, Math.min(probeBudgetMs, 2600), [])
   ];
   await new Promise((resolve) => {
     let remaining = jobs.length;
@@ -50905,10 +50923,10 @@ var init_tizenWgtBuilder = __esm({
 
 // server.ts
 init_env();
-import crypto49 from "crypto";
+import crypto50 from "crypto";
 import dns5 from "dns";
 import fs48 from "fs";
-import express6 from "express";
+import express7 from "express";
 import compression from "compression";
 import { createServer } from "http";
 import { WebSocketServer as WebSocketServer3 } from "ws";
@@ -101099,46 +101117,86 @@ function registerDetailsAndSubtitlesRoutes(app2, deps) {
           }
         }
       }
-      const buildIntegrationFallbackDetails = async () => {
-        let resolvedMovidyUrl = movidyUrlHint;
-        let resolvedGnulaUrl = gnulaUrlHint;
+      const withDetailsTimeout = async (p, ms, fallback) => {
+        let timer;
+        try {
+          return await Promise.race([
+            p.catch(() => fallback),
+            new Promise((resolve) => {
+              timer = setTimeout(() => resolve(fallback), Math.max(1, ms));
+              timer.unref?.();
+            })
+          ]);
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      };
+      const buildIntegrationFallbackDetails = async (targetCacheKey) => {
         const lookupTitle = cleanTitleHint || titleHint;
+        const seededUrls = resolveIndexedVodUrls({
+          mediaType: effectiveMediaType,
+          tmdbId: cleanId && cleanId !== "0" ? cleanId : void 0,
+          titleHints: [lookupTitle, titleHint].filter(Boolean),
+          movidyUrl: movidyUrlHint || void 0,
+          gnulaUrl: gnulaUrlHint || void 0
+        });
+        let resolvedMovidyUrl = seededUrls.movidyUrl || movidyUrlHint;
+        let resolvedGnulaUrl = seededUrls.gnulaUrl || gnulaUrlHint;
         if (lookupTitle && (!resolvedMovidyUrl || !resolvedGnulaUrl)) {
           const [foundMv, foundGn] = await Promise.all([
-            resolvedMovidyUrl ? Promise.resolve(resolvedMovidyUrl) : findMovidyUrlByTitle(lookupTitle, explicitYearHint || void 0, {
-              titleHints: [lookupTitle, titleHint].filter(Boolean),
-              expectedMediaType: effectiveMediaType
-            }).catch(() => ""),
-            resolvedGnulaUrl ? Promise.resolve(resolvedGnulaUrl) : findGnulaHdUrlByTitle([lookupTitle, titleHint].filter(Boolean), explicitYearHint || void 0, {
-              titleHints: [lookupTitle, titleHint].filter(Boolean),
-              expectedMediaType: effectiveMediaType
-            }).catch(() => "")
+            resolvedMovidyUrl ? Promise.resolve(resolvedMovidyUrl) : withDetailsTimeout(
+              findMovidyUrlByTitle(lookupTitle, explicitYearHint || void 0, {
+                titleHints: [lookupTitle, titleHint].filter(Boolean),
+                expectedMediaType: effectiveMediaType
+              }),
+              2600,
+              ""
+            ),
+            resolvedGnulaUrl ? Promise.resolve(resolvedGnulaUrl) : withDetailsTimeout(
+              findGnulaHdUrlByTitle([lookupTitle, titleHint].filter(Boolean), explicitYearHint || void 0, {
+                titleHints: [lookupTitle, titleHint].filter(Boolean),
+                expectedMediaType: effectiveMediaType
+              }),
+              2400,
+              ""
+            )
           ]);
           if (!resolvedMovidyUrl && foundMv) resolvedMovidyUrl = foundMv;
           if (!resolvedGnulaUrl && foundGn) resolvedGnulaUrl = foundGn;
         }
-        if (!movidyMeta && resolvedMovidyUrl) {
-          movidyMeta = await fetchMovidyPageMetadata(resolvedMovidyUrl).catch(() => null);
-        }
-        if (!gnulaMeta && resolvedGnulaUrl) {
-          gnulaMeta = await fetchGnulaPageMetadata(resolvedGnulaUrl).catch(() => null);
-        }
+        const initialHints = Array.from(
+          new Set(
+            [movidyMeta?.cleanTitle, gnulaMeta?.cleanTitle, gnulaMeta?.origTitle, cleanTitleHint, titleHint].map((t) => String(t || "").trim()).filter(Boolean)
+          )
+        );
+        const [fetchedMvMeta, fetchedGnMeta, availableLanguages2] = await Promise.all([
+          !movidyMeta && resolvedMovidyUrl ? withDetailsTimeout(fetchMovidyPageMetadata(resolvedMovidyUrl), 2500, null) : Promise.resolve(movidyMeta),
+          !gnulaMeta && resolvedGnulaUrl ? withDetailsTimeout(fetchGnulaPageMetadata(resolvedGnulaUrl), 2500, null) : Promise.resolve(gnulaMeta),
+          withDetailsTimeout(
+            probeAvailableLanguages({
+              tmdbId: cleanId && cleanId !== "0" ? cleanId : "",
+              mediaType: effectiveMediaType,
+              season: effectiveMediaType === "tv" ? 1 : void 0,
+              episode: effectiveMediaType === "tv" ? 1 : void 0,
+              titleHints: initialHints,
+              movidyUrl: resolvedMovidyUrl || void 0,
+              gnulaUrl: resolvedGnulaUrl || void 0,
+              yearHint: movidyMeta?.year || gnulaMeta?.year || explicitYearHint || void 0,
+              force
+            }),
+            force ? 5200 : 4500,
+            []
+          )
+        ]);
+        movidyMeta = fetchedMvMeta;
+        gnulaMeta = fetchedGnMeta;
         if (movidyMeta?.isTvShow || gnulaMeta?.isTvShow) {
           effectiveMediaType = "tv";
         }
         const metaYear = movidyMeta?.year || gnulaMeta?.year || explicitYearHint || "";
         const metaTitle = movidyMeta?.cleanTitle || gnulaMeta?.cleanTitle || titleHint;
         const numericTmdb = cleanId && cleanId !== "0" ? Number(cleanId) : void 0;
-        const availableLanguages2 = await probeAvailableLanguages({
-          tmdbId: cleanId && cleanId !== "0" ? cleanId : "",
-          mediaType: effectiveMediaType,
-          titleHints: [metaTitle, cleanTitleHint, gnulaMeta?.origTitle || ""].filter(Boolean),
-          movidyUrl: resolvedMovidyUrl || void 0,
-          gnulaUrl: resolvedGnulaUrl || void 0,
-          yearHint: metaYear || void 0,
-          force
-        });
-        return {
+        const fallbackDetailsPayload = {
           tmdbId: numericTmdb,
           mediaType: effectiveMediaType,
           title: decodeBasicHtmlEntities(titleHint || metaTitle || "Pel\xEDcula"),
@@ -101158,13 +101216,22 @@ function registerDetailsAndSubtitlesRoutes(app2, deps) {
           ...resolvedMovidyUrl ? { movidyUrl: resolvedMovidyUrl } : {},
           ...resolvedGnulaUrl ? { gnulaUrl: resolvedGnulaUrl } : {}
         };
+        if (targetCacheKey && (availableLanguages2.length > 0 || resolvedMovidyUrl || resolvedGnulaUrl || movidyMeta || gnulaMeta)) {
+          richDetailsCache.set(targetCacheKey, { details: fallbackDetailsPayload, ts: Date.now() });
+        }
+        return fallbackDetailsPayload;
       };
+      const langParam = String(req.query.lang || "es").toLowerCase() === "en" ? "en-US" : "es-ES";
       if ((!cleanId || cleanId === "0") && (movidyMeta || gnulaMeta || cleanTitleHint)) {
-        const details2 = await buildIntegrationFallbackDetails();
+        const fbKey = `v9-fb|${effectiveMediaType}|${(cleanTitleHint || movidyUrlHint || gnulaUrlHint).toLowerCase()}|${explicitYearHint}|${langParam}`;
+        const cachedFb = !force ? richDetailsCache.get(fbKey) : void 0;
+        if (cachedFb && Date.now() - cachedFb.ts < 10 * 60 * 1e3) {
+          return res.json({ success: true, details: cachedFb.details });
+        }
+        const details2 = await buildIntegrationFallbackDetails(fbKey);
         return res.json({ success: true, details: details2 });
       }
       if (!cleanId || cleanId === "0") return res.status(400).json({ success: false });
-      const langParam = String(req.query.lang || "es").toLowerCase() === "en" ? "en-US" : "es-ES";
       const cacheKey = `v9|${effectiveMediaType}|${cleanId}|${langParam}`;
       const cached = !force ? richDetailsCache.get(cacheKey) : void 0;
       if (cached && Date.now() - cached.ts < 10 * 60 * 1e3) {
@@ -101211,7 +101278,7 @@ function registerDetailsAndSubtitlesRoutes(app2, deps) {
       ).catch(() => null);
       if (!data) {
         if (cleanTitleHint || movidyUrlHint || gnulaUrlHint) {
-          const fallbackDetails = await buildIntegrationFallbackDetails();
+          const fallbackDetails = await buildIntegrationFallbackDetails(cacheKey);
           return res.json({ success: true, details: fallbackDetails });
         }
         return res.status(404).json({ success: false });
@@ -143114,6 +143181,331 @@ function registerMasterCatalogPublicRoutes(app2) {
   );
 }
 
+// server/routes/externalCatalogExportRoutes.ts
+init_env();
+import crypto47 from "node:crypto";
+import express6 from "express";
+import { z as z12 } from "zod";
+init_postgresClient();
+init_masterCatalogRepository();
+init_catalogIndexAndScoring();
+var catalogExportRequestSchema = z12.object({
+  type: z12.enum(["all", "channels", "channel", "movies", "movie", "series", "tv", "sports"]).optional().default("all"),
+  category: z12.string().trim().max(64).optional().default(""),
+  q: z12.string().trim().max(120).optional().default(""),
+  query: z12.string().trim().max(120).optional().default(""),
+  page: z12.coerce.number().int().min(1).max(500).optional().default(1),
+  limit: z12.coerce.number().int().min(1).max(500).optional(),
+  includeTracksCount: z12.union([z12.boolean(), z12.enum(["true", "false", "1", "0"])]).optional().transform((v) => v === void 0 || v === true || v === "true" || v === "1")
+});
+function sha256Buffer(input) {
+  return crypto47.createHash("sha256").update(input, "utf8").digest();
+}
+function verifyExternalApiKey(req, configuredKey) {
+  if (!configuredKey) return true;
+  const headerKey = String(req.headers["x-api-key"] || "").trim();
+  const authHeader = String(req.headers.authorization || "").trim();
+  const bearerKey = /^bearer\s+/i.test(authHeader) ? authHeader.replace(/^bearer\s+/i, "").trim() : "";
+  const candidate = headerKey || bearerKey;
+  if (!candidate) return false;
+  return crypto47.timingSafeEqual(sha256Buffer(candidate), sha256Buffer(configuredKey));
+}
+function toSafeAbsoluteUrl(rawUrl, origin) {
+  const value = String(rawUrl || "").trim();
+  if (!value) return null;
+  if (value.startsWith("/")) {
+    return `${origin}${value}`;
+  }
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+function normalizeSearch(value) {
+  return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+}
+function buildVodUrls(origin, mediaType, tmdbId, title, year) {
+  const safeId = tmdbId && tmdbId > 0 ? String(tmdbId) : "0";
+  const detailsParams = new URLSearchParams();
+  if (title) detailsParams.set("title", title);
+  if (/^\d{4}$/.test(year)) detailsParams.set("year", year);
+  const detailsQs = detailsParams.toString();
+  const detailsUrl = `${origin}/api/catalog/details/${mediaType}/${safeId}${detailsQs ? `?${detailsQs}` : ""}`;
+  const extractParams = new URLSearchParams({
+    mediaType,
+    preferLang: "ES",
+    directOnly: "1"
+  });
+  if (tmdbId && tmdbId > 0) extractParams.set("tmdbId", String(tmdbId));
+  if (title) extractParams.set("title", title);
+  if (/^\d{4}$/.test(year)) extractParams.set("year", year);
+  if (mediaType === "tv") {
+    extractParams.set("season", "1");
+    extractParams.set("episode", "1");
+  }
+  return {
+    detailsUrl,
+    extractUrl: `${origin}/api/extract/stream?${extractParams.toString()}`
+  };
+}
+function buildSafeChannelItem(ch, origin, includeTracksCount) {
+  const resolvedLogo = resolveOfficialChannelLogoUrl({
+    id: ch.id,
+    name: ch.name,
+    shortMark: ch.shortMark,
+    logoUrl: ch.logoUrl
+  });
+  const logoUrl = toSafeAbsoluteUrl(resolvedLogo, origin) || `${origin}/api/iptv/logo/${encodeURIComponent(ch.id)}`;
+  const item = {
+    id: ch.id,
+    dial: Number(ch.dial || 0),
+    name: ch.name,
+    network: ch.network,
+    category: ch.category,
+    quality: ch.quality,
+    description: ch.description,
+    countryCode: ch.countryCode || null,
+    logoUrl,
+    streamUrl: `${origin}/api/iptv/live/${encodeURIComponent(ch.id)}`
+  };
+  if (includeTracksCount) {
+    item.tracksCount = Array.isArray(ch.channels) ? ch.channels.length : 0;
+  }
+  return item;
+}
+async function collectExportVodItems(opts) {
+  const { mediaType, origin, searchNorm, page, limit } = opts;
+  const deduped = /* @__PURE__ */ new Map();
+  const makeKey = (tmdbId, title, year) => {
+    if (tmdbId && tmdbId > 0) return `tmdb:${tmdbId}`;
+    return `t:${normalizeSearch(title)}|${year}`;
+  };
+  if (isPostgresReady()) {
+    try {
+      const fetchLimit = Math.min(500, Math.max(limit * page, 120));
+      const pgRes = mediaType === "movie" ? await listMasterMovies({
+        q: searchNorm || void 0,
+        limit: fetchLimit,
+        offset: 0,
+        skipCount: true
+      }) : await listMasterSeries({
+        q: searchNorm || void 0,
+        limit: fetchLimit,
+        offset: 0,
+        skipCount: true
+      });
+      for (const row of pgRes.items) {
+        const year = row.year ? String(row.year) : "";
+        const tmdbId = row.tmdbId && row.tmdbId > 0 ? row.tmdbId : null;
+        const key = makeKey(tmdbId, row.title, year);
+        if (deduped.has(key)) continue;
+        const urls = buildVodUrls(origin, mediaType, tmdbId, row.title, year);
+        deduped.set(key, {
+          id: row.id,
+          mediaType,
+          tmdbId,
+          title: row.title,
+          originalTitle: row.originalTitle || null,
+          year,
+          rating: row.rating > 0 ? row.rating.toFixed(1) : "",
+          overview: row.overview || "",
+          posterUrl: toSafeAbsoluteUrl(row.posterUrl, origin),
+          backdropUrl: toSafeAbsoluteUrl(row.backdropUrl || row.posterUrl, origin),
+          genres: Array.isArray(row.genres) ? row.genres : [],
+          languages: Array.isArray(row.languages) ? row.languages : [],
+          sources: ["master_catalog"],
+          detailsUrl: urls.detailsUrl,
+          extractUrl: urls.extractUrl
+        });
+      }
+    } catch {
+    }
+  }
+  const indexedEntries = getIndexedCatalogEntriesSnapshot(4e3);
+  for (const entry of indexedEntries) {
+    if (entry.mediaType !== mediaType) continue;
+    if (searchNorm) {
+      const haystack = normalizeSearch(
+        `${entry.title} ${entry.originalTitle || ""} ${entry.altTitle || ""}`
+      );
+      if (!haystack.includes(searchNorm)) continue;
+    }
+    const year = /^\d{4}$/.test(String(entry.year || "")) ? String(entry.year) : "";
+    const tmdbId = entry.tmdbId && entry.tmdbId > 0 ? entry.tmdbId : null;
+    const key = makeKey(tmdbId, entry.title, year);
+    if (deduped.has(key)) continue;
+    const urls = buildVodUrls(origin, mediaType, tmdbId, entry.title, year);
+    deduped.set(key, {
+      id: entry.id,
+      mediaType,
+      tmdbId,
+      title: entry.title,
+      originalTitle: entry.originalTitle || null,
+      year,
+      rating: String(entry.rating || ""),
+      overview: String(entry.overview || ""),
+      posterUrl: toSafeAbsoluteUrl(entry.poster, origin),
+      backdropUrl: toSafeAbsoluteUrl(entry.backdrop || entry.poster, origin),
+      genres: Array.isArray(entry.genres) ? entry.genres : [],
+      languages: Array.isArray(entry.languages) ? entry.languages : [],
+      sources: Array.isArray(entry.sources) ? entry.sources : [],
+      detailsUrl: urls.detailsUrl,
+      extractUrl: urls.extractUrl
+    });
+  }
+  const allItems = Array.from(deduped.values());
+  const start = (page - 1) * limit;
+  return {
+    items: allItems.slice(start, start + limit),
+    total: allItems.length
+  };
+}
+function registerExternalCatalogExportRoutes(app2, deps) {
+  const rateLimiter = createSlidingWindowRateLimiter({
+    maxRequests: 60,
+    windowMs: 6e4,
+    keyPrefix: "external-catalog-export"
+  });
+  const formParser = express6.urlencoded({ extended: false, limit: "32kb" });
+  const handleGetList = asyncHandler(async (req, res) => {
+    const configuredKey = deps.getApiKey ? deps.getApiKey() : ENV.externalCatalogApiKey;
+    if (!verifyExternalApiKey(req, configuredKey)) {
+      res.status(401).json({
+        ok: false,
+        success: false,
+        error: "No autorizado. Env\xEDa una clave v\xE1lida en x-api-key o Authorization: Bearer."
+      });
+      return;
+    }
+    const rawInput = {
+      ...req.query && typeof req.query === "object" ? req.query : {},
+      ...req.body && typeof req.body === "object" ? req.body : {}
+    };
+    const parsed = catalogExportRequestSchema.safeParse(rawInput);
+    if (!parsed.success) {
+      res.status(400).json({
+        ok: false,
+        success: false,
+        error: "Par\xE1metros inv\xE1lidos."
+      });
+      return;
+    }
+    const { type, category, q, query, page, includeTracksCount } = parsed.data;
+    const rawLimit = parsed.data.limit;
+    const searchNorm = normalizeSearch(q || query);
+    const categoryNorm = normalizeSearch(category);
+    const origin = deps.getPublicOrigin(req).replace(/\/+$/, "");
+    const wantChannels = type === "all" || type === "channels" || type === "channel";
+    const wantMovies = type === "all" || type === "movies" || type === "movie";
+    const wantSeries = type === "all" || type === "series" || type === "tv";
+    const wantSports = type === "all" || type === "sports";
+    const channelLimit = rawLimit ?? (type === "all" ? 200 : 300);
+    const vodLimit = rawLimit ?? (type === "all" ? 60 : 100);
+    const sportsLimit = rawLimit ?? 60;
+    let channels = [];
+    let channelsTotal = 0;
+    if (wantChannels) {
+      const registry = deps.getChannels ? deps.getChannels() : getLiveChannelsFromRegistry();
+      const filtered = registry.filter((ch) => {
+        if (categoryNorm) {
+          const catMatch = normalizeSearch(ch.category).includes(categoryNorm) || normalizeSearch(ch.network).includes(categoryNorm);
+          if (!catMatch) return false;
+        }
+        if (searchNorm) {
+          const hay = normalizeSearch(`${ch.name} ${ch.network} ${ch.category} ${ch.id}`);
+          if (!hay.includes(searchNorm)) return false;
+        }
+        return true;
+      });
+      channelsTotal = filtered.length;
+      const start = (page - 1) * channelLimit;
+      channels = filtered.slice(start, start + channelLimit).map((ch) => buildSafeChannelItem(ch, origin, includeTracksCount));
+    }
+    const [moviesResult, seriesResult, sportsList] = await Promise.all([
+      wantMovies ? collectExportVodItems({
+        mediaType: "movie",
+        origin,
+        searchNorm,
+        page,
+        limit: vodLimit
+      }) : Promise.resolve({ items: [], total: 0 }),
+      wantSeries ? collectExportVodItems({
+        mediaType: "tv",
+        origin,
+        searchNorm,
+        page,
+        limit: vodLimit
+      }) : Promise.resolve({ items: [], total: 0 }),
+      wantSports && isPostgresReady() ? listMasterSportsEvents({ limit: Math.min(150, sportsLimit) }).then(
+        (rows) => rows.filter((ev) => {
+          if (!searchNorm) return true;
+          const hay = normalizeSearch(
+            `${ev.title} ${ev.competition} ${ev.homeTeam} ${ev.awayTeam} ${ev.sport}`
+          );
+          return hay.includes(searchNorm);
+        }).map((ev) => ({
+          id: ev.id,
+          sport: ev.sport,
+          competition: ev.competition,
+          homeTeam: ev.homeTeam,
+          awayTeam: ev.awayTeam,
+          title: ev.title,
+          status: ev.status,
+          startTime: ev.startTime,
+          scoreHome: ev.scoreHome,
+          scoreAway: ev.scoreAway
+        }))
+      ).catch(() => []) : Promise.resolve([])
+    ]);
+    res.setHeader("Cache-Control", configuredKey ? "private, no-store" : "public, max-age=60");
+    res.json({
+      ok: true,
+      success: true,
+      server: origin,
+      type,
+      page,
+      updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+      counts: {
+        channels: channelsTotal,
+        movies: moviesResult.total,
+        series: seriesResult.total,
+        sports: sportsList.length
+      },
+      pagination: {
+        channels: {
+          page,
+          limit: channelLimit,
+          total: channelsTotal,
+          hasMore: page * channelLimit < channelsTotal
+        },
+        movies: {
+          page,
+          limit: vodLimit,
+          total: moviesResult.total,
+          hasMore: page * vodLimit < moviesResult.total
+        },
+        series: {
+          page,
+          limit: vodLimit,
+          total: seriesResult.total,
+          hasMore: page * vodLimit < seriesResult.total
+        }
+      },
+      channels,
+      movies: moviesResult.items,
+      series: seriesResult.items,
+      sports: sportsList
+    });
+  });
+  app2.post("/api/channel/get_list", rateLimiter, formParser, handleGetList);
+  app2.post("/api/catalog/get_list", rateLimiter, formParser, handleGetList);
+}
+
 // server/routes/universalSearchRoutes.ts
 function parseMediaScope(raw) {
   const v = String(raw || "all").toLowerCase().trim();
@@ -143268,11 +143660,11 @@ data: ${JSON.stringify(payload)}
 
 // server/routes/authRoutes.ts
 init_env();
-import { z as z12 } from "zod";
+import { z as z13 } from "zod";
 
 // server/services/googleAuthService.ts
 init_env();
-import crypto47 from "crypto";
+import crypto48 from "crypto";
 function getGoogleClientId() {
   return String(process.env.GOOGLE_CLIENT_ID || ENV.googleClientId || "").trim();
 }
@@ -143297,19 +143689,19 @@ function getPublicGoogleAuthConfig(originFallback) {
 }
 function getStateSecret() {
   const raw = ENV.jwtSecret || getGoogleClientSecret() || process.env.ADMIN_SESSION_SECRET || "riffan-google-oauth-state-fallback";
-  return crypto47.createHash("sha256").update(raw).digest("hex");
+  return crypto48.createHash("sha256").update(raw).digest("hex");
 }
 function createSignedOAuthState(returnTo = "/") {
   const safeReturnTo = typeof returnTo === "string" && returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo.slice(0, 200) : "/";
   const payload = Buffer.from(
     JSON.stringify({
-      nonce: crypto47.randomBytes(12).toString("hex"),
+      nonce: crypto48.randomBytes(12).toString("hex"),
       returnTo: safeReturnTo,
       exp: Date.now() + 10 * 60 * 1e3
     }),
     "utf8"
   ).toString("base64url");
-  const sig = crypto47.createHmac("sha256", getStateSecret()).update(payload).digest("base64url");
+  const sig = crypto48.createHmac("sha256", getStateSecret()).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
 function verifySignedOAuthState(state2) {
@@ -143319,10 +143711,10 @@ function verifySignedOAuthState(state2) {
     return { valid: false, returnTo: "/" };
   }
   const [payload, sig] = parts;
-  const expected = crypto47.createHmac("sha256", getStateSecret()).update(payload).digest("base64url");
+  const expected = crypto48.createHmac("sha256", getStateSecret()).update(payload).digest("base64url");
   const bufA = Buffer.from(sig, "utf8");
   const bufB = Buffer.from(expected, "utf8");
-  if (bufA.length !== bufB.length || !crypto47.timingSafeEqual(bufA, bufB)) {
+  if (bufA.length !== bufB.length || !crypto48.timingSafeEqual(bufA, bufB)) {
     return { valid: false, returnTo: "/" };
   }
   try {
@@ -143410,25 +143802,25 @@ async function exchangeGoogleAuthCodeForProfile(params) {
 
 // server/routes/authRoutes.ts
 init_repositories();
-var RecentChannelBodySchema = z12.object({
-  channelId: z12.string().trim().min(1).max(160),
-  channelName: z12.string().trim().min(1).max(200),
-  sourceUrl: z12.string().trim().min(1).max(2048),
-  dial: z12.number().int().min(0).max(99999).nullable().optional(),
-  logoUrl: z12.string().trim().max(2048).nullable().optional()
+var RecentChannelBodySchema = z13.object({
+  channelId: z13.string().trim().min(1).max(160),
+  channelName: z13.string().trim().min(1).max(200),
+  sourceUrl: z13.string().trim().min(1).max(2048),
+  dial: z13.number().int().min(0).max(99999).nullable().optional(),
+  logoUrl: z13.string().trim().max(2048).nullable().optional()
 });
-var VodResumeBodySchema = z12.object({
-  itemId: z12.string().trim().min(1).max(160),
-  mediaType: z12.enum(["movie", "tv"]).default("movie"),
-  tmdbId: z12.number().int().min(1).max(999999999).nullable().optional(),
-  title: z12.string().trim().min(1).max(300),
-  poster: z12.string().trim().max(2048).nullable().optional(),
-  backdrop: z12.string().trim().max(2048).nullable().optional(),
-  season: z12.number().int().min(1).max(200).nullable().optional(),
-  episode: z12.number().int().min(1).max(5e3).nullable().optional(),
-  resumeTimeSec: z12.number().min(0).max(86400),
-  durationSec: z12.number().min(0).max(86400).default(0),
-  deviceKind: z12.string().trim().max(20).nullable().optional()
+var VodResumeBodySchema = z13.object({
+  itemId: z13.string().trim().min(1).max(160),
+  mediaType: z13.enum(["movie", "tv"]).default("movie"),
+  tmdbId: z13.number().int().min(1).max(999999999).nullable().optional(),
+  title: z13.string().trim().min(1).max(300),
+  poster: z13.string().trim().max(2048).nullable().optional(),
+  backdrop: z13.string().trim().max(2048).nullable().optional(),
+  season: z13.number().int().min(1).max(200).nullable().optional(),
+  episode: z13.number().int().min(1).max(5e3).nullable().optional(),
+  resumeTimeSec: z13.number().min(0).max(86400),
+  durationSec: z13.number().min(0).max(86400).default(0),
+  deviceKind: z13.string().trim().max(20).nullable().optional()
 });
 var AUTH_COOKIE_NAME = "riffan_auth_token";
 var COOKIE_MAX_AGE_SEC = 14 * 24 * 60 * 60;
@@ -145103,13 +145495,13 @@ function registerWebOsRoutes(app2, rootDir) {
 }
 
 // server/routes/snakeSelfieRoutes.ts
-import crypto48 from "node:crypto";
+import crypto49 from "node:crypto";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QRCodeSVG } from "qrcode.react";
 var TTL2 = 5 * 6e4;
 var LIMIT = 150;
-var token = () => crypto48.randomBytes(24).toString("hex");
+var token = () => crypto49.randomBytes(24).toString("hex");
 function registerSnakeSelfieRoutes(app2, getOrigin) {
   const sessions = /* @__PURE__ */ new Map();
   const uploads = /* @__PURE__ */ new Map();
@@ -145842,7 +146234,7 @@ function getPublicOrigin(req) {
     ENV.publicDomain || void 0
   );
 }
-var app = express6();
+var app = express7();
 app.disable("x-powered-by");
 app.set("trust proxy", ENV.trustProxySetting);
 app.set("etag", "strong");
@@ -145888,7 +146280,7 @@ app.use(
 app.use(securityHeadersMiddleware);
 app.use("/api", (req, res, next) => {
   const rawOrigin = String(req.headers.origin || "").trim();
-  const isSensitivePath = req.path.startsWith("/auth") || req.path.startsWith("/user") || req.path.startsWith("/admin") || req.path.startsWith("/drive") || req.path.startsWith("/push") || req.path.startsWith("/cinestudio");
+  const isSensitivePath = req.path.startsWith("/auth") || req.path.startsWith("/user") || req.path.startsWith("/admin") || req.path.startsWith("/drive") || req.path.startsWith("/push") || req.path.startsWith("/cinestudio") || Boolean(ENV.externalCatalogApiKey) && (req.path.startsWith("/channel") || req.path.startsWith("/catalog/get_list"));
   let isTrustedOrigin = false;
   if (rawOrigin) {
     try {
@@ -145917,7 +146309,7 @@ app.use("/api", (req, res, next) => {
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD");
   res.setHeader(
     "Access-Control-Allow-Headers",
-    "Content-Type, Authorization, Range, X-Riffan-User-Id, X-Requested-With, Accept, Cache-Control"
+    "Content-Type, Authorization, X-Api-Key, Range, X-Riffan-User-Id, X-Requested-With, Accept, Cache-Control"
   );
   res.setHeader(
     "Access-Control-Expose-Headers",
@@ -145929,13 +146321,13 @@ app.use("/api", (req, res, next) => {
   }
   next();
 });
-app.use("/api/ai", express6.json({ limit: "10mb" }));
-app.use("/api/music/match-tracks", express6.json({ limit: "10mb" }));
-app.use(express6.json({ limit: "2mb" }));
+app.use("/api/ai", express7.json({ limit: "10mb" }));
+app.use("/api/music/match-tracks", express7.json({ limit: "10mb" }));
+app.use(express7.json({ limit: "2mb" }));
 app.use((req, res, next) => {
   if (!req.path.startsWith("/api")) return next();
   const existingId = String(req.headers["x-request-id"] || "").trim();
-  const reqId = existingId && existingId.length <= 64 ? existingId : crypto49.randomBytes(6).toString("hex");
+  const reqId = existingId && existingId.length <= 64 ? existingId : crypto50.randomBytes(6).toString("hex");
   req.headers["x-request-id"] = reqId;
   res.setHeader("X-Request-Id", reqId);
   const t0 = Date.now();
@@ -146041,6 +146433,7 @@ registerAdminRoutes(app, {
   getPublicOrigin
 });
 registerMasterCatalogPublicRoutes(app);
+registerExternalCatalogExportRoutes(app, { getPublicOrigin });
 registerUniversalSearchRoutes(app);
 registerExpandedCatalogRoutes(app);
 registerReleaseAlertsRoutes(app);

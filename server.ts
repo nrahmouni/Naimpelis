@@ -103,6 +103,7 @@ import { workerBridge } from './server/services/workerBridge.ts';
 import { roomPubSubBridge } from './server/services/roomPubSubBridge.ts';
 import { registerAdminRoutes } from './server/routes/adminRoutes.ts';
 import { registerMasterCatalogPublicRoutes } from './server/routes/masterCatalogPublicRoutes.ts';
+import { registerExternalCatalogExportRoutes } from './server/routes/externalCatalogExportRoutes.ts';
 import { registerUniversalSearchRoutes } from './server/routes/universalSearchRoutes.ts';
 import { registerAuthRoutes } from './server/routes/authRoutes.ts';
 import { registerTizenRoutes } from './server/routes/tizenRoutes.ts';
@@ -238,7 +239,9 @@ app.use('/api', (req, res, next) => {
     req.path.startsWith('/admin') ||
     req.path.startsWith('/drive') ||
     req.path.startsWith('/push') ||
-    req.path.startsWith('/cinestudio');
+    req.path.startsWith('/cinestudio') ||
+    (Boolean(ENV.externalCatalogApiKey) &&
+      (req.path.startsWith('/channel') || req.path.startsWith('/catalog/get_list')));
 
   let isTrustedOrigin = false;
   if (rawOrigin) {
@@ -289,7 +292,7 @@ app.use('/api', (req, res, next) => {
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD');
   res.setHeader(
     'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, Range, X-Riffan-User-Id, X-Requested-With, Accept, Cache-Control'
+    'Content-Type, Authorization, X-Api-Key, Range, X-Riffan-User-Id, X-Requested-With, Accept, Cache-Control'
   );
   res.setHeader(
     'Access-Control-Expose-Headers',
@@ -431,6 +434,7 @@ registerAdminRoutes(app, {
   getPublicOrigin,
 });
 registerMasterCatalogPublicRoutes(app);
+registerExternalCatalogExportRoutes(app, { getPublicOrigin });
 registerUniversalSearchRoutes(app);
 
 registerExpandedCatalogRoutes(app);
