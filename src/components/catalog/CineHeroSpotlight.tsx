@@ -19,6 +19,14 @@ import {
   hasDistinctBackdrop,
   upgradeTmdbArtwork,
 } from '../../utils/artworkUrl';
+import { LiquidSurface } from '../visual/LiquidSurface';
+import { useLiquidGlassOptics } from '../visual/LiquidGlassDefs';
+import {
+  extractAmbientFromImageElement,
+  fallbackAmbientFromSeed,
+  getCachedAmbient,
+} from '../../core/cine/colorExtractor';
+import { useCineStore } from '../../core/cine/useCineStore';
 
 function upgradeCineArtworkUrl(url: string | undefined): string | undefined {
   return upgradeTmdbArtwork(url, 'w1280');
@@ -81,13 +89,49 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
 }) => {
   const heroTouchStart = useRef<{ x: number; y: number } | null>(null);
   const reduceMotion = useReducedMotion();
-  const stage=useCinematicVisibility<HTMLDivElement>();
-  const [previewActive,setPreviewActive]=React.useState(false);
+  const useSvgRefraction = useLiquidGlassOptics();
+  const heroPaused = useCineStore((s) => s.heroPaused);
+  const heroAutoAdvanceMs = useCineStore((s) => s.heroAutoAdvanceMs);
+  const stage = useCinematicVisibility<HTMLDivElement>();
+  const [previewActive, setPreviewActive] = React.useState(false);
+  const [posterFailed, setPosterFailed] = React.useState(false);
   const activeHeroIdx = heroSlides.length > 0 ? heroSlideIndex % heroSlides.length : 0;
   const activeHeroSlide = heroSlides[activeHeroIdx] || null;
 
   const warmup = useRef<(() => void) | undefined>(undefined);
   React.useEffect(() => () => warmup.current?.(), [activeHeroSlide, cineAudioOverride, effectiveCineCastellano]);
+
+  const heroHasTrueBackdrop = activeHeroSlide
+    ? hasDistinctBackdrop(activeHeroSlide.backdrop, activeHeroSlide.poster)
+    : false;
+  const heroArtSrc = activeHeroSlide
+    ? upgradeCineArtworkUrl(activeHeroSlide.backdrop || activeHeroSlide.poster)
+    : undefined;
+
+  React.useEffect(() => {
+    setPosterFailed(false);
+    if (!activeHeroSlide) return;
+    const sourceKey = heroArtSrc || activeHeroSlide.id;
+    const cached = heroArtSrc ? getCachedAmbient(heroArtSrc) : null;
+    if (cached) {
+      useCineStore.getState().setAmbient(cached, sourceKey);
+    } else if (!heroHasTrueBackdrop) {
+      useCineStore.getState().setAmbient(
+        fallbackAmbientFromSeed(activeHeroSlide.title || activeHeroSlide.id),
+        sourceKey
+      );
+    }
+  }, [activeHeroSlide, heroArtSrc, heroHasTrueBackdrop]);
+
+  React.useEffect(() => () => {
+    useCineStore.getState().setHeroPaused(false);
+  }, []);
+
+  const syncHeroPaused = (paused: boolean) => {
+    onHeroHoverChange(paused);
+    useCineStore.getState().setHeroPaused(paused);
+  };
+
   if (!activeHeroSlide) return null;
   const theatrical = !isSeriesTab && activeHeroSlide ? getTheatricalReleaseState(activeHeroSlide, lang) : null;
   const prepareMovie = () => {
@@ -100,8 +144,6 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
     rememberPoster(event.currentTarget);
     onOpenPosterItem({ ...activeHeroSlide, mediaType: isSeriesTab ? 'tv' : 'movie' });
   };
-  const heroHasTrueBackdrop = hasDistinctBackdrop(activeHeroSlide.backdrop, activeHeroSlide.poster);
-  const heroArtSrc = upgradeCineArtworkUrl(activeHeroSlide.backdrop || activeHeroSlide.poster);
   const heroPosterSrc = upgradeTmdbArtwork(activeHeroSlide.poster, 'w500');
   const cleanOverview = activeHeroSlide.overview
     ? formatCleanSynopsis(activeHeroSlide.overview, '', 155)
@@ -112,10 +154,24 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
       <canvas key={heroArtSrc} width="1" height="1" aria-hidden="true" />
     <motion.div
       ref={stage.ref}
-      data-cinematic-active={stage.visible&&!previewActive}
+      data-cinematic-active={stage.visible && !previewActive}
       initial={reduceMotion ? false : { opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.16, 1, 0.3, 1] }}
+      onKeyDown={(e) => {
+        if (heroSlides.length <= 1) return;
+        const target = e.target as HTMLElement | null;
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+          return;
+        }
+        if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          onChangeHeroSlideIndex((prev) => (prev + 1) % heroSlides.length);
+        } else if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          onChangeHeroSlideIndex((prev) => (prev - 1 + heroSlides.length) % heroSlides.length);
+        }
+      }}
       onTouchStart={(e) => {
         const point = e.touches[0];
         heroTouchStart.current = e.touches.length === 1 ? { x: point.clientX, y: point.clientY } : null;
@@ -136,16 +192,33 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
           );
         }
       }}
-      onMouseEnter={() => onHeroHoverChange(true)}
-      onMouseLeave={(event) => onHeroHoverChange(event.currentTarget.contains(document.activeElement))}
-      onFocusCapture={() => onHeroHoverChange(true)}
-      onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onHeroHoverChange(event.currentTarget.matches(':hover')); }}
-      className="rtv-cine-feature group relative w-full overflow-hidden rounded-2xl bg-[#0b0b0e]"
+      onMouseEnter={() => syncHeroPaused(true)}
+      onMouseLeave={(event) => syncHeroPaused(event.currentTarget.contains(document.activeElement))}
+      onFocusCapture={() => syncHeroPaused(true)}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          syncHeroPaused(event.currentTarget.matches(':hover'));
+        }
+      }}
+      className="rtv-cine-feature rtv-cine-scroll-hero group relative w-full overflow-hidden rounded-2xl bg-[#0b0b0e]"
     >
       {heroHasTrueBackdrop ? (
         <img
           key={heroArtSrc}
-          onLoad={event => paintAmbient(event.currentTarget)}
+          onLoad={(event) => {
+            paintAmbient(event.currentTarget);
+            const tokens = extractAmbientFromImageElement(
+              event.currentTarget,
+              activeHeroSlide.title || activeHeroSlide.id
+            );
+            useCineStore.getState().setAmbient(tokens, heroArtSrc || activeHeroSlide.id);
+          }}
+          onError={() => {
+            useCineStore.getState().setAmbient(
+              fallbackAmbientFromSeed(activeHeroSlide.title || activeHeroSlide.id),
+              heroArtSrc || activeHeroSlide.id
+            );
+          }}
           src={heroArtSrc}
           srcSet={buildTmdbBackdropSrcSet(activeHeroSlide.backdrop)}
           sizes="(max-width: 768px) 100vw, 1280px"
@@ -168,10 +241,11 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
       <div className="rtv-cine-feature-side hidden sm:block absolute inset-0 bg-gradient-to-r from-[#050507]/90 via-[#050507]/38 to-transparent" />
 
       <div className="rtv-cine-feature-content absolute inset-x-0 bottom-0 p-5 sm:p-8 lg:p-10 flex items-end gap-5 max-w-full">
-        {!heroHasTrueBackdrop && heroPosterSrc && (
+        {!heroHasTrueBackdrop && heroPosterSrc && !posterFailed && (
           <img
             src={heroPosterSrc}
             alt={activeHeroSlide.title}
+            onError={() => setPosterFailed(true)}
             referrerPolicy="no-referrer"
             className="hidden sm:block w-32 lg:w-40 aspect-[2/3] object-cover rounded-xl shadow-[0_20px_48px_rgba(0,0,0,0.85)] ring-1 ring-white/15 shrink-0"
           />
@@ -262,7 +336,8 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
 
             <button
               type="button"
-              className="rtv-cinematic-secondary rtv-cine-info min-h-11 px-4 rounded-xl bg-white/14 hover:bg-white/22 sm:backdrop-blur-md text-white inline-flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer active:scale-[0.98] transition-colors"
+              data-liquid-mode={useSvgRefraction ? 'svg-refract' : 'fresnel-fallback'}
+              className="rtv-cinematic-secondary rtv-cine-info rtv-liquid-surface rtv-liquid-control min-h-11 px-4 rounded-xl hover:brightness-110 text-white inline-flex items-center justify-center gap-2 text-sm font-semibold cursor-pointer active:scale-[0.98] transition-all"
               aria-label={pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}
               onClick={openDetails}
             >
@@ -304,7 +379,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
           </div>
 
           {heroSlides.length > 1 && (
-            <div className="rtv-cine-carousel inline-flex items-center gap-1 rounded-full bg-black/75 sm:backdrop-blur-md px-1.5 py-1">
+            <LiquidSurface variant="capsule" className="rtv-cine-carousel inline-flex items-center gap-1 px-1.5 py-1">
               <button
                 type="button"
                 aria-label={pickLang(lang, { es: 'Anterior', ca: 'Anterior', en: 'Previous' })}
@@ -313,7 +388,8 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
               >
                 <ChevronLeft size={24} aria-hidden="true" />
               </button>
-              <span className="rtv-hero-position tabular-nums" aria-label={pickLang(lang,{es:'Destacado actual',ca:'Destacat actual',en:'Current highlight'})}>{activeHeroIdx+1}/{heroSlides.length}</span><div className="rtv-hero-dots flex items-center gap-1 px-1" role="tablist" aria-label={pickLang(lang, { es: 'Destacados', ca: 'Destacats', en: 'Highlights' })}>
+              <span className="rtv-hero-position tabular-nums" aria-label={pickLang(lang,{es:'Destacado actual',ca:'Destacat actual',en:'Current highlight'})}>{activeHeroIdx+1}/{heroSlides.length}</span>
+              <div className="rtv-hero-dots flex items-center gap-1 px-1" role="tablist" aria-label={pickLang(lang, { es: 'Destacados', ca: 'Destacats', en: 'Highlights' })}>
                 {heroSlides.map((slide, idx) => (
                   <button
                     key={slide.id}
@@ -324,11 +400,18 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                     onClick={() => onChangeHeroSlideIndex(idx)}
                     className="h-7 px-1 inline-flex items-center justify-center bg-transparent border-0 cursor-pointer"
                   >
-                    <span
-                      className={`block h-1.5 rounded-full transition-all ${
-                        idx === activeHeroIdx ? 'w-5 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/75'
-                      }`}
-                    />
+                    {idx === activeHeroIdx ? (
+                      <span className="rtv-hero-progress-track">
+                        <span
+                          key={`${slide.id}-${activeHeroIdx}`}
+                          className="rtv-hero-progress-fill"
+                          data-paused={heroPaused || previewActive ? 'true' : 'false'}
+                          style={{ animationDuration: `${heroAutoAdvanceMs}ms` }}
+                        />
+                      </span>
+                    ) : (
+                      <span className="block h-1.5 w-1.5 rounded-full bg-white/40 hover:bg-white/75 transition-colors" />
+                    )}
                   </button>
                 ))}
               </div>
@@ -340,7 +423,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
               >
                 <ChevronRight size={24} aria-hidden="true" />
               </button>
-            </div>
+            </LiquidSurface>
           )}
         </div>
         </div>

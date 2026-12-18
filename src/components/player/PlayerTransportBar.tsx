@@ -6,6 +6,20 @@ import { UI_COPY, pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { formatTimecode } from './playerTypes';
 import { PlayerOptionsDialog } from './PlayerOptionsDialog';
+import { useCineStore } from '../../core/cine/useCineStore';
+
+const ScrubberBufferBar: React.FC = () => {
+  const ratio = useCineStore((s) => s.playerBufferRatio);
+  if (ratio <= 0.005) return null;
+  return (
+    <span
+      aria-hidden="true"
+      data-testid="player-buffer-bar"
+      className="rtv-seek-buffer-fill pointer-events-none"
+      style={{ transform: `scaleX(${Math.min(1, ratio)})` }}
+    />
+  );
+};
 interface PlayerTransportBarProps {
   lang: AppLanguage;
   mode: VideoState['mode'];
@@ -225,9 +239,10 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                 {formatTimecode(showDvrScrubber ? Math.max(0, tooltipSec - minSec) : tooltipSec)}
               </span>
             )}
-            <div className="rtv-seek-track rtv-motion-seek-track relative w-full h-1.5 group-hover/scrub:h-2 rounded-full bg-white/22 pointer-events-none">
+            <div className="rtv-seek-track rtv-motion-seek-track relative w-full h-1.5 group-hover/scrub:h-2 rounded-full bg-white/22 pointer-events-none overflow-visible">
+              {!showDvrScrubber && <ScrubberBufferBar />}
               <div
-                className={`h-full w-full rounded-full rtv-motion-seek-fill ${
+                className={`relative z-[2] h-full w-full rounded-full rtv-motion-seek-fill ${
                   showDvrScrubber
                     ? 'bg-[#E50914]'
                     : 'rtv-obsidian-seek-fill bg-[#c7a6ff]'

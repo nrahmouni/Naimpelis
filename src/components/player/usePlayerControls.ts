@@ -1,5 +1,5 @@
 import React, { useEffect, type MutableRefObject } from 'react';
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
 import { triggerHaptic } from '../../utils/haptics';
 import { pickLang } from '../../utils/i18n';
 import { useAppStore } from '../../store/useAppStore';

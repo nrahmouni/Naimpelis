@@ -251,6 +251,7 @@ export const CineCatalaPortalView: React.FC<CineCatalaPortalViewProps> = ({
       <VirtualizedPosterGrid
         items={catalaItems}
         variant="poster"
+        virtualizeThreshold={60}
         getKey={(item) => item.id}
         renderItem={(item) => (
           <button
@@ -410,6 +411,7 @@ export const CineFilteredGridView: React.FC<CineFilteredGridViewProps> = ({
         <VirtualizedPosterGrid
           items={items}
           variant="poster"
+          virtualizeThreshold={60}
           getKey={(item) => item.id}
           renderItem={(item) => (
             <CinePosterCard

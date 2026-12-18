@@ -10,6 +10,7 @@ export interface VirtualizedPosterGridProps<T> {
   gapPx?: number;
   estimateRowHeight?: number;
   overscan?: number;
+  virtualizeThreshold?: number;
   className?: string;
 }
 
@@ -137,6 +138,7 @@ export function VirtualizedPosterGrid<T>({
   gapPx = 14,
   estimateRowHeight,
   overscan = 3,
+  virtualizeThreshold = 400,
   className = '',
 }: VirtualizedPosterGridProps<T>) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -254,8 +256,8 @@ export function VirtualizedPosterGrid<T>({
     return Math.round(colWidth * 1.5 + 68);
   }, [estimateRowHeight, variant, containerWidth, gapPx, columns]);
 
-  // Render cleanly in natural document flow CSS Grid up to 400 items so sticky desktop players never shift virtual hitboxes
-  if (items.length <= 400 || !scrollEl) {
+  // Render cleanly in natural document flow CSS Grid up to threshold items so sticky desktop players never shift virtual hitboxes
+  if (items.length <= virtualizeThreshold || !scrollEl) {
     return (
       <div
         ref={containerRef}

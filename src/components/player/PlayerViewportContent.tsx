@@ -186,6 +186,7 @@ export interface PlayerViewportContentProps {
     onLoadedMetadata: (e: React.SyntheticEvent<HTMLVideoElement>) => void;
     onEnded: (e: React.SyntheticEvent<HTMLVideoElement>) => void;
     onTimeUpdate: (e: React.SyntheticEvent<HTMLVideoElement>) => void;
+    onProgress?: (e: React.SyntheticEvent<HTMLVideoElement>) => void;
     onWaiting: () => void;
     onStalled: () => void;
     onPlaying: (e: React.SyntheticEvent<HTMLVideoElement>) => void;
@@ -502,6 +503,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
             onLoadedMetadata={p.videoCallbacks.onLoadedMetadata}
             onEnded={p.videoCallbacks.onEnded}
             onTimeUpdate={p.videoCallbacks.onTimeUpdate}
+            onProgress={p.videoCallbacks.onProgress}
             onDurationChange={(e) => p.setDuration(e.currentTarget.duration || 0)}
             onCanPlay={p.clearBufferingIndicator}
             onCanPlayThrough={p.clearBufferingIndicator}
@@ -719,6 +721,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         hudMenuOpen={p.activeHudMenu !== null}
         localPlaying={p.localPlaying}
         currentTime={p.currentTime}
+        duration={p.duration}
         activeSubId={p.activeSubId}
         parsedCues={p.parsedCues}
         subtitleOffsetSec={p.subtitleOffsetSec}
@@ -736,6 +739,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         onForceReloadStream={p.handleForceReloadStream}
         onSelectTrack={p.onSelectTrack}
         onSeekRelative={p.handleSeekRelative}
+        onScrub={p.handleScrub}
         onTogglePlay={p.handleTogglePlay}
         onNextEpisode={p.onNextEpisode}
         onAcceptAutoNext={() => {

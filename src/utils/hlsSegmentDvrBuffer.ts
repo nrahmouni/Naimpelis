@@ -1,4 +1,5 @@
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
+import type { Events, FragLoadedData } from 'hls.js';
 
 export interface BufferedHlsSegment {
   id: string;
@@ -174,20 +175,23 @@ export class HlsSegmentDvrBuffer {
   public attachToHls(hls: Hls): void {
     this.detach();
 
-    const handleFragLoaded = (_evt: string, data: any) => {
+    const handleFragLoaded = (_evt: Events.FRAG_LOADED, data: FragLoadedData) => {
       if (this.disposed || !data?.frag || !data?.payload) return;
-      const frag = data.frag;
+      const frag = data.frag as FragLoadedData['frag'] & {
+        initSegment?: { data?: ArrayBuffer | ArrayBufferView | null };
+      };
       const fragType = frag.type === 'audio' ? 'audio' : frag.type === 'main' ? 'main' : null;
       if (!fragType) return;
 
+      const rawPayload: unknown = data.payload;
       const payloadBytes =
-        data.payload instanceof ArrayBuffer
-          ? new Uint8Array(data.payload.slice(0))
-          : ArrayBuffer.isView(data.payload)
+        rawPayload instanceof ArrayBuffer
+          ? new Uint8Array(rawPayload.slice(0))
+          : ArrayBuffer.isView(rawPayload)
           ? new Uint8Array(
-              data.payload.buffer.slice(
-                data.payload.byteOffset,
-                data.payload.byteOffset + data.payload.byteLength
+              rawPayload.buffer.slice(
+                rawPayload.byteOffset,
+                rawPayload.byteOffset + rawPayload.byteLength
               )
             )
           : null;
@@ -202,7 +206,7 @@ export class HlsSegmentDvrBuffer {
       }
 
       if (frag.initSegment?.data) {
-        const initRaw = frag.initSegment.data;
+        const initRaw: unknown = frag.initSegment.data;
         const initCopy =
           initRaw instanceof ArrayBuffer
             ? new Uint8Array(initRaw.slice(0))
@@ -242,10 +246,11 @@ export class HlsSegmentDvrBuffer {
       this.ingestSegment(seg);
     };
 
-    hls.on(Hls.Events.FRAG_LOADED, handleFragLoaded);
+    const fragLoadedEvent = 'hlsFragLoaded' as Events.FRAG_LOADED;
+    hls.on(fragLoadedEvent, handleFragLoaded);
     this.unbindFn = () => {
       try {
-        hls.off(Hls.Events.FRAG_LOADED, handleFragLoaded);
+        hls.off(fragLoadedEvent, handleFragLoaded);
       } catch {
         // ignore if destroyed
       }

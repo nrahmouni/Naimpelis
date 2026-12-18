@@ -1,4 +1,4 @@
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
 import type React from 'react';
 import type { AppLanguage, SubtitleTrackItem, VideoState } from '../../types';
 import { useCinemaPlatformApis } from './useCinemaPlatformApis';

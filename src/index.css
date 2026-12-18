@@ -1962,3 +1962,238 @@ a,
 
 /* Accessible, layout-stable interaction feedback. */
 :where(.rtv-home-editorial,.rtv-cine-world,.rtv-live-world,.rtv-desktop-rail,.rtv-premium-header,.rtv-premium-bottom-nav,.rtv-readable-footer) :is(a,button,input,select):focus-visible{outline:3px solid #fff!important;outline-offset:3px;box-shadow:0 0 0 2px #171721!important}.rtv-discover-pill[aria-pressed=true]{background:#fff;color:#111;font-weight:700;border-color:#fff}.rtv-discover-pill[aria-pressed=false]{color:#e4e4e7;background:#ffffff08}.rtv-party-discovery:hover{background:#ffffff0c}.rtv-poster-preview{max-height:75%;overflow:hidden}.rtv-poster-save[aria-pressed=true]{background:#fff!important;color:#16161b!important;outline:2px solid #fff;outline-offset:2px}@media(pointer:coarse){.rtv-poster-preview{display:none}}@media(prefers-reduced-motion:reduce){.rtv-poster-preview,.rtv-poster-save{transition:none!important}}
+
+/* ==========================================================================
+   Cine Cutting-Edge Stack: Optical Liquid Glass, OKLCH Ambilight, tvOS Tilt,
+   GPU Slide Progress & CSS Scroll-Driven Hero Parallax
+   ========================================================================== */
+.rtv-cine-world {
+  position: relative;
+  isolation: isolate;
+}
+
+.rtv-cine-ambient-backdrop {
+  position: absolute;
+  inset: -40px -24px auto -24px;
+  height: min(86vh, 780px);
+  z-index: -1;
+  overflow: hidden;
+  border-radius: 36px;
+  background:
+    radial-gradient(ellipse 68% 58% at 22% 18%, var(--cine-ambient-strong, rgba(139, 92, 246, 0.36)), transparent 68%),
+    radial-gradient(ellipse 58% 52% at 82% 12%, color-mix(in oklch, var(--cine-ambient-oklch, oklch(0.56 0.16 292)) 28%, transparent), transparent 70%);
+  opacity: 0.72;
+  transition: background 650ms cubic-bezier(0.22, 1, 0.36, 1), opacity 420ms ease;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.65) 55%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, rgba(0, 0, 0, 0.65) 55%, transparent 100%);
+}
+
+/* Optical Liquid Glass (Chromium SVG displacement + Safari/WebKit Fresnel fallback) */
+.rtv-liquid-surface {
+  position: relative;
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 48%, rgba(255, 255, 255, 0.09) 100%),
+    rgba(14, 14, 20, 0.56);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 12px 32px rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.rtv-liquid-surface[data-liquid-mode="fresnel-fallback"] {
+  -webkit-backdrop-filter: blur(22px) saturate(180%) brightness(1.06);
+  backdrop-filter: blur(22px) saturate(180%) brightness(1.06);
+}
+
+.rtv-liquid-surface[data-liquid-mode="svg-refract"] {
+  backdrop-filter: url(#rtv-cine-liquid-refract) blur(14px) saturate(180%) brightness(1.08);
+  -webkit-backdrop-filter: blur(18px) saturate(180%) brightness(1.06);
+}
+
+.rtv-liquid-toolbar {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.015) 100%),
+    rgba(10, 10, 16, 0.58);
+}
+
+.rtv-liquid-capsule {
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 60%),
+    rgba(8, 8, 12, 0.68);
+}
+
+/* tvOS Focus Engine: 3D tilt (clamped ±5°) & pointer-tracking specular glare — 0 JS setState */
+.rtv-tilt-stage {
+  perspective: 920px;
+}
+
+.rtv-tilt-plane {
+  transform-style: preserve-3d;
+  transform: rotateX(var(--cine-rx, 0deg)) rotateY(var(--cine-ry, 0deg)) translate3d(var(--cine-tx, 0px), var(--cine-ty, 0px), 0);
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: auto;
+}
+
+.rtv-cine-card-glare {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0;
+  background: radial-gradient(
+    circle at var(--cine-glare-x, 50%) var(--cine-glare-y, 50%),
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.06) 32%,
+    transparent 62%
+  );
+  transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .rtv-poster-tile:hover .rtv-tilt-plane,
+  .rtv-poster-tile:focus-within .rtv-tilt-plane {
+    will-change: transform;
+  }
+  .rtv-poster-tile:hover .rtv-cine-card-glare,
+  .rtv-poster-tile:focus-within .rtv-cine-card-glare {
+    opacity: 1;
+  }
+}
+
+/* GPU-composited Hero Auto-Advance Progress Bar */
+@keyframes rtv-hero-progress-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.rtv-hero-progress-track {
+  position: relative;
+  overflow: hidden;
+  width: 28px;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.rtv-hero-progress-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #ffffff;
+  transform-origin: left center;
+  animation-name: rtv-hero-progress-fill;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.rtv-hero-progress-fill[data-paused="true"] {
+  animation-play-state: paused;
+}
+
+/* CSS Scroll-Driven Parallax for Cine Hero (runs completely off the JS main thread) */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    @keyframes rtv-cine-hero-parallax {
+      0% {
+        transform: translate3d(0, 0, 0) scale(1);
+      }
+      100% {
+        transform: translate3d(0, 44px, 0) scale(1.07);
+      }
+    }
+
+    .rtv-cine-scroll-hero .rtv-cine-feature-art {
+      animation: rtv-cine-hero-parallax linear both;
+      animation-timeline: view();
+      animation-range: exit 0% exit 100%;
+    }
+  }
+}
+
+/* DetailSheet OKLCH Chromatic Ambilight */
+.rtv-media-details {
+  background:
+    radial-gradient(ellipse 90% 42% at 50% 0%, color-mix(in oklch, var(--ambient-poster-glow, oklch(0.56 0.16 292)) 26%, transparent), transparent 72%),
+    #0b0b10;
+  transition: background 420ms ease;
+}
+
+/* Strict accessibility & lite-mode safety */
+@media (prefers-reduced-transparency: reduce) {
+  .rtv-liquid-surface,
+  .rtv-liquid-surface[data-liquid-mode="svg-refract"],
+  .rtv-liquid-surface[data-liquid-mode="fresnel-fallback"] {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: #101016 !important;
+    border-color: rgba(255, 255, 255, 0.22) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rtv-cine-ambient-backdrop,
+  .rtv-tilt-plane,
+  .rtv-cine-card-glare,
+  .rtv-hero-progress-fill {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+  .rtv-hero-progress-fill {
+    transform: scaleX(1) !important;
+  }
+}
+
+:root[data-lite="true"] .rtv-liquid-surface {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: #111118 !important;
+}
+
+:root[data-lite="true"] .rtv-cine-ambient-backdrop {
+  opacity: 0.35;
+}
+
+/* Fix inherited oled.css pill radius on underlined quick-category nav buttons */
+.rtv-cine-world .rtv-cine-toolbar nav button {
+  border-radius: 0 !important;
+}
+
+/* Keep the single clean GPU progress bar without legacy double outline */
+.rtv-cine-world .rtv-hero-dots button[aria-selected="true"] .rtv-hero-progress-track,
+.rtv-cine-world .rtv-hero-dots button[aria-selected="true"] .rtv-hero-progress-fill {
+  outline: none !important;
+}
+
+/* Let desktop Cine hero controls sit cleanly on one balanced row */
+@media (min-width: 1024px) {
+  .rtv-cine-world .rtv-cine-feature .rtv-cine-feature-content {
+    max-width: 100%;
+  }
+  .rtv-cine-world .rtv-art-frame .rtv-cine-feature {
+    min-height: clamp(430px, 56vh, 620px);
+  }
+}
+
+/* Visual Buffered Progress Bar inside Player Scrubber (GPU scaleX, isolated slice) */
+.rtv-seek-buffer-fill {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  background: rgba(255, 255, 255, 0.34);
+  transform-origin: left center;
+  transition: transform 180ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rtv-seek-buffer-fill {
+    transition: none;
+  }
+}
+

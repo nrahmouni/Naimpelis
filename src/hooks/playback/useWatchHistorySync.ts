@@ -10,6 +10,7 @@ import {
   upsertCloudWatchHistory,
 } from '../../services/userCloudSync';
 import { sanitizeSavedResumeSec } from '../../components/player/playerAutoNextGuard';
+import { buildCineProgressKey, useCineStore } from '../../core/cine/useCineStore';
 import type { VideoState, WatchHistoryItem } from '../../types';
 
 interface UseWatchHistorySyncOptions {
@@ -121,11 +122,21 @@ export function useWatchHistorySync({
         lastUiProgressCommitAtRef.current = now;
         setLivePlaybackSec(floored);
       }
+      const vs = videoStateRef.current;
       const activeId = activeHistoryIdRef.current;
+      if (!vs.isLive && currentTimeSec > 4 && durationSec > 0) {
+        const tmdbMatch = vs.rawSourceUrl?.match(/\/(\d+)(?:\/|$)/);
+        const parsedTmdbId = vs.seriesMeta?.tmdbId ?? (tmdbMatch ? Number(tmdbMatch[1]) : undefined);
+        const cineKey = buildCineProgressKey(
+          vs.seriesMeta ? 'tv' : 'movie',
+          parsedTmdbId,
+          activeId || vs.rawSourceUrl || vs.title
+        );
+        useCineStore.getState().recordProgress(cineKey, currentTimeSec, durationSec);
+      }
       if (!activeId || currentTimeSec <= 4) return;
 
       // Pre-resolve & pre-warm next episode HLS pipeline at >=85% or <2.5 min remaining
-      const vs = videoStateRef.current;
       const meta = vs.seriesMeta;
       const nearEndByPct = durationSec > 120 && currentTimeSec / durationSec >= 0.85;
       const nearEndByTime = durationSec > 120 && durationSec - currentTimeSec <= 150;

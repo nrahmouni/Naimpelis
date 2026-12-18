@@ -44,10 +44,10 @@ export const MiniPlayerHud: React.FC<MiniPlayerHudProps> = ({
   onToggleMute,
 }) => {
   return (
-    <div className="pointer-events-none absolute inset-0 z-40 flex flex-col justify-between p-2 bg-gradient-to-b from-black/75 via-transparent to-black/80">
+    <div className="pointer-events-none absolute inset-0 z-40 flex flex-col justify-between p-2 bg-gradient-to-b from-black/70 via-transparent to-black/75">
       {/* Top Row: Drag Grip + Title + Expand & Close Buttons */}
       <div className="flex items-center justify-between gap-1.5">
-        <div className="flex items-center gap-1.5 min-w-0 px-2 py-0.5 rounded-full bg-black/65 border border-white/15">
+        <div className="rtv-liquid-surface rtv-liquid-capsule flex items-center gap-1.5 min-w-0 px-2 py-0.5 rounded-full">
           <span className="text-[10px] text-zinc-300 font-bold leading-none">⠿</span>
           <span className="font-display font-bold text-[10px] text-white truncate max-w-[115px] sm:max-w-[155px]">
             {title}
@@ -91,7 +91,7 @@ export const MiniPlayerHud: React.FC<MiniPlayerHudProps> = ({
                 triggerHaptic('light');
                 onClosePlayer();
               }}
-              className="w-7 h-7 rounded-full bg-black/75 hover:bg-rose-600 border border-white/20 flex items-center justify-center text-zinc-200 hover:text-white active:scale-90 transition-transform cursor-pointer"
+              className="rtv-liquid-surface rtv-liquid-control w-7 h-7 rounded-full hover:bg-rose-600/90 flex items-center justify-center text-zinc-200 hover:text-white active:scale-90 transition-transform cursor-pointer"
               title={pickLang(lang, { es: 'Cerrar reproductor', ca: 'Tancar reproductor', en: 'Close player' })}
               aria-label={pickLang(lang, { es: 'Cerrar reproductor', ca: 'Tancar reproductor', en: 'Close player' })}
             >
@@ -112,7 +112,7 @@ export const MiniPlayerHud: React.FC<MiniPlayerHudProps> = ({
             <button
               type="button"
               onClick={onTogglePlay}
-              className="w-7 h-7 rounded-full bg-black/75 hover:bg-black border border-white/20 flex items-center justify-center text-white active:scale-90 transition-transform cursor-pointer"
+              className="rtv-liquid-surface rtv-liquid-control w-7 h-7 rounded-full hover:brightness-125 flex items-center justify-center text-white active:scale-90 transition-transform cursor-pointer"
               aria-label={
                 localPlaying
                   ? pickLang(lang, { es: 'Pausar', ca: 'Pausa', en: 'Pause' })
@@ -131,7 +131,7 @@ export const MiniPlayerHud: React.FC<MiniPlayerHudProps> = ({
             <button
               type="button"
               onClick={onToggleMute}
-              className="w-7 h-7 rounded-full bg-black/75 hover:bg-black border border-white/20 flex items-center justify-center text-white active:scale-90 transition-transform cursor-pointer"
+              className="rtv-liquid-surface rtv-liquid-control w-7 h-7 rounded-full hover:brightness-125 flex items-center justify-center text-white active:scale-90 transition-transform cursor-pointer"
               aria-label={pickLang(lang, { es: 'Silenciar', ca: 'Silenciar', en: 'Mute' })}
             >
               <RiffanVolumeIcon
@@ -144,7 +144,7 @@ export const MiniPlayerHud: React.FC<MiniPlayerHudProps> = ({
           )}
         </div>
 
-        <span className="text-[9px] font-semibold text-zinc-300/90 bg-black/55 px-2 py-0.5 rounded-full">
+        <span className="rtv-liquid-surface rtv-liquid-capsule text-[9px] font-semibold text-zinc-200 px-2 py-0.5 rounded-full">
           {pickLang(lang, {
             es: 'Arrastra a 4 esquinas',
             ca: 'Arrossega a 4 cantonades',
@@ -155,11 +155,11 @@ export const MiniPlayerHud: React.FC<MiniPlayerHudProps> = ({
 
       {/* Thin Bottom Playback Progress Line */}
       {!isLive && duration > 0 && (
-        <div className="absolute bottom-0 inset-x-0 h-[3px] bg-white/20">
+        <div className="absolute bottom-0 inset-x-0 h-[3px] bg-white/20 overflow-hidden">
           <div
-            className="h-full bg-white"
+            className="h-full w-full bg-white origin-left"
             style={{
-              width: `${Math.min(100, Math.max(4, Math.round((currentTime / duration) * 100)))}%`,
+              transform: `scaleX(${Math.min(1, Math.max(0.04, currentTime / duration))})`,
             }}
           />
         </div>

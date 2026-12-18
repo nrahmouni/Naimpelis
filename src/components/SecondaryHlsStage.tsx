@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -16,6 +16,7 @@ import type { AppLanguage, SecondaryStreamState } from '../types';
 import { triggerHaptic } from '../utils/haptics';
 import { pickLang } from '../utils/i18n';
 import { manifestTimeoutMs } from '../../shared/liveManifestTiming';
+import { loadHlsModule, supportsMseQuick } from '../core/cine/hlsLoader';
 
 interface SecondaryHlsStageProps {
   secondaryStream: SecondaryStreamState;
@@ -124,85 +125,106 @@ export const SecondaryHlsStage: React.FC<SecondaryHlsStageProps> = ({
       setStreamFailed(true);
     };
 
+    let cancelled = false;
+
     const handleLoadedMeta = () => {
+      if (cancelled) return;
       setBuffering(false);
       setStreamFailed(false);
       video.play().catch(() => {});
     };
 
     const handleVideoError = () => {
-      triggerBackupOrFail();
+      if (!cancelled) triggerBackupOrFail();
     };
 
-    if (secondaryStream.mode === 'hls') {
-      if (Hls.isSupported()) {
-        const isDvb = /[?&]dvb=1|\/dvb\//i.test(secondaryStream.url);
-        const manifestMs = manifestTimeoutMs(secondaryStream.url, true, isDvb);
-        const manifestRetry = { maxNumRetry: 1, retryDelayMs: 250, maxRetryDelayMs: 2000 };
-        const manifestPolicy = {
-          default: {
-            maxTimeToFirstByteMs: manifestMs,
-            maxLoadTimeMs: manifestMs,
-            timeoutRetry: { ...manifestRetry },
-            errorRetry: { ...manifestRetry },
-          },
-        };
-        const hls = new Hls({
-          enableWorker: true,
-          lowLatencyMode: false,
-          maxLiveSyncPlaybackRate: 1,
-          maxBufferLength: 24,
-          maxMaxBufferLength: 48,
-          manifestLoadPolicy: manifestPolicy,
-          playlistLoadPolicy: manifestPolicy,
-          fragLoadPolicy: {
-            default: {
-              maxTimeToFirstByteMs: Math.max(8000, manifestMs),
-              maxLoadTimeMs: Math.max(12000, manifestMs + 2000),
-              timeoutRetry: { maxNumRetry: 2, retryDelayMs: 250, maxRetryDelayMs: 2000 },
-              errorRetry: { maxNumRetry: 2, retryDelayMs: 250, maxRetryDelayMs: 2000 },
-            },
-          },
-        });
-        hlsRef.current = hls;
-        hls.loadSource(secondaryStream.url);
-        hls.attachMedia(video);
-        hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          setBuffering(false);
-          setStreamFailed(false);
-          video.play().catch(() => {});
-        });
-        hls.on(Hls.Events.ERROR, (_e, data) => {
-          if (!data.fatal) return;
-          if (recoveryCountRef.current < MAX_HLS_RECOVERIES) {
-            recoveryCountRef.current += 1;
-            if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-              hls.startLoad();
+    const startPlayback = async () => {
+      const canPlayNative = Boolean(video.canPlayType('application/vnd.apple.mpegurl'));
+      if (secondaryStream.mode === 'hls') {
+        if (supportsMseQuick() && !canPlayNative) {
+          try {
+            const HlsCtor = await loadHlsModule();
+            if (cancelled) return;
+            if (HlsCtor.isSupported()) {
+              const isDvb = /[?&]dvb=1|\/dvb\//i.test(secondaryStream.url);
+              const manifestMs = manifestTimeoutMs(secondaryStream.url, true, isDvb);
+              const manifestRetry = { maxNumRetry: 1, retryDelayMs: 250, maxRetryDelayMs: 2000 };
+              const manifestPolicy = {
+                default: {
+                  maxTimeToFirstByteMs: manifestMs,
+                  maxLoadTimeMs: manifestMs,
+                  timeoutRetry: { ...manifestRetry },
+                  errorRetry: { ...manifestRetry },
+                },
+              };
+              const hls = new HlsCtor({
+                enableWorker: true,
+                lowLatencyMode: false,
+                maxLiveSyncPlaybackRate: 1,
+                maxBufferLength: 24,
+                maxMaxBufferLength: 48,
+                manifestLoadPolicy: manifestPolicy,
+                playlistLoadPolicy: manifestPolicy,
+                fragLoadPolicy: {
+                  default: {
+                    maxTimeToFirstByteMs: Math.max(8000, manifestMs),
+                    maxLoadTimeMs: Math.max(12000, manifestMs + 2000),
+                    timeoutRetry: { maxNumRetry: 2, retryDelayMs: 250, maxRetryDelayMs: 2000 },
+                    errorRetry: { maxNumRetry: 2, retryDelayMs: 250, maxRetryDelayMs: 2000 },
+                  },
+                },
+              });
+              hlsRef.current = hls;
+              hls.loadSource(secondaryStream.url);
+              hls.attachMedia(video);
+              hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
+                if (cancelled) return;
+                setBuffering(false);
+                setStreamFailed(false);
+                video.play().catch(() => {});
+              });
+              hls.on(HlsCtor.Events.ERROR, (_e, data) => {
+                if (cancelled || !data.fatal) return;
+                if (recoveryCountRef.current < MAX_HLS_RECOVERIES) {
+                  recoveryCountRef.current += 1;
+                  if (data.type === HlsCtor.ErrorTypes.NETWORK_ERROR) {
+                    hls.startLoad();
+                    return;
+                  }
+                  if (data.type === HlsCtor.ErrorTypes.MEDIA_ERROR) {
+                    hls.recoverMediaError();
+                    return;
+                  }
+                }
+                hls.destroy();
+                hlsRef.current = null;
+                triggerBackupOrFail();
+              });
               return;
             }
-            if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-              hls.recoverMediaError();
-              return;
-            }
+          } catch {
+            if (cancelled) return;
           }
-          hls.destroy();
-          hlsRef.current = null;
+        }
+        if (cancelled) return;
+        if (canPlayNative) {
+          video.src = secondaryStream.url;
+          video.addEventListener('loadedmetadata', handleLoadedMeta, { once: true });
+          video.addEventListener('error', handleVideoError, { once: true });
+        } else {
           triggerBackupOrFail();
-        });
-      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+        }
+      } else {
         video.src = secondaryStream.url;
         video.addEventListener('loadedmetadata', handleLoadedMeta, { once: true });
         video.addEventListener('error', handleVideoError, { once: true });
-      } else {
-        triggerBackupOrFail();
       }
-    } else {
-      video.src = secondaryStream.url;
-      video.addEventListener('loadedmetadata', handleLoadedMeta, { once: true });
-      video.addEventListener('error', handleVideoError, { once: true });
-    }
+    };
+
+    void startPlayback();
 
     return () => {
+      cancelled = true;
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;

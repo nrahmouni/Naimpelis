@@ -21,6 +21,8 @@ import { sanitizeUserFacingSourceLabel } from './trackLabelUtils';
 import { triggerHaptic } from '../../utils/haptics';
 import { useAppStore } from '../../store/useAppStore';
 import { findActiveSubtitleText, ParsedSubtitleCue } from '../../utils/subtitles';
+import { computeSkipIntroTarget } from '../../core/cine/useCineStore';
+import { LiquidSurface } from '../visual/LiquidSurface';
 import type { StreamRefreshPhase } from './playerTypes';
 import type {
   AppLanguage,
@@ -64,6 +66,7 @@ export interface PlayerStageOverlaysProps {
   hudMenuOpen?: boolean;
   localPlaying: boolean;
   currentTime: number;
+  duration?: number;
   activeSubId: string;
   parsedCues: ParsedSubtitleCue[];
   subtitleOffsetSec: number;
@@ -81,6 +84,7 @@ export interface PlayerStageOverlaysProps {
   onForceReloadStream: () => void;
   onSelectTrack: (idx: number, seekSec: number) => void;
   onSeekRelative: (deltaSec: number, e: React.MouseEvent) => void;
+  onScrub?: (nextSec: number) => void;
   onTogglePlay: (e: React.MouseEvent) => void;
   onNextEpisode?: () => void;
   onAcceptAutoNext: () => void;
@@ -122,6 +126,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
   hudMenuOpen = false,
   localPlaying,
   currentTime,
+  duration = 0,
   activeSubId,
   parsedCues,
   subtitleOffsetSec,
@@ -139,6 +144,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
   onForceReloadStream,
   onSelectTrack,
   onSeekRelative,
+  onScrub,
   onTogglePlay,
   onNextEpisode,
   onAcceptAutoNext,
@@ -147,7 +153,15 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
   onToggleTouchLock,
 }) => {
   const liveDvrEnabled = useAppStore((s) => s.liveDvrEnabled);
+  const [dismissedIntroUrl, setDismissedIntroUrl] = React.useState<string>('');
   const canSeekStream = !videoState.isLive || liveDvrEnabled;
+  const skipIntroTarget = computeSkipIntroTarget(
+    currentTime,
+    duration,
+    Boolean(videoState.seriesMeta),
+    Boolean(videoState.isLive),
+    dismissedIntroUrl === videoState.url
+  );
   const recoveryTrackIndex = streamError ? chooseRecoveryTrack(videoState.tracks, videoState.activeTrackIndex) : null;
 
   React.useEffect(() => {
@@ -416,6 +430,58 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
             </div>
           );
         })()}
+
+      {!isMinimized &&
+        !isCompressed &&
+        !isTouchLocked &&
+        !isExtracting &&
+        !streamError &&
+        autoNextCountdown === null &&
+        skipIntroTarget !== null &&
+        onScrub &&
+        (videoState.mode === 'hls' || videoState.mode === 'direct') && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            data-testid="player-skip-intro"
+            className="pointer-events-auto absolute bottom-16 right-3 sm:bottom-20 sm:right-5 z-35 animate-sheet-up"
+          >
+            <LiquidSurface
+              variant="control"
+              className="rounded-full flex items-center gap-1 p-1 shadow-[0_14px_34px_rgba(0,0,0,0.65)]"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('medium');
+                  onScrub(skipIntroTarget);
+                  setDismissedIntroUrl(videoState.url);
+                }}
+                className="min-h-9 px-3.5 rounded-full bg-white hover:bg-zinc-200 text-black text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-95 transition-all"
+              >
+                <SkipForward className="w-3.5 h-3.5 fill-current" aria-hidden="true" />
+                <span>
+                  {pickLang(lang, {
+                    es: 'Saltar intro',
+                    ca: 'Saltar introducció',
+                    en: 'Skip intro',
+                  })}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissedIntroUrl(videoState.url)}
+                aria-label={pickLang(lang, {
+                  es: 'Ocultar botón saltar intro',
+                  ca: 'Amagar botó saltar introducció',
+                  en: 'Dismiss skip intro',
+                })}
+                className="w-8 h-8 rounded-full hover:bg-white/15 text-zinc-200 flex items-center justify-center cursor-pointer transition-colors"
+              >
+                <RiffanCloseIcon size={12} tone="current" />
+              </button>
+            </LiquidSurface>
+          </div>
+        )}
 
       {!isMinimized && autoNextCountdown !== null && onNextEpisode && (
         <div

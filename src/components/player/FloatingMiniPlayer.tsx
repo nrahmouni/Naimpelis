@@ -1,9 +1,10 @@
 import React, { useRef, useEffect, useState } from 'react';
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
 import { Volume2, VolumeX, ArrowLeftRight, X, Maximize2 } from 'lucide-react';
 import type { SecondaryStreamState } from '../../types';
 import { triggerHaptic } from '../../utils/haptics';
 import { manifestTimeoutMs } from '../../../shared/liveManifestTiming';
+import { loadHlsModule, supportsMseQuick } from '../../core/cine/hlsLoader';
 
 const MAX_MINI_HLS_RECOVERIES = 2;
 
@@ -32,69 +33,89 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
     if (!stream || !videoRef.current) return;
     const video = videoRef.current;
     recoveryCountRef.current = 0;
+    let cancelled = false;
 
-    if (Hls.isSupported() && (stream.mode === 'hls' || stream.url.includes('.m3u8'))) {
-      if (hlsRef.current) {
-        hlsRef.current.destroy();
-        hlsRef.current = null;
-      }
-      const isDvb = /[?&]dvb=1|\/dvb\//i.test(stream.url);
-      const manifestMs = manifestTimeoutMs(stream.url, true, isDvb);
-      const manifestRetry = { maxNumRetry: 1, retryDelayMs: 250, maxRetryDelayMs: 2000 };
-      const manifestPolicy = {
-        default: {
-          maxTimeToFirstByteMs: manifestMs,
-          maxLoadTimeMs: manifestMs,
-          timeoutRetry: { ...manifestRetry },
-          errorRetry: { ...manifestRetry },
-        },
-      };
-      const hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: false,
-        maxLiveSyncPlaybackRate: 1,
-        maxBufferLength: 24,
-        maxMaxBufferLength: 48,
-        backBufferLength: 30,
-        manifestLoadPolicy: manifestPolicy,
-        playlistLoadPolicy: manifestPolicy,
-        fragLoadPolicy: {
-          default: {
-            maxTimeToFirstByteMs: Math.max(8000, manifestMs),
-            maxLoadTimeMs: Math.max(12000, manifestMs + 2000),
-            timeoutRetry: { maxNumRetry: 2, retryDelayMs: 250, maxRetryDelayMs: 2000 },
-            errorRetry: { maxNumRetry: 2, retryDelayMs: 250, maxRetryDelayMs: 2000 },
-          },
-        },
-      });
-      hls.loadSource(stream.url);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        void video.play().catch(() => {});
-      });
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (!data.fatal) return;
-        if (recoveryCountRef.current < MAX_MINI_HLS_RECOVERIES) {
-          recoveryCountRef.current += 1;
-          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-            hls.startLoad();
+    const needsHlsJs =
+      (stream.mode === 'hls' || stream.url.includes('.m3u8')) &&
+      supportsMseQuick() &&
+      !video.canPlayType('application/vnd.apple.mpegurl');
+
+    const init = async () => {
+      if (needsHlsJs) {
+        try {
+          const HlsCtor = await loadHlsModule();
+          if (cancelled) return;
+          if (HlsCtor.isSupported()) {
+            if (hlsRef.current) {
+              hlsRef.current.destroy();
+              hlsRef.current = null;
+            }
+            const isDvb = /[?&]dvb=1|\/dvb\//i.test(stream.url);
+            const manifestMs = manifestTimeoutMs(stream.url, true, isDvb);
+            const manifestRetry = { maxNumRetry: 1, retryDelayMs: 250, maxRetryDelayMs: 2000 };
+            const manifestPolicy = {
+              default: {
+                maxTimeToFirstByteMs: manifestMs,
+                maxLoadTimeMs: manifestMs,
+                timeoutRetry: { ...manifestRetry },
+                errorRetry: { ...manifestRetry },
+              },
+            };
+            const hls = new HlsCtor({
+              enableWorker: true,
+              lowLatencyMode: false,
+              maxLiveSyncPlaybackRate: 1,
+              maxBufferLength: 24,
+              maxMaxBufferLength: 48,
+              backBufferLength: 30,
+              manifestLoadPolicy: manifestPolicy,
+              playlistLoadPolicy: manifestPolicy,
+              fragLoadPolicy: {
+                default: {
+                  maxTimeToFirstByteMs: Math.max(8000, manifestMs),
+                  maxLoadTimeMs: Math.max(12000, manifestMs + 2000),
+                  timeoutRetry: { maxNumRetry: 2, retryDelayMs: 250, maxRetryDelayMs: 2000 },
+                  errorRetry: { maxNumRetry: 2, retryDelayMs: 250, maxRetryDelayMs: 2000 },
+                },
+              },
+            });
+            hls.loadSource(stream.url);
+            hls.attachMedia(video);
+            hls.on(HlsCtor.Events.MANIFEST_PARSED, () => {
+              if (!cancelled) void video.play().catch(() => {});
+            });
+            hls.on(HlsCtor.Events.ERROR, (_event, data) => {
+              if (cancelled || !data.fatal) return;
+              if (recoveryCountRef.current < MAX_MINI_HLS_RECOVERIES) {
+                recoveryCountRef.current += 1;
+                if (data.type === HlsCtor.ErrorTypes.NETWORK_ERROR) {
+                  hls.startLoad();
+                  return;
+                }
+                if (data.type === HlsCtor.ErrorTypes.MEDIA_ERROR) {
+                  hls.recoverMediaError();
+                  return;
+                }
+              }
+              hls.destroy();
+              if (hlsRef.current === hls) hlsRef.current = null;
+            });
+            hlsRef.current = hls;
             return;
           }
-          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
-            hls.recoverMediaError();
-            return;
-          }
+        } catch {
+          if (cancelled) return;
         }
-        hls.destroy();
-        if (hlsRef.current === hls) hlsRef.current = null;
-      });
-      hlsRef.current = hls;
-    } else {
+      }
+      if (cancelled) return;
       video.src = stream.url;
       void video.play().catch(() => {});
-    }
+    };
+
+    void init();
 
     return () => {
+      cancelled = true;
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -117,7 +138,7 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
   return (
     <div
       aria-label="Reproductor secundario flotante"
-      className={`fixed ${posClass} z-[170] w-60 sm:w-72 aspect-video rounded-xl bg-black/90 border border-white/20 shadow-[0_12px_36px_rgba(0,0,0,0.85)] overflow-hidden group select-none transition-all duration-200 animate-scale-in`}
+      className={`rtv-liquid-surface rtv-liquid-capsule fixed ${posClass} z-[170] w-60 sm:w-72 aspect-video rounded-xl overflow-hidden group select-none transition-all duration-200 animate-scale-in`}
     >
       <video
         ref={videoRef}

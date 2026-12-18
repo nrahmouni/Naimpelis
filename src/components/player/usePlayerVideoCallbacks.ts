@@ -12,6 +12,7 @@ import {
   markPlaybackTracePresentedFrame,
   markPlaybackTraceRebuffer,
 } from '../../utils/playbackDiagnosticTracer';
+import { computeBufferedRatio, useCineStore } from '../../core/cine/useCineStore';
 
 function hasReserve(video: HTMLVideoElement, seconds: number) {
   const ranges = video.buffered;
@@ -67,8 +68,14 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   const latestParams = React.useRef(p);
   latestParams.current = p;
   React.useEffect(() => {
+    useCineStore.getState().setPlayerBufferRatio(0);
     const timer = p.bufferingDelayTimerRef;
-    return () => { speculative.current?.abort(); if (timer.current) clearTimeout(timer.current); timer.current = null; };
+    return () => {
+      speculative.current?.abort();
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      useCineStore.getState().setPlayerBufferRatio(0);
+    };
   }, [p.videoState.url, p.bufferingDelayTimerRef]);
 
   const onLoadedMetadata = (e: React.SyntheticEvent<HTMLVideoElement>) => {
@@ -145,6 +152,9 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
           }).catch(() => {});
         }
       }
+    }
+    if (!p.videoState.isLive && dur > 0) {
+      useCineStore.getState().setPlayerBufferRatio(computeBufferedRatio(video.buffered, ct, dur));
     }
     const advanced = Math.abs(ct - p.latestCurrentTimeRef.current) >= 0.03;
     p.latestCurrentTimeRef.current = ct;
@@ -337,10 +347,19 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
     socketService.sendCloudBrowserInput({ type: 'navigate', url: p.cloudUrlInput.trim() });
   };
 
+  const onProgress = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    if (p.videoState.isLive) return;
+    const v = e.currentTarget;
+    if (v.duration > 0) {
+      useCineStore.getState().setPlayerBufferRatio(computeBufferedRatio(v.buffered, v.currentTime, v.duration));
+    }
+  };
+
   return {
     onLoadedMetadata,
     onEnded,
     onTimeUpdate,
+    onProgress,
     onWaiting,
     onStalled,
     onPlaying,

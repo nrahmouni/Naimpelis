@@ -9,9 +9,10 @@ import {
   scheduleFocusDwellPrewarm,
 } from '../../utils/predictivePrefetch';
 import { PosterImage } from '../ui/PosterImage';
-import {posterPointerOffset} from '../../utils/cinematicPosterMotion';
-import {CinematicTrailerPreview} from '../ui/CinematicTrailerPreview';
+import { CinematicTrailerPreview } from '../ui/CinematicTrailerPreview';
 import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
+import { computeCineCardTilt, MAX_CINE_TILT_DEG } from '../../core/cine/cineTiltMath';
+import { buildCineProgressKey, useCineStore } from '../../core/cine/useCineStore';
 import { Plus, Check, Info, Play } from 'lucide-react';
 
 export interface CinePosterCardProps {
@@ -56,8 +57,24 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   const is4kCard = normalized.is4k === true;
   const ratingFormatted = formatRatingTen(normalized.rating);
   const overview = normalized.overview?.trim();
-  const [previewActive,setPreviewActive]=React.useState(false);
-  const [previewMounted,setPreviewMounted]=React.useState(false);
+  const [previewActive, setPreviewActive] = React.useState(false);
+  const [previewMounted, setPreviewMounted] = React.useState(false);
+  const previewTimerRef = React.useRef<number | null>(null);
+  const prefetchedBackdropRef = React.useRef<string>('');
+  const progressKey = buildCineProgressKey(
+    normalized.mediaType,
+    normalized.tmdbId,
+    normalized.id
+  );
+  const progressRatio = useCineStore((s) => s.progressMap[progressKey]?.ratio ?? 0);
+
+  React.useEffect(() => () => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+  }, []);
+
   const genreOrDuration =
     normalized.genres && normalized.genres.length > 0 ? normalized.genres[0] : '';
 
@@ -84,20 +101,68 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
     .filter(Boolean)
     .join(', ');
 
-  // Update only the active poster's compositor transform; never rerender the rail.
-  const movePoster = (event:React.PointerEvent<HTMLDivElement>) => {
-    if(event.pointerType!=='mouse'||document.documentElement.dataset.lite==='true'||!window.matchMedia('(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)').matches)return;
-    const rect=event.currentTarget.getBoundingClientRect();
-    const offset=posterPointerOffset(event.clientX-rect.left,event.clientY-rect.top,rect.width,rect.height);
-    event.currentTarget.style.setProperty('--rtv-poster-x',offset.x+'px');
-    event.currentTarget.style.setProperty('--rtv-poster-y',offset.y+'px');
+  // Update only the active card's CSS custom properties on GPU; zero React re-renders.
+  const movePoster = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (
+      event.pointerType !== 'mouse' ||
+      document.documentElement.dataset.lite === 'true' ||
+      !window.matchMedia('(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)').matches
+    ) {
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const tilt = computeCineCardTilt(
+      event.clientX - rect.left,
+      event.clientY - rect.top,
+      rect.width,
+      rect.height,
+      MAX_CINE_TILT_DEG
+    );
+    const style = event.currentTarget.style;
+    style.setProperty('--cine-rx', `${tilt.rx}deg`);
+    style.setProperty('--cine-ry', `${tilt.ry}deg`);
+    style.setProperty('--cine-tx', `${tilt.tx}px`);
+    style.setProperty('--cine-ty', `${tilt.ty}px`);
+    style.setProperty('--cine-glare-x', `${tilt.glareX}%`);
+    style.setProperty('--cine-glare-y', `${tilt.glareY}%`);
   };
-  const resetPoster = (event:React.PointerEvent<HTMLDivElement>) => {
-    event.currentTarget.style.removeProperty('--rtv-poster-x');
-    event.currentTarget.style.removeProperty('--rtv-poster-y');
+
+  const resetPoster = (event: React.PointerEvent<HTMLDivElement>) => {
+    const style = event.currentTarget.style;
+    style.removeProperty('--cine-rx');
+    style.removeProperty('--cine-ry');
+    style.removeProperty('--cine-tx');
+    style.removeProperty('--cine-ty');
+    style.removeProperty('--cine-glare-x');
+    style.removeProperty('--cine-glare-y');
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
   };
+
+  const prefetchBackdrop = () => {
+    const backdropUrl = normalized.backdrop;
+    if (!backdropUrl || backdropUrl === normalized.poster || prefetchedBackdropRef.current === backdropUrl) {
+      return;
+    }
+    prefetchedBackdropRef.current = backdropUrl;
+    const img = new Image();
+    img.decoding = 'async';
+    img.referrerPolicy = 'no-referrer';
+    img.src = backdropUrl;
+    void img.decode().catch(() => {});
+  };
+
   const handleWarmIntent = () => {
-    setPreviewMounted(true);
+    prefetchBackdrop();
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+    }
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null;
+      setPreviewMounted(true);
+    }, 380);
     if (!normalized.tmdbId || theatrical?.isTheatricalOnly) return;
     scheduleFocusDwellPrewarm(
       {
@@ -110,14 +175,24 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   };
 
   const handleCancelWarm = () => {
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
     if (normalized.tmdbId) {
       cancelFocusDwellPrewarm(String(normalized.tmdbId));
     }
   };
 
   return (
-    <div data-preview-active={previewActive} onPointerEnter={() => setPreviewMounted(true)} onPointerMove={movePoster} onPointerLeave={resetPoster} onPointerCancel={resetPoster} className={`group relative flex flex-col gap-1.5 min-w-0 rtv-contain-card rtv-poster-tile rtv-cinematic-card rtv-motion-poster ${className}`}>
-      <div className="relative">
+    <div
+      data-preview-active={previewActive}
+      onPointerMove={movePoster}
+      onPointerLeave={resetPoster}
+      onPointerCancel={resetPoster}
+      className={`group relative flex flex-col gap-1.5 min-w-0 rtv-contain-card rtv-poster-tile rtv-cinematic-card rtv-motion-poster rtv-tilt-stage ${className}`}
+    >
+      <div className="relative rtv-tilt-plane">
         <a
           href={titleHref(normalized)}
           aria-label={accessibleLabel}
@@ -146,6 +221,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                 fallbackIcon={fallbackIcon}
               />
 
+              <span className="rtv-cine-card-glare" aria-hidden="true" />
               <span className="rtv-motion-poster-light" aria-hidden="true"/>
               <span className="rtv-motion-glow" aria-hidden="true"/>
               {typeof rankIndex === 'number' && (
@@ -166,6 +242,18 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                   4K
                 </span>
               ) : null}
+
+              {progressRatio > 0.02 && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-2 bottom-2 z-10 h-1 rounded-full bg-white/25 overflow-hidden"
+                >
+                  <span
+                    className="block h-full rounded-full bg-white origin-left"
+                    style={{ transform: `scaleX(${Math.min(1, progressRatio)})` }}
+                  />
+                </span>
+              )}
             </div>
           </div>
 

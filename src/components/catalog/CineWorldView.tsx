@@ -6,7 +6,7 @@ import { dailySeed, hash, keyOf, unique } from './cineDiscoverEngine';
  * discovery with instant SWR shelves, Top 10 ranking rail, single-row quick tabs,
  * zero-CLS hero skeleton, and on-demand deeper exploration.
  */
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ChevronRight, Compass, Link2, Play, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type { AppLanguage, CatalaCatalogItem, CatalogMovie, WatchHistoryItem } from '../../types';
@@ -17,8 +17,12 @@ import { useBackInterceptor } from '../../lib/backInterceptor';
 import { SegmentedControl } from '../ui/DesignSystem';
 import { LatestReleasesSection } from '../LatestReleasesSection';
 import { CinePosterCard } from './CinePosterCard';
-import { CineFilterSheet } from './CineFilterSheet';
 import { CineHeroSkeleton, CineHeroSpotlight } from './CineHeroSpotlight';
+import { LiquidGlassDefs } from '../visual/LiquidGlassDefs';
+import { LiquidSurface } from '../visual/LiquidSurface';
+import { AmbientBackdrop } from '../visual/AmbientBackdrop';
+import { CineSmoothScroll } from '../visual/CineSmoothScroll';
+import { useCineStore } from '../../core/cine/useCineStore';
 import {
   CineCatalaPortalView,
   CineFilteredGridView,
@@ -37,6 +41,9 @@ const ExpandedDiscoverySection = lazyWithRetry(() =>
 );
 const CineDiscoverPanel = lazyWithRetry(() =>
   import('./CineDiscoverPanel').then((m) => ({ default: m.CineDiscoverPanel }))
+);
+const CineFilterSheet = lazyWithRetry(() =>
+  import('./CineFilterSheet').then((m) => ({ default: m.CineFilterSheet }))
 );
 
 export interface CineWorldViewProps {
@@ -175,9 +182,19 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
   onOpenSurpriseMe,
 }) => {
   const t = UI_COPY[lang];
+  const rootRef = useRef<HTMLDivElement | null>(null);
   const [discoverOpen, setDiscoverOpen] = useState(false);
+  const [filterSheetMounted, setFilterSheetMounted] = useState(cineFiltersOpen);
   const discoveryEnabled =
     typeof window === 'undefined' || !new URLSearchParams(window.location.search).has('legacyCine');
+
+  useEffect(() => {
+    void useCineStore.getState().hydrateProgress();
+  }, []);
+
+  useEffect(() => {
+    if (cineFiltersOpen) setFilterSheetMounted(true);
+  }, [cineFiltersOpen]);
 
   useBackInterceptor(
     cineSpecialPortal === 'catala',
@@ -379,10 +396,13 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
   );
 
   return (
-    <div className="rtv-cine-world max-w-[1600px] mx-auto space-y-5 sm:space-y-7 pb-4">
+    <div ref={rootRef} className="rtv-cine-world max-w-[1600px] mx-auto space-y-5 sm:space-y-7 pb-4">
+      <LiquidGlassDefs />
+      <AmbientBackdrop />
+      <CineSmoothScroll anchorRef={rootRef} disabled={cineFiltersOpen} />
       {/* Clean single-row Netflix/HBO navigation: Movies/Series + quick links + Filters */}
       <div className="rtv-discovery-toolbar rtv-cine-toolbar space-y-2.5">
-        <div className="flex items-center justify-between gap-3">
+        <LiquidSurface variant="toolbar" className="px-2.5 sm:px-3.5 py-2 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 sm:gap-5 min-w-0 flex-1">
             <SegmentedControl
               compact
@@ -547,7 +567,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
               )}
             </button>
           </div>
-        </div>
+        </LiquidSurface>
 
         {/* Removable active filter chips */}
         {activeFilterCount > 0 && (
@@ -1043,27 +1063,31 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
         </motion.div>
       )}
 
-      <CineFilterSheet
-        lang={lang}
-        isOpen={cineFiltersOpen}
-        onClose={() => onChangeCineFiltersOpen(false)}
-        isSeriesTab={isSeriesTab}
-        effectiveCineCastellano={effectiveCineCastellano}
-        cineAudioOverride={cineAudioOverride}
-        cineSpecialPortal={cineSpecialPortal}
-        currentSort={currentSort}
-        currentGenre={currentGenre}
-        onChangeCineCastellano={onChangeCineCastellano}
-        onChangeCineAudioOverride={onChangeCineAudioOverride}
-        onChangeSeriesLangMode={onChangeSeriesLangMode}
-        onChangeCineSpecialPortal={onChangeCineSpecialPortal}
-        onChangeMovieSort={onChangeMovieSort}
-        onResetMoviePage={onResetMoviePage}
-        onChangeMovieGenre={onChangeMovieGenre}
-        onChangeSeriesSort={onChangeSeriesSort}
-        onResetSeriesPage={onResetSeriesPage}
-        onChangeSeriesGenre={onChangeSeriesGenre}
-      />
+      {filterSheetMounted && (
+        <React.Suspense fallback={null}>
+          <CineFilterSheet
+            lang={lang}
+            isOpen={cineFiltersOpen}
+            onClose={() => onChangeCineFiltersOpen(false)}
+            isSeriesTab={isSeriesTab}
+            effectiveCineCastellano={effectiveCineCastellano}
+            cineAudioOverride={cineAudioOverride}
+            cineSpecialPortal={cineSpecialPortal}
+            currentSort={currentSort}
+            currentGenre={currentGenre}
+            onChangeCineCastellano={onChangeCineCastellano}
+            onChangeCineAudioOverride={onChangeCineAudioOverride}
+            onChangeSeriesLangMode={onChangeSeriesLangMode}
+            onChangeCineSpecialPortal={onChangeCineSpecialPortal}
+            onChangeMovieSort={onChangeMovieSort}
+            onResetMoviePage={onResetMoviePage}
+            onChangeMovieGenre={onChangeMovieGenre}
+            onChangeSeriesSort={onChangeSeriesSort}
+            onResetSeriesPage={onResetSeriesPage}
+            onChangeSeriesGenre={onChangeSeriesGenre}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 };

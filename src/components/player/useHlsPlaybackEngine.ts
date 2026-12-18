@@ -4,7 +4,9 @@ import { manifestStartupWatchdogMs, manifestTimeoutMs } from '../../../shared/li
 import { findSmallBufferGap, singleSourceRetryMs } from './playbackRecoveryPolicy';
 import { noteLiveResult } from '../../hooks/playback/liveBackup';
 import { useEffect, useRef, type MutableRefObject } from 'react';
-import Hls, { type ErrorData } from 'hls.js';
+import type Hls from 'hls.js';
+import type { ErrorData } from 'hls.js';
+import { loadHlsModule, supportsMseQuick } from '../../core/cine/hlsLoader';
 import { pickLang } from '../../utils/i18n';
 import { computeNetworkAdaptationProfile } from '../../utils/networkAdaptation';
 import type { AppLanguage, VideoState } from '../../types';
@@ -739,9 +741,17 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
     };
 
-    const attachHlsJs = () => {
-      if (!Hls.isSupported() || cancelled) return false;
+    const attachHlsJs = async (): Promise<boolean> => {
+      if (!supportsMseQuick() || cancelled || generationRef.current !== generation) return false;
       if (hlsRef.current) return true;
+      let Hls: Awaited<ReturnType<typeof loadHlsModule>>;
+      try {
+        Hls = await loadHlsModule();
+      } catch {
+        return false;
+      }
+      if (cancelled || generationRef.current !== generation || hlsRef.current) return false;
+      if (!Hls.isSupported()) return false;
       const isDvbLiveUrl = /\/api\/(?:dvb-live|belix\/stream)\//i.test(playbackUrl);
       const manifestMs = manifestTimeoutMs(playbackUrl, Boolean(videoState.isLive), isDvbLiveUrl);
       const manifestMaxRetries = videoState.isLive ? 1 : 2;
@@ -2045,7 +2055,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         ua,
         maxTouchPoints: touchPoints,
         canPlayNativeHls,
-        hlsJsSupported: Hls.isSupported(),
+        hlsJsSupported: supportsMseQuick(),
         isTvMode,
         isCastingToTv,
         url: playbackUrl,
@@ -2168,11 +2178,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         const onNativeError = () => {
           if (cancelled || pendingSwitch || nativeRetryTimer || hlsRef.current) return;
           stopNativeMonitor();
-          if (Hls.isSupported()) {
+          if (supportsMseQuick()) {
             cleanupDirectListeners?.();
             cleanupDirectListeners = null;
             if (!videoState.isLive && video.currentTime > 3) pendingResumeSec = video.currentTime;
-            attachHlsJs();
+            void attachHlsJs();
             return;
           }
           if (videoState.isLive && nativeRetryCount < 2) {
@@ -2205,14 +2215,16 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           }
         };
 
-        if (isSmartTvBrowser && Hls.isSupported()) {
+        if (isSmartTvBrowser && supportsMseQuick()) {
           nativeStartupFallbackTimer = setTimeout(() => {
             if (cancelled || nativeLoaded || continuity.suspended || pendingSwitch || video.readyState >= 2) return;
             cleanupDirectListeners?.();
             releaseHtmlVideoElement(video);
-            if (!attachHlsJs()) {
-              triggerBackupSwitch('native_tv_hls_timeout');
-            }
+            void attachHlsJs().then((ok) => {
+              if (!ok && !cancelled && generationRef.current === generation) {
+                triggerBackupSwitch('native_tv_hls_timeout');
+              }
+            });
           }, 6500);
         }
 
@@ -2241,14 +2253,17 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       if (strategy === 'native_hls') {
         attachNativeAppleHls();
       } else if (strategy === 'hls_js') {
-        if (!attachHlsJs()) {
-          if (canPlayNativeHls) {
-            attachNativeAppleHls();
-          } else {
-            setIsBuffering(false);
-            setStreamError('HLS not supported on this browser');
+        void attachHlsJs().then((ok) => {
+          if (cancelled || generationRef.current !== generation) return;
+          if (!ok) {
+            if (canPlayNativeHls) {
+              attachNativeAppleHls();
+            } else {
+              setIsBuffering(false);
+              setStreamError('HLS not supported on this browser');
+            }
           }
-        }
+        });
       } else {
         setIsBuffering(false);
         setStreamError('HLS not supported on this browser');

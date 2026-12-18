@@ -18,6 +18,8 @@ import { triggerHaptic } from '../utils/haptics';
 import { pickLang } from '../utils/i18n';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { extractSafeAmbientColor } from '../utils/imageUrl';
+import { useCineStore } from '../core/cine/useCineStore';
+import { fallbackAmbientFromSeed, getCachedAmbient } from '../core/cine/colorExtractor';
 import { shareDedicatedLink } from '../utils/shareDedicatedLink';
 import { useFocusTrap } from '../utils/useFocusTrap';
 import { useSuppressFloatingBubble } from '../utils/useSuppressFloatingBubble';
@@ -168,6 +170,14 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     priority: 15,
     lockScroll: true,
   });
+
+  useEffect(() => {
+    if (!item) return;
+    useCineStore.getState().setScrollSuspended(true);
+    return () => {
+      useCineStore.getState().setScrollSuspended(false);
+    };
+  }, [item]);
 
   const clearTrailerTimers = useCallback(() => {
     for (const timerId of unmuteTimersRef.current) {
@@ -412,7 +422,12 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     onPlayMovie(enrichedMovie, code, forceSpanish ? { forceSpanish: true } : undefined);
   }
 
-  const ambientGlow = details?.dominantColor || extractSafeAmbientColor(title);
+  const cachedAmbient = backdrop ? getCachedAmbient(backdrop) : null;
+  const ambientGlow =
+    details?.dominantColor ||
+    cachedAmbient?.oklch ||
+    fallbackAmbientFromSeed(title).oklch ||
+    extractSafeAmbientColor(title);
 
 
   return (

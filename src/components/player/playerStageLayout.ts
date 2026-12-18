@@ -152,7 +152,7 @@ export function getPlayerSectionClass(opts: {
   if (opts.isStageFullscreen) return 'w-full bg-black overflow-visible';
   if (opts.isTvMode) return 'w-full h-screen h-full overflow-hidden bg-black';
   if (opts.isMinimized) {
-    return 'w-full overflow-hidden bg-black rounded-lg border border-white/20 shadow-[0_24px_70px_rgba(0,0,0,0.9)]';
+    return 'rtv-liquid-surface rtv-liquid-capsule w-full overflow-hidden rounded-xl shadow-[0_24px_70px_rgba(0,0,0,0.9)]';
   }
   if (opts.isCinemaMode) return 'w-full bg-transparent';
   return 'w-full overflow-hidden bg-black lg:rounded-lg lg:border lg:border-white/[0.08] lg:shadow-2xl lg:shadow-black/60';
