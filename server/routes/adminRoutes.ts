@@ -96,6 +96,7 @@ import {
 } from '../services/providers/xtreamMultiProviderService.ts';
 import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { registerAdminChannelBenchmarkRoutes } from './adminChannelBenchmarkRoutes.ts';
+import { registerMovistarM3uBridgeRoutes } from './movistarM3uBridgeRoutes.ts';
 import { registerAdminMasterCatalogRoutes } from './adminMasterCatalogRoutes.ts';
 
 export interface AdminRouteDeps {
@@ -1005,4 +1006,5 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
 
   registerAdminChannelBenchmarkRoutes(app);
   registerAdminMasterCatalogRoutes(app);
+  registerMovistarM3uBridgeRoutes(app);
 }

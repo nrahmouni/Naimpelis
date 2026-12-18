@@ -13,6 +13,7 @@ import {
   fetchMovidyPageMetadata,
   findMovidyUrlByTitle,
   probeAvailableLanguages,
+  resolveIndexedVodUrls,
   type MovidyPageMetadata,
 } from '../extractors/bingetrixMovidy.ts';
 import {
@@ -168,50 +169,99 @@ export function registerDetailsAndSubtitlesRoutes(
         }
       }
 
-      const buildIntegrationFallbackDetails = async () => {
-        let resolvedMovidyUrl = movidyUrlHint;
-        let resolvedGnulaUrl = gnulaUrlHint;
+      const withDetailsTimeout = async <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+          return await Promise.race([
+            p.catch(() => fallback),
+            new Promise<T>((resolve) => {
+              timer = setTimeout(() => resolve(fallback), Math.max(1, ms));
+              timer.unref?.();
+            }),
+          ]);
+        } finally {
+          if (timer) clearTimeout(timer);
+        }
+      };
+
+      const buildIntegrationFallbackDetails = async (targetCacheKey?: string) => {
         const lookupTitle = cleanTitleHint || titleHint;
+        const seededUrls = resolveIndexedVodUrls({
+          mediaType: effectiveMediaType,
+          tmdbId: cleanId && cleanId !== '0' ? cleanId : undefined,
+          titleHints: [lookupTitle, titleHint].filter(Boolean),
+          movidyUrl: movidyUrlHint || undefined,
+          gnulaUrl: gnulaUrlHint || undefined,
+        });
+        let resolvedMovidyUrl = seededUrls.movidyUrl || movidyUrlHint;
+        let resolvedGnulaUrl = seededUrls.gnulaUrl || gnulaUrlHint;
+
         if (lookupTitle && (!resolvedMovidyUrl || !resolvedGnulaUrl)) {
           const [foundMv, foundGn] = await Promise.all([
             resolvedMovidyUrl
               ? Promise.resolve(resolvedMovidyUrl)
-              : findMovidyUrlByTitle(lookupTitle, explicitYearHint || undefined, {
-                  titleHints: [lookupTitle, titleHint].filter(Boolean),
-                  expectedMediaType: effectiveMediaType,
-                }).catch(() => ''),
+              : withDetailsTimeout(
+                  findMovidyUrlByTitle(lookupTitle, explicitYearHint || undefined, {
+                    titleHints: [lookupTitle, titleHint].filter(Boolean),
+                    expectedMediaType: effectiveMediaType,
+                  }),
+                  2600,
+                  ''
+                ),
             resolvedGnulaUrl
               ? Promise.resolve(resolvedGnulaUrl)
-              : findGnulaHdUrlByTitle([lookupTitle, titleHint].filter(Boolean), explicitYearHint || undefined, {
-                  titleHints: [lookupTitle, titleHint].filter(Boolean),
-                  expectedMediaType: effectiveMediaType,
-                }).catch(() => ''),
+              : withDetailsTimeout(
+                  findGnulaHdUrlByTitle([lookupTitle, titleHint].filter(Boolean), explicitYearHint || undefined, {
+                    titleHints: [lookupTitle, titleHint].filter(Boolean),
+                    expectedMediaType: effectiveMediaType,
+                  }),
+                  2400,
+                  ''
+                ),
           ]);
           if (!resolvedMovidyUrl && foundMv) resolvedMovidyUrl = foundMv;
           if (!resolvedGnulaUrl && foundGn) resolvedGnulaUrl = foundGn;
         }
-        if (!movidyMeta && resolvedMovidyUrl) {
-          movidyMeta = await fetchMovidyPageMetadata(resolvedMovidyUrl).catch(() => null);
-        }
-        if (!gnulaMeta && resolvedGnulaUrl) {
-          gnulaMeta = await fetchGnulaPageMetadata(resolvedGnulaUrl).catch(() => null);
-        }
+
+        const initialHints = Array.from(
+          new Set(
+            [movidyMeta?.cleanTitle, gnulaMeta?.cleanTitle, gnulaMeta?.origTitle, cleanTitleHint, titleHint]
+              .map((t) => String(t || '').trim())
+              .filter(Boolean)
+          )
+        );
+        const [fetchedMvMeta, fetchedGnMeta, availableLanguages] = await Promise.all([
+          !movidyMeta && resolvedMovidyUrl
+            ? withDetailsTimeout(fetchMovidyPageMetadata(resolvedMovidyUrl), 2500, null)
+            : Promise.resolve(movidyMeta),
+          !gnulaMeta && resolvedGnulaUrl
+            ? withDetailsTimeout(fetchGnulaPageMetadata(resolvedGnulaUrl), 2500, null)
+            : Promise.resolve(gnulaMeta),
+          withDetailsTimeout(
+            probeAvailableLanguages({
+              tmdbId: cleanId && cleanId !== '0' ? cleanId : '',
+              mediaType: effectiveMediaType,
+              season: effectiveMediaType === 'tv' ? 1 : undefined,
+              episode: effectiveMediaType === 'tv' ? 1 : undefined,
+              titleHints: initialHints,
+              movidyUrl: resolvedMovidyUrl || undefined,
+              gnulaUrl: resolvedGnulaUrl || undefined,
+              yearHint: movidyMeta?.year || gnulaMeta?.year || explicitYearHint || undefined,
+              force,
+            }),
+            force ? 5200 : 4500,
+            [] as ('ES' | 'LAT' | 'VOSE' | 'EN')[]
+          ),
+        ]);
+        movidyMeta = fetchedMvMeta;
+        gnulaMeta = fetchedGnMeta;
         if (movidyMeta?.isTvShow || gnulaMeta?.isTvShow) {
           effectiveMediaType = 'tv';
         }
         const metaYear = movidyMeta?.year || gnulaMeta?.year || explicitYearHint || '';
         const metaTitle = movidyMeta?.cleanTitle || gnulaMeta?.cleanTitle || titleHint;
         const numericTmdb = cleanId && cleanId !== '0' ? Number(cleanId) : undefined;
-        const availableLanguages = await probeAvailableLanguages({
-          tmdbId: cleanId && cleanId !== '0' ? cleanId : '',
-          mediaType: effectiveMediaType,
-          titleHints: [metaTitle, cleanTitleHint, gnulaMeta?.origTitle || ''].filter(Boolean),
-          movidyUrl: resolvedMovidyUrl || undefined,
-          gnulaUrl: resolvedGnulaUrl || undefined,
-          yearHint: metaYear || undefined,
-          force,
-        });
-        return {
+        const fallbackDetailsPayload = {
           tmdbId: numericTmdb,
           mediaType: effectiveMediaType,
           title: decodeBasicHtmlEntities(titleHint || metaTitle || 'Película'),
@@ -239,32 +289,74 @@ export function registerDetailsAndSubtitlesRoutes(
           ...(resolvedMovidyUrl ? { movidyUrl: resolvedMovidyUrl } : {}),
           ...(resolvedGnulaUrl ? { gnulaUrl: resolvedGnulaUrl } : {}),
         };
+        if (
+          targetCacheKey &&
+          (availableLanguages.length > 0 || resolvedMovidyUrl || resolvedGnulaUrl || movidyMeta || gnulaMeta)
+        ) {
+          richDetailsCache.set(targetCacheKey, { details: fallbackDetailsPayload, ts: Date.now() });
+        }
+        return fallbackDetailsPayload;
       };
 
+      const langParam = String(req.query.lang || 'es').toLowerCase() === 'en' ? 'en-US' : 'es-ES';
       if ((!cleanId || cleanId === '0') && (movidyMeta || gnulaMeta || cleanTitleHint)) {
-        const details = await buildIntegrationFallbackDetails();
+        const fbKey = `v9-fb|${effectiveMediaType}|${(cleanTitleHint || movidyUrlHint || gnulaUrlHint).toLowerCase()}|${explicitYearHint}|${langParam}`;
+        const cachedFb = !force ? richDetailsCache.get(fbKey) : undefined;
+        if (cachedFb && Date.now() - cachedFb.ts < 10 * 60 * 1000) {
+          return res.json({ success: true, details: cachedFb.details });
+        }
+        const details = await buildIntegrationFallbackDetails(fbKey);
         return res.json({ success: true, details });
       }
 
       if (!cleanId || cleanId === '0') return res.status(400).json({ success: false });
 
-      const langParam = String(req.query.lang || 'es').toLowerCase() === 'en' ? 'en-US' : 'es-ES';
-      const cacheKey = `v8|${effectiveMediaType}|${cleanId}|${langParam}|${movidyUrlHint}|${gnulaUrlHint}`;
+      const cacheKey = `v9|${effectiveMediaType}|${cleanId}|${langParam}`;
       const cached = !force ? richDetailsCache.get(cacheKey) : undefined;
       if (cached && Date.now() - cached.ts < 10 * 60 * 1000) {
         return res.json({ success: true, details: cached.details });
       }
 
-      // Look up indexed audio while the metadata request is in flight.
-      const indexedAudio = !force && effectiveMediaType === 'movie'
-        ? Promise.race([
-            loadPersistedVodOptionTree({ mediaType: 'movie', tmdbId: cleanId })
-              .then(tree => tree.availableLanguages.filter(code => tree.optionsByLanguage[code].some(opt =>
-                opt.healthy && !opt.quarantined && Date.now() - opt.updatedAt < 5 * 60_000)))
-              .catch(() => []),
-            new Promise<never[]>(resolve => setTimeout(() => resolve([]), 220)),
-          ])
-        : Promise.resolve([]);
+      // Look up indexed audio for both movies and TV while metadata is in flight.
+      const indexedAudioPromise = !force
+        ? new Promise<('ES' | 'LAT' | 'VOSE' | 'EN')[]>((resolve) => {
+            const timer = setTimeout(() => resolve([]), 220);
+            loadPersistedVodOptionTree({
+              mediaType: effectiveMediaType,
+              tmdbId: cleanId,
+              ...(effectiveMediaType === 'tv' ? { season: 1, episode: 1 } : {}),
+            })
+              .then((tree) => {
+                const langs = tree.availableLanguages.filter(
+                  (code): code is 'ES' | 'LAT' | 'VOSE' | 'EN' =>
+                    (code === 'ES' || code === 'LAT' || code === 'VOSE' || code === 'EN') &&
+                    tree.optionsByLanguage[code].some(
+                      (opt) => opt.healthy && !opt.quarantined && Date.now() - opt.updatedAt < 5 * 60_000
+                    )
+                );
+                clearTimeout(timer);
+                resolve(langs);
+              })
+              .catch(() => {
+                clearTimeout(timer);
+                resolve([]);
+              });
+          })
+        : Promise.resolve([] as ('ES' | 'LAT' | 'VOSE' | 'EN')[]);
+
+      const preIndexedUrls = resolveIndexedVodUrls({
+        mediaType: effectiveMediaType,
+        tmdbId: cleanId,
+        titleHints: [cleanTitleHint, titleHint].filter(Boolean),
+        movidyUrl: movidyUrlHint || undefined,
+        gnulaUrl: gnulaUrlHint || undefined,
+      });
+
+      const titleLogoEarlyPromise = fetchTmdbTitleLogo(
+        Number(cleanId),
+        effectiveMediaType,
+        req.query.lang === 'en' ? 'en' : 'es'
+      ).catch(() => null);
 
       const data = await fetchTmdbJson<any>(
         `/${effectiveMediaType}/${cleanId}`,
@@ -277,7 +369,7 @@ export function registerDetailsAndSubtitlesRoutes(
       ).catch(() => null);
       if (!data) {
         if (cleanTitleHint || movidyUrlHint || gnulaUrlHint) {
-          const fallbackDetails = await buildIntegrationFallbackDetails();
+          const fallbackDetails = await buildIntegrationFallbackDetails(cacheKey);
           return res.json({ success: true, details: fallbackDetails });
         }
         return res.status(404).json({ success: false });
@@ -310,22 +402,9 @@ export function registerDetailsAndSubtitlesRoutes(
         )
       );
 
-      const localizedTitleData = await resolveLocalizedTmdbTitle({
-        tmdbId: Number(cleanId),
-        mediaType: effectiveMediaType,
-        currentTitle: data.title || data.name || '',
-        originalTitle: data.original_title || data.original_name || '',
-        lang: langParam,
-      });
-      const primaryTitle = localizedTitleData.title || titleHint || 'Título';
       const originalTitle = data.original_title || data.original_name || '';
       const rawReleaseDate = String(data.release_date || data.first_air_date || '').trim();
       const tmdbYear = rawReleaseDate.split('-')[0] || '';
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const tmdbStatus = String(data.status || '').trim();
-      const isReleasedTmdbTitle =
-        !/^(Planned|In Production|Rumored)$/i.test(tmdbStatus) &&
-        (!rawReleaseDate || rawReleaseDate <= todayIso);
 
       const rawCast: any[] = Array.isArray(data?.credits?.cast) ? data.credits.cast : [];
       const rawCrew: any[] = Array.isArray(data?.credits?.crew) ? data.credits.crew : [];
@@ -357,11 +436,58 @@ export function registerDetailsAndSubtitlesRoutes(
       const tmdbImdbId = data?.imdb_id || data?.external_ids?.imdb_id || null;
       const altLocalizedTitles = extractLocalizedTmdbTitleHints(data);
       const allTitleHints = Array.from(
-        new Set([primaryTitle, originalTitle, titleHint, ...altLocalizedTitles].filter(Boolean))
+        new Set([data.title || data.name || '', originalTitle, titleHint, ...altLocalizedTitles].filter(Boolean))
       );
+      const resolvedIndexedUrls = resolveIndexedVodUrls({
+        mediaType: effectiveMediaType,
+        tmdbId: cleanId,
+        titleHints: allTitleHints,
+        movidyUrl: preIndexedUrls.movidyUrl || movidyUrlHint || undefined,
+        gnulaUrl: preIndexedUrls.gnulaUrl || gnulaUrlHint || undefined,
+      });
 
-      const knownAudio = await indexedAudio;
-      const [allVideosResolved, probedLanguages, titleLogoUrl] = await Promise.all([
+      const knownAudio = await indexedAudioPromise;
+      const localizedTitlePromise = resolveLocalizedTmdbTitle({
+        tmdbId: Number(cleanId),
+        mediaType: effectiveMediaType,
+        currentTitle: data.title || data.name || '',
+        originalTitle,
+        lang: langParam,
+      }).catch(() => ({
+        title: data.title || data.name || '',
+        overview: data.overview || '',
+      }));
+
+      const probeWithCleanup = () =>
+        new Promise<('ES' | 'LAT' | 'VOSE' | 'EN')[]>((resolve) => {
+          const timer = setTimeout(() => resolve([]), force ? 5200 : 4500);
+          probeAvailableLanguages({
+            tmdbId: cleanId,
+            imdbId: tmdbImdbId,
+            mediaType: effectiveMediaType,
+            season: effectiveMediaType === 'tv' ? 1 : undefined,
+            episode: effectiveMediaType === 'tv' ? 1 : undefined,
+            titleHints: allTitleHints,
+            movidyUrl: resolvedIndexedUrls.movidyUrl || undefined,
+            gnulaUrl: resolvedIndexedUrls.gnulaUrl || undefined,
+            vestUrl: String(req.query.vestUrl || '').trim() || undefined,
+            yearHint: tmdbYear || undefined,
+            directorHint: director || undefined,
+            runtimeMinHint: runtimeMin || undefined,
+            force,
+          })
+            .then((langs) => {
+              clearTimeout(timer);
+              resolve(langs);
+            })
+            .catch(() => {
+              clearTimeout(timer);
+              resolve([]);
+            });
+        });
+
+      const [localizedTitleData, allVideosResolved, probedLanguages, titleLogoUrl] = await Promise.all([
+        localizedTitlePromise,
         (async () => {
           let vids: any[] = Array.isArray(data?.videos?.results) ? data.videos.results : [];
           if (vids.length === 0 && langParam !== 'en-US') {
@@ -374,28 +500,10 @@ export function registerDetailsAndSubtitlesRoutes(
           }
           return vids;
         })(),
-        knownAudio.length ? knownAudio : Promise.race([
-          probeAvailableLanguages({
-            tmdbId: cleanId,
-            imdbId: tmdbImdbId,
-            mediaType: effectiveMediaType,
-            season: effectiveMediaType === 'tv' ? 1 : undefined,
-            episode: effectiveMediaType === 'tv' ? 1 : undefined,
-            titleHints: allTitleHints,
-            movidyUrl: movidyUrlHint || undefined,
-            gnulaUrl: gnulaUrlHint || undefined,
-            vestUrl: String(req.query.vestUrl || '').trim() || undefined,
-            yearHint: tmdbYear || undefined,
-            directorHint: director || undefined,
-            runtimeMinHint: runtimeMin || undefined,
-            force,
-          }).catch(() => [] as ('ES' | 'LAT' | 'VOSE' | 'EN')[]),
-          new Promise<('ES' | 'LAT' | 'VOSE' | 'EN')[]>((resolve) =>
-            setTimeout(() => resolve([]), force ? 8000 : 6500)
-          ),
-        ]),
-        fetchTmdbTitleLogo(Number(cleanId), effectiveMediaType, req.query.lang === 'en' ? 'en' : 'es'),
+        knownAudio.length ? Promise.resolve(knownAudio) : probeWithCleanup(),
+        titleLogoEarlyPromise,
       ]);
+      const primaryTitle = localizedTitleData.title || titleHint || 'Título';
 
       const origLang = String(data?.original_language || '').toLowerCase();
       const origCountries: string[] = Array.isArray(data?.origin_country)
@@ -463,6 +571,8 @@ export function registerDetailsAndSubtitlesRoutes(
           })),
         availableLanguages,
         watchProviders,
+        ...(resolvedIndexedUrls.movidyUrl ? { movidyUrl: resolvedIndexedUrls.movidyUrl } : {}),
+        ...(resolvedIndexedUrls.gnulaUrl ? { gnulaUrl: resolvedIndexedUrls.gnulaUrl } : {}),
       };
 
       if (availableLanguages.length > 0 && !knownAudio.length) {

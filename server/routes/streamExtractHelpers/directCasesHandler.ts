@@ -501,15 +501,20 @@ export async function handleDirectExtractCases(params: {
     const knownReferer = resolveKnownUpstreamReferer(cleanCheckUrl);
     const originRef = knownReferer || new URL(cleanCheckUrl).origin + '/';
     const isCnStream = isChineseIptvStream(cleanCheckUrl);
-    const isDirectMpegTs = /\.ts(?:\?|$)/i.test(cleanCheckUrl);
+    const isUdpxyRelay =
+      /\/(?:udp|rtp)\/\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}(?:[/?#]|$)/i.test(cleanCheckUrl);
+    const isDirectMpegTs = /\.ts(?:\?|$)/i.test(cleanCheckUrl) || isUdpxyRelay;
     const isDvb = isDvbHeadendStream(cleanCheckUrl) || isDirectMpegTs;
 
     if (isDvb) {
       if (isDirectMpegTs && !isDvbHeadendStream(cleanCheckUrl)) {
-        try {
-          await assertSafeProxyUrl(cleanCheckUrl);
-        } catch {
-          return sendErr(403, 'URL de señal directa bloqueada por política de seguridad.');
+        const allowLocalUdpxy = isUdpxyRelay && process.env.ALLOW_LOCAL_UDPXY === '1';
+        if (!allowLocalUdpxy) {
+          try {
+            await assertSafeProxyUrl(cleanCheckUrl);
+          } catch {
+            return sendErr(403, 'URL de señal directa bloqueada por política de seguridad.');
+          }
         }
       }
       const existingDvbPath = getActiveDvbSessionPath(cleanCheckUrl, dvbProfile);

@@ -4,7 +4,6 @@ import { ENV } from '../../config/env.ts';
 import { logger } from '../../utils/logger.ts';
 import { fetchAndCacheSubtitles } from '../detailsAndSubtitles.ts';
 import {
-  areTitlesStrictlyEqual,
   buildHlsProxyUrl,
   type ExtractedStreamResult,
   type TrackRecord,
@@ -13,6 +12,7 @@ import { extractEmbed69SpanishTracks } from '../../extractors/vidhideEmbed69.ts'
 import {
   extractBingetrixEnglishTracks,
   isMovidyVerUrl,
+  resolveIndexedVodUrls,
 } from '../../extractors/bingetrixMovidy.ts';
 import { isGnulaHdUrl } from '../../extractors/gnulaHdExtractor.ts';
 import { extractDailymotionSeriesTracks } from '../../extractors/dailymotionExtractor.ts';
@@ -46,7 +46,6 @@ import {
   resolveOrderedCandidateTracks,
 } from './catalogTrackResolver.ts';
 import type { RankCandidateTracksFn } from '../streamExtractRoutes.ts';
-import { searchIndexedCatalog } from '../../services/catalogRefreshService.ts';
 import { getAuthorizedVodFeed } from '../../services/providers/authorizedVodFeed.ts';
 import {
   isVodSourceUrlQuarantined,
@@ -60,7 +59,6 @@ import {
 } from '../../services/trackRankingService.ts';
 import {
   getAdaptiveExtractorBudgetMs,
-  lookupVodIdentity,
   recordSignalOutcome,
 } from '../../services/signalLearningEngine.ts';
 
@@ -282,69 +280,44 @@ export async function handleCatalogMediaExtract(
     persistedSourceTracks = res;
   });
 
-  // Enrich missing direct Movidy/Gnula URLs from learned identity memory, warm indexed catalog (0ms RAM),
-  // and PostgreSQL master movies/series metadata (<15ms PK lookup) when needed.
-  let resolvedMovidyUrl = effectiveMovidyUrl;
-  let resolvedGnulaUrl = effectiveGnulaUrl;
-  if ((!resolvedMovidyUrl || !resolvedGnulaUrl) && resolvedTmdbId) {
-    if (!resolvedMovidyUrl) {
-      resolvedMovidyUrl =
-        lookupVodIdentity({
-          mediaType: effectiveMediaType,
-          tmdbId: resolvedTmdbId,
-          sourceFamily: 'movidy',
-        })?.canonicalUrl || '';
-    }
-    if (!resolvedGnulaUrl) {
-      resolvedGnulaUrl =
-        lookupVodIdentity({
-          mediaType: effectiveMediaType,
-          tmdbId: resolvedTmdbId,
-          sourceFamily: 'gnula',
-        })?.canonicalUrl || '';
-    }
-  }
-  if ((!resolvedMovidyUrl || !resolvedGnulaUrl) && (combinedTitleHints.length > 0 || resolvedTmdbId)) {
-    const idxQuery = tmdbResolvedTitle || combinedTitleHints[0] || titleHint || '';
-    if (idxQuery.length >= 2) {
-      const idxMatches = searchIndexedCatalog(idxQuery, { mediaType: effectiveMediaType, limit: 8 });
-      const bestIdx =
-        (resolvedTmdbId
-          ? idxMatches.find((e) => Number(e.tmdbId || 0) === Number(resolvedTmdbId))
-          : null) ||
-        idxMatches.find(
-          (e) =>
-            (!resolvedTmdbId || !e.tmdbId) &&
-            areTitlesStrictlyEqual(e.title, combinedTitleHints)
-        );
-      if (bestIdx) {
-        if (!resolvedMovidyUrl && bestIdx.movidyUrl) resolvedMovidyUrl = bestIdx.movidyUrl;
-        if (!resolvedGnulaUrl && bestIdx.gnulaUrl) resolvedGnulaUrl = bestIdx.gnulaUrl;
-      }
-    }
-    if ((!resolvedMovidyUrl || !resolvedGnulaUrl) && resolvedTmdbId && isPostgresReady()) {
-      const numericTmdb = Number(resolvedTmdbId);
-      if (Number.isFinite(numericTmdb) && numericTmdb > 0) {
-        const pgTable = effectiveMediaType === 'tv' ? 'series' : 'movies';
-        const pgRow = await withExtractTimeout(
+  // Enrich missing direct Movidy/Gnula URLs from learned identity memory & warm indexed catalog (0ms RAM).
+  const ramVodUrls = resolveIndexedVodUrls({
+    mediaType: effectiveMediaType,
+    tmdbId: resolvedTmdbId || undefined,
+    titleHints: tmdbResolvedTitle
+      ? [tmdbResolvedTitle, ...combinedTitleHints]
+      : combinedTitleHints,
+    movidyUrl: effectiveMovidyUrl,
+    gnulaUrl: effectiveGnulaUrl,
+  });
+  let resolvedMovidyUrl = ramVodUrls.movidyUrl;
+  let resolvedGnulaUrl = ramVodUrls.gnulaUrl;
+
+  // Optional PG master catalog URL lookup runs in parallel so Embed69/Providers/SeriesMetro/Bingetrix/ClipBox/Vest start at t=0ms.
+  const numericTmdbForPg = Number(resolvedTmdbId);
+  const pgMetaUrlsP: Promise<{ movidyUrl: string; gnulaUrl: string }> =
+    (!resolvedMovidyUrl || !resolvedGnulaUrl) &&
+    Number.isFinite(numericTmdbForPg) &&
+    numericTmdbForPg > 0 &&
+    isPostgresReady()
+      ? withExtractTimeout(
           pgQuery<{ metadata: Record<string, unknown> | null }>(
-            `SELECT metadata FROM ${pgTable} WHERE tmdb_id = $1 ORDER BY updated_at DESC LIMIT 1`,
-            [Math.trunc(numericTmdb)],
+            `SELECT metadata FROM ${effectiveMediaType === 'tv' ? 'series' : 'movies'} WHERE tmdb_id = $1 ORDER BY updated_at DESC LIMIT 1`,
+            [Math.trunc(numericTmdbForPg)],
             'vod_extract_pg_meta_urls'
           ),
-          140,
+          110,
           null
-        );
-        const metaObj = pgRow?.rows?.[0]?.metadata;
-        if (metaObj && typeof metaObj === 'object') {
+        ).then((pgRow) => {
+          const metaObj = pgRow?.rows?.[0]?.metadata;
+          if (!metaObj || typeof metaObj !== 'object') return { movidyUrl: '', gnulaUrl: '' };
           const dbMovidy = typeof metaObj.movidyUrl === 'string' ? metaObj.movidyUrl.trim() : '';
           const dbGnula = typeof metaObj.gnulaUrl === 'string' ? metaObj.gnulaUrl.trim() : '';
           if (!resolvedMovidyUrl && dbMovidy) resolvedMovidyUrl = dbMovidy;
           if (!resolvedGnulaUrl && dbGnula) resolvedGnulaUrl = dbGnula;
-        }
-      }
-    }
-  }
+          return { movidyUrl: dbMovidy, gnulaUrl: dbGnula };
+        })
+      : Promise.resolve({ movidyUrl: '', gnulaUrl: '' });
 
   // Tier 1 (Fast Primary): run Embed69, Movidy, Gnula, SeriesMetro (TV), ClipBox & Warm Providers in parallel at t=0ms
   const embed69P =
@@ -375,17 +348,20 @@ export async function handleCatalogMediaExtract(
   const movidyBudgetMs = getAdaptiveExtractorBudgetMs('movidy', 4400);
   const movidyStartAt = Date.now();
   const movidyP = withExtractTimeout(
-    resolveMovidyTracksForCatalog({
-      effectiveMovidyUrl: resolvedMovidyUrl,
-      combinedTitleHints,
-      effectiveYearForExtract,
-      effectiveMediaType,
-      resolvedTmdbId,
-      tmdbDirector,
-      tmdbRuntimeMin,
-      season: effectiveSeason,
-      episode: effectiveEpisode,
-    }),
+    (async () => {
+      const mvUrl = resolvedMovidyUrl || (await pgMetaUrlsP).movidyUrl || '';
+      return resolveMovidyTracksForCatalog({
+        effectiveMovidyUrl: mvUrl,
+        combinedTitleHints,
+        effectiveYearForExtract,
+        effectiveMediaType,
+        resolvedTmdbId,
+        tmdbDirector,
+        tmdbRuntimeMin,
+        season: effectiveSeason,
+        episode: effectiveEpisode,
+      });
+    })(),
     movidyBudgetMs,
     [] as TrackRecord[]
   ).then((res) => {
@@ -425,18 +401,21 @@ export async function handleCatalogMediaExtract(
   const gnulaExplicitP =
     resolvedGnulaUrl || combinedTitleHints.length > 0
       ? withExtractTimeout(
-          resolveGnulaTracksForCatalog({
-            effectiveGnulaUrl: resolvedGnulaUrl,
-            combinedTitleHints,
-            effectiveYearForExtract,
-            effectiveMediaType,
-            resolvedTmdbId,
-            tmdbDirector,
-            tmdbRuntimeMin,
-            effectiveSeason,
-            effectiveEpisode,
-            preferLang,
-          }),
+          (async () => {
+            const gnUrl = resolvedGnulaUrl || (await pgMetaUrlsP).gnulaUrl || '';
+            return resolveGnulaTracksForCatalog({
+              effectiveGnulaUrl: gnUrl,
+              combinedTitleHints,
+              effectiveYearForExtract,
+              effectiveMediaType,
+              resolvedTmdbId,
+              tmdbDirector,
+              tmdbRuntimeMin,
+              effectiveSeason,
+              effectiveEpisode,
+              preferLang,
+            });
+          })(),
           gnulaBudgetMs,
           [] as TrackRecord[]
         ).then((res) => {
@@ -1049,7 +1028,7 @@ export async function handleCatalogMediaExtract(
         retryTasks.push(
           withExtractTimeout(
             resolveGnulaTracksForCatalog({
-              effectiveGnulaUrl,
+              effectiveGnulaUrl: resolvedGnulaUrl || effectiveGnulaUrl,
               combinedTitleHints,
               effectiveYearForExtract,
               effectiveMediaType,
@@ -1071,7 +1050,7 @@ export async function handleCatalogMediaExtract(
         retryTasks.push(
           withExtractTimeout(
             resolveMovidyTracksForCatalog({
-              effectiveMovidyUrl,
+              effectiveMovidyUrl: resolvedMovidyUrl || effectiveMovidyUrl,
               combinedTitleHints,
               effectiveYearForExtract,
               effectiveMediaType,

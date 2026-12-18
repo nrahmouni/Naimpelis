@@ -8,7 +8,10 @@ import {
 import { resolveDailymotionVideoToM3u8 } from '../extractors/dailymotionExtractor.ts';
 import type { SpanishTdtChannelDef } from '../data/tdtTypes.ts';
 import { getLiveChannelsFromRegistry } from './liveChannelsRepository.ts';
-import { applySyncedStreamsToChannels } from './iptvPlaylistService.ts';
+import {
+  applySyncedStreamsToChannels,
+  onDirectMovistarChanged,
+} from './iptvPlaylistService.ts';
 import { injectPriorityXtreamTracksIntoChannels } from './providers/xtreamMultiProviderService.ts';
 import { channelHealthMonitor } from './channelHealthMonitor.ts';
 import { loadSpanishEpgSchedule } from './epgService.ts';
@@ -450,6 +453,10 @@ const homeCache = new LruTtlCache<
 const programThumbsCache = new LruTtlCache<string, string>(64, 30 * 60 * 1000);
 const programDetailCache = new LruTtlCache<string, any>(80, 8 * 60 * 1000);
 const playResolveCache = new LruTtlCache<string, any>(160, 8 * 60 * 1000);
+
+onDirectMovistarChanged(() => {
+  homeCache.clear();
+});
 
 function formatMadridHHMM(ms: number): string {
   try {

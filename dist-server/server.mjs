@@ -11895,22 +11895,22 @@ function isAllowedSafePlayerLibraryUrl(absUrl) {
   try {
     const u = new URL(absUrl);
     const host = u.hostname.toLowerCase();
-    const path43 = u.pathname.toLowerCase();
+    const path44 = u.pathname.toLowerCase();
     if (host === "ajax.googleapis.com") {
-      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path43);
+      return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr)\//i.test(path44);
     }
     if (host === "cdnjs.cloudflare.com") {
       return /^\/ajax\/libs\/(jquery|hls\.js|video\.js|plyr|font-awesome|clappr|shaka-player|dashjs)\//i.test(
-        path43
+        path44
       );
     }
     if (host === "cdn.jsdelivr.net" || host === "unpkg.com") {
       return /\/(jquery|hls\.js|video\.js|plyr|clappr|artplayer|shaka-player|dashjs)(?:@|\/)/i.test(
-        path43
+        path44
       );
     }
     if (host === "code.jquery.com") {
-      return /^\/jquery-/i.test(path43);
+      return /^\/jquery-/i.test(path44);
     }
     if (/(?:^|\.)(?:example\.com|jwplayer\.com)$/i.test(host)) {
       return true;
@@ -14641,7 +14641,7 @@ function reportStreamInterruption(rawSessionKey, input) {
   recentInterruptionAlertMap.set(throttleKey, now);
   const urlDiag = input.url ? sanitizeUrlForDiagnosticLog(input.url) : void 0;
   const host = urlDiag?.host || prev?.host;
-  const path43 = urlDiag?.path || prev?.path;
+  const path44 = urlDiag?.path || prev?.path;
   const component = input.component || prev?.component || "stream";
   const defaultMsg = wasHealthy ? "stream_sudden_stop_after_healthy" : "stream_playback_interrupted";
   if (ENV.nodeEnv !== "test" || Boolean(process.env.VITEST)) {
@@ -14665,7 +14665,7 @@ function reportStreamInterruption(rawSessionKey, input) {
         ...input.channelId || prev?.channelId ? { channelId: input.channelId || prev?.channelId } : {},
         ...input.channelName || prev?.channelName ? { channelName: input.channelName || prev?.channelName } : {},
         ...host ? { host } : {},
-        ...path43 ? { path: path43 } : {},
+        ...path44 ? { path: path44 } : {},
         ...input.extraContext || {}
       }
     });
@@ -16541,13 +16541,13 @@ function computeDecayedBeta(alphaOk, betaFail, elapsedMs, halfLifeMs = FAST_DECA
     betaFail: Math.max(0, betaFail * decay)
   };
 }
-function computeWilsonLowerBound(ok, total, z12 = 1.645) {
+function computeWilsonLowerBound(ok, total, z13 = 1.645) {
   if (total <= 0) return 0.5;
   const p = Math.max(0, Math.min(1, ok / total));
-  const z22 = z12 * z12;
+  const z22 = z13 * z13;
   const denom = 1 + z22 / total;
   const center = p + z22 / (2 * total);
-  const spread = z12 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total);
+  const spread = z13 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total);
   return Math.max(0, Math.min(1, (center - spread) / denom));
 }
 function computeExponentialBackoffMs(backoffLevel) {
@@ -26465,9 +26465,9 @@ function buildSignalRecord(params) {
     priorityScore
   };
 }
-async function fetchStrmApiJson(path43, timeoutMs = 4500) {
-  const sep = path43.includes("?") ? "&" : "?";
-  const url = `${STRM_API_BASE}/${path43}${sep}t=${buildCacheBusterTs()}`;
+async function fetchStrmApiJson(path44, timeoutMs = 4500) {
+  const sep = path44.includes("?") ? "&" : "?";
+  const url = `${STRM_API_BASE}/${path44}${sep}t=${buildCacheBusterTs()}`;
   const reqHeaders = {
     "User-Agent": CHROME_UA2,
     Origin: "https://futbolvivo.tv",
@@ -26486,7 +26486,7 @@ async function fetchStrmApiJson(path43, timeoutMs = 4500) {
       raw = await res.text();
     }
   } catch (err) {
-    logger.debug({ path: path43, err: err?.message }, "futbolvivo_api_native_fetch_error");
+    logger.debug({ path: path44, err: err?.message }, "futbolvivo_api_native_fetch_error");
   }
   if (!raw) {
     try {
@@ -26494,20 +26494,20 @@ async function fetchStrmApiJson(path43, timeoutMs = 4500) {
       raw = curlRes.text;
     } catch (curlErr) {
       logger.warn(
-        { path: path43, httpStatus: lastStatus, err: curlErr?.message },
+        { path: path44, httpStatus: lastStatus, err: curlErr?.message },
         "futbolvivo_api_fetch_failed"
       );
       return null;
     }
   }
   if (!raw || !raw.trim()) {
-    logger.warn({ path: path43, httpStatus: lastStatus }, "futbolvivo_api_empty_response");
+    logger.warn({ path: path44, httpStatus: lastStatus }, "futbolvivo_api_empty_response");
     return null;
   }
   const parsed = decryptFutbolVivoPayload(raw.trim());
   if (!parsed) {
     logger.warn(
-      { path: path43, httpStatus: lastStatus, preview: raw.trim().slice(0, 80) },
+      { path: path44, httpStatus: lastStatus, preview: raw.trim().slice(0, 80) },
       "futbolvivo_api_decrypt_failed"
     );
   }
@@ -32688,14 +32688,14 @@ function parseTurboRoutes(raw) {
       if (!["http:", "https:"].includes(source.protocol) || source.username || source.password || source.hash) {
         continue;
       }
-      const path43 = safeTurboPath(gatewayPath);
-      if (!path43 || path43.startsWith("/hls/") || path43.startsWith("/cvs/")) continue;
+      const path44 = safeTurboPath(gatewayPath);
+      if (!path44 || path44.startsWith("/hls/") || path44.startsWith("/cvs/")) continue;
       const typedKind = kind;
-      const id = createHash2("sha256").update(sourceUrl + "\0" + path43 + "\0" + typedKind).digest("hex").slice(0, 32);
+      const id = createHash2("sha256").update(sourceUrl + "\0" + path44 + "\0" + typedKind).digest("hex").slice(0, 32);
       result.set(sourceUrl, {
         id,
         sourceUrl,
-        gatewayPath: path43,
+        gatewayPath: path44,
         kind: typedKind,
         audience: "public-authorized",
         ...rec.preferDirect === true ? { preferDirect: true } : {}
@@ -32709,8 +32709,8 @@ function parseTurboRoutes(raw) {
 function isTurboHls(route) {
   return route.kind === "live-hls" || route.kind === "vod-hls";
 }
-function sealTurboTicket(key, route, path43, now = Date.now(), initial = false) {
-  const safe = safeTurboPath(path43);
+function sealTurboTicket(key, route, path44, now = Date.now(), initial = false) {
+  const safe = safeTurboPath(path44);
   if (!safe || key.length !== 32) throw new Error("Invalid gateway ticket");
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, nonce);
@@ -32737,11 +32737,11 @@ function openTurboTicket(key, raw, now = Date.now()) {
     return null;
   }
 }
-function rewriteTurboManifest(text3, path43, makeUrl) {
-  if (!text3.trimStart().startsWith("#EXTM3U") || text3.length > 512 * 1024 || !safeTurboPath(path43)) {
+function rewriteTurboManifest(text3, path44, makeUrl) {
+  if (!text3.trimStart().startsWith("#EXTM3U") || text3.length > 512 * 1024 || !safeTurboPath(path44)) {
     throw new Error("Invalid HLS");
   }
-  const base = GATEWAY + path43;
+  const base = GATEWAY + path44;
   const rewrite = (value) => {
     if (value.includes("{$")) throw new Error("Unsupported HLS variable");
     if (isTuliproxCustomVideoPath(value, base)) throw new Error("Custom error video");
@@ -32774,12 +32774,12 @@ function parseAttr(line, name) {
   const bare = new RegExp(`(?:^|[:,])${name}=([^,\\s]+)`, "i").exec(line);
   return bare ? bare[1] : null;
 }
-function parseTurboMasterPlaylist(text3, path43) {
+function parseTurboMasterPlaylist(text3, path44) {
   const lines = text3.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   if (lines[0] !== "#EXTM3U") {
     return { isMaster: false, variants: [], renditions: [], unsupportedReason: "Invalid HLS" };
   }
-  const base = GATEWAY + path43;
+  const base = GATEWAY + path44;
   const variants = [];
   const renditions = [];
   let pendingStreamInf = null;
@@ -32799,7 +32799,7 @@ function parseTurboMasterPlaylist(text3, path43) {
       let safeRenditionPath = null;
       if (uriRaw) {
         safeRenditionPath = safeTurboPath(uriRaw, base);
-        if (!safeRenditionPath || safeRenditionPath === path43) {
+        if (!safeRenditionPath || safeRenditionPath === path44) {
           return { isMaster: true, variants, renditions, unsupportedReason: "Foreign HLS resource" };
         }
       }
@@ -32837,7 +32837,7 @@ function parseTurboMasterPlaylist(text3, path43) {
         continue;
       }
       const target = safeTurboPath(line, base);
-      if (!target || target === path43) {
+      if (!target || target === path44) {
         return { isMaster: true, variants, renditions, unsupportedReason: "Foreign HLS resource" };
       }
       const bw = Number(parseAttr(pendingStreamInf, "BANDWIDTH") || 0);
@@ -32863,7 +32863,7 @@ function parseTurboMasterPlaylist(text3, path43) {
   }
   return { isMaster: true, variants, renditions };
 }
-function inspectTurboMediaPlaylist(text3, path43) {
+function inspectTurboMediaPlaylist(text3, path44) {
   const lines = text3.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const invalid = {
     valid: false,
@@ -32877,7 +32877,7 @@ function inspectTurboMediaPlaylist(text3, path43) {
     targetDurationSec: null
   };
   if (lines[0] !== "#EXTM3U") return invalid;
-  const base = path43 ? GATEWAY + path43 : null;
+  const base = path44 ? GATEWAY + path44 : null;
   let pending = false;
   let segments = 0;
   let isVod = false;
@@ -34853,8 +34853,8 @@ function recordFailure(error) {
     console.warn("[TurboStream]", reason, "count", count);
   }
 }
-async function fetchGateway(path43, options) {
-  const url = TURBO_GATEWAY_ORIGIN + path43;
+async function fetchGateway(path44, options) {
+  const url = TURBO_GATEWAY_ORIGIN + path44;
   const headers2 = {
     "Accept-Encoding": "identity",
     ...options.range ? { Range: options.range } : {}
@@ -34935,17 +34935,17 @@ function sendHlsManifestResponse(req, res, payload) {
   }
   res.status(200).send(payload.body);
 }
-function masterCacheScopeKey(route, path43) {
-  return `master:${route.id}:${publicPrefix()}:${path43}`;
+function masterCacheScopeKey(route, path44) {
+  return `master:${route.id}:${publicPrefix()}:${path44}`;
 }
-function manifestCacheScopeKey(route, path43) {
-  return `m:${route.id}:${publicPrefix()}:${path43}`;
+function manifestCacheScopeKey(route, path44) {
+  return `m:${route.id}:${publicPrefix()}:${path44}`;
 }
-function initSegmentCacheScopeKey(route, path43) {
-  return `init:${route.id}:${path43}`;
+function initSegmentCacheScopeKey(route, path44) {
+  return `init:${route.id}:${path44}`;
 }
-function probeDedupeKey(route, path43) {
-  return `probe:${route.id}:${path43}`;
+function probeDedupeKey(route, path44) {
+  return `probe:${route.id}:${path44}`;
 }
 async function readBoundedBytes(response, limit, oversizeError) {
   const declaredLen = parseStrictContentLength(response.headers.get("content-length"));
@@ -35138,7 +35138,7 @@ async function loadValidatedMediaPlaylist(key, route, childPath, signal, timeout
     firstSegmentPath: entry.meta?.firstSegmentPath ?? null
   };
 }
-async function loadQualifiedInitialHls(key, route, path43, signal, allowCache) {
+async function loadQualifiedInitialHls(key, route, path44, signal, allowCache) {
   const fetchAndQualify = async (leaderSignal) => {
     const entryCtrl = new AbortController();
     const onLeaderAbort = () => entryCtrl.abort();
@@ -35152,17 +35152,17 @@ async function loadQualifiedInitialHls(key, route, path43, signal, allowCache) {
     entryTimer.unref?.();
     let upstream;
     try {
-      upstream = await fetchGateway(path43, { method: "GET", signal: entryCtrl.signal });
+      upstream = await fetchGateway(path44, { method: "GET", signal: entryCtrl.signal });
       if (!upstream.ok) throw new Error("Gateway HTTP " + upstream.status);
       const body = await readManifest(upstream);
       const now = Date.now();
       const ticketExpiresAt = now + TICKET_LIFETIME_MS;
       const rewrittenText = rewriteTurboManifest(
         body,
-        path43,
+        path44,
         (child) => publicPrefix() + "/api/turbostream/media/" + sealTurboTicket(key, route, child, now)
       );
-      const master = parseTurboMasterPlaylist(body, path43);
+      const master = parseTurboMasterPlaylist(body, path44);
       if (master.unsupportedReason) {
         throw new Error(master.unsupportedReason);
       }
@@ -35191,7 +35191,7 @@ async function loadQualifiedInitialHls(key, route, path43, signal, allowCache) {
           ttlMs: ttlMs2
         };
       }
-      const timeline = inspectTurboMediaPlaylist(body, path43);
+      const timeline = inspectTurboMediaPlaylist(body, path44);
       if (!timeline.valid) throw new Error(timeline.customErrorVideo ? "Custom error video" : "Invalid HLS");
       if (timeline.initMapPath) {
         await probeInitialMediaSegment(route, timeline.initMapPath, true, leaderSignal);
@@ -35226,7 +35226,7 @@ async function loadQualifiedInitialHls(key, route, path43, signal, allowCache) {
     const direct = await fetchAndQualify(signal);
     return { rewritten: direct.body, cacheState: "miss" };
   }
-  const cacheKey = masterCacheScopeKey(route, path43);
+  const cacheKey = masterCacheScopeKey(route, path44);
   const { entry, cacheState } = await turboCache.getOrLoad(cacheKey, fetchAndQualify, { signal });
   return { rewritten: entry.body, cacheState };
 }
@@ -35311,9 +35311,9 @@ function createPrefixedReadable(firstChunk, reader, doneAfterProbe) {
     }
   });
 }
-async function deliver(req, res, route, path43, initial) {
+async function deliver(req, res, route, path44, initial) {
   const key = KEY;
-  if (!key || safeTurboPath(path43) !== path43) throw new Error("Gateway unavailable");
+  if (!key || safeTurboPath(path44) !== path44) throw new Error("Gateway unavailable");
   if (active2 >= MAX_IN_FLIGHT) throw new Error("Gateway capacity");
   const rangeRaw = typeof req.headers.range === "string" ? req.headers.range.trim() : "";
   let parsedRange = null;
@@ -35322,7 +35322,7 @@ async function deliver(req, res, route, path43, initial) {
     if (!parsedRange.valid) throw new Error("Unsupported range");
   }
   const startedAt = performance.now();
-  const isManifestPath = /\.m3u8(?:\?|$)/i.test(path43);
+  const isManifestPath = /\.m3u8(?:\?|$)/i.test(path44);
   const isInitialHls = initial && isTurboHls(route);
   const isManifestRequest = isInitialHls || isManifestPath;
   const allowCache = isCacheablePublicRequest(req, route, isManifestRequest);
@@ -35342,7 +35342,7 @@ async function deliver(req, res, route, path43, initial) {
       const { rewritten, cacheState } = await loadQualifiedInitialHls(
         key,
         route,
-        path43,
+        path44,
         ctrl2.signal,
         allowCache
       );
@@ -35375,7 +35375,7 @@ async function deliver(req, res, route, path43, initial) {
       const { rewritten, cacheState } = await loadValidatedMediaPlaylist(
         key,
         route,
-        path43,
+        path44,
         ctrl2.signal,
         CHILD_MANIFEST_TIMEOUT_MS,
         allowCache
@@ -35396,7 +35396,7 @@ async function deliver(req, res, route, path43, initial) {
     }
   }
   if (!initial && !isManifestPath && allowCache) {
-    const cachedInit = turboCache.get(initSegmentCacheScopeKey(route, path43));
+    const cachedInit = turboCache.get(initSegmentCacheScopeKey(route, path44));
     if (cachedInit) {
       const elapsedMs = performance.now() - startedAt;
       perfMonitor.recordTtfb(elapsedMs);
@@ -35432,7 +35432,7 @@ async function deliver(req, res, route, path43, initial) {
   };
   active2++;
   try {
-    upstream = await fetchGateway(path43, {
+    upstream = await fetchGateway(path44, {
       method: req.method === "HEAD" ? "HEAD" : "GET",
       signal: ctrl.signal,
       range: rangeRaw || void 0
@@ -35465,11 +35465,11 @@ async function deliver(req, res, route, path43, initial) {
         throw new Error("Unsupported manifest request");
       }
       const body = await readManifest(upstream);
-      const timeline = inspectTurboMediaPlaylist(body, path43);
+      const timeline = inspectTurboMediaPlaylist(body, path44);
       if (!timeline.valid) throw new Error(timeline.customErrorVideo ? "Custom error video" : "Invalid HLS");
       const rewritten = rewriteTurboManifest(
         body,
-        path43,
+        path44,
         (child) => publicPrefix() + "/api/turbostream/media/" + sealTurboTicket(key, route, child)
       );
       if (ctrl.signal.aborted || res.destroyed) throw new Error("Closed");
@@ -46270,6 +46270,607 @@ var init_englishStreamExtractors = __esm({
   }
 });
 
+// server/services/catalogRefreshHelpers/catalogIndexAndScoring.ts
+import fs24 from "node:fs/promises";
+import os9 from "node:os";
+import path22 from "node:path";
+function correctCommonSearchTypos(input) {
+  return String(input || "").replace(/\bsipidr?e?r?\b/gi, "spider").replace(/\bspyderman\b/gi, "spider man").replace(/\bspidermon\b/gi, "spider man").replace(/\binterstelar\b/gi, "interstellar").replace(/\bavater\b/gi, "avatar").replace(/\bavangers?\b/gi, "avengers").replace(/\s+/g, " ").trim();
+}
+function normalizeCatalogQuery(input) {
+  const cleaned = String(input || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\([^)]*\)/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
+  return correctCommonSearchTypos(cleaned).toLowerCase();
+}
+function normalizeCompactCatalogQuery(input) {
+  return normalizeCatalogQuery(input).replace(/\s+/g, "");
+}
+function levenshteinDistance(a, b) {
+  const an = a.length;
+  const bn = b.length;
+  if (an === 0) return bn;
+  if (bn === 0) return an;
+  const matrix = [];
+  for (let i = 0; i <= bn; i++) {
+    matrix[i] = [i];
+  }
+  for (let j = 0; j <= an; j++) {
+    matrix[0][j] = j;
+  }
+  for (let i = 1; i <= bn; i++) {
+    for (let j = 1; j <= an; j++) {
+      if (b.charAt(i - 1) === a.charAt(j - 1)) {
+        matrix[i][j] = matrix[i - 1][j - 1];
+      } else {
+        matrix[i][j] = Math.min(
+          matrix[i - 1][j - 1] + 1,
+          Math.min(matrix[i - 1][j] + 1, matrix[i][j - 1] + 1)
+        );
+      }
+    }
+  }
+  return matrix[bn][an];
+}
+function doTokensMatchFuzzy(queryToken, candToken) {
+  if (queryToken === candToken) return true;
+  if (candToken.includes(queryToken) || queryToken.includes(candToken)) return true;
+  if (queryToken.length >= 3 && candToken.length >= 3) {
+    if (Math.abs(queryToken.length - candToken.length) <= 2) {
+      const dist = levenshteinDistance(queryToken, candToken);
+      if (dist <= 2 && dist <= Math.floor(queryToken.length / 2)) return true;
+    }
+  }
+  return false;
+}
+function scoreTitleRelevance(title, originalTitle, query, opts) {
+  const normQ = normalizeCatalogQuery(query);
+  const compactQ = normalizeCompactCatalogQuery(query);
+  if (!normQ || !compactQ) return 0;
+  const qTokens = normQ.split(" ").filter((w) => w.length >= 2);
+  const candidates = [title, originalTitle || "", opts?.altTitle || ""].map((s) => s.trim()).filter(Boolean);
+  let bestTier = 0;
+  for (const cand of candidates) {
+    const nSpace = normalizeCatalogQuery(cand);
+    const nCompact = normalizeCompactCatalogQuery(cand);
+    if (!nSpace) continue;
+    if (nSpace === normQ) {
+      bestTier = Math.max(bestTier, 650);
+      continue;
+    }
+    if (nCompact === compactQ) {
+      bestTier = Math.max(bestTier, 580);
+      continue;
+    }
+    if (nSpace.startsWith(normQ) || nCompact.startsWith(compactQ)) {
+      bestTier = Math.max(bestTier, 420);
+      continue;
+    }
+    const candTokens = nSpace.split(" ").filter(Boolean);
+    if (qTokens.length > 0 && qTokens.length <= candTokens.length && qTokens.every((qt) => candTokens.some((ct) => doTokensMatchFuzzy(qt, ct)))) {
+      const closeness = Math.round(qTokens.length / Math.max(1, candTokens.length) * 80);
+      const phraseBonus = nSpace.includes(normQ) ? 60 : 0;
+      bestTier = Math.max(bestTier, 320 + closeness + phraseBonus);
+      continue;
+    }
+    if (nSpace.includes(normQ) || nCompact.includes(compactQ)) {
+      bestTier = Math.max(bestTier, 240);
+      continue;
+    }
+    if (qTokens.length > 0) {
+      const hits = qTokens.filter((qt) => candTokens.some((ct) => doTokensMatchFuzzy(qt, ct))).length;
+      if (hits > 0) {
+        const ratio = hits / qTokens.length;
+        if (qTokens.length === 1 || ratio >= 0.5) {
+          bestTier = Math.max(bestTier, Math.round(ratio * 140));
+        }
+      }
+    }
+  }
+  if (bestTier === 0) return 0;
+  const votes = Number(opts?.voteCount || 0);
+  const pop = Number(opts?.popularity || 0);
+  const popBoost = Math.min(48, Math.log10(Math.max(1, votes + pop + 1)) * 14);
+  return bestTier + popBoost;
+}
+function isPlaceholderCatalogOverview(text3) {
+  const s = String(text3 || "").trim();
+  if (!s) return true;
+  return /^disponible en |^series en castellano|^serie disponible en |^pel[ií]cula disponible/i.test(s);
+}
+function isGenericCatalogYear(year) {
+  const s = String(year || "").trim().toUpperCase();
+  return !s || s === "HD" || s === "TV" || s === "4K";
+}
+function parseCatalogYearNum(raw) {
+  const s = String(raw || "").trim();
+  return /^(?:19|20)\d{2}$/.test(s) ? Number(s) : 0;
+}
+function extractTrailingYearFromTitle(title) {
+  const m = String(title || "").match(/\(((?:19|20)\d{2})\)\s*$/);
+  return m?.[1] || "";
+}
+function normalizeEntryGenres(genres) {
+  if (!Array.isArray(genres) || genres.length === 0) return [];
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const g of genres) {
+    const clean2 = String(g || "").trim();
+    if (!clean2) continue;
+    const key = normalizeCatalogQuery(clean2);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean2);
+  }
+  return out;
+}
+function collectSlugLookupKeys(entry) {
+  const keys = [];
+  for (const raw of [entry.title, entry.originalTitle, entry.altTitle]) {
+    if (!raw) continue;
+    const compact = normalizeCompactCatalogQuery(String(raw));
+    if (compact.length >= 2) keys.push(`${entry.mediaType}:${compact}`);
+  }
+  return Array.from(new Set(keys));
+}
+function areCatalogYearsCompatible(yearA, yearB) {
+  const a = parseCatalogYearNum(yearA);
+  const b = parseCatalogYearNum(yearB);
+  return !a || !b || Math.abs(a - b) <= 1;
+}
+function buildEntryKey(entry) {
+  if (entry.tmdbId && entry.tmdbId > 0) {
+    return `${entry.mediaType}:${entry.tmdbId}`;
+  }
+  return `${entry.mediaType}:slug:${normalizeCompactCatalogQuery(entry.title)}`;
+}
+function upsertIndexedEntry(incoming) {
+  if (!incoming.title || !incoming.poster && !incoming.backdrop) return;
+  const extractedYear = isGenericCatalogYear(incoming.year) ? extractTrailingYearFromTitle(incoming.title) : "";
+  const normalizedIncoming = {
+    ...incoming,
+    year: extractedYear || incoming.year || (incoming.mediaType === "tv" ? "TV" : "HD"),
+    genres: normalizeEntryGenres(incoming.genres)
+  };
+  let key = buildEntryKey(normalizedIncoming);
+  let existing = indexedCatalogCache.get(key);
+  const slugKeys = collectSlugLookupKeys(normalizedIncoming);
+  if (!existing) {
+    for (const sk of slugKeys) {
+      const mappedKey = titleSlugToKey.get(sk);
+      if (!mappedKey) continue;
+      const mappedEntry = indexedCatalogCache.get(mappedKey);
+      if (!mappedEntry) {
+        titleSlugToKey.delete(sk);
+        continue;
+      }
+      if (mappedEntry.mediaType === normalizedIncoming.mediaType && areCatalogYearsCompatible(mappedEntry.year, normalizedIncoming.year)) {
+        existing = mappedEntry;
+        if (normalizedIncoming.tmdbId && normalizedIncoming.tmdbId > 0 && !mappedEntry.tmdbId) {
+          indexedCatalogCache.delete(mappedKey);
+          indexedKeySet.delete(mappedKey);
+          key = buildEntryKey(normalizedIncoming);
+        } else {
+          key = mappedKey;
+        }
+        break;
+      }
+    }
+  }
+  let saved;
+  if (existing) {
+    const mergedSources = Array.from(/* @__PURE__ */ new Set([...existing.sources, ...normalizedIncoming.sources]));
+    const mergedLangs = Array.from(/* @__PURE__ */ new Set([...existing.languages, ...normalizedIncoming.languages]));
+    const mergedGenres = normalizeEntryGenres([...existing.genres || [], ...normalizedIncoming.genres || []]);
+    const existingHasTmdbPoster = existing.poster.includes("image.tmdb.org");
+    const incomingHasTmdbPoster = normalizedIncoming.poster.includes("image.tmdb.org");
+    const bestPoster = incomingHasTmdbPoster && !existingHasTmdbPoster ? normalizedIncoming.poster : existing.poster || normalizedIncoming.poster;
+    const existingHasTmdbBackdrop = existing.backdrop.includes("image.tmdb.org");
+    const incomingHasTmdbBackdrop = normalizedIncoming.backdrop.includes("image.tmdb.org");
+    const bestBackdrop = incomingHasTmdbBackdrop && !existingHasTmdbBackdrop ? normalizedIncoming.backdrop : existing.backdrop || normalizedIncoming.backdrop || bestPoster;
+    const bestYear = !isGenericCatalogYear(existing.year) ? existing.year : !isGenericCatalogYear(normalizedIncoming.year) ? normalizedIncoming.year : existing.year || normalizedIncoming.year;
+    const bestRating = existing.rating && Number.parseFloat(existing.rating) > 0 ? existing.rating : normalizedIncoming.rating || existing.rating;
+    const bestOverview = !isPlaceholderCatalogOverview(normalizedIncoming.overview) && (isPlaceholderCatalogOverview(existing.overview) || normalizedIncoming.overview.length > existing.overview.length) ? normalizedIncoming.overview : existing.overview || normalizedIncoming.overview;
+    saved = {
+      ...existing,
+      ...normalizedIncoming,
+      id: existing.tmdbId ? existing.id : normalizedIncoming.tmdbId ? normalizedIncoming.id : existing.id,
+      tmdbId: existing.tmdbId || normalizedIncoming.tmdbId,
+      title: existing.tmdbId ? existing.title : normalizedIncoming.tmdbId ? normalizedIncoming.title : existing.title || normalizedIncoming.title,
+      originalTitle: normalizedIncoming.originalTitle || existing.originalTitle,
+      altTitle: normalizedIncoming.altTitle && normalizedIncoming.altTitle !== existing.title ? normalizedIncoming.altTitle : existing.altTitle || (normalizedIncoming.title !== existing.title ? normalizedIncoming.title : void 0),
+      year: bestYear,
+      rating: bestRating,
+      poster: bestPoster,
+      backdrop: bestBackdrop,
+      overview: bestOverview,
+      bingetrixUrl: normalizedIncoming.bingetrixUrl || existing.bingetrixUrl,
+      movidyUrl: normalizedIncoming.movidyUrl || existing.movidyUrl,
+      gnulaUrl: normalizedIncoming.gnulaUrl || existing.gnulaUrl,
+      seriesKaoUrl: normalizedIncoming.seriesKaoUrl || existing.seriesKaoUrl,
+      seriesMetroUrl: normalizedIncoming.seriesMetroUrl || existing.seriesMetroUrl,
+      vestUrl: normalizedIncoming.vestUrl || existing.vestUrl,
+      ...mergedGenres.length > 0 ? { genres: mergedGenres } : {},
+      languages: mergedLangs,
+      sources: mergedSources,
+      popularity: Math.max(existing.popularity || 0, normalizedIncoming.popularity || 0),
+      voteCount: Math.max(existing.voteCount || 0, normalizedIncoming.voteCount || 0),
+      indexedAt: Date.now()
+    };
+  } else {
+    saved = { ...normalizedIncoming, indexedAt: Date.now() };
+  }
+  indexedCatalogCache.set(key, saved);
+  indexedKeySet.add(key);
+  for (const sk of collectSlugLookupKeys(saved)) {
+    titleSlugToKey.set(sk, key);
+  }
+}
+function countIndexedEntriesBySource(source) {
+  let count = 0;
+  for (const key of indexedKeySet) {
+    const entry = indexedCatalogCache.get(key);
+    if (!entry) {
+      indexedKeySet.delete(key);
+      continue;
+    }
+    if (entry.sources.includes(source)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+function resolveCatalogSnapshotDiskPath(customDiskPath) {
+  if (customDiskPath && customDiskPath.trim()) {
+    return customDiskPath.trim();
+  }
+  const baseDir = ENV.dataDir && ENV.dataDir.trim() ? ENV.dataDir.trim() : os9.tmpdir();
+  return path22.join(baseDir, "riffan-catalog-index-v1.json");
+}
+function getPersistPriorityScore(entry) {
+  let score = Number(entry.popularity || 0);
+  if (entry.seriesMetroUrl || entry.sources.includes("seriesmetro")) score += 120;
+  if (entry.movidyUrl || entry.sources.includes("movidy")) score += 110;
+  if (entry.gnulaUrl || entry.sources.includes("gnula")) score += 105;
+  if (entry.seriesKaoUrl || entry.sources.includes("serieskao")) score += 45;
+  if (entry.tmdbId && entry.tmdbId > 0) score += 25;
+  if (Array.isArray(entry.genres) && entry.genres.length > 0) score += 10;
+  return score;
+}
+function collectPersistableEntries(maxEntries = CATALOG_SNAPSHOT_MAX_ENTRIES) {
+  const rows = [];
+  for (const key of indexedKeySet) {
+    const entry = indexedCatalogCache.get(key);
+    if (!entry) {
+      indexedKeySet.delete(key);
+      continue;
+    }
+    rows.push(entry);
+  }
+  rows.sort(
+    (a, b) => getPersistPriorityScore(b) - getPersistPriorityScore(a) || (b.indexedAt || 0) - (a.indexedAt || 0)
+  );
+  return rows.slice(0, maxEntries);
+}
+function getIndexedCatalogEntriesSnapshot(limit = 300) {
+  const safeLimit = Math.max(1, Math.min(CATALOG_SNAPSHOT_MAX_ENTRIES, limit));
+  return collectPersistableEntries(safeLimit);
+}
+async function persistCatalogIndexToPostgres(maxRows = 5e3) {
+  if (!isPostgresReady()) return 0;
+  const safeMax = Math.max(20, Math.min(CATALOG_SNAPSHOT_MAX_ENTRIES, maxRows));
+  const entries = collectPersistableEntries(safeMax);
+  if (entries.length === 0) return 0;
+  let written = 0;
+  for (let idx = 0; idx < entries.length; idx += 1) {
+    const entry = entries[idx];
+    const entryKey = buildEntryKey(entry);
+    const tmdbId = entry.tmdbId && entry.tmdbId > 0 ? Math.trunc(entry.tmdbId) : null;
+    const sourcesJson = JSON.stringify(Array.isArray(entry.sources) ? entry.sources : []);
+    const res = await pgQuery(
+      `INSERT INTO catalog_index_entries (entry_key, media_type, title, tmdb_id, year, sources, indexed_at)
+       VALUES ($1, $2, $3, $4, $5, $6::jsonb, NOW())
+       ON CONFLICT (entry_key) DO UPDATE SET
+         media_type = EXCLUDED.media_type,
+         title = EXCLUDED.title,
+         tmdb_id = COALESCE(EXCLUDED.tmdb_id, catalog_index_entries.tmdb_id),
+         year = COALESCE(NULLIF(EXCLUDED.year, ''), catalog_index_entries.year),
+         sources = EXCLUDED.sources,
+         indexed_at = NOW()`,
+      [entryKey, entry.mediaType, entry.title.slice(0, 220), tmdbId, entry.year || null, sourcesJson],
+      "upsert_catalog_index_entry"
+    );
+    if (res) {
+      written += 1;
+    }
+    const yearNum = parseInt(String(entry.year || ""), 10);
+    const ratingNum = parseFloat(String(entry.rating || ""));
+    const entryMeta = {
+      sources: entry.sources,
+      ...entry.movidyUrl ? { movidyUrl: entry.movidyUrl } : {},
+      ...entry.gnulaUrl ? { gnulaUrl: entry.gnulaUrl } : {},
+      ...entry.seriesMetroUrl ? { seriesMetroUrl: entry.seriesMetroUrl } : {},
+      ...entry.seriesKaoUrl ? { seriesKaoUrl: entry.seriesKaoUrl } : {},
+      ...entry.vestUrl ? { vestUrl: entry.vestUrl } : {},
+      ...entry.altTitle ? { altTitle: entry.altTitle } : {}
+    };
+    if (entry.mediaType === "tv") {
+      await upsertMasterSeries({
+        externalId: entry.id,
+        tmdbId,
+        title: entry.title.slice(0, 220),
+        originalTitle: (entry.originalTitle || entry.title).slice(0, 220),
+        year: Number.isFinite(yearNum) && yearNum > 1900 ? yearNum : null,
+        rating: Number.isFinite(ratingNum) ? ratingNum : 0,
+        overview: entry.overview || "",
+        posterUrl: entry.poster || null,
+        backdropUrl: entry.backdrop || entry.poster || null,
+        languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : [],
+        popularity: Number(entry.popularity || 0),
+        metadata: entryMeta
+      }).catch(() => null);
+    } else {
+      await upsertMasterMovie({
+        externalId: entry.id,
+        tmdbId,
+        title: entry.title.slice(0, 220),
+        originalTitle: (entry.originalTitle || entry.title).slice(0, 220),
+        year: Number.isFinite(yearNum) && yearNum > 1900 ? yearNum : null,
+        rating: Number.isFinite(ratingNum) ? ratingNum : 0,
+        overview: entry.overview || "",
+        posterUrl: entry.poster || null,
+        backdropUrl: entry.backdrop || entry.poster || null,
+        languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : [],
+        popularity: Number(entry.popularity || 0),
+        metadata: entryMeta
+      }).catch(() => null);
+    }
+    if ((idx + 1) % 15 === 0) {
+      await yieldToEventLoop();
+    }
+  }
+  return written;
+}
+async function persistCatalogIndexSnapshot(customDiskPath) {
+  let entries = collectPersistableEntries();
+  if (entries.length === 0) return 0;
+  let payload = {
+    version: 1,
+    savedAt: Date.now(),
+    entries
+  };
+  let serialized = JSON.stringify(payload);
+  while (Buffer.byteLength(serialized, "utf8") > CATALOG_SNAPSHOT_MAX_BYTES && entries.length > 50) {
+    entries = entries.slice(0, Math.floor(entries.length * 0.75));
+    payload = { version: 1, savedAt: Date.now(), entries };
+    serialized = JSON.stringify(payload);
+  }
+  if (!customDiskPath) {
+    await redisSetJson(CATALOG_SNAPSHOT_REDIS_KEY, payload, CATALOG_SNAPSHOT_TTL_SEC).catch(() => false);
+  }
+  const diskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
+  try {
+    await fs24.mkdir(path22.dirname(diskPath), { recursive: true });
+    const tmpPath = `${diskPath}.${process.pid}.${Date.now()}.tmp`;
+    await fs24.writeFile(tmpPath, serialized, "utf8");
+    await fs24.rename(tmpPath, diskPath);
+  } catch {
+  }
+  return entries.length;
+}
+async function readSnapshotPayloadFromDisk(diskPath) {
+  try {
+    const raw = await fs24.readFile(diskPath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.version === 1 && Array.isArray(parsed.entries)) {
+      return {
+        version: 1,
+        savedAt: Number(parsed.savedAt || 0),
+        entries: parsed.entries
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+async function hydrateCatalogIndexFromPersistence(customDiskPath) {
+  const maxAgeMs = 30 * 24 * 60 * 60 * 1e3;
+  const payloadsToHydrate = [];
+  const primaryDiskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
+  if (!customDiskPath) {
+    const bundledSeedPath = path22.resolve(ROOT_DIR, "data", "riffan-catalog-index-v1.json");
+    if (path22.resolve(bundledSeedPath) !== path22.resolve(primaryDiskPath)) {
+      const seedPayload = await readSnapshotPayloadFromDisk(bundledSeedPath);
+      if (seedPayload && seedPayload.entries.length > 0) {
+        payloadsToHydrate.push(seedPayload);
+      }
+    }
+  }
+  let primaryPayload = null;
+  if (!customDiskPath) {
+    primaryPayload = await redisGetJson(CATALOG_SNAPSHOT_REDIS_KEY).catch(() => null);
+  }
+  if (!primaryPayload || !Array.isArray(primaryPayload.entries) || primaryPayload.entries.length === 0) {
+    primaryPayload = await readSnapshotPayloadFromDisk(primaryDiskPath);
+  }
+  if (primaryPayload && Array.isArray(primaryPayload.entries) && primaryPayload.entries.length > 0 && !(primaryPayload.savedAt > 0 && Date.now() - primaryPayload.savedAt > maxAgeMs)) {
+    payloadsToHydrate.push(primaryPayload);
+  }
+  if (payloadsToHydrate.length === 0) {
+    return 0;
+  }
+  let hydrated2 = 0;
+  for (const payload of payloadsToHydrate) {
+    for (const rawEntry of payload.entries) {
+      if (!rawEntry || typeof rawEntry.title !== "string" || !rawEntry.title.trim()) continue;
+      if (rawEntry.mediaType !== "movie" && rawEntry.mediaType !== "tv") continue;
+      upsertIndexedEntry({
+        ...rawEntry,
+        ...Array.isArray(rawEntry.genres) && rawEntry.genres.length > 0 ? { genres: rawEntry.genres } : {},
+        languages: Array.isArray(rawEntry.languages) ? rawEntry.languages : ["Castellano"],
+        sources: Array.isArray(rawEntry.sources) && rawEntry.sources.length > 0 ? rawEntry.sources : ["tmdb"],
+        popularity: Number(rawEntry.popularity || 10)
+      });
+      hydrated2 += 1;
+      if (hydrated2 % 100 === 0) {
+        await yieldToEventLoop();
+      }
+    }
+  }
+  return hydrated2;
+}
+function searchIndexedCatalog(query, opts) {
+  const cleanQ = String(query || "").trim();
+  const wantType = opts?.mediaType || "all";
+  const limit = opts?.limit ?? 30;
+  const results = [];
+  for (const key of indexedKeySet) {
+    const entry = indexedCatalogCache.get(key);
+    if (!entry) {
+      indexedKeySet.delete(key);
+      continue;
+    }
+    if (wantType !== "all" && entry.mediaType !== wantType) continue;
+    if (!cleanQ) {
+      results.push({ entry, score: entry.popularity || 1 });
+      continue;
+    }
+    const score = scoreTitleRelevance(entry.title, entry.originalTitle, cleanQ, {
+      altTitle: entry.altTitle,
+      popularity: entry.popularity
+    });
+    if (score >= 70) {
+      results.push({ entry, score });
+    }
+  }
+  results.sort((a, b) => b.score - a.score);
+  return results.slice(0, limit).map((r) => r.entry);
+}
+async function yieldToEventLoop() {
+  await new Promise((resolve) => setImmediate(resolve));
+}
+async function fetchHtmlSafe(url, referer) {
+  let origin = "";
+  try {
+    origin = new URL(url).origin;
+  } catch {
+    origin = "";
+  }
+  const headers2 = {
+    "User-Agent": CHROME_UA,
+    Referer: referer,
+    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
+    ...origin ? { Origin: origin } : {}
+  };
+  try {
+    const res = await fetch(url, {
+      headers: headers2,
+      signal: AbortSignal.timeout(4500)
+    });
+    if (res.ok) return await res.text();
+  } catch {
+  }
+  const fb = await curlGetText(url, headers2, 5).catch(
+    () => ({ text: "" })
+  );
+  return fb.text || "";
+}
+function extractTmdbGenres(raw) {
+  const out = [];
+  if (Array.isArray(raw.genres)) {
+    for (const g of raw.genres) {
+      const name = String(g?.name || "").trim();
+      if (name) out.push(name);
+    }
+  }
+  if (Array.isArray(raw.genre_ids)) {
+    for (const gid of raw.genre_ids) {
+      const label = TMDB_GENRE_ID_LABELS_ES[Number(gid)];
+      if (label && !out.includes(label)) out.push(label);
+    }
+  }
+  return out;
+}
+function mapTmdbRawToIndexed(raw, mediaType, sources, langs) {
+  if (!raw?.id || !raw.poster_path && !raw.backdrop_path) return null;
+  const title = raw.title || raw.name || raw.original_title || raw.original_name || "T\xEDtulo";
+  const originalTitle = raw.original_title || raw.original_name || title;
+  const genres = extractTmdbGenres(raw);
+  return {
+    id: `${sources[0] || "tmdb"}-${mediaType}-${raw.id}`,
+    tmdbId: Number(raw.id),
+    mediaType,
+    title,
+    originalTitle,
+    year: String(raw.release_date || raw.first_air_date || "").split("-")[0] || "HD",
+    releaseDate: String(raw.release_date || raw.first_air_date || "").trim() || void 0,
+    rating: raw.vote_average ? Number(raw.vote_average).toFixed(1) : "",
+    overview: raw.overview || "",
+    poster: raw.poster_path ? `https://image.tmdb.org/t/p/w500${raw.poster_path}` : "",
+    backdrop: raw.backdrop_path ? `https://image.tmdb.org/t/p/w1280${raw.backdrop_path}` : "",
+    bingetrixUrl: mediaType === "movie" ? `https://bingetrix.sc/watch/${raw.id}` : `https://bingetrix.sc/watch/tv/${raw.id}/1/1`,
+    ...genres.length > 0 ? { genres } : {},
+    languages: langs,
+    sources,
+    popularity: Number(raw.popularity || raw.vote_count || 10),
+    voteCount: Number(raw.vote_count || 0),
+    indexedAt: Date.now()
+  };
+}
+var INDEX_TTL_MS, ONDEMAND_CACHE_TTL_MS, indexedCatalogCache, onDemandQueryCache, indexedKeySet, titleSlugToKey, sourceMetrics, CATALOG_SNAPSHOT_REDIS_KEY, CATALOG_SNAPSHOT_TTL_SEC, CATALOG_SNAPSHOT_MAX_ENTRIES, CATALOG_SNAPSHOT_MAX_BYTES, TMDB_GENRE_ID_LABELS_ES;
+var init_catalogIndexAndScoring = __esm({
+  "server/services/catalogRefreshHelpers/catalogIndexAndScoring.ts"() {
+    init_env();
+    init_postgresClient();
+    init_masterCatalogRepository();
+    init_redisClient();
+    init_lruCache2();
+    init_httpHelpers();
+    INDEX_TTL_MS = 24 * 60 * 60 * 1e3;
+    ONDEMAND_CACHE_TTL_MS = 20 * 60 * 1e3;
+    indexedCatalogCache = new LruTtlCache(
+      2e4,
+      INDEX_TTL_MS
+    );
+    onDemandQueryCache = new LruTtlCache(
+      250,
+      ONDEMAND_CACHE_TTL_MS
+    );
+    indexedKeySet = /* @__PURE__ */ new Set();
+    titleSlugToKey = /* @__PURE__ */ new Map();
+    sourceMetrics = /* @__PURE__ */ new Map();
+    CATALOG_SNAPSHOT_REDIS_KEY = "catalog:index:snapshot:v1";
+    CATALOG_SNAPSHOT_TTL_SEC = 24 * 60 * 60;
+    CATALOG_SNAPSHOT_MAX_ENTRIES = 12e3;
+    CATALOG_SNAPSHOT_MAX_BYTES = 16e6;
+    TMDB_GENRE_ID_LABELS_ES = {
+      28: "Acci\xF3n",
+      12: "Aventura",
+      16: "Animaci\xF3n",
+      35: "Comedia",
+      80: "Crimen",
+      99: "Documental",
+      18: "Drama",
+      10751: "Familia",
+      14: "Fantas\xEDa",
+      36: "Historia",
+      27: "Terror",
+      10402: "M\xFAsica",
+      9648: "Misterio",
+      10749: "Romance",
+      878: "Ciencia ficci\xF3n",
+      10770: "Pel\xEDcula de TV",
+      53: "Suspense",
+      10752: "B\xE9lica",
+      37: "Western",
+      10759: "Acci\xF3n y Aventura",
+      10762: "Infantil",
+      10765: "Ciencia ficci\xF3n y Fantas\xEDa",
+      10768: "Guerra y Pol\xEDtica"
+    };
+  }
+});
+
 // server/extractors/bingetrixHelpers/ghostflixVidboltExtractor.ts
 var vidboltExtractCache, vidboltFastProbeCache;
 var init_ghostflixVidboltExtractor = __esm({
@@ -46283,11 +46884,55 @@ var init_ghostflixVidboltExtractor = __esm({
 });
 
 // server/extractors/bingetrixMovidy.ts
+function resolveIndexedVodUrls(opts) {
+  const cleanId = String(opts.tmdbId || "").replace(/\D/g, "");
+  let movidyUrl = normalizeMovidyUrl(opts.movidyUrl || "");
+  if (!isMovidyVerUrl(movidyUrl)) movidyUrl = "";
+  let gnulaUrl = normalizeGnulaUrl(opts.gnulaUrl || "");
+  if (!isGnulaHdUrl(gnulaUrl)) gnulaUrl = "";
+  if ((!movidyUrl || !gnulaUrl) && cleanId) {
+    if (!movidyUrl) {
+      const memMv = lookupVodIdentity({
+        mediaType: opts.mediaType,
+        tmdbId: cleanId,
+        sourceFamily: "movidy"
+      })?.canonicalUrl;
+      if (memMv && isMovidyVerUrl(memMv)) movidyUrl = normalizeMovidyUrl(memMv);
+    }
+    if (!gnulaUrl) {
+      const memGn = lookupVodIdentity({
+        mediaType: opts.mediaType,
+        tmdbId: cleanId,
+        sourceFamily: "gnula"
+      })?.canonicalUrl;
+      if (memGn && isGnulaHdUrl(memGn)) gnulaUrl = normalizeGnulaUrl(memGn);
+    }
+  }
+  const hints = (opts.titleHints || []).map((t) => String(t || "").trim()).filter((t) => t.length >= 2);
+  if ((!movidyUrl || !gnulaUrl) && hints.length > 0) {
+    const queryTerms = Array.from(new Set(hints.slice(0, 3)));
+    for (const q of queryTerms) {
+      const idxMatches = searchIndexedCatalog(q, { mediaType: opts.mediaType, limit: 8 });
+      const bestIdx = (cleanId ? idxMatches.find((e) => Number(e.tmdbId || 0) === Number(cleanId)) : null) || idxMatches.find(
+        (e) => (!cleanId || !e.tmdbId) && areTitlesStrictlyEqual(e.title, hints)
+      );
+      if (!bestIdx) continue;
+      if (!movidyUrl && bestIdx.movidyUrl && isMovidyVerUrl(bestIdx.movidyUrl)) {
+        movidyUrl = normalizeMovidyUrl(bestIdx.movidyUrl);
+      }
+      if (!gnulaUrl && bestIdx.gnulaUrl && isGnulaHdUrl(bestIdx.gnulaUrl)) {
+        gnulaUrl = normalizeGnulaUrl(bestIdx.gnulaUrl);
+      }
+      if (movidyUrl && gnulaUrl) break;
+    }
+  }
+  return { movidyUrl, gnulaUrl };
+}
 async function probeAvailableLanguages(opts) {
   const cleanId = String(opts.tmdbId || "").replace(/\D/g, "");
   const season = opts.mediaType === "tv" ? opts.season || 1 : 0;
   const episode = opts.mediaType === "tv" ? opts.episode || 1 : 0;
-  const cacheKey = `v4|${opts.mediaType}|${cleanId || opts.movidyUrl || opts.gnulaUrl || opts.vestUrl || ""}|${opts.yearHint || ""}|${season}|${episode}`;
+  const cacheKey = `v5|${opts.mediaType}|${cleanId || opts.movidyUrl || opts.gnulaUrl || opts.vestUrl || ""}|${opts.yearHint || ""}|${season}|${episode}`;
   if (!opts.force) {
     const cached = availableLangsCache.get(cacheKey);
     if (cached) return cached;
@@ -46301,13 +46946,41 @@ async function probeAvailableLanguages(opts) {
     }
   }
   const hints = Array.from(new Set(expandedHints));
-  const normalizedExplicitMovidy = normalizeMovidyUrl(opts.movidyUrl || "");
-  const hasExplicitMovidy = isMovidyVerUrl(normalizedExplicitMovidy);
-  const normalizedExplicitGnula = normalizeGnulaUrl(opts.gnulaUrl || "");
-  const hasExplicitGnula = isGnulaHdUrl(normalizedExplicitGnula);
+  const indexedUrls = resolveIndexedVodUrls({
+    mediaType: opts.mediaType,
+    tmdbId: cleanId || void 0,
+    titleHints: hints,
+    movidyUrl: opts.movidyUrl,
+    gnulaUrl: opts.gnulaUrl
+  });
+  const hasExplicitMovidy = Boolean(opts.movidyUrl && isMovidyVerUrl(normalizeMovidyUrl(opts.movidyUrl)));
+  const hasExplicitGnula = Boolean(opts.gnulaUrl && isGnulaHdUrl(normalizeGnulaUrl(opts.gnulaUrl)));
+  const foundSet = /* @__PURE__ */ new Set();
+  const recordTracks = (tracks) => {
+    for (const t of tracks) {
+      const code = String(t.lang || "").toUpperCase();
+      if (code === "ES" || code === "LAT" || code === "VOSE" || code === "EN") {
+        foundSet.add(code);
+      }
+    }
+  };
+  const vestMatch = opts.vestUrl && isVestMirrorUrl(opts.vestUrl) || Boolean(
+    findVestSeedForMedia({
+      tmdbId: cleanId || void 0,
+      mediaType: opts.mediaType,
+      yearHint: opts.yearHint,
+      titleHints: hints,
+      season: season || void 0,
+      episode: episode || void 0
+    })
+  );
+  if (vestMatch) {
+    foundSet.add("ES");
+    foundSet.add("VOSE");
+  }
   const movidyPromise = (async () => {
-    let mvUrl = hasExplicitMovidy ? normalizedExplicitMovidy : "";
-    if (mvUrl && (cleanId || opts.yearHint || opts.directorHint || opts.runtimeMinHint)) {
+    let mvUrl = indexedUrls.movidyUrl;
+    if (mvUrl && hasExplicitMovidy && (cleanId || opts.yearHint || opts.directorHint || opts.runtimeMinHint)) {
       const explicitMeta = await fetchMovidyPageMetadata(mvUrl);
       if (!explicitMeta || !verifyMovidyMetaMatch(explicitMeta, {
         titleHints: cleanId ? hints : [],
@@ -46328,17 +47001,27 @@ async function probeAvailableLanguages(opts) {
       }) || "";
     }
     if (!mvUrl) return [];
-    return extractMovidyPageTracks(mvUrl, {
+    const mvTracks = await extractMovidyPageTracks(mvUrl, {
       expectedYear: opts.yearHint,
       requireMovieOnly: opts.mediaType === "movie",
       expectedTitleHints: cleanId ? hints : void 0,
       expectedDirector: opts.mediaType === "movie" ? opts.directorHint : void 0,
       expectedRuntimeMin: opts.mediaType === "movie" ? opts.runtimeMinHint : void 0
     });
+    if (mvTracks.length > 0 && cleanId) {
+      rememberVodIdentity({
+        mediaType: opts.mediaType,
+        tmdbId: cleanId,
+        sourceFamily: "movidy",
+        canonicalUrl: mvUrl,
+        verifiedLangs: mvTracks.map((t) => String(t.lang || "")).filter(Boolean)
+      });
+    }
+    return mvTracks;
   })();
   const gnulaPromise = (async () => {
-    let gnUrl = hasExplicitGnula ? normalizedExplicitGnula : "";
-    if (!gnUrl && hints.length > 0) {
+    let gnUrl = indexedUrls.gnulaUrl;
+    if (!gnUrl && !hasExplicitGnula && hints.length > 0) {
       gnUrl = await findGnulaHdUrlByTitle(hints, opts.yearHint, {
         expectedDirector: opts.directorHint,
         expectedRuntimeMin: opts.runtimeMinHint,
@@ -46347,7 +47030,7 @@ async function probeAvailableLanguages(opts) {
       }) || "";
     }
     if (!gnUrl) return [];
-    return extractGnulaHdTracks(gnUrl, {
+    const gnTracks = await extractGnulaHdTracks(gnUrl, {
       expectedYear: opts.yearHint,
       expectedTitleHints: cleanId ? hints : void 0,
       expectedDirector: opts.directorHint,
@@ -46357,7 +47040,26 @@ async function probeAvailableLanguages(opts) {
       episode: episode || void 0,
       skipUnpack: true
     });
+    if (gnTracks.length > 0 && cleanId) {
+      rememberVodIdentity({
+        mediaType: opts.mediaType,
+        tmdbId: cleanId,
+        sourceFamily: "gnula",
+        canonicalUrl: gnUrl,
+        verifiedLangs: gnTracks.map((t) => String(t.lang || "")).filter(Boolean)
+      });
+    }
+    return gnTracks;
   })();
+  const providerPromise = hints.length > 0 ? findBestWarmProviderStreams({
+    titleHints: hints,
+    year: opts.yearHint,
+    mediaType: opts.mediaType,
+    season: opts.mediaType === "tv" ? season : void 0,
+    episode: opts.mediaType === "tv" ? episode : void 0,
+    preferLang: "ES",
+    limit: 12
+  }).catch(() => []) : Promise.resolve([]);
   const embedPromise = cleanId || hints.length > 0 ? extractEmbed69SpanishTracks({
     tmdbId: cleanId || void 0,
     imdbId: opts.imdbId,
@@ -46371,15 +47073,6 @@ async function probeAvailableLanguages(opts) {
     force: opts.force,
     skipGnula: true
   }) : Promise.resolve([]);
-  const providerPromise = hints.length > 0 ? findBestWarmProviderStreams({
-    titleHints: hints,
-    year: opts.yearHint,
-    mediaType: opts.mediaType,
-    season: opts.mediaType === "tv" ? season : void 0,
-    episode: opts.mediaType === "tv" ? episode : void 0,
-    preferLang: "ES",
-    limit: 12
-  }).catch(() => []) : Promise.resolve([]);
   const seriesMetroPromise = opts.mediaType === "tv" && hints.length > 0 ? extractSpanishSeriesTracks({
     tmdbId: cleanId || void 0,
     mediaType: "tv",
@@ -46393,40 +47086,51 @@ async function probeAvailableLanguages(opts) {
     season: opts.mediaType === "tv" ? season : void 0,
     episode: opts.mediaType === "tv" ? episode : void 0
   }).catch(() => []) : Promise.resolve([]);
-  const withProbeTimeout = (p, ms, fallback) => Promise.race([
-    p.catch(() => fallback),
-    new Promise((resolve) => setTimeout(() => resolve(fallback), ms))
-  ]);
-  const probeBudgetMs = opts.force ? 4200 : 2600;
-  const [mvTracks, gnTracks, esTracks, warmProvTracks, smTracks, btTracks] = await Promise.all([
+  const withProbeTimeout = async (p, ms, fallback) => {
+    let timer;
+    try {
+      return await Promise.race([
+        p.catch(() => fallback),
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve(fallback), ms);
+        })
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+  const probeBudgetMs = opts.force ? 4400 : 3400;
+  const jobs = [
     withProbeTimeout(movidyPromise, probeBudgetMs, []),
     withProbeTimeout(gnulaPromise, probeBudgetMs, []),
+    withProbeTimeout(providerPromise, 900, []),
     withProbeTimeout(embedPromise, probeBudgetMs, []),
-    withProbeTimeout(providerPromise, 950, []),
     withProbeTimeout(seriesMetroPromise, probeBudgetMs, []),
-    withProbeTimeout(bingetrixPromise, probeBudgetMs, [])
-  ]);
-  const foundSet = /* @__PURE__ */ new Set();
-  for (const t of [...mvTracks, ...gnTracks, ...esTracks, ...warmProvTracks, ...smTracks, ...btTracks]) {
-    const code = String(t.lang || "").toUpperCase();
-    if (code === "ES" || code === "LAT" || code === "VOSE" || code === "EN") {
-      foundSet.add(code);
+    withProbeTimeout(bingetrixPromise, 1800, [])
+  ];
+  await new Promise((resolve) => {
+    let remaining = jobs.length;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const safetyTimer = setTimeout(finish, probeBudgetMs + 150);
+    for (const job of jobs) {
+      job.then((tracks) => {
+        recordTracks(tracks);
+      }).catch(() => {
+      }).finally(() => {
+        remaining -= 1;
+        const hasAllCore = foundSet.has("ES") && foundSet.has("LAT") && foundSet.has("VOSE") && foundSet.has("EN");
+        if (remaining === 0 || hasAllCore) {
+          clearTimeout(safetyTimer);
+          finish();
+        }
+      });
     }
-  }
-  const vestMatch = opts.vestUrl && isVestMirrorUrl(opts.vestUrl) || Boolean(
-    findVestSeedForMedia({
-      tmdbId: cleanId || void 0,
-      mediaType: opts.mediaType,
-      yearHint: opts.yearHint,
-      titleHints: hints,
-      season: season || void 0,
-      episode: episode || void 0
-    })
-  );
-  if (vestMatch) {
-    foundSet.add("ES");
-    foundSet.add("VOSE");
-  }
+  });
   const ordered = ["ES", "LAT", "VOSE", "EN"].filter(
     (code) => foundSet.has(code)
   );
@@ -46447,6 +47151,8 @@ var init_bingetrixMovidy = __esm({
     init_xtreamMultiProviderService();
     init_spanishSeriesExtractor();
     init_englishStreamExtractors();
+    init_catalogIndexAndScoring();
+    init_signalLearningEngine();
     init_englishStreamExtractors();
     init_movidyScraper();
     init_ghostflixVidboltExtractor();
@@ -46944,607 +47650,6 @@ async function indexSeason(seriesId, season, episodes) {
 var init_episodeIndex = __esm({
   "server/db/episodeIndex.ts"() {
     init_postgresClient();
-  }
-});
-
-// server/services/catalogRefreshHelpers/catalogIndexAndScoring.ts
-import fs26 from "node:fs/promises";
-import os9 from "node:os";
-import path24 from "node:path";
-function correctCommonSearchTypos(input) {
-  return String(input || "").replace(/\bsipidr?e?r?\b/gi, "spider").replace(/\bspyderman\b/gi, "spider man").replace(/\bspidermon\b/gi, "spider man").replace(/\binterstelar\b/gi, "interstellar").replace(/\bavater\b/gi, "avatar").replace(/\bavangers?\b/gi, "avengers").replace(/\s+/g, " ").trim();
-}
-function normalizeCatalogQuery(input) {
-  const cleaned = String(input || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\([^)]*\)/g, " ").replace(/[^a-z0-9]+/g, " ").replace(/\s+/g, " ").trim();
-  return correctCommonSearchTypos(cleaned).toLowerCase();
-}
-function normalizeCompactCatalogQuery(input) {
-  return normalizeCatalogQuery(input).replace(/\s+/g, "");
-}
-function levenshteinDistance(a, b) {
-  const an = a.length;
-  const bn = b.length;
-  if (an === 0) return bn;
-  if (bn === 0) return an;
-  const matrix = [];
-  for (let i = 0; i <= bn; i++) {
-    matrix[i] = [i];
-  }
-  for (let j = 0; j <= an; j++) {
-    matrix[0][j] = j;
-  }
-  for (let i = 1; i <= bn; i++) {
-    for (let j = 1; j <= an; j++) {
-      if (b.charAt(i - 1) === a.charAt(j - 1)) {
-        matrix[i][j] = matrix[i - 1][j - 1];
-      } else {
-        matrix[i][j] = Math.min(
-          matrix[i - 1][j - 1] + 1,
-          Math.min(matrix[i - 1][j] + 1, matrix[i][j - 1] + 1)
-        );
-      }
-    }
-  }
-  return matrix[bn][an];
-}
-function doTokensMatchFuzzy(queryToken, candToken) {
-  if (queryToken === candToken) return true;
-  if (candToken.includes(queryToken) || queryToken.includes(candToken)) return true;
-  if (queryToken.length >= 3 && candToken.length >= 3) {
-    if (Math.abs(queryToken.length - candToken.length) <= 2) {
-      const dist = levenshteinDistance(queryToken, candToken);
-      if (dist <= 2 && dist <= Math.floor(queryToken.length / 2)) return true;
-    }
-  }
-  return false;
-}
-function scoreTitleRelevance(title, originalTitle, query, opts) {
-  const normQ = normalizeCatalogQuery(query);
-  const compactQ = normalizeCompactCatalogQuery(query);
-  if (!normQ || !compactQ) return 0;
-  const qTokens = normQ.split(" ").filter((w) => w.length >= 2);
-  const candidates = [title, originalTitle || "", opts?.altTitle || ""].map((s) => s.trim()).filter(Boolean);
-  let bestTier = 0;
-  for (const cand of candidates) {
-    const nSpace = normalizeCatalogQuery(cand);
-    const nCompact = normalizeCompactCatalogQuery(cand);
-    if (!nSpace) continue;
-    if (nSpace === normQ) {
-      bestTier = Math.max(bestTier, 650);
-      continue;
-    }
-    if (nCompact === compactQ) {
-      bestTier = Math.max(bestTier, 580);
-      continue;
-    }
-    if (nSpace.startsWith(normQ) || nCompact.startsWith(compactQ)) {
-      bestTier = Math.max(bestTier, 420);
-      continue;
-    }
-    const candTokens = nSpace.split(" ").filter(Boolean);
-    if (qTokens.length > 0 && qTokens.length <= candTokens.length && qTokens.every((qt) => candTokens.some((ct) => doTokensMatchFuzzy(qt, ct)))) {
-      const closeness = Math.round(qTokens.length / Math.max(1, candTokens.length) * 80);
-      const phraseBonus = nSpace.includes(normQ) ? 60 : 0;
-      bestTier = Math.max(bestTier, 320 + closeness + phraseBonus);
-      continue;
-    }
-    if (nSpace.includes(normQ) || nCompact.includes(compactQ)) {
-      bestTier = Math.max(bestTier, 240);
-      continue;
-    }
-    if (qTokens.length > 0) {
-      const hits = qTokens.filter((qt) => candTokens.some((ct) => doTokensMatchFuzzy(qt, ct))).length;
-      if (hits > 0) {
-        const ratio = hits / qTokens.length;
-        if (qTokens.length === 1 || ratio >= 0.5) {
-          bestTier = Math.max(bestTier, Math.round(ratio * 140));
-        }
-      }
-    }
-  }
-  if (bestTier === 0) return 0;
-  const votes = Number(opts?.voteCount || 0);
-  const pop = Number(opts?.popularity || 0);
-  const popBoost = Math.min(48, Math.log10(Math.max(1, votes + pop + 1)) * 14);
-  return bestTier + popBoost;
-}
-function isPlaceholderCatalogOverview(text3) {
-  const s = String(text3 || "").trim();
-  if (!s) return true;
-  return /^disponible en |^series en castellano|^serie disponible en |^pel[ií]cula disponible/i.test(s);
-}
-function isGenericCatalogYear(year) {
-  const s = String(year || "").trim().toUpperCase();
-  return !s || s === "HD" || s === "TV" || s === "4K";
-}
-function parseCatalogYearNum(raw) {
-  const s = String(raw || "").trim();
-  return /^(?:19|20)\d{2}$/.test(s) ? Number(s) : 0;
-}
-function extractTrailingYearFromTitle(title) {
-  const m = String(title || "").match(/\(((?:19|20)\d{2})\)\s*$/);
-  return m?.[1] || "";
-}
-function normalizeEntryGenres(genres) {
-  if (!Array.isArray(genres) || genres.length === 0) return [];
-  const seen = /* @__PURE__ */ new Set();
-  const out = [];
-  for (const g of genres) {
-    const clean2 = String(g || "").trim();
-    if (!clean2) continue;
-    const key = normalizeCatalogQuery(clean2);
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    out.push(clean2);
-  }
-  return out;
-}
-function collectSlugLookupKeys(entry) {
-  const keys = [];
-  for (const raw of [entry.title, entry.originalTitle, entry.altTitle]) {
-    if (!raw) continue;
-    const compact = normalizeCompactCatalogQuery(String(raw));
-    if (compact.length >= 2) keys.push(`${entry.mediaType}:${compact}`);
-  }
-  return Array.from(new Set(keys));
-}
-function areCatalogYearsCompatible(yearA, yearB) {
-  const a = parseCatalogYearNum(yearA);
-  const b = parseCatalogYearNum(yearB);
-  return !a || !b || Math.abs(a - b) <= 1;
-}
-function buildEntryKey(entry) {
-  if (entry.tmdbId && entry.tmdbId > 0) {
-    return `${entry.mediaType}:${entry.tmdbId}`;
-  }
-  return `${entry.mediaType}:slug:${normalizeCompactCatalogQuery(entry.title)}`;
-}
-function upsertIndexedEntry(incoming) {
-  if (!incoming.title || !incoming.poster && !incoming.backdrop) return;
-  const extractedYear = isGenericCatalogYear(incoming.year) ? extractTrailingYearFromTitle(incoming.title) : "";
-  const normalizedIncoming = {
-    ...incoming,
-    year: extractedYear || incoming.year || (incoming.mediaType === "tv" ? "TV" : "HD"),
-    genres: normalizeEntryGenres(incoming.genres)
-  };
-  let key = buildEntryKey(normalizedIncoming);
-  let existing = indexedCatalogCache.get(key);
-  const slugKeys = collectSlugLookupKeys(normalizedIncoming);
-  if (!existing) {
-    for (const sk of slugKeys) {
-      const mappedKey = titleSlugToKey.get(sk);
-      if (!mappedKey) continue;
-      const mappedEntry = indexedCatalogCache.get(mappedKey);
-      if (!mappedEntry) {
-        titleSlugToKey.delete(sk);
-        continue;
-      }
-      if (mappedEntry.mediaType === normalizedIncoming.mediaType && areCatalogYearsCompatible(mappedEntry.year, normalizedIncoming.year)) {
-        existing = mappedEntry;
-        if (normalizedIncoming.tmdbId && normalizedIncoming.tmdbId > 0 && !mappedEntry.tmdbId) {
-          indexedCatalogCache.delete(mappedKey);
-          indexedKeySet.delete(mappedKey);
-          key = buildEntryKey(normalizedIncoming);
-        } else {
-          key = mappedKey;
-        }
-        break;
-      }
-    }
-  }
-  let saved;
-  if (existing) {
-    const mergedSources = Array.from(/* @__PURE__ */ new Set([...existing.sources, ...normalizedIncoming.sources]));
-    const mergedLangs = Array.from(/* @__PURE__ */ new Set([...existing.languages, ...normalizedIncoming.languages]));
-    const mergedGenres = normalizeEntryGenres([...existing.genres || [], ...normalizedIncoming.genres || []]);
-    const existingHasTmdbPoster = existing.poster.includes("image.tmdb.org");
-    const incomingHasTmdbPoster = normalizedIncoming.poster.includes("image.tmdb.org");
-    const bestPoster = incomingHasTmdbPoster && !existingHasTmdbPoster ? normalizedIncoming.poster : existing.poster || normalizedIncoming.poster;
-    const existingHasTmdbBackdrop = existing.backdrop.includes("image.tmdb.org");
-    const incomingHasTmdbBackdrop = normalizedIncoming.backdrop.includes("image.tmdb.org");
-    const bestBackdrop = incomingHasTmdbBackdrop && !existingHasTmdbBackdrop ? normalizedIncoming.backdrop : existing.backdrop || normalizedIncoming.backdrop || bestPoster;
-    const bestYear = !isGenericCatalogYear(existing.year) ? existing.year : !isGenericCatalogYear(normalizedIncoming.year) ? normalizedIncoming.year : existing.year || normalizedIncoming.year;
-    const bestRating = existing.rating && Number.parseFloat(existing.rating) > 0 ? existing.rating : normalizedIncoming.rating || existing.rating;
-    const bestOverview = !isPlaceholderCatalogOverview(normalizedIncoming.overview) && (isPlaceholderCatalogOverview(existing.overview) || normalizedIncoming.overview.length > existing.overview.length) ? normalizedIncoming.overview : existing.overview || normalizedIncoming.overview;
-    saved = {
-      ...existing,
-      ...normalizedIncoming,
-      id: existing.tmdbId ? existing.id : normalizedIncoming.tmdbId ? normalizedIncoming.id : existing.id,
-      tmdbId: existing.tmdbId || normalizedIncoming.tmdbId,
-      title: existing.tmdbId ? existing.title : normalizedIncoming.tmdbId ? normalizedIncoming.title : existing.title || normalizedIncoming.title,
-      originalTitle: normalizedIncoming.originalTitle || existing.originalTitle,
-      altTitle: normalizedIncoming.altTitle && normalizedIncoming.altTitle !== existing.title ? normalizedIncoming.altTitle : existing.altTitle || (normalizedIncoming.title !== existing.title ? normalizedIncoming.title : void 0),
-      year: bestYear,
-      rating: bestRating,
-      poster: bestPoster,
-      backdrop: bestBackdrop,
-      overview: bestOverview,
-      bingetrixUrl: normalizedIncoming.bingetrixUrl || existing.bingetrixUrl,
-      movidyUrl: normalizedIncoming.movidyUrl || existing.movidyUrl,
-      gnulaUrl: normalizedIncoming.gnulaUrl || existing.gnulaUrl,
-      seriesKaoUrl: normalizedIncoming.seriesKaoUrl || existing.seriesKaoUrl,
-      seriesMetroUrl: normalizedIncoming.seriesMetroUrl || existing.seriesMetroUrl,
-      vestUrl: normalizedIncoming.vestUrl || existing.vestUrl,
-      ...mergedGenres.length > 0 ? { genres: mergedGenres } : {},
-      languages: mergedLangs,
-      sources: mergedSources,
-      popularity: Math.max(existing.popularity || 0, normalizedIncoming.popularity || 0),
-      voteCount: Math.max(existing.voteCount || 0, normalizedIncoming.voteCount || 0),
-      indexedAt: Date.now()
-    };
-  } else {
-    saved = { ...normalizedIncoming, indexedAt: Date.now() };
-  }
-  indexedCatalogCache.set(key, saved);
-  indexedKeySet.add(key);
-  for (const sk of collectSlugLookupKeys(saved)) {
-    titleSlugToKey.set(sk, key);
-  }
-}
-function countIndexedEntriesBySource(source) {
-  let count = 0;
-  for (const key of indexedKeySet) {
-    const entry = indexedCatalogCache.get(key);
-    if (!entry) {
-      indexedKeySet.delete(key);
-      continue;
-    }
-    if (entry.sources.includes(source)) {
-      count += 1;
-    }
-  }
-  return count;
-}
-function resolveCatalogSnapshotDiskPath(customDiskPath) {
-  if (customDiskPath && customDiskPath.trim()) {
-    return customDiskPath.trim();
-  }
-  const baseDir = ENV.dataDir && ENV.dataDir.trim() ? ENV.dataDir.trim() : os9.tmpdir();
-  return path24.join(baseDir, "riffan-catalog-index-v1.json");
-}
-function getPersistPriorityScore(entry) {
-  let score = Number(entry.popularity || 0);
-  if (entry.seriesMetroUrl || entry.sources.includes("seriesmetro")) score += 120;
-  if (entry.movidyUrl || entry.sources.includes("movidy")) score += 110;
-  if (entry.gnulaUrl || entry.sources.includes("gnula")) score += 105;
-  if (entry.seriesKaoUrl || entry.sources.includes("serieskao")) score += 45;
-  if (entry.tmdbId && entry.tmdbId > 0) score += 25;
-  if (Array.isArray(entry.genres) && entry.genres.length > 0) score += 10;
-  return score;
-}
-function collectPersistableEntries(maxEntries = CATALOG_SNAPSHOT_MAX_ENTRIES) {
-  const rows = [];
-  for (const key of indexedKeySet) {
-    const entry = indexedCatalogCache.get(key);
-    if (!entry) {
-      indexedKeySet.delete(key);
-      continue;
-    }
-    rows.push(entry);
-  }
-  rows.sort(
-    (a, b) => getPersistPriorityScore(b) - getPersistPriorityScore(a) || (b.indexedAt || 0) - (a.indexedAt || 0)
-  );
-  return rows.slice(0, maxEntries);
-}
-function getIndexedCatalogEntriesSnapshot(limit = 300) {
-  const safeLimit = Math.max(1, Math.min(CATALOG_SNAPSHOT_MAX_ENTRIES, limit));
-  return collectPersistableEntries(safeLimit);
-}
-async function persistCatalogIndexToPostgres(maxRows = 5e3) {
-  if (!isPostgresReady()) return 0;
-  const safeMax = Math.max(20, Math.min(CATALOG_SNAPSHOT_MAX_ENTRIES, maxRows));
-  const entries = collectPersistableEntries(safeMax);
-  if (entries.length === 0) return 0;
-  let written = 0;
-  for (let idx = 0; idx < entries.length; idx += 1) {
-    const entry = entries[idx];
-    const entryKey = buildEntryKey(entry);
-    const tmdbId = entry.tmdbId && entry.tmdbId > 0 ? Math.trunc(entry.tmdbId) : null;
-    const sourcesJson = JSON.stringify(Array.isArray(entry.sources) ? entry.sources : []);
-    const res = await pgQuery(
-      `INSERT INTO catalog_index_entries (entry_key, media_type, title, tmdb_id, year, sources, indexed_at)
-       VALUES ($1, $2, $3, $4, $5, $6::jsonb, NOW())
-       ON CONFLICT (entry_key) DO UPDATE SET
-         media_type = EXCLUDED.media_type,
-         title = EXCLUDED.title,
-         tmdb_id = COALESCE(EXCLUDED.tmdb_id, catalog_index_entries.tmdb_id),
-         year = COALESCE(NULLIF(EXCLUDED.year, ''), catalog_index_entries.year),
-         sources = EXCLUDED.sources,
-         indexed_at = NOW()`,
-      [entryKey, entry.mediaType, entry.title.slice(0, 220), tmdbId, entry.year || null, sourcesJson],
-      "upsert_catalog_index_entry"
-    );
-    if (res) {
-      written += 1;
-    }
-    const yearNum = parseInt(String(entry.year || ""), 10);
-    const ratingNum = parseFloat(String(entry.rating || ""));
-    const entryMeta = {
-      sources: entry.sources,
-      ...entry.movidyUrl ? { movidyUrl: entry.movidyUrl } : {},
-      ...entry.gnulaUrl ? { gnulaUrl: entry.gnulaUrl } : {},
-      ...entry.seriesMetroUrl ? { seriesMetroUrl: entry.seriesMetroUrl } : {},
-      ...entry.seriesKaoUrl ? { seriesKaoUrl: entry.seriesKaoUrl } : {},
-      ...entry.vestUrl ? { vestUrl: entry.vestUrl } : {},
-      ...entry.altTitle ? { altTitle: entry.altTitle } : {}
-    };
-    if (entry.mediaType === "tv") {
-      await upsertMasterSeries({
-        externalId: entry.id,
-        tmdbId,
-        title: entry.title.slice(0, 220),
-        originalTitle: (entry.originalTitle || entry.title).slice(0, 220),
-        year: Number.isFinite(yearNum) && yearNum > 1900 ? yearNum : null,
-        rating: Number.isFinite(ratingNum) ? ratingNum : 0,
-        overview: entry.overview || "",
-        posterUrl: entry.poster || null,
-        backdropUrl: entry.backdrop || entry.poster || null,
-        languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : [],
-        popularity: Number(entry.popularity || 0),
-        metadata: entryMeta
-      }).catch(() => null);
-    } else {
-      await upsertMasterMovie({
-        externalId: entry.id,
-        tmdbId,
-        title: entry.title.slice(0, 220),
-        originalTitle: (entry.originalTitle || entry.title).slice(0, 220),
-        year: Number.isFinite(yearNum) && yearNum > 1900 ? yearNum : null,
-        rating: Number.isFinite(ratingNum) ? ratingNum : 0,
-        overview: entry.overview || "",
-        posterUrl: entry.poster || null,
-        backdropUrl: entry.backdrop || entry.poster || null,
-        languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : [],
-        popularity: Number(entry.popularity || 0),
-        metadata: entryMeta
-      }).catch(() => null);
-    }
-    if ((idx + 1) % 15 === 0) {
-      await yieldToEventLoop();
-    }
-  }
-  return written;
-}
-async function persistCatalogIndexSnapshot(customDiskPath) {
-  let entries = collectPersistableEntries();
-  if (entries.length === 0) return 0;
-  let payload = {
-    version: 1,
-    savedAt: Date.now(),
-    entries
-  };
-  let serialized = JSON.stringify(payload);
-  while (Buffer.byteLength(serialized, "utf8") > CATALOG_SNAPSHOT_MAX_BYTES && entries.length > 50) {
-    entries = entries.slice(0, Math.floor(entries.length * 0.75));
-    payload = { version: 1, savedAt: Date.now(), entries };
-    serialized = JSON.stringify(payload);
-  }
-  if (!customDiskPath) {
-    await redisSetJson(CATALOG_SNAPSHOT_REDIS_KEY, payload, CATALOG_SNAPSHOT_TTL_SEC).catch(() => false);
-  }
-  const diskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
-  try {
-    await fs26.mkdir(path24.dirname(diskPath), { recursive: true });
-    const tmpPath = `${diskPath}.${process.pid}.${Date.now()}.tmp`;
-    await fs26.writeFile(tmpPath, serialized, "utf8");
-    await fs26.rename(tmpPath, diskPath);
-  } catch {
-  }
-  return entries.length;
-}
-async function readSnapshotPayloadFromDisk(diskPath) {
-  try {
-    const raw = await fs26.readFile(diskPath, "utf8");
-    const parsed = JSON.parse(raw);
-    if (parsed && parsed.version === 1 && Array.isArray(parsed.entries)) {
-      return {
-        version: 1,
-        savedAt: Number(parsed.savedAt || 0),
-        entries: parsed.entries
-      };
-    }
-  } catch {
-    return null;
-  }
-  return null;
-}
-async function hydrateCatalogIndexFromPersistence(customDiskPath) {
-  const maxAgeMs = 30 * 24 * 60 * 60 * 1e3;
-  const payloadsToHydrate = [];
-  const primaryDiskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
-  if (!customDiskPath) {
-    const bundledSeedPath = path24.resolve(ROOT_DIR, "data", "riffan-catalog-index-v1.json");
-    if (path24.resolve(bundledSeedPath) !== path24.resolve(primaryDiskPath)) {
-      const seedPayload = await readSnapshotPayloadFromDisk(bundledSeedPath);
-      if (seedPayload && seedPayload.entries.length > 0) {
-        payloadsToHydrate.push(seedPayload);
-      }
-    }
-  }
-  let primaryPayload = null;
-  if (!customDiskPath) {
-    primaryPayload = await redisGetJson(CATALOG_SNAPSHOT_REDIS_KEY).catch(() => null);
-  }
-  if (!primaryPayload || !Array.isArray(primaryPayload.entries) || primaryPayload.entries.length === 0) {
-    primaryPayload = await readSnapshotPayloadFromDisk(primaryDiskPath);
-  }
-  if (primaryPayload && Array.isArray(primaryPayload.entries) && primaryPayload.entries.length > 0 && !(primaryPayload.savedAt > 0 && Date.now() - primaryPayload.savedAt > maxAgeMs)) {
-    payloadsToHydrate.push(primaryPayload);
-  }
-  if (payloadsToHydrate.length === 0) {
-    return 0;
-  }
-  let hydrated2 = 0;
-  for (const payload of payloadsToHydrate) {
-    for (const rawEntry of payload.entries) {
-      if (!rawEntry || typeof rawEntry.title !== "string" || !rawEntry.title.trim()) continue;
-      if (rawEntry.mediaType !== "movie" && rawEntry.mediaType !== "tv") continue;
-      upsertIndexedEntry({
-        ...rawEntry,
-        ...Array.isArray(rawEntry.genres) && rawEntry.genres.length > 0 ? { genres: rawEntry.genres } : {},
-        languages: Array.isArray(rawEntry.languages) ? rawEntry.languages : ["Castellano"],
-        sources: Array.isArray(rawEntry.sources) && rawEntry.sources.length > 0 ? rawEntry.sources : ["tmdb"],
-        popularity: Number(rawEntry.popularity || 10)
-      });
-      hydrated2 += 1;
-      if (hydrated2 % 100 === 0) {
-        await yieldToEventLoop();
-      }
-    }
-  }
-  return hydrated2;
-}
-function searchIndexedCatalog(query, opts) {
-  const cleanQ = String(query || "").trim();
-  const wantType = opts?.mediaType || "all";
-  const limit = opts?.limit ?? 30;
-  const results = [];
-  for (const key of indexedKeySet) {
-    const entry = indexedCatalogCache.get(key);
-    if (!entry) {
-      indexedKeySet.delete(key);
-      continue;
-    }
-    if (wantType !== "all" && entry.mediaType !== wantType) continue;
-    if (!cleanQ) {
-      results.push({ entry, score: entry.popularity || 1 });
-      continue;
-    }
-    const score = scoreTitleRelevance(entry.title, entry.originalTitle, cleanQ, {
-      altTitle: entry.altTitle,
-      popularity: entry.popularity
-    });
-    if (score >= 70) {
-      results.push({ entry, score });
-    }
-  }
-  results.sort((a, b) => b.score - a.score);
-  return results.slice(0, limit).map((r) => r.entry);
-}
-async function yieldToEventLoop() {
-  await new Promise((resolve) => setImmediate(resolve));
-}
-async function fetchHtmlSafe(url, referer) {
-  let origin = "";
-  try {
-    origin = new URL(url).origin;
-  } catch {
-    origin = "";
-  }
-  const headers2 = {
-    "User-Agent": CHROME_UA,
-    Referer: referer,
-    Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "es-ES,es;q=0.9,en;q=0.8",
-    ...origin ? { Origin: origin } : {}
-  };
-  try {
-    const res = await fetch(url, {
-      headers: headers2,
-      signal: AbortSignal.timeout(4500)
-    });
-    if (res.ok) return await res.text();
-  } catch {
-  }
-  const fb = await curlGetText(url, headers2, 5).catch(
-    () => ({ text: "" })
-  );
-  return fb.text || "";
-}
-function extractTmdbGenres(raw) {
-  const out = [];
-  if (Array.isArray(raw.genres)) {
-    for (const g of raw.genres) {
-      const name = String(g?.name || "").trim();
-      if (name) out.push(name);
-    }
-  }
-  if (Array.isArray(raw.genre_ids)) {
-    for (const gid of raw.genre_ids) {
-      const label = TMDB_GENRE_ID_LABELS_ES[Number(gid)];
-      if (label && !out.includes(label)) out.push(label);
-    }
-  }
-  return out;
-}
-function mapTmdbRawToIndexed(raw, mediaType, sources, langs) {
-  if (!raw?.id || !raw.poster_path && !raw.backdrop_path) return null;
-  const title = raw.title || raw.name || raw.original_title || raw.original_name || "T\xEDtulo";
-  const originalTitle = raw.original_title || raw.original_name || title;
-  const genres = extractTmdbGenres(raw);
-  return {
-    id: `${sources[0] || "tmdb"}-${mediaType}-${raw.id}`,
-    tmdbId: Number(raw.id),
-    mediaType,
-    title,
-    originalTitle,
-    year: String(raw.release_date || raw.first_air_date || "").split("-")[0] || "HD",
-    releaseDate: String(raw.release_date || raw.first_air_date || "").trim() || void 0,
-    rating: raw.vote_average ? Number(raw.vote_average).toFixed(1) : "",
-    overview: raw.overview || "",
-    poster: raw.poster_path ? `https://image.tmdb.org/t/p/w500${raw.poster_path}` : "",
-    backdrop: raw.backdrop_path ? `https://image.tmdb.org/t/p/w1280${raw.backdrop_path}` : "",
-    bingetrixUrl: mediaType === "movie" ? `https://bingetrix.sc/watch/${raw.id}` : `https://bingetrix.sc/watch/tv/${raw.id}/1/1`,
-    ...genres.length > 0 ? { genres } : {},
-    languages: langs,
-    sources,
-    popularity: Number(raw.popularity || raw.vote_count || 10),
-    voteCount: Number(raw.vote_count || 0),
-    indexedAt: Date.now()
-  };
-}
-var INDEX_TTL_MS, ONDEMAND_CACHE_TTL_MS, indexedCatalogCache, onDemandQueryCache, indexedKeySet, titleSlugToKey, sourceMetrics, CATALOG_SNAPSHOT_REDIS_KEY, CATALOG_SNAPSHOT_TTL_SEC, CATALOG_SNAPSHOT_MAX_ENTRIES, CATALOG_SNAPSHOT_MAX_BYTES, TMDB_GENRE_ID_LABELS_ES;
-var init_catalogIndexAndScoring = __esm({
-  "server/services/catalogRefreshHelpers/catalogIndexAndScoring.ts"() {
-    init_env();
-    init_postgresClient();
-    init_masterCatalogRepository();
-    init_redisClient();
-    init_lruCache2();
-    init_httpHelpers();
-    INDEX_TTL_MS = 24 * 60 * 60 * 1e3;
-    ONDEMAND_CACHE_TTL_MS = 20 * 60 * 1e3;
-    indexedCatalogCache = new LruTtlCache(
-      2e4,
-      INDEX_TTL_MS
-    );
-    onDemandQueryCache = new LruTtlCache(
-      250,
-      ONDEMAND_CACHE_TTL_MS
-    );
-    indexedKeySet = /* @__PURE__ */ new Set();
-    titleSlugToKey = /* @__PURE__ */ new Map();
-    sourceMetrics = /* @__PURE__ */ new Map();
-    CATALOG_SNAPSHOT_REDIS_KEY = "catalog:index:snapshot:v1";
-    CATALOG_SNAPSHOT_TTL_SEC = 24 * 60 * 60;
-    CATALOG_SNAPSHOT_MAX_ENTRIES = 12e3;
-    CATALOG_SNAPSHOT_MAX_BYTES = 16e6;
-    TMDB_GENRE_ID_LABELS_ES = {
-      28: "Acci\xF3n",
-      12: "Aventura",
-      16: "Animaci\xF3n",
-      35: "Comedia",
-      80: "Crimen",
-      99: "Documental",
-      18: "Drama",
-      10751: "Familia",
-      14: "Fantas\xEDa",
-      36: "Historia",
-      27: "Terror",
-      10402: "M\xFAsica",
-      9648: "Misterio",
-      10749: "Romance",
-      878: "Ciencia ficci\xF3n",
-      10770: "Pel\xEDcula de TV",
-      53: "Suspense",
-      10752: "B\xE9lica",
-      37: "Western",
-      10759: "Acci\xF3n y Aventura",
-      10762: "Infantil",
-      10765: "Ciencia ficci\xF3n y Fantas\xEDa",
-      10768: "Guerra y Pol\xEDtica"
-    };
   }
 });
 
@@ -50800,14 +50905,14 @@ var init_tizenWgtBuilder = __esm({
 
 // server.ts
 init_env();
-import crypto48 from "crypto";
+import crypto49 from "crypto";
 import dns5 from "dns";
-import fs47 from "fs";
+import fs48 from "fs";
 import express6 from "express";
 import compression from "compression";
 import { createServer } from "http";
 import { WebSocketServer as WebSocketServer3 } from "ws";
-import path42 from "path";
+import path43 from "path";
 import { fileURLToPath as fileURLToPath3 } from "url";
 
 // src/shared/channelLogos.ts
@@ -51100,8 +51205,8 @@ var HEAVY_API_PREFIXES = [
   "/api/apk",
   "/api/marketing"
 ];
-function resolveApiRouteDeadlineMs(path43) {
-  const cleanPath = String(path43 || "").toLowerCase();
+function resolveApiRouteDeadlineMs(path44) {
+  const cleanPath = String(path44 || "").toLowerCase();
   if (!cleanPath.startsWith("/api")) return null;
   if (STREAM_OR_LONG_POLL_API_PREFIXES.some((prefix) => cleanPath.startsWith(prefix))) {
     return null;
@@ -51479,9 +51584,9 @@ init_ssrfGuard();
 
 // server/routes/health.ts
 init_env();
-import fs25 from "fs";
+import fs26 from "fs";
 import { createHash as createHash5 } from "node:crypto";
-import path23 from "path";
+import path24 from "path";
 import { z as z2 } from "zod";
 init_lruCache2();
 init_logger();
@@ -62606,8 +62711,8 @@ init_postgresClient();
 init_redisClient();
 init_logger();
 import crypto27 from "node:crypto";
-import fs24 from "node:fs";
-import path22 from "node:path";
+import fs25 from "node:fs";
+import path23 from "node:path";
 
 // server/services/channelBenchmarkService.ts
 init_env();
@@ -63128,7 +63233,9 @@ function isPlayableCandidateUrl(rawUrl) {
   }
   if (/\.mpd(\?|$|#)/i.test(rawUrl)) return false;
   if (/youtube\.com|youtu\.be|twitch\.tv|dailymotion\.com|vimeo\.com/i.test(rawUrl)) return false;
-  return /\.m3u8(\?|$|#)|\/hls\/|\/manifest|\.ts(\?|$)/i.test(rawUrl);
+  return /\.m3u8(\?|$|#)|\/hls\/|\/manifest|\.ts(\?|$)|\/(?:udp|rtp)\/\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}(?:[/?#]|$)/i.test(
+    rawUrl
+  );
 }
 function parseExtendedM3uPlaylist(text3, sourceId, countryFilter) {
   const entries = [];
@@ -63269,6 +63376,35 @@ async function loadExtraIptvSourcesFromDataDir() {
     } catch {
     }
   }
+  const bridgesPath = path21.resolve(dataRoot, "movistar-m3u-bridges.json");
+  if (bridgesPath.startsWith(dataRoot + path21.sep)) {
+    try {
+      const rawBridges = await fs23.readFile(bridgesPath, "utf8");
+      const parsedBridges = JSON.parse(rawBridges);
+      for (const [idx, br] of (Array.isArray(parsedBridges) ? parsedBridges : []).entries()) {
+        if (br?.enabled === false) continue;
+        const bridgeUrl = String(br?.rawUrl || br?.url || "").trim();
+        if (!/^https?:\/\//i.test(bridgeUrl) || seenUrls.has(bridgeUrl)) continue;
+        try {
+          await assertSafeProxyUrl(bridgeUrl);
+        } catch {
+          logger.warn({ id: br?.id || `bridge-${idx}` }, "iptv_bridge_source_url_blocked_by_ssrf");
+          continue;
+        }
+        seenUrls.add(bridgeUrl);
+        out.push({
+          id: String(br?.id || `m3u-bridge-${idx + 1}`),
+          label: String(br?.label || `Bridge M3U ${idx + 1}`),
+          url: bridgeUrl,
+          format: "m3u",
+          isDirectMovistar: true,
+          ...br?.udpxyBaseUrl ? { udpxyBaseUrl: String(br.udpxyBaseUrl).trim() } : {},
+          ...br?.multicastMode === "rtp" ? { multicastMode: "rtp" } : { multicastMode: "udp" }
+        });
+      }
+    } catch {
+    }
+  }
   const rawRelPath = String(process.env.EXTRA_IPTV_SOURCES_FILE || "").trim();
   if (!rawRelPath) return out;
   const resolved = path21.resolve(dataRoot, rawRelPath);
@@ -63359,7 +63495,7 @@ async function verifyDiscoveredStreamPlayable(entry, timeoutMs = 3500) {
       ...entry.headers.extraHeaders || {}
     };
     const profile = resolveDomainHeaderProfile(entry.url, explicitHeaders);
-    if (/\.ts(\?|$)/i.test(entry.url)) {
+    if (/\.ts(\?|$)|\/(?:udp|rtp)\/\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}(?:[/?#]|$)/i.test(entry.url)) {
       const tsRes = await streamingFetch(entry.url, {
         method: "GET",
         headers: { ...profile.headers, Range: "bytes=0-4095" },
@@ -63463,7 +63599,14 @@ async function discoverIptvSources(options) {
       continue;
     }
     try {
-      const txt = src.localPath ? await fs23.readFile(src.localPath, "utf8") : await fetchSourceText(src.url, 8500);
+      const rawTxt = src.localPath ? await fs23.readFile(src.localPath, "utf8") : await fetchSourceText(src.url, 8500);
+      const effectiveUdpxy = String(
+        src.udpxyBaseUrl || process.env.MOVISTAR_UDPXY_BASE_URL || ""
+      ).trim().replace(/\/+$/, "");
+      const txt = effectiveUdpxy ? rawTxt.replace(
+        /^(rtp|udp):\/\/@?(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})(?:[/?#].*)?(\|.*)?$/gim,
+        `${effectiveUdpxy}/${src.multicastMode === "rtp" ? "rtp" : "udp"}/$2:$3$4`
+      ) : rawTxt;
       const parsed = parseExtendedM3uPlaylist(txt, src.id, src.countryFilter).map(
         (entry) => src.isDirectMovistar ? { ...entry, isDirectMovistar: true } : entry
       );
@@ -63537,6 +63680,21 @@ var syncPromise = null;
 var syncedUrlMap = /* @__PURE__ */ new Map();
 var syncedDirectMovistarMap = /* @__PURE__ */ new Map();
 var discoveredExtraChannels = [];
+var directMovistarChangeListeners = /* @__PURE__ */ new Set();
+function onDirectMovistarChanged(listener) {
+  directMovistarChangeListeners.add(listener);
+  return () => {
+    directMovistarChangeListeners.delete(listener);
+  };
+}
+function notifyDirectMovistarChanged() {
+  for (const listener of directMovistarChangeListeners) {
+    try {
+      listener();
+    } catch {
+    }
+  }
+}
 function normName(val) {
   return String(val || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 }
@@ -63550,7 +63708,9 @@ function isPlayableHlsUrl(url, allowMpegTs = false) {
   }
   if (/\.mpd(\?|$|#)/i.test(url)) return false;
   if (/youtube\.com|youtu\.be|twitch\.tv|dailymotion\.com|vimeo\.com/i.test(url)) return false;
-  if (allowMpegTs && /\.ts(\?|$|#)/i.test(url)) return true;
+  if (allowMpegTs && /\.ts(\?|$|#)|\/(?:udp|rtp)\/\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}(?:[/?#]|$)/i.test(url)) {
+    return true;
+  }
   return /\.m3u8(\?|$|#)|\/hls\/|\/manifest/i.test(url);
 }
 var KNOWN_TDT_ALIASES = {
@@ -63618,6 +63778,27 @@ function registerDirectMovistarEntryIntoMap(targetMap, entry) {
   }
   targetMap.set(channelId, list);
   return true;
+}
+function ingestDirectMovistarM3uText(m3uText, sourceId = "direct-movistar-m3u") {
+  const entries = parseExtendedM3uPlaylist(m3uText, sourceId);
+  const nextDirect = new Map(syncedDirectMovistarMap);
+  let matchedEntries = 0;
+  for (const item of entries) {
+    if (registerDirectMovistarEntryIntoMap(nextDirect, { ...item, isDirectMovistar: true })) {
+      matchedEntries += 1;
+    }
+  }
+  syncedDirectMovistarMap = nextDirect;
+  if (matchedEntries > 0) {
+    notifyDirectMovistarChanged();
+  }
+  return {
+    matchedChannels: syncedDirectMovistarMap.size,
+    matchedEntries
+  };
+}
+function getSyncedDirectMovistarChannelIds() {
+  return Array.from(syncedDirectMovistarMap.keys()).sort();
 }
 var CURATED_IPTV_ORG_ADDONS = [
   {
@@ -63767,6 +63948,7 @@ async function refreshLiveIptvRegistry(force = false) {
     }
     if (nextDirectMovistar.size > 0) {
       syncedDirectMovistarMap = nextDirectMovistar;
+      notifyDirectMovistarChanged();
     }
     if (extras.length > 0) {
       discoveredExtraChannels = extras;
@@ -83867,6 +84049,15 @@ function registerIptvAndTdtRoutes(app2, deps) {
     iptvChannelResolveCache.clear();
     livePushHub.broadcastPublic("channels:health", { updatedAt: Date.now() });
   });
+  onDirectMovistarChanged(() => {
+    tdtHealthEpoch += 1;
+    reprioritizedPayloadCache.clear();
+    invalidateIptvChannelCache();
+    tdtCatalogResponseCache.clear();
+    tdtLastGoodPayloadByKey.clear();
+    iptvChannelResolveCache.clear();
+    livePushHub.broadcastPublic("channels:health", { updatedAt: Date.now() });
+  });
   const buildFreshTdtCatalogPayload = async (opts) => {
     const existingFlight = inFlightTdtRebuilds.get(opts.cacheKey);
     if (existingFlight) return existingFlight;
@@ -84420,7 +84611,9 @@ function registerIptvAndTdtRoutes(app2, deps) {
             }
           };
         }
-        const isRawMpegTs = /\.ts(?:\?|$)/i.test(sourceUrl);
+        const isRawMpegTs = /\.ts(?:\?|$)|\/(?:udp|rtp)\/\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}(?:[/?#]|$)/i.test(
+          sourceUrl
+        );
         const isDirectHls = track.resolverType === "tdt_hls" || track.resolverType === "direct_hls" || /\.m3u8(\?|$)/i.test(sourceUrl) || isRawMpegTs;
         if (sourceUrl.startsWith("/api/belix/stream/")) {
           if (!isAnyBelixConnected(belixSessionKey)) {
@@ -84472,14 +84665,18 @@ function registerIptvAndTdtRoutes(app2, deps) {
           );
           const referer = resolveKnownUpstreamReferer(cleanUrl, track.referer) || new URL(cleanUrl).origin + "/";
           const forceAac = forceAacOverride;
-          const isDirectMpegTs = /\.ts(?:\?|$)/i.test(cleanUrl);
+          const isUdpxyRelay = /\/(?:udp|rtp)\/\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}(?:[/?#]|$)/i.test(cleanUrl);
+          const isDirectMpegTs = /\.ts(?:\?|$)/i.test(cleanUrl) || isUdpxyRelay;
           if (isDvbHeadendStream(cleanUrl) || isDirectMpegTs) {
             if (isDirectMpegTs && !isDvbHeadendStream(cleanUrl)) {
-              try {
-                await assertSafeProxyUrl(cleanUrl);
-              } catch {
-                markTrackDown(sourceUrl, 403);
-                return null;
+              const allowLocalUdpxy = isUdpxyRelay && process.env.ALLOW_LOCAL_UDPXY === "1";
+              if (!allowLocalUdpxy) {
+                try {
+                  await assertSafeProxyUrl(cleanUrl);
+                } catch {
+                  markTrackDown(sourceUrl, 403);
+                  return null;
+                }
               }
             }
             if (triedDvbUrls.has(cleanUrl)) return null;
@@ -85999,7 +86196,7 @@ init_signalLearningEngine();
 init_bingetrixMovidy();
 init_gnulaHdExtractor();
 init_spanishSeriesExtractor();
-var DEPLOY_AUDIT_DIR_REL = path22.join("diagnostics", "deploy-audits");
+var DEPLOY_AUDIT_DIR_REL = path23.join("diagnostics", "deploy-audits");
 var MAX_LOCAL_AUDIT_FILES = 30;
 var RETENTION_MAX_ROWS_PG = 120;
 var cachedDeployId = null;
@@ -86018,15 +86215,15 @@ function getCurrentDeployId() {
   }
   const hash = crypto27.createHash("sha256");
   const candidateFiles = [
-    path22.resolve(process.cwd(), "dist-server", "server.mjs"),
-    path22.resolve(process.cwd(), "package.json")
+    path23.resolve(process.cwd(), "dist-server", "server.mjs"),
+    path23.resolve(process.cwd(), "package.json")
   ];
   let hashedFile = false;
   for (const filePath of candidateFiles) {
     try {
-      const stat = fs24.statSync(filePath);
+      const stat = fs25.statSync(filePath);
       if (stat.isFile()) {
-        hash.update(fs24.readFileSync(filePath));
+        hash.update(fs25.readFileSync(filePath));
         hashedFile = true;
         break;
       }
@@ -86412,16 +86609,16 @@ async function buildUserCorrelationFromPostgres(snapshot2) {
 }
 function writeDeployAuditDiskBackup(detail) {
   try {
-    const dir = path22.join(ENV.dataDir, DEPLOY_AUDIT_DIR_REL);
-    fs24.mkdirSync(dir, { recursive: true, mode: 448 });
-    fs24.writeFileSync(path22.join(dir, "latest-audit.md"), detail.markdownReport, { mode: 384 });
-    fs24.writeFileSync(path22.join(dir, "latest-audit.json"), JSON.stringify(detail), { mode: 384 });
-    fs24.writeFileSync(path22.join(dir, `${detail.id}.md`), detail.markdownReport, { mode: 384 });
-    const files = fs24.readdirSync(dir).filter((f) => f.startsWith("audit-") && f.endsWith(".md")).sort();
+    const dir = path23.join(ENV.dataDir, DEPLOY_AUDIT_DIR_REL);
+    fs25.mkdirSync(dir, { recursive: true, mode: 448 });
+    fs25.writeFileSync(path23.join(dir, "latest-audit.md"), detail.markdownReport, { mode: 384 });
+    fs25.writeFileSync(path23.join(dir, "latest-audit.json"), JSON.stringify(detail), { mode: 384 });
+    fs25.writeFileSync(path23.join(dir, `${detail.id}.md`), detail.markdownReport, { mode: 384 });
+    const files = fs25.readdirSync(dir).filter((f) => f.startsWith("audit-") && f.endsWith(".md")).sort();
     while (files.length > MAX_LOCAL_AUDIT_FILES) {
       const oldest = files.shift();
       if (oldest) {
-        fs24.rmSync(path22.join(dir, oldest), { force: true });
+        fs25.rmSync(path23.join(dir, oldest), { force: true });
       }
     }
   } catch (err) {
@@ -86913,9 +87110,9 @@ async function getLatestDeploySignalAudit(options) {
     return latestAuditMemoryCache;
   }
   try {
-    const diskPath = path22.join(ENV.dataDir, DEPLOY_AUDIT_DIR_REL, "latest-audit.json");
-    if (fs24.existsSync(diskPath)) {
-      const raw = JSON.parse(fs24.readFileSync(diskPath, "utf8"));
+    const diskPath = path23.join(ENV.dataDir, DEPLOY_AUDIT_DIR_REL, "latest-audit.json");
+    if (fs25.existsSync(diskPath)) {
+      const raw = JSON.parse(fs25.readFileSync(diskPath, "utf8"));
       latestAuditMemoryCache = raw;
       return raw;
     }
@@ -87740,10 +87937,10 @@ function registerOperationalRoutes(app2, deps) {
     if (cached) {
       return res.json(cached);
     }
-    const mobileApkPath = path23.join(ROOT_DIR, "public", "RIFFAN-TV.apk");
-    const tvApkPath = path23.join(ROOT_DIR, "public", "RIFFAN-TV-TV.apk");
-    const musicApkPath = path23.join(ROOT_DIR, "public", "RIFFAN-MUSIC.apk");
-    const getStatBytes = async (p) => fs25.promises.stat(p).then((s) => s.size).catch(() => 0);
+    const mobileApkPath = path24.join(ROOT_DIR, "public", "RIFFAN-TV.apk");
+    const tvApkPath = path24.join(ROOT_DIR, "public", "RIFFAN-TV-TV.apk");
+    const musicApkPath = path24.join(ROOT_DIR, "public", "RIFFAN-MUSIC.apk");
+    const getStatBytes = async (p) => fs26.promises.stat(p).then((s) => s.size).catch(() => 0);
     let [mobileBytes, tvBytes, musicBytes] = await Promise.all([
       getStatBytes(mobileApkPath),
       getStatBytes(tvApkPath),
@@ -95277,13 +95474,13 @@ function registerYouTubeCatalogRoutes(app2) {
 }
 
 // src/shared/initialPlayback.ts
-function encodeInitialPlayback(path43, result) {
+function encodeInitialPlayback(path44, result) {
   const { kind, found, requestedSeason, requestedEpisode } = result;
   if (!found || kind !== "movie" && kind !== "series" && kind !== "channel" && kind !== "match") return;
   if (!result[kind]) return;
   if (kind === "match" && (!result.match.isLive || !result.match.channels?.length)) return;
   const json = JSON.stringify({
-    path: path43.split("?")[0],
+    path: path44.split("?")[0],
     kind,
     found,
     [kind]: result[kind],
@@ -97433,8 +97630,8 @@ function extractUrlLocalePrefix(pathname) {
   }
   return { locale: null, strippedPathname: pathname || "/" };
 }
-function withUrlLocalePrefix(path43, locale) {
-  const clean2 = path43.startsWith("/") ? path43 : `/${path43}`;
+function withUrlLocalePrefix(path44, locale) {
+  const clean2 = path44.startsWith("/") ? path44 : `/${path44}`;
   const qIdx = clean2.indexOf("?");
   const pathnamePart = qIdx >= 0 ? clean2.slice(0, qIdx) : clean2;
   const queryPart = qIdx >= 0 ? clean2.slice(qIdx + 1) : "";
@@ -100968,15 +101165,42 @@ function registerDetailsAndSubtitlesRoutes(app2, deps) {
       }
       if (!cleanId || cleanId === "0") return res.status(400).json({ success: false });
       const langParam = String(req.query.lang || "es").toLowerCase() === "en" ? "en-US" : "es-ES";
-      const cacheKey = `v8|${effectiveMediaType}|${cleanId}|${langParam}|${movidyUrlHint}|${gnulaUrlHint}`;
+      const cacheKey = `v9|${effectiveMediaType}|${cleanId}|${langParam}`;
       const cached = !force ? richDetailsCache.get(cacheKey) : void 0;
       if (cached && Date.now() - cached.ts < 10 * 60 * 1e3) {
         return res.json({ success: true, details: cached.details });
       }
-      const indexedAudio = !force && effectiveMediaType === "movie" ? Promise.race([
-        loadPersistedVodOptionTree({ mediaType: "movie", tmdbId: cleanId }).then((tree) => tree.availableLanguages.filter((code) => tree.optionsByLanguage[code].some((opt) => opt.healthy && !opt.quarantined && Date.now() - opt.updatedAt < 5 * 6e4))).catch(() => []),
-        new Promise((resolve) => setTimeout(() => resolve([]), 220))
-      ]) : Promise.resolve([]);
+      const indexedAudioPromise = !force ? new Promise((resolve) => {
+        const timer = setTimeout(() => resolve([]), 220);
+        loadPersistedVodOptionTree({
+          mediaType: effectiveMediaType,
+          tmdbId: cleanId,
+          ...effectiveMediaType === "tv" ? { season: 1, episode: 1 } : {}
+        }).then((tree) => {
+          const langs = tree.availableLanguages.filter(
+            (code) => (code === "ES" || code === "LAT" || code === "VOSE" || code === "EN") && tree.optionsByLanguage[code].some(
+              (opt) => opt.healthy && !opt.quarantined && Date.now() - opt.updatedAt < 5 * 6e4
+            )
+          );
+          clearTimeout(timer);
+          resolve(langs);
+        }).catch(() => {
+          clearTimeout(timer);
+          resolve([]);
+        });
+      }) : Promise.resolve([]);
+      const preIndexedUrls = resolveIndexedVodUrls({
+        mediaType: effectiveMediaType,
+        tmdbId: cleanId,
+        titleHints: [cleanTitleHint, titleHint].filter(Boolean),
+        movidyUrl: movidyUrlHint || void 0,
+        gnulaUrl: gnulaUrlHint || void 0
+      });
+      const titleLogoEarlyPromise = fetchTmdbTitleLogo(
+        Number(cleanId),
+        effectiveMediaType,
+        req.query.lang === "en" ? "en" : "es"
+      ).catch(() => null);
       const data = await fetchTmdbJson(
         `/${effectiveMediaType}/${cleanId}`,
         {
@@ -101016,20 +101240,9 @@ function registerDetailsAndSubtitlesRoutes(app2, deps) {
           }).filter(Boolean)
         )
       );
-      const localizedTitleData = await resolveLocalizedTmdbTitle({
-        tmdbId: Number(cleanId),
-        mediaType: effectiveMediaType,
-        currentTitle: data.title || data.name || "",
-        originalTitle: data.original_title || data.original_name || "",
-        lang: langParam
-      });
-      const primaryTitle = localizedTitleData.title || titleHint || "T\xEDtulo";
       const originalTitle = data.original_title || data.original_name || "";
       const rawReleaseDate = String(data.release_date || data.first_air_date || "").trim();
       const tmdbYear = rawReleaseDate.split("-")[0] || "";
-      const todayIso = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-      const tmdbStatus = String(data.status || "").trim();
-      const isReleasedTmdbTitle = !/^(Planned|In Production|Rumored)$/i.test(tmdbStatus) && (!rawReleaseDate || rawReleaseDate <= todayIso);
       const rawCast = Array.isArray(data?.credits?.cast) ? data.credits.cast : [];
       const rawCrew = Array.isArray(data?.credits?.crew) ? data.credits.crew : [];
       const director = effectiveMediaType === "movie" ? rawCrew.find((c) => c.job === "Director")?.name : Array.isArray(data?.created_by) && data.created_by[0]?.name ? data.created_by[0].name : void 0;
@@ -101042,10 +101255,52 @@ function registerDetailsAndSubtitlesRoutes(app2, deps) {
       const tmdbImdbId = data?.imdb_id || data?.external_ids?.imdb_id || null;
       const altLocalizedTitles = extractLocalizedTmdbTitleHints2(data);
       const allTitleHints = Array.from(
-        new Set([primaryTitle, originalTitle, titleHint, ...altLocalizedTitles].filter(Boolean))
+        new Set([data.title || data.name || "", originalTitle, titleHint, ...altLocalizedTitles].filter(Boolean))
       );
-      const knownAudio = await indexedAudio;
-      const [allVideosResolved, probedLanguages, titleLogoUrl] = await Promise.all([
+      const resolvedIndexedUrls = resolveIndexedVodUrls({
+        mediaType: effectiveMediaType,
+        tmdbId: cleanId,
+        titleHints: allTitleHints,
+        movidyUrl: preIndexedUrls.movidyUrl || movidyUrlHint || void 0,
+        gnulaUrl: preIndexedUrls.gnulaUrl || gnulaUrlHint || void 0
+      });
+      const knownAudio = await indexedAudioPromise;
+      const localizedTitlePromise = resolveLocalizedTmdbTitle({
+        tmdbId: Number(cleanId),
+        mediaType: effectiveMediaType,
+        currentTitle: data.title || data.name || "",
+        originalTitle,
+        lang: langParam
+      }).catch(() => ({
+        title: data.title || data.name || "",
+        overview: data.overview || ""
+      }));
+      const probeWithCleanup = () => new Promise((resolve) => {
+        const timer = setTimeout(() => resolve([]), force ? 5200 : 4500);
+        probeAvailableLanguages({
+          tmdbId: cleanId,
+          imdbId: tmdbImdbId,
+          mediaType: effectiveMediaType,
+          season: effectiveMediaType === "tv" ? 1 : void 0,
+          episode: effectiveMediaType === "tv" ? 1 : void 0,
+          titleHints: allTitleHints,
+          movidyUrl: resolvedIndexedUrls.movidyUrl || void 0,
+          gnulaUrl: resolvedIndexedUrls.gnulaUrl || void 0,
+          vestUrl: String(req.query.vestUrl || "").trim() || void 0,
+          yearHint: tmdbYear || void 0,
+          directorHint: director || void 0,
+          runtimeMinHint: runtimeMin || void 0,
+          force
+        }).then((langs) => {
+          clearTimeout(timer);
+          resolve(langs);
+        }).catch(() => {
+          clearTimeout(timer);
+          resolve([]);
+        });
+      });
+      const [localizedTitleData, allVideosResolved, probedLanguages, titleLogoUrl] = await Promise.all([
+        localizedTitlePromise,
         (async () => {
           let vids = Array.isArray(data?.videos?.results) ? data.videos.results : [];
           if (vids.length === 0 && langParam !== "en-US") {
@@ -101058,28 +101313,10 @@ function registerDetailsAndSubtitlesRoutes(app2, deps) {
           }
           return vids;
         })(),
-        knownAudio.length ? knownAudio : Promise.race([
-          probeAvailableLanguages({
-            tmdbId: cleanId,
-            imdbId: tmdbImdbId,
-            mediaType: effectiveMediaType,
-            season: effectiveMediaType === "tv" ? 1 : void 0,
-            episode: effectiveMediaType === "tv" ? 1 : void 0,
-            titleHints: allTitleHints,
-            movidyUrl: movidyUrlHint || void 0,
-            gnulaUrl: gnulaUrlHint || void 0,
-            vestUrl: String(req.query.vestUrl || "").trim() || void 0,
-            yearHint: tmdbYear || void 0,
-            directorHint: director || void 0,
-            runtimeMinHint: runtimeMin || void 0,
-            force
-          }).catch(() => []),
-          new Promise(
-            (resolve) => setTimeout(() => resolve([]), force ? 8e3 : 6500)
-          )
-        ]),
-        fetchTmdbTitleLogo(Number(cleanId), effectiveMediaType, req.query.lang === "en" ? "en" : "es")
+        knownAudio.length ? Promise.resolve(knownAudio) : probeWithCleanup(),
+        titleLogoEarlyPromise
       ]);
+      const primaryTitle = localizedTitleData.title || titleHint || "T\xEDtulo";
       const origLang = String(data?.original_language || "").toLowerCase();
       const origCountries = Array.isArray(data?.origin_country) ? data.origin_country : [];
       const isSpanishNative = origLang === "es" || origCountries.includes("ES");
@@ -101126,7 +101363,9 @@ function registerDetailsAndSubtitlesRoutes(app2, deps) {
           languages: ["Espa\xF1ol", "VOSE"]
         })),
         availableLanguages,
-        watchProviders
+        watchProviders,
+        ...resolvedIndexedUrls.movidyUrl ? { movidyUrl: resolvedIndexedUrls.movidyUrl } : {},
+        ...resolvedIndexedUrls.gnulaUrl ? { gnulaUrl: resolvedIndexedUrls.gnulaUrl } : {}
       };
       if (availableLanguages.length > 0 && !knownAudio.length) {
         richDetailsCache.set(cacheKey, { details, ts: Date.now() });
@@ -101403,8 +101642,8 @@ function text2(value, max) {
 }
 function artwork(value) {
   if (typeof value !== "string") return "";
-  const path43 = value.replace(/^https:\/\/image\.tmdb\.org\/t\/p\/(?:original|w\d+)/, "");
-  return /^\/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(path43) ? "https://image.tmdb.org/t/p/w500" + path43 : "";
+  const path44 = value.replace(/^https:\/\/image\.tmdb\.org\/t\/p\/(?:original|w\d+)/, "");
+  return /^\/[a-zA-Z0-9_-]+\.(?:jpg|jpeg|png|webp)$/i.test(path44) ? "https://image.tmdb.org/t/p/w500" + path44 : "";
 }
 function parseAuthorizedVodCatalog(payload, request) {
   if (!payload || typeof payload !== "object") return empty2();
@@ -102862,73 +103101,85 @@ async function executeUniversalSearch(options) {
       if (outcome.series.length > 0) allSeriesPool.push(...outcome.series);
       if (outcome.live && outcome.live.length > 0) allLivePool.push(...outcome.live);
     };
-    const [pgRes, idxRes, warmRes, vestRes] = await Promise.all([
-      withTimedOutcome(deps.searchLocalPg(parsed, limit), 420),
-      withTimedOutcome(deps.searchLocalIndex(parsed, type, limit), 250),
-      withTimedOutcome(deps.searchWarmProviders(parsed, type, limit), 300),
-      withTimedOutcome(deps.searchVest(parsed, type), 250)
-    ]);
-    recordOutcome("postgres", pgRes, false);
-    recordOutcome("indexed_catalog", idxRes, false);
-    recordOutcome("warm_providers", warmRes, false);
-    recordOutcome("vest", vestRes, false);
     const externalPending = type === "live" ? [] : ["tmdb", "authorized_vod", "movidy", "gnula"];
-    if (phase === "fast" || type === "live") {
-      const rankedFast = rankCurrent();
-      const isComplete = type === "live";
-      return {
-        query: rawQuery,
-        parsed,
-        phase,
-        complete: isComplete,
-        cacheable: false,
-        degradedSources: Array.from(degradedSources),
-        pendingSources: isComplete ? [] : externalPending,
-        sourceStatus,
-        movies: rankedFast.movies,
-        series: rankedFast.series,
-        live: rankedFast.live,
-        total: rankedFast.movies.length + rankedFast.series.length + rankedFast.live.length,
-        elapsedMs: Date.now() - startedAt
-      };
+    const canRunExternalFanout = phase !== "fast" && type !== "live" && activeExternalFanouts < MAX_CONCURRENT_EXTERNAL_FANOUTS;
+    let acquiredExternalSlot = false;
+    let prefetchedExternal = null;
+    if (canRunExternalFanout) {
+      activeExternalFanouts += 1;
+      acquiredExternalSlot = true;
+      prefetchedExternal = [
+        { name: "tmdb", promise: withTimedOutcome(deps.searchTmdb(parsed, type, langParam), 4200) },
+        { name: "authorized_vod", promise: withTimedOutcome(deps.searchAuthorizedVod(parsed, type, langParam), 2400) },
+        { name: "movidy", promise: withTimedOutcome(deps.searchMovidy(parsed, type), 3600) },
+        { name: "gnula", promise: withTimedOutcome(deps.searchGnula(parsed, type), 3600) }
+      ];
     }
-    if (options.onBatch) {
-      const rankedFast = rankCurrent();
-      options.onBatch({
-        phase: "fast",
-        source: "local_fast",
-        complete: false,
-        degradedSources: Array.from(degradedSources),
-        pendingSources: [...externalPending],
-        movies: rankedFast.movies,
-        series: rankedFast.series,
-        live: rankedFast.live,
-        elapsedMs: Date.now() - startedAt
-      });
-    }
-    const pendingSet = new Set(externalPending);
-    if (activeExternalFanouts >= MAX_CONCURRENT_EXTERNAL_FANOUTS) {
-      const ranked = rankCurrent();
-      return {
-        query: rawQuery,
-        parsed,
-        phase: "full",
-        complete: false,
-        cacheable: false,
-        degradedSources: ["tmdb", "authorized_vod", "movidy", "gnula"],
-        pendingSources: [],
-        sourceStatus,
-        movies: ranked.movies,
-        series: ranked.series,
-        live: ranked.live,
-        total: ranked.movies.length + ranked.series.length + ranked.live.length,
-        elapsedMs: Date.now() - startedAt
-      };
-    }
-    activeExternalFanouts += 1;
     try {
-      const runExternalSource = async (name, task, timeoutMs) => {
-        const res = await withTimedOutcome(task, timeoutMs);
+      const [pgRes, idxRes, warmRes, vestRes] = await Promise.all([
+        withTimedOutcome(deps.searchLocalPg(parsed, limit), 420),
+        withTimedOutcome(deps.searchLocalIndex(parsed, type, limit), 250),
+        withTimedOutcome(deps.searchWarmProviders(parsed, type, limit), 300),
+        withTimedOutcome(deps.searchVest(parsed, type), 250)
+      ]);
+      recordOutcome("postgres", pgRes, false);
+      recordOutcome("indexed_catalog", idxRes, false);
+      recordOutcome("warm_providers", warmRes, false);
+      recordOutcome("vest", vestRes, false);
+      if (phase === "fast" || type === "live") {
+        const rankedFast = rankCurrent();
+        const isComplete = type === "live";
+        return {
+          query: rawQuery,
+          parsed,
+          phase,
+          complete: isComplete,
+          cacheable: false,
+          degradedSources: Array.from(degradedSources),
+          pendingSources: isComplete ? [] : externalPending,
+          sourceStatus,
+          movies: rankedFast.movies,
+          series: rankedFast.series,
+          live: rankedFast.live,
+          total: rankedFast.movies.length + rankedFast.series.length + rankedFast.live.length,
+          elapsedMs: Date.now() - startedAt
+        };
+      }
+      if (options.onBatch) {
+        const rankedFast = rankCurrent();
+        options.onBatch({
+          phase: "fast",
+          source: "local_fast",
+          complete: false,
+          degradedSources: Array.from(degradedSources),
+          pendingSources: [...externalPending],
+          movies: rankedFast.movies,
+          series: rankedFast.series,
+          live: rankedFast.live,
+          elapsedMs: Date.now() - startedAt
+        });
+      }
+      const pendingSet = new Set(externalPending);
+      if (!prefetchedExternal) {
+        const ranked = rankCurrent();
+        return {
+          query: rawQuery,
+          parsed,
+          phase: "full",
+          complete: false,
+          cacheable: false,
+          degradedSources: ["tmdb", "authorized_vod", "movidy", "gnula"],
+          pendingSources: [],
+          sourceStatus,
+          movies: ranked.movies,
+          series: ranked.series,
+          live: ranked.live,
+          total: ranked.movies.length + ranked.series.length + ranked.live.length,
+          elapsedMs: Date.now() - startedAt
+        };
+      }
+      const consumeExternalSource = async (name, taskPromise) => {
+        const res = await taskPromise;
         pendingSet.delete(name);
         recordOutcome(name, res, true);
         if (options.onBatch && (res.movies.length > 0 || res.series.length > 0)) {
@@ -102946,12 +103197,9 @@ async function executeUniversalSearch(options) {
           });
         }
       };
-      await Promise.all([
-        runExternalSource("tmdb", deps.searchTmdb(parsed, type, langParam), 4200),
-        runExternalSource("authorized_vod", deps.searchAuthorizedVod(parsed, type, langParam), 2400),
-        runExternalSource("movidy", deps.searchMovidy(parsed, type), 3600),
-        runExternalSource("gnula", deps.searchGnula(parsed, type), 3600)
-      ]);
+      await Promise.all(
+        prefetchedExternal.map((entry) => consumeExternalSource(entry.name, entry.promise))
+      );
       const midRanked = rankCurrent();
       const topMovie = midRanked.movies[0];
       const topSeries = midRanked.series[0];
@@ -102966,7 +103214,9 @@ async function executeUniversalSearch(options) {
         sourceStatus.live_fallback = { status: "skipped", itemsFound: 0, durationMs: 0 };
       }
     } finally {
-      activeExternalFanouts = Math.max(0, activeExternalFanouts - 1);
+      if (acquiredExternalSlot) {
+        activeExternalFanouts = Math.max(0, activeExternalFanouts - 1);
+      }
     }
     const finalRanked = rankCurrent();
     const complete = degradedSources.size === 0;
@@ -106899,14 +107149,18 @@ async function handleDirectExtractCases(params) {
     const knownReferer = resolveKnownUpstreamReferer(cleanCheckUrl);
     const originRef = knownReferer || new URL(cleanCheckUrl).origin + "/";
     const isCnStream = isChineseIptvStream(cleanCheckUrl);
-    const isDirectMpegTs = /\.ts(?:\?|$)/i.test(cleanCheckUrl);
+    const isUdpxyRelay = /\/(?:udp|rtp)\/\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}(?:[/?#]|$)/i.test(cleanCheckUrl);
+    const isDirectMpegTs = /\.ts(?:\?|$)/i.test(cleanCheckUrl) || isUdpxyRelay;
     const isDvb = isDvbHeadendStream(cleanCheckUrl) || isDirectMpegTs;
     if (isDvb) {
       if (isDirectMpegTs && !isDvbHeadendStream(cleanCheckUrl)) {
-        try {
-          await assertSafeProxyUrl(cleanCheckUrl);
-        } catch {
-          return sendErr(403, "URL de se\xF1al directa bloqueada por pol\xEDtica de seguridad.");
+        const allowLocalUdpxy = isUdpxyRelay && process.env.ALLOW_LOCAL_UDPXY === "1";
+        if (!allowLocalUdpxy) {
+          try {
+            await assertSafeProxyUrl(cleanCheckUrl);
+          } catch {
+            return sendErr(403, "URL de se\xF1al directa bloqueada por pol\xEDtica de seguridad.");
+          }
         }
       }
       const existingDvbPath = getActiveDvbSessionPath(cleanCheckUrl, dvbProfile);
@@ -108184,6 +108438,15 @@ async function resolveGnulaTracksForCatalog(opts) {
       episode: opts.effectiveEpisode,
       preferLang: opts.preferLang
     });
+    if (gnTracks.length > 0 && opts.resolvedTmdbId) {
+      rememberVodIdentity({
+        mediaType: opts.effectiveMediaType,
+        tmdbId: opts.resolvedTmdbId,
+        sourceFamily: "gnula",
+        canonicalUrl: gnUrl,
+        verifiedLangs: gnTracks.map((t) => String(t.lang || "")).filter(Boolean)
+      });
+    }
     return gnTracks;
   } catch {
     return [];
@@ -108516,7 +108779,6 @@ async function buildResolvedCatalogStreamResult(opts) {
 }
 
 // server/routes/streamExtractHelpers/catalogMediaExtractor.ts
-init_catalogRefreshService();
 init_vodSourceMapService();
 init_postgresClient();
 init_signalLearningEngine();
@@ -108670,59 +108932,33 @@ async function handleCatalogMediaExtract(params) {
   ).then((res) => {
     persistedSourceTracks = res;
   });
-  let resolvedMovidyUrl = effectiveMovidyUrl;
-  let resolvedGnulaUrl = effectiveGnulaUrl;
-  if ((!resolvedMovidyUrl || !resolvedGnulaUrl) && resolvedTmdbId) {
-    if (!resolvedMovidyUrl) {
-      resolvedMovidyUrl = lookupVodIdentity({
-        mediaType: effectiveMediaType,
-        tmdbId: resolvedTmdbId,
-        sourceFamily: "movidy"
-      })?.canonicalUrl || "";
-    }
-    if (!resolvedGnulaUrl) {
-      resolvedGnulaUrl = lookupVodIdentity({
-        mediaType: effectiveMediaType,
-        tmdbId: resolvedTmdbId,
-        sourceFamily: "gnula"
-      })?.canonicalUrl || "";
-    }
-  }
-  if ((!resolvedMovidyUrl || !resolvedGnulaUrl) && (combinedTitleHints.length > 0 || resolvedTmdbId)) {
-    const idxQuery = tmdbResolvedTitle || combinedTitleHints[0] || titleHint || "";
-    if (idxQuery.length >= 2) {
-      const idxMatches = searchIndexedCatalog(idxQuery, { mediaType: effectiveMediaType, limit: 8 });
-      const bestIdx = (resolvedTmdbId ? idxMatches.find((e) => Number(e.tmdbId || 0) === Number(resolvedTmdbId)) : null) || idxMatches.find(
-        (e) => (!resolvedTmdbId || !e.tmdbId) && areTitlesStrictlyEqual(e.title, combinedTitleHints)
-      );
-      if (bestIdx) {
-        if (!resolvedMovidyUrl && bestIdx.movidyUrl) resolvedMovidyUrl = bestIdx.movidyUrl;
-        if (!resolvedGnulaUrl && bestIdx.gnulaUrl) resolvedGnulaUrl = bestIdx.gnulaUrl;
-      }
-    }
-    if ((!resolvedMovidyUrl || !resolvedGnulaUrl) && resolvedTmdbId && isPostgresReady()) {
-      const numericTmdb = Number(resolvedTmdbId);
-      if (Number.isFinite(numericTmdb) && numericTmdb > 0) {
-        const pgTable2 = effectiveMediaType === "tv" ? "series" : "movies";
-        const pgRow = await withExtractTimeout2(
-          pgQuery(
-            `SELECT metadata FROM ${pgTable2} WHERE tmdb_id = $1 ORDER BY updated_at DESC LIMIT 1`,
-            [Math.trunc(numericTmdb)],
-            "vod_extract_pg_meta_urls"
-          ),
-          140,
-          null
-        );
-        const metaObj = pgRow?.rows?.[0]?.metadata;
-        if (metaObj && typeof metaObj === "object") {
-          const dbMovidy = typeof metaObj.movidyUrl === "string" ? metaObj.movidyUrl.trim() : "";
-          const dbGnula = typeof metaObj.gnulaUrl === "string" ? metaObj.gnulaUrl.trim() : "";
-          if (!resolvedMovidyUrl && dbMovidy) resolvedMovidyUrl = dbMovidy;
-          if (!resolvedGnulaUrl && dbGnula) resolvedGnulaUrl = dbGnula;
-        }
-      }
-    }
-  }
+  const ramVodUrls = resolveIndexedVodUrls({
+    mediaType: effectiveMediaType,
+    tmdbId: resolvedTmdbId || void 0,
+    titleHints: tmdbResolvedTitle ? [tmdbResolvedTitle, ...combinedTitleHints] : combinedTitleHints,
+    movidyUrl: effectiveMovidyUrl,
+    gnulaUrl: effectiveGnulaUrl
+  });
+  let resolvedMovidyUrl = ramVodUrls.movidyUrl;
+  let resolvedGnulaUrl = ramVodUrls.gnulaUrl;
+  const numericTmdbForPg = Number(resolvedTmdbId);
+  const pgMetaUrlsP = (!resolvedMovidyUrl || !resolvedGnulaUrl) && Number.isFinite(numericTmdbForPg) && numericTmdbForPg > 0 && isPostgresReady() ? withExtractTimeout2(
+    pgQuery(
+      `SELECT metadata FROM ${effectiveMediaType === "tv" ? "series" : "movies"} WHERE tmdb_id = $1 ORDER BY updated_at DESC LIMIT 1`,
+      [Math.trunc(numericTmdbForPg)],
+      "vod_extract_pg_meta_urls"
+    ),
+    110,
+    null
+  ).then((pgRow) => {
+    const metaObj = pgRow?.rows?.[0]?.metadata;
+    if (!metaObj || typeof metaObj !== "object") return { movidyUrl: "", gnulaUrl: "" };
+    const dbMovidy = typeof metaObj.movidyUrl === "string" ? metaObj.movidyUrl.trim() : "";
+    const dbGnula = typeof metaObj.gnulaUrl === "string" ? metaObj.gnulaUrl.trim() : "";
+    if (!resolvedMovidyUrl && dbMovidy) resolvedMovidyUrl = dbMovidy;
+    if (!resolvedGnulaUrl && dbGnula) resolvedGnulaUrl = dbGnula;
+    return { movidyUrl: dbMovidy, gnulaUrl: dbGnula };
+  }) : Promise.resolve({ movidyUrl: "", gnulaUrl: "" });
   const embed69P = !directOnly && (resolvedTmdbId || combinedTitleHints.length > 0) ? withExtractTimeout2(
     extractEmbed69SpanishTracks({
       tmdbId: resolvedTmdbId || void 0,
@@ -108747,17 +108983,20 @@ async function handleCatalogMediaExtract(params) {
   const movidyBudgetMs = getAdaptiveExtractorBudgetMs("movidy", 4400);
   const movidyStartAt = Date.now();
   const movidyP = withExtractTimeout2(
-    resolveMovidyTracksForCatalog({
-      effectiveMovidyUrl: resolvedMovidyUrl,
-      combinedTitleHints,
-      effectiveYearForExtract,
-      effectiveMediaType,
-      resolvedTmdbId,
-      tmdbDirector,
-      tmdbRuntimeMin,
-      season: effectiveSeason,
-      episode: effectiveEpisode
-    }),
+    (async () => {
+      const mvUrl = resolvedMovidyUrl || (await pgMetaUrlsP).movidyUrl || "";
+      return resolveMovidyTracksForCatalog({
+        effectiveMovidyUrl: mvUrl,
+        combinedTitleHints,
+        effectiveYearForExtract,
+        effectiveMediaType,
+        resolvedTmdbId,
+        tmdbDirector,
+        tmdbRuntimeMin,
+        season: effectiveSeason,
+        episode: effectiveEpisode
+      });
+    })(),
     movidyBudgetMs,
     []
   ).then((res) => {
@@ -108790,18 +109029,21 @@ async function handleCatalogMediaExtract(params) {
   const gnulaBudgetMs = getAdaptiveExtractorBudgetMs("gnula", 5600);
   const gnulaStartAt = Date.now();
   const gnulaExplicitP = resolvedGnulaUrl || combinedTitleHints.length > 0 ? withExtractTimeout2(
-    resolveGnulaTracksForCatalog({
-      effectiveGnulaUrl: resolvedGnulaUrl,
-      combinedTitleHints,
-      effectiveYearForExtract,
-      effectiveMediaType,
-      resolvedTmdbId,
-      tmdbDirector,
-      tmdbRuntimeMin,
-      effectiveSeason,
-      effectiveEpisode,
-      preferLang
-    }),
+    (async () => {
+      const gnUrl = resolvedGnulaUrl || (await pgMetaUrlsP).gnulaUrl || "";
+      return resolveGnulaTracksForCatalog({
+        effectiveGnulaUrl: gnUrl,
+        combinedTitleHints,
+        effectiveYearForExtract,
+        effectiveMediaType,
+        resolvedTmdbId,
+        tmdbDirector,
+        tmdbRuntimeMin,
+        effectiveSeason,
+        effectiveEpisode,
+        preferLang
+      });
+    })(),
     gnulaBudgetMs,
     []
   ).then((res) => {
@@ -109288,7 +109530,7 @@ async function handleCatalogMediaExtract(params) {
         retryTasks.push(
           withExtractTimeout2(
             resolveGnulaTracksForCatalog({
-              effectiveGnulaUrl,
+              effectiveGnulaUrl: resolvedGnulaUrl || effectiveGnulaUrl,
               combinedTitleHints,
               effectiveYearForExtract,
               effectiveMediaType,
@@ -109310,7 +109552,7 @@ async function handleCatalogMediaExtract(params) {
         retryTasks.push(
           withExtractTimeout2(
             resolveMovidyTracksForCatalog({
-              effectiveMovidyUrl,
+              effectiveMovidyUrl: resolvedMovidyUrl || effectiveMovidyUrl,
               combinedTitleHints,
               effectiveYearForExtract,
               effectiveMediaType,
@@ -118026,6 +118268,9 @@ var homeCache3 = new LruTtlCache(4, HOME_CACHE_TTL_MS);
 var programThumbsCache = new LruTtlCache(64, 30 * 60 * 1e3);
 var programDetailCache2 = new LruTtlCache(80, 8 * 60 * 1e3);
 var playResolveCache2 = new LruTtlCache(160, 8 * 60 * 1e3);
+onDirectMovistarChanged(() => {
+  homeCache3.clear();
+});
 function formatMadridHHMM2(ms) {
   try {
     return new Intl.DateTimeFormat("es-ES", {
@@ -138431,7 +138676,7 @@ var workerBridge = new BackgroundWorkerBridge();
 
 // server/routes/adminRoutes.ts
 init_env();
-import { z as z9 } from "zod";
+import { z as z10 } from "zod";
 init_logger();
 init_dvbTranscoder();
 init_vodManifestManager();
@@ -139718,8 +139963,466 @@ function registerAdminChannelBenchmarkRoutes(app2) {
   );
 }
 
-// server/routes/adminMasterCatalogRoutes.ts
+// server/routes/movistarM3uBridgeRoutes.ts
 import { z as z8 } from "zod";
+
+// server/services/movistarM3uBridgeService.ts
+init_env();
+init_logger();
+init_ssrfGuard();
+init_tlsFetch();
+import crypto46 from "node:crypto";
+import fs44 from "node:fs/promises";
+import path39 from "node:path";
+init_movistarDirectM3uService();
+var BRIDGES_FILENAME = "movistar-m3u-bridges.json";
+var MAX_BRIDGE_BYTES = 16 * 1024 * 1024;
+var DEFAULT_FETCH_TIMEOUT_MS = 1e4;
+function getBridgesFilePath() {
+  const dataRoot = path39.resolve(ENV.dataDir);
+  return path39.resolve(dataRoot, BRIDGES_FILENAME);
+}
+function normalizeOnlineM3uBridgeUrl(rawInput) {
+  const trimmed = String(rawInput || "").trim();
+  if (!trimmed) {
+    throw new Error("URL de playlist M3U vac\xEDa.");
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("URL de playlist M3U no v\xE1lida.");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Solo se permiten URLs http:// o https://.");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("No se permiten credenciales incrustadas en la URL.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === "github.com") {
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    if (parts.length >= 5 && (parts[2] === "blob" || parts[2] === "raw")) {
+      const owner = parts[0];
+      const repo = parts[1];
+      const refAndPath = parts.slice(3).join("/");
+      return `https://raw.githubusercontent.com/${owner}/${repo}/${refAndPath}`;
+    }
+  }
+  if (host === "gist.github.com") {
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    if (parts.length >= 2) {
+      const user = parts[0];
+      const gistId = parts[1];
+      const rest = parts.slice(2);
+      if (rest.length === 0) {
+        return `https://gist.githubusercontent.com/${user}/${gistId}/raw`;
+      }
+      if (rest[0] === "raw") {
+        return `https://gist.githubusercontent.com/${user}/${gistId}/${rest.join("/")}`;
+      }
+    }
+  }
+  return parsed.href;
+}
+async function validateUdpxyBaseUrl(rawUdpxy) {
+  const trimmed = String(rawUdpxy || "").trim().replace(/\/+$/, "");
+  if (!trimmed) return void 0;
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error("URL base de udpxy no v\xE1lida.");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("udpxyBaseUrl debe empezar por http:// o https://.");
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("udpxyBaseUrl no puede incluir credenciales.");
+  }
+  const allowLocalUdpxy = process.env.ALLOW_LOCAL_UDPXY === "1";
+  if (!allowLocalUdpxy) {
+    await assertSafeProxyUrl(parsed.href);
+  }
+  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, "");
+}
+var MULTICAST_LINE_RE = /^(rtp|udp):\/\/@?(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})(?:[/?#].*)?$/i;
+function rewriteMulticastM3uForUdpxy(m3uText, udpxyBaseUrl, mode = "udp") {
+  const cleanBase = String(udpxyBaseUrl || "").trim().replace(/\/+$/, "");
+  const targetMode = mode === "rtp" ? "rtp" : "udp";
+  const lines = String(m3uText || "").split(/\r?\n/);
+  let multicastCount = 0;
+  let rewrittenCount = 0;
+  const nextLines = lines.map((rawLine) => {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith("#")) return rawLine;
+    const pipeIdx = trimmed.indexOf("|");
+    const urlPart = (pipeIdx >= 0 ? trimmed.slice(0, pipeIdx) : trimmed).trim();
+    const pipeSuffix = pipeIdx >= 0 ? trimmed.slice(pipeIdx) : "";
+    const match = urlPart.match(MULTICAST_LINE_RE);
+    if (!match) return rawLine;
+    multicastCount += 1;
+    if (!cleanBase) return rawLine;
+    const host = match[2];
+    const port = Number(match[3]);
+    if (!Number.isFinite(port) || port < 1 || port > 65535) return rawLine;
+    rewrittenCount += 1;
+    return `${cleanBase}/${targetMode}/${host}:${port}${pipeSuffix}`;
+  });
+  return {
+    text: nextLines.join("\n"),
+    multicastCount,
+    rewrittenCount
+  };
+}
+function deriveDefaultLabel(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const tail = u.pathname.split("/").filter(Boolean).slice(-2).join("/");
+    return tail ? `Bridge ${tail}` : `Bridge ${u.hostname}`;
+  } catch {
+    return "Bridge Movistar M3U";
+  }
+}
+function buildBridgeId(rawUrl) {
+  const digest = crypto46.createHash("sha256").update(rawUrl).digest("hex").slice(0, 12);
+  return `m3u-bridge-${digest}`;
+}
+async function readMovistarM3uBridgeConfigs() {
+  const filePath = getBridgesFilePath();
+  try {
+    const raw = await fs44.readFile(filePath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item) => {
+      if (!item || typeof item !== "object") return false;
+      const rec = item;
+      return typeof rec.id === "string" && typeof rec.rawUrl === "string" && Boolean(rec.rawUrl);
+    });
+  } catch {
+    return [];
+  }
+}
+async function writeMovistarM3uBridgeConfigs(configs) {
+  const filePath = getBridgesFilePath();
+  await fs44.mkdir(path39.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  await fs44.writeFile(tmpPath, `${JSON.stringify(configs, null, 2)}
+`, "utf8");
+  await fs44.rename(tmpPath, filePath);
+}
+async function fetchOnlineM3uText(rawUrl, timeoutMs = DEFAULT_FETCH_TIMEOUT_MS) {
+  await assertSafeProxyUrl(rawUrl);
+  const headers2 = {
+    "User-Agent": "RiffanTV-M3U-Bridge/1.0",
+    Accept: "text/plain, application/vnd.apple.mpegurl, audio/x-mpegurl, */*"
+  };
+  try {
+    const u = new URL(rawUrl);
+    if (ENV.githubToken && (u.hostname === "api.github.com" || u.hostname === "raw.githubusercontent.com" || u.hostname === "gist.githubusercontent.com")) {
+      headers2["Authorization"] = `Bearer ${ENV.githubToken}`;
+    }
+  } catch {
+  }
+  const res = await streamingFetch(rawUrl, {
+    method: "GET",
+    headers: headers2,
+    timeoutMs
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const text3 = await res.text();
+  if (Buffer.byteLength(text3, "utf8") > MAX_BRIDGE_BYTES) {
+    throw new Error("La playlist M3U supera el l\xEDmite m\xE1ximo permitido (16 MB).");
+  }
+  if (!text3.includes("#EXTM3U") && !text3.includes("#EXTINF:")) {
+    throw new Error("El contenido descargado no parece una playlist M3U v\xE1lida.");
+  }
+  return text3;
+}
+function summarizeBridgedM3u(m3uText, sourceId, udpxyBaseUrl, multicastMode = "udp") {
+  const effectiveUdpxy = udpxyBaseUrl || process.env.MOVISTAR_UDPXY_BASE_URL || void 0;
+  const rewritten = rewriteMulticastM3uForUdpxy(m3uText, effectiveUdpxy, multicastMode);
+  const parsed = parseExtendedM3uPlaylist(rewritten.text, sourceId);
+  const matchedChannelSet = /* @__PURE__ */ new Set();
+  let matchedEntries = 0;
+  for (const entry of parsed) {
+    const chId = matchMovistarDirectChannelId(entry.name, entry.group || "");
+    if (chId) {
+      matchedEntries += 1;
+      matchedChannelSet.add(chId);
+    }
+  }
+  return {
+    rewrittenText: rewritten.text,
+    entryCount: parsed.length,
+    matchedEntries,
+    matchedChannels: Array.from(matchedChannelSet).sort(),
+    multicastCount: rewritten.multicastCount,
+    rewrittenMulticastCount: rewritten.rewrittenCount
+  };
+}
+async function addOrUpdateMovistarM3uBridge(input) {
+  const rawUrl = normalizeOnlineM3uBridgeUrl(input.url);
+  await assertSafeProxyUrl(rawUrl);
+  const udpxyBaseUrl = await validateUdpxyBaseUrl(input.udpxyBaseUrl);
+  const multicastMode = input.multicastMode === "rtp" ? "rtp" : "udp";
+  const id = buildBridgeId(rawUrl);
+  const now = Date.now();
+  const rawText = await fetchOnlineM3uText(rawUrl);
+  const summary = summarizeBridgedM3u(rawText, id, udpxyBaseUrl, multicastMode);
+  const configs = await readMovistarM3uBridgeConfigs();
+  const existingIdx = configs.findIndex((c) => c.id === id);
+  const prev = existingIdx >= 0 ? configs[existingIdx] : void 0;
+  const nextConfig = {
+    id,
+    label: String(input.label || "").trim() || prev?.label || deriveDefaultLabel(rawUrl),
+    sourceUrl: String(input.url).trim(),
+    rawUrl,
+    ...udpxyBaseUrl ? { udpxyBaseUrl } : {},
+    multicastMode,
+    enabled: true,
+    autoSync: input.autoSync !== false,
+    createdAt: prev?.createdAt ?? now,
+    updatedAt: now,
+    lastSyncAt: now,
+    lastEntryCount: summary.entryCount,
+    lastMatchedEntries: summary.matchedEntries,
+    lastMatchedChannels: summary.matchedChannels,
+    lastMulticastCount: summary.multicastCount
+  };
+  if (existingIdx >= 0) {
+    configs[existingIdx] = nextConfig;
+  } else {
+    configs.push(nextConfig);
+  }
+  await writeMovistarM3uBridgeConfigs(configs);
+  return {
+    bridge: nextConfig,
+    ok: true,
+    rawText,
+    rewrittenText: summary.rewrittenText,
+    entryCount: summary.entryCount,
+    matchedEntries: summary.matchedEntries,
+    matchedChannels: summary.matchedChannels,
+    multicastCount: summary.multicastCount,
+    rewrittenMulticastCount: summary.rewrittenMulticastCount
+  };
+}
+async function removeMovistarM3uBridge(id) {
+  const cleanId = String(id || "").trim();
+  if (!cleanId) return false;
+  const configs = await readMovistarM3uBridgeConfigs();
+  const next = configs.filter((c) => c.id !== cleanId);
+  if (next.length === configs.length) return false;
+  await writeMovistarM3uBridgeConfigs(next);
+  return true;
+}
+async function syncAllMovistarM3uBridges() {
+  const configs = await readMovistarM3uBridgeConfigs();
+  const results = [];
+  let changed = false;
+  for (const cfg of configs) {
+    if (!cfg.enabled) continue;
+    const now = Date.now();
+    try {
+      const rawText = await fetchOnlineM3uText(cfg.rawUrl);
+      const summary = summarizeBridgedM3u(rawText, cfg.id, cfg.udpxyBaseUrl, cfg.multicastMode);
+      cfg.lastSyncAt = now;
+      cfg.updatedAt = now;
+      cfg.lastError = void 0;
+      cfg.lastEntryCount = summary.entryCount;
+      cfg.lastMatchedEntries = summary.matchedEntries;
+      cfg.lastMatchedChannels = summary.matchedChannels;
+      cfg.lastMulticastCount = summary.multicastCount;
+      changed = true;
+      results.push({
+        bridge: { ...cfg },
+        ok: true,
+        rawText,
+        rewrittenText: summary.rewrittenText,
+        entryCount: summary.entryCount,
+        matchedEntries: summary.matchedEntries,
+        matchedChannels: summary.matchedChannels,
+        multicastCount: summary.multicastCount,
+        rewrittenMulticastCount: summary.rewrittenMulticastCount
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "sync_failed";
+      cfg.lastSyncAt = now;
+      cfg.updatedAt = now;
+      cfg.lastError = message;
+      changed = true;
+      logger.warn({ id: cfg.id, err: message }, "movistar_m3u_bridge_sync_failed");
+      results.push({
+        bridge: { ...cfg },
+        ok: false,
+        rawText: "",
+        rewrittenText: "",
+        entryCount: 0,
+        matchedEntries: 0,
+        matchedChannels: [],
+        multicastCount: 0,
+        rewrittenMulticastCount: 0,
+        error: message
+      });
+    }
+  }
+  if (changed) {
+    await writeMovistarM3uBridgeConfigs(configs);
+  }
+  return { results, bridges: configs };
+}
+
+// server/routes/movistarM3uBridgeRoutes.ts
+var upsertBridgeSchema = z8.object({
+  url: z8.string().trim().min(8).max(2e3),
+  label: z8.string().trim().max(120).optional(),
+  udpxyBaseUrl: z8.string().trim().max(500).optional(),
+  multicastMode: z8.enum(["udp", "rtp"]).optional().default("udp"),
+  autoSync: z8.boolean().optional().default(true)
+});
+function getActor(req) {
+  const admin = req.admin;
+  return admin?.email || admin?.sub || "admin";
+}
+function registerMovistarM3uBridgeRoutes(app2) {
+  app2.get(
+    "/api/admin/movistar-m3u-bridges",
+    requireAdminRequest,
+    asyncHandler(async (_req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const bridges = await readMovistarM3uBridgeConfigs();
+      res.json({
+        ok: true,
+        bridges,
+        activeMatchedChannels: getSyncedDirectMovistarChannelIds()
+      });
+    })
+  );
+  app2.post(
+    "/api/admin/movistar-m3u-bridges",
+    requireAdminRequest,
+    asyncHandler(async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const parsed = upsertBridgeSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        res.status(400).json({ ok: false, error: "Par\xE1metros de bridge M3U no v\xE1lidos." });
+        return;
+      }
+      try {
+        const result = await addOrUpdateMovistarM3uBridge(parsed.data);
+        const ingested = ingestDirectMovistarM3uText(result.rewrittenText, result.bridge.id);
+        await persistAdminAuditEvent({
+          actor: getActor(req),
+          action: "admin_movistar_m3u_bridge_upsert",
+          target: result.bridge.id,
+          severity: "info",
+          details: {
+            rawUrl: result.bridge.rawUrl,
+            entryCount: result.entryCount,
+            matchedEntries: result.matchedEntries,
+            multicastCount: result.multicastCount,
+            rewrittenMulticastCount: result.rewrittenMulticastCount
+          }
+        });
+        res.json({
+          ok: true,
+          bridge: result.bridge,
+          entryCount: result.entryCount,
+          matchedEntries: result.matchedEntries,
+          matchedChannels: result.matchedChannels,
+          multicastCount: result.multicastCount,
+          rewrittenMulticastCount: result.rewrittenMulticastCount,
+          activeMatchedChannels: getSyncedDirectMovistarChannelIds(),
+          ingested,
+          ...result.multicastCount > 0 && result.rewrittenMulticastCount === 0 ? {
+            warning: "La lista contiene flujos multicast rtp:// o udp://. Configura udpxyBaseUrl (o MOVISTAR_UDPXY_BASE_URL) para convertirlos a HTTP."
+          } : {}
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "No se pudo configurar el bridge M3U.";
+        const status = /ssrf|forbidden|private|local|bloqueada|no válida|no se permiten/i.test(
+          message
+        ) ? 400 : 502;
+        res.status(status).json({ ok: false, error: message });
+      }
+    })
+  );
+  app2.post(
+    "/api/admin/movistar-m3u-bridges/sync",
+    requireAdminRequest,
+    asyncHandler(async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const { results, bridges } = await syncAllMovistarM3uBridges();
+      let totalIngested = 0;
+      for (const r of results) {
+        if (r.ok && r.rewrittenText) {
+          const ing = ingestDirectMovistarM3uText(r.rewrittenText, r.bridge.id);
+          totalIngested += ing.matchedEntries;
+        }
+      }
+      await refreshLiveIptvRegistry(true).catch(() => void 0);
+      await persistAdminAuditEvent({
+        actor: getActor(req),
+        action: "admin_movistar_m3u_bridge_sync",
+        target: "all",
+        severity: "info",
+        details: {
+          bridgeCount: bridges.length,
+          syncedOk: results.filter((r) => r.ok).length,
+          totalIngested
+        }
+      });
+      res.json({
+        ok: true,
+        bridges,
+        results: results.map((r) => ({
+          id: r.bridge.id,
+          label: r.bridge.label,
+          ok: r.ok,
+          entryCount: r.entryCount,
+          matchedEntries: r.matchedEntries,
+          matchedChannels: r.matchedChannels,
+          multicastCount: r.multicastCount,
+          rewrittenMulticastCount: r.rewrittenMulticastCount,
+          ...r.error ? { error: r.error } : {}
+        })),
+        activeMatchedChannels: getSyncedDirectMovistarChannelIds()
+      });
+    })
+  );
+  app2.delete(
+    "/api/admin/movistar-m3u-bridges/:id",
+    requireAdminRequest,
+    asyncHandler(async (req, res) => {
+      res.setHeader("Cache-Control", "no-store");
+      const bridgeId = String(req.params.id || "").trim();
+      const deleted = await removeMovistarM3uBridge(bridgeId);
+      if (!deleted) {
+        res.status(404).json({ ok: false, error: "Bridge M3U no encontrado." });
+        return;
+      }
+      await refreshLiveIptvRegistry(true).catch(() => void 0);
+      await persistAdminAuditEvent({
+        actor: getActor(req),
+        action: "admin_movistar_m3u_bridge_delete",
+        target: bridgeId,
+        severity: "warn",
+        details: { deleted }
+      });
+      res.json({
+        ok: true,
+        deleted,
+        bridges: await readMovistarM3uBridgeConfigs()
+      });
+    })
+  );
+}
+
+// server/routes/adminMasterCatalogRoutes.ts
+import { z as z9 } from "zod";
 init_masterCatalogRepository();
 init_postgresClient();
 init_redisClient();
@@ -140358,130 +141061,130 @@ function stopMasterCatalogSyncScheduler() {
 
 // server/routes/adminMasterCatalogRoutes.ts
 init_ssrfGuard();
-function getActor(req) {
+function getActor2(req) {
   return req.adminClaims?.email || "admin";
 }
-var channelCreateSchema = z8.object({
-  id: z8.string().trim().min(2).max(96),
-  dial: z8.number().int().min(1).max(9999).optional(),
-  name: z8.string().trim().min(1).max(140),
-  shortMark: z8.string().trim().max(16).optional(),
-  brandTone: z8.string().trim().max(16).optional(),
-  network: z8.string().trim().max(80).optional(),
-  category: z8.string().trim().max(48).optional(),
-  quality: z8.string().trim().max(32).optional(),
-  description: z8.string().trim().max(360).optional(),
-  logoUrl: z8.string().trim().max(500).nullable().optional(),
-  priorityRank: z8.number().int().min(1).max(9999).optional(),
-  enabled: z8.boolean().optional(),
-  sourceUrl: z8.string().trim().max(1500).optional(),
-  sourceLabel: z8.string().trim().max(140).optional()
+var channelCreateSchema = z9.object({
+  id: z9.string().trim().min(2).max(96),
+  dial: z9.number().int().min(1).max(9999).optional(),
+  name: z9.string().trim().min(1).max(140),
+  shortMark: z9.string().trim().max(16).optional(),
+  brandTone: z9.string().trim().max(16).optional(),
+  network: z9.string().trim().max(80).optional(),
+  category: z9.string().trim().max(48).optional(),
+  quality: z9.string().trim().max(32).optional(),
+  description: z9.string().trim().max(360).optional(),
+  logoUrl: z9.string().trim().max(500).nullable().optional(),
+  priorityRank: z9.number().int().min(1).max(9999).optional(),
+  enabled: z9.boolean().optional(),
+  sourceUrl: z9.string().trim().max(1500).optional(),
+  sourceLabel: z9.string().trim().max(140).optional()
 });
-var channelPatchSchema = z8.object({
-  dial: z8.number().int().min(1).max(9999).optional(),
-  name: z8.string().trim().min(1).max(140).optional(),
-  category: z8.string().trim().max(48).optional(),
-  quality: z8.string().trim().max(32).optional(),
-  logoUrl: z8.string().trim().max(500).nullable().optional(),
-  priorityRank: z8.number().int().min(1).max(9999).optional(),
-  enabled: z8.boolean().optional()
+var channelPatchSchema = z9.object({
+  dial: z9.number().int().min(1).max(9999).optional(),
+  name: z9.string().trim().min(1).max(140).optional(),
+  category: z9.string().trim().max(48).optional(),
+  quality: z9.string().trim().max(32).optional(),
+  logoUrl: z9.string().trim().max(500).nullable().optional(),
+  priorityRank: z9.number().int().min(1).max(9999).optional(),
+  enabled: z9.boolean().optional()
 });
-var reorderSchema = z8.object({
-  items: z8.array(
-    z8.object({
-      id: z8.string().trim().min(1).max(96),
-      dial: z8.number().int().min(1).max(9999),
-      priorityRank: z8.number().int().min(1).max(9999).optional()
+var reorderSchema = z9.object({
+  items: z9.array(
+    z9.object({
+      id: z9.string().trim().min(1).max(96),
+      dial: z9.number().int().min(1).max(9999),
+      priorityRank: z9.number().int().min(1).max(9999).optional()
     })
   ).min(1).max(200)
 });
-var sourceCreateSchema = z8.object({
-  entityType: z8.enum(["channel", "movie", "episode"]),
-  entityId: z8.string().trim().min(1).max(128),
-  providerId: z8.string().trim().max(64).nullable().optional(),
-  protocol: z8.enum(["hls", "dash", "mp4", "dvb", "embed"]).optional(),
-  sourceUrl: z8.string().trim().min(3).max(1500),
-  label: z8.string().trim().max(140).optional(),
-  lang: z8.string().trim().max(16).optional(),
-  quality: z8.string().trim().max(32).optional(),
-  priorityMode: z8.enum(["auto", "manual"]).optional(),
-  manualPriority: z8.number().int().min(1).max(999).optional(),
-  tokenTtlSec: z8.number().int().min(5).max(86400).nullable().optional(),
-  isActive: z8.boolean().optional()
+var sourceCreateSchema = z9.object({
+  entityType: z9.enum(["channel", "movie", "episode"]),
+  entityId: z9.string().trim().min(1).max(128),
+  providerId: z9.string().trim().max(64).nullable().optional(),
+  protocol: z9.enum(["hls", "dash", "mp4", "dvb", "embed"]).optional(),
+  sourceUrl: z9.string().trim().min(3).max(1500),
+  label: z9.string().trim().max(140).optional(),
+  lang: z9.string().trim().max(16).optional(),
+  quality: z9.string().trim().max(32).optional(),
+  priorityMode: z9.enum(["auto", "manual"]).optional(),
+  manualPriority: z9.number().int().min(1).max(999).optional(),
+  tokenTtlSec: z9.number().int().min(5).max(86400).nullable().optional(),
+  isActive: z9.boolean().optional()
 });
-var sourcePatchSchema = z8.object({
-  sourceUrl: z8.string().trim().min(3).max(1500).optional(),
-  label: z8.string().trim().max(140).optional(),
-  isActive: z8.boolean().optional(),
-  priorityMode: z8.enum(["auto", "manual"]).optional(),
-  manualPriority: z8.number().int().min(1).max(999).optional(),
-  tokenTtlSec: z8.number().int().min(5).max(86400).nullable().optional()
+var sourcePatchSchema = z9.object({
+  sourceUrl: z9.string().trim().min(3).max(1500).optional(),
+  label: z9.string().trim().max(140).optional(),
+  isActive: z9.boolean().optional(),
+  priorityMode: z9.enum(["auto", "manual"]).optional(),
+  manualPriority: z9.number().int().min(1).max(999).optional(),
+  tokenTtlSec: z9.number().int().min(5).max(86400).nullable().optional()
 });
-var providerPatchSchema = z8.object({
-  enabled: z8.boolean().optional(),
-  maxConcurrency: z8.number().int().min(1).max(64).optional(),
-  rateLimitRpm: z8.number().int().min(10).max(2e3).optional(),
-  healthStatus: z8.string().trim().max(32).optional(),
-  healthScore: z8.number().min(0).max(100).optional(),
-  baseUrl: z8.string().trim().max(512).optional(),
-  name: z8.string().trim().min(1).max(120).optional()
+var providerPatchSchema = z9.object({
+  enabled: z9.boolean().optional(),
+  maxConcurrency: z9.number().int().min(1).max(64).optional(),
+  rateLimitRpm: z9.number().int().min(10).max(2e3).optional(),
+  healthStatus: z9.string().trim().max(32).optional(),
+  healthScore: z9.number().min(0).max(100).optional(),
+  baseUrl: z9.string().trim().max(512).optional(),
+  name: z9.string().trim().min(1).max(120).optional()
 });
-var movieUpsertSchema = z8.object({
-  id: z8.string().trim().max(96).optional(),
-  tmdbId: z8.number().int().positive().nullable().optional(),
-  title: z8.string().trim().min(1).max(220),
-  originalTitle: z8.string().trim().max(220).nullable().optional(),
-  year: z8.number().int().min(1900).max(2035).nullable().optional(),
-  overview: z8.string().max(2e3).optional(),
-  posterUrl: z8.string().max(600).nullable().optional(),
-  backdropUrl: z8.string().max(600).nullable().optional(),
-  popularity: z8.number().min(0).max(1e5).optional(),
-  rating: z8.number().min(0).max(10).optional(),
-  genres: z8.array(z8.string().max(48)).max(12).optional(),
-  languages: z8.array(z8.string().max(16)).max(12).optional(),
-  isActive: z8.boolean().optional()
+var movieUpsertSchema = z9.object({
+  id: z9.string().trim().max(96).optional(),
+  tmdbId: z9.number().int().positive().nullable().optional(),
+  title: z9.string().trim().min(1).max(220),
+  originalTitle: z9.string().trim().max(220).nullable().optional(),
+  year: z9.number().int().min(1900).max(2035).nullable().optional(),
+  overview: z9.string().max(2e3).optional(),
+  posterUrl: z9.string().max(600).nullable().optional(),
+  backdropUrl: z9.string().max(600).nullable().optional(),
+  popularity: z9.number().min(0).max(1e5).optional(),
+  rating: z9.number().min(0).max(10).optional(),
+  genres: z9.array(z9.string().max(48)).max(12).optional(),
+  languages: z9.array(z9.string().max(16)).max(12).optional(),
+  isActive: z9.boolean().optional()
 });
-var seriesUpsertSchema = z8.object({
-  id: z8.string().trim().max(96).optional(),
-  tmdbId: z8.number().int().positive().nullable().optional(),
-  title: z8.string().trim().min(1).max(220),
-  originalTitle: z8.string().trim().max(220).nullable().optional(),
-  year: z8.number().int().min(1900).max(2035).nullable().optional(),
-  overview: z8.string().max(2e3).optional(),
-  posterUrl: z8.string().max(600).nullable().optional(),
-  backdropUrl: z8.string().max(600).nullable().optional(),
-  popularity: z8.number().min(0).max(1e5).optional(),
-  rating: z8.number().min(0).max(10).optional(),
-  status: z8.string().max(32).optional(),
-  genres: z8.array(z8.string().max(48)).max(12).optional(),
-  languages: z8.array(z8.string().max(16)).max(12).optional(),
-  isActive: z8.boolean().optional()
+var seriesUpsertSchema = z9.object({
+  id: z9.string().trim().max(96).optional(),
+  tmdbId: z9.number().int().positive().nullable().optional(),
+  title: z9.string().trim().min(1).max(220),
+  originalTitle: z9.string().trim().max(220).nullable().optional(),
+  year: z9.number().int().min(1900).max(2035).nullable().optional(),
+  overview: z9.string().max(2e3).optional(),
+  posterUrl: z9.string().max(600).nullable().optional(),
+  backdropUrl: z9.string().max(600).nullable().optional(),
+  popularity: z9.number().min(0).max(1e5).optional(),
+  rating: z9.number().min(0).max(10).optional(),
+  status: z9.string().max(32).optional(),
+  genres: z9.array(z9.string().max(48)).max(12).optional(),
+  languages: z9.array(z9.string().max(16)).max(12).optional(),
+  isActive: z9.boolean().optional()
 });
-var episodeUpsertSchema = z8.object({
-  seriesId: z8.string().trim().min(1).max(96),
-  seasonNumber: z8.number().int().min(0).max(99),
-  episodeNumber: z8.number().int().min(1).max(999),
-  episodeTitle: z8.string().trim().min(1).max(220),
-  overview: z8.string().max(2e3).optional(),
-  stillUrl: z8.string().max(600).nullable().optional(),
-  sourceUrl: z8.string().trim().max(1500).optional(),
-  lang: z8.string().trim().max(16).optional(),
-  quality: z8.string().trim().max(32).optional()
+var episodeUpsertSchema = z9.object({
+  seriesId: z9.string().trim().min(1).max(96),
+  seasonNumber: z9.number().int().min(0).max(99),
+  episodeNumber: z9.number().int().min(1).max(999),
+  episodeTitle: z9.string().trim().min(1).max(220),
+  overview: z9.string().max(2e3).optional(),
+  stillUrl: z9.string().max(600).nullable().optional(),
+  sourceUrl: z9.string().trim().max(1500).optional(),
+  lang: z9.string().trim().max(16).optional(),
+  quality: z9.string().trim().max(32).optional()
 });
-var mergeDuplicatesSchema = z8.object({
-  entityType: z8.enum(["movie", "series"]),
-  winnerId: z8.string().trim().min(1).max(96),
-  loserIds: z8.array(z8.string().trim().min(1).max(96)).min(1).max(25)
+var mergeDuplicatesSchema = z9.object({
+  entityType: z9.enum(["movie", "series"]),
+  winnerId: z9.string().trim().min(1).max(96),
+  loserIds: z9.array(z9.string().trim().min(1).max(96)).min(1).max(25)
 });
-var sportsChannelLinkSchema = z8.object({
-  channelId: z8.string().trim().min(1).max(96),
-  priorityRank: z8.number().int().min(1).max(999).optional(),
-  manualPinned: z8.boolean().optional().default(true),
-  matchReason: z8.string().trim().max(200).optional().default("Vinculado manualmente desde /admin")
+var sportsChannelLinkSchema = z9.object({
+  channelId: z9.string().trim().min(1).max(96),
+  priorityRank: z9.number().int().min(1).max(999).optional(),
+  manualPinned: z9.boolean().optional().default(true),
+  matchReason: z9.string().trim().max(200).optional().default("Vinculado manualmente desde /admin")
 });
-var syncTriggerSchema = z8.object({
-  scope: z8.enum(["all", "providers", "channels", "vod", "sports", "epg", "health"]).optional().default("all"),
-  forceResync: z8.boolean().optional().default(false)
+var syncTriggerSchema = z9.object({
+  scope: z9.enum(["all", "providers", "channels", "vod", "sports", "epg", "health"]).optional().default("all"),
+  forceResync: z9.boolean().optional().default(false)
 });
 async function validateExternalUrlIfHttp(url) {
   const clean2 = String(url || "").trim();
@@ -140627,7 +141330,7 @@ function registerAdminMasterCatalogRoutes(app2) {
       clearSignalScoreL1Cache();
       await invalidateRedisCatalogDomain("channels");
       await persistAdminAuditEvent({
-        actor: getActor(req),
+        actor: getActor2(req),
         action: "master_channel_upsert",
         target: d.id,
         severity: "info",
@@ -140671,7 +141374,7 @@ function registerAdminMasterCatalogRoutes(app2) {
       clearSignalScoreL1Cache();
       await invalidateRedisCatalogDomain("channels");
       await persistAdminAuditEvent({
-        actor: getActor(req),
+        actor: getActor2(req),
         action: "master_channel_patch",
         target: channelId,
         severity: "info",
@@ -140694,7 +141397,7 @@ function registerAdminMasterCatalogRoutes(app2) {
       clearSignalScoreL1Cache();
       await invalidateRedisCatalogDomain("channels");
       await persistAdminAuditEvent({
-        actor: getActor(req),
+        actor: getActor2(req),
         action: "master_channels_reorder",
         target: "channels",
         severity: "info",
@@ -140728,7 +141431,7 @@ function registerAdminMasterCatalogRoutes(app2) {
       clearSignalScoreL1Cache();
       await invalidateRedisCatalogDomain("providers");
       await persistAdminAuditEvent({
-        actor: getActor(req),
+        actor: getActor2(req),
         action: "master_provider_patch",
         target: providerId,
         severity: "info",
@@ -140803,7 +141506,7 @@ function registerAdminMasterCatalogRoutes(app2) {
       clearSignalScoreL1Cache();
       await invalidateRedisCatalogDomain("signals");
       await persistAdminAuditEvent({
-        actor: getActor(req),
+        actor: getActor2(req),
         action: "master_source_create",
         target: id || parsed.data.entityId,
         severity: "info",
@@ -140836,7 +141539,7 @@ function registerAdminMasterCatalogRoutes(app2) {
       clearSignalScoreL1Cache();
       await invalidateRedisCatalogDomain("signals");
       await persistAdminAuditEvent({
-        actor: getActor(req),
+        actor: getActor2(req),
         action: "master_source_patch",
         target: sourceId,
         severity: "info",
@@ -140855,7 +141558,7 @@ function registerAdminMasterCatalogRoutes(app2) {
         channelIds: channelId ? [channelId] : void 0
       });
       await persistAdminAuditEvent({
-        actor: getActor(req),
+        actor: getActor2(req),
         action: "master_sources_probe_and_score",
         target: channelId || "all",
         severity: "info",
@@ -140908,7 +141611,7 @@ function registerAdminMasterCatalogRoutes(app2) {
       const id = await upsertMasterMovie(parsed.data);
       await invalidateRedisCatalogDomain("movies");
       await persistAdminAuditEvent({
-        actor: getActor(req),
+        actor: getActor2(req),
         action: "master_movie_upsert",
         target: id || parsed.data.title,
         severity: "info",
@@ -140932,7 +141635,7 @@ function registerAdminMasterCatalogRoutes(app2) {
       const id = await upsertMasterSeries(parsed.data);
       await invalidateRedisCatalogDomain("series");
       await persistAdminAuditEvent({
-        actor: getActor(req),
+        actor: getActor2(req),
         action: "master_series_upsert",
         target: id || parsed.data.title,
         severity: "info",
@@ -140990,7 +141693,7 @@ function registerAdminMasterCatalogRoutes(app2) {
       const result = await mergeDuplicateCatalogEntries(parsed.data);
       await invalidateRedisCatalogDomain(parsed.data.entityType === "movie" ? "movies" : "series");
       await persistAdminAuditEvent({
-        actor: getActor(req),
+        actor: getActor2(req),
         action: "master_catalog_merge_duplicates",
         target: parsed.data.winnerId,
         severity: "warn",
@@ -141044,7 +141747,7 @@ function registerAdminMasterCatalogRoutes(app2) {
       });
       await invalidateRedisCatalogDomain("sports");
       await persistAdminAuditEvent({
-        actor: getActor(req),
+        actor: getActor2(req),
         action: "master_sports_channel_link",
         target: `${eventId}->${parsed.data.channelId}`,
         severity: "info",
@@ -141089,7 +141792,7 @@ function registerAdminMasterCatalogRoutes(app2) {
         forceResync: parsed.data.forceResync
       });
       await persistAdminAuditEvent({
-        actor: getActor(req),
+        actor: getActor2(req),
         action: "master_catalog_manual_sync",
         target: parsed.data.scope,
         severity: summary.ok ? "info" : "warn",
@@ -141779,29 +142482,29 @@ function registerAdminRoutes(app2, deps) {
     });
     res.json({ ok: true, relativePath });
   }));
-  const adminProviderAccountSchema = z9.object({
-    username: z9.string().min(1).max(160),
-    password: z9.string().max(160).optional().default(""),
-    active: z9.boolean().optional().default(true)
+  const adminProviderAccountSchema = z10.object({
+    username: z10.string().min(1).max(160),
+    password: z10.string().max(160).optional().default(""),
+    active: z10.boolean().optional().default(true)
   });
-  const adminProviderCreateSchema = z9.object({
-    id: z9.string().trim().min(2).max(64),
-    kind: z9.enum(["belix", "xtream"]).optional().default("xtream"),
-    name: z9.string().trim().min(1).max(64),
-    baseUrl: z9.string().trim().min(4).max(512),
-    accentColor: z9.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
-    enabled: z9.boolean().optional().default(true),
-    accounts: z9.array(adminProviderAccountSchema).min(1).max(24)
+  const adminProviderCreateSchema = z10.object({
+    id: z10.string().trim().min(2).max(64),
+    kind: z10.enum(["belix", "xtream"]).optional().default("xtream"),
+    name: z10.string().trim().min(1).max(64),
+    baseUrl: z10.string().trim().min(4).max(512),
+    accentColor: z10.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
+    enabled: z10.boolean().optional().default(true),
+    accounts: z10.array(adminProviderAccountSchema).min(1).max(24)
   });
-  const adminProviderPatchSchema = z9.object({
-    kind: z9.enum(["belix", "xtream"]).optional(),
-    name: z9.string().trim().min(1).max(64).optional(),
-    baseUrl: z9.string().trim().min(4).max(512).optional(),
-    accentColor: z9.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
-    enabled: z9.boolean().optional(),
-    accounts: z9.array(adminProviderAccountSchema).min(1).max(24).optional(),
-    toggleAccountIndex: z9.number().int().min(0).max(50).optional(),
-    toggleAccountActive: z9.boolean().optional()
+  const adminProviderPatchSchema = z10.object({
+    kind: z10.enum(["belix", "xtream"]).optional(),
+    name: z10.string().trim().min(1).max(64).optional(),
+    baseUrl: z10.string().trim().min(4).max(512).optional(),
+    accentColor: z10.string().trim().regex(/^#[0-9a-fA-F]{3,8}$/).optional(),
+    enabled: z10.boolean().optional(),
+    accounts: z10.array(adminProviderAccountSchema).min(1).max(24).optional(),
+    toggleAccountIndex: z10.number().int().min(0).max(50).optional(),
+    toggleAccountActive: z10.boolean().optional()
   });
   app2.get("/api/admin/providers", requireAdminRequest, asyncHandler(async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -141946,30 +142649,30 @@ function registerAdminRoutes(app2, deps) {
       res.status(500).json({ ok: false, error: message });
     }
   });
-  const adminLiveChannelTrackSchema = z9.object({
-    id: z9.string().min(1).max(96),
-    label: z9.string().min(1).max(120),
-    lang: z9.string().max(10).optional(),
-    quality: z9.string().max(24).optional(),
-    sourceUrl: z9.string().min(1).max(1e3),
-    resolverType: z9.string().max(32).optional(),
-    referer: z9.string().max(500).optional()
+  const adminLiveChannelTrackSchema = z10.object({
+    id: z10.string().min(1).max(96),
+    label: z10.string().min(1).max(120),
+    lang: z10.string().max(10).optional(),
+    quality: z10.string().max(24).optional(),
+    sourceUrl: z10.string().min(1).max(1e3),
+    resolverType: z10.string().max(32).optional(),
+    referer: z10.string().max(500).optional()
   });
-  const adminLiveChannelUpsertSchema = z9.object({
-    id: z9.string().min(2).max(96),
-    dial: z9.number().int().min(1).max(9999).optional(),
-    name: z9.string().min(1).max(140),
-    shortMark: z9.string().max(16).optional(),
-    brandTone: z9.string().max(16).optional(),
-    network: z9.string().max(80).optional(),
-    category: z9.string().max(48).optional(),
-    quality: z9.string().max(32).optional(),
-    description: z9.string().max(360).optional(),
-    logoUrl: z9.string().max(500).nullable().optional(),
-    countryCode: z9.string().max(8).nullable().optional(),
-    sourceHub: z9.string().max(32).nullable().optional(),
-    enabled: z9.boolean().optional(),
-    tracks: z9.array(adminLiveChannelTrackSchema).min(1).max(16)
+  const adminLiveChannelUpsertSchema = z10.object({
+    id: z10.string().min(2).max(96),
+    dial: z10.number().int().min(1).max(9999).optional(),
+    name: z10.string().min(1).max(140),
+    shortMark: z10.string().max(16).optional(),
+    brandTone: z10.string().max(16).optional(),
+    network: z10.string().max(80).optional(),
+    category: z10.string().max(48).optional(),
+    quality: z10.string().max(32).optional(),
+    description: z10.string().max(360).optional(),
+    logoUrl: z10.string().max(500).nullable().optional(),
+    countryCode: z10.string().max(8).nullable().optional(),
+    sourceHub: z10.string().max(32).nullable().optional(),
+    enabled: z10.boolean().optional(),
+    tracks: z10.array(adminLiveChannelTrackSchema).min(1).max(16)
   });
   app2.get("/api/admin/live-channels", requireAdminRequest, async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
@@ -142034,33 +142737,34 @@ function registerAdminRoutes(app2, deps) {
   });
   registerAdminChannelBenchmarkRoutes(app2);
   registerAdminMasterCatalogRoutes(app2);
+  registerMovistarM3uBridgeRoutes(app2);
 }
 
 // server/routes/masterCatalogPublicRoutes.ts
-import { z as z10 } from "zod";
+import { z as z11 } from "zod";
 init_masterCatalogRepository();
 init_redisCatalogCache();
 init_channelHealthMonitor();
-var playbackTelemetrySchema = z10.object({
-  sampleId: z10.string().trim().min(1).max(80).optional(),
-  uid: z10.string().trim().max(80).nullable().optional(),
-  platform: z10.string().trim().max(32).optional().default("web"),
-  deviceProfile: z10.string().trim().max(32).optional(),
-  vertical: z10.string().trim().max(32).optional().default("tv"),
-  entityType: z10.enum(["channel", "movie", "episode", "sports_event"]).optional().default("channel"),
-  entityId: z10.string().trim().max(128).nullable().optional(),
-  channelId: z10.string().trim().max(96).nullable().optional(),
-  sourceId: z10.string().trim().max(128).nullable().optional(),
-  sourceUrl: z10.string().trim().max(1024).nullable().optional(),
-  ttffMs: z10.number().finite().min(0).max(6e4).optional(),
-  startupMs: z10.number().finite().min(0).max(6e4),
-  rebufferCount: z10.number().int().min(0).max(200).optional().default(0),
-  rebufferMs: z10.number().int().min(0).max(6e5).optional().default(0),
-  bitrateKbps: z10.number().int().min(0).max(2e5).nullable().optional(),
-  resolution: z10.string().trim().max(32).nullable().optional(),
-  failoverUsed: z10.boolean().optional().default(false),
-  failed: z10.boolean().optional().default(false),
-  errorCode: z10.string().trim().max(80).nullable().optional()
+var playbackTelemetrySchema = z11.object({
+  sampleId: z11.string().trim().min(1).max(80).optional(),
+  uid: z11.string().trim().max(80).nullable().optional(),
+  platform: z11.string().trim().max(32).optional().default("web"),
+  deviceProfile: z11.string().trim().max(32).optional(),
+  vertical: z11.string().trim().max(32).optional().default("tv"),
+  entityType: z11.enum(["channel", "movie", "episode", "sports_event"]).optional().default("channel"),
+  entityId: z11.string().trim().max(128).nullable().optional(),
+  channelId: z11.string().trim().max(96).nullable().optional(),
+  sourceId: z11.string().trim().max(128).nullable().optional(),
+  sourceUrl: z11.string().trim().max(1024).nullable().optional(),
+  ttffMs: z11.number().finite().min(0).max(6e4).optional(),
+  startupMs: z11.number().finite().min(0).max(6e4),
+  rebufferCount: z11.number().int().min(0).max(200).optional().default(0),
+  rebufferMs: z11.number().int().min(0).max(6e5).optional().default(0),
+  bitrateKbps: z11.number().int().min(0).max(2e5).nullable().optional(),
+  resolution: z11.string().trim().max(32).nullable().optional(),
+  failoverUsed: z11.boolean().optional().default(false),
+  failed: z11.boolean().optional().default(false),
+  errorCode: z11.string().trim().max(80).nullable().optional()
 });
 function registerMasterCatalogPublicRoutes(app2) {
   const telemetryLimiter = createSlidingWindowRateLimiter({
@@ -142564,11 +143268,11 @@ data: ${JSON.stringify(payload)}
 
 // server/routes/authRoutes.ts
 init_env();
-import { z as z11 } from "zod";
+import { z as z12 } from "zod";
 
 // server/services/googleAuthService.ts
 init_env();
-import crypto46 from "crypto";
+import crypto47 from "crypto";
 function getGoogleClientId() {
   return String(process.env.GOOGLE_CLIENT_ID || ENV.googleClientId || "").trim();
 }
@@ -142593,19 +143297,19 @@ function getPublicGoogleAuthConfig(originFallback) {
 }
 function getStateSecret() {
   const raw = ENV.jwtSecret || getGoogleClientSecret() || process.env.ADMIN_SESSION_SECRET || "riffan-google-oauth-state-fallback";
-  return crypto46.createHash("sha256").update(raw).digest("hex");
+  return crypto47.createHash("sha256").update(raw).digest("hex");
 }
 function createSignedOAuthState(returnTo = "/") {
   const safeReturnTo = typeof returnTo === "string" && returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo.slice(0, 200) : "/";
   const payload = Buffer.from(
     JSON.stringify({
-      nonce: crypto46.randomBytes(12).toString("hex"),
+      nonce: crypto47.randomBytes(12).toString("hex"),
       returnTo: safeReturnTo,
       exp: Date.now() + 10 * 60 * 1e3
     }),
     "utf8"
   ).toString("base64url");
-  const sig = crypto46.createHmac("sha256", getStateSecret()).update(payload).digest("base64url");
+  const sig = crypto47.createHmac("sha256", getStateSecret()).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
 function verifySignedOAuthState(state2) {
@@ -142615,10 +143319,10 @@ function verifySignedOAuthState(state2) {
     return { valid: false, returnTo: "/" };
   }
   const [payload, sig] = parts;
-  const expected = crypto46.createHmac("sha256", getStateSecret()).update(payload).digest("base64url");
+  const expected = crypto47.createHmac("sha256", getStateSecret()).update(payload).digest("base64url");
   const bufA = Buffer.from(sig, "utf8");
   const bufB = Buffer.from(expected, "utf8");
-  if (bufA.length !== bufB.length || !crypto46.timingSafeEqual(bufA, bufB)) {
+  if (bufA.length !== bufB.length || !crypto47.timingSafeEqual(bufA, bufB)) {
     return { valid: false, returnTo: "/" };
   }
   try {
@@ -142706,25 +143410,25 @@ async function exchangeGoogleAuthCodeForProfile(params) {
 
 // server/routes/authRoutes.ts
 init_repositories();
-var RecentChannelBodySchema = z11.object({
-  channelId: z11.string().trim().min(1).max(160),
-  channelName: z11.string().trim().min(1).max(200),
-  sourceUrl: z11.string().trim().min(1).max(2048),
-  dial: z11.number().int().min(0).max(99999).nullable().optional(),
-  logoUrl: z11.string().trim().max(2048).nullable().optional()
+var RecentChannelBodySchema = z12.object({
+  channelId: z12.string().trim().min(1).max(160),
+  channelName: z12.string().trim().min(1).max(200),
+  sourceUrl: z12.string().trim().min(1).max(2048),
+  dial: z12.number().int().min(0).max(99999).nullable().optional(),
+  logoUrl: z12.string().trim().max(2048).nullable().optional()
 });
-var VodResumeBodySchema = z11.object({
-  itemId: z11.string().trim().min(1).max(160),
-  mediaType: z11.enum(["movie", "tv"]).default("movie"),
-  tmdbId: z11.number().int().min(1).max(999999999).nullable().optional(),
-  title: z11.string().trim().min(1).max(300),
-  poster: z11.string().trim().max(2048).nullable().optional(),
-  backdrop: z11.string().trim().max(2048).nullable().optional(),
-  season: z11.number().int().min(1).max(200).nullable().optional(),
-  episode: z11.number().int().min(1).max(5e3).nullable().optional(),
-  resumeTimeSec: z11.number().min(0).max(86400),
-  durationSec: z11.number().min(0).max(86400).default(0),
-  deviceKind: z11.string().trim().max(20).nullable().optional()
+var VodResumeBodySchema = z12.object({
+  itemId: z12.string().trim().min(1).max(160),
+  mediaType: z12.enum(["movie", "tv"]).default("movie"),
+  tmdbId: z12.number().int().min(1).max(999999999).nullable().optional(),
+  title: z12.string().trim().min(1).max(300),
+  poster: z12.string().trim().max(2048).nullable().optional(),
+  backdrop: z12.string().trim().max(2048).nullable().optional(),
+  season: z12.number().int().min(1).max(200).nullable().optional(),
+  episode: z12.number().int().min(1).max(5e3).nullable().optional(),
+  resumeTimeSec: z12.number().min(0).max(86400),
+  durationSec: z12.number().min(0).max(86400).default(0),
+  deviceKind: z12.string().trim().max(20).nullable().optional()
 });
 var AUTH_COOKIE_NAME = "riffan_auth_token";
 var COOKIE_MAX_AGE_SEC = 14 * 24 * 60 * 60;
@@ -143362,8 +144066,8 @@ function registerAuthRoutes(app2) {
 init_env();
 init_ssrfGuard();
 init_tizenConfigGenerator();
-import fs44 from "fs";
-import path39 from "path";
+import fs45 from "fs";
+import path40 from "path";
 var MAX_MANIFEST_FILES = 400;
 var SKIP_EXTS = /* @__PURE__ */ new Set([".apk", ".wgt", ".map", ".ipa", ".aab"]);
 var SKIP_FILES = /* @__PURE__ */ new Set(["sw.js", "config.xml", "registerSW.js"]);
@@ -143371,19 +144075,19 @@ function walkSafeDistFiles(baseDir, currentDir, out) {
   if (out.length >= MAX_MANIFEST_FILES) return;
   let entries = [];
   try {
-    entries = fs44.readdirSync(currentDir, { withFileTypes: true });
+    entries = fs45.readdirSync(currentDir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     if (out.length >= MAX_MANIFEST_FILES) break;
-    const fullPath = path39.join(currentDir, entry.name);
-    const rel = path39.relative(baseDir, fullPath).replace(/\\/g, "/");
+    const fullPath = path40.join(currentDir, entry.name);
+    const rel = path40.relative(baseDir, fullPath).replace(/\\/g, "/");
     if (entry.isDirectory()) {
       if (rel === "assets/aistudio" || rel.startsWith(".")) continue;
       walkSafeDistFiles(baseDir, fullPath, out);
     } else if (entry.isFile()) {
-      const ext = path39.extname(entry.name).toLowerCase();
+      const ext = path40.extname(entry.name).toLowerCase();
       if (SKIP_EXTS.has(ext) || SKIP_FILES.has(entry.name) || entry.name.startsWith("workbox-")) {
         continue;
       }
@@ -143419,10 +144123,10 @@ function registerTizenRoutes(app2, rootDir) {
     });
   });
   app2.get("/api/tv/tizen-wgt-manifest", (_req, res) => {
-    const distDir = path39.resolve(rootDir, "dist");
-    const distIndex = path39.join(distDir, "index.html");
+    const distDir = path40.resolve(rootDir, "dist");
+    const distIndex = path40.join(distDir, "index.html");
     const files = [];
-    if (fs44.existsSync(distIndex)) {
+    if (fs45.existsSync(distIndex)) {
       walkSafeDistFiles(distDir, distDir, files);
       res.setHeader("Cache-Control", "no-cache");
       return res.json({
@@ -143433,7 +144137,7 @@ function registerTizenRoutes(app2, rootDir) {
         defaultPackageId: "RiffanTv01"
       });
     }
-    const publicDir = path39.resolve(rootDir, "public");
+    const publicDir = path40.resolve(rootDir, "public");
     const candidatePublic = [
       "pwa-192x192.png",
       "pwa-512x512.png",
@@ -143472,11 +144176,11 @@ function registerTizenRoutes(app2, rootDir) {
       "draco/gltf/draco_wasm_wrapper.js"
     ];
     for (const rel of candidatePublic) {
-      if (fs44.existsSync(path39.join(publicDir, rel))) {
+      if (fs45.existsSync(path40.join(publicDir, rel))) {
         files.push(rel);
       }
     }
-    walkSafeDistFiles(publicDir, path39.join(publicDir, "assets", "games"), files);
+    walkSafeDistFiles(publicDir, path40.join(publicDir, "assets", "games"), files);
     res.setHeader("Cache-Control", "no-cache");
     return res.json({
       ok: true,
@@ -143529,29 +144233,29 @@ function registerTizenRoutes(app2, rootDir) {
         disableScreenSaver: true
       });
       zip.file("config.xml", xml);
-      const publicDir = path39.resolve(rootDir, "public");
-      const iconPath512 = path39.join(publicDir, "pwa-512x512.png");
-      const iconPath192 = path39.join(publicDir, "pwa-192x192.png");
-      if (fs44.existsSync(iconPath512)) {
-        zip.file("icon.png", fs44.readFileSync(iconPath512));
-      } else if (fs44.existsSync(iconPath192)) {
-        zip.file("icon.png", fs44.readFileSync(iconPath192));
+      const publicDir = path40.resolve(rootDir, "public");
+      const iconPath512 = path40.join(publicDir, "pwa-512x512.png");
+      const iconPath192 = path40.join(publicDir, "pwa-192x192.png");
+      if (fs45.existsSync(iconPath512)) {
+        zip.file("icon.png", fs45.readFileSync(iconPath512));
+      } else if (fs45.existsSync(iconPath192)) {
+        zip.file("icon.png", fs45.readFileSync(iconPath192));
       }
-      const distDir = path39.resolve(rootDir, "dist");
-      const distIndex = path39.join(distDir, "index.html");
-      if (fs44.existsSync(distIndex) && req.query.mode === "bundle") {
+      const distDir = path40.resolve(rootDir, "dist");
+      const distIndex = path40.join(distDir, "index.html");
+      if (fs45.existsSync(distIndex) && req.query.mode === "bundle") {
         const files = [];
         walkSafeDistFiles(distDir, distDir, files);
         for (const rel of files) {
-          const fullPath = path39.join(distDir, rel);
+          const fullPath = path40.join(distDir, rel);
           if (rel === "index.html") {
-            let html = fs44.readFileSync(fullPath, "utf8");
+            let html = fs45.readFileSync(fullPath, "utf8");
             html = html.replace(/(href|src)="\/assets\//g, '$1="./assets/').replace(/(href|src)="\/tv\//g, '$1="./tv/').replace(/(href|src)="\/vendor\//g, '$1="./vendor/').replace(/(href|src)="\/(favicon[^"]*|apple-touch-icon\.png|icon\.svg|pwa-[^"]*|music-[^"]*|logo-[^"]*|manifest\.webmanifest)"/g, '$1="./$2"').replace(/<script[^>]*src=["\x27]\.?\/registerSW\.js["\x27][^>]*><\/script>/gi, "");
             const { buildTizenRuntimeShimScript: buildTizenRuntimeShimScript2 } = await Promise.resolve().then(() => (init_tizenWgtBuilder(), tizenWgtBuilder_exports));
             html = html.replace("<head>", "<head>\n" + buildTizenRuntimeShimScript2(targetOrigin));
             zip.file("index.html", html);
-          } else if (fs44.existsSync(fullPath)) {
-            zip.file(rel, fs44.readFileSync(fullPath));
+          } else if (fs45.existsSync(fullPath)) {
+            zip.file(rel, fs45.readFileSync(fullPath));
           }
         }
       } else {
@@ -143576,8 +144280,8 @@ function registerTizenRoutes(app2, rootDir) {
     }
   });
   app2.get("/api/tv/tizen-workflow.yml", (_req, res) => {
-    const workflowPath = path39.resolve(rootDir, ".github", "workflows", "build-tizen-wgt.yml");
-    if (!fs44.existsSync(workflowPath)) {
+    const workflowPath = path40.resolve(rootDir, ".github", "workflows", "build-tizen-wgt.yml");
+    if (!fs45.existsSync(workflowPath)) {
       return res.status(404).json({ ok: false, error: "Workflow file not found" });
     }
     res.setHeader("Content-Type", "text/yaml; charset=utf-8");
@@ -143589,8 +144293,8 @@ function registerTizenRoutes(app2, rootDir) {
 // server/routes/webosRoutes.ts
 init_env();
 init_ssrfGuard();
-import fs45 from "fs";
-import path40 from "path";
+import fs46 from "fs";
+import path41 from "path";
 
 // src/utils/webosConfigGenerator.ts
 var PUBLISHED_RIFFAN_ORIGIN = "https://riffantv.duckdns.org";
@@ -144181,19 +144885,19 @@ function walkSafeDistFiles2(baseDir, currentDir, out) {
   if (out.length >= MAX_MANIFEST_FILES2) return;
   let entries = [];
   try {
-    entries = fs45.readdirSync(currentDir, { withFileTypes: true });
+    entries = fs46.readdirSync(currentDir, { withFileTypes: true });
   } catch {
     return;
   }
   for (const entry of entries) {
     if (out.length >= MAX_MANIFEST_FILES2) break;
-    const fullPath = path40.join(currentDir, entry.name);
-    const rel = path40.relative(baseDir, fullPath).replace(/\\/g, "/");
+    const fullPath = path41.join(currentDir, entry.name);
+    const rel = path41.relative(baseDir, fullPath).replace(/\\/g, "/");
     if (entry.isDirectory()) {
       if (rel === "assets/aistudio" || rel.startsWith(".")) continue;
       walkSafeDistFiles2(baseDir, fullPath, out);
     } else if (entry.isFile()) {
-      const ext = path40.extname(entry.name).toLowerCase();
+      const ext = path41.extname(entry.name).toLowerCase();
       if (SKIP_EXTS2.has(ext) || SKIP_FILES2.has(entry.name) || entry.name.startsWith("workbox-")) {
         continue;
       }
@@ -144209,10 +144913,10 @@ function parseTargetTier(raw) {
 }
 function registerWebOsRoutes(app2, rootDir) {
   app2.get("/api/tv/webos-manifest", (_req, res) => {
-    const distDir = path40.resolve(rootDir, "dist");
-    const distIndex = path40.join(distDir, "index.html");
+    const distDir = path41.resolve(rootDir, "dist");
+    const distIndex = path41.join(distDir, "index.html");
     const files = [];
-    if (fs45.existsSync(distIndex)) {
+    if (fs46.existsSync(distIndex)) {
       walkSafeDistFiles2(distDir, distDir, files);
       res.setHeader("Cache-Control", "no-cache");
       return res.json({
@@ -144223,7 +144927,7 @@ function registerWebOsRoutes(app2, rootDir) {
         defaultAppId: "com.riffantv.webos"
       });
     }
-    const publicDir = path40.resolve(rootDir, "public");
+    const publicDir = path41.resolve(rootDir, "public");
     const candidatePublic = [
       "pwa-192x192.png",
       "pwa-512x512.png",
@@ -144262,11 +144966,11 @@ function registerWebOsRoutes(app2, rootDir) {
       "draco/gltf/draco_wasm_wrapper.js"
     ];
     for (const rel of candidatePublic) {
-      if (fs45.existsSync(path40.join(publicDir, rel))) {
+      if (fs46.existsSync(path41.join(publicDir, rel))) {
         files.push(rel);
       }
     }
-    walkSafeDistFiles2(publicDir, path40.join(publicDir, "assets", "games"), files);
+    walkSafeDistFiles2(publicDir, path41.join(publicDir, "assets", "games"), files);
     res.setHeader("Cache-Control", "no-cache");
     return res.json({
       ok: true,
@@ -144312,26 +145016,26 @@ function registerWebOsRoutes(app2, rootDir) {
       const files = [];
       const appInfoJson = generateWebOsAppInfoJson({ appId, appName, version, targetTier });
       files.push({ relPath: "appinfo.json", bytes: Buffer.from(appInfoJson, "utf8") });
-      const publicDir = path40.resolve(rootDir, "public");
-      const iconPath192 = path40.join(publicDir, "pwa-192x192.png");
-      const iconPath512 = path40.join(publicDir, "pwa-512x512.png");
-      if (fs45.existsSync(iconPath192)) {
-        files.push({ relPath: "icon.png", bytes: fs45.readFileSync(iconPath192) });
+      const publicDir = path41.resolve(rootDir, "public");
+      const iconPath192 = path41.join(publicDir, "pwa-192x192.png");
+      const iconPath512 = path41.join(publicDir, "pwa-512x512.png");
+      if (fs46.existsSync(iconPath192)) {
+        files.push({ relPath: "icon.png", bytes: fs46.readFileSync(iconPath192) });
       }
-      if (fs45.existsSync(iconPath512)) {
-        files.push({ relPath: "largeIcon.png", bytes: fs45.readFileSync(iconPath512) });
-      } else if (fs45.existsSync(iconPath192)) {
-        files.push({ relPath: "largeIcon.png", bytes: fs45.readFileSync(iconPath192) });
+      if (fs46.existsSync(iconPath512)) {
+        files.push({ relPath: "largeIcon.png", bytes: fs46.readFileSync(iconPath512) });
+      } else if (fs46.existsSync(iconPath192)) {
+        files.push({ relPath: "largeIcon.png", bytes: fs46.readFileSync(iconPath192) });
       }
-      const distDir = path40.resolve(rootDir, "dist");
-      const distIndex = path40.join(distDir, "index.html");
-      if (fs45.existsSync(distIndex) && req.query.mode === "bundle") {
+      const distDir = path41.resolve(rootDir, "dist");
+      const distIndex = path41.join(distDir, "index.html");
+      if (fs46.existsSync(distIndex) && req.query.mode === "bundle") {
         const distFiles = [];
         walkSafeDistFiles2(distDir, distDir, distFiles);
         for (const rel of distFiles) {
-          const fullPath = path40.join(distDir, rel);
+          const fullPath = path41.join(distDir, rel);
           if (rel === "index.html") {
-            const rawHtml = fs45.readFileSync(fullPath, "utf8");
+            const rawHtml = fs46.readFileSync(fullPath, "utf8");
             files.push({
               relPath: "index.html",
               bytes: Buffer.from(
@@ -144339,8 +145043,8 @@ function registerWebOsRoutes(app2, rootDir) {
                 "utf8"
               )
             });
-          } else if (fs45.existsSync(fullPath)) {
-            files.push({ relPath: rel, bytes: fs45.readFileSync(fullPath) });
+          } else if (fs46.existsSync(fullPath)) {
+            files.push({ relPath: rel, bytes: fs46.readFileSync(fullPath) });
           }
         }
       } else {
@@ -144388,8 +145092,8 @@ function registerWebOsRoutes(app2, rootDir) {
     }
   });
   app2.get("/api/tv/webos-workflow.yml", (_req, res) => {
-    const workflowPath = path40.resolve(rootDir, ".github", "workflows", "build-webos-ipk.yml");
-    if (!fs45.existsSync(workflowPath)) {
+    const workflowPath = path41.resolve(rootDir, ".github", "workflows", "build-webos-ipk.yml");
+    if (!fs46.existsSync(workflowPath)) {
       return res.status(404).json({ ok: false, error: "Workflow file not found" });
     }
     res.setHeader("Content-Type", "text/yaml; charset=utf-8");
@@ -144399,13 +145103,13 @@ function registerWebOsRoutes(app2, rootDir) {
 }
 
 // server/routes/snakeSelfieRoutes.ts
-import crypto47 from "node:crypto";
+import crypto48 from "node:crypto";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QRCodeSVG } from "qrcode.react";
 var TTL2 = 5 * 6e4;
 var LIMIT = 150;
-var token = () => crypto47.randomBytes(24).toString("hex");
+var token = () => crypto48.randomBytes(24).toString("hex");
 function registerSnakeSelfieRoutes(app2, getOrigin) {
   const sessions = /* @__PURE__ */ new Map();
   const uploads = /* @__PURE__ */ new Map();
@@ -144490,8 +145194,8 @@ function registerSnakeSelfieRoutes(app2, getOrigin) {
 
 // server/routes/systemMiscRoutes.ts
 init_env();
-import fs46 from "fs";
-import path41 from "path";
+import fs47 from "fs";
+import path42 from "path";
 function registerSystemMiscRoutes(app2, deps) {
   const { rootDir, getPublicOrigin: getPublicOrigin2 } = deps;
   app2.get("/api/assets/generated/:filename", async (req, res) => {
@@ -144506,9 +145210,9 @@ function registerSystemMiscRoutes(app2, deps) {
     res.sendFile(asset.fullPath);
   });
   app2.get("/vendor/hls.min.js", (_req, res) => {
-    const bundledPath = path41.resolve(rootDir, "public/vendor/hls.min.js");
-    const hlsPath = fs46.existsSync(bundledPath) ? bundledPath : path41.resolve(rootDir, "node_modules/hls.js/dist/hls.min.js");
-    if (fs46.existsSync(hlsPath)) {
+    const bundledPath = path42.resolve(rootDir, "public/vendor/hls.min.js");
+    const hlsPath = fs47.existsSync(bundledPath) ? bundledPath : path42.resolve(rootDir, "node_modules/hls.js/dist/hls.min.js");
+    if (fs47.existsSync(hlsPath)) {
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       applyPublicCacheHeaders(res, 86400, 86400);
       return res.sendFile(hlsPath);
@@ -144554,10 +145258,10 @@ function registerSystemMiscRoutes(app2, deps) {
   app2.get("/manifest.webmanifest", (_req, res) => {
     res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
-    const publicPath = path41.resolve(rootDir, "public", "manifest.webmanifest");
-    const distPath = path41.resolve(rootDir, "dist", "manifest.webmanifest");
-    const target = fs46.existsSync(publicPath) ? publicPath : distPath;
-    if (fs46.existsSync(target)) {
+    const publicPath = path42.resolve(rootDir, "public", "manifest.webmanifest");
+    const distPath = path42.resolve(rootDir, "dist", "manifest.webmanifest");
+    const target = fs47.existsSync(publicPath) ? publicPath : distPath;
+    if (fs47.existsSync(target)) {
       return res.sendFile(target);
     }
     return res.status(404).json({ error: "App manifest not found" });
@@ -144565,17 +145269,17 @@ function registerSystemMiscRoutes(app2, deps) {
   app2.get("/music-manifest.webmanifest", (_req, res) => {
     res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
-    const publicPath = path41.resolve(rootDir, "public", "music-manifest.webmanifest");
-    const distPath = path41.resolve(rootDir, "dist", "music-manifest.webmanifest");
-    const target = fs46.existsSync(publicPath) ? publicPath : distPath;
-    if (fs46.existsSync(target)) {
+    const publicPath = path42.resolve(rootDir, "public", "music-manifest.webmanifest");
+    const distPath = path42.resolve(rootDir, "dist", "music-manifest.webmanifest");
+    const target = fs47.existsSync(publicPath) ? publicPath : distPath;
+    if (fs47.existsSync(target)) {
       return res.sendFile(target);
     }
     return res.status(404).json({ error: "Music manifest not found" });
   });
   app2.get("/api/audit/100-points", (_req, res) => {
-    const auditPath = path41.resolve(rootDir, "auditoria-riffantv-100-puntos.md");
-    if (!fs46.existsSync(auditPath)) {
+    const auditPath = path42.resolve(rootDir, "auditoria-riffantv-100-puntos.md");
+    if (!fs47.existsSync(auditPath)) {
       return res.status(404).json({ error: "Audit report not found" });
     }
     res.setHeader("Content-Type", "text/markdown; charset=utf-8");
@@ -144584,8 +145288,8 @@ function registerSystemMiscRoutes(app2, deps) {
     return res.sendFile(auditPath);
   });
   app2.get("/api/audit/100-improvements", (_req, res) => {
-    const auditPath = path41.resolve(rootDir, "auditoria-100-mejoras-f1-f11.md");
-    if (!fs46.existsSync(auditPath)) {
+    const auditPath = path42.resolve(rootDir, "auditoria-100-mejoras-f1-f11.md");
+    if (!fs47.existsSync(auditPath)) {
       return res.status(404).json({ error: "100 improvements report not found" });
     }
     res.setHeader("Content-Type", "text/markdown; charset=utf-8");
@@ -144602,19 +145306,19 @@ function registerSystemMiscRoutes(app2, deps) {
     return res.json({ ok: true, active: getLatestActiveGyroRoom() });
   });
   app2.get("/sw-push.js", (_req, res) => {
-    const publicPushSw = path41.resolve(rootDir, "public", "sw-push.js");
-    const distPushSw = path41.resolve(rootDir, "dist", "sw-push.js");
-    const target = fs46.existsSync(publicPushSw) ? publicPushSw : distPushSw;
+    const publicPushSw = path42.resolve(rootDir, "public", "sw-push.js");
+    const distPushSw = path42.resolve(rootDir, "dist", "sw-push.js");
+    const target = fs47.existsSync(publicPushSw) ? publicPushSw : distPushSw;
     res.setHeader("Content-Type", "application/javascript; charset=utf-8");
     res.setHeader("Cache-Control", "no-cache, must-revalidate");
-    if (fs46.existsSync(target)) {
+    if (fs47.existsSync(target)) {
       return res.sendFile(target);
     }
     return res.status(404).type("text/plain").send("// sw-push.js not found");
   });
   app2.get(["/sw.js", "/service-worker.js"], (_req, res) => {
-    const distSw = path41.resolve(rootDir, "dist", "sw.js");
-    if (ENV.isProd && fs46.existsSync(distSw)) {
+    const distSw = path42.resolve(rootDir, "dist", "sw.js");
+    if (ENV.isProd && fs47.existsSync(distSw)) {
       res.setHeader("Content-Type", "application/javascript; charset=utf-8");
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
       return res.sendFile(distSw);
@@ -145231,7 +145935,7 @@ app.use(express6.json({ limit: "2mb" }));
 app.use((req, res, next) => {
   if (!req.path.startsWith("/api")) return next();
   const existingId = String(req.headers["x-request-id"] || "").trim();
-  const reqId = existingId && existingId.length <= 64 ? existingId : crypto48.randomBytes(6).toString("hex");
+  const reqId = existingId && existingId.length <= 64 ? existingId : crypto49.randomBytes(6).toString("hex");
   req.headers["x-request-id"] = reqId;
   res.setHeader("X-Request-Id", reqId);
   const t0 = Date.now();
@@ -145380,9 +146084,9 @@ var cachedTvHtmlBody = "";
 var cachedTvHtmlPath = "";
 function resolveSmartTvHtmlPath() {
   if (ENV.isProd && cachedTvHtmlPath) return cachedTvHtmlPath;
-  const publicPath = path42.resolve(__dirname3, "public", "tv-receiver.html");
-  const distPath = path42.resolve(__dirname3, "dist", "tv-receiver.html");
-  const target = fs47.existsSync(publicPath) ? publicPath : fs47.existsSync(distPath) ? distPath : null;
+  const publicPath = path43.resolve(__dirname3, "public", "tv-receiver.html");
+  const distPath = path43.resolve(__dirname3, "dist", "tv-receiver.html");
+  const target = fs48.existsSync(publicPath) ? publicPath : fs48.existsSync(distPath) ? distPath : null;
   if (target && ENV.isProd) {
     cachedTvHtmlPath = target;
   }
@@ -145411,7 +146115,7 @@ function sendSmartTvReceiverHtml(res) {
   try {
     const sig = getTvBuildSignature(__dirname3);
     if (!cachedTvHtmlBody || cachedTvHtmlSig !== sig) {
-      const raw = fs47.readFileSync(target, "utf8");
+      const raw = fs48.readFileSync(target, "utf8");
       const buildMetaTag = `<script>window.__RIFFAN_TV_BUILD__=${JSON.stringify(sig)};window.__RIFFAN_TV_AUTO_UPDATE__=true;</script>`;
       cachedTvHtmlBody = raw.replace("<head>", `<head>
     ${buildMetaTag}`).replace(

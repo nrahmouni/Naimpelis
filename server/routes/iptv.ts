@@ -23,6 +23,7 @@ import {
 import {
   applySyncedStreamsToChannels,
   getIptvSyncMeta,
+  onDirectMovistarChanged,
   refreshLiveIptvRegistry,
 } from '../services/iptvPlaylistService.ts';
 import { isDirectMovistarM3uTrack } from '../services/movistarDirectM3uService.ts';
@@ -835,6 +836,16 @@ export function registerIptvAndTdtRoutes(
     livePushHub.broadcastPublic('channels:health', { updatedAt: Date.now() });
   });
 
+  onDirectMovistarChanged(() => {
+    tdtHealthEpoch += 1;
+    reprioritizedPayloadCache.clear();
+    invalidateIptvChannelCache();
+    tdtCatalogResponseCache.clear();
+    tdtLastGoodPayloadByKey.clear();
+    iptvChannelResolveCache.clear();
+    livePushHub.broadcastPublic('channels:health', { updatedAt: Date.now() });
+  });
+
   const buildFreshTdtCatalogPayload = async (opts: {
     cacheKey: string;
     isTvClient: boolean;
@@ -1481,7 +1492,10 @@ export function registerIptvAndTdtRoutes(
           };
         }
 
-        const isRawMpegTs = /\.ts(?:\?|$)/i.test(sourceUrl);
+        const isRawMpegTs =
+          /\.ts(?:\?|$)|\/(?:udp|rtp)\/\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}(?:[/?#]|$)/i.test(
+            sourceUrl
+          );
         const isDirectHls =
           track.resolverType === 'tdt_hls' ||
           track.resolverType === 'direct_hls' ||
@@ -1543,14 +1557,19 @@ export function registerIptvAndTdtRoutes(
             new URL(cleanUrl).origin + '/';
           const forceAac = forceAacOverride;
 
-          const isDirectMpegTs = /\.ts(?:\?|$)/i.test(cleanUrl);
+          const isUdpxyRelay =
+            /\/(?:udp|rtp)\/\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}(?:[/?#]|$)/i.test(cleanUrl);
+          const isDirectMpegTs = /\.ts(?:\?|$)/i.test(cleanUrl) || isUdpxyRelay;
           if (isDvbHeadendStream(cleanUrl) || isDirectMpegTs) {
             if (isDirectMpegTs && !isDvbHeadendStream(cleanUrl)) {
-              try {
-                await assertSafeProxyUrl(cleanUrl);
-              } catch {
-                markTrackDown(sourceUrl, 403);
-                return null;
+              const allowLocalUdpxy = isUdpxyRelay && process.env.ALLOW_LOCAL_UDPXY === '1';
+              if (!allowLocalUdpxy) {
+                try {
+                  await assertSafeProxyUrl(cleanUrl);
+                } catch {
+                  markTrackDown(sourceUrl, 403);
+                  return null;
+                }
               }
             }
             if (triedDvbUrls.has(cleanUrl)) return null;

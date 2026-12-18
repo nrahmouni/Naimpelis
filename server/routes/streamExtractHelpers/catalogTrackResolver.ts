@@ -199,6 +199,15 @@ export async function resolveGnulaTracksForCatalog(opts: {
       episode: opts.effectiveEpisode,
       preferLang: opts.preferLang,
     });
+    if (gnTracks.length > 0 && opts.resolvedTmdbId) {
+      rememberVodIdentity({
+        mediaType: opts.effectiveMediaType,
+        tmdbId: opts.resolvedTmdbId,
+        sourceFamily: 'gnula',
+        canonicalUrl: gnUrl,
+        verifiedLangs: gnTracks.map((t) => String(t.lang || '')).filter(Boolean),
+      });
+    }
     return gnTracks;
   } catch {
     return [];

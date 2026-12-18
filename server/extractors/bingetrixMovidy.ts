@@ -5,6 +5,7 @@ import {
 } from '../services/vestMirrorService.ts';
 import {
   type TrackRecord,
+  areTitlesStrictlyEqual,
   generateSpanishTitleHints,
 } from './httpHelpers.ts';
 import { extractEmbed69SpanishTracks } from './vidhideEmbed69.ts';
@@ -25,6 +26,11 @@ import {
 import { findBestWarmProviderStreams } from '../services/providers/xtreamMultiProviderService.ts';
 import { extractSpanishSeriesTracks } from './spanishSeriesExtractor.ts';
 import { extractBingetrixEnglishTracks } from './bingetrixHelpers/englishStreamExtractors.ts';
+import { searchIndexedCatalog } from '../services/catalogRefreshHelpers/catalogIndexAndScoring.ts';
+import {
+  lookupVodIdentity,
+  rememberVodIdentity,
+} from '../services/signalLearningEngine.ts';
 
 export * from './bingetrixHelpers/englishStreamExtractors.ts';
 export * from './bingetrixHelpers/movidyScraper.ts';
@@ -34,6 +40,68 @@ const availableLangsCache = new LruTtlCache<string, ('ES' | 'LAT' | 'VOSE' | 'EN
   500,
   15 * 60 * 1000
 );
+
+/**
+ * 0ms in-memory resolution of known Movidy & GnulaHD canonical URLs from explicit hints,
+ * learned VOD identity memory, and the warmed indexed catalog.
+ */
+export function resolveIndexedVodUrls(opts: {
+  mediaType: 'movie' | 'tv';
+  tmdbId?: string | number | null;
+  titleHints?: string[];
+  movidyUrl?: string;
+  gnulaUrl?: string;
+}): { movidyUrl: string; gnulaUrl: string } {
+  const cleanId = String(opts.tmdbId || '').replace(/\D/g, '');
+  let movidyUrl = normalizeMovidyUrl(opts.movidyUrl || '');
+  if (!isMovidyVerUrl(movidyUrl)) movidyUrl = '';
+  let gnulaUrl = normalizeGnulaUrl(opts.gnulaUrl || '');
+  if (!isGnulaHdUrl(gnulaUrl)) gnulaUrl = '';
+
+  if ((!movidyUrl || !gnulaUrl) && cleanId) {
+    if (!movidyUrl) {
+      const memMv = lookupVodIdentity({
+        mediaType: opts.mediaType,
+        tmdbId: cleanId,
+        sourceFamily: 'movidy',
+      })?.canonicalUrl;
+      if (memMv && isMovidyVerUrl(memMv)) movidyUrl = normalizeMovidyUrl(memMv);
+    }
+    if (!gnulaUrl) {
+      const memGn = lookupVodIdentity({
+        mediaType: opts.mediaType,
+        tmdbId: cleanId,
+        sourceFamily: 'gnula',
+      })?.canonicalUrl;
+      if (memGn && isGnulaHdUrl(memGn)) gnulaUrl = normalizeGnulaUrl(memGn);
+    }
+  }
+
+  const hints = (opts.titleHints || []).map((t) => String(t || '').trim()).filter((t) => t.length >= 2);
+  if ((!movidyUrl || !gnulaUrl) && hints.length > 0) {
+    const queryTerms = Array.from(new Set(hints.slice(0, 3)));
+    for (const q of queryTerms) {
+      const idxMatches = searchIndexedCatalog(q, { mediaType: opts.mediaType, limit: 8 });
+      const bestIdx =
+        (cleanId ? idxMatches.find((e) => Number(e.tmdbId || 0) === Number(cleanId)) : null) ||
+        idxMatches.find(
+          (e) =>
+            (!cleanId || !e.tmdbId) &&
+            areTitlesStrictlyEqual(e.title, hints)
+        );
+      if (!bestIdx) continue;
+      if (!movidyUrl && bestIdx.movidyUrl && isMovidyVerUrl(bestIdx.movidyUrl)) {
+        movidyUrl = normalizeMovidyUrl(bestIdx.movidyUrl);
+      }
+      if (!gnulaUrl && bestIdx.gnulaUrl && isGnulaHdUrl(bestIdx.gnulaUrl)) {
+        gnulaUrl = normalizeGnulaUrl(bestIdx.gnulaUrl);
+      }
+      if (movidyUrl && gnulaUrl) break;
+    }
+  }
+
+  return { movidyUrl, gnulaUrl };
+}
 
 export async function probeAvailableLanguages(opts: {
   tmdbId: string | number;
@@ -53,7 +121,7 @@ export async function probeAvailableLanguages(opts: {
   const cleanId = String(opts.tmdbId || '').replace(/\D/g, '');
   const season = opts.mediaType === 'tv' ? opts.season || 1 : 0;
   const episode = opts.mediaType === 'tv' ? opts.episode || 1 : 0;
-  const cacheKey = `v4|${opts.mediaType}|${cleanId || opts.movidyUrl || opts.gnulaUrl || opts.vestUrl || ''}|${opts.yearHint || ''}|${season}|${episode}`;
+  const cacheKey = `v5|${opts.mediaType}|${cleanId || opts.movidyUrl || opts.gnulaUrl || opts.vestUrl || ''}|${opts.yearHint || ''}|${season}|${episode}`;
 
   if (!opts.force) {
     const cached = availableLangsCache.get(cacheKey);
@@ -70,15 +138,48 @@ export async function probeAvailableLanguages(opts: {
   }
   const hints = Array.from(new Set(expandedHints));
 
-  const normalizedExplicitMovidy = normalizeMovidyUrl(opts.movidyUrl || '');
-  const hasExplicitMovidy = isMovidyVerUrl(normalizedExplicitMovidy);
-  const normalizedExplicitGnula = normalizeGnulaUrl(opts.gnulaUrl || '');
-  const hasExplicitGnula = isGnulaHdUrl(normalizedExplicitGnula);
+  const indexedUrls = resolveIndexedVodUrls({
+    mediaType: opts.mediaType,
+    tmdbId: cleanId || undefined,
+    titleHints: hints,
+    movidyUrl: opts.movidyUrl,
+    gnulaUrl: opts.gnulaUrl,
+  });
+  const hasExplicitMovidy = Boolean(opts.movidyUrl && isMovidyVerUrl(normalizeMovidyUrl(opts.movidyUrl)));
+  const hasExplicitGnula = Boolean(opts.gnulaUrl && isGnulaHdUrl(normalizeGnulaUrl(opts.gnulaUrl)));
 
-  // 1. Movidy (Top Priority)
+  const foundSet = new Set<'ES' | 'LAT' | 'VOSE' | 'EN'>();
+  const recordTracks = (tracks: TrackRecord[]) => {
+    for (const t of tracks) {
+      const code = String(t.lang || '').toUpperCase();
+      if (code === 'ES' || code === 'LAT' || code === 'VOSE' || code === 'EN') {
+        foundSet.add(code);
+      }
+    }
+  };
+
+  // Pre-seed Vest mirror evidence synchronously (0ms)
+  const vestMatch =
+    (opts.vestUrl && isVestMirrorUrl(opts.vestUrl)) ||
+    Boolean(
+      findVestSeedForMedia({
+        tmdbId: cleanId || undefined,
+        mediaType: opts.mediaType,
+        yearHint: opts.yearHint,
+        titleHints: hints,
+        season: season || undefined,
+        episode: episode || undefined,
+      })
+    );
+  if (vestMatch) {
+    foundSet.add('ES');
+    foundSet.add('VOSE');
+  }
+
+  // 1. Movidy (Top Priority) — skips slow search when already indexed/learned
   const movidyPromise = (async (): Promise<TrackRecord[]> => {
-    let mvUrl = hasExplicitMovidy ? normalizedExplicitMovidy : '';
-    if (mvUrl && (cleanId || opts.yearHint || opts.directorHint || opts.runtimeMinHint)) {
+    let mvUrl = indexedUrls.movidyUrl;
+    if (mvUrl && hasExplicitMovidy && (cleanId || opts.yearHint || opts.directorHint || opts.runtimeMinHint)) {
       const explicitMeta = await fetchMovidyPageMetadata(mvUrl);
       if (
         !explicitMeta ||
@@ -103,19 +204,29 @@ export async function probeAvailableLanguages(opts: {
         })) || '';
     }
     if (!mvUrl) return [];
-    return extractMovidyPageTracks(mvUrl, {
+    const mvTracks = await extractMovidyPageTracks(mvUrl, {
       expectedYear: opts.yearHint,
       requireMovieOnly: opts.mediaType === 'movie',
       expectedTitleHints: cleanId ? hints : undefined,
       expectedDirector: opts.mediaType === 'movie' ? opts.directorHint : undefined,
       expectedRuntimeMin: opts.mediaType === 'movie' ? opts.runtimeMinHint : undefined,
     });
+    if (mvTracks.length > 0 && cleanId) {
+      rememberVodIdentity({
+        mediaType: opts.mediaType,
+        tmdbId: cleanId,
+        sourceFamily: 'movidy',
+        canonicalUrl: mvUrl,
+        verifiedLangs: mvTracks.map((t) => String(t.lang || '')).filter(Boolean),
+      });
+    }
+    return mvTracks;
   })();
 
-  // 2. GnulaHD (Second Priority)
+  // 2. GnulaHD (Second Priority) — skips slow search when already indexed/learned
   const gnulaPromise = (async (): Promise<TrackRecord[]> => {
-    let gnUrl = hasExplicitGnula ? normalizedExplicitGnula : '';
-    if (!gnUrl && hints.length > 0) {
+    let gnUrl = indexedUrls.gnulaUrl;
+    if (!gnUrl && !hasExplicitGnula && hints.length > 0) {
       gnUrl =
         (await findGnulaHdUrlByTitle(hints, opts.yearHint, {
           expectedDirector: opts.directorHint,
@@ -125,7 +236,7 @@ export async function probeAvailableLanguages(opts: {
         })) || '';
     }
     if (!gnUrl) return [];
-    return extractGnulaHdTracks(gnUrl, {
+    const gnTracks = await extractGnulaHdTracks(gnUrl, {
       expectedYear: opts.yearHint,
       expectedTitleHints: cleanId ? hints : undefined,
       expectedDirector: opts.directorHint,
@@ -135,7 +246,31 @@ export async function probeAvailableLanguages(opts: {
       episode: episode || undefined,
       skipUnpack: true,
     });
+    if (gnTracks.length > 0 && cleanId) {
+      rememberVodIdentity({
+        mediaType: opts.mediaType,
+        tmdbId: cleanId,
+        sourceFamily: 'gnula',
+        canonicalUrl: gnUrl,
+        verifiedLangs: gnTracks.map((t) => String(t.lang || '')).filter(Boolean),
+      });
+    }
+    return gnTracks;
   })();
+
+  // 3. Connected Xtream multi-server tracks (ES / LAT / VOSE / EN)
+  const providerPromise =
+    hints.length > 0
+      ? findBestWarmProviderStreams({
+          titleHints: hints,
+          year: opts.yearHint,
+          mediaType: opts.mediaType,
+          season: opts.mediaType === 'tv' ? season : undefined,
+          episode: opts.mediaType === 'tv' ? episode : undefined,
+          preferLang: 'ES',
+          limit: 12,
+        }).catch(() => [] as TrackRecord[])
+      : Promise.resolve([] as TrackRecord[]);
 
   // 4. Other Spanish sources (Embed69 / SeriesKao / AnimeAV1)
   const embedPromise =
@@ -153,20 +288,6 @@ export async function probeAvailableLanguages(opts: {
           force: opts.force,
           skipGnula: true,
         })
-      : Promise.resolve([] as TrackRecord[]);
-
-  // 3. Connected Xtream multi-server tracks (ES / LAT / VOSE / EN)
-  const providerPromise =
-    hints.length > 0
-      ? findBestWarmProviderStreams({
-          titleHints: hints,
-          year: opts.yearHint,
-          mediaType: opts.mediaType,
-          season: opts.mediaType === 'tv' ? season : undefined,
-          episode: opts.mediaType === 'tv' ? episode : undefined,
-          preferLang: 'ES',
-          limit: 12,
-        }).catch(() => [] as TrackRecord[])
       : Promise.resolve([] as TrackRecord[]);
 
   // 5. SeriesMetro (TV Series ES / LAT / VOSE)
@@ -191,46 +312,62 @@ export async function probeAvailableLanguages(opts: {
       }).catch(() => [] as TrackRecord[])
     : Promise.resolve([] as TrackRecord[]);
 
-  const withProbeTimeout = <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
-    Promise.race([
-      p.catch(() => fallback),
-      new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
-    ]);
+  const withProbeTimeout = async <T>(p: Promise<T>, ms: number, fallback: T): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        p.catch(() => fallback),
+        new Promise<T>((resolve) => {
+          timer = setTimeout(() => resolve(fallback), ms);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
 
-  const probeBudgetMs = opts.force ? 4200 : 2600;
-  const [mvTracks, gnTracks, esTracks, warmProvTracks, smTracks, btTracks] = await Promise.all([
+  // Allow Movidy (~2.8s cold search) enough room when needed while resolving early as soon as
+  // all core languages are confirmed so fast titles return in a few hundred ms.
+  const probeBudgetMs = opts.force ? 4400 : 3400;
+  const jobs = [
     withProbeTimeout(movidyPromise, probeBudgetMs, [] as TrackRecord[]),
     withProbeTimeout(gnulaPromise, probeBudgetMs, [] as TrackRecord[]),
+    withProbeTimeout(providerPromise, 900, [] as TrackRecord[]),
     withProbeTimeout(embedPromise, probeBudgetMs, [] as TrackRecord[]),
-    withProbeTimeout(providerPromise, 950, [] as TrackRecord[]),
     withProbeTimeout(seriesMetroPromise, probeBudgetMs, [] as TrackRecord[]),
-    withProbeTimeout(bingetrixPromise, probeBudgetMs, [] as TrackRecord[]),
-  ]);
-  const foundSet = new Set<'ES' | 'LAT' | 'VOSE' | 'EN'>();
+    withProbeTimeout(bingetrixPromise, Math.min(probeBudgetMs, 2600), [] as TrackRecord[]),
+  ];
 
-  for (const t of [...mvTracks, ...gnTracks, ...esTracks, ...warmProvTracks, ...smTracks, ...btTracks]) {
-    const code = String(t.lang || '').toUpperCase();
-    if (code === 'ES' || code === 'LAT' || code === 'VOSE' || code === 'EN') {
-      foundSet.add(code);
+  await new Promise<void>((resolve) => {
+    let remaining = jobs.length;
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const safetyTimer = setTimeout(finish, probeBudgetMs + 150);
+
+    for (const job of jobs) {
+      job
+        .then((tracks) => {
+          recordTracks(tracks);
+        })
+        .catch(() => {})
+        .finally(() => {
+          remaining -= 1;
+          const hasAllCore =
+            foundSet.has('ES') &&
+            foundSet.has('LAT') &&
+            foundSet.has('VOSE') &&
+            foundSet.has('EN');
+          if (remaining === 0 || hasAllCore) {
+            clearTimeout(safetyTimer);
+            finish();
+          }
+        });
     }
-  }
-
-  const vestMatch =
-    (opts.vestUrl && isVestMirrorUrl(opts.vestUrl)) ||
-    Boolean(
-      findVestSeedForMedia({
-        tmdbId: cleanId || undefined,
-        mediaType: opts.mediaType,
-        yearHint: opts.yearHint,
-        titleHints: hints,
-        season: season || undefined,
-        episode: episode || undefined,
-      })
-    );
-  if (vestMatch) {
-    foundSet.add('ES');
-    foundSet.add('VOSE');
-  }
+  });
 
   const ordered = (['ES', 'LAT', 'VOSE', 'EN'] as const).filter((code) =>
     foundSet.has(code)

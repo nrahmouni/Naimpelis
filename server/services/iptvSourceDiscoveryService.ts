@@ -41,6 +41,8 @@ export interface IptvSourceDefinition {
   enabledByDefault?: boolean;
   localPath?: string;
   isDirectMovistar?: boolean;
+  udpxyBaseUrl?: string;
+  multicastMode?: 'udp' | 'rtp';
 }
 
 export interface SourceHealthState {
@@ -115,7 +117,9 @@ function isPlayableCandidateUrl(rawUrl: string): boolean {
   }
   if (/\.mpd(\?|$|#)/i.test(rawUrl)) return false;
   if (/youtube\.com|youtu\.be|twitch\.tv|dailymotion\.com|vimeo\.com/i.test(rawUrl)) return false;
-  return /\.m3u8(\?|$|#)|\/hls\/|\/manifest|\.ts(\?|$)/i.test(rawUrl);
+  return /\.m3u8(\?|$|#)|\/hls\/|\/manifest|\.ts(\?|$)|\/(?:udp|rtp)\/\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}(?:[/?#]|$)/i.test(
+    rawUrl
+  );
 }
 
 /**
@@ -307,7 +311,47 @@ export async function loadExtraIptvSourcesFromDataDir(): Promise<IptvSourceDefin
     }
   }
 
-  // 3. Confined EXTRA_IPTV_SOURCES_FILE inside ENV.dataDir (supports raw #EXTM3U, JSON array, or URL list)
+  // 3. Persisted online / GitHub M3U bridges configured via admin bridge API
+  const bridgesPath = path.resolve(dataRoot, 'movistar-m3u-bridges.json');
+  if (bridgesPath.startsWith(dataRoot + path.sep)) {
+    try {
+      const rawBridges = await fs.readFile(bridgesPath, 'utf8');
+      const parsedBridges = JSON.parse(rawBridges) as Array<{
+        id?: string;
+        label?: string;
+        rawUrl?: string;
+        url?: string;
+        udpxyBaseUrl?: string;
+        multicastMode?: string;
+        enabled?: boolean;
+      }>;
+      for (const [idx, br] of (Array.isArray(parsedBridges) ? parsedBridges : []).entries()) {
+        if (br?.enabled === false) continue;
+        const bridgeUrl = String(br?.rawUrl || br?.url || '').trim();
+        if (!/^https?:\/\//i.test(bridgeUrl) || seenUrls.has(bridgeUrl)) continue;
+        try {
+          await assertSafeProxyUrl(bridgeUrl);
+        } catch {
+          logger.warn({ id: br?.id || `bridge-${idx}` }, 'iptv_bridge_source_url_blocked_by_ssrf');
+          continue;
+        }
+        seenUrls.add(bridgeUrl);
+        out.push({
+          id: String(br?.id || `m3u-bridge-${idx + 1}`),
+          label: String(br?.label || `Bridge M3U ${idx + 1}`),
+          url: bridgeUrl,
+          format: 'm3u',
+          isDirectMovistar: true,
+          ...(br?.udpxyBaseUrl ? { udpxyBaseUrl: String(br.udpxyBaseUrl).trim() } : {}),
+          ...(br?.multicastMode === 'rtp' ? { multicastMode: 'rtp' as const } : { multicastMode: 'udp' as const }),
+        });
+      }
+    } catch {
+      // no persisted bridges file yet
+    }
+  }
+
+  // 4. Confined EXTRA_IPTV_SOURCES_FILE inside ENV.dataDir (supports raw #EXTM3U, JSON array, or URL list)
   const rawRelPath = String(process.env.EXTRA_IPTV_SOURCES_FILE || '').trim();
   if (!rawRelPath) return out;
 
@@ -428,7 +472,9 @@ export async function verifyDiscoveredStreamPlayable(
     };
     const profile = resolveDomainHeaderProfile(entry.url, explicitHeaders);
 
-    if (/\.ts(\?|$)/i.test(entry.url)) {
+    if (
+      /\.ts(\?|$)|\/(?:udp|rtp)\/\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}(?:[/?#]|$)/i.test(entry.url)
+    ) {
       const tsRes = await streamingFetch(entry.url, {
         method: 'GET',
         headers: { ...profile.headers, Range: 'bytes=0-4095' },
@@ -553,9 +599,20 @@ export async function discoverIptvSources(options?: {
       continue;
     }
     try {
-      const txt = src.localPath
+      const rawTxt = src.localPath
         ? await fs.readFile(src.localPath, 'utf8')
         : await fetchSourceText(src.url, 8_500);
+      const effectiveUdpxy = String(
+        src.udpxyBaseUrl || process.env.MOVISTAR_UDPXY_BASE_URL || ''
+      )
+        .trim()
+        .replace(/\/+$/, '');
+      const txt = effectiveUdpxy
+        ? rawTxt.replace(
+            /^(rtp|udp):\/\/@?(\d{1,3}(?:\.\d{1,3}){3}):(\d{1,5})(?:[/?#].*)?(\|.*)?$/gim,
+            `${effectiveUdpxy}/${src.multicastMode === 'rtp' ? 'rtp' : 'udp'}/$2:$3$4`
+          )
+        : rawTxt;
       const parsed = parseExtendedM3uPlaylist(txt, src.id, src.countryFilter).map((entry) =>
         src.isDirectMovistar ? { ...entry, isDirectMovistar: true } : entry
       );

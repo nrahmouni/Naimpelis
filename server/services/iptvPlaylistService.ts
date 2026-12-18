@@ -81,6 +81,24 @@ let syncPromise: Promise<void> | null = null;
 let syncedUrlMap = new Map<string, { urls: string[]; logo?: string; web?: string }>();
 let syncedDirectMovistarMap = new Map<string, DiscoveredIptvEntry[]>();
 let discoveredExtraChannels: LiveIptvChannelEntry[] = [];
+const directMovistarChangeListeners = new Set<() => void>();
+
+export function onDirectMovistarChanged(listener: () => void): () => void {
+  directMovistarChangeListeners.add(listener);
+  return () => {
+    directMovistarChangeListeners.delete(listener);
+  };
+}
+
+function notifyDirectMovistarChanged(): void {
+  for (const listener of directMovistarChangeListeners) {
+    try {
+      listener();
+    } catch {
+      // keep subscriber notification resilient
+    }
+  }
+}
 
 function normName(val: string): string {
   return String(val || '')
@@ -103,7 +121,12 @@ function isPlayableHlsUrl(url: string, allowMpegTs = false): boolean {
   }
   if (/\.mpd(\?|$|#)/i.test(url)) return false;
   if (/youtube\.com|youtu\.be|twitch\.tv|dailymotion\.com|vimeo\.com/i.test(url)) return false;
-  if (allowMpegTs && /\.ts(\?|$|#)/i.test(url)) return true;
+  if (
+    allowMpegTs &&
+    /\.ts(\?|$|#)|\/(?:udp|rtp)\/\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}(?:[/?#]|$)/i.test(url)
+  ) {
+    return true;
+  }
   return /\.m3u8(\?|$|#)|\/hls\/|\/manifest/i.test(url);
 }
 
@@ -195,10 +218,17 @@ export function ingestDirectMovistarM3uText(
     }
   }
   syncedDirectMovistarMap = nextDirect;
+  if (matchedEntries > 0) {
+    notifyDirectMovistarChanged();
+  }
   return {
     matchedChannels: syncedDirectMovistarMap.size,
     matchedEntries,
   };
+}
+
+export function getSyncedDirectMovistarChannelIds(): string[] {
+  return Array.from(syncedDirectMovistarMap.keys()).sort();
 }
 
 export function clearSyncedDirectMovistarForTest(): void {
@@ -372,6 +402,7 @@ export async function refreshLiveIptvRegistry(force = false): Promise<{
     }
     if (nextDirectMovistar.size > 0) {
       syncedDirectMovistarMap = nextDirectMovistar;
+      notifyDirectMovistarChanged();
     }
     if (extras.length > 0) {
       discoveredExtraChannels = extras;

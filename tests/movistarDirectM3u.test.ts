@@ -17,7 +17,14 @@ import {
   applySyncedStreamsToChannels,
   clearSyncedDirectMovistarForTest,
   ingestDirectMovistarM3uText,
+  onDirectMovistarChanged,
 } from '../server/services/iptvPlaylistService.ts';
+import {
+  normalizeOnlineM3uBridgeUrl,
+  rewriteMulticastM3uForUdpxy,
+  summarizeBridgedM3u,
+  validateUdpxyBaseUrl,
+} from '../server/services/movistarM3uBridgeService.ts';
 import { sortTdtTracksForProfile } from '../server/routes/iptv.ts';
 import { SPANISH_TDT_CHANNELS } from '../server/data/tdtChannels.ts';
 
@@ -215,6 +222,143 @@ describe('Direct Movistar M3U ingestion, SSRF confinement, and track prioritizat
       else process.env.MOVISTAR_M3U_URL = prevMovistarUrl;
       if (prevExtraUrls === undefined) delete process.env.EXTRA_IPTV_M3U_URLS;
       else process.env.EXTRA_IPTV_M3U_URLS = prevExtraUrls;
+    }
+  });
+});
+
+describe('Online / GitHub M3U Bridge & udpxy multicast rewriting', () => {
+  it('normalizes GitHub blob/raw URLs and Gist URLs to direct raw endpoints', () => {
+    assert.equal(
+      normalizeOnlineM3uBridgeUrl('https://github.com/owner/repo/blob/main/lists/movistar.m3u'),
+      'https://raw.githubusercontent.com/owner/repo/main/lists/movistar.m3u'
+    );
+    assert.equal(
+      normalizeOnlineM3uBridgeUrl('https://github.com/owner/repo/raw/master/spain.m3u8'),
+      'https://raw.githubusercontent.com/owner/repo/master/spain.m3u8'
+    );
+    assert.equal(
+      normalizeOnlineM3uBridgeUrl('https://gist.github.com/alice/0123456789abcdef'),
+      'https://gist.githubusercontent.com/alice/0123456789abcdef/raw'
+    );
+    assert.throws(() => normalizeOnlineM3uBridgeUrl('ftp://example.org/list.m3u'));
+    assert.throws(() => normalizeOnlineM3uBridgeUrl('https://user:pass@example.org/list.m3u'));
+  });
+
+  it('rewrites multicast rtp:// and udp:// entries to udpxy HTTP URLs and reports multicast counts', () => {
+    const multicastM3u = [
+      '#EXTM3U',
+      '#EXTINF:-1 group-title="Movistar+",M+ LaLiga HD',
+      'rtp://@239.0.0.181:8208',
+      '#EXTINF:-1 group-title="Movistar+",M+ Estrenos FHD',
+      'udp://@239.0.0.77:8200',
+      '#EXTINF:-1 group-title="Movistar+",M+ Cine HD',
+      'https://cdn.example.org/live/cine.m3u8',
+    ].join('\n');
+
+    const unbridged = rewriteMulticastM3uForUdpxy(multicastM3u);
+    assert.equal(unbridged.multicastCount, 2);
+    assert.equal(unbridged.rewrittenCount, 0);
+
+    const bridged = summarizeBridgedM3u(
+      multicastM3u,
+      'm3u-bridge-test',
+      'http://1.1.1.1:4022',
+      'udp'
+    );
+    assert.equal(bridged.multicastCount, 2);
+    assert.equal(bridged.rewrittenMulticastCount, 2);
+    assert.equal(bridged.entryCount, 3);
+    assert.equal(bridged.matchedEntries, 3);
+    assert.deepEqual(bridged.matchedChannels, ['mplus-cine', 'mplus-estrenos', 'mplus-laliga']);
+    assert.equal(bridged.rewrittenText.includes('http://1.1.1.1:4022/udp/239.0.0.181:8208'), true);
+
+    // Ensure bridged udpxy URLs are accepted and trigger cache invalidation subscribers
+    let notifications = 0;
+    const unsubscribe = onDirectMovistarChanged(() => {
+      notifications += 1;
+    });
+    try {
+      const ing = ingestDirectMovistarM3uText(bridged.rewrittenText, 'm3u-bridge-test');
+      assert.equal(ing.matchedEntries, 3);
+      assert.equal(notifications, 1);
+
+      const merged = applySyncedStreamsToChannels(
+        SPANISH_TDT_CHANNELS.filter((c) => c.id === 'mplus-laliga'),
+        false,
+        { includeAddons: false }
+      );
+      assert.equal(
+        merged[0]?.channels[0]?.sourceUrl,
+        'http://1.1.1.1:4022/udp/239.0.0.181:8208'
+      );
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('enforces SSRF checks on udpxyBaseUrl unless ALLOW_LOCAL_UDPXY=1 is set', async () => {
+    const prevAllow = process.env.ALLOW_LOCAL_UDPXY;
+    try {
+      delete process.env.ALLOW_LOCAL_UDPXY;
+      await assert.rejects(() => validateUdpxyBaseUrl('http://192.168.1.1:4022'));
+
+      process.env.ALLOW_LOCAL_UDPXY = '1';
+      assert.equal(
+        await validateUdpxyBaseUrl('http://192.168.1.1:4022/'),
+        'http://192.168.1.1:4022'
+      );
+    } finally {
+      if (prevAllow === undefined) delete process.env.ALLOW_LOCAL_UDPXY;
+      else process.env.ALLOW_LOCAL_UDPXY = prevAllow;
+    }
+  });
+
+  it('discovers persisted online bridges from movistar-m3u-bridges.json while blocking private URLs', async () => {
+    const bridgesFile = path.join(ENV.dataDir, 'movistar-m3u-bridges.json');
+    let previousContent: string | null = null;
+    try {
+      previousContent = fs.readFileSync(bridgesFile, 'utf8');
+    } catch {
+      previousContent = null;
+    }
+    fs.mkdirSync(ENV.dataDir, { recursive: true });
+    fs.writeFileSync(
+      bridgesFile,
+      JSON.stringify([
+        {
+          id: 'm3u-bridge-pub',
+          label: 'GitHub Public Bridge',
+          rawUrl: 'https://1.1.1.1/movistar.m3u',
+          udpxyBaseUrl: 'http://1.1.1.1:4022',
+          multicastMode: 'udp',
+          enabled: true,
+        },
+        {
+          id: 'm3u-bridge-evil',
+          label: 'Blocked Loopback',
+          rawUrl: 'http://127.0.0.1/secret.m3u',
+          enabled: true,
+        },
+        {
+          id: 'm3u-bridge-off',
+          label: 'Disabled Bridge',
+          rawUrl: 'https://8.8.8.8/off.m3u',
+          enabled: false,
+        },
+      ]),
+      'utf8'
+    );
+    try {
+      const sources = await loadExtraIptvSourcesFromDataDir();
+      const pub = sources.find((s) => s.id === 'm3u-bridge-pub');
+      assert.ok(pub);
+      assert.equal(pub.isDirectMovistar, true);
+      assert.equal(pub.udpxyBaseUrl, 'http://1.1.1.1:4022');
+      assert.equal(sources.find((s) => s.id === 'm3u-bridge-evil'), undefined);
+      assert.equal(sources.find((s) => s.id === 'm3u-bridge-off'), undefined);
+    } finally {
+      if (previousContent === null) fs.rmSync(bridgesFile, { force: true });
+      else fs.writeFileSync(bridgesFile, previousContent, 'utf8');
     }
   });
 });

@@ -1163,91 +1163,113 @@ export async function executeUniversalSearch(
       if (outcome.live && outcome.live.length > 0) allLivePool.push(...outcome.live);
     };
 
-    // ── PHASE 1: INSTANT LOCAL SOURCES (PostgreSQL + Indexed Catalog + Warm Providers + Vest)
-    const [pgRes, idxRes, warmRes, vestRes] = await Promise.all([
-      withTimedOutcome(deps.searchLocalPg(parsed, limit), 420),
-      withTimedOutcome(deps.searchLocalIndex(parsed, type, limit), 250),
-      withTimedOutcome(deps.searchWarmProviders(parsed, type, limit), 300),
-      withTimedOutcome(deps.searchVest(parsed, type), 250),
-    ]);
-
-    recordOutcome('postgres', pgRes, false);
-    recordOutcome('indexed_catalog', idxRes, false);
-    recordOutcome('warm_providers', warmRes, false);
-    recordOutcome('vest', vestRes, false);
-
     const externalPending: UniversalSourceName[] =
       type === 'live'
         ? []
         : ['tmdb', 'authorized_vod', 'movidy', 'gnula'];
+    const canRunExternalFanout =
+      phase !== 'fast' &&
+      type !== 'live' &&
+      activeExternalFanouts < MAX_CONCURRENT_EXTERNAL_FANOUTS;
 
-    if (phase === 'fast' || type === 'live') {
-      const rankedFast = rankCurrent();
-      const isComplete = type === 'live';
-      return {
-        query: rawQuery,
-        parsed,
-        phase,
-        complete: isComplete,
-        cacheable: false,
-        degradedSources: Array.from(degradedSources),
-        pendingSources: isComplete ? [] : externalPending,
-        sourceStatus,
-        movies: rankedFast.movies,
-        series: rankedFast.series,
-        live: rankedFast.live,
-        total: rankedFast.movies.length + rankedFast.series.length + rankedFast.live.length,
-        elapsedMs: Date.now() - startedAt,
-      };
+    // Kick off external sources at t=0ms during full searches so Phase 1 DB/RAM latency
+    // never stalls TMDB/Movidy/Gnula/Authorized VOD discovery.
+    let acquiredExternalSlot = false;
+    let prefetchedExternal:
+      | Array<{
+          name: UniversalSourceName;
+          promise: Promise<SourceFetchOutcome & { durationMs: number }>;
+        }>
+      | null = null;
+    if (canRunExternalFanout) {
+      activeExternalFanouts += 1;
+      acquiredExternalSlot = true;
+      prefetchedExternal = [
+        { name: 'tmdb', promise: withTimedOutcome(deps.searchTmdb(parsed, type, langParam), 4200) },
+        { name: 'authorized_vod', promise: withTimedOutcome(deps.searchAuthorizedVod(parsed, type, langParam), 2400) },
+        { name: 'movidy', promise: withTimedOutcome(deps.searchMovidy(parsed, type), 3600) },
+        { name: 'gnula', promise: withTimedOutcome(deps.searchGnula(parsed, type), 3600) },
+      ];
     }
 
-    // Emit immediate fast batch for progressive SSE consumers
-    if (options.onBatch) {
-      const rankedFast = rankCurrent();
-      options.onBatch({
-        phase: 'fast',
-        source: 'local_fast',
-        complete: false,
-        degradedSources: Array.from(degradedSources),
-        pendingSources: [...externalPending],
-        movies: rankedFast.movies,
-        series: rankedFast.series,
-        live: rankedFast.live,
-        elapsedMs: Date.now() - startedAt,
-      });
-    }
-
-    // ── PHASE 2: PROGRESSIVE EXTERNAL CATALOGS (ALWAYS RUN — NEVER SHORT-CIRCUITED BY PG!)
-    const pendingSet = new Set<UniversalSourceName>(externalPending);
-
-    // Backpressure guard so burst traffic never saturates upstream providers
-    if (activeExternalFanouts >= MAX_CONCURRENT_EXTERNAL_FANOUTS) {
-      const ranked = rankCurrent();
-      return {
-        query: rawQuery,
-        parsed,
-        phase: 'full',
-        complete: false,
-        cacheable: false,
-        degradedSources: ['tmdb', 'authorized_vod', 'movidy', 'gnula'],
-        pendingSources: [],
-        sourceStatus,
-        movies: ranked.movies,
-        series: ranked.series,
-        live: ranked.live,
-        total: ranked.movies.length + ranked.series.length + ranked.live.length,
-        elapsedMs: Date.now() - startedAt,
-      };
-    }
-
-    activeExternalFanouts += 1;
     try {
-      const runExternalSource = async (
+      // ── PHASE 1: INSTANT LOCAL SOURCES (PostgreSQL + Indexed Catalog + Warm Providers + Vest)
+      const [pgRes, idxRes, warmRes, vestRes] = await Promise.all([
+        withTimedOutcome(deps.searchLocalPg(parsed, limit), 420),
+        withTimedOutcome(deps.searchLocalIndex(parsed, type, limit), 250),
+        withTimedOutcome(deps.searchWarmProviders(parsed, type, limit), 300),
+        withTimedOutcome(deps.searchVest(parsed, type), 250),
+      ]);
+
+      recordOutcome('postgres', pgRes, false);
+      recordOutcome('indexed_catalog', idxRes, false);
+      recordOutcome('warm_providers', warmRes, false);
+      recordOutcome('vest', vestRes, false);
+
+      if (phase === 'fast' || type === 'live') {
+        const rankedFast = rankCurrent();
+        const isComplete = type === 'live';
+        return {
+          query: rawQuery,
+          parsed,
+          phase,
+          complete: isComplete,
+          cacheable: false,
+          degradedSources: Array.from(degradedSources),
+          pendingSources: isComplete ? [] : externalPending,
+          sourceStatus,
+          movies: rankedFast.movies,
+          series: rankedFast.series,
+          live: rankedFast.live,
+          total: rankedFast.movies.length + rankedFast.series.length + rankedFast.live.length,
+          elapsedMs: Date.now() - startedAt,
+        };
+      }
+
+      // Emit immediate fast batch for progressive SSE consumers
+      if (options.onBatch) {
+        const rankedFast = rankCurrent();
+        options.onBatch({
+          phase: 'fast',
+          source: 'local_fast',
+          complete: false,
+          degradedSources: Array.from(degradedSources),
+          pendingSources: [...externalPending],
+          movies: rankedFast.movies,
+          series: rankedFast.series,
+          live: rankedFast.live,
+          elapsedMs: Date.now() - startedAt,
+        });
+      }
+
+      // ── PHASE 2: PROGRESSIVE EXTERNAL CATALOGS (ALWAYS RUN — NEVER SHORT-CIRCUITED BY PG!)
+      const pendingSet = new Set<UniversalSourceName>(externalPending);
+
+      // Backpressure guard so burst traffic never saturates upstream providers
+      if (!prefetchedExternal) {
+        const ranked = rankCurrent();
+        return {
+          query: rawQuery,
+          parsed,
+          phase: 'full',
+          complete: false,
+          cacheable: false,
+          degradedSources: ['tmdb', 'authorized_vod', 'movidy', 'gnula'],
+          pendingSources: [],
+          sourceStatus,
+          movies: ranked.movies,
+          series: ranked.series,
+          live: ranked.live,
+          total: ranked.movies.length + ranked.series.length + ranked.live.length,
+          elapsedMs: Date.now() - startedAt,
+        };
+      }
+
+      const consumeExternalSource = async (
         name: UniversalSourceName,
-        task: Promise<SourceFetchOutcome>,
-        timeoutMs: number
+        taskPromise: Promise<SourceFetchOutcome & { durationMs: number }>
       ) => {
-        const res = await withTimedOutcome(task, timeoutMs);
+        const res = await taskPromise;
         pendingSet.delete(name);
         recordOutcome(name, res, true);
         if (options.onBatch && (res.movies.length > 0 || res.series.length > 0)) {
@@ -1266,12 +1288,9 @@ export async function executeUniversalSearch(
         }
       };
 
-      await Promise.all([
-        runExternalSource('tmdb', deps.searchTmdb(parsed, type, langParam), 4200),
-        runExternalSource('authorized_vod', deps.searchAuthorizedVod(parsed, type, langParam), 2400),
-        runExternalSource('movidy', deps.searchMovidy(parsed, type), 3600),
-        runExternalSource('gnula', deps.searchGnula(parsed, type), 3600),
-      ]);
+      await Promise.all(
+        prefetchedExternal.map((entry) => consumeExternalSource(entry.name, entry.promise))
+      );
 
       // Optional live fallback when top match still lacks playable source or we have very few hits
       const midRanked = rankCurrent();
@@ -1293,7 +1312,9 @@ export async function executeUniversalSearch(
         sourceStatus.live_fallback = { status: 'skipped', itemsFound: 0, durationMs: 0 };
       }
     } finally {
-      activeExternalFanouts = Math.max(0, activeExternalFanouts - 1);
+      if (acquiredExternalSlot) {
+        activeExternalFanouts = Math.max(0, activeExternalFanouts - 1);
+      }
     }
 
     const finalRanked = rankCurrent();

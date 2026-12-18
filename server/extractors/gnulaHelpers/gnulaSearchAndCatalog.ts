@@ -462,12 +462,59 @@ export async function scrapeGnulaCatalog(opts: {
       relPath = qs ? `${base}?${qs}` : base;
     }
 
-    const [res, jsonHits] = await Promise.all([
-      fetchGnulaPathWithMirrorFailover(relPath, { timeoutMs: 4800 }),
-      query && page === 1
-        ? searchGnulaHd(query).catch(() => [] as GnulaSearchResultItem[])
-        : Promise.resolve([] as GnulaSearchResultItem[]),
-    ]);
+    const buildItemsFromJsonHits = (hits: GnulaSearchResultItem[]): GnulaCatalogCardItem[] => {
+      const seenUrls = new Set<string>();
+      const mapped: GnulaCatalogCardItem[] = [];
+      for (const hit of hits) {
+        if (!hit.url) continue;
+        const normHitUrl = normalizeGnulaUrl(hit.url);
+        if (!normHitUrl || seenUrls.has(normHitUrl)) continue;
+        const isTvHit = /serie|anime/i.test(hit.type || '') && !/pelicula/i.test(hit.type || '');
+        if (mediaType === 'movie' && isTvHit) continue;
+        if (mediaType === 'tv' && !isTvHit) continue;
+        seenUrls.add(normHitUrl);
+        const slug =
+          normHitUrl
+            .split('/ver/')[1]
+            ?.replace(/\//g, '')
+            .replace(/[^a-zA-Z0-9_-]/g, '') || `${mapped.length}`;
+        const posterUrl = hit.img
+          ? `/api/img-proxy?url=${encodeURIComponent(normalizeGnulaUrl(hit.img))}`
+          : '';
+        mapped.push({
+          id: `gnula-${slug}`,
+          mediaType: isTvHit ? 'tv' : 'movie',
+          title: hit.title,
+          originalTitle: hit.title,
+          year: /^\d{4}$/.test(hit.year) ? hit.year : 'HD',
+          rating: '',
+          overview:
+            'Disponible en reproducción directa HD HLS (Castellano, Español Latino y VOSE vía GnulaHD).',
+          poster: posterUrl,
+          backdrop: posterUrl,
+          gnulaUrl: normHitUrl,
+          languages: ['Castellano', 'Latino', 'VOSE'],
+          genres: [],
+          sources: ['gnula'],
+        });
+      }
+      return mapped;
+    };
+
+    // Fast path for page 1 searches: Gnula's JSON API (/wp-json/gnrd/v1/search) responds in ~300-400ms
+    // vs 3.5-5s for HTML /?s= scraping. Only scrape HTML if JSON returns nothing.
+    let jsonHits: GnulaSearchResultItem[] = [];
+    if (query && page === 1) {
+      jsonHits = await searchGnulaHd(query).catch(() => [] as GnulaSearchResultItem[]);
+      const fastItems = buildItemsFromJsonHits(jsonHits);
+      if (fastItems.length > 0) {
+        const fastPayload = { items: fastItems, hasMore: false };
+        gnulaCatalogCache.set(cacheKey, fastPayload);
+        return fastPayload;
+      }
+    }
+
+    const res = await fetchGnulaPathWithMirrorFailover(relPath, { timeoutMs: query ? 3200 : 4800 });
 
     const jsonTypeByUrl = new Map<string, 'movie' | 'tv'>();
     for (const hit of jsonHits) {
@@ -502,40 +549,12 @@ export async function scrapeGnulaCatalog(opts: {
     }
 
     // Supplement search with JSON API hits when querying
-    if (query && page === 1) {
+    if (query && page === 1 && jsonHits.length > 0) {
       const existingUrls = new Set(items.map((it) => normalizeGnulaUrl(it.gnulaUrl)));
-      for (const hit of jsonHits) {
-        if (!hit.url) continue;
-        const normHitUrl = normalizeGnulaUrl(hit.url);
-        if (existingUrls.has(normHitUrl)) continue;
-        const isTvHit = /serie|anime/i.test(hit.type || '') && !/pelicula/i.test(hit.type || '');
-        if (mediaType === 'movie' && isTvHit) continue;
-        if (mediaType === 'tv' && !isTvHit) continue;
-        existingUrls.add(normHitUrl);
-        const slug =
-          normHitUrl
-            .split('/ver/')[1]
-            ?.replace(/\//g, '')
-            .replace(/[^a-zA-Z0-9_-]/g, '') || `${items.length}`;
-        const posterUrl = hit.img
-          ? `/api/img-proxy?url=${encodeURIComponent(normalizeGnulaUrl(hit.img))}`
-          : '';
-        items.push({
-          id: `gnula-${slug}`,
-          mediaType: isTvHit ? 'tv' : 'movie',
-          title: hit.title,
-          originalTitle: hit.title,
-          year: /^\d{4}$/.test(hit.year) ? hit.year : 'HD',
-          rating: '',
-          overview:
-            'Disponible en reproducción directa HD HLS (Castellano, Español Latino y VOSE vía GnulaHD).',
-          poster: posterUrl,
-          backdrop: posterUrl,
-          gnulaUrl: normHitUrl,
-          languages: ['Castellano', 'Latino', 'VOSE'],
-          genres: [],
-          sources: ['gnula'],
-        });
+      for (const mapped of buildItemsFromJsonHits(jsonHits)) {
+        if (existingUrls.has(mapped.gnulaUrl)) continue;
+        existingUrls.add(mapped.gnulaUrl);
+        items.push(mapped);
       }
     }
 
