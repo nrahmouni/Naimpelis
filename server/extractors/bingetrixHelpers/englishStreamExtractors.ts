@@ -381,16 +381,32 @@ export async function extractBingetrixEnglishTracks(opts: {
   })();
 
   try {
-    const firstWinner = await Promise.any([
-      screenfetchPromise.then((list) => {
-        if (list.length === 0) throw new Error('empty_screenfetch');
-        return list;
-      }),
-      fallbackPromise.then((list) => {
-        if (list.length === 0) throw new Error('empty_fallback');
-        return list;
-      }),
-    ]);
+    const firstWinner = await new Promise<TrackRecord[] | null>((resolve) => {
+      const branches = [screenfetchPromise, fallbackPromise];
+      let remaining = branches.length;
+      let done = false;
+      for (const branch of branches) {
+        branch.then(
+          (list) => {
+            if (!done && list.length > 0) {
+              done = true;
+              resolve(list);
+              return;
+            }
+            remaining -= 1;
+            if (!done && remaining === 0) resolve(null);
+          },
+          () => {
+            remaining -= 1;
+            if (!done && remaining === 0) resolve(null);
+          }
+        );
+      }
+    });
+
+    if (!firstWinner) {
+      return [];
+    }
 
     // Give the sibling a brief 500ms grace to contribute extra mirrors without delaying startup
     await Promise.race([

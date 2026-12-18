@@ -15,6 +15,7 @@ import {
 import type { AppLanguage, SecondaryStreamState } from '../types';
 import { triggerHaptic } from '../utils/haptics';
 import { pickLang } from '../utils/i18n';
+import { manifestTimeoutMs } from '../../shared/liveManifestTiming';
 
 interface SecondaryHlsStageProps {
   secondaryStream: SecondaryStreamState;
@@ -135,11 +136,33 @@ export const SecondaryHlsStage: React.FC<SecondaryHlsStageProps> = ({
 
     if (secondaryStream.mode === 'hls') {
       if (Hls.isSupported()) {
+        const isDvb = /[?&]dvb=1|\/dvb\//i.test(secondaryStream.url);
+        const manifestMs = manifestTimeoutMs(secondaryStream.url, true, isDvb);
+        const manifestRetry = { maxNumRetry: 1, retryDelayMs: 250, maxRetryDelayMs: 2000 };
+        const manifestPolicy = {
+          default: {
+            maxTimeToFirstByteMs: manifestMs,
+            maxLoadTimeMs: manifestMs,
+            timeoutRetry: { ...manifestRetry },
+            errorRetry: { ...manifestRetry },
+          },
+        };
         const hls = new Hls({
           enableWorker: true,
           lowLatencyMode: false,
-          maxBufferLength: 20,
-          maxMaxBufferLength: 36,
+          maxLiveSyncPlaybackRate: 1,
+          maxBufferLength: 24,
+          maxMaxBufferLength: 48,
+          manifestLoadPolicy: manifestPolicy,
+          playlistLoadPolicy: manifestPolicy,
+          fragLoadPolicy: {
+            default: {
+              maxTimeToFirstByteMs: Math.max(8000, manifestMs),
+              maxLoadTimeMs: Math.max(12000, manifestMs + 2000),
+              timeoutRetry: { maxNumRetry: 2, retryDelayMs: 250, maxRetryDelayMs: 2000 },
+              errorRetry: { maxNumRetry: 2, retryDelayMs: 250, maxRetryDelayMs: 2000 },
+            },
+          },
         });
         hlsRef.current = hls;
         hls.loadSource(secondaryStream.url);

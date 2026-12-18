@@ -8,6 +8,10 @@ import type { SpanishTdtChannel } from '../../src/typesMediaAndSports.ts';
 import { resolveOfficialChannelLogoUrl } from '../../src/shared/channelLogos.ts';
 import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
+import {
+  normalizeLiveSegmentKey,
+  stabilizeLivePlaylistSequence,
+} from '../services/providers/livePlaylistSequence.ts';
 import { redisGetJson, redisSetJson } from '../db/redisClient.ts';
 import {
   isDvbHeadendStream,
@@ -106,6 +110,12 @@ const iptvChannelResolveCache = new LruTtlCache<
   }
 >(150, 20 * 60 * 1000);
 
+type StickyIptvTarget =
+  | { kind: 'provider'; providerId: string; streamId: string; ts: number }
+  | { kind: 'belix'; belixStreamId: string; ts: number };
+
+const stickyIptvProviderCache = new LruTtlCache<string, StickyIptvTarget>(150, 3 * 60 * 1000);
+
 const epgXmlResponseCache = new LruTtlCache<string, string>(6, 5 * 60 * 1000);
 const tdtCatalogResponseCache = new LruTtlCache<string, { success: boolean; iptvMeta: unknown; channels: SpanishTdtChannel[] }>(8, 120 * 1000);
 
@@ -128,6 +138,51 @@ function sendIptvM3u8Response(res: Response, body: string): Response {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   res.setHeader('Content-Length', String(Buffer.byteLength(cleanBody, 'utf8')));
   return res.send(cleanBody);
+}
+
+function extractIptvLineSegmentKey(rawLine: string): string {
+  const trimmed = rawLine.trim();
+  try {
+    const parsed = new URL(trimmed, 'http://local');
+    const proxiedUrl = parsed.searchParams.get('url');
+    if (proxiedUrl) return normalizeLiveSegmentKey(proxiedUrl, proxiedUrl);
+  } catch {
+    // Fallback below
+  }
+  return normalizeLiveSegmentKey(trimmed, trimmed);
+}
+
+function sendStabilizedIptvM3u8(
+  res: Response,
+  channelId: string,
+  body: string,
+  isProbeReq: boolean
+): Response {
+  if (isProbeReq || !body) {
+    return sendIptvM3u8Response(res, body);
+  }
+  const lines = body.split(/\r?\n/);
+  const segmentKeys: string[] = [];
+  let nextIsPlaylist = false;
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    if (trimmed.startsWith('#')) {
+      if (trimmed.startsWith('#EXT-X-STREAM-INF')) nextIsPlaylist = true;
+      continue;
+    }
+    if (nextIsPlaylist) {
+      nextIsPlaylist = false;
+      continue;
+    }
+    segmentKeys.push(extractIptvLineSegmentKey(trimmed));
+  }
+  const stabilized = stabilizeLivePlaylistSequence(
+    `iptv-channel:${channelId}`,
+    lines,
+    segmentKeys
+  );
+  return sendIptvM3u8Response(res, stabilized.join('\n'));
 }
 
 
@@ -833,6 +888,7 @@ export function registerIptvAndTdtRoutes(
     tdtCatalogResponseCache.clear();
     tdtLastGoodPayloadByKey.clear();
     iptvChannelResolveCache.clear();
+    stickyIptvProviderCache.clear();
     livePushHub.broadcastPublic('channels:health', { updatedAt: Date.now() });
   });
 
@@ -843,6 +899,7 @@ export function registerIptvAndTdtRoutes(
     tdtCatalogResponseCache.clear();
     tdtLastGoodPayloadByKey.clear();
     iptvChannelResolveCache.clear();
+    stickyIptvProviderCache.clear();
     livePushHub.broadcastPublic('channels:health', { updatedAt: Date.now() });
   });
 
@@ -1349,7 +1406,7 @@ export function registerIptvAndTdtRoutes(
             : null);
         if (dvbText) {
           cached.ts = Date.now();
-          return sendIptvM3u8Response(res, dvbText);
+          return sendStabilizedIptvM3u8(res, channel.id, dvbText, isProbeReq);
         }
         if (isProbeReq) {
           const probeManifest = await fetchUpstreamManifestText(cached.rawM3u8Url, cached.referer, true);
@@ -1388,9 +1445,13 @@ export function registerIptvAndTdtRoutes(
               cached.referer,
               forceAacOverride || cached.forceAac,
               false,
-              publicOrigin
+              publicOrigin,
+              isProbeReq ? undefined : `iptv:${channel.id}`
             );
-            return sendIptvM3u8Response(res, rewritten);
+            if (!isProbeReq) {
+              cached.ts = Date.now();
+            }
+            return sendStabilizedIptvM3u8(res, channel.id, rewritten, isProbeReq);
           }
         }
         iptvChannelResolveCache.delete(channel.id);
@@ -1420,6 +1481,45 @@ export function registerIptvAndTdtRoutes(
       'default';
     const isTvLiveReq = isSmartTvRequest(req);
     const belixLiveConnected = isAnyBelixConnected(belixSessionKey);
+    // Keep playlist polls pinned to the last winning Xtream provider or Belix track so
+    // hls.js never alternates between streams with unrelated media-sequences.
+    if (!isProbeReq) {
+      const sticky = stickyIptvProviderCache.get(channel.id);
+      if (sticky && Date.now() - sticky.ts < 3 * 60 * 1000) {
+        if (sticky.kind === 'provider') {
+          const stickyManifest = await resolveProviderLiveManifest(
+            sticky.providerId,
+            sticky.streamId,
+            publicOrigin,
+            {
+              allowDvbTranscode: true,
+              preferAac: isTvLiveReq || forceAacOverride,
+              maxBudgetMs: 4_000,
+            }
+          ).catch(() => null);
+          if (stickyManifest) {
+            sticky.ts = Date.now();
+            return sendStabilizedIptvM3u8(res, channel.id, stickyManifest, isProbeReq);
+          }
+          stickyIptvProviderCache.delete(channel.id);
+        } else if (sticky.kind === 'belix') {
+          if (belixLiveConnected) {
+            const stickyBelix = await resolveBelixManifest(
+              sticky.belixStreamId,
+              publicOrigin,
+              belixSessionKey,
+              channel.name,
+              { allowDvbTranscode: true, maxBudgetMs: 4_000 }
+            ).catch(() => null);
+            if (stickyBelix) {
+              sticky.ts = Date.now();
+              return sendStabilizedIptvM3u8(res, channel.id, stickyBelix, isProbeReq);
+            }
+          }
+          stickyIptvProviderCache.delete(channel.id);
+        }
+      }
+    }
     const tracks: SpanishTdtChannel['channels'] = sortTdtTracksForProfile(
       channelHealthMonitor.prioritizeTracks(rawTracks) as SpanishTdtChannel['channels'],
       channel.id,
@@ -1438,6 +1538,8 @@ export function registerIptvAndTdtRoutes(
         isDvb: boolean;
         ts: number;
       };
+      providerRef?: { providerId: string; streamId: string };
+      belixRef?: { belixStreamId: string };
     } | null> => {
       try {
         const sourceUrl = String(track?.sourceUrl || '').trim();
@@ -1477,7 +1579,8 @@ export function registerIptvAndTdtRoutes(
             elResolved.referer,
             forceAacOverride,
             false,
-            publicOrigin
+            publicOrigin,
+            isProbeReq ? undefined : `iptv:${channel.id}`
           );
           return {
             rewritten,
@@ -1519,7 +1622,7 @@ export function registerIptvAndTdtRoutes(
             markTrackDown(sourceUrl, 503);
             return null;
           }
-          return { rewritten: belixManifest };
+          return { rewritten: belixManifest, belixRef: { belixStreamId } };
         }
 
         if (sourceUrl.startsWith('/api/providers/live/')) {
@@ -1545,7 +1648,7 @@ export function registerIptvAndTdtRoutes(
             markTrackDown(sourceUrl, 503);
             return null;
           }
-          return { rewritten: providerManifest };
+          return { rewritten: providerManifest, providerRef: { providerId, streamId } };
         }
 
         if (isDirectHls) {
@@ -1641,7 +1744,8 @@ export function registerIptvAndTdtRoutes(
             referer,
             forceAac,
             false,
-            publicOrigin
+            publicOrigin,
+            isProbeReq ? undefined : `iptv:${channel.id}`
           );
           return {
             rewritten,
@@ -1690,7 +1794,8 @@ export function registerIptvAndTdtRoutes(
           directSports.referer,
           forceAacOverride,
           false,
-          publicOrigin
+          publicOrigin,
+          isProbeReq ? undefined : `iptv:${channel.id}`
         );
         return {
           rewritten,
@@ -1731,8 +1836,21 @@ export function registerIptvAndTdtRoutes(
         if (hit) {
           if (hit.cacheEntry) {
             iptvChannelResolveCache.set(channel.id, hit.cacheEntry);
+          } else if (hit.providerRef && !isProbeReq) {
+            stickyIptvProviderCache.set(channel.id, {
+              kind: 'provider',
+              providerId: hit.providerRef.providerId,
+              streamId: hit.providerRef.streamId,
+              ts: Date.now(),
+            });
+          } else if (hit.belixRef && !isProbeReq) {
+            stickyIptvProviderCache.set(channel.id, {
+              kind: 'belix',
+              belixStreamId: hit.belixRef.belixStreamId,
+              ts: Date.now(),
+            });
           }
-          return sendIptvM3u8Response(res, hit.rewritten);
+          return sendStabilizedIptvM3u8(res, channel.id, hit.rewritten, isProbeReq);
         }
       } catch {
         // continue to next batch of alternatives
@@ -1776,7 +1894,13 @@ export function registerIptvAndTdtRoutes(
             }
           ).catch(() => null);
           if (manifest) {
-            return sendIptvM3u8Response(res, manifest);
+            stickyIptvProviderCache.set(channel.id, {
+              kind: 'provider',
+              providerId: cand.providerId,
+              streamId: cand.streamId,
+              ts: Date.now(),
+            });
+            return sendStabilizedIptvM3u8(res, channel.id, manifest, isProbeReq);
           }
         }
       }

@@ -1390,9 +1390,9 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
   }
   [data-player-inline="true"] .rtv-transport-left { gap:0; }
   [data-player-inline="true"] .rtv-transport-left button { min-height:40px; }
-  [data-player-inline="true"] .rtv-live-status { gap:1px; }
+  [data-player-inline="true"] .rtv-live-status { gap:2px; }
   [data-player-inline="true"] .rtv-live-long-label { display:none; }
-  [data-player-inline="true"] .rtv-replay-action { min-height:40px; padding-inline:5px; background:transparent; border:0; }
+  [data-player-inline="true"] .rtv-replay-action { min-height:40px; padding-inline:6px; background:transparent; border:0; box-shadow:none; backdrop-filter:none; }
   [data-player-inline="true"] .rtv-transport-bar .rtv-transport-actions {
     flex:0 1 auto; flex-wrap:nowrap; min-width:0; gap:1px; overflow-x:auto; scrollbar-width:none;
   }

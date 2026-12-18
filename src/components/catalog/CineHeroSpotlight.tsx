@@ -44,6 +44,26 @@ interface CineHeroSpotlightProps {
   ) => void;
 }
 
+export const CineHeroSkeleton: React.FC = () => (
+  <div
+    aria-hidden="true"
+    className="rtv-cine-feature relative w-full overflow-hidden rounded-2xl bg-[#0b0b0f]"
+  >
+    <div className="absolute inset-0 skeleton-shimmer bg-[#0e0e14]" />
+    <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent" />
+    <div className="absolute inset-x-0 bottom-0 p-5 sm:p-8 lg:p-10 space-y-3 max-w-2xl">
+      <div className="h-3.5 w-28 rounded bg-white/10" />
+      <div className="h-9 sm:h-12 w-3/4 rounded-lg bg-white/15" />
+      <div className="h-4 w-44 rounded bg-white/10" />
+      <div className="h-4 w-full max-w-lg rounded bg-white/10 hidden sm:block" />
+      <div className="flex items-center gap-2.5 pt-2">
+        <div className="h-11 w-36 rounded-xl bg-white/20" />
+        <div className="h-11 w-28 rounded-xl bg-white/10" />
+      </div>
+    </div>
+  </div>
+);
+
 export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
   lang,
   isSeriesTab,
@@ -122,25 +142,30 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
       onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onHeroHoverChange(event.currentTarget.matches(':hover')); }}
       className="rtv-cine-feature group relative w-full overflow-hidden rounded-2xl bg-[#0b0b0e]"
     >
-      <img
-        key={heroArtSrc}
-        onLoad={event => paintAmbient(event.currentTarget)}
-        src={heroArtSrc}
-        srcSet={heroHasTrueBackdrop ? buildTmdbBackdropSrcSet(activeHeroSlide.backdrop) : undefined}
-        sizes="(max-width: 768px) 100vw, 1280px"
-        alt=""
-        aria-hidden="true"
-        fetchPriority="high"
-        decoding="async"
-        referrerPolicy="no-referrer"
-        className={`rtv-cinematic-art rtv-cinematic-motion-art rtv-cine-feature-art absolute inset-0 w-full h-full object-cover object-[50%_22%] ${
-          heroHasTrueBackdrop ? 'opacity-100 rtv-cinematic-true-art' : 'opacity-40 blur-2xl scale-110'
-        }`}
-      />
+      {heroHasTrueBackdrop ? (
+        <img
+          key={heroArtSrc}
+          onLoad={event => paintAmbient(event.currentTarget)}
+          src={heroArtSrc}
+          srcSet={buildTmdbBackdropSrcSet(activeHeroSlide.backdrop)}
+          sizes="(max-width: 768px) 100vw, 1280px"
+          alt=""
+          aria-hidden="true"
+          fetchPriority="high"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className="rtv-cinematic-art rtv-cinematic-motion-art rtv-cine-feature-art absolute inset-0 w-full h-full object-cover object-[50%_22%] opacity-100 rtv-cinematic-true-art"
+        />
+      ) : (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-[radial-gradient(ellipse_at_75%_25%,rgba(145,70,255,0.22),rgba(11,11,15,0.92)_55%,#050507_100%)]"
+        />
+      )}
       <CinematicTrailerPreview onActiveChange={setPreviewActive} key={JSON.stringify([activeHeroSlide.id, activeHeroSlide.tmdbId, isSeriesTab, lang])} item={activeHeroSlide} kind={isSeriesTab ? 'tv' : 'movie'} lang={lang} />
       {/* Dual multi-stop scrim guaranteeing crisp text legibility */}
-      <div className="rtv-cine-feature-scrim absolute inset-0 bg-gradient-to-t from-[#000000] via-[#000000]/55 to-transparent" />
-      <div className="rtv-cine-feature-side hidden sm:block absolute inset-0 bg-gradient-to-r from-black/84 via-black/32 to-transparent" />
+      <div className="rtv-cine-feature-scrim absolute inset-0 bg-gradient-to-t from-[#050507] via-[#050507]/55 to-transparent" />
+      <div className="rtv-cine-feature-side hidden sm:block absolute inset-0 bg-gradient-to-r from-[#050507]/90 via-[#050507]/38 to-transparent" />
 
       <div className="rtv-cine-feature-content absolute inset-x-0 bottom-0 p-5 sm:p-8 lg:p-10 flex items-end gap-5 max-w-full">
         {!heroHasTrueBackdrop && heroPosterSrc && (

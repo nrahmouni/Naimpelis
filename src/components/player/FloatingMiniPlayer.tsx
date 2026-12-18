@@ -3,6 +3,9 @@ import Hls from 'hls.js';
 import { Volume2, VolumeX, ArrowLeftRight, X, Maximize2 } from 'lucide-react';
 import type { SecondaryStreamState } from '../../types';
 import { triggerHaptic } from '../../utils/haptics';
+import { manifestTimeoutMs } from '../../../shared/liveManifestTiming';
+
+const MAX_MINI_HLS_RECOVERIES = 2;
 
 interface FloatingMiniPlayerProps {
   stream: SecondaryStreamState | null;
@@ -21,26 +24,69 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const recoveryCountRef = useRef<number>(0);
   const [isAudioActive, setIsAudioActive] = useState(false);
   const [position, setPosition] = useState<'bottom-right' | 'bottom-left' | 'top-right'>('bottom-right');
 
   useEffect(() => {
     if (!stream || !videoRef.current) return;
     const video = videoRef.current;
+    recoveryCountRef.current = 0;
 
-    if (Hls.isSupported() && stream.url.includes('.m3u8')) {
+    if (Hls.isSupported() && (stream.mode === 'hls' || stream.url.includes('.m3u8'))) {
       if (hlsRef.current) {
         hlsRef.current.destroy();
+        hlsRef.current = null;
       }
+      const isDvb = /[?&]dvb=1|\/dvb\//i.test(stream.url);
+      const manifestMs = manifestTimeoutMs(stream.url, true, isDvb);
+      const manifestRetry = { maxNumRetry: 1, retryDelayMs: 250, maxRetryDelayMs: 2000 };
+      const manifestPolicy = {
+        default: {
+          maxTimeToFirstByteMs: manifestMs,
+          maxLoadTimeMs: manifestMs,
+          timeoutRetry: { ...manifestRetry },
+          errorRetry: { ...manifestRetry },
+        },
+      };
       const hls = new Hls({
         enableWorker: true,
-        lowLatencyMode: true,
+        lowLatencyMode: false,
+        maxLiveSyncPlaybackRate: 1,
+        maxBufferLength: 24,
+        maxMaxBufferLength: 48,
         backBufferLength: 30,
+        manifestLoadPolicy: manifestPolicy,
+        playlistLoadPolicy: manifestPolicy,
+        fragLoadPolicy: {
+          default: {
+            maxTimeToFirstByteMs: Math.max(8000, manifestMs),
+            maxLoadTimeMs: Math.max(12000, manifestMs + 2000),
+            timeoutRetry: { maxNumRetry: 2, retryDelayMs: 250, maxRetryDelayMs: 2000 },
+            errorRetry: { maxNumRetry: 2, retryDelayMs: 250, maxRetryDelayMs: 2000 },
+          },
+        },
       });
       hls.loadSource(stream.url);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         void video.play().catch(() => {});
+      });
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (!data.fatal) return;
+        if (recoveryCountRef.current < MAX_MINI_HLS_RECOVERIES) {
+          recoveryCountRef.current += 1;
+          if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+            hls.startLoad();
+            return;
+          }
+          if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
+            hls.recoverMediaError();
+            return;
+          }
+        }
+        hls.destroy();
+        if (hlsRef.current === hls) hlsRef.current = null;
       });
       hlsRef.current = hls;
     } else {
@@ -53,8 +99,11 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
+      video.pause();
+      video.removeAttribute('src');
+      video.load();
     };
-  }, [stream?.url]);
+  }, [stream?.url, stream?.mode]);
 
   if (!stream) return null;
 

@@ -77,6 +77,7 @@ export interface PlayerStageOverlaysProps {
   onDisableBatterySaverTvMode: () => void;
   onExpandCompressed?: () => void;
   onCancelExtraction?: () => void;
+  onClosePlayer?: () => void;
   onForceReloadStream: () => void;
   onSelectTrack: (idx: number, seekSec: number) => void;
   onSeekRelative: (deltaSec: number, e: React.MouseEvent) => void;
@@ -134,6 +135,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
   onDisableBatterySaverTvMode,
   onExpandCompressed,
   onCancelExtraction,
+  onClosePlayer,
   onForceReloadStream,
   onSelectTrack,
   onSeekRelative,
@@ -281,7 +283,13 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
               onDismissChatBubble();
               onToggleFloatingChat?.();
             }}
-            className="pointer-events-auto absolute bottom-14 left-3 z-35 max-w-[78%] sm:max-w-[320px] px-3 py-2 rounded-2xl bg-[#18181B]/88 hover:bg-[#18181B] backdrop-blur-md border border-[#9146FF]/35 shadow-2xl flex items-center gap-2 text-left cursor-pointer"
+            className={`pointer-events-auto absolute ${
+              showControls
+                ? videoState.isLive
+                  ? 'bottom-14 sm:bottom-16'
+                  : 'bottom-20 sm:bottom-24'
+                : 'bottom-3'
+            } left-3 z-35 max-w-[78%] sm:max-w-[320px] px-3 py-2 rounded-2xl bg-[#18181B]/88 hover:bg-[#18181B] backdrop-blur-md border border-[#9146FF]/35 shadow-2xl flex items-center gap-2 text-left cursor-pointer transition-all duration-150`}
           >
             <RiffanChatIcon size={14} />
             <div className="min-w-0 text-xs">
@@ -381,7 +389,11 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
             <div
               data-testid="player-subtitle-overlay"
               className={`pointer-events-none absolute inset-x-4 z-30 flex justify-center transition-all duration-150 ${
-                showControls ? 'bottom-14 sm:bottom-20' : 'bottom-3 sm:bottom-6'
+                showControls
+                  ? videoState.isLive
+                    ? 'bottom-14 sm:bottom-16'
+                    : 'bottom-20 sm:bottom-24'
+                  : 'bottom-3 sm:bottom-6'
               }`}
             >
               <div
@@ -546,11 +558,36 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
           live={Boolean(videoState.isLive)}
           timeoutMs={videoState.isLive ? 20_000 : 35_000}
           onCancel={isExtracting && onCancelExtraction ? () => { triggerHaptic('light'); onCancelExtraction(); } : undefined}
+          onClose={
+            !isTvMode && (onClosePlayer || onCancelExtraction)
+              ? () => {
+                  triggerHaptic('light');
+                  if (onClosePlayer) onClosePlayer();
+                  else onCancelExtraction?.();
+                }
+              : undefined
+          }
         />
       )}
 
       {isExtracting && !videoState.isLive && !liveConnecting && (
         <div role="status" aria-live="polite" className="rtv-tuning pointer-events-auto absolute inset-0 z-25 bg-[#000000]/92 flex flex-col items-center justify-center p-4 text-center overflow-hidden">
+          {!isTvMode && !isMinimized && (onClosePlayer || onCancelExtraction) && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerHaptic('light');
+                if (onClosePlayer) onClosePlayer();
+                else onCancelExtraction?.();
+              }}
+              aria-label={pickLang(lang, { es: 'Cerrar reproductor', ca: 'Tancar reproductor', en: 'Close player' })}
+              title={pickLang(lang, { es: 'Cerrar reproductor', ca: 'Tancar reproductor', en: 'Close player' })}
+              className="pointer-events-auto absolute top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 min-h-[42px] min-w-[42px] rounded-xl bg-black/65 hover:bg-[#E50914] ring-1 ring-white/15 backdrop-blur-md flex items-center justify-center text-white cursor-pointer active:scale-95 transition-all"
+            >
+              <RiffanCloseIcon size={16} tone="current" />
+            </button>
+          )}
           {videoState.poster && (
             <img
               src={videoState.poster}
@@ -623,6 +660,10 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
             className={`rtv-buffer-note pointer-events-none absolute z-25 flex items-center gap-2.5 bg-[#101016]/88 backdrop-blur-xl shadow-[0_14px_38px_rgba(0,0,0,0.72)] ${
               isMinimized
                 ? 'top-2 left-2 p-1.5 rounded-lg'
+                : showControls
+                ? videoState.isLive
+                  ? 'bottom-14 sm:bottom-16 left-1/2 -translate-x-1/2 px-3.5 py-2 rounded-xl max-w-[calc(100%-24px)]'
+                  : 'bottom-20 sm:bottom-24 left-1/2 -translate-x-1/2 px-3.5 py-2 rounded-xl max-w-[calc(100%-24px)]'
                 : 'bottom-4 left-1/2 -translate-x-1/2 px-3.5 py-2 rounded-xl max-w-[calc(100%-24px)]'
             }`}
           >
@@ -649,6 +690,21 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
 
       {streamError && !isExtracting && !isMinimized && (
         <div className="rtv-recovery absolute inset-0 z-40 bg-[#07070B]/[0.97] sm:backdrop-blur-md flex flex-col items-center justify-start p-2.5 sm:p-6 overflow-y-auto overscroll-contain">
+          {!isTvMode && onClosePlayer && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerHaptic('light');
+                onClosePlayer();
+              }}
+              aria-label={pickLang(lang, { es: 'Cerrar reproductor', ca: 'Tancar reproductor', en: 'Close player' })}
+              title={pickLang(lang, { es: 'Cerrar reproductor', ca: 'Tancar reproductor', en: 'Close player' })}
+              className="pointer-events-auto absolute top-[max(0.75rem,env(safe-area-inset-top))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 min-h-[42px] min-w-[42px] rounded-xl bg-black/65 hover:bg-[#E50914] ring-1 ring-white/15 backdrop-blur-md flex items-center justify-center text-white cursor-pointer active:scale-95 transition-all"
+            >
+              <RiffanCloseIcon size={16} tone="current" />
+            </button>
+          )}
           <ErrorState
             lang={lang}
             compact

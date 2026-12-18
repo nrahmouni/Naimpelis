@@ -10,12 +10,17 @@
 .rtv-connection-progress[data-phase="ready"] .rtv-connection-beam {background:linear-gradient(90deg,#7954e8,#e8d8ff,#fff);}
 .rtv-connection-cancel {position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:16px;padding:7px 15px;border:1px solid rgba(255,255,255,.2);border-radius:8px;color:#e3dbea;background:#18141e;font-size:12px;pointer-events:auto;cursor:pointer;}
 .rtv-connection-cancel:focus-visible {outline:2px solid #fff;outline-offset:3px;}
+.rtv-connection-close {position:absolute;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));z-index:2;width:42px;height:42px;border-radius:12px;border:1px solid rgba(255,255,255,.16);background:rgba(16,14,22,.78);color:#fff;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;pointer-events:auto;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);transition:background-color 140ms ease,border-color 140ms ease,transform 120ms ease;}
+.rtv-connection-close:hover {background:#e50914;border-color:rgba(255,255,255,.32);}
+.rtv-connection-close:active {transform:scale(.94);}
+.rtv-connection-close:focus-visible {outline:2px solid #fff;outline-offset:2px;}
 .rtv-live-connection-overlay.is-done {animation:rtv-connection-exit 220ms ease-out both;}
 .rtv-live-connection-overlay.is-compact .rtv-connection-progress {width:70%;gap:4px;}
 .rtv-live-connection-overlay.is-compact .rtv-connection-label,.rtv-live-connection-overlay.is-compact .rtv-connection-percent {font-size:9px;}
 .rtv-live-connection-overlay.is-compact .rtv-connection-track {height:4px;}
+.rtv-live-connection-overlay.is-compact .rtv-connection-close {top:6px;right:6px;width:28px;height:28px;border-radius:8px;}
 @keyframes rtv-connection-exit {0%,45%{opacity:1;}100%{opacity:0;}}
-@media(prefers-reduced-motion:reduce){.rtv-connection-beam {transition:none;}.rtv-live-connection-overlay.is-done {animation:none;}}
+@media(prefers-reduced-motion:reduce){.rtv-connection-beam {transition:none;}.rtv-live-connection-overlay.is-done {animation:none;}.rtv-connection-close {transition:none;}}
 
 .rtv-live-connection-overlay.is-compact .rtv-connection-cancel {margin-top:5px;padding:3px 8px;font-size:9px;}
 

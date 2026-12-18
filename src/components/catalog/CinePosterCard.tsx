@@ -57,6 +57,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   const ratingFormatted = formatRatingTen(normalized.rating);
   const overview = normalized.overview?.trim();
   const [previewActive,setPreviewActive]=React.useState(false);
+  const [previewMounted,setPreviewMounted]=React.useState(false);
   const genreOrDuration =
     normalized.genres && normalized.genres.length > 0 ? normalized.genres[0] : '';
 
@@ -96,6 +97,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
     event.currentTarget.style.removeProperty('--rtv-poster-y');
   };
   const handleWarmIntent = () => {
+    setPreviewMounted(true);
     if (!normalized.tmdbId || theatrical?.isTheatricalOnly) return;
     scheduleFocusDwellPrewarm(
       {
@@ -114,7 +116,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   };
 
   return (
-    <div data-preview-active={previewActive} onPointerMove={movePoster} onPointerLeave={resetPoster} onPointerCancel={resetPoster} className={`group relative flex flex-col gap-1.5 min-w-0 rtv-contain-card rtv-poster-tile rtv-cinematic-card rtv-motion-poster ${className}`}>
+    <div data-preview-active={previewActive} onPointerEnter={() => setPreviewMounted(true)} onPointerMove={movePoster} onPointerLeave={resetPoster} onPointerCancel={resetPoster} className={`group relative flex flex-col gap-1.5 min-w-0 rtv-contain-card rtv-poster-tile rtv-cinematic-card rtv-motion-poster ${className}`}>
       <div className="relative">
         <a
           href={titleHref(normalized)}
@@ -147,7 +149,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
               <span className="rtv-motion-poster-light" aria-hidden="true"/>
               <span className="rtv-motion-glow" aria-hidden="true"/>
               {typeof rankIndex === 'number' && (
-                <span className="rtv-ranking pointer-events-none absolute bottom-2 left-2.5 font-display font-black text-3xl leading-none text-white drop-shadow-[0_3px_12px_rgba(0,0,0,0.95)] tabular-nums">
+                <span className="rtv-ranking pointer-events-none absolute -bottom-1 left-2 font-display font-black text-5xl sm:text-6xl leading-none text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.95)] tabular-nums tracking-tighter">
                   {rankIndex}
                 </span>
               )}
@@ -155,27 +157,27 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
               {theatrical?.isTheatricalOnly ? (
                 <span
                   title={theatrical.noticeText}
-                  className="pointer-events-none absolute top-2 left-2 max-w-[calc(100%-3.25rem)] z-10 px-2 py-0.5 rounded-md bg-black/90 border border-amber-400/50 text-[10px] sm:text-[11px] font-bold text-amber-100 leading-tight"
+                  className="pointer-events-none absolute top-2 left-2 max-w-[calc(100%-3.25rem)] z-10 px-2 py-0.5 rounded-md bg-black/88 text-[10px] sm:text-[11px] font-semibold text-amber-200 leading-tight"
                 >
-                  <span aria-hidden="true">◈ </span>{theatrical.badgeText}
+                  {theatrical.badgeText}
                 </span>
               ) : is4kCard ? (
-                <span className="pointer-events-none absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded-md bg-black/85 text-[11px] font-semibold text-white">
+                <span className="pointer-events-none absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded bg-black/80 text-[10px] font-bold tracking-wide text-white">
                   4K
                 </span>
               ) : null}
             </div>
           </div>
 
-          <div className="rtv-poster-caption px-0.5 pt-2 min-w-0">
-            <p className="font-semibold text-sm sm:text-[15px] text-[var(--text-primary)] leading-snug line-clamp-2 min-h-[2.6em]">
+          <div className="rtv-poster-caption px-0.5 pt-1.5 min-w-0">
+            <p className="font-semibold text-[13px] sm:text-sm text-[var(--text-primary)] leading-snug line-clamp-1">
               {normalized.title}
             </p>
             {(primaryLabel || ratingFormatted) && (
-              <p className="flex items-center gap-1.5 text-[13px] text-[#C2C6D4] mt-1 tabular-nums leading-tight truncate">
+              <p className="flex items-center gap-1 text-xs text-zinc-400 mt-0.5 tabular-nums leading-tight truncate">
                 {primaryLabel && <span className="truncate">{primaryLabel}</span>}
                 {primaryLabel && ratingFormatted && (
-                  <span aria-hidden="true" className="text-zinc-500 shrink-0">·</span>
+                  <span aria-hidden="true" className="text-zinc-600 shrink-0">·</span>
                 )}
                 {ratingFormatted && (
                   <span
@@ -184,7 +186,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
                       ca: `Valoració mitjana: ${ratingFormatted}`,
                       en: `Average rating: ${ratingFormatted}`,
                     })}
-                    className="inline-flex items-center gap-0.5 text-zinc-100 font-medium shrink-0"
+                    className="inline-flex items-center gap-0.5 text-zinc-200 font-medium shrink-0"
                   >
                     <span aria-hidden="true" className="text-amber-400">★</span>
                     <span>{ratingFormatted}</span>
@@ -223,7 +225,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             {overview && <p className="rtv-obsidian-card-synopsis" aria-hidden="true">{overview}</p>}
           </div>
         </div>
-        {normalized.tmdbId && <CinematicTrailerPreview key={String(normalized.mediaType)+':'+normalized.tmdbId} item={normalized} kind={normalized.mediaType==='tv'?'tv':'movie'} lang={lang} compact onActiveChange={setPreviewActive}/>}
+        {normalized.tmdbId && previewMounted && <CinematicTrailerPreview key={String(normalized.mediaType)+':'+normalized.tmdbId} item={normalized} kind={normalized.mediaType==='tv'?'tv':'movie'} lang={lang} compact onActiveChange={setPreviewActive}/>}
         <span className="sr-only" aria-live="polite">{isBookmarked?pickLang(lang,{es:'En mi lista',ca:'A la meva llista',en:'In my list'}):''}</span>
         {onToggleBookmark && (
           <button

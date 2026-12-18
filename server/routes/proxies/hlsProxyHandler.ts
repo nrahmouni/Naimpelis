@@ -58,6 +58,10 @@ import {
 } from '../../services/hostTrafficController.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { getSpainProxyUrlForTarget } from '../../services/spainVpnGatewayService.ts';
+import {
+  normalizeLiveSegmentKey,
+  stabilizeLivePlaylistSequence,
+} from '../../services/providers/livePlaylistSequence.ts';
 
 const PROMO_TRAP_MANIFEST_RE = /(?:1001tv|canal_?1001|promo[_-]?1001|\/1001\/)/i;
 
@@ -799,6 +803,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
       });
 
       let finalManifest = rewritten.join('\n');
+      let usedRollingDvbWindow = false;
       if (forceAac && discoveredTsUrls.length > 0 && req.method !== 'HEAD') {
         // A rolling TS window cannot reconstruct encryption, initialization,
         // byte ranges, discontinuities or delta updates. Preserve these as-is.
@@ -870,6 +875,7 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
                   headerLines.push(seg.proxiedUrl);
                 }
                 finalManifest = headerLines.join('\n') + '\n';
+                usedRollingDvbWindow = true;
               }
             }
           }
@@ -880,6 +886,15 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         manifestText.includes('#EXT-X-ENDLIST') ||
         /#EXT-X-PLAYLIST-TYPE:\s*VOD/i.test(manifestText) ||
         (!manifestText.includes('#EXT-X-MEDIA-SEQUENCE') && targetUrl.includes('ibra.lat'));
+      if (!isStaticVodManifest && !usedRollingDvbWindow && req.method !== 'HEAD' && discoveredTsUrls.length > 0) {
+        const stabilizedLines = stabilizeLivePlaylistSequence(
+          `proxy:${targetUrl}`,
+          rewritten,
+          discoveredTsUrls.map((u) => normalizeLiveSegmentKey(u, u)),
+          Date.now()
+        );
+        finalManifest = stabilizedLines.join('\n');
+      }
       if (!isStaticVodManifest) {
         finalManifest = injectAdaptiveLiveHlsStart(finalManifest, 120);
       }

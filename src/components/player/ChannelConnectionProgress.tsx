@@ -1,4 +1,5 @@
 import React from 'react';
+import { X } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import './channelConnectionProgress.css';
@@ -13,6 +14,7 @@ interface Props {
   canComplete: boolean;
   videoRef?: React.RefObject<HTMLVideoElement | null>;
   onCancel?: () => void;
+  onClose?: () => void;
   onTimeout?: () => void;
   live?: boolean;
   timeoutMs?: number;
@@ -33,7 +35,7 @@ export function advanceConnectionProgress(previous: number, elapsedMs: number, p
   return Math.min(94, prior + (95-prior)*(1-Math.exp(-elapsed/(slow ? 6500 : 2600))));
 }
 
-export function ChannelConnectionProgress({ lang, phase, title, compact, active, canComplete, videoRef, onCancel, onTimeout, live = true, timeoutMs = 20_000 }: Props) {
+export function ChannelConnectionProgress({ lang, phase, title, compact, active, canComplete, videoRef, onCancel, onClose, onTimeout, live = true, timeoutMs = 20_000 }: Props) {
   const [progress, setProgress] = React.useState(8);
   const [completing, setCompleting] = React.useState(false);
   const [holding, setHolding] = React.useState(false);
@@ -100,8 +102,24 @@ export function ChannelConnectionProgress({ lang, phase, title, compact, active,
     ? pickLang(lang, { es: 'Reproduciendo', ca: 'Reproduint', en: 'Playing' })
     : live ? pickLang(lang, { es: 'Preparando emisión', ca: 'Preparant emissió', en: 'Preparing stream' })
     : pickLang(lang, { es: 'Preparando reproducción', ca: 'Preparant reproducció', en: 'Preparing playback' });
+  const closeLabel = pickLang(lang, { es: 'Cerrar reproductor', ca: 'Tancar reproductor', en: 'Close player' });
   return (
     <div className={'rtv-live-connection-overlay' + (done ? ' is-done' : '') + (compact ? ' is-compact' : '')}>
+      {!done && onClose && (
+        <button
+          type="button"
+          className="rtv-connection-close"
+          data-connection-close="true"
+          onClick={e => {
+            e.stopPropagation();
+            onClose();
+          }}
+          aria-label={closeLabel}
+          title={closeLabel}
+        >
+          <X size={compact ? 14 : 18} strokeWidth={2.25} aria-hidden="true" />
+        </button>
+      )}
       <div className="rtv-connection-progress" data-phase={done ? 'ready' : phase}>
         {!compact && title && <div className="rtv-connection-title">{title}</div>}
         <div className="rtv-connection-meta">

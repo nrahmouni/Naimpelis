@@ -24,6 +24,10 @@ import {
   injectAdaptiveLiveHlsStart,
   stripProxyAndInternalHeaders,
 } from '../../routes/proxies/domainHeaderProfiles.ts';
+import {
+  normalizeLiveSegmentKey,
+  stabilizeLivePlaylistSequence,
+} from '../providers/livePlaylistSequence.ts';
 
 const PROMO_TRAP_MANIFEST_RE =
   /(?:1001tv|canal_?1001|promo[_-]?1001|channel[_-]?1001|app[_-]?1001|1001[_-]?app|\/1001\/|\/1001\.(?:ts|m3u8)\b)/i;
@@ -108,12 +112,14 @@ export function rewritePlaylistWithOpaqueTokens(
   manifestText: string,
   baseUrl: string,
   referer: string,
-  originPrefix = ''
+  originPrefix = '',
+  sequenceKey?: string
 ): string {
   const lines = manifestText.split(/\r?\n/);
   let nextIsPlaylist = false;
   const now = Date.now();
   const out: string[] = [];
+  const segmentKeys: string[] = [];
 
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
@@ -158,6 +164,7 @@ export function rewritePlaylistWithOpaqueTokens(
         const ext = extMatch ? extMatch[1].toLowerCase() : 'ts';
         opaqueSegmentCache.set(token, { rawUrl: absUrl, referer, ts: now });
         out.push(`${originPrefix}/api/belix/seg/${token}.${ext}`);
+        segmentKeys.push(normalizeLiveSegmentKey(absUrl, token));
       }
     } catch {
       nextIsPlaylist = false;
@@ -165,7 +172,10 @@ export function rewritePlaylistWithOpaqueTokens(
     }
   }
 
-  return injectAdaptiveLiveHlsStart(out.join('\n') + '\n', 120);
+  const stabilizedLines = sequenceKey
+    ? stabilizeLivePlaylistSequence(sequenceKey, out, segmentKeys, now)
+    : out;
+  return injectAdaptiveLiveHlsStart(stabilizedLines.join('\n') + '\n', 120);
 }
 
 export interface BelixPlaylistFetchResult {
@@ -326,7 +336,8 @@ export async function resolveBelixManifestDetailedForSession(
       loaded.text,
       loaded.baseUrl,
       referer,
-      originPrefix
+      originPrefix,
+      belixKey
     );
     belixLiveManifestCache.set(manifestCacheKey, rewritten);
     return { manifest: rewritten, status: 200 };
@@ -393,7 +404,13 @@ export async function resolveBelixSubPlaylist(
   if (PROMO_TRAP_MANIFEST_RE.test(`${loaded.baseUrl}\n${loaded.text}`)) {
     return null;
   }
-  return rewritePlaylistWithOpaqueTokens(loaded.text, loaded.baseUrl, entry.referer, originPrefix);
+  return rewritePlaylistWithOpaqueTokens(
+    loaded.text,
+    loaded.baseUrl,
+    entry.referer,
+    originPrefix,
+    `belix:sub:${token}`
+  );
 }
 
 export async function fetchBelixOpaqueSegment(

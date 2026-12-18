@@ -81,6 +81,10 @@ import {
   sanitizeProviderArtworkUrl,
 } from './xtreamArtworkSeal.ts';
 import {
+  normalizeLiveSegmentKey,
+  stabilizeLivePlaylistSequence,
+} from './livePlaylistSequence.ts';
+import {
   doesStrictTitleMatch,
   EXCLUDED_NON_ASIAN_NOW_RE,
   extractStrictNormalizedVariants,
@@ -3585,7 +3589,7 @@ export function rewriteProviderPlaylist(
   referer: string,
   originPrefix = '',
   prefetchLiveSegment = false,
-  meta?: { providerId?: string; streamId?: string }
+  meta?: { providerId?: string; streamId?: string; sequenceKey?: string }
 ): string {
   const lines = manifestText.split(/\r?\n/);
   let nextIsPlaylist = false;
@@ -3684,7 +3688,20 @@ export function rewriteProviderPlaylist(
     prefetchProviderSegmentBuffer(targetSeg.token, targetSeg.rawUrl, targetSeg.referer).catch(() => {});
   }
 
-  return out.join('\n') + '\n';
+  const seqStreamKey =
+    meta?.sequenceKey ||
+    (meta?.providerId && meta?.streamId ? `${meta.providerId}:${meta.streamId}` : '');
+  const finalizedLines =
+    seqStreamKey && writtenSegmentTokens.length > 0
+      ? stabilizeLivePlaylistSequence(
+          seqStreamKey,
+          out,
+          writtenSegmentTokens.map((item) => normalizeLiveSegmentKey(item.rawUrl, item.token)),
+          now
+        )
+      : out;
+
+  return finalizedLines.join('\n') + '\n';
 }
 
 const latestProviderStreamSegmentsMap = new LruTtlCache<
@@ -4840,7 +4857,7 @@ export async function resolveProviderLiveManifest(
           winReferer,
           originPrefix,
           false,
-          { providerId: winCand.targetProvider.id, streamId: cleanId }
+          { providerId: winCand.targetProvider.id, streamId: cleanId, sequenceKey: streamKey }
         );
         liveManifestResponseCache.set(cacheKey, rewritten);
         return recordSuccess(rewritten, winCand.targetProvider.id);
@@ -4876,7 +4893,7 @@ export async function resolveProviderLiveManifest(
               `${cleanOrigin}/`,
               originPrefix,
               false,
-              { providerId: primaryCand.targetProvider.id, streamId: freshStreamId }
+              { providerId: primaryCand.targetProvider.id, streamId: freshStreamId, sequenceKey: streamKey }
             );
             liveManifestResponseCache.set(cacheKey, rewritten);
             return recordSuccess(rewritten, primaryCand.targetProvider.id);
@@ -5027,7 +5044,7 @@ export async function resolveProviderLiveManifest(
           referer,
           originPrefix,
           allowSegmentPrefetch && !isMasterManifest,
-          { providerId: targetProvider.id, streamId: cleanId }
+          { providerId: targetProvider.id, streamId: cleanId, sequenceKey: streamKey }
         );
         liveManifestResponseCache.set(cacheKey, rewritten);
         return recordSuccess(rewritten, targetProvider.id);
@@ -5077,7 +5094,7 @@ export async function resolveProviderLiveManifest(
                 referer,
                 originPrefix,
                 false && !isMasterManifest,
-                { providerId: targetProvider.id, streamId: freshStreamId }
+                { providerId: targetProvider.id, streamId: freshStreamId, sequenceKey: streamKey }
               );
               liveManifestResponseCache.set(cacheKey, rewritten);
               return recordSuccess(rewritten, targetProvider.id);
@@ -5405,7 +5422,11 @@ export async function resolveProviderSubPlaylist(
     entry.referer,
     originPrefix,
     false,
-    { providerId: entry.providerId, streamId: entry.streamId }
+    {
+      providerId: entry.providerId,
+      streamId: entry.streamId,
+      sequenceKey: `${entry.providerId || 'provider'}:${entry.streamId || 'sub'}:sub:${token}`,
+    }
   );
 }
 
@@ -6135,7 +6156,11 @@ export async function streamProviderVodOrSeries(
       if (loaded && loaded.text) {
         activeAccountIndexMap.set(provider.id, index);
         recordAccountSuccessMeta(provider.id, account);
-        const manifest = rewriteProviderPlaylist(loaded.text, loaded.baseUrl, referer, originPrefix, false);
+        const manifest = rewriteProviderPlaylist(loaded.text, loaded.baseUrl, referer, originPrefix, false, {
+          providerId: provider.id,
+          streamId,
+          sequenceKey: `${provider.id}:${kind}:${streamId}`,
+        });
         applyProxyCorsHeaders(res, reqId);
         res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
         res.setHeader('Cache-Control', 'no-store');

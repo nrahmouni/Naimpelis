@@ -45,17 +45,17 @@ export const CineUnifiedSearchResults: React.FC<CineUnifiedSearchResultsProps> =
     <div className="space-y-6">
       {loadingHomeSearch && (
         <div className="space-y-4">
-          <div className="px-4 py-2.5 rounded-2xl bg-[#9146FF]/15 border border-[#9146FF]/35 flex items-center gap-2.5 text-xs font-semibold text-zinc-100">
-            <Loader2 className="w-4 h-4 animate-spin text-[#9146FF] shrink-0" />
+          <div className="flex items-center gap-2 text-xs font-medium text-zinc-300 px-0.5">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#C4B5FD] shrink-0" />
             <span>
               {pickLang(lang, {
-                es: `Buscando «${trimmedSearch}» en ${isSeriesTab ? 'Series' : 'Películas'}...`,
-                ca: `Cercant «${trimmedSearch}» a ${isSeriesTab ? 'Sèries' : 'Pel·lícules'}...`,
-                en: `Searching "${trimmedSearch}" in ${isSeriesTab ? 'Series' : 'Movies'}...`,
+                es: `Buscando «${trimmedSearch}» en ${isSeriesTab ? 'Series' : 'Películas'}…`,
+                ca: `Cercant «${trimmedSearch}» a ${isSeriesTab ? 'Sèries' : 'Pel·lícules'}…`,
+                en: `Searching "${trimmedSearch}" in ${isSeriesTab ? 'Series' : 'Movies'}…`,
               })}
             </span>
           </div>
-          {activeResults.length === 0 && <SkeletonPosterGrid count={8} />}
+          {activeResults.length === 0 && <SkeletonPosterGrid count={10} />}
         </div>
       )}
 

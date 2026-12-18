@@ -1,6 +1,6 @@
 import { createPlaybackContinuity } from './playbackContinuity';
 import { observePlayback } from './observePlayback';
-import { manifestTimeoutMs } from '../../../shared/liveManifestTiming';
+import { manifestStartupWatchdogMs, manifestTimeoutMs } from '../../../shared/liveManifestTiming';
 import { findSmallBufferGap, singleSourceRetryMs } from './playbackRecoveryPolicy';
 import { noteLiveResult } from '../../hooks/playback/liveBackup';
 import { useEffect, useRef, type MutableRefObject } from 'react';
@@ -744,6 +744,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       if (hlsRef.current) return true;
       const isDvbLiveUrl = /\/api\/(?:dvb-live|belix\/stream)\//i.test(playbackUrl);
       const manifestMs = manifestTimeoutMs(playbackUrl, Boolean(videoState.isLive), isDvbLiveUrl);
+      const manifestMaxRetries = videoState.isLive ? 1 : 2;
+      const manifestRetryDelayMs = 200;
       const uaNow = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
       const isTvClient = shouldUseLowMemoryTvBuffer(uaNow, isTvMode);
       const netProfile = computeNetworkAdaptationProfile();
@@ -814,7 +816,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         abrEwmaSlowVoD: fastAbr.abrEwmaSlowVoD,
         abrBandWidthFactor: fastAbr.abrBandWidthFactor,
         abrBandWidthUpFactor: fastAbr.abrBandWidthUpFactor,
-        manifestLoadPolicy: requestPolicy(manifestMs, videoState.isLive ? 1 : 2, 200),
+        manifestLoadPolicy: requestPolicy(manifestMs, manifestMaxRetries, manifestRetryDelayMs),
         playlistLoadPolicy: videoState.isLive ? requestPolicy(10000, 3, 500) : requestPolicy(5000, 2, 200),
         fragLoadPolicy: videoState.isLive ? requestPolicy(14000, 4, 500) : requestPolicy(10000, 2, 250),
       });
@@ -834,11 +836,19 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         hlsDvrBufferRef.current = dvrBuf;
       }
 
+      let manifestLoaded = false;
       let manifestParsed = false;
       let fragLoadedCount = 0;
 
       let preManifestTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-        if (cancelled || hlsRef.current !== hls || manifestParsed || pendingSwitch || networkRetryTimer) return;
+        if (
+          cancelled ||
+          hlsRef.current !== hls ||
+          manifestLoaded ||
+          manifestParsed ||
+          pendingSwitch ||
+          networkRetryTimer
+        ) return;
         if (video.readyState < 2 || video.videoWidth === 0) {
           reportQoeLiveFailover('manifest_startup_timeout');
           if (!triggerBackupSwitch('manifest_startup_timeout', () => {
@@ -861,7 +871,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             );
           }
         }
-      }, manifestMs + (videoState.isLive ? 700 : 1000));
+      }, manifestStartupWatchdogMs(manifestMs, manifestMaxRetries, manifestRetryDelayMs, Boolean(videoState.isLive)));
       const clearPreManifestTimer = () => {
         if (preManifestTimer) {
           clearTimeout(preManifestTimer);
@@ -1019,6 +1029,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       };
 
       hls.on(Hls.Events.MANIFEST_LOADED, (_evt, data) => {
+        manifestLoaded = true;
+        clearPreManifestTimer();
         markStartupStage('manifestLoaded');
         inspectRouteHeaderFromEvent('manifest_loaded', data);
       });

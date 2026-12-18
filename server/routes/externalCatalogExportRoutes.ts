@@ -18,7 +18,38 @@ import {
 import { getLiveChannelsFromRegistry } from '../services/liveChannelsRepository.ts';
 import { getIndexedCatalogEntriesSnapshot } from '../services/catalogRefreshHelpers/catalogIndexAndScoring.ts';
 import { resolveOfficialChannelLogoUrl } from '../../src/shared/channelLogos.ts';
+import { LruTtlCache } from '../utils/lruCache.ts';
 import type { SpanishTdtChannelDef } from '../data/tdtTypes.ts';
+
+const PG_EXPORT_TIMEOUT_MS = 2500;
+const EXPORT_CACHE_TTL_MS = 45_000;
+const PLACEHOLDER_OVERVIEW_RE = /^disponible en streaming directo/i;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new Promise<T>((resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('export_pg_timeout')), ms);
+    promise.then(
+      (value) => {
+        if (timer) clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        if (timer) clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+function isPlaceholderVodItem(item: {
+  tmdbId: number | null;
+  year: string;
+  overview: string;
+}): boolean {
+  if (item.tmdbId && item.tmdbId > 0) return false;
+  return !item.year || PLACEHOLDER_OVERVIEW_RE.test(item.overview.trim());
+}
 
 const catalogExportRequestSchema = z.object({
   type: z
@@ -197,8 +228,10 @@ async function collectExportVodItems(opts: {
   searchNorm: string;
   page: number;
   limit: number;
+  indexedEntries: ReturnType<typeof getIndexedCatalogEntriesSnapshot>;
+  verifiedOppositeTitles: Set<string>;
 }): Promise<{ items: ExternalExportVodItem[]; total: number }> {
-  const { mediaType, origin, searchNorm, page, limit } = opts;
+  const { mediaType, origin, searchNorm, page, limit, indexedEntries, verifiedOppositeTitles } = opts;
   const deduped = new Map<string, ExternalExportVodItem>();
 
   const makeKey = (tmdbId: number | null, title: string, year: string): string => {
@@ -208,24 +241,38 @@ async function collectExportVodItems(opts: {
 
   if (isPostgresReady()) {
     try {
-      const fetchLimit = Math.min(500, Math.max(limit * page, 120));
+      const fetchLimit = Math.min(500, Math.max(limit * page + 1, 60));
       const pgRes =
         mediaType === 'movie'
-          ? await listMasterMovies({
-              q: searchNorm || undefined,
-              limit: fetchLimit,
-              offset: 0,
-              skipCount: true,
-            })
-          : await listMasterSeries({
-              q: searchNorm || undefined,
-              limit: fetchLimit,
-              offset: 0,
-              skipCount: true,
-            });
+          ? await withTimeout(
+              listMasterMovies({
+                q: searchNorm || undefined,
+                limit: fetchLimit,
+                offset: 0,
+                skipCount: true,
+              }),
+              PG_EXPORT_TIMEOUT_MS
+            )
+          : await withTimeout(
+              listMasterSeries({
+                q: searchNorm || undefined,
+                limit: fetchLimit,
+                offset: 0,
+                skipCount: true,
+              }),
+              PG_EXPORT_TIMEOUT_MS
+            );
       for (const row of pgRes.items) {
         const year = row.year ? String(row.year) : '';
         const tmdbId = row.tmdbId && row.tmdbId > 0 ? row.tmdbId : null;
+        const overview = row.overview || '';
+        const normTitle = normalizeSearch(row.title);
+        if (
+          isPlaceholderVodItem({ tmdbId, year, overview }) &&
+          verifiedOppositeTitles.has(normTitle)
+        ) {
+          continue;
+        }
         const key = makeKey(tmdbId, row.title, year);
         if (deduped.has(key)) continue;
         const urls = buildVodUrls(origin, mediaType, tmdbId, row.title, year);
@@ -237,7 +284,7 @@ async function collectExportVodItems(opts: {
           originalTitle: row.originalTitle || null,
           year,
           rating: row.rating > 0 ? row.rating.toFixed(1) : '',
-          overview: row.overview || '',
+          overview,
           posterUrl: toSafeAbsoluteUrl(row.posterUrl, origin),
           backdropUrl: toSafeAbsoluteUrl(row.backdropUrl || row.posterUrl, origin),
           genres: Array.isArray(row.genres) ? row.genres : [],
@@ -248,11 +295,10 @@ async function collectExportVodItems(opts: {
         });
       }
     } catch {
-      // Fall through cleanly to RAM indexed catalog
+      // Fall through cleanly to RAM indexed catalog on PG error or timeout
     }
   }
 
-  const indexedEntries = getIndexedCatalogEntriesSnapshot(4000);
   for (const entry of indexedEntries) {
     if (entry.mediaType !== mediaType) continue;
     if (searchNorm) {
@@ -263,6 +309,14 @@ async function collectExportVodItems(opts: {
     }
     const year = /^\d{4}$/.test(String(entry.year || '')) ? String(entry.year) : '';
     const tmdbId = entry.tmdbId && entry.tmdbId > 0 ? entry.tmdbId : null;
+    const overview = String(entry.overview || '');
+    const normTitle = normalizeSearch(entry.title);
+    if (
+      isPlaceholderVodItem({ tmdbId, year, overview }) &&
+      verifiedOppositeTitles.has(normTitle)
+    ) {
+      continue;
+    }
     const key = makeKey(tmdbId, entry.title, year);
     if (deduped.has(key)) continue;
     const urls = buildVodUrls(origin, mediaType, tmdbId, entry.title, year);
@@ -274,7 +328,7 @@ async function collectExportVodItems(opts: {
       originalTitle: entry.originalTitle || null,
       year,
       rating: String(entry.rating || ''),
-      overview: String(entry.overview || ''),
+      overview,
       posterUrl: toSafeAbsoluteUrl(entry.poster, origin),
       backdropUrl: toSafeAbsoluteUrl(entry.backdrop || entry.poster, origin),
       genres: Array.isArray(entry.genres) ? entry.genres : [],
@@ -303,6 +357,7 @@ export function registerExternalCatalogExportRoutes(
     keyPrefix: 'external-catalog-export',
   });
   const formParser = express.urlencoded({ extended: false, limit: '32kb' });
+  const responseCache = new LruTtlCache<string, Record<string, unknown>>(120, EXPORT_CACHE_TTL_MS);
 
   const handleGetList = asyncHandler(async (req: Request, res: Response) => {
     const configuredKey = deps.getApiKey ? deps.getApiKey() : ENV.externalCatalogApiKey;
@@ -334,6 +389,14 @@ export function registerExternalCatalogExportRoutes(
     const searchNorm = normalizeSearch(q || query);
     const categoryNorm = normalizeSearch(category);
     const origin = deps.getPublicOrigin(req).replace(/\/+$/, '');
+    const cacheKey = `${origin}|${type}|${categoryNorm}|${searchNorm}|${page}|${rawLimit ?? ''}|${includeTracksCount ? 1 : 0}`;
+
+    const cachedPayload = responseCache.get(cacheKey);
+    if (cachedPayload) {
+      res.setHeader('Cache-Control', configuredKey ? 'private, no-store' : 'public, max-age=45');
+      res.json(cachedPayload);
+      return;
+    }
 
     const wantChannels = type === 'all' || type === 'channels' || type === 'channel';
     const wantMovies = type === 'all' || type === 'movies' || type === 'movie';
@@ -368,92 +431,118 @@ export function registerExternalCatalogExportRoutes(
         .map((ch) => buildSafeChannelItem(ch, origin, includeTracksCount));
     }
 
-    const [moviesResult, seriesResult, sportsList] = await Promise.all([
-      wantMovies
-        ? collectExportVodItems({
-            mediaType: 'movie',
-            origin,
-            searchNorm,
-            page,
-            limit: vodLimit,
-          })
-        : Promise.resolve({ items: [] as ExternalExportVodItem[], total: 0 }),
-      wantSeries
-        ? collectExportVodItems({
-            mediaType: 'tv',
-            origin,
-            searchNorm,
-            page,
-            limit: vodLimit,
-          })
-        : Promise.resolve({ items: [] as ExternalExportVodItem[], total: 0 }),
-      wantSports && isPostgresReady()
-        ? listMasterSportsEvents({ limit: Math.min(150, sportsLimit) })
-            .then((rows): ExternalExportSportItem[] =>
-              rows
-                .filter((ev) => {
-                  if (!searchNorm) return true;
-                  const hay = normalizeSearch(
-                    `${ev.title} ${ev.competition} ${ev.homeTeam} ${ev.awayTeam} ${ev.sport}`
-                  );
-                  return hay.includes(searchNorm);
-                })
-                .map((ev) => ({
-                  id: ev.id,
-                  sport: ev.sport,
-                  competition: ev.competition,
-                  homeTeam: ev.homeTeam,
-                  awayTeam: ev.awayTeam,
-                  title: ev.title,
-                  status: ev.status,
-                  startTime: ev.startTime,
-                  scoreHome: ev.scoreHome,
-                  scoreAway: ev.scoreAway,
-                }))
-            )
-            .catch(() => [] as ExternalExportSportItem[])
-        : Promise.resolve([] as ExternalExportSportItem[]),
-    ]);
+    const indexedEntries = wantMovies || wantSeries ? getIndexedCatalogEntriesSnapshot(4000) : [];
+    const verifiedMovieTitles = new Set<string>();
+    const verifiedSeriesTitles = new Set<string>();
+    for (const entry of indexedEntries) {
+      if (!(entry.tmdbId && entry.tmdbId > 0)) continue;
+      const normTitle = normalizeSearch(entry.title);
+      if (!normTitle) continue;
+      if (entry.mediaType === 'movie') verifiedMovieTitles.add(normTitle);
+      else if (entry.mediaType === 'tv') verifiedSeriesTitles.add(normTitle);
+    }
 
-    res.setHeader('Cache-Control', configuredKey ? 'private, no-store' : 'public, max-age=60');
-    res.json({
-      ok: true,
-      success: true,
-      server: origin,
-      type,
-      page,
-      updatedAt: new Date().toISOString(),
-      counts: {
-        channels: channelsTotal,
-        movies: moviesResult.total,
-        series: seriesResult.total,
-        sports: sportsList.length,
-      },
-      pagination: {
-        channels: {
-          page,
-          limit: channelLimit,
-          total: channelsTotal,
-          hasMore: page * channelLimit < channelsTotal,
+    try {
+      const [moviesResult, seriesResult, sportsList] = await Promise.all([
+        wantMovies
+          ? collectExportVodItems({
+              mediaType: 'movie',
+              origin,
+              searchNorm,
+              page,
+              limit: vodLimit,
+              indexedEntries,
+              verifiedOppositeTitles: verifiedSeriesTitles,
+            })
+          : Promise.resolve({ items: [] as ExternalExportVodItem[], total: 0 }),
+        wantSeries
+          ? collectExportVodItems({
+              mediaType: 'tv',
+              origin,
+              searchNorm,
+              page,
+              limit: vodLimit,
+              indexedEntries,
+              verifiedOppositeTitles: verifiedMovieTitles,
+            })
+          : Promise.resolve({ items: [] as ExternalExportVodItem[], total: 0 }),
+        wantSports && isPostgresReady()
+          ? withTimeout(listMasterSportsEvents({ limit: Math.min(150, sportsLimit) }), PG_EXPORT_TIMEOUT_MS)
+              .then((rows): ExternalExportSportItem[] =>
+                rows
+                  .filter((ev) => {
+                    if (!searchNorm) return true;
+                    const hay = normalizeSearch(
+                      `${ev.title} ${ev.competition} ${ev.homeTeam} ${ev.awayTeam} ${ev.sport}`
+                    );
+                    return hay.includes(searchNorm);
+                  })
+                  .map((ev) => ({
+                    id: ev.id,
+                    sport: ev.sport,
+                    competition: ev.competition,
+                    homeTeam: ev.homeTeam,
+                    awayTeam: ev.awayTeam,
+                    title: ev.title,
+                    status: ev.status,
+                    startTime: ev.startTime,
+                    scoreHome: ev.scoreHome,
+                    scoreAway: ev.scoreAway,
+                  }))
+              )
+              .catch(() => [] as ExternalExportSportItem[])
+          : Promise.resolve([] as ExternalExportSportItem[]),
+      ]);
+
+      const payload: Record<string, unknown> = {
+        ok: true,
+        success: true,
+        server: origin,
+        type,
+        page,
+        updatedAt: new Date().toISOString(),
+        counts: {
+          channels: channelsTotal,
+          movies: moviesResult.total,
+          series: seriesResult.total,
+          sports: sportsList.length,
         },
-        movies: {
-          page,
-          limit: vodLimit,
-          total: moviesResult.total,
-          hasMore: page * vodLimit < moviesResult.total,
+        pagination: {
+          channels: {
+            page,
+            limit: channelLimit,
+            total: channelsTotal,
+            hasMore: page * channelLimit < channelsTotal,
+          },
+          movies: {
+            page,
+            limit: vodLimit,
+            total: moviesResult.total,
+            hasMore: page * vodLimit < moviesResult.total,
+          },
+          series: {
+            page,
+            limit: vodLimit,
+            total: seriesResult.total,
+            hasMore: page * vodLimit < seriesResult.total,
+          },
         },
-        series: {
-          page,
-          limit: vodLimit,
-          total: seriesResult.total,
-          hasMore: page * vodLimit < seriesResult.total,
-        },
-      },
-      channels,
-      movies: moviesResult.items,
-      series: seriesResult.items,
-      sports: sportsList,
-    });
+        channels,
+        movies: moviesResult.items,
+        series: seriesResult.items,
+        sports: sportsList,
+      };
+
+      responseCache.set(cacheKey, payload);
+      res.setHeader('Cache-Control', configuredKey ? 'private, no-store' : 'public, max-age=45');
+      res.json(payload);
+    } catch {
+      res.status(503).json({
+        ok: false,
+        success: false,
+        error: 'Catálogo temporalmente ocupado. Inténtalo de nuevo en unos segundos.',
+      });
+    }
   });
 
   app.post('/api/channel/get_list', rateLimiter, formParser, handleGetList);

@@ -111,11 +111,17 @@ it('uses fresh health for automatic TV tuning without reordering the source sele
 });
 
 it('allows time for provider resolution and network transfer before aborting', async () => {
-  const {liveBudgetsMs,manifestTimeoutMs} = await import('../shared/liveManifestTiming');
+  const {liveBudgetsMs,manifestTimeoutMs,manifestStartupWatchdogMs} = await import('../shared/liveManifestTiming');
   const path = '/api/providers/live/test/9.m3u8';
-  expect(manifestTimeoutMs(path,true,false)).toBeGreaterThan(liveBudgetsMs.automatic);
-  expect(manifestTimeoutMs(path+'?manual=1',true,false)).toBeGreaterThan(liveBudgetsMs.manual);
+  const autoMs = manifestTimeoutMs(path,true,false);
+  const manualMs = manifestTimeoutMs(path+'?manual=1',true,false);
+  expect(autoMs).toBeGreaterThanOrEqual(liveBudgetsMs.automatic + 3000);
+  expect(manualMs).toBeGreaterThanOrEqual(liveBudgetsMs.manual + 3000);
+  expect(manifestTimeoutMs('/api/belix/stream/123.m3u8',true,false)).toBeGreaterThanOrEqual(liveBudgetsMs.automatic + 3000);
+  expect(manifestTimeoutMs('/api/iptv/live/mplus-laliga.m3u8',true,false)).toBeGreaterThanOrEqual(liveBudgetsMs.automatic + 3000);
   expect(manifestTimeoutMs('/api/futbolvivo/live/x.m3u8',true,false)).toBe(4800);
+  expect(manifestStartupWatchdogMs(autoMs, 1, 200, true)).toBeGreaterThan(autoMs * 2 + 200);
+  expect(manifestStartupWatchdogMs(6500, 2, 200, false)).toBeGreaterThan(6500 * 3 + 400);
 });
 
 it('keeps the original episode lookup alive across a slow mobile retry', async () => {

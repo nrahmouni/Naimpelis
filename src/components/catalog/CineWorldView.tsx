@@ -1,15 +1,14 @@
 import { PosterRail } from './PosterRail';
-import { CineDiscoverPanel } from './CineDiscoverPanel';
 import { dailySeed, hash, keyOf, unique } from './cineDiscoverEngine';
 /**
  * @module CineWorldView
- * @description World 1 (Cine) view — Flagship Movies & Series discovery with
- * SegmentedControl, ES/LAT/VOSE/EN/CAT language selector, 4K Ultra HD mode,
- * dual-scrim Cinema Hero Spotlight, unified search, and modular Filter sheet.
+ * @description World 1 (Cine) view — Fast, minimal Netflix/HBO-style Movies & Series
+ * discovery with instant SWR shelves, Top 10 ranking rail, single-row quick tabs,
+ * zero-CLS hero skeleton, and on-demand deeper exploration.
  */
 import React, { useCallback, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { ChevronRight, Link2, Play, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { ChevronRight, Compass, Link2, Play, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type { AppLanguage, CatalaCatalogItem, CatalogMovie, WatchHistoryItem } from '../../types';
 import type { CatalogGenreItem } from '../ExpandedDiscoverySection';
 import { UI_COPY, pickLang } from '../../utils/i18n';
@@ -19,7 +18,7 @@ import { SegmentedControl } from '../ui/DesignSystem';
 import { LatestReleasesSection } from '../LatestReleasesSection';
 import { CinePosterCard } from './CinePosterCard';
 import { CineFilterSheet } from './CineFilterSheet';
-import { CineHeroSpotlight } from './CineHeroSpotlight';
+import { CineHeroSkeleton, CineHeroSpotlight } from './CineHeroSpotlight';
 import {
   CineCatalaPortalView,
   CineFilteredGridView,
@@ -35,6 +34,9 @@ import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
 const ExpandedDiscoverySection = lazyWithRetry(() =>
   import('../ExpandedDiscoverySection').then((m) => ({ default: m.ExpandedDiscoverySection }))
+);
+const CineDiscoverPanel = lazyWithRetry(() =>
+  import('./CineDiscoverPanel').then((m) => ({ default: m.CineDiscoverPanel }))
 );
 
 export interface CineWorldViewProps {
@@ -173,8 +175,9 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
   onOpenSurpriseMe,
 }) => {
   const t = UI_COPY[lang];
-  const [editorialOpen,setEditorialOpen]=useState(false);
-  const discoveryEnabled=typeof window==='undefined'||!new URLSearchParams(window.location.search).has('legacyCine');
+  const [discoverOpen, setDiscoverOpen] = useState(false);
+  const discoveryEnabled =
+    typeof window === 'undefined' || !new URLSearchParams(window.location.search).has('legacyCine');
 
   useBackInterceptor(
     cineSpecialPortal === 'catala',
@@ -197,8 +200,64 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
     ? homeShowcaseMovies
     : movies;
   const discoverKind = isSeriesTab ? 'tv' : 'movie';
-  const discoverPool = useMemo(() => unique(isSeriesTab ? [...seriesList, ...homeShowcaseSeries] : [...movies, ...homeShowcaseMovies], discoverKind), [isSeriesTab, seriesList, homeShowcaseSeries, movies, homeShowcaseMovies, discoverKind]);
-  const heroSlides = useMemo(() => unique(heroPool, discoverKind).filter(m => m.backdrop || m.poster).sort((a,b) => hash(dailySeed()+keyOf(a,discoverKind))-hash(dailySeed()+keyOf(b,discoverKind))).slice(0,6),[heroPool,discoverKind]);
+  const discoverPool = useMemo(
+    () =>
+      unique(
+        isSeriesTab ? [...seriesList, ...homeShowcaseSeries] : [...movies, ...homeShowcaseMovies],
+        discoverKind
+      ),
+    [isSeriesTab, seriesList, homeShowcaseSeries, movies, homeShowcaseMovies, discoverKind]
+  );
+  const heroSlides = useMemo(
+    () =>
+      unique(heroPool, discoverKind)
+        .filter((m) => m.backdrop || m.poster)
+        .sort((a, b) => hash(dailySeed() + keyOf(a, discoverKind)) - hash(dailySeed() + keyOf(b, discoverKind)))
+        .slice(0, 6),
+    [heroPool, discoverKind]
+  );
+  const heroKeySet = useMemo(
+    () => new Set(heroSlides.map((m) => keyOf(m, discoverKind))),
+    [heroSlides, discoverKind]
+  );
+  const trendingRail = useMemo(() => {
+    const rest = discoverPool.filter((m) => !heroKeySet.has(keyOf(m, discoverKind)));
+    return (rest.length >= 6 ? rest : discoverPool).slice(0, 14);
+  }, [discoverPool, heroKeySet, discoverKind]);
+  const topTenRail = useMemo(() => {
+    return [...discoverPool]
+      .sort((a, b) => {
+        const ra = Number(String(a.rating || '0').replace(',', '.')) || 0;
+        const rb = Number(String(b.rating || '0').replace(',', '.')) || 0;
+        return rb - ra;
+      })
+      .slice(0, 10);
+  }, [discoverPool]);
+  const instantGenreShelves = useMemo(() => {
+    const buckets: Array<{ id: string; title: string; genreId: string; items: CatalogMovie[] }> = [];
+    const defs = isSeriesTab
+      ? [
+          { id: 'drama', title: pickLang(lang, { es: 'Dramas imprescindibles', ca: 'Drames imprescindibles', en: 'Essential drama' }), genreId: 'drama', re: /drama/i },
+          { id: 'crime', title: pickLang(lang, { es: 'Crimen y thriller', ca: 'Crim i thriller', en: 'Crime & thriller' }), genreId: 'crime', re: /crimen|crime|misterio|thriller|suspense/i },
+          { id: 'scifi', title: pickLang(lang, { es: 'Ciencia ficción y fantasía', ca: 'Ciència-ficció i fantasia', en: 'Sci-Fi & fantasy' }), genreId: 'scifi', re: /ciencia|sci-fi|fantas/i },
+          { id: 'comedy', title: pickLang(lang, { es: 'Comedias para desconectar', ca: 'Comèdies per desconnectar', en: 'Feel-good comedy' }), genreId: 'comedy', re: /comedia|comedy/i },
+        ]
+      : [
+          { id: 'action', title: pickLang(lang, { es: 'Acción y adrenalina', ca: 'Acció i adrenalina', en: 'Action & adrenaline' }), genreId: 'action', re: /acci[oó]n|action|aventura|adventure/i },
+          { id: 'thriller', title: pickLang(lang, { es: 'Suspense y thriller', ca: 'Suspens i thriller', en: 'Thrillers' }), genreId: 'thriller', re: /thriller|suspense|crimen|crime|misterio/i },
+          { id: 'scifi', title: pickLang(lang, { es: 'Ciencia ficción', ca: 'Ciència-ficció', en: 'Sci-Fi' }), genreId: 'scifi', re: /ciencia|sci-fi|fantas/i },
+          { id: 'comedy', title: pickLang(lang, { es: 'Comedias', ca: 'Comèdies', en: 'Comedies' }), genreId: 'comedy', re: /comedia|comedy/i },
+        ];
+    for (const def of defs) {
+      const matched = discoverPool.filter(
+        (m) => Array.isArray(m.genres) && m.genres.some((g) => def.re.test(g))
+      );
+      if (matched.length >= 4) {
+        buckets.push({ id: def.id, title: def.title, genreId: def.genreId, items: matched.slice(0, 14) });
+      }
+    }
+    return buckets.slice(0, 3);
+  }, [discoverPool, isSeriesTab, lang]);
 
   const currentSort = isSeriesTab ? seriesSort : movieSort;
   const currentGenre = isSeriesTab ? seriesGenre : movieGenre;
@@ -320,30 +379,132 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
   );
 
   return (
-    <div className="rtv-cine-world max-w-[1600px] mx-auto space-y-8 sm:space-y-12 pb-0">
-      {/* Movies / series and a single advanced-filter entry point. */}
-      <div className="rtv-discovery-toolbar rtv-cine-toolbar space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <SegmentedControl
-            compact
-            layoutId="cine-main-tabs"
-            value={effectiveCineTab}
-            onChange={(nextTab) => {
-              triggerHaptic('light');
-              onChangeCineSpecialPortal('none');
-              onChangeCineTab(nextTab);
-            }}
-            options={[
-              {
-                id: 'movies',
-                label: pickLang(lang, { es: 'Películas', ca: 'Pel·lícules', en: 'Movies' }),
-              },
-              {
-                id: 'series',
-                label: pickLang(lang, { es: 'Series', ca: 'Sèries', en: 'Series' }),
-              },
-            ]}
-          />
+    <div className="rtv-cine-world max-w-[1600px] mx-auto space-y-5 sm:space-y-7 pb-4">
+      {/* Clean single-row Netflix/HBO navigation: Movies/Series + quick links + Filters */}
+      <div className="rtv-discovery-toolbar rtv-cine-toolbar space-y-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 sm:gap-5 min-w-0 flex-1">
+            <SegmentedControl
+              compact
+              layoutId="cine-main-tabs"
+              value={effectiveCineTab}
+              onChange={(nextTab) => {
+                triggerHaptic('light');
+                onChangeCineSpecialPortal('none');
+                onChangeCineTab(nextTab);
+              }}
+              options={[
+                {
+                  id: 'movies',
+                  label: pickLang(lang, { es: 'Películas', ca: 'Pel·lícules', en: 'Movies' }),
+                },
+                {
+                  id: 'series',
+                  label: pickLang(lang, { es: 'Series', ca: 'Sèries', en: 'Series' }),
+                },
+              ]}
+            />
+
+            <nav
+              aria-label={pickLang(lang, { es: 'Categorías rápidas', ca: 'Categories ràpides', en: 'Quick categories' })}
+              className="hidden md:flex items-center gap-4 text-[13px] font-medium overflow-x-auto no-scrollbar min-w-0"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onChangeCineSpecialPortal('none');
+                  onChangeHomeProvider?.('all');
+                  if (isSeriesTab) {
+                    onChangeSeriesGenre('');
+                    onChangeSeriesSort('trending');
+                    onResetSeriesPage();
+                  } else {
+                    onChangeMovieGenre('');
+                    onChangeMovieSort('trending');
+                    onResetMoviePage();
+                  }
+                }}
+                className={`whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer ${
+                  currentSort === 'trending' && currentGenre === '' && homeProvider === 'all' && cineSpecialPortal === 'none'
+                    ? 'text-white border-white font-semibold'
+                    : 'text-zinc-400 border-transparent hover:text-white'
+                }`}
+              >
+                {pickLang(lang, { es: 'Inicio', ca: 'Inici', en: 'Home' })}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onChangeCineSpecialPortal('none');
+                  if (isSeriesTab) {
+                    onChangeSeriesGenre('');
+                    onChangeSeriesSort('now_playing');
+                    onResetSeriesPage();
+                  } else {
+                    onChangeMovieGenre('');
+                    onChangeMovieSort('now_playing');
+                    onResetMoviePage();
+                  }
+                }}
+                className={`whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer ${
+                  currentSort === 'now_playing' && currentGenre === ''
+                    ? 'text-white border-white font-semibold'
+                    : 'text-zinc-400 border-transparent hover:text-white'
+                }`}
+              >
+                {pickLang(lang, { es: 'Estrenos', ca: 'Estrenes', en: 'New' })}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onChangeCineSpecialPortal('none');
+                  if (isSeriesTab) {
+                    onChangeSeriesGenre('');
+                    onChangeSeriesSort('4k');
+                    onResetSeriesPage();
+                  } else {
+                    onChangeMovieGenre('');
+                    onChangeMovieSort('4k');
+                    onResetMoviePage();
+                  }
+                }}
+                className={`whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer ${
+                  currentSort === '4k'
+                    ? 'text-white border-white font-semibold'
+                    : 'text-zinc-400 border-transparent hover:text-white'
+                }`}
+              >
+                4K UHD
+              </button>
+              {currentGenres.slice(0, 5).map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    onChangeCineSpecialPortal('none');
+                    if (isSeriesTab) {
+                      onChangeSeriesGenre(g.id);
+                      onResetSeriesPage();
+                    } else {
+                      onChangeMovieGenre(g.id);
+                      onResetMoviePage();
+                    }
+                  }}
+                  className={`whitespace-nowrap shrink-0 py-1.5 border-b-2 transition-colors cursor-pointer ${
+                    currentGenre === g.id
+                      ? 'text-white border-white font-semibold'
+                      : 'text-zinc-400 border-transparent hover:text-white'
+                  }`}
+                >
+                  {pickLang(lang, g)}
+                </button>
+              ))}
+            </nav>
+          </div>
 
           <div className="flex items-center gap-2 shrink-0">
             {onOpenSurpriseMe && (
@@ -353,11 +514,12 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                   triggerHaptic('light');
                   onOpenSurpriseMe();
                 }}
-                className="min-h-11 px-3.5 rounded-xl bg-[#141418] hover:bg-[#1C1C22] text-[13px] font-semibold text-zinc-200 hover:text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors"
+                aria-label={pickLang(lang, { es: 'Sorpréndeme', ca: 'Sorprèn-me', en: 'Surprise me' })}
+                className="min-h-10 min-w-10 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[13px] font-medium text-zinc-200 hover:text-white inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors"
               >
                 <Sparkles className="w-4 h-4 text-[#C4B5FD]" aria-hidden="true" />
-                <span className="hidden sm:inline">
-                  {pickLang(lang, { es: 'Sorpréndeme', ca: 'Sorprèn-me', en: 'Surprise me' })}
+                <span className="hidden lg:inline">
+                  {pickLang(lang, { es: 'Aleatorio', ca: 'Aleatori', en: 'Shuffle' })}
                 </span>
               </button>
             )}
@@ -368,18 +530,18 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                 onChangeCineFiltersOpen(true);
               }}
               aria-label={pickLang(lang, { es: 'Abrir filtros', ca: 'Obrir filtres', en: 'Open filters' })}
-              className={`min-h-11 px-3.5 rounded-xl text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
+              className={`min-h-10 px-3.5 rounded-lg text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
                 activeFilterCount > 0
                   ? 'bg-white text-black hover:bg-zinc-200'
-                  : 'bg-[#141418] hover:bg-[#1C1C22] text-zinc-200 hover:text-white'
+                  : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 hover:text-white'
               }`}
             >
-              <SlidersHorizontal size={16} aria-hidden="true" />
+              <SlidersHorizontal size={15} aria-hidden="true" />
               <span>
                 {pickLang(lang, { es: 'Filtros', ca: 'Filtres', en: 'Filters' })}
               </span>
               {activeFilterCount > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[20px] h-[20px] px-1.5 rounded-full bg-black text-white text-xs font-bold leading-none">
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-black text-white text-[11px] font-bold leading-none">
                   {activeFilterCount}
                 </span>
               )}
@@ -568,8 +730,8 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ duration: 0.2 }}
-          className="rtv-cine-editorial space-y-7"
+          transition={{ duration: 0.16 }}
+          className="rtv-cine-editorial space-y-8 sm:space-y-10"
         >
           {homeProvider !== 'all' ? (
             <React.Suspense fallback={null}>
@@ -595,79 +757,287 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
             </React.Suspense>
           ) : (
             <>
-              <CineHeroSpotlight
-                lang={lang}
-                isSeriesTab={isSeriesTab}
-                heroSlides={heroSlides}
-                heroSlideIndex={heroSlideIndex}
-                effectiveCineCastellano={effectiveCineCastellano}
-                cineAudioOverride={cineAudioOverride}
-                onChangeHeroSlideIndex={onChangeHeroSlideIndex}
-                onHeroHoverChange={onHeroHoverChange}
-                isBookmarked={isBookmarked}
-                onToggleBookmark={onToggleBookmark}
-                onOpenPosterItem={openPosterItem}
-                onOpenSeriesDetails={onOpenSeriesDetails}
-                onPlayMovie={onPlayMovie}
-              />
-
-              {discoveryEnabled?<CineDiscoverPanel key={discoverKind} lang={lang} kind={discoverKind} items={discoverPool} history={discoverHistory} saved={discoverSaved} heroKeys={heroSlides.map(i=>keyOf(i,discoverKind))} onSelect={openPosterItem} onPlay={playDiscoveryItem} isBookmarked={isBookmarked} onToggleBookmark={onToggleBookmark} onSurprise={onOpenSurpriseMe} allowDeep={effectiveCineCastellano && cineSpecialPortal==='none'} />:<PosterRail lang={lang} className="flex gap-3 overflow-x-auto">{discoverPool.slice(0,14).map(i=><CinePosterCard key={keyOf(i,discoverKind)} lang={lang} item={i} forcedKind={discoverKind} isBookmarked={isBookmarked(i)} onToggleBookmark={onToggleBookmark} onSelect={openPosterItem} onPlay={playDiscoveryItem} className="w-[140px] shrink-0"/>)}</PosterRail>}
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.25, delay: 0.1 }}
-              >
-                <LatestReleasesSection
+              {heroSlides.length > 0 ? (
+                <CineHeroSpotlight
                   lang={lang}
-                  mediaTypeFilter={isSeriesTab ? 'tv' : 'movie'}
+                  isSeriesTab={isSeriesTab}
+                  heroSlides={heroSlides}
+                  heroSlideIndex={heroSlideIndex}
+                  effectiveCineCastellano={effectiveCineCastellano}
+                  cineAudioOverride={cineAudioOverride}
+                  onChangeHeroSlideIndex={onChangeHeroSlideIndex}
+                  onHeroHoverChange={onHeroHoverChange}
                   isBookmarked={isBookmarked}
                   onToggleBookmark={onToggleBookmark}
-                  onSelectMovie={(m) => openPosterItem({ ...m, mediaType: 'movie' })}
-                  onSelectSeries={(s, sn) =>
-                    s.tmdbId
-                      ? onOpenSeriesDetails(s.tmdbId, sn, s)
-                      : openPosterItem({ ...s, mediaType: 'tv' })
-                  }
-                  onViewAll={(kind) => {
-                    onChangeCineTab(kind === 'tv' ? 'series' : 'movies');
-                    if (kind === 'tv') {
-                      onChangeSeriesSort('new');
+                  onOpenPosterItem={openPosterItem}
+                  onOpenSeriesDetails={onOpenSeriesDetails}
+                  onPlayMovie={onPlayMovie}
+                />
+              ) : (
+                <CineHeroSkeleton />
+              )}
+
+              {/* Mobile quick genre strip */}
+              <div className="flex md:hidden items-center gap-4 overflow-x-auto no-scrollbar border-b border-white/[0.06] -mt-2 pb-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    if (isSeriesTab) {
+                      onChangeSeriesGenre('');
+                      onChangeSeriesSort('now_playing');
                       onResetSeriesPage();
                     } else {
-                      onChangeMovieSort('new');
+                      onChangeMovieGenre('');
+                      onChangeMovieSort('now_playing');
                       onResetMoviePage();
                     }
                   }}
-                />
-              </motion.div>
-
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.25, delay: 0.15 }}
-              >
-                <details className="rounded-xl border border-white/10 p-3" onToggle={e=>setEditorialOpen(e.currentTarget.open)}><summary className="cursor-pointer text-sm font-semibold">Más colecciones editoriales</summary>
-                {editorialOpen&&<React.Suspense fallback={null}>
-                  <ExpandedDiscoverySection
-                    lang={lang}
-                    filterState={discoveryFilterState}
-                    isBookmarked={isBookmarked}
-                    onToggleBookmark={handleDiscoveryToggleBookmark}
-                    onGenresLoaded={onDiscoveryGenresLoaded}
-                    onSelectItem={openPosterItem}
-                    onViewAllCollection={(mt) => {
-                      onChangeCineTab(mt === 'tv' ? 'series' : 'movies');
-                      if (mt === 'tv') {
-                        onChangeSeriesSort('popular');
+                  className="text-[13px] font-medium text-zinc-300 hover:text-white whitespace-nowrap shrink-0 py-2"
+                >
+                  {pickLang(lang, { es: 'Estrenos', ca: 'Estrenes', en: 'New' })}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    if (isSeriesTab) {
+                      onChangeSeriesGenre('');
+                      onChangeSeriesSort('4k');
+                      onResetSeriesPage();
+                    } else {
+                      onChangeMovieGenre('');
+                      onChangeMovieSort('4k');
+                      onResetMoviePage();
+                    }
+                  }}
+                  className="text-[13px] font-medium text-zinc-300 hover:text-white whitespace-nowrap shrink-0 py-2"
+                >
+                  4K UHD
+                </button>
+                {currentGenres.slice(0, 6).map((g) => (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      if (isSeriesTab) {
+                        onChangeSeriesGenre(g.id);
                         onResetSeriesPage();
                       } else {
-                        onChangeMovieSort('popular');
+                        onChangeMovieGenre(g.id);
                         onResetMoviePage();
                       }
                     }}
-                  />
-                </React.Suspense>}</details>
-              </motion.div>
+                    className="text-[13px] font-medium text-zinc-400 hover:text-white whitespace-nowrap shrink-0 py-2"
+                  >
+                    {pickLang(lang, g)}
+                  </button>
+                ))}
+              </div>
+
+              {/* Row 1: Trending Now */}
+              {trendingRail.length > 0 ? (
+                <section className="rtv-contain-rail space-y-3">
+                  <div className="flex items-baseline justify-between gap-2 px-0.5">
+                    <h2 className="font-display font-bold text-lg sm:text-xl text-white tracking-tight">
+                      {isSeriesTab
+                        ? pickLang(lang, { es: 'Series en tendencia', ca: 'Sèries en tendència', en: 'Trending series' })
+                        : pickLang(lang, { es: 'Películas en tendencia', ca: 'Pel·lícules en tendència', en: 'Trending movies' })}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        if (isSeriesTab) {
+                          onChangeSeriesSort('popular');
+                          onResetSeriesPage();
+                        } else {
+                          onChangeMovieSort('popular');
+                          onResetMoviePage();
+                        }
+                      }}
+                      className="min-h-9 px-1 text-xs sm:text-sm font-medium text-zinc-400 hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      <span>{pickLang(lang, { es: 'Ver todo', ca: 'Veure tot', en: 'See all' })}</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
+                    {trendingRail.map((item, idx) => (
+                      <CinePosterCard
+                        key={keyOf(item, discoverKind)}
+                        lang={lang}
+                        item={item}
+                        forcedKind={discoverKind}
+                        priority={idx < 5}
+                        isBookmarked={isBookmarked(item)}
+                        onToggleBookmark={onToggleBookmark}
+                        onSelect={openPosterItem}
+                        onPlay={playDiscoveryItem}
+                        className="scroll-snap-item w-[136px] sm:w-[168px] lg:w-[186px] shrink-0"
+                      />
+                    ))}
+                  </PosterRail>
+                </section>
+              ) : (
+                <div className="flex gap-3 sm:gap-4 overflow-hidden">
+                  {Array.from({ length: 6 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="w-[136px] sm:w-[168px] lg:w-[186px] shrink-0 aspect-[2/3] rounded-xl bg-white/[0.04] skeleton-shimmer"
+                    />
+                  ))}
+                </div>
+              )}
+
+              {/* Row 2: Top 10 */}
+              {topTenRail.length >= 5 && (
+                <section className="rtv-contain-rail space-y-3">
+                  <div className="flex items-baseline justify-between gap-2 px-0.5">
+                    <h2 className="font-display font-bold text-lg sm:text-xl text-white tracking-tight">
+                      {isSeriesTab
+                        ? pickLang(lang, { es: 'Top 10 series', ca: 'Top 10 sèries', en: 'Top 10 series' })
+                        : pickLang(lang, { es: 'Top 10 películas', ca: 'Top 10 pel·lícules', en: 'Top 10 movies' })}
+                    </h2>
+                  </div>
+                  <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
+                    {topTenRail.map((item, idx) => (
+                      <CinePosterCard
+                        key={`top10-${keyOf(item, discoverKind)}`}
+                        lang={lang}
+                        item={item}
+                        forcedKind={discoverKind}
+                        rankIndex={idx + 1}
+                        isBookmarked={isBookmarked(item)}
+                        onToggleBookmark={onToggleBookmark}
+                        onSelect={openPosterItem}
+                        onPlay={playDiscoveryItem}
+                        className="scroll-snap-item w-[142px] sm:w-[176px] lg:w-[196px] shrink-0"
+                      />
+                    ))}
+                  </PosterRail>
+                </section>
+              )}
+
+              {/* Row 3: Latest Releases / New Seasons (SWR cached 0ms) */}
+              <LatestReleasesSection
+                lang={lang}
+                mediaTypeFilter={isSeriesTab ? 'tv' : 'movie'}
+                isBookmarked={isBookmarked}
+                onToggleBookmark={onToggleBookmark}
+                onSelectMovie={(m) => openPosterItem({ ...m, mediaType: 'movie' })}
+                onSelectSeries={(s, sn) =>
+                  s.tmdbId
+                    ? onOpenSeriesDetails(s.tmdbId, sn, s)
+                    : openPosterItem({ ...s, mediaType: 'tv' })
+                }
+                onViewAll={(kind) => {
+                  onChangeCineTab(kind === 'tv' ? 'series' : 'movies');
+                  if (kind === 'tv') {
+                    onChangeSeriesSort('now_playing');
+                    onResetSeriesPage();
+                  } else {
+                    onChangeMovieSort('now_playing');
+                    onResetMoviePage();
+                  }
+                }}
+              />
+
+              {/* Row 4+: Zero-cost genre shelves from in-memory catalog */}
+              {instantGenreShelves.map((shelf) => (
+                <section key={shelf.id} className="rtv-contain-rail space-y-3">
+                  <div className="flex items-baseline justify-between gap-2 px-0.5">
+                    <h2 className="font-display font-bold text-lg sm:text-xl text-white tracking-tight">
+                      {shelf.title}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        if (isSeriesTab) {
+                          onChangeSeriesGenre(shelf.genreId);
+                          onResetSeriesPage();
+                        } else {
+                          onChangeMovieGenre(shelf.genreId);
+                          onResetMoviePage();
+                        }
+                      }}
+                      className="min-h-9 px-1 text-xs sm:text-sm font-medium text-zinc-400 hover:text-white inline-flex items-center gap-0.5 whitespace-nowrap cursor-pointer transition-colors"
+                    >
+                      <span>{pickLang(lang, { es: 'Ver todo', ca: 'Veure tot', en: 'See all' })}</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
+                    {shelf.items.map((item) => (
+                      <CinePosterCard
+                        key={`${shelf.id}-${keyOf(item, discoverKind)}`}
+                        lang={lang}
+                        item={item}
+                        forcedKind={discoverKind}
+                        isBookmarked={isBookmarked(item)}
+                        onToggleBookmark={onToggleBookmark}
+                        onSelect={openPosterItem}
+                        onPlay={playDiscoveryItem}
+                        className="scroll-snap-item w-[136px] sm:w-[168px] lg:w-[186px] shrink-0"
+                      />
+                    ))}
+                  </PosterRail>
+                </section>
+              ))}
+
+              {/* On-demand deep exploration (never blocks initial paint or spawns background fetches) */}
+              {discoveryEnabled && (
+                <div className="pt-2 border-t border-white/[0.06]">
+                  {!discoverOpen ? (
+                    <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+                      <p className="text-sm text-zinc-400">
+                        {pickLang(lang, {
+                          es: 'Explora por director, saga, década o personaliza tus recomendaciones.',
+                          ca: 'Explora per director, saga, dècada o personalitza les teves recomanacions.',
+                          en: 'Browse by director, franchise, decade, or personalize recommendations.',
+                        })}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          triggerHaptic('light');
+                          setDiscoverOpen(true);
+                        }}
+                        className="min-h-10 px-4 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-sm font-semibold text-white inline-flex items-center gap-2 cursor-pointer transition-colors"
+                      >
+                        <Compass className="w-4 h-4" aria-hidden="true" />
+                        <span>
+                          {pickLang(lang, {
+                            es: 'Explorar más y gustos',
+                            ca: 'Explorar més i gustos',
+                            en: 'Explore more',
+                          })}
+                        </span>
+                      </button>
+                    </div>
+                  ) : (
+                    <React.Suspense fallback={null}>
+                      <CineDiscoverPanel
+                        key={discoverKind}
+                        lang={lang}
+                        kind={discoverKind}
+                        items={discoverPool}
+                        history={discoverHistory}
+                        saved={discoverSaved}
+                        heroKeys={heroSlides.map((i) => keyOf(i, discoverKind))}
+                        onSelect={openPosterItem}
+                        onPlay={playDiscoveryItem}
+                        isBookmarked={isBookmarked}
+                        onToggleBookmark={onToggleBookmark}
+                        onSurprise={onOpenSurpriseMe}
+                        allowDeep={effectiveCineCastellano && cineSpecialPortal === 'none'}
+                      />
+                    </React.Suspense>
+                  )}
+                </div>
+              )}
             </>
           )}
         </motion.div>

@@ -732,6 +732,7 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         onDisableBatterySaverTvMode={() => p.setBatterySaverTvMode(false)}
         onExpandCompressed={p.onExpandCompressed}
         onCancelExtraction={p.onCancelExtraction}
+        onClosePlayer={p.onClosePlayer}
         onForceReloadStream={p.handleForceReloadStream}
         onSelectTrack={p.onSelectTrack}
         onSeekRelative={p.handleSeekRelative}

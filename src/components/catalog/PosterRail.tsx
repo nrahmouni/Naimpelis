@@ -116,14 +116,12 @@ export function PosterRail({ lang, children, className }: React.PropsWithChildre
         <ChevronRight className="w-5 h-5" aria-hidden="true" />
       </button>
       {edges.totalPages > 1 && (
-        <div className="rtv-shelf-progress flex items-center justify-end gap-2 text-xs text-zinc-200">
-          <span>{edges.end?pickLang(lang,{es:'Fin de la fila',ca:'Final de la fila',en:'End of row'}):pickLang(lang,{es:'Más títulos →',ca:'Més títols →',en:'More titles →'})}</span>
-          <span className="mr-1 tabular-nums" aria-label={pickLang(lang,{es:'Página de títulos',ca:'Pàgina de títols',en:'Titles page'})}>{edges.page+1}/{edges.totalPages}</span>
+        <div className="flex items-center justify-end gap-1 pt-1.5 pr-1" aria-hidden="true">
           {Array.from({ length: edges.totalPages }).map((_, idx) => (
             <span
-              key={idx} aria-hidden="true"
-              className={`h-1 rounded-full transition-all duration-200 ${
-                idx === edges.page ? 'w-5 bg-white/80' : 'w-1.5 bg-white/20'
+              key={idx}
+              className={`h-[3px] rounded-full transition-all duration-200 ${
+                idx === edges.page ? 'w-5 bg-white/85' : 'w-2 bg-white/20'
               }`}
             />
           ))}

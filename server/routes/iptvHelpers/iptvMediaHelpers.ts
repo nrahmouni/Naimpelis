@@ -14,6 +14,10 @@ import {
   shouldBypassNodeFetch,
 } from '../../extractors/httpHelpers.ts';
 import { getCachedLiveTsSegment } from '../proxies/liveSegmentCache.ts';
+import {
+  normalizeLiveSegmentKey,
+  stabilizeLivePlaylistSequence,
+} from '../../services/providers/livePlaylistSequence.ts';
 
 export const IPTV_GROUP_TITLES: Record<string, string> = {
   generalistas: 'España · TDT Generalistas',
@@ -566,12 +570,14 @@ export function rewriteManifestForSamsungIptv(
   referer: string,
   forceAac: boolean,
   isPublicCorsCdn: boolean,
-  publicOrigin: string
+  publicOrigin: string,
+  sequenceKey?: string
 ): string {
   const effectiveReferer = resolveKnownUpstreamReferer(baseUrl, referer) || new URL(baseUrl).origin + '/';
   const lines = manifestText.split(/\r?\n/);
   let nextLineIsVariantPlaylist = false;
   const outLines: string[] = [];
+  const segmentKeys: string[] = [];
 
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
@@ -628,11 +634,18 @@ export function rewriteManifestForSamsungIptv(
             : buildTsProxyUrl(absUrl, effectiveReferer, forceAac, publicOrigin)
         );
       }
+      if (!isPlaylist) {
+        segmentKeys.push(normalizeLiveSegmentKey(absUrl, absUrl));
+      }
     } catch {
       nextLineIsVariantPlaylist = false;
       outLines.push(line);
     }
   }
 
-  return outLines.length > 0 ? outLines.join('\n') + '\n' : '';
+  if (outLines.length === 0) return '';
+  const stabilizedLines = sequenceKey
+    ? stabilizeLivePlaylistSequence(sequenceKey, outLines, segmentKeys)
+    : outLines;
+  return stabilizedLines.join('\n') + '\n';
 }

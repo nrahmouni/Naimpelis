@@ -110,7 +110,7 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
           </div>
 
           <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
-            {newSeasons.map((show) => {
+            {newSeasons.map((show, idx) => {
               const targetSeason = show.seasonNumber || 1;
               return (
                 <CinePosterCard
@@ -118,6 +118,7 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
                   key={`newseason-${show.id}`}
                   item={show}
                   forcedKind="tv"
+                  priority={idx < 4}
                   subtitleOverride={show.seasonNumber ? `T${show.seasonNumber}` : show.year || '2026'}
                   fallbackIcon={<Tv className="w-5 h-5 text-zinc-400" />}
                   isBookmarked={isBookmarked?.(show)}
@@ -156,12 +157,13 @@ export const LatestReleasesSection: React.FC<LatestReleasesSectionProps> = ({
           </div>
 
           <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
-            {cinemaReleases.map((movie) => (
+            {cinemaReleases.map((movie, idx) => (
               <CinePosterCard
                 lang={lang}
                 key={`cinema-${movie.id}`}
                 item={movie}
                 forcedKind="movie"
+                priority={idx < 4}
                 isBookmarked={isBookmarked?.(movie)}
                 onToggleBookmark={onToggleBookmark}
                 onSelect={(m) => onSelectMovie(m)}

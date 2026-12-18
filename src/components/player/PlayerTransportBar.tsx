@@ -354,7 +354,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                   ca: 'Anar al directe',
                   en: 'Jump to live edge',
                 })}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                className={`flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                   isBehindLive
                     ? 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-200'
                     : 'hover:bg-white/14 text-white'
@@ -393,7 +393,7 @@ export const PlayerTransportBar: React.FC<PlayerTransportBarProps> = ({
                     ca: 'Repetició instantània -25s',
                     en: 'Instant replay -25s',
                   })}
-                  className="rtv-replay-action min-h-[38px] px-3 rounded-xl bg-black/55 hover:bg-white/20 ring-1 ring-white/[0.08] backdrop-blur-md text-xs font-semibold tabular-nums text-white inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-colors whitespace-nowrap"
+                  className="rtv-replay-action min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-black/55 hover:bg-white/20 ring-1 ring-white/[0.08] backdrop-blur-md text-xs font-semibold tabular-nums text-white inline-flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 transition-colors whitespace-nowrap"
                 >
                   <RotateCcw className="w-3.5 h-3.5 shrink-0" />
                   <span>-25s</span>

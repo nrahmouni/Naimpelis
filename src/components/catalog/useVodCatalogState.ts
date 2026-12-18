@@ -10,6 +10,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { mergeAndRankCatalogResults } from '../../utils/catalogSearchRank';
 import { useUniversalSearch } from '../../hooks/useUniversalSearch';
 import { safeFetchJson } from '../../utils/safeFetchJson';
+import { readCachedShowcase, writeCachedShowcase } from '../../utils/vodShowcaseCache';
 import type { CatalogSection } from './catalogConstants';
 
 interface UseVodCatalogStateArgs {
@@ -66,8 +67,12 @@ export function useVodCatalogState({
   const retryHomeSearch = useCallback(() => {
     setHomeSearchRetryNonce((n) => n + 1);
   }, []);
-  const [homeShowcaseMovies, setHomeShowcaseMovies] = useState<CatalogMovie[]>([]);
-  const [homeShowcaseSeries, setHomeShowcaseSeries] = useState<CatalogMovie[]>([]);
+  const [homeShowcaseMovies, setHomeShowcaseMovies] = useState<CatalogMovie[]>(() =>
+    readCachedShowcase('movie', lang)
+  );
+  const [homeShowcaseSeries, setHomeShowcaseSeries] = useState<CatalogMovie[]>(() =>
+    readCachedShowcase('tv', 'es')
+  );
   const [heroSlideIndex, setHeroSlideIndex] = useState(0);
   const [, setIsHeroHovered] = useState(false);
 
@@ -79,7 +84,7 @@ export function useVodCatalogState({
   const setMovieGenre = useAppStore((s) => s.setCineMovieGenre);
   const [moviePage, setMoviePage] = useState<number>(1);
   const [hasMoreMovies, setHasMoreMovies] = useState<boolean>(false);
-  const [movies, setMovies] = useState<CatalogMovie[]>([]);
+  const [movies, setMovies] = useState<CatalogMovie[]>(() => readCachedShowcase('movie', lang));
   const [loadingMovies, setLoadingMovies] = useState(false);
   const [loadingMoreMovies, setLoadingMoreMovies] = useState(false);
 
@@ -93,7 +98,7 @@ export function useVodCatalogState({
   const setSeriesLangMode = useAppStore((s) => s.setCineSeriesLangMode);
   const [seriesPage, setSeriesPage] = useState<number>(1);
   const [hasMoreSeries, setHasMoreSeries] = useState<boolean>(false);
-  const [seriesList, setSeriesList] = useState<CatalogMovie[]>([]);
+  const [seriesList, setSeriesList] = useState<CatalogMovie[]>(() => readCachedShowcase('tv', 'es'));
   const [loadingSeries, setLoadingSeries] = useState(false);
   const [loadingMoreSeries, setLoadingMoreSeries] = useState(false);
 
@@ -201,10 +206,14 @@ export function useVodCatalogState({
     return () => clearTimeout(timer);
   }, [catalaQuery]);
 
-  // Showcase movies & series
+  // Showcase movies & series (always revalidate silently in background even when SWR-warm)
+  const showcaseRefreshedRef = useRef(false);
   useEffect(() => {
     if (worldMode !== 'cine' && (worldMode || activeSection !== 'home')) return;
-    if (homeShowcaseMovies.length > 0 && homeShowcaseSeries.length > 0) return;
+    if (showcaseRefreshedRef.current && homeShowcaseMovies.length > 0 && homeShowcaseSeries.length > 0) {
+      return;
+    }
+    showcaseRefreshedRef.current = true;
     let cancelled = false;
 
     Promise.all([
@@ -230,14 +239,22 @@ export function useVodCatalogState({
         : Array.isArray(sData?.series)
         ? sData.series.map((it: CatalogMovie) => ({ ...it, mediaType: 'tv' as const }))
         : [];
-      if (mItems.length > 0) setHomeShowcaseMovies(mItems);
-      if (sItems.length > 0) setHomeShowcaseSeries(sItems);
+      if (mItems.length > 0) {
+        setHomeShowcaseMovies(mItems);
+        writeCachedShowcase('movie', lang, mItems);
+        setMovies((prev) => (prev.length === 0 ? mItems : prev));
+      }
+      if (sItems.length > 0) {
+        setHomeShowcaseSeries(sItems);
+        writeCachedShowcase('tv', 'es', sItems);
+        setSeriesList((prev) => (prev.length === 0 ? sItems : prev));
+      }
     });
 
     return () => {
       cancelled = true;
     };
-  }, [worldMode, activeSection, homeShowcaseMovies.length, homeShowcaseSeries.length]);
+  }, [worldMode, activeSection, lang, homeShowcaseMovies.length, homeShowcaseSeries.length]);
 
   // Unified Home/Cine Progressive Search (single engine across local PG + warm IPTV + TMDB + Authorized VOD + Movidy + Gnula + optional ClipBox)
   const activeForHomeSearch = (worldMode === 'cine' || activeSection === 'home') && debouncedHomeQuery.length >= 2;
@@ -388,14 +405,26 @@ export function useVodCatalogState({
       (inCineMovies && !isCineSearching) || activeSection === 'movies' || activeSection === 'vose';
     if (!shouldFetch || showWatchlistOnly) return;
 
+    const useVose =
+      activeSection === 'vose' ||
+      (worldMode === 'cine' && !effectiveCineCastellano && cineAudioOverride === 'EN');
+    const isDefaultTrendingPage1 =
+      !useVose &&
+      !movieGenre &&
+      movieSort === 'trending' &&
+      moviePage === 1 &&
+      debouncedMovieQuery === '';
+    if (isDefaultTrendingPage1 && homeShowcaseMovies.length > 0) {
+      setMovies(homeShowcaseMovies);
+      setLoadingMovies(false);
+      return;
+    }
+
     let cancelled = false;
     if (moviePage === 1) setLoadingMovies(true);
     else setLoadingMoreMovies(true);
 
     const activeCatParam = movieGenre || movieSort;
-    const useVose =
-      activeSection === 'vose' ||
-      (worldMode === 'cine' && !effectiveCineCastellano && cineAudioOverride === 'EN');
     const endpoint = useVose
       ? `/api/catalog/bingetrix?provider=all&category=${encodeURIComponent(
           activeCatParam
@@ -418,6 +447,9 @@ export function useVodCatalogState({
           const seen = new Set(prev.map((m) => m.id));
           return [...prev, ...incoming.filter((m) => !seen.has(m.id))];
         });
+        if (isDefaultTrendingPage1 && incoming.length > 0) {
+          writeCachedShowcase('movie', lang, incoming);
+        }
       })
       .catch(() => {
         if (!cancelled && moviePage === 1) setMovies([]);
@@ -452,15 +484,27 @@ export function useVodCatalogState({
       worldMode === 'cine' && effectiveCineTab === 'series' && cineSpecialPortal === 'none';
     const isCineSearching = worldMode === 'cine' && debouncedHomeQuery.length >= 2;
     if ((!inCineSeries || isCineSearching) && activeSection !== 'series') return;
+    const apiLang =
+      !effectiveCineCastellano && (seriesLangMode === 'EN' || seriesLangMode === 'VOSE')
+        ? 'en'
+        : 'es';
+    const isDefaultSeriesPage1 =
+      apiLang === 'es' &&
+      !seriesGenre &&
+      seriesSort === 'trending' &&
+      seriesPage === 1 &&
+      debouncedSeriesQuery === '';
+    if (isDefaultSeriesPage1 && homeShowcaseSeries.length > 0) {
+      setSeriesList(homeShowcaseSeries);
+      setLoadingSeries(false);
+      return;
+    }
+
     let cancelled = false;
     if (seriesPage === 1) setLoadingSeries(true);
     else setLoadingMoreSeries(true);
 
     const activeCatParam = seriesGenre || seriesSort;
-    const apiLang =
-      !effectiveCineCastellano && (seriesLangMode === 'EN' || seriesLangMode === 'VOSE')
-        ? 'en'
-        : 'es';
     safeFetchJson<{ series?: CatalogMovie[]; hasMore?: boolean }>(
       `/api/catalog/series?provider=all&category=${encodeURIComponent(
         activeCatParam
@@ -477,6 +521,9 @@ export function useVodCatalogState({
           const seen = new Set(prev.map((s) => s.id));
           return [...prev, ...incoming.filter((s) => !seen.has(s.id))];
         });
+        if (isDefaultSeriesPage1 && incoming.length > 0) {
+          writeCachedShowcase('tv', 'es', incoming);
+        }
       })
       .catch(() => {
         if (!cancelled && seriesPage === 1) setSeriesList([]);
