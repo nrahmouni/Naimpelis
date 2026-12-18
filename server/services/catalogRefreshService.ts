@@ -26,6 +26,9 @@ import {
   upsertIndexedEntry,
 } from './catalogRefreshHelpers/catalogIndexAndScoring.ts';
 import {
+  crawlGnulaDeepWave,
+  crawlMovidyDeepWave,
+  crawlSeriesKaoDeepWave,
   fetchTmdbSpanishAltTitles,
   refreshBingetrixAndTmdb,
   refreshGnulaAndSeriesKao,
@@ -49,6 +52,9 @@ interface SourceBackoffState {
 const sourceBackoffMap = new Map<string, SourceBackoffState>();
 let schedulerTimer: NodeJS.Timeout | null = null;
 let initialWarmupTimer: NodeJS.Timeout | null = null;
+let deepCrawlTimer: NodeJS.Timeout | null = null;
+let deepCrawlWaveCursor = 0;
+let deepCrawlInFlight: Promise<{ wave: number; added: number; totalIndexed: number }> | null = null;
 let refreshInFlight: Promise<RefreshCycleSummary> | null = null;
 let lastCycleSummary: RefreshCycleSummary | null = null;
 
@@ -436,7 +442,7 @@ export async function liveOnDemandFallbackSearch(
   }
 }
 
-const SOURCE_REFRESH_TIMEOUT_MS = 28_000;
+const SOURCE_REFRESH_TIMEOUT_MS = 45_000;
 
 async function withSourceTimeout<T>(
   fn: () => Promise<T>,
@@ -749,9 +755,54 @@ export async function runRefreshCycle(forceAllSources = false): Promise<RefreshC
   }
 }
 
+export async function runDeepCatalogCrawlStep(): Promise<{
+  wave: number;
+  added: number;
+  totalIndexed: number;
+}> {
+  if (deepCrawlInFlight) return deepCrawlInFlight;
+  const wave = deepCrawlWaveCursor;
+  deepCrawlInFlight = (async () => {
+    const started = Date.now();
+    const [mvAdded, gnAdded, skAdded] = await Promise.all([
+      crawlMovidyDeepWave(wave).catch(() => 0),
+      crawlGnulaDeepWave(wave).catch(() => 0),
+      crawlSeriesKaoDeepWave(wave).catch(() => 0),
+    ]);
+    deepCrawlWaveCursor = (wave + 1) % 13;
+    const added = mvAdded + gnAdded + skAdded;
+    if (added > 0) {
+      await Promise.allSettled([
+        persistCatalogIndexSnapshot(),
+        persistCatalogIndexToPostgres(),
+        invalidateRedisCatalogDomain('movies'),
+        invalidateRedisCatalogDomain('series'),
+        invalidateRedisCatalogDomain('search'),
+      ]);
+    }
+    emitStructuredLog({
+      level: 'info',
+      component: 'catalog',
+      durationMs: Date.now() - started,
+      message: 'catalog_deep_crawl_wave_complete',
+      context: {
+        wave,
+        movidyAdded: mvAdded,
+        gnulaAdded: gnAdded,
+        seriesKaoAdded: skAdded,
+        totalIndexed: indexedCatalogCache.size,
+      },
+    });
+    return { wave, added, totalIndexed: indexedCatalogCache.size };
+  })().finally(() => {
+    deepCrawlInFlight = null;
+  });
+  return deepCrawlInFlight;
+}
+
 export function startCatalogRefreshScheduler(
   intervalMs = DEFAULT_REFRESH_INTERVAL_MS,
-  initialDelayMs = 30_000
+  initialDelayMs = 8_000
 ): void {
   if (ENV.nodeEnv === 'test' || process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST)) {
     return;
@@ -759,7 +810,22 @@ export function startCatalogRefreshScheduler(
   if (schedulerTimer) return;
 
   initialWarmupTimer = setTimeout(() => {
-    void runRefreshCycle();
+    void runRefreshCycle().finally(() => {
+      if (deepCrawlTimer) return;
+      // Kick off deep background crawl waves so Movidy, GnulaHD, and SeriesKao accumulate thousands of titles
+      const scheduleDeepWave = (delayMs: number) => {
+        deepCrawlTimer = setTimeout(() => {
+          deepCrawlTimer = null;
+          void runDeepCatalogCrawlStep().finally(() => {
+            if (!schedulerTimer) return;
+            const nextDelay = indexedCatalogCache.size < 4500 ? 45_000 : 12 * 60 * 1000;
+            scheduleDeepWave(nextDelay);
+          });
+        }, delayMs);
+        deepCrawlTimer.unref?.();
+      };
+      scheduleDeepWave(8_000);
+    });
   }, Math.max(1_000, initialDelayMs));
   initialWarmupTimer.unref?.();
 
@@ -774,6 +840,10 @@ export function stopCatalogRefreshScheduler(): void {
     clearTimeout(initialWarmupTimer);
     initialWarmupTimer = null;
   }
+  if (deepCrawlTimer) {
+    clearTimeout(deepCrawlTimer);
+    deepCrawlTimer = null;
+  }
   if (schedulerTimer) {
     clearInterval(schedulerTimer);
     schedulerTimer = null;
@@ -784,6 +854,7 @@ export function getCatalogRefreshStatus() {
   return {
     schedulerRunning: Boolean(schedulerTimer),
     totalIndexed: indexedCatalogCache.size,
+    deepCrawlWaveCursor,
     lastCycle: lastCycleSummary,
     sources: Array.from(sourceMetrics.values()),
   };

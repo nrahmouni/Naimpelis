@@ -55,6 +55,7 @@ export interface PrioritizeCatalogFeedOptions<T extends PrioritizableCatalogItem
   primaryBuckets: Partial<Record<PrimaryCatalogSource, T[]>>;
   enrichmentPool: T[];
   secondaryItems?: T[];
+  maxPrimaryItems?: number;
   maxSecondaryWhenPrimaryRich?: number;
   minTotalWithSecondary?: number;
   maxFallbackSecondary?: number;
@@ -141,7 +142,12 @@ export function mapIndexedEntryToCatalogItem(
     ...(entry.movidyUrl ? { movidyUrl: entry.movidyUrl } : {}),
     ...(entry.gnulaUrl ? { gnulaUrl: entry.gnulaUrl } : {}),
     ...(entry.seriesMetroUrl ? { seriesMetroUrl: entry.seriesMetroUrl } : {}),
+    ...(entry.seriesKaoUrl ? { seriesKaoUrl: entry.seriesKaoUrl } : {}),
+    ...(entry.bingetrixUrl ? { bingetrixUrl: entry.bingetrixUrl } : {}),
     ...(entry.vestUrl ? { vestUrl: entry.vestUrl } : {}),
+    ...(Array.isArray(entry.genres) && entry.genres.length > 0
+      ? { genres: [...entry.genres] }
+      : {}),
     languages:
       Array.isArray(entry.languages) && entry.languages.length > 0
         ? entry.languages
@@ -320,12 +326,80 @@ function mergeIntoExisting<T extends PrioritizableCatalogItem>(
   next.sources = mergeSources(next.sources, incoming.sources, incomingSource);
 }
 
+const CATEGORY_GENRE_TOKENS: Record<string, readonly string[]> = {
+  action: ['accion', 'action', 'action & adventure', 'accion y aventura'],
+  adventure: ['aventura', 'adventure', 'action & adventure', 'accion y aventura'],
+  animation: ['animacion', 'animation', 'anime'],
+  anime: ['anime', 'animacion', 'animation'],
+  comedy: ['comedia', 'comedy'],
+  crime: ['crimen', 'crime', 'policiaco', 'policiaca'],
+  documentary: ['documental', 'documentary'],
+  drama: ['drama'],
+  family: ['familia', 'familiar', 'family'],
+  fantasy: ['fantasia', 'fantasy', 'sci-fi & fantasy', 'ciencia ficcion y fantasia'],
+  history: ['historia', 'history', 'historico', 'historica'],
+  horror: ['terror', 'horror'],
+  kids: ['infantil', 'kids', 'familia', 'animacion'],
+  music: ['musica', 'musical', 'music'],
+  mystery: ['misterio', 'mystery', 'intriga'],
+  romance: ['romance', 'romantica', 'romantico'],
+  scifi: ['ciencia ficcion', 'sci-fi', 'scifi', 'sci-fi & fantasy', 'ciencia ficcion y fantasia', 'fantasia'],
+  'scifi-tv': ['ciencia ficcion', 'sci-fi', 'scifi', 'sci-fi & fantasy', 'ciencia ficcion y fantasia', 'fantasia'],
+  thriller: ['suspense', 'suspenso', 'thriller', 'intriga'],
+  war: ['belica', 'guerra', 'war', 'war & politics', 'guerra y politica'],
+  western: ['western', 'oeste'],
+};
+
+const GENERAL_BROWSE_CATEGORIES = new Set([
+  '',
+  'trending',
+  'popular',
+  'now_playing',
+  'top_rated',
+  'all',
+  '4k',
+]);
+
+function normalizeGenreToken(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+export function matchesCatalogCategoryGenre(
+  genres: string[] | undefined,
+  category: string | undefined
+): boolean {
+  const cleanCat = normalizeGenreToken(String(category || ''));
+  if (GENERAL_BROWSE_CATEGORIES.has(cleanCat)) return true;
+  if (!Array.isArray(genres) || genres.length === 0) return false;
+  const targets = CATEGORY_GENRE_TOKENS[cleanCat] || [cleanCat];
+  const normalizedGenres = genres.map(normalizeGenreToken).filter(Boolean);
+  for (const g of normalizedGenres) {
+    for (const token of targets) {
+      if (g === token || g.includes(token) || token.includes(g)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function parseRatingNumber(raw: unknown): number {
+  const n = Number.parseFloat(String(raw || '').replace(',', '.'));
+  return Number.isFinite(n) && n > 0 && n <= 10 ? n : 0;
+}
+
 export function selectWarmPrimaryEntriesForPage(
   entries: IndexedCatalogEntry[],
   opts: {
     mediaType: 'movie' | 'tv';
     page: number;
     perPage?: number;
+    category?: string;
+    sort?: string;
   }
 ): {
   buckets: Partial<Record<PrimaryCatalogSource, PrioritizableCatalogItem[]>>;
@@ -335,6 +409,10 @@ export function selectWarmPrimaryEntriesForPage(
   const page = Math.max(1, Math.trunc(opts.page || 1));
   const perPage = Math.max(6, Math.trunc(opts.perPage || 24));
   const allowedOrder = opts.mediaType === 'tv' ? PRIMARY_SERIES_SOURCES : PRIMARY_MOVIE_SOURCES;
+  const category = String(opts.category || '').toLowerCase().trim();
+  const sort = String(opts.sort || '').toLowerCase().trim();
+  const effectiveSort =
+    sort || (category === 'top_rated' || category === 'now_playing' ? category : '');
 
   const rawBySource: Record<PrimaryCatalogSource, IndexedCatalogEntry[]> = {
     seriesmetro: [],
@@ -345,6 +423,7 @@ export function selectWarmPrimaryEntriesForPage(
   for (const entry of entries) {
     if (!entry || entry.mediaType !== opts.mediaType) continue;
     if (!entry.title || (!entry.poster && !entry.backdrop)) continue;
+    if (!matchesCatalogCategoryGenre(entry.genres, category)) continue;
     const primaryTags = getPrimarySourcesForItem(entry, opts.mediaType);
     if (primaryTags.length === 0) continue;
     const leadSource = primaryTags[0];
@@ -352,9 +431,33 @@ export function selectWarmPrimaryEntriesForPage(
   }
 
   for (const src of allowedOrder) {
-    rawBySource[src].sort(
-      (a, b) => (b.indexedAt || 0) - (a.indexedAt || 0) || (b.popularity || 0) - (a.popularity || 0)
-    );
+    rawBySource[src].sort((a, b) => {
+      if (effectiveSort === 'top_rated') {
+        return (
+          parseRatingNumber(b.rating) - parseRatingNumber(a.rating) ||
+          (b.tmdbId ? 1 : 0) - (a.tmdbId ? 1 : 0) ||
+          (b.popularity || 0) - (a.popularity || 0) ||
+          (b.indexedAt || 0) - (a.indexedAt || 0)
+        );
+      }
+      if (effectiveSort === 'now_playing') {
+        return (
+          parseYearNumber(b.year) - parseYearNumber(a.year) ||
+          getPrimarySourcesForItem(b, opts.mediaType).length -
+            getPrimarySourcesForItem(a, opts.mediaType).length ||
+          (b.indexedAt || 0) - (a.indexedAt || 0) ||
+          (b.popularity || 0) - (a.popularity || 0)
+        );
+      }
+      return (
+        getPrimarySourcesForItem(b, opts.mediaType).length -
+          getPrimarySourcesForItem(a, opts.mediaType).length ||
+        (b.tmdbId ? 1 : 0) - (a.tmdbId ? 1 : 0) ||
+        parseYearNumber(b.year) - parseYearNumber(a.year) ||
+        (b.popularity || 0) - (a.popularity || 0) ||
+        (b.indexedAt || 0) - (a.indexedAt || 0)
+      );
+    });
   }
 
   // Round-robin interleave across primary sources so every page shows a balanced mix.
@@ -569,8 +672,29 @@ export function prioritizeAndReduceCatalogFeed<T extends PrioritizableCatalogIte
     unmatchedOtherSecondary.push({ ...secCandidate });
   }
 
+  // Optional cap on primary items to keep paginated feeds crisp and consistent.
+  const maxPrimaryItems =
+    typeof opts.maxPrimaryItems === 'number' && opts.maxPrimaryItems > 0
+      ? Math.trunc(opts.maxPrimaryItems)
+      : 0;
+  const finalPrimary =
+    maxPrimaryItems > 0 && primaryMerged.length > maxPrimaryItems
+      ? primaryMerged.slice(0, maxPrimaryItems)
+      : primaryMerged;
+  const finalBySourceCounts: Record<PrimaryCatalogSource, number> =
+    finalPrimary.length === primaryMerged.length
+      ? bySourceCounts
+      : finalPrimary.reduce<Record<PrimaryCatalogSource, number>>(
+          (acc, item) => {
+            const lead = getPrimarySourcesForItem(item, opts.mediaType)[0];
+            if (lead) acc[lead] += 1;
+            return acc;
+          },
+          { seriesmetro: 0, movidy: 0, gnula: 0 }
+        );
+
   // Apply strict reduction to secondary sources when primary sources are populated.
-  const primaryCount = primaryMerged.length;
+  const primaryCount = finalPrimary.length;
   let cappedSecondary: T[] = [];
 
   if (primaryCount >= 12) {
@@ -591,11 +715,11 @@ export function prioritizeAndReduceCatalogFeed<T extends PrioritizableCatalogIte
   }
 
   return {
-    items: [...primaryMerged, ...cappedSecondary],
+    items: [...finalPrimary, ...cappedSecondary],
     stats: {
       primaryCount,
       secondaryCount: cappedSecondary.length,
-      bySource: bySourceCounts,
+      bySource: finalBySourceCounts,
     },
   };
 }

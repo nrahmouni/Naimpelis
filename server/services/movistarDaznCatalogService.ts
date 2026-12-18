@@ -15,6 +15,7 @@ import { loadSpanishEpgSchedule } from './epgService.ts';
 import { fetchTmdbItemsByIds } from './tmdbCatalogHelpers.ts';
 import { resolveOfficialChannelLogoUrl } from '../../src/shared/channelLogos.ts';
 import { getFootballBoardMatches } from '../routes/sports.ts';
+import { sortTdtTracksForProfile } from '../routes/iptv.ts';
 
 export type MovistarDaznOperator = 'movistar' | 'dazn' | 'both';
 
@@ -721,14 +722,19 @@ export async function getMovistarDaznHome(): Promise<{
       (ch) => ch.category === 'movistar' || ch.category === 'dazn'
     );
     const enrichedWithXtream = injectPriorityXtreamTracksIntoChannels(
-      applySyncedStreamsToChannels(rawTargets)
-    );
+      applySyncedStreamsToChannels(rawTargets, undefined, { includeAddons: false })
+    ).filter((ch) => ch.category === 'movistar' || ch.category === 'dazn');
     const targetDefs: SpanishTdtChannelDef[] = enrichedWithXtream.map((ch) => {
       const normalizedTracks = (ch.channels || []).map((tr) => ({
         ...tr,
         resolverType: tr.resolverType || 'tdt_hls',
       }));
-      const prioritizedTracks = channelHealthMonitor.prioritizeTracks(normalizedTracks);
+      const healthPrioritized = channelHealthMonitor.prioritizeTracks(normalizedTracks);
+      const prioritizedTracks = sortTdtTracksForProfile(
+        healthPrioritized as Parameters<typeof sortTdtTracksForProfile>[0],
+        ch.id,
+        { isTvClient: false, belixActive: false }
+      );
       return {
         ...ch,
         channels: prioritizedTracks as SpanishTdtChannelDef['channels'],
@@ -806,7 +812,9 @@ export async function getMovistarDaznHome(): Promise<{
   const PRIORITY_CHANNEL_ORDER = [
     'dazn-laliga',
     'mplus-laliga',
+    'mplus-laliga2',
     'mplus-champions',
+    'mplus-champions2',
     'dazn-f1',
     'mplus-canal',
     'mplus-vamos',
@@ -818,9 +826,20 @@ export async function getMovistarDaznHome(): Promise<{
     'dazn-4',
     'dazn-combat',
     'mplus-deportes2',
+    'mplus-deportes3',
+    'mplus-ellas',
     'mplus-golf',
     'mplus-eurosport1',
     'mplus-eurosport2',
+    'mplus-estrenos',
+    'mplus-cine',
+    'mplus-series',
+    'mplus-series2',
+    'mplus-accion',
+    'mplus-comedia',
+    'mplus-drama',
+    'mplus-clasicos',
+    'mplus-cine-espanol',
   ];
   liveChannels.sort((a, b) => {
     const ia = PRIORITY_CHANNEL_ORDER.indexOf(a.id);

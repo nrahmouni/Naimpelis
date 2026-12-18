@@ -4,7 +4,14 @@ import { isAnyBelixConnected } from './belix/belixXtreamClient.ts';
 import {
   discoverIptvSources,
   getDiscoveryMetaSnapshot,
+  parseExtendedM3uPlaylist,
+  type DiscoveredIptvEntry,
 } from './iptvSourceDiscoveryService.ts';
+import {
+  MOVISTAR_DIRECT_CHANNEL_ALIASES,
+  buildDirectMovistarM3uTrack,
+  matchMovistarDirectChannelId,
+} from './movistarDirectM3uService.ts';
 
 async function fetchSyncTextSafe(url: string, timeoutMs = 7000): Promise<string> {
   try {
@@ -72,6 +79,7 @@ const SYNC_INTERVAL_MS = 30 * 60 * 1000;
 let lastSyncAt = 0;
 let syncPromise: Promise<void> | null = null;
 let syncedUrlMap = new Map<string, { urls: string[]; logo?: string; web?: string }>();
+let syncedDirectMovistarMap = new Map<string, DiscoveredIptvEntry[]>();
 let discoveredExtraChannels: LiveIptvChannelEntry[] = [];
 
 function normName(val: string): string {
@@ -83,7 +91,7 @@ function normName(val: string): string {
     .trim();
 }
 
-function isPlayableHlsUrl(url: string): boolean {
+function isPlayableHlsUrl(url: string, allowMpegTs = false): boolean {
   if (!/^https?:\/\//i.test(url)) return false;
   if (/\[(IP|UA|DEVICE_ID|MAC)\]/i.test(url)) return false;
   if (
@@ -95,6 +103,7 @@ function isPlayableHlsUrl(url: string): boolean {
   }
   if (/\.mpd(\?|$|#)/i.test(url)) return false;
   if (/youtube\.com|youtu\.be|twitch\.tv|dailymotion\.com|vimeo\.com/i.test(url)) return false;
+  if (allowMpegTs && /\.ts(\?|$|#)/i.test(url)) return true;
   return /\.m3u8(\?|$|#)|\/hls\/|\/manifest/i.test(url);
 }
 
@@ -142,7 +151,59 @@ const KNOWN_TDT_ALIASES: Record<string, string[]> = {
   'tdt-telemadrid': ['telemadrid'],
   'tdt-tvg': ['tvg', 'tv galicia'],
   'tdt-apunt': ['a punt', 'apunt'],
+  ...MOVISTAR_DIRECT_CHANNEL_ALIASES,
 };
+
+function registerDirectMovistarEntryIntoMap(
+  targetMap: Map<string, DiscoveredIptvEntry[]>,
+  entry: DiscoveredIptvEntry
+): boolean {
+  if (!isPlayableHlsUrl(entry.url, true)) return false;
+  const channelId = matchMovistarDirectChannelId(entry.name, entry.group || '');
+  if (!channelId) return false;
+  const list = targetMap.get(channelId) || [];
+  if (list.some((existing) => existing.url === entry.url)) return false;
+  const isHevc = /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(`${entry.name} ${entry.url}`);
+  const isM3u8 = /\.m3u8(\?|$|#)/i.test(entry.url);
+  if (!isHevc && isM3u8) {
+    list.unshift(entry);
+  } else if (!isHevc) {
+    const firstHevcIdx = list.findIndex((e) => /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(`${e.name} ${e.url}`));
+    if (firstHevcIdx === -1) list.push(entry);
+    else list.splice(firstHevcIdx, 0, entry);
+  } else {
+    list.push(entry);
+  }
+  targetMap.set(channelId, list);
+  return true;
+}
+
+/**
+ * Parses and registers a direct Movistar/DAZN M3U playlist in-memory so matching
+ * `mplus-*` and `dazn-*` channels immediately prioritize its direct signals.
+ */
+export function ingestDirectMovistarM3uText(
+  m3uText: string,
+  sourceId = 'direct-movistar-m3u'
+): { matchedChannels: number; matchedEntries: number } {
+  const entries = parseExtendedM3uPlaylist(m3uText, sourceId);
+  const nextDirect = new Map<string, DiscoveredIptvEntry[]>(syncedDirectMovistarMap);
+  let matchedEntries = 0;
+  for (const item of entries) {
+    if (registerDirectMovistarEntryIntoMap(nextDirect, { ...item, isDirectMovistar: true })) {
+      matchedEntries += 1;
+    }
+  }
+  syncedDirectMovistarMap = nextDirect;
+  return {
+    matchedChannels: syncedDirectMovistarMap.size,
+    matchedEntries,
+  };
+}
+
+export function clearSyncedDirectMovistarForTest(): void {
+  syncedDirectMovistarMap = new Map<string, DiscoveredIptvEntry[]>();
+}
 
 const CURATED_IPTV_ORG_ADDONS: LiveIptvChannelEntry[] = [
   {
@@ -292,10 +353,15 @@ export async function refreshLiveIptvRegistry(force = false): Promise<{
       logger.debug({ err }, 'iptv_tdtchannels_sync_skip');
     }
 
+    const nextDirectMovistar = new Map<string, DiscoveredIptvEntry[]>();
     try {
       const discovery = await discoverIptvSources({ verifyTopCount: 4 });
       for (const item of discovery.entries) {
         registerUrl(item.name, item.url, item.logo, item.headers.referer);
+        const matchedChannelId = matchMovistarDirectChannelId(item.name, item.group || '');
+        if (matchedChannelId && (item.isDirectMovistar || /^(?:mplus|dazn)-/.test(matchedChannelId))) {
+          registerDirectMovistarEntryIntoMap(nextDirectMovistar, item);
+        }
       }
     } catch (err) {
       logger.debug({ err }, 'iptv_multi_source_discovery_skip');
@@ -303,6 +369,9 @@ export async function refreshLiveIptvRegistry(force = false): Promise<{
 
     if (nextMap.size > 0) {
       syncedUrlMap = nextMap;
+    }
+    if (nextDirectMovistar.size > 0) {
+      syncedDirectMovistarMap = nextDirectMovistar;
     }
     if (extras.length > 0) {
       discoveredExtraChannels = extras;
@@ -337,18 +406,21 @@ function getEnvCustomTdtTracks(channelId: string): TrackRecord[] {
       });
     }
   }
-  const jsonRaw = String(process.env.TDT_CUSTOM_STREAMS_JSON || '').trim();
-  if (jsonRaw) {
+  for (const rawJson of [
+    String(process.env.MOVISTAR_CUSTOM_STREAMS_JSON || '').trim(),
+    String(process.env.TDT_CUSTOM_STREAMS_JSON || '').trim(),
+  ]) {
+    if (!rawJson) continue;
     try {
-      const parsed = JSON.parse(jsonRaw) as Record<string, string | string[]>;
+      const parsed = JSON.parse(rawJson) as Record<string, string | string[]>;
       const val = parsed?.[channelId];
       const list = Array.isArray(val) ? val : typeof val === 'string' ? [val] : [];
       list.forEach((u, idx) => {
         const clean = String(u || '').trim();
-        if (/^https?:\/\//i.test(clean)) {
+        if (/^https?:\/\//i.test(clean) && !custom.some((existing) => existing.sourceUrl === clean)) {
           custom.push({
-            id: `${channelId}-env-custom-${idx}`,
-            label: `Cabecera Privada ${idx + 1} (HD)`,
+            id: `${channelId}-env-custom-${custom.length + idx}`,
+            label: `Cabecera Privada ${custom.length + 1} (HD)`,
             lang: 'ES',
             quality: '1080p',
             sourceUrl: clean,
@@ -357,7 +429,7 @@ function getEnvCustomTdtTracks(channelId: string): TrackRecord[] {
         }
       });
     } catch {
-      // ignore malformed TDT_CUSTOM_STREAMS_JSON
+      // ignore malformed custom streams JSON
     }
   }
   return custom;
@@ -365,12 +437,14 @@ function getEnvCustomTdtTracks(channelId: string): TrackRecord[] {
 
 export function applySyncedStreamsToChannels<T extends LiveIptvChannelEntry>(
   baseChannels: T[],
-  belixConnectedOverride?: boolean
+  belixConnectedOverride?: boolean,
+  options?: { includeAddons?: boolean }
 ): T[] {
   const belixConnected =
     typeof belixConnectedOverride === 'boolean'
       ? belixConnectedOverride
       : isAnyBelixConnected();
+  const includeAddons = options?.includeAddons !== false;
   const enriched: T[] = baseChannels.map((ch) => {
     const aliasKeys = [normName(ch.name), ...(KNOWN_TDT_ALIASES[ch.id] || [])];
     let match: { urls: string[]; logo?: string; web?: string } | undefined;
@@ -390,11 +464,25 @@ export function applySyncedStreamsToChannels<T extends LiveIptvChannelEntry>(
       ? []
       : existingTracks.filter((tr) => String(tr.sourceUrl || '').startsWith('/api/belix/stream/'));
 
+    const directMovistarEntries = syncedDirectMovistarMap.get(ch.id) || [];
+    const directMovistarTracks: TrackRecord[] = [];
+    const seenTrackUrls = new Set<string>([
+      ...envCustomTracks.map((tr) => tr.sourceUrl),
+      ...activeExisting.map((tr) => tr.sourceUrl),
+    ]);
+    for (const entry of directMovistarEntries.slice(0, 4)) {
+      if (seenTrackUrls.has(entry.url)) continue;
+      seenTrackUrls.add(entry.url);
+      directMovistarTracks.push(
+        buildDirectMovistarM3uTrack(ch.id, ch.name, entry, directMovistarTracks.length)
+      );
+    }
+
     const syncedTracks: TrackRecord[] = [];
     if (match?.urls.length) {
       match.urls.slice(0, 2).forEach((u, idx) => {
-        const already = existingTracks.some((tr) => tr.sourceUrl === u);
-        if (!already) {
+        if (!seenTrackUrls.has(u)) {
+          seenTrackUrls.add(u);
           syncedTracks.push({
             id: `${ch.id}-sync-${idx}`,
             label: `Señal Actualizada M3U ${idx + 1} (${ch.name})`,
@@ -409,24 +497,30 @@ export function applySyncedStreamsToChannels<T extends LiveIptvChannelEntry>(
     }
 
     const combinedTracks =
-      envCustomTracks.length > 0 || activeExisting.length > 0 || syncedTracks.length > 0
-        ? [...envCustomTracks, ...activeExisting, ...syncedTracks]
+      envCustomTracks.length > 0 ||
+      directMovistarTracks.length > 0 ||
+      activeExisting.length > 0 ||
+      syncedTracks.length > 0
+        ? [...envCustomTracks, ...directMovistarTracks, ...activeExisting, ...syncedTracks]
         : belixTracks;
+    const directLogo = directMovistarEntries.find((e) => e.logo)?.logo;
     return {
       ...ch,
-      logoUrl: ch.logoUrl || match?.logo,
+      logoUrl: ch.logoUrl || directLogo || match?.logo,
       channels: combinedTracks.length > 0 ? combinedTracks : existingTracks,
     };
   });
 
-  const seenIds = new Set(enriched.map((c) => c.id));
-  const seenNames = new Set(enriched.map((c) => normName(c.name)));
+  if (includeAddons) {
+    const seenIds = new Set(enriched.map((c) => c.id));
+    const seenNames = new Set(enriched.map((c) => normName(c.name)));
 
-  for (const addon of [...CURATED_IPTV_ORG_ADDONS, ...discoveredExtraChannels]) {
-    if (seenIds.has(addon.id) || seenNames.has(normName(addon.name))) continue;
-    seenIds.add(addon.id);
-    seenNames.add(normName(addon.name));
-    enriched.push(addon as T);
+    for (const addon of [...CURATED_IPTV_ORG_ADDONS, ...discoveredExtraChannels]) {
+      if (seenIds.has(addon.id) || seenNames.has(normName(addon.name))) continue;
+      seenIds.add(addon.id);
+      seenNames.add(normName(addon.name));
+      enriched.push(addon as T);
+    }
   }
 
   return enriched;
@@ -436,6 +530,7 @@ export function getIptvSyncMeta() {
   return {
     lastSyncAt,
     syncedStreamAliases: syncedUrlMap.size,
+    directMovistarM3uChannels: syncedDirectMovistarMap.size,
     extraSyncedChannels: discoveredExtraChannels.length + CURATED_IPTV_ORG_ADDONS.length,
     discoverySources: getDiscoveryMetaSnapshot(),
   };

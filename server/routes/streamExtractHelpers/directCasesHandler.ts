@@ -1,6 +1,7 @@
 import type express from 'express';
 import { parseYouTubeVideoId } from '../youtubeCatalog.ts';
 import { logger } from '../../utils/logger.ts';
+import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import {
   classifyStreamErrorReason,
@@ -500,9 +501,17 @@ export async function handleDirectExtractCases(params: {
     const knownReferer = resolveKnownUpstreamReferer(cleanCheckUrl);
     const originRef = knownReferer || new URL(cleanCheckUrl).origin + '/';
     const isCnStream = isChineseIptvStream(cleanCheckUrl);
-    const isDvb = isDvbHeadendStream(cleanCheckUrl);
+    const isDirectMpegTs = /\.ts(?:\?|$)/i.test(cleanCheckUrl);
+    const isDvb = isDvbHeadendStream(cleanCheckUrl) || isDirectMpegTs;
 
     if (isDvb) {
+      if (isDirectMpegTs && !isDvbHeadendStream(cleanCheckUrl)) {
+        try {
+          await assertSafeProxyUrl(cleanCheckUrl);
+        } catch {
+          return sendErr(403, 'URL de señal directa bloqueada por política de seguridad.');
+        }
+      }
       const existingDvbPath = getActiveDvbSessionPath(cleanCheckUrl, dvbProfile);
       if (existingDvbPath) {
         const fastResult: ExtractedStreamResult = {
@@ -539,6 +548,9 @@ export async function handleDirectExtractCases(params: {
         };
         setCache(cacheKey, dvbResult);
         return sendOk(dvbResult);
+      }
+      if (isDirectMpegTs && !isDvbHeadendStream(cleanCheckUrl)) {
+        return sendErr(502, 'Señal MPEG-TS directa no accesible desde servidor.');
       }
       if (isDvbUpstreamCoolingDown(cleanCheckUrl)) {
         return sendErr(404, 'Señal TDT directa temporalmente no accesible desde servidor.');

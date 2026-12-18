@@ -27,6 +27,7 @@ export interface DiscoveredIptvEntry {
   group?: string;
   tvgId?: string;
   headers: ParsedHeaderOverrides;
+  isDirectMovistar?: boolean;
   verifiedUp?: boolean;
   verifiedLatencyMs?: number;
 }
@@ -38,6 +39,8 @@ export interface IptvSourceDefinition {
   format: 'm3u' | 'tdtchannels_json';
   countryFilter?: RegExp;
   enabledByDefault?: boolean;
+  localPath?: string;
+  isDirectMovistar?: boolean;
 }
 
 export interface SourceHealthState {
@@ -223,38 +226,137 @@ export function applyShrinkGuardToSourceCache(
   return { entries: nextEntries, shrinkGuardTriggered: false };
 }
 
+const AUTO_DISCOVERED_MOVISTAR_M3U_FILES = [
+  'movistar.m3u',
+  'movistar.m3u8',
+  'movistar-direct.m3u',
+  'iptv-movistar.m3u',
+  'direct-movistar.m3u',
+] as const;
+
 /**
- * Safely resolves EXTRA_IPTV_SOURCES_FILE strictly confined inside ENV.dataDir.
+ * Safely resolves EXTRA_IPTV_SOURCES_FILE, auto-discovered Movistar M3U files strictly confined
+ * inside ENV.dataDir, and optional MOVISTAR_M3U_URL / EXTRA_IPTV_M3U_URLS env sources.
  */
 export async function loadExtraIptvSourcesFromDataDir(): Promise<IptvSourceDefinition[]> {
-  const rawRelPath = String(process.env.EXTRA_IPTV_SOURCES_FILE || '').trim();
-  if (!rawRelPath) return [];
-
+  const out: IptvSourceDefinition[] = [];
+  const seenUrls = new Set<string>();
+  const seenLocalPaths = new Set<string>();
   const dataRoot = path.resolve(ENV.dataDir);
+
+  const pushRemoteSource = async (
+    id: string,
+    label: string,
+    rawUrl: string,
+    isDirectMovistar: boolean
+  ): Promise<void> => {
+    const clean = String(rawUrl || '').trim();
+    if (!/^https?:\/\//i.test(clean) || seenUrls.has(clean)) return;
+    try {
+      await assertSafeProxyUrl(clean);
+    } catch {
+      logger.warn({ id }, 'iptv_extra_source_url_blocked_by_ssrf');
+      return;
+    }
+    seenUrls.add(clean);
+    out.push({
+      id,
+      label,
+      url: clean,
+      format: 'm3u',
+      isDirectMovistar,
+    });
+  };
+
+  // 1. Explicit direct Movistar M3U env URLs (SSRF-guarded)
+  const movistarEnvUrls = [
+    String(process.env.MOVISTAR_M3U_URL || '').trim(),
+    ...String(process.env.EXTRA_IPTV_M3U_URLS || '')
+      .split(/[\r\n,]+/)
+      .map((u) => u.trim()),
+  ].filter(Boolean);
+  for (const [idx, envUrl] of movistarEnvUrls.entries()) {
+    await pushRemoteSource(
+      idx === 0 && process.env.MOVISTAR_M3U_URL ? 'env-movistar-direct' : `env-movistar-${idx + 1}`,
+      idx === 0 && process.env.MOVISTAR_M3U_URL ? 'Movistar Directo M3U' : `M3U Extra ${idx + 1}`,
+      envUrl,
+      true
+    );
+  }
+
+  // 2. Auto-discover local Movistar M3U playlists placed directly inside ENV.dataDir
+  for (const relName of AUTO_DISCOVERED_MOVISTAR_M3U_FILES) {
+    const candidate = path.resolve(dataRoot, relName);
+    if (candidate !== dataRoot && !candidate.startsWith(dataRoot + path.sep)) continue;
+    try {
+      const stat = await fs.stat(candidate);
+      if (stat.isFile() && stat.size > 0 && stat.size <= 16 * 1024 * 1024) {
+        seenLocalPaths.add(candidate);
+        const slug = relName.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+        out.push({
+          id: `local-m3u-${slug}`,
+          label: `M3U Local (${relName})`,
+          url: `file://${relName}`,
+          localPath: candidate,
+          format: 'm3u',
+          isDirectMovistar: true,
+        });
+      }
+    } catch {
+      // file does not exist
+    }
+  }
+
+  // 3. Confined EXTRA_IPTV_SOURCES_FILE inside ENV.dataDir (supports raw #EXTM3U, JSON array, or URL list)
+  const rawRelPath = String(process.env.EXTRA_IPTV_SOURCES_FILE || '').trim();
+  if (!rawRelPath) return out;
+
   const resolved = path.resolve(dataRoot, rawRelPath);
   if (resolved !== dataRoot && !resolved.startsWith(dataRoot + path.sep)) {
     logger.warn({ rawRelPath }, 'iptv_extra_sources_path_escape_blocked');
-    return [];
+    return out;
+  }
+
+  if (seenLocalPaths.has(resolved)) {
+    return out;
   }
 
   try {
     const raw = await fs.readFile(resolved, 'utf8');
     const trimmed = raw.trim();
-    if (!trimmed) return [];
+    if (!trimmed) return out;
+
+    // Direct local M3U playlist file (e.g. EXTRA_IPTV_SOURCES_FILE=movistar.m3u)
+    if (trimmed.startsWith('#EXTM3U') || trimmed.includes('#EXTINF:')) {
+      const fileSlug = path.basename(resolved).replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+      out.push({
+        id: `local-m3u-${fileSlug || 'extra'}`,
+        label: `M3U Local (${path.basename(resolved)})`,
+        url: `file://${path.basename(resolved)}`,
+        localPath: resolved,
+        format: 'm3u',
+        isDirectMovistar: true,
+      });
+      return out;
+    }
 
     if (trimmed.startsWith('[')) {
-      const parsed = JSON.parse(trimmed) as Array<{ id?: string; label?: string; url?: string }>;
-      const out: IptvSourceDefinition[] = [];
+      const parsed = JSON.parse(trimmed) as Array<{
+        id?: string;
+        label?: string;
+        url?: string;
+        isDirectMovistar?: boolean;
+      }>;
       for (const [idx, item] of (Array.isArray(parsed) ? parsed : []).entries()) {
         const u = String(item?.url || '').trim();
-        if (!/^https?:\/\//i.test(u)) continue;
-        await assertSafeProxyUrl(u).catch(() => null);
-        out.push({
-          id: String(item?.id || `extra-src-${idx + 1}`),
-          label: String(item?.label || `Fuente Extra ${idx + 1}`),
-          url: u,
-          format: 'm3u',
-        });
+        await pushRemoteSource(
+          String(item?.id || `extra-src-${idx + 1}`),
+          String(item?.label || `Fuente Extra ${idx + 1}`),
+          u,
+          Boolean(
+            item?.isDirectMovistar ?? /movistar|mplus|laliga|dazn|direct/i.test(`${item?.id || ''} ${item?.label || ''}`)
+          )
+        );
       }
       return out;
     }
@@ -263,14 +365,17 @@ export async function loadExtraIptvSourcesFromDataDir(): Promise<IptvSourceDefin
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter((l) => l && !l.startsWith('#') && /^https?:\/\//i.test(l));
-    return lines.map((u, idx) => ({
-      id: `extra-src-${idx + 1}`,
-      label: `Fuente Extra ${idx + 1}`,
-      url: u,
-      format: 'm3u' as const,
-    }));
+    for (const [idx, u] of lines.entries()) {
+      await pushRemoteSource(
+        `extra-src-${idx + 1}`,
+        `Fuente Extra ${idx + 1}`,
+        u,
+        true
+      );
+    }
+    return out;
   } catch {
-    return [];
+    return out;
   }
 }
 
@@ -322,6 +427,27 @@ export async function verifyDiscoveredStreamPlayable(
       ...(entry.headers.extraHeaders || {}),
     };
     const profile = resolveDomainHeaderProfile(entry.url, explicitHeaders);
+
+    if (/\.ts(\?|$)/i.test(entry.url)) {
+      const tsRes = await streamingFetch(entry.url, {
+        method: 'GET',
+        headers: { ...profile.headers, Range: 'bytes=0-4095' },
+        timeoutMs,
+      });
+      if (!tsRes.ok && tsRes.status !== 206 && tsRes.status !== 416) {
+        return {
+          ok: false,
+          latencyMs: Date.now() - startedAt,
+          reason: `ts_http_${tsRes.status}`,
+        };
+      }
+      const tsBuf = Buffer.from(await tsRes.arrayBuffer());
+      const tsHead = tsBuf.subarray(0, Math.min(64, tsBuf.length)).toString('utf8').trimStart();
+      if (tsBuf.length < 188 || /^(<!doctype|<html\b|\{)/i.test(tsHead)) {
+        return { ok: false, latencyMs: Date.now() - startedAt, reason: 'invalid_ts_payload' };
+      }
+      return { ok: true, latencyMs: Math.max(1, Date.now() - startedAt) };
+    }
 
     const manifestRes = await streamingFetch(entry.url, {
       method: 'GET',
@@ -427,8 +553,12 @@ export async function discoverIptvSources(options?: {
       continue;
     }
     try {
-      const txt = await fetchSourceText(src.url, 8_500);
-      const parsed = parseExtendedM3uPlaylist(txt, src.id, src.countryFilter);
+      const txt = src.localPath
+        ? await fs.readFile(src.localPath, 'utf8')
+        : await fetchSourceText(src.url, 8_500);
+      const parsed = parseExtendedM3uPlaylist(txt, src.id, src.countryFilter).map((entry) =>
+        src.isDirectMovistar ? { ...entry, isDirectMovistar: true } : entry
+      );
       const guarded = applyShrinkGuardToSourceCache(src.id, parsed);
       const stat: SourceHealthState = {
         id: src.id,

@@ -25,7 +25,7 @@ import {
 import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { logger } from '../utils/logger.ts';
 
-export const CURRENT_LIVE_CHANNELS_SEED_VERSION = 5;
+export const CURRENT_LIVE_CHANNELS_SEED_VERSION = 6;
 
 const VALID_CHANNEL_CATEGORIES = new Set<SpanishTdtChannelDef['category']>([
   'movistar',

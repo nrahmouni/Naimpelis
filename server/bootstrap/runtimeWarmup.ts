@@ -249,9 +249,9 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
 
         scheduleNextTopTdtWarmup(75_000, 5_000);
 
-        scheduleOnce(90_000, () => {
+        scheduleOnce(8_000, () => {
           if (!shouldRunBackgroundWorkerTasks()) return;
-          startCatalogRefreshScheduler(20 * 60 * 1000, 10_000);
+          startCatalogRefreshScheduler(15 * 60 * 1000, 2_000);
         });
 
         scheduleOnce(115_000, () => {

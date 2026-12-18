@@ -26,6 +26,7 @@ import {
   runRefreshCycle,
   scoreTitleRelevance,
   searchIndexedCatalog,
+  upsertIndexedEntry,
 } from '../../services/catalogRefreshService.ts';
 import { yieldToEventLoop } from '../../services/catalogRefreshHelpers/catalogIndexAndScoring.ts';
 import {
@@ -123,8 +124,8 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
 
     const normalizedSearchKey = query ? normalizeTitleForMatch(query) || query.toLowerCase() : '';
     const mergedCacheKey = query
-      ? `merged-es-search-v16|${provider}|${page}|${normalizedSearchKey}`
-      : `merged-es-v16|${authorizedCatalogConfigKey()}|${provider}|${category}|${sort}|${page}|`;
+      ? `merged-es-search-v17|${provider}|${page}|${normalizedSearchKey}`
+      : `merged-es-v17|${authorizedCatalogConfigKey()}|${provider}|${category}|${sort}|${page}|`;
     const redisCacheKey = `catalog:movies:${mergedCacheKey}`;
     const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
     const loadAuthorizedPage = () => !isTestEnv && provider === 'all' ? getAuthorizedVodCatalog({mediaType:'movie', query, category, sort, page, language:'es-ES'}) : Promise.resolve({items:[],hasMore:false});
@@ -240,8 +241,26 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     type GnulaCatalogResult = Awaited<ReturnType<typeof scrapeGnulaCatalog>>;
     type MovidyMovieResult = Awaited<ReturnType<typeof scrapeMovidyCatalog>>;
 
+    const isSpecialMovieBrowse = category === '4k' || sort === '4k' || category === 'kids' || category === 'anime';
+    const shouldPrioritizePrimaryMovies = !query && provider === 'all' && !isSpecialMovieBrowse;
+
+    const warmPrimaryMovies = shouldPrioritizePrimaryMovies
+      ? selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(12_000), {
+          mediaType: 'movie',
+          page,
+          perPage: 28,
+          category,
+          sort,
+        })
+      : { buckets: {}, hasMore: false, totalPrimaryAvailable: 0 };
+
+    const warmPrimaryCount =
+      (warmPrimaryMovies.buckets.movidy?.length || 0) +
+      (warmPrimaryMovies.buckets.gnula?.length || 0);
+    const useWarmStoredPageOnly = shouldPrioritizePrimaryMovies && warmPrimaryCount >= 24;
+
     const scrapeGnulaMoviesFast = (): Promise<GnulaCatalogResult> => {
-      if (STREAMING_PROVIDER_MAP[provider]) {
+      if (STREAMING_PROVIDER_MAP[provider] || useWarmStoredPageOnly) {
         return Promise.resolve({ items: [], hasMore: false });
       }
       return raceWithTimerCleanup(
@@ -257,8 +276,11 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
     };
 
     const searchQueryForScrapers = query ? correctCommonSearchTypos(query) || query : '';
-    const scrapeMovidyMoviesFast = (): Promise<MovidyMovieResult> =>
-      raceWithTimerCleanup(
+    const scrapeMovidyMoviesFast = (): Promise<MovidyMovieResult> => {
+      if (useWarmStoredPageOnly) {
+        return Promise.resolve({ movies: [], hasMore: false });
+      }
+      return raceWithTimerCleanup(
         scrapeMovidyCatalog({ category, page, query: searchQueryForScrapers }).catch(
           (): MovidyMovieResult => ({
             movies: [],
@@ -268,6 +290,7 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         query ? 3000 : 2800,
         { movies: [], hasMore: false }
       );
+    };
 
     const movidyPromise = scrapeMovidyMoviesFast();
     const gnulaPromise = scrapeGnulaMoviesFast();
@@ -343,34 +366,13 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
       popularity: m.popularity || 0,
     }));
 
-    const isGeneralBrowseCategory =
-      !category ||
-      category === 'trending' ||
-      category === 'popular' ||
-      category === 'now_playing' ||
-      category === 'top_rated' ||
-      category === 'all';
-    const isSpecialMovieBrowse = category === '4k' || sort === '4k' || category === 'kids' || category === 'anime';
-    const shouldPrioritizePrimaryMovies = !query && provider === 'all' && !isSpecialMovieBrowse;
-
-    const warmPrimaryMovies =
-      shouldPrioritizePrimaryMovies && isGeneralBrowseCategory
-        ? selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(2000), {
-            mediaType: 'movie',
-            page,
-            perPage: 24,
-          })
-        : { buckets: {}, hasMore: false, totalPrimaryAvailable: 0 };
-
-    const warmPrimaryCount =
-      (warmPrimaryMovies.buckets.movidy?.length || 0) +
-      (warmPrimaryMovies.buckets.gnula?.length || 0);
-
     const hasPrimaryCatalog =
       tmdbData.movies.length >= 3 ||
       authorizedPage.items.length >= 3 ||
       mappedPgMovies.length >= MIN_LOCAL_PG_MOVIE_SEARCH_RESULTS;
-    const scraperGraceMs = shouldPrioritizePrimaryMovies
+    const scraperGraceMs = useWarmStoredPageOnly
+      ? 50
+      : shouldPrioritizePrimaryMovies
       ? warmPrimaryCount >= 12
         ? 500
         : 1800
@@ -389,6 +391,49 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         { items: [], hasMore: false } as GnulaCatalogResult,
       ]
     );
+
+    if (!isTestEnv && shouldPrioritizePrimaryMovies && !useWarmStoredPageOnly) {
+      const nowTs = Date.now();
+      for (const mv of movidyData.movies) {
+        if (!mv?.title || !mv?.movidyUrl) continue;
+        upsertIndexedEntry({
+          id: String(mv.id || `movidy-${normalizeTitleForMatch(mv.title)}`),
+          mediaType: 'movie',
+          title: String(mv.title),
+          originalTitle: String(mv.originalTitle || mv.title),
+          year: String(mv.year || 'HD'),
+          rating: String(mv.rating || ''),
+          overview: String(mv.overview || ''),
+          poster: String(mv.poster || ''),
+          backdrop: String(mv.backdrop || mv.poster || ''),
+          movidyUrl: String(mv.movidyUrl),
+          languages: Array.isArray(mv.languages) && mv.languages.length > 0 ? mv.languages : ['Castellano', 'Latino', 'VOSE'],
+          sources: ['movidy'],
+          popularity: 60,
+          indexedAt: nowTs,
+        });
+      }
+      for (const gn of gnulaData.items) {
+        if (!gn?.title || !gn?.gnulaUrl) continue;
+        upsertIndexedEntry({
+          id: String(gn.id || `gnula-${normalizeTitleForMatch(gn.title)}`),
+          mediaType: 'movie',
+          title: String(gn.title),
+          originalTitle: String(gn.originalTitle || gn.title),
+          year: String(gn.year || 'HD'),
+          rating: String(gn.rating || ''),
+          overview: String(gn.overview || ''),
+          poster: String(gn.poster || ''),
+          backdrop: String(gn.backdrop || gn.poster || ''),
+          gnulaUrl: String(gn.gnulaUrl),
+          genres: Array.isArray(gn.genres) ? gn.genres : undefined,
+          languages: Array.isArray(gn.languages) && gn.languages.length > 0 ? gn.languages : ['Castellano', 'Latino', 'VOSE'],
+          sources: ['gnula'],
+          popularity: 56,
+          indexedAt: nowTs,
+        });
+      }
+    }
 
     const seenNormTitles = new Set<string>();
     const seenTmdbIds = new Set<number>();
@@ -437,18 +482,25 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
         };
       });
 
+      const primaryBuckets = useWarmStoredPageOnly
+        ? {
+            movidy: warmPrimaryMovies.buckets.movidy || [],
+            gnula: warmPrimaryMovies.buckets.gnula || [],
+          }
+        : {
+            movidy: [
+              ...(warmPrimaryMovies.buckets.movidy || []),
+              ...movidyData.movies,
+            ],
+            gnula: [
+              ...(warmPrimaryMovies.buckets.gnula || []),
+              ...gnulaData.items,
+            ],
+          };
+
       const prioritized = prioritizeAndReduceCatalogFeed<PrioritizableCatalogItem>({
         mediaType: 'movie',
-        primaryBuckets: {
-          movidy: [
-            ...movidyData.movies,
-            ...(warmPrimaryMovies.buckets.movidy || []),
-          ],
-          gnula: [
-            ...gnulaData.items,
-            ...(warmPrimaryMovies.buckets.gnula || []),
-          ],
-        },
+        primaryBuckets,
         enrichmentPool: [
           ...tmdbData.movies,
           ...mappedPgMovies,
@@ -457,7 +509,8 @@ export async function handleMoviesCatalogRequest(req: express.Request, res: expr
           ...vestEntries,
           ...mappedWarmProviderMovies,
         ],
-        maxSecondaryWhenPrimaryRich: 6,
+        maxPrimaryItems: 28,
+        maxSecondaryWhenPrimaryRich: 4,
       });
       combinedMovies = prioritized.items;
     } else {

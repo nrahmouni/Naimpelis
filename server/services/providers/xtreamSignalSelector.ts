@@ -5,6 +5,7 @@ import {
   isLearnedEntityInCooldown,
   recordSignalOutcome,
 } from '../signalLearningEngine.ts';
+import { matchMovistarDirectChannelId } from '../movistarDirectM3uService.ts';
 
 export interface AccountRuntimeMeta {
   activeCons?: number;
@@ -230,61 +231,8 @@ export function matchPrioritySpanishChannelKey(
   // Never map beIN Sports feeds into linear Movistar+ / DAZN 24/7 channels
   // (beIN Sports stays fully available in its own channels and as verified live match alternatives)
   if (!/\bbein\b/i.test(name)) {
-    // DAZN España (distinguish #1 main feed from #2 / #3 / #4)
-    if (/\bdazn\s*(?:la\s*liga|laliga)\s*2\b/.test(name)) return 'dazn-laliga2';
-    if (/\bdazn\s*(?:la\s*liga|laliga)\b(?!\s*[2-9])/.test(name)) return 'dazn-laliga';
-    if (/\bdazn\s*f1\b/.test(name)) return 'dazn-f1';
-    if (/\bdazn\s*1\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-1';
-    if (/\bdazn\s*2\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-2';
-    if (/\bdazn\s*3\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-3';
-    if (/\bdazn\s*4\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return 'dazn-4';
-    if (/\bdazn\s*combat\b/.test(name)) return 'dazn-combat';
-
-    // Movistar+ (strictly separate channel #1 from #2, #3, #4, #5 multiplex feeds)
-    if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*2\b/.test(name)) {
-      return 'mplus-laliga2';
-    }
-    if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*3\b/.test(name)) {
-      return 'mplus-laliga3';
-    }
-    if (
-      (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga(?:\s*1)?\b(?!\s*(?:[2-9]|1\d))/.test(name) ||
-        /(?:^|\W)la\s*liga\s*(?:1\b|tv\b|uhd\b|fhd\b|hd\b|\W*$)/i.test(name)) &&
-      !/\bdazn\b|\bhypermotion\b|\bsmart\s*bank\b|\bsmartbank\b/i.test(name)
-    ) {
-      return 'mplus-laliga';
-    }
-    if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)\s*2\b/.test(name)) {
-      return 'mplus-champions2';
-    }
-    if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)\s*3\b/.test(name)) {
-      return 'mplus-champions3';
-    }
-    if (
-      /\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)(?:\s*1)?\b(?!\s*(?:[2-9]|1\d))/.test(
-        name
-      )
-    ) {
-      return 'mplus-champions';
-    }
-  }
-  if (/\b(?:m\.?\s*|la\s*liga\s*(?:tv\s*)?)?(?:hypermotion|smart\s*bank|smartbank)\s*2\b/.test(name)) {
-    return 'mplus-hypermotion2';
-  }
-  if (/\b(?:m\.?\s*|la\s*liga\s*(?:tv\s*)?)?(?:hypermotion|smart\s*bank|smartbank)\b(?!\s*[2-9])/.test(name)) {
-    return 'mplus-hypermotion';
-  }
-  if (/(?:^|\W)(?:movistar\s*|m\+\s*|m\.\s*)?#?\s*vamos\s*2\b/.test(name)) return 'mplus-vamos2';
-  if (/(?:^|\W)(?:movistar\s*|m\+\s*|m\.\s*)?#?\s*vamos\b(?!\s*[2-9])/.test(name)) return 'mplus-vamos';
-  if (/\b(?:movistar|m\+|m\.?)\s*deportes\s*2\b/.test(name)) return 'mplus-deportes2';
-  if (/\b(?:movistar|m\+|m\.?)\s*deportes\s*3\b/.test(name)) return 'mplus-deportes3';
-  if (/\b(?:movistar|m\+|m\.?)\s*deportes\s*4\b/.test(name)) return 'mplus-deportes4';
-  if (/\b(?:movistar|m\+|m\.?)\s*deportes\b(?!\s*[2-9])/.test(name)) return 'mplus-deportes';
-  if (/\b(?:movistar|m\+|m\.?)\s*golf\b/.test(name)) return 'mplus-golf';
-  if (/\beurosport\s*1\b/.test(name)) return 'mplus-eurosport1';
-  if (/\beurosport\s*2\b/.test(name)) return 'mplus-eurosport2';
-  if (/\bmovistar\s*plus\+?\b|\bm\+\s*estrenos?\b|\bm\.\s*plus\b|\bm\+\s*cine\b/.test(name)) {
-    return 'mplus-canal';
+    const movistarOrDazn = matchMovistarDirectChannelId(rawNameStr, rawCatStr);
+    if (movistarOrDazn) return movistarOrDazn;
   }
 
   return null;

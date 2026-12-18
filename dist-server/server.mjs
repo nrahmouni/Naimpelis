@@ -17280,6 +17280,368 @@ var init_signalLearningEngine = __esm({
   }
 });
 
+// server/services/movistarDirectM3uService.ts
+function stripAccentsLower(val) {
+  return String(val || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+function matchMovistarDirectChannelId(rawName, rawGroup = "") {
+  const cleanName = stripAccentsLower(rawName);
+  const cleanGroup = stripAccentsLower(rawGroup);
+  const name = ` ${cleanName} `;
+  const hay = `${name} ${cleanGroup}`;
+  if (!cleanName.trim()) return null;
+  if (/\b1001\b/.test(hay)) return null;
+  if (/\bbein\b/.test(name)) return null;
+  if (FOREIGN_MOVISTAR_REJECT_RE.test(name)) return null;
+  if (/\bdazn\s+0[1-9]\b|\bdazn\s+[1-9][0-9]\b/.test(name)) return null;
+  if (/\bdazn\s*(?:la\s*liga|laliga)\s*2\b/.test(name)) return "dazn-laliga2";
+  if (/\bdazn\s*(?:la\s*liga|laliga)\b(?!\s*[2-9])/.test(name)) return "dazn-laliga";
+  if (/\bdazn\s*f1\b|\b(?:movistar|m\+|m\.)\s*f1\b/.test(name)) return "dazn-f1";
+  if (/\bdazn\s*1\b(?!\s*(?:de|uk|ca|it|tw|jp))/.test(name)) return "dazn-1";
+  if (/\bdazn\s*2\b(?!\s*(?:de|uk|ca|it|tw|jp))/.test(name)) return "dazn-2";
+  if (/\bdazn\s*3\b(?!\s*(?:de|uk|ca|it|tw|jp))/.test(name)) return "dazn-3";
+  if (/\bdazn\s*4\b(?!\s*(?:de|uk|ca|it|tw|jp))/.test(name)) return "dazn-4";
+  if (/\bdazn\s*combat\b/.test(name)) return "dazn-combat";
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga(?:\s*tv)?\s*2\b/.test(name) || /\blaliga\s*tv\s*(?:por\s*m\+\s*)?2\b/.test(name)) {
+    return "mplus-laliga2";
+  }
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga(?:\s*tv)?\s*3\b/.test(name) || /\blaliga\s*tv\s*(?:por\s*m\+\s*)?3\b/.test(name)) {
+    return "mplus-laliga3";
+  }
+  if ((/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga(?:\s*tv)?(?:\s*1)?\b(?!\s*(?:[2-9]|1\d))/.test(
+    name
+  ) || /(?:^|\W)la\s*liga\s*(?:1\b|tv\b|uhd\b|fhd\b|hd\b|\W*$)/.test(name)) && !/\bdazn\b|\bhypermotion\b|\bsmart\s*bank\b|\bsmartbank\b|\bbar\b/.test(name)) {
+    return "mplus-laliga";
+  }
+  if (/\b(?:m\.?\s*|la\s*liga\s*(?:tv\s*)?)?(?:hypermotion|smart\s*bank|smartbank)\s*2\b/.test(name)) {
+    return "mplus-hypermotion2";
+  }
+  if (/\b(?:m\.?\s*|la\s*liga\s*(?:tv\s*)?)?(?:hypermotion|smart\s*bank|smartbank)(?:\s*1)?\b(?!\s*[2-9])/.test(
+    name
+  )) {
+    return "mplus-hypermotion";
+  }
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)?(?:(?:liga\s*de\s*)?campeones|lcampeons)\s*2\b/.test(
+    name
+  )) {
+    return "mplus-champions2";
+  }
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)?(?:(?:liga\s*de\s*)?campeones|lcampeons)\s*3\b/.test(
+    name
+  )) {
+    return "mplus-champions3";
+  }
+  if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)?(?:(?:liga\s*de\s*)?campeones|lcampeons)(?:\s*1)?\b(?!\s*(?:[2-9]|1\d))/.test(
+    name
+  )) {
+    return "mplus-champions";
+  }
+  if (/\bellas\s*(?:#?v|vamos|por\s*m\+)\b|\b(?:m\+|m\.|movistar)\s*ellas\b/.test(name)) {
+    return "mplus-ellas";
+  }
+  if (/(?:^|\W)(?:movistar\s*|m\+\s*|m\.\s*)?#?\s*vamos\s*2\b/.test(name)) return "mplus-vamos2";
+  if (/(?:^|\W)(?:movistar\s*|m\+\s*|m\.\s*)?#?\s*vamos\b(?!\s*[2-9])/.test(name)) {
+    return "mplus-vamos";
+  }
+  if (/\b(?:movistar|m\+|m\.?)\s*deportes?\s*2\b/.test(name)) return "mplus-deportes2";
+  if (/\b(?:movistar|m\+|m\.?)\s*deportes?\s*3\b/.test(name)) return "mplus-deportes3";
+  if (/\b(?:movistar|m\+|m\.?)\s*deportes?\s*4\b/.test(name)) return "mplus-deportes4";
+  if (/\b(?:movistar|m\+|m\.?)\s*deportes?(?:\s*1)?\b(?!\s*[2-9])/.test(name)) {
+    return "mplus-deportes";
+  }
+  if (/\b(?:movistar|m\+|m\.?)\s*golf\b|\bgolf\s+por\s+m\+/.test(name)) return "mplus-golf";
+  if (/\beurosport\s*1\b/.test(name)) return "mplus-eurosport1";
+  if (/\beurosport\s*2\b/.test(name)) return "mplus-eurosport2";
+  if (/\b(?:movistar|m\+|m\.?)\s*estrenos?\b|\bestrenos\s+por\s+m\+/.test(name)) {
+    return "mplus-estrenos";
+  }
+  if (/\b(?:movistar|m\+|m\.?)\s*cine\s*(?:espanol|espa[nñ]ol|n\b)|\bcine\s*espanol\s+por\s+m\+/.test(
+    name
+  )) {
+    return "mplus-cine-espanol";
+  }
+  if (/\b(?:movistar|m\+|m\.?)\s*cine\b|\bcine\s+por\s+m\+/.test(name)) {
+    return "mplus-cine";
+  }
+  if (/\b(?:movistar|m\+|m\.?)\s*series\s*2\b|\bseries\s*2\s+por\s+m\+/.test(name)) {
+    return "mplus-series2";
+  }
+  if (/\b(?:movistar|m\+|m\.?)\s*series(?:\s*1)?\b(?!\s*[2-9])|\bseries\s+por\s+m\+/.test(name)) {
+    return "mplus-series";
+  }
+  if (/\b(?:movistar|m\+|m\.?)\s*accion\b|\baccion\s+por\s+m\+/.test(name)) {
+    return "mplus-accion";
+  }
+  if (/\b(?:movistar|m\+|m\.?)\s*comedia\b|\bcomedia\s+por\s+m\+/.test(name)) {
+    return "mplus-comedia";
+  }
+  if (/\b(?:movistar|m\+|m\.?)\s*drama\b|\bdrama\s+por\s+m\+/.test(name)) {
+    return "mplus-drama";
+  }
+  if (/\b(?:movistar|m\+|m\.?)\s*clasicos?\b|\bclasicos\s+por\s+m\+/.test(name)) {
+    return "mplus-clasicos";
+  }
+  if (/\bmovistar\s*plus\+?\b|\bm\+\s*(?:#?0|plus|2\s*plus)\b|\bm\.\s*(?:#?0|plus)\b|\b#0\s*(?:de\s*movistar|por\s*m\+)\b/.test(
+    name
+  )) {
+    return "mplus-canal";
+  }
+  return null;
+}
+function isDirectMovistarM3uTrack(track) {
+  const id = String(track.id || "").trim();
+  if (id.startsWith(MOVISTAR_DIRECT_M3U_TRACK_ID_PREFIX)) return true;
+  const lbl = String(track.label || "");
+  return /^Señal Directa Movistar M3U\b/i.test(lbl);
+}
+function inferDirectM3uQualityLabel(rawName, rawUrl) {
+  const hay = `${rawName} ${rawUrl}`.toLowerCase();
+  if (/\b(?:hevc|h\.?265|x265)\b/.test(hay)) return "1080p HEVC";
+  if (/\b(?:4k|uhd|2160p?)\b/.test(hay)) return "4K UHD";
+  if (/\b(?:1080p?|fhd|full\s*hd)\b/.test(hay)) return "1080p FHD";
+  if (/\b(?:720p?|hd)\b/.test(hay)) return "720p HD";
+  if (/\b(?:576p?|480p?|sd)\b/.test(hay)) return "576p SD";
+  return "1080p HD";
+}
+function buildDirectMovistarM3uTrack(channelId, channelName, entry, index) {
+  const quality = inferDirectM3uQualityLabel(entry.name, entry.url);
+  const sourceLabel = entry.sourceId.replace(/^local-m3u-/, "").replace(/^env-movistar-/, "M3U ").replace(/[-_]+/g, " ").trim();
+  const suffix = sourceLabel ? ` \xB7 ${sourceLabel}` : "";
+  return {
+    id: `${MOVISTAR_DIRECT_M3U_TRACK_ID_PREFIX}${channelId}-${index}`,
+    label: `Se\xF1al Directa Movistar M3U ${index + 1} (${channelName}${suffix})`,
+    lang: "ES",
+    quality,
+    sourceUrl: entry.url,
+    resolverType: "tdt_hls",
+    ...entry.headers?.referer ? { referer: entry.headers.referer } : {}
+  };
+}
+var MOVISTAR_DIRECT_M3U_TRACK_ID_PREFIX, MOVISTAR_DIRECT_CHANNEL_ALIASES, FOREIGN_MOVISTAR_REJECT_RE;
+var init_movistarDirectM3uService = __esm({
+  "server/services/movistarDirectM3uService.ts"() {
+    MOVISTAR_DIRECT_M3U_TRACK_ID_PREFIX = "mplus-direct-m3u-";
+    MOVISTAR_DIRECT_CHANNEL_ALIASES = {
+      "mplus-canal": [
+        "movistar plus",
+        "movistar plus+",
+        "movistar plus hd",
+        "movistar plus fhd",
+        "m+ plus",
+        "m plus",
+        "m+ #0",
+        "m #0",
+        "m+ 0",
+        "movistar #0",
+        "movistar 0",
+        "cero",
+        "#0 por m+",
+        "#0 de movistar",
+        "m+ 2 plus",
+        "movistar plus 2"
+      ],
+      "mplus-vamos": [
+        "movistar vamos",
+        "m+ vamos",
+        "m vamos",
+        "vamos",
+        "#vamos",
+        "vamos por m+",
+        "m+ #vamos",
+        "vamos hd",
+        "vamos fhd"
+      ],
+      "mplus-laliga": [
+        "movistar laliga",
+        "movistar laliga tv",
+        "m+ laliga",
+        "m+ la liga",
+        "m laliga",
+        "m. laliga",
+        "m+ laliga tv",
+        "m+ laliga 1",
+        "laliga tv por m+",
+        "laliga tv",
+        "la liga tv",
+        "laliga 1"
+      ],
+      "mplus-laliga2": [
+        "movistar laliga 2",
+        "movistar laliga tv 2",
+        "m+ laliga 2",
+        "m+ la liga 2",
+        "m laliga 2",
+        "m. laliga 2",
+        "laliga tv 2",
+        "laliga tv por m+ 2"
+      ],
+      "mplus-hypermotion": [
+        "laliga tv hypermotion",
+        "laliga hypermotion",
+        "laliga hypermotion tv",
+        "m+ hypermotion",
+        "hypermotion",
+        "hypermotion 1",
+        "laliga smartbank",
+        "laliga tv hypermotion 1"
+      ],
+      "mplus-champions": [
+        "m+ liga de campeones",
+        "movistar liga de campeones",
+        "liga de campeones por m+",
+        "m liga de campeones",
+        "m. liga de campeones",
+        "m+ lcampeons",
+        "m+ lcampeons 1",
+        "m liga de campeones 1",
+        "movistar champions",
+        "m+ champions"
+      ],
+      "mplus-champions2": [
+        "m+ liga de campeones 2",
+        "movistar liga de campeones 2",
+        "liga de campeones 2 por m+",
+        "m liga de campeones 2",
+        "m. liga de campeones 2",
+        "m+ lcampeons 2",
+        "movistar champions 2",
+        "m+ champions 2"
+      ],
+      "mplus-deportes": [
+        "movistar deportes",
+        "movistar deportes 1",
+        "m+ deportes",
+        "m+ deportes 1",
+        "m+ deporte",
+        "m+ deporte 1",
+        "m deportes",
+        "m deportes 1",
+        "m. deportes 1",
+        "deportes por m+"
+      ],
+      "mplus-deportes2": [
+        "movistar deportes 2",
+        "m+ deportes 2",
+        "m+ deporte 2",
+        "m deportes 2",
+        "m. deportes 2",
+        "deportes 2 por m+"
+      ],
+      "mplus-deportes3": [
+        "movistar deportes 3",
+        "m+ deportes 3",
+        "m+ deporte 3",
+        "m deportes 3",
+        "m. deportes 3",
+        "deportes 3 por m+"
+      ],
+      "mplus-ellas": [
+        "m+ ellas vamos",
+        "movistar ellas vamos",
+        "ellas vamos",
+        "ellas #v",
+        "m. ellas #v",
+        "m+ ellas",
+        "ellas por m+"
+      ],
+      "mplus-golf": [
+        "movistar golf",
+        "m+ golf",
+        "m golf",
+        "m. golf",
+        "golf por m+",
+        "golf hd"
+      ],
+      "mplus-eurosport1": [
+        "eurosport 1",
+        "eurosport 1 espana",
+        "eurosport 1 es",
+        "m+ eurosport 1"
+      ],
+      "mplus-eurosport2": [
+        "eurosport 2",
+        "eurosport 2 espana",
+        "eurosport 2 es",
+        "m+ eurosport 2"
+      ],
+      "mplus-estrenos": [
+        "movistar estrenos",
+        "m+ estrenos",
+        "m estrenos",
+        "m. estrenos",
+        "estrenos por m+",
+        "m+ estrenos 2",
+        "m. estrenos 2"
+      ],
+      "mplus-cine": [
+        "movistar cine",
+        "m+ cine",
+        "m cine",
+        "m. cine",
+        "cine por m+"
+      ],
+      "mplus-series": [
+        "movistar series",
+        "m+ series",
+        "m series",
+        "m. series",
+        "series por m+"
+      ],
+      "mplus-series2": [
+        "movistar series 2",
+        "m+ series 2",
+        "m series 2",
+        "m. series 2",
+        "series 2 por m+"
+      ],
+      "mplus-accion": [
+        "movistar accion",
+        "m+ accion",
+        "m accion",
+        "m. accion",
+        "accion por m+"
+      ],
+      "mplus-comedia": [
+        "movistar comedia",
+        "m+ comedia",
+        "m comedia",
+        "m. comedia",
+        "comedia por m+"
+      ],
+      "mplus-drama": [
+        "movistar drama",
+        "m+ drama",
+        "m drama",
+        "m. drama",
+        "drama por m+"
+      ],
+      "mplus-clasicos": [
+        "movistar clasicos",
+        "m+ clasicos",
+        "m clasicos",
+        "m. clasicos",
+        "clasicos por m+"
+      ],
+      "mplus-cine-espanol": [
+        "movistar cine espanol",
+        "m+ cine espanol",
+        "m cine espanol",
+        "m. cine espanol",
+        "m+ cine n",
+        "cine n",
+        "cine espanol por m+"
+      ],
+      "dazn-laliga": ["dazn laliga", "dazn la liga", "dazn laliga 1"],
+      "dazn-1": ["dazn 1", "dazn 1 espana", "dazn 1 es"],
+      "dazn-2": ["dazn 2", "dazn 2 espana", "dazn 2 es"],
+      "dazn-3": ["dazn 3", "dazn 3 espana", "dazn 3 es"],
+      "dazn-4": ["dazn 4", "dazn 4 espana", "dazn 4 es"],
+      "dazn-f1": ["dazn f1", "m. dazn f1", "movistar f1", "m+ f1"]
+    };
+    FOREIGN_MOVISTAR_REJECT_RE = /\b(?:internacional|int\b|latam|argentina|chile|colombia|peru|mexico|ecuador|uruguay|romania|germany|deutsch|italy|italiano|france|uk|usa|canada|turk|arab|poland|greece)\b/i;
+  }
+});
+
 // server/services/providers/xtreamSignalSelector.ts
 function chooseLiveStreamProtocol(providerId, learnedProto) {
   if (learnedProto === "m3u8" || learnedProto === "ts") return learnedProto;
@@ -17414,52 +17776,8 @@ function matchPrioritySpanishChannelKey(rawName, rawCategory = "") {
   if (/\btv\s*canaria\b|\btelevision\s*canaria\b/.test(name)) return "tdt-tvcanaria";
   if (/\btvg\b|\btelevision\s*de\s*galicia\b|\btv\s*galicia\b/.test(name)) return "tdt-tvg";
   if (!/\bbein\b/i.test(name)) {
-    if (/\bdazn\s*(?:la\s*liga|laliga)\s*2\b/.test(name)) return "dazn-laliga2";
-    if (/\bdazn\s*(?:la\s*liga|laliga)\b(?!\s*[2-9])/.test(name)) return "dazn-laliga";
-    if (/\bdazn\s*f1\b/.test(name)) return "dazn-f1";
-    if (/\bdazn\s*1\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return "dazn-1";
-    if (/\bdazn\s*2\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return "dazn-2";
-    if (/\bdazn\s*3\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return "dazn-3";
-    if (/\bdazn\s*4\b(?!\s*de|\s*uk|\s*ca|\s*it|\s*tw)/.test(name)) return "dazn-4";
-    if (/\bdazn\s*combat\b/.test(name)) return "dazn-combat";
-    if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*2\b/.test(name)) {
-      return "mplus-laliga2";
-    }
-    if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga\s*3\b/.test(name)) {
-      return "mplus-laliga3";
-    }
-    if ((/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)la\s*liga(?:\s*1)?\b(?!\s*(?:[2-9]|1\d))/.test(name) || /(?:^|\W)la\s*liga\s*(?:1\b|tv\b|uhd\b|fhd\b|hd\b|\W*$)/i.test(name)) && !/\bdazn\b|\bhypermotion\b|\bsmart\s*bank\b|\bsmartbank\b/i.test(name)) {
-      return "mplus-laliga";
-    }
-    if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)\s*2\b/.test(name)) {
-      return "mplus-champions2";
-    }
-    if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)\s*3\b/.test(name)) {
-      return "mplus-champions3";
-    }
-    if (/\b(?:m\.?\s*|movistar\s*(?:\+\s*)?|m\+\s*)(?:(?:liga\s*de\s*)?campeones|lcampeons)(?:\s*1)?\b(?!\s*(?:[2-9]|1\d))/.test(
-      name
-    )) {
-      return "mplus-champions";
-    }
-  }
-  if (/\b(?:m\.?\s*|la\s*liga\s*(?:tv\s*)?)?(?:hypermotion|smart\s*bank|smartbank)\s*2\b/.test(name)) {
-    return "mplus-hypermotion2";
-  }
-  if (/\b(?:m\.?\s*|la\s*liga\s*(?:tv\s*)?)?(?:hypermotion|smart\s*bank|smartbank)\b(?!\s*[2-9])/.test(name)) {
-    return "mplus-hypermotion";
-  }
-  if (/(?:^|\W)(?:movistar\s*|m\+\s*|m\.\s*)?#?\s*vamos\s*2\b/.test(name)) return "mplus-vamos2";
-  if (/(?:^|\W)(?:movistar\s*|m\+\s*|m\.\s*)?#?\s*vamos\b(?!\s*[2-9])/.test(name)) return "mplus-vamos";
-  if (/\b(?:movistar|m\+|m\.?)\s*deportes\s*2\b/.test(name)) return "mplus-deportes2";
-  if (/\b(?:movistar|m\+|m\.?)\s*deportes\s*3\b/.test(name)) return "mplus-deportes3";
-  if (/\b(?:movistar|m\+|m\.?)\s*deportes\s*4\b/.test(name)) return "mplus-deportes4";
-  if (/\b(?:movistar|m\+|m\.?)\s*deportes\b(?!\s*[2-9])/.test(name)) return "mplus-deportes";
-  if (/\b(?:movistar|m\+|m\.?)\s*golf\b/.test(name)) return "mplus-golf";
-  if (/\beurosport\s*1\b/.test(name)) return "mplus-eurosport1";
-  if (/\beurosport\s*2\b/.test(name)) return "mplus-eurosport2";
-  if (/\bmovistar\s*plus\+?\b|\bm\+\s*estrenos?\b|\bm\.\s*plus\b|\bm\+\s*cine\b/.test(name)) {
-    return "mplus-canal";
+    const movistarOrDazn = matchMovistarDirectChannelId(rawNameStr, rawCatStr);
+    if (movistarOrDazn) return movistarOrDazn;
   }
   return null;
 }
@@ -17628,6 +17946,7 @@ var TS_FIRST_PROVIDER_IDS, DIRECT_COMPAT_CONTAINERS, DIRECT_COMPAT_VIDEO, DIRECT
 var init_xtreamSignalSelector = __esm({
   "server/services/providers/xtreamSignalSelector.ts"() {
     init_signalLearningEngine();
+    init_movistarDirectM3uService();
     TS_FIRST_PROVIDER_IDS = /* @__PURE__ */ new Set();
     DIRECT_COMPAT_CONTAINERS = /* @__PURE__ */ new Set(["mp4", "m4v", "webm", "mov"]);
     DIRECT_COMPAT_VIDEO = /* @__PURE__ */ new Set(["h264", "avc1", "vp8", "vp9", "av1", ""]);
@@ -40963,14 +41282,24 @@ async function scrapeGnulaCatalog(opts) {
   }
   try {
     let relPath = "/ver/peliculas/";
+    const genreSlug = GNULA_GENRE_SLUGS[category] || "";
     if (query) {
-      relPath = page > 1 ? `/?s=${encodeURIComponent(query)}&pag=${page}` : `/?s=${encodeURIComponent(query)}`;
+      relPath = page > 1 ? `/?s=${encodeURIComponent(query)}&page=${page}` : `/?s=${encodeURIComponent(query)}`;
     } else if (mediaType === "tv") {
       const base = category === "anime" ? "/ver/anime/" : "/ver/series/";
-      relPath = page > 1 ? `${base}?pag=${page}` : base;
+      const params = new URLSearchParams();
+      const tvGenreSlug = category === "anime" ? "" : genreSlug === "accion" ? "" : genreSlug === "ciencia-ficcion" ? "ciencia-ficcion-y-fantasia" : genreSlug;
+      if (tvGenreSlug) params.set("genero", tvGenreSlug);
+      if (page > 1) params.set("page", String(page));
+      const qs = params.toString();
+      relPath = qs ? `${base}?${qs}` : base;
     } else {
       const base = category === "anime" ? "/ver/anime/" : "/ver/peliculas/";
-      relPath = page > 1 ? `${base}?pag=${page}` : base;
+      const params = new URLSearchParams();
+      if (category !== "anime" && genreSlug) params.set("genero", genreSlug);
+      if (page > 1) params.set("page", String(page));
+      const qs = params.toString();
+      relPath = qs ? `${base}?${qs}` : base;
     }
     const [res, jsonHits] = await Promise.all([
       fetchGnulaPathWithMirrorFailover(relPath, { timeoutMs: 4800 }),
@@ -41038,7 +41367,7 @@ async function scrapeGnulaCatalog(opts) {
     return { items: [], hasMore: false };
   }
 }
-var gnulaSearchCache, gnulaTitleLookupCache, gnulaCatalogCache;
+var gnulaSearchCache, gnulaTitleLookupCache, gnulaCatalogCache, GNULA_GENRE_SLUGS;
 var init_gnulaSearchAndCatalog = __esm({
   "server/extractors/gnulaHelpers/gnulaSearchAndCatalog.ts"() {
     init_httpHelpers();
@@ -41052,6 +41381,43 @@ var init_gnulaSearchAndCatalog = __esm({
       10 * 60 * 1e3
     );
     gnulaCatalogCache = new LruTtlCache(120, 8 * 60 * 1e3);
+    GNULA_GENRE_SLUGS = {
+      action: "accion",
+      accion: "accion",
+      adventure: "aventura",
+      aventura: "aventura",
+      animation: "animacion",
+      animacion: "animacion",
+      comedy: "comedia",
+      comedia: "comedia",
+      crime: "crimen",
+      crimen: "crimen",
+      documentary: "documental",
+      documental: "documental",
+      drama: "drama",
+      family: "familia",
+      familia: "familia",
+      kids: "animacion",
+      fantasy: "fantasia",
+      fantasia: "fantasia",
+      history: "historia",
+      historia: "historia",
+      horror: "terror",
+      terror: "terror",
+      music: "musica",
+      musica: "musica",
+      mystery: "misterio",
+      misterio: "misterio",
+      romance: "romance",
+      scifi: "ciencia-ficcion",
+      "ciencia-ficcion": "ciencia-ficcion",
+      "scifi-tv": "ciencia-ficcion-y-fantasia",
+      thriller: "suspenso",
+      suspense: "suspenso",
+      suspenso: "suspenso",
+      war: "belica",
+      belica: "belica"
+    };
   }
 });
 
@@ -46682,6 +47048,51 @@ function scoreTitleRelevance(title, originalTitle, query, opts) {
   const popBoost = Math.min(48, Math.log10(Math.max(1, votes + pop + 1)) * 14);
   return bestTier + popBoost;
 }
+function isPlaceholderCatalogOverview(text3) {
+  const s = String(text3 || "").trim();
+  if (!s) return true;
+  return /^disponible en |^series en castellano|^serie disponible en |^pel[ií]cula disponible/i.test(s);
+}
+function isGenericCatalogYear(year) {
+  const s = String(year || "").trim().toUpperCase();
+  return !s || s === "HD" || s === "TV" || s === "4K";
+}
+function parseCatalogYearNum(raw) {
+  const s = String(raw || "").trim();
+  return /^(?:19|20)\d{2}$/.test(s) ? Number(s) : 0;
+}
+function extractTrailingYearFromTitle(title) {
+  const m = String(title || "").match(/\(((?:19|20)\d{2})\)\s*$/);
+  return m?.[1] || "";
+}
+function normalizeEntryGenres(genres) {
+  if (!Array.isArray(genres) || genres.length === 0) return [];
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const g of genres) {
+    const clean2 = String(g || "").trim();
+    if (!clean2) continue;
+    const key = normalizeCatalogQuery(clean2);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean2);
+  }
+  return out;
+}
+function collectSlugLookupKeys(entry) {
+  const keys = [];
+  for (const raw of [entry.title, entry.originalTitle, entry.altTitle]) {
+    if (!raw) continue;
+    const compact = normalizeCompactCatalogQuery(String(raw));
+    if (compact.length >= 2) keys.push(`${entry.mediaType}:${compact}`);
+  }
+  return Array.from(new Set(keys));
+}
+function areCatalogYearsCompatible(yearA, yearB) {
+  const a = parseCatalogYearNum(yearA);
+  const b = parseCatalogYearNum(yearB);
+  return !a || !b || Math.abs(a - b) <= 1;
+}
 function buildEntryKey(entry) {
   if (entry.tmdbId && entry.tmdbId > 0) {
     return `${entry.mediaType}:${entry.tmdbId}`;
@@ -46690,35 +47101,85 @@ function buildEntryKey(entry) {
 }
 function upsertIndexedEntry(incoming) {
   if (!incoming.title || !incoming.poster && !incoming.backdrop) return;
-  const key = buildEntryKey(incoming);
-  const existing = indexedCatalogCache.get(key);
+  const extractedYear = isGenericCatalogYear(incoming.year) ? extractTrailingYearFromTitle(incoming.title) : "";
+  const normalizedIncoming = {
+    ...incoming,
+    year: extractedYear || incoming.year || (incoming.mediaType === "tv" ? "TV" : "HD"),
+    genres: normalizeEntryGenres(incoming.genres)
+  };
+  let key = buildEntryKey(normalizedIncoming);
+  let existing = indexedCatalogCache.get(key);
+  const slugKeys = collectSlugLookupKeys(normalizedIncoming);
+  if (!existing) {
+    for (const sk of slugKeys) {
+      const mappedKey = titleSlugToKey.get(sk);
+      if (!mappedKey) continue;
+      const mappedEntry = indexedCatalogCache.get(mappedKey);
+      if (!mappedEntry) {
+        titleSlugToKey.delete(sk);
+        continue;
+      }
+      if (mappedEntry.mediaType === normalizedIncoming.mediaType && areCatalogYearsCompatible(mappedEntry.year, normalizedIncoming.year)) {
+        existing = mappedEntry;
+        if (normalizedIncoming.tmdbId && normalizedIncoming.tmdbId > 0 && !mappedEntry.tmdbId) {
+          indexedCatalogCache.delete(mappedKey);
+          indexedKeySet.delete(mappedKey);
+          key = buildEntryKey(normalizedIncoming);
+        } else {
+          key = mappedKey;
+        }
+        break;
+      }
+    }
+  }
+  let saved;
   if (existing) {
-    const mergedSources = Array.from(/* @__PURE__ */ new Set([...existing.sources, ...incoming.sources]));
-    const mergedLangs = Array.from(/* @__PURE__ */ new Set([...existing.languages, ...incoming.languages]));
-    indexedCatalogCache.set(key, {
+    const mergedSources = Array.from(/* @__PURE__ */ new Set([...existing.sources, ...normalizedIncoming.sources]));
+    const mergedLangs = Array.from(/* @__PURE__ */ new Set([...existing.languages, ...normalizedIncoming.languages]));
+    const mergedGenres = normalizeEntryGenres([...existing.genres || [], ...normalizedIncoming.genres || []]);
+    const existingHasTmdbPoster = existing.poster.includes("image.tmdb.org");
+    const incomingHasTmdbPoster = normalizedIncoming.poster.includes("image.tmdb.org");
+    const bestPoster = incomingHasTmdbPoster && !existingHasTmdbPoster ? normalizedIncoming.poster : existing.poster || normalizedIncoming.poster;
+    const existingHasTmdbBackdrop = existing.backdrop.includes("image.tmdb.org");
+    const incomingHasTmdbBackdrop = normalizedIncoming.backdrop.includes("image.tmdb.org");
+    const bestBackdrop = incomingHasTmdbBackdrop && !existingHasTmdbBackdrop ? normalizedIncoming.backdrop : existing.backdrop || normalizedIncoming.backdrop || bestPoster;
+    const bestYear = !isGenericCatalogYear(existing.year) ? existing.year : !isGenericCatalogYear(normalizedIncoming.year) ? normalizedIncoming.year : existing.year || normalizedIncoming.year;
+    const bestRating = existing.rating && Number.parseFloat(existing.rating) > 0 ? existing.rating : normalizedIncoming.rating || existing.rating;
+    const bestOverview = !isPlaceholderCatalogOverview(normalizedIncoming.overview) && (isPlaceholderCatalogOverview(existing.overview) || normalizedIncoming.overview.length > existing.overview.length) ? normalizedIncoming.overview : existing.overview || normalizedIncoming.overview;
+    saved = {
       ...existing,
-      ...incoming,
-      title: existing.title || incoming.title,
-      originalTitle: incoming.originalTitle || existing.originalTitle,
-      altTitle: incoming.altTitle && incoming.altTitle !== existing.title ? incoming.altTitle : existing.altTitle || (incoming.title !== existing.title ? incoming.title : void 0),
-      poster: existing.poster || incoming.poster,
-      backdrop: existing.backdrop || incoming.backdrop,
-      overview: (existing.overview?.length || 0) >= (incoming.overview?.length || 0) ? existing.overview : incoming.overview,
-      bingetrixUrl: incoming.bingetrixUrl || existing.bingetrixUrl,
-      movidyUrl: incoming.movidyUrl || existing.movidyUrl,
-      gnulaUrl: incoming.gnulaUrl || existing.gnulaUrl,
-      seriesKaoUrl: incoming.seriesKaoUrl || existing.seriesKaoUrl,
-      seriesMetroUrl: incoming.seriesMetroUrl || existing.seriesMetroUrl,
-      vestUrl: incoming.vestUrl || existing.vestUrl,
+      ...normalizedIncoming,
+      id: existing.tmdbId ? existing.id : normalizedIncoming.tmdbId ? normalizedIncoming.id : existing.id,
+      tmdbId: existing.tmdbId || normalizedIncoming.tmdbId,
+      title: existing.tmdbId ? existing.title : normalizedIncoming.tmdbId ? normalizedIncoming.title : existing.title || normalizedIncoming.title,
+      originalTitle: normalizedIncoming.originalTitle || existing.originalTitle,
+      altTitle: normalizedIncoming.altTitle && normalizedIncoming.altTitle !== existing.title ? normalizedIncoming.altTitle : existing.altTitle || (normalizedIncoming.title !== existing.title ? normalizedIncoming.title : void 0),
+      year: bestYear,
+      rating: bestRating,
+      poster: bestPoster,
+      backdrop: bestBackdrop,
+      overview: bestOverview,
+      bingetrixUrl: normalizedIncoming.bingetrixUrl || existing.bingetrixUrl,
+      movidyUrl: normalizedIncoming.movidyUrl || existing.movidyUrl,
+      gnulaUrl: normalizedIncoming.gnulaUrl || existing.gnulaUrl,
+      seriesKaoUrl: normalizedIncoming.seriesKaoUrl || existing.seriesKaoUrl,
+      seriesMetroUrl: normalizedIncoming.seriesMetroUrl || existing.seriesMetroUrl,
+      vestUrl: normalizedIncoming.vestUrl || existing.vestUrl,
+      ...mergedGenres.length > 0 ? { genres: mergedGenres } : {},
       languages: mergedLangs,
       sources: mergedSources,
-      popularity: Math.max(existing.popularity || 0, incoming.popularity || 0),
+      popularity: Math.max(existing.popularity || 0, normalizedIncoming.popularity || 0),
+      voteCount: Math.max(existing.voteCount || 0, normalizedIncoming.voteCount || 0),
       indexedAt: Date.now()
-    });
+    };
   } else {
-    indexedCatalogCache.set(key, { ...incoming, indexedAt: Date.now() });
+    saved = { ...normalizedIncoming, indexedAt: Date.now() };
   }
+  indexedCatalogCache.set(key, saved);
   indexedKeySet.add(key);
+  for (const sk of collectSlugLookupKeys(saved)) {
+    titleSlugToKey.set(sk, key);
+  }
 }
 function countIndexedEntriesBySource(source) {
   let count = 0;
@@ -46741,6 +47202,16 @@ function resolveCatalogSnapshotDiskPath(customDiskPath) {
   const baseDir = ENV.dataDir && ENV.dataDir.trim() ? ENV.dataDir.trim() : os9.tmpdir();
   return path24.join(baseDir, "riffan-catalog-index-v1.json");
 }
+function getPersistPriorityScore(entry) {
+  let score = Number(entry.popularity || 0);
+  if (entry.seriesMetroUrl || entry.sources.includes("seriesmetro")) score += 120;
+  if (entry.movidyUrl || entry.sources.includes("movidy")) score += 110;
+  if (entry.gnulaUrl || entry.sources.includes("gnula")) score += 105;
+  if (entry.seriesKaoUrl || entry.sources.includes("serieskao")) score += 45;
+  if (entry.tmdbId && entry.tmdbId > 0) score += 25;
+  if (Array.isArray(entry.genres) && entry.genres.length > 0) score += 10;
+  return score;
+}
 function collectPersistableEntries(maxEntries = CATALOG_SNAPSHOT_MAX_ENTRIES) {
   const rows = [];
   for (const key of indexedKeySet) {
@@ -46751,14 +47222,16 @@ function collectPersistableEntries(maxEntries = CATALOG_SNAPSHOT_MAX_ENTRIES) {
     }
     rows.push(entry);
   }
-  rows.sort((a, b) => (b.popularity || 0) - (a.popularity || 0) || (b.indexedAt || 0) - (a.indexedAt || 0));
+  rows.sort(
+    (a, b) => getPersistPriorityScore(b) - getPersistPriorityScore(a) || (b.indexedAt || 0) - (a.indexedAt || 0)
+  );
   return rows.slice(0, maxEntries);
 }
 function getIndexedCatalogEntriesSnapshot(limit = 300) {
   const safeLimit = Math.max(1, Math.min(CATALOG_SNAPSHOT_MAX_ENTRIES, limit));
   return collectPersistableEntries(safeLimit);
 }
-async function persistCatalogIndexToPostgres(maxRows = 1500) {
+async function persistCatalogIndexToPostgres(maxRows = 5e3) {
   if (!isPostgresReady()) return 0;
   const safeMax = Math.max(20, Math.min(CATALOG_SNAPSHOT_MAX_ENTRIES, maxRows));
   const entries = collectPersistableEntries(safeMax);
@@ -46860,47 +47333,64 @@ async function persistCatalogIndexSnapshot(customDiskPath) {
   }
   return entries.length;
 }
-async function hydrateCatalogIndexFromPersistence(customDiskPath) {
-  let payload = null;
-  if (!customDiskPath) {
-    payload = await redisGetJson(CATALOG_SNAPSHOT_REDIS_KEY).catch(() => null);
+async function readSnapshotPayloadFromDisk(diskPath) {
+  try {
+    const raw = await fs26.readFile(diskPath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.version === 1 && Array.isArray(parsed.entries)) {
+      return {
+        version: 1,
+        savedAt: Number(parsed.savedAt || 0),
+        entries: parsed.entries
+      };
+    }
+  } catch {
+    return null;
   }
-  if (!payload || !Array.isArray(payload.entries) || payload.entries.length === 0) {
-    const diskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
-    try {
-      const raw = await fs26.readFile(diskPath, "utf8");
-      const parsed = JSON.parse(raw);
-      if (parsed && parsed.version === 1 && Array.isArray(parsed.entries)) {
-        payload = {
-          version: 1,
-          savedAt: Number(parsed.savedAt || 0),
-          entries: parsed.entries
-        };
+  return null;
+}
+async function hydrateCatalogIndexFromPersistence(customDiskPath) {
+  const maxAgeMs = 30 * 24 * 60 * 60 * 1e3;
+  const payloadsToHydrate = [];
+  const primaryDiskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
+  if (!customDiskPath) {
+    const bundledSeedPath = path24.resolve(ROOT_DIR, "data", "riffan-catalog-index-v1.json");
+    if (path24.resolve(bundledSeedPath) !== path24.resolve(primaryDiskPath)) {
+      const seedPayload = await readSnapshotPayloadFromDisk(bundledSeedPath);
+      if (seedPayload && seedPayload.entries.length > 0) {
+        payloadsToHydrate.push(seedPayload);
       }
-    } catch {
-      return 0;
     }
   }
-  if (!payload || !Array.isArray(payload.entries) || payload.entries.length === 0) {
-    return 0;
+  let primaryPayload = null;
+  if (!customDiskPath) {
+    primaryPayload = await redisGetJson(CATALOG_SNAPSHOT_REDIS_KEY).catch(() => null);
   }
-  const maxAgeMs = 24 * 60 * 60 * 1e3;
-  if (payload.savedAt > 0 && Date.now() - payload.savedAt > maxAgeMs) {
+  if (!primaryPayload || !Array.isArray(primaryPayload.entries) || primaryPayload.entries.length === 0) {
+    primaryPayload = await readSnapshotPayloadFromDisk(primaryDiskPath);
+  }
+  if (primaryPayload && Array.isArray(primaryPayload.entries) && primaryPayload.entries.length > 0 && !(primaryPayload.savedAt > 0 && Date.now() - primaryPayload.savedAt > maxAgeMs)) {
+    payloadsToHydrate.push(primaryPayload);
+  }
+  if (payloadsToHydrate.length === 0) {
     return 0;
   }
   let hydrated2 = 0;
-  for (const rawEntry of payload.entries) {
-    if (!rawEntry || typeof rawEntry.title !== "string" || !rawEntry.title.trim()) continue;
-    if (rawEntry.mediaType !== "movie" && rawEntry.mediaType !== "tv") continue;
-    upsertIndexedEntry({
-      ...rawEntry,
-      languages: Array.isArray(rawEntry.languages) ? rawEntry.languages : ["Castellano"],
-      sources: Array.isArray(rawEntry.sources) && rawEntry.sources.length > 0 ? rawEntry.sources : ["tmdb"],
-      popularity: Number(rawEntry.popularity || 10)
-    });
-    hydrated2 += 1;
-    if (hydrated2 % 100 === 0) {
-      await yieldToEventLoop();
+  for (const payload of payloadsToHydrate) {
+    for (const rawEntry of payload.entries) {
+      if (!rawEntry || typeof rawEntry.title !== "string" || !rawEntry.title.trim()) continue;
+      if (rawEntry.mediaType !== "movie" && rawEntry.mediaType !== "tv") continue;
+      upsertIndexedEntry({
+        ...rawEntry,
+        ...Array.isArray(rawEntry.genres) && rawEntry.genres.length > 0 ? { genres: rawEntry.genres } : {},
+        languages: Array.isArray(rawEntry.languages) ? rawEntry.languages : ["Castellano"],
+        sources: Array.isArray(rawEntry.sources) && rawEntry.sources.length > 0 ? rawEntry.sources : ["tmdb"],
+        popularity: Number(rawEntry.popularity || 10)
+      });
+      hydrated2 += 1;
+      if (hydrated2 % 100 === 0) {
+        await yieldToEventLoop();
+      }
     }
   }
   return hydrated2;
@@ -46962,10 +47452,27 @@ async function fetchHtmlSafe(url, referer) {
   );
   return fb.text || "";
 }
+function extractTmdbGenres(raw) {
+  const out = [];
+  if (Array.isArray(raw.genres)) {
+    for (const g of raw.genres) {
+      const name = String(g?.name || "").trim();
+      if (name) out.push(name);
+    }
+  }
+  if (Array.isArray(raw.genre_ids)) {
+    for (const gid of raw.genre_ids) {
+      const label = TMDB_GENRE_ID_LABELS_ES[Number(gid)];
+      if (label && !out.includes(label)) out.push(label);
+    }
+  }
+  return out;
+}
 function mapTmdbRawToIndexed(raw, mediaType, sources, langs) {
   if (!raw?.id || !raw.poster_path && !raw.backdrop_path) return null;
   const title = raw.title || raw.name || raw.original_title || raw.original_name || "T\xEDtulo";
   const originalTitle = raw.original_title || raw.original_name || title;
+  const genres = extractTmdbGenres(raw);
   return {
     id: `${sources[0] || "tmdb"}-${mediaType}-${raw.id}`,
     tmdbId: Number(raw.id),
@@ -46979,6 +47486,7 @@ function mapTmdbRawToIndexed(raw, mediaType, sources, langs) {
     poster: raw.poster_path ? `https://image.tmdb.org/t/p/w500${raw.poster_path}` : "",
     backdrop: raw.backdrop_path ? `https://image.tmdb.org/t/p/w1280${raw.backdrop_path}` : "",
     bingetrixUrl: mediaType === "movie" ? `https://bingetrix.sc/watch/${raw.id}` : `https://bingetrix.sc/watch/tv/${raw.id}/1/1`,
+    ...genres.length > 0 ? { genres } : {},
     languages: langs,
     sources,
     popularity: Number(raw.popularity || raw.vote_count || 10),
@@ -46986,7 +47494,7 @@ function mapTmdbRawToIndexed(raw, mediaType, sources, langs) {
     indexedAt: Date.now()
   };
 }
-var INDEX_TTL_MS, ONDEMAND_CACHE_TTL_MS, indexedCatalogCache, onDemandQueryCache, indexedKeySet, sourceMetrics, CATALOG_SNAPSHOT_REDIS_KEY, CATALOG_SNAPSHOT_TTL_SEC, CATALOG_SNAPSHOT_MAX_ENTRIES, CATALOG_SNAPSHOT_MAX_BYTES;
+var INDEX_TTL_MS, ONDEMAND_CACHE_TTL_MS, indexedCatalogCache, onDemandQueryCache, indexedKeySet, titleSlugToKey, sourceMetrics, CATALOG_SNAPSHOT_REDIS_KEY, CATALOG_SNAPSHOT_TTL_SEC, CATALOG_SNAPSHOT_MAX_ENTRIES, CATALOG_SNAPSHOT_MAX_BYTES, TMDB_GENRE_ID_LABELS_ES;
 var init_catalogIndexAndScoring = __esm({
   "server/services/catalogRefreshHelpers/catalogIndexAndScoring.ts"() {
     init_env();
@@ -46995,10 +47503,10 @@ var init_catalogIndexAndScoring = __esm({
     init_redisClient();
     init_lruCache2();
     init_httpHelpers();
-    INDEX_TTL_MS = 6 * 60 * 60 * 1e3;
+    INDEX_TTL_MS = 24 * 60 * 60 * 1e3;
     ONDEMAND_CACHE_TTL_MS = 20 * 60 * 1e3;
     indexedCatalogCache = new LruTtlCache(
-      8e3,
+      2e4,
       INDEX_TTL_MS
     );
     onDemandQueryCache = new LruTtlCache(
@@ -47006,11 +47514,37 @@ var init_catalogIndexAndScoring = __esm({
       ONDEMAND_CACHE_TTL_MS
     );
     indexedKeySet = /* @__PURE__ */ new Set();
+    titleSlugToKey = /* @__PURE__ */ new Map();
     sourceMetrics = /* @__PURE__ */ new Map();
     CATALOG_SNAPSHOT_REDIS_KEY = "catalog:index:snapshot:v1";
-    CATALOG_SNAPSHOT_TTL_SEC = 6 * 60 * 60;
-    CATALOG_SNAPSHOT_MAX_ENTRIES = 3e3;
-    CATALOG_SNAPSHOT_MAX_BYTES = 4e6;
+    CATALOG_SNAPSHOT_TTL_SEC = 24 * 60 * 60;
+    CATALOG_SNAPSHOT_MAX_ENTRIES = 12e3;
+    CATALOG_SNAPSHOT_MAX_BYTES = 16e6;
+    TMDB_GENRE_ID_LABELS_ES = {
+      28: "Acci\xF3n",
+      12: "Aventura",
+      16: "Animaci\xF3n",
+      35: "Comedia",
+      80: "Crimen",
+      99: "Documental",
+      18: "Drama",
+      10751: "Familia",
+      14: "Fantas\xEDa",
+      36: "Historia",
+      27: "Terror",
+      10402: "M\xFAsica",
+      9648: "Misterio",
+      10749: "Romance",
+      878: "Ciencia ficci\xF3n",
+      10770: "Pel\xEDcula de TV",
+      53: "Suspense",
+      10752: "B\xE9lica",
+      37: "Western",
+      10759: "Acci\xF3n y Aventura",
+      10762: "Infantil",
+      10765: "Ciencia ficci\xF3n y Fantas\xEDa",
+      10768: "Guerra y Pol\xEDtica"
+    };
   }
 });
 
@@ -47109,7 +47643,15 @@ async function refreshBingetrixAndTmdb() {
     const apiKey = ENV.tmdbApiKey;
     const endpoints = [
       { url: `https://api.themoviedb.org/3/trending/movie/week?api_key=${apiKey}&language=es-ES&page=1`, mediaType: "movie", lang: "es-ES" },
+      { url: `https://api.themoviedb.org/3/trending/movie/week?api_key=${apiKey}&language=es-ES&page=2`, mediaType: "movie", lang: "es-ES" },
       { url: `https://api.themoviedb.org/3/trending/tv/week?api_key=${apiKey}&language=es-ES&page=1`, mediaType: "tv", lang: "es-ES" },
+      { url: `https://api.themoviedb.org/3/trending/tv/week?api_key=${apiKey}&language=es-ES&page=2`, mediaType: "tv", lang: "es-ES" },
+      { url: `https://api.themoviedb.org/3/movie/popular?api_key=${apiKey}&language=es-ES&page=1`, mediaType: "movie", lang: "es-ES" },
+      { url: `https://api.themoviedb.org/3/movie/popular?api_key=${apiKey}&language=es-ES&page=2`, mediaType: "movie", lang: "es-ES" },
+      { url: `https://api.themoviedb.org/3/movie/now_playing?api_key=${apiKey}&language=es-ES&page=1`, mediaType: "movie", lang: "es-ES" },
+      { url: `https://api.themoviedb.org/3/tv/popular?api_key=${apiKey}&language=es-ES&page=1`, mediaType: "tv", lang: "es-ES" },
+      { url: `https://api.themoviedb.org/3/tv/popular?api_key=${apiKey}&language=es-ES&page=2`, mediaType: "tv", lang: "es-ES" },
+      { url: `https://api.themoviedb.org/3/tv/on_the_air?api_key=${apiKey}&language=es-ES&page=1`, mediaType: "tv", lang: "es-ES" },
       { url: `https://api.themoviedb.org/3/trending/movie/day?api_key=${apiKey}&language=en-US&page=1`, mediaType: "movie", lang: "en-US" },
       { url: `https://api.themoviedb.org/3/trending/tv/day?api_key=${apiKey}&language=en-US&page=1`, mediaType: "tv", lang: "en-US" }
     ];
@@ -47225,71 +47767,170 @@ async function refreshBingetrixAndTmdb() {
     return metric;
   }
 }
+async function scrapeMovidyTargetBatch(targets, concurrency = 5) {
+  let count = 0;
+  const seenSlugs = /* @__PURE__ */ new Set();
+  await runBoundedPool(targets, concurrency, async (target) => {
+    const html = await fetchMovidyWithMirrorFailover(target.path, "/", 5500).catch(() => "");
+    if (!html) return;
+    const cards = parseMovidyCardsFromHtml(html);
+    for (const card of cards) {
+      if (!card.posterUrl || !card.slug) continue;
+      const dedupeKey = `${target.mediaType}:${card.slug}`;
+      if (seenSlugs.has(dedupeKey)) continue;
+      seenSlugs.add(dedupeKey);
+      upsertIndexedEntry({
+        id: `movidy-${card.slug}`,
+        mediaType: target.mediaType,
+        title: card.title,
+        originalTitle: card.originalTitle || card.title,
+        altTitle: card.altTitle,
+        year: card.year || "HD",
+        rating: "",
+        overview: "Disponible en streaming directo Castellano, Latino y VOSE v\xEDa Movidy.",
+        poster: `/api/img-proxy?url=${encodeURIComponent(card.posterUrl)}`,
+        backdrop: `/api/img-proxy?url=${encodeURIComponent(card.posterUrl)}`,
+        movidyUrl: card.movidyUrl,
+        ...target.genres && target.genres.length > 0 ? { genres: target.genres } : {},
+        languages: ["Castellano", "Latino", "VOSE"],
+        sources: ["movidy"],
+        popularity: 68 + (target.popularityBoost || 0),
+        indexedAt: Date.now()
+      });
+      count += 1;
+      if (count % 25 === 0) {
+        await yieldToEventLoop();
+      }
+    }
+    await yieldToEventLoop();
+  });
+  return count;
+}
 async function refreshMovidySource() {
   const started = Date.now();
   let count = 0;
   try {
-    const targets = [];
-    for (let p = 1; p <= 8; p += 1) {
-      targets.push({ path: p === 1 ? "/pelis/" : `/pelis/page/${p}/`, mediaType: "movie" });
-      targets.push({ path: p === 1 ? "/shows/" : `/shows/page/${p}/`, mediaType: "tv" });
+    const targets = [
+      { path: "/genero/estrenos/", mediaType: "movie", popularityBoost: 18 },
+      { path: "/genero/popular/", mediaType: "movie", popularityBoost: 22 },
+      { path: "/genero/popular/page/2/", mediaType: "movie", popularityBoost: 16 }
+    ];
+    for (let p = 1; p <= 18; p += 1) {
+      targets.push({
+        path: p === 1 ? "/pelis/" : `/pelis/page/${p}/`,
+        mediaType: "movie",
+        popularityBoost: Math.max(0, 20 - p)
+      });
     }
-    const seenSlugs = /* @__PURE__ */ new Set();
-    await runBoundedPool(targets, 4, async (target) => {
-      const html = await fetchMovidyWithMirrorFailover(target.path, "/", 5500).catch(() => "");
-      if (!html) return;
-      const cards = parseMovidyCardsFromHtml(html);
-      for (const card of cards) {
-        if (!card.posterUrl || !card.slug) continue;
-        const dedupeKey = `${target.mediaType}:${card.slug}`;
-        if (seenSlugs.has(dedupeKey)) continue;
-        seenSlugs.add(dedupeKey);
-        upsertIndexedEntry({
-          id: `movidy-${card.slug}`,
-          mediaType: target.mediaType,
-          title: card.title,
-          originalTitle: card.originalTitle || card.title,
-          altTitle: card.altTitle,
-          year: card.year || "HD",
-          rating: "",
-          overview: "Disponible en streaming directo Castellano, Latino y VOSE v\xEDa Movidy.",
-          poster: `/api/img-proxy?url=${encodeURIComponent(card.posterUrl)}`,
-          backdrop: `/api/img-proxy?url=${encodeURIComponent(card.posterUrl)}`,
-          movidyUrl: card.movidyUrl,
-          languages: ["Castellano", "Latino", "VOSE"],
-          sources: ["movidy"],
-          popularity: 65,
-          indexedAt: Date.now()
-        });
-        count += 1;
-        if (count % 25 === 0) {
-          await yieldToEventLoop();
-        }
-      }
-      await yieldToEventLoop();
-    });
-    const warmCount = count > 0 ? count : countIndexedEntriesBySource("movidy");
+    for (let p = 1; p <= 15; p += 1) {
+      targets.push({
+        path: p === 1 ? "/shows/" : `/shows/page/${p}/`,
+        mediaType: "tv",
+        popularityBoost: Math.max(0, 18 - p)
+      });
+    }
+    for (const g of MOVIDY_DEEP_GENRES.slice(0, 8)) {
+      targets.push({
+        path: `/genero/${g.slug}/`,
+        mediaType: "movie",
+        genres: [g.label],
+        popularityBoost: 10
+      });
+    }
+    count = await scrapeMovidyTargetBatch(targets, 5);
+    const warmCount = count > 0 ? countIndexedEntriesBySource("movidy") : countIndexedEntriesBySource("movidy");
     const metric = {
       source: "movidy",
       lastRunAt: started,
-      itemsIndexed: warmCount,
-      ok: warmCount > 0,
+      itemsIndexed: Math.max(count, warmCount),
+      ok: Math.max(count, warmCount) > 0,
       ...count === 0 && warmCount > 0 ? { error: "served_warm_cache" } : {}
     };
     sourceMetrics.set("movidy", metric);
     return metric;
   } catch (err) {
-    const warmCount = count > 0 ? count : countIndexedEntriesBySource("movidy");
+    const warmCount = countIndexedEntriesBySource("movidy");
     const metric = {
       source: "movidy",
       lastRunAt: started,
-      itemsIndexed: warmCount,
-      ok: warmCount > 0,
+      itemsIndexed: Math.max(count, warmCount),
+      ok: Math.max(count, warmCount) > 0,
       error: getErrorMessage(err, "movidy_refresh_failed")
     };
     sourceMetrics.set("movidy", metric);
     return metric;
   }
+}
+async function crawlMovidyDeepWave(waveIndex) {
+  const safeWave = Math.max(0, Math.trunc(waveIndex));
+  const targets = [];
+  const movieStart = 19 + safeWave % 8 * 12;
+  for (let p = movieStart; p < movieStart + 12; p += 1) {
+    targets.push({ path: `/pelis/page/${p}/`, mediaType: "movie", popularityBoost: 2 });
+  }
+  const showStart = 16 + safeWave % 8 * 8;
+  for (let p = showStart; p < showStart + 8; p += 1) {
+    targets.push({ path: `/shows/page/${p}/`, mediaType: "tv", popularityBoost: 2 });
+  }
+  const genreIdx = safeWave % MOVIDY_DEEP_GENRES.length;
+  const genreCfg = MOVIDY_DEEP_GENRES[genreIdx];
+  if (genreCfg) {
+    for (let gp = 1; gp <= 5; gp += 1) {
+      targets.push({
+        path: gp === 1 ? `/genero/${genreCfg.slug}/` : `/genero/${genreCfg.slug}/page/${gp}/`,
+        mediaType: "movie",
+        genres: [genreCfg.label],
+        popularityBoost: 6
+      });
+    }
+  }
+  return scrapeMovidyTargetBatch(targets, 4);
+}
+async function scrapeGnulaTargetBatch(targets, force = false, concurrency = 5) {
+  let gCount = 0;
+  const seenGnulaIds = /* @__PURE__ */ new Set();
+  await runBoundedPool(targets, concurrency, async (t) => {
+    const res = await scrapeGnulaCatalog({
+      mediaType: t.mediaType,
+      category: t.category,
+      page: t.page,
+      bypassCache: force
+    }).catch(() => ({
+      items: [],
+      hasMore: false
+    }));
+    for (const item of res.items) {
+      if (!item?.id || seenGnulaIds.has(item.id)) continue;
+      seenGnulaIds.add(item.id);
+      const mergedGenres = Array.isArray(item.genres) ? [...item.genres] : [];
+      if (t.category === "anime" && !mergedGenres.some((g) => /anime/i.test(g))) {
+        mergedGenres.push("Anime");
+      }
+      upsertIndexedEntry({
+        id: item.id,
+        mediaType: item.mediaType,
+        title: item.title,
+        originalTitle: item.originalTitle || item.title,
+        year: item.year || "HD",
+        rating: item.rating || "",
+        overview: item.overview,
+        poster: item.poster,
+        backdrop: item.backdrop || item.poster,
+        gnulaUrl: item.gnulaUrl,
+        ...mergedGenres.length > 0 ? { genres: mergedGenres } : {},
+        languages: item.languages,
+        sources: ["gnula"],
+        popularity: 66 + (t.popularityBoost || 0),
+        indexedAt: Date.now()
+      });
+      gCount += 1;
+      if (gCount % 25 === 0) {
+        await yieldToEventLoop();
+      }
+    }
+    await yieldToEventLoop();
+  });
+  return gCount;
 }
 async function refreshGnulaSource(force = false) {
   const gStart = Date.now();
@@ -47306,121 +47947,160 @@ async function refreshGnulaSource(force = false) {
       if (dirTimer) clearTimeout(dirTimer);
     });
     const gnulaTargets = [];
-    for (let p = 1; p <= 6; p += 1) {
-      gnulaTargets.push({ mediaType: "movie", page: p });
-      gnulaTargets.push({ mediaType: "tv", page: p });
+    for (let p = 1; p <= 12; p += 1) {
+      gnulaTargets.push({ mediaType: "movie", page: p, popularityBoost: Math.max(0, 14 - p) });
     }
-    gnulaTargets.push({ mediaType: "tv", category: "anime", page: 1 });
-    gnulaTargets.push({ mediaType: "tv", category: "anime", page: 2 });
-    const seenGnulaIds = /* @__PURE__ */ new Set();
-    await runBoundedPool(gnulaTargets, 4, async (t) => {
-      const res = await scrapeGnulaCatalog({
-        mediaType: t.mediaType,
-        category: t.category,
-        page: t.page,
-        bypassCache: force
-      }).catch(() => ({ items: [], hasMore: false }));
-      for (const item of res.items) {
-        if (!item?.id || seenGnulaIds.has(item.id)) continue;
-        seenGnulaIds.add(item.id);
-        upsertIndexedEntry({
-          id: item.id,
-          mediaType: item.mediaType,
-          title: item.title,
-          originalTitle: item.originalTitle || item.title,
-          year: item.year || "HD",
-          rating: item.rating || "",
-          overview: item.overview,
-          poster: item.poster,
-          backdrop: item.backdrop || item.poster,
-          gnulaUrl: item.gnulaUrl,
-          languages: item.languages,
-          sources: ["gnula"],
-          popularity: 64,
-          indexedAt: Date.now()
-        });
-        gCount += 1;
-        if (gCount % 25 === 0) {
-          await yieldToEventLoop();
-        }
-      }
-      await yieldToEventLoop();
-    });
-    const warmCount = gCount > 0 ? gCount : countIndexedEntriesBySource("gnula");
+    for (let p = 1; p <= 10; p += 1) {
+      gnulaTargets.push({ mediaType: "tv", page: p, popularityBoost: Math.max(0, 12 - p) });
+    }
+    for (let p = 1; p <= 4; p += 1) {
+      gnulaTargets.push({ mediaType: "tv", category: "anime", page: p, popularityBoost: 4 });
+    }
+    gCount = await scrapeGnulaTargetBatch(gnulaTargets, force, 5);
+    const warmCount = countIndexedEntriesBySource("gnula");
     const metric = {
       source: "gnula",
       lastRunAt: gStart,
-      itemsIndexed: warmCount,
-      ok: warmCount > 0,
+      itemsIndexed: Math.max(gCount, warmCount),
+      ok: Math.max(gCount, warmCount) > 0,
       ...gCount === 0 && warmCount > 0 ? { error: "served_warm_cache" } : {}
     };
     sourceMetrics.set("gnula", metric);
     return metric;
   } catch (err) {
-    const warmCount = gCount > 0 ? gCount : countIndexedEntriesBySource("gnula");
+    const warmCount = countIndexedEntriesBySource("gnula");
     const metric = {
       source: "gnula",
       lastRunAt: gStart,
-      itemsIndexed: warmCount,
-      ok: warmCount > 0,
+      itemsIndexed: Math.max(gCount, warmCount),
+      ok: Math.max(gCount, warmCount) > 0,
       error: getErrorMessage(err, "gnula_refresh_failed")
     };
     sourceMetrics.set("gnula", metric);
     return metric;
   }
 }
+async function crawlGnulaDeepWave(waveIndex) {
+  const safeWave = Math.max(0, Math.trunc(waveIndex));
+  const targets = [];
+  const movieStart = 13 + safeWave % 5 * 8;
+  for (let p = movieStart; p < movieStart + 8; p += 1) {
+    targets.push({ mediaType: "movie", page: p, popularityBoost: 1 });
+  }
+  const tvStart = 11 + safeWave % 5 * 5;
+  for (let p = tvStart; p < tvStart + 5; p += 1) {
+    targets.push({ mediaType: "tv", page: p, popularityBoost: 1 });
+  }
+  const animePage = 5 + safeWave % 10;
+  targets.push({ mediaType: "tv", category: "anime", page: animePage, popularityBoost: 1 });
+  return scrapeGnulaTargetBatch(targets, false, 4);
+}
+function parseSeriesKaoCardsFromHtml(html, fallbackType) {
+  if (!html) return [];
+  const results = [];
+  const seen = /* @__PURE__ */ new Set();
+  const cardRe = /<a\b[^>]*href=["']((?:https?:\/\/serieskao\.top)?\/(serie|pelicula|ver)\/([^"'#?]+))["'][^>]*>([\s\S]{0,900}?)<\/a>/gi;
+  let m;
+  while ((m = cardRe.exec(html)) !== null) {
+    const rawHref = String(m[1] || "").trim();
+    const kind = String(m[2] || "").toLowerCase();
+    const slug = String(m[3] || "").replace(/\/+$/, "").trim();
+    const block = m[4] || "";
+    const href = rawHref.startsWith("http") ? rawHref : `https://serieskao.top${rawHref}`;
+    if (!slug || seen.has(href)) continue;
+    const imgMatch = block.match(/<img[^>]+(?:data-src|src)=["']([^"']+)["']/i);
+    const altMatch = block.match(/<img[^>]+alt=["']([^"']{2,140})["']/i);
+    const headingMatch = block.match(/<(?:h[234]|span)[^>]*class=["'][^"']*title[^"']*["'][^>]*>([^<]{2,140})<\//i);
+    const yearTagMatch = block.match(/<span[^>]*class=["'][^"']*year[^"']*["'][^>]*>\s*((?:19|20)\d{2})\s*<\//i);
+    const poster = String(imgMatch?.[1] || "").trim();
+    const rawTitle = String(altMatch?.[1] || headingMatch?.[1] || "").replace(/\s+/g, " ").trim();
+    const yearFromTitle = rawTitle.match(/\(((?:19|20)\d{2})\)\s*$/)?.[1] || "";
+    const title = rawTitle.replace(/\s*\((?:19|20)\d{2}\)\s*$/, "").trim();
+    if (!title || !poster) continue;
+    const year = yearTagMatch?.[1] || yearFromTitle || void 0;
+    const mediaType = kind === "pelicula" ? "movie" : kind === "serie" ? "tv" : fallbackType || "tv";
+    seen.add(href);
+    results.push({ href, slug, mediaType, title, poster, ...year ? { year } : {} });
+  }
+  return results;
+}
+async function scrapeSeriesKaoPages(targets) {
+  let sCount = 0;
+  const seen = /* @__PURE__ */ new Set();
+  await runBoundedPool(targets, 4, async (target) => {
+    const sHtml = await fetchHtmlSafe(target.url, "https://serieskao.top/").catch(() => "");
+    if (!sHtml) return;
+    const cards = parseSeriesKaoCardsFromHtml(sHtml, target.mediaType);
+    for (const card of cards) {
+      if (seen.has(card.href)) continue;
+      seen.add(card.href);
+      const posterUrl = card.poster.includes("image.tmdb.org") ? card.poster.replace("/w200/", "/w500/") : `/api/img-proxy?url=${encodeURIComponent(card.poster)}`;
+      upsertIndexedEntry({
+        id: `serieskao-${normalizeCompactCatalogQuery(card.title).slice(0, 32) || card.slug}`,
+        mediaType: card.mediaType,
+        title: card.title,
+        originalTitle: card.title,
+        year: card.year || "HD",
+        rating: "",
+        overview: "Disponible por cap\xEDtulos y HD Espa\xF1ol v\xEDa SeriesKao.",
+        poster: posterUrl,
+        backdrop: posterUrl,
+        seriesKaoUrl: card.href,
+        languages: ["Latino", "Castellano", "VOSE"],
+        sources: ["serieskao"],
+        popularity: 26,
+        indexedAt: Date.now()
+      });
+      sCount += 1;
+      if (sCount % 25 === 0) {
+        await yieldToEventLoop();
+      }
+    }
+    await yieldToEventLoop();
+  });
+  return sCount;
+}
 async function refreshSeriesKaoSource() {
   const sStart = Date.now();
   let sCount = 0;
   try {
-    const sHtml = await fetchHtmlSafe("https://serieskao.top/", "https://serieskao.top/");
-    if (sHtml) {
-      const linkRe = /<a[^>]+href="(https?:\/\/serieskao\.top\/(?:serie|pelicula|ver)\/[^"]+)"[^>]*>[\s\S]{0,400}?<img[^>]+src="([^"]+)"[^>]*alt="([^"]+)"/gi;
-      let m;
-      while ((m = linkRe.exec(sHtml)) !== null && sCount < 10) {
-        const href = String(m[1] || "").trim();
-        const poster = String(m[2] || "").trim();
-        const title = String(m[3] || "").trim();
-        if (!href || !title) continue;
-        const isMovie = href.includes("/pelicula");
-        upsertIndexedEntry({
-          id: `serieskao-${normalizeCompactCatalogQuery(title).slice(0, 32)}`,
-          mediaType: isMovie ? "movie" : "tv",
-          title,
-          originalTitle: title,
-          year: "HD",
-          rating: "",
-          overview: "Disponible por cap\xEDtulos y HD Espa\xF1ol v\xEDa SeriesKao.",
-          poster: poster ? `/api/img-proxy?url=${encodeURIComponent(poster)}` : "",
-          backdrop: poster ? `/api/img-proxy?url=${encodeURIComponent(poster)}` : "",
-          seriesKaoUrl: href,
-          languages: ["Latino", "Castellano", "VOSE"],
-          sources: ["serieskao"],
-          popularity: 10,
-          indexedAt: Date.now()
-        });
-        sCount += 1;
-      }
+    const targets = [];
+    for (let p = 1; p <= 6; p += 1) {
+      targets.push({ url: p === 1 ? "https://serieskao.top/series" : `https://serieskao.top/series?page=${p}`, mediaType: "tv" });
+      targets.push({ url: p === 1 ? "https://serieskao.top/peliculas" : `https://serieskao.top/peliculas?page=${p}`, mediaType: "movie" });
     }
+    sCount = await scrapeSeriesKaoPages(targets);
+    const warmCount = countIndexedEntriesBySource("serieskao");
     const metric = {
       source: "serieskao",
       lastRunAt: sStart,
-      itemsIndexed: sCount,
+      itemsIndexed: Math.max(sCount, warmCount),
       ok: true
     };
     sourceMetrics.set("serieskao", metric);
     return metric;
   } catch (err) {
+    const warmCount = countIndexedEntriesBySource("serieskao");
     const metric = {
       source: "serieskao",
       lastRunAt: sStart,
-      itemsIndexed: sCount,
-      ok: false,
+      itemsIndexed: Math.max(sCount, warmCount),
+      ok: warmCount > 0,
       error: getErrorMessage(err, "serieskao_refresh_failed")
     };
     sourceMetrics.set("serieskao", metric);
     return metric;
   }
+}
+async function crawlSeriesKaoDeepWave(waveIndex) {
+  const safeWave = Math.max(0, Math.trunc(waveIndex));
+  const start = 7 + safeWave % 4 * 4;
+  const targets = [];
+  for (let p = start; p < start + 4; p += 1) {
+    targets.push({ url: `https://serieskao.top/series?page=${p}`, mediaType: "tv" });
+    targets.push({ url: `https://serieskao.top/peliculas?page=${p}`, mediaType: "movie" });
+  }
+  return scrapeSeriesKaoPages(targets);
 }
 async function refreshGnulaAndSeriesKao(force = false) {
   return Promise.all([refreshGnulaSource(force), refreshSeriesKaoSource()]);
@@ -47568,9 +48248,9 @@ async function refreshSeriesMetroSource() {
       activeCatalogPath = bestCandidate.catalogPath;
     }
     if (htmlPages.length > 0 && activeCatalogPath !== "/") {
-      const extraPageNums = [2, 3, 4, 5, 6, 7, 8, 9, 10];
+      const extraPageNums = Array.from({ length: 19 }, (_, idx) => idx + 2);
       const baseCatalogClean = activeCatalogPath.replace(/\/+$/, "");
-      await runBoundedPool(extraPageNums, 3, async (pageNum) => {
+      await runBoundedPool(extraPageNums, 4, async (pageNum) => {
         const pageUrl = `${activeOrigin}${baseCatalogClean}/page/${pageNum}/`;
         const pageHtml = await fetchHtmlSafe(pageUrl, `${activeOrigin}${activeCatalogPath}`).catch(() => "");
         if (pageHtml && pageHtml.length > 500 && /\/series?\/[a-z0-9-]+/i.test(pageHtml)) {
@@ -47730,7 +48410,7 @@ async function fetchTmdbSpanishAltTitles(tmdbId, mediaType) {
     return { titles: [], year: "" };
   }
 }
-var tmdbSpanishMetaCache, SERIES_METRO_CATALOG_PATHS;
+var tmdbSpanishMetaCache, MOVIDY_DEEP_GENRES, SERIES_METRO_CATALOG_PATHS;
 var init_catalogSourceScrapers = __esm({
   "server/services/catalogRefreshHelpers/catalogSourceScrapers.ts"() {
     init_env();
@@ -47741,6 +48421,21 @@ var init_catalogSourceScrapers = __esm({
     init_vestMirrorService();
     init_catalogIndexAndScoring();
     tmdbSpanishMetaCache = new LruTtlCache(500, 6 * 60 * 60 * 1e3);
+    MOVIDY_DEEP_GENRES = [
+      { slug: "accion", label: "Acci\xF3n" },
+      { slug: "aventura", label: "Aventura" },
+      { slug: "animacion", label: "Animaci\xF3n" },
+      { slug: "ciencia-ficcion", label: "Ciencia ficci\xF3n" },
+      { slug: "comedia", label: "Comedia" },
+      { slug: "crimen", label: "Crimen" },
+      { slug: "documental", label: "Documental" },
+      { slug: "drama", label: "Drama" },
+      { slug: "familia", label: "Familia" },
+      { slug: "fantasia", label: "Fantas\xEDa" },
+      { slug: "romance", label: "Romance" },
+      { slug: "suspense", label: "Suspense" },
+      { slug: "terror", label: "Terror" }
+    ];
     SERIES_METRO_CATALOG_PATHS = ["/cartelera-series/", "/series/", "/"];
   }
 });
@@ -48316,13 +49011,67 @@ async function runRefreshCycle(forceAllSources = false) {
     refreshInFlight = null;
   }
 }
-function startCatalogRefreshScheduler(intervalMs = DEFAULT_REFRESH_INTERVAL_MS, initialDelayMs = 3e4) {
+async function runDeepCatalogCrawlStep() {
+  if (deepCrawlInFlight) return deepCrawlInFlight;
+  const wave = deepCrawlWaveCursor;
+  deepCrawlInFlight = (async () => {
+    const started = Date.now();
+    const [mvAdded, gnAdded, skAdded] = await Promise.all([
+      crawlMovidyDeepWave(wave).catch(() => 0),
+      crawlGnulaDeepWave(wave).catch(() => 0),
+      crawlSeriesKaoDeepWave(wave).catch(() => 0)
+    ]);
+    deepCrawlWaveCursor = (wave + 1) % 13;
+    const added = mvAdded + gnAdded + skAdded;
+    if (added > 0) {
+      await Promise.allSettled([
+        persistCatalogIndexSnapshot(),
+        persistCatalogIndexToPostgres(),
+        invalidateRedisCatalogDomain("movies"),
+        invalidateRedisCatalogDomain("series"),
+        invalidateRedisCatalogDomain("search")
+      ]);
+    }
+    emitStructuredLog({
+      level: "info",
+      component: "catalog",
+      durationMs: Date.now() - started,
+      message: "catalog_deep_crawl_wave_complete",
+      context: {
+        wave,
+        movidyAdded: mvAdded,
+        gnulaAdded: gnAdded,
+        seriesKaoAdded: skAdded,
+        totalIndexed: indexedCatalogCache.size
+      }
+    });
+    return { wave, added, totalIndexed: indexedCatalogCache.size };
+  })().finally(() => {
+    deepCrawlInFlight = null;
+  });
+  return deepCrawlInFlight;
+}
+function startCatalogRefreshScheduler(intervalMs = DEFAULT_REFRESH_INTERVAL_MS, initialDelayMs = 8e3) {
   if (ENV.nodeEnv === "test" || process.env.NODE_ENV === "test" || Boolean(process.env.VITEST)) {
     return;
   }
   if (schedulerTimer2) return;
   initialWarmupTimer = setTimeout(() => {
-    void runRefreshCycle();
+    void runRefreshCycle().finally(() => {
+      if (deepCrawlTimer) return;
+      const scheduleDeepWave = (delayMs) => {
+        deepCrawlTimer = setTimeout(() => {
+          deepCrawlTimer = null;
+          void runDeepCatalogCrawlStep().finally(() => {
+            if (!schedulerTimer2) return;
+            const nextDelay = indexedCatalogCache.size < 4500 ? 45e3 : 12 * 60 * 1e3;
+            scheduleDeepWave(nextDelay);
+          });
+        }, delayMs);
+        deepCrawlTimer.unref?.();
+      };
+      scheduleDeepWave(8e3);
+    });
   }, Math.max(1e3, initialDelayMs));
   initialWarmupTimer.unref?.();
   schedulerTimer2 = setInterval(() => {
@@ -48335,6 +49084,10 @@ function stopCatalogRefreshScheduler() {
     clearTimeout(initialWarmupTimer);
     initialWarmupTimer = null;
   }
+  if (deepCrawlTimer) {
+    clearTimeout(deepCrawlTimer);
+    deepCrawlTimer = null;
+  }
   if (schedulerTimer2) {
     clearInterval(schedulerTimer2);
     schedulerTimer2 = null;
@@ -48344,11 +49097,12 @@ function getCatalogRefreshStatus() {
   return {
     schedulerRunning: Boolean(schedulerTimer2),
     totalIndexed: indexedCatalogCache.size,
+    deepCrawlWaveCursor,
     lastCycle: lastCycleSummary,
     sources: Array.from(sourceMetrics.values())
   };
 }
-var DEFAULT_REFRESH_INTERVAL_MS, sourceBackoffMap, schedulerTimer2, initialWarmupTimer, refreshInFlight, lastCycleSummary, SOURCE_REFRESH_TIMEOUT_MS;
+var DEFAULT_REFRESH_INTERVAL_MS, sourceBackoffMap, schedulerTimer2, initialWarmupTimer, deepCrawlTimer, deepCrawlWaveCursor, deepCrawlInFlight, refreshInFlight, lastCycleSummary, SOURCE_REFRESH_TIMEOUT_MS;
 var init_catalogRefreshService = __esm({
   "server/services/catalogRefreshService.ts"() {
     init_env();
@@ -48368,9 +49122,12 @@ var init_catalogRefreshService = __esm({
     sourceBackoffMap = /* @__PURE__ */ new Map();
     schedulerTimer2 = null;
     initialWarmupTimer = null;
+    deepCrawlTimer = null;
+    deepCrawlWaveCursor = 0;
+    deepCrawlInFlight = null;
     refreshInFlight = null;
     lastCycleSummary = null;
-    SOURCE_REFRESH_TIMEOUT_MS = 28e3;
+    SOURCE_REFRESH_TIMEOUT_MS = 45e3;
   }
 });
 
@@ -62450,44 +63207,121 @@ function applyShrinkGuardToSourceCache(sourceId, nextEntries) {
   sourceCacheMap.set(sourceId, nextEntries);
   return { entries: nextEntries, shrinkGuardTriggered: false };
 }
+var AUTO_DISCOVERED_MOVISTAR_M3U_FILES = [
+  "movistar.m3u",
+  "movistar.m3u8",
+  "movistar-direct.m3u",
+  "iptv-movistar.m3u",
+  "direct-movistar.m3u"
+];
 async function loadExtraIptvSourcesFromDataDir() {
-  const rawRelPath = String(process.env.EXTRA_IPTV_SOURCES_FILE || "").trim();
-  if (!rawRelPath) return [];
+  const out = [];
+  const seenUrls = /* @__PURE__ */ new Set();
+  const seenLocalPaths = /* @__PURE__ */ new Set();
   const dataRoot = path21.resolve(ENV.dataDir);
+  const pushRemoteSource = async (id, label, rawUrl, isDirectMovistar) => {
+    const clean2 = String(rawUrl || "").trim();
+    if (!/^https?:\/\//i.test(clean2) || seenUrls.has(clean2)) return;
+    try {
+      await assertSafeProxyUrl(clean2);
+    } catch {
+      logger.warn({ id }, "iptv_extra_source_url_blocked_by_ssrf");
+      return;
+    }
+    seenUrls.add(clean2);
+    out.push({
+      id,
+      label,
+      url: clean2,
+      format: "m3u",
+      isDirectMovistar
+    });
+  };
+  const movistarEnvUrls = [
+    String(process.env.MOVISTAR_M3U_URL || "").trim(),
+    ...String(process.env.EXTRA_IPTV_M3U_URLS || "").split(/[\r\n,]+/).map((u) => u.trim())
+  ].filter(Boolean);
+  for (const [idx, envUrl] of movistarEnvUrls.entries()) {
+    await pushRemoteSource(
+      idx === 0 && process.env.MOVISTAR_M3U_URL ? "env-movistar-direct" : `env-movistar-${idx + 1}`,
+      idx === 0 && process.env.MOVISTAR_M3U_URL ? "Movistar Directo M3U" : `M3U Extra ${idx + 1}`,
+      envUrl,
+      true
+    );
+  }
+  for (const relName of AUTO_DISCOVERED_MOVISTAR_M3U_FILES) {
+    const candidate = path21.resolve(dataRoot, relName);
+    if (candidate !== dataRoot && !candidate.startsWith(dataRoot + path21.sep)) continue;
+    try {
+      const stat = await fs23.stat(candidate);
+      if (stat.isFile() && stat.size > 0 && stat.size <= 16 * 1024 * 1024) {
+        seenLocalPaths.add(candidate);
+        const slug = relName.replace(/[^a-z0-9]+/gi, "-").toLowerCase();
+        out.push({
+          id: `local-m3u-${slug}`,
+          label: `M3U Local (${relName})`,
+          url: `file://${relName}`,
+          localPath: candidate,
+          format: "m3u",
+          isDirectMovistar: true
+        });
+      }
+    } catch {
+    }
+  }
+  const rawRelPath = String(process.env.EXTRA_IPTV_SOURCES_FILE || "").trim();
+  if (!rawRelPath) return out;
   const resolved = path21.resolve(dataRoot, rawRelPath);
   if (resolved !== dataRoot && !resolved.startsWith(dataRoot + path21.sep)) {
     logger.warn({ rawRelPath }, "iptv_extra_sources_path_escape_blocked");
-    return [];
+    return out;
+  }
+  if (seenLocalPaths.has(resolved)) {
+    return out;
   }
   try {
     const raw = await fs23.readFile(resolved, "utf8");
     const trimmed = raw.trim();
-    if (!trimmed) return [];
+    if (!trimmed) return out;
+    if (trimmed.startsWith("#EXTM3U") || trimmed.includes("#EXTINF:")) {
+      const fileSlug = path21.basename(resolved).replace(/[^a-z0-9]+/gi, "-").toLowerCase();
+      out.push({
+        id: `local-m3u-${fileSlug || "extra"}`,
+        label: `M3U Local (${path21.basename(resolved)})`,
+        url: `file://${path21.basename(resolved)}`,
+        localPath: resolved,
+        format: "m3u",
+        isDirectMovistar: true
+      });
+      return out;
+    }
     if (trimmed.startsWith("[")) {
       const parsed = JSON.parse(trimmed);
-      const out = [];
       for (const [idx, item] of (Array.isArray(parsed) ? parsed : []).entries()) {
         const u = String(item?.url || "").trim();
-        if (!/^https?:\/\//i.test(u)) continue;
-        await assertSafeProxyUrl(u).catch(() => null);
-        out.push({
-          id: String(item?.id || `extra-src-${idx + 1}`),
-          label: String(item?.label || `Fuente Extra ${idx + 1}`),
-          url: u,
-          format: "m3u"
-        });
+        await pushRemoteSource(
+          String(item?.id || `extra-src-${idx + 1}`),
+          String(item?.label || `Fuente Extra ${idx + 1}`),
+          u,
+          Boolean(
+            item?.isDirectMovistar ?? /movistar|mplus|laliga|dazn|direct/i.test(`${item?.id || ""} ${item?.label || ""}`)
+          )
+        );
       }
       return out;
     }
     const lines = trimmed.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#") && /^https?:\/\//i.test(l));
-    return lines.map((u, idx) => ({
-      id: `extra-src-${idx + 1}`,
-      label: `Fuente Extra ${idx + 1}`,
-      url: u,
-      format: "m3u"
-    }));
+    for (const [idx, u] of lines.entries()) {
+      await pushRemoteSource(
+        `extra-src-${idx + 1}`,
+        `Fuente Extra ${idx + 1}`,
+        u,
+        true
+      );
+    }
+    return out;
   } catch {
-    return [];
+    return out;
   }
 }
 async function fetchSourceText(url, timeoutMs = 8500) {
@@ -62525,6 +63359,26 @@ async function verifyDiscoveredStreamPlayable(entry, timeoutMs = 3500) {
       ...entry.headers.extraHeaders || {}
     };
     const profile = resolveDomainHeaderProfile(entry.url, explicitHeaders);
+    if (/\.ts(\?|$)/i.test(entry.url)) {
+      const tsRes = await streamingFetch(entry.url, {
+        method: "GET",
+        headers: { ...profile.headers, Range: "bytes=0-4095" },
+        timeoutMs
+      });
+      if (!tsRes.ok && tsRes.status !== 206 && tsRes.status !== 416) {
+        return {
+          ok: false,
+          latencyMs: Date.now() - startedAt,
+          reason: `ts_http_${tsRes.status}`
+        };
+      }
+      const tsBuf = Buffer.from(await tsRes.arrayBuffer());
+      const tsHead = tsBuf.subarray(0, Math.min(64, tsBuf.length)).toString("utf8").trimStart();
+      if (tsBuf.length < 188 || /^(<!doctype|<html\b|\{)/i.test(tsHead)) {
+        return { ok: false, latencyMs: Date.now() - startedAt, reason: "invalid_ts_payload" };
+      }
+      return { ok: true, latencyMs: Math.max(1, Date.now() - startedAt) };
+    }
     const manifestRes = await streamingFetch(entry.url, {
       method: "GET",
       headers: profile.headers,
@@ -62609,8 +63463,10 @@ async function discoverIptvSources(options) {
       continue;
     }
     try {
-      const txt = await fetchSourceText(src.url, 8500);
-      const parsed = parseExtendedM3uPlaylist(txt, src.id, src.countryFilter);
+      const txt = src.localPath ? await fs23.readFile(src.localPath, "utf8") : await fetchSourceText(src.url, 8500);
+      const parsed = parseExtendedM3uPlaylist(txt, src.id, src.countryFilter).map(
+        (entry) => src.isDirectMovistar ? { ...entry, isDirectMovistar: true } : entry
+      );
       const guarded = applyShrinkGuardToSourceCache(src.id, parsed);
       const stat = {
         id: src.id,
@@ -62653,6 +63509,7 @@ function getDiscoveryMetaSnapshot() {
 }
 
 // server/services/iptvPlaylistService.ts
+init_movistarDirectM3uService();
 async function fetchSyncTextSafe(url, timeoutMs = 7e3) {
   try {
     const resp = await fetch(url, {
@@ -62678,11 +63535,12 @@ var SYNC_INTERVAL_MS = 30 * 60 * 1e3;
 var lastSyncAt = 0;
 var syncPromise = null;
 var syncedUrlMap = /* @__PURE__ */ new Map();
+var syncedDirectMovistarMap = /* @__PURE__ */ new Map();
 var discoveredExtraChannels = [];
 function normName(val) {
   return String(val || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 }
-function isPlayableHlsUrl(url) {
+function isPlayableHlsUrl(url, allowMpegTs = false) {
   if (!/^https?:\/\//i.test(url)) return false;
   if (/\[(IP|UA|DEVICE_ID|MAC)\]/i.test(url)) return false;
   if (/ztnr\.rtve\.es|interactvty\.pro|c21livecloud\.com|voxel-tv|90\.170\.214\.40|185\.47\.212\.25|45\.134\.141\.161|45\.184\.109\.10|177\.10\.184\.193|38\.75\.136\.137|63\.141\.230\.178|212\.5\.144\.156|stream\.ads\.ottera\.tv|bein-xtra-bein\.amagi\.tv|a3live-lh\.akamaihd\.net|livehlsdai-i\.akamaihd\.net|mdslivehls-i\.akamaihd\.net/i.test(
@@ -62692,6 +63550,7 @@ function isPlayableHlsUrl(url) {
   }
   if (/\.mpd(\?|$|#)/i.test(url)) return false;
   if (/youtube\.com|youtu\.be|twitch\.tv|dailymotion\.com|vimeo\.com/i.test(url)) return false;
+  if (allowMpegTs && /\.ts(\?|$|#)/i.test(url)) return true;
   return /\.m3u8(\?|$|#)|\/hls\/|\/manifest/i.test(url);
 }
 var KNOWN_TDT_ALIASES = {
@@ -62737,8 +63596,29 @@ var KNOWN_TDT_ALIASES = {
   "tdt-tvcanaria": ["tv canaria", "television canaria"],
   "tdt-telemadrid": ["telemadrid"],
   "tdt-tvg": ["tvg", "tv galicia"],
-  "tdt-apunt": ["a punt", "apunt"]
+  "tdt-apunt": ["a punt", "apunt"],
+  ...MOVISTAR_DIRECT_CHANNEL_ALIASES
 };
+function registerDirectMovistarEntryIntoMap(targetMap, entry) {
+  if (!isPlayableHlsUrl(entry.url, true)) return false;
+  const channelId = matchMovistarDirectChannelId(entry.name, entry.group || "");
+  if (!channelId) return false;
+  const list = targetMap.get(channelId) || [];
+  if (list.some((existing) => existing.url === entry.url)) return false;
+  const isHevc2 = /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(`${entry.name} ${entry.url}`);
+  const isM3u8 = /\.m3u8(\?|$|#)/i.test(entry.url);
+  if (!isHevc2 && isM3u8) {
+    list.unshift(entry);
+  } else if (!isHevc2) {
+    const firstHevcIdx = list.findIndex((e) => /\b(?:hevc|h\.?265|x265|4k|uhd)\b/i.test(`${e.name} ${e.url}`));
+    if (firstHevcIdx === -1) list.push(entry);
+    else list.splice(firstHevcIdx, 0, entry);
+  } else {
+    list.push(entry);
+  }
+  targetMap.set(channelId, list);
+  return true;
+}
 var CURATED_IPTV_ORG_ADDONS = [
   {
     id: "tdt-trace-sport-stars",
@@ -62869,16 +63749,24 @@ async function refreshLiveIptvRegistry(force = false) {
     } catch (err) {
       logger.debug({ err }, "iptv_tdtchannels_sync_skip");
     }
+    const nextDirectMovistar = /* @__PURE__ */ new Map();
     try {
       const discovery = await discoverIptvSources({ verifyTopCount: 4 });
       for (const item of discovery.entries) {
         registerUrl(item.name, item.url, item.logo, item.headers.referer);
+        const matchedChannelId = matchMovistarDirectChannelId(item.name, item.group || "");
+        if (matchedChannelId && (item.isDirectMovistar || /^(?:mplus|dazn)-/.test(matchedChannelId))) {
+          registerDirectMovistarEntryIntoMap(nextDirectMovistar, item);
+        }
       }
     } catch (err) {
       logger.debug({ err }, "iptv_multi_source_discovery_skip");
     }
     if (nextMap.size > 0) {
       syncedUrlMap = nextMap;
+    }
+    if (nextDirectMovistar.size > 0) {
+      syncedDirectMovistarMap = nextDirectMovistar;
     }
     if (extras.length > 0) {
       discoveredExtraChannels = extras;
@@ -62911,18 +63799,21 @@ function getEnvCustomTdtTracks(channelId) {
       });
     }
   }
-  const jsonRaw = String(process.env.TDT_CUSTOM_STREAMS_JSON || "").trim();
-  if (jsonRaw) {
+  for (const rawJson of [
+    String(process.env.MOVISTAR_CUSTOM_STREAMS_JSON || "").trim(),
+    String(process.env.TDT_CUSTOM_STREAMS_JSON || "").trim()
+  ]) {
+    if (!rawJson) continue;
     try {
-      const parsed = JSON.parse(jsonRaw);
+      const parsed = JSON.parse(rawJson);
       const val = parsed?.[channelId];
       const list = Array.isArray(val) ? val : typeof val === "string" ? [val] : [];
       list.forEach((u, idx) => {
         const clean2 = String(u || "").trim();
-        if (/^https?:\/\//i.test(clean2)) {
+        if (/^https?:\/\//i.test(clean2) && !custom.some((existing) => existing.sourceUrl === clean2)) {
           custom.push({
-            id: `${channelId}-env-custom-${idx}`,
-            label: `Cabecera Privada ${idx + 1} (HD)`,
+            id: `${channelId}-env-custom-${custom.length + idx}`,
+            label: `Cabecera Privada ${custom.length + 1} (HD)`,
             lang: "ES",
             quality: "1080p",
             sourceUrl: clean2,
@@ -62935,8 +63826,9 @@ function getEnvCustomTdtTracks(channelId) {
   }
   return custom;
 }
-function applySyncedStreamsToChannels(baseChannels, belixConnectedOverride) {
+function applySyncedStreamsToChannels(baseChannels, belixConnectedOverride, options) {
   const belixConnected = typeof belixConnectedOverride === "boolean" ? belixConnectedOverride : isAnyBelixConnected();
+  const includeAddons = options?.includeAddons !== false;
   const enriched = baseChannels.map((ch) => {
     const aliasKeys = [normName(ch.name), ...KNOWN_TDT_ALIASES[ch.id] || []];
     let match;
@@ -62950,11 +63842,24 @@ function applySyncedStreamsToChannels(baseChannels, belixConnectedOverride) {
     const envCustomTracks = getEnvCustomTdtTracks(ch.id);
     const activeExisting = belixConnected ? existingTracks : existingTracks.filter((tr) => !String(tr.sourceUrl || "").startsWith("/api/belix/stream/"));
     const belixTracks = belixConnected ? [] : existingTracks.filter((tr) => String(tr.sourceUrl || "").startsWith("/api/belix/stream/"));
+    const directMovistarEntries = syncedDirectMovistarMap.get(ch.id) || [];
+    const directMovistarTracks = [];
+    const seenTrackUrls = /* @__PURE__ */ new Set([
+      ...envCustomTracks.map((tr) => tr.sourceUrl),
+      ...activeExisting.map((tr) => tr.sourceUrl)
+    ]);
+    for (const entry of directMovistarEntries.slice(0, 4)) {
+      if (seenTrackUrls.has(entry.url)) continue;
+      seenTrackUrls.add(entry.url);
+      directMovistarTracks.push(
+        buildDirectMovistarM3uTrack(ch.id, ch.name, entry, directMovistarTracks.length)
+      );
+    }
     const syncedTracks = [];
     if (match?.urls.length) {
       match.urls.slice(0, 2).forEach((u, idx) => {
-        const already = existingTracks.some((tr) => tr.sourceUrl === u);
-        if (!already) {
+        if (!seenTrackUrls.has(u)) {
+          seenTrackUrls.add(u);
           syncedTracks.push({
             id: `${ch.id}-sync-${idx}`,
             label: `Se\xF1al Actualizada M3U ${idx + 1} (${ch.name})`,
@@ -62967,20 +63872,23 @@ function applySyncedStreamsToChannels(baseChannels, belixConnectedOverride) {
         }
       });
     }
-    const combinedTracks = envCustomTracks.length > 0 || activeExisting.length > 0 || syncedTracks.length > 0 ? [...envCustomTracks, ...activeExisting, ...syncedTracks] : belixTracks;
+    const combinedTracks = envCustomTracks.length > 0 || directMovistarTracks.length > 0 || activeExisting.length > 0 || syncedTracks.length > 0 ? [...envCustomTracks, ...directMovistarTracks, ...activeExisting, ...syncedTracks] : belixTracks;
+    const directLogo = directMovistarEntries.find((e) => e.logo)?.logo;
     return {
       ...ch,
-      logoUrl: ch.logoUrl || match?.logo,
+      logoUrl: ch.logoUrl || directLogo || match?.logo,
       channels: combinedTracks.length > 0 ? combinedTracks : existingTracks
     };
   });
-  const seenIds = new Set(enriched.map((c) => c.id));
-  const seenNames = new Set(enriched.map((c) => normName(c.name)));
-  for (const addon of [...CURATED_IPTV_ORG_ADDONS, ...discoveredExtraChannels]) {
-    if (seenIds.has(addon.id) || seenNames.has(normName(addon.name))) continue;
-    seenIds.add(addon.id);
-    seenNames.add(normName(addon.name));
-    enriched.push(addon);
+  if (includeAddons) {
+    const seenIds = new Set(enriched.map((c) => c.id));
+    const seenNames = new Set(enriched.map((c) => normName(c.name)));
+    for (const addon of [...CURATED_IPTV_ORG_ADDONS, ...discoveredExtraChannels]) {
+      if (seenIds.has(addon.id) || seenNames.has(normName(addon.name))) continue;
+      seenIds.add(addon.id);
+      seenNames.add(normName(addon.name));
+      enriched.push(addon);
+    }
   }
   return enriched;
 }
@@ -62988,6 +63896,7 @@ function getIptvSyncMeta() {
   return {
     lastSyncAt,
     syncedStreamAliases: syncedUrlMap.size,
+    directMovistarM3uChannels: syncedDirectMovistarMap.size,
     extraSyncedChannels: discoveredExtraChannels.length + CURATED_IPTV_ORG_ADDONS.length,
     discoverySources: getDiscoveryMetaSnapshot()
   };
@@ -63831,6 +64740,14 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
         resolverType: "tdt_hls"
       },
       {
+        id: "mvamos-24tv",
+        label: "Se\xF1al 2 Vamos HD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182810.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
         id: "mvamos-mplus-bk",
         label: "Se\xF1al 3 M+ Plus FHD \xB7 Belix",
         lang: "ES",
@@ -63857,6 +64774,14 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/vod-4k/397519.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mlaliga-vod4k-hd",
+        label: "Se\xF1al 2 M+ LaLiga HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397518.m3u8",
         resolverType: "tdt_hls"
       },
       {
@@ -64124,6 +65049,431 @@ var TDT_NATIONAL_AND_PAY_CHANNELS = [
         lang: "ES",
         quality: "1080p",
         sourceUrl: "/api/providers/live/shark-pro/742666.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "mplus-estrenos",
+    dial: 11,
+    name: "M+ Estrenos",
+    shortMark: "M+EST",
+    brandTone: "#00A9E0",
+    network: "Movistar Plus+",
+    category: "movistar",
+    quality: "1080p HD",
+    description: "Estrenos recientes de cine comercial e independiente 24 horas en Movistar Plus+",
+    channels: [
+      {
+        id: "mestrenos-vod4k-fhd",
+        label: "Se\xF1al Principal M+ Estrenos FHD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397553.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mestrenos-vod4k-hd",
+        label: "Se\xF1al 2 M+ Estrenos HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397554.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mestrenos-24tv-1",
+        label: "Se\xF1al 3 M+ Estrenos HD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182723.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mestrenos-24tv-2",
+        label: "Se\xF1al 4 M+ Estrenos 2 HD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182724.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "mplus-cine",
+    dial: 12,
+    name: "M+ Cine",
+    shortMark: "M+CIN",
+    brandTone: "#0284C7",
+    network: "Movistar Plus+",
+    category: "movistar",
+    quality: "1080p HD",
+    description: "Grandes pel\xEDculas de cat\xE1logo, cine premiado y taquillazos en directo",
+    channels: [
+      {
+        id: "mcine-vod4k",
+        label: "Se\xF1al Principal M+ Cine HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397552.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mcine-sharkpro-fhd",
+        label: "Se\xF1al 2 M+ Cine FHD \xB7 Belix",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/742852.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mcine-sharkpro-hd",
+        label: "Se\xF1al 3 M+ Cine HD \xB7 Belix",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/742868.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "mplus-series",
+    dial: 13,
+    name: "M+ Series",
+    shortMark: "M+SER",
+    brandTone: "#0EA5E9",
+    network: "Movistar Plus+",
+    category: "movistar",
+    quality: "1080p HD",
+    description: "Series originales de Movistar Plus+ y ficci\xF3n internacional de estreno",
+    channels: [
+      {
+        id: "mseries-vod4k",
+        label: "Se\xF1al Principal M+ Series HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397556.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mseries-24tv",
+        label: "Se\xF1al 2 M+ Series HD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182730.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "mplus-series2",
+    dial: 14,
+    name: "M+ Series 2",
+    shortMark: "M+SR2",
+    brandTone: "#38BDF8",
+    network: "Movistar Plus+",
+    category: "movistar",
+    quality: "1080p HD",
+    description: "Maratones de ficci\xF3n internacional, dramas y thrillers en Movistar Plus+",
+    channels: [
+      {
+        id: "mseries2-vod4k",
+        label: "Se\xF1al Principal M+ Series 2 HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397555.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mseries2-24tv",
+        label: "Se\xF1al 2 M+ Series 2 HD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182732.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "mplus-accion",
+    dial: 15,
+    name: "M+ Acci\xF3n",
+    shortMark: "M+ACC",
+    brandTone: "#EF4444",
+    network: "Movistar Plus+",
+    category: "movistar",
+    quality: "1080p HD",
+    description: "Cine de acci\xF3n, ciencia ficci\xF3n, aventuras y suspense las 24 horas",
+    channels: [
+      {
+        id: "maccion-vod4k",
+        label: "Se\xF1al Principal M+ Acci\xF3n HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397560.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "maccion-24tv",
+        label: "Se\xF1al 2 M+ Acci\xF3n HD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182720.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "maccion-sharkpro",
+        label: "Se\xF1al 3 M+ Acci\xF3n FHD \xB7 Belix",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/742847.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "mplus-comedia",
+    dial: 16,
+    name: "M+ Comedia",
+    shortMark: "M+COM",
+    brandTone: "#F59E0B",
+    network: "Movistar Plus+",
+    category: "movistar",
+    quality: "1080p HD",
+    description: "Cine de comedia, humor familiar y grandes comedias cl\xE1sicas y actuales",
+    channels: [
+      {
+        id: "mcomedia-vod4k",
+        label: "Se\xF1al Principal M+ Comedia FHD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397558.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mcomedia-24tv",
+        label: "Se\xF1al 2 M+ Comedia HD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182728.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mcomedia-sharkpro",
+        label: "Se\xF1al 3 M+ Comedia FHD \xB7 Belix",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/742846.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "mplus-drama",
+    dial: 17,
+    name: "M+ Drama",
+    shortMark: "M+DRM",
+    brandTone: "#8B5CF6",
+    network: "Movistar Plus+",
+    category: "movistar",
+    quality: "1080p HD",
+    description: "Dramas premiados, biopics y cine de autor en emisi\xF3n continua",
+    channels: [
+      {
+        id: "mdrama-vod4k",
+        label: "Se\xF1al Principal M+ Drama HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397559.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mdrama-24tv",
+        label: "Se\xF1al 2 M+ Drama HD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182726.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "mplus-clasicos",
+    dial: 18,
+    name: "M+ Cl\xE1sicos",
+    shortMark: "M+CLS",
+    brandTone: "#D97706",
+    network: "Movistar Plus+",
+    category: "movistar",
+    quality: "1080p HD",
+    description: "Obras maestras y grandes cl\xE1sicos imprescindibles de la historia del cine",
+    channels: [
+      {
+        id: "mclasicos-vod4k",
+        label: "Se\xF1al Principal M+ Cl\xE1sicos HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397413.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mclasicos-sharkpro-fhd",
+        label: "Se\xF1al 2 M+ Cl\xE1sicos FHD \xB7 Belix",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/742843.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mclasicos-sharkpro-hd",
+        label: "Se\xF1al 3 M+ Cl\xE1sicos HD \xB7 Belix",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/742858.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "mplus-cine-espanol",
+    dial: 19,
+    name: "M+ Cine Espa\xF1ol",
+    shortMark: "M+CES",
+    brandTone: "#DC2626",
+    network: "Movistar Plus+",
+    category: "movistar",
+    quality: "1080p HD",
+    description: "Lo mejor del cine espa\xF1ol cl\xE1sico y contempor\xE1neo sin pausas",
+    channels: [
+      {
+        id: "mcine-es-vod4k",
+        label: "Se\xF1al Principal M+ Cine Espa\xF1ol HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397557.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mcine-es-24tv",
+        label: "Se\xF1al 2 M+ Cine Espa\xF1ol HD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182733.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mcine-es-sharkpro",
+        label: "Se\xF1al 3 M+ Cine Espa\xF1ol FHD \xB7 Belix",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/742851.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "mplus-laliga2",
+    dial: 57,
+    name: "M+ LaLiga TV 2",
+    shortMark: "M+LG2",
+    brandTone: "#00A9E0",
+    network: "Movistar Plus+",
+    category: "movistar",
+    quality: "1080p HD",
+    description: "Multiplex de partidos simult\xE1neos de LaLiga EA Sports y Copa del Rey en directo",
+    channels: [
+      {
+        id: "mlaliga2-vod4k",
+        label: "Se\xF1al Principal M+ LaLiga 2 HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397516.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mlaliga2-24tv",
+        label: "Se\xF1al 2 M+ LaLiga 2 HD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182850.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "mplus-champions2",
+    dial: 61,
+    name: "M+ Liga de Campeones 2",
+    shortMark: "M+UC2",
+    brandTone: "#15803D",
+    network: "Movistar Plus+",
+    category: "movistar",
+    quality: "1080p HD",
+    description: "Partidos simult\xE1neos de UEFA Champions League, Europa League y Conference League",
+    channels: [
+      {
+        id: "mucl2-vod4k",
+        label: "Se\xF1al Principal M+ Liga de Campeones 2 HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397487.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mucl2-24tv",
+        label: "Se\xF1al 2 M+ Liga de Campeones 2 HD \xB7 24TV",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/24tv/182822.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "mplus-deportes3",
+    dial: 65,
+    name: "Movistar Deportes 3",
+    shortMark: "M+DEP3",
+    brandTone: "#0284C7",
+    network: "Movistar Plus+",
+    category: "movistar",
+    quality: "1080p HD",
+    description: "Retransmisiones simult\xE1neas de baloncesto, tenis ATP/WTA, rugby y motor",
+    channels: [
+      {
+        id: "mdep3-vod4k",
+        label: "Se\xF1al Principal Movistar Deportes 3 HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397491.m3u8",
+        resolverType: "tdt_hls"
+      },
+      {
+        id: "mdep3-sharkpro",
+        label: "Se\xF1al 2 Movistar Deportes 3 FHD \xB7 Belix",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/shark-pro/742685.m3u8",
+        resolverType: "tdt_hls"
+      }
+    ]
+  },
+  {
+    id: "mplus-ellas",
+    dial: 66,
+    name: "M+ Ellas Vamos",
+    shortMark: "ELLAS",
+    brandTone: "#EC4899",
+    network: "Movistar Plus+",
+    category: "movistar",
+    quality: "1080p HD",
+    description: "Deporte femenino en directo: baloncesto, f\xFAtbol, tenis, golf y programas especiales",
+    channels: [
+      {
+        id: "mellas-vod4k",
+        label: "Se\xF1al Principal M+ Ellas Vamos HD \xB7 VOD 4K",
+        lang: "ES",
+        quality: "1080p",
+        sourceUrl: "/api/providers/live/vod-4k/397416.m3u8",
         resolverType: "tdt_hls"
       }
     ]
@@ -69611,7 +70961,7 @@ var SPANISH_TDT_CHANNELS = [
 init_postgresClient();
 init_ssrfGuard();
 init_logger();
-var CURRENT_LIVE_CHANNELS_SEED_VERSION = 5;
+var CURRENT_LIVE_CHANNELS_SEED_VERSION = 6;
 var VALID_CHANNEL_CATEGORIES = /* @__PURE__ */ new Set([
   "movistar",
   "dazn",
@@ -71961,6 +73311,8 @@ async function fetchElahmadCategoryDirectory(category) {
 }
 
 // server/routes/iptv.ts
+init_movistarDirectM3uService();
+init_ssrfGuard();
 init_channelHealthMonitor();
 init_channelHealthProbe();
 init_defaultProviders();
@@ -82281,6 +83633,10 @@ function sortTdtTracksForProfile(tracks, channelId, options) {
         return 25e4 + upBonus + degradedPenalty + latencyPenalty + rebufferPenalty;
       }
       const isHevcTrack = /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) || /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
+      if (isDirectMovistarM3uTrack(tr) && !isHevcTrack && healthStatus !== "degraded" && recentFailCount === 0) {
+        const isHls = /\.m3u8(?:\?|$)/i.test(src) || !/\.ts(?:\?|$)/i.test(src);
+        return 16e4 + (isHls ? 500 : 0) + verifiedUpBonus + latencyPenalty + rebufferPenalty;
+      }
       let unverifiedPriorityTie = 0;
       if ((healthStatus !== "degraded" && recentFailCount === 0 || isPrimaryMovistarLaLigaVod4kTrack(channelId, tr)) && !providerCircuitTripped && isExplicitPriorityChannelTrack(channelId, tr, { isTvClient })) {
         const channelSpecificTieBreak = channelId === "tdt-la1" && /\/api\/providers\/live\/vod-4k\/397609/i.test(src) ? 900 : channelId === "tdt-la1" && /\/api\/providers\/live\/vod-4k\/397610/i.test(src) ? 750 : channelId === "tdt-la1" && /\/api\/providers\/live\/vod-4k\/423829/i.test(src) ? 650 : channelId === "tdt-la1" && /\/api\/providers\/live\/(?:shark-pro|octopus-tv)\/743037/i.test(src) ? 400 : channelId === "tdt-antena3" && /\/api\/providers\/live\/vod-4k\/397606/i.test(src) ? 900 : channelId === "tdt-antena3" && /\/api\/providers\/live\/octopus-tv\/743023/i.test(src) ? 500 : channelId === "tdt-cuatro" && /\/api\/providers\/live\/vod-4k\/397603/i.test(src) ? 900 : channelId === "tdt-telecinco" && /\/api\/providers\/live\/vod-4k\/397601/i.test(src) ? 900 : channelId === "tdt-teledeporte" && /\/api\/providers\/live\/vod-4k\/397526/i.test(src) ? 920 : channelId === "tdt-teledeporte" && /\/api\/providers\/live\/vod-4k\/397527/i.test(src) ? 880 : channelId === "tdt-lasexta" && /\/api\/providers\/live\/vod-4k\/397599/i.test(src) ? 900 : channelId === "mplus-canal" && /\/api\/providers\/live\/vod-4k\/397611(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-canal" && /\/api\/providers\/live\/vod-4k\/397561(?:\.m3u8)?$/i.test(src) ? 700 : channelId === "mplus-champions" && /\/api\/providers\/live\/vod-4k\/397489(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-champions" && /\/api\/providers\/live\/24tv\/182817(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "mplus-hypermotion" && /\/api\/providers\/live\/shark-pro\/729724(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-hypermotion" && /\/api\/providers\/live\/vod-4k\/397468(?:\.m3u8)?$/i.test(src) ? 700 : channelId === "mplus-golf" && /\/api\/providers\/live\/vod-4k\/397496(?:\.m3u8)?$/i.test(src) ? 900 : channelId === "mplus-golf" && /\/api\/providers\/live\/vod-4k\/397495(?:\.m3u8)?$/i.test(src) ? 700 : channelId === "dazn-laliga" && /\/api\/providers\/live\/24tv\/182838(?:\.m3u8)?$/i.test(src) ? 900 : isPrimaryMovistarLaLigaVod4kTrack(channelId, tr) ? 1500 : channelId === "mplus-laliga" && /\/api\/providers\/live\/24tv\/182848(?:\.m3u8)?$/i.test(src) ? 500 : channelId === "dazn-1" && /\/api\/providers\/live\/vod-4k\/397509(?:\.m3u8)?$/i.test(src) ? 800 : channelId === "dazn-1" && /\/api\/providers\/live\/24tv\/182835(?:\.m3u8)?$/i.test(src) ? 500 : 0;
@@ -82300,7 +83656,7 @@ function sortTdtTracksForProfile(tracks, channelId, options) {
       const isScraper = tr.resolverType === "sports_channel" || /streamxhd|footunder|rojadirectv|tilinhd/i.test(src);
       const trustBonus = !isScraper && (isProviderFeed || isNativeTdt) ? 5e3 : 0;
       if (isHevcTrack) {
-        return isTvClient ? isEs - 2e3 + degradedPenalty : isEs + trustBonus + 150 + verifiedUpBonus + degradedPenalty;
+        return isTvClient ? isEs - 2e3 + degradedPenalty : isEs + 150 + degradedPenalty;
       }
       const isSultVo = /\/api\/providers\/live\/sult-vo\//i.test(src) || /sult[\s-]*vo/i.test(tr.label || "");
       const is24Tv = /\/api\/providers\/live\/24tv\//i.test(src) || /\b24tv\b/i.test(tr.label || "");
@@ -82441,7 +83797,8 @@ function registerIptvAndTdtRoutes(app2, deps) {
           }
         }
       }
-      if (!appliedManualRule && (ch.id === "tdt-antena3" || !isTvClient && ch.id === "tdt-lasexta" || ch.id === "tdt-la1" || ch.id === "tdt-cuatro" || ch.id === "tdt-telecinco" || ch.id === "tdt-teledeporte" || ch.id === "mplus-canal" || ch.id === "mplus-champions" || ch.id === "mplus-laliga" || ch.id === "mplus-hypermotion" || ch.id === "mplus-golf" || ch.id === "mplus-eurosport2" || ch.id === "dazn-laliga" || ch.id === "dazn-1" || ch.id === "dazn-2")) {
+      const firstIsHealthyDirectMovistar = Boolean(nextChannels[0]) && isDirectMovistarM3uTrack(nextChannels[0]) && isHealthyTrackForHoist(nextChannels[0], false) && !isPromoTrapStream(String(nextChannels[0].sourceUrl || ""));
+      if (!appliedManualRule && !firstIsHealthyDirectMovistar && (ch.id === "tdt-antena3" || !isTvClient && ch.id === "tdt-lasexta" || ch.id === "tdt-la1" || ch.id === "tdt-cuatro" || ch.id === "tdt-telecinco" || ch.id === "tdt-teledeporte" || ch.id === "mplus-canal" || ch.id === "mplus-champions" || ch.id === "mplus-laliga" || ch.id === "mplus-hypermotion" || ch.id === "mplus-golf" || ch.id === "mplus-eurosport2" || ch.id === "dazn-laliga" || ch.id === "dazn-1" || ch.id === "dazn-2")) {
         const prefIdx = ch.id === "mplus-laliga" ? (() => {
           const vod4kIdx = nextChannels.findIndex(
             (tr) => isHealthyTrackForHoist(tr, isPrimaryMovistarLaLigaVod4kTrack(ch.id, tr)) && !isPromoTrapStream(String(tr.sourceUrl || "")) && isPrimaryMovistarLaLigaVod4kTrack(ch.id, tr)
@@ -83063,7 +84420,8 @@ function registerIptvAndTdtRoutes(app2, deps) {
             }
           };
         }
-        const isDirectHls = track.resolverType === "tdt_hls" || track.resolverType === "direct_hls" || /\.m3u8(\?|$)/i.test(sourceUrl);
+        const isRawMpegTs = /\.ts(?:\?|$)/i.test(sourceUrl);
+        const isDirectHls = track.resolverType === "tdt_hls" || track.resolverType === "direct_hls" || /\.m3u8(\?|$)/i.test(sourceUrl) || isRawMpegTs;
         if (sourceUrl.startsWith("/api/belix/stream/")) {
           if (!isAnyBelixConnected(belixSessionKey)) {
             markTrackDown(sourceUrl, 503);
@@ -83114,7 +84472,16 @@ function registerIptvAndTdtRoutes(app2, deps) {
           );
           const referer = resolveKnownUpstreamReferer(cleanUrl, track.referer) || new URL(cleanUrl).origin + "/";
           const forceAac = forceAacOverride;
-          if (isDvbHeadendStream(cleanUrl)) {
+          const isDirectMpegTs = /\.ts(?:\?|$)/i.test(cleanUrl);
+          if (isDvbHeadendStream(cleanUrl) || isDirectMpegTs) {
+            if (isDirectMpegTs && !isDvbHeadendStream(cleanUrl)) {
+              try {
+                await assertSafeProxyUrl(cleanUrl);
+              } catch {
+                markTrackDown(sourceUrl, 403);
+                return null;
+              }
+            }
             if (triedDvbUrls.has(cleanUrl)) return null;
             triedDvbUrls.add(cleanUrl);
             const activeDvbPath = getActiveDvbSessionPath(cleanUrl, "hd", !isProbeReq);
@@ -83133,6 +84500,10 @@ function registerIptvAndTdtRoutes(app2, deps) {
                   ts: Date.now()
                 }
               };
+            }
+            if (isDirectMpegTs && !isDvbHeadendStream(cleanUrl)) {
+              if (!isProbeReq) markTrackDown(sourceUrl, 502);
+              return null;
             }
             const probeManifest = await fetchUpstreamManifestText(cleanUrl, referer, true);
             if (!probeManifest) {
@@ -100197,7 +101568,10 @@ function mapIndexedEntryToCatalogItem(entry) {
     ...entry.movidyUrl ? { movidyUrl: entry.movidyUrl } : {},
     ...entry.gnulaUrl ? { gnulaUrl: entry.gnulaUrl } : {},
     ...entry.seriesMetroUrl ? { seriesMetroUrl: entry.seriesMetroUrl } : {},
+    ...entry.seriesKaoUrl ? { seriesKaoUrl: entry.seriesKaoUrl } : {},
+    ...entry.bingetrixUrl ? { bingetrixUrl: entry.bingetrixUrl } : {},
     ...entry.vestUrl ? { vestUrl: entry.vestUrl } : {},
+    ...Array.isArray(entry.genres) && entry.genres.length > 0 ? { genres: [...entry.genres] } : {},
     languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : ["Castellano", "Latino", "VOSE"],
     sources: Array.isArray(entry.sources) ? [...entry.sources] : [],
     popularity: Number(entry.popularity || 0),
@@ -100329,10 +101703,67 @@ function mergeIntoExisting(target, incoming, preferIncomingMetadata, incomingSou
   next.languages = mergeLanguages(next.languages, incoming.languages);
   next.sources = mergeSources(next.sources, incoming.sources, incomingSource);
 }
+var CATEGORY_GENRE_TOKENS = {
+  action: ["accion", "action", "action & adventure", "accion y aventura"],
+  adventure: ["aventura", "adventure", "action & adventure", "accion y aventura"],
+  animation: ["animacion", "animation", "anime"],
+  anime: ["anime", "animacion", "animation"],
+  comedy: ["comedia", "comedy"],
+  crime: ["crimen", "crime", "policiaco", "policiaca"],
+  documentary: ["documental", "documentary"],
+  drama: ["drama"],
+  family: ["familia", "familiar", "family"],
+  fantasy: ["fantasia", "fantasy", "sci-fi & fantasy", "ciencia ficcion y fantasia"],
+  history: ["historia", "history", "historico", "historica"],
+  horror: ["terror", "horror"],
+  kids: ["infantil", "kids", "familia", "animacion"],
+  music: ["musica", "musical", "music"],
+  mystery: ["misterio", "mystery", "intriga"],
+  romance: ["romance", "romantica", "romantico"],
+  scifi: ["ciencia ficcion", "sci-fi", "scifi", "sci-fi & fantasy", "ciencia ficcion y fantasia", "fantasia"],
+  "scifi-tv": ["ciencia ficcion", "sci-fi", "scifi", "sci-fi & fantasy", "ciencia ficcion y fantasia", "fantasia"],
+  thriller: ["suspense", "suspenso", "thriller", "intriga"],
+  war: ["belica", "guerra", "war", "war & politics", "guerra y politica"],
+  western: ["western", "oeste"]
+};
+var GENERAL_BROWSE_CATEGORIES = /* @__PURE__ */ new Set([
+  "",
+  "trending",
+  "popular",
+  "now_playing",
+  "top_rated",
+  "all",
+  "4k"
+]);
+function normalizeGenreToken(raw) {
+  return raw.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+function matchesCatalogCategoryGenre(genres, category) {
+  const cleanCat = normalizeGenreToken(String(category || ""));
+  if (GENERAL_BROWSE_CATEGORIES.has(cleanCat)) return true;
+  if (!Array.isArray(genres) || genres.length === 0) return false;
+  const targets = CATEGORY_GENRE_TOKENS[cleanCat] || [cleanCat];
+  const normalizedGenres = genres.map(normalizeGenreToken).filter(Boolean);
+  for (const g of normalizedGenres) {
+    for (const token2 of targets) {
+      if (g === token2 || g.includes(token2) || token2.includes(g)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+function parseRatingNumber(raw) {
+  const n = Number.parseFloat(String(raw || "").replace(",", "."));
+  return Number.isFinite(n) && n > 0 && n <= 10 ? n : 0;
+}
 function selectWarmPrimaryEntriesForPage(entries, opts) {
   const page = Math.max(1, Math.trunc(opts.page || 1));
   const perPage = Math.max(6, Math.trunc(opts.perPage || 24));
   const allowedOrder = opts.mediaType === "tv" ? PRIMARY_SERIES_SOURCES : PRIMARY_MOVIE_SOURCES;
+  const category = String(opts.category || "").toLowerCase().trim();
+  const sort = String(opts.sort || "").toLowerCase().trim();
+  const effectiveSort = sort || (category === "top_rated" || category === "now_playing" ? category : "");
   const rawBySource = {
     seriesmetro: [],
     movidy: [],
@@ -100341,15 +101772,22 @@ function selectWarmPrimaryEntriesForPage(entries, opts) {
   for (const entry of entries) {
     if (!entry || entry.mediaType !== opts.mediaType) continue;
     if (!entry.title || !entry.poster && !entry.backdrop) continue;
+    if (!matchesCatalogCategoryGenre(entry.genres, category)) continue;
     const primaryTags = getPrimarySourcesForItem(entry, opts.mediaType);
     if (primaryTags.length === 0) continue;
     const leadSource = primaryTags[0];
     rawBySource[leadSource].push(entry);
   }
   for (const src of allowedOrder) {
-    rawBySource[src].sort(
-      (a, b) => (b.indexedAt || 0) - (a.indexedAt || 0) || (b.popularity || 0) - (a.popularity || 0)
-    );
+    rawBySource[src].sort((a, b) => {
+      if (effectiveSort === "top_rated") {
+        return parseRatingNumber(b.rating) - parseRatingNumber(a.rating) || (b.tmdbId ? 1 : 0) - (a.tmdbId ? 1 : 0) || (b.popularity || 0) - (a.popularity || 0) || (b.indexedAt || 0) - (a.indexedAt || 0);
+      }
+      if (effectiveSort === "now_playing") {
+        return parseYearNumber(b.year) - parseYearNumber(a.year) || getPrimarySourcesForItem(b, opts.mediaType).length - getPrimarySourcesForItem(a, opts.mediaType).length || (b.indexedAt || 0) - (a.indexedAt || 0) || (b.popularity || 0) - (a.popularity || 0);
+      }
+      return getPrimarySourcesForItem(b, opts.mediaType).length - getPrimarySourcesForItem(a, opts.mediaType).length || (b.tmdbId ? 1 : 0) - (a.tmdbId ? 1 : 0) || parseYearNumber(b.year) - parseYearNumber(a.year) || (b.popularity || 0) - (a.popularity || 0) || (b.indexedAt || 0) - (a.indexedAt || 0);
+    });
   }
   const interleaved = [];
   const cursors = {
@@ -100529,7 +101967,17 @@ function prioritizeAndReduceCatalogFeed(opts) {
     if (normT) seenSecondaryTitle.add(normT);
     unmatchedOtherSecondary.push({ ...secCandidate });
   }
-  const primaryCount = primaryMerged.length;
+  const maxPrimaryItems = typeof opts.maxPrimaryItems === "number" && opts.maxPrimaryItems > 0 ? Math.trunc(opts.maxPrimaryItems) : 0;
+  const finalPrimary = maxPrimaryItems > 0 && primaryMerged.length > maxPrimaryItems ? primaryMerged.slice(0, maxPrimaryItems) : primaryMerged;
+  const finalBySourceCounts = finalPrimary.length === primaryMerged.length ? bySourceCounts : finalPrimary.reduce(
+    (acc, item) => {
+      const lead = getPrimarySourcesForItem(item, opts.mediaType)[0];
+      if (lead) acc[lead] += 1;
+      return acc;
+    },
+    { seriesmetro: 0, movidy: 0, gnula: 0 }
+  );
+  const primaryCount = finalPrimary.length;
   let cappedSecondary = [];
   if (primaryCount >= 12) {
     const tmdbSlice = unmatchedTmdbSecondary.slice(0, Math.max(0, maxSecondaryRich - 2));
@@ -100548,11 +101996,11 @@ function prioritizeAndReduceCatalogFeed(opts) {
     cappedSecondary = [...tmdbSlice, ...otherSlice];
   }
   return {
-    items: [...primaryMerged, ...cappedSecondary],
+    items: [...finalPrimary, ...cappedSecondary],
     stats: {
       primaryCount,
       secondaryCount: cappedSecondary.length,
-      bySource: bySourceCounts
+      bySource: finalBySourceCounts
     }
   };
 }
@@ -101744,7 +103192,7 @@ async function handleSeriesCatalogRequest(req, res, deps) {
       });
     }
     const normalizedSearchKey = query ? normalizeTitleForMatch(query) || query.toLowerCase() : "";
-    const cacheKey = query ? `v12-search|${langParam}|${provider}|${page}|${normalizedSearchKey}` : `v12|${authorizedCatalogConfigKey()}|${langParam}|${provider}|${category}|${sort}|${page}|`;
+    const cacheKey = query ? `v13-search|${langParam}|${provider}|${page}|${normalizedSearchKey}` : `v13|${authorizedCatalogConfigKey()}|${langParam}|${provider}|${category}|${sort}|${page}|`;
     const redisCacheKey = `catalog:series:${cacheKey}`;
     const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
     const cached = seriesCatalogCache.get(cacheKey);
@@ -101915,8 +103363,19 @@ async function handleSeriesCatalogRequest(req, res, deps) {
             voteCount: Number(s.vote_count || 0)
           };
         };
+        const isSpecialSeriesCategory = category === "anime" || category === "kids" || category === "4k" || sort === "4k";
+        const shouldPrioritizePrimarySeries = !query && isSpanishCatalog && !provCfg && !isAnime && !isSpecialSeriesCategory;
+        let warmPrimarySeries = shouldPrioritizePrimarySeries ? selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(12e3), {
+          mediaType: "tv",
+          page,
+          perPage: 28,
+          category,
+          sort
+        }) : { buckets: {}, hasMore: false, totalPrimaryAvailable: 0 };
+        let warmPrimarySeriesCount = (warmPrimarySeries.buckets.seriesmetro?.length || 0) + (warmPrimarySeries.buckets.movidy?.length || 0) + (warmPrimarySeries.buckets.gnula?.length || 0);
+        const useWarmStoredSeriesPageOnly = shouldPrioritizePrimarySeries && warmPrimarySeriesCount >= 24;
         const scrapeMovidySeriesFast = () => {
-          if (!isSpanishCatalog || provCfg || isAnime) {
+          if (!isSpanishCatalog || provCfg || isAnime || useWarmStoredSeriesPageOnly) {
             return Promise.resolve({ series: [], hasMore: false });
           }
           const p = scrapeMovidySeriesCatalog({ category, page, query }).catch(
@@ -101933,7 +103392,7 @@ async function handleSeriesCatalogRequest(req, res, deps) {
           ]);
         };
         const scrapeGnulaSeriesFast = () => {
-          if (!isSpanishCatalog || provCfg || isAnime) {
+          if (!isSpanishCatalog || provCfg || isAnime || useWarmStoredSeriesPageOnly) {
             return Promise.resolve({ items: [], hasMore: false });
           }
           const p = scrapeGnulaCatalog({ category, page, query, mediaType: "tv" }).catch(
@@ -101976,15 +103435,7 @@ async function handleSeriesCatalogRequest(req, res, deps) {
           ]),
           pgSeriesSearchPromise
         ]);
-        const isGeneralSeriesBrowseCategory = !category || category === "trending" || category === "popular" || category === "now_playing" || category === "top_rated" || category === "all";
-        const isSpecialSeriesCategory = category === "anime" || category === "kids" || category === "4k" || sort === "4k";
-        const shouldPrioritizePrimarySeries = !query && isSpanishCatalog && !provCfg && !isAnime && !isSpecialSeriesCategory;
-        let warmPrimarySeries = shouldPrioritizePrimarySeries && isGeneralSeriesBrowseCategory ? selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(2e3), {
-          mediaType: "tv",
-          page,
-          perPage: 24
-        }) : { buckets: {}, hasMore: false, totalPrimaryAvailable: 0 };
-        if (shouldPrioritizePrimarySeries && isGeneralSeriesBrowseCategory && !isTestEnv2 && !deps?.fetchTmdbUrlJsonFn && (warmPrimarySeries.buckets.seriesmetro?.length || 0) === 0) {
+        if (shouldPrioritizePrimarySeries && warmPrimarySeriesCount < 12 && !isTestEnv2 && !deps?.fetchTmdbUrlJsonFn && (warmPrimarySeries.buckets.seriesmetro?.length || 0) === 0) {
           let smTimer = null;
           await Promise.race([
             refreshSeriesMetroSource().catch(() => null),
@@ -101995,16 +103446,18 @@ async function handleSeriesCatalogRequest(req, res, deps) {
           ]).finally(() => {
             if (smTimer) clearTimeout(smTimer);
           });
-          warmPrimarySeries = selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(2e3), {
+          warmPrimarySeries = selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(12e3), {
             mediaType: "tv",
             page,
-            perPage: 24
+            perPage: 28,
+            category,
+            sort
           });
+          warmPrimarySeriesCount = (warmPrimarySeries.buckets.seriesmetro?.length || 0) + (warmPrimarySeries.buckets.movidy?.length || 0) + (warmPrimarySeries.buckets.gnula?.length || 0);
         }
-        const warmPrimarySeriesCount = (warmPrimarySeries.buckets.seriesmetro?.length || 0) + (warmPrimarySeries.buckets.movidy?.length || 0) + (warmPrimarySeries.buckets.gnula?.length || 0);
         const primaryTmdbCount = Array.isArray(json?.results) ? json.results.length : 0;
         const hasPrimarySeries = curatedAnimeRaw.length > 0 || pgSeriesHits.length >= MIN_LOCAL_PG_SEARCH_RESULTS || Array.isArray(oJson?.results) && oJson.results.length > 0 || primaryTmdbCount >= 2;
-        const seriesScraperGraceMs = shouldPrioritizePrimarySeries ? warmPrimarySeriesCount >= 12 ? 500 : 1800 : hasPrimarySeries ? query ? 180 : 250 : query ? 1300 : 1400;
+        const seriesScraperGraceMs = useWarmStoredSeriesPageOnly ? 50 : shouldPrioritizePrimarySeries ? warmPrimarySeriesCount >= 12 ? 500 : 1800 : hasPrimarySeries ? query ? 180 : 250 : query ? 1300 : 1400;
         let scraperGraceTimer = null;
         const [movidySeriesData, gnulaSeriesData] = await Promise.race([
           Promise.all([movidySeriesPromise, gnulaSeriesPromise]),
@@ -102018,6 +103471,50 @@ async function handleSeriesCatalogRequest(req, res, deps) {
         ]).finally(() => {
           if (scraperGraceTimer) clearTimeout(scraperGraceTimer);
         });
+        if (!isTestEnv2 && shouldPrioritizePrimarySeries && !useWarmStoredSeriesPageOnly) {
+          const nowTs = Date.now();
+          for (const ms of movidySeriesData.series) {
+            if (!ms?.title || !ms?.movidyUrl) continue;
+            upsertIndexedEntry({
+              id: String(ms.id || `movidy-${normalizeTitleForMatch(ms.title)}`),
+              tmdbId: Number(ms.tmdbId || 0) || void 0,
+              mediaType: "tv",
+              title: String(ms.title),
+              originalTitle: String(ms.originalTitle || ms.title),
+              year: String(ms.year || "TV"),
+              rating: String(ms.rating || ""),
+              overview: String(ms.overview || ""),
+              poster: String(ms.poster || ""),
+              backdrop: String(ms.backdrop || ms.poster || ""),
+              movidyUrl: String(ms.movidyUrl),
+              genres: Array.isArray(ms.genres) ? ms.genres : void 0,
+              languages: Array.isArray(ms.languages) && ms.languages.length > 0 ? ms.languages : ["Castellano", "Latino", "VOSE"],
+              sources: ["movidy"],
+              popularity: Number(ms.popularity || 60),
+              indexedAt: nowTs
+            });
+          }
+          for (const gs of gnulaSeriesData.items) {
+            if (!gs?.title || !gs?.gnulaUrl || gs.mediaType && gs.mediaType !== "tv") continue;
+            upsertIndexedEntry({
+              id: String(gs.id || `gnula-${normalizeTitleForMatch(gs.title)}`),
+              mediaType: "tv",
+              title: String(gs.title),
+              originalTitle: String(gs.originalTitle || gs.title),
+              year: String(gs.year || "TV"),
+              rating: String(gs.rating || ""),
+              overview: String(gs.overview || ""),
+              poster: String(gs.poster || ""),
+              backdrop: String(gs.backdrop || gs.poster || ""),
+              gnulaUrl: String(gs.gnulaUrl),
+              genres: Array.isArray(gs.genres) ? gs.genres : void 0,
+              languages: Array.isArray(gs.languages) && gs.languages.length > 0 ? gs.languages : ["Castellano", "Latino", "VOSE"],
+              sources: ["gnula"],
+              popularity: 56,
+              indexedAt: nowTs
+            });
+          }
+        }
         const curatedLead = curatedAnimeRaw.map(mapTmdbSeriesItem);
         let originalsLead = [];
         if (oJson) {
@@ -102188,19 +103685,24 @@ async function handleSeriesCatalogRequest(req, res, deps) {
           const liveGnulaTvItems = (gnulaSeriesData.items || []).filter(
             (gs) => !gs?.mediaType || gs.mediaType === "tv"
           );
+          const primaryBuckets = useWarmStoredSeriesPageOnly ? {
+            seriesmetro: warmPrimarySeries.buckets.seriesmetro || [],
+            movidy: warmPrimarySeries.buckets.movidy || [],
+            gnula: warmPrimarySeries.buckets.gnula || []
+          } : {
+            seriesmetro: warmPrimarySeries.buckets.seriesmetro || [],
+            movidy: [
+              ...warmPrimarySeries.buckets.movidy || [],
+              ...movidySeriesData.series
+            ],
+            gnula: [
+              ...warmPrimarySeries.buckets.gnula || [],
+              ...liveGnulaTvItems
+            ]
+          };
           const prioritized = prioritizeAndReduceCatalogFeed({
             mediaType: "tv",
-            primaryBuckets: {
-              seriesmetro: warmPrimarySeries.buckets.seriesmetro || [],
-              movidy: [
-                ...movidySeriesData.series,
-                ...warmPrimarySeries.buckets.movidy || []
-              ],
-              gnula: [
-                ...liveGnulaTvItems,
-                ...warmPrimarySeries.buckets.gnula || []
-              ]
-            },
+            primaryBuckets,
             enrichmentPool: [
               ...curatedLead,
               ...mappedPgSeries,
@@ -102211,7 +103713,8 @@ async function handleSeriesCatalogRequest(req, res, deps) {
               ...vestSeries,
               ...mappedWarmProviderSeries
             ],
-            maxSecondaryWhenPrimaryRich: 6
+            maxPrimaryItems: 28,
+            maxSecondaryWhenPrimaryRich: 4
           });
           combinedSeries = prioritized.items;
         } else {
@@ -102581,7 +104084,7 @@ async function handleMoviesCatalogRequest(req, res) {
       });
     }
     const normalizedSearchKey = query ? normalizeTitleForMatch(query) || query.toLowerCase() : "";
-    const mergedCacheKey = query ? `merged-es-search-v16|${provider}|${page}|${normalizedSearchKey}` : `merged-es-v16|${authorizedCatalogConfigKey()}|${provider}|${category}|${sort}|${page}|`;
+    const mergedCacheKey = query ? `merged-es-search-v17|${provider}|${page}|${normalizedSearchKey}` : `merged-es-v17|${authorizedCatalogConfigKey()}|${provider}|${category}|${sort}|${page}|`;
     const redisCacheKey = `catalog:movies:${mergedCacheKey}`;
     const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
     const loadAuthorizedPage = () => !isTestEnv2 && provider === "all" ? getAuthorizedVodCatalog({ mediaType: "movie", query, category, sort, page, language: "es-ES" }) : Promise.resolve({ items: [], hasMore: false });
@@ -102682,8 +104185,19 @@ async function handleMoviesCatalogRequest(req, res) {
       return res.json({ success: true, movies: coalesced.movies, hasMore: coalesced.hasMore, page });
     }
     const coldBuildTask = (async () => {
+      const isSpecialMovieBrowse = category === "4k" || sort === "4k" || category === "kids" || category === "anime";
+      const shouldPrioritizePrimaryMovies = !query && provider === "all" && !isSpecialMovieBrowse;
+      const warmPrimaryMovies = shouldPrioritizePrimaryMovies ? selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(12e3), {
+        mediaType: "movie",
+        page,
+        perPage: 28,
+        category,
+        sort
+      }) : { buckets: {}, hasMore: false, totalPrimaryAvailable: 0 };
+      const warmPrimaryCount = (warmPrimaryMovies.buckets.movidy?.length || 0) + (warmPrimaryMovies.buckets.gnula?.length || 0);
+      const useWarmStoredPageOnly = shouldPrioritizePrimaryMovies && warmPrimaryCount >= 24;
       const scrapeGnulaMoviesFast = () => {
-        if (STREAMING_PROVIDER_MAP[provider]) {
+        if (STREAMING_PROVIDER_MAP[provider] || useWarmStoredPageOnly) {
           return Promise.resolve({ items: [], hasMore: false });
         }
         return raceWithTimerCleanup(
@@ -102698,16 +104212,21 @@ async function handleMoviesCatalogRequest(req, res) {
         );
       };
       const searchQueryForScrapers = query ? correctCommonSearchTypos(query) || query : "";
-      const scrapeMovidyMoviesFast = () => raceWithTimerCleanup(
-        scrapeMovidyCatalog({ category, page, query: searchQueryForScrapers }).catch(
-          () => ({
-            movies: [],
-            hasMore: false
-          })
-        ),
-        query ? 3e3 : 2800,
-        { movies: [], hasMore: false }
-      );
+      const scrapeMovidyMoviesFast = () => {
+        if (useWarmStoredPageOnly) {
+          return Promise.resolve({ movies: [], hasMore: false });
+        }
+        return raceWithTimerCleanup(
+          scrapeMovidyCatalog({ category, page, query: searchQueryForScrapers }).catch(
+            () => ({
+              movies: [],
+              hasMore: false
+            })
+          ),
+          query ? 3e3 : 2800,
+          { movies: [], hasMore: false }
+        );
+      };
       const movidyPromise = scrapeMovidyMoviesFast();
       const gnulaPromise = scrapeGnulaMoviesFast();
       const pgSearchPromise = preloadedPgMovies.length > 0 ? Promise.resolve(preloadedPgMovies) : query && !isTestEnv2 ? raceWithTimerCleanup(
@@ -102770,17 +104289,8 @@ async function handleMoviesCatalogRequest(req, res) {
         languages: Array.isArray(m.languages) && m.languages.length ? m.languages : ["ES"],
         popularity: m.popularity || 0
       }));
-      const isGeneralBrowseCategory = !category || category === "trending" || category === "popular" || category === "now_playing" || category === "top_rated" || category === "all";
-      const isSpecialMovieBrowse = category === "4k" || sort === "4k" || category === "kids" || category === "anime";
-      const shouldPrioritizePrimaryMovies = !query && provider === "all" && !isSpecialMovieBrowse;
-      const warmPrimaryMovies = shouldPrioritizePrimaryMovies && isGeneralBrowseCategory ? selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(2e3), {
-        mediaType: "movie",
-        page,
-        perPage: 24
-      }) : { buckets: {}, hasMore: false, totalPrimaryAvailable: 0 };
-      const warmPrimaryCount = (warmPrimaryMovies.buckets.movidy?.length || 0) + (warmPrimaryMovies.buckets.gnula?.length || 0);
       const hasPrimaryCatalog = tmdbData.movies.length >= 3 || authorizedPage.items.length >= 3 || mappedPgMovies.length >= MIN_LOCAL_PG_MOVIE_SEARCH_RESULTS;
-      const scraperGraceMs = shouldPrioritizePrimaryMovies ? warmPrimaryCount >= 12 ? 500 : 1800 : hasPrimaryCatalog ? query ? 220 : 280 : query ? 2200 : 1500;
+      const scraperGraceMs = useWarmStoredPageOnly ? 50 : shouldPrioritizePrimaryMovies ? warmPrimaryCount >= 12 ? 500 : 1800 : hasPrimaryCatalog ? query ? 220 : 280 : query ? 2200 : 1500;
       const [movidyData, gnulaData] = await raceWithTimerCleanup(
         Promise.all([movidyPromise, gnulaPromise]),
         scraperGraceMs,
@@ -102789,6 +104299,48 @@ async function handleMoviesCatalogRequest(req, res) {
           { items: [], hasMore: false }
         ]
       );
+      if (!isTestEnv2 && shouldPrioritizePrimaryMovies && !useWarmStoredPageOnly) {
+        const nowTs = Date.now();
+        for (const mv of movidyData.movies) {
+          if (!mv?.title || !mv?.movidyUrl) continue;
+          upsertIndexedEntry({
+            id: String(mv.id || `movidy-${normalizeTitleForMatch(mv.title)}`),
+            mediaType: "movie",
+            title: String(mv.title),
+            originalTitle: String(mv.originalTitle || mv.title),
+            year: String(mv.year || "HD"),
+            rating: String(mv.rating || ""),
+            overview: String(mv.overview || ""),
+            poster: String(mv.poster || ""),
+            backdrop: String(mv.backdrop || mv.poster || ""),
+            movidyUrl: String(mv.movidyUrl),
+            languages: Array.isArray(mv.languages) && mv.languages.length > 0 ? mv.languages : ["Castellano", "Latino", "VOSE"],
+            sources: ["movidy"],
+            popularity: 60,
+            indexedAt: nowTs
+          });
+        }
+        for (const gn of gnulaData.items) {
+          if (!gn?.title || !gn?.gnulaUrl) continue;
+          upsertIndexedEntry({
+            id: String(gn.id || `gnula-${normalizeTitleForMatch(gn.title)}`),
+            mediaType: "movie",
+            title: String(gn.title),
+            originalTitle: String(gn.originalTitle || gn.title),
+            year: String(gn.year || "HD"),
+            rating: String(gn.rating || ""),
+            overview: String(gn.overview || ""),
+            poster: String(gn.poster || ""),
+            backdrop: String(gn.backdrop || gn.poster || ""),
+            gnulaUrl: String(gn.gnulaUrl),
+            genres: Array.isArray(gn.genres) ? gn.genres : void 0,
+            languages: Array.isArray(gn.languages) && gn.languages.length > 0 ? gn.languages : ["Castellano", "Latino", "VOSE"],
+            sources: ["gnula"],
+            popularity: 56,
+            indexedAt: nowTs
+          });
+        }
+      }
       const seenNormTitles = /* @__PURE__ */ new Set();
       const seenTmdbIds = /* @__PURE__ */ new Set();
       let combinedMovies = [];
@@ -102829,18 +104381,22 @@ async function handleMoviesCatalogRequest(req, res) {
             quality: pQual.qualityLabel
           };
         });
+        const primaryBuckets = useWarmStoredPageOnly ? {
+          movidy: warmPrimaryMovies.buckets.movidy || [],
+          gnula: warmPrimaryMovies.buckets.gnula || []
+        } : {
+          movidy: [
+            ...warmPrimaryMovies.buckets.movidy || [],
+            ...movidyData.movies
+          ],
+          gnula: [
+            ...warmPrimaryMovies.buckets.gnula || [],
+            ...gnulaData.items
+          ]
+        };
         const prioritized = prioritizeAndReduceCatalogFeed({
           mediaType: "movie",
-          primaryBuckets: {
-            movidy: [
-              ...movidyData.movies,
-              ...warmPrimaryMovies.buckets.movidy || []
-            ],
-            gnula: [
-              ...gnulaData.items,
-              ...warmPrimaryMovies.buckets.gnula || []
-            ]
-          },
+          primaryBuckets,
           enrichmentPool: [
             ...tmdbData.movies,
             ...mappedPgMovies
@@ -102849,7 +104405,8 @@ async function handleMoviesCatalogRequest(req, res) {
             ...vestEntries,
             ...mappedWarmProviderMovies
           ],
-          maxSecondaryWhenPrimaryRich: 6
+          maxPrimaryItems: 28,
+          maxSecondaryWhenPrimaryRich: 4
         });
         combinedMovies = prioritized.items;
       } else {
@@ -103363,6 +104920,7 @@ async function handleTvLanguagesRequest(req, res) {
 }
 
 // server/routes/vodCatalogRoutes.ts
+init_catalogRefreshService();
 var lastCatalogRefreshAt = 0;
 var inflightCatalogRefresh = null;
 var CATALOG_REFRESH_COOLDOWN_MS = 15e3;
@@ -103378,6 +104936,12 @@ function registerVodCatalogRoutes(app2) {
     res.setHeader("Cache-Control", "no-store");
     const bodyObj = req.body && typeof req.body === "object" ? req.body : null;
     const force = req.query.force === "1" || req.query.force === "true" || bodyObj?.force === true;
+    const runDeep = req.query.deep === "1" || req.query.deep === "true" || bodyObj?.deep === true;
+    const deepOnly = req.query.deepOnly === "1" || req.query.deepOnly === "true" || bodyObj?.deepOnly === true;
+    if (deepOnly) {
+      const deepWave2 = await runDeepCatalogCrawlStep();
+      return res.json({ success: true, deepWave: deepWave2, status: getCatalogRefreshStatus() });
+    }
     const now = Date.now();
     if (inflightCatalogRefresh) {
       const summary2 = await inflightCatalogRefresh;
@@ -103399,7 +104963,14 @@ function registerVodCatalogRoutes(app2) {
       inflightCatalogRefresh = null;
     });
     const summary = await inflightCatalogRefresh;
-    return res.json({ success: true, forced: force, summary, status: getCatalogRefreshStatus() });
+    const deepWave = runDeep ? await runDeepCatalogCrawlStep() : void 0;
+    return res.json({
+      success: true,
+      forced: force,
+      summary,
+      ...deepWave ? { deepWave } : {},
+      status: getCatalogRefreshStatus()
+    });
   });
   app2.get("/api/catalog/tv/:tmdbId/languages", handleTvLanguagesRequest);
 }
@@ -103421,6 +104992,7 @@ init_distributedStore();
 
 // server/routes/streamExtractHelpers/directCasesHandler.ts
 init_logger();
+init_ssrfGuard();
 init_tlsFetch();
 init_proxyUtils();
 init_httpHelpers();
@@ -105327,8 +106899,16 @@ async function handleDirectExtractCases(params) {
     const knownReferer = resolveKnownUpstreamReferer(cleanCheckUrl);
     const originRef = knownReferer || new URL(cleanCheckUrl).origin + "/";
     const isCnStream = isChineseIptvStream(cleanCheckUrl);
-    const isDvb = isDvbHeadendStream(cleanCheckUrl);
+    const isDirectMpegTs = /\.ts(?:\?|$)/i.test(cleanCheckUrl);
+    const isDvb = isDvbHeadendStream(cleanCheckUrl) || isDirectMpegTs;
     if (isDvb) {
+      if (isDirectMpegTs && !isDvbHeadendStream(cleanCheckUrl)) {
+        try {
+          await assertSafeProxyUrl(cleanCheckUrl);
+        } catch {
+          return sendErr(403, "URL de se\xF1al directa bloqueada por pol\xEDtica de seguridad.");
+        }
+      }
       const existingDvbPath = getActiveDvbSessionPath(cleanCheckUrl, dvbProfile);
       if (existingDvbPath) {
         const fastResult = {
@@ -105364,6 +106944,9 @@ async function handleDirectExtractCases(params) {
         };
         setCache(cacheKey, dvbResult);
         return sendOk(dvbResult);
+      }
+      if (isDirectMpegTs && !isDvbHeadendStream(cleanCheckUrl)) {
+        return sendErr(502, "Se\xF1al MPEG-TS directa no accesible desde servidor.");
       }
       if (isDvbUpstreamCoolingDown(cleanCheckUrl)) {
         return sendErr(404, "Se\xF1al TDT directa temporalmente no accesible desde servidor.");
@@ -116660,14 +118243,19 @@ async function getMovistarDaznHome() {
       (ch) => ch.category === "movistar" || ch.category === "dazn"
     );
     const enrichedWithXtream = injectPriorityXtreamTracksIntoChannels(
-      applySyncedStreamsToChannels(rawTargets)
-    );
+      applySyncedStreamsToChannels(rawTargets, void 0, { includeAddons: false })
+    ).filter((ch) => ch.category === "movistar" || ch.category === "dazn");
     const targetDefs = enrichedWithXtream.map((ch) => {
       const normalizedTracks = (ch.channels || []).map((tr) => ({
         ...tr,
         resolverType: tr.resolverType || "tdt_hls"
       }));
-      const prioritizedTracks = channelHealthMonitor.prioritizeTracks(normalizedTracks);
+      const healthPrioritized = channelHealthMonitor.prioritizeTracks(normalizedTracks);
+      const prioritizedTracks = sortTdtTracksForProfile(
+        healthPrioritized,
+        ch.id,
+        { isTvClient: false, belixActive: false }
+      );
       return {
         ...ch,
         channels: prioritizedTracks
@@ -116738,7 +118326,9 @@ async function getMovistarDaznHome() {
     const PRIORITY_CHANNEL_ORDER = [
       "dazn-laliga",
       "mplus-laliga",
+      "mplus-laliga2",
       "mplus-champions",
+      "mplus-champions2",
       "dazn-f1",
       "mplus-canal",
       "mplus-vamos",
@@ -116750,9 +118340,20 @@ async function getMovistarDaznHome() {
       "dazn-4",
       "dazn-combat",
       "mplus-deportes2",
+      "mplus-deportes3",
+      "mplus-ellas",
       "mplus-golf",
       "mplus-eurosport1",
-      "mplus-eurosport2"
+      "mplus-eurosport2",
+      "mplus-estrenos",
+      "mplus-cine",
+      "mplus-series",
+      "mplus-series2",
+      "mplus-accion",
+      "mplus-comedia",
+      "mplus-drama",
+      "mplus-clasicos",
+      "mplus-cine-espanol"
     ];
     liveChannels.sort((a, b) => {
       const ia = PRIORITY_CHANNEL_ORDER.indexOf(a.id);
@@ -143353,9 +144954,9 @@ function startRuntimeWarmupAndSchedulers() {
           ).catch((err) => logger.warn({ err }, "prewarm_flagship_signals_failed"));
         });
         scheduleNextTopTdtWarmup(75e3, 5e3);
-        scheduleOnce(9e4, () => {
+        scheduleOnce(8e3, () => {
           if (!shouldRunBackgroundWorkerTasks()) return;
-          startCatalogRefreshScheduler(20 * 60 * 1e3, 1e4);
+          startCatalogRefreshScheduler(15 * 60 * 1e3, 2e3);
         });
         scheduleOnce(115e3, () => {
           if (!shouldRunBackgroundWorkerTasks()) return;

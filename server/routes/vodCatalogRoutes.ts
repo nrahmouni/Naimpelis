@@ -15,6 +15,8 @@ import {
   runRefreshCycle,
 } from './catalog/moviesAndBingetrixHandler.ts';
 
+import { runDeepCatalogCrawlStep } from '../services/catalogRefreshService.ts';
+
 export {
   seriesCatalogCache,
   seriesCatalogStaleCache,
@@ -40,11 +42,27 @@ export function registerVodCatalogRoutes(app: express.Express) {
   app.post('/api/catalog/refresh', async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     const bodyObj =
-      req.body && typeof req.body === 'object' ? (req.body as { force?: unknown }) : null;
+      req.body && typeof req.body === 'object'
+        ? (req.body as { force?: unknown; deep?: unknown; deepOnly?: unknown })
+        : null;
     const force =
       req.query.force === '1' ||
       req.query.force === 'true' ||
       bodyObj?.force === true;
+    const runDeep =
+      req.query.deep === '1' ||
+      req.query.deep === 'true' ||
+      bodyObj?.deep === true;
+    const deepOnly =
+      req.query.deepOnly === '1' ||
+      req.query.deepOnly === 'true' ||
+      bodyObj?.deepOnly === true;
+
+    if (deepOnly) {
+      const deepWave = await runDeepCatalogCrawlStep();
+      return res.json({ success: true, deepWave, status: getCatalogRefreshStatus() });
+    }
+
     const now = Date.now();
     if (inflightCatalogRefresh) {
       const summary = await inflightCatalogRefresh;
@@ -66,7 +84,14 @@ export function registerVodCatalogRoutes(app: express.Express) {
       inflightCatalogRefresh = null;
     });
     const summary = await inflightCatalogRefresh;
-    return res.json({ success: true, forced: force, summary, status: getCatalogRefreshStatus() });
+    const deepWave = runDeep ? await runDeepCatalogCrawlStep() : undefined;
+    return res.json({
+      success: true,
+      forced: force,
+      summary,
+      ...(deepWave ? { deepWave } : {}),
+      status: getCatalogRefreshStatus(),
+    });
   });
 
   app.get('/api/catalog/tv/:tmdbId/languages', handleTvLanguagesRequest);

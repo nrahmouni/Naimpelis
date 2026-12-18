@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { ENV } from '../../config/env.ts';
+import { ENV, ROOT_DIR } from '../../config/env.ts';
 import { isPostgresReady, pgQuery } from '../../db/postgresClient.ts';
 import { upsertMasterMovie, upsertMasterSeries } from '../../db/masterCatalogRepository.ts';
 import { redisGetJson, redisSetJson } from '../../db/redisClient.ts';
@@ -36,6 +36,7 @@ export interface IndexedCatalogEntry {
   seriesMetroUrl?: string;
   vestUrl?: string;
   releaseDate?: string;
+  genres?: string[];
   languages: string[];
   sources: CatalogSourceTag[];
   popularity: number;
@@ -59,11 +60,11 @@ export interface RefreshCycleSummary {
   sources: SourceRefreshMetric[];
 }
 
-const INDEX_TTL_MS = 6 * 60 * 60 * 1000;
+const INDEX_TTL_MS = 24 * 60 * 60 * 1000;
 const ONDEMAND_CACHE_TTL_MS = 20 * 60 * 1000;
 
 export const indexedCatalogCache = new LruTtlCache<string, IndexedCatalogEntry>(
-  8000,
+  20_000,
   INDEX_TTL_MS
 );
 export const onDemandQueryCache = new LruTtlCache<string, IndexedCatalogEntry[]>(
@@ -72,6 +73,7 @@ export const onDemandQueryCache = new LruTtlCache<string, IndexedCatalogEntry[]>
 );
 
 const indexedKeySet = new Set<string>();
+const titleSlugToKey = new Map<string, string>();
 export const sourceMetrics = new Map<CatalogSourceTag, SourceRefreshMetric>();
 
 export function correctCommonSearchTypos(input: string): string {
@@ -213,6 +215,58 @@ export function scoreTitleRelevance(
   return bestTier + popBoost;
 }
 
+function isPlaceholderCatalogOverview(text: string | undefined): boolean {
+  const s = String(text || '').trim();
+  if (!s) return true;
+  return /^disponible en |^series en castellano|^serie disponible en |^pel[ií]cula disponible/i.test(s);
+}
+
+function isGenericCatalogYear(year: string | undefined): boolean {
+  const s = String(year || '').trim().toUpperCase();
+  return !s || s === 'HD' || s === 'TV' || s === '4K';
+}
+
+function parseCatalogYearNum(raw: string | undefined): number {
+  const s = String(raw || '').trim();
+  return /^(?:19|20)\d{2}$/.test(s) ? Number(s) : 0;
+}
+
+function extractTrailingYearFromTitle(title: string): string {
+  const m = String(title || '').match(/\(((?:19|20)\d{2})\)\s*$/);
+  return m?.[1] || '';
+}
+
+function normalizeEntryGenres(genres: string[] | undefined): string[] {
+  if (!Array.isArray(genres) || genres.length === 0) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const g of genres) {
+    const clean = String(g || '').trim();
+    if (!clean) continue;
+    const key = normalizeCatalogQuery(clean);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+}
+
+function collectSlugLookupKeys(entry: Pick<IndexedCatalogEntry, 'mediaType' | 'title' | 'originalTitle' | 'altTitle'>): string[] {
+  const keys: string[] = [];
+  for (const raw of [entry.title, entry.originalTitle, entry.altTitle]) {
+    if (!raw) continue;
+    const compact = normalizeCompactCatalogQuery(String(raw));
+    if (compact.length >= 2) keys.push(`${entry.mediaType}:${compact}`);
+  }
+  return Array.from(new Set(keys));
+}
+
+function areCatalogYearsCompatible(yearA: string | undefined, yearB: string | undefined): boolean {
+  const a = parseCatalogYearNum(yearA);
+  const b = parseCatalogYearNum(yearB);
+  return !a || !b || Math.abs(a - b) <= 1;
+}
+
 export function buildEntryKey(entry: Pick<IndexedCatalogEntry, 'mediaType' | 'tmdbId' | 'title'>): string {
   if (entry.tmdbId && entry.tmdbId > 0) {
     return `${entry.mediaType}:${entry.tmdbId}`;
@@ -222,42 +276,120 @@ export function buildEntryKey(entry: Pick<IndexedCatalogEntry, 'mediaType' | 'tm
 
 export function upsertIndexedEntry(incoming: IndexedCatalogEntry): void {
   if (!incoming.title || (!incoming.poster && !incoming.backdrop)) return;
-  const key = buildEntryKey(incoming);
-  const existing = indexedCatalogCache.get(key);
+  const extractedYear = isGenericCatalogYear(incoming.year)
+    ? extractTrailingYearFromTitle(incoming.title)
+    : '';
+  const normalizedIncoming: IndexedCatalogEntry = {
+    ...incoming,
+    year: extractedYear || incoming.year || (incoming.mediaType === 'tv' ? 'TV' : 'HD'),
+    genres: normalizeEntryGenres(incoming.genres),
+  };
 
+  let key = buildEntryKey(normalizedIncoming);
+  let existing = indexedCatalogCache.get(key);
+  const slugKeys = collectSlugLookupKeys(normalizedIncoming);
+
+  // Cross-source merge: unify slug-keyed scraper entries (Movidy/Gnula/SeriesMetro/SeriesKao)
+  // with TMDB-keyed entries when title and year match, keeping the canonical TMDB key when available.
+  if (!existing) {
+    for (const sk of slugKeys) {
+      const mappedKey = titleSlugToKey.get(sk);
+      if (!mappedKey) continue;
+      const mappedEntry = indexedCatalogCache.get(mappedKey);
+      if (!mappedEntry) {
+        titleSlugToKey.delete(sk);
+        continue;
+      }
+      if (
+        mappedEntry.mediaType === normalizedIncoming.mediaType &&
+        areCatalogYearsCompatible(mappedEntry.year, normalizedIncoming.year)
+      ) {
+        existing = mappedEntry;
+        if (normalizedIncoming.tmdbId && normalizedIncoming.tmdbId > 0 && !mappedEntry.tmdbId) {
+          // Promote slug entry to canonical TMDB key
+          indexedCatalogCache.delete(mappedKey);
+          indexedKeySet.delete(mappedKey);
+          key = buildEntryKey(normalizedIncoming);
+        } else {
+          key = mappedKey;
+        }
+        break;
+      }
+    }
+  }
+
+  let saved: IndexedCatalogEntry;
   if (existing) {
-    const mergedSources = Array.from(new Set([...existing.sources, ...incoming.sources]));
-    const mergedLangs = Array.from(new Set([...existing.languages, ...incoming.languages]));
-    indexedCatalogCache.set(key, {
+    const mergedSources = Array.from(new Set([...existing.sources, ...normalizedIncoming.sources]));
+    const mergedLangs = Array.from(new Set([...existing.languages, ...normalizedIncoming.languages]));
+    const mergedGenres = normalizeEntryGenres([...(existing.genres || []), ...(normalizedIncoming.genres || [])]);
+    const existingHasTmdbPoster = existing.poster.includes('image.tmdb.org');
+    const incomingHasTmdbPoster = normalizedIncoming.poster.includes('image.tmdb.org');
+    const bestPoster =
+      incomingHasTmdbPoster && !existingHasTmdbPoster
+        ? normalizedIncoming.poster
+        : existing.poster || normalizedIncoming.poster;
+    const existingHasTmdbBackdrop = existing.backdrop.includes('image.tmdb.org');
+    const incomingHasTmdbBackdrop = normalizedIncoming.backdrop.includes('image.tmdb.org');
+    const bestBackdrop =
+      incomingHasTmdbBackdrop && !existingHasTmdbBackdrop
+        ? normalizedIncoming.backdrop
+        : existing.backdrop || normalizedIncoming.backdrop || bestPoster;
+    const bestYear =
+      !isGenericCatalogYear(existing.year)
+        ? existing.year
+        : !isGenericCatalogYear(normalizedIncoming.year)
+          ? normalizedIncoming.year
+          : existing.year || normalizedIncoming.year;
+    const bestRating =
+      existing.rating && Number.parseFloat(existing.rating) > 0
+        ? existing.rating
+        : normalizedIncoming.rating || existing.rating;
+    const bestOverview =
+      !isPlaceholderCatalogOverview(normalizedIncoming.overview) &&
+      (isPlaceholderCatalogOverview(existing.overview) ||
+        normalizedIncoming.overview.length > existing.overview.length)
+        ? normalizedIncoming.overview
+        : existing.overview || normalizedIncoming.overview;
+
+    saved = {
       ...existing,
-      ...incoming,
-      title: existing.title || incoming.title,
-      originalTitle: incoming.originalTitle || existing.originalTitle,
+      ...normalizedIncoming,
+      id: existing.tmdbId ? existing.id : normalizedIncoming.tmdbId ? normalizedIncoming.id : existing.id,
+      tmdbId: existing.tmdbId || normalizedIncoming.tmdbId,
+      title: existing.tmdbId ? existing.title : normalizedIncoming.tmdbId ? normalizedIncoming.title : existing.title || normalizedIncoming.title,
+      originalTitle: normalizedIncoming.originalTitle || existing.originalTitle,
       altTitle:
-        incoming.altTitle && incoming.altTitle !== existing.title
-          ? incoming.altTitle
-          : existing.altTitle || (incoming.title !== existing.title ? incoming.title : undefined),
-      poster: existing.poster || incoming.poster,
-      backdrop: existing.backdrop || incoming.backdrop,
-      overview:
-        (existing.overview?.length || 0) >= (incoming.overview?.length || 0)
-          ? existing.overview
-          : incoming.overview,
-      bingetrixUrl: incoming.bingetrixUrl || existing.bingetrixUrl,
-      movidyUrl: incoming.movidyUrl || existing.movidyUrl,
-      gnulaUrl: incoming.gnulaUrl || existing.gnulaUrl,
-      seriesKaoUrl: incoming.seriesKaoUrl || existing.seriesKaoUrl,
-      seriesMetroUrl: incoming.seriesMetroUrl || existing.seriesMetroUrl,
-      vestUrl: incoming.vestUrl || existing.vestUrl,
+        normalizedIncoming.altTitle && normalizedIncoming.altTitle !== existing.title
+          ? normalizedIncoming.altTitle
+          : existing.altTitle || (normalizedIncoming.title !== existing.title ? normalizedIncoming.title : undefined),
+      year: bestYear,
+      rating: bestRating,
+      poster: bestPoster,
+      backdrop: bestBackdrop,
+      overview: bestOverview,
+      bingetrixUrl: normalizedIncoming.bingetrixUrl || existing.bingetrixUrl,
+      movidyUrl: normalizedIncoming.movidyUrl || existing.movidyUrl,
+      gnulaUrl: normalizedIncoming.gnulaUrl || existing.gnulaUrl,
+      seriesKaoUrl: normalizedIncoming.seriesKaoUrl || existing.seriesKaoUrl,
+      seriesMetroUrl: normalizedIncoming.seriesMetroUrl || existing.seriesMetroUrl,
+      vestUrl: normalizedIncoming.vestUrl || existing.vestUrl,
+      ...(mergedGenres.length > 0 ? { genres: mergedGenres } : {}),
       languages: mergedLangs,
       sources: mergedSources,
-      popularity: Math.max(existing.popularity || 0, incoming.popularity || 0),
+      popularity: Math.max(existing.popularity || 0, normalizedIncoming.popularity || 0),
+      voteCount: Math.max(existing.voteCount || 0, normalizedIncoming.voteCount || 0),
       indexedAt: Date.now(),
-    });
+    };
   } else {
-    indexedCatalogCache.set(key, { ...incoming, indexedAt: Date.now() });
+    saved = { ...normalizedIncoming, indexedAt: Date.now() };
   }
+
+  indexedCatalogCache.set(key, saved);
   indexedKeySet.add(key);
+  for (const sk of collectSlugLookupKeys(saved)) {
+    titleSlugToKey.set(sk, key);
+  }
 }
 
 export function getIndexedCatalogSize(): number {
@@ -286,9 +418,9 @@ interface CatalogSnapshotPayload {
 }
 
 const CATALOG_SNAPSHOT_REDIS_KEY = 'catalog:index:snapshot:v1';
-const CATALOG_SNAPSHOT_TTL_SEC = 6 * 60 * 60;
-const CATALOG_SNAPSHOT_MAX_ENTRIES = 3000;
-const CATALOG_SNAPSHOT_MAX_BYTES = 4_000_000;
+const CATALOG_SNAPSHOT_TTL_SEC = 24 * 60 * 60;
+const CATALOG_SNAPSHOT_MAX_ENTRIES = 12_000;
+const CATALOG_SNAPSHOT_MAX_BYTES = 16_000_000;
 
 function resolveCatalogSnapshotDiskPath(customDiskPath?: string): string {
   if (customDiskPath && customDiskPath.trim()) {
@@ -296,6 +428,17 @@ function resolveCatalogSnapshotDiskPath(customDiskPath?: string): string {
   }
   const baseDir = ENV.dataDir && ENV.dataDir.trim() ? ENV.dataDir.trim() : os.tmpdir();
   return path.join(baseDir, 'riffan-catalog-index-v1.json');
+}
+
+function getPersistPriorityScore(entry: IndexedCatalogEntry): number {
+  let score = Number(entry.popularity || 0);
+  if (entry.seriesMetroUrl || entry.sources.includes('seriesmetro')) score += 120;
+  if (entry.movidyUrl || entry.sources.includes('movidy')) score += 110;
+  if (entry.gnulaUrl || entry.sources.includes('gnula')) score += 105;
+  if (entry.seriesKaoUrl || entry.sources.includes('serieskao')) score += 45;
+  if (entry.tmdbId && entry.tmdbId > 0) score += 25;
+  if (Array.isArray(entry.genres) && entry.genres.length > 0) score += 10;
+  return score;
 }
 
 function collectPersistableEntries(maxEntries = CATALOG_SNAPSHOT_MAX_ENTRIES): IndexedCatalogEntry[] {
@@ -308,7 +451,11 @@ function collectPersistableEntries(maxEntries = CATALOG_SNAPSHOT_MAX_ENTRIES): I
     }
     rows.push(entry);
   }
-  rows.sort((a, b) => (b.popularity || 0) - (a.popularity || 0) || (b.indexedAt || 0) - (a.indexedAt || 0));
+  rows.sort(
+    (a, b) =>
+      getPersistPriorityScore(b) - getPersistPriorityScore(a) ||
+      (b.indexedAt || 0) - (a.indexedAt || 0)
+  );
   return rows.slice(0, maxEntries);
 }
 
@@ -317,7 +464,7 @@ export function getIndexedCatalogEntriesSnapshot(limit = 300): IndexedCatalogEnt
   return collectPersistableEntries(safeLimit);
 }
 
-export async function persistCatalogIndexToPostgres(maxRows = 1500): Promise<number> {
+export async function persistCatalogIndexToPostgres(maxRows = 5000): Promise<number> {
   if (!isPostgresReady()) return 0;
   const safeMax = Math.max(20, Math.min(CATALOG_SNAPSHOT_MAX_ENTRIES, maxRows));
   const entries = collectPersistableEntries(safeMax);
@@ -430,51 +577,76 @@ export async function persistCatalogIndexSnapshot(customDiskPath?: string): Prom
   return entries.length;
 }
 
-export async function hydrateCatalogIndexFromPersistence(customDiskPath?: string): Promise<number> {
-  let payload: CatalogSnapshotPayload | null = null;
-  if (!customDiskPath) {
-    payload = await redisGetJson<CatalogSnapshotPayload>(CATALOG_SNAPSHOT_REDIS_KEY).catch(() => null);
+async function readSnapshotPayloadFromDisk(diskPath: string): Promise<CatalogSnapshotPayload | null> {
+  try {
+    const raw = await fs.readFile(diskPath, 'utf8');
+    const parsed = JSON.parse(raw) as Partial<CatalogSnapshotPayload>;
+    if (parsed && parsed.version === 1 && Array.isArray(parsed.entries)) {
+      return {
+        version: 1,
+        savedAt: Number(parsed.savedAt || 0),
+        entries: parsed.entries,
+      };
+    }
+  } catch {
+    return null;
   }
+  return null;
+}
 
-  if (!payload || !Array.isArray(payload.entries) || payload.entries.length === 0) {
-    const diskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
-    try {
-      const raw = await fs.readFile(diskPath, 'utf8');
-      const parsed = JSON.parse(raw) as Partial<CatalogSnapshotPayload>;
-      if (parsed && parsed.version === 1 && Array.isArray(parsed.entries)) {
-        payload = {
-          version: 1,
-          savedAt: Number(parsed.savedAt || 0),
-          entries: parsed.entries,
-        };
+export async function hydrateCatalogIndexFromPersistence(customDiskPath?: string): Promise<number> {
+  // Retain persistent snapshots up to 30 days (stale-while-revalidate) so deep scraped catalogs
+  // and Cloudflare-sensitive sources (e.g. SeriesMetro) survive restarts until refreshed.
+  const maxAgeMs = 30 * 24 * 60 * 60 * 1000;
+  const payloadsToHydrate: CatalogSnapshotPayload[] = [];
+  const primaryDiskPath = resolveCatalogSnapshotDiskPath(customDiskPath);
+
+  if (!customDiskPath) {
+    const bundledSeedPath = path.resolve(ROOT_DIR, 'data', 'riffan-catalog-index-v1.json');
+    if (path.resolve(bundledSeedPath) !== path.resolve(primaryDiskPath)) {
+      const seedPayload = await readSnapshotPayloadFromDisk(bundledSeedPath);
+      if (seedPayload && seedPayload.entries.length > 0) {
+        payloadsToHydrate.push(seedPayload);
       }
-    } catch {
-      return 0;
     }
   }
 
-  if (!payload || !Array.isArray(payload.entries) || payload.entries.length === 0) {
-    return 0;
+  let primaryPayload: CatalogSnapshotPayload | null = null;
+  if (!customDiskPath) {
+    primaryPayload = await redisGetJson<CatalogSnapshotPayload>(CATALOG_SNAPSHOT_REDIS_KEY).catch(() => null);
+  }
+  if (!primaryPayload || !Array.isArray(primaryPayload.entries) || primaryPayload.entries.length === 0) {
+    primaryPayload = await readSnapshotPayloadFromDisk(primaryDiskPath);
+  }
+  if (
+    primaryPayload &&
+    Array.isArray(primaryPayload.entries) &&
+    primaryPayload.entries.length > 0 &&
+    !(primaryPayload.savedAt > 0 && Date.now() - primaryPayload.savedAt > maxAgeMs)
+  ) {
+    payloadsToHydrate.push(primaryPayload);
   }
 
-  const maxAgeMs = 24 * 60 * 60 * 1000;
-  if (payload.savedAt > 0 && Date.now() - payload.savedAt > maxAgeMs) {
+  if (payloadsToHydrate.length === 0) {
     return 0;
   }
 
   let hydrated = 0;
-  for (const rawEntry of payload.entries) {
-    if (!rawEntry || typeof rawEntry.title !== 'string' || !rawEntry.title.trim()) continue;
-    if (rawEntry.mediaType !== 'movie' && rawEntry.mediaType !== 'tv') continue;
-    upsertIndexedEntry({
-      ...rawEntry,
-      languages: Array.isArray(rawEntry.languages) ? rawEntry.languages : ['Castellano'],
-      sources: Array.isArray(rawEntry.sources) && rawEntry.sources.length > 0 ? rawEntry.sources : ['tmdb'],
-      popularity: Number(rawEntry.popularity || 10),
-    });
-    hydrated += 1;
-    if (hydrated % 100 === 0) {
-      await yieldToEventLoop();
+  for (const payload of payloadsToHydrate) {
+    for (const rawEntry of payload.entries) {
+      if (!rawEntry || typeof rawEntry.title !== 'string' || !rawEntry.title.trim()) continue;
+      if (rawEntry.mediaType !== 'movie' && rawEntry.mediaType !== 'tv') continue;
+      upsertIndexedEntry({
+        ...rawEntry,
+        ...(Array.isArray(rawEntry.genres) && rawEntry.genres.length > 0 ? { genres: rawEntry.genres } : {}),
+        languages: Array.isArray(rawEntry.languages) ? rawEntry.languages : ['Castellano'],
+        sources: Array.isArray(rawEntry.sources) && rawEntry.sources.length > 0 ? rawEntry.sources : ['tmdb'],
+        popularity: Number(rawEntry.popularity || 10),
+      });
+      hydrated += 1;
+      if (hydrated % 100 === 0) {
+        await yieldToEventLoop();
+      }
     }
   }
   return hydrated;
@@ -567,7 +739,52 @@ export interface TmdbRawRecord {
   backdrop_path?: string | null;
   popularity?: number;
   vote_count?: number;
+  genre_ids?: number[];
+  genres?: Array<{ id?: number; name?: string }>;
   media_type?: unknown;
+}
+
+const TMDB_GENRE_ID_LABELS_ES: Record<number, string> = {
+  28: 'Acción',
+  12: 'Aventura',
+  16: 'Animación',
+  35: 'Comedia',
+  80: 'Crimen',
+  99: 'Documental',
+  18: 'Drama',
+  10751: 'Familia',
+  14: 'Fantasía',
+  36: 'Historia',
+  27: 'Terror',
+  10402: 'Música',
+  9648: 'Misterio',
+  10749: 'Romance',
+  878: 'Ciencia ficción',
+  10770: 'Película de TV',
+  53: 'Suspense',
+  10752: 'Bélica',
+  37: 'Western',
+  10759: 'Acción y Aventura',
+  10762: 'Infantil',
+  10765: 'Ciencia ficción y Fantasía',
+  10768: 'Guerra y Política',
+};
+
+function extractTmdbGenres(raw: TmdbRawRecord): string[] {
+  const out: string[] = [];
+  if (Array.isArray(raw.genres)) {
+    for (const g of raw.genres) {
+      const name = String(g?.name || '').trim();
+      if (name) out.push(name);
+    }
+  }
+  if (Array.isArray(raw.genre_ids)) {
+    for (const gid of raw.genre_ids) {
+      const label = TMDB_GENRE_ID_LABELS_ES[Number(gid)];
+      if (label && !out.includes(label)) out.push(label);
+    }
+  }
+  return out;
 }
 
 export function mapTmdbRawToIndexed(
@@ -579,6 +796,7 @@ export function mapTmdbRawToIndexed(
   if (!raw?.id || (!raw.poster_path && !raw.backdrop_path)) return null;
   const title = raw.title || raw.name || raw.original_title || raw.original_name || 'Título';
   const originalTitle = raw.original_title || raw.original_name || title;
+  const genres = extractTmdbGenres(raw);
   return {
     id: `${sources[0] || 'tmdb'}-${mediaType}-${raw.id}`,
     tmdbId: Number(raw.id),
@@ -595,6 +813,7 @@ export function mapTmdbRawToIndexed(
       mediaType === 'movie'
         ? `https://bingetrix.sc/watch/${raw.id}`
         : `https://bingetrix.sc/watch/tv/${raw.id}/1/1`,
+    ...(genres.length > 0 ? { genres } : {}),
     languages: langs,
     sources,
     popularity: Number(raw.popularity || raw.vote_count || 10),

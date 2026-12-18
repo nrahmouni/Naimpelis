@@ -41,6 +41,7 @@ import {
   liveOnDemandFallbackSearch,
   scoreTitleRelevance,
   searchIndexedCatalog,
+  upsertIndexedEntry,
 } from '../../services/catalogRefreshService.ts';
 import { refreshSeriesMetroSource } from '../../services/catalogRefreshHelpers/catalogSourceScrapers.ts';
 import {
@@ -302,8 +303,8 @@ export async function handleSeriesCatalogRequest(
 
     const normalizedSearchKey = query ? normalizeTitleForMatch(query) || query.toLowerCase() : '';
     const cacheKey = query
-      ? `v12-search|${langParam}|${provider}|${page}|${normalizedSearchKey}`
-      : `v12|${authorizedCatalogConfigKey()}|${langParam}|${provider}|${category}|${sort}|${page}|`;
+      ? `v13-search|${langParam}|${provider}|${page}|${normalizedSearchKey}`
+      : `v13|${authorizedCatalogConfigKey()}|${langParam}|${provider}|${category}|${sort}|${page}|`;
     const redisCacheKey = `catalog:series:${cacheKey}`;
     const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
@@ -528,8 +529,29 @@ export async function handleSeriesCatalogRequest(
     type MovidySeriesResult = Awaited<ReturnType<typeof scrapeMovidySeriesCatalog>>;
     type GnulaSeriesResult = Awaited<ReturnType<typeof scrapeGnulaCatalog>>;
 
+    const isSpecialSeriesCategory =
+      category === 'anime' || category === 'kids' || category === '4k' || sort === '4k';
+    const shouldPrioritizePrimarySeries =
+      !query && isSpanishCatalog && !provCfg && !isAnime && !isSpecialSeriesCategory;
+
+    let warmPrimarySeries = shouldPrioritizePrimarySeries
+      ? selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(12_000), {
+          mediaType: 'tv',
+          page,
+          perPage: 28,
+          category,
+          sort,
+        })
+      : { buckets: {}, hasMore: false, totalPrimaryAvailable: 0 };
+
+    let warmPrimarySeriesCount =
+      (warmPrimarySeries.buckets.seriesmetro?.length || 0) +
+      (warmPrimarySeries.buckets.movidy?.length || 0) +
+      (warmPrimarySeries.buckets.gnula?.length || 0);
+    const useWarmStoredSeriesPageOnly = shouldPrioritizePrimarySeries && warmPrimarySeriesCount >= 24;
+
     const scrapeMovidySeriesFast = (): Promise<MovidySeriesResult> => {
-      if (!isSpanishCatalog || provCfg || isAnime) {
+      if (!isSpanishCatalog || provCfg || isAnime || useWarmStoredSeriesPageOnly) {
         return Promise.resolve({ series: [], hasMore: false });
       }
       const p = scrapeMovidySeriesCatalog({ category, page, query }).catch(
@@ -547,7 +569,7 @@ export async function handleSeriesCatalogRequest(
     };
 
     const scrapeGnulaSeriesFast = (): Promise<GnulaSeriesResult> => {
-      if (!isSpanishCatalog || provCfg || isAnime) {
+      if (!isSpanishCatalog || provCfg || isAnime || useWarmStoredSeriesPageOnly) {
         return Promise.resolve({ items: [], hasMore: false });
       }
       const p = scrapeGnulaCatalog({ category, page, query, mediaType: 'tv' }).catch(
@@ -603,32 +625,10 @@ export async function handleSeriesCatalogRequest(
       pgSeriesSearchPromise,
     ]);
 
-    const isGeneralSeriesBrowseCategory =
-      !category ||
-      category === 'trending' ||
-      category === 'popular' ||
-      category === 'now_playing' ||
-      category === 'top_rated' ||
-      category === 'all';
-    const isSpecialSeriesCategory =
-      category === 'anime' || category === 'kids' || category === '4k' || sort === '4k';
-    const shouldPrioritizePrimarySeries =
-      !query && isSpanishCatalog && !provCfg && !isAnime && !isSpecialSeriesCategory;
-
-    let warmPrimarySeries =
-      shouldPrioritizePrimarySeries && isGeneralSeriesBrowseCategory
-        ? selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(2000), {
-            mediaType: 'tv',
-            page,
-            perPage: 24,
-          })
-        : { buckets: {}, hasMore: false, totalPrimaryAvailable: 0 };
-
-    // On a cold boot before the background scheduler fires, kick off a bounded SeriesMetro refresh
-    // so SeriesMetro shows appear immediately in the Series section without blocking slow requests.
+    // On a true cold boot before the background scheduler populates primary series, kick off a bounded SeriesMetro refresh.
     if (
       shouldPrioritizePrimarySeries &&
-      isGeneralSeriesBrowseCategory &&
+      warmPrimarySeriesCount < 12 &&
       !isTestEnv &&
       !deps?.fetchTmdbUrlJsonFn &&
       (warmPrimarySeries.buckets.seriesmetro?.length || 0) === 0
@@ -643,17 +643,18 @@ export async function handleSeriesCatalogRequest(
       ]).finally(() => {
         if (smTimer) clearTimeout(smTimer);
       });
-      warmPrimarySeries = selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(2000), {
+      warmPrimarySeries = selectWarmPrimaryEntriesForPage(getIndexedCatalogEntriesSnapshot(12_000), {
         mediaType: 'tv',
         page,
-        perPage: 24,
+        perPage: 28,
+        category,
+        sort,
       });
+      warmPrimarySeriesCount =
+        (warmPrimarySeries.buckets.seriesmetro?.length || 0) +
+        (warmPrimarySeries.buckets.movidy?.length || 0) +
+        (warmPrimarySeries.buckets.gnula?.length || 0);
     }
-
-    const warmPrimarySeriesCount =
-      (warmPrimarySeries.buckets.seriesmetro?.length || 0) +
-      (warmPrimarySeries.buckets.movidy?.length || 0) +
-      (warmPrimarySeries.buckets.gnula?.length || 0);
 
     const primaryTmdbCount = Array.isArray(json?.results) ? json.results.length : 0;
     const hasPrimarySeries =
@@ -661,7 +662,9 @@ export async function handleSeriesCatalogRequest(
       pgSeriesHits.length >= MIN_LOCAL_PG_SEARCH_RESULTS ||
       (Array.isArray(oJson?.results) && oJson.results.length > 0) ||
       primaryTmdbCount >= 2;
-    const seriesScraperGraceMs = shouldPrioritizePrimarySeries
+    const seriesScraperGraceMs = useWarmStoredSeriesPageOnly
+      ? 50
+      : shouldPrioritizePrimarySeries
       ? warmPrimarySeriesCount >= 12
         ? 500
         : 1800
@@ -685,6 +688,51 @@ export async function handleSeriesCatalogRequest(
     ]).finally(() => {
       if (scraperGraceTimer) clearTimeout(scraperGraceTimer);
     });
+
+    if (!isTestEnv && shouldPrioritizePrimarySeries && !useWarmStoredSeriesPageOnly) {
+      const nowTs = Date.now();
+      for (const ms of movidySeriesData.series) {
+        if (!ms?.title || !ms?.movidyUrl) continue;
+        upsertIndexedEntry({
+          id: String(ms.id || `movidy-${normalizeTitleForMatch(ms.title)}`),
+          tmdbId: Number(ms.tmdbId || 0) || undefined,
+          mediaType: 'tv',
+          title: String(ms.title),
+          originalTitle: String(ms.originalTitle || ms.title),
+          year: String(ms.year || 'TV'),
+          rating: String(ms.rating || ''),
+          overview: String(ms.overview || ''),
+          poster: String(ms.poster || ''),
+          backdrop: String(ms.backdrop || ms.poster || ''),
+          movidyUrl: String(ms.movidyUrl),
+          genres: Array.isArray(ms.genres) ? ms.genres : undefined,
+          languages: Array.isArray(ms.languages) && ms.languages.length > 0 ? ms.languages : ['Castellano', 'Latino', 'VOSE'],
+          sources: ['movidy'],
+          popularity: Number(ms.popularity || 60),
+          indexedAt: nowTs,
+        });
+      }
+      for (const gs of gnulaSeriesData.items) {
+        if (!gs?.title || !gs?.gnulaUrl || (gs.mediaType && gs.mediaType !== 'tv')) continue;
+        upsertIndexedEntry({
+          id: String(gs.id || `gnula-${normalizeTitleForMatch(gs.title)}`),
+          mediaType: 'tv',
+          title: String(gs.title),
+          originalTitle: String(gs.originalTitle || gs.title),
+          year: String(gs.year || 'TV'),
+          rating: String(gs.rating || ''),
+          overview: String(gs.overview || ''),
+          poster: String(gs.poster || ''),
+          backdrop: String(gs.backdrop || gs.poster || ''),
+          gnulaUrl: String(gs.gnulaUrl),
+          genres: Array.isArray(gs.genres) ? gs.genres : undefined,
+          languages: Array.isArray(gs.languages) && gs.languages.length > 0 ? gs.languages : ['Castellano', 'Latino', 'VOSE'],
+          sources: ['gnula'],
+          popularity: 56,
+          indexedAt: nowTs,
+        });
+      }
+    }
 
     const curatedLead = curatedAnimeRaw.map(mapTmdbSeriesItem);
 
@@ -889,19 +937,27 @@ export async function handleSeriesCatalogRequest(
         (gs) => !gs?.mediaType || gs.mediaType === 'tv'
       );
 
+      const primaryBuckets = useWarmStoredSeriesPageOnly
+        ? {
+            seriesmetro: warmPrimarySeries.buckets.seriesmetro || [],
+            movidy: warmPrimarySeries.buckets.movidy || [],
+            gnula: warmPrimarySeries.buckets.gnula || [],
+          }
+        : {
+            seriesmetro: warmPrimarySeries.buckets.seriesmetro || [],
+            movidy: [
+              ...(warmPrimarySeries.buckets.movidy || []),
+              ...movidySeriesData.series,
+            ],
+            gnula: [
+              ...(warmPrimarySeries.buckets.gnula || []),
+              ...liveGnulaTvItems,
+            ],
+          };
+
       const prioritized = prioritizeAndReduceCatalogFeed<PrioritizableCatalogItem>({
         mediaType: 'tv',
-        primaryBuckets: {
-          seriesmetro: warmPrimarySeries.buckets.seriesmetro || [],
-          movidy: [
-            ...movidySeriesData.series,
-            ...(warmPrimarySeries.buckets.movidy || []),
-          ],
-          gnula: [
-            ...liveGnulaTvItems,
-            ...(warmPrimarySeries.buckets.gnula || []),
-          ],
-        },
+        primaryBuckets,
         enrichmentPool: [
           ...curatedLead,
           ...mappedPgSeries,
@@ -912,7 +968,8 @@ export async function handleSeriesCatalogRequest(
           ...vestSeries,
           ...mappedWarmProviderSeries,
         ],
-        maxSecondaryWhenPrimaryRich: 6,
+        maxPrimaryItems: 28,
+        maxSecondaryWhenPrimaryRich: 4,
       });
       combinedSeries = prioritized.items;
     } else {

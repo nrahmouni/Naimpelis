@@ -90,7 +90,15 @@ export async function refreshBingetrixAndTmdb(): Promise<SourceRefreshMetric> {
     const apiKey = ENV.tmdbApiKey;
     const endpoints: Array<{ url: string; mediaType: 'movie' | 'tv'; lang: 'en-US' | 'es-ES' }> = [
       { url: `https://api.themoviedb.org/3/trending/movie/week?api_key=${apiKey}&language=es-ES&page=1`, mediaType: 'movie', lang: 'es-ES' },
+      { url: `https://api.themoviedb.org/3/trending/movie/week?api_key=${apiKey}&language=es-ES&page=2`, mediaType: 'movie', lang: 'es-ES' },
       { url: `https://api.themoviedb.org/3/trending/tv/week?api_key=${apiKey}&language=es-ES&page=1`, mediaType: 'tv', lang: 'es-ES' },
+      { url: `https://api.themoviedb.org/3/trending/tv/week?api_key=${apiKey}&language=es-ES&page=2`, mediaType: 'tv', lang: 'es-ES' },
+      { url: `https://api.themoviedb.org/3/movie/popular?api_key=${apiKey}&language=es-ES&page=1`, mediaType: 'movie', lang: 'es-ES' },
+      { url: `https://api.themoviedb.org/3/movie/popular?api_key=${apiKey}&language=es-ES&page=2`, mediaType: 'movie', lang: 'es-ES' },
+      { url: `https://api.themoviedb.org/3/movie/now_playing?api_key=${apiKey}&language=es-ES&page=1`, mediaType: 'movie', lang: 'es-ES' },
+      { url: `https://api.themoviedb.org/3/tv/popular?api_key=${apiKey}&language=es-ES&page=1`, mediaType: 'tv', lang: 'es-ES' },
+      { url: `https://api.themoviedb.org/3/tv/popular?api_key=${apiKey}&language=es-ES&page=2`, mediaType: 'tv', lang: 'es-ES' },
+      { url: `https://api.themoviedb.org/3/tv/on_the_air?api_key=${apiKey}&language=es-ES&page=1`, mediaType: 'tv', lang: 'es-ES' },
       { url: `https://api.themoviedb.org/3/trending/movie/day?api_key=${apiKey}&language=en-US&page=1`, mediaType: 'movie', lang: 'en-US' },
       { url: `https://api.themoviedb.org/3/trending/tv/day?api_key=${apiKey}&language=en-US&page=1`, mediaType: 'tv', lang: 'en-US' },
     ];
@@ -214,73 +222,206 @@ export async function refreshBingetrixAndTmdb(): Promise<SourceRefreshMetric> {
   }
 }
 
+const MOVIDY_DEEP_GENRES: ReadonlyArray<{ slug: string; label: string }> = [
+  { slug: 'accion', label: 'Acción' },
+  { slug: 'aventura', label: 'Aventura' },
+  { slug: 'animacion', label: 'Animación' },
+  { slug: 'ciencia-ficcion', label: 'Ciencia ficción' },
+  { slug: 'comedia', label: 'Comedia' },
+  { slug: 'crimen', label: 'Crimen' },
+  { slug: 'documental', label: 'Documental' },
+  { slug: 'drama', label: 'Drama' },
+  { slug: 'familia', label: 'Familia' },
+  { slug: 'fantasia', label: 'Fantasía' },
+  { slug: 'romance', label: 'Romance' },
+  { slug: 'suspense', label: 'Suspense' },
+  { slug: 'terror', label: 'Terror' },
+];
+
+async function scrapeMovidyTargetBatch(
+  targets: Array<{ path: string; mediaType: 'movie' | 'tv'; genres?: string[]; popularityBoost?: number }>,
+  concurrency = 5
+): Promise<number> {
+  let count = 0;
+  const seenSlugs = new Set<string>();
+  await runBoundedPool(targets, concurrency, async (target) => {
+    const html = await fetchMovidyWithMirrorFailover(target.path, '/', 5_500).catch(() => '');
+    if (!html) return;
+    const cards = parseMovidyCardsFromHtml(html);
+    for (const card of cards) {
+      if (!card.posterUrl || !card.slug) continue;
+      const dedupeKey = `${target.mediaType}:${card.slug}`;
+      if (seenSlugs.has(dedupeKey)) continue;
+      seenSlugs.add(dedupeKey);
+      upsertIndexedEntry({
+        id: `movidy-${card.slug}`,
+        mediaType: target.mediaType,
+        title: card.title,
+        originalTitle: card.originalTitle || card.title,
+        altTitle: card.altTitle,
+        year: card.year || 'HD',
+        rating: '',
+        overview: 'Disponible en streaming directo Castellano, Latino y VOSE vía Movidy.',
+        poster: `/api/img-proxy?url=${encodeURIComponent(card.posterUrl)}`,
+        backdrop: `/api/img-proxy?url=${encodeURIComponent(card.posterUrl)}`,
+        movidyUrl: card.movidyUrl,
+        ...(target.genres && target.genres.length > 0 ? { genres: target.genres } : {}),
+        languages: ['Castellano', 'Latino', 'VOSE'],
+        sources: ['movidy'],
+        popularity: 68 + (target.popularityBoost || 0),
+        indexedAt: Date.now(),
+      });
+      count += 1;
+      if (count % 25 === 0) {
+        await yieldToEventLoop();
+      }
+    }
+    await yieldToEventLoop();
+  });
+  return count;
+}
+
 export async function refreshMovidySource(): Promise<SourceRefreshMetric> {
   const started = Date.now();
   let count = 0;
   try {
-    const targets: Array<{ path: string; mediaType: 'movie' | 'tv' }> = [];
-    for (let p = 1; p <= 8; p += 1) {
-      targets.push({ path: p === 1 ? '/pelis/' : `/pelis/page/${p}/`, mediaType: 'movie' });
-      targets.push({ path: p === 1 ? '/shows/' : `/shows/page/${p}/`, mediaType: 'tv' });
+    const targets: Array<{ path: string; mediaType: 'movie' | 'tv'; genres?: string[]; popularityBoost?: number }> = [
+      { path: '/genero/estrenos/', mediaType: 'movie', popularityBoost: 18 },
+      { path: '/genero/popular/', mediaType: 'movie', popularityBoost: 22 },
+      { path: '/genero/popular/page/2/', mediaType: 'movie', popularityBoost: 16 },
+    ];
+    for (let p = 1; p <= 18; p += 1) {
+      targets.push({
+        path: p === 1 ? '/pelis/' : `/pelis/page/${p}/`,
+        mediaType: 'movie',
+        popularityBoost: Math.max(0, 20 - p),
+      });
+    }
+    for (let p = 1; p <= 15; p += 1) {
+      targets.push({
+        path: p === 1 ? '/shows/' : `/shows/page/${p}/`,
+        mediaType: 'tv',
+        popularityBoost: Math.max(0, 18 - p),
+      });
+    }
+    // Tag page 1 of top genres immediately so Cine genre tabs are populated on boot
+    for (const g of MOVIDY_DEEP_GENRES.slice(0, 8)) {
+      targets.push({
+        path: `/genero/${g.slug}/`,
+        mediaType: 'movie',
+        genres: [g.label],
+        popularityBoost: 10,
+      });
     }
 
-    const seenSlugs = new Set<string>();
-    await runBoundedPool(targets, 4, async (target) => {
-      const html = await fetchMovidyWithMirrorFailover(target.path, '/', 5_500).catch(() => '');
-      if (!html) return;
-      const cards = parseMovidyCardsFromHtml(html);
-      for (const card of cards) {
-        if (!card.posterUrl || !card.slug) continue;
-        const dedupeKey = `${target.mediaType}:${card.slug}`;
-        if (seenSlugs.has(dedupeKey)) continue;
-        seenSlugs.add(dedupeKey);
-        upsertIndexedEntry({
-          id: `movidy-${card.slug}`,
-          mediaType: target.mediaType,
-          title: card.title,
-          originalTitle: card.originalTitle || card.title,
-          altTitle: card.altTitle,
-          year: card.year || 'HD',
-          rating: '',
-          overview: 'Disponible en streaming directo Castellano, Latino y VOSE vía Movidy.',
-          poster: `/api/img-proxy?url=${encodeURIComponent(card.posterUrl)}`,
-          backdrop: `/api/img-proxy?url=${encodeURIComponent(card.posterUrl)}`,
-          movidyUrl: card.movidyUrl,
-          languages: ['Castellano', 'Latino', 'VOSE'],
-          sources: ['movidy'],
-          popularity: 65,
-          indexedAt: Date.now(),
-        });
-        count += 1;
-        if (count % 25 === 0) {
-          await yieldToEventLoop();
-        }
-      }
-      await yieldToEventLoop();
-    });
+    count = await scrapeMovidyTargetBatch(targets, 5);
 
-    const warmCount = count > 0 ? count : countIndexedEntriesBySource('movidy');
+    const warmCount = count > 0 ? countIndexedEntriesBySource('movidy') : countIndexedEntriesBySource('movidy');
     const metric: SourceRefreshMetric = {
       source: 'movidy',
       lastRunAt: started,
-      itemsIndexed: warmCount,
-      ok: warmCount > 0,
+      itemsIndexed: Math.max(count, warmCount),
+      ok: Math.max(count, warmCount) > 0,
       ...(count === 0 && warmCount > 0 ? { error: 'served_warm_cache' } : {}),
     };
     sourceMetrics.set('movidy', metric);
     return metric;
   } catch (err: unknown) {
-    const warmCount = count > 0 ? count : countIndexedEntriesBySource('movidy');
+    const warmCount = countIndexedEntriesBySource('movidy');
     const metric: SourceRefreshMetric = {
       source: 'movidy',
       lastRunAt: started,
-      itemsIndexed: warmCount,
-      ok: warmCount > 0,
+      itemsIndexed: Math.max(count, warmCount),
+      ok: Math.max(count, warmCount) > 0,
       error: getErrorMessage(err, 'movidy_refresh_failed'),
     };
     sourceMetrics.set('movidy', metric);
     return metric;
   }
+}
+
+export async function crawlMovidyDeepWave(waveIndex: number): Promise<number> {
+  const safeWave = Math.max(0, Math.trunc(waveIndex));
+  const targets: Array<{ path: string; mediaType: 'movie' | 'tv'; genres?: string[]; popularityBoost?: number }> = [];
+
+  // Walk deep /pelis/ pages (19..114 across 8 waves of 12 pages)
+  const movieStart = 19 + (safeWave % 8) * 12;
+  for (let p = movieStart; p < movieStart + 12; p += 1) {
+    targets.push({ path: `/pelis/page/${p}/`, mediaType: 'movie', popularityBoost: 2 });
+  }
+
+  // Walk deep /shows/ pages (16..75 across 8 waves of 8 pages)
+  const showStart = 16 + (safeWave % 8) * 8;
+  for (let p = showStart; p < showStart + 8; p += 1) {
+    targets.push({ path: `/shows/page/${p}/`, mediaType: 'tv', popularityBoost: 2 });
+  }
+
+  // Walk genre archives so stored Movidy titles accumulate rich genre tags
+  const genreIdx = safeWave % MOVIDY_DEEP_GENRES.length;
+  const genreCfg = MOVIDY_DEEP_GENRES[genreIdx];
+  if (genreCfg) {
+    for (let gp = 1; gp <= 5; gp += 1) {
+      targets.push({
+        path: gp === 1 ? `/genero/${genreCfg.slug}/` : `/genero/${genreCfg.slug}/page/${gp}/`,
+        mediaType: 'movie',
+        genres: [genreCfg.label],
+        popularityBoost: 6,
+      });
+    }
+  }
+
+  return scrapeMovidyTargetBatch(targets, 4);
+}
+
+async function scrapeGnulaTargetBatch(
+  targets: Array<{ mediaType: 'movie' | 'tv'; page: number; category?: string; popularityBoost?: number }>,
+  force = false,
+  concurrency = 5
+): Promise<number> {
+  let gCount = 0;
+  const seenGnulaIds = new Set<string>();
+  await runBoundedPool(targets, concurrency, async (t) => {
+    const res = await scrapeGnulaCatalog({
+      mediaType: t.mediaType,
+      category: t.category,
+      page: t.page,
+      bypassCache: force,
+    }).catch(() => ({
+      items: [] as Awaited<ReturnType<typeof scrapeGnulaCatalog>>['items'],
+      hasMore: false,
+    }));
+    for (const item of res.items) {
+      if (!item?.id || seenGnulaIds.has(item.id)) continue;
+      seenGnulaIds.add(item.id);
+      const mergedGenres = Array.isArray(item.genres) ? [...item.genres] : [];
+      if (t.category === 'anime' && !mergedGenres.some((g) => /anime/i.test(g))) {
+        mergedGenres.push('Anime');
+      }
+      upsertIndexedEntry({
+        id: item.id,
+        mediaType: item.mediaType,
+        title: item.title,
+        originalTitle: item.originalTitle || item.title,
+        year: item.year || 'HD',
+        rating: item.rating || '',
+        overview: item.overview,
+        poster: item.poster,
+        backdrop: item.backdrop || item.poster,
+        gnulaUrl: item.gnulaUrl,
+        ...(mergedGenres.length > 0 ? { genres: mergedGenres } : {}),
+        languages: item.languages,
+        sources: ['gnula'],
+        popularity: 66 + (t.popularityBoost || 0),
+        indexedAt: Date.now(),
+      });
+      gCount += 1;
+      if (gCount % 25 === 0) {
+        await yieldToEventLoop();
+      }
+    }
+    await yieldToEventLoop();
+  });
+  return gCount;
 }
 
 async function refreshGnulaSource(force = false): Promise<SourceRefreshMetric> {
@@ -297,66 +438,36 @@ async function refreshGnulaSource(force = false): Promise<SourceRefreshMetric> {
     ]).finally(() => {
       if (dirTimer) clearTimeout(dirTimer);
     });
-    const gnulaTargets: Array<{ mediaType: 'movie' | 'tv'; page: number; category?: string }> = [];
-    for (let p = 1; p <= 6; p += 1) {
-      gnulaTargets.push({ mediaType: 'movie', page: p });
-      gnulaTargets.push({ mediaType: 'tv', page: p });
+    const gnulaTargets: Array<{ mediaType: 'movie' | 'tv'; page: number; category?: string; popularityBoost?: number }> = [];
+    for (let p = 1; p <= 12; p += 1) {
+      gnulaTargets.push({ mediaType: 'movie', page: p, popularityBoost: Math.max(0, 14 - p) });
     }
-    gnulaTargets.push({ mediaType: 'tv', category: 'anime', page: 1 });
-    gnulaTargets.push({ mediaType: 'tv', category: 'anime', page: 2 });
+    for (let p = 1; p <= 10; p += 1) {
+      gnulaTargets.push({ mediaType: 'tv', page: p, popularityBoost: Math.max(0, 12 - p) });
+    }
+    for (let p = 1; p <= 4; p += 1) {
+      gnulaTargets.push({ mediaType: 'tv', category: 'anime', page: p, popularityBoost: 4 });
+    }
 
-    const seenGnulaIds = new Set<string>();
-    await runBoundedPool(gnulaTargets, 4, async (t) => {
-      const res = await scrapeGnulaCatalog({
-        mediaType: t.mediaType,
-        category: t.category,
-        page: t.page,
-        bypassCache: force,
-      }).catch(() => ({ items: [] as Awaited<ReturnType<typeof scrapeGnulaCatalog>>['items'], hasMore: false }));
-      for (const item of res.items) {
-        if (!item?.id || seenGnulaIds.has(item.id)) continue;
-        seenGnulaIds.add(item.id);
-        upsertIndexedEntry({
-          id: item.id,
-          mediaType: item.mediaType,
-          title: item.title,
-          originalTitle: item.originalTitle || item.title,
-          year: item.year || 'HD',
-          rating: item.rating || '',
-          overview: item.overview,
-          poster: item.poster,
-          backdrop: item.backdrop || item.poster,
-          gnulaUrl: item.gnulaUrl,
-          languages: item.languages,
-          sources: ['gnula'],
-          popularity: 64,
-          indexedAt: Date.now(),
-        });
-        gCount += 1;
-        if (gCount % 25 === 0) {
-          await yieldToEventLoop();
-        }
-      }
-      await yieldToEventLoop();
-    });
+    gCount = await scrapeGnulaTargetBatch(gnulaTargets, force, 5);
 
-    const warmCount = gCount > 0 ? gCount : countIndexedEntriesBySource('gnula');
+    const warmCount = countIndexedEntriesBySource('gnula');
     const metric: SourceRefreshMetric = {
       source: 'gnula',
       lastRunAt: gStart,
-      itemsIndexed: warmCount,
-      ok: warmCount > 0,
+      itemsIndexed: Math.max(gCount, warmCount),
+      ok: Math.max(gCount, warmCount) > 0,
       ...(gCount === 0 && warmCount > 0 ? { error: 'served_warm_cache' } : {}),
     };
     sourceMetrics.set('gnula', metric);
     return metric;
   } catch (err: unknown) {
-    const warmCount = gCount > 0 ? gCount : countIndexedEntriesBySource('gnula');
+    const warmCount = countIndexedEntriesBySource('gnula');
     const metric: SourceRefreshMetric = {
       source: 'gnula',
       lastRunAt: gStart,
-      itemsIndexed: warmCount,
-      ok: warmCount > 0,
+      itemsIndexed: Math.max(gCount, warmCount),
+      ok: Math.max(gCount, warmCount) > 0,
       error: getErrorMessage(err, 'gnula_refresh_failed'),
     };
     sourceMetrics.set('gnula', metric);
@@ -364,59 +475,158 @@ async function refreshGnulaSource(force = false): Promise<SourceRefreshMetric> {
   }
 }
 
+export async function crawlGnulaDeepWave(waveIndex: number): Promise<number> {
+  const safeWave = Math.max(0, Math.trunc(waveIndex));
+  const targets: Array<{ mediaType: 'movie' | 'tv'; page: number; category?: string; popularityBoost?: number }> = [];
+
+  // Walk deep GnulaHD movies (pages 13..52, 50 cards/page = ~2000 more movies!)
+  const movieStart = 13 + (safeWave % 5) * 8;
+  for (let p = movieStart; p < movieStart + 8; p += 1) {
+    targets.push({ mediaType: 'movie', page: p, popularityBoost: 1 });
+  }
+
+  // Walk deep GnulaHD series (pages 11..35, 50 cards/page = ~1200 more series!)
+  const tvStart = 11 + (safeWave % 5) * 5;
+  for (let p = tvStart; p < tvStart + 5; p += 1) {
+    targets.push({ mediaType: 'tv', page: p, popularityBoost: 1 });
+  }
+
+  // Walk deep GnulaHD anime (pages 5..14)
+  const animePage = 5 + (safeWave % 10);
+  targets.push({ mediaType: 'tv', category: 'anime', page: animePage, popularityBoost: 1 });
+
+  return scrapeGnulaTargetBatch(targets, false, 4);
+}
+
+export interface ParsedSeriesKaoCard {
+  href: string;
+  slug: string;
+  mediaType: 'movie' | 'tv';
+  title: string;
+  poster: string;
+  year?: string;
+}
+
+export function parseSeriesKaoCardsFromHtml(
+  html: string,
+  fallbackType?: 'movie' | 'tv'
+): ParsedSeriesKaoCard[] {
+  if (!html) return [];
+  const results: ParsedSeriesKaoCard[] = [];
+  const seen = new Set<string>();
+  const cardRe =
+    /<a\b[^>]*href=["']((?:https?:\/\/serieskao\.top)?\/(serie|pelicula|ver)\/([^"'#?]+))["'][^>]*>([\s\S]{0,900}?)<\/a>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = cardRe.exec(html)) !== null) {
+    const rawHref = String(m[1] || '').trim();
+    const kind = String(m[2] || '').toLowerCase();
+    const slug = String(m[3] || '').replace(/\/+$/, '').trim();
+    const block = m[4] || '';
+    const href = rawHref.startsWith('http') ? rawHref : `https://serieskao.top${rawHref}`;
+    if (!slug || seen.has(href)) continue;
+
+    const imgMatch = block.match(/<img[^>]+(?:data-src|src)=["']([^"']+)["']/i);
+    const altMatch = block.match(/<img[^>]+alt=["']([^"']{2,140})["']/i);
+    const headingMatch = block.match(/<(?:h[234]|span)[^>]*class=["'][^"']*title[^"']*["'][^>]*>([^<]{2,140})<\//i);
+    const yearTagMatch = block.match(/<span[^>]*class=["'][^"']*year[^"']*["'][^>]*>\s*((?:19|20)\d{2})\s*<\//i);
+    const poster = String(imgMatch?.[1] || '').trim();
+    const rawTitle = String(altMatch?.[1] || headingMatch?.[1] || '').replace(/\s+/g, ' ').trim();
+    const yearFromTitle = rawTitle.match(/\(((?:19|20)\d{2})\)\s*$/)?.[1] || '';
+    const title = rawTitle.replace(/\s*\((?:19|20)\d{2}\)\s*$/, '').trim();
+    if (!title || !poster) continue;
+
+    const year = yearTagMatch?.[1] || yearFromTitle || undefined;
+    const mediaType: 'movie' | 'tv' =
+      kind === 'pelicula' ? 'movie' : kind === 'serie' ? 'tv' : fallbackType || 'tv';
+    seen.add(href);
+    results.push({ href, slug, mediaType, title, poster, ...(year ? { year } : {}) });
+  }
+  return results;
+}
+
+async function scrapeSeriesKaoPages(
+  targets: Array<{ url: string; mediaType: 'movie' | 'tv' }>
+): Promise<number> {
+  let sCount = 0;
+  const seen = new Set<string>();
+  await runBoundedPool(targets, 4, async (target) => {
+    const sHtml = await fetchHtmlSafe(target.url, 'https://serieskao.top/').catch(() => '');
+    if (!sHtml) return;
+    const cards = parseSeriesKaoCardsFromHtml(sHtml, target.mediaType);
+    for (const card of cards) {
+      if (seen.has(card.href)) continue;
+      seen.add(card.href);
+      const posterUrl = card.poster.includes('image.tmdb.org')
+        ? card.poster.replace('/w200/', '/w500/')
+        : `/api/img-proxy?url=${encodeURIComponent(card.poster)}`;
+      upsertIndexedEntry({
+        id: `serieskao-${normalizeCompactCatalogQuery(card.title).slice(0, 32) || card.slug}`,
+        mediaType: card.mediaType,
+        title: card.title,
+        originalTitle: card.title,
+        year: card.year || 'HD',
+        rating: '',
+        overview: 'Disponible por capítulos y HD Español vía SeriesKao.',
+        poster: posterUrl,
+        backdrop: posterUrl,
+        seriesKaoUrl: card.href,
+        languages: ['Latino', 'Castellano', 'VOSE'],
+        sources: ['serieskao'],
+        popularity: 26,
+        indexedAt: Date.now(),
+      });
+      sCount += 1;
+      if (sCount % 25 === 0) {
+        await yieldToEventLoop();
+      }
+    }
+    await yieldToEventLoop();
+  });
+  return sCount;
+}
+
 async function refreshSeriesKaoSource(): Promise<SourceRefreshMetric> {
   const sStart = Date.now();
   let sCount = 0;
   try {
-    const sHtml = await fetchHtmlSafe('https://serieskao.top/', 'https://serieskao.top/');
-    if (sHtml) {
-      const linkRe =
-        /<a[^>]+href="(https?:\/\/serieskao\.top\/(?:serie|pelicula|ver)\/[^"]+)"[^>]*>[\s\S]{0,400}?<img[^>]+src="([^"]+)"[^>]*alt="([^"]+)"/gi;
-      let m: RegExpExecArray | null;
-      while ((m = linkRe.exec(sHtml)) !== null && sCount < 10) {
-        const href = String(m[1] || '').trim();
-        const poster = String(m[2] || '').trim();
-        const title = String(m[3] || '').trim();
-        if (!href || !title) continue;
-        const isMovie = href.includes('/pelicula');
-        upsertIndexedEntry({
-          id: `serieskao-${normalizeCompactCatalogQuery(title).slice(0, 32)}`,
-          mediaType: isMovie ? 'movie' : 'tv',
-          title,
-          originalTitle: title,
-          year: 'HD',
-          rating: '',
-          overview: 'Disponible por capítulos y HD Español vía SeriesKao.',
-          poster: poster ? `/api/img-proxy?url=${encodeURIComponent(poster)}` : '',
-          backdrop: poster ? `/api/img-proxy?url=${encodeURIComponent(poster)}` : '',
-          seriesKaoUrl: href,
-          languages: ['Latino', 'Castellano', 'VOSE'],
-          sources: ['serieskao'],
-          popularity: 10,
-          indexedAt: Date.now(),
-        });
-        sCount += 1;
-      }
+    const targets: Array<{ url: string; mediaType: 'movie' | 'tv' }> = [];
+    for (let p = 1; p <= 6; p += 1) {
+      targets.push({ url: p === 1 ? 'https://serieskao.top/series' : `https://serieskao.top/series?page=${p}`, mediaType: 'tv' });
+      targets.push({ url: p === 1 ? 'https://serieskao.top/peliculas' : `https://serieskao.top/peliculas?page=${p}`, mediaType: 'movie' });
     }
+    sCount = await scrapeSeriesKaoPages(targets);
+    const warmCount = countIndexedEntriesBySource('serieskao');
     const metric: SourceRefreshMetric = {
       source: 'serieskao',
       lastRunAt: sStart,
-      itemsIndexed: sCount,
+      itemsIndexed: Math.max(sCount, warmCount),
       ok: true,
     };
     sourceMetrics.set('serieskao', metric);
     return metric;
   } catch (err: unknown) {
+    const warmCount = countIndexedEntriesBySource('serieskao');
     const metric: SourceRefreshMetric = {
       source: 'serieskao',
       lastRunAt: sStart,
-      itemsIndexed: sCount,
-      ok: false,
+      itemsIndexed: Math.max(sCount, warmCount),
+      ok: warmCount > 0,
       error: getErrorMessage(err, 'serieskao_refresh_failed'),
     };
     sourceMetrics.set('serieskao', metric);
     return metric;
   }
+}
+
+export async function crawlSeriesKaoDeepWave(waveIndex: number): Promise<number> {
+  const safeWave = Math.max(0, Math.trunc(waveIndex));
+  const start = 7 + (safeWave % 4) * 4;
+  const targets: Array<{ url: string; mediaType: 'movie' | 'tv' }> = [];
+  for (let p = start; p < start + 4; p += 1) {
+    targets.push({ url: `https://serieskao.top/series?page=${p}`, mediaType: 'tv' });
+    targets.push({ url: `https://serieskao.top/peliculas?page=${p}`, mediaType: 'movie' });
+  }
+  return scrapeSeriesKaoPages(targets);
 }
 
 export async function refreshGnulaAndSeriesKao(force = false): Promise<SourceRefreshMetric[]> {
@@ -620,9 +830,9 @@ export async function refreshSeriesMetroSource(): Promise<SourceRefreshMetric> {
     }
 
     if (htmlPages.length > 0 && activeCatalogPath !== '/') {
-      const extraPageNums = [2, 3, 4, 5, 6, 7, 8, 9, 10];
+      const extraPageNums = Array.from({ length: 19 }, (_, idx) => idx + 2);
       const baseCatalogClean = activeCatalogPath.replace(/\/+$/, '');
-      await runBoundedPool(extraPageNums, 3, async (pageNum) => {
+      await runBoundedPool(extraPageNums, 4, async (pageNum) => {
         const pageUrl = `${activeOrigin}${baseCatalogClean}/page/${pageNum}/`;
         const pageHtml = await fetchHtmlSafe(pageUrl, `${activeOrigin}${activeCatalogPath}`).catch(() => '');
         if (pageHtml && pageHtml.length > 500 && /\/series?\/[a-z0-9-]+/i.test(pageHtml)) {

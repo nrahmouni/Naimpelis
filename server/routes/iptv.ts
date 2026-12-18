@@ -25,6 +25,8 @@ import {
   getIptvSyncMeta,
   refreshLiveIptvRegistry,
 } from '../services/iptvPlaylistService.ts';
+import { isDirectMovistarM3uTrack } from '../services/movistarDirectM3uService.ts';
+import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
 import { normalizeTrackUrl } from '../services/channelHealthProbe.ts';
 import {
@@ -389,6 +391,21 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       const isHevcTrack =
         /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) ||
         /\/live\/ultra-vip\/(?:738727|738728|720483)\b/i.test(src);
+      if (
+        isDirectMovistarM3uTrack(tr) &&
+        !isHevcTrack &&
+        healthStatus !== 'degraded' &&
+        recentFailCount === 0
+      ) {
+        const isHls = /\.m3u8(?:\?|$)/i.test(src) || !/\.ts(?:\?|$)/i.test(src);
+        return (
+          160_000 +
+          (isHls ? 500 : 0) +
+          verifiedUpBonus +
+          latencyPenalty +
+          rebufferPenalty
+        );
+      }
       let unverifiedPriorityTie = 0;
       if (
         ((healthStatus !== 'degraded' && recentFailCount === 0) ||
@@ -480,7 +497,7 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       if (isHevcTrack) {
         return isTvClient
           ? isEs - 2_000 + degradedPenalty
-          : isEs + trustBonus + 150 + verifiedUpBonus + degradedPenalty;
+          : isEs + 150 + degradedPenalty;
       }
       const isSultVo =
         /\/api\/providers\/live\/sult-vo\//i.test(src) || /sult[\s-]*vo/i.test(tr.label || '');
@@ -706,8 +723,14 @@ export function registerIptvAndTdtRoutes(
           }
         }
       }
+      const firstIsHealthyDirectMovistar =
+        Boolean(nextChannels[0]) &&
+        isDirectMovistarM3uTrack(nextChannels[0]) &&
+        isHealthyTrackForHoist(nextChannels[0], false) &&
+        !isPromoTrapStream(String(nextChannels[0].sourceUrl || ''));
       if (
         !appliedManualRule &&
+        !firstIsHealthyDirectMovistar &&
         (ch.id === 'tdt-antena3' || (!isTvClient && ch.id === 'tdt-lasexta') ||
           ch.id === 'tdt-la1' ||
           ch.id === 'tdt-cuatro' ||
@@ -1458,10 +1481,12 @@ export function registerIptvAndTdtRoutes(
           };
         }
 
+        const isRawMpegTs = /\.ts(?:\?|$)/i.test(sourceUrl);
         const isDirectHls =
           track.resolverType === 'tdt_hls' ||
           track.resolverType === 'direct_hls' ||
-          /\.m3u8(\?|$)/i.test(sourceUrl);
+          /\.m3u8(\?|$)/i.test(sourceUrl) ||
+          isRawMpegTs;
 
         if (sourceUrl.startsWith('/api/belix/stream/')) {
           if (!isAnyBelixConnected(belixSessionKey)) {
@@ -1518,7 +1543,16 @@ export function registerIptvAndTdtRoutes(
             new URL(cleanUrl).origin + '/';
           const forceAac = forceAacOverride;
 
-          if (isDvbHeadendStream(cleanUrl)) {
+          const isDirectMpegTs = /\.ts(?:\?|$)/i.test(cleanUrl);
+          if (isDvbHeadendStream(cleanUrl) || isDirectMpegTs) {
+            if (isDirectMpegTs && !isDvbHeadendStream(cleanUrl)) {
+              try {
+                await assertSafeProxyUrl(cleanUrl);
+              } catch {
+                markTrackDown(sourceUrl, 403);
+                return null;
+              }
+            }
             if (triedDvbUrls.has(cleanUrl)) return null;
             triedDvbUrls.add(cleanUrl);
             const activeDvbPath = getActiveDvbSessionPath(cleanUrl, 'hd', !isProbeReq);
@@ -1540,6 +1574,10 @@ export function registerIptvAndTdtRoutes(
                   ts: Date.now(),
                 },
               };
+            }
+            if (isDirectMpegTs && !isDvbHeadendStream(cleanUrl)) {
+              if (!isProbeReq) markTrackDown(sourceUrl, 502);
+              return null;
             }
             const probeManifest = await fetchUpstreamManifestText(cleanUrl, referer, true);
             if (!probeManifest) {

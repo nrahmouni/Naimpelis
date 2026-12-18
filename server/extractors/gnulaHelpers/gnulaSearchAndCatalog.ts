@@ -373,6 +373,44 @@ export async function findGnulaHdUrlByTitle(
   return null;
 }
 
+const GNULA_GENRE_SLUGS: Record<string, string> = {
+  action: 'accion',
+  accion: 'accion',
+  adventure: 'aventura',
+  aventura: 'aventura',
+  animation: 'animacion',
+  animacion: 'animacion',
+  comedy: 'comedia',
+  comedia: 'comedia',
+  crime: 'crimen',
+  crimen: 'crimen',
+  documentary: 'documental',
+  documental: 'documental',
+  drama: 'drama',
+  family: 'familia',
+  familia: 'familia',
+  kids: 'animacion',
+  fantasy: 'fantasia',
+  fantasia: 'fantasia',
+  history: 'historia',
+  historia: 'historia',
+  horror: 'terror',
+  terror: 'terror',
+  music: 'musica',
+  musica: 'musica',
+  mystery: 'misterio',
+  misterio: 'misterio',
+  romance: 'romance',
+  scifi: 'ciencia-ficcion',
+  'ciencia-ficcion': 'ciencia-ficcion',
+  'scifi-tv': 'ciencia-ficcion-y-fantasia',
+  thriller: 'suspenso',
+  suspense: 'suspenso',
+  suspenso: 'suspenso',
+  war: 'belica',
+  belica: 'belica',
+};
+
 /**
  * Scrapes Gnula HD catalog across operational mirrors (ww3.gnulahd.nu, gnulahd.click, gnulahd.bid)
  */
@@ -396,14 +434,32 @@ export async function scrapeGnulaCatalog(opts: {
 
   try {
     let relPath = '/ver/peliculas/';
+    const genreSlug = GNULA_GENRE_SLUGS[category] || '';
     if (query) {
-      relPath = page > 1 ? `/?s=${encodeURIComponent(query)}&pag=${page}` : `/?s=${encodeURIComponent(query)}`;
+      relPath = page > 1 ? `/?s=${encodeURIComponent(query)}&page=${page}` : `/?s=${encodeURIComponent(query)}`;
     } else if (mediaType === 'tv') {
       const base = category === 'anime' ? '/ver/anime/' : '/ver/series/';
-      relPath = page > 1 ? `${base}?pag=${page}` : base;
+      const params = new URLSearchParams();
+      // GnulaHD /ver/series/ uses 'ciencia-ficcion-y-fantasia' and 'drama'/'comedia'/etc.; avoid known empty 'accion' slug on TV
+      const tvGenreSlug =
+        category === 'anime'
+          ? ''
+          : genreSlug === 'accion'
+            ? ''
+            : genreSlug === 'ciencia-ficcion'
+              ? 'ciencia-ficcion-y-fantasia'
+              : genreSlug;
+      if (tvGenreSlug) params.set('genero', tvGenreSlug);
+      if (page > 1) params.set('page', String(page));
+      const qs = params.toString();
+      relPath = qs ? `${base}?${qs}` : base;
     } else {
       const base = category === 'anime' ? '/ver/anime/' : '/ver/peliculas/';
-      relPath = page > 1 ? `${base}?pag=${page}` : base;
+      const params = new URLSearchParams();
+      if (category !== 'anime' && genreSlug) params.set('genero', genreSlug);
+      if (page > 1) params.set('page', String(page));
+      const qs = params.toString();
+      relPath = qs ? `${base}?${qs}` : base;
     }
 
     const [res, jsonHits] = await Promise.all([
