@@ -18,6 +18,7 @@ import { WorldShell } from './worlds/WorldShell';
 import type { useAppController } from '../hooks/useAppController';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { useBackInterceptor } from '../lib/backInterceptor';
+import { openFichaForHistoryItem, openMovieFicha } from '../utils/openFicha';
 
 const MediaCatalogHub = lazyWithRetry(() =>
   import('./MediaCatalogHub').then((m) => ({ default: m.MediaCatalogHub }))
@@ -342,7 +343,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           lang={lang}
           sessionMode={sessionMode}
           savedCount={watchlist.length}
-          onPlayMovie={movie=>{void playback.handlePlayMovie(movie);}}
+          onPlayMovie={(movie) => { openMovieFicha(movie); }}
           isBookmarked={movie=>watchlist.some(item=>String(item.tmdbId||item.id)===String(movie.tmdbId||movie.id)&&(item.mediaType==='tv')===(movie.mediaType==='tv'))}
           onToggleBookmark={movie=>socialActions.handleToggleCatalogFavorite(movie)}
           isAuthenticated={Boolean(c.authUser && !c.authUser.isAnonymous)}
@@ -353,7 +354,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           }
           watchHistory={watchHistory}
           onResumeHistoryItem={(item) => {
-            void playback.handleReplayHistoryItem(item, false);
+            openFichaForHistoryItem(item);
           }}
           onOpenContinueWatchingAll={() => {
             setProfileHubTab('history');
@@ -533,7 +534,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
             });
           }}
           onResumeHistoryItem={(item) => {
-            void playback.handleReplayHistoryItem(item, false);
+            openFichaForHistoryItem(item);
           }}
           onExploreCine={() => {
             setShowWatchlistOnly(false);
@@ -877,8 +878,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     return <React.Suspense fallback={<div role="status" className="p-8 text-center">…</div>}>
       <TrailerFeed lang={lang} movies={quickPool.movies} watchlist={watchlist}
         suspended={suppressHomeSearchOverlay || isPlayerActive}
-        onPlay={movie=>{void playback.handlePlayMovie(movie);}}
-        onDetails={movie=>{const store=useAppStore.getState();store.setRequestedSeriesModal(null);store.setRequestedMovieModal(movie);}}
+        onPlay={movie=>{openMovieFicha(movie);}}
+        onDetails={movie=>{openMovieFicha(movie);}}
         onSave={movie=>socialActions.handleToggleCatalogFavorite(movie)}/>
     </React.Suspense>;
   }
@@ -1308,7 +1309,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
         onPlayMovie={playback.handlePlayMovie}
         onPlaySeriesEpisode={playback.handlePlaySeriesEpisode}
         onPlayCatalaEpisode={playback.handlePlayCatalaEpisode}
-        onReplayHistoryItem={playback.handleReplayHistoryItem}
+        onReplayHistoryItem={(item) => { openFichaForHistoryItem(item); }}
         onRemoveHistoryItem={socialActions.handleRemoveHistoryItem}
         onClearHistory={socialActions.handleClearAllHistory}
         onPlaySportsMatch={playback.handlePlaySportsMatch}

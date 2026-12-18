@@ -377,6 +377,10 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, texture);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, vid);
+        if (!markedReady) {
+          const probe = new Uint8Array(4);
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, probe);
+        }
       } catch {
         disposed = true;
         latestPropsRef.current.onEngineFallback('cors_tainted');

@@ -206,18 +206,14 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
               type="button"
               onPointerEnter={prepareMovie}
               onFocus={prepareMovie}
-              onClick={() => {
+              onClick={(event) => {
                 triggerHaptic('success');
                 if (isSeriesTab && activeHeroSlide.tmdbId) {
                   onOpenSeriesDetails(activeHeroSlide.tmdbId, 1, activeHeroSlide);
                 } else if (isSeriesTab) {
                   onOpenPosterItem({ ...activeHeroSlide, mediaType: 'tv' });
                 } else {
-                  onPlayMovie(
-                    activeHeroSlide,
-                    effectiveCineCastellano ? 'ES' : cineAudioOverride,
-                    effectiveCineCastellano ? { forceSpanish: true } : undefined
-                  );
+                  openDetails(event);
                 }
               }}
               className="rtv-cinematic-primary bg-white text-black hover:bg-zinc-200 min-h-11 px-6 rounded-xl text-sm font-bold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all shadow-sm"

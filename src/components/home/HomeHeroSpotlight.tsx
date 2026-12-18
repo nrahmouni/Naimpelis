@@ -385,10 +385,12 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       } else {
         onPlayMatch(activeSlide.match, activeSlide.preferredChannelIndex);
       }
-    } else if (activeSlide.kind === 'series') {
+    } else if (activeSlide.kind === 'series' || activeSlide.item.mediaType === 'tv') {
       onOpenSeries(activeSlide.item);
+    } else if (onOpenMovieDetails) {
+      onOpenMovieDetails(activeSlide.item);
     } else {
-      onPlayMovie(activeSlide.item);
+      onOpenSeries(activeSlide.item);
     }
   };
 
@@ -665,12 +667,12 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                   onClick={(event) => {
                     triggerHaptic('light');
                     rememberPoster(event.currentTarget);
-                    if (activeSlide.kind === 'series') {
+                    if (activeSlide.kind === 'series' || activeSlide.item.mediaType === 'tv') {
                       onOpenSeries(activeSlide.item);
                     } else if (onOpenMovieDetails) {
                       onOpenMovieDetails(activeSlide.item);
                     } else {
-                      onPlayMovie(activeSlide.item);
+                      onOpenSeries(activeSlide.item);
                     }
                   }}
                   className="rtv-cinematic-secondary min-h-11 px-4 rounded-xl bg-white/14 hover:bg-white/22 border border-white/18 sm:backdrop-blur-md text-sm font-semibold text-white inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap"

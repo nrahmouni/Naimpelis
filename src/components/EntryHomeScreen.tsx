@@ -312,7 +312,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             movies={effectiveHeroMovies}
             series={effectiveHeroSeries}
             liveMatches={liveMatches}
-            onPlayMovie={onPlayMovie||onOpenMovieDetails}
+            onPlayMovie={(m) => onOpenMovieDetails(m)}
             onOpenMovieDetails={(m) => onOpenMovieDetails(m)}
             onOpenSeries={(s) => onOpenSeriesPage(s)}
             onPlayMatch={(m, idx = 0) => onPlayMatch(m, idx)}
@@ -602,7 +602,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               </a>
             </div>
             <PosterRail lang={lang} className="rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto custom-scrollbar pb-2">
-              {(kind==='movies'&&items.length>4&&heroLeadMovieId?items.filter(it=>it.id!==heroLeadMovieId):items).slice(0,14).map(item=><CinePosterCard lang={lang} key={kind+'-'+item.id} item={item} forcedKind={kind==='movies'?'movie':'tv'} onSelect={select} onPlay={kind==='movies'?onPlayMovie:onOpenSeriesPage} isBookmarked={isBookmarked?.({...item,mediaType:kind==='movies'?'movie':'tv'})} onToggleBookmark={onToggleBookmark} className="rtv-home-poster-card scroll-snap-item shrink-0"/>)}
+              {(kind==='movies'&&items.length>4&&heroLeadMovieId?items.filter(it=>it.id!==heroLeadMovieId):items).slice(0,14).map(item=><CinePosterCard lang={lang} key={kind+'-'+item.id} item={item} forcedKind={kind==='movies'?'movie':'tv'} onSelect={select} onPlay={kind==='movies'?onOpenMovieDetails:onOpenSeriesPage} isBookmarked={isBookmarked?.({...item,mediaType:kind==='movies'?'movie':'tv'})} onToggleBookmark={onToggleBookmark} className="rtv-home-poster-card scroll-snap-item shrink-0"/>)}
             </PosterRail>
           </section>
         ))}

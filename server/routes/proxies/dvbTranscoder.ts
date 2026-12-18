@@ -56,18 +56,8 @@ export {
   type RollingDvbSeg,
 };
 
-export function remuxDvbTsToAac(
-  segmentUrl: string,
-  referer: string,
-  highPriority = false
-): Promise<Buffer> {
-  return remuxDvbTsToAacWithHealth({
-    segmentUrl,
-    referer,
-    highPriority,
-    isCoolingDown: isDvbUpstreamCoolingDown,
-    markDown: markDvbUpstreamDown,
-  });
+export function remuxDvbTsToAac(segmentUrl: string, referer: string, highPriority = false): Promise<Buffer> {
+  return remuxDvbTsToAacWithHealth({ segmentUrl, referer, highPriority, isCoolingDown: isDvbUpstreamCoolingDown, markDown: markDvbUpstreamDown });
 }
 
 interface LiveDvbRelaySession {
@@ -88,37 +78,22 @@ interface LiveDvbRelaySession {
 
 const DVB_LIVE_ROOT = '/tmp/naim-dvb-live';
 try {
-  // #20: Purge stale /tmp/naim-dvb-live segments from prior restarts on startup
-  if (fs.existsSync(DVB_LIVE_ROOT)) {
-    fs.rmSync(DVB_LIVE_ROOT, { recursive: true, force: true });
-  }
-} catch {
-  // ignore cleanup permission errors
-}
+  if (fs.existsSync(DVB_LIVE_ROOT)) fs.rmSync(DVB_LIVE_ROOT, { recursive: true, force: true });
+} catch {}
 const MAX_LIVE_DVB_SESSIONS = 6;
 const DVB_SESSION_IDLE_MS = 90_000;
 const liveDvbSessions = new Map<string, LiveDvbRelaySession>();
 const inflightDvbSessionStarts = new Map<string, Promise<string | null>>();
-const dvbSessionUpstreamMeta = new LruTtlCache<string, DvbSessionUpstreamRecord>(
-  200,
-  24 * 60 * 60 * 1000
-);
+const dvbSessionUpstreamMeta = new LruTtlCache<string, DvbSessionUpstreamRecord>(200, 24 * 60 * 60 * 1000);
 
 function captureSessionLastMaxSeq(key: string, dir: string): void {
   const remembered = dvbSessionUpstreamMeta.get(key);
   if (!remembered) return;
   const plFile = path.join(dir, 'index.m3u8');
-  void fs.promises
-    .readFile(plFile, 'utf8')
-    .then((raw) => {
-      const seq = extractHighestDvbSegmentSeq(raw);
-      if (seq >= 0) {
-        remembered.lastMaxSeq = Math.max(remembered.lastMaxSeq ?? -1, seq);
-      }
-    })
-    .catch(() => {
-      // ignore if directory was already cleaned up
-    });
+  void fs.promises.readFile(plFile, 'utf8').then((raw) => {
+    const seq = extractHighestDvbSegmentSeq(raw);
+    if (seq >= 0) remembered.lastMaxSeq = Math.max(remembered.lastMaxSeq ?? -1, seq);
+  }).catch(() => {});
 }
 
 export function hasActiveDvbSessionForAccount(rawUpstreamUrl: string): boolean {
@@ -126,9 +101,7 @@ export function hasActiveDvbSessionForAccount(rawUpstreamUrl: string): boolean {
   if (!isXtreamLiveStreamUrl(cleanUpstream)) return false;
   const targetSlotKey = getXtreamSlotKey(cleanUpstream);
   for (const sess of liveDvbSessions.values()) {
-    if (!sess.dead && getXtreamSlotKey(sess.upstreamUrl) === targetSlotKey) {
-      return true;
-    }
+    if (!sess.dead && getXtreamSlotKey(sess.upstreamUrl) === targetSlotKey) return true;
   }
   return false;
 }
@@ -138,29 +111,17 @@ export function hasActiveDvbSessionForProviderHost(baseUrl: string): boolean {
   if (!targetHost) return false;
   const now = Date.now();
   for (const sess of liveDvbSessions.values()) {
-    if (
-      !sess.dead &&
-      now - sess.lastAccessAt < DVB_SESSION_IDLE_MS + 10_000 &&
-      getDvbHostKey(sess.upstreamUrl) === targetHost
-    ) {
-      return true;
-    }
+    if (!sess.dead && now - sess.lastAccessAt < DVB_SESSION_IDLE_MS + 10_000 && getDvbHostKey(sess.upstreamUrl) === targetHost) return true;
   }
   return false;
 }
 
-export function getActiveDvbSessionPath(
-  rawUpstreamUrl: string,
-  profile: 'hd' | 'fast' | 'iptv' = 'hd',
-  touchSession = false
-): string | null {
+export function getActiveDvbSessionPath(rawUpstreamUrl: string, profile: 'hd' | 'fast' | 'iptv' = 'hd', touchSession = false): string | null {
   const sessionKey = buildDvbSessionKey(rawUpstreamUrl, profile);
   const existing = liveDvbSessions.get(sessionKey);
   if (!existing || existing.dead) return null;
   if (existing.lastPlaylistMtimeMs > 0 && Date.now() - existing.lastPlaylistMtimeMs < 28_000) {
-    if (touchSession) {
-      existing.lastAccessAt = Date.now();
-    }
+    if (touchSession) existing.lastAccessAt = Date.now();
     return `/api/dvb-live/${sessionKey}/index.m3u8`;
   }
   return null;
@@ -169,8 +130,7 @@ export function getActiveDvbSessionPath(
 export function hasLiveDvbSessionReady(sessionKey: string): boolean {
   const cleanKey = String(sessionKey || '').replace(/[^a-zA-Z0-9_-]/g, '');
   const existing = liveDvbSessions.get(cleanKey);
-  if (!existing || existing.dead) return false;
-  return existing.lastPlaylistMtimeMs > 0 && Date.now() - existing.lastPlaylistMtimeMs < 32_000;
+  return Boolean(existing && !existing.dead && existing.lastPlaylistMtimeMs > 0 && Date.now() - existing.lastPlaylistMtimeMs < 32_000);
 }
 
 export function destroyLiveDvbSession(key: string): void {
@@ -181,30 +141,18 @@ export function destroyLiveDvbSession(key: string): void {
   captureSessionLastMaxSeq(key, sess.dir);
   sess.dead = true;
   liveDvbSessions.delete(key);
-  try {
-    sess.abortController?.abort();
-  } catch {
-    // ignore
-  }
-  try {
-    sess.proc.kill('SIGKILL');
-  } catch {
-    // ignore
-  }
+  try { sess.abortController?.abort(); } catch {}
+  try { sess.proc.kill('SIGKILL'); } catch {}
   void fs.promises.rm(sess.dir, { recursive: true, force: true }).catch(() => {});
 }
 
 export function destroyAllLiveDvbSessions(): number {
   const keys = Array.from(liveDvbSessions.keys());
-  for (const key of keys) {
-    destroyLiveDvbSession(key);
-  }
+  for (const key of keys) destroyLiveDvbSession(key);
   return keys.length;
 }
 
-export function getActiveDvbSessionCount(): number {
-  return liveDvbSessions.size;
-}
+export const getActiveDvbSessionCount = (): number => liveDvbSessions.size;
 
 setInterval(() => {
   const now = Date.now();

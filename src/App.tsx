@@ -1,7 +1,6 @@
-import { usePlaybackPicker } from './components/PlaybackPicker';
+import { openMovieFicha } from './utils/openFicha';
 import React, { useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'motion/react';
-import { ChannelRowSkeleton } from './components/ui/Skeleton';
 import { pickLang } from './utils/i18n';
 import { socketService } from './services/socket';
 import { triggerHaptic } from './utils/haptics';
@@ -29,16 +28,14 @@ import {
 import { SectionErrorBoundary } from './components/ui/SectionErrorBoundary';
 import { SkipToContentLink } from './components/ui/A11yUtilities';
 import { AppFooter } from './components/ui/AppFooter';
-import { ensureXtreamCatalogSyncStarted } from './hooks/useXtreamProvidersCatalog';
+import { AppPartySidebarBridge } from './components/party/AppPartySidebarBridge';
+import { useAppBootWarmup } from './hooks/useAppBootWarmup';
 import { runViewTransition } from './utils/viewTransition';
 
 // Temporarily disabled until the next Riffi development milestone.
 const RIFFI_ENABLED = false;
 const RiffiCompanion = lazyWithRetry(() => import('./components/riffi/RiffiCompanion').then(m=>({default:m.RiffiCompanion})));
 const RiffiPlayground = lazyWithRetry(() => import('./components/riffi/RiffiPlayground').then(m=>({default:m.RiffiPlayground})));
-const PartySidebar = lazyWithRetry(() =>
-  import('./components/PartySidebar').then((m) => ({ default: m.PartySidebar }))
-);
 const GlobalMusicLayer = lazyWithRetry(() =>
   import('./components/music/GlobalMusicLayer').then((m) => ({ default: m.GlobalMusicLayer }))
 );
@@ -53,7 +50,6 @@ const BetaFeatureIntroModal = lazyWithRetry(() =>
 
 export function App() {
   const c = useAppController();
-  const { catalog, picker } = usePlaybackPicker(c);
   const {
     lang, setLang, profile, savedFriends, onlineUsers, setFriendsModalOpen,
     setIncomingInvite, setFriendAddedNotice,
@@ -100,49 +96,7 @@ export function App() {
   const openRiffi = useCallback(()=>setRiffiOpen(true),[]);
   const closeRiffi = useCallback(()=>setRiffiOpen(false),[]);
 
-  useEffect(() => {
-    // Load CJK webfont only when Chinese UI language is active (saves initial mobile bandwidth)
-    if (lang !== 'zh' || typeof document === 'undefined') return;
-    const id = 'rtv-font-noto-sc';
-    if (document.getElementById(id)) return;
-    const link = document.createElement('link');
-    link.id = id;
-    link.rel = 'stylesheet';
-    link.href = 'https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;600;700&display=swap';
-    document.head.appendChild(link);
-  }, [lang]);
-
-  useEffect(() => {
-    // Preload primary Cine/TV/Sports hub chunk on idle so tab switches are 0ms instant with zero skeleton flash
-    if (typeof window === 'undefined') return;
-    let cancelled = false;
-    const warmHub = () => {
-      if (cancelled) return;
-      void import('./components/MediaCatalogHub').catch(() => {});
-      void import('./components/catalog/LiveTvWorldView').catch(() => {});
-      void import('./components/catalog/FootballWorldView').catch(() => {});
-    };
-    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
-    if (typeof ric === 'function') {
-      ric(warmHub, { timeout: 900 });
-    } else {
-      const t = window.setTimeout(warmHub, 450);
-      return () => {
-        cancelled = true;
-        window.clearTimeout(t);
-      };
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    // Start the existing bounded progressive catalog sync once at app mount.
-    // The backend owns provider credentials; the browser receives previews
-    // and uses paginated browsing rather than rendering an entire catalog.
-    ensureXtreamCatalogSyncStarted(false);
-  }, []);
+  useAppBootWarmup(lang);
 
   useEffect(() => {
     const onGlobalShortcut = (e: KeyboardEvent) => {
@@ -324,107 +278,7 @@ export function App() {
 
   const renderEarlyRoute = () => <AppEarlyRouteBridge controller={c} />;
 
-  const renderPartySidebar = () => (
-    <React.Suspense
-      fallback={
-        <div className="flex-1 p-4">
-          <ChannelRowSkeleton rows={5} />
-        </div>
-      }
-    >
-      <PartySidebar
-        roomId={roomId}
-        currentUser={currentUser}
-        hostId={roomState.hostId}
-        participants={roomState.participants}
-        messages={roomState.messages}
-        lang={lang}
-        effectiveView={effectiveView}
-        onToggleViewMode={toggleViewMode}
-        authUser={authUser}
-        authLoading={authLoading}
-        onSignIn={socialActions.handleGoogleSignIn}
-        onSignOut={socialActions.handleGoogleSignOut}
-        hostOnlyControl={roomState.hostOnlyControl}
-        onToggleHostLock={(nextLocked) => {
-          triggerHaptic('light');
-          socketService.setHostLock(nextLocked);
-        }}
-        roomName={roomName}
-        onRenameRoom={socialActions.handleRenameRoom}
-        hasPin={roomHasPin}
-        currentHostPin={currentHostPin}
-        onSetRoomPin={socialActions.handleSetRoomPin}
-        isCurrentRoomPermanent={isCurrentRoomPermanent}
-        onTogglePermanentRoom={socialActions.handleTogglePermanentRoom}
-        onClaimTvCode={handleClaimTvCode}
-        tvClaimStatus={tvClaimStatus}
-        isRoomPlaying={roomState.videoState.mode !== 'idle' && roomState.videoState.isPlaying}
-        onRemoteTogglePlay={lifecycle.handleRemoteTogglePlay}
-        onRemoteSeekDelta={lifecycle.handleRemoteSeekDelta}
-        onSendTvRemoteCommand={handleSendTvRemoteCommand}
-        onSwitchThisDeviceToTvLobby={lifecycle.handleSwitchThisDeviceToTvLobby}
-        activePoll={roomState.activePoll}
-        roomQueue={roomState.roomQueue}
-        onPlayQueueItem={playback.handlePlayQueueItem}
-        onRemoveFromQueue={(id) => socketService.removeFromQueue(id)}
-        onPromoteQueueItem={(id) => socketService.promoteQueueItem(id)}
-        onReorderQueueItem={(id, dir) => socketService.reorderQueueItem(id, dir)}
-        onRestoreQueueItem={(item) => socketService.addToQueue(item)}
-        onVoteQueueItem={(id) => socketService.voteQueueItem(id, currentUser.id)}
-        onSetParticipantRole={(uid, role) => socketService.setParticipantRole(uid, role)}
-        pinnedMessage={roomState.pinnedMessage}
-        onPinMessage={(msgId) => socketService.pinChatMessage(msgId)}
-        onUnpinMessage={() => socketService.unpinChatMessage()}
-        typingUsers={typingUsers}
-        onTypingChange={(isTyping) => socketService.sendTypingState(currentUser, isTyping)}
-        activeMediaTitle={roomState.videoState.mode !== 'idle' ? roomState.videoState.title : ''}
-        activeMediaPoster={
-          roomState.videoState.mode !== 'idle'
-            ? roomState.videoState.poster || roomState.videoState.backdrop || ''
-            : ''
-        }
-        activeMediaIsLive={
-          roomState.videoState.mode !== 'idle' && Boolean(roomState.videoState.isLive)
-        }
-        currentVideoTimeSec={
-          roomState.videoState.mode !== 'idle' && !roomState.videoState.isLive
-            ? playback.livePlaybackSec || roomState.videoState.currentTime || 0
-            : 0
-        }
-        onSeekToTimestamp={
-          roomState.videoState.mode !== 'idle' && !roomState.videoState.isLive
-            ? (sec) => playback.handleSyncPlayerAction('seek', { currentTime: sec })
-            : undefined
-        }
-        onPlayCustomUrl={playback.handlePlayCustomUrl}
-        onOpenCloudBrowser={lifecycle.handleOpenCloudBrowser}
-        onBrowseCatalog={() => {
-          setIsFloatingRoomOpen(false);
-          enterWorld('cine');
-        }}
-        onStartPollFromQueue={lifecycle.handleStartPollFromQueue}
-        onVotePoll={(pollId, optionId) => socketService.votePoll(pollId, optionId)}
-        onClosePoll={(pollId) => socketService.closePoll(pollId)}
-        initialView="chat"
-        openQueueTrigger={roomState.openQueueTrigger}
-        savedFriends={savedFriends}
-        onlineUsers={onlineUsers}
-        onOpenFriendsModal={() => setFriendsModalOpen(true)}
-        onAddFriend={socialActions.handleAddFriend}
-        onSendDirectRoomInvite={socialActions.handleSendDirectRoomInvite}
-        inviteSentFeedback={inviteSentFeedback}
-        onSendMessage={(txt) => socketService.sendChatMessage(currentUser, txt)}
-        onSendReaction={(em) => socketService.sendReaction(currentUser, em)}
-        onTransferHost={(newId) => socketService.transferHost(newId)}
-        onUpdateProfile={socialActions.handleUpdateProfile}
-        onCreateNewRoom={lifecycle.handleCreateFreshRoom}
-        onSwitchRoom={(targetCode) => lifecycle.handleSwitchActiveRoom(targetCode)}
-        onLeaveRoom={lifecycle.handleLeaveRoom}
-        voiceChat={voiceChat}
-      />
-    </React.Suspense>
-  );
+  const renderPartySidebar = useCallback(() => <AppPartySidebarBridge controller={c} />, [c]);
 
   return (
     <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
@@ -705,7 +559,7 @@ export function App() {
                   }
                 >
                   <SectionErrorBoundary sectionName="Catálogo" lang={lang} resetKey={activeWorld}>
-                    <AppWorldsContent controller={catalog} renderPartySidebar={renderPartySidebar} />
+                    <AppWorldsContent controller={c} renderPartySidebar={renderPartySidebar} />
                   </SectionErrorBoundary>
                   {!roomState.isInActiveGame && !isPlayerFullscreenStage && activeWorld !== 'sala' && activeWorld !== 'trailers' && (
                     <AppFooter lang={lang} />
@@ -715,9 +569,8 @@ export function App() {
             </div>
           </div>
 
-          {picker}
           <AppWorkspaceModalsBridge
-            controller={catalog}
+            controller={c}
             renderPartySidebar={renderPartySidebar}
             onAcceptGameInvite={handleAcceptGameInvite}
             onDismissGameInvite={handleDismissGameInvite}
@@ -760,7 +613,7 @@ export function App() {
                 <RiffiCompanion lang={lang} movies={quickPool.movies} matches={liveScores} world={activeWorld}
                   onGame={openRiffi} onSports={()=>enterWorld('futbol')}
                   signedIn={Boolean(authUser)} onSignOut={socialActions.handleGoogleSignOut} keyboardOpen={isMobileKeyboardOpen}
-                  onMovie={movie=>{void catalog.playback.handlePlayMovie(movie);}}/>
+                  onMovie={movie=>{openMovieFicha(movie);}}/>
               </React.Suspense>
             </SectionErrorBoundary>
           )}
