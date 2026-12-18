@@ -1026,6 +1026,31 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         markStartupStage('mediaAttached');
         markPlaybackTraceEvent('hls_media_attached');
       });
+      // Resume at the playhead unless the rolling playlist has already dropped it.
+      // Never seek over playable media or override a user-controlled DVR position.
+      const resumeLiveLoader = () => {
+        if (cancelled || pendingSwitch || hlsRef.current !== hls || continuity.suspended) return;
+        const current = video.currentTime;
+        let position = current > 0 ? current : -1;
+        if (videoState.isLive && started && !useAppStore.getState().liveDvrEnabled &&
+            !video.paused && video.readyState < 3 && current > 0) {
+          const ranges = video.buffered;
+          let playable = false;
+          for (let i = 0; i < ranges.length; ++i) {
+            if (ranges.start(i) <= current && ranges.end(i) > current + 0.1) playable = true;
+          }
+          const level = hls.levels[hls.loadLevel]?.details;
+          const first = level?.fragments?.[0]?.start;
+          const sync = hls.liveSyncPosition;
+          if (!playable && level?.live && first != null && current + 0.5 < first &&
+              sync != null && Number.isFinite(sync) && sync >= first && sync < level.edge) {
+            position = sync;
+            video.currentTime = sync;
+          }
+        }
+        hls.startLoad(position, started);
+      };
+      let retryScheduledAt: number | null = null;
       hls.on(Hls.Events.LEVEL_LOADED, (_evt, data) => {
         markStartupStage('levelLoaded');
         inspectRouteHeaderFromEvent('level_loaded', data);
@@ -1047,6 +1072,15 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       });
 
       hls.on(Hls.Events.FRAG_LOADED, (_evt, data) => {
+        // A main fragment requested *after* the error proves the loader restarted.
+        // Old in-flight audio or buffered fragments cannot cancel a needed recovery.
+        if (videoState.isLive && data.frag.type === 'main' && retryScheduledAt !== null &&
+            data.frag.stats.loading.start > retryScheduledAt && networkRetryTimer &&
+            hlsRef.current === hls && !cancelled && !pendingSwitch) {
+          clearTimeout(networkRetryTimer);
+          networkRetryTimer = null;
+          retryScheduledAt = null;
+        }
         fragLoadedCount += 1;
         markStartupStage('firstFragmentLoaded');
         clearPreManifestTimer();
@@ -1394,7 +1428,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               try {
                 // Restart the loader, not the MediaSource or manifest session.
                 // Keep the playhead and downloaded video/audio in place.
-                hls.startLoad(video.currentTime > 0 ? video.currentTime : -1);
+                resumeLiveLoader();
                 video.play().catch(() => {});
               } catch {
                 // The persistent-stall tier handles escalation.
@@ -1417,7 +1451,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 setStreamRefreshPhase('reconnecting');
                 setIsBuffering(true);
                 try {
-                  hls.startLoad(video.currentTime > 0 ? video.currentTime : -1);
+                  resumeLiveLoader();
                   video.play().catch(() => {});
                 } catch {
                   // ignore
@@ -1845,14 +1879,18 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             setIsBuffering(true);
           }
           if (networkRetryTimer) clearTimeout(networkRetryTimer);
+          retryScheduledAt = performance.now();
           networkRetryTimer = setTimeout(() => {
             networkRetryTimer = null;
+            retryScheduledAt = null;
             continuity.schedule('network_retry', () => {
               if (cancelled || pendingSwitch || hlsRef.current !== hls) return;
-              const position = videoState.isLive
-                ? (decodedLive && video.currentTime > 0 ? video.currentTime : -1)
-                : (pendingResumeSec ?? video.currentTime);
               traceEngine('network_retry');
+              if (videoState.isLive) {
+                resumeLiveLoader();
+                return;
+              }
+              const position = pendingResumeSec ?? video.currentTime;
               hls.startLoad(Number.isFinite(position) ? position : -1, started);
             });
           }, backoffMs);
@@ -1933,18 +1971,20 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           const liveReconnectMs = computeRetryBackoffMs(networkRecoveries, 1800, 4500);
           liveAutoReconnectTimer = setTimeout(() => {
             liveAutoReconnectTimer = null;
-            if (cancelled || pendingSwitch || hlsRef.current !== hls) return;
-            liveHealthMonitor.reset();
-            lastHealthyClock = -1;
-            healthyClockSince = 0;
-            networkRecoveries = 0;
-            mediaRecoveries = 0;
-            try {
-              hls.startLoad(video.currentTime > 0 ? video.currentTime : -1);
-              void startPlaybackSafely();
-            } catch {
-              // ignore
-            }
+            continuity.schedule('live_reconnect', () => {
+              if (cancelled || pendingSwitch || hlsRef.current !== hls) return;
+              liveHealthMonitor.reset();
+              lastHealthyClock = -1;
+              healthyClockSince = 0;
+              networkRecoveries = 0;
+              mediaRecoveries = 0;
+              try {
+                resumeLiveLoader();
+                void startPlaybackSafely();
+              } catch {
+                // ignore
+              }
+            }, true);
           }, liveReconnectMs);
         } else {
           if (!video.paused && video.readyState >= 3) return;
