@@ -37,7 +37,7 @@ function getResolutionBadge(track: StreamTrack): string {
   if (score >= 300) return '1080p';
   if (score >= 200) return '720p';
   if (score <= 100) return 'SD';
-  return 'HD';
+  return /\bHD\b/i.test([track.quality, track.label].join(' ')) ? 'HD' : '—';
 }
 
 function formatSignalDisplayTitle(track: StreamTrack, idx: number, lang: AppLanguage): string {
@@ -49,9 +49,7 @@ function formatSignalDisplayTitle(track: StreamTrack, idx: number, lang: AppLang
 }
 
 function getSignalHealthBadge(
-  track: StreamTrack,
   idx: number,
-  resLabel: string,
   lang: AppLanguage,
   visualStatus?: VisualFeedStatus
 ): { label: string; textClass: string } {
@@ -61,46 +59,11 @@ function getSignalHealthBadge(
       textClass: 'text-rose-400',
     };
   }
-  if (track.health?.status === 'down' || track.health?.failureReason === 'promo_trap_1001') {
-    return {
-      label: pickLang(lang, { es: 'No disponible', ca: 'No disponible', en: 'Unavailable' }),
-      textClass: 'text-zinc-400',
-    };
-  }
-  const url = String(track.sourceUrl || '').toLowerCase();
-  const rawLbl = String(track.label || '').toLowerCase();
-  const is50fps = /50fps|60fps/i.test(rawLbl);
-  const isBackup = /\/vod-4k\//i.test(url) || /vod\s*4k/i.test(rawLbl);
-
-  if (idx === 0) {
-    return {
-      label: is50fps
-        ? pickLang(lang, { es: 'Principal · 50 fps', ca: 'Principal · 50 fps', en: 'Top · 50 fps' })
-        : pickLang(lang, { es: 'Principal', ca: 'Principal', en: 'Primary' }),
-      textClass: 'text-[#C4B5FD]',
-    };
-  }
-  if (is50fps) {
-    return {
-      label: pickLang(lang, { es: '50 fps', ca: '50 fps', en: '50 fps' }),
-      textClass: 'text-[#C4B5FD]',
-    };
-  }
-  if (isBackup) {
-    return {
-      label: pickLang(lang, { es: 'Respaldo HD', ca: 'Còpia HD', en: 'HD Backup' }),
-      textClass: 'text-sky-300',
-    };
-  }
-  if (url.includes('/api/futbolvivo/live/') || rawLbl.startsWith('futbolvivo')) {
-    return {
-      label: pickLang(lang, { es: 'Directo HD', ca: 'Directe HD', en: 'Live HD' }),
-      textClass: 'text-emerald-300',
-    };
-  }
   return {
-    label: `${pickLang(lang, { es: 'Alternativa', ca: 'Alternativa', en: 'Backup' })} ${resLabel}`,
-    textClass: 'text-[#C2C6D4]',
+    label: idx === 0
+      ? pickLang(lang, { es: 'Principal', ca: 'Principal', en: 'Primary' })
+      : pickLang(lang, { es: 'Alternativa', ca: 'Alternativa', en: 'Backup' }),
+    textClass: 'text-zinc-300',
   };
 }
 
@@ -203,7 +166,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         const prefix = `${mediaTitle || ''} · `;
         const displayTitle = mediaTitle && rawTitle.toLowerCase().startsWith(prefix.toLowerCase()) ? rawTitle.slice(prefix.length) : rawTitle;
         const visualEntry = lookupVisualStatus(tr.sourceUrl, visualStatusByUrl);
-        const healthBadge = getSignalHealthBadge(tr, idx, resLabel, lang, visualEntry?.status);
+        const healthBadge = getSignalHealthBadge(idx, lang, visualEntry?.status);
         return { tr, idx, langCode, qualityScore, resLabel, displayTitle, visualEntry, healthBadge };
       })
       .filter(({tr}) => !isRetiredMovistarLaLigaOctopusSignal(tr))
@@ -410,7 +373,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                 {filteredSignals.map(({ tr, idx, langCode, resLabel, displayTitle, visualEntry }) => {
                   const active = idx === activeTrackIndex;
                   const info = LANGUAGE_LABELS[langCode] || LANGUAGE_LABELS.ES;
-                  const healthBadge = getSignalHealthBadge(tr, idx, resLabel, lang, visualEntry?.status);
+                  const healthBadge = getSignalHealthBadge(idx, lang, visualEntry?.status);
                   return (
                     <button
                       key={`${tr.id || 'sig'}-${idx}`}
@@ -418,7 +381,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                       aria-pressed={active}
                       onClick={() => {
                         triggerHaptic('medium');
-                        onSelectTrack(idx, 0);
+                        if (!active || getFeedHealth(tr, healthNow) !== 'available') onSelectTrack(idx, 0);
                         setDrawerOpen(false);
                       }}
                       className={`w-full min-h-12 px-3.5 py-2.5 rounded-2xl text-left flex items-center justify-between gap-2.5 cursor-pointer transition-all ${
@@ -437,7 +400,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
                             <SourceHealthLabel track={tr} lang={lang} now={healthNow}/>
                           </div>
                           <div className="text-[11px] text-zinc-400 font-mono tabular-nums flex flex-wrap items-center gap-1.5 mt-0.5">
-                            {tr.health?.status !== 'down' && (
+                            {getFeedHealth(tr, healthNow) !== 'unavailable' && (
                               <>
                                 <span className={`font-sans font-semibold ${healthBadge.textClass}`}>{healthBadge.label}</span>
                                 <span aria-hidden="true">·</span>

@@ -1,3 +1,4 @@
+import { indexSeason } from '../../db/episodeIndex.ts';
 import { indexedSeriesDetails } from './indexedSeriesDetails.ts';
 import { ENV } from '../../config/env.ts';
 import type express from 'express';
@@ -53,6 +54,7 @@ export async function fetchTvSeriesDetailsPayload(opts: {
   season?: number;
   lang?: string;
   force?: boolean;
+  backgroundIndex?: boolean;
 }): Promise<any | null> {
   const cleanId = String(opts.cleanId || '').trim();
   if (!/^[1-9]\d{0,9}$/.test(cleanId)) return null;
@@ -68,6 +70,7 @@ export async function fetchTvSeriesDetailsPayload(opts: {
   const attachWarmLanguages = async (
     baseDetails: Record<string, unknown>
   ): Promise<Record<string, unknown>> => {
+    if (opts.backgroundIndex) return baseDetails;
     const activeSeasonNum = Number(baseDetails.activeSeason || requestedSeason) || 1;
     const cachedLangs = !force
       ? tvLangProbeCache.get(`v2|${cleanId}:${activeSeasonNum}:1`)
@@ -115,6 +118,7 @@ export async function fetchTvSeriesDetailsPayload(opts: {
   }
 
   const fromIndex = async (): Promise<any | null> => {
+    if (opts.backgroundIndex) return null;
     const details = await indexedSeriesDetails(cleanId, requestedSeason, isEn).catch(() => null);
     if (!details) return null;
     if (details.episodes.length) tvDetailsFastCache.set(cacheKey, { details, ts: Date.now() });
@@ -331,7 +335,7 @@ export async function fetchTvSeriesDetailsPayload(opts: {
       { details: detailsPayload, ts: Date.now() },
       TV_DETAILS_REDIS_TTL_SEC
     ).catch(() => {});
-    if (isPostgresReady()) {
+    if (!opts.backgroundIndex && isPostgresReady()) {
       setImmediate(() => {
         const parsedYear = parseInt(String(detailsPayload.year || ''), 10);
         const parsedRating = parseFloat(String(detailsPayload.rating || ''));
@@ -344,8 +348,8 @@ export async function fetchTvSeriesDetailsPayload(opts: {
           overview: String(detailsPayload.overview || ''),
           posterUrl: String(detailsPayload.poster || '') || null,
           backdropUrl: String(detailsPayload.backdrop || '') || null,
-          languages: ['ES'],
-        }).catch(() => {});
+          languages: [],
+        }).then(id => id ? indexSeason(id, effectiveSeason, episodes) : 0).catch(() => {});
       });
     }
   }

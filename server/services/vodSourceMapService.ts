@@ -33,6 +33,7 @@ export interface PersistedVodSourceRecord {
   providerId: string | null;
   providerName?: string;
   priority: number;
+  expiresAt?: number;
   healthy: boolean;
   updatedAt: number;
 }
@@ -241,24 +242,11 @@ export function quarantineVodSourceUrl(url: string | undefined | null, reason = 
   const clean = String(url || '').trim();
   if (!clean) return;
   const nowMs = Date.now();
-  const entry = { reason: reason.slice(0, 80), until: nowMs + QUARANTINE_TTL_MS };
+  const ttl = reason === 'track_probe_failed' ? 30_000 : QUARANTINE_TTL_MS;
+  const entry = { reason: reason.slice(0, 80), until: nowMs + ttl };
   quarantinedUrlCache.set(clean, entry);
 
-  // Immediately flag matching records in L1 cache so subsequent option requests skip them at 0ms
-  for (const [, cachedPayload] of sourceMapL1Cache.entries()) {
-    let touched = false;
-    const nextSources = cachedPayload.sources.map((src) => {
-      if (src.sourceUrl === clean || src.resolvedStreamUrl === clean) {
-        touched = true;
-        return { ...src, healthy: false, updatedAt: nowMs };
-      }
-      return src;
-    });
-    if (touched) {
-      cachedPayload.sources = nextSources;
-    }
-  }
-
+  // Apply quarantine at read time. Mutating cached health would outlive the penalty.
   if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
     const qKey = `riffantv:v1:sources:quarantine:${hashSourceUrl(clean)}`;
     void redisSetJson(qKey, entry, QUARANTINE_REDIS_TTL_SEC).catch(() => {});
@@ -306,6 +294,19 @@ function getPersistedVodOptionTier(item: VodMappedOptionItem): number {
   return 1;
 }
 
+// Recognise explicit epoch expiries only. Never infer lifetime from opaque token contents.
+function sourceExpiry(raw: string): number | undefined {
+  try {
+    const url = new URL(raw, 'https://local.invalid');
+    for (const key of ['expires', 'exp', 'Expires', 'expire']) {
+      const value = url.searchParams.get(key);
+      if (value && /^(?:[0-9]{10}|[0-9]{13})$/.test(value)) {
+        return Number(value) * (value.length === 10 ? 1000 : 1);
+      }
+    }
+  } catch { return undefined; }
+}
+
 /**
  * Pure deterministic ranking of mapped VOD options by preferred language, health,
  * Core VOD source tier (Movidy/Gnula/SeriesMetro/BingeTrix strictly > Xtream),
@@ -322,7 +323,11 @@ export function rankVodOptionsByPreference(
     excludeUrls ? Array.from(excludeUrls, (u) => String(u || '').trim()).filter(Boolean) : []
   );
 
-  const enriched: VodMappedOptionItem[] = records.map((rec) => {
+  const now = Date.now();
+  const enriched: VodMappedOptionItem[] = records.filter(rec => {
+    const expiry = rec.expiresAt ?? sourceExpiry(rec.resolvedStreamUrl || rec.sourceUrl);
+    return !expiry || expiry > now + 15_000;
+  }).map((rec) => {
     const playUrl = rec.resolvedStreamUrl || rec.sourceUrl;
     const qInfo =
       getVodSourceQuarantineInfo(playUrl) || getVodSourceQuarantineInfo(rec.sourceUrl);
@@ -386,7 +391,7 @@ function toTrackRecord(rec: PersistedVodSourceRecord): TrackRecord {
     id: rec.id,
     label: rec.label,
     lang: rec.lang,
-    quality: rec.quality || '1080p HD',
+    quality: rec.quality || '',
     sourceUrl: rec.sourceUrl,
     ...(rec.resolvedStreamUrl ? { resolvedStreamUrl: rec.resolvedStreamUrl } : {}),
     resolverType: rec.resolverType,
@@ -395,14 +400,14 @@ function toTrackRecord(rec: PersistedVodSourceRecord): TrackRecord {
 }
 
 function inferResolverTypeFromUrl(url: string, protocol: string): TrackRecord['resolverType'] {
+  if (!/\.(?:m3u8|mp4)(?:[?#]|$)/i.test(url) && !url.startsWith('/api/') && /vidhide|smoothpre|earnvids|morencius|byse|vidara|filelions|streamwish/i.test(extractSourceHost(url))) {
+    return 'vidhide_hls';
+  }
   if (/^\/api\/(?:hls-proxy|vod-manifest)\//i.test(url) || protocol === 'hls' || /\.m3u8(\?|$)/i.test(url)) {
     return 'direct_hls';
   }
   if (/^\/api\/providers\/(?:vod|series-stream)\//i.test(url) || protocol === 'mp4' || /\.mp4(\?|$)/i.test(url)) {
     return 'direct_mp4';
-  }
-  if (/vidhide|smoothpre|earnvids|morencius|byse|vidara|filelions|streamwish/i.test(url)) {
-    return 'vidhide_hls';
   }
   return 'direct_hls';
 }
@@ -502,7 +507,7 @@ export async function loadPersistedVodOptionTree(opts: {
       if (newer) return { payload: newer, layer: 'l1' };
       if (pgSources.length > 0) {
         const mapped: PersistedVodSourceRecord[] = pgSources.map((row, idx) => {
-          const isDown = row.health?.status === 'down' || (row.health?.failCount ?? 0) >= 3;
+          const isDown = row.health?.status === 'down' && row.health.checkedAt >= Date.now() - 300_000;
           const resolverType = inferResolverTypeFromUrl(row.sourceUrl, row.protocol);
           const isPlayableDirect =
             row.sourceUrl.startsWith('/api/') ||
@@ -513,7 +518,7 @@ export async function loadPersistedVodOptionTree(opts: {
             id: sourceId,
             label: row.label,
             lang: normalizeVodLanguageCode(row.lang, row.label),
-            quality: row.quality || '1080p HD',
+            quality: row.quality || '',
             sourceUrl: row.sourceUrl,
             ...(isPlayableDirect ? { resolvedStreamUrl: row.sourceUrl } : {}),
             resolverType,
@@ -522,6 +527,7 @@ export async function loadPersistedVodOptionTree(opts: {
             providerId: row.providerId,
             providerName: inferSourceProviderName(sourceId, row.label, row.sourceUrl, row.providerId),
             priority: row.manualPriority || idx + 1,
+            expiresAt: row.tokenExpiresAt ?? sourceExpiry(row.sourceUrl),
             healthy: !isDown,
             updatedAt: row.updatedAt || Date.now(),
           };
@@ -607,7 +613,9 @@ export async function persistVodSourceMap(opts: {
       continue;
     }
     const playableUrl = String(tr.resolvedStreamUrl || tr.sourceUrl || '').trim();
-    if (!playableUrl || seenUrls.has(playableUrl) || isVodSourceUrlQuarantined(playableUrl)) {
+    const expiresAt = sourceExpiry(playableUrl);
+    if ((expiresAt && expiresAt <= now + 15_000) || playableUrl.length > 16384 ||
+        (tr.sourceUrl?.length || 0) > 16384 || !playableUrl || seenUrls.has(playableUrl) || isVodSourceUrlQuarantined(playableUrl)) {
       continue;
     }
     seenUrls.add(playableUrl);
@@ -620,15 +628,16 @@ export async function persistVodSourceMap(opts: {
       id: idClean,
       label: labelClean,
       lang: normalizedLang,
-      quality: String(tr.quality || '1080p HD').slice(0, 32),
-      sourceUrl: String(tr.sourceUrl || playableUrl).slice(0, 1500),
-      ...(tr.resolvedStreamUrl ? { resolvedStreamUrl: tr.resolvedStreamUrl.slice(0, 1500) } : {}),
+      quality: String(tr.quality || '').slice(0, 32),
+      sourceUrl: String(tr.sourceUrl || playableUrl),
+      ...(tr.resolvedStreamUrl ? { resolvedStreamUrl: tr.resolvedStreamUrl } : {}),
       resolverType: tr.resolverType,
       ...(tr.referer ? { referer: tr.referer.slice(0, 500) } : {}),
       host: extractSourceHost(playableUrl),
       providerId,
       providerName: inferSourceProviderName(idClean, labelClean, playableUrl, providerId),
       priority: i + 1,
+      expiresAt,
       healthy: true,
       updatedAt: now,
     });
@@ -652,7 +661,8 @@ export async function persistVodSourceMap(opts: {
       for (let i = 0; i < records.length; i += 1) {
         const rec = records[i];
         const storeUrl = rec.resolvedStreamUrl || rec.sourceUrl;
-        const protocol: 'hls' | 'mp4' =
+        const protocol: 'hls' | 'mp4' | 'embed' =
+          !rec.resolvedStreamUrl && rec.resolverType === 'vidhide_hls' ? 'embed' :
           rec.resolverType === 'direct_mp4' || /\.mp4(\?|$)/i.test(storeUrl) ? 'mp4' : 'hls';
         await upsertMasterStreamSource({
           entityType,
@@ -661,6 +671,7 @@ export async function persistVodSourceMap(opts: {
           externalId: rec.id,
           protocol,
           sourceUrl: storeUrl,
+          tokenExpiresAt: rec.expiresAt,
           label: rec.label,
           lang: rec.lang,
           quality: rec.quality,

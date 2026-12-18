@@ -6,7 +6,7 @@
  * `sports_events`, `event_channels`, `epg_programs`, `stream_health`) without blocking the API.
  */
 import { isPostgresReady, pgQuery } from '../db/postgresClient.ts';
-import { redisAcquireRawLock, redisReleaseLock } from '../db/redisClient.ts';
+import { redisAcquireRawLock, redisReleaseLock, redisExtendLock, redisGetJson, redisSetJson } from '../db/redisClient.ts';
 import {
   extractProviderIdFromSourceUrl,
   linkChannelToSportsEvent,
@@ -186,7 +186,7 @@ async function syncChannelsAndSourcesInternal(): Promise<{ channels: number; sou
         sourceUrl: tr.sourceUrl,
         label: tr.label || ch.name,
         lang: tr.lang || 'ES',
-        quality: tr.quality || ch.quality || '1080p',
+        quality: tr.quality || ch.quality || '',
         resolutionHeight: parseResolutionHeight(tr.quality, tr.label),
         headers: tr.referer ? { Referer: tr.referer } : {},
         manualPriority: i + 2,
@@ -201,6 +201,43 @@ async function syncChannelsAndSourcesInternal(): Promise<{ channels: number; sou
 
   await invalidateRedisCatalogDomain('channels').catch(() => 0);
   return { channels: channelsCount, sources: sourcesCount };
+}
+
+// Rotate through seasons independently of catalog sort order. Never probe playback slots here.
+async function updateEpisodeIndex() {
+  if (process.env.NODE_ENV === 'test' || process.env.VITEST) return 0;
+  const { ENV } = await import('../config/env.ts');
+  if (!ENV.tmdbApiKey) return 0;
+  const { indexSeason } = await import('../db/episodeIndex.ts');
+  const { fetchTvSeriesDetailsPayload } = await import('../routes/catalog/tvDetailsHandler.ts');
+  const key = 'master:episodes:cursor:v1';
+  const cursor = await redisGetJson<{id: string; season: number}>(key);
+  const page = await pgQuery<{id: string; tmdb_id: number}>(
+    `SELECT id, tmdb_id FROM series WHERE is_active AND merged_into_id IS NULL
+       AND tmdb_id > 0 AND id >= $1 ORDER BY id LIMIT 13`,
+    [cursor?.id || ''], 'episode_index_page');
+  if (!page) return 0;
+  let written = 0;
+  let pos = 0;
+  let season = page.rows[0]?.id === cursor?.id ? cursor?.season || 1 : 1;
+  const deadline = Date.now() + 20000;
+  for (let i = 0; i < 12 && pos < page.rows.length && Date.now() < deadline; i++) {
+    const row = page.rows[pos];
+    const details = await fetchTvSeriesDetailsPayload({
+      cleanId: String(row.tmdb_id), season, backgroundIndex: true,
+    }).catch(() => null);
+    if (details && Number(details.tmdbId) === Number(row.tmdb_id) && details.activeSeason === season) {
+      written += await indexSeason(row.id, season, details.episodes);
+    }
+    const next = Array.isArray(details?.seasons)
+      ? Math.min(...details.seasons.map((item: {seasonNumber: number}) => item.seasonNumber)
+          .filter((n: number) => Number.isSafeInteger(n) && n > season)) : Infinity;
+    if (Number.isFinite(next)) season = next;
+    else { pos++; season = 1; }
+    await yieldToEventLoop();
+  }
+  await redisSetJson(key, { id: page.rows[pos]?.id || '', season }, 604800);
+  return written;
 }
 
 async function syncVodCatalogInternal(opts?: {
@@ -219,6 +256,8 @@ async function syncVodCatalogInternal(opts?: {
     await runRefreshCycle(true).catch(() => null);
   }
 
+  const cursorKey = 'master:vod:entry:v1';
+  const cursor = opts?.forceResync ? '' : (await redisGetJson<string>(cursorKey)) || '';
   const indexed = await pgQuery<{
     entry_key: string;
     media_type: string;
@@ -229,14 +268,14 @@ async function syncVodCatalogInternal(opts?: {
   }>(
     `SELECT entry_key, media_type, title, tmdb_id, year, sources
      FROM catalog_index_entries
-     ORDER BY indexed_at DESC
+     WHERE entry_key > $2 ORDER BY entry_key
      LIMIT $1`,
-    [limit],
+    [limit, cursor],
     'sync_vod_from_catalog_index'
   );
 
   const rowsToSync =
-    indexed?.rows && indexed.rows.length > 0
+    indexed?.rows && (cursor || indexed.rows.length > 0)
       ? indexed.rows
       : getIndexedCatalogEntriesSnapshot(limit).map((entry) => ({
           entry_key: buildEntryKey(entry),
@@ -249,7 +288,7 @@ async function syncVodCatalogInternal(opts?: {
 
   let movies = 0;
   let series = 0;
-  const episodes = 0;
+
   let enrichedCount = 0;
   let processed = 0;
 
@@ -273,7 +312,7 @@ async function syncVodCatalogInternal(opts?: {
         tmdbId: row.tmdb_id,
         title: enriched.canonicalTitle,
         year: parsedYear,
-        languages: ['ES'],
+        languages: [],
         aiEnriched: enriched.enriched,
         popularity: row.tmdb_id ? 60 : 30,
         metadata: { indexedSources: sourcesList },
@@ -287,7 +326,7 @@ async function syncVodCatalogInternal(opts?: {
         tmdbId: row.tmdb_id,
         title: enriched.canonicalTitle,
         year: parsedYear,
-        languages: ['ES'],
+        languages: [],
         aiEnriched: enriched.enriched,
         popularity: row.tmdb_id ? 65 : 35,
         metadata: { indexedSources: sourcesList },
@@ -300,11 +339,16 @@ async function syncVodCatalogInternal(opts?: {
     }
   }
 
+  if (indexed) {
+    const next = indexed.rows.length === limit ? indexed.rows[limit - 1].entry_key : '';
+    await redisSetJson(cursorKey, next, 604800);
+  }
   await Promise.all([
     invalidateRedisCatalogDomain('movies').catch(() => 0),
     invalidateRedisCatalogDomain('series').catch(() => 0),
     invalidateRedisCatalogDomain('search').catch(() => 0),
   ]);
+  const episodes = await updateEpisodeIndex();
   return { movies, series, episodes, enriched: enrichedCount };
 }
 
@@ -515,7 +559,8 @@ export async function runMasterCatalogSync(
 ): Promise<MasterSyncRunSummary> {
   const startedAt = Date.now();
   const lockKey = REDIS_V1_KEYS.workerLock(`master-sync:${scope}`);
-  const lock = await redisAcquireRawLock(lockKey, opts?.lockTtlMs ?? 90_000);
+  const ttl = Math.max(2000, opts?.lockTtlMs ?? 300_000);
+  const lock = await redisAcquireRawLock(lockKey, ttl);
 
   const summary: MasterSyncRunSummary = {
     ok: true,
@@ -547,6 +592,10 @@ export async function runMasterCatalogSync(
     return summary;
   }
 
+  const heartbeat = setInterval(() => {
+    void redisExtendLock(lock, ttl).catch(() => false);
+  }, Math.floor(ttl / 3));
+  heartbeat.unref();
   try {
     if (scope === 'all' || scope === 'providers') {
       try {
@@ -608,6 +657,7 @@ export async function runMasterCatalogSync(
 
     summary.ok = summary.errors.length === 0;
   } finally {
+    clearInterval(heartbeat);
     await redisReleaseLock(lock).catch(() => false);
     summary.finishedAt = Date.now();
     summary.durationMs = summary.finishedAt - startedAt;

@@ -351,7 +351,8 @@ async function computeChannelSignalSelectionFromSource(
     const regChannel = getLiveChannelByIdFromRegistry(cleanChannelId);
     if (regChannel && Array.isArray(regChannel.channels)) {
       candidates = regChannel.channels.map((tr, idx) => {
-        const liveHealth = channelHealthMonitor.getTrackHealth(tr.sourceUrl);
+        const observation = channelHealthMonitor.getTrackHealth(tr.sourceUrl);
+        const liveHealth = freshObservation(observation?.checkedAt) ? observation : null;
         const providerId = extractProviderIdFromSourceUrl(tr.sourceUrl);
         const circuit = providerId ? providerCircuitRegistry.getState(providerId).state : 'CLOSED';
         return computeSignalScore({
@@ -362,7 +363,7 @@ async function computeChannelSignalSelectionFromSource(
           sourceUrl: tr.sourceUrl,
           protocol: tr.resolverType === 'web_embed' ? 'embed' : 'hls',
           lang: tr.lang || 'ES',
-          quality: tr.quality || '1080p',
+          quality: tr.quality || '',
           priorityMode: isDial54ProtectedSource(cleanChannelId, tr.sourceUrl, tr.id) ? 'manual' : 'auto',
           manualPriority: isDial54ProtectedSource(cleanChannelId, tr.sourceUrl, tr.id) ? 1 : idx + 2,
           priorityLocked: isDial54ProtectedSource(cleanChannelId, tr.sourceUrl, tr.id),
@@ -398,12 +399,19 @@ async function computeChannelSignalSelectionFromSource(
   };
 }
 
+function freshObservation(at?: number) {
+  const now = Date.now();
+  return at && at >= now - 300_000 && at <= now + 60_000;
+}
+
 function scoreMasterSourceRecord(
   src: MasterStreamSourceRecord & { health: MasterStreamHealthRecord | null },
   device: SignalDeviceProfile
 ): ScoredSignalCandidate {
-  const liveHealth = channelHealthMonitor.getTrackHealth(src.sourceUrl);
-  const h = src.health;
+  const observed = channelHealthMonitor.getTrackHealth(src.sourceUrl);
+  const h = freshObservation(src.health?.checkedAt) ? src.health : null;
+  const liveHealth = freshObservation(observed?.checkedAt) && (observed?.checkedAt ?? 0) >= (h?.checkedAt ?? 0)
+    ? observed : null;
   const providerId = src.providerId || extractProviderIdFromSourceUrl(src.sourceUrl);
   const circuit = providerId ? providerCircuitRegistry.getState(providerId).state : 'CLOSED';
 
@@ -505,77 +513,86 @@ export async function refreshStreamHealthAndSignalScores(opts?: {
   let sourcesScored = 0;
 
   if (isPostgresReady()) {
-    const sources = await listMasterStreamSources({ activeOnly: true, limit: 400 });
-    const now = Date.now();
-    for (const src of sources) {
-      const liveHealth = channelHealthMonitor.getTrackHealth(src.sourceUrl);
-      const status = liveHealth?.status || src.health?.status || 'unknown';
-      const ttffMs = liveHealth?.latencyMs ?? src.health?.ttffMs ?? null;
-      const failCount = Math.max(liveHealth?.failCount ?? 0, src.health?.failCount ?? 0);
-      const recentErrors = Math.max(liveHealth?.qoeFailures ?? 0, src.health?.recentErrors ?? 0);
-      const prevSucc = src.health?.successCount ?? (status === 'up' ? 1 : 0);
-      const successCount = status === 'up' ? prevSucc + 1 : prevSucc;
-      const total = Math.max(1, successCount + failCount);
-      const successRate = Number((successCount / total).toFixed(3));
-      const stabilityScore = Math.max(10, Math.min(100, Math.round(successRate * 100 - recentErrors * 8)));
-      const deviceCompat = computeDeviceCompatibilityMap({
-        protocol: src.protocol,
-        drmType: src.drmType,
-        videoCodec: liveHealth?.videoCodec || src.videoCodec,
-        audioCodec: liveHealth?.audioCodec || src.audioCodec,
-        label: src.label,
-        quality: src.quality,
-        audioOnly: liveHealth?.audioOnly,
-      });
+    let afterId = '';
+    for (;;) {
+      const sources = await listMasterStreamSources({ activeOnly: true, limit: 400, afterId });
+      const now = Date.now();
+      for (const src of sources) {
+        const liveHealth = channelHealthMonitor.getTrackHealth(src.sourceUrl);
+        if (!liveHealth?.checkedAt || liveHealth.checkedAt <= (src.health?.checkedAt ?? 0) ||
+            liveHealth.checkedAt > now + 60_000 || liveHealth.checkedAt < now - 300_000 ||
+            liveHealth.status === 'unknown') continue;
+        const status = liveHealth.status;
+        const ttffMs = liveHealth?.latencyMs ?? src.health?.ttffMs ?? null;
+        const failCount = (src.health?.failCount ?? 0) + (status === 'down' ? 1 : 0);
+        const recentErrors = liveHealth.qoeFailures ?? 0;
+        const prevSucc = src.health?.successCount ?? 0;
+        const successCount = status === 'up' ? prevSucc + 1 : prevSucc;
+        const total = Math.max(1, successCount + failCount);
+        const successRate = Number((successCount / total).toFixed(3));
+        const stabilityScore = Math.max(10, Math.min(100, Math.round(successRate * 100 - recentErrors * 8)));
+        const deviceCompat = computeDeviceCompatibilityMap({
+          protocol: src.protocol,
+          drmType: src.drmType,
+          videoCodec: liveHealth?.videoCodec || src.videoCodec,
+          audioCodec: liveHealth?.audioCodec || src.audioCodec,
+          label: src.label,
+          quality: src.quality,
+          audioOnly: liveHealth?.audioOnly,
+        });
 
-      const webScore = computeSignalScore({
-        sourceId: src.id,
-        channelId: src.entityId,
-        providerId: src.providerId,
-        label: src.label,
-        sourceUrl: src.sourceUrl,
-        protocol: src.protocol,
-        lang: src.lang,
-        quality: src.quality,
-        drmType: src.drmType,
-        priorityMode: src.priorityMode,
-        manualPriority: src.manualPriority,
-        priorityLocked: src.priorityLocked,
-        status,
-        ttffMs,
-        successRate,
-        failCount,
-        recentErrors,
-        stabilityScore,
-        resolutionHeight: src.resolutionHeight,
-        videoCodec: liveHealth?.videoCodec || src.videoCodec,
-        audioCodec: liveHealth?.audioCodec || src.audioCodec,
-        audioOnly: liveHealth?.audioOnly,
-        device: 'web',
-      }).score;
+        const webScore = computeSignalScore({
+          sourceId: src.id,
+          channelId: src.entityId,
+          providerId: src.providerId,
+          label: src.label,
+          sourceUrl: src.sourceUrl,
+          protocol: src.protocol,
+          lang: src.lang,
+          quality: src.quality,
+          drmType: src.drmType,
+          priorityMode: src.priorityMode,
+          manualPriority: src.manualPriority,
+          priorityLocked: src.priorityLocked,
+          status,
+          ttffMs,
+          successRate,
+          failCount,
+          recentErrors,
+          stabilityScore,
+          resolutionHeight: src.resolutionHeight,
+          videoCodec: liveHealth?.videoCodec || src.videoCodec,
+          audioCodec: liveHealth?.audioCodec || src.audioCodec,
+          audioOnly: liveHealth?.audioOnly,
+          device: 'web',
+        }).score;
 
-      const ok = await upsertStreamHealth({
-        sourceId: src.id,
-        status,
-        healthScore: webScore,
-        ttffMs,
-        latencyMs: ttffMs,
-        successRate,
-        successCount,
-        failCount,
-        recentErrors,
-        stabilityScore,
-        resolutionWidth: null,
-        resolutionHeight: src.resolutionHeight,
-        videoCodec: liveHealth?.videoCodec || src.videoCodec,
-        audioCodec: liveHealth?.audioCodec || src.audioCodec,
-        audioOnly: Boolean(liveHealth?.audioOnly),
-        deviceCompat,
-        lastHttpStatus: liveHealth?.statusCode ?? null,
-        lastError: liveHealth?.failureReason ?? null,
-        checkedAt: liveHealth?.checkedAt || now,
-      });
-      if (ok) sourcesScored += 1;
+        const ok = await upsertStreamHealth({
+          sourceId: src.id,
+          status,
+          healthScore: webScore,
+          ttffMs,
+          latencyMs: ttffMs,
+          successRate,
+          successCount,
+          failCount,
+          recentErrors,
+          stabilityScore,
+          resolutionWidth: null,
+          resolutionHeight: src.resolutionHeight,
+          videoCodec: liveHealth?.videoCodec || src.videoCodec,
+          audioCodec: liveHealth?.audioCodec || src.audioCodec,
+          audioOnly: Boolean(liveHealth?.audioOnly),
+          deviceCompat,
+          lastHttpStatus: liveHealth?.statusCode ?? null,
+          lastError: liveHealth?.failureReason ?? null,
+          checkedAt: liveHealth.checkedAt,
+        });
+        if (ok) sourcesScored += 1;
+      }
+      if (sources.length < 400) break;
+      afterId = sources[sources.length - 1].id;
+      await new Promise<void>(resolve => setImmediate(resolve));
     }
   }
 

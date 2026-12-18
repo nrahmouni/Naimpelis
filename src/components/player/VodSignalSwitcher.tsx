@@ -98,13 +98,12 @@ function getVodResolutionBadge(track: StreamTrack): string {
   if (score >= 300) return '1080p';
   if (score >= 200) return '720p';
   if (score <= 100) return 'SD';
-  return 'HD';
+  return /\bHD\b/i.test([track.quality, track.label].join(' ')) ? 'HD' : '—';
 }
 
 function cleanVodTrackTitle(track: StreamTrack, idx: number, lang: AppLanguage): string {
   const baseName = extractDistinguishingTrackName(track, idx, lang);
-  const res = getVodResolutionBadge(track);
-  return `${baseName} · ${res}`;
+  return baseName;
 }
 
 export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
@@ -202,7 +201,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
       });
   }, [tracks, activeTrackIndex, mediaTitle, mediaSubtitle, lang]);
 
-  const sourceHealth = summarizeFeedHealth(tracks);
+
   const availableLangs = useMemo(() => {
     const counts = new Map<string, number>();
     for (const item of enriched) {
@@ -226,6 +225,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
     });
   }, [enriched, sourceGroupFilter, langFilter]);
 
+  const sourceHealth = summarizeFeedHealth(filteredServers.map(({tr}) => tr));
   const activeEntry = useMemo(
     () => enriched.find((e) => e.idx === activeTrackIndex) || enriched[0],
     [enriched, activeTrackIndex]
@@ -242,6 +242,8 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
     vodLanguageInfo(activeEntry.langCode, lang);
 
   const activateTrack = (idx: number) => {
+    if (idx === activeTrackIndex && externalWinState !== 'open' &&
+        getFeedHealth(tracks[idx]) === 'available') return;
     triggerHaptic('medium');
     if (externalWinState === 'open' && onSelectExternalServer) {
       onSelectExternalServer(idx);

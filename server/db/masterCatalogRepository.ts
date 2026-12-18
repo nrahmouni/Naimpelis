@@ -791,7 +791,13 @@ export async function upsertMasterStreamSource(input: {
           OR ($2 = 'movie' AND $5 ~ '^movie:tmdb:[0-9]+$' AND tmdb_id = NULLIF(substring($5 from '^movie:tmdb:([0-9]+)$'), '')::integer)
        ORDER BY (id = $5) DESC
        LIMIT 1),
-      (SELECT id FROM episodes WHERE id = $6 LIMIT 1),
+      COALESCE((SELECT id FROM episodes WHERE id = $6 LIMIT 1),
+       (SELECT e.id FROM episodes e JOIN series sr ON sr.id = e.series_id
+        WHERE sr.tmdb_id = substring($6 from '^episode:tmdb:([0-9]{1,9}):s[0-9]+e[0-9]+$')::int
+          AND e.season_number = substring($6 from ':s([0-9]{1,6})e')::int
+          AND e.episode_number = substring($6 from 'e([0-9]{1,6})$')::int
+          AND sr.is_active AND sr.merged_into_id IS NULL AND e.is_active
+        ORDER BY sr.updated_at DESC LIMIT 1)),
       $7, $8, $9, $10, $11,
       $12, $13, $14, $15, $16, $17,
       $18, $19::jsonb, $20, $21,
@@ -832,10 +838,10 @@ export async function upsertMasterStreamSource(input: {
       input.externalId ?? null,
       sourceHash,
       protocol,
-      cleanUrl.slice(0, 1500),
+      cleanUrl,
       String(input.label || 'HD').slice(0, 140),
       String(input.lang || 'ES').slice(0, 16),
-      String(input.quality || '1080p').slice(0, 32),
+      String(input.quality || '').slice(0, 32),
       resHeight,
       input.videoCodec ?? null,
       input.audioCodec ?? null,
@@ -856,6 +862,7 @@ export async function upsertMasterStreamSource(input: {
 }
 
 export async function listMasterStreamSources(opts?: {
+  afterId?: string;
   entityType?: StreamEntityType;
   entityId?: string;
   providerId?: string;
@@ -865,6 +872,10 @@ export async function listMasterStreamSources(opts?: {
   const conds: string[] = [];
   const params: unknown[] = [];
   let idx = 1;
+  if (opts?.afterId !== undefined) {
+    conds.push(`s.id > $${idx++}`);
+    params.push(opts.afterId);
+  }
   if (opts?.entityType) {
     conds.push(`s.entity_type = $${idx++}`);
     params.push(opts.entityType);
@@ -909,7 +920,7 @@ export async function listMasterStreamSources(opts?: {
      FROM stream_sources s
      LEFT JOIN stream_health h ON h.source_id = s.id
      ${where}
-     ORDER BY s.priority_locked DESC,
+     ORDER BY ${opts?.afterId !== undefined ? 's.id ASC,' : ''} s.priority_locked DESC,
               CASE WHEN s.priority_mode = 'manual' THEN 0 ELSE 1 END ASC,
               s.manual_priority ASC,
               COALESCE(h.health_score, 50) DESC
@@ -932,7 +943,7 @@ export async function listMasterStreamSources(opts?: {
     sourceUrl: String(r.source_url),
     label: String(r.label || 'HD'),
     lang: String(r.lang || 'ES'),
-    quality: String(r.quality || '1080p'),
+    quality: String(r.quality || ''),
     resolutionHeight: r.resolution_height !== null ? Number(r.resolution_height) : null,
     videoCodec: r.video_codec ? String(r.video_codec) : null,
     audioCodec: r.audio_codec ? String(r.audio_codec) : null,
