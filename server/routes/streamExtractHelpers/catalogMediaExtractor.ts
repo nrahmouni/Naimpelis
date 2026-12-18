@@ -58,7 +58,6 @@ import { isPostgresReady, pgQuery } from '../../db/postgresClient.ts';
 import {
   getVodSourceTier,
   isCoreVodIntegrationTrack,
-  isXtreamProviderVodTrack,
 } from '../../services/trackRankingService.ts';
 import {
   getAdaptiveExtractorBudgetMs,
@@ -772,13 +771,11 @@ export async function handleCatalogMediaExtract(
     return id.split('-')[0] || 'other';
   };
 
-  const attachDiscoveredIntegrationTracks = async (
-    baseSelection: NonNullable<Awaited<ReturnType<typeof resolveOrderedCandidateTracks>>>,
-    waitBudgetMs: number
-  ): Promise<NonNullable<Awaited<ReturnType<typeof resolveOrderedCandidateTracks>>>> => {
-    if (!allDiscoverySettled && waitBudgetMs > 0) {
-      await withExtractTimeout(fullDiscoveryPromise, waitBudgetMs, undefined);
-    }
+  // The chosen language already has playable media. Attach known alternatives
+  // without delaying first frame to wait for unrelated discovery or an upgrade.
+  const attachReadyBackups = (
+    baseSelection: NonNullable<Awaited<ReturnType<typeof resolveOrderedCandidateTracks>>>
+  ) => {
     const enrichedSnap = buildRankedSnapshot();
     const existingUrls = new Set<string>(
       baseSelection.validTracks
@@ -800,58 +797,6 @@ export async function handleCatalogMediaExtract(
     if (extraBackups.length === 0) return baseSelection;
     orderedTracks = enrichedSnap.orderedTracks;
 
-    const currentPrimaryTier = getVodSourceTier(baseSelection.resolvedTrack);
-    const coreUpgradeCandidates = enrichedSnap.orderedTracks.filter(
-      (tr) => getVodSourceTier(tr) < currentPrimaryTier && isCoreVodIntegrationTrack(tr)
-    );
-
-    if (coreUpgradeCandidates.length > 0 && Date.now() - extractStartedAt < 9_200) {
-      const upgradeResolveBudget = Math.min(3_200, Math.max(900, 9_600 - (Date.now() - extractStartedAt)));
-      const upgraded = await resolveOrderedCandidateTracks({
-        orderedTracks: coreUpgradeCandidates,
-        getLangScore: enrichedSnap.getLangScore,
-        sourcePriority: enrichedSnap.sourcePriority,
-        getTrackHealthScore: enrichedSnap.getTrackHealthScore,
-        isSandboxedFrame,
-        directOnly: true,
-        maxResolveBudgetMs: upgradeResolveBudget,
-        hardStopAt: extractStartedAt + 9_800,
-        deadUrls,
-      });
-
-      if (upgraded && upgraded.resolvedTrack) {
-        const mergedMap = new Map<string, TrackRecord>();
-        for (const tr of [
-          ...upgraded.validTracks,
-          ...extraBackups,
-          ...baseSelection.validTracks,
-        ]) {
-          if (!mergedMap.has(tr.id)) {
-            mergedMap.set(tr.id, tr);
-          }
-        }
-        const reRanked = rankCandidateTracks({
-          allDiscovered: Array.from(mergedMap.values()),
-          preferLang,
-          isVestLink,
-          hasExplicitMovidyUrl,
-          hasExplicitGnulaUrl,
-          healthMap: channelHealthMonitor.getAllTrackStatuses(),
-        }).orderedTracks;
-        const primaryId = upgraded.resolvedTrack.id;
-        const sortedValid = [
-          upgraded.resolvedTrack,
-          ...reRanked.filter((tr) => tr.id !== primaryId),
-        ];
-        return {
-          primaryStreamUrl: upgraded.primaryStreamUrl,
-          primaryMode: upgraded.primaryMode,
-          resolvedTrack: upgraded.resolvedTrack,
-          validTracks: sortedValid,
-        };
-      }
-    }
-
     const mergedSimple = [...baseSelection.validTracks, ...extraBackups].sort(
       (a, b) => getVodSourceTier(a) - getVodSourceTier(b)
     );
@@ -868,7 +813,7 @@ export async function handleCatalogMediaExtract(
     const hasCoreIntegration = snapTracks.some(isCoreVodIntegrationTrack);
     const hasPreferredHls = preferredTracks.some(isBrowserSafeHlsTrack);
     const elapsedMs = Date.now() - extractStartedAt;
-    if (hasPreferredHls && (hasCoreIntegration || elapsedMs >= 2400)) return true;
+    if (hasPreferredHls) return true;
     const distinctPreferredSources = new Set(
       preferredTracks
         .filter((t) => t.resolvedStreamUrl || t.resolverType === 'vidhide_hls' || t.resolverType === 'movidy_embed')
@@ -886,11 +831,7 @@ export async function handleCatalogMediaExtract(
         track.resolvedStreamUrl &&
         (track.resolverType === 'direct_hls' || track.resolverType === 'direct_mp4')
     );
-    // Give Movidy, Gnula, SeriesMetro, and BingeTrix a fair parallel window before letting
-    // fast in-memory Xtream tracks close Wave 1 without VOD servers & language mirrors.
-    if (hasPreferredDirect && (hasCoreIntegration ? elapsedMs >= 1100 : elapsedMs >= 2600)) {
-      return true;
-    }
+    if (hasPreferredDirect) return true;
     return hasCoreIntegration && elapsedMs >= 1600 && snapTracks.length >= 2;
   });
   const fullDiscoveryPromise = all.then(() => { allDiscoverySettled = true; });
@@ -927,19 +868,10 @@ export async function handleCatalogMediaExtract(
       if (wave0Result) {
         const resolvedLang0 = String(wave0Result.resolvedTrack?.lang || '').toUpperCase();
         const matchesPreferred0 =
-          resolvedLang0 === preferLang ||
-          (preferLang === 'EN' && (resolvedLang0 === 'VOSE' || resolvedLang0 === 'EN'));
+          resolvedLang0 === preferLang;
         if (matchesPreferred0) {
-          resolvedSelection = wave0Result;
           orderedTracks = snap0.orderedTracks;
-          const hasCorePrimary0 = isCoreVodIntegrationTrack(wave0Result.resolvedTrack);
-          const hasCoreInWave0 = wave0Result.validTracks.some(isCoreVodIntegrationTrack);
-          if (!hasCorePrimary0 || !hasCoreInWave0 || wave0Result.validTracks.length < 3) {
-            resolvedSelection = await attachDiscoveredIntegrationTracks(
-              resolvedSelection,
-              !hasCorePrimary0 ? 3_000 : 2_200
-            );
-          }
+          resolvedSelection = attachReadyBackups(wave0Result);
         } else {
           wave1FallbackSelection = wave0Result;
         }
@@ -974,26 +906,10 @@ export async function handleCatalogMediaExtract(
       if (wave1Result) {
         const resolvedLang = String(wave1Result.resolvedTrack?.lang || '').toUpperCase();
         const matchesPreferred =
-          resolvedLang === preferLang ||
-          (preferLang === 'EN' && (resolvedLang === 'VOSE' || resolvedLang === 'EN'));
+          resolvedLang === preferLang;
         if (matchesPreferred) {
-          resolvedSelection = wave1Result;
           orderedTracks = snap1.orderedTracks;
-          const hasCoreInWave1 = wave1Result.validTracks.some(isCoreVodIntegrationTrack);
-          const landedOnXtream =
-            Boolean(wave1Result.resolvedTrack) && isXtreamProviderVodTrack(wave1Result.resolvedTrack);
-          const isFragilePrimary =
-            landedOnXtream ||
-            wave1Result.primaryMode === 'direct' ||
-            /\.(?:mkv|avi)(?:$|\?)/i.test(wave1Result.primaryStreamUrl) ||
-            wave1Result.validTracks.length < 3 ||
-            !hasCoreInWave1;
-          if (isFragilePrimary && !allDiscoverySettled) {
-            resolvedSelection = await attachDiscoveredIntegrationTracks(
-              resolvedSelection,
-              landedOnXtream || !hasCoreInWave1 ? 2600 : 900
-            );
-          }
+          resolvedSelection = attachReadyBackups(wave1Result);
         } else {
           // Keep as guaranteed fallback while Wave 2 waits briefly for preferred-language providers
           wave1FallbackSelection = wave1Result;

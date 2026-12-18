@@ -1202,8 +1202,14 @@ export function registerPrePlaybackRoutes(app: Express): void {
         return h?.status === 'up' && age >= 0 && age < 30000 && !h.audioOnly &&
           h.hasVideo !== false && !h.qoeFailures && !h.qoeRebuffers;
       };
+      // A page must be extracted by the client anyway. Hand it off once,
+      // without claiming a positive probe or inventing a playable URL.
+      const needsExtraction = (tr: PreplayTrackInput) =>
+        tr.resolverType === 'sports_channel' && !isDirectPlayableFastUrl(tr.sourceUrl, tr.resolverType);
+      const handoffOnly = workingList.length > 0 && needsExtraction(workingList[0].tr) &&
+        (preferSelectedSignal || workingList.every(e => needsExtraction(e.tr)));
       if (fastMode && !isTvClient && !requireVisualSync && workingList.length > 0 &&
-          recentlyPlayable(workingList[0].tr.sourceUrl) &&
+          (handoffOnly || recentlyPlayable(workingList[0].tr.sourceUrl)) &&
           !isPromoTrapStream(workingList[0].tr.sourceUrl) &&
           !['promo_trap','slate_waiting'].includes(getCachedVisualStatus(workingList[0].tr.sourceUrl)?.status || '')) {
         const fastOrdered = workingList.filter((entry) => {
@@ -1211,14 +1217,14 @@ export function registerPrePlaybackRoutes(app: Express): void {
           const vis = getCachedVisualStatus(src);
           return recentlyPlayable(src) && vis?.status !== 'promo_trap' && vis?.status !== 'slate_waiting' && !isPromoTrapStream(src);
         });
-        const pool = fastOrdered.length > 0 ? fastOrdered : workingList;
+        const pool = handoffOnly || !fastOrdered.length ? workingList.slice(0, 1) : fastOrdered;
         const primary = pool[0];
         const primarySrc = String(primary.tr.sourceUrl || '');
         const candidatePrimaryUrl =
           !process.env.VITEST && !primarySrc.startsWith('/api/providers/live/') && isDvbHeadendStream(primarySrc)
             ? getActiveDvbSessionPath(primarySrc, 'hd', false) || primarySrc
             : primarySrc;
-        const resolvedUrl = isDirectPlayableFastUrl(candidatePrimaryUrl, primary.tr.resolverType)
+        const resolvedUrl = !handoffOnly && isDirectPlayableFastUrl(candidatePrimaryUrl, primary.tr.resolverType)
           ? candidatePrimaryUrl
           : undefined;
         const healthyBackupUrls = pool
@@ -1230,7 +1236,7 @@ export function registerPrePlaybackRoutes(app: Express): void {
         const h = channelHealthMonitor.getTrackHealth(primarySrc);
         const detectedLang = normalizeLangCode(primary.tr.lang || (isChineseIptvStream(primarySrc) ? 'ZH' : 'ES'));
         const fastVerification: PrePlaybackVerificationResult = {
-          signalVerified: recentlyPlayable(primarySrc),
+          signalVerified: !handoffOnly && recentlyPlayable(primarySrc),
           signalLatencyMs: typeof h?.latencyMs === 'number' ? h.latencyMs : 0,
           langVerified: detectedLang === preferLang,
           requestedLang: preferLang,

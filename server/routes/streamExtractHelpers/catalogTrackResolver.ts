@@ -429,30 +429,30 @@ export async function resolveOrderedCandidateTracks(opts: {
   const raceBatchForFirstWinner = (batchIndices: number[]): Promise<CandidateWin | null> => {
     if (batchIndices.length === 0) return Promise.resolve(null);
     return new Promise<CandidateWin | null>((resolve) => {
-      let pending = batchIndices.length;
+      let cursor = 0;
+      let active = 0;
       let settled = false;
-      for (const idx of batchIndices) {
-        resolveSingleCandidate(idx, orderedTracks[idx])
-          .then((res) => {
-            if (!settled && res?.streamUrl) {
+      const pump = () => {
+        if (settled) return;
+        while (active < 4 && cursor < batchIndices.length && Date.now() < deadlineAt) {
+          const idx = batchIndices[cursor++];
+          active++;
+          void resolveSingleCandidate(idx, orderedTracks[idx]).then(result => {
+            if (!settled && result?.streamUrl) {
               settled = true;
-              resolve(res);
-              return;
+              resolve(result);
             }
-            pending -= 1;
-            if (pending <= 0 && !settled) {
-              settled = true;
-              resolve(null);
-            }
-          })
-          .catch(() => {
-            pending -= 1;
-            if (pending <= 0 && !settled) {
-              settled = true;
-              resolve(null);
-            }
+          }).catch(() => undefined).finally(() => {
+            active--;
+            pump();
           });
-      }
+        }
+        if (!active && !settled) {
+          settled = true;
+          resolve(null);
+        }
+      };
+      pump();
     });
   };
 
@@ -462,37 +462,18 @@ export async function resolveOrderedCandidateTracks(opts: {
 
   for (const tierScore of tierScores) {
     if (Date.now() >= deadlineAt) break;
-    // Strict tier gating within each language: resolve all Tier 0 Core VOD tracks before
-    // ever racing Tier 1 secondary or Tier 2 Xtream tracks in the same concurrent batch.
-    for (const sourceTier of [0, 1, 2] as const) {
-      if (Date.now() >= deadlineAt) break;
-      const tierIndices: number[] = [];
-      for (let i = 0; i < orderedTracks.length; i++) {
-        if (
-          getLangScore(orderedTracks[i].lang) === tierScore &&
-          getVodSourceTier(orderedTracks[i]) === sourceTier
-        ) {
-          tierIndices.push(i);
-        }
-      }
-      if (tierIndices.length === 0) continue;
-
-      for (let b = 0; b < tierIndices.length; b += 6) {
-        if (Date.now() >= deadlineAt && b > 0) break;
-        const batchIndices = tierIndices.slice(b, b + 6);
-        const winner = await raceBatchForFirstWinner(batchIndices);
-        if (winner) {
-          primaryStreamUrl = winner.streamUrl;
-          primaryMode = winner.mode;
-          resolvedTrack = winner.updatedTrack;
-          break;
-        }
-      }
-
-      if (primaryStreamUrl) break;
+    // Keep language tiers separate. Give each source tier a slot before
+    // filling remaining slots by rank, without barriers between slow batches.
+    const groups = [0, 1, 2].map(tier => orderedTracks.flatMap((track, idx) =>
+      getLangScore(track.lang) === tierScore && getVodSourceTier(track) === tier ? [idx] : []));
+    const indices = [...groups.flatMap(group => group.slice(0, 1)), ...groups.flatMap(group => group.slice(1))];
+    const winner = await raceBatchForFirstWinner(indices);
+    if (winner) {
+      primaryStreamUrl = winner.streamUrl;
+      primaryMode = winner.mode;
+      resolvedTrack = winner.updatedTrack;
+      break;
     }
-
-    if (primaryStreamUrl) break;
   }
 
   // Final guard against tier starvation: if dead mirrors in higher language tiers consumed

@@ -7,7 +7,6 @@ import { movieRequest } from '../utils/movieRequest';
 import { checkIsNestedSandboxFrame } from '../utils/appSessionHelpers';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Play, Bookmark, Plus, Share2, Clapperboard, RotateCw, ChevronDown, Bell, BellRing } from 'lucide-react';
-import { RiffanSpinner } from './ui/RiffanIcons';
 import { useAppStore } from '../store/useAppStore';
 import {
   AppLanguage,
@@ -136,14 +135,11 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       setReleaseAlertBusy(false);
     }
   }, [item, details, resolvedTmdbForAlert, releaseAlertActive, releaseAlertBusy]);
-  const [forcingSpanish, setForcingSpanish] = useState(false);
-  const [, setForceSpanishStatus] = useState<'idle' | 'found' | 'launched'>('idle');
   const [selectedAudioLang, setSelectedAudioLang] =
     useState<MovieAudioLangPreference>(defaultAudioLang);
   const trailerIframeRef = useRef<HTMLIFrameElement | null>(null);
   const unmuteTimersRef = useRef<number[]>([]);
   const queuedFeedbackTimerRef = useRef<number | null>(null);
-  const forceSpanishCtrlRef = useRef<AbortController | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -305,8 +301,6 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   }, [defaultAudioLang, item?.id]);
 
   useEffect(() => {
-    forceSpanishCtrlRef.current?.abort();
-    forceSpanishCtrlRef.current = null;
     if (!item) {
       setLoading(true);
       setDetails(null);
@@ -317,8 +311,6 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     setLoading(true);
     setPlayTrailer(false);
     setQueuedFeedback(false);
-    setForcingSpanish(false);
-    setForceSpanishStatus('idle');
 
     const mediaType = item.mediaType === 'tv' ? 'tv' : 'movie';
     const idSegment = item.tmdbId || 0;
@@ -358,7 +350,6 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
 
     return () => {
       ctrl.abort();
-      forceSpanishCtrlRef.current?.abort();
     };
   }, [item?.id, item?.tmdbId, item?.mediaType, item?.title, item?.movidyUrl, item?.gnulaUrl, item?.vestUrl, lang, defaultAudioLang]);
 
@@ -377,74 +368,6 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     }, selectedAudioLang, checkIsNestedSandboxFrame()));
   }, [item, details, loading, selectedAudioLang, lang]);
 
-  const handleForceSpanishSearch = useCallback(async () => {
-    if (!item || forcingSpanish) return;
-    triggerHaptic('medium');
-    const isSeriesMedia = (details?.mediaType || item.mediaType) === 'tv';
-    const resolvedId = item.tmdbId || details?.tmdbId;
-    if (isSeriesMedia && resolvedId) {
-      onClose();
-      onOpenSeriesEpisodes(resolvedId, true);
-      return;
-    }
-
-    forceSpanishCtrlRef.current?.abort();
-    const ctrl = new AbortController();
-    forceSpanishCtrlRef.current = ctrl;
-
-    setForcingSpanish(true);
-    setForceSpanishStatus('idle');
-    const idSegment = resolvedId || 0;
-    const movidyParam = item.movidyUrl ? `&movidyUrl=${encodeURIComponent(item.movidyUrl)}` : '';
-    const gnulaParam = item.gnulaUrl ? `&gnulaUrl=${encodeURIComponent(item.gnulaUrl)}` : '';
-    const vestParam = item.vestUrl ? `&vestUrl=${encodeURIComponent(item.vestUrl)}` : '';
-    let latestDetails = details;
-    try {
-      const { data } = await safeFetchJson<{ success?: boolean; details?: MediaRichDetails }>(
-        `/api/catalog/details/movie/${idSegment}?lang=${lang}&title=${encodeURIComponent(
-          item.title || ''
-        )}${movidyParam}${gnulaParam}${vestParam}&force=1&forceSpanish=1`,
-        { signal: ctrl.signal }
-      );
-      if (ctrl.signal.aborted) return;
-      if (data?.success && data?.details) {
-        latestDetails = data.details as MediaRichDetails;
-        setDetails(latestDetails);
-      }
-    } catch (err) {
-      if ((err as Error)?.name === 'AbortError' || ctrl.signal.aborted) return;
-      // fall through to forced stream extraction
-    } finally {
-      if (!ctrl.signal.aborted) {
-        setForcingSpanish(false);
-      }
-    }
-
-    if (ctrl.signal.aborted) return;
-
-    const avail = latestDetails?.availableLanguages;
-    if (Array.isArray(avail) && avail.includes('ES')) {
-      setSelectedAudioLang('ES');
-      setForceSpanishStatus('found');
-    } else {
-      setForceSpanishStatus('launched');
-    }
-    const resolvedMediaType = latestDetails?.mediaType || item.mediaType;
-    const resolvedTmdbId = item.tmdbId || latestDetails?.tmdbId;
-    const enrichedMovie: CatalogMovie = {
-      ...item,
-      mediaType: resolvedMediaType,
-      tmdbId: resolvedTmdbId,
-      originalTitle: item.originalTitle || latestDetails?.originalTitle,
-      year:
-        item.year && item.year !== 'HD'
-          ? item.year
-          : latestDetails?.year || item.year,
-    };
-    onClose();
-    onPlayMovie(enrichedMovie, 'ES', { forceSpanish: true });
-  }, [item, details, forcingSpanish, lang, onClose, onOpenSeriesEpisodes, onPlayMovie]);
-
   if (!item) return null;
 
   const isSeries = (details?.mediaType || item.mediaType) === 'tv';
@@ -459,11 +382,16 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const backdrop = upgradeTmdbArtwork(rawBackdrop, 'w1280');
   const probedLanguages = Array.isArray(details?.availableLanguages) ? details.availableLanguages : [];
   const availableLangSet = new Set<MovieAudioLangPreference>(probedLanguages);
-  const checkingLanguages = loading || forcingSpanish;
+  const checkingLanguages = loading;
   const visibleAudioOptions = AUDIO_LANGUAGE_OPTIONS.filter(opt => availableLangSet.has(opt.code));
 
-  function playAudio(code: MovieAudioLangPreference) {
-    if (!item || checkingLanguages) return;
+  function playAudio(code: MovieAudioLangPreference, forceSpanish = false) {
+    if (!item) return;
+    if (isSeries) {
+      const id = item.tmdbId || details?.tmdbId;
+      if (id) { onClose(); onOpenSeriesEpisodes(id, forceSpanish); }
+      return;
+    }
     triggerHaptic('success');
     const resolvedMediaType = details?.mediaType || item.mediaType;
     const resolvedTmdbId = item.tmdbId || details?.tmdbId;
@@ -478,7 +406,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
           : details?.year || item.year,
     };
     onClose();
-    onPlayMovie(enrichedMovie, code);
+    onPlayMovie(enrichedMovie, code, forceSpanish ? { forceSpanish: true } : undefined);
   }
 
   const ambientGlow = details?.dominantColor || extractSafeAmbientColor(title);
@@ -701,14 +629,12 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     </div>
                   );
                 }
-                if (visibleAudioOptions.length || checkingLanguages) return null;
+                if (visibleAudioOptions.length) return null;
                 return (
                 <>
                   <button
                     type="button"
-                    disabled={checkingLanguages}
                     onClick={() => {
-                      if (checkingLanguages) return;
                       playAudio(selectedAudioLang);
                     }}
                     className="rtv-cta-primary flex-1 sm:flex-initial min-h-[48px] px-6 rounded-xl disabled:opacity-50 disabled:cursor-not-allowed text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-all active:scale-95"
@@ -840,9 +766,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                 <ChevronDown className="w-4 h-4 text-zinc-400 transition-transform group-open:rotate-180 shrink-0" />
               </summary>
               <div className="px-4 pb-4 pt-1">
-                <button type="button" disabled={forcingSpanish} onClick={() => void handleForceSpanishSearch()} className="min-h-11 px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] flex items-center gap-2 text-[13px] sm:text-sm font-medium text-white disabled:opacity-60 cursor-pointer">
-                  {forcingSpanish ? <RiffanSpinner size={16} /> : <RotateCw size={16} aria-hidden="true" />}
-                  {forcingSpanish ? pickLang(lang, { es: 'Buscando…', ca: 'Cercant…', en: 'Searching…' }) : pickLang(lang, { es: 'Buscar de nuevo en castellano', ca: 'Tornar a cercar en castellà', en: 'Search again in Spanish' })}
+                <button type="button" onClick={() => playAudio('ES', true)} className="min-h-11 px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] flex items-center gap-2 text-[13px] sm:text-sm font-medium text-white disabled:opacity-60 cursor-pointer">
+                  <RotateCw size={16} aria-hidden="true" />
+                  {pickLang(lang, { es: 'Buscar de nuevo en castellano', ca: 'Tornar a cercar en castellà', en: 'Search again in Spanish' })}
                 </button>
               </div>
             </details>

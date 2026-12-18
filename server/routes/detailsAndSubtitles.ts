@@ -1,3 +1,4 @@
+import { loadPersistedVodOptionTree } from '../services/vodSourceMapService.ts';
 /**
  * @module server/routes/detailsAndSubtitles
  * @description Rich TMDB media details (trailer, cast, watch providers, language probe) and cloud subtitle search/proxy endpoints.
@@ -247,6 +248,17 @@ export function registerDetailsAndSubtitlesRoutes(
         return res.json({ success: true, details: cached.details });
       }
 
+      // Look up indexed audio while the metadata request is in flight.
+      const indexedAudio = !force && effectiveMediaType === 'movie'
+        ? Promise.race([
+            loadPersistedVodOptionTree({ mediaType: 'movie', tmdbId: cleanId })
+              .then(tree => tree.availableLanguages.filter(code => tree.optionsByLanguage[code].some(opt =>
+                opt.healthy && !opt.quarantined && Date.now() - opt.updatedAt < 5 * 60_000)))
+              .catch(() => []),
+            new Promise<never[]>(resolve => setTimeout(() => resolve([]), 220)),
+          ])
+        : Promise.resolve([]);
+
       const data = await fetchTmdbJson<any>(
         `/${effectiveMediaType}/${cleanId}`,
         {
@@ -341,6 +353,7 @@ export function registerDetailsAndSubtitlesRoutes(
         new Set([primaryTitle, originalTitle, titleHint, ...altLocalizedTitles].filter(Boolean))
       );
 
+      const knownAudio = await indexedAudio;
       const [allVideosResolved, probedLanguages, titleLogoUrl] = await Promise.all([
         (async () => {
           let vids: any[] = Array.isArray(data?.videos?.results) ? data.videos.results : [];
@@ -354,7 +367,7 @@ export function registerDetailsAndSubtitlesRoutes(
           }
           return vids;
         })(),
-        Promise.race([
+        knownAudio.length ? knownAudio : Promise.race([
           probeAvailableLanguages({
             tmdbId: cleanId,
             imdbId: tmdbImdbId,
@@ -445,7 +458,7 @@ export function registerDetailsAndSubtitlesRoutes(
         watchProviders,
       };
 
-      if (availableLanguages.length > 0) {
+      if (availableLanguages.length > 0 && !knownAudio.length) {
         richDetailsCache.set(cacheKey, { details, ts: Date.now() });
       }
       res.json({ success: true, details });

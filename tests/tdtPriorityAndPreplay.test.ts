@@ -12,17 +12,15 @@ test('iptv route promotes Shark Pro 720p for Antena 3 and 4K UHD for laSexta on 
   assert.ok(iptvSrc.includes("ch.id === 'tdt-antena3' || (!isTvClient && ch.id === 'tdt-lasexta')"));
 });
 
-test('prePlaybackVerifier preserves wrapper-timeout signals, expands wave batching, and ranks TV mode safely', () => {
+test('prePlaybackVerifier preserves wrapper-timeout signals, refills a bounded pool, and ranks TV mode safely', () => {
   const preplaySrc = fs.readFileSync(
     path.join(process.cwd(), 'server/services/prePlaybackVerifier.ts'),
     'utf8'
   );
   assert.ok(preplaySrc.includes('!sig.alive && !wrapperTimedOut'));
-  const batches = [...preplaySrc.matchAll(/runWave\(workingList\.slice\((\d+),\s*(\d+)\)\)/g)];
-  assert.equal(batches.length, 2);
-  assert.equal(batches[0][1], '0');
-  assert.equal(batches[0][2], batches[1][1]);
-  assert.ok(Number(batches[1][2]) >= 10);
+  assert.ok(preplaySrc.includes('runWave(workingList.slice(0, 10))'));
+  assert.ok(preplaySrc.includes('const workerCount = Math.min(5, entries.length)'));
+  assert.ok(preplaySrc.includes('if (waveResolved || preplayClosed)'));
   assert.ok(preplaySrc.includes('const isTvClient ='));
   assert.ok(preplaySrc.includes('tvMode: isTvClient'));
   assert.ok(preplaySrc.includes('createPreplayLimiter(12)'));
@@ -35,7 +33,8 @@ test('useLiveAndQueuePlayback retries remaining untried candidates before report
     'utf8'
   );
   assert.ok(hookSrc.includes('const remainingCandidates = orderedCandidates.filter'));
-  assert.ok(hookSrc.includes('const preplayDeadline = Date.now() + 18_500'));
+  assert.ok(hookSrc.includes('const preplayDeadline = Date.now() + 9_000'));
+  assert.ok(hookSrc.includes('++pendingRetries > 1'));
   assert.ok(hookSrc.includes("const pending = preflight.code === 'verification_pending'"));
   assert.ok(hookSrc.includes('preflight = await probe(activeCandidatePool)'));
 });

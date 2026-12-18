@@ -15,7 +15,7 @@ import {
   upsertMasterStreamSource,
 } from '../db/masterCatalogRepository.ts';
 import { redisGetJson, redisSetJson } from '../db/redisClient.ts';
-import { LruTtlCache } from '../utils/lruCache.ts';
+import { LruTtlCache, SingleFlightRegistry } from '../utils/lruCache.ts';
 import { normalizeCompactCatalogQuery, yieldToEventLoop } from './catalogRefreshHelpers/catalogIndexAndScoring.ts';
 
 export type NormalizedVodLang = 'ES' | 'LAT' | 'VOSE' | 'EN';
@@ -67,6 +67,8 @@ const SOURCE_MAP_REDIS_TTL_SEC = 15 * 60;
 const QUARANTINE_TTL_MS = 15 * 60 * 1000;
 const QUARANTINE_REDIS_TTL_SEC = 15 * 60;
 
+type SharedLookup = { payload: PersistedVodSourcePayload; layer: 'redis' | 'postgres' | 'l1' };
+const sourceReads = new SingleFlightRegistry<SharedLookup | null>();
 const sourceMapL1Cache = new LruTtlCache<string, PersistedVodSourcePayload>(600, SOURCE_MAP_L1_TTL_MS);
 const quarantinedUrlCache = new LruTtlCache<string, { reason: string; until: number }>(
   800,
@@ -473,22 +475,22 @@ export async function loadPersistedVodOptionTree(opts: {
     });
   }
 
+  // Single-flight only the raw read. Exclusions, health and language are per viewer.
   if (process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
-    const payload = await redisGetJson<PersistedVodSourcePayload>(redisKey).catch(() => null);
-    if (payload && Array.isArray(payload.sources) && payload.sources.length > 0) {
-      sourceMapL1Cache.set(entityId, payload);
-      return buildOptionTreeFromRecords({
-        entityType,
-        entityId,
-        sourceLayer: 'redis',
-        updatedAt: payload.savedAt || Date.now(),
-        records: payload.sources,
-        preferLang: opts.preferLang,
-        excludeUrls: opts.excludeUrls,
-      });
-    }
-
-    if (isPostgresReady()) {
+    const shared = await sourceReads.run(entityId, async (): Promise<SharedLookup | null> => {
+      const current = () => sourceMapL1Cache.get(entityId);
+      const payload = await Promise.race([
+        redisGetJson<PersistedVodSourcePayload>(redisKey).catch(() => null),
+        new Promise<null>(resolve => setTimeout(() => resolve(null), 100)),
+      ]);
+      const concurrent = current();
+      if (concurrent) return { payload: concurrent, layer: 'l1' };
+      if (payload?.entityId === entityId && payload.entityType === entityType &&
+          Array.isArray(payload.sources) && payload.sources.length) {
+        sourceMapL1Cache.set(entityId, payload);
+        return { payload, layer: 'redis' };
+      }
+      if (!isPostgresReady()) return null;
       const pgSources = await listMasterStreamSources({
         entityType,
         entityId,
@@ -496,6 +498,8 @@ export async function loadPersistedVodOptionTree(opts: {
         limit: 24,
       }).catch(() => []);
 
+      const newer = current();
+      if (newer) return { payload: newer, layer: 'l1' };
       if (pgSources.length > 0) {
         const mapped: PersistedVodSourceRecord[] = pgSources.map((row, idx) => {
           const isDown = row.health?.status === 'down' || (row.health?.failCount ?? 0) >= 3;
@@ -531,17 +535,15 @@ export async function loadPersistedVodOptionTree(opts: {
         };
         sourceMapL1Cache.set(entityId, rebuilt);
         void redisSetJson(redisKey, rebuilt, SOURCE_MAP_REDIS_TTL_SEC).catch(() => {});
-        return buildOptionTreeFromRecords({
-          entityType,
-          entityId,
-          sourceLayer: 'postgres',
-          updatedAt: rebuilt.savedAt,
-          records: mapped,
-          preferLang: opts.preferLang,
-          excludeUrls: opts.excludeUrls,
-        });
+        return { payload: rebuilt, layer: 'postgres' };
       }
-    }
+      return null;
+    });
+    if (shared) return buildOptionTreeFromRecords({
+      entityType, entityId, sourceLayer: shared.layer,
+      updatedAt: shared.payload.savedAt, records: shared.payload.sources,
+      preferLang: opts.preferLang, excludeUrls: opts.excludeUrls,
+    });
   }
 
   return buildOptionTreeFromRecords({

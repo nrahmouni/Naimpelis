@@ -136,6 +136,7 @@ describe('RBTV+ curator, 24/7 ordering & fastMode extraction guard', () => {
     expect(status).toBe(200);
     expect(json.success).toBe(true);
     expect(json.fastMode).toBe(true);
+    expect(json.verification.signalVerified).toBe(false);
     expect(json.resolvedStreamUrl).toBeUndefined();
     expect(json.backupStreamUrl).toBeNull();
     expect(json.healthyBackupUrls).toEqual([]);
