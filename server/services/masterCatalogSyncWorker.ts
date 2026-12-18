@@ -207,15 +207,16 @@ async function syncChannelsAndSourcesInternal(): Promise<{ channels: number; sou
 async function updateEpisodeIndex() {
   if (process.env.NODE_ENV === 'test' || process.env.VITEST) return 0;
   const { ENV } = await import('../config/env.ts');
-  if (!ENV.tmdbApiKey) return 0;
   const { indexSeason } = await import('../db/episodeIndex.ts');
   const { fetchTvSeriesDetailsPayload } = await import('../routes/catalog/tvDetailsHandler.ts');
-  const key = 'master:episodes:cursor:v1';
+  const key = ENV.tmdbApiKey ? 'master:episodes:cursor:v1' : 'master:episodes:indexed:v1';
   const cursor = await redisGetJson<{id: string; season: number}>(key);
   const page = await pgQuery<{id: string; tmdb_id: number}>(
     `SELECT id, tmdb_id FROM series WHERE is_active AND merged_into_id IS NULL
-       AND tmdb_id > 0 AND id >= $1 ORDER BY id LIMIT 13`,
-    [cursor?.id || ''], 'episode_index_page');
+       AND tmdb_id > 0 AND id >= $1
+       AND ($2::boolean OR COALESCE(metadata->>'gnulaUrl', '') <> '')
+       ORDER BY id LIMIT 13`,
+    [cursor?.id || '', Boolean(ENV.tmdbApiKey)], 'episode_index_page');
   if (!page) return 0;
   let written = 0;
   let pos = 0;

@@ -6,7 +6,7 @@ import { logger } from '../../utils/logger.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { fetchTmdbJson } from '../../services/tmdbService.ts';
 import { redisGetJson, redisSetJson } from '../../db/redisClient.ts';
-import { isPostgresReady } from '../../db/postgresClient.ts';
+import { isPostgresReady, pgQuery } from '../../db/postgresClient.ts';
 import { upsertMasterSeries } from '../../db/masterCatalogRepository.ts';
 import { loadPersistedVodOptionTree } from '../../services/vodSourceMapService.ts';
 
@@ -118,10 +118,25 @@ export async function fetchTvSeriesDetailsPayload(opts: {
   }
 
   const fromIndex = async (): Promise<any | null> => {
-    if (opts.backgroundIndex) return null;
     const details = await indexedSeriesDetails(cleanId, requestedSeason, isEn).catch(() => null);
     if (!details) return null;
-    if (details.episodes.length) tvDetailsFastCache.set(cacheKey, { details, ts: Date.now() });
+    if (details.episodes.length) {
+      const snapshot = { details, ts: Date.now() };
+      tvDetailsFastCache.set(cacheKey, snapshot);
+      if (!isTestEnv) {
+        void redisSetJson(redisDetailsKey, snapshot, ENV.tmdbApiKey ? 300 : 21600).catch(() => {});
+        if (!opts.backgroundIndex && isPostgresReady()) {
+          // Link only an existing exact identity. Never create a new series from a fallback.
+          void pgQuery<{id: string}>(
+            `SELECT id FROM series WHERE tmdb_id = $1 AND is_active AND merged_into_id IS NULL
+              ORDER BY updated_at DESC LIMIT 1`, [Number(cleanId)], 'indexed_season_owner'
+          ).then(result => {
+            const id = result?.rows[0]?.id;
+            return id ? indexSeason(id, requestedSeason, details.episodes) : 0;
+          }).catch(() => {});
+        }
+      }
+    }
     return attachWarmLanguages(details);
   };
   if (!ENV.tmdbApiKey && !isTestEnv) return fromIndex();

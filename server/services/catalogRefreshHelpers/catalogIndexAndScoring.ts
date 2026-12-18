@@ -370,7 +370,7 @@ export async function persistCatalogIndexToPostgres(maxRows = 1500): Promise<num
         overview: entry.overview || '',
         posterUrl: entry.poster || null,
         backdropUrl: entry.backdrop || entry.poster || null,
-        languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : ['ES'],
+        languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : [],
         popularity: Number(entry.popularity || 0),
         metadata: entryMeta,
       }).catch(() => null);
@@ -385,7 +385,7 @@ export async function persistCatalogIndexToPostgres(maxRows = 1500): Promise<num
         overview: entry.overview || '',
         posterUrl: entry.poster || null,
         backdropUrl: entry.backdrop || entry.poster || null,
-        languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : ['ES'],
+        languages: Array.isArray(entry.languages) && entry.languages.length > 0 ? entry.languages : [],
         popularity: Number(entry.popularity || 0),
         metadata: entryMeta,
       }).catch(() => null);
