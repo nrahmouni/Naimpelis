@@ -81,7 +81,10 @@ export async function unpackByseToHls(
       sources.find((s) => s.url) ||
       null;
 
-    const rawM3u8 = bestSource?.url || data?.playlist || data?.file || '';
+    const rawM3u8 =
+      typeof data?.playlist === 'string' && /^https?:\/\//i.test(data.playlist)
+        ? data.playlist
+        : bestSource?.url || data?.file || '';
     if (!rawM3u8 || !/^https?:\/\//i.test(rawM3u8)) return null;
 
     return {

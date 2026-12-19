@@ -6863,13 +6863,13 @@ async function probeProviderLiveHealthOnce(
             videoCodec === 'h265' ||
             codecInfo.pixFmt.includes('10le') ||
             codecInfo.pixFmt.includes('10be');
-          const isBrowserOrRemuxableAudio =
+          const isBrowserAudio =
             !codecInfo.audioCodec ||
             ['aac', 'mp3', 'opus', 'vorbis', 'mp2', 'ac3', 'eac3'].includes(codecInfo.audioCodec);
           const isInterlaced = /^(?:tt|bb|tb|bt|top|bottom|tff|bff)$/i.test(codecInfo.fieldOrder || '');
           // Provider segments served via /api/providers/seg/ automatically remux MP2/AC-3/E-AC-3 to AAC-LC.
-          // Only genuinely non-MSE video codecs (HEVC/H.265/10-bit) or unplayable audio should be flagged mseIncompatible.
-          mseIncompatible = Boolean(isHevcOr10Bit || !isBrowserOrRemuxableAudio);
+          // Interlaced feeds and non-browser codecs are flagged mseIncompatible.
+          mseIncompatible = Boolean(isHevcOr10Bit || !isBrowserAudio || isInterlaced);
           if (isInterlaced && height) {
             // Ensure progressive H.264+AAC feeds always outrank 1080i interlaced streams
             height = Math.max(480, height - 180);

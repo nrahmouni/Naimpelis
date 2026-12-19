@@ -782,6 +782,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         capLevelToPlayerSize: netProfile.capLevelToPlayerSize,
       });
       const useLowLatency = Boolean(videoState.isLive && !liveDvrNow && ultraLowNow);
+      // PRO BUFFER BOOST for VOD (Gnula, Movidy, SeriesMetro, Xtream VOD):
+      // Generous forward buffer cushion (120s on mobile/desktop, 45s on TV)
+      // to absorb server rate-limiting and network jitter without micro-stutters.
+      const vodMaxBuf = isTvClient ? 45 : 120;
+      const vodMaxMaxBuf = isTvClient ? 90 : 240;
+      const vodMaxBufferSize = (isTvClient ? 64 : 160) * 1000 * 1000;
       const tvMaxBuf =
         videoState.isLive && liveDvrNow
           ? Math.max(30, netProfile.maxBufferLength)
@@ -789,17 +795,17 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           ? Math.max(isTvClient ? 35 : 100, netProfile.maxBufferLength)
           : isTvClient
           ? Math.min(netProfile.maxBufferLength, 10)
-          : netProfile.maxBufferLength;
+          : Math.max(vodMaxBuf, netProfile.maxBufferLength);
       const tvMaxMaxBuf = videoState.isLive && !useLowLatency && !liveDvrNow
         ? Math.max(tvMaxBuf, isTvClient ? 60 : 120)
         : isTvClient
         ? Math.min(netProfile.maxMaxBufferLength, 18)
-        : netProfile.maxMaxBufferLength;
+        : Math.max(vodMaxMaxBuf, netProfile.maxMaxBufferLength);
       const hls = new Hls({
         enableWorker: !isTvClient,
         progressive: true,
         lowLatencyMode: useLowLatency && !isDvbLiveUrl,
-        startFragPrefetch: !isTvClient && netProfile.allowPrefetch,
+        startFragPrefetch: !videoState.isLive ? !isTvClient : (!isTvClient && netProfile.allowPrefetch),
         testBandwidth: fastAbr.testBandwidth,
         capLevelToPlayerSize: fastAbr.capLevelToPlayerSize,
         startPosition: !videoState.isLive && targetResumeSec > 3 ? targetResumeSec : -1,
@@ -815,17 +821,23 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             ? 5
             : 12,
         maxLiveSyncPlaybackRate: 1,
-        backBufferLength: videoState.isLive && liveDvrNow ? (isTvClient ? 180 : 600) : isTvClient ? 8 : netProfile.tier === 'saver' ? 15 : 30,
+        backBufferLength: videoState.isLive && liveDvrNow
+          ? (isTvClient ? 180 : 600)
+          : videoState.isLive
+          ? (isTvClient ? 8 : netProfile.tier === 'saver' ? 15 : 30)
+          : (isTvClient ? 30 : 60),
         maxBufferLength: tvMaxBuf,
         maxMaxBufferLength: tvMaxMaxBuf,
         ...(videoState.isLive && liveDvrNow
           ? { maxBufferSize: (isTvClient ? 64 : 165) * 1000 * 1000 }
           : videoState.isLive && !useLowLatency
           ? { maxBufferSize: (isTvClient ? 48 : 100) * 1000 * 1000 }
-          : isTvClient
+          : isTvClient && videoState.isLive
           ? { maxBufferSize: 32 * 1000 * 1000 }
+          : !videoState.isLive
+          ? { maxBufferSize: vodMaxBufferSize }
           : {}),
-        maxBufferHole: 0.5,
+        maxBufferHole: !videoState.isLive ? 0.75 : 0.5,
         maxFragLookUpTolerance: 0.25,
         highBufferWatchdogPeriod: 2,
         nudgeOffset: 0.1,
@@ -841,7 +853,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         abrBandWidthUpFactor: fastAbr.abrBandWidthUpFactor,
         manifestLoadPolicy: requestPolicy(manifestMs, manifestMaxRetries, manifestRetryDelayMs),
         playlistLoadPolicy: videoState.isLive ? requestPolicy(10000, 3, 500) : requestPolicy(9000, 3, 300),
-        fragLoadPolicy: videoState.isLive ? requestPolicy(14000, 4, 500) : requestPolicy(18000, 3, 350),
+        fragLoadPolicy: videoState.isLive ? requestPolicy(14000, 4, 500) : requestPolicy(20000, 4, 300),
       });
       hlsRef.current = hls;
       const traceEngine = (phase: string) => {
@@ -1083,7 +1095,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             video.currentTime = sync;
           }
         }
-        hls.startLoad(position, started);
+        if (position !== (video.currentTime > 0 ? video.currentTime : -1)) {
+          hls.startLoad(position, started);
+        } else {
+          hls.startLoad(video.currentTime > 0 ? video.currentTime : -1);
+        }
       };
       let retryScheduledAt: number | null = null;
       hls.on(Hls.Events.LEVEL_LOADED, (_evt, data) => {
