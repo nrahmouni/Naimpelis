@@ -179,6 +179,8 @@ const PROACTIVE_DIRECT_IPV4_PATTERNS = [
   /(\.|^)streamxhd\.(sbs|st)$/i,
   /(\.|^)rojadirectv\.live$/i,
   /(\.|^)tilinhd\.lol$/i,
+  /^fhlsport\d+\./i,
+  /(\.|^)(cdq805neth|c6v3rich82xy8wdiscussion|4kjwn7originaltyd4e7consist)\.xyz$/i,
 ];
 
 const STRICT_TLS_ONLY_HOSTS = [

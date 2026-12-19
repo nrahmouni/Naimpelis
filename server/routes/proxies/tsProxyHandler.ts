@@ -133,12 +133,18 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
   runtimeMetrics.recordMediaRequest('ts');
 
   const isUrlSubtitle = /\.(vtt|webvtt|srt)(\?|$)/i.test(targetUrl);
+  const isRbtvDisguisedTs =
+    /\/cfall\/s\d+\//i.test(targetUrl) ||
+    /(?:^|\.|\/\/)(?:[a-z0-9-]+\.)?(?:cdq805neth|c6v3rich82xy8wdiscussion|4kjwn7originaltyd4e7consist)\.xyz/i.test(
+      targetUrl
+    );
   const isUrlMp4 =
-    /\.mp4$/i.test(req.path) ||
-    /\.(m4s|mp4|cmfv|cmfa)(\?|$)/i.test(targetUrl) ||
-    /\/segs\/[^/]+\/init\./i.test(targetUrl) ||
-    /bcdn\.hakunaymatata\.com/i.test(targetUrl) ||
-    /[?&](?:mime|type)=video(?:%2F|\/)mp4/i.test(targetUrl);
+    !isRbtvDisguisedTs &&
+    (/\.mp4$/i.test(req.path) ||
+      /\.(m4s|mp4|cmfv|cmfa)(\?|$)/i.test(targetUrl) ||
+      /\/segs\/[^/]+\/init\./i.test(targetUrl) ||
+      /bcdn\.hakunaymatata\.com/i.test(targetUrl) ||
+      /[?&](?:mime|type)=video(?:%2F|\/)mp4/i.test(targetUrl));
   const effectiveForceAac = !isUrlSubtitle && !isUrlMp4 && forceAac;
 
   const domainProfile = resolveDomainHeaderProfile(
@@ -537,6 +543,11 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         rawCt.startsWith('font/') ||
         rawCt.includes('woff') ||
         rawCt.includes('javascript') ||
+        rawCt.startsWith('application/zip') ||
+        rawCt.startsWith('application/json') ||
+        rawCt.startsWith('audio/ogg') ||
+        rawCt.startsWith('application/ogg') ||
+        rawCt.startsWith('application/pdf') ||
         rawCt.startsWith('application/octet-stream'));
 
     // Always strip disguised image headers on !isUrlMp4 even on Safari/webOS Range: bytes=0-... probes!

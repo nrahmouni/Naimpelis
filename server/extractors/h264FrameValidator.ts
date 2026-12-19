@@ -1,6 +1,6 @@
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
-import { CHROME_UA, curlGetText } from './httpHelpers.ts';
+import { CHROME_UA, curlGetText, unwrapRelaySegmentUrl } from './httpHelpers.ts';
 import { probeDvbStreamFromBuffer } from '../routes/proxies/dvbCodecProbe.ts';
 import { probeVisualStreamHealth } from '../services/visualStreamVerifier.ts';
 
@@ -210,7 +210,10 @@ export async function verifyM3u8HasCleanVideoFrame(
 
     const chosenRel =
       segLines.length >= 2 ? segLines[segLines.length - 2] : segLines[segLines.length - 1];
-    const segUrl = new URL(chosenRel, m3uUrl).href;
+    const rawSegUrl = new URL(chosenRel, m3uUrl).href;
+    const unwrappedSeg = unwrapRelaySegmentUrl(rawSegUrl, referer);
+    const segUrl = unwrappedSeg.url;
+    const segReferer = unwrappedSeg.referer || referer;
 
     if (/\.m3u8(\?|$)/i.test(segUrl) && depth < 2) {
       const sub = await fetchManifestSnippet(segUrl, referer);
@@ -233,7 +236,7 @@ export async function verifyM3u8HasCleanVideoFrame(
     try {
       const resp = await streamingFetch(segUrl, {
         headers: {
-          Referer: referer,
+          Referer: segReferer,
           'User-Agent': CHROME_UA,
           Accept: '*/*',
           Range: 'bytes=0-24575',
@@ -406,7 +409,10 @@ async function probeFirstHlsSegmentAudio(
     }
 
     const chosenRel = lines.length >= 2 ? lines[lines.length - 2] : lines[lines.length - 1];
-    const segUrl = new URL(chosenRel, m3uUrl).href;
+    const rawSegUrl = new URL(chosenRel, m3uUrl).href;
+    const unwrappedAudioSeg = unwrapRelaySegmentUrl(rawSegUrl, referer);
+    const segUrl = unwrappedAudioSeg.url;
+    const segReferer = unwrappedAudioSeg.referer || referer;
     if (/\.m3u8(\?|$)/i.test(segUrl)) return null;
 
     const ctrl = new AbortController();
@@ -416,7 +422,7 @@ async function probeFirstHlsSegmentAudio(
     try {
       const resp = await streamingFetch(segUrl, {
         headers: {
-          Referer: referer,
+          Referer: segReferer,
           'User-Agent': CHROME_UA,
           Accept: '*/*',
           Range: 'bytes=0-65535',

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   buildSignedRbtvStreamUrl,
   computeMatchTiming,
+  decodeRbtvCtuParam,
+  decodeRbtvCtuSegmentUrl,
   decodeRbtvStreamUrl,
   decodeRot47,
   parseBodySignatures,
@@ -219,4 +221,49 @@ test('computeMatchTiming handles HT and finished statuses', () => {
   assert.equal(computeMatchTiming(102, 1, undefined).minuteText, 'DESC');
   assert.equal(computeMatchTiming(10000, 1, undefined).minuteText, 'FIN');
   assert.equal(computeMatchTiming(0, 1, undefined).minuteText, '');
+});
+
+function encodeCtuParamForTest(plain: string, salt = 'AbCd1234'): string {
+  const b64 = Buffer.from(plain, 'utf8').toString('base64');
+  const rot13 = b64.replace(/[a-zA-Z]/g, (ch) => {
+    const base = ch <= 'Z' ? 65 : 97;
+    return String.fromCharCode(((ch.charCodeAt(0) - base + 13) % 26) + base);
+  });
+  return `${salt}${rot13}`;
+}
+
+test('decodeRbtvCtuParam and decodeRbtvCtuSegmentUrl unwrap CDN smart-link segments', () => {
+  const ctump = encodeCtuParamForTest('WW:cf@eve.c6v3rich82xy8wdiscussion.xyz');
+  const ctuph = encodeCtuParamForTest('/cfall/s2001/v3b/live/1797684472131.tif?_ver=1797684477&_s1=abc');
+
+  assert.equal(decodeRbtvCtuParam(ctump), 'WW:cf@eve.c6v3rich82xy8wdiscussion.xyz');
+  assert.equal(
+    decodeRbtvCtuSegmentUrl(
+      `https://fhlsport956.cdq805neth.xyz/token-xyz/1797684472131.json?_ctump=${encodeURIComponent(ctump)}&_ctuph=${encodeURIComponent(ctuph)}`
+    ),
+    'https://eve.c6v3rich82xy8wdiscussion.xyz/cfall/s2001/v3b/live/1797684472131.tif?_ver=1797684477&_s1=abc'
+  );
+
+  // Supports plain host without region@ prefix
+  const plainHostMp = encodeCtuParamForTest('cdn2.4kjwn7originaltyd4e7consist.xyz');
+  const relPathPh = encodeCtuParamForTest('live/seg-001.ogg');
+  assert.equal(
+    decodeRbtvCtuSegmentUrl(
+      `https://fhlsport956.cdq805neth.xyz/seg.json?_ctump=${encodeURIComponent(plainHostMp)}&_ctuph=${encodeURIComponent(relPathPh)}`
+    ),
+    'https://cdn2.4kjwn7originaltyd4e7consist.xyz/live/seg-001.ogg'
+  );
+
+  // Rejects private IP targets (SSRF guard) and ignores standard non-CTU segments
+  const ssrfMp = encodeCtuParamForTest('WW:cf@127.0.0.1');
+  assert.equal(
+    decodeRbtvCtuSegmentUrl(
+      `https://fhlsport956.cdq805neth.xyz/seg.json?_ctump=${encodeURIComponent(ssrfMp)}&_ctuph=${encodeURIComponent(ctuph)}`
+    ),
+    null
+  );
+  assert.equal(
+    decodeRbtvCtuSegmentUrl('https://fhlsport956.cdq805neth.xyz/live/segment001.ts'),
+    null
+  );
 });

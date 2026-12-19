@@ -212,6 +212,13 @@ export function resolveKnownUpstreamReferer(urlStr: string, explicitReferer?: st
     if (/(\.|^)(elahmad\.(?:ru|store)|glwiz\.com|mangomolo\.com)$/i.test(u.hostname)) {
       return 'https://www.elahmad.ru/';
     }
+    if (
+      /^fhlsport\d+\./i.test(u.hostname) ||
+      /(\.|^)(cdq805neth|c6v3rich82xy8wdiscussion|4kjwn7originaltyd4e7consist)\.xyz$/i.test(u.hostname) ||
+      (u.searchParams.has('_ctump') && u.searchParams.has('_ctuph'))
+    ) {
+      return 'https://zac21.superabbit77hd.xyz/';
+    }
   } catch {
     // ignore
   }
@@ -236,9 +243,15 @@ export function buildTsProxyUrl(
   transcodeAudio = false,
   originPrefix = ''
 ): string {
+  const isRbtvDisguisedTs =
+    /\/cfall\/s\d+\//i.test(rawMediaUrl) ||
+    /(?:^|\.|\/\/)(?:[a-z0-9-]+\.)?(?:cdq805neth|c6v3rich82xy8wdiscussion|4kjwn7originaltyd4e7consist)\.xyz/i.test(
+      rawMediaUrl
+    );
   const isMp4Segment =
-    /\.(m4s|mp4|cmfv|cmfa)(\?|$)/i.test(rawMediaUrl) ||
-    /\/segs\/[^/]+\/init\./i.test(rawMediaUrl);
+    !isRbtvDisguisedTs &&
+    (/\.(m4s|mp4|cmfv|cmfa)(\?|$)/i.test(rawMediaUrl) ||
+      /\/segs\/[^/]+\/init\./i.test(rawMediaUrl));
   const ext = isMp4Segment ? 'segment.m4s' : 'segment.ts';
   const needsAac =
     !isMp4Segment &&

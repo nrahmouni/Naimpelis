@@ -75,6 +75,16 @@ function mapRbtvSportToAppSport(sportType: number): SportsMatch['sport'] {
   return 'other';
 }
 
+function buildRbtvProxyUrl(rawUrl: string, referer: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith('/')) return trimmed;
+  const refParam =
+    referer && /^https?:\/\//i.test(referer)
+      ? `&referer=${encodeURIComponent(referer)}`
+      : '';
+  return `/api/hls-proxy/stream.m3u8?url=${encodeURIComponent(trimmed)}${refParam}`;
+}
+
 function buildSportsMatchFromRbtv(
   item: RbtvLiveMatchItem,
   resolved: RbtvMatchStreamsResponse
@@ -88,7 +98,7 @@ function buildSportsMatchFromRbtv(
         label: `RBTV+ · ${ch.label}`,
         lang: 'UND',
         quality: 'HD',
-        sourceUrl: ch.signedPrimaryUrl,
+        sourceUrl: buildRbtvProxyUrl(ch.signedPrimaryUrl, ch.referer),
         referer: ch.referer,
         resolverType: 'direct_hls',
       });
@@ -99,22 +109,12 @@ function buildSportsMatchFromRbtv(
         label: `RBTV+ · ${ch.label} (Mirror ${bIdx + 1})`,
         lang: 'UND',
         quality: 'HD',
-        sourceUrl: backupUrl,
+        sourceUrl: buildRbtvProxyUrl(backupUrl, ch.referer),
         referer: ch.referer,
         resolverType: 'direct_hls',
       });
     });
   }
-
-  resolved.embedFallbacks.forEach((embedUrl, idx) => {
-    tracks.push({
-      id: `rbtv-embed-${item.matchId}-${idx}`,
-      label: idx === 0 ? 'RBTV+ Web Player' : 'FCTV33 Web Player',
-      lang: 'ES',
-      sourceUrl: embedUrl,
-      resolverType: 'web_embed',
-    });
-  });
 
   const competitionLabel = item.countryName
     ? `${item.countryName}: ${item.competitionName}`
@@ -361,7 +361,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
     });
 
     const cached = streamsByMatchId[item.matchId];
-    if (cached && (cached.channels.length > 0 || cached.embedFallbacks.length > 0)) {
+    if (cached && cached.channels.length > 0) {
       if (autoPlay) {
         onPlaySportsMatch(buildSportsMatchFromRbtv(item, cached), 0);
       }
@@ -392,7 +392,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
 
       setStreamsByMatchId((prev) => ({ ...prev, [item.matchId]: json }));
 
-      if (json.channels.length === 0 && json.embedFallbacks.length === 0) {
+      if (json.channels.length === 0) {
         setStreamErrorByMatchId((prev) => ({
           ...prev,
           [item.matchId]: pickLang(lang, {
@@ -428,9 +428,8 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   ) => {
     triggerHaptic('medium');
     const sportsMatch = buildSportsMatchFromRbtv(item, resolved);
-    const targetTrackIdx = sportsMatch.channels.findIndex(
-      (c) => c.sourceUrl === channel.signedPrimaryUrl
-    );
+    const targetTrackId = `rbtv-live-${item.matchId}-${channel.streamId}-p`;
+    const targetTrackIdx = sportsMatch.channels.findIndex((c) => c.id === targetTrackId);
     onPlaySportsMatch(sportsMatch, targetTrackIdx >= 0 ? targetTrackIdx : 0);
   };
 
@@ -442,12 +441,16 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
     const primary = resolved.channels[0];
     if (!primary?.signedPrimaryUrl) return;
     triggerHaptic('light');
+    const primaryProxyUrl = buildRbtvProxyUrl(primary.signedPrimaryUrl, primary.referer);
     const fallbacks = [
-      ...primary.signedBackupUrls,
-      ...resolved.channels.slice(1).map((c) => c.signedPrimaryUrl),
-    ].filter((u) => Boolean(u && u !== primary.signedPrimaryUrl));
+      ...primary.signedBackupUrls.map((u) => buildRbtvProxyUrl(u, primary.referer)),
+      ...resolved.channels
+        .slice(1)
+        .filter((c) => Boolean(c.signedPrimaryUrl))
+        .map((c) => buildRbtvProxyUrl(c.signedPrimaryUrl, c.referer)),
+    ].filter((u) => Boolean(u && u !== primaryProxyUrl));
     onPlaySecondaryChannel({
-      sourceUrl: primary.signedPrimaryUrl,
+      sourceUrl: primaryProxyUrl,
       fallbackUrls: fallbacks,
       title: item.title,
       subtitle: item.countryName ? `${item.countryName}: ${item.competitionName}` : item.competitionName,

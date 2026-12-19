@@ -260,6 +260,59 @@ export function buildSignedRbtvStreamUrl(rawDecryptedUrl: string, rbSession: str
   return `${parsed.origin}/token-${token}${parsed.pathname}${parsed.search}`;
 }
 
+function decodeRot13Ascii(input: string): string {
+  return input.replace(/[a-zA-Z]/g, (ch) => {
+    const base = ch <= 'Z' ? 65 : 97;
+    return String.fromCharCode(((ch.charCodeAt(0) - base + 13) % 26) + base);
+  });
+}
+
+export function decodeRbtvCtuParam(rawValue: string): string {
+  const trimmed = String(rawValue || '').trim();
+  if (trimmed.length <= 8) return '';
+  try {
+    const b64 = decodeRot13Ascii(trimmed.slice(8)).replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+    return Buffer.from(b64 + pad, 'base64').toString('utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Decodes RBTV+ CDN smart-link HLS segment URLs carrying `_ctump` (target CDN host)
+ * and `_ctuph` (target media path + query) into the real direct MPEG-TS segment URL.
+ */
+export function decodeRbtvCtuSegmentUrl(rawSegUrl: string): string | null {
+  try {
+    const parsed = new URL(rawSegUrl);
+    const rawMp = parsed.searchParams.get('_ctump');
+    const rawPh = parsed.searchParams.get('_ctuph');
+    if (!rawMp || !rawPh) return null;
+
+    const decodedMp = decodeRbtvCtuParam(rawMp);
+    const decodedPh = decodeRbtvCtuParam(rawPh);
+    if (!decodedMp || !decodedPh) return null;
+
+    if (/^https?:\/\//i.test(decodedPh)) {
+      const safeDirect = sanitizeExternalHttpUrl(decodedPh);
+      return safeDirect || null;
+    }
+
+    const firstCandidate = decodedMp.split(/[,\s|]+/)[0] || '';
+    const rawHost = (firstCandidate.includes('@') ? firstCandidate.split('@').pop() : firstCandidate)?.trim() || '';
+    if (!rawHost || !/^[a-z0-9.-]+(?::\d{1,5})?$/i.test(rawHost) || !rawHost.includes('.')) {
+      return null;
+    }
+
+    const cleanPath = decodedPh.startsWith('/') ? decodedPh : `/${decodedPh}`;
+    const safeUrl = sanitizeExternalHttpUrl(`https://${rawHost}${cleanPath}`);
+    return safeUrl || null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseBodySignatures(payload: Buffer): Record<number, string> {
   const sigs: Record<number, string> = {};
   for (const entry of parseProtoFields(payload)) {

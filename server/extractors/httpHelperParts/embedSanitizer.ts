@@ -1,4 +1,5 @@
 import { buildHlsProxyUrl, buildTsProxyUrl } from './curlAndH2Client.ts';
+import { decodeRbtvCtuSegmentUrl } from '../../services/rbtv/rbtvProtoDecoder.ts';
 
 export const AD_DOMAIN_PATTERNS = [
   'doubleclick',
@@ -496,6 +497,13 @@ export function unwrapRelaySegmentUrl(
       return {
         url: wrappedU,
         referer: wrappedR && /^https?:\/\//i.test(wrappedR) ? wrappedR : fallbackReferer,
+      };
+    }
+    const ctuUrl = decodeRbtvCtuSegmentUrl(rawSegUrl);
+    if (ctuUrl) {
+      return {
+        url: ctuUrl,
+        referer: fallbackReferer,
       };
     }
   } catch {

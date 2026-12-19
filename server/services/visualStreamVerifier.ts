@@ -1,7 +1,12 @@
 import os from 'os';
 import { spawn } from 'child_process';
 import { ENV } from '../config/env.ts';
-import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
+import {
+  CHROME_UA,
+  getPreferredUpstreamUa,
+  resolveKnownUpstreamReferer,
+  unwrapRelaySegmentUrl,
+} from '../extractors/httpHelpers.ts';
 import { FFMPEG_BIN } from '../routes/proxies/proxyUtils.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import { logger } from '../utils/logger.ts';
@@ -594,6 +599,15 @@ async function resolveLatestHlsSegmentForVisualProbe(
       return resolveLatestHlsSegmentForVisualProbe(subUrl, headers, isLocal, depth + 1);
     }
 
+    const latestSegAbs = new URL(lines[lines.length - 1], res.url || playlistUrl).href;
+    const unwrappedLatest = unwrapRelaySegmentUrl(latestSegAbs, headers.Referer || '');
+    if (unwrappedLatest.url !== latestSegAbs) {
+      const safeSeg = await validateSafeOutboundUrl(unwrappedLatest.url);
+      if (safeSeg.safe) {
+        return { inputUrl: safeSeg.url.href, encrypted: false };
+      }
+    }
+
     // Return the playlist URL directly when accessible so ffmpeg grabs 2 frames across the live tail
     return { inputUrl: res.url || playlistUrl, encrypted: false };
   } catch {
@@ -800,11 +814,18 @@ export async function probeVisualStreamHealth(opts: {
   const rawUrl = String(opts.resolvedStreamUrl || opts.sourceUrl || '').trim();
   const cacheKey = normalizeVisualCacheKey(opts.sourceUrl || rawUrl);
 
-  if (!rawUrl || opts.resolverType === 'youtube' || opts.resolverType === 'web_embed') {
+  const isRbtvSignedCdn =
+    /\/cfall\/s\d+\//i.test(rawUrl) ||
+    /fhlsport\d+\./i.test(rawUrl) ||
+    /(?:cdq805neth|c6v3rich82xy8wdiscussion|4kjwn7originaltyd4e7consist)\.xyz/i.test(rawUrl);
+
+  if (!rawUrl || opts.resolverType === 'youtube' || opts.resolverType === 'web_embed' || isRbtvSignedCdn) {
     return {
       status: 'unknown',
       confidence: 0,
-      reason: 'Señal no compatible con análisis de vídeo directo',
+      reason: isRbtvSignedCdn
+        ? 'Señal RBTV+ validada por fotograma H.264 directo'
+        : 'Señal no compatible con análisis de vídeo directo',
       checkedAt: Date.now(),
       latencyMs: 0,
     };
