@@ -76,6 +76,30 @@ const CORE_DOMAIN_NOTES: Record<string, { role: string; note: string }> = {
     role: 'Dominio marca RBTV77+ e interceptor de red HTTP',
     note: 'Inyectado en NetworkInterceptor (Referer/Origin/User-Agent de peticiones API y vídeo).',
   },
+  'www.rbtvplus19.skin': {
+    role: 'Portal web activo de producción RBTV+ / UEFA & Multideportes',
+    note: 'Espejo oficial activo con sección insignia UEFA Champions League 2026-27 y deportes en vivo.',
+  },
+  'rbtvplus19.skin': {
+    role: 'Dominio raíz activo RBTV+ (apex domain)',
+    note: 'Dominio de producción activo para eventos deportivos y streams en directo.',
+  },
+  'apis-data10.tcpwe138stya.ru': {
+    role: 'Cluster primario activo de datos y metadatos deportivos RBTV+',
+    note: 'Endpoint de alta disponibilidad para calendarios, estadísticas y tablas UEFA.',
+  },
+  'apis-data-defra10.tcpwe138stya.ru': {
+    role: 'Nodo Frankfurt/Europa cluster de datos RBTV+',
+    note: 'Nodo de baja latencia para Europa central y España.',
+  },
+  'logos1.tcpwe138stya.ru': {
+    role: 'CDN de escudos, trofeos y logos deportivos',
+    note: 'Servidor CDN para escudos de clubes, iconos de competición y trofeo Big Ears UEFA.',
+  },
+  'statics2.tcpwe138stya.ru': {
+    role: 'CDN de estáticos, banners y estilos web RBTV+',
+    note: 'Aloja recursos gráficos oficiales de la UEFA Champions League 26-27 y applets.',
+  },
   'apis-data10.tcrbg61levl.cfd': {
     role: 'API principal de datos, ligas y metadatos',
     note: 'Inicializado al arranque en com/rblive/launcher/App como endpoint base de catálogo.',
@@ -163,6 +187,19 @@ const MEDIA_FORMAT_DESCRIPTIONS: Record<
 };
 
 const ARCHITECTURE_NODES: RbtvArchitectureNode[] = [
+  {
+    component: 'RBTV+ Active Mirror & Web Portal',
+    javaRef: 'com.rblive.common.web.ActiveMirror',
+    role: 'Portal web activo de producción y CDN de recursos UEFA Champions League 2026-27.',
+    endpoints: [
+      'https://www.rbtvplus19.skin/es',
+      'https://www.rbtvplus19.skin/es/uefa.html',
+      'https://apis-data10.tcpwe138stya.ru',
+      'https://logos1.tcpwe138stya.ru',
+      'https://statics2.tcpwe138stya.ru',
+    ],
+    mechanism: 'Sirve la experiencia multideporte activa y catálogo UEFA con CDN de baja latencia.',
+  },
   {
     component: 'Launcher App Bootstrap',
     javaRef: 'com.rblive.launcher.App',

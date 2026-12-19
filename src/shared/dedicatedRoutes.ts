@@ -385,7 +385,7 @@ export interface FootballScopeConfig {
   leagueFilter?: string;
   searchQuery?: string;
   brandFilter?: string;
-  futbolTab: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv';
+  futbolTab: 'matches' | 'standings' | 'uefa' | 'news' | 'channels' | 'rbtv';
 }
 
 export const FOOTBALL_SCOPE_MAP: Record<string, FootballScopeConfig> = {
@@ -449,13 +449,21 @@ export const FOOTBALL_SCOPE_MAP: Record<string, FootballScopeConfig> = {
     leagueFilter: 'hypermotion',
     futbolTab: 'matches',
   },
+  uefa: {
+    scope: 'uefa',
+    labelEs: 'UEFA Champions League · Especial Oficial',
+    labelCa: 'UEFA Champions League · Especial Oficial',
+    labelEn: 'UEFA Champions League · Official Hub',
+    leagueFilter: 'champions',
+    futbolTab: 'uefa',
+  },
   champions: {
     scope: 'champions',
     labelEs: 'UEFA Champions League · Partidos y Canales',
     labelCa: 'UEFA Champions League · Partits i Canals',
     labelEn: 'UEFA Champions League · Matches & TV',
     leagueFilter: 'champions',
-    futbolTab: 'matches',
+    futbolTab: 'uefa',
   },
   premier: {
     scope: 'premier',
@@ -937,7 +945,7 @@ export type ParsedAppRoute =
       cineTab?: 'movies' | 'series';
       cineCategory?: string;
       cineCastellano?: boolean;
-      futbolTab?: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv';
+      futbolTab?: 'matches' | 'standings' | 'uefa' | 'news' | 'channels' | 'rbtv';
       serverId?: string;
       eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
       musicTrackParam?: string;
@@ -954,7 +962,7 @@ export type CanonicalLinkInput =
       world: DedicatedWorldId;
       cineTab?: 'movies' | 'series';
       cineCategory?: string;
-      futbolTab?: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv';
+      futbolTab?: 'matches' | 'standings' | 'uefa' | 'news' | 'channels' | 'rbtv';
       serverId?: string;
       eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
     }

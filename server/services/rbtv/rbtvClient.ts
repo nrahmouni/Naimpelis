@@ -6,9 +6,15 @@ import { CHROME_UA } from '../../extractors/httpHelpers.ts';
 
 export const RBTV_CONFIG = {
   hosts: {
-    dataApi: 'https://apis-data10.tcrbg61levl.cfd',
+    dataApi: 'https://apis-data10.tcpwe138stya.ru',
+    dataApiAlt: 'https://apis-data-defra10.tcpwe138stya.ru',
+    dataApiLegacy: 'https://apis-data10.tcrbg61levl.cfd',
     liveApi: 'https://apis-live.ta2mnt200stayr2.cfd',
-    logos: 'https://logos1.tcrbg61levl.cfd',
+    liveApiAlt: 'https://apis-live-defra.ta2mnt200stayr2.cfd',
+    logos: 'https://logos1.tcpwe138stya.ru',
+    logosLegacy: 'https://logos1.tcrbg61levl.cfd',
+    statics: 'https://statics2.tcpwe138stya.ru',
+    portal: 'https://www.rbtvplus19.skin',
     webview: 'https://wv11.hkkmwtotalwypubook.cfd',
     params: 'https://may.2f17ubowlsjn46easier.cfd',
     announces: 'https://vip1.openaicommunities.shop/v1',
@@ -19,8 +25,8 @@ export const RBTV_CONFIG = {
     'https://vip1.openalcommunities.sbs/v1',
   ] as const,
   headers: {
-    Referer: 'https://www.rbtv77.com/',
-    Origin: 'https://www.rbtv77.com',
+    Referer: 'https://www.rbtvplus19.skin/',
+    Origin: 'https://www.rbtvplus19.skin',
     Accept: 'application/json',
     'User-Agent': CHROME_UA,
   },

@@ -222,6 +222,66 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
       ) {
         return false;
       }
+      if (
+        prefs.activePreset === 'basketball' &&
+        !/(basket|nba|acb|euroliga|euroleague|baloncesto|fiba)/i.test(hay)
+      ) {
+        return false;
+      }
+      if (
+        prefs.activePreset === 'tennis' &&
+        !/(tenis|tennis|atp|wta|roland|wimbledon|us open|australian open)/i.test(hay)
+      ) {
+        return false;
+      }
+      if (
+        prefs.activePreset === 'motorsport' &&
+        !/(f1|formula|motogp|motor|rally|nascar|indycar)/i.test(hay)
+      ) {
+        return false;
+      }
+      if (
+        prefs.activePreset === 'nfl' &&
+        !/(nfl|american football|futbol americano|super bowl|touchdown)/i.test(hay)
+      ) {
+        return false;
+      }
+      if (
+        prefs.activePreset === 'rugby' &&
+        !/(rugby|six nations|seis naciones|championship|top 14)/i.test(hay)
+      ) {
+        return false;
+      }
+      if (
+        prefs.activePreset === 'fighting' &&
+        !/(ufc|mma|boxeo|boxing|fight|lucha|bellator)/i.test(hay)
+      ) {
+        return false;
+      }
+      if (
+        prefs.activePreset === 'cycling' &&
+        !/(ciclismo|cycling|tour de france|giro|vuelta)/i.test(hay)
+      ) {
+        return false;
+      }
+      if (
+        prefs.activePreset === 'handball' &&
+        !/(balonmano|handball|ehf|asobal)/i.test(hay)
+      ) {
+        return false;
+      }
+      if (
+        prefs.activePreset === 'baseball' &&
+        !/(beisbol|baseball|mlb)/i.test(hay)
+      ) {
+        return false;
+      }
+      if (
+        prefs.activePreset === 'others' &&
+        !/(hockey|cricket|badminton|volleyball|voleibol|aussie)/i.test(hay)
+      ) {
+        return false;
+      }
       if (!q) return true;
       return hay.includes(q);
     });
@@ -269,7 +329,16 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
     { id: 'champions', label: 'Champions' },
     { id: 'premier', label: 'Premier' },
     { id: 'seriea', label: 'Serie A' },
-    { id: 'americas', label: pickLang(lang, { es: 'América', ca: 'Amèrica', en: 'Americas' }) },
+    { id: 'basketball', label: pickLang(lang, { es: 'Baloncesto', ca: 'Bàsquet', en: 'Basketball' }) },
+    { id: 'tennis', label: pickLang(lang, { es: 'Tenis', ca: 'Tennis', en: 'Tennis' }) },
+    { id: 'motorsport', label: pickLang(lang, { es: 'Motor F1/MotoGP', ca: 'Motor F1/MotoGP', en: 'Motorsport' }) },
+    { id: 'nfl', label: pickLang(lang, { es: 'NFL / Fútbol Amer.', ca: 'NFL / Futbol Amer.', en: 'NFL' }) },
+    { id: 'rugby', label: 'Rugby' },
+    { id: 'fighting', label: pickLang(lang, { es: 'Lucha / UFC', ca: 'Lluita / UFC', en: 'UFC / Fighting' }) },
+    { id: 'cycling', label: pickLang(lang, { es: 'Ciclismo', ca: 'Ciclisme', en: 'Cycling' }) },
+    { id: 'handball', label: pickLang(lang, { es: 'Balonmano', ca: 'Handbol', en: 'Handball' }) },
+    { id: 'baseball', label: pickLang(lang, { es: 'Béisbol', ca: 'Beisbol', en: 'Baseball' }) },
+    { id: 'others', label: pickLang(lang, { es: 'Otros Deportes', ca: 'Altres Esports', en: 'Other Sports' }) },
     { id: 'channels', label: pickLang(lang, { es: 'Canales 24/7', ca: 'Canals 24/7', en: '24/7 Channels' }) },
   ];
 

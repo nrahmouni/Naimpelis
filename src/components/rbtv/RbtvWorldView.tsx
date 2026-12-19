@@ -6,6 +6,7 @@ import {
   Database,
   Radio,
   RefreshCw,
+  Trophy,
 } from 'lucide-react';
 import type {
   AppLanguage,
@@ -37,6 +38,7 @@ interface RbtvWorldViewProps {
   onPlayTdtChannel: (channel: SpanishTdtChannel, signalIndex?: number) => void;
   onPlaySecondaryChannel?: (opts: MultiScreenSourceInput) => void;
   onOpenMatchBoard?: () => void;
+  onOpenUefaHub?: () => void;
   onPlayCustomUrl?: (url: string) => void;
 }
 
@@ -50,6 +52,7 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
   onPlayTdtChannel,
   onPlaySecondaryChannel,
   onOpenMatchBoard,
+  onOpenUefaHub,
 }) => {
   const activeTab = useAppStore((s) => s.rbtvTab);
   const setActiveTab = useAppStore((s) => s.setRbtvTab);
@@ -143,25 +146,41 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
             </p>
           </div>
 
-          {onOpenMatchBoard && (
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic('light');
-                onOpenMatchBoard();
-              }}
-              className="min-h-11 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-xs font-semibold text-zinc-100 inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-            >
-              <Calendar className="w-4 h-4 text-[#F59E0B] shrink-0" />
-              <span>
-                {pickLang(lang, {
-                  es: 'Agenda completa',
-                  ca: 'Agenda completa',
-                  en: 'Full schedule',
-                })}
-              </span>
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            {onOpenUefaHub && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onOpenUefaHub();
+                }}
+                className="min-h-11 px-3.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-xs font-bold text-sky-200 inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 transition-colors active:scale-95 shadow-[0_2px_12px_rgba(56,189,248,0.2)]"
+              >
+                <Trophy className="w-4 h-4 text-sky-300 shrink-0" />
+                <span>UEFA Champions</span>
+              </button>
+            )}
+
+            {onOpenMatchBoard && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  onOpenMatchBoard();
+                }}
+                className="min-h-11 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-xs font-semibold text-zinc-100 inline-flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap shrink-0 transition-colors active:scale-95"
+              >
+                <Calendar className="w-4 h-4 text-[#F59E0B] shrink-0" />
+                <span>
+                  {pickLang(lang, {
+                    es: 'Agenda completa',
+                    ca: 'Agenda completa',
+                    en: 'Full schedule',
+                  })}
+                </span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* 3 SEGMENTED SUB-TABS (>=44px height) */}

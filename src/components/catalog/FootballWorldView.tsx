@@ -11,7 +11,7 @@ import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { buildChannelFavId } from '../../utils/storage';
 import { recordRecentChannelSync } from '../../utils/recentChannelsClient';
-import { useAppStore } from '../../store/useAppStore';
+import { useAppStore, type FutbolSubTab } from '../../store/useAppStore';
 import { ChannelLogoBadge, getChannelRegionMeta } from '../ui/ChannelLogoBadge';
 import { FlagBadgeSvg } from '../ui/LanguageBadge';
 import { BottomSheet, SegmentedControl } from '../ui/DesignSystem';
@@ -28,11 +28,15 @@ const RbtvWorldView = lazyWithRetry(() =>
   import('../rbtv/RbtvWorldView').then((m) => ({ default: m.RbtvWorldView }))
 );
 
+const UefaChampionsHubView = lazyWithRetry(() =>
+  import('../sports/UefaChampionsHubView').then((m) => ({ default: m.UefaChampionsHubView }))
+);
+
 interface FootballWorldViewProps {
   lang: AppLanguage;
   shareRoomId?: string;
-  effectiveFutbolTab: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv';
-  setEffectiveFutbolTab: (tab: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv') => void;
+  effectiveFutbolTab: FutbolSubTab;
+  setEffectiveFutbolTab: (tab: FutbolSubTab) => void;
   futbolFiltersOpen: boolean;
   setFutbolFiltersOpen: (open: boolean) => void;
   futbolLeagueFilter: string;
@@ -115,6 +119,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
 
   const hasIntraFutbolState =
     effectiveFutbolTab === 'standings' ||
+    effectiveFutbolTab === 'uefa' ||
     effectiveFutbolTab === 'news' ||
     effectiveFutbolTab === 'channels' ||
     effectiveFutbolTab === 'rbtv' ||
@@ -251,6 +256,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             options={[
               { id: 'matches', label: pickLang(lang, { es: 'Partidos', ca: 'Partits', en: 'Matches' }) },
               { id: 'standings', label: pickLang(lang, { es: 'Clasificaciones', ca: 'Classificacions', en: 'Standings' }) },
+              { id: 'uefa', label: 'UEFA Champions' },
               { id: 'news', label: pickLang(lang, { es: 'Noticias', ca: 'Notícies', en: 'News' }) },
               { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
               { id: 'rbtv', label: 'RBTV+' },
@@ -383,6 +389,27 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
           lang={lang}
           initialLeagueSlug={futbolLeagueFilter === 'champions' ? 'uefa.champions' : 'esp.1'}
         />
+      ) : effectiveFutbolTab === 'uefa' ? (
+        <React.Suspense
+          fallback={
+            <div className="py-12 flex items-center justify-center">
+              <RiffanLoaderR size={36} />
+            </div>
+          }
+        >
+          <UefaChampionsHubView
+            lang={lang}
+            activeVideoRawUrl={activeVideoRawUrl}
+            activeMultiUrls={activeMultiUrls}
+            loadingItemId={loadingItemId}
+            isChannelFavorited={isChannelFavorited}
+            onToggleChannelFavorite={onToggleChannelFavorite}
+            onPlaySportsMatch={onPlaySportsMatch}
+            onPlaySecondaryChannel={onPlaySecondaryChannel}
+            onPlayTdtChannel={onPlayTdtChannel}
+            onOpenMatchBoard={() => setEffectiveFutbolTab('matches')}
+          />
+        </React.Suspense>
       ) : effectiveFutbolTab === 'news' ? (
         <SportsNewsView
           lang={lang}
@@ -410,6 +437,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             onPlayTdtChannel={onPlayTdtChannel}
             onPlaySecondaryChannel={onPlaySecondaryChannel}
             onOpenMatchBoard={() => setEffectiveFutbolTab('matches')}
+            onOpenUefaHub={() => setEffectiveFutbolTab('uefa')}
           />
         </React.Suspense>
       ) : (

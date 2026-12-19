@@ -11,6 +11,16 @@ export type RbtvLeaguePresetId =
   | 'premier'
   | 'seriea'
   | 'americas'
+  | 'basketball'
+  | 'tennis'
+  | 'motorsport'
+  | 'nfl'
+  | 'rugby'
+  | 'fighting'
+  | 'cycling'
+  | 'handball'
+  | 'baseball'
+  | 'others'
   | 'channels';
 
 export interface RbtvPreferencesState {

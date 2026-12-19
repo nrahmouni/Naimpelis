@@ -26,7 +26,7 @@ import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { isSameCatalogItem } from '../utils/storage';
 import { extractValidTmdbId } from '../shared/universalSearch';
-import { useAppStore, type PlaybackReturnContext } from '../store/useAppStore';
+import { useAppStore, type FutbolSubTab, type PlaybackReturnContext } from '../store/useAppStore';
 import {
   normalizeCatalogPillar,
   TV_FILTER_GROUPS,
@@ -123,8 +123,8 @@ interface MediaCatalogHubProps {
   onCineTabChange?: (tab: 'movies' | 'series') => void;
   cineCastellano?: boolean;
   onCineCastellanoChange?: (enabled: boolean) => void;
-  futbolTab?: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv';
-  onFutbolTabChange?: (tab: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv') => void;
+  futbolTab?: FutbolSubTab;
+  onFutbolTabChange?: (tab: FutbolSubTab) => void;
   sessionMode?: 'solo' | 'party';
   roomId?: string;
 }
@@ -208,12 +208,10 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
     [onCineCastellanoChange]
   );
 
-  const [internalFutbolTab, setInternalFutbolTab] = useState<
-    'matches' | 'standings' | 'news' | 'channels' | 'rbtv'
-  >('matches');
+  const [internalFutbolTab, setInternalFutbolTab] = useState<FutbolSubTab>('matches');
   const effectiveFutbolTab = controlledFutbolTab ?? internalFutbolTab;
   const setEffectiveFutbolTab = useCallback(
-    (tab: 'matches' | 'standings' | 'news' | 'channels' | 'rbtv') => {
+    (tab: FutbolSubTab) => {
       setInternalFutbolTab((prev) => (prev === tab ? prev : tab));
       onFutbolTabChange?.(tab);
     },

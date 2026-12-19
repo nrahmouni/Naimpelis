@@ -779,7 +779,7 @@ export class ChannelHealthMonitor {
               logger.debug({ component: 'stream', durationMs: result.latencyMs, ...quarantineContext }, 'channel_quarantine_activated');
             } else {
               emitStructuredLog({
-                level: 'warn',
+                level: 'info',
                 component: 'stream',
                 durationMs: result.latencyMs,
                 message: 'channel_quarantine_activated',
@@ -1087,7 +1087,7 @@ export class ChannelHealthMonitor {
         .forEach(({ url, info }) => {
           this.lastTrackAlertAt.set(url, nowTs);
           emitStructuredLog({
-            level: 'warn',
+            level: 'info',
             component: 'stream',
             durationMs: info.latencyMs,
             message: info.status === 'down' ? 'channel_track_down' : 'channel_track_degraded_latency',
@@ -1103,11 +1103,12 @@ export class ChannelHealthMonitor {
 
       observability.recordLatency('stream', this.lastSweepDurationMs);
       if (probedCount > 0) {
+        const isTotalOutage = summary.counts.up === 0 && probedCount > 0;
         emitStructuredLog({
-          level: summary.counts.down > 0 ? 'warn' : 'info',
+          level: isTotalOutage ? 'warn' : 'info',
           component: 'stream',
           durationMs: this.lastSweepDurationMs,
-          message: summary.counts.down > 0 ? 'channel_health_sweep_degraded' : 'channel_health_sweep_complete',
+          message: isTotalOutage ? 'channel_health_sweep_total_outage' : 'channel_health_sweep_complete',
           context: {
             probed: probedCount,
             up: summary.counts.up,
