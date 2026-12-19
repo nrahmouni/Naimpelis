@@ -112,3 +112,75 @@ export interface RbtvLiveOverviewResponse {
   sports247Channels: SportsMatch[];
   curatedChannels?: SpanishTdtChannel[];
 }
+
+export type RbtvMatchPhase = 'live' | 'upcoming' | 'finished';
+
+export interface RbtvSportCountEntry {
+  id: number;
+  slug: string;
+  labelEs: string;
+  labelEn: string;
+  labelCa: string;
+  count: number;
+}
+
+export interface RbtvTeamInfo {
+  id: number;
+  name: string;
+  logoUrl: string;
+}
+
+export interface RbtvLiveMatchItem {
+  matchId: number;
+  sportType: number;
+  sportSlug: string;
+  kickoffMs: number;
+  statusCode: number;
+  phase: RbtvMatchPhase;
+  statusLabel: string;
+  minuteText: string;
+  title: string;
+  competitionId: number;
+  competitionName: string;
+  competitionLogoUrl: string;
+  countryName: string;
+  countryFlagUrl: string;
+  homeTeam: RbtvTeamInfo | null;
+  awayTeam: RbtvTeamInfo | null;
+  homeScore: number | null;
+  awayScore: number | null;
+  hasStream: boolean;
+  streamCount: number;
+  relativePath: string;
+}
+
+export interface RbtvLiveCatalogResponse {
+  success: boolean;
+  sportType: number;
+  lang: string;
+  fetchedAt: number;
+  sourceHost: string;
+  counts: RbtvSportCountEntry[];
+  totalLiveAcrossSports: number;
+  matches: RbtvLiveMatchItem[];
+  error?: string;
+}
+
+export interface RbtvResolvedChannel {
+  streamId: number;
+  siteType: number;
+  label: string;
+  status: number;
+  signedPrimaryUrl: string;
+  signedBackupUrls: string[];
+  referer: string;
+}
+
+export interface RbtvMatchStreamsResponse {
+  success: boolean;
+  matchId: number;
+  sportType: number;
+  channels: RbtvResolvedChannel[];
+  embedFallbacks: string[];
+  error?: string;
+}

@@ -42,6 +42,7 @@ import {
   useRbtvPreferences,
   type RbtvLeaguePresetId,
 } from './useRbtvPreferences';
+import { RbtvLiveFeedBoard } from './RbtvLiveFeedBoard';
 
 interface RbtvLiveTabProps {
   lang: AppLanguage;
@@ -372,6 +373,14 @@ export const RbtvLiveTab: React.FC<RbtvLiveTabProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* 0. LIVE RBTV+ / FCTV33 MULTI-SPORT MATCHBOARD (REAL PROTOBUF FEED) */}
+      <RbtvLiveFeedBoard
+        lang={lang}
+        externalQuery={externalQuery}
+        onPlaySportsMatch={onPlaySportsMatch}
+        onPlaySecondaryChannel={onPlaySecondaryChannel}
+      />
+
       {/* 1. PERSONALIZED RBTV+ HERO SPOTLIGHT */}
       {heroEntry && (
         <section

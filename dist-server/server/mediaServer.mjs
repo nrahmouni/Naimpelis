@@ -8189,6 +8189,114 @@ var init_hlsPlaylistValidation = __esm({
   }
 });
 
+// server/services/providers/livePlaylistSequence.ts
+function normalizeLiveSegmentKey(rawUrl, fallbackToken) {
+  try {
+    const parsed = new URL(rawUrl);
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    const leaf = segments[segments.length - 1];
+    if (leaf && leaf.length >= 3) return leaf;
+  } catch {
+  }
+  return fallbackToken;
+}
+function resolveMonotonicLiveSequence(prev, incomingSeq, currentKeys, nowMs) {
+  const safeIncoming = Number.isFinite(incomingSeq) && incomingSeq >= 0 ? Math.floor(incomingSeq) : 0;
+  if (currentKeys.length === 0) {
+    return {
+      nextSeq: prev && nowMs - prev.lastUpdatedAt <= SEQUENCE_TTL_MS ? Math.max(prev.lastSeq, safeIncoming) : safeIncoming,
+      state: { lastSeq: safeIncoming, lastKeys: currentKeys, lastUpdatedAt: nowMs }
+    };
+  }
+  if (!prev || prev.lastKeys.length === 0 || nowMs - prev.lastUpdatedAt > SEQUENCE_TTL_MS) {
+    return {
+      nextSeq: safeIncoming,
+      state: { lastSeq: safeIncoming, lastKeys: currentKeys.slice(), lastUpdatedAt: nowMs }
+    };
+  }
+  const firstCur = currentKeys[0];
+  let matchedOverlapIdx = -1;
+  for (let i = 0; i < prev.lastKeys.length; i++) {
+    if (prev.lastKeys[i] !== firstCur) continue;
+    const compareLen = Math.min(prev.lastKeys.length - i, currentKeys.length);
+    let allMatch = true;
+    for (let j = 1; j < compareLen; j++) {
+      if (prev.lastKeys[i + j] !== currentKeys[j]) {
+        allMatch = false;
+        break;
+      }
+    }
+    if (allMatch) {
+      matchedOverlapIdx = i;
+      break;
+    }
+  }
+  if (matchedOverlapIdx >= 0) {
+    const nextSeq2 = prev.lastSeq + matchedOverlapIdx;
+    return {
+      nextSeq: nextSeq2,
+      state: { lastSeq: nextSeq2, lastKeys: currentKeys.slice(), lastUpdatedAt: nowMs }
+    };
+  }
+  const backIdx = currentKeys.indexOf(prev.lastKeys[0]);
+  if (backIdx > 0) {
+    const compareLen = Math.min(currentKeys.length - backIdx, prev.lastKeys.length);
+    let allMatch = true;
+    for (let j = 1; j < compareLen; j++) {
+      if (currentKeys[backIdx + j] !== prev.lastKeys[j]) {
+        allMatch = false;
+        break;
+      }
+    }
+    if (allMatch) {
+      return {
+        nextSeq: prev.lastSeq,
+        state: { lastSeq: prev.lastSeq, lastKeys: prev.lastKeys.slice(), lastUpdatedAt: nowMs }
+      };
+    }
+  }
+  const nextSeq = safeIncoming > prev.lastSeq ? safeIncoming : prev.lastSeq + prev.lastKeys.length;
+  return {
+    nextSeq,
+    state: { lastSeq: nextSeq, lastKeys: currentKeys.slice(), lastUpdatedAt: nowMs }
+  };
+}
+function stabilizeLivePlaylistSequence(streamKey, playlistLines, segmentKeys, nowMs = Date.now()) {
+  if (!streamKey || segmentKeys.length === 0) return playlistLines;
+  let hasExtinf = false;
+  let seqLineIdx = -1;
+  let incomingSeq = 0;
+  for (let i = 0; i < playlistLines.length; i++) {
+    const trimmed = playlistLines[i].trim();
+    if (trimmed.startsWith("#EXT-X-STREAM-INF") || trimmed === "#EXT-X-ENDLIST" || /^#EXT-X-PLAYLIST-TYPE:\s*VOD/i.test(trimmed)) {
+      return playlistLines;
+    }
+    if (trimmed.startsWith("#EXTINF:")) {
+      hasExtinf = true;
+    } else if (seqLineIdx === -1 && /^#EXT-X-MEDIA-SEQUENCE:/i.test(trimmed)) {
+      seqLineIdx = i;
+      const parsed = Number.parseInt(trimmed.slice("#EXT-X-MEDIA-SEQUENCE:".length), 10);
+      incomingSeq = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+    }
+  }
+  if (!hasExtinf || seqLineIdx === -1) return playlistLines;
+  const prev = liveSequenceCache.get(streamKey);
+  const { nextSeq, state: state2 } = resolveMonotonicLiveSequence(prev, incomingSeq, segmentKeys, nowMs);
+  liveSequenceCache.set(streamKey, state2);
+  if (nextSeq === incomingSeq) return playlistLines;
+  const updated = playlistLines.slice();
+  updated[seqLineIdx] = `#EXT-X-MEDIA-SEQUENCE:${nextSeq}`;
+  return updated;
+}
+var SEQUENCE_TTL_MS, liveSequenceCache;
+var init_livePlaylistSequence = __esm({
+  "server/services/providers/livePlaylistSequence.ts"() {
+    init_lruCache2();
+    SEQUENCE_TTL_MS = 5 * 6e4;
+    liveSequenceCache = new LruTtlCache(400, SEQUENCE_TTL_MS);
+  }
+});
+
 // shared/retiredLiveSignals.ts
 function isOctopusProviderTrack(track) {
   const id = String(track.id || "").toLowerCase();
@@ -10066,11 +10174,12 @@ import crypto6 from "crypto";
 function createOpaqueToken(rawUrl) {
   return crypto6.createHash("sha1").update(rawUrl).digest("hex").slice(0, 20);
 }
-function rewritePlaylistWithOpaqueTokens(manifestText, baseUrl, referer, originPrefix = "") {
+function rewritePlaylistWithOpaqueTokens(manifestText, baseUrl, referer, originPrefix = "", sequenceKey) {
   const lines = manifestText.split(/\r?\n/);
   let nextIsPlaylist = false;
   const now = Date.now();
   const out = [];
+  const segmentKeys = [];
   for (const rawLine of lines) {
     const trimmed = rawLine.trim();
     if (!trimmed) continue;
@@ -10112,13 +10221,15 @@ function rewritePlaylistWithOpaqueTokens(manifestText, baseUrl, referer, originP
         const ext = extMatch ? extMatch[1].toLowerCase() : "ts";
         opaqueSegmentCache.set(token, { rawUrl: absUrl, referer, ts: now });
         out.push(`${originPrefix}/api/belix/seg/${token}.${ext}`);
+        segmentKeys.push(normalizeLiveSegmentKey(absUrl, token));
       }
     } catch {
       nextIsPlaylist = false;
       out.push(rawLine);
     }
   }
-  return injectAdaptiveLiveHlsStart(out.join("\n") + "\n", 120);
+  const stabilizedLines = sequenceKey ? stabilizeLivePlaylistSequence(sequenceKey, out, segmentKeys, now) : out;
+  return injectAdaptiveLiveHlsStart(stabilizedLines.join("\n") + "\n", 120);
 }
 async function fetchBelixPlaylistResult(targetUrl, referer, timeoutMs = 2400, skipCurlRetry = false) {
   await assertSafeProxyUrl(targetUrl);
@@ -10240,7 +10351,8 @@ ${loaded.text}`)) {
       loaded.text,
       loaded.baseUrl,
       referer,
-      originPrefix
+      originPrefix,
+      belixKey
     );
     belixLiveManifestCache.set(manifestCacheKey2, rewritten);
     return { manifest: rewritten, status: 200 };
@@ -10280,6 +10392,7 @@ var init_belixProxyHelpers = __esm({
     init_streamStabilityTracker();
     init_proxyUtils();
     init_domainHeaderProfiles();
+    init_livePlaylistSequence();
     PROMO_TRAP_MANIFEST_RE2 = /(?:1001tv|canal_?1001|promo[_-]?1001|channel[_-]?1001|app[_-]?1001|1001[_-]?app|\/1001\/|\/1001\.(?:ts|m3u8)\b)/i;
     BELIX_SEG_MAX_ENTRIES = 12;
     BELIX_SEG_MAX_SINGLE_BYTES = 4 * 1024 * 1024;
@@ -14253,8 +14366,10 @@ async function findBestWarmProviderStreams(opts) {
         }
       }
     }
-    candidates.sort((a, b) => b.score - a.score);
-    for (const cand of candidates.slice(0, limit)) {
+    const knownLangMovies = candidates.filter((c) => c.lang !== "OTHER");
+    const finalMoviePool = knownLangMovies.length > 0 ? knownLangMovies : candidates;
+    finalMoviePool.sort((a, b) => b.score - a.score);
+    for (const cand of finalMoviePool.slice(0, limit)) {
       if (seenUrls.has(cand.item.playbackUrl)) continue;
       seenUrls.add(cand.item.playbackUrl);
       const extUpper = String(cand.item.ext || "mp4").toUpperCase();
@@ -14371,8 +14486,10 @@ async function findBestWarmProviderStreams(opts) {
       score: cand.score + meta.bonus
     });
   }
-  episodeCandidates.sort((a, b) => b.score - a.score);
-  for (const { ep, seriesItem, lang, quality } of episodeCandidates) {
+  const knownLangEpisodes = episodeCandidates.filter((c) => c.lang !== "OTHER");
+  const finalEpisodePool = knownLangEpisodes.length > 0 ? knownLangEpisodes : episodeCandidates;
+  finalEpisodePool.sort((a, b) => b.score - a.score);
+  for (const { ep, seriesItem, lang, quality } of finalEpisodePool) {
     if (seenUrls.has(ep.playbackUrl)) continue;
     seenUrls.add(ep.playbackUrl);
     const extUpper = String(ep.ext || "mp4").toUpperCase();
@@ -14795,7 +14912,14 @@ function rewriteProviderPlaylist(manifestText, baseUrl, referer, originPrefix = 
     prefetchProviderSegmentBuffer(targetSeg.token, targetSeg.rawUrl, targetSeg.referer).catch(() => {
     });
   }
-  return out.join("\n") + "\n";
+  const seqStreamKey = meta?.sequenceKey || (meta?.providerId && meta?.streamId ? `${meta.providerId}:${meta.streamId}` : "");
+  const finalizedLines = seqStreamKey && writtenSegmentTokens.length > 0 ? stabilizeLivePlaylistSequence(
+    seqStreamKey,
+    out,
+    writtenSegmentTokens.map((item) => normalizeLiveSegmentKey(item.rawUrl, item.token)),
+    now
+  ) : out;
+  return finalizedLines.join("\n") + "\n";
 }
 function getCachedProviderSegmentBufferForVisualProbe(providerId, streamId) {
   const cleanId = String(streamId || "").replace(/\.m3u8$/i, "").trim();
@@ -15630,7 +15754,7 @@ ${loaded.text}`)) {
           winReferer,
           originPrefix,
           false,
-          { providerId: winCand.targetProvider.id, streamId: cleanId }
+          { providerId: winCand.targetProvider.id, streamId: cleanId, sequenceKey: streamKey }
         );
         liveManifestResponseCache.set(cacheKey, rewritten);
         return recordSuccess(rewritten, winCand.targetProvider.id);
@@ -15664,7 +15788,7 @@ ${loaded.text}`)) {
               `${cleanOrigin}/`,
               originPrefix,
               false,
-              { providerId: primaryCand.targetProvider.id, streamId: freshStreamId }
+              { providerId: primaryCand.targetProvider.id, streamId: freshStreamId, sequenceKey: streamKey }
             );
             liveManifestResponseCache.set(cacheKey, rewritten);
             return recordSuccess(rewritten, primaryCand.targetProvider.id);
@@ -15792,7 +15916,7 @@ ${loaded.text}`)) {
           referer,
           originPrefix,
           allowSegmentPrefetch && !isMasterManifest,
-          { providerId: targetProvider.id, streamId: cleanId }
+          { providerId: targetProvider.id, streamId: cleanId, sequenceKey: streamKey }
         );
         liveManifestResponseCache.set(cacheKey, rewritten);
         return recordSuccess(rewritten, targetProvider.id);
@@ -15840,7 +15964,7 @@ ${loaded.text}`)) {
                 referer,
                 originPrefix,
                 false,
-                { providerId: targetProvider.id, streamId: freshStreamId }
+                { providerId: targetProvider.id, streamId: freshStreamId, sequenceKey: streamKey }
               );
               liveManifestResponseCache.set(cacheKey, rewritten);
               return recordSuccess(rewritten, targetProvider.id);
@@ -16118,7 +16242,11 @@ async function resolveProviderSubPlaylist(tokenWithExt, originPrefix = "", optio
     entry.referer,
     originPrefix,
     false,
-    { providerId: entry.providerId, streamId: entry.streamId }
+    {
+      providerId: entry.providerId,
+      streamId: entry.streamId,
+      sequenceKey: `${entry.providerId || "provider"}:${entry.streamId || "sub"}:sub:${token}`
+    }
   );
 }
 function buildProviderSegmentHeaders(rawUrl, referer, rangeHeader, flipReferer = false) {
@@ -16766,7 +16894,11 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
       if (loaded && loaded.text) {
         activeAccountIndexMap.set(provider.id, index);
         recordAccountSuccessMeta(provider.id, account);
-        const manifest = rewriteProviderPlaylist(loaded.text, loaded.baseUrl, referer, originPrefix, false);
+        const manifest = rewriteProviderPlaylist(loaded.text, loaded.baseUrl, referer, originPrefix, false, {
+          providerId: provider.id,
+          streamId,
+          sequenceKey: `${provider.id}:${kind}:${streamId}`
+        });
         applyProxyCorsHeaders(res, reqId);
         res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
         res.setHeader("Cache-Control", "no-store");
@@ -17364,9 +17496,9 @@ async function probeProviderLiveHealthOnce(providerId, streamId, foreground = fa
           videoCodec = codecInfo.videoCodec || void 0;
           audioCodec = codecInfo.audioCodec || void 0;
           const isHevcOr10Bit = videoCodec === "hevc" || videoCodec === "h265" || codecInfo.pixFmt.includes("10le") || codecInfo.pixFmt.includes("10be");
-          const isBrowserOrRemuxableAudio = !codecInfo.audioCodec || ["aac", "mp3", "opus", "vorbis", "mp2", "ac3", "eac3"].includes(codecInfo.audioCodec);
+          const isBrowserAudio = !codecInfo.audioCodec || ["aac", "mp3", "opus", "vorbis", "mp2", "ac3", "eac3"].includes(codecInfo.audioCodec);
           const isInterlaced = /^(?:tt|bb|tb|bt|top|bottom|tff|bff)$/i.test(codecInfo.fieldOrder || "");
-          mseIncompatible = Boolean(isHevcOr10Bit || !isBrowserOrRemuxableAudio);
+          mseIncompatible = Boolean(isHevcOr10Bit || !isBrowserAudio || isInterlaced);
           if (isInterlaced && height) {
             height = Math.max(480, height - 180);
           }
@@ -17432,6 +17564,7 @@ var init_xtreamMultiProviderService = __esm({
     init_providerCircuitBreaker();
     init_xtreamSignalSelector();
     init_xtreamArtworkSeal();
+    init_livePlaylistSequence();
     init_xtreamMetadataHelpers();
     init_xtreamWarmDiskCache();
     init_streamStabilityTracker();
@@ -20655,7 +20788,7 @@ var init_channelHealthMonitor = __esm({
                   logger.debug({ component: "stream", durationMs: result.latencyMs, ...quarantineContext }, "channel_quarantine_activated");
                 } else {
                   emitStructuredLog({
-                    level: "warn",
+                    level: "info",
                     component: "stream",
                     durationMs: result.latencyMs,
                     message: "channel_quarantine_activated",
@@ -20926,7 +21059,7 @@ var init_channelHealthMonitor = __esm({
           problemAlerts.sort((a, b) => (a.info.failCount || 0) - (b.info.failCount || 0)).slice(0, 8).forEach(({ url, info }) => {
             this.lastTrackAlertAt.set(url, nowTs);
             emitStructuredLog({
-              level: "warn",
+              level: "info",
               component: "stream",
               durationMs: info.latencyMs,
               message: info.status === "down" ? "channel_track_down" : "channel_track_degraded_latency",
@@ -20941,11 +21074,12 @@ var init_channelHealthMonitor = __esm({
           });
           observability.recordLatency("stream", this.lastSweepDurationMs);
           if (probedCount > 0) {
+            const isTotalOutage = summary.counts.up === 0 && probedCount > 0;
             emitStructuredLog({
-              level: summary.counts.down > 0 ? "warn" : "info",
+              level: isTotalOutage ? "warn" : "info",
               component: "stream",
               durationMs: this.lastSweepDurationMs,
-              message: summary.counts.down > 0 ? "channel_health_sweep_degraded" : "channel_health_sweep_complete",
+              message: isTotalOutage ? "channel_health_sweep_total_outage" : "channel_health_sweep_complete",
               context: {
                 probed: probedCount,
                 up: summary.counts.up,
@@ -27326,6 +27460,7 @@ init_domainHeaderProfiles();
 init_hostTrafficController();
 init_lruCache2();
 init_spainVpnGatewayService();
+init_livePlaylistSequence();
 var PROMO_TRAP_MANIFEST_RE = /(?:1001tv|canal_?1001|promo[_-]?1001|\/1001\/)/i;
 var inFlightRawManifestMap = /* @__PURE__ */ new Map();
 var hlsUrlFailureCooldown = new LruTtlCache(400, 2e4);
@@ -27941,6 +28076,7 @@ function createHlsProxyHandler(getPublicOrigin2) {
         }
       });
       let finalManifest = rewritten.join("\n");
+      let usedRollingDvbWindow = false;
       if (forceAac && discoveredTsUrls.length > 0 && req.method !== "HEAD") {
         if (isDvbHeadendStream(targetUrl) && !/^#EXT-X-(?:STREAM-INF|MAP|KEY|BYTERANGE|DISCONTINUITY|PART|SKIP|GAP|ENDLIST|PLAYLIST-TYPE)/m.test(manifestText)) {
           const seqMatch = manifestText.match(/#EXT-X-MEDIA-SEQUENCE:(\d+)/i);
@@ -28006,12 +28142,22 @@ function createHlsProxyHandler(getPublicOrigin2) {
                   headerLines.push(seg.proxiedUrl);
                 }
                 finalManifest = headerLines.join("\n") + "\n";
+                usedRollingDvbWindow = true;
               }
             }
           }
         }
       }
       const isStaticVodManifest = manifestText.includes("#EXT-X-ENDLIST") || /#EXT-X-PLAYLIST-TYPE:\s*VOD/i.test(manifestText) || !manifestText.includes("#EXT-X-MEDIA-SEQUENCE") && targetUrl.includes("ibra.lat");
+      if (!isStaticVodManifest && !usedRollingDvbWindow && req.method !== "HEAD" && discoveredTsUrls.length > 0) {
+        const stabilizedLines = stabilizeLivePlaylistSequence(
+          `proxy:${targetUrl}`,
+          rewritten,
+          discoveredTsUrls.map((u) => normalizeLiveSegmentKey(u, u)),
+          Date.now()
+        );
+        finalManifest = stabilizedLines.join("\n");
+      }
       if (!isStaticVodManifest) {
         finalManifest = injectAdaptiveLiveHlsStart(finalManifest, 120);
       }
@@ -28505,9 +28651,13 @@ async function handleTsProxy(req, res) {
     headers["Range"] = req.headers.range;
   }
   headers = enforceRangePolicy(targetUrl, stripProxyAndInternalHeaders(headers));
+  const isLiveSportsStreamHost = /footunder\.online|7odxv0l067ka\.net|futlivehd\.com|streamxhd\.(?:sbs|st)|tilinhd\.lol/i.test(
+    targetUrl
+  );
+  const segHdrTimeoutMs = !replayChannelId && !isLiveSportsStreamHost ? 14e3 : 1e4;
   const startedAt = Date.now();
   const hdrCtrl = new AbortController();
-  const hdrTimer = setTimeout(() => hdrCtrl.abort(), 1e4);
+  const hdrTimer = setTimeout(() => hdrCtrl.abort(), segHdrTimeoutMs);
   hdrTimer.unref?.();
   let clientAborted = false;
   const onHdrClose = () => {
@@ -28518,9 +28668,6 @@ async function handleTsProxy(req, res) {
   };
   req.once("close", onHdrClose);
   res.once("finish", () => req.off("close", onHdrClose));
-  const isLiveSportsStreamHost = /footunder\.online|7odxv0l067ka\.net|futlivehd\.com|streamxhd\.(?:sbs|st)|tilinhd\.lol/i.test(
-    targetUrl
-  );
   let releaseSlot = null;
   const freeSlot = () => {
     if (releaseSlot) {
@@ -28542,7 +28689,7 @@ async function handleTsProxy(req, res) {
     let upstream = await streamingFetch(targetUrl, {
       headers,
       signal: hdrCtrl.signal,
-      timeoutMs: 1e4,
+      timeoutMs: segHdrTimeoutMs,
       stageHint: "segment_http"
     });
     if ((upstream.status === 400 || upstream.status === 401 || upstream.status === 403 || upstream.status === 406 || upstream.status === 416) && (headers["Origin"] || headers["Referer"] || headers["Range"])) {

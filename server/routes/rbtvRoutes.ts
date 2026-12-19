@@ -2,6 +2,13 @@ import type { Express } from 'express';
 import { parseRbtvInventory } from '../services/rbtv/rbtvParser.ts';
 import { getCuratedRbtvChannels } from '../services/rbtv/rbtvLiveCurator.ts';
 import {
+  fetchRbtvLiveCatalog,
+  fetchRbtvMatchStreams,
+  normalizeRbtvLang,
+  normalizeRbtvSportType,
+  resolveSingleRbtvStream,
+} from '../services/rbtv/rbtvLiveFeedService.ts';
+import {
   decodeRbtvInput,
   getRbtvLiveOverview,
   normalizeDohProviderId,
@@ -9,7 +16,94 @@ import {
   resolveDomainViaDoh,
 } from '../services/rbtvService.ts';
 
+function parseBoundedPositiveInt(raw: unknown, max = 999_999_999): number | null {
+  const str = String(raw ?? '').trim();
+  if (!/^\d{1,10}$/.test(str)) return null;
+  const num = Number.parseInt(str, 10);
+  if (!Number.isSafeInteger(num) || num <= 0 || num > max) return null;
+  return num;
+}
+
 export function registerRbtvRoutes(app: Express): void {
+  // Real live multi-sport matches & sport counts from RBTV+ / FCTV33 Protobuf API
+  app.get('/api/rbtv/live-matches', async (req, res) => {
+    try {
+      const sportType = normalizeRbtvSportType(req.query.sportType ?? '0');
+      const { langKey } = normalizeRbtvLang(req.query.lang ?? 'es');
+      const forceRefresh = String(req.query.refresh || '') === '1';
+      const catalog = await fetchRbtvLiveCatalog(sportType, langKey, forceRefresh);
+      res.setHeader('Cache-Control', 'public, max-age=15');
+      res.json({ success: true, ...catalog });
+    } catch {
+      res.status(502).json({
+        success: false,
+        error: 'No se pudo obtener la cartelera en directo de RBTV+.',
+      });
+    }
+  });
+
+  // Resolve available channels & signed HLS URLs for a specific RBTV+ match
+  app.get('/api/rbtv/match-streams', async (req, res) => {
+    const matchId = parseBoundedPositiveInt(req.query.matchId);
+    if (!matchId) {
+      return res.status(400).json({ success: false, error: 'matchId inválido.' });
+    }
+    const sportType = normalizeRbtvSportType(req.query.sportType ?? '1');
+    const { langKey } = normalizeRbtvLang(req.query.lang ?? 'es');
+    const rawRel = String(req.query.path || '').trim();
+    const safeRelativePath = /^\/[a-z0-9/_-]+\.html$/i.test(rawRel) ? rawRel : '';
+
+    try {
+      const result = await fetchRbtvMatchStreams({
+        matchId,
+        sportType,
+        lang: langKey,
+        relativePath: safeRelativePath,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ success: true, ...result });
+    } catch {
+      res.status(502).json({
+        success: false,
+        error: 'No se pudieron resolver las señales de este partido.',
+      });
+    }
+  });
+
+  // Refresh a single signed stream URL on demand
+  app.get('/api/rbtv/resolve-stream', async (req, res) => {
+    const matchId = parseBoundedPositiveInt(req.query.matchId);
+    const streamId = parseBoundedPositiveInt(req.query.streamId);
+    const siteType = parseBoundedPositiveInt(req.query.siteType, 99_999) ?? 2001;
+    const sportType = normalizeRbtvSportType(req.query.sportType ?? '1');
+
+    if (!matchId || !streamId) {
+      return res.status(400).json({ success: false, error: 'matchId y streamId son obligatorios.' });
+    }
+
+    try {
+      const decoded = await resolveSingleRbtvStream({
+        matchId,
+        sportType,
+        streamId,
+        siteType,
+      });
+      if (!decoded?.signedPrimaryUrl) {
+        return res.status(404).json({
+          success: false,
+          error: 'Señal no disponible en este momento.',
+        });
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ success: true, stream: decoded });
+    } catch {
+      res.status(502).json({
+        success: false,
+        error: 'Error al resolver la señal de vídeo.',
+      });
+    }
+  });
+
   // Curated stable RBTV+ direct native sports channels
   app.get('/api/rbtv/channels', (_req, res) => {
     const channels = getCuratedRbtvChannels();
