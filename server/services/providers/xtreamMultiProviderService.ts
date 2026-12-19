@@ -3025,8 +3025,10 @@ export async function findBestWarmProviderStreams(opts: {
       }
     }
 
-    candidates.sort((a, b) => b.score - a.score);
-    for (const cand of candidates.slice(0, limit)) {
+    const knownLangMovies = candidates.filter((c) => c.lang !== 'OTHER');
+    const finalMoviePool = knownLangMovies.length > 0 ? knownLangMovies : candidates;
+    finalMoviePool.sort((a, b) => b.score - a.score);
+    for (const cand of finalMoviePool.slice(0, limit)) {
       if (seenUrls.has(cand.item.playbackUrl)) continue;
       seenUrls.add(cand.item.playbackUrl);
       const extUpper = String(cand.item.ext || 'mp4').toUpperCase();
@@ -3163,8 +3165,10 @@ export async function findBestWarmProviderStreams(opts: {
     });
   }
 
-  episodeCandidates.sort((a, b) => b.score - a.score);
-  for (const { ep, seriesItem, lang, quality } of episodeCandidates) {
+  const knownLangEpisodes = episodeCandidates.filter((c) => c.lang !== 'OTHER');
+  const finalEpisodePool = knownLangEpisodes.length > 0 ? knownLangEpisodes : episodeCandidates;
+  finalEpisodePool.sort((a, b) => b.score - a.score);
+  for (const { ep, seriesItem, lang, quality } of finalEpisodePool) {
     if (seenUrls.has(ep.playbackUrl)) continue;
     seenUrls.add(ep.playbackUrl);
     const extUpper = String(ep.ext || 'mp4').toUpperCase();

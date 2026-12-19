@@ -6,6 +6,7 @@ import { logger } from '../utils/logger.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import {
   MOVIDY_ORIGIN,
+  fetchMovidyPageMetadata,
   fetchMovidyWithMirrorFailover,
   parseMovidyCardsFromHtml,
 } from '../extractors/bingetrixMovidy.ts';
@@ -13,7 +14,7 @@ import { MOVIDY_GENRE_SLUGS } from '../data/vodConstants.ts';
 
 export interface MovidyCatalogItem {
   id: string;
-  mediaType: 'movie';
+  mediaType: 'movie' | 'tv';
   title: string;
   originalTitle: string;
   altTitle?: string;
@@ -33,6 +34,16 @@ const movidyCatalogCache = new LruTtlCache<string, { movies: MovidyCatalogItem[]
 
 export function resetMovidyCatalogCache(): void {
   movidyCatalogCache.clear();
+}
+
+function normMovidySearchText(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export async function scrapeMovidyCatalog(opts: {
@@ -88,6 +99,41 @@ export async function scrapeMovidyCatalog(opts: {
         languages: ['Castellano', 'Latino', 'VOSE'],
       };
     });
+
+    if (cleanQ && movies.length > 0) {
+      const normQ = normMovidySearchText(cleanQ);
+      const qTokens = normQ.split(' ').filter((t) => t.length >= 2);
+      const closeMatches = movies
+        .filter((item) => {
+          const tNorm = normMovidySearchText(`${item.title} ${item.originalTitle} ${item.altTitle || ''}`);
+          if (!tNorm) return false;
+          if (normQ && (tNorm.includes(normQ) || normQ.includes(tNorm))) return true;
+          return qTokens.length > 0 && qTokens.every((tk) => tNorm.includes(tk));
+        })
+        .slice(0, 3);
+      if (closeMatches.length > 0) {
+        let metaTimer: ReturnType<typeof setTimeout> | null = null;
+        await Promise.race([
+          Promise.all(
+            closeMatches.map(async (item) => {
+              const meta = await fetchMovidyPageMetadata(item.movidyUrl).catch(() => null);
+              if (meta?.isTvShow) {
+                item.mediaType = 'tv';
+              }
+              if (meta?.year && /^\d{4}$/.test(meta.year) && (!item.year || item.year === 'HD')) {
+                item.year = meta.year;
+              }
+            })
+          ),
+          new Promise<void>((resolve) => {
+            metaTimer = setTimeout(resolve, 1400);
+            metaTimer.unref?.();
+          }),
+        ]).finally(() => {
+          if (metaTimer) clearTimeout(metaTimer);
+        });
+      }
+    }
 
     const hasNextPage = html.includes(`/page/${page + 1}`);
     const result = { movies, hasMore: hasNextPage && movies.length > 0 };

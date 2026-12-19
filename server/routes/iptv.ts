@@ -478,10 +478,12 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
                 ? 650
                 : channelId === 'tdt-la1' && /\/api\/providers\/live\/(?:shark-pro|octopus-tv)\/743037/i.test(src)
                   ? 400
-                  : channelId === 'tdt-antena3' && /\/api\/providers\/live\/vod-4k\/397606/i.test(src)
-                    ? 900
-                    : channelId === 'tdt-antena3' && /\/api\/providers\/live\/octopus-tv\/743023/i.test(src)
-                      ? 500
+                  : channelId === 'tdt-antena3' && /\/api\/providers\/live\/shark-pro\/743023/i.test(src)
+                    ? 920
+                    : channelId === 'tdt-antena3' && /\/api\/providers\/live\/vod-4k\/397606/i.test(src)
+                      ? 780
+                      : channelId === 'tdt-antena3' && /\/api\/providers\/live\/octopus-tv\/743023/i.test(src)
+                        ? 250
                       : channelId === 'tdt-cuatro' && /\/api\/providers\/live\/vod-4k\/397603/i.test(src)
                         ? 900
                         : channelId === 'tdt-telecinco' && /\/api\/providers\/live\/vod-4k\/397601/i.test(src)
@@ -534,7 +536,7 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
             healthStatus === 'up' ? 3_000 : healthStatus === 'degraded' ? -500 : 0;
           return 100_000 + verifiedHealthTie + channelSpecificTieBreak + upBonus + latencyPenalty + rebufferPenalty;
         }
-        unverifiedPriorityTie = 2_500 + channelSpecificTieBreak;
+        unverifiedPriorityTie = tdtBlockedByFastNative ? 0 : 2_500 + channelSpecificTieBreak;
       }
       const isEs = String(tr.lang || '').toUpperCase() === 'ES' ? 10_000 : 0;
       const isProviderFeed = src.startsWith('/api/providers/');
@@ -562,17 +564,20 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       const isUltraVip = /\/api\/providers\/live\/ultra-vip\//i.test(src);
       const isFastPrimary =
         /\/api\/providers\/live\/(?:octopus-tv|vod-4k|shark-pro)\//i.test(src);
-      const providerStabilityBonus = isFastPrimary
-        ? 260
-        : is24Tv
-        ? 240
-        : isSultVo
-        ? 120
-        : isUltraVip
-        ? healthStatus === 'up'
-          ? 180
-          : -320
-        : 0;
+      const providerStabilityBonus =
+        healthStatus === 'degraded' || recentFailCount > 0
+          ? -400
+          : isFastPrimary
+          ? 260
+          : is24Tv
+          ? 240
+          : isSultVo
+          ? 120
+          : isUltraVip
+          ? healthStatus === 'up'
+            ? 180
+            : -320
+          : 0;
       const dvrPenalty = /_dvr\.m3u8(?:\?|$)/i.test(src) ? -180 : 0;
       const ultraFastNativeTdtBonus =
         hasFastVerifiedNativeTdt &&

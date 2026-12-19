@@ -246,9 +246,15 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
         return;
       }
       speculative.current?.abort();
-      const gap = latest.videoState.isLive ? findSmallBufferGap(v.buffered, v.currentTime) : null;
+      const gap = findSmallBufferGap(v.buffered, v.currentTime, latest.videoState.isLive ? 4.5 : 2.5);
       if (gap !== null) {
-        try { v.currentTime = gap; return; } catch { /* leave buffering visible */ }
+        try {
+          v.currentTime = gap;
+          void v.play().catch(() => {});
+          return;
+        } catch {
+          /* leave buffering visible */
+        }
       }
       if (Math.abs(v.currentTime - waitAtTime) < 0.08 && v.readyState < 3) {
         const sample = quality.current;

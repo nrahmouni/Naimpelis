@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { singleSourceRetryMs, chooseRecoveryTrack, findSmallBufferGap, hasActualLiveStall, getFeedHealth, summarizeFeedHealth, mergeFeedHealth } from '../src/components/player/playbackRecoveryPolicy';
+import { pickBestCleanSatelliteTrackIndex } from '../src/components/player/hlsHealthWatchdog';
 import type { StreamTrack } from '../src/types';
 const now=1_800_000_000_000;
 const track=(id:string, extra:Partial<StreamTrack>={}):StreamTrack=>({id,label:id,lang:'ES',sourceUrl:'https://example.com/'+id+'.m3u8',resolverType:'direct_hls',...extra});
@@ -65,5 +66,24 @@ it('retries a transient manifest outage once only if no distinct backup exists',
     expect(hasActualLiveStall(30,31,2200)).toBe(false);
     expect(hasActualLiveStall(30,30,500)).toBe(false);
     expect(hasActualLiveStall(30,30,2200)).toBe(true);
+  });
+  it('picks healthy DVB or alternate clean provider over degraded or recently failed provider group', () => {
+    const tracks: StreamTrack[] = [
+      track('octopus', {
+        sourceUrl: '/api/providers/live/octopus-tv/743023.m3u8',
+        health: { status: 'degraded', checkedAt: now, failCount: 1 },
+      }),
+      track('dvb', {
+        sourceUrl: 'http://90.163.85.113:8093/play/a3.m3u8',
+        resolverType: 'tdt_hls',
+        health: { status: 'up', checkedAt: now, latencyMs: 65 },
+      }),
+      track('shark', {
+        sourceUrl: '/api/providers/live/shark-pro/743023.m3u8',
+        health: { status: 'up', checkedAt: now, latencyMs: 180 },
+      }),
+    ];
+    const failedGroups = new Set<string>(['provider:octopus-tv']);
+    expect(pickBestCleanSatelliteTrackIndex(tracks, 0, new Set(), failedGroups)).toBe(1);
   });
 });

@@ -49,15 +49,35 @@ export function chooseRecoveryTrack(tracks: readonly StreamTrack[], currentIndex
   return candidates[0]?.index ?? null;
 }
 
+export function computeBufferedAheadSeconds(
+  buffered: Pick<TimeRanges, 'length' | 'start' | 'end'> | null | undefined,
+  currentTime: number,
+  toleranceSec = 0.25
+): number {
+  if (!buffered || !Number.isFinite(currentTime)) return 0;
+  let maxEnd = currentTime;
+  for (let i = 0; i < buffered.length; i++) {
+    const start = buffered.start(i);
+    const end = buffered.end(i);
+    if (start <= currentTime + toleranceSec && end > maxEnd) {
+      maxEnd = end;
+    }
+  }
+  return Math.max(0, maxEnd - currentTime);
+}
+
 export function findSmallBufferGap(ranges: TimeRanges, currentTime: number, maxGap = 3.5): number | null {
   if (!Number.isFinite(currentTime)) return null;
   // Never jump over playable media just because another range starts nearby.
-  for (let i=0;i<ranges.length;i++) {
+  for (let i = 0; i < ranges.length; i++) {
     if (ranges.start(i) <= currentTime && ranges.end(i) - currentTime > 0.1) return null;
   }
-  for (let i=0;i<ranges.length;i++) {
-    const start=ranges.start(i), end=ranges.end(i);
-    if (start>currentTime && start-currentTime<=maxGap && end-start>=0.35) return start+0.06;
+  for (let i = 0; i < ranges.length; i++) {
+    const start = ranges.start(i);
+    const end = ranges.end(i);
+    if (start > currentTime && start - currentTime <= maxGap && end > currentTime + 0.2 && end - start >= 0.35) {
+      return Math.min(end - 0.05, Math.max(start + 0.06, currentTime + 0.08));
+    }
   }
   return null;
 }

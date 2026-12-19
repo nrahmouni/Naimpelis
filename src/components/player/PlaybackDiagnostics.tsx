@@ -8,6 +8,7 @@ import { extractTechnicalSourceInfo } from './trackLabelUtils';
 import { getUxQualitySummary } from '../../utils/uxQualityMetrics';
 import { getActivePlaybackDiagnosticError } from '../../utils/playbackDiagnosticTracer';
 import { useVisibilityInterval } from '../../utils/visibilityInterval';
+import { computeBufferedAheadSeconds } from './playbackRecoveryPolicy';
 
 interface Snapshot {
   online: boolean;
@@ -17,16 +18,7 @@ interface Snapshot {
 }
 
 function readSnapshot(video: HTMLVideoElement | null): Snapshot {
-  let bufferedSeconds: number | null = null;
-  if (video) {
-    bufferedSeconds = 0;
-    for (let i = 0; i < video.buffered.length; i++) {
-      if (video.buffered.start(i) <= video.currentTime && video.buffered.end(i) >= video.currentTime) {
-        bufferedSeconds = Math.max(0, video.buffered.end(i) - video.currentTime);
-        break;
-      }
-    }
-  }
+  const bufferedSeconds = video ? computeBufferedAheadSeconds(video.buffered, video.currentTime) : null;
   const mediaCode = video?.error?.code;
   const traceError = getActivePlaybackDiagnosticError();
   return {

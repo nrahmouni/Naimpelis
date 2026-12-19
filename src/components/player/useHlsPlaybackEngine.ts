@@ -485,7 +485,20 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       }
       const now = Date.now();
       const isBlackScreen = !video || video.videoWidth === 0 || (video.currentTime || 0) < 0.1;
-      const minCooldown = isBlackScreen ? 400 : videoState.isLive ? 30_000 : 3_000;
+      const isHardLiveFailureReason =
+        reason.startsWith('live_http_424') ||
+        reason.startsWith('live_http_404') ||
+        reason.startsWith('live_http_410') ||
+        reason.startsWith('live_http_502') ||
+        reason.startsWith('live_http_503') ||
+        reason === 'live_level_parsing_error';
+      const minCooldown = isBlackScreen
+        ? 400
+        : isHardLiveFailureReason
+        ? 1_500
+        : videoState.isLive
+        ? 12_000
+        : 3_000;
       if (cancelled || (didTriggerBackupSwitch && now - lastBackupSwitchAt < minCooldown)) {
         return false;
       }
@@ -827,8 +840,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         abrBandWidthFactor: fastAbr.abrBandWidthFactor,
         abrBandWidthUpFactor: fastAbr.abrBandWidthUpFactor,
         manifestLoadPolicy: requestPolicy(manifestMs, manifestMaxRetries, manifestRetryDelayMs),
-        playlistLoadPolicy: videoState.isLive ? requestPolicy(10000, 3, 500) : requestPolicy(5000, 2, 200),
-        fragLoadPolicy: videoState.isLive ? requestPolicy(14000, 4, 500) : requestPolicy(10000, 2, 250),
+        playlistLoadPolicy: videoState.isLive ? requestPolicy(10000, 3, 500) : requestPolicy(9000, 3, 300),
+        fragLoadPolicy: videoState.isLive ? requestPolicy(14000, 4, 500) : requestPolicy(18000, 3, 350),
       });
       hlsRef.current = hls;
       const traceEngine = (phase: string) => {
@@ -1568,6 +1581,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let liveNetworkStallBurst = 0;
       let liveExhaustedReconnects = 0;
       let playlistErrorAt = 0;
+      let liveParseErrorStreak = 0;
+      let liveParseErrorWindowStart = 0;
 
       hls.on(Hls.Events.FRAG_BUFFERED, () => {
         if (cancelled || pendingSwitch || hlsRef.current !== hls) return;
@@ -1606,6 +1621,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         const errMsg = (data as { err?: { message?: string } }).err?.message || '';
         if (/^(levelParsingError|levelEmptyError)$/.test(String(data.details))) {
           const now = Date.now();
+          if (!liveParseErrorWindowStart || now - liveParseErrorWindowStart > 15_000) {
+            liveParseErrorWindowStart = now;
+            liveParseErrorStreak = 1;
+          } else {
+            liveParseErrorStreak += 1;
+          }
           if (!playlistErrorAt || now - playlistErrorAt >= 5000) {
             playlistErrorAt = now;
             const reason = String((data as { reason?: string }).reason || errMsg);
@@ -1626,8 +1647,19 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             healthyClockSince = 0;
             setIsBuffering(true);
           }
-          // HLS owns nonfatal playlist retries. Fatal errors continue through
-          // the bounded network-recovery path, rather than resetting media here.
+          const hasLiveBackups =
+            videoState.isLive &&
+            ((videoState.tracks?.length || 0) > 1 || Boolean(videoState.backupStreamUrl));
+          if (
+            hasLiveBackups &&
+            (data.fatal ||
+              liveParseErrorStreak >= 2 ||
+              (video.readyState < 2 && fragLoadedCount === 0)) &&
+            triggerBackupSwitch('live_level_parsing_error')
+          ) {
+            return;
+          }
+          // HLS owns single-shot nonfatal playlist retries; fatal or stalled streaks fail over above.
           if (!data.fatal) return;
         }
         // Transient network errors are already retried internally by HLS.
@@ -1715,10 +1747,31 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           data.details === Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT ||
           data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR
         );
+        const hasBackupSignals =
+          (videoState.tracks?.length || 0) > 1 || Boolean(videoState.backupStreamUrl);
+        const isLiveFatalHttpStatus =
+          videoState.isLive &&
+          data.fatal &&
+          hasBackupSignals &&
+          (errResponseCode === 404 ||
+            errResponseCode === 410 ||
+            errResponseCode === 424 ||
+            errResponseCode === 502 ||
+            errResponseCode === 503) &&
+          (data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR ||
+            data.details === Hls.ErrorDetails.LEVEL_LOAD_ERROR);
+        const isLiveManifestOrLevelTimeout =
+          videoState.isLive &&
+          data.fatal &&
+          hasBackupSignals &&
+          video.readyState < 3 &&
+          (data.details === Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT ||
+            data.details === Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT);
+        const fastFailLiveStream = isLiveFatalHttpStatus || isLiveManifestOrLevelTimeout;
         const allowInitialProxyFallback = !errResponseCode && !didFallbackExternalToProxy &&
           /^https?:\/\//i.test(activeSourceUrl) && !activeSourceUrl.includes('/api/hls-proxy') &&
           data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR;
-        if (missingManifest && !isHtmlManifestError && !allowInitialProxyFallback) {
+        if (missingManifest && !fastFailLiveStream && !isHtmlManifestError && !allowInitialProxyFallback) {
           const delay = singleSourceRetryMs(errResponseCode || 408, singleSourceRetries,
             videoState.tracks || [], videoState.backupStreamUrl);
           if (delay !== null) {
@@ -1737,7 +1790,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             return;
           }
         }
-        if (missingManifest && !allowInitialProxyFallback) {
+        if ((missingManifest || fastFailLiveStream) && !allowInitialProxyFallback) {
           reportClientTelemetryEvent({
             component: 'stream',
             severity: 'error',

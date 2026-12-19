@@ -308,7 +308,7 @@
 .rtv-cinematic-secondary{background:rgba(0,0,0,.46);border:1px solid #ffffff36;box-shadow:none}
 .rtv-cinematic-secondary:hover{background:#ffffff18}
 .rtv-cinematic-card .rtv-poster-art{transition:box-shadow 240ms ease,transform 240ms cubic-bezier(.2,.8,.2,1)}
-@media(hover:hover) and (pointer:fine){.rtv-cinematic-card:hover .rtv-poster-art,.rtv-cinematic-card:focus-within .rtv-poster-art{transform:translateY(-2px) scale(1.025);box-shadow:0 10px 24px #0009,inset 0 0 0 1px #ffffff30}.rtv-cinematic-card:hover,.rtv-cinematic-card:focus-within{z-index:2}}
+@media(hover:hover) and (pointer:fine){.rtv-cinematic-card:hover .rtv-poster-art,.rtv-cinematic-card:has(:focus-visible) .rtv-poster-art{transform:translateY(-2px) scale(1.025);box-shadow:0 10px 24px #0009,inset 0 0 0 1px #ffffff30}.rtv-cinematic-card:hover,.rtv-cinematic-card:has(:focus-visible){z-index:2}}
 @media(min-width:1025px){.rtv-home-hero:not([data-hero-kind="match"]):not([data-long-title=true]) .rtv-hero-title{font-size:clamp(44px,5.3vw,82px);letter-spacing:-.055em;line-height:1.02}.rtv-cine-feature .rtv-cine-feature-content h2{font-size:clamp(40px,4.6vw,72px);line-height:1.02;letter-spacing:-.045em}}
 @media(prefers-reduced-motion:no-preference){.rtv-cinematic-art{animation:rtv-art-arrival .65s ease-out both}.rtv-poster-save[aria-pressed=true] svg{animation:rtv-save-pop .25s ease-out both}.rtv-world-shell.rtv-view-transition{animation:rtv-cine-view-arrival .22s ease-out both}}
 @keyframes rtv-art-arrival{from{opacity:.55}to{opacity:1}}@keyframes rtv-save-pop{0%{transform:scale(.75)}65%{transform:scale(1.15)}100%{transform:scale(1)}}@keyframes rtv-cine-view-arrival{from{opacity:.78;transform:translateY(3px)}to{opacity:1;transform:none}}
@@ -358,10 +358,10 @@
 .rtv-obsidian-card-meta {display:flex;flex-wrap:wrap;gap:3px 6px;font-size:11px;line-height:1.35;color:#e5e5ea}
 .rtv-obsidian-card-meta strong {color:#f4d28a;font-weight:700}
 .rtv-obsidian-card-synopsis {font-size:11px;line-height:1.4;color:#e5e5ea;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:0}
-.rtv-cinematic-card:focus-within .rtv-obsidian-overlay {opacity:1}
-.rtv-cinematic-card:focus-within .rtv-obsidian-card-panel {transform:none}
-.rtv-cinematic-card:focus-within .rtv-obsidian-play {pointer-events:auto}
-.rtv-cinematic-card:focus-within .rtv-poster-art {box-shadow:0 0 0 2px var(--obsidian-accent),var(--obsidian-shadow)}
+.rtv-cinematic-card:has(:focus-visible) .rtv-obsidian-overlay {opacity:1}
+.rtv-cinematic-card:has(:focus-visible) .rtv-obsidian-card-panel {transform:none}
+.rtv-cinematic-card:has(:focus-visible) .rtv-obsidian-play {pointer-events:auto}
+.rtv-cinematic-card:has(:focus-visible) .rtv-poster-art {box-shadow:0 0 0 2px var(--obsidian-accent),var(--obsidian-shadow)}
 .rtv-cinematic-card .rtv-poster-save {border:1px solid rgba(255,255,255,.3)}
 .rtv-cinematic-card .rtv-poster-save[aria-pressed=true] {background:#f5f5f7;color:#101014}
 .rtv-cinematic-card .rtv-poster-caption p:first-child {color:var(--obsidian-text);font-weight:600;letter-spacing:-.012em}
@@ -413,7 +413,7 @@
 }
 @keyframes obsidian-shelf-in {from {opacity:.85;transform:translateY(7px)} to {opacity:1;transform:none}}
 /* Keep the hover overlay and artwork in the same footprint and preserve focus geometry. */
-.rtv-cinematic-card:hover .rtv-poster-art,.rtv-cinematic-card:focus-within .rtv-poster-art {transform:none}
+.rtv-cinematic-card:hover .rtv-poster-art,.rtv-cinematic-card:has(:focus-visible) .rtv-poster-art {transform:none}
 
 
 /* Obsidian across worlds: one hierarchy, distinct content, no competing chrome. */

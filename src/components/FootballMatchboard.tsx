@@ -255,15 +255,17 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
           // ignore
         }
       }
+      let timedOut = false;
       const ctrl = new AbortController();
       activeFetchCtrlRef.current = ctrl;
       const timeoutHandle = setTimeout(() => {
+        timedOut = true;
         try {
           ctrl.abort();
         } catch {
           // ignore
         }
-      }, 4200);
+      }, 8500);
 
       const warm = hydrateBoardMatches(activeDateInfo.dateKey, scopeKey, lang);
       if (warm.matches.length > 0) {
@@ -272,6 +274,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
         setLoading(false);
         setFetchError(false);
       } else if (!silent) {
+        setMatches([]);
         setLoading(true);
         setFetchError(false);
       }
@@ -330,9 +333,11 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
           }
         }
         if (seq !== boardSeqRef.current) return;
-        if (incoming.length > 0 || warm.matches.length === 0) {
+        if (incoming.length > 0) {
           writeCachedFootballBoardSnapshot(activeDateInfo.dateKey, scopeKey, lang, incoming);
           setMatches(incoming);
+        } else if (warm.matches.length === 0) {
+          setMatches([]);
         }
         setSnapshotLiveScoreStale(false);
         setFetchError(false);
@@ -347,7 +352,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
         if (seq === boardSeqRef.current && !silent) {
           if (warm.matches.length === 0) {
             setMatches([]);
-            if (!isAbort) setFetchError(true);
+            if (!isAbort || timedOut) setFetchError(true);
           }
         }
       } finally {

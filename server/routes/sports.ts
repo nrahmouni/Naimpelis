@@ -304,8 +304,8 @@ export async function getFootballBoardMatches(opts?: {
     try {
       const swr = await getOrRevalidateV1<any[]>({
         key: redisKey,
-        ttlSeconds: 45,
-        staleSeconds: 20 * 60,
+        ttlSeconds: 300,
+        staleSeconds: 6 * 3600,
         skipCache: Boolean(opts?.forceRefresh),
         fetcher: async () => {
           const [authorizedSignals, liveFeeds] = await Promise.all([
@@ -315,19 +315,30 @@ export async function getFootballBoardMatches(opts?: {
                 rojaMatches: [],
                 streamXhdFootball: [],
               })),
-              new Promise<{ rojaMatches: any[]; streamXhdFootball: any[] }>((resolve) =>
-                setTimeout(() => resolve({ rojaMatches: [], streamXhdFootball: [] }), 900)
-              ),
+              new Promise<{ rojaMatches: any[]; streamXhdFootball: any[] }>((resolve) => {
+                const t = setTimeout(() => resolve({ rojaMatches: [], streamXhdFootball: [] }), 900);
+                t.unref?.();
+              }),
             ]),
           ]);
+          let raceTimer: ReturnType<typeof setTimeout> | null = null;
           const calendarItems = await Promise.race([
             fetchExtendedFootballCalendar(calendarScope, liveFeeds.rojaMatches, safeTz),
-            new Promise<any[]>((resolve) => setTimeout(() => resolve([]), 3800)),
-          ]);
+            new Promise<any[]>((resolve) => {
+              raceTimer = setTimeout(() => resolve([]), 5500);
+              raceTimer.unref?.();
+            }),
+          ]).finally(() => {
+            if (raceTimer) clearTimeout(raceTimer);
+          });
           const resolvedItems =
             calendarItems.length > 0
               ? calendarItems
               : await loadFallbackBoardMatchesFromPostgres(calendarScope.key).catch(() => []);
+          if (resolvedItems.length === 0) {
+            // Never cache empty arrays into L1/Redis when ESPN or timeout temporarily returned 0 fixtures.
+            throw new Error(`empty_calendar_scope:${calendarScope.key}`);
+          }
           const prioritized = resolvedItems.map((m) => ({
             ...m,
             channels: orderBoardChannels(
@@ -336,9 +347,7 @@ export async function getFootballBoardMatches(opts?: {
               preferredLang
             ),
           }));
-          if (prioritized.length > 0) {
-            void persistBoardMatchesToPostgres(prioritized).catch(() => {});
-          }
+          void persistBoardMatchesToPostgres(prioritized).catch(() => {});
           return prioritized;
         },
       });

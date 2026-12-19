@@ -697,9 +697,10 @@ export async function handleCatalogMediaExtract(
           return false;
         }
         const archiveNorm = rawU.match(/archive\.org\/(?:\d+\/items|download)\/([^?#]+)/i)?.[1];
-        const dedupeKey = archiveNorm ? `ia:${decodeURIComponent(archiveNorm).toLowerCase()}` : rawU;
+        const cleanRawUrl = rawU.split('#')[0];
+        const dedupeKey = archiveNorm ? `ia:${decodeURIComponent(archiveNorm).toLowerCase()}` : cleanRawUrl;
         if (!dedupeKey) return true;
-        const languageKey = String(tr.id || '').startsWith('authorized-vod-') ? dedupeKey + '|' + tr.lang : dedupeKey;
+        const languageKey = `${dedupeKey}|${String(tr.lang || '').toUpperCase()}`;
         if (seenTrackKeys.has(languageKey)) return false;
         seenTrackKeys.add(languageKey);
         return true;

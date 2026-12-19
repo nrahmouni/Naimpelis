@@ -92,6 +92,8 @@ export function rankCandidateTracks({
 }: RankCandidateTracksInput): RankCandidateTracksOutput {
   const getLangScore = (trackLang: string): number => {
     const tl = String(trackLang || '').toUpperCase();
+    const isUnknownForeign = tl === 'OTHER' || (tl !== 'EN' && tl !== 'ES' && tl !== 'LAT' && tl !== 'VOSE');
+    if (isUnknownForeign) return 6;
     if (preferLang === 'EN') {
       if (tl === 'EN') return 1;
       if (tl === 'VOSE') return 2;

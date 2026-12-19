@@ -25,13 +25,13 @@ import {
 export const GNULA_DIRECTORY_URL = 'https://dominiosgnulahd.com/';
 
 export const GNULA_MIRRORS = [
-  'https://ww3.gnulahd.nu',
-  'https://gnulahd.nu',
-  'https://gnula.life',
   'https://gnulahd.bid',
+  'https://gnulahd.nu',
+  'https://ww3.gnulahd.nu',
   'https://gnulahd.click',
   'https://ww4.gnulahd.nu',
   'https://ww2.gnulahd.nu',
+  'https://gnula.life',
 ];
 
 interface GnulaMirrorCooldown {
@@ -258,7 +258,7 @@ export async function fetchGnulaPathWithMirrorFailover(
 ): Promise<{ text: string; origin: string; url: string } | null> {
   const allMirrors = await getOrderedGnulaMirrors();
   const healthyMirrors = allMirrors.filter((origin) => !isGnulaMirrorCoolingDown(origin));
-  const mirrors = (healthyMirrors.length > 0 ? healthyMirrors : allMirrors).slice(0, 3);
+  const mirrors = (healthyMirrors.length > 0 ? healthyMirrors : allMirrors).slice(0, 4);
   let relPath = relativePathOrUrl.trim();
   if (/^https?:\/\//i.test(relPath)) {
     try {

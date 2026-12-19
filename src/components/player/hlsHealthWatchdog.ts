@@ -114,32 +114,39 @@ export function scoreBackupSatelliteTrack(
   const healthStatus = track.health?.status;
   const recentFailures = Math.max(track.health?.failCount ?? 0, track.health?.qoeFailures ?? 0);
   if (healthStatus === 'down') {
-    score -= 260;
+    score -= 280;
   } else if (healthStatus === 'degraded' || recentFailures > 0) {
-    score -= 120;
+    score -= 220;
   } else if (healthStatus === 'up' || healthStatus === 'healthy') {
-    score += 110;
+    score += 115;
     const latency = track.health?.latencyMs;
     if (typeof latency === 'number' && latency > 0) {
-      if (latency <= 900) score += 20;
-      else if (latency >= 2500) score -= 30;
+      if (latency <= 900) score += 25;
+      else if (latency >= 2500) score -= 35;
     }
   }
 
   // Repeated stalls are stronger evidence than a single fast manifest.
-  score -= Math.min(160, (track.health?.qoeRebuffers || 0) * 40);
+  score -= Math.min(180, (track.health?.qoeRebuffers || 0) * 45);
 
   // Prefer switching to a different upstream provider/host when the active provider just failed
   if (failedProviderGroups && failedProviderGroups.size > 0) {
     const group = extractLiveProviderGroup(track.sourceUrl);
     if (group && failedProviderGroups.has(group)) {
-      score -= 140;
+      score -= 180;
     }
   }
 
+  const isFastNativeDvb =
+    url.includes('90.163.85.113:8093') ||
+    url.startsWith('/api/dvb-live') ||
+    (track.resolverType === 'tdt_hls' && !url.startsWith('/api/providers/') && !url.startsWith('/api/belix/'));
+
   if (/\bdazn\b/.test(label)) score += 45;
-  if (/\/api\/providers\/live\/(?:vod-4k|shark-pro|octopus-tv|2m2h|dana-4k-pro|active-cdns|24tv)\//.test(url)) {
-    score += 95;
+  if (isFastNativeDvb) {
+    score += healthStatus === 'up' || healthStatus === 'healthy' ? 135 : 85;
+  } else if (/\/api\/providers\/live\/(?:vod-4k|shark-pro|octopus-tv|2m2h|dana-4k-pro|active-cdns|24tv)\//.test(url)) {
+    score += healthStatus === 'degraded' || recentFailures > 0 ? 15 : 95;
   } else if (/\/api\/belix\/stream\//.test(url)) {
     score += 75;
   } else if (/^\/api\/(?:providers\/live|iptv\/live)\//.test(url)) {

@@ -158,4 +158,47 @@ describe('trackRankingService Movidy & HLS priority', () => {
     assert.equal(ids[4], 'provider-clicked-es');
     assert.equal(ids[5], 'provider-belix-mkv');
   });
+
+  it('ranks foreign/unknown OTHER provider tracks strictly below EN and ES', () => {
+    const candidates: TrackRecord[] = [
+      {
+        id: 'provider-other-4k',
+        label: 'VOD 4K · AR/FR',
+        lang: 'OTHER',
+        quality: '4K UHD',
+        sourceUrl: '/api/providers/series-stream/vod-4k/888.mp4',
+        resolverType: 'direct_mp4',
+      },
+      {
+        id: 'provider-en-hd',
+        label: 'Shark Pro · English',
+        lang: 'EN',
+        quality: '1080p',
+        sourceUrl: '/api/providers/series-stream/shark-pro/889.mp4',
+        resolverType: 'direct_mp4',
+      },
+      {
+        id: 'provider-es-hd',
+        label: 'Belix · Castellano',
+        lang: 'ES',
+        quality: '1080p',
+        sourceUrl: '/api/providers/series-stream/belix/890.mp4',
+        resolverType: 'direct_mp4',
+      },
+    ];
+
+    const { orderedTracks } = rankCandidateTracks({
+      allDiscovered: candidates,
+      preferLang: 'ES',
+      isVestLink: false,
+      hasExplicitMovidyUrl: false,
+      hasExplicitGnulaUrl: false,
+      healthMap: {},
+    });
+
+    assert.deepEqual(
+      orderedTracks.map((t) => t.id),
+      ['provider-es-hd', 'provider-en-hd', 'provider-other-4k']
+    );
+  });
 });

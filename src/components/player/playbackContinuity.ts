@@ -46,7 +46,7 @@ export function createPlaybackContinuity(video: HTMLVideoElement, generation: nu
       lastProgress = now;
       presented = true;
       if (!stableSince) stableSince = now;
-      if (now - stableSince >= 30000) restarted = fallbackAttempted = false;
+      if (now - stableSince >= 12000) restarted = fallbackAttempted = false;
       transition('playing', 'clock');
     }
     const frozen = now - lastProgress;
@@ -64,10 +64,10 @@ export function createPlaybackContinuity(video: HTMLVideoElement, generation: nu
     transition('buffering', 'clock_stopped');
     // Live HLS has its own longer thresholds and never uses VOD seek policy.
     if (live || !onPersistentStop) return;
-    if (frozen >= 30000 && !fallbackAttempted) {
+    if (frozen >= 24000 && !fallbackAttempted) {
       fallbackAttempted = true;
       onPersistentStop('fallback');
-    } else if (frozen >= 12000 && !restarted) {
+    } else if (frozen >= 7000 && !restarted) {
       restarted = true;
       onPersistentStop('resume');
     }

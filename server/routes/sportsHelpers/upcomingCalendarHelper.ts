@@ -28,6 +28,7 @@ export type CalendarScopeMode =
   | { kind: 'team'; key: string; teamIds: string[] };
 
 const extendedCalendarCache = new LruTtlCache<string, any[]>(80, 5 * 60 * 1000);
+const staleExtendedCalendarCache = new LruTtlCache<string, any[]>(80, 24 * 60 * 60 * 1000);
 
 export function sanitizeTimeZone(rawTz?: string): string {
   const candidate = String(rawTz || '').trim();
@@ -352,13 +353,13 @@ export async function fetchExtendedFootballCalendar(
   if (scope.kind === 'team') {
     const reqs = scope.teamIds.flatMap((teamId) => {
       const base = [
-        fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${teamId}/schedule?fixture=true&lang=es&region=es`, 3200),
-        fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${teamId}/schedule?lang=es&region=es`, 3200),
+        fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${teamId}/schedule?fixture=true&lang=es&region=es`, 2500),
+        fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${teamId}/schedule?lang=es&region=es`, 2500),
       ];
       if (teamId === '164') {
         base.push(
-          fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/teams/164/schedule?lang=es&region=es`, 3000),
-          fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/fifa.worldq.uefa/teams/164/schedule?lang=es&region=es`, 3000)
+          fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/teams/164/schedule?lang=es&region=es`, 2400),
+          fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/fifa.worldq.uefa/teams/164/schedule?lang=es&region=es`, 2400)
         );
       }
       return base;
@@ -425,7 +426,7 @@ export async function fetchExtendedFootballCalendar(
     // Fetch current matchday + full season calendar from site.web.api.espn.com (bypasses Akamai WAF on site.api.espn.com)
     const defaultBoard = await fetchJsonSafe(
       `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${scope.slug}/scoreboard?lang=es&region=es`,
-      2600
+      2200
     );
 
     const scoreboards: any[] = defaultBoard ? [defaultBoard] : [];
@@ -439,12 +440,19 @@ export async function fetchExtendedFootballCalendar(
       }
     };
 
-    // 1. Extract exact upcoming & recent matchdays directly from ESPN's season calendar array (esp.1, eng.1, ita.1, etc.)
+    // 1. Extract exact upcoming & recent matchdays directly from ESPN's season calendar array (esp.1, eng.1, ita.1, uefa.*)
     const rawCal = defaultBoard?.leagues?.[0]?.calendar;
     if (Array.isArray(rawCal)) {
       const isoDates = rawCal
-        .filter((item: any) => typeof item === 'string')
+        .map((item: any) => {
+          if (typeof item === 'string') return item;
+          if (item && typeof item === 'object') {
+            return String(item.startDate || item.value || item.date || '');
+          }
+          return '';
+        })
         .map((iso: string) => iso.slice(0, 10).replace(/-/g, ''))
+        .filter((dk: string) => /^\d{8}$/.test(dk))
         .sort();
       if (isoDates.length > 0) {
         const upcomingCal = isoDates.filter((d: string) => d >= todayKey).slice(0, 7);
@@ -473,10 +481,10 @@ export async function fetchExtendedFootballCalendar(
 
     if (targetDates.length > 0) {
       const extraBoards = await Promise.all(
-        targetDates.slice(0, 10).map((dk) =>
+        targetDates.slice(0, 9).map((dk) =>
           fetchJsonSafe(
             `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${scope.slug}/scoreboard?dates=${dk}&lang=es&region=es`,
-            2400
+            1900
           )
         )
       );
@@ -529,6 +537,10 @@ export async function fetchExtendedFootballCalendar(
     const pgFallback = await loadFallbackBoardMatchesFromPostgres(scope.key).catch(() => []);
     if (pgFallback.length > 0) {
       return pgFallback;
+    }
+    const staleHit = staleExtendedCalendarCache.get(cacheKey);
+    if (staleHit && staleHit.length > 0) {
+      return staleHit;
     }
     if (validScheduleResponses === 0) {
       return [];
@@ -628,7 +640,7 @@ export async function fetchExtendedFootballCalendar(
           });
         });
       })(),
-      new Promise<void>((resolve) => setTimeout(resolve, 1400)),
+      new Promise<void>((resolve) => setTimeout(resolve, 750)),
     ]);
   }
 
@@ -641,6 +653,7 @@ export async function fetchExtendedFootballCalendar(
 
   if (list.length > 0) {
     extendedCalendarCache.set(cacheKey, list);
+    staleExtendedCalendarCache.set(cacheKey, list);
     void persistBoardMatchesToPostgres(list).catch(() => {});
   }
   return list;

@@ -38,6 +38,7 @@ import {
   recordProviderModeOutcome,
 } from '../services/providerCircuitBreaker.ts';
 import { parseUniversalSearchQuery } from '../../src/shared/universalSearch.ts';
+import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
 
 const ALLOWED_PROXY_ACTIONS = new Set([
   'get_live_categories',
@@ -458,6 +459,14 @@ export function registerProvidersRoutes(
           Date.now(),
           { skipCircuitUpdate: !manifest }
         );
+      }
+      if (!isProbeReq) {
+        const trackHealthKey = `/api/providers/live/${providerId}/${streamId}`;
+        if (manifest) {
+          channelHealthMonitor.recordPlaybackFeedback(trackHealthKey, { startupMs: elapsedMs });
+        } else {
+          channelHealthMonitor.recordPlaybackFeedback(trackHealthKey, { failed: true });
+        }
       }
       if (!manifest) {
         logger.warn(

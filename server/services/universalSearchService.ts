@@ -1093,21 +1093,46 @@ export async function executeUniversalSearch(
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
 
   // Only serve cached COMPLETE results (never partial/degraded results!)
-  if (phase === 'full' && !options.bypassCache && !options.onBatch) {
+  if (phase === 'full' && !options.bypassCache) {
+    const emitCachedBatch = (res: UniversalSearchResult, elapsedMs: number) => {
+      options.onBatch?.({
+        phase: 'full',
+        source: 'merged_final',
+        complete: res.complete,
+        degradedSources: res.degradedSources,
+        pendingSources: [],
+        movies: res.movies,
+        series: res.series,
+        live: res.live,
+        elapsedMs,
+      });
+    };
     const l1 = completeSearchCache.get(cacheKey);
     if (l1 && l1.result.complete && Date.now() - l1.ts < COMPLETE_CACHE_TTL_MS) {
-      return { ...l1.result, cached: true, elapsedMs: Date.now() - startedAt };
+      const elapsedMs = Date.now() - startedAt;
+      const hit = { ...l1.result, cached: true, elapsedMs };
+      emitCachedBatch(hit, elapsedMs);
+      return hit;
     }
     if (!isTestEnv && !hasCustomDeps) {
       const redisHit = await redisGetJson<UniversalSearchResult>(redisKey).catch(() => null);
       if (redisHit && redisHit.complete && (redisHit.movies.length > 0 || redisHit.series.length > 0)) {
         completeSearchCache.set(cacheKey, { result: redisHit, ts: Date.now() });
-        return { ...redisHit, cached: true, elapsedMs: Date.now() - startedAt };
+        const elapsedMs = Date.now() - startedAt;
+        const hit = { ...redisHit, cached: true, elapsedMs };
+        emitCachedBatch(hit, elapsedMs);
+        return hit;
       }
     }
 
     const inFlight = inFlightFullSearches.get(cacheKey);
-    if (inFlight) return inFlight;
+    if (inFlight) {
+      return inFlight.then((res) => {
+        const elapsedMs = Date.now() - startedAt;
+        emitCachedBatch(res, elapsedMs);
+        return { ...res, elapsedMs };
+      });
+    }
   }
 
   const runSearch = async (): Promise<UniversalSearchResult> => {
@@ -1185,28 +1210,29 @@ export async function executeUniversalSearch(
       activeExternalFanouts += 1;
       acquiredExternalSlot = true;
       prefetchedExternal = [
-        { name: 'tmdb', promise: withTimedOutcome(deps.searchTmdb(parsed, type, langParam), 4200) },
-        { name: 'authorized_vod', promise: withTimedOutcome(deps.searchAuthorizedVod(parsed, type, langParam), 2400) },
-        { name: 'movidy', promise: withTimedOutcome(deps.searchMovidy(parsed, type), 3600) },
-        { name: 'gnula', promise: withTimedOutcome(deps.searchGnula(parsed, type), 3600) },
+        { name: 'tmdb', promise: withTimedOutcome(deps.searchTmdb(parsed, type, langParam), 2800) },
+        { name: 'authorized_vod', promise: withTimedOutcome(deps.searchAuthorizedVod(parsed, type, langParam), 1800) },
+        { name: 'movidy', promise: withTimedOutcome(deps.searchMovidy(parsed, type), 2600) },
+        { name: 'gnula', promise: withTimedOutcome(deps.searchGnula(parsed, type), 2600) },
       ];
     }
 
     try {
       // ── PHASE 1: INSTANT LOCAL SOURCES (PostgreSQL + Indexed Catalog + Warm Providers + Vest)
-      const [pgRes, idxRes, warmRes, vestRes] = await Promise.all([
-        withTimedOutcome(deps.searchLocalPg(parsed, limit), 420),
-        withTimedOutcome(deps.searchLocalIndex(parsed, type, limit), 250),
-        withTimedOutcome(deps.searchWarmProviders(parsed, type, limit), 300),
-        withTimedOutcome(deps.searchVest(parsed, type), 250),
+      const pgPromise = withTimedOutcome(deps.searchLocalPg(parsed, limit), 420);
+      const [idxRes, warmRes, vestRes] = await Promise.all([
+        withTimedOutcome(deps.searchLocalIndex(parsed, type, limit), 220),
+        withTimedOutcome(deps.searchWarmProviders(parsed, type, limit), 260),
+        withTimedOutcome(deps.searchVest(parsed, type), 220),
       ]);
 
-      recordOutcome('postgres', pgRes, false);
       recordOutcome('indexed_catalog', idxRes, false);
       recordOutcome('warm_providers', warmRes, false);
       recordOutcome('vest', vestRes, false);
 
       if (phase === 'fast' || type === 'live') {
+        const pgRes = await pgPromise;
+        recordOutcome('postgres', pgRes, false);
         const rankedFast = rankCurrent();
         const isComplete = type === 'live';
         return {
@@ -1226,7 +1252,7 @@ export async function executeUniversalSearch(
         };
       }
 
-      // Emit immediate fast batch for progressive SSE consumers
+      // Emit immediate RAM fast batch (<30ms) without blocking SSE consumers on Postgres
       if (options.onBatch) {
         const rankedFast = rankCurrent();
         options.onBatch({
@@ -1242,11 +1268,31 @@ export async function executeUniversalSearch(
         });
       }
 
-      // ── PHASE 2: PROGRESSIVE EXTERNAL CATALOGS (ALWAYS RUN — NEVER SHORT-CIRCUITED BY PG!)
       const pendingSet = new Set<UniversalSourceName>(externalPending);
+
+      const pgConsumePromise = pgPromise.then((pgRes) => {
+        recordOutcome('postgres', pgRes, false);
+        if (options.onBatch && (pgRes.movies.length > 0 || pgRes.series.length > 0)) {
+          const rankedPg = rankCurrent();
+          options.onBatch({
+            phase: 'fast',
+            source: 'postgres',
+            complete: false,
+            degradedSources: Array.from(degradedSources),
+            pendingSources: Array.from(pendingSet),
+            movies: rankedPg.movies,
+            series: rankedPg.series,
+            live: rankedPg.live,
+            elapsedMs: Date.now() - startedAt,
+          });
+        }
+      });
+
+      // ── PHASE 2: PROGRESSIVE EXTERNAL CATALOGS (ALWAYS RUN — NEVER SHORT-CIRCUITED BY PG!)
 
       // Backpressure guard so burst traffic never saturates upstream providers
       if (!prefetchedExternal) {
+        await pgConsumePromise;
         const ranked = rankCurrent();
         return {
           query: rawQuery,
@@ -1288,22 +1334,33 @@ export async function executeUniversalSearch(
         }
       };
 
-      await Promise.all(
-        prefetchedExternal.map((entry) => consumeExternalSource(entry.name, entry.promise))
-      );
+      await Promise.all([
+        pgConsumePromise,
+        ...prefetchedExternal.map((entry) => consumeExternalSource(entry.name, entry.promise)),
+      ]);
 
-      // Optional live fallback when top match still lacks playable source or we have very few hits
+      // Optional live fallback only when top match still lacks playable/resolvable identity or results are scarce
       const midRanked = rankCurrent();
       const topMovie = midRanked.movies[0];
       const topSeries = midRanked.series[0];
       const topMovieScore = topMovie ? scoreUniversalCatalogItem(topMovie, parsed, { prefer4k }) : 0;
       const topSeriesScore = topSeries ? scoreUniversalCatalogItem(topSeries, parsed, { prefer4k }) : 0;
+      const hasStrongMovie =
+        Boolean(topMovie) &&
+        topMovieScore >= 450 &&
+        (topMovie.availabilityStatus === 'playable' || topMovie.availabilityStatus === 'resolvable') &&
+        midRanked.movies.length >= 2;
+      const hasStrongSeries =
+        Boolean(topSeries) &&
+        topSeriesScore >= 450 &&
+        (topSeries.availabilityStatus === 'playable' || topSeries.availabilityStatus === 'resolvable') &&
+        midRanked.series.length >= 2;
       const needsFallback =
-        (type !== 'tv' && (midRanked.movies.length < 3 || topMovieScore < 450 || topMovie?.availabilityStatus !== 'playable')) ||
-        (type !== 'movie' && (midRanked.series.length < 3 || topSeriesScore < 450 || topSeries?.availabilityStatus !== 'playable'));
+        (type !== 'tv' && !hasStrongMovie) ||
+        (type !== 'movie' && !hasStrongSeries);
 
       if (needsFallback) {
-        const fbRes = await withTimedOutcome(deps.searchLiveFallback(parsed, type), 3000);
+        const fbRes = await withTimedOutcome(deps.searchLiveFallback(parsed, type), 1800);
         // Live fallback is supplementary enrichment; only mark degraded if primary external sources yielded nothing
         const countFbTowardComplete =
           midRanked.movies.length === 0 && midRanked.series.length === 0;
@@ -1373,7 +1430,7 @@ export async function executeUniversalSearch(
     return finalResult;
   };
 
-  if (phase === 'full' && !options.bypassCache && !options.onBatch) {
+  if (phase === 'full' && !options.bypassCache) {
     const flight = runSearch().finally(() => {
       if (inFlightFullSearches.get(cacheKey) === flight) {
         inFlightFullSearches.delete(cacheKey);

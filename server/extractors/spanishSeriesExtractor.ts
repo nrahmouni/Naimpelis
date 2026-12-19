@@ -91,13 +91,14 @@ function recordSeriesMetroMirrorOutcome(
   }
   const prev = seriesMetroMirrorCooldownMap.get(origin);
   const fails = (prev?.fails || 0) + 1;
+  const isChallenge = httpStatus === 403 || errorMessage === 'waf_cloudflare_challenge';
   if (seriesMetroMirrorCooldownMap.size >= SERIES_METRO_MIRROR_COOLDOWN_MAX && !prev) {
     const oldest = seriesMetroMirrorCooldownMap.keys().next().value;
     if (oldest) seriesMetroMirrorCooldownMap.delete(oldest);
   }
   seriesMetroMirrorCooldownMap.set(origin, {
     fails,
-    until: fails >= 2 ? Date.now() + SERIES_METRO_MIRROR_COOLDOWN_MS : 0,
+    until: isChallenge || fails >= 2 ? Date.now() + SERIES_METRO_MIRROR_COOLDOWN_MS : 0,
   });
 }
 
@@ -321,6 +322,9 @@ async function resolveSeriesMetroEpisodeForMirror(
   episode: number,
   forcedSlug?: string
 ): Promise<{ epUrl: string; epHtml: string; slug: string } | null> {
+  if (!forcedSlug && isSeriesMetroMirrorCoolingDown(origin)) {
+    return null;
+  }
   if (forcedSlug) {
     return fetchSeriesMetroEpisodePage(origin, forcedSlug, season, episode);
   }
@@ -352,7 +356,11 @@ async function resolveSeriesMetroEpisodeForMirror(
       return directMatch;
     }
   } catch {
-    // None of the direct slugs hit; fall through to search
+    // None of the direct slugs hit; fall through to search unless Cloudflare tripped cooldown
+  }
+
+  if (isSeriesMetroMirrorCoolingDown(origin)) {
+    return null;
   }
 
   // Fallback: parallel search across top title hints and probe unique /serie/ slugs for this exact episode

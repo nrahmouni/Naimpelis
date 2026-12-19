@@ -56,7 +56,7 @@ export async function searchGnulaHd(query: string): Promise<GnulaSearchResultIte
   const healthy = allMirrors.filter(
     (origin) => !isLearnedEntityInCooldown('vod', 'vod_mirror', `gnula:${origin}`)
   );
-  const mirrors = (healthy.length > 0 ? healthy : allMirrors).slice(0, 2);
+  const mirrors = (healthy.length > 0 ? healthy : allMirrors).slice(0, 3);
 
   try {
     const fastestResults = await Promise.any(
@@ -304,14 +304,15 @@ export async function findGnulaHdUrlByTitle(
   );
 
   const directSlugPromise = (async (): Promise<string | null> => {
-    const mirrors = await getOrderedGnulaMirrors();
-    const primaryOrigin = mirrors[0] || 'https://ww3.gnulahd.nu';
+    const mirrors = (await getOrderedGnulaMirrors()).slice(0, 2);
     const metaCandidates = await Promise.all(
-      candidateSlugs.map(async (slug) => {
-        const candidateUrl = `${primaryOrigin}/ver/${slug}/`;
-        const pageMeta = await fetchGnulaPageMetadata(candidateUrl).catch(() => null);
-        return { candidateUrl, pageMeta };
-      })
+      candidateSlugs.flatMap((slug) =>
+        mirrors.map(async (origin) => {
+          const candidateUrl = `${origin}/ver/${slug}/`;
+          const pageMeta = await fetchGnulaPageMetadata(candidateUrl).catch(() => null);
+          return { candidateUrl, pageMeta };
+        })
+      )
     );
     for (const { candidateUrl, pageMeta } of metaCandidates) {
       if (!pageMeta) continue;

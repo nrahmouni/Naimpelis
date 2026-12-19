@@ -112,6 +112,9 @@ export function registerUniversalSearchRoutes(app: express.Express): void {
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
+    if (!res.writableEnded) {
+      res.write(': stream-open\n\n');
+    }
 
     let closed = false;
     req.on('close', () => {

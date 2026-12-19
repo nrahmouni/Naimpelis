@@ -85,7 +85,13 @@ export const AppWorkspaceModalsBridge: React.FC<AppWorkspaceModalsBridgeProps> =
         {renderPartySidebar()}
       </FloatingRoomBubble>
 
-      <SectionErrorBoundary compact sectionName="Modales" lang={lang} fallback={null}>
+      <SectionErrorBoundary
+        compact
+        sectionName="Modales"
+        lang={lang}
+        resetKey={`${Boolean(friendsModalOpen)}:${Boolean(profileHubOpen)}:${Boolean(settingsSheetOpen)}:${Boolean(smartTvModalOpen)}:${Boolean(showCommandSearch)}:${Boolean(showNotificationCenter)}`}
+        fallback={null}
+      >
         <AppGlobalModalsLayer
           lang={lang}
           onChangeLang={setLang}

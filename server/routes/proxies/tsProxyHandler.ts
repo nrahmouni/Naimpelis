@@ -333,9 +333,15 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
   }
   headers = enforceRangePolicy(targetUrl, stripProxyAndInternalHeaders(headers));
 
+  const isLiveSportsStreamHost =
+    /footunder\.online|7odxv0l067ka\.net|futlivehd\.com|streamxhd\.(?:sbs|st)|tilinhd\.lol/i.test(
+      targetUrl
+    );
+  const segHdrTimeoutMs = !replayChannelId && !isLiveSportsStreamHost ? 14_000 : 10_000;
+
   const startedAt = Date.now();
   const hdrCtrl = new AbortController();
-  const hdrTimer = setTimeout(() => hdrCtrl.abort(), 10_000);
+  const hdrTimer = setTimeout(() => hdrCtrl.abort(), segHdrTimeoutMs);
   hdrTimer.unref?.();
   let clientAborted = false;
   const onHdrClose = () => {
@@ -346,11 +352,6 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
   };
   req.once('close', onHdrClose);
   res.once('finish', () => req.off('close', onHdrClose));
-
-  const isLiveSportsStreamHost =
-    /footunder\.online|7odxv0l067ka\.net|futlivehd\.com|streamxhd\.(?:sbs|st)|tilinhd\.lol/i.test(
-      targetUrl
-    );
 
   let releaseSlot: (() => void) | null = null;
   const freeSlot = () => {
@@ -374,7 +375,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     let upstream = await streamingFetch(targetUrl, {
       headers,
       signal: hdrCtrl.signal,
-      timeoutMs: 10_000,
+      timeoutMs: segHdrTimeoutMs,
       stageHint: 'segment_http',
     });
     if (

@@ -593,4 +593,61 @@ describe('Universal Search Core (P1): In Time (2011) + 30+ Titles Regression', (
     const typoResult = searchProviderCatalogsByQuery([catalog], 'In Timw', 'all', 20);
     expect(typoResult.movies.some((m) => m.streamId === 99999)).toBe(true);
   });
+
+  it('reuses full cache for streaming onBatch callers and skips live_fallback when strong playable VOD hits exist', async () => {
+    const movidySpy = vi.fn(async () => ({
+      movies: [],
+      series: [
+        {
+          id: 'movidy-nocturno',
+          mediaType: 'tv' as const,
+          title: 'Nocturno',
+          year: '2024',
+          movidyUrl: 'https://movidy.example/ver/nocturno',
+          availabilityStatus: 'playable' as const,
+          playableSources: ['movidy'],
+        },
+        {
+          id: 'movidy-nocturno-2',
+          mediaType: 'tv' as const,
+          title: 'Nocturno: Crónicas',
+          year: '2023',
+          movidyUrl: 'https://movidy.example/ver/nocturno-2',
+          availabilityStatus: 'playable' as const,
+          playableSources: ['movidy'],
+        },
+      ],
+      live: [],
+      status: 'ok' as const,
+    }));
+    const liveFallbackSpy = vi.fn(async () => emptyOutcome('ok'));
+
+    const deps = makeDeps({
+      searchMovidy: movidySpy,
+      searchLiveFallback: liveFallbackSpy,
+    });
+
+    const firstBatches: UniversalSearchBatchEvent[] = [];
+    const first = await executeUniversalSearch({
+      query: 'Nocturno',
+      type: 'tv',
+      phase: 'full',
+      onBatch: (b) => firstBatches.push(b),
+      deps,
+    });
+    expect(first.complete).toBe(true);
+    expect(liveFallbackSpy).not.toHaveBeenCalled();
+
+    const cachedBatches: UniversalSearchBatchEvent[] = [];
+    const second = await executeUniversalSearch({
+      query: 'Nocturno',
+      type: 'tv',
+      phase: 'full',
+      onBatch: (b) => cachedBatches.push(b),
+      deps,
+    });
+    expect(second.cached).toBe(true);
+    expect(movidySpy).toHaveBeenCalledTimes(1);
+    expect(cachedBatches.some((b) => b.source === 'merged_final')).toBe(true);
+  });
 });

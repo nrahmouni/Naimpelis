@@ -292,17 +292,37 @@ export function useUniversalSearch(options: UseUniversalSearchOptions): UseUnive
         return;
       }
 
+      let receivedAnyFrame = false;
       let receivedDone = false;
       let fallbackTriggered = false;
+      let sseStallTimer: number | null = null;
       let latestMovies: CatalogMovie[] = [];
       let latestSeries: CatalogMovie[] = [];
       let latestLive: UniversalLiveHit[] = [];
+
+      const clearSseStallTimer = () => {
+        if (sseStallTimer !== null) {
+          window.clearTimeout(sseStallTimer);
+          sseStallTimer = null;
+        }
+      };
 
       try {
         const es = new EventSource(`/api/v1/search/universal/stream?${params.toString()}`);
         activeEventSource = es;
 
+        sseStallTimer = window.setTimeout(() => {
+          sseStallTimer = null;
+          if (!receivedAnyFrame && !receivedDone && !fallbackTriggered && seq === seqRef.current) {
+            fallbackTriggered = true;
+            closeStream();
+            void runTwoPhaseJsonFallback();
+          }
+        }, 550);
+
         es.addEventListener('batch', (event) => {
+          receivedAnyFrame = true;
+          clearSseStallTimer();
           if (seq !== seqRef.current) {
             closeStream();
             return;
@@ -329,7 +349,9 @@ export function useUniversalSearch(options: UseUniversalSearchOptions): UseUnive
         });
 
         es.addEventListener('done', (event) => {
+          receivedAnyFrame = true;
           receivedDone = true;
+          clearSseStallTimer();
           settled = true;
           closeStream();
           if (seq !== seqRef.current) return;
@@ -377,12 +399,14 @@ export function useUniversalSearch(options: UseUniversalSearchOptions): UseUnive
         });
 
         es.onerror = () => {
+          clearSseStallTimer();
           closeStream();
           if (receivedDone || fallbackTriggered || seq !== seqRef.current) return;
           fallbackTriggered = true;
           void runTwoPhaseJsonFallback();
         };
       } catch {
+        clearSseStallTimer();
         closeStream();
         void runTwoPhaseJsonFallback();
       }

@@ -22,6 +22,7 @@ import { isSameCatalogItem } from '../../utils/storage';
 import { extractValidTmdbId } from '../../shared/universalSearch';
 import { useAppStore, type PlaybackReturnContext } from '../../store/useAppStore';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { SectionErrorBoundary } from '../ui/SectionErrorBoundary';
 
 const MediaDetailsModal = lazyWithRetry(() =>
   import('../MediaDetailsModal').then((m) => ({ default: m.MediaDetailsModal }))
@@ -97,6 +98,14 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
   const selectedSeriesRef = useRef<TvSeriesDetails | null>(null);
   selectedSeriesRef.current = selectedSeries;
   const detailsReturnPreviewRef = useRef<CatalogMovie | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void import('../MediaDetailsModal').catch(() => {});
+      void import('./SeriesEpisodePickerModal').catch(() => {});
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const openSeriesDetails = useCallback(
     (
@@ -414,8 +423,88 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
     setRequestedSeriesModal(null);
   }, [setRequestedSeriesModal]);
 
+  const hasActiveVodModal = Boolean(
+    requestedMovieModal ||
+      requestedSeriesModal ||
+      selectedSeries ||
+      loadingSeriesDetails ||
+      requestedProviderSeriesModal
+  );
+  const vodModalResetKey = [
+    requestedMovieModal?.id ?? '',
+    requestedSeriesModal?.series
+      ? 'id' in requestedSeriesModal.series
+        ? requestedSeriesModal.series.id
+        : requestedSeriesModal.series.tmdbId
+      : '',
+    selectedSeries?.tmdbId ?? '',
+    requestedProviderSeriesModal?.seriesId ?? '',
+  ].join(':');
+
+  const closeActiveModals = useCallback(() => {
+    setRequestedMovieModal(null);
+    clearSeriesUiOnly();
+    setRequestedProviderSeriesModal(null);
+  }, [clearSeriesUiOnly, setRequestedMovieModal, setRequestedProviderSeriesModal]);
+
+  const vodSuspenseFallback = hasActiveVodModal ? (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-busy="true"
+      aria-label={pickLang(lang, { es: 'Cargando ficha', ca: 'Carregant fitxa', en: 'Loading details' })}
+      onClick={closeActiveModals}
+      className="fixed inset-0 z-[130] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex flex-col items-center gap-3 rounded-2xl border border-white/10 bg-[#0d0d12]/95 px-6 py-5 text-center shadow-2xl"
+      >
+        <div className="h-7 w-7 animate-spin rounded-full border-2 border-white/20 border-t-[#a78bfa]" />
+        <span className="text-xs font-medium text-zinc-300">
+          {pickLang(lang, { es: 'Abriendo ficha…', ca: 'Obrint fitxa…', en: 'Opening details…' })}
+        </span>
+      </div>
+    </div>
+  ) : null;
+
   return (
-    <React.Suspense fallback={null}>
+    <SectionErrorBoundary
+      sectionName="Ficha"
+      lang={lang}
+      resetKey={vodModalResetKey}
+      fallback={
+        hasActiveVodModal ? (
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            onClick={closeActiveModals}
+            className="fixed inset-0 z-[130] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-2xl border border-white/12 bg-[#0d0d12] p-5 text-center shadow-2xl space-y-3"
+            >
+              <p className="text-sm font-semibold text-white">
+                {pickLang(lang, {
+                  es: 'No se pudo abrir esta ficha',
+                  ca: 'No s’ha pogut obrir aquesta fitxa',
+                  en: 'Could not open this title',
+                })}
+              </p>
+              <button
+                type="button"
+                onClick={closeActiveModals}
+                className="min-h-10 px-4 rounded-xl bg-white text-black text-xs font-bold hover:bg-zinc-200 transition-colors cursor-pointer"
+              >
+                {pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
+              </button>
+            </div>
+          </div>
+        ) : null
+      }
+    >
+      <React.Suspense fallback={vodSuspenseFallback}>
       {requestedMovieModal && (
       <MediaDetailsModal
         item={requestedMovieModal}
@@ -553,6 +642,7 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
         }}
       />
       )}
-    </React.Suspense>
+      </React.Suspense>
+    </SectionErrorBoundary>
   );
 };
