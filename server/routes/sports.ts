@@ -31,7 +31,7 @@ import {
   type SoccerLeagueFeedDef,
 } from './sportsHelpers/sportsChannels247.ts';
 import { fetchLiveSportsAgendaFeeds } from './sportsHelpers/sportsAgendaScraper.ts';
-import { attachAuthorizedSportsSignals, getAuthorizedSportsSignals } from '../services/rbtv/authorizedSportsFeed.ts';
+import { attachAuthorizedSportsSignals, attachAuthorizedSportsSignalsToMatches, getAuthorizedSportsSignals, isAuthorizedRbtvTrack } from '../services/rbtv/authorizedSportsFeed.ts';
 import { isRetiredOctopusSportsSignal } from '../../shared/retiredLiveSignals.ts';
 import {
   normalizeTeamToken,
@@ -170,6 +170,7 @@ export function orderBoardChannels(
     c,
     idx,
     matchPrio: matchSourcePriority(c),
+    authorizedRank: isAuthorizedRbtvTrack(c) ? 0 : 1,
     langRank: langOrder(c),
     hRank: healthRank(c),
     latBucket: healthRank(c) === 0 ? Math.floor(Number(c?.health?.latencyMs || 1200) / 400) : 0,
@@ -179,8 +180,9 @@ export function orderBoardChannels(
       // Compare measured health across event feeds before choosing a brand.
       // Generic 24/7 stations must not displace a fixture-specific feed.
       Number(a.matchPrio === 2) - Number(b.matchPrio === 2) ||
-      a.langRank - b.langRank ||
       a.hRank - b.hRank ||
+      a.authorizedRank - b.authorizedRank ||
+      a.langRank - b.langRank ||
       b.matchPrio - a.matchPrio ||
       a.latBucket - b.latBucket ||
       a.idx - b.idx
@@ -308,9 +310,7 @@ export async function getFootballBoardMatches(opts?: {
         staleSeconds: 6 * 3600,
         skipCache: Boolean(opts?.forceRefresh),
         fetcher: async () => {
-          const [authorizedSignals, liveFeeds] = await Promise.all([
-            getAuthorizedSportsSignals().catch(() => []),
-            Promise.race([
+          const liveFeeds = await Promise.race([
               fetchLiveSportsAgendaFeeds().catch(() => ({
                 rojaMatches: [],
                 streamXhdFootball: [],
@@ -319,8 +319,7 @@ export async function getFootballBoardMatches(opts?: {
                 const t = setTimeout(() => resolve({ rojaMatches: [], streamXhdFootball: [] }), 900);
                 t.unref?.();
               }),
-            ]),
-          ]);
+            ]);
           let raceTimer: ReturnType<typeof setTimeout> | null = null;
           const calendarItems = await Promise.race([
             fetchExtendedFootballCalendar(calendarScope, liveFeeds.rojaMatches, safeTz),
@@ -342,7 +341,7 @@ export async function getFootballBoardMatches(opts?: {
           const prioritized = resolvedItems.map((m) => ({
             ...m,
             channels: orderBoardChannels(
-              attachAuthorizedSportsSignals(m, authorizedSignals),
+              (m.channels || []).filter((c: any) => !isAuthorizedRbtvTrack(c)),
               m.leagueSlug,
               preferredLang
             ),
@@ -355,7 +354,9 @@ export async function getFootballBoardMatches(opts?: {
         dateKey,
         timeZone: safeTz,
         calendarScope: calendarScope.key,
-        matches: swr.data,
+        matches: attachAuthorizedSportsSignalsToMatches(swr.data, await getAuthorizedSportsSignals()).map(m => ({
+          ...m, channels: orderBoardChannels(m.channels, m.leagueSlug, preferredLang),
+        })),
       };
     } catch (err) {
       logger.warn({ err, scope: calendarScope.key }, 'extended_football_calendar_error');
@@ -364,7 +365,9 @@ export async function getFootballBoardMatches(opts?: {
         dateKey,
         timeZone: safeTz,
         calendarScope: calendarScope.key,
-        matches: pgFallback,
+        matches: attachAuthorizedSportsSignalsToMatches(pgFallback, await getAuthorizedSportsSignals()).map(m => ({
+          ...m, channels: orderBoardChannels(m.channels, m.leagueSlug, preferredLang),
+        })),
       };
     }
   }
@@ -373,7 +376,7 @@ export async function getFootballBoardMatches(opts?: {
 
   const staleWindowMs = isToday ? 6 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000;
   const localizeAndPrioritizeBoard = (matches: any[]) =>
-    matches.map((m) => {
+    attachAuthorizedSportsSignalsToMatches(matches, authorizedSignals).map((m) => {
       const hasValidKickoff = Number(m.kickoffMs || 0) > 0;
       const d = hasValidKickoff ? new Date(m.kickoffMs) : m.kickoffIso ? new Date(m.kickoffIso) : null;
       const localizedTime =
@@ -395,7 +398,7 @@ export async function getFootballBoardMatches(opts?: {
         regionFlagUrl: fixedFlagUrl,
         kickoffTime: localizedTime,
         kickoffDateLabel: localizedDateLabel,
-        channels: orderBoardChannels(attachAuthorizedSportsSignals(m, authorizedSignals), m.leagueSlug, preferredLang),
+        channels: orderBoardChannels(m.channels, m.leagueSlug, preferredLang),
       };
     });
 
