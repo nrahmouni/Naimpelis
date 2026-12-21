@@ -337,7 +337,7 @@ for (var l = 0; l < langBtns.length; l++) {
 }
 
 function cycleTvLanguage() {
-  var nextL = activeTvLang === 'es' ? 'ca' : (activeTvLang === 'ca' ? 'en' : 'es');
+  var nextL = isVidaaDevice ? (activeTvLang === 'zh' ? 'en' : 'zh') : (activeTvLang === 'es' ? 'ca' : (activeTvLang === 'ca' ? 'en' : 'es'));
   applyTvLanguage(nextL);
   showToast(tvT('langToast'));
   loadTvCatalog();

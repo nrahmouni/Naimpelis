@@ -1192,7 +1192,9 @@ function applyPendingTvAutoUpdate(forceBuildSig, forceManualReload) {
     ? (apiOrigin + '/tv')
     : '/tv';
   var targetUrl = baseTvPath + '?_upd=' + encodeURIComponent(nextBuild + '-' + Date.now());
-  if (typeof isTizenDevice !== 'undefined' && isTizenDevice) {
+  if (typeof isVidaaDevice !== 'undefined' && isVidaaDevice) {
+    targetUrl += '&platform=vidaa';
+  } else if (typeof isTizenDevice !== 'undefined' && isTizenDevice) {
     targetUrl += '&platform=tizen';
   } else if (typeof isWebOsDevice !== 'undefined' && isWebOsDevice) {
     targetUrl += '&platform=webos';
@@ -1351,7 +1353,9 @@ function forceHardTvAppUpdate() {
       ? (apiOrigin + '/tv')
       : '/tv';
     var nextUrl = baseTvPath + '?_upd=force-' + encodeURIComponent(stamp + '-' + Date.now());
-    if (typeof isTizenDevice !== 'undefined' && isTizenDevice) {
+    if (typeof isVidaaDevice !== 'undefined' && isVidaaDevice) {
+      nextUrl += '&platform=vidaa';
+    } else if (typeof isTizenDevice !== 'undefined' && isTizenDevice) {
       nextUrl += '&platform=tizen';
     } else if (typeof isWebOsDevice !== 'undefined' && isWebOsDevice) {
       nextUrl += '&platform=webos';
