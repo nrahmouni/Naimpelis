@@ -74,8 +74,8 @@ var TV_BAD_TRACKS_KEY = 'riffan_tv_bad_tracks_v1';
 var TV_GOOD_TRACK_KEY = 'riffan_tv_good_track_v1';
 var TV_BAD_TRACK_TTL_MS = 20 * 60 * 1000;
 var TV_HDR_PRESET_ORDER = ['auto', 'futbol', 'cine', 'sd', 'off'];
-var activeTvHdrPreset = 'auto';
-var savedTvHdrPreset = 'auto';
+var activeTvHdrPreset = 'off';
+var savedTvHdrPreset = 'off';
 var tvHdrManualOverride = false;
 var tvBelixSessionKey = '';
 

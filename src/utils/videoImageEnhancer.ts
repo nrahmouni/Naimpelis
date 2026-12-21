@@ -138,14 +138,14 @@ export function createDefaultImageEnhancerByCategory(): ImageEnhancerByCategory 
       hdrOffset: 0,
     },
     tv: {
-      enabled: true,
+      enabled: false,
       profile: 'auto',
       intensity: 'pro',
       sharpnessOffset: 0,
       hdrOffset: 0,
     },
     cine: {
-      enabled: true,
+      enabled: false,
       profile: 'auto',
       intensity: 'pro',
       sharpnessOffset: 0,

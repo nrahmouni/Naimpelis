@@ -97,9 +97,9 @@ test('buildNormalizedConvolveKernel always preserves brightness sum = 1', () => 
 
 test('resolveEffectiveEnhancerParams scales intensity, protects bounds, and emits SVG + CSS filters', () => {
   const defaults = createDefaultImageEnhancerByCategory();
-  assert.equal(defaults.cine.enabled, true);
+  assert.equal(defaults.cine.enabled, false);
   assert.equal(defaults.cine.profile, 'auto');
-  assert.equal(defaults.tv.enabled, true);
+  assert.equal(defaults.tv.enabled, false);
   assert.equal(defaults.futbol.enabled, false);
 
   const offParams = resolveEffectiveEnhancerParams({
@@ -146,7 +146,7 @@ test('useAppStore keeps per-category HDR+ settings isolated and clamps split per
   assert.equal(next.imageEnhancerByCategory.futbol.profile, 'sports_hdr');
   assert.equal(next.imageEnhancerByCategory.futbol.sharpnessOffset, 0.35);
   assert.equal(next.imageEnhancerByCategory.cine.enabled, false);
-  assert.equal(next.imageEnhancerByCategory.tv.enabled, true);
+  assert.equal(next.imageEnhancerByCategory.tv.enabled, false);
   assert.equal(next.imageEnhancerByCategory.tv.profile, 'auto');
 
   store.setEnhancerSplitPercent(2);
