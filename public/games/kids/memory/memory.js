@@ -1,72 +1,16 @@
-const gameGrid = document.getElementById('gameGrid');
-const cardsArray = ['🐱','🐱','🐶','🐶','🦁','🦁','🐸','🐸','🐼','🐼','🐰','🐰'];
-
-let firstCard = null;
-let secondCard = null;
-let lockBoard = false;
-
-function shuffle(array) {
-  for (let i = array.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [array[i], array[j]] = [array[j], array[i]];
-  }
-  return array;
-}
-
-function createBoard() {
-  const shuffledCards = shuffle([...cardsArray]);
-  shuffledCards.forEach((value, index) => {
-    const cardElement = document.createElement('button');
-    cardElement.classList.add('card');
-    cardElement.dataset.value = value;
-    cardElement.addEventListener('click', handleCardClick);
-    gameGrid.appendChild(cardElement);
-  });
-}
-
-function handleCardClick(event) {
-  if (lockBoard) return;
-  const clickedCard = event.target;
-  
-  if (clickedCard === firstCard) return;
-  
-  clickedCard.classList.add('flipped');
-  clickedCard.textContent = clickedCard.dataset.value;
-  
-  if (!firstCard) {
-    firstCard = clickedCard;
-  } else {
-    secondCard = clickedCard;
-    checkForMatch();
-  }
-}
-
-function checkForMatch() {
-  const isMatch = firstCard.dataset.value === secondCard.dataset.value;
-  isMatch ? disableCards() : unflipCards();
-}
-
-function disableCards() {
-  firstCard.removeEventListener('click', handleCardClick);
-  secondCard.removeEventListener('click', handleCardClick);
-  resetBoard();
-}
-
-function unflipCards() {
-  lockBoard = true;
-  setTimeout(() => {
-    firstCard.classList.remove('flipped');
-    secondCard.classList.remove('flipped');
-    firstCard.textContent = '';
-    secondCard.textContent = '';
-    resetBoard();
-  }, 1500);
-}
-
-function resetBoard() {
-  [firstCard, secondCard, lockBoard] = [null, null, false];
-}
-
-createBoard();
-
-let cursor=0;document.addEventListener('keydown',e=>{let cards=[...gameGrid.children];let d={ArrowLeft:-1,ArrowRight:1,ArrowUp:-4,ArrowDown:4}[e.key];if(d!==undefined){e.preventDefault();cursor=(cursor+d+cards.length)%cards.length;cards[cursor].focus()}else if(e.key==='Enter'){e.preventDefault();cards[cursor].click()}});gameGrid.children[0].focus();
+// Expanded from Simple-JavaScript-Games Memory Game (MIT); see ../LICENSE.
+(function(){'use strict';
+var grid=document.getElementById('gameGrid'),menu=document.getElementById('menu'),buttons=document.getElementById('menuButtons'),status=document.getElementById('status'),message=document.getElementById('message'),bar=document.getElementById('bar'),sound=document.getElementById('sound'),home=document.getElementById('home');
+var worlds=[['🐾 Animales','🐱 🐶 🐰 🐼 🦁 🐸 🐵 🐯 🐨 🦊 🐻 🐹','#276b65'],['🍓 Frutas','🍎 🍌 🍇 🍓 🍉 🍍 🍒 🍐 🍑 🥝 🍊 🥭','#9b4065'],['🌊 Océano','🐠 🐙 🐬 🐳 🦀 🐢 🦈 🐡 🦑 🦞 🐚 🦭','#185a91'],['🚗 Vehículos','🚗 🚕 🚌 🚒 🚓 🚜 🚂 🚁 ✈️ 🚀 🚲 🚚','#76539b'],['🦕 Dinosaurios y selva','🦕 🦖 🐊 🦎 🐍 🐘 🦒 🦓 🦏 🦛 🦜 🦋','#39774c'],['🌌 Espacio','🌙 ⭐ 🌍 🪐 ☀️ 🚀 🛸 ☄️ 🌈 ⚡ 🌟 🔭','#35276e'],['🍦 Dulces','🍦 🍩 🍪 🧁 🍰 🍫 🍬 🍭 🥨 🥞 🧇 🎂','#ad567d'],['🏆 Deportes','⚽ 🏀 🎾 🏐 🏸 🏓 🥏 🏆 🥇 🎳 🏈 🏒','#286b8b'],['🎨 Colores','🔴 🟠 🟡 🟢 🔵 🟣 🟤 ⚪ 🔶 🔷 🟩 🟥','#7351a3'],['🎉 Fiesta final','🎈 🎁 🎉 🎀 🎵 🧸 🪁 🎠 🎡 🎪 🪄 👑','#963b82']];
+var player='',level=0,total=0,pairs=0,matched=0,moves=0,first=null,second=null,locked=false,timer=0,cols=4,cursor=0,muted=false,ctx=null;
+function play(notes){if(muted)return;try{var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;if(!ctx)ctx=new AC();function tones(){if(ctx.state!=='running')return;notes.forEach(function(f,i){var o=ctx.createOscillator(),g=ctx.createGain(),t=ctx.currentTime+i*.12;o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.10,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+.19);o.connect(g);g.connect(ctx.destination);o.start(t);o.stop(t+.2);});}if(ctx.state==='suspended')ctx.resume().then(tones).catch(function(){});else tones();}catch(e){}}
+function shuffle(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),v=a[i];a[i]=a[j];a[j]=v;}return a;}
+function showMenu(title,desc,icon,choices){clearTimeout(timer);menu.hidden=false;document.getElementById('menuTitle').textContent=title;document.getElementById('menuText').textContent=desc;document.getElementById('celebrate').textContent=icon;buttons.innerHTML='';choices.forEach(function(c){var b=document.createElement('button');b.textContent=c[0];b.onclick=c[1];buttons.appendChild(b);});cursor=0;buttons.children[0].focus();}
+function choose(){showMenu('¡Elige tu aventura!','10 mundos · sin límite de tiempo','🌈',[['Faysal · 5 años',function(){start('Faysal');}],['Mariem · 6 años',function(){start('Mariem');}]]);}
+function start(name){player=name;level=0;total=0;play([523,659,784]);board();}
+function update(){status.textContent=player+' · Nivel '+(level+1)+' / 10 · ⭐ '+total+' · Parejas '+matched+'/'+pairs+' · Intentos '+moves;bar.style.width=(100*matched/pairs)+'%';}
+function board(){clearTimeout(timer);menu.hidden=true;first=second=null;locked=false;matched=moves=0;cursor=0;var w=worlds[level];pairs=(player==='Faysal'?[2,3,4,4,5,6,6,8,8,10]:[3,4,5,6,6,8,8,10,10,12])[level];cols=pairs<=4?4:pairs<=6?4:pairs<=10?5:6;var rows=Math.ceil(pairs*2/cols),size=Math.min(19,53/rows);grid.style.setProperty('--size',size+'vh');grid.style.gridTemplateColumns='repeat('+cols+', '+size+'vh)';document.body.style.background='linear-gradient(135deg,#20204e,'+w[2]+')';document.getElementById('title').textContent=w[0];grid.innerHTML='';message.textContent='¡Encuentra dos iguales!';var a=shuffle(w[1].split(' ')).slice(0,pairs);shuffle(a.concat(a)).forEach(function(v,i){var b=document.createElement('button');b.className='card';b.dataset.value=v;b.textContent='?';b.setAttribute('aria-label','Carta '+(i+1));b.onclick=function(){flip(b);};grid.appendChild(b);});update();grid.children[0].focus();}
+function flip(b){if(locked||b===first||b.classList.contains('matched'))return;play([440]);b.classList.add('flipped');b.textContent=b.dataset.value;b.setAttribute('aria-label',b.dataset.value);if(!first){first=b;return;}second=b;moves++;if(first.dataset.value===second.dataset.value){first.classList.add('matched');second.classList.add('matched');first=second=null;matched++;total++;message.textContent=['¡Genial! ⭐','¡Muy bien! 🎉','¡Eres increíble! 🌈'][matched%3];play([523,659,784]);update();if(matched===pairs){locked=true;timer=setTimeout(win,650);}}else{locked=true;message.textContent='¡Prueba otra vez! 💛';play([392,330]);update();timer=setTimeout(function(){[first,second].forEach(function(c){c.classList.remove('flipped');c.textContent='?';c.setAttribute('aria-label','Carta oculta');});first=second=null;locked=false;},1100);}}
+function win(){play([523,659,784,1047,1319]);var last=level===9;showMenu(last?'¡Campeón de la memoria!':'¡Nivel completado, '+player+'!', '⭐⭐⭐ · '+total+' estrellas acumuladas',last?'🏆':'🎉',[[last?'Volver a jugar':'Siguiente mundo →',function(){if(last)start(player);else{level++;board();}}],['Repetir nivel',function(){total-=pairs;board();}],['Cambiar jugador',choose]]);}
+sound.onclick=function(){muted=!muted;sound.textContent=muted?'🔇 Sin sonido':'🔊 Sonido';if(!muted)play([523]);};home.onclick=choose;
+document.addEventListener('keydown',function(e){var k=e.key;if(!/^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter)$/.test(k))return;e.preventDefault();var a=menu.hidden?Array.prototype.slice.call(grid.children).concat([sound,home]):Array.prototype.slice.call(buttons.children);if(!a.length)return;var focused=a.indexOf(document.activeElement);if(focused>=0)cursor=focused;if(k==='Enter'){a[cursor].click();return;}var d=k==='ArrowLeft'?-1:k==='ArrowRight'?1:k==='ArrowUp'?-(menu.hidden?cols:1):(menu.hidden?cols:1);cursor=(cursor+d+a.length)%a.length;a[cursor].focus();});choose();})();

@@ -1,18 +1,1 @@
-<!DOCTYPE html>
-<html>
-<head>
-  <title>Memory Game</title>
-  <style>
-    body { text-align: center; }
-    .grid { display: grid; grid-template-columns: repeat(4,  min(17vw, 19vh)); gap: 10px; justify-content: center; }
-    .card { width: 100%; height: 19vh; background: #cccccc; display: flex; justify-content: center; align-items: center; font-size: 24px; cursor: pointer; }
-    .card.flipped { background: #ffffff; }
-  body{background:#172044;color:white;font: bold 26px Arial;margin:2vh}h1{font-size:clamp(24px,4vw,48px);margin:1vh}button.card{border:3px solid #8e9bea;border-radius:16px;background:#5144a0;color:white;font-size:clamp(25px,5vw,60px)}button.card.flipped{background:#eff3ff}button:focus{outline:5px solid #ffcf40}canvas{width:min(65vh,75vw);height:min(65vh,75vw)}</style>
-</head>
-<body>
-  <h1>Encuentra las parejas 🐾</h1>
-  <div class="grid" id="gameGrid"></div>
-  <script src="memory.js"></script>
-<p>Flechas · OK · Atrás para salir</p></body>
-</html>
-
+<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Memory Adventure</title><style>*{box-sizing:border-box}body{margin:0;background:linear-gradient(135deg,#24205e,#176b87);color:white;text-align:center;font:bold 3vh Arial;overflow:hidden}header{padding:1vh 8vw}h1{font-size:5vh;margin:0.5vh}#status{margin:1vh}#progress{height:1.4vh;background:#ffffff30;border-radius:20px;overflow:hidden}#bar{height:100%;background:#ffdf60;width:0;transition:width .3s}.grid{display:grid;justify-content:center;gap:1.5vh;margin:2vh auto}.card{width:100%;height:var(--size);border:2px solid #ffffff55;border-radius:2vh;background:linear-gradient(145deg,#8c68ec,#413397);color:#fff;font-size:calc(var(--size)*.53);box-shadow:0 .7vh 0 #211a59;transition:transform .18s,background .2s}.card.flipped{background:#fff3d4;transform:rotateY(0)}.card.matched{background:#a6f2b6;box-shadow:0 0 2vh #baffb5;animation:pop .4s}button:focus{outline: .65vh solid #ffe76b;outline-offset:.25vh;transform:scale(1.05);z-index:1}button{font:inherit;cursor:pointer}#actions button,#menu button{padding:1.5vh 3vw;margin:1vh;border:0;border-radius:2vh;background:#ffdf75;color:#29214f}#menu{position:fixed;inset:0;background:linear-gradient(135deg,#25205e,#137b91);display:flex;flex-direction:column;justify-content:center;align-items:center;z-index:2}#menu[hidden]{display:none}#celebrate{font-size:12vh;animation:pop .5s}#message{min-height:4vh;color:#ffdf75}footer{font-size:2.5vh;opacity:.85}@keyframes pop{50%{transform:scale(1.13)}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style><header><h1 id="title">🌈 Memory Adventure</h1><div id="status"></div><div id="progress"><div id="bar"></div></div></header><main><div id="gameGrid" class="grid"></div><div id="message" aria-live="polite"></div><div id="actions"><button id="sound">🔊 Sonido</button><button id="home">🏠 Jugador</button></div></main><footer>Flechas · OK · Atrás para salir</footer><section id="menu"><div id="celebrate">🐾</div><h1 id="menuTitle">¡Elige tu aventura!</h1><p id="menuText">Encuentra parejas y gana estrellas</p><div id="menuButtons"></div></section><script src="memory.js?v=3"></script></html>
