@@ -2,6 +2,8 @@
 """Bounded APKSim compatibility and visible VOD metadata audit. No playback extraction."""
 import argparse
 import collections
+import fcntl
+import struct
 import datetime as dt
 import hashlib
 import json
@@ -17,7 +19,32 @@ import zipfile
 
 CONTAINER = 'riffanmovies-apksim'
 APK = '/apks/Movie.apk'
-OUTPUT = Path('/root/MOVIE-APK-AUDIT.zip')
+OUTPUT = Path('/root/MOVIE-APK-AUDIT-V2.zip')
+STARTUP_LIMIT = 660
+NAVIGATION_LIMIT = 110
+WORKER_LIMIT = 840
+
+# The container supervisor controls only the child it created in a new process group.
+WORKER = r'''import os, pathlib, signal, subprocess, sys, time
+root=pathlib.Path(sys.argv[1])
+os.umask(0o077)
+child=None
+with (root/"startup.log").open("wb") as log:
+    try:
+        child=subprocess.Popen(["apksim","--headless","--control","auto","--anr-timeout","240","--timeout","780","--ui-inspect","names,attributes","--network","record",str(root/"network.har"),"/apks/Movie.apk"],stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+        deadline=time.monotonic()+840
+        while child.poll() is None and not (root/"stop").exists() and time.monotonic()<deadline: time.sleep(2)
+        if child.poll() is None:
+            try: os.killpg(child.pid,signal.SIGTERM)
+            except ProcessLookupError: pass
+            try: child.wait(timeout=25)
+            except subprocess.TimeoutExpired:
+                try: os.killpg(child.pid,signal.SIGKILL)
+                except ProcessLookupError: pass
+                child.wait(timeout=5)
+    except (OSError,subprocess.TimeoutExpired): pass
+    finally: (root/"done").write_text(str(child.poll() if child else "launch-error"))
+'''
 SENSITIVE = re.compile(r'password|passwd|secret|token|credential|authorization|cookie|session|account|email|phone|login|activation|api.?key|otp|payment|credit|purchase', re.I)
 URL = re.compile(r'(?i)\b(?:https?://|rtmp://|rtsp://|content://|file://|www\.)\S+')
 EMAIL = re.compile(r'\b[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}\b')
@@ -143,10 +170,53 @@ def available_mem():
     try: return int(re.search(r'^MemAvailable:\s+(\d+)',Path('/proc/meminfo').read_text(),re.M)[1])//1024
     except (OSError,TypeError,ValueError): return 0
 
-def static_audit(apk,work,out):
+def dex_classes(blob):
+    if len(blob)<112 or not blob.startswith(b'dex\n') or blob[40:44]!=b'\x78\x56\x34\x12': return []
+    def u32(offset): return struct.unpack_from('<I',blob,offset)[0]
+    strings,so=u32(56),u32(60); types,to=u32(64),u32(68); classes,co=u32(96),u32(100)
+    if max(strings,types,classes)>1_000_000 or so+strings*4>len(blob) or to+types*4>len(blob) or co+classes*32>len(blob): return []
+    result=[]
+    for i in range(classes):
+        typ=u32(co+i*32)
+        if typ>=types: continue
+        st=u32(to+typ*4)
+        if st>=strings: continue
+        pos=u32(so+st*4)
+        if pos>=len(blob): continue
+        for _ in range(5):
+            if pos>=len(blob): break
+            x=blob[pos]; pos+=1
+            if x<128: break
+        end=blob.find(b'\0',pos,min(len(blob),pos+500))
+        if end<0: continue
+        descriptor=blob[pos:end].decode('ascii','ignore')
+        if descriptor.startswith('Lcom/mgs/carparking/') and descriptor.endswith(';'):
+            name=descriptor[1:-1].replace('/','.')
+            if ident(name): result.append(name)
+    return result
+
+def startup_markers(text):
+    match=re.search(r'\[apksim\] control port (\d+)',text)
+    first=re.search(r'\[apksim\]\s+first-frame\s+(\d+) ms',text)
+    return (match.group(1) if match else None, int(first.group(1)) if first else None)
+
+def wait_for_ready(poll,deadline,clock=None,sleep=None):
+    clock=clock or time.monotonic; sleep=sleep or time.sleep
+    while clock()<deadline:
+        ready,finished=poll()
+        if ready: return True
+        if finished: break
+        sleep(min(8,max(0,deadline-clock())))
+    return False
+
+def static_audit(apk,work,out,fast=False):
     result={'sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'size':apk.stat().st_size}
     with zipfile.ZipFile(apk) as z:
         names=z.namelist(); result.update(entries=len(names),dex=[n for n in names if re.fullmatch(r'classes\d*\.dex',n)],abis=sorted({n.split('/')[1] for n in names if n.startswith('lib/') and len(n.split('/'))>2}),libraries=sorted(n for n in names if re.fullmatch(r'lib/[\w-]+/[\w.-]+\.so',n)),resourceTypes=dict(collections.Counter(n.split('/')[1] for n in names if n.startswith('res/') and len(n.split('/'))>2)))
+        classes=[]
+        for name in result['dex']:
+            if z.getinfo(name).file_size<=48*1024*1024: classes.extend(dex_classes(z.read(name)))
+        put(out/'app-class-index.json',sorted(set(classes))[:10000]); result['appClassCount']=len(set(classes))
     aapt=shutil.which('aapt') or shutil.which('aapt2')
     if aapt:
         rc,raw,_=run([aapt,'dump','badging',str(apk)],30)
@@ -172,7 +242,7 @@ def static_audit(apk,work,out):
     # Use already installed JADX, keep decompiled code local and export structural names only.
     candidates=[Path('/opt/apk-analysis/jadx/bin/jadx'),Path(shutil.which('jadx') or '/nonexistent')]
     jadx=next((str(p) for p in candidates if p.is_file()),None)
-    if jadx and available_mem()>=2200:
+    if not fast and jadx and available_mem()>=2200:
         log('  Analizando estructura Java y recursos (JADX, hasta 5 min)...')
         src=work/'jadx'; env=dict(os.environ,JAVA_OPTS='-Xmx1024m')
         try:
@@ -198,7 +268,7 @@ def static_audit(apk,work,out):
         put(out/'catalog-classes.json',classes)
         resources=src/'resources/res'
         put(out/'layouts.json',[p.relative_to(resources).as_posix() for p in sorted(resources.glob('layout*/*.xml')) if ident(p.name)][:2500])
-    else: result['jadxSkipped']='not installed or less than 2200 MiB host memory available'
+    else: result['jadxSkipped']='fast audit selected' if fast else 'not installed or less than 2200 MiB host memory available'
     put(out/'apk-inventory.json',result)
 
 def choose_ctl():
@@ -207,7 +277,7 @@ def choose_ctl():
         if p.is_file(): return p
     return None
 
-def main(output):
+def main(output,fast=False):
     os.umask(0o077)
     output=output.resolve(); output.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='movie-audit-') as td:
@@ -222,9 +292,9 @@ def main(output):
         if rc!=0 or not apk.is_file(): issue('No se pudo copiar Movie.apk del contenedor.'); apk=None
         log('2/4 Inventario estatico...')
         if apk:
-            try: static_audit(apk,work,out)
+            try: static_audit(apk,work,out,fast=fast)
             except (OSError,ValueError,zipfile.BadZipFile) as e: issue('Inventario incompleto: '+type(e).__name__)
-        log('3/4 Captura dinamica (hasta 8 minutos)...')
+        log('3/4 Captura dinamica (arranque hasta 11 minutos, sin reiniciar servicios)...')
         remote='/tmp/movie-audit-'+os.urandom(8).hex(); owned=False; created=False; port=None; last=None
         if active:
             rc,_,_=docker('exec',CONTAINER,'sh','-c','umask 077; mkdir "$1"','sh',remote)
@@ -239,55 +309,80 @@ def main(output):
             def find_ports():
                 rc,b,_=ctl_cmd('list')
                 return rc,[m.group(1) for line in dec(b).splitlines() if 'Movie.apk' in line for m in [re.search(r'\bport\s+(\d+)',line)] if m]
-            rc,ports=find_ports()
-            if rc: issue('No se encontro ctl.py utilizable dentro del contenedor.')
-            elif len(ports)>1: issue('Varias instancias de Movie.apk: no se interviene en sesiones abiertas.')
-            elif len(ports)==1: port=ports[0]; report['mode']='observe-existing'; log('  Instancia activa: solo lectura.')
-            elif not created: issue('No fue posible crear el directorio de auditoria privado.')
-            elif available_mem()<1500: issue('Memoria disponible insuficiente para iniciar otra JVM.')
-            else:
-                # Time-limited fresh worker; no restart, no production service changes.
-                command='umask 077; apksim --headless --control auto --anr-timeout 240 --timeout 480 --ui-inspect names,attributes --network record "$1/network.har" /apks/Movie.apk > "$1/startup.log" 2>&1; code=$?; printf "%s" "$code" > "$1/done"'
-                rc,_,_=docker('exec','-d',CONTAINER,'sh','-c',command,'sh',remote)
-                if rc==0: owned=True; report['mode']='bounded-worker'; log('  Worker lanzado; esperando primera pantalla...')
-                else: issue('No se pudo iniciar el worker de auditoria.')
+            diagnostics=collections.Counter(); report['controlDiagnostics']=diagnostics
+            verified_owned_port=False; startup_ms=None; navigation_deadline=0
             started=time.monotonic()
             def capture(label):
                 nonlocal last
-                if not port: return False
+                last=None # Never navigate using an earlier tree if the current read failed.
+                if not port: diagnostics['noPort']+=1; return False
                 rc,b,_=ctl_cmd('@'+port,'ui','tree')
                 data=from_json(b) if rc==0 else None
-                if not isinstance(data,dict) or not isinstance(data.get('windows'),list): return False
-                if re.search(r'login|activation|payment|account|profile|credential',str(data.get('activity','')),re.I): return False
+                if rc: diagnostics['treeCommandExit_'+str(rc)]+=1; return False
+                if not isinstance(data,dict) or not isinstance(data.get('windows'),list): diagnostics['treeInvalidJsonOrShape']+=1; return False
+                if re.search(r'login|activation|payment|account|profile|credential',str(data.get('activity','')),re.I): diagnostics['privateScreenSkipped']+=1; return False
                 nodes=flat_tree(data); display=data.get('display',{}); display={k:display[k] for k in ('width','height','density') if isinstance(display.get(k),(int,float))} if isinstance(display,dict) else {}
                 snap={'at':now(),'activity':ident(data.get('activity')),'revision':data.get('rev') if type(data.get('rev')) is int else None,'display':display,'nodes':nodes}
-                if not nodes: return False
+                if not nodes: diagnostics['emptyTree']+=1; return False
                 filename=f'ui-{len(report["captures"])+1:02}.json';put(out/filename,snap)
                 report['captures'].append({'file':filename,'label':label,'nodes':len(nodes),'activity':snap['activity']});last=snap
                 log(f'  Captura {len(report["captures"])}: {len(nodes)} nodos');return True
+            rc,ports=find_ports()
+            if rc: issue('No se encontro ctl.py utilizable dentro del contenedor.')
+            elif len(ports)>1: issue('Varias instancias de Movie.apk: no se interviene en sesiones abiertas.')
+            elif len(ports)==1:
+                port=ports[0]; report['mode']='observe-existing'; log('  Instancia activa: solo lectura; esperando UI valida.')
+                def poll_existing():
+                    if capture('existing'): return True,False
+                    _,current=find_ports()
+                    return False,port not in current
+                wait_for_ready(poll_existing,time.monotonic()+90)
+                rc,ports=find_ports()
+                if not last and not ports and rc==0:
+                    log('  La instancia previa termino; preparando worker propio.')
+                    port=None
+                elif not last: issue('Instancia previa sin UI valida; no se reinicia ni se interfiere.')
+            if rc==0 and not ports and not last:
+                if not created: issue('No fue posible crear el directorio de auditoria privado.')
+                elif available_mem()<1500: issue('Memoria disponible insuficiente para iniciar otra JVM.')
+                else:
+                    # No changes to the existing service or persistent data; the supervisor owns exactly one subprocess group.
+                    rc,_,_=docker('exec','-d',CONTAINER,'python3','-c',WORKER,remote)
+                    if rc==0: owned=True; report['mode']='bounded-worker';log('  Worker lanzado; esperando primera pantalla hasta 660 segundos...')
+                    else: issue('No se pudo iniciar el worker de auditoria.')
+            started=time.monotonic()
             if owned:
-                while time.monotonic()-started<290:
+                next_progress=started+45
+                def poll_startup():
+                    nonlocal port,verified_owned_port,startup_ms,next_progress
                     rc,b,_=docker('exec',CONTAINER,'sh','-c','grep -m1 "control port" "$1"; grep -m1 "first-frame" "$1"','sh',remote+'/startup.log')
-                    startup=dec(b)
-                    # Control port is obtained from our own launch log, not another browser session.
-                    match=re.search(r'\[apksim\] control port (\d+)',startup)
-                    if match: port=match.group(1)
-                    if port and 'first-frame' in startup:
-                        if capture('startup') and last.get('activity') and 'splash' not in last['activity'].lower() and any(n.get('text') for n in last['nodes']): break
-                    code,_,_=docker('exec',CONTAINER,'test','-f',remote+'/done');
-                    if code==0: break
-                    time.sleep(8)
+                    detected,frame=startup_markers(dec(b))
+                    if detected: port=detected; verified_owned_port=True
+                    if frame is not None and startup_ms is None:
+                        startup_ms=frame; report['firstFrameMs']=frame; log(f'  Primera imagen: {frame/1000:.1f} segundos')
+                    if time.monotonic()>=next_progress:
+                        log(f'  Arranque: {int(time.monotonic()-started)} s; primera imagen={startup_ms is not None}; puerto confirmado={verified_owned_port}')
+                        next_progress=time.monotonic()+45
+                    if startup_ms is not None:
+                        if not port:
+                            _,current=find_ports()
+                            if len(current)==1: port=current[0] # read-only fallback; never navigate or save another session
+                        if port and capture('startup') and last.get('activity') and 'splash' not in last['activity'].lower() and any(n.get('text') for n in last['nodes']): return True,False
+                    code,_,_=docker('exec',CONTAINER,'test','-f',remote+'/done')
+                    return False,code==0
+                wait_for_ready(poll_startup,started+STARTUP_LIMIT)
+            navigation_deadline=time.monotonic()+NAVIGATION_LIMIT
             if port:
                 # Observe initial state and updates. Only navigate in a worker this run started.
                 for i in range(3):
-                    if owned and time.monotonic()-started>400: break
+                    if time.monotonic()>navigation_deadline: break
                     capture('observation');time.sleep(6)
                 seen=set()
-                if owned and last:
+                if owned and verified_owned_port and last:
                     # Collect another visible list page even if no named tabs are exposed.
                     previous=None
                     for _ in range(4):
-                        if time.monotonic()-started>=390 or not last.get('activity') or re.search(r'splash|login|activation|payment|player',last['activity'],re.I): break
+                        if time.monotonic()>=navigation_deadline or not last.get('activity') or re.search(r'splash|login|activation|payment|player',last['activity'],re.I): break
                         signature=tuple((n.get('resId'),n.get('text')) for n in last['nodes'] if n.get('text'))
                         if signature==previous: break
                         previous=signature
@@ -296,26 +391,31 @@ def main(output):
                         time.sleep(3)
                         if not capture('scroll:initial'): break
                     for i in range(4):
-                        if time.monotonic()-started>400 or re.search(r'splash|login|activation|payment|player',last.get('activity',''),re.I): break
+                        if not last or time.monotonic()>navigation_deadline or re.search(r'splash|login|activation|payment|player',last.get('activity',''),re.I): break
                         tab=safe_tab(last['nodes'],seen)
                         if not tab: break
                         label,pt=tab;seen.add(label)
                         rc,_,_=ctl_cmd('@'+port,'tap',str(pt[0]),str(pt[1]))
                         if rc: break
-                        time.sleep(5);capture('tab:'+label)
-                        if not last: break
+                        time.sleep(5)
+                        if not capture('tab:'+label): break
                         area=scroll_area(last['nodes'],last['display'])
                         if area and label!='search' and label!='buscar':
                             rc,_,_=ctl_cmd('@'+port,'drag',*area)
-                            if rc==0: time.sleep(3);capture('scroll:'+label)
+                            if rc==0:
+                                time.sleep(3)
+                                if not capture('scroll:'+label): break
             if owned:
-                # Wait for the worker's own timeout so the HAR is flushed. Never terminate unrelated sessions.
-                log('  Cerrando captura limitada y generando resumen de red...')
-                while time.monotonic()-started<510:
+                # Flush the recording when our own port was confirmed, then request the supervisor to stop only its own child.
+                log('  Guardando resumen de red y cerrando worker propio...')
+                if verified_owned_port and port: ctl_cmd('@'+port,'network','save')
+                docker('exec',CONTAINER,'touch',remote+'/stop')
+                stop_deadline=time.monotonic()+55
+                while time.monotonic()<stop_deadline:
                     rc,_,_=docker('exec',CONTAINER,'test','-f',remote+'/done')
                     if rc==0: break
-                    time.sleep(5)
-                else: issue('El worker no confirmo su salida; los ficheros privados quedan en el contenedor.')
+                    time.sleep(3)
+                else: issue('El supervisor no confirmo su salida; los ficheros privados quedan en el contenedor.')
                 for f in ('network.har','startup.log'):
                     docker('cp',CONTAINER+':'+remote+'/'+f,str(work/f),timeout=50)
                 put(out/'network-summary.json',har_summary(work/'network.har'))
@@ -337,4 +437,9 @@ def main(output):
         log('Envia solo el ZIP generado por SFTP; no subas el APK, HAR crudo ni datos de sesion.')
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path,default=OUTPUT);args=parser.parse_args();main(args.output)
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path,default=OUTPUT);parser.add_argument('--fast',action='store_true',help='skip heavy JADX decompilation; retain binary manifest and class index');args=parser.parse_args()
+    os.umask(0o077)
+    with args.output.with_suffix('.lock').open('a') as lock:
+        try: fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError: raise SystemExit('Ya hay una auditoria activa para esta salida.')
+        main(args.output,fast=args.fast)

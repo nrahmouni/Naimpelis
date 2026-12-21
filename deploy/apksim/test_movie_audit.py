@@ -1,4 +1,5 @@
 import json
+import struct
 from pathlib import Path
 import tempfile
 import unittest
@@ -39,5 +40,54 @@ class AuditTests(unittest.TestCase):
                 self.assertIsNone(z.testzip());r=json.loads(z.read('report.json'))
                 self.assertEqual(r['mode'],'read-only');self.assertTrue(r['issues'])
             self.assertEqual(p.stat().st_mode & 0o777,0o600)
+
+    def test_slow_worker_336_seconds(self):
+        elapsed=[0.0]; stopped=[False]; actions=[]
+        def sleep(s): elapsed[0]+=s
+        def simulate(*args,timeout=30):
+            args=list(args)
+            if args[0]=='inspect': return 0,b'running false 0 2147483648',b''
+            if args[0]=='cp': return 1,b'',b''
+            if args[:2]==['exec','-d']: actions.append('launch');return 0,b'',b''
+            if 'list' in args: return 0,b'',b''
+            if 'grep -m1' in ' '.join(args):
+                b=b'[apksim] control port 4567\n';return 0,b+(b'[apksim] first-frame 336239 ms\n' if elapsed[0]>=336 else b''),b''
+            if 'ui' in args and 'tree' in args:
+                self.assertGreaterEqual(elapsed[0],336); self.assertIn('@4567',args);actions.append('capture')
+                tree={'activity':'com.mgs.carparking.ui.MainActivity','windows':[{'class':'View','text':'Catalogue'}],'display':{'width':1000,'height':1000}}
+                return 0,json.dumps(tree).encode(),b''
+            if 'network' in args and 'save' in args: actions.append('save');return 0,b'',b''
+            if 'touch' in args: stopped[0]=True;actions.append('stop');return 0,b'',b''
+            if 'test' in args and '-f' in args:return (0 if stopped[0] else 1),b'',b''
+            return 0,b'',b''
+        with tempfile.TemporaryDirectory() as td, patch.object(m,'docker',side_effect=simulate),patch.object(m,'available_mem',return_value=2009),patch.object(m,'choose_ctl',return_value=None),patch.object(m.time,'monotonic',side_effect=lambda:elapsed[0]),patch.object(m.time,'sleep',side_effect=sleep):
+            p=Path(td)/'report.zip';m.main(p,fast=True)
+            with zipfile.ZipFile(p) as z:
+                r=json.loads(z.read('report.json'))
+                self.assertEqual(r['firstFrameMs'],336239);self.assertGreaterEqual(len(r['captures']),1)
+            self.assertEqual(actions.count('launch'),1);self.assertLess(actions.index('capture'),actions.index('stop'));self.assertIn('save',actions)
+    def test_existing_worker_is_read_only(self):
+        actions=[]
+        def simulate(*args,timeout=30):
+            args=list(args);actions.append(args)
+            if args[0]=='inspect': return 0,b'running false 0 2147483648',b''
+            if args[0]=='cp': return 1,b'',b''
+            if 'list' in args: return 0,b'123 port 4567 phone Movie.apk [Local]',b''
+            if 'tree' in args:
+                tree={'activity':'com.mgs.carparking.ui.MainActivity','windows':[{'class':'View','text':'Catalogue'}]}
+                return 0,json.dumps(tree).encode(),b''
+            return 0,b'',b''
+        with tempfile.TemporaryDirectory() as td,patch.object(m,'docker',side_effect=simulate),patch.object(m,'choose_ctl',return_value=None),patch.object(m.time,'sleep'):
+            p=Path(td)/'report.zip';m.main(p,fast=True)
+            with zipfile.ZipFile(p) as z: self.assertEqual(json.loads(z.read('report.json'))['mode'],'observe-existing')
+            self.assertFalse(any(a[:2]==['exec','-d'] or any(x in a for x in ('tap','drag','touch','save')) for a in actions))
+
+    def test_dex_index_only_reads_class_descriptors(self):
+        name=b'Lcom/mgs/carparking/ui/MainActivity;'
+        d=bytearray(200);d[:8]=b'dex\n035\0';d[40:44]=b'\x78\x56\x34\x12'
+        for off,value in [(56,1),(60,112),(64,1),(68,116),(96,1),(100,120),(112,152),(116,0),(120,0)]: struct.pack_into('<I',d,off,value)
+        d[152:154+len(name)]=bytes([len(name)])+name+b'\0'
+        self.assertEqual(m.dex_classes(d),['com.mgs.carparking.ui.MainActivity'])
+        self.assertEqual(m.dex_classes(b'invalid'),[])
 
 if __name__=='__main__': unittest.main()
