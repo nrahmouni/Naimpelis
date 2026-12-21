@@ -63,6 +63,7 @@ export interface ResolvedCatalogMetadata {
 }
 
 export async function resolveCatalogMediaMetadata(opts: {
+  readySource?: Promise<boolean>;
   rawInput: string;
   movidyUrlParam: string;
   gnulaUrlParam: string;
@@ -185,8 +186,13 @@ export async function resolveCatalogMediaMetadata(opts: {
   const metaPreFetchBudgetMs = resolvedTmdbId || titleHint ? 2_200 : 4_800;
   const raceMetaFetch = <T>(p: Promise<T>, fallback: T): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const jobs: Promise<T>[] = [p.catch(() => fallback)];
+    if (opts.readySource) {
+      // A miss must leave the normal provider lookup running.
+      jobs.push(opts.readySource.then(hit => hit ? fallback : p).catch(() => fallback));
+    }
     return Promise.race([
-      p.catch(() => fallback),
+      ...jobs,
       new Promise<T>((resolve) => {
         timer = setTimeout(() => resolve(fallback), metaPreFetchBudgetMs);
       }),

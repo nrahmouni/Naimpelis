@@ -253,7 +253,7 @@ export function useLiveAndQueuePlayback(
     match: SportsMatch,
     channelIndex: number,
     failedIndices: Set<number> = new Set(),
-    activeExtraction?: { reqSeq: number; signal: AbortSignal },
+    activeExtraction?: { reqSeq: number; signal: AbortSignal; startedAt?: number },
     allowSameMatchMirrorFallback = true,
     preferExplicitSignal = false
   ) => {
@@ -285,7 +285,10 @@ export function useLiveAndQueuePlayback(
       });
     }
 
-    const extraction = activeExtraction || beginMediaExtraction();
+    const extraction = {
+      ...(activeExtraction || beginMediaExtraction()),
+      startedAt: activeExtraction?.startedAt ?? Date.now(),
+    };
     const { reqSeq, signal } = extraction;
 
     if (failedIndices.size === 0) {
@@ -326,7 +329,7 @@ export function useLiveAndQueuePlayback(
     setExtractionLabel(`${match.title} · Conectando ${channel.label}...`);
     activeHistoryIdRef.current = null;
 
-    const sportsStartedAt = Date.now();
+    const sportsStartedAt = extraction.startedAt;
     let activeChannelIndex = channelIndex;
     let activeChannel = channel;
 
@@ -401,6 +404,7 @@ export function useLiveAndQueuePlayback(
           expectedProgram: match.is247Channel ? '' : match.title,
           preferSelectedSignal: channelIndex > 0 || preferExplicitSignal,
           fastMode: true,
+          timeoutMs: Math.max(250, Math.min(8000, 9000 - (Date.now() - sportsStartedAt))),
           tracks: orderedCandidates.map(({ ch }) => ({
             id: ch.id,
             label: ch.label,
@@ -458,9 +462,11 @@ export function useLiveAndQueuePlayback(
                 resolverType: pickedResolver,
                 title: match.title,
               });
-              const res = await fetch(`/api/extract/stream?${params.toString()}`, { signal });
-              resOk = res.ok;
-              data = await res.json().catch(() => null);
+              const res = await fetchWithHardTimeout(`/api/extract/stream?${params.toString()}`, {}, signal,
+                Math.max(250, 9000 - (Date.now() - sportsStartedAt))).catch(() => null);
+              if (signal.aborted || reqSeq !== extractionReqSeqRef.current) return;
+              resOk = Boolean(res?.ok);
+              data = res ? await res.json().catch(() => null) : null;
               if (resOk && data?.success && data.streamUrl && data.mode !== 'cloud') {
                 setCachedClientExtract(pickedResolver, activeChannel.sourceUrl, data.streamUrl, data.mode);
               }
@@ -501,6 +507,7 @@ export function useLiveAndQueuePlayback(
         if (
           allowSameMatchMirrorFallback &&
           match.channels.length > 1 &&
+          Date.now() - sportsStartedAt < 8500 &&
           failedIndices.size < Math.min(4, match.channels.length - 1)
         ) {
           const nextFailed = new Set(failedIndices);
@@ -846,7 +853,7 @@ export function useLiveAndQueuePlayback(
             sourceUrl: sig.sourceUrl,
             resolverType: sig.resolverType || 'tdt_hls',
           })),
-          fastMode: !isTvEnv && !preferSelected,
+          fastMode: !isTvEnv,
           signal,
           timeoutMs: Math.min(8_000, Math.max(250, preplayDeadline - Date.now())),
         });
@@ -951,7 +958,7 @@ export function useLiveAndQueuePlayback(
                 resolverType: 'tdt_hls',
               },
             ],
-            fastMode: false,
+            fastMode: !isTvEnv,
             signal,
           });
           if (reqSeq !== extractionReqSeqRef.current) return;

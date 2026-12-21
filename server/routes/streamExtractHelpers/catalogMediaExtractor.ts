@@ -159,6 +159,18 @@ export async function handleCatalogMediaExtract(
     return null;
   }
 
+  const excludedUrlSet = new Set<string>(
+    excludeUrls.map((u) => String(u || '').trim()).filter(Boolean)
+  );
+  // Overlap the exact episode lookup with optional metadata, never a title-only match.
+  const earlyMap = /^[1-9]\d*$/.test(tmdbIdParam) &&
+    (mediaTypeParam === 'movie' || (mediaTypeParam === 'tv' && seasonParam && episodeParam)) &&
+    !bingetrixTvMatch && !externalEmbedTvMatch && !bingetrixMovieMatch && !externalEmbedMovieMatch
+    ? loadPersistedVodSourceTracks({
+        mediaType: mediaTypeParam, tmdbId: tmdbIdParam, season: seasonParam, episode: episodeParam,
+        excludeUrls: excludedUrlSet, preferLang,
+      }).catch(() => [] as TrackRecord[])
+    : undefined;
   const extractStartedAt = Date.now();
 
   const {
@@ -189,6 +201,10 @@ export async function handleCatalogMediaExtract(
     effectiveYearForExtract,
     shouldQueryVest,
   } = await resolveCatalogMediaMetadata({
+    readySource: !forceExtract && earlyMap ? earlyMap.then(tracks => tracks.some(tr =>
+      tr.lang === preferLang && Boolean(tr.resolvedStreamUrl) &&
+      (tr.resolverType === 'direct_hls' || tr.resolverType === 'direct_mp4')
+    )) : undefined,
     rawInput,
     movidyUrlParam,
     gnulaUrlParam,
@@ -260,12 +276,11 @@ export async function handleCatalogMediaExtract(
       /^\/api\//.test(String(t.resolvedStreamUrl || ''))) ||
     (t.resolverType === 'vidhide_hls' && Boolean(t.sourceUrl));
 
-  const excludedUrlSet = new Set<string>(
-    excludeUrls.map((u) => String(u || '').trim()).filter(Boolean)
-  );
   let persistedSourceTracks: TrackRecord[] = [];
+  const sameIdentity = String(resolvedTmdbId) === tmdbIdParam && effectiveMediaType === mediaTypeParam &&
+    (effectiveMediaType === 'movie' || (effectiveSeason === seasonParam && effectiveEpisode === episodeParam));
   const persistedSourceP = withExtractTimeout(
-    loadPersistedVodSourceTracks({
+    sameIdentity && earlyMap ? earlyMap : loadPersistedVodSourceTracks({
       mediaType: effectiveMediaType,
       tmdbId: resolvedTmdbId,
       title: tmdbResolvedTitle || titleHint || combinedTitleHints[0] || '',

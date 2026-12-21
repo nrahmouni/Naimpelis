@@ -1,6 +1,7 @@
+import { channelHealthMonitor } from '../server/services/channelHealthMonitor.ts';
 import express from 'express';
 import http from 'node:http';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   curateSportsTracks,
   getCuratedRbtvChannels,
@@ -140,6 +141,24 @@ describe('RBTV+ curator, 24/7 ordering & fastMode extraction guard', () => {
     expect(json.resolvedStreamUrl).toBeUndefined();
     expect(json.backupStreamUrl).toBeNull();
     expect(json.healthyBackupUrls).toEqual([]);
+  });
+
+  it('uses a fresh same-language backup ahead of an unchecked primary, without switching languages', async () => {
+    const urls = ['unchecked', 'english', 'spanish'].map(name => 'https://example.test/' + name + '.m3u8');
+    const health = vi.spyOn(channelHealthMonitor, 'getTrackHealth').mockImplementation(url =>
+      url === urls[0] ? undefined : { status: 'up', checkedAt: Date.now(), hasVideo: true });
+    try {
+      const { json } = await postPreplay({
+        channelName: 'Canal', preferLang: 'ES', fastMode: true,
+        tracks: urls.map((sourceUrl, i) => ({
+          sourceUrl, id: String(i), label: 'Canal', resolverType: 'direct_hls', lang: i === 1 ? 'EN' : 'ES',
+        })),
+      });
+      expect(json.fastMode).toBe(true);
+      expect(json.selectedTrackIndex).toBe(2);
+      expect(json.resolvedStreamUrl).toBe(urls[2]);
+      expect(json.healthyBackupUrls).toEqual([]);
+    } finally { health.mockRestore(); }
   });
 
   it('still returns direct proxy URLs instantaneously in fastMode when available', async () => {

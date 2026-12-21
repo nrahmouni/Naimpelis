@@ -1224,16 +1224,22 @@ export function registerPrePlaybackRoutes(app: Express): void {
         tr.resolverType === 'sports_channel' && !isDirectPlayableFastUrl(tr.sourceUrl, tr.resolverType);
       const handoffOnly = workingList.length > 0 && needsExtraction(workingList[0].tr) &&
         (preferSelectedSignal || workingList.every(e => needsExtraction(e.tr)));
+      const safeFastTrack = (entry: typeof workingList[number]) => {
+        const src = entry.tr.sourceUrl;
+        const vis = getCachedVisualStatus(src)?.status;
+        return vis !== 'promo_trap' && vis !== 'slate_waiting' && !isPromoTrapStream(src);
+      };
+      const fastOrdered = fastMode && !isTvClient && !requireVisualSync
+        ? scoredWorking.filter(({entry, penalty}) => penalty < 200 && safeFastTrack(entry) &&
+            recentlyPlayable(entry.tr.sourceUrl) &&
+            normalizeLangCode(entry.tr.lang || (isChineseIptvStream(entry.tr.sourceUrl) ? 'ZH' : 'ES')) === preferLang &&
+            isDirectPlayableFastUrl(entry.tr.sourceUrl, entry.tr.resolverType)
+          ).map(({entry}) => entry)
+        : [];
+      const useReady = fastOrdered.length > 0 && (!preferSelectedSignal || fastOrdered[0].origIdx === 0);
       if (fastMode && !isTvClient && !requireVisualSync && workingList.length > 0 &&
-          (handoffOnly || recentlyPlayable(workingList[0].tr.sourceUrl)) &&
-          !isPromoTrapStream(workingList[0].tr.sourceUrl) &&
-          !['promo_trap','slate_waiting'].includes(getCachedVisualStatus(workingList[0].tr.sourceUrl)?.status || '')) {
-        const fastOrdered = workingList.filter((entry) => {
-          const src = String(entry.tr.sourceUrl || '');
-          const vis = getCachedVisualStatus(src);
-          return recentlyPlayable(src) && vis?.status !== 'promo_trap' && vis?.status !== 'slate_waiting' && !isPromoTrapStream(src);
-        });
-        const pool = handoffOnly || !fastOrdered.length ? workingList.slice(0, 1) : fastOrdered;
+          (handoffOnly ? safeFastTrack(workingList[0]) : useReady)) {
+        const pool = handoffOnly ? workingList.slice(0, 1) : fastOrdered;
         const primary = pool[0];
         const primarySrc = String(primary.tr.sourceUrl || '');
         const candidatePrimaryUrl =
@@ -1495,6 +1501,13 @@ export function registerPrePlaybackRoutes(app: Express): void {
                 .then((evaluated) => {
                   if (waveResolved || preplayClosed) return;
                   pushEvaluated(evaluated);
+                  if (fastMode && !isTvClient && !requireVisualSync && !isFlagshipAtresmedia &&
+                      (isExplicitEntry || !preferSelectedSignal) && isEligibleWinner(evaluated) &&
+                      evaluated.verification.langVerified && evaluated.verification.signalVerified) {
+                    // Collect near-simultaneous backups without waiting for a slow mirror.
+                    if (!graceTimer) graceTimer = setTimeout(finishWave, 60);
+                    return;
+                  }
                   if (isTrustedEntry) {
                     pendingTrustedCount = Math.max(0, pendingTrustedCount - 1);
                   }
