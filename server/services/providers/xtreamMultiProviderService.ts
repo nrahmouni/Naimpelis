@@ -28,6 +28,7 @@ import { LruTtlCache } from '../../utils/lruCache.ts';
 import { logger } from '../../utils/logger.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
+import { SegmentCollector, SegmentWindow } from './segmentWindow.ts';
 import { ProviderPlaylistWindow, playlistTtlMs } from './playlistWindow.ts';
 import { normalizeProviderPlaylist, inspectHlsPlaylistStructure } from '../../routes/proxies/hlsPlaylistValidation.ts';
 import { curlGetBufferWithStatus, curlGetText } from '../../extractors/httpHelpers.ts';
@@ -3929,14 +3930,17 @@ async function prefetchProviderSegmentBuffer(
         },
         timeoutMs: 4_500,
       }).catch(() => null);
-      if (!res || !res.ok) return null;
+      if (!res || res.status !== 200 || res.headers.has('content-range')) {
+        void res?.body?.cancel().catch(() => {});
+        return null;
+      }
       const cl = Number(res.headers.get('content-length') || 0);
       if (cl > PROVIDER_SEG_MAX_SINGLE_BYTES) {
         void res.body?.cancel().catch(() => {});
         return null;
       }
       const rawBuf = Buffer.from(await res.arrayBuffer());
-      if (rawBuf.length > 0 && rawBuf.length <= PROVIDER_SEG_MAX_SINGLE_BYTES) {
+      if ((!cl || rawBuf.length === cl) && rawBuf.length > 0 && rawBuf.length <= PROVIDER_SEG_MAX_SINGLE_BYTES) {
         const sanitized = sanitizeLiveSegmentPayload(rawBuf);
         if (!sanitized.ok) {
           return null;
@@ -5488,7 +5492,7 @@ function waitForExpressDrain(res: express.Response, signal: AbortSignal): Promis
   });
 }
 
-const activeSegmentFetchLocks = new Map<string, Promise<void>>();
+const segmentWindow = new SegmentWindow();
 
 export async function streamProviderOpaqueSegment(
   req: express.Request,
@@ -5500,14 +5504,22 @@ export async function streamProviderOpaqueSegment(
   const token = String(tokenWithExt || '').replace(/\.[a-z0-9]+$/i, '').trim();
   const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
 
+  const serve = () => serveProviderSegment(req, res, tokenWithExt, reqId, options);
+  return rangeHeader || req.method !== 'GET' ? serve() : segmentWindow.run(token, serve);
+}
+
+async function serveProviderSegment(
+  req: express.Request,
+  res: express.Response,
+  tokenWithExt: string,
+  reqId: string,
+  options?: { markViewerActive?: boolean }
+): Promise<boolean> {
+  const token = String(tokenWithExt || '').replace(/\.[a-z0-9]+$/i, '').trim();
+  const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
+
+  if (res.destroyed || req.aborted) return true;
   if (!rangeHeader) {
-    const existingLock = activeSegmentFetchLocks.get(token);
-    if (existingLock) {
-      await Promise.race([
-        existingLock.catch(() => {}),
-        new Promise<void>((r) => setTimeout(r, 4_500)),
-      ]);
-    }
     const cachedSeg = prefetchedProviderSegmentCache.get(token);
     if (cachedSeg) {
       applyProxyCorsHeaders(res, reqId);
@@ -5564,14 +5576,6 @@ export async function streamProviderOpaqueSegment(
   let lastReason = 'segment_fetch_failed';
   let bytesReceived = 0;
   let headersSent = false;
-
-  let releaseSegmentLock: (() => void) | undefined;
-  if (!rangeHeader) {
-    const lockPromise = new Promise<void>((resolve) => {
-      releaseSegmentLock = resolve;
-    });
-    activeSegmentFetchLocks.set(token, lockPromise);
-  }
 
   try {
     resetIdleTimer(connectTimeoutMs);
@@ -5687,9 +5691,9 @@ export async function streamProviderOpaqueSegment(
           res.flushHeaders();
           headersSent = true;
 
-            const cacheChunks: Buffer[] | null =
-              !rangeHeader && cleanHead.length <= MAX_CACHEABLE_BYTES ? [cleanHead] : null;
-            let cacheTotal = cleanHead.length;
+            const collector = !rangeHeader && upstreamRes.status === 200 && !upstreamContentRange
+              ? new SegmentCollector(MAX_CACHEABLE_BYTES) : null;
+            collector?.append(cleanHead);
 
             if (!res.write(cleanHead)) {
               await waitForExpressDrain(res, controller.signal);
@@ -5705,14 +5709,7 @@ export async function streamProviderOpaqueSegment(
               const piece = Buffer.from(value);
               if (piece.length === 0) continue;
               bytesReceived += piece.length;
-              if (cacheChunks) {
-                if (cacheTotal + piece.length <= MAX_CACHEABLE_BYTES) {
-                  cacheChunks.push(piece);
-                  cacheTotal += piece.length;
-                } else {
-                  cacheChunks.length = 0;
-                }
-              }
+              collector?.append(piece);
               if (!res.write(piece)) {
                 await waitForExpressDrain(res, controller.signal);
               }
@@ -5747,12 +5744,9 @@ export async function streamProviderOpaqueSegment(
                 bytes: bytesReceived,
               });
             }
-            if (streamDone && cacheChunks && cacheChunks.length > 0 && cacheTotal > 0) {
-              setBoundedPrefetchedProviderSegment(token, {
-                status: upstreamRes.status,
-                contentType,
-                buffer: cacheChunks.length === 1 ? cacheChunks[0] : Buffer.concat(cacheChunks, cacheTotal),
-              });
+            if (streamDone && !clientClosed && !controller.signal.aborted && collector) {
+              const buffer = collector.finish(upstreamContentLength ? expectedLen - sanitized.offset : null);
+              if (buffer) setBoundedPrefetchedProviderSegment(token, { status: 200, contentType, buffer });
             }
             return true;
           }
@@ -5777,10 +5771,11 @@ export async function streamProviderOpaqueSegment(
               bytesReceived += piece.length;
             }
           }
-          if (totalBytes > 0 && !clientClosed) {
+          if (streamDone && totalBytes > 0 && !clientClosed && !controller.signal.aborted &&
+              (!upstreamContentLength || bytesReceived === Number(upstreamContentLength))) {
             const rawBuf = Buffer.concat(allChunks, totalBytes);
             const cleanBuf = await remuxMpegTsBufferToAacIfNeeded(rawBuf);
-            if (cleanBuf.length <= MAX_CACHEABLE_BYTES) {
+            if (upstreamRes.status === 200 && !upstreamContentRange && cleanBuf.length <= MAX_CACHEABLE_BYTES) {
               setBoundedPrefetchedProviderSegment(token, {
                 status: upstreamRes.status,
                 contentType,
@@ -5842,10 +5837,6 @@ export async function streamProviderOpaqueSegment(
     res.off('close', onClientClose);
     if (idleTimer) clearTimeout(idleTimer);
     clearTimeout(totalTimer);
-    if (!rangeHeader) {
-      activeSegmentFetchLocks.delete(token);
-      releaseSegmentLock?.();
-    }
   }
 
   if (clientClosed || headersSent) {

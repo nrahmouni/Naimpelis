@@ -708,6 +708,10 @@ function tvReadFrameQuality(video) {
   } catch (e) {}
   return { dropped:0,total:0 };
 }
+function tvCanResumeBuffered(status, elapsed) {
+  return elapsed >= 15000 && (!status || status < 400 || status === 408 || status === 424 || status >= 500);
+}
+
 function tvBufferedAhead(video) {
   if (!video || !video.buffered) return 0;
   var t = Number(video.currentTime);
@@ -1659,6 +1663,7 @@ function applyVideoState(vs, forceReload) {
     var fallbackNativeTried = false;
     var netErrorCount = 0;
     var parsedInitialManifest = false;
+    var lastBufferedRetry = -Infinity;
     var mediaErrorCount = 0;
 
     var switchToNativeHls = function () {
@@ -1829,6 +1834,22 @@ function applyVideoState(vs, forceReload) {
         tvPlaybackHealth.decodeErrors += 1;
       }
       var httpStatus = (data.response && typeof data.response.code === 'number') ? data.response.code : 0;
+      // Preserve the MediaSource for transient playlist and fragment failures.
+      if (parsedInitialManifest && videoEl.videoWidth && !videoEl.ended && !videoEl.error &&
+          /^(levelParsingError|levelEmptyError|levelLoadError|levelLoadTimeOut|manifestLoadTimeOut|fragLoadError|fragLoadTimeOut)$/i.test(data.details) &&
+          tvBufferedAhead(videoEl) >= 0.5) {
+        if (!data.fatal || tvHlsRetryTimer) return;
+        if (tvCanResumeBuffered(httpStatus, Date.now() - lastBufferedRetry)) {
+          lastBufferedRetry = Date.now();
+          tvHlsRetryTimer = setTimeout(function () {
+            tvHlsRetryTimer = null;
+            if (hlsInstance !== hls || videoEl.ended) return;
+            try { hls.startLoad(videoEl.currentTime, true); }
+            catch (err) { triggerPlaybackFailover('Señal de red interrumpida'); }
+          }, 120);
+          return;
+        }
+      }
       if (
         tvIsTurboEdgeFailure(data) &&
         tvTriggerControlledTurboBypass(vs.title || '', vs.subtitle || '', isLive)
