@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Memory Game</title>
+  <style>
+    body { text-align: center; }
+    .grid { display: grid; grid-template-columns: repeat(4,  min(17vw, 19vh)); gap: 10px; justify-content: center; }
+    .card { width: 100%; height: 19vh; background: #cccccc; display: flex; justify-content: center; align-items: center; font-size: 24px; cursor: pointer; }
+    .card.flipped { background: #ffffff; }
+  body{background:#172044;color:white;font: bold 26px Arial;margin:2vh}h1{font-size:clamp(24px,4vw,48px);margin:1vh}button.card{border:3px solid #8e9bea;border-radius:16px;background:#5144a0;color:white;font-size:clamp(25px,5vw,60px)}button.card.flipped{background:#eff3ff}button:focus{outline:5px solid #ffcf40}canvas{width:min(65vh,75vw);height:min(65vh,75vw)}</style>
+</head>
+<body>
+  <h1>Encuentra las parejas 🐾</h1>
+  <div class="grid" id="gameGrid"></div>
+  <script src="memory.js"></script>
+<p>Flechas · OK · Atrás para salir</p></body>
+</html>
+
