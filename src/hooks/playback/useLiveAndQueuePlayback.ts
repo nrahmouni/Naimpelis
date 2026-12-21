@@ -1,4 +1,5 @@
 import { isNativeRbtvSignal } from '../../../shared/footballFixtureIdentity';
+import { canResolveRbtvFootballSignals, mergeRbtvFootballSignals, resolveRbtvFootballSignals, retainSportsPlayerSignals } from '../../components/rbtv/rbtvFixtureSignals';
 import { noteLiveResult, preferRecentLive } from './liveBackup';
 import { normalizeFailureTrackUrl } from '../../utils/playbackFailureState';
 import { socketService } from '../../services/socket';
@@ -234,6 +235,7 @@ export function useLiveAndQueuePlayback(
 
   const {
     sessionMode,
+    lang,
     profileName,
     canChangeMedia,
     hostId,
@@ -262,6 +264,30 @@ export function useLiveAndQueuePlayback(
       showHostLockNotice(participants.find((p) => p.id === hostId)?.name);
       return;
     }
+    // Enrich at the single playback entry point, including direct links and sheet actions.
+    // Recursion for mirror fallback keeps the same original candidate set.
+    const target = { ...match.matchMeta, competition: match.competition, statusState: match.matchMeta?.statusState || (match.isLive ? 'live' : '') };
+    if (!activeExtraction && failedIndices.size === 0 && match.sport === 'soccer' && !match.is247Channel &&
+        match.isLive && !/^rbtv-match-\d+$/.test(match.id) && canResolveRbtvFootballSignals(target)) {
+      const selectedId = match.channels[channelIndex]?.id;
+      const request = beginMediaExtraction();
+      activeExtraction = request;
+      setIsExtracting(true);
+      isExtractingRef.current = true;
+      setLoadingItemId(match.id + '-' + channelIndex);
+      setExtractionLabel(match.title + ' · Buscando señales RBTV+…');
+      const native = await resolveRbtvFootballSignals(target, lang).catch(() => []);
+      if (request.signal.aborted || request.reqSeq !== extractionReqSeqRef.current) return;
+      if (native.length) {
+        const channels = mergeRbtvFootballSignals(match.channels, native);
+        const selected = channels.findIndex(t => t.id === selectedId);
+        const preferred = channels.findIndex(t => isNativeRbtvSignal(t) && t.health?.status !== 'down');
+        channelIndex = !preferExplicitSignal && channelIndex === 0 && preferred >= 0 ? preferred : Math.max(0, selected);
+        match = { ...match, channels };
+      }
+      // The preplay verification budget begins after discovery.
+      activeExtraction = { ...request, startedAt: Date.now() };
+    }
     const nativePriority = isNativeRbtvSignal(match.channels[channelIndex] || {}) &&
       match.channels[channelIndex]?.health?.status !== 'down';
     if (channelIndex === 0 && !preferExplicitSignal && !nativePriority && failedIndices.size === 0) {
@@ -271,6 +297,11 @@ export function useLiveAndQueuePlayback(
     const channel = match.channels[channelIndex];
     if (!channel) {
       setExtractionError('Este partido aún no tiene señal directa activa.');
+      if (activeExtraction && activeExtraction.reqSeq === extractionReqSeqRef.current) {
+        isExtractingRef.current = false;
+        setIsExtracting(false);
+        setLoadingItemId(null);
+      }
       return;
     }
 
@@ -551,12 +582,8 @@ export function useLiveAndQueuePlayback(
         : '';
 
       const discardedSet = new Set(sportsPrecheck.discardedTrackUrls || []);
-      const healthyChannels = match.channels
-        .map((c, idx) => (idx === activeChannelIndex ? { ...c, resolvedStreamUrl: data.streamUrl } : c))
-        .filter((c, idx) => !failedIndices.has(idx) && (idx === activeChannelIndex || !discardedSet.has(c.sourceUrl)));
-      const activeIdxInHealthy = Math.max(
-        0,
-        healthyChannels.findIndex((c) => c.id === activeChannel.id)
+      const { tracks: healthyChannels, activeIndex: activeIdxInHealthy } = retainSportsPlayerSignals(
+        match.channels, activeChannelIndex, data.streamUrl, failedIndices, discardedSet
       );
 
       const nextState: VideoState = {

@@ -208,7 +208,10 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
           }
           return 2;
         };
-        // Recent health observations outrank static catalog/provider preference.
+        // Preserve RBTV's priority among non-down feeds; explicitly unavailable
+        // or visually mismatched feeds still follow the existing safety ranking.
+        const nativeDiff = Number(isNativeRbtvSignal(b.tr)) - Number(isNativeRbtvSignal(a.tr));
+        if (nativeDiff) return nativeDiff;
         const healthDiff = aHealth - bHealth;
         if (healthDiff) return healthDiff;
         const prioDiff = sourcePriority(a.tr) - sourcePriority(b.tr);
