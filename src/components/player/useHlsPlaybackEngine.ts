@@ -375,7 +375,6 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     let pendingSwitch = false;
     let didTriggerBackupSwitch = false;
     let lastBackupSwitchAt = 0;
-    let liveAudioGuardTriggered = false;
     const playlistTracker = createPlaylistSequenceTracker();
     const ptsGuard = createPtsDiscontinuityGuard();
     const releaseDecoderSlot = acquireSingleHardwareDecoder('main-player', () => {
@@ -878,7 +877,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let preManifestTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
         if (
           cancelled ||
-          hlsRef.current !== hls ||
+          hlsRef.current !== hls || (videoState.isLive && decodedLive) ||
           manifestLoaded ||
           manifestParsed ||
           pendingSwitch ||
@@ -1372,8 +1371,6 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               frozenFramesSinceMs = 0;
               return;
             }
-            void liveAudioGuardTriggered;
-            void manifestHasAudioCodec;
             const nowFrameMs = Date.now();
             const clock = video.currentTime;
             if (!video.paused && video.readyState >= 3 && lastHealthyClock >= 0 && clock > lastHealthyClock + 0.1) {
@@ -1430,7 +1427,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 return;
               }
             }
-            const res = liveHealthMonitor.check(video, nowFrameMs, decodedLive && !pendingSwitch);
+            const hasBackup = Boolean(videoState.backupStreamUrl) || (videoState.tracks?.length || 0) > 1;
+            const res = liveHealthMonitor.check(video, nowFrameMs, decodedLive && !pendingSwitch, hasBackup);
             if (res.isStalled) {
               setIsBuffering(true);
             }
@@ -1469,8 +1467,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                 // ignore
               }
             } else if (res.action === 'soft_reconnect') {
-              // Do not escalate at the 25s tier merely because an earlier
-              // stall used its recovery budget. The persistent 45s tier owns failover.
+              // Allow one in-place recovery before the persistent-stall tier owns failover.
               if (liveWatchdogReloads >= 1) return;
               liveWatchdogReloads += 1;
               healthyClockSince = 0;

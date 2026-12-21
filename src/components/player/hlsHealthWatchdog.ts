@@ -230,7 +230,7 @@ export function createLivePlaybackHealthMonitor(options: { continuityFirst?: boo
       stalledSinceMs = 0;
       lastStallActionTier = 0;
     },
-    check(video: HTMLVideoElement, nowMs = Date.now(), started = true): LiveHealthEvaluation {
+    check(video: HTMLVideoElement, nowMs = Date.now(), started = true, hasBackup = false): LiveHealthEvaluation {
       if (!started || !video || video.paused || video.seeking || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) {
         lastObservedTime = -1;
         stalledSinceMs = 0;
@@ -250,6 +250,12 @@ export function createLivePlaybackHealthMonitor(options: { continuityFirst?: boo
         const stallDurationMs = Math.max(0, nowMs - stalledSinceMs);
         const isBlackScreen = video.videoWidth === 0 || curTime === 0;
 
+        // Escalate faster only when the decoder has run dry and another route exists.
+        // A loaded frame or buffered data may still recover without losing continuity.
+        // Past ranges often remain in MSE after the final fragment has played.
+        const buffered = video.buffered;
+        const dry = options.continuityFirst && hasBackup && video.readyState < 2 && buffered &&
+          (buffered.length === 0 || buffered.end(buffered.length - 1) <= curTime + 0.05);
         // Never punish normal mobile buffering: gentle nudge at 6.5s, soft reconnect at 15s,
         // and only auto-switch backup if the stream NEVER rendered a frame (black screen startup failure).
         if (!options.continuityFirst && isBlackScreen && stallDurationMs >= 15_000 && lastStallActionTier < 3) {
@@ -263,7 +269,7 @@ export function createLivePlaybackHealthMonitor(options: { continuityFirst?: boo
         }
         // For an already playing HLS session, allow transient origin/network
         // delays to settle before reconnecting. Escalate only if it never resumes.
-        if (options.continuityFirst && stallDurationMs >= 45_000 && lastStallActionTier < 3) {
+        if (options.continuityFirst && stallDurationMs >= (dry ? 15_000 : 45_000) && lastStallActionTier < 3) {
           lastStallActionTier = 3;
           return {
             action: 'switch_backup',
@@ -272,7 +278,7 @@ export function createLivePlaybackHealthMonitor(options: { continuityFirst?: boo
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= (options.continuityFirst ? 25_000 : 15_000) && lastStallActionTier < 2) {
+        if (stallDurationMs >= (dry ? 8_000 : options.continuityFirst ? 25_000 : 15_000) && lastStallActionTier < 2) {
           lastStallActionTier = 2;
           return {
             action: 'soft_reconnect',
@@ -281,7 +287,7 @@ export function createLivePlaybackHealthMonitor(options: { continuityFirst?: boo
             stallDurationMs,
           };
         }
-        if (stallDurationMs >= 6_500 && lastStallActionTier < 1) {
+        if (stallDurationMs >= (dry ? 4_000 : 6_500) && lastStallActionTier < 1) {
           lastStallActionTier = 1;
           return {
             action: 'recover_signal',

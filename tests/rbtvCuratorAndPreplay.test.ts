@@ -1,7 +1,7 @@
 import { channelHealthMonitor } from '../server/services/channelHealthMonitor.ts';
 import express from 'express';
 import http from 'node:http';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   curateSportsTracks,
   getCuratedRbtvChannels,
@@ -10,6 +10,8 @@ import {
 } from '../server/services/rbtv/rbtvLiveCurator.ts';
 import { getPermanent247SportsMatches } from '../server/routes/sportsHelpers/sportsChannels247.ts';
 import { registerPrePlaybackRoutes } from '../server/services/prePlaybackVerifier.ts';
+
+afterEach(() => vi.restoreAllMocks());
 
 async function postPreplay(body: Record<string, unknown>) {
   const app = express();
@@ -162,6 +164,9 @@ describe('RBTV+ curator, 24/7 ordering & fastMode extraction guard', () => {
   });
 
   it('still returns direct proxy URLs instantaneously in fastMode when available', async () => {
+    vi.spyOn(channelHealthMonitor, 'getTrackHealth').mockReturnValue({
+      status: 'up', hasVideo: true, checkedAt: Date.now(),
+    });
     const { status, json } = await postPreplay({
       channelName: 'M+ LaLiga',
       preferLang: 'ES',
@@ -186,6 +191,7 @@ describe('RBTV+ curator, 24/7 ordering & fastMode extraction guard', () => {
 
     expect(status).toBe(200);
     expect(json.success).toBe(true);
+    expect(json.fastMode).toBe(true);
     expect(json.resolvedStreamUrl).toBe('/api/providers/live/vod-4k/397519.m3u8');
     expect(json.backupStreamUrl).toBe('/api/providers/live/shark-pro/729724.m3u8');
   });

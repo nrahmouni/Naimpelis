@@ -214,12 +214,13 @@ describe('Verified TV schedule per match & DAZN priority rules', () => {
     expect(badge?.name).toBe('DAZN LaLiga');
   });
 
-  it('orders DAZN first in 24/7 multiplexes and in sortTracksWithDaznPriority', () => {
+  it('keeps the configured M+ multiplex defaults and sorts DAZN when requested', () => {
     const mux = getPermanent247SportsMatches();
     const laLigaMux = mux.find((m) => m.id === 'mux-laliga');
     const uclMux = mux.find((m) => m.id === 'mux-champions');
-    expect(laLigaMux?.channels[0].label).toMatch(/DAZN/i);
-    expect(uclMux?.channels[0].label).toMatch(/DAZN/i);
+    expect(laLigaMux?.channels[0].id).toBe('ch-mlaliga-vod4k');
+    expect(laLigaMux?.channels.some(channel => /DAZN/i.test(channel.label))).toBe(true);
+    expect(uclMux?.channels[0].id).toBe('ch-ucl-vod4k');
 
     const sorted = sortTracksWithDaznPriority([
       { label: 'Movistar LaLiga TV', lang: 'ES' },
@@ -512,32 +513,22 @@ describe('Language-based channel recommendations, Selección Española priority 
 
 describe('Live stream stall watchdog & AI match broadcast insights', () => {
   it('detects frozen live video progress early and escalates recover_signal -> soft_reconnect -> switch_backup before clearing cleanly on resume', () => {
-    const monitor = createLivePlaybackHealthMonitor();
+    const monitor = createLivePlaybackHealthMonitor({ continuityFirst: true });
     const fakeVideo = {
-      paused: false,
-      readyState: 1,
-      currentTime: 120.5,
-      videoWidth: 1280,
-      videoHeight: 720,
-      getVideoPlaybackQuality: undefined,
+      paused: false, readyState: 1, currentTime: 120.5, videoWidth: 1280,
+      videoHeight: 720, buffered: { length: 1, end: () => 120.5 },
     } as unknown as HTMLVideoElement;
-
-    // Initial baseline at t=1000
-    expect(monitor.check(fakeVideo, 1000).action).toBe('healthy');
-    // Freeze noticed at +2000ms -> isStalled=true
-    const earlyStall = monitor.check(fakeVideo, 3000);
-    expect(earlyStall.isStalled).toBe(true);
-    expect(earlyStall.action).toBe('healthy');
-    // +2500ms -> recover_signal
-    expect(monitor.check(fakeVideo, 3500).action).toBe('recover_signal');
-    // +5200ms -> soft_reconnect
-    expect(monitor.check(fakeVideo, 6200).action).toBe('soft_reconnect');
-    // +8600ms -> switch_backup
-    expect(monitor.check(fakeVideo, 9600).action).toBe('switch_backup');
+    const check = (ms: number) => monitor.check(fakeVideo, ms, true, true);
+    expect(check(1000).action).toBe('healthy');
+    expect(check(3000).action).toBe('healthy');
+    expect(check(5000).action).toBe('recover_signal');
+    expect(check(9000).action).toBe('soft_reconnect');
+    expect(check(15999).action).toBe('healthy');
+    expect(check(16000).action).toBe('switch_backup');
 
     // Playback advances -> clears stall immediately
     (fakeVideo as unknown as { currentTime: number }).currentTime = 121.2;
-    const resumed = monitor.check(fakeVideo, 10_000);
+    const resumed = check(17_000);
     expect(resumed.action).toBe('healthy');
     expect(resumed.isStalled).toBe(false);
   });

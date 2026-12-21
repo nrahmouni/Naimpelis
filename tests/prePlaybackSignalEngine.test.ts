@@ -95,7 +95,7 @@ describe('Pre-Playback Signal Engine, Audio Guard & Zero Credential Leak', () =>
     expect(bentoSource).not.toContain('config/defaultProviders');
   });
 
-  it('keeps live audio verification, backup stream switch & ABR persistence wired in useHlsPlaybackEngine', () => {
+  it('keeps audio track telemetry, backup stream switch & ABR persistence wired in useHlsPlaybackEngine', () => {
     const enginePath = path.resolve(
       process.cwd(),
       'src/components/player/useHlsPlaybackEngine.ts'
@@ -103,8 +103,9 @@ describe('Pre-Playback Signal Engine, Audio Guard & Zero Credential Leak', () =>
     const source = fs.readFileSync(enginePath, 'utf8');
     expect(source).toContain('riffan_abr_bw_bps');
     expect(source).toContain('videoState.backupStreamUrl');
-    expect(source).toContain('webkitAudioDecodedByteCount');
-    expect(source).toContain('live_no_audio_decoded');
+    expect(source).toContain('frameStats.audioCount');
+    expect(source).toContain('manifestHasAudioCodec');
+    expect(source).not.toContain("triggerBackupSwitch('live_no_audio_decoded'");
     expect(source).toContain('/api/metrics/qoe');
   });
 });

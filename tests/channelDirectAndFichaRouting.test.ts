@@ -32,14 +32,17 @@ describe('Channel direct playback and Movies/Series Ficha Routing', () => {
     expect(cineHeroSrc).toContain('openDetails(event)');
   });
 
-  it('routes watch history items in AppWorldsContent and AppWorkspaceModalsBridge to openFichaForHistoryItem', () => {
+  it('opens details from discovery and resumes the exact episode from the history modal', () => {
     const root = process.cwd();
     const worldsSrc = fs.readFileSync(path.join(root, 'src/components/AppWorldsContent.tsx'), 'utf8');
     expect(worldsSrc).toContain('openFichaForHistoryItem(item)');
     expect(worldsSrc).toContain('openMovieFicha(movie)');
 
     const bridgeSrc = fs.readFileSync(path.join(root, 'src/components/AppWorkspaceModalsBridge.tsx'), 'utf8');
-    expect(bridgeSrc).toContain('openFichaForHistoryItem(item)');
+    expect(bridgeSrc).toContain('onReplayHistoryItem={playback.handleReplayHistoryItem}');
+    const replay = fs.readFileSync(path.join(root, 'src/hooks/playback/useVodAndCatalaPlayback.ts'), 'utf8');
+    expect(replay).toContain('sanitizeSavedResumeSec(item.resumeTimeSec, item.durationSec)');
+    expect(replay).toContain('item.tmdbId && item.season && item.episode');
   });
 
   it('provides openFicha helpers for movies, series and history items with language verification', () => {

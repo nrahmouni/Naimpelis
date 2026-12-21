@@ -142,12 +142,12 @@ describe('Sports Server Priorities, Slate Rejection, Watchdog Stability & Signal
     // Initial check & 2s stall -> still healthy
     assert.equal(monitor.check(fakeVideo, 10_000).action, 'healthy');
     assert.equal(monitor.check(fakeVideo, 12_000).action, 'healthy');
-    // 4s stall -> recover_signal, NOT switch_backup
-    assert.equal(monitor.check(fakeVideo, 14_000).action, 'recover_signal');
-    // 8s stall -> soft_reconnect, NOT switch_backup
-    assert.equal(monitor.check(fakeVideo, 18_000).action, 'soft_reconnect');
-    // 13.5s persistent frozen live -> finally switch_backup
-    assert.equal(monitor.check(fakeVideo, 23_500).action, 'switch_backup');
+    // A short delay should not restart a buffered stream.
+    assert.equal(monitor.check(fakeVideo, 14_000).action, 'healthy');
+    // Nudge first, wait for a persistent black screen.
+    assert.equal(monitor.check(fakeVideo, 18_000).action, 'recover_signal');
+    assert.equal(monitor.check(fakeVideo, 23_500).action, 'healthy');
+    assert.equal(monitor.check(fakeVideo, 25_000).action, 'switch_backup');
   });
 
   it('7. Round-trips shared match & channel links with channel, signal, and trackIndex intact', () => {
