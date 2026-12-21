@@ -1,7 +1,13 @@
 import { matchesFootballFixtureIdentity } from './footballFixtureIdentity.ts';
 
+export type ApkSport = 'football' | 'basketball' | 'tennis' | 'volleyball' | 'motor' | 'baseball' | 'cricket' | 'hockey' | 'darts' | 'other' | 'unknown';
+export type ApkPhase = 'live' | 'upcoming' | 'finished' | 'unknown';
+
 export interface ApkEvent {
   id: string;
+  sport: ApkSport;
+  sportHint: 'provided' | 'league' | 'unknown';
+  phase: ApkPhase;
   league: string | null;
   home: string | null;
   away: string | null;
@@ -41,6 +47,36 @@ const field = (v: unknown): string | null => {
   return null;
 };
 
+function classifySport(e: Record<string, unknown>, league: string | null): Pick<ApkEvent, 'sport' | 'sportHint'> {
+  const name = field(e.sport ?? e.sportType)?.toLowerCase();
+  const names: Record<string, ApkSport> = { '1': 'football', '2': 'basketball', '3': 'tennis',
+    soccer: 'football', football: 'football', basketball: 'basketball', tennis: 'tennis', volleyball: 'volleyball',
+    motor: 'motor', motorsport: 'motor', baseball: 'baseball', cricket: 'cricket', hockey: 'hockey', darts: 'darts', other: 'other' };
+  if (name && Object.prototype.hasOwnProperty.call(names, name)) return { sport: names[name], sportHint: 'provided' };
+  const key = (league || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const rules: Array<[ApkSport, RegExp]> = [
+    ['basketball', /\b(?:basketball|nba|wnba|euroleague|eurocup basketball|liga acb|basket)\b/],
+    ['tennis', /\b(?:tennis|atp|wta|davis cup|billie jean king cup)\b/],
+    ['volleyball', /\b(?:volleyball|voleibol)\b/],
+    ['motor', /\b(?:formula 1|motogp|nascar|motorsport|indycar|world rally)\b/],
+    ['baseball', /\b(?:baseball|mlb)\b/], ['cricket', /\bcricket\b/],
+    ['hockey', /\b(?:ice hockey|field hockey|nhl)\b/], ['darts', /\b(?:darts|dardos)\b/],
+    ['football', /\b(?:soccer|association football|laliga|la liga|spanish primera division|spanish segunda division|spanish primera liga|portuguese primeira liga|portuguese primeria liga|english premier league|israel premier league|uefa champions league|uefa europa league|german bundesliga|italian serie a|french ligue 1|copa del rey|copa libertadores)\b/],
+  ];
+  const matched = rules.filter(([,rule]) => rule.test(key));
+  return matched.length === 1 ? { sport: matched[0][0], sportHint: 'league' } : { sport: 'unknown', sportHint: 'unknown' };
+}
+
+function classifyPhase(e: Record<string, unknown>, minute: string | null): ApkPhase {
+  const explicit = field(e.phase ?? e.statusState ?? e.status)?.toLowerCase();
+  if (explicit && ['finished','ft','final','full time'].includes(explicit)) return 'finished';
+  if (explicit && ['upcoming','scheduled','not started'].includes(explicit)) return 'upcoming';
+  if (explicit && ['live','in progress','ongoing'].includes(explicit)) return 'live';
+  if (minute && /^(?:ft|aet|final|finished|full time)$/i.test(minute)) return 'finished';
+  if (minute && /^(?:\d{1,3}(?:\+\d{1,2})?['’]?|ht|half time|live)$/i.test(minute)) return 'live';
+  return 'unknown';
+}
+
 export function normalizeApkCatalog(payload: unknown, now = Date.now()): ApkCatalog {
   const d = obj(payload);
   if (!d || !Array.isArray(d.events)) throw new Error('Invalid APK catalog');
@@ -54,8 +90,10 @@ export function normalizeApkCatalog(payload: unknown, now = Date.now()): ApkCata
     const home = field(e.home), away = field(e.away), description = field(e.description);
     if (!(home && away) && !description) continue;
     seen.add(id);
-    events.push({ id, home, away, description, league: field(e.league), time: field(e.time),
-      minute: field(e.minute), homeScore: field(e.homeScore), awayScore: field(e.awayScore) });
+    const league = field(e.league), minute = field(e.minute);
+    events.push({ id, home, away, description, league, time: field(e.time), minute,
+      ...classifySport(e, league), phase: classifyPhase(e, minute),
+      homeScore: field(e.homeScore), awayScore: field(e.awayScore) });
   }
   const timestamp = typeof d.capturedAt === 'string' ? Date.parse(d.capturedAt) : NaN;
   const validTimestamp = Number.isFinite(timestamp) && timestamp <= now + 5000;

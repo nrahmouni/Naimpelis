@@ -20,6 +20,18 @@ describe('RBTVAPK catalog and web fixture matching', () => {
     expect(d.ageSeconds).toBe(10);
     expect(d.coverage).toBe('partial');
   });
+  it('classifies sport and phase only from supported fields or clear league hints', () => {
+    const d = catalog([raw, { ...raw, id: 'b', league: 'USA: NBA', minute: null },
+      { ...raw, id: 'c', league: 'USA: National Collegiate Athletic Association', minute: null },
+      { ...raw, id: 'd', sport: 'tennis', phase: 'finished' }]);
+    expect(d.events[0].sport).toBe('football');
+    expect(d.events[0].phase).toBe('live');
+    expect(d.events[1].sport).toBe('basketball');
+    expect(d.events[1].phase).toBe('unknown');
+    expect(d.events[2].sport).toBe('unknown');
+    expect(d.events[3].sport).toBe('tennis');
+    expect(d.events[3].phase).toBe('finished');
+  });
   it('does not trust unknown, future or stale captures', () => {
     expect(normalizeApkCatalog({ events: [raw] }, now).stale).toBe(true);
     expect(catalog([raw], { capturedAt: new Date(now + 60000).toISOString() }).stale).toBe(true);
