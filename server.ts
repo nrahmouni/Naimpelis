@@ -579,6 +579,11 @@ app.get(
   }
 );
 
+app.get(['/vidaa-guide', '/vidaa-guide/'], (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.redirect(302, '/vidaa/index.html');
+});
+
 app.get('/vidaa', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   return res.redirect(302, '/tv?platform=vidaa');
