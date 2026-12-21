@@ -689,6 +689,9 @@ document.addEventListener('keydown', function (e) {
     }
   }
   var code = e.keyCode || e.which;
+  if (/VIDAA/i.test(navigator.userAgent || '') || /[?&]platform=vidaa(?:&|$)/i.test(location.search)) {
+    if (e.key === 'GoBack' || e.key === 'BrowserBack' || e.key === 'Back' || code === 166) code = 461;
+  }
   if (typeof window.isTvAirCastActive === 'function' && window.isTvAirCastActive()) {
     if (typeof window.handleTvAirCastKey === 'function' && window.handleTvAirCastKey(code, e)) {
       return;
@@ -981,7 +984,10 @@ document.addEventListener('keyup', function (e) {
 
 // Register Samsung Tizen TV hardware remote keys + numeric keys + screensaver protection (ES5-safe)
 try {
-  if (isTizenDevice) {
+  if (/VIDAA/i.test(navigator.userAgent || '') || /[?&]platform=vidaa(?:&|$)/i.test(location.search)) {
+    var vidaaTagEl = document.getElementById('rail-platform-tag');
+    if (vidaaTagEl) vidaaTagEl.textContent = 'Hisense VIDAA';
+  } else if (isTizenDevice) {
     var platformTagEl = document.getElementById('rail-platform-tag');
     if (platformTagEl) platformTagEl.textContent = 'Samsung Tizen';
   } else if (typeof isWebOsDevice !== 'undefined' && isWebOsDevice) {

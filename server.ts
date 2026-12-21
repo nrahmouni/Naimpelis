@@ -579,6 +579,11 @@ app.get(
   }
 );
 
+app.get('/vidaa', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return res.redirect(302, '/tv?platform=vidaa');
+});
+
 app.get('/', (req, res, next) => {
   if (req.query.web === '1' || req.query.tizen === '1' || req.query.webos === '1' || req.query.room) {
     return next();
@@ -587,6 +592,7 @@ app.get('/', (req, res, next) => {
   if (/Web0S|WebOS|LGE|NetCast/i.test(ua)) {
     return res.redirect(302, '/tvlg');
   }
+  if (/VIDAA/i.test(ua)) return res.redirect(302, '/vidaa');
   if (/SMART-TV|SmartTV|Tizen|BRAVIA|Viera|VIDAA|HbbTV|AFTB|AFTT|AFTM|GoogleTV/i.test(ua)) {
     return res.redirect(302, '/tv');
   }
