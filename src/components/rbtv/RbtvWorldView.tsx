@@ -147,6 +147,9 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <a href="/seccion/rbtv+apk" className="min-h-11 px-4 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-sm font-bold text-emerald-200 inline-flex items-center justify-center gap-2">
+              {pickLang(lang, { es: 'Abrir RBTV+ APK', ca: 'Obrir RBTV+ APK', en: 'Open RBTV+ APK' })}
+            </a>
             {onOpenUefaHub && (
               <button
                 type="button"

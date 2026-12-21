@@ -451,6 +451,19 @@ registerCatalaCatalogRoutes(app);
 registerYouTubeCatalogRoutes(app);
 registerClipboxRoutes(app);
 registerRbtvRoutes(app);
+
+// The simulator has its own origin and authentication; never expose its token here.
+app.get(/^\/seccion\/rbtv\+apk\/?$/, (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const target = new URL(process.env.RBTV_APKSIM_URL || '');
+    if (target.protocol !== 'https:' || target.username || target.password || target.search || target.hash) throw new Error('Invalid simulator URL');
+    res.redirect(302, target.href);
+  } catch {
+    res.status(503).type('text/plain').send('RBTV+ APK: simulator HTTPS endpoint not configured.');
+  }
+});
+
 registerBelixRoutes(app, { getPublicOrigin });
 registerFutbolVivoRoutes(app, { getPublicOrigin });
 registerProvidersRoutes(app, { getPublicOrigin });
