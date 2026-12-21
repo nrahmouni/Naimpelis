@@ -96,3 +96,16 @@ export function singleSourceRetryMs(status: number | undefined, attempts: number
   if (urls.size > 1 || (backup && !urls.has(backup))) return null;
   return 2200;
 }
+
+/** HLS owns nonfatal retries. Give a running session one loader restart per incident. */
+export function playlistRecoveryAction(input: {
+  details: string; status?: number; started: boolean; fatal: boolean;
+  buffered: number; pausedOrSeeking: boolean; sinceRetryMs: number;
+}): 'keep' | 'resume' | 'normal' {
+  if (!input.started || !/^(levelParsingError|levelEmptyError|levelLoadError|levelLoadTimeOut|manifestLoadTimeOut|manifestLoadError|manifestParsingError)$/i.test(input.details)) return 'normal';
+  if (!input.fatal) return input.pausedOrSeeking || input.buffered > 0 ? 'keep' : 'normal';
+  if (input.buffered < 0.5 || input.sinceRetryMs < 15000) return 'normal';
+  const status = input.status || 0;
+  if (status >= 400 && status < 500 && ![408, 424, 429].includes(status)) return 'normal';
+  return 'resume';
+}

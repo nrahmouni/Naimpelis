@@ -1,7 +1,7 @@
 import { createPlaybackContinuity } from './playbackContinuity';
 import { observePlayback } from './observePlayback';
 import { manifestStartupWatchdogMs, manifestTimeoutMs } from '../../../shared/liveManifestTiming';
-import { findSmallBufferGap, singleSourceRetryMs } from './playbackRecoveryPolicy';
+import { computeBufferedAheadSeconds, playlistRecoveryAction, findSmallBufferGap, singleSourceRetryMs } from './playbackRecoveryPolicy';
 import { noteLiveResult } from '../../hooks/playback/liveBackup';
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import type Hls from 'hls.js';
@@ -1100,8 +1100,15 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           hls.startLoad(video.currentTime > 0 ? video.currentTime : -1);
         }
       };
+      let liveParseErrorStreak = 0;
+      let liveParseErrorWindowStart = 0;
+      let lastPlaylistRetry = -Infinity;
       let retryScheduledAt: number | null = null;
       hls.on(Hls.Events.LEVEL_LOADED, (_evt, data) => {
+        if (data.details?.fragments?.length) {
+          liveParseErrorStreak = 0;
+          liveParseErrorWindowStart = 0;
+        }
         markStartupStage('levelLoaded');
         inspectRouteHeaderFromEvent('level_loaded', data);
         // Prefer continuity without requesting expired segments.
@@ -1594,8 +1601,6 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let liveNetworkStallBurst = 0;
       let liveExhaustedReconnects = 0;
       let playlistErrorAt = 0;
-      let liveParseErrorStreak = 0;
-      let liveParseErrorWindowStart = 0;
 
       hls.on(Hls.Events.FRAG_BUFFERED, () => {
         if (cancelled || pendingSwitch || hlsRef.current !== hls) return;
@@ -1627,12 +1632,39 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         // Do not remember a source as good from a single buffered fragment.
       });
 
+      const scheduleLoaderRetry = (backoffMs: number) => {
+        if (networkRetryTimer) clearTimeout(networkRetryTimer);
+        retryScheduledAt = performance.now();
+        networkRetryTimer = setTimeout(() => {
+          networkRetryTimer = null;
+          retryScheduledAt = null;
+          continuity.schedule('network_retry', () => {
+            if (cancelled || pendingSwitch || hlsRef.current !== hls) return;
+            traceEngine('network_retry');
+            if (videoState.isLive) {
+              resumeLiveLoader();
+              return;
+            }
+            const position = pendingResumeSec ?? video.currentTime;
+            hls.startLoad(Number.isFinite(position) ? position : -1, started);
+          });
+        }, backoffMs);
+      };
+
+      const recoveryFor = (data: ErrorData) => playlistRecoveryAction({
+        details: String(data.details), status: data.response?.code, fatal: data.fatal, started,
+        buffered: computeBufferedAheadSeconds(video.buffered, video.currentTime, 0),
+        pausedOrSeeking: video.paused || video.seeking,
+        sinceRetryMs: performance.now() - lastPlaylistRetry,
+      });
+
       const handleHlsError = (data: ErrorData) => {
         if (cancelled || hlsRef.current !== hls) return;
         const errResponseCode = (data as { response?: { code?: number } }).response?.code;
         const errFrag = (data as { frag?: { level?: number; sn?: number | string } }).frag;
         const errMsg = (data as { err?: { message?: string } }).err?.message || '';
-        if (/^(levelParsingError|levelEmptyError)$/.test(String(data.details))) {
+        const parseFailure = /^(levelParsingError|levelEmptyError)$/.test(String(data.details));
+        if (parseFailure) {
           const now = Date.now();
           if (!liveParseErrorWindowStart || now - liveParseErrorWindowStart > 15_000) {
             liveParseErrorWindowStart = now;
@@ -1656,6 +1688,16 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               message: category,
             });
           }
+        }
+        if (pendingSwitch || networkRetryTimer || liveAutoReconnectTimer) return;
+        const recovery = recoveryFor(data);
+        if (recovery === 'keep') return;
+        if (recovery === 'resume') {
+          lastPlaylistRetry = performance.now();
+          scheduleLoaderRetry(100);
+          return;
+        }
+        if (parseFailure) {
           if (video.readyState < 3) {
             healthyClockSince = 0;
             setIsBuffering(true);
@@ -1685,7 +1727,6 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           }
           return;
         }
-        if (pendingSwitch || networkRetryTimer || liveAutoReconnectTimer) return;
         if (!data.fatal && started && (video.paused || video.seeking || video.readyState >= 3)) return;
         const turboErr = extractTurboErrorDetails(data);
         if (turboErr.isTurboUrl) {
@@ -1972,22 +2013,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             setStreamRefreshPhase('recovering');
             setIsBuffering(true);
           }
-          if (networkRetryTimer) clearTimeout(networkRetryTimer);
-          retryScheduledAt = performance.now();
-          networkRetryTimer = setTimeout(() => {
-            networkRetryTimer = null;
-            retryScheduledAt = null;
-            continuity.schedule('network_retry', () => {
-              if (cancelled || pendingSwitch || hlsRef.current !== hls) return;
-              traceEngine('network_retry');
-              if (videoState.isLive) {
-                resumeLiveLoader();
-                return;
-              }
-              const position = pendingResumeSec ?? video.currentTime;
-              hls.startLoad(Number.isFinite(position) ? position : -1, started);
-            });
-          }, backoffMs);
+          scheduleLoaderRetry(backoffMs);
         } else if (
           data.type === Hls.ErrorTypes.NETWORK_ERROR &&
           videoState.isLive &&
@@ -2105,7 +2131,11 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         const network = data.type === Hls.ErrorTypes.NETWORK_ERROR;
         const destructive = !network || status === 401 || status === 403 || status === 410 ||
           networkRecoveries >= (videoState.isLive ? 4 : 5) || extractTurboErrorDetails(data).isTurboUrl;
-        continuity.schedule('hls_' + data.details, () => handleHlsError(data), started && destructive);
+        // Once the in-place retry is spent, defer destructive playlist failover
+        // until playback actually stalls, even for an HTTP 424 network error.
+        const playlist = /^(level|manifest)/i.test(String(data.details));
+        const waitForStop = playlist ? recoveryFor(data) !== 'resume' : destructive;
+        continuity.schedule('hls_' + data.details, () => handleHlsError(data), started && waitForStop);
       });
       return true;
     };

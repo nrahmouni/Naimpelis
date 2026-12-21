@@ -122,9 +122,9 @@ export function PlaybackDiagnostics({
       </div>
       <div className="flex items-baseline justify-between gap-3 py-2">
         <dt className="text-[#A1A6B8] shrink-0">
-          {pickLang(lang, { es: 'Código de error', ca: 'Codi d’error', en: 'Error code' })}
+          {pickLang(lang, { es: 'Último error', ca: 'Últim error', en: 'Last error' })}
         </dt>
-        <dd className="min-w-0 truncate text-right font-mono tabular-nums text-zinc-200">
+        <dd className="min-w-0 break-all text-right font-mono tabular-nums text-zinc-200">
           {snapshot.errorCode ?? '—'}
         </dd>
       </div>

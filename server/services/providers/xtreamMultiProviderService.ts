@@ -28,7 +28,8 @@ import { LruTtlCache } from '../../utils/lruCache.ts';
 import { logger } from '../../utils/logger.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
-import { inspectHlsPlaylistStructure } from '../../routes/proxies/hlsPlaylistValidation.ts';
+import { ProviderPlaylistWindow, playlistTtlMs } from './playlistWindow.ts';
+import { normalizeProviderPlaylist, inspectHlsPlaylistStructure } from '../../routes/proxies/hlsPlaylistValidation.ts';
 import { curlGetBufferWithStatus, curlGetText } from '../../extractors/httpHelpers.ts';
 import {
   ensureLiveDvbCleanHlsSession,
@@ -4037,7 +4038,7 @@ async function fetchProviderPlaylistText(
             signal: controller.signal,
           }).catch(() => null);
           if (cleanRetryRes && cleanRetryRes.ok) {
-            const retryText = await cleanRetryRes.text();
+            const retryText = normalizeProviderPlaylist(await cleanRetryRes.text());
             if (inspectHlsPlaylistStructure(retryText).valid && !/nosignal|<!doctype|<html/i.test(retryText)) {
               const finalUrl = cleanRetryRes.url || targetUrl;
               await assertSafeProxyUrl(finalUrl);
@@ -4076,7 +4077,7 @@ async function fetchProviderPlaylistText(
           reason: 'http_404_offline',
         };
       } else if (res.ok) {
-        const text = await res.text();
+        const text = normalizeProviderPlaylist(await res.text());
         if (inspectHlsPlaylistStructure(text).valid && !/nosignal|<!doctype|<html/i.test(text)) {
           // Detect stale VOD-placeholder loops on live Xtream streams (e.g. #EXT-X-ENDLIST + TARGETDURATION >= 30)
           const tdMatch = text.match(/#EXT-X-TARGETDURATION:(\d+)/i);
@@ -4148,10 +4149,11 @@ async function fetchProviderPlaylistText(
       text: '',
       effectiveUrl: targetUrl,
     }));
-    if (fb.text && inspectHlsPlaylistStructure(fb.text).valid && !/nosignal|<!doctype|<html/i.test(fb.text)) {
+    const fallbackText = normalizeProviderPlaylist(fb.text || '');
+    if (fallbackText && inspectHlsPlaylistStructure(fallbackText).valid && !/nosignal|<!doctype|<html/i.test(fallbackText)) {
       const finalUrl = fb.effectiveUrl || targetUrl;
       await assertSafeProxyUrl(finalUrl);
-      return { text: fb.text, baseUrl: finalUrl };
+      return { text: fallbackText, baseUrl: finalUrl };
     }
     return {
       text: '',
@@ -4649,7 +4651,7 @@ export async function resolveProviderLiveManifest(
           }
         ).catch(() => null);
         if (stickyManifest) {
-          liveManifestResponseCache.set(cacheKey, stickyManifest);
+          liveManifestResponseCache.set(cacheKey, stickyManifest, playlistTtlMs(stickyManifest));
           return recordSuccess(stickyManifest, stickyMirror.providerId);
         }
         activeLiveMirrorOverrideCache.delete(streamKey);
@@ -4863,7 +4865,7 @@ export async function resolveProviderLiveManifest(
           false,
           { providerId: winCand.targetProvider.id, streamId: cleanId, sequenceKey: streamKey }
         );
-        liveManifestResponseCache.set(cacheKey, rewritten);
+        liveManifestResponseCache.set(cacheKey, rewritten, playlistTtlMs(rewritten));
         return recordSuccess(rewritten, winCand.targetProvider.id);
       }
 
@@ -4899,7 +4901,7 @@ export async function resolveProviderLiveManifest(
               false,
               { providerId: primaryCand.targetProvider.id, streamId: freshStreamId, sequenceKey: streamKey }
             );
-            liveManifestResponseCache.set(cacheKey, rewritten);
+            liveManifestResponseCache.set(cacheKey, rewritten, playlistTtlMs(rewritten));
             return recordSuccess(rewritten, primaryCand.targetProvider.id);
           }
         }
@@ -5050,7 +5052,7 @@ export async function resolveProviderLiveManifest(
           allowSegmentPrefetch && !isMasterManifest,
           { providerId: targetProvider.id, streamId: cleanId, sequenceKey: streamKey }
         );
-        liveManifestResponseCache.set(cacheKey, rewritten);
+        liveManifestResponseCache.set(cacheKey, rewritten, playlistTtlMs(rewritten));
         return recordSuccess(rewritten, targetProvider.id);
       }
 
@@ -5100,7 +5102,7 @@ export async function resolveProviderLiveManifest(
                 false && !isMasterManifest,
                 { providerId: targetProvider.id, streamId: freshStreamId, sequenceKey: streamKey }
               );
-              liveManifestResponseCache.set(cacheKey, rewritten);
+              liveManifestResponseCache.set(cacheKey, rewritten, playlistTtlMs(rewritten));
               return recordSuccess(rewritten, targetProvider.id);
             }
           }
@@ -5290,7 +5292,7 @@ export async function resolveProviderLiveManifest(
               providerId: mirror.providerId,
               streamId: mirror.streamId,
             });
-            liveManifestResponseCache.set(cacheKey, mirrorManifest);
+            liveManifestResponseCache.set(cacheKey, mirrorManifest, playlistTtlMs(mirrorManifest));
             return recordSuccess(mirrorManifest, mirror.providerId);
           }
         }
@@ -5393,6 +5395,8 @@ export async function resolveProviderLiveManifest(
   }
 }
 
+const subPlaylistWindow = new ProviderPlaylistWindow();
+
 export async function resolveProviderSubPlaylist(
   tokenWithExt: string,
   originPrefix = '',
@@ -5404,34 +5408,37 @@ export async function resolveProviderSubPlaylist(
   if (entry.providerId && options?.markViewerActive !== false) {
     markProviderViewerActive(entry.providerId, 45_000);
   }
-  const startedAt = Date.now();
-  const loaded = await fetchProviderPlaylistText(entry.rawUrl, entry.referer, 4500).catch(() => null);
-  if (!loaded || !loaded.text) {
-    const target = sanitizeUrlForDiagnosticLog(entry.rawUrl);
-    logger.warn(
-      {
-        host: target.host,
-        path: target.path,
-        httpStatus: loaded?.status ?? 0,
-        reason: loaded?.reason || 'sub_playlist_fetch_failed',
-        elapsedMs: Date.now() - startedAt,
-      },
-      'provider_sub_playlist_failed'
-    );
-    return null;
-  }
-  return rewriteProviderPlaylist(
-    loaded.text,
-    loaded.baseUrl,
-    entry.referer,
-    originPrefix,
-    false,
-    {
-      providerId: entry.providerId,
-      streamId: entry.streamId,
-      sequenceKey: `${entry.providerId || 'provider'}:${entry.streamId || 'sub'}:sub:${token}`,
+  const key = JSON.stringify([token, entry.providerId, entry.streamId, entry.rawUrl, entry.referer, originPrefix]);
+  return subPlaylistWindow.read(key, async () => {
+    const startedAt = Date.now();
+    const loaded = await fetchProviderPlaylistText(entry.rawUrl, entry.referer, 4500).catch(() => null);
+    if (!loaded || !loaded.text) {
+      const target = sanitizeUrlForDiagnosticLog(entry.rawUrl);
+      logger.warn(
+        {
+          host: target.host,
+          path: target.path,
+          httpStatus: loaded?.status ?? 0,
+          reason: loaded?.reason || 'sub_playlist_fetch_failed',
+          elapsedMs: Date.now() - startedAt,
+        },
+        'provider_sub_playlist_failed'
+      );
+      return null;
     }
-  );
+    return rewriteProviderPlaylist(
+      loaded.text,
+      loaded.baseUrl,
+      entry.referer,
+      originPrefix,
+      false,
+      {
+        providerId: entry.providerId,
+        streamId: entry.streamId,
+        sequenceKey: `${entry.providerId || 'provider'}:${entry.streamId || 'sub'}:sub:${token}`,
+      }
+    );
+  });
 }
 
 function buildProviderSegmentHeaders(
