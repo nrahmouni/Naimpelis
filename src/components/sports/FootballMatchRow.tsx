@@ -48,7 +48,9 @@ interface FootballMatchRowProps {
   isChannelFavorited: (favId: string) => boolean;
   onToggleChannelFavorite: (entry: Omit<FavoriteChannelItem, 'addedAt'>) => void;
   onOpenMatchSheet: (item: FootballMatchboardItem) => void;
-  onQuickWatch: (e: React.MouseEvent, item: FootballMatchboardItem, channelIndex: number) => void;
+  onQuickWatch: (e: React.MouseEvent, item: FootballMatchboardItem, channelIndex: number, preferNative?: boolean) => void;
+  onLoadNativeSignals?: (item: FootballMatchboardItem) => void;
+  nativeSignalsLoading?: boolean;
   onAddToMultiScreen?: (source: MultiScreenSourceInput) => void;
 }
 
@@ -65,6 +67,8 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
   onToggleChannelFavorite,
   onOpenMatchSheet,
   onQuickWatch,
+  onLoadNativeSignals,
+  nativeSignalsLoading = false,
   onAddToMultiScreen,
 }) => {
   const recommendedSportsLang = showZhIndicator ? 'ZH' : resolveRecommendedSportsLang(lang);
@@ -87,7 +91,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
   );
   const [antiSpoilerEnabled] = useSportsAntiSpoiler();
   const [revealedScore, setRevealedScore] = React.useState(false);
-  const isExtracting = Boolean(loadingItemId?.startsWith(item.id));
+  const isExtracting = nativeSignalsLoading || Boolean(loadingItemId?.startsWith(item.id));
   const showNumericScore = hasValidScore(item.homeScore, item.awayScore);
   const canMaskScore =
     antiSpoilerEnabled && (item.statusState === 'live' || item.statusState === 'finished');
@@ -476,7 +480,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                 }}
                 onBlur={() => cancelFocusDwellPrewarm(item.id)}
                 onTouchStart={() => prewarmStreamHead(primaryEntry.ch?.sourceUrl)}
-                onClick={(e) => onQuickWatch(e, item, primaryEntry.idx)}
+                onClick={(e) => onQuickWatch(e, item, primaryEntry.idx, true)}
                 className={`min-h-11 w-full min-w-0 px-4 py-2 rounded-xl text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors active:scale-[0.99] ${
                   activeVideoRawUrl && primaryEntry.ch.sourceUrl === activeVideoRawUrl
                     ? 'bg-[#9146FF] text-white'
@@ -514,7 +518,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
               </button>
 
               <div className="flex items-center justify-between gap-1 flex-wrap sm:flex-nowrap">
-                {formattedSignals.length > 1 && (
+                {(formattedSignals.length > 1 || item.statusState === 'live') && (
                   <button
                     type="button"
                     aria-expanded={signalsOpen}
@@ -522,6 +526,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
                     onClick={(e) => {
                       e.stopPropagation();
                       triggerHaptic('light');
+                      if (!signalsOpen && item.statusState === 'live') onLoadNativeSignals?.(item);
                       setSignalsOpen((prev) => !prev);
                     }}
                     className={`min-h-11 flex-1 px-2.5 py-1 rounded-lg text-[13px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
@@ -675,12 +680,13 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
       </div>
 
       {/* Expandable Signals Panel (full-width below the broadcast band) */}
-      {primaryEntry && signalsOpen && formattedSignals.length > 1 && (
+      {primaryEntry && signalsOpen && (formattedSignals.length > 1 || item.statusState === 'live') && (
         <div
           id={`${item.id}-signals-menu`}
           onClick={(e) => e.stopPropagation()}
           className="relative z-20 mt-3 rounded-xl bg-[#13131C] border border-white/[0.1] overflow-hidden"
         >
+          {nativeSignalsLoading && <div role="status" className="px-3 py-2 text-xs text-zinc-400">RBTV+ · {pickLang(lang, { es: 'Cargando señales…', ca: 'Carregant senyals…', en: 'Loading feeds…' })}</div>}
                 {availableLangTabs.length > 1 && (
                   <div className="flex items-center gap-1 px-2.5 py-2 border-b border-white/[0.07] overflow-x-auto custom-scrollbar">
                     <button

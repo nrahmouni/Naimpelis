@@ -1,3 +1,4 @@
+import { isNativeRbtvSignal } from '../../../shared/footballFixtureIdentity';
 import { SheetGrip } from '../../design-system/SheetGrip';
 import { isRetiredMovistarLaLigaOctopusSignal } from '../../../shared/retiredLiveSignals';
 /**
@@ -45,6 +46,7 @@ function formatSignalDisplayTitle(track: StreamTrack, idx: number, lang: AppLang
     idx === 0
       ? pickLang(lang, { es: 'Señal principal', ca: 'Senyal principal', en: 'Primary feed' })
       : `${pickLang(lang, { es: 'Señal', ca: 'Senyal', en: 'Feed' })} ${idx + 1}`;
+  if (isNativeRbtvSignal(track)) return track.label || fallback;
   return sanitizeUserFacingSourceLabel(track.label, fallback);
 }
 
@@ -197,6 +199,7 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
           const idLow = String(t.id || '').toLowerCase();
           const lblLow = String(t.label || '').toLowerCase();
           const srcLow = String(t.sourceUrl || '').toLowerCase();
+          if (isNativeRbtvSignal(t)) return -1;
           if (srcLow.startsWith('/api/futbolvivo/') || idLow.includes('futbolvivo') || lblLow.includes('futbolvivo')) {
             return 0;
           }

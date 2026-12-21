@@ -1,5 +1,6 @@
 import type { TrackRecord } from '../../extractors/httpHelpers.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
+import { matchesFootballFixtureIdentity, type FootballFixtureIdentity } from '../../../shared/footballFixtureIdentity.ts';
 
 export interface AuthorizedSportsSignal {
   matchId: string;
@@ -7,12 +8,6 @@ export interface AuthorizedSportsSignal {
   expiresAt: number;
   track: TrackRecord;
   fixture?: FootballFixtureIdentity;
-}
-
-interface FootballFixtureIdentity {
-  homeTeam: string;
-  awayTeam: string;
-  competition: string;
 }
 
 type SignalMatch = {
@@ -31,48 +26,6 @@ type SignalMatch = {
   channels?: TrackRecord[];
 };
 
-const normalize = (raw: string) => raw.normalize('NFD')
-  .replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-
-const TEAM_ALIASES: Record<string, string> = {
-  'athletic': 'athletic bilbao', 'athletic club': 'athletic bilbao', 'ath bilbao': 'athletic bilbao',
-  'betis': 'real betis', 'real betis balompie': 'real betis',
-  'atletico': 'atletico madrid', 'atletico de madrid': 'atletico madrid', 'atl madrid': 'atletico madrid',
-  'barca': 'barcelona', 'barcelone': 'barcelona',
-  'celta': 'celta vigo', 'celta de vigo': 'celta vigo',
-  'man utd': 'manchester united', 'manchester utd': 'manchester united', 'man city': 'manchester city',
-  'psg': 'paris saint germain', 'paris sg': 'paris saint germain', 'paris st germain': 'paris saint germain',
-  'inter': 'inter milan', 'internazionale': 'inter milan', 'ac milan': 'milan',
-  'bayern munchen': 'bayern munich', 'bayern': 'bayern munich',
-};
-function teamKey(raw: string): string {
-  // Do not discard squad/age/gender qualifiers, or match just one common word.
-  const key = normalize(raw).replace(/^(?:(?:fc|cf|cd|rcd|sc|ac|ca|ud|sd) )+/, '')
-    .replace(/(?: (?:fc|cf|cd|rcd|sc|ac|ca|ud|sd))+$/, '');
-  return TEAM_ALIASES[key] || key;
-}
-const COMPETITION_ALIASES: Record<string, string> = {
-  'esp 1': 'spain laliga', 'laliga': 'spain laliga', 'la liga': 'spain laliga',
-  'spanish primera division': 'spain laliga', 'spain spanish primera division': 'spain laliga',
-  'spain la liga': 'spain laliga', 'primera division de espana': 'spain laliga',
-  'spain laliga': 'spain laliga', 'spanish primera liga': 'spain laliga',
-  'spain spanish primera liga': 'spain laliga', 'primera division espana': 'spain laliga',
-  'esp 2': 'spain laliga 2', 'laliga 2': 'spain laliga 2', 'la liga 2': 'spain laliga 2',
-  'spanish segunda division': 'spain laliga 2', 'spain spanish segunda division': 'spain laliga 2',
-  'hypermotion': 'spain laliga 2', 'laliga hypermotion': 'spain laliga 2',
-  'eng 1': 'england premier league', 'english premier league': 'england premier league',
-  'england english premier league': 'england premier league',
-  'ita 1': 'italy serie a', 'italian serie a': 'italy serie a', 'italy italian serie a': 'italy serie a',
-  'ger 1': 'germany bundesliga', 'german bundesliga': 'germany bundesliga', 'germany german bundesliga': 'germany bundesliga',
-  'fra 1': 'france ligue 1', 'french ligue 1': 'france ligue 1', 'france french ligue 1': 'france ligue 1',
-  'por 1': 'portugal primeira liga', 'portuguese primeira liga': 'portugal primeira liga', 'portugal portuguese primeira liga': 'portugal primeira liga',
-  'uefa champions': 'uefa champions league', 'liga de campeones': 'uefa champions league',
-  'uefa europa': 'uefa europa league',
-};
-const competitionKey = (raw: string) => {
-  const key = normalize(raw);
-  return COMPETITION_ALIASES[key] || key;
-};
 const stringField = (v: unknown) => typeof v === 'string' ? v.trim().slice(0, 200) : '';
 function readFixture(value: Record<string, unknown>): FootballFixtureIdentity | undefined {
   const homeTeam = stringField(value.homeTeam), awayTeam = stringField(value.awayTeam);
@@ -89,13 +42,7 @@ function signalMatches(match: SignalMatch, signal: AuthorizedSportsSignal, now: 
   const kickoff = (match.kickoffMs ?? match.matchMeta?.kickoffMs)!;
   if (signal.matchId === match.id) return Math.abs(signal.kickoffMs - kickoff) <= 60_000;
   if (!signal.fixture || (match.sport && !['soccer', 'football'].includes(match.sport))) return false;
-  if (Math.abs(signal.kickoffMs - kickoff) > 15 * 60_000) return false;
-  const home = teamKey(match.homeTeam || ''), away = teamKey(match.awayTeam || '');
-  const sourceHome = teamKey(signal.fixture.homeTeam), sourceAway = teamKey(signal.fixture.awayTeam);
-  const competition = competitionKey(signal.fixture.competition);
-  const targetCompetitions = [match.leagueName, match.leagueSlug, match.competition].filter(Boolean).map(v => competitionKey(v!));
-  return !!home && !!away && home !== away && !!competition && targetCompetitions.includes(competition) &&
-    ((home === sourceHome && away === sourceAway) || (home === sourceAway && away === sourceHome));
+  return matchesFootballFixtureIdentity({ ...match, kickoffMs: kickoff }, { ...signal.fixture, kickoffMs: signal.kickoffMs });
 }
 
 export function isAuthorizedRbtvTrack(track: { id?: string }): boolean {

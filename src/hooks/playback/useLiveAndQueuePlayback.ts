@@ -1,3 +1,4 @@
+import { isNativeRbtvSignal } from '../../../shared/footballFixtureIdentity';
 import { noteLiveResult, preferRecentLive } from './liveBackup';
 import { normalizeFailureTrackUrl } from '../../utils/playbackFailureState';
 import { socketService } from '../../services/socket';
@@ -261,7 +262,9 @@ export function useLiveAndQueuePlayback(
       showHostLockNotice(participants.find((p) => p.id === hostId)?.name);
       return;
     }
-    if (channelIndex === 0 && !preferExplicitSignal && failedIndices.size === 0) {
+    const nativePriority = isNativeRbtvSignal(match.channels[channelIndex] || {}) &&
+      match.channels[channelIndex]?.health?.status !== 'down';
+    if (channelIndex === 0 && !preferExplicitSignal && !nativePriority && failedIndices.size === 0) {
       const ranked = preferRecentLive(match.title, match.channels.map((sig, idx) => ({ sig, idx })), false, Date.now(), true);
       channelIndex = ranked[0]?.idx ?? channelIndex;
     }
@@ -402,7 +405,7 @@ export function useLiveAndQueuePlayback(
           channelName: activeChannel.label,
           preferLang: activeChannel.lang || 'ES',
           expectedProgram: match.is247Channel ? '' : match.title,
-          preferSelectedSignal: channelIndex > 0 || preferExplicitSignal,
+          preferSelectedSignal: channelIndex > 0 || preferExplicitSignal || nativePriority,
           fastMode: true,
           timeoutMs: Math.max(250, Math.min(8000, 9000 - (Date.now() - sportsStartedAt))),
           tracks: orderedCandidates.map(({ ch }) => ({

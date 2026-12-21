@@ -15,7 +15,6 @@ import type {
   AppLanguage,
   MultiScreenSourceInput,
   SportsMatch,
-  StreamTrack,
 } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -26,6 +25,7 @@ import type {
   RbtvResolvedChannel,
   RbtvSportCountEntry,
 } from './rbtvTypes';
+import { buildRbtvProxyUrl, buildSportsMatchFromRbtv, formatKickoffTime } from './rbtvFixtureSignals';
 
 type RbtvStatusTab = 'all' | 'live' | 'finished';
 
@@ -47,102 +47,12 @@ function normalizeSearch(val: string): string {
     .trim();
 }
 
-function formatKickoffTime(kickoffMs: number): string {
-  if (!kickoffMs || !Number.isFinite(kickoffMs)) return '--:--';
-  try {
-    const d = new Date(kickoffMs);
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    return `${hh}:${mm}`;
-  } catch {
-    return '--:--';
-  }
-}
-
 function getSportLabel(entry: RbtvSportCountEntry, lang: AppLanguage): string {
   return pickLang(lang, {
     es: entry.labelEs,
     ca: entry.labelCa,
     en: entry.labelEn,
   });
-}
-
-function mapRbtvSportToAppSport(sportType: number): SportsMatch['sport'] {
-  if (sportType === 1) return 'soccer';
-  if (sportType === 2) return 'basketball';
-  if (sportType === 3) return 'tennis';
-  if (sportType === 7) return 'motor';
-  return 'other';
-}
-
-function buildRbtvProxyUrl(rawUrl: string, referer: string): string {
-  const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.startsWith('/')) return trimmed;
-  const refParam =
-    referer && /^https?:\/\//i.test(referer)
-      ? `&referer=${encodeURIComponent(referer)}`
-      : '';
-  return `/api/hls-proxy/stream.m3u8?url=${encodeURIComponent(trimmed)}${refParam}`;
-}
-
-function buildSportsMatchFromRbtv(
-  item: RbtvLiveMatchItem,
-  resolved: RbtvMatchStreamsResponse
-): SportsMatch {
-  const tracks: StreamTrack[] = [];
-
-  for (const ch of resolved.channels) {
-    if (ch.signedPrimaryUrl) {
-      tracks.push({
-        id: `rbtv-live-${item.matchId}-${ch.streamId}-p`,
-        label: `RBTV+ · ${ch.label}`,
-        lang: 'UND',
-        quality: 'HD',
-        sourceUrl: buildRbtvProxyUrl(ch.signedPrimaryUrl, ch.referer),
-        referer: ch.referer,
-        resolverType: 'direct_hls',
-      });
-    }
-    ch.signedBackupUrls.forEach((backupUrl, bIdx) => {
-      tracks.push({
-        id: `rbtv-live-${item.matchId}-${ch.streamId}-b${bIdx}`,
-        label: `RBTV+ · ${ch.label} (Mirror ${bIdx + 1})`,
-        lang: 'UND',
-        quality: 'HD',
-        sourceUrl: buildRbtvProxyUrl(backupUrl, ch.referer),
-        referer: ch.referer,
-        resolverType: 'direct_hls',
-      });
-    });
-  }
-
-  const competitionLabel = item.countryName
-    ? `${item.countryName}: ${item.competitionName}`
-    : item.competitionName;
-
-  return {
-    id: `rbtv-match-${item.matchId}`,
-    title: item.title,
-    competition: competitionLabel,
-    sport: mapRbtvSportToAppSport(item.sportType),
-    time: item.minuteText || formatKickoffTime(item.kickoffMs),
-    isLive: item.phase === 'live',
-    channels: tracks,
-    matchMeta:
-      item.homeTeam && item.awayTeam
-        ? {
-            homeTeam: item.homeTeam.name,
-            awayTeam: item.awayTeam.name,
-            homeLogo: item.homeTeam.logoUrl || undefined,
-            awayLogo: item.awayTeam.logoUrl || undefined,
-            homeScore: item.homeScore !== null ? String(item.homeScore) : undefined,
-            awayScore: item.awayScore !== null ? String(item.awayScore) : undefined,
-            leagueName: competitionLabel,
-            statusState: item.phase,
-            kickoffMs: item.kickoffMs,
-          }
-        : undefined,
-  };
 }
 
 interface TeamCrestProps {

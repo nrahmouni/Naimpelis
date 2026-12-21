@@ -1,3 +1,4 @@
+import { isNativeRbtvSignal } from '../../../shared/footballFixtureIdentity';
 import type { AppLanguage, FootballMatchboardItem, StreamTrack } from '../../types';
 
 export type RecommendedSportsLang = 'ES' | 'EN' | 'HK' | 'TW' | 'ZH';
@@ -51,6 +52,10 @@ export function pickPreferredChannelIndex(
   forceZhIndicator = false
 ): number {
   if (!Array.isArray(channels) || channels.length === 0) return -1;
+  if (!forceZhIndicator) {
+    const native = channels.findIndex(c => isNativeRbtvSignal(c) && c.health?.status !== 'down');
+    if (native >= 0) return native;
+  }
   const targetLang: RecommendedSportsLang = forceZhIndicator
     ? 'ZH'
     : resolveRecommendedSportsLang(lang);

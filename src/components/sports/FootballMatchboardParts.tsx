@@ -1,3 +1,4 @@
+import { isNativeRbtvSignal } from '../../../shared/footballFixtureIdentity';
 import React, { useEffect, useState } from 'react';
 import { Clapperboard, CloudUpload, Columns2, Download, Globe, Loader2, Play, Share2, Shield, X } from 'lucide-react';
 import { buildMp4DownloadUrl, useDriveStore, type ServerMatchRecapClient } from '../../store/useDriveStore';
@@ -248,6 +249,7 @@ interface FootballMatchDetailSheetProps {
   activeVideoRawUrl?: string;
   loadingItemId?: string | null;
   loadingDetailId: string | null;
+  nativeSignalsLoading?: boolean;
   onClose: () => void;
   onLoadDetails: (item: FootballMatchboardItem, force: boolean) => void;
   onPlaySportsMatch: (match: SportsMatch, channelIndex: number) => void;
@@ -266,6 +268,7 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
   activeVideoRawUrl,
   loadingItemId,
   loadingDetailId,
+  nativeSignalsLoading = false,
   onClose,
   onLoadDetails,
   onPlaySportsMatch,
@@ -415,11 +418,13 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
       isSpanish: langBucket === 'ES',
     };
   });
-  const mainChannels = channelEntries.filter((e) => e.langBucket === recommendedLang);
-  const otherLangChannels = channelEntries.filter((e) => e.langBucket !== recommendedLang);
-  const orderedAllChannels = [...mainChannels, ...otherLangChannels];
+  const nativeChannels = channelEntries.filter(e => isNativeRbtvSignal(e.ch));
+  const otherProviders = channelEntries.filter(e => !isNativeRbtvSignal(e.ch));
+  const mainChannels = otherProviders.filter((e) => e.langBucket === recommendedLang);
+  const otherLangChannels = otherProviders.filter((e) => e.langBucket !== recommendedLang);
+  const orderedAllChannels = [...nativeChannels, ...mainChannels, ...otherLangChannels];
   const visibleChannels =
-    expandOtherLangs || mainChannels.length === 0 ? orderedAllChannels : mainChannels;
+    expandOtherLangs || mainChannels.length === 0 ? orderedAllChannels : [...nativeChannels, ...mainChannels];
 
   return (
     <BottomSheet
@@ -620,6 +625,7 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                   </div>
                 );
               })()}
+              {nativeSignalsLoading && <p role="status" className="text-xs text-zinc-400">RBTV+ · {pickLang(lang, { es: 'Cargando señales…', ca: 'Carregant senyals…', en: 'Loading feeds…' })}</p>}
               {visibleChannels.length > 0 ? (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

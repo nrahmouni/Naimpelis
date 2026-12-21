@@ -7,6 +7,7 @@ import type {
   FootballMatchboardItem,
   MultiScreenSourceInput,
   SportsMatch,
+  StreamTrack,
 } from '../types';
 import { useAppStore } from '../store/useAppStore';
 import { slugify } from '../shared/dedicatedRoutes';
@@ -45,6 +46,8 @@ import {
   writeCachedFootballBoardSnapshot,
 } from '../hooks/useCatalogQueries';
 import { ErrorState } from './ui/ErrorState';
+import { mergeRbtvFootballSignals, resolveRbtvFootballSignals } from './rbtv/rbtvFixtureSignals';
+import { isNativeRbtvSignal } from '../../shared/footballFixtureIdentity';
 
 interface FootballMatchboardProps {
   lang: AppLanguage;
@@ -201,6 +204,43 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
   );
 
   const [matches, setMatches] = useState<FootballMatchboardItem[]>(initialHydrated.matches);
+  // Supplemental sources are intentionally kept out of the persisted board/cache.
+  const [nativeSignals, setNativeSignals] = useState<Record<string, { kickoffMs?: number; tracks: StreamTrack[] }>>({});
+  const [nativeLoading, setNativeLoading] = useState<Record<string, boolean>>({});
+  const nativeJobs = useRef(new Map<string, Promise<StreamTrack[]>>());
+  const playbackRequest = useRef(0);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; playbackRequest.current++; };
+  }, []);
+  const loadNativeSignals = useCallback((item: FootballMatchboardItem): Promise<StreamTrack[]> => {
+    if (item.statusState !== 'live') return Promise.resolve([]);
+    const key = item.id + ':' + item.kickoffMs + ':' + lang;
+    const pending = nativeJobs.current.get(key);
+    if (pending) return pending;
+    setNativeLoading(prev => ({ ...prev, [item.id]: true }));
+    const job = resolveRbtvFootballSignals(item, lang)
+      .then(tracks => {
+        if (mounted.current) setNativeSignals(prev => ({ ...prev, [item.id]: { kickoffMs: item.kickoffMs, tracks } }));
+        return tracks;
+      }).catch(() => {
+        // Original match signals remain available when RBTV is slow or unavailable.
+        if (mounted.current) setNativeSignals(prev => ({ ...prev, [item.id]: { kickoffMs: item.kickoffMs, tracks: [] } }));
+        return [];
+      }).finally(() => {
+        nativeJobs.current.delete(key);
+        if (mounted.current) setNativeLoading(prev => ({ ...prev, [item.id]: false }));
+      });
+    nativeJobs.current.set(key, job);
+    return job;
+  }, [lang]);
+  const displayMatches = useMemo(() => matches.map(item => {
+    const source = nativeSignals[item.id];
+    if (item.statusState !== 'live' || !source || source.kickoffMs !== item.kickoffMs) return item;
+    return { ...item, channels: mergeRbtvFootballSignals(item.channels, source.tracks) };
+  }), [matches, nativeSignals]);
+
   const [snapshotLiveScoreStale, setSnapshotLiveScoreStale] = useState<boolean>(
     initialHydrated.isLiveScoreStale
   );
@@ -418,9 +458,18 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
   );
 
   const selectedMatchObj = useMemo(
-    () => matches.find((m) => m.id === selectedMatchId) || null,
-    [matches, selectedMatchId]
+    () => displayMatches.find((m) => m.id === selectedMatchId) || null,
+    [displayMatches, selectedMatchId]
   );
+
+  useEffect(() => {
+    if (!selectedMatchObj || selectedMatchObj.statusState !== 'live') return;
+    void loadNativeSignals(selectedMatchObj);
+    const timer = setInterval(() => { void loadNativeSignals(selectedMatchObj); }, 20000);
+    return () => clearInterval(timer);
+    // Refresh on fixture identity changes, not on each channel enrichment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedMatchObj?.id, selectedMatchObj?.kickoffMs, selectedMatchObj?.statusState, loadNativeSignals]);
 
   useEffect(() => {
     if (!selectedMatchObj || selectedMatchObj.statusState !== 'live') return;
@@ -481,7 +530,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
 
   const filteredMatches = useMemo(() => {
     const lf = normalizeFootballText(leagueFilter);
-    return matches.filter((m) => {
+    return displayMatches.filter((m) => {
       if (statusTab === 'live' && m.statusState !== 'live') return false;
       if (statusTab === 'upcoming' && m.statusState !== 'upcoming') return false;
       if (langFilter === 'ZH') {
@@ -555,7 +604,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
       return true;
     });
   }, [
-    matches,
+    displayMatches,
     statusTab,
     deferredSearchQuery,
     langFilter,
@@ -710,17 +759,25 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
   );
 
   const handleQuickWatch = useCallback(
-    (e: React.MouseEvent, item: FootballMatchboardItem, channelIndex = 0) => {
+    async (e: React.MouseEvent, item: FootballMatchboardItem, channelIndex = 0, preferNative = false) => {
       e.stopPropagation();
       triggerHaptic('medium');
-      if (item.channels.length > 0) {
-        const safeIdx = channelIndex >= 0 && channelIndex < item.channels.length ? channelIndex : 0;
-        onPlaySportsMatch(toSportsMatch(item, lang), safeIdx);
+      const request = ++playbackRequest.current;
+      const chosenId = item.channels[channelIndex]?.id;
+      const native = item.statusState === 'live' ? await loadNativeSignals(item) : [];
+      if (request !== playbackRequest.current || !mounted.current) return;
+      const channels = item.statusState === 'live'
+        ? mergeRbtvFootballSignals(item.channels, native) : item.channels;
+      if (channels.length > 0) {
+        const chosenIdx = channels.findIndex(t => t.id === chosenId);
+        const nativeIdx = channels.findIndex(t => isNativeRbtvSignal(t) && t.health?.status !== 'down');
+        const safeIdx = preferNative && nativeIdx >= 0 ? nativeIdx : chosenIdx >= 0 ? chosenIdx : 0;
+        onPlaySportsMatch(toSportsMatch({ ...item, channels }, lang), safeIdx);
       } else {
-        handleOpenMatchSheet(item, 'stats');
+        handleOpenMatchSheet(item, 'signals');
       }
     },
-    [onPlaySportsMatch, lang, handleOpenMatchSheet]
+    [onPlaySportsMatch, lang, handleOpenMatchSheet, loadNativeSignals]
   );
 
   const selectedSportsMatch = selectedMatchObj ? toSportsMatch(selectedMatchObj, lang) : null;
@@ -1135,6 +1192,8 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                       onToggleChannelFavorite={onToggleChannelFavorite}
                       onOpenMatchSheet={(m) => handleOpenMatchSheet(m, 'signals')}
                       onQuickWatch={handleQuickWatch}
+                      onLoadNativeSignals={loadNativeSignals}
+                      nativeSignalsLoading={Boolean(nativeLoading[item.id])}
                       onAddToMultiScreen={onAddToMultiScreen}
                     />
                   ))}
@@ -1157,6 +1216,7 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
         activeVideoRawUrl={activeVideoRawUrl}
         loadingItemId={loadingItemId}
         loadingDetailId={loadingDetailId}
+        nativeSignalsLoading={Boolean(selectedMatchId && nativeLoading[selectedMatchId])}
         onClose={() => {
           setSelectedMatchId(null);
           setRequestedMatchSlug(null);
