@@ -20,7 +20,7 @@ docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}\
 Record first-frame samples under technical diagnostics, separating device, live/VOD, cold/warm starts and signal changes. Do not lower existing playback timeouts just to improve the reported latency.
 
 ## 2. Private gateway pilot
-In Dokploy create a new Docker Compose service named riffan-turbostream. Paste deploy/turbostream/compose.yaml. Do not edit the existing RiffanTV application, Redis, Postgres or Ollama settings. The image tag is pinned to 3.3.216, listed in the upstream registry; record the actual pulled digest and review updates before any production rollout.
+In Dokploy create a new Docker Compose service named riffan-turbostream. Paste deploy/turbostream/compose.yaml. Do not edit the existing RiffanTV application, Redis or Postgres settings. The image tag is pinned to 3.3.216, listed in the upstream registry; record the actual pulled digest and review updates before any production rollout.
 
 The pilot publishes management only to 127.0.0.1:8901, with no Dokploy public domain. Access it using an SSH local port forward (local 8901 -> VPS 127.0.0.1:8901), not an internet-facing admin UI. Keep administration authenticated. Create credentials locally; never commit them. The 512 MiB/1 CPU limits are initial pilot ceilings, not sizing claims. Abort the pilot if the host lacks headroom.
 

@@ -122,8 +122,8 @@ const AUDIO_MODES: Array<{
   },
   {
     id: 'guided_narration',
-    shortTitle: 'Narración cinematográfica · Ollama',
-    desc: 'Gemma analiza las tomas reales por partes y redacta una narración enlazada. La voz se genera después, con ambiente original suave de fondo.'
+    shortTitle: 'Narración cinematográfica',
+    desc: 'El montaje organiza las tomas por partes y permite editar la narración. La voz se genera después, con ambiente original suave de fondo.'
   },
 ];
 
@@ -1770,12 +1770,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="text-xs text-zinc-300 flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-white">
-                    Motor Creativo: {activeProject.aiEngineMeta?.engine || aiCapabilities?.model || 'deterministic-nle'}
+                    {activeProject.aiEngineMeta?.engine === 'gemini' ? 'Gemini' : 'Edición local'}
                   </span>
                   <span className="px-2 py-0.5 rounded font-mono text-[11px] border bg-emerald-500/15 border-emerald-400/40 text-emerald-200">
-                    {activeProject.aiEngineMeta?.engine === 'ollama'
-                      ? 'Ollama activo'
-                      : `Motor determinista${typeof activeProject.aiEngineMeta?.durationMs === 'number' ? ` · ${activeProject.aiEngineMeta.durationMs}ms` : ''}`}
+                    {`${activeProject.aiEngineMeta?.engine === 'gemini' ? 'Guion importado' : 'Motor determinista'}${typeof activeProject.aiEngineMeta?.durationMs === 'number' ? ` · ${activeProject.aiEngineMeta.durationMs}ms` : ''}`}
                   </span>
                 </div>
 

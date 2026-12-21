@@ -21,7 +21,7 @@
 | **P2** | Rendimiento, estabilidad, feature flags, automatización Edge post-deploy y rollback | `implementado sin verificar` *(scripts y flags probados en local; ejecución en VPS pendiente)* | Ejecutar sincronización post-deploy `edge.py --refresh` + `edge.py --status` + `benchmark.py --rounds` en el VPS |
 | **P3** | Mejora de interfaz y experiencia de usuario | `pendiente` | Aplazada deliberadamente hasta cerrar validación en producción de P0/P1/P2 |
 | **P4** | Juegos (incluye fallo preexistente `Object.assign` en `public/tv/tv-games.js`) | `pendiente` | Fuera del alcance actual; no tocar hasta completar P0–P3 |
-| **Fuera de alcance** | Ollama, Gemma, Riffi, CineStudio Pro | `fuera de alcance` | Sin cambios ni nueva inversión de esfuerzo |
+| **Fuera de alcance** | Riffi, CineStudio Pro | `fuera de alcance` | Sin cambios ni nueva inversión de esfuerzo |
 
 ---
 
@@ -135,7 +135,7 @@
 ## Fases aplazadas / notas preexistentes
 - **P3 (UI/UX)**: `pendiente` — sin rediseños durante P0/P1/P2.
 - **P4 (Juegos)**: `pendiente` — existe un fallo preexistente en `tests/smartTvOptimization.test.ts` (`Object.assign found in tv-games.js`); no pertenece a P0/P1/P2 y no se ha modificado `public/tv/tv-games.js`.
-- **Fuera de alcance**: Ollama, Gemma, Riffi y CineStudio Pro no se han modificado.
+- **Fuera de alcance**: Riffi y CineStudio Pro no se han modificado.
 
 ---
 

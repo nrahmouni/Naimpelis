@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ENV } from '../server/config/env.ts';
 import { observability } from '../server/services/observabilityService.ts';
-import {
-  OLLAMA_KEEP_ALIVE_PAYLOAD,
-  OLLAMA_NUM_CTX,
-  ollamaService,
-} from '../server/services/ollamaService.ts';
 import {
   clearStreamStabilityTrackerForTest,
   getStreamStabilitySnapshot,
@@ -45,75 +39,11 @@ function buildSyntheticRgbPair(
   return buf;
 }
 
-describe('Ollama Hardening, Sudden-Stop Stability, 1001 Trap & Sweeps', () => {
+describe('Sudden-Stop Stability, 1001 Trap & Sweeps', () => {
   const originalFetch = globalThis.fetch;
-  const mutableEnv = ENV as { ollamaBaseUrl: string; ollamaTimeoutMs: number; ollamaKeepAlive: number };
-  const originalBaseUrl = mutableEnv.ollamaBaseUrl;
-  const originalTimeout = mutableEnv.ollamaTimeoutMs;
-  const originalKeepAlive = mutableEnv.ollamaKeepAlive;
-
   afterEach(() => {
     globalThis.fetch = originalFetch;
-    mutableEnv.ollamaBaseUrl = originalBaseUrl;
-    mutableEnv.ollamaTimeoutMs = originalTimeout;
-    mutableEnv.ollamaKeepAlive = originalKeepAlive;
     clearStreamStabilityTrackerForTest();
-  });
-
-  it('sends keep_alive: -1 and num_ctx: 2048 on Ollama calls, emits observability logs, and exposes capability manifest', async () => {
-    expect(OLLAMA_KEEP_ALIVE_PAYLOAD).toBe(-1);
-    expect(OLLAMA_NUM_CTX).toBe(2048);
-
-    const capturedBodies: Array<Record<string, unknown>> = [];
-    mutableEnv.ollamaBaseUrl = 'http://127.0.0.1:11434';
-    mutableEnv.ollamaTimeoutMs = 20_000;
-    mutableEnv.ollamaKeepAlive = -1;
-
-    globalThis.fetch = (async (_input, init) => {
-      const parsed = JSON.parse(String(init?.body || '{}')) as Record<string, unknown>;
-      capturedBodies.push(parsed);
-      return new Response(
-        JSON.stringify({
-          response: JSON.stringify({ intent: 'movies', cleanQuery: 'Interstellar' }),
-          message: { content: 'Capacidad verificada para cine, series y fútbol.' },
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
-    }) as typeof fetch;
-
-    const genRes = await ollamaService.generateJson<{ intent: string; cleanQuery: string }>({
-      purpose: 'unit_test_generate',
-      prompt: 'interstelar',
-      maxTokens: 120,
-    });
-    expect(genRes.ok).toBe(true);
-
-    const chatRes = await ollamaService.chatText({
-      purpose: 'unit_test_chat',
-      messages: [{ role: 'user', content: 'capacidades' }],
-      maxTokens: 120,
-    });
-    expect(chatRes.ok).toBe(true);
-
-    expect(capturedBodies).toHaveLength(2);
-    for (const payload of capturedBodies) {
-      expect(payload.keep_alive).toBe(-1);
-      const opts = payload.options as { num_ctx?: number; num_predict?: number };
-      expect(opts.num_ctx).toBe(2048);
-      expect(opts.num_predict).toBeLessThanOrEqual(220);
-    }
-
-    const snap = ollamaService.getStatusSnapshot();
-    expect(snap.keepAlive).toBe(-1);
-    expect(snap.numCtx).toBe(2048);
-    expect(snap.capabilities.some((c) => c.scope === 'movies')).toBe(true);
-    expect(snap.capabilities.some((c) => c.scope === 'sports')).toBe(true);
-    expect(snap.fallbackResponsibilities.length).toBeGreaterThanOrEqual(2);
-    expect(snap.excludedHotPaths.length).toBeGreaterThanOrEqual(3);
-
-    const logs = await observability.queryLogs({ component: 'ollama', limit: 20 });
-    expect(logs.some((l) => l.message === 'ollama_generate_ok' && l.context?.purpose === 'unit_test_generate')).toBe(true);
-    expect(logs.some((l) => l.message === 'ollama_chat_ok' && l.context?.purpose === 'unit_test_chat')).toBe(true);
   });
 
   it('tracks healthy streams, logs sudden midstream drops without spam, and quarantines 1001 traps', async () => {
@@ -184,16 +114,16 @@ describe('Ollama Hardening, Sudden-Stop Stability, 1001 Trap & Sweeps', () => {
     recordProviderOutcome(bucket, false, 4500, 'timeout', t0 + 10);
     const openSnap = recordProviderOutcome(bucket, false, 4500, 'http_503', t0 + 20);
     expect(openSnap.state).toBe('open');
-    expect(openSnap.openUntil - (t0 + 20)).toBe(5 * 60 * 1000);
+    expect(openSnap.openUntil - (t0 + 20)).toBe(60_000);
     expect(isProviderCircuitOpen(bucket, t0 + 100)).toBe(true);
 
-    const afterFirstWindow = t0 + 20 + 5 * 60 * 1000 + 1;
+    const afterFirstWindow = t0 + 20 + 60_000 + 1;
     expect(canAttemptProvider(bucket, afterFirstWindow)).toBe(true);
     const secondTrip = recordProviderOutcome(bucket, false, 4500, 'http_512', afterFirstWindow + 10);
     expect(secondTrip.state).toBe('open');
-    expect(secondTrip.openUntil - (afterFirstWindow + 10)).toBe(10 * 60 * 1000);
+    expect(secondTrip.openUntil - (afterFirstWindow + 10)).toBe(120_000);
 
-    const afterSecondWindow = afterFirstWindow + 10 + 10 * 60 * 1000 + 1;
+    const afterSecondWindow = afterFirstWindow + 10 + 120_000 + 1;
     expect(canAttemptProvider(bucket, afterSecondWindow)).toBe(true);
     const recovered = recordProviderOutcome(bucket, true, 120, undefined, afterSecondWindow + 10);
     expect(recovered.state).toBe('closed');

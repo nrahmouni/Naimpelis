@@ -172,7 +172,6 @@ describe('PostgreSQL 18 + Redis 8 + Admin Telemetry + Dokploy Logs', () => {
   it('demuxes Docker frames, classifies services, and falls back gracefully when docker.sock is absent', async () => {
     expect(classifyProjectServiceTag('riffan-riffan-9yhkmb', 'postgres:18')).toBe('postgres');
     expect(classifyProjectServiceTag('riffan-riffanredis-zh9hfm', 'redis:8')).toBe('redis');
-    expect(classifyProjectServiceTag('riffan-ollama-gmmovx', 'ollama/ollama')).toBe('ollama');
     expect(classifyProjectServiceTag('riffantv-engine', 'node:22')).toBe('riffantv');
 
     const msg = Buffer.from('2026-12-10T10:00:00.000Z ERROR synthetic test\n', 'utf8');

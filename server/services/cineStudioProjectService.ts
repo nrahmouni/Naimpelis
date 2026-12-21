@@ -34,7 +34,6 @@ import {
 import { ENV } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
-import { studioOllamaConfig } from './studioOllama.ts';
 import {fetchMoviePlotContext,boundedImportedText} from './studioMovieContext.ts';
 import { probeClipDurationSec, runFfmpegClipRender, sanitizeClipText } from './clipFfmpegRenderer.ts';
 import {
@@ -300,6 +299,10 @@ async function loadProjectsFromDiskOnce(): Promise<void> {
       const raw = await fs.promises.readFile(pJson, 'utf8');
       const parsed = JSON.parse(raw) as CineStudioProject;
       if (parsed && parsed.id === ent.name) {
+        // Keep edits and footage from older projects, but hide retired provider metadata.
+        if (parsed.aiEngineMeta && !['gemini', 'deterministic'].includes(parsed.aiEngineMeta.engine)) {
+          delete parsed.aiEngineMeta;
+        }
         if (parsed.status === 'rendering' || parsed.status === 'analyzing') {
           parsed.status = parsed.scenes?.length ? 'ready' : 'failed';
           parsed.statusMessage = parsed.scenes?.length ? 'Listo para editar o exportar' : 'El análisis se interrumpió al reiniciar el servidor. Vuelve a analizar la película.';
@@ -1047,10 +1050,7 @@ async function executeAnalyzePipeline(
 
     project.candidatePool = candidates;
     project.progressPct = 66;
-    project.statusMessage =
-      !studioOllamaConfig()
-        ? 'Construyendo guión cronológico con análisis local y sinopsis...'
-        : 'Construyendo guión cronológico con Ollama Vision...';
+    project.statusMessage = 'Construyendo guion cronológico con análisis local y sinopsis...';
     await persistProjectToDisk(project);
     broadcastProjectUpdate(project);
 
@@ -1077,13 +1077,6 @@ async function executeAnalyzePipeline(
       viralAudioMode: project.viralAudioMode,
       aspectRatio: project.aspectRatio,
       colorGrade: project.colorGrade,
-      onPartProgress: async(part,total,completedFraction=0,detail='analizando escenas')=>{
-        project.progressPct=Math.max(project.progressPct,66+Math.round((part-1+Math.max(0,Math.min(1,completedFraction)))/Math.max(1,total)*17));
-        project.statusMessage='Ollama · parte '+part+' de '+total+' · '+detail;
-        project.updatedAt=Date.now();
-        await persistProjectToDisk(project);
-        broadcastProjectUpdate(project);
-      },
     });
 
     const candMap = new Map(candidates.map((c) => [c.id, c]));
@@ -1267,7 +1260,7 @@ async function executeAnalyzePipeline(
   } catch (err) {
     project.status = 'failed';
     const reason=(err as Error)?.message || 'Error analizando la película';
-    project.error=reason==='TIMEOUT'?'Ollama agotó el tiempo de respuesta. Comprueba los recursos del servidor y el registro studio_ollama_timing_failed. Puedes volver a analizar sin eliminar el proyecto.':reason;
+    project.error=reason==='TIMEOUT'?'Se agotó el tiempo de análisis. Puedes volver a analizar sin eliminar el proyecto.':reason;
     project.statusMessage = project.error;
     project.updatedAt = Date.now();
     await persistProjectToDisk(project).catch(() => {});

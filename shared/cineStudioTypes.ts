@@ -157,7 +157,7 @@ export type CineStudioAiAssistAction =
   | 'copilot_curate';
 
 export interface CineStudioAiEngineMeta {
-  engine: 'gemini' | 'ollama' | 'deterministic';
+  engine: 'gemini' | 'deterministic';
   model: string;
   fallbackUsed: boolean;
   fallbackReason?: string;
@@ -169,7 +169,7 @@ export interface CineStudioAiEngineMeta {
 export interface CineStudioAiCapabilityFunction {
   action: CineStudioAiAssistAction;
   label: string;
-  engine: 'deterministic' | 'gemini' | 'ollama';
+  engine: 'deterministic' | 'gemini';
   fallbackBehavior: string;
   description: string;
 }

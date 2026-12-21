@@ -380,8 +380,6 @@ No afectes al proyecto independiente RiffanFilm.
 
 No trabajar en:
 
-- Ollama.
-- Gemma.
 - Riffi.
 - CineStudio Pro.
 - Juegos.

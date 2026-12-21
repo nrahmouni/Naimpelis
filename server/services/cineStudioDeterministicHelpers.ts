@@ -113,7 +113,7 @@ export function getCineStudioAiCapabilitiesManifest(): CineStudioAiCapabilityMan
       },
     ],
     fallbackPolicy:
-      'Todas las herramientas creativas de Cine Studio se ejecutan mediante motor determinista instantáneo (y Ollama Vision cuando está configurado), sin modelos locales pesados.',
+      'Todas las herramientas creativas de Cine Studio se ejecutan mediante motor determinista instantáneo, sin modelos locales pesados.',
   };
 }
 

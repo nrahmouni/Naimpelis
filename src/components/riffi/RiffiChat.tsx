@@ -73,7 +73,7 @@ export function RiffiChat({life,open,lang,movies,matches,onClose,onVoice,onMovie
         riffiContext:JSON.stringify({pet:life?{hunger:life.hunger,energy:life.energy,affection:life.affection,anger:life.anger,care:life.care,chases:life.chases,lastEvent:life.lastEvent}:undefined,movies:movies.filter(m=>m.mediaType!=='tv').slice(0,24).map(m=>({title:m.title,year:m.year,genres:m.genres})),live:matches.filter(m=>m.isLive).slice(0,6).map(m=>({home:m.homeTeam,away:m.awayTeam,score:m.homeScore+'–'+m.awayScore}))})
       })});
       const reply=String(data.reply||'').trim();
-      response=(data.engineMode==='gemini'||data.engineMode==='ollama')&&reply&&reply!=='Sin respuesta generada.'?{role:'assistant',text:reply.slice(0,1800)}:localReply(text);
+      response=data.engineMode==='gemini'&&reply&&reply!=='Sin respuesta generada.'?{role:'assistant',text:reply.slice(0,1800)}:localReply(text);
     }catch{response=localReply(text);}
     finally{window.clearTimeout(timeout);}
     if(request.current!==ctrl)return;
