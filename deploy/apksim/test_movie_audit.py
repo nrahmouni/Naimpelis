@@ -82,6 +82,43 @@ class AuditTests(unittest.TestCase):
             with zipfile.ZipFile(p) as z: self.assertEqual(json.loads(z.read('report.json'))['mode'],'observe-existing')
             self.assertFalse(any(a[:2]==['exec','-d'] or any(x in a for x in ('tap','drag','touch','save')) for a in actions))
 
+    def _candidate_test(self, busy=False, wrong=False):
+        elapsed=[0.0]; stopped=[False]; actions=[]; digest='a'*64
+        def sleep(s): elapsed[0]+=s
+        def static(apk,work,out,fast=False):
+            self.assertEqual(apk.name,'Movie-v4.apk')
+            m.put(out/'apk-inventory.json',{'sha256':digest,'manifest':{'name':'com.wrong.app' if wrong else 'com.movievn.cinevi','versionCode':'40000','versionName':'4.0.0'}})
+        def simulate(*args,timeout=30):
+            args=list(args);actions.append(args)
+            if args[0]=='inspect': return 0,b'running false 0 2147483648',b''
+            if args[0]=='cp': return 0,b'',b''
+            if args[:2]==['exec','-d']:
+                self.assertTrue(args[-1].endswith('/Movie-v4.apk'));return 0,b'',b''
+            if 'list' in args: return 0,b'123 port 4567 phone Movie.apk [Local]' if busy else b'',b''
+            if any('hashlib.sha256' in a for a in args):return 0,digest.encode()+b'\n',b''
+            if 'grep -m1' in ' '.join(args):return 0,b'[apksim] control port 4568\n[apksim] first-frame 336239 ms\n',b''
+            if 'tree' in args:
+                self.assertIn('@4568',args)
+                return 0,json.dumps({'activity':'com.movievn.cinevi.MainActivity','windows':[{'class':'View','text':'Catalogue'}]}).encode(),b''
+            if 'touch' in args:stopped[0]=True;return 0,b'',b''
+            if 'test' in args and '-f' in args:return (0 if stopped[0] else 1),b'',b''
+            return 0,b'',b''
+        with tempfile.TemporaryDirectory() as td,patch.object(m,'docker',side_effect=simulate),patch.object(m,'static_audit',side_effect=static),patch.object(m,'available_mem',return_value=2009),patch.object(m,'choose_ctl',return_value=None),patch.object(m.time,'monotonic',side_effect=lambda:elapsed[0]),patch.object(m.time,'sleep',side_effect=sleep):
+            src=Path(td)/'Movie (1).apk';p=Path(td)/'report.zip'
+            with zipfile.ZipFile(src,'w') as z:z.writestr('AndroidManifest.xml',b'x'*1_100_000)
+            m.main(p,fast=True,candidate=src)
+            with zipfile.ZipFile(p) as z:r=json.loads(z.read('report.json'))
+            self.assertEqual(r['requestedApk'],'candidate-4.0')
+            self.assertFalse(any(a[0]=='cp' and any(x.endswith(':/apks/Movie.apk') for x in a) for a in actions))
+            launches=[a for a in actions if a[:2]==['exec','-d']]
+            if busy or wrong:
+                self.assertEqual(launches,[]);self.assertEqual(r['captures'],[])
+            else:
+                self.assertEqual(len(launches),1);self.assertEqual(r['mode'],'bounded-candidate-4.0');self.assertTrue(r['captures'])
+    def test_candidate_4_is_private_and_never_uses_old_apk(self):self._candidate_test()
+    def test_candidate_does_not_interfere_with_old_instance(self):self._candidate_test(busy=True)
+    def test_wrong_candidate_is_not_launched(self):self._candidate_test(wrong=True)
+
     def test_dex_index_only_reads_class_descriptors(self):
         name=b'Lcom/mgs/carparking/ui/MainActivity;'
         d=bytearray(200);d[:8]=b'dex\n035\0';d[40:44]=b'\x78\x56\x34\x12'

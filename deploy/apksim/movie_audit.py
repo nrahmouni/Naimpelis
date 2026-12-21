@@ -27,11 +27,12 @@ WORKER_LIMIT = 840
 # The container supervisor controls only the child it created in a new process group.
 WORKER = r'''import os, pathlib, signal, subprocess, sys, time
 root=pathlib.Path(sys.argv[1])
+apk=sys.argv[2] if len(sys.argv)>2 else "/apks/Movie.apk"
 os.umask(0o077)
 child=None
 with (root/"startup.log").open("wb") as log:
     try:
-        child=subprocess.Popen(["apksim","--headless","--control","auto","--anr-timeout","240","--timeout","780","--ui-inspect","names,attributes","--network","record",str(root/"network.har"),"/apks/Movie.apk"],stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+        child=subprocess.Popen(["apksim","--headless","--control","auto","--anr-timeout","240","--timeout","780","--ui-inspect","names,attributes","--network","record",str(root/"network.har"),apk],stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
         deadline=time.monotonic()+840
         while child.poll() is None and not (root/"stop").exists() and time.monotonic()<deadline: time.sleep(2)
         if child.poll() is None:
@@ -190,7 +191,7 @@ def dex_classes(blob):
         end=blob.find(b'\0',pos,min(len(blob),pos+500))
         if end<0: continue
         descriptor=blob[pos:end].decode('ascii','ignore')
-        if descriptor.startswith('Lcom/mgs/carparking/') and descriptor.endswith(';'):
+        if descriptor.startswith(('Lcom/mgs/carparking/','Lcom/movievn/','Lcom/esmoviecine/')) and descriptor.endswith(';'):
             name=descriptor[1:-1].replace('/','.')
             if ident(name): result.append(name)
     return result
@@ -221,7 +222,8 @@ def static_audit(apk,work,out,fast=False):
     if aapt:
         rc,raw,_=run([aapt,'dump','badging',str(apk)],30)
         if rc==0:
-            result['manifest']={k:v for k,v in re.findall(r"\b(name|versionCode|versionName|minSdkVersion|targetSdkVersion)='([\w. -]+)'",dec(raw).splitlines()[0])}
+            package_line=next((line for line in dec(raw).splitlines() if line.startswith('package:')), '')
+            result['manifest']={k:v for k,v in re.findall(r"\b(name|versionCode|versionName|minSdkVersion|targetSdkVersion)='([\w. -]+)'",package_line)}
             result['sdk']=[v for v in dec(raw).splitlines() if re.fullmatch(r"(?:sdkVersion|targetSdkVersion):'\d+'",v)]
     # Androguard can read the binary manifest without decompiling every DEX.
     candidates=[Path(shutil.which('python3') or '/usr/bin/python3')]
@@ -277,26 +279,43 @@ def choose_ctl():
         if p.is_file(): return p
     return None
 
-def main(output,fast=False):
+def main(output,fast=False,candidate=None):
     os.umask(0o077)
     output=output.resolve(); output.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='movie-audit-') as td:
-        work=Path(td); out=work/'report'; out.mkdir(); report={'startedAt':now(),'container':CONTAINER,'issues':[],'captures':[],'mode':'read-only'}
+        work=Path(td); out=work/'report'; out.mkdir(); report={'startedAt':now(),'container':CONTAINER,'issues':[],'captures':[],'mode':'read-only','requestedApk':'candidate-4.0' if candidate else 'configured-3.0'}
         def issue(s): report['issues'].append(s); log('  '+s)
         log('1/4 Verificando contenedor y APK...')
         rc,raw,_=docker('inspect',CONTAINER,'--format','{{.State.Status}} {{.State.OOMKilled}} {{.RestartCount}} {{.HostConfig.Memory}}')
         report['containerState']=dec(raw).strip() if rc==0 else 'unavailable'
         report['availableMemoryMiB']=available_mem(); report['freeDiskMiB']=shutil.disk_usage(str(output.parent)).free//1024**2
         active=rc==0 and dec(raw).startswith('running ')
-        apk=work/'Movie.apk'; rc,_,_=docker('cp',CONTAINER+':'+APK,str(apk),timeout=90)
-        if rc!=0 or not apk.is_file(): issue('No se pudo copiar Movie.apk del contenedor.'); apk=None
+        apk=work/('Movie-v4.apk' if candidate else 'Movie.apk'); candidate_valid=False; candidate_sha=None
+        if candidate:
+            try:
+                src=Path(candidate)
+                if not src.is_file() or not (1_000_000<=src.stat().st_size<=256*1024*1024): raise ValueError('missing or invalid size')
+                shutil.copyfile(src,apk)
+                with zipfile.ZipFile(apk) as z:
+                    if sum(x.file_size for x in z.infolist())>512*1024*1024 or 'AndroidManifest.xml' not in z.namelist() or z.testzip() is not None: raise ValueError('invalid APK archive')
+            except (OSError,ValueError,zipfile.BadZipFile) as e: issue('La APK candidata no es un archivo completo y valido: '+type(e).__name__);apk=None
+        else:
+            rc,_,_=docker('cp',CONTAINER+':'+APK,str(apk),timeout=90)
+            if rc!=0 or not apk.is_file(): issue('No se pudo copiar Movie.apk del contenedor.'); apk=None
         log('2/4 Inventario estatico...')
         if apk:
             try: static_audit(apk,work,out,fast=fast)
             except (OSError,ValueError,zipfile.BadZipFile) as e: issue('Inventario incompleto: '+type(e).__name__)
+        if candidate and (out/'apk-inventory.json').is_file():
+            inventory=from_json((out/'apk-inventory.json').read_bytes()) or {}; manifest=inventory.get('manifest',{}); andro=inventory.get('androguardManifest',{})
+            package=manifest.get('package') or manifest.get('name') or andro.get('package'); version=manifest.get('versionCode') or andro.get('versionCode')
+            report['candidateIdentity']={'package':package,'versionCode':version,'versionName':manifest.get('versionName') or andro.get('versionName')}
+            candidate_sha=inventory.get('sha256');candidate_valid=bool(apk and package=='com.movievn.cinevi' and str(version)=='40000' and isinstance(candidate_sha,str))
+            if candidate_valid: log('  Confirmada Movie 4.0.0 (com.movievn.cinevi, versionCode 40000).')
+        if candidate and not candidate_valid: issue('Identidad 4.0 no confirmada: no se ejecuta otra APK.')
         log('3/4 Captura dinamica (arranque hasta 11 minutos, sin reiniciar servicios)...')
         remote='/tmp/movie-audit-'+os.urandom(8).hex(); owned=False; created=False; port=None; last=None
-        if active:
+        if active and (not candidate or candidate_valid):
             rc,_,_=docker('exec',CONTAINER,'sh','-c','umask 077; mkdir "$1"','sh',remote)
             created=rc==0
             ctl=choose_ctl()
@@ -308,7 +327,7 @@ def main(output,fast=False):
             def ctl_cmd(*args): return docker('exec',CONTAINER,'python3',ctl_path,*args,timeout=35)
             def find_ports():
                 rc,b,_=ctl_cmd('list')
-                return rc,[m.group(1) for line in dec(b).splitlines() if 'Movie.apk' in line for m in [re.search(r'\bport\s+(\d+)',line)] if m]
+                return rc,[m.group(1) for line in dec(b).splitlines() if candidate or 'Movie.apk' in line for m in [re.search(r'\bport\s+(\d+)',line)] if m]
             diagnostics=collections.Counter(); report['controlDiagnostics']=diagnostics
             verified_owned_port=False; startup_ms=None; navigation_deadline=0
             started=time.monotonic()
@@ -329,6 +348,14 @@ def main(output,fast=False):
                 log(f'  Captura {len(report["captures"])}: {len(nodes)} nodos');return True
             rc,ports=find_ports()
             if rc: issue('No se encontro ctl.py utilizable dentro del contenedor.')
+            elif candidate and ports:
+                log('  Hay una sesion activa; esperando hasta 120 s sin intervenir.')
+                def poll_idle():
+                    nonlocal rc,ports
+                    rc,ports=find_ports()
+                    return rc==0 and not ports,rc!=0
+                wait_for_ready(poll_idle,time.monotonic()+120)
+                if rc or ports: issue('Contenedor ocupado: se conserva la sesion existente y no se ejecuta 4.0.')
             elif len(ports)>1: issue('Varias instancias de Movie.apk: no se interviene en sesiones abiertas.')
             elif len(ports)==1:
                 port=ports[0]; report['mode']='observe-existing'; log('  Instancia activa: solo lectura; esperando UI valida.')
@@ -347,9 +374,22 @@ def main(output,fast=False):
                 elif available_mem()<1500: issue('Memoria disponible insuficiente para iniciar otra JVM.')
                 else:
                     # No changes to the existing service or persistent data; the supervisor owns exactly one subprocess group.
-                    rc,_,_=docker('exec','-d',CONTAINER,'python3','-c',WORKER,remote)
-                    if rc==0: owned=True; report['mode']='bounded-worker';log('  Worker lanzado; esperando primera pantalla hasta 660 segundos...')
-                    else: issue('No se pudo iniciar el worker de auditoria.')
+                    worker_apk=APK; staged=True
+                    if candidate:
+                        worker_apk=remote+'/Movie-v4.apk'
+                        rc,_,_=docker('cp',str(apk),CONTAINER+':'+worker_apk,timeout=90)
+                        check,raw,_=docker('exec',CONTAINER,'python3','-c','import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())',worker_apk,timeout=45)
+                        staged=rc==0 and check==0 and dec(raw).strip()==candidate_sha
+                        if not staged: issue('Copia de la APK 4.0 no verificada; no se inicia.')
+                        else: log('  APK 4.0 copiada y verificada en carpeta privada, sin sustituir /apks/Movie.apk.')
+                    # Recheck idle after staging, since another interactive session may have started.
+                    if candidate and staged:
+                        rc,busy=find_ports()
+                        if rc or busy: staged=False;issue('Se abrio otra sesion antes del arranque; se omite la ejecucion.')
+                    if staged:
+                        rc,_,_=docker('exec','-d',CONTAINER,'python3','-c',WORKER,remote,worker_apk)
+                        if rc==0: owned=True; report['mode']='bounded-candidate-4.0' if candidate else 'bounded-worker';log('  Worker lanzado; esperando primera pantalla hasta 660 segundos...')
+                        else: issue('No se pudo iniciar el worker de auditoria.')
             started=time.monotonic()
             if owned:
                 next_progress=started+45
@@ -364,7 +404,7 @@ def main(output,fast=False):
                         log(f'  Arranque: {int(time.monotonic()-started)} s; primera imagen={startup_ms is not None}; puerto confirmado={verified_owned_port}')
                         next_progress=time.monotonic()+45
                     if startup_ms is not None:
-                        if not port:
+                        if not port and not candidate:
                             _,current=find_ports()
                             if len(current)==1: port=current[0] # read-only fallback; never navigate or save another session
                         if port and capture('startup') and last.get('activity') and 'splash' not in last['activity'].lower() and any(n.get('text') for n in last['nodes']): return True,False
@@ -423,7 +463,7 @@ def main(output,fast=False):
             if created:
                 done=not owned or docker('exec',CONTAINER,'test','-f',remote+'/done')[0]==0
                 if done: docker('exec',CONTAINER,'rm','-rf',remote)
-        else: issue('Contenedor no activo; solo inventario estatico disponible.')
+        elif not active: issue('Contenedor no activo; solo inventario estatico disponible.')
         if not report['captures']: issue('No se obtuvo una jerarquia UI valida.')
         report['finishedAt']=now();put(out/'report.json',report)
         log('4/4 Empaquetando resultados sin secretos...')
@@ -437,9 +477,9 @@ def main(output,fast=False):
         log('Envia solo el ZIP generado por SFTP; no subas el APK, HAR crudo ni datos de sesion.')
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path,default=OUTPUT);parser.add_argument('--fast',action='store_true',help='skip heavy JADX decompilation; retain binary manifest and class index');args=parser.parse_args()
+    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--output',type=Path,default=OUTPUT);parser.add_argument('--fast',action='store_true',help='skip heavy JADX decompilation; retain binary manifest and class index');parser.add_argument('--candidate',type=Path,help='local Movie 4.0 APK; never replaces configured APK');args=parser.parse_args()
     os.umask(0o077)
     with args.output.with_suffix('.lock').open('a') as lock:
         try: fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError: raise SystemExit('Ya hay una auditoria activa para esta salida.')
-        main(args.output,fast=args.fast)
+        main(args.output,fast=args.fast,candidate=args.candidate)
