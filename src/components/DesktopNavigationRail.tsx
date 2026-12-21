@@ -158,6 +158,15 @@ export function DesktopNavigationRail({
             <Film aria-hidden="true" size={20} className="shrink-0" />
             <span className="rtv-rail-label">RiffanMovies</span>
           </a>
+          <a
+            href="/seccion/clipbox-apk"
+            title="ClipBox APK"
+            aria-label="ClipBox APK"
+            onClick={() => triggerHaptic('light')}
+          >
+            <Tv aria-hidden="true" size={20} className="shrink-0" />
+            <span className="rtv-rail-label">ClipBox APK</span>
+          </a>
         </nav>
 
         <nav className="rtv-rail-group" aria-label={pickLang(lang, { es: 'Tu espacio', ca: 'El teu espai', en: 'Your space' })}>

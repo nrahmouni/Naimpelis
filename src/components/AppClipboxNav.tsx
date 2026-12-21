@@ -593,6 +593,14 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
               <RiffanCinemaIcon className="w-4 h-4 shrink-0 text-zinc-400" />
               <span className="truncate">RiffanMovies</span>
             </a>
+            <a
+              href="/seccion/clipbox-apk"
+              className="w-full min-h-11 px-3 rounded-xl flex items-center gap-3 text-sm font-medium cursor-pointer transition-colors text-zinc-300 hover:text-white hover:bg-white/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+              onClick={() => triggerHaptic('light')}
+            >
+              <RiffanTvIcon className="w-4 h-4 shrink-0 text-zinc-400" />
+              <span className="truncate">ClipBox APK</span>
+            </a>
             {sourceAndSpecialWorlds.map(({ world, label, Icon }) => {
               const isActive =
                 activeWorld === world ||
