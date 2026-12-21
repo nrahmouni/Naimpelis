@@ -579,9 +579,18 @@ app.get(
   }
 );
 
-app.get(['/vidaa-guide', '/vidaa-guide/'], (_req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  return res.redirect(302, '/vidaa/index.html');
+app.get(['/vidaa-guide', '/vidaa-guide/', '/vidaa/index.html'], (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate, max-age=0');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  const target = [
+    path.resolve(__dirname, 'public', 'vidaa', 'index.html'),
+    path.resolve(__dirname, 'dist', 'vidaa', 'index.html'),
+    path.resolve(process.cwd(), 'public', 'vidaa', 'index.html'),
+    path.resolve(process.cwd(), 'dist', 'vidaa', 'index.html'),
+  ].find(candidate => fs.existsSync(candidate));
+  if (!target) return res.status(404).type('text/plain').send('VIDAA installation guide not found');
+  return res.status(200).type('html').sendFile(target);
 });
 
 app.get('/vidaa', (_req, res) => {
