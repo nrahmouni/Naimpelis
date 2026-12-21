@@ -524,6 +524,9 @@ function renderTvGamesCatalogInto(container) {
   container.innerHTML='';
   var header=document.createElement('h2');header.className='tv-section-title';header.textContent='Riffan Games';container.appendChild(header);
   var grid=document.createElement('div');grid.className='tv-premium-games-grid';
+  var mathCard=document.createElement('button');mathCard.type='button';mathCard.className='tv-premium-game math-adventure';mathCard.setAttribute('data-game','math-adventure');
+  mathCard.innerHTML='<span class="tv-premium-game-art" style="display:flex;align-items:center;justify-content:center;aspect-ratio:16/9;background:linear-gradient(135deg,#312080,#166b91);font-size:clamp(32px,5vw,76px)">🚀 ⭐ 🌈</span><span class="tv-premium-game-copy"><small>APRENDE JUGANDO · 5–6 AÑOS</small><strong>La aventura de los números</strong><span>Mariem y Faysal · Sumas, restas y estrellas</span><b>Jugar →</b></span>';
+  mathCard.onclick=function(){lastHubFocusedEl=mathCard;if(typeof window.openMathAdventure==='function'){window.openMathAdventure();return;}loadTvGameScriptOnce('/tv/math-adventure.js',function(err){if(!err&&typeof window.openMathAdventure==='function')window.openMathAdventure();else{mathCard.querySelector('b').textContent='Reintentar →';mathCard.focus();}});};grid.appendChild(mathCard);
   RIFFAN_PREMIUM_GAMES.forEach(function(game){
     var card=document.createElement('button');card.type='button';card.className='tv-premium-game '+game.art;card.setAttribute('data-game',game.id);
     card.innerHTML='<img class="tv-premium-game-art" alt="" src="'+(location.protocol==='file:'?'./':'/')+'games/shared/'+game.art+(game.id==='floodlight'||game.id==='glasswake'||game.id==='orbit2'||game.id==='dragon'?'.jpg':'.svg')+'"><span class="tv-premium-game-copy"><small>'+game.genre+'</small><strong>'+game.name+'</strong><span>'+game.description+'</span><b>Jugar →</b></span>';
