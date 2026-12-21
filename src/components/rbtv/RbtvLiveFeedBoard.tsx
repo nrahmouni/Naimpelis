@@ -332,6 +332,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   };
 
   const sharedEventHandled = useRef<number | null>(null);
+  const sharedEventScrolled = useRef<number | null>(null);
   useEffect(() => {
     const raw = new URLSearchParams(window.location.search).get('event');
     if (!raw || !/^\d+$/.test(raw)) return;
@@ -346,6 +347,16 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
     setExpandedMatchId(id);
     // Keep the shared event visible without automatically starting playback.
   }, [catalog]);
+
+  // A shared (or APK-matched) event must be visible even when far down the board.
+  useEffect(() => {
+    const id = sharedEventHandled.current;
+    if (id === null || id !== expandedMatchId || sharedEventScrolled.current === id) return;
+    const row = document.getElementById('rbtv-event-' + id);
+    if (!row) return;
+    sharedEventScrolled.current = id;
+    row.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+  }, [catalog, expandedMatchId, visibleLimit]);
 
   const handlePlaySpecificChannel = (
     item: RbtvLiveMatchItem,
@@ -676,6 +687,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                   return (
                     <div
                       key={`${m.sportType}-${m.matchId}`}
+                      id={`rbtv-event-${m.matchId}`}
                       className="px-3 sm:px-4 py-2.5 hover:bg-white/[0.03] transition-colors"
                     >
                       <div className="flex items-center gap-3">

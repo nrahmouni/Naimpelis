@@ -55,6 +55,7 @@ import {
 import { registerStreamExtractRoute } from './server/routes/streamExtractRoutes.ts';
 import { registerClipboxRoutes } from './server/routes/clipboxRoutes.ts';
 import { registerRbtvRoutes } from './server/routes/rbtvRoutes.ts';
+import { registerRbtvApkRoutes } from './server/routes/rbtvApkRoutes.ts';
 import { registerBelixRoutes } from './server/routes/belixRoutes.ts';
 import { registerFutbolVivoRoutes } from './server/routes/futbolVivoRoutes.ts';
 import { registerProvidersRoutes } from './server/routes/providersRoutes.ts';
@@ -452,31 +453,7 @@ registerYouTubeCatalogRoutes(app);
 registerClipboxRoutes(app);
 registerRbtvRoutes(app);
  
-// Independent, read-only APKSim catalog preview.
-app.get('/api/rbtvapk/events', async (_req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  try {
-    const upstream = await fetch('http://172.18.0.1:8765/api/rbtv/events', { signal: AbortSignal.timeout(5000), redirect: 'error' });
-    if (!upstream.ok) throw new Error('Catalog unavailable');
-    const data = await upstream.json();
-    if (!Array.isArray(data.events)) throw new Error('Invalid catalog');
-    const events = data.events.slice(0, 2000).map((e: Record<string, unknown>) => {
-      const out: Record<string, string | number | null> = {};
-      for (const key of ['id','league','home','away','description','time','minute','homeScore','awayScore']) {
-        const value = e[key];
-        out[key] = typeof value === 'string' ? value.slice(0, 500) : typeof value === 'number' ? value : null;
-      }
-      return out;
-    });
-    res.json({ events, ageSeconds: data.ageSeconds, stale: data.stale === true, coverage: 'partial' });
-  } catch {
-    res.status(503).json({ error: 'RBTVAPK catalog unavailable' });
-  }
-});
-app.get('/rbtvapk', (_req, res) => res.type('html').send("<!doctype html><html lang=\"es\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>RBTVAPK | RiffanTV</title><link rel=\"stylesheet\" href=\"/rbtvapk/style.css\"><main><a href=\"/\">RIFFANTV</a><h1>RBTVAPK</h1><p>Catálogo dinámico · APKSim Web Engine</p><p id=\"status\" role=\"status\">Conectando al motor…</p><div class=\"filters\"><input id=\"q\" placeholder=\"Buscar equipos o eventos\" aria-label=\"Buscar\"><select id=\"league\" aria-label=\"Competición\"><option value=\"\">Todas las competiciones</option></select></div><section id=\"list\"></section><footer>Catálogo informativo. Reproducción web pendiente de integración.</footer></main><script src=\"/rbtvapk/app.js\" defer></script></html>"));
-app.get('/rbtvapk/app.js', (_req, res) => res.type('application/javascript').send("const q=document.querySelector('#q'), league=document.querySelector('#league'), list=document.querySelector('#list'), status=document.querySelector('#status');let events=[];function render(){const term=q.value.toLowerCase();list.replaceChildren();for(const e of events){const name=e.description||[e.home,e.away].filter(Boolean).join(' — ');if(league.value&&e.league!==league.value)continue;if(![name,e.league].join(' ').toLowerCase().includes(term))continue;const card=document.createElement('article');for(const [tag,value] of [['small',e.league||'Competición sin identificar'],['h2',name],['p',[e.homeScore!=null&&e.awayScore!=null?e.homeScore+' – '+e.awayScore:'',e.minute||e.time||''].filter(Boolean).join(' · ')]]){const n=document.createElement(tag);n.textContent=value;card.append(n)}list.append(card)}}q.oninput=render;league.onchange=render;async function refresh(){try{const r=await fetch('/api/rbtvapk/events',{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const d=await r.json();events=d.events;const old=league.value;league.replaceChildren(new Option('Todas las competiciones',''));for(const l of [...new Set(events.map(e=>e.league).filter(Boolean))].sort())league.add(new Option(l,l));league.value=old;status.textContent=events.length+' eventos · '+(d.stale?'Datos antiguos':'Sincronizado')+' · '+d.ageSeconds+' s de antigüedad · cobertura parcial';render()}catch(e){status.textContent='Motor no disponible. Se conservan los últimos datos.'}finally{setTimeout(refresh,15000)}}refresh();"));
-app.get('/rbtvapk/style.css', (_req, res) => res.type('text/css').send("*{box-sizing:border-box}body{margin:0;background:#08090c;color:#f5f5f7;font:16px system-ui,sans-serif}main{max-width:1200px;margin:auto;padding:32px 20px}a{color:#a7f3d0;text-decoration:none;font-weight:800}h1{font-size:clamp(36px,7vw,72px);margin:24px 0 0}p,small,footer{color:#aeb5c2}.filters{display:flex;gap:12px;flex-wrap:wrap;margin:24px 0}input,select{background:#171a22;color:white;border:1px solid #444;border-radius:12px;padding:14px;max-width:100%;font:inherit}input{flex:1;min-width:220px}#list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px}article{background:#14171e;border:1px solid #303540;border-radius:16px;padding:20px}h2{font-size:19px;line-height:1.4}article p{color:#a7f3d0;font-weight:700}footer{margin-top:30px} :focus-visible{outline:3px solid #a7f3d0;outline-offset:3px}"));
-
+registerRbtvApkRoutes(app);
 
 // The simulator has its own origin and authentication; never expose its token here.
 app.get(/^\/seccion\/rbtv\+apk\/?$/, (_req, res) => {

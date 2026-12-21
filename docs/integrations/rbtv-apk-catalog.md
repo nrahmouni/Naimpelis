@@ -1,0 +1,7 @@
+# RBTVAPK: independent APK catalog
+- Page: `/rbtvapk`. The catalog comes only from the existing private APKSim engine at the Docker host's port 8765. The engine is not replaced or restarted by this change.
+- `/api/rbtvapk/events` normalizes visible event metadata, keeps capture freshness and scan coverage, and never forwards arbitrary fields. Unknown freshness, stale captures and upstream failures do not produce playback links.
+- Each event's "Buscar señales" button requests `/api/rbtvapk/events/:id/match`. It compares the event to the existing RBTV+ web catalog, not to recovered APK media URLs. It requires a unique live fixture with both teams, competition, kickoff time (15-minute tolerance), and announced streams. Ambiguous results are not linked.
+- Set `RBTV_APK_CATALOG_TIME_ZONE` to the IANA time zone actually displayed in the APK worker (defaults to UTC, not the viewer's time zone). The APK catalog still lacks a calendar date per fixture; only fresh captures and currently live fixtures within six hours are considered.
+- Matching opens the existing RBTV+ event screen. An announced stream count is metadata, not media health. No playback is verified by matching, and non-team/description-only events are not automatically matched.
+- APK-native independent web playback would require an authorized provider integration or a documented playback contract supporting the APK's event IDs, stream IDs and expirations. This implementation deliberately does not capture sessions, change authentication, or generate playback URLs from private APK data.
