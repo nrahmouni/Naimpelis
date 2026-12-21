@@ -149,6 +149,15 @@ export function DesktopNavigationRail({
               </a>
             );
           })}
+          <a
+            href="/seccion/riffanmovies"
+            title="RiffanMovies"
+            aria-label="RiffanMovies"
+            onClick={() => triggerHaptic('light')}
+          >
+            <Film aria-hidden="true" size={20} className="shrink-0" />
+            <span className="rtv-rail-label">RiffanMovies</span>
+          </a>
         </nav>
 
         <nav className="rtv-rail-group" aria-label={pickLang(lang, { es: 'Tu espacio', ca: 'El teu espai', en: 'Your space' })}>
