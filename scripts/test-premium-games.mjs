@@ -8,7 +8,7 @@ import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {QRCodeSVG} from 'qrcode.react';
 const root=path.resolve('public');
-const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.wav':'audio/wav'};
+const mime={'.html':'text/html','.js':'application/javascript','.css':'text/css','.svg':'image/svg+xml','.wav':'audio/wav','.wasm':'application/wasm'};
 const server=http.createServer(async(req,res)=>{
   const p=new URL(req.url,'http://127.0.0.1').pathname;
   if(p==='/host'){
@@ -17,19 +17,29 @@ const server=http.createServer(async(req,res)=>{
   }
   const f=path.resolve(root,'.'+p);
   if(!f.startsWith(root+path.sep)){res.writeHead(403);res.end();return;}
-  try{const b=await fs.readFile(f);res.writeHead(200,{'Content-Type':mime[path.extname(f)]||'application/octet-stream'});res.end(b);}catch{res.writeHead(404);res.end();}
+  try{
+    const headers={'Content-Type':mime[path.extname(f)]||'application/octet-stream'};
+    if(p==='/games/kids/arcade-microRacer/index.html')
+      headers['Content-Security-Policy']="script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'";
+    const b=await fs.readFile(f);res.writeHead(200,headers);res.end(b);
+  }catch{if(!res.headersSent)res.writeHead(404);res.end();}
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 let browser;
 try{
-  browser=await chromium.launch({headless:true,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
+  browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE||undefined,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--autoplay-policy=no-user-gesture-required']});
   const page=await browser.newPage({viewport:{width:960,height:540}});
   const origin='http://127.0.0.1:'+server.address().port;
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());
   await page.goto(origin+'/host');
-  assert.equal(await page.locator('#catalog .tv-premium-game').count(),16);
+  const requiredIds=['snakeclassic','soccerfive','padishooter','pitchduel','starfall','prismbreak',
+    'moonrunner','vaultshift','iceclash','riffan-racing','orbit','orbit2','dragon','serpentine',
+    'floodlight','glasswake','arcade-microRacer','arcade-skyhop','arcade-moonbuggy',
+    'arcade-miniGolf','arcade-froggit','arcade-bobblePop'];
+  for(const id of requiredIds)
+    assert.equal(await page.locator('#catalog [data-game="'+id+'"]').count(),1,id);
   async function key(code,down=true){
     await page.evaluate(({code,down})=>{const e=new Event(down?'keydown':'keyup',{bubbles:true,cancelable:true});Object.defineProperty(e,'keyCode',{value:code});document.dispatchEvent(e);},{code,down});
   }
@@ -39,6 +49,37 @@ try{
     await frame.locator('body').waitFor({state:'attached'});
     return frame;
   }
+  const raceCard=page.locator('#catalog [data-game="arcade-microRacer"]');
+  const racer=await launch('arcade-microRacer');
+  try {
+    await racer.locator('body[data-game-ready=true]').waitFor({state:'attached',timeout:45000});
+  } catch(error) {
+    throw new Error('Micro Racer boot failed: '+(errors.join('; ')||'no browser exception'),{cause:error});
+  }
+  const racerChild=page.frames().find(f=>f.url().includes('/arcade-microRacer/'));
+  await page.waitForFunction(()=>document.activeElement?.id==='tv-games-screen');
+  await key(23);await key(23,false);
+  await racerChild.waitForFunction(()=>isPlaying()&&raceStarted,undefined,{timeout:15000});
+  const startPosition=await racerChild.evaluate(()=>({x:player.pos.x,y:player.pos.y}));
+  await key(19);
+  await racerChild.waitForFunction(p=>tvRemoteKeys.has('ArrowUp')&&Math.hypot(player.pos.x-p.x,player.pos.y-p.y)>0.25,startPosition);
+  await key(19,false);
+  await racerChild.waitForFunction(()=>!tvRemoteKeys.has('ArrowUp'));
+  await key(22);
+  await racerChild.waitForFunction(()=>tvRemoteKeys.has('ArrowRight')&&player.steerInput>0.6);
+  await key(22,false);
+  await racerChild.waitForFunction(()=>!tvRemoteKeys.has('ArrowRight')&&player.steerInput<0.15);
+  await key(10009,false);
+  await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('data-game')==='arcade-microRacer');
+  await raceCard.click();
+  await racer.locator('body[data-game-ready=true]').waitFor({state:'attached'});
+  assert.equal(await page.evaluate(()=>window.__riffanAndroidBackPress()),true);
+  await page.locator('#tv-riffan-racing-frame').waitFor({state:'detached'});
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('data-game')==='arcade-microRacer');
+  assert.deepEqual(errors,[]);
+  console.log('PASS Micro Racer: no external resources, remote OK, accel/steer press and release, hardware Back and focus return');
+  if(!process.argv.includes('--micro-racer-only')){
   const snake=await launch('serpentine');
   await snake.locator('#level-select-screen').waitFor({state:'visible',timeout:45000});
   const child=page.frames().find(f=>f.url().includes('/serpentine/'));
@@ -178,4 +219,5 @@ try{
   assert.equal(await page.evaluate(()=>window.isTvGameActive()),false);
   console.log('PASS Google TV native onBackPressed: closes active game and restores receiver');
   assert.deepEqual(errors,[]);
+  }
 }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));}

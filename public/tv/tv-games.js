@@ -159,6 +159,8 @@ function forwardRiffanRacingKey(e, down) {
   var codes = {4:'Escape',8:'Escape',27:'Escape',10009:'Escape',461:'Escape',13:'Enter',23:'Enter',66:'Enter',32:'Enter',37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',19:'ArrowUp',20:'ArrowDown',21:'ArrowLeft',22:'ArrowRight'};
   var names = {Back:'Escape',BrowserBack:'Escape',GoBack:'Escape',Accept:'Enter',Select:'Enter',OK:'Enter',Left:'ArrowLeft',Right:'ArrowRight',Up:'ArrowUp',Down:'ArrowDown',' ':'Enter',Space:'Enter'};
   var key = codes[e.keyCode || e.which] || names[e.key] || e.key || e.code;
+  // Some devices report standard arrow names alongside Android-style numeric codes.
+  if(TV_GAME_ACTIVE==='arcade-microRacer'&&/^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter)$/.test(e.key||''))key=e.key;
   if (!/^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter|Escape)$/.test(key || '')) return true;
   if (e.preventDefault) e.preventDefault();
   if (e.stopPropagation) e.stopPropagation();
@@ -529,7 +531,8 @@ function renderTvGamesCatalogInto(container) {
   mathCard.onclick=function(){lastHubFocusedEl=mathCard;if(typeof window.openMathAdventure==='function'){window.openMathAdventure();return;}loadTvGameScriptOnce('/tv/math-adventure.js',function(err){if(!err&&typeof window.openMathAdventure==='function')window.openMathAdventure();else{mathCard.querySelector('b').textContent='Reintentar →';mathCard.focus();}});};grid.appendChild(mathCard);
   [{id:'littlejack',name:'Little Jack',icon:'⭐ 🏰 🎮'},{id:'skybird',name:'Pío Pío Adventure',icon:'🐥 ☁️ 🌈'},{id:'starcatch',name:'Atrapa estrellas',icon:'⭐ 🌙 ✨'},{id:'bird3d',name:'Flappy Bird 3D',icon:'🐦 🌅 🕹️'},{"id":"arcade-microRacer","name":"Micro Racer","icon":"🏎️"},{"id":"arcade-skyhop","name":"Skyhop","icon":"☁️"},{"id":"arcade-moonbuggy","name":"Moon Buggy","icon":"🌙"},{"id":"arcade-miniGolf","name":"Mini Golf","icon":"⛳"},{"id":"arcade-froggit","name":"Froggit","icon":"🐸"},{"id":"arcade-bobblePop","name":"Bobble Pop","icon":"🫧"},{id:'memory',name:'Memory Adventure · 10 mundos',icon:'🐱 🐶 🦁'},{id:'tictactoe',name:'Tres en raya',icon:'❌ ⭕'}].forEach(function(g){
     var card=document.createElement('button');card.className='tv-premium-game';card.type='button';card.innerHTML='<span class="tv-premium-game-art" style="display:flex;align-items:center;justify-content:center;aspect-ratio:16/9;background:#344d91;font-size:clamp(30px,5vw,70px)">'+g.icon+'</span><span class="tv-premium-game-copy"><small>JUEGOS INFANTILES</small><strong>'+g.name+'</strong><span>Flechas y OK</span><b>Jugar →</b></span>';
-    card.onclick=function(){var overlay=document.createElement('div');overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#172044';var frame=document.createElement('iframe');frame.style.cssText='width:100%;height:100%;border:0';frame.src='/games/kids/'+g.id+'/index.html'+(g.id==='memory'?'?v=3':'');overlay.appendChild(frame);document.body.appendChild(overlay);function close(){window.removeEventListener('keydown',key,true);window.removeEventListener('keyup',up,true);overlay.remove();card.focus()}function key(e){var c=e.keyCode||e.which;var k=e.key;if([4,8,27,158,461,10009].indexOf(c)>=0||/^(Escape|Back|BrowserBack|GoBack)$/.test(k)){e.preventDefault();e.stopImmediatePropagation();close();return}var map={37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',21:'ArrowLeft',19:'ArrowUp',22:'ArrowRight',20:'ArrowDown',13:'Enter',23:'Enter',66:'Enter'};k=map[c]||k;if(/^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter)$/.test(k)){e.preventDefault();e.stopImmediatePropagation();if(frame.contentDocument)frame.contentDocument.dispatchEvent(new KeyboardEvent('keydown',{key:k,code:k,bubbles:true,cancelable:true}));if(g.id.indexOf('arcade-')===0&&k==='Enter')frame.contentDocument.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',bubbles:true,cancelable:true}))}}function up(e){var k=({37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',13:'Enter',23:'Enter',66:'Enter'})[e.keyCode]||e.key;if(frame.contentWindow&&/^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter)$/.test(k))frame.contentDocument.dispatchEvent(new KeyboardEvent('keyup',{key:k,code:k,bubbles:true,cancelable:true}));if(g.id.indexOf('arcade-')===0&&k==='Enter'&&frame.contentDocument)frame.contentDocument.dispatchEvent(new KeyboardEvent('keyup',{key:' ',code:'Space',bubbles:true,cancelable:true}));}window.addEventListener('keyup',up,true);window.addEventListener('keydown',key,true);frame.onload=function(){try{frame.contentWindow.addEventListener('keydown',function(e){if([4,8,27,158,461,10009].indexOf(e.keyCode)>=0||/^(Escape|Back|BrowserBack|GoBack)$/.test(e.key)){e.preventDefault();close()}},true)}catch(e){}};var exit=document.createElement('button');exit.textContent='← Salir';exit.style.cssText='position:absolute;right:2vw;top:2vh;font-size:24px;z-index:1';exit.onclick=close;overlay.appendChild(exit);exit.focus()};grid.appendChild(card);
+    card.setAttribute('data-game',g.id);
+    card.onclick=function(){if(g.id==='arcade-microRacer'){lastHubFocusedEl=card;openTvGame(g.id);return;}var overlay=document.createElement('div');overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;background:#172044';var frame=document.createElement('iframe');frame.style.cssText='width:100%;height:100%;border:0';frame.src='/games/kids/'+g.id+'/index.html'+(g.id==='memory'?'?v=3':'');overlay.appendChild(frame);document.body.appendChild(overlay);function close(){window.removeEventListener('keydown',key,true);window.removeEventListener('keyup',up,true);overlay.remove();card.focus()}function key(e){var c=e.keyCode||e.which;var k=e.key;if([4,8,27,158,461,10009].indexOf(c)>=0||/^(Escape|Back|BrowserBack|GoBack)$/.test(k)){e.preventDefault();e.stopImmediatePropagation();close();return}var map={37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',21:'ArrowLeft',19:'ArrowUp',22:'ArrowRight',20:'ArrowDown',13:'Enter',23:'Enter',66:'Enter'};k=map[c]||k;if(/^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter)$/.test(k)){e.preventDefault();e.stopImmediatePropagation();if(frame.contentDocument)frame.contentDocument.dispatchEvent(new KeyboardEvent('keydown',{key:k,code:k,bubbles:true,cancelable:true}));if(g.id.indexOf('arcade-')===0&&k==='Enter')frame.contentDocument.dispatchEvent(new KeyboardEvent('keydown',{key:' ',code:'Space',bubbles:true,cancelable:true}))}}function up(e){var k=({37:'ArrowLeft',38:'ArrowUp',39:'ArrowRight',40:'ArrowDown',13:'Enter',23:'Enter',66:'Enter'})[e.keyCode]||e.key;if(frame.contentWindow&&/^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Enter)$/.test(k))frame.contentDocument.dispatchEvent(new KeyboardEvent('keyup',{key:k,code:k,bubbles:true,cancelable:true}));if(g.id.indexOf('arcade-')===0&&k==='Enter'&&frame.contentDocument)frame.contentDocument.dispatchEvent(new KeyboardEvent('keyup',{key:' ',code:'Space',bubbles:true,cancelable:true}));}window.addEventListener('keyup',up,true);window.addEventListener('keydown',key,true);frame.onload=function(){try{frame.contentWindow.addEventListener('keydown',function(e){if([4,8,27,158,461,10009].indexOf(e.keyCode)>=0||/^(Escape|Back|BrowserBack|GoBack)$/.test(e.key)){e.preventDefault();close()}},true)}catch(e){}};var exit=document.createElement('button');exit.textContent='← Salir';exit.style.cssText='position:absolute;right:2vw;top:2vh;font-size:24px;z-index:1';exit.onclick=close;overlay.appendChild(exit);exit.focus()};grid.appendChild(card);
   });
   RIFFAN_PREMIUM_GAMES.forEach(function(game){
     var card=document.createElement('button');card.type='button';card.className='tv-premium-game '+game.art;card.setAttribute('data-game',game.id);
@@ -639,13 +642,14 @@ function injectTvGameHudScaleStyles(frame) {
 function openTvGame(gameId) {
   closeTvGame();
   var scr=document.getElementById('tv-games-screen');if(!scr)return;
-  var selected=RIFFAN_PREMIUM_GAMES.filter(function(g){return g.id===gameId;})[0]||RIFFAN_PREMIUM_GAMES[0];
+  var microRacer=gameId==='arcade-microRacer';
+  var selected=microRacer?{id:gameId,name:'Micro Racer'}:RIFFAN_PREMIUM_GAMES.filter(function(g){return g.id===gameId;})[0]||RIFFAN_PREMIUM_GAMES[0];
   TV_GAME_ACTIVE=selected.id;scr.setAttribute('data-game',TV_GAME_ACTIVE);
   scr.style.display='flex';scr.tabIndex=-1;
   scr.style.outline='none';
   var frame=document.createElement('iframe');frame.id='tv-riffan-racing-frame';
   var tvGameVer=(typeof currentTvBuildSig==='string'&&currentTvBuildSig)?currentTvBuildSig:(window.__RIFFAN_TV_BUILD__||'20261217-tizen-fix5');
-  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+selected.id+'/index.html?platform=tv&v='+encodeURIComponent(String(tvGameVer));
+  frame.title=selected.name;frame.src=(location.protocol==='file:'?'./':'/')+'games/'+(microRacer?'kids/':'')+selected.id+'/index.html?platform=tv&v='+encodeURIComponent(String(tvGameVer));
   frame.style.cssText='display:block;width:100%;height:100%;min-height:0;border:0;background:#101318;flex:1';
   frame.setAttribute('allow','autoplay; fullscreen; gamepad');frame.setAttribute('allowfullscreen','');
   frame.tabIndex=-1;
@@ -671,6 +675,12 @@ window.addEventListener('message',function(event){
   else if(event.data&&event.data.type==='riffan-racing-ready'){tvGameFocusHost();}
 });
 window.openTvGame = openTvGame;
+
+window.addEventListener('blur',function(){
+  if(TV_GAME_ACTIVE!=='arcade-microRacer')return;
+  var frame=document.getElementById('tv-riffan-racing-frame');
+  if(frame&&frame.contentWindow)frame.contentWindow.postMessage({type:'riffan-racing-remote-release'},location.origin);
+});
 
 // Receiver owns the hardware remote, including repeat/keyup-only Back implementations.
 function tvPremiumCapture(e,down){
