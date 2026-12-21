@@ -174,6 +174,19 @@ export function useDeepLinkRouter({
 
       const store = useAppStore.getState();
 
+      // Legacy RBTV shares identify the event in the channel ID, not the football board.
+      if (target.kind === 'match') {
+        const rbtvId = /^rbtv-live-(\d+)-\d+-(?:p|b\d+)$/i.exec(target.channelParam || '')?.[1];
+        if (rbtvId) {
+          const next = '/deportes/rbtv?event=' + encodeURIComponent(rbtvId);
+          window.history.replaceState(window.history.state, '', next);
+          lastObservedHrefRef.current = next;
+          store.setFutbolTab('rbtv');
+          enterWorldRef.current('futbol');
+          return;
+        }
+      }
+
       if (target.kind === 'world') {
         if (target.cineTab) store.setCineTab(target.cineTab);
         if (typeof target.cineCastellano === 'boolean') store.setCineCastellano(target.cineCastellano);
@@ -580,6 +593,7 @@ export function useDeepLinkRouter({
         window.location.search.includes('view=') ||
         window.location.search.includes('import=') ||
         window.location.search.includes('url='));
+    if (activeWorld === 'futbol' && futbolTab === 'rbtv' && new URLSearchParams(window.location.search).has('event')) return;
     if (currentFull !== localizedNextRoute && !hasMusicDeepQuery) {
       lastObservedHrefRef.current = localizedNextRoute;
       window.history.replaceState(window.history.state, '', localizedNextRoute);
