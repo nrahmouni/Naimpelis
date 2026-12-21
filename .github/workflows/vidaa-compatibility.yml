@@ -1,0 +1,34 @@
+name: VIDAA compatibility
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  vidaa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate shared TV scripts and VIDAA integration
+        run: |
+          node --check public/tv/tv-nav-voice.js
+          node --check public/tv/tv-state.js
+          node --check public/tv/tv-player-core.js
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          const server = fs.readFileSync('server.ts','utf8');
+          const nav = fs.readFileSync('public/tv/tv-nav-voice.js','utf8');
+          const guide = fs.readFileSync('public/vidaa/index.html','utf8');
+          assert.ok(server.includes("app.get('/vidaa'"));
+          assert.ok(server.includes('/tv?platform=vidaa'));
+          assert.ok(nav.includes('Hisense VIDAA'));
+          assert.ok(nav.includes('BrowserBack'));
+          assert.ok(guide.includes('hisense://debug'));
+          assert.ok(guide.includes('zh-Hans'));
+          assert.ok(guide.includes('https://riffantv.duckdns.org/vidaa'));
+          assert.ok(fs.existsSync('public/pwa-192x192.png'));
+          JS
