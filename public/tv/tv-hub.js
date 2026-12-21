@@ -550,7 +550,7 @@ function buildQuickActionDock() {
     addAction('btn-quick-tdt', SVG_ICON_TV, tvT('quickTdtBtn'), function () { selectHubTabProgrammatic('tdt', 'es_tdt'); }, false);
   }
   addAction('btn-quick-futbol', SVG_ICON_SPORTS, tvEpgCopy('Deportes en directo', 'Esports en directe', 'Live sports'), function () { selectHubTabProgrammatic('futbol'); }, false);
-  addAction('btn-quick-guide', SVG_ICON_TV, tvEpgCopy('Guía EPG en directo', 'Guia EPG en directe', 'Live EPG guide'), function () { window.__riffanTvLiveViewMode = 'epg'; selectHubTabProgrammatic('tdt'); }, false);
+  addAction('btn-quick-guide', SVG_ICON_TV, tvEpgCopy('Guía TV', 'Guia TV', 'TV guide'), function () { window.__riffanTvLiveViewMode = 'epg'; selectHubTabProgrammatic('tdt'); }, false);
   addAction('btn-quick-pair', SVG_ICON_PHONE, tvT('quickPairBtn'), function () { switchTvScreen('pairing'); }, false);
   section.appendChild(dock);
   return section;
@@ -579,7 +579,18 @@ function buildHeroCard(featured, showLiveShortcut) {
     (!isTv ? '<button type="button" class="tv-btn" id="btn-hero-details" tabindex="0">' + escapeHtml(tvEpgCopy('Más información', 'Més informació', 'More info')) + '</button>' : '') +
     '</div></div>';
   var heroImage = hero.querySelector('.tv-hero-bg');
-  if (heroImage) heroImage.onerror = function () { heroImage.style.display = 'none'; };
+  if (heroImage) {
+    var alternate = featured.backdrop && featured.poster !== bgSrc ? featured.poster : '';
+    heroImage.onerror = function () {
+      if (alternate) {
+        var poster = alternate;
+        alternate = '';
+        heroImage.className += ' tv-hero-poster-fallback-art';
+        heroImage.src = poster;
+      } else heroImage.style.display = 'none';
+    };
+    if (heroImage.complete && !heroImage.naturalWidth) heroImage.onerror();
+  }
 
   setTimeout(function () {
     if (!document.body.contains(hero)) return;

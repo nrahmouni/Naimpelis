@@ -129,9 +129,13 @@ function tvNextMenuEntry(entries, active, dir) {
   return null;
 }
 var tvLastContentFocus = Object.create(null);
+var tvHubRepeatAt = 0;
+function tvHubFocusKey(el) {
+  return el.getAttribute('data-tv-focus-key') || el.id || '';
+}
 document.addEventListener('focusin', function(e) {
   if (typeof activeHubTab !== 'undefined' && hubDynamicContent && hubDynamicContent.contains(e.target)) {
-    var key = e.target.getAttribute('data-tv-focus-key');
+    var key = tvHubFocusKey(e.target);
     if (key) tvLastContentFocus[activeHubTab] = key;
   }
 });
@@ -139,6 +143,8 @@ function moveFocusDirection(dir) {
   var list = getVisibleFocusables();
   if (!list.length) return;
   var active = document.activeElement;
+  var inHub = getFocusableRoot() === hubScreen;
+  var inContent = inHub && hubDynamicContent && hubDynamicContent.contains(active);
   var activeRect = null;
   for (var i = 0; i < list.length; i++) {
     if (list[i].el === active) {
@@ -153,7 +159,7 @@ function moveFocusDirection(dir) {
   }
 
   // Match the remote boundary to the actual desktop TV sidebar or compact horizontal menu.
-  if (getFocusableRoot() === hubScreen && hubDynamicContent) {
+  if (inHub && hubDynamicContent) {
     var topRailEl = document.getElementById('tv-side-rail');
     var firstContent = null;
     var activeTab = null;
@@ -164,10 +170,11 @@ function moveFocusDirection(dir) {
     }
     var boundaryTarget = null;
     if (dir === 'right' && topRailEl && topRailEl.contains(active)) {
+      if (!firstContent) return; // Stay in the rail while the destination is loading.
       var remembered = tvLastContentFocus[activeHubTab];
       boundaryTarget = firstContent;
       if (remembered) for (var ri = 0; ri < list.length; ri++) {
-        if (hubDynamicContent.contains(list[ri].el) && list[ri].el.getAttribute('data-tv-focus-key') === remembered) { boundaryTarget = list[ri]; break; }
+        if (hubDynamicContent.contains(list[ri].el) && tvHubFocusKey(list[ri].el) === remembered) { boundaryTarget = list[ri]; break; }
       }
     }
     if (dir === 'left' && firstContent && active === firstContent.el) boundaryTarget = activeTab || document.getElementById('btn-stage-search');
@@ -184,7 +191,7 @@ function moveFocusDirection(dir) {
 
   // Menus are fixed, not horizontally scrolling strips. Vertical movement stays in the menu.
   var menu = document.getElementById('hub-nav-tabs');
-  if (getFocusableRoot() === hubScreen && menu && menu.contains(active) && (dir === 'up' || dir === 'down')) {
+  if (inHub && menu && menu.contains(active) && (dir === 'up' || dir === 'down')) {
     var entries = [];
     for (var mi = 0; mi < list.length; mi++) if (menu.contains(list[mi].el)) entries.push(list[mi].el);
     var next = tvNextMenuEntry(entries, active, dir);
@@ -202,7 +209,7 @@ function moveFocusDirection(dir) {
   for (var j = 0; j < list.length; j++) {
     var cand = list[j];
     if (cand.el === active) continue;
-    if (getFocusableRoot() === hubScreen && hubDynamicContent && hubDynamicContent.contains(active) && !hubDynamicContent.contains(cand.el)) continue;
+    if (inContent && !hubDynamicContent.contains(cand.el)) continue;
     var r = cand.rect;
     var tx = r.left + r.width / 2;
     var ty = r.top + r.height / 2;
@@ -230,9 +237,20 @@ function moveFocusDirection(dir) {
       secondary = Math.abs(dx) * 1.4;
     }
     if (!valid) continue;
+    // Keep a press within the row. For vertical travel prefer the nearest
+    // row, then the column, regardless of differing poster widths.
+    if (inContent) {
+      var overlap = Math.min(activeRect.bottom, r.bottom) - Math.max(activeRect.top, r.top);
+      var sameRow = overlap > Math.min(activeRect.height, r.height) * 0.45;
+      if (isHorizontal !== sameRow) continue;
+      if (!isHorizontal) {
+        primary = Math.max(0, -overlap);
+        secondary = Math.abs(dx) * 0.24;
+      }
+    }
 
     var score = primary + secondary;
-    if (isHorizontal && Math.abs(dy) < Math.max(activeRect.height, r.height) * 0.75) {
+    if (isHorizontal && (inContent || Math.abs(dy) < Math.max(activeRect.height, r.height) * 0.75)) {
       if (score < bestSameBandScore) {
         bestSameBandScore = score;
         bestSameBand = cand;
@@ -244,7 +262,7 @@ function moveFocusDirection(dir) {
     }
   }
 
-  if (getFocusableRoot() === hubScreen && hubDynamicContent && hubDynamicContent.contains(active) && (dir === 'left' || dir === 'right') && !bestSameBand) {
+  if (inContent && (dir === 'left' || dir === 'right') && !bestSameBand) {
     var shelf = active.parentNode;
     if (shelf && shelf.getAttribute && shelf.getAttribute('data-tv-paged-shelf') === 'true' && typeof shelf.tvMovePage === 'function' && shelf.tvMovePage(dir === 'right' ? 1 : -1)) return;
     if (dir === 'left') {
@@ -680,6 +698,16 @@ document.addEventListener('keydown', function (e) {
   if (document.getElementById('tv-game-details') && (code === 27 || code === 8 || code === 4 || code === 10009 || code === 461)) { if (e.preventDefault) e.preventDefault(); window.closeTvGameDetails(); return; }
   var activeEl = document.activeElement;
   var targetTag = activeEl && activeEl.tagName ? String(activeEl.tagName).toUpperCase() : '';
+
+  if (activeScreen === 'hub' && targetTag !== 'INPUT' && getFocusableRoot() === hubScreen &&
+      ((code >= 37 && code <= 40) || code === 13 || code === 10009)) {
+    var pressTime = Date.now();
+    if (e.repeat && (code === 13 || code === 10009 || pressTime - tvHubRepeatAt < 105)) {
+      if (e.preventDefault) e.preventDefault();
+      return;
+    }
+    tvHubRepeatAt = pressTime;
+  }
 
   // Broadcast Remote & Keyboard Guide (? or H outside inputs/modals) + Dedicated Search key (/ or Search)
   if (!document.getElementById('tv-game-details') && !document.getElementById('tv-movie-details') && targetTag !== 'INPUT' && (!voiceModal || voiceModal.style.display !== 'block') && (!seriesModal || seriesModal.style.display !== 'block') && (typeof matchModal === 'undefined' || !matchModal || matchModal.style.display !== 'block')) {

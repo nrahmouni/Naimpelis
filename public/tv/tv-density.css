@@ -298,3 +298,59 @@ html,body.rtv-living-room{-webkit-text-size-adjust:100%;text-size-adjust:100%;}
   .rtv-living-room .tv-lounge-hero {padding:9px 12px!important;}
   .rtv-living-room .tv-lounge-hero .tv-hero-desc {-webkit-line-clamp:1;margin-bottom:5px!important;}
 }
+
+/* Ten-foot home navigation. Keep the receiver's video and game layers untouched. */
+@media screen and (min-width: 900px) and (min-height: 520px) {
+  #tv-hub-screen, #tv-main-stage {background:#000!important;color:#fafafa;}
+  #tv-hub-screen #tv-side-rail {
+    width:15.5vw;max-width:none;padding:3vh 1vw 2vh;
+    background:#08080b;border-right:1px solid #222228;
+  }
+  #tv-side-rail .rail-brand {margin:0 0 3vh;padding:0 .55vw;}
+  #tv-side-rail .brand-title {font-size:1.55vw;}
+  #tv-side-rail #hub-nav-tabs .rail-item {
+    height:6.25vh;min-height:6.25vh;max-height:none;margin:0 0 .6vh;
+    font-size:2.45vh;font-weight:500;letter-spacing:0;padding:0 .8vw;
+    color:#c2c2ce;background:transparent;border:0;border-radius:1.2vh;box-shadow:none;
+  }
+  #tv-side-rail #hub-nav-tabs .rail-label {margin-left:.7vw;font-size:inherit;}
+  #tv-side-rail #hub-nav-tabs .rail-icon svg {width:2.65vh;height:2.65vh;}
+  #tv-side-rail #hub-nav-tabs [aria-current="page"] {background:#24212e;color:#fff;box-shadow:inset 4px 0 #ab94ff;}
+  #tv-hub-screen #tv-side-rail .rail-item:focus {
+    color:#09090b!important;background:#fff!important;box-shadow:none!important;
+    outline:0!important;transform:none!important;
+  }
+  #tv-hub-screen #tv-main-stage {padding:2.1vh 2.4vw 0!important;}
+  #tv-main-stage .stage-topbar {background:none;border:0;padding:0;margin:0 0 1.4vh;}
+  #tv-main-stage .stage-title {font-size:3.65vh;letter-spacing:-.03em;}
+  #tv-main-stage .tv-lounge-remote-hint,#tv-main-stage .tv-lounge-kicker,
+  #tv-main-stage #hub-version-label {display:none;}
+  #tv-main-stage #hub-scroll-body {padding:1vh .55vw 6vh;}
+  #hub-dynamic-content .tv-lounge-hero {
+    background:radial-gradient(ellipse at 86% 22%,#443567 0%,#1d1b32 35%,#0b0b10 78%)!important;
+    padding:3.2vh 2vw!important;border:0!important;border-radius:1.7vh!important;min-height:39vh!important;
+  }
+  #hub-dynamic-content .tv-lounge-hero .tv-hero-grad {
+    background:linear-gradient(90deg,#09090e 0%,rgba(9,9,14,.89) 31%,rgba(9,9,14,.04) 85%)!important;
+  }
+  #hub-dynamic-content .tv-hero-content {max-width:72%;}
+  #hub-dynamic-content .tv-hero-meta {font-size:2vh!important;color:#d4c6ff;letter-spacing:.06em;}
+  #hub-dynamic-content .tv-hero-title {font-size:5.7vh!important;letter-spacing:-.035em;line-height:1.05!important;}
+  #hub-dynamic-content .tv-hero-desc {max-width:41vw;font-size:2.25vh!important;color:#dedee6;margin-bottom:2vh!important;}
+  #hub-dynamic-content .tv-hero-btns button,#hub-dynamic-content .tv-quick-btn {
+    font-size:2.18vh!important;min-height:6.2vh!important;border-radius:1vh!important;
+    background:#202027!important;color:white!important;border:0!important;
+  }
+  #hub-dynamic-content .tv-section-title {font-size:3vh!important;letter-spacing:-.02em;}
+  #hub-dynamic-content .tv-card-title {font-size:2.1vh!important;}
+  #hub-dynamic-content .tv-card {border-radius:1.15vh!important;background:#15151a;box-shadow:none;}
+  #tv-main-stage #hub-dynamic-content [tabindex="0"]:focus,
+  #tv-main-stage #hub-dynamic-content button:focus {
+    outline:4px solid white!important;outline-offset:-1px!important;
+    box-shadow:0 0 0 5px #8461ef!important;transform:none!important;z-index:5;
+  }
+  #tv-main-stage #hub-dynamic-content .tv-hero-btns button:focus,
+  #tv-main-stage #hub-dynamic-content .tv-quick-btn:focus {
+    background:white!important;color:#08080b!important;outline:0!important;
+  }
+}
