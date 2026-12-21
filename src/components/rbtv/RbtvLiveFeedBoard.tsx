@@ -421,6 +421,22 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
     }
   };
 
+  const sharedEventHandled = useRef<number | null>(null);
+  useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get('event');
+    if (!raw || !/^\d+$/.test(raw)) return;
+    const id = Number(raw);
+    if (sharedEventHandled.current === id) return;
+    const item = catalog?.matches?.find((m) => m.matchId === id);
+    if (!item) return;
+    sharedEventHandled.current = id;
+    setStatusTab('all');
+    setSearchQuery('');
+    setVisibleLimit(Math.max(INITIAL_VISIBLE_LIMIT, catalog?.matches?.length || 0));
+    setExpandedMatchId(id);
+    // Keep the shared event visible without automatically starting playback.
+  }, [catalog]);
+
   const handlePlaySpecificChannel = (
     item: RbtvLiveMatchItem,
     resolved: RbtvMatchStreamsResponse,
