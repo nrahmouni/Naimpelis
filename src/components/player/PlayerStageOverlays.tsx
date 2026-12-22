@@ -805,6 +805,7 @@ export const PlayerStageOverlays: React.FC<PlayerStageOverlaysProps> = ({
             {videoRef && (videoState.mode === 'hls' || videoState.mode === 'direct') && (
               <div className="w-full pt-0.5 flex justify-center">
                 <PlaybackDiagnostics
+                  playbackFailed
                   lang={lang}
                   videoRef={videoRef}
                   track={videoState.tracks[videoState.activeTrackIndex]}
