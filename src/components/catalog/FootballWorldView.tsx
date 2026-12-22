@@ -1,5 +1,5 @@
 import React from 'react';
-import { Play, SlidersHorizontal, Star } from 'lucide-react';
+import { SlidersHorizontal, Star } from 'lucide-react';
 import type {
   AppLanguage,
   FavoriteChannelItem,
@@ -84,7 +84,6 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   activeMultiUrls = [],
   loadingItemId,
   loadingTdt,
-  priorityChannel,
   footballSectionLiveChannels,
   footballNetworkCounts,
   isChannelFavorited,
@@ -96,7 +95,6 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   const futbolFavOnly = useAppStore((s) => s.futbolFavOnly);
   const setFutbolFavOnly = useAppStore((s) => s.setFutbolFavOnly);
 
-  const laLigaDial54Channel = priorityChannel?.channels.length ? priorityChannel : undefined;
 
   const handleLaunchChannel = React.useCallback(
     (ch: SpanishTdtChannel) => {
@@ -255,11 +253,11 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             }}
             options={[
               { id: 'matches', label: pickLang(lang, { es: 'Partidos', ca: 'Partits', en: 'Matches' }) },
+              { id: 'rbtv', label: 'RBTV+' },
               { id: 'standings', label: pickLang(lang, { es: 'Clasificaciones', ca: 'Classificacions', en: 'Standings' }) },
               { id: 'uefa', label: 'UEFA Champions' },
               { id: 'news', label: pickLang(lang, { es: 'Noticias', ca: 'Notícies', en: 'News' }) },
               { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
-              { id: 'rbtv', label: 'RBTV+' },
             ]}
           />
         </div>
@@ -286,50 +284,6 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
         )}
       </div>
 
-      {/* Permanent 1-tap flagship access to Movistar LaLiga TV · DIAL 54 across all Sports tabs */}
-      <a
-        href="/movistar-laliga"
-        onClick={(event) => {
-          if (!laLigaDial54Channel || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-          event.preventDefault();
-          handleLaunchChannel(laLigaDial54Channel);
-        }}
-        className="rtv-broadcast-feature group w-full min-h-[58px] px-3 sm:px-5 py-2 sm:py-3 rounded-2xl bg-[#0B0B0D] hover:bg-[#151518] border border-white/[0.08] flex items-center justify-between gap-2.5 sm:gap-4 text-left transition-colors cursor-pointer active:scale-[0.99]"
-      >
-        <div className="flex items-center gap-3 min-w-0 flex-1">
-          {laLigaDial54Channel ? (
-            <ChannelLogoBadge channel={laLigaDial54Channel} size="md" />
-          ) : (
-            <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-[#1A1A24] text-white font-display font-extrabold text-sm sm:text-base flex items-center justify-center shrink-0 tabular-nums">
-              54
-            </span>
-          )}
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden">
-              <span className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-semibold text-[#FF4D57] whitespace-nowrap shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#E50914] animate-pulse shrink-0" aria-hidden="true" />
-                <span>{pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' })}</span>
-              </span>
-              <span className="text-[11px] sm:text-xs font-medium text-[#A8ACB9] tabular-nums whitespace-nowrap shrink-0">
-                · DIAL 54
-              </span>
-              <span className="hidden sm:inline text-xs font-medium text-emerald-400/90 whitespace-nowrap shrink-0">
-                · Prioridad #1
-              </span>
-            </div>
-            <p className="rtv-broadcast-channel-name font-display font-bold text-[15px] sm:text-lg text-white leading-snug whitespace-nowrap truncate">
-              {laLigaDial54Channel?.name ?? 'Movistar LaLiga TV'}
-            </p>
-          </div>
-        </div>
-        <span className="min-h-11 px-3 sm:px-4 rounded-xl bg-white group-hover:bg-zinc-200 text-black font-semibold text-xs sm:text-sm inline-flex items-center gap-1.5 shrink-0 transition-colors whitespace-nowrap">
-          <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-          <span>
-            {pickLang(lang, { es: 'Ver directo', ca: 'Veure directe', en: 'Watch live' })}
-          </span>
-        </span>
-      </a>
-
       {effectiveFutbolTab === 'matches' ? (
         <FootballMatchboard
           lang={lang}
@@ -341,11 +295,6 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             onSelectLeagueFilter={setFutbolLeagueFilter}
             brandFilter={footballLiveBrand}
             favoritesOnly={futbolFavOnly}
-            onOpenDial54={
-              laLigaDial54Channel
-                ? () => handleLaunchChannel(laLigaDial54Channel)
-                : () => setEffectiveFutbolTab('channels')
-            }
             onOpenSportsChannels={() => setEffectiveFutbolTab('channels')}
             onClearCalendarScope={() => {
               setSportsSearch('');
@@ -413,11 +362,6 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
       ) : effectiveFutbolTab === 'news' ? (
         <SportsNewsView
           lang={lang}
-          onOpenDial54={
-            laLigaDial54Channel
-              ? () => handleLaunchChannel(laLigaDial54Channel)
-              : () => setEffectiveFutbolTab('channels')
-          }
         />
       ) : effectiveFutbolTab === 'rbtv' ? (
         <React.Suspense

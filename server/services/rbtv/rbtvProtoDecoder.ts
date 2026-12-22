@@ -461,11 +461,13 @@ export function parseSingleMatch(
   if (!matchId) return null;
 
   const sportType = f.find((x) => x.field === 2 && x.wire === 0)?.varint ?? 1;
-  const kickoffMs = f.find((x) => x.field === 3 && x.wire === 0)?.varint ?? 0;
+  const rawKickoff = f.find((x) => x.field === 3 && x.wire === 0)?.varint ?? 0;
   const statusCode = f.find((x) => x.field === 4 && x.wire === 0)?.varint ?? 0;
-  const phase = classifyMatchPhase(statusCode);
+  const kickoffMs = rawKickoff >= 1e9 && rawKickoff < 1e10 ? rawKickoff * 1000 : rawKickoff;
+  const phase = kickoffMs > nowMs && classifyMatchPhase(statusCode) === 'live'
+    ? 'upcoming' : classifyMatchPhase(statusCode);
   const timingMsg = f.find((x) => x.field === 150 && x.wire === 2)?.bytes;
-  const { statusLabel, minuteText } = computeMatchTiming(statusCode, sportType, timingMsg, nowMs);
+  const { statusLabel, minuteText } = computeMatchTiming(phase === 'upcoming' ? 0 : statusCode, sportType, timingMsg, nowMs);
 
   // Competition & country metadata (field 10)
   let competitionId = 0;

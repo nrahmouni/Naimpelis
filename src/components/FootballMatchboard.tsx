@@ -47,7 +47,7 @@ import {
 } from '../hooks/useCatalogQueries';
 import { ErrorState } from './ui/ErrorState';
 import { mergeRbtvFootballSignals, resolveRbtvFootballSignals } from './rbtv/rbtvFixtureSignals';
-import { isNativeRbtvSignal, fixtureKickoffMs } from '../../shared/footballFixtureIdentity';
+import { isNativeRbtvSignal, fixtureKickoffMs, scheduledFixture } from '../../shared/footballFixtureIdentity';
 
 interface FootballMatchboardProps {
   lang: AppLanguage;
@@ -238,7 +238,8 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
     nativeJobs.current.set(key, job);
     return job;
   }, [lang]);
-  const displayMatches = useMemo(() => matches.map(item => {
+  const displayMatches = useMemo(() => matches.map(raw => {
+    const item = scheduledFixture(raw);
     const source = nativeSignals[item.id];
     if (item.statusState !== 'live' || !source || source.kickoffMs !== fixtureKickoffMs(item)) return item;
     return { ...item, channels: mergeRbtvFootballSignals(item.channels, source.tracks) };
@@ -340,7 +341,8 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
         if (!Array.isArray(data?.matches)) throw new Error('Invalid football board response');
         const rawIncoming: FootballMatchboardItem[] = data.matches;
         const dedupMap = new Map<string, FootballMatchboardItem>();
-        for (const item of rawIncoming) {
+        for (const raw of rawIncoming) {
+          const item = scheduledFixture(raw);
           const kickoffInput = item.kickoffMs || item.kickoffIso;
           const localKickoffTime = formatLocalKickoffTime(kickoffInput, item.kickoffTime, deviceTz);
           const localKickoffDateLabel = formatLocalKickoffDateLabel(
