@@ -32,6 +32,10 @@ const UefaChampionsHubView = lazyWithRetry(() =>
   import('../sports/UefaChampionsHubView').then((m) => ({ default: m.UefaChampionsHubView }))
 );
 
+const FootballGlobeView = lazyWithRetry(() =>
+  import('../sports/FootballGlobeView').then((m) => ({ default: m.FootballGlobeView }))
+);
+
 interface FootballWorldViewProps {
   lang: AppLanguage;
   shareRoomId?: string;
@@ -121,6 +125,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
     effectiveFutbolTab === 'news' ||
     effectiveFutbolTab === 'channels' ||
     effectiveFutbolTab === 'rbtv' ||
+    effectiveFutbolTab === 'globe' ||
     futbolLeagueFilter !== '' ||
     footballLiveBrand !== 'all' ||
     futbolLangFilter !== 'all';
@@ -254,6 +259,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             options={[
               { id: 'matches', label: pickLang(lang, { es: 'Partidos', ca: 'Partits', en: 'Matches' }) },
               { id: 'rbtv', label: 'RBTV+' },
+              { id: 'globe', label: pickLang(lang, { es: 'Globo 3D', ca: 'Globus 3D', en: '3D Globe' }) },
               { id: 'standings', label: pickLang(lang, { es: 'Clasificaciones', ca: 'Classificacions', en: 'Standings' }) },
               { id: 'uefa', label: 'UEFA Champions' },
               { id: 'news', label: pickLang(lang, { es: 'Noticias', ca: 'Notícies', en: 'News' }) },
@@ -381,6 +387,21 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             onPlaySportsMatch={onPlaySportsMatch}
             onPlayTdtChannel={onPlayTdtChannel}
             onPlaySecondaryChannel={onPlaySecondaryChannel}
+          />
+        </React.Suspense>
+      ) : effectiveFutbolTab === 'globe' ? (
+        <React.Suspense
+          fallback={
+            <div className="py-12 flex items-center justify-center">
+              <RiffanLoaderR size={36} />
+            </div>
+          }
+        >
+          <FootballGlobeView
+            lang={lang}
+            activeVideoRawUrl={activeVideoRawUrl}
+            loadingItemId={loadingItemId}
+            onPlaySportsMatch={onPlaySportsMatch}
           />
         </React.Suspense>
       ) : (

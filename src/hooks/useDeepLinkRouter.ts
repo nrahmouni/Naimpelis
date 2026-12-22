@@ -506,6 +506,8 @@ export function useDeepLinkRouter({
     } else if (activeWorld === 'futbol') {
       if (futbolTab === 'rbtv') {
         nextRoute = '/deportes/rbtv';
+      } else if (futbolTab === 'globe') {
+        nextRoute = '/deportes/globo';
       } else if (futbolTab === 'channels') {
         nextRoute = '/deportes/canales';
       } else if (futbolTab === 'standings') {

@@ -248,6 +248,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'futbol') {
       if (futbolTab === 'rbtv') {
         target = { kind: 'world', world: 'futbol', futbolTab: 'rbtv' };
+      } else if (futbolTab === 'globe') {
+        target = { kind: 'world', world: 'futbol', futbolTab: 'globe' };
       } else if (futbolTab === 'channels') {
         target = { kind: 'world', world: 'futbol', futbolTab: 'channels' };
       } else {
@@ -268,7 +270,12 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           ? { kind: 'footballScope', scope: matchedScope }
           : { kind: 'world', world: 'futbol', futbolTab: 'matches' };
       }
-      title = futbolTab === 'rbtv' ? 'RiffanTV · RBTV+ Deportes' : 'RiffanTV · Deportes';
+      title =
+        futbolTab === 'rbtv'
+          ? 'RiffanTV · RBTV+ Deportes'
+          : futbolTab === 'globe'
+          ? 'RiffanTV · Globo 3D de Fútbol'
+          : 'RiffanTV · Deportes';
     } else if (activeWorld === 'juegos') {
       target = roomState.activeHubGameRef.current
         ? { kind: 'game', gameId: roomState.activeHubGameRef.current }

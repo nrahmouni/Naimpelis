@@ -385,7 +385,7 @@ export interface FootballScopeConfig {
   leagueFilter?: string;
   searchQuery?: string;
   brandFilter?: string;
-  futbolTab: 'matches' | 'standings' | 'uefa' | 'news' | 'channels' | 'rbtv';
+  futbolTab: 'matches' | 'standings' | 'uefa' | 'news' | 'channels' | 'rbtv' | 'globe';
 }
 
 export const FOOTBALL_SCOPE_MAP: Record<string, FootballScopeConfig> = {
@@ -945,7 +945,7 @@ export type ParsedAppRoute =
       cineTab?: 'movies' | 'series';
       cineCategory?: string;
       cineCastellano?: boolean;
-      futbolTab?: 'matches' | 'standings' | 'uefa' | 'news' | 'channels' | 'rbtv';
+      futbolTab?: 'matches' | 'standings' | 'uefa' | 'news' | 'channels' | 'rbtv' | 'globe';
       serverId?: string;
       eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
       musicTrackParam?: string;
@@ -962,7 +962,7 @@ export type CanonicalLinkInput =
       world: DedicatedWorldId;
       cineTab?: 'movies' | 'series';
       cineCategory?: string;
-      futbolTab?: 'matches' | 'standings' | 'uefa' | 'news' | 'channels' | 'rbtv';
+      futbolTab?: 'matches' | 'standings' | 'uefa' | 'news' | 'channels' | 'rbtv' | 'globe';
       serverId?: string;
       eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
     }
@@ -1190,6 +1190,9 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
       if (slugify(seg1) === 'rbtv') {
         return { kind: 'world', world: 'futbol', futbolTab: 'rbtv', roomId: queryRoomId };
       }
+      if (slugify(seg1) === 'globo') {
+        return { kind: 'world', world: 'futbol', futbolTab: 'globe', roomId: queryRoomId };
+      }
       const cfg = FOOTBALL_SCOPE_MAP[slugify(seg1)] || FOOTBALL_SCOPE_MAP[seg1];
       if (cfg) {
         return { kind: 'footballScope', scope: cfg.scope, config: cfg, roomId: queryRoomId };
@@ -1376,6 +1379,8 @@ export function buildCanonicalRoute(
         basePath =
           input.futbolTab === 'rbtv'
             ? '/deportes/rbtv'
+            : input.futbolTab === 'globe'
+            ? '/deportes/globo'
             : input.futbolTab === 'channels'
             ? '/deportes/canales'
             : input.futbolTab === 'standings'
