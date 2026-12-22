@@ -304,6 +304,7 @@ export interface CineStudioRenderedPartOutput {
   tiktokHook?: string;
   tiktokCaption?: string;
   tiktokHashtags?: string[];
+  pinnedSearchComment?: string;
 }
 
 export interface CineStudioSocialCopy {

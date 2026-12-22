@@ -262,6 +262,57 @@ describe('studioChatPrompt helpers', () => {
     expect(tokenA).toBe(tokenB);
     expect(tokenA).toMatch(/^[A-F0-9]{64}$/);
   });
+
+  it('includes TikTok SEO fields in generated prompts and parses per-part tiktok metadata cleanly', () => {
+    const promptEs = buildMovieRecapChatPrompt({
+      title: 'In Time',
+      year: 2011,
+      partCount: 4,
+      targetDurationMin: 5,
+      lang: 'ES',
+      spoilerFree: true,
+    });
+    expect(promptEs).toContain('"tiktok"');
+    expect(promptEs).toContain('"description"');
+    expect(promptEs).toContain('"hashtags"');
+    expect(promptEs).toContain('"pinnedComment"');
+
+    const parsed = parseExternalRecapScriptJson(
+      JSON.stringify({
+        schemaVersion: '2.0',
+        movie: 'In Time',
+        year: '2011',
+        parts: [
+          {
+            part: 1,
+            hookTitle: 'Tu vida tiene un precio',
+            tiktok: {
+              description: 'En In Time (2011) cada segundo cuenta. ¿Qué harías tú? Parte 2 en el perfil 👇',
+              hashtags: ['InTime', '#resumendepeliculas', '#InTime', '#cienciaficcion', '#parte1'],
+              pinnedComment: 'Película: In Time (2011) — Parte 2 ya en el perfil 🎬',
+            },
+            segments: [
+              {
+                id: 'p1_s1',
+                type: 'narrator',
+                start: '00:01:00.000',
+                end: '00:01:05.000',
+                text: 'En este mundo el tiempo es la única moneda.',
+              },
+            ],
+          },
+        ],
+      })
+    );
+    expect(parsed.parts[0].tiktok?.description).toContain('In Time (2011)');
+    expect(parsed.parts[0].tiktok?.hashtags).toEqual([
+      '#InTime',
+      '#resumendepeliculas',
+      '#cienciaficcion',
+      '#parte1',
+    ]);
+    expect(parsed.parts[0].tiktok?.pinnedComment).toContain('In Time (2011)');
+  });
 });
 
 

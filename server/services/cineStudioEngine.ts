@@ -111,14 +111,57 @@ export async function moveFileCrossDeviceSafe(src: string, dest: string): Promis
 
 export type HlsSegmentCache = Map<string, Promise<Buffer | null>>;
 
+interface HlsFetchLimiter {
+  active: number;
+  maxConcurrent: number;
+  queue: Array<() => void>;
+}
+
+const hlsCacheLimiters = new WeakMap<HlsSegmentCache, HlsFetchLimiter>();
+
+function getHlsLimiter(cache: HlsSegmentCache, maxConcurrent = 4): HlsFetchLimiter {
+  let limiter = hlsCacheLimiters.get(cache);
+  if (!limiter) {
+    limiter = { active: 0, maxConcurrent: Math.max(1, maxConcurrent), queue: [] };
+    hlsCacheLimiters.set(cache, limiter);
+  }
+  return limiter;
+}
+
+async function runWithHlsLimiter<T>(cache: HlsSegmentCache | undefined, task: () => Promise<T>): Promise<T> {
+  if (!cache) return task();
+  const limiter = getHlsLimiter(cache, 4);
+  if (limiter.active >= limiter.maxConcurrent) {
+    await new Promise<void>((resolve) => {
+      limiter.queue.push(resolve);
+    });
+  }
+  limiter.active += 1;
+  try {
+    return await task();
+  } finally {
+    limiter.active = Math.max(0, limiter.active - 1);
+    const next = limiter.queue.shift();
+    if (next) next();
+  }
+}
+
 export async function fetchCachedHlsBinary(
   url: string,
   headers: Record<string, string>,
   cache?: HlsSegmentCache,
   maxEntries = 96
 ): Promise<Buffer | null> {
+  const fetchWithRetry = async (): Promise<Buffer | null> => {
+    const isLocal = url.startsWith(getLocalOrigin());
+    const first = await fetchBinarySafe(url, headers, isLocal).catch(() => null);
+    if (first && first.length >= 256) return first;
+    await new Promise((r) => setTimeout(r, 450));
+    return fetchBinarySafe(url, headers, isLocal).catch(() => null);
+  };
+
   if (!cache) {
-    return fetchBinarySafe(url, headers, url.startsWith(getLocalOrigin())).catch(() => null);
+    return fetchWithRetry();
   }
   const existing = cache.get(url);
   if (existing) return existing;
@@ -129,14 +172,12 @@ export async function fetchCachedHlsBinary(
     cache.delete(oldestKey);
   }
 
-  const reqPromise = fetchBinarySafe(url, headers, url.startsWith(getLocalOrigin()))
-    .catch(() => null)
-    .then((buf) => {
-      if (!buf) {
-        cache.delete(url);
-      }
-      return buf;
-    });
+  const reqPromise = runWithHlsLimiter(cache, fetchWithRetry).then((buf) => {
+    if (!buf) {
+      cache.delete(url);
+    }
+    return buf;
+  });
   cache.set(url, reqPromise);
   return reqPromise;
 }
@@ -156,7 +197,7 @@ export function prefetchHlsSegmentsForScene(opts: {
   const endTarget = opts.startSec + Math.max(2, opts.durationSec) + 2;
   const matching = tl.segments
     .filter((s) => s.startSec + s.durationSec > opts.startSec && s.startSec < endTarget)
-    .slice(0, Math.max(1, opts.maxSegments ?? 6));
+    .slice(0, Math.max(1, opts.maxSegments ?? 3));
   for (const seg of matching) {
     void fetchCachedHlsBinary(seg.url, tl.headers, opts.cache).catch(() => {});
   }
@@ -2137,7 +2178,7 @@ export async function renderCineStudioSceneClip(opts: {
       const initBuf = sanitizeFetchedMediaSegment(rawInitBuf, true);
 
       const segBuffers: Array<Buffer | null> = new Array(matchingSegs.length).fill(null);
-      const DL_BATCH = 6;
+      const DL_BATCH = 4;
       let consecutiveFailedBatches = 0;
       for (let i = 0; i < matchingSegs.length; i += DL_BATCH) {
         if (opts.signal?.aborted) break;
@@ -2769,7 +2810,7 @@ export async function renderCineStudioSceneClip(opts: {
   let lastIntegrity: Awaited<ReturnType<typeof verifyRenderedMp4Integrity>> | null = null;
   const sceneDeadline = Date.now() + 75_000;
   const isRemoteSourceDeadError = (msg: string): boolean =>
-    /403|404|410|429|50[0-4]|timeout|timed out|connection refused|connection reset|broken pipe|end of file|server returned|tls|invalid data found when processing input/i.test(
+    /403|404|410|424|429|4xx|failed dependency|50[0-4]|timeout|timed out|connection refused|connection reset|broken pipe|end of file|server returned|tls|invalid data found when processing input/i.test(
       msg
     );
 

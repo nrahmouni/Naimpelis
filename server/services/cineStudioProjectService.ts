@@ -489,6 +489,29 @@ function isHlsCandidateUrl(url: string): boolean {
   return /\.m3u8(\?|$)|\/api\/hls-proxy/i.test(url);
 }
 
+function extractUpstreamHostKey(rawUrl: string): string {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return '';
+  try {
+    const parsed = new URL(clean.startsWith('/') ? `http://127.0.0.1${clean}` : clean);
+    const wrapped = parsed.searchParams.get('url');
+    if (wrapped) {
+      try {
+        return new URL(wrapped).hostname.toLowerCase();
+      } catch {
+        // fall through
+      }
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host === '127.0.0.1' || host === 'localhost') {
+      return `${host}${parsed.pathname}`;
+    }
+    return host;
+  } catch {
+    return '';
+  }
+}
+
 export async function resolveWorkingSourceCandidate(opts: {
   project: Pick<
     CineStudioProject,
@@ -509,6 +532,7 @@ export async function resolveWorkingSourceCandidate(opts: {
   internalLocalFilePath?: string;
   forceAllMirrors?: boolean;
   excludeUrls?: Set<string>;
+  excludeHosts?: Set<string>;
 }): Promise<{
   candidate: ResolvedRecapStreamCandidate | null;
   hlsTimeline: HlsMovieTimeline | null;
@@ -530,7 +554,10 @@ export async function resolveWorkingSourceCandidate(opts: {
   }
 
   const cacheKey = opts.project.id;
-  const canUseCache = !opts.forceAllMirrors && (!opts.excludeUrls || opts.excludeUrls.size === 0);
+  const canUseCache =
+    !opts.forceAllMirrors &&
+    (!opts.excludeUrls || opts.excludeUrls.size === 0) &&
+    (!opts.excludeHosts || opts.excludeHosts.size === 0);
   if (canUseCache) {
     const cached = resolvedSourceCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now() && cached.value.candidate) {
@@ -539,10 +566,20 @@ export async function resolveWorkingSourceCandidate(opts: {
   }
 
   const excluded = opts.excludeUrls;
+  const excludedHosts = opts.excludeHosts;
+  const isCandidateExcluded = (url: string): boolean => {
+    if (excluded?.has(url)) return true;
+    if (excludedHosts && excludedHosts.size > 0) {
+      const hostKey = extractUpstreamHostKey(url);
+      if (hostKey && excludedHosts.has(hostKey)) return true;
+    }
+    return false;
+  };
+
   const candidates: ResolvedRecapStreamCandidate[] = [];
   if (opts.project.directUrl) {
     const clean = opts.project.directUrl.trim();
-    if (!excluded?.has(clean)) {
+    if (!isCandidateExcluded(clean)) {
       let allowDirect = clean.startsWith('/api/');
       if (!allowDirect && /^https?:\/\//i.test(clean)) {
         const check = await validateSafeOutboundUrl(clean).catch(() => ({ safe: false as const }));
@@ -550,7 +587,7 @@ export async function resolveWorkingSourceCandidate(opts: {
       }
       if (allowDirect) {
         const built = buildStreamCandidateFromUrl(clean, opts.project.preferLang || 'ES');
-        if (built && !excluded?.has(built.streamUrl)) candidates.push(built);
+        if (built && !isCandidateExcluded(built.streamUrl)) candidates.push(built);
       }
     }
   }
@@ -571,7 +608,9 @@ export async function resolveWorkingSourceCandidate(opts: {
       directUrl: opts.project.directUrl,
       forceAllMirrors: forceAll,
     }).catch((): ResolvedRecapStreamCandidate[] => []);
-    return excluded?.size ? list.filter((c) => !excluded.has(c.streamUrl)) : list;
+    return excluded?.size || excludedHosts?.size
+      ? list.filter((c) => !isCandidateExcluded(c.streamUrl))
+      : list;
   };
 
   if (candidates.length === 0) {
@@ -581,7 +620,7 @@ export async function resolveWorkingSourceCandidate(opts: {
 
   const probeList = async (list: ResolvedRecapStreamCandidate[]) => {
     for (const cand of list) {
-      if (excluded?.has(cand.streamUrl)) continue;
+      if (isCandidateExcluded(cand.streamUrl)) continue;
       const isHls = isHlsCandidateUrl(cand.streamUrl);
       const probe = await probeRecapStreamCandidateHealth(cand).catch(() => ({
         healthy: false,
@@ -618,7 +657,7 @@ export async function resolveWorkingSourceCandidate(opts: {
   // Fetch all fallback mirrors (Shark, Gnula, etc.) if initial pass had no healthy unexcluded match
   const fallbackList = await fetchCandidates(true);
   const unseenFallback = fallbackList.filter(
-    (fb) => !excluded?.has(fb.streamUrl) && !candidates.some((c) => c.streamUrl === fb.streamUrl)
+    (fb) => !isCandidateExcluded(fb.streamUrl) && !candidates.some((c) => c.streamUrl === fb.streamUrl)
   );
   if (unseenFallback.length > 0) {
     const fallbackMatch = await probeList(unseenFallback);
@@ -633,7 +672,7 @@ export async function resolveWorkingSourceCandidate(opts: {
 
   // Last-resort fallback for valid HLS playlists
   for (const cand of candidates) {
-    if (excluded?.has(cand.streamUrl)) continue;
+    if (isCandidateExcluded(cand.streamUrl)) continue;
     if (isHlsCandidateUrl(cand.streamUrl)) {
       const tl = await parseHlsMovieTimeline(cand.streamUrl).catch(() => null);
       if (tl && tl.segments.length >= 4) {
@@ -1347,27 +1386,37 @@ async function executeAnalyzePipeline(
           originalJsonUrl: `${baseFiles}/original_script.json`,
           optimizedJsonUrl: `${baseFiles}/optimized_script_v2.json`,
           socialCopy: {
-            youtubeTitle: parsedScript.parts[0]?.hookTitle || project.title,
-            tiktokHook: parsedScript.parts[0]?.hookTitle || project.title,
+            youtubeTitle: parsedScript.parts[0]?.tiktok?.hook || parsedScript.parts[0]?.hookTitle || project.title,
+            tiktokHook: parsedScript.parts[0]?.tiktok?.hook || parsedScript.parts[0]?.hookTitle || project.title,
             description:
+              parsedScript.parts[0]?.tiktok?.description ||
               tmdbMeta.overview ||
               (isEnglishJson ? `Vertical recap of ${project.title}` : `Resumen vertical de ${project.title}`),
-            hashtags: isEnglishJson
-              ? ['#movies', '#recap', '#film', '#fyp']
-              : ['#cine', '#resumen', '#peliculas', '#series'],
+            hashtags:
+              parsedScript.parts[0]?.tiktok?.hashtags && parsedScript.parts[0].tiktok.hashtags.length > 0
+                ? parsedScript.parts[0].tiktok.hashtags
+                : isEnglishJson
+                  ? ['#movies', '#recap', '#film', '#fyp']
+                  : ['#cine', '#resumen', '#peliculas', '#series'],
             chaptersText: parsedScript.parts
               .map((p) => `${isEnglishJson ? 'Part' : 'Parte'} ${p.partNumber}: ${p.hookTitle}`)
               .join('\n'),
           },
           partSocialCopy: parsedScript.parts.map((p) => ({
             partIndex: p.partNumber - 1,
-            tiktokHook: p.hookTitle,
-            tiktokCaption: p.cliffhanger
-              ? `${p.hookTitle} · ${p.cliffhanger}`
-              : `${project.title} — ${isEnglishJson ? 'Part' : 'Parte'} ${p.partNumber}`,
-            tiktokHashtags: isEnglishJson
-              ? ['#movies', '#recap', '#fyp']
-              : ['#cine', '#resumen', '#fyp'],
+            tiktokHook: p.tiktok?.hook || p.hookTitle,
+            tiktokCaption:
+              p.tiktok?.description ||
+              (p.cliffhanger
+                ? `${p.hookTitle} · ${p.cliffhanger}`
+                : `${project.title} — ${isEnglishJson ? 'Part' : 'Parte'} ${p.partNumber}`),
+            ...(p.tiktok?.pinnedComment ? { pinnedSearchComment: p.tiktok.pinnedComment } : {}),
+            tiktokHashtags:
+              p.tiktok?.hashtags && p.tiktok.hashtags.length > 0
+                ? p.tiktok.hashtags
+                : isEnglishJson
+                  ? ['#movies', '#recap', '#fyp']
+                  : ['#cine', '#resumen', '#fyp'],
           })),
         };
         project.synopsis = tmdbMeta.overview || buildDeterministicSynopsis(project);
@@ -2449,6 +2498,7 @@ async function executeRenderPipeline(
     let activeCand = resolved.candidate;
     let activeHls = resolved.hlsTimeline;
     const failedSourceUrls = new Set<string>();
+    const failedSourceHosts = new Set<string>();
     const hlsSegmentCache: HlsSegmentCache = new Map();
     const sourceSpecCache: { value: ClipVideoSpec | null } = { value: null };
     let sourceGeneration = 0;
@@ -2468,17 +2518,24 @@ async function executeRenderPipeline(
         const prevUrl = activeCand.streamUrl;
         if (forceAllMirrors && failedUrl) {
           failedSourceUrls.add(failedUrl);
+          const hostKey = extractUpstreamHostKey(failedUrl);
+          if (hostKey) failedSourceHosts.add(hostKey);
         }
         resolvedSourceCache.delete(project.id);
         const refreshed = await resolveWorkingSourceCandidate({
           project,
           forceAllMirrors,
-          ...(forceAllMirrors ? { excludeUrls: failedSourceUrls } : {}),
+          ...(forceAllMirrors
+            ? { excludeUrls: failedSourceUrls, excludeHosts: failedSourceHosts }
+            : {}),
         }).catch(() => null);
+        const refreshedHost = refreshed?.candidate ? extractUpstreamHostKey(refreshed.candidate.streamUrl) : '';
         if (
           !refreshed?.candidate ||
           signal.aborted ||
-          (forceAllMirrors && failedSourceUrls.has(refreshed.candidate.streamUrl))
+          (forceAllMirrors &&
+            (failedSourceUrls.has(refreshed.candidate.streamUrl) ||
+              (refreshedHost && failedSourceHosts.has(refreshedHost))))
         ) {
           return false;
         }
@@ -2505,18 +2562,6 @@ async function executeRenderPipeline(
     const renderedSlots: Array<{ scene: CineStudioSceneClip; mp4Path: string; durationSec: number } | null> =
       new Array(project.scenes.length).fill(null);
 
-    if (activeHls && activeHls.segments.length > 0) {
-      for (let p = 0; p < Math.min(sceneConcurrency, project.scenes.length); p += 1) {
-        const sc = project.scenes[p];
-        prefetchHlsSegmentsForScene({
-          hlsTimeline: activeHls,
-          startSec: Math.max(0, sc.sourceStartSec + sc.trimInSec),
-          durationSec: Math.max(3, sc.sourceDurationSec),
-          cache: hlsSegmentCache,
-        });
-      }
-    }
-
     const sceneAbort = new AbortController();
     const onParentAbortScene = () => sceneAbort.abort();
     signal.addEventListener('abort', onParentAbortScene, { once: true });
@@ -2532,7 +2577,7 @@ async function executeRenderPipeline(
         const sc = project.scenes[i];
         const outPath = path.join(workDir, `rendered_${sc.id}_${i}.mp4`);
 
-        // Prefetch upcoming scene segments ahead of the active worker window
+        // Gently prefetch 3 segments of the next scene ahead of the active worker window (throttled by global semaphore)
         const prefetchIdx = i + sceneConcurrency;
         if (activeHls && prefetchIdx < project.scenes.length) {
           const nextSc = project.scenes[prefetchIdx];
@@ -2541,6 +2586,7 @@ async function executeRenderPipeline(
             startSec: Math.max(0, nextSc.sourceStartSec + nextSc.trimInSec),
             durationSec: Math.max(3, nextSc.sourceDurationSec),
             cache: hlsSegmentCache,
+            maxSegments: 3,
           });
         }
 
@@ -2578,8 +2624,10 @@ async function executeRenderPipeline(
           errorReason: (e as Error)?.message || 'error inesperado',
         }));
 
-        // Step 3b: Refresh signed HLS URL / token first (long 30+ scene renders often outlive CDN tokens)
+        // Step 3b: Cooldown + refresh signed HLS URL / token first (recovers from transient 424/429/SSL bursts)
         if (!result.ok && resolved.sourceKind !== 'synthetic' && !sceneAbort.signal.aborted) {
+          await new Promise((r) => setTimeout(r, 1200));
+          if (sceneAbort.signal.aborted) return;
           emitSceneStage('renovando enlace de vídeo');
           const refreshedOk = await refreshSourceLocked(gen, false);
           if (refreshedOk && !sceneAbort.signal.aborted) {
@@ -2608,10 +2656,10 @@ async function executeRenderPipeline(
           }
         }
 
-        // Step 3c: Mirror failover across up to 2 alternative servers if primary still fails
+        // Step 3c: Mirror failover across up to 3 alternative hosts if primary still fails
         if (!result.ok && resolved.sourceKind !== 'synthetic' && !sceneAbort.signal.aborted) {
-          for (let mirrorAttempt = 0; mirrorAttempt < 2 && !result.ok && !sceneAbort.signal.aborted; mirrorAttempt += 1) {
-            project.statusMessage = `Cambiando de servidor (${mirrorAttempt + 1}/2) para escena ${i + 1}/${project.scenes.length} (${sc.actTitle})...`;
+          for (let mirrorAttempt = 0; mirrorAttempt < 3 && !result.ok && !sceneAbort.signal.aborted; mirrorAttempt += 1) {
+            project.statusMessage = `Cambiando de servidor (${mirrorAttempt + 1}/3) para escena ${i + 1}/${project.scenes.length} (${sc.actTitle})...`;
             project.updatedAt = Date.now();
             broadcastProjectUpdate(project);
 
@@ -2644,10 +2692,10 @@ async function executeRenderPipeline(
 
         if (!result.ok) {
           if (sceneAbort.signal.aborted) return;
-          const cleanReason = String(result.errorReason || 'fallo de codificación')
+          const rawReason = String(result.errorReason || 'fallo de codificación')
             .replace(/\s+/g, ' ')
-            .trim()
-            .slice(0, 180);
+            .trim();
+          const cleanReason = rawReason.length > 220 ? rawReason.slice(-220) : rawReason;
           fatalSceneError = new Error(
             `No se pudo renderizar la escena ${i + 1}/${project.scenes.length} (${sc.actTitle}): ${cleanReason}`
           );
@@ -2871,6 +2919,9 @@ async function executeRenderPipeline(
                 (isEnglishPart
                   ? ['#movies', '#movierecap', '#filmclips', `#part${p + 1}`, '#fyp']
                   : ['#peliculas', '#clipsdepeliculas', '#tiktokcine', `#parte${p + 1}`, '#fyp']),
+              ...(matchedCopy?.pinnedSearchComment
+                ? { pinnedSearchComment: matchedCopy.pinnedSearchComment }
+                : {}),
             };
           }
         }

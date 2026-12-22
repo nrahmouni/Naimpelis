@@ -495,7 +495,18 @@ export function runFfmpegClipRender(
       if (code === 0) {
         resolve();
       } else {
-        reject(new Error(`FFmpeg exited ${code}: ${stderr.slice(-500)}`));
+        const cleanLines = stderr
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(
+            (l) =>
+              Boolean(l) &&
+              !/^(?:ffmpeg version |built with |configuration:|lib(?:av|sw|postproc)\w+\s+\d+\.|Press \[q\]|Input #|Output #|Stream mapping:|Metadata:|Duration:|Stream #)/i.test(
+                l
+              )
+          );
+        const concise = (cleanLines.slice(-4).join(' | ') || stderr.slice(-400)).slice(-420);
+        reject(new Error(`FFmpeg exited ${code}: ${concise}`));
       }
     });
   });

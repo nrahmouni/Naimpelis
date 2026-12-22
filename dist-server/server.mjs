@@ -55726,6 +55726,21 @@ var CINESTUDIO_V2_JSON_SCHEMA = {
               }
             ]
           },
+          tiktok: {
+            type: "object",
+            description: "Ready-to-paste TikTok SEO copy for this part (description, targeted hashtags, and optional pinned search comment).",
+            properties: {
+              hook: { type: "string", maxLength: 120 },
+              description: { type: "string", maxLength: 360 },
+              hashtags: {
+                type: "array",
+                minItems: 4,
+                maxItems: 10,
+                items: { type: "string", maxLength: 42 }
+              },
+              pinnedComment: { type: "string", maxLength: 180 }
+            }
+          },
           segments: {
             type: "array",
             minItems: 1,
@@ -55965,6 +55980,11 @@ function buildCineStudioV2ExampleJson(opts) {
         cliffhanger: {
           text: isEn ? "How much longer can he survive on borrowed time?" : "\xBFCu\xE1nto tiempo m\xE1s podr\xE1 seguir sobreviviendo?",
           mode: "metadata"
+        },
+        tiktok: {
+          description: isEn ? `In "${movie}" (${year}), time is literally money and running out means instant death. Would you survive in this world? Part 2 already on the profile \u{1F447}` : `En "${movie}" (${year}), el tiempo es dinero y quedarte sin minutos significa morir al instante. \xBFCu\xE1nto sobrevivir\xEDas t\xFA? Parte 2 en el perfil \u{1F447}`,
+          hashtags: isEn ? ["#intime", "#movierecap", "#scifimovies", "#moviesexplained", "#justintimberlake", "#filmclips", "#part1"] : ["#intime", "#resumendepeliculas", "#peliculasdecienciaficcion", "#peliculasrecomendadas", "#cine", "#clipsdepeliculas", "#parte1"],
+          pinnedComment: isEn ? `Movie name: ${movie} (${year}) \u2014 full recap Part 2 on profile \u{1F3AC}` : `Pel\xEDcula: ${movie} (${year}) \u2014 \xBFqu\xE9 te pareci\xF3 este inicio? Parte 2 ya disponible \u{1F3AC}`
         }
       }
     ]
@@ -56229,6 +56249,10 @@ function buildMovieRecapChatPrompt(opts) {
       '  * Plays 100% original movie audio with NO narrator. Duration: 3 to 8 seconds with ~0.4s breathing room before/after speech. Put the exact .srt line in "dialogue" (no "text" field).',
       '- Camera modes ("camera"): vary naturally across "static", "slow_zoom_in", "slow_zoom_out", "pan_center", "pan_left", "pan_right", "smart_follow", "detail_focus", "auto" (do NOT repeat "slow_zoom" on every shot).',
       '- Hooks & Cliffhangers: Start immediately on scene 1 (no intros/greetings). Put "cliffhanger": {"text": "...", "mode": "metadata"} (or "overlay" / "none") \u2014 no generic closing slogans.',
+      '- TikTok SEO per part ("tiktok" object inside EVERY part \u2014 MANDATORY for fast copy-paste publishing):',
+      '  * "description": 1-2 punchy SEO lines tailored to THAT specific part (naturally weaving in the movie/series title, genre, actors or premise + a comment-driving question or Part N+1 CTA, max 280 chars).',
+      '  * "hashtags": 5 to 8 high-intent SEO #hashtags specific to the movie/series, genre, lead actors, and recap niche (e.g. #movietitle, #movierecap, #scifimovies, #moviesexplained, #part1). Avoid spammy filler.',
+      '  * "pinnedComment": short first comment / TikTok search phrase ("lupa SEO") to pin right after uploading (e.g. movie title + year + question or pointer to next part).',
       "",
       "STRUCTURE & PACING:",
       `1. Split into exactly ${opts.partCount} independent parts (~${partSec}s each, ${minSegs}-${maxSegs} segments per part).`,
@@ -56276,6 +56300,10 @@ function buildMovieRecapChatPrompt(opts) {
     '  * Duraci\xF3n obligatoria: 3 a 8 segundos dejando ~0,4 s de margen antes y despu\xE9s de la frase. Pon el di\xE1logo real del .srt en "dialogue" (sin campo "text").',
     '- C\xE1mara ("camera"): var\xEDa de forma natural entre "static", "slow_zoom_in", "slow_zoom_out", "pan_center", "pan_left", "pan_right", "smart_follow", "detail_focus" o "auto" (NO repitas "slow_zoom" en todos los segmentos).',
     '- Ganchos y cliffhangers: empieza directamente en la primera escena (cero saludos ni intros). Usa "cliffhanger": {"text": "...", "mode": "metadata"} (u "overlay" / "none") sin textos gen\xE9ricos de cierre.',
+    '- SEO de TikTok listo para copiar y pegar ("tiktok" dentro de CADA parte \u2014 OBLIGATORIO):',
+    '  * "description": descripci\xF3n SEO potente y natural de 1-2 frases pensada para ESA parte concreta (incluye t\xEDtulo real de la obra, g\xE9nero/premisa o actor protagonista + pregunta que genere comentarios o llamada a la siguiente parte, m\xE1x. 280 caracteres).',
+    '  * "hashtags": entre 5 y 8 hashtags SEO espec\xEDficos y buscados en TikTok mezclando t\xEDtulo/saga, g\xE9nero, actor principal y nicho de recaps (ej. #intime, #resumendepeliculas, #peliculasdecienciaficcion, #peliculasrecomendadas, #parte1). Evita relleno gen\xE9rico in\xFAtil.',
+    '  * "pinnedComment": primer comentario fijado / "lupa SEO" con palabras clave de b\xFAsqueda (t\xEDtulo + a\xF1o + pregunta o aviso de la siguiente parte) para posicionar el v\xEDdeo en el buscador de TikTok.',
     "",
     "ESTRUCTURA Y RITMO DEL MONTAJE:",
     `1. Divide el resumen en exactamente ${opts.partCount} partes independientes (~${partSec} segundos por parte, ${minSegs}-${maxSegs} segmentos por parte).`,
@@ -56286,7 +56314,7 @@ function buildMovieRecapChatPrompt(opts) {
     "- MUY IMPORTANTE: CineStudio Pro importa tu salida directamente con JSON.parse().",
     '- Si tu chat permite generar un archivo descargable, entr\xE9galo como archivo .json; si respondes en texto, devuelve \xDANICAMENTE un objeto JSON v\xE1lido que empiece por "{" y termine por "}".',
     '- PROHIBIDO: texto antes o despu\xE9s del JSON, saludos, explicaciones, comentarios (//), comas colgantes o truncar partes con "...".',
-    `- Verifica internamente antes de responder que: (a) hay exactamente ${opts.partCount} partes completas; (b) cada intervalo tiene end > start dentro del .srt; (c) el JSON parsea sin errores.`,
+    `- Verifica internamente antes de responder que: (a) hay exactamente ${opts.partCount} partes completas; (b) cada intervalo tiene end > start dentro del .srt; (c) cada parte incluye su objeto "tiktok" con description, hashtags y pinnedComment; (d) el JSON parsea sin errores.`,
     "",
     "ESTRUCTURA JSON V2 EXACTA QUE DEBES SEGUIR:",
     exampleV2
@@ -56486,6 +56514,41 @@ function parseExternalRecapScriptJson(raw) {
       cliffhanger = cleanLine(chObj.text, 160);
       cliffhangerMode = normalizeCliffhangerMode(chObj.mode);
     }
+    let parsedTiktok;
+    const rawTiktok = (partRec.tiktok && typeof partRec.tiktok === "object" && !Array.isArray(partRec.tiktok) ? partRec.tiktok : null) || (partRec.social && typeof partRec.social === "object" && !Array.isArray(partRec.social) ? partRec.social : null) || (partRec.seo && typeof partRec.seo === "object" && !Array.isArray(partRec.seo) ? partRec.seo : null);
+    if (rawTiktok) {
+      const tkHook = cleanLine(rawTiktok.hook ?? rawTiktok.title, 120) || void 0;
+      const tkDesc = cleanLine(
+        rawTiktok.description ?? rawTiktok.caption ?? rawTiktok.copy ?? rawTiktok.text,
+        360
+      );
+      const tkPinned = cleanLine(
+        rawTiktok.pinnedComment ?? rawTiktok.pinnedSearchComment ?? rawTiktok.lupaSeo ?? rawTiktok.firstComment ?? rawTiktok.comment,
+        180
+      ) || void 0;
+      const rawTagsSource = rawTiktok.hashtags ?? rawTiktok.tags;
+      const rawTagItems = Array.isArray(rawTagsSource) ? rawTagsSource.map((t) => String(t ?? "")) : typeof rawTagsSource === "string" ? rawTagsSource.split(/[\s,]+/) : [];
+      const seenTags = /* @__PURE__ */ new Set();
+      const tkHashtags = [];
+      for (const rawTag of rawTagItems) {
+        const cleaned = rawTag.trim().replace(/^#+/, "").replace(/[^\p{L}\p{N}_]+/gu, "");
+        if (!cleaned) continue;
+        const formatted = `#${cleaned.slice(0, 40)}`;
+        const key = formatted.toLowerCase();
+        if (seenTags.has(key)) continue;
+        seenTags.add(key);
+        tkHashtags.push(formatted);
+        if (tkHashtags.length >= 10) break;
+      }
+      if (tkDesc || tkHashtags.length > 0 || tkPinned || tkHook) {
+        parsedTiktok = {
+          ...tkHook ? { hook: tkHook } : {},
+          description: tkDesc,
+          hashtags: tkHashtags,
+          ...tkPinned ? { pinnedComment: tkPinned } : {}
+        };
+      }
+    }
     const builtPartSegments = [];
     let segCounter = 0;
     for (const rawSeg of rawSegs) {
@@ -56612,6 +56675,7 @@ function parseExternalRecapScriptJson(raw) {
         targetDurationSec,
         cliffhanger,
         cliffhangerMode,
+        ...parsedTiktok ? { tiktok: parsedTiktok } : {},
         segments: builtPartSegments
       });
     }
@@ -56694,7 +56758,8 @@ function parseExternalRecapScriptJson(raw) {
       cliffhanger: {
         text: p.cliffhanger,
         mode: p.cliffhangerMode
-      }
+      },
+      ...p.tiktok ? { tiktok: p.tiktok } : {}
     }))
   };
   return {
@@ -57159,7 +57224,13 @@ function runFfmpegClipRender(args, timeoutMs = 75e3, opts) {
       if (code === 0) {
         resolve();
       } else {
-        reject(new Error(`FFmpeg exited ${code}: ${stderr.slice(-500)}`));
+        const cleanLines = stderr.split(/\r?\n/).map((l) => l.trim()).filter(
+          (l) => Boolean(l) && !/^(?:ffmpeg version |built with |configuration:|lib(?:av|sw|postproc)\w+\s+\d+\.|Press \[q\]|Input #|Output #|Stream mapping:|Metadata:|Duration:|Stream #)/i.test(
+            l
+          )
+        );
+        const concise = (cleanLines.slice(-4).join(" | ") || stderr.slice(-400)).slice(-420);
+        reject(new Error(`FFmpeg exited ${code}: ${concise}`));
       }
     });
   });
@@ -60555,9 +60626,42 @@ async function moveFileCrossDeviceSafe(src, dest) {
     throw err;
   }
 }
+var hlsCacheLimiters = /* @__PURE__ */ new WeakMap();
+function getHlsLimiter(cache4, maxConcurrent = 4) {
+  let limiter = hlsCacheLimiters.get(cache4);
+  if (!limiter) {
+    limiter = { active: 0, maxConcurrent: Math.max(1, maxConcurrent), queue: [] };
+    hlsCacheLimiters.set(cache4, limiter);
+  }
+  return limiter;
+}
+async function runWithHlsLimiter(cache4, task) {
+  if (!cache4) return task();
+  const limiter = getHlsLimiter(cache4, 4);
+  if (limiter.active >= limiter.maxConcurrent) {
+    await new Promise((resolve) => {
+      limiter.queue.push(resolve);
+    });
+  }
+  limiter.active += 1;
+  try {
+    return await task();
+  } finally {
+    limiter.active = Math.max(0, limiter.active - 1);
+    const next = limiter.queue.shift();
+    if (next) next();
+  }
+}
 async function fetchCachedHlsBinary(url, headers2, cache4, maxEntries = 96) {
+  const fetchWithRetry = async () => {
+    const isLocal = url.startsWith(getLocalOrigin());
+    const first = await fetchBinarySafe(url, headers2, isLocal).catch(() => null);
+    if (first && first.length >= 256) return first;
+    await new Promise((r) => setTimeout(r, 450));
+    return fetchBinarySafe(url, headers2, isLocal).catch(() => null);
+  };
   if (!cache4) {
-    return fetchBinarySafe(url, headers2, url.startsWith(getLocalOrigin())).catch(() => null);
+    return fetchWithRetry();
   }
   const existing = cache4.get(url);
   if (existing) return existing;
@@ -60566,7 +60670,7 @@ async function fetchCachedHlsBinary(url, headers2, cache4, maxEntries = 96) {
     if (oldestKey === void 0) break;
     cache4.delete(oldestKey);
   }
-  const reqPromise = fetchBinarySafe(url, headers2, url.startsWith(getLocalOrigin())).catch(() => null).then((buf) => {
+  const reqPromise = runWithHlsLimiter(cache4, fetchWithRetry).then((buf) => {
     if (!buf) {
       cache4.delete(url);
     }
@@ -60583,7 +60687,7 @@ function prefetchHlsSegmentsForScene(opts) {
     });
   }
   const endTarget = opts.startSec + Math.max(2, opts.durationSec) + 2;
-  const matching = tl.segments.filter((s) => s.startSec + s.durationSec > opts.startSec && s.startSec < endTarget).slice(0, Math.max(1, opts.maxSegments ?? 6));
+  const matching = tl.segments.filter((s) => s.startSec + s.durationSec > opts.startSec && s.startSec < endTarget).slice(0, Math.max(1, opts.maxSegments ?? 3));
   for (const seg of matching) {
     void fetchCachedHlsBinary(seg.url, tl.headers, opts.cache).catch(() => {
     });
@@ -62025,7 +62129,7 @@ async function renderCineStudioSceneClip(opts) {
       ) : null;
       const initBuf = sanitizeFetchedMediaSegment(rawInitBuf, true);
       const segBuffers = new Array(matchingSegs.length).fill(null);
-      const DL_BATCH = 6;
+      const DL_BATCH = 4;
       let consecutiveFailedBatches = 0;
       for (let i = 0; i < matchingSegs.length; i += DL_BATCH) {
         if (opts.signal?.aborted) break;
@@ -62508,7 +62612,7 @@ async function renderCineStudioSceneClip(opts) {
   let lastErrorReason = "";
   let lastIntegrity = null;
   const sceneDeadline = Date.now() + 75e3;
-  const isRemoteSourceDeadError = (msg) => /403|404|410|429|50[0-4]|timeout|timed out|connection refused|connection reset|broken pipe|end of file|server returned|tls|invalid data found when processing input/i.test(
+  const isRemoteSourceDeadError = (msg) => /403|404|410|424|429|4xx|failed dependency|50[0-4]|timeout|timed out|connection refused|connection reset|broken pipe|end of file|server returned|tls|invalid data found when processing input/i.test(
     msg
   );
   const tryAttempt = async (label, attempt) => {
@@ -63848,6 +63952,27 @@ function normalizeVoiceProvider(raw) {
 function isHlsCandidateUrl(url) {
   return /\.m3u8(\?|$)|\/api\/hls-proxy/i.test(url);
 }
+function extractUpstreamHostKey(rawUrl) {
+  const clean = String(rawUrl || "").trim();
+  if (!clean) return "";
+  try {
+    const parsed = new URL(clean.startsWith("/") ? `http://127.0.0.1${clean}` : clean);
+    const wrapped = parsed.searchParams.get("url");
+    if (wrapped) {
+      try {
+        return new URL(wrapped).hostname.toLowerCase();
+      } catch {
+      }
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (host === "127.0.0.1" || host === "localhost") {
+      return `${host}${parsed.pathname}`;
+    }
+    return host;
+  } catch {
+    return "";
+  }
+}
 async function resolveWorkingSourceCandidate(opts) {
   const localPath = opts.internalLocalFilePath || internalSourcePaths.get(opts.project.id);
   if (localPath && fs19.existsSync(localPath)) {
@@ -63863,7 +63988,7 @@ async function resolveWorkingSourceCandidate(opts) {
     };
   }
   const cacheKey = opts.project.id;
-  const canUseCache = !opts.forceAllMirrors && (!opts.excludeUrls || opts.excludeUrls.size === 0);
+  const canUseCache = !opts.forceAllMirrors && (!opts.excludeUrls || opts.excludeUrls.size === 0) && (!opts.excludeHosts || opts.excludeHosts.size === 0);
   if (canUseCache) {
     const cached = resolvedSourceCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now() && cached.value.candidate) {
@@ -63871,10 +63996,19 @@ async function resolveWorkingSourceCandidate(opts) {
     }
   }
   const excluded = opts.excludeUrls;
+  const excludedHosts = opts.excludeHosts;
+  const isCandidateExcluded = (url) => {
+    if (excluded?.has(url)) return true;
+    if (excludedHosts && excludedHosts.size > 0) {
+      const hostKey = extractUpstreamHostKey(url);
+      if (hostKey && excludedHosts.has(hostKey)) return true;
+    }
+    return false;
+  };
   const candidates = [];
   if (opts.project.directUrl) {
     const clean = opts.project.directUrl.trim();
-    if (!excluded?.has(clean)) {
+    if (!isCandidateExcluded(clean)) {
       let allowDirect = clean.startsWith("/api/");
       if (!allowDirect && /^https?:\/\//i.test(clean)) {
         const check = await validateSafeOutboundUrl(clean).catch(() => ({ safe: false }));
@@ -63882,7 +64016,7 @@ async function resolveWorkingSourceCandidate(opts) {
       }
       if (allowDirect) {
         const built = buildStreamCandidateFromUrl(clean, opts.project.preferLang || "ES");
-        if (built && !excluded?.has(built.streamUrl)) candidates.push(built);
+        if (built && !isCandidateExcluded(built.streamUrl)) candidates.push(built);
       }
     }
   }
@@ -63902,7 +64036,7 @@ async function resolveWorkingSourceCandidate(opts) {
       directUrl: opts.project.directUrl,
       forceAllMirrors: forceAll
     }).catch(() => []);
-    return excluded?.size ? list.filter((c) => !excluded.has(c.streamUrl)) : list;
+    return excluded?.size || excludedHosts?.size ? list.filter((c) => !isCandidateExcluded(c.streamUrl)) : list;
   };
   if (candidates.length === 0) {
     const resolvedList = await fetchCandidates(Boolean(opts.forceAllMirrors));
@@ -63910,7 +64044,7 @@ async function resolveWorkingSourceCandidate(opts) {
   }
   const probeList = async (list) => {
     for (const cand of list) {
-      if (excluded?.has(cand.streamUrl)) continue;
+      if (isCandidateExcluded(cand.streamUrl)) continue;
       const isHls = isHlsCandidateUrl(cand.streamUrl);
       const probe = await probeRecapStreamCandidateHealth(cand).catch(() => ({
         healthy: false,
@@ -63944,7 +64078,7 @@ async function resolveWorkingSourceCandidate(opts) {
   }
   const fallbackList = await fetchCandidates(true);
   const unseenFallback = fallbackList.filter(
-    (fb) => !excluded?.has(fb.streamUrl) && !candidates.some((c) => c.streamUrl === fb.streamUrl)
+    (fb) => !isCandidateExcluded(fb.streamUrl) && !candidates.some((c) => c.streamUrl === fb.streamUrl)
   );
   if (unseenFallback.length > 0) {
     const fallbackMatch = await probeList(unseenFallback);
@@ -63957,7 +64091,7 @@ async function resolveWorkingSourceCandidate(opts) {
     candidates.push(...unseenFallback);
   }
   for (const cand of candidates) {
-    if (excluded?.has(cand.streamUrl)) continue;
+    if (isCandidateExcluded(cand.streamUrl)) continue;
     if (isHlsCandidateUrl(cand.streamUrl)) {
       const tl = await parseHlsMovieTimeline(cand.streamUrl).catch(() => null);
       if (tl && tl.segments.length >= 4) {
@@ -64499,17 +64633,18 @@ async function executeAnalyzePipeline(project, projectDir, input, internalOpts) 
           originalJsonUrl: `${baseFiles}/original_script.json`,
           optimizedJsonUrl: `${baseFiles}/optimized_script_v2.json`,
           socialCopy: {
-            youtubeTitle: parsedScript.parts[0]?.hookTitle || project.title,
-            tiktokHook: parsedScript.parts[0]?.hookTitle || project.title,
-            description: tmdbMeta.overview || (isEnglishJson ? `Vertical recap of ${project.title}` : `Resumen vertical de ${project.title}`),
-            hashtags: isEnglishJson ? ["#movies", "#recap", "#film", "#fyp"] : ["#cine", "#resumen", "#peliculas", "#series"],
+            youtubeTitle: parsedScript.parts[0]?.tiktok?.hook || parsedScript.parts[0]?.hookTitle || project.title,
+            tiktokHook: parsedScript.parts[0]?.tiktok?.hook || parsedScript.parts[0]?.hookTitle || project.title,
+            description: parsedScript.parts[0]?.tiktok?.description || tmdbMeta.overview || (isEnglishJson ? `Vertical recap of ${project.title}` : `Resumen vertical de ${project.title}`),
+            hashtags: parsedScript.parts[0]?.tiktok?.hashtags && parsedScript.parts[0].tiktok.hashtags.length > 0 ? parsedScript.parts[0].tiktok.hashtags : isEnglishJson ? ["#movies", "#recap", "#film", "#fyp"] : ["#cine", "#resumen", "#peliculas", "#series"],
             chaptersText: parsedScript.parts.map((p) => `${isEnglishJson ? "Part" : "Parte"} ${p.partNumber}: ${p.hookTitle}`).join("\n")
           },
           partSocialCopy: parsedScript.parts.map((p) => ({
             partIndex: p.partNumber - 1,
-            tiktokHook: p.hookTitle,
-            tiktokCaption: p.cliffhanger ? `${p.hookTitle} \xB7 ${p.cliffhanger}` : `${project.title} \u2014 ${isEnglishJson ? "Part" : "Parte"} ${p.partNumber}`,
-            tiktokHashtags: isEnglishJson ? ["#movies", "#recap", "#fyp"] : ["#cine", "#resumen", "#fyp"]
+            tiktokHook: p.tiktok?.hook || p.hookTitle,
+            tiktokCaption: p.tiktok?.description || (p.cliffhanger ? `${p.hookTitle} \xB7 ${p.cliffhanger}` : `${project.title} \u2014 ${isEnglishJson ? "Part" : "Parte"} ${p.partNumber}`),
+            ...p.tiktok?.pinnedComment ? { pinnedSearchComment: p.tiktok.pinnedComment } : {},
+            tiktokHashtags: p.tiktok?.hashtags && p.tiktok.hashtags.length > 0 ? p.tiktok.hashtags : isEnglishJson ? ["#movies", "#recap", "#fyp"] : ["#cine", "#resumen", "#fyp"]
           }))
         };
         project.synopsis = tmdbMeta.overview || buildDeterministicSynopsis(project);
@@ -65426,6 +65561,7 @@ async function executeRenderPipeline(project, signal) {
     let activeCand = resolved.candidate;
     let activeHls = resolved.hlsTimeline;
     const failedSourceUrls = /* @__PURE__ */ new Set();
+    const failedSourceHosts = /* @__PURE__ */ new Set();
     const hlsSegmentCache = /* @__PURE__ */ new Map();
     const sourceSpecCache = { value: null };
     let sourceGeneration = 0;
@@ -65440,14 +65576,17 @@ async function executeRenderPipeline(project, signal) {
         const prevUrl = activeCand.streamUrl;
         if (forceAllMirrors && failedUrl) {
           failedSourceUrls.add(failedUrl);
+          const hostKey = extractUpstreamHostKey(failedUrl);
+          if (hostKey) failedSourceHosts.add(hostKey);
         }
         resolvedSourceCache.delete(project.id);
         const refreshed = await resolveWorkingSourceCandidate({
           project,
           forceAllMirrors,
-          ...forceAllMirrors ? { excludeUrls: failedSourceUrls } : {}
+          ...forceAllMirrors ? { excludeUrls: failedSourceUrls, excludeHosts: failedSourceHosts } : {}
         }).catch(() => null);
-        if (!refreshed?.candidate || signal.aborted || forceAllMirrors && failedSourceUrls.has(refreshed.candidate.streamUrl)) {
+        const refreshedHost = refreshed?.candidate ? extractUpstreamHostKey(refreshed.candidate.streamUrl) : "";
+        if (!refreshed?.candidate || signal.aborted || forceAllMirrors && (failedSourceUrls.has(refreshed.candidate.streamUrl) || refreshedHost && failedSourceHosts.has(refreshedHost))) {
           return false;
         }
         const urlChanged = refreshed.candidate.streamUrl !== prevUrl;
@@ -65470,17 +65609,6 @@ async function executeRenderPipeline(project, signal) {
     const cpuCount = Math.max(2, os8.cpus().length || 4);
     const ffmpegThreads = Math.max(2, Math.floor(cpuCount / sceneConcurrency));
     const renderedSlots = new Array(project.scenes.length).fill(null);
-    if (activeHls && activeHls.segments.length > 0) {
-      for (let p = 0; p < Math.min(sceneConcurrency, project.scenes.length); p += 1) {
-        const sc = project.scenes[p];
-        prefetchHlsSegmentsForScene({
-          hlsTimeline: activeHls,
-          startSec: Math.max(0, sc.sourceStartSec + sc.trimInSec),
-          durationSec: Math.max(3, sc.sourceDurationSec),
-          cache: hlsSegmentCache
-        });
-      }
-    }
     const sceneAbort = new AbortController();
     const onParentAbortScene = () => sceneAbort.abort();
     signal.addEventListener("abort", onParentAbortScene, { once: true });
@@ -65501,7 +65629,8 @@ async function executeRenderPipeline(project, signal) {
             hlsTimeline: activeHls,
             startSec: Math.max(0, nextSc.sourceStartSec + nextSc.trimInSec),
             durationSec: Math.max(3, nextSc.sourceDurationSec),
-            cache: hlsSegmentCache
+            cache: hlsSegmentCache,
+            maxSegments: 3
           });
         }
         project.statusMessage = `Renderizando escena ${completedScenes + 1}/${project.scenes.length} (${sc.actTitle})...`;
@@ -65535,6 +65664,8 @@ async function executeRenderPipeline(project, signal) {
           errorReason: e?.message || "error inesperado"
         }));
         if (!result.ok && resolved.sourceKind !== "synthetic" && !sceneAbort.signal.aborted) {
+          await new Promise((r) => setTimeout(r, 1200));
+          if (sceneAbort.signal.aborted) return;
           emitSceneStage("renovando enlace de v\xEDdeo");
           const refreshedOk = await refreshSourceLocked(gen, false);
           if (refreshedOk && !sceneAbort.signal.aborted) {
@@ -65563,8 +65694,8 @@ async function executeRenderPipeline(project, signal) {
           }
         }
         if (!result.ok && resolved.sourceKind !== "synthetic" && !sceneAbort.signal.aborted) {
-          for (let mirrorAttempt = 0; mirrorAttempt < 2 && !result.ok && !sceneAbort.signal.aborted; mirrorAttempt += 1) {
-            project.statusMessage = `Cambiando de servidor (${mirrorAttempt + 1}/2) para escena ${i + 1}/${project.scenes.length} (${sc.actTitle})...`;
+          for (let mirrorAttempt = 0; mirrorAttempt < 3 && !result.ok && !sceneAbort.signal.aborted; mirrorAttempt += 1) {
+            project.statusMessage = `Cambiando de servidor (${mirrorAttempt + 1}/3) para escena ${i + 1}/${project.scenes.length} (${sc.actTitle})...`;
             project.updatedAt = Date.now();
             broadcastProjectUpdate(project);
             const switched = await refreshSourceLocked(gen, true, attemptCand.streamUrl);
@@ -65595,7 +65726,8 @@ async function executeRenderPipeline(project, signal) {
         }
         if (!result.ok) {
           if (sceneAbort.signal.aborted) return;
-          const cleanReason = String(result.errorReason || "fallo de codificaci\xF3n").replace(/\s+/g, " ").trim().slice(0, 180);
+          const rawReason = String(result.errorReason || "fallo de codificaci\xF3n").replace(/\s+/g, " ").trim();
+          const cleanReason = rawReason.length > 220 ? rawReason.slice(-220) : rawReason;
           fatalSceneError = new Error(
             `No se pudo renderizar la escena ${i + 1}/${project.scenes.length} (${sc.actTitle}): ${cleanReason}`
           );
@@ -65763,7 +65895,8 @@ async function executeRenderPipeline(project, signal) {
               videoUrl: `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files/${encodeURIComponent(`${partKey}.mp4`)}`,
               tiktokHook: matchedCopy?.tiktokHook || fallbackHook,
               tiktokCaption: matchedCopy?.tiktokCaption || (isEnglishPart ? `${project.title} \u2014 Part ${p + 1} of ${project.partCount}.` : `${project.title} \u2014 Parte ${p + 1} de ${project.partCount}.`),
-              tiktokHashtags: matchedCopy?.tiktokHashtags || (isEnglishPart ? ["#movies", "#movierecap", "#filmclips", `#part${p + 1}`, "#fyp"] : ["#peliculas", "#clipsdepeliculas", "#tiktokcine", `#parte${p + 1}`, "#fyp"])
+              tiktokHashtags: matchedCopy?.tiktokHashtags || (isEnglishPart ? ["#movies", "#movierecap", "#filmclips", `#part${p + 1}`, "#fyp"] : ["#peliculas", "#clipsdepeliculas", "#tiktokcine", `#parte${p + 1}`, "#fyp"]),
+              ...matchedCopy?.pinnedSearchComment ? { pinnedSearchComment: matchedCopy.pinnedSearchComment } : {}
             };
           }
         }

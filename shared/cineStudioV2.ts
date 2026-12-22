@@ -156,6 +156,21 @@ export const CINESTUDIO_V2_JSON_SCHEMA: Record<string, unknown> = {
               },
             ],
           },
+          tiktok: {
+            type: 'object',
+            description: 'Ready-to-paste TikTok SEO copy for this part (description, targeted hashtags, and optional pinned search comment).',
+            properties: {
+              hook: { type: 'string', maxLength: 120 },
+              description: { type: 'string', maxLength: 360 },
+              hashtags: {
+                type: 'array',
+                minItems: 4,
+                maxItems: 10,
+                items: { type: 'string', maxLength: 42 },
+              },
+              pinnedComment: { type: 'string', maxLength: 180 },
+            },
+          },
           segments: {
             type: 'array',
             minItems: 1,
@@ -423,6 +438,17 @@ export function buildCineStudioV2ExampleJson(opts: {
             ? 'How much longer can he survive on borrowed time?'
             : '¿Cuánto tiempo más podrá seguir sobreviviendo?',
           mode: 'metadata',
+        },
+        tiktok: {
+          description: isEn
+            ? `In "${movie}" (${year}), time is literally money and running out means instant death. Would you survive in this world? Part 2 already on the profile 👇`
+            : `En "${movie}" (${year}), el tiempo es dinero y quedarte sin minutos significa morir al instante. ¿Cuánto sobrevivirías tú? Parte 2 en el perfil 👇`,
+          hashtags: isEn
+            ? ['#intime', '#movierecap', '#scifimovies', '#moviesexplained', '#justintimberlake', '#filmclips', '#part1']
+            : ['#intime', '#resumendepeliculas', '#peliculasdecienciaficcion', '#peliculasrecomendadas', '#cine', '#clipsdepeliculas', '#parte1'],
+          pinnedComment: isEn
+            ? `Movie name: ${movie} (${year}) — full recap Part 2 on profile 🎬`
+            : `Película: ${movie} (${year}) — ¿qué te pareció este inicio? Parte 2 ya disponible 🎬`,
         },
       },
     ],

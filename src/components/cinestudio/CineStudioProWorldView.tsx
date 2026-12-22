@@ -1144,6 +1144,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         `${activeProject.title} — Parte ${p + 1} de ${totalParts}.`;
       const hashtags = renderedPart?.tiktokHashtags ||
         copyItem?.tiktokHashtags || ['#cine', '#peliculas', `#parte${p + 1}`];
+      const pinnedComment =
+        renderedPart?.pinnedSearchComment || copyItem?.pinnedSearchComment || '';
       return {
         partIndex: p,
         partNumber: p + 1,
@@ -1155,9 +1157,24 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         hook,
         caption,
         hashtags,
+        pinnedComment,
       };
     });
   }, [activeProject, hasUnrenderedChanges]);
+
+  const handleCopyRawText = async (copyKey: string, text: string, successMsg: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    try {
+      await navigator.clipboard.writeText(clean);
+      triggerHaptic('light');
+      setCopiedPartKey(copyKey);
+      notify(successMsg);
+      window.setTimeout(() => setCopiedPartKey((curr) => (curr === copyKey ? null : curr)), 2400);
+    } catch {
+      notify('No se pudo copiar automáticamente.');
+    }
+  };
 
   const handleCopyPartText = async (
     partKey: string,
@@ -1165,15 +1182,17 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     caption: string,
     hashtags: string[]
   ) => {
-    try {
-      await navigator.clipboard.writeText(`${hook}\n\n${caption}\n\n${hashtags.join(' ')}`);
-      triggerHaptic('light');
-      setCopiedPartKey(partKey);
-      notify('Texto copiado al portapapeles.');
-      window.setTimeout(() => setCopiedPartKey((curr) => (curr === partKey ? null : curr)), 2400);
-    } catch {
-      notify('No se pudo copiar automáticamente.');
-    }
+    const cleanHook = hook.trim();
+    const cleanCaption = caption.trim();
+    const tagsLine = hashtags.filter(Boolean).join(' ');
+    const captionAlreadyHasHook =
+      !cleanHook ||
+      cleanCaption.toLowerCase().includes(cleanHook.toLowerCase()) ||
+      cleanCaption.length >= 65;
+    const body = captionAlreadyHasHook
+      ? [cleanCaption || cleanHook, tagsLine].filter(Boolean).join('\n\n')
+      : [cleanHook, cleanCaption, tagsLine].filter(Boolean).join('\n\n');
+    await handleCopyRawText(partKey, body, 'Descripción y hashtags copiados para TikTok.');
   };
 
   const handleOpenClipPreview = () => {
@@ -2530,7 +2549,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             }`}
                           >
                             {isCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                            <span>{isCopied ? 'Copiado' : 'Texto'}</span>
+                            <span>{isCopied ? 'Copiado' : 'Copiar TikTok'}</span>
                           </button>
 
                           {rendered ? (
@@ -2557,6 +2576,77 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             >
                               Editar
                             </button>
+                          )}
+                        </div>
+
+                        <div className="rounded-xl bg-black/35 border border-white/[0.06] p-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                              SEO TikTok · Listo para pegar
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleCopyRawText(
+                                  `${pKey}-tags`,
+                                  card.hashtags.join(' '),
+                                  'Hashtags copiados.'
+                                )
+                              }
+                              className={`px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer border ${
+                                copiedPartKey === `${pKey}-tags`
+                                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300'
+                              }`}
+                            >
+                              {copiedPartKey === `${pKey}-tags` ? (
+                                <Check className="w-3 h-3" />
+                              ) : (
+                                <Copy className="w-3 h-3" />
+                              )}
+                              <span>{copiedPartKey === `${pKey}-tags` ? 'Copiado' : 'Hashtags'}</span>
+                            </button>
+                          </div>
+
+                          <p className="text-xs text-zinc-200 leading-relaxed whitespace-pre-line">
+                            {card.caption}
+                          </p>
+
+                          {card.hashtags.length > 0 && (
+                            <p className="text-[11px] font-medium text-sky-300/90 leading-relaxed break-words">
+                              {card.hashtags.join(' ')}
+                            </p>
+                          )}
+
+                          {card.pinnedComment && (
+                            <div className="pt-1.5 border-t border-white/[0.06] flex items-start justify-between gap-2">
+                              <p className="text-[11px] text-amber-200/90 leading-snug min-w-0">
+                                <span className="font-bold text-amber-300">Lupa / Comentario fijado: </span>
+                                {card.pinnedComment}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleCopyRawText(
+                                    `${pKey}-pin`,
+                                    card.pinnedComment,
+                                    'Comentario fijado copiado.'
+                                  )
+                                }
+                                className={`shrink-0 px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer border ${
+                                  copiedPartKey === `${pKey}-pin`
+                                    ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                                    : 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-400/25 text-amber-200'
+                                }`}
+                              >
+                                {copiedPartKey === `${pKey}-pin` ? (
+                                  <Check className="w-3 h-3" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                                <span>{copiedPartKey === `${pKey}-pin` ? 'Copiado' : 'Copiar'}</span>
+                              </button>
+                            </div>
                           )}
                         </div>
                       </div>

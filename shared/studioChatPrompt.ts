@@ -69,12 +69,20 @@ export interface ParsedExternalRecapSegment {
   visuals?: CineStudioSceneVisualShot[];
 }
 
+export interface ParsedExternalRecapPartTiktok {
+  hook?: string;
+  description: string;
+  hashtags: string[];
+  pinnedComment?: string;
+}
+
 export interface ParsedExternalRecapPart {
   partNumber: number;
   hookTitle: string;
   targetDurationSec?: number;
   cliffhanger: string;
   cliffhangerMode: CineStudioCliffhangerMode;
+  tiktok?: ParsedExternalRecapPartTiktok;
   segments: ParsedExternalRecapSegment[];
 }
 
@@ -365,6 +373,10 @@ export function buildMovieRecapChatPrompt(opts: MovieRecapPromptOptions): string
       '  * Plays 100% original movie audio with NO narrator. Duration: 3 to 8 seconds with ~0.4s breathing room before/after speech. Put the exact .srt line in "dialogue" (no "text" field).',
       '- Camera modes ("camera"): vary naturally across "static", "slow_zoom_in", "slow_zoom_out", "pan_center", "pan_left", "pan_right", "smart_follow", "detail_focus", "auto" (do NOT repeat "slow_zoom" on every shot).',
       '- Hooks & Cliffhangers: Start immediately on scene 1 (no intros/greetings). Put "cliffhanger": {"text": "...", "mode": "metadata"} (or "overlay" / "none") — no generic closing slogans.',
+      '- TikTok SEO per part ("tiktok" object inside EVERY part — MANDATORY for fast copy-paste publishing):',
+      '  * "description": 1-2 punchy SEO lines tailored to THAT specific part (naturally weaving in the movie/series title, genre, actors or premise + a comment-driving question or Part N+1 CTA, max 280 chars).',
+      '  * "hashtags": 5 to 8 high-intent SEO #hashtags specific to the movie/series, genre, lead actors, and recap niche (e.g. #movietitle, #movierecap, #scifimovies, #moviesexplained, #part1). Avoid spammy filler.',
+      '  * "pinnedComment": short first comment / TikTok search phrase ("lupa SEO") to pin right after uploading (e.g. movie title + year + question or pointer to next part).',
       '',
       'STRUCTURE & PACING:',
       `1. Split into exactly ${opts.partCount} independent parts (~${partSec}s each, ${minSegs}-${maxSegs} segments per part).`,
@@ -421,6 +433,10 @@ export function buildMovieRecapChatPrompt(opts: MovieRecapPromptOptions): string
     '  * Duración obligatoria: 3 a 8 segundos dejando ~0,4 s de margen antes y después de la frase. Pon el diálogo real del .srt en "dialogue" (sin campo "text").',
     '- Cámara ("camera"): varía de forma natural entre "static", "slow_zoom_in", "slow_zoom_out", "pan_center", "pan_left", "pan_right", "smart_follow", "detail_focus" o "auto" (NO repitas "slow_zoom" en todos los segmentos).',
     '- Ganchos y cliffhangers: empieza directamente en la primera escena (cero saludos ni intros). Usa "cliffhanger": {"text": "...", "mode": "metadata"} (u "overlay" / "none") sin textos genéricos de cierre.',
+    '- SEO de TikTok listo para copiar y pegar ("tiktok" dentro de CADA parte — OBLIGATORIO):',
+    '  * "description": descripción SEO potente y natural de 1-2 frases pensada para ESA parte concreta (incluye título real de la obra, género/premisa o actor protagonista + pregunta que genere comentarios o llamada a la siguiente parte, máx. 280 caracteres).',
+    '  * "hashtags": entre 5 y 8 hashtags SEO específicos y buscados en TikTok mezclando título/saga, género, actor principal y nicho de recaps (ej. #intime, #resumendepeliculas, #peliculasdecienciaficcion, #peliculasrecomendadas, #parte1). Evita relleno genérico inútil.',
+    '  * "pinnedComment": primer comentario fijado / "lupa SEO" con palabras clave de búsqueda (título + año + pregunta o aviso de la siguiente parte) para posicionar el vídeo en el buscador de TikTok.',
     '',
     'ESTRUCTURA Y RITMO DEL MONTAJE:',
     `1. Divide el resumen en exactamente ${opts.partCount} partes independientes (~${partSec} segundos por parte, ${minSegs}-${maxSegs} segmentos por parte).`,
@@ -431,7 +447,7 @@ export function buildMovieRecapChatPrompt(opts: MovieRecapPromptOptions): string
     '- MUY IMPORTANTE: CineStudio Pro importa tu salida directamente con JSON.parse().',
     '- Si tu chat permite generar un archivo descargable, entrégalo como archivo .json; si respondes en texto, devuelve ÚNICAMENTE un objeto JSON válido que empiece por "{" y termine por "}".',
     '- PROHIBIDO: texto antes o después del JSON, saludos, explicaciones, comentarios (//), comas colgantes o truncar partes con "...".',
-    `- Verifica internamente antes de responder que: (a) hay exactamente ${opts.partCount} partes completas; (b) cada intervalo tiene end > start dentro del .srt; (c) el JSON parsea sin errores.`,
+    `- Verifica internamente antes de responder que: (a) hay exactamente ${opts.partCount} partes completas; (b) cada intervalo tiene end > start dentro del .srt; (c) cada parte incluye su objeto "tiktok" con description, hashtags y pinnedComment; (d) el JSON parsea sin errores.`,
     '',
     'ESTRUCTURA JSON V2 EXACTA QUE DEBES SEGUIR:',
     exampleV2,
@@ -750,6 +766,63 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
       cliffhangerMode = normalizeCliffhangerMode(chObj.mode);
     }
 
+    let parsedTiktok: ParsedExternalRecapPartTiktok | undefined;
+    const rawTiktok =
+      (partRec.tiktok && typeof partRec.tiktok === 'object' && !Array.isArray(partRec.tiktok)
+        ? (partRec.tiktok as Record<string, unknown>)
+        : null) ||
+      (partRec.social && typeof partRec.social === 'object' && !Array.isArray(partRec.social)
+        ? (partRec.social as Record<string, unknown>)
+        : null) ||
+      (partRec.seo && typeof partRec.seo === 'object' && !Array.isArray(partRec.seo)
+        ? (partRec.seo as Record<string, unknown>)
+        : null);
+    if (rawTiktok) {
+      const tkHook = cleanLine(rawTiktok.hook ?? rawTiktok.title, 120) || undefined;
+      const tkDesc = cleanLine(
+        rawTiktok.description ?? rawTiktok.caption ?? rawTiktok.copy ?? rawTiktok.text,
+        360
+      );
+      const tkPinned =
+        cleanLine(
+          rawTiktok.pinnedComment ??
+            rawTiktok.pinnedSearchComment ??
+            rawTiktok.lupaSeo ??
+            rawTiktok.firstComment ??
+            rawTiktok.comment,
+          180
+        ) || undefined;
+      const rawTagsSource = rawTiktok.hashtags ?? rawTiktok.tags;
+      const rawTagItems: string[] = Array.isArray(rawTagsSource)
+        ? rawTagsSource.map((t) => String(t ?? ''))
+        : typeof rawTagsSource === 'string'
+          ? rawTagsSource.split(/[\s,]+/)
+          : [];
+      const seenTags = new Set<string>();
+      const tkHashtags: string[] = [];
+      for (const rawTag of rawTagItems) {
+        const cleaned = rawTag
+          .trim()
+          .replace(/^#+/, '')
+          .replace(/[^\p{L}\p{N}_]+/gu, '');
+        if (!cleaned) continue;
+        const formatted = `#${cleaned.slice(0, 40)}`;
+        const key = formatted.toLowerCase();
+        if (seenTags.has(key)) continue;
+        seenTags.add(key);
+        tkHashtags.push(formatted);
+        if (tkHashtags.length >= 10) break;
+      }
+      if (tkDesc || tkHashtags.length > 0 || tkPinned || tkHook) {
+        parsedTiktok = {
+          ...(tkHook ? { hook: tkHook } : {}),
+          description: tkDesc,
+          hashtags: tkHashtags,
+          ...(tkPinned ? { pinnedComment: tkPinned } : {}),
+        };
+      }
+    }
+
     const builtPartSegments: ParsedExternalRecapSegment[] = [];
     let segCounter = 0;
 
@@ -935,6 +1008,7 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         targetDurationSec,
         cliffhanger,
         cliffhangerMode,
+        ...(parsedTiktok ? { tiktok: parsedTiktok } : {}),
         segments: builtPartSegments,
       });
     }
@@ -1031,6 +1105,7 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         text: p.cliffhanger,
         mode: p.cliffhangerMode,
       },
+      ...(p.tiktok ? { tiktok: p.tiktok } : {}),
     })),
   };
 
