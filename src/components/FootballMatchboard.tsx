@@ -993,28 +993,12 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                     })}
               </span>
             </div>
-            <div className="space-y-2.5">
-              {Array.from({ length: 4 }).map((_, idx) => (
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
+              {Array.from({ length: 8 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="rounded-2xl bg-[#121218] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 skeleton-shimmer"
-                >
-                  <div className="flex-1 space-y-3">
-                    <div className="w-28 h-3 rounded bg-white/[0.07]" />
-                    <div className="flex items-center justify-between gap-4">
-                      <div className="flex items-center gap-2.5 flex-1">
-                        <div className="w-9 h-9 rounded-full bg-white/[0.08] shrink-0" />
-                        <div className="w-28 h-4 rounded bg-white/[0.08]" />
-                      </div>
-                      <div className="w-16 h-8 rounded-lg bg-white/[0.06] shrink-0" />
-                      <div className="flex items-center gap-2.5 flex-1 justify-end">
-                        <div className="w-28 h-4 rounded bg-white/[0.08]" />
-                        <div className="w-9 h-9 rounded-full bg-white/[0.08] shrink-0" />
-                      </div>
-                    </div>
-                  </div>
-                  <div className="lg:w-[240px] h-11 rounded-xl bg-white/[0.08] shrink-0" />
-                </div>
+                  className="h-[172px] sm:h-[184px] rounded-[18px] bg-[#111216] border border-white/[0.06] skeleton-shimmer"
+                />
               ))}
             </div>
           </div>
@@ -1152,45 +1136,30 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
             </div>
           )
         ) : (
-          <div className="space-y-4">
-            {groupedCompetitions.map((group) => (
-              <section key={group.key} className="space-y-2.5">
-                <div className="px-0.5 pt-2 flex items-center gap-2.5">
-                  <RegionFlagImg
-                    src={group.regionFlagUrl}
-                    alt={group.regionName}
-                    groupTitle={group.groupTitle}
-                  />
-                  <h3 className="font-display text-sm sm:text-base font-bold text-white leading-snug tracking-tight break-words">
-                    {formatLocalizedCompetitionTitle(group.groupTitle, lang)}
-                  </h3>
-                </div>
-
-                <div className="space-y-3">
-                  {group.items.map((item) => (
-                    <FootballMatchRow
-                      key={item.id}
-                      item={item}
-                      lang={lang}
-                      shareRoomId={shareRoomId}
-                      isLiveScoreStale={snapshotLiveScoreStale && item.statusState === 'live'}
-                      showLeagueBadge={isTeamCalendarScope}
-                      showZhIndicator={langFilter === 'ZH' || brandFilter === 'china_football'}
-                      activeVideoRawUrl={activeVideoRawUrl}
-                      activeMultiUrls={activeMultiUrls}
-                      loadingItemId={loadingItemId}
-                      isChannelFavorited={isChannelFavorited}
-                      onToggleChannelFavorite={onToggleChannelFavorite}
-                      onOpenMatchSheet={(m) => handleOpenMatchSheet(m, 'signals')}
-                      onQuickWatch={handleQuickWatch}
-                      onLoadNativeSignals={loadNativeSignals}
-                      nativeSignalsLoading={Boolean(nativeLoading[item.id])}
-                      onAddToMultiScreen={onAddToMultiScreen}
-                    />
-                  ))}
-                </div>
-              </section>
-            ))}
+          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
+            {groupedCompetitions.flatMap((group) =>
+              group.items.map((item) => (
+                <FootballMatchRow
+                  key={item.id}
+                  item={item}
+                  lang={lang}
+                  shareRoomId={shareRoomId}
+                  isLiveScoreStale={snapshotLiveScoreStale && item.statusState === 'live'}
+                  showLeagueBadge={isTeamCalendarScope}
+                  showZhIndicator={langFilter === 'ZH' || brandFilter === 'china_football'}
+                  activeVideoRawUrl={activeVideoRawUrl}
+                  activeMultiUrls={activeMultiUrls}
+                  loadingItemId={loadingItemId}
+                  isChannelFavorited={isChannelFavorited}
+                  onToggleChannelFavorite={onToggleChannelFavorite}
+                  onOpenMatchSheet={(m) => handleOpenMatchSheet(m, 'signals')}
+                  onQuickWatch={handleQuickWatch}
+                  onLoadNativeSignals={loadNativeSignals}
+                  nativeSignalsLoading={Boolean(nativeLoading[item.id])}
+                  onAddToMultiScreen={onAddToMultiScreen}
+                />
+              ))
+            )}
           </div>
         )}
       </div>

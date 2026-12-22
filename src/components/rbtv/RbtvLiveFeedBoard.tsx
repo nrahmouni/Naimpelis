@@ -40,6 +40,7 @@ import type {
   RbtvSportCountEntry,
 } from './rbtvTypes';
 import { buildRbtvProxyUrl, buildSportsMatchFromRbtv } from './rbtvFixtureSignals';
+import { BentoMatchCard } from '../sports/BentoMatchCard';
 
 type RbtvStatusTab = 'all' | 'live' | 'upcoming' | 'finished';
 
@@ -70,54 +71,17 @@ function normalizeSearch(val: string): string {
     .trim();
 }
 
-function getTeamMonogram(name: string): string {
-  const words = String(name || '')
-    .replace(/[^a-zA-Z0-9\s]/g, ' ')
-    .trim()
-    .split(/\s+/)
-    .filter((w) => w.length > 0 && !/^(fc|cf|cd|sc|ac|rcd|ud|sd)$/i.test(w));
-  if (words.length >= 2) {
-    return `${words[0][0]}${words[1][0]}`.toUpperCase();
-  }
-  return String(words[0] || name || '?').slice(0, 2).toUpperCase();
+function centerTabInScrollStrip(el: HTMLElement | null) {
+  if (!el) return;
+  const prefersReduced =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  el.scrollIntoView({
+    behavior: prefersReduced ? 'auto' : 'smooth',
+    inline: 'center',
+    block: 'nearest',
+  });
 }
-
-interface TeamCrestProps {
-  logoUrl: string;
-  name: string;
-}
-
-const TeamCrest: React.FC<TeamCrestProps> = React.memo(({ logoUrl, name }) => {
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    setFailed(false);
-  }, [logoUrl]);
-
-  if (!logoUrl || failed) {
-    return (
-      <span
-        aria-hidden="true"
-        className="w-6 h-6 rounded-lg bg-white/[0.08] border border-white/[0.08] text-[10px] font-bold text-zinc-200 flex items-center justify-center shrink-0 tracking-tight"
-      >
-        {getTeamMonogram(name)}
-      </span>
-    );
-  }
-  return (
-    <img
-      src={logoUrl}
-      alt={name}
-      width={24}
-      height={24}
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className="w-6 h-6 object-contain shrink-0"
-    />
-  );
-});
-TeamCrest.displayName = 'TeamCrest';
 
 export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   lang,
@@ -503,7 +467,10 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                 role="tab"
                 data-tv-focusable="true"
                 aria-selected={active}
-                onClick={() => handleSelectSport(sport.id)}
+                onClick={(e) => {
+                  centerTabInScrollStrip(e.currentTarget);
+                  handleSelectSport(sport.id);
+                }}
                 className={`min-h-10 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
                   active
                     ? 'bg-white text-black'
@@ -544,8 +511,9 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                 role="tab"
                 data-tv-focusable="true"
                 aria-selected={active}
-                onClick={() => {
+                onClick={(e) => {
                   triggerHaptic('light');
+                  centerTabInScrollStrip(e.currentTarget);
                   setHasUserPickedTab(true);
                   setStatusTab(tab.id);
                   setVisibleLimit(INITIAL_VISIBLE_LIMIT);
@@ -621,12 +589,12 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
 
       {/* Loading skeleton (CLS = 0) */}
       {loading && !catalog ? (
-        <div className="space-y-2.5">
-          {Array.from({ length: 6 }).map((_, idx) => (
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
+          {Array.from({ length: 8 }).map((_, idx) => (
             <div
               key={`rbtv-sk-${idx}`}
               aria-hidden="true"
-              className="h-[78px] rounded-xl bg-[#0C0C12] border border-white/[0.06] skeleton-shimmer"
+              className="h-[172px] sm:h-[184px] rounded-[18px] bg-[#111216] border border-white/[0.06] skeleton-shimmer"
             />
           ))}
         </div>
@@ -681,235 +649,198 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
         </div>
       ) : (
         <div className="space-y-4">
-          {groupedByCompetition.map((group) => (
-            <div key={group.key} className="space-y-2">
-              <div className="px-1 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  {group.logoUrl && (
-                    <img
-                      src={group.logoUrl}
-                      alt=""
-                      width={18}
-                      height={18}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      className="w-4.5 h-4.5 object-contain shrink-0"
-                    />
-                  )}
-                  <h3 className="font-display text-xs sm:text-sm font-bold text-zinc-200 truncate">
-                    {group.countryName && !group.competitionName.toLowerCase().includes(group.countryName.toLowerCase())
-                      ? `${group.countryName} · ${group.competitionName}`
-                      : group.competitionName}
-                  </h3>
-                </div>
-                <span className="text-[11px] font-medium text-zinc-500 tabular-nums shrink-0">
-                  {group.items.length}
-                </span>
-              </div>
+          {(() => {
+            const expandedMatch = visibleMatches.find((m) => m.matchId === expandedMatchId) || null;
+            const expandedData = expandedMatch ? streamsByMatchId[expandedMatch.matchId] : null;
+            const expandedErr = expandedMatch ? streamErrorByMatchId[expandedMatch.matchId] : '';
+            const expandedResolving = expandedMatch ? resolvingMatchId === expandedMatch.matchId : false;
 
-              <div className="space-y-2">
-                {group.items.map((match) => {
-                  const isLive = match.phase === 'live';
-                  const isFinished = match.phase === 'finished';
-                  const isUpcoming = match.phase === 'upcoming';
-                  const isResolving = resolvingMatchId === match.matchId;
-                  const isExpanded = expandedMatchId === match.matchId;
-                  const resolvedData = streamsByMatchId[match.matchId];
-                  const streamErr = streamErrorByMatchId[match.matchId];
-                  const kickoffClock = formatCanonicalKickoffTime(match.kickoffMs, localTimeZone, '--:--');
-                  const hasScore =
-                    !isUpcoming &&
-                    match.homeScore !== null &&
-                    match.awayScore !== null &&
-                    Number.isFinite(match.homeScore) &&
-                    Number.isFinite(match.awayScore);
-
-                  return (
-                    <article
-                      key={`rbtv-m-${match.matchId}`}
-                      className={`rounded-xl border transition-colors ${
-                        isLive
-                          ? 'bg-[#101018] border-white/[0.12]'
-                          : 'bg-[#0B0B10] border-white/[0.07] hover:bg-[#12121A]'
-                      }`}
-                    >
-                      <div className="p-3 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center gap-3">
-                        {/* Status / kickoff column */}
-                        <div className="flex sm:flex-col items-center sm:items-start justify-between sm:justify-center gap-1 sm:w-24 shrink-0">
-                          {isLive ? (
-                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FF4D57] tabular-nums">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#E50914] animate-pulse shrink-0" aria-hidden="true" />
-                              <span>{match.minuteText || match.statusLabel}</span>
-                            </span>
-                          ) : isFinished ? (
-                            <span className="text-xs font-semibold text-zinc-400">
-                              {match.statusLabel}
-                            </span>
-                          ) : (
-                            <span className="text-xs font-bold text-white tabular-nums">
-                              {kickoffClock}
-                            </span>
-                          )}
-                          {match.streamCount > 0 && !isFinished && (
-                            <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1 tabular-nums">
-                              <Radio className="w-3 h-3 text-emerald-400" aria-hidden="true" />
-                              <span>
-                                {match.streamCount}{' '}
-                                {match.streamCount === 1
-                                  ? pickLang(lang, { es: 'señal', ca: 'senyal', en: 'feed' })
-                                  : pickLang(lang, { es: 'señales', ca: 'senyals', en: 'feeds' })}
-                              </span>
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Teams & Scoreboard */}
-                        <div className="flex-1 min-w-0 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3">
-                          <div className="min-w-0 flex items-center justify-end gap-2 text-right">
-                            <span className="text-[13px] sm:text-sm font-semibold text-white truncate">
-                              {match.homeTeam?.name || match.title}
-                            </span>
-                            {match.homeTeam && (
-                              <TeamCrest logoUrl={match.homeTeam.logoUrl} name={match.homeTeam.name} />
-                            )}
-                          </div>
-
-                          <div className="px-2.5 py-1 rounded-lg bg-black/70 border border-white/[0.08] text-xs sm:text-sm font-extrabold tabular-nums text-center min-w-[54px]">
-                            {hasScore ? (
-                              <span className={isLive ? 'text-white' : 'text-zinc-200'}>
-                                {match.homeScore} – {match.awayScore}
-                              </span>
-                            ) : (
-                              <span className="text-zinc-400 font-semibold">vs</span>
-                            )}
-                          </div>
-
-                          <div className="min-w-0 flex items-center justify-start gap-2 text-left">
-                            {match.awayTeam && (
-                              <TeamCrest logoUrl={match.awayTeam.logoUrl} name={match.awayTeam.name} />
-                            )}
-                            <span className="text-[13px] sm:text-sm font-semibold text-white truncate">
-                              {match.awayTeam?.name || ''}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Actions */}
-                        <div className="flex items-center justify-end gap-2 shrink-0">
-                          {!isFinished && (
-                            <>
-                              <button
-                                type="button"
-                                data-tv-focusable="true"
-                                disabled={isResolving}
-                                onClick={() => void handleQuickPlayMatch(match)}
-                                className={`min-h-10 px-3.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-60 ${
-                                  isLive
-                                    ? 'bg-white hover:bg-zinc-200 text-black'
-                                    : 'bg-white/[0.08] hover:bg-white/[0.15] text-white border border-white/[0.1]'
-                                }`}
-                              >
-                                {isResolving ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <Play className="w-3.5 h-3.5 fill-current" />
-                                )}
-                                <span>
-                                  {isLive
-                                    ? pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })
-                                    : pickLang(lang, { es: 'Señales', ca: 'Senyals', en: 'Feeds' })}
-                                </span>
-                              </button>
-
-                              <button
-                                type="button"
-                                data-tv-focusable="true"
-                                onClick={() => void handleToggleStreamsDrawer(match)}
-                                aria-expanded={isExpanded}
-                                aria-label={pickLang(lang, {
-                                  es: 'Ver señales disponibles',
-                                  ca: 'Veure senyals disponibles',
-                                  en: 'View available feeds',
-                                })}
-                                className={`min-w-10 min-h-10 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
-                                  isExpanded
-                                    ? 'bg-[#9146FF]/20 border-[#9146FF]/50 text-white'
-                                    : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300'
-                                }`}
-                              >
-                                <Tv className="w-3.5 h-3.5" aria-hidden="true" />
-                              </button>
-                            </>
-                          )}
-                        </div>
+            return (
+              <>
+                {expandedMatch && (
+                  <div className="rounded-2xl bg-[#111218] border border-white/[0.14] p-3.5 sm:p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-white truncate">
+                          {expandedMatch.title}
+                        </p>
+                        <p className="text-[11px] text-zinc-400 truncate">
+                          {expandedMatch.competitionName || expandedMatch.countryName}
+                        </p>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setExpandedMatchId(null)}
+                        aria-label={pickLang(lang, { es: 'Cerrar señales', ca: 'Tancar senyals', en: 'Close feeds' })}
+                        className="w-8 h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
 
-                      {/* Expandable verified stream list */}
-                      {isExpanded && (
-                        <div className="px-3.5 pb-3 pt-2 border-t border-white/[0.06] bg-black/40 space-y-2">
-                          {isResolving && !resolvedData ? (
-                            <div className="flex items-center gap-2 text-xs text-zinc-400 py-1">
-                              <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
-                              <span>
-                                {pickLang(lang, {
-                                  es: 'Resolviendo señales disponibles...',
-                                  ca: 'Resolent senyals disponibles...',
-                                  en: 'Resolving available streams...',
+                    {expandedResolving && !expandedData ? (
+                      <div className="flex items-center gap-2 text-xs text-zinc-400 py-1">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                        <span>
+                          {pickLang(lang, {
+                            es: 'Resolviendo señales disponibles...',
+                            ca: 'Resolent senyals disponibles...',
+                            en: 'Resolving available streams...',
+                          })}
+                        </span>
+                      </div>
+                    ) : expandedErr ? (
+                      <p className="text-xs text-zinc-400 py-1">{expandedErr}</p>
+                    ) : expandedData && expandedData.channels.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {expandedData.channels.map((ch, cIdx) => (
+                          <div
+                            key={`${expandedMatch.matchId}-${ch.streamId}-${cIdx}`}
+                            className="inline-flex items-center gap-1 rounded-xl bg-black/50 border border-white/[0.1] p-1"
+                          >
+                            <button
+                              type="button"
+                              data-tv-focusable="true"
+                              onClick={() =>
+                                handlePlaySpecificChannel(expandedMatch, expandedData, cIdx)
+                              }
+                              className="min-h-9 px-3 rounded-lg hover:bg-white hover:text-black text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                            >
+                              <Play className="w-3 h-3 fill-current" />
+                              <span>{ch.label || `Señal ${cIdx + 1}`}</span>
+                            </button>
+                            {onPlaySecondaryChannel && (
+                              <button
+                                type="button"
+                                data-tv-focusable="true"
+                                onClick={() => handlePlaySecondary(expandedMatch, ch)}
+                                title={pickLang(lang, {
+                                  es: 'Abrir en multipantalla',
+                                  ca: 'Obrir en multipantalla',
+                                  en: 'Open in multi-screen',
                                 })}
-                              </span>
-                            </div>
-                          ) : streamErr ? (
-                            <p className="text-xs text-zinc-400 py-1">{streamErr}</p>
-                          ) : resolvedData && resolvedData.channels.length > 0 ? (
-                            <div className="flex flex-wrap gap-2">
-                              {resolvedData.channels.map((ch, cIdx) => (
-                                <div
-                                  key={`${match.matchId}-${ch.streamId}-${cIdx}`}
-                                  className="inline-flex items-center gap-1 rounded-xl bg-[#14141E] border border-white/[0.1] p-1"
-                                >
-                                  <button
-                                    type="button"
-                                    data-tv-focusable="true"
-                                    onClick={() =>
-                                      handlePlaySpecificChannel(match, resolvedData, cIdx)
-                                    }
-                                    className="min-h-8 px-2.5 rounded-lg hover:bg-white hover:text-black text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                                  >
-                                    <Play className="w-3 h-3 fill-current" />
-                                    <span>{ch.label || `Señal ${cIdx + 1}`}</span>
-                                  </button>
-                                  {onPlaySecondaryChannel && (
-                                    <button
-                                      type="button"
-                                      data-tv-focusable="true"
-                                      onClick={() => handlePlaySecondary(match, ch)}
-                                      title={pickLang(lang, {
-                                        es: 'Abrir en multipantalla',
-                                        ca: 'Obrir en multipantalla',
-                                        en: 'Open in multi-screen',
-                                      })}
-                                      aria-label={pickLang(lang, {
-                                        es: 'Abrir en multipantalla',
-                                        ca: 'Obrir en multipantalla',
-                                        en: 'Open in multi-screen',
-                                      })}
-                                      className="w-8 h-8 rounded-lg hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-                                    >
-                                      <Columns2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          ) : null}
-                        </div>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-            </div>
-          ))}
+                                aria-label={pickLang(lang, {
+                                  es: 'Abrir en multipantalla',
+                                  ca: 'Obrir en multipantalla',
+                                  en: 'Open in multi-screen',
+                                })}
+                                className="w-9 h-9 rounded-lg hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                              >
+                                <Columns2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
+                  {visibleMatches.map((match) => {
+                    const isLive = match.phase === 'live';
+                    const isFinished = match.phase === 'finished';
+                    const isResolving = resolvingMatchId === match.matchId;
+                    const isExpanded = expandedMatchId === match.matchId;
+                    const kickoffClock = formatCanonicalKickoffTime(
+                      match.kickoffMs,
+                      localTimeZone,
+                      '--:--'
+                    );
+                    const subLabel = isLive
+                      ? match.minuteText || match.statusLabel
+                      : isFinished
+                      ? match.statusLabel
+                      : pickLang(lang, { es: 'Hoy', ca: 'Avui', en: 'Today', zh: '今天' });
+
+                    const footerSlot = !isFinished ? (
+                      <>
+                        <button
+                          type="button"
+                          data-tv-focusable="true"
+                          disabled={isResolving}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleQuickPlayMatch(match);
+                          }}
+                          className={`flex-1 min-w-0 min-h-8 px-2 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors active:scale-[0.98] disabled:opacity-60 ${
+                            isLive
+                              ? 'bg-white hover:bg-zinc-200 text-black'
+                              : 'bg-white/[0.08] hover:bg-white/[0.15] text-white'
+                          }`}
+                        >
+                          {isResolving ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          ) : (
+                            <Play className="w-3 h-3 fill-current shrink-0" />
+                          )}
+                          <span>
+                            {isLive
+                              ? pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })
+                              : pickLang(lang, { es: 'Señales', ca: 'Senyals', en: 'Feeds' })}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-tv-focusable="true"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleToggleStreamsDrawer(match);
+                          }}
+                          aria-expanded={isExpanded}
+                          aria-label={pickLang(lang, {
+                            es: 'Ver señales disponibles',
+                            ca: 'Veure senyals disponibles',
+                            en: 'View available feeds',
+                          })}
+                          className={`h-8 min-w-7 px-1.5 sm:px-2 rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1 shrink-0 tabular-nums cursor-pointer transition-colors ${
+                            isExpanded
+                              ? 'bg-white text-black border-white'
+                              : 'bg-white/[0.05] hover:bg-white/[0.12] border-white/[0.06] text-zinc-300 hover:text-white'
+                          }`}
+                        >
+                          {match.streamCount > 0 ? (
+                            <>
+                              <Radio className={`hidden sm:inline w-3 h-3 shrink-0 ${isExpanded ? 'text-black' : 'text-emerald-400'}`} aria-hidden="true" />
+                              <span>{match.streamCount}</span>
+                            </>
+                          ) : (
+                            <Tv className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          )}
+                        </button>
+                      </>
+                    ) : (
+                      <span className="w-full text-center text-[11px] font-medium text-zinc-500">
+                        {match.statusLabel}
+                      </span>
+                    );
+
+                    return (
+                      <BentoMatchCard
+                        key={`rbtv-m-${match.matchId}`}
+                        ariaLabel={`${match.homeTeam?.name || match.title} vs ${match.awayTeam?.name || ''} · ${subLabel}`}
+                        phase={match.phase}
+                        competitionLabel={match.competitionName || match.countryName}
+                        competitionLogoUrl={match.competitionLogoUrl || match.countryFlagUrl}
+                        homeName={match.homeTeam?.name || match.title}
+                        homeLogoUrl={match.homeTeam?.logoUrl}
+                        awayName={match.awayTeam?.name || ''}
+                        awayLogoUrl={match.awayTeam?.logoUrl}
+                        homeScore={match.homeScore}
+                        awayScore={match.awayScore}
+                        kickoffTimeLabel={kickoffClock}
+                        subStatusLabel={subLabel}
+                        isPlaying={isExpanded}
+                        footerSlot={footerSlot}
+                        onCardClick={() => void handleToggleStreamsDrawer(match)}
+                      />
+                    );
+                  })}
+                </div>
+              </>
+            );
+          })()}
 
           {filteredMatches.length > visibleLimit && (
             <div className="pt-1 flex justify-center">
