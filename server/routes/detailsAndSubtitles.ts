@@ -44,16 +44,29 @@ export async function fetchAndCacheSubtitles(
   tmdbId: string,
   season = 0,
   episode = 0,
-  timeoutMs = 5000,
-  extraOpts?: { title?: string; mediaType?: 'movie' | 'tv' }
+  timeoutMs = 5500,
+  extraOpts?: {
+    imdbId?: string;
+    title?: string;
+    origTitle?: string;
+    year?: string;
+    mediaType?: 'movie' | 'tv';
+  }
 ): Promise<NormalizedSubtitleTrack[]> {
   const cleanId = String(tmdbId || '').replace(/\D/g, '');
+  const cleanImdb = /^tt\d{5,}$/i.test(String(extraOpts?.imdbId || '').trim())
+    ? String(extraOpts?.imdbId || '').trim()
+    : '';
   const cleanTitle = String(extraOpts?.title || '').trim();
-  if (!cleanId && !cleanTitle) return [];
+  const cleanOrigTitle = String(extraOpts?.origTitle || '').trim();
+  const cleanYear = String(extraOpts?.year || '').replace(/\D/g, '').slice(0, 4);
+  if (!cleanId && !cleanImdb && !cleanTitle && !cleanOrigTitle) return [];
 
   const mediaType: 'movie' | 'tv' =
     extraOpts?.mediaType === 'tv' || (season > 0 && episode > 0) ? 'tv' : 'movie';
-  const cacheKey = `${cleanId || cleanTitle.toLowerCase()}|${mediaType}|${season}|${episode}`;
+  const cacheKey = `${
+    cleanId || cleanImdb || (cleanOrigTitle || cleanTitle).toLowerCase()
+  }|${mediaType}|${season}|${episode}|${cleanYear}`;
   const cached = subtitleSearchCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < 15 * 60 * 1000) {
     return cached.tracks;
@@ -61,35 +74,48 @@ export async function fetchAndCacheSubtitles(
 
   try {
     const clipboxCapTask = cleanId
-      ? extractClipboxDirectStreams({
-          tmdbId: cleanId,
-          mediaType,
-          season: season || 1,
-          episode: episode || 1,
-          skipStreamProbe: true,
-        })
-          .then((r) => r.subtitles)
-          .catch(() => [])
-      : Promise.resolve([]);
+      ? Promise.race([
+          extractClipboxDirectStreams({
+            tmdbId: cleanId,
+            mediaType,
+            season: season || 1,
+            episode: episode || 1,
+            skipStreamProbe: true,
+          })
+            .then((r) => r.subtitles)
+            .catch((): NormalizedSubtitleTrack[] => []),
+          new Promise<NormalizedSubtitleTrack[]>((resolve) => setTimeout(() => resolve([]), 2200)),
+        ])
+      : Promise.resolve<NormalizedSubtitleTrack[]>([]);
 
-    const clipboxSubs = await Promise.race([
+    const [clipboxSubs, aggregatedSubs] = await Promise.all([
       clipboxCapTask,
-      new Promise<NormalizedSubtitleTrack[]>((resolve) => setTimeout(() => resolve([]), 2400)),
+      searchAggregatedSubtitles({
+        tmdbId: cleanId || undefined,
+        imdbId: cleanImdb || undefined,
+        title: cleanTitle || undefined,
+        origTitle: cleanOrigTitle || undefined,
+        year: cleanYear || undefined,
+        mediaType,
+        season,
+        episode,
+        timeoutMs,
+      }),
     ]);
 
-    const prioritized = await searchAggregatedSubtitles({
-      tmdbId: cleanId || undefined,
-      title: cleanTitle || undefined,
-      mediaType,
-      season,
-      episode,
-      timeoutMs,
-      extraInlineTracks: clipboxSubs,
-    });
-    if (prioritized.length > 0) {
-      subtitleSearchCache.set(cacheKey, { tracks: prioritized, ts: Date.now() });
+    const merged: NormalizedSubtitleTrack[] = [];
+    const seen = new Set<string>();
+    for (const track of [...clipboxSubs, ...aggregatedSubs]) {
+      if (!track?.url || seen.has(track.url)) continue;
+      seen.add(track.url);
+      merged.push(track);
+      if (merged.length >= 16) break;
     }
-    return prioritized;
+
+    if (merged.length > 0) {
+      subtitleSearchCache.set(cacheKey, { tracks: merged, ts: Date.now() });
+    }
+    return merged;
   } catch {
     return [];
   }
@@ -588,15 +614,22 @@ export function registerDetailsAndSubtitlesRoutes(
   app.get('/api/subtitles/search', async (req, res) => {
     try {
       const tmdbId = String(req.query.tmdbId || '').replace(/\D/g, '');
+      const rawImdb = String(req.query.imdbId || '').trim();
+      const imdbId = /^tt\d{5,}$/i.test(rawImdb) ? rawImdb : '';
       const title = String(req.query.title || '').trim();
+      const origTitle = String(req.query.origTitle || '').trim();
+      const year = String(req.query.year || '').replace(/\D/g, '').slice(0, 4);
       const mediaType =
         String(req.query.mediaType || '').toLowerCase() === 'tv' ? 'tv' : 'movie';
-      if (!tmdbId && !title) return res.json({ success: true, tracks: [] });
+      if (!tmdbId && !imdbId && !title && !origTitle) return res.json({ success: true, tracks: [] });
       const season = parseInt(String(req.query.season || '0'), 10) || 0;
       const episode = parseInt(String(req.query.episode || '0'), 10) || 0;
 
-      const prioritized = await fetchAndCacheSubtitles(tmdbId, season, episode, 5200, {
+      const prioritized = await fetchAndCacheSubtitles(tmdbId, season, episode, 5800, {
+        imdbId: imdbId || undefined,
         title: title || undefined,
+        origTitle: origTitle || undefined,
+        year: year || undefined,
         mediaType,
       });
       res.json({ success: true, tracks: prioritized });

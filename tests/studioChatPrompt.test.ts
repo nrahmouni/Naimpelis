@@ -80,9 +80,13 @@ describe('studioChatPrompt helpers', () => {
 
     expect(moviePrompt).toContain('"Matrix" (1999)');
     expect(moviePrompt).toContain('Matrix_1999_ES.srt');
+    expect(moviePrompt).toContain('INFÓRMATE ONLINE DE LA OBRA');
+    expect(moviePrompt).toContain('CineStudio Pro');
     expect(moviePrompt).toContain('exactamente 3 partes');
     expect(moviePrompt).toContain('60 segundos');
     expect(moviePrompt).toContain('SIN SPOILERS DEL FINAL');
+    expect(moviePrompt).toContain('archivo .json');
+    expect(moviePrompt).toContain('JSON.parse()');
     expect(moviePrompt).toContain('"type": "clip"');
     expect(moviePrompt).toContain('"type": "narrator"');
     expect(moviePrompt).toContain('"single_word_flash"');
@@ -101,7 +105,7 @@ describe('studioChatPrompt helpers', () => {
     });
 
     expect(seriesPrompt).toContain('Serie: "Breaking Bad" (2008) — Temporada 1, Episodio 1 (S01E01).');
-    expect(seriesPrompt).toContain('Puedes resumir la historia completa');
+    expect(seriesPrompt).toContain('HISTORIA COMPLETA');
   });
 
   it('parses timestamps in HH:MM:SS, MM:SS, SRT comma, and numeric formats', () => {

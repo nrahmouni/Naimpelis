@@ -183,6 +183,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [subTracks, setSubTracks] = useState<RemoteSubtitleTrack[]>([]);
   const [subSearchStatus, setSubSearchStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
   const [subBusyId, setSubBusyId] = useState<string | null>(null);
+  const [subAutoLoadedLabel, setSubAutoLoadedLabel] = useState<string | null>(null);
   const [lastDownloadedSubName, setLastDownloadedSubName] = useState<string | null>(null);
   const [promptCopied, setPromptCopied] = useState(false);
   const [showPromptPreview, setShowPromptPreview] = useState(false);
@@ -208,6 +209,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const promptCopiedTimerRef = useRef<number | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
   const subSearchAbortRef = useRef<AbortController | null>(null);
+  const subAutoLoadAbortRef = useRef<AbortController | null>(null);
   const subDownloadAbortRef = useRef<AbortController | null>(null);
   const voicePreviewAbortRef = useRef<AbortController | null>(null);
   const voicePreviewAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -239,6 +241,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     return () => {
       searchAbortRef.current?.abort();
       subSearchAbortRef.current?.abort();
+      subAutoLoadAbortRef.current?.abort();
       subDownloadAbortRef.current?.abort();
       voicePreviewAbortRef.current?.abort();
       if (voicePreviewAudioRef.current) {
@@ -336,24 +339,37 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     seriesOpts?: { isSeries: boolean; season: number; episode: number }
   ) => {
     const tmdbParam = movie.tmdbId ? String(movie.tmdbId).replace(/\D/g, '') : '';
+    const imdbParam = String(movie.imdbId || '').trim();
     const titleParam = movie.title.trim();
-    if (!tmdbParam && !titleParam) return;
+    const origTitleParam = String(movie.originalTitle || movie.altTitle || '').trim();
+    const yearParam = String(movie.year || '').replace(/\D/g, '').slice(0, 4);
+    if (!tmdbParam && !imdbParam && !titleParam && !origTitleParam) return;
     const isSeries = seriesOpts ? seriesOpts.isSeries : movie.mediaType === 'tv';
+    const effSeason = Math.max(1, seriesOpts?.season || seriesSeason);
+    const effEpisode = Math.max(1, seriesOpts?.episode || seriesEpisode);
+    const targetMovieKey = `${movie.tmdbId || movie.id}:${isSeries ? `s${effSeason}e${effEpisode}` : 'm'}`;
 
     subSearchAbortRef.current?.abort();
+    subAutoLoadAbortRef.current?.abort();
     const ctrl = new AbortController();
     subSearchAbortRef.current = ctrl;
     setSubSearchStatus('loading');
+    setSubAutoLoadedLabel(null);
     setSubTracks([]);
 
     try {
       const qs = new URLSearchParams();
       if (tmdbParam) qs.set('tmdbId', tmdbParam);
+      if (/^tt\d{5,}$/i.test(imdbParam)) qs.set('imdbId', imdbParam);
       if (titleParam) qs.set('title', titleParam);
+      if (origTitleParam && origTitleParam.toLowerCase() !== titleParam.toLowerCase()) {
+        qs.set('origTitle', origTitleParam);
+      }
+      if (yearParam) qs.set('year', yearParam);
       qs.set('mediaType', isSeries ? 'tv' : 'movie');
       if (isSeries) {
-        qs.set('season', String(Math.max(1, seriesOpts?.season || seriesSeason)));
-        qs.set('episode', String(Math.max(1, seriesOpts?.episode || seriesEpisode)));
+        qs.set('season', String(effSeason));
+        qs.set('episode', String(effEpisode));
       }
 
       const res = await fetch(`/api/subtitles/search?${qs.toString()}`, {
@@ -390,6 +406,53 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         : [];
       setSubTracks(parsed);
       setSubSearchStatus('done');
+
+      // Automatically load the best available .SRT into Studio Pro in the background.
+      if (parsed.length > 0) {
+        const autoCtrl = new AbortController();
+        subAutoLoadAbortRef.current = autoCtrl;
+        const langOrder =
+          newPreferLang === 'LAT'
+            ? ['LAT', 'ES', 'EN']
+            : newPreferLang === 'EN'
+              ? ['EN', 'ES', 'LAT']
+              : ['ES', 'LAT', 'CAT', 'EN'];
+        const ranked = [...parsed].sort((a, b) => {
+          const ia = langOrder.indexOf(a.lang.toUpperCase());
+          const ib = langOrder.indexOf(b.lang.toUpperCase());
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        });
+        for (const cand of ranked.slice(0, 3)) {
+          if (autoCtrl.signal.aborted) break;
+          try {
+            const subRes = await fetch(cand.url, { signal: autoCtrl.signal });
+            if (autoCtrl.signal.aborted || !subRes.ok) continue;
+            const rawText = await subRes.text();
+            if (autoCtrl.signal.aborted) break;
+            const srtContent = convertSubtitleToSrt(rawText);
+            if (!srtContent || srtContent.length < 40) continue;
+            const autoFileName = suggestSrtFileName(
+              movie.title,
+              movie.year,
+              cand.lang,
+              isSeries ? { season: effSeason, episode: effEpisode } : undefined
+            );
+            setSubtitleFile((prev) =>
+              prev.movieKey === targetMovieKey && prev.content
+                ? prev
+                : {
+                    movieKey: targetMovieKey,
+                    content: srtContent.slice(0, 250_000),
+                    name: autoFileName,
+                  }
+            );
+            setSubAutoLoadedLabel(`${cand.label} (${autoFileName})`);
+            break;
+          } catch {
+            if (autoCtrl.signal.aborted) break;
+          }
+        }
+      }
     } catch {
       if (!ctrl.signal.aborted) {
         setSubSearchStatus('error');
@@ -398,8 +461,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   };
 
   useEffect(() => {
+    subAutoLoadAbortRef.current?.abort();
     subDownloadAbortRef.current?.abort();
     setSubBusyId(null);
+    setSubAutoLoadedLabel(null);
     setPromptCopied(false);
     setLastDownloadedSubName(null);
     if (!chosenMovie) {
@@ -1407,11 +1472,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               <label className="text-xs font-semibold text-zinc-300 block mb-1.5">
                 Voz humana del narrador (Neural, sin Loquendo)
               </label>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                 <select
                   value={selectedVoiceId}
                   onChange={(e) => setSelectedVoiceId(e.target.value)}
-                  className="flex-1 min-h-[46px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs sm:text-sm font-semibold text-white"
+                  className="min-w-0 w-full flex-1 min-h-[46px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs sm:text-sm font-semibold text-white"
                 >
                   {CINE_STUDIO_VOICES.map((voice) => (
                     <option key={voice.id} value={voice.id}>
@@ -1423,7 +1488,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   type="button"
                   disabled={voicePreviewBusy}
                   onClick={() => void handlePreviewVoice()}
-                  className="min-h-[46px] px-3.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] disabled:opacity-50 border border-white/[0.12] text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                  className="min-h-[46px] px-3.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] disabled:opacity-50 border border-white/[0.12] text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
                 >
                   {voicePreviewBusy ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -1554,6 +1619,15 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   <p className="text-xs text-amber-300 py-1">
                     No se pudo consultar el buscador ahora. Reintenta o sube un archivo .SRT/.VTT propio abajo.
                   </p>
+                )}
+
+                {subAutoLoadedLabel && currentSubContent && (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-emerald-500/12 border border-emerald-400/35 text-[11px] font-semibold text-emerald-200">
+                    <Check className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                    <span className="truncate">
+                      Subtítulo .SRT cargado automáticamente: {subAutoLoadedLabel}
+                    </span>
+                  </div>
                 )}
 
                 {subSearchStatus === 'done' && subTracks.length === 0 && (

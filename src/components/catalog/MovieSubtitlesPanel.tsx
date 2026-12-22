@@ -80,6 +80,10 @@ export const MovieSubtitlesPanel: React.FC<MovieSubtitlesPanelProps> = ({
       const qs = new URLSearchParams();
       if (cleanTmdb) qs.set('tmdbId', cleanTmdb);
       if (cleanTitle) qs.set('title', cleanTitle);
+      if (year) {
+        const cleanYear = String(year).replace(/\D/g, '').slice(0, 4);
+        if (cleanYear) qs.set('year', cleanYear);
+      }
       qs.set('mediaType', mediaType === 'tv' ? 'tv' : 'movie');
       if (mediaType === 'tv') {
         if (season && season > 0) qs.set('season', String(Math.floor(season)));

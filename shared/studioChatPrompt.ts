@@ -241,9 +241,10 @@ function languageContextLabel(lang: MovieRecapPromptOptions['lang']): string {
 }
 
 /**
- * Builds a complete prompt pre-filled with movie or series metadata and strict
- * JSON schema rules to paste into Gemini / ChatGPT alongside the downloaded .SRT.
- * The JSON output is directly accepted by Studio Pro's JSON importer.
+ * Builds a comprehensive, step-by-step prompt pre-filled with movie or series metadata,
+ * online plot research instructions, CineStudio Pro engine guidance, and strict JSON
+ * output rules to paste into Gemini / ChatGPT alongside the downloaded .SRT.
+ * The JSON output is directly accepted by CineStudio Pro's JSON importer.
  */
 export function buildMovieRecapChatPrompt(opts: MovieRecapPromptOptions): string {
   const isSeries = opts.mediaType === 'tv';
@@ -254,15 +255,18 @@ export function buildMovieRecapChatPrompt(opts: MovieRecapPromptOptions): string
     isSeries && sNum > 0 && eNum > 0
       ? ` — Temporada ${sNum}, Episodio ${eNum} (S${String(sNum).padStart(2, '0')}E${String(eNum).padStart(2, '0')})`
       : '';
+  const workNoun = isSeries ? 'el episodio de la serie' : 'la película';
   const cleanYear = opts.year ? ` (${String(opts.year).replace(/\D/g, '').slice(0, 4)})` : '';
   const partSec = targetSecondsPerPart(opts.targetDurationMin);
+  const minSegs = Math.max(7, Math.round(partSec / 5.5));
+  const maxSegs = Math.max(minSegs + 4, Math.round(partSec / 3.8));
   const langLabel = languageContextLabel(opts.lang);
   const srtHint = opts.srtFileName
-    ? `Archivo adjunto: "${opts.srtFileName}".`
-    : 'Adjuntaré el archivo .srt en este mensaje.';
+    ? `Archivo de subtítulos adjunto: "${opts.srtFileName}".`
+    : 'Adjuntaré el archivo .srt de la obra en este mismo mensaje.';
   const spoilerRule = opts.spoilerFree
-    ? 'SIN SPOILERS DEL FINAL: corta la última parte en tensión sin revelar el desenlace definitivo ni giros finales.'
-    : 'Puedes resumir la historia completa respetando el orden cronológico.';
+    ? `SIN SPOILERS DEL FINAL: reparte el relato hasta el clímax (~65-70% del metraje) y corta la Parte ${opts.partCount} en máxima tensión sin revelar el desenlace definitivo ni el giro final.`
+    : 'HISTORIA COMPLETA: cubre el arco completo de principio a fin respetando estrictamente el orden cronológico.';
 
   const schemaExample = JSON.stringify(
     {
@@ -275,31 +279,31 @@ export function buildMovieRecapChatPrompt(opts: MovieRecapPromptOptions): string
       parts: [
         {
           part: 1,
-          hookTitle: 'Título corto y llamativo (máx. 8 palabras)',
+          hookTitle: 'Título viral corto (máx. 8 palabras)',
           segments: [
             {
               type: 'narrator',
-              start: '00:01:05',
-              end: '00:01:10',
-              text: 'Cuando la nave aterrizó en el bosque, nadie imaginó lo que ocultaba.',
+              start: '00:02:14',
+              end: '00:02:19',
+              text: 'En un mundo donde el tiempo es dinero, nadie cumple más de veinticinco años.',
               camera: 'slow_zoom',
             },
             {
               type: 'narrator',
-              start: '00:01:14',
-              end: '00:01:19',
-              text: 'Un solo error en el radar lo cambió todo en segundos.',
+              start: '00:02:23',
+              end: '00:02:28',
+              text: 'Si el reloj de tu brazo llega a cero, mueres al instante.',
               camera: 'pan_center',
             },
             {
               type: 'clip',
-              start: '00:01:21',
-              end: '00:01:27',
-              dialogue: 'Frase breve del diálogo real de esa escena según el .srt',
-              reason: 'Momento clave con audio original de la obra',
+              start: '00:02:31',
+              end: '00:02:37',
+              dialogue: 'Frase real exacta de esa escena sacada del archivo .srt',
+              reason: 'Diálogo clave con audio original que explica el conflicto',
             },
           ],
-          cliffhanger: 'Giro o pregunta final en tensión para enganchar a la siguiente parte',
+          cliffhanger: 'Pregunta o giro final en tensión para enganchar a la siguiente parte',
         },
       ],
     },
@@ -308,27 +312,50 @@ export function buildMovieRecapChatPrompt(opts: MovieRecapPromptOptions): string
   );
 
   return [
-    `Actúa como guionista y editor experto en resúmenes verticales (9:16) de alto ritmo para TikTok/Reels.`,
-    `${isSeries ? 'Serie' : 'Película'}: "${cleanTitle}"${cleanYear}${seriesLabel}.`,
+    'ROL Y OBJETIVO:',
+    'Actúa como guionista de recaps virales y montador profesional para CineStudio Pro (formato vertical 9:16 para TikTok/Reels/Shorts).',
+    `Obra a resumir: ${isSeries ? 'Serie' : 'Película'}: "${cleanTitle}"${cleanYear}${seriesLabel}.`,
     srtHint,
+    'Tu objetivo final es entregar un guion técnico en JSON 100% válido que nuestra app (CineStudio Pro) leerá automáticamente para cortar el vídeo real, locutar al narrador con voz neuronal humana y mezclar clips con audio original sin que yo tenga que editar nada a mano.',
     '',
-    'ESTILO VISUAL Y RITMO (OBLIGATORIO):',
-    '- Formato recap profesional: vídeo 16:9 centrado con barras negras limpias arriba y abajo ("9:16_centered_black_bars"), subtítulos dinámicos de 1 palabra ("single_word_flash"), y cortes rápidos.',
-    '- Intercala bloques cortos de narrador humano ("narrator") contando lo que ocurre con escenas reales con audio/diálogo original ("clip") en los momentos de mayor impacto, emoción o giro.',
+    'FASE 1 — INFÓRMATE ONLINE DE LA OBRA ANTES DE ESCRIBIR (OBLIGATORIO):',
+    `- Busca información online (sinopsis detallada, Wikipedia, IMDb, TMDB, resúmenes de trama y personajes) sobre ${workNoun} "${cleanTitle}"${cleanYear}${seriesLabel}.`,
+    '- El archivo .srt solo contiene diálogos hablados, NO describe la acción visual ni el contexto. Usa lo que investigues online para entender perfectamente de qué va la historia, quién es cada personaje, qué ocurre visualmente en las escenas clave, cuáles son los giros importantes y cómo se conectan los acontecimientos.',
+    '- No resumas de memoria si tienes dudas: verifica nombres, relaciones y orden real de las escenas.',
     '',
-    'REGLAS OBLIGATORIAS PARA QUE LA APP LO IMPORTE A LA PRIMERA:',
-    `1. Usa EXCLUSIVAMENTE el archivo .srt adjunto como fuente de verdad para los tiempos ("HH:MM:SS") y los hechos. NO inventes escenas, nombres ni marcas de tiempo fuera del .srt.`,
-    `2. Divide la historia en exactamente ${opts.partCount} partes en orden cronológico.`,
-    `3. Duración objetivo por parte: aprox. ${partSec} segundos (8 a 14 segmentos por parte entre "narrator" y "clip").`,
-    `4. Cada segmento "narrator" debe durar entre 3 y 6 segundos y contener UNA sola frase directa (8 a 15 palabras máximo, ritmo 2,4 palabras/seg) en ${langLabel}. Esto crea cortes visuales cada 3–6 s sin pausas raras.`,
-    `5. Cada segmento "clip" debe durar entre 3 y 8 segundos con audio original real (sin narrador encima) e incluir en "dialogue" el diálogo real de ese tramo sacado del .srt.`,
-    `6. Alterna 2 o 3 segmentos "narrator" rápidos seguidos de 1 segmento "clip" con diálogo real potente.`,
-    `7. Gancho inmediato en el primer segmento de cada parte (empieza en acción o misterio, sin saludos ni intros lentas).`,
-    `8. ${spoilerRule}`,
-    `9. En "camera" usa únicamente: "slow_zoom", "pan_center" o "static".`,
+    'FASE 2 — CRUZA LA TRAMA CON EL ARCHIVO .SRT ADJUNTO:',
+    '- Usa el archivo .srt adjunto como mapa de tiempos reales ("HH:MM:SS") para ubicar cada escena clave que identificaste en la Fase 1.',
+    '- Comprueba el primer y el último tiempo del .srt: NUNCA pongas marcas de tiempo fuera de la duración real del .srt, ni uses logos iniciales del estudio ni créditos finales.',
+    '- Todas las marcas de tiempo dentro de cada parte y entre partes deben avanzar en orden cronológico estricto (sin saltos hacia atrás ni tramos solapados).',
     '',
-    'FORMATO DE SALIDA:',
-    'Devuelve ÚNICAMENTE un JSON válido (sin texto antes ni después) con esta estructura exacta:',
+    'FASE 3 — CÓMO LO MONTARÁ CINESTUDIO PRO (ESCRIBE PARA EL MOTOR REAL):',
+    '- Formato visual fijo: vídeo 16:9 centrado con barras negras limpias arriba y abajo ("9:16_centered_black_bars") y subtítulos dinámicos de 1 palabra ("single_word_flash").',
+    '- Bloques "narrator" (voz humana neuronal + vídeo real de fondo):',
+    '  * CineStudio Pro cortará el vídeo real entre "start" y "end", bajará el audio original al 16% de ambiente y pondrá una voz humana locutando exactamente tu campo "text" (velocidad aprox. 2,4 palabras/seg).',
+    `  * Duración obligatoria de cada bloque "narrator": entre 3 y 6 segundos ("end" - "start").`,
+    `  * Cada "text" debe ser UNA sola frase directa, atrapante y natural (8 a 16 palabras) en ${langLabel}, que cuente lo que está pasando visualmente en ese tramo sin sonar robótica.`,
+    '  * PROHIBIDO usar muletillas tipo "en esta escena vemos", "a continuación", "el protagonista dice" o repetir literalmente el diálogo del clip siguiente.',
+    '- Bloques "clip" (escena real con audio/diálogo original al 100%):',
+    '  * CineStudio Pro reproducirá el vídeo y el sonido original al 100% SIN narrador encima, mostrando "dialogue" como subtítulos.',
+    '  * Duración obligatoria de cada bloque "clip": entre 3 y 8 segundos ("end" - "start"), dejando ~0,5 s de margen antes y después de la frase para no cortar palabras.',
+    '  * Elige momentos con diálogos icónicos, emocionales, tensos, divertidos o decisivos y pon la frase real del .srt en "dialogue" (NO incluyas campo "text" en los "clip").',
+    '',
+    'ESTRUCTURA Y RITMO DEL MONTAJE:',
+    `1. Divide el resumen en exactamente ${opts.partCount} partes equilibradas en orden cronológico (Parte 1: gancho brutal + premisa + detonante; partes intermedias: escalada + conflictos + giros; Parte ${opts.partCount}: clímax y cierre según la regla de spoilers).`,
+    `2. Duración objetivo por parte: aprox. ${partSec} segundos (${minSegs} a ${maxSegs} segmentos por parte sumando "narrator" y "clip").`,
+    '3. Alterna 2 o 3 segmentos "narrator" rápidos seguidos de 1 segmento "clip" con diálogo original potente (~70% narrador / ~30% clips reales).',
+    '4. El primer segmento de cada parte DEBE ser un gancho inmediato en acción o misterio (cero saludos, cero "hoy te resumo...").',
+    `5. ${spoilerRule}`,
+    '6. En "camera" usa únicamente uno de estos tres valores exactos: "slow_zoom", "pan_center" o "static".',
+    '',
+    'FASE 4 — FORMATO DE ENTREGA OBLIGATORIO (ARCHIVO .JSON O JSON PURO):',
+    '- MUY IMPORTANTE: CineStudio Pro importa este resultado directamente con JSON.parse().',
+    '- Si tu chat permite generar/adjuntar un archivo descargable, entrégalo como archivo .json listo para subir a la app; si respondes en texto, devuelve ÚNICAMENTE un único bloque JSON válido que empiece por "{" y termine por "}".',
+    '- PROHIBIDO incluir texto antes o después del JSON, saludos, explicaciones, notas, comentarios (//), comas colgantes, ni truncar partes con "...".',
+    '- Antes de responder, verifica internamente que: (a) hay exactamente ' +
+      `${opts.partCount} partes completas en "parts"; (b) todos los "start" y "end" tienen formato "HH:MM:SS" con end > start y están dentro del .srt; (c) ningún segmento dura menos de 3 s ni más de 8 s; (d) el JSON parsea sin un solo error.`,
+    '',
+    'ESTRUCTURA JSON EXACTA QUE DEBES SEGUIR:',
     schemaExample,
   ].join('\n');
 }

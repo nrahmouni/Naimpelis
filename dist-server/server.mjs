@@ -55503,13 +55503,32 @@ function parseExternalRecapScriptJson(raw) {
       }
       if (!rawSeg || typeof rawSeg !== "object") continue;
       const seg = rawSeg;
-      const startSec = parseTimestampToSeconds(seg.start ?? seg.startSec ?? seg.from);
+      const validCuts = Array.isArray(seg.cuts) ? seg.cuts.map((entry) => {
+        if (entry && typeof entry === "object" && !Array.isArray(entry)) {
+          const rec = entry;
+          const cs2 = parseTimestampToSeconds(rec.start ?? rec.startSec ?? rec.from);
+          if (cs2 === null) return null;
+          const ce = parseTimestampToSeconds(rec.end ?? rec.endSec ?? rec.to);
+          return {
+            startSec: cs2,
+            endSec: ce !== null && ce > cs2 ? ce : null,
+            camera: rec.camera !== void 0 ? normalizeCameraCue(rec.camera) : void 0
+          };
+        }
+        const cs = parseTimestampToSeconds(entry);
+        return cs !== null ? { startSec: cs, endSec: null } : null;
+      }).filter((v) => v !== null).sort((a, b) => a.startSec - b.startSec) : [];
+      const topStartSec = parseTimestampToSeconds(seg.start ?? seg.startSec ?? seg.from);
+      const startSec = topStartSec ?? validCuts[0]?.startSec ?? null;
       if (startSec === null) {
         warnings.push(`Parte ${pIdx + 1}: un segmento sin marca de tiempo v\xE1lida fue omitido.`);
         continue;
       }
       const rawEnd = parseTimestampToSeconds(seg.end ?? seg.endSec ?? seg.to);
-      const rawDur = typeof seg.durationSec === "number" && Number.isFinite(seg.durationSec) ? seg.durationSec : rawEnd !== null && rawEnd > startSec ? rawEnd - startSec : 4.5;
+      const rawDur = typeof seg.durationSec === "number" && Number.isFinite(seg.durationSec) ? seg.durationSec : rawEnd !== null && rawEnd > startSec ? rawEnd - startSec : validCuts.length > 0 && validCuts[0].endSec !== null ? validCuts.reduce(
+        (acc, c) => acc + Math.max(2.5, (c.endSec ?? c.startSec + 4) - c.startSec),
+        0
+      ) : 4.5;
       const clampedDur = Number(Math.max(2.5, Math.min(22, rawDur)).toFixed(2));
       const endSec = Number((startSec + clampedDur).toFixed(2));
       const text3 = cleanLine(seg.text ?? seg.narrationText ?? seg.narration, 460);
@@ -55520,28 +55539,29 @@ function parseExternalRecapScriptJson(raw) {
       if (segType === "narrator" && !text3) {
         segType = "clip";
       }
-      const validCuts = segType === "narrator" && Array.isArray(seg.cuts) ? seg.cuts.map((c) => parseTimestampToSeconds(c)).filter((v) => v !== null).sort((a, b) => a - b) : [];
-      const splitTexts = validCuts.length >= 2 ? splitSentencesForCuts(text3, Math.min(validCuts.length, 4)) : [text3];
+      const splitTexts = segType === "narrator" && validCuts.length >= 2 ? splitSentencesForCuts(text3, Math.min(validCuts.length, 4)) : [text3];
       if (segType === "narrator" && splitTexts.length > 1) {
         const subCount = splitTexts.length;
-        const subDur = Number(Math.max(2.5, clampedDur / subCount).toFixed(2));
+        const defaultSubDur = Number(Math.max(2.5, clampedDur / subCount).toFixed(2));
         for (let ci = 0; ci < subCount; ci += 1) {
-          const cutStart = validCuts[ci] ?? Number((startSec + ci * subDur).toFixed(2));
+          const cutObj = validCuts[ci];
+          const cutStart = cutObj?.startSec ?? Number((startSec + ci * defaultSubDur).toFixed(2));
+          const cutDur = cutObj?.endSec !== null && cutObj?.endSec !== void 0 && cutObj.endSec > cutStart ? Number(Math.max(2.5, Math.min(22, cutObj.endSec - cutStart)).toFixed(2)) : defaultSubDur;
           const item2 = {
             partIndex: pIdx,
             type: "narrator",
             startSec: cutStart,
-            endSec: Number((cutStart + subDur).toFixed(2)),
-            durationSec: subDur,
+            endSec: Number((cutStart + cutDur).toFixed(2)),
+            durationSec: cutDur,
             text: splitTexts[ci],
             dialogue: "",
             reason: reason || hookTitle,
-            camera
+            camera: cutObj?.camera ?? camera
           };
           builtPartSegments.push(item2);
           flatSegments.push(item2);
           narratorCount += 1;
-          estimatedDurationSec += subDur;
+          estimatedDurationSec += cutDur;
         }
         continue;
       }
@@ -102617,25 +102637,51 @@ init_tmdbService();
 init_tvDetailsHandler();
 
 // server/services/subtitleAggregator.ts
-init_httpHelpers();
 init_tmdbService();
 init_lruCache2();
-init_tlsFetch();
 import { promisify as promisify5 } from "util";
 import zlib10 from "zlib";
+var SUBTITLE_USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 var gunzipAsync4 = promisify5(zlib10.gunzip);
 var subAggCache = new LruTtlCache(
   300,
   20 * 60 * 1e3
 );
+var imdbResolveCache = new LruTtlCache(
+  400,
+  6 * 60 * 60 * 1e3
+);
+async function fetchPublicSubJson(url, headers2, timeoutMs) {
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": SUBTITLE_USER_AGENT,
+        Accept: "application/json",
+        ...headers2
+      },
+      signal: AbortSignal.timeout(Math.max(1500, timeoutMs))
+    });
+    if (!res.ok) return null;
+    return await res.json().catch(() => null);
+  } catch {
+    return null;
+  }
+}
+function normalizeTitleForMatch2(raw) {
+  return String(raw || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+}
+function extractYear4(raw) {
+  const m = String(raw || "").match(/\b(19|20)\d{2}\b/);
+  return m ? m[0] : "";
+}
 function mapSubtitleLang(rawLang) {
   const l = String(rawLang || "").trim().toLowerCase();
   if (!l) return null;
-  if (l === "es" || l === "spa" || l === "spanish" || l === "espa\xF1ol" || l.includes("castellano") || l.includes("es-es")) {
-    return { code: "ES", label: "Espa\xF1ol", rank: 1 };
-  }
-  if (l.includes("lat") || l.includes("es-419") || l.includes("es-mx") || l.includes("spanish latin")) {
+  if (l.includes("lat") || l.includes("es-419") || l.includes("es-mx") || l.includes("es-la") || l.includes("spanish latin")) {
     return { code: "LAT", label: "Espa\xF1ol Latino", rank: 2 };
+  }
+  if (l === "es" || l === "spa" || l === "spn" || l === "spanish" || l === "espa\xF1ol" || l.includes("castellano") || l.includes("es-es")) {
+    return { code: "ES", label: "Espa\xF1ol", rank: 1 };
   }
   if (l === "ca" || l === "cat" || l.includes("catalan") || l.includes("catal\xE0")) {
     return { code: "CAT", label: "Catal\xE0", rank: 3 };
@@ -102643,7 +102689,7 @@ function mapSubtitleLang(rawLang) {
   if (l === "en" || l === "eng" || l.includes("english")) {
     return { code: "EN", label: "English", rank: 4 };
   }
-  if (l === "pt" || l === "por" || l.includes("portugu")) {
+  if (l === "pt" || l === "por" || l === "pob" || l.includes("portugu")) {
     return { code: "PT", label: "Portugu\xEAs", rank: 5 };
   }
   if (l === "fr" || l === "fre" || l === "fra" || l.includes("fran\xE7") || l.includes("french")) {
@@ -102696,130 +102742,236 @@ async function resolveImdbAndTitleMeta(tmdbId, mediaType) {
     return { imdbId: null, title: null };
   }
 }
+async function resolveImdbViaCinemeta(queryTitle, mediaType, expectedYear, timeoutMs) {
+  const clean = queryTitle.trim();
+  if (!clean) return null;
+  const stremioType = mediaType === "tv" ? "series" : "movie";
+  const url = `https://v3-cinemeta.strem.io/catalog/${stremioType}/top/search=${encodeURIComponent(
+    clean
+  )}.json`;
+  const data = await fetchPublicSubJson(url, {}, timeoutMs);
+  const metas = Array.isArray(data?.metas) ? data.metas : [];
+  if (metas.length === 0) return null;
+  const normQuery2 = normalizeTitleForMatch2(clean);
+  let bestId = null;
+  let bestScore = -1;
+  for (let i = 0; i < Math.min(metas.length, 10); i += 1) {
+    const m = metas[i];
+    const id = String(m.imdb_id || m.id || "").trim();
+    if (!/^tt\d{5,}$/i.test(id)) continue;
+    let score = 20 - i;
+    const normName2 = normalizeTitleForMatch2(m.name || "");
+    if (normName2 === normQuery2) score += 40;
+    else if (normName2.includes(normQuery2) || normQuery2.includes(normName2)) score += 20;
+    const itemYear = extractYear4(m.releaseInfo);
+    if (expectedYear && itemYear) {
+      if (itemYear === expectedYear) score += 35;
+      else if (Math.abs(Number(itemYear) - Number(expectedYear)) <= 1) score += 15;
+      else score -= 12;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = id;
+    }
+  }
+  return bestId;
+}
+async function resolveImdbViaSuggestionApi(queryTitle, mediaType, expectedYear, timeoutMs) {
+  const clean = queryTitle.trim();
+  if (!clean) return null;
+  const norm = normalizeTitleForMatch2(clean);
+  const firstChar = norm[0] && /[a-z0-9]/.test(norm[0]) ? norm[0] : "a";
+  const url = `https://v3.sg.media-imdb.com/suggestion/${firstChar}/${encodeURIComponent(
+    clean.toLowerCase()
+  )}.json`;
+  const data = await fetchPublicSubJson(url, {}, timeoutMs);
+  const items = Array.isArray(data?.d) ? data.d : [];
+  if (items.length === 0) return null;
+  let bestId = null;
+  let bestScore = -1;
+  for (let i = 0; i < Math.min(items.length, 10); i += 1) {
+    const item = items[i];
+    const id = String(item.id || "").trim();
+    if (!/^tt\d{5,}$/i.test(id)) continue;
+    const qid = String(item.qid || "").toLowerCase();
+    const isTvQid = qid.includes("tv") || qid.includes("series");
+    const isMovieQid = qid === "movie" || qid === "tvmovie" || qid === "video";
+    let score = 20 - i;
+    if (mediaType === "tv" && isTvQid) score += 30;
+    else if (mediaType === "movie" && isMovieQid) score += 30;
+    else if (mediaType === "tv" && isMovieQid) score -= 15;
+    else if (mediaType === "movie" && isTvQid) score -= 15;
+    const normLabel = normalizeTitleForMatch2(item.l || "");
+    if (normLabel === norm) score += 35;
+    else if (normLabel.includes(norm) || norm.includes(normLabel)) score += 15;
+    const itemYear = extractYear4(item.y);
+    if (expectedYear && itemYear) {
+      if (itemYear === expectedYear) score += 35;
+      else if (Math.abs(Number(itemYear) - Number(expectedYear)) <= 1) score += 15;
+      else score -= 10;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = id;
+    }
+  }
+  return bestId;
+}
+async function resolveImdbIdByTitleFallback(opts) {
+  const candidates = [opts.origTitle, opts.title].map((v) => String(v || "").trim()).filter((v, idx, arr) => v.length > 0 && arr.indexOf(v) === idx);
+  if (candidates.length === 0) return null;
+  const expectedYear = extractYear4(opts.year);
+  const cacheKey = `${candidates[0].toLowerCase()}|${opts.mediaType}|${expectedYear}`;
+  const cached = imdbResolveCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 6 * 60 * 60 * 1e3) {
+    return cached.imdbId;
+  }
+  const perCallTimeout = Math.min(3500, opts.timeoutMs || 3500);
+  const primaryQuery = candidates[0];
+  const [cinemetaHit, imdbHit] = await Promise.all([
+    resolveImdbViaCinemeta(primaryQuery, opts.mediaType, expectedYear, perCallTimeout),
+    resolveImdbViaSuggestionApi(primaryQuery, opts.mediaType, expectedYear, perCallTimeout)
+  ]);
+  let resolved = cinemetaHit || imdbHit;
+  if (!resolved && candidates[1]) {
+    const [altCinemeta, altImdb] = await Promise.all([
+      resolveImdbViaCinemeta(candidates[1], opts.mediaType, expectedYear, perCallTimeout),
+      resolveImdbViaSuggestionApi(candidates[1], opts.mediaType, expectedYear, perCallTimeout)
+    ]);
+    resolved = altCinemeta || altImdb;
+  }
+  if (resolved) {
+    imdbResolveCache.set(cacheKey, { imdbId: resolved, ts: Date.now() });
+  }
+  return resolved;
+}
 async function fetchOpenSubtitlesStremio(imdbId, mediaType, season, episode, timeoutMs) {
   const isSeries = mediaType === "tv" && season > 0 && episode > 0;
   const stremioId = isSeries ? `${imdbId}:${season}:${episode}` : imdbId;
   const endpoint = `https://opensubtitles-v3.strem.io/subtitles/${isSeries ? "series" : "movie"}/${encodeURIComponent(stremioId)}.json`;
-  try {
-    const res = await streamingFetch(endpoint, {
-      headers: { "User-Agent": CHROME_UA, Accept: "application/json" },
-      timeoutMs
+  const json = await fetchPublicSubJson(endpoint, {}, timeoutMs);
+  if (!Array.isArray(json?.subtitles)) return [];
+  const out = [];
+  const seen = /* @__PURE__ */ new Set();
+  const perLangCount = /* @__PURE__ */ new Map();
+  for (const item of json.subtitles) {
+    if (!item?.url || !/^https?:\/\//i.test(item.url)) continue;
+    const mapped = mapSubtitleLang(item.lang || "");
+    if (!mapped) continue;
+    const count = perLangCount.get(mapped.code) || 0;
+    if (count >= 4) continue;
+    if (seen.has(item.url)) continue;
+    seen.add(item.url);
+    perLangCount.set(mapped.code, count + 1);
+    out.push({
+      id: `osv3-${mapped.code.toLowerCase()}-${count + 1}`,
+      label: `${mapped.label} \xB7 OpenSubtitles #${count + 1}`,
+      lang: mapped.code,
+      url: buildSubtitleProxyUrl(item.url),
+      source: "opensubtitles-v3.strem.io",
+      _rank: mapped.rank * 10 + count
     });
-    if (!res.ok) return [];
-    const json = await res.json().catch(() => null);
-    if (!Array.isArray(json?.subtitles)) return [];
-    const out = [];
-    const seen = /* @__PURE__ */ new Set();
-    const perLangCount = /* @__PURE__ */ new Map();
-    for (const item of json.subtitles) {
-      if (!item?.url || !/^https?:\/\//i.test(item.url)) continue;
-      const mapped = mapSubtitleLang(item.lang || "");
-      if (!mapped) continue;
-      const count = perLangCount.get(mapped.code) || 0;
-      if (count >= 4) continue;
-      if (seen.has(item.url)) continue;
-      seen.add(item.url);
-      perLangCount.set(mapped.code, count + 1);
-      out.push({
-        id: `osv3-${mapped.code.toLowerCase()}-${count + 1}`,
-        label: `${mapped.label} \xB7 OpenSubtitles #${count + 1}`,
-        lang: mapped.code,
-        url: buildSubtitleProxyUrl(item.url),
-        source: "opensubtitles-v3.strem.io",
-        _rank: mapped.rank * 10 + count
-      });
-    }
-    return out;
-  } catch {
-    return [];
   }
+  return out;
 }
-async function fetchOpenSubtitlesRest(imdbId, mediaType, season, episode, timeoutMs) {
+async function fetchOpenSubtitlesRestSingleLang(pathSeg, timeoutMs) {
+  const list = await fetchPublicSubJson(
+    `https://rest.opensubtitles.org/search${pathSeg}`,
+    {
+      "User-Agent": "TemporaryUserAgent",
+      "X-User-Agent": "TemporaryUserAgent"
+    },
+    timeoutMs
+  );
+  return Array.isArray(list) ? list : [];
+}
+function normalizeOpenSubtitlesRestEntries(entries, idPrefix, rankOffset) {
+  const sorted = [...entries].sort(
+    (a, b) => Number(b.SubDownloadsCnt || 0) - Number(a.SubDownloadsCnt || 0)
+  );
+  const out = [];
+  const perLangCount = /* @__PURE__ */ new Map();
+  const seenUrls = /* @__PURE__ */ new Set();
+  for (const item of sorted) {
+    const rawDl = String(item?.SubDownloadLink || "").trim();
+    if (!rawDl || !/^https?:\/\//i.test(rawDl) || seenUrls.has(rawDl)) continue;
+    if (item.SubFormat && !/^(srt|vtt|sub)$/i.test(item.SubFormat)) continue;
+    const mapped = mapSubtitleLang(item.ISO639 || item.LanguageName || "");
+    if (!mapped) continue;
+    const count = perLangCount.get(mapped.code) || 0;
+    if (count >= 3) continue;
+    seenUrls.add(rawDl);
+    perLangCount.set(mapped.code, count + 1);
+    out.push({
+      id: `${idPrefix}-${mapped.code.toLowerCase()}-${count + 1}`,
+      label: `${mapped.label} \xB7 OpenSubtitles ORG #${count + 1}`,
+      lang: mapped.code,
+      url: buildSubtitleProxyUrl(rawDl),
+      source: "rest.opensubtitles.org",
+      _rank: mapped.rank * 10 + count + rankOffset
+    });
+  }
+  return out;
+}
+async function fetchOpenSubtitlesRestByImdb(imdbId, mediaType, season, episode, timeoutMs) {
   const numericImdb = imdbId.replace(/^tt/i, "").replace(/\D/g, "");
   if (!numericImdb) return [];
   const isSeries = mediaType === "tv" && season > 0 && episode > 0;
-  const pathSeg = isSeries ? `/episode-${episode}/imdbid-${numericImdb}/season-${season}/sublanguageid-spa,eng,cat` : `/imdbid-${numericImdb}/sublanguageid-spa,eng,cat`;
-  try {
-    const res = await streamingFetch(`https://rest.opensubtitles.org/search${pathSeg}`, {
-      headers: {
-        "User-Agent": "TemporaryUserAgent",
-        "X-User-Agent": "TemporaryUserAgent",
-        Accept: "application/json"
-      },
-      timeoutMs
-    });
-    if (!res.ok) return [];
-    const list = await res.json().catch(() => null);
-    if (!Array.isArray(list)) return [];
-    const sorted = [...list].sort(
-      (a, b) => Number(b.SubDownloadsCnt || 0) - Number(a.SubDownloadsCnt || 0)
-    );
-    const out = [];
-    const perLangCount = /* @__PURE__ */ new Map();
-    for (const item of sorted) {
-      const rawDl = String(item?.SubDownloadLink || "").trim();
-      if (!rawDl || !/^https?:\/\//i.test(rawDl)) continue;
-      if (item.SubFormat && !/^(srt|vtt|sub)$/i.test(item.SubFormat)) continue;
-      const mapped = mapSubtitleLang(item.ISO639 || item.LanguageName || "");
-      if (!mapped) continue;
-      const count = perLangCount.get(mapped.code) || 0;
-      if (count >= 3) continue;
-      perLangCount.set(mapped.code, count + 1);
-      out.push({
-        id: `osrest-${mapped.code.toLowerCase()}-${count + 1}`,
-        label: `${mapped.label} \xB7 OpenSubtitles ORG #${count + 1}`,
-        lang: mapped.code,
-        url: buildSubtitleProxyUrl(rawDl),
-        source: "rest.opensubtitles.org",
-        _rank: mapped.rank * 10 + count + 3
-      });
-    }
-    return out;
-  } catch {
-    return [];
-  }
+  const langs = ["spa", "eng", "cat"];
+  const batches = await Promise.all(
+    langs.map((subLang) => {
+      const pathSeg = isSeries ? `/episode-${episode}/imdbid-${numericImdb}/season-${season}/sublanguageid-${subLang}` : `/imdbid-${numericImdb}/sublanguageid-${subLang}`;
+      return fetchOpenSubtitlesRestSingleLang(pathSeg, timeoutMs);
+    })
+  );
+  return normalizeOpenSubtitlesRestEntries(batches.flat(), "osrest", 3);
+}
+async function fetchOpenSubtitlesRestByTitle(queryTitle, mediaType, season, episode, timeoutMs) {
+  const cleanQuery = queryTitle.trim().replace(/[/?#&%]+/g, " ").replace(/\s+/g, " ").slice(0, 80);
+  if (!cleanQuery) return [];
+  const encoded = encodeURIComponent(cleanQuery.toLowerCase());
+  const isSeries = mediaType === "tv" && season > 0 && episode > 0;
+  const langs = ["spa", "eng"];
+  const batches = await Promise.all(
+    langs.map((subLang) => {
+      const pathSeg = isSeries ? `/episode-${episode}/query-${encoded}/season-${season}/sublanguageid-${subLang}` : `/query-${encoded}/sublanguageid-${subLang}`;
+      return fetchOpenSubtitlesRestSingleLang(pathSeg, timeoutMs);
+    })
+  );
+  return normalizeOpenSubtitlesRestEntries(batches.flat(), "osquery", 5);
 }
 async function fetchSubdlSubtitles(tmdbId, mediaType, season, episode, timeoutMs) {
   const apiKey = String(process.env.SUBDL_API_KEY || "").trim();
   if (!apiKey || !tmdbId) return [];
-  try {
-    const qs = new URLSearchParams({
-      api_key: apiKey,
-      tmdb_id: tmdbId,
-      type: mediaType === "tv" ? "tv" : "movie",
-      languages: "ES,EN",
-      subs_per_page: "10"
-    });
-    if (mediaType === "tv" && season > 0 && episode > 0) {
-      qs.set("season_number", String(season));
-      qs.set("episode_number", String(episode));
-    }
-    const res = await streamingFetch(`https://api.subdl.com/api/v1/subtitles?${qs.toString()}`, {
-      headers: { "User-Agent": CHROME_UA, Accept: "application/json" },
-      timeoutMs
-    });
-    if (!res.ok) return [];
-    const json = await res.json().catch(() => null);
-    if (!Array.isArray(json?.subtitles)) return [];
-    const out = [];
-    json.subtitles.slice(0, 6).forEach((sub, idx) => {
-      if (!sub?.url) return;
-      const mapped = mapSubtitleLang(sub.lang || "EN");
-      if (!mapped) return;
-      const dlUrl = sub.url.startsWith("http") ? sub.url : `https://dl.subdl.com${sub.url.startsWith("/") ? "" : "/"}${sub.url}`;
-      out.push({
-        id: `subdl-${mapped.code.toLowerCase()}-${idx + 1}`,
-        label: `${mapped.label} \xB7 SubDL #${idx + 1}`,
-        lang: mapped.code,
-        url: buildSubtitleProxyUrl(dlUrl),
-        source: "api.subdl.com",
-        _rank: mapped.rank * 10 + idx
-      });
-    });
-    return out;
-  } catch {
-    return [];
+  const qs = new URLSearchParams({
+    api_key: apiKey,
+    tmdb_id: tmdbId,
+    type: mediaType === "tv" ? "tv" : "movie",
+    languages: "ES,EN",
+    subs_per_page: "10"
+  });
+  if (mediaType === "tv" && season > 0 && episode > 0) {
+    qs.set("season_number", String(season));
+    qs.set("episode_number", String(episode));
   }
+  const json = await fetchPublicSubJson(`https://api.subdl.com/api/v1/subtitles?${qs.toString()}`, {}, timeoutMs);
+  if (!Array.isArray(json?.subtitles)) return [];
+  const out = [];
+  json.subtitles.slice(0, 6).forEach((sub, idx) => {
+    if (!sub?.url) return;
+    const mapped = mapSubtitleLang(sub.lang || "EN");
+    if (!mapped) return;
+    const dlUrl = sub.url.startsWith("http") ? sub.url : `https://dl.subdl.com${sub.url.startsWith("/") ? "" : "/"}${sub.url}`;
+    out.push({
+      id: `subdl-${mapped.code.toLowerCase()}-${idx + 1}`,
+      label: `${mapped.label} \xB7 SubDL #${idx + 1}`,
+      lang: mapped.code,
+      url: buildSubtitleProxyUrl(dlUrl),
+      source: "api.subdl.com",
+      _rank: mapped.rank * 10 + idx
+    });
+  });
+  return out;
 }
 async function searchAggregatedSubtitles(opts) {
   let cleanId = String(opts.tmdbId || "").replace(/\D/g, "");
@@ -102827,12 +102979,15 @@ async function searchAggregatedSubtitles(opts) {
   const season = Math.max(0, Number(opts.season || 0));
   const episode = Math.max(0, Number(opts.episode || 0));
   if (season > 0 && episode > 0) mediaType = "tv";
-  const timeoutMs = opts.timeoutMs || 5200;
-  if (!cleanId && opts.title) {
+  const timeoutMs = opts.timeoutMs || 5500;
+  const cleanTitle = String(opts.title || "").trim();
+  const cleanOrigTitle = String(opts.origTitle || "").trim();
+  const cleanYear = extractYear4(opts.year);
+  if (!cleanId && (cleanOrigTitle || cleanTitle)) {
     try {
       const searchRes = await fetchTmdbJson(
         "/search/multi",
-        { query: opts.title.trim(), language: "es-ES", include_adult: "false" },
+        { query: cleanOrigTitle || cleanTitle, language: "es-ES", include_adult: "false" },
         60 * 60 * 1e3
       );
       const hit = searchRes?.results?.find(
@@ -102847,28 +103002,44 @@ async function searchAggregatedSubtitles(opts) {
     } catch {
     }
   }
-  const cacheKey = `${cleanId || opts.imdbId || opts.title || "none"}|${mediaType}|${season}|${episode}`;
+  const cacheKey = `${cleanId || opts.imdbId || (cleanOrigTitle || cleanTitle).toLowerCase() || "none"}|${mediaType}|${season}|${episode}|${cleanYear}`;
   const cached = subAggCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < 15 * 60 * 1e3 && (!opts.extraInlineTracks || opts.extraInlineTracks.length === 0)) {
     return cached.tracks;
   }
-  let effectiveImdbId = opts.imdbId || null;
+  let effectiveImdbId = opts.imdbId && /^tt\d{5,}$/i.test(opts.imdbId.trim()) ? opts.imdbId.trim() : null;
+  let resolvedTitleHint = cleanOrigTitle || cleanTitle;
   if (!effectiveImdbId && cleanId) {
     const meta = await resolveImdbAndTitleMeta(cleanId, mediaType);
     effectiveImdbId = meta.imdbId;
+    if (meta.title && !resolvedTitleHint) resolvedTitleHint = meta.title;
     if (!effectiveImdbId) {
       const altType = mediaType === "tv" ? "movie" : "tv";
       const altMeta = await resolveImdbAndTitleMeta(cleanId, altType);
       if (altMeta.imdbId) {
         effectiveImdbId = altMeta.imdbId;
         mediaType = altType;
+        if (altMeta.title && !resolvedTitleHint) resolvedTitleHint = altMeta.title;
       }
     }
+  }
+  if (!effectiveImdbId && (cleanTitle || cleanOrigTitle || resolvedTitleHint)) {
+    effectiveImdbId = await resolveImdbIdByTitleFallback({
+      title: cleanTitle || resolvedTitleHint,
+      origTitle: cleanOrigTitle || void 0,
+      year: cleanYear || void 0,
+      mediaType,
+      timeoutMs: Math.min(3600, timeoutMs)
+    });
   }
   const tasks = [];
   if (effectiveImdbId) {
     tasks.push(fetchOpenSubtitlesStremio(effectiveImdbId, mediaType, season, episode, timeoutMs));
-    tasks.push(fetchOpenSubtitlesRest(effectiveImdbId, mediaType, season, episode, timeoutMs));
+    tasks.push(fetchOpenSubtitlesRestByImdb(effectiveImdbId, mediaType, season, episode, timeoutMs));
+  } else if (resolvedTitleHint) {
+    tasks.push(
+      fetchOpenSubtitlesRestByTitle(resolvedTitleHint, mediaType, season, episode, timeoutMs)
+    );
   }
   if (cleanId) {
     tasks.push(fetchSubdlSubtitles(cleanId, mediaType, season, episode, timeoutMs));
@@ -102882,7 +103053,18 @@ async function searchAggregatedSubtitles(opts) {
     };
   });
   const providerBatches = await Promise.all(tasks);
-  const combined = [...extraTagged, ...providerBatches.flat()].sort((a, b) => a._rank - b._rank);
+  let combined = [...extraTagged, ...providerBatches.flat()];
+  if (combined.length === 0 && effectiveImdbId && resolvedTitleHint) {
+    const titleFallback = await fetchOpenSubtitlesRestByTitle(
+      resolvedTitleHint,
+      mediaType,
+      season,
+      episode,
+      Math.min(4e3, timeoutMs)
+    );
+    combined = [...titleFallback];
+  }
+  combined.sort((a, b) => a._rank - b._rank);
   const deduped = [];
   const seenUrls = /* @__PURE__ */ new Set();
   for (const item of combined) {
@@ -103099,41 +103281,56 @@ var richDetailsCache = new LruTtlCache(
   350,
   30 * 60 * 1e3
 );
-async function fetchAndCacheSubtitles(tmdbId, season = 0, episode = 0, timeoutMs = 5e3, extraOpts) {
+async function fetchAndCacheSubtitles(tmdbId, season = 0, episode = 0, timeoutMs = 5500, extraOpts) {
   const cleanId = String(tmdbId || "").replace(/\D/g, "");
+  const cleanImdb = /^tt\d{5,}$/i.test(String(extraOpts?.imdbId || "").trim()) ? String(extraOpts?.imdbId || "").trim() : "";
   const cleanTitle = String(extraOpts?.title || "").trim();
-  if (!cleanId && !cleanTitle) return [];
+  const cleanOrigTitle = String(extraOpts?.origTitle || "").trim();
+  const cleanYear = String(extraOpts?.year || "").replace(/\D/g, "").slice(0, 4);
+  if (!cleanId && !cleanImdb && !cleanTitle && !cleanOrigTitle) return [];
   const mediaType = extraOpts?.mediaType === "tv" || season > 0 && episode > 0 ? "tv" : "movie";
-  const cacheKey = `${cleanId || cleanTitle.toLowerCase()}|${mediaType}|${season}|${episode}`;
+  const cacheKey = `${cleanId || cleanImdb || (cleanOrigTitle || cleanTitle).toLowerCase()}|${mediaType}|${season}|${episode}|${cleanYear}`;
   const cached = subtitleSearchCache.get(cacheKey);
   if (cached && Date.now() - cached.ts < 15 * 60 * 1e3) {
     return cached.tracks;
   }
   try {
-    const clipboxCapTask = cleanId ? extractClipboxDirectStreams({
-      tmdbId: cleanId,
-      mediaType,
-      season: season || 1,
-      episode: episode || 1,
-      skipStreamProbe: true
-    }).then((r) => r.subtitles).catch(() => []) : Promise.resolve([]);
-    const clipboxSubs = await Promise.race([
+    const clipboxCapTask = cleanId ? Promise.race([
+      extractClipboxDirectStreams({
+        tmdbId: cleanId,
+        mediaType,
+        season: season || 1,
+        episode: episode || 1,
+        skipStreamProbe: true
+      }).then((r) => r.subtitles).catch(() => []),
+      new Promise((resolve) => setTimeout(() => resolve([]), 2200))
+    ]) : Promise.resolve([]);
+    const [clipboxSubs, aggregatedSubs] = await Promise.all([
       clipboxCapTask,
-      new Promise((resolve) => setTimeout(() => resolve([]), 2400))
+      searchAggregatedSubtitles({
+        tmdbId: cleanId || void 0,
+        imdbId: cleanImdb || void 0,
+        title: cleanTitle || void 0,
+        origTitle: cleanOrigTitle || void 0,
+        year: cleanYear || void 0,
+        mediaType,
+        season,
+        episode,
+        timeoutMs
+      })
     ]);
-    const prioritized = await searchAggregatedSubtitles({
-      tmdbId: cleanId || void 0,
-      title: cleanTitle || void 0,
-      mediaType,
-      season,
-      episode,
-      timeoutMs,
-      extraInlineTracks: clipboxSubs
-    });
-    if (prioritized.length > 0) {
-      subtitleSearchCache.set(cacheKey, { tracks: prioritized, ts: Date.now() });
+    const merged = [];
+    const seen = /* @__PURE__ */ new Set();
+    for (const track of [...clipboxSubs, ...aggregatedSubs]) {
+      if (!track?.url || seen.has(track.url)) continue;
+      seen.add(track.url);
+      merged.push(track);
+      if (merged.length >= 16) break;
     }
-    return prioritized;
+    if (merged.length > 0) {
+      subtitleSearchCache.set(cacheKey, { tracks: merged, ts: Date.now() });
+    }
+    return merged;
   } catch {
     return [];
   }
@@ -103518,13 +103715,20 @@ function registerDetailsAndSubtitlesRoutes(app2, deps) {
   app2.get("/api/subtitles/search", async (req, res) => {
     try {
       const tmdbId = String(req.query.tmdbId || "").replace(/\D/g, "");
+      const rawImdb = String(req.query.imdbId || "").trim();
+      const imdbId = /^tt\d{5,}$/i.test(rawImdb) ? rawImdb : "";
       const title = String(req.query.title || "").trim();
+      const origTitle = String(req.query.origTitle || "").trim();
+      const year = String(req.query.year || "").replace(/\D/g, "").slice(0, 4);
       const mediaType = String(req.query.mediaType || "").toLowerCase() === "tv" ? "tv" : "movie";
-      if (!tmdbId && !title) return res.json({ success: true, tracks: [] });
+      if (!tmdbId && !imdbId && !title && !origTitle) return res.json({ success: true, tracks: [] });
       const season = parseInt(String(req.query.season || "0"), 10) || 0;
       const episode = parseInt(String(req.query.episode || "0"), 10) || 0;
-      const prioritized = await fetchAndCacheSubtitles(tmdbId, season, episode, 5200, {
+      const prioritized = await fetchAndCacheSubtitles(tmdbId, season, episode, 5800, {
+        imdbId: imdbId || void 0,
         title: title || void 0,
+        origTitle: origTitle || void 0,
+        year: year || void 0,
         mediaType
       });
       res.json({ success: true, tracks: prioritized });
