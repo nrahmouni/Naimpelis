@@ -3,7 +3,7 @@ import { pickLang } from './i18n';
 import { isGoogleTvEnvironment } from './tvSpatialNav';
 
 export type EnhancerCategory = 'cine' | 'tv' | 'futbol';
-export type EnhancerProfileId = 'auto' | 'cinema_hdr' | 'sports_hdr' | 'sd_rescue' | 'dehaze';
+export type EnhancerProfileId = 'auto' | 'cinema_hdr' | 'sports_hdr' | 'sd_rescue' | 'dehaze' | 'cartoon';
 export type ResolvedEnhancerProfileId = Exclude<EnhancerProfileId, 'auto'>;
 export type EnhancerIntensity = 'soft' | 'pro' | 'max';
 export type EnhancerEngineMode = 'webgl2' | 'svg_css' | 'off';
@@ -114,6 +114,18 @@ const PROFILE_BASE_CURVES: Record<ResolvedEnhancerProfileId, ProfileBaseCurve> =
     skinProtect: 0.9,
     turfPop: 0.18,
   },
+  cartoon: {
+    sharpen: 0.72,
+    hdrTone: 0.52,
+    shadowLift: 0.06,
+    deblock: 0.45,
+    vibrance: 0.44,
+    contrast: 1.14,
+    brightness: 1.03,
+    saturation: 1.26,
+    skinProtect: 0.82,
+    turfPop: 0.55,
+  },
   sd_rescue: {
     sharpen: 0.86,
     hdrTone: 0.44,
@@ -164,7 +176,7 @@ function sanitizeCategoryConfig(
   fallback: CategoryImageEnhancerConfig
 ): CategoryImageEnhancerConfig {
   if (!raw || typeof raw !== 'object') return { ...fallback };
-  const validProfiles: EnhancerProfileId[] = ['auto', 'cinema_hdr', 'sports_hdr', 'sd_rescue', 'dehaze'];
+  const validProfiles: EnhancerProfileId[] = ['auto', 'cinema_hdr', 'sports_hdr', 'sd_rescue', 'dehaze', 'cartoon'];
   const validIntensities: EnhancerIntensity[] = ['soft', 'pro', 'max'];
   return {
     enabled: typeof raw.enabled === 'boolean' ? raw.enabled : fallback.enabled,
@@ -281,6 +293,11 @@ export function getDehazeStrength(intensity: EnhancerIntensity): number {
   return intensity === 'soft' ? 0.42 : intensity === 'max' ? 0.94 : 0.72;
 }
 
+/** Strength of the studio cel-shading & ink-contour cartoon effect. */
+export function getCartoonStrength(intensity: EnhancerIntensity): number {
+  return intensity === 'soft' ? 0.52 : intensity === 'max' ? 1.0 : 0.82;
+}
+
 export function buildNormalizedConvolveKernel(sharpenAmount: number): string {
   // 4-neighbor Laplacian sharpen kernel: [0, -k, 0, -k, 1 + 4k, -k, 0, -k, 0]
   // Exact sum stays 1.0000 so average image brightness never drifts.
@@ -384,12 +401,14 @@ export function resolveEffectiveEnhancerParams(input: {
   const brightness = clamp(1 + brightnessDelta, effectiveProfile === 'dehaze' ? 0.98 : 0.92, 1.14);
 
   const saturationDelta = (base.saturation - 1) * (0.75 + 0.25 * mult);
-  const saturation = clamp(1 + saturationDelta, 0.90, 1.36);
+  const saturation = clamp(1 + saturationDelta, 0.90, effectiveProfile === 'cartoon' ? 1.42 : 1.36);
 
   const svgConvolveKernel = buildNormalizedConvolveKernel(sharpen);
   const cssTone = `contrast(${contrast.toFixed(3)}) brightness(${brightness.toFixed(3)}) saturate(${saturation.toFixed(3)})`;
   const svgFilterCss =
-    sharpen > 0.05 ? `url(#${SVG_ENHANCER_FILTER_ID}) ${cssTone}` : cssTone;
+    effectiveProfile === 'cartoon' || sharpen > 0.05
+      ? `url(#${SVG_ENHANCER_FILTER_ID}) ${cssTone}`
+      : cssTone;
 
   return {
     enabled: true,
@@ -445,6 +464,8 @@ export function getEnhancerProfileLabel(profile: EnhancerProfileId, lang: AppLan
       return pickLang(lang, { es: 'Fútbol HDR', ca: 'Futbol HDR', en: 'Sports HDR' });
     case 'dehaze':
       return pickLang(lang, { es: 'Antiniebla', ca: 'Antiboira', en: 'Dehaze' });
+    case 'cartoon':
+      return pickLang(lang, { es: 'Dibujos', ca: 'Dibuixos', en: 'Cartoon' });
     case 'sd_rescue':
       return pickLang(lang, { es: 'Rescate SD', ca: 'Rescat SD', en: 'SD Rescue' });
   }

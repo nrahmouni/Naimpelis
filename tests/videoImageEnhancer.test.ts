@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   SVG_ENHANCER_FILTER_ID,
   buildNormalizedConvolveKernel,
+  getCartoonStrength,
   getDehazeStrength,
+  getEnhancerProfileLabel,
   createDefaultImageEnhancerByCategory,
   resolveEffectiveEnhancerParams,
   resolveEffectiveProfile,
@@ -179,4 +181,44 @@ test('dehaze is opt-in, strengthens contrast progressively and preserves existin
     assert.ok(p.cssOnlyFilter.includes('contrast(') && !p.cssOnlyFilter.includes('url('));
   }
   assert.equal(resolveEffectiveEnhancerParams({config:{...defaults.tv,profile:'dehaze',enabled:false},category:'tv'}).cssOnlyFilter,'none');
+});
+
+test('cartoon profile is opt-in, localized, scales progressively, and keeps SVG fallback active', () => {
+  const defaults = createDefaultImageEnhancerByCategory();
+  assert.equal(defaults.futbol.profile, 'sports_hdr');
+  assert.equal(resolveEffectiveProfile('cartoon', 'futbol', 1080), 'cartoon');
+  assert.equal(getEnhancerProfileLabel('cartoon', 'es'), 'Dibujos');
+  assert.equal(getEnhancerProfileLabel('cartoon', 'ca'), 'Dibuixos');
+  assert.equal(getEnhancerProfileLabel('cartoon', 'en'), 'Cartoon');
+
+  assert.ok(
+    getCartoonStrength('soft') < getCartoonStrength('pro') &&
+      getCartoonStrength('pro') < getCartoonStrength('max')
+  );
+  assert.equal(getCartoonStrength('max'), 1.0);
+
+  const soft = resolveEffectiveEnhancerParams({
+    config: { ...defaults.futbol, enabled: true, profile: 'cartoon', intensity: 'soft' },
+    category: 'futbol',
+  });
+  const pro = resolveEffectiveEnhancerParams({
+    config: { ...defaults.futbol, enabled: true, profile: 'cartoon', intensity: 'pro' },
+    category: 'futbol',
+  });
+  const max = resolveEffectiveEnhancerParams({
+    config: { ...defaults.futbol, enabled: true, profile: 'cartoon', intensity: 'max' },
+    category: 'futbol',
+  });
+
+  assert.ok(soft.saturation < pro.saturation && pro.saturation < max.saturation);
+  assert.ok(max.saturation <= 1.42);
+  assert.ok(pro.svgFilterCss.includes(`url(#${SVG_ENHANCER_FILTER_ID})`));
+  assert.ok(pro.cssOnlyFilter.includes('saturate(') && !pro.cssOnlyFilter.includes('url('));
+  assert.equal(
+    resolveEffectiveEnhancerParams({
+      config: { ...defaults.futbol, profile: 'cartoon', enabled: false },
+      category: 'futbol',
+    }).cssOnlyFilter,
+    'none'
+  );
 });

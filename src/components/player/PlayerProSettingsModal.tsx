@@ -1119,7 +1119,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                   </span>
                 </div>
 
-                <div className="grid grid-cols-5 gap-1">
+                <div className="grid grid-cols-4 gap-1">
                   <button
                     type="button"
                     onClick={() => {
@@ -1143,6 +1143,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       { id: 'sports_hdr', short: 'Fútbol' },
                       { id: 'sd_rescue', short: 'SD+' },
                       { id: 'dehaze', short: getEnhancerProfileLabel('dehaze', lang) },
+                      { id: 'cartoon', short: getEnhancerProfileLabel('cartoon', lang) },
                     ] as readonly { id: EnhancerProfileId; short: string }[]
                   ).map((prof) => {
                     const active = enhancerConfig.enabled && enhancerConfig.profile === prof.id;
@@ -1156,7 +1157,9 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                           setCategoryImageEnhancer(enhancerCategory, {
                             enabled: true,
                             profile: prof.id,
-                            ...(prof.id === 'dehaze' ? { intensity: 'pro' as const, sharpnessOffset: 0, hdrOffset: 0 } : {}),
+                            ...(prof.id === 'dehaze' || prof.id === 'cartoon'
+                              ? { intensity: 'pro' as const, sharpnessOffset: 0, hdrOffset: 0 }
+                              : {}),
                           });
                           triggerHaptic('light');
                         }}

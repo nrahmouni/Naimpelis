@@ -1,5 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { getDehazeStrength, type EnhancerTuningParams } from '../../utils/videoImageEnhancer';
+import {
+  getCartoonStrength,
+  getDehazeStrength,
+  type EnhancerTuningParams,
+} from '../../utils/videoImageEnhancer';
 
 interface WebGlVideoEnhancerCanvasProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -45,6 +49,7 @@ uniform float u_saturation;
 uniform float u_skinProtect;
 uniform float u_turfPop;
 uniform float u_dehaze;
+uniform float u_cartoon;
 uniform float u_splitEnabled;
 uniform float u_splitX;
 
@@ -126,6 +131,136 @@ void main() {
     restored += vec3((mid - 0.5) * (u_contrast - 1.0) * 0.13 * highlights);
     restored = mix(restored, raw, smoothstep(0.92,1.0,brightest) * smoothstep(0.78,0.95,calcLuma(raw)));
     outColor = vec4(clamp(restored,0.0,1.0),1.0);
+    return;
+  }
+
+  // Studio cel-shading / rotoscoped anime broadcast mode (edge-preserving
+  // bilateral smoothing + smooth stepped luminance quantization + Sobel ink lines).
+  if (u_cartoon > 0.0) {
+    float cAmt = clamp(u_cartoon, 0.0, 1.0);
+    float radiusMul = mix(1.15, 2.25, cAmt);
+    vec2 stepUv = texel * radiusMul;
+
+    // 1) Compact edge-preserving bilateral filter (5x5 sparse star/ring) to melt
+    // grass noise and compression blocks into crisp painted cel surfaces.
+    float rangeSigma = mix(0.085, 0.165, cAmt);
+    float inv2Sigma2 = 1.0 / max(0.0001, 2.0 * rangeSigma * rangeSigma);
+    vec3 smoothCol = raw * 1.35;
+    float wSum = 1.35;
+
+    vec2 taps[12];
+    taps[0] = vec2(-1.0, 0.0);
+    taps[1] = vec2(1.0, 0.0);
+    taps[2] = vec2(0.0, -1.0);
+    taps[3] = vec2(0.0, 1.0);
+    taps[4] = vec2(-0.78, -0.78);
+    taps[5] = vec2(0.78, -0.78);
+    taps[6] = vec2(-0.78, 0.78);
+    taps[7] = vec2(0.78, 0.78);
+    taps[8] = vec2(-1.95, 0.0);
+    taps[9] = vec2(1.95, 0.0);
+    taps[10] = vec2(0.0, -1.95);
+    taps[11] = vec2(0.0, 1.95);
+
+    for (int i = 0; i < 12; i++) {
+      vec3 samp = texture(u_tex, clamp(uv + taps[i] * stepUv, vec2(0.0), vec2(1.0))).rgb;
+      float dL = calcLuma(samp) - lC;
+      vec3 dC = samp - raw;
+      float colorDist2 = dot(dC, dC) * 0.55 + dL * dL * 0.9;
+      float spatialW = i < 4 ? 1.0 : (i < 8 ? 0.8 : 0.48);
+      float w = spatialW * exp(-colorDist2 * inv2Sigma2);
+      smoothCol += samp * w;
+      wSum += w;
+    }
+    vec3 painted = smoothCol / max(wSum, 0.001);
+
+    // 2) Second gentle micro-polish pass via pre-fetched neighbors to keep silhouettes sharp
+    vec3 crispEdge = (n + s + e + w) * 0.25;
+    float localContrast = abs(lC - calcLuma(crispEdge));
+    painted = mix(painted, raw, smoothstep(0.06, 0.20, localContrast) * 0.22);
+
+    // 3) Smooth luminance cel quantization (preserves hue so jerseys & pitch stay authentic)
+    float pLuma = calcLuma(painted);
+    float levels = mix(11.0, 5.2, cAmt) - clamp((u_hdrTone - 0.5) * 2.4, -1.4, 1.4);
+    levels = clamp(levels, 4.0, 13.0);
+    float scaled = pLuma * levels;
+    float qFloor = floor(scaled);
+    float frac = scaled - qFloor;
+    // Soft transition width prevents harsh digital banding on faces and sky gradients
+    float edgeWidth = mix(0.24, 0.09, cAmt);
+    float celFrac = smoothstep(0.5 - edgeWidth, 0.5 + edgeWidth, frac);
+    float qLuma = (qFloor + celFrac) / levels;
+    float celBlend = mix(0.45, 0.88, cAmt);
+    float targetLuma = mix(pLuma, qLuma, celBlend);
+    vec3 cel = painted * (targetLuma / max(pLuma, 0.02));
+    cel = clamp(cel, 0.0, 1.0);
+
+    // 4) Studio color grading: vivid anime palette with natural skin & emerald turf balance
+    float cMax = max(cel.r, max(cel.g, cel.b));
+    float cMin = min(cel.r, min(cel.g, cel.b));
+    float cSat = cMax - cMin;
+    float skinMask = smoothstep(0.02, 0.14, cel.r - cel.g) * smoothstep(0.0, 0.11, cel.g - cel.b);
+    float turfMask = smoothstep(0.02, 0.14, cel.g - max(cel.r, cel.b));
+    float satBoost = (u_saturation + u_vibrance * (1.0 - cSat) * (1.0 - 0.58 * skinMask)) * mix(1.02, 1.18, cAmt);
+    cel = mix(vec3(targetLuma), cel, satBoost);
+    // Warm sunlit highlights + cool indigo-tinted shadows (classic anime broadcast palette)
+    vec3 coolShadow = vec3(0.90, 0.94, 1.09);
+    vec3 warmHighlight = vec3(1.06, 1.02, 0.95);
+    float shadowMask = (1.0 - smoothstep(0.06, 0.52, targetLuma)) * mix(0.18, 0.42, cAmt);
+    float hiMask = smoothstep(0.58, 0.94, targetLuma) * mix(0.12, 0.28, cAmt);
+    cel = mix(cel, cel * coolShadow, shadowMask);
+    cel = mix(cel, cel * warmHighlight, hiMask);
+    // Crisp stadium turf greens without neon clipping
+    cel.g = mix(cel.g, clamp(cel.g * 1.05, 0.0, 1.0), turfMask * 0.45);
+    // Contrast calibration honoring the HDR slider
+    cel = clamp(((cel - 0.5) * mix(1.04, u_contrast, 0.72) + 0.5) * u_brightness, 0.0, 1.0);
+
+    // 5) Subtle comic shadow halftone (only at strong pro/max levels inside deep shadows)
+    if (cAmt > 0.7) {
+      vec2 dotCell = fract((gl_FragCoord.xy / max(1.0, 5.2)) * vec2(0.86, 1.0)) - 0.5;
+      float dotDist = length(dotCell);
+      float dotMask = 1.0 - smoothstep(0.16, 0.28, dotDist);
+      float deepShadow = (1.0 - smoothstep(0.08, 0.30, targetLuma)) * smoothstep(0.7, 1.0, cAmt);
+      cel *= 1.0 - dotMask * deepShadow * 0.10;
+    }
+
+    // 6) Clean studio ink outlines from multi-channel Sobel on slightly smoothed taps
+    vec2 inkOff = texel * mix(1.05, 1.48, cAmt);
+    vec3 tl = texture(u_tex, clamp(uv + vec2(-inkOff.x, -inkOff.y), vec2(0.0), vec2(1.0))).rgb;
+    vec3 tc = texture(u_tex, clamp(uv + vec2(0.0, -inkOff.y), vec2(0.0), vec2(1.0))).rgb;
+    vec3 tr = texture(u_tex, clamp(uv + vec2(inkOff.x, -inkOff.y), vec2(0.0), vec2(1.0))).rgb;
+    vec3 ml = texture(u_tex, clamp(uv + vec2(-inkOff.x, 0.0), vec2(0.0), vec2(1.0))).rgb;
+    vec3 mr = texture(u_tex, clamp(uv + vec2(inkOff.x, 0.0), vec2(0.0), vec2(1.0))).rgb;
+    vec3 bl = texture(u_tex, clamp(uv + vec2(-inkOff.x, inkOff.y), vec2(0.0), vec2(1.0))).rgb;
+    vec3 bc = texture(u_tex, clamp(uv + vec2(0.0, inkOff.y), vec2(0.0), vec2(1.0))).rgb;
+    vec3 br = texture(u_tex, clamp(uv + vec2(inkOff.x, inkOff.y), vec2(0.0), vec2(1.0))).rgb;
+
+    vec3 gx = -tl - 2.0 * ml - bl + tr + 2.0 * mr + br;
+    vec3 gy = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+    float edgeLuma = length(vec2(calcLuma(gx), calcLuma(gy)));
+    float edgeChroma = (length(gx) + length(gy)) * 0.34;
+    float edgeMag = max(edgeLuma, edgeChroma);
+
+    // Sharpness slider adjusts ink sensitivity so users can dial thicker or finer line art
+    float sharpDrive = clamp(u_sharpen / 0.72, 0.45, 1.85);
+    float edgeLow = mix(0.24, 0.145, cAmt) / sharpDrive;
+    float edgeHigh = edgeLow + mix(0.18, 0.115, cAmt);
+    float inkMask = smoothstep(edgeLow, edgeHigh, edgeMag);
+    // Suppress speckled black lines inside noisy mid-pitch grass while keeping jerseys/lines crisp
+    float turfNoiseGuard = 1.0 - turfMask * (1.0 - smoothstep(edgeLow * 1.45, edgeHigh * 1.45, edgeMag)) * 0.65;
+    // Slight protection on bright stadium floodlights / scoreboard whites
+    float highlightGuard = 1.0 - smoothstep(0.90, 1.0, cMax) * 0.45;
+    float inkAlpha = clamp(inkMask * turfNoiseGuard * highlightGuard * mix(0.55, 0.90, cAmt), 0.0, 0.92);
+
+    // Rich dark charcoal-indigo studio ink (never harsh flat #000)
+    vec3 inkColor = vec3(0.075, 0.072, 0.115);
+    vec3 finalCartoon = mix(cel, inkColor, inkAlpha);
+
+    // Crisp cel specular rim highlight on top bright accents (ball, jerseys, stadium lights)
+    float specRim = smoothstep(0.84, 0.96, targetLuma) * (1.0 - inkAlpha) * mix(0.03, 0.08, cAmt);
+    finalCartoon = clamp(finalCartoon + vec3(specRim, specRim * 0.98, specRim * 0.92), 0.0, 1.0);
+
+    outColor = vec4(finalCartoon, 1.0);
     return;
   }
 
@@ -319,6 +454,7 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
       skinProtect: gl.getUniformLocation(program, 'u_skinProtect'),
       turfPop: gl.getUniformLocation(program, 'u_turfPop'),
       dehaze: gl.getUniformLocation(program, 'u_dehaze'),
+      cartoon: gl.getUniformLocation(program, 'u_cartoon'),
       splitEnabled: gl.getUniformLocation(program, 'u_splitEnabled'),
       splitX: gl.getUniformLocation(program, 'u_splitX'),
     };
@@ -423,6 +559,7 @@ export const WebGlVideoEnhancerCanvas: React.FC<WebGlVideoEnhancerCanvasProps> =
       gl.uniform1f(uniforms.skinProtect, p.skinProtect);
       gl.uniform1f(uniforms.turfPop, p.turfPop);
       gl.uniform1f(uniforms.dehaze, p.effectiveProfile === 'dehaze' ? getDehazeStrength(p.intensity) : 0);
+      gl.uniform1f(uniforms.cartoon, p.effectiveProfile === 'cartoon' ? getCartoonStrength(p.intensity) : 0);
       gl.uniform1f(uniforms.splitEnabled, isSplit ? 1 : 0);
       gl.uniform1f(uniforms.splitX, Math.max(0.05, Math.min(0.95, splitPct / 100)));
 

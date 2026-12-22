@@ -388,11 +388,28 @@ export const PlayerViewportContent: React.FC<PlayerViewportContentProps> = (p) =
         <svg aria-hidden="true" className="absolute w-0 h-0 overflow-hidden pointer-events-none">
           <defs>
             <filter id={SVG_ENHANCER_FILTER_ID} colorInterpolationFilters="sRGB">
-              <feConvolveMatrix
-                order="3"
-                kernelMatrix={enhancerParams.svgConvolveKernel}
-                preserveAlpha="true"
-              />
+              {enhancerParams.effectiveProfile === 'cartoon' ? (
+                <>
+                  <feColorMatrix type="saturate" values="1.28" result="sat" />
+                  <feComponentTransfer in="sat" result="cel">
+                    <feFuncR type="discrete" tableValues="0 0.14 0.30 0.46 0.62 0.78 0.92 1" />
+                    <feFuncG type="discrete" tableValues="0 0.14 0.30 0.46 0.62 0.78 0.92 1" />
+                    <feFuncB type="discrete" tableValues="0 0.16 0.32 0.48 0.64 0.80 0.93 1" />
+                  </feComponentTransfer>
+                  <feConvolveMatrix
+                    in="cel"
+                    order="3"
+                    kernelMatrix="0 -0.45 0 -0.45 2.8 -0.45 0 -0.45 0"
+                    preserveAlpha="true"
+                  />
+                </>
+              ) : (
+                <feConvolveMatrix
+                  order="3"
+                  kernelMatrix={enhancerParams.svgConvolveKernel}
+                  preserveAlpha="true"
+                />
+              )}
             </filter>
           </defs>
         </svg>

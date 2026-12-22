@@ -28,6 +28,7 @@ const PROFILES: readonly EnhancerProfileId[] = [
   'sports_hdr',
   'sd_rescue',
   'dehaze',
+  'cartoon',
 ];
 
 const INTENSITIES: readonly EnhancerIntensity[] = ['soft', 'pro', 'max'];
@@ -212,7 +213,9 @@ export const ImageEnhancerQuickControl: React.FC<ImageEnhancerQuickControlProps>
                             setCategoryImageEnhancer(category, {
                               enabled: true,
                               profile: profileId,
-                              ...(profileId === 'dehaze' ? { intensity: 'pro' as const, sharpnessOffset: 0, hdrOffset: 0 } : {}),
+                              ...(profileId === 'dehaze' || profileId === 'cartoon'
+                                ? { intensity: 'pro' as const, sharpnessOffset: 0, hdrOffset: 0 }
+                                : {}),
                             });
                           }}
                           className={`min-h-11 px-3 rounded-xl border text-left font-bold transition-all active:scale-95 cursor-pointer flex items-center justify-between tv-focus-ring ${
@@ -229,6 +232,7 @@ export const ImageEnhancerQuickControl: React.FC<ImageEnhancerQuickControlProps>
                 </div>
 
                 {config.enabled && config.profile === 'dehaze' && <p className="text-[11px] leading-relaxed text-zinc-400">{pickLang(lang, { es: 'Reduce el velo de niebla y recupera contraste. Empieza en Pro y ajusta la intensidad según el partido. No recupera detalles totalmente ocultos.', ca: 'Redueix el vel de boira i recupera contrast. Comença en Pro i ajusta la intensitat. No recupera detalls totalment ocults.', en: 'Reduces haze and restores contrast. Start at Pro and adjust intensity. Cannot recover completely obscured detail.' })}</p>}
+                {config.enabled && config.profile === 'cartoon' && <p className="text-[11px] leading-relaxed text-zinc-400">{pickLang(lang, { es: 'Convierte el partido en estilo animación cel-shading con contornos de tinta suaves y color cinematográfico. Ajusta el trazo con Nitidez y el contraste con Rango HDR.', ca: 'Converteix el partit en estil animació cel-shading amb contorns de tinta suaus i color cinematogràfic. Ajusta el traç amb Nitidesa i el contrast amb Rang HDR.', en: 'Turns the match into cel-shaded animation with clean ink contours and cinematic color. Tune line weight with Sharpness and punch with HDR range.' })}</p>}
                 {/* Intensity */}
                 <div className="space-y-1.5">
                   <span className="text-[11px] font-bold text-zinc-400 block">
