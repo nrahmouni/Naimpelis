@@ -100,9 +100,9 @@ export interface StadiumEngineHandle {
 }
 
 const FOG_CONFIG: Record<StadiumLightingMode, { color: number; density: number; exposure: number }> = {
-  day: { color: 0xb9d7ef, density: 0.0022, exposure: 1.05 },
-  sunset: { color: 0xd98a64, density: 0.0031, exposure: 1.08 },
-  night: { color: 0x0b1628, density: 0.0036, exposure: 1.15 },
+  day: { color: 0xb9d7ef, density: 0.0016, exposure: 1.06 },
+  sunset: { color: 0xd98a64, density: 0.0023, exposure: 1.08 },
+  night: { color: 0x0b1628, density: 0.0025, exposure: 1.15 },
 };
 
 function extractYoutubeEmbedUrl(rawUrl: string): string | null {
@@ -155,7 +155,7 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
 
   const initW = Math.max(160, container.clientWidth || window.innerWidth || 960);
   const initH = Math.max(120, container.clientHeight || window.innerHeight || 540);
-  const camera = new THREE.PerspectiveCamera(58, initW / initH, 0.25, 420);
+  const camera = new THREE.PerspectiveCamera(58, initW / initH, 0.25, 640);
   camera.rotation.order = 'YXZ';
 
   // Camera rig lets WebXR headsets track cleanly from the selected stadium seat
@@ -255,12 +255,12 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
   let lookPitch = 0.04;
   let targetLookYaw = 0;
   let targetLookPitch = 0.04;
-  let orbitYaw = 0.42;
-  let orbitPitch = 0.42;
-  let orbitRadius = 112;
-  let targetOrbitYaw = 0.42;
-  let targetOrbitPitch = 0.42;
-  let targetOrbitRadius = 112;
+  let orbitYaw = 0.58;
+  let orbitPitch = 0.52;
+  let orbitRadius = 148;
+  let targetOrbitYaw = 0.58;
+  let targetOrbitPitch = 0.52;
+  let targetOrbitRadius = 148;
   let lastLookEmitMs = 0;
   let lastEmittedYaw = 0;
   let lastEmittedPitch = 0.04;
@@ -588,7 +588,7 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
 
   const applyViewZoomDelta = (delta: number) => {
     if (cameraMode === 'orbit') {
-      targetOrbitRadius = Math.max(42, Math.min(165, targetOrbitRadius + delta * 0.12));
+      targetOrbitRadius = Math.max(32, Math.min(215, targetOrbitRadius + delta * 0.14));
     } else if (delta < -12 && !screenZoomed) {
       screenZoomed = true;
     } else if (delta > 12 && screenZoomed) {
@@ -638,7 +638,7 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
       dragDistance += Math.abs(dx) + Math.abs(dy);
       if (cameraMode === 'orbit') {
         targetOrbitYaw -= dx * 0.0065;
-        targetOrbitPitch = Math.max(0.14, Math.min(1.22, targetOrbitPitch + dy * 0.0052));
+        targetOrbitPitch = Math.max(0.08, Math.min(1.38, targetOrbitPitch + dy * 0.0052));
       } else {
         targetLookYaw -= dx * 0.0046;
         targetLookPitch -= dy * 0.004;
@@ -917,15 +917,15 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
         targetLookYaw = 0;
         targetLookPitch = 0.04;
       } else if (mode === 'orbit') {
-        targetOrbitYaw = 0.42;
-        targetOrbitPitch = 0.42;
-        targetOrbitRadius = 112;
+        targetOrbitYaw = 0.58;
+        targetOrbitPitch = 0.52;
+        targetOrbitRadius = 148;
       }
     },
     nudgeLook: (deltaYaw, deltaPitch) => {
       if (cameraMode === 'orbit') {
         targetOrbitYaw += deltaYaw;
-        targetOrbitPitch = Math.max(0.14, Math.min(1.22, targetOrbitPitch + deltaPitch));
+        targetOrbitPitch = Math.max(0.08, Math.min(1.38, targetOrbitPitch + deltaPitch));
       } else {
         const clamped = clampHeadLook(targetLookYaw + deltaYaw, targetLookPitch + deltaPitch);
         targetLookYaw = clamped.yaw;
@@ -938,9 +938,9 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
     resetView: () => {
       screenZoomed = false;
       if (cameraMode === 'orbit') {
-        targetOrbitYaw = 0.42;
-        targetOrbitPitch = 0.42;
-        targetOrbitRadius = 112;
+        targetOrbitYaw = 0.58;
+        targetOrbitPitch = 0.52;
+        targetOrbitRadius = 148;
       } else {
         targetLookYaw = 0;
         targetLookPitch = cameraMode === 'pitch' ? -0.06 : 0.04;
