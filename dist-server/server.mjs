@@ -4134,12 +4134,12 @@ function correctUniversalSearchTypos(input) {
   return out.replace(/\s+/g, " ").trim();
 }
 function expandSearchQueryAliases(raw) {
-  const norm = normalizeSearchText(raw);
-  if (!norm) return [];
-  const direct = SEARCH_ALIASES[norm];
+  const norm2 = normalizeSearchText(raw);
+  if (!norm2) return [];
+  const direct = SEARCH_ALIASES[norm2];
   if (direct) return [...direct];
   const corrected = normalizeSearchText(correctUniversalSearchTypos(raw));
-  if (corrected && corrected !== norm && SEARCH_ALIASES[corrected]) {
+  if (corrected && corrected !== norm2 && SEARCH_ALIASES[corrected]) {
     return [corrected, ...SEARCH_ALIASES[corrected]];
   }
   return [];
@@ -5785,14 +5785,14 @@ async function listMasterMovies(opts) {
   if (opts?.q && opts.q.trim()) {
     const parsed = parseUniversalSearchQuery(opts.q);
     const rawTerm = (parsed.cleanQuery || opts.q.trim()).toLowerCase();
-    const norm = normalizeTextForDedupe(parsed.cleanQuery || opts.q);
+    const norm2 = normalizeTextForDedupe(parsed.cleanQuery || opts.q);
     const orParts = [
       `normalized_title LIKE $${idx}`,
       `LOWER(title) LIKE $${idx + 1}`,
       `LOWER(COALESCE(original_title, '')) LIKE $${idx + 1}`,
       `LOWER(COALESCE(metadata->>'altTitle', '')) LIKE $${idx + 1}`
     ];
-    params.push(`%${norm}%`, `%${rawTerm}%`);
+    params.push(`%${norm2}%`, `%${rawTerm}%`);
     idx += 2;
     if (parsed.tmdbId) {
       orParts.push(`tmdb_id = $${idx}`);
@@ -5808,7 +5808,7 @@ async function listMasterMovies(opts) {
     whereParamCount = params.length;
     const exactIdx = idx;
     const prefixIdx = idx + 1;
-    params.push(norm, `${norm}%`);
+    params.push(norm2, `${norm2}%`);
     idx += 2;
     if (parsed.explicitYear) {
       const yearIdx = idx;
@@ -5873,14 +5873,14 @@ async function listMasterSeries(opts) {
   if (opts?.q && opts.q.trim()) {
     const parsed = parseUniversalSearchQuery(opts.q);
     const rawTerm = (parsed.cleanQuery || opts.q.trim()).toLowerCase();
-    const norm = normalizeTextForDedupe(parsed.cleanQuery || opts.q);
+    const norm2 = normalizeTextForDedupe(parsed.cleanQuery || opts.q);
     const orParts = [
       `normalized_title LIKE $${idx}`,
       `LOWER(title) LIKE $${idx + 1}`,
       `LOWER(COALESCE(original_title, '')) LIKE $${idx + 1}`,
       `LOWER(COALESCE(metadata->>'altTitle', '')) LIKE $${idx + 1}`
     ];
-    params.push(`%${norm}%`, `%${rawTerm}%`);
+    params.push(`%${norm2}%`, `%${rawTerm}%`);
     idx += 2;
     if (parsed.tmdbId) {
       orParts.push(`tmdb_id = $${idx}`);
@@ -5896,7 +5896,7 @@ async function listMasterSeries(opts) {
     whereParamCount = params.length;
     const exactIdx = idx;
     const prefixIdx = idx + 1;
-    params.push(norm, `${norm}%`);
+    params.push(norm2, `${norm2}%`);
     idx += 2;
     if (parsed.explicitYear) {
       const yearIdx = idx;
@@ -6069,8 +6069,8 @@ async function findDuplicateCatalogGroups(limit = 40) {
     const bucket = /* @__PURE__ */ new Map();
     for (const r of res.rows) {
       const tmdbId = r.tmdb_id !== null ? Number(r.tmdb_id) : null;
-      const norm = String(r.normalized_title || "");
-      const key = tmdbId ? `tmdb:${tmdbId}` : `norm:${norm}`;
+      const norm2 = String(r.normalized_title || "");
+      const key = tmdbId ? `tmdb:${tmdbId}` : `norm:${norm2}`;
       const reason = tmdbId ? "tmdb_id" : "normalized_title";
       const cur = bucket.get(key) || { reason, items: [] };
       cur.items.push({
@@ -15882,9 +15882,9 @@ var init_dvbTranscoder = __esm({
 
 // src/config/publicProviderSummaries.ts
 function getPublicProviderSummaryById(providerId) {
-  const norm = String(providerId || "").trim().toLowerCase();
-  if (!norm) return void 0;
-  return DEFAULT_PROVIDER_SUMMARIES.find((p) => p.id === norm);
+  const norm2 = String(providerId || "").trim().toLowerCase();
+  if (!norm2) return void 0;
+  return DEFAULT_PROVIDER_SUMMARIES.find((p) => p.id === norm2);
 }
 var DEFAULT_PROVIDER_SUMMARIES;
 var init_publicProviderSummaries = __esm({
@@ -16006,9 +16006,9 @@ function maskProviderUsername(username) {
   return `${clean.slice(0, 2)}***${clean.slice(-2)}`;
 }
 function getDefaultProviderById(providerId) {
-  const norm = String(providerId || "").trim().toLowerCase();
-  if (!norm) return void 0;
-  const direct = runtimeProvidersRegistry.find((p) => p.id === norm);
+  const norm2 = String(providerId || "").trim().toLowerCase();
+  if (!norm2) return void 0;
+  const direct = runtimeProvidersRegistry.find((p) => p.id === norm2);
   return direct ? cloneProvider(direct) : void 0;
 }
 function buildXtreamPlayerApiUrl(baseUrl, account, action, extraParams) {
@@ -16891,11 +16891,11 @@ var init_playlistWindow = __esm({
 
 // server/services/providerCircuitBreaker.ts
 function getOrCreateBucket(bucketName) {
-  const norm = String(bucketName || "default").trim().toLowerCase();
-  let b = circuitStore.get(norm);
+  const norm2 = String(bucketName || "default").trim().toLowerCase();
+  let b = circuitStore.get(norm2);
   if (!b) {
     b = {
-      bucket: norm,
+      bucket: norm2,
       state: "closed",
       consecutiveFailures: 0,
       tripCount: 0,
@@ -16906,7 +16906,7 @@ function getOrCreateBucket(bucketName) {
       openUntil: 0,
       halfOpenProbing: false
     };
-    circuitStore.set(norm, b);
+    circuitStore.set(norm2, b);
   }
   return b;
 }
@@ -16977,8 +16977,8 @@ function recordProviderOutcome(bucketName, success, latencyMs = 150, errorReason
   return { ...b };
 }
 function isProviderCircuitOpen(bucketName, now = Date.now()) {
-  const norm = String(bucketName || "default").trim().toLowerCase();
-  const b = circuitStore.get(norm);
+  const norm2 = String(bucketName || "default").trim().toLowerCase();
+  const b = circuitStore.get(norm2);
   if (!b) return false;
   if (b.state === "open") {
     if (now >= b.openUntil) {
@@ -18593,10 +18593,10 @@ function matchPrioritySpanishChannelKey(rawName, rawCategory = "") {
   return null;
 }
 function getProviderReliabilityScore(providerId) {
-  const norm = String(providerId || "").trim().toLowerCase();
-  const base = PROVIDER_RELIABILITY_SCORE[norm] ?? 90;
-  if (!norm) return base;
-  const penalty = getLearnedEntityPenalty("live", "live_provider", norm, inferLiveContextBucket());
+  const norm2 = String(providerId || "").trim().toLowerCase();
+  const base = PROVIDER_RELIABILITY_SCORE[norm2] ?? 90;
+  if (!norm2) return base;
+  const penalty = getLearnedEntityPenalty("live", "live_provider", norm2, inferLiveContextBucket());
   const adjustment = Math.min(120, Math.round(penalty * 0.2));
   return Math.max(10, base - adjustment);
 }
@@ -18917,8 +18917,8 @@ function extractStrictNormalizedVariants(raw) {
   }
   const variants = /* @__PURE__ */ new Set();
   for (const form of rawForms) {
-    const norm = normalizeStrictFragment(form);
-    if (norm.length >= 1) variants.add(norm);
+    const norm2 = normalizeStrictFragment(form);
+    if (norm2.length >= 1) variants.add(norm2);
     const stripped = normalizeStrictFragment(form.replace(TRAILING_TAG_WORDS_RE, "").trim());
     if (stripped.length >= 1) variants.add(stripped);
   }
@@ -21859,9 +21859,9 @@ function getCuratedWarmProviderMovies(limit = 30) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   for (const { item } of candidates) {
-    const norm = getCachedItemSearchMeta(item).normName;
-    if (!norm || seen.has(norm)) continue;
-    seen.add(norm);
+    const norm2 = getCachedItemSearchMeta(item).normName;
+    if (!norm2 || seen.has(norm2)) continue;
+    seen.add(norm2);
     out.push(item);
     if (out.length >= maxCacheLimit) break;
   }
@@ -21890,9 +21890,9 @@ function getCuratedWarmProviderSeries(limit = 30) {
   const out = [];
   const seen = /* @__PURE__ */ new Set();
   for (const { item } of candidates) {
-    const norm = getCachedItemSearchMeta(item).normName;
-    if (!norm || seen.has(norm)) continue;
-    seen.add(norm);
+    const norm2 = getCachedItemSearchMeta(item).normName;
+    if (!norm2 || seen.has(norm2)) continue;
+    seen.add(norm2);
     out.push(item);
     if (out.length >= maxCacheLimit) break;
   }
@@ -23423,9 +23423,9 @@ async function reResolveProviderStreamIdByName(targetProvider, account, oldStrea
     if (!row || typeof row !== "object") continue;
     const r = row;
     const sid = String(r.stream_id ?? r.id ?? "").trim();
-    const norm = normalizeChannelRelookupName(String(r.name ?? ""));
-    if (!sid || sid === oldStreamId || !norm) continue;
-    if (norm === hint) {
+    const norm2 = normalizeChannelRelookupName(String(r.name ?? ""));
+    if (!sid || sid === oldStreamId || !norm2) continue;
+    if (norm2 === hint) {
       if (knownItem) {
         knownItem.streamId = sid;
         knownItem.playbackUrl = `/api/providers/live/${encodeURIComponent(
@@ -23434,7 +23434,7 @@ async function reResolveProviderStreamIdByName(targetProvider, account, oldStrea
       }
       return sid;
     }
-    if (!partialId && (norm.includes(hint) || hint.includes(norm))) {
+    if (!partialId && (norm2.includes(hint) || hint.includes(norm2))) {
       partialId = sid;
     }
   }
@@ -26585,9 +26585,9 @@ async function resolveBackupStreamIdByName(backup, channelNameHint) {
       backup.nameToStreamId.clear();
       for (const s of res.data) {
         const sid = String(s?.stream_id || "").trim();
-        const norm = normalizeChannelLookupName(String(s?.name || ""));
-        if (sid && norm && !backup.nameToStreamId.has(norm)) {
-          backup.nameToStreamId.set(norm, sid);
+        const norm2 = normalizeChannelLookupName(String(s?.name || ""));
+        if (sid && norm2 && !backup.nameToStreamId.has(norm2)) {
+          backup.nameToStreamId.set(norm2, sid);
         }
       }
     }
@@ -26702,10 +26702,10 @@ async function reResolveBelixStreamIdByName(creds, channelNameHint, excludeStrea
   let partialMatchId = null;
   for (const row of res.data) {
     const sid = String(row?.stream_id || "").trim();
-    const norm = normalizeChannelLookupName(String(row?.name || ""));
-    if (!sid || sid === excludeStreamId || !norm) continue;
-    if (norm === cleanHint) return sid;
-    if (!partialMatchId && (norm.includes(cleanHint) || cleanHint.includes(norm))) {
+    const norm2 = normalizeChannelLookupName(String(row?.name || ""));
+    if (!sid || sid === excludeStreamId || !norm2) continue;
+    if (norm2 === cleanHint) return sid;
+    if (!partialMatchId && (norm2.includes(cleanHint) || cleanHint.includes(norm2))) {
       partialMatchId = sid;
     }
   }
@@ -30546,14 +30546,14 @@ function hasFotmobWholePhrase(hay, phrase) {
   return new RegExp(`(?:^|\\s)${escapeFotmobRe(phrase)}(?:$|\\s)`).test(hay);
 }
 function isYouthOrReserveFootballText(raw) {
-  const norm = normalizeFootballToken(raw);
-  if (!norm) return false;
-  return YOUTH_AGE_GROUP_RE.test(norm) || RESERVE_SQUAD_RE.test(norm);
+  const norm2 = normalizeFootballToken(raw);
+  if (!norm2) return false;
+  return YOUTH_AGE_GROUP_RE.test(norm2) || RESERVE_SQUAD_RE.test(norm2);
 }
 function isWomenFootballText(raw) {
-  const norm = normalizeFootballToken(raw);
-  if (!norm) return false;
-  return WOMEN_COMPETITION_OR_TEAM_RE.test(norm);
+  const norm2 = normalizeFootballToken(raw);
+  if (!norm2) return false;
+  return WOMEN_COMPETITION_OR_TEAM_RE.test(norm2);
 }
 function areFootballFixtureCategoriesCompatible(targetContext, candidateContext) {
   const targetYouth = isYouthOrReserveFootballText(targetContext);
@@ -30588,10 +30588,10 @@ function hasFotmobClubConflict(a, b) {
   const aManCity = /\b(?:manchester city|man city)\b/.test(a);
   const bManCity = /\b(?:manchester city|man city)\b/.test(b);
   if (aManUtd && bManCity || bManUtd && aManCity) return true;
-  const aInter = /\b(?:inter milan|internazionale)\b|^inter$/.test(a);
-  const bInter = /\b(?:inter milan|internazionale)\b|^inter$/.test(b);
-  const aMilan = /\bac milan\b|^milan$/.test(a);
-  const bMilan = /\bac milan\b|^milan$/.test(b);
+  const aInter = /\b(?:inter(?: de)? milan|internazionale)\b|^inter$/.test(a);
+  const bInter = /\b(?:inter(?: de)? milan|internazionale)\b|^inter$/.test(b);
+  const aMilan = /\b(?:ac|a c) milan\b|^milan$/.test(a);
+  const bMilan = /\b(?:ac|a c) milan\b|^milan$/.test(b);
   if (aInter && bMilan || bInter && aMilan) return true;
   const aPsg = /\b(?:psg|paris saint germain|paris st germain|paris sg)\b/.test(a);
   const bPsg = /\b(?:psg|paris saint germain|paris st germain|paris sg)\b/.test(b);
@@ -30958,12 +30958,28 @@ var init_teamMatchingAndFotmobDay = __esm({
       athletic_club: ["athletic club", "athletic bilbao", "athletic"],
       real_madrid: ["real madrid", "real madrid cf"],
       fc_barcelona: ["fc barcelona", "barcelona", "barca"],
-      psg: ["psg", "paris saint germain", "paris sg"],
-      inter: ["inter", "inter milan", "internazionale"],
-      ac_milan: ["ac milan", "milan"],
-      bayern: ["bayern", "bayern munich", "bayern munchen"],
-      bayern_munich: ["bayern", "bayern munich", "bayern munchen"],
-      bayern_munchen: ["bayern", "bayern munich", "bayern munchen"],
+      psg: ["psg", "paris saint germain", "paris sg", "paris st germain"],
+      inter: ["inter", "inter milan", "inter de milan", "internazionale", "fc internazionale"],
+      inter_de_milan: ["inter", "inter milan", "inter de milan", "internazionale", "fc internazionale"],
+      internazionale: ["inter", "inter milan", "inter de milan", "internazionale", "fc internazionale"],
+      ac_milan: ["ac milan", "milan", "a c milan"],
+      a_c_milan: ["ac milan", "milan", "a c milan"],
+      s_s_lazio: ["lazio", "ss lazio", "s s lazio"],
+      ss_lazio: ["lazio", "ss lazio", "s s lazio"],
+      lazio: ["lazio", "ss lazio", "s s lazio"],
+      a_s_roma: ["roma", "as roma", "a s roma"],
+      as_roma: ["roma", "as roma", "a s roma"],
+      roma: ["roma", "as roma", "a s roma"],
+      napoles: ["napoli", "napoles", "ssc napoli"],
+      napoli: ["napoli", "napoles", "ssc napoli"],
+      ssc_napoli: ["napoli", "napoles", "ssc napoli"],
+      turin: ["torino", "turin", "torino fc"],
+      torino: ["torino", "turin", "torino fc"],
+      juventus: ["juventus", "juve", "juventus fc"],
+      bayern: ["bayern", "bayern munich", "bayern de munich", "bayern munchen", "fc bayern"],
+      bayern_munich: ["bayern", "bayern munich", "bayern de munich", "bayern munchen", "fc bayern"],
+      bayern_de_munich: ["bayern", "bayern munich", "bayern de munich", "bayern munchen", "fc bayern"],
+      bayern_munchen: ["bayern", "bayern munich", "bayern de munich", "bayern munchen", "fc bayern"],
       vienna: ["vienna", "austria wien", "viena", "fkv"],
       viena: ["vienna", "austria wien", "viena"],
       austria_wien: ["austria wien", "vienna", "viena", "austria vienna"],
@@ -30971,19 +30987,26 @@ var init_teamMatchingAndFotmobDay = __esm({
       koge: ["koge", "hb koge", "hb koege", "koge kvinder"],
       hb_koge: ["hb koge", "koge", "hb koege", "koge kvinder"],
       paris_fc: ["paris fc", "pfc"],
-      lyon: ["lyon", "olympique lyonnais", "ol lyon"],
+      lyon: ["lyon", "olympique lyonnais", "olympique de lyon", "ol lyon"],
+      olympique_de_lyon: ["lyon", "olympique lyonnais", "olympique de lyon", "ol lyon"],
+      marseille: ["marseille", "marsella", "olympique marseille", "olympique de marsella"],
+      marsella: ["marseille", "marsella", "olympique marseille", "olympique de marsella"],
+      olympique_de_marsella: ["marseille", "marsella", "olympique marseille", "olympique de marsella"],
       servette: ["servette", "servette chenois"],
       celta: ["celta", "celta de vigo", "celta vigo"],
       celta_vigo: ["celta", "celta de vigo", "celta vigo"],
       osasuna: ["osasuna", "ca osasuna"],
-      betis: ["betis", "real betis"],
+      betis: ["betis", "real betis", "real betis balompie"],
+      real_betis: ["betis", "real betis", "real betis balompie"],
+      real_betis_balompie: ["betis", "real betis", "real betis balompie"],
       sevilla: ["sevilla", "sevilla fc"],
       valencia: ["valencia", "valencia cf"],
       espanyol: ["espanyol", "rcd espanyol"],
       mallorca: ["mallorca", "rcd mallorca"],
-      man_utd: ["manchester united", "manchester utd", "man utd"],
-      manchester_utd: ["manchester united", "manchester utd", "man utd"],
-      manchester_united: ["manchester united", "manchester utd", "man utd"],
+      man_utd: ["manchester united", "manchester utd", "man utd", "man united"],
+      man_united: ["manchester united", "manchester utd", "man utd", "man united"],
+      manchester_utd: ["manchester united", "manchester utd", "man utd", "man united"],
+      manchester_united: ["manchester united", "manchester utd", "man utd", "man united"],
       man_city: ["manchester city", "man city"],
       manchester_city: ["manchester city", "man city"],
       spurs: ["tottenham", "tottenham hotspur", "spurs"],
@@ -30995,8 +31018,8 @@ var init_teamMatchingAndFotmobDay = __esm({
       wolverhampton: ["wolverhampton", "wolverhampton wanderers", "wolves"],
       wolverhampton_wanderers: ["wolverhampton", "wolverhampton wanderers", "wolves"],
       brighton: ["brighton", "brighton and hove albion", "brighton hove"],
-      newcastle: ["newcastle", "newcastle united"],
-      newcastle_united: ["newcastle", "newcastle united"],
+      newcastle: ["newcastle", "newcastle united", "newcastle utd"],
+      newcastle_united: ["newcastle", "newcastle united", "newcastle utd"],
       west_ham: ["west ham", "west ham united"],
       aston_villa: ["aston villa"],
       crystal_palace: ["crystal palace"],
@@ -31011,19 +31034,34 @@ var init_teamMatchingAndFotmobDay = __esm({
       atletico: ["atletico madrid", "atletico de madrid", "atletico", "at madrid"],
       atl_madrid: ["atletico madrid", "atletico de madrid", "atletico"],
       atletico_de_madrid: ["atletico madrid", "atletico de madrid", "atletico"],
-      athletic: ["athletic club", "athletic bilbao", "athletic"],
-      ath_bilbao: ["athletic club", "athletic bilbao", "athletic"],
+      athletic: ["athletic club", "athletic bilbao", "athletic de bilbao", "athletic"],
+      ath_bilbao: ["athletic club", "athletic bilbao", "athletic de bilbao", "athletic"],
+      athletic_bilbao: ["athletic club", "athletic bilbao", "athletic de bilbao", "athletic"],
+      athletic_de_bilbao: ["athletic club", "athletic bilbao", "athletic de bilbao", "athletic"],
       rayo: ["rayo vallecano", "rayo"],
       rayo_vallecano: ["rayo vallecano", "rayo"],
-      paris_saint_germain: ["psg", "paris saint germain", "paris sg"],
-      inter_milan: ["inter", "inter milan", "internazionale"],
-      milan: ["ac milan", "milan"],
+      paris_saint_germain: ["psg", "paris saint germain", "paris sg", "paris st germain"],
+      inter_milan: ["inter", "inter milan", "inter de milan", "internazionale", "fc internazionale"],
+      milan: ["ac milan", "milan", "a c milan"],
       frankfurt: ["eintracht frankfurt", "frankfurt"],
       eintracht_frankfurt: ["eintracht frankfurt", "frankfurt"],
       stuttgart: ["vfb stuttgart", "stuttgart"],
       vfb_stuttgart: ["vfb stuttgart", "stuttgart"],
-      sporting: ["sporting cp", "sporting lisbon", "sporting"],
-      sporting_cp: ["sporting cp", "sporting lisbon", "sporting"],
+      dortmund: ["dortmund", "borussia dortmund", "bvb"],
+      borussia_dortmund: ["dortmund", "borussia dortmund", "bvb"],
+      leverkusen: ["leverkusen", "bayer leverkusen", "bayer 04 leverkusen"],
+      bayer_leverkusen: ["leverkusen", "bayer leverkusen", "bayer 04 leverkusen"],
+      bayer_04_leverkusen: ["leverkusen", "bayer leverkusen", "bayer 04 leverkusen"],
+      sporting: ["sporting cp", "sporting lisbon", "sporting de lisboa", "sporting lisboa", "sporting"],
+      sporting_cp: ["sporting cp", "sporting lisbon", "sporting de lisboa", "sporting lisboa", "sporting"],
+      sporting_de_lisboa: ["sporting cp", "sporting lisbon", "sporting de lisboa", "sporting lisboa", "sporting"],
+      sporting_lisboa: ["sporting cp", "sporting lisbon", "sporting de lisboa", "sporting lisboa", "sporting"],
+      oporto: ["porto", "fc porto", "oporto"],
+      fc_porto: ["porto", "fc porto", "oporto"],
+      porto: ["porto", "fc porto", "oporto"],
+      estoril_praia: ["estoril", "estoril praia"],
+      estoril: ["estoril", "estoril praia"],
+      estrella_roja: ["crvena zvezda", "red star belgrade", "estrella roja"],
       america_de_cali: ["america de cali", "america cali", "cd america"],
       america_cali: ["america de cali", "america cali", "cd america"],
       millonarios: ["millonarios", "millonarios fc"],
@@ -31391,6 +31429,102 @@ var init_liveScoreFallback = __esm({
   }
 });
 
+// shared/rbtvCompetitionFilters.ts
+function norm(raw) {
+  return String(raw || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
+function inferEspnLeagueSlugFromRbtv(countryName, competitionName) {
+  const country = norm(countryName);
+  const comp = norm(competitionName);
+  const full = `${country} ${comp}`.trim();
+  if (!comp) return void 0;
+  const isWomen = WOMEN_RE.test(full);
+  if (/\b(?:champions league|liga de campeones)\b/.test(comp) && !/\b(?:afc|caf|concacaf|ofc)\b/.test(full)) {
+    return isWomen ? "uefa.wchampions" : "uefa.champions";
+  }
+  if (/\bconference league\b/.test(comp)) return "uefa.europa.conf";
+  if (/\beuropa league\b/.test(comp)) return "uefa.europa";
+  if (/\bnations league|liga de naciones\b/.test(comp)) return "uefa.nations";
+  if (/\blibertadores\b/.test(comp)) return "conmebol.libertadores";
+  if (/\bsudamericana\b/.test(comp)) return "conmebol.sudamericana";
+  if (country === "espana" || country === "spain" || /\b(?:spanish|laliga|copa del rey)\b/.test(comp)) {
+    if (isWomen || /\bliga f\b/.test(comp)) return "esp.w.1";
+    if (/\b(?:hypermotion|laliga 2|la liga 2|segunda)\b/.test(comp)) return "esp.2";
+    if (/\bcopa del rey\b/.test(comp)) return "esp.copa_del_rey";
+    if (/\bsupercopa\b/.test(comp)) return "esp.super_cup";
+    if (/\b(?:laliga|la liga|primera division)\b/.test(comp)) return "esp.1";
+  }
+  if (country === "inglaterra" || country === "england" || /\benglish\b/.test(comp)) {
+    if (isWomen || /\bwsl\b/.test(comp)) return "eng.w.1";
+    if (/\bpremier league\b/.test(comp)) return "eng.1";
+    if (/\bchampionship\b/.test(comp)) return "eng.2";
+    if (/\bleague one\b/.test(comp)) return "eng.3";
+    if (/\bleague two\b/.test(comp)) return "eng.4";
+    if (/\bfa cup\b/.test(comp)) return "eng.fa";
+    if (/\b(?:carabao|efl cup|league cup)\b/.test(comp)) return "eng.league_cup";
+    if (/\btrophy\b/.test(comp)) return "eng.trophy";
+  }
+  if (country === "italia" || country === "italy" || /\bitalian\b/.test(comp)) {
+    if (/\bsupercop(?:a|pa)\b/.test(comp)) return "ita.super_cup";
+    if (/\bcop(?:a|pa)\b/.test(comp)) return "ita.coppa_italia";
+    if (/\bserie b\b/.test(comp)) return "ita.2";
+    if (/\bserie a\b/.test(comp)) return "ita.1";
+  }
+  if (country === "alemania" || country === "germany" || /\bgerman\b/.test(comp)) {
+    if (/\b(?:pokal|copa)\b/.test(comp)) return "ger.dfb_pokal";
+    if (/\b(?:2 bundesliga|bundesliga 2)\b/.test(comp)) return "ger.2";
+    if (/\bbundesliga\b/.test(comp)) return "ger.1";
+  }
+  if (country === "francia" || country === "france" || /\bfrench\b/.test(comp)) {
+    if (/\b(?:coupe|copa)\b/.test(comp)) return "fra.coupe_de_france";
+    if (/\bligue 2\b/.test(comp)) return "fra.2";
+    if (/\bligue 1\b/.test(comp)) return "fra.1";
+  }
+  if (country === "portugal" || /\bportuguese\b/.test(comp)) {
+    if (/\b(?:liga portugal 2|segunda|liga 2)\b/.test(comp)) return "por.2";
+    if (/\b(?:primeira|liga portugal)\b/.test(comp)) return "por.1";
+  }
+  if ((country === "paises bajos" || country === "netherlands" || /\beredivisie\b/.test(comp)) && /\beredivisie\b/.test(comp)) {
+    return "ned.1";
+  }
+  if ((country === "turquia" || country === "turkey") && /\bsuper\s*lig\b/.test(comp)) {
+    return "tur.1";
+  }
+  if ((country === "escocia" || country === "scotland") && /\bpremiership\b/.test(comp)) {
+    return "sco.1";
+  }
+  if (/\bliga mx\b/.test(comp)) return isWomen ? "mex.w.1" : "mex.1";
+  if (/\bmls\b/.test(comp)) return "usa.1";
+  if ((country === "brasil" || country === "brazil") && /\b(?:serie a|brasileirao)\b/.test(comp)) {
+    return "bra.1";
+  }
+  if (country === "argentina" && /\b(?:liga profesional|primera)\b/.test(comp)) {
+    return "arg.1";
+  }
+  return void 0;
+}
+var WOMEN_RE, DOMESTIC_CUP_TO_LEAGUE_SLUG;
+var init_rbtvCompetitionFilters = __esm({
+  "shared/rbtvCompetitionFilters.ts"() {
+    WOMEN_RE = /\b(?:women|woman|womens|femenin[oa]?|femeni|feminines|femminile|frauen|damen|kvinder|damer|liga\s*f|wsl|nwsl|wchampions|w)\b/;
+    DOMESTIC_CUP_TO_LEAGUE_SLUG = {
+      "ita.super_cup": "ita.1",
+      "ita.coppa_italia": "ita.1",
+      "esp.super_cup": "esp.1",
+      "esp.copa_del_rey": "esp.1",
+      "eng.fa": "eng.1",
+      "eng.league_cup": "eng.1",
+      "eng.charity": "eng.1",
+      "ger.dfb_pokal": "ger.1",
+      "ger.super_cup": "ger.1",
+      "fra.coupe_de_france": "fra.1",
+      "fra.super_cup": "fra.1",
+      "por.taca.portugal": "por.1",
+      "ned.cup": "ned.1"
+    };
+  }
+});
+
 // server/services/footballHelpers/standingsParser.ts
 function translateLegendTitle(raw) {
   const clean = String(raw || "").trim();
@@ -31620,8 +31754,19 @@ async function fetchLeagueStandings(params) {
     )
   );
   const slug = String(params.leagueSlug || "").replace(/[^a-z0-9._-]/gi, "");
-  const espnAllowedSlug = slug && slug !== "all" && !slug.startsWith("live.") && !slug.startsWith("fotmob.") ? slug : "";
-  const cacheKey = candidateIds[0] || espnAllowedSlug;
+  let espnAllowedSlug = slug && slug !== "all" && !slug.startsWith("live.") && !slug.startsWith("fotmob.") ? slug : "";
+  if (!espnAllowedSlug && params.tournamentName) {
+    espnAllowedSlug = inferEspnLeagueSlugFromRbtv("", params.tournamentName) || "";
+  }
+  const candidateEspnSlugs = Array.from(
+    new Set(
+      [
+        espnAllowedSlug,
+        espnAllowedSlug ? DOMESTIC_CUP_TO_LEAGUE_SLUG[espnAllowedSlug] || "" : ""
+      ].filter(Boolean)
+    )
+  );
+  const cacheKey = candidateIds[0] || candidateEspnSlugs[0];
   if (!cacheKey) return void 0;
   const cached = standingsCache.get(cacheKey);
   if (cached) {
@@ -31653,10 +31798,10 @@ async function fetchLeagueStandings(params) {
       }
     }
   }
-  if (espnAllowedSlug) {
+  for (const espnSlug of candidateEspnSlugs) {
     try {
       const res = await fetch(
-        `https://site.web.api.espn.com/apis/v2/sports/soccer/${espnAllowedSlug}/standings?lang=es&region=es`,
+        `https://site.web.api.espn.com/apis/v2/sports/soccer/${espnSlug}/standings?lang=es&region=es`,
         { signal: AbortSignal.timeout(4500) }
       );
       if (res.ok) {
@@ -31676,6 +31821,7 @@ var standingsCache, LEGEND_TITLE_ES_MAP;
 var init_standingsParser = __esm({
   "server/services/footballHelpers/standingsParser.ts"() {
     init_teamMatchingAndFotmobDay();
+    init_rbtvCompetitionFilters();
     standingsCache = /* @__PURE__ */ new Map();
     LEGEND_TITLE_ES_MAP = {
       "champions league": "Champions League",
@@ -48762,42 +48908,42 @@ var init_geminiKeyState = __esm({
 
 // server/data/vodConstants.ts
 function matchMasterpieceAnimeIds(rawQuery) {
-  const norm = String(rawQuery || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
-  if (!norm) return [];
-  if (/^(attack on titan|ataque a los titanes|shingeki|shingeki no kyojin|aot|titanes?)$/i.test(norm) || /\b(attack on titan|ataque a los titanes|shingeki no kyojin)\b/i.test(norm)) {
+  const norm2 = String(rawQuery || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  if (!norm2) return [];
+  if (/^(attack on titan|ataque a los titanes|shingeki|shingeki no kyojin|aot|titanes?)$/i.test(norm2) || /\b(attack on titan|ataque a los titanes|shingeki no kyojin)\b/i.test(norm2)) {
     return [1429];
   }
-  if (/^(fullmetal|fullmetal alchemist|brotherhood|fma|alchemist|full metal)$/i.test(norm) || /\b(fullmetal|full metal alchemist)\b/i.test(norm)) {
+  if (/^(fullmetal|fullmetal alchemist|brotherhood|fma|alchemist|full metal)$/i.test(norm2) || /\b(fullmetal|full metal alchemist)\b/i.test(norm2)) {
     return [31911];
   }
-  if (/^(hunter x hunter|hunter|hunterxhunter|hxh|cazador x)$/i.test(norm) || /\b(hunter x hunter|hunterxhunter)\b/i.test(norm)) {
+  if (/^(hunter x hunter|hunter|hunterxhunter|hxh|cazador x)$/i.test(norm2) || /\b(hunter x hunter|hunterxhunter)\b/i.test(norm2)) {
     return [46298, 45952];
   }
-  if (/^(death note|deathnote|shinigami|light yagami)$/i.test(norm) || /\b(death note)\b/i.test(norm)) {
+  if (/^(death note|deathnote|shinigami|light yagami)$/i.test(norm2) || /\b(death note)\b/i.test(norm2)) {
     return [13916];
   }
-  if (/^(one piece|onepiece|luffy|straw hat)$/i.test(norm) || /\b(one piece)\b/i.test(norm)) {
+  if (/^(one piece|onepiece|luffy|straw hat)$/i.test(norm2) || /\b(one piece)\b/i.test(norm2)) {
     return [37854];
   }
-  if (/^(jujutsu|jujutsu kaisen|jjk|sukuna|gojo)$/i.test(norm) || /\b(jujutsu kaisen)\b/i.test(norm)) {
+  if (/^(jujutsu|jujutsu kaisen|jjk|sukuna|gojo)$/i.test(norm2) || /\b(jujutsu kaisen)\b/i.test(norm2)) {
     return [95479];
   }
-  if (/^(demon slayer|kimetsu|kimetsu no yaiba|guardianes de la noche|tanjiro)$/i.test(norm) || /\b(demon slayer|kimetsu no yaiba|guardianes de la noche)\b/i.test(norm)) {
+  if (/^(demon slayer|kimetsu|kimetsu no yaiba|guardianes de la noche|tanjiro)$/i.test(norm2) || /\b(demon slayer|kimetsu no yaiba|guardianes de la noche)\b/i.test(norm2)) {
     return [85937];
   }
-  if (/^(steins gate|steinsgate|steins|okabe)$/i.test(norm) || /\b(steins gate|steinsgate)\b/i.test(norm)) {
+  if (/^(steins gate|steinsgate|steins|okabe)$/i.test(norm2) || /\b(steins gate|steinsgate)\b/i.test(norm2)) {
     return [42509];
   }
-  if (/^(vinland|vinland saga|thorfinn)$/i.test(norm) || /\b(vinland saga)\b/i.test(norm)) {
+  if (/^(vinland|vinland saga|thorfinn)$/i.test(norm2) || /\b(vinland saga)\b/i.test(norm2)) {
     return [88803];
   }
-  if (/^(berserk|berserk 1997|berserk 2016|guts)$/i.test(norm) || /\b(berserk)\b/i.test(norm)) {
+  if (/^(berserk|berserk 1997|berserk 2016|guts)$/i.test(norm2) || /\b(berserk)\b/i.test(norm2)) {
     return [35935, 66053];
   }
-  if (/^(los 7 pecados capitales|7 pecados capitales|los 7 pecados|7 pecados|los siete pecados capitales|siete pecados capitales|los siete pecados|nanatsu no taizai|nanatsu|seven deadly sins|meliodas)$/i.test(norm) || /\b(7 pecados|siete pecados|nanatsu no taizai|seven deadly sins)\b/i.test(norm)) {
+  if (/^(los 7 pecados capitales|7 pecados capitales|los 7 pecados|7 pecados|los siete pecados capitales|siete pecados capitales|los siete pecados|nanatsu no taizai|nanatsu|seven deadly sins|meliodas)$/i.test(norm2) || /\b(7 pecados|siete pecados|nanatsu no taizai|seven deadly sins)\b/i.test(norm2)) {
     return [62104];
   }
-  if (/^(solo leveling|sololeveling|sung jinwoo|jinwoo)$/i.test(norm) || /\b(solo leveling)\b/i.test(norm)) {
+  if (/^(solo leveling|sololeveling|sung jinwoo|jinwoo)$/i.test(norm2) || /\b(solo leveling)\b/i.test(norm2)) {
     return [127532];
   }
   return [];
@@ -75737,15 +75883,15 @@ function hasWholePhrase(normHay, phrase) {
   return new RegExp(`(?:^|\\s)${escapeRegExpEpg(cleanPhrase)}(?:$|\\s)`).test(normHay);
 }
 function extractTokensForEpgMatch(name) {
-  const norm = normalizeEpgMatchStr(name);
-  if (!norm) return [];
-  const key = norm.replace(/\s+/g, "_");
+  const norm2 = normalizeEpgMatchStr(name);
+  if (!norm2) return [];
+  const key = norm2.replace(/\s+/g, "_");
   const aliases = TEAM_EPG_KEYWORD_ALIASES[key];
   if (aliases && aliases.length > 0) {
-    return Array.from(/* @__PURE__ */ new Set([norm, ...aliases]));
+    return Array.from(/* @__PURE__ */ new Set([norm2, ...aliases]));
   }
-  const words = norm.split(" ").filter((w) => w.length >= 4 && !AMBIGUOUS_CITY_OR_PREFIX_TOKENS.has(w));
-  return Array.from(/* @__PURE__ */ new Set([norm, ...words]));
+  const words = norm2.split(" ").filter((w) => w.length >= 4 && !AMBIGUOUS_CITY_OR_PREFIX_TOKENS.has(w));
+  return Array.from(/* @__PURE__ */ new Set([norm2, ...words]));
 }
 function doesSingleTeamMatchEpgHay(normHay, teamRaw) {
   const normTeam = normalizeEpgMatchStr(teamRaw);
@@ -86276,10 +86422,10 @@ function registerIptvAndTdtRoutes(app2, deps) {
       };
       const mergedByNormName = /* @__PURE__ */ new Map();
       const merged = baseMerged.map((ch, idx) => {
-        const norm = normalizeAsianChannelGroupingKey(ch.name);
+        const norm2 = normalizeAsianChannelGroupingKey(ch.name);
         const grp = getChannelLangGroup(ch);
-        if (norm) {
-          const scopedKey = `${grp}::${norm}`;
+        if (norm2) {
+          const scopedKey = `${grp}::${norm2}`;
           if (!mergedByNormName.has(scopedKey)) mergedByNormName.set(scopedKey, idx);
         }
         return { ...ch, channels: [...ch.channels] };
@@ -86290,9 +86436,9 @@ function registerIptvAndTdtRoutes(app2, deps) {
         if (mergeProcessed % 64 === 0) {
           await new Promise((resolve) => setImmediate(resolve));
         }
-        const norm = normalizeAsianChannelGroupingKey(pCh.name);
+        const norm2 = normalizeAsianChannelGroupingKey(pCh.name);
         const pGrp = getChannelLangGroup(pCh);
-        const scopedKey = norm ? `${pGrp}::${norm}` : "";
+        const scopedKey = norm2 ? `${pGrp}::${norm2}` : "";
         const matchIdx = scopedKey ? mergedByNormName.get(scopedKey) : void 0;
         if (matchIdx !== void 0) {
           const target = merged[matchIdx];
@@ -91064,22 +91210,22 @@ function normalizeSearchStr(input) {
   return String(input || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9\s]+/g, " ").replace(/\s+/g, " ").trim();
 }
 function detectOrdinalSelection(query) {
-  const norm = normalizeSearchStr(query);
-  if (!norm || norm.length > 48) return null;
+  const norm2 = normalizeSearchStr(query);
+  if (!norm2 || norm2.length > 48) return null;
   const prefix = "(?:(?:ponme|ponle|pon|abre|reproduce|dame|ver|quiero ver|quiero)\\s+)?(?:(?:el|la|numero|n)\\s+)?";
-  if (new RegExp(`^${prefix}(primera|primero|uno|1a|1o|1)$`).test(norm)) {
+  if (new RegExp(`^${prefix}(primera|primero|uno|1a|1o|1)$`).test(norm2)) {
     return 0;
   }
-  if (new RegExp(`^${prefix}(segunda|segundo|dos|2a|2o|2)$`).test(norm)) {
+  if (new RegExp(`^${prefix}(segunda|segundo|dos|2a|2o|2)$`).test(norm2)) {
     return 1;
   }
-  if (new RegExp(`^${prefix}(tercera|tercero|tres|3a|3o|3)$`).test(norm)) {
+  if (new RegExp(`^${prefix}(tercera|tercero|tres|3a|3o|3)$`).test(norm2)) {
     return 2;
   }
-  if (new RegExp(`^${prefix}(cuarta|cuarto|cuatro|4a|4o|4)$`).test(norm)) {
+  if (new RegExp(`^${prefix}(cuarta|cuarto|cuatro|4a|4o|4)$`).test(norm2)) {
     return 3;
   }
-  if (new RegExp(`^${prefix}(quinta|quinto|cinco|5a|5o|5)$`).test(norm)) {
+  if (new RegExp(`^${prefix}(quinta|quinto|cinco|5a|5o|5)$`).test(norm2)) {
     return 4;
   }
   return null;
@@ -91146,21 +91292,21 @@ function parseNumToken(raw) {
   return WORD_TO_NUMBER[clean];
 }
 function parseSeriesSeasonAndEpisode(rawQuery) {
-  const norm = normalizeSearchStr(rawQuery);
+  const norm2 = normalizeSearchStr(rawQuery);
   let season;
   let episode;
   let hasEpisodeRequest = false;
-  const compactMatch = norm.match(/\b(?:s|t)?(\d{1,2})\s*[xe]\s*(\d{1,3})\b/i);
+  const compactMatch = norm2.match(/\b(?:s|t)?(\d{1,2})\s*[xe]\s*(\d{1,3})\b/i);
   if (compactMatch) {
     season = Number(compactMatch[1]);
     episode = Number(compactMatch[2]);
     if (episode) hasEpisodeRequest = true;
   }
   const epWord = "(?:capitulo|cap|episodio|ep|episode)";
-  const epMatch1 = norm.match(
+  const epMatch1 = norm2.match(
     new RegExp(`\\b(?:el\\s+)?${epWord}\\s+(?:numero\\s+)?(${NUM_WORDS_PATTERN})\\b`, "i")
   );
-  const epMatch2 = norm.match(
+  const epMatch2 = norm2.match(
     new RegExp(`\\b(?:el\\s+)?(${NUM_WORDS_PATTERN})\\s+${epWord}\\b`, "i")
   );
   if (!episode && epMatch1) {
@@ -91171,10 +91317,10 @@ function parseSeriesSeasonAndEpisode(rawQuery) {
     if (episode) hasEpisodeRequest = true;
   }
   const seasonWord = "(?:temporada|temp|t|season)";
-  const seasonMatch1 = norm.match(
+  const seasonMatch1 = norm2.match(
     new RegExp(`\\b(${NUM_WORDS_PATTERN})\\s+${seasonWord}\\b`, "i")
   );
-  const seasonMatch2 = norm.match(
+  const seasonMatch2 = norm2.match(
     new RegExp(`\\b(?:la\\s+)?${seasonWord}\\s+(?:numero\\s+)?(${NUM_WORDS_PATTERN})\\b`, "i")
   );
   if (!season && seasonMatch1) {
@@ -91185,7 +91331,7 @@ function parseSeriesSeasonAndEpisode(rawQuery) {
   if (episode && !season) {
     season = 1;
   }
-  let cleaned = norm.replace(/^(?:quiero ver|quiero|ponme|ponle|pon|ponnos|abre|reproduce|ver|busca|buscame|dame)\s+/g, "").replace(/\b(?:s|t)?\d{1,2}\s*[xe]\s*\d{1,3}\b/gi, " ").replace(new RegExp(`\\b(?:el\\s+)?${epWord}\\s+(?:numero\\s+)?(?:${NUM_WORDS_PATTERN})\\b`, "gi"), " ").replace(new RegExp(`\\b(?:el\\s+)?(?:${NUM_WORDS_PATTERN})\\s+${epWord}\\b`, "gi"), " ").replace(new RegExp(`\\b(?:la\\s+)?${seasonWord}\\s+(?:numero\\s+)?(?:${NUM_WORDS_PATTERN})\\b`, "gi"), " ").replace(new RegExp(`\\b(?:${NUM_WORDS_PATTERN})\\s+${seasonWord}\\b`, "gi"), " ").replace(/\s+/g, " ").trim();
+  let cleaned = norm2.replace(/^(?:quiero ver|quiero|ponme|ponle|pon|ponnos|abre|reproduce|ver|busca|buscame|dame)\s+/g, "").replace(/\b(?:s|t)?\d{1,2}\s*[xe]\s*\d{1,3}\b/gi, " ").replace(new RegExp(`\\b(?:el\\s+)?${epWord}\\s+(?:numero\\s+)?(?:${NUM_WORDS_PATTERN})\\b`, "gi"), " ").replace(new RegExp(`\\b(?:el\\s+)?(?:${NUM_WORDS_PATTERN})\\s+${epWord}\\b`, "gi"), " ").replace(new RegExp(`\\b(?:la\\s+)?${seasonWord}\\s+(?:numero\\s+)?(?:${NUM_WORDS_PATTERN})\\b`, "gi"), " ").replace(new RegExp(`\\b(?:${NUM_WORDS_PATTERN})\\s+${seasonWord}\\b`, "gi"), " ").replace(/\s+/g, " ").trim();
   for (let i = 0; i < 4; i += 1) {
     cleaned = cleaned.replace(/^(?:de la serie|de la|de el|del|de|la serie|el|la|en)\s+/i, "").replace(/\s+(?:de la serie|de la|de el|del|de|en)$/i, "").trim();
   }
@@ -91210,10 +91356,10 @@ var GENRE_KEYWORD_MAP = [
   { pattern: /\b(documental|documentales|naturaleza|historia)\b/i, movieId: 99, tvId: 99, labelEs: "documental" }
 ];
 function buildFallbackVoicePlan(query, lang) {
-  const norm = normalizeSearchStr(query);
-  const limitMatch = norm.match(/\b([1-9])\s*(pelis|peliculas|series|canales|opciones|resultados|titulos)?\b/);
+  const norm2 = normalizeSearchStr(query);
+  const limitMatch = norm2.match(/\b([1-9])\s*(pelis|peliculas|series|canales|opciones|resultados|titulos)?\b/);
   const limit = limitMatch ? Math.max(1, Math.min(8, Number(limitMatch[1]))) : 4;
-  if (/\b(pausa|pausar|deten|para la peli|para el video|pause|stop playing)\b/.test(norm)) {
+  if (/\b(pausa|pausar|deten|para la peli|para el video|pause|stop playing)\b/.test(norm2)) {
     return {
       spokenReply: lang === "en" ? "Pausing playback." : lang === "ca" ? "Pausant la reproducci\xF3." : lang === "zh" ? "\u6B63\u5728\u6682\u505C\u64AD\u653E\u3002" : "Pausando la reproducci\xF3n.",
       intent: "player_control",
@@ -91225,7 +91371,7 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 1 }
     };
   }
-  if (/\b(reanuda|reproducir|dale al play|pon play|continua|resume|unpause)\b/.test(norm)) {
+  if (/\b(reanuda|reproducir|dale al play|pon play|continua|resume|unpause)\b/.test(norm2)) {
     return {
       spokenReply: lang === "en" ? "Resuming playback." : lang === "ca" ? "Reprenent la reproducci\xF3." : lang === "zh" ? "\u6B63\u5728\u7EE7\u7EED\u64AD\u653E\u3002" : "Reanudando la reproducci\xF3n.",
       intent: "player_control",
@@ -91237,7 +91383,7 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 1 }
     };
   }
-  if (/\b(silencia|quita el sonido|mutear|sin sonido|mute)\b/.test(norm)) {
+  if (/\b(silencia|quita el sonido|mutear|sin sonido|mute)\b/.test(norm2)) {
     return {
       spokenReply: lang === "en" ? "Muting audio." : lang === "ca" ? "Silenciant l\u2019\xE0udio." : lang === "zh" ? "\u5DF2\u9759\u97F3\u3002" : "Silenciando el audio.",
       intent: "player_control",
@@ -91249,7 +91395,7 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 1 }
     };
   }
-  if (/\b(activa el sonido|pon el sonido|quita el mute|unmute)\b/.test(norm)) {
+  if (/\b(activa el sonido|pon el sonido|quita el mute|unmute)\b/.test(norm2)) {
     return {
       spokenReply: lang === "en" ? "Sound restored." : lang === "ca" ? "So activat." : lang === "zh" ? "\u5DF2\u6062\u590D\u58F0\u97F3\u3002" : "Sonido activado.",
       intent: "player_control",
@@ -91261,7 +91407,7 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 1 }
     };
   }
-  if (/\b(pantalla completa|fullscreen|hazlo grande)\b/.test(norm)) {
+  if (/\b(pantalla completa|fullscreen|hazlo grande)\b/.test(norm2)) {
     return {
       spokenReply: lang === "en" ? "Switching to fullscreen." : lang === "ca" ? "Posant pantalla completa." : lang === "zh" ? "\u6B63\u5728\u5207\u6362\u5168\u5C4F\u3002" : "Poniendo pantalla completa.",
       intent: "player_control",
@@ -91273,7 +91419,7 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 1 }
     };
   }
-  if (/\b(siguiente capitulo|siguiente episodio|proximo episodio|next episode)\b/.test(norm)) {
+  if (/\b(siguiente capitulo|siguiente episodio|proximo episodio|next episode)\b/.test(norm2)) {
     return {
       spokenReply: lang === "en" ? "Loading the next episode." : lang === "ca" ? "Carregant el seg\xFCent cap\xEDtol." : lang === "zh" ? "\u6B63\u5728\u52A0\u8F7D\u4E0B\u4E00\u96C6\u3002" : "Pasando al siguiente cap\xEDtulo.",
       intent: "player_control",
@@ -91285,7 +91431,7 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 1 }
     };
   }
-  if (/\b(sorprendeme|aleatorio|surprise me)\b/.test(norm)) {
+  if (/\b(sorprendeme|aleatorio|surprise me)\b/.test(norm2)) {
     return {
       spokenReply: lang === "en" ? "Opening Surprise Me picks for you!" : lang === "ca" ? "Obrint Sorpr\xE8n-me!" : lang === "zh" ? "\u6B63\u5728\u4E3A\u4F60\u6253\u5F00\u968F\u673A\u63A8\u8350\uFF01" : "\xA1Abriendo Sorpr\xE9ndeme con una recomendaci\xF3n para ti!",
       intent: "open_world",
@@ -91297,7 +91443,7 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 1 }
     };
   }
-  if (/\b(invita amigos|invitar amigos|ver amigos|quien esta conectado|lista de amigos)\b/.test(norm)) {
+  if (/\b(invita amigos|invitar amigos|ver amigos|quien esta conectado|lista de amigos)\b/.test(norm2)) {
     return {
       spokenReply: lang === "en" ? "Opening your friends list." : lang === "ca" ? "Obrint els teus amics." : lang === "zh" ? "\u6B63\u5728\u6253\u5F00\u597D\u53CB\u5217\u8868\u3002" : "Abriendo tu lista de amigos e invitaciones.",
       intent: "open_world",
@@ -91309,8 +91455,8 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 1 }
     };
   }
-  const openWorldTrigger = /\b(abre|abrir|ir a|ve a|llevame a|entra en|entra a|open|go to)\b/.test(norm);
-  if (openWorldTrigger && /\b(cine|peliculas|catalogo)\b/.test(norm)) {
+  const openWorldTrigger = /\b(abre|abrir|ir a|ve a|llevame a|entra en|entra a|open|go to)\b/.test(norm2);
+  if (openWorldTrigger && /\b(cine|peliculas|catalogo)\b/.test(norm2)) {
     return {
       spokenReply: lang === "en" ? "Opening the Cinema catalog." : lang === "ca" ? "Obrint el Cinema." : lang === "zh" ? "\u6B63\u5728\u6253\u5F00\u5F71\u9662\u76EE\u5F55\u3002" : "Abriendo la secci\xF3n de Cine.",
       intent: "open_world",
@@ -91322,7 +91468,7 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 1 }
     };
   }
-  if (openWorldTrigger && /\b(futbol|deportes|sports)\b/.test(norm)) {
+  if (openWorldTrigger && /\b(futbol|deportes|sports)\b/.test(norm2)) {
     return {
       spokenReply: lang === "en" ? "Opening Live Sports." : lang === "ca" ? "Obrint Esports en directe." : lang === "zh" ? "\u6B63\u5728\u6253\u5F00\u4F53\u80B2\u76F4\u64AD\u3002" : "Abriendo la secci\xF3n de F\xFAtbol y Deportes.",
       intent: "open_world",
@@ -91334,7 +91480,7 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 1 }
     };
   }
-  if (openWorldTrigger && /\b(tv en directo|television|canales|tdt)\b/.test(norm)) {
+  if (openWorldTrigger && /\b(tv en directo|television|canales|tdt)\b/.test(norm2)) {
     return {
       spokenReply: lang === "en" ? "Opening Live TV channels." : lang === "ca" ? "Obrint TV en directe." : lang === "zh" ? "\u6B63\u5728\u6253\u5F00\u7535\u89C6\u76F4\u64AD\u9891\u9053\u3002" : "Abriendo TV en Directo.",
       intent: "open_world",
@@ -91346,7 +91492,7 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 1 }
     };
   }
-  if (openWorldTrigger && /\b(juegos|parchis|ajedrez|games)\b/.test(norm)) {
+  if (openWorldTrigger && /\b(juegos|parchis|ajedrez|games)\b/.test(norm2)) {
     return {
       spokenReply: lang === "en" ? "Opening Party Games." : lang === "ca" ? "Obrint Jocs de sala." : lang === "zh" ? "\u6B63\u5728\u6253\u5F00\u6D3E\u5BF9\u6E38\u620F\u3002" : "Abriendo la zona de Juegos.",
       intent: "open_world",
@@ -91358,7 +91504,7 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 1 }
     };
   }
-  if (openWorldTrigger && /\b(musica|music|riffan music|canciones|radio)\b/.test(norm)) {
+  if (openWorldTrigger && /\b(musica|music|riffan music|canciones|radio)\b/.test(norm2)) {
     return {
       spokenReply: lang === "en" ? "Opening Riffan Music." : lang === "ca" ? "Obrint Riffan Music." : lang === "zh" ? "\u6B63\u5728\u6253\u5F00 Riffan \u97F3\u4E50\u3002" : "Abriendo Riffan Music.",
       intent: "open_world",
@@ -91370,7 +91516,7 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 1 }
     };
   }
-  if (openWorldTrigger && /\b(sala|watch party|chat)\b/.test(norm)) {
+  if (openWorldTrigger && /\b(sala|watch party|chat)\b/.test(norm2)) {
     return {
       spokenReply: lang === "en" ? "Taking you to the Watch Party room." : lang === "ca" ? "Portant-te a la Sala." : lang === "zh" ? "\u6B63\u5728\u524D\u5F80\u6D3E\u5BF9\u623F\u95F4\u3002" : "Entrando a la Sala con amigos.",
       intent: "open_world",
@@ -91382,8 +91528,8 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 1 }
     };
   }
-  const isWantPlayNow = /\b(quiero ver|ponme|ponle|pon|ponnos|abre|sintoniza|reproduce|en directo|play|watch)\b/.test(norm);
-  const mentionsMovieOrSeries = /\b(peli|pelicula|peliculas|pelis|film|movie|movies|serie|series|anime|temporada|capitulo|cap|episodio|director|dirigid[ao]s?|actor|actriz|protagonizad[ao]s?|filmografia)\b/.test(norm);
+  const isWantPlayNow = /\b(quiero ver|ponme|ponle|pon|ponnos|abre|sintoniza|reproduce|en directo|play|watch)\b/.test(norm2);
+  const mentionsMovieOrSeries = /\b(peli|pelicula|peliculas|pelis|film|movie|movies|serie|series|anime|temporada|capitulo|cap|episodio|director|dirigid[ao]s?|actor|actriz|protagonizad[ao]s?|filmografia)\b/.test(norm2);
   const epParse = parseSeriesSeasonAndEpisode(query);
   if (epParse.hasEpisodeRequest && epParse.cleanTitle) {
     const season = epParse.season || 1;
@@ -91405,9 +91551,9 @@ function buildFallbackVoicePlan(query, lang) {
       }
     };
   }
-  const directorTrigger = /\b(director|directora|dirigid[ao]s?\s+por|ha dirigido)\b/.test(norm);
-  const actorTrigger = /\b(actor|actriz|protagonizad[ao]s?\s+por|actua|sale|aparece)\b/.test(norm);
-  const personMatch = norm.match(/\b(?:dime|muestrame|ensename|busca|cuales son|ver|ponme|quiero ver)?\s*(?:las\s+|todas las\s+)?(?:peliculas|pelis|obras|filmografia|series)\s+(?:del director|de la directora|dirigidas?\s+por|protagonizadas?\s+por|del actor|de la actriz|de|del|con)\s+([a-zA-Z0-9\s]+)/i) || norm.match(/\b(?:que|cuales)\s+(?:peliculas|pelis)\s+(?:ha hecho|ha dirigido|hizo|dirigio|tiene)\s+([a-zA-Z0-9\s]+)/i);
+  const directorTrigger = /\b(director|directora|dirigid[ao]s?\s+por|ha dirigido)\b/.test(norm2);
+  const actorTrigger = /\b(actor|actriz|protagonizad[ao]s?\s+por|actua|sale|aparece)\b/.test(norm2);
+  const personMatch = norm2.match(/\b(?:dime|muestrame|ensename|busca|cuales son|ver|ponme|quiero ver)?\s*(?:las\s+|todas las\s+)?(?:peliculas|pelis|obras|filmografia|series)\s+(?:del director|de la directora|dirigidas?\s+por|protagonizadas?\s+por|del actor|de la actriz|de|del|con)\s+([a-zA-Z0-9\s]+)/i) || norm2.match(/\b(?:que|cuales)\s+(?:peliculas|pelis)\s+(?:ha hecho|ha dirigido|hizo|dirigio|tiene)\s+([a-zA-Z0-9\s]+)/i);
   if (personMatch && !/\b(terror|miedo|accion|comedia|ciencia ficcion|drama|suspense|thriller|animacion|romance|documental|este mes|este ano)\b/i.test(personMatch[1])) {
     const rawPerson = personMatch[1].replace(/\b(?:peliculas|pelis|series|que|ha|hecho|dirigido|protagonizado|y|me|aparezcan|salgan|por favor|directo|cine)\b/gi, " ").replace(/\s+/g, " ").trim();
     if (rawPerson.length >= 2) {
@@ -91471,22 +91617,22 @@ function buildFallbackVoicePlan(query, lang) {
   ];
   const matchedChannelHints = !mentionsMovieOrSeries ? strictChannelHints.filter((k) => {
     const escaped = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    return new RegExp(`(?:^|\\s)${escaped}(?:$|\\s)`, "i").test(norm);
+    return new RegExp(`(?:^|\\s)${escaped}(?:$|\\s)`, "i").test(norm2);
   }) : [];
   let categoryHint = "";
   if (!mentionsMovieOrSeries) {
-    if (/\b(marruecos|marroqui|2m|al aoula|arriadia)\b/.test(norm)) categoryHint = "marruecos";
-    else if (/\b(bein|arabe|arabic)\b/.test(norm)) categoryHint = "bein_arabic";
-    else if (/\b(national geographic|nat geo|discovery|animal planet)\b/.test(norm)) categoryHint = "documentales";
-    else if (/\b(noticias|al jazeera|cnn|bbc|euronews|bloomberg|france 24)\b/.test(norm)) categoryHint = "noticias_intl";
+    if (/\b(marruecos|marroqui|2m|al aoula|arriadia)\b/.test(norm2)) categoryHint = "marruecos";
+    else if (/\b(bein|arabe|arabic)\b/.test(norm2)) categoryHint = "bein_arabic";
+    else if (/\b(national geographic|nat geo|discovery|animal planet)\b/.test(norm2)) categoryHint = "documentales";
+    else if (/\b(noticias|al jazeera|cnn|bbc|euronews|bloomberg|france 24)\b/.test(norm2)) categoryHint = "noticias_intl";
   }
   if (!mentionsMovieOrSeries && (matchedChannelHints.length > 0 || categoryHint)) {
-    const wantsList = !isWantPlayNow || /\b(canales|todos|lista|opciones|cuales)\b/.test(norm);
+    const wantsList = !isWantPlayNow || /\b(canales|todos|lista|opciones|cuales)\b/.test(norm2);
     return {
       spokenReply: lang === "en" ? "Here is what I found for live TV." : lang === "ca" ? "Aqu\xED tens el que he trobat en directe." : lang === "zh" ? "\u8FD9\u662F\u4E3A\u4F60\u627E\u5230\u7684\u76F4\u64AD\u7535\u89C6\u9891\u9053\u3002" : "Aqu\xED tienes los canales en directo que encajan con lo que pides.",
       intent: wantsList ? "browse_channels" : "play_channel",
       autoPlay: !wantsList,
-      channelKeywords: matchedChannelHints.length ? matchedChannelHints : [norm],
+      channelKeywords: matchedChannelHints.length ? matchedChannelHints : [norm2],
       categoryHint,
       matchKeywords: [],
       tmdbQuery: {
@@ -91495,9 +91641,9 @@ function buildFallbackVoicePlan(query, lang) {
       }
     };
   }
-  const wantsMusicTrack = /\b(cancion|tema|musica de|pon musica|escuchar musica|escuchar a|song|track|album de)\b/.test(norm) && !mentionsMovieOrSeries;
+  const wantsMusicTrack = /\b(cancion|tema|musica de|pon musica|escuchar musica|escuchar a|song|track|album de)\b/.test(norm2) && !mentionsMovieOrSeries;
   if (wantsMusicTrack) {
-    const musicQuery = norm.replace(/^(?:ponme|ponle|pon|reproduce|escuchar|busca|buscame)\s+/g, "").replace(/\b(?:la cancion|cancion|tema|musica de|song|track)\b/g, " ").replace(/\s+/g, " ").trim() || query.trim();
+    const musicQuery = norm2.replace(/^(?:ponme|ponle|pon|reproduce|escuchar|busca|buscame)\s+/g, "").replace(/\b(?:la cancion|cancion|tema|musica de|song|track)\b/g, " ").replace(/\s+/g, " ").trim() || query.trim();
     return {
       spokenReply: lang === "en" ? `Searching Riffan Music for ${musicQuery}.` : lang === "ca" ? `Cercant a Riffan Music: ${musicQuery}.` : lang === "zh" ? `\u6B63\u5728 Riffan \u97F3\u4E50\u4E2D\u641C\u7D22 ${musicQuery}\u3002` : `Buscando en Riffan Music: ${musicQuery}.`,
       intent: "play_music",
@@ -91508,22 +91654,22 @@ function buildFallbackVoicePlan(query, lang) {
       tmdbQuery: { mediaType: "multi", limit: 5, titleSearch: musicQuery }
     };
   }
-  const isScheduleQuestion = /\b(cuando|a que hora|que dia|proximo|siguiente|horario|calendario)\b/.test(norm);
-  if (!mentionsMovieOrSeries && /\b(partido|champions|premier|real madrid|barca|barcelona|atletico|sevilla|betis|arsenal|manchester city|liverpool|futbol)\b/.test(norm)) {
+  const isScheduleQuestion = /\b(cuando|a que hora|que dia|proximo|siguiente|horario|calendario)\b/.test(norm2);
+  if (!mentionsMovieOrSeries && /\b(partido|champions|premier|real madrid|barca|barcelona|atletico|sevilla|betis|arsenal|manchester city|liverpool|futbol)\b/.test(norm2)) {
     return {
       spokenReply: isScheduleQuestion ? "Buscando el horario y canal del pr\xF3ximo partido en la agenda deportiva." : lang === "en" ? "Checking live football matches for you." : lang === "ca" ? "Buscant els partits de futbol en directe." : lang === "zh" ? "\u6B63\u5728\u4E3A\u4F60\u67E5\u770B\u8DB3\u7403\u76F4\u64AD\u8D5B\u4E8B\u3002" : "Te muestro los partidos y canales de f\xFAtbol disponibles ahora.",
       intent: isScheduleQuestion ? "sports_info" : "play_match",
       autoPlay: false,
       channelKeywords: ["dazn", "movistar", "bein"],
       categoryHint: "",
-      matchKeywords: norm.split(" ").filter((w) => w.length >= 3 && !/cuando|juega|partido|siguiente|proximo|quiero|saber/.test(w)),
+      matchKeywords: norm2.split(" ").filter((w) => w.length >= 3 && !/cuando|juega|partido|siguiente|proximo|quiero|saber/.test(w)),
       tmdbQuery: { mediaType: "multi", limit }
     };
   }
-  const wantsSeries = /\b(serie|series|anime|temporada|capitulo|episodio)\b/.test(norm);
-  const isRecommendation = /\b(recomiend[a-z]*|comiend[a-z]*|sugier[a-z]*|sugerencia[a-z]*|que ver|que me recomiendas|consejo|dame algo|ponme algo|que hay de bueno)\b/i.test(norm) || /\b(mejor|mejores|top|buena|buenas|destacad[ao]s?|puntuad[ao]s?)\b/i.test(norm);
-  const genreHit = GENRE_KEYWORD_MAP.find((g) => g.pattern.test(norm));
-  const isThisMonth = /\b(este mes|ultimos dias|reciente|recientes|novedad|estreno|estrenos|hoy|semana)\b/.test(norm);
+  const wantsSeries = /\b(serie|series|anime|temporada|capitulo|episodio)\b/.test(norm2);
+  const isRecommendation = /\b(recomiend[a-z]*|comiend[a-z]*|sugier[a-z]*|sugerencia[a-z]*|que ver|que me recomiendas|consejo|dame algo|ponme algo|que hay de bueno)\b/i.test(norm2) || /\b(mejor|mejores|top|buena|buenas|destacad[ao]s?|puntuad[ao]s?)\b/i.test(norm2);
+  const genreHit = GENRE_KEYWORD_MAP.find((g) => g.pattern.test(norm2));
+  const isThisMonth = /\b(este mes|ultimos dias|reciente|recientes|novedad|estreno|estrenos|hoy|semana)\b/.test(norm2);
   if (isRecommendation || genreHit || isThisMonth) {
     let replyEs = "\xA1Claro! Aqu\xED te recomiendo algunas de las mejores pel\xEDculas destacadas de nuestro cat\xE1logo:";
     if (genreHit) {
@@ -91547,7 +91693,7 @@ function buildFallbackVoicePlan(query, lang) {
       }
     };
   }
-  const hasExplicitMediaCommand = isWantPlayNow || /\b(peli|pelicula|pelis|film|movie|serie|series|anime|busca|buscame|trailer)\b/.test(norm);
+  const hasExplicitMediaCommand = isWantPlayNow || /\b(peli|pelicula|pelis|film|movie|serie|series|anime|busca|buscame|trailer)\b/.test(norm2);
   if (!hasExplicitMediaCommand) {
     return {
       spokenReply: lang === "en" ? "I am here! Tell me what you want to talk about or ask me to play any movie, series, live channel, or football match." : lang === "ca" ? "Aqu\xED em tens! Parlem del que vulguis o demana\u2019m posar qualsevol pel\xB7l\xEDcula, s\xE8rie, canal o partit." : lang === "zh" ? "\u6211\u968F\u65F6\u90FD\u5728\uFF01\u6211\u4EEC\u53EF\u4EE5\u804A\u4EFB\u4F55\u8BDD\u9898\uFF0C\u6216\u8005\u4F60\u4E5F\u53EF\u4EE5\u8BA9\u6211\u64AD\u653E\u7535\u5F71\u3001\u5267\u96C6\u3001\u76F4\u64AD\u9891\u9053\u6216\u8DB3\u7403\u6BD4\u8D5B\u3002" : "\xA1Aqu\xED estoy! Podemos charlar de lo que quieras o si lo prefieres p\xEDdeme una peli, serie, canal en directo o partido.",
@@ -91562,8 +91708,8 @@ function buildFallbackVoicePlan(query, lang) {
       }
     };
   }
-  const stripped = norm.replace(/^(?:quiero ver|quiero|ponme|ponle|pon|ponnos|busca|buscame|abre|dame|reproduce|ver)\s+/g, "").replace(/^(?:una\s+)?(?:pelicula|peli|serie|la pelicula|la peli|la serie|el film|movie|film)\s+(?:llamada\s+|titulada\s+|de\s+)?/g, "").replace(/^(?:la\s+|el\s+)(?=(?:pelicula|peli|serie))/g, "").trim();
-  const wantsSpecificMovie = /\b(peli|pelicula|film|movie)\b/.test(norm);
+  const stripped = norm2.replace(/^(?:quiero ver|quiero|ponme|ponle|pon|ponnos|busca|buscame|abre|dame|reproduce|ver)\s+/g, "").replace(/^(?:una\s+)?(?:pelicula|peli|serie|la pelicula|la peli|la serie|el film|movie|film)\s+(?:llamada\s+|titulada\s+|de\s+)?/g, "").replace(/^(?:la\s+|el\s+)(?=(?:pelicula|peli|serie))/g, "").trim();
+  const wantsSpecificMovie = /\b(peli|pelicula|film|movie)\b/.test(norm2);
   const effectiveTitle = stripped || query.trim();
   const displayTitle = effectiveTitle.replace(/\b\w/g, (c) => c.toUpperCase());
   return {
@@ -91799,7 +91945,7 @@ async function resolveTmdbRecommendations(tq, lang) {
   return [];
 }
 async function findUpcomingMatchInFotmob(query) {
-  const norm = normalizeSearchStr(query);
+  const norm2 = normalizeSearchStr(query);
   const teamAliases = [
     { keys: ["barca", "barcelona", "fc barcelona"], canonical: "FC Barcelona" },
     { keys: ["madrid", "real madrid"], canonical: "Real Madrid" },
@@ -91815,8 +91961,8 @@ async function findUpcomingMatchInFotmob(query) {
     { keys: ["psg", "paris"], canonical: "PSG" },
     { keys: ["bayern"], canonical: "Bayern M\xFAnich" }
   ];
-  const matchedAlias = teamAliases.find((t) => t.keys.some((k) => norm.includes(k)));
-  const searchKey = matchedAlias ? matchedAlias.keys[0] : norm;
+  const matchedAlias = teamAliases.find((t) => t.keys.some((k) => norm2.includes(k)));
+  const searchKey = matchedAlias ? matchedAlias.keys[0] : norm2;
   for (let offset = 0; offset <= 6; offset += 1) {
     const dk = getMadridDateKey(offset);
     try {
@@ -93664,9 +93810,9 @@ async function importExternalMusicUrl(rawUrl) {
   };
 }
 function simpleMatchCheck(expectedTitle, expectedArtist, candTitle, candArtist, expectedDurationSec, candDurationSec) {
-  const norm = (s) => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
-  const et = norm(expectedTitle);
-  const ct = norm(candTitle);
+  const norm2 = (s) => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g, " ").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+  const et = norm2(expectedTitle);
+  const ct = norm2(candTitle);
   if (!et || !ct) return false;
   const etTokens = et.split(" ").filter((w) => w.length >= 2 || /^\d+$/.test(w));
   const ctSet = new Set(ct.split(" ").filter(Boolean));
@@ -93676,8 +93822,8 @@ function simpleMatchCheck(expectedTitle, expectedArtist, candTitle, candArtist, 
   } else if (et !== ct) {
     return false;
   }
-  const ea = norm(expectedArtist.split(",")[0]);
-  const ca = norm(candArtist);
+  const ea = norm2(expectedArtist.split(",")[0]);
+  const ca = norm2(candArtist);
   if (ea && ea !== "artista" && ea !== "desconocido" && ca) {
     const eaTokens = ea.split(" ").filter((w) => w.length >= 2);
     const caSet = new Set(ca.split(" ").filter(Boolean));
@@ -94146,9 +94292,9 @@ function normalizeRawWithTags(s) {
 var CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
 var GENERIC_ARTIST_NAMES = /* @__PURE__ */ new Set(["varios", "various artists", "artistas varios", "artista", "unknown", "va"]);
 function tokenizeForMatch(s) {
-  const norm = normalizeStr(s);
+  const norm2 = normalizeStr(s);
   const tokens = /* @__PURE__ */ new Set();
-  for (const w of norm.split(" ")) {
+  for (const w of norm2.split(" ")) {
     if (!w) continue;
     if (CJK_CHAR_RE.test(w)) {
       const chars = Array.from(w);
@@ -96071,15 +96217,15 @@ function registerVoiceAssistantRoutes(app2, deps) {
           items: [chosen]
         });
       }
-      const norm = normalizeSearchStr(query);
+      const norm2 = normalizeSearchStr(query);
       const isHistoryResumeRequest = /\b(ultima serie|ultimo capitulo|ultima peli|ultima pelicula|continuar|seguir viendo|lo ultimo que estaba viendo|donde lo deje|retomar|la serie que estaba viendo)\b/i.test(
-        norm
+        norm2
       );
       if (isHistoryResumeRequest) {
         let matchedHistoryItem;
-        if (/\b(serie|capitulo)\b/i.test(norm)) {
+        if (/\b(serie|capitulo)\b/i.test(norm2)) {
           matchedHistoryItem = watchHistory.find((h) => h.mediaType === "tv") || watchHistory[0];
-        } else if (/\b(peli|pelicula)\b/i.test(norm)) {
+        } else if (/\b(peli|pelicula)\b/i.test(norm2)) {
           matchedHistoryItem = watchHistory.find((h) => h.mediaType === "movie") || watchHistory[0];
         } else {
           matchedHistoryItem = watchHistory[0];
@@ -96131,9 +96277,9 @@ function registerVoiceAssistantRoutes(app2, deps) {
         }
       }
       const isScheduleAsk = /\b(cuando juega|a que hora juega|que dia juega|proximo partido|siguiente partido|partido del barca|partido del madrid|cuando es el partido)\b/i.test(
-        norm
+        norm2
       );
-      if (isScheduleAsk || /\b(cuando|hora|dia)\b/i.test(norm) && /\b(barca|barcelona|madrid|champions|laliga)\b/i.test(norm)) {
+      if (isScheduleAsk || /\b(cuando|hora|dia)\b/i.test(norm2) && /\b(barca|barcelona|madrid|champions|laliga)\b/i.test(norm2)) {
         const upcomingFotmob = await findUpcomingMatchInFotmob(query);
         const allChannels2 = deps.getChannels();
         const footballChannels = matchChannelsByKeywords(allChannels2, ["dazn", "laliga", "movistar", "bein"], "dazn", 3);
@@ -99093,6 +99239,7 @@ async function getSharedGoalPosterFile(clipId) {
 // server/routes/deepLinkResolver.ts
 init_rbtvLiveFeedService();
 init_rbtvChannelPriority();
+init_rbtvCompetitionFilters();
 
 // src/shared/dedicatedRoutes.ts
 var DEFAULT_PUBLIC_ORIGIN = "https://riffantv.duckdns.org";
@@ -100046,12 +100193,12 @@ function parseAppRoute(pathname, search = "") {
   }
   if (seg0 === "juegos") {
     if (seg1) {
-      const norm = slugify(seg1);
-      const mappedGameId = GAME_SLUG_TO_ID[norm] || GAME_SLUG_TO_ID[seg1];
+      const norm2 = slugify(seg1);
+      const mappedGameId = GAME_SLUG_TO_ID[norm2] || GAME_SLUG_TO_ID[seg1];
       if (mappedGameId) {
         return {
           kind: "game",
-          gameSlug: GAME_ID_TO_SLUG[mappedGameId] || norm,
+          gameSlug: GAME_ID_TO_SLUG[mappedGameId] || norm2,
           gameId: mappedGameId,
           roomId: queryRoomId
         };
@@ -100144,26 +100291,26 @@ function parseAppRoute(pathname, search = "") {
     return { kind: "world", world: "sala", roomId: queryRoomId };
   }
   if (segments.length === 1) {
-    const norm = slugify(seg0);
-    const topPack = resolveTvPackMapping(norm || seg0);
+    const norm2 = slugify(seg0);
+    const topPack = resolveTvPackMapping(norm2 || seg0);
     if (topPack) {
       return { kind: "pack", packSlug: topPack.slug, pack: topPack, roomId: queryRoomId };
     }
-    if (TOP_CHANNEL_ALIASES[norm] || TOP_CHANNEL_ALIASES[seg0]) {
+    if (TOP_CHANNEL_ALIASES[norm2] || TOP_CHANNEL_ALIASES[seg0]) {
       return {
         kind: "channel",
-        channelSlug: norm || seg0,
-        channelIdAlias: TOP_CHANNEL_ALIASES[norm] || TOP_CHANNEL_ALIASES[seg0],
+        channelSlug: norm2 || seg0,
+        channelIdAlias: TOP_CHANNEL_ALIASES[norm2] || TOP_CHANNEL_ALIASES[seg0],
         signalParam: querySignalParam || queryChannelParam,
         trackIndex: parsedTrackIndex,
         roomId: queryRoomId
       };
     }
-    if (GAME_SLUG_TO_ID[norm] || GAME_SLUG_TO_ID[seg0]) {
-      const gid = GAME_SLUG_TO_ID[norm] || GAME_SLUG_TO_ID[seg0];
+    if (GAME_SLUG_TO_ID[norm2] || GAME_SLUG_TO_ID[seg0]) {
+      const gid = GAME_SLUG_TO_ID[norm2] || GAME_SLUG_TO_ID[seg0];
       return {
         kind: "game",
-        gameSlug: GAME_ID_TO_SLUG[gid] || norm,
+        gameSlug: GAME_ID_TO_SLUG[gid] || norm2,
         gameId: gid,
         roomId: queryRoomId
       };
@@ -100704,6 +100851,7 @@ async function resolveRbtvMatchTarget(params) {
         homeScore: item && item.homeScore !== null ? String(item.homeScore) : void 0,
         awayScore: item && item.awayScore !== null ? String(item.awayScore) : void 0,
         leagueName: compLabel,
+        leagueSlug: sportType === 1 ? inferEspnLeagueSlugFromRbtv(item?.countryName, item?.competitionName) : void 0,
         statusState: item?.phase || "live",
         kickoffMs: item?.kickoffMs
       } : void 0
@@ -102983,8 +103131,8 @@ async function resolveImdbViaCinemeta(queryTitle, mediaType, expectedYear, timeo
 async function resolveImdbViaSuggestionApi(queryTitle, mediaType, expectedYear, timeoutMs) {
   const clean = queryTitle.trim();
   if (!clean) return null;
-  const norm = normalizeTitleForMatch2(clean);
-  const firstChar = norm[0] && /[a-z0-9]/.test(norm[0]) ? norm[0] : "a";
+  const norm2 = normalizeTitleForMatch2(clean);
+  const firstChar = norm2[0] && /[a-z0-9]/.test(norm2[0]) ? norm2[0] : "a";
   const url = `https://v3.sg.media-imdb.com/suggestion/${firstChar}/${encodeURIComponent(
     clean.toLowerCase()
   )}.json`;
@@ -103006,8 +103154,8 @@ async function resolveImdbViaSuggestionApi(queryTitle, mediaType, expectedYear, 
     else if (mediaType === "tv" && isMovieQid) score -= 15;
     else if (mediaType === "movie" && isTvQid) score -= 15;
     const normLabel = normalizeTitleForMatch2(item.l || "");
-    if (normLabel === norm) score += 35;
-    else if (normLabel.includes(norm) || norm.includes(normLabel)) score += 15;
+    if (normLabel === norm2) score += 35;
+    else if (normLabel.includes(norm2) || norm2.includes(normLabel)) score += 15;
     const itemYear = extractYear4(item.y);
     if (expectedYear && itemYear) {
       if (itemYear === expectedYear) score += 35;
@@ -104660,10 +104808,10 @@ function collectTitleKeys(item) {
   const keys = [];
   for (const raw of [item.title, item.originalTitle, item.altTitle]) {
     if (!raw) continue;
-    const norm = normalizeTitleForMatch(String(raw));
-    if (norm) keys.push(norm);
+    const norm2 = normalizeTitleForMatch(String(raw));
+    if (norm2) keys.push(norm2);
     const outside = normalizeTitleForMatch(String(raw).replace(/\s*\([^)]*\)/g, ""));
-    if (outside && outside !== norm) keys.push(outside);
+    if (outside && outside !== norm2) keys.push(outside);
   }
   return Array.from(new Set(keys));
 }
@@ -114700,11 +114848,11 @@ async function decodeClipboxInput(rawInput, fetchLiveSample = false) {
   const matches = input.match(/[A-Za-z0-9+_-]{16,}={0,2}/g) || [];
   for (const m of matches) candidates.add(m);
   for (const tok of candidates) {
-    const norm = tok.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
-    if (norm.length < 8) continue;
-    const pad = norm.length % 4 === 0 ? "" : "=".repeat(4 - norm.length % 4);
+    const norm2 = tok.replace(/-/g, "+").replace(/_/g, "/").replace(/=+$/, "");
+    if (norm2.length < 8) continue;
+    const pad = norm2.length % 4 === 0 ? "" : "=".repeat(4 - norm2.length % 4);
     try {
-      const buf = Buffer.from(norm + pad, "base64");
+      const buf = Buffer.from(norm2 + pad, "base64");
       const txt = buf.toString("utf8").trim();
       const printableCount = (txt.match(/[\x20-\x7E\u00A0-\u024F\u4E00-\u9FFF]/g) || []).length;
       if (txt.length >= 4 && printableCount / txt.length >= 0.78) {
@@ -120499,11 +120647,11 @@ function classifyAtresCategory(apiCategory, genre, title) {
   return "entretenimiento";
 }
 function lookupKnownSeriesTmdbId(title) {
-  const norm = normalizeTitleForMatch(title);
-  if (!norm) return void 0;
-  if (KNOWN_SERIES_TMDB_IDS[norm]) return KNOWN_SERIES_TMDB_IDS[norm];
+  const norm2 = normalizeTitleForMatch(title);
+  if (!norm2) return void 0;
+  if (KNOWN_SERIES_TMDB_IDS[norm2]) return KNOWN_SERIES_TMDB_IDS[norm2];
   for (const [k, v] of Object.entries(KNOWN_SERIES_TMDB_IDS)) {
-    if (norm.includes(k) || k.includes(norm)) return v;
+    if (norm2.includes(k) || k.includes(norm2)) return v;
   }
   return void 0;
 }
@@ -125204,16 +125352,16 @@ async function createRiffanMix(params) {
 }
 async function getRiffanMix(idOrSlug) {
   hydrateMixesFromDisk();
-  const norm = String(idOrSlug || "").trim().toLowerCase();
-  const cached = memoryMixes.get(norm);
+  const norm2 = String(idOrSlug || "").trim().toLowerCase();
+  const cached = memoryMixes.get(norm2);
   if (cached) {
     cached.views += 1;
     return cached;
   }
-  const loaded = await loadDistributedKey(`mix:${norm}`);
+  const loaded = await loadDistributedKey(`mix:${norm2}`);
   if (loaded) {
     loaded.views = (loaded.views || 0) + 1;
-    memoryMixes.set(norm, loaded);
+    memoryMixes.set(norm2, loaded);
     return loaded;
   }
   return null;
@@ -137094,10 +137242,10 @@ async function persistUserMutation(map, user) {
   ]);
 }
 function findUserByEmail(email) {
-  const norm = email.trim().toLowerCase();
+  const norm2 = email.trim().toLowerCase();
   const map = loadUsersSync();
   for (const user of map.values()) {
-    if (user.email === norm) return user;
+    if (user.email === norm2) return user;
   }
   return null;
 }

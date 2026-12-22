@@ -33,6 +33,7 @@ import {
   parseRbtvTrackId,
   prioritizeRbtvChannels,
 } from '../../shared/rbtvChannelPriority.ts';
+import { inferEspnLeagueSlugFromRbtv } from '../../shared/rbtvCompetitionFilters.ts';
 import {
   buildCanonicalRoute,
   GAME_TITLES,
@@ -565,6 +566,10 @@ async function resolveRbtvMatchTarget(params: {
               awayScore:
                 item && item.awayScore !== null ? String(item.awayScore) : undefined,
               leagueName: compLabel,
+              leagueSlug:
+                sportType === 1
+                  ? inferEspnLeagueSlugFromRbtv(item?.countryName, item?.competitionName)
+                  : undefined,
               statusState: item?.phase || 'live',
               kickoffMs: item?.kickoffMs,
             }

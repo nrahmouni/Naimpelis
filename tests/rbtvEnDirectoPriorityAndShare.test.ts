@@ -7,6 +7,12 @@ import {
   selectRbtvChannelsToResolve,
   selectSharedMatchTrackIndex,
 } from '../shared/rbtvChannelPriority';
+import {
+  DOMESTIC_CUP_TO_LEAGUE_SLUG,
+  inferEspnLeagueSlugFromRbtv,
+  matchesRbtvCompetitionFilter,
+} from '../shared/rbtvCompetitionFilters';
+import { doFootballTeamNamesMatch } from '../server/services/footballHelpers/teamMatchingAndFotmobDay';
 import { buildSportsMatchFromRbtv } from '../src/components/rbtv/rbtvFixtureSignals';
 import { buildCanonicalRoute, parseAppRoute } from '../src/shared/dedicatedRoutes';
 import { useAppStore } from '../src/store/useAppStore';
@@ -238,3 +244,129 @@ describe('Shared RBTV match & signal deep-link resolution', () => {
     expect(fallbackSameStream).toEqual({ index: 0, explicit: true });
   });
 });
+
+describe('RBTV En directo competition filters (LaLiga, Barça/Madrid, Men Champions, Premier, Serie A)', () => {
+  it('filters Premier League strictly to England and excludes Egypt/Burkina/Jordan/Women', () => {
+    expect(
+      matchesRbtvCompetitionFilter(
+        { sportType: 1, countryName: 'Inglaterra', competitionName: 'Premier League', homeTeam: 'Arsenal', awayTeam: 'Chelsea' },
+        'premier'
+      )
+    ).toBe(true);
+    expect(
+      matchesRbtvCompetitionFilter(
+        { sportType: 1, countryName: 'Egipto', competitionName: 'Premier League', homeTeam: 'Al Ahly', awayTeam: 'Zamalek' },
+        'premier'
+      )
+    ).toBe(false);
+    expect(
+      matchesRbtvCompetitionFilter(
+        { sportType: 1, countryName: 'Burkina Faso', competitionName: 'Premier League', homeTeam: 'A', awayTeam: 'B' },
+        'premier'
+      )
+    ).toBe(false);
+    expect(
+      matchesRbtvCompetitionFilter(
+        { sportType: 1, countryName: 'Inglaterra', competitionName: 'Premier League 2', homeTeam: 'Arsenal U21', awayTeam: 'Chelsea U21' },
+        'premier'
+      )
+    ).toBe(false);
+  });
+
+  it('filters Champions strictly to Men UEFA Champions League (excludes Women, Youth, AFC/CAF)', () => {
+    expect(
+      matchesRbtvCompetitionFilter(
+        { sportType: 1, countryName: 'Europa', competitionName: 'UEFA Champions League', homeTeam: 'Real Madrid', awayTeam: 'Inter' },
+        'champions'
+      )
+    ).toBe(true);
+    expect(
+      matchesRbtvCompetitionFilter(
+        { sportType: 1, countryName: 'Europa', competitionName: 'UEFA Women Champions League', homeTeam: 'Barcelona W', awayTeam: 'Lyon W' },
+        'champions'
+      )
+    ).toBe(false);
+    expect(
+      matchesRbtvCompetitionFilter(
+        { sportType: 1, countryName: 'Europa', competitionName: 'UEFA Youth League', homeTeam: 'Real Madrid U19', awayTeam: 'Inter U19' },
+        'champions'
+      )
+    ).toBe(false);
+    expect(
+      matchesRbtvCompetitionFilter(
+        { sportType: 1, countryName: 'Asia', competitionName: 'AFC Champions League', homeTeam: 'Al Hilal', awayTeam: 'Al Ain' },
+        'champions'
+      )
+    ).toBe(false);
+  });
+
+  it('filters LaLiga, Serie A, and Barça/Madrid accurately without basketball or foreign league false positives', () => {
+    expect(
+      matchesRbtvCompetitionFilter(
+        { sportType: 1, countryName: 'España', competitionName: 'LaLiga EA Sports', homeTeam: 'Valencia', awayTeam: 'Sevilla' },
+        'laliga'
+      )
+    ).toBe(true);
+    expect(
+      matchesRbtvCompetitionFilter(
+        { sportType: 1, countryName: 'Arabia Saudita', competitionName: 'Primera División', homeTeam: 'Al Ittihad', awayTeam: 'Al Nassr' },
+        'laliga'
+      )
+    ).toBe(false);
+    expect(
+      matchesRbtvCompetitionFilter(
+        { sportType: 1, countryName: 'Italia', competitionName: 'Serie A', homeTeam: 'Inter', awayTeam: 'Milan' },
+        'seriea'
+      )
+    ).toBe(true);
+    expect(
+      matchesRbtvCompetitionFilter(
+        { sportType: 1, countryName: 'Brasil', competitionName: 'Serie A', homeTeam: 'Flamengo', awayTeam: 'Palmeiras' },
+        'seriea'
+      )
+    ).toBe(false);
+    expect(
+      matchesRbtvCompetitionFilter(
+        { sportType: 1, countryName: 'España', competitionName: 'LaLiga', homeTeam: 'Espanyol', awayTeam: 'FC Barcelona' },
+        'barca_madrid'
+      )
+    ).toBe(true);
+    expect(
+      matchesRbtvCompetitionFilter(
+        { sportType: 2, countryName: 'Europa', competitionName: 'Euroliga', homeTeam: 'Virtus Bolonia', awayTeam: 'Real Madrid Baloncesto' },
+        'barca_madrid'
+      )
+    ).toBe(false);
+  });
+});
+
+describe('RBTV match details intelligence (leagueSlug, club matching, cup standings fallback)', () => {
+  it('infers ESPN leagueSlug and attaches it to buildSportsMatchFromRbtv matchMeta', () => {
+    expect(inferEspnLeagueSlugFromRbtv('Italia', 'Serie A')).toBe('ita.1');
+    expect(inferEspnLeagueSlugFromRbtv('Italia', 'Supercopa')).toBe('ita.super_cup');
+    expect(inferEspnLeagueSlugFromRbtv('España', 'LaLiga')).toBe('esp.1');
+    expect(inferEspnLeagueSlugFromRbtv('Inglaterra', 'Premier League')).toBe('eng.1');
+    expect(inferEspnLeagueSlugFromRbtv('Europa', 'UEFA Champions League')).toBe('uefa.champions');
+    expect(inferEspnLeagueSlugFromRbtv('Portugal', 'Primeira Liga')).toBe('por.1');
+    expect(DOMESTIC_CUP_TO_LEAGUE_SLUG['ita.super_cup']).toBe('ita.1');
+
+    const built = buildSportsMatchFromRbtv(sampleMatch, {
+      success: true,
+      matchId: sampleMatch.matchId,
+      sportType: 1,
+      embedFallbacks: [],
+      channels: [],
+    });
+    expect(built.matchMeta?.leagueSlug).toBe('ita.1');
+  });
+
+  it('matches RBTV Spanish club names (Inter de Milán, S.S. Lazio, Bayern de Múnich) against ESPN names', () => {
+    expect(doFootballTeamNamesMatch('Inter de Milán', 'Inter')).toBe(true);
+    expect(doFootballTeamNamesMatch('Inter de Milán', 'AC Milan')).toBe(false);
+    expect(doFootballTeamNamesMatch('S.S. Lazio', 'Lazio')).toBe(true);
+    expect(doFootballTeamNamesMatch('A.S. Roma', 'AS Roma')).toBe(true);
+    expect(doFootballTeamNamesMatch('Bayern de Múnich', 'Bayern Munich')).toBe(true);
+    expect(doFootballTeamNamesMatch('Sporting de Lisboa', 'Sporting')).toBe(true);
+  });
+});
+

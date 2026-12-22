@@ -2,6 +2,7 @@ import type { AppLanguage, SportsMatch, StreamTrack } from '../../types';
 import type { RbtvLiveCatalogResponse, RbtvLiveMatchItem, RbtvMatchStreamsResponse } from './rbtvTypes';
 import { isNativeRbtvSignal, matchesFootballFixtureIdentity, fixtureKickoffMs, type FootballFixtureTarget } from '../../../shared/footballFixtureIdentity';
 import { detectRbtvChannelLang, prioritizeRbtvChannels } from '../../../shared/rbtvChannelPriority';
+import { inferEspnLeagueSlugFromRbtv } from '../../../shared/rbtvCompetitionFilters';
 
 export function formatKickoffTime(kickoffMs: number): string {
   if (!kickoffMs || !Number.isFinite(kickoffMs)) return '--:--';
@@ -69,6 +70,10 @@ export function buildSportsMatchFromRbtv(
   const competitionLabel = item.countryName
     ? `${item.countryName}: ${item.competitionName}`
     : item.competitionName;
+  const inferredLeagueSlug =
+    item.sportType === 1
+      ? inferEspnLeagueSlugFromRbtv(item.countryName, item.competitionName)
+      : undefined;
 
   return {
     id: `rbtv-match-${item.matchId}`,
@@ -88,6 +93,7 @@ export function buildSportsMatchFromRbtv(
             homeScore: item.homeScore !== null ? String(item.homeScore) : undefined,
             awayScore: item.awayScore !== null ? String(item.awayScore) : undefined,
             leagueName: competitionLabel,
+            leagueSlug: inferredLeagueSlug,
             statusState: item.phase,
             kickoffMs: item.kickoffMs,
           }

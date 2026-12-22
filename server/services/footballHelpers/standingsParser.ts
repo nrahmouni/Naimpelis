@@ -10,6 +10,10 @@ import {
   isFotmobAuthBlocked,
   markFotmobAuthBlocked,
 } from './teamMatchingAndFotmobDay.ts';
+import {
+  DOMESTIC_CUP_TO_LEAGUE_SLUG,
+  inferEspnLeagueSlugFromRbtv,
+} from '../../../shared/rbtvCompetitionFilters.ts';
 
 export interface StandingsParseContext {
   homeTeamId?: number;
@@ -460,12 +464,24 @@ export async function fetchLeagueStandings(
     )
   );
   const slug = String(params.leagueSlug || '').replace(/[^a-z0-9._-]/gi, '');
-  const espnAllowedSlug =
+  let espnAllowedSlug =
     slug && slug !== 'all' && !slug.startsWith('live.') && !slug.startsWith('fotmob.')
       ? slug
       : '';
+  if (!espnAllowedSlug && params.tournamentName) {
+    espnAllowedSlug = inferEspnLeagueSlugFromRbtv('', params.tournamentName) || '';
+  }
 
-  const cacheKey = candidateIds[0] || espnAllowedSlug;
+  const candidateEspnSlugs = Array.from(
+    new Set(
+      [
+        espnAllowedSlug,
+        espnAllowedSlug ? DOMESTIC_CUP_TO_LEAGUE_SLUG[espnAllowedSlug] || '' : '',
+      ].filter(Boolean)
+    )
+  );
+
+  const cacheKey = candidateIds[0] || candidateEspnSlugs[0];
   if (!cacheKey) return undefined;
 
   const cached = standingsCache.get(cacheKey);
@@ -501,10 +517,10 @@ export async function fetchLeagueStandings(
     }
   }
 
-  if (espnAllowedSlug) {
+  for (const espnSlug of candidateEspnSlugs) {
     try {
       const res = await fetch(
-        `https://site.web.api.espn.com/apis/v2/sports/soccer/${espnAllowedSlug}/standings?lang=es&region=es`,
+        `https://site.web.api.espn.com/apis/v2/sports/soccer/${espnSlug}/standings?lang=es&region=es`,
         { signal: AbortSignal.timeout(4500) }
       );
       if (res.ok) {
