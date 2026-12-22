@@ -7,6 +7,10 @@ import https from 'https';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { enrichRbtvMatchCrests } from './rbtvTeamCrestResolver.ts';
 import {
+  prioritizeRbtvChannels,
+  selectRbtvChannelsToResolve,
+} from '../../../shared/rbtvChannelPriority.ts';
+import {
   RBTV_ALLOWED_SPORT_IDS,
   RBTV_LANGUAGE_CODES,
   RBTV_SPORT_DEFINITIONS,
@@ -326,8 +330,9 @@ export async function fetchRbtvMatchStreams(params: {
   sportType: number;
   lang?: string;
   relativePath?: string;
+  requiredStreamId?: number;
 }): Promise<RbtvMatchStreamsResult> {
-  const { matchId, sportType, relativePath } = params;
+  const { matchId, sportType, relativePath, requiredStreamId } = params;
   const { langCode } = normalizeRbtvLang(params.lang);
 
   const detailSig = await fetchMatchSignature(matchId, sportType, langCode);
@@ -339,9 +344,13 @@ export async function fetchRbtvMatchStreams(params: {
     ? parseMatchDetailStreams(env.payload)
     : [];
 
-  // Resolve up to 6 stream channels in parallel so user gets instant playable options
+  // Prioritize Movistar2 / Movistar / Spanish feeds BEFORE slicing so they are never truncated,
+  // while guaranteeing an explicitly shared streamId is also included.
+  const selectedMetas = selectRbtvChannelsToResolve(streamMetas, 6, requiredStreamId);
+
+  // Resolve prioritized stream channels in parallel so user gets instant playable options
   const resolvedSettled = await Promise.all(
-    streamMetas.slice(0, 6).map(async (meta): Promise<RbtvResolvedChannel | null> => {
+    selectedMetas.map(async (meta): Promise<RbtvResolvedChannel | null> => {
       try {
         const decoded = await resolveSingleRbtvStream({
           matchId,
@@ -365,7 +374,9 @@ export async function fetchRbtvMatchStreams(params: {
     })
   );
 
-  const channels = resolvedSettled.filter((c): c is RbtvResolvedChannel => c !== null);
+  const channels = prioritizeRbtvChannels(
+    resolvedSettled.filter((c): c is RbtvResolvedChannel => c !== null)
+  );
 
   const cleanRel =
     relativePath && /^\/[a-z0-9/_-]+\.html$/i.test(relativePath.trim())

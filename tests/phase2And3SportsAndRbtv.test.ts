@@ -78,19 +78,24 @@ describe('RBTV+ football normalization & UI contracts (Phases 2 & 3)', () => {
     ).toBe(false);
   });
 
-  it('Sports tabs place Partidos, RBTV+, Clasificaciones, UEFA Champions first and remove DIAL 54 banner from Sports', () => {
+  it('Sports tabs place En directo (RBTV) first and move Partidos to the very end without DIAL 54 banner', () => {
     const sportsView = fs.readFileSync(
       path.resolve('src/components/catalog/FootballWorldView.tsx'),
       'utf8'
     );
-    const idxMatches = sportsView.indexOf("id: 'matches'");
     const idxRbtv = sportsView.indexOf("id: 'rbtv'");
+    const idxGlobe = sportsView.indexOf("id: 'globe'");
     const idxStandings = sportsView.indexOf("id: 'standings'");
     const idxUefa = sportsView.indexOf("id: 'uefa'");
-    expect(idxMatches).toBeGreaterThan(-1);
-    expect(idxRbtv).toBeGreaterThan(idxMatches);
-    expect(idxStandings).toBeGreaterThan(idxRbtv);
+    const idxChannels = sportsView.indexOf("id: 'channels'");
+    const idxMatches = sportsView.indexOf("id: 'matches'");
+    expect(idxRbtv).toBeGreaterThan(-1);
+    expect(sportsView).toContain("id: 'rbtv', label: pickLang(lang, { es: 'En directo'");
+    expect(idxGlobe).toBeGreaterThan(idxRbtv);
+    expect(idxStandings).toBeGreaterThan(idxGlobe);
     expect(idxUefa).toBeGreaterThan(idxStandings);
+    expect(idxChannels).toBeGreaterThan(idxUefa);
+    expect(idxMatches).toBeGreaterThan(idxChannels);
     expect(sportsView).not.toContain('DIAL 54');
 
     const tvSportsJs = fs.readFileSync(path.resolve('public/tv/tv-futbol.js'), 'utf8');

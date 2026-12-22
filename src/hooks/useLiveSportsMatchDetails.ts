@@ -22,8 +22,12 @@ interface UseLiveSportsMatchDetailsOptions {
 }
 
 function buildMatchDetailsQueryParams(match: ActiveSportsMatchMeta): URLSearchParams {
-  const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
-  const todayMadrid = ['year','month','day'].map(type => parts.find(part => part.type === type)?.value || '').join('');
+  const refDate =
+    typeof match.kickoffMs === 'number' && Number.isFinite(match.kickoffMs) && match.kickoffMs > 0
+      ? new Date(match.kickoffMs)
+      : new Date();
+  const parts = new Intl.DateTimeFormat('en-CA', {timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(refDate);
+  const targetMadridDate = ['year','month','day'].map(type => parts.find(part => part.type === type)?.value || '').join('');
   const params = new URLSearchParams();
   if (match.eventId) params.set('eventId', match.eventId);
   if (match.fotmobMatchId) {
@@ -34,8 +38,26 @@ function buildMatchDetailsQueryParams(match: ActiveSportsMatchMeta): URLSearchPa
   }
   if (match.homeTeam) params.set('homeTeam', match.homeTeam);
   if (match.awayTeam) params.set('awayTeam', match.awayTeam);
-  params.set('date', todayMadrid);
+  params.set('date', targetMadridDate);
   return params;
+}
+
+function looseTeamMatch(aRaw?: string | null, bRaw?: string | null): boolean {
+  const clean = (value?: string | null) =>
+    String(value || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+  const a = clean(aRaw);
+  const b = clean(bRaw);
+  if (!a || !b) return false;
+  if (a === b || a.includes(b) || b.includes(a)) return true;
+  const stop = new Set(['fc', 'cf', 'cd', 'ud', 'sd', 'rc', 'ca', 'sc', 'ac', 'as', 'ss', 'us', 'club', 'real', 'de', 'la', 'el', 'del', 's', 'a', 'f', 'c']);
+  const aToks = a.split(' ').filter((w) => w.length >= 3 && !stop.has(w));
+  const bToks = b.split(' ').filter((w) => w.length >= 3 && !stop.has(w));
+  return aToks.some((t) => bToks.includes(t));
 }
 
 export { mergeMatchSnapshot };
@@ -53,6 +75,8 @@ export function useLiveSportsMatchDetails({
   const [activeMatchDetails, setActiveMatchDetails] = useState<FootballMatchDetails | null>(
     null
   );
+  const activeMatchDetailsRef = useRef<FootballMatchDetails | null>(null);
+  activeMatchDetailsRef.current = activeMatchDetails;
   const [loadingActiveMatchDetails, setLoadingActiveMatchDetails] = useState<boolean>(false);
   const [showLiveMatchDock, setShowLiveMatchDock] = useState<boolean>(true);
   const activeMatchAbortRef = useRef<AbortController | null>(null);
@@ -163,12 +187,20 @@ export function useLiveSportsMatchDetails({
       const parsed = (ev as CustomEvent<{ details?: FootballMatchDetails }>).detail;
       if (!parsed?.details || parsed.details.source === 'none' || matchQueryRef.current !== matchQuery) return;
       const details = parsed.details;
-      const normalize = (value?: string) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();
-      const matchesId = Boolean(queryParams.get('eventId') && queryParams.get('eventId') === details.eventId ||
-        queryParams.get('fotmobMatchId') && queryParams.get('fotmobMatchId') === details.fotmobMatchId);
-      const matchesTeams = Boolean(queryParams.get('homeTeam') && queryParams.get('awayTeam') &&
-        normalize(queryParams.get('homeTeam') || undefined) === normalize(details.homeTeam) &&
-        normalize(queryParams.get('awayTeam') || undefined) === normalize(details.awayTeam));
+      const currentEventId = queryParams.get('eventId') || activeMatchDetailsRef.current?.eventId;
+      const currentFotmobId = queryParams.get('fotmobMatchId') || activeMatchDetailsRef.current?.fotmobMatchId;
+      const matchesId = Boolean(
+        (currentEventId && currentEventId === details.eventId) ||
+        (currentFotmobId && currentFotmobId === details.fotmobMatchId)
+      );
+      const qHome = queryParams.get('homeTeam');
+      const qAway = queryParams.get('awayTeam');
+      const matchesTeams = Boolean(
+        qHome && qAway && (
+          (looseTeamMatch(qHome, details.homeTeam) && looseTeamMatch(qAway, details.awayTeam)) ||
+          (looseTeamMatch(qHome, details.awayTeam) && looseTeamMatch(qAway, details.homeTeam))
+        )
+      );
       if (!matchesId && !matchesTeams) return;
       // A score-only push must not permanently suppress richer HTTP data.
       if (details.stats?.length && details.homeLineup?.starters?.length && details.awayLineup?.starters?.length) lastSnapshotAt = Date.now();

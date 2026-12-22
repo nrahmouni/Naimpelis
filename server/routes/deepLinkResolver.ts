@@ -25,6 +25,16 @@ import { getAutoGoalClipsIndex } from '../services/teamAutoGoalDvrService.ts';
 import { getSharedGoalRecord } from '../services/sharedGoalsStore.ts';
 import { resolveOfficialChannelLogoUrl } from '../../src/shared/channelLogos.ts';
 import {
+  fetchRbtvLiveCatalog,
+  fetchRbtvMatchStreams,
+} from '../services/rbtv/rbtvLiveFeedService.ts';
+import {
+  detectRbtvChannelLang,
+  parseRbtvTrackId,
+  prioritizeRbtvChannels,
+} from '../../shared/rbtvChannelPriority.ts';
+import { inferEspnLeagueSlugFromRbtv } from '../../shared/rbtvCompetitionFilters.ts';
+import {
   buildCanonicalRoute,
   GAME_TITLES,
   isDedicatedAppPath,
@@ -412,13 +422,194 @@ function resolveChannelTarget(
   };
 }
 
+function buildServerRbtvProxyUrl(rawUrl: string, referer: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed || trimmed.startsWith('/')) return trimmed;
+  const refParam =
+    referer && /^https?:\/\//i.test(referer)
+      ? `&referer=${encodeURIComponent(referer)}`
+      : '';
+  return `/api/hls-proxy/stream.m3u8?url=${encodeURIComponent(trimmed)}${refParam}`;
+}
+
+function mapRbtvSportId(sportType: number): 'soccer' | 'basketball' | 'tennis' | 'motor' | 'other' {
+  if (sportType === 1) return 'soccer';
+  if (sportType === 2) return 'basketball';
+  if (sportType === 3) return 'tennis';
+  if (sportType === 7) return 'motor';
+  return 'other';
+}
+
+function humanizeMatchSlug(rawSlug: string): { title: string; homeTeam?: string; awayTeam?: string } {
+  const clean = String(rawSlug || '')
+    .replace(/^rbtv-match-\d+$/i, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return { title: 'Partido en Directo' };
+  const toTitleCase = (s: string) =>
+    s.replace(/\b([a-z0-9])/gi, (m) => m.toUpperCase());
+  const parts = clean.split(/\s+vs\s+/i);
+  if (parts.length === 2 && parts[0].trim() && parts[1].trim()) {
+    const homeTeam = toTitleCase(parts[0].trim());
+    const awayTeam = toTitleCase(parts[1].trim());
+    return { title: `${homeTeam} vs ${awayTeam}`, homeTeam, awayTeam };
+  }
+  return { title: toTitleCase(clean) };
+}
+
+async function resolveRbtvMatchTarget(params: {
+  matchId: number;
+  streamId?: number;
+  matchIdOrSlug: string;
+  origin: string;
+}): Promise<ResolvedDeepLinkResult | null> {
+  const { matchId, streamId, matchIdOrSlug, origin } = params;
+
+  let item = await fetchRbtvLiveCatalog(0, 'es')
+    .then((cat) => cat.matches.find((m) => m.matchId === matchId) || null)
+    .catch(() => null);
+  if (!item) {
+    item = await fetchRbtvLiveCatalog(1, 'es')
+      .then((cat) => cat.matches.find((m) => m.matchId === matchId) || null)
+      .catch(() => null);
+  }
+
+  const sportType = item?.sportType ?? 1;
+  const streamsRes = await fetchRbtvMatchStreams({
+    matchId,
+    sportType,
+    lang: 'es',
+    relativePath: item?.relativePath || '',
+    requiredStreamId: streamId,
+  }).catch(() => null);
+
+  const orderedChannels = prioritizeRbtvChannels(streamsRes?.channels || []);
+  const tracks: Array<{
+    id: string;
+    label: string;
+    lang: string;
+    quality: string;
+    sourceUrl: string;
+    referer: string;
+    resolverType: 'direct_hls';
+  }> = [];
+
+  for (const ch of orderedChannels) {
+    const detectedLang = detectRbtvChannelLang(ch.label);
+    if (ch.signedPrimaryUrl) {
+      tracks.push({
+        id: `rbtv-live-${matchId}-${ch.streamId}-p`,
+        label: `RBTV+ · ${ch.label}`,
+        lang: detectedLang,
+        quality: 'HD',
+        sourceUrl: buildServerRbtvProxyUrl(ch.signedPrimaryUrl, ch.referer),
+        referer: ch.referer,
+        resolverType: 'direct_hls',
+      });
+    }
+    ch.signedBackupUrls.forEach((backupUrl, bIdx) => {
+      tracks.push({
+        id: `rbtv-live-${matchId}-${ch.streamId}-b${bIdx}`,
+        label: `RBTV+ · ${ch.label} (Mirror ${bIdx + 1})`,
+        lang: detectedLang,
+        quality: 'HD',
+        sourceUrl: buildServerRbtvProxyUrl(backupUrl, ch.referer),
+        referer: ch.referer,
+        resolverType: 'direct_hls',
+      });
+    });
+  }
+
+  if (!item && tracks.length === 0) {
+    return null;
+  }
+
+  const fallbackParsed = humanizeMatchSlug(matchIdOrSlug);
+  const homeTeam = item?.homeTeam?.name || fallbackParsed.homeTeam;
+  const awayTeam = item?.awayTeam?.name || fallbackParsed.awayTeam;
+  const titleLabel =
+    item?.title ||
+    (homeTeam && awayTeam ? `${homeTeam} vs ${awayTeam}` : fallbackParsed.title);
+  const compLabel = item
+    ? item.countryName
+      ? `${item.countryName}: ${item.competitionName}`
+      : item.competitionName || 'En directo'
+    : 'En directo';
+
+  const route =
+    homeTeam && awayTeam
+      ? buildCanonicalRoute({ kind: 'match', homeTeam, awayTeam })
+      : `/partido/${slugify(matchIdOrSlug) || `rbtv-match-${matchId}`}`;
+
+  return {
+    found: true,
+    kind: 'match',
+    route,
+    match: {
+      id: `rbtv-match-${matchId}`,
+      title: titleLabel,
+      competition: compLabel,
+      sport: mapRbtvSportId(sportType),
+      time: item?.minuteText || 'EN VIVO',
+      isLive: item ? item.phase === 'live' || tracks.length > 0 : tracks.length > 0,
+      channels: tracks,
+      matchMeta:
+        homeTeam && awayTeam
+          ? {
+              homeTeam,
+              awayTeam,
+              homeLogo: item?.homeTeam?.logoUrl || undefined,
+              awayLogo: item?.awayTeam?.logoUrl || undefined,
+              homeScore:
+                item && item.homeScore !== null ? String(item.homeScore) : undefined,
+              awayScore:
+                item && item.awayScore !== null ? String(item.awayScore) : undefined,
+              leagueName: compLabel,
+              leagueSlug:
+                sportType === 1
+                  ? inferEspnLeagueSlugFromRbtv(item?.countryName, item?.competitionName)
+                  : undefined,
+              statusState: item?.phase || 'live',
+              kickoffMs: item?.kickoffMs,
+            }
+          : undefined,
+    },
+    og: {
+      title: `${titleLabel} en Directo — ${compLabel} | RiffanTV`,
+      description: truncateDesc(
+        `${compLabel} · Emisión en directo HD en RiffanTV.`
+      ),
+      image: item?.competitionLogoUrl || item?.homeTeam?.logoUrl || undefined,
+      url: `${origin}${route}`,
+      type: 'video.other',
+    },
+  };
+}
+
 async function resolveMatchTarget(
   matchIdOrSlug: string,
-  origin: string
+  origin: string,
+  channelParam?: string
 ): Promise<ResolvedDeepLinkResult> {
   const cleanParam = decodeURIComponent(String(matchIdOrSlug || '')).trim();
   const cleanSlug = slugify(cleanParam);
   const leadingId = cleanParam.match(/^((?:fb-)?[a-z0-9]+)-/i)?.[1] || cleanParam;
+
+  const parsedRbtvTrack = parseRbtvTrackId(channelParam);
+  const rbtvSlugMatch = /^rbtv-match-(\d+)$/i.exec(cleanParam);
+  const rbtvMatchId = parsedRbtvTrack?.matchId ?? (rbtvSlugMatch ? Number.parseInt(rbtvSlugMatch[1], 10) : 0);
+  if (rbtvMatchId > 0) {
+    const rbtvResolved = await resolveRbtvMatchTarget({
+      matchId: rbtvMatchId,
+      streamId: parsedRbtvTrack?.streamId,
+      matchIdOrSlug: cleanParam,
+      origin,
+    });
+    if (rbtvResolved) {
+      return rbtvResolved;
+    }
+  }
 
   const snap = getCachedFootballBoardSnapshot();
   let boardMatches = Array.isArray(snap?.matches) && snap.matches.length > 0 ? snap.matches : [];
@@ -592,7 +783,7 @@ export async function resolveDeepLinkTarget(
       break;
     }
     case 'match':
-      result = await resolveMatchTarget(target.matchIdOrSlug, cleanOrigin);
+      result = await resolveMatchTarget(target.matchIdOrSlug, cleanOrigin, target.channelParam);
       break;
     case 'game': {
       const route = buildCanonicalRoute({ kind: 'game', gameId: target.gameId });

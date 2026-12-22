@@ -52,6 +52,7 @@ export function registerRbtvRoutes(app: Express): void {
     const { langKey } = normalizeRbtvLang(req.query.lang ?? 'es');
     const rawRel = String(req.query.path || '').trim();
     const safeRelativePath = /^\/[a-z0-9/_-]+\.html$/i.test(rawRel) ? rawRel : '';
+    const requiredStreamId = parseBoundedPositiveInt(req.query.streamId) ?? undefined;
 
     try {
       const result = await fetchRbtvMatchStreams({
@@ -59,6 +60,7 @@ export function registerRbtvRoutes(app: Express): void {
         sportType,
         lang: langKey,
         relativePath: safeRelativePath,
+        requiredStreamId,
       });
       res.setHeader('Cache-Control', 'no-store');
       res.json({ success: true, ...result });

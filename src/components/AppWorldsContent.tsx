@@ -272,7 +272,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
       }
       title =
         futbolTab === 'rbtv'
-          ? 'RiffanTV · RBTV+ Deportes'
+          ? 'RiffanTV · Deportes en directo'
           : futbolTab === 'globe'
           ? 'RiffanTV · Globo 3D de Fútbol'
           : 'RiffanTV · Deportes';

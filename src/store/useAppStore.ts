@@ -426,7 +426,7 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   tvFavOnly: false,
   tvEpgFilter: 'all',
   futbolLangFilter: 'all',
-  futbolTab: 'matches',
+  futbolTab: 'rbtv',
   clipboxTab: 'search',
   rbtvTab: 'live',
   belixTab: 'live',

@@ -1,6 +1,8 @@
 import type { AppLanguage, SportsMatch, StreamTrack } from '../../types';
 import type { RbtvLiveCatalogResponse, RbtvLiveMatchItem, RbtvMatchStreamsResponse } from './rbtvTypes';
 import { isNativeRbtvSignal, matchesFootballFixtureIdentity, fixtureKickoffMs, type FootballFixtureTarget } from '../../../shared/footballFixtureIdentity';
+import { detectRbtvChannelLang, prioritizeRbtvChannels } from '../../../shared/rbtvChannelPriority';
+import { inferEspnLeagueSlugFromRbtv } from '../../../shared/rbtvCompetitionFilters';
 
 export function formatKickoffTime(kickoffMs: number): string {
   if (!kickoffMs || !Number.isFinite(kickoffMs)) return '--:--';
@@ -37,13 +39,15 @@ export function buildSportsMatchFromRbtv(
   resolved: RbtvMatchStreamsResponse
 ): SportsMatch {
   const tracks: StreamTrack[] = [];
+  const orderedChannels = prioritizeRbtvChannels(resolved.channels || []);
 
-  for (const ch of resolved.channels) {
+  for (const ch of orderedChannels) {
+    const detectedLang = detectRbtvChannelLang(ch.label);
     if (ch.signedPrimaryUrl) {
       tracks.push({
         id: `rbtv-live-${item.matchId}-${ch.streamId}-p`,
         label: `RBTV+ · ${ch.label}`,
-        lang: 'UND',
+        lang: detectedLang,
         quality: 'HD',
         sourceUrl: buildRbtvProxyUrl(ch.signedPrimaryUrl, ch.referer),
         referer: ch.referer,
@@ -54,7 +58,7 @@ export function buildSportsMatchFromRbtv(
       tracks.push({
         id: `rbtv-live-${item.matchId}-${ch.streamId}-b${bIdx}`,
         label: `RBTV+ · ${ch.label} (Mirror ${bIdx + 1})`,
-        lang: 'UND',
+        lang: detectedLang,
         quality: 'HD',
         sourceUrl: buildRbtvProxyUrl(backupUrl, ch.referer),
         referer: ch.referer,
@@ -66,6 +70,10 @@ export function buildSportsMatchFromRbtv(
   const competitionLabel = item.countryName
     ? `${item.countryName}: ${item.competitionName}`
     : item.competitionName;
+  const inferredLeagueSlug =
+    item.sportType === 1
+      ? inferEspnLeagueSlugFromRbtv(item.countryName, item.competitionName)
+      : undefined;
 
   return {
     id: `rbtv-match-${item.matchId}`,
@@ -85,6 +93,7 @@ export function buildSportsMatchFromRbtv(
             homeScore: item.homeScore !== null ? String(item.homeScore) : undefined,
             awayScore: item.awayScore !== null ? String(item.awayScore) : undefined,
             leagueName: competitionLabel,
+            leagueSlug: inferredLeagueSlug,
             statusState: item.phase,
             kickoffMs: item.kickoffMs,
           }

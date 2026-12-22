@@ -124,7 +124,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
     effectiveFutbolTab === 'uefa' ||
     effectiveFutbolTab === 'news' ||
     effectiveFutbolTab === 'channels' ||
-    effectiveFutbolTab === 'rbtv' ||
+    effectiveFutbolTab === 'matches' ||
     effectiveFutbolTab === 'globe' ||
     futbolLeagueFilter !== '' ||
     footballLiveBrand !== 'all' ||
@@ -140,8 +140,8 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
         setFutbolLangFilter('all');
         return true;
       }
-      if (effectiveFutbolTab !== 'matches') {
-        setEffectiveFutbolTab('matches');
+      if (effectiveFutbolTab !== 'rbtv') {
+        setEffectiveFutbolTab('rbtv');
         return true;
       }
       return false;
@@ -257,13 +257,13 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
               setEffectiveFutbolTab(tTab);
             }}
             options={[
-              { id: 'matches', label: pickLang(lang, { es: 'Partidos', ca: 'Partits', en: 'Matches' }) },
-              { id: 'rbtv', label: 'RBTV+' },
+              { id: 'rbtv', label: pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' }) },
               { id: 'globe', label: pickLang(lang, { es: 'Globo 3D', ca: 'Globus 3D', en: '3D Globe' }) },
               { id: 'standings', label: pickLang(lang, { es: 'Clasificaciones', ca: 'Classificacions', en: 'Standings' }) },
               { id: 'uefa', label: 'UEFA Champions' },
               { id: 'news', label: pickLang(lang, { es: 'Noticias', ca: 'Notícies', en: 'News' }) },
               { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
+              { id: 'matches', label: pickLang(lang, { es: 'Partidos', ca: 'Partits', en: 'Matches' }) },
             ]}
           />
         </div>

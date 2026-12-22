@@ -1,4 +1,5 @@
 import { isNativeRbtvSignal } from '../../../shared/footballFixtureIdentity';
+import { getRbtvChannelPriorityTier } from '../../../shared/rbtvChannelPriority';
 import { SheetGrip } from '../../design-system/SheetGrip';
 import { isRetiredMovistarLaLigaOctopusSignal } from '../../../shared/retiredLiveSignals';
 /**
@@ -210,10 +211,17 @@ export const LiveSignalSwitcher: React.FC<LiveSignalSwitcherProps> = ({
         };
         // Preserve RBTV's priority among non-down feeds; explicitly unavailable
         // or visually mismatched feeds still follow the existing safety ranking.
-        const nativeDiff = Number(isNativeRbtvSignal(b.tr)) - Number(isNativeRbtvSignal(a.tr));
+        const aNative = isNativeRbtvSignal(a.tr);
+        const bNative = isNativeRbtvSignal(b.tr);
+        const nativeDiff = Number(bNative) - Number(aNative);
         if (nativeDiff) return nativeDiff;
         const healthDiff = aHealth - bHealth;
         if (healthDiff) return healthDiff;
+        if (aNative && bNative) {
+          const rbtvTierDiff =
+            getRbtvChannelPriorityTier(a.tr.label) - getRbtvChannelPriorityTier(b.tr.label);
+          if (rbtvTierDiff !== 0) return rbtvTierDiff;
+        }
         const prioDiff = sourcePriority(a.tr) - sourcePriority(b.tr);
         if (prioDiff !== 0) return prioDiff;
         const aEs = a.langCode === 'ES' ? 1 : 0;

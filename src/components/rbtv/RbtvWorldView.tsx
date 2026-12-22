@@ -67,7 +67,19 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
     <div className="w-full space-y-4">
       <header className="rounded-2xl bg-[#0A0A0F] border border-white/[0.08] px-4 py-3.5 sm:px-5 sm:py-4 flex items-center justify-between gap-3">
         <div className="min-w-0 space-y-0.5">
-          <RiffanSubBrandLockup brand="rbtv" size="md" />
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-sm sm:text-base font-display font-extrabold tracking-tight text-white truncate">
+              {pickLang(lang, {
+                es: 'En directo',
+                ca: 'En directe',
+                en: 'Live',
+                zh: '直播中',
+                rif: 'Srid',
+              })}
+            </h2>
+            <span aria-hidden="true" className="text-zinc-600 text-xs">·</span>
+            <RiffanSubBrandLockup brand="rbtv" size="sm" className="opacity-85 shrink-0" />
+          </div>
           <p className="text-xs sm:text-[13px] text-[#B4B9C8] truncate">
             {pickLang(lang, {
               es: 'Cartelera dinámica multideporte en directo y próximos eventos',
