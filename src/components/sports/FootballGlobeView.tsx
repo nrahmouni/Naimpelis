@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Clock,
   Compass,
+  Flame,
   Globe2,
   Loader2,
   LocateFixed,
@@ -28,6 +29,7 @@ import {
   Sun,
   Users,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import type {
   AppLanguage,
@@ -53,6 +55,13 @@ import {
   type ResolvedMatchStadium,
   type StadiumRegion,
 } from './stadiumGeoAtlas';
+import {
+  computePartidazoIndex,
+  createLowPolyStadiumMesh,
+  disposeObject3D,
+  type PartidazoHeat,
+} from './globeMatchEnhancements';
+import type * as THREE from 'three';
 
 type GlobeStatusFilter = 'all' | 'live' | 'upcoming';
 type GlobeRegionFilter = 'all' | StadiumRegion;
@@ -82,6 +91,7 @@ interface GlobeMatchEntry {
   rbtvItem?: RbtvLiveMatchItem;
   hasPlayableHint: boolean;
   stadium: ResolvedMatchStadium;
+  heat: PartidazoHeat;
 }
 
 interface GlobeArcDatum {
@@ -126,6 +136,9 @@ const EARTH_BUMP_URL =
 const AUTO_REFRESH_MS = 60_000;
 const TOUR_INTERVAL_MS = 6_500;
 const MAX_HTML_MARKERS = 32;
+const CLOSE_ZOOM_ALTITUDE = 0.78;
+const STADIUM_ZOOM_ALTITUDE = 0.56;
+const MAX_3D_STADIUMS = 16;
 
 function getTodayDateString(): string {
   const now = new Date();
@@ -278,9 +291,12 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
   const playAbortRef = useRef<AbortController | null>(null);
   const prevSelectedRef = useRef<GlobeMatchEntry | null>(null);
   const tourIndexRef = useRef<number>(0);
+  const isCloseZoomRef = useRef<boolean>(false);
+  const stadiumMeshesRef = useRef<THREE.Object3D[]>([]);
 
   const [webglReady, setWebglReady] = useState<boolean>(() => isWebGlSupported());
   const [globeError, setGlobeError] = useState<string | null>(null);
+  const [isCloseZoom, setIsCloseZoom] = useState<boolean>(false);
 
   const [matches, setMatches] = useState<GlobeMatchEntry[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -397,6 +413,18 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
             boardItem: item,
             hasPlayableHint: item.channels.length > 0,
             stadium,
+            heat: computePartidazoIndex({
+              homeTeam: item.homeTeam,
+              awayTeam: item.awayTeam,
+              leagueName: item.leagueName,
+              statusState: item.statusState,
+              statusLabel: item.statusLabel,
+              matchdayLabel: item.matchdayLabel,
+              homeScore: item.homeScore,
+              awayScore: item.awayScore,
+              homeRedCards: item.homeRedCards,
+              awayRedCards: item.awayRedCards,
+            }),
           });
         }
 
@@ -414,6 +442,18 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
             if (existing.statusState !== 'live' && item.phase === 'live') {
               existing.statusState = 'live';
               existing.statusLabel = item.minuteText || item.statusLabel || 'LIVE';
+              existing.heat = computePartidazoIndex({
+                homeTeam: existing.homeTeam,
+                awayTeam: existing.awayTeam,
+                leagueName: existing.leagueName,
+                statusState: existing.statusState,
+                statusLabel: existing.statusLabel,
+                matchdayLabel: existing.boardItem?.matchdayLabel,
+                homeScore: existing.homeScore,
+                awayScore: existing.awayScore,
+                homeRedCards: existing.boardItem?.homeRedCards,
+                awayRedCards: existing.boardItem?.awayRedCards,
+              });
             }
             if (!existing.homeLogo && item.homeTeam?.logoUrl) {
               existing.homeLogo = item.homeTeam.logoUrl;
@@ -435,6 +475,9 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
             countryName: item.countryName,
             leagueName: item.competitionName,
           });
+          const homeScoreStr = item.homeScore !== null ? String(item.homeScore) : '';
+          const awayScoreStr = item.awayScore !== null ? String(item.awayScore) : '';
+          const statusLabelStr = item.minuteText || item.statusLabel || formatClock(item.kickoffMs);
           merged.set(key, {
             id,
             source: 'rbtv',
@@ -445,10 +488,10 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
             awayShort: buildShortCode(awayName),
             homeLogo: item.homeTeam?.logoUrl || undefined,
             awayLogo: item.awayTeam?.logoUrl || undefined,
-            homeScore: item.homeScore !== null ? String(item.homeScore) : '',
-            awayScore: item.awayScore !== null ? String(item.awayScore) : '',
+            homeScore: homeScoreStr,
+            awayScore: awayScoreStr,
             statusState: item.phase,
-            statusLabel: item.minuteText || item.statusLabel || formatClock(item.kickoffMs),
+            statusLabel: statusLabelStr,
             kickoffMs: item.kickoffMs,
             kickoffTime: formatClock(item.kickoffMs),
             leagueName: item.competitionName,
@@ -456,12 +499,22 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
             rbtvItem: item,
             hasPlayableHint: item.hasStream || item.phase === 'live',
             stadium,
+            heat: computePartidazoIndex({
+              homeTeam: homeName,
+              awayTeam: awayName,
+              leagueName: item.competitionName,
+              statusState: item.phase,
+              statusLabel: statusLabelStr,
+              homeScore: homeScoreStr,
+              awayScore: awayScoreStr,
+            }),
           });
         }
 
         const list = Array.from(merged.values()).sort((a, b) => {
           if (a.statusState === 'live' && b.statusState !== 'live') return -1;
           if (b.statusState === 'live' && a.statusState !== 'live') return 1;
+          if (b.heat.score !== a.heat.score) return b.heat.score - a.heat.score;
           if (a.stadium.precision === 'stadium' && b.stadium.precision !== 'stadium') return -1;
           if (b.stadium.precision === 'stadium' && a.stadium.precision !== 'stadium') return 1;
           if (a.hasPlayableHint && !b.hasPlayableHint) return -1;
@@ -692,6 +745,24 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
           const entry = hasObjectStringId(obj) ? entriesByIdRef.current.get(obj.id) : undefined;
           return entry?.statusState === 'live' ? 0.16 : 0.09;
         })
+        .objectLat((obj) => {
+          const entry = hasObjectStringId(obj) ? entriesByIdRef.current.get(obj.id) : undefined;
+          return entry ? entry.stadium.lat : 0;
+        })
+        .objectLng((obj) => {
+          const entry = hasObjectStringId(obj) ? entriesByIdRef.current.get(obj.id) : undefined;
+          return entry ? entry.stadium.lng : 0;
+        })
+        .objectAltitude(0.005)
+        .objectFacesSurface(true)
+        .onObjectClick((obj) => {
+          if (!hasObjectStringId(obj)) return;
+          const entry = entriesByIdRef.current.get(obj.id);
+          if (!entry) return;
+          setIsTourActive(false);
+          triggerHaptic('light');
+          flyToMatch(entry, STADIUM_ZOOM_ALTITUDE, 950);
+        })
         .onPointClick((obj) => {
           if (!hasObjectStringId(obj)) return;
           const entry = entriesByIdRef.current.get(obj.id);
@@ -699,6 +770,13 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
           setIsTourActive(false);
           triggerHaptic('light');
           flyToMatch(entry);
+        })
+        .onZoom((pov) => {
+          const nextClose = pov.altitude <= CLOSE_ZOOM_ALTITUDE;
+          if (nextClose !== isCloseZoomRef.current) {
+            isCloseZoomRef.current = nextClose;
+            setIsCloseZoom(nextClose);
+          }
         });
 
       const controls = instance.controls();
@@ -706,7 +784,7 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
       controls.autoRotateSpeed = 0.32;
       controls.enableDamping = true;
       controls.dampingFactor = 0.08;
-      controls.minDistance = 135;
+      controls.minDistance = 118;
       controls.maxDistance = 470;
 
       instance.pointOfView({ lat: 36, lng: -4, altitude: 2.05 }, 0);
@@ -744,6 +822,10 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
       destroyed = true;
       document.removeEventListener('visibilitychange', handleVisibility);
       resizeObserver.disconnect();
+      for (const mesh of stadiumMeshesRef.current) {
+        disposeObject3D(mesh);
+      }
+      stadiumMeshesRef.current = [];
       if (globeRef.current) {
         globeRef.current._destructor();
         globeRef.current = null;
@@ -794,41 +876,95 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
     const globe = globeRef.current;
     if (!globe) return;
 
+    // Select which matches swap their pillar for an illuminated low-poly 3D stadium at close zoom
+    const stadiumEntries: GlobeMatchEntry[] = [];
+    const stadiumIdSet = new Set<string>();
+    if (isCloseZoom) {
+      if (selectedMatch) {
+        stadiumEntries.push(selectedMatch);
+        stadiumIdSet.add(selectedMatch.id);
+      }
+      for (const m of filteredMatches) {
+        if (stadiumEntries.length >= MAX_3D_STADIUMS) break;
+        if (stadiumIdSet.has(m.id)) continue;
+        if (m.stadium.precision === 'stadium' || m.statusState === 'live' || m.heat.score >= 22) {
+          stadiumEntries.push(m);
+          stadiumIdSet.add(m.id);
+        }
+      }
+    }
+
+    // Dispose previous 3D stadium geometries/materials cleanly before replacing
+    for (const prevMesh of stadiumMeshesRef.current) {
+      disposeObject3D(prevMesh);
+    }
+    stadiumMeshesRef.current = [];
+
+    globe
+      .objectsData(stadiumEntries)
+      .objectThreeObject((obj) => {
+        const entry = hasObjectStringId(obj) ? entriesByIdRef.current.get(obj.id) : undefined;
+        const mesh = createLowPolyStadiumMesh({
+          accentColor: entry ? entry.heat.pillarColor : '#a78bfa',
+          isLive: entry?.statusState === 'live',
+          isSelected: Boolean(selectedMatch && entry && selectedMatch.id === entry.id),
+          heatTier: entry ? entry.heat.tier : 'normal',
+        });
+        stadiumMeshesRef.current.push(mesh);
+        return mesh;
+      });
+
+    // Partidazo Index pillars (hidden cleanly where a 3D miniature stadium is shown)
     globe
       .pointsData(filteredMatches)
       .pointAltitude((obj) => {
         const entry = hasObjectStringId(obj) ? entriesByIdRef.current.get(obj.id) : undefined;
         if (!entry) return 0.02;
-        if (selectedMatch && entry.id === selectedMatch.id) return 0.22;
-        if (entry.statusState === 'live') return 0.14;
-        return entry.stadium.precision === 'stadium' ? 0.075 : 0.045;
+        if (stadiumIdSet.has(entry.id)) return 0.001;
+        const base =
+          entry.statusState === 'live'
+            ? 0.12
+            : entry.stadium.precision === 'stadium'
+            ? 0.065
+            : 0.04;
+        const selBoost = selectedMatch && entry.id === selectedMatch.id ? 0.09 : 0;
+        return base + entry.heat.pillarAltitudeBoost + selBoost;
       })
       .pointRadius((obj) => {
         const entry = hasObjectStringId(obj) ? entriesByIdRef.current.get(obj.id) : undefined;
         if (!entry) return 0.35;
-        if (selectedMatch && entry.id === selectedMatch.id) return 0.78;
-        return entry.statusState === 'live' ? 0.56 : 0.36;
+        if (stadiumIdSet.has(entry.id)) return 0.01;
+        const base = entry.statusState === 'live' ? 0.5 : 0.34;
+        const selBoost = selectedMatch && entry.id === selectedMatch.id ? 0.2 : 0;
+        return base + entry.heat.pillarRadiusBoost + selBoost;
       })
       .pointColor((obj) => {
         const entry = hasObjectStringId(obj) ? entriesByIdRef.current.get(obj.id) : undefined;
         if (!entry) return '#94a3b8';
         if (selectedMatch && entry.id === selectedMatch.id) return '#fbbf24';
-        return entry.statusState === 'live' ? '#10b981' : '#a78bfa';
+        return entry.heat.pillarColor;
       });
 
+    // Pulsing tension rings (faster/wider crimson & gold rings for derbies, finals, goals & red cards)
     const rings: GlobeRingDatum[] = filteredMatches
-      .filter((m) => m.statusState === 'live' || m.id === selectedMatch?.id)
-      .slice(0, 26)
+      .filter(
+        (m) =>
+          m.statusState === 'live' ||
+          m.heat.tier === 'fire' ||
+          m.heat.tier === 'derby' ||
+          m.id === selectedMatch?.id
+      )
+      .slice(0, 28)
       .map((m) => {
         const isSel = m.id === selectedMatch?.id;
         return {
           id: m.id,
           lat: m.stadium.lat,
           lng: m.stadium.lng,
-          maxR: isSel ? 7.5 : 4.2,
-          propagationSpeed: isSel ? 2.8 : 1.7,
-          repeatPeriod: isSel ? 850 : 1400,
-          color: isSel ? '#fbbf24' : '#10b981',
+          maxR: isSel ? Math.max(7.6, m.heat.ringMaxRadius) : m.heat.ringMaxRadius,
+          propagationSpeed: isSel ? Math.max(2.9, m.heat.ringSpeed) : m.heat.ringSpeed,
+          repeatPeriod: isSel ? Math.min(780, m.heat.ringRepeatMs) : m.heat.ringRepeatMs,
+          color: isSel && m.heat.tier !== 'fire' ? '#fbbf24' : m.heat.ringColor,
         };
       });
     globe.ringsData(rings);
@@ -842,12 +978,12 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
           startLng: originHub.lng,
           endLat: selectedMatch.stadium.lat,
           endLng: selectedMatch.stadium.lng,
-          color: ['#a78bfa', selectedMatch.statusState === 'live' ? '#10b981' : '#fbbf24'],
+          color: ['#a78bfa', selectedMatch.heat.pillarColor],
           altitude: 0.24,
           dashLength: 0.45,
           dashGap: 0.2,
-          dashAnimateTime: 1650,
-          stroke: 0.75,
+          dashAnimateTime: selectedMatch.heat.tier === 'fire' ? 1150 : 1650,
+          stroke: selectedMatch.heat.tier === 'fire' ? 0.95 : 0.75,
           label: `${originHub.label} → ${selectedMatch.stadium.city}`,
         });
         if (flightFrom && flightFrom.id !== selectedMatch.id) {
@@ -867,7 +1003,6 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
           });
         }
       } else {
-        // Overview broadcast fan from hub to top live/featured stadiums
         for (const m of filteredMatches.slice(0, 12)) {
           const dist = computeDistanceKm(originHub, m.stadium);
           if (dist < 40) continue;
@@ -878,14 +1013,16 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
             endLat: m.stadium.lat,
             endLng: m.stadium.lng,
             color:
-              m.statusState === 'live'
+              m.heat.tier === 'fire'
+                ? ['rgba(255,77,109,0.55)', 'rgba(255,77,109,1)']
+                : m.statusState === 'live'
                 ? ['rgba(167,139,250,0.45)', 'rgba(16,185,129,0.95)']
                 : ['rgba(148,163,184,0.22)', 'rgba(167,139,250,0.6)'],
             altitude: Math.min(0.42, 0.1 + dist / 24000),
             dashLength: 0.38,
             dashGap: 0.32,
-            dashAnimateTime: m.statusState === 'live' ? 2100 : 3400,
-            stroke: m.statusState === 'live' ? 0.55 : 0.32,
+            dashAnimateTime: m.heat.tier === 'fire' ? 1450 : m.statusState === 'live' ? 2100 : 3400,
+            stroke: m.heat.tier === 'fire' ? 0.72 : m.statusState === 'live' ? 0.55 : 0.32,
             label: `${m.homeShort} vs ${m.awayShort} · ${m.stadium.city}`,
           });
         }
@@ -901,7 +1038,18 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
       pinnedList.push(m);
     }
 
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
     globe
+      .htmlAltitude((obj) => {
+        const entry = hasObjectStringId(obj) ? entriesByIdRef.current.get(obj.id) : undefined;
+        if (!entry) return 0.08;
+        if (stadiumIdSet.has(entry.id)) return 0.085;
+        const base = entry.statusState === 'live' ? 0.14 : 0.08;
+        return base + entry.heat.pillarAltitudeBoost;
+      })
       .htmlElementsData(pinnedList)
       .htmlElement((obj) => {
         const entry = hasObjectStringId(obj) ? entriesByIdRef.current.get(obj.id) : undefined;
@@ -909,56 +1057,119 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
         btn.type = 'button';
         btn.style.pointerEvents = 'auto';
         btn.style.cursor = 'pointer';
-        btn.style.transform = 'translate(-50%, -120%)';
+        btn.style.transform = 'translate(-50%, -115%)';
         btn.style.fontFamily = 'inherit';
 
         if (!entry) return btn;
 
         const isSel = selectedMatch?.id === entry.id;
         const isLive = entry.statusState === 'live';
+        const isFire = entry.heat.tier === 'fire';
+        const isDerby = entry.heat.tier === 'derby';
+
+        const ringBorderColor = isSel
+          ? '#fbbf24'
+          : isLive
+          ? '#10b981'
+          : isFire
+          ? '#ff4d6d'
+          : isDerby
+          ? '#f59e0b'
+          : 'rgba(167,139,250,0.65)';
 
         btn.style.display = 'inline-flex';
         btn.style.alignItems = 'center';
         btn.style.gap = '5px';
-        btn.style.padding = isSel ? '5px 9px' : '3px 7px';
+        btn.style.padding = isSel ? '3px 8px 3px 3px' : '2px 6px 2px 2px';
         btn.style.borderRadius = '999px';
         btn.style.fontSize = isSel ? '11px' : '10px';
         btn.style.fontWeight = '700';
         btn.style.letterSpacing = '0.02em';
         btn.style.whiteSpace = 'nowrap';
-        btn.style.border = isSel
-          ? '1px solid #fbbf24'
-          : isLive
-          ? '1px solid rgba(16,185,129,0.75)'
-          : '1px solid rgba(167,139,250,0.45)';
+        btn.style.border = `1.5px solid ${ringBorderColor}`;
         btn.style.backgroundColor = isSel
-          ? '#1e1b2e'
+          ? '#1e1830'
+          : isFire
+          ? '#240b14'
           : isLive
           ? '#071c16'
           : '#0e0e18';
         btn.style.color = isSel ? '#fde68a' : '#f4f4f5';
-        btn.style.boxShadow = isSel
-          ? '0 4px 16px rgba(251,191,36,0.35)'
-          : '0 2px 10px rgba(0,0,0,0.7)';
+        btn.style.boxShadow = isFire
+          ? '0 0 18px rgba(255,77,109,0.55), 0 4px 14px rgba(0,0,0,0.8)'
+          : isSel
+          ? '0 0 16px rgba(251,191,36,0.45), 0 4px 14px rgba(0,0,0,0.8)'
+          : isLive
+          ? '0 0 12px rgba(16,185,129,0.4), 0 3px 10px rgba(0,0,0,0.75)'
+          : '0 2px 10px rgba(0,0,0,0.72)';
 
-        const dot = document.createElement('span');
-        dot.style.width = '6px';
-        dot.style.height = '6px';
-        dot.style.borderRadius = '999px';
-        dot.style.flexShrink = '0';
-        dot.style.backgroundColor = isSel ? '#fbbf24' : isLive ? '#10b981' : '#a78bfa';
+        // Home club crest badge with monogram fallback
+        const crestWrap = document.createElement('span');
+        crestWrap.style.width = isSel ? '24px' : '20px';
+        crestWrap.style.height = isSel ? '24px' : '20px';
+        crestWrap.style.borderRadius = '999px';
+        crestWrap.style.flexShrink = '0';
+        crestWrap.style.display = 'inline-flex';
+        crestWrap.style.alignItems = 'center';
+        crestWrap.style.justifyContent = 'center';
+        crestWrap.style.overflow = 'hidden';
+        crestWrap.style.backgroundColor = '#141422';
+        crestWrap.style.border = `1.5px solid ${isLive ? '#10b981' : ringBorderColor}`;
+        crestWrap.style.fontSize = '8px';
+        crestWrap.style.fontWeight = '800';
+        crestWrap.style.color = '#e4e4e7';
+
+        const appendFallbackMonogram = () => {
+          crestWrap.textContent = sanitizeMarkerText(entry.homeShort.slice(0, 3));
+        };
+
+        if (entry.homeLogo) {
+          const img = document.createElement('img');
+          img.src = entry.homeLogo;
+          img.alt = sanitizeMarkerText(entry.homeTeam);
+          img.loading = 'lazy';
+          img.decoding = 'async';
+          img.style.width = '78%';
+          img.style.height = '78%';
+          img.style.objectFit = 'contain';
+          img.addEventListener('error', () => {
+            img.remove();
+            appendFallbackMonogram();
+          });
+          crestWrap.appendChild(img);
+        } else {
+          appendFallbackMonogram();
+        }
 
         const label = document.createElement('span');
         const scorePart =
           isLive && entry.homeScore !== '' && entry.awayScore !== ''
-            ? ` ${entry.homeScore}-${entry.awayScore}`
-            : '';
-        label.textContent = sanitizeMarkerText(
-          `${entry.homeShort}–${entry.awayShort}${scorePart}`
-        );
+            ? `${entry.homeScore}-${entry.awayScore}`
+            : entry.homeLogo
+            ? sanitizeMarkerText(entry.awayShort)
+            : sanitizeMarkerText(`${entry.homeShort}–${entry.awayShort}`);
+        const prefix = isFire ? '🔥 ' : isDerby ? '⚡ ' : '';
+        label.textContent = sanitizeMarkerText(`${prefix}${scorePart}`);
 
-        btn.appendChild(dot);
+        btn.appendChild(crestWrap);
         btn.appendChild(label);
+
+        // Subtle pulse animation for hot derbies / finals
+        if (!prefersReducedMotion && (isFire || isDerby) && typeof btn.animate === 'function') {
+          btn.animate(
+            [
+              { boxShadow: `0 0 10px ${isFire ? 'rgba(255,77,109,0.45)' : 'rgba(245,158,11,0.4)'}, 0 3px 10px rgba(0,0,0,0.8)` },
+              { boxShadow: `0 0 24px ${isFire ? 'rgba(255,77,109,0.9)' : 'rgba(245,158,11,0.82)'}, 0 4px 16px rgba(0,0,0,0.85)` },
+              { boxShadow: `0 0 10px ${isFire ? 'rgba(255,77,109,0.45)' : 'rgba(245,158,11,0.4)'}, 0 3px 10px rgba(0,0,0,0.8)` },
+            ],
+            {
+              duration: isFire ? 1150 : 1650,
+              iterations: Infinity,
+              easing: 'ease-in-out',
+            }
+          );
+        }
+
         btn.addEventListener('click', (ev) => {
           ev.stopPropagation();
           setIsTourActive(false);
@@ -968,7 +1179,7 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
 
         return btn;
       });
-  }, [filteredMatches, selectedMatch, flightFrom, showArcs, originHub, flyToMatch]);
+  }, [filteredMatches, selectedMatch, flightFrom, showArcs, originHub, isCloseZoom, flyToMatch]);
 
   // Tour Mundial autopilot timer
   useEffect(() => {
@@ -1396,13 +1607,18 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
               {pickLang(lang, { es: 'Directo', ca: 'Directe', en: 'Live' })}
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-[#a78bfa]" />
-              {pickLang(lang, { es: 'Próximo', ca: 'Proper', en: 'Upcoming' })}
+              <span className="w-2 h-2 rounded-full bg-[#ff4d6d]" />
+              {pickLang(lang, { es: 'Partidazo', ca: 'Partidàs', en: 'Hot' })}
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="w-2 h-2 rounded-full bg-amber-400" />
-              {pickLang(lang, { es: 'Destino', ca: 'Destí', en: 'Target' })}
+              {pickLang(lang, { es: 'Derbi', ca: 'Derbi', en: 'Derby' })}
             </span>
+            {isCloseZoom && (
+              <span className="inline-flex items-center gap-1 text-sky-300 pl-1 border-l border-white/[0.12]">
+                {pickLang(lang, { es: 'Estadio 3D', ca: 'Estadi 3D', en: '3D Stadium' })}
+              </span>
+            )}
           </div>
 
           {/* Flight Telemetry Card (bottom overlay, opaque dark surface) */}
@@ -1424,6 +1640,18 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
                     )}
                     <span className="text-zinc-600">·</span>
                     <span className="text-zinc-300 truncate">{selectedMatch.leagueName}</span>
+                    {(selectedMatch.heat.tier === 'fire' || selectedMatch.heat.tier === 'derby') && (
+                      <span
+                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[9px] font-extrabold shrink-0 ${
+                          selectedMatch.heat.tier === 'fire'
+                            ? 'bg-rose-500/20 text-rose-300 border border-rose-400/40'
+                            : 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
+                        }`}
+                      >
+                        <Flame className="w-2.5 h-2.5" aria-hidden="true" />
+                        {selectedMatch.heat.score}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -1560,6 +1788,19 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
 
                 <button
                   type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    flyToMatch(selectedMatch, STADIUM_ZOOM_ALTITUDE, 950);
+                  }}
+                  aria-label={pickLang(lang, { es: 'Zoom estadio 3D', ca: 'Zoom estadi 3D', en: 'Zoom 3D stadium' })}
+                  title={pickLang(lang, { es: 'Zoom estadio 3D', ca: 'Zoom estadi 3D', en: 'Zoom 3D stadium' })}
+                  className="min-h-9 px-2.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.1] text-sky-300 text-xs font-semibold inline-flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => void handleShareFlight(selectedMatch)}
                   aria-label={pickLang(lang, { es: 'Compartir vuelo', ca: 'Compartir vol', en: 'Share flight' })}
                   className="min-h-9 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.1] text-zinc-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
@@ -1624,8 +1865,22 @@ export const FootballGlobeView: React.FC<FootballGlobeViewProps> = ({
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 text-[10px] font-bold">
-                      <span className={isLive ? 'text-emerald-400' : 'text-[#A78BFA]'}>
-                        {isLive ? `● ${entry.statusLabel || 'LIVE'}` : entry.kickoffTime}
+                      <span className="inline-flex items-center gap-1.5 min-w-0">
+                        <span className={isLive ? 'text-emerald-400' : 'text-[#A78BFA]'}>
+                          {isLive ? `● ${entry.statusLabel || 'LIVE'}` : entry.kickoffTime}
+                        </span>
+                        {(entry.heat.tier === 'fire' || entry.heat.tier === 'derby') && (
+                          <span
+                            className={`inline-flex items-center gap-0.5 px-1 py-0.2 rounded text-[9px] font-extrabold ${
+                              entry.heat.tier === 'fire'
+                                ? 'bg-rose-500/20 text-rose-300'
+                                : 'bg-amber-500/20 text-amber-200'
+                            }`}
+                          >
+                            <Flame className="w-2.5 h-2.5" aria-hidden="true" />
+                            {entry.heat.score}
+                          </span>
+                        )}
                       </span>
                       <span className="text-zinc-500 truncate">{entry.stadium.city}</span>
                     </div>

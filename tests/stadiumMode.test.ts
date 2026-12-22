@@ -438,4 +438,60 @@ describe('Stadium Mode runtime quality and UI guards', () => {
     expect(engineSrc).toContain('lastEmittedYaw');
     expect(engineSrc).toContain('lastEmittedPitch');
   });
+
+  it('keeps upper bowl behind lower bowl and guarantees clear sightlines from every seat to the 16:9 screen', () => {
+    const d = STADIUM_DIMENSIONS;
+    const lowerDepthSpan = d.lowerRows * d.lowerRowDepth;
+    expect(d.upperOffsetZ).toBeGreaterThan(lowerDepthSpan);
+
+    // North upper tier sits strictly behind the screen plane (negative Z)
+    const northUpperFrontZ = -(d.bowlInnerHalfZ + d.upperOffsetZ);
+    expect(northUpperFrontZ).toBeLessThan(d.screenCenter.z);
+
+    // North lower bowl max top sits cleanly below screen bottom edge
+    const screenBottomY = d.screenCenter.y - d.screenHeight / 2;
+    const northLowerTopY = d.lowerBaseY + (d.lowerRows - 1) * d.lowerRowRise;
+    expect(northLowerTopY).toBeLessThan(screenBottomY);
+
+    // Every selectable seat sits squarely on or behind bowlInnerHalfZ (never floating over pitch)
+    const seats = getStadiumSeats();
+    for (const seat of seats) {
+      expect(seat.position.z).toBeGreaterThan(d.bowlInnerHalfZ);
+      // Ray to screen bottom edge must clear the front retaining wall at z = bowlInnerHalfZ
+      const tSouth = (d.bowlInnerHalfZ - seat.eyePosition.z) / (d.screenCenter.z - seat.eyePosition.z);
+      if (tSouth > 0 && tSouth < 1) {
+        const yAtSouthWall = seat.eyePosition.y + tSouth * (screenBottomY - seat.eyePosition.y);
+        expect(yAtSouthWall).toBeGreaterThan(d.lowerBaseY);
+      }
+      // Ray to North screen bottom edge must clear North retaining wall at z = -bowlInnerHalfZ
+      const tNorth = (-d.bowlInnerHalfZ - seat.eyePosition.z) / (d.screenCenter.z - seat.eyePosition.z);
+      const yAtNorthWall = seat.eyePosition.y + tNorth * (screenBottomY - seat.eyePosition.y);
+      expect(yAtNorthWall).toBeGreaterThan(d.lowerBaseY);
+    }
+  });
+
+  it('enables mobile touch dragging, on-screen look pad, camera modes, and safe anti-glare emissive caps', () => {
+    const engineSrc = fs.readFileSync(
+      path.resolve('src/components/stadium/stadiumEngine.ts'),
+      'utf8'
+    );
+    const geomSrc = fs.readFileSync(
+      path.resolve('src/components/stadium/stadiumGeometry.ts'),
+      'utf8'
+    );
+    const overlaySrc = fs.readFileSync(
+      path.resolve('src/components/stadium/StadiumModeOverlay.tsx'),
+      'utf8'
+    );
+
+    expect(engineSrc).toContain("touchAction = 'none'");
+    expect(engineSrc).toContain("cameraMode === 'orbit'");
+    expect(overlaySrc).toContain('Controles para girar la vista');
+    expect(overlaySrc).toContain('Órbita');
+
+    // Guard against blinding night emissive values or huge floodlight cones returning
+    expect(geomSrc).not.toContain('emissiveIntensity: 3.0');
+    expect(geomSrc).not.toContain('emissiveIntensity = 3.2');
+    expect(geomSrc).not.toContain('ConeGeometry(28, 72');
+  });
 });

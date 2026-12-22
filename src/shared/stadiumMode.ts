@@ -73,24 +73,24 @@ export const STADIUM_DIMENSIONS = {
   pitchWidth: 68,
   halfPitchLength: 52.5,
   halfPitchWidth: 34,
-  apronMarginX: 9,
-  apronMarginZ: 8,
-  screenCenter: { x: 0, y: 20.5, z: -47.5 } as Vec3Tuple,
-  screenWidth: 44,
-  screenHeight: 24.75, // 16:9 ratio
-  pitchCenterLookAt: { x: 0, y: 4.5, z: -12 } as Vec3Tuple,
-  bowlInnerHalfX: 60,
-  bowlInnerHalfZ: 41.5,
+  apronMarginX: 8.5,
+  apronMarginZ: 8.5,
+  screenCenter: { x: 0, y: 20.0, z: -43.8 } as Vec3Tuple,
+  screenWidth: 40,
+  screenHeight: 22.5, // exact 16:9 ratio
+  pitchCenterLookAt: { x: 0, y: 2.2, z: -6 } as Vec3Tuple,
+  bowlInnerHalfX: 61,
+  bowlInnerHalfZ: 42.5,
   lowerRows: 12,
-  lowerRowRise: 0.54,
-  lowerRowDepth: 0.88,
-  lowerBaseY: 1.65,
+  lowerRowRise: 0.56,
+  lowerRowDepth: 0.92,
+  lowerBaseY: 1.35,
   upperRows: 10,
   upperRowRise: 0.72,
-  upperRowDepth: 0.9,
-  upperBaseY: 10.6,
-  upperOffsetZ: 3.4,
-  roofHeightY: 28.5,
+  upperRowDepth: 0.94,
+  upperBaseY: 11.2,
+  upperOffsetZ: 12.2, // strictly behind lower bowl (12 * 0.92 = 11.04) + VIP concourse lip
+  roofHeightY: 27.5,
 } as const;
 
 export const STADIUM_LIGHTING_MODES: readonly StadiumLightingMode[] = [
@@ -150,7 +150,7 @@ function buildSeatDefs(): StadiumSeatDef[] {
       col,
       label: `${sectionLabel} · F${row} · B${col}`,
       position: { x: round2(x), y: round2(y), z: round2(z) },
-      eyePosition: { x: round2(x), y: round2(y + 1.18), z: round2(z - 0.08) },
+      eyePosition: { x: round2(x), y: round2(y + 1.18), z: round2(z - 0.1) },
       facingYaw,
       lookAtScreen: {
         x: screenTarget.x,
@@ -163,20 +163,22 @@ function buildSeatDefs(): StadiumSeatDef[] {
     _seatByIdCache.set(seat.id, seat);
   };
 
-  // VIP Center Box (Front-row elevated prime sightline facing pitch + jumbotron)
+  // VIP Center Box (Lower bowl elevated central rows facing pitch + giant screen)
   for (let row = 1; row <= 2; row += 1) {
-    const y = d.lowerBaseY + (row + 5) * d.lowerRowRise + 0.25;
-    const z = d.bowlInnerHalfZ + (row + 5) * d.lowerRowDepth;
+    const riserIdx = row + 5; // rows 6 & 7
+    const y = d.lowerBaseY + riserIdx * d.lowerRowRise + 0.28;
+    const z = d.bowlInnerHalfZ + riserIdx * d.lowerRowDepth;
     for (let col = 1; col <= 8; col += 1) {
       const x = (col - 4.5) * 1.15;
       pushSeat('vip_center', 'VIP', 'vip', row, col, x, y, z, true);
     }
   }
 
-  // South Lower Bowl (Great pitch closeness)
+  // South Lower Bowl (Close pitchside perspective)
   for (let row = 1; row <= 3; row += 1) {
-    const y = d.lowerBaseY + (row + 1) * d.lowerRowRise;
-    const z = d.bowlInnerHalfZ + (row + 1) * d.lowerRowDepth;
+    const riserIdx = row + 1; // rows 2, 3, 4
+    const y = d.lowerBaseY + riserIdx * d.lowerRowRise + 0.28;
+    const z = d.bowlInnerHalfZ + riserIdx * d.lowerRowDepth;
     for (let col = 1; col <= 12; col += 1) {
       const x = (col - 6.5) * 1.25;
       pushSeat('south_lower', 'Sur Baja', 'sl', row, col, x, y, z, false);
@@ -185,30 +187,33 @@ function buildSeatDefs(): StadiumSeatDef[] {
 
   // South Upper Bowl (Broadcast panoramic view directly centered on giant screen)
   for (let row = 1; row <= 3; row += 1) {
-    const y = d.upperBaseY + (row + 1) * d.upperRowRise;
-    const z = d.bowlInnerHalfZ + d.upperOffsetZ + (row + 1) * d.upperRowDepth;
+    const riserIdx = row + 1; // rows 2, 3, 4
+    const y = d.upperBaseY + riserIdx * d.upperRowRise + 0.36;
+    const z = d.bowlInnerHalfZ + d.upperOffsetZ + riserIdx * d.upperRowDepth;
     for (let col = 1; col <= 10; col += 1) {
       const x = (col - 5.5) * 1.45;
       pushSeat('south_upper', 'Sur Alta', 'su', row, col, x, y, z, false);
     }
   }
 
-  // West Corner (Angled perspective from the left flank)
+  // West Corner (Seated squarely on the South-West lower bowl flank)
   for (let row = 1; row <= 2; row += 1) {
-    const y = d.lowerBaseY + (row + 4) * d.lowerRowRise;
-    const z = d.bowlInnerHalfZ - 4 + row * d.lowerRowDepth;
+    const riserIdx = row + 4; // rows 5 & 6
+    const y = d.lowerBaseY + riserIdx * d.lowerRowRise + 0.28;
+    const z = d.bowlInnerHalfZ + riserIdx * d.lowerRowDepth;
     for (let col = 1; col <= 5; col += 1) {
-      const x = -22 - (col - 1) * 1.35;
+      const x = -23 - (col - 1) * 1.35;
       pushSeat('west_corner', 'Córner O', 'wc', row, col, x, y, z, false);
     }
   }
 
-  // East Corner (Angled perspective from the right flank)
+  // East Corner (Seated squarely on the South-East lower bowl flank)
   for (let row = 1; row <= 2; row += 1) {
-    const y = d.lowerBaseY + (row + 4) * d.lowerRowRise;
-    const z = d.bowlInnerHalfZ - 4 + row * d.lowerRowDepth;
+    const riserIdx = row + 4; // rows 5 & 6
+    const y = d.lowerBaseY + riserIdx * d.lowerRowRise + 0.28;
+    const z = d.bowlInnerHalfZ + riserIdx * d.lowerRowDepth;
     for (let col = 1; col <= 5; col += 1) {
-      const x = 22 + (col - 1) * 1.35;
+      const x = 23 + (col - 1) * 1.35;
       pushSeat('east_corner', 'Córner E', 'ec', row, col, x, y, z, false);
     }
   }

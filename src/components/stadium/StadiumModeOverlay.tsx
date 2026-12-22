@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Armchair,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   ChevronDown,
   ChevronUp,
   Compass,
@@ -11,6 +15,8 @@ import {
   MicOff,
   Minimize2,
   Moon,
+  Orbit,
+  RotateCcw,
   Send,
   Settings2,
   Sun,
@@ -39,6 +45,7 @@ import {
 import { socketService } from '../../services/socket';
 import {
   createStadiumEngine,
+  type StadiumCameraMode,
   type StadiumEngineDiagnostics,
   type StadiumEngineHandle,
 } from './stadiumEngine';
@@ -99,6 +106,8 @@ export const StadiumModeOverlay: React.FC<StadiumModeOverlayProps> = ({
 
   const [fallbackError, setFallbackError] = useState<string | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [showLookPad, setShowLookPad] = useState(true);
+  const [cameraMode, setCameraMode] = useState<StadiumCameraMode>('seat');
   const [openPanel, setOpenPanel] = useState<OpenPanel>(null);
   const [isZoomed, setIsZoomed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -263,6 +272,12 @@ export const StadiumModeOverlay: React.FC<StadiumModeOverlayProps> = ({
     engineRef.current?.setScreenZoom(isZoomed);
   }, [isZoomed]);
 
+  useEffect(() => {
+    engineRef.current?.setCameraMode(cameraMode);
+    if (cameraMode === 'screen') setIsZoomed(true);
+    else setIsZoomed(false);
+  }, [cameraMode]);
+
   // Fullscreen listener
   useEffect(() => {
     const onFsChange = () => {
@@ -332,6 +347,20 @@ export const StadiumModeOverlay: React.FC<StadiumModeOverlayProps> = ({
     setOpenPanel((curr) => (curr === panel ? null : panel));
   };
 
+  const handleSelectCameraMode = (mode: StadiumCameraMode) => {
+    setCameraMode(mode);
+  };
+
+  const handleNudgeLook = (dYaw: number, dPitch: number) => {
+    engineRef.current?.nudgeLook(dYaw, dPitch);
+  };
+
+  const handleResetLook = () => {
+    engineRef.current?.resetView();
+    if (cameraMode === 'screen') setCameraMode('seat');
+    setIsZoomed(false);
+  };
+
   const seatsBySection = useMemo(() => {
     const groups = new Map<string, typeof allSeats>();
     for (const s of allSeats) {
@@ -393,34 +422,123 @@ export const StadiumModeOverlay: React.FC<StadiumModeOverlayProps> = ({
       {/* Parallel CSS3D layer for iframe/YouTube sources */}
       <div ref={cssHostRef} className="absolute inset-0 w-full h-full pointer-events-none" />
 
-      {/* Minimal top-left room badge (unboxed, clean typography, zero viewport clutter) */}
-      <div className="absolute top-3 left-4 right-4 z-20 flex items-center justify-between gap-3 pointer-events-none">
-        <div className="px-3 py-1.5 rounded-lg bg-[#090d14]/88 border border-white/10 text-xs flex items-center gap-2 pointer-events-auto">
-          <span className="font-bold text-white truncate max-w-[160px]">{roomName}</span>
-          <span className="text-zinc-500">·</span>
-          <span className="text-emerald-400 font-semibold tabular-nums">
-            {selfSeatDef ? selfSeatDef.label : 'Grada'}
+      {/* Single-line responsive top bar */}
+      <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
+        <div className="min-w-0 px-2.5 py-1.5 rounded-lg bg-[#090d14]/90 border border-white/12 text-[11px] flex items-center gap-1.5 pointer-events-auto whitespace-nowrap">
+          <span className="font-bold text-white truncate max-w-[100px] sm:max-w-[180px]">
+            {roomName}
           </span>
           <span className="text-zinc-500">·</span>
-          <span className="text-zinc-300 tabular-nums">
-            {avatarParticipants.length}{' '}
-            {avatarParticipants.length === 1 ? 'en sala' : 'en sala'}
+          <span className="text-emerald-400 font-semibold tabular-nums truncate max-w-[108px] sm:max-w-none">
+            {selfSeatDef ? selfSeatDef.label : 'Grada'}
+          </span>
+          <span className="hidden sm:inline text-zinc-500">·</span>
+          <span className="hidden sm:inline text-zinc-300 tabular-nums">
+            {avatarParticipants.length} en sala
           </span>
         </div>
 
         <button
           type="button"
           onClick={handleExit}
-          className="h-9 px-3 rounded-lg bg-[#090d14]/88 hover:bg-[#171d28] border border-white/12 text-xs font-semibold text-zinc-100 flex items-center gap-1.5 pointer-events-auto cursor-pointer transition-colors"
+          className="h-9 px-3 rounded-lg bg-[#090d14]/90 hover:bg-[#171d28] border border-white/15 text-xs font-semibold text-zinc-100 flex items-center gap-1.5 pointer-events-auto cursor-pointer transition-colors whitespace-nowrap shrink-0"
         >
           <X className="w-3.5 h-3.5" />
-          <span>{isHost ? 'Cerrar estadio' : 'Vista 2D'}</span>
+          <span>{isHost ? 'Cerrar' : 'Salir'}</span>
         </button>
       </div>
 
+      {/* Camera perspective presets strip (Asiento / Pantalla / Campo / Órbita 3D) */}
+      <div className="absolute top-14 left-3 z-20 flex items-center gap-1 p-1 rounded-lg bg-[#090d14]/90 border border-white/12 pointer-events-auto">
+        {(
+          [
+            { id: 'seat', label: 'Asiento' },
+            { id: 'screen', label: 'Pantalla' },
+            { id: 'pitch', label: 'Campo' },
+            { id: 'orbit', label: 'Órbita' },
+          ] as ReadonlyArray<{ id: StadiumCameraMode; label: string }>
+        ).map((cam) => {
+          const active = cameraMode === cam.id;
+          return (
+            <button
+              key={cam.id}
+              type="button"
+              onClick={() => handleSelectCameraMode(cam.id)}
+              className={`h-7 px-2 sm:px-2.5 rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
+                active
+                  ? 'bg-emerald-500 text-black'
+                  : 'text-zinc-300 hover:bg-white/10 hover:text-white'
+              }`}
+              title={cam.id === 'orbit' ? 'Girar 360° alrededor del estadio' : `Vista: ${cam.label}`}
+            >
+              {cam.id === 'orbit' && <Orbit className="w-3 h-3" />}
+              <span>{cam.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* On-screen look/rotate pad (visible by default so users can always turn the view) */}
+      {showLookPad && !dockCollapsed && !openPanel && (
+        <div
+          className="absolute bottom-32 sm:bottom-24 left-3 z-20 p-1.5 rounded-xl bg-[#090d14]/88 border border-white/12 grid grid-cols-3 gap-1 pointer-events-auto"
+          aria-label="Controles para girar la vista"
+        >
+          <div />
+          <button
+            type="button"
+            onClick={() => handleNudgeLook(0, cameraMode === 'orbit' ? 0.14 : 0.16)}
+            className="w-8 h-8 rounded-lg bg-white/8 hover:bg-white/18 text-zinc-100 flex items-center justify-center cursor-pointer"
+            aria-label="Mirar arriba"
+            title="Arriba"
+          >
+            <ArrowUp className="w-3.5 h-3.5" />
+          </button>
+          <div />
+          <button
+            type="button"
+            onClick={() => handleNudgeLook(cameraMode === 'orbit' ? -0.35 : 0.28, 0)}
+            className="w-8 h-8 rounded-lg bg-white/8 hover:bg-white/18 text-zinc-100 flex items-center justify-center cursor-pointer"
+            aria-label="Girar izquierda"
+            title="Izquierda"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleResetLook}
+            className="w-8 h-8 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 flex items-center justify-center cursor-pointer"
+            aria-label="Centrar vista"
+            title="Centrar vista"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleNudgeLook(cameraMode === 'orbit' ? 0.35 : -0.28, 0)}
+            className="w-8 h-8 rounded-lg bg-white/8 hover:bg-white/18 text-zinc-100 flex items-center justify-center cursor-pointer"
+            aria-label="Girar derecha"
+            title="Derecha"
+          >
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+          <div />
+          <button
+            type="button"
+            onClick={() => handleNudgeLook(0, cameraMode === 'orbit' ? -0.14 : -0.16)}
+            className="w-8 h-8 rounded-lg bg-white/8 hover:bg-white/18 text-zinc-100 flex items-center justify-center cursor-pointer"
+            aria-label="Mirar abajo"
+            title="Abajo"
+          >
+            <ArrowDown className="w-3.5 h-3.5" />
+          </button>
+          <div />
+        </div>
+      )}
+
       {/* Subtle transient notice strip */}
       {noticeBanner && (
-        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-20 max-w-lg px-3.5 py-2 rounded-lg bg-[#1c1608]/92 border border-amber-400/40 text-amber-100 text-xs font-medium text-center pointer-events-none">
+        <div className="absolute top-24 left-1/2 -translate-x-1/2 z-20 max-w-[92vw] sm:max-w-lg px-3.5 py-2 rounded-lg bg-[#1c1608]/94 border border-amber-400/40 text-amber-100 text-xs font-medium text-center pointer-events-none">
           {noticeBanner}
         </div>
       )}
@@ -702,7 +820,7 @@ export const StadiumModeOverlay: React.FC<StadiumModeOverlayProps> = ({
         </button>
 
         {!dockCollapsed && (
-          <div className="px-2.5 py-2 rounded-xl bg-[#090d14]/92 border border-white/12 flex items-center gap-1.5 overflow-x-auto max-w-[96vw]">
+          <div className="px-2 py-2 rounded-xl bg-[#090d14]/92 border border-white/12 flex flex-wrap items-center justify-center gap-1.5 max-w-[96vw]">
             {/* Lighting modes */}
             <div className="flex items-center gap-1 pr-1.5 border-r border-white/10 shrink-0">
               {STADIUM_LIGHTING_MODES.map((m) => {
@@ -803,6 +921,17 @@ export const StadiumModeOverlay: React.FC<StadiumModeOverlayProps> = ({
               title="Calidad gráfica"
             >
               <Settings2 className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowLookPad((v) => !v)}
+              className={`h-9 px-2.5 rounded-lg text-[11px] font-semibold flex items-center gap-1 cursor-pointer shrink-0 ${
+                showLookPad ? 'bg-white/18 text-white' : 'bg-white/8 hover:bg-white/16 text-zinc-300'
+              }`}
+              title="Mostrar u ocultar cruceta de giro"
+            >
+              <Orbit className="w-3.5 h-3.5" />
             </button>
 
             <button

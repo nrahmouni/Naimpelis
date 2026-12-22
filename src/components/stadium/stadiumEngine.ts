@@ -67,11 +67,17 @@ export interface StadiumEngineOptions {
   onDiagnosticsChange: (diag: StadiumEngineDiagnostics) => void;
 }
 
+export type StadiumCameraMode = 'seat' | 'screen' | 'pitch' | 'orbit';
+
 export interface StadiumEngineHandle {
   setLighting: (mode: StadiumLightingMode) => void;
   setQuality: (tier: StadiumQualityTier) => void;
   setSeat: (seatId: string | null) => void;
   setScreenZoom: (zoomed: boolean) => void;
+  setCameraMode: (mode: StadiumCameraMode) => void;
+  nudgeLook: (deltaYaw: number, deltaPitch: number) => void;
+  zoomBy: (delta: number) => void;
+  resetView: () => void;
   setGyroEnabled: (enabled: boolean) => Promise<boolean>;
   setAmbientVolume: (vol01: number) => void;
   setAmbientMuted: (muted: boolean) => void;
@@ -130,6 +136,7 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
   renderer.domElement.style.display = 'block';
   renderer.domElement.style.width = '100%';
   renderer.domElement.style.height = '100%';
+  renderer.domElement.style.touchAction = 'none';
   renderer.domElement.setAttribute('aria-label', 'Estadio de fútbol 3D');
   container.innerHTML = '';
   container.appendChild(renderer.domElement);
@@ -235,26 +242,41 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
   let reactionBannerUntilMs = 0;
   let hoveredSeatId: string | null = null;
 
-  // Camera look state (relative to seat facingYaw)
+  const isMobileLike =
+    typeof window !== 'undefined' &&
+    ((typeof window.matchMedia === 'function' &&
+      window.matchMedia('(pointer: coarse)').matches) ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
+
+  // Camera look & orbit state
+  let cameraMode: StadiumCameraMode = 'seat';
   let baseYaw = 0;
   let lookYaw = 0;
-  let lookPitch = 0.08;
+  let lookPitch = 0.04;
   let targetLookYaw = 0;
-  let targetLookPitch = 0.08;
+  let targetLookPitch = 0.04;
+  let orbitYaw = 0.42;
+  let orbitPitch = 0.42;
+  let orbitRadius = 112;
+  let targetOrbitYaw = 0.42;
+  let targetOrbitPitch = 0.42;
+  let targetOrbitRadius = 112;
   let lastLookEmitMs = 0;
   let lastEmittedYaw = 0;
-  let lastEmittedPitch = 0.08;
+  let lastEmittedPitch = 0.04;
   const screenTargetVec = new THREE.Vector3();
+  const orbitFocusVec = new THREE.Vector3(0, 6, -4);
+  const rigTargetPos = new THREE.Vector3();
   let gyroEnabled = false;
   let gyroBaselineAlpha: number | null = null;
 
-  // Drag / click disambiguation
+  // Drag / click / multi-touch pinch state
+  const activePointers = new Map<number, { x: number; y: number }>();
   let isDragging = false;
-  let pointerDownX = 0;
-  let pointerDownY = 0;
   let lastPointerX = 0;
   let lastPointerY = 0;
   let dragDistance = 0;
+  let lastPinchDist = 0;
   const raycaster = new THREE.Raycaster();
   const pointerNdc = new THREE.Vector2();
 
@@ -295,18 +317,19 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
   const rebuildPostPipeline = () => {
     composer?.dispose();
     composer = null;
-    if (isSoftwareGl || xrActive) return;
-    if (effectiveQuality === 'high' || effectiveQuality === 'ultra') {
+    // Skip HalfFloat MSAA EffectComposer on mobile/software GPUs to prevent bright tile blowout artifacts
+    if (isSoftwareGl || xrActive || isMobileLike) return;
+    if (effectiveQuality === 'ultra') {
       composer = createProPostComposer(renderer, scene, camera, {
         width: viewportW,
         height: viewportH,
         isSoftwareGl,
         bloom: {
-          strength: currentLighting === 'night' ? 0.16 : 0.08,
-          radius: 0.24,
-          threshold: 1.25,
+          strength: currentLighting === 'night' ? 0.07 : 0.04,
+          radius: 0.18,
+          threshold: 1.65,
         },
-        smaa: effectiveQuality === 'ultra',
+        smaa: true,
       });
     }
   };
@@ -556,34 +579,78 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
   renderer.domElement.addEventListener('webglcontextlost', onContextLost);
   renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
-  // Pointer drag look & direct 3D seat picking
+  // Pointer drag look, touch pinch zoom & direct 3D seat picking
+  const computePinchDist = (): number => {
+    const pts = Array.from(activePointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+  };
+
+  const applyViewZoomDelta = (delta: number) => {
+    if (cameraMode === 'orbit') {
+      targetOrbitRadius = Math.max(42, Math.min(165, targetOrbitRadius + delta * 0.12));
+    } else if (delta < -12 && !screenZoomed) {
+      screenZoomed = true;
+    } else if (delta > 12 && screenZoomed) {
+      screenZoomed = false;
+    }
+  };
+
   const onPointerDown = (ev: PointerEvent) => {
     if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+    activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    if (activePointers.size === 2) {
+      lastPinchDist = computePinchDist();
+      isDragging = false;
+      return;
+    }
     isDragging = true;
-    pointerDownX = ev.clientX;
-    pointerDownY = ev.clientY;
     lastPointerX = ev.clientX;
     lastPointerY = ev.clientY;
     dragDistance = 0;
+    renderer.domElement.style.cursor = 'grabbing';
+    try {
+      renderer.domElement.setPointerCapture(ev.pointerId);
+    } catch {
+      // ignore if capture unsupported
+    }
     spatialAudio.unlock();
   };
 
   const onPointerMove = (ev: PointerEvent) => {
+    if (activePointers.has(ev.pointerId)) {
+      activePointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    }
+    if (activePointers.size === 2 && !xrActive) {
+      const dist = computePinchDist();
+      if (lastPinchDist > 0 && dist > 0) {
+        const diff = lastPinchDist - dist;
+        applyViewZoomDelta(diff * 0.85);
+      }
+      lastPinchDist = dist;
+      return;
+    }
     if (isDragging && !xrActive) {
       const dx = ev.clientX - lastPointerX;
       const dy = ev.clientY - lastPointerY;
       lastPointerX = ev.clientX;
       lastPointerY = ev.clientY;
       dragDistance += Math.abs(dx) + Math.abs(dy);
-      targetLookYaw -= dx * 0.0042;
-      targetLookPitch -= dy * 0.0036;
-      const clamped = clampHeadLook(targetLookYaw, targetLookPitch);
-      targetLookYaw = clamped.yaw;
-      targetLookPitch = clamped.pitch;
+      if (cameraMode === 'orbit') {
+        targetOrbitYaw -= dx * 0.0065;
+        targetOrbitPitch = Math.max(0.14, Math.min(1.22, targetOrbitPitch + dy * 0.0052));
+      } else {
+        targetLookYaw -= dx * 0.0046;
+        targetLookPitch -= dy * 0.004;
+        const clamped = clampHeadLook(targetLookYaw, targetLookPitch);
+        targetLookYaw = clamped.yaw;
+        targetLookPitch = clamped.pitch;
+      }
       return;
     }
 
-    // Hover highlight on selectable seats
+    // Hover highlight on selectable seats (only when hovering with mouse in seat/pitch mode)
+    if (cameraMode === 'orbit' || ev.pointerType !== 'mouse') return;
     const rect = renderer.domElement.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
       pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
@@ -600,9 +667,17 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
   };
 
   const onPointerUp = (ev: PointerEvent) => {
+    activePointers.delete(ev.pointerId);
+    if (activePointers.size < 2) lastPinchDist = 0;
+    try {
+      renderer.domElement.releasePointerCapture(ev.pointerId);
+    } catch {
+      // ignore
+    }
     if (!isDragging) return;
     isDragging = false;
-    if (dragDistance < 7) {
+    renderer.domElement.style.cursor = hoveredSeatId ? 'pointer' : 'grab';
+    if (dragDistance < 8 && cameraMode !== 'orbit') {
       const rect = renderer.domElement.getBoundingClientRect();
       pointerNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
@@ -615,10 +690,18 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
     }
   };
 
+  const onWheel = (ev: WheelEvent) => {
+    if (xrActive) return;
+    ev.preventDefault();
+    applyViewZoomDelta(ev.deltaY);
+  };
+
   renderer.domElement.style.cursor = 'grab';
   renderer.domElement.addEventListener('pointerdown', onPointerDown);
+  renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerUp);
 
   // Mobile gyroscope look
   const onDeviceOrientation = (ev: DeviceOrientationEvent) => {
@@ -648,22 +731,52 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
     const elapsed = (nowMs - startMs) / 1000;
     const wallNow = Date.now();
 
-    // Smooth camera FOV zoom toward giant screen
-    const targetFov = screenZoomed ? 27 : 58;
+    // Portrait-aware FOV so mobile vertical screens fit the entire pitch & giant screen
+    const aspect = viewportW / Math.max(1, viewportH);
+    const baseFov = aspect < 0.85 ? Math.min(82, 58 + (0.85 - aspect) * 44) : 56;
+    const targetFov = cameraMode === 'screen' || screenZoomed ? (aspect < 0.85 ? 46 : 30) : baseFov;
     if (!xrActive && Math.abs(camera.fov - targetFov) > 0.05) {
       camera.fov = THREE.MathUtils.damp(camera.fov, targetFov, 7, dt);
       camera.updateProjectionMatrix();
     }
 
     if (!xrActive) {
-      if (screenZoomed) {
-        // Gently center look toward giant screen when zoomed
+      if (cameraMode === 'orbit') {
+        orbitYaw = THREE.MathUtils.damp(orbitYaw, targetOrbitYaw, 8, dt);
+        orbitPitch = THREE.MathUtils.damp(orbitPitch, targetOrbitPitch, 8, dt);
+        orbitRadius = THREE.MathUtils.damp(orbitRadius, targetOrbitRadius, 8, dt);
+        const horiz = Math.cos(orbitPitch) * orbitRadius;
+        rigTargetPos.set(
+          orbitFocusVec.x + Math.sin(orbitYaw) * horiz,
+          orbitFocusVec.y + Math.sin(orbitPitch) * orbitRadius,
+          orbitFocusVec.z + Math.cos(orbitYaw) * horiz
+        );
+        cameraRig.position.lerp(rigTargetPos, 1 - Math.exp(-8 * dt));
+        cameraRig.updateMatrixWorld();
+        camera.position.set(0, 0, 0);
+        camera.lookAt(orbitFocusVec);
+      } else {
         const seat = getStadiumSeatById(currentSeatId);
-        if (seat) {
+        if (cameraMode === 'pitch') {
+          rigTargetPos.set(0, 14.5, 42);
+          baseYaw = 0;
+        } else if (cameraMode === 'screen') {
+          rigTargetPos.set(0, 18.5, 6);
+          baseYaw = 0;
+        } else if (seat) {
+          rigTargetPos.set(seat.eyePosition.x, seat.eyePosition.y, seat.eyePosition.z);
+          baseYaw = seat.facingYaw;
+        } else {
+          rigTargetPos.set(0, 8.8, 46);
+          baseYaw = 0;
+        }
+        cameraRig.position.lerp(rigTargetPos, 1 - Math.exp(-8 * dt));
+
+        if (cameraMode === 'screen' || screenZoomed) {
           screenTargetVec.set(
-            STADIUM_DIMENSIONS.screenCenter.x - seat.eyePosition.x,
-            STADIUM_DIMENSIONS.screenCenter.y - seat.eyePosition.y,
-            STADIUM_DIMENSIONS.screenCenter.z - seat.eyePosition.z
+            STADIUM_DIMENSIONS.screenCenter.x - cameraRig.position.x,
+            STADIUM_DIMENSIONS.screenCenter.y - cameraRig.position.y,
+            STADIUM_DIMENSIONS.screenCenter.z - cameraRig.position.z
           );
           const screenPitch = Math.atan2(
             screenTargetVec.y,
@@ -672,15 +785,17 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
           targetLookPitch = THREE.MathUtils.damp(targetLookPitch, screenPitch, 4.5, dt);
           targetLookYaw = THREE.MathUtils.damp(targetLookYaw, 0, 4.5, dt);
         }
+
+        lookYaw = THREE.MathUtils.damp(lookYaw, targetLookYaw, 10, dt);
+        lookPitch = THREE.MathUtils.damp(lookPitch, targetLookPitch, 10, dt);
+        const breathing = cameraMode === 'seat' ? Math.sin(elapsed * 1.15) * 0.01 : 0;
+        camera.position.set(0, breathing, 0);
+        camera.rotation.set(lookPitch, baseYaw + lookYaw, 0);
       }
-      lookYaw = THREE.MathUtils.damp(lookYaw, targetLookYaw, 10, dt);
-      lookPitch = THREE.MathUtils.damp(lookPitch, targetLookPitch, 10, dt);
-      const breathing = Math.sin(elapsed * 1.15) * 0.012;
-      camera.position.set(0, breathing, 0);
-      camera.rotation.set(lookPitch, baseYaw + lookYaw, 0);
 
       // Throttled broadcast of own head direction (~6 Hz, only when actually moving)
       if (
+        cameraMode === 'seat' &&
         wallNow - lastLookEmitMs > 165 &&
         (Math.abs(lookYaw - lastEmittedYaw) > 0.015 ||
           Math.abs(lookPitch - lastEmittedPitch) > 0.015)
@@ -784,6 +899,52 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
     },
     setScreenZoom: (zoomed) => {
       screenZoomed = zoomed;
+      if (zoomed && cameraMode === 'orbit') {
+        cameraMode = 'seat';
+      }
+    },
+    setCameraMode: (mode) => {
+      cameraMode = mode;
+      if (mode === 'screen') {
+        screenZoomed = true;
+      } else {
+        screenZoomed = false;
+      }
+      if (mode === 'pitch') {
+        targetLookYaw = 0;
+        targetLookPitch = -0.06;
+      } else if (mode === 'seat') {
+        targetLookYaw = 0;
+        targetLookPitch = 0.04;
+      } else if (mode === 'orbit') {
+        targetOrbitYaw = 0.42;
+        targetOrbitPitch = 0.42;
+        targetOrbitRadius = 112;
+      }
+    },
+    nudgeLook: (deltaYaw, deltaPitch) => {
+      if (cameraMode === 'orbit') {
+        targetOrbitYaw += deltaYaw;
+        targetOrbitPitch = Math.max(0.14, Math.min(1.22, targetOrbitPitch + deltaPitch));
+      } else {
+        const clamped = clampHeadLook(targetLookYaw + deltaYaw, targetLookPitch + deltaPitch);
+        targetLookYaw = clamped.yaw;
+        targetLookPitch = clamped.pitch;
+      }
+    },
+    zoomBy: (delta) => {
+      applyViewZoomDelta(delta);
+    },
+    resetView: () => {
+      screenZoomed = false;
+      if (cameraMode === 'orbit') {
+        targetOrbitYaw = 0.42;
+        targetOrbitPitch = 0.42;
+        targetOrbitRadius = 112;
+      } else {
+        targetLookYaw = 0;
+        targetLookPitch = cameraMode === 'pitch' ? -0.06 : 0.04;
+      }
     },
     setGyroEnabled: async (enabled) => {
       if (!enabled) {
@@ -978,7 +1139,10 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
       unobserveResize();
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       window.removeEventListener('deviceorientation', onDeviceOrientation);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('wheel', onWheel);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       cleanupVideoSources();
