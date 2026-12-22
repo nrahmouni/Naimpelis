@@ -16,6 +16,7 @@ import { triggerHaptic } from '../utils/haptics';
 import { PosterImage } from './ui/PosterImage';
 import { LanguageBadge } from './ui/LanguageBadge';
 import { studioFetch } from '../utils/studioApi';
+import { MovieSubtitlesPanel } from './catalog/MovieSubtitlesPanel';
 
 function decodeUiHtmlEntities(raw: string | undefined | null): string {
   const s = String(raw || '');
@@ -71,8 +72,10 @@ export const MoviePlaybackDock: React.FC<MoviePlaybackDockProps> = ({
   const [aiAnswer, setAiAnswer] = useState<string | null>(null);
   const [aiSources, setAiSources] = useState<Array<{ title: string; uri: string }>>([]);
   const [aiBusy, setAiBusy] = useState(false);
+  const [subtitlesOpen, setSubtitlesOpen] = useState(false);
 
   useEffect(() => {
+    setSubtitlesOpen(false);
     setAiAnswer((prev) => (prev === null ? prev : null));
     setAiSources((prev) => (prev.length === 0 ? prev : []));
     setAiQuery((prev) => (prev === '' ? prev : ''));
@@ -348,6 +351,34 @@ export const MoviePlaybackDock: React.FC<MoviePlaybackDockProps> = ({
               </div>
             </div>
           )}
+
+          {/* Downloadable .SRT Subtitles */}
+          <details
+            open={subtitlesOpen}
+            onToggle={(e) => setSubtitlesOpen(e.currentTarget.open)}
+            className="rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] overflow-hidden group"
+          >
+            <summary className="px-4 py-3 flex items-center justify-between gap-2 text-xs font-bold text-zinc-200 hover:text-white cursor-pointer select-none">
+              <span>
+                {pickLang(lang, {
+                  es: 'Subtítulos de la película (.SRT)',
+                  ca: 'Subtítols de la pel·lícula (.SRT)',
+                  en: 'Movie subtitles (.SRT)',
+                })}
+              </span>
+              <ChevronDown className="w-4 h-4 text-zinc-400 transition-transform group-open:rotate-180 shrink-0" />
+            </summary>
+            <div className="px-4 pb-4 pt-1">
+              <MovieSubtitlesPanel
+                tmdbId={movie.tmdbId || details?.tmdbId}
+                title={title}
+                year={year}
+                mediaType={isSeriesDock ? 'tv' : 'movie'}
+                lang={lang}
+                active={subtitlesOpen}
+              />
+            </div>
+          </details>
 
           {/* RiffanAI In-Player Movie Copilot */}
           <div className="rounded-lg bg-[var(--bg-obsidian)] border border-white/[0.08] p-4 space-y-2.5">

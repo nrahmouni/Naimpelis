@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { normalizeMotionLayers } from '../../shared/studioMotionLayers.ts';
+import { parseExternalRecapScriptJson } from '../../shared/studioChatPrompt.ts';
 import { editorialCandidates, editorialClipDuration } from './cineStudioEditorialPlan.ts';
 import fs from 'fs';
 import os from 'os';
@@ -332,9 +333,9 @@ async function loadProjectsFromDiskOnce(): Promise<void> {
 
 function defaultVoiceForLang(preferLang: string): string {
   const up = String(preferLang || 'ES').toUpperCase();
-  if (up === 'LAT') return 'es-MX-JorgeNeural';
-  if (up === 'EN') return 'en-US-AndrewNeural';
-  return 'es-ES-AlvaroNeural';
+  if (up === 'LAT') return 'en-US-AndrewMultilingualNeural';
+  if (up === 'EN') return 'en-US-AndrewMultilingualNeural';
+  return 'en-US-AndrewMultilingualNeural';
 }
 
 function normalizePartCount(raw: unknown): 2 | 3 | 4 | 5 | 6 {
@@ -444,7 +445,9 @@ function normalizeSubtitlePreset(raw: unknown): CineStudioSubtitlePreset {
 }
 
 function normalizeReframeMode(raw: unknown): CineStudioReframeMode {
-  return raw === 'letterbox_blur' ? 'letterbox_blur' : 'smart_pan';
+  if (raw === 'letterbox_black') return 'letterbox_black';
+  if (raw === 'letterbox_blur') return 'letterbox_blur';
+  return 'smart_pan';
 }
 
 function normalizeMusicMood(raw: unknown): CineStudioMusicMood {
@@ -472,7 +475,19 @@ function isHlsCandidateUrl(url: string): boolean {
 export async function resolveWorkingSourceCandidate(opts: {
   project: Pick<
     CineStudioProject,
-    'id' | 'title' | 'origTitle' | 'year' | 'tmdbId' | 'preferLang' | 'movidyUrl' | 'gnulaUrl' | 'vestUrl' | 'directUrl'
+    | 'id'
+    | 'title'
+    | 'origTitle'
+    | 'year'
+    | 'tmdbId'
+    | 'mediaType'
+    | 'season'
+    | 'episode'
+    | 'preferLang'
+    | 'movidyUrl'
+    | 'gnulaUrl'
+    | 'vestUrl'
+    | 'directUrl'
   >;
   internalLocalFilePath?: string;
   forceAllMirrors?: boolean;
@@ -529,6 +544,9 @@ export async function resolveWorkingSourceCandidate(opts: {
       origTitle: opts.project.origTitle,
       year: opts.project.year,
       tmdbId: opts.project.tmdbId,
+      mediaType: opts.project.mediaType,
+      season: opts.project.season,
+      episode: opts.project.episode,
       preferLang: opts.project.preferLang,
       movidyUrl: opts.project.movidyUrl,
       gnulaUrl: opts.project.gnulaUrl,
@@ -624,6 +642,7 @@ async function fetchTmdbMovieMetadataForCineStudio(opts: {
   origTitle?: string;
   year?: string;
   tmdbId?: number;
+  mediaType?: 'movie' | 'tv';
   preferLang: string;
 }): Promise<{
   tmdbId?: number;
@@ -637,6 +656,7 @@ async function fetchTmdbMovieMetadataForCineStudio(opts: {
   if (!key || !opts.title) return {};
   const tmdbLang =
     opts.preferLang === 'EN' ? 'en-US' : opts.preferLang === 'LAT' ? 'es-MX' : 'es-ES';
+  const kind = opts.mediaType === 'tv' ? 'tv' : 'movie';
 
   try {
     let targetId = opts.tmdbId && opts.tmdbId > 0 ? opts.tmdbId : 0;
@@ -645,12 +665,12 @@ async function fetchTmdbMovieMetadataForCineStudio(opts: {
         new Set([opts.title, opts.origTitle].map((v) => String(v || '').trim()).filter(Boolean))
       );
       for (const q of queries) {
-        const searchUrl = new URL('https://api.themoviedb.org/3/search/movie');
+        const searchUrl = new URL(`https://api.themoviedb.org/3/search/${kind}`);
         searchUrl.searchParams.set('api_key', key);
         searchUrl.searchParams.set('language', tmdbLang);
         searchUrl.searchParams.set('query', q);
         if (opts.year && /^\d{4}$/.test(opts.year)) {
-          searchUrl.searchParams.set('year', opts.year);
+          searchUrl.searchParams.set(kind === 'tv' ? 'first_air_date_year' : 'year', opts.year);
         }
         const sr = await fetch(searchUrl.toString(), { signal: AbortSignal.timeout(3_200) });
         if (!sr.ok) continue;
@@ -667,7 +687,7 @@ async function fetchTmdbMovieMetadataForCineStudio(opts: {
 
     if (!targetId) return {};
 
-    const detailUrl = new URL(`https://api.themoviedb.org/3/movie/${targetId}`);
+    const detailUrl = new URL(`https://api.themoviedb.org/3/${kind}/${targetId}`);
     detailUrl.searchParams.set('api_key', key);
     detailUrl.searchParams.set('language', tmdbLang);
     const dr = await fetch(detailUrl.toString(), { signal: AbortSignal.timeout(3_200) });
@@ -677,6 +697,7 @@ async function fetchTmdbMovieMetadataForCineStudio(opts: {
       overview?: string;
       tagline?: string;
       runtime?: number;
+      episode_run_time?: number[];
       poster_path?: string;
       genres?: Array<{ name?: string }>;
     };
@@ -685,7 +706,7 @@ async function fetchTmdbMovieMetadataForCineStudio(opts: {
     let tagline = String(dj.tagline || '').trim();
 
     if (!overview && tmdbLang !== 'en-US') {
-      const enUrl = new URL(`https://api.themoviedb.org/3/movie/${targetId}`);
+      const enUrl = new URL(`https://api.themoviedb.org/3/${kind}/${targetId}`);
       enUrl.searchParams.set('api_key', key);
       enUrl.searchParams.set('language', 'en-US');
       const er = await fetch(enUrl.toString(), { signal: AbortSignal.timeout(2_500) }).catch(() => null);
@@ -696,6 +717,12 @@ async function fetchTmdbMovieMetadataForCineStudio(opts: {
       }
     }
 
+    const epRuntime =
+      Array.isArray(dj.episode_run_time) && dj.episode_run_time.length > 0
+        ? dj.episode_run_time[0]
+        : undefined;
+    const resolvedRuntime = kind === 'tv' ? epRuntime || 45 : dj.runtime;
+
     return {
       tmdbId: dj.id || targetId,
       overview: overview || undefined,
@@ -705,7 +732,10 @@ async function fetchTmdbMovieMetadataForCineStudio(opts: {
         .filter(Boolean)
         .slice(0, 4),
       posterUrl: dj.poster_path ? `https://image.tmdb.org/t/p/w500${dj.poster_path}` : undefined,
-      runtimeMin: Number.isFinite(dj.runtime) && (dj.runtime || 0) > 20 ? dj.runtime : undefined,
+      runtimeMin:
+        Number.isFinite(resolvedRuntime) && (resolvedRuntime || 0) > 10
+          ? resolvedRuntime
+          : undefined,
     };
   } catch {
     return {};
@@ -865,6 +895,15 @@ async function buildInitialAnalyzingProject(
     origTitle: input.origTitle ? sanitizeClipText(input.origTitle, 80) : undefined,
     year: input.year ? String(input.year).slice(0, 8) : undefined,
     tmdbId: Number.isFinite(Number(input.tmdbId)) && Number(input.tmdbId) > 0 ? Number(input.tmdbId) : undefined,
+    mediaType: input.mediaType === 'tv' ? 'tv' : 'movie',
+    season:
+      input.mediaType === 'tv' && Number.isFinite(Number(input.season)) && Number(input.season) > 0
+        ? Math.floor(Number(input.season))
+        : undefined,
+    episode:
+      input.mediaType === 'tv' && Number.isFinite(Number(input.episode)) && Number(input.episode) > 0
+        ? Math.floor(Number(input.episode))
+        : undefined,
     poster: input.poster ? String(input.poster).slice(0, 500) : undefined,
     preferLang,
     movidyUrl: input.movidyUrl,
@@ -965,6 +1004,12 @@ async function executeAnalyzePipeline(
 ): Promise<CineStudioProject> {
   const id = project.id;
   try {
+    const rawExternalJson =
+      typeof input.externalScriptJson === 'string' ? input.externalScriptJson.trim() : '';
+    const parsedExternalScript = rawExternalJson
+      ? parseExternalRecapScriptJson(rawExternalJson)
+      : null;
+
     const [resolved, tmdbMeta] = await Promise.all([
       resolveWorkingSourceCandidate({
         project,
@@ -977,6 +1022,7 @@ async function executeAnalyzePipeline(
             origTitle: project.origTitle,
             year: project.year,
             tmdbId: project.tmdbId,
+            mediaType: project.mediaType,
             preferLang: project.preferLang,
           }),
     ]);
@@ -1049,6 +1095,191 @@ async function executeAnalyzePipeline(
         }).catch(() => []);
       }
 
+      // Fast path: external JSON script from Gemini / ChatGPT skips the slow 12-window scan completely!
+      if (parsedExternalScript) {
+        const parsedScript = parsedExternalScript;
+        if (!durationVerified) {
+          throw new Error(
+            'No se pudo verificar la duración real del vídeo para este título/episodio. Prueba otro idioma o título.'
+          );
+        }
+
+        const safePartCount = Math.max(
+          2,
+          Math.min(6, parsedScript.parts.length || project.partCount)
+        ) as 2 | 3 | 4 | 5 | 6;
+        project.partCount = safePartCount;
+        project.narrationEnabled = parsedScript.narratorCount > 0;
+        project.viralAudioMode =
+          parsedScript.narratorCount > 0 ? 'interleaved_hybrid' : 'original_only';
+        project.narrativeStyle = parsedScript.narratorCount > 0 ? 'viral_fast' : 'no_narrator';
+        project.duckingEnabled = true;
+        project.subtitlePreset = input.subtitlePreset
+          ? normalizeSubtitlePreset(input.subtitlePreset)
+          : parsedScript.captionStyle;
+        project.reframeMode = input.reframeMode
+          ? normalizeReframeMode(input.reframeMode)
+          : parsedScript.aspectLayout === '9:16_smart_pan'
+            ? 'smart_pan'
+            : parsedScript.aspectLayout === '9:16_letterbox_blur'
+              ? 'letterbox_blur'
+              : 'letterbox_black';
+
+        const maxAllowedSec = Math.max(30, sourceDurationSec - 2.5);
+        const importedScenes: CineStudioSceneClip[] = parsedScript.flatSegments.map((seg, idx) => {
+          const clampedStart = Number(
+            Math.max(0, Math.min(maxAllowedSec - 2.5, seg.startSec)).toFixed(2)
+          );
+          const clampedDur = Number(
+            Math.max(2.5, Math.min(22, seg.durationSec, sourceDurationSec - clampedStart - 0.5)).toFixed(2)
+          );
+          const isClip = seg.type === 'clip';
+          const matchedSrt =
+            isClip && !seg.dialogue && dialogueCues.length > 0
+              ? dialogueCues
+                  .filter((c) => c.startSec >= clampedStart - 0.5 && c.endSec <= clampedStart + clampedDur + 0.5)
+                  .map((c) => c.text)
+                  .join(' ')
+                  .trim()
+              : '';
+          const finalSubText = isClip ? seg.dialogue || matchedSrt : seg.text;
+          const clipWordTimestamps =
+            isClip && finalSubText
+              ? estimateWordTimestampsProportional(finalSubText, clampedDur)
+              : [];
+          return {
+            id: `sc_${idx + 1}`,
+            partIndex: Math.min(safePartCount - 1, Math.max(0, seg.partIndex)),
+            actTitle: sanitizeClipText(seg.reason || (isClip ? 'Escena original' : 'Narración'), 60),
+            sourceStartSec: clampedStart,
+            sourceDurationSec: clampedDur,
+            trimInSec: 0,
+            trimOutSec: 0,
+            speed: 1,
+            transition: 'cut',
+            narrationText: isClip ? '' : seg.text,
+            subtitleText: finalSubText,
+            wordTimestamps: clipWordTimestamps,
+            keepOriginalDialogue: isClip,
+            narrationDelaySec: 0,
+            originalVolume: isClip ? 1.0 : 0.16,
+            focalPanRatio: seg.camera === 'pan_center' ? 0.5 : 0.5,
+            audioPeakScore: isClip ? 0.85 : 0.55,
+            sceneSummary: sanitizeClipText(isClip ? seg.dialogue || seg.reason : seg.text, 140),
+            cameraCue: seg.camera,
+          };
+        });
+
+        project.candidatePool = importedScenes.map((sc, idx) => ({
+          id: `cand_${idx + 1}`,
+          startSec: sc.sourceStartSec,
+          durationSec: sc.sourceDurationSec,
+          partHint: sc.partIndex,
+          audioPeakScore: sc.audioPeakScore,
+          motionScore: 0.65,
+          focalPanRatio: sc.focalPanRatio,
+          sceneTag: sc.keepOriginalDialogue ? 'dialogue_clip' : 'narrator_cut',
+          isDarkOrStatic: false,
+        }));
+
+        if (parsedScript.narratorCount > 0) {
+          project.progressPct = 55;
+          project.statusMessage = `Sintetizando ${parsedScript.narratorCount} locuciones con voz neuronal humana...`;
+          await persistProjectToDisk(project);
+          broadcastProjectUpdate(project);
+
+          const narratorIndices = importedScenes
+            .map((sc, idx) => (sc.keepOriginalDialogue || !sc.narrationText ? -1 : idx))
+            .filter((idx) => idx >= 0);
+          let doneTts = 0;
+          const TTS_BATCH = 4;
+          for (let i = 0; i < narratorIndices.length; i += TTS_BATCH) {
+            const batchIndices = narratorIndices.slice(i, i + TTS_BATCH);
+            await Promise.all(
+              batchIndices.map(async (sceneIdx) => {
+                const sc = importedScenes[sceneIdx];
+                const stem = `tts_${sc.id}`;
+                const tts = await synthesizeNarrationWithTimestamps({
+                  text: sc.narrationText,
+                  voiceId: project.voiceId,
+                  voiceProvider: project.voiceProvider,
+                  voiceRate: project.voiceRate,
+                  preferLang: project.preferLang,
+                  outputDir: projectDir,
+                  fileStem: stem,
+                }).catch(() => null);
+                if (tts?.ok && tts.audioPath) {
+                  const fileName = path.basename(tts.audioPath);
+                  sc.narrationAudioFile = tts.audioPath;
+                  sc.narrationAudioUrl = `/api/cinestudio/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(fileName)}`;
+                  sc.narrationDurationSec = tts.durationSec;
+                  sc.wordTimestamps = tts.wordTimestamps;
+                }
+              })
+            );
+            doneTts += batchIndices.length;
+            project.progressPct = Math.min(94, 55 + Math.round((doneTts / Math.max(1, narratorIndices.length)) * 38));
+            project.statusMessage = `Voz humana lista: ${doneTts}/${narratorIndices.length} locuciones...`;
+            await persistProjectToDisk(project);
+            broadcastProjectUpdate(project);
+          }
+        }
+
+        project.scenes = importedScenes;
+        project.outputs = {
+          ...project.outputs,
+          socialCopy: {
+            youtubeTitle: parsedScript.parts[0]?.hookTitle || project.title,
+            tiktokHook: parsedScript.parts[0]?.hookTitle || project.title,
+            description: tmdbMeta.overview || `Resumen vertical de ${project.title}`,
+            hashtags: ['#cine', '#resumen', '#peliculas', '#series'],
+            chaptersText: parsedScript.parts
+              .map((p) => `Parte ${p.partNumber}: ${p.hookTitle}`)
+              .join('\n'),
+          },
+          partSocialCopy: parsedScript.parts.map((p) => ({
+            partIndex: p.partNumber - 1,
+            tiktokHook: p.hookTitle,
+            tiktokCaption: p.cliffhanger
+              ? `${p.hookTitle} · ${p.cliffhanger}`
+              : `${project.title} — Parte ${p.partNumber}`,
+            tiktokHashtags: ['#cine', '#resumen', '#fyp'],
+          })),
+        };
+        project.synopsis = tmdbMeta.overview || buildDeterministicSynopsis(project);
+        project.analysis = {
+          streamResolved: true,
+          sourceKind: resolved.sourceKind,
+          sourceDurationSec,
+          sourceWidth,
+          sourceHeight,
+          detectedAudioStreams,
+          detectedSubtitleTracks,
+          extractedSubtitleCuesCount: dialogueCues.length,
+          detectedSceneCutsSec: importedScenes.map((s) => s.sourceStartSec),
+          peakMomentsSec: importedScenes
+            .filter((s) => s.keepOriginalDialogue)
+            .map((s) => s.sourceStartSec),
+          visualSamplesAnalyzed: importedScenes.length,
+          antiSpoilerMaxSec: project.spoilerFree ? Math.round(sourceDurationSec * 0.68) : null,
+          strategyUsed: 'multimodal_vision_subtitles',
+          analyzedAt: Date.now(),
+        };
+        project.status = 'ready';
+        project.progressPct = 100;
+        const missingVoices = importedScenes.filter(
+          (sc) => !sc.keepOriginalDialogue && !sc.narrationAudioFile
+        ).length;
+        project.statusMessage = missingVoices
+          ? `Guion JSON cargado (${importedScenes.length} bloques · ${missingVoices} voces pendientes al exportar).`
+          : `Guion JSON listo: ${parsedScript.narratorCount} narraciones con voz humana + ${parsedScript.clipCount} clips originales.`;
+        project.updatedAt = Date.now();
+        await persistProjectToDisk(project);
+        broadcastProjectUpdate(project);
+        await pruneOldProjectsIfNeeded();
+        return project;
+      }
+
       project.progressPct = 38;
       project.statusMessage = 'Analizando cortes de escena, picos de audio y fotogramas...';
       await persistProjectToDisk(project);
@@ -1071,6 +1302,12 @@ async function executeAnalyzePipeline(
         detectedSceneCutsSec = sampled.detectedSceneCutsSec;
         peakMomentsSec = sampled.peakMomentsSec;
       }
+    }
+
+    if (parsedExternalScript) {
+      throw new Error(
+        'No se pudo resolver una fuente de vídeo real para este título/episodio. Prueba otro idioma o título.'
+      );
     }
 
     if (project.editorialEvidence) {

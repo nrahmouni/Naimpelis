@@ -104,6 +104,9 @@ export interface MovieRecapJobRecord {
 
 export interface StartMovieRecapParams {
   tmdbId?: number;
+  mediaType?: 'movie' | 'tv';
+  season?: number;
+  episode?: number;
   title: string;
   origTitle?: string;
   year?: string;
@@ -522,11 +525,16 @@ export async function resolveMovieStreamCandidatesForRecap(
   }
 
   const buildQuery = (useDirectOnly: boolean) => {
+    const isSeries = params.mediaType === 'tv';
     const qs = new URLSearchParams({
-      mediaType: 'movie',
+      mediaType: isSeries ? 'tv' : 'movie',
       title: params.title,
       preferLang: params.preferLang || 'ES',
     });
+    if (isSeries) {
+      if (params.season && params.season > 0) qs.set('season', String(Math.floor(params.season)));
+      if (params.episode && params.episode > 0) qs.set('episode', String(Math.floor(params.episode)));
+    }
     if (useDirectOnly) qs.set('directOnly', '1');
     if (params.tmdbId && params.tmdbId > 0) qs.set('tmdbId', String(params.tmdbId));
     if (params.origTitle) qs.set('origTitle', params.origTitle);

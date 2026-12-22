@@ -39,6 +39,7 @@ import {
   MediaDetailsCastAndSimilar,
   MediaDetailsHero,
 } from './catalog/MediaDetailsSections';
+import { MovieSubtitlesPanel } from './catalog/MovieSubtitlesPanel';
 
 export type MovieAudioLangPreference = 'ES' | 'LAT' | 'VOSE' | 'EN';
 
@@ -84,9 +85,11 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const [queuedFeedback, setQueuedFeedback] = useState(false);
   const [releaseAlertActive, setReleaseAlertActive] = useState(false);
   const [releaseAlertBusy, setReleaseAlertBusy] = useState(false);
+  const [subtitlesOpen, setSubtitlesOpen] = useState(false);
   const resolvedTmdbForAlert = Number(item?.tmdbId || details?.tmdbId || 0);
 
   useEffect(() => {
+    setSubtitlesOpen(false);
     if (!resolvedTmdbForAlert) {
       setReleaseAlertActive(false);
       return;
@@ -776,21 +779,47 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
           </p>
 
           {/* Secondary collapsible options below synopsis */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <details className="rtv-media-advanced group rounded-xl bg-[#121219] overflow-hidden">
+          <div className="grid grid-cols-1 gap-2.5">
+            <details
+              open={subtitlesOpen}
+              onToggle={(e) => setSubtitlesOpen(e.currentTarget.open)}
+              className="rtv-media-advanced group rounded-xl bg-[#121219] overflow-hidden"
+            >
               <summary className="px-4 py-3 flex items-center justify-between gap-2 text-[13px] sm:text-sm font-semibold text-zinc-200 hover:text-white cursor-pointer select-none">
-                <span>{pickLang(lang, { es: 'Audio y subtítulos', ca: 'Àudio i subtítols', en: 'Audio & subtitles' })}</span>
+                <span>
+                  {pickLang(lang, {
+                    es: 'Audio y subtítulos (.SRT)',
+                    ca: 'Àudio i subtítols (.SRT)',
+                    en: 'Audio & subtitles (.SRT)',
+                  })}
+                </span>
                 <ChevronDown className="w-4 h-4 text-zinc-400 transition-transform group-open:rotate-180 shrink-0" />
               </summary>
-              <div className="px-4 pb-4 pt-1">
-                <button type="button" onClick={() => playAudio('ES', true)} className="min-h-11 px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] flex items-center gap-2 text-[13px] sm:text-sm font-medium text-white disabled:opacity-60 cursor-pointer">
-                  <RotateCw size={16} aria-hidden="true" />
-                  {pickLang(lang, { es: 'Buscar de nuevo en castellano', ca: 'Tornar a cercar en castellà', en: 'Search again in Spanish' })}
-                </button>
+              <div className="px-4 pb-4 pt-1 space-y-4">
+                <MovieSubtitlesPanel
+                  tmdbId={item.tmdbId || details?.tmdbId}
+                  title={title}
+                  year={year}
+                  mediaType={isSeries ? 'tv' : 'movie'}
+                  lang={lang}
+                  active={subtitlesOpen}
+                />
+                {!isSeries && (
+                  <button
+                    type="button"
+                    onClick={() => playAudio('ES', true)}
+                    className="min-h-11 px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] flex items-center gap-2 text-[13px] sm:text-sm font-medium text-white disabled:opacity-60 cursor-pointer"
+                  >
+                    <RotateCw size={16} aria-hidden="true" />
+                    {pickLang(lang, {
+                      es: 'Buscar de nuevo en castellano',
+                      ca: 'Tornar a cercar en castellà',
+                      en: 'Search again in Spanish',
+                    })}
+                  </button>
+                )}
               </div>
             </details>
-
-
           </div>
 
           {loading ? (

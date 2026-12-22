@@ -3,9 +3,9 @@ import { editorialCandidates, selectEditorialCandidates } from './cineStudioEdit
 import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
-import { Communicate } from 'edge-tts-universal';
 import JSZip from 'jszip';
 import { logger } from '../utils/logger.ts';
+import { synthesizeEdgeNeuralMp3 } from './neuralEdgeTts.ts';
 import { karaokeWordCentiseconds, normalizeCaptionWords, captionGroupSize } from '../../shared/studioCaptionMotion.ts';
 import { buildMotionLayerAss } from '../../shared/studioMotionLayers.ts';
 import type { MoviePlotContext } from './studioMovieContext.ts';
@@ -299,6 +299,7 @@ export function estimateWordTimestampsProportional(
 }
 
 let edgeTtsCircuitBrokenUntil = 0;
+let edgeTtsConsecutiveFailures = 0;
 
 function withHardTimeout<T>(promise: Promise<T>, timeoutMs: number, fallbackValue: T): Promise<T> {
   return new Promise<T>((resolve) => {
@@ -395,11 +396,10 @@ export async function synthesizeNarrationWithTimestamps(opts: {
     opts.voiceId && !opts.voiceId.startsWith('gemini:')
       ? opts.voiceId
       : opts.preferLang === 'LAT'
-        ? 'es-MX-JorgeNeural'
+        ? 'en-US-AndrewMultilingualNeural'
         : opts.preferLang === 'EN'
-          ? 'en-US-AndrewNeural'
-          : 'es-ES-AlvaroNeural';
-
+          ? 'en-US-AndrewMultilingualNeural'
+          : 'en-US-AndrewMultilingualNeural';
 
   const tryEdgeTts = async (): Promise<SynthesizedSpeechResult | null> => {
     if (Date.now() < edgeTtsCircuitBrokenUntil || opts.signal?.aborted) {
@@ -408,44 +408,28 @@ export async function synthesizeNarrationWithTimestamps(opts: {
     const runStream = async (): Promise<SynthesizedSpeechResult | null> => {
       try {
         const mp3Path = path.join(opts.outputDir, `${opts.fileStem}.mp3`);
-        const comm = new Communicate(cleanText, {
-          voice: resolvedVoiceId,
-          rate: rateStr,
-          connectionTimeout: 3_500,
+        const synth = await synthesizeEdgeNeuralMp3({
+          text: cleanText,
+          voiceId: resolvedVoiceId,
+          rateStr,
+          timeoutMs: 9_500,
+          signal: opts.signal,
         });
-        const audioChunks: Buffer[] = [];
-        const wordTimestamps: CineStudioWordTimestamp[] = [];
-        for await (const chunk of comm.stream()) {
-          if (opts.signal?.aborted) return null;
-          if (chunk.type === 'audio' && chunk.data) {
-            audioChunks.push(chunk.data);
-          } else if (
-            chunk.type === 'WordBoundary' &&
-            typeof chunk.offset === 'number' &&
-            typeof chunk.duration === 'number' &&
-            chunk.text
-          ) {
-            const startSec = chunk.offset / 10_000_000;
-            const durSec = Math.max(0.08, chunk.duration / 10_000_000);
-            wordTimestamps.push({
-              text: chunk.text.trim(),
-              startSec: Number(startSec.toFixed(3)),
-              endSec: Number((startSec + durSec).toFixed(3)),
-            });
-          }
-        }
-        if (audioChunks.length === 0) return null;
-        await fs.promises.writeFile(mp3Path, Buffer.concat(audioChunks));
+        if (!synth.audioBuffer.length) return null;
+        await fs.promises.writeFile(mp3Path, synth.audioBuffer);
         const probed =
           (await probeClipDurationSec(mp3Path)) ||
-          (wordTimestamps.length > 0 ? wordTimestamps[wordTimestamps.length - 1].endSec + 0.25 : 4);
+          (synth.wordTimestamps.length > 0
+            ? synth.wordTimestamps[synth.wordTimestamps.length - 1].endSec + 0.25
+            : 4);
+        edgeTtsConsecutiveFailures = 0;
         return {
           ok: true,
           audioPath: mp3Path,
           durationSec: Number(probed.toFixed(2)),
           wordTimestamps:
-            wordTimestamps.length > 0
-              ? wordTimestamps
+            synth.wordTimestamps.length > 0
+              ? synth.wordTimestamps
               : estimateWordTimestampsProportional(cleanText, probed),
           providerUsed: 'edge',
         };
@@ -455,10 +439,13 @@ export async function synthesizeNarrationWithTimestamps(opts: {
       }
     };
 
-    const timed = await withHardTimeout(runStream(), 3_800, null);
+    const timed = await withHardTimeout(runStream(), 10_000, null);
     if (!timed) {
-      edgeTtsCircuitBrokenUntil = Date.now() + 10 * 60_000;
-      logger.info('cinestudio_edge_tts_circuit_opened_http_fallback');
+      edgeTtsConsecutiveFailures += 1;
+      if (edgeTtsConsecutiveFailures >= 2) {
+        edgeTtsCircuitBrokenUntil = Date.now() + 30_000;
+        logger.info('cinestudio_edge_tts_circuit_opened_30s');
+      }
     }
     return timed;
   };
@@ -1528,14 +1515,15 @@ export async function renderCineStudioSceneClip(opts: {
       : effectiveAudioMode === 'interleaved_hybrid'
         ? Math.max(0, Math.min(8, opts.project.interleaveLeadInSec ?? 2.4))
         : 0;
+  const ttsPadSec = requestedNarDelaySec > 0.2 ? 1.15 : 0.25;
   const ttsDur =
     opts.project.narrationEnabled &&
     effectiveAudioMode !== 'original_only' &&
     !opts.scene.keepOriginalDialogue &&
     opts.scene.narrationDurationSec
-      ? opts.scene.narrationDurationSec + requestedNarDelaySec + 1.35
+      ? opts.scene.narrationDurationSec + requestedNarDelaySec + ttsPadSec
       : 0;
-  const finalTargetDur = Math.max(3, Math.min(90, Math.max(scaledVideoDur, ttsDur)));
+  const finalTargetDur = Math.max(2.5, Math.min(90, Math.max(scaledVideoDur, ttsDur)));
   const sourceExtractDur = Math.max(3, Math.ceil(finalTargetDur * speed) + 1);
   if (
     opts.hlsTimeline &&
@@ -1820,6 +1808,10 @@ export async function renderCineStudioSceneClip(opts: {
       vFilters.push(
         `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${targetW}:${targetH}:max(0\\,min(iw-${targetW}\\,(iw-${targetW})*${pan.toFixed(3)})):(ih-${targetH})/2,setsar=1[vbase]`
       );
+    } else if (opts.project.aspectRatio === '9:16' && opts.project.reframeMode === 'letterbox_black') {
+      vFilters.push(
+        `[0:v]${vPrep},scale=${zoomW}:-2:force_original_aspect_ratio=decrease:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[vbase]`
+      );
     } else if (opts.project.aspectRatio === '9:16') {
       vFilters.push(
         `[0:v]${vPrep},split=2[bg][fg];` +
@@ -2049,14 +2041,15 @@ export async function renderCineStudioSceneClip(opts: {
       typeof opts.scene.originalVolume === 'number' && Number.isFinite(opts.scene.originalVolume)
         ? opts.scene.originalVolume
         : defaultVol;
-    // In interleaved mode with sidechain ducking, keep base movie audio near 100% (0.96) so it plays at full volume before and after the guided voiceover, and ducks automatically only while the guided voice speaks!
+    // In interleaved mode with intra-scene lead-in (narDelaySec > 0.3), keep base movie audio near 100%
+    // so it plays loud before voiceover enters; for dedicated narrator beats (narDelaySec <= 0.3), respect rawUserVol (e.g. 0.16).
     const origVol = isPureOriginalMode
       ? Math.max(0.85, Math.min(1.3, rawUserVol >= 0.8 ? rawUserVol : 1.05))
-      : isInterleavedScene && opts.project.duckingEnabled
+      : isInterleavedScene && opts.project.duckingEnabled && narDelaySec > 0.3
         ? Math.max(0.88, Math.min(1.15, rawUserVol >= 0.7 ? rawUserVol : 0.96))
         : opts.scene.keepOriginalDialogue
           ? Math.max(0.75, Math.min(1.2, rawUserVol))
-          : Math.max(0.12, Math.min(0.96, rawUserVol));
+          : Math.max(0.10, Math.min(0.96, rawUserVol));
 
     const atempoChain =
       Math.abs(speed - 1) > 0.02 ? `,atempo=${Math.max(0.5, Math.min(2.0, speed)).toFixed(2)}` : '';

@@ -2,8 +2,12 @@ import fs from 'fs';
 import express from 'express';
 import { createSlidingWindowRateLimiter, asyncHandler } from '../middleware/errorHandler.ts';
 import { logger } from '../utils/logger.ts';
-import type { CineStudioAiAssistAction } from '../../shared/cineStudioTypes.ts';
+import {
+  CINE_STUDIO_VOICES,
+  type CineStudioAiAssistAction,
+} from '../../shared/cineStudioTypes.ts';
 import { getCineStudioAiCapabilitiesManifest } from '../services/cineStudioDeterministicHelpers.ts';
+import { synthesizeEdgeNeuralMp3 } from '../services/neuralEdgeTts.ts';
 import {
   analyzeAndCreateCineStudioProject,
   createCineStudioProjectZipStream,
@@ -249,6 +253,48 @@ export function registerCineStudioRoutes(app: express.Application): void {
         return;
       }
       res.json({ ok: true, success: true, project: result.project, scene: result.scene });
+    })
+  );
+
+  const voicePreviewCache = new Map<string, { buf: Buffer; expiresAt: number }>();
+
+  app.post(
+    '/api/cinestudio/voice-preview',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const requestedId = String(req.body?.voiceId || '').trim();
+      const allowedVoice = CINE_STUDIO_VOICES.find((v) => v.id === requestedId) || CINE_STUDIO_VOICES[0];
+      const sampleText =
+        allowedVoice.lang === 'LAT'
+          ? 'Cuando abrieron la puerta, nadie esperaba lo que había del otro lado.'
+          : 'Cuando la nave aterrizó en el bosque, nadie imaginó lo que iba a ocurrir.';
+
+      const cached = voicePreviewCache.get(allowedVoice.id);
+      if (cached && cached.expiresAt > Date.now()) {
+        res.setHeader('Content-Type', 'audio/mpeg');
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        res.send(cached.buf);
+        return;
+      }
+
+      try {
+        const synth = await synthesizeEdgeNeuralMp3({
+          text: sampleText,
+          voiceId: allowedVoice.id,
+          rateStr: '+4%',
+          timeoutMs: 9_000,
+        });
+        voicePreviewCache.set(allowedVoice.id, {
+          buf: synth.audioBuffer,
+          expiresAt: Date.now() + 30 * 60 * 1000,
+        });
+        res.setHeader('Content-Type', 'audio/mpeg');
+        res.setHeader('Cache-Control', 'public, max-age=3600');
+        res.send(synth.audioBuffer);
+      } catch (err) {
+        logger.warn({ err: (err as Error)?.message, voiceId: allowedVoice.id }, 'cinestudio_voice_preview_failed');
+        res.status(502).json({ ok: false, error: 'No se pudo generar la prueba de voz neuronal.' });
+      }
     })
   );
 

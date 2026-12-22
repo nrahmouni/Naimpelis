@@ -9,6 +9,7 @@ import {
   Download,
   ExternalLink,
   FileArchive,
+  FileText,
   Film,
   Loader2,
   Play,
@@ -17,16 +18,20 @@ import {
   Share2,
   ShieldCheck,
   Square,
+  Subtitles,
   Tv,
+  Upload,
   Volume2,
   Zap,
 } from 'lucide-react';
 import type { AppLanguage, CatalogMovie } from '../../types';
-import type {
-  CineStudioColorGrade,
-  CineStudioPartBannerStyle,
-  CineStudioProject,
-  CineStudioSubtitlePreset,
+import {
+  CINE_STUDIO_VOICES,
+  type CineStudioColorGrade,
+  type CineStudioPartBannerStyle,
+  type CineStudioProject,
+  type CineStudioReframeMode,
+  type CineStudioSubtitlePreset,
 } from '../../../shared/cineStudioTypes';
 import { useCineStudioStore } from '../../store/useCineStudioStore';
 import { useDriveStore } from '../../store/useDriveStore';
@@ -41,6 +46,14 @@ import { StudioMotionCaptionPreview } from './StudioMotionCaptionPreview';
 import { MotionProgressRing } from '../../design-system/primitives/MotionProgressRing';
 import { StudioMotionLayerEditor } from './StudioMotionLayerEditor';
 import { normalizeMotionLayers } from '../../../shared/studioMotionLayers';
+import {
+  buildMovieRecapChatPrompt,
+  convertSubtitleToSrt,
+  formatSubtitleSourceLabel,
+  parseExternalRecapScriptJson,
+  suggestSrtFileName,
+  type RemoteSubtitleTrack,
+} from '../../../shared/studioChatPrompt';
 
 interface CineStudioProWorldViewProps {
   lang: AppLanguage;
@@ -146,6 +159,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [showRadarModalForSceneId, setShowRadarModalForSceneId] = useState<string | null>(null);
 
   const [movieQuery, setMovieQuery] = useState('');
+  const [searchMediaKind, setSearchMediaKind] = useState<'movie' | 'tv'>('movie');
+  const [seriesSeason, setSeriesSeason] = useState<number>(1);
+  const [seriesEpisode, setSeriesEpisode] = useState<number>(1);
   const [searchHits, setSearchHits] = useState<CatalogMovie[]>([]);
   const [searchingCatalog, setSearchingCatalog] = useState(false);
   const [chosenMovie, setChosenMovie] = useState<CatalogMovie | null>(null);
@@ -154,12 +170,22 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [newPartCount, setNewPartCount] = useState<2 | 3 | 4 | 5 | 6>(3);
   const [newDurationMin, setNewDurationMin] = useState<1 | 2 | 3 | 4 | 5 | 6 | 10>(5);
   const [newSpoilerFree, setNewSpoilerFree] = useState(true);
+  const [selectedVoiceId, setSelectedVoiceId] = useState<string>(CINE_STUDIO_VOICES[0].id);
+  const [voicePreviewBusy, setVoicePreviewBusy] = useState(false);
+  const [newReframeMode, setNewReframeMode] = useState<CineStudioReframeMode>('letterbox_black');
+  const [externalScriptJson, setExternalScriptJson] = useState('');
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
   const [subtitleFile, setSubtitleFile] = useState<{
     movieKey: string;
     content?: string;
     name?: string;
   }>({ movieKey: '' });
+  const [subTracks, setSubTracks] = useState<RemoteSubtitleTrack[]>([]);
+  const [subSearchStatus, setSubSearchStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
+  const [subBusyId, setSubBusyId] = useState<string | null>(null);
+  const [lastDownloadedSubName, setLastDownloadedSubName] = useState<string | null>(null);
+  const [promptCopied, setPromptCopied] = useState(false);
+  const [showPromptPreview, setShowPromptPreview] = useState(false);
 
   const [playheadSec, setPlayheadSec] = useState(0);
   const [monitorMode, setMonitorMode] = useState<'storyboard' | 'clip_preview' | 'rendered'>('storyboard');
@@ -179,12 +205,21 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   } | null>(null);
 
   const toastTimerRef = useRef<number | null>(null);
+  const promptCopiedTimerRef = useRef<number | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
+  const subSearchAbortRef = useRef<AbortController | null>(null);
+  const subDownloadAbortRef = useRef<AbortController | null>(null);
+  const voicePreviewAbortRef = useRef<AbortController | null>(null);
+  const voicePreviewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const voicePreviewUrlRef = useRef<string | null>(null);
   const searchDebounceRef = useRef<number | null>(null);
   const prevProjectIdRef = useRef<string | null>(null);
   const prevProjectStatusRef = useRef<string | null>(null);
 
-  const storyMovieKey = chosenMovie ? String(chosenMovie.tmdbId || chosenMovie.id) : '';
+  const isChosenSeries = Boolean(chosenMovie && (chosenMovie.mediaType === 'tv' || searchMediaKind === 'tv'));
+  const storyMovieKey = chosenMovie
+    ? `${chosenMovie.tmdbId || chosenMovie.id}:${isChosenSeries ? `s${seriesSeason}e${seriesEpisode}` : 'm'}`
+    : '';
   const currentSubContent = subtitleFile.movieKey === storyMovieKey ? subtitleFile.content : undefined;
   const currentSubName = subtitleFile.movieKey === storyMovieKey ? subtitleFile.name : undefined;
 
@@ -203,11 +238,25 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     void loadProjects();
     return () => {
       searchAbortRef.current?.abort();
+      subSearchAbortRef.current?.abort();
+      subDownloadAbortRef.current?.abort();
+      voicePreviewAbortRef.current?.abort();
+      if (voicePreviewAudioRef.current) {
+        voicePreviewAudioRef.current.pause();
+        voicePreviewAudioRef.current = null;
+      }
+      if (voicePreviewUrlRef.current) {
+        URL.revokeObjectURL(voicePreviewUrlRef.current);
+        voicePreviewUrlRef.current = null;
+      }
       if (searchDebounceRef.current !== null) {
         window.clearTimeout(searchDebounceRef.current);
       }
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
+      }
+      if (promptCopiedTimerRef.current !== null) {
+        window.clearTimeout(promptCopiedTimerRef.current);
       }
     };
   }, [loadProjects]);
@@ -246,6 +295,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   useEffect(() => {
     if (seedMovie) {
       setChosenMovie(seedMovie);
+      setSearchMediaKind(seedMovie.mediaType === 'tv' ? 'tv' : 'movie');
       setMovieQuery(seedMovie.title);
       setSearchHits([]);
       setMobileStep('create');
@@ -275,13 +325,367 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         return;
       }
       setSubtitleFile({ movieKey: storyMovieKey, content: value, name: file.name });
+      setLastDownloadedSubName(file.name);
     } catch {
       notify('No se pudo leer el archivo de subtítulos.');
     }
   };
 
-  const runCatalogSearch = async (q: string) => {
+  const fetchMovieSubtitles = async (
+    movie: CatalogMovie,
+    seriesOpts?: { isSeries: boolean; season: number; episode: number }
+  ) => {
+    const tmdbParam = movie.tmdbId ? String(movie.tmdbId).replace(/\D/g, '') : '';
+    const titleParam = movie.title.trim();
+    if (!tmdbParam && !titleParam) return;
+    const isSeries = seriesOpts ? seriesOpts.isSeries : movie.mediaType === 'tv';
+
+    subSearchAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    subSearchAbortRef.current = ctrl;
+    setSubSearchStatus('loading');
+    setSubTracks([]);
+
+    try {
+      const qs = new URLSearchParams();
+      if (tmdbParam) qs.set('tmdbId', tmdbParam);
+      if (titleParam) qs.set('title', titleParam);
+      qs.set('mediaType', isSeries ? 'tv' : 'movie');
+      if (isSeries) {
+        qs.set('season', String(Math.max(1, seriesOpts?.season || seriesSeason)));
+        qs.set('episode', String(Math.max(1, seriesOpts?.episode || seriesEpisode)));
+      }
+
+      const res = await fetch(`/api/subtitles/search?${qs.toString()}`, {
+        signal: ctrl.signal,
+      });
+      if (ctrl.signal.aborted) return;
+      if (!res.ok) {
+        setSubSearchStatus('error');
+        return;
+      }
+      const json = (await res.json()) as { tracks?: unknown };
+      if (ctrl.signal.aborted) return;
+
+      const parsed: RemoteSubtitleTrack[] = Array.isArray(json.tracks)
+        ? json.tracks
+            .filter((item): item is RemoteSubtitleTrack => {
+              if (!item || typeof item !== 'object') return false;
+              const rec = item as Record<string, unknown>;
+              return (
+                typeof rec.id === 'string' &&
+                typeof rec.label === 'string' &&
+                typeof rec.lang === 'string' &&
+                typeof rec.url === 'string' &&
+                rec.url.trim().length > 0
+              );
+            })
+            .map((t) => ({
+              id: t.id,
+              label: t.label,
+              lang: t.lang,
+              url: t.url,
+              ...(typeof t.source === 'string' ? { source: t.source } : {}),
+            }))
+        : [];
+      setSubTracks(parsed);
+      setSubSearchStatus('done');
+    } catch {
+      if (!ctrl.signal.aborted) {
+        setSubSearchStatus('error');
+      }
+    }
+  };
+
+  useEffect(() => {
+    subDownloadAbortRef.current?.abort();
+    setSubBusyId(null);
+    setPromptCopied(false);
+    setLastDownloadedSubName(null);
+    if (!chosenMovie) {
+      subSearchAbortRef.current?.abort();
+      setSubTracks([]);
+      setSubSearchStatus('idle');
+      return;
+    }
+    void fetchMovieSubtitles(chosenMovie, {
+      isSeries: isChosenSeries,
+      season: seriesSeason,
+      episode: seriesEpisode,
+    });
+  }, [chosenMovie, isChosenSeries, seriesSeason, seriesEpisode]);
+
+  const parsedExternalScriptState = useMemo(() => {
+    const raw = externalScriptJson.trim();
+    if (!raw) return { kind: 'empty' as const };
+    try {
+      const parsed = parseExternalRecapScriptJson(raw);
+      return { kind: 'valid' as const, parsed };
+    } catch (err) {
+      return {
+        kind: 'error' as const,
+        message: err instanceof Error ? err.message : 'JSON no válido.',
+      };
+    }
+  }, [externalScriptJson]);
+
+  const preferredSubTrack = useMemo(() => {
+    if (subTracks.length === 0) return null;
+    const desired =
+      newPreferLang === 'LAT'
+        ? ['LAT', 'ES', 'EN']
+        : newPreferLang === 'EN'
+          ? ['EN', 'ES', 'LAT']
+          : newPreferLang === 'VOSE'
+            ? ['ES', 'LAT', 'EN']
+            : ['ES', 'LAT', 'CAT', 'EN'];
+    for (const code of desired) {
+      const match = subTracks.find((t) => t.lang.toUpperCase() === code);
+      if (match) return match;
+    }
+    return subTracks[0];
+  }, [subTracks, newPreferLang]);
+
+  const chatPromptText = useMemo(() => {
+    if (!chosenMovie) return '';
+    return buildMovieRecapChatPrompt({
+      title: chosenMovie.title,
+      year: chosenMovie.year,
+      mediaType: isChosenSeries ? 'tv' : 'movie',
+      season: isChosenSeries ? seriesSeason : undefined,
+      episode: isChosenSeries ? seriesEpisode : undefined,
+      partCount: newPartCount,
+      targetDurationMin: newDurationMin,
+      lang: newPreferLang,
+      spoilerFree: newSpoilerFree,
+      srtFileName:
+        lastDownloadedSubName ||
+        currentSubName ||
+        (preferredSubTrack
+          ? suggestSrtFileName(
+              chosenMovie.title,
+              chosenMovie.year,
+              preferredSubTrack.lang,
+              isChosenSeries ? { season: seriesSeason, episode: seriesEpisode } : undefined
+            )
+          : null),
+    });
+  }, [
+    chosenMovie,
+    isChosenSeries,
+    seriesSeason,
+    seriesEpisode,
+    newPartCount,
+    newDurationMin,
+    newPreferLang,
+    newSpoilerFree,
+    lastDownloadedSubName,
+    currentSubName,
+    preferredSubTrack,
+  ]);
+
+  const copyTextToClipboard = async (text: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fallback below for restricted iframe permissions.
+    }
+    try {
+      const area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', '');
+      area.style.position = 'fixed';
+      area.style.left = '-9999px';
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(area);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const triggerTextFileDownload = (content: string, fileName: string) => {
+    const blob = new Blob([content], { type: 'application/x-subrip;charset=utf-8' });
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  };
+
+  const handlePreviewVoice = async () => {
+    if (voicePreviewBusy) return;
+    voicePreviewAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    voicePreviewAbortRef.current = ctrl;
+    setVoicePreviewBusy(true);
+    try {
+      const res = await fetch('/api/cinestudio/voice-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voiceId: selectedVoiceId }),
+        signal: ctrl.signal,
+      });
+      if (ctrl.signal.aborted) return;
+      if (!res.ok) {
+        notify('No se pudo reproducir la muestra de voz neuronal.');
+        return;
+      }
+      const blob = await res.blob();
+      if (ctrl.signal.aborted) return;
+      if (voicePreviewAudioRef.current) {
+        voicePreviewAudioRef.current.pause();
+      }
+      if (voicePreviewUrlRef.current) {
+        URL.revokeObjectURL(voicePreviewUrlRef.current);
+      }
+      const url = URL.createObjectURL(blob);
+      voicePreviewUrlRef.current = url;
+      const audio = new Audio(url);
+      voicePreviewAudioRef.current = audio;
+      await audio.play();
+    } catch {
+      if (!ctrl.signal.aborted) {
+        notify('No se pudo reproducir la prueba de voz.');
+      }
+    } finally {
+      if (!ctrl.signal.aborted) {
+        setVoicePreviewBusy(false);
+      }
+    }
+  };
+
+  const handleLoadJsonFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 220_000) {
+      notify('Archivo JSON demasiado grande (máximo 220 KB).');
+      return;
+    }
+    try {
+      const txt = await file.text();
+      setExternalScriptJson(txt);
+    } catch {
+      notify('No se pudo leer el archivo JSON.');
+    }
+  };
+
+  const handleCopyChatPrompt = async (customFileName?: string | null) => {
+    if (!chosenMovie) return;
+    const textToCopy = customFileName
+      ? buildMovieRecapChatPrompt({
+          title: chosenMovie.title,
+          year: chosenMovie.year,
+          mediaType: isChosenSeries ? 'tv' : 'movie',
+          season: isChosenSeries ? seriesSeason : undefined,
+          episode: isChosenSeries ? seriesEpisode : undefined,
+          partCount: newPartCount,
+          targetDurationMin: newDurationMin,
+          lang: newPreferLang,
+          spoilerFree: newSpoilerFree,
+          srtFileName: customFileName,
+        })
+      : chatPromptText;
+    const ok = await copyTextToClipboard(textToCopy);
+    if (!ok) {
+      notify('No se pudo copiar automáticamente. Despliega el prompt y cópialo manualmente.');
+      setShowPromptPreview(true);
+      return;
+    }
+    setPromptCopied(true);
+    if (promptCopiedTimerRef.current !== null) {
+      window.clearTimeout(promptCopiedTimerRef.current);
+    }
+    promptCopiedTimerRef.current = window.setTimeout(() => {
+      setPromptCopied(false);
+      promptCopiedTimerRef.current = null;
+    }, 2600);
+    if (!customFileName) {
+      notify('Prompt copiado. Pégalo en tu chat de Gemini o ChatGPT junto al archivo .SRT.');
+    }
+  };
+
+  const downloadSubtitleTrack = async (
+    track: RemoteSubtitleTrack,
+    options: { saveFile: boolean; copyPrompt?: boolean }
+  ) => {
+    if (!chosenMovie || !storyMovieKey || subBusyId) return;
+    subDownloadAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    subDownloadAbortRef.current = ctrl;
+    setSubBusyId(track.id);
+    try {
+      const res = await fetch(track.url, { signal: ctrl.signal });
+      if (ctrl.signal.aborted) return;
+      if (!res.ok) {
+        notify('No se pudo descargar este subtítulo. Prueba otra opción.');
+        return;
+      }
+      const rawText = await res.text();
+      if (ctrl.signal.aborted) return;
+      const srtContent = convertSubtitleToSrt(rawText);
+      if (!srtContent) {
+        notify('El archivo recibido no tiene formato de subtítulos válido.');
+        return;
+      }
+
+      const fileName = suggestSrtFileName(
+        chosenMovie.title,
+        chosenMovie.year,
+        track.lang,
+        isChosenSeries ? { season: seriesSeason, episode: seriesEpisode } : undefined
+      );
+      if (options.saveFile) {
+        triggerTextFileDownload(srtContent, fileName);
+      }
+      setLastDownloadedSubName(fileName);
+
+      const loadedInStudio = srtContent.length <= 250_000;
+      if (loadedInStudio) {
+        setSubtitleFile({ movieKey: storyMovieKey, content: srtContent, name: fileName });
+      }
+
+      if (options.copyPrompt) {
+        await handleCopyChatPrompt(fileName);
+        notify(
+          loadedInStudio
+            ? `Descargado ${fileName}, cargado en Studio y prompt copiado.`
+            : `Descargado ${fileName} y prompt copiado (supera 250 KB para precarga interna).`
+        );
+      } else if (options.saveFile) {
+        notify(
+          loadedInStudio
+            ? `Descargado ${fileName} y cargado para el montaje.`
+            : `Descargado ${fileName} listo para adjuntar al chat (supera 250 KB para precarga interna).`
+        );
+      } else {
+        notify(
+          loadedInStudio
+            ? `Subtítulo ${fileName} cargado para el montaje.`
+            : 'Este subtítulo supera los 250 KB para precarga interna; puedes descargarlo para el chat.'
+        );
+      }
+    } catch {
+      if (!ctrl.signal.aborted) {
+        notify('Error al descargar el subtítulo. Prueba con otra pista.');
+      }
+    } finally {
+      if (!ctrl.signal.aborted) {
+        setSubBusyId(null);
+      }
+    }
+  };
+
+  const runCatalogSearch = async (q: string, kindOverride?: 'movie' | 'tv') => {
     const trimmed = q.trim();
+    const kind = kindOverride || searchMediaKind;
     if (trimmed.length < 2) {
       searchAbortRef.current?.abort();
       setSearchHits([]);
@@ -293,10 +697,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     searchAbortRef.current = ctrl;
     setSearchingCatalog(true);
     try {
-      const res = await fetch(
-        `/api/catalog/movies?provider=all&category=trending&page=1&query=${encodeURIComponent(trimmed)}`,
-        { signal: ctrl.signal }
-      );
+      const endpoint =
+        kind === 'tv'
+          ? `/api/catalog/series?provider=all&category=trending&page=1&query=${encodeURIComponent(trimmed)}`
+          : `/api/catalog/movies?provider=all&category=trending&page=1&query=${encodeURIComponent(trimmed)}`;
+      const res = await fetch(endpoint, { signal: ctrl.signal });
       if (ctrl.signal.aborted) return;
       if (!res.ok) {
         setSearchHits([]);
@@ -305,17 +710,24 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       const json = (await res.json()) as {
         items?: CatalogMovie[];
         movies?: CatalogMovie[];
+        series?: CatalogMovie[];
         results?: CatalogMovie[];
       };
       if (ctrl.signal.aborted) return;
       const list = Array.isArray(json.movies)
         ? json.movies
-        : Array.isArray(json.items)
-          ? json.items
-          : Array.isArray(json.results)
-            ? json.results
-            : [];
-      setSearchHits(list.filter((m) => m.mediaType !== 'tv').slice(0, 8));
+        : Array.isArray(json.series)
+          ? json.series
+          : Array.isArray(json.items)
+            ? json.items
+            : Array.isArray(json.results)
+              ? json.results
+              : [];
+      setSearchHits(
+        list
+          .map((m) => ({ ...m, mediaType: kind === 'tv' ? ('tv' as const) : ('movie' as const) }))
+          .slice(0, 8)
+      );
     } catch {
       if (!ctrl.signal.aborted) setSearchHits([]);
     } finally {
@@ -341,38 +753,52 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     }, 180);
   };
 
-  // Single unified, fast, deterministic Studio Pro mode:
-  // Original movie audio + verified frames + synced captions + 9:16 Smart Pan + local FFmpeg DSP beat-sync.
+  // Unified Studio Pro pipeline:
+  // Supports Movies + Series episodes, external Chat AI JSON scripts (human neural voice + real movie clips),
+  // or fast automatic original-audio cuts. Zero native AI API calls.
   const handleCreateStudioProject = async () => {
     const movie = chosenMovie;
     const title = movie?.title || movieQuery.trim();
     if (!movie || !title || !rightsConfirmed) {
-      notify('Selecciona una película del catálogo y confirma la autorización para editar.');
+      notify('Selecciona una película o serie del catálogo y confirma la autorización para editar.');
       return;
     }
+    if (parsedExternalScriptState.kind === 'error') {
+      notify(parsedExternalScriptState.message);
+      return;
+    }
+    const usingJsonScript = parsedExternalScriptState.kind === 'valid';
     triggerHaptic('medium');
     setMobileStep('parts');
     const created = await analyzeMovie({
-      title,
-      origTitle: movie.originalTitle,
+      title: isChosenSeries ? `${title} · T${seriesSeason}E${seriesEpisode}` : title,
+      origTitle: movie.originalTitle || movie.title,
       year: movie.year,
       tmdbId: movie.tmdbId,
+      mediaType: isChosenSeries ? 'tv' : 'movie',
+      season: isChosenSeries ? seriesSeason : undefined,
+      episode: isChosenSeries ? seriesEpisode : undefined,
       poster: movie.poster,
       preferLang: newPreferLang,
-      partCount: newPartCount,
+      partCount: usingJsonScript
+        ? (Math.max(2, Math.min(6, parsedExternalScriptState.parsed.parts.length)) as 2 | 3 | 4 | 5 | 6)
+        : newPartCount,
       targetDurationMin: newDurationMin,
       timedSubtitlesText: currentSubContent,
+      externalScriptJson: usingJsonScript ? externalScriptJson.trim() : undefined,
       aspectRatio: '9:16',
-      reframeMode: 'smart_pan',
-      narrativeStyle: 'no_narrator',
-      narrationEnabled: false,
+      reframeMode: newReframeMode,
+      narrativeStyle: usingJsonScript ? 'viral_fast' : 'no_narrator',
+      narrationEnabled: usingJsonScript ? parsedExternalScriptState.parsed.narratorCount > 0 : false,
+      voiceProvider: 'edge',
+      voiceId: selectedVoiceId,
       viralFactoryMode: true,
       editorialEvidence: true,
-      viralTemplate: 'part_series_original',
-      viralAudioMode: 'original_only',
+      viralTemplate: usingJsonScript ? 'flash_1word_cliffhanger' : 'part_series_original',
+      viralAudioMode: usingJsonScript ? 'interleaved_hybrid' : 'original_only',
       colorGrade: 'topaz_4k_crisp',
       partBannerStyle: 'top_bar_part_badge',
-      subtitlePreset: 'viral_karaoke',
+      subtitlePreset: usingJsonScript ? 'single_word_flash' : 'viral_karaoke',
       cliffhangerOutroBadge: true,
       antiCopyrightConfig: {
         dynamicZoom: false,
@@ -762,8 +1188,51 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             </div>
           </div>
 
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-zinc-200 block">Película del catálogo</label>
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-zinc-200">
+                Película o Serie del catálogo
+              </label>
+              <div className="inline-flex rounded-lg bg-[#07080D] border border-white/[0.12] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchMediaKind('movie');
+                    setChosenMovie(null);
+                    setSearchHits([]);
+                    if (movieQuery.trim().length >= 2) {
+                      void runCatalogSearch(movieQuery, 'movie');
+                    }
+                  }}
+                  className={`min-h-8 px-3 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                    searchMediaKind === 'movie'
+                      ? 'bg-rose-600 text-white'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Películas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchMediaKind('tv');
+                    setChosenMovie(null);
+                    setSearchHits([]);
+                    if (movieQuery.trim().length >= 2) {
+                      void runCatalogSearch(movieQuery, 'tv');
+                    }
+                  }}
+                  className={`min-h-8 px-3 rounded-md text-xs font-semibold cursor-pointer transition-colors ${
+                    searchMediaKind === 'tv'
+                      ? 'bg-rose-600 text-white'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  Series
+                </button>
+              </div>
+            </div>
+
             <div className="relative">
               <Search className="w-5 h-5 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -776,7 +1245,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     void runCatalogSearch(movieQuery);
                   }
                 }}
-                placeholder="Buscar película (ej. Matrix, Dune, Batman, John Wick)..."
+                placeholder={
+                  searchMediaKind === 'tv'
+                    ? 'Buscar serie (ej. Breaking Bad, Stranger Things, La Casa de Papel)...'
+                    : 'Buscar película (ej. Matrix, Dune, Batman, John Wick)...'
+                }
                 className="w-full min-h-[50px] pl-11 pr-10 rounded-xl bg-[#07080D] border border-white/[0.14] focus:border-rose-500 text-sm text-white placeholder:text-zinc-500 focus:outline-none"
               />
               {searchingCatalog && (
@@ -785,7 +1258,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             </div>
 
             {chosenMovie && (
-              <div className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-500/35 flex items-center justify-between gap-3">
+              <div className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-500/35 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
                   {chosenMovie.poster && (
                     <img
@@ -797,22 +1270,49 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     />
                   )}
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-white truncate">{chosenMovie.title}</p>
+                    <p className="text-sm font-bold text-white truncate">
+                      {chosenMovie.title}
+                      {isChosenSeries ? ` · T${seriesSeason}E${seriesEpisode}` : ''}
+                    </p>
                     <p className="text-xs text-rose-200">
-                      {chosenMovie.year || 'HD'} · {newPartCount} partes verticales 9:16
+                      {isChosenSeries ? 'Serie' : 'Película'} · {chosenMovie.year || 'HD'} · {newPartCount} partes 9:16
                     </p>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setChosenMovie(null);
-                    setMovieQuery('');
-                  }}
-                  className="min-h-10 px-3 rounded-lg bg-white/[0.08] text-xs font-semibold text-zinc-200 cursor-pointer shrink-0"
-                >
-                  Cambiar
-                </button>
+                <div className="flex items-center gap-2">
+                  {isChosenSeries && (
+                    <div className="flex items-center gap-1.5">
+                      <label className="text-[11px] font-semibold text-zinc-300">Temp.</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={40}
+                        value={seriesSeason}
+                        onChange={(e) => setSeriesSeason(Math.max(1, Number(e.target.value) || 1))}
+                        className="w-14 min-h-9 px-2 rounded-lg bg-[#07080D] border border-white/15 text-xs font-mono font-bold text-white text-center"
+                      />
+                      <label className="text-[11px] font-semibold text-zinc-300">Ep.</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={200}
+                        value={seriesEpisode}
+                        onChange={(e) => setSeriesEpisode(Math.max(1, Number(e.target.value) || 1))}
+                        className="w-14 min-h-9 px-2 rounded-lg bg-[#07080D] border border-white/15 text-xs font-mono font-bold text-white text-center"
+                      />
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setChosenMovie(null);
+                      setMovieQuery('');
+                    }}
+                    className="min-h-9 px-3 rounded-lg bg-white/[0.08] text-xs font-semibold text-zinc-200 cursor-pointer shrink-0"
+                  >
+                    Cambiar
+                  </button>
+                </div>
               </div>
             )}
 
@@ -825,6 +1325,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     onClick={() => {
                       triggerHaptic('light');
                       setChosenMovie(m);
+                      setSeriesSeason(1);
+                      setSeriesEpisode(1);
                       setRightsConfirmed(false);
                       setMovieQuery(m.title);
                       setSearchHits([]);
@@ -846,7 +1348,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-semibold text-white truncate">{m.title}</p>
                       <p className="text-xs text-zinc-400 truncate">
-                        {m.year || 'HD'} · {(m.languages || ['ES']).join(' / ')}
+                        {m.mediaType === 'tv' ? 'Serie' : 'Película'} · {m.year || 'HD'} · {(m.languages || ['ES']).join(' / ')}
                       </p>
                     </div>
                   </button>
@@ -900,33 +1402,319 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             </div>
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-semibold text-zinc-300 block mb-1.5">
+                Voz humana del narrador (Neural, sin Loquendo)
+              </label>
+              <div className="flex items-center gap-2">
+                <select
+                  value={selectedVoiceId}
+                  onChange={(e) => setSelectedVoiceId(e.target.value)}
+                  className="flex-1 min-h-[46px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs sm:text-sm font-semibold text-white"
+                >
+                  {CINE_STUDIO_VOICES.map((voice) => (
+                    <option key={voice.id} value={voice.id}>
+                      {voice.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  disabled={voicePreviewBusy}
+                  onClick={() => void handlePreviewVoice()}
+                  className="min-h-[46px] px-3.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] disabled:opacity-50 border border-white/[0.12] text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                >
+                  {voicePreviewBusy ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 text-emerald-400" />
+                  )}
+                  <span>Probar voz</span>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-zinc-300 block mb-1.5">Encuadre vertical 9:16</label>
+              <select
+                value={newReframeMode}
+                onChange={(e) => setNewReframeMode(e.target.value as CineStudioReframeMode)}
+                className="w-full min-h-[46px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs sm:text-sm font-semibold text-white"
+              >
+                <option value="letterbox_black">16:9 Centrado con barras negras (estilo Recap)</option>
+                <option value="smart_pan">Zoom Inteligente (pantalla completa 9:16)</option>
+                <option value="letterbox_blur">16:9 Centrado con fondo difuminado</option>
+              </select>
+            </div>
+          </div>
+
           {chosenMovie && (
-            <details className="rounded-xl bg-white/[0.03] border border-white/10 p-3 space-y-2">
-              <summary className="text-xs font-semibold text-zinc-200 cursor-pointer">
-                Subtítulos SRT/VTT propios (opcional)
-              </summary>
-              <input
-                type="file"
-                accept=".srt,.vtt"
-                className="block w-full text-xs text-zinc-300"
-                onChange={(e) => {
-                  void loadSubtitleFile(e.target.files?.[0]);
-                  e.target.value = '';
-                }}
-              />
-              {currentSubName && (
-                <div className="flex items-center justify-between text-xs text-emerald-300">
-                  <span>{currentSubName}</span>
+            <div className="rounded-xl bg-[#07080D] border border-white/[0.1] p-3.5 sm:p-4 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Subtitles className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <h3 className="text-xs sm:text-sm font-bold text-white truncate">
+                    1. Descarga .SRT + Prompt para tu chat de Gemini / ChatGPT
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void fetchMovieSubtitles(chosenMovie, {
+                      isSeries: isChosenSeries,
+                      season: seriesSeason,
+                      episode: seriesEpisode,
+                    })
+                  }
+                  disabled={subSearchStatus === 'loading'}
+                  className="min-h-8 px-2.5 rounded-lg border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-50 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  {subSearchStatus === 'loading' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  )}
+                  <span>{subSearchStatus === 'loading' ? 'Buscando…' : 'Buscar subtítulos'}</span>
+                </button>
+              </div>
+
+              <p className="text-[11px] text-zinc-400 leading-relaxed">
+                Descarga el .SRT real de {isChosenSeries ? `la serie (T${seriesSeason}E${seriesEpisode})` : 'la película'}, pégalo en tu chat de Gemini o ChatGPT con el prompt copiado y sube el JSON que te devuelva justo debajo.
+              </p>
+
+              {/* Quick 1-click actions */}
+              <div className="flex flex-col sm:flex-row gap-2">
+                {preferredSubTrack && (
                   <button
                     type="button"
-                    className="underline text-zinc-300 cursor-pointer"
-                    onClick={() => setSubtitleFile({ movieKey: storyMovieKey })}
+                    disabled={subBusyId !== null}
+                    onClick={() =>
+                      void downloadSubtitleTrack(preferredSubTrack, {
+                        saveFile: true,
+                        copyPrompt: true,
+                      })
+                    }
+                    className="min-h-10 px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    {subBusyId === preferredSubTrack.id ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Download className="w-4 h-4" />
+                    )}
+                    <span>
+                      Descargar .SRT ({preferredSubTrack.lang}) + copiar prompt
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => void handleCopyChatPrompt()}
+                  className={`min-h-10 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                    promptCopied
+                      ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                      : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.12] text-white'
+                  }`}
+                >
+                  {promptCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  <span>{promptCopied ? 'Prompt copiado' : 'Copiar solo prompt'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setShowPromptPreview((v) => !v)}
+                  className="min-h-10 px-3 rounded-xl border border-white/[0.1] bg-transparent hover:bg-white/[0.05] text-xs font-semibold text-zinc-300 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>{showPromptPreview ? 'Ocultar prompt' : 'Ver prompt'}</span>
+                </button>
+              </div>
+
+              {showPromptPreview && (
+                <textarea
+                  readOnly
+                  value={chatPromptText}
+                  rows={8}
+                  aria-label="Prompt preparado para Gemini o ChatGPT"
+                  className="w-full rounded-xl bg-black/50 border border-white/[0.1] p-3 text-[11px] font-mono text-zinc-200 leading-relaxed focus:outline-none focus:border-emerald-400/50"
+                />
+              )}
+
+              {/* Available subtitle tracks from aggregator */}
+              <div className="space-y-1.5">
+                {subSearchStatus === 'loading' && (
+                  <div className="flex items-center gap-2 py-2 text-xs text-zinc-400">
+                    <Loader2 className="w-4 h-4 animate-spin text-emerald-400" />
+                    <span>Buscando subtítulos en OpenSubtitles, SubDL y ClipBox…</span>
+                  </div>
+                )}
+
+                {subSearchStatus === 'error' && (
+                  <p className="text-xs text-amber-300 py-1">
+                    No se pudo consultar el buscador ahora. Reintenta o sube un archivo .SRT/.VTT propio abajo.
+                  </p>
+                )}
+
+                {subSearchStatus === 'done' && subTracks.length === 0 && (
+                  <p className="text-xs text-zinc-400 py-1">
+                    No se encontraron subtítulos automáticos para este título. Puedes subir un archivo .SRT/.VTT propio abajo.
+                  </p>
+                )}
+
+                {subTracks.length > 0 && (
+                  <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                    {subTracks.map((track) => {
+                      const isBusy = subBusyId === track.id;
+                      const isPreferred = preferredSubTrack?.id === track.id;
+                      return (
+                        <div
+                          key={track.id}
+                          className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border transition-colors ${
+                            isPreferred
+                              ? 'bg-emerald-500/[0.08] border-emerald-400/30'
+                              : 'bg-white/[0.03] border-white/[0.08]'
+                          }`}
+                        >
+                          <div className="min-w-0 flex items-center gap-2">
+                            <span className="px-1.5 py-0.5 rounded bg-white/[0.08] font-mono text-[10px] font-bold text-white shrink-0">
+                              {track.lang}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-zinc-100 truncate">
+                                {track.label}
+                              </p>
+                              <p className="text-[10px] text-zinc-400 truncate">
+                                {formatSubtitleSourceLabel(track.source)}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={subBusyId !== null}
+                              onClick={() => void downloadSubtitleTrack(track, { saveFile: false })}
+                              className="min-h-8 px-2.5 rounded-lg border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.1] disabled:opacity-50 text-[11px] font-semibold text-zinc-200 cursor-pointer transition-colors"
+                            >
+                              Usar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={subBusyId !== null}
+                              onClick={() => void downloadSubtitleTrack(track, { saveFile: true })}
+                              className="min-h-8 px-2.5 rounded-lg bg-white/[0.1] hover:bg-white/[0.18] disabled:opacity-50 text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Download className="w-3 h-3" />
+                              )}
+                              <span>.SRT</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {currentSubName && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-400/25 text-xs text-emerald-200">
+                  <span className="truncate">Cargado en Estudio: {currentSubName}</span>
+                  <button
+                    type="button"
+                    className="underline text-zinc-300 shrink-0 cursor-pointer"
+                    onClick={() => {
+                      setSubtitleFile({ movieKey: storyMovieKey });
+                      setLastDownloadedSubName(null);
+                    }}
                   >
                     Quitar
                   </button>
                 </div>
               )}
-            </details>
+
+              <details className="pt-1 border-t border-white/[0.06]">
+                <summary className="text-[11px] font-semibold text-zinc-400 hover:text-zinc-200 cursor-pointer">
+                  Subir archivo .SRT/.VTT propio (manual)
+                </summary>
+                <input
+                  type="file"
+                  accept=".srt,.vtt"
+                  className="mt-2 block w-full text-xs text-zinc-300"
+                  onChange={(e) => {
+                    void loadSubtitleFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </details>
+
+              {/* Step 2: Paste or upload JSON returned by external Gemini/ChatGPT chat */}
+              <div className="pt-3 border-t border-white/[0.08] space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-xs sm:text-sm font-bold text-white">
+                    2. Pegar o subir el JSON que te devolvió Gemini / ChatGPT
+                  </h4>
+                  <div className="flex items-center gap-2">
+                    <label className="min-h-8 px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Subir .json</span>
+                      <input
+                        type="file"
+                        accept=".json,.txt,application/json"
+                        className="sr-only"
+                        onChange={(e) => {
+                          void handleLoadJsonFile(e.target.files?.[0]);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    {externalScriptJson.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setExternalScriptJson('')}
+                        className="min-h-8 px-2.5 rounded-lg text-[11px] font-semibold text-zinc-400 hover:text-white cursor-pointer"
+                      >
+                        Limpiar
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <textarea
+                  value={externalScriptJson}
+                  onChange={(e) => setExternalScriptJson(e.target.value)}
+                  rows={5}
+                  placeholder='Pega aquí el bloque JSON { "parts": [ ... ] } con los bloques "narrator" y "clip"... (si lo dejas vacío se hará corte automático sin narrador)'
+                  className="w-full rounded-xl bg-black/50 border border-white/[0.12] focus:border-emerald-400/60 p-3 text-xs font-mono text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+                />
+
+                {parsedExternalScriptState.kind === 'valid' && (
+                  <div className="px-3 py-2 rounded-lg bg-emerald-500/12 border border-emerald-400/35 text-xs text-emerald-200 space-y-0.5">
+                    <p className="font-semibold">
+                      ✓ Guion JSON válido: {parsedExternalScriptState.parsed.parts.length}{' '}
+                      {parsedExternalScriptState.parsed.parts.length === 1 ? 'parte' : 'partes'} ·{' '}
+                      {parsedExternalScriptState.parsed.narratorCount} narraciones con voz humana +{' '}
+                      {parsedExternalScriptState.parsed.clipCount} escenas originales (~
+                      {formatSecClock(parsedExternalScriptState.parsed.estimatedDurationSec)})
+                    </p>
+                    {parsedExternalScriptState.parsed.warnings.length > 0 && (
+                      <p className="text-[11px] text-amber-200">
+                        {parsedExternalScriptState.parsed.warnings[0]}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {parsedExternalScriptState.kind === 'error' && (
+                  <p className="px-3 py-2 rounded-lg bg-rose-500/12 border border-rose-400/35 text-xs text-rose-200">
+                    {parsedExternalScriptState.message}
+                  </p>
+                )}
+              </div>
+            </div>
           )}
 
           <label className="flex items-start gap-3 p-3.5 rounded-xl border border-white/10 bg-black/30 text-xs sm:text-sm text-zinc-300 cursor-pointer">
@@ -957,11 +1745,22 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <button
               type="button"
               onClick={() => void handleCreateStudioProject()}
-              disabled={analyzing || !chosenMovie || !rightsConfirmed}
+              disabled={
+                analyzing ||
+                !chosenMovie ||
+                !rightsConfirmed ||
+                parsedExternalScriptState.kind === 'error'
+              }
               className="min-h-[50px] px-6 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-lg"
             >
               {analyzing ? <Loader2 className="w-5 h-5 animate-spin" /> : <Zap className="w-5 h-5" />}
-              <span>{analyzing ? 'Analizando vídeo real…' : `Crear ${newPartCount} partes`}</span>
+              <span>
+                {analyzing
+                  ? 'Preparando montaje…'
+                  : parsedExternalScriptState.kind === 'valid'
+                    ? 'Crear montaje desde JSON (voz humana + clips)'
+                    : `Crear ${newPartCount} partes (automático)`}
+              </span>
             </button>
           </div>
         </section>

@@ -30033,7 +30033,7 @@ var init_activeStreamRegistry = __esm({
 });
 
 // server/services/pushNotificationService.ts
-import crypto18 from "crypto";
+import crypto19 from "crypto";
 import { createRequire as createRequire2 } from "module";
 function isAllowedPushEndpoint(rawEndpoint) {
   const endpoint = String(rawEndpoint || "").trim();
@@ -30096,7 +30096,7 @@ function isCategoryAllowedByPrefs(category, prefs) {
   }
 }
 function hashEndpoint(endpoint) {
-  return crypto18.createHash("sha256").update(endpoint).digest("hex").slice(0, 32);
+  return crypto19.createHash("sha256").update(endpoint).digest("hex").slice(0, 32);
 }
 function getOrInitVapidKeys() {
   if (cachedVapidKeys) return cachedVapidKeys;
@@ -40302,7 +40302,7 @@ var init_vestMirrorService = __esm({
 });
 
 // server/extractors/vidhideHelpers/directHostUnpackers.ts
-import crypto23 from "crypto";
+import crypto24 from "crypto";
 async function unpackByseToHls(embedUrl) {
   try {
     const cleanEmbedUrl = embedUrl.split("#")[0].trim();
@@ -40346,7 +40346,7 @@ async function unpackByseToHls(embedUrl) {
     if (payloadBuf.length <= 16) return null;
     const ciphertext = payloadBuf.subarray(0, payloadBuf.length - 16);
     const tag = payloadBuf.subarray(payloadBuf.length - 16);
-    const decipher = crypto23.createDecipheriv("aes-256-gcm", key, iv);
+    const decipher = crypto24.createDecipheriv("aes-256-gcm", key, iv);
     decipher.setAuthTag(tag);
     const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     const data = JSON.parse(decrypted.toString("utf8"));
@@ -41240,7 +41240,7 @@ var init_animeAv1AndGnulaCompat = __esm({
 });
 
 // server/extractors/vidhideHelpers/embed69AndSeriesKao.ts
-import crypto24 from "crypto";
+import crypto25 from "crypto";
 function hasEmbed69Payload(html) {
   return Boolean(html && (html.includes("dataLink") || html.includes("OptionsLangDisp")));
 }
@@ -41283,7 +41283,7 @@ async function fetchEmbed69DirectWithAnubis(imdbSuffix) {
     let responseHash = "";
     const maxIters = 15e5;
     while (nonce < maxIters) {
-      const hex = crypto24.createHash("sha256").update(randomData + nonce).digest("hex");
+      const hex = crypto25.createHash("sha256").update(randomData + nonce).digest("hex");
       if (hex.startsWith(prefix)) {
         responseHash = hex;
         break;
@@ -41381,7 +41381,7 @@ function parseEmbed69OrMoeTracks(html, tagId) {
         const linkChallengeMatch = html.match(/LINK_CHALLENGE\s*=\s*["']([^"']+)["']/);
         const linkSaltMatch = html.match(/LINK_SALT\s*=\s*["']([^"']+)["']/);
         if (linkChallengeMatch && linkSaltMatch) {
-          aesKey = crypto24.createHash("sha256").update(linkChallengeMatch[1] + linkSaltMatch[1]).digest();
+          aesKey = crypto25.createHash("sha256").update(linkChallengeMatch[1] + linkSaltMatch[1]).digest();
         } else {
           const challengeMatch = html.match(/POW_CHALLENGE\s*=\s*["']([^"']+)["']/);
           const diffMatch = html.match(/POW_DIFFICULTY\s*=\s*(\d+)/);
@@ -41393,11 +41393,11 @@ function parseEmbed69OrMoeTracks(html, tagId) {
             const prefix = "0".repeat(difficulty);
             let nonce = 0;
             while (nonce < 5e5) {
-              const hex = crypto24.createHash("sha256").update(challenge + nonce).digest("hex");
+              const hex = crypto25.createHash("sha256").update(challenge + nonce).digest("hex");
               if (hex.startsWith(prefix)) break;
               nonce++;
             }
-            aesKey = crypto24.createHash("sha256").update(challenge + nonce + salt).digest();
+            aesKey = crypto25.createHash("sha256").update(challenge + nonce + salt).digest();
           }
         }
         if (aesKey) {
@@ -41406,7 +41406,7 @@ function parseEmbed69OrMoeTracks(html, tagId) {
             try {
               const raw = Buffer.from(b64, "base64");
               if (raw.length <= 16) return null;
-              const decipher = crypto24.createDecipheriv(
+              const decipher = crypto25.createDecipheriv(
                 "aes-256-cbc",
                 keyBuf,
                 raw.subarray(0, 16)
@@ -44175,9 +44175,9 @@ var init_spanishSeriesExtractor = __esm({
 });
 
 // server/routes/proxies/vodManifestManager.ts
-import crypto25 from "crypto";
+import crypto26 from "crypto";
 function registerVodManifest(m3u8Content) {
-  const id = crypto25.createHash("sha1").update(m3u8Content).digest("hex").slice(0, 18);
+  const id = crypto26.createHash("sha1").update(m3u8Content).digest("hex").slice(0, 18);
   registeredVodManifestCache.set(id, m3u8Content);
   return `/api/vod-manifest/${id}.m3u8`;
 }
@@ -46751,7 +46751,7 @@ var init_proxies = __esm({
 });
 
 // server/extractors/bingetrixHelpers/vidBuzzAndRockExtractors.ts
-import crypto26 from "crypto";
+import crypto27 from "crypto";
 function parseQConfigFromHtml(html) {
   const idx = html.search(/var\s+Q\s*=\s*\{/);
   if (idx === -1) return null;
@@ -46965,7 +46965,7 @@ function decryptVidRockToken(token2) {
     const iv = raw.subarray(0, 12);
     const tag = raw.subarray(raw.length - 16);
     const ciphertext = raw.subarray(12, raw.length - 16);
-    const decipher = crypto26.createDecipheriv("aes-256-gcm", vidRockKey, iv);
+    const decipher = crypto27.createDecipheriv("aes-256-gcm", vidRockKey, iv);
     decipher.setAuthTag(tag);
     return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
   } catch {
@@ -48608,7 +48608,7 @@ __export(geminiKeyState_exports, {
   markGeminiKeyUnavailableIfAuthError: () => markGeminiKeyUnavailableIfAuthError,
   resetGeminiKeyCircuitForTests: () => resetGeminiKeyCircuitForTests
 });
-import crypto28 from "crypto";
+import crypto29 from "crypto";
 import { GoogleGenAI } from "@google/genai";
 function getSanitizedGeminiApiKey() {
   let raw = String(process.env.GEMINI_API_KEY || "").trim();
@@ -48618,7 +48618,7 @@ function getSanitizedGeminiApiKey() {
   return raw;
 }
 function hashKey(key) {
-  return crypto28.createHash("sha256").update(key).digest("hex").slice(0, 12);
+  return crypto29.createHash("sha256").update(key).digest("hex").slice(0, 12);
 }
 function isGeminiKeyCircuitOpen() {
   const key = getSanitizedGeminiApiKey();
@@ -50995,7 +50995,7 @@ var init_indexedSeriesDetails = __esm({
 });
 
 // server/services/vodSourceMapService.ts
-import crypto29 from "node:crypto";
+import crypto30 from "node:crypto";
 function normalizeVodLanguageCode(rawLang, rawLabel) {
   const langUpper = String(rawLang || "").trim().toUpperCase();
   const combined = `${langUpper} ${String(rawLabel || "").trim().toUpperCase()}`;
@@ -51070,7 +51070,7 @@ function buildVodSourceEntityKey(opts) {
   };
 }
 function hashSourceUrl(url) {
-  return crypto29.createHash("sha1").update(url.trim()).digest("hex").slice(0, 20);
+  return crypto30.createHash("sha1").update(url.trim()).digest("hex").slice(0, 20);
 }
 function getVodSourceQuarantineInfo(url) {
   const clean = String(url || "").trim();
@@ -51782,7 +51782,7 @@ var init_tvDetailsHandler = __esm({
 });
 
 // src/utils/tizenConfigGenerator.ts
-function escapeXml2(raw) {
+function escapeXml3(raw) {
   return String(raw || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 function normalizeTizenPackageId(raw) {
@@ -51815,20 +51815,20 @@ function generateTizenConfigXml(options = {}) {
   const fullAppId = `${packageId}.${appSuffix}`;
   const lines = [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://riffantv.duckdns.org/${escapeXml2(appSuffix)}" version="${escapeXml2(version)}" viewmodes="fullscreen">`,
+    `<widget xmlns="http://www.w3.org/ns/widgets" xmlns:tizen="http://tizen.org/ns/widgets" id="https://riffantv.duckdns.org/${escapeXml3(appSuffix)}" version="${escapeXml3(version)}" viewmodes="fullscreen">`,
     '    <access origin="*" subdomains="true"/>',
     "    <tizen:allow-navigation>*</tizen:allow-navigation>",
-    `    <tizen:application id="${escapeXml2(fullAppId)}" package="${escapeXml2(packageId)}" required_version="${escapeXml2(requiredVersion)}"/>`,
-    `    <content src="${escapeXml2(contentSrc)}"/>`,
+    `    <tizen:application id="${escapeXml3(fullAppId)}" package="${escapeXml3(packageId)}" required_version="${escapeXml3(requiredVersion)}"/>`,
+    `    <content src="${escapeXml3(contentSrc)}"/>`,
     '    <feature name="http://tizen.org/feature/screen.size.normal.1080.1920"/>',
     '    <feature name="http://tizen.org/feature/screen.size.all"/>',
-    `    <icon src="${escapeXml2(iconSrc)}"/>`
+    `    <icon src="${escapeXml3(iconSrc)}"/>`
   ];
   if (disableScreenSaver) {
     lines.push('    <tizen:metadata key="http://tizen.org/metadata/app/screensaver" value="disable"/>');
   }
   lines.push(
-    `    <name>${escapeXml2(appName)}</name>`,
+    `    <name>${escapeXml3(appName)}</name>`,
     '    <tizen:privilege name="http://tizen.org/privilege/internet"/>',
     '    <tizen:privilege name="http://tizen.org/privilege/tv.inputdevice"/>',
     '    <tizen:privilege name="http://tizen.org/privilege/application.launch"/>',
@@ -52465,7 +52465,7 @@ var init_tizenWgtBuilder = __esm({
 
 // server.ts
 init_env();
-import crypto51 from "crypto";
+import crypto52 from "crypto";
 import dns5 from "dns";
 import fs48 from "fs";
 import express7 from "express";
@@ -55309,7 +55309,7 @@ async function pruneOldTelemetryRecords(maxAgeDays = 14) {
 }
 
 // server/services/cineStudioProjectService.ts
-import crypto17 from "crypto";
+import crypto18 from "crypto";
 
 // shared/studioMotionLayers.ts
 var finite = (v, fallback) => typeof v === "number" && Number.isFinite(v) ? v : fallback;
@@ -55354,6 +55354,240 @@ function buildMotionLayerAss(input, width, height, duration) {
     return "Dialogue: " + i + "," + assTime(l.startSec) + "," + assTime(l.endSec) + ",Overlay,,0,0,0,," + tags + l.text;
   });
   return [...header, ...events, ""].join("\n");
+}
+
+// shared/studioChatPrompt.ts
+function parseTimestampToSeconds(raw) {
+  if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) {
+    return Number(raw.toFixed(2));
+  }
+  if (typeof raw !== "string") return null;
+  const clean = raw.trim().replace(",", ".");
+  if (!clean) return null;
+  if (/^\d+(?:\.\d+)?$/.test(clean)) {
+    const n = Number(clean);
+    return Number.isFinite(n) && n >= 0 ? Number(n.toFixed(2)) : null;
+  }
+  const match = /^(?:(\d{1,2}):)?(\d{1,2}):(\d{1,2}(?:\.\d+)?)$/.exec(clean);
+  if (!match) return null;
+  const h = match[1] ? Number(match[1]) : 0;
+  const m = Number(match[2]);
+  const s = Number(match[3]);
+  if (!Number.isFinite(h) || !Number.isFinite(m) || !Number.isFinite(s)) return null;
+  if (m >= 60 || s >= 60) return null;
+  return Number((h * 3600 + m * 60 + s).toFixed(2));
+}
+function extractFirstJsonObject(raw) {
+  const trimmed = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    return trimmed;
+  }
+  const startIdx = trimmed.indexOf("{");
+  if (startIdx < 0) return trimmed;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = startIdx; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+    } else if (ch === "{") {
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) {
+        return trimmed.slice(startIdx, i + 1);
+      }
+    }
+  }
+  return trimmed.slice(startIdx);
+}
+function normalizeSegmentType(raw, hasText) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "clip" || s === "dialogue" || s === "dialog" || s === "scene" || s === "escena" || s === "original" || s === "movie") {
+    return "clip";
+  }
+  if (s === "narrator" || s === "narration" || s === "voiceover" || s === "voice" || s === "narrador" || s === "voz") {
+    return "narrator";
+  }
+  return hasText ? "narrator" : "clip";
+}
+function normalizeCameraCue(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "pan_center" || s === "pan") return "pan_center";
+  if (s === "static") return "static";
+  return "slow_zoom";
+}
+function cleanLine(raw, maxLen) {
+  return typeof raw === "string" ? raw.replace(/\s+/g, " ").trim().slice(0, maxLen) : "";
+}
+function splitSentencesForCuts(text3, cutCount) {
+  if (cutCount <= 1) return [text3];
+  const sentences = text3.split(/(?<=[.!?¡¿])\s+/).map((s) => s.trim()).filter(Boolean);
+  if (sentences.length >= cutCount) {
+    const out = [];
+    for (let i = 0; i < cutCount; i += 1) {
+      const start = Math.floor(i * sentences.length / cutCount);
+      const end = Math.floor((i + 1) * sentences.length / cutCount);
+      out.push(sentences.slice(start, Math.max(start + 1, end)).join(" "));
+    }
+    return out;
+  }
+  return [text3];
+}
+function parseExternalRecapScriptJson(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) {
+    throw new Error("Pega o sube el JSON generado por Gemini o ChatGPT.");
+  }
+  if (trimmed.length > 22e4) {
+    throw new Error("El JSON es demasiado grande (m\xE1ximo 220 KB).");
+  }
+  const jsonSlice = extractFirstJsonObject(trimmed);
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonSlice);
+  } catch {
+    throw new Error('JSON no v\xE1lido. Copia el bloque completo desde "{" hasta "}".');
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error('El JSON debe ser un objeto con la clave "parts".');
+  }
+  const root = parsed;
+  const styleObj = root.style && typeof root.style === "object" ? root.style : {};
+  const rawLayout = String(styleObj.aspectLayout || "").trim().toLowerCase();
+  const aspectLayout = rawLayout.includes("smart_pan") ? "9:16_smart_pan" : rawLayout.includes("blur") ? "9:16_letterbox_blur" : "9:16_centered_black_bars";
+  const rawCaption = String(styleObj.captionStyle || "").trim().toLowerCase();
+  const captionStyle = rawCaption === "viral_karaoke" ? "viral_karaoke" : rawCaption === "cinema_minimal" ? "cinema_minimal" : "single_word_flash";
+  let rawParts = [];
+  if (Array.isArray(root.parts) && root.parts.length > 0) {
+    rawParts = root.parts;
+  } else if (Array.isArray(root.segments) && root.segments.length > 0) {
+    rawParts = [{ part: 1, hookTitle: cleanLine(root.movie, 80), segments: root.segments }];
+  } else if (Array.isArray(root.scenes) && root.scenes.length > 0) {
+    rawParts = [{ part: 1, hookTitle: cleanLine(root.movie, 80), segments: root.scenes }];
+  } else {
+    throw new Error('Falta el array "parts" (o "segments") con los tramos del resumen.');
+  }
+  const warnings = [];
+  const parts = [];
+  const flatSegments = [];
+  let narratorCount = 0;
+  let clipCount = 0;
+  let estimatedDurationSec = 0;
+  const cappedParts = rawParts.slice(0, 6);
+  if (rawParts.length > 6) {
+    warnings.push("Se han usado las primeras 6 partes (m\xE1ximo de Estudio Pro).");
+  }
+  cappedParts.forEach((rawPart, pIdx) => {
+    if (!rawPart || typeof rawPart !== "object") return;
+    const partRec = rawPart;
+    const rawSegs = Array.isArray(partRec.segments) ? partRec.segments : Array.isArray(partRec.scenes) ? partRec.scenes : [];
+    const hookTitle = cleanLine(partRec.hookTitle || partRec.title, 96) || `Parte ${pIdx + 1}`;
+    const cliffhanger = cleanLine(partRec.cliffhanger, 140);
+    const builtPartSegments = [];
+    for (const rawSeg of rawSegs) {
+      if (flatSegments.length >= 96) {
+        warnings.push("L\xEDmite de 96 segmentos alcanzado; el resto se omiti\xF3.");
+        break;
+      }
+      if (!rawSeg || typeof rawSeg !== "object") continue;
+      const seg = rawSeg;
+      const startSec = parseTimestampToSeconds(seg.start ?? seg.startSec ?? seg.from);
+      if (startSec === null) {
+        warnings.push(`Parte ${pIdx + 1}: un segmento sin marca de tiempo v\xE1lida fue omitido.`);
+        continue;
+      }
+      const rawEnd = parseTimestampToSeconds(seg.end ?? seg.endSec ?? seg.to);
+      const rawDur = typeof seg.durationSec === "number" && Number.isFinite(seg.durationSec) ? seg.durationSec : rawEnd !== null && rawEnd > startSec ? rawEnd - startSec : 4.5;
+      const clampedDur = Number(Math.max(2.5, Math.min(22, rawDur)).toFixed(2));
+      const endSec = Number((startSec + clampedDur).toFixed(2));
+      const text3 = cleanLine(seg.text ?? seg.narrationText ?? seg.narration, 460);
+      const dialogue = cleanLine(seg.dialogue ?? seg.subtitle ?? seg.subtitleText, 320);
+      const reason = cleanLine(seg.reason ?? seg.actTitle ?? seg.summary, 120);
+      const camera = normalizeCameraCue(seg.camera);
+      let segType = normalizeSegmentType(seg.type, Boolean(text3));
+      if (segType === "narrator" && !text3) {
+        segType = "clip";
+      }
+      const validCuts = segType === "narrator" && Array.isArray(seg.cuts) ? seg.cuts.map((c) => parseTimestampToSeconds(c)).filter((v) => v !== null).sort((a, b) => a - b) : [];
+      const splitTexts = validCuts.length >= 2 ? splitSentencesForCuts(text3, Math.min(validCuts.length, 4)) : [text3];
+      if (segType === "narrator" && splitTexts.length > 1) {
+        const subCount = splitTexts.length;
+        const subDur = Number(Math.max(2.5, clampedDur / subCount).toFixed(2));
+        for (let ci = 0; ci < subCount; ci += 1) {
+          const cutStart = validCuts[ci] ?? Number((startSec + ci * subDur).toFixed(2));
+          const item2 = {
+            partIndex: pIdx,
+            type: "narrator",
+            startSec: cutStart,
+            endSec: Number((cutStart + subDur).toFixed(2)),
+            durationSec: subDur,
+            text: splitTexts[ci],
+            dialogue: "",
+            reason: reason || hookTitle,
+            camera
+          };
+          builtPartSegments.push(item2);
+          flatSegments.push(item2);
+          narratorCount += 1;
+          estimatedDurationSec += subDur;
+        }
+        continue;
+      }
+      const item = {
+        partIndex: pIdx,
+        type: segType,
+        startSec,
+        endSec,
+        durationSec: clampedDur,
+        text: segType === "narrator" ? text3 : "",
+        dialogue: segType === "clip" ? dialogue : "",
+        reason: reason || (segType === "clip" ? "Escena original" : hookTitle),
+        camera
+      };
+      builtPartSegments.push(item);
+      flatSegments.push(item);
+      if (segType === "narrator") narratorCount += 1;
+      else clipCount += 1;
+      estimatedDurationSec += clampedDur;
+    }
+    if (builtPartSegments.length > 0) {
+      parts.push({
+        partNumber: pIdx + 1,
+        hookTitle,
+        cliffhanger,
+        segments: builtPartSegments
+      });
+    }
+  });
+  if (flatSegments.length === 0) {
+    throw new Error(
+      'No se encontr\xF3 ning\xFAn segmento v\xE1lido con "start" y "end" en formato HH:MM:SS.'
+    );
+  }
+  return {
+    movie: cleanLine(root.movie || root.title, 100),
+    year: root.year ? String(root.year).replace(/\D/g, "").slice(0, 4) : "",
+    aspectLayout,
+    captionStyle,
+    parts,
+    flatSegments,
+    narratorCount,
+    clipCount,
+    estimatedDurationSec: Math.round(estimatedDurationSec),
+    warnings
+  };
 }
 
 // server/services/cineStudioEditorialPlan.ts
@@ -56822,13 +57056,228 @@ function boundedImportedText(value, max) {
 }
 
 // server/services/cineStudioEngine.ts
-import crypto16 from "crypto";
+import crypto17 from "crypto";
 init_logger();
 import { execFile as execFile5 } from "child_process";
 import fs18 from "fs";
 import path16 from "path";
-import { Communicate } from "edge-tts-universal";
 import JSZip from "jszip";
+
+// server/services/neuralEdgeTts.ts
+import crypto15 from "crypto";
+import WebSocket from "ws";
+var TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4";
+var CHROMIUM_FULL_VERSION = "143.0.3650.75";
+var SEC_MS_GEC_VERSION = `1-${CHROMIUM_FULL_VERSION}`;
+var WIN_EPOCH_SEC = 11644473600;
+var EDGE_WS_BASE = "wss://api.msedgeservices.com/tts/cognitiveservices/websocket/v1";
+var EDGE_ORIGIN = "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold";
+var EDGE_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0";
+var clockSkewSec = 0;
+function generateSecMsGec(nowMs = Date.now(), skewSec = clockSkewSec) {
+  const unixSec = nowMs / 1e3 + skewSec;
+  const roundedWinSec = Math.floor((unixSec + WIN_EPOCH_SEC) / 300) * 300;
+  const ticks = roundedWinSec * 1e7;
+  return crypto15.createHash("sha256").update(`${ticks.toFixed(0)}${TRUSTED_CLIENT_TOKEN}`).digest("hex").toUpperCase();
+}
+function escapeXml(raw) {
+  return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+}
+function inferXmlLang(voiceId) {
+  const match = /^([a-z]{2}-[A-Z]{2})-/i.exec(voiceId.trim());
+  return match ? match[1] : "es-ES";
+}
+function parseWordBoundariesFromMetadataPayload(payload) {
+  const out = [];
+  try {
+    const parsed = JSON.parse(payload);
+    if (!Array.isArray(parsed.Metadata)) return out;
+    for (const item of parsed.Metadata) {
+      if (item?.Type !== "WordBoundary") continue;
+      const offset = item.Data?.Offset;
+      const duration = item.Data?.Duration;
+      const word = item.Data?.text?.Text?.trim();
+      if (typeof offset !== "number" || typeof duration !== "number" || !word) continue;
+      const startSec = Math.max(0, offset / 1e7);
+      const durSec = Math.max(0.06, duration / 1e7);
+      out.push({
+        text: word,
+        startSec: Number(startSec.toFixed(3)),
+        endSec: Number((startSec + durSec).toFixed(3))
+      });
+    }
+  } catch {
+  }
+  return out;
+}
+async function runSingleEdgeSynthesis(opts) {
+  return new Promise((resolve, reject) => {
+    if (opts.signal?.aborted) {
+      reject(new Error("ABORTED"));
+      return;
+    }
+    const gec = generateSecMsGec();
+    const connId = crypto15.randomUUID().replace(/-/g, "");
+    const wsUrl = `${EDGE_WS_BASE}?Ocp-Apim-Subscription-Key=${TRUSTED_CLIENT_TOKEN}&Sec-MS-GEC=${gec}&Sec-MS-GEC-Version=${SEC_MS_GEC_VERSION}&ConnectionId=${connId}`;
+    const ws = new WebSocket(wsUrl, {
+      headers: {
+        Origin: EDGE_ORIGIN,
+        "User-Agent": EDGE_UA,
+        "Accept-Encoding": "gzip, deflate, br",
+        "Accept-Language": "es-ES,es;q=0.9,en;q=0.8"
+      },
+      handshakeTimeout: Math.min(6e3, opts.timeoutMs)
+    });
+    const audioChunks = [];
+    const wordTimestamps = [];
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      opts.signal?.removeEventListener("abort", onAbort);
+      try {
+        if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+          ws.close();
+        }
+      } catch {
+      }
+    };
+    const finishOk = (payload) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(payload);
+    };
+    const finishErr = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+    const onAbort = () => finishErr(new Error("ABORTED"));
+    opts.signal?.addEventListener("abort", onAbort, { once: true });
+    const timer = setTimeout(() => {
+      finishErr(new Error("EDGE_TTS_TIMEOUT"));
+    }, opts.timeoutMs);
+    ws.on("unexpected-response", (_req, res) => {
+      const serverDate = typeof res.headers.date === "string" ? res.headers.date : void 0;
+      if (res.statusCode === 403 && serverDate) {
+        finishOk({ retryWithClockDate: serverDate });
+        return;
+      }
+      finishErr(new Error(`EDGE_TTS_HTTP_${res.statusCode || 0}`));
+    });
+    ws.on("open", () => {
+      const ts = (/* @__PURE__ */ new Date()).toUTCString();
+      const configMsg = `X-Timestamp:${ts}\r
+Content-Type:application/json; charset=utf-8\r
+Path:speech.config\r
+\r
+` + JSON.stringify({
+        context: {
+          synthesis: {
+            audio: {
+              metadataoptions: {
+                sentenceBoundaryEnabled: "false",
+                wordBoundaryEnabled: "true"
+              },
+              outputFormat: "audio-24khz-96kbitrate-mono-mp3"
+            }
+          }
+        }
+      });
+      ws.send(configMsg);
+      const reqId = crypto15.randomUUID().replace(/-/g, "");
+      const xmlLang = inferXmlLang(opts.voiceId);
+      const ssml = `<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='${xmlLang}'><voice name='${escapeXml(opts.voiceId)}'><prosody pitch='${escapeXml(opts.pitchStr)}' rate='${escapeXml(opts.rateStr)}' volume='+0%'>${escapeXml(opts.text)}</prosody></voice></speak>`;
+      const ssmlMsg = `X-RequestId:${reqId}\r
+Content-Type:application/ssml+xml\r
+X-Timestamp:${ts}\r
+Path:ssml\r
+\r
+` + ssml;
+      ws.send(ssmlMsg);
+    });
+    ws.on("message", (data, isBinary) => {
+      if (isBinary) {
+        const buf = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
+        if (buf.length <= 2) return;
+        const headerLen = buf.readUInt16BE(0);
+        const bodyOffset = 2 + headerLen;
+        if (bodyOffset < buf.length) {
+          const headerText = buf.subarray(2, bodyOffset).toString("utf8");
+          if (headerText.includes("Path:audio")) {
+            audioChunks.push(buf.subarray(bodyOffset));
+          }
+        }
+        return;
+      }
+      const textFrame = data.toString();
+      if (textFrame.includes("Path:audio.metadata")) {
+        const splitIdx = textFrame.indexOf("\r\n\r\n");
+        if (splitIdx >= 0) {
+          const body = textFrame.slice(splitIdx + 4);
+          const boundaries = parseWordBoundariesFromMetadataPayload(body);
+          if (boundaries.length > 0) {
+            wordTimestamps.push(...boundaries);
+          }
+        }
+      } else if (textFrame.includes("Path:turn.end")) {
+        if (audioChunks.length === 0) {
+          finishErr(new Error("EDGE_TTS_EMPTY_AUDIO"));
+          return;
+        }
+        finishOk({
+          result: {
+            audioBuffer: Buffer.concat(audioChunks),
+            wordTimestamps
+          }
+        });
+      }
+    });
+    ws.on("error", (err) => {
+      finishErr(err instanceof Error ? err : new Error(String(err)));
+    });
+    ws.on("close", () => {
+      if (!settled) {
+        if (audioChunks.length > 0) {
+          finishOk({
+            result: {
+              audioBuffer: Buffer.concat(audioChunks),
+              wordTimestamps
+            }
+          });
+        } else {
+          finishErr(new Error("EDGE_TTS_CLOSED_EARLY"));
+        }
+      }
+    });
+  });
+}
+async function synthesizeEdgeNeuralMp3(opts) {
+  const cleanText = opts.text.replace(/\s+/g, " ").trim();
+  if (!cleanText) {
+    throw new Error("EMPTY_TEXT");
+  }
+  const runParams = {
+    text: cleanText,
+    voiceId: opts.voiceId,
+    rateStr: opts.rateStr || "+4%",
+    pitchStr: opts.pitchStr || "+0Hz",
+    timeoutMs: opts.timeoutMs ?? 9500,
+    signal: opts.signal
+  };
+  const first = await runSingleEdgeSynthesis(runParams);
+  if (first.result) return first.result;
+  if (first.retryWithClockDate) {
+    const serverMs = Date.parse(first.retryWithClockDate);
+    if (Number.isFinite(serverMs)) {
+      clockSkewSec = (serverMs - Date.now()) / 1e3;
+      const second = await runSingleEdgeSynthesis(runParams);
+      if (second.result) return second.result;
+    }
+  }
+  throw new Error("EDGE_TTS_FAILED");
+}
 
 // shared/studioCaptionMotion.ts
 function captionGroupSize(preset) {
@@ -56854,7 +57303,7 @@ init_httpHelpers();
 init_logger();
 init_ssrfGuard();
 init_tlsFetch();
-import crypto15 from "crypto";
+import crypto16 from "crypto";
 import { EventEmitter } from "events";
 import { execFile as execFile4 } from "child_process";
 import fs17 from "fs";
@@ -57182,11 +57631,16 @@ async function resolveMovieStreamCandidatesForRecap(params, signal) {
     pushCandidate(buildStreamCandidateFromUrl(rawDirect, params.preferLang || "ES"));
   }
   const buildQuery = (useDirectOnly) => {
+    const isSeries = params.mediaType === "tv";
     const qs = new URLSearchParams({
-      mediaType: "movie",
+      mediaType: isSeries ? "tv" : "movie",
       title: params.title,
       preferLang: params.preferLang || "ES"
     });
+    if (isSeries) {
+      if (params.season && params.season > 0) qs.set("season", String(Math.floor(params.season)));
+      if (params.episode && params.episode > 0) qs.set("episode", String(Math.floor(params.episode)));
+    }
     if (useDirectOnly) qs.set("directOnly", "1");
     if (params.tmdbId && params.tmdbId > 0) qs.set("tmdbId", String(params.tmdbId));
     if (params.origTitle) qs.set("origTitle", params.origTitle);
@@ -57677,8 +58131,8 @@ async function synthesizeAndMixPartNarration(opts) {
     let audioInputPath = null;
     if (!audioInputPath) {
       try {
-        const { Communicate: Communicate2 } = await import("edge-tts-universal");
-        const comm = new Communicate2(opts.narrationText, {
+        const { Communicate } = await import("edge-tts-universal");
+        const comm = new Communicate(opts.narrationText, {
           voice: "es-ES-AlvaroNeural",
           connectionTimeout: 3500
         });
@@ -57969,7 +58423,7 @@ async function renderSceneSegmentFast(opts) {
           const isTsRaw = !initBuf && joined.length > 4 && joined[0] === 71;
           const rawPath = path15.join(
             workDir,
-            `hls_raw_${crypto15.randomUUID().slice(0, 6)}.${isTsRaw ? "ts" : "mp4"}`
+            `hls_raw_${crypto16.randomUUID().slice(0, 6)}.${isTsRaw ? "ts" : "mp4"}`
           );
           await fs17.promises.writeFile(rawPath, joined);
           try {
@@ -58493,7 +58947,7 @@ async function startMovieRecapJob(params) {
   const totalTargetSec = targetDurationMin * 60;
   const partTargetSec = Math.round(totalTargetSec / labels.length);
   const safeBaseName = cleanTitle.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 32) || "pelicula";
-  const jobId = `mrecap_${Date.now()}_${crypto15.randomUUID().slice(0, 6)}`;
+  const jobId = `mrecap_${Date.now()}_${crypto16.randomUUID().slice(0, 6)}`;
   const parts = labels.map((actTitle, idx) => {
     const partNum = idx + 1;
     const partKey = `part-${partNum}`;
@@ -59006,6 +59460,7 @@ function estimateWordTimestampsProportional(text3, totalDurationSec) {
   return out;
 }
 var edgeTtsCircuitBrokenUntil = 0;
+var edgeTtsConsecutiveFailures = 0;
 function withHardTimeout(promise, timeoutMs, fallbackValue) {
   return new Promise((resolve) => {
     let settled = false;
@@ -59075,7 +59530,7 @@ async function synthesizeNarrationWithTimestamps(opts) {
   const rateNum = Number.isFinite(opts.voiceRate) ? Math.max(0.8, Math.min(1.35, Number(opts.voiceRate))) : 1.04;
   const ratePct = Math.round((rateNum - 1) * 100);
   const rateStr = `${ratePct >= 0 ? "+" : ""}${ratePct}%`;
-  const resolvedVoiceId = opts.voiceId && !opts.voiceId.startsWith("gemini:") ? opts.voiceId : opts.preferLang === "LAT" ? "es-MX-JorgeNeural" : opts.preferLang === "EN" ? "en-US-AndrewNeural" : "es-ES-AlvaroNeural";
+  const resolvedVoiceId = opts.voiceId && !opts.voiceId.startsWith("gemini:") ? opts.voiceId : opts.preferLang === "LAT" ? "en-US-AndrewMultilingualNeural" : opts.preferLang === "EN" ? "en-US-AndrewMultilingualNeural" : "en-US-AndrewMultilingualNeural";
   const tryEdgeTts = async () => {
     if (Date.now() < edgeTtsCircuitBrokenUntil || opts.signal?.aborted) {
       return null;
@@ -59083,35 +59538,22 @@ async function synthesizeNarrationWithTimestamps(opts) {
     const runStream = async () => {
       try {
         const mp3Path = path16.join(opts.outputDir, `${opts.fileStem}.mp3`);
-        const comm = new Communicate(cleanText, {
-          voice: resolvedVoiceId,
-          rate: rateStr,
-          connectionTimeout: 3500
+        const synth = await synthesizeEdgeNeuralMp3({
+          text: cleanText,
+          voiceId: resolvedVoiceId,
+          rateStr,
+          timeoutMs: 9500,
+          signal: opts.signal
         });
-        const audioChunks = [];
-        const wordTimestamps = [];
-        for await (const chunk of comm.stream()) {
-          if (opts.signal?.aborted) return null;
-          if (chunk.type === "audio" && chunk.data) {
-            audioChunks.push(chunk.data);
-          } else if (chunk.type === "WordBoundary" && typeof chunk.offset === "number" && typeof chunk.duration === "number" && chunk.text) {
-            const startSec = chunk.offset / 1e7;
-            const durSec = Math.max(0.08, chunk.duration / 1e7);
-            wordTimestamps.push({
-              text: chunk.text.trim(),
-              startSec: Number(startSec.toFixed(3)),
-              endSec: Number((startSec + durSec).toFixed(3))
-            });
-          }
-        }
-        if (audioChunks.length === 0) return null;
-        await fs18.promises.writeFile(mp3Path, Buffer.concat(audioChunks));
-        const probed = await probeClipDurationSec(mp3Path) || (wordTimestamps.length > 0 ? wordTimestamps[wordTimestamps.length - 1].endSec + 0.25 : 4);
+        if (!synth.audioBuffer.length) return null;
+        await fs18.promises.writeFile(mp3Path, synth.audioBuffer);
+        const probed = await probeClipDurationSec(mp3Path) || (synth.wordTimestamps.length > 0 ? synth.wordTimestamps[synth.wordTimestamps.length - 1].endSec + 0.25 : 4);
+        edgeTtsConsecutiveFailures = 0;
         return {
           ok: true,
           audioPath: mp3Path,
           durationSec: Number(probed.toFixed(2)),
-          wordTimestamps: wordTimestamps.length > 0 ? wordTimestamps : estimateWordTimestampsProportional(cleanText, probed),
+          wordTimestamps: synth.wordTimestamps.length > 0 ? synth.wordTimestamps : estimateWordTimestampsProportional(cleanText, probed),
           providerUsed: "edge"
         };
       } catch (err) {
@@ -59119,10 +59561,13 @@ async function synthesizeNarrationWithTimestamps(opts) {
         return null;
       }
     };
-    const timed = await withHardTimeout(runStream(), 3800, null);
+    const timed = await withHardTimeout(runStream(), 1e4, null);
     if (!timed) {
-      edgeTtsCircuitBrokenUntil = Date.now() + 10 * 6e4;
-      logger.info("cinestudio_edge_tts_circuit_opened_http_fallback");
+      edgeTtsConsecutiveFailures += 1;
+      if (edgeTtsConsecutiveFailures >= 2) {
+        edgeTtsCircuitBrokenUntil = Date.now() + 3e4;
+        logger.info("cinestudio_edge_tts_circuit_opened_30s");
+      }
     }
     return timed;
   };
@@ -59911,8 +60356,9 @@ async function renderCineStudioSceneClip(opts) {
   const scaledVideoDur = rawClipDur / speed;
   const effectiveAudioMode = opts.project.viralAudioMode || (opts.project.viralFactoryMode && !opts.project.narrationEnabled ? "original_only" : "interleaved_hybrid");
   const requestedNarDelaySec = typeof opts.scene.narrationDelaySec === "number" && Number.isFinite(opts.scene.narrationDelaySec) ? Math.max(0, Math.min(8, opts.scene.narrationDelaySec)) : effectiveAudioMode === "interleaved_hybrid" ? Math.max(0, Math.min(8, opts.project.interleaveLeadInSec ?? 2.4)) : 0;
-  const ttsDur = opts.project.narrationEnabled && effectiveAudioMode !== "original_only" && !opts.scene.keepOriginalDialogue && opts.scene.narrationDurationSec ? opts.scene.narrationDurationSec + requestedNarDelaySec + 1.35 : 0;
-  const finalTargetDur = Math.max(3, Math.min(90, Math.max(scaledVideoDur, ttsDur)));
+  const ttsPadSec = requestedNarDelaySec > 0.2 ? 1.15 : 0.25;
+  const ttsDur = opts.project.narrationEnabled && effectiveAudioMode !== "original_only" && !opts.scene.keepOriginalDialogue && opts.scene.narrationDurationSec ? opts.scene.narrationDurationSec + requestedNarDelaySec + ttsPadSec : 0;
+  const finalTargetDur = Math.max(2.5, Math.min(90, Math.max(scaledVideoDur, ttsDur)));
   const sourceExtractDur = Math.max(3, Math.ceil(finalTargetDur * speed) + 1);
   if (opts.hlsTimeline && opts.hlsTimeline.totalDurationSec > 4 && effectiveStart > opts.hlsTimeline.totalDurationSec - 2.5) {
     effectiveStart = Math.max(
@@ -60113,6 +60559,10 @@ async function renderCineStudioSceneClip(opts) {
     if (opts.project.aspectRatio === "9:16" && opts.project.reframeMode === "smart_pan") {
       vFilters.push(
         `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${targetW}:${targetH}:max(0\\,min(iw-${targetW}\\,(iw-${targetW})*${pan.toFixed(3)})):(ih-${targetH})/2,setsar=1[vbase]`
+      );
+    } else if (opts.project.aspectRatio === "9:16" && opts.project.reframeMode === "letterbox_black") {
+      vFilters.push(
+        `[0:v]${vPrep},scale=${zoomW}:-2:force_original_aspect_ratio=decrease:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[vbase]`
       );
     } else if (opts.project.aspectRatio === "9:16") {
       vFilters.push(
@@ -60316,7 +60766,7 @@ async function renderCineStudioSceneClip(opts) {
     const isInterleavedScene = Boolean(activeNarPath && effectiveAudioMode === "interleaved_hybrid");
     const defaultVol = isPureOriginalMode ? 1.05 : opts.scene.keepOriginalDialogue || isInterleavedScene ? 0.96 : 0.54;
     const rawUserVol = typeof opts.scene.originalVolume === "number" && Number.isFinite(opts.scene.originalVolume) ? opts.scene.originalVolume : defaultVol;
-    const origVol = isPureOriginalMode ? Math.max(0.85, Math.min(1.3, rawUserVol >= 0.8 ? rawUserVol : 1.05)) : isInterleavedScene && opts.project.duckingEnabled ? Math.max(0.88, Math.min(1.15, rawUserVol >= 0.7 ? rawUserVol : 0.96)) : opts.scene.keepOriginalDialogue ? Math.max(0.75, Math.min(1.2, rawUserVol)) : Math.max(0.12, Math.min(0.96, rawUserVol));
+    const origVol = isPureOriginalMode ? Math.max(0.85, Math.min(1.3, rawUserVol >= 0.8 ? rawUserVol : 1.05)) : isInterleavedScene && opts.project.duckingEnabled && narDelaySec > 0.3 ? Math.max(0.88, Math.min(1.15, rawUserVol >= 0.7 ? rawUserVol : 0.96)) : opts.scene.keepOriginalDialogue ? Math.max(0.75, Math.min(1.2, rawUserVol)) : Math.max(0.1, Math.min(0.96, rawUserVol));
     const atempoChain = Math.abs(speed - 1) > 0.02 ? `,atempo=${Math.max(0.5, Math.min(2, speed)).toFixed(2)}` : "";
     const narDelayMs = Math.round(narDelaySec * 1e3);
     const narDelayFilter = narDelayMs > 40 ? `,adelay=${narDelayMs}|${narDelayMs}` : "";
@@ -60943,7 +61393,7 @@ async function concatNormalizedClipsWithMusicAndChapters(opts) {
   await fs18.promises.rename(currentFile, opts.outputPath);
 }
 async function computeFileSha256(filePath) {
-  const hash = crypto16.createHash("sha256");
+  const hash = crypto17.createHash("sha256");
   const stream = fs18.createReadStream(filePath);
   for await (const chunk of stream) {
     hash.update(chunk);
@@ -61344,9 +61794,9 @@ async function loadProjectsFromDiskOnce() {
 }
 function defaultVoiceForLang(preferLang) {
   const up = String(preferLang || "ES").toUpperCase();
-  if (up === "LAT") return "es-MX-JorgeNeural";
-  if (up === "EN") return "en-US-AndrewNeural";
-  return "es-ES-AlvaroNeural";
+  if (up === "LAT") return "en-US-AndrewMultilingualNeural";
+  if (up === "EN") return "en-US-AndrewMultilingualNeural";
+  return "en-US-AndrewMultilingualNeural";
 }
 function normalizePartCount(raw) {
   const n = Number(raw);
@@ -61411,7 +61861,9 @@ function normalizeSubtitlePreset(raw) {
   return "viral_karaoke";
 }
 function normalizeReframeMode(raw) {
-  return raw === "letterbox_blur" ? "letterbox_blur" : "smart_pan";
+  if (raw === "letterbox_black") return "letterbox_black";
+  if (raw === "letterbox_blur") return "letterbox_blur";
+  return "smart_pan";
 }
 function normalizeMusicMood(raw) {
   if (raw === "none" || raw === "epic_orchestral" || raw === "dark_tension" || raw === "action_synth" || raw === "emotional_piano") {
@@ -61470,6 +61922,9 @@ async function resolveWorkingSourceCandidate(opts) {
       origTitle: opts.project.origTitle,
       year: opts.project.year,
       tmdbId: opts.project.tmdbId,
+      mediaType: opts.project.mediaType,
+      season: opts.project.season,
+      episode: opts.project.episode,
       preferLang: opts.project.preferLang,
       movidyUrl: opts.project.movidyUrl,
       gnulaUrl: opts.project.gnulaUrl,
@@ -61555,6 +62010,7 @@ async function fetchTmdbMovieMetadataForCineStudio(opts) {
   const key = String(ENV.tmdbApiKey || "").trim();
   if (!key || !opts.title) return {};
   const tmdbLang = opts.preferLang === "EN" ? "en-US" : opts.preferLang === "LAT" ? "es-MX" : "es-ES";
+  const kind = opts.mediaType === "tv" ? "tv" : "movie";
   try {
     let targetId = opts.tmdbId && opts.tmdbId > 0 ? opts.tmdbId : 0;
     if (!targetId) {
@@ -61562,12 +62018,12 @@ async function fetchTmdbMovieMetadataForCineStudio(opts) {
         new Set([opts.title, opts.origTitle].map((v) => String(v || "").trim()).filter(Boolean))
       );
       for (const q of queries) {
-        const searchUrl = new URL("https://api.themoviedb.org/3/search/movie");
+        const searchUrl = new URL(`https://api.themoviedb.org/3/search/${kind}`);
         searchUrl.searchParams.set("api_key", key);
         searchUrl.searchParams.set("language", tmdbLang);
         searchUrl.searchParams.set("query", q);
         if (opts.year && /^\d{4}$/.test(opts.year)) {
-          searchUrl.searchParams.set("year", opts.year);
+          searchUrl.searchParams.set(kind === "tv" ? "first_air_date_year" : "year", opts.year);
         }
         const sr = await fetch(searchUrl.toString(), { signal: AbortSignal.timeout(3200) });
         if (!sr.ok) continue;
@@ -61580,7 +62036,7 @@ async function fetchTmdbMovieMetadataForCineStudio(opts) {
       }
     }
     if (!targetId) return {};
-    const detailUrl = new URL(`https://api.themoviedb.org/3/movie/${targetId}`);
+    const detailUrl = new URL(`https://api.themoviedb.org/3/${kind}/${targetId}`);
     detailUrl.searchParams.set("api_key", key);
     detailUrl.searchParams.set("language", tmdbLang);
     const dr = await fetch(detailUrl.toString(), { signal: AbortSignal.timeout(3200) });
@@ -61589,7 +62045,7 @@ async function fetchTmdbMovieMetadataForCineStudio(opts) {
     let overview = String(dj.overview || "").trim();
     let tagline = String(dj.tagline || "").trim();
     if (!overview && tmdbLang !== "en-US") {
-      const enUrl = new URL(`https://api.themoviedb.org/3/movie/${targetId}`);
+      const enUrl = new URL(`https://api.themoviedb.org/3/${kind}/${targetId}`);
       enUrl.searchParams.set("api_key", key);
       enUrl.searchParams.set("language", "en-US");
       const er = await fetch(enUrl.toString(), { signal: AbortSignal.timeout(2500) }).catch(() => null);
@@ -61599,13 +62055,15 @@ async function fetchTmdbMovieMetadataForCineStudio(opts) {
         if (!tagline) tagline = String(ej.tagline || "").trim();
       }
     }
+    const epRuntime = Array.isArray(dj.episode_run_time) && dj.episode_run_time.length > 0 ? dj.episode_run_time[0] : void 0;
+    const resolvedRuntime = kind === "tv" ? epRuntime || 45 : dj.runtime;
     return {
       tmdbId: dj.id || targetId,
       overview: overview || void 0,
       tagline: tagline || void 0,
       genres: (Array.isArray(dj.genres) ? dj.genres : []).map((g) => String(g.name || "").trim()).filter(Boolean).slice(0, 4),
       posterUrl: dj.poster_path ? `https://image.tmdb.org/t/p/w500${dj.poster_path}` : void 0,
-      runtimeMin: Number.isFinite(dj.runtime) && (dj.runtime || 0) > 20 ? dj.runtime : void 0
+      runtimeMin: Number.isFinite(resolvedRuntime) && (resolvedRuntime || 0) > 10 ? resolvedRuntime : void 0
     };
   } catch {
     return {};
@@ -61699,7 +62157,7 @@ async function buildInitialAnalyzingProject(input, internalOpts) {
   await loadProjectsFromDiskOnce();
   const title = sanitizeClipText(String(input.title || "").trim(), 80) || "Pel\xEDcula Sin T\xEDtulo";
   const preferLang = String(input.preferLang || "ES").toUpperCase().slice(0, 4);
-  const id = `csp_${Date.now().toString(36)}_${crypto17.randomBytes(3).toString("hex")}`;
+  const id = `csp_${Date.now().toString(36)}_${crypto18.randomBytes(3).toString("hex")}`;
   const projectDir = getCineStudioProjectDir(id);
   await fs19.promises.mkdir(projectDir, { recursive: true });
   if (internalOpts?.internalLocalFilePath) {
@@ -61722,6 +62180,9 @@ async function buildInitialAnalyzingProject(input, internalOpts) {
     origTitle: input.origTitle ? sanitizeClipText(input.origTitle, 80) : void 0,
     year: input.year ? String(input.year).slice(0, 8) : void 0,
     tmdbId: Number.isFinite(Number(input.tmdbId)) && Number(input.tmdbId) > 0 ? Number(input.tmdbId) : void 0,
+    mediaType: input.mediaType === "tv" ? "tv" : "movie",
+    season: input.mediaType === "tv" && Number.isFinite(Number(input.season)) && Number(input.season) > 0 ? Math.floor(Number(input.season)) : void 0,
+    episode: input.mediaType === "tv" && Number.isFinite(Number(input.episode)) && Number(input.episode) > 0 ? Math.floor(Number(input.episode)) : void 0,
     poster: input.poster ? String(input.poster).slice(0, 500) : void 0,
     preferLang,
     movidyUrl: input.movidyUrl,
@@ -61787,6 +62248,8 @@ async function buildInitialAnalyzingProject(input, internalOpts) {
 async function executeAnalyzePipeline(project, projectDir, input, internalOpts) {
   const id = project.id;
   try {
+    const rawExternalJson = typeof input.externalScriptJson === "string" ? input.externalScriptJson.trim() : "";
+    const parsedExternalScript = rawExternalJson ? parseExternalRecapScriptJson(rawExternalJson) : null;
     const [resolved, tmdbMeta] = await Promise.all([
       resolveWorkingSourceCandidate({
         project,
@@ -61797,6 +62260,7 @@ async function executeAnalyzePipeline(project, projectDir, input, internalOpts) 
         origTitle: project.origTitle,
         year: project.year,
         tmdbId: project.tmdbId,
+        mediaType: project.mediaType,
         preferLang: project.preferLang
       })
     ]);
@@ -61860,6 +62324,154 @@ async function executeAnalyzePipeline(project, projectDir, input, internalOpts) 
           workDir: projectDir
         }).catch(() => []);
       }
+      if (parsedExternalScript) {
+        const parsedScript = parsedExternalScript;
+        if (!durationVerified) {
+          throw new Error(
+            "No se pudo verificar la duraci\xF3n real del v\xEDdeo para este t\xEDtulo/episodio. Prueba otro idioma o t\xEDtulo."
+          );
+        }
+        const safePartCount = Math.max(
+          2,
+          Math.min(6, parsedScript.parts.length || project.partCount)
+        );
+        project.partCount = safePartCount;
+        project.narrationEnabled = parsedScript.narratorCount > 0;
+        project.viralAudioMode = parsedScript.narratorCount > 0 ? "interleaved_hybrid" : "original_only";
+        project.narrativeStyle = parsedScript.narratorCount > 0 ? "viral_fast" : "no_narrator";
+        project.duckingEnabled = true;
+        project.subtitlePreset = input.subtitlePreset ? normalizeSubtitlePreset(input.subtitlePreset) : parsedScript.captionStyle;
+        project.reframeMode = input.reframeMode ? normalizeReframeMode(input.reframeMode) : parsedScript.aspectLayout === "9:16_smart_pan" ? "smart_pan" : parsedScript.aspectLayout === "9:16_letterbox_blur" ? "letterbox_blur" : "letterbox_black";
+        const maxAllowedSec = Math.max(30, sourceDurationSec - 2.5);
+        const importedScenes = parsedScript.flatSegments.map((seg, idx) => {
+          const clampedStart = Number(
+            Math.max(0, Math.min(maxAllowedSec - 2.5, seg.startSec)).toFixed(2)
+          );
+          const clampedDur = Number(
+            Math.max(2.5, Math.min(22, seg.durationSec, sourceDurationSec - clampedStart - 0.5)).toFixed(2)
+          );
+          const isClip = seg.type === "clip";
+          const matchedSrt = isClip && !seg.dialogue && dialogueCues.length > 0 ? dialogueCues.filter((c) => c.startSec >= clampedStart - 0.5 && c.endSec <= clampedStart + clampedDur + 0.5).map((c) => c.text).join(" ").trim() : "";
+          const finalSubText = isClip ? seg.dialogue || matchedSrt : seg.text;
+          const clipWordTimestamps = isClip && finalSubText ? estimateWordTimestampsProportional(finalSubText, clampedDur) : [];
+          return {
+            id: `sc_${idx + 1}`,
+            partIndex: Math.min(safePartCount - 1, Math.max(0, seg.partIndex)),
+            actTitle: sanitizeClipText(seg.reason || (isClip ? "Escena original" : "Narraci\xF3n"), 60),
+            sourceStartSec: clampedStart,
+            sourceDurationSec: clampedDur,
+            trimInSec: 0,
+            trimOutSec: 0,
+            speed: 1,
+            transition: "cut",
+            narrationText: isClip ? "" : seg.text,
+            subtitleText: finalSubText,
+            wordTimestamps: clipWordTimestamps,
+            keepOriginalDialogue: isClip,
+            narrationDelaySec: 0,
+            originalVolume: isClip ? 1 : 0.16,
+            focalPanRatio: seg.camera === "pan_center" ? 0.5 : 0.5,
+            audioPeakScore: isClip ? 0.85 : 0.55,
+            sceneSummary: sanitizeClipText(isClip ? seg.dialogue || seg.reason : seg.text, 140),
+            cameraCue: seg.camera
+          };
+        });
+        project.candidatePool = importedScenes.map((sc, idx) => ({
+          id: `cand_${idx + 1}`,
+          startSec: sc.sourceStartSec,
+          durationSec: sc.sourceDurationSec,
+          partHint: sc.partIndex,
+          audioPeakScore: sc.audioPeakScore,
+          motionScore: 0.65,
+          focalPanRatio: sc.focalPanRatio,
+          sceneTag: sc.keepOriginalDialogue ? "dialogue_clip" : "narrator_cut",
+          isDarkOrStatic: false
+        }));
+        if (parsedScript.narratorCount > 0) {
+          project.progressPct = 55;
+          project.statusMessage = `Sintetizando ${parsedScript.narratorCount} locuciones con voz neuronal humana...`;
+          await persistProjectToDisk(project);
+          broadcastProjectUpdate(project);
+          const narratorIndices = importedScenes.map((sc, idx) => sc.keepOriginalDialogue || !sc.narrationText ? -1 : idx).filter((idx) => idx >= 0);
+          let doneTts = 0;
+          const TTS_BATCH = 4;
+          for (let i = 0; i < narratorIndices.length; i += TTS_BATCH) {
+            const batchIndices = narratorIndices.slice(i, i + TTS_BATCH);
+            await Promise.all(
+              batchIndices.map(async (sceneIdx) => {
+                const sc = importedScenes[sceneIdx];
+                const stem = `tts_${sc.id}`;
+                const tts = await synthesizeNarrationWithTimestamps({
+                  text: sc.narrationText,
+                  voiceId: project.voiceId,
+                  voiceProvider: project.voiceProvider,
+                  voiceRate: project.voiceRate,
+                  preferLang: project.preferLang,
+                  outputDir: projectDir,
+                  fileStem: stem
+                }).catch(() => null);
+                if (tts?.ok && tts.audioPath) {
+                  const fileName = path17.basename(tts.audioPath);
+                  sc.narrationAudioFile = tts.audioPath;
+                  sc.narrationAudioUrl = `/api/cinestudio/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(fileName)}`;
+                  sc.narrationDurationSec = tts.durationSec;
+                  sc.wordTimestamps = tts.wordTimestamps;
+                }
+              })
+            );
+            doneTts += batchIndices.length;
+            project.progressPct = Math.min(94, 55 + Math.round(doneTts / Math.max(1, narratorIndices.length) * 38));
+            project.statusMessage = `Voz humana lista: ${doneTts}/${narratorIndices.length} locuciones...`;
+            await persistProjectToDisk(project);
+            broadcastProjectUpdate(project);
+          }
+        }
+        project.scenes = importedScenes;
+        project.outputs = {
+          ...project.outputs,
+          socialCopy: {
+            youtubeTitle: parsedScript.parts[0]?.hookTitle || project.title,
+            tiktokHook: parsedScript.parts[0]?.hookTitle || project.title,
+            description: tmdbMeta.overview || `Resumen vertical de ${project.title}`,
+            hashtags: ["#cine", "#resumen", "#peliculas", "#series"],
+            chaptersText: parsedScript.parts.map((p) => `Parte ${p.partNumber}: ${p.hookTitle}`).join("\n")
+          },
+          partSocialCopy: parsedScript.parts.map((p) => ({
+            partIndex: p.partNumber - 1,
+            tiktokHook: p.hookTitle,
+            tiktokCaption: p.cliffhanger ? `${p.hookTitle} \xB7 ${p.cliffhanger}` : `${project.title} \u2014 Parte ${p.partNumber}`,
+            tiktokHashtags: ["#cine", "#resumen", "#fyp"]
+          }))
+        };
+        project.synopsis = tmdbMeta.overview || buildDeterministicSynopsis(project);
+        project.analysis = {
+          streamResolved: true,
+          sourceKind: resolved.sourceKind,
+          sourceDurationSec,
+          sourceWidth,
+          sourceHeight,
+          detectedAudioStreams,
+          detectedSubtitleTracks,
+          extractedSubtitleCuesCount: dialogueCues.length,
+          detectedSceneCutsSec: importedScenes.map((s) => s.sourceStartSec),
+          peakMomentsSec: importedScenes.filter((s) => s.keepOriginalDialogue).map((s) => s.sourceStartSec),
+          visualSamplesAnalyzed: importedScenes.length,
+          antiSpoilerMaxSec: project.spoilerFree ? Math.round(sourceDurationSec * 0.68) : null,
+          strategyUsed: "multimodal_vision_subtitles",
+          analyzedAt: Date.now()
+        };
+        project.status = "ready";
+        project.progressPct = 100;
+        const missingVoices2 = importedScenes.filter(
+          (sc) => !sc.keepOriginalDialogue && !sc.narrationAudioFile
+        ).length;
+        project.statusMessage = missingVoices2 ? `Guion JSON cargado (${importedScenes.length} bloques \xB7 ${missingVoices2} voces pendientes al exportar).` : `Guion JSON listo: ${parsedScript.narratorCount} narraciones con voz humana + ${parsedScript.clipCount} clips originales.`;
+        project.updatedAt = Date.now();
+        await persistProjectToDisk(project);
+        broadcastProjectUpdate(project);
+        await pruneOldProjectsIfNeeded();
+        return project;
+      }
       project.progressPct = 38;
       project.statusMessage = "Analizando cortes de escena, picos de audio y fotogramas...";
       await persistProjectToDisk(project);
@@ -61878,6 +62490,11 @@ async function executeAnalyzePipeline(project, projectDir, input, internalOpts) 
         detectedSceneCutsSec = sampled.detectedSceneCutsSec;
         peakMomentsSec = sampled.peakMomentsSec;
       }
+    }
+    if (parsedExternalScript) {
+      throw new Error(
+        "No se pudo resolver una fuente de v\xEDdeo real para este t\xEDtulo/episodio. Prueba otro idioma o t\xEDtulo."
+      );
     }
     if (project.editorialEvidence) {
       if (!resolved.candidate || !durationVerified) throw new Error("No se pudo comprobar una fuente de v\xEDdeo real y su duraci\xF3n. No se generar\xE1n escenas falsas.");
@@ -62998,7 +63615,7 @@ async function generateScenePreviewClip(projectId, sceneId) {
       });
     }
   }
-  const sigHash = crypto17.createHash("sha1").update(
+  const sigHash = crypto18.createHash("sha1").update(
     JSON.stringify({
       s: scene.sourceStartSec,
       d: scene.sourceDurationSec,
@@ -63249,7 +63866,7 @@ function stopSyntheticHealthMonitor() {
 
 // server/utils/tvBuildSignature.ts
 init_env();
-import crypto19 from "crypto";
+import crypto20 from "crypto";
 import fs20 from "fs";
 import path18 from "path";
 var DEV_CACHE_TTL_MS = 2e3;
@@ -63259,7 +63876,7 @@ function isProductionRuntime() {
   return process.env.NODE_ENV === "production";
 }
 function computeTvBuildSignature(resolvedRoot, isProd) {
-  const hash = crypto19.createHash("sha1");
+  const hash = crypto20.createHash("sha1");
   hash.update(String(ENV.appVersionName || "1.0.0"));
   const candidatePaths = [];
   const publicDir = path18.resolve(resolvedRoot, "public");
@@ -63818,7 +64435,7 @@ init_env();
 init_postgresClient();
 init_redisClient();
 init_logger();
-import crypto27 from "node:crypto";
+import crypto28 from "node:crypto";
 import fs25 from "node:fs";
 import path23 from "node:path";
 
@@ -74439,7 +75056,7 @@ async function sniffStreamWithHeadless(rawUrl) {
 // server/extractors/elahmadExtractor.ts
 init_lruCache2();
 init_httpHelpers();
-import crypto20 from "crypto";
+import crypto21 from "crypto";
 var ELAHMAD_MOBILE_UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
 var ELAHMAD_AES_KEY = Buffer.from("acf40de1dddb1addf66721d1ecfbc5d7", "utf8");
 var ELAHMAD_AES_IV = Buffer.from("b138591ee8715ee0", "utf8");
@@ -74455,7 +75072,7 @@ function decryptElahmadAesPayload(base64Payload) {
   const clean = String(base64Payload || "").trim();
   if (!clean) return "";
   try {
-    const decipher = crypto20.createDecipheriv("aes-256-cbc", ELAHMAD_AES_KEY, ELAHMAD_AES_IV);
+    const decipher = crypto21.createDecipheriv("aes-256-cbc", ELAHMAD_AES_KEY, ELAHMAD_AES_IV);
     let decrypted = decipher.update(clean, "base64", "utf8");
     decrypted += decipher.final("utf8");
     return decrypted.trim();
@@ -77274,7 +77891,7 @@ var SOCCER_BOARD_LEAGUES = [
 
 // server/routes/sportsHelpers/sportsAgendaScraper.ts
 init_httpHelpers();
-import crypto21 from "crypto";
+import crypto22 from "crypto";
 function detectSportKind(text3) {
   const lower = text3.toLowerCase();
   if (/baloncesto|basket|nba|eurocup|euroliga|acb|ncaa/.test(lower)) return "basketball";
@@ -77348,7 +77965,7 @@ async function fetchLiveSportsAgendaFeeds() {
                   const isWindowLive = !hasValidKickoffMs || nowMs >= parsedKickoffMs - 15 * 60 * 1e3 && nowMs <= parsedKickoffMs + 130 * 60 * 1e3;
                   const key = `sxhd-${leagueName}-${timeStr}-${matchTitle}`;
                   liveGrouped.set(key, {
-                    id: `live-${crypto21.createHash("sha1").update(key).digest("base64url").slice(0, 16)}`,
+                    id: `live-${crypto22.createHash("sha1").update(key).digest("base64url").slice(0, 16)}`,
                     title: matchTitle,
                     homeTeam,
                     awayTeam,
@@ -77434,7 +78051,7 @@ async function fetchLiveSportsAgendaFeeds() {
           }
           if (!liveGrouped.has(key)) {
             liveGrouped.set(key, {
-              id: `live-${crypto21.createHash("sha1").update(key).digest("base64url").slice(0, 16)}`,
+              id: `live-${crypto22.createHash("sha1").update(key).digest("base64url").slice(0, 16)}`,
               title: matchTitle,
               competition: compPrefix || "Agenda en Directo",
               sport: detectSportKind(`${compPrefix} ${matchTitle}`),
@@ -80870,7 +81487,7 @@ init_postgresClient();
 init_masterCatalogRepository();
 init_redisCatalogCache();
 init_standingsParser();
-import crypto22 from "node:crypto";
+import crypto23 from "node:crypto";
 
 // server/services/streamWarmupService.ts
 init_channelHealthMonitor();
@@ -81726,7 +82343,7 @@ async function fetchEspnNewsItems(leagueSlug) {
       const headline = String(a.headline || "").trim();
       const desc2 = String(a.description || "").trim();
       const pubMs = a.published ? Date.parse(a.published) : now - i * 36e5;
-      const hash = crypto22.createHash("sha1").update(`${endpointSlug}:${headline}`).digest("hex").slice(0, 14);
+      const hash = crypto23.createHash("sha1").update(`${endpointSlug}:${headline}`).digest("hex").slice(0, 14);
       const low = normalizeSportsAlias(`${headline} ${desc2}`);
       const category = /lesi[oó]n|baja|parte m[eé]dico|sanci[oó]n|duda/.test(low) ? "injury" : /previa|alineaci[oó]n|horario|d[oó]nde ver|jornada/.test(low) ? "preview" : "news";
       const tags = Array.from(
@@ -81770,7 +82387,7 @@ async function getSportsNewsFeedCached(scope = "all") {
       const fetched = (await Promise.all(targetLeagues.map((lg) => fetchEspnNewsItems(lg)))).flat();
       const upcomingEvents = await listMasterSportsEvents({ limit: 8 }).catch(() => []);
       const previewArticles = upcomingEvents.slice(0, 4).map((ev) => {
-        const hash = crypto22.createHash("sha1").update(`preview:${ev.id}`).digest("hex").slice(0, 14);
+        const hash = crypto23.createHash("sha1").update(`preview:${ev.id}`).digest("hex").slice(0, 14);
         const dateStr = new Date(ev.startTime || Date.now()).toLocaleDateString("es-ES", {
           weekday: "short",
           day: "2-digit",
@@ -87740,7 +88357,7 @@ function getCurrentDeployId() {
     cachedDeployId = envId.slice(0, 40);
     return cachedDeployId;
   }
-  const hash = crypto27.createHash("sha256");
+  const hash = crypto28.createHash("sha256");
   const candidateFiles = [
     path23.resolve(process.cwd(), "dist-server", "server.mjs"),
     path23.resolve(process.cwd(), "package.json")
@@ -88314,7 +88931,7 @@ async function runDeploySignalAudit(options) {
       return getLatestDeploySignalAudit();
     }
     const startedAtMs = Date.now();
-    const shortRand = crypto27.randomBytes(2).toString("hex");
+    const shortRand = crypto28.randomBytes(2).toString("hex");
     const stamp = new Date(startedAtMs).toISOString().replace(/[:.]/g, "-");
     const auditId = `audit-${stamp}-${triggerType}-${shortRand}`;
     try {
@@ -96400,7 +97017,7 @@ import {
   Modality,
   Type as Type3
 } from "@google/genai";
-import { WebSocketServer, WebSocket } from "ws";
+import { WebSocketServer, WebSocket as WebSocket2 } from "ws";
 init_logger();
 var LIVE_TOOL_DECLARATIONS = [
   {
@@ -96506,7 +97123,7 @@ function createGeminiClient() {
   return createGeminiClientSafe();
 }
 function sendJson(ws, payload) {
-  if (ws.readyState === WebSocket.OPEN) {
+  if (ws.readyState === WebSocket2.OPEN) {
     ws.send(JSON.stringify(payload));
   }
 }
@@ -96789,7 +97406,7 @@ Reglas clave de herramientas:
             });
           },
           onclose: () => {
-            if (!isClosed && clientWs.readyState === WebSocket.OPEN) {
+            if (!isClosed && clientWs.readyState === WebSocket2.OPEN) {
               clientWs.close();
             }
           }
@@ -97450,7 +98067,7 @@ async function resolveTmdbIdByTitle(title, mediaType, expectedYear) {
 init_tvDetailsHandler();
 
 // server/services/teamAutoGoalDvrService.ts
-import crypto30 from "crypto";
+import crypto31 from "crypto";
 init_env();
 import fs27 from "fs";
 import os10 from "os";
@@ -97865,7 +98482,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
     requestedExplicitCount > 0 ? requestedExplicitCount - clipPaths.length : 0,
     orderedClips.length - clipPaths.length
   );
-  const recapId = `recap_${Date.now()}_${crypto30.randomUUID().slice(0, 6)}`;
+  const recapId = `recap_${Date.now()}_${crypto31.randomUUID().slice(0, 6)}`;
   const jobDir = path25.join(os10.tmpdir(), `riffan-mrecap-${recapId}`);
   const tempOut = path25.join(jobDir, "recap.mp4");
   const tempPoster = path25.join(jobDir, "poster.jpg");
@@ -98261,7 +98878,7 @@ async function deleteMatchRecap(recapId) {
 // server/services/sharedGoalsStore.ts
 init_logger();
 init_localDataStore();
-import crypto31 from "crypto";
+import crypto32 from "crypto";
 import fs28 from "fs";
 import path26 from "path";
 var SHARED_ROOT = process.env.SHARED_GOALS_STORAGE_DIR ? path26.resolve(process.env.SHARED_GOALS_STORAGE_DIR) : resolveDataPath("shared-goals");
@@ -98328,7 +98945,7 @@ function normalizeSafeClipId(raw) {
 }
 async function publishSharedGoalClip(opts) {
   await ensureStorage();
-  const safeId = normalizeSafeClipId(opts.requestedId || "") || `gol_${Date.now()}_${crypto31.randomBytes(3).toString("hex")}`;
+  const safeId = normalizeSafeClipId(opts.requestedId || "") || `gol_${Date.now()}_${crypto32.randomBytes(3).toString("hex")}`;
   const mp4Path = path26.resolve(CLIPS_DIR2, `${safeId}.mp4`);
   if (!isPathInsideDir(mp4Path, CLIPS_DIR2)) {
     throw new Error("Invalid shared clip path");
@@ -107062,7 +107679,7 @@ function registerVodCatalogRoutes(app2) {
 }
 
 // server/routes/streamExtractRoutes.ts
-import crypto32 from "crypto";
+import crypto33 from "crypto";
 
 // shared/playbackRequestTiming.ts
 var VOD_SERVER_SEARCH_TIMEOUT_MS = 12e3;
@@ -111734,7 +112351,7 @@ init_vodSourceMapService();
 init_catalogRefreshService();
 var extractionCache = new LruTtlCache(400, 15 * 60 * 1e3);
 function hashExtractKey(cacheKey) {
-  return `ext_${crypto32.createHash("sha1").update(cacheKey).digest("hex").slice(0, 20)}`;
+  return `ext_${crypto33.createHash("sha1").update(cacheKey).digest("hex").slice(0, 20)}`;
 }
 var inFlightExtractMap = /* @__PURE__ */ new Map();
 var pollJobs = new LruTtlCache(400, 6e4);
@@ -111844,7 +112461,7 @@ function registerStreamExtractRoute(app2, deps) {
     if (!rawInput && !movidyUrlParam && !gnulaUrlParam && !vestUrlParam && !directPlaybackUrlParam && !titleHint && !tmdbIdParam) {
       return res.status(400).json({ success: false, error: "Falta el enlace o t\xEDtulo del contenido." });
     }
-    const vodConfig = crypto32.createHash("sha256").update([process.env.AUTHORIZED_VOD_FEED_URL || "", process.env.AUTHORIZED_VOD_MEDIA_HOSTS || "", process.env.AUTHORIZED_VOD_FEED_TOKEN || ""].join("\0")).digest("hex").slice(0, 16);
+    const vodConfig = crypto33.createHash("sha256").update([process.env.AUTHORIZED_VOD_FEED_URL || "", process.env.AUTHORIZED_VOD_MEDIA_HOSTS || "", process.env.AUTHORIZED_VOD_FEED_TOKEN || ""].join("\0")).digest("hex").slice(0, 16);
     const cacheKey = `v6|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ""}|${episodeParam || ""}|${resolverType}|${preferLang}|${isSandboxedFrame ? "sb1" : "sb0"}|${directOnly ? "do1" : "do0"}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}`;
     const canonicalTmdbCacheKey = tmdbIdParam && !rawInput && (mediaTypeParam === "movie" || mediaTypeParam === "tv") ? `v6-tmdb|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${seasonParam || ""}|${episodeParam || ""}|${preferLang}|${isSandboxedFrame ? "sb1" : "sb0"}|${directOnly ? "do1" : "do0"}` : "";
     if (req.query.pollId) res.set("Cache-Control", "no-store");
@@ -111858,7 +112475,7 @@ function registerStreamExtractRoute(app2, deps) {
     const canonicalCoalesceKey = canonicalTmdbCacheKey ? `${belixSessionKey}|${canonicalTmdbCacheKey}` : "";
     const pollId = String(req.query.pollId || "");
     const polling = /^[a-f0-9]{32}$/.test(pollId) && isVodSearch(mediaTypeParam, tmdbIdParam, rawInput, titleHint, resolverType);
-    const pollKey = polling ? crypto32.createHash("sha256").update(coalesceKey + "|" + pollId + "|" + Number(effectiveForceExtract) + "|" + excludeUrls.join(",")).digest("hex") : "";
+    const pollKey = polling ? crypto33.createHash("sha256").update(coalesceKey + "|" + pollId + "|" + Number(effectiveForceExtract) + "|" + excludeUrls.join(",")).digest("hex") : "";
     if (polling) res.set("Cache-Control", "no-store");
     const replyToSearch = async (task) => {
       const outcome = polling ? await waitForSearchSlice(task) : await task;
@@ -115706,7 +116323,7 @@ function registerRbtvApkRoutes(app2) {
 }
 
 // server/routes/belixRoutes.ts
-import crypto33 from "crypto";
+import crypto34 from "crypto";
 
 // server/services/belix/belixParser.ts
 import fs32 from "fs";
@@ -116923,7 +117540,7 @@ function getBelixSessionKey(req, res) {
   }
   if (/^[a-zA-Z0-9_-]{8,64}$/.test(cookieKey)) return cookieKey;
   if (res) {
-    const newKey = crypto33.randomBytes(16).toString("hex");
+    const newKey = crypto34.randomBytes(16).toString("hex");
     res.setHeader(
       "Set-Cookie",
       `belix_sid=${newKey}; Path=/api; HttpOnly; SameSite=Lax; Max-Age=21600`
@@ -121105,7 +121722,7 @@ import path31 from "node:path";
 
 // server/services/musicOAuthImporter.ts
 init_env();
-import crypto34 from "crypto";
+import crypto35 from "crypto";
 var SPOTIFY_OAUTH_SCOPES = [
   "user-read-private",
   "user-library-read",
@@ -121121,8 +121738,8 @@ var SESSION_TTL_MS = 20 * 60 * 1e3;
 var spotifyPendingStates = /* @__PURE__ */ new Map();
 var spotifySessions = /* @__PURE__ */ new Map();
 function generatePkcePair() {
-  const codeVerifier = crypto34.randomBytes(48).toString("base64url");
-  const codeChallenge = crypto34.createHash("sha256").update(codeVerifier).digest("base64url");
+  const codeVerifier = crypto35.randomBytes(48).toString("base64url");
+  const codeChallenge = crypto35.createHash("sha256").update(codeVerifier).digest("base64url");
   return { codeVerifier, codeChallenge };
 }
 var MAX_OAUTH_MAP_ENTRIES = 500;
@@ -121205,7 +121822,7 @@ function createSpotifyAuthorizeUrl(requestedOrigin) {
   const openerOrigin = resolveSpotifyBaseOrigin(requestedOrigin);
   const redirectOrigin = ENV.appUrl || openerOrigin;
   const redirectUri = `${redirectOrigin}${SPOTIFY_CALLBACK_PATH}`;
-  const state2 = crypto34.randomBytes(24).toString("hex");
+  const state2 = crypto35.randomBytes(24).toString("hex");
   const { codeVerifier, codeChallenge } = generatePkcePair();
   spotifyPendingStates.set(state2, {
     redirectUri,
@@ -121288,7 +121905,7 @@ async function handleSpotifyOAuthCallback(params) {
         error: tokenJson?.error_description || tokenJson?.error || "Spotify rechaz\xF3 el intercambio de token PKCE."
       };
     }
-    const sessionToken = crypto34.randomBytes(32).toString("hex");
+    const sessionToken = crypto35.randomBytes(32).toString("hex");
     spotifySessions.set(sessionToken, {
       accessToken: tokenJson.access_token,
       createdAt: Date.now()
@@ -122968,13 +123585,13 @@ function registerEleccionesRoutes(app2) {
 }
 
 // server/routes/castRoutes.ts
-import crypto36 from "crypto";
+import crypto37 from "crypto";
 import fs34 from "fs";
 import os12 from "os";
 import path32 from "path";
 
 // server/ws/handlers/castHandlers.ts
-import { WebSocket as WebSocket2 } from "ws";
+import { WebSocket as WebSocket3 } from "ws";
 
 // server/ws/wsSchemas.ts
 import { z as z5 } from "zod";
@@ -123726,7 +124343,7 @@ var receiversByCode = /* @__PURE__ */ new Map();
 var receiverCodeByWs = /* @__PURE__ */ new Map();
 var senderBindingByWs = /* @__PURE__ */ new Map();
 function safeSend(ws, data) {
-  if (!ws || ws.readyState !== WebSocket2.OPEN) return false;
+  if (!ws || ws.readyState !== WebSocket3.OPEN) return false;
   try {
     ws.send(JSON.stringify(data));
     return true;
@@ -123738,7 +124355,7 @@ function getCastReceiverSnapshot(rawCode) {
   const code = String(rawCode || "").replace(/\D/g, "").slice(0, 4);
   if (code.length !== 4) return null;
   const session = receiversByCode.get(code);
-  if (!session || session.ws.readyState !== WebSocket2.OPEN) {
+  if (!session || session.ws.readyState !== WebSocket3.OPEN) {
     return null;
   }
   return {
@@ -123753,7 +124370,7 @@ function getCastReceiverSnapshot(rawCode) {
 function summarizeSenders(session) {
   const list = [];
   for (const [id, s] of session.senders.entries()) {
-    if (s.ws.readyState !== WebSocket2.OPEN) {
+    if (s.ws.readyState !== WebSocket3.OPEN) {
       session.senders.delete(id);
       continue;
     }
@@ -123821,7 +124438,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     }
     const existing = receiversByCode.get(code);
     const preservedSenders = existing && existing.ws === ws ? existing.senders : /* @__PURE__ */ new Map();
-    if (existing && existing.ws !== ws && existing.ws.readyState === WebSocket2.OPEN) {
+    if (existing && existing.ws !== ws && existing.ws.readyState === WebSocket3.OPEN) {
       receiverCodeByWs.delete(existing.ws);
     }
     const session = {
@@ -123887,7 +124504,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     }
     const { code, senderId, senderName, browserInfo } = parsed.data;
     const session = receiversByCode.get(code);
-    if (!session || session.ws.readyState !== WebSocket2.OPEN) {
+    if (!session || session.ws.readyState !== WebSocket3.OPEN) {
       safeSend(ws, {
         type: "CAST_ERROR",
         payload: {
@@ -123980,7 +124597,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     if (!parsed.success) return true;
     const { code, senderId, signalType, sdp, candidate } = parsed.data;
     const session = receiversByCode.get(code);
-    if (!session || session.ws.readyState !== WebSocket2.OPEN) return true;
+    if (!session || session.ws.readyState !== WebSocket3.OPEN) return true;
     if (session.ws === ws) {
       const targetSender = session.senders.get(senderId);
       if (targetSender) {
@@ -124004,7 +124621,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     if (!parsed.success) return true;
     const data = parsed.data;
     const session = receiversByCode.get(data.code);
-    if (!session || session.ws.readyState !== WebSocket2.OPEN) {
+    if (!session || session.ws.readyState !== WebSocket3.OPEN) {
       safeSend(ws, {
         type: "CAST_ERROR",
         payload: { code: data.code, error: "El televisor se ha desconectado." }
@@ -124036,7 +124653,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     if (!parsed.success) return true;
     const { code, senderId, frameData, width, height, seq } = parsed.data;
     const session = receiversByCode.get(code);
-    if (!session || !session.enabled || session.ws.readyState !== WebSocket2.OPEN) return true;
+    if (!session || !session.enabled || session.ws.readyState !== WebSocket3.OPEN) return true;
     const bound = senderBindingByWs.get(ws);
     if (!bound || bound.code !== code || bound.senderId !== senderId) return true;
     safeSend(session.ws, {
@@ -124079,7 +124696,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
     }
     const data = parsed.data;
     const session = receiversByCode.get(data.code);
-    if (!session || session.ws.readyState !== WebSocket2.OPEN) {
+    if (!session || session.ws.readyState !== WebSocket3.OPEN) {
       safeSend(ws, {
         type: "CAST_ERROR",
         payload: { code: data.code, error: "El televisor no est\xE1 conectado." }
@@ -124129,7 +124746,7 @@ var handleCastMessage = (type, payload, ws, _ctx) => {
 // server/services/mixesStore.ts
 init_distributedStore();
 init_localDataStore();
-import crypto35 from "crypto";
+import crypto36 from "crypto";
 var MIXES_FILE = "mixes.json";
 var memoryMixes = /* @__PURE__ */ new Map();
 var mixesHydrated = false;
@@ -124153,7 +124770,7 @@ async function persistMixesToDisk() {
 hydrateMixesFromDisk();
 async function createRiffanMix(params) {
   hydrateMixesFromDisk();
-  const id = `mix-${crypto35.randomBytes(4).toString("hex")}`;
+  const id = `mix-${crypto36.randomBytes(4).toString("hex")}`;
   const slug = params.title.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || id;
   const mix = {
     id,
@@ -124352,7 +124969,7 @@ function registerCastRoutes(app2) {
         error: "El archivo supera el l\xEDmite de 350 MB."
       });
     }
-    const mediaId = crypto36.randomBytes(12).toString("hex");
+    const mediaId = crypto37.randomBytes(12).toString("hex");
     const extMatch = safeName.match(/\.[a-z0-9]{1,8}$/i);
     const safeExt = extMatch ? extMatch[0].toLowerCase() : ".bin";
     const filePath = path32.join(CAST_MEDIA_DIR, `${mediaId}${safeExt}`);
@@ -124576,7 +125193,7 @@ function registerPushRoutes(app2) {
 // server/routes/clipsRoutes.ts
 init_env();
 init_httpHelpers();
-import crypto37 from "crypto";
+import crypto38 from "crypto";
 import fs35 from "fs";
 import os13 from "os";
 import path33 from "path";
@@ -124863,7 +125480,7 @@ function registerClipsRoutes(app2) {
       const rawInputFormat = String(req.query.inputFormat || "").toLowerCase();
       const inputFormat = rawInputFormat === "ts" || contentType.includes("mp2t") ? "ts" : rawInputFormat === "fmp4" ? "fmp4" : rawInputFormat === "mp4" || contentType.includes("mp4") ? "mp4" : "webm";
       const { videoBuffer, audioBuffer } = parseDemuxedAvPacket(rawBuffer);
-      const jobDir = path33.join(os13.tmpdir(), `riffan-clip-${crypto37.randomUUID()}`);
+      const jobDir = path33.join(os13.tmpdir(), `riffan-clip-${crypto38.randomUUID()}`);
       const ext = inputFormat === "ts" ? "ts" : inputFormat === "fmp4" || inputFormat === "mp4" ? "mp4" : "webm";
       const inputPath = path33.join(jobDir, `input.${ext}`);
       const audioInputPath = audioBuffer ? path33.join(jobDir, `audio.${ext}`) : null;
@@ -124997,7 +125614,7 @@ function registerClipsRoutes(app2) {
       res.status(422).json({ ok: false, error: "No hay segmentos HLS descargables en el servidor para esta se\xF1al" });
       return;
     }
-    const jobDir = path33.join(os13.tmpdir(), `riffan-livecap-${crypto37.randomUUID()}`);
+    const jobDir = path33.join(os13.tmpdir(), `riffan-livecap-${crypto38.randomUUID()}`);
     const inputPath = path33.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
     const outputPath = path33.join(jobDir, "output.mp4");
     const posterPath = path33.join(jobDir, "poster.jpg");
@@ -125080,7 +125697,7 @@ function registerClipsRoutes(app2) {
         res.status(400).json({ ok: false, error: "MP4 body required" });
         return;
       }
-      const jobDir = path33.join(os13.tmpdir(), `riffan-pub-${crypto37.randomUUID()}`);
+      const jobDir = path33.join(os13.tmpdir(), `riffan-pub-${crypto38.randomUUID()}`);
       const mp4Temp = path33.join(jobDir, "clip.mp4");
       const posterTemp = path33.join(jobDir, "poster.jpg");
       try {
@@ -125123,7 +125740,7 @@ function registerClipsRoutes(app2) {
     express3.raw({ type: ["video/*", "application/octet-stream"], limit: "35mb" }),
     async (req, res) => {
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path33.join(os13.tmpdir(), `riffan-thumbs-${crypto37.randomUUID()}`);
+      const jobDir = path33.join(os13.tmpdir(), `riffan-thumbs-${crypto38.randomUUID()}`);
       try {
         await fs35.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
@@ -125157,7 +125774,7 @@ function registerClipsRoutes(app2) {
       const endSec = Math.max(startSec + 3, Number(req.query.endSec ?? 28));
       const durSec = Math.min(180, Math.max(3, Number((endSec - startSec).toFixed(2))));
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path33.join(os13.tmpdir(), `riffan-trim-${crypto37.randomUUID()}`);
+      const jobDir = path33.join(os13.tmpdir(), `riffan-trim-${crypto38.randomUUID()}`);
       const outputPath = path33.join(jobDir, "trimmed.mp4");
       const posterPath = path33.join(jobDir, "poster.jpg");
       try {
@@ -125256,7 +125873,7 @@ function registerClipsRoutes(app2) {
     const resolution = rawRes === "1080p" || rawRes === "576p" ? rawRes : "720p";
     const chapterLabels = resolvedChapterLabels.length > 0 ? resolvedChapterLabels : void 0;
     const transitionSec = typeof req.body?.transitionSec === "number" && Number.isFinite(req.body.transitionSec) ? Math.min(0.6, Math.max(0, req.body.transitionSec)) : 0.5;
-    const jobDir = path33.join(os13.tmpdir(), `riffan-reel-${crypto37.randomUUID()}`);
+    const jobDir = path33.join(os13.tmpdir(), `riffan-reel-${crypto38.randomUUID()}`);
     const outputPath = path33.join(jobDir, "highlights.mp4");
     const posterPath = path33.join(jobDir, "poster.jpg");
     try {
@@ -125716,6 +126333,18 @@ function registerClipsRoutes(app2) {
 // server/routes/cineStudioRoutes.ts
 import fs37 from "fs";
 init_logger();
+
+// shared/cineStudioTypes.ts
+var CINE_STUDIO_VOICES = [
+  { id: "en-US-AndrewMultilingualNeural", label: "Andrew (Voz Humana Natural \xB7 Cine/Recap)", lang: "ES", provider: "edge" },
+  { id: "en-US-BrianMultilingualNeural", label: "Brian (Voz Humana Grave \xB7 Documental)", lang: "ES", provider: "edge" },
+  { id: "en-US-EmmaMultilingualNeural", label: "Emma (Voz Humana Femenina \xB7 Narrativa)", lang: "ES", provider: "edge" },
+  { id: "es-ES-AlvaroNeural", label: "\xC1lvaro (Espa\xF1a \xB7 Narrador Cine)", lang: "ES", provider: "edge" },
+  { id: "es-ES-XimenaNeural", label: "Ximena (Espa\xF1a \xB7 Clara y Din\xE1mica)", lang: "ES", provider: "edge" },
+  { id: "es-MX-JorgeNeural", label: "Jorge (Latino \xB7 \xC9pico Recap)", lang: "LAT", provider: "edge" },
+  { id: "es-MX-DaliaNeural", label: "Dalia (Latino \xB7 Din\xE1mica Viral)", lang: "LAT", provider: "edge" },
+  { id: "es-AR-TomasNeural", label: "Tom\xE1s (Rioplatense \xB7 Narrador)", lang: "LAT", provider: "edge" }
+];
 
 // server/services/audioBeatAnalyzerService.ts
 init_env();
@@ -126354,6 +126983,41 @@ function registerCineStudioRoutes(app2) {
         return;
       }
       res.json({ ok: true, success: true, project: result.project, scene: result.scene });
+    })
+  );
+  const voicePreviewCache = /* @__PURE__ */ new Map();
+  app2.post(
+    "/api/cinestudio/voice-preview",
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const requestedId = String(req.body?.voiceId || "").trim();
+      const allowedVoice = CINE_STUDIO_VOICES.find((v) => v.id === requestedId) || CINE_STUDIO_VOICES[0];
+      const sampleText = allowedVoice.lang === "LAT" ? "Cuando abrieron la puerta, nadie esperaba lo que hab\xEDa del otro lado." : "Cuando la nave aterriz\xF3 en el bosque, nadie imagin\xF3 lo que iba a ocurrir.";
+      const cached = voicePreviewCache.get(allowedVoice.id);
+      if (cached && cached.expiresAt > Date.now()) {
+        res.setHeader("Content-Type", "audio/mpeg");
+        res.setHeader("Cache-Control", "public, max-age=3600");
+        res.send(cached.buf);
+        return;
+      }
+      try {
+        const synth = await synthesizeEdgeNeuralMp3({
+          text: sampleText,
+          voiceId: allowedVoice.id,
+          rateStr: "+4%",
+          timeoutMs: 9e3
+        });
+        voicePreviewCache.set(allowedVoice.id, {
+          buf: synth.audioBuffer,
+          expiresAt: Date.now() + 30 * 60 * 1e3
+        });
+        res.setHeader("Content-Type", "audio/mpeg");
+        res.setHeader("Cache-Control", "public, max-age=3600");
+        res.send(synth.audioBuffer);
+      } catch (err) {
+        logger.warn({ err: err?.message, voiceId: allowedVoice.id }, "cinestudio_voice_preview_failed");
+        res.status(502).json({ ok: false, error: "No se pudo generar la prueba de voz neuronal." });
+      }
     })
   );
   app2.get(
@@ -127035,7 +127699,7 @@ function buildMarketingTrailerPlan(templateId, overrides = {}) {
 init_env();
 init_proxyUtils();
 import { execFile as execFile8 } from "child_process";
-import crypto38 from "crypto";
+import crypto39 from "crypto";
 import fs38 from "fs";
 import os15 from "os";
 import path35 from "path";
@@ -127202,7 +127866,7 @@ async function renderMarketingTrailerMp4(input) {
     shots: input.shots
   });
   const { width, height } = resolveTrailerDimensions(plan.aspectRatio);
-  const jobId = `mkt_${crypto38.randomBytes(8).toString("hex")}`;
+  const jobId = `mkt_${crypto39.randomBytes(8).toString("hex")}`;
   ensureOutputDir();
   const outputPath = path35.resolve(MARKETING_OUT_DIR, `${jobId}.mp4`);
   const tempDir = fs38.mkdtempSync(path35.join(os15.tmpdir(), "riffan-mkt-"));
@@ -127441,7 +128105,7 @@ function registerMarketingRoutes(app2) {
 }
 
 // server/routes/driveStreamRoutes.ts
-import crypto39 from "crypto";
+import crypto40 from "crypto";
 import { Readable as Readable6 } from "stream";
 import express4 from "express";
 init_featureFlags();
@@ -127495,7 +128159,7 @@ function registerDriveStreamRoutes(app2) {
     const rawMime = String(req.body?.mimeType || "video/mp4").trim();
     const mimeType = /^video\/[a-zA-Z0-9.+-]+$/i.test(rawMime) ? rawMime : "video/mp4";
     pruneExpiredTickets();
-    const ticket = crypto39.randomUUID();
+    const ticket = crypto40.randomUUID();
     ticketStore.set(ticket, {
       fileId,
       token: token2,
@@ -127605,8 +128269,8 @@ init_vodConstants();
 init_logger();
 init_lruCache2();
 init_httpHelpers();
-import crypto43 from "crypto";
-import { WebSocket as WebSocket8 } from "ws";
+import crypto44 from "crypto";
+import { WebSocket as WebSocket9 } from "ws";
 
 // src/shared/stadiumMode.ts
 var STADIUM_DIMENSIONS = {
@@ -134809,10 +135473,10 @@ function registerRoomHttpRoutes(app2, ctx) {
 }
 
 // server/ws/roomDisconnectHandler.ts
-import { WebSocket as WebSocket5 } from "ws";
+import { WebSocket as WebSocket6 } from "ws";
 
 // server/ws/handlers/racingGyroHandlers.ts
-import { WebSocket as WebSocket3 } from "ws";
+import { WebSocket as WebSocket4 } from "ws";
 var gyroPeersByRoom = /* @__PURE__ */ new Map();
 var gyroRoomMeta = /* @__PURE__ */ new Map();
 function resolveAvailableControllerSlot(peerMap, excludeWs, preferredSlot) {
@@ -134820,7 +135484,7 @@ function resolveAvailableControllerSlot(peerMap, excludeWs, preferredSlot) {
   let slot2Busy = false;
   for (const [peerWs, info] of peerMap.entries()) {
     if (peerWs === excludeWs || info.role !== "controller") continue;
-    if (peerWs.readyState !== WebSocket3.OPEN) continue;
+    if (peerWs.readyState !== WebSocket4.OPEN) continue;
     if (info.slot === 1) slot1Busy = true;
     else if (info.slot === 2) slot2Busy = true;
   }
@@ -134847,7 +135511,7 @@ function pruneAndSummarizeGyroPeers(roomId, ctx) {
   let displays = 0;
   for (const [peerWs, info] of peerMap.entries()) {
     const meta = ctx?.clients.get(peerWs);
-    if (peerWs.readyState !== WebSocket3.OPEN || ctx && meta?.roomId !== roomId) {
+    if (peerWs.readyState !== WebSocket4.OPEN || ctx && meta?.roomId !== roomId) {
       peerMap.delete(peerWs);
       continue;
     }
@@ -135009,12 +135673,12 @@ var handleRacingGyroMessage = (type, payload, ws, ctx) => {
 };
 
 // server/ws/handlers/motionCameraHandlers.ts
-import { WebSocket as WebSocket4 } from "ws";
+import { WebSocket as WebSocket5 } from "ws";
 var tvSessionsByCode = /* @__PURE__ */ new Map();
 var tvCodeByWs = /* @__PURE__ */ new Map();
 var camBindingByWs = /* @__PURE__ */ new Map();
 function safeSend2(ws, data) {
-  if (!ws || ws.readyState !== WebSocket4.OPEN) return false;
+  if (!ws || ws.readyState !== WebSocket5.OPEN) return false;
   try {
     ws.send(JSON.stringify(data));
     return true;
@@ -135025,7 +135689,7 @@ function safeSend2(ws, data) {
 function summarizeCameras(session) {
   const list = [];
   for (const [id, cam] of session.cameras.entries()) {
-    if (cam.ws.readyState !== WebSocket4.OPEN) {
+    if (cam.ws.readyState !== WebSocket5.OPEN) {
       session.cameras.delete(id);
       continue;
     }
@@ -135091,7 +135755,7 @@ var handleMotionCameraMessage = (type, payload, ws, _ctx) => {
     }
     const existing = tvSessionsByCode.get(code);
     const preservedCameras = existing && existing.ws === ws ? existing.cameras : /* @__PURE__ */ new Map();
-    if (existing && existing.ws !== ws && existing.ws.readyState === WebSocket4.OPEN) {
+    if (existing && existing.ws !== ws && existing.ws.readyState === WebSocket5.OPEN) {
       tvCodeByWs.delete(existing.ws);
     }
     const session = {
@@ -135124,7 +135788,7 @@ var handleMotionCameraMessage = (type, payload, ws, _ctx) => {
     }
     const { code, senderId, deviceName } = parsed.data;
     const session = tvSessionsByCode.get(code);
-    if (!session || session.ws.readyState !== WebSocket4.OPEN) {
+    if (!session || session.ws.readyState !== WebSocket5.OPEN) {
       safeSend2(ws, {
         type: "MOTION_ERROR",
         payload: {
@@ -135203,7 +135867,7 @@ var handleMotionCameraMessage = (type, payload, ws, _ctx) => {
     if (!parsed.success) return true;
     const { code, senderId, signalType, sdp, candidate } = parsed.data;
     const session = tvSessionsByCode.get(code);
-    if (!session || session.ws.readyState !== WebSocket4.OPEN) return true;
+    if (!session || session.ws.readyState !== WebSocket5.OPEN) return true;
     if (session.ws === ws) {
       const targetCam = session.cameras.get(senderId);
       if (targetCam) {
@@ -135227,7 +135891,7 @@ var handleMotionCameraMessage = (type, payload, ws, _ctx) => {
     if (!parsed.success) return true;
     const { code, senderId, frameData, width, height, seq } = parsed.data;
     const session = tvSessionsByCode.get(code);
-    if (!session || session.ws.readyState !== WebSocket4.OPEN) return true;
+    if (!session || session.ws.readyState !== WebSocket5.OPEN) return true;
     const bound = camBindingByWs.get(ws);
     if (!bound || bound.code !== code || bound.senderId !== senderId) return true;
     safeSend2(session.ws, {
@@ -135241,7 +135905,7 @@ var handleMotionCameraMessage = (type, payload, ws, _ctx) => {
     if (!parsed.success) return true;
     const { code, senderId, frame } = parsed.data;
     const session = tvSessionsByCode.get(code);
-    if (!session || session.ws.readyState !== WebSocket4.OPEN) return true;
+    if (!session || session.ws.readyState !== WebSocket5.OPEN) return true;
     const bound = camBindingByWs.get(ws);
     if (!bound || bound.code !== code || bound.senderId !== senderId) return true;
     safeSend2(session.ws, {
@@ -135255,7 +135919,7 @@ var handleMotionCameraMessage = (type, payload, ws, _ctx) => {
     if (!parsed.success) return true;
     const { code, senderId, cmd, value } = parsed.data;
     const session = tvSessionsByCode.get(code);
-    if (!session || session.ws.readyState !== WebSocket4.OPEN) return true;
+    if (!session || session.ws.readyState !== WebSocket5.OPEN) return true;
     if (session.ws === ws) {
       if (senderId) {
         const targetCam = session.cameras.get(senderId);
@@ -135583,7 +136247,7 @@ async function handleSocketDisconnect(ws, ctx) {
   if (!meta?.roomId || !meta?.userId) return;
   let hasOtherOpenSocketInRoom = false;
   clients.forEach((otherMeta, otherWs) => {
-    if (otherWs !== ws && otherWs.readyState === WebSocket5.OPEN && otherMeta.roomId === meta.roomId && otherMeta.userId === meta.userId) {
+    if (otherWs !== ws && otherWs.readyState === WebSocket6.OPEN && otherMeta.roomId === meta.roomId && otherMeta.userId === meta.userId) {
       hasOtherOpenSocketInRoom = true;
     }
   });
@@ -135762,8 +136426,8 @@ async function handleSocketDisconnect(ws, ctx) {
 }
 
 // server/ws/handlers/roomPresenceAndJoinHandlers.ts
-import crypto41 from "crypto";
-import { WebSocket as WebSocket6 } from "ws";
+import crypto42 from "crypto";
+import { WebSocket as WebSocket7 } from "ws";
 
 // server/services/localAuthService.ts
 init_env();
@@ -135773,7 +136437,7 @@ init_repositories();
 init_logger();
 init_lruCache2();
 init_localDataStore();
-import crypto40 from "crypto";
+import crypto41 from "crypto";
 var USERS_STORE_PATH = "users.json";
 var JWT_SECRET_FILE_PATH = "jwt-secret.json";
 var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -135884,7 +136548,7 @@ function resolveJwtSecret() {
     cachedJwtSecret = persisted.secret;
     return cachedJwtSecret;
   }
-  const generated = crypto40.randomBytes(32).toString("hex");
+  const generated = crypto41.randomBytes(32).toString("hex");
   cachedJwtSecret = generated;
   if (ENV.nodeEnv !== "test") {
     void writeJsonFileAtomic(JWT_SECRET_FILE_PATH, { secret: generated }, { mode: 384 }).catch(
@@ -135896,9 +136560,9 @@ function resolveJwtSecret() {
   return cachedJwtSecret;
 }
 function hashPasswordScryptAsync(password, saltHex) {
-  const salt = saltHex || crypto40.randomBytes(16).toString("hex");
+  const salt = saltHex || crypto41.randomBytes(16).toString("hex");
   return new Promise((resolve, reject) => {
-    crypto40.scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (err, derivedKey) => {
+    crypto41.scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (err, derivedKey) => {
       if (err) return reject(err);
       resolve({ salt, hash: derivedKey.toString("hex") });
     });
@@ -135907,11 +136571,11 @@ function hashPasswordScryptAsync(password, saltHex) {
 function verifyPasswordScryptAsync(password, salt, expectedHash) {
   if (!password || !salt || !expectedHash) return Promise.resolve(false);
   return new Promise((resolve) => {
-    crypto40.scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (err, derived) => {
+    crypto41.scrypt(password, salt, 64, { N: 16384, r: 8, p: 1 }, (err, derived) => {
       if (err) return resolve(false);
       const expected = Buffer.from(expectedHash, "hex");
       if (derived.length !== expected.length) return resolve(false);
-      resolve(crypto40.timingSafeEqual(derived, expected));
+      resolve(crypto41.timingSafeEqual(derived, expected));
     });
   });
 }
@@ -135919,7 +136583,7 @@ function timingSafeCompareText(a, b) {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return crypto40.timingSafeEqual(bufA, bufB);
+  return crypto41.timingSafeEqual(bufA, bufB);
 }
 function signLocalJwt(user) {
   const nowSec = Math.floor(Date.now() / 1e3);
@@ -135936,7 +136600,7 @@ function signLocalJwt(user) {
     }),
     "utf8"
   ).toString("base64url");
-  const signature = crypto40.createHmac("sha256", resolveJwtSecret()).update(`${headerB64}.${payloadB64}`).digest("base64url");
+  const signature = crypto41.createHmac("sha256", resolveJwtSecret()).update(`${headerB64}.${payloadB64}`).digest("base64url");
   return `${headerB64}.${payloadB64}.${signature}`;
 }
 function verifyLocalJwt(token2) {
@@ -135945,7 +136609,7 @@ function verifyLocalJwt(token2) {
   const parts = clean.split(".");
   if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return null;
   const [headerB64, payloadB64, sigB64] = parts;
-  const expectedSig = crypto40.createHmac("sha256", resolveJwtSecret()).update(`${headerB64}.${payloadB64}`).digest("base64url");
+  const expectedSig = crypto41.createHmac("sha256", resolveJwtSecret()).update(`${headerB64}.${payloadB64}`).digest("base64url");
   if (!timingSafeCompareText(sigB64, expectedSig)) return null;
   try {
     const header = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8"));
@@ -136074,7 +136738,7 @@ async function ensureInitialAdminUser() {
   }
   const hashed = await hashPasswordScryptAsync(adminPassword);
   const adminUser = {
-    uid: `usr_admin_${crypto40.randomBytes(6).toString("hex")}`,
+    uid: `usr_admin_${crypto41.randomBytes(6).toString("hex")}`,
     email: adminEmail,
     displayName: "Administrador",
     avatar: "\u{1F451}",
@@ -136115,7 +136779,7 @@ async function registerLocalUser(params) {
   const { salt, hash } = await hashPasswordScryptAsync(password);
   const isConfiguredAdminEmail = Boolean(ENV.adminEmail && email === ENV.adminEmail);
   const newUser = {
-    uid: `usr_${crypto40.randomBytes(10).toString("hex")}`,
+    uid: `usr_${crypto41.randomBytes(10).toString("hex")}`,
     email,
     displayName,
     avatar,
@@ -136179,10 +136843,10 @@ async function upsertGoogleUser(profile) {
     const token3 = signLocalJwt(existing);
     return { ok: true, user: toPublicUser(existing), token: token3 };
   }
-  const randomSecret = crypto40.randomBytes(32).toString("hex");
+  const randomSecret = crypto41.randomBytes(32).toString("hex");
   const { salt, hash } = await hashPasswordScryptAsync(randomSecret);
   const newUser = {
-    uid: `usr_g_${crypto40.randomBytes(10).toString("hex")}`,
+    uid: `usr_g_${crypto41.randomBytes(10).toString("hex")}`,
     email,
     displayName: profile.name.slice(0, 40) || email.split("@")[0].slice(0, 24) || "Cineasta",
     avatar: "\u{1F3AC}",
@@ -136771,7 +137435,7 @@ var handlePresenceAndJoinMessage = async (type, payload, ws, ctx) => {
     const targetRoomId = String(payload?.roomId || senderMeta?.roomId || "").trim().toLowerCase();
     if (!targetRoomId || !fromUserId) return true;
     const { room } = getOrCreateRoom(targetRoomId, payload?.roomName);
-    const inviteAuthToken = crypto41.randomBytes(16).toString("hex");
+    const inviteAuthToken = crypto42.randomBytes(16).toString("hex");
     tvAuthTokens.set(inviteAuthToken, {
       roomId: targetRoomId,
       expiresAt: Date.now() + 2 * 60 * 60 * 1e3
@@ -136795,7 +137459,7 @@ var handlePresenceAndJoinMessage = async (type, payload, ws, ctx) => {
     const toUserNameLower = String(payload?.toUserName || "").trim().toLowerCase();
     let deliveredCount = 0;
     clients.forEach((meta, clientWs) => {
-      if (clientWs.readyState !== WebSocket6.OPEN || clientWs === ws) return;
+      if (clientWs.readyState !== WebSocket7.OPEN || clientWs === ws) return;
       if (meta.userId === fromUserId) return;
       const matchById = Boolean(toUserId && meta.userId === toUserId);
       const matchByCode = Boolean(
@@ -136870,7 +137534,7 @@ var handlePresenceAndJoinMessage = async (type, payload, ws, ctx) => {
       timestamp: Date.now()
     };
     clients.forEach((meta, clientWs) => {
-      if (clientWs.readyState !== WebSocket6.OPEN || clientWs === ws) return;
+      if (clientWs.readyState !== WebSocket7.OPEN || clientWs === ws) return;
       if (meta.userId === fromUserId) return;
       const matchById = Boolean(toUserId && meta.userId === toUserId);
       const matchByCode = Boolean(toFriendCode && meta.friendCode === toFriendCode);
@@ -137236,9 +137900,9 @@ var handleRoomCloudAndPollMessage = async (type, payload, ws, ctx) => {
 // server/services/roomPubSubBridge.ts
 init_distributedStore();
 init_logger();
-import crypto42 from "crypto";
+import crypto43 from "crypto";
 import { EventEmitter as EventEmitter2 } from "events";
-var NODE_ID = crypto42.randomUUID().slice(0, 8);
+var NODE_ID = crypto43.randomUUID().slice(0, 8);
 var ROOM_QUEUE_KEY = "pubsub:room-queue-v2";
 var RoomPubSubBridge = class extends EventEmitter2 {
   publishedCount = 0;
@@ -139046,7 +139710,7 @@ var handleArcadeGameMessage = (type, payload, ws, ctx) => {
 };
 
 // server/ws/handlers/casinoAndVoiceHandlers.ts
-import { WebSocket as WebSocket7 } from "ws";
+import { WebSocket as WebSocket8 } from "ws";
 
 // server/ws/gameSwitchHelper.ts
 function collectSeatedHumansFromRoom(room, fallbackActor) {
@@ -139561,7 +140225,7 @@ var handleCasinoAndVoiceMessage = (type, payload, ws, ctx) => {
     if (room.messages.length > 150) room.messages = room.messages.slice(-150);
     schedulePersistRoom(room.id);
     clients.forEach((meta, clientWs) => {
-      if (meta.roomId === room.id && clientWs.readyState === WebSocket7.OPEN) {
+      if (meta.roomId === room.id && clientWs.readyState === WebSocket8.OPEN) {
         const viewerId = meta.userId || "";
         clientWs.send(
           JSON.stringify({
@@ -139820,7 +140484,7 @@ var handleCasinoAndVoiceMessage = (type, payload, ws, ctx) => {
       }
     });
     clients.forEach((meta, clientWs) => {
-      if (meta.roomId === roomId && meta.userId === targetUserId && clientWs.readyState === WebSocket7.OPEN) {
+      if (meta.roomId === roomId && meta.userId === targetUserId && clientWs.readyState === WebSocket8.OPEN) {
         clientWs.send(packet);
       }
     });
@@ -139844,7 +140508,7 @@ var MESSAGE_HANDLERS = [
 var MAX_WS_BUFFERED_BYTES = 512 * 1024;
 var WS_HEARTBEAT_INTERVAL_MS = 3e4;
 function safeSendWs(clientWs, serialized) {
-  if (clientWs.readyState !== WebSocket8.OPEN) return;
+  if (clientWs.readyState !== WebSocket9.OPEN) return;
   if (clientWs.bufferedAmount > MAX_WS_BUFFERED_BYTES) return;
   try {
     clientWs.send(serialized);
@@ -139996,10 +140660,10 @@ function createRoomHub(app2, wss2) {
       }
     }
     for (let attempt = 0; attempt < 40; attempt++) {
-      const code = String(crypto43.randomInt(1e3, 1e4));
+      const code = String(crypto44.randomInt(1e3, 1e4));
       if (!tvPairingSessions.has(code)) return code;
     }
-    return String(crypto43.randomInt(1e3, 1e4));
+    return String(crypto44.randomInt(1e3, 1e4));
   }
   function getOrCreateRoom(roomId, roomName) {
     const existing = rooms.get(roomId);
@@ -140057,7 +140721,7 @@ function createRoomHub(app2, wss2) {
     const targets = roomSockets.get(room.id);
     if (!targets || targets.size === 0) return;
     for (const clientWs of targets) {
-      if (clientWs.readyState === WebSocket8.OPEN) {
+      if (clientWs.readyState === WebSocket9.OPEN) {
         const meta = clients.get(clientWs);
         safeSendWs(
           clientWs,
@@ -140085,7 +140749,7 @@ function createRoomHub(app2, wss2) {
     const targets = roomSockets.get(room.id);
     if (!targets || targets.size === 0) return;
     for (const clientWs of targets) {
-      if (clientWs.readyState === WebSocket8.OPEN) {
+      if (clientWs.readyState === WebSocket9.OPEN) {
         const meta = clients.get(clientWs);
         safeSendWs(
           clientWs,
@@ -140172,7 +140836,7 @@ function createRoomHub(app2, wss2) {
       };
     }
     const { room } = getOrCreateRoom(targetRoomId, params.roomNameHint);
-    const tvAuthToken = crypto43.randomBytes(16).toString("hex");
+    const tvAuthToken = crypto44.randomBytes(16).toString("hex");
     const tokenEntry = {
       roomId: targetRoomId,
       expiresAt: Date.now() + 2 * 60 * 60 * 1e3
@@ -140206,7 +140870,7 @@ function createRoomHub(app2, wss2) {
       120
     ).catch(() => {
     });
-    if (session.ws && session.ws.readyState === WebSocket8.OPEN) {
+    if (session.ws && session.ws.readyState === WebSocket9.OPEN) {
       try {
         session.ws.send(
           JSON.stringify({
@@ -140245,7 +140909,7 @@ function createRoomHub(app2, wss2) {
   function getOnlineUsersSnapshot() {
     const byUserId = /* @__PURE__ */ new Map();
     clients.forEach((meta, clientWs) => {
-      if (clientWs.readyState !== WebSocket8.OPEN || !meta.userId || !meta.userName) {
+      if (clientWs.readyState !== WebSocket9.OPEN || !meta.userId || !meta.userName) {
         return;
       }
       if (meta.userName.includes("(TV)") || meta.userAvatar === "\u{1F4FA}") {
@@ -140441,7 +141105,7 @@ function createRoomHub(app2, wss2) {
   const socketAliveMap = /* @__PURE__ */ new WeakMap();
   const wsHeartbeatTimer = setInterval(() => {
     for (const clientWs of wss2.clients) {
-      if (clientWs.readyState !== WebSocket8.OPEN) continue;
+      if (clientWs.readyState !== WebSocket9.OPEN) continue;
       if (socketAliveMap.get(clientWs) === false) {
         try {
           clientWs.terminate();
@@ -140523,7 +141187,7 @@ init_catalogRefreshService();
 init_vestMirrorService();
 init_bingetrixMovidy();
 init_vidhideEmbed69();
-import crypto44 from "node:crypto";
+import crypto45 from "node:crypto";
 import { Type as Type4, ThinkingLevel as ThinkingLevel3 } from "@google/genai";
 
 // server/services/aiMovieSearchHelpers.ts
@@ -140748,7 +141412,7 @@ async function verifyAndBuildCatalogMovie(candidate) {
       ...sourcesFound.length === 0 ? ["Castellano", "Latino", "VOSE"] : []
     ])
   );
-  const itemId = tmdbId ? `tmdb-${mediaType}-${tmdbId}` : `ai-${mediaType}-${crypto44.createHash("md5").update(candidate.title).digest("hex").slice(0, 10)}`;
+  const itemId = tmdbId ? `tmdb-${mediaType}-${tmdbId}` : `ai-${mediaType}-${crypto45.createHash("md5").update(candidate.title).digest("hex").slice(0, 10)}`;
   const item = {
     id: itemId,
     tmdbId,
@@ -141085,7 +141749,7 @@ function startAiMovieRequest(opts) {
   const cleanQuery = String(opts.query || "").trim().slice(0, 180);
   const lang = String(opts.lang || "es").slice(0, 5);
   const preferredType = opts.mediaType === "movie" || opts.mediaType === "tv" ? opts.mediaType : "all";
-  const jobId = crypto44.randomBytes(6).toString("hex");
+  const jobId = crypto45.randomBytes(6).toString("hex");
   const now = Date.now();
   const job = {
     jobId,
@@ -141568,7 +142232,7 @@ init_belixXtreamClient();
 
 // server/services/adminAuthService.ts
 init_env();
-import crypto45 from "crypto";
+import crypto46 from "crypto";
 
 // src/shared/adminAccess.ts
 var DEFAULT_ADMIN_EMAILS = [
@@ -141581,7 +142245,7 @@ var DEFAULT_ADMIN_EMAILS = [
 init_distributedStore();
 init_localDataStore();
 var CLAIMED_ADMIN_REL_PATH = "admin-claim.json";
-var SESSION_SECRET = String(process.env.ADMIN_SESSION_SECRET || ENV.jwtSecret || "").trim() || crypto45.randomBytes(32).toString("hex");
+var SESSION_SECRET = String(process.env.ADMIN_SESSION_SECRET || ENV.jwtSecret || "").trim() || crypto46.randomBytes(32).toString("hex");
 var inMemoryClaim = null;
 var claimLoadedFromStore = false;
 function getAllowedAdminEmails() {
@@ -141596,7 +142260,7 @@ function constantTimeStringMatch(a, b) {
   const bufA = Buffer.from(a, "utf8");
   const bufB = Buffer.from(b, "utf8");
   if (bufA.length !== bufB.length) return false;
-  return crypto45.timingSafeEqual(bufA, bufB);
+  return crypto46.timingSafeEqual(bufA, bufB);
 }
 async function loadClaimedAdminRecord() {
   if (inMemoryClaim) return inMemoryClaim;
@@ -141773,7 +142437,7 @@ async function verifyFirebaseAdminIdToken(idToken) {
 }
 function signAdminSessionToken(claims) {
   const payloadB64 = Buffer.from(JSON.stringify(claims), "utf8").toString("base64url");
-  const sig = crypto45.createHmac("sha256", SESSION_SECRET).update(payloadB64).digest("base64url");
+  const sig = crypto46.createHmac("sha256", SESSION_SECRET).update(payloadB64).digest("base64url");
   return `${payloadB64}.${sig}`;
 }
 function verifyAdminSessionToken(token2) {
@@ -141781,7 +142445,7 @@ function verifyAdminSessionToken(token2) {
   if (parts.length !== 2) return null;
   const [payloadB64, sigB64] = parts;
   if (!payloadB64 || !sigB64) return null;
-  const expectedSig = crypto45.createHmac("sha256", SESSION_SECRET).update(payloadB64).digest("base64url");
+  const expectedSig = crypto46.createHmac("sha256", SESSION_SECRET).update(payloadB64).digest("base64url");
   if (!constantTimeStringMatch(sigB64, expectedSig)) return null;
   try {
     const parsed = JSON.parse(
@@ -141824,7 +142488,7 @@ init_observabilityService();
 // server/services/dataAssetsService.ts
 init_localDataStore();
 init_logger();
-import crypto46 from "crypto";
+import crypto47 from "crypto";
 import fs42 from "fs";
 import path38 from "path";
 var GENERATED_IMAGES_DIR = "generated-images";
@@ -141848,7 +142512,7 @@ var EXT_TO_MIME = {
   ".webp": "image/webp",
   ".json": "application/json; charset=utf-8"
 };
-function escapeXml(raw) {
+function escapeXml2(raw) {
   return String(raw || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }
 function sanitizeAssetFilename(filename) {
@@ -141868,7 +142532,7 @@ async function saveGeneratedAssetBuffer(options) {
   }
   await ensureDataDir(GENERATED_IMAGES_DIR);
   const slug = options.slugHint.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 36) || "asset";
-  const suffix = crypto46.randomBytes(4).toString("hex");
+  const suffix = crypto47.randomBytes(4).toString("hex");
   const filename = `${slug}-${suffix}.${ext}`;
   const relativePath = path38.posix.join(GENERATED_IMAGES_DIR, filename);
   const fullPath = resolveDataPath(relativePath);
@@ -141926,9 +142590,9 @@ async function generatePromoCardSvgAsset(options) {
   <rect width="960" height="540" fill="url(#glow)"/>
   <rect x="36" y="36" width="888" height="468" rx="18" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1.5"/>
   <rect x="72" y="88" width="136" height="32" rx="6" fill="${accent}"/>
-  <text x="140" y="109" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">${escapeXml(cleanBadge)}</text>
-  <text x="72" y="245" font-family="system-ui,-apple-system,sans-serif" font-size="48" font-weight="700" fill="#F8FAFC">${escapeXml(cleanTitle)}</text>
-  <text x="72" y="302" font-family="system-ui,-apple-system,sans-serif" font-size="22" font-weight="400" fill="#CBD5E1">${escapeXml(cleanSub)}</text>
+  <text x="140" y="109" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="14" font-weight="700" fill="#FFFFFF">${escapeXml2(cleanBadge)}</text>
+  <text x="72" y="245" font-family="system-ui,-apple-system,sans-serif" font-size="48" font-weight="700" fill="#F8FAFC">${escapeXml2(cleanTitle)}</text>
+  <text x="72" y="302" font-family="system-ui,-apple-system,sans-serif" font-size="22" font-weight="400" fill="#CBD5E1">${escapeXml2(cleanSub)}</text>
   <text x="72" y="452" font-family="monospace" font-size="15" fill="#94A3B8">RiffanTV Media Asset \xB7 ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}</text>
 </svg>`;
   return saveGeneratedAssetBuffer({
@@ -142724,7 +143388,7 @@ init_env();
 init_logger();
 init_ssrfGuard();
 init_tlsFetch();
-import crypto47 from "node:crypto";
+import crypto48 from "node:crypto";
 import fs44 from "node:fs/promises";
 import path39 from "node:path";
 init_movistarDirectM3uService();
@@ -142838,7 +143502,7 @@ function deriveDefaultLabel(rawUrl) {
   }
 }
 function buildBridgeId(rawUrl) {
-  const digest = crypto47.createHash("sha256").update(rawUrl).digest("hex").slice(0, 12);
+  const digest = crypto48.createHash("sha256").update(rawUrl).digest("hex").slice(0, 12);
   return `m3u-bridge-${digest}`;
 }
 async function readMovistarM3uBridgeConfigs() {
@@ -145869,7 +146533,7 @@ function registerMasterCatalogPublicRoutes(app2) {
 
 // server/routes/externalCatalogExportRoutes.ts
 init_env();
-import crypto48 from "node:crypto";
+import crypto49 from "node:crypto";
 import express6 from "express";
 import { z as z12 } from "zod";
 init_postgresClient();
@@ -145909,7 +146573,7 @@ var catalogExportRequestSchema = z12.object({
   includeTracksCount: z12.union([z12.boolean(), z12.enum(["true", "false", "1", "0"])]).optional().transform((v) => v === void 0 || v === true || v === "true" || v === "1")
 });
 function sha256Buffer(input) {
-  return crypto48.createHash("sha256").update(input, "utf8").digest();
+  return crypto49.createHash("sha256").update(input, "utf8").digest();
 }
 function verifyExternalApiKey(req, configuredKey) {
   if (!configuredKey) return true;
@@ -145918,7 +146582,7 @@ function verifyExternalApiKey(req, configuredKey) {
   const bearerKey = /^bearer\s+/i.test(authHeader) ? authHeader.replace(/^bearer\s+/i, "").trim() : "";
   const candidate = headerKey || bearerKey;
   if (!candidate) return false;
-  return crypto48.timingSafeEqual(sha256Buffer(candidate), sha256Buffer(configuredKey));
+  return crypto49.timingSafeEqual(sha256Buffer(candidate), sha256Buffer(configuredKey));
 }
 function toSafeAbsoluteUrl(rawUrl, origin) {
   const value = String(rawUrl || "").trim();
@@ -146422,7 +147086,7 @@ import { z as z13 } from "zod";
 
 // server/services/googleAuthService.ts
 init_env();
-import crypto49 from "crypto";
+import crypto50 from "crypto";
 function getGoogleClientId() {
   return String(process.env.GOOGLE_CLIENT_ID || ENV.googleClientId || "").trim();
 }
@@ -146447,19 +147111,19 @@ function getPublicGoogleAuthConfig(originFallback) {
 }
 function getStateSecret() {
   const raw = ENV.jwtSecret || getGoogleClientSecret() || process.env.ADMIN_SESSION_SECRET || "riffan-google-oauth-state-fallback";
-  return crypto49.createHash("sha256").update(raw).digest("hex");
+  return crypto50.createHash("sha256").update(raw).digest("hex");
 }
 function createSignedOAuthState(returnTo = "/") {
   const safeReturnTo = typeof returnTo === "string" && returnTo.startsWith("/") && !returnTo.startsWith("//") ? returnTo.slice(0, 200) : "/";
   const payload = Buffer.from(
     JSON.stringify({
-      nonce: crypto49.randomBytes(12).toString("hex"),
+      nonce: crypto50.randomBytes(12).toString("hex"),
       returnTo: safeReturnTo,
       exp: Date.now() + 10 * 60 * 1e3
     }),
     "utf8"
   ).toString("base64url");
-  const sig = crypto49.createHmac("sha256", getStateSecret()).update(payload).digest("base64url");
+  const sig = crypto50.createHmac("sha256", getStateSecret()).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
 function verifySignedOAuthState(state2) {
@@ -146469,10 +147133,10 @@ function verifySignedOAuthState(state2) {
     return { valid: false, returnTo: "/" };
   }
   const [payload, sig] = parts;
-  const expected = crypto49.createHmac("sha256", getStateSecret()).update(payload).digest("base64url");
+  const expected = crypto50.createHmac("sha256", getStateSecret()).update(payload).digest("base64url");
   const bufA = Buffer.from(sig, "utf8");
   const bufB = Buffer.from(expected, "utf8");
-  if (bufA.length !== bufB.length || !crypto49.timingSafeEqual(bufA, bufB)) {
+  if (bufA.length !== bufB.length || !crypto50.timingSafeEqual(bufA, bufB)) {
     return { valid: false, returnTo: "/" };
   }
   try {
@@ -148253,13 +148917,13 @@ function registerWebOsRoutes(app2, rootDir) {
 }
 
 // server/routes/snakeSelfieRoutes.ts
-import crypto50 from "node:crypto";
+import crypto51 from "node:crypto";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QRCodeSVG } from "qrcode.react";
 var TTL2 = 5 * 6e4;
 var LIMIT = 150;
-var token = () => crypto50.randomBytes(24).toString("hex");
+var token = () => crypto51.randomBytes(24).toString("hex");
 function registerSnakeSelfieRoutes(app2, getOrigin) {
   const sessions = /* @__PURE__ */ new Map();
   const uploads = /* @__PURE__ */ new Map();
@@ -149085,7 +149749,7 @@ app.use(express7.json({ limit: "2mb" }));
 app.use((req, res, next) => {
   if (!req.path.startsWith("/api")) return next();
   const existingId = String(req.headers["x-request-id"] || "").trim();
-  const reqId = existingId && existingId.length <= 64 ? existingId : crypto51.randomBytes(6).toString("hex");
+  const reqId = existingId && existingId.length <= 64 ? existingId : crypto52.randomBytes(6).toString("hex");
   req.headers["x-request-id"] = reqId;
   res.setHeader("X-Request-Id", reqId);
   const t0 = Date.now();
