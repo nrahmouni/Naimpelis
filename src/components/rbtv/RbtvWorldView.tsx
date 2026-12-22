@@ -70,11 +70,11 @@ export const RbtvWorldView: React.FC<RbtvWorldViewProps> = ({
           <RiffanSubBrandLockup brand="rbtv" size="md" />
           <p className="text-xs sm:text-[13px] text-[#B4B9C8] truncate">
             {pickLang(lang, {
-              es: 'Cartelera dinámica de fútbol en directo y próximos partidos',
-              ca: 'Cartellera dinàmica de futbol en directe i propers partits',
-              en: 'Dynamic football schedule — live & upcoming matches',
-              zh: '动态足球赛程 · 直播与即将开赛',
-              rif: 'Iḥricen n tcamma n uḍar srid d wid ad yasen',
+              es: 'Cartelera dinámica multideporte en directo y próximos eventos',
+              ca: 'Cartellera dinàmica multiesport en directe i propers esdeveniments',
+              en: 'Dynamic multi-sport schedule — live & upcoming events',
+              zh: '动态综合体育赛程 · 直播与即将开赛',
+              rif: 'Iḥricen n taddalin srid d wid ad yasen',
             })}
           </p>
         </div>

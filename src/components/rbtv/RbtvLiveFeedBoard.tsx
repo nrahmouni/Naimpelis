@@ -37,6 +37,7 @@ import type {
   RbtvLiveMatchItem,
   RbtvMatchStreamsResponse,
   RbtvResolvedChannel,
+  RbtvSportCountEntry,
 } from './rbtvTypes';
 import { buildRbtvProxyUrl, buildSportsMatchFromRbtv } from './rbtvFixtureSignals';
 
@@ -49,9 +50,17 @@ interface RbtvLiveFeedBoardProps {
   onPlaySecondaryChannel?: (opts: MultiScreenSourceInput) => void;
 }
 
-const FOOTBALL_SPORT_ID = 1;
+const PINNED_SPORT_IDS = [0, 1, 2, 3, 14, 7, 6, 13, 4, 8, 9, 11, 16, 15, 12, 10, 90];
 const INITIAL_VISIBLE_LIMIT = 50;
 const AUTO_REFRESH_MS = 45_000;
+
+function getSportLabel(entry: RbtvSportCountEntry, lang: AppLanguage): string {
+  return pickLang(lang, {
+    es: entry.labelEs,
+    ca: entry.labelCa,
+    en: entry.labelEn,
+  });
+}
 
 function normalizeSearch(val: string): string {
   return val
@@ -116,6 +125,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   onPlaySportsMatch,
   onPlaySecondaryChannel,
 }) => {
+  const [selectedSport, setSelectedSport] = useState<number>(0);
   const [statusTab, setStatusTab] = useState<RbtvStatusTab>('all');
   const [hasUserPickedTab, setHasUserPickedTab] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string>(externalQuery);
@@ -147,7 +157,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   }, [externalQuery]);
 
   const loadCatalog = useCallback(
-    async (opts?: { forceRefresh?: boolean; silent?: boolean }) => {
+    async (sportId: number, opts?: { forceRefresh?: boolean; silent?: boolean }) => {
       const forceRefresh = Boolean(opts?.forceRefresh);
       const silent = Boolean(opts?.silent);
 
@@ -166,7 +176,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
         const apiLang = lang === 'en' ? 'en' : 'es';
         const refreshParam = forceRefresh ? '&refresh=1' : '';
         const res = await fetch(
-          `/api/rbtv/live-matches?sportType=${FOOTBALL_SPORT_ID}&lang=${apiLang}${refreshParam}`,
+          `/api/rbtv/live-matches?sportType=${sportId}&lang=${apiLang}${refreshParam}`,
           { signal: controller.signal }
         );
         const json = (await res.json().catch(() => null)) as RbtvLiveCatalogResponse | null;
@@ -177,9 +187,9 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
             setErrorMsg(
               json?.error ||
                 pickLang(lang, {
-                  es: 'No se pudo cargar la cartelera de fútbol de RBTV+.',
-                  ca: 'No s’ha pogut carregar la cartellera de futbol de RBTV+.',
-                  en: 'Could not load RBTV+ football schedule.',
+                  es: 'No se pudo cargar la cartelera de RBTV+.',
+                  ca: 'No s’ha pogut carregar la cartellera de RBTV+.',
+                  en: 'Could not load RBTV+ schedule.',
                 })
             );
           }
@@ -209,16 +219,16 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   );
 
   useEffect(() => {
-    void loadCatalog({ forceRefresh: false, silent: false });
+    void loadCatalog(selectedSport, { forceRefresh: false, silent: false });
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
-        void loadCatalog({ forceRefresh: true, silent: true });
+        void loadCatalog(selectedSport, { forceRefresh: true, silent: true });
       }
     }, AUTO_REFRESH_MS);
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        void loadCatalog({ forceRefresh: false, silent: true });
+        void loadCatalog(selectedSport, { forceRefresh: false, silent: true });
       }
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
@@ -228,60 +238,90 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
       document.removeEventListener('visibilitychange', onVisibilityChange);
       abortRef.current?.abort();
     };
-  }, [loadCatalog]);
+  }, [selectedSport, loadCatalog]);
 
-  // Normalize all football matches through the single centralized state engine
-  const normalizedFootballMatches = useMemo(() => {
+  const handleSelectSport = (sportId: number) => {
+    triggerHaptic('light');
+    setSelectedSport(sportId);
+    setVisibleLimit(INITIAL_VISIBLE_LIMIT);
+    setExpandedMatchId(null);
+    setHasUserPickedTab(false);
+    setStatusTab(sportId === 0 ? 'live' : 'all');
+  };
+
+  const orderedSports = useMemo(() => {
+    const raw = catalog?.counts || [];
+    if (raw.length === 0) return [];
+    const byId = new Map<number, RbtvSportCountEntry>(raw.map((s) => [s.id, s]));
+    const pinned: RbtvSportCountEntry[] = [];
+    for (const id of PINNED_SPORT_IDS) {
+      const entry = byId.get(id);
+      if (!entry) continue;
+      if (
+        id === 0 ||
+        id === 1 ||
+        id === 2 ||
+        id === 3 ||
+        id === 90 ||
+        entry.count > 0 ||
+        id === selectedSport
+      ) {
+        pinned.push(entry);
+      }
+    }
+    return pinned;
+  }, [catalog, selectedSport]);
+
+  // Normalize all matches (all sports) through the single centralized state engine
+  const normalizedMatches = useMemo(() => {
     const raw = catalog?.matches || [];
     const nowMs = Date.now();
-    return raw
-      .filter((m) => m.sportType === FOOTBALL_SPORT_ID)
-      .map((m) => {
-        const canonical = resolveCanonicalMatchState({
-          rawState: m.phase,
-          statusCode: m.statusCode,
-          kickoffMs: m.kickoffMs,
-          nowMs,
-        });
-        const hs = sanitizeMatchScoreValue(m.homeScore, canonical.statusState);
-        const as = sanitizeMatchScoreValue(m.awayScore, canonical.statusState);
-        return {
-          ...m,
-          phase: canonical.statusState,
-          homeScore: hs === '-' ? null : Number(hs),
-          awayScore: as === '-' ? null : Number(as),
-          minuteText: canonical.statusState === 'upcoming' ? '' : m.minuteText,
-          statusLabel:
-            canonical.statusState === 'upcoming'
-              ? pickLang(lang, { es: 'Por empezar', ca: 'Per començar', en: 'Scheduled' })
-              : canonical.statusState === 'finished'
-              ? pickLang(lang, { es: 'Final', ca: 'Final', en: 'Final' })
-              : m.statusLabel || pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' }),
-        };
+    return raw.map((m) => {
+      const canonical = resolveCanonicalMatchState({
+        rawState: m.phase,
+        statusCode: m.statusCode,
+        kickoffMs: m.kickoffMs,
+        nowMs,
       });
+      const hs = sanitizeMatchScoreValue(m.homeScore, canonical.statusState);
+      const as = sanitizeMatchScoreValue(m.awayScore, canonical.statusState);
+      return {
+        ...m,
+        phase: canonical.statusState,
+        homeScore: hs === '-' ? null : Number(hs),
+        awayScore: as === '-' ? null : Number(as),
+        minuteText: canonical.statusState === 'upcoming' ? '' : m.minuteText,
+        statusLabel:
+          canonical.statusState === 'upcoming'
+            ? pickLang(lang, { es: 'Por empezar', ca: 'Per començar', en: 'Scheduled' })
+            : canonical.statusState === 'finished'
+            ? pickLang(lang, { es: 'Final', ca: 'Final', en: 'Final' })
+            : m.statusLabel || pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' }),
+      };
+    });
   }, [catalog, lang]);
 
   const statusCounts = useMemo(() => {
     let live = 0;
     let upcoming = 0;
     let finished = 0;
-    for (const m of normalizedFootballMatches) {
+    for (const m of normalizedMatches) {
       if (m.phase === 'live') live += 1;
       else if (m.phase === 'upcoming') upcoming += 1;
       else if (m.phase === 'finished') finished += 1;
     }
-    return { all: normalizedFootballMatches.length, live, upcoming, finished };
-  }, [normalizedFootballMatches]);
+    return { all: normalizedMatches.length, live, upcoming, finished };
+  }, [normalizedMatches]);
 
-  // Default to 'live' when live football matches exist, else 'all' (zero empty default views)
+  // Default to 'live' when live matches exist, else 'all' (zero empty default views)
   useEffect(() => {
     if (hasUserPickedTab || !catalog) return;
-    setStatusTab(statusCounts.live > 0 ? 'live' : 'all');
-  }, [catalog, statusCounts.live, hasUserPickedTab]);
+    setStatusTab(selectedSport === 0 && statusCounts.live > 0 ? 'live' : 'all');
+  }, [catalog, selectedSport, statusCounts.live, hasUserPickedTab]);
 
   const filteredMatches = useMemo(() => {
     const q = normalizeSearch(searchQuery);
-    return normalizedFootballMatches.filter((m) => {
+    return normalizedMatches.filter((m) => {
       if (statusTab !== 'all' && m.phase !== statusTab) return false;
       if (!q) return true;
       const hay = normalizeSearch(
@@ -289,7 +329,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
       );
       return hay.includes(q);
     });
-  }, [normalizedFootballMatches, statusTab, searchQuery]);
+  }, [normalizedMatches, statusTab, searchQuery]);
 
   const visibleMatches = useMemo(
     () => filteredMatches.slice(0, visibleLimit),
@@ -441,12 +481,53 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   return (
     <section
       aria-label={pickLang(lang, {
-        es: 'Cartelera de fútbol RBTV+',
-        ca: 'Cartellera de futbol RBTV+',
-        en: 'RBTV+ football schedule',
+        es: 'Cartelera multideporte RBTV+',
+        ca: 'Cartellera multiesport RBTV+',
+        en: 'RBTV+ multi-sport schedule',
       })}
       className="space-y-3.5"
     >
+      {/* Sport selector bar (all active RBTV+ sports preserved) */}
+      {orderedSports.length > 0 && (
+        <div
+          role="tablist"
+          aria-label={pickLang(lang, { es: 'Deportes en RBTV+', ca: 'Esports a RBTV+', en: 'RBTV+ sports' })}
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
+        >
+          {orderedSports.map((sport) => {
+            const active = selectedSport === sport.id;
+            return (
+              <button
+                key={`rbtv-sport-${sport.id}`}
+                type="button"
+                role="tab"
+                data-tv-focusable="true"
+                aria-selected={active}
+                onClick={() => handleSelectSport(sport.id)}
+                className={`min-h-10 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                  active
+                    ? 'bg-white text-black'
+                    : 'bg-[#101018] text-[#B8BCCB] hover:text-white hover:bg-[#171722] border border-white/[0.08]'
+                }`}
+              >
+                {sport.id === 0 && sport.count > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-[#E50914]' : 'bg-[#FF4D57] animate-pulse'}`}
+                  />
+                )}
+                <span>{getSportLabel(sport, lang)}</span>
+                {sport.count > 0 && (
+                  <span className={`tabular-nums text-[11px] ${active ? 'text-black/70' : 'text-zinc-500'}`}>
+                    {sport.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Single clean toolbar: status filter pills + search + refresh */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div
@@ -528,7 +609,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
             data-tv-focusable="true"
             onClick={() => {
               triggerHaptic('light');
-              void loadCatalog({ forceRefresh: true, silent: Boolean(catalog) });
+              void loadCatalog(selectedSport, { forceRefresh: true, silent: Boolean(catalog) });
             }}
             aria-label={pickLang(lang, { es: 'Actualizar cartelera', ca: 'Actualitzar cartellera', en: 'Refresh schedule' })}
             className="min-w-10 min-h-10 rounded-xl bg-[#0D0D14] hover:bg-[#171722] border border-white/[0.09] text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
@@ -567,7 +648,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
           <button
             type="button"
             data-tv-focusable="true"
-            onClick={() => void loadCatalog({ forceRefresh: true, silent: false })}
+            onClick={() => void loadCatalog(selectedSport, { forceRefresh: true, silent: false })}
             className="min-h-10 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-bold inline-flex items-center gap-2 cursor-pointer shrink-0"
           >
             <RefreshCw className="w-3.5 h-3.5" />
