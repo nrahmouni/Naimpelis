@@ -47,6 +47,11 @@ const BetaFeatureIntroModal = lazyWithRetry(() =>
     default: m.BetaFeatureIntroModal,
   }))
 );
+const StadiumModeOverlay = lazyWithRetry(() =>
+  import('./components/stadium/StadiumModeOverlay').then((m) => ({
+    default: m.StadiumModeOverlay,
+  }))
+);
 
 export function App() {
   const c = useAppController();
@@ -89,6 +94,7 @@ export function App() {
   const [clipboxDrawerOpen, setClipboxDrawerOpen] = useState(false);
   const [headerScrolled, setHeaderScrolled] = useState(false);
   const [riffiOpen,setRiffiOpen] = useState(false);
+  const [stadiumDismissedLocally, setStadiumDismissedLocally] = useState(false);
   const isPlayerFullscreenStage = useAppStore((s) => s.isPlayerFullscreenStage);
   const mobileSearchActive = useAppStore((s) => s.mobileSearchActive);
   const hasActiveMusicBar = useMusicStore((s) => Boolean(s.currentTrack || s.activeRadio));
@@ -96,6 +102,31 @@ export function App() {
   useEffect(()=>{if(!canPlayRiffi)setRiffiOpen(false);},[canPlayRiffi]);
   const openRiffi = useCallback(()=>setRiffiOpen(true),[]);
   const closeRiffi = useCallback(()=>setRiffiOpen(false),[]);
+
+  const activeStadiumState = roomState.stadiumState;
+  const isStadiumHost = currentUser.isHost || currentUser.id === roomState.hostId;
+  useEffect(() => {
+    if (!activeStadiumState?.enabled) {
+      setStadiumDismissedLocally(false);
+    }
+  }, [activeStadiumState?.enabled]);
+
+  const handleOpenStadiumMode = useCallback(() => {
+    if (sessionMode === 'solo' || !inRoom) {
+      showAppShareToast(
+        pickLang(lang, {
+          es: 'Crea o únete a una sala para activar el Modo Estadio 3D.',
+          ca: 'Crea o uneix-te a una sala per activar el Mode Estadi 3D.',
+          en: 'Create or join a room to enable 3D Stadium Mode.',
+        })
+      );
+      return;
+    }
+    setStadiumDismissedLocally(false);
+    if (!activeStadiumState?.enabled) {
+      socketService.toggleStadiumMode(true, activeStadiumState?.lighting ?? 'night');
+    }
+  }, [sessionMode, inRoom, lang, activeStadiumState?.enabled, activeStadiumState?.lighting]);
 
   useAppBootWarmup(lang);
 
@@ -227,6 +258,14 @@ export function App() {
   const isEarlyRoute =
     isMotionCamPage || isCastPage || isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
 
+  const isStadiumOverlayOpen = Boolean(
+    !isEarlyRoute &&
+      !isTvMode &&
+      inRoom &&
+      activeStadiumState?.enabled &&
+      !stadiumDismissedLocally
+  );
+
   const handleOpenSala = useCallback(() => {
     setShowWatchlistOnly(false);
     enterWorld('sala');
@@ -279,7 +318,10 @@ export function App() {
 
   const renderEarlyRoute = () => <AppEarlyRouteBridge controller={c} />;
 
-  const renderPartySidebar = useCallback(() => <AppPartySidebarBridge controller={c} />, [c]);
+  const renderPartySidebar = useCallback(
+    () => <AppPartySidebarBridge controller={c} onOpenStadiumMode={handleOpenStadiumMode} />,
+    [c, handleOpenStadiumMode]
+  );
 
   return (
     <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
@@ -632,6 +674,39 @@ export function App() {
             <SectionErrorBoundary sectionName="Riffi" lang={lang}>
               <React.Suspense fallback={<div className="fixed inset-0 z-[180] bg-black/80 flex flex-col items-center justify-center gap-4 text-white"><span role="status">Riffi…</span><button type="button" className="px-5 py-3 rounded-xl bg-white/10" onClick={closeRiffi}>{pickLang(lang,{es:'Cerrar',ca:'Tancar',en:'Close'})}</button></div>}>
                 <RiffiPlayground lang={lang} onClose={closeRiffi}/>
+              </React.Suspense>
+            </SectionErrorBoundary>
+          )}
+          {isStadiumOverlayOpen && activeStadiumState && (
+            <SectionErrorBoundary sectionName="Estadio 3D" lang={lang}>
+              <React.Suspense
+                fallback={
+                  <div className="fixed inset-0 z-[140] bg-[#05080f] flex items-center justify-center text-white text-sm">
+                    <span role="status">
+                      {pickLang(lang, {
+                        es: 'Cargando Estadio 3D…',
+                        ca: 'Carregant Estadi 3D…',
+                        en: 'Loading 3D Stadium…',
+                      })}
+                    </span>
+                  </div>
+                }
+              >
+                <StadiumModeOverlay
+                  roomName={roomName || `Sala ${roomId.toUpperCase()}`}
+                  currentUser={currentUser}
+                  isHost={isStadiumHost}
+                  participants={roomState.participants}
+                  messages={roomState.messages}
+                  videoState={effectiveVideoState}
+                  stadiumState={activeStadiumState}
+                  lastReaction={roomState.lastStadiumReaction}
+                  stadiumNotice={roomState.stadiumNotice}
+                  peerHeadLooksRef={roomState.peerHeadLooksRef}
+                  voiceChat={voiceChat}
+                  onSendMessage={(txt) => socketService.sendChatMessage(currentUser, txt)}
+                  onExitLocal={() => setStadiumDismissedLocally(true)}
+                />
               </React.Suspense>
             </SectionErrorBoundary>
           )}

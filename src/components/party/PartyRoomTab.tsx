@@ -12,6 +12,7 @@ import {
   Share2,
   Shield,
   SlidersHorizontal,
+  Sparkles,
   Tv,
   UserPlus,
 } from 'lucide-react';
@@ -58,6 +59,8 @@ interface PartyRoomTabProps {
   onOpenQrInvite: () => void;
   onOpenRoomSettings: () => void;
   onOpenTvRemote: () => void;
+  stadiumEnabled?: boolean;
+  onOpenStadiumMode?: () => void;
   onOpenFriendsModal?: () => void;
   onAddFriend?: (entry: {
     friendId: string;
@@ -102,6 +105,8 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
   onOpenQrInvite,
   onOpenRoomSettings,
   onOpenTvRemote,
+  stadiumEnabled = false,
+  onOpenStadiumMode,
   onOpenFriendsModal,
   onAddFriend,
   onSetParticipantRole,
@@ -276,6 +281,33 @@ export const PartyRoomTab: React.FC<PartyRoomTabProps> = ({
               : pickLang(lang, { es: 'Mando TV', ca: 'Comandament TV', en: 'TV Remote' })}
           </span>
         </SecondaryButton>
+
+        {onOpenStadiumMode && (
+          <SecondaryButton
+            onClick={() => {
+              triggerHaptic('medium');
+              onOpenStadiumMode();
+            }}
+            active={stadiumEnabled}
+            fullWidth
+            className="whitespace-nowrap border-emerald-400/35 bg-emerald-500/[0.1] hover:bg-emerald-500/[0.18] text-emerald-100"
+          >
+            <Sparkles className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>
+              {stadiumEnabled
+                ? pickLang(lang, {
+                    es: 'Entrar al Estadio 3D',
+                    ca: 'Entrar a l’Estadi 3D',
+                    en: 'Enter 3D Stadium',
+                  })
+                : pickLang(lang, {
+                    es: 'Modo Estadio 3D',
+                    ca: 'Mode Estadi 3D',
+                    en: '3D Stadium Mode',
+                  })}
+            </span>
+          </SecondaryButton>
+        )}
       </div>
 
       {inviteSentFeedback && (

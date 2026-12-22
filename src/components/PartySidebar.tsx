@@ -117,6 +117,8 @@ interface PartySidebarProps {
   onSwitchRoom?: (targetRoomCode: string) => void;
   onLeaveRoom: () => void;
   voiceChat?: GameVoiceChatState;
+  stadiumEnabled?: boolean;
+  onOpenStadiumMode?: () => void;
   worldSalaMode?: boolean;
 }
 
@@ -188,6 +190,8 @@ export const PartySidebar: React.FC<PartySidebarProps> = ({
   onSwitchRoom,
   onLeaveRoom,
   voiceChat,
+  stadiumEnabled = false,
+  onOpenStadiumMode,
   worldSalaMode = false,
 }) => {
   const t = UI_COPY[lang];
@@ -520,6 +524,8 @@ export const PartySidebar: React.FC<PartySidebarProps> = ({
           onOpenQrInvite={() => setShowQrInviteSheet(true)}
           onOpenRoomSettings={() => setShowRoomSettingsSheet(true)}
           onOpenTvRemote={() => setShowTvRemoteSheet(true)}
+          stadiumEnabled={stadiumEnabled}
+          onOpenStadiumMode={onOpenStadiumMode}
           onOpenFriendsModal={onOpenFriendsModal}
           onAddFriend={onAddFriend}
           onSetParticipantRole={onSetParticipantRole}

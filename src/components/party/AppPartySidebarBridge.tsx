@@ -11,9 +11,13 @@ const PartySidebar = lazyWithRetry(() =>
 
 export interface AppPartySidebarBridgeProps {
   controller: ReturnType<typeof useAppController>;
+  onOpenStadiumMode?: () => void;
 }
 
-export const AppPartySidebarBridge: React.FC<AppPartySidebarBridgeProps> = ({ controller: c }) => {
+export const AppPartySidebarBridge: React.FC<AppPartySidebarBridgeProps> = ({
+  controller: c,
+  onOpenStadiumMode,
+}) => {
   const {
     roomId,
     currentUser,
@@ -141,6 +145,8 @@ export const AppPartySidebarBridge: React.FC<AppPartySidebarBridgeProps> = ({ co
         onSwitchRoom={(targetCode) => lifecycle.handleSwitchActiveRoom(targetCode)}
         onLeaveRoom={lifecycle.handleLeaveRoom}
         voiceChat={voiceChat}
+        stadiumEnabled={Boolean(roomState.stadiumState?.enabled)}
+        onOpenStadiumMode={onOpenStadiumMode}
       />
     </React.Suspense>
   );

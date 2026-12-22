@@ -242,6 +242,9 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
   let targetLookYaw = 0;
   let targetLookPitch = 0.08;
   let lastLookEmitMs = 0;
+  let lastEmittedYaw = 0;
+  let lastEmittedPitch = 0.08;
+  const screenTargetVec = new THREE.Vector3();
   let gyroEnabled = false;
   let gyroBaselineAlpha: number | null = null;
 
@@ -657,14 +660,14 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
         // Gently center look toward giant screen when zoomed
         const seat = getStadiumSeatById(currentSeatId);
         if (seat) {
-          const targetVec = new THREE.Vector3(
+          screenTargetVec.set(
             STADIUM_DIMENSIONS.screenCenter.x - seat.eyePosition.x,
             STADIUM_DIMENSIONS.screenCenter.y - seat.eyePosition.y,
             STADIUM_DIMENSIONS.screenCenter.z - seat.eyePosition.z
           );
           const screenPitch = Math.atan2(
-            targetVec.y,
-            Math.hypot(targetVec.x, targetVec.z)
+            screenTargetVec.y,
+            Math.hypot(screenTargetVec.x, screenTargetVec.z)
           );
           targetLookPitch = THREE.MathUtils.damp(targetLookPitch, screenPitch, 4.5, dt);
           targetLookYaw = THREE.MathUtils.damp(targetLookYaw, 0, 4.5, dt);
@@ -676,9 +679,15 @@ export function createStadiumEngine(opts: StadiumEngineOptions): StadiumEngineHa
       camera.position.set(0, breathing, 0);
       camera.rotation.set(lookPitch, baseYaw + lookYaw, 0);
 
-      // Throttled broadcast of own head direction (~6 Hz when moving)
-      if (wallNow - lastLookEmitMs > 165) {
+      // Throttled broadcast of own head direction (~6 Hz, only when actually moving)
+      if (
+        wallNow - lastLookEmitMs > 165 &&
+        (Math.abs(lookYaw - lastEmittedYaw) > 0.015 ||
+          Math.abs(lookPitch - lastEmittedPitch) > 0.015)
+      ) {
         lastLookEmitMs = wallNow;
+        lastEmittedYaw = lookYaw;
+        lastEmittedPitch = lookPitch;
         opts.onHeadLookChange(lookYaw, lookPitch);
       }
     }
