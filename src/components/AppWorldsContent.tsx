@@ -19,7 +19,7 @@ import { WorldShell } from './worlds/WorldShell';
 import type { useAppController } from '../hooks/useAppController';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { useBackInterceptor } from '../lib/backInterceptor';
-import { openFichaForHistoryItem, openMovieFicha } from '../utils/openFicha';
+import { openFichaForHistoryItem, openMovieFicha, openSeriesFicha } from '../utils/openFicha';
 
 const MediaCatalogHub = lazyWithRetry(() =>
   import('./MediaCatalogHub').then((m) => ({ default: m.MediaCatalogHub }))
@@ -892,9 +892,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     return <React.Suspense fallback={<div role="status" className="p-8 text-center">…</div>}>
       <TrailerFeed lang={lang} movies={quickPool.movies} watchlist={watchlist}
         suspended={suppressHomeSearchOverlay || isPlayerActive}
-        onPlay={movie=>{openMovieFicha(movie);}}
-        onDetails={movie=>{openMovieFicha(movie);}}
-        onSave={movie=>socialActions.handleToggleCatalogFavorite(movie)}/>
+        onPlay={item => { if (item.mediaType === 'tv') openSeriesFicha(item); else openMovieFicha(item); }}
+        onDetails={item => { if (item.mediaType === 'tv') openSeriesFicha(item); else openMovieFicha(item); }}
+        onSave={movie => socialActions.handleToggleCatalogFavorite(movie)} />
     </React.Suspense>;
   }
 

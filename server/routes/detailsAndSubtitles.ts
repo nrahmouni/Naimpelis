@@ -713,4 +713,347 @@ export function registerDetailsAndSubtitlesRoutes(
       return res.json({ success: true, translatedLines: rawLines, fallback: true });
     }
   });
+
+  // Fast, dedicated trailers feed for the TikTok-style vertical reel player.
+  // Never triggers Movidy/Gnula/Vest audio probing; fetches only lightweight TMDB /videos lists.
+  const trailersPageCache = new LruTtlCache<string, { items: Array<Record<string, unknown>>; hasMore: boolean; page: number }>(
+    120,
+    20 * 60 * 1000
+  );
+  const trailersVideoCache = new LruTtlCache<string, string[]>(600, 60 * 60 * 1000);
+
+  const TMDB_MOVIE_GENRES: Record<number, string> = {
+    28: 'Acción',
+    12: 'Aventura',
+    16: 'Animación',
+    35: 'Comedia',
+    80: 'Crimen',
+    99: 'Documental',
+    18: 'Drama',
+    10751: 'Familia',
+    14: 'Fantasía',
+    36: 'Historia',
+    27: 'Terror',
+    10402: 'Música',
+    9648: 'Misterio',
+    10749: 'Romance',
+    878: 'Sci-Fi',
+    53: 'Suspense',
+    10752: 'Bélica',
+    37: 'Western',
+  };
+  const TMDB_TV_GENRES: Record<number, string> = {
+    10759: 'Acción y Aventura',
+    16: 'Animación',
+    35: 'Comedia',
+    80: 'Crimen',
+    99: 'Documental',
+    18: 'Drama',
+    10751: 'Familia',
+    10762: 'Infantil',
+    9648: 'Misterio',
+    10765: 'Sci-Fi y Fantasía',
+    10768: 'Guerra',
+    37: 'Western',
+  };
+  const TMDB_EN_GENRES: Record<number, string> = {
+    28: 'Action',
+    12: 'Adventure',
+    16: 'Animation',
+    35: 'Comedy',
+    80: 'Crime',
+    99: 'Documentary',
+    18: 'Drama',
+    10751: 'Family',
+    14: 'Fantasy',
+    36: 'History',
+    27: 'Horror',
+    9648: 'Mystery',
+    10749: 'Romance',
+    878: 'Sci-Fi',
+    53: 'Thriller',
+    10752: 'War',
+    37: 'Western',
+    10759: 'Action & Adventure',
+    10765: 'Sci-Fi & Fantasy',
+  };
+
+  interface TmdbListEntry {
+    id?: number;
+    media_type?: string;
+    title?: string;
+    name?: string;
+    original_title?: string;
+    original_name?: string;
+    overview?: string;
+    poster_path?: string | null;
+    backdrop_path?: string | null;
+    release_date?: string;
+    first_air_date?: string;
+    vote_average?: number;
+    genre_ids?: number[];
+  }
+
+  interface TmdbVideoEntry {
+    site?: string;
+    key?: string;
+    type?: string;
+    official?: boolean;
+    iso_639_1?: string;
+  }
+
+  const pickOrderedYoutubeKeys = (videos: TmdbVideoEntry[]): string[] => {
+    const valid = videos.filter(
+      (v) => v && v.site === 'YouTube' && typeof v.key === 'string' && /^[a-zA-Z0-9_-]{11}$/.test(v.key)
+    );
+    const score = (v: TmdbVideoEntry): number => {
+      const typeScore =
+        v.type === 'Trailer' ? 40 : v.type === 'Teaser' ? 28 : v.type === 'Clip' ? 14 : 4;
+      const officialScore = v.official ? 10 : 0;
+      const langScore = v.iso_639_1 === 'es' ? 6 : v.iso_639_1 === 'en' ? 3 : 0;
+      return typeScore + officialScore + langScore;
+    };
+    const seen = new Set<string>();
+    return [...valid]
+      .sort((a, b) => score(b) - score(a))
+      .map((v) => String(v.key))
+      .filter((key) => {
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 4);
+  };
+
+  const fetchYoutubeKeysForItem = async (
+    mediaType: 'movie' | 'tv',
+    tmdbId: number,
+    tmdbLang: string
+  ): Promise<string[]> => {
+    const cacheKey = `${mediaType}:${tmdbId}:${tmdbLang}`;
+    const cached = trailersVideoCache.get(cacheKey);
+    if (cached) return cached;
+
+    let keys: string[] = [];
+    const primary = await fetchTmdbJson<{ results?: TmdbVideoEntry[] }>(
+      `/${mediaType}/${tmdbId}/videos`,
+      { language: tmdbLang },
+      60 * 60 * 1000
+    ).catch(() => null);
+    if (Array.isArray(primary?.results)) {
+      keys = pickOrderedYoutubeKeys(primary.results);
+    }
+
+    if (keys.length < 2 && tmdbLang !== 'en-US') {
+      const english = await fetchTmdbJson<{ results?: TmdbVideoEntry[] }>(
+        `/${mediaType}/${tmdbId}/videos`,
+        { language: 'en-US' },
+        60 * 60 * 1000
+      ).catch(() => null);
+      if (Array.isArray(english?.results)) {
+        const merged = new Set([...keys, ...pickOrderedYoutubeKeys(english.results)]);
+        keys = Array.from(merged).slice(0, 4);
+      }
+    }
+
+    trailersVideoCache.set(cacheKey, keys);
+    return keys;
+  };
+
+  app.get('/api/catalog/trailers-feed', async (req, res) => {
+    try {
+      const rawCategory = String(req.query.category || 'trending').toLowerCase();
+      const rawMediaType = String(req.query.mediaType || 'all').toLowerCase();
+      const mediaFilter: 'all' | 'movie' | 'tv' =
+        rawMediaType === 'movie' || rawMediaType === 'tv' ? rawMediaType : 'all';
+      const rawLang = String(req.query.lang || 'es').toLowerCase();
+      const tmdbLang = rawLang === 'en' ? 'en-US' : 'es-ES';
+      const page = Math.max(1, Math.min(15, Number.parseInt(String(req.query.page || '1'), 10) || 1));
+
+      const cacheKey = `${rawCategory}|${mediaFilter}|${page}|${tmdbLang}`;
+      const cached = trailersPageCache.get(cacheKey);
+      if (cached) {
+        return res.json({ success: true, ...cached, cached: true });
+      }
+
+      const genreMapMovie: Record<string, string> = {
+        action: '28',
+        thriller: '53',
+        scifi: '878',
+        comedy: '35',
+        animation: '16',
+        horror: '27',
+      };
+      const genreMapTv: Record<string, string> = {
+        action: '10759',
+        thriller: '9648',
+        scifi: '10765',
+        comedy: '35',
+        animation: '16',
+        horror: '9648',
+      };
+
+      const fetchCandidateList = async (): Promise<{ entries: TmdbListEntry[]; totalPages: number }> => {
+        if (rawCategory === 'upcoming') {
+          const data = await fetchTmdbJson<{ results?: TmdbListEntry[]; total_pages?: number }>(
+            '/movie/upcoming',
+            { language: tmdbLang, page: String(page), region: 'ES' },
+            20 * 60 * 1000
+          ).catch(() => null);
+          return {
+            entries: (Array.isArray(data?.results) ? data.results : []).map((e) => ({ ...e, media_type: 'movie' })),
+            totalPages: Number(data?.total_pages || 1),
+          };
+        }
+
+        if (rawCategory in genreMapMovie) {
+          const useTv = mediaFilter === 'tv';
+          const endpoint = useTv ? '/discover/tv' : '/discover/movie';
+          const genreId = useTv ? genreMapTv[rawCategory] : genreMapMovie[rawCategory];
+          const primary = await fetchTmdbJson<{ results?: TmdbListEntry[]; total_pages?: number }>(
+            endpoint,
+            {
+              language: tmdbLang,
+              sort_by: 'popularity.desc',
+              with_genres: genreId,
+              page: String(page),
+              'vote_count.gte': useTv ? '40' : '80',
+            },
+            20 * 60 * 1000
+          ).catch(() => null);
+          const list = (Array.isArray(primary?.results) ? primary.results : []).map((e) => ({
+            ...e,
+            media_type: useTv ? 'tv' : 'movie',
+          }));
+          if (mediaFilter === 'all' && page <= 10) {
+            const tvRes = await fetchTmdbJson<{ results?: TmdbListEntry[]; total_pages?: number }>(
+              '/discover/tv',
+              {
+                language: tmdbLang,
+                sort_by: 'popularity.desc',
+                with_genres: genreMapTv[rawCategory],
+                page: String(page),
+                'vote_count.gte': '40',
+              },
+              20 * 60 * 1000
+            ).catch(() => null);
+            const tvList = (Array.isArray(tvRes?.results) ? tvRes.results : []).map((e) => ({
+              ...e,
+              media_type: 'tv',
+            }));
+            const mixed: TmdbListEntry[] = [];
+            const maxLen = Math.max(list.length, tvList.length);
+            for (let i = 0; i < maxLen; i += 1) {
+              if (list[i]) mixed.push(list[i]);
+              if (tvList[i]) mixed.push(tvList[i]);
+            }
+            return {
+              entries: mixed,
+              totalPages: Math.max(Number(primary?.total_pages || 1), Number(tvRes?.total_pages || 1)),
+            };
+          }
+          return { entries: list, totalPages: Number(primary?.total_pages || 1) };
+        }
+
+        const path =
+          mediaFilter === 'movie'
+            ? '/trending/movie/week'
+            : mediaFilter === 'tv'
+            ? '/trending/tv/week'
+            : '/trending/all/week';
+        const data = await fetchTmdbJson<{ results?: TmdbListEntry[]; total_pages?: number }>(
+          path,
+          { language: tmdbLang, page: String(page) },
+          15 * 60 * 1000
+        ).catch(() => null);
+        return {
+          entries: (Array.isArray(data?.results) ? data.results : []).filter(
+            (e) => e && (e.media_type === 'movie' || e.media_type === 'tv' || mediaFilter !== 'all')
+          ),
+          totalPages: Number(data?.total_pages || 1),
+        };
+      };
+
+      const { entries, totalPages } = await fetchCandidateList();
+      const filtered = entries
+        .filter((e) => e && Number(e.id) > 0 && (e.poster_path || e.backdrop_path))
+        .slice(0, 14);
+
+      const items: Array<Record<string, unknown>> = [];
+      const seenKeys = new Set<string>();
+      const chunkSize = 6;
+      for (let i = 0; i < filtered.length; i += chunkSize) {
+        const chunk = filtered.slice(i, i + chunkSize);
+        const resolved = await Promise.all(
+          chunk.map(async (entry) => {
+            const id = Number(entry.id);
+            const mt: 'movie' | 'tv' =
+              entry.media_type === 'tv' || mediaFilter === 'tv' ? 'tv' : 'movie';
+            const keys = await fetchYoutubeKeysForItem(mt, id, tmdbLang);
+            if (!keys.length) return null;
+
+            const genreDict =
+              tmdbLang === 'en-US'
+                ? TMDB_EN_GENRES
+                : mt === 'tv'
+                ? TMDB_TV_GENRES
+                : TMDB_MOVIE_GENRES;
+            const genres = (Array.isArray(entry.genre_ids) ? entry.genre_ids : [])
+              .map((gid) => genreDict[gid] || '')
+              .filter(Boolean)
+              .slice(0, 3);
+            const release = String(entry.release_date || entry.first_air_date || '').trim();
+            const year = release.split('-')[0] || '';
+            const title = decodeBasicHtmlEntities(
+              String(entry.title || entry.name || entry.original_title || entry.original_name || 'Título')
+            );
+            return {
+              id: `${mt}-${id}`,
+              tmdbId: id,
+              mediaType: mt,
+              title,
+              originalTitle: decodeBasicHtmlEntities(
+                String(entry.original_title || entry.original_name || '')
+              ),
+              year,
+              rating:
+                typeof entry.vote_average === 'number' && entry.vote_average > 0
+                  ? entry.vote_average.toFixed(1)
+                  : '',
+              overview: decodeBasicHtmlEntities(String(entry.overview || '')),
+              poster: entry.poster_path ? `https://image.tmdb.org/t/p/w500${entry.poster_path}` : '',
+              backdrop: entry.backdrop_path
+                ? `https://image.tmdb.org/t/p/w1280${entry.backdrop_path}`
+                : entry.poster_path
+                ? `https://image.tmdb.org/t/p/w780${entry.poster_path}`
+                : '',
+              genres,
+              videoId: keys[0],
+              backupVideoIds: keys.slice(1),
+            };
+          })
+        );
+        for (const item of resolved) {
+          if (!item) continue;
+          const uid = String(item.id);
+          if (seenKeys.has(uid)) continue;
+          seenKeys.add(uid);
+          items.push(item);
+        }
+      }
+
+      const payload = {
+        items,
+        hasMore: page < Math.min(totalPages, 15) && items.length > 0,
+        page,
+      };
+      if (items.length > 0) {
+        trailersPageCache.set(cacheKey, payload);
+      }
+      return res.json({ success: true, ...payload, cached: false });
+    } catch (err) {
+      logger.warn({ err }, 'trailers_feed_error');
+      return res.status(502).json({ success: false, items: [], hasMore: false, error: 'trailers_feed_failed' });
+    }
+  });
 }

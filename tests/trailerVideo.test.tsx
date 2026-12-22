@@ -89,4 +89,34 @@ describe('trailer playback recovery', () => {
     expect(player.destroy).toHaveBeenCalledOnce();
     expect(host.querySelector('.rtv-trailer-video-cover')).not.toBeNull();
   });
+  it('rotates to backupVideoIds before showing an error state', () => {
+    act(() =>
+      root.render(
+        <TrailerVideo
+          videoId="abcdefghijk"
+          backupVideoIds={['zzzzzzzzzzz']}
+          title="Test"
+          lang="es"
+          active
+          muted
+          poster="/poster.jpg"
+          onEnded={ended}
+          onMuteChange={mute}
+        />
+      )
+    );
+    emit('onError', 150);
+    expect(host.textContent).not.toContain('Reintentar tráiler');
+    emit('onStateChange', 1);
+    expect(host.querySelector('.rtv-trailer-video-cover')).toBeNull();
+  });
+  it('syncs mute prop changes live without remounting the player', () => {
+    render(true, true);
+    emit('onReady', 0);
+    emit('onStateChange', 1);
+    render(true, false);
+    expect(player.unMute).toHaveBeenCalled();
+    expect(player.setVolume).toHaveBeenCalledWith(100);
+    expect(player.destroy).not.toHaveBeenCalled();
+  });
 });
