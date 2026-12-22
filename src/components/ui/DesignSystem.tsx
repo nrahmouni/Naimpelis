@@ -285,9 +285,10 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 onClick={onClose}
                 variant="ghost"
                 data-tv-close="true"
+                className="text-zinc-300 hover:text-white"
                 aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
               >
-                <RiffanCloseIcon size={20} animate="hover" />
+                <RiffanCloseIcon size={20} tone="current" animate="hover" />
               </IconButton>
             </div>
 
@@ -372,7 +373,7 @@ export function SegmentedControl<T extends string>({
             className={`relative flex items-center justify-center select-none cursor-pointer active:scale-[0.98] transition-colors duration-150 ${
               compact
                 ? 'flex-none min-h-11 px-3.5 py-2 rounded-lg text-[13px] sm:text-sm font-medium gap-1.5 whitespace-nowrap'
-                : 'flex-1 min-w-0 min-h-11 px-2.5 sm:px-4 py-2 rounded-lg text-[13px] sm:text-sm font-medium gap-1.5 whitespace-nowrap'
+                : 'flex-1 min-w-0 overflow-hidden min-h-11 px-2 sm:px-3.5 py-2 rounded-lg text-[12px] sm:text-sm font-medium gap-1 whitespace-nowrap'
             } ${isActive ? 'text-zinc-950 !font-bold' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
           >
             {isActive && (
@@ -383,9 +384,9 @@ export function SegmentedControl<T extends string>({
                 aria-hidden="true"
               />
             )}
-            <span className="relative z-10 flex items-center justify-center gap-1.5 min-w-0 max-w-full pointer-events-none">
+            <span className="relative z-10 flex items-center justify-center gap-1.5 min-w-0 max-w-full overflow-hidden pointer-events-none">
               {option.icon && <span className="shrink-0">{option.icon}</span>}
-              <span className="whitespace-nowrap leading-tight text-center">{option.label}</span>
+              <span className="truncate whitespace-nowrap leading-tight text-center">{option.label}</span>
               {option.badge !== undefined && option.badge !== 0 && option.badge !== '0' && (
                 <span
                   className={`text-[10px] font-mono font-bold leading-none tabular-nums shrink-0 ${

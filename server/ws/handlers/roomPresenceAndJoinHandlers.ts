@@ -17,6 +17,7 @@ import {
   wsRegisterPresenceSchema,
 } from '../wsSchemas.ts';
 import { sendPushToUser } from '../../services/pushNotificationService.ts';
+import { ensureStadiumSeatForJoiner } from './stadiumHandlers.ts';
 import type { WsMessageHandler } from './types.ts';
 
 export const handlePresenceAndJoinMessage: WsMessageHandler = async (
@@ -362,6 +363,8 @@ export const handlePresenceAndJoinMessage: WsMessageHandler = async (
       if (room.messages.length > 150) room.messages.shift();
     }
 
+    const stadiumSeatAssigned = ensureStadiumSeatForJoiner(room, userId);
+
     schedulePersistRoom(roomId);
 
     ws.send(
@@ -383,6 +386,19 @@ export const handlePresenceAndJoinMessage: WsMessageHandler = async (
       },
       ws
     );
+    if (stadiumSeatAssigned && room.stadiumState) {
+      broadcastToRoom(
+        roomId,
+        {
+          type: 'STADIUM_STATE_UPDATED',
+          payload: {
+            stadiumState: room.stadiumState,
+            serverTime: Date.now(),
+          },
+        },
+        ws
+      );
+    }
     if (poolReconnected && room.poolGameState) {
       broadcastToRoom(
         roomId,

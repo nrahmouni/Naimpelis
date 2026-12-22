@@ -33,6 +33,11 @@ import type {
   VideoState,
 } from '../types';
 import type { RoomGameInvite, RoomGameInviteType, RoomMatchResponsesState } from '../shared/protocol';
+import type {
+  StadiumHeadLookPayload,
+  StadiumReactionRecord,
+  StadiumRoomState,
+} from '../shared/stadiumMode';
 
 interface UseRoomSocketEventsOptions {
   sessionMode: SessionMode;
@@ -99,6 +104,10 @@ interface UseRoomSocketEventsOptions {
   setPokerGameState: React.Dispatch<React.SetStateAction<PokerGameState | null>>;
   setBlackjackGameState: React.Dispatch<React.SetStateAction<BlackjackGameState | null>>;
   setMatchResponses: React.Dispatch<React.SetStateAction<RoomMatchResponsesState | null>>;
+  setStadiumState: React.Dispatch<React.SetStateAction<StadiumRoomState | null>>;
+  setLastStadiumReaction: React.Dispatch<React.SetStateAction<StadiumReactionRecord | null>>;
+  setStadiumNotice: React.Dispatch<React.SetStateAction<string | null>>;
+  peerHeadLooksRef?: React.MutableRefObject<Record<string, StadiumHeadLookPayload>>;
   setGameMoveError: React.Dispatch<React.SetStateAction<string | null>>;
   setParticipants: React.Dispatch<React.SetStateAction<Participant[]>>;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
@@ -174,6 +183,10 @@ export function useRoomSocketEvents(opts: UseRoomSocketEventsOptions) {
     setPokerGameState,
     setBlackjackGameState,
     setMatchResponses,
+    setStadiumState,
+    setLastStadiumReaction,
+    setStadiumNotice,
+    peerHeadLooksRef,
     setGameMoveError,
     setParticipants,
     setMessages,
@@ -394,6 +407,10 @@ export function useRoomSocketEvents(opts: UseRoomSocketEventsOptions) {
         setPokerGameState,
         setBlackjackGameState,
         setMatchResponses,
+        setStadiumState,
+        setLastStadiumReaction,
+        setStadiumNotice,
+        peerHeadLooksRef,
         setGameMoveError,
         setParticipants,
         setMessages,

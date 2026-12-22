@@ -22,6 +22,11 @@ import type {
   WatchHistoryItem,
 } from '../types';
 import type { RoomGameInvite, RoomGameInviteType, RoomMatchResponsesState } from '../shared/protocol';
+import type {
+  StadiumHeadLookPayload,
+  StadiumReactionRecord,
+  StadiumRoomState,
+} from '../shared/stadiumMode';
 import type { ActiveMovieContext } from '../components/MoviePlaybackDock';
 import type { CatalogSection } from '../components/MediaCatalogHub';
 import {
@@ -66,6 +71,9 @@ export function useRoomAuthoritativeState(params: {
   const [pokerGameState, setPokerGameState] = useState<PokerGameState | null>(null);
   const [blackjackGameState, setBlackjackGameState] = useState<BlackjackGameState | null>(null);
   const [matchResponses, setMatchResponses] = useState<RoomMatchResponsesState | null>(null);
+  const [stadiumState, setStadiumState] = useState<StadiumRoomState | null>(null);
+  const [lastStadiumReaction, setLastStadiumReaction] = useState<StadiumReactionRecord | null>(null);
+  const [stadiumNotice, setStadiumNotice] = useState<string | null>(null);
   const [gameMoveError, setGameMoveError] = useState<string | null>(null);
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -156,6 +164,7 @@ export function useRoomAuthoritativeState(params: {
   const isPlayerMinimizedRef = useRef(params.isPlayerMinimized);
   isPlayerMinimizedRef.current = params.isPlayerMinimized;
   const pendingSoloUpgradeVideoStateRef = useRef<VideoState | null>(null);
+  const peerHeadLooksRef = useRef<Record<string, StadiumHeadLookPayload>>({});
 
   return {
     hostId,
@@ -188,6 +197,12 @@ export function useRoomAuthoritativeState(params: {
     setBlackjackGameState,
     matchResponses,
     setMatchResponses,
+    stadiumState,
+    setStadiumState,
+    lastStadiumReaction,
+    setLastStadiumReaction,
+    stadiumNotice,
+    setStadiumNotice,
     gameMoveError,
     setGameMoveError,
     participants,
@@ -259,6 +274,7 @@ export function useRoomAuthoritativeState(params: {
     isPlayerClosedLocallyRef,
     isPlayerMinimizedRef,
     pendingSoloUpgradeVideoStateRef,
+    peerHeadLooksRef,
   };
 }
 

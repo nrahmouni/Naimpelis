@@ -11,6 +11,7 @@ import type { RoomHubContext } from './handlers/types.ts';
 import { cleanupRacingGyroPeer } from './handlers/racingGyroHandlers.ts';
 import { cleanupCastPeer } from './handlers/castHandlers.ts';
 import { cleanupMotionCameraPeer } from './handlers/motionCameraHandlers.ts';
+import { releaseStadiumSeatForUser } from './handlers/stadiumHandlers.ts';
 
 export async function handleSocketDisconnect(
   ws: WebSocket,
@@ -176,6 +177,8 @@ export async function handleSocketDisconnect(
     }
   }
 
+  const stadiumSeatReleased = releaseStadiumSeatForUser(room, meta.userId);
+
   schedulePersistRoom(meta.roomId);
   if (room.participants.length === 0) {
     stopPinturilloTimer(meta.roomId);
@@ -241,6 +244,15 @@ export async function handleSocketDisconnect(
     broadcastToRoom(meta.roomId, {
       type: 'GAME_INVITE_STATUS_UPDATED',
       payload: { matchResponses: room.matchResponses ?? null },
+    });
+  }
+  if (stadiumSeatReleased && room.stadiumState) {
+    broadcastToRoom(meta.roomId, {
+      type: 'STADIUM_STATE_UPDATED',
+      payload: {
+        stadiumState: room.stadiumState,
+        serverTime: Date.now(),
+      },
     });
   }
 }

@@ -1084,7 +1084,6 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 /* RiffanOS component system: adaptive library, sheet, creator and game detail */
 .rtv-system-sheet { max-height:88vh; max-height:88dvh; color:var(--text-primary); }
 .rtv-segmented { scrollbar-width:thin; scrollbar-color:var(--border-strong) transparent; }
-.rtv-segmented > button { flex-shrink:0; }
 .rtv-track-row { min-height:68px; border-bottom:1px solid rgba(255,255,255,.04); }
 .rtv-track-identity button:focus-visible { outline:2px solid var(--brand-glow); outline-offset:2px; }
 .rtv-game-detail { display:grid; grid-template-columns:1fr; gap:20px; }

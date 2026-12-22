@@ -22,6 +22,10 @@ import type {
   RacingTelemetryPayload,
   RoomGameInviteType,
 } from '../shared/protocol';
+import type {
+  StadiumLightingMode,
+  StadiumReactionType,
+} from '../shared/stadiumMode';
 import { SocketTransport } from './socketTransport';
 
 export type { SocketPayload, SocketEvent, ConnectRoomOptions } from './socketTypes';
@@ -441,6 +445,48 @@ class SocketService extends SocketTransport {
     this.sendRaw('RACING_TV_TELEMETRY', {
       ...telemetry,
       roomId: rid,
+    });
+  }
+
+  toggleStadiumMode(enabled: boolean, lighting?: StadiumLightingMode) {
+    if (!this.roomId) return;
+    this.send('STADIUM_TOGGLE', {
+      roomId: this.roomId,
+      enabled,
+      ...(lighting ? { lighting } : {}),
+    });
+  }
+
+  setStadiumLighting(lighting: StadiumLightingMode) {
+    if (!this.roomId) return;
+    this.send('STADIUM_SET_LIGHTING', {
+      roomId: this.roomId,
+      lighting,
+    });
+  }
+
+  pickStadiumSeat(seatId: string) {
+    if (!this.roomId) return;
+    this.send('STADIUM_PICK_SEAT', {
+      roomId: this.roomId,
+      seatId,
+    });
+  }
+
+  sendStadiumReaction(kind: StadiumReactionType) {
+    if (!this.roomId) return;
+    this.send('STADIUM_REACTION', {
+      roomId: this.roomId,
+      kind,
+    });
+  }
+
+  sendStadiumLook(yaw: number, pitch: number) {
+    if (!this.roomId) return;
+    this.sendRaw('STADIUM_LOOK_UPDATE', {
+      roomId: this.roomId,
+      yaw,
+      pitch,
     });
   }
 }

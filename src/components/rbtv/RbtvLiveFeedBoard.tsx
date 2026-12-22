@@ -737,11 +737,13 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                 )}
 
                 <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
-                  {visibleMatches.map((match) => {
+                  {visibleMatches.map((match, matchIdx) => {
                     const isLive = match.phase === 'live';
                     const isFinished = match.phase === 'finished';
                     const isResolving = resolvingMatchId === match.matchId;
                     const isExpanded = expandedMatchId === match.matchId;
+                    const isTrailingMobileOrphan =
+                      visibleMatches.length % 2 === 1 && matchIdx === visibleMatches.length - 1;
                     const kickoffClock = formatCanonicalKickoffTime(
                       match.kickoffMs,
                       localTimeZone,
@@ -763,16 +765,20 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                             e.stopPropagation();
                             void handleQuickPlayMatch(match);
                           }}
-                          className={`flex-1 min-w-0 min-h-8 px-2 sm:px-2.5 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap cursor-pointer transition-colors active:scale-[0.98] disabled:opacity-60 ${
+                          className={`flex-1 min-w-0 min-h-8 px-2.5 rounded-full text-[11px] sm:text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors active:scale-[0.98] disabled:opacity-60 border ${
                             isLive
-                              ? 'bg-white hover:bg-zinc-200 text-black'
-                              : 'bg-white/[0.08] hover:bg-white/[0.15] text-white'
+                              ? 'bg-white/[0.11] hover:bg-white/[0.19] border-white/[0.14] text-white'
+                              : 'bg-white/[0.06] hover:bg-white/[0.13] border-white/[0.08] text-zinc-100'
                           }`}
                         >
                           {isResolving ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                            <Loader2 className="w-3 h-3 animate-spin shrink-0" />
                           ) : (
-                            <Play className="w-3 h-3 fill-current shrink-0" />
+                            <Play
+                              className={`w-3 h-3 fill-current shrink-0 ${
+                                isLive ? 'text-[#FF4D57]' : 'text-zinc-300'
+                              }`}
+                            />
                           )}
                           <span>
                             {isLive
@@ -794,10 +800,10 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                             ca: 'Veure senyals disponibles',
                             en: 'View available feeds',
                           })}
-                          className={`h-8 min-w-7 px-1.5 sm:px-2 rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1 shrink-0 tabular-nums cursor-pointer transition-colors ${
+                          className={`h-8 min-w-8 px-2 rounded-full border text-[11px] font-semibold inline-flex items-center justify-center gap-1 shrink-0 tabular-nums cursor-pointer transition-colors ${
                             isExpanded
                               ? 'bg-white text-black border-white'
-                              : 'bg-white/[0.05] hover:bg-white/[0.12] border-white/[0.06] text-zinc-300 hover:text-white'
+                              : 'bg-white/[0.04] hover:bg-white/[0.11] border-white/[0.08] text-zinc-300 hover:text-white'
                           }`}
                         >
                           {match.streamCount > 0 ? (
@@ -819,6 +825,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                     return (
                       <BentoMatchCard
                         key={`rbtv-m-${match.matchId}`}
+                        className={isTrailingMobileOrphan ? 'col-span-2 md:col-span-1' : ''}
                         ariaLabel={`${match.homeTeam?.name || match.title} vs ${match.awayTeam?.name || ''} · ${subLabel}`}
                         phase={match.phase}
                         competitionLabel={match.competitionName || match.countryName}

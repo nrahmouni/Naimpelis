@@ -29,6 +29,10 @@ import type {
   RoomMatchResponsesState,
   VoicePeerState,
 } from '../shared/protocol';
+import type {
+  StadiumReactionRecord,
+  StadiumRoomState,
+} from '../shared/stadiumMode';
 
 export interface SocketPayload {
   id?: string;
@@ -58,6 +62,11 @@ export interface SocketPayload {
   headSoccerState?: HeadSoccerOnlineState | null;
   pokerGameState?: PokerGameState | null;
   blackjackState?: BlackjackGameState | null;
+  stadiumState?: StadiumRoomState | null;
+  reaction?: StadiumReactionRecord | null;
+  crowdSurgeUntil?: number;
+  waveStartedAt?: number;
+  yaw?: number;
   side?: 0 | 1;
   input?: HeadSoccerInput;
   sim?: HeadSoccerSimulation;
@@ -196,4 +205,5 @@ export const NON_QUEUEABLE_TYPES = new Set([
   'GYRO_CONTROLLER_JOIN',
   'GYRO_INPUT_UPDATE',
   'RACING_TV_TELEMETRY',
+  'STADIUM_LOOK_UPDATE',
 ]);

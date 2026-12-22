@@ -439,9 +439,25 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
         <div className="space-y-4">
           {/* Sofascore-style Match Center Hero CTA: 1-tap "Ver partido en directo" */}
           {orderedAllChannels.length > 0 && (
-            <div className="p-3.5 rounded-2xl bg-[#0B0B0D] border border-white/[0.1] flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <TeamCrestImg src={selectedMatchObj.homeLogo} shortCode={selectedMatchObj.homeShort} alt={selectedMatchObj.homeTeam} size="sm" />
+            <div className="p-3.5 rounded-2xl bg-[#101118] border border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <TeamCrestImg
+                    src={selectedMatchObj.homeLogo}
+                    shortCode={selectedMatchObj.homeShort}
+                    alt={selectedMatchObj.homeTeam}
+                    size="sm"
+                  />
+                  <span className="text-[10px] font-semibold text-zinc-500" aria-hidden="true">
+                    vs
+                  </span>
+                  <TeamCrestImg
+                    src={selectedMatchObj.awayLogo}
+                    shortCode={selectedMatchObj.awayShort}
+                    alt={selectedMatchObj.awayTeam}
+                    size="sm"
+                  />
+                </div>
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-white truncate">
                     {selectedMatchObj.homeTeam} vs {selectedMatchObj.awayTeam}
@@ -462,10 +478,10 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                   onPlaySportsMatch(selectedSportsMatch, orderedAllChannels[0].idx);
                   onClose();
                 }}
-                className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all shrink-0"
+                className="w-full sm:w-auto min-h-10 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-all shrink-0"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
-                <span>{pickLang(lang, { es: 'Ver partido en directo', ca: 'Veure partit en directe', en: 'Watch match live' })}</span>
+                <span>{pickLang(lang, { es: 'Ver en directo', ca: 'Veure en directe', en: 'Watch live' })}</span>
               </button>
             </div>
           )}
@@ -487,17 +503,17 @@ export const FootballMatchDetailSheet: React.FC<FootballMatchDetailSheetProps> =
                   {
                     id: 'stats',
                     label: pickLang(lang, {
-                      es: 'Estadísticas y alineaciones',
-                      ca: 'Estadístiques i alineacions',
-                      en: 'Stats & lineups',
+                      es: 'Stats',
+                      ca: 'Stats',
+                      en: 'Stats',
                     }),
                   },
                   {
                     id: 'recap',
                     label: pickLang(lang, {
-                      es: 'Goles y Resumen',
-                      ca: 'Gols i Resum',
-                      en: 'Goals & Recap',
+                      es: 'Resumen',
+                      ca: 'Resum',
+                      en: 'Recap',
                     }),
                   },
                 ]}

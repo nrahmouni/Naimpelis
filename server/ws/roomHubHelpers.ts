@@ -2,6 +2,10 @@ import type { WebSocket } from 'ws';
 import type { TrackRecord } from '../extractors/httpHelpers.ts';
 import type { CloudSessionLite } from '../services/streamSnifferService.ts';
 import type { BoardGameState } from '../../src/shared/boardGames.ts';
+import {
+  sanitizeStadiumRoomState,
+  type StadiumRoomState,
+} from '../../src/shared/stadiumMode.ts';
 import type { PartyGameState } from '../../src/shared/partyGames.ts';
 import {
   redactPinturilloForUser,
@@ -123,6 +127,7 @@ export interface RoomRecord {
   pokerGameState?: PokerGameState | null;
   blackjackState?: BlackjackGameState | null;
   matchResponses?: RoomMatchResponsesState | null;
+  stadiumState?: StadiumRoomState | null;
   createdAt: number;
 }
 
@@ -224,6 +229,7 @@ export function sanitizeRoomFromSnapshot(item: RoomRecord): RoomRecord {
       : vs,
     participants: [],
     activePoll: null,
+    stadiumState: sanitizeStadiumRoomState(item.stadiumState),
   };
 }
 
@@ -251,6 +257,7 @@ export function serializeRoomSnapshot(r: RoomRecord) {
     messages: (r.messages || []).slice(-60),
     gameState: r.gameState ?? null,
     partyGameState: r.partyGameState ?? null,
+    stadiumState: r.stadiumState ?? null,
     createdAt: r.createdAt,
   };
 }
@@ -273,6 +280,7 @@ export function createInitialRoomRecord(roomId: string, roomName?: string): Room
     pokerGameState: null,
     blackjackState: null,
     matchResponses: null,
+    stadiumState: null,
     pinnedMessage: null,
     videoState: {
       mode: 'idle',

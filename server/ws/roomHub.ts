@@ -60,6 +60,7 @@ import { handleCasinoAndVoiceMessage } from './handlers/casinoAndVoiceHandlers.t
 import { handleRacingGyroMessage } from './handlers/racingGyroHandlers.ts';
 import { handleCastMessage } from './handlers/castHandlers.ts';
 import { handleMotionCameraMessage } from './handlers/motionCameraHandlers.ts';
+import { handleStadiumMessage } from './handlers/stadiumHandlers.ts';
 import type { OnlineUserSnapshot, RoomHubContext, WsMessageHandler } from './handlers/types.ts';
 
 const MESSAGE_HANDLERS: WsMessageHandler[] = [
@@ -71,6 +72,7 @@ const MESSAGE_HANDLERS: WsMessageHandler[] = [
   handleRacingGyroMessage,
   handleCastMessage,
   handleMotionCameraMessage,
+  handleStadiumMessage,
 ];
 
 const MAX_WS_BUFFERED_BYTES = 512 * 1024;

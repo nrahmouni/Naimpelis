@@ -463,6 +463,33 @@ export const wsCinema3dInteractSchema = z.object({
   kind: z.enum(['pass_popcorn', 'highfive', 'wave_at']),
 });
 
+export const wsStadiumToggleSchema = z.object({
+  roomId: roomIdSchema,
+  enabled: z.boolean(),
+  lighting: z.enum(['day', 'sunset', 'night']).optional(),
+});
+
+export const wsStadiumLightingSchema = z.object({
+  roomId: roomIdSchema,
+  lighting: z.enum(['day', 'sunset', 'night']),
+});
+
+export const wsStadiumPickSeatSchema = z.object({
+  roomId: roomIdSchema,
+  seatId: z.string().trim().min(2).max(24),
+});
+
+export const wsStadiumReactionSchema = z.object({
+  roomId: roomIdSchema,
+  kind: z.enum(['goal', 'applause', 'whistle']),
+});
+
+export const wsStadiumLookSchema = z.object({
+  roomId: roomIdSchema,
+  yaw: z.number().min(-Math.PI).max(Math.PI),
+  pitch: z.number().min(-Math.PI * 0.5).max(Math.PI * 0.5),
+});
+
 export const wsGyroJoinSchema = z.object({
   roomId: roomIdSchema,
   deviceName: z.string().trim().max(40).optional(),
@@ -773,6 +800,11 @@ const WS_EVENT_LIMITS: Record<string, { max: number; windowMs: number }> = {
   CINEMA3D_ACTION: { max: 35, windowMs: 5_000 },
   CINEMA3D_INTERACT: { max: 25, windowMs: 5_000 },
   CINEMA3D_LEAVE: { max: 15, windowMs: 10_000 },
+  STADIUM_TOGGLE: { max: 12, windowMs: 10_000 },
+  STADIUM_SET_LIGHTING: { max: 20, windowMs: 10_000 },
+  STADIUM_PICK_SEAT: { max: 30, windowMs: 10_000 },
+  STADIUM_REACTION: { max: 18, windowMs: 5_000 },
+  STADIUM_LOOK_UPDATE: { max: 120, windowMs: 10_000 },
   GYRO_CONTROLLER_JOIN: { max: 20, windowMs: 10_000 },
   GYRO_INPUT_UPDATE: { max: 450, windowMs: 5_000 },
   RACING_TV_TELEMETRY: { max: 200, windowMs: 5_000 },

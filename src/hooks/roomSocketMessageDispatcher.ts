@@ -32,6 +32,11 @@ import type {
   RoomGameInviteType,
   RoomMatchResponsesState,
 } from '../shared/protocol';
+import type {
+  StadiumHeadLookPayload,
+  StadiumReactionRecord,
+  StadiumRoomState,
+} from '../shared/stadiumMode';
 
 export interface RoomSocketDispatchContext {
   roomId: string;
@@ -77,6 +82,10 @@ export interface RoomSocketDispatchContext {
   setPokerGameState: React.Dispatch<React.SetStateAction<PokerGameState | null>>;
   setBlackjackGameState: React.Dispatch<React.SetStateAction<BlackjackGameState | null>>;
   setMatchResponses: React.Dispatch<React.SetStateAction<RoomMatchResponsesState | null>>;
+  setStadiumState: React.Dispatch<React.SetStateAction<StadiumRoomState | null>>;
+  setLastStadiumReaction: React.Dispatch<React.SetStateAction<StadiumReactionRecord | null>>;
+  setStadiumNotice: React.Dispatch<React.SetStateAction<string | null>>;
+  peerHeadLooksRef?: React.MutableRefObject<Record<string, StadiumHeadLookPayload>>;
   setGameMoveError: React.Dispatch<React.SetStateAction<string | null>>;
   setParticipants: React.Dispatch<React.SetStateAction<Participant[]>>;
   setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
@@ -154,6 +163,10 @@ export function dispatchRoomSocketEvent(event: SocketEvent, ctx: RoomSocketDispa
     setPokerGameState,
     setBlackjackGameState,
     setMatchResponses,
+    setStadiumState,
+    setLastStadiumReaction,
+    setStadiumNotice,
+    peerHeadLooksRef,
     setGameMoveError,
     setParticipants,
     setMessages,
@@ -193,6 +206,7 @@ export function dispatchRoomSocketEvent(event: SocketEvent, ctx: RoomSocketDispa
       setPokerGameState(payload.pokerGameState || null);
       setBlackjackGameState(payload.blackjackState || null);
       setMatchResponses(payload.matchResponses || null);
+      setStadiumState(payload.stadiumState || null);
       setGameMoveError(null);
       setMessages(() => {
         const raw: ChatMessage[] = payload.messages || [];
@@ -568,5 +582,54 @@ export function dispatchRoomSocketEvent(event: SocketEvent, ctx: RoomSocketDispa
       activeHubGameRef.current === invite.gameType;
     if (alreadyViewingThisGame) return;
     setIncomingGameInvite(invite);
+  } else if (type === 'STADIUM_STATE_UPDATED') {
+    const nextStadium = (payload.stadiumState as StadiumRoomState | null) || null;
+    setStadiumState(nextStadium);
+    if (payload.message) {
+      setMessages((prev) =>
+        prev.some((m) => m.id === payload.message!.id)
+          ? prev
+          : [...prev.slice(-149), payload.message!]
+      );
+      if (mobileTabRef.current !== 'chat') setUnreadChatCount((c) => c + 1);
+    }
+  } else if (type === 'STADIUM_REACTION_EVENT') {
+    const rec = payload.reaction as StadiumReactionRecord | null | undefined;
+    if (rec) {
+      setLastStadiumReaction(rec);
+    }
+    if (typeof payload.crowdSurgeUntil === 'number' || typeof payload.waveStartedAt === 'number') {
+      setStadiumState((prev) =>
+        prev
+          ? {
+              ...prev,
+              crowdSurgeUntil:
+                typeof payload.crowdSurgeUntil === 'number'
+                  ? payload.crowdSurgeUntil
+                  : prev.crowdSurgeUntil,
+              waveStartedAt:
+                typeof payload.waveStartedAt === 'number'
+                  ? payload.waveStartedAt
+                  : prev.waveStartedAt,
+              lastReaction: rec ?? prev.lastReaction,
+            }
+          : prev
+      );
+    }
+  } else if (type === 'STADIUM_LOOK_UPDATED') {
+    if (peerHeadLooksRef && payload.userId && typeof payload.yaw === 'number' && typeof payload.pitch === 'number') {
+      peerHeadLooksRef.current[String(payload.userId)] = {
+        userId: String(payload.userId),
+        yaw: payload.yaw,
+        pitch: payload.pitch,
+        ts: typeof payload.ts === 'number' ? payload.ts : Date.now(),
+      };
+    }
+  } else if (type === 'STADIUM_REJECTED') {
+    const errText = String(payload.error || 'Acción no permitida en Modo Estadio.');
+    setStadiumNotice(errText);
+    setTimeout(() => {
+      setStadiumNotice((curr) => (curr === errText ? null : curr));
+    }, 3200);
   }
 }
