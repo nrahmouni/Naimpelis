@@ -87,17 +87,17 @@ input[type="search"]::-webkit-search-decoration {
   scrollbar-width: none;
 }
 
-/* Primary Brand CTA — refined, disciplined elevation without garish glow */
+/* Primary Brand CTA — crisp high-contrast cinema discipline */
 .rtv-cta-primary {
-  background: linear-gradient(180deg, #8b5cf6 0%, #7c3aed 100%);
-  color: #ffffff;
-  border: 1px solid rgba(196, 181, 253, 0.32);
-  box-shadow: 0 4px 14px rgba(124, 58, 237, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background: var(--cta-primary-bg, #f4f5f8);
+  color: var(--cta-primary-fg, #08080a);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.36);
 }
 
 .rtv-cta-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #9366f8 0%, #8344f2 100%);
-  box-shadow: 0 6px 20px rgba(124, 58, 237, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  background: #ffffff;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.48);
 }
 
 /* Layout & GPU Card Helpers */

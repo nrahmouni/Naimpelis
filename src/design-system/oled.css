@@ -87,7 +87,7 @@
   background: linear-gradient(100deg,#151519,#0d0d0f 70%);
   border-color: transparent;
 }
-.rtv-live-world .rtv-channel-row[data-playing=true] { box-shadow: inset 3px 0 #c5a5ff; }
+.rtv-live-world .rtv-channel-row[data-playing=true] { box-shadow: inset 3px 0 var(--semantic-live, #e50914); }
 .rtv-channel-row .rtv-channel-name > span:first-child:not(:only-child) { font-variant-numeric: tabular-nums; }
 .rtv-channel-row .rtv-channel-program { flex-wrap:wrap; row-gap: 2px; }
 .rtv-channel-row .rtv-channel-program-title { max-width: 100%; }
@@ -364,7 +364,7 @@ header.rtv-premium-header { background: #000; border-color: #ffffff10; }
 /* Live guide, fixtures and player */
 .rtv-live-world .rtv-channel-row[data-playing=false] { background:transparent; box-shadow:none; border:0; border-bottom:1px solid #ffffff14; border-radius:0; }
 .rtv-live-world .rtv-channel-row { padding-inline:6px; }
-.rtv-channel-row .rtv-channel-brand { transform:scale(1.09); }
+.rtv-channel-row .rtv-channel-brand { transform: none; }
 .rtv-broadcast-timeline .rtv-timeline-program { border-radius:10px; }
 .rtv-broadcast-timeline .rtv-timeline-program.is-live { background:#23242b; border-color:#ffffff36; }
 .rtv-timeline-track .rtv-timeline-now { background:#ff4656; box-shadow:0 0 8px #ff465654; }

@@ -2,8 +2,8 @@
 
 /* ==========================================================================
    RIFFANTV (RTV) — OBSIDIAN CINEMATIC DESIGN TOKENS (@theme)
-   Official Palette: Obsidian (#08080C / #000000 OLED) + Electric Violet (#9146FF) + Cyan (#38BDF8)
-   4 Radii Scale: 6px (sm), 12px (md), 20px (lg), 28px (xl)
+   Official Palette: Obsidian (#000000 OLED / #0B0B0E / #141418) + Crisp White + Disciplined Brand Accent (#9146FF)
+   Official Radii Scale: 8px (sm), 12px (md/card), 20px (lg/sheet/hero), 999px (circular)
    Themes: obsidian (default + oled variant), daylight, high-contrast
    ========================================================================== */
 
@@ -13,26 +13,21 @@
   /* Brand & Accents */
   --color-accent-hover: #7c3aed;
 
-  /* Text */
-
-  /* Borders */
-
-  /* Semantic */
-
-  /* World Accents */
-  --color-world-cine: #9146ff;
+  /* World Accents (micro-accent discipline: icons/active edges only) */
+  --color-world-cine: #a78bfa;
   --color-world-tv: #38bdf8;
-  --color-world-futbol: #10b981;
-  --color-world-music: #3b82f6;
-  --color-world-games: #a855f7;
-  --color-world-kids: #f59e0b;
+  --color-world-futbol: #34d399;
+  --color-world-music: #60a5fa;
+  --color-world-games: #c084fc;
+  --color-world-kids: #fbbf24;
 
   /* Typography — Single unified family (Plus Jakarta Sans) across all sections including Games */
   --font-display: "Plus Jakarta Sans", "Noto Sans SC", system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* Type Scale (T-01 & T-02: >=13px metadata, 14px body) */
+  /* Type Scale (strict readable floor >=12px labels, >=13px metadata, 14px+ body) */
+  --text-label: 0.75rem;    /* 12px */
   --text-meta: 0.8125rem;   /* 13px */
   --text-body: 0.875rem;    /* 14px */
   --text-base: 1rem;        /* 16px */
@@ -40,11 +35,11 @@
   --text-heading: 1.75rem;  /* 28px */
   --text-hero: 2.5rem;      /* 40px */
 
-  /* 4 Official Radii Scale (8, 12, 20, 999) */
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 20px;
-  --radius-xl: 20px;
+  /* Radii Scale: align Tailwind utility radii so compact buttons/badges stay crisp, while cards/sheets/heroes use semantic tokens */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
   --radius-card: 12px;
   --radius-card-lg: 20px;
   --radius-sheet: 20px;
@@ -54,7 +49,7 @@
   --shadow-elevation-1: 0 4px 16px rgba(0, 0, 0, 0.48);
   --shadow-elevation-2: 0 14px 38px rgba(0, 0, 0, 0.68);
   --shadow-elevation-3: 0 24px 64px rgba(0, 0, 0, 0.88);
-  --shadow-brand-glow: 0 8px 28px rgba(145, 70, 255, 0.36);
+  --shadow-brand-glow: 0 8px 24px rgba(145, 70, 255, 0.24);
 
   /* Spacing Scale (4, 8, 12, 16, 24, 32, 48) & Motion */
   --space-1: 4px;
@@ -68,9 +63,9 @@
   --space-12: 48px;
   --space-16: 64px;
 
-  --duration-fast: 150ms;
-  --duration-base: 220ms;
-  --duration-slow: 250ms;
+  --duration-fast: 140ms;
+  --duration-base: 190ms;
+  --duration-slow: 240ms;
   --ease-riffan: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -109,26 +104,30 @@
   --brand-glow: #c4b5fd;
   --accent-cyan: #38bdf8;
 
+  /* Unified Cinema Primary CTA (crisp white on obsidian) */
+  --cta-primary-bg: #f4f5f8;
+  --cta-primary-fg: #08080a;
+
   /* WCAG AA Contrast Verified on #000000, #0B0B0E and #141418 (>= 4.5:1) */
   --text-primary: #f4f5f8;
   --text-secondary: #c2c6d4;
   --text-muted: #a1a6b8;
 
-  --semantic-live: #ef4444;
+  --semantic-live: #e50914;
   --semantic-error: #f87171;
   --semantic-win: #10b981;
   --semantic-warn: #fbbf24;
 
-  --world-cine: #9146ff;
+  --world-cine: #a78bfa;
   --world-tv: #38bdf8;
-  --world-futbol: #10b981;
-  --world-music: #3b82f6;
-  --world-games: #a855f7;
-  --world-kids: #f59e0b;
+  --world-futbol: #34d399;
+  --world-music: #60a5fa;
+  --world-games: #c084fc;
+  --world-kids: #fbbf24;
 
-  --glass-bg: rgba(9, 9, 12, 0.86);
-  --glass-blur: blur(14px) saturate(130%);
-  --glass-border: 1px solid rgba(255, 255, 255, 0.09);
+  --glass-bg: rgba(8, 8, 11, 0.9);
+  --glass-blur: blur(12px) saturate(120%);
+  --glass-border: 1px solid rgba(255, 255, 255, 0.08);
   --border-subtle: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.16);
   --border-oled-hairline: rgba(255, 255, 255, 0.08);
@@ -143,11 +142,11 @@
   --nc-accent: var(--brand-primary);
   --nc-accent-hover: #7c3aed;
   --nc-border: rgba(255, 255, 255, 0.08);
-  --ambient-poster-glow: rgba(145, 70, 255, 0.22);
-  --nc-blur: 20px;
+  --ambient-poster-glow: rgba(145, 70, 255, 0.16);
+  --nc-blur: 14px;
   --nc-density-pad: 1rem;
-  --nc-duration-fast: 150ms;
-  --nc-duration-base: 220ms;
+  --nc-duration-fast: 140ms;
+  --nc-duration-base: 190ms;
   --nc-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 }
 

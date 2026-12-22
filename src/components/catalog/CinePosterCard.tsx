@@ -13,7 +13,8 @@ import { CinematicTrailerPreview } from '../ui/CinematicTrailerPreview';
 import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
 import { computeCineCardTilt, MAX_CINE_TILT_DEG } from '../../core/cine/cineTiltMath';
 import { buildCineProgressKey, useCineStore } from '../../core/cine/useCineStore';
-import { Plus, Check, Info, Play } from 'lucide-react';
+import { Info, Play } from 'lucide-react';
+import { WatchlistMorphIcon } from '../../design-system/primitives/WatchlistMorphIcon';
 
 export interface CinePosterCardProps {
   item: CatalogMovie;
@@ -169,7 +170,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
     previewTimerRef.current = window.setTimeout(() => {
       previewTimerRef.current = null;
       setPreviewMounted(true);
-    }, 380);
+    }, 720);
     if (!normalized.tmdbId || theatrical?.isTheatricalOnly) return;
     scheduleFocusDwellPrewarm(
       {
@@ -216,7 +217,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
           }}
           className="w-full text-left cursor-pointer active:scale-[0.98] transition-transform block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)] rounded-xl"
         >
-          <div className={`rtv-poster-art relative ${aspectClass} w-full rounded-2xl overflow-hidden bg-[var(--bg-elevated)]`}>
+          <div className={`rtv-poster-art relative ${aspectClass} w-full rounded-xl overflow-hidden bg-[var(--bg-elevated)] border border-white/[0.06]`}>
             <div className="w-full h-full">
               <PosterImage
                 src={artSrc}
@@ -297,7 +298,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             {rankIndex}
           </span>
         )}
-        <div className={`rtv-obsidian-overlay pointer-events-none absolute inset-x-0 top-0 ${aspectClass} z-10 rounded-2xl`}>
+        <div className={`rtv-obsidian-overlay pointer-events-none absolute inset-x-0 top-0 ${aspectClass} z-10 rounded-xl`}>
           <div className="rtv-obsidian-card-panel">
             <div className="rtv-obsidian-card-actions">
               <button type="button"
@@ -339,13 +340,13 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
             aria-label={isBookmarked ? pickLang(lang, { es: 'Quitar de mi lista', ca: 'Treure de la meva llista', en: 'Remove from my list' }) + ': ' + normalized.title : pickLang(lang, { es: 'Guardar en mi lista', ca: 'Desar a la meva llista', en: 'Save to my list' }) + ': ' + normalized.title}
             title={isBookmarked ? pickLang(lang, { es: 'Quitar de Mi lista', ca: 'Treure de La meva llista', en: 'Remove from My list' }) : pickLang(lang, { es: 'Guardar en Mi lista', ca: 'Desar a La meva llista', en: 'Save to My list' })}
             aria-pressed={isBookmarked}
-            className={`rtv-poster-save absolute top-1.5 right-1.5 z-20 w-11 h-11 rounded-full flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
+            className={`rtv-poster-save absolute top-1.5 right-1.5 z-20 w-10 h-10 rounded-full flex items-center justify-center cursor-pointer active:scale-90 transition-all ${
               isBookmarked
-                ? 'bg-[#9146FF] text-white opacity-100 shadow-md'
-                : 'bg-black/78 text-white opacity-100 pointer-events-auto sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100 hover:bg-black/90'
+                ? 'bg-white text-black opacity-100 shadow-md'
+                : 'bg-black/78 text-white opacity-100 pointer-events-auto sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100 hover:bg-black/92 border border-white/15'
             }`}
           >
-            {isBookmarked?<Check size={21} aria-hidden="true"/>:<Plus size={21} aria-hidden="true"/>}
+            <WatchlistMorphIcon saved={isBookmarked} size={20} />
           </button>
         )}
       </div>

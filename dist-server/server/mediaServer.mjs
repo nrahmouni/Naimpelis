@@ -4383,7 +4383,9 @@ var init_tlsFetch = __esm({
       /(\.|^)futlivehd\.com$/i,
       /(\.|^)streamxhd\.(sbs|st)$/i,
       /(\.|^)rojadirectv\.live$/i,
-      /(\.|^)tilinhd\.lol$/i
+      /(\.|^)tilinhd\.lol$/i,
+      /^fhlsport\d+\./i,
+      /(\.|^)(cdq805neth|c6v3rich82xy8wdiscussion|4kjwn7originaltyd4e7consist)\.xyz$/i
     ];
     STRICT_TLS_ONLY_HOSTS = [
       /(\.|^)googleapis\.com$/i,
@@ -4448,6 +4450,9 @@ function resolveKnownUpstreamReferer(urlStr, explicitReferer) {
     if (/(\.|^)(elahmad\.(?:ru|store)|glwiz\.com|mangomolo\.com)$/i.test(u.hostname)) {
       return "https://www.elahmad.ru/";
     }
+    if (/^fhlsport\d+\./i.test(u.hostname) || /(\.|^)(cdq805neth|c6v3rich82xy8wdiscussion|4kjwn7originaltyd4e7consist)\.xyz$/i.test(u.hostname) || u.searchParams.has("_ctump") && u.searchParams.has("_ctuph")) {
+      return "https://zac21.superabbit77hd.xyz/";
+    }
   } catch {
   }
   return "";
@@ -4457,7 +4462,10 @@ function buildHlsProxyUrl(rawM3u8Url, referer, transcodeAudio = false, originPre
   return `${originPrefix}/api/hls-proxy/stream.m3u8?url=${encodeURIComponent(rawM3u8Url)}&referer=${encodeURIComponent(referer)}${needsAac ? "&aac=1" : ""}${originPrefix ? "&abs=1" : ""}`;
 }
 function buildTsProxyUrl(rawMediaUrl, referer, transcodeAudio = false, originPrefix = "") {
-  const isMp4Segment = /\.(m4s|mp4|cmfv|cmfa)(\?|$)/i.test(rawMediaUrl) || /\/segs\/[^/]+\/init\./i.test(rawMediaUrl);
+  const isRbtvDisguisedTs = /\/cfall\/s\d+\//i.test(rawMediaUrl) || /(?:^|\.|\/\/)(?:[a-z0-9-]+\.)?(?:cdq805neth|c6v3rich82xy8wdiscussion|4kjwn7originaltyd4e7consist)\.xyz/i.test(
+    rawMediaUrl
+  );
+  const isMp4Segment = !isRbtvDisguisedTs && (/\.(m4s|mp4|cmfv|cmfa)(\?|$)/i.test(rawMediaUrl) || /\/segs\/[^/]+\/init\./i.test(rawMediaUrl));
   const ext = isMp4Segment ? "segment.m4s" : "segment.ts";
   const needsAac = !isMp4Segment && (isDvbHeadendStream(rawMediaUrl) || transcodeAudio && !isCleanAacPublicCdnUrl(rawMediaUrl));
   return `${originPrefix}/api/ts-proxy/${ext}?url=${encodeURIComponent(rawMediaUrl)}&referer=${encodeURIComponent(referer)}${needsAac ? "&aac=1" : ""}`;
@@ -4885,6 +4893,96 @@ var init_curlAndH2Client = __esm({
   }
 });
 
+// server/services/rbtv/rbtvProtoDecoder.ts
+function sanitizeExternalHttpUrl(rawUrl) {
+  const clean = String(rawUrl || "").trim();
+  if (!clean) return "";
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    if (parsed.username || parsed.password) return "";
+    const host = parsed.hostname.toLowerCase();
+    if (host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "0.0.0.0" || host.startsWith("10.") || host.startsWith("192.168.") || host.startsWith("169.254.") || /^172\.(1[6-9]|2\d|3[01])\./.test(host)) {
+      return "";
+    }
+    return parsed.href;
+  } catch {
+    return "";
+  }
+}
+function decodeRot13Ascii(input) {
+  return input.replace(/[a-zA-Z]/g, (ch) => {
+    const base = ch <= "Z" ? 65 : 97;
+    return String.fromCharCode((ch.charCodeAt(0) - base + 13) % 26 + base);
+  });
+}
+function decodeRbtvCtuParam(rawValue) {
+  const trimmed = String(rawValue || "").trim();
+  if (trimmed.length <= 8) return "";
+  try {
+    const b64 = decodeRot13Ascii(trimmed.slice(8)).replace(/-/g, "+").replace(/_/g, "/");
+    const pad = b64.length % 4 === 0 ? "" : "=".repeat(4 - b64.length % 4);
+    return Buffer.from(b64 + pad, "base64").toString("utf8").trim();
+  } catch {
+    return "";
+  }
+}
+function decodeRbtvCtuSegmentUrl(rawSegUrl) {
+  try {
+    const parsed = new URL(rawSegUrl);
+    const rawMp = parsed.searchParams.get("_ctump");
+    const rawPh = parsed.searchParams.get("_ctuph");
+    if (!rawMp || !rawPh) return null;
+    const decodedMp = decodeRbtvCtuParam(rawMp);
+    const decodedPh = decodeRbtvCtuParam(rawPh);
+    if (!decodedMp || !decodedPh) return null;
+    if (/^https?:\/\//i.test(decodedPh)) {
+      const safeDirect = sanitizeExternalHttpUrl(decodedPh);
+      return safeDirect || null;
+    }
+    const firstCandidate = decodedMp.split(/[,\s|]+/)[0] || "";
+    const rawHost = (firstCandidate.includes("@") ? firstCandidate.split("@").pop() : firstCandidate)?.trim() || "";
+    if (!rawHost || !/^[a-z0-9.-]+(?::\d{1,5})?$/i.test(rawHost) || !rawHost.includes(".")) {
+      return null;
+    }
+    const cleanPath = decodedPh.startsWith("/") ? decodedPh : `/${decodedPh}`;
+    const safeUrl = sanitizeExternalHttpUrl(`https://${rawHost}${cleanPath}`);
+    return safeUrl || null;
+  } catch {
+    return null;
+  }
+}
+var RBTV_SPORT_DEFINITIONS, RBTV_ALLOWED_SPORT_IDS, SPORT_SLUG_BY_ID;
+var init_rbtvProtoDecoder = __esm({
+  "server/services/rbtv/rbtvProtoDecoder.ts"() {
+    RBTV_SPORT_DEFINITIONS = [
+      { id: 0, slug: "live", labelEs: "En vivo", labelEn: "Live", labelCa: "En directe" },
+      { id: 1, slug: "football", labelEs: "F\xFAtbol", labelEn: "Football", labelCa: "Futbol" },
+      { id: 2, slug: "basketball", labelEs: "Baloncesto", labelEn: "Basketball", labelCa: "B\xE0squet" },
+      { id: 3, slug: "tennis", labelEs: "Tenis", labelEn: "Tennis", labelCa: "Tennis" },
+      { id: 4, slug: "baseball", labelEs: "B\xE9isbol", labelEn: "Baseball", labelCa: "Beisbol" },
+      { id: 6, slug: "cricket", labelEs: "Cricket", labelEn: "Cricket", labelCa: "Criquet" },
+      { id: 7, slug: "motorsport", labelEs: "Motor", labelEn: "Motorsport", labelCa: "Motor" },
+      { id: 8, slug: "rugby", labelEs: "Rugby", labelEn: "Rugby", labelCa: "Rugbi" },
+      { id: 9, slug: "american-football", labelEs: "NFL / Amer.", labelEn: "Am. Football", labelCa: "Futbol Amer." },
+      { id: 10, slug: "aussie-rules", labelEs: "F\xFAtbol Aus.", labelEn: "Aussie Rules", labelCa: "Futbol Aus." },
+      { id: 11, slug: "hockey", labelEs: "Hockey", labelEn: "Hockey", labelCa: "Hoquei" },
+      { id: 12, slug: "badminton", labelEs: "B\xE1dminton", labelEn: "Badminton", labelCa: "B\xE0dminton" },
+      { id: 13, slug: "volleyball", labelEs: "Voleibol", labelEn: "Volleyball", labelCa: "Voleibol" },
+      { id: 14, slug: "fighting", labelEs: "Lucha / MMA", labelEn: "Fighting", labelCa: "Lluita / MMA" },
+      { id: 15, slug: "cycling", labelEs: "Ciclismo", labelEn: "Cycling", labelCa: "Ciclisme" },
+      { id: 16, slug: "handball", labelEs: "Balonmano", labelEn: "Handball", labelCa: "Handbol" },
+      { id: 90, slug: "others", labelEs: "Otros", labelEn: "Others", labelCa: "Altres" }
+    ];
+    RBTV_ALLOWED_SPORT_IDS = new Set(
+      RBTV_SPORT_DEFINITIONS.map((s) => s.id)
+    );
+    SPORT_SLUG_BY_ID = new Map(
+      RBTV_SPORT_DEFINITIONS.map((s) => [s.id, s.slug])
+    );
+  }
+});
+
 // server/extractors/httpHelperParts/embedSanitizer.ts
 function isBlockedAdUrl(url) {
   const lower = url.toLowerCase();
@@ -5267,6 +5365,13 @@ function unwrapRelaySegmentUrl(rawSegUrl, fallbackReferer) {
         referer: wrappedR && /^https?:\/\//i.test(wrappedR) ? wrappedR : fallbackReferer
       };
     }
+    const ctuUrl = decodeRbtvCtuSegmentUrl(rawSegUrl);
+    if (ctuUrl) {
+      return {
+        url: ctuUrl,
+        referer: fallbackReferer
+      };
+    }
   } catch {
   }
   return { url: rawSegUrl, referer: fallbackReferer };
@@ -5324,6 +5429,7 @@ var AD_DOMAIN_PATTERNS;
 var init_embedSanitizer = __esm({
   "server/extractors/httpHelperParts/embedSanitizer.ts"() {
     init_curlAndH2Client();
+    init_rbtvProtoDecoder();
     AD_DOMAIN_PATTERNS = [
       "doubleclick",
       "googlesyndication",
@@ -28474,7 +28580,10 @@ async function handleTsProxy(req, res) {
   }
   runtimeMetrics.recordMediaRequest("ts");
   const isUrlSubtitle = /\.(vtt|webvtt|srt)(\?|$)/i.test(targetUrl);
-  const isUrlMp4 = /\.mp4$/i.test(req.path) || /\.(m4s|mp4|cmfv|cmfa)(\?|$)/i.test(targetUrl) || /\/segs\/[^/]+\/init\./i.test(targetUrl) || /bcdn\.hakunaymatata\.com/i.test(targetUrl) || /[?&](?:mime|type)=video(?:%2F|\/)mp4/i.test(targetUrl);
+  const isRbtvDisguisedTs = /\/cfall\/s\d+\//i.test(targetUrl) || /(?:^|\.|\/\/)(?:[a-z0-9-]+\.)?(?:cdq805neth|c6v3rich82xy8wdiscussion|4kjwn7originaltyd4e7consist)\.xyz/i.test(
+    targetUrl
+  );
+  const isUrlMp4 = !isRbtvDisguisedTs && (/\.mp4$/i.test(req.path) || /\.(m4s|mp4|cmfv|cmfa)(\?|$)/i.test(targetUrl) || /\/segs\/[^/]+\/init\./i.test(targetUrl) || /bcdn\.hakunaymatata\.com/i.test(targetUrl) || /[?&](?:mime|type)=video(?:%2F|\/)mp4/i.test(targetUrl));
   const effectiveForceAac = !isUrlSubtitle && !isUrlMp4 && forceAac;
   const domainProfile = resolveDomainHeaderProfile(
     targetUrl,
@@ -28823,7 +28932,7 @@ async function handleTsProxy(req, res) {
       return;
     }
     const isSubtitleContent = isUrlSubtitle || rawCt.includes("vtt") || rawCt.includes("subrip");
-    const isDisguisedSegment = !isSubtitleContent && (!rawCt || rawCt.startsWith("text/html") || rawCt.startsWith("text/plain") || rawCt.startsWith("text/css") || rawCt.startsWith("image/") || rawCt.startsWith("font/") || rawCt.includes("woff") || rawCt.includes("javascript") || rawCt.startsWith("application/octet-stream"));
+    const isDisguisedSegment = !isSubtitleContent && (!rawCt || rawCt.startsWith("text/html") || rawCt.startsWith("text/plain") || rawCt.startsWith("text/css") || rawCt.startsWith("image/") || rawCt.startsWith("font/") || rawCt.includes("woff") || rawCt.includes("javascript") || rawCt.startsWith("application/zip") || rawCt.startsWith("application/json") || rawCt.startsWith("audio/ogg") || rawCt.startsWith("application/ogg") || rawCt.startsWith("application/pdf") || rawCt.startsWith("application/octet-stream"));
     const shouldSniffImageHeader = !isUrlMp4 && !isSubtitleContent && isDisguisedSegment && (!req.headers.range || isInitialByteZeroRangeProbe);
     const cl = upstream.headers.get("content-length");
     const cr = upstream.headers.get("content-range");

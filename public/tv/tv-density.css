@@ -133,25 +133,25 @@ html,body.rtv-living-room{-webkit-text-size-adjust:100%;text-size-adjust:100%;}
 
 
 /* Obsidian for the isolated TV receiver: legacy-safe colors and stable focus geometry. */
-.rtv-living-room .tv-side-rail {background:#08080b;border-right-color:#25252d;}
-.rtv-living-room .tv-main-stage {background-color:#050507;}
-.rtv-living-room .tv-hero {border-radius:14px!important;border-color:rgba(255,255,255,.09);}
-.rtv-living-room .tv-hero-title {letter-spacing:-.035em;font-weight:800;}
-.rtv-living-room .tv-hero-meta,.rtv-living-room .tv-section-sub {color:#b8b8c2;}
-.rtv-living-room .tv-section-title {letter-spacing:-.025em;font-weight:700;color:#f5f5f7;}
-.rtv-living-room .tv-paged-grid .tv-card,.rtv-living-room .tv-music-card {background:#141419;border-radius:10px;}
-.rtv-living-room .tv-paged-grid .tv-card.channel-card {background:#141419;border-color:#292930;}
-.rtv-living-room .tv-paged-grid .tv-channel-stage {background:#19191f!important;}
-.rtv-living-room .tv-card-meta,.rtv-living-room .tv-channel-epg-now {color:#b8b8c2;}
-.rtv-living-room .tv-living-movie-panel,.rtv-living-room .tv-music-now,.rtv-living-room .tv-fut-card {background:#141419;}
-.rtv-living-room .tv-empty-state {background:#141419;border:1px solid #292930;border-radius:12px;color:#b8b8c2;}
-.rtv-living-room .tv-empty-state h2 {color:#f5f5f7;}
-.rtv-living-room .tv-side-rail .rail-nav-list .rail-item.active:not(:focus) {background:#221c2e!important;color:#f1e8ff!important;border-color:#594572!important;}
-.rtv-living-room .tv-paged-grid .tv-card:focus,.rtv-living-room .tv-music-card:focus {outline:3px solid #fff!important;outline-offset:-3px!important;}
+.rtv-living-room .tv-side-rail {background:#060609;border-right-color:#23232b;}
+.rtv-living-room .tv-main-stage {background-color:#040406;}
+.rtv-living-room .tv-hero {border-radius:16px!important;border-color:rgba(255,255,255,.08);}
+.rtv-living-room .tv-hero-title {letter-spacing:-.03em;font-weight:700;}
+.rtv-living-room .tv-hero-meta,.rtv-living-room .tv-section-sub {color:#b8bcc8;}
+.rtv-living-room .tv-section-title {letter-spacing:-.02em;font-weight:700;color:#f4f5f8;}
+.rtv-living-room .tv-paged-grid .tv-card,.rtv-living-room .tv-music-card {background:#121217;border-radius:12px;}
+.rtv-living-room .tv-paged-grid .tv-card.channel-card {background:#121217;border-color:#26262e;}
+.rtv-living-room .tv-paged-grid .tv-channel-stage {background:#17171d!important;}
+.rtv-living-room .tv-card-meta,.rtv-living-room .tv-channel-epg-now {color:#b8bcc8;}
+.rtv-living-room .tv-living-movie-panel,.rtv-living-room .tv-music-now,.rtv-living-room .tv-fut-card {background:#121217;border-radius:12px;}
+.rtv-living-room .tv-empty-state {background:#121217;border:1px solid #26262e;border-radius:12px;color:#b8bcc8;}
+.rtv-living-room .tv-empty-state h2 {color:#f4f5f8;}
+.rtv-living-room .tv-side-rail .rail-nav-list .rail-item.active:not(:focus) {background:#1c1c24!important;color:#f4f5f8!important;border-color:#3f3f4e!important;}
+.rtv-living-room .tv-paged-grid .tv-card:focus,.rtv-living-room .tv-music-card:focus {outline:3px solid #f4f5f8!important;outline-offset:-3px!important;box-shadow:none!important;}
 @media(min-height:800px) and (min-width:1200px) {
   .rtv-living-room .tv-hero {min-height:44vh!important;}
-  .rtv-living-room .tv-hero-title {font-size:clamp(34px,5.1vh,64px)!important;}
-  .rtv-living-room .tv-section {margin-bottom:20px!important;}
+  .rtv-living-room .tv-hero-title {font-size:clamp(34px,5vh,62px)!important;}
+  .rtv-living-room .tv-section {margin-bottom:22px!important;}
 }
 
 /* Riffan Lounge: 10-foot UI, fixed navigation, no expensive blur or animated layout. */

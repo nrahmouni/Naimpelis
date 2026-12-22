@@ -541,7 +541,16 @@ export const LiveTvWorldView: React.FC<LiveTvWorldViewProps> = ({
                     <p className="text-sm font-semibold text-white leading-snug line-clamp-2">
                       {epg.now?.title}
                     </p>
-                    <div className="flex items-center gap-2"><div role="progressbar" aria-label={epg.now?.title||ch.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} className="h-1 flex-1 rounded-full bg-white/[0.1] overflow-hidden"><div className="h-full bg-gradient-to-r from-[#E50914] to-[#FB7185] rounded-full" style={{ width: `${pct}%` }} /></div><span className="text-xs tabular-nums text-zinc-300">{Math.round(pct)}%</span></div>
+                    <div
+                      role="progressbar"
+                      aria-label={epg.now?.title || ch.name}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={Math.round(pct)}
+                      className="h-[3px] w-full rounded-full bg-white/[0.12] overflow-hidden"
+                    >
+                      <div className="h-full bg-white/85 rounded-full transition-[width] duration-300" style={{ width: `${pct}%` }} />
+                    </div>
                   </div>
                 </button>
               );

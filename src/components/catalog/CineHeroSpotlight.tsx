@@ -9,7 +9,8 @@ import React, { useRef } from 'react';
 import {CinematicTrailerPreview} from '../ui/CinematicTrailerPreview';
 import {useCinematicVisibility} from '../ui/useCinematicVisibility';
 import { motion, useReducedMotion } from 'motion/react';
-import { Check, ChevronLeft, ChevronRight, Info, Play, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Info, Play } from 'lucide-react';
+import { WatchlistMorphIcon } from '../../design-system/primitives/WatchlistMorphIcon';
 import type { AppLanguage, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -57,7 +58,7 @@ interface CineHeroSpotlightProps {
 export const CineHeroSkeleton: React.FC = () => (
   <div
     aria-hidden="true"
-    className="rtv-cine-feature relative w-full overflow-hidden rounded-2xl bg-[#0b0b0f]"
+    className="rtv-cine-feature relative w-full overflow-hidden rounded-[20px] bg-[var(--bg-surface,#0b0b0e)]"
   >
     <div className="absolute inset-0 skeleton-shimmer bg-[#0e0e14]" />
     <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent" />
@@ -165,9 +166,9 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
       data-cinematic-active={stage.visible && !previewActive}
       initial={reduceMotion ? false : { opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: reduceMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: reduceMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
       style={{
-        boxShadow: `0 24px 64px -18px rgba(0,0,0,0.92), 0 0 72px -26px ${formatAmbientRgba(dominant.rgb, 0.42)}`,
+        boxShadow: '0 20px 56px -18px rgba(0,0,0,0.88)',
       }}
       onKeyDown={(e) => {
         if (heroSlides.length <= 1) return;
@@ -211,7 +212,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
           syncHeroPaused(event.currentTarget.matches(':hover'));
         }
       }}
-      className="rtv-cine-feature rtv-cine-scroll-hero group relative w-full overflow-hidden rounded-2xl bg-[#0b0b0e]"
+      className="rtv-cine-feature rtv-cine-scroll-hero group relative w-full overflow-hidden rounded-[20px] border border-white/[0.08] bg-[var(--bg-surface,#0b0b0e)]"
     >
       {heroHasTrueBackdrop ? (
         <img
@@ -279,7 +280,12 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
           <p className="text-xs sm:text-sm text-zinc-200 tabular-nums break-words">
             {[
               activeHeroSlide.year,
-              activeHeroSlide.rating ? `★ ${activeHeroSlide.rating}` : '',
+              activeHeroSlide.rating
+                ? `★ ${(() => {
+                    const n = Number(String(activeHeroSlide.rating).replace(',', '.'));
+                    return Number.isFinite(n) && n > 0 ? n.toFixed(1) : activeHeroSlide.rating;
+                  })()}`
+                : '',
               ...(Array.isArray(activeHeroSlide.genres)
                 ? activeHeroSlide.genres.slice(0, 2)
                 : []),
@@ -377,15 +383,11 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
               })}
               className={`min-h-11 min-w-11 px-3.5 rounded-xl sm:backdrop-blur-md inline-flex items-center justify-center gap-1.5 text-sm font-semibold cursor-pointer active:scale-[0.98] transition-colors ${
                 isBookmarked(activeHeroSlide)
-                  ? 'bg-[#9146FF] text-white'
+                  ? 'bg-white text-black'
                   : 'bg-white/12 hover:bg-white/20 text-white'
               }`}
             >
-              {isBookmarked(activeHeroSlide) ? (
-                <Check className="w-4 h-4 shrink-0" />
-              ) : (
-                <Plus className="w-4 h-4 shrink-0" />
-              )}
+              <WatchlistMorphIcon saved={isBookmarked(activeHeroSlide)} size={16} />
               <span className="hidden sm:inline whitespace-nowrap">
                 {isBookmarked(activeHeroSlide)
                   ? pickLang(lang, { es: 'Guardada', ca: 'Desada', en: 'Saved' })

@@ -80,32 +80,36 @@ export const HeroSkeleton: React.FC = React.memo(() => (
     role="status"
     aria-busy="true"
     aria-label="Cargando destacado..."
-    className="rtv-obsidian-hero-skeleton relative w-full min-h-[430px] sm:min-h-[440px] lg:min-h-[480px] rounded-[24px] sm:rounded-[28px] overflow-hidden bg-[#0A0A0E] border border-white/[0.06] p-5 sm:p-8 flex flex-col justify-end gap-3"
+    className="rtv-obsidian-hero-skeleton relative w-full min-h-[420px] sm:min-h-[440px] lg:min-h-[480px] rounded-[20px] overflow-hidden bg-[var(--bg-surface,#0B0B0E)] border border-white/[0.06] p-5 sm:p-8 flex flex-col justify-end gap-3"
   >
-    <Skeleton className="w-28 h-5" rounded="full" />
-    <Skeleton className="w-2/3 max-w-md h-8" rounded="md" />
+    <Skeleton className="w-28 h-4" rounded="sm" />
+    <Skeleton className="w-2/3 max-w-md h-9" rounded="md" />
     <Skeleton className="w-1/2 max-w-sm h-4 opacity-70" rounded="sm" />
     <div className="flex items-center gap-3 pt-1">
-      <Skeleton className="w-32 h-11" rounded="lg" />
-      <Skeleton className="w-28 h-11 opacity-70" rounded="lg" />
+      <Skeleton className="w-32 h-11" rounded="md" />
+      <Skeleton className="w-28 h-11 opacity-70" rounded="md" />
     </div>
   </div>
 ));
 HeroSkeleton.displayName = 'HeroSkeleton';
 
 export const ChannelRowSkeleton: React.FC<{ rows?: number }> = React.memo(({ rows = 4 }) => (
-  <div role="status" aria-busy="true" aria-label="Cargando canales..." className="space-y-2.5">
+  <div role="status" aria-busy="true" aria-label="Cargando canales..." className="space-y-2">
     {Array.from({ length: rows }).map((_, i) => (
       <div
         key={i}
-        className="flex items-center gap-3 p-3.5 rounded-2xl bg-[#0B0B10] border border-white/[0.04]"
+        className="flex items-center gap-3 min-h-[70px] px-3.5 py-2.5 rounded-xl bg-[var(--bg-surface,#0B0B0E)] border border-white/[0.06]"
       >
-        <Skeleton variant="circle" className="w-11 h-11 shrink-0" />
-        <div className="flex-1 space-y-2">
-          <Skeleton variant="text" className="w-40 h-3.5" />
-          <Skeleton variant="text" className="w-24 h-3 opacity-60" />
+        <Skeleton className="w-14 h-9 shrink-0" rounded="md" />
+        <div className="flex-1 space-y-2 min-w-0">
+          <Skeleton variant="text" className="w-36 h-3.5" />
+          <Skeleton variant="text" className="w-52 max-w-[75%] h-3 opacity-60" />
+          <Skeleton className="w-40 max-w-[55%] h-1 opacity-50" rounded="full" />
         </div>
-        <Skeleton className="w-16 h-7 shrink-0" rounded="md" />
+        <div className="flex items-center gap-1.5 shrink-0">
+          <Skeleton className="w-9 h-9" rounded="md" />
+          <Skeleton className="w-9 h-9" rounded="md" />
+        </div>
       </div>
     ))}
   </div>

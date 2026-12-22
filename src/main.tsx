@@ -215,15 +215,45 @@ class RootErrorBoundary extends React.Component<
   }
 }
 
+const SolidoExperience = React.lazy(() => import('./solido/SolidoExperience'));
+const VerticeExperience = React.lazy(() => import('./vertice/VerticeExperience'));
+
+const isSolidoRoute =
+  typeof window !== 'undefined' && /^\/solido(?:\/|$)/i.test(window.location.pathname);
+const isVerticeRoute =
+  typeof window !== 'undefined' && /^\/vertice(?:\/|$)/i.test(window.location.pathname);
+
 const rootEl = document.getElementById('root');
 if (rootEl) {
   window.__riffanBootMounted = true;
   ReactDOM.createRoot(rootEl).render(
     <React.StrictMode>
       <RootErrorBoundary>
-        <QueryClientProvider client={queryClient}>
-          <App />
-        </QueryClientProvider>
+        {isVerticeRoute ? (
+          <React.Suspense
+            fallback={
+              <div className="flex min-h-screen items-center justify-center bg-[#0B0B0C] font-mono text-xs tracking-wider text-[#EFECE6]">
+                Cargando ATELIER VÉRTICE...
+              </div>
+            }
+          >
+            <VerticeExperience />
+          </React.Suspense>
+        ) : isSolidoRoute ? (
+          <React.Suspense
+            fallback={
+              <div className="flex min-h-screen items-center justify-center bg-[#F3F1EC] font-mono text-xs tracking-wider text-[#141413]">
+                Cargando SÓLIDO LAB...
+              </div>
+            }
+          >
+            <SolidoExperience />
+          </React.Suspense>
+        ) : (
+          <QueryClientProvider client={queryClient}>
+            <App />
+          </QueryClientProvider>
+        )}
       </RootErrorBoundary>
     </React.StrictMode>
   );

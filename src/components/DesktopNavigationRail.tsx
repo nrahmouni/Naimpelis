@@ -47,6 +47,7 @@ export function DesktopNavigationRail({
   onOpenSettings,
   onOpenProfile,
 }: Props) {
+  const isOwner = useIsOwnerFullAccess();
   // A manual preference wins; otherwise the rail adapts to available space.
   const [preference, setPreference] = useState<boolean | null>(() => {
     try {
@@ -86,7 +87,7 @@ export function DesktopNavigationRail({
     { id: 'futbol', icon: Trophy, text: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }) },
     { id: 'music', icon: Music, text: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }) },
     { id: 'trailers', icon: Clapperboard, text: pickLang(lang, { es: 'Tráilers', ca: 'Tràilers', en: 'Trailers' }) },
-    ...(isOwner ? [{ id: 'juegos', icon: Gamepad2, text: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) }] : []),
+    ...(isOwner ? [{ id: 'juegos' as const, icon: Gamepad2, text: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) }] : []),
   ] as const;
 
   const select = (id: ClipboxTabKey) => {

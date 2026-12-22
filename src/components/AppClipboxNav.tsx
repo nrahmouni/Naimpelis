@@ -174,14 +174,14 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
     <header ref={header}
       data-testid="app-main-header"
       data-scrolled={isScrolled ? 'true' : 'false'}
-      className={`rtv-premium-header relative shrink-0 z-40 h-12 md:h-14 transition-[background-color,border-color,backdrop-filter] duration-300 ${
+      className={`rtv-premium-header relative shrink-0 z-40 h-12 md:h-14 transition-[background-color,border-color] duration-200 ${
         isScrolled
-          ? 'bg-black/80 backdrop-blur-2xl border-b border-white/[0.08]'
-          : 'bg-black/32 backdrop-blur-xl border-b border-transparent'
+          ? 'bg-black/92 backdrop-blur-md border-b border-white/[0.08]'
+          : 'bg-black/45 backdrop-blur-sm border-b border-transparent'
       } ${hiddenOnMobile ? 'hidden md:block' : ''}`}
     >
       <canvas className="rtv-header-light" width="1" height="1" aria-hidden="true" />
-      <div className="max-w-[1600px] mx-auto h-full px-2.5 sm:px-6 lg:px-8 flex items-center justify-between gap-2">
+      <div className="max-w-[1600px] mx-auto h-full px-2.5 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
         {/* Zone 1: Fixed-position navigation trigger + Brand */}
         <div className="flex items-center gap-1 min-w-0 shrink-0">
           <button
@@ -224,7 +224,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
           </a>
         </div>
 
-        {/* Zone 2: Apple TV+ Floating Glass Pill Nav (Desktop md+) */}
+        {/* Zone 2: Clean single-layer top nav track (Desktop md+) */}
         {onSelectTab && (
           <nav
             aria-label={pickLang(lang, {
@@ -232,7 +232,7 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
               ca: 'Seccions principals',
               en: 'Primary sections',
             })}
-            className="rtv-desktop-tabs hidden md:flex items-center gap-0.5 px-1 py-1 rounded-full bg-white/[0.05] border border-white/[0.08] backdrop-blur-xl min-w-0 overflow-x-auto rtv-nav-scroll"
+            className="rtv-desktop-tabs hidden md:flex items-center gap-1 min-w-0 overflow-x-auto rtv-nav-scroll"
           >
             {desktopTabs.map(({ id, label }) => {
               const isActive = activeTab === id || (id === 'peliculas' && (activeTab === 'series'));
@@ -248,10 +248,10 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
                     triggerHaptic('light');
                     onSelectTab(id);
                   }}
-                  className={`relative h-8 px-3.5 rounded-full text-[13px] tracking-[-0.01em] whitespace-nowrap shrink-0 cursor-pointer transition-colors flex items-center ${
+                  className={`relative h-9 px-3.5 rounded-lg text-[13px] tracking-[-0.005em] whitespace-nowrap shrink-0 cursor-pointer transition-colors flex items-center ${
                     isActive
                       ? 'text-white font-semibold'
-                      : 'text-zinc-400 font-medium hover:text-zinc-100'
+                      : 'text-zinc-400 font-medium hover:text-white'
                   }`}
                 >
                   {isActive && (
@@ -260,10 +260,10 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
                       transition={
                         reduceMotion
                           ? { duration: 0 }
-                          : { type: 'spring', stiffness: 460, damping: 36 }
+                          : { type: 'spring', stiffness: 460, damping: 38 }
                       }
                       aria-hidden="true"
-                      className="absolute inset-0 rounded-full bg-white/[0.15] border border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.16)]"
+                      className="absolute inset-x-2 bottom-0.5 h-[2px] rounded-full bg-white"
                     />
                   )}
                   <span className="relative z-10">{label}</span>
