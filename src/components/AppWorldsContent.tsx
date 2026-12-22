@@ -13,6 +13,7 @@ import {
 import { getDynamicProviderSummaryById } from '../hooks/useXtreamProvidersCatalog';
 import { extractValidTmdbId } from '../shared/universalSearch';
 import { useAppStore } from '../store/useAppStore';
+import { isOwnerFullAccessEmail } from '../shared/adminAccess';
 import { EntryHomeScreen } from './EntryHomeScreen';
 import { WorldShell } from './worlds/WorldShell';
 import type { useAppController } from '../hooks/useAppController';
@@ -336,7 +337,20 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     void shareDedicatedLink({ target, roomId: shareRoomId, title });
   }, [activeWorld, cineTab, cineCastellano, futbolTab, activeServerId, shareRoomId, roomState.activeHubGameRef]);
 
-  if (activeWorld === 'entry') {
+  const isOwnerUser = isOwnerFullAccessEmail(c.authUser?.email);
+  const isOwnerOnlyWorld =
+    activeWorld === 'juegos' ||
+    activeWorld === 'cinestudio' ||
+    activeWorld === 'drive' ||
+    activeWorld === 'server' ||
+    activeWorld === 'elecciones29n' ||
+    activeWorld === 'mas';
+
+  React.useEffect(() => {
+    if (!isOwnerUser && isOwnerOnlyWorld) enterWorld('entry');
+  }, [isOwnerUser, isOwnerOnlyWorld, enterWorld]);
+
+  if (activeWorld === 'entry' || (!isOwnerUser && isOwnerOnlyWorld)) {
     return (
       <main id="main-world-content" tabIndex={-1} ref={catalogScrollRef} className="w-full min-w-0 shrink-0 focus:outline-none">
         <EntryHomeScreen

@@ -81,7 +81,7 @@ export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
     <>
       <footer
         aria-label="Pie de página de RiffanTV"
-        className="rtv-readable-footer w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 mt-6 border-t border-white/20 text-sm text-white"
+        className="rtv-readable-footer w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 mt-6 border-t border-white/[0.08] text-sm text-zinc-300"
       >
         <div className="rtv-obsidian-footer-brand mb-5">
           <span className="font-display font-extrabold text-lg tracking-tight text-white">Riffan<span className="text-[#c7a6ff]">TV</span></span>

@@ -10,6 +10,7 @@ import { ImageEnhancerQuickControl } from './ImageEnhancerQuickControl';
 import { LiveSignalSwitcher } from './LiveSignalSwitcher';
 import { VodSignalSwitcher } from './VodSignalSwitcher';
 import { pickLang } from '../../utils/i18n';
+import { useIsOwnerFullAccess } from '../../hooks/useOwnerAccess';
 import { triggerHaptic } from '../../utils/haptics';
 import { resolveEnhancerCategory } from '../../utils/videoImageEnhancer';
 import type { VisualStatusEntry } from '../../hooks/playback/useLiveVisualWatchdog';
@@ -84,6 +85,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   hasMatchContext = false,
 }) => {
   const activeWorld = useAppStore((s) => s.activeWorld);
+  const isOwner = useIsOwnerFullAccess();
   const enhancerCategory = resolveEnhancerCategory({
     isLive: videoState.isLive,
     hasMatchContext,
@@ -125,6 +127,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
     videoState.tracks[videoState.activeTrackIndex]?.sourceUrl || videoState.url;
 
   const canSummarizeMovie =
+    isOwner &&
     !videoState.isLive &&
     !videoState.seriesMeta &&
     !hasMatchContext &&
@@ -154,7 +157,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   };
 
   return (
-    <div className="rtv-player-control-dock bg-[#07070A] border-t border-white/[0.06] px-2.5 sm:px-5 py-2">
+    <div className="rtv-player-control-dock bg-[#050508]/92 backdrop-blur-2xl border-t border-white/[0.08] px-2.5 sm:px-5 py-2">
       <div className="rtv-player-dock-layout flex items-center justify-between gap-1.5 sm:gap-2 min-w-0">
         {/* Left: Compact single-line Signal/Server Dropdown Selector */}
         <div className="rtv-player-dock-source flex items-center min-w-0 flex-1">
@@ -214,10 +217,10 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               }}
               aria-pressed={floatingChatOpen}
               aria-label={`${pickLang(lang, { es: "Sala", ca: "Sala", en: "Party" })} (${Math.max(1, participantCount)})`}
-              className={`relative min-h-10 px-3.5 rounded-xl text-xs sm:text-sm font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors ${
+              className={`relative min-h-10 px-3.5 rounded-full text-xs sm:text-sm font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
                 floatingChatOpen
-                  ? 'bg-white text-black'
-                  : 'bg-[#141418] hover:bg-[#1C1C22] text-zinc-100'
+                  ? 'bg-white text-black border-white'
+                  : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/[0.1] text-zinc-100'
               }`}
             >
               <MessageCircle size={17} aria-hidden="true"/>
@@ -239,10 +242,10 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               aria-expanded={moreOpen}
               aria-haspopup="dialog"
               aria-label={pickLang(lang, { es: 'Más acciones', ca: 'Més accions', en: 'More actions' })}
-              className={`min-h-10 min-w-10 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-colors ${
+              className={`min-h-10 min-w-10 px-3 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 transition-all border ${
                 moreOpen || isCastingToTv || batterySaverTvMode
-                  ? 'bg-white/18 text-white'
-                  : 'bg-[#141418] hover:bg-[#1C1C22] text-zinc-200 hover:text-white'
+                  ? 'bg-white/[0.18] border-white/25 text-white'
+                  : 'bg-white/[0.07] hover:bg-white/[0.14] border-white/[0.1] text-zinc-200 hover:text-white'
               }`}
             >
               <MoreHorizontal className="w-4 h-4 shrink-0" />
@@ -266,11 +269,11 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                     aria-modal="true"
                     data-tv-modal="true"
                     aria-label={pickLang(lang, { es: "Acciones del reproductor", ca: "Accions del reproductor", en: "Player actions" })}
-                    className="rtv-player-actions fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-sm sm:w-96 max-h-[75vh] max-h-[75dvh] overflow-y-auto overscroll-contain rounded-2xl bg-[#0B0B0E]/96 backdrop-blur-xl ring-1 ring-white/[0.08] shadow-2xl p-3 space-y-1 z-[10050] animate-fade-in"
+                    className="rtv-player-actions fixed inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 mx-auto max-w-sm sm:w-96 max-h-[75vh] max-h-[75dvh] overflow-y-auto overscroll-contain rounded-[24px] bg-[#0B0B11]/94 backdrop-blur-2xl border border-white/[0.14] shadow-[0_28px_80px_rgba(0,0,0,0.95)] p-3.5 space-y-1 z-[10050] animate-fade-in"
                   >
-                    <div className="flex items-center justify-between gap-3 px-2 pb-2 border-b border-white/[0.06]">
+                    <div className="flex items-center justify-between gap-3 px-2 pb-2.5 border-b border-white/[0.08]">
                       <h2 className="font-display font-bold text-base text-white">{pickLang(lang, { es: 'Acciones del reproductor', ca: 'Accions del reproductor', en: 'Player actions' })}</h2>
-                      <button type="button" className="min-h-10 min-w-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white cursor-pointer transition-colors" data-tv-close="true" onClick={() => setMoreOpen(false)} aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}>×</button>
+                      <button type="button" className="min-h-10 min-w-10 rounded-full bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 hover:text-white cursor-pointer active:scale-90 transition-all" data-tv-close="true" onClick={() => setMoreOpen(false)} aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}>×</button>
                     </div>
                     <button
                       type="button"
@@ -421,7 +424,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                       </button>
                     )}
 
-                    {hasMatchContext && (
+                    {isOwner && hasMatchContext && (
                       <button
                         type="button"
                         

@@ -8,6 +8,7 @@ import { checkIsNestedSandboxFrame } from '../../utils/appSessionHelpers';
  * scroll position preservation across playback, and mobile Back-stack integration.
  */
 import React, { useEffect, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   Check,
   ChevronLeft,
@@ -39,6 +40,8 @@ import { sanitizeItemKey } from '../../utils/storage';
 import { PosterImage } from '../ui/PosterImage';
 import { formatShortTime } from './catalogConstants';
 import { SeriesPickerHeader } from './SeriesPickerHeader';
+import { useDominantColor } from '../../hooks/useDominantColor';
+import { formatAmbientRgba } from '../../utils/ambientBackdrop';
 
 
 
@@ -104,9 +107,15 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
   const modalRef = useRef<HTMLDivElement | null>(null);
   const episodeListScrollRef = useRef<HTMLDivElement | null>(null);
   const restoredScrollKeyRef = useRef<string>('');
+  const reduceMotion = useReducedMotion();
   const [episodeSearchQuery, setEpisodeSearchQuery] = useState('');
   const [episodeRangeStart, setEpisodeRangeStart] = useState(0);
   const [episodeSortDesc, setEpisodeSortDesc] = useState(false);
+
+  const dominant = useDominantColor(
+    selectedSeries ? selectedSeries.poster || selectedSeries.backdrop : null,
+    { fallbackSeed: selectedSeries?.title || 'series', enabled: Boolean(selectedSeries) }
+  );
 
   useFocusTrap(Boolean(selectedSeries), onBack, modalRef);
   useSuppressFloatingBubble(Boolean(selectedSeries));
@@ -296,19 +305,38 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
   const captureListScrollTop = () => episodeListScrollRef.current?.scrollTop ?? 0;
 
   return (
-    <div
+    <motion.div
+      initial={reduceMotion ? false : { opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.2 }}
       onClick={onCloseAll}
-      className="fixed inset-0 z-[65] bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4 animate-fade-in"
+      className="fixed inset-0 z-[65] bg-black/82 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4"
     >
-      <div
+      <motion.div
         ref={modalRef}
         role="dialog"
         aria-modal="true"
         aria-label={selectedSeries.title}
         tabIndex={-1}
+        initial={reduceMotion ? false : { opacity: 0, y: 28, scale: 0.96 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 360, damping: 32 }}
         onClick={(e) => e.stopPropagation()}
-        className="rtv-series-sheet w-full sm:max-w-[940px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-[#0B0B10] ring-1 ring-white/[0.06] shadow-[0_32px_110px_rgba(0,0,0,0.96)] flex flex-col overflow-hidden outline-none"
+        style={{
+          boxShadow: `0 32px 110px rgba(0,0,0,0.96), 0 0 80px -22px ${formatAmbientRgba(dominant.rgb, 0.36)}`,
+        }}
+        className="rtv-series-sheet relative w-full sm:max-w-[940px] max-h-[94dvh] sm:max-h-[90dvh] rounded-t-[28px] sm:rounded-[28px] bg-[#06060A] border border-white/[0.12] flex flex-col overflow-hidden outline-none"
       >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-64 z-0 transition-[background] duration-500"
+          style={{
+            background: `radial-gradient(ellipse 95% 75% at 50% -12%, ${formatAmbientRgba(
+              dominant.rgb,
+              0.38
+            )} 0%, rgba(0, 0, 0, 0) 76%)`,
+          }}
+        />
         <SheetGrip dismiss={onCloseAll} fromPoster />
         <SeriesPickerHeader
           lang={lang}
@@ -788,7 +816,7 @@ export const SeriesEpisodePickerModal: React.FC<SeriesEpisodePickerModalProps> =
             </>
           )}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 };

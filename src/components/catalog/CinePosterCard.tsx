@@ -21,6 +21,7 @@ export interface CinePosterCardProps {
   forcedKind?: 'movie' | 'tv';
   force4kGlow?: boolean;
   rankIndex?: number;
+  variant?: 'poster' | 'tall' | 'ranked' | 'landscape';
   subtitleOverride?: string;
   isBookmarked?: boolean;
   priority?: boolean;
@@ -43,6 +44,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   lang = 'es',
   forcedKind,
   rankIndex,
+  variant = 'poster',
   subtitleOverride,
   isBookmarked = false,
   priority = false,
@@ -53,6 +55,11 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   className = 'w-full',
 }) => {
   const normalized: CatalogMovie = forcedKind ? { ...item, mediaType: forcedKind } : item;
+  const isLandscape = variant === 'landscape';
+  const isTall = variant === 'tall';
+  const isRanked = variant === 'ranked' && typeof rankIndex === 'number';
+  const aspectClass = isLandscape ? 'aspect-video' : isTall ? 'aspect-[9/14]' : 'aspect-[2/3]';
+  const artSrc = isLandscape ? normalized.backdrop || normalized.poster : normalized.poster || normalized.backdrop;
   const theatrical = getTheatricalReleaseState(normalized, lang);
   const is4kCard = normalized.is4k === true;
   const ratingFormatted = formatRatingTen(normalized.rating);
@@ -190,7 +197,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
       onPointerMove={movePoster}
       onPointerLeave={resetPoster}
       onPointerCancel={resetPoster}
-      className={`group relative flex flex-col gap-1.5 min-w-0 rtv-contain-card rtv-poster-tile rtv-cinematic-card rtv-motion-poster rtv-tilt-stage ${className}`}
+      className={`group relative flex flex-col gap-1.5 min-w-0 rtv-contain-card rtv-poster-tile rtv-cinematic-card rtv-motion-poster rtv-tilt-stage ${isRanked ? 'rtv-rank-card pl-6 sm:pl-8' : ''} ${className}`}
     >
       <div className="relative rtv-tilt-plane">
         <a
@@ -209,12 +216,12 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
           }}
           className="w-full text-left cursor-pointer active:scale-[0.98] transition-transform block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--bg-surface)] rounded-xl"
         >
-          <div className="rtv-poster-art relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-[var(--bg-elevated)]">
+          <div className={`rtv-poster-art relative ${aspectClass} w-full rounded-2xl overflow-hidden bg-[var(--bg-elevated)]`}>
             <div className="w-full h-full">
               <PosterImage
-                src={normalized.poster || normalized.backdrop}
+                src={artSrc}
                 alt={normalized.title}
-                aspect="poster"
+                aspect={isLandscape ? 'video' : 'poster'}
                 priority={priority}
                 imgClassName="rtv-obsidian-poster-image"
                 fallbackTitle={normalized.title}
@@ -224,7 +231,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
               <span className="rtv-cine-card-glare" aria-hidden="true" />
               <span className="rtv-motion-poster-light" aria-hidden="true"/>
               <span className="rtv-motion-glow" aria-hidden="true"/>
-              {typeof rankIndex === 'number' && (
+              {typeof rankIndex === 'number' && !isRanked && (
                 <span className="rtv-ranking pointer-events-none absolute -bottom-1 left-2 font-display font-black text-5xl sm:text-6xl leading-none text-white drop-shadow-[0_4px_18px_rgba(0,0,0,0.95)] tabular-nums tracking-tighter">
                   {rankIndex}
                 </span>
@@ -285,7 +292,12 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
           </div>
         </a>
 
-        <div className="rtv-obsidian-overlay pointer-events-none absolute inset-x-0 top-0 aspect-[2/3] z-10 rounded-xl">
+        {isRanked && (
+          <span aria-hidden="true" className="rtv-rank-stroke pointer-events-none absolute -left-6 sm:-left-8 bottom-12 z-20 text-[64px] sm:text-[80px] transition-transform duration-300">
+            {rankIndex}
+          </span>
+        )}
+        <div className={`rtv-obsidian-overlay pointer-events-none absolute inset-x-0 top-0 ${aspectClass} z-10 rounded-2xl`}>
           <div className="rtv-obsidian-card-panel">
             <div className="rtv-obsidian-card-actions">
               <button type="button"

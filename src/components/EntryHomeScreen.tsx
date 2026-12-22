@@ -1,6 +1,9 @@
 import { shouldHandleNavigation } from '../utils/semanticNavigation';
 import { PosterRail } from './catalog/PosterRail';
 import React, { useEffect, useMemo, useState } from 'react';
+import { AmbientTopBackdrop } from './ui/AmbientTopBackdrop';
+import { useIsOwnerFullAccess } from '../hooks/useOwnerAccess';
+import type { AmbientRgb } from '../utils/ambientBackdrop';
 import { ChevronRight, Clock, Gamepad2, Music2, Play, Radio, Trophy, Tv } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import type {
@@ -147,6 +150,8 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   roomParticipantsCount,
 }) => {
   const [preferredTab, setLiveSectionTab] = useState<'tv' | 'futbol'>('tv');
+  const [heroAmbientRgb, setHeroAmbientRgb] = useState<AmbientRgb | null>(null);
+  const isOwner = useIsOwnerFullAccess();
   const [recentChannels, setRecentChannels] = useState<RecentLiveChannel[]>(() =>
     getLocalRecentChannels()
   );
@@ -304,9 +309,10 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   return (
     <div
       data-app-version={formatAppVersionLabel()}
-      className="rtv-home-editorial w-full bg-[var(--bg-obsidian)] overflow-x-clip"
+      className="rtv-home-editorial relative w-full bg-[var(--bg-obsidian)] overflow-x-clip"
     >
-      <div className="rtv-home-content w-full max-w-[1600px] mx-auto px-4 sm:px-8 lg:px-12 pt-3 sm:pt-5 pb-4 space-y-8 sm:space-y-12">
+      <AmbientTopBackdrop rgb={heroAmbientRgb} heightClass="h-[460px] sm:h-[520px]" intensity="vivid" />
+      <div className="rtv-home-content relative z-10 w-full max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-12 pt-2 sm:pt-5 pb-4 space-y-7 sm:space-y-12">
         {!showHeroSkeleton && <h1 className="sr-only">{pickLang(lang,{es:'RiffanTV · Inicio',ca:'RiffanTV · Inici',en:'RiffanTV · Home'})}</h1>}
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
@@ -344,6 +350,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             onOpenSeries={(s) => onOpenSeriesPage(s)}
             onPlayMatch={(m, idx = 0) => onPlayMatch(m, idx)}
             onOpenSpecialMatch={() => handleWorldNavigate('especial')}
+            onAmbientRgbChange={setHeroAmbientRgb}
           />
         )}
 
@@ -442,6 +449,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
 
             <a
               href="/juegos"
+              hidden={!isOwner}
               className="rtv-home-world-card"
               onClick={event=>{if(shouldHandleNavigation(event)){event.preventDefault();handleWorldNavigate('juegos',event);}}}
               onPointerEnter={() => onPreloadWorld?.('juegos')}
@@ -520,7 +528,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       triggerHaptic('light');
                       onResumeHistoryItem(item);
                     }}
-                    className="scroll-snap-item w-[224px] sm:w-[280px] shrink-0 rounded-2xl bg-[#121218] hover:bg-[#1a1a22] overflow-hidden text-left group active:scale-[0.98] transition-colors cursor-pointer"
+                    className="scroll-snap-item w-[238px] sm:w-[292px] shrink-0 rounded-2xl bg-[#0D0D13] hover:bg-[#15151E] border border-white/[0.08] hover:border-white/[0.18] overflow-hidden text-left group active:scale-[0.96] transition-all cursor-pointer"
                   >
                     <div className="relative aspect-video w-full bg-[#060609]">
                       <PosterImage
@@ -590,7 +598,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       }
                       handleWorldNavigate('tv');
                     }}
-                    className="scroll-snap-item min-h-[60px] min-w-[180px] sm:min-w-[205px] px-3 py-2.5 rounded-xl bg-[#121216] hover:bg-[#1a1a22] text-left flex items-center gap-2.5 cursor-pointer active:scale-[0.98] transition-colors shrink-0"
+                    className="scroll-snap-item min-h-[60px] min-w-[184px] sm:min-w-[208px] px-3 py-2.5 rounded-2xl bg-[#0D0D13] hover:bg-[#161620] border border-white/[0.08] hover:border-white/[0.18] text-left flex items-center gap-2.5 cursor-pointer active:scale-[0.96] transition-all shrink-0"
                   >
                     {matched ? (
                       <ChannelLogoBadge channel={matched} size="sm" />
@@ -628,8 +636,8 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                 {pickLang(lang,{es:'Ver todo',ca:'Veure tot',en:'See all'})}<ChevronRight size={17} aria-hidden="true"/>
               </a>
             </div>
-            <PosterRail lang={lang} className="rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto custom-scrollbar pb-2">
-              {(kind==='movies'&&items.length>4&&heroLeadMovieId?items.filter(it=>it.id!==heroLeadMovieId):items).slice(0,14).map(item=><CinePosterCard lang={lang} key={kind+'-'+item.id} item={item} forcedKind={kind==='movies'?'movie':'tv'} onSelect={select} onPlay={kind==='movies'?onOpenMovieDetails:onOpenSeriesPage} isBookmarked={isBookmarked?.({...item,mediaType:kind==='movies'?'movie':'tv'})} onToggleBookmark={onToggleBookmark} className="rtv-home-poster-card scroll-snap-item shrink-0"/>)}
+            <PosterRail lang={lang} className={`rtv-home-poster-rail scroll-snap-x flex flex-nowrap ${kind==='movies'?'gap-4 sm:gap-5':'gap-3'} overflow-x-auto custom-scrollbar pb-2`}>
+              {(kind==='movies'&&items.length>4&&heroLeadMovieId?items.filter(it=>it.id!==heroLeadMovieId):items).slice(0,kind==='movies'?10:14).map((item,idx)=><CinePosterCard lang={lang} key={kind+'-'+item.id} item={item} forcedKind={kind==='movies'?'movie':'tv'} variant={kind==='movies'?'ranked':'tall'} rankIndex={kind==='movies'?idx+1:undefined} onSelect={select} onPlay={kind==='movies'?onOpenMovieDetails:onOpenSeriesPage} isBookmarked={isBookmarked?.({...item,mediaType:kind==='movies'?'movie':'tv'})} onToggleBookmark={onToggleBookmark} className={kind==='movies'?'scroll-snap-item w-[150px] sm:w-[190px] shrink-0':'scroll-snap-item w-[150px] sm:w-[188px] shrink-0'}/>)}
             </PosterRail>
           </section>
         ))}
@@ -712,7 +720,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                       type="button"
                       aria-label={`${ch.name}, ${programSubtitle}`}
                       onClick={() => handlePlayChannelWithSync(ch)}
-                      className="rtv-home-channel-item min-h-[68px] p-3 rounded-xl bg-[#121216] hover:bg-[#1a1a22] text-left flex items-center gap-3 cursor-pointer active:scale-[0.98] transition-colors"
+                      className="rtv-home-channel-item min-h-[68px] p-3 rounded-2xl bg-[#0C0C12] hover:bg-[#161620] border border-white/[0.07] hover:border-white/[0.18] text-left flex items-center gap-3 cursor-pointer active:scale-[0.97] transition-all"
                     >
                       <ChannelLogoBadge channel={ch} size="md" />
                       <div className="min-w-0 flex-1">
@@ -758,7 +766,7 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                         triggerHaptic('medium');
                         onPlayMatch(match, 0);
                       }}
-                      className="rtv-home-match-item p-3.5 rounded-xl bg-[#121216] hover:bg-[#1a1a22] text-left flex flex-col gap-2 cursor-pointer active:scale-[0.98] transition-colors"
+                      className="rtv-home-match-item p-3.5 rounded-2xl bg-[#0C0C12] hover:bg-[#161620] border border-white/[0.07] hover:border-white/[0.18] text-left flex flex-col gap-2 cursor-pointer active:scale-[0.97] transition-all"
                     >
                       <div className="flex items-center justify-between gap-2 text-[13px]">
                         <span className="text-[#C2C6D4] truncate">

@@ -19,6 +19,8 @@ import {
   hasDistinctBackdrop,
   upgradeTmdbArtwork,
 } from '../../utils/artworkUrl';
+import { useDominantColor } from '../../hooks/useDominantColor';
+import { formatAmbientRgba } from '../../utils/ambientBackdrop';
 import { LiquidSurface } from '../visual/LiquidSurface';
 import { useLiquidGlassOptics } from '../visual/LiquidGlassDefs';
 import {
@@ -101,6 +103,12 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
   const warmup = useRef<(() => void) | undefined>(undefined);
   React.useEffect(() => () => warmup.current?.(), [activeHeroSlide, cineAudioOverride, effectiveCineCastellano]);
 
+  const dominant = useDominantColor(activeHeroSlide?.poster || activeHeroSlide?.backdrop, {
+    fallbackSeed: activeHeroSlide?.title || 'cine',
+    applyToDocument: true,
+    enabled: Boolean(activeHeroSlide),
+  });
+
   const heroHasTrueBackdrop = activeHeroSlide
     ? hasDistinctBackdrop(activeHeroSlide.backdrop, activeHeroSlide.poster)
     : false;
@@ -144,7 +152,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
     rememberPoster(event.currentTarget);
     onOpenPosterItem({ ...activeHeroSlide, mediaType: isSeriesTab ? 'tv' : 'movie' });
   };
-  const heroPosterSrc = upgradeTmdbArtwork(activeHeroSlide.poster, 'w500');
+  const heroPosterSrc = upgradeTmdbArtwork(activeHeroSlide.poster, 'w780');
   const cleanOverview = activeHeroSlide.overview
     ? formatCleanSynopsis(activeHeroSlide.overview, '', 155)
     : '';
@@ -157,7 +165,10 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
       data-cinematic-active={stage.visible && !previewActive}
       initial={reduceMotion ? false : { opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: reduceMotion ? 0 : 0.24, ease: [0.16, 1, 0.3, 1] }}
+      transition={{ duration: reduceMotion ? 0 : 0.28, ease: [0.22, 1, 0.36, 1] }}
+      style={{
+        boxShadow: `0 24px 64px -18px rgba(0,0,0,0.92), 0 0 72px -26px ${formatAmbientRgba(dominant.rgb, 0.42)}`,
+      }}
       onKeyDown={(e) => {
         if (heroSlides.length <= 1) return;
         const target = e.target as HTMLElement | null;
@@ -236,9 +247,14 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
         />
       )}
       <CinematicTrailerPreview onActiveChange={setPreviewActive} key={JSON.stringify([activeHeroSlide.id, activeHeroSlide.tmdbId, isSeriesTab, lang])} item={activeHeroSlide} kind={isSeriesTab ? 'tv' : 'movie'} lang={lang} />
-      {/* Dual multi-stop scrim guaranteeing crisp text legibility */}
-      <div className="rtv-cine-feature-scrim absolute inset-0 bg-gradient-to-t from-[#050507] via-[#050507]/55 to-transparent" />
-      <div className="rtv-cine-feature-side hidden sm:block absolute inset-0 bg-gradient-to-r from-[#050507]/90 via-[#050507]/38 to-transparent" />
+      {/* Dual multi-stop ambient + OLED scrim guaranteeing crisp text legibility */}
+      <div
+        className="rtv-cine-feature-scrim absolute inset-0 pointer-events-none"
+        style={{
+          background: `linear-gradient(to top, rgba(0,0,0,0.96) 0%, rgba(0,0,0,0.66) 38%, ${formatAmbientRgba(dominant.rgb, 0.14)} 74%, rgba(0,0,0,0.22) 100%)`,
+        }}
+      />
+      <div className="rtv-cine-feature-side hidden sm:block absolute inset-0 bg-gradient-to-r from-black/88 via-black/36 to-transparent pointer-events-none" />
 
       <div className="rtv-cine-feature-content absolute inset-x-0 bottom-0 p-5 sm:p-8 lg:p-10 flex items-end gap-5 max-w-full">
         {!heroHasTrueBackdrop && heroPosterSrc && !posterFailed && (

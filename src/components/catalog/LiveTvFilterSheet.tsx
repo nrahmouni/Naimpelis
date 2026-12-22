@@ -70,7 +70,7 @@ export const LiveTvFilterSheet: React.FC<LiveTvFilterSheetProps> = ({
             onEpgFilterChange('all');
             onResetAdrarCountry?.();
           }}
-          className="flex-1 min-h-11 rounded-xl bg-white/[0.06] hover:bg-white/[0.11] text-xs font-semibold text-white cursor-pointer active:scale-95 transition-all"
+          className="flex-1 min-h-12 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] text-xs font-semibold text-white cursor-pointer active:scale-95 transition-all"
         >
           {pickLang(lang, { es: 'Limpiar', ca: 'Netejar', en: 'Reset' })}
         </button>
@@ -80,7 +80,7 @@ export const LiveTvFilterSheet: React.FC<LiveTvFilterSheetProps> = ({
             triggerHaptic('light');
             onClose();
           }}
-          className="flex-1 min-h-11 rounded-xl bg-white hover:bg-zinc-200 text-xs font-bold text-[#06060A] cursor-pointer active:scale-95 transition-all"
+          className="flex-1 min-h-12 rounded-full bg-white hover:bg-zinc-200 text-xs font-bold text-[#06060A] cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(255,255,255,0.16)]"
         >
           {pickLang(lang, { es: 'Aplicar', ca: 'Aplicar', en: 'Apply' })}
         </button>
@@ -98,10 +98,10 @@ export const LiveTvFilterSheet: React.FC<LiveTvFilterSheetProps> = ({
           onEpgFilterChange('all');
           onResetAdrarCountry?.();
         }}
-        className={`w-full min-h-11 px-4 rounded-xl text-xs font-semibold flex items-center justify-between cursor-pointer active:scale-95 transition-all ${
+        className={`w-full min-h-11 px-4 rounded-2xl text-xs font-semibold flex items-center justify-between cursor-pointer active:scale-[0.98] transition-all border ${
           !tvFavOnly && tvRegion === 'all' && tdtCategory === 'all' && epgFilter === 'all'
-            ? 'bg-white text-[#06060A]'
-            : 'bg-[#12121A] text-zinc-200 hover:bg-[#191924]'
+            ? 'bg-white border-white text-[#06060A]'
+            : 'bg-white/[0.05] border-white/[0.09] text-zinc-200 hover:bg-white/[0.1]'
         }`}
       >
         <span className="flex items-center gap-2">
@@ -125,7 +125,7 @@ export const LiveTvFilterSheet: React.FC<LiveTvFilterSheetProps> = ({
         return (
           <div
             key={group.region}
-            className="p-3.5 rounded-2xl bg-[#12121A] space-y-2.5"
+            className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.07] space-y-2.5"
           >
             <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/[0.06]">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -149,10 +149,10 @@ export const LiveTvFilterSheet: React.FC<LiveTvFilterSheetProps> = ({
                   onEpgFilterChange('all');
                   onResetAdrarCountry?.();
                 }}
-                className={`min-h-10 text-[11px] px-3 py-1 rounded-xl font-semibold shrink-0 cursor-pointer active:scale-95 transition-all ${
+                className={`min-h-9 text-[11px] px-3 py-1 rounded-full font-semibold shrink-0 cursor-pointer active:scale-95 transition-all ${
                   isCurrentRegion && tdtCategory === 'all'
                     ? 'bg-white text-[#06060A]'
-                    : 'bg-white/[0.06] text-zinc-300 hover:text-white'
+                    : 'bg-white/[0.08] text-zinc-200 hover:text-white'
                 }`}
               >
                 {pickLang(lang, { es: 'Ver todo', ca: 'Veure tot', en: 'View all' })} ({regionTotal})

@@ -216,7 +216,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15, ease: 'easeOut' }}
-          className="fixed inset-0 z-[235] bg-black/82 sm:backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4 overflow-x-clip"
+          className="fixed inset-0 z-[235] bg-black/76 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4 overflow-x-clip"
           onClick={onClose}
         >
           <motion.div
@@ -235,15 +235,24 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 onClose();
               }
             }}
-            initial={{ opacity: 0, y: reduceMotion ? 0 : 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: reduceMotion ? 0 : 16 }}
-            transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className={`rtv-system-sheet w-full min-w-0 max-w-full ${maxWidth} rounded-t-2xl sm:rounded-2xl bg-[var(--bg-surface)] border-t sm:border border-white/[0.1] shadow-xl overflow-hidden flex flex-col max-h-[88dvh] outline-none`}
+            initial={{ opacity: 0, y: reduceMotion ? 0 : 32, scale: reduceMotion ? 1 : 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: reduceMotion ? 0 : 20, scale: reduceMotion ? 1 : 0.98 }}
+            transition={
+              reduceMotion
+                ? { duration: 0 }
+                : { type: 'spring', stiffness: 420, damping: 36 }
+            }
+            className={`rtv-system-sheet relative w-full min-w-0 max-w-full ${maxWidth} rounded-t-[28px] sm:rounded-[28px] bg-[#0A0A10]/94 backdrop-blur-2xl border-t sm:border border-white/[0.14] shadow-[0_-20px_70px_rgba(0,0,0,0.92)] overflow-hidden flex flex-col max-h-[88dvh] outline-none`}
             onClick={(e) => e.stopPropagation()}
           >
+            {/* Top specular glass hairline */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/28 to-transparent"
+            />
             {/* Drag handle for mobile swipe-to-dismiss feel */}
-            <div onPointerDown={(event) => { if (!reduceMotion) dragControls.start(event); }} className="pt-3 pb-3 flex justify-center sm:hidden touch-none shrink-0">
+            <div onPointerDown={(event) => { if (!reduceMotion) dragControls.start(event); }} className="pt-3 pb-2 flex justify-center sm:hidden touch-none shrink-0">
               <div className="w-10 h-1 rounded-full bg-white/25" />
             </div>
 
@@ -255,7 +264,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
                 if (target?.closest('button, a, input, select, textarea')) return;
                 dragControls.start(event);
               }}
-              className="shrink-0 px-4 sm:px-5 py-3.5 border-b border-white/[0.09] flex items-center justify-between gap-3 min-w-0 bg-[var(--bg-surface)] touch-none sm:touch-auto"
+              className="shrink-0 px-4 sm:px-5 py-3.5 border-b border-white/[0.08] flex items-center justify-between gap-3 min-w-0 bg-transparent touch-none sm:touch-auto"
             >
               <div className="flex items-center gap-3 min-w-0">
                 {icon && (
@@ -293,7 +302,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
             {/* Optional Sticky Bottom Footer */}
             {footer && (
-              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-white/[0.09] bg-[var(--bg-surface)] pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+              <div className="shrink-0 px-4 sm:px-5 py-3.5 border-t border-white/[0.08] bg-black/40 backdrop-blur-md pb-[max(0.875rem,env(safe-area-inset-bottom))]">
                 {footer}
               </div>
             )}
@@ -508,10 +517,10 @@ export const Chip: React.FC<ChipProps> = ({
   <button
     type="button"
     {...props}
-    className={`min-h-11 px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] transition-all duration-150 border disabled:opacity-45 disabled:pointer-events-none ${
+    className={`min-h-10 px-4 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all duration-150 border disabled:opacity-45 disabled:pointer-events-none ${
       active
-        ? 'rtv-cta-primary'
-        : 'bg-[var(--bg-surface)] hover:bg-[#14141C] border-white/[0.1] hover:border-white/[0.22] text-zinc-200 hover:text-white'
+        ? 'bg-white border-white text-black shadow-[0_4px_14px_rgba(255,255,255,0.16)]'
+        : 'bg-white/[0.06] hover:bg-white/[0.13] border-white/[0.11] hover:border-white/[0.22] text-zinc-200 hover:text-white'
     } ${className}`}
   >
     {children}

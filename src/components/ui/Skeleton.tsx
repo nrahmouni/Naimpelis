@@ -25,7 +25,7 @@ const ROUNDED_CLASSES: Record<NonNullable<SkeletonProps['rounded']>, string> = {
 export const Skeleton: React.FC<SkeletonProps> = React.memo(
   ({ className = '', variant = 'rect', width, height, rounded }) => {
     const radiusClass = rounded ? ROUNDED_CLASSES[rounded] : VARIANT_CLASSES[variant];
-    const baseClasses = 'rtv-obsidian-skeleton skeleton-shimmer bg-[#121212]';
+    const baseClasses = 'rtv-obsidian-skeleton skeleton-shimmer bg-[#0F0F14]';
     const inlineStyle: React.CSSProperties | undefined =
       width !== undefined || height !== undefined
         ? {
@@ -80,14 +80,14 @@ export const HeroSkeleton: React.FC = React.memo(() => (
     role="status"
     aria-busy="true"
     aria-label="Cargando destacado..."
-    className="rtv-obsidian-hero-skeleton relative w-full aspect-[16/9] sm:aspect-[21/9] max-h-[460px] rounded-2xl overflow-hidden bg-[#0d0d0d] p-5 sm:p-8 flex flex-col justify-end gap-3"
+    className="rtv-obsidian-hero-skeleton relative w-full min-h-[430px] sm:min-h-[440px] lg:min-h-[480px] rounded-[24px] sm:rounded-[28px] overflow-hidden bg-[#0A0A0E] border border-white/[0.06] p-5 sm:p-8 flex flex-col justify-end gap-3"
   >
     <Skeleton className="w-28 h-5" rounded="full" />
     <Skeleton className="w-2/3 max-w-md h-8" rounded="md" />
     <Skeleton className="w-1/2 max-w-sm h-4 opacity-70" rounded="sm" />
     <div className="flex items-center gap-3 pt-1">
-      <Skeleton className="w-32 h-10" rounded="lg" />
-      <Skeleton className="w-28 h-10 opacity-70" rounded="lg" />
+      <Skeleton className="w-32 h-11" rounded="lg" />
+      <Skeleton className="w-28 h-11 opacity-70" rounded="lg" />
     </div>
   </div>
 ));
@@ -98,7 +98,7 @@ export const ChannelRowSkeleton: React.FC<{ rows?: number }> = React.memo(({ row
     {Array.from({ length: rows }).map((_, i) => (
       <div
         key={i}
-        className="flex items-center gap-3 p-3.5 rounded-2xl bg-[#101010]"
+        className="flex items-center gap-3 p-3.5 rounded-2xl bg-[#0B0B10] border border-white/[0.04]"
       >
         <Skeleton variant="circle" className="w-11 h-11 shrink-0" />
         <div className="flex-1 space-y-2">

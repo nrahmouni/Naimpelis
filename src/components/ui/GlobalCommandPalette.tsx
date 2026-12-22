@@ -16,6 +16,7 @@ import {
   type CommandItemKind,
   type CommandPaletteItem,
 } from '../../../shared/commandPaletteEngine';
+import { useIsOwnerFullAccess } from '../../hooks/useOwnerAccess';
 
 const RECENT_SEARCHES_KEY = 'rtv_recent_searches_v1';
 const QUICK_SUGGESTIONS = ['LaLiga', 'Champions', 'Movistar', 'Nitro GP'];
@@ -83,11 +84,21 @@ function KindIcon({ kind }: { kind: CommandItemKind }) {
 
 export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
   open,
-  items,
+  items: allItems,
   onClose,
   onSelect,
-  placeholder = 'Marca un dial (ej. 54) o busca canales, fútbol, cine, juegos o CineStudio...',
+  placeholder: placeholderProp,
 }) => {
+  const isOwner = useIsOwnerFullAccess();
+  const items = useMemo(
+    () => (isOwner ? allItems : allItems.filter((it) => it.kind !== 'game' && it.kind !== 'cinestudio')),
+    [allItems, isOwner]
+  );
+  const placeholder =
+    placeholderProp ??
+    (isOwner
+      ? 'Marca un dial (ej. 54) o busca canales, fútbol, cine, juegos o CineStudio...'
+      : 'Marca un dial (ej. 54) o busca canales, fútbol, cine o música...');
   const [query, setQuery] = useState('');
   const [kindFilter, setKindFilter] = useState<CommandItemKind | 'all'>('all');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -188,7 +199,7 @@ export const GlobalCommandPalette: React.FC<GlobalCommandPaletteProps> = ({
         </div>
 
         <div className="px-4 py-2 border-b border-white/[0.06] flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          {FILTER_TABS.map((tab) => {
+          {FILTER_TABS.filter((t) => isOwner || (t.id !== 'game' && t.id !== 'cinestudio')).map((tab) => {
             const active = kindFilter === tab.id;
             return (
               <button

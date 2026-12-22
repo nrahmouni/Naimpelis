@@ -87,6 +87,7 @@ export function App() {
   } = c;
 
   const [clipboxDrawerOpen, setClipboxDrawerOpen] = useState(false);
+  const [headerScrolled, setHeaderScrolled] = useState(false);
   const [riffiOpen,setRiffiOpen] = useState(false);
   const isPlayerFullscreenStage = useAppStore((s) => s.isPlayerFullscreenStage);
   const mobileSearchActive = useAppStore((s) => s.mobileSearchActive);
@@ -339,6 +340,7 @@ export function App() {
                 onOpenSearch={handleOpenSearch}
                 onOpenProfile={handleOpenProfile}
                 hiddenOnMobile={mobileSearchActive}
+                isScrolled={headerScrolled}
                 onOpenRiffi={canPlayRiffi?openRiffi:undefined}
               />
             </SectionErrorBoundary>
@@ -363,7 +365,16 @@ export function App() {
             <div
               ref={mainScrollRef}
               data-workspace-scroll=""
-              onScroll={miniDrag.handleCatalogOrWorkspaceScroll}
+              onScroll={(e) => {
+                miniDrag.handleCatalogOrWorkspaceScroll(e);
+                const top = e.currentTarget.scrollTop;
+                const nextScrolled = top > 16;
+                setHeaderScrolled((prev) => (prev === nextScrolled ? prev : nextScrolled));
+                if (typeof document !== 'undefined') {
+                  const fade = Math.max(0, Math.min(1, 1 - top / 360));
+                  document.documentElement.style.setProperty('--ambient-scroll-opacity', fade.toFixed(3));
+                }
+              }}
               className={
                 isPlayerFullscreenStage
                   ? 'flex-1 min-h-0 min-w-0 flex flex-col overflow-visible'

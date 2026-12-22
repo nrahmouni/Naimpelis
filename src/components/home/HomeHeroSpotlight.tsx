@@ -13,6 +13,8 @@ import {CinematicTrailerPreview} from '../ui/CinematicTrailerPreview';
 import {useCinematicVisibility} from '../ui/useCinematicVisibility';
 import { CalendarClock, ChevronLeft, ChevronRight, Info, Pause, Play, Radio, Star, Trophy, Tv } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SportsMatch } from '../../types';
+import { useDominantColor } from '../../hooks/useDominantColor';
+import { formatAmbientRgba, type AmbientRgb } from '../../utils/ambientBackdrop';
 import { pickLang } from '../../utils/i18n';
 import { resolveCanonicalMatchState } from '../../../shared/sportsMatchState';
 import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
@@ -42,6 +44,7 @@ interface HomeHeroSpotlightProps {
   onOpenSeries: (series: CatalogMovie) => void;
   onPlayMatch: (match: SportsMatch, channelIndex?: number) => void;
   onOpenSpecialMatch?: (match: SportsMatch) => void;
+  onAmbientRgbChange?: (rgb: AmbientRgb) => void;
 }
 
 function upgradeHeroArtworkUrl(url: string | undefined, variant: 'backdrop' | 'poster'): string | undefined {
@@ -97,6 +100,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
   onOpenSeries,
   onPlayMatch,
   onOpenSpecialMatch,
+  onAmbientRgbChange,
 }) => {
   const [slideIndex, setSlideIndex] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -384,10 +388,32 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
     return () => window.clearInterval(timer);
   }, [slides.length, paused, focusWithin, reduceMotion, hasSpecialSlideFirst, slideIndex, autoRotate, stage.visible, previewActive]);
 
-  if (slides.length === 0) return null;
+  const activeIdx = slides.length > 0 ? slideIndex % slides.length : 0;
+  const activeSlide = slides[activeIdx] ?? null;
 
-  const activeIdx = slideIndex % slides.length;
-  const activeSlide = slides[activeIdx];
+  const activeColorArtwork =
+    activeSlide && activeSlide.kind !== 'match'
+      ? activeSlide.poster || activeSlide.backdrop
+      : activeSlide?.kind === 'match'
+      ? activeSlide.homeLogo || activeSlide.awayLogo
+      : undefined;
+
+  const dominant = useDominantColor(activeColorArtwork, {
+    fallbackSeed: activeSlide?.title || 'riffantv',
+    applyToDocument: true,
+    enabled: Boolean(activeSlide),
+  });
+
+  useEffect(() => {
+    if (activeSlide) {
+      onAmbientRgbChange?.(dominant.rgb);
+    }
+  }, [activeSlide, dominant.rgb, onAmbientRgbChange]);
+
+  if (!activeSlide) return null;
+
+  const heroIntervalMs = hasSpecialSlideFirst && slideIndex === 0 ? 15000 : 9000;
+  const isRotating = Boolean(autoRotate && slides.length > 1 && !paused && !focusWithin && !reduceMotion && stage.visible && !previewActive);
 
   const handlePrimaryAction = () => {
     triggerHaptic('success');
@@ -439,45 +465,76 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       }}
       data-hero-kind={activeSlide.kind}
       data-long-title={activeSlide.title.length > 30}
-      className="rtv-home-hero group relative w-full min-h-[360px] sm:min-h-[420px] lg:min-h-[480px] max-h-[60vh] rounded-xl sm:rounded-2xl overflow-hidden bg-[#060609] flex items-stretch"
+      style={{
+        boxShadow: `0 24px 64px -18px rgba(0,0,0,0.92), 0 0 72px -26px ${formatAmbientRgba(dominant.rgb, 0.42)}`,
+      }}
+      className="rtv-home-hero group relative w-full min-h-[430px] sm:min-h-[440px] lg:min-h-[500px] max-h-[68vh] sm:max-h-[62vh] rounded-[24px] sm:rounded-[28px] border border-white/[0.14] overflow-hidden bg-[#060609] flex items-stretch transition-shadow duration-700"
     >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px z-20 bg-gradient-to-r from-transparent via-white/30 to-transparent"
+      />
       {/* Absolute Background Artwork Layer */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         {activeSlide.kind === 'match' ? (
-          <div className="rtv-hero-match-art w-full h-full bg-[#111518]" aria-hidden="true">
+          <div
+            className="rtv-hero-match-art w-full h-full"
+            style={{
+              background: `radial-gradient(ellipse 90% 80% at 50% 25%, ${formatAmbientRgba(dominant.rgb, 0.4)} 0%, #0A0D12 68%, #050508 100%)`,
+            }}
+            aria-hidden="true"
+          >
             {activeSlide.homeLogo && <img onLoad={event => paintAmbient(event.currentTarget)} className="rtv-hero-match-crest rtv-hero-match-crest-home" src={activeSlide.homeLogo} alt={activeSlide.homeTeam} referrerPolicy="no-referrer" />}
             {activeSlide.awayLogo && <img className="rtv-hero-match-crest rtv-hero-match-crest-away" src={activeSlide.awayLogo} alt={activeSlide.awayTeam} referrerPolicy="no-referrer" />}
           </div>
-        ) : activeSlide.backdrop ? (
-          <img
-            key={activeSlide.id}
-            onLoad={event => paintAmbient(event.currentTarget)}
-            fetchPriority="high"
-            decoding="async"
-            srcSet={activeSlide.hasTrueBackdrop ? buildTmdbBackdropSrcSet(activeSlide.backdrop) : undefined}
-            sizes="(max-width: 768px) 100vw, 1280px"
-            onError={event => {
-              const image = event.currentTarget;
-              if (activeSlide.poster && image.getAttribute('src') !== activeSlide.poster) image.src = activeSlide.poster;
-              else image.hidden = true;
-            }}
-            src={activeSlide.backdrop}
-            alt=""
-            aria-hidden="true"
-            referrerPolicy="no-referrer"
-            className={`rtv-cinematic-art rtv-cinematic-motion-art w-full h-full object-cover object-[50%_22%] transition-transform duration-500 ${
-              activeSlide.hasTrueBackdrop
-                ? 'opacity-100 rtv-cinematic-true-art'
-                : 'opacity-40 blur-2xl scale-110'
-            }`}
-          />
+        ) : activeSlide.backdrop || activeSlide.poster ? (
+          <>
+            <img
+              key={`mob-${activeSlide.id}`}
+              onLoad={event => paintAmbient(event.currentTarget)}
+              fetchPriority="high"
+              decoding="async"
+              src={activeSlide.poster || activeSlide.backdrop}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className="sm:hidden rtv-cinematic-art w-full h-full object-cover object-[50%_18%] transition-opacity duration-500"
+            />
+            <img
+              key={activeSlide.id}
+              onLoad={event => paintAmbient(event.currentTarget)}
+              fetchPriority="high"
+              decoding="async"
+              srcSet={activeSlide.hasTrueBackdrop ? buildTmdbBackdropSrcSet(activeSlide.backdrop) : undefined}
+              sizes="(max-width: 768px) 100vw, 1280px"
+              onError={event => {
+                const image = event.currentTarget;
+                if (activeSlide.poster && image.getAttribute('src') !== activeSlide.poster) image.src = activeSlide.poster;
+                else image.hidden = true;
+              }}
+              src={activeSlide.backdrop || activeSlide.poster}
+              alt=""
+              aria-hidden="true"
+              referrerPolicy="no-referrer"
+              className={`hidden sm:block rtv-cinematic-art rtv-cinematic-motion-art w-full h-full object-cover object-[50%_22%] transition-transform duration-500 ${
+                activeSlide.hasTrueBackdrop
+                  ? 'opacity-100 rtv-cinematic-true-art'
+                  : 'opacity-40 blur-2xl scale-110'
+              }`}
+            />
+          </>
         ) : (
-          <div className="w-full h-full bg-[#151515]" />
+          <div className="w-full h-full bg-[#101014]" />
         )}
 
-        {/* Dual Pure-Black Scrims for Effortless Text Contrast */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black via-black/45 to-transparent" />
-        <div className="absolute inset-0 hidden sm:block bg-gradient-to-r from-black/78 via-black/25 to-transparent" />
+        {/* Dual Ambient + Pure-Black Scrims for Effortless Text Contrast */}
+        <div
+          className="absolute inset-0 transition-opacity duration-700"
+          style={{
+            background: `linear-gradient(to top, rgba(0,0,0,0.96) 0%, rgba(0,0,0,0.68) 36%, ${formatAmbientRgba(dominant.rgb, 0.14)} 72%, rgba(0,0,0,0.22) 100%)`,
+          }}
+        />
+        <div className="absolute inset-0 hidden sm:block bg-gradient-to-r from-black/84 via-black/28 to-transparent" />
       </div>
 
       {activeSlide.kind !== 'match' && <CinematicTrailerPreview key={activeSlide.id} item={activeSlide.item} kind={activeSlide.kind==='series'?'tv':'movie'} lang={lang} onActiveChange={setPreviewActive}/>}
@@ -687,10 +744,10 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                       onOpenSeries(activeSlide.item);
                     }
                   }}
-                  className="rtv-cinematic-secondary min-h-11 px-4 rounded-xl bg-white/14 hover:bg-white/22 border border-white/18 sm:backdrop-blur-md text-sm font-semibold text-white inline-flex items-center gap-2 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap"
+                  className="rtv-cinematic-secondary min-h-11 px-4 rounded-2xl bg-white/[0.14] hover:bg-white/[0.22] border border-white/[0.18] backdrop-blur-xl text-sm font-semibold text-white inline-flex items-center justify-center gap-2 cursor-pointer active:scale-[0.96] transition-all whitespace-nowrap"
                 >
                   <Info size={16} aria-hidden="true" />
-                  <span>{pickLang(lang, { es: 'Más información', ca: 'Més informació', en: 'More info' })}</span>
+                  <span>{pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}</span>
                 </button>
               )}
 
@@ -710,47 +767,61 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             </div>
 
             {slides.length > 1 && (
-              <div className="rtv-hero-carousel-controls flex items-center gap-1 shrink-0">
+              <div className="rtv-hero-carousel-controls flex items-center gap-1 px-1.5 py-1 rounded-full bg-black/52 backdrop-blur-xl border border-white/[0.12] shrink-0">
                 <button
                   type="button"
                   aria-label={pickLang(lang, { es: "Anterior", ca: "Anterior", en: "Previous" })}
                   onClick={() => setSlideIndex((prev) => (prev - 1 + slides.length) % slides.length)}
-                  className="w-11 h-11 rounded-full bg-black/60 hover:bg-white/[0.14] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                  className="w-9 h-9 rounded-full hover:bg-white/[0.14] flex items-center justify-center text-zinc-200 hover:text-white active:scale-90 transition-all cursor-pointer"
                 >
-                  <ChevronLeft size={24} aria-hidden="true"/>
+                  <ChevronLeft size={18} aria-hidden="true"/>
                 </button>
-                <span className="rtv-hero-position tabular-nums" aria-label={pickLang(lang,{es:'Destacado actual',ca:'Destacat actual',en:'Current highlight'})}>{activeIdx+1}/{slides.length}</span><div className="rtv-hero-dots flex items-center gap-1 px-1" role="tablist" aria-label={pickLang(lang, { es: 'Destacados', ca: 'Destacats', en: 'Highlights' })}>
-                  {slides.map((slide, idx) => (
-                    <button
-                      key={slide.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={idx === activeIdx}
-                      aria-label={slide.title}
-                      onClick={() => setSlideIndex(idx)}
-                      className="h-7 px-1 inline-flex items-center justify-center bg-transparent border-0 cursor-pointer"
-                    >
-                      <span
-                        className={`block h-1.5 rounded-full transition-all ${
-                          idx === activeIdx ? 'w-5 bg-white' : 'w-1.5 bg-white/40 hover:bg-white/70'
-                        }`}
-                      />
-                    </button>
-                  ))}
+                <span className="rtv-hero-position tabular-nums" aria-label={pickLang(lang,{es:'Destacado actual',ca:'Destacat actual',en:'Current highlight'})}>{activeIdx+1}/{slides.length}</span>
+                <div className="rtv-hero-dots flex items-center gap-1 px-1" role="tablist" aria-label={pickLang(lang, { es: 'Destacados', ca: 'Destacats', en: 'Highlights' })}>
+                  {slides.map((slide, idx) => {
+                    const selected = idx === activeIdx;
+                    return (
+                      <button
+                        key={slide.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        aria-label={slide.title}
+                        onClick={() => setSlideIndex(idx)}
+                        className="h-7 px-0.5 inline-flex items-center justify-center bg-transparent border-0 cursor-pointer"
+                      >
+                        <span
+                          className={`relative block h-1.5 rounded-full overflow-hidden transition-all duration-300 ${
+                            selected ? 'w-7 bg-white/30' : 'w-1.5 bg-white/38 hover:bg-white/70'
+                          }`}
+                        >
+                          {selected && (
+                            <span
+                              key={`prog-${slide.id}-${activeIdx}-${isRotating ? 'run' : 'pause'}`}
+                              style={{ ['--hero-duration' as string]: `${heroIntervalMs}ms` }}
+                              className={`absolute inset-0 rounded-full bg-white ${
+                                isRotating ? 'rtv-hero-progress-fill' : ''
+                              }`}
+                            />
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
                 <button
                   type="button"
                   aria-label={pickLang(lang, { es: "Siguiente", ca: "Següent", en: "Next" })}
                   onClick={() => setSlideIndex((prev) => (prev + 1) % slides.length)}
-                  className="w-11 h-11 rounded-full bg-black/60 hover:bg-white/[0.14] flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-pointer"
+                  className="w-9 h-9 rounded-full hover:bg-white/[0.14] flex items-center justify-center text-zinc-200 hover:text-white active:scale-90 transition-all cursor-pointer"
                 >
-                  <ChevronRight size={24} aria-hidden="true"/>
+                  <ChevronRight size={18} aria-hidden="true"/>
                 </button>
                 {!reduceMotion && (
                   <button type="button" aria-pressed={autoRotate}
                     aria-label={autoRotate?pickLang(lang,{es:'Pausar carrusel',ca:'Pausar carrusel',en:'Pause carousel'}):pickLang(lang,{es:'Activar carrusel',ca:'Activar carrusel',en:'Start carousel'})}
-                    onClick={() => setAutoRotate(value => !value)} className="w-11 h-11 rounded-full bg-black/60 grid place-items-center text-white">
-                    {autoRotate ? <Pause size={20} aria-hidden="true"/> : <Play size={20} aria-hidden="true"/>}
+                    onClick={() => setAutoRotate(value => !value)} className="w-9 h-9 rounded-full hover:bg-white/[0.14] grid place-items-center text-white active:scale-90 transition-all cursor-pointer">
+                    {autoRotate ? <Pause size={15} aria-hidden="true"/> : <Play size={15} aria-hidden="true"/>}
                   </button>
                 )}
               </div>

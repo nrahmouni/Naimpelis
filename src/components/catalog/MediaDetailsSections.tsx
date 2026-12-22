@@ -180,7 +180,7 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
             isSeries ? <Tv className="w-6 h-6 text-zinc-500" /> : <Film className="w-6 h-6 text-zinc-500" />
           }
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0D0D12] via-[#0D0D12]/40 to-black/30 pointer-events-none" />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#06060A] via-[#06060A]/45 to-black/25 pointer-events-none" />
       </>
     ) : (
       <div className="w-full h-full flex items-center justify-center bg-[#000000]">
@@ -195,10 +195,10 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
         <button
           type="button"
           onClick={onToggleTrailerMute}
-          className={`min-h-11 px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+          className={`min-h-10 px-3.5 rounded-full border backdrop-blur-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all ${
             trailerMuted
               ? 'bg-white border-white text-black'
-              : 'bg-[#0D0D12]/85 hover:bg-[#14141C] border-white/20 text-white'
+              : 'bg-black/55 hover:bg-black/75 border-white/20 text-white'
           }`}
           title={
             trailerMuted
@@ -237,9 +237,9 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
               return next;
             });
           }}
-          className="min-h-[36px] px-3 rounded-xl bg-[#0D0D12]/85 hover:bg-[#14141C] border border-white/20 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+          className="min-h-10 px-3.5 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-xl border border-white/20 text-xs font-semibold text-white flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
         >
-          <Youtube className="w-3.5 h-3.5 text-[#A78BFA]" />
+          <Youtube className="w-3.5 h-3.5 text-[#C4B5FD]" />
           <span>
             {playTrailer
               ? pickLang(lang, { es: 'Ocultar tráiler', ca: 'Amagar tràiler', en: 'Hide trailer' })
@@ -252,7 +252,7 @@ export const MediaDetailsHero: React.FC<MediaDetailsHeroProps> = ({
         onClick={onClose}
         data-tv-close="true"
         aria-label={pickLang(lang, { es: 'Cerrar ficha', ca: 'Tancar fitxa', en: 'Close details' })}
-        className="w-11 h-11 rounded-full bg-[#0D0D12]/85 hover:bg-black border border-white/20 flex items-center justify-center text-white cursor-pointer active:scale-95 transition-all"
+        className="w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 backdrop-blur-xl border border-white/20 flex items-center justify-center text-white cursor-pointer active:scale-90 transition-all"
       >
         <X className="w-4 h-4" />
       </button>

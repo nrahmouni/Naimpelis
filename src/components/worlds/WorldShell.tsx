@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import { ArrowLeft, Download, Keyboard, Mic, MoreHorizontal, Share2, Users } from 'lucide-react';
 import { openKeyboardShortcutsModal } from '../ui/A11yUtilities';
 import type { AppLanguage } from '../../types';
@@ -58,6 +59,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
 }) => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const reduceMotion = useReducedMotion();
   const desktopSearchInputRef = useRef<HTMLInputElement>(null);
   const sharedHeaderSearch = world === 'cine' || world === 'tv' || world === 'futbol' || world === 'youtube';
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
@@ -218,7 +220,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
     moreMenuOpen && (
       <div
         role="menu"
-        className="absolute right-0 mt-2 w-60 rounded-xl bg-[#000000] border border-white/[0.12] shadow-[0_18px_48px_rgba(0,0,0,0.95)] p-1.5 space-y-1 z-50 animate-fade-in"
+        className="absolute right-0 mt-2 w-60 rounded-2xl bg-[#0B0B11]/92 backdrop-blur-2xl border border-white/[0.14] shadow-[0_20px_56px_rgba(0,0,0,0.95)] p-1.5 space-y-1 z-50 animate-fade-in"
       >
         {headerActions && <div className="px-1 py-0.5 flex flex-wrap gap-1">{headerActions}</div>}
         {showWatchPartyAction && onUpgradeSoloToParty && (
@@ -301,11 +303,14 @@ export const WorldShell: React.FC<WorldShellProps> = ({
     );
 
   return (
-    <div
+    <motion.div
       key={world}
+      initial={reduceMotion ? false : { opacity: 0, y: 8, scale: 0.994 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={reduceMotion ? { duration: 0 } : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
       {...swipeHandlers}
       data-world={world}
-      className={`rtv-world-shell rtv-view-transition relative w-full flex flex-col ${
+      className={`rtv-world-shell relative w-full flex flex-col ${
         fullHeight
           ? 'flex-1 min-h-0 h-full overflow-hidden'
           : isMusicWorld
@@ -315,10 +320,10 @@ export const WorldShell: React.FC<WorldShellProps> = ({
     >
       <div
         aria-hidden="true"
-        className="rtv-world-ambient pointer-events-none absolute inset-x-0 top-0 h-64 z-0"
+        className="rtv-world-ambient pointer-events-none absolute inset-x-0 top-0 h-[340px] z-0 transition-[background] duration-700 ease-out"
         style={{
           background:
-            'radial-gradient(ellipse 68% 90% at 50% 0%, var(--ambient-poster-glow, rgba(145, 70, 255, 0.14)) 0%, rgba(0, 0, 0, 0) 76%)',
+            'radial-gradient(ellipse 105% 76% at 50% -12%, rgba(var(--ambient-rgb, 139, 92, 246), 0.34) 0%, rgba(var(--ambient-rgb, 139, 92, 246), 0.12) 44%, rgba(0, 0, 0, 0) 78%)',
         }}
       />
 
@@ -396,7 +401,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
       {!isMusicWorld && hasSecondaryActions && moreMenuOpen && (
         <div
           ref={mobileMoreMenuRef}
-          className="lg:hidden fixed top-16 right-3 z-50"
+          className="lg:hidden fixed top-13 right-3 z-50"
         >
           {renderMoreMenuDropdown()}
         </div>
@@ -614,6 +619,6 @@ export const WorldShell: React.FC<WorldShellProps> = ({
           </React.Suspense>
         </AppErrorBoundary>
       </main>
-    </div>
+    </motion.div>
   );
 };

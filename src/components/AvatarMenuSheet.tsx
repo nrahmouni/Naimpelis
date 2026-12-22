@@ -5,7 +5,7 @@ import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { BottomSheet } from './ui/DesignSystem';
 import { HardDrive, LogIn, ShieldCheck } from 'lucide-react';
-import { isDefaultAdminEmail } from '../shared/adminAccess';
+import { isDefaultAdminEmail, isOwnerFullAccessEmail } from '../shared/adminAccess';
 import {
   RiffanBellIcon,
   RiffanBookmarkIcon,
@@ -204,7 +204,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
           label: 'YouTube',
           onClick: onOpenYouTube,
         },
-        ...(onOpenDrive
+        ...(onOpenDrive && isOwnerFullAccessEmail(authUser?.email)
           ? [
               {
                 id: 'google-drive',

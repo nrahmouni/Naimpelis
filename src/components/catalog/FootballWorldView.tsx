@@ -450,7 +450,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
                 setFootballLiveBrand('all');
                 setFutbolFavOnly(false);
               }}
-              className="flex-1 min-h-12 rounded-2xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all"
+              className="flex-1 min-h-12 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all"
             >
               {pickLang(lang, { es: 'Limpiar', ca: 'Netejar', en: 'Reset' })}
             </button>
@@ -460,7 +460,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
                 triggerHaptic('light');
                 setFutbolFiltersOpen(false);
               }}
-              className="flex-1 min-h-12 rounded-2xl bg-[#9146FF] hover:bg-[#7C3AED] text-xs font-bold text-white cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(145,70,255,0.38)]"
+              className="flex-1 min-h-12 rounded-full bg-white hover:bg-zinc-200 text-xs font-bold text-black cursor-pointer active:scale-95 transition-all shadow-[0_8px_24px_rgba(255,255,255,0.16)]"
             >
               {pickLang(lang, { es: 'Aplicar', ca: 'Aplicar', en: 'Apply' })}
             </button>
@@ -500,10 +500,10 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
                       setEffectiveFutbolTab('matches');
                     }
                   }}
-                  className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold border cursor-pointer active:scale-95 transition-all ${
+                  className={`min-h-10 px-3.5 rounded-full text-xs font-semibold border cursor-pointer active:scale-95 transition-all ${
                     futbolLeagueFilter === lg.id
-                      ? 'bg-[#9146FF] border-[#9146FF] text-white'
-                      : 'bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.09]'
+                      ? 'bg-white border-white text-black'
+                      : 'bg-white/[0.05] border-white/[0.1] text-zinc-200 hover:bg-white/[0.11]'
                   }`}
                 >
                   {lg.label}
@@ -550,17 +550,17 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
                         setFutbolLangFilter('all');
                       }
                     }}
-                    className={`min-h-10 px-3.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all ${
+                    className={`min-h-10 px-3.5 rounded-full text-xs font-semibold border inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all ${
                       active
-                        ? 'bg-[#9146FF] border-[#9146FF] text-white'
-                        : 'bg-white/[0.04] border-white/[0.08] text-zinc-200 hover:bg-white/[0.09]'
+                        ? 'bg-white border-white text-black'
+                        : 'bg-white/[0.05] border-white/[0.1] text-zinc-200 hover:bg-white/[0.11]'
                     }`}
                   >
                     <FlagBadgeSvg code={br.flagCode} className="w-4 h-2.5 shrink-0" />
                     <span>{br.label}</span>
                     <span
                       className={`text-[11px] tabular-nums ${
-                        active ? 'text-white/90' : 'text-zinc-400'
+                        active ? 'text-zinc-700' : 'text-zinc-400'
                       }`}
                     >
                       ({netCount})

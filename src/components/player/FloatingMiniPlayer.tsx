@@ -138,7 +138,7 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
   return (
     <div
       aria-label="Reproductor secundario flotante"
-      className={`rtv-liquid-surface rtv-liquid-capsule fixed ${posClass} z-[170] w-60 sm:w-72 aspect-video rounded-xl overflow-hidden group select-none transition-all duration-200 animate-scale-in`}
+      className={`rtv-liquid-surface rtv-liquid-capsule fixed ${posClass} z-[170] w-60 sm:w-72 aspect-video rounded-2xl border border-white/[0.18] shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden group select-none transition-all duration-200 animate-scale-in`}
     >
       <video
         ref={videoRef}
@@ -159,7 +159,7 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
             triggerHaptic('light');
             onClose();
           }}
-          className="pointer-events-auto min-w-10 min-h-10 rounded-md hover:bg-white/20 flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer"
+          className="pointer-events-auto min-w-9 min-h-9 rounded-full bg-black/55 backdrop-blur-xl border border-white/[0.15] hover:bg-white/20 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer active:scale-90 transition-all"
           title="Cerrar segunda pantalla"
         >
           <X className="w-3.5 h-3.5" />
@@ -176,10 +176,10 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
               setIsAudioActive(!isAudioActive);
               if (onToggleAudioFocus) onToggleAudioFocus();
             }}
-            className={`min-h-10 px-2 py-0.5 rounded-md font-mono text-[9px] font-bold border flex items-center gap-1 cursor-pointer ${
+            className={`min-h-9 px-2.5 py-0.5 rounded-full backdrop-blur-xl font-mono text-[9px] font-bold border flex items-center gap-1 cursor-pointer active:scale-90 transition-all ${
               isAudioActive
-                ? 'bg-emerald-500/30 border-emerald-400 text-emerald-200'
-                : 'bg-black/60 border-white/20 text-zinc-300'
+                ? 'bg-emerald-500/35 border-emerald-400 text-emerald-100'
+                : 'bg-black/60 border-white/20 text-zinc-200'
             }`}
           >
             {isAudioActive ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />}
@@ -195,7 +195,7 @@ export const FloatingMiniPlayer: React.FC<FloatingMiniPlayerProps> = ({
                 triggerHaptic('light');
                 onSwapWithMain(stream);
               }}
-              className="min-w-10 min-h-10 grid place-items-center rounded-md bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              className="min-w-9 min-h-9 grid place-items-center rounded-full bg-black/55 backdrop-blur-xl border border-white/[0.15] hover:bg-white/20 text-white cursor-pointer active:scale-90 transition-all"
               title="Intercambiar con reproductor principal"
             >
               <ArrowLeftRight className="w-3.5 h-3.5" />

@@ -82,10 +82,10 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
   return (
     <div
       data-playing={isPlaying}
-      className={`rtv-channel-row cv-row-auto rtv-contain-card relative group min-h-[68px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-2.5 transition-colors ${
+      className={`rtv-channel-row cv-row-auto rtv-contain-card relative group min-h-[70px] px-3.5 py-2.5 rounded-2xl flex items-center justify-between gap-2.5 border transition-all active:scale-[0.988] ${
         isPlaying
-          ? 'bg-[#1A1629] ring-1 ring-[#9146FF]/60'
-          : 'bg-[#121218] hover:bg-[#1a1a22]'
+          ? 'bg-white/[0.11] border-white/30 shadow-[0_8px_28px_rgba(0,0,0,0.65)]'
+          : 'bg-[#0B0B10] hover:bg-[#13131C] border-white/[0.07] hover:border-white/[0.18]'
       }`}
     >
       <button
@@ -116,8 +116,11 @@ export const LiveTvChannelRow = React.memo<LiveTvChannelRowProps>(({
               {ch.name}
             </span>
             {isPlaying && (
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-300 shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#E50914]" aria-hidden="true" />
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-rose-300 shrink-0">
+                <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-[#E50914]" />
+                </span>
                 <span>{pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' })}</span>
               </span>
             )}

@@ -31,6 +31,8 @@ import { CoverArt } from './CoverArt';
 import { BottomSheet } from '../ui/DesignSystem';
 import { MUSIC_I18N } from './musicI18n';
 import { getSpatialPresetConfig } from './spatialPresets';
+import { useDominantColor } from '../../hooks/useDominantColor';
+import { formatAmbientRgba } from '../../utils/ambientBackdrop';
 
 export function formatMusicTime(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '0:00';
@@ -110,6 +112,18 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
   const setShowQueueDrawer = useMusicStore((s) => s.setShowQueueDrawer);
   const setShowEqModal = useMusicStore((s) => s.setShowEqModal);
 
+  const coverSrc = activeRadio
+    ? activeRadio.favicon
+    : currentTrack?.album.coverXl || currentTrack?.album.cover || '';
+  const titleText = activeRadio ? activeRadio.name : currentTrack?.title || '';
+  const subText = activeRadio
+    ? `${m.liveRadioCountry} · ${activeRadio.country}`
+    : currentTrack?.artist.name || '';
+  const dominant = useDominantColor(coverSrc || null, {
+    fallbackSeed: titleText || 'music',
+    enabled: Boolean(currentTrack || activeRadio),
+  });
+
   if (!currentTrack && !activeRadio) return null;
 
   const isLiked = currentTrack ? likedTracks.some((t) => t.id === currentTrack.id) : false;
@@ -118,21 +132,17 @@ export const SpotifyPlayerBar: React.FC<SpotifyPlayerBarProps> = ({
     effectiveDuration > 0 ? Math.min(100, Math.max(0, (currentTime / effectiveDuration) * 100)) : 0;
 
   const activeDownload = downloadJobs.find((j) => j.status === 'downloading');
-  const coverSrc = activeRadio
-    ? activeRadio.favicon
-    : currentTrack?.album.coverXl || currentTrack?.album.cover || '';
-  const titleText = activeRadio ? activeRadio.name : currentTrack?.title || '';
-  const subText = activeRadio
-    ? `${m.liveRadioCountry} · ${activeRadio.country}`
-    : currentTrack?.artist.name || '';
 
   return (
     <div
-      className={`rtv-music-player-bar fixed inset-x-0 z-40 bg-[#09090D]/95 backdrop-blur-2xl border-t border-white/[0.06] px-3 sm:px-6 pt-2 ${
+      style={{
+        backgroundImage: `linear-gradient(90deg, ${formatAmbientRgba(dominant.rgb, 0.24)} 0%, rgba(10,10,16,0.92) 52%, rgba(9,9,13,0.96) 100%)`,
+      }}
+      className={`rtv-music-player-bar fixed inset-x-0 md:inset-x-0 z-40 bg-[#0A0A10]/90 backdrop-blur-2xl border-t border-white/[0.12] px-3 sm:px-6 pt-2 shadow-[0_-12px_40px_rgba(0,0,0,0.85)] transition-[background-image] duration-500 ${
         dockedAboveMusicNav
-          ? 'bottom-[calc(64px+env(safe-area-inset-bottom,0px))] lg:bottom-0 pb-2 lg:pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
+          ? 'bottom-[calc(72px+env(safe-area-inset-bottom,0px))] lg:bottom-0 pb-2 lg:pb-[calc(env(safe-area-inset-bottom,0px)+8px)] mx-2.5 lg:mx-0 rounded-2xl lg:rounded-none border lg:border-x-0 lg:border-b-0'
           : dockedAboveMobileNav
-          ? 'bottom-[calc(var(--rtv-mobile-nav-height,68px)+env(safe-area-inset-bottom,0px))] md:bottom-0 pb-2 md:pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
+          ? 'bottom-[calc(78px+env(safe-area-inset-bottom,0px))] md:bottom-0 pb-2 md:pb-[calc(env(safe-area-inset-bottom,0px)+8px)] mx-2.5 md:mx-0 rounded-2xl md:rounded-none border md:border-x-0 md:border-b-0'
           : 'bottom-0 pb-[calc(env(safe-area-inset-bottom,0px)+8px)]'
       }`}
       role="region"

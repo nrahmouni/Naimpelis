@@ -921,7 +921,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                         : pickLang(lang, { es: 'Top 10 películas', ca: 'Top 10 pel·lícules', en: 'Top 10 movies' })}
                     </h2>
                   </div>
-                  <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-3 sm:gap-4 overflow-x-auto no-scrollbar pb-1 min-w-0">
+                  <PosterRail lang={lang} className="rtv-cine-rail scroll-snap-x flex items-stretch gap-4 sm:gap-5 overflow-x-auto no-scrollbar pb-1 min-w-0">
                     {topTenRail.map((item, idx) => (
                       <CinePosterCard
                         key={`top10-${keyOf(item, discoverKind)}`}
@@ -929,11 +929,12 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
                         item={item}
                         forcedKind={discoverKind}
                         rankIndex={idx + 1}
+                        variant="ranked"
                         isBookmarked={isBookmarked(item)}
                         onToggleBookmark={onToggleBookmark}
                         onSelect={openPosterItem}
                         onPlay={playDiscoveryItem}
-                        className="scroll-snap-item w-[142px] sm:w-[176px] lg:w-[196px] shrink-0"
+                        className="scroll-snap-item w-[150px] sm:w-[184px] lg:w-[204px] shrink-0"
                       />
                     ))}
                   </PosterRail>

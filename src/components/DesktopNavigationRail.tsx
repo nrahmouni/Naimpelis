@@ -19,6 +19,7 @@ import {
 import type { AppLanguage } from '../types';
 import type { ClipboxTabKey } from './AppClipboxNav';
 import { pickLang } from '../utils/i18n';
+import { useIsOwnerFullAccess } from '../hooks/useOwnerAccess';
 import { triggerHaptic } from '../utils/haptics';
 import { openKeyboardShortcutsModal } from './ui/A11yUtilities';
 
@@ -85,7 +86,7 @@ export function DesktopNavigationRail({
     { id: 'futbol', icon: Trophy, text: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }) },
     { id: 'music', icon: Music, text: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }) },
     { id: 'trailers', icon: Clapperboard, text: pickLang(lang, { es: 'Tráilers', ca: 'Tràilers', en: 'Trailers' }) },
-    { id: 'juegos', icon: Gamepad2, text: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) },
+    ...(isOwner ? [{ id: 'juegos', icon: Gamepad2, text: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) }] : []),
   ] as const;
 
   const select = (id: ClipboxTabKey) => {
