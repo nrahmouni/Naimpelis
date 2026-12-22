@@ -43,7 +43,12 @@ import { ENV } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import {fetchMoviePlotContext,boundedImportedText} from './studioMovieContext.ts';
-import { probeClipDurationSec, runFfmpegClipRender, sanitizeClipText } from './clipFfmpegRenderer.ts';
+import {
+  type ClipVideoSpec,
+  probeClipDurationSec,
+  runFfmpegClipRender,
+  sanitizeClipText,
+} from './clipFfmpegRenderer.ts';
 import {
   analyzeMovieWithGeminiVisionAndScript,
   applyAiCopilotEditToProject,
@@ -62,9 +67,11 @@ import {
   generateAdaptiveMusicBed,
   generateReferencePackZip,
   generateThumbnailFromMp4,
+  type HlsSegmentCache,
   inspectMediaSourceWithFfprobe,
   type ParsedSubtitleLine,
   parseSrtOrVttText,
+  prefetchHlsSegmentsForScene,
   renderCineStudioSceneClip,
   renderIntroCardMp4,
   runTechnicalPartQc,
@@ -2291,12 +2298,46 @@ export async function startCineStudioProjectRender(
   return project;
 }
 
+async function resolveCineStudioWorkDir(projectDir: string, projectId: string): Promise<string> {
+  const configured = ENV.cineStudioWorkDir;
+  if (configured) {
+    try {
+      await fs.promises.mkdir(configured, { recursive: true });
+      await fs.promises.access(configured, fs.constants.W_OK);
+      const statfs = await fs.promises.statfs(configured);
+      const freeBytes = Number(statfs.bavail) * Number(statfs.bsize);
+      if (freeBytes >= 128 * 1024 * 1024) {
+        // Lazily prune orphan work_* folders older than 2 hours
+        const cutoffMs = Date.now() - 2 * 60 * 60 * 1000;
+        void fs.promises
+          .readdir(configured, { withFileTypes: true })
+          .then(async (entries) => {
+            for (const entry of entries) {
+              if (!entry.isDirectory() || !entry.name.startsWith('work_')) continue;
+              const full = path.join(configured, entry.name);
+              const st = await fs.promises.stat(full).catch(() => null);
+              if (st && st.mtimeMs < cutoffMs) {
+                await fs.promises.rm(full, { recursive: true, force: true }).catch(() => {});
+              }
+            }
+          })
+          .catch(() => {});
+        const safeId = projectId.replace(/[^a-zA-Z0-9_-]/g, '_');
+        return path.join(configured, `work_${safeId}_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
+      }
+    } catch {
+      // fallback to projectDir below
+    }
+  }
+  return path.join(projectDir, `work_${Date.now()}`);
+}
+
 async function executeRenderPipeline(
   project: CineStudioProject,
   signal: AbortSignal
 ): Promise<void> {
   const dir = getCineStudioProjectDir(project.id);
-  const workDir = path.join(dir, `work_${Date.now()}`);
+  const workDir = await resolveCineStudioWorkDir(dir, project.id);
   await fs.promises.mkdir(workDir, { recursive: true });
 
   try {
@@ -2305,7 +2346,7 @@ async function executeRenderPipeline(
       throw new Error('La fuente de vídeo no está disponible en este momento');
     }
 
-    // Step 1: Ensure fresh TTS audio for every narrated scene lacking a valid audio file
+    // Step 1: Ensure fresh TTS audio for every narrated scene lacking a valid audio file (bounded parallel pool)
     if (
       project.narrationEnabled &&
       (project.viralAudioMode || 'interleaved_hybrid') !== 'original_only'
@@ -2314,43 +2355,71 @@ async function executeRenderPipeline(
       project.statusMessage = 'Sincronizando pistas de locución de voz...';
       broadcastProjectUpdate(project);
 
-      for (const sc of project.scenes) {
+      const narratedScenes = project.scenes.filter((sc) => !sc.keepOriginalDialogue);
+      if (narratedScenes.length > 0) {
+        const ttsConcurrency = Math.max(1, Math.min(ENV.cineTtsConcurrency, narratedScenes.length));
+        const ttsAbort = new AbortController();
+        const onParentAbortTts = () => ttsAbort.abort();
+        signal.addEventListener('abort', onParentAbortTts, { once: true });
+        let nextTtsIdx = 0;
+        let firstTtsError: Error | null = null;
+
+        const runTtsWorker = async () => {
+          while (!ttsAbort.signal.aborted) {
+            const idx = nextTtsIdx;
+            nextTtsIdx += 1;
+            if (idx >= narratedScenes.length) return;
+            const sc = narratedScenes[idx];
+            if (signal.aborted || ttsAbort.signal.aborted) return;
+
+            let hasValidCachedTts = false;
+            if (sc.narrationAudioFile && fs.existsSync(sc.narrationAudioFile)) {
+              const cachedDur = await probeClipDurationSec(sc.narrationAudioFile).catch(() => null);
+              if (cachedDur && cachedDur > 0.1) {
+                hasValidCachedTts = true;
+              } else {
+                await fs.promises.rm(sc.narrationAudioFile, { force: true }).catch(() => {});
+                sc.narrationAudioFile = undefined;
+                sc.narrationAudioUrl = undefined;
+                sc.narrationDurationSec = undefined;
+              }
+            }
+            if (!hasValidCachedTts && !ttsAbort.signal.aborted) {
+              const tts = await synthesizeNarrationWithTimestamps({
+                text: sc.narrationText,
+                voiceId: project.voiceId,
+                voiceProvider: project.voiceProvider,
+                voiceRate: project.voiceRate,
+                emotion: sc.emotion,
+                preferLang: project.preferLang,
+                outputDir: dir,
+                fileStem: `tts_${sc.id}_${Date.now().toString(36)}`,
+                signal: ttsAbort.signal,
+              }).catch(() => null);
+              if (tts?.ok && tts.audioPath) {
+                const fname = path.basename(tts.audioPath);
+                sc.narrationAudioFile = tts.audioPath;
+                sc.narrationAudioUrl = `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files/${encodeURIComponent(fname)}`;
+                sc.narrationDurationSec = tts.durationSec;
+                sc.wordTimestamps = tts.wordTimestamps;
+              } else if (project.editorialEvidence && !ttsAbort.signal.aborted) {
+                firstTtsError = new Error(
+                  `No se pudo generar la voz de ${sc.actTitle}. Reintenta o selecciona audio original.`
+                );
+                ttsAbort.abort();
+                return;
+              }
+            }
+          }
+        };
+
+        try {
+          await Promise.all(Array.from({ length: ttsConcurrency }, () => runTtsWorker()));
+        } finally {
+          signal.removeEventListener('abort', onParentAbortTts);
+        }
         if (signal.aborted) throw new Error('Cancelado');
-        if (sc.keepOriginalDialogue) continue;
-        let hasValidCachedTts = false;
-        if (sc.narrationAudioFile && fs.existsSync(sc.narrationAudioFile)) {
-          const cachedDur = await probeClipDurationSec(sc.narrationAudioFile).catch(() => null);
-          if (cachedDur && cachedDur > 0.1) {
-            hasValidCachedTts = true;
-          } else {
-            await fs.promises.rm(sc.narrationAudioFile, { force: true }).catch(() => {});
-            sc.narrationAudioFile = undefined;
-            sc.narrationAudioUrl = undefined;
-            sc.narrationDurationSec = undefined;
-          }
-        }
-        if (!hasValidCachedTts) {
-          const tts = await synthesizeNarrationWithTimestamps({
-            text: sc.narrationText,
-            voiceId: project.voiceId,
-            voiceProvider: project.voiceProvider,
-            voiceRate: project.voiceRate,
-            emotion: sc.emotion,
-            preferLang: project.preferLang,
-            outputDir: dir,
-            fileStem: `tts_${sc.id}_${Date.now().toString(36)}`,
-            signal,
-          }).catch(() => null);
-          if (tts?.ok && tts.audioPath) {
-            const fname = path.basename(tts.audioPath);
-            sc.narrationAudioFile = tts.audioPath;
-            sc.narrationAudioUrl = `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files/${encodeURIComponent(fname)}`;
-            sc.narrationDurationSec = tts.durationSec;
-            sc.wordTimestamps = tts.wordTimestamps;
-          } else if (project.editorialEvidence) {
-            throw new Error(`No se pudo generar la voz de ${sc.actTitle}. Reintenta o selecciona audio original.`);
-          }
-        }
+        if (firstTtsError) throw firstTtsError;
       }
     }
 
@@ -2376,132 +2445,243 @@ async function executeRenderPipeline(
       }
     }
 
-    // Step 3: Render individual scene clips cleanly with multi-mirror failover
+    // Step 3: Render individual scene clips cleanly in parallel with HLS prefetch and synchronized mirror failover
     let activeCand = resolved.candidate;
     let activeHls = resolved.hlsTimeline;
     const failedSourceUrls = new Set<string>();
+    const hlsSegmentCache: HlsSegmentCache = new Map();
+    const sourceSpecCache: { value: ClipVideoSpec | null } = { value: null };
+    let sourceGeneration = 0;
+    let refreshInFlight: Promise<boolean> | null = null;
 
-    for (let i = 0; i < project.scenes.length; i += 1) {
-      if (signal.aborted) throw new Error('Cancelado');
-      const sc = project.scenes[i];
-      const outPath = path.join(workDir, `rendered_${sc.id}_${i}.mp4`);
-
-      project.progressPct = 18 + Math.round(((i + 0.3) / project.scenes.length) * 44);
-      project.statusMessage = `Renderizando escena ${i + 1}/${project.scenes.length} (${sc.actTitle})...`;
-      project.updatedAt = Date.now();
-      broadcastProjectUpdate(project);
-      if (i % 6 === 0) {
-        await persistProjectToDisk(project).catch(() => {});
+    const refreshSourceLocked = async (
+      expectedGen: number,
+      forceAllMirrors: boolean,
+      failedUrl?: string
+    ): Promise<boolean> => {
+      if (sourceGeneration !== expectedGen) return true;
+      if (refreshInFlight) {
+        await refreshInFlight;
+        return sourceGeneration !== expectedGen;
       }
+      refreshInFlight = (async () => {
+        const prevUrl = activeCand.streamUrl;
+        if (forceAllMirrors && failedUrl) {
+          failedSourceUrls.add(failedUrl);
+        }
+        resolvedSourceCache.delete(project.id);
+        const refreshed = await resolveWorkingSourceCandidate({
+          project,
+          forceAllMirrors,
+          ...(forceAllMirrors ? { excludeUrls: failedSourceUrls } : {}),
+        }).catch(() => null);
+        if (
+          !refreshed?.candidate ||
+          signal.aborted ||
+          (forceAllMirrors && failedSourceUrls.has(refreshed.candidate.streamUrl))
+        ) {
+          return false;
+        }
+        const urlChanged = refreshed.candidate.streamUrl !== prevUrl;
+        activeCand = refreshed.candidate;
+        activeHls = refreshed.hlsTimeline;
+        if (urlChanged || forceAllMirrors) {
+          hlsSegmentCache.clear();
+          sourceSpecCache.value = null;
+        }
+        sourceGeneration += 1;
+        return true;
+      })();
+      try {
+        return await refreshInFlight;
+      } finally {
+        refreshInFlight = null;
+      }
+    };
 
-      const emitSceneStage = (detail: string) => {
-        project.statusMessage = `Escena ${i + 1}/${project.scenes.length} (${sc.actTitle}): ${detail}...`;
+    const sceneConcurrency = Math.max(1, Math.min(ENV.cineSceneConcurrency, project.scenes.length));
+    const cpuCount = Math.max(2, os.cpus().length || 4);
+    const ffmpegThreads = Math.max(2, Math.floor(cpuCount / sceneConcurrency));
+    const renderedSlots: Array<{ scene: CineStudioSceneClip; mp4Path: string; durationSec: number } | null> =
+      new Array(project.scenes.length).fill(null);
+
+    if (activeHls && activeHls.segments.length > 0) {
+      for (let p = 0; p < Math.min(sceneConcurrency, project.scenes.length); p += 1) {
+        const sc = project.scenes[p];
+        prefetchHlsSegmentsForScene({
+          hlsTimeline: activeHls,
+          startSec: Math.max(0, sc.sourceStartSec + sc.trimInSec),
+          durationSec: Math.max(3, sc.sourceDurationSec),
+          cache: hlsSegmentCache,
+        });
+      }
+    }
+
+    const sceneAbort = new AbortController();
+    const onParentAbortScene = () => sceneAbort.abort();
+    signal.addEventListener('abort', onParentAbortScene, { once: true });
+    let nextSceneIdx = 0;
+    let completedScenes = 0;
+    let fatalSceneError: Error | null = null;
+
+    const runSceneWorker = async () => {
+      while (!sceneAbort.signal.aborted) {
+        const i = nextSceneIdx;
+        nextSceneIdx += 1;
+        if (i >= project.scenes.length) return;
+        const sc = project.scenes[i];
+        const outPath = path.join(workDir, `rendered_${sc.id}_${i}.mp4`);
+
+        // Prefetch upcoming scene segments ahead of the active worker window
+        const prefetchIdx = i + sceneConcurrency;
+        if (activeHls && prefetchIdx < project.scenes.length) {
+          const nextSc = project.scenes[prefetchIdx];
+          prefetchHlsSegmentsForScene({
+            hlsTimeline: activeHls,
+            startSec: Math.max(0, nextSc.sourceStartSec + nextSc.trimInSec),
+            durationSec: Math.max(3, nextSc.sourceDurationSec),
+            cache: hlsSegmentCache,
+          });
+        }
+
+        project.statusMessage = `Renderizando escena ${completedScenes + 1}/${project.scenes.length} (${sc.actTitle})...`;
         project.updatedAt = Date.now();
         broadcastProjectUpdate(project);
-      };
 
-      let result = await renderCineStudioSceneClip({
-        sourceUrl: activeCand.streamUrl,
-        headersArgs: activeCand.headersArgs,
-        hlsTimeline: activeHls,
-        scene: sc,
-        project,
-        workDir,
-        outputPath: outPath,
-        signal,
-        onStage: emitSceneStage,
-      }).catch((e) => ({
-        ok: false,
-        spec: null,
-        durationSec: 0,
-        errorReason: (e as Error)?.message || 'error inesperado',
-      }));
-
-      // Step 3b: Refresh signed HLS URL / token first (long 30+ scene renders often outlive CDN tokens)
-      if (!result.ok && resolved.sourceKind !== 'synthetic' && !signal.aborted) {
-        resolvedSourceCache.delete(project.id);
-        emitSceneStage('renovando enlace de vídeo');
-        const refreshedSame = await resolveWorkingSourceCandidate({
-          project,
-          forceAllMirrors: false,
-        }).catch(() => null);
-
-        if (refreshedSame?.candidate && !signal.aborted) {
-          activeCand = refreshedSame.candidate;
-          activeHls = refreshedSame.hlsTimeline;
-          result = await renderCineStudioSceneClip({
-            sourceUrl: activeCand.streamUrl,
-            headersArgs: activeCand.headersArgs,
-            hlsTimeline: activeHls,
-            scene: sc,
-            project,
-            workDir,
-            outputPath: outPath,
-            signal,
-            onStage: emitSceneStage,
-          }).catch((e) => ({
-            ok: false,
-            spec: null,
-            durationSec: 0,
-            errorReason: (e as Error)?.message || 'error tras renovar enlace',
-          }));
-        }
-      }
-
-      // Step 3c: Mirror failover across up to 2 alternative servers if primary still fails
-      if (!result.ok && resolved.sourceKind !== 'synthetic' && !signal.aborted) {
-        failedSourceUrls.add(activeCand.streamUrl);
-        for (let mirrorAttempt = 0; mirrorAttempt < 2 && !result.ok && !signal.aborted; mirrorAttempt += 1) {
-          resolvedSourceCache.delete(project.id);
-          project.statusMessage = `Cambiando de servidor (${mirrorAttempt + 1}/2) para escena ${i + 1}/${project.scenes.length} (${sc.actTitle})...`;
+        const emitSceneStage = (detail: string) => {
+          project.statusMessage = `Escena ${i + 1}/${project.scenes.length} (${sc.actTitle}): ${detail}...`;
           project.updatedAt = Date.now();
           broadcastProjectUpdate(project);
+        };
 
-          const refreshed = await resolveWorkingSourceCandidate({
-            project,
-            forceAllMirrors: true,
-            excludeUrls: failedSourceUrls,
-          }).catch(() => null);
-          if (!refreshed?.candidate || failedSourceUrls.has(refreshed.candidate.streamUrl)) {
-            break;
-          }
-          activeCand = refreshed.candidate;
-          activeHls = refreshed.hlsTimeline;
-          result = await renderCineStudioSceneClip({
-            sourceUrl: activeCand.streamUrl,
-            headersArgs: activeCand.headersArgs,
-            hlsTimeline: activeHls,
-            scene: sc,
-            project,
-            workDir,
-            outputPath: outPath,
-            signal,
-            onStage: emitSceneStage,
-          }).catch((e) => ({
-            ok: false,
-            spec: null,
-            durationSec: 0,
-            errorReason: (e as Error)?.message || 'error en servidor alternativo',
-          }));
-          if (!result.ok) {
-            failedSourceUrls.add(activeCand.streamUrl);
+        let gen = sourceGeneration;
+        let attemptCand = activeCand;
+        let attemptHls = activeHls;
+
+        let result = await renderCineStudioSceneClip({
+          sourceUrl: attemptCand.streamUrl,
+          headersArgs: attemptCand.headersArgs,
+          hlsTimeline: attemptHls,
+          scene: sc,
+          project,
+          workDir,
+          outputPath: outPath,
+          ffmpegThreads,
+          hlsSegmentCache,
+          sourceSpecCache,
+          signal: sceneAbort.signal,
+          onStage: emitSceneStage,
+        }).catch((e) => ({
+          ok: false,
+          spec: null,
+          durationSec: 0,
+          errorReason: (e as Error)?.message || 'error inesperado',
+        }));
+
+        // Step 3b: Refresh signed HLS URL / token first (long 30+ scene renders often outlive CDN tokens)
+        if (!result.ok && resolved.sourceKind !== 'synthetic' && !sceneAbort.signal.aborted) {
+          emitSceneStage('renovando enlace de vídeo');
+          const refreshedOk = await refreshSourceLocked(gen, false);
+          if (refreshedOk && !sceneAbort.signal.aborted) {
+            gen = sourceGeneration;
+            attemptCand = activeCand;
+            attemptHls = activeHls;
+            result = await renderCineStudioSceneClip({
+              sourceUrl: attemptCand.streamUrl,
+              headersArgs: attemptCand.headersArgs,
+              hlsTimeline: attemptHls,
+              scene: sc,
+              project,
+              workDir,
+              outputPath: outPath,
+              ffmpegThreads,
+              hlsSegmentCache,
+              sourceSpecCache,
+              signal: sceneAbort.signal,
+              onStage: emitSceneStage,
+            }).catch((e) => ({
+              ok: false,
+              spec: null,
+              durationSec: 0,
+              errorReason: (e as Error)?.message || 'error tras renovar enlace',
+            }));
           }
         }
-      }
 
-      if (!result.ok) {
-        const cleanReason = String(result.errorReason || 'fallo de codificación')
-          .replace(/\s+/g, ' ')
-          .trim()
-          .slice(0, 180);
-        throw new Error(`No se pudo renderizar la escena ${i + 1}/${project.scenes.length} (${sc.actTitle}): ${cleanReason}`);
-      }
+        // Step 3c: Mirror failover across up to 2 alternative servers if primary still fails
+        if (!result.ok && resolved.sourceKind !== 'synthetic' && !sceneAbort.signal.aborted) {
+          for (let mirrorAttempt = 0; mirrorAttempt < 2 && !result.ok && !sceneAbort.signal.aborted; mirrorAttempt += 1) {
+            project.statusMessage = `Cambiando de servidor (${mirrorAttempt + 1}/2) para escena ${i + 1}/${project.scenes.length} (${sc.actTitle})...`;
+            project.updatedAt = Date.now();
+            broadcastProjectUpdate(project);
 
-      renderedScenePaths.push({
-        scene: sc,
-        mp4Path: outPath,
-        durationSec: result.durationSec,
-      });
+            const switched = await refreshSourceLocked(gen, true, attemptCand.streamUrl);
+            if (!switched || sceneAbort.signal.aborted) break;
+            gen = sourceGeneration;
+            attemptCand = activeCand;
+            attemptHls = activeHls;
+            result = await renderCineStudioSceneClip({
+              sourceUrl: attemptCand.streamUrl,
+              headersArgs: attemptCand.headersArgs,
+              hlsTimeline: attemptHls,
+              scene: sc,
+              project,
+              workDir,
+              outputPath: outPath,
+              ffmpegThreads,
+              hlsSegmentCache,
+              sourceSpecCache,
+              signal: sceneAbort.signal,
+              onStage: emitSceneStage,
+            }).catch((e) => ({
+              ok: false,
+              spec: null,
+              durationSec: 0,
+              errorReason: (e as Error)?.message || 'error en servidor alternativo',
+            }));
+          }
+        }
+
+        if (!result.ok) {
+          if (sceneAbort.signal.aborted) return;
+          const cleanReason = String(result.errorReason || 'fallo de codificación')
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 180);
+          fatalSceneError = new Error(
+            `No se pudo renderizar la escena ${i + 1}/${project.scenes.length} (${sc.actTitle}): ${cleanReason}`
+          );
+          sceneAbort.abort();
+          return;
+        }
+
+        renderedSlots[i] = {
+          scene: sc,
+          mp4Path: outPath,
+          durationSec: result.durationSec,
+        };
+        completedScenes += 1;
+        project.progressPct = 18 + Math.round((completedScenes / project.scenes.length) * 44);
+        project.statusMessage = `Escena ${completedScenes}/${project.scenes.length} completada (${sc.actTitle})`;
+        project.updatedAt = Date.now();
+        broadcastProjectUpdate(project);
+        if (completedScenes % 6 === 0) {
+          await persistProjectToDisk(project).catch(() => {});
+        }
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: sceneConcurrency }, () => runSceneWorker()));
+    } finally {
+      signal.removeEventListener('abort', onParentAbortScene);
+    }
+
+    if (signal.aborted) throw new Error('Cancelado');
+    if (fatalSceneError) throw fatalSceneError;
+
+    for (const slot of renderedSlots) {
+      if (slot) renderedScenePaths.push(slot);
     }
 
     // Step 4: Build full timeline SRT + ASS subtitle exports + Chapter markers
@@ -2613,65 +2793,97 @@ async function executeRenderPipeline(
       signal,
     });
 
-    const partOutputs: CineStudioRenderedPartOutput[] = [];
-    const postRenderQcList: CineStudioPostRenderPartQc[] = [];
+    const nonEmptyParts: Array<{
+      p: number;
+      partScenes: Array<{ scene: CineStudioSceneClip; mp4Path: string; durationSec: number }>;
+    }> = [];
     for (let p = 0; p < project.partCount; p += 1) {
       const partScenes = renderedScenePaths.filter((r) => r.scene.partIndex === p);
-      if (partScenes.length === 0) continue;
-      const partKey = `part-${p + 1}`;
-      const partPath = path.join(dir, `${partKey}.mp4`);
-      const partNumPadded = String(p + 1).padStart(2, '0');
-      const partFileName = `${safeBase}_${isEnglishPart ? 'Part' : 'Parte'}_${partNumPadded}.mp4`;
-
-      await concatNormalizedClipsWithMusicAndChapters({
-        clipPaths: partScenes.map((s) => s.mp4Path),
-        outputPath: partPath,
-        workDir,
-        musicBedPath: hasMusic ? musicPath : null,
-        musicVolume: project.musicVolume,
-        normalizeLoudness: loudnessConfig,
-        signal,
-      });
-
-      const qc = await runTechnicalPartQc({
-        partNumber: p + 1,
-        fileName: partFileName,
-        filePath: partPath,
-      });
-      postRenderQcList.push(qc);
-
-      const pCheck = await verifyRenderedMp4Integrity(partPath, 1.5);
-      if (pCheck.ok) {
-        const matchedCopy = project.outputs.partSocialCopy?.find((pc) => pc.partIndex === p);
-        const fallbackHook = isEnglishPart
-          ? p < project.partCount - 1
-            ? `Nobody expected what happens in "${project.title}" (PART ${p + 1}/${project.partCount})`
-            : `The ending of "${project.title}" (FINAL PART ${p + 1}/${project.partCount})`
-          : p < project.partCount - 1
-            ? `Nadie esperaba lo que pasa en "${project.title}" (PARTE ${p + 1}/${project.partCount})`
-            : `El desenlace de "${project.title}" (PARTE FINAL ${p + 1}/${project.partCount})`;
-        partOutputs.push({
-          partIndex: p,
-          partKey,
-          actTitle: partScenes[0].scene.actTitle,
-          durationSec: pCheck.durationSec,
-          sizeBytes: pCheck.sizeBytes,
-          fileName: partFileName,
-          videoUrl: `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files/${encodeURIComponent(`${partKey}.mp4`)}`,
-          tiktokHook: matchedCopy?.tiktokHook || fallbackHook,
-          tiktokCaption:
-            matchedCopy?.tiktokCaption ||
-            (isEnglishPart
-              ? `${project.title} — Part ${p + 1} of ${project.partCount}.`
-              : `${project.title} — Parte ${p + 1} de ${project.partCount}.`),
-          tiktokHashtags:
-            matchedCopy?.tiktokHashtags ||
-            (isEnglishPart
-              ? ['#movies', '#movierecap', '#filmclips', `#part${p + 1}`, '#fyp']
-              : ['#peliculas', '#clipsdepeliculas', '#tiktokcine', `#parte${p + 1}`, '#fyp']),
-        });
-      }
+      if (partScenes.length > 0) nonEmptyParts.push({ p, partScenes });
     }
+
+    const partOutputSlots: Array<CineStudioRenderedPartOutput | null> = new Array(
+      nonEmptyParts.length
+    ).fill(null);
+    const partQcSlots: Array<CineStudioPostRenderPartQc | null> = new Array(
+      nonEmptyParts.length
+    ).fill(null);
+
+    if (nonEmptyParts.length > 0) {
+      const partConcurrency = Math.max(1, Math.min(ENV.cinePartConcurrency, nonEmptyParts.length));
+      let nextPartIdx = 0;
+      const runPartWorker = async () => {
+        while (!signal.aborted) {
+          const slotIdx = nextPartIdx;
+          nextPartIdx += 1;
+          if (slotIdx >= nonEmptyParts.length) return;
+          const { p, partScenes } = nonEmptyParts[slotIdx];
+          const partKey = `part-${p + 1}`;
+          const partPath = path.join(dir, `${partKey}.mp4`);
+          const partNumPadded = String(p + 1).padStart(2, '0');
+          const partFileName = `${safeBase}_${isEnglishPart ? 'Part' : 'Parte'}_${partNumPadded}.mp4`;
+
+          await concatNormalizedClipsWithMusicAndChapters({
+            clipPaths: partScenes.map((s) => s.mp4Path),
+            outputPath: partPath,
+            workDir,
+            musicBedPath: hasMusic ? musicPath : null,
+            musicVolume: project.musicVolume,
+            normalizeLoudness: loudnessConfig,
+            signal,
+          });
+
+          const pCheck = await verifyRenderedMp4Integrity(partPath, 1.5);
+          const qc = await runTechnicalPartQc({
+            partNumber: p + 1,
+            fileName: partFileName,
+            filePath: partPath,
+            targetLufs: loudnessConfig.targetLufs,
+            precomputedIntegrity: pCheck,
+          });
+          partQcSlots[slotIdx] = qc;
+
+          if (pCheck.ok) {
+            const matchedCopy = project.outputs.partSocialCopy?.find((pc) => pc.partIndex === p);
+            const fallbackHook = isEnglishPart
+              ? p < project.partCount - 1
+                ? `Nobody expected what happens in "${project.title}" (PART ${p + 1}/${project.partCount})`
+                : `The ending of "${project.title}" (FINAL PART ${p + 1}/${project.partCount})`
+              : p < project.partCount - 1
+                ? `Nadie esperaba lo que pasa en "${project.title}" (PARTE ${p + 1}/${project.partCount})`
+                : `El desenlace de "${project.title}" (PARTE FINAL ${p + 1}/${project.partCount})`;
+            partOutputSlots[slotIdx] = {
+              partIndex: p,
+              partKey,
+              actTitle: partScenes[0].scene.actTitle,
+              durationSec: pCheck.durationSec,
+              sizeBytes: pCheck.sizeBytes,
+              fileName: partFileName,
+              videoUrl: `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files/${encodeURIComponent(`${partKey}.mp4`)}`,
+              tiktokHook: matchedCopy?.tiktokHook || fallbackHook,
+              tiktokCaption:
+                matchedCopy?.tiktokCaption ||
+                (isEnglishPart
+                  ? `${project.title} — Part ${p + 1} of ${project.partCount}.`
+                  : `${project.title} — Parte ${p + 1} de ${project.partCount}.`),
+              tiktokHashtags:
+                matchedCopy?.tiktokHashtags ||
+                (isEnglishPart
+                  ? ['#movies', '#movierecap', '#filmclips', `#part${p + 1}`, '#fyp']
+                  : ['#peliculas', '#clipsdepeliculas', '#tiktokcine', `#parte${p + 1}`, '#fyp']),
+            };
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: partConcurrency }, () => runPartWorker()));
+    }
+
+    const partOutputs: CineStudioRenderedPartOutput[] = partOutputSlots.filter(
+      (x): x is CineStudioRenderedPartOutput => Boolean(x)
+    );
+    const postRenderQcList: CineStudioPostRenderPartQc[] = partQcSlots.filter(
+      (x): x is CineStudioPostRenderPartQc => Boolean(x)
+    );
 
     for (let staleIdx = project.partCount + 1; staleIdx <= 6; staleIdx += 1) {
       const stalePath = path.join(dir, `part-${staleIdx}.mp4`);
@@ -2745,7 +2957,7 @@ async function executeRenderPipeline(
       const vf =
         project.reframeMode === 'smart_pan'
           ? `[0:v]scale=720:1280:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=720:1280:(iw-720)*0.5:(ih-1280)/2,setsar=1[vout]`
-          : `[0:v]split=2[bg][fg];[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=10:2,eq=brightness=-0.34,scale=720:1280:flags=fast_bilinear,setsar=1[bgblur];[fg]scale=720:-2:force_original_aspect_ratio=decrease:flags=fast_bilinear,setsar=1[fgsc];[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1[vout]`;
+          : `[0:v]split=2[bg][fg];[bg]scale=96:170:force_original_aspect_ratio=increase,crop=96:170,boxblur=6:1,eq=brightness=-0.34,scale=720:1280:flags=fast_bilinear,setsar=1[bgblur];[fg]scale=720:-2:force_original_aspect_ratio=decrease:flags=fast_bilinear,setsar=1[fgsc];[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1[vout]`;
 
       await runFfmpegClipRender(
         [

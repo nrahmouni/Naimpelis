@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -125,6 +126,12 @@ export interface AppEnvironmentConfig {
   googleClientSecret: string;
   googleRedirectUri: string;
   cineMaxConcurrentRenders: number;
+  cineStudioWorkDir: string;
+  cineSceneConcurrency: number;
+  cineTtsConcurrency: number;
+  cinePartConcurrency: number;
+  cineFastCamera: boolean;
+  cineDeepQc: boolean;
   dockerSocketPath: string;
   trustProxySetting: boolean | number | string;
 }
@@ -253,6 +260,23 @@ export const ENV: AppEnvironmentConfig = {
       (resolvedPublicBaseUrl ? `${resolvedPublicBaseUrl}/api/auth/google/callback` : '')
   ).trim(),
   cineMaxConcurrentRenders: Math.max(1, Math.min(2, Number(process.env.CINE_MAX_CONCURRENT_RENDERS) || 1)),
+  cineStudioWorkDir: String(process.env.CINESTUDIO_WORK_DIR || '').trim(),
+  cineSceneConcurrency: Math.max(
+    1,
+    Math.min(
+      4,
+      Number(process.env.CINESTUDIO_SCENE_CONCURRENCY) ||
+        Math.min(2, Math.max(1, Math.floor((os.cpus().length || 4) / 2)))
+    )
+  ),
+  cineTtsConcurrency: Math.max(1, Math.min(8, Number(process.env.CINESTUDIO_TTS_CONCURRENCY) || 5)),
+  cinePartConcurrency: Math.max(1, Math.min(4, Number(process.env.CINESTUDIO_PART_CONCURRENCY) || 2)),
+  cineFastCamera: !['0', 'false', 'off'].includes(
+    String(process.env.CINESTUDIO_FAST_CAMERA || '1').trim().toLowerCase()
+  ),
+  cineDeepQc: ['1', 'true', 'on'].includes(
+    String(process.env.CINESTUDIO_DEEP_QC || '0').trim().toLowerCase()
+  ),
   dockerSocketPath: String(process.env.DOCKER_SOCKET_PATH || '/var/run/docker.sock').trim() || '/var/run/docker.sock',
   trustProxySetting: (() => {
     const raw = String(process.env.TRUST_PROXY || '').trim();

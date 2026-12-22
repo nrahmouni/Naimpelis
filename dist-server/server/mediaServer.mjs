@@ -11,6 +11,7 @@ var __export = (target, all) => {
 // server/config/env.ts
 import dotenv from "dotenv";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
 function resolveWorkspaceRootDir() {
@@ -161,6 +162,22 @@ var init_env = __esm({
         process.env.GOOGLE_REDIRECT_URI || (resolvedPublicBaseUrl ? `${resolvedPublicBaseUrl}/api/auth/google/callback` : "")
       ).trim(),
       cineMaxConcurrentRenders: Math.max(1, Math.min(2, Number(process.env.CINE_MAX_CONCURRENT_RENDERS) || 1)),
+      cineStudioWorkDir: String(process.env.CINESTUDIO_WORK_DIR || "").trim(),
+      cineSceneConcurrency: Math.max(
+        1,
+        Math.min(
+          4,
+          Number(process.env.CINESTUDIO_SCENE_CONCURRENCY) || Math.min(2, Math.max(1, Math.floor((os.cpus().length || 4) / 2)))
+        )
+      ),
+      cineTtsConcurrency: Math.max(1, Math.min(8, Number(process.env.CINESTUDIO_TTS_CONCURRENCY) || 5)),
+      cinePartConcurrency: Math.max(1, Math.min(4, Number(process.env.CINESTUDIO_PART_CONCURRENCY) || 2)),
+      cineFastCamera: !["0", "false", "off"].includes(
+        String(process.env.CINESTUDIO_FAST_CAMERA || "1").trim().toLowerCase()
+      ),
+      cineDeepQc: ["1", "true", "on"].includes(
+        String(process.env.CINESTUDIO_DEEP_QC || "0").trim().toLowerCase()
+      ),
       dockerSocketPath: String(process.env.DOCKER_SOCKET_PATH || "/var/run/docker.sock").trim() || "/var/run/docker.sock",
       trustProxySetting: (() => {
         const raw = String(process.env.TRUST_PROXY || "").trim();
@@ -5517,7 +5534,7 @@ var init_httpHelpers = __esm({
 });
 
 // server/routes/proxies/dvbCodecProbe.ts
-import os from "os";
+import os2 from "os";
 import { spawn as spawn2 } from "child_process";
 import { fetch as undiciFetch5 } from "undici";
 function parseFrameRateFraction(raw) {
@@ -5685,7 +5702,7 @@ async function probeDvbStreamFromBuffer(preamble, cacheKeyUrl = "") {
         { stdio: ["pipe", "pipe", "ignore"] }
       );
       try {
-        if (proc.pid) os.setPriority(proc.pid, 15);
+        if (proc.pid) os2.setPriority(proc.pid, 15);
       } catch {
       }
       const finish = (val) => {
@@ -5774,7 +5791,7 @@ async function probeDvbStreamCodec(cleanUpstream, referer = "", isXtreamLive = f
       let stderrStr = "";
       const proc = spawn2(FFPROBE_BIN, probeArgs, { stdio: ["ignore", "pipe", "pipe"] });
       try {
-        if (proc.pid) os.setPriority(proc.pid, 15);
+        if (proc.pid) os2.setPriority(proc.pid, 15);
       } catch {
       }
       const finish = (val) => {
@@ -6362,7 +6379,7 @@ var init_dvbCodecProbe = __esm({
 
 // server/services/runtimeMetricsCollector.ts
 import fs5 from "fs";
-import os2 from "os";
+import os3 from "os";
 import { monitorEventLoopDelay } from "perf_hooks";
 function refreshProcMemInfoAsync() {
   if (process.platform !== "linux" || procMemInfoInFlight) return;
@@ -6428,8 +6445,8 @@ function readHostMemorySnapshot() {
       };
     }
   }
-  const totalMb = Math.round(os2.totalmem() / (1024 * 1024));
-  const freeMb = Math.round(os2.freemem() / (1024 * 1024));
+  const totalMb = Math.round(os3.totalmem() / (1024 * 1024));
+  const freeMb = Math.round(os3.freemem() / (1024 * 1024));
   const usedMb = Math.max(0, totalMb - freeMb);
   const usedPct = Number((usedMb / Math.max(1, totalMb) * 100).toFixed(1));
   return {
@@ -6552,7 +6569,7 @@ var init_runtimeMetricsCollector = __esm({
         const diff = process.cpuUsage(this.lastCpuUsage);
         this.lastCpuUsage = process.cpuUsage();
         this.lastCpuSampleAt = now;
-        const cpuCount = Math.max(1, os2.cpus()?.length || 1);
+        const cpuCount = Math.max(1, os3.cpus()?.length || 1);
         const totalMicros = diff.user + diff.system;
         const pct = totalMicros / (elapsedMs * 1e3 * cpuCount) * 100;
         this.latestCpuPercent = Number(Math.min(100, Math.max(0, pct)).toFixed(1));
@@ -6716,7 +6733,7 @@ var init_runtimeMetricsCollector = __esm({
           nodeVersion: process.version,
           pid: process.pid,
           cpuPercent: this.latestCpuPercent,
-          cpuCores: os2.cpus()?.length || 1,
+          cpuCores: os3.cpus()?.length || 1,
           memory: readHostMemorySnapshot(),
           storageDisk: { ...this.cachedDiskSnapshot },
           eventLoop: this.getEventLoopStats(),
@@ -6735,7 +6752,7 @@ var init_runtimeMetricsCollector = __esm({
 });
 
 // server/routes/proxies/dvbSegmentRemuxer.ts
-import os3 from "os";
+import os4 from "os";
 import { spawn as spawn3 } from "child_process";
 function getSegmentStreamGroupKey(segmentUrl) {
   try {
@@ -6915,7 +6932,7 @@ function remuxDvbTsToAacWithHealth(options) {
           { stdio: ["pipe", "pipe", "ignore"] }
         );
         try {
-          if (ff.pid) os3.setPriority(ff.pid, 10);
+          if (ff.pid) os4.setPriority(ff.pid, 10);
         } catch {
         }
         let settled = false;
@@ -7715,7 +7732,7 @@ var init_streamStabilityTracker = __esm({
 
 // server/routes/proxies/dvbTranscoder.ts
 import fs8 from "fs";
-import os4 from "os";
+import os5 from "os";
 import path6 from "path";
 import { spawn as spawn4 } from "child_process";
 function remuxDvbTsToAac(segmentUrl, referer, highPriority = false) {
@@ -7953,7 +7970,7 @@ async function startOrReuseLiveDvbCleanHlsSession(rawUpstreamUrl, cleanUpstream,
     stdio: [mpegTsPipe ? "pipe" : "ignore", "ignore", "pipe"]
   });
   try {
-    if (proc.pid) os4.setPriority(proc.pid, 10);
+    if (proc.pid) os5.setPriority(proc.pid, 10);
   } catch {
   }
   const session = {
@@ -29806,7 +29823,7 @@ init_env();
 init_httpHelpers();
 import crypto12 from "crypto";
 import fs17 from "fs";
-import os8 from "os";
+import os9 from "os";
 import path15 from "path";
 import express3 from "express";
 init_logger();
@@ -29819,7 +29836,7 @@ init_redisClient();
 init_proxyUtils();
 import { execFile as execFile3, spawn as spawn6 } from "child_process";
 import fs10 from "fs";
-import os5 from "os";
+import os6 from "os";
 import path8 from "path";
 var LOGO_MARK_PATH = path8.resolve(ROOT_DIR, "public", "logo-mark.png");
 var BUNDLED_FONT_DIR = path8.resolve(ROOT_DIR, "server", "assets", "fonts");
@@ -29846,7 +29863,7 @@ var CLIP_RENDER_LOCK_TTL_MS = 18e4;
 function applyLowCpuPriority(pid, priority = 5) {
   if (!pid || !Number.isFinite(pid)) return;
   try {
-    os5.setPriority(pid, priority);
+    os6.setPriority(pid, priority);
   } catch {
   }
 }
@@ -29911,9 +29928,9 @@ function resolveFontconfigEnv() {
     };
   }
   try {
-    const tmpConf = path8.join(os5.tmpdir(), "riffan-runtime-fonts.conf");
+    const tmpConf = path8.join(os6.tmpdir(), "riffan-runtime-fonts.conf");
     const dirs = [BUNDLED_FONT_DIR, "/usr/share/fonts"].filter((d) => fs10.existsSync(d)).map((d) => `  <dir>${d}</dir>`).join("\n");
-    const cacheDir = path8.join(os5.tmpdir(), "riffan-fontconfig-cache");
+    const cacheDir = path8.join(os6.tmpdir(), "riffan-fontconfig-cache");
     fs10.mkdirSync(cacheDir, { recursive: true });
     const xml = [
       '<?xml version="1.0"?>',
@@ -30840,7 +30857,7 @@ function buildClipFfmpegArgs(opts) {
 import crypto9 from "crypto";
 init_env();
 import fs14 from "fs";
-import os6 from "os";
+import os7 from "os";
 import path12 from "path";
 
 // server/services/streamSnifferService.ts
@@ -30890,7 +30907,7 @@ init_distributedStore();
 init_footballLiveService();
 init_liveGoalStreamService();
 init_livePushHub();
-var STORAGE_ROOT = process.env.AUTO_GOAL_STORAGE_DIR ? path12.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path12.join(os6.tmpdir(), "riffantv-auto-goals");
+var STORAGE_ROOT = process.env.AUTO_GOAL_STORAGE_DIR ? path12.resolve(process.env.AUTO_GOAL_STORAGE_DIR) : path12.join(os7.tmpdir(), "riffantv-auto-goals");
 var CLIPS_DIR = path12.resolve(STORAGE_ROOT, "clips");
 var RECAPS_DIR = path12.resolve(STORAGE_ROOT, "recaps");
 var INDEX_FILE = path12.resolve(STORAGE_ROOT, "index.json");
@@ -30924,7 +30941,7 @@ var boardScanTimer = null;
 var serviceStopped = false;
 async function cleanupStaleTempDirs() {
   try {
-    const tmpBase = os6.tmpdir();
+    const tmpBase = os7.tmpdir();
     const entries = await fs14.promises.readdir(tmpBase, { withFileTypes: true });
     const cutoff = Date.now() - 10 * 6e4;
     const prefixRe = /^riffan-(?:bg-goal|probe|mrecap|clip|livecap|trim|reel|thumbs|pub)-/;
@@ -31288,7 +31305,7 @@ async function compileMatchRecapFromClipsOrWorker(opts) {
     orderedClips.length - clipPaths.length
   );
   const recapId = `recap_${Date.now()}_${crypto9.randomUUID().slice(0, 6)}`;
-  const jobDir = path12.join(os6.tmpdir(), `riffan-mrecap-${recapId}`);
+  const jobDir = path12.join(os7.tmpdir(), `riffan-mrecap-${recapId}`);
   const tempOut = path12.join(jobDir, "recap.mp4");
   const tempPoster = path12.join(jobDir, "poster.jpg");
   const bannerTitle = sanitizeClipText(
@@ -31690,10 +31707,10 @@ import crypto10 from "crypto";
 import { EventEmitter } from "events";
 import { execFile as execFile5 } from "child_process";
 import fs15 from "fs";
-import os7 from "os";
+import os8 from "os";
 import path13 from "path";
 init_proxyUtils();
-var STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path13.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path13.join(os7.tmpdir(), "riffantv-movie-recaps");
+var STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path13.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path13.join(os8.tmpdir(), "riffantv-movie-recaps");
 var INDEX_FILE2 = path13.resolve(STORAGE_ROOT2, "index.json");
 var JOB_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
 var PART_KEY_RE = /^(?:part-[1-5]|master)(?:\.mp4)?$/i;
@@ -32979,7 +32996,7 @@ async function processMovieRecapJob(jobId, params) {
     await persistJobsAndPrune().catch(() => {
     });
   };
-  const workDir = path13.join(os7.tmpdir(), `riffan-recap-${jobId}`);
+  const workDir = path13.join(os8.tmpdir(), `riffan-recap-${jobId}`);
   const targetDurationMin = normalizeDurationMin(params.targetDurationMin);
   const aspectRatio = normalizeAspectRatio(params.aspectRatio);
   const spoilerFree = Boolean(params.spoilerFree);
@@ -33437,7 +33454,7 @@ async function retryMovieRecapPart(jobId, partKey) {
     j.statusMessage = `Reintentando Parte ${partRec.partNumber}...`;
   });
   enqueueRecapTask(async () => {
-    const workDir = path13.join(os7.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
+    const workDir = path13.join(os8.tmpdir(), `riffan-recap-retry-${jobId}-${partKey}`);
     const ctrl = activeControllers.get(jobId);
     const sig = ctrl?.abortController.signal;
     try {
@@ -34077,7 +34094,7 @@ function registerClipsRoutes(app2) {
       const rawInputFormat = String(req.query.inputFormat || "").toLowerCase();
       const inputFormat = rawInputFormat === "ts" || contentType.includes("mp2t") ? "ts" : rawInputFormat === "fmp4" ? "fmp4" : rawInputFormat === "mp4" || contentType.includes("mp4") ? "mp4" : "webm";
       const { videoBuffer, audioBuffer } = parseDemuxedAvPacket(rawBuffer);
-      const jobDir = path15.join(os8.tmpdir(), `riffan-clip-${crypto12.randomUUID()}`);
+      const jobDir = path15.join(os9.tmpdir(), `riffan-clip-${crypto12.randomUUID()}`);
       const ext = inputFormat === "ts" ? "ts" : inputFormat === "fmp4" || inputFormat === "mp4" ? "mp4" : "webm";
       const inputPath = path15.join(jobDir, `input.${ext}`);
       const audioInputPath = audioBuffer ? path15.join(jobDir, `audio.${ext}`) : null;
@@ -34211,7 +34228,7 @@ function registerClipsRoutes(app2) {
       res.status(422).json({ ok: false, error: "No hay segmentos HLS descargables en el servidor para esta se\xF1al" });
       return;
     }
-    const jobDir = path15.join(os8.tmpdir(), `riffan-livecap-${crypto12.randomUUID()}`);
+    const jobDir = path15.join(os9.tmpdir(), `riffan-livecap-${crypto12.randomUUID()}`);
     const inputPath = path15.join(jobDir, `input.${tail.inputFormat === "ts" ? "ts" : "mp4"}`);
     const outputPath = path15.join(jobDir, "output.mp4");
     const posterPath = path15.join(jobDir, "poster.jpg");
@@ -34294,7 +34311,7 @@ function registerClipsRoutes(app2) {
         res.status(400).json({ ok: false, error: "MP4 body required" });
         return;
       }
-      const jobDir = path15.join(os8.tmpdir(), `riffan-pub-${crypto12.randomUUID()}`);
+      const jobDir = path15.join(os9.tmpdir(), `riffan-pub-${crypto12.randomUUID()}`);
       const mp4Temp = path15.join(jobDir, "clip.mp4");
       const posterTemp = path15.join(jobDir, "poster.jpg");
       try {
@@ -34337,7 +34354,7 @@ function registerClipsRoutes(app2) {
     express3.raw({ type: ["video/*", "application/octet-stream"], limit: "35mb" }),
     async (req, res) => {
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path15.join(os8.tmpdir(), `riffan-thumbs-${crypto12.randomUUID()}`);
+      const jobDir = path15.join(os9.tmpdir(), `riffan-thumbs-${crypto12.randomUUID()}`);
       try {
         await fs17.promises.mkdir(jobDir, { recursive: true });
         let inputPath = clipId ? await resolveExistingClipPath(clipId) : null;
@@ -34371,7 +34388,7 @@ function registerClipsRoutes(app2) {
       const endSec = Math.max(startSec + 3, Number(req.query.endSec ?? 28));
       const durSec = Math.min(180, Math.max(3, Number((endSec - startSec).toFixed(2))));
       const clipId = typeof req.query.clipId === "string" ? req.query.clipId : "";
-      const jobDir = path15.join(os8.tmpdir(), `riffan-trim-${crypto12.randomUUID()}`);
+      const jobDir = path15.join(os9.tmpdir(), `riffan-trim-${crypto12.randomUUID()}`);
       const outputPath = path15.join(jobDir, "trimmed.mp4");
       const posterPath = path15.join(jobDir, "poster.jpg");
       try {
@@ -34470,7 +34487,7 @@ function registerClipsRoutes(app2) {
     const resolution = rawRes === "1080p" || rawRes === "576p" ? rawRes : "720p";
     const chapterLabels = resolvedChapterLabels.length > 0 ? resolvedChapterLabels : void 0;
     const transitionSec = typeof req.body?.transitionSec === "number" && Number.isFinite(req.body.transitionSec) ? Math.min(0.6, Math.max(0, req.body.transitionSec)) : 0.5;
-    const jobDir = path15.join(os8.tmpdir(), `riffan-reel-${crypto12.randomUUID()}`);
+    const jobDir = path15.join(os9.tmpdir(), `riffan-reel-${crypto12.randomUUID()}`);
     const outputPath = path15.join(jobDir, "highlights.mp4");
     const posterPath = path15.join(jobDir, "poster.jpg");
     try {

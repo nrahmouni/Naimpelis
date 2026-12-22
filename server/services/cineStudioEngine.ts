@@ -4,6 +4,7 @@ import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import JSZip from 'jszip';
+import { ENV } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
 import { emotionToProsody, synthesizeEdgeNeuralMp3 } from './neuralEdgeTts.ts';
 import { karaokeWordCentiseconds, normalizeCaptionWords, captionGroupSize } from '../../shared/studioCaptionMotion.ts';
@@ -93,6 +94,72 @@ export function sanitizeFetchedMediaSegment(buf: Buffer | null, isInitSegment = 
     }
   }
   return buf.length > 512 ? buf : null;
+}
+
+export async function moveFileCrossDeviceSafe(src: string, dest: string): Promise<void> {
+  try {
+    await fs.promises.rename(src, dest);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'EXDEV') {
+      await fs.promises.copyFile(src, dest);
+      await fs.promises.rm(src, { force: true });
+      return;
+    }
+    throw err;
+  }
+}
+
+export type HlsSegmentCache = Map<string, Promise<Buffer | null>>;
+
+export async function fetchCachedHlsBinary(
+  url: string,
+  headers: Record<string, string>,
+  cache?: HlsSegmentCache,
+  maxEntries = 96
+): Promise<Buffer | null> {
+  if (!cache) {
+    return fetchBinarySafe(url, headers, url.startsWith(getLocalOrigin())).catch(() => null);
+  }
+  const existing = cache.get(url);
+  if (existing) return existing;
+
+  while (cache.size >= Math.max(1, maxEntries)) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    cache.delete(oldestKey);
+  }
+
+  const reqPromise = fetchBinarySafe(url, headers, url.startsWith(getLocalOrigin()))
+    .catch(() => null)
+    .then((buf) => {
+      if (!buf) {
+        cache.delete(url);
+      }
+      return buf;
+    });
+  cache.set(url, reqPromise);
+  return reqPromise;
+}
+
+export function prefetchHlsSegmentsForScene(opts: {
+  hlsTimeline: HlsMovieTimeline | null;
+  startSec: number;
+  durationSec: number;
+  cache: HlsSegmentCache;
+  maxSegments?: number;
+}): void {
+  const tl = opts.hlsTimeline;
+  if (!tl || tl.segments.length === 0) return;
+  if (tl.initUrl) {
+    void fetchCachedHlsBinary(tl.initUrl, tl.headers, opts.cache).catch(() => {});
+  }
+  const endTarget = opts.startSec + Math.max(2, opts.durationSec) + 2;
+  const matching = tl.segments
+    .filter((s) => s.startSec + s.durationSec > opts.startSec && s.startSec < endTarget)
+    .slice(0, Math.max(1, opts.maxSegments ?? 6));
+  for (const seg of matching) {
+    void fetchCachedHlsBinary(seg.url, tl.headers, opts.cache).catch(() => {});
+  }
 }
 
 export interface ProbedMediaStreamInfo {
@@ -835,7 +902,7 @@ export function buildSrtDocument(cues: AssCueInput[]): string {
 export function buildVideoColorGradeFilter(grade: CineStudioColorGrade): string {
   switch (grade) {
     case 'topaz_4k_crisp':
-      return 'unsharp=5:5:0.9:5:5:0.0,eq=contrast=1.14:saturation=1.22:gamma_r=1.04:gamma_b=0.97';
+      return 'unsharp=3:3:0.65:3:3:0.0,eq=contrast=1.14:saturation=1.22:gamma_r=1.04:gamma_b=0.97';
     case 'teal_orange':
       return 'eq=contrast=1.08:saturation=1.18:gamma_r=1.03:gamma_b=0.98';
     case 'dark_thriller':
@@ -1618,6 +1685,7 @@ export function buildCameraMotionFilter(opts: {
   targetW: number;
   targetH: number;
   durationSec: number;
+  fastMode?: boolean;
 }): string {
   const cam = opts.camera || 'static';
   const safeDur = Math.max(1.5, opts.durationSec).toFixed(2);
@@ -1625,15 +1693,26 @@ export function buildCameraMotionFilter(opts: {
   const h = Math.max(64, Math.round(opts.targetH / 2) * 2);
   const panW = Math.round((w * 1.08) / 2) * 2;
   const panH = Math.round((h * 1.08) / 2) * 2;
+  const zW = Math.round((w * 1.06) / 2) * 2;
+  const zH = Math.round((h * 1.06) / 2) * 2;
+  const dW = Math.round((w * 1.10) / 2) * 2;
+  const dH = Math.round((h * 1.10) / 2) * 2;
+  const useFast = typeof opts.fastMode === 'boolean' ? opts.fastMode : ENV.cineFastCamera;
 
   switch (cam) {
     case 'slow_zoom':
     case 'slow_zoom_in':
-      return `zoompan=z='min(1.09,1+0.0007*in)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x${h}:fps=24`;
+      return useFast
+        ? `scale=${zW}:${zH}:flags=fast_bilinear,crop=${w}:${h}:x='max(0,min(iw-ow,(iw-ow)*(0.25+0.5*min(1,t/${safeDur}))))':y='max(0,min(ih-oh,(ih-oh)*(0.35+0.3*min(1,t/${safeDur}))))'`
+        : `zoompan=z='min(1.09,1+0.0007*in)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x${h}:fps=24`;
     case 'slow_zoom_out':
-      return `zoompan=z='max(1.0,1.09-0.0007*in)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x${h}:fps=24`;
+      return useFast
+        ? `scale=${zW}:${zH}:flags=fast_bilinear,crop=${w}:${h}:x='max(0,min(iw-ow,(iw-ow)*(0.75-0.5*min(1,t/${safeDur}))))':y='max(0,min(ih-oh,(ih-oh)*(0.65-0.3*min(1,t/${safeDur}))))'`
+        : `zoompan=z='max(1.0,1.09-0.0007*in)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x${h}:fps=24`;
     case 'detail_focus':
-      return `zoompan=z='min(1.14,1.03+0.00085*in)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x${h}:fps=24`;
+      return useFast
+        ? `scale=${dW}:${dH}:flags=fast_bilinear,crop=${w}:${h}:x='max(0,min(iw-ow,(iw-ow)*(0.38+0.24*min(1,t/${safeDur}))))':y='(ih-oh)/2'`
+        : `zoompan=z='min(1.14,1.03+0.00085*in)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x${h}:fps=24`;
     case 'pan_left':
       return `scale=${panW}:${panH}:flags=fast_bilinear,crop=${w}:${h}:x='max(0,min(iw-ow,(iw-ow)*(1-min(1,t/${safeDur}))))':y='(ih-oh)/2'`;
     case 'pan_right':
@@ -1659,22 +1738,37 @@ export function buildFramingVideoFilter(opts: {
   camera?: CineStudioCameraMode;
   durationSec: number;
   applyCamera: boolean;
+  fgColorFilter?: string;
+  fastCamera?: boolean;
 }): string {
   const { aspectRatio, reframeMode, targetW, targetH, vPrep, pan, dynamicZoom } = opts;
   const zoomFactor = dynamicZoom ? 1.05 : 1.0;
   const zoomW = Math.round((targetW * zoomFactor) / 2) * 2;
   const zoomH = Math.round((targetH * zoomFactor) / 2) * 2;
+  const fgColorSuffix = opts.fgColorFilter ? `,${opts.fgColorFilter}` : '';
 
   if (aspectRatio === '9:16' && reframeMode === 'full_vertical') {
     const camFilter = opts.applyCamera
-      ? buildCameraMotionFilter({ camera: opts.camera, targetW, targetH, durationSec: opts.durationSec })
+      ? buildCameraMotionFilter({
+          camera: opts.camera,
+          targetW,
+          targetH,
+          durationSec: opts.durationSec,
+          fastMode: opts.fastCamera,
+        })
       : '';
     return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${targetW}:${targetH}:(iw-${targetW})/2:(ih-${targetH})/2,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
   }
 
   if (aspectRatio === '9:16' && reframeMode === 'smart_pan') {
     const camFilter = opts.applyCamera
-      ? buildCameraMotionFilter({ camera: opts.camera, targetW, targetH, durationSec: opts.durationSec })
+      ? buildCameraMotionFilter({
+          camera: opts.camera,
+          targetW,
+          targetH,
+          durationSec: opts.durationSec,
+          fastMode: opts.fastCamera,
+        })
       : '';
     return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${targetW}:${targetH}:max(0\\,min(iw-${targetW}\\,(iw-${targetW})*${pan.toFixed(3)})):(ih-${targetH})/2,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
   }
@@ -1690,17 +1784,18 @@ export function buildFramingVideoFilter(opts: {
           targetW,
           targetH: Math.round((targetH * 0.48) / 2) * 2,
           durationSec: opts.durationSec,
+          fastMode: opts.fastCamera,
         })
       : '';
     // Keep camera motion cleanly inside the cinema window when camera is active (zoompan outputs fixed target box)
     const fgPipeline =
       camFilter && opts.camera && opts.camera !== 'static' && opts.camera !== 'auto'
-        ? `[fg]scale=${hybridFgScaleW}:-2:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${hybridMaxH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${hybridMaxH}))/2,pad=${targetW}:${Math.round((targetH * 0.48) / 2) * 2}:(ow-iw)/2:(oh-ih)/2:color=#05060A,setsar=1,${camFilter}[fgsc];`
-        : `[fg]scale=${hybridFgScaleW}:-2:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${hybridMaxH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${hybridMaxH}))/2,setsar=1[fgsc];`;
+        ? `[fg]scale=${hybridFgScaleW}:-2:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${hybridMaxH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${hybridMaxH}))/2${fgColorSuffix},pad=${targetW}:${Math.round((targetH * 0.48) / 2) * 2}:(ow-iw)/2:(oh-ih)/2:color=#05060A,setsar=1,${camFilter}[fgsc];`
+        : `[fg]scale=${hybridFgScaleW}:-2:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${hybridMaxH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${hybridMaxH}))/2${fgColorSuffix},setsar=1[fgsc];`;
 
     return (
       `[0:v]${vPrep},split=2[bg][fg];` +
-      `[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=14:2,eq=brightness=-0.36:saturation=0.55,scale=${targetW}:${targetH}:flags=fast_bilinear,setsar=1[bgblur];` +
+      `[bg]scale=96:170:force_original_aspect_ratio=increase,crop=96:170,boxblur=6:1,eq=brightness=-0.36:saturation=0.55,scale=${targetW}:${targetH}:flags=fast_bilinear,setsar=1[bgblur];` +
       fgPipeline +
       `[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1[vbase]`
     );
@@ -1708,7 +1803,13 @@ export function buildFramingVideoFilter(opts: {
 
   if (aspectRatio === '9:16' && reframeMode === 'letterbox_black') {
     const camFilter = opts.applyCamera
-      ? buildCameraMotionFilter({ camera: opts.camera, targetW, targetH, durationSec: opts.durationSec })
+      ? buildCameraMotionFilter({
+          camera: opts.camera,
+          targetW,
+          targetH,
+          durationSec: opts.durationSec,
+          fastMode: opts.fastCamera,
+        })
       : '';
     return `[0:v]${vPrep},scale=${zoomW}:-2:force_original_aspect_ratio=decrease:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
   }
@@ -1716,12 +1817,18 @@ export function buildFramingVideoFilter(opts: {
   if (aspectRatio === '9:16') {
     // letterbox_blur
     const camFilter = opts.applyCamera
-      ? buildCameraMotionFilter({ camera: opts.camera, targetW, targetH, durationSec: opts.durationSec })
+      ? buildCameraMotionFilter({
+          camera: opts.camera,
+          targetW,
+          targetH,
+          durationSec: opts.durationSec,
+          fastMode: opts.fastCamera,
+        })
       : '';
     return (
       `[0:v]${vPrep},split=2[bg][fg];` +
-      `[bg]scale=144:256:force_original_aspect_ratio=increase,crop=144:256,boxblur=10:2,eq=brightness=-0.28:saturation=0.72,scale=${targetW}:${targetH}:flags=fast_bilinear,setsar=1[bgblur];` +
-      `[fg]scale=${zoomW}:-2:force_original_aspect_ratio=decrease:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:0,setsar=1[fgsc];` +
+      `[bg]scale=96:170:force_original_aspect_ratio=increase,crop=96:170,boxblur=6:1,eq=brightness=-0.28:saturation=0.72,scale=${targetW}:${targetH}:flags=fast_bilinear,setsar=1[bgblur];` +
+      `[fg]scale=${zoomW}:-2:force_original_aspect_ratio=decrease:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:0${fgColorSuffix},setsar=1[fgsc];` +
       `[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`
     );
   }
@@ -1744,9 +1851,15 @@ async function renderMultiVisualTrackIfPresent(opts: {
   targetH: number;
   finalTargetDur: number;
   workDir: string;
+  ffmpegThreads?: number;
+  hlsSegmentCache?: HlsSegmentCache;
   signal?: AbortSignal;
 }): Promise<string | null> {
   if (!opts.visuals || opts.visuals.length < 2) return null;
+  const effectiveThreads =
+    typeof opts.ffmpegThreads === 'number' && opts.ffmpegThreads > 0
+      ? Math.min(8, Math.floor(opts.ffmpegThreads))
+      : 0;
   const isLocal = !opts.sourceUrl.startsWith('http://') && !opts.sourceUrl.startsWith('https://');
   const subClips: string[] = [];
   const tempFiles: string[] = [];
@@ -1781,20 +1894,16 @@ async function renderMultiVisualTrackIfPresent(opts: {
         );
         if (matchingSegs.length > 0) {
           const rawInitBuf = opts.hlsTimeline.initUrl
-            ? await fetchBinarySafe(
+            ? await fetchCachedHlsBinary(
                 opts.hlsTimeline.initUrl,
                 opts.hlsTimeline.headers,
-                opts.hlsTimeline.initUrl.startsWith(getLocalOrigin())
-              ).catch(() => null)
+                opts.hlsSegmentCache
+              )
             : null;
           const initBuf = sanitizeFetchedMediaSegment(rawInitBuf, true);
           const downloaded = await Promise.all(
-            matchingSegs.slice(0, 4).map((s) =>
-              fetchBinarySafe(
-                s.url,
-                opts.hlsTimeline!.headers,
-                s.url.startsWith(getLocalOrigin())
-              ).catch(() => null)
+            matchingSegs.slice(0, 6).map((s) =>
+              fetchCachedHlsBinary(s.url, opts.hlsTimeline!.headers, opts.hlsSegmentCache)
             )
           );
           const cleanSegs = downloaded
@@ -1838,7 +1947,7 @@ async function renderMultiVisualTrackIfPresent(opts: {
       const subArgs: string[] = [
         '-y',
         '-threads',
-        '0',
+        String(effectiveThreads),
         ...(shotIsLocal ? [] : [...opts.headersArgs, '-rw_timeout', '12000000']),
         ...(shotSeek > 0.1 ? ['-ss', shotSeek.toFixed(2)] : []),
         '-i',
@@ -1922,9 +2031,16 @@ export async function renderCineStudioSceneClip(opts: {
   project: CineStudioProject;
   workDir: string;
   outputPath: string;
+  ffmpegThreads?: number;
+  hlsSegmentCache?: HlsSegmentCache;
+  sourceSpecCache?: { value: ClipVideoSpec | null };
   signal?: AbortSignal;
   onStage?: (detail: string) => void;
 }): Promise<{ ok: boolean; spec: ClipVideoSpec | null; durationSec: number; errorReason?: string }> {
+  const effectiveThreads =
+    typeof opts.ffmpegThreads === 'number' && opts.ffmpegThreads > 0
+      ? Math.min(8, Math.floor(opts.ffmpegThreads))
+      : 0;
   const { width: outW, height: outH } = resolveHighlightsDimensions(
     opts.project.aspectRatio === '1:1' ? '16:9' : opts.project.aspectRatio,
     opts.project.resolution
@@ -1990,6 +2106,8 @@ export async function renderCineStudioSceneClip(opts: {
       targetH,
       finalTargetDur,
       workDir: opts.workDir,
+      ffmpegThreads: effectiveThreads,
+      hlsSegmentCache: opts.hlsSegmentCache,
       signal: opts.signal,
     });
   }
@@ -2010,27 +2128,23 @@ export async function renderCineStudioSceneClip(opts: {
     );
     if (matchingSegs.length > 0) {
       const rawInitBuf = opts.hlsTimeline.initUrl
-        ? await fetchBinarySafe(
+        ? await fetchCachedHlsBinary(
             opts.hlsTimeline.initUrl,
             opts.hlsTimeline.headers,
-            opts.hlsTimeline.initUrl.startsWith(getLocalOrigin())
-          ).catch(() => null)
+            opts.hlsSegmentCache
+          )
         : null;
       const initBuf = sanitizeFetchedMediaSegment(rawInitBuf, true);
 
       const segBuffers: Array<Buffer | null> = new Array(matchingSegs.length).fill(null);
-      const DL_BATCH = 4;
+      const DL_BATCH = 6;
       let consecutiveFailedBatches = 0;
       for (let i = 0; i < matchingSegs.length; i += DL_BATCH) {
         if (opts.signal?.aborted) break;
         const batch = matchingSegs.slice(i, i + DL_BATCH);
         const downloaded = await Promise.all(
           batch.map((s) =>
-            fetchBinarySafe(
-              s.url,
-              opts.hlsTimeline!.headers,
-              s.url.startsWith(getLocalOrigin())
-            ).catch(() => null)
+            fetchCachedHlsBinary(s.url, opts.hlsTimeline!.headers, opts.hlsSegmentCache)
           )
         );
         let batchOk = 0;
@@ -2072,7 +2186,15 @@ export async function renderCineStudioSceneClip(opts: {
   let inputForFilter = multiVisualMergedPath || (preparedLocal ? rawInputPath : opts.sourceUrl);
   let inputIsLocal = Boolean(multiVisualMergedPath) || preparedLocal || isLocal;
 
-  let srcSpec = await probeClipVideoSpec(inputForFilter).catch(() => null);
+  const canReuseHlsSpec = Boolean(!multiVisualMergedPath && preparedLocal && opts.hlsTimeline);
+  let srcSpec: ClipVideoSpec | null =
+    canReuseHlsSpec && opts.sourceSpecCache?.value ? opts.sourceSpecCache.value : null;
+  if (!srcSpec) {
+    srcSpec = await probeClipVideoSpec(inputForFilter).catch(() => null);
+    if (canReuseHlsSpec && srcSpec && opts.sourceSpecCache) {
+      opts.sourceSpecCache.value = srcSpec;
+    }
+  }
   let remoteProbedDurSec: number | null = null;
   if (!srcSpec && !inputIsLocal) {
     const remoteProbe = await inspectMediaSourceWithFfprobe(
@@ -2125,7 +2247,22 @@ export async function renderCineStudioSceneClip(opts: {
     opts.scene.narrationAudioFile &&
     fs.existsSync(opts.scene.narrationAudioFile)
   ) {
-    const narDur = await probeClipDurationSec(opts.scene.narrationAudioFile).catch(() => null);
+    let narDur: number | null = null;
+    if (
+      typeof opts.scene.narrationDurationSec === 'number' &&
+      opts.scene.narrationDurationSec > 0.1
+    ) {
+      try {
+        if (fs.statSync(opts.scene.narrationAudioFile).size > 512) {
+          narDur = opts.scene.narrationDurationSec;
+        }
+      } catch {
+        narDur = null;
+      }
+    }
+    if (!narDur) {
+      narDur = await probeClipDurationSec(opts.scene.narrationAudioFile).catch(() => null);
+    }
     if (narDur && narDur > 0.1) {
       narAudioPath = opts.scene.narrationAudioFile;
       narProbedDurSec = narDur;
@@ -2257,7 +2394,10 @@ export async function renderCineStudioSceneClip(opts: {
   const layerAss = buildMotionLayerAss(opts.scene.motionLayers, targetW, targetH, finalTargetDur);
   if (layerAss) await fs.promises.writeFile(layerAssPath, layerAss, 'utf8');
 
-  const preset = opts.project.resolution === '1080p' ? 'superfast' : 'ultrafast';
+  const preset =
+    opts.project.resolution === '1080p' && process.env.CINESTUDIO_1080P_PRESET === 'superfast'
+      ? 'superfast'
+      : 'ultrafast';
 
   interface RenderAttemptConfig {
     mode: 'full' | 'safe';
@@ -2285,6 +2425,13 @@ export async function renderCineStudioSceneClip(opts: {
     const effectiveReframe: CineStudioReframeMode =
       opts.scene.framingOverride || opts.project.reframeMode || 'cinematic_hybrid';
     const effectiveCamera: CineStudioCameraMode = normalizeCameraModeV2(opts.scene.cameraCue);
+    const colorFilter =
+      attempt.mode === 'full' ? buildVideoColorGradeFilter(opts.project.colorGrade) : '';
+    const applyColorOnFg =
+      Boolean(colorFilter) &&
+      !attempt.isPreFramedMultiVisual &&
+      opts.project.aspectRatio === '9:16' &&
+      (effectiveReframe === 'cinematic_hybrid' || effectiveReframe === 'letterbox_blur');
 
     const vFilters: string[] = [];
     if (attempt.isPreFramedMultiVisual) {
@@ -2302,6 +2449,7 @@ export async function renderCineStudioSceneClip(opts: {
           camera: effectiveCamera,
           durationSec: finalTargetDur,
           applyCamera: attempt.mode === 'full',
+          fgColorFilter: applyColorOnFg ? colorFilter : undefined,
         })
       );
     }
@@ -2315,8 +2463,7 @@ export async function renderCineStudioSceneClip(opts: {
     }
 
     if (attempt.mode === 'full') {
-      const colorFilter = buildVideoColorGradeFilter(opts.project.colorGrade);
-      if (colorFilter) extraChain.push(colorFilter);
+      if (colorFilter && !applyColorOnFg) extraChain.push(colorFilter);
       if (hasAss) {
         const escapedAss = escapeFfmpegFilterPath(assPath);
         extraChain.push(`ass='${escapedAss}'`);
@@ -2490,7 +2637,7 @@ export async function renderCineStudioSceneClip(opts: {
     const args: string[] = [
       '-y',
       '-threads',
-      '0',
+      String(effectiveThreads),
       '-fflags',
       '+discardcorrupt+genpts',
       ...(attempt.isLocalInput
@@ -2869,6 +3016,7 @@ async function probeRawFfprobeStreams(filePath: string): Promise<{
   probed: boolean;
   video?: { codec: string; width: number; height: number };
   audio?: { codec: string };
+  durationSec?: number;
 }> {
   const probeWithFfmpeg = async () => {
     const info = await probeMediaViaFfmpeg(filePath, { timeoutMs: 10_000 });
@@ -2885,6 +3033,7 @@ async function probeRawFfprobeStreams(filePath: string): Promise<{
             }
           : undefined,
       audio: a0?.codec ? { codec: a0.codec } : undefined,
+      durationSec: info.durationSec > 0 ? info.durationSec : undefined,
     };
   };
 
@@ -2895,7 +3044,15 @@ async function probeRawFfprobeStreams(filePath: string): Promise<{
   return new Promise((resolve) => {
     execFile(
       FFPROBE_BIN,
-      ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height', '-of', 'json', filePath],
+      [
+        '-v',
+        'error',
+        '-show_entries',
+        'stream=codec_type,codec_name,width,height:format=duration',
+        '-of',
+        'json',
+        filePath,
+      ],
       { timeout: 10_000, maxBuffer: 2 * 1024 * 1024 },
       (err, stdout) => {
         if (err) {
@@ -2910,9 +3067,13 @@ async function probeRawFfprobeStreams(filePath: string): Promise<{
               width?: number;
               height?: number;
             }>;
+            format?: {
+              duration?: string | number;
+            };
           };
           const v = parsed.streams?.find((s) => s.codec_type === 'video');
           const a = parsed.streams?.find((s) => s.codec_type === 'audio');
+          const parsedDur = Number(parsed.format?.duration);
           resolve({
             probed: true,
             video:
@@ -2924,6 +3085,7 @@ async function probeRawFfprobeStreams(filePath: string): Promise<{
                   }
                 : undefined,
             audio: a && a.codec_name ? { codec: String(a.codec_name).toLowerCase() } : undefined,
+            durationSec: Number.isFinite(parsedDur) && parsedDur > 0 ? parsedDur : undefined,
           });
         } catch {
           resolve({ probed: false });
@@ -2958,10 +3120,11 @@ export async function verifyRenderedMp4Integrity(
       reason: 'file_too_small',
     };
   }
-  const [rawProbe, dur] = await Promise.all([
-    probeRawFfprobeStreams(filePath),
-    probeClipDurationSec(filePath),
-  ]);
+  const rawProbe = await probeRawFfprobeStreams(filePath);
+  const dur =
+    rawProbe.durationSec && rawProbe.durationSec > 0
+      ? rawProbe.durationSec
+      : await probeClipDurationSec(filePath);
   const spec: ClipVideoSpec | null = rawProbe.video
     ? {
         codec: rawProbe.video.codec,
@@ -3098,7 +3261,7 @@ export async function renderIntroCardMp4(opts: {
     '-f',
     'lavfi',
     '-i',
-    'anullsrc=r=44100:cl=stereo',
+    'anullsrc=r=48000:cl=stereo',
     ...(hasLogo ? ['-i', LOGO_MARK_PATH] : []),
     '-t',
     '2.4',
@@ -3111,9 +3274,9 @@ export async function renderIntroCardMp4(opts: {
     '-c:v',
     'libx264',
     '-profile:v',
-    'main',
+    'high',
     '-level',
-    '4.0',
+    '4.1',
     '-bf',
     '0',
     '-preset',
@@ -3135,9 +3298,9 @@ export async function renderIntroCardMp4(opts: {
     '-c:a',
     'aac',
     '-b:a',
-    '128k',
+    '192k',
     '-ar',
-    '44100',
+    '48000',
     '-ac',
     '2',
     '-shortest',
@@ -3166,179 +3329,145 @@ export async function concatNormalizedClipsWithMusicAndChapters(opts: {
   const validClips = opts.clipPaths.filter((p) => fs.existsSync(p));
   if (validClips.length === 0) throw new Error('No hay escenas válidas para unir');
 
-  const rawJoined = path.join(opts.workDir, `joined_${Date.now()}.mp4`);
-  if (validClips.length === 1) {
-    await fs.promises.copyFile(validClips[0], rawJoined);
-  } else {
-    const listFile = path.join(opts.workDir, `concat_${Date.now()}.txt`);
-    const listBody = validClips.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n');
-    await fs.promises.writeFile(listFile, listBody, 'utf8');
-    try {
-      await runFfmpegClipRender(
-        ['-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-c', 'copy', '-movflags', '+faststart', rawJoined],
-        45_000,
-        { signal: opts.signal }
-      );
-    } finally {
-      await fs.promises.rm(listFile, { force: true }).catch(() => {});
+  const runTag = `${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
+  const hasMusic = Boolean(opts.musicBedPath && fs.existsSync(opts.musicBedPath));
+  const hasChapters = Boolean(opts.chapters && opts.chapters.length > 0);
+  const hasLoudnorm = opts.normalizeLoudness !== false;
+  const targetLufs =
+    typeof opts.normalizeLoudness === 'object' && Number.isFinite(opts.normalizeLoudness.targetLufs)
+      ? Math.max(-24, Math.min(-9, opts.normalizeLoudness.targetLufs))
+      : -14;
+  const truePeakDb =
+    typeof opts.normalizeLoudness === 'object' && Number.isFinite(opts.normalizeLoudness.truePeakDb)
+      ? Math.max(-3, Math.min(0, opts.normalizeLoudness.truePeakDb))
+      : -1;
+  const mv = Math.max(0.08, Math.min(0.65, opts.musicVolume ?? 0.22));
+
+  const listFile = validClips.length > 1 ? path.join(opts.workDir, `concat_${runTag}.txt`) : null;
+  const metaPath = hasChapters ? path.join(opts.workDir, `chapters_${runTag}.txt`) : null;
+  const assembledPath = path.join(opts.workDir, `assembled_${runTag}.mp4`);
+  const fallbackPath = path.join(opts.workDir, `fallback_${runTag}.mp4`);
+  let finalTempFile: string | null = null;
+
+  try {
+    if (listFile) {
+      const listBody = validClips.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n');
+      await fs.promises.writeFile(listFile, listBody, 'utf8');
     }
-  }
+    if (metaPath && opts.chapters) {
+      const lines = [';FFMETADATA1'];
+      for (const ch of opts.chapters) {
+        lines.push(
+          '[CHAPTER]',
+          'TIMEBASE=1/1000',
+          `START=${Math.max(0, Math.round(ch.startSec * 1000))}`,
+          `END=${Math.max(100, Math.round(ch.endSec * 1000))}`,
+          `title=${sanitizeClipText(ch.title, 48)}`
+        );
+      }
+      await fs.promises.writeFile(metaPath, lines.join('\n') + '\n', 'utf8');
+    }
 
-  let currentFile = rawJoined;
+    const baseInputArgs = listFile
+      ? ['-f', 'concat', '-safe', '0', '-i', listFile]
+      : ['-i', validClips[0]];
+    const metaInputIdx = hasMusic ? 2 : 1;
+    const args: string[] = [
+      '-y',
+      ...(hasMusic || hasLoudnorm ? ['-threads', '2'] : []),
+      ...baseInputArgs,
+      ...(hasMusic ? ['-i', opts.musicBedPath!] : []),
+      ...(metaPath ? ['-i', metaPath] : []),
+    ];
 
-  // Mix adaptive background music bed with sidechain compression if provided
-  if (opts.musicBedPath && fs.existsSync(opts.musicBedPath)) {
-    const withMusic = path.join(opts.workDir, `music_${Date.now()}.mp4`);
-    const mv = Math.max(0.08, Math.min(0.65, opts.musicVolume ?? 0.22));
-    try {
-      await runFfmpegClipRender(
-        [
-          '-y',
-          '-threads',
-          '2',
-          '-i',
-          currentFile,
-          '-i',
-          opts.musicBedPath,
-          '-filter_complex',
-          `[0:a]aformat=sample_rates=44100:channel_layouts=stereo,asplit=2[fg][fgsc];[1:a]aloop=loop=-1:size=2e9,aresample=44100,aformat=channel_layouts=stereo,volume=${mv.toFixed(2)}[bed];[bed][fgsc]sidechaincompress=threshold=0.02:ratio=3.5:attack=45:release=350[duckedbed];[fg][duckedbed]amix=inputs=2:duration=first:dropout_transition=2,volume=1.7,acompressor=threshold=-15dB:ratio=2.8:attack=20:release=250:makeup=2dB[aout]`,
-          '-map',
-          '0:v:0',
-          '-map',
-          '[aout]',
-          '-dn',
-          '-sn',
-          '-c:v',
-          'copy',
-          '-c:a',
-          'aac',
-          '-b:a',
-          '128k',
-          '-ar',
-          '44100',
-          '-ac',
-          '2',
-          '-movflags',
-          '+faststart',
-          withMusic,
-        ],
-        60_000,
-        { signal: opts.signal }
+    if (hasMusic) {
+      const loudnormSuffix = hasLoudnorm ? `,loudnorm=I=${targetLufs}:TP=${truePeakDb}:LRA=11` : '';
+      args.push(
+        '-filter_complex',
+        `[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[fg][fgsc];[1:a]aloop=loop=-1:size=2e9,aresample=48000,aformat=channel_layouts=stereo,volume=${mv.toFixed(2)}[bed];[bed][fgsc]sidechaincompress=threshold=0.02:ratio=3.5:attack=45:release=350[duckedbed];[fg][duckedbed]amix=inputs=2:duration=first:dropout_transition=2,volume=1.7,acompressor=threshold=-15dB:ratio=2.8:attack=20:release=250:makeup=2dB${loudnormSuffix}[aout]`,
+        '-map',
+        '0:v:0',
+        '-map',
+        '[aout]',
+        '-c:v',
+        'copy',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        '-ar',
+        '48000',
+        '-ac',
+        '2'
       );
-      if (fs.existsSync(withMusic) && fs.statSync(withMusic).size > 8192) {
-        await fs.promises.rm(currentFile, { force: true }).catch(() => {});
-        currentFile = withMusic;
+    } else if (hasLoudnorm) {
+      args.push(
+        '-map',
+        '0:v:0',
+        '-map',
+        '0:a:0',
+        '-c:v',
+        'copy',
+        '-af',
+        `loudnorm=I=${targetLufs}:TP=${truePeakDb}:LRA=11`,
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        '-ar',
+        '48000',
+        '-ac',
+        '2'
+      );
+    } else {
+      args.push('-map', '0:v:0', '-map', '0:a:0', '-c', 'copy');
+    }
+
+    if (metaPath) {
+      args.push('-map_metadata', String(metaInputIdx), '-map_chapters', String(metaInputIdx));
+    }
+    args.push('-dn', '-sn', '-movflags', '+faststart', assembledPath);
+
+    try {
+      await runFfmpegClipRender(args, 75_000, { signal: opts.signal });
+      if (fs.existsSync(assembledPath) && fs.statSync(assembledPath).size > 8192) {
+        finalTempFile = assembledPath;
       }
     } catch {
-      await fs.promises.rm(withMusic, { force: true }).catch(() => {});
+      await fs.promises.rm(assembledPath, { force: true }).catch(() => {});
     }
-  }
 
-  // Embed real FFMETADATA1 chapter markers cleanly with zero re-encode
-  if (opts.chapters && opts.chapters.length > 0) {
-    const metaPath = path.join(opts.workDir, `chapters_${Date.now()}.txt`);
-    const withMeta = path.join(opts.workDir, `meta_${Date.now()}.mp4`);
-    const lines = [';FFMETADATA1'];
-    for (const ch of opts.chapters) {
-      lines.push(
-        '[CHAPTER]',
-        'TIMEBASE=1/1000',
-        `START=${Math.max(0, Math.round(ch.startSec * 1000))}`,
-        `END=${Math.max(100, Math.round(ch.endSec * 1000))}`,
-        `title=${sanitizeClipText(ch.title, 48)}`
-      );
+    if (!finalTempFile) {
+      const fbArgs: string[] = [
+        '-y',
+        ...baseInputArgs,
+        ...(metaPath ? ['-i', metaPath] : []),
+        '-map',
+        '0:v:0',
+        '-map',
+        '0:a:0',
+        ...(metaPath ? ['-map_metadata', '1', '-map_chapters', '1'] : []),
+        '-dn',
+        '-sn',
+        '-c',
+        'copy',
+        '-movflags',
+        '+faststart',
+        fallbackPath,
+      ];
+      await runFfmpegClipRender(fbArgs, 45_000, { signal: opts.signal });
+      finalTempFile = fallbackPath;
     }
-    await fs.promises.writeFile(metaPath, lines.join('\n') + '\n', 'utf8');
-    try {
-      await runFfmpegClipRender(
-        [
-          '-y',
-          '-i',
-          currentFile,
-          '-i',
-          metaPath,
-          '-map',
-          '0:v:0',
-          '-map',
-          '0:a:0',
-          '-map_metadata',
-          '1',
-          '-map_chapters',
-          '1',
-          '-dn',
-          '-sn',
-          '-c',
-          'copy',
-          '-movflags',
-          '+faststart',
-          withMeta,
-        ],
-        25_000,
-        { signal: opts.signal }
-      );
-      if (fs.existsSync(withMeta) && fs.statSync(withMeta).size > 8192) {
-        await fs.promises.rm(currentFile, { force: true }).catch(() => {});
-        currentFile = withMeta;
-      }
-    } catch {
-      await fs.promises.rm(withMeta, { force: true }).catch(() => {});
-    } finally {
-      await fs.promises.rm(metaPath, { force: true }).catch(() => {});
-    }
-  }
 
-  // Per-part EBU R128 loudness normalization (-14 LUFS / -1 dBTP) with zero video re-encode
-  if (opts.normalizeLoudness !== false) {
-    const targetLufs =
-      typeof opts.normalizeLoudness === 'object' && Number.isFinite(opts.normalizeLoudness.targetLufs)
-        ? Math.max(-24, Math.min(-9, opts.normalizeLoudness.targetLufs))
-        : -14;
-    const truePeakDb =
-      typeof opts.normalizeLoudness === 'object' && Number.isFinite(opts.normalizeLoudness.truePeakDb)
-        ? Math.max(-3, Math.min(0, opts.normalizeLoudness.truePeakDb))
-        : -1;
-    const normPath = path.join(opts.workDir, `loudnorm_${Date.now()}.mp4`);
-    try {
-      await runFfmpegClipRender(
-        [
-          '-y',
-          '-threads',
-          '2',
-          '-i',
-          currentFile,
-          '-map',
-          '0:v:0',
-          '-map',
-          '0:a:0',
-          '-c:v',
-          'copy',
-          '-af',
-          `loudnorm=I=${targetLufs}:TP=${truePeakDb}:LRA=11`,
-          '-c:a',
-          'aac',
-          '-b:a',
-          '192k',
-          '-ar',
-          '48000',
-          '-ac',
-          '2',
-          '-movflags',
-          '+faststart',
-          normPath,
-        ],
-        55_000,
-        { signal: opts.signal }
-      );
-      if (fs.existsSync(normPath) && fs.statSync(normPath).size > 8192) {
-        await fs.promises.rm(currentFile, { force: true }).catch(() => {});
-        currentFile = normPath;
-      }
-    } catch {
-      await fs.promises.rm(normPath, { force: true }).catch(() => {});
-    }
+    await moveFileCrossDeviceSafe(finalTempFile, opts.outputPath);
+    finalTempFile = null;
+  } finally {
+    if (listFile) await fs.promises.rm(listFile, { force: true }).catch(() => {});
+    if (metaPath) await fs.promises.rm(metaPath, { force: true }).catch(() => {});
+    if (finalTempFile) await fs.promises.rm(finalTempFile, { force: true }).catch(() => {});
+    await fs.promises.rm(assembledPath, { force: true }).catch(() => {});
+    await fs.promises.rm(fallbackPath, { force: true }).catch(() => {});
   }
-
-  await fs.promises.rename(currentFile, opts.outputPath);
 }
 
 export async function runTechnicalPartQc(opts: {
@@ -3346,6 +3475,8 @@ export async function runTechnicalPartQc(opts: {
   fileName: string;
   filePath: string;
   targetLufs?: number;
+  precomputedIntegrity?: Awaited<ReturnType<typeof verifyRenderedMp4Integrity>>;
+  deepScan?: boolean;
 }): Promise<CineStudioPostRenderPartQc> {
   const notes: string[] = [];
   const targetLufs = typeof opts.targetLufs === 'number' ? opts.targetLufs : -14;
@@ -3365,7 +3496,7 @@ export async function runTechnicalPartQc(opts: {
     };
   }
 
-  const integrity = await verifyRenderedMp4Integrity(opts.filePath, 1.5);
+  const integrity = opts.precomputedIntegrity ?? (await verifyRenderedMp4Integrity(opts.filePath, 1.5));
   const width = integrity.spec?.width || 0;
   const height = integrity.spec?.height || 0;
   const hasAudio = Boolean(integrity.spec?.hasAudio);
@@ -3381,28 +3512,34 @@ export async function runTechnicalPartQc(opts: {
     notes.push('RESOLUTION_TOO_LOW');
   }
 
-  const [blackFrameDetected, silenceDetected] = await Promise.all([
-    new Promise<boolean>((resolve) => {
-      execFile(
-        FFMPEG_BIN,
-        ['-v', 'info', '-i', opts.filePath, '-vf', 'blackdetect=d=1.2:pix_th=0.08', '-an', '-f', 'null', '-'],
-        { timeout: 14_000 },
-        (_err, _stdout, stderr) => {
-          resolve(/black_duration:\s*[0-9.]+/.test(String(stderr || '')));
-        }
-      );
-    }),
-    new Promise<boolean>((resolve) => {
-      execFile(
-        FFMPEG_BIN,
-        ['-v', 'info', '-i', opts.filePath, '-vn', '-af', 'silencedetect=n=-45dB:d=2.8', '-f', 'null', '-'],
-        { timeout: 12_000 },
-        (_err, _stdout, stderr) => {
-          resolve(/silence_duration:\s*[0-9.]+/.test(String(stderr || '')));
-        }
-      );
-    }),
-  ]);
+  const shouldDeepScan = typeof opts.deepScan === 'boolean' ? opts.deepScan : ENV.cineDeepQc;
+  let blackFrameDetected = false;
+  let silenceDetected = false;
+
+  if (shouldDeepScan) {
+    [blackFrameDetected, silenceDetected] = await Promise.all([
+      new Promise<boolean>((resolve) => {
+        execFile(
+          FFMPEG_BIN,
+          ['-v', 'info', '-i', opts.filePath, '-vf', 'blackdetect=d=1.2:pix_th=0.08', '-an', '-f', 'null', '-'],
+          { timeout: 14_000 },
+          (_err, _stdout, stderr) => {
+            resolve(/black_duration:\s*[0-9.]+/.test(String(stderr || '')));
+          }
+        );
+      }),
+      new Promise<boolean>((resolve) => {
+        execFile(
+          FFMPEG_BIN,
+          ['-v', 'info', '-i', opts.filePath, '-vn', '-af', 'silencedetect=n=-45dB:d=2.8', '-f', 'null', '-'],
+          { timeout: 12_000 },
+          (_err, _stdout, stderr) => {
+            resolve(/silence_duration:\s*[0-9.]+/.test(String(stderr || '')));
+          }
+        );
+      }),
+    ]);
+  }
 
   if (blackFrameDetected) notes.push('BLACK_FRAMES_DETECTED');
   if (silenceDetected) notes.push('ACCIDENTAL_SILENCE_DETECTED');

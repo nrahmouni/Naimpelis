@@ -18,8 +18,11 @@ import {
   buildAssSubtitleDocument,
   buildCameraMotionFilter,
   buildFramingVideoFilter,
+  buildVideoColorGradeFilter,
   chunkWordsForDynamicCaptions,
   estimateWordTimestampsProportional,
+  moveFileCrossDeviceSafe,
+  runTechnicalPartQc,
 } from '../server/services/cineStudioEngine';
 import type { CineStudioSceneClip } from '../shared/cineStudioTypes';
 
@@ -261,9 +264,19 @@ describe('CineStudio Pro 2.0 compatibility, schema, subtitles, prosody and QC', 
       durationSec: 5,
       applyCamera: true,
     });
-    expect(hybrid).toContain('boxblur=');
+    expect(hybrid).toContain('boxblur=6:1');
+    expect(hybrid).toContain('scale=96:170');
     expect(hybrid).toContain('overlay=');
-    expect(hybrid).toContain('zoompan=');
+    expect(hybrid).toContain('crop=');
+    expect(
+      buildCameraMotionFilter({
+        camera: 'slow_zoom_in',
+        targetW: 1080,
+        targetH: 1920,
+        durationSec: 5,
+        fastMode: false,
+      })
+    ).toContain('zoompan=');
 
     const blackBars = buildFramingVideoFilter({
       aspectRatio: '9:16',
@@ -431,4 +444,68 @@ describe('CineStudio Pro 2.0 compatibility, schema, subtitles, prosody and QC', 
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   }, 30_000);
+
+  it('applies color grade on foreground only in blur modes, uses lighter unsharp, moves files safely, and supports fast QC', async () => {
+    const os = await import('os');
+    const grade = buildVideoColorGradeFilter('topaz_4k_crisp');
+    expect(grade).toContain('unsharp=3:3:0.65:3:3:0.0');
+
+    const hybridGraded = buildFramingVideoFilter({
+      aspectRatio: '9:16',
+      reframeMode: 'cinematic_hybrid',
+      targetW: 1080,
+      targetH: 1920,
+      vPrep: 'setpts=PTS-STARTPTS',
+      pan: 0.5,
+      dynamicZoom: false,
+      camera: 'static',
+      durationSec: 4,
+      applyCamera: true,
+      fgColorFilter: grade,
+    });
+    expect(hybridGraded).toContain('scale=96:170');
+    expect(hybridGraded).toContain('boxblur=6:1');
+    const fgIdx = hybridGraded.indexOf('[fg]');
+    const unsharpIdx = hybridGraded.indexOf('unsharp=3:3:0.65:3:3:0.0');
+    const overlayIdx = hybridGraded.indexOf('[bgblur][fgsc]overlay=');
+    expect(fgIdx).toBeGreaterThan(-1);
+    expect(unsharpIdx).toBeGreaterThan(fgIdx);
+    expect(overlayIdx).toBeGreaterThan(unsharpIdx);
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cinestudio-speed-'));
+    try {
+      const src = path.join(tmp, 'a.txt');
+      const dst = path.join(tmp, 'b.txt');
+      fs.writeFileSync(src, 'ok', 'utf8');
+      await moveFileCrossDeviceSafe(src, dst);
+      expect(fs.existsSync(src)).toBe(false);
+      expect(fs.readFileSync(dst, 'utf8')).toBe('ok');
+
+      const fakePart = path.join(tmp, 'part-1.mp4');
+      fs.writeFileSync(fakePart, 'placeholder', 'utf8');
+      const qc = await runTechnicalPartQc({
+        partNumber: 1,
+        fileName: 'Part_01.mp4',
+        filePath: fakePart,
+        targetLufs: -14,
+        deepScan: false,
+        precomputedIntegrity: {
+          ok: true,
+          spec: { codec: 'h264', width: 1080, height: 1920, audioCodec: 'aac', hasAudio: true },
+          durationSec: 4.5,
+          hasFastStart: true,
+          sizeBytes: 123456,
+        },
+      });
+      expect(qc.passed).toBe(true);
+      expect(qc.width).toBe(1080);
+      expect(qc.height).toBe(1920);
+      expect(qc.hasAudio).toBe(true);
+      expect(qc.durationSec).toBe(4.5);
+      expect(qc.blackFrameDetected).toBe(false);
+      expect(qc.silenceDetected).toBe(false);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
