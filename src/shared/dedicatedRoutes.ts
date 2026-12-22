@@ -1187,21 +1187,25 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
 
   if (seg0 === 'futbol' || seg0 === 'deportes') {
     if (seg1) {
-      if (slugify(seg1) === 'rbtv') {
+      const seg1Slug = slugify(seg1);
+      if (seg1Slug === 'rbtv' || seg1Slug === 'en-directo') {
         return { kind: 'world', world: 'futbol', futbolTab: 'rbtv', roomId: queryRoomId };
       }
-      if (slugify(seg1) === 'globo') {
+      if (seg1Slug === 'partidos') {
+        return { kind: 'world', world: 'futbol', futbolTab: 'matches', roomId: queryRoomId };
+      }
+      if (seg1Slug === 'globo') {
         return { kind: 'world', world: 'futbol', futbolTab: 'globe', roomId: queryRoomId };
       }
-      const cfg = FOOTBALL_SCOPE_MAP[slugify(seg1)] || FOOTBALL_SCOPE_MAP[seg1];
+      const cfg = FOOTBALL_SCOPE_MAP[seg1Slug] || FOOTBALL_SCOPE_MAP[seg1];
       if (cfg) {
         return { kind: 'footballScope', scope: cfg.scope, config: cfg, roomId: queryRoomId };
       }
       return {
         kind: 'footballScope',
-        scope: slugify(seg1),
+        scope: seg1Slug,
         config: {
-          scope: slugify(seg1),
+          scope: seg1Slug,
           labelEs: `Fútbol · ${segments[1]}`,
           labelCa: `Futbol · ${segments[1]}`,
           labelEn: `Football · ${segments[1]}`,
@@ -1212,7 +1216,7 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
         roomId: queryRoomId,
       };
     }
-    return { kind: 'world', world: 'futbol', futbolTab: 'matches', roomId: queryRoomId };
+    return { kind: 'world', world: 'futbol', futbolTab: 'rbtv', roomId: queryRoomId };
   }
 
   if (seg0 === 'juegos') {
@@ -1387,6 +1391,8 @@ export function buildCanonicalRoute(
             ? '/deportes/clasificaciones'
             : input.futbolTab === 'news'
             ? '/deportes/noticias'
+            : input.futbolTab === 'matches'
+            ? '/deportes/partidos'
             : '/deportes';
       } else if (input.world === 'champions') {
         basePath = '/champions';

@@ -26,7 +26,8 @@ import type { WorldId } from '../store/useAppStore';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import { shareDedicatedLink } from '../utils/shareDedicatedLink';
-import type { CanonicalLinkInput } from '../shared/dedicatedRoutes';
+import { slugify, type CanonicalLinkInput } from '../shared/dedicatedRoutes';
+import { parseRbtvTrackId } from '../../shared/rbtvChannelPriority';
 import { CinemaPlaybackDocks } from './player/CinemaPlaybackDocks';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { useHalftimeChiringuitoBreak } from '../hooks/useHalftimeChiringuitoBreak';
@@ -242,6 +243,20 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
   });
 
   const handleShareCurrentMedia = () => {
+    const activeTracks = effectiveVideoState.tracks || [];
+    const safeTrackIdx =
+      typeof effectiveVideoState.activeTrackIndex === 'number' &&
+      effectiveVideoState.activeTrackIndex >= 0 &&
+      effectiveVideoState.activeTrackIndex < activeTracks.length
+        ? effectiveVideoState.activeTrackIndex
+        : activeTracks.findIndex(
+            (tr) =>
+              Boolean(effectiveVideoState.rawSourceUrl) &&
+              tr.sourceUrl === effectiveVideoState.rawSourceUrl
+          );
+    const activeTrack = safeTrackIdx >= 0 ? activeTracks[safeTrackIdx] : undefined;
+    const parsedRbtvTrack = parseRbtvTrackId(activeTrack?.id);
+
     let target: CanonicalLinkInput = { kind: 'home' };
     if (effectiveVideoState.seriesMeta) {
       target = {
@@ -264,6 +279,13 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
         homeTeam: activeSportsMatch.homeTeam,
         awayTeam: activeSportsMatch.awayTeam,
       };
+    } else if (parsedRbtvTrack) {
+      const cleanSlug = slugify(effectiveVideoState.title || '');
+      target = {
+        kind: 'match',
+        id: `rbtv-match-${parsedRbtvTrack.matchId}`,
+        slug: cleanSlug || `rbtv-match-${parsedRbtvTrack.matchId}`,
+      };
     } else if (effectiveVideoState.isLive) {
       const matchedTdt = tdtChannels.find(
         (ch) =>
@@ -281,20 +303,12 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
       target = { kind: 'movie', title: effectiveVideoState.title };
     }
 
-    const activeTracks = effectiveVideoState.tracks || [];
-    const safeTrackIdx =
-      typeof effectiveVideoState.activeTrackIndex === 'number' &&
-      effectiveVideoState.activeTrackIndex >= 0 &&
-      effectiveVideoState.activeTrackIndex < activeTracks.length
-        ? effectiveVideoState.activeTrackIndex
-        : activeTracks.findIndex(
-            (tr) =>
-              Boolean(effectiveVideoState.rawSourceUrl) &&
-              tr.sourceUrl === effectiveVideoState.rawSourceUrl
-          );
-    const activeTrack = safeTrackIdx >= 0 ? activeTracks[safeTrackIdx] : undefined;
     const isLiveShare = target.kind === 'match' || target.kind === 'channel';
-    const shareSignalUrl = activeTrack?.sourceUrl || effectiveVideoState.rawSourceUrl || undefined;
+    // Native RBTV tracks carry expiring signed HLS tokens in sourceUrl; share the stable
+    // track ID (`rbtv-live-<matchId>-<streamId>-<variant>`) so recipients resolve fresh URLs.
+    const shareSignalUrl = parsedRbtvTrack
+      ? undefined
+      : activeTrack?.sourceUrl || effectiveVideoState.rawSourceUrl || undefined;
     const shareChannelLabel = activeTrack?.label || undefined;
     const shareChannelId = activeTrack?.id || shareChannelLabel;
     const shareTrackIdx = safeTrackIdx >= 0 ? safeTrackIdx : undefined;

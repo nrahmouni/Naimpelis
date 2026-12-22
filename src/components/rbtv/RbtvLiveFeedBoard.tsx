@@ -40,6 +40,7 @@ import type {
   RbtvSportCountEntry,
 } from './rbtvTypes';
 import { buildRbtvProxyUrl, buildSportsMatchFromRbtv } from './rbtvFixtureSignals';
+import { prioritizeRbtvChannels } from '../../../shared/rbtvChannelPriority';
 import { BentoMatchCard } from '../sports/BentoMatchCard';
 
 type RbtvStatusTab = 'all' | 'live' | 'upcoming' | 'finished';
@@ -416,11 +417,17 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   const handlePlaySpecificChannel = (
     match: RbtvLiveMatchItem,
     streamsResponse: RbtvMatchStreamsResponse,
-    channelIndex: number
+    channel: RbtvResolvedChannel
   ) => {
     triggerHaptic('success');
     const sportsMatch = buildSportsMatchFromRbtv(match, streamsResponse);
-    onPlaySportsMatch(sportsMatch, channelIndex);
+    const primaryId = `rbtv-live-${match.matchId}-${channel.streamId}-p`;
+    const streamPrefix = `rbtv-live-${match.matchId}-${channel.streamId}-`;
+    let trackIdx = sportsMatch.channels.findIndex((tr) => tr.id === primaryId);
+    if (trackIdx < 0) {
+      trackIdx = sportsMatch.channels.findIndex((tr) => tr.id.startsWith(streamPrefix));
+    }
+    onPlaySportsMatch(sportsMatch, trackIdx >= 0 ? trackIdx : 0);
   };
 
   const handlePlaySecondary = (match: RbtvLiveMatchItem, ch: RbtvResolvedChannel) => {
@@ -693,7 +700,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                       <p className="text-xs text-zinc-400 py-1">{expandedErr}</p>
                     ) : expandedData && expandedData.channels.length > 0 ? (
                       <div className="flex flex-wrap gap-2">
-                        {expandedData.channels.map((ch, cIdx) => (
+                        {prioritizeRbtvChannels(expandedData.channels).map((ch, cIdx) => (
                           <div
                             key={`${expandedMatch.matchId}-${ch.streamId}-${cIdx}`}
                             className="inline-flex items-center gap-1 rounded-xl bg-black/50 border border-white/[0.1] p-1"
@@ -702,7 +709,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                               type="button"
                               data-tv-focusable="true"
                               onClick={() =>
-                                handlePlaySpecificChannel(expandedMatch, expandedData, cIdx)
+                                handlePlaySpecificChannel(expandedMatch, expandedData, ch)
                               }
                               className="min-h-9 px-3 rounded-lg hover:bg-white hover:text-black text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
                             >

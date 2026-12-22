@@ -1,6 +1,7 @@
 import type { AppLanguage, SportsMatch, StreamTrack } from '../../types';
 import type { RbtvLiveCatalogResponse, RbtvLiveMatchItem, RbtvMatchStreamsResponse } from './rbtvTypes';
 import { isNativeRbtvSignal, matchesFootballFixtureIdentity, fixtureKickoffMs, type FootballFixtureTarget } from '../../../shared/footballFixtureIdentity';
+import { detectRbtvChannelLang, prioritizeRbtvChannels } from '../../../shared/rbtvChannelPriority';
 
 export function formatKickoffTime(kickoffMs: number): string {
   if (!kickoffMs || !Number.isFinite(kickoffMs)) return '--:--';
@@ -37,13 +38,15 @@ export function buildSportsMatchFromRbtv(
   resolved: RbtvMatchStreamsResponse
 ): SportsMatch {
   const tracks: StreamTrack[] = [];
+  const orderedChannels = prioritizeRbtvChannels(resolved.channels || []);
 
-  for (const ch of resolved.channels) {
+  for (const ch of orderedChannels) {
+    const detectedLang = detectRbtvChannelLang(ch.label);
     if (ch.signedPrimaryUrl) {
       tracks.push({
         id: `rbtv-live-${item.matchId}-${ch.streamId}-p`,
         label: `RBTV+ · ${ch.label}`,
-        lang: 'UND',
+        lang: detectedLang,
         quality: 'HD',
         sourceUrl: buildRbtvProxyUrl(ch.signedPrimaryUrl, ch.referer),
         referer: ch.referer,
@@ -54,7 +57,7 @@ export function buildSportsMatchFromRbtv(
       tracks.push({
         id: `rbtv-live-${item.matchId}-${ch.streamId}-b${bIdx}`,
         label: `RBTV+ · ${ch.label} (Mirror ${bIdx + 1})`,
-        lang: 'UND',
+        lang: detectedLang,
         quality: 'HD',
         sourceUrl: buildRbtvProxyUrl(backupUrl, ch.referer),
         referer: ch.referer,

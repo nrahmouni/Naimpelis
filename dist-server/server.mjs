@@ -38514,6 +38514,74 @@ var init_rbtvTeamCrestResolver = __esm({
   }
 });
 
+// shared/rbtvChannelPriority.ts
+function parseRbtvTrackId(raw) {
+  const m = RBTV_TRACK_ID_RE.exec(String(raw || "").trim());
+  if (!m) return null;
+  const matchId = Number.parseInt(m[1], 10);
+  const streamId = Number.parseInt(m[2], 10);
+  if (!Number.isSafeInteger(matchId) || matchId <= 0) return null;
+  if (!Number.isSafeInteger(streamId) || streamId <= 0) return null;
+  return { matchId, streamId, variant: m[3].toLowerCase() };
+}
+function normalizeChannelLabel(rawLabel) {
+  return String(rawLabel || "").replace(/^\s*rbtv\+?\s*[·:\-|]\s*/i, "").replace(/\s*\(\s*mirror\s*\d+\s*\)\s*$/i, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+}
+function getRbtvChannelPriorityTier(rawLabel) {
+  const clean = normalizeChannelLabel(rawLabel);
+  if (!clean) return 4;
+  if (MOVISTAR_2_RE.test(clean)) return 0;
+  if (MOVISTAR_ANY_RE.test(clean)) return 1;
+  if (ARABIC_RE.test(clean)) return 4;
+  if (DAZN_SPANISH_RE.test(clean) || SPAIN_BROADCASTER_RE.test(clean)) return 2;
+  if (EXPLICIT_SPAIN_SPANISH_RE.test(clean)) return 2;
+  if (LALIGA_RE.test(clean) && !EXPLICIT_NON_SPANISH_RE.test(clean)) return 2;
+  if (LATAM_SPANISH_RE.test(clean) || LATAM_NETWORK_REGIONAL_RE.test(clean) || LATAM_LANG_TAG_RE.test(clean) && !EXPLICIT_NON_SPANISH_RE.test(clean)) {
+    return 3;
+  }
+  return 4;
+}
+function detectRbtvChannelLang(rawLabel) {
+  const tier = getRbtvChannelPriorityTier(rawLabel);
+  if (tier <= 2) return "ES";
+  if (tier === 3) return "LAT";
+  const clean = normalizeChannelLabel(rawLabel);
+  if (clean && ENGLISH_CHANNEL_RE.test(clean)) return "EN";
+  return "UND";
+}
+function prioritizeRbtvChannels(channels) {
+  return channels.map((item, idx) => ({ item, idx, tier: getRbtvChannelPriorityTier(item.label) })).sort((a, b) => a.tier - b.tier || a.idx - b.idx).map((entry) => entry.item);
+}
+function selectRbtvChannelsToResolve(metas, limit = 6, requiredStreamId) {
+  const prioritized = prioritizeRbtvChannels(metas);
+  const selected = prioritized.slice(0, limit);
+  if (typeof requiredStreamId === "number" && requiredStreamId > 0 && !selected.some((m) => m.streamId === requiredStreamId)) {
+    const required = prioritized.find((m) => m.streamId === requiredStreamId);
+    if (required) {
+      selected.push(required);
+    }
+  }
+  return selected;
+}
+var RBTV_TRACK_ID_RE, MOVISTAR_2_RE, MOVISTAR_ANY_RE, EXPLICIT_NON_SPANISH_RE, EXPLICIT_SPAIN_SPANISH_RE, SPAIN_BROADCASTER_RE, DAZN_SPANISH_RE, LALIGA_RE, ARABIC_RE, LATAM_SPANISH_RE, LATAM_NETWORK_REGIONAL_RE, LATAM_LANG_TAG_RE, ENGLISH_CHANNEL_RE;
+var init_rbtvChannelPriority = __esm({
+  "shared/rbtvChannelPriority.ts"() {
+    RBTV_TRACK_ID_RE = /^rbtv-live-(\d+)-(\d+)-(p|b\d+)$/i;
+    MOVISTAR_2_RE = /\bmovistar(?:\s*plus|\+)?\s*2\b/i;
+    MOVISTAR_ANY_RE = /\bmovistar\d*\b|\bm\+\s*(?:laliga|liga|deportes|vamos|futbol|champions|plus|\d+)\b|\bm\.\s*(?:laliga|liga|deportes|vamos|champions)\b/i;
+    EXPLICIT_NON_SPANISH_RE = /\b(?:en|eng|english|uk|gb|us|usa|aus|fr|fre|french|de|ger|german|it|ita|italian|pt|por|portuguese|br|bra|brazil|arabic|arab|nl|dutch|pl|polish|tr|turkish|ru|russian|zh|cn|hk|tw)\b/i;
+    EXPLICIT_SPAIN_SPANISH_RE = /\b(?:es|esp|spa|espanol|castellano|spanish|spain|espana)\b|\((?:es|esp|spa)\)|\[(?:es|esp|spa)\]/i;
+    SPAIN_BROADCASTER_RE = /\b(?:vamos|gol\s*play|gol\s*tv|gol\s*stadium|teledeporte|tdp|rtve|la\s*1|la\s*2|tve|cuatro|telecinco|antena\s*3|esport\s*3|tv3|real\s*madrid\s*tv|barca\s*one)\b|#vamos/i;
+    DAZN_SPANISH_RE = /\bdazn\b.*\b(?:es|esp|laliga|espana|spanish|espanol)\b|\b(?:es|esp|laliga)\b.*\bdazn\b/i;
+    LALIGA_RE = /\blaliga\b/i;
+    ARABIC_RE = /\b(?:bein\s*sports?\s*(?:ar|arabic|mena|max\s*ar)|ssc\b|al\s*kass|abu\s*dhabi\s*sports?)\b/i;
+    LATAM_SPANISH_RE = /\b(?:espn\s*deportes|fox\s*deportes|telemundo(?:\s*deportes)?|tudn|univision|unimas|dsports|directv|tyc\s*sports?|win\s*sports?|goltv|claro\s*sports?|caliente\s*tv|tv\s*azteca|azteca\s*(?:7|deportes)|caracol|rcn|telefe|tv\s*publica|vix\+?)\b/i;
+    LATAM_NETWORK_REGIONAL_RE = /\b(?:espn|fox\s*sports?|tnt\s*sports?|disney\+?|star\+?)\b.*\b(?:mx|mex|ar|arg|co|col|cl|chi|pe|per|ec|ecu|uy|uru|lat|latam|sur|norte|deportes|es|esp|spanish|espanol)\b/i;
+    LATAM_LANG_TAG_RE = /\b(?:lat|latam|mx|mex|arg|col|esp\s*lat)\b|\((?:lat|mx|arg)\)|\[(?:lat|mx|arg)\]/i;
+    ENGLISH_CHANNEL_RE = /\b(?:en|eng|english|us|usa|uk|gb|aus|fubo|sky\s*sports?|tnt\s*sports?\s*uk|bt\s*sport|peacock|nbc|cbs|paramount|espn\+|espn\s*us|optus|supersport|tsn|sportsnet|premier\s*sports?|itv|bbc|stan\s*sport)\b/i;
+  }
+});
+
 // server/services/rbtv/rbtvLiveFeedService.ts
 var rbtvLiveFeedService_exports = {};
 __export(rbtvLiveFeedService_exports, {
@@ -38719,7 +38787,7 @@ async function resolveSingleRbtvStream(params) {
   return parseStreamDetailPayload(env.payload, rbSession);
 }
 async function fetchRbtvMatchStreams(params) {
-  const { matchId, sportType, relativePath } = params;
+  const { matchId, sportType, relativePath, requiredStreamId } = params;
   const { langCode } = normalizeRbtvLang(params.lang);
   const detailSig = await fetchMatchSignature(matchId, sportType, langCode);
   const detailResp = await fetchRbtvProto(
@@ -38727,8 +38795,9 @@ async function fetchRbtvMatchStreams(params) {
   );
   const env = unwrapProtoEnvelope(detailResp.body);
   const streamMetas = env.payload ? parseMatchDetailStreams(env.payload) : [];
+  const selectedMetas = selectRbtvChannelsToResolve(streamMetas, 6, requiredStreamId);
   const resolvedSettled = await Promise.all(
-    streamMetas.slice(0, 6).map(async (meta) => {
+    selectedMetas.map(async (meta) => {
       try {
         const decoded = await resolveSingleRbtvStream({
           matchId,
@@ -38751,7 +38820,9 @@ async function fetchRbtvMatchStreams(params) {
       }
     })
   );
-  const channels = resolvedSettled.filter((c) => c !== null);
+  const channels = prioritizeRbtvChannels(
+    resolvedSettled.filter((c) => c !== null)
+  );
   const cleanRel = relativePath && /^\/[a-z0-9/_-]+\.html$/i.test(relativePath.trim()) ? relativePath.trim() : "";
   const embedFallbacks = cleanRel ? RBTV_PORTAL_ORIGINS.map((origin) => `${origin}/es${cleanRel}`) : [];
   return {
@@ -38766,6 +38837,7 @@ var init_rbtvLiveFeedService = __esm({
   "server/services/rbtv/rbtvLiveFeedService.ts"() {
     init_lruCache2();
     init_rbtvTeamCrestResolver();
+    init_rbtvChannelPriority();
     init_rbtvProtoDecoder();
     RBTV_CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     ALLOWED_API_ORIGINS = [
@@ -99018,6 +99090,10 @@ async function getSharedGoalPosterFile(clipId) {
   return fs28.existsSync(filePath) ? filePath : null;
 }
 
+// server/routes/deepLinkResolver.ts
+init_rbtvLiveFeedService();
+init_rbtvChannelPriority();
+
 // src/shared/dedicatedRoutes.ts
 var DEFAULT_PUBLIC_ORIGIN = "https://riffantv.duckdns.org";
 var CONFIGURED_PUBLIC_BASE_URL = typeof import.meta !== "undefined" && typeof import.meta.env?.VITE_PUBLIC_BASE_URL === "string" ? String(import.meta.env?.VITE_PUBLIC_BASE_URL || "").trim().replace(/\/+$/, "") : "";
@@ -99937,21 +100013,25 @@ function parseAppRoute(pathname, search = "") {
   }
   if (seg0 === "futbol" || seg0 === "deportes") {
     if (seg1) {
-      if (slugify(seg1) === "rbtv") {
+      const seg1Slug = slugify(seg1);
+      if (seg1Slug === "rbtv" || seg1Slug === "en-directo") {
         return { kind: "world", world: "futbol", futbolTab: "rbtv", roomId: queryRoomId };
       }
-      if (slugify(seg1) === "globo") {
+      if (seg1Slug === "partidos") {
+        return { kind: "world", world: "futbol", futbolTab: "matches", roomId: queryRoomId };
+      }
+      if (seg1Slug === "globo") {
         return { kind: "world", world: "futbol", futbolTab: "globe", roomId: queryRoomId };
       }
-      const cfg = FOOTBALL_SCOPE_MAP[slugify(seg1)] || FOOTBALL_SCOPE_MAP[seg1];
+      const cfg = FOOTBALL_SCOPE_MAP[seg1Slug] || FOOTBALL_SCOPE_MAP[seg1];
       if (cfg) {
         return { kind: "footballScope", scope: cfg.scope, config: cfg, roomId: queryRoomId };
       }
       return {
         kind: "footballScope",
-        scope: slugify(seg1),
+        scope: seg1Slug,
         config: {
-          scope: slugify(seg1),
+          scope: seg1Slug,
           labelEs: `F\xFAtbol \xB7 ${segments[1]}`,
           labelCa: `Futbol \xB7 ${segments[1]}`,
           labelEn: `Football \xB7 ${segments[1]}`,
@@ -99962,7 +100042,7 @@ function parseAppRoute(pathname, search = "") {
         roomId: queryRoomId
       };
     }
-    return { kind: "world", world: "futbol", futbolTab: "matches", roomId: queryRoomId };
+    return { kind: "world", world: "futbol", futbolTab: "rbtv", roomId: queryRoomId };
   }
   if (seg0 === "juegos") {
     if (seg1) {
@@ -100108,7 +100188,7 @@ function buildCanonicalRoute(input, opts) {
         const root = input.cineTab === "series" ? "/series" : "/cine";
         basePath = input.cineCategory ? `${root}/${slugify(input.cineCategory)}` : root;
       } else if (input.world === "futbol") {
-        basePath = input.futbolTab === "rbtv" ? "/deportes/rbtv" : input.futbolTab === "globe" ? "/deportes/globo" : input.futbolTab === "channels" ? "/deportes/canales" : input.futbolTab === "standings" ? "/deportes/clasificaciones" : input.futbolTab === "news" ? "/deportes/noticias" : "/deportes";
+        basePath = input.futbolTab === "rbtv" ? "/deportes/rbtv" : input.futbolTab === "globe" ? "/deportes/globo" : input.futbolTab === "channels" ? "/deportes/canales" : input.futbolTab === "standings" ? "/deportes/clasificaciones" : input.futbolTab === "news" ? "/deportes/noticias" : input.futbolTab === "matches" ? "/deportes/partidos" : "/deportes";
       } else if (input.world === "champions") {
         basePath = "/champions";
       } else if (input.world === "tv") {
@@ -100529,10 +100609,134 @@ function resolveChannelTarget(channelSlug, channelIdAlias, origin) {
     }
   };
 }
-async function resolveMatchTarget(matchIdOrSlug, origin) {
+function buildServerRbtvProxyUrl(rawUrl, referer) {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed || trimmed.startsWith("/")) return trimmed;
+  const refParam = referer && /^https?:\/\//i.test(referer) ? `&referer=${encodeURIComponent(referer)}` : "";
+  return `/api/hls-proxy/stream.m3u8?url=${encodeURIComponent(trimmed)}${refParam}`;
+}
+function mapRbtvSportId(sportType) {
+  if (sportType === 1) return "soccer";
+  if (sportType === 2) return "basketball";
+  if (sportType === 3) return "tennis";
+  if (sportType === 7) return "motor";
+  return "other";
+}
+function humanizeMatchSlug(rawSlug) {
+  const clean = String(rawSlug || "").replace(/^rbtv-match-\d+$/i, "").replace(/[-_]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!clean) return { title: "Partido en Directo" };
+  const toTitleCase = (s) => s.replace(/\b([a-z0-9])/gi, (m) => m.toUpperCase());
+  const parts = clean.split(/\s+vs\s+/i);
+  if (parts.length === 2 && parts[0].trim() && parts[1].trim()) {
+    const homeTeam = toTitleCase(parts[0].trim());
+    const awayTeam = toTitleCase(parts[1].trim());
+    return { title: `${homeTeam} vs ${awayTeam}`, homeTeam, awayTeam };
+  }
+  return { title: toTitleCase(clean) };
+}
+async function resolveRbtvMatchTarget(params) {
+  const { matchId, streamId, matchIdOrSlug, origin } = params;
+  let item = await fetchRbtvLiveCatalog(0, "es").then((cat) => cat.matches.find((m) => m.matchId === matchId) || null).catch(() => null);
+  if (!item) {
+    item = await fetchRbtvLiveCatalog(1, "es").then((cat) => cat.matches.find((m) => m.matchId === matchId) || null).catch(() => null);
+  }
+  const sportType = item?.sportType ?? 1;
+  const streamsRes = await fetchRbtvMatchStreams({
+    matchId,
+    sportType,
+    lang: "es",
+    relativePath: item?.relativePath || "",
+    requiredStreamId: streamId
+  }).catch(() => null);
+  const orderedChannels = prioritizeRbtvChannels(streamsRes?.channels || []);
+  const tracks = [];
+  for (const ch of orderedChannels) {
+    const detectedLang = detectRbtvChannelLang(ch.label);
+    if (ch.signedPrimaryUrl) {
+      tracks.push({
+        id: `rbtv-live-${matchId}-${ch.streamId}-p`,
+        label: `RBTV+ \xB7 ${ch.label}`,
+        lang: detectedLang,
+        quality: "HD",
+        sourceUrl: buildServerRbtvProxyUrl(ch.signedPrimaryUrl, ch.referer),
+        referer: ch.referer,
+        resolverType: "direct_hls"
+      });
+    }
+    ch.signedBackupUrls.forEach((backupUrl, bIdx) => {
+      tracks.push({
+        id: `rbtv-live-${matchId}-${ch.streamId}-b${bIdx}`,
+        label: `RBTV+ \xB7 ${ch.label} (Mirror ${bIdx + 1})`,
+        lang: detectedLang,
+        quality: "HD",
+        sourceUrl: buildServerRbtvProxyUrl(backupUrl, ch.referer),
+        referer: ch.referer,
+        resolverType: "direct_hls"
+      });
+    });
+  }
+  if (!item && tracks.length === 0) {
+    return null;
+  }
+  const fallbackParsed = humanizeMatchSlug(matchIdOrSlug);
+  const homeTeam = item?.homeTeam?.name || fallbackParsed.homeTeam;
+  const awayTeam = item?.awayTeam?.name || fallbackParsed.awayTeam;
+  const titleLabel = item?.title || (homeTeam && awayTeam ? `${homeTeam} vs ${awayTeam}` : fallbackParsed.title);
+  const compLabel = item ? item.countryName ? `${item.countryName}: ${item.competitionName}` : item.competitionName || "En directo" : "En directo";
+  const route = homeTeam && awayTeam ? buildCanonicalRoute({ kind: "match", homeTeam, awayTeam }) : `/partido/${slugify(matchIdOrSlug) || `rbtv-match-${matchId}`}`;
+  return {
+    found: true,
+    kind: "match",
+    route,
+    match: {
+      id: `rbtv-match-${matchId}`,
+      title: titleLabel,
+      competition: compLabel,
+      sport: mapRbtvSportId(sportType),
+      time: item?.minuteText || "EN VIVO",
+      isLive: item ? item.phase === "live" || tracks.length > 0 : tracks.length > 0,
+      channels: tracks,
+      matchMeta: homeTeam && awayTeam ? {
+        homeTeam,
+        awayTeam,
+        homeLogo: item?.homeTeam?.logoUrl || void 0,
+        awayLogo: item?.awayTeam?.logoUrl || void 0,
+        homeScore: item && item.homeScore !== null ? String(item.homeScore) : void 0,
+        awayScore: item && item.awayScore !== null ? String(item.awayScore) : void 0,
+        leagueName: compLabel,
+        statusState: item?.phase || "live",
+        kickoffMs: item?.kickoffMs
+      } : void 0
+    },
+    og: {
+      title: `${titleLabel} en Directo \u2014 ${compLabel} | RiffanTV`,
+      description: truncateDesc(
+        `${compLabel} \xB7 Emisi\xF3n en directo HD en RiffanTV.`
+      ),
+      image: item?.competitionLogoUrl || item?.homeTeam?.logoUrl || void 0,
+      url: `${origin}${route}`,
+      type: "video.other"
+    }
+  };
+}
+async function resolveMatchTarget(matchIdOrSlug, origin, channelParam) {
   const cleanParam = decodeURIComponent(String(matchIdOrSlug || "")).trim();
   const cleanSlug = slugify(cleanParam);
   const leadingId = cleanParam.match(/^((?:fb-)?[a-z0-9]+)-/i)?.[1] || cleanParam;
+  const parsedRbtvTrack = parseRbtvTrackId(channelParam);
+  const rbtvSlugMatch = /^rbtv-match-(\d+)$/i.exec(cleanParam);
+  const rbtvMatchId = parsedRbtvTrack?.matchId ?? (rbtvSlugMatch ? Number.parseInt(rbtvSlugMatch[1], 10) : 0);
+  if (rbtvMatchId > 0) {
+    const rbtvResolved = await resolveRbtvMatchTarget({
+      matchId: rbtvMatchId,
+      streamId: parsedRbtvTrack?.streamId,
+      matchIdOrSlug: cleanParam,
+      origin
+    });
+    if (rbtvResolved) {
+      return rbtvResolved;
+    }
+  }
   const snap = getCachedFootballBoardSnapshot();
   let boardMatches = Array.isArray(snap?.matches) && snap.matches.length > 0 ? snap.matches : [];
   if (boardMatches.length === 0) {
@@ -100677,7 +100881,7 @@ async function resolveDeepLinkTarget(pathOrUrl, origin = PUBLIC_PRODUCTION_ORIGI
       break;
     }
     case "match":
-      result = await resolveMatchTarget(target.matchIdOrSlug, cleanOrigin);
+      result = await resolveMatchTarget(target.matchIdOrSlug, cleanOrigin, target.channelParam);
       break;
     case "game": {
       const route = buildCanonicalRoute({ kind: "game", gameId: target.gameId });
@@ -116160,12 +116364,14 @@ function registerRbtvRoutes(app2) {
     const { langKey } = normalizeRbtvLang(req.query.lang ?? "es");
     const rawRel = String(req.query.path || "").trim();
     const safeRelativePath = /^\/[a-z0-9/_-]+\.html$/i.test(rawRel) ? rawRel : "";
+    const requiredStreamId = parseBoundedPositiveInt(req.query.streamId) ?? void 0;
     try {
       const result = await fetchRbtvMatchStreams({
         matchId,
         sportType,
         lang: langKey,
-        relativePath: safeRelativePath
+        relativePath: safeRelativePath,
+        requiredStreamId
       });
       res.setHeader("Cache-Control", "no-store");
       res.json({ success: true, ...result });

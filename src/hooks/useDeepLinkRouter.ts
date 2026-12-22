@@ -18,6 +18,10 @@ import { decodeMusicTrackShare } from '../utils/musicDedupe';
 import { normalizeDeepLinkGameType } from '../utils/appSessionHelpers';
 import { showAppShareToast } from '../utils/shareDedicatedLink';
 import { getLastBackPopHandledAt } from '../lib/backInterceptor';
+import {
+  parseRbtvTrackId,
+  selectSharedMatchTrackIndex,
+} from '../../shared/rbtvChannelPriority';
 import type { RoomGameInviteType } from '../shared/protocol';
 import type { CatalogMovie, SpanishTdtChannel, SportsMatch, TvSeriesDetails } from '../types';
 
@@ -174,19 +178,6 @@ export function useDeepLinkRouter({
 
       const store = useAppStore.getState();
 
-      // Legacy RBTV shares identify the event in the channel ID, not the football board.
-      if (target.kind === 'match') {
-        const rbtvId = /^rbtv-live-(\d+)-\d+-(?:p|b\d+)$/i.exec(target.channelParam || '')?.[1];
-        if (rbtvId) {
-          const next = '/deportes/rbtv?event=' + encodeURIComponent(rbtvId);
-          window.history.replaceState(window.history.state, '', next);
-          lastObservedHrefRef.current = next;
-          store.setFutbolTab('rbtv');
-          enterWorldRef.current('futbol');
-          return;
-        }
-      }
-
       if (target.kind === 'world') {
         if (target.cineTab) store.setCineTab(target.cineTab);
         if (typeof target.cineCastellano === 'boolean') store.setCineCastellano(target.cineCastellano);
@@ -199,6 +190,35 @@ export function useDeepLinkRouter({
           store.setServerTab('overview');
         }
         enterWorldRef.current(target.world);
+        // Support legacy /deportes/rbtv?event=<matchId> links by resolving and playing the RBTV event.
+        if (target.world === 'futbol' && target.futbolTab === 'rbtv') {
+          const eventParam = new URLSearchParams(search).get('event')?.trim() || '';
+          if (/^\d{1,10}$/.test(eventParam)) {
+            setDeepLinkResolving(true);
+            try {
+              const res = await fetch(
+                `/api/resolve-link?path=${encodeURIComponent(`/partido/rbtv-match-${eventParam}`)}`,
+                { priority: 'high' }
+              );
+              const data = await res.json().catch(() => null);
+              if (
+                lastResolvedRouteKeyRef.current === routeKey &&
+                res.ok &&
+                data?.found &&
+                data.kind === 'match' &&
+                data.match?.channels?.length
+              ) {
+                const m = data.match as SportsMatch;
+                store.setRequestedMatchSlug(m.id);
+                void handlePlaySportsMatchRef.current(m, 0, new Set(), undefined, true, true);
+              }
+            } catch {
+              // fail gracefully inside En directo tab
+            } finally {
+              if (lastResolvedRouteKeyRef.current === routeKey) setDeepLinkResolving(false);
+            }
+          }
+        }
         if (target.world === 'music' && (target.musicTrackParam || target.musicQuery)) {
           void (async () => {
             const musicState = useMusicStore.getState();
@@ -392,55 +412,33 @@ export function useDeepLinkRouter({
         }
 
         if (data.kind === 'match' && data.match) {
-          enterWorldRef.current('futbol');
           const m = data.match as SportsMatch;
-          store.setRequestedMatchSlug(target.kind === 'match' ? target.matchIdOrSlug : m.id);
-          let chosenIdx = 0;
-          let hasExplicitSignal = false;
-          if (target.kind === 'match' && m.channels && m.channels.length > 0) {
-            const reqSignal = target.signalParam?.trim();
-            const reqChannel = target.channelParam?.trim().toLowerCase();
-            const reqTrackIdx = target.trackIndex;
-            let matched = -1;
-            if (reqSignal) {
-              matched = m.channels.findIndex(
-                (ch) => ch.sourceUrl === reqSignal || ch.resolvedStreamUrl === reqSignal
-              );
-            }
-            if (matched < 0 && reqChannel) {
-              matched = m.channels.findIndex(
-                (ch) =>
-                  String(ch.id || '').trim().toLowerCase() === reqChannel ||
-                  String(ch.label || '').trim().toLowerCase() === reqChannel ||
-                  String(ch.sourceUrl || '').trim().toLowerCase() === reqChannel
-              );
-              if (matched < 0) {
-                matched = m.channels.findIndex((ch) =>
-                  String(ch.label || '').toLowerCase().includes(reqChannel)
-                );
-              }
-            }
-            if (
-              matched < 0 &&
-              typeof reqTrackIdx === 'number' &&
-              reqTrackIdx >= 0 &&
-              reqTrackIdx < m.channels.length
-            ) {
-              matched = reqTrackIdx;
-            }
-            if (matched >= 0) {
-              chosenIdx = matched;
-              hasExplicitSignal = true;
-            }
+          const isRbtvMatch =
+            /^rbtv-match-\d+$/i.test(String(m.id || '')) ||
+            (target.kind === 'match' && Boolean(parseRbtvTrackId(target.channelParam)));
+          if (isRbtvMatch) {
+            store.setFutbolTab('rbtv');
           }
-          if (m.channels && m.channels.length > 0 && (m.isLive || hasExplicitSignal)) {
+          enterWorldRef.current('futbol');
+          store.setRequestedMatchSlug(target.kind === 'match' ? target.matchIdOrSlug : m.id);
+          const selection =
+            target.kind === 'match' && m.channels && m.channels.length > 0
+              ? selectSharedMatchTrackIndex(m.channels, {
+                  channelParam: target.channelParam,
+                  signalParam: target.signalParam,
+                  trackIndex: target.trackIndex,
+                })
+              : { index: 0, explicit: false };
+          const chosenIdx = selection.index;
+          const hasExplicitSignal = selection.explicit;
+          if (m.channels && m.channels.length > 0 && (m.isLive || hasExplicitSignal || isRbtvMatch)) {
             void handlePlaySportsMatchRef.current(
               m,
               chosenIdx,
               new Set(),
               undefined,
               true,
-              hasExplicitSignal
+              hasExplicitSignal || isRbtvMatch
             );
           }
         }
@@ -530,7 +528,7 @@ export function useDeepLinkRouter({
         }
         nextRoute = matchedScope
           ? buildCanonicalRoute({ kind: 'footballScope', scope: matchedScope })
-          : '/deportes';
+          : '/deportes/partidos';
       }
     } else if (activeWorld === 'mi_lista') {
       nextRoute = '/mi-lista';

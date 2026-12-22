@@ -208,7 +208,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
     [onCineCastellanoChange]
   );
 
-  const [internalFutbolTab, setInternalFutbolTab] = useState<FutbolSubTab>('matches');
+  const [internalFutbolTab, setInternalFutbolTab] = useState<FutbolSubTab>('rbtv');
   const effectiveFutbolTab = controlledFutbolTab ?? internalFutbolTab;
   const setEffectiveFutbolTab = useCallback(
     (tab: FutbolSubTab) => {
