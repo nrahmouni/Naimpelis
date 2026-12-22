@@ -84,7 +84,6 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   activeMultiUrls = [],
   loadingItemId,
   loadingTdt,
-  priorityChannel,
   footballSectionLiveChannels,
   footballNetworkCounts,
   isChannelFavorited,
@@ -96,7 +95,6 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   const futbolFavOnly = useAppStore((s) => s.futbolFavOnly);
   const setFutbolFavOnly = useAppStore((s) => s.setFutbolFavOnly);
 
-  const laLigaDial54Channel = priorityChannel?.channels.length ? priorityChannel : undefined;
 
   const handleLaunchChannel = React.useCallback(
     (ch: SpanishTdtChannel) => {
@@ -297,11 +295,6 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             onSelectLeagueFilter={setFutbolLeagueFilter}
             brandFilter={footballLiveBrand}
             favoritesOnly={futbolFavOnly}
-            onOpenDial54={
-              laLigaDial54Channel
-                ? () => handleLaunchChannel(laLigaDial54Channel)
-                : () => setEffectiveFutbolTab('channels')
-            }
             onOpenSportsChannels={() => setEffectiveFutbolTab('channels')}
             onClearCalendarScope={() => {
               setSportsSearch('');
@@ -369,11 +362,6 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
       ) : effectiveFutbolTab === 'news' ? (
         <SportsNewsView
           lang={lang}
-          onOpenDial54={
-            laLigaDial54Channel
-              ? () => handleLaunchChannel(laLigaDial54Channel)
-              : () => setEffectiveFutbolTab('channels')
-          }
         />
       ) : effectiveFutbolTab === 'rbtv' ? (
         <React.Suspense

@@ -7,7 +7,6 @@ import {
   Radio,
   RefreshCw,
   Search,
-  Shield,
   Tv,
   X,
 } from 'lucide-react';
@@ -30,6 +29,7 @@ import { buildRbtvProxyUrl, buildSportsMatchFromRbtv, formatKickoffTime } from '
 type RbtvStatusTab = 'all' | 'live' | 'finished';
 
 interface RbtvLiveFeedBoardProps {
+  fixtures?: SportsMatch[];
   lang: AppLanguage;
   externalQuery?: string;
   onPlaySportsMatch: (match: SportsMatch, channelIndex: number) => void;
@@ -55,41 +55,48 @@ function getSportLabel(entry: RbtvSportCountEntry, lang: AppLanguage): string {
   });
 }
 
-interface TeamCrestProps {
-  logoUrl: string;
-  name: string;
+function crestUrl(value?: string) {
+  const url = value?.trim() || '';
+  if (/^\/(?![\/\\])/.test(url)) return url;
+  if (!/^(?:https?:)?\/\//i.test(url)) return '';
+  try {
+    const parsed = new URL(url, 'https://localhost');
+    if (parsed.username || parsed.password) return '';
+    parsed.protocol = 'https:';
+    return parsed.href;
+  } catch { return ''; }
 }
 
-const TeamCrest: React.FC<TeamCrestProps> = ({ logoUrl, name }) => {
-  const [failed, setFailed] = useState(false);
-  if (!logoUrl || failed) {
-    return (
-      <span
-        aria-hidden="true"
-        className="w-5 h-5 rounded-md bg-white/[0.08] text-zinc-400 flex items-center justify-center shrink-0"
-      >
-        <Shield className="w-3 h-3" />
-      </span>
-    );
-  }
-  return (
-    <img
-      src={logoUrl}
-      alt={name}
-      loading="lazy"
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className="w-5 h-5 object-contain shrink-0"
-    />
+function TeamCrest({ logoUrl, alternate, name }: { logoUrl: string; alternate?: string; name: string }) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const src = [logoUrl, alternate].map(crestUrl).find(url => url && !failed.includes(url));
+  const style = 'w-7 h-7 shrink-0 rounded-lg bg-white/10';
+  return src ? (
+    <img key={src} src={src} alt="" loading="lazy" referrerPolicy="no-referrer"
+      onError={() => setFailed(prev => [...prev, src])} className={style + ' object-contain p-0.5'} />
+  ) : (
+    <span aria-hidden="true" className={style + ' grid place-items-center text-[10px] font-bold text-zinc-200'}>
+      {name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()}
+    </span>
   );
-};
+}
 
 export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   lang,
   externalQuery = '',
+  fixtures,
   onPlaySportsMatch,
   onPlaySecondaryChannel,
 }) => {
+  const crests = useMemo(() => {
+    const result = new Map<string, string>();
+    for (const match of fixtures || []) {
+      const meta = match.matchMeta;
+      if (meta?.homeTeam && meta.homeLogo) result.set(normalizeSearch(meta.homeTeam), meta.homeLogo);
+      if (meta?.awayTeam && meta.awayLogo) result.set(normalizeSearch(meta.awayTeam), meta.awayLogo);
+    }
+    return result;
+  }, [fixtures]);
   const [selectedSport, setSelectedSport] = useState<number>(0);
   const [statusTab, setStatusTab] = useState<RbtvStatusTab>('live');
   const [searchQuery, setSearchQuery] = useState<string>(externalQuery);
@@ -109,7 +116,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (externalQuery && externalQuery !== searchQuery) {
+    if (externalQuery !== searchQuery) {
       setSearchQuery(externalQuery);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -171,6 +178,8 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   }, [selectedSport, loadCatalog]);
 
   const handleSelectSport = (sportId: number) => {
+    if (sportId === selectedSport) return;
+    setCatalog(prev => prev ? { ...prev, matches: [] } : null);
     triggerHaptic('light');
     setSelectedSport(sportId);
     setVisibleLimit(INITIAL_VISIBLE_LIMIT);
@@ -406,7 +415,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
       className="rounded-2xl bg-[#0D0F16] border border-white/[0.08] overflow-hidden"
     >
       {/* Top header + live counter + refresh */}
-      <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-white/[0.07] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-white/[0.07] flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="w-8 h-8 rounded-xl bg-[#F59E0B]/15 border border-[#F59E0B]/35 text-[#F59E0B] flex items-center justify-center shrink-0">
             <Radio className="w-4 h-4" />
@@ -414,9 +423,9 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
           <div className="min-w-0">
             <h2 className="font-display font-bold text-base sm:text-lg text-white leading-tight truncate">
               {pickLang(lang, {
-                es: 'Cartelera en Directo · RBTV+ / FCTV33',
-                ca: 'Cartellera en Directe · RBTV+ / FCTV33',
-                en: 'Live Matchboard · RBTV+ / FCTV33',
+                es: 'RBTV+',
+                ca: 'RBTV+',
+                en: 'RBTV+',
               })}
             </h2>
             <p className="text-xs text-[#A8ACB9] tabular-nums">
@@ -435,6 +444,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
           </div>
         </div>
 
+        <div className="flex items-center gap-1">
         <button
           type="button"
           onClick={() => {
@@ -449,8 +459,26 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
           ) : (
             <RefreshCw className="w-4 h-4 text-[#F59E0B]" />
           )}
-          <span>{pickLang(lang, { es: 'Actualizar', ca: 'Actualitzar', en: 'Refresh' })}</span>
+          <span className="sr-only sm:not-sr-only">{pickLang(lang, { es: 'Actualizar', ca: 'Actualitzar', en: 'Refresh' })}</span>
         </button>
+        <details className="relative" onBlur={e => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) e.currentTarget.open = false;
+        }} onKeyDown={e => {
+          if (e.key === 'Escape' && e.currentTarget.open) {
+            e.preventDefault();
+            e.stopPropagation();
+            e.currentTarget.open = false;
+            e.currentTarget.querySelector('summary')?.focus();
+          }
+        }}>
+          <summary className="list-none cursor-pointer w-11 h-11 flex items-center justify-center rounded-full bg-white/5 [&::-webkit-details-marker]:hidden"
+            aria-label={pickLang(lang, { es: 'Más opciones', ca: 'Més opcions', en: 'More options' })}>•••</summary>
+          <a className="absolute right-0 top-full mt-1 z-30 rounded-xl bg-zinc-800 shadow-xl px-4 py-3 whitespace-nowrap text-sm text-white"
+            href="/seccion/rbtv+apk">
+            {pickLang(lang, { es: 'Abrir RBTV+ APK', ca: 'Obrir RBTV+ APK', en: 'Open RBTV+ APK' })}
+          </a>
+        </details>
+        </div>
       </div>
 
       {/* Sport category strip with live counters (matches FCTV33 / RBTV+ top bar) */}
@@ -462,7 +490,18 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
             ca: 'Esports a RBTV+',
             en: 'RBTV+ Sports',
           })}
-          className="flex items-center gap-2 overflow-x-auto pb-1.5 custom-scrollbar"
+          className="flex items-center gap-2 overflow-x-auto pb-1.5 custom-scrollbar snap-x"
+          onKeyDown={event => {
+            if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+            const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
+            const index = tabs.indexOf(event.target as HTMLButtonElement);
+            if (index < 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 :
+              (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+            tabs[next]?.focus();
+          }}
         >
           {orderedSports.length > 0
             ? orderedSports.map((sp) => {
@@ -473,8 +512,12 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => handleSelectSport(sp.id)}
-                    className={`min-h-11 px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap shrink-0 tabular-nums border ${
+                    onFocus={e => e.currentTarget.scrollIntoView?.({ inline: 'nearest', block: 'nearest' })}
+                    onClick={e => {
+                      e.currentTarget.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+                      handleSelectSport(sp.id);
+                    }}
+                    className={`snap-start focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white min-h-11 px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap shrink-0 tabular-nums border ${
                       active
                         ? 'bg-[#F59E0B] border-[#F59E0B] text-black font-bold'
                         : 'bg-[#171B26] border-white/[0.06] text-zinc-200 hover:bg-white/[0.1] hover:text-white'
@@ -543,14 +586,14 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                     setStatusTab(st.id);
                     setVisibleLimit(INITIAL_VISIBLE_LIMIT);
                   }}
-                  className={`min-h-10 px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                  className={`min-h-11 px-1 sm:px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
                     active
                       ? 'bg-[#F59E0B] text-black'
                       : 'bg-[#1A1F2C] text-zinc-300 hover:bg-white/[0.12] hover:text-white'
                   }`}
                 >
                   {st.label}
-                  {catalog ? ` (${st.count})` : ''}
+                  {catalog && <span className="block sm:inline text-[11px]"> {st.count}</span>}
                 </button>
               );
             })}
@@ -728,6 +771,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                                 <div className="flex items-center gap-2 min-w-0">
                                   <TeamCrest
                                     logoUrl={m.homeTeam.logoUrl}
+                                    alternate={m.sportType === 1 ? crests.get(normalizeSearch(m.homeTeam.name)) : undefined}
                                     name={m.homeTeam.name}
                                   />
                                   <span className="text-xs sm:text-sm font-semibold text-white group-hover:text-[#FBBF24] truncate transition-colors">
@@ -745,6 +789,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                                 <div className="flex items-center gap-2 min-w-0">
                                   <TeamCrest
                                     logoUrl={m.awayTeam.logoUrl}
+                                    alternate={m.sportType === 1 ? crests.get(normalizeSearch(m.awayTeam.name)) : undefined}
                                     name={m.awayTeam.name}
                                   />
                                   <span className="text-xs sm:text-sm font-semibold text-zinc-200 group-hover:text-[#FBBF24] truncate transition-colors">
