@@ -97,6 +97,19 @@ const projectsMap = new Map<string, CineStudioProject>();
 const activeControllers = new Map<string, AbortController>();
 const internalSourcePaths = new Map<string, string>();
 const streamSubscribers = new Map<string, Set<(project: CineStudioProject) => void>>();
+const RESOLVED_SOURCE_CACHE_TTL_MS = 5 * 60_000;
+const resolvedSourceCache = new Map<
+  string,
+  {
+    expiresAt: number;
+    value: {
+      candidate: ResolvedRecapStreamCandidate | null;
+      hlsTimeline: HlsMovieTimeline | null;
+      probedDurationSec: number | null;
+      sourceKind: 'hls' | 'mp4' | 'synthetic' | 'unknown';
+    };
+  }
+>();
 
 interface QueuedCineRender {
   projectId: string;
@@ -484,6 +497,15 @@ export async function resolveWorkingSourceCandidate(opts: {
     };
   }
 
+  const cacheKey = opts.project.id;
+  const canUseCache = !opts.forceAllMirrors && (!opts.excludeUrls || opts.excludeUrls.size === 0);
+  if (canUseCache) {
+    const cached = resolvedSourceCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now() && cached.value.candidate) {
+      return cached.value;
+    }
+  }
+
   const excluded = opts.excludeUrls;
   const candidates: ResolvedRecapStreamCandidate[] = [];
   if (opts.project.directUrl) {
@@ -551,7 +573,12 @@ export async function resolveWorkingSourceCandidate(opts: {
   };
 
   const healthyMatch = await probeList(candidates);
-  if (healthyMatch) return healthyMatch;
+  if (healthyMatch) {
+    if (canUseCache) {
+      resolvedSourceCache.set(cacheKey, { expiresAt: Date.now() + RESOLVED_SOURCE_CACHE_TTL_MS, value: healthyMatch });
+    }
+    return healthyMatch;
+  }
 
   // Fetch all fallback mirrors (Shark, Gnula, etc.) if initial pass had no healthy unexcluded match
   const fallbackList = await fetchCandidates(true);
@@ -560,7 +587,12 @@ export async function resolveWorkingSourceCandidate(opts: {
   );
   if (unseenFallback.length > 0) {
     const fallbackMatch = await probeList(unseenFallback);
-    if (fallbackMatch) return fallbackMatch;
+    if (fallbackMatch) {
+      if (canUseCache) {
+        resolvedSourceCache.set(cacheKey, { expiresAt: Date.now() + RESOLVED_SOURCE_CACHE_TTL_MS, value: fallbackMatch });
+      }
+      return fallbackMatch;
+    }
     candidates.push(...unseenFallback);
   }
 
@@ -570,12 +602,16 @@ export async function resolveWorkingSourceCandidate(opts: {
     if (isHlsCandidateUrl(cand.streamUrl)) {
       const tl = await parseHlsMovieTimeline(cand.streamUrl).catch(() => null);
       if (tl && tl.segments.length >= 4) {
-        return {
+        const result = {
           candidate: cand,
           hlsTimeline: tl,
           probedDurationSec: tl.totalDurationSec,
-          sourceKind: 'hls',
+          sourceKind: 'hls' as const,
         };
+        if (canUseCache) {
+          resolvedSourceCache.set(cacheKey, { expiresAt: Date.now() + RESOLVED_SOURCE_CACHE_TTL_MS, value: result });
+        }
+        return result;
       }
     }
   }
@@ -1025,7 +1061,9 @@ async function executeAnalyzePipeline(
         spoilerFree: project.spoilerFree,
         partCount: project.partCount,
         workDir: projectDir,
-        maxSamples: project.editorialEvidence ? Math.min(18, project.partCount * 4) : Math.min(8, Math.max(4, project.partCount * 2)),
+        maxSamples: project.editorialEvidence
+          ? Math.min(12, Math.max(6, project.partCount * 3))
+          : Math.min(8, Math.max(4, project.partCount * 2)),
       }).catch(() => null);
 
       if (sampled && sampled.candidates.length > 0) {
@@ -1167,7 +1205,7 @@ async function executeAnalyzePipeline(
       project.statusMessage =
         effectiveAudioMode === 'interleaved_hybrid'
           ? 'Sintetizando voz guiada intercalada con el diálogo real de la película...'
-          : 'Sintetizando locución neural con timestamps palabra a palabra...';
+          : 'Sintetizando locución de voz con timestamps palabra a palabra...';
       await persistProjectToDisk(project);
       broadcastProjectUpdate(project);
 
@@ -1458,8 +1496,18 @@ export async function patchCineStudioProject(
         project.viralFactoryMode ? 17 : 8,
         Math.min(36, Math.round(totalTargetSec / Math.max(1, project.scenes.length)))
       );
-      project.scenes.forEach((sc) => {
-        sc.sourceDurationSec = perSceneSec;
+      const orderedScenes = [...project.scenes].sort((a, b) => a.sourceStartSec - b.sourceStartSec);
+      const sourceLimit = project.editorialEvidence
+        ? project.analysis?.antiSpoilerMaxSec ?? project.analysis?.sourceDurationSec ?? 5400
+        : project.analysis?.sourceDurationSec ?? 5400;
+      orderedScenes.forEach((sc, idx) => {
+        if (project.editorialEvidence) {
+          const nextStart = orderedScenes[idx + 1]?.sourceStartSec;
+          const maxAvailable = Math.max(3, Math.min(sourceLimit, nextStart ?? sourceLimit) - sc.sourceStartSec);
+          sc.sourceDurationSec = Math.max(3, Math.min(perSceneSec, Math.floor(maxAvailable * 1000) / 1000));
+        } else {
+          sc.sourceDurationSec = perSceneSec;
+        }
       });
     }
     ensureMinimumViralPartDurations(project);
@@ -1541,7 +1589,7 @@ export async function patchCineStudioProject(
     project.scenes = project.scenes.filter((sc) => sc.sourceStartSec <= maxSec);
   }
 
-  if (Array.isArray(patch.scenes) && project.editorialEvidence && project.aiEngineMeta?.fallbackUsed && ['gemini-browser-draft','verified-draft'].includes(project.aiEngineMeta.model)) {
+  if (Array.isArray(patch.scenes) && project.editorialEvidence && project.aiEngineMeta?.fallbackUsed && project.aiEngineMeta.model === 'verified-draft') {
     const pending=project.scenes.filter(sc=>sc.keepOriginalDialogue&&!sc.narrationText&&/narración pendiente|narration pending/i.test(sc.sceneSummary||'')).length;
     project.aiEngineMeta={...project.aiEngineMeta,fallbackReason:pending?`${pending} tomas conservadas con audio original; narración pendiente.`:'Guion editado. Revisa las voces y el montaje antes de exportar.',updatedAt:Date.now()};
     project.statusMessage=pending?`${project.scenes.length} tomas listas · ${pending} narraciones pendientes.`:'Guion actualizado. Revisa y exporta el montaje.';
@@ -1730,6 +1778,7 @@ export async function deleteCineStudioProject(projectId: string): Promise<boolea
     activeControllers.delete(projectId);
   }
   internalSourcePaths.delete(projectId);
+  resolvedSourceCache.delete(projectId);
   const existed = projectsMap.delete(projectId);
   const dir = getCineStudioProjectDir(projectId);
   const dirExisted = fs.existsSync(dir);
@@ -1887,7 +1936,7 @@ async function executeRenderPipeline(
       (project.viralAudioMode || 'interleaved_hybrid') !== 'original_only'
     ) {
       project.progressPct = 12;
-      project.statusMessage = 'Sincronizando pistas de locución neural...';
+      project.statusMessage = 'Sincronizando pistas de locución de voz...';
       broadcastProjectUpdate(project);
 
       for (const sc of project.scenes) {

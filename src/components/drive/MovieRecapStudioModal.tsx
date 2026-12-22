@@ -813,7 +813,7 @@ export const MovieRecapStudioModal: React.FC<MovieRecapStudioModalProps> = ({
                   }`}
                 >
                   <Mic className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Narración IA</span>
+                  <span className="truncate">Narración</span>
                 </button>
               </div>
             </div>

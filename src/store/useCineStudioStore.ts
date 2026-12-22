@@ -155,6 +155,10 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     });
 
     es.onerror = () => {
+      if (activeEventSource === es) {
+        es.close();
+        activeEventSource = null;
+      }
       startPolling();
     };
   };
@@ -401,6 +405,33 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       const idx = proj.scenes.findIndex((s) => s.id === sceneId);
       if (idx < 0) return;
       const orig = proj.scenes[idx];
+      if (proj.editorialEvidence) {
+        const nextUnused = proj.candidatePool.find(
+          (cand) => !proj.scenes.some((sc) => Math.abs(sc.sourceStartSec - cand.startSec) < 3)
+        );
+        if (nextUnused) {
+          const clone: CineStudioSceneClip = {
+            ...orig,
+            id: `sc_${Date.now().toString(36)}`,
+            actTitle: `${orig.actTitle} (Copia)`,
+            sourceStartSec: nextUnused.startSec,
+            sourceDurationSec: Math.min(orig.sourceDurationSec, nextUnused.durationSec),
+            trimInSec: 0,
+            trimOutSec: 0,
+            thumbnailDataUrl: nextUnused.thumbnailDataUrl || orig.thumbnailDataUrl,
+            focalPanRatio: nextUnused.focalPanRatio,
+            audioPeakScore: nextUnused.audioPeakScore,
+          };
+          const next = [...proj.scenes];
+          next.splice(idx + 1, 0, clone);
+          next.sort((a, b) => a.sourceStartSec - b.sourceStartSec);
+          set({ selectedSceneId: clone.id });
+          await get().patchProject({ scenes: next }, true);
+          return;
+        }
+        await get().splitScene(sceneId);
+        return;
+      }
       const clone: CineStudioSceneClip = {
         ...orig,
         id: `sc_${Date.now().toString(36)}`,
@@ -517,7 +548,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         });
         return json.summary || null;
       } catch (err) {
-        set({ copilotLoading: false, error: (err as Error)?.message || 'Error en Copiloto IA' });
+        set({ copilotLoading: false, error: (err as Error)?.message || 'Error aplicando edición local' });
         return null;
       }
     },
@@ -550,7 +581,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         if (!res.ok || !json.project) {
           set({
             aiAssistAction: null,
-            error: json.error || 'No se pudo ejecutar la asistencia IA',
+            error: json.error || 'No se pudo ejecutar la herramienta local',
           });
           return null;
         }
@@ -561,7 +592,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           fallbackReason: json.fallbackReason,
           model: json.model || 'deterministic-nle',
           durationMs: typeof json.durationMs === 'number' ? json.durationMs : 0,
-          summary: json.summary || 'Asistencia aplicada',
+          summary: json.summary || 'Ajuste aplicado',
           generatedText: json.generatedText,
           items: json.items,
         };
@@ -575,7 +606,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       } catch (err) {
         set({
           aiAssistAction: null,
-          error: (err as Error)?.message || 'Error ejecutando asistencia IA en CineStudio',
+          error: (err as Error)?.message || 'Error ejecutando la herramienta local en CineStudio',
         });
         return null;
       }
@@ -612,6 +643,9 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     },
 
     deleteProject: async (projectId) => {
+      if (get().activeProject?.id === projectId) {
+        stopProjectStream();
+      }
       const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`, {
         method: 'DELETE',
       });

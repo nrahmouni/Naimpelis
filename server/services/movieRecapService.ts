@@ -4,11 +4,9 @@ import { execFile } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { Type } from '@google/genai';
 import { ENV } from '../config/env.ts';
 import { CHROME_UA, getPreferredUpstreamUa, resolveKnownUpstreamReferer } from '../extractors/httpHelpers.ts';
 import { logger } from '../utils/logger.ts';
-import { createGeminiClientSafe, markGeminiKeyUnavailableIfAuthError } from './geminiKeyState.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import { streamingFetch } from '../utils/tlsFetch.ts';
 import {
@@ -1030,7 +1028,7 @@ function buildFallbackNarrativePlan(opts: {
   };
 }
 
-async function planIntelligentMovieNarrativeWithGemini(opts: {
+async function planDeterministicMovieNarrative(opts: {
   title: string;
   origTitle?: string;
   year?: string;
@@ -1038,120 +1036,32 @@ async function planIntelligentMovieNarrativeWithGemini(opts: {
   spoilerFree: boolean;
   narrationEnabled: boolean;
   targetDurationMin: MovieRecapDurationMin;
-  signal?: AbortSignal;
 }): Promise<IntelligentNarrativePlanResult> {
   const fallback = buildFallbackNarrativePlan({
     title: opts.title,
     parts: opts.parts,
     spoilerFree: opts.spoilerFree,
   });
-  const ai = !opts.signal?.aborted ? createGeminiClientSafe() : null;
-  if (!ai) {
+  if (!opts.narrationEnabled) {
     return fallback;
   }
-
-  try {
-
-    const partsPrompt = opts.parts
-      .map((p) => `${p.partKey} (${p.actTitle})`)
-      .join(', ');
-
-    const spoilerInstruction = opts.spoilerFree
-      ? 'REGLA ESTRICTA: MODO SIN SPOILERS. No excedas startPct/endPct de 0.68 ni reveles el final.'
-      : 'Cubre los 4 actos dramáticos reales: Planteamiento, Detonante y Nudo, Giro Argumental y Clímax en orden cronológico real.';
-
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents:
-        `Película: "${opts.title}"${opts.origTitle ? ` (${opts.origTitle})` : ''}${opts.year ? ` [${opts.year}]` : ''}. ` +
-        `Duración del resumen: ${opts.targetDurationMin} minutos en ${opts.parts.length} actos (${partsPrompt}). ` +
-        `Diseña capítulos narrativos coherentes (rangos porcentuales cronológicos startPct..endPct entre 0.04 y ${opts.spoilerFree ? '0.68' : '0.94'}), ` +
-        `un resumen breve (summary), y 3 subtítulos explicativos en español por acto (subtitles: máximo 82 caracteres por frase) que cuenten qué ocurre en pantalla, motivaciones y giros clave.` +
-        `${opts.narrationEnabled ? ' Incluye también una narración hablada breve (máximo 24 palabras).' : ''}`,
-      config: {
-        systemInstruction:
-          `Eres un guionista y editor profesional de resúmenes cinematográficos guiados en español neutro. ${spoilerInstruction}`,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            chapters: {
-              type: Type.ARRAY,
-              items: {
-                type: Type.OBJECT,
-                properties: {
-                  partKey: { type: Type.STRING },
-                  actTitle: { type: Type.STRING },
-                  startPct: { type: Type.NUMBER },
-                  endPct: { type: Type.NUMBER },
-                  summary: { type: Type.STRING },
-                  subtitles: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        text: { type: Type.STRING },
-                      },
-                    },
-                  },
-                  narration: { type: Type.STRING },
-                },
-              },
-            },
-          },
-        },
-      },
-    });
-
-    const rawText = (response.text ?? '{}').trim();
-    const parsed = JSON.parse(rawText) as {
-      chapters?: Array<{
-        partKey?: string;
-        actTitle?: string;
-        startPct?: number;
-        endPct?: number;
-        summary?: string;
-        subtitles?: Array<{ text?: string }>;
-        narration?: string;
-      }>;
-    };
-    const narrations: Record<string, string> = {};
-    const subtitles: Record<string, SubtitleCuePlan[]> = { ...fallback.subtitles };
-    const summaries: Record<string, string> = { ...fallback.summaries };
-    const chapterWindows: IntelligentNarrativePlanResult['chapterWindows'] = [];
-    for (const item of parsed.chapters || []) {
-      if (!item.partKey) continue;
-      if (opts.narrationEnabled && item.narration) {
-        narrations[item.partKey] = item.narration.trim();
-      }
-      if (item.summary && item.summary.trim()) {
-        summaries[item.partKey] = item.summary.trim();
-      }
-      if (Array.isArray(item.subtitles)) {
-        const cleanCues = item.subtitles
-          .map((s) => ({ text: sanitizeClipText(s?.text || '', 88) }))
-          .filter((s) => s.text.length >= 10)
-          .slice(0, 3);
-        if (cleanCues.length > 0) {
-          subtitles[item.partKey] = cleanCues;
-        }
-      }
-      if (typeof item.startPct === 'number' && typeof item.endPct === 'number') {
-        chapterWindows.push({
-          partKey: item.partKey,
-          actTitle: item.actTitle || '',
-          startPct: item.startPct,
-          endPct: item.endPct,
-        });
-      }
+  const narrations: Record<string, string> = {};
+  opts.parts.forEach((part, idx) => {
+    const label = part.actTitle || `Parte ${part.partNumber}`;
+    if (idx === 0) {
+      narrations[part.partKey] = `Comenzamos el recorrido por ${opts.title}${opts.year ? ` (${opts.year})` : ''}. En ${label.toLowerCase()} conocemos el detonante principal.`;
+    } else if (idx === opts.parts.length - 1) {
+      narrations[part.partKey] = opts.spoilerFree
+        ? `Cerramos en ${label.toLowerCase()} de ${opts.title} dejando el misterio abierto sin desvelar el final.`
+        : `Llegamos a ${label.toLowerCase()} de ${opts.title}, donde convergen los momentos decisivos.`;
+    } else {
+      narrations[part.partKey] = `Avanzamos hacia ${label.toLowerCase()} de ${opts.title}, con mayor tensión y giros en la trama.`;
     }
-    return { narrations, subtitles, summaries, chapterWindows };
-  } catch (err) {
-    if (!markGeminiKeyUnavailableIfAuthError(err, 'movie_recap_script')) {
-      logger.info({ reason: (err as Error)?.message?.slice(0, 140) }, 'movie_recap_ai_script_skipped');
-    }
-    return fallback;
-  }
+  });
+  return {
+    ...fallback,
+    narrations,
+  };
 }
 
 function buildSceneSubtitleCues(
@@ -1277,51 +1187,11 @@ async function synthesizeAndMixPartNarration(opts: {
 }): Promise<void> {
   if (!opts.narrationText || opts.signal?.aborted) return;
 
-  const wavPath = path.join(opts.workDir, `nar_${opts.partKey}.wav`);
   const mp3Path = path.join(opts.workDir, `nar_${opts.partKey}.mp3`);
   const mixedPath = path.join(opts.workDir, `mixed_${opts.partKey}.mp4`);
 
   try {
     let audioInputPath: string | null = null;
-    const ttsAi = createGeminiClientSafe({ apiVersion: 'v1beta' });
-    if (ttsAi) {
-      try {
-        const ttsRes = await ttsAi.models.generateContent({
-          model: 'gemini-3.8-flash-lite-tts',
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: opts.narrationText,
-                  speechMetadata: {
-                    style: 'Warm cinematic movie recap narrator in Spanish',
-                  },
-                },
-              ],
-            },
-          ],
-          config: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: 'Charon' },
-              },
-            },
-          },
-        });
-        const b64 = ttsRes.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-        if (b64) {
-          await fs.promises.writeFile(wavPath, Buffer.from(b64, 'base64'));
-          audioInputPath = wavPath;
-        }
-      } catch (ttsErr) {
-        if (!markGeminiKeyUnavailableIfAuthError(ttsErr, 'movie_recap_tts')) {
-          logger.info({ partKey: opts.partKey, reason: (ttsErr as Error)?.message?.slice(0, 120) }, 'movie_recap_gemini_tts_fallback_edge');
-        }
-      }
-    }
-
     if (!audioInputPath) {
       try {
         const { Communicate } = await import('edge-tts-universal');
@@ -1405,7 +1275,6 @@ async function synthesizeAndMixPartNarration(opts: {
   } catch (err) {
     logger.warn({ partKey: opts.partKey, err: (err as Error)?.message }, 'movie_recap_tts_mix_skipped');
   } finally {
-    await fs.promises.rm(wavPath, { force: true }).catch(() => {});
     await fs.promises.rm(mp3Path, { force: true }).catch(() => {});
     await fs.promises.rm(mixedPath, { force: true }).catch(() => {});
   }
@@ -1954,7 +1823,7 @@ async function processMovieRecapJob(
       j.preferLang = resolved.resolvedLang;
       j.stageKey = 'narrative_analysis';
       j.progressPct = 8;
-      j.statusMessage = '1. Análisis narrativo con Gemini...';
+      j.statusMessage = '1. Estructurando actos y capítulos locales...';
     });
 
     const speedMode: MovieRecapSpeedMode = params.speedMode === 'hd' ? 'hd' : 'turbo';
@@ -1965,7 +1834,7 @@ async function processMovieRecapJob(
 
     const layout = normalizePartLayout(params.layout, targetDurationMin);
     const baseLabels = getActLabelsForLayout(layout, spoilerFree);
-    const aiPlan = await planIntelligentMovieNarrativeWithGemini({
+    const aiPlan = await planDeterministicMovieNarrative({
       title: params.title,
       origTitle: params.origTitle,
       year: params.year,
@@ -1977,7 +1846,6 @@ async function processMovieRecapJob(
       spoilerFree,
       narrationEnabled,
       targetDurationMin,
-      signal: ctrl.abortController.signal,
     });
 
     await updateJob((j) => {

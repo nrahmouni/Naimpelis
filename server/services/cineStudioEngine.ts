@@ -9,7 +9,6 @@ import { logger } from '../utils/logger.ts';
 import { karaokeWordCentiseconds, normalizeCaptionWords, captionGroupSize } from '../../shared/studioCaptionMotion.ts';
 import { buildMotionLayerAss } from '../../shared/studioMotionLayers.ts';
 import type { MoviePlotContext } from './studioMovieContext.ts';
-import { buildVerifiedAudioDraft } from './studioNarratedRecap.ts';
 import {
   buildDrawtextFilter,
   detectAudioPeakEnvelope,
@@ -525,7 +524,7 @@ export async function synthesizeNarrationWithTimestamps(opts: {
     durationSec: 0,
     wordTimestamps: estimateWordTimestampsProportional(cleanText, Math.max(3, cleanText.split(/\s+/).length * 0.36)),
     providerUsed: 'edge',
-    error: 'No se pudo sintetizar la voz neural.',
+    error: 'No se pudo sintetizar la locución de voz.',
   };
 }
 
@@ -840,7 +839,7 @@ export async function detectSceneBoundariesAndSampleFrames(opts: {
   const minSec = Math.max(8, Math.round(opts.sourceDurationSec * minFrac));
   const maxSec = Math.max(minSec + 1, Math.min(Math.round(opts.sourceDurationSec * maxFrac) - (totalSamples > 8 ? 35 : 4), opts.sourceDurationSec - 5));
   const span = Math.max(10, maxSec - minSec);
-  const budgetDeadline = Date.now() + (totalSamples > 8 ? 100_000 : 60_000);
+  const budgetDeadline = Date.now() + (totalSamples > 8 ? 65_000 : 45_000);
 
   const sampleWindow = async (idx: number): Promise<CineStudioSceneCandidate | null> => {
     if (opts.signal?.aborted || Date.now() > budgetDeadline) return null;
@@ -889,7 +888,7 @@ export async function detectSceneBoundariesAndSampleFrames(opts: {
           await fs.promises.writeFile(rawTs, Buffer.concat(bufs));
           await runFfmpegClipRender(
             ['-y', '-threads', '1', '-i', rawTs, '-t', '5', '-c', 'copy', samplePath],
-            10_000,
+            7_000,
             { signal: opts.signal }
           ).catch(() => {});
           if (!fs.existsSync(samplePath) || fs.statSync(samplePath).size <= 4096) {
@@ -994,7 +993,7 @@ export async function detectSceneBoundariesAndSampleFrames(opts: {
       execFile(
         FFMPEG_BIN,
         ['-v', 'info', '-i', samplePath, '-vf', "select='gt(scene,0.28)',showinfo", '-f', 'null', '-'],
-        { timeout: 3500 },
+        { timeout: 2500 },
         (_err, _stdout, stderr) => {
           const m = String(stderr || '').match(/pts_time:([0-9.]+)/);
           const sec = m ? Number.parseFloat(m[1]) : 0;
@@ -1014,7 +1013,7 @@ export async function detectSceneBoundariesAndSampleFrames(opts: {
     ]);
     // Use the same timestamp for the visual evidence and the selected source cut.
     const frameOffset=cutSec>0.2?cutSec+0.12:0.25;
-    await runFfmpegClipRender(['-y','-ss',String(frameOffset),'-i',samplePath,'-vframes','1','-vf','scale=320:-2:flags=fast_bilinear','-q:v','6',thumbPath],4500,{signal:opts.signal}).catch(()=>undefined);
+    await runFfmpegClipRender(['-y','-ss',String(frameOffset),'-i',samplePath,'-vframes','1','-vf','scale=320:-2:flags=fast_bilinear','-q:v','6',thumbPath],3500,{signal:opts.signal}).catch(()=>undefined);
     const finalStart = Math.round((sampleBaseSec+frameOffset)*1000)/1000;
     if (cutSec > 0.2) {
       detectedSceneCutsSec.push(finalStart);
@@ -1060,8 +1059,8 @@ export async function detectSceneBoundariesAndSampleFrames(opts: {
     };
   };
 
-  // Run 4-way parallel sampling for 4x faster real scene discovery
-  const CONCURRENCY = 4;
+  // 3-way parallel sampling balances network throughput without saturating FFmpeg CPU cores
+  const CONCURRENCY = 3;
   for (let start = 0; start < totalSamples; start += CONCURRENCY) {
     if (opts.signal?.aborted || Date.now() > budgetDeadline) break;
     const batch = Array.from(
@@ -1235,13 +1234,99 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
 
   const buildDeterministicPlan = () => {
     if (opts.editorialEvidence) {
-      const language=opts.preferLang==='EN'?'English':'Español';
-      const acts = selectEditorialCandidates(pool,totalSlots).map((cand,idx) => {
+      const isEnglish = opts.preferLang === 'EN';
+      const rawOverview = String(opts.plotContext?.text || opts.tmdbOverview || '').replace(/\s+/g, ' ').trim();
+      const rawSentences = rawOverview
+        ? (rawOverview.match(/[^.!?]+[.!?]?/g) || [])
+            .map((s) => s.trim())
+            .filter((s) => s.length >= 16)
+        : [];
+      const safeSentences =
+        opts.spoilerFree && rawSentences.length >= 3
+          ? rawSentences.slice(0, Math.max(2, Math.ceil(rawSentences.length * 0.68)))
+          : rawSentences;
+      const acts = selectEditorialCandidates(pool, totalSlots).map((cand, idx) => {
         const partIndex = Math.floor(idx / scenesPerPart);
-        return isOriginalAudioOnly?{partIndex,actTitle:`Parte ${partIndex+1}`,selectedCandidateId:cand.id,narrationText:'',subtitleText:'',sceneSummary:'Toma verificada; revisa el contenido antes de exportar.',keepOriginalDialogue:true}:buildVerifiedAudioDraft(cand,partIndex,idx%scenesPerPart,language);
+        const slotIndex = idx % scenesPerPart;
+        const partLabel = isEnglish
+          ? `Part ${partIndex + 1} · Shot ${slotIndex + 1}`
+          : `Parte ${partIndex + 1} · Toma ${slotIndex + 1}`;
+        if (isOriginalAudioOnly) {
+          return {
+            partIndex,
+            actTitle: `Parte ${partIndex + 1}`,
+            selectedCandidateId: cand.id,
+            narrationText: '',
+            subtitleText: '',
+            sceneSummary: isEnglish
+              ? 'Verified shot; review before exporting.'
+              : 'Toma verificada; revisa el contenido antes de exportar.',
+            keepOriginalDialogue: true,
+          };
+        }
+        const matchedDialogue = opts.dialogueCues.find(
+          (d) => d.startSec >= cand.startSec - 4 && d.startSec <= cand.startSec + 18
+        );
+        const keepOrig = isInterleavedHybrid && slotIndex === 1;
+        if (keepOrig) {
+          const cleanDial = matchedDialogue ? sanitizeClipText(matchedDialogue.text, 74) : '';
+          return {
+            partIndex,
+            actTitle: partLabel,
+            selectedCandidateId: cand.id,
+            narrationText: '',
+            subtitleText: cleanDial,
+            sceneSummary: cleanDial || (isEnglish ? 'Original dialogue moment.' : 'Momento con diálogo original.'),
+            keepOriginalDialogue: true,
+          };
+        }
+        const plotLine = safeSentences.length > 0 ? sanitizeClipText(safeSentences[idx % safeSentences.length], 140) : '';
+        const dialLine = matchedDialogue ? sanitizeClipText(matchedDialogue.text, 78) : '';
+        let narration = '';
+        if (dialLine && !isInterleavedHybrid) {
+          narration = isEnglish
+            ? `In this moment of ${opts.title}, the dialogue marks the shift: "${dialLine}".`
+            : `En este momento de ${opts.title}, la escena gira con esta frase: "${dialLine}".`;
+        } else if (plotLine) {
+          narration = idx === 0 ? `${opts.title}: ${plotLine}` : plotLine;
+        } else if (cand.audioPeakScore >= 0.7 || cand.sceneTag === 'climax_action') {
+          narration = isEnglish
+            ? `Tension peaks in ${partLabel.toLowerCase()} of ${opts.title}.`
+            : `La tensión sube al máximo en esta toma de ${opts.title}.`;
+        } else {
+          narration = isEnglish
+            ? `Watch how the sequence unfolds in ${partLabel.toLowerCase()} of ${opts.title}.`
+            : `Observa cómo avanza la acción en la ${partLabel.toLowerCase()} de ${opts.title}.`;
+        }
+        return {
+          partIndex,
+          actTitle: partLabel,
+          selectedCandidateId: cand.id,
+          narrationText: narration,
+          subtitleText: narration,
+          sceneSummary: sanitizeClipText(narration, 96),
+          keepOriginalDialogue: false,
+        };
       });
-      const hashtags = ['#Cine','#Montaje'];
-      return {usedVision:false,acts,socialCopy:{hookTitle:opts.title,description:`Montaje de ${opts.title} en ${opts.partCount} partes.`,hashtags},partSocialCopy:buildPartSocialCopyList(acts,hashtags),...(!isOriginalAudioOnly?{aiEngineMeta:{engine:'deterministic' as const,model:'verified-draft',fallbackUsed:true,fallbackReason:'Tomas reales con audio original y narración pendiente.',lastAction:'analyze_plan' as const,updatedAt:Date.now()}}:{})};
+      const hashtags = ['#Cine', '#Montaje'];
+      return {
+        usedVision: false,
+        acts,
+        socialCopy: {
+          hookTitle: opts.title,
+          description: `Montaje de ${opts.title} en ${opts.partCount} partes.`,
+          hashtags,
+        },
+        partSocialCopy: buildPartSocialCopyList(acts, hashtags),
+        aiEngineMeta: {
+          engine: 'deterministic' as const,
+          model: 'deterministic-nle',
+          fallbackUsed: false,
+          lastAction: 'analyze_plan' as const,
+          durationMs: 0,
+          updatedAt: Date.now(),
+        },
+      };
     }
     const stylePrefix =
       opts.narrativeStyle === 'viral_fast'
@@ -1403,11 +1488,6 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
 
   if (opts.signal?.aborted || pool.length === 0) {
     return buildDeterministicPlan();
-  }
-  if (opts.editorialEvidence && process.env.STUDIO_AI_MODE === 'browser_manual') {
-    const draft=buildDeterministicPlan();
-    if (!isOriginalAudioOnly) return {...draft,aiEngineMeta:{engine:'deterministic',model:'gemini-browser-draft',fallbackUsed:true,fallbackReason:'Montaje preparado para importar el guion desde Gemini Browser.',lastAction:'analyze_plan',updatedAt:Date.now()}};
-    return draft;
   }
   return buildDeterministicFallback();
 }

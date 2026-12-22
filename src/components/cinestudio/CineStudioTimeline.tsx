@@ -219,7 +219,7 @@ export const CineStudioTimeline: React.FC<CineStudioTimelineProps> = ({
           </div>
           <div className="h-11 px-2.5 flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
             <Mic className="w-3.5 h-3.5 text-[#38BDF8] shrink-0" />
-            <span className="truncate">A1 Voz IA</span>
+            <span className="truncate">A1 Voz</span>
           </div>
           <div className="h-9 px-2.5 flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
             <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
