@@ -99,6 +99,7 @@ interface RbtvLiveFeedBoardProps {
   externalQuery?: string;
   onPlaySportsMatch: (match: SportsMatch, channelIndex: number) => void;
   onPlaySecondaryChannel?: (opts: MultiScreenSourceInput) => void;
+  sectionsSlot?: React.ReactNode;
 }
 
 const PINNED_SPORT_IDS = [0, 1, 2, 3, 14, 7, 6, 13, 4, 8, 9, 11, 16, 15, 12, 10, 90];
@@ -138,6 +139,7 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   externalQuery = '',
   onPlaySportsMatch,
   onPlaySecondaryChannel,
+  sectionsSlot,
 }) => {
   const [selectedSport, setSelectedSport] = useState<number>(0);
   const [competitionFilter, setCompetitionFilter] = useState<RbtvCompetitionFilterId>('');
@@ -758,47 +760,59 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
       })}
       className="space-y-3.5"
     >
-      {/* Sport selector bar (all active RBTV+ sports preserved) */}
-      {orderedSports.length > 0 && (
-        <div
-          role="tablist"
-          aria-label={pickLang(lang, { es: 'Deportes en RBTV+', ca: 'Esports a RBTV+', en: 'RBTV+ sports' })}
-          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
-        >
-          {orderedSports.map((sport) => {
-            const active = selectedSport === sport.id;
-            return (
-              <button
-                key={`rbtv-sport-${sport.id}`}
-                type="button"
-                role="tab"
-                data-tv-focusable="true"
-                aria-selected={active}
-                onClick={(e) => {
-                  centerTabInScrollStrip(e.currentTarget);
-                  handleSelectSport(sport.id);
-                }}
-                className={`min-h-10 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
-                  active
-                    ? 'bg-white text-black'
-                    : 'bg-[#101018] text-[#B8BCCB] hover:text-white hover:bg-[#171722] border border-white/[0.08]'
-                }`}
-              >
-                {sport.id === 0 && sport.count > 0 && (
-                  <span
-                    aria-hidden="true"
-                    className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-[#E50914]' : 'bg-[#FF4D57] animate-pulse'}`}
-                  />
-                )}
-                <span>{getSportLabel(sport, lang)}</span>
-                {sport.count > 0 && (
-                  <span className={`tabular-nums text-[11px] ${active ? 'text-black/70' : 'text-zinc-500'}`}>
-                    {sport.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+      {/* Sport selector bar with optional right-pinned sections switcher */}
+      {(orderedSports.length > 0 || sectionsSlot) && (
+        <div className="flex items-center gap-1.5 min-w-0">
+          {orderedSports.length > 0 ? (
+            <div
+              role="tablist"
+              aria-label={pickLang(lang, { es: 'Deportes en RBTV+', ca: 'Esports a RBTV+', en: 'RBTV+ sports' })}
+              className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
+            >
+              {orderedSports.map((sport) => {
+                const active = selectedSport === sport.id;
+                return (
+                  <button
+                    key={`rbtv-sport-${sport.id}`}
+                    type="button"
+                    role="tab"
+                    data-tv-focusable="true"
+                    aria-selected={active}
+                    onClick={(e) => {
+                      centerTabInScrollStrip(e.currentTarget);
+                      handleSelectSport(sport.id);
+                    }}
+                    className={`min-h-10 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                      active
+                        ? 'bg-white text-black'
+                        : 'bg-[#101018] text-[#B8BCCB] hover:text-white hover:bg-[#171722] border border-white/[0.08]'
+                    }`}
+                  >
+                    {sport.id === 0 && sport.count > 0 && (
+                      <span
+                        aria-hidden="true"
+                        className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-[#E50914]' : 'bg-[#FF4D57] animate-pulse'}`}
+                      />
+                    )}
+                    <span>{getSportLabel(sport, lang)}</span>
+                    {sport.count > 0 && (
+                      <span className={`tabular-nums text-[11px] ${active ? 'text-black/70' : 'text-zinc-500'}`}>
+                        {sport.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="flex-1 min-w-0" />
+          )}
+
+          {sectionsSlot && (
+            <div className="shrink-0 pl-0.5">
+              {sectionsSlot}
+            </div>
+          )}
         </div>
       )}
 

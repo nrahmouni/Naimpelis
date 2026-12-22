@@ -1,5 +1,5 @@
 import React from 'react';
-import { SlidersHorizontal, Star } from 'lucide-react';
+import { ArrowLeft, Check, ExternalLink, Plus, SlidersHorizontal, Star } from 'lucide-react';
 import type {
   AppLanguage,
   FavoriteChannelItem,
@@ -14,7 +14,7 @@ import { recordRecentChannelSync } from '../../utils/recentChannelsClient';
 import { useAppStore, type FutbolSubTab } from '../../store/useAppStore';
 import { ChannelLogoBadge, getChannelRegionMeta } from '../ui/ChannelLogoBadge';
 import { FlagBadgeSvg } from '../ui/LanguageBadge';
-import { BottomSheet, SegmentedControl } from '../ui/DesignSystem';
+import { BottomSheet } from '../ui/DesignSystem';
 import { ChannelRowSkeleton } from '../ui/Skeleton';
 import type { FootballBrandFilter } from './useLiveTvAndSportsCatalog';
 import { useBackInterceptor } from '../../lib/backInterceptor';
@@ -99,6 +99,43 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
 }) => {
   const futbolFavOnly = useAppStore((s) => s.futbolFavOnly);
   const setFutbolFavOnly = useAppStore((s) => s.setFutbolFavOnly);
+  const [sectionsMenuOpen, setSectionsMenuOpen] = React.useState(false);
+  const sectionsMenuRef = React.useRef<HTMLDivElement | null>(null);
+
+  React.useEffect(() => {
+    if (!sectionsMenuOpen) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      if (sectionsMenuRef.current && !sectionsMenuRef.current.contains(ev.target as Node)) {
+        setSectionsMenuOpen(false);
+      }
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setSectionsMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [sectionsMenuOpen]);
+
+  const sectionOptions: ReadonlyArray<{ id: FutbolSubTab; label: string }> = React.useMemo(
+    () => [
+      { id: 'rbtv', label: pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' }) },
+      { id: 'globe', label: pickLang(lang, { es: 'Globo 3D', ca: 'Globus 3D', en: '3D Globe' }) },
+      { id: 'standings', label: pickLang(lang, { es: 'Clasificaciones', ca: 'Classificacions', en: 'Standings' }) },
+      { id: 'uefa', label: 'UEFA Champions' },
+      { id: 'news', label: pickLang(lang, { es: 'Noticias', ca: 'Notícies', en: 'News' }) },
+      { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
+      { id: 'matches', label: pickLang(lang, { es: 'Partidos', ca: 'Partits', en: 'Matches' }) },
+    ],
+    [lang]
+  );
+
+  const activeSectionLabel =
+    sectionOptions.find((opt) => opt.id === effectiveFutbolTab)?.label ??
+    pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' });
 
   const handleLaunchChannel = React.useCallback(
     (ch: SpanishTdtChannel) => {
@@ -243,52 +280,135 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
     );
   };
 
+  const sectionsMenuTrigger = (
+    <div ref={sectionsMenuRef} className="relative shrink-0">
+      <button
+        type="button"
+        data-tv-focusable="true"
+        onClick={() => {
+          triggerHaptic('light');
+          setSectionsMenuOpen((prev) => !prev);
+        }}
+        aria-haspopup="menu"
+        aria-expanded={sectionsMenuOpen}
+        aria-label={pickLang(lang, {
+          es: 'Más secciones de deportes',
+          ca: 'Més seccions d’esports',
+          en: 'More sports sections',
+        })}
+        className={`min-h-9 px-2.5 rounded-full border text-[11px] font-semibold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+          sectionsMenuOpen
+            ? 'bg-white/[0.14] border-white/[0.24] text-white'
+            : 'bg-[#101018] hover:bg-[#191926] border-white/[0.1] text-zinc-300 hover:text-white'
+        }`}
+      >
+        <Plus className="w-3.5 h-3.5 text-zinc-400 shrink-0" aria-hidden="true" />
+        <span>{pickLang(lang, { es: 'Secciones', ca: 'Seccions', en: 'Sections' })}</span>
+      </button>
+
+      {sectionsMenuOpen && (
+        <div
+          role="menu"
+          className="absolute right-0 mt-1.5 w-52 rounded-xl bg-[#101018]/98 backdrop-blur-xl border border-white/[0.12] shadow-[0_18px_48px_rgba(0,0,0,0.92)] p-1.5 z-50"
+        >
+          {sectionOptions.map((opt) => {
+            const active = effectiveFutbolTab === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                data-tv-focusable="true"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setEffectiveFutbolTab(opt.id);
+                  setSectionsMenuOpen(false);
+                }}
+                className={`w-full min-h-9 px-3 rounded-lg text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                  active
+                    ? 'bg-white/[0.1] text-white'
+                    : 'text-zinc-300 hover:bg-white/[0.07] hover:text-white'
+                }`}
+              >
+                <span className="truncate">{opt.label}</span>
+                {active && <Check className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" aria-hidden="true" />}
+              </button>
+            );
+          })}
+
+          <div className="my-1 border-t border-white/[0.08]" />
+
+          <a
+            role="menuitem"
+            href="/seccion/rbtv+apk"
+            data-tv-focusable="true"
+            onClick={() => setSectionsMenuOpen(false)}
+            className="w-full min-h-9 px-3 rounded-lg hover:bg-white/[0.07] text-xs font-semibold text-zinc-300 hover:text-white flex items-center justify-between gap-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <span>
+              {pickLang(lang, {
+                es: 'Abrir APK',
+                ca: 'Obrir APK',
+                en: 'Open APK',
+                zh: '打开 APK',
+                rif: 'Ldi APK',
+              })}
+            </span>
+            <ExternalLink className="w-3.5 h-3.5 text-zinc-400 shrink-0" aria-hidden="true" />
+          </a>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="rtv-broadcast-world space-y-2.5 sm:space-y-4">
+      {effectiveFutbolTab !== 'rbtv' && (
+        <div className="flex items-center justify-between gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              data-tv-focusable="true"
+              onClick={() => {
+                triggerHaptic('light');
+                setEffectiveFutbolTab('rbtv');
+              }}
+              className="min-h-9 px-3 rounded-full bg-[#101018] hover:bg-[#191926] border border-white/[0.1] text-xs font-semibold text-zinc-200 hover:text-white inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-zinc-400 shrink-0" aria-hidden="true" />
+              <span>{pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' })}</span>
+            </button>
+            <span className="text-xs font-semibold text-zinc-400 truncate">
+              {activeSectionLabel}
+            </span>
+          </div>
 
-      <div className="flex items-center justify-between gap-2 min-w-0">
-        <div className="flex-1 min-w-0 overflow-x-auto no-scrollbar py-0.5">
-          <SegmentedControl
-            compact
-            layoutId="futbol-main-tabs"
-            value={effectiveFutbolTab}
-            onChange={(tTab) => {
-              triggerHaptic('light');
-              setEffectiveFutbolTab(tTab);
-            }}
-            options={[
-              { id: 'rbtv', label: pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' }) },
-              { id: 'globe', label: pickLang(lang, { es: 'Globo 3D', ca: 'Globus 3D', en: '3D Globe' }) },
-              { id: 'standings', label: pickLang(lang, { es: 'Clasificaciones', ca: 'Classificacions', en: 'Standings' }) },
-              { id: 'uefa', label: 'UEFA Champions' },
-              { id: 'news', label: pickLang(lang, { es: 'Noticias', ca: 'Notícies', en: 'News' }) },
-              { id: 'channels', label: pickLang(lang, { es: 'Canales', ca: 'Canals', en: 'Channels' }) },
-              { id: 'matches', label: pickLang(lang, { es: 'Partidos', ca: 'Partits', en: 'Matches' }) },
-            ]}
-          />
+          <div className="flex items-center gap-1.5 shrink-0">
+            {effectiveFutbolTab === 'channels' && (
+              <button
+                type="button"
+                onClick={() => {
+                  triggerHaptic('light');
+                  setFutbolFiltersOpen(true);
+                }}
+                className={`min-h-9 px-3 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
+                  activeFilterCount > 0
+                    ? 'bg-[#9146FF] border-[#9146FF] text-white'
+                    : 'bg-[#101018] hover:bg-white/[0.08] border-white/[0.1] text-zinc-200'
+                }`}
+              >
+                <SlidersHorizontal
+                  className={`w-3.5 h-3.5 ${activeFilterCount > 0 ? 'text-white' : 'text-[#A78BFA]'}`}
+                />
+                <span>{pickLang(lang, { es: 'Redes', ca: 'Xarxes', en: 'Networks' })}</span>
+                {activeFilterCount > 0 && <span className="opacity-90">· {activeFilterCount}</span>}
+              </button>
+            )}
+            {sectionsMenuTrigger}
+          </div>
         </div>
-
-        {effectiveFutbolTab === 'channels' && (
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setFutbolFiltersOpen(true);
-            }}
-            className={`min-h-11 px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-95 transition-colors tabular-nums ${
-              activeFilterCount > 0
-                ? 'bg-[#9146FF] border-[#9146FF] text-white'
-                : 'bg-[#09090b] hover:bg-white/[0.08] border-white/[0.08] text-zinc-200'
-            }`}
-          >
-            <SlidersHorizontal
-              className={`w-3.5 h-3.5 ${activeFilterCount > 0 ? 'text-white' : 'text-[#A78BFA]'}`}
-            />
-            <span>{pickLang(lang, { es: 'Redes', ca: 'Xarxes', en: 'Networks' })}</span>
-            {activeFilterCount > 0 && <span className="opacity-90">· {activeFilterCount}</span>}
-          </button>
-        )}
-      </div>
+      )}
 
       {effectiveFutbolTab === 'matches' ? (
         <FootballMatchboard
@@ -387,6 +507,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             onPlaySportsMatch={onPlaySportsMatch}
             onPlayTdtChannel={onPlayTdtChannel}
             onPlaySecondaryChannel={onPlaySecondaryChannel}
+            sectionsSlot={sectionsMenuTrigger}
           />
         </React.Suspense>
       ) : effectiveFutbolTab === 'globe' ? (

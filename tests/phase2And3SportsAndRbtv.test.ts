@@ -103,15 +103,20 @@ describe('RBTV+ football normalization & UI contracts (Phases 2 & 3)', () => {
     expect(tvSportsJs).not.toContain('btn-fut-empty-dial54');
   });
 
-  it('RBTV+ view hides Fuentes/Herramientas tabs and keeps Abrir APK inside discreet menu', () => {
+  it('RBTV+ view hides Fuentes/Herramientas tabs and Sports keeps Abrir APK inside compact sections menu', () => {
     const rbtvView = fs.readFileSync(
       path.resolve('src/components/rbtv/RbtvWorldView.tsx'),
+      'utf8'
+    );
+    const sportsView = fs.readFileSync(
+      path.resolve('src/components/catalog/FootballWorldView.tsx'),
       'utf8'
     );
     expect(rbtvView).not.toContain('RbtvHostsVaultTab');
     expect(rbtvView).not.toContain('RbtvDecoderTab');
     expect(rbtvView).not.toContain('UEFA Champions');
-    expect(rbtvView).toContain('role="menu"');
-    expect(rbtvView).toContain('/seccion/rbtv+apk');
+    expect(rbtvView).not.toContain('<header');
+    expect(sportsView).toContain('role="menu"');
+    expect(sportsView).toContain('/seccion/rbtv+apk');
   });
 });
