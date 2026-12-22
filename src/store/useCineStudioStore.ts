@@ -20,6 +20,7 @@ interface CineStudioState {
   aiCapabilities: CineStudioAiCapabilityManifest | null;
   lastAiResult: Omit<CineStudioAiAssistResult, 'project'> | null;
   ttsLoadingSceneId: string | null;
+  reimportingJson: boolean;
   savingPatch: boolean;
   hasUnrenderedChanges: boolean;
   error: string | null;
@@ -51,6 +52,7 @@ interface CineStudioState {
     action: CineStudioAiAssistAction,
     opts?: { sceneId?: string; instruction?: string }
   ) => Promise<CineStudioAiAssistResult | null>;
+  reimportScriptJson: (rawJson: string) => Promise<boolean>;
   startRender: () => Promise<void>;
   cancelRender: () => Promise<void>;
   deleteProject: (projectId: string) => Promise<boolean>;
@@ -58,6 +60,8 @@ interface CineStudioState {
 
 let activeEventSource: EventSource | null = null;
 let pollFallbackTimer: number | null = null;
+let watchdogTimer: number | null = null;
+let visibilityHandler: (() => void) | null = null;
 
 function stopProjectStream() {
   if (activeEventSource) {
@@ -68,6 +72,14 @@ function stopProjectStream() {
     window.clearInterval(pollFallbackTimer);
     pollFallbackTimer = null;
   }
+  if (watchdogTimer !== null) {
+    window.clearInterval(watchdogTimer);
+    watchdogTimer = null;
+  }
+  if (visibilityHandler && typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', visibilityHandler);
+    visibilityHandler = null;
+  }
 }
 
 export const useCineStudioStore = create<CineStudioState>((set, get) => {
@@ -77,12 +89,19 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       const nextProjects = exists
         ? state.projects.map((p) => (p.id === project.id ? project : p))
         : [project, ...state.projects];
+      const isTargetActive = state.activeProject?.id === project.id || !state.activeProject;
       const currentSceneValid =
         state.selectedSceneId && project.scenes.some((s) => s.id === state.selectedSceneId);
       const stillAnalyzing = project.status === 'analyzing';
+      const nextError =
+        isTargetActive && project.status === 'failed'
+          ? project.error || project.statusMessage || 'Error exportando el vídeo'
+          : isTargetActive && (project.status === 'rendering' || project.status === 'completed')
+            ? null
+            : state.error;
       return {
         projects: nextProjects,
-        activeProject: state.activeProject?.id === project.id || !state.activeProject ? project : state.activeProject,
+        activeProject: isTargetActive ? project : state.activeProject,
         selectedSceneId: currentSceneValid ? state.selectedSceneId : project.scenes[0]?.id || null,
         analyzing: state.activeProject?.id === project.id ? stillAnalyzing : state.analyzing,
         hasUnrenderedChanges:
@@ -91,10 +110,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
             (state.activeProject.status === 'rendering' && project.status === 'completed'))
             ? false
             : state.hasUnrenderedChanges,
-        error:
-          state.activeProject?.id === project.id && project.status === 'failed'
-            ? project.error || 'No se pudo analizar la película'
-            : state.error,
+        error: nextError,
       };
     });
   };
@@ -109,24 +125,47 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       status === 'cancelled' ||
       (waitForReady && status === 'ready');
 
+    let lastEventAt = Date.now();
+    let pollInFlight = false;
+
+    const pollOnce = async () => {
+      if (pollInFlight) return;
+      pollInFlight = true;
+      try {
+        const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`, {
+          cache: 'no-store',
+        });
+        if (!res.ok) return;
+        const json = (await res.json()) as { project?: CineStudioProject };
+        if (json.project) {
+          lastEventAt = Date.now();
+          applyProjectState(json.project);
+          if (isTerminal(json.project.status)) {
+            stopProjectStream();
+          }
+        }
+      } catch {
+        // ignore transient polling error
+      } finally {
+        pollInFlight = false;
+      }
+    };
+
     const startPolling = () => {
       if (pollFallbackTimer !== null) return;
-      pollFallbackTimer = window.setInterval(async () => {
-        try {
-          const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`);
-          if (!res.ok) return;
-          const json = (await res.json()) as { project?: CineStudioProject };
-          if (json.project) {
-            applyProjectState(json.project);
-            if (isTerminal(json.project.status)) {
-              stopProjectStream();
-            }
-          }
-        } catch {
-          // ignore transient polling error
-        }
+      pollFallbackTimer = window.setInterval(() => {
+        void pollOnce();
       }, 1500);
     };
+
+    if (typeof document !== 'undefined') {
+      visibilityHandler = () => {
+        if (document.visibilityState === 'visible') {
+          void pollOnce();
+        }
+      };
+      document.addEventListener('visibilitychange', visibilityHandler);
+    }
 
     if (typeof EventSource === 'undefined') {
       startPolling();
@@ -140,6 +179,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       try {
         const parsed = JSON.parse(raw) as CineStudioProject;
         if (parsed && parsed.id === projectId) {
+          lastEventAt = Date.now();
           applyProjectState(parsed);
           if (isTerminal(parsed.status)) {
             stopProjectStream();
@@ -161,6 +201,13 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       }
       startPolling();
     };
+
+    // Backup watchdog for mobile 4G/5G networks where EventSource can silently stall without firing onerror.
+    watchdogTimer = window.setInterval(() => {
+      if (Date.now() - lastEventAt >= 3500) {
+        void pollOnce();
+      }
+    }, 4000);
   };
 
   const syncPatchToServer = async (projectId: string, patch: Partial<CineStudioProject>) => {
@@ -191,6 +238,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     aiCapabilities: null,
     lastAiResult: null,
     ttsLoadingSceneId: null,
+    reimportingJson: false,
     savingPatch: false,
     hasUnrenderedChanges: false,
     error: null,
@@ -256,10 +304,13 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         set({
           activeProject: local,
           selectedSceneId: local.scenes[0]?.id || null,
+          error: local.status === 'failed' ? local.error || local.statusMessage || 'Error exportando el vídeo' : null,
         });
       }
       try {
-        const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`);
+        const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`, {
+          cache: 'no-store',
+        });
         if (res.ok) {
           const json = (await res.json()) as { project?: CineStudioProject };
           if (json.project) {
@@ -609,6 +660,52 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           error: (err as Error)?.message || 'Error ejecutando la herramienta local en CineStudio',
         });
         return null;
+      }
+    },
+
+    reimportScriptJson: async (rawJson) => {
+      const proj = get().activeProject;
+      const trimmed = rawJson.trim();
+      if (!proj || !trimmed) return false;
+      set((state) => ({
+        reimportingJson: true,
+        error: null,
+        historyPast: [...state.historyPast.slice(-24), proj],
+        historyFuture: [],
+      }));
+      try {
+        const res = await fetch(
+          `/api/cinestudio/projects/${encodeURIComponent(proj.id)}/reimport-json`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ externalScriptJson: trimmed }),
+          }
+        );
+        const json = (await res.json().catch(() => ({}))) as {
+          project?: CineStudioProject;
+          error?: string;
+        };
+        if (!res.ok || !json.project) {
+          set({
+            reimportingJson: false,
+            error: json.error || 'No se pudo importar el JSON corregido',
+          });
+          return false;
+        }
+        applyProjectState(json.project);
+        set({
+          reimportingJson: false,
+          hasUnrenderedChanges: true,
+          copilotSummary: 'JSON corregido aplicado con caché de locuciones preservado.',
+        });
+        return true;
+      } catch (err) {
+        set({
+          reimportingJson: false,
+          error: (err as Error)?.message || 'Error conectando para reimportar el JSON',
+        });
+        return false;
       }
     },
 

@@ -353,13 +353,13 @@ export async function fetchExtendedFootballCalendar(
   if (scope.kind === 'team') {
     const reqs = scope.teamIds.flatMap((teamId) => {
       const base = [
-        fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${teamId}/schedule?fixture=true&lang=es&region=es`, 2500),
-        fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${teamId}/schedule?lang=es&region=es`, 2500),
+        fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${teamId}/schedule?fixture=true&lang=es&region=es`, 4200),
+        fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/all/teams/${teamId}/schedule?lang=es&region=es`, 4200),
       ];
       if (teamId === '164') {
         base.push(
-          fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/teams/164/schedule?lang=es&region=es`, 2400),
-          fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/fifa.worldq.uefa/teams/164/schedule?lang=es&region=es`, 2400)
+          fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/teams/164/schedule?lang=es&region=es`, 3800),
+          fetchJsonSafe(`https://site.web.api.espn.com/apis/site/v2/sports/soccer/fifa.worldq.uefa/teams/164/schedule?lang=es&region=es`, 3800)
         );
       }
       return base;
@@ -426,7 +426,7 @@ export async function fetchExtendedFootballCalendar(
     // Fetch current matchday + full season calendar from site.web.api.espn.com (bypasses Akamai WAF on site.api.espn.com)
     const defaultBoard = await fetchJsonSafe(
       `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${scope.slug}/scoreboard?lang=es&region=es`,
-      2200
+      4200
     );
 
     const scoreboards: any[] = defaultBoard ? [defaultBoard] : [];
@@ -481,10 +481,10 @@ export async function fetchExtendedFootballCalendar(
 
     if (targetDates.length > 0) {
       const extraBoards = await Promise.all(
-        targetDates.slice(0, 9).map((dk) =>
+        targetDates.slice(0, 6).map((dk) =>
           fetchJsonSafe(
             `https://site.web.api.espn.com/apis/site/v2/sports/soccer/${scope.slug}/scoreboard?dates=${dk}&lang=es&region=es`,
-            1900
+            3200
           )
         )
       );

@@ -6,7 +6,10 @@
  */
 import crypto from 'crypto';
 import WebSocket from 'ws';
-import type { CineStudioWordTimestamp } from '../../shared/cineStudioTypes.ts';
+import type {
+  CineStudioEmotion,
+  CineStudioWordTimestamp,
+} from '../../shared/cineStudioTypes.ts';
 
 const TRUSTED_CLIENT_TOKEN = '6A5AA1D4EAFF4E9FB37E23D68491D6F4';
 const CHROMIUM_FULL_VERSION = '143.0.3650.75';
@@ -270,9 +273,80 @@ async function runSingleEdgeSynthesis(opts: {
   });
 }
 
+export function emotionToProsody(
+  emotion?: CineStudioEmotion,
+  baseRate = 1.0
+): { rateStr: string; pitchStr: string } {
+  const clampedBase = Number.isFinite(baseRate) ? Math.max(0.75, Math.min(1.45, baseRate)) : 1.0;
+  const basePct = Math.round((clampedBase - 1) * 100);
+
+  let emotionRateDelta = 6;
+  let pitchHz = 0;
+
+  switch (emotion) {
+    case 'intrigue':
+      emotionRateDelta = 4;
+      pitchHz = -2;
+      break;
+    case 'tension':
+      emotionRateDelta = 8;
+      pitchHz = -3;
+      break;
+    case 'urgency':
+      emotionRateDelta = 13;
+      pitchHz = 2;
+      break;
+    case 'surprise':
+      emotionRateDelta = 10;
+      pitchHz = 4;
+      break;
+    case 'sadness':
+      emotionRateDelta = -4;
+      pitchHz = -4;
+      break;
+    case 'emotional':
+      emotionRateDelta = 0;
+      pitchHz = -1;
+      break;
+    case 'dramatic':
+      emotionRateDelta = 6;
+      pitchHz = -3;
+      break;
+    case 'neutral':
+    default:
+      emotionRateDelta = 6;
+      pitchHz = 0;
+      break;
+  }
+
+  const finalPct = Math.max(-25, Math.min(35, basePct + emotionRateDelta));
+  const rateStr = `${finalPct >= 0 ? '+' : ''}${finalPct}%`;
+  const pitchStr = `${pitchHz >= 0 ? '+' : ''}${pitchHz}Hz`;
+  return { rateStr, pitchStr };
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('ABORTED'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('ABORTED'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 /**
  * Synthesizes natural neural speech via Microsoft Edge Read Aloud WebSocket.
- * Automatically retries once if a 403 Date header indicates local clock skew.
+ * Automatically retries on 403 clock-skew and up to 2 transient WS failures
+ * with short exponential backoff to prevent sudden mid-video voice switches.
  */
 export async function synthesizeEdgeNeuralMp3(opts: {
   text: string;
@@ -280,6 +354,7 @@ export async function synthesizeEdgeNeuralMp3(opts: {
   rateStr?: string;
   pitchStr?: string;
   timeoutMs?: number;
+  maxRetries?: number;
   signal?: AbortSignal;
 }): Promise<EdgeNeuralSynthesisResult> {
   const cleanText = opts.text.replace(/\s+/g, ' ').trim();
@@ -292,21 +367,40 @@ export async function synthesizeEdgeNeuralMp3(opts: {
     voiceId: opts.voiceId,
     rateStr: opts.rateStr || '+4%',
     pitchStr: opts.pitchStr || '+0Hz',
-    timeoutMs: opts.timeoutMs ?? 9_500,
+    timeoutMs: opts.timeoutMs ?? 11_000,
     signal: opts.signal,
   };
 
-  const first = await runSingleEdgeSynthesis(runParams);
-  if (first.result) return first.result;
+  const maxAttempts = Math.max(1, Math.min(4, (opts.maxRetries ?? 2) + 1));
+  const backoffMs = [350, 900, 1600];
+  let lastError: Error = new Error('EDGE_TTS_FAILED');
 
-  if (first.retryWithClockDate) {
-    const serverMs = Date.parse(first.retryWithClockDate);
-    if (Number.isFinite(serverMs)) {
-      clockSkewSec = (serverMs - Date.now()) / 1000;
-      const second = await runSingleEdgeSynthesis(runParams);
-      if (second.result) return second.result;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    if (opts.signal?.aborted) {
+      throw new Error('ABORTED');
+    }
+    try {
+      const res = await runSingleEdgeSynthesis(runParams);
+      if (res.result) return res.result;
+
+      if (res.retryWithClockDate) {
+        const serverMs = Date.parse(res.retryWithClockDate);
+        if (Number.isFinite(serverMs)) {
+          clockSkewSec = (serverMs - Date.now()) / 1000;
+          const synced = await runSingleEdgeSynthesis(runParams);
+          if (synced.result) return synced.result;
+        }
+      }
+      lastError = new Error('EDGE_TTS_EMPTY_RESPONSE');
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      if (lastError.message === 'ABORTED') throw lastError;
+    }
+
+    if (attempt < maxAttempts - 1) {
+      await sleepWithAbort(backoffMs[attempt] ?? 900, opts.signal);
     }
   }
 
-  throw new Error('EDGE_TTS_FAILED');
+  throw lastError;
 }

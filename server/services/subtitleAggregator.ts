@@ -672,9 +672,14 @@ export async function searchAggregatedSubtitles(opts: {
 
   const deduped: NormalizedSubtitleTrack[] = [];
   const seenUrls = new Set<string>();
+  const langCounts = new Map<string, number>();
   for (const item of combined) {
     if (!item.url || seenUrls.has(item.url)) continue;
+    const langKey = (item.lang || 'MULTI').toUpperCase();
+    const currentCount = langCounts.get(langKey) || 0;
+    if (currentCount >= 6) continue;
     seenUrls.add(item.url);
+    langCounts.set(langKey, currentCount + 1);
     deduped.push({
       id: item.id,
       label: item.label,
@@ -682,7 +687,7 @@ export async function searchAggregatedSubtitles(opts: {
       url: item.url,
       source: item.source,
     });
-    if (deduped.length >= 16) break;
+    if (deduped.length >= 24) break;
   }
 
   if (deduped.length > 0 && (!opts.extraInlineTracks || opts.extraInlineTracks.length === 0)) {

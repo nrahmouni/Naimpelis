@@ -329,7 +329,7 @@ export async function getFootballBoardMatches(opts?: {
           const calendarItems = await Promise.race([
             fetchExtendedFootballCalendar(calendarScope, liveFeeds.rojaMatches, safeTz),
             new Promise<any[]>((resolve) => {
-              raceTimer = setTimeout(() => resolve([]), 5500);
+              raceTimer = setTimeout(() => resolve([]), 8500);
               raceTimer.unref?.();
             }),
           ]).finally(() => {
@@ -347,7 +347,7 @@ export async function getFootballBoardMatches(opts?: {
             ...m,
             channels: orderBoardChannels(
               (m.channels || []).filter((c: any) => !isAuthorizedRbtvTrack(c)),
-              m.leagueSlug,
+              typeof m.leagueSlug === 'string' ? m.leagueSlug : undefined,
               preferredLang
             ),
           }));
@@ -360,18 +360,31 @@ export async function getFootballBoardMatches(opts?: {
         timeZone: safeTz,
         calendarScope: calendarScope.key,
         matches: attachAuthorizedSportsSignalsToMatches(swr.data, await getAuthorizedSportsSignals()).map(m => ({
-          ...m, channels: orderBoardChannels(m.channels, m.leagueSlug, preferredLang),
+          ...m,
+          channels: orderBoardChannels(
+            m.channels,
+            typeof m.leagueSlug === 'string' ? m.leagueSlug : undefined,
+            preferredLang
+          ),
         })),
       };
     } catch (err) {
-      logger.warn({ err, scope: calendarScope.key }, 'extended_football_calendar_error');
+      const errMsg = err instanceof Error ? err.message : String(err || '');
+      if (!errMsg.startsWith('empty_calendar_scope:')) {
+        logger.warn({ err, scope: calendarScope.key }, 'extended_football_calendar_error');
+      }
       const pgFallback = await loadFallbackBoardMatchesFromPostgres(calendarScope.key).catch(() => []);
       return {
         dateKey,
         timeZone: safeTz,
         calendarScope: calendarScope.key,
         matches: attachAuthorizedSportsSignalsToMatches(pgFallback, await getAuthorizedSportsSignals()).map(m => ({
-          ...m, channels: orderBoardChannels(m.channels, m.leagueSlug, preferredLang),
+          ...m,
+          channels: orderBoardChannels(
+            m.channels,
+            typeof m.leagueSlug === 'string' ? m.leagueSlug : undefined,
+            preferredLang
+          ),
         })),
       };
     }
@@ -475,15 +488,17 @@ export async function prewarmTodayFootballBoard(): Promise<void> {
     if (Array.isArray(board.matches) && board.matches.length > 0) {
       void persistBoardMatchesToPostgres(board.matches).catch(() => {});
     }
-    // Pre-warm flagship competition scopes, standings & editorial news into Redis v1 (non-blocking)
-    void Promise.allSettled([
-      getFootballBoardMatches({ calendar: 'laliga', lang: 'ES' }),
-      getFootballBoardMatches({ calendar: 'champions', lang: 'ES' }),
-      getFootballBoardMatches({ calendar: 'barca_madrid', lang: 'ES' }),
-      getLeagueStandingsCached('esp.1'),
-      getLeagueStandingsCached('uefa.champions'),
-      getSportsNewsFeedCached('all'),
-    ]);
+    // Pre-warm flagship competition scopes sequentially in the background to avoid cold-boot ESPN/DNS contention
+    void (async () => {
+      for (const scope of ['laliga', 'barca_madrid', 'champions'] as const) {
+        await getFootballBoardMatches({ calendar: scope, lang: 'ES' }).catch(() => undefined);
+      }
+      await Promise.allSettled([
+        getLeagueStandingsCached('esp.1'),
+        getLeagueStandingsCached('uefa.champions'),
+        getSportsNewsFeedCached('all'),
+      ]);
+    })();
     const topTracks = (board.matches || [])
       .filter((m: any) => m.statusState === 'live' || isFeaturedSpanishClubMatch(m.homeTeam || '', m.awayTeam || ''))
       .slice(0, 3)
@@ -905,8 +920,7 @@ async function fetchAndCacheFootballBoard(opts: {
             nowMs,
             authoritativeLive:
               ls?.statusState === 'live' || fm?.statusState === 'live' || eg?.statusState === 'live',
-            authoritativeFinished:
-              ls?.statusState === 'finished' || fm?.statusState === 'finished' || eg?.statusState === 'finished',
+            authoritativeFinished: false,
           });
           let sxStatusState: 'live' | 'upcoming' | 'finished' = canonicalSx.statusState;
           let sxStatusLabel = normalizeSpanishLiveStatusLabel(

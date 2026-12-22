@@ -7,6 +7,10 @@ import {
   parseTimestampToSeconds,
   suggestSrtFileName,
 } from '../shared/studioChatPrompt';
+import {
+  defaultVoiceForLang,
+  isVoiceCompatibleWithLang,
+} from '../shared/cineStudioTypes';
 import { generateSecMsGec } from '../server/services/neuralEdgeTts';
 
 describe('studioChatPrompt helpers', () => {
@@ -80,17 +84,16 @@ describe('studioChatPrompt helpers', () => {
 
     expect(moviePrompt).toContain('"Matrix" (1999)');
     expect(moviePrompt).toContain('Matrix_1999_ES.srt');
-    expect(moviePrompt).toContain('INFÓRMATE ONLINE DE LA OBRA');
     expect(moviePrompt).toContain('CineStudio Pro');
     expect(moviePrompt).toContain('exactamente 3 partes');
     expect(moviePrompt).toContain('60 segundos');
     expect(moviePrompt).toContain('SIN SPOILERS DEL FINAL');
-    expect(moviePrompt).toContain('archivo .json');
     expect(moviePrompt).toContain('JSON.parse()');
+    expect(moviePrompt).toContain('"schemaVersion": "2.0"');
     expect(moviePrompt).toContain('"type": "clip"');
     expect(moviePrompt).toContain('"type": "narrator"');
-    expect(moviePrompt).toContain('"single_word_flash"');
-    expect(moviePrompt).toContain('"9:16_centered_black_bars"');
+    expect(moviePrompt).toContain('"dynamic_karaoke"');
+    expect(moviePrompt).toContain('"cinematic_hybrid"');
 
     const seriesPrompt = buildMovieRecapChatPrompt({
       title: 'Breaking Bad',
@@ -106,6 +109,38 @@ describe('studioChatPrompt helpers', () => {
 
     expect(seriesPrompt).toContain('Serie: "Breaking Bad" (2008) — Temporada 1, Episodio 1 (S01E01).');
     expect(seriesPrompt).toContain('HISTORIA COMPLETA');
+  });
+
+  it('builds native English recap prompt when lang is EN', () => {
+    const enPrompt = buildMovieRecapChatPrompt({
+      title: 'In Time',
+      year: '2011',
+      partCount: 3,
+      targetDurationMin: 5,
+      lang: 'EN',
+      spoilerFree: false,
+      srtFileName: 'In_Time_2011_EN.srt',
+    });
+
+    expect(enPrompt).toContain('Movie: "In Time" (2011).');
+    expect(enPrompt).toContain('In_Time_2011_EN.srt');
+    expect(enPrompt).toContain('CineStudio Pro 2.0');
+    expect(enPrompt).toContain('"schemaVersion": "2.0"');
+    expect(enPrompt).toContain('natural English');
+    expect(enPrompt).toContain('FULL STORY');
+    expect(enPrompt).toContain('JSON.parse()');
+  });
+
+  it('selects and validates bilingual voices cleanly', () => {
+    expect(defaultVoiceForLang('EN')).toBe('en-US-ChristopherNeural');
+    expect(defaultVoiceForLang('ES')).toBe('es-ES-AlvaroNeural');
+    expect(defaultVoiceForLang('LAT')).toBe('es-MX-JorgeNeural');
+    expect(isVoiceCompatibleWithLang('en-US-AndrewMultilingualNeural', 'EN')).toBe(true);
+    expect(isVoiceCompatibleWithLang('en-US-AndrewMultilingualNeural', 'ES')).toBe(true);
+    expect(isVoiceCompatibleWithLang('en-US-ChristopherNeural', 'EN')).toBe(true);
+    expect(isVoiceCompatibleWithLang('en-US-ChristopherNeural', 'ES')).toBe(false);
+    expect(isVoiceCompatibleWithLang('es-ES-AlvaroNeural', 'ES')).toBe(true);
+    expect(isVoiceCompatibleWithLang('es-ES-AlvaroNeural', 'EN')).toBe(false);
   });
 
   it('parses timestamps in HH:MM:SS, MM:SS, SRT comma, and numeric formats', () => {
@@ -166,6 +201,56 @@ describe('studioChatPrompt helpers', () => {
     expect(parsed.flatSegments[2].dialogue).toBe('¿Vienes a matarme?');
   });
 
+  it('parses full 38-segment 3-part movie recap scripts without truncation', () => {
+    const makeSegments = (offsetMin: number, count: number) =>
+      Array.from({ length: count }, (_, idx) => {
+        const startTotalSec = (offsetMin + idx * 2) * 60 + 10;
+        const endTotalSec = startTotalSec + 5;
+        const fmt = (sec: number) => {
+          const h = Math.floor(sec / 3600);
+          const m = Math.floor((sec % 3600) / 60);
+          const s = sec % 60;
+          return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+        };
+        if (idx % 3 === 2) {
+          return {
+            type: 'clip',
+            start: fmt(startTotalSec),
+            end: fmt(endTotalSec),
+            dialogue: `Dialogue line ${idx + 1}`,
+            reason: 'Key scene',
+          };
+        }
+        return {
+          type: 'narrator',
+          start: fmt(startTotalSec),
+          end: fmt(endTotalSec),
+          text: `Narration sentence number ${idx + 1} for the recap.`,
+          camera: 'slow_zoom',
+        };
+      });
+
+    const script = {
+      movie: 'In Time',
+      year: '2011',
+      style: {
+        aspectLayout: '9:16_centered_black_bars',
+        captionStyle: 'single_word_flash',
+      },
+      parts: [
+        { part: 1, hookTitle: 'Part 1 hook', segments: makeSegments(1, 12), cliffhanger: 'Next...' },
+        { part: 2, hookTitle: 'Part 2 hook', segments: makeSegments(26, 12), cliffhanger: 'Next...' },
+        { part: 3, hookTitle: 'Part 3 hook', segments: makeSegments(52, 14), cliffhanger: 'End?' },
+      ],
+    };
+
+    const parsed = parseExternalRecapScriptJson(JSON.stringify(script));
+    expect(parsed.parts).toHaveLength(3);
+    expect(parsed.flatSegments).toHaveLength(38);
+    expect(parsed.flatSegments[34].partIndex).toBe(2);
+    expect(parsed.flatSegments[37].startSec).toBeGreaterThan(4500);
+  });
+
   it('throws clear Spanish error on malformed JSON scripts', () => {
     expect(() => parseExternalRecapScriptJson('sin json aqui')).toThrow(/JSON no válido/i);
     expect(() => parseExternalRecapScriptJson('{"parts": []}')).toThrow(/Falta el array "parts"/i);
@@ -178,4 +263,5 @@ describe('studioChatPrompt helpers', () => {
     expect(tokenA).toMatch(/^[A-F0-9]{64}$/);
   });
 });
+
 
