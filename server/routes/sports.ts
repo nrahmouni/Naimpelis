@@ -1,3 +1,4 @@
+import { scheduledFixture } from '../../shared/footballFixtureIdentity.ts';
 /**
  * @module server/routes/sports
  * @description Live sports agenda feeds (24/7 multiplexes, StreamXHD, RojaDirecta), ESPN + FotMob scoreboards, football matchboard, and live match telemetry.
@@ -354,7 +355,7 @@ export async function getFootballBoardMatches(opts?: {
         dateKey,
         timeZone: safeTz,
         calendarScope: calendarScope.key,
-        matches: attachAuthorizedSportsSignalsToMatches(swr.data, await getAuthorizedSportsSignals()).map(m => ({
+        matches: attachAuthorizedSportsSignalsToMatches(swr.data.map((item: any) => scheduledFixture(item)), await getAuthorizedSportsSignals()).map(m => ({
           ...m, channels: orderBoardChannels(m.channels, m.leagueSlug, preferredLang),
         })),
       };
@@ -365,7 +366,7 @@ export async function getFootballBoardMatches(opts?: {
         dateKey,
         timeZone: safeTz,
         calendarScope: calendarScope.key,
-        matches: attachAuthorizedSportsSignalsToMatches(pgFallback, await getAuthorizedSportsSignals()).map(m => ({
+        matches: attachAuthorizedSportsSignalsToMatches(pgFallback.map((item: any) => scheduledFixture(item)), await getAuthorizedSportsSignals()).map(m => ({
           ...m, channels: orderBoardChannels(m.channels, m.leagueSlug, preferredLang),
         })),
       };
@@ -376,7 +377,7 @@ export async function getFootballBoardMatches(opts?: {
 
   const staleWindowMs = isToday ? 6 * 60 * 60 * 1000 : 12 * 60 * 60 * 1000;
   const localizeAndPrioritizeBoard = (matches: any[]) =>
-    attachAuthorizedSportsSignalsToMatches(matches, authorizedSignals).map((m) => {
+    attachAuthorizedSportsSignalsToMatches(matches.map((item: any) => scheduledFixture(item)), authorizedSignals).map((m) => {
       const hasValidKickoff = Number(m.kickoffMs || 0) > 0;
       const d = hasValidKickoff ? new Date(m.kickoffMs) : m.kickoffIso ? new Date(m.kickoffIso) : null;
       const localizedTime =
@@ -604,7 +605,7 @@ async function fetchAndCacheFootballBoard(opts: {
       const knownFinishedFixtures: Array<{ homeTeam: string; awayTeam: string }> = [];
 
       const MAX_FEED_KICKOFF_DRIFT_MS = 2.5 * 60 * 60 * 1000;
-      const FUTURE_LIVE_GUARD_MS = 20 * 60 * 1000;
+      const FUTURE_LIVE_GUARD_MS = 0;
       const boardBuildNowMs = Date.now();
 
       const findFotmobMatch = (
@@ -699,7 +700,6 @@ async function fetchAndCacheFootballBoard(opts: {
           const espnCompetitionContext = `${league.slug} ${league.leagueName}`;
           const isAuthoritativelyFarInFuture =
             espnKickoffMs > 0 &&
-            rawState !== 'in' &&
             espnKickoffMs - boardBuildNowMs > FUTURE_LIVE_GUARD_MS;
 
           const fm = findFotmobMatch(homeTeam, awayTeam, fotmobMatches, {

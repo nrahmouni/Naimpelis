@@ -113,3 +113,15 @@ export function matchesFootballFixtureIdentity(target: FootballFixtureTarget,
 export function isNativeRbtvSignal(track: { id?: string }): boolean {
   return /^rbtv-live-\d+-\d+-(?:p|b\d+)$/.test(String(track.id || ''));
 }
+
+/** A channel or a stale live flag cannot start a future fixture. Never promote by time alone. */
+export function scheduledFixture<T extends {
+  statusState?: string; kickoffMs?: number; kickoffIso?: string;
+}>(item: T, now = Date.now()): T {
+  if (item.statusState !== 'live') return item;
+  const raw = fixtureKickoffMs(item);
+  const kickoff = raw && raw >= 1e9 && raw < 1e10 ? raw * 1000 : raw;
+  if (!kickoff || kickoff <= now) return item;
+  return { ...item, kickoffMs: kickoff, statusState: 'upcoming', statusLabel: 'Por empezar',
+    isLive: false, homeScore: '-', awayScore: '-' };
+}

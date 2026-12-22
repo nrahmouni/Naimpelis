@@ -1,3 +1,4 @@
+import { scheduledFixture } from '../../../shared/footballFixtureIdentity';
 import React from 'react';
 import { MotionScore } from '../../design-system/primitives/MotionScore';
 import { Check, ChevronDown, ChevronRight, Columns2, Eye, EyeOff, Loader2, Play, Star, Tv } from 'lucide-react';
@@ -55,7 +56,7 @@ interface FootballMatchRowProps {
 }
 
 export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
-  item,
+  item: rawItem,
   lang,
   isLiveScoreStale = false,
   showLeagueBadge = false,
@@ -71,6 +72,7 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
   nativeSignalsLoading = false,
   onAddToMultiScreen,
 }) => {
+  const item = scheduledFixture(rawItem);
   const recommendedSportsLang = showZhIndicator ? 'ZH' : resolveRecommendedSportsLang(lang);
   const preferredIdx = React.useMemo(
     () => pickPreferredChannelIndex(item.channels, lang, showZhIndicator),
