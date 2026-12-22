@@ -12,6 +12,11 @@ import type {
 } from '../types';
 import type { PrimaryWorldId } from '../store/useAppStore';
 import { pickLang } from '../utils/i18n';
+import {
+  formatCanonicalKickoffTime,
+  resolveCanonicalMatchState,
+  sanitizeMatchScoreValue,
+} from '../../shared/sportsMatchState';
 import { triggerHaptic } from '../utils/haptics';
 import { formatAppVersionLabel } from '../utils/versionSync';
 import { PosterImage } from './ui/PosterImage';
@@ -214,13 +219,35 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   };
 
   const featuredFootballMatches = useMemo(() => {
-    const clean = liveMatches.filter(
-      (m) => !m.is247Channel && Array.isArray(m.channels) && m.channels.length > 0
-    );
+    const nowMs = Date.now();
+    const clean = liveMatches.filter((m) => {
+      if (m.is247Channel || !Array.isArray(m.channels) || m.channels.length === 0) return false;
+      const st = resolveCanonicalMatchState({
+        rawState: m.matchMeta?.statusState,
+        isLiveFlag: m.isLive,
+        kickoffMs: m.matchMeta?.kickoffMs,
+        kickoffIso: m.matchMeta?.kickoffIso,
+        nowMs,
+      });
+      return st.statusState !== 'finished';
+    });
     return [...clean].sort((a, b) => {
-      const liveA = a.isLive || a.matchMeta?.statusState === 'live' ? 0 : 1;
-      const liveB = b.isLive || b.matchMeta?.statusState === 'live' ? 0 : 1;
-      return liveA - liveB;
+      const stA = resolveCanonicalMatchState({
+        rawState: a.matchMeta?.statusState,
+        isLiveFlag: a.isLive,
+        kickoffMs: a.matchMeta?.kickoffMs,
+        kickoffIso: a.matchMeta?.kickoffIso,
+        nowMs,
+      });
+      const stB = resolveCanonicalMatchState({
+        rawState: b.matchMeta?.statusState,
+        isLiveFlag: b.isLive,
+        kickoffMs: b.matchMeta?.kickoffMs,
+        kickoffIso: b.matchMeta?.kickoffIso,
+        nowMs,
+      });
+      if (stA.isLive !== stB.isLive) return stA.isLive ? -1 : 1;
+      return (stA.kickoffMs || Number.MAX_SAFE_INTEGER) - (stB.kickoffMs || Number.MAX_SAFE_INTEGER);
     });
   }, [liveMatches]);
 
@@ -704,15 +731,24 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             ) : featuredFootballMatches.length > 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {featuredFootballMatches.slice(0, 6).map((match) => {
-                  const isLive = Boolean(match.isLive || match.matchMeta?.statusState === 'live');
+                  const canonical = resolveCanonicalMatchState({
+                    rawState: match.matchMeta?.statusState,
+                    isLiveFlag: match.isLive,
+                    kickoffMs: match.matchMeta?.kickoffMs,
+                    kickoffIso: match.matchMeta?.kickoffIso,
+                  });
+                  const isLive = canonical.isLive;
                   const homeTeam = match.matchMeta?.homeTeam || match.title.split(/\s+vs\s+/i)[0] || '';
                   const awayTeam = match.matchMeta?.awayTeam || match.title.split(/\s+vs\s+/i)[1] || '';
-                  const scoreOrTime =
-                    isLive &&
-                    Number.isFinite(match.matchMeta?.homeScore) &&
-                    Number.isFinite(match.matchMeta?.awayScore)
-                      ? `${match.matchMeta?.homeScore} – ${match.matchMeta?.awayScore}`
-                      : isLive ? '' : match.matchMeta?.kickoffTime || match.time || '';
+                  const hs = sanitizeMatchScoreValue(match.matchMeta?.homeScore, canonical.statusState);
+                  const as = sanitizeMatchScoreValue(match.matchMeta?.awayScore, canonical.statusState);
+                  const hasScore = isLive && /^\d+$/.test(hs) && /^\d+$/.test(as);
+                  const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Madrid';
+                  const kickoffClock =
+                    canonical.kickoffMs > 0
+                      ? formatCanonicalKickoffTime(canonical.kickoffMs, localTz, match.matchMeta?.kickoffTime || match.time || '')
+                      : match.matchMeta?.kickoffTime || match.time || '';
+                  const scoreOrTime = hasScore ? `${hs} – ${as}` : isLive ? '' : kickoffClock;
 
                   return (
                     <button

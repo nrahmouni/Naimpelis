@@ -4,6 +4,7 @@
  * session token signer, and RBTV+/FCTV33 match & stream payload parsers.
  */
 import crypto from 'crypto';
+import { resolveCanonicalMatchState } from '../../../shared/sportsMatchState.ts';
 
 export interface ProtoField {
   field: number;
@@ -346,10 +347,16 @@ function readLocalizedText(fields: ProtoField[], fieldNum = 3): string {
   return sub.find((f) => f.field === 2 && f.wire === 2)?.bytes?.toString('utf8').trim() || '';
 }
 
-export function classifyMatchPhase(statusCode: number): RbtvMatchPhase {
-  if (statusCode === 0) return 'upcoming';
-  if (statusCode >= 10000) return 'finished';
-  return 'live';
+export function classifyMatchPhase(
+  statusCode: number,
+  kickoffMs = 0,
+  nowMs = Date.now()
+): RbtvMatchPhase {
+  return resolveCanonicalMatchState({
+    statusCode,
+    kickoffMs,
+    nowMs,
+  }).statusState;
 }
 
 export function computeMatchTiming(
@@ -463,9 +470,10 @@ export function parseSingleMatch(
   const sportType = f.find((x) => x.field === 2 && x.wire === 0)?.varint ?? 1;
   const kickoffMs = f.find((x) => x.field === 3 && x.wire === 0)?.varint ?? 0;
   const statusCode = f.find((x) => x.field === 4 && x.wire === 0)?.varint ?? 0;
-  const phase = classifyMatchPhase(statusCode);
+  const phase = classifyMatchPhase(statusCode, kickoffMs, nowMs);
   const timingMsg = f.find((x) => x.field === 150 && x.wire === 2)?.bytes;
-  const { statusLabel, minuteText } = computeMatchTiming(statusCode, sportType, timingMsg, nowMs);
+  const effectiveStatusCode = phase === 'upcoming' ? 0 : phase === 'finished' && statusCode < 10000 ? 10000 : statusCode;
+  const { statusLabel, minuteText } = computeMatchTiming(effectiveStatusCode, sportType, timingMsg, nowMs);
 
   // Competition & country metadata (field 10)
   let competitionId = 0;

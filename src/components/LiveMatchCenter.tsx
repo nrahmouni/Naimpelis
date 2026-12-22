@@ -21,6 +21,7 @@ import type {
 } from '../types';
 import { triggerHaptic } from '../utils/haptics';
 import { pickLang } from '../utils/i18n';
+import { resolveCanonicalMatchState, sanitizeMatchScoreValue } from '../../shared/sportsMatchState';
 import { useSportsAntiSpoiler } from '../utils/sportsAntiSpoiler';
 import {
   ClubLogoImg,
@@ -108,9 +109,13 @@ export const LiveMatchCenter: React.FC<LiveMatchCenterProps> = ({
   const displayAwayShort = duplicateShort ? distinctShort(resolvedAwayTeam) : candidateAwayShort;
   const resolvedHomeLogo = details?.homeLogo || homeLogo;
   const resolvedAwayLogo = details?.awayLogo || awayLogo;
-  const resolvedHomeScore = normalizeBoardScore(details?.homeScore ?? homeScore);
-  const resolvedAwayScore = normalizeBoardScore(details?.awayScore ?? awayScore);
-  const resolvedState = details?.statusState || statusState || 'upcoming';
+  const canonicalDetail = resolveCanonicalMatchState({
+    rawState: details?.statusState || statusState || 'upcoming',
+    kickoffIso: (details as { kickoffIso?: string } | null)?.kickoffIso,
+  });
+  const resolvedState = canonicalDetail.statusState;
+  const resolvedHomeScore = sanitizeMatchScoreValue(details?.homeScore ?? homeScore, resolvedState);
+  const resolvedAwayScore = sanitizeMatchScoreValue(details?.awayScore ?? awayScore, resolvedState);
   const rawStatusLabel = String(details?.statusLabel || statusLabel || '').trim();
   const resolvedStatusLabel =
     resolvedState === 'live' && /^(?:en vivo|live)$/i.test(rawStatusLabel) ? '' : rawStatusLabel;

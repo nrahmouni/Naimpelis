@@ -1237,8 +1237,14 @@
           var src = buildSourceFromMatch(m);
           var slotPos = findSourceInBuilder(src);
           var inMulti = slotPos !== -1;
-          var isLiveM = m.statusState === 'live';
-          var scoreStr = m.homeScore !== undefined && m.awayScore !== undefined && m.homeScore !== '' && m.awayScore !== ''
+          var mKickoffMs = Number(m.kickoffMs || 0);
+          if (!mKickoffMs && m.kickoffIso) {
+            var pMs = Date.parse(m.kickoffIso);
+            if (isFinite(pMs) && pMs > 0) mKickoffMs = pMs;
+          }
+          var isFutureMatch = mKickoffMs > 0 && (mKickoffMs - Date.now() > 5 * 60 * 1000);
+          var isLiveM = m.statusState === 'live' && !isFutureMatch;
+          var scoreStr = !isFutureMatch && m.statusState !== 'upcoming' && m.homeScore !== undefined && m.awayScore !== undefined && m.homeScore !== '' && m.awayScore !== '' && m.homeScore !== '-' && m.awayScore !== '-'
             ? (m.homeScore + ' - ' + m.awayScore)
             : (m.kickoffTime || 'Hoy');
           var mKey = String(m.id || mIdx);

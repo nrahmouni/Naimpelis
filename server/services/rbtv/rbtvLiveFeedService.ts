@@ -5,6 +5,7 @@
  */
 import https from 'https';
 import { LruTtlCache } from '../../utils/lruCache.ts';
+import { enrichRbtvMatchCrests } from './rbtvTeamCrestResolver.ts';
 import {
   RBTV_ALLOWED_SPORT_IDS,
   RBTV_LANGUAGE_CODES,
@@ -265,7 +266,8 @@ export async function fetchRbtvLiveCatalog(
   }
 
   const nowMs = Date.now();
-  const { matches } = parseLiveMatchesResponse(env.payload, nowMs);
+  const { matches: rawMatches } = parseLiveMatchesResponse(env.payload, nowMs);
+  const matches = await enrichRbtvMatchCrests(rawMatches);
 
   // Sort: live with stream first, then live, then upcoming by kickoff, then finished
   const phaseOrder: Record<RbtvLiveMatchItem['phase'], number> = {

@@ -1133,35 +1133,22 @@ export const FootballMatchboard: React.FC<FootballMatchboardProps> = ({
                 )}
               </div>
 
-              {/* Guaranteed 1-tap football fallback: Movistar LaLiga TV DIAL 54 & Sports TV Channels */}
+              {/* 1-tap fallback to live Sports TV Channels */}
+              {onOpenSportsChannels && (
               <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center justify-center gap-2.5">
-                {onOpenDial54 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('medium');
-                      onOpenDial54();
-                    }}
-                    className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Movistar LaLiga TV · DIAL 54</span>
-                  </button>
-                )}
-                {onOpenSportsChannels && (
                   <button
                     type="button"
                     onClick={() => {
                       triggerHaptic('light');
                       onOpenSportsChannels();
                     }}
-                    className="min-h-11 px-4 rounded-xl bg-[#151518] hover:bg-[#1e1e24] border border-white/15 text-zinc-100 text-[13px] font-semibold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
+                    className="min-h-11 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-[13px] font-bold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
                   >
-                    <Radio className="w-3.5 h-3.5 text-[#A78BFA]" />
+                    <Radio className="w-3.5 h-3.5" />
                     <span>{pickLang(lang, { es: 'Ver Canales TV Deportivos', ca: 'Veure Canals TV Esportius', en: 'Watch Sports TV Channels' })}</span>
                   </button>
-                )}
               </div>
+              )}
             </div>
           )
         ) : (

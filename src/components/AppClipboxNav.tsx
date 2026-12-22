@@ -441,8 +441,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
     label: string;
     Icon: React.FC<{ className?: string }>;
   }> = [
-    { world: 'rbtv', label: 'RBTV+ Deportes', Icon: Radio },
-    { world: 'server', label: pickLang(lang, { es: 'Servidores VIP', ca: 'Servidors VIP', en: 'VIP Servers' }), Icon: Server },
     { world: 'drive', label: pickLang(lang, { es: 'Mi Drive y resúmenes', ca: 'El meu Drive i resums', en: 'My Drive & recaps' }), Icon: HardDrive },
     { world: 'elecciones29n', label: 'Especial 29N', Icon: Landmark },
   ];
@@ -583,7 +581,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
 
           <div className="px-3 pb-2 space-y-1">
             <p className="px-2 pb-1 text-xs font-semibold text-[var(--text-secondary)]">
-              {pickLang(lang, { es: 'Fuentes y especiales', ca: 'Fonts i especials', en: 'Sources & specials' })}
+              {pickLang(lang, { es: 'Especiales', ca: 'Especials', en: 'Specials' })}
             </p>
             {sourceAndSpecialWorlds.map(({ world, label, Icon }) => {
               const isActive =
@@ -835,13 +833,17 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
         </div>
       )}
 
+      <div
+        aria-hidden="true"
+        className="md:hidden pointer-events-none fixed bottom-0 inset-x-0 h-20 z-20 bg-gradient-to-t from-black via-black/60 to-transparent"
+      />
       <nav
         aria-label={pickLang(lang, { es: 'Navegación principal', ca: 'Navegació principal', en: 'Main navigation' })}
-        className="rtv-premium-bottom-nav rtv-floating-tabs md:hidden fixed bottom-0 inset-x-0 z-30 pb-safe bg-[#050508]/[0.98] border-t border-white/[0.06]"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 pointer-events-none px-3 pb-[max(10px,env(safe-area-inset-bottom))] flex justify-center"
       >
-        <div className="relative max-w-lg mx-auto min-h-[60px] grid grid-cols-5 items-center px-1.5">
+        <div className="rtv-premium-bottom-nav rtv-floating-tabs pointer-events-auto relative w-full max-w-[404px] min-h-[58px] p-1 rounded-full bg-[#0C0C12]/84 backdrop-blur-2xl border border-white/[0.12] shadow-[0_14px_40px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.1)] grid grid-cols-5 items-center">
           {selectedPosition >= 0 && (
-            <span aria-hidden="true" className="rtv-tab-indicator"
+            <span aria-hidden="true" className="rtv-tab-indicator hidden"
               style={{ transform: 'translateX(' + selectedPosition * 100 + '%)' }} />
           )}
           {items.map(({ id, label, Icon }) => {
@@ -859,25 +861,19 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
                   onSelectTab(id);
                 }}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative min-w-0 min-h-[44px] h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
-                  isActive ? 'text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                className={`relative min-w-0 min-h-[48px] h-full rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                  isActive ? 'text-white bg-white/[0.14]' : 'text-[#A1A6B8] hover:text-white'
                 }`}
               >
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2px] rounded-full bg-gradient-to-r from-[#9146FF] via-[#6366F1] to-[#38BDF8]"
-                  />
-                )}
                 <Icon
                   aria-hidden="true"
                   filled={isActive}
-                  className={`w-[21px] h-[21px] transition-colors ${
-                    isActive ? 'text-[#C4B5FD]' : 'text-[#A1A6B8]'
+                  className={`w-[19px] h-[19px] transition-transform ${
+                    isActive ? 'text-white scale-105' : 'text-[#A1A6B8]'
                   }`}
                 />
                 <span
-                  className={`text-[12px] leading-tight text-center max-w-full px-0.5 ${
+                  className={`text-[10.5px] leading-none text-center max-w-full px-0.5 tracking-tight ${
                     isActive ? 'font-semibold text-white' : 'font-medium text-[#A1A6B8]'
                   }`}
                 >
@@ -898,24 +894,18 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
             aria-expanded={moreOpen}
             aria-haspopup="dialog"
             aria-label={pickLang(lang, { es: 'Más secciones', ca: 'Més seccions', en: 'More sections' })}
-            className={`relative min-w-0 min-h-[44px] h-full flex flex-col items-center justify-center gap-1 cursor-pointer transition-colors ${
-              isMoreSectionActive ? 'text-white' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            className={`relative min-w-0 min-h-[48px] h-full rounded-full flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-95 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+              isMoreSectionActive ? 'text-white bg-white/[0.14]' : 'text-[#A1A6B8] hover:text-white'
             }`}
           >
-            {isMoreSectionActive && (
-              <span
-                aria-hidden="true"
-                className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2px] rounded-full bg-gradient-to-r from-[#9146FF] via-[#6366F1] to-[#38BDF8]"
-              />
-            )}
             <Grid2x2
               aria-hidden="true"
-              className={`w-[21px] h-[21px] transition-colors ${
-                isMoreSectionActive ? 'text-[#C4B5FD]' : 'text-[#A1A6B8]'
+              className={`w-[19px] h-[19px] transition-transform ${
+                isMoreSectionActive ? 'text-white scale-105' : 'text-[#A1A6B8]'
               }`}
             />
             <span
-              className={`text-[12px] leading-tight text-center max-w-full px-0.5 ${
+              className={`text-[10.5px] leading-none text-center max-w-full px-0.5 tracking-tight ${
                 isMoreSectionActive ? 'font-semibold text-white' : 'font-medium text-[#A1A6B8]'
               }`}
             >

@@ -28,9 +28,10 @@ const NEWS_SCOPES = [
 interface SportsNewsViewProps {
   lang: AppLanguage;
   onOpenDial54?: () => void;
+  onOpenSportsChannels?: () => void;
 }
 
-export const SportsNewsView: React.FC<SportsNewsViewProps> = ({ lang, onOpenDial54 }) => {
+export const SportsNewsView: React.FC<SportsNewsViewProps> = ({ lang, onOpenSportsChannels }) => {
   const [scope, setScope] = useState<string>('all');
   const [articles, setArticles] = useState<SportsNewsItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -133,14 +134,20 @@ export const SportsNewsView: React.FC<SportsNewsViewProps> = ({ lang, onOpenDial
               en: 'No new headlines for this filter right now.',
             })}
           </p>
-          {onOpenDial54 && (
+          {onOpenSportsChannels && (
             <button
               type="button"
-              onClick={onOpenDial54}
+              onClick={onOpenSportsChannels}
               className="min-h-11 px-4 rounded-xl bg-white text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Play className="w-3.5 h-3.5 fill-current" />
-              <span>Ver Movistar LaLiga TV · DIAL 54</span>
+              <span>
+                {pickLang(lang, {
+                  es: 'Ver canales deportivos',
+                  ca: 'Veure canals esportius',
+                  en: 'Watch sports channels',
+                })}
+              </span>
             </button>
           )}
         </div>

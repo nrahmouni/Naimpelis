@@ -217,22 +217,40 @@
     return '<span class="tv-fut-crest-fallback">' + fallbackCode + '</span>';
   }
 
+  function resolveTvCanonicalStatusState(m) {
+    if (!m) return 'upcoming';
+    var st = m.statusState || 'upcoming';
+    var kms = Number(m.kickoffMs || 0);
+    if (!kms && m.kickoffIso) {
+      var parsed = Date.parse(m.kickoffIso);
+      if (isFinite(parsed) && parsed > 0) kms = parsed;
+    }
+    var now = Date.now();
+    if (kms > 0 && kms - now > 5 * 60 * 1000) {
+      return 'upcoming';
+    }
+    if (st === 'live' || st === 'upcoming' || st === 'finished') return st;
+    return 'upcoming';
+  }
+
   function formatMatchStatusLabel(m) {
-    if (m.statusState === 'live') {
+    var st = resolveTvCanonicalStatusState(m);
+    if (st === 'live') {
       return '● ' + (m.statusLabel || futText('liveNow', 'EN DIRECTO'));
     }
-    if (m.statusState === 'finished') {
+    if (st === 'finished') {
       return m.statusLabel || 'FIN';
     }
     return m.kickoffTime || m.statusLabel || '--:--';
   }
 
   function formatScoreDisplay(m) {
+    var st = resolveTvCanonicalStatusState(m);
     var hsRaw = m.homeScore != null ? String(m.homeScore).replace(/^\s+|\s+$/g, '') : '';
     var asRaw = m.awayScore != null ? String(m.awayScore).replace(/^\s+|\s+$/g, '') : '';
     var hsInvalid = !hsRaw || hsRaw === '-' || hsRaw === '—' || hsRaw === '–';
     var asInvalid = !asRaw || asRaw === '-' || asRaw === '—' || asRaw === '–';
-    if (m.statusState === 'upcoming' || (hsInvalid && asInvalid)) {
+    if (st === 'upcoming' || (hsInvalid && asInvalid)) {
       return 'vs';
     }
     var hs = hsInvalid ? '0' : hsRaw;
@@ -245,16 +263,18 @@
     var liveCount = 0;
     var upcomingCount = 0;
     var filtered = [];
-    var i, m;
+    var i, m, st;
 
     for (i = 0; i < futState.matches.length; i++) {
       m = futState.matches[i];
       if (!m) continue;
-      if (m.statusState === 'live') liveCount++;
-      else if (m.statusState === 'upcoming') upcomingCount++;
+      st = resolveTvCanonicalStatusState(m);
+      m.statusState = st;
+      if (st === 'live') liveCount++;
+      else if (st === 'upcoming') upcomingCount++;
 
-      if (futState.statusTab === 'live' && m.statusState !== 'live') continue;
-      if (futState.statusTab === 'upcoming' && m.statusState !== 'upcoming') continue;
+      if (futState.statusTab === 'live' && st !== 'live') continue;
+      if (futState.statusTab === 'upcoming' && st !== 'upcoming') continue;
       if (!matchesSearchTerm(m, qNorm)) continue;
       filtered.push(m);
     }
@@ -355,7 +375,6 @@
       '<button type="button" class="tv-fut-day-btn" id="btn-fut-prev-day" data-fut-focus="day:prev" tabindex="0">‹</button>' +
       '<button type="button" class="tv-fut-day-label" id="btn-fut-today" data-fut-focus="day:today" tabindex="0">' + esc(dateInfo.label) + '</button>' +
       '<button type="button" class="tv-fut-day-btn" id="btn-fut-next-day" data-fut-focus="day:next" tabindex="0">›</button>' +
-      '<button type="button" class="tv-fut-dial54-btn" id="btn-fut-dial54-shortcut" data-fut-focus="dial54" tabindex="0">▶ Movistar LaLiga · DIAL 54</button>' +
       '</div>' +
       '</div>' +
       '<div class="tv-fut-scope-row">' + scopeHtml + '</div>';
@@ -376,29 +395,9 @@
         '<div class="hub-loading-state">' +
         '<div>' + esc(futText('futEmpty', 'No hay partidos que coincidan con este filtro o fecha.')) + '</div>' +
         '<div style="display:flex;gap:12px;margin-top:14px;flex-wrap:wrap;justify-content:center;">' +
-        '<button type="button" class="tv-btn-primary" id="btn-fut-empty-dial54" tabindex="0">Movistar LaLiga TV · DIAL 54</button>' +
-        '<button type="button" class="tv-btn" id="btn-fut-empty-reset" tabindex="0">' + esc(futText('futAllTab', 'Ver todos')) + '</button>' +
+        '<button type="button" class="tv-btn-primary" id="btn-fut-empty-reset" tabindex="0">' + esc(futText('futAllTab', 'Ver todos')) + '</button>' +
         '</div></div>';
       container.appendChild(resultsBox);
-      var dial54EmptyBtn = document.getElementById('btn-fut-empty-dial54');
-      if (dial54EmptyBtn) {
-        dial54EmptyBtn.onclick = function () {
-          var allTdt = (typeof catalogData !== 'undefined' && catalogData && Array.isArray(catalogData.tdt)) ? catalogData.tdt : [];
-          var dial54 = null;
-          for (var di = 0; di < allTdt.length; di++) {
-            if (allTdt[di] && (allTdt[di].id === 'mplus-laliga' || allTdt[di].dial === 54)) {
-              dial54 = allTdt[di];
-              break;
-            }
-          }
-          if (dial54 && typeof playTdtChannelOnTv === 'function') {
-            if (typeof unlockAudio === 'function') unlockAudio();
-            playTdtChannelOnTv(dial54, 0, false);
-          } else if (typeof selectHubTabProgrammatic === 'function') {
-            selectHubTabProgrammatic('tdt');
-          }
-        };
-      }
       var resetEmptyBtn = document.getElementById('btn-fut-empty-reset');
       if (resetEmptyBtn) {
         resetEmptyBtn.onclick = function () {
@@ -591,26 +590,6 @@
           futState.dayOffset += 1;
           futState.statusTab = 'all';
           fetchBoardForState(container, false);
-        }
-      };
-    }
-
-    var dial54Shortcut = document.getElementById('btn-fut-dial54-shortcut');
-    if (dial54Shortcut) {
-      dial54Shortcut.onclick = function () {
-        var allTdt = (typeof catalogData !== 'undefined' && catalogData && Array.isArray(catalogData.tdt)) ? catalogData.tdt : [];
-        var dial54 = null;
-        for (var di = 0; di < allTdt.length; di++) {
-          if (allTdt[di] && (allTdt[di].id === 'mplus-laliga' || allTdt[di].dial === 54)) {
-            dial54 = allTdt[di];
-            break;
-          }
-        }
-        if (dial54 && typeof playTdtChannelOnTv === 'function') {
-          if (typeof unlockAudio === 'function') unlockAudio();
-          playTdtChannelOnTv(dial54, 0, false);
-        } else if (typeof selectHubTabProgrammatic === 'function') {
-          selectHubTabProgrammatic('tdt', 'es_sports');
         }
       };
     }

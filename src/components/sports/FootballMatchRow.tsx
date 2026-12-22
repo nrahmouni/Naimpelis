@@ -9,6 +9,10 @@ import type {
 } from '../../types';
 import { triggerHaptic } from '../../utils/haptics';
 import { pickLang } from '../../utils/i18n';
+import {
+  resolveCanonicalMatchState,
+  sanitizeMatchScoreValue,
+} from '../../../shared/sportsMatchState';
 import { buildChannelFavId } from '../../utils/storage';
 import { useSportsAntiSpoiler } from '../../utils/sportsAntiSpoiler';
 import {
@@ -55,7 +59,7 @@ interface FootballMatchRowProps {
 }
 
 export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
-  item,
+  item: rawItem,
   lang,
   isLiveScoreStale = false,
   showLeagueBadge = false,
@@ -71,6 +75,20 @@ export const FootballMatchRow = React.memo<FootballMatchRowProps>(({
   nativeSignalsLoading = false,
   onAddToMultiScreen,
 }) => {
+  const item = React.useMemo(() => {
+    const canonical = resolveCanonicalMatchState({
+      rawState: rawItem.statusState,
+      kickoffMs: rawItem.kickoffMs,
+      kickoffIso: rawItem.kickoffIso,
+    });
+    if (canonical.statusState === rawItem.statusState) return rawItem;
+    return {
+      ...rawItem,
+      statusState: canonical.statusState,
+      homeScore: sanitizeMatchScoreValue(rawItem.homeScore, canonical.statusState),
+      awayScore: sanitizeMatchScoreValue(rawItem.awayScore, canonical.statusState),
+    };
+  }, [rawItem]);
   const recommendedSportsLang = showZhIndicator ? 'ZH' : resolveRecommendedSportsLang(lang);
   const preferredIdx = React.useMemo(
     () => pickPreferredChannelIndex(item.channels, lang, showZhIndicator),

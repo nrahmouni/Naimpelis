@@ -14,6 +14,7 @@ import {useCinematicVisibility} from '../ui/useCinematicVisibility';
 import { CalendarClock, ChevronLeft, ChevronRight, Info, Pause, Play, Radio, Star, Trophy, Tv } from 'lucide-react';
 import type { AppLanguage, CatalogMovie, SportsMatch } from '../../types';
 import { pickLang } from '../../utils/i18n';
+import { resolveCanonicalMatchState } from '../../../shared/sportsMatchState';
 import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
 import { triggerHaptic } from '../../utils/haptics';
 import { formatLocalKickoffTime } from '../../utils/localMatchTime';
@@ -203,24 +204,35 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       });
     }
 
+    const isMatchLiveNow = (m: SportsMatch): boolean =>
+      resolveCanonicalMatchState({
+        rawState: m.matchMeta?.statusState,
+        isLiveFlag: m.isLive,
+        kickoffMs: m.matchMeta?.kickoffMs,
+        kickoffIso: m.matchMeta?.kickoffIso,
+        nowMs,
+      }).isLive;
+
     const specialTodayMatch = pickTodaySpecialMatch(liveMatches, nowMs);
     const eligibleMatches = liveMatches.filter(isHeroEligibleMatch);
     const activeMatch =
       specialTodayMatch ||
-      eligibleMatches.find(
-        (m) => (m.isLive || m.matchMeta?.statusState === 'live') && isEuropeanOrFeaturedMatch(m)
-      ) ||
-      eligibleMatches.find((m) => m.isLive || m.matchMeta?.statusState === 'live') ||
+      eligibleMatches.find((m) => isMatchLiveNow(m) && isEuropeanOrFeaturedMatch(m)) ||
+      eligibleMatches.find((m) => isMatchLiveNow(m)) ||
       eligibleMatches.find((m) => isEuropeanOrFeaturedMatch(m)) ||
       eligibleMatches[0];
 
     if (activeMatch) {
-      const kickoffMs = Number(activeMatch.matchMeta?.kickoffMs || 0);
+      const canonicalHero = resolveCanonicalMatchState({
+        rawState: activeMatch.matchMeta?.statusState,
+        isLiveFlag: activeMatch.isLive,
+        kickoffMs: activeMatch.matchMeta?.kickoffMs,
+        kickoffIso: activeMatch.matchMeta?.kickoffIso,
+        nowMs,
+      });
+      const kickoffMs = canonicalHero.kickoffMs;
       const diffMs = kickoffMs > 0 ? kickoffMs - nowMs : 0;
-      const isPrematureFuture = kickoffMs > 0 && diffMs > 0;
-      const isLiveNow = Boolean(
-        (activeMatch.isLive || activeMatch.matchMeta?.statusState === 'live') && !isPrematureFuture
-      );
+      const isLiveNow = canonicalHero.isLive;
       const isSpecialToday = Boolean(specialTodayMatch && activeMatch.id === specialTodayMatch.id);
       const home = activeMatch.matchMeta?.homeTeam || activeMatch.title.split(/\s+vs\s+/i)[0] || '';
       const away = activeMatch.matchMeta?.awayTeam || activeMatch.title.split(/\s+vs\s+/i)[1] || '';

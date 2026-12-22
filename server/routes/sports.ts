@@ -34,6 +34,11 @@ import { fetchLiveSportsAgendaFeeds } from './sportsHelpers/sportsAgendaScraper.
 import { attachAuthorizedSportsSignals, attachAuthorizedSportsSignalsToMatches, getAuthorizedSportsSignals, isAuthorizedRbtvTrack } from '../services/rbtv/authorizedSportsFeed.ts';
 import { isRetiredOctopusSportsSignal } from '../../shared/retiredLiveSignals.ts';
 import {
+  formatCanonicalKickoffTime,
+  resolveCanonicalMatchState,
+  sanitizeMatchScoreValue,
+} from '../../shared/sportsMatchState.ts';
+import {
   normalizeTeamToken,
   resolveTeamBadgeUrl,
   doesScrapedEventMatchFixture,
@@ -737,24 +742,32 @@ async function fetchAndCacheFootballBoard(opts: {
             statusState = 'upcoming';
             statusLabel = 'Por empezar';
           }
+          const canonicalEspn = resolveCanonicalMatchState({
+            rawState: statusState,
+            kickoffMs: espnKickoffMs || fm?.kickoffMs || 0,
+            nowMs: boardBuildNowMs,
+            authoritativeLive: rawState === 'in' || fm?.statusState === 'live' || ls?.statusState === 'live',
+            authoritativeFinished: rawState === 'post' || fm?.statusState === 'finished' || ls?.statusState === 'finished',
+          });
+          statusState = canonicalEspn.statusState;
           statusLabel = normalizeSpanishLiveStatusLabel(statusLabel, statusState);
 
-          const resolvedHomeScore =
-            statusState === 'upcoming'
-              ? '-'
-              : ls && ls.statusState !== 'upcoming'
+          const resolvedHomeScore = sanitizeMatchScoreValue(
+            ls && ls.statusState !== 'upcoming'
               ? ls.homeScore
               : fm && fm.statusState !== 'upcoming'
               ? fm.homeScore
-              : String(home.score ?? '0');
-          const resolvedAwayScore =
-            statusState === 'upcoming'
-              ? '-'
-              : ls && ls.statusState !== 'upcoming'
+              : String(home.score ?? '0'),
+            statusState
+          );
+          const resolvedAwayScore = sanitizeMatchScoreValue(
+            ls && ls.statusState !== 'upcoming'
               ? ls.awayScore
               : fm && fm.statusState !== 'upcoming'
               ? fm.awayScore
-              : String(away.score ?? '0');
+              : String(away.score ?? '0'),
+            statusState
+          );
 
           const kickoffMs = espnKickoffMs || fm?.kickoffMs || 0;
           const localizedKickoffDate = kickoffMs > 0 ? new Date(kickoffMs) : kickoffDate;
@@ -875,23 +888,9 @@ async function fetchAndCacheFootballBoard(opts: {
           }
 
           const resolvedKickoffMs = fm?.kickoffMs || eg?.kickoffMs || (sxKickoffMs > 0 ? sxKickoffMs : 0);
-          let sxStatusState: 'live' | 'upcoming' | 'finished' =
-            ls?.statusState || fm?.statusState || eg?.statusState || 'live';
-          let sxStatusLabel = normalizeSpanishLiveStatusLabel(
-            ls?.statusLabel || eg?.statusLabel || fm?.statusLabel || 'EN VIVO',
-            sxStatusState
-          );
-
-          if (!fm && !eg && !ls) {
-            if (resolvedKickoffMs > 0) {
-              if (resolvedKickoffMs - nowMs > 15 * 60 * 1000) {
-                sxStatusState = 'upcoming';
-                sxStatusLabel = 'Por empezar';
-              } else if (nowMs - resolvedKickoffMs > 130 * 60 * 1000) {
-                sxStatusState = 'finished';
-                sxStatusLabel = 'Final';
-              }
-            } else if (
+          const authoritativeSxState = ls?.statusState || fm?.statusState || eg?.statusState || null;
+          if (!fm && !eg && !ls && !resolvedKickoffMs) {
+            if (
               /\b(?:laliga|champions|premier|serie\s*a|bundesliga|ligue\s*1|europa\s*league)\b/i.test(
                 sx.leagueName || ''
               )
@@ -900,6 +899,24 @@ async function fetchAndCacheFootballBoard(opts: {
               continue;
             }
           }
+          const canonicalSx = resolveCanonicalMatchState({
+            rawState: authoritativeSxState,
+            kickoffMs: resolvedKickoffMs,
+            nowMs,
+            authoritativeLive:
+              ls?.statusState === 'live' || fm?.statusState === 'live' || eg?.statusState === 'live',
+            authoritativeFinished:
+              ls?.statusState === 'finished' || fm?.statusState === 'finished' || eg?.statusState === 'finished',
+          });
+          let sxStatusState: 'live' | 'upcoming' | 'finished' = canonicalSx.statusState;
+          let sxStatusLabel = normalizeSpanishLiveStatusLabel(
+            sxStatusState === 'upcoming'
+              ? 'Por empezar'
+              : sxStatusState === 'finished'
+              ? 'Final'
+              : ls?.statusLabel || eg?.statusLabel || fm?.statusLabel || 'EN VIVO',
+            sxStatusState
+          );
 
           if (sxStatusState === 'finished') continue;
           if (
@@ -1265,9 +1282,75 @@ export function registerSportsRoutes(app: Express): void {
       return true;
     };
 
+    const normalizeAgendaEventState = (ev: any): any => {
+      if (!ev || ev.is247Channel) return ev;
+      const nowMs = Date.now();
+      const boardMatches = cachedFootballBoard?.matches || [];
+      const [parsedHome, parsedAway] = String(ev.title || '').split(/\s+vs\.?\s+/i);
+      const evHome = String(ev.homeTeam || ev.matchMeta?.homeTeam || parsedHome || '').trim();
+      const evAway = String(ev.awayTeam || ev.matchMeta?.awayTeam || parsedAway || '').trim();
+
+      const boardHit =
+        boardMatches.length > 0 && evHome && evAway
+          ? boardMatches.find(
+              (bm: any) =>
+                areFootballFixtureCategoriesCompatible(`${evHome} ${evAway}`, `${bm.homeTeam} ${bm.awayTeam}`) &&
+                ((doFootballTeamNamesMatch(evHome, bm.homeTeam) &&
+                  doFootballTeamNamesMatch(evAway, bm.awayTeam)) ||
+                  (doFootballTeamNamesMatch(evHome, bm.awayTeam) &&
+                    doFootballTeamNamesMatch(evAway, bm.homeTeam)))
+            )
+          : undefined;
+
+      const kickoffMs = Number(boardHit?.kickoffMs || ev.kickoffMs || ev.matchMeta?.kickoffMs || 0);
+      const kickoffIso =
+        boardHit?.kickoffIso ||
+        ev.matchMeta?.kickoffIso ||
+        (kickoffMs > 0 ? new Date(kickoffMs).toISOString() : undefined);
+
+      const canonical = resolveCanonicalMatchState({
+        rawState: boardHit?.statusState || ev.matchMeta?.statusState || (ev.isLive ? 'live' : 'upcoming'),
+        isLiveFlag: Boolean(boardHit ? boardHit.statusState === 'live' : ev.isLive),
+        kickoffMs,
+        kickoffIso,
+        nowMs,
+        authoritativeLive: boardHit?.statusState === 'live',
+        authoritativeFinished: boardHit?.statusState === 'finished',
+      });
+
+      const localTime =
+        boardHit?.kickoffTime ||
+        (kickoffMs > 0 ? formatCanonicalKickoffTime(kickoffMs, 'Europe/Madrid', ev.time || '') : ev.time || '');
+
+      return {
+        ...ev,
+        kickoffMs: kickoffMs || ev.kickoffMs,
+        time: canonical.isLive ? (boardHit?.statusLabel || 'EN DIRECTO') : localTime,
+        isLive: canonical.isLive,
+        matchMeta: {
+          ...(ev.matchMeta || {}),
+          homeTeam: boardHit?.homeTeam || evHome || ev.matchMeta?.homeTeam,
+          awayTeam: boardHit?.awayTeam || evAway || ev.matchMeta?.awayTeam,
+          homeLogo: boardHit?.homeLogo || ev.matchMeta?.homeLogo,
+          awayLogo: boardHit?.awayLogo || ev.matchMeta?.awayLogo,
+          homeScore: sanitizeMatchScoreValue(boardHit?.homeScore ?? ev.matchMeta?.homeScore, canonical.statusState),
+          awayScore: sanitizeMatchScoreValue(boardHit?.awayScore ?? ev.matchMeta?.awayScore, canonical.statusState),
+          statusState: canonical.statusState,
+          statusLabel: boardHit?.statusLabel || ev.matchMeta?.statusLabel,
+          kickoffTime: localTime,
+          kickoffIso,
+          kickoffMs: kickoffMs || undefined,
+          leagueName: boardHit?.leagueName || ev.matchMeta?.leagueName || ev.competition,
+          leagueSlug: boardHit?.leagueSlug || ev.matchMeta?.leagueSlug,
+        },
+      };
+    };
+
     const prioritizeAgendaEvents = (events: any[]): any[] => {
       const topLeagueRe = /\b(?:laliga|la liga|champions|premier|copa del rey|europa league|formula 1|f1|motogp|nba)\b/i;
-      const filtered = events.filter(isEligibleAgendaEvent);
+      const filtered = events
+        .map(normalizeAgendaEventState)
+        .filter((ev) => isEligibleAgendaEvent(ev) && ev.matchMeta?.statusState !== 'finished');
       return filtered.sort((a, b) => {
         if (Boolean(a.is247Channel) !== Boolean(b.is247Channel)) {
           return a.is247Channel ? -1 : 1;

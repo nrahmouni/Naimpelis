@@ -1,3 +1,13 @@
+/**
+ * @module RbtvLiveFeedBoard
+ * @description Clean, native RBTV+ dynamic Football matchboard (`sportType=1`).
+ * - Exclusively football schedule with automatic 45s visibility-aware updates.
+ * - Centralized canonical match state & local timezone formatting (never shows
+ *   future fixtures as live, never confuses signal presence with live status).
+ * - Official team crests enriched from ESPN / FotMob with clean monogram fallback.
+ * - Full tactile + D-Pad/physical remote navigation (`data-tv-focusable`).
+ * - Direct integration with RiffanTV's central HLS player & multi-screen mode.
+ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -7,7 +17,6 @@ import {
   Radio,
   RefreshCw,
   Search,
-  Shield,
   Tv,
   X,
 } from 'lucide-react';
@@ -18,16 +27,20 @@ import type {
 } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
+import {
+  formatCanonicalKickoffTime,
+  resolveCanonicalMatchState,
+  sanitizeMatchScoreValue,
+} from '../../../shared/sportsMatchState';
 import type {
   RbtvLiveCatalogResponse,
   RbtvLiveMatchItem,
   RbtvMatchStreamsResponse,
   RbtvResolvedChannel,
-  RbtvSportCountEntry,
 } from './rbtvTypes';
-import { buildRbtvProxyUrl, buildSportsMatchFromRbtv, formatKickoffTime } from './rbtvFixtureSignals';
+import { buildRbtvProxyUrl, buildSportsMatchFromRbtv } from './rbtvFixtureSignals';
 
-type RbtvStatusTab = 'all' | 'live' | 'finished';
+type RbtvStatusTab = 'all' | 'live' | 'upcoming' | 'finished';
 
 interface RbtvLiveFeedBoardProps {
   lang: AppLanguage;
@@ -36,8 +49,9 @@ interface RbtvLiveFeedBoardProps {
   onPlaySecondaryChannel?: (opts: MultiScreenSourceInput) => void;
 }
 
-const PINNED_SPORT_IDS = [0, 1, 2, 3, 14, 7, 6, 13, 4, 8, 9, 11, 16, 15, 12, 10, 90];
-const INITIAL_VISIBLE_LIMIT = 45;
+const FOOTBALL_SPORT_ID = 1;
+const INITIAL_VISIBLE_LIMIT = 50;
+const AUTO_REFRESH_MS = 45_000;
 
 function normalizeSearch(val: string): string {
   return val
@@ -47,12 +61,16 @@ function normalizeSearch(val: string): string {
     .trim();
 }
 
-function getSportLabel(entry: RbtvSportCountEntry, lang: AppLanguage): string {
-  return pickLang(lang, {
-    es: entry.labelEs,
-    ca: entry.labelCa,
-    en: entry.labelEn,
-  });
+function getTeamMonogram(name: string): string {
+  const words = String(name || '')
+    .replace(/[^a-zA-Z0-9\s]/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w.length > 0 && !/^(fc|cf|cd|sc|ac|rcd|ud|sd)$/i.test(w));
+  if (words.length >= 2) {
+    return `${words[0][0]}${words[1][0]}`.toUpperCase();
+  }
+  return String(words[0] || name || '?').slice(0, 2).toUpperCase();
 }
 
 interface TeamCrestProps {
@@ -60,15 +78,20 @@ interface TeamCrestProps {
   name: string;
 }
 
-const TeamCrest: React.FC<TeamCrestProps> = ({ logoUrl, name }) => {
+const TeamCrest: React.FC<TeamCrestProps> = React.memo(({ logoUrl, name }) => {
   const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [logoUrl]);
+
   if (!logoUrl || failed) {
     return (
       <span
         aria-hidden="true"
-        className="w-5 h-5 rounded-md bg-white/[0.08] text-zinc-400 flex items-center justify-center shrink-0"
+        className="w-6 h-6 rounded-lg bg-white/[0.08] border border-white/[0.08] text-[10px] font-bold text-zinc-200 flex items-center justify-center shrink-0 tracking-tight"
       >
-        <Shield className="w-3 h-3" />
+        {getTeamMonogram(name)}
       </span>
     );
   }
@@ -76,13 +99,16 @@ const TeamCrest: React.FC<TeamCrestProps> = ({ logoUrl, name }) => {
     <img
       src={logoUrl}
       alt={name}
+      width={24}
+      height={24}
       loading="lazy"
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
-      className="w-5 h-5 object-contain shrink-0"
+      className="w-6 h-6 object-contain shrink-0"
     />
   );
-};
+});
+TeamCrest.displayName = 'TeamCrest';
 
 export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   lang,
@@ -90,13 +116,14 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   onPlaySportsMatch,
   onPlaySecondaryChannel,
 }) => {
-  const [selectedSport, setSelectedSport] = useState<number>(0);
-  const [statusTab, setStatusTab] = useState<RbtvStatusTab>('live');
+  const [statusTab, setStatusTab] = useState<RbtvStatusTab>('all');
+  const [hasUserPickedTab, setHasUserPickedTab] = useState(false);
   const [searchQuery, setSearchQuery] = useState<string>(externalQuery);
   const [visibleLimit, setVisibleLimit] = useState<number>(INITIAL_VISIBLE_LIMIT);
 
   const [catalog, setCatalog] = useState<RbtvLiveCatalogResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [resolvingMatchId, setResolvingMatchId] = useState<number | null>(null);
@@ -107,6 +134,10 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   const [streamErrorByMatchId, setStreamErrorByMatchId] = useState<Record<number, string>>({});
 
   const abortRef = useRef<AbortController | null>(null);
+  const localTimeZone = useMemo(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Madrid',
+    []
+  );
 
   useEffect(() => {
     if (externalQuery && externalQuery !== searchQuery) {
@@ -116,47 +147,61 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   }, [externalQuery]);
 
   const loadCatalog = useCallback(
-    async (sportId: number, forceRefresh = false) => {
+    async (opts?: { forceRefresh?: boolean; silent?: boolean }) => {
+      const forceRefresh = Boolean(opts?.forceRefresh);
+      const silent = Boolean(opts?.silent);
+
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
 
-      setLoading(true);
-      setErrorMsg(null);
+      if (silent) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+        setErrorMsg(null);
+      }
+
       try {
         const apiLang = lang === 'en' ? 'en' : 'es';
         const refreshParam = forceRefresh ? '&refresh=1' : '';
         const res = await fetch(
-          `/api/rbtv/live-matches?sportType=${sportId}&lang=${apiLang}${refreshParam}`,
+          `/api/rbtv/live-matches?sportType=${FOOTBALL_SPORT_ID}&lang=${apiLang}${refreshParam}`,
           { signal: controller.signal }
         );
         const json = (await res.json().catch(() => null)) as RbtvLiveCatalogResponse | null;
         if (controller.signal.aborted) return;
 
         if (!res.ok || !json?.success) {
-          setErrorMsg(
-            json?.error ||
-              pickLang(lang, {
-                es: 'No se pudo cargar la cartelera en directo de RBTV+.',
-                ca: 'No s’ha pogut carregar la cartellera en directe de RBTV+.',
-                en: 'Could not load RBTV+ live schedule.',
-              })
-          );
+          if (!silent) {
+            setErrorMsg(
+              json?.error ||
+                pickLang(lang, {
+                  es: 'No se pudo cargar la cartelera de fútbol de RBTV+.',
+                  ca: 'No s’ha pogut carregar la cartellera de futbol de RBTV+.',
+                  en: 'Could not load RBTV+ football schedule.',
+                })
+            );
+          }
           return;
         }
         setCatalog(json);
+        setErrorMsg(null);
       } catch (err) {
         if (err instanceof Error && err.name === 'AbortError') return;
-        setErrorMsg(
-          pickLang(lang, {
-            es: 'Error de conexión al consultar los partidos de RBTV+.',
-            ca: 'Error de connexió en consultar els partits de RBTV+.',
-            en: 'Connection error loading RBTV+ matches.',
-          })
-        );
+        if (!silent) {
+          setErrorMsg(
+            pickLang(lang, {
+              es: 'Error de conexión al consultar los partidos de RBTV+.',
+              ca: 'Error de connexió en consultar els partits de RBTV+.',
+              en: 'Connection error loading RBTV+ matches.',
+            })
+          );
+        }
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
+          setRefreshing(false);
         }
       }
     },
@@ -164,64 +209,87 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   );
 
   useEffect(() => {
-    void loadCatalog(selectedSport, false);
+    void loadCatalog({ forceRefresh: false, silent: false });
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadCatalog({ forceRefresh: true, silent: true });
+      }
+    }, AUTO_REFRESH_MS);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void loadCatalog({ forceRefresh: false, silent: true });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
     return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       abortRef.current?.abort();
     };
-  }, [selectedSport, loadCatalog]);
+  }, [loadCatalog]);
 
-  const handleSelectSport = (sportId: number) => {
-    triggerHaptic('light');
-    setSelectedSport(sportId);
-    setVisibleLimit(INITIAL_VISIBLE_LIMIT);
-    setExpandedMatchId(null);
-    if (sportId === 0) {
-      setStatusTab('live');
-    } else if (statusTab === 'live') {
-      // Keep 'live' when switching from Live view, unless user explicitly wants all
-      setStatusTab('all');
-    }
-  };
-
-  const orderedSports = useMemo(() => {
-    const raw = catalog?.counts || [];
-    if (raw.length === 0) return [];
-    const byId = new Map<number, RbtvSportCountEntry>(raw.map((s) => [s.id, s]));
-    const pinned: RbtvSportCountEntry[] = [];
-    for (const id of PINNED_SPORT_IDS) {
-      const entry = byId.get(id);
-      if (!entry) continue;
-      if (id === 0 || id === 1 || id === 2 || id === 3 || id === 90 || entry.count > 0 || id === selectedSport) {
-        pinned.push(entry);
-      }
-    }
-    return pinned;
-  }, [catalog, selectedSport]);
+  // Normalize all football matches through the single centralized state engine
+  const normalizedFootballMatches = useMemo(() => {
+    const raw = catalog?.matches || [];
+    const nowMs = Date.now();
+    return raw
+      .filter((m) => m.sportType === FOOTBALL_SPORT_ID)
+      .map((m) => {
+        const canonical = resolveCanonicalMatchState({
+          rawState: m.phase,
+          statusCode: m.statusCode,
+          kickoffMs: m.kickoffMs,
+          nowMs,
+        });
+        const hs = sanitizeMatchScoreValue(m.homeScore, canonical.statusState);
+        const as = sanitizeMatchScoreValue(m.awayScore, canonical.statusState);
+        return {
+          ...m,
+          phase: canonical.statusState,
+          homeScore: hs === '-' ? null : Number(hs),
+          awayScore: as === '-' ? null : Number(as),
+          minuteText: canonical.statusState === 'upcoming' ? '' : m.minuteText,
+          statusLabel:
+            canonical.statusState === 'upcoming'
+              ? pickLang(lang, { es: 'Por empezar', ca: 'Per començar', en: 'Scheduled' })
+              : canonical.statusState === 'finished'
+              ? pickLang(lang, { es: 'Final', ca: 'Final', en: 'Final' })
+              : m.statusLabel || pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' }),
+        };
+      });
+  }, [catalog, lang]);
 
   const statusCounts = useMemo(() => {
-    const list = catalog?.matches || [];
     let live = 0;
+    let upcoming = 0;
     let finished = 0;
-    for (const m of list) {
+    for (const m of normalizedFootballMatches) {
       if (m.phase === 'live') live += 1;
+      else if (m.phase === 'upcoming') upcoming += 1;
       else if (m.phase === 'finished') finished += 1;
     }
-    return { all: list.length, live, finished };
-  }, [catalog]);
+    return { all: normalizedFootballMatches.length, live, upcoming, finished };
+  }, [normalizedFootballMatches]);
+
+  // Default to 'live' when live football matches exist, else 'all' (zero empty default views)
+  useEffect(() => {
+    if (hasUserPickedTab || !catalog) return;
+    setStatusTab(statusCounts.live > 0 ? 'live' : 'all');
+  }, [catalog, statusCounts.live, hasUserPickedTab]);
 
   const filteredMatches = useMemo(() => {
-    const list = catalog?.matches || [];
     const q = normalizeSearch(searchQuery);
-    return list.filter((m) => {
-      if (statusTab === 'live' && m.phase !== 'live') return false;
-      if (statusTab === 'finished' && m.phase !== 'finished') return false;
+    return normalizedFootballMatches.filter((m) => {
+      if (statusTab !== 'all' && m.phase !== statusTab) return false;
       if (!q) return true;
       const hay = normalizeSearch(
         `${m.title} ${m.competitionName} ${m.countryName} ${m.homeTeam?.name || ''} ${m.awayTeam?.name || ''}`
       );
       return hay.includes(q);
     });
-  }, [catalog, statusTab, searchQuery]);
+  }, [normalizedFootballMatches, statusTab, searchQuery]);
 
   const visibleMatches = useMemo(
     () => filteredMatches.slice(0, visibleLimit),
@@ -231,333 +299,203 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
   const groupedByCompetition = useMemo(() => {
     const groups: Array<{
       key: string;
-      headerTitle: string;
-      flagUrl: string;
-      compLogoUrl: string;
-      matches: RbtvLiveMatchItem[];
+      competitionName: string;
+      countryName: string;
+      logoUrl: string;
+      items: RbtvLiveMatchItem[];
     }> = [];
-    const indexByKey = new Map<string, number>();
+    const map = new Map<string, (typeof groups)[number]>();
 
     for (const m of visibleMatches) {
-      const headerTitle = m.countryName
-        ? `${m.countryName}: ${m.competitionName}`
-        : m.competitionName;
-      const key = `${m.sportType}:${m.competitionId || headerTitle}`;
-      const existingIdx = indexByKey.get(key);
-      if (existingIdx !== undefined) {
-        groups[existingIdx].matches.push(m);
-      } else {
-        indexByKey.set(key, groups.length);
-        groups.push({
+      const key = `${m.competitionId || 0}:${m.competitionName || m.countryName || 'Fútbol'}`;
+      let grp = map.get(key);
+      if (!grp) {
+        grp = {
           key,
-          headerTitle,
-          flagUrl: m.countryFlagUrl,
-          compLogoUrl: m.competitionLogoUrl,
-          matches: [m],
-        });
+          competitionName: m.competitionName || m.countryName || 'Fútbol',
+          countryName: m.countryName || '',
+          logoUrl: m.competitionLogoUrl || m.countryFlagUrl || '',
+          items: [],
+        };
+        map.set(key, grp);
+        groups.push(grp);
       }
+      grp.items.push(m);
     }
-
     return groups;
   }, [visibleMatches]);
 
-  const resolveAndPlayMatch = async (item: RbtvLiveMatchItem, autoPlay = true) => {
-    triggerHaptic('medium');
-    setExpandedMatchId(item.matchId);
-    setStreamErrorByMatchId((prev) => {
-      const copy = { ...prev };
-      delete copy[item.matchId];
-      return copy;
-    });
-
-    const cached = streamsByMatchId[item.matchId];
-    if (cached && cached.channels.length > 0) {
-      if (autoPlay) {
-        onPlaySportsMatch(buildSportsMatchFromRbtv(item, cached), 0);
+  const fetchStreamsForMatch = useCallback(
+    async (match: RbtvLiveMatchItem): Promise<RbtvMatchStreamsResponse | null> => {
+      const cached = streamsByMatchId[match.matchId];
+      if (cached && cached.channels.length > 0) {
+        return cached;
       }
-      return;
-    }
-
-    setResolvingMatchId(item.matchId);
-    try {
-      const apiLang = lang === 'en' ? 'en' : 'es';
-      const pathParam = item.relativePath ? `&path=${encodeURIComponent(item.relativePath)}` : '';
-      const res = await fetch(
-        `/api/rbtv/match-streams?matchId=${item.matchId}&sportType=${item.sportType}&lang=${apiLang}${pathParam}`
-      );
-      const json = (await res.json().catch(() => null)) as RbtvMatchStreamsResponse | null;
-      if (!res.ok || !json?.success) {
-        setStreamErrorByMatchId((prev) => ({
-          ...prev,
-          [item.matchId]:
-            json?.error ||
-            pickLang(lang, {
-              es: 'Sin señal activa todavía para este partido.',
-              ca: 'Sense senyal activa encara per a aquest partit.',
-              en: 'No active stream available for this match yet.',
+      setResolvingMatchId(match.matchId);
+      setStreamErrorByMatchId((prev) => {
+        const next = { ...prev };
+        delete next[match.matchId];
+        return next;
+      });
+      try {
+        const apiLang = lang === 'en' ? 'en' : 'es';
+        const pathParam = match.relativePath
+          ? `&path=${encodeURIComponent(match.relativePath)}`
+          : '';
+        const res = await fetch(
+          `/api/rbtv/match-streams?matchId=${match.matchId}&sportType=${match.sportType}&lang=${apiLang}${pathParam}`
+        );
+        const json = (await res.json().catch(() => null)) as RbtvMatchStreamsResponse | null;
+        if (!res.ok || !json?.success) {
+          setStreamErrorByMatchId((prev) => ({
+            ...prev,
+            [match.matchId]:
+              json?.error ||
+              pickLang(lang, {
+                es: 'No se pudieron resolver las señales de este partido.',
+                ca: 'No s’han pogut resoldre els senyals d’aquest partit.',
+                en: 'Could not resolve streams for this match.',
+              }),
+          }));
+          return null;
+        }
+        setStreamsByMatchId((prev) => ({ ...prev, [match.matchId]: json }));
+        if (json.channels.length === 0) {
+          setStreamErrorByMatchId((prev) => ({
+            ...prev,
+            [match.matchId]: pickLang(lang, {
+              es: 'Sin señal activa todavía. Se abrirá minutos antes del inicio.',
+              ca: 'Sense senyal actiu encara. S’obrirà minuts abans de l’inici.',
+              en: 'No active feed yet. Streams open shortly before kickoff.',
             }),
-        }));
-        return;
-      }
-
-      setStreamsByMatchId((prev) => ({ ...prev, [item.matchId]: json }));
-
-      if (json.channels.length === 0) {
+          }));
+        }
+        return json;
+      } catch {
         setStreamErrorByMatchId((prev) => ({
           ...prev,
-          [item.matchId]: pickLang(lang, {
-            es: 'Este partido aún no ha iniciado transmisión.',
-            ca: 'Aquest partit encara no ha iniciat transmissió.',
-            en: 'Broadcast has not started yet for this match.',
+          [match.matchId]: pickLang(lang, {
+            es: 'Error de red al buscar señales del partido.',
+            ca: 'Error de xarxa en cercar senyals del partit.',
+            en: 'Network error resolving match streams.',
           }),
         }));
-        return;
+        return null;
+      } finally {
+        setResolvingMatchId(null);
       }
+    },
+    [lang, streamsByMatchId]
+  );
 
-      if (autoPlay) {
-        onPlaySportsMatch(buildSportsMatchFromRbtv(item, json), 0);
-      }
-    } catch {
-      setStreamErrorByMatchId((prev) => ({
-        ...prev,
-        [item.matchId]: pickLang(lang, {
-          es: 'Error de red al obtener la señal en directo.',
-          ca: 'Error de xarxa en obtenir el senyal en directe.',
-          en: 'Network error resolving live stream.',
-        }),
-      }));
-    } finally {
-      setResolvingMatchId((curr) => (curr === item.matchId ? null : curr));
+  const handleQuickPlayMatch = async (match: RbtvLiveMatchItem) => {
+    triggerHaptic('success');
+    const data = await fetchStreamsForMatch(match);
+    if (!data || data.channels.length === 0) {
+      setExpandedMatchId(match.matchId);
+      return;
     }
+    const sportsMatch = buildSportsMatchFromRbtv(match, data);
+    onPlaySportsMatch(sportsMatch, 0);
   };
 
-  const sharedEventHandled = useRef<number | null>(null);
-  const sharedEventScrolled = useRef<number | null>(null);
-  useEffect(() => {
-    const raw = new URLSearchParams(window.location.search).get('event');
-    if (!raw || !/^\d+$/.test(raw)) return;
-    const id = Number(raw);
-    if (sharedEventHandled.current === id) return;
-    const item = catalog?.matches?.find((m) => m.matchId === id);
-    if (!item) return;
-    sharedEventHandled.current = id;
-    setStatusTab('all');
-    setSearchQuery('');
-    setVisibleLimit(Math.max(INITIAL_VISIBLE_LIMIT, catalog?.matches?.length || 0));
-    setExpandedMatchId(id);
-    // Keep the shared event visible without automatically starting playback.
-  }, [catalog]);
-
-  // A shared (or APK-matched) event must be visible even when far down the board.
-  useEffect(() => {
-    const id = sharedEventHandled.current;
-    if (id === null || id !== expandedMatchId || sharedEventScrolled.current === id) return;
-    const row = document.getElementById('rbtv-event-' + id);
-    if (!row) return;
-    sharedEventScrolled.current = id;
-    row.scrollIntoView?.({ block: 'center', behavior: 'auto' });
-  }, [catalog, expandedMatchId, visibleLimit]);
+  const handleToggleStreamsDrawer = async (match: RbtvLiveMatchItem) => {
+    triggerHaptic('light');
+    if (expandedMatchId === match.matchId) {
+      setExpandedMatchId(null);
+      return;
+    }
+    setExpandedMatchId(match.matchId);
+    await fetchStreamsForMatch(match);
+  };
 
   const handlePlaySpecificChannel = (
-    item: RbtvLiveMatchItem,
-    resolved: RbtvMatchStreamsResponse,
-    channel: RbtvResolvedChannel
+    match: RbtvLiveMatchItem,
+    streamsResponse: RbtvMatchStreamsResponse,
+    channelIndex: number
   ) => {
-    triggerHaptic('medium');
-    const sportsMatch = buildSportsMatchFromRbtv(item, resolved);
-    const targetTrackId = `rbtv-live-${item.matchId}-${channel.streamId}-p`;
-    const targetTrackIdx = sportsMatch.channels.findIndex((c) => c.id === targetTrackId);
-    onPlaySportsMatch(sportsMatch, targetTrackIdx >= 0 ? targetTrackIdx : 0);
+    triggerHaptic('success');
+    const sportsMatch = buildSportsMatchFromRbtv(match, streamsResponse);
+    onPlaySportsMatch(sportsMatch, channelIndex);
   };
 
-  const handleMultiviewChannel = (
-    item: RbtvLiveMatchItem,
-    resolved: RbtvMatchStreamsResponse
-  ) => {
+  const handlePlaySecondary = (match: RbtvLiveMatchItem, ch: RbtvResolvedChannel) => {
     if (!onPlaySecondaryChannel) return;
-    const primary = resolved.channels[0];
-    if (!primary?.signedPrimaryUrl) return;
     triggerHaptic('light');
-    const primaryProxyUrl = buildRbtvProxyUrl(primary.signedPrimaryUrl, primary.referer);
-    const fallbacks = [
-      ...primary.signedBackupUrls.map((u) => buildRbtvProxyUrl(u, primary.referer)),
-      ...resolved.channels
-        .slice(1)
-        .filter((c) => Boolean(c.signedPrimaryUrl))
-        .map((c) => buildRbtvProxyUrl(c.signedPrimaryUrl, c.referer)),
-    ].filter((u) => Boolean(u && u !== primaryProxyUrl));
     onPlaySecondaryChannel({
-      sourceUrl: primaryProxyUrl,
-      fallbackUrls: fallbacks,
-      title: item.title,
-      subtitle: item.countryName ? `${item.countryName}: ${item.competitionName}` : item.competitionName,
-      matchId: `rbtv-match-${item.matchId}`,
+      sourceUrl: buildRbtvProxyUrl(ch.signedPrimaryUrl, ch.referer),
+      fallbackUrls: ch.signedBackupUrls.map((u) => buildRbtvProxyUrl(u, ch.referer)),
+      title: match.title,
+      subtitle: `${match.competitionName} · ${ch.label}`,
+      matchId: `rbtv-live-${match.matchId}`,
     });
   };
+
+  const statusTabs: Array<{ id: RbtvStatusTab; label: string; count: number }> = [
+    { id: 'all', label: pickLang(lang, { es: 'Todos', ca: 'Tots', en: 'All', zh: '全部' }), count: statusCounts.all },
+    { id: 'live', label: pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live', zh: '直播中' }), count: statusCounts.live },
+    { id: 'upcoming', label: pickLang(lang, { es: 'Próximos', ca: 'Propers', en: 'Upcoming', zh: '未开赛' }), count: statusCounts.upcoming },
+    { id: 'finished', label: pickLang(lang, { es: 'Finalizados', ca: 'Finalitzats', en: 'Finished', zh: '已结束' }), count: statusCounts.finished },
+  ];
 
   return (
     <section
       aria-label={pickLang(lang, {
-        es: 'Cartelera en directo RBTV+ Multi-Deporte',
-        ca: 'Cartellera en directe RBTV+ Multi-Esport',
-        en: 'RBTV+ Multi-Sport Live Matchboard',
+        es: 'Cartelera de fútbol RBTV+',
+        ca: 'Cartellera de futbol RBTV+',
+        en: 'RBTV+ football schedule',
       })}
-      data-testid="rbtv-live-feed-board"
-      className="rounded-2xl bg-[#0D0F16] border border-white/[0.08] overflow-hidden"
+      className="space-y-3.5"
     >
-      {/* Top header + live counter + refresh */}
-      <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-white/[0.07] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <span className="w-8 h-8 rounded-xl bg-[#F59E0B]/15 border border-[#F59E0B]/35 text-[#F59E0B] flex items-center justify-center shrink-0">
-            <Radio className="w-4 h-4" />
-          </span>
-          <div className="min-w-0">
-            <h2 className="font-display font-bold text-base sm:text-lg text-white leading-tight truncate">
-              {pickLang(lang, {
-                es: 'Cartelera en Directo · RBTV+ / FCTV33',
-                ca: 'Cartellera en Directe · RBTV+ / FCTV33',
-                en: 'Live Matchboard · RBTV+ / FCTV33',
-              })}
-            </h2>
-            <p className="text-xs text-[#A8ACB9] tabular-nums">
-              {catalog
-                ? pickLang(lang, {
-                    es: `${catalog.totalLiveAcrossSports} eventos en vivo ahora · ${catalog.matches.length} en esta vista`,
-                    ca: `${catalog.totalLiveAcrossSports} esdeveniments en directe ara · ${catalog.matches.length} en aquesta vista`,
-                    en: `${catalog.totalLiveAcrossSports} live events right now · ${catalog.matches.length} in view`,
-                  })
-                : pickLang(lang, {
-                    es: 'Conectando con partidos en directo...',
-                    ca: 'Connectant amb partits en directe...',
-                    en: 'Connecting to live matches...',
-                  })}
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => {
-            triggerHaptic('light');
-            void loadCatalog(selectedSport, true);
-          }}
-          disabled={loading}
-          className="min-h-11 px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-semibold text-zinc-100 inline-flex items-center justify-center gap-2 cursor-pointer shrink-0 disabled:opacity-50 whitespace-nowrap self-start sm:self-auto"
-        >
-          {loading ? (
-            <Loader2 className="w-4 h-4 animate-spin text-[#F59E0B]" />
-          ) : (
-            <RefreshCw className="w-4 h-4 text-[#F59E0B]" />
-          )}
-          <span>{pickLang(lang, { es: 'Actualizar', ca: 'Actualitzar', en: 'Refresh' })}</span>
-        </button>
-      </div>
-
-      {/* Sport category strip with live counters (matches FCTV33 / RBTV+ top bar) */}
-      <div className="px-3 sm:px-5 pt-3 pb-2 border-b border-white/[0.06] bg-[#10131C]">
+      {/* Single clean toolbar: status filter pills + search + refresh */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div
           role="tablist"
-          aria-label={pickLang(lang, {
-            es: 'Deportes en RBTV+',
-            ca: 'Esports a RBTV+',
-            en: 'RBTV+ Sports',
-          })}
-          className="flex items-center gap-2 overflow-x-auto pb-1.5 custom-scrollbar"
+          aria-label={pickLang(lang, { es: 'Estado del partido', ca: 'Estat del partit', en: 'Match status' })}
+          className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5"
         >
-          {orderedSports.length > 0
-            ? orderedSports.map((sp) => {
-                const active = selectedSport === sp.id;
-                return (
-                  <button
-                    key={sp.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => handleSelectSport(sp.id)}
-                    className={`min-h-11 px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap shrink-0 tabular-nums border ${
-                      active
-                        ? 'bg-[#F59E0B] border-[#F59E0B] text-black font-bold'
-                        : 'bg-[#171B26] border-white/[0.06] text-zinc-200 hover:bg-white/[0.1] hover:text-white'
-                    }`}
-                  >
-                    {sp.id === 0 && <Tv className="w-3.5 h-3.5 shrink-0" />}
-                    <span>{getSportLabel(sp, lang)}</span>
-                    <span
-                      className={`px-1.5 py-0.5 rounded-md text-[11px] font-bold leading-none ${
-                        active
-                          ? 'bg-black/20 text-black'
-                          : 'bg-white/[0.08] text-[#D6DAE6]'
-                      }`}
-                    >
-                      {sp.count}
-                    </span>
-                  </button>
-                );
-              })
-            : Array.from({ length: 5 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="h-11 w-28 rounded-xl bg-white/[0.06] animate-pulse shrink-0"
-                />
-              ))}
+          {statusTabs.map((tab) => {
+            const active = statusTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                data-tv-focusable="true"
+                aria-selected={active}
+                onClick={() => {
+                  triggerHaptic('light');
+                  setHasUserPickedTab(true);
+                  setStatusTab(tab.id);
+                  setVisibleLimit(INITIAL_VISIBLE_LIMIT);
+                }}
+                className={`min-h-10 px-3.5 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                  active
+                    ? 'bg-white text-black'
+                    : 'bg-[#101018] text-[#B8BCCB] hover:text-white hover:bg-[#171722] border border-white/[0.08]'
+                }`}
+              >
+                {tab.id === 'live' && tab.count > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 rounded-full ${active ? 'bg-[#E50914]' : 'bg-[#FF4D57] animate-pulse'}`}
+                  />
+                )}
+                <span>{tab.label}</span>
+                <span className={`tabular-nums text-[11px] ${active ? 'text-black/70' : 'text-zinc-500'}`}>
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
-        {/* Status segmented buttons: Todas | En vivo | Terminados + Search */}
-        <div className="mt-2.5 flex flex-col sm:flex-row sm:items-center gap-2.5">
-          <div
-            role="group"
-            aria-label={pickLang(lang, {
-              es: 'Estado del partido',
-              ca: 'Estat del partit',
-              en: 'Match status',
-            })}
-            className="grid grid-cols-3 gap-1.5 sm:w-auto sm:min-w-[300px]"
-          >
-            {(
-              [
-                {
-                  id: 'all' as const,
-                  label: pickLang(lang, { es: 'Todas', ca: 'Totes', en: 'All' }),
-                  count: statusCounts.all,
-                },
-                {
-                  id: 'live' as const,
-                  label: pickLang(lang, { es: 'En vivo', ca: 'En directe', en: 'Live' }),
-                  count: statusCounts.live,
-                },
-                {
-                  id: 'finished' as const,
-                  label: pickLang(lang, { es: 'Terminados', ca: 'Acabats', en: 'Finished' }),
-                  count: statusCounts.finished,
-                },
-              ]
-            ).map((st) => {
-              const active = statusTab === st.id;
-              return (
-                <button
-                  key={st.id}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setStatusTab(st.id);
-                    setVisibleLimit(INITIAL_VISIBLE_LIMIT);
-                  }}
-                  className={`min-h-10 px-3 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
-                    active
-                      ? 'bg-[#F59E0B] text-black'
-                      : 'bg-[#1A1F2C] text-zinc-300 hover:bg-white/[0.12] hover:text-white'
-                  }`}
-                >
-                  {st.label}
-                  {catalog ? ` (${st.count})` : ''}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="relative flex-1 min-w-0">
-            <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 sm:w-56">
+            <Search
+              className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
             <input
               type="search"
               value={searchQuery}
@@ -566,296 +504,348 @@ export const RbtvLiveFeedBoard: React.FC<RbtvLiveFeedBoardProps> = ({
                 setVisibleLimit(INITIAL_VISIBLE_LIMIT);
               }}
               placeholder={pickLang(lang, {
-                es: 'Filtrar equipo, país o liga...',
-                ca: 'Filtrar equip, país o lliga...',
-                en: 'Filter team, country or league...',
+                es: 'Equipo o liga...',
+                ca: 'Equip o lliga...',
+                en: 'Team or league...',
+                zh: '搜索球队或联赛...',
               })}
-              className="w-full min-h-10 pl-9 pr-8 rounded-xl bg-[#090B10] border border-white/[0.08] focus:border-[#F59E0B]/60 text-xs sm:text-sm text-white placeholder:text-zinc-500 focus:outline-none"
+              className="w-full min-h-10 pl-8.5 pr-8 rounded-xl bg-[#0D0D14] border border-white/[0.09] text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-white/30"
             />
             {searchQuery && (
               <button
                 type="button"
-                aria-label={pickLang(lang, { es: 'Limpiar búsqueda', ca: 'Netejar cerca', en: 'Clear search' })}
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+                aria-label={pickLang(lang, { es: 'Limpiar búsqueda', ca: 'Netejar cerca', en: 'Clear search' })}
+                className="w-7 h-7 rounded-lg text-zinc-400 hover:text-white flex items-center justify-center absolute right-1.5 top-1/2 -translate-y-1/2 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
+
+          <button
+            type="button"
+            data-tv-focusable="true"
+            onClick={() => {
+              triggerHaptic('light');
+              void loadCatalog({ forceRefresh: true, silent: Boolean(catalog) });
+            }}
+            aria-label={pickLang(lang, { es: 'Actualizar cartelera', ca: 'Actualitzar cartellera', en: 'Refresh schedule' })}
+            className="min-w-10 min-h-10 rounded-xl bg-[#0D0D14] hover:bg-[#171722] border border-white/[0.09] text-zinc-300 hover:text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading || refreshing ? 'animate-spin' : ''}`} />
+          </button>
         </div>
       </div>
 
-      {/* Body: loading / error / empty / grouped competitions */}
-      <div className="divide-y divide-white/[0.06]">
-        {loading && !catalog ? (
-          <div className="p-4 space-y-3">
-            {Array.from({ length: 6 }).map((_, idx) => (
-              <div
-                key={idx}
-                className="h-16 rounded-xl bg-white/[0.04] animate-pulse"
-              />
-            ))}
-          </div>
-        ) : errorMsg && !catalog ? (
-          <div className="p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
-              <p className="text-sm text-zinc-200">{errorMsg}</p>
+      {/* Loading skeleton (CLS = 0) */}
+      {loading && !catalog ? (
+        <div className="space-y-2.5">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div
+              key={`rbtv-sk-${idx}`}
+              aria-hidden="true"
+              className="h-[78px] rounded-xl bg-[#0C0C12] border border-white/[0.06] skeleton-shimmer"
+            />
+          ))}
+        </div>
+      ) : errorMsg && !catalog ? (
+        <div className="rounded-2xl bg-[#0C0C12] border border-white/[0.08] p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-white">
+                {pickLang(lang, {
+                  es: 'No pudimos actualizar la cartelera de RBTV+',
+                  ca: 'No hem pogut actualitzar la cartellera de RBTV+',
+                  en: 'Could not refresh the RBTV+ schedule',
+                })}
+              </p>
+              <p className="text-xs text-[#A4A8B8]">{errorMsg}</p>
             </div>
+          </div>
+          <button
+            type="button"
+            data-tv-focusable="true"
+            onClick={() => void loadCatalog({ forceRefresh: true, silent: false })}
+            className="min-h-10 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-bold inline-flex items-center gap-2 cursor-pointer shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>{pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry' })}</span>
+          </button>
+        </div>
+      ) : groupedByCompetition.length === 0 ? (
+        <div className="rounded-2xl bg-[#0C0C12] border border-white/[0.08] p-6 text-center space-y-3">
+          <p className="text-sm font-semibold text-zinc-200">
+            {pickLang(lang, {
+              es: 'No hay partidos de fútbol para este filtro ahora mismo.',
+              ca: 'No hi ha partits de futbol per a aquest filtre ara mateix.',
+              en: 'No football matches for this filter right now.',
+            })}
+          </p>
+          {(statusTab !== 'all' || searchQuery) && (
             <button
               type="button"
-              onClick={() => void loadCatalog(selectedSport, true)}
-              className="min-h-10 px-4 rounded-xl bg-[#F59E0B] text-black text-xs font-bold cursor-pointer self-start sm:self-auto"
+              data-tv-focusable="true"
+              onClick={() => {
+                setHasUserPickedTab(true);
+                setStatusTab('all');
+                setSearchQuery('');
+              }}
+              className="min-h-10 px-4 rounded-xl bg-white hover:bg-zinc-200 text-black text-xs font-bold cursor-pointer"
             >
-              {pickLang(lang, { es: 'Reintentar', ca: 'Reintentar', en: 'Retry' })}
+              {pickLang(lang, { es: 'Ver toda la cartelera', ca: 'Veure tota la cartellera', en: 'Show all matches' })}
             </button>
-          </div>
-        ) : groupedByCompetition.length === 0 ? (
-          <div className="p-6 text-center space-y-3">
-            <p className="text-sm text-[#A8ACB9]">
-              {pickLang(lang, {
-                es: 'No hay partidos en esta categoría con el filtro actual.',
-                ca: 'No hi ha partits en aquesta categoria amb el filtre actual.',
-                en: 'No matches found in this category for the current filter.',
-              })}
-            </p>
-            <div className="flex items-center justify-center gap-2 flex-wrap">
-              {statusTab !== 'all' && (
-                <button
-                  type="button"
-                  onClick={() => setStatusTab('all')}
-                  className="min-h-10 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-white cursor-pointer"
-                >
-                  {pickLang(lang, { es: 'Ver todas las horas', ca: 'Veure totes les hores', en: 'Show all times' })}
-                </button>
-              )}
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="min-h-10 px-4 rounded-xl bg-[#F59E0B] text-black text-xs font-bold cursor-pointer"
-                >
-                  {pickLang(lang, { es: 'Quitar filtro', ca: 'Treure filtre', en: 'Clear filter' })}
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          groupedByCompetition.map((group) => (
-            <div key={group.key}>
-              {/* Competition header row */}
-              <div className="px-4 py-2 bg-[#141824] flex items-center justify-between gap-2">
+          )}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {groupedByCompetition.map((group) => (
+            <div key={group.key} className="space-y-2">
+              <div className="px-1 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  {group.flagUrl ? (
+                  {group.logoUrl && (
                     <img
-                      src={group.flagUrl}
+                      src={group.logoUrl}
                       alt=""
-                      aria-hidden="true"
+                      width={18}
+                      height={18}
                       loading="lazy"
                       referrerPolicy="no-referrer"
-                      className="w-5 h-3.5 object-cover rounded-[2px] shrink-0"
+                      className="w-4.5 h-4.5 object-contain shrink-0"
                     />
-                  ) : group.compLogoUrl ? (
-                    <img
-                      src={group.compLogoUrl}
-                      alt=""
-                      aria-hidden="true"
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      className="w-4 h-4 object-contain shrink-0"
-                    />
-                  ) : null}
-                  <h3 className="text-xs sm:text-[13px] font-bold text-[#E4E7F2] truncate">
-                    {group.headerTitle}
+                  )}
+                  <h3 className="font-display text-xs sm:text-sm font-bold text-zinc-200 truncate">
+                    {group.countryName && !group.competitionName.toLowerCase().includes(group.countryName.toLowerCase())
+                      ? `${group.countryName} · ${group.competitionName}`
+                      : group.competitionName}
                   </h3>
                 </div>
-                <span className="text-[11px] text-zinc-400 tabular-nums shrink-0">
-                  {group.matches.length}
+                <span className="text-[11px] font-medium text-zinc-500 tabular-nums shrink-0">
+                  {group.items.length}
                 </span>
               </div>
 
-              {/* Match rows inside this competition */}
-              <div className="divide-y divide-white/[0.05]">
-                {group.matches.map((m) => {
-                  const isResolving = resolvingMatchId === m.matchId;
-                  const isExpanded = expandedMatchId === m.matchId;
-                  const resolved = streamsByMatchId[m.matchId];
-                  const streamErr = streamErrorByMatchId[m.matchId];
-                  const hasTwoTeams = Boolean(m.homeTeam && m.awayTeam);
+              <div className="space-y-2">
+                {group.items.map((match) => {
+                  const isLive = match.phase === 'live';
+                  const isFinished = match.phase === 'finished';
+                  const isUpcoming = match.phase === 'upcoming';
+                  const isResolving = resolvingMatchId === match.matchId;
+                  const isExpanded = expandedMatchId === match.matchId;
+                  const resolvedData = streamsByMatchId[match.matchId];
+                  const streamErr = streamErrorByMatchId[match.matchId];
+                  const kickoffClock = formatCanonicalKickoffTime(match.kickoffMs, localTimeZone, '--:--');
+                  const hasScore =
+                    !isUpcoming &&
+                    match.homeScore !== null &&
+                    match.awayScore !== null &&
+                    Number.isFinite(match.homeScore) &&
+                    Number.isFinite(match.awayScore);
 
                   return (
-                    <div
-                      key={`${m.sportType}-${m.matchId}`}
-                      id={`rbtv-event-${m.matchId}`}
-                      className="px-3 sm:px-4 py-2.5 hover:bg-white/[0.03] transition-colors"
+                    <article
+                      key={`rbtv-m-${match.matchId}`}
+                      className={`rounded-xl border transition-colors ${
+                        isLive
+                          ? 'bg-[#101018] border-white/[0.12]'
+                          : 'bg-[#0B0B10] border-white/[0.07] hover:bg-[#12121A]'
+                      }`}
                     >
-                      <div className="flex items-center gap-3">
-                        {/* Left: time + live minute + TV badge */}
-                        <div className="w-12 sm:w-14 shrink-0 flex flex-col items-center justify-center text-center gap-0.5 tabular-nums">
-                          <span className="text-[11px] font-medium text-zinc-400">
-                            {formatKickoffTime(m.kickoffMs)}
-                          </span>
-                          {m.phase === 'live' ? (
-                            <span className="text-[11px] font-bold text-emerald-400 leading-tight">
-                              {m.minuteText || 'LIVE'}
+                      <div className="p-3 sm:px-4 sm:py-3 flex flex-col sm:flex-row sm:items-center gap-3">
+                        {/* Status / kickoff column */}
+                        <div className="flex sm:flex-col items-center sm:items-start justify-between sm:justify-center gap-1 sm:w-24 shrink-0">
+                          {isLive ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#FF4D57] tabular-nums">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#E50914] animate-pulse shrink-0" aria-hidden="true" />
+                              <span>{match.minuteText || match.statusLabel}</span>
                             </span>
-                          ) : m.phase === 'finished' ? (
-                            <span className="text-[10px] font-semibold text-zinc-500">FIN</span>
-                          ) : null}
-                          {m.hasStream && (
-                            <Tv
-                              aria-label={pickLang(lang, {
-                                es: 'Señal TV en directo',
-                                ca: 'Senyal TV en directe',
-                                en: 'Live TV stream',
-                              })}
-                              className="w-3.5 h-3.5 text-[#F59E0B] mt-0.5"
-                            />
+                          ) : isFinished ? (
+                            <span className="text-xs font-semibold text-zinc-400">
+                              {match.statusLabel}
+                            </span>
+                          ) : (
+                            <span className="text-xs font-bold text-white tabular-nums">
+                              {kickoffClock}
+                            </span>
+                          )}
+                          {match.streamCount > 0 && !isFinished && (
+                            <span className="text-[11px] text-zinc-400 inline-flex items-center gap-1 tabular-nums">
+                              <Radio className="w-3 h-3 text-emerald-400" aria-hidden="true" />
+                              <span>
+                                {match.streamCount}{' '}
+                                {match.streamCount === 1
+                                  ? pickLang(lang, { es: 'señal', ca: 'senyal', en: 'feed' })
+                                  : pickLang(lang, { es: 'señales', ca: 'senyals', en: 'feeds' })}
+                              </span>
+                            </span>
                           )}
                         </div>
 
-                        {/* Center: teams + score OR single event title */}
-                        <button
-                          type="button"
-                          onClick={() => void resolveAndPlayMatch(m, true)}
-                          className="flex-1 min-w-0 text-left cursor-pointer group"
-                          aria-label={`${pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })} ${m.title}`}
-                        >
-                          {hasTwoTeams && m.homeTeam && m.awayTeam ? (
-                            <div className="space-y-1.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <TeamCrest
-                                    logoUrl={m.homeTeam.logoUrl}
-                                    name={m.homeTeam.name}
-                                  />
-                                  <span className="text-xs sm:text-sm font-semibold text-white group-hover:text-[#FBBF24] truncate transition-colors">
-                                    {m.homeTeam.name}
-                                  </span>
-                                </div>
-                                {m.homeScore !== null && (
-                                  <span className="text-sm font-extrabold text-white tabular-nums shrink-0 w-6 text-right">
-                                    {m.homeScore}
-                                  </span>
-                                )}
-                              </div>
-
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <TeamCrest
-                                    logoUrl={m.awayTeam.logoUrl}
-                                    name={m.awayTeam.name}
-                                  />
-                                  <span className="text-xs sm:text-sm font-semibold text-zinc-200 group-hover:text-[#FBBF24] truncate transition-colors">
-                                    {m.awayTeam.name}
-                                  </span>
-                                </div>
-                                {m.awayScore !== null && (
-                                  <span className="text-sm font-extrabold text-white tabular-nums shrink-0 w-6 text-right">
-                                    {m.awayScore}
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          ) : (
-                            <p className="text-xs sm:text-sm font-semibold text-white group-hover:text-[#FBBF24] leading-snug break-words transition-colors">
-                              {m.title}
-                            </p>
-                          )}
-                        </button>
-
-                        {/* Right: Watch button */}
-                        <div className="shrink-0 flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={isResolving}
-                            onClick={() => void resolveAndPlayMatch(m, true)}
-                            className={`min-h-10 px-3 sm:px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap active:scale-95 disabled:opacity-60 ${
-                              m.hasStream || m.phase === 'live'
-                                ? 'bg-[#F59E0B] hover:bg-[#D97706] text-black'
-                                : 'bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200'
-                            }`}
-                          >
-                            {isResolving ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                            ) : (
-                              <Play className="w-3.5 h-3.5 fill-current shrink-0" />
-                            )}
-                            <span>
-                              {isResolving
-                                ? pickLang(lang, { es: 'Cargando', ca: 'Carregant', en: 'Loading' })
-                                : pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })}
+                        {/* Teams & Scoreboard */}
+                        <div className="flex-1 min-w-0 grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3">
+                          <div className="min-w-0 flex items-center justify-end gap-2 text-right">
+                            <span className="text-[13px] sm:text-sm font-semibold text-white truncate">
+                              {match.homeTeam?.name || match.title}
                             </span>
-                          </button>
+                            {match.homeTeam && (
+                              <TeamCrest logoUrl={match.homeTeam.logoUrl} name={match.homeTeam.name} />
+                            )}
+                          </div>
+
+                          <div className="px-2.5 py-1 rounded-lg bg-black/70 border border-white/[0.08] text-xs sm:text-sm font-extrabold tabular-nums text-center min-w-[54px]">
+                            {hasScore ? (
+                              <span className={isLive ? 'text-white' : 'text-zinc-200'}>
+                                {match.homeScore} – {match.awayScore}
+                              </span>
+                            ) : (
+                              <span className="text-zinc-400 font-semibold">vs</span>
+                            )}
+                          </div>
+
+                          <div className="min-w-0 flex items-center justify-start gap-2 text-left">
+                            {match.awayTeam && (
+                              <TeamCrest logoUrl={match.awayTeam.logoUrl} name={match.awayTeam.name} />
+                            )}
+                            <span className="text-[13px] sm:text-sm font-semibold text-white truncate">
+                              {match.awayTeam?.name || ''}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Actions */}
+                        <div className="flex items-center justify-end gap-2 shrink-0">
+                          {!isFinished && (
+                            <>
+                              <button
+                                type="button"
+                                data-tv-focusable="true"
+                                disabled={isResolving}
+                                onClick={() => void handleQuickPlayMatch(match)}
+                                className={`min-h-10 px-3.5 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:opacity-60 ${
+                                  isLive
+                                    ? 'bg-white hover:bg-zinc-200 text-black'
+                                    : 'bg-white/[0.08] hover:bg-white/[0.15] text-white border border-white/[0.1]'
+                                }`}
+                              >
+                                {isResolving ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Play className="w-3.5 h-3.5 fill-current" />
+                                )}
+                                <span>
+                                  {isLive
+                                    ? pickLang(lang, { es: 'Ver', ca: 'Veure', en: 'Watch' })
+                                    : pickLang(lang, { es: 'Señales', ca: 'Senyals', en: 'Feeds' })}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                data-tv-focusable="true"
+                                onClick={() => void handleToggleStreamsDrawer(match)}
+                                aria-expanded={isExpanded}
+                                aria-label={pickLang(lang, {
+                                  es: 'Ver señales disponibles',
+                                  ca: 'Veure senyals disponibles',
+                                  en: 'View available feeds',
+                                })}
+                                className={`min-w-10 min-h-10 px-2.5 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
+                                  isExpanded
+                                    ? 'bg-[#9146FF]/20 border-[#9146FF]/50 text-white'
+                                    : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.08] text-zinc-300'
+                                }`}
+                              >
+                                <Tv className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
 
-                      {/* Expanded resolved channels tray */}
-                      {isExpanded && (resolved || streamErr) && (
-                        <div className="mt-2.5 ml-14 sm:ml-16 pt-2 border-t border-white/[0.06] space-y-2">
-                          {streamErr && (
-                            <p className="text-xs text-amber-300">{streamErr}</p>
-                          )}
-                          {resolved && resolved.channels.length > 0 && (
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {resolved.channels.map((ch) => (
-                                <button
-                                  key={`${ch.streamId}-${ch.siteType}`}
-                                  type="button"
-                                  onClick={() => handlePlaySpecificChannel(m, resolved, ch)}
-                                  className="min-h-9 px-2.5 py-1 rounded-lg bg-[#F59E0B]/15 hover:bg-[#F59E0B]/25 border border-[#F59E0B]/35 text-[11px] font-semibold text-[#FDE68A] inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                                >
-                                  <Play className="w-3 h-3 fill-current shrink-0" />
-                                  <span>{ch.label}</span>
-                                </button>
-                              ))}
-                              {onPlaySecondaryChannel && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleMultiviewChannel(m, resolved)}
-                                  className="min-h-9 px-2.5 py-1 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                                >
-                                  <Columns2 className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
-                                  <span>
-                                    {pickLang(lang, {
-                                      es: 'Multivista',
-                                      ca: 'Multivista',
-                                      en: 'Multiview',
-                                    })}
-                                  </span>
-                                </button>
-                              )}
+                      {/* Expandable verified stream list */}
+                      {isExpanded && (
+                        <div className="px-3.5 pb-3 pt-2 border-t border-white/[0.06] bg-black/40 space-y-2">
+                          {isResolving && !resolvedData ? (
+                            <div className="flex items-center gap-2 text-xs text-zinc-400 py-1">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                              <span>
+                                {pickLang(lang, {
+                                  es: 'Resolviendo señales disponibles...',
+                                  ca: 'Resolent senyals disponibles...',
+                                  en: 'Resolving available streams...',
+                                })}
+                              </span>
                             </div>
-                          )}
+                          ) : streamErr ? (
+                            <p className="text-xs text-zinc-400 py-1">{streamErr}</p>
+                          ) : resolvedData && resolvedData.channels.length > 0 ? (
+                            <div className="flex flex-wrap gap-2">
+                              {resolvedData.channels.map((ch, cIdx) => (
+                                <div
+                                  key={`${match.matchId}-${ch.streamId}-${cIdx}`}
+                                  className="inline-flex items-center gap-1 rounded-xl bg-[#14141E] border border-white/[0.1] p-1"
+                                >
+                                  <button
+                                    type="button"
+                                    data-tv-focusable="true"
+                                    onClick={() =>
+                                      handlePlaySpecificChannel(match, resolvedData, cIdx)
+                                    }
+                                    className="min-h-8 px-2.5 rounded-lg hover:bg-white hover:text-black text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                                  >
+                                    <Play className="w-3 h-3 fill-current" />
+                                    <span>{ch.label || `Señal ${cIdx + 1}`}</span>
+                                  </button>
+                                  {onPlaySecondaryChannel && (
+                                    <button
+                                      type="button"
+                                      data-tv-focusable="true"
+                                      onClick={() => handlePlaySecondary(match, ch)}
+                                      title={pickLang(lang, {
+                                        es: 'Abrir en multipantalla',
+                                        ca: 'Obrir en multipantalla',
+                                        en: 'Open in multi-screen',
+                                      })}
+                                      aria-label={pickLang(lang, {
+                                        es: 'Abrir en multipantalla',
+                                        ca: 'Obrir en multipantalla',
+                                        en: 'Open in multi-screen',
+                                      })}
+                                      className="w-8 h-8 rounded-lg hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                                    >
+                                      <Columns2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          ) : null}
                         </div>
                       )}
-                    </div>
+                    </article>
                   );
                 })}
               </div>
             </div>
-          ))
-        )}
-      </div>
+          ))}
 
-      {/* Pagination button when more matches exist */}
-      {filteredMatches.length > visibleLimit && (
-        <div className="p-3.5 border-t border-white/[0.07] bg-[#10131C] flex justify-center">
-          <button
-            type="button"
-            onClick={() => {
-              triggerHaptic('light');
-              setVisibleLimit((prev) => prev + 50);
-            }}
-            className="min-h-11 px-5 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-xs font-bold text-white cursor-pointer transition-colors tabular-nums"
-          >
-            {pickLang(lang, {
-              es: `Mostrar más partidos (${filteredMatches.length - visibleLimit} restantes)`,
-              ca: `Mostrar més partits (${filteredMatches.length - visibleLimit} restants)`,
-              en: `Show more matches (${filteredMatches.length - visibleLimit} remaining)`,
-            })}
-          </button>
+          {filteredMatches.length > visibleLimit && (
+            <div className="pt-1 flex justify-center">
+              <button
+                type="button"
+                data-tv-focusable="true"
+                onClick={() => setVisibleLimit((prev) => prev + 40)}
+                className="min-h-11 px-5 rounded-xl bg-[#12121A] hover:bg-[#1B1B26] border border-white/[0.1] text-xs font-semibold text-white cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                {pickLang(lang, {
+                  es: `Mostrar más partidos (${filteredMatches.length - visibleLimit} restantes)`,
+                  ca: `Mostrar més partits (${filteredMatches.length - visibleLimit} restants)`,
+                  en: `Show more matches (${filteredMatches.length - visibleLimit} more)`,
+                })}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>
