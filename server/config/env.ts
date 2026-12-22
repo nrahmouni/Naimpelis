@@ -259,7 +259,7 @@ export const ENV: AppEnvironmentConfig = {
     process.env.GOOGLE_REDIRECT_URI ||
       (resolvedPublicBaseUrl ? `${resolvedPublicBaseUrl}/api/auth/google/callback` : '')
   ).trim(),
-  cineMaxConcurrentRenders: Math.max(1, Math.min(2, Number(process.env.CINE_MAX_CONCURRENT_RENDERS) || 1)),
+  cineMaxConcurrentRenders: Math.max(1, Math.min(4, Number(process.env.CINE_MAX_CONCURRENT_RENDERS) || 3)),
   cineStudioWorkDir: String(process.env.CINESTUDIO_WORK_DIR || '').trim(),
   cineSceneConcurrency: Math.max(
     1,

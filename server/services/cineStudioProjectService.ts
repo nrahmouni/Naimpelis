@@ -2224,18 +2224,24 @@ export async function deleteCineStudioProject(projectId: string): Promise<boolea
 }
 
 async function acquireCineRenderDistributedLock(
-  signal: AbortSignal
+  signal: AbortSignal,
+  maxSlots: number
 ): Promise<DistributedLockHandle | null> {
   if (process.env.VITEST) return null;
+  const slots = Math.max(1, Math.min(4, maxSlots));
   const deadline = Date.now() + 10 * 60 * 1000;
   while (!signal.aborted && Date.now() < deadline) {
-    const handle = await redisAcquireLock(CINE_RENDER_LOCK_KEY, CINE_RENDER_LOCK_TTL_MS);
-    lastRenderLockBackend = handle.backend;
-    if (handle.acquired) {
-      return handle;
+    for (let slot = 0; slot < slots; slot += 1) {
+      if (signal.aborted) return null;
+      const lockKey = slot === 0 ? CINE_RENDER_LOCK_KEY : `${CINE_RENDER_LOCK_KEY}:slot_${slot}`;
+      const handle = await redisAcquireLock(lockKey, CINE_RENDER_LOCK_TTL_MS);
+      lastRenderLockBackend = handle.backend;
+      if (handle.acquired) {
+        return handle;
+      }
     }
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 1500);
+      const timer = setTimeout(resolve, 1200);
       signal.addEventListener(
         'abort',
         () => {
@@ -2269,7 +2275,7 @@ function drainCineRenderQueue(): void {
       let lockHandle: DistributedLockHandle | null = null;
       let lockHeartbeat: NodeJS.Timeout | null = null;
       try {
-        lockHandle = await acquireCineRenderDistributedLock(nextJob.controller.signal);
+        lockHandle = await acquireCineRenderDistributedLock(nextJob.controller.signal, maxConcurrent);
         if (nextJob.controller.signal.aborted) {
           throw new Error('Cancelado');
         }
@@ -2329,12 +2335,13 @@ export async function startCineStudioProjectRender(
   const controller = new AbortController();
   activeControllers.set(projectId, controller);
 
-  const willQueue = activeRenderCount >= Math.max(1, ENV.cineMaxConcurrentRenders);
+  const maxConcurrent = Math.max(1, ENV.cineMaxConcurrentRenders);
+  const willQueue = activeRenderCount >= maxConcurrent;
   project.status = 'rendering';
   project.progressPct = willQueue ? 2 : 5;
   project.error = undefined;
   project.statusMessage = willQueue
-    ? `En cola de renderizado (#${pendingRenderQueue.length + 1} · límite 1 render simultáneo para proteger la RAM)...`
+    ? `En cola de renderizado (#${pendingRenderQueue.length + 1} · límite ${maxConcurrent} ${maxConcurrent === 1 ? 'render simultáneo' : 'renders simultáneos'})...`
     : 'Preparando pistas de vídeo, voz y color...';
   project.updatedAt = Date.now();
   await persistProjectToDisk(project);
@@ -2390,10 +2397,19 @@ async function executeRenderPipeline(
   await fs.promises.mkdir(workDir, { recursive: true });
 
   try {
+    project.progressPct = Math.max(project.progressPct || 0, 6);
+    project.statusMessage = 'Verificando fuente de vídeo y mirrors disponibles...';
+    broadcastProjectUpdate(project);
+
     const resolved = await resolveWorkingSourceCandidate({ project });
+    if (signal.aborted) throw new Error('Cancelado');
     if (!resolved.candidate) {
       throw new Error('La fuente de vídeo no está disponible en este momento');
     }
+
+    project.progressPct = Math.max(project.progressPct || 0, 10);
+    project.statusMessage = 'Fuente verificada · preparando pistas de vídeo y voz...';
+    broadcastProjectUpdate(project);
 
     // Step 1: Ensure fresh TTS audio for every narrated scene lacking a valid audio file (bounded parallel pool)
     if (
@@ -2411,6 +2427,7 @@ async function executeRenderPipeline(
         const onParentAbortTts = () => ttsAbort.abort();
         signal.addEventListener('abort', onParentAbortTts, { once: true });
         let nextTtsIdx = 0;
+        let completedTts = 0;
         let firstTtsError: Error | null = null;
 
         const runTtsWorker = async () => {
@@ -2457,6 +2474,15 @@ async function executeRenderPipeline(
                 );
                 ttsAbort.abort();
                 return;
+              }
+            }
+            completedTts += 1;
+            if (!signal.aborted && !ttsAbort.signal.aborted) {
+              const ttsPct = 12 + Math.round((completedTts / narratedScenes.length) * 6);
+              if (ttsPct > project.progressPct || completedTts === narratedScenes.length) {
+                project.progressPct = Math.min(18, ttsPct);
+                project.statusMessage = `Sincronizando locución (${completedTts}/${narratedScenes.length})...`;
+                broadcastProjectUpdate(project);
               }
             }
           }

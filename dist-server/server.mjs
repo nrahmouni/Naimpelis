@@ -167,7 +167,7 @@ var init_env = __esm({
       googleRedirectUri: String(
         process.env.GOOGLE_REDIRECT_URI || (resolvedPublicBaseUrl ? `${resolvedPublicBaseUrl}/api/auth/google/callback` : "")
       ).trim(),
-      cineMaxConcurrentRenders: Math.max(1, Math.min(2, Number(process.env.CINE_MAX_CONCURRENT_RENDERS) || 1)),
+      cineMaxConcurrentRenders: Math.max(1, Math.min(4, Number(process.env.CINE_MAX_CONCURRENT_RENDERS) || 3)),
       cineStudioWorkDir: String(process.env.CINESTUDIO_WORK_DIR || "").trim(),
       cineSceneConcurrency: Math.max(
         1,
@@ -65320,17 +65320,22 @@ async function deleteCineStudioProject(projectId) {
   void publishCineRenderQueueState();
   return existed || dirExisted;
 }
-async function acquireCineRenderDistributedLock(signal) {
+async function acquireCineRenderDistributedLock(signal, maxSlots) {
   if (process.env.VITEST) return null;
+  const slots = Math.max(1, Math.min(4, maxSlots));
   const deadline = Date.now() + 10 * 60 * 1e3;
   while (!signal.aborted && Date.now() < deadline) {
-    const handle = await redisAcquireLock(CINE_RENDER_LOCK_KEY, CINE_RENDER_LOCK_TTL_MS);
-    lastRenderLockBackend = handle.backend;
-    if (handle.acquired) {
-      return handle;
+    for (let slot = 0; slot < slots; slot += 1) {
+      if (signal.aborted) return null;
+      const lockKey = slot === 0 ? CINE_RENDER_LOCK_KEY : `${CINE_RENDER_LOCK_KEY}:slot_${slot}`;
+      const handle = await redisAcquireLock(lockKey, CINE_RENDER_LOCK_TTL_MS);
+      lastRenderLockBackend = handle.backend;
+      if (handle.acquired) {
+        return handle;
+      }
     }
     await new Promise((resolve) => {
-      const timer = setTimeout(resolve, 1500);
+      const timer = setTimeout(resolve, 1200);
       signal.addEventListener(
         "abort",
         () => {
@@ -65361,7 +65366,7 @@ function drainCineRenderQueue() {
       let lockHandle = null;
       let lockHeartbeat = null;
       try {
-        lockHandle = await acquireCineRenderDistributedLock(nextJob.controller.signal);
+        lockHandle = await acquireCineRenderDistributedLock(nextJob.controller.signal, maxConcurrent);
         if (nextJob.controller.signal.aborted) {
           throw new Error("Cancelado");
         }
@@ -65418,11 +65423,12 @@ async function startCineStudioProjectRender(projectId) {
   if (prevCtrl) prevCtrl.abort();
   const controller = new AbortController();
   activeControllers2.set(projectId, controller);
-  const willQueue = activeRenderCount >= Math.max(1, ENV.cineMaxConcurrentRenders);
+  const maxConcurrent = Math.max(1, ENV.cineMaxConcurrentRenders);
+  const willQueue = activeRenderCount >= maxConcurrent;
   project.status = "rendering";
   project.progressPct = willQueue ? 2 : 5;
   project.error = void 0;
-  project.statusMessage = willQueue ? `En cola de renderizado (#${pendingRenderQueue.length + 1} \xB7 l\xEDmite 1 render simult\xE1neo para proteger la RAM)...` : "Preparando pistas de v\xEDdeo, voz y color...";
+  project.statusMessage = willQueue ? `En cola de renderizado (#${pendingRenderQueue.length + 1} \xB7 l\xEDmite ${maxConcurrent} ${maxConcurrent === 1 ? "render simult\xE1neo" : "renders simult\xE1neos"})...` : "Preparando pistas de v\xEDdeo, voz y color...";
   project.updatedAt = Date.now();
   await persistProjectToDisk(project);
   broadcastProjectUpdate(project);
@@ -65466,10 +65472,17 @@ async function executeRenderPipeline(project, signal) {
   const workDir = await resolveCineStudioWorkDir(dir, project.id);
   await fs19.promises.mkdir(workDir, { recursive: true });
   try {
+    project.progressPct = Math.max(project.progressPct || 0, 6);
+    project.statusMessage = "Verificando fuente de v\xEDdeo y mirrors disponibles...";
+    broadcastProjectUpdate(project);
     const resolved = await resolveWorkingSourceCandidate({ project });
+    if (signal.aborted) throw new Error("Cancelado");
     if (!resolved.candidate) {
       throw new Error("La fuente de v\xEDdeo no est\xE1 disponible en este momento");
     }
+    project.progressPct = Math.max(project.progressPct || 0, 10);
+    project.statusMessage = "Fuente verificada \xB7 preparando pistas de v\xEDdeo y voz...";
+    broadcastProjectUpdate(project);
     if (project.narrationEnabled && (project.viralAudioMode || "interleaved_hybrid") !== "original_only") {
       project.progressPct = 12;
       project.statusMessage = "Sincronizando pistas de locuci\xF3n de voz...";
@@ -65481,6 +65494,7 @@ async function executeRenderPipeline(project, signal) {
         const onParentAbortTts = () => ttsAbort.abort();
         signal.addEventListener("abort", onParentAbortTts, { once: true });
         let nextTtsIdx = 0;
+        let completedTts = 0;
         let firstTtsError = null;
         const runTtsWorker = async () => {
           while (!ttsAbort.signal.aborted) {
@@ -65526,6 +65540,15 @@ async function executeRenderPipeline(project, signal) {
                 );
                 ttsAbort.abort();
                 return;
+              }
+            }
+            completedTts += 1;
+            if (!signal.aborted && !ttsAbort.signal.aborted) {
+              const ttsPct = 12 + Math.round(completedTts / narratedScenes.length * 6);
+              if (ttsPct > project.progressPct || completedTts === narratedScenes.length) {
+                project.progressPct = Math.min(18, ttsPct);
+                project.statusMessage = `Sincronizando locuci\xF3n (${completedTts}/${narratedScenes.length})...`;
+                broadcastProjectUpdate(project);
               }
             }
           }
