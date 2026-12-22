@@ -61011,8 +61011,8 @@ function buildAssSubtitleDocument(opts) {
   ];
   const isEmphasized = (wordText) => {
     if (emphasisSet.size === 0) return false;
-    const norm = normalizeEmphasisToken(wordText);
-    return norm.length >= 2 && emphasisSet.has(norm);
+    const norm2 = normalizeEmphasisToken(wordText);
+    return norm2.length >= 2 && emphasisSet.has(norm2);
   };
   const events = [];
   for (const cue of cues) {
