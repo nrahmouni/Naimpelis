@@ -12,7 +12,9 @@ import type {
   CineStudioColorGrade,
   CineStudioEmotion,
   CineStudioReframeMode,
+  CineStudioSceneFocus,
   CineStudioSceneVisualShot,
+  CineStudioShotVerification,
   CineStudioSubtitlePreset,
 } from './cineStudioTypes';
 import {
@@ -27,6 +29,17 @@ import {
   normalizeEmotion,
   normalizeTransitionV2,
 } from './cineStudioV2';
+import {
+  DEFAULT_CINESTUDIO_V3_CAPTIONS,
+  detectCineStudioJsonSchemaVersion,
+  mapV3CaptionStyleToPreset,
+  mapV3FramingToReframeMode,
+  validateCineStudioV3Script,
+  type CineStudioV3CaptionsConfig,
+  type CineStudioV3QaIssue,
+  type CineStudioV3Script,
+  type CineStudioV3StoryCoverageAudit,
+} from './cineStudioV3';
 
 export interface RemoteSubtitleTrack {
   id: string;
@@ -66,14 +79,11 @@ export interface ParsedExternalRecapSegment {
   emotion: CineStudioEmotion;
   emphasisWords: string[];
   framing?: CineStudioReframeMode;
+  focus?: CineStudioSceneFocus;
+  sceneRefId?: string;
+  isFlashforward?: boolean;
+  verification?: CineStudioShotVerification;
   visuals?: CineStudioSceneVisualShot[];
-}
-
-export interface ParsedExternalRecapPartTiktok {
-  hook?: string;
-  description: string;
-  hashtags: string[];
-  pinnedComment?: string;
 }
 
 export interface ParsedExternalRecapPart {
@@ -82,18 +92,22 @@ export interface ParsedExternalRecapPart {
   targetDurationSec?: number;
   cliffhanger: string;
   cliffhangerMode: CineStudioCliffhangerMode;
-  tiktok?: ParsedExternalRecapPartTiktok;
+  storyBeats?: Array<{ beatType: string; summary: string; segmentIds?: string[] }>;
+  tiktok?: { description: string; hashtags: string[]; pinnedComment: string };
   segments: ParsedExternalRecapSegment[];
 }
 
 export interface ParsedExternalRecapScript {
-  schemaVersion: '1.0' | '2.0';
+  schemaVersion: '1.0' | '2.0' | '3.0';
+  migratedFrom?: '1.0' | '2.0';
+  srtOnlyLimitedMode?: boolean;
   movie: string;
   year: string;
   language?: string;
   aspectLayout: '9:16_centered_black_bars' | '9:16_smart_pan' | '9:16_letterbox_blur' | 'cinematic_hybrid' | 'full_vertical';
   reframeMode: CineStudioReframeMode;
   captionStyle: CineStudioSubtitlePreset;
+  captionsConfig?: CineStudioV3CaptionsConfig & { safeZone?: 'tiktok' | 'reels' | 'shorts' | 'universal' };
   colorPreset: CineStudioColorGrade;
   showMovieTitle: boolean;
   showPartNumber: boolean;
@@ -104,6 +118,8 @@ export interface ParsedExternalRecapScript {
     style?: string;
     speed?: number;
     fitMode?: 'adaptive' | 'strict';
+    minAdaptRatio?: number;
+    maxAdaptRatio?: number;
   };
   audioConfig?: {
     narratorVolume?: number;
@@ -112,8 +128,17 @@ export interface ParsedExternalRecapScript {
     dynamicDucking?: boolean;
     targetLufs?: number;
     truePeakDb?: number;
+    lufsTolerance?: number;
+    duckingAttackMs?: number;
+    duckingReleaseMs?: number;
   };
   exportConfig?: {
+    resolution?: '720x1280' | '1080x1920';
+    qualityProfile?: 'light' | 'balanced' | 'high';
+    crf?: number;
+    audioBitrateKbps?: 96 | 128 | 160 | 192;
+    maxPartSizeMb?: number;
+    fps?: 24 | 25 | 30;
     separateParts: boolean;
     combinedVideo: boolean;
     createZip: boolean;
@@ -124,8 +149,11 @@ export interface ParsedExternalRecapScript {
   clipCount: number;
   estimatedDurationSec: number;
   warnings: string[];
+  v3Issues?: CineStudioV3QaIssue[];
+  storyCoverage?: CineStudioV3StoryCoverageAudit;
   unknownFields: string[];
   optimizedScriptV2: Record<string, unknown>;
+  optimizedScriptV3?: CineStudioV3Script;
 }
 
 const TIMESTAMP_LINE_RE =
@@ -373,10 +401,6 @@ export function buildMovieRecapChatPrompt(opts: MovieRecapPromptOptions): string
       '  * Plays 100% original movie audio with NO narrator. Duration: 3 to 8 seconds with ~0.4s breathing room before/after speech. Put the exact .srt line in "dialogue" (no "text" field).',
       '- Camera modes ("camera"): vary naturally across "static", "slow_zoom_in", "slow_zoom_out", "pan_center", "pan_left", "pan_right", "smart_follow", "detail_focus", "auto" (do NOT repeat "slow_zoom" on every shot).',
       '- Hooks & Cliffhangers: Start immediately on scene 1 (no intros/greetings). Put "cliffhanger": {"text": "...", "mode": "metadata"} (or "overlay" / "none") — no generic closing slogans.',
-      '- TikTok SEO per part ("tiktok" object inside EVERY part — MANDATORY for fast copy-paste publishing):',
-      '  * "description": 1-2 punchy SEO lines tailored to THAT specific part (naturally weaving in the movie/series title, genre, actors or premise + a comment-driving question or Part N+1 CTA, max 280 chars).',
-      '  * "hashtags": 5 to 8 high-intent SEO #hashtags specific to the movie/series, genre, lead actors, and recap niche (e.g. #movietitle, #movierecap, #scifimovies, #moviesexplained, #part1). Avoid spammy filler.',
-      '  * "pinnedComment": short first comment / TikTok search phrase ("lupa SEO") to pin right after uploading (e.g. movie title + year + question or pointer to next part).',
       '',
       'STRUCTURE & PACING:',
       `1. Split into exactly ${opts.partCount} independent parts (~${partSec}s each, ${minSegs}-${maxSegs} segments per part).`,
@@ -433,10 +457,6 @@ export function buildMovieRecapChatPrompt(opts: MovieRecapPromptOptions): string
     '  * Duración obligatoria: 3 a 8 segundos dejando ~0,4 s de margen antes y después de la frase. Pon el diálogo real del .srt en "dialogue" (sin campo "text").',
     '- Cámara ("camera"): varía de forma natural entre "static", "slow_zoom_in", "slow_zoom_out", "pan_center", "pan_left", "pan_right", "smart_follow", "detail_focus" o "auto" (NO repitas "slow_zoom" en todos los segmentos).',
     '- Ganchos y cliffhangers: empieza directamente en la primera escena (cero saludos ni intros). Usa "cliffhanger": {"text": "...", "mode": "metadata"} (u "overlay" / "none") sin textos genéricos de cierre.',
-    '- SEO de TikTok listo para copiar y pegar ("tiktok" dentro de CADA parte — OBLIGATORIO):',
-    '  * "description": descripción SEO potente y natural de 1-2 frases pensada para ESA parte concreta (incluye título real de la obra, género/premisa o actor protagonista + pregunta que genere comentarios o llamada a la siguiente parte, máx. 280 caracteres).',
-    '  * "hashtags": entre 5 y 8 hashtags SEO específicos y buscados en TikTok mezclando título/saga, género, actor principal y nicho de recaps (ej. #intime, #resumendepeliculas, #peliculasdecienciaficcion, #peliculasrecomendadas, #parte1). Evita relleno genérico inútil.',
-    '  * "pinnedComment": primer comentario fijado / "lupa SEO" con palabras clave de búsqueda (título + año + pregunta o aviso de la siguiente parte) para posicionar el vídeo en el buscador de TikTok.',
     '',
     'ESTRUCTURA Y RITMO DEL MONTAJE:',
     `1. Divide el resumen en exactamente ${opts.partCount} partes independientes (~${partSec} segundos por parte, ${minSegs}-${maxSegs} segmentos por parte).`,
@@ -447,7 +467,7 @@ export function buildMovieRecapChatPrompt(opts: MovieRecapPromptOptions): string
     '- MUY IMPORTANTE: CineStudio Pro importa tu salida directamente con JSON.parse().',
     '- Si tu chat permite generar un archivo descargable, entrégalo como archivo .json; si respondes en texto, devuelve ÚNICAMENTE un objeto JSON válido que empiece por "{" y termine por "}".',
     '- PROHIBIDO: texto antes o después del JSON, saludos, explicaciones, comentarios (//), comas colgantes o truncar partes con "...".',
-    `- Verifica internamente antes de responder que: (a) hay exactamente ${opts.partCount} partes completas; (b) cada intervalo tiene end > start dentro del .srt; (c) cada parte incluye su objeto "tiktok" con description, hashtags y pinnedComment; (d) el JSON parsea sin errores.`,
+    `- Verifica internamente antes de responder que: (a) hay exactamente ${opts.partCount} partes completas; (b) cada intervalo tiene end > start dentro del .srt; (c) el JSON parsea sin errores.`,
     '',
     'ESTRUCTURA JSON V2 EXACTA QUE DEBES SEGUIR:',
     exampleV2,
@@ -577,29 +597,32 @@ const KNOWN_ROOT_KEYS = new Set([
   'title',
   'year',
   'language',
+  'sourceReference',
   'aspectLayout',
   'captionStyle',
   'style',
+  'captions',
   'voice',
   'audio',
   'export',
+  'retention',
+  'qualityGate',
   'parts',
   'segments',
   'scenes',
 ]);
 
 /**
- * Parses and validates an external ChatGPT / Gemini / Claude recap script JSON (V1 and V2).
- * Never uses eval. Preserves V1 compatibility (including In_Time_2011_CineStudio_Pro.json)
- * while normalizing to V2 with millisecond timestamps, multi-visuals[], emotions, and emphasisWords.
+ * Parses and validates an external ChatGPT / Gemini / Claude recap script JSON (V1, V2, and V3).
+ * Never uses eval. Preserves V1 & V2 compatibility while supporting V3 focus/verification/captions/storyBeats.
  */
 export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapScript {
   const trimmed = String(raw || '').trim();
   if (!trimmed) {
-    throw new Error('Pega o sube el JSON generado por Gemini, ChatGPT o Claude.');
+    throw new Error('Pega o sube el JSON generado por tu IA externa.');
   }
-  if (trimmed.length > 260_000) {
-    throw new Error('El JSON es demasiado grande (máximo 260 KB).');
+  if (trimmed.length > 520_000) {
+    throw new Error('El JSON es demasiado grande (máximo 520 KB).');
   }
 
   const jsonSlice = extractFirstJsonObject(trimmed);
@@ -622,12 +645,23 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
     }
   }
 
-  const isV2 = String(root.schemaVersion || '').trim() === '2.0';
-  const schemaVersion: '1.0' | '2.0' = isV2 ? '2.0' : '1.0';
+  const detectedVer = detectCineStudioJsonSchemaVersion(root);
+  const schemaVersion: '1.0' | '2.0' | '3.0' =
+    String(root.schemaVersion || '').trim() === '3.0' || detectedVer === '3.0'
+      ? '3.0'
+      : String(root.schemaVersion || '').trim() === '2.0'
+        ? '2.0'
+        : '1.0';
+  const v3Check = validateCineStudioV3Script(root, { strictUnknownProperties: false });
+
   const styleObj =
     root.style && typeof root.style === 'object' && !Array.isArray(root.style)
       ? (root.style as Record<string, unknown>)
       : {};
+  const captionsObj =
+    root.captions && typeof root.captions === 'object' && !Array.isArray(root.captions)
+      ? (root.captions as CineStudioV3CaptionsConfig)
+      : undefined;
   const voiceObj =
     root.voice && typeof root.voice === 'object' && !Array.isArray(root.voice)
       ? (root.voice as Record<string, unknown>)
@@ -641,10 +675,20 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
       ? (root.export as Record<string, unknown>)
       : undefined;
 
-  const rawLayout = String(styleObj.aspectLayout || root.aspectLayout || '').trim().toLowerCase();
+  const rawLayout = String(styleObj.framing || styleObj.aspectLayout || root.aspectLayout || '')
+    .trim()
+    .toLowerCase();
   const reframeMode: CineStudioReframeMode = rawLayout
-    ? mapAspectLayoutToReframeMode(rawLayout)
-    : 'cinematic_hybrid';
+    ? rawLayout === 'smart_crop' ||
+      rawLayout === 'full_vertical' ||
+      rawLayout === 'cinematic_hybrid' ||
+      rawLayout === 'blurred_background' ||
+      rawLayout === 'original_cinema'
+      ? mapV3FramingToReframeMode(rawLayout as 'smart_crop' | 'full_vertical' | 'cinematic_hybrid' | 'blurred_background' | 'original_cinema')
+      : mapAspectLayoutToReframeMode(rawLayout)
+    : schemaVersion === '3.0'
+      ? 'smart_pan'
+      : 'cinematic_hybrid';
   const aspectLayout: ParsedExternalRecapScript['aspectLayout'] =
     reframeMode === 'smart_pan'
       ? '9:16_smart_pan'
@@ -656,16 +700,30 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
             ? '9:16_centered_black_bars'
             : 'cinematic_hybrid';
 
-  const rawCaption = String(styleObj.captionStyle || root.captionStyle || '').trim();
-  const captionStyle: CineStudioSubtitlePreset = rawCaption
-    ? mapCaptionStyleToPreset(rawCaption)
-    : 'viral_karaoke';
-  const colorPreset: CineStudioColorGrade = mapColorPresetToGrade(styleObj.colorPreset);
+  const rawCaption = String(
+    captionsObj?.style || styleObj.captions || styleObj.captionStyle || root.captionStyle || ''
+  ).trim();
+  const captionStyle: CineStudioSubtitlePreset = captionsObj?.style
+    ? mapV3CaptionStyleToPreset(captionsObj.style)
+    : rawCaption
+      ? mapCaptionStyleToPreset(rawCaption)
+      : 'viral_karaoke';
+  const colorPreset: CineStudioColorGrade = mapColorPresetToGrade(
+    styleObj.colorGrade ?? styleObj.colorPreset
+  );
 
   const showMovieTitle =
-    typeof styleObj.showMovieTitle === 'boolean' ? styleObj.showMovieTitle : false;
+    typeof exportObj?.showMovieTitle === 'boolean'
+      ? exportObj.showMovieTitle
+      : typeof styleObj.showMovieTitle === 'boolean'
+        ? styleObj.showMovieTitle
+        : false;
   const showPartNumber =
-    typeof styleObj.showPartNumber === 'boolean' ? styleObj.showPartNumber : true;
+    typeof exportObj?.showPartNumber === 'boolean'
+      ? exportObj.showPartNumber
+      : typeof styleObj.showPartNumber === 'boolean'
+        ? styleObj.showPartNumber
+        : true;
   const showProgressBar =
     typeof styleObj.showProgressBar === 'boolean' ? styleObj.showProgressBar : false;
 
@@ -676,12 +734,21 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         style: cleanLine(voiceObj.style, 24) || undefined,
         speed:
           typeof voiceObj.speed === 'number' && Number.isFinite(voiceObj.speed)
-            ? Math.max(0.85, Math.min(1.25, voiceObj.speed))
+            ? Math.max(0.75, Math.min(1.35, voiceObj.speed))
             : undefined,
         fitMode: (voiceObj.fitMode === 'strict' ? 'strict' : 'adaptive') as 'adaptive' | 'strict',
+        minAdaptRatio:
+          typeof voiceObj.minAdaptRatio === 'number' && Number.isFinite(voiceObj.minAdaptRatio)
+            ? Math.max(0.85, Math.min(1.0, voiceObj.minAdaptRatio))
+            : 0.95,
+        maxAdaptRatio:
+          typeof voiceObj.maxAdaptRatio === 'number' && Number.isFinite(voiceObj.maxAdaptRatio)
+            ? Math.max(1.0, Math.min(1.25, voiceObj.maxAdaptRatio))
+            : 1.12,
       }
     : undefined;
 
+  const rawTargetLufs = audioObj?.normalizeLUFS ?? audioObj?.targetLufs;
   const audioConfig = audioObj
     ? {
         narratorVolume:
@@ -701,20 +768,67 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         dynamicDucking:
           typeof audioObj.dynamicDucking === 'boolean' ? audioObj.dynamicDucking : undefined,
         targetLufs:
-          typeof audioObj.targetLufs === 'number' && Number.isFinite(audioObj.targetLufs)
-            ? Math.max(-20, Math.min(-10, audioObj.targetLufs))
+          typeof rawTargetLufs === 'number' && Number.isFinite(rawTargetLufs)
+            ? Math.max(-24, Math.min(-8, rawTargetLufs))
             : -14,
         truePeakDb:
           typeof audioObj.truePeakDb === 'number' && Number.isFinite(audioObj.truePeakDb)
             ? Math.max(-3, Math.min(0, audioObj.truePeakDb))
             : -1,
+        lufsTolerance:
+          typeof audioObj.lufsTolerance === 'number' && Number.isFinite(audioObj.lufsTolerance)
+            ? Math.max(0.3, Math.min(3.0, audioObj.lufsTolerance))
+            : 1.0,
+        duckingAttackMs:
+          typeof audioObj.duckingAttackMs === 'number' && Number.isFinite(audioObj.duckingAttackMs)
+            ? Math.max(5, Math.min(200, Math.round(audioObj.duckingAttackMs)))
+            : 25,
+        duckingReleaseMs:
+          typeof audioObj.duckingReleaseMs === 'number' && Number.isFinite(audioObj.duckingReleaseMs)
+            ? Math.max(50, Math.min(1000, Math.round(audioObj.duckingReleaseMs)))
+            : 280,
       }
     : undefined;
 
   const exportConfig = {
+    resolution:
+      exportObj?.resolution === '1080x1920' || styleObj.resolution === '1080x1920'
+        ? ('1080x1920' as const)
+        : ('720x1280' as const),
+    qualityProfile:
+      exportObj?.qualityProfile === 'balanced' || exportObj?.qualityProfile === 'high'
+        ? (exportObj.qualityProfile as 'balanced' | 'high')
+        : ('light' as const),
+    crf:
+      typeof exportObj?.crf === 'number' && Number.isFinite(exportObj.crf)
+        ? Math.max(18, Math.min(28, Math.round(exportObj.crf)))
+        : 24,
+    audioBitrateKbps:
+      exportObj?.audioBitrateKbps === 96 ||
+      exportObj?.audioBitrateKbps === 128 ||
+      exportObj?.audioBitrateKbps === 160 ||
+      exportObj?.audioBitrateKbps === 192
+        ? (exportObj.audioBitrateKbps as 96 | 128 | 160 | 192)
+        : (128 as const),
+    maxPartSizeMb:
+      typeof exportObj?.maxPartSizeMb === 'number' && Number.isFinite(exportObj.maxPartSizeMb)
+        ? Math.max(4, Math.min(250, exportObj.maxPartSizeMb))
+        : undefined,
+    fps:
+      exportObj?.fps === 25 || exportObj?.fps === 30 ? (exportObj.fps as 25 | 30) : (24 as const),
     separateParts: exportObj && typeof exportObj.separateParts === 'boolean' ? exportObj.separateParts : true,
-    combinedVideo: exportObj && typeof exportObj.combinedVideo === 'boolean' ? exportObj.combinedVideo : false,
-    createZip: exportObj && typeof exportObj.createZip === 'boolean' ? exportObj.createZip : true,
+    combinedVideo:
+      exportObj && typeof exportObj.includeCombinedVideo === 'boolean'
+        ? exportObj.includeCombinedVideo
+        : exportObj && typeof exportObj.combinedVideo === 'boolean'
+          ? exportObj.combinedVideo
+          : false,
+    createZip:
+      exportObj && typeof exportObj.generateZip === 'boolean'
+        ? exportObj.generateZip
+        : exportObj && typeof exportObj.createZip === 'boolean'
+          ? exportObj.createZip
+          : true,
   };
 
   let rawParts: unknown[] = [];
@@ -756,70 +870,14 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         : undefined;
 
     let cliffhanger = '';
-    let cliffhangerMode: CineStudioCliffhangerMode = 'metadata';
+    let cliffhangerMode: CineStudioCliffhangerMode = normalizeCliffhangerMode(exportObj?.cliffhangerMode);
     if (typeof partRec.cliffhanger === 'string') {
       cliffhanger = cleanLine(partRec.cliffhanger, 160);
-      cliffhangerMode = 'metadata';
     } else if (partRec.cliffhanger && typeof partRec.cliffhanger === 'object' && !Array.isArray(partRec.cliffhanger)) {
       const chObj = partRec.cliffhanger as Record<string, unknown>;
       cliffhanger = cleanLine(chObj.text, 160);
-      cliffhangerMode = normalizeCliffhangerMode(chObj.mode);
-    }
-
-    let parsedTiktok: ParsedExternalRecapPartTiktok | undefined;
-    const rawTiktok =
-      (partRec.tiktok && typeof partRec.tiktok === 'object' && !Array.isArray(partRec.tiktok)
-        ? (partRec.tiktok as Record<string, unknown>)
-        : null) ||
-      (partRec.social && typeof partRec.social === 'object' && !Array.isArray(partRec.social)
-        ? (partRec.social as Record<string, unknown>)
-        : null) ||
-      (partRec.seo && typeof partRec.seo === 'object' && !Array.isArray(partRec.seo)
-        ? (partRec.seo as Record<string, unknown>)
-        : null);
-    if (rawTiktok) {
-      const tkHook = cleanLine(rawTiktok.hook ?? rawTiktok.title, 120) || undefined;
-      const tkDesc = cleanLine(
-        rawTiktok.description ?? rawTiktok.caption ?? rawTiktok.copy ?? rawTiktok.text,
-        360
-      );
-      const tkPinned =
-        cleanLine(
-          rawTiktok.pinnedComment ??
-            rawTiktok.pinnedSearchComment ??
-            rawTiktok.lupaSeo ??
-            rawTiktok.firstComment ??
-            rawTiktok.comment,
-          180
-        ) || undefined;
-      const rawTagsSource = rawTiktok.hashtags ?? rawTiktok.tags;
-      const rawTagItems: string[] = Array.isArray(rawTagsSource)
-        ? rawTagsSource.map((t) => String(t ?? ''))
-        : typeof rawTagsSource === 'string'
-          ? rawTagsSource.split(/[\s,]+/)
-          : [];
-      const seenTags = new Set<string>();
-      const tkHashtags: string[] = [];
-      for (const rawTag of rawTagItems) {
-        const cleaned = rawTag
-          .trim()
-          .replace(/^#+/, '')
-          .replace(/[^\p{L}\p{N}_]+/gu, '');
-        if (!cleaned) continue;
-        const formatted = `#${cleaned.slice(0, 40)}`;
-        const key = formatted.toLowerCase();
-        if (seenTags.has(key)) continue;
-        seenTags.add(key);
-        tkHashtags.push(formatted);
-        if (tkHashtags.length >= 10) break;
-      }
-      if (tkDesc || tkHashtags.length > 0 || tkPinned || tkHook) {
-        parsedTiktok = {
-          ...(tkHook ? { hook: tkHook } : {}),
-          description: tkDesc,
-          hashtags: tkHashtags,
-          ...(tkPinned ? { pinnedComment: tkPinned } : {}),
-        };
+      if (chObj.mode !== undefined) {
+        cliffhangerMode = normalizeCliffhangerMode(chObj.mode);
       }
     }
 
@@ -845,7 +903,7 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         : [];
       const segFraming = seg.framing ? mapAspectLayoutToReframeMode(seg.framing) : undefined;
 
-      // V2 multi-visual shots attached to a single narration segment
+      // V2/V3 multi-visual shots attached to a single narration segment
       const parsedVisuals: CineStudioSceneVisualShot[] = Array.isArray(seg.visuals)
         ? seg.visuals
             .map((entry): CineStudioSceneVisualShot | null => {
@@ -854,12 +912,44 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
               const vs = parseTimestampToSeconds(rec.start ?? rec.startSec ?? rec.from);
               const ve = parseTimestampToSeconds(rec.end ?? rec.endSec ?? rec.to);
               if (vs === null || ve === null || ve <= vs) return null;
+              const rawFraming = typeof rec.framing === 'string' ? rec.framing.trim() : '';
+              const mappedFraming = rawFraming
+                ? rawFraming === 'smart_crop' ||
+                  rawFraming === 'full_vertical' ||
+                  rawFraming === 'cinematic_hybrid' ||
+                  rawFraming === 'blurred_background' ||
+                  rawFraming === 'original_cinema'
+                  ? mapV3FramingToReframeMode(rawFraming)
+                  : mapAspectLayoutToReframeMode(rawFraming)
+                : undefined;
+              const focusObj =
+                rec.focus && typeof rec.focus === 'object' && !Array.isArray(rec.focus)
+                  ? (rec.focus as CineStudioSceneFocus)
+                  : undefined;
+              const verObj =
+                rec.verification &&
+                typeof rec.verification === 'object' &&
+                !Array.isArray(rec.verification)
+                  ? (rec.verification as CineStudioShotVerification)
+                  : undefined;
               return {
                 startSec: vs,
                 endSec: ve,
+                ...(typeof rec.sceneId === 'string' && rec.sceneId.trim()
+                  ? { sceneId: rec.sceneId.trim().slice(0, 64) }
+                  : {}),
                 camera: normalizeCameraModeV2(rec.camera ?? seg.camera),
-                ...(rec.framing ? { framing: mapAspectLayoutToReframeMode(rec.framing) } : {}),
+                ...(mappedFraming ? { framing: mappedFraming } : {}),
                 transition: normalizeTransitionV2(rec.transition),
+                ...(typeof rec.visualIntent === 'string' && rec.visualIntent.trim()
+                  ? { visualIntent: cleanLine(rec.visualIntent, 200) }
+                  : {}),
+                ...(focusObj ? { focus: focusObj } : {}),
+                ...(typeof rec.playbackRate === 'number' && Number.isFinite(rec.playbackRate)
+                  ? { playbackRate: Math.max(0.75, Math.min(1.35, rec.playbackRate)) }
+                  : {}),
+                ...(rec.isFlashforward === true ? { isFlashforward: true } : {}),
+                ...(verObj ? { verification: verObj } : {}),
               };
             })
             .filter((v): v is CineStudioSceneVisualShot => v !== null)
@@ -978,6 +1068,21 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         continue;
       }
 
+      const segFocus =
+        seg.focus && typeof seg.focus === 'object' && !Array.isArray(seg.focus)
+          ? (seg.focus as CineStudioSceneFocus)
+          : parsedVisuals[0]?.focus;
+      const segVerification =
+        seg.verification && typeof seg.verification === 'object' && !Array.isArray(seg.verification)
+          ? (seg.verification as CineStudioShotVerification)
+          : parsedVisuals[0]?.verification;
+      const segSceneRefId =
+        typeof seg.sceneId === 'string' && seg.sceneId.trim()
+          ? seg.sceneId.trim().slice(0, 64)
+          : parsedVisuals[0]?.sceneId;
+      const segIsFlashforward =
+        seg.isFlashforward === true || parsedVisuals.some((v) => v.isFlashforward === true);
+
       const item: ParsedExternalRecapSegment = {
         id: segId,
         partIndex: pIdx,
@@ -992,6 +1097,10 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         emotion,
         emphasisWords,
         ...(segFraming ? { framing: segFraming } : {}),
+        ...(segFocus ? { focus: segFocus } : {}),
+        ...(segSceneRefId ? { sceneRefId: segSceneRefId } : {}),
+        ...(segIsFlashforward ? { isFlashforward: true } : {}),
+        ...(segVerification ? { verification: segVerification } : {}),
         ...(parsedVisuals.length > 0 ? { visuals: parsedVisuals } : {}),
       };
       builtPartSegments.push(item);
@@ -1001,6 +1110,46 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
       estimatedDurationSec += clampedDur;
     }
 
+    const partStoryBeats = Array.isArray(partRec.storyBeats)
+      ? partRec.storyBeats
+          .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
+          .map((b) => ({
+            beatType: cleanLine(b.beatType, 32),
+            summary: cleanLine(b.summary, 240),
+            ...(Array.isArray(b.segmentIds)
+              ? { segmentIds: b.segmentIds.map((id) => cleanLine(id, 48)).filter(Boolean) }
+              : {}),
+          }))
+          .filter((b) => b.beatType && b.summary)
+      : undefined;
+
+    const rawTk =
+      partRec.tiktok && typeof partRec.tiktok === 'object' && !Array.isArray(partRec.tiktok)
+        ? (partRec.tiktok as Record<string, unknown>)
+        : undefined;
+    const seenHashtags = new Set<string>();
+    const normalizedHashtags: string[] = [];
+    if (Array.isArray(rawTk?.hashtags)) {
+      for (const h of rawTk.hashtags) {
+        const cleaned = cleanLine(h, 42).replace(/\s+/g, '');
+        if (!cleaned) continue;
+        const withHash = cleaned.startsWith('#') ? cleaned : `#${cleaned}`;
+        if (withHash.length < 2) continue;
+        const dedupKey = withHash.toLowerCase();
+        if (seenHashtags.has(dedupKey)) continue;
+        seenHashtags.add(dedupKey);
+        normalizedHashtags.push(withHash);
+        if (normalizedHashtags.length >= 8) break;
+      }
+    }
+    const partTiktok = rawTk
+      ? {
+          description: cleanLine(rawTk.description, 280),
+          hashtags: normalizedHashtags,
+          pinnedComment: cleanLine(rawTk.pinnedComment, 220),
+        }
+      : undefined;
+
     if (builtPartSegments.length > 0) {
       parts.push({
         partNumber: pIdx + 1,
@@ -1008,7 +1157,8 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         targetDurationSec,
         cliffhanger,
         cliffhangerMode,
-        ...(parsedTiktok ? { tiktok: parsedTiktok } : {}),
+        ...(partStoryBeats && partStoryBeats.length > 0 ? { storyBeats: partStoryBeats } : {}),
+        ...(partTiktok ? { tiktok: partTiktok } : {}),
         segments: builtPartSegments,
       });
     }
@@ -1037,8 +1187,13 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
           : captionStyle === 'cinema_minimal'
             ? 'minimal_clean'
             : captionStyle,
-      resolution: { width: 1080, height: 1920 },
-      safeZone: 'tiktok',
+      resolution: { width: 720, height: 1280 },
+      safeZone:
+        styleObj.safeZone === 'reels' ||
+        styleObj.safeZone === 'shorts' ||
+        styleObj.safeZone === 'universal'
+          ? styleObj.safeZone
+          : 'tiktok',
       colorPreset: colorPreset === 'none' ? 'original' : colorPreset,
       showMovieTitle,
       showPartNumber,
@@ -1105,18 +1260,37 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         text: p.cliffhanger,
         mode: p.cliffhangerMode,
       },
-      ...(p.tiktok ? { tiktok: p.tiktok } : {}),
     })),
   };
 
+  if (v3Check.srtOnlyLimitedMode) {
+    warnings.push(
+      'Modo limitado sin verificación visual: todos o varios planos están marcados como unverified.'
+    );
+  }
+  const mergedCaptionsConfig = captionsObj
+    ? {
+        ...DEFAULT_CINESTUDIO_V3_CAPTIONS,
+        ...captionsObj,
+        safeZone: (styleObj.safeZone === 'reels' ||
+        styleObj.safeZone === 'shorts' ||
+        styleObj.safeZone === 'universal'
+          ? styleObj.safeZone
+          : 'tiktok') as 'tiktok' | 'reels' | 'shorts' | 'universal',
+      }
+    : undefined;
+
   return {
     schemaVersion,
+    ...(v3Check.migratedFrom ? { migratedFrom: v3Check.migratedFrom } : {}),
+    srtOnlyLimitedMode: v3Check.srtOnlyLimitedMode,
     movie,
     year,
     language,
     aspectLayout,
     reframeMode,
     captionStyle,
+    ...(mergedCaptionsConfig ? { captionsConfig: mergedCaptionsConfig } : {}),
     colorPreset,
     showMovieTitle,
     showPartNumber,
@@ -1130,8 +1304,11 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
     clipCount,
     estimatedDurationSec: Math.round(estimatedDurationSec),
     warnings,
+    v3Issues: v3Check.issues,
+    storyCoverage: v3Check.storyCoverage,
     unknownFields,
     optimizedScriptV2,
+    ...(v3Check.script ? { optimizedScriptV3: v3Check.script } : {}),
   };
 }
 

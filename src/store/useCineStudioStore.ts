@@ -53,7 +53,7 @@ interface CineStudioState {
     opts?: { sceneId?: string; instruction?: string }
   ) => Promise<CineStudioAiAssistResult | null>;
   reimportScriptJson: (rawJson: string) => Promise<boolean>;
-  startRender: () => Promise<void>;
+  startRender: (opts?: { partNumber?: number; ignoreBlockingErrors?: boolean }) => Promise<void>;
   cancelRender: () => Promise<void>;
   deleteProject: (projectId: string) => Promise<boolean>;
 }
@@ -709,12 +709,17 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       }
     },
 
-    startRender: async () => {
+    startRender: async (opts) => {
       const proj = get().activeProject;
       if (!proj) return;
       set({ error: null });
       const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(proj.id)}/render`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(typeof opts?.partNumber === 'number' ? { partNumber: opts.partNumber } : {}),
+          ...(opts?.ignoreBlockingErrors ? { ignoreBlockingErrors: true } : {}),
+        }),
       });
       const json = (await res.json().catch(() => ({}))) as {
         project?: CineStudioProject;

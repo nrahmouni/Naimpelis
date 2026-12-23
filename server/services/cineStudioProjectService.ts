@@ -6,6 +6,21 @@ import {
   normalizeCameraModeV2,
   optimizeRepeatedCameraModes,
 } from '../../shared/cineStudioV2.ts';
+import {
+  buildCineStudioV3RepairPrompt,
+  CINESTUDIO_V3_EXPORT_PROFILES,
+  resolveFocusCenterX,
+  validateCineStudioV3Script,
+  type CineStudioV3RefPackProfile,
+} from '../../shared/cineStudioV3.ts';
+import {
+  applySrtOffsetAndDrift,
+  generateReferencePackV3,
+  parseSrtToCuesMs,
+  previewSrtAlignmentCheckpoints,
+  resolveSafeRefPackArtifactPath,
+  type GeneratedReferencePackV3Result,
+} from './cineStudioReferencePackService.ts';
 import { editorialCandidates, editorialClipDuration } from './cineStudioEditorialPlan.ts';
 import fs from 'fs';
 import os from 'os';
@@ -18,6 +33,8 @@ import {
   type CineStudioAntiCopyrightConfig,
   type CineStudioAspectRatio,
   type CineStudioColorGrade,
+  type CineStudioErrorReport,
+  type CineStudioErrorReportIssue,
   type CineStudioMusicMood,
   type CineStudioNarrativeStyle,
   type CineStudioPartBannerStyle,
@@ -131,9 +148,20 @@ const resolvedSourceCache = new Map<
 interface QueuedCineRender {
   projectId: string;
   controller: AbortController;
+  onlyPartNumber?: number;
+}
+
+interface RefPackJobState {
+  status: 'idle' | 'generating' | 'completed' | 'cancelled' | 'failed';
+  progressPct: number;
+  message: string;
+  controller?: AbortController;
+  error?: string;
+  updatedAt: number;
 }
 
 const pendingRenderQueue: QueuedCineRender[] = [];
+const refPackJobs = new Map<string, RefPackJobState>();
 let activeRenderCount = 0;
 let lastRenderLockBackend: 'redis' | 'memory' = 'memory';
 let postgresProjectsHydrated = false;
@@ -144,9 +172,11 @@ const ALLOWLIST_EXACT_FILES = new Set([
   'subtitles.srt',
   'subtitles.ass',
   'thumbnail.jpg',
+  'qa_report.json',
   'error_report.json',
   'original_script.json',
   'optimized_script_v2.json',
+  'optimized_script_v3.json',
 ]);
 
 export function isValidCineStudioProjectId(id: string): boolean {
@@ -404,7 +434,8 @@ function normalizeAntiCopyrightConfig(raw: unknown): CineStudioAntiCopyrightConf
 }
 
 function normalizeResolution(raw: unknown): CineStudioResolution {
-  if (raw === '576p' || raw === '1080p') return raw;
+  if (raw === '576p') return '576p';
+  if (raw === '1080p' || raw === '1080x1920') return '1080p';
   return '720p';
 }
 
@@ -489,29 +520,6 @@ function isHlsCandidateUrl(url: string): boolean {
   return /\.m3u8(\?|$)|\/api\/hls-proxy/i.test(url);
 }
 
-function extractUpstreamHostKey(rawUrl: string): string {
-  const clean = String(rawUrl || '').trim();
-  if (!clean) return '';
-  try {
-    const parsed = new URL(clean.startsWith('/') ? `http://127.0.0.1${clean}` : clean);
-    const wrapped = parsed.searchParams.get('url');
-    if (wrapped) {
-      try {
-        return new URL(wrapped).hostname.toLowerCase();
-      } catch {
-        // fall through
-      }
-    }
-    const host = parsed.hostname.toLowerCase();
-    if (host === '127.0.0.1' || host === 'localhost') {
-      return `${host}${parsed.pathname}`;
-    }
-    return host;
-  } catch {
-    return '';
-  }
-}
-
 export async function resolveWorkingSourceCandidate(opts: {
   project: Pick<
     CineStudioProject,
@@ -532,7 +540,6 @@ export async function resolveWorkingSourceCandidate(opts: {
   internalLocalFilePath?: string;
   forceAllMirrors?: boolean;
   excludeUrls?: Set<string>;
-  excludeHosts?: Set<string>;
 }): Promise<{
   candidate: ResolvedRecapStreamCandidate | null;
   hlsTimeline: HlsMovieTimeline | null;
@@ -554,10 +561,7 @@ export async function resolveWorkingSourceCandidate(opts: {
   }
 
   const cacheKey = opts.project.id;
-  const canUseCache =
-    !opts.forceAllMirrors &&
-    (!opts.excludeUrls || opts.excludeUrls.size === 0) &&
-    (!opts.excludeHosts || opts.excludeHosts.size === 0);
+  const canUseCache = !opts.forceAllMirrors && (!opts.excludeUrls || opts.excludeUrls.size === 0);
   if (canUseCache) {
     const cached = resolvedSourceCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now() && cached.value.candidate) {
@@ -566,20 +570,10 @@ export async function resolveWorkingSourceCandidate(opts: {
   }
 
   const excluded = opts.excludeUrls;
-  const excludedHosts = opts.excludeHosts;
-  const isCandidateExcluded = (url: string): boolean => {
-    if (excluded?.has(url)) return true;
-    if (excludedHosts && excludedHosts.size > 0) {
-      const hostKey = extractUpstreamHostKey(url);
-      if (hostKey && excludedHosts.has(hostKey)) return true;
-    }
-    return false;
-  };
-
   const candidates: ResolvedRecapStreamCandidate[] = [];
   if (opts.project.directUrl) {
     const clean = opts.project.directUrl.trim();
-    if (!isCandidateExcluded(clean)) {
+    if (!excluded?.has(clean)) {
       let allowDirect = clean.startsWith('/api/');
       if (!allowDirect && /^https?:\/\//i.test(clean)) {
         const check = await validateSafeOutboundUrl(clean).catch(() => ({ safe: false as const }));
@@ -587,7 +581,7 @@ export async function resolveWorkingSourceCandidate(opts: {
       }
       if (allowDirect) {
         const built = buildStreamCandidateFromUrl(clean, opts.project.preferLang || 'ES');
-        if (built && !isCandidateExcluded(built.streamUrl)) candidates.push(built);
+        if (built && !excluded?.has(built.streamUrl)) candidates.push(built);
       }
     }
   }
@@ -608,9 +602,7 @@ export async function resolveWorkingSourceCandidate(opts: {
       directUrl: opts.project.directUrl,
       forceAllMirrors: forceAll,
     }).catch((): ResolvedRecapStreamCandidate[] => []);
-    return excluded?.size || excludedHosts?.size
-      ? list.filter((c) => !isCandidateExcluded(c.streamUrl))
-      : list;
+    return excluded?.size ? list.filter((c) => !excluded.has(c.streamUrl)) : list;
   };
 
   if (candidates.length === 0) {
@@ -620,7 +612,7 @@ export async function resolveWorkingSourceCandidate(opts: {
 
   const probeList = async (list: ResolvedRecapStreamCandidate[]) => {
     for (const cand of list) {
-      if (isCandidateExcluded(cand.streamUrl)) continue;
+      if (excluded?.has(cand.streamUrl)) continue;
       const isHls = isHlsCandidateUrl(cand.streamUrl);
       const probe = await probeRecapStreamCandidateHealth(cand).catch(() => ({
         healthy: false,
@@ -657,7 +649,7 @@ export async function resolveWorkingSourceCandidate(opts: {
   // Fetch all fallback mirrors (Shark, Gnula, etc.) if initial pass had no healthy unexcluded match
   const fallbackList = await fetchCandidates(true);
   const unseenFallback = fallbackList.filter(
-    (fb) => !isCandidateExcluded(fb.streamUrl) && !candidates.some((c) => c.streamUrl === fb.streamUrl)
+    (fb) => !excluded?.has(fb.streamUrl) && !candidates.some((c) => c.streamUrl === fb.streamUrl)
   );
   if (unseenFallback.length > 0) {
     const fallbackMatch = await probeList(unseenFallback);
@@ -672,7 +664,7 @@ export async function resolveWorkingSourceCandidate(opts: {
 
   // Last-resort fallback for valid HLS playlists
   for (const cand of candidates) {
-    if (isCandidateExcluded(cand.streamUrl)) continue;
+    if (excluded?.has(cand.streamUrl)) continue;
     if (isHlsCandidateUrl(cand.streamUrl)) {
       const tl = await parseHlsMovieTimeline(cand.streamUrl).catch(() => null);
       if (tl && tl.segments.length >= 4) {
@@ -835,7 +827,15 @@ function resolveViralTargetSecPerPart(targetDurationMin: number): number {
 }
 
 function ensureMinimumViralPartDurations(project: CineStudioProject): void {
-  if (project.editorialEvidence || !project.viralFactoryMode || !Array.isArray(project.scenes) || project.scenes.length === 0) {
+  if (
+    project.editorialEvidence ||
+    project.originalScriptJson ||
+    project.schemaVersion === '2.0' ||
+    project.schemaVersion === '3.0' ||
+    !project.viralFactoryMode ||
+    !Array.isArray(project.scenes) ||
+    project.scenes.length === 0
+  ) {
     return;
   }
   const minPartSec = resolveViralTargetSecPerPart(project.targetDurationMin);
@@ -999,7 +999,30 @@ async function buildInitialAnalyzingProject(
     narrationEnabled,
     voiceProvider: normalizeVoiceProvider(input.voiceProvider),
     voiceId: String(input.voiceId || defaultVoiceForLang(preferLang)),
-    voiceRate: 1.04,
+    voiceRate: 1.06,
+    exportQualityProfile:
+      input.exportQualityProfile === 'balanced' || input.exportQualityProfile === 'high'
+        ? input.exportQualityProfile
+        : 'light',
+    maxPartSizeMb:
+      typeof input.maxPartSizeMb === 'number' &&
+      Number.isFinite(input.maxPartSizeMb) &&
+      input.maxPartSizeMb >= 5 &&
+      input.maxPartSizeMb <= 250
+        ? Math.round(input.maxPartSizeMb)
+        : undefined,
+    targetFps: input.targetFps === 25 || input.targetFps === 30 ? input.targetFps : 24,
+    srtOffsetMs:
+      typeof input.srtOffsetMs === 'number' && Number.isFinite(input.srtOffsetMs)
+        ? Math.max(-600_000, Math.min(600_000, Math.round(input.srtOffsetMs)))
+        : 0,
+    srtDriftRatio:
+      typeof input.srtDriftRatio === 'number' &&
+      Number.isFinite(input.srtDriftRatio) &&
+      input.srtDriftRatio >= 0.95 &&
+      input.srtDriftRatio <= 1.05
+        ? Number(input.srtDriftRatio.toFixed(5))
+        : 1.0,
     exportDualVertical: true,
     viralFactoryMode,
     editorialEvidence: input.editorialEvidence === true,
@@ -1100,7 +1123,15 @@ async function executeAnalyzePipeline(
 
     const plotPromise=project.editorialEvidence&&project.narrationEnabled&&!internalOpts?.internalLocalFilePath?fetchMoviePlotContext(input.tmdbId,project.preferLang==='EN'?'en':'es'):Promise.resolve(null);
     const screenplayText=boundedImportedText(input.screenplayText,100000);
-    const timedSubtitlesText=boundedImportedText(input.timedSubtitlesText,250000);
+    const timedSubtitlesText = boundedImportedText(
+      input.timedSubtitlesText || input.customSrtText,
+      250000
+    );
+    if (timedSubtitlesText) {
+      await fs.promises
+        .writeFile(path.join(projectDir, 'subtitles.srt'), timedSubtitlesText, 'utf8')
+        .catch(() => {});
+    }
     let sourceDurationSec = Math.max(
       90,
       Math.round((Number(input.runtimeMin) || tmdbMeta.runtimeMin || 95) * 60)
@@ -1144,8 +1175,44 @@ async function executeAnalyzePipeline(
         }
       }
 
-      if(timedSubtitlesText&&durationVerified){
-        dialogueCues=parseSrtOrVttText(timedSubtitlesText).filter(c=>Number.isFinite(c.startSec)&&Number.isFinite(c.endSec)&&c.startSec>=0&&c.endSec<=sourceDurationSec+.1).slice(0,12000);
+      if (timedSubtitlesText && durationVerified) {
+        const hasShift =
+          (project.srtOffsetMs ?? 0) !== 0 || Math.abs((project.srtDriftRatio ?? 1.0) - 1.0) > 1e-6;
+        const parsedCues: ParsedSubtitleLine[] = hasShift
+          ? (() => {
+              const msCues = parseSrtToCuesMs(timedSubtitlesText);
+              if (msCues.length > 0) {
+                return applySrtOffsetAndDrift(
+                  msCues,
+                  project.srtOffsetMs ?? 0,
+                  project.srtDriftRatio ?? 1.0
+                ).alignedCues.map((c) => ({
+                  startSec: Number((c.startMs / 1000).toFixed(3)),
+                  endSec: Number((c.endMs / 1000).toFixed(3)),
+                  text: c.text,
+                }));
+              }
+              const drift =
+                typeof project.srtDriftRatio === 'number' && project.srtDriftRatio >= 0.95 && project.srtDriftRatio <= 1.05
+                  ? project.srtDriftRatio
+                  : 1.0;
+              const offsetSec = (project.srtOffsetMs ?? 0) / 1000;
+              return parseSrtOrVttText(timedSubtitlesText).map((c) => {
+                const startSec = Math.max(0, Number((c.startSec * drift + offsetSec).toFixed(3)));
+                const endSec = Math.max(startSec + 0.2, Number((c.endSec * drift + offsetSec).toFixed(3)));
+                return { startSec, endSec, text: c.text };
+              });
+            })()
+          : parseSrtOrVttText(timedSubtitlesText);
+        dialogueCues = parsedCues
+          .filter(
+            (c) =>
+              Number.isFinite(c.startSec) &&
+              Number.isFinite(c.endSec) &&
+              c.startSec >= 0 &&
+              c.endSec <= sourceDurationSec + 0.1
+          )
+          .slice(0, 12000);
       }
       if (dialogueCues.length===0 && detectedSubtitleTracks.length > 0 && (isLocal||!hasFastHlsDuration)) {
         const subLangRegex = project.preferLang === 'EN' ? /^(en|eng)/i : /^(es|spa)/i;
@@ -1175,8 +1242,12 @@ async function executeAnalyzePipeline(
         ) as 2 | 3 | 4 | 5 | 6;
         project.partCount = Math.max(2, safePartCount) as 2 | 3 | 4 | 5 | 6;
         project.schemaVersion = parsedScript.schemaVersion;
+        project.srtOnlyLimitedMode = parsedScript.srtOnlyLimitedMode;
         project.originalScriptJson = rawExternalJson;
         project.optimizedScriptV2 = parsedScript.optimizedScriptV2;
+        project.optimizedScriptV3 = parsedScript.optimizedScriptV3
+          ? (parsedScript.optimizedScriptV3 as unknown as Record<string, unknown>)
+          : undefined;
         project.narrationEnabled = parsedScript.narratorCount > 0;
         project.viralAudioMode =
           parsedScript.narratorCount > 0 ? 'interleaved_hybrid' : 'original_only';
@@ -1185,6 +1256,9 @@ async function executeAnalyzePipeline(
         project.subtitlePreset = input.subtitlePreset
           ? normalizeSubtitlePreset(input.subtitlePreset)
           : parsedScript.captionStyle;
+        if (parsedScript.captionsConfig) {
+          project.captionsConfig = parsedScript.captionsConfig;
+        }
         project.reframeMode = input.reframeMode
           ? normalizeReframeMode(input.reframeMode)
           : parsedScript.reframeMode;
@@ -1206,13 +1280,43 @@ async function executeAnalyzePipeline(
         if (parsedScript.voiceConfig?.speed && Number.isFinite(parsedScript.voiceConfig.speed)) {
           project.voiceRate = Math.max(0.8, Math.min(1.35, parsedScript.voiceConfig.speed));
         }
-        if (parsedScript.audioConfig?.targetLufs) {
-          project.targetLufs = parsedScript.audioConfig.targetLufs;
+        if (parsedScript.voiceConfig) {
+          project.voiceFitConfig = {
+            fitMode: parsedScript.voiceConfig.fitMode || 'adaptive',
+            minAdaptRatio: parsedScript.voiceConfig.minAdaptRatio ?? 0.95,
+            maxAdaptRatio: parsedScript.voiceConfig.maxAdaptRatio ?? 1.12,
+          };
         }
-        if (parsedScript.audioConfig?.truePeakDb) {
-          project.truePeakDb = parsedScript.audioConfig.truePeakDb;
+        if (parsedScript.audioConfig) {
+          if (parsedScript.audioConfig.targetLufs) {
+            project.targetLufs = parsedScript.audioConfig.targetLufs;
+          }
+          if (parsedScript.audioConfig.truePeakDb) {
+            project.truePeakDb = parsedScript.audioConfig.truePeakDb;
+          }
+          project.audioMixConfig = {
+            narratorVolume: parsedScript.audioConfig.narratorVolume ?? 1.0,
+            originalDuringNarration: parsedScript.audioConfig.originalDuringNarration ?? 0.16,
+            originalDuringClips: parsedScript.audioConfig.originalDuringClips ?? 1.0,
+            duckingAttackMs: parsedScript.audioConfig.duckingAttackMs ?? 25,
+            duckingReleaseMs: parsedScript.audioConfig.duckingReleaseMs ?? 280,
+            lufsTolerance: parsedScript.audioConfig.lufsTolerance ?? 1.5,
+          };
         }
         if (parsedScript.exportConfig) {
+          // User-selected effective resolution always overrides JSON resolution; default remains 720p (720x1280)
+          if (input.resolution === undefined && parsedScript.exportConfig.resolution === '720x1280') {
+            project.resolution = '720p';
+          }
+          if (parsedScript.exportConfig.qualityProfile) {
+            project.exportQualityProfile = parsedScript.exportConfig.qualityProfile;
+          }
+          if (typeof parsedScript.exportConfig.maxPartSizeMb === 'number') {
+            project.maxPartSizeMb = parsedScript.exportConfig.maxPartSizeMb;
+          }
+          if (parsedScript.exportConfig.fps) {
+            project.targetFps = parsedScript.exportConfig.fps;
+          }
           if (input.separateParts === undefined && parsedScript.exportConfig.separateParts !== undefined) {
             project.separateParts = parsedScript.exportConfig.separateParts;
           }
@@ -1223,8 +1327,13 @@ async function executeAnalyzePipeline(
         project.partMeta = parsedScript.parts.map((p) => ({
           partNumber: p.partNumber,
           hookTitle: p.hookTitle,
+          targetDurationSec: p.targetDurationSec,
           cliffhangerText: p.cliffhanger,
           cliffhangerMode: p.cliffhangerMode,
+          storyBeats: p.storyBeats,
+          tiktokDescription: p.tiktok?.description,
+          tiktokHashtags: p.tiktok?.hashtags,
+          tiktokPinnedComment: p.tiktok?.pinnedComment,
         }));
 
         const maxAllowedSec = Math.max(30, sourceDurationSec - 2.5);
@@ -1250,8 +1359,9 @@ async function executeAnalyzePipeline(
               ? estimateWordTimestampsProportional(finalSubText, clampedDur)
               : [];
           const defaultAmbienceVol = parsedScript.audioConfig?.originalDuringNarration ?? 0.16;
+          const focusResolved = resolveFocusCenterX(seg.focus);
           return {
-            id: `sc_${idx + 1}`,
+            id: seg.id || `sc_${idx + 1}`,
             partIndex: Math.min(Math.max(0, safePartCount - 1), Math.max(0, seg.partIndex)),
             actTitle: sanitizeClipText(seg.reason || (isClip ? 'Escena original' : 'Narración'), 60),
             sourceStartSec: clampedStart,
@@ -1265,14 +1375,18 @@ async function executeAnalyzePipeline(
             wordTimestamps: clipWordTimestamps,
             keepOriginalDialogue: isClip,
             narrationDelaySec: 0,
-            originalVolume: isClip ? 1.0 : defaultAmbienceVol,
-            focalPanRatio: 0.5,
+            originalVolume: isClip ? (parsedScript.audioConfig?.originalDuringClips ?? 1.0) : defaultAmbienceVol,
+            focalPanRatio: focusResolved.x,
             audioPeakScore: isClip ? 0.85 : 0.55,
             sceneSummary: sanitizeClipText(isClip ? seg.dialogue || seg.reason : seg.text, 140),
             cameraCue: seg.camera,
             emotion: seg.emotion,
             emphasisWords: seg.emphasisWords,
             framingOverride: seg.framing,
+            focus: seg.focus,
+            sceneRefId: seg.sceneRefId,
+            isFlashforward: seg.isFlashforward,
+            verification: seg.verification,
             visuals: seg.visuals,
           };
         });
@@ -1354,12 +1468,13 @@ async function executeAnalyzePipeline(
           }
         }
 
-        // Persist original JSON, optimized V2 JSON, and structured Error/Validation Report on disk
-        const validationReport = buildScriptValidationReport({
-          movie: project.title,
-          schemaVersion: parsedScript.schemaVersion,
+        // Persist original JSON, optimized V2/V3 JSON, and structured V3 QA Report on disk
+        project.scenes = importedScenes;
+        const validationReport = await buildProjectV3QaReport({
+          project,
+          projectDir,
           sourceDurationSec,
-          scenes: importedScenes,
+          rawScriptJson: rawExternalJson,
           unknownFields: parsedScript.unknownFields,
         });
         project.errorReport = validationReport;
@@ -1370,8 +1485,22 @@ async function executeAnalyzePipeline(
             JSON.stringify(parsedScript.optimizedScriptV2, null, 2),
             'utf8'
           ),
+          ...(parsedScript.optimizedScriptV3
+            ? [
+                fs.promises.writeFile(
+                  path.join(projectDir, 'optimized_script_v3.json'),
+                  JSON.stringify(parsedScript.optimizedScriptV3, null, 2),
+                  'utf8'
+                ),
+              ]
+            : []),
           fs.promises.writeFile(
             path.join(projectDir, 'error_report.json'),
+            JSON.stringify(validationReport, null, 2),
+            'utf8'
+          ),
+          fs.promises.writeFile(
+            path.join(projectDir, 'qa_report.json'),
             JSON.stringify(validationReport, null, 2),
             'utf8'
           ),
@@ -1379,15 +1508,16 @@ async function executeAnalyzePipeline(
 
         const isEnglishJson = project.preferLang === 'EN';
         const baseFiles = `/api/cinestudio/projects/${encodeURIComponent(id)}/files`;
-        project.scenes = importedScenes;
         project.outputs = {
           ...project.outputs,
-          reportUrl: `${baseFiles}/error_report.json`,
+          reportUrl: `${baseFiles}/qa_report.json`,
           originalJsonUrl: `${baseFiles}/original_script.json`,
-          optimizedJsonUrl: `${baseFiles}/optimized_script_v2.json`,
+          optimizedJsonUrl: parsedScript.optimizedScriptV3
+            ? `${baseFiles}/optimized_script_v3.json`
+            : `${baseFiles}/optimized_script_v2.json`,
           socialCopy: {
-            youtubeTitle: parsedScript.parts[0]?.tiktok?.hook || parsedScript.parts[0]?.hookTitle || project.title,
-            tiktokHook: parsedScript.parts[0]?.tiktok?.hook || parsedScript.parts[0]?.hookTitle || project.title,
+            youtubeTitle: parsedScript.parts[0]?.hookTitle || project.title,
+            tiktokHook: parsedScript.parts[0]?.hookTitle || project.title,
             description:
               parsedScript.parts[0]?.tiktok?.description ||
               tmdbMeta.overview ||
@@ -1404,13 +1534,13 @@ async function executeAnalyzePipeline(
           },
           partSocialCopy: parsedScript.parts.map((p) => ({
             partIndex: p.partNumber - 1,
-            tiktokHook: p.tiktok?.hook || p.hookTitle,
+            tiktokHook: p.hookTitle,
             tiktokCaption:
               p.tiktok?.description ||
               (p.cliffhanger
                 ? `${p.hookTitle} · ${p.cliffhanger}`
                 : `${project.title} — ${isEnglishJson ? 'Part' : 'Parte'} ${p.partNumber}`),
-            ...(p.tiktok?.pinnedComment ? { pinnedSearchComment: p.tiktok.pinnedComment } : {}),
+            pinnedSearchComment: p.tiktok?.pinnedComment,
             tiktokHashtags:
               p.tiktok?.hashtags && p.tiktok.hashtags.length > 0
                 ? p.tiktok.hashtags
@@ -1911,6 +2041,34 @@ export async function patchCineStudioProject(
   if (typeof patch.truePeakDb === 'number' && Number.isFinite(patch.truePeakDb)) {
     project.truePeakDb = Math.max(-3, Math.min(0, patch.truePeakDb));
   }
+  if (
+    patch.exportQualityProfile === 'light' ||
+    patch.exportQualityProfile === 'balanced' ||
+    patch.exportQualityProfile === 'high'
+  ) {
+    project.exportQualityProfile = patch.exportQualityProfile;
+  }
+  if (typeof patch.maxPartSizeMb === 'number' && Number.isFinite(patch.maxPartSizeMb)) {
+    project.maxPartSizeMb = Math.max(5, Math.min(250, Math.round(patch.maxPartSizeMb)));
+  }
+  if (patch.targetFps === 24 || patch.targetFps === 25 || patch.targetFps === 30) {
+    project.targetFps = patch.targetFps;
+  }
+  if (typeof patch.srtOffsetMs === 'number' && Number.isFinite(patch.srtOffsetMs)) {
+    project.srtOffsetMs = Math.max(-600_000, Math.min(600_000, Math.round(patch.srtOffsetMs)));
+  }
+  if (typeof patch.srtDriftRatio === 'number' && Number.isFinite(patch.srtDriftRatio)) {
+    project.srtDriftRatio = Math.max(0.95, Math.min(1.05, Number(patch.srtDriftRatio.toFixed(6))));
+  }
+  if (patch.captionsConfig && typeof patch.captionsConfig === 'object') {
+    project.captionsConfig = { ...(project.captionsConfig || {}), ...patch.captionsConfig };
+  }
+  if (patch.audioMixConfig && typeof patch.audioMixConfig === 'object') {
+    project.audioMixConfig = { ...(project.audioMixConfig || {}), ...patch.audioMixConfig };
+  }
+  if (patch.voiceFitConfig && typeof patch.voiceFitConfig === 'object') {
+    project.voiceFitConfig = { ...(project.voiceFitConfig || {}), ...patch.voiceFitConfig };
+  }
   if ((patch.partCount !== undefined || patch.targetDurationMin !== undefined) && project.scenes.length > 0) {
     project.scenes.forEach((sc, idx) => {
       sc.partIndex = Math.min(
@@ -2224,24 +2382,18 @@ export async function deleteCineStudioProject(projectId: string): Promise<boolea
 }
 
 async function acquireCineRenderDistributedLock(
-  signal: AbortSignal,
-  maxSlots: number
+  signal: AbortSignal
 ): Promise<DistributedLockHandle | null> {
   if (process.env.VITEST) return null;
-  const slots = Math.max(1, Math.min(4, maxSlots));
   const deadline = Date.now() + 10 * 60 * 1000;
   while (!signal.aborted && Date.now() < deadline) {
-    for (let slot = 0; slot < slots; slot += 1) {
-      if (signal.aborted) return null;
-      const lockKey = slot === 0 ? CINE_RENDER_LOCK_KEY : `${CINE_RENDER_LOCK_KEY}:slot_${slot}`;
-      const handle = await redisAcquireLock(lockKey, CINE_RENDER_LOCK_TTL_MS);
-      lastRenderLockBackend = handle.backend;
-      if (handle.acquired) {
-        return handle;
-      }
+    const handle = await redisAcquireLock(CINE_RENDER_LOCK_KEY, CINE_RENDER_LOCK_TTL_MS);
+    lastRenderLockBackend = handle.backend;
+    if (handle.acquired) {
+      return handle;
     }
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 1200);
+      const timer = setTimeout(resolve, 1500);
       signal.addEventListener(
         'abort',
         () => {
@@ -2275,7 +2427,7 @@ function drainCineRenderQueue(): void {
       let lockHandle: DistributedLockHandle | null = null;
       let lockHeartbeat: NodeJS.Timeout | null = null;
       try {
-        lockHandle = await acquireCineRenderDistributedLock(nextJob.controller.signal, maxConcurrent);
+        lockHandle = await acquireCineRenderDistributedLock(nextJob.controller.signal);
         if (nextJob.controller.signal.aborted) {
           throw new Error('Cancelado');
         }
@@ -2287,7 +2439,9 @@ function drainCineRenderQueue(): void {
           }, 30_000);
           lockHeartbeat.unref();
         }
-        await executeRenderPipeline(project, nextJob.controller.signal);
+        await executeRenderPipeline(project, nextJob.controller.signal, {
+          onlyPartNumber: nextJob.onlyPartNumber,
+        });
       } catch (err) {
         logger.warn(
           { projectId: project.id, err: (err as Error)?.message },
@@ -2312,13 +2466,39 @@ function drainCineRenderQueue(): void {
 }
 
 export async function startCineStudioProjectRender(
-  projectId: string
+  projectId: string,
+  opts?: { partNumber?: number; ignoreBlockingErrors?: boolean }
 ): Promise<CineStudioProject | null> {
   const project = await getCineStudioProject(projectId);
   if (!project) return null;
   if (project.status === 'rendering') return project;
   if (project.scenes.length === 0) {
     throw new Error('El proyecto no tiene escenas en la línea de tiempo');
+  }
+
+  let onlyPartNumber: number | undefined;
+  if (typeof opts?.partNumber === 'number' && Number.isFinite(opts.partNumber)) {
+    const rounded = Math.round(opts.partNumber);
+    if (rounded < 1 || rounded > project.partCount) {
+      throw new Error(`Parte solicitada fuera de rango (1..${project.partCount})`);
+    }
+    if (!project.scenes.some((sc) => sc.partIndex === rounded - 1)) {
+      throw new Error(`La Parte ${rounded} no tiene escenas asignadas.`);
+    }
+    onlyPartNumber = rounded;
+  }
+
+  // Pre-render Quality Gate: block automatically on objective errors when a V3 report detected them
+  if (!opts?.ignoreBlockingErrors && project.errorReport?.reportVersion === '3.0') {
+    const blockingErrors = project.errorReport.issues.filter(
+      (i) => i.severity === 'error' && (!onlyPartNumber || i.part === onlyPartNumber || i.part === 0)
+    );
+    if (blockingErrors.length > 0) {
+      const sample = blockingErrors[0];
+      throw new Error(
+        `Quality Gate bloqueó el render (${blockingErrors.length} error${blockingErrors.length > 1 ? 'es' : ''}): [${sample.code}] ${sample.message}. Usa el Prompt de Reparación para corregir el JSON.`
+      );
+    }
   }
 
   if (project.editorialEvidence) {
@@ -2335,19 +2515,19 @@ export async function startCineStudioProjectRender(
   const controller = new AbortController();
   activeControllers.set(projectId, controller);
 
-  const maxConcurrent = Math.max(1, ENV.cineMaxConcurrentRenders);
-  const willQueue = activeRenderCount >= maxConcurrent;
+  const willQueue = activeRenderCount >= Math.max(1, ENV.cineMaxConcurrentRenders);
   project.status = 'rendering';
   project.progressPct = willQueue ? 2 : 5;
   project.error = undefined;
+  const partLabel = onlyPartNumber ? `Parte ${onlyPartNumber}` : `${project.partCount} partes`;
   project.statusMessage = willQueue
-    ? `En cola de renderizado (#${pendingRenderQueue.length + 1} · límite ${maxConcurrent} ${maxConcurrent === 1 ? 'render simultáneo' : 'renders simultáneos'})...`
-    : 'Preparando pistas de vídeo, voz y color...';
+    ? `En cola de renderizado (#${pendingRenderQueue.length + 1} · ${partLabel})...`
+    : `Preparando render (${partLabel} · ${project.resolution === '1080p' ? '1080×1920' : '720×1280'})...`;
   project.updatedAt = Date.now();
   await persistProjectToDisk(project);
   broadcastProjectUpdate(project);
 
-  pendingRenderQueue.push({ projectId, controller });
+  pendingRenderQueue.push({ projectId, controller, onlyPartNumber });
   void publishCineRenderQueueState();
   drainCineRenderQueue();
 
@@ -2390,26 +2570,26 @@ async function resolveCineStudioWorkDir(projectDir: string, projectId: string): 
 
 async function executeRenderPipeline(
   project: CineStudioProject,
-  signal: AbortSignal
+  signal: AbortSignal,
+  opts?: { onlyPartNumber?: number }
 ): Promise<void> {
   const dir = getCineStudioProjectDir(project.id);
   const workDir = await resolveCineStudioWorkDir(dir, project.id);
   await fs.promises.mkdir(workDir, { recursive: true });
+  const onlyPartIdx =
+    typeof opts?.onlyPartNumber === 'number' && opts.onlyPartNumber >= 1
+      ? opts.onlyPartNumber - 1
+      : null;
+  const scenesToRender =
+    onlyPartIdx !== null
+      ? project.scenes.filter((sc) => sc.partIndex === onlyPartIdx)
+      : project.scenes;
 
   try {
-    project.progressPct = Math.max(project.progressPct || 0, 6);
-    project.statusMessage = 'Verificando fuente de vídeo y mirrors disponibles...';
-    broadcastProjectUpdate(project);
-
     const resolved = await resolveWorkingSourceCandidate({ project });
-    if (signal.aborted) throw new Error('Cancelado');
     if (!resolved.candidate) {
       throw new Error('La fuente de vídeo no está disponible en este momento');
     }
-
-    project.progressPct = Math.max(project.progressPct || 0, 10);
-    project.statusMessage = 'Fuente verificada · preparando pistas de vídeo y voz...';
-    broadcastProjectUpdate(project);
 
     // Step 1: Ensure fresh TTS audio for every narrated scene lacking a valid audio file (bounded parallel pool)
     if (
@@ -2420,14 +2600,13 @@ async function executeRenderPipeline(
       project.statusMessage = 'Sincronizando pistas de locución de voz...';
       broadcastProjectUpdate(project);
 
-      const narratedScenes = project.scenes.filter((sc) => !sc.keepOriginalDialogue);
+      const narratedScenes = scenesToRender.filter((sc) => !sc.keepOriginalDialogue);
       if (narratedScenes.length > 0) {
         const ttsConcurrency = Math.max(1, Math.min(ENV.cineTtsConcurrency, narratedScenes.length));
         const ttsAbort = new AbortController();
         const onParentAbortTts = () => ttsAbort.abort();
         signal.addEventListener('abort', onParentAbortTts, { once: true });
         let nextTtsIdx = 0;
-        let completedTts = 0;
         let firstTtsError: Error | null = null;
 
         const runTtsWorker = async () => {
@@ -2476,15 +2655,6 @@ async function executeRenderPipeline(
                 return;
               }
             }
-            completedTts += 1;
-            if (!signal.aborted && !ttsAbort.signal.aborted) {
-              const ttsPct = 12 + Math.round((completedTts / narratedScenes.length) * 6);
-              if (ttsPct > project.progressPct || completedTts === narratedScenes.length) {
-                project.progressPct = Math.min(18, ttsPct);
-                project.statusMessage = `Sincronizando locución (${completedTts}/${narratedScenes.length})...`;
-                broadcastProjectUpdate(project);
-              }
-            }
           }
         };
 
@@ -2499,7 +2669,12 @@ async function executeRenderPipeline(
     }
 
     // Step 2: Optional Intro Card
-    const renderedScenePaths: Array<{ scene: CineStudioSceneClip; mp4Path: string; durationSec: number }> = [];
+    const renderedScenePaths: Array<{
+      scene: CineStudioSceneClip;
+      mp4Path: string;
+      durationSec: number;
+      cropApplied?: boolean;
+    }> = [];
     let introMp4Path: string | null = null;
     let introDurationSec = 0;
 
@@ -2524,9 +2699,12 @@ async function executeRenderPipeline(
     let activeCand = resolved.candidate;
     let activeHls = resolved.hlsTimeline;
     const failedSourceUrls = new Set<string>();
-    const failedSourceHosts = new Set<string>();
     const hlsSegmentCache: HlsSegmentCache = new Map();
     const sourceSpecCache: { value: ClipVideoSpec | null } = { value: null };
+    const sourceCropCache: { checked: boolean; value: string | null } = {
+      checked: false,
+      value: null,
+    };
     let sourceGeneration = 0;
     let refreshInFlight: Promise<boolean> | null = null;
 
@@ -2544,24 +2722,17 @@ async function executeRenderPipeline(
         const prevUrl = activeCand.streamUrl;
         if (forceAllMirrors && failedUrl) {
           failedSourceUrls.add(failedUrl);
-          const hostKey = extractUpstreamHostKey(failedUrl);
-          if (hostKey) failedSourceHosts.add(hostKey);
         }
         resolvedSourceCache.delete(project.id);
         const refreshed = await resolveWorkingSourceCandidate({
           project,
           forceAllMirrors,
-          ...(forceAllMirrors
-            ? { excludeUrls: failedSourceUrls, excludeHosts: failedSourceHosts }
-            : {}),
+          ...(forceAllMirrors ? { excludeUrls: failedSourceUrls } : {}),
         }).catch(() => null);
-        const refreshedHost = refreshed?.candidate ? extractUpstreamHostKey(refreshed.candidate.streamUrl) : '';
         if (
           !refreshed?.candidate ||
           signal.aborted ||
-          (forceAllMirrors &&
-            (failedSourceUrls.has(refreshed.candidate.streamUrl) ||
-              (refreshedHost && failedSourceHosts.has(refreshedHost))))
+          (forceAllMirrors && failedSourceUrls.has(refreshed.candidate.streamUrl))
         ) {
           return false;
         }
@@ -2571,6 +2742,8 @@ async function executeRenderPipeline(
         if (urlChanged || forceAllMirrors) {
           hlsSegmentCache.clear();
           sourceSpecCache.value = null;
+          sourceCropCache.checked = false;
+          sourceCropCache.value = null;
         }
         sourceGeneration += 1;
         return true;
@@ -2582,11 +2755,27 @@ async function executeRenderPipeline(
       }
     };
 
-    const sceneConcurrency = Math.max(1, Math.min(ENV.cineSceneConcurrency, project.scenes.length));
+    const sceneConcurrency = Math.max(1, Math.min(ENV.cineSceneConcurrency, Math.max(1, scenesToRender.length)));
     const cpuCount = Math.max(2, os.cpus().length || 4);
     const ffmpegThreads = Math.max(2, Math.floor(cpuCount / sceneConcurrency));
-    const renderedSlots: Array<{ scene: CineStudioSceneClip; mp4Path: string; durationSec: number } | null> =
-      new Array(project.scenes.length).fill(null);
+    const renderedSlots: Array<{
+      scene: CineStudioSceneClip;
+      mp4Path: string;
+      durationSec: number;
+      cropApplied?: boolean;
+    } | null> = new Array(scenesToRender.length).fill(null);
+
+    if (activeHls && activeHls.segments.length > 0) {
+      for (let p = 0; p < Math.min(sceneConcurrency, scenesToRender.length); p += 1) {
+        const sc = scenesToRender[p];
+        prefetchHlsSegmentsForScene({
+          hlsTimeline: activeHls,
+          startSec: Math.max(0, sc.sourceStartSec + sc.trimInSec),
+          durationSec: Math.max(3, sc.sourceDurationSec),
+          cache: hlsSegmentCache,
+        });
+      }
+    }
 
     const sceneAbort = new AbortController();
     const onParentAbortScene = () => sceneAbort.abort();
@@ -2599,29 +2788,28 @@ async function executeRenderPipeline(
       while (!sceneAbort.signal.aborted) {
         const i = nextSceneIdx;
         nextSceneIdx += 1;
-        if (i >= project.scenes.length) return;
-        const sc = project.scenes[i];
+        if (i >= scenesToRender.length) return;
+        const sc = scenesToRender[i];
         const outPath = path.join(workDir, `rendered_${sc.id}_${i}.mp4`);
 
-        // Gently prefetch 3 segments of the next scene ahead of the active worker window (throttled by global semaphore)
+        // Prefetch upcoming scene segments ahead of the active worker window
         const prefetchIdx = i + sceneConcurrency;
-        if (activeHls && prefetchIdx < project.scenes.length) {
-          const nextSc = project.scenes[prefetchIdx];
+        if (activeHls && prefetchIdx < scenesToRender.length) {
+          const nextSc = scenesToRender[prefetchIdx];
           prefetchHlsSegmentsForScene({
             hlsTimeline: activeHls,
             startSec: Math.max(0, nextSc.sourceStartSec + nextSc.trimInSec),
             durationSec: Math.max(3, nextSc.sourceDurationSec),
             cache: hlsSegmentCache,
-            maxSegments: 3,
           });
         }
 
-        project.statusMessage = `Renderizando escena ${completedScenes + 1}/${project.scenes.length} (${sc.actTitle})...`;
+        project.statusMessage = `Renderizando escena ${completedScenes + 1}/${scenesToRender.length} (${sc.actTitle})...`;
         project.updatedAt = Date.now();
         broadcastProjectUpdate(project);
 
         const emitSceneStage = (detail: string) => {
-          project.statusMessage = `Escena ${i + 1}/${project.scenes.length} (${sc.actTitle}): ${detail}...`;
+          project.statusMessage = `Escena ${i + 1}/${scenesToRender.length} (${sc.actTitle}): ${detail}...`;
           project.updatedAt = Date.now();
           broadcastProjectUpdate(project);
         };
@@ -2641,19 +2829,19 @@ async function executeRenderPipeline(
           ffmpegThreads,
           hlsSegmentCache,
           sourceSpecCache,
+          sourceCropCache,
           signal: sceneAbort.signal,
           onStage: emitSceneStage,
         }).catch((e) => ({
           ok: false,
           spec: null,
           durationSec: 0,
+          cropApplied: false,
           errorReason: (e as Error)?.message || 'error inesperado',
         }));
 
-        // Step 3b: Cooldown + refresh signed HLS URL / token first (recovers from transient 424/429/SSL bursts)
+        // Step 3b: Refresh signed HLS URL / token first (long 30+ scene renders often outlive CDN tokens)
         if (!result.ok && resolved.sourceKind !== 'synthetic' && !sceneAbort.signal.aborted) {
-          await new Promise((r) => setTimeout(r, 1200));
-          if (sceneAbort.signal.aborted) return;
           emitSceneStage('renovando enlace de vídeo');
           const refreshedOk = await refreshSourceLocked(gen, false);
           if (refreshedOk && !sceneAbort.signal.aborted) {
@@ -2671,21 +2859,23 @@ async function executeRenderPipeline(
               ffmpegThreads,
               hlsSegmentCache,
               sourceSpecCache,
+              sourceCropCache,
               signal: sceneAbort.signal,
               onStage: emitSceneStage,
             }).catch((e) => ({
               ok: false,
               spec: null,
               durationSec: 0,
+              cropApplied: false,
               errorReason: (e as Error)?.message || 'error tras renovar enlace',
             }));
           }
         }
 
-        // Step 3c: Mirror failover across up to 3 alternative hosts if primary still fails
+        // Step 3c: Mirror failover across up to 2 alternative servers if primary still fails
         if (!result.ok && resolved.sourceKind !== 'synthetic' && !sceneAbort.signal.aborted) {
-          for (let mirrorAttempt = 0; mirrorAttempt < 3 && !result.ok && !sceneAbort.signal.aborted; mirrorAttempt += 1) {
-            project.statusMessage = `Cambiando de servidor (${mirrorAttempt + 1}/3) para escena ${i + 1}/${project.scenes.length} (${sc.actTitle})...`;
+          for (let mirrorAttempt = 0; mirrorAttempt < 2 && !result.ok && !sceneAbort.signal.aborted; mirrorAttempt += 1) {
+            project.statusMessage = `Cambiando de servidor (${mirrorAttempt + 1}/2) para escena ${i + 1}/${project.scenes.length} (${sc.actTitle})...`;
             project.updatedAt = Date.now();
             broadcastProjectUpdate(project);
 
@@ -2705,12 +2895,14 @@ async function executeRenderPipeline(
               ffmpegThreads,
               hlsSegmentCache,
               sourceSpecCache,
+              sourceCropCache,
               signal: sceneAbort.signal,
               onStage: emitSceneStage,
             }).catch((e) => ({
               ok: false,
               spec: null,
               durationSec: 0,
+              cropApplied: false,
               errorReason: (e as Error)?.message || 'error en servidor alternativo',
             }));
           }
@@ -2718,10 +2910,10 @@ async function executeRenderPipeline(
 
         if (!result.ok) {
           if (sceneAbort.signal.aborted) return;
-          const rawReason = String(result.errorReason || 'fallo de codificación')
+          const cleanReason = String(result.errorReason || 'fallo de codificación')
             .replace(/\s+/g, ' ')
-            .trim();
-          const cleanReason = rawReason.length > 220 ? rawReason.slice(-220) : rawReason;
+            .trim()
+            .slice(0, 180);
           fatalSceneError = new Error(
             `No se pudo renderizar la escena ${i + 1}/${project.scenes.length} (${sc.actTitle}): ${cleanReason}`
           );
@@ -2733,10 +2925,11 @@ async function executeRenderPipeline(
           scene: sc,
           mp4Path: outPath,
           durationSec: result.durationSec,
+          cropApplied: Boolean(result.cropApplied),
         };
         completedScenes += 1;
-        project.progressPct = 18 + Math.round((completedScenes / project.scenes.length) * 44);
-        project.statusMessage = `Escena ${completedScenes}/${project.scenes.length} completada (${sc.actTitle})`;
+        project.progressPct = 18 + Math.round((completedScenes / Math.max(1, scenesToRender.length)) * 44);
+        project.statusMessage = `Escena ${completedScenes}/${scenesToRender.length} completada (${sc.actTitle})`;
         project.updatedAt = Date.now();
         broadcastProjectUpdate(project);
         if (completedScenes % 6 === 0) {
@@ -2801,8 +2994,16 @@ async function executeRenderPipeline(
             );
 
       if (effectiveWords.length > 0) {
+        const captionMaxWords =
+          project.subtitlePreset === 'single_word_flash'
+            ? 1
+            : Math.max(1, Math.min(8, project.captionsConfig?.maxWordsPerBlock || 4));
         fullCues.push(
-          ...chunkWordsForDynamicCaptions(effectiveWords, scStart + sceneNarDelaySec + 0.08, 4)
+          ...chunkWordsForDynamicCaptions(
+            effectiveWords,
+            scStart + sceneNarDelaySec + 0.08,
+            captionMaxWords
+          )
         );
       } else if (rawSceneCaption) {
         fullCues.push({
@@ -2830,12 +3031,40 @@ async function executeRenderPipeline(
       chapters.push(bound);
     }
 
+    const expectedWidth =
+      project.aspectRatio === '9:16'
+        ? project.resolution === '1080p'
+          ? 1080
+          : project.resolution === '576p'
+            ? 576
+            : 720
+        : project.aspectRatio === '1:1'
+          ? project.resolution === '1080p'
+            ? 1080
+            : 720
+          : project.resolution === '1080p'
+            ? 1920
+            : 1280;
+    const expectedHeight =
+      project.aspectRatio === '9:16'
+        ? project.resolution === '1080p'
+          ? 1920
+          : project.resolution === '576p'
+            ? 1024
+            : 1280
+        : project.aspectRatio === '1:1'
+          ? expectedWidth
+          : project.resolution === '1080p'
+            ? 1080
+            : 720;
+
     const srtContent = buildSrtDocument(fullCues);
     const assContent = buildAssSubtitleDocument({
       cues: fullCues,
       preset: project.subtitlePreset === 'none' ? 'cinema_minimal' : project.subtitlePreset,
-      width: project.aspectRatio === '9:16' ? 720 : 1280,
-      height: project.aspectRatio === '9:16' ? 1280 : 720,
+      width: expectedWidth,
+      height: expectedHeight,
+      captionsConfig: project.captionsConfig,
     });
     if (srtContent) {
       await fs.promises.writeFile(path.join(dir, 'subtitles.srt'), srtContent, 'utf8');
@@ -2848,14 +3077,19 @@ async function executeRenderPipeline(
       targetLufs: project.targetLufs ?? -14,
       truePeakDb: project.truePeakDb ?? -1,
     };
+    const qualityProfile = CINESTUDIO_V3_EXPORT_PROFILES[project.exportQualityProfile || 'light'];
+    const audioBitrateKbps = qualityProfile.audioBitrateKbps;
 
     const safeBase =
       project.title.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 32) || 'pelicula';
     const isEnglishPart = project.preferLang === 'EN';
 
-    // Step 5: Independent Part MP4 exports with EBU R128 -14 LUFS loudness normalization & post-render QC
+    // Step 5: Independent Part MP4 exports with two-pass EBU R128 -14 LUFS loudness normalization & real post-render QC
     project.progressPct = 70;
-    project.statusMessage = 'Exportando partes independientes normalizadas (-14 LUFS)...';
+    project.statusMessage =
+      onlyPartIdx !== null
+        ? `Re-renderizando Parte ${onlyPartIdx + 1} (${expectedWidth}×${expectedHeight} · -14 LUFS)...`
+        : `Exportando partes independientes (${expectedWidth}×${expectedHeight} · -14 LUFS)...`;
     broadcastProjectUpdate(project);
 
     const totalMasterDur = Math.max(5, timelineCursor);
@@ -2872,6 +3106,7 @@ async function executeRenderPipeline(
       partScenes: Array<{ scene: CineStudioSceneClip; mp4Path: string; durationSec: number }>;
     }> = [];
     for (let p = 0; p < project.partCount; p += 1) {
+      if (onlyPartIdx !== null && p !== onlyPartIdx) continue;
       const partScenes = renderedScenePaths.filter((r) => r.scene.partIndex === p);
       if (partScenes.length > 0) nonEmptyParts.push({ p, partScenes });
     }
@@ -2904,6 +3139,7 @@ async function executeRenderPipeline(
             musicBedPath: hasMusic ? musicPath : null,
             musicVolume: project.musicVolume,
             normalizeLoudness: loudnessConfig,
+            audioBitrateKbps,
             signal,
           });
 
@@ -2912,7 +3148,12 @@ async function executeRenderPipeline(
             partNumber: p + 1,
             fileName: partFileName,
             filePath: partPath,
+            expectedWidth,
+            expectedHeight,
             targetLufs: loudnessConfig.targetLufs,
+            truePeakLimitDb: loudnessConfig.truePeakDb,
+            lufsTolerance: project.audioMixConfig?.lufsTolerance ?? 1.5,
+            maxPartSizeMb: project.maxPartSizeMb,
             precomputedIntegrity: pCheck,
           });
           partQcSlots[slotIdx] = qc;
@@ -2945,9 +3186,6 @@ async function executeRenderPipeline(
                 (isEnglishPart
                   ? ['#movies', '#movierecap', '#filmclips', `#part${p + 1}`, '#fyp']
                   : ['#peliculas', '#clipsdepeliculas', '#tiktokcine', `#parte${p + 1}`, '#fyp']),
-              ...(matchedCopy?.pinnedSearchComment
-                ? { pinnedSearchComment: matchedCopy.pinnedSearchComment }
-                : {}),
             };
           }
         }
@@ -2955,22 +3193,42 @@ async function executeRenderPipeline(
       await Promise.all(Array.from({ length: partConcurrency }, () => runPartWorker()));
     }
 
-    const partOutputs: CineStudioRenderedPartOutput[] = partOutputSlots.filter(
+    const newlyRenderedParts: CineStudioRenderedPartOutput[] = partOutputSlots.filter(
       (x): x is CineStudioRenderedPartOutput => Boolean(x)
     );
-    const postRenderQcList: CineStudioPostRenderPartQc[] = partQcSlots.filter(
+    const newlyMeasuredQc: CineStudioPostRenderPartQc[] = partQcSlots.filter(
       (x): x is CineStudioPostRenderPartQc => Boolean(x)
     );
 
-    for (let staleIdx = project.partCount + 1; staleIdx <= 6; staleIdx += 1) {
-      const stalePath = path.join(dir, `part-${staleIdx}.mp4`);
-      if (fs.existsSync(stalePath)) {
-        await fs.promises.rm(stalePath, { force: true }).catch(() => {});
+    // When re-rendering a single part, preserve untouched already-rendered parts and their QC metrics
+    const partOutputs: CineStudioRenderedPartOutput[] =
+      onlyPartIdx !== null
+        ? [
+            ...(project.outputs.parts || []).filter((p) => p.partIndex !== onlyPartIdx),
+            ...newlyRenderedParts,
+          ].sort((a, b) => a.partIndex - b.partIndex)
+        : newlyRenderedParts;
+
+    const postRenderQcList: CineStudioPostRenderPartQc[] =
+      onlyPartIdx !== null
+        ? [
+            ...(project.errorReport?.postRenderQc || []).filter((q) => q.partNumber !== onlyPartIdx + 1),
+            ...newlyMeasuredQc,
+          ].sort((a, b) => a.partNumber - b.partNumber)
+        : newlyMeasuredQc;
+
+    if (onlyPartIdx === null) {
+      for (let staleIdx = project.partCount + 1; staleIdx <= 6; staleIdx += 1) {
+        const stalePath = path.join(dir, `part-${staleIdx}.mp4`);
+        if (fs.existsSync(stalePath)) {
+          await fs.promises.rm(stalePath, { force: true }).catch(() => {});
+        }
       }
     }
 
-    // Step 6: Optional Combined Master MP4 (built when combinedVideo === true OR when parts failed/empty)
-    const shouldBuildCombinedMaster = project.combinedVideo === true || partOutputs.length === 0;
+    // Step 6: Optional Combined Master MP4 (only on full render when combinedVideo === true OR when parts failed/empty)
+    const shouldBuildCombinedMaster =
+      onlyPartIdx === null && (project.combinedVideo === true || partOutputs.length === 0);
     const masterPath = path.join(dir, 'master.mp4');
     let masterIntegrity: Awaited<ReturnType<typeof verifyRenderedMp4Integrity>> | null = null;
     let masterSha256: string | undefined;
@@ -2992,6 +3250,7 @@ async function executeRenderPipeline(
         musicVolume: project.musicVolume,
         chapters,
         normalizeLoudness: loudnessConfig,
+        audioBitrateKbps,
         signal,
       });
       masterIntegrity = await verifyRenderedMp4Integrity(masterPath, 2);
@@ -2999,7 +3258,7 @@ async function executeRenderPipeline(
         throw new Error(`Integrity gate rechazó el master.mp4 (${masterIntegrity.reason})`);
       }
       masterSha256 = await computeFileSha256(masterPath);
-    } else if (fs.existsSync(masterPath)) {
+    } else if (onlyPartIdx === null && fs.existsSync(masterPath)) {
       await fs.promises.rm(masterPath, { force: true }).catch(() => {});
     }
 
@@ -3075,18 +3334,21 @@ async function executeRenderPipeline(
       }
     }
 
-    // Step 9: Refresh structured Error & Post-Render QC Report
-    const fullQcReport = buildScriptValidationReport({
-      movie: project.title,
-      schemaVersion: project.schemaVersion || '2.0',
+    // Step 9: Refresh structured V3 Error & Post-Render QC Report
+    const cropDetectAppliedCount = renderedScenePaths.filter((r) => r.cropApplied).length;
+    const fullQcReport = await buildProjectV3QaReport({
+      project,
+      projectDir: dir,
       sourceDurationSec: project.analysis?.sourceDurationSec || totalMasterDur,
-      scenes: project.scenes,
+      rawScriptJson: project.originalScriptJson,
       postRenderQc: postRenderQcList,
+      cropDetectAppliedCount,
     });
     project.errorReport = fullQcReport;
-    await fs.promises
-      .writeFile(path.join(dir, 'error_report.json'), JSON.stringify(fullQcReport, null, 2), 'utf8')
-      .catch(() => {});
+    await Promise.all([
+      fs.promises.writeFile(path.join(dir, 'error_report.json'), JSON.stringify(fullQcReport, null, 2), 'utf8'),
+      fs.promises.writeFile(path.join(dir, 'qa_report.json'), JSON.stringify(fullQcReport, null, 2), 'utf8'),
+    ]).catch(() => {});
 
     const baseFileUrl = `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files`;
     const primaryPart = partOutputs[0];
@@ -3106,16 +3368,18 @@ async function executeRenderPipeline(
       verticalMasterUrl: verticalUrl,
       verticalFileName,
       verticalSizeBytes,
-      thumbnailUrl: hasThumb ? `${baseFileUrl}/thumbnail.jpg` : undefined,
-      srtUrl: srtContent ? `${baseFileUrl}/subtitles.srt` : undefined,
-      assUrl: assContent ? `${baseFileUrl}/subtitles.ass` : undefined,
-      reportUrl: `${baseFileUrl}/error_report.json`,
+      thumbnailUrl: hasThumb ? `${baseFileUrl}/thumbnail.jpg` : project.outputs.thumbnailUrl,
+      srtUrl: srtContent ? `${baseFileUrl}/subtitles.srt` : project.outputs.srtUrl,
+      assUrl: assContent ? `${baseFileUrl}/subtitles.ass` : project.outputs.assUrl,
+      reportUrl: `${baseFileUrl}/qa_report.json`,
       originalJsonUrl: fs.existsSync(path.join(dir, 'original_script.json'))
         ? `${baseFileUrl}/original_script.json`
         : undefined,
-      optimizedJsonUrl: fs.existsSync(path.join(dir, 'optimized_script_v2.json'))
-        ? `${baseFileUrl}/optimized_script_v2.json`
-        : undefined,
+      optimizedJsonUrl: fs.existsSync(path.join(dir, 'optimized_script_v3.json'))
+        ? `${baseFileUrl}/optimized_script_v3.json`
+        : fs.existsSync(path.join(dir, 'optimized_script_v2.json'))
+          ? `${baseFileUrl}/optimized_script_v2.json`
+          : undefined,
       zipUrl: `/api/cinestudio/projects/${encodeURIComponent(project.id)}/pack.zip`,
       parts: partOutputs,
     };
@@ -3124,9 +3388,11 @@ async function executeRenderPipeline(
     project.progressPct = 100;
     const qcPassedParts = postRenderQcList.filter((q) => q.passed).length;
     project.statusMessage =
-      partOutputs.length > 0
-        ? `Exportación lista: ${partOutputs.length} partes independientes (-14 LUFS · QC ${qcPassedParts}/${postRenderQcList.length} OK).`
-        : '¡Exportación completa verificada y lista para descargar!';
+      onlyPartIdx !== null
+        ? `Parte ${onlyPartIdx + 1} re-renderizada (${expectedWidth}×${expectedHeight} · QC ${qcPassedParts}/${postRenderQcList.length} OK).`
+        : partOutputs.length > 0
+          ? `Exportación lista: ${partOutputs.length} partes (${expectedWidth}×${expectedHeight} · -14 LUFS · QC ${qcPassedParts}/${postRenderQcList.length} OK).`
+          : '¡Exportación completa verificada y lista para descargar!';
     project.updatedAt = Date.now();
     await persistProjectToDisk(project);
     broadcastProjectUpdate(project);
@@ -3358,23 +3624,61 @@ export async function reimportCorrectedScriptJson(
 
   project.partCount = safePartCount;
   project.schemaVersion = parsedScript.schemaVersion;
+  project.srtOnlyLimitedMode = parsedScript.srtOnlyLimitedMode;
   project.originalScriptJson = cleanJson;
   project.optimizedScriptV2 = parsedScript.optimizedScriptV2;
+  project.optimizedScriptV3 = parsedScript.optimizedScriptV3
+    ? (parsedScript.optimizedScriptV3 as unknown as Record<string, unknown>)
+    : undefined;
   project.narrationEnabled = parsedScript.narratorCount > 0;
   project.viralAudioMode = parsedScript.narratorCount > 0 ? 'interleaved_hybrid' : 'original_only';
   project.subtitlePreset = parsedScript.captionStyle;
+  if (parsedScript.captionsConfig) project.captionsConfig = parsedScript.captionsConfig;
   project.reframeMode = parsedScript.reframeMode;
   if (parsedScript.colorPreset) project.colorGrade = parsedScript.colorPreset;
   if (parsedScript.showMovieTitle !== undefined) project.showMovieTitle = parsedScript.showMovieTitle;
   if (parsedScript.showPartNumber !== undefined) project.showPartNumber = parsedScript.showPartNumber;
   if (parsedScript.showProgressBar !== undefined) project.showProgressBar = parsedScript.showProgressBar;
-  if (parsedScript.audioConfig?.targetLufs) project.targetLufs = parsedScript.audioConfig.targetLufs;
-  if (parsedScript.audioConfig?.truePeakDb) project.truePeakDb = parsedScript.audioConfig.truePeakDb;
+  if (parsedScript.voiceConfig) {
+    project.voiceFitConfig = {
+      fitMode: parsedScript.voiceConfig.fitMode || 'adaptive',
+      minAdaptRatio: parsedScript.voiceConfig.minAdaptRatio ?? 0.95,
+      maxAdaptRatio: parsedScript.voiceConfig.maxAdaptRatio ?? 1.12,
+    };
+  }
+  if (parsedScript.audioConfig) {
+    if (parsedScript.audioConfig.targetLufs) project.targetLufs = parsedScript.audioConfig.targetLufs;
+    if (parsedScript.audioConfig.truePeakDb) project.truePeakDb = parsedScript.audioConfig.truePeakDb;
+    project.audioMixConfig = {
+      narratorVolume: parsedScript.audioConfig.narratorVolume ?? 1.0,
+      originalDuringNarration: parsedScript.audioConfig.originalDuringNarration ?? 0.16,
+      originalDuringClips: parsedScript.audioConfig.originalDuringClips ?? 1.0,
+      duckingAttackMs: parsedScript.audioConfig.duckingAttackMs ?? 25,
+      duckingReleaseMs: parsedScript.audioConfig.duckingReleaseMs ?? 280,
+      lufsTolerance: parsedScript.audioConfig.lufsTolerance ?? 1.5,
+    };
+  }
+  if (parsedScript.exportConfig) {
+    if (parsedScript.exportConfig.qualityProfile) {
+      project.exportQualityProfile = parsedScript.exportConfig.qualityProfile;
+    }
+    if (typeof parsedScript.exportConfig.maxPartSizeMb === 'number') {
+      project.maxPartSizeMb = parsedScript.exportConfig.maxPartSizeMb;
+    }
+    if (parsedScript.exportConfig.fps) {
+      project.targetFps = parsedScript.exportConfig.fps;
+    }
+  }
   project.partMeta = parsedScript.parts.map((p) => ({
     partNumber: p.partNumber,
     hookTitle: p.hookTitle,
+    targetDurationSec: p.targetDurationSec,
     cliffhangerText: p.cliffhanger,
     cliffhangerMode: p.cliffhangerMode,
+    storyBeats: p.storyBeats,
+    tiktokDescription: p.tiktok?.description,
+    tiktokHashtags: p.tiktok?.hashtags,
+    tiktokPinnedComment: p.tiktok?.pinnedComment,
   }));
 
   const rebuiltRaw: CineStudioSceneClip[] = parsedScript.flatSegments.map((seg, idx) => {
@@ -3386,8 +3690,9 @@ export async function reimportCorrectedScriptJson(
     const finalSubText = isClip ? seg.dialogue : seg.text;
     const cacheKey = `${seg.text.trim()}|${seg.emotion || 'neutral'}`;
     const cached = !isClip ? ttsCache.get(cacheKey) : undefined;
+    const focusResolved = resolveFocusCenterX(seg.focus);
     return {
-      id: `sc_${idx + 1}`,
+      id: seg.id || `sc_${idx + 1}`,
       partIndex: Math.min(safePartCount - 1, Math.max(0, seg.partIndex)),
       actTitle: sanitizeClipText(seg.reason || (isClip ? 'Escena original' : 'Narración'), 60),
       sourceStartSec: clampedStart,
@@ -3409,14 +3714,18 @@ export async function reimportCorrectedScriptJson(
             : [],
       keepOriginalDialogue: isClip,
       narrationDelaySec: 0,
-      originalVolume: isClip ? 1.0 : defaultAmbienceVol,
-      focalPanRatio: 0.5,
+      originalVolume: isClip ? (parsedScript.audioConfig?.originalDuringClips ?? 1.0) : defaultAmbienceVol,
+      focalPanRatio: focusResolved.x,
       audioPeakScore: isClip ? 0.85 : 0.55,
       sceneSummary: sanitizeClipText(isClip ? seg.dialogue || seg.reason : seg.text, 140),
       cameraCue: seg.camera,
       emotion: seg.emotion,
       emphasisWords: seg.emphasisWords,
       framingOverride: seg.framing,
+      focus: seg.focus,
+      sceneRefId: seg.sceneRefId,
+      isFlashforward: seg.isFlashforward,
+      verification: seg.verification,
       visuals: seg.visuals,
     };
   });
@@ -3472,22 +3781,41 @@ export async function reimportCorrectedScriptJson(
     }
   }
 
-  const report = buildScriptValidationReport({
-    movie: project.title,
-    schemaVersion: parsedScript.schemaVersion,
+  project.scenes = rebuilt;
+  const report = await buildProjectV3QaReport({
+    project,
+    projectDir: dir,
     sourceDurationSec,
-    scenes: rebuilt,
+    rawScriptJson: cleanJson,
     unknownFields: parsedScript.unknownFields,
   });
 
-  project.scenes = rebuilt;
   project.errorReport = report;
   const baseFiles = `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files`;
+  const isEnglishReimport = project.preferLang === 'EN';
   project.outputs = {
     ...project.outputs,
-    reportUrl: `${baseFiles}/error_report.json`,
+    reportUrl: `${baseFiles}/qa_report.json`,
     originalJsonUrl: `${baseFiles}/original_script.json`,
-    optimizedJsonUrl: `${baseFiles}/optimized_script_v2.json`,
+    optimizedJsonUrl: parsedScript.optimizedScriptV3
+      ? `${baseFiles}/optimized_script_v3.json`
+      : `${baseFiles}/optimized_script_v2.json`,
+    partSocialCopy: parsedScript.parts.map((p) => ({
+      partIndex: p.partNumber - 1,
+      tiktokHook: p.hookTitle,
+      tiktokCaption:
+        p.tiktok?.description ||
+        (p.cliffhanger
+          ? `${p.hookTitle} · ${p.cliffhanger}`
+          : `${project.title} — ${isEnglishReimport ? 'Part' : 'Parte'} ${p.partNumber}`),
+      pinnedSearchComment: p.tiktok?.pinnedComment,
+      tiktokHashtags:
+        p.tiktok?.hashtags && p.tiktok.hashtags.length > 0
+          ? p.tiktok.hashtags
+          : isEnglishReimport
+            ? ['#movies', '#recap', '#fyp']
+            : ['#cine', '#resumen', '#fyp'],
+    })),
   };
   await Promise.all([
     fs.promises.writeFile(path.join(dir, 'original_script.json'), cleanJson, 'utf8'),
@@ -3496,17 +3824,493 @@ export async function reimportCorrectedScriptJson(
       JSON.stringify(parsedScript.optimizedScriptV2, null, 2),
       'utf8'
     ),
+    ...(parsedScript.optimizedScriptV3
+      ? [
+          fs.promises.writeFile(
+            path.join(dir, 'optimized_script_v3.json'),
+            JSON.stringify(parsedScript.optimizedScriptV3, null, 2),
+            'utf8'
+          ),
+        ]
+      : []),
     fs.promises.writeFile(path.join(dir, 'error_report.json'), JSON.stringify(report, null, 2), 'utf8'),
+    fs.promises.writeFile(path.join(dir, 'qa_report.json'), JSON.stringify(report, null, 2), 'utf8'),
   ]).catch(() => {});
 
   const reusedCount = rebuilt.filter((s) => !s.keepOriginalDialogue).length - missingNarratorIndices.length;
   project.status = 'ready';
   project.progressPct = 100;
-  project.statusMessage = `JSON corregido reimportado (${rebuilt.length} bloques · ${Math.max(0, reusedCount)} voces reutilizadas · ${report.summary.errorsCount} errores / ${report.summary.warningsCount} avisos).`;
+  project.statusMessage = `JSON v${parsedScript.schemaVersion} reimportado (${rebuilt.length} bloques · ${Math.max(0, reusedCount)} voces reutilizadas · ${report.summary.errorsCount} errores / ${report.summary.warningsCount} avisos).`;
   project.updatedAt = Date.now();
   await persistProjectToDisk(project);
   broadcastProjectUpdate(project);
   return project;
+}
+
+async function loadRefPackReferenceSets(projectDir: string): Promise<{
+  validFrameIds?: Set<string>;
+  validSceneIds?: Set<string>;
+  expectedVideoHash?: string;
+}> {
+  const refDir = path.join(projectDir, 'refpack');
+  const sceneIdxPath = path.join(refDir, 'scene_index.json');
+  const manifestPath = path.join(refDir, 'manifest.json');
+  if (!fs.existsSync(sceneIdxPath)) return {};
+
+  try {
+    const rawScenes = JSON.parse(await fs.promises.readFile(sceneIdxPath, 'utf8')) as unknown;
+    const validFrameIds = new Set<string>();
+    const validSceneIds = new Set<string>();
+    if (Array.isArray(rawScenes)) {
+      for (const entry of rawScenes) {
+        if (!entry || typeof entry !== 'object') continue;
+        const e = entry as Record<string, unknown>;
+        if (typeof e.sceneId === 'string' && e.sceneId) validSceneIds.add(e.sceneId);
+        const frameEntries = Array.isArray(e.referenceFrames)
+          ? e.referenceFrames
+          : Array.isArray(e.frames)
+            ? e.frames
+            : [];
+        for (const fr of frameEntries) {
+          if (fr && typeof fr === 'object' && typeof (fr as Record<string, unknown>).frameId === 'string') {
+            validFrameIds.add(String((fr as Record<string, unknown>).frameId));
+          }
+        }
+      }
+    }
+    let expectedVideoHash: string | undefined;
+    if (fs.existsSync(manifestPath)) {
+      const manifestRaw = JSON.parse(await fs.promises.readFile(manifestPath, 'utf8')) as Record<string, unknown>;
+      if (typeof manifestRaw.videoHash === 'string' && manifestRaw.videoHash) {
+        expectedVideoHash = manifestRaw.videoHash;
+      }
+    }
+    return {
+      validFrameIds: validFrameIds.size > 0 ? validFrameIds : undefined,
+      validSceneIds: validSceneIds.size > 0 ? validSceneIds : undefined,
+      expectedVideoHash,
+    };
+  } catch {
+    return {};
+  }
+}
+
+export async function buildProjectV3QaReport(opts: {
+  project: CineStudioProject;
+  projectDir: string;
+  sourceDurationSec: number;
+  rawScriptJson?: string;
+  unknownFields?: string[];
+  postRenderQc?: CineStudioPostRenderPartQc[];
+  cropDetectAppliedCount?: number;
+}): Promise<CineStudioErrorReport> {
+  const { project, projectDir, sourceDurationSec, rawScriptJson, unknownFields, postRenderQc } = opts;
+
+  const baseLegacy = buildScriptValidationReport({
+    movie: project.title,
+    schemaVersion: project.schemaVersion || '3.0',
+    sourceDurationSec,
+    scenes: project.scenes,
+    unknownFields,
+    postRenderQc,
+  });
+
+  const issues: CineStudioErrorReportIssue[] = [];
+  let storyCoverage: CineStudioErrorReport['storyCoverage'];
+  let srtOnlyLimitedMode = Boolean(project.srtOnlyLimitedMode);
+  let semanticDisclaimer =
+    'La cobertura narrativa (storyBeats) es declarativa de la IA externa y no se verifica semánticamente dentro de la app.';
+
+  const refSets = await loadRefPackReferenceSets(projectDir);
+
+  if (rawScriptJson && rawScriptJson.trim()) {
+    try {
+      const parsedRaw = JSON.parse(rawScriptJson) as unknown;
+      const v3Val = validateCineStudioV3Script(parsedRaw, {
+        sourceDurationSec,
+        validFrameIds: refSets.validFrameIds,
+        validSceneIds: refSets.validSceneIds,
+        expectedVideoHash: refSets.expectedVideoHash,
+        strictUnknownProperties: true,
+      });
+      srtOnlyLimitedMode = v3Val.srtOnlyLimitedMode;
+      storyCoverage = v3Val.storyCoverage;
+      if (v3Val.storyCoverage?.note) {
+        semanticDisclaimer = v3Val.storyCoverage.note;
+      }
+      for (const issue of v3Val.issues) {
+        issues.push({
+          part: issue.part,
+          segmentId: issue.segmentId,
+          severity: issue.severity,
+          timestamp: issue.timestamp,
+          code: issue.code,
+          message: issue.message,
+          suggestedAction: issue.suggestedAction,
+        });
+      }
+    } catch {
+      // Keep base legacy issues if raw JSON is unavailable or unparseable
+      issues.push(...baseLegacy.issues);
+    }
+  } else {
+    issues.push(...baseLegacy.issues);
+  }
+
+  // Post-TTS voice fit audit: check real measured narrationDurationSec against available visual duration
+  const maxAdaptRatio = project.voiceFitConfig?.maxAdaptRatio ?? 1.12;
+  const fitMode = project.voiceFitConfig?.fitMode || 'adaptive';
+  for (const sc of project.scenes) {
+    if (sc.keepOriginalDialogue) continue;
+    const availDur =
+      sc.visuals && sc.visuals.length > 0
+        ? sc.visuals.reduce((acc, v) => acc + Math.max(0, v.endSec - v.startSec), 0)
+        : Math.max(0.5, sc.sourceDurationSec - sc.trimInSec - sc.trimOutSec);
+    const narDur = sc.narrationDurationSec;
+    if (typeof narDur === 'number' && narDur > 0.2) {
+      const allowedMax = fitMode === 'strict' ? availDur * 1.02 : availDur * maxAdaptRatio;
+      if (narDur > allowedMax + 0.15) {
+        issues.push({
+          part: sc.partIndex + 1,
+          segmentId: sc.id,
+          severity: 'error',
+          code: 'NARRATION_OVERFLOW_REQUIRES_EXTERNAL_REPAIR',
+          message: `La locución sintetizada (${narDur.toFixed(2)}s) supera el vídeo disponible (${availDur.toFixed(2)}s × ${maxAdaptRatio.toFixed(2)} máx). No se trunca el texto ni se congela el fotograma.`,
+          availableDuration: Number(availDur.toFixed(2)),
+          generatedVoiceDuration: Number(narDur.toFixed(2)),
+          suggestedAction:
+            'Acorta el texto del narrador o añade más tomas en visuals[] mediante el Prompt de Reparación.',
+        });
+      } else if (narDur > availDur + 0.1) {
+        issues.push({
+          part: sc.partIndex + 1,
+          segmentId: sc.id,
+          severity: 'info',
+          code: 'NARRATION_TEMPO_ADAPTED',
+          message: `La voz (${narDur.toFixed(2)}s) se ajustará con atempo acotado (≤${maxAdaptRatio}x) para encajar en ${availDur.toFixed(2)}s.`,
+          availableDuration: Number(availDur.toFixed(2)),
+          generatedVoiceDuration: Number(narDur.toFixed(2)),
+          suggestedAction: 'Ajuste automático dentro de márgenes naturales.',
+        });
+      }
+    }
+  }
+
+  // Merge post-render QC failures into structured issues
+  if (postRenderQc && postRenderQc.length > 0) {
+    for (const qc of postRenderQc) {
+      if (!qc.passed) {
+        issues.push({
+          part: qc.partNumber,
+          segmentId: `part-${qc.partNumber}`,
+          severity: 'warning',
+          code: 'POST_RENDER_QC_ALERT',
+          message: `Parte ${qc.partNumber} (${qc.fileName}): ${qc.notes.join(' · ') || 'Revisa métricas técnicas'}`,
+          suggestedAction: 'Revisa los clips afectados y usa Re-render Parte N tras corregir el JSON.',
+        });
+      }
+    }
+  }
+
+  // Compute reframing coverage & fallback metrics
+  let totalShots = 0;
+  let explicitFocusCount = 0;
+  let geometricMotionFallbackCount = 0;
+  let hybridFallbackCount = 0;
+  let blurredFallbackCount = 0;
+  let lowConfidenceCount = 0;
+  let occupancySum = 0;
+  for (const sc of project.scenes) {
+    const shots = sc.visuals && sc.visuals.length > 0 ? sc.visuals : [{ framing: sc.framingOverride, focus: sc.focus }];
+    for (const shot of shots) {
+      totalShots += 1;
+      const mode = shot.framing || project.reframeMode || 'cinematic_hybrid';
+      const hasCoords = Boolean(
+        shot.focus &&
+          (typeof shot.focus.x === 'number' ||
+            (Array.isArray(shot.focus.keyframes) && shot.focus.keyframes.length >= 2) ||
+            (shot.focus.position && shot.focus.position !== 'center'))
+      );
+      if (hasCoords) {
+        explicitFocusCount += 1;
+      } else {
+        geometricMotionFallbackCount += 1;
+      }
+      if (shot.focus?.type === 'two_subjects' || shot.focus?.type === 'wide' || mode === 'cinematic_hybrid') {
+        hybridFallbackCount += 1;
+      }
+      if (mode === 'letterbox_blur') {
+        blurredFallbackCount += 1;
+      }
+      if (typeof shot.focus?.confidence === 'number' && shot.focus.confidence < 0.5) {
+        lowConfidenceCount += 1;
+      }
+      const occ =
+        mode === 'smart_pan' || mode === 'full_vertical'
+          ? 1.0
+          : mode === 'cinematic_hybrid'
+            ? 0.64
+            : 0.42;
+      occupancySum += occ;
+    }
+  }
+
+  const errorsCount = issues.filter((i) => i.severity === 'error').length;
+  const warningsCount = issues.filter((i) => i.severity === 'warning').length;
+  const infoCount = issues.filter((i) => i.severity === 'info').length;
+  const status: CineStudioErrorReport['status'] =
+    errorsCount > 0 ? 'needs_correction' : warningsCount > 0 ? 'warnings' : 'ok';
+
+  return {
+    reportVersion: '3.0',
+    movie: project.title,
+    schemaVersion: project.schemaVersion || '3.0',
+    status,
+    generatedAt: new Date().toISOString(),
+    srtOnlyLimitedMode,
+    semanticDisclaimer,
+    reframingMetrics: {
+      totalShots,
+      explicitFocusCount,
+      geometricMotionFallbackCount,
+      hybridFallbackCount,
+      blurredFallbackCount,
+      lowConfidenceCount,
+      averageImageOccupancyRatio: totalShots > 0 ? Number((occupancySum / totalShots).toFixed(2)) : 0,
+      cropDetectAppliedCount:
+        opts.cropDetectAppliedCount ?? project.errorReport?.reframingMetrics?.cropDetectAppliedCount ?? 0,
+    },
+    storyCoverage,
+    summary: {
+      totalParts: project.partCount,
+      totalSegments: project.scenes.length,
+      errorsCount,
+      warningsCount,
+      infoCount,
+    },
+    issues,
+    postRenderQc,
+  };
+}
+
+export function getProjectReferencePackStatus(projectId: string): {
+  status: RefPackJobState['status'];
+  progressPct: number;
+  message: string;
+  error?: string;
+  updatedAt: number;
+} {
+  const job = refPackJobs.get(projectId);
+  if (!job) {
+    return { status: 'idle', progressPct: 0, message: '', updatedAt: 0 };
+  }
+  return {
+    status: job.status,
+    progressPct: job.progressPct,
+    message: job.message,
+    error: job.error,
+    updatedAt: job.updatedAt,
+  };
+}
+
+export function cancelProjectReferencePackV3(projectId: string): boolean {
+  const job = refPackJobs.get(projectId);
+  if (!job || job.status !== 'generating' || !job.controller) return false;
+  job.controller.abort();
+  job.status = 'cancelled';
+  job.message = 'Generación de paquete visual cancelada.';
+  job.updatedAt = Date.now();
+  return true;
+}
+
+export function resolveSafeProjectRefPackFile(projectId: string, relativeFile: string): string | null {
+  if (!isValidCineStudioProjectId(projectId)) return null;
+  const refDir = path.join(getCineStudioProjectDir(projectId), 'refpack');
+  return resolveSafeRefPackArtifactPath(refDir, relativeFile);
+}
+
+export async function generateProjectReferencePackV3(
+  projectId: string,
+  opts?: {
+    profile?: CineStudioV3RefPackProfile;
+    budgetMb?: number;
+    srtText?: string;
+    srtOffsetMs?: number;
+    srtDriftRatio?: number;
+    rangeStartSec?: number;
+    rangeEndSec?: number;
+    refineStartSec?: number;
+    refineEndSec?: number;
+    maxFramesCap?: number;
+  }
+): Promise<GeneratedReferencePackV3Result | null> {
+  const project = await getCineStudioProject(projectId);
+  if (!project) return null;
+  const dir = getCineStudioProjectDir(projectId);
+  const resolved = await resolveWorkingSourceCandidate({ project });
+  if (!resolved.candidate) {
+    throw new Error('No se pudo resolver el vídeo de origen para generar el paquete visual de referencia.');
+  }
+
+  const prevJob = refPackJobs.get(projectId);
+  if (prevJob?.controller) {
+    prevJob.controller.abort();
+  }
+  const controller = new AbortController();
+  const state: RefPackJobState = {
+    status: 'generating',
+    progressPct: 4,
+    message: 'Iniciando análisis técnico local (ffprobe + cortes)...',
+    controller,
+    updatedAt: Date.now(),
+  };
+  refPackJobs.set(projectId, state);
+
+  const refOutputDir = path.join(dir, 'refpack');
+  const tempWorkDir = path.join(dir, `refwork_${Date.now()}`);
+  await fs.promises.mkdir(tempWorkDir, { recursive: true });
+
+  const srtPath = path.join(dir, 'subtitles.srt');
+  const srtText =
+    typeof opts?.srtText === 'string' && opts.srtText.trim()
+      ? opts.srtText
+      : fs.existsSync(srtPath)
+        ? await fs.promises.readFile(srtPath, 'utf8').catch(() => undefined)
+        : undefined;
+
+  const langNorm: 'ES' | 'LAT' | 'VOSE' | 'EN' =
+    project.preferLang === 'EN'
+      ? 'EN'
+      : project.preferLang === 'LAT'
+        ? 'LAT'
+        : project.preferLang === 'VOSE'
+          ? 'VOSE'
+          : 'ES';
+
+  try {
+    const result = await generateReferencePackV3({
+      projectId,
+      movieTitle: project.title,
+      movieYear: project.year,
+      language: langNorm,
+      partCount: project.partCount || 3,
+      resolution: project.resolution === '1080p' ? '1080x1920' : '720x1280',
+      sourceUrl: resolved.candidate.streamUrl,
+      headersArgs: resolved.sourceKind === 'synthetic' ? [] : resolved.candidate.headersArgs,
+      workDir: tempWorkDir,
+      outputDir: refOutputDir,
+      srtText,
+      srtOffsetMs: opts?.srtOffsetMs ?? project.srtOffsetMs ?? 0,
+      srtDriftRatio: opts?.srtDriftRatio ?? project.srtDriftRatio ?? 1.0,
+      profile: opts?.profile || 'light',
+      rangeStartSec: opts?.rangeStartSec,
+      rangeEndSec: opts?.rangeEndSec,
+      refineStartSec: opts?.refineStartSec,
+      refineEndSec: opts?.refineEndSec,
+      budgetMb: opts?.budgetMb,
+      maxFramesCap: opts?.maxFramesCap,
+      signal: controller.signal,
+      onProgress: (pct, msg) => {
+        state.progressPct = pct;
+        state.message = msg;
+        state.updatedAt = Date.now();
+      },
+    });
+
+    project.referencePackInfo = {
+      packVersion: '3.0',
+      profile: result.manifest.profile,
+      videoHash: result.manifest.videoHash,
+      generatedAt: result.manifest.generatedAt,
+      totalSizeBytes: result.manifest.totalSizeBytes,
+      scenesCount: result.manifest.counts.scenes,
+      framesCount: result.manifest.counts.frames,
+      sheetsCount: result.manifest.counts.sheets,
+      files: result.manifest.files,
+      splitVolumes: result.manifest.splitVolumes,
+    };
+    project.outputs = {
+      ...project.outputs,
+      referencePackUrl: `/api/cinestudio/projects/${encodeURIComponent(projectId)}/reference-pack`,
+    };
+    project.updatedAt = Date.now();
+    await persistProjectToDisk(project);
+    broadcastProjectUpdate(project);
+
+    state.status = 'completed';
+    state.progressPct = 100;
+    state.message = `Paquete visual V3 listo (${result.manifest.counts.frames} frames · ${result.manifest.counts.sheets} contact sheets).`;
+    state.controller = undefined;
+    state.updatedAt = Date.now();
+    return result;
+  } catch (err) {
+    if (controller.signal.aborted) {
+      state.status = 'cancelled';
+      state.message = 'Generación de paquete visual cancelada.';
+    } else {
+      state.status = 'failed';
+      state.error = (err as Error)?.message || 'Error generando el paquete visual V3';
+      state.message = state.error;
+    }
+    state.controller = undefined;
+    state.updatedAt = Date.now();
+    throw err;
+  } finally {
+    await fs.promises.rm(tempWorkDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+export async function buildProjectRepairPrompt(projectId: string): Promise<{
+  prompt: string;
+  report: CineStudioErrorReport;
+} | null> {
+  const project = await getCineStudioProject(projectId);
+  if (!project) return null;
+  const dir = getCineStudioProjectDir(projectId);
+  const report =
+    project.errorReport ||
+    (await buildProjectV3QaReport({
+      project,
+      projectDir: dir,
+      sourceDurationSec: project.analysis?.sourceDurationSec || 5400,
+      rawScriptJson: project.originalScriptJson,
+    }));
+  const previousJson =
+    project.originalScriptJson ||
+    (project.optimizedScriptV3 ? JSON.stringify(project.optimizedScriptV3, null, 2) : '') ||
+    (project.optimizedScriptV2 ? JSON.stringify(project.optimizedScriptV2, null, 2) : '{}');
+
+  const langNorm: 'ES' | 'LAT' | 'VOSE' | 'EN' =
+    project.preferLang === 'EN'
+      ? 'EN'
+      : project.preferLang === 'LAT'
+        ? 'LAT'
+        : project.preferLang === 'VOSE'
+          ? 'VOSE'
+          : 'ES';
+
+  const prompt = buildCineStudioV3RepairPrompt({
+    movieTitle: project.title,
+    previousJson,
+    qaReportJson: JSON.stringify(report, null, 2),
+    lang: langNorm,
+  });
+
+  return { prompt, report };
+}
+
+export function previewProjectSrtOffset(opts: {
+  srtText: string;
+  offsetMs: number;
+  driftRatio?: number;
+  videoDurationMs?: number;
+}) {
+  return previewSrtAlignmentCheckpoints(
+    opts.srtText,
+    opts.offsetMs,
+    opts.driftRatio ?? 1.0,
+    opts.videoDurationMs
+  );
 }
 
 export async function buildCineStudioReferencePack(

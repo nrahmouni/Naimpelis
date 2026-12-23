@@ -34,6 +34,7 @@ import {
   type CineStudioPartBannerStyle,
   type CineStudioProject,
   type CineStudioReframeMode,
+  type CineStudioResolution,
   type CineStudioSubtitlePreset,
 } from '../../../shared/cineStudioTypes';
 import { useCineStudioStore } from '../../store/useCineStudioStore';
@@ -50,7 +51,6 @@ import { MotionProgressRing } from '../../design-system/primitives/MotionProgres
 import { StudioMotionLayerEditor } from './StudioMotionLayerEditor';
 import { normalizeMotionLayers } from '../../../shared/studioMotionLayers';
 import {
-  buildMovieRecapChatPrompt,
   convertSubtitleToSrt,
   formatSubtitleSourceLabel,
   parseExternalRecapScriptJson,
@@ -58,9 +58,17 @@ import {
   type RemoteSubtitleTrack,
 } from '../../../shared/studioChatPrompt';
 import {
-  CINESTUDIO_V2_JSON_SCHEMA,
-  buildCineStudioV2ExampleJson,
-} from '../../../shared/cineStudioV2';
+  buildCineStudioV3MasterPrompt,
+  buildCineStudioV3MinimalExample,
+  CINESTUDIO_V3_EXPORT_PROFILES,
+  type CineStudioV3ExportQualityProfile,
+} from '../../../shared/cineStudioV3';
+import {
+  CineStudioQaAndRepairV3Panel,
+  CineStudioReferencePackV3Panel,
+  CineStudioSafeZoneOverlay,
+  CineStudioSrtOffsetPanel,
+} from './CineStudioV3Panels';
 
 interface CineStudioProWorldViewProps {
   lang: AppLanguage;
@@ -196,6 +204,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [voicePreviewBusy, setVoicePreviewBusy] = useState(false);
   const [newReframeMode, setNewReframeMode] = useState<CineStudioReframeMode>('cinematic_hybrid');
   const [newSubtitlePreset, setNewSubtitlePreset] = useState<CineStudioSubtitlePreset>('viral_karaoke');
+  const [newResolution, setNewResolution] = useState<CineStudioResolution>('720p');
+  const [newQualityProfile, setNewQualityProfile] = useState<CineStudioV3ExportQualityProfile>('light');
+  const [newTargetFps, setNewTargetFps] = useState<24 | 25 | 30>(24);
+  const [newMaxPartSizeMb, setNewMaxPartSizeMb] = useState<string>('');
+  const [refPackStep1Busy, setRefPackStep1Busy] = useState(false);
+  const [newSrtOffsetMs, setNewSrtOffsetMs] = useState<number>(0);
+  const [newSrtDriftRatio, setNewSrtDriftRatio] = useState<number>(1.0);
+  const [showSafeZoneGuides, setShowSafeZoneGuides] = useState<boolean>(false);
   const [externalScriptJson, setExternalScriptJson] = useState('');
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
   const [subtitleFile, setSubtitleFile] = useState<{
@@ -211,12 +227,6 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [lastDownloadedSubName, setLastDownloadedSubName] = useState<string | null>(null);
   const [promptCopied, setPromptCopied] = useState(false);
   const [showPromptPreview, setShowPromptPreview] = useState(false);
-  const [refPackIntervalSec, setRefPackIntervalSec] = useState<2 | 5 | 10>(5);
-  const [refPackBusy, setRefPackBusy] = useState(false);
-  const [showReportDetails, setShowReportDetails] = useState(false);
-  const [reportCopied, setReportCopied] = useState(false);
-  const [showReimportBox, setShowReimportBox] = useState(false);
-  const [reimportJsonText, setReimportJsonText] = useState('');
 
   const [playheadSec, setPlayheadSec] = useState(0);
   const [monitorMode, setMonitorMode] = useState<'storyboard' | 'clip_preview' | 'rendered'>('storyboard');
@@ -237,7 +247,6 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
   const toastTimerRef = useRef<number | null>(null);
   const promptCopiedTimerRef = useRef<number | null>(null);
-  const reportCopiedTimerRef = useRef<number | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
   const subSearchAbortRef = useRef<AbortController | null>(null);
   const subAutoLoadAbortRef = useRef<AbortController | null>(null);
@@ -248,6 +257,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const searchDebounceRef = useRef<number | null>(null);
   const prevProjectIdRef = useRef<string | null>(null);
   const prevProjectStatusRef = useRef<string | null>(null);
+  const keepCreateStepRef = useRef<boolean>(false);
 
   const isChosenSeries = Boolean(chosenMovie && (chosenMovie.mediaType === 'tv' || searchMediaKind === 'tv'));
   const storyMovieKey = chosenMovie
@@ -292,9 +302,6 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       if (promptCopiedTimerRef.current !== null) {
         window.clearTimeout(promptCopiedTimerRef.current);
       }
-      if (reportCopiedTimerRef.current !== null) {
-        window.clearTimeout(reportCopiedTimerRef.current);
-      }
     };
   }, [loadProjects]);
 
@@ -302,7 +309,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     if (activeProject && activeProject.id !== prevProjectIdRef.current) {
       prevProjectIdRef.current = activeProject.id;
       prevProjectStatusRef.current = activeProject.status;
-      setMobileStep('parts');
+      if (keepCreateStepRef.current) {
+        keepCreateStepRef.current = false;
+      } else {
+        setMobileStep('parts');
+      }
       setActivePartTab(0);
       setClipPreviewLoading(false);
       setActiveRenderedPartUrl(activeProject.outputs.parts[0]?.videoUrl || null);
@@ -617,7 +628,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
   const chatPromptText = useMemo(() => {
     if (!chosenMovie) return '';
-    return buildMovieRecapChatPrompt({
+    return buildCineStudioV3MasterPrompt({
       title: chosenMovie.title,
       year: chosenMovie.year,
       mediaType: isChosenSeries ? 'tv' : 'movie',
@@ -627,6 +638,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       targetDurationMin: newDurationMin,
       lang: newPreferLang,
       spoilerFree: newSpoilerFree,
+      resolution: newResolution === '1080p' ? '1080x1920' : '720x1280',
+      hasVisualReferencePack: true,
       srtFileName:
         lastDownloadedSubName ||
         currentSubName ||
@@ -648,6 +661,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     newDurationMin,
     newPreferLang,
     newSpoilerFree,
+    newResolution,
     lastDownloadedSubName,
     currentSubName,
     preferredSubTrack,
@@ -692,70 +706,6 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     link.click();
     document.body.removeChild(link);
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
-  };
-
-  const handleDownloadReferencePack = async () => {
-    if (!activeProject || refPackBusy) return;
-    setRefPackBusy(true);
-    try {
-      const url = `/api/cinestudio/projects/${encodeURIComponent(
-        activeProject.id
-      )}/reference-pack?intervalSec=${refPackIntervalSec}`;
-      const res = await fetch(url);
-      if (!res.ok) {
-        notify('No se pudo generar el Paquete de Referencia (.ZIP).');
-        return;
-      }
-      const blob = await res.blob();
-      const safeBase =
-        activeProject.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 28) || 'proyecto';
-      const fileName = `CineStudio_RefPack_${safeBase}_${refPackIntervalSec}s.zip`;
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 10_000);
-      notify(`Paquete de referencia descargado (${fileName}).`);
-    } catch {
-      notify('Error descargando el paquete de referencia.');
-    } finally {
-      setRefPackBusy(false);
-    }
-  };
-
-  const handleCopyErrorReportJson = async () => {
-    if (!activeProject?.errorReport) return;
-    const ok = await copyTextToClipboard(JSON.stringify(activeProject.errorReport, null, 2));
-    if (!ok) {
-      notify('No se pudo copiar el informe JSON.');
-      return;
-    }
-    setReportCopied(true);
-    if (reportCopiedTimerRef.current !== null) {
-      window.clearTimeout(reportCopiedTimerRef.current);
-    }
-    reportCopiedTimerRef.current = window.setTimeout(() => {
-      setReportCopied(false);
-      reportCopiedTimerRef.current = null;
-    }, 2400);
-    notify('Informe JSON copiado. Pégalo en tu IA externa para corregir cualquier incidencia.');
-  };
-
-  const handleReimportCorrectedSubmit = async () => {
-    const trimmed = reimportJsonText.trim();
-    if (!trimmed) {
-      notify('Pega o sube un JSON corregido primero.');
-      return;
-    }
-    const ok = await reimportScriptJson(trimmed);
-    if (ok) {
-      setShowReimportBox(false);
-      setReimportJsonText('');
-      notify('JSON corregido reimportado. Pulsa Exportar para regenerar los MP4.');
-    }
   };
 
   const handlePreviewVoice = async () => {
@@ -817,7 +767,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const handleCopyChatPrompt = async (customFileName?: string | null) => {
     if (!chosenMovie) return;
     const textToCopy = customFileName
-      ? buildMovieRecapChatPrompt({
+      ? buildCineStudioV3MasterPrompt({
           title: chosenMovie.title,
           year: chosenMovie.year,
           mediaType: isChosenSeries ? 'tv' : 'movie',
@@ -827,6 +777,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           targetDurationMin: newDurationMin,
           lang: newPreferLang,
           spoilerFree: newSpoilerFree,
+          resolution: newResolution === '1080p' ? '1080x1920' : '720x1280',
+          hasVisualReferencePack: true,
           srtFileName: customFileName,
         })
       : chatPromptText;
@@ -990,6 +942,98 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     }, 180);
   };
 
+  const expectedStep1Title = chosenMovie
+    ? isChosenSeries
+      ? `${chosenMovie.title} · T${seriesSeason}E${seriesEpisode}`
+      : chosenMovie.title
+    : '';
+  const matchingStep1Project =
+    activeProject &&
+    chosenMovie &&
+    ((chosenMovie.tmdbId &&
+      activeProject.tmdbId === chosenMovie.tmdbId &&
+      (!isChosenSeries ||
+        (activeProject.season === seriesSeason && activeProject.episode === seriesEpisode))) ||
+      activeProject.title.toLowerCase() === expectedStep1Title.toLowerCase())
+      ? activeProject
+      : null;
+
+  const parsedMaxPartSizeMb = (() => {
+    const trimmed = newMaxPartSizeMb.trim();
+    if (!trimmed) return undefined;
+    const n = Number(trimmed);
+    if (!Number.isFinite(n) || n < 5 || n > 250) return undefined;
+    return Math.round(n);
+  })();
+
+  const handlePrepareStep1RefPackProject = async () => {
+    if (!chosenMovie || refPackStep1Busy) return;
+    setRefPackStep1Busy(true);
+    keepCreateStepRef.current = true;
+    try {
+      const created = await analyzeMovie({
+        title: expectedStep1Title || chosenMovie.title,
+        origTitle: chosenMovie.originalTitle || chosenMovie.title,
+        year: chosenMovie.year,
+        tmdbId: chosenMovie.tmdbId,
+        mediaType: isChosenSeries ? 'tv' : 'movie',
+        season: isChosenSeries ? seriesSeason : undefined,
+        episode: isChosenSeries ? seriesEpisode : undefined,
+        poster: chosenMovie.poster,
+        preferLang: newPreferLang,
+        partCount: newPartCount,
+        targetDurationMin: newDurationMin,
+        timedSubtitlesText: currentSubContent,
+        aspectRatio: '9:16',
+        resolution: newResolution,
+        exportQualityProfile: newQualityProfile,
+        maxPartSizeMb: parsedMaxPartSizeMb,
+        targetFps: newTargetFps,
+        srtOffsetMs: newSrtOffsetMs,
+        srtDriftRatio: newSrtDriftRatio,
+        reframeMode: newReframeMode,
+        narrativeStyle: 'no_narrator',
+        narrationEnabled: false,
+        voiceProvider: 'edge',
+        voiceId: selectedVoiceId,
+        viralFactoryMode: true,
+        editorialEvidence: true,
+        viralTemplate: 'part_series_original',
+        viralAudioMode: 'original_only',
+        colorGrade: 'topaz_4k_crisp',
+        partBannerStyle: 'floating_pill',
+        subtitlePreset: newSubtitlePreset,
+        cliffhangerOutroBadge: false,
+        showMovieTitle: false,
+        showPartNumber: true,
+        showProgressBar: false,
+        optimizeRepeatedCamera: true,
+        separateParts: true,
+        combinedVideo: false,
+        antiCopyrightConfig: {
+          dynamicZoom: false,
+          subtleSpeedBoost: false,
+          horizontalFlip: false,
+        },
+        tiktokCensorSubtitles: false,
+        mysteryNoTitleMode: false,
+        coldOpenNoSubsSec: 0,
+        spoilerFree: newSpoilerFree,
+        movidyUrl: chosenMovie.movidyUrl,
+        gnulaUrl: chosenMovie.gnulaUrl,
+        vestUrl: chosenMovie.vestUrl,
+        directUrl: chosenMovie.directPlaybackUrl,
+      });
+      if (created) {
+        notify('Base del proyecto lista. Pulsa "Generar Paquete Visual V3" aquí arriba.');
+      } else {
+        keepCreateStepRef.current = false;
+      }
+    } finally {
+      setRefPackStep1Busy(false);
+    }
+  };
+
   // Unified Studio Pro pipeline:
   // Supports Movies + Series episodes, external Chat AI JSON scripts (human neural voice + real movie clips),
   // or fast automatic original-audio cuts. Zero native AI API calls.
@@ -1007,6 +1051,39 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     const usingJsonScript = parsedExternalScriptState.kind === 'valid';
     triggerHaptic('medium');
     setMobileStep('parts');
+
+    if (
+      usingJsonScript &&
+      matchingStep1Project &&
+      matchingStep1Project.status !== 'analyzing' &&
+      matchingStep1Project.referencePackInfo
+    ) {
+      await patchProject(
+        {
+          resolution: newResolution,
+          exportQualityProfile: newQualityProfile,
+          maxPartSizeMb: parsedMaxPartSizeMb,
+          targetFps: newTargetFps,
+          srtOffsetMs: newSrtOffsetMs,
+          srtDriftRatio: newSrtDriftRatio,
+          reframeMode: newReframeMode,
+          subtitlePreset: newSubtitlePreset,
+          voiceId: selectedVoiceId,
+        },
+        false
+      );
+      const ok = await reimportScriptJson(externalScriptJson.trim());
+      if (ok) {
+        setSeedMovie(null);
+        setSearchHits([]);
+        setMonitorMode('storyboard');
+        setActiveRenderedPartUrl(null);
+        setActivePartTab(0);
+        notify(`Guion JSON V3 importado sobre ${matchingStep1Project.title} con validación de Reference Pack.`);
+      }
+      return;
+    }
+
     const created = await analyzeMovie({
       title: isChosenSeries ? `${title} · T${seriesSeason}E${seriesEpisode}` : title,
       origTitle: movie.originalTitle || movie.title,
@@ -1024,6 +1101,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       timedSubtitlesText: currentSubContent,
       externalScriptJson: usingJsonScript ? externalScriptJson.trim() : undefined,
       aspectRatio: '9:16',
+      resolution: newResolution,
+      exportQualityProfile: newQualityProfile,
+      maxPartSizeMb: parsedMaxPartSizeMb,
+      targetFps: newTargetFps,
+      srtOffsetMs: newSrtOffsetMs,
+      srtDriftRatio: newSrtDriftRatio,
       reframeMode: newReframeMode,
       narrativeStyle: usingJsonScript ? 'viral_fast' : 'no_narrator',
       narrationEnabled: usingJsonScript ? parsedExternalScriptState.parsed.narratorCount > 0 : false,
@@ -1733,7 +1816,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="text-xs font-semibold text-zinc-300 block mb-1.5">
                 Estilo de subtítulos
@@ -1750,11 +1833,87 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 ))}
               </select>
             </div>
-            <div className="flex items-end">
-              <div className="w-full min-h-[46px] px-3 py-2 rounded-xl bg-[#07080D] border border-white/[0.08] text-[11px] text-zinc-400 flex items-center">
-                CineStudio Pro 2.0 · 1080p 9:16 · Normalización -14 LUFS · Partes MP4 independientes
-              </div>
+            <div>
+              <label className="text-xs font-semibold text-zinc-300 block mb-1.5">
+                Resolución efectiva (9:16)
+              </label>
+              <select
+                aria-label="Resolución efectiva de exportación"
+                value={newResolution}
+                onChange={(e) => setNewResolution(e.target.value as CineStudioResolution)}
+                className="w-full min-h-[46px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs sm:text-sm font-semibold text-white"
+              >
+                <option value="720p">720×1280 · Recomendado ligero</option>
+                <option value="1080p">1080×1920 · Full HD (más peso)</option>
+              </select>
             </div>
+            <div>
+              <label className="text-xs font-semibold text-zinc-300 block mb-1.5">
+                Perfil de peso / compresión
+              </label>
+              <select
+                aria-label="Perfil de calidad de exportación"
+                value={newQualityProfile}
+                onChange={(e) =>
+                  setNewQualityProfile(e.target.value as CineStudioV3ExportQualityProfile)
+                }
+                className="w-full min-h-[46px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs sm:text-sm font-semibold text-white"
+              >
+                <option value="light">
+                  Ligero (~{newResolution === '1080p' ? CINESTUDIO_V3_EXPORT_PROFILES.light.estimatedMbPerMin1080 : CINESTUDIO_V3_EXPORT_PROFILES.light.estimatedMbPerMin720} MB/min)
+                </option>
+                <option value="balanced">
+                  Equilibrado (~{newResolution === '1080p' ? CINESTUDIO_V3_EXPORT_PROFILES.balanced.estimatedMbPerMin1080 : CINESTUDIO_V3_EXPORT_PROFILES.balanced.estimatedMbPerMin720} MB/min)
+                </option>
+                <option value="high">
+                  Alta (~{newResolution === '1080p' ? CINESTUDIO_V3_EXPORT_PROFILES.high.estimatedMbPerMin1080 : CINESTUDIO_V3_EXPORT_PROFILES.high.estimatedMbPerMin720} MB/min)
+                </option>
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-semibold text-zinc-300 block mb-1.5" htmlFor="cinestudio-target-fps">
+                FPS de exportación
+              </label>
+              <select
+                id="cinestudio-target-fps"
+                aria-label="FPS de exportación"
+                value={newTargetFps}
+                onChange={(e) => setNewTargetFps((Number(e.target.value) as 24 | 25 | 30) || 24)}
+                className="w-full min-h-[44px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs sm:text-sm font-semibold text-white"
+              >
+                <option value={24}>24 fps · Cine nativo</option>
+                <option value={25}>25 fps · PAL / Europeo</option>
+                <option value={30}>30 fps · Redes / Fluido</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-zinc-300 block mb-1.5" htmlFor="cinestudio-max-part-mb">
+                Límite máx. por parte (MB, opcional)
+              </label>
+              <input
+                id="cinestudio-max-part-mb"
+                type="number"
+                min={5}
+                max={250}
+                placeholder="Auto (sin tope estricto)"
+                value={newMaxPartSizeMb}
+                onChange={(e) => setNewMaxPartSizeMb(e.target.value)}
+                className="w-full min-h-[44px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs sm:text-sm font-mono text-white placeholder:text-zinc-500"
+              />
+            </div>
+          </div>
+          <div className="px-3 py-2 rounded-xl bg-[#07080D] border border-white/[0.08] text-[11px] text-zinc-400 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              CineStudio Pro 3.0 · {newResolution === '1080p' ? '1080×1920' : '720×1280'} 9:16 · {newTargetFps} fps · EBU R128 -14 LUFS · Cero IA interna
+            </span>
+            <span className="font-mono text-emerald-300">
+              ~{newResolution === '1080p'
+                ? CINESTUDIO_V3_EXPORT_PROFILES[newQualityProfile].estimatedMbPerMin1080
+                : CINESTUDIO_V3_EXPORT_PROFILES[newQualityProfile].estimatedMbPerMin720}{' '}
+              MB/min estimado
+            </span>
           </div>
 
           {chosenMovie && (
@@ -1839,7 +1998,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </button>
               </div>
 
-              {/* V2 External AI helper downloads */}
+              {/* V3 External AI helper downloads */}
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
@@ -1848,52 +2007,77 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       chosenMovie.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 28) || 'pelicula';
                     triggerTextFileDownload(
                       chatPromptText,
-                      `CineStudio_Prompt_V2_${safeBase}.txt`,
-                      'text/plain;charset=utf-8'
+                      `PROMPT_MAESTRO_V3_${safeBase}.md`,
+                      'text/markdown;charset=utf-8'
                     );
-                    notify('Prompt V2 (.txt) descargado.');
+                    notify('PROMPT_MAESTRO.md (V3) descargado.');
                   }}
                   className="min-h-8 px-2.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3 h-3" />
-                  <span>Prompt (.txt)</span>
+                  <span>PROMPT_MAESTRO.md</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    triggerTextFileDownload(
-                      JSON.stringify(CINESTUDIO_V2_JSON_SCHEMA, null, 2),
-                      'cinestudio_pro_v2_schema.json',
-                      'application/json;charset=utf-8'
-                    );
-                    notify('Esquema JSON V2 descargado.');
-                  }}
-                  className="min-h-8 px-2.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1.5 cursor-pointer"
+                <a
+                  href="/api/cinestudio/schema-v3.json?download=1"
+                  download="JSON_V3_SCHEMA.json"
+                  className="min-h-8 px-2.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1.5"
                 >
                   <Download className="w-3 h-3" />
-                  <span>Esquema V2 (.json)</span>
-                </button>
+                  <span>JSON_V3_SCHEMA.json</span>
+                </a>
                 <button
                   type="button"
                   onClick={() => {
-                    const example = buildCineStudioV2ExampleJson({
+                    const example = buildCineStudioV3MinimalExample({
                       title: chosenMovie.title,
                       year: chosenMovie.year,
-                      lang: newPreferLang,
+                      lang: newPreferLang === 'EN' ? 'EN' : 'ES',
                     });
                     triggerTextFileDownload(
                       JSON.stringify(example, null, 2),
-                      'cinestudio_pro_v2_example.json',
+                      'example_v3.json',
                       'application/json;charset=utf-8'
                     );
-                    notify('Ejemplo JSON V2 descargado.');
+                    notify('Ejemplo JSON V3 descargado.');
                   }}
                   className="min-h-8 px-2.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Download className="w-3 h-3" />
-                  <span>Ejemplo V2 (.json)</span>
+                  <span>example_v3.json</span>
                 </button>
               </div>
+
+              {matchingStep1Project && matchingStep1Project.status !== 'analyzing' ? (
+                <CineStudioReferencePackV3Panel
+                  project={matchingStep1Project}
+                  notify={notify}
+                  onVerifiedDownload={handleVerifiedDownload}
+                  downloadingKey={downloadingKey}
+                />
+              ) : (
+                <div className="pt-2 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-zinc-400">
+                    ¿Quieres exportar primero el Paquete Visual V3 (contact sheets + scene_index.json ZIP) para tu IA externa?
+                  </span>
+                  <button
+                    type="button"
+                    disabled={refPackStep1Busy || analyzing}
+                    onClick={() => void handlePrepareStep1RefPackProject()}
+                    className="min-h-8 px-3 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/35 disabled:opacity-50 text-[11px] font-bold text-emerald-100 inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {refPackStep1Busy || (matchingStep1Project?.status === 'analyzing') ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-300" />
+                    ) : (
+                      <FileArchive className="w-3.5 h-3.5 text-emerald-300" />
+                    )}
+                    <span>
+                      {refPackStep1Busy || matchingStep1Project?.status === 'analyzing'
+                        ? 'Preparando fuente...'
+                        : 'Preparar Paquete Visual V3 (ZIP frames)'}
+                    </span>
+                  </button>
+                </div>
+              )}
 
               {showPromptPreview && (
                 <textarea
@@ -2025,18 +2209,27 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               </div>
 
               {currentSubName && (
-                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-400/25 text-xs text-emerald-200">
-                  <span className="truncate">Cargado en Estudio: {currentSubName}</span>
-                  <button
-                    type="button"
-                    className="underline text-zinc-300 shrink-0 cursor-pointer"
-                    onClick={() => {
-                      setSubtitleFile({ movieKey: storyMovieKey });
-                      setLastDownloadedSubName(null);
-                    }}
-                  >
-                    Quitar
-                  </button>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-400/25 text-xs text-emerald-200">
+                    <span className="truncate">Cargado en Estudio: {currentSubName}</span>
+                    <button
+                      type="button"
+                      className="underline text-zinc-300 shrink-0 cursor-pointer"
+                      onClick={() => {
+                        setSubtitleFile({ movieKey: storyMovieKey });
+                        setLastDownloadedSubName(null);
+                      }}
+                    >
+                      Quitar
+                    </button>
+                  </div>
+                  <CineStudioSrtOffsetPanel
+                    srtText={currentSubContent}
+                    offsetMs={newSrtOffsetMs}
+                    driftRatio={newSrtDriftRatio}
+                    onChangeOffsetMs={setNewSrtOffsetMs}
+                    onChangeDriftRatio={setNewSrtDriftRatio}
+                  />
                 </div>
               )}
 
@@ -2096,14 +2289,31 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 />
 
                 {parsedExternalScriptState.kind === 'valid' && (
-                  <div className="px-3 py-2 rounded-lg bg-emerald-500/12 border border-emerald-400/35 text-xs text-emerald-200 space-y-0.5">
-                    <p className="font-semibold">
-                      ✓ Guion JSON válido: {parsedExternalScriptState.parsed.parts.length}{' '}
-                      {parsedExternalScriptState.parsed.parts.length === 1 ? 'parte' : 'partes'} ·{' '}
-                      {parsedExternalScriptState.parsed.narratorCount} narraciones con voz humana +{' '}
-                      {parsedExternalScriptState.parsed.clipCount} escenas originales (~
-                      {formatSecClock(parsedExternalScriptState.parsed.estimatedDurationSec)})
-                    </p>
+                  <div className="px-3 py-2 rounded-lg bg-emerald-500/12 border border-emerald-400/35 text-xs text-emerald-200 space-y-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/40 font-mono text-[10px] font-bold text-emerald-100">
+                        {parsedExternalScriptState.parsed.migratedFrom
+                          ? `V${parsedExternalScriptState.parsed.migratedFrom} → V3`
+                          : `JSON V${parsedExternalScriptState.parsed.schemaVersion}`}
+                      </span>
+                      <p className="font-semibold">
+                        ✓ Guion válido: {parsedExternalScriptState.parsed.parts.length}{' '}
+                        {parsedExternalScriptState.parsed.parts.length === 1 ? 'parte' : 'partes'} ·{' '}
+                        {parsedExternalScriptState.parsed.narratorCount} narraciones +{' '}
+                        {parsedExternalScriptState.parsed.clipCount} clips (~
+                        {formatSecClock(parsedExternalScriptState.parsed.estimatedDurationSec)})
+                      </p>
+                    </div>
+                    {parsedExternalScriptState.parsed.srtOnlyLimitedMode && (
+                      <p className="text-[11px] text-amber-200">
+                        Aviso: modo limitado solo SRT (tomas marcadas unverified). Para verificar encuadre real, genera el Paquete Visual V3 aquí arriba en el paso 1 o en el panel de exportación.
+                      </p>
+                    )}
+                    {parsedExternalScriptState.parsed.storyCoverage && (
+                      <p className="text-[10px] text-zinc-300">
+                        {parsedExternalScriptState.parsed.storyCoverage.declaredBeatsCount} storyBeats declarados (verificación declarativa de la IA externa).
+                      </p>
+                    )}
                     {parsedExternalScriptState.parsed.warnings.length > 0 && (
                       <p className="text-[11px] text-amber-200">
                         {parsedExternalScriptState.parsed.warnings[0]}
@@ -2329,16 +2539,20 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         text={selectedScene.subtitleText || ''}
                       />
                     )}
+                    <CineStudioSafeZoneOverlay
+                      scene={selectedScene}
+                      visible={showSafeZoneGuides}
+                    />
                   </div>
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-4 gap-1.5">
                 <button
                   type="button"
                   onClick={handleOpenClipPreview}
                   disabled={!selectedScene || clipPreviewLoading}
-                  className="min-h-[42px] px-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-white text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  className="min-h-[42px] px-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
                   <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>Probar</span>
@@ -2347,14 +2561,26 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   type="button"
                   onClick={() => void handleRunBeatSync()}
                   disabled={beatSyncLoading || isRendering}
-                  className="min-h-[42px] px-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-sky-200 text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-45"
+                  className="min-h-[42px] px-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-sky-200 text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-45"
                 >
                   {beatSyncLoading ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
                   ) : (
                     <Activity className="w-3.5 h-3.5 shrink-0" />
                   )}
-                  <span>Beat Sync</span>
+                  <span>Beats</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSafeZoneGuides((v) => !v)}
+                  className={`min-h-[42px] px-2 rounded-xl border text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                    showSafeZoneGuides
+                      ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                      : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.1] text-zinc-200'
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>Guías</span>
                 </button>
                 <button
                   type="button"
@@ -2362,7 +2588,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     setMonitorMode('storyboard');
                     setActiveRenderedPartUrl(null);
                   }}
-                  className="min-h-[42px] px-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                  className="min-h-[42px] px-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
                 >
                   <Film className="w-3.5 h-3.5 text-rose-400 shrink-0" />
                   <span>Portada</span>
@@ -2488,38 +2714,50 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             : 'bg-[#07080D] border-white/[0.08]'
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-mono text-xs sm:text-sm font-black text-rose-400">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                            <span className="font-mono text-xs sm:text-sm font-black text-rose-400 whitespace-nowrap">
                               PARTE {card.partNumber}/{card.totalParts}
                             </span>
-                            <span className="text-zinc-600">·</span>
-                            <span className="font-mono text-xs text-emerald-300 font-semibold tabular-nums">
+                            <span className="text-zinc-600" aria-hidden="true">·</span>
+                            <span className="font-mono text-xs text-emerald-300 font-semibold tabular-nums whitespace-nowrap">
                               {rendered ? '' : '~'}
                               {formatSecClock(durationSec)}
                             </span>
                             {rendered && (
-                              <span className="font-mono text-xs text-zinc-400 tabular-nums">
+                              <span className="font-mono text-xs text-zinc-400 tabular-nums whitespace-nowrap">
                                 · {(rendered.sizeBytes / (1024 * 1024)).toFixed(1)} MB
                               </span>
                             )}
                           </div>
-                          {rendered ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {rendered ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActivePartTab(card.partIndex);
+                                  setActiveRenderedPartUrl(rendered.videoUrl);
+                                  setMonitorMode('rendered');
+                                }}
+                                className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                <Play className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                                <span>Ver</span>
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-zinc-400 whitespace-nowrap">{card.sceneCount} tomas</span>
+                            )}
                             <button
                               type="button"
-                              onClick={() => {
-                                setActivePartTab(card.partIndex);
-                                setActiveRenderedPartUrl(rendered.videoUrl);
-                                setMonitorMode('rendered');
-                              }}
-                              className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
+                              disabled={isRendering}
+                              onClick={() => void startRender({ partNumber: card.partNumber })}
+                              title={`Re-renderizar solo la Parte ${card.partNumber}`}
+                              className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] disabled:opacity-40 border border-white/[0.1] text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                             >
-                              <Play className="w-3.5 h-3.5 text-rose-400" />
-                              <span>Ver</span>
+                              <RefreshCw className="w-3 h-3 text-sky-400 shrink-0" />
+                              <span>Re-render P{card.partNumber}</span>
                             </button>
-                          ) : (
-                            <span className="text-[11px] text-zinc-400">{card.sceneCount} tomas</span>
-                          )}
+                          </div>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
@@ -2727,291 +2965,93 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   </div>
                 )}
 
-                {/* V2 Artifact & Reference Pack Toolbar */}
-                <div className="pt-3 border-t border-white/[0.08] space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold text-zinc-300">
-                      Paquete de Referencia para IA externa (.ZIP con frames + .SRT + esquema V2)
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <select
-                        aria-label="Intervalo de fotogramas de referencia"
-                        value={refPackIntervalSec}
-                        onChange={(e) =>
-                          setRefPackIntervalSec(Number(e.target.value) as 2 | 5 | 10)
-                        }
-                        className="min-h-8 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white"
-                      >
-                        <option value={2}>Cada 2s</option>
-                        <option value={5}>Cada 5s</option>
-                        <option value={10}>Cada 10s</option>
-                      </select>
-                      <button
-                        type="button"
-                        disabled={refPackBusy}
-                        onClick={() => void handleDownloadReferencePack()}
-                        className="min-h-8 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] disabled:opacity-50 border border-white/[0.12] text-[11px] font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        {refPackBusy ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <FileArchive className="w-3.5 h-3.5 text-emerald-400" />
-                        )}
-                        <span>{refPackBusy ? 'Empaquetando…' : 'Pack Referencia .ZIP'}</span>
-                      </button>
-                    </div>
-                  </div>
+                {/* V3 Visual Reference Package + Artifact Toolbar */}
+                <CineStudioReferencePackV3Panel
+                  project={activeProject}
+                  notify={notify}
+                  onVerifiedDownload={handleVerifiedDownload}
+                  downloadingKey={downloadingKey}
+                />
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {activeProject.outputs.originalJsonUrl && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handleVerifiedDownload(
-                            activeProject.outputs.originalJsonUrl || '',
-                            'original_script.json',
-                            'orig-json'
-                          )
-                        }
-                        className="min-h-8 px-2.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>JSON Original</span>
-                      </button>
-                    )}
-                    {activeProject.outputs.optimizedJsonUrl && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handleVerifiedDownload(
-                            activeProject.outputs.optimizedJsonUrl || '',
-                            'optimized_script_v2.json',
-                            'opt-json'
-                          )
-                        }
-                        className="min-h-8 px-2.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>JSON V2</span>
-                      </button>
-                    )}
-                    {activeProject.outputs.srtUrl && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handleVerifiedDownload(
-                            activeProject.outputs.srtUrl || '',
-                            `${activeProject.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24)}.srt`,
-                            'srt'
-                          )
-                        }
-                        className="min-h-8 px-2.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>.SRT</span>
-                      </button>
-                    )}
-                    {activeProject.outputs.assUrl && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void handleVerifiedDownload(
-                            activeProject.outputs.assUrl || '',
-                            `${activeProject.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24)}.ass`,
-                            'ass'
-                          )
-                        }
-                        className="min-h-8 px-2.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Download className="w-3 h-3" />
-                        <span>.ASS</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Bidirectional Error & Technical QC Report Card */}
-              {activeProject.errorReport && (
-                <div className="rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={`px-2 py-0.5 rounded-md font-mono text-[10px] font-bold uppercase ${
-                          activeProject.errorReport.status === 'ok'
-                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
-                            : activeProject.errorReport.status === 'warnings'
-                              ? 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
-                              : 'bg-rose-500/20 text-rose-200 border border-rose-400/40'
-                        }`}
-                      >
-                        {activeProject.errorReport.status === 'ok'
-                          ? 'QC OK'
-                          : activeProject.errorReport.status === 'warnings'
-                            ? 'Avisos'
-                            : 'Requiere corrección'}
-                      </span>
-                      <h4 className="text-xs sm:text-sm font-bold text-white truncate">
-                        Informe de Validación y Calidad (JSON para IA)
-                      </h4>
-                    </div>
-                    <span className="font-mono text-[11px] text-zinc-400 tabular-nums">
-                      {activeProject.errorReport.summary.errorsCount} err ·{' '}
-                      {activeProject.errorReport.summary.warningsCount} avisos
-                    </span>
-                  </div>
-
-                  {activeProject.errorReport.postRenderQc &&
-                    activeProject.errorReport.postRenderQc.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {activeProject.errorReport.postRenderQc.map((qc) => (
-                          <span
-                            key={`qc-p-${qc.partNumber}`}
-                            className={`px-2 py-1 rounded-lg border font-mono text-[10px] ${
-                              qc.passed
-                                ? 'bg-emerald-500/10 border-emerald-400/30 text-emerald-200'
-                                : 'bg-amber-500/10 border-amber-400/30 text-amber-200'
-                            }`}
-                          >
-                            P{qc.partNumber}: {qc.width}×{qc.height} · {Math.round(qc.durationSec)}s ·{' '}
-                            {qc.targetLufs} LUFS{qc.blackFrameDetected ? ' · Negro' : ''}
-                            {qc.silenceDetected ? ' · Silencio' : ''}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyErrorReportJson()}
-                      className={`min-h-9 px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
-                        reportCopied
-                          ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
-                          : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.12] text-white'
-                      }`}
-                    >
-                      {reportCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{reportCopied ? 'Informe copiado' : 'Copiar Informe JSON'}</span>
-                    </button>
-
+                <div className="pt-2 flex flex-wrap items-center gap-1.5">
+                  {activeProject.outputs.originalJsonUrl && (
                     <button
                       type="button"
                       onClick={() =>
                         void handleVerifiedDownload(
-                          `/api/cinestudio/projects/${encodeURIComponent(activeProject.id)}/report?download=1`,
-                          `CineStudio_ErrorReport_${activeProject.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24)}.json`,
-                          'report-json'
+                          activeProject.outputs.originalJsonUrl || '',
+                          'original_script.json',
+                          'orig-json'
                         )
                       }
-                      className="min-h-9 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-8 px-2.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Descargar JSON</span>
+                      <Download className="w-3 h-3" />
+                      <span>JSON Original</span>
                     </button>
-
+                  )}
+                  {activeProject.outputs.optimizedJsonUrl && (
                     <button
                       type="button"
-                      onClick={() => setShowReimportBox((v) => !v)}
-                      className="min-h-9 px-3 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/40 text-xs font-bold text-emerald-200 inline-flex items-center gap-1.5 cursor-pointer"
+                      onClick={() =>
+                        void handleVerifiedDownload(
+                          activeProject.outputs.optimizedJsonUrl || '',
+                          activeProject.optimizedScriptV3
+                            ? 'optimized_script_v3.json'
+                            : 'optimized_script_v2.json',
+                          'opt-json'
+                        )
+                      }
+                      className="min-h-8 px-2.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1 cursor-pointer"
                     >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Reimportar JSON corregido</span>
+                      <Download className="w-3 h-3" />
+                      <span>{activeProject.optimizedScriptV3 ? 'JSON V3' : 'JSON V2'}</span>
                     </button>
-
-                    {activeProject.errorReport.issues.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setShowReportDetails((v) => !v)}
-                        className="min-h-9 px-2.5 rounded-lg text-xs font-semibold text-zinc-400 hover:text-white inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        {showReportDetails ? (
-                          <ChevronUp className="w-3.5 h-3.5" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5" />
-                        )}
-                        <span>
-                          {showReportDetails
-                            ? 'Ocultar incidencias'
-                            : `Ver ${activeProject.errorReport.issues.length} incidencias`}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-
-                  {showReportDetails && activeProject.errorReport.issues.length > 0 && (
-                    <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
-                      {activeProject.errorReport.issues.map((issue, idx) => (
-                        <div
-                          key={`${issue.segmentId}-${issue.code}-${idx}`}
-                          className={`p-2.5 rounded-lg border text-[11px] space-y-0.5 ${
-                            issue.severity === 'error'
-                              ? 'bg-rose-950/35 border-rose-500/35 text-rose-100'
-                              : 'bg-amber-950/25 border-amber-500/30 text-amber-100'
-                          }`}
-                        >
-                          <p className="font-mono font-bold">
-                            P{issue.part} · {issue.segmentId} · {issue.code}
-                          </p>
-                          <p>{issue.message}</p>
-                          <p className="text-zinc-300">Sugerencia: {issue.suggestedAction}</p>
-                        </div>
-                      ))}
-                    </div>
                   )}
-
-                  {showReimportBox && (
-                    <div className="pt-2 border-t border-white/[0.08] space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-zinc-200">
-                          Pega o sube el JSON corregido (reutiliza voces ya generadas sin cambios)
-                        </span>
-                        <label className="min-h-8 px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer">
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>Cargar .json</span>
-                          <input
-                            type="file"
-                            accept=".json,.txt,application/json"
-                            className="sr-only"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              if (file) {
-                                void file.text().then((txt) => setReimportJsonText(txt));
-                              }
-                              e.target.value = '';
-                            }}
-                          />
-                        </label>
-                      </div>
-                      <textarea
-                        value={reimportJsonText}
-                        onChange={(e) => setReimportJsonText(e.target.value)}
-                        rows={5}
-                        placeholder='Pega aquí el JSON V1 o V2 corregido...'
-                        className="w-full rounded-xl bg-black/50 border border-white/[0.12] focus:border-emerald-400/60 p-3 text-xs font-mono text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
-                      />
-                      <div className="flex items-center justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setShowReimportBox(false)}
-                          className="min-h-9 px-3 rounded-lg bg-white/[0.05] text-xs font-semibold text-zinc-300 cursor-pointer"
-                        >
-                          Cancelar
-                        </button>
-                        <button
-                          type="button"
-                          disabled={reimportingJson || !reimportJsonText.trim()}
-                          onClick={() => void handleReimportCorrectedSubmit()}
-                          className="min-h-9 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          {reimportingJson && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                          <span>{reimportingJson ? 'Aplicando…' : 'Aplicar JSON corregido'}</span>
-                        </button>
-                      </div>
-                    </div>
+                  {activeProject.outputs.srtUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleVerifiedDownload(
+                          activeProject.outputs.srtUrl || '',
+                          `${activeProject.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24)}.srt`,
+                          'srt'
+                        )
+                      }
+                      className="min-h-8 px-2.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>.SRT</span>
+                    </button>
+                  )}
+                  {activeProject.outputs.assUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleVerifiedDownload(
+                          activeProject.outputs.assUrl || '',
+                          `${activeProject.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24)}.ass`,
+                          'ass'
+                        )
+                      }
+                      className="min-h-8 px-2.5 rounded-lg border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.08] text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" />
+                      <span>.ASS</span>
+                    </button>
                   )}
                 </div>
-              )}
+              </div>
+
+              {/* V3 Quality Gate, Post-Render QC & Repair Prompt Card */}
+              <CineStudioQaAndRepairV3Panel
+                project={activeProject}
+                reimportingJson={reimportingJson}
+                onReimportJson={reimportScriptJson}
+                onCopyText={copyTextToClipboard}
+                onVerifiedDownload={handleVerifiedDownload}
+                notify={notify}
+              />
             </div>
           </div>
         )}

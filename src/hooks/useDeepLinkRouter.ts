@@ -78,6 +78,7 @@ export function useDeepLinkRouter({
   quickPool,
 }: UseDeepLinkRouterOptions) {
   const [deepLinkResolving, setDeepLinkResolving] = useState<boolean>(false);
+  const [initialRouteSettled, setInitialRouteSettled] = useState<boolean>(false);
   const lastResolvedRouteKeyRef = useRef<string>('');
   const lastObservedHrefRef = useRef<string>(
     typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : ''
@@ -458,8 +459,19 @@ export function useDeepLinkRouter({
   // Initial route resolution on mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    let active = true;
+    let settleTimer: number | null = null;
     lastObservedHrefRef.current = `${window.location.pathname}${window.location.search}`;
-    void resolveAndApplyRoute(window.location.pathname, window.location.search);
+    void resolveAndApplyRoute(window.location.pathname, window.location.search).finally(() => {
+      if (!active) return;
+      settleTimer = window.setTimeout(() => {
+        if (active) setInitialRouteSettled(true);
+      }, 60);
+    });
+    return () => {
+      active = false;
+      if (settleTimer !== null) window.clearTimeout(settleTimer);
+    };
   }, [resolveAndApplyRoute]);
 
   // Re-resolve on browser back/forward navigation only when URL actually changed
@@ -480,6 +492,7 @@ export function useDeepLinkRouter({
   // Bidirectional URL synchronization while navigating in Solo mode
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (!initialRouteSettled) return;
     if (sessionMode !== 'solo' || !hasEnteredApp) return;
     if (isTvMode || isTvPairLobby || isAdsPageOpen || isAdminPage || isSamsungPage || isWebOsPage || deepLinkResolving) return;
     if (requestedMovieModal || requestedSeriesModal || requestedMatchSlug || requestedSharedGoalId) return;
@@ -607,6 +620,7 @@ export function useDeepLinkRouter({
     isAdminPage,
     isSamsungPage,
     isWebOsPage,
+    initialRouteSettled,
     deepLinkResolving,
     requestedMovieModal,
     requestedSeriesModal,

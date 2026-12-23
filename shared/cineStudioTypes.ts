@@ -49,7 +49,7 @@ export type CineStudioCameraMode =
   | 'smart_follow'
   | 'detail_focus'
   | 'auto';
-export type CineStudioCliffhangerMode = 'metadata' | 'overlay' | 'narrator' | 'none';
+export type CineStudioCliffhangerMode = 'metadata' | 'overlay' | 'on_screen' | 'narrator' | 'none';
 export type CineStudioMusicMood =
   | 'none'
   | 'epic_orchestral'
@@ -107,12 +107,45 @@ export interface CineStudioWordTimestamp {
   endSec: number;
 }
 
+export type CineStudioTransitionMode = 'cut' | 'fast_dissolve' | 'zoom_cut' | 'fade_black';
+
+export interface CineStudioSceneFocusKeyframe {
+  timeOffsetSec: number;
+  x: number;
+  y?: number;
+  zoom?: number;
+}
+
+export interface CineStudioSceneFocus {
+  type?: 'face' | 'person' | 'two_subjects' | 'object' | 'action' | 'wide' | 'auto';
+  target?: string;
+  position?: 'auto' | 'left' | 'center' | 'right' | 'upper_center' | 'lower_center' | 'custom';
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  confidence?: number;
+  keyframes?: CineStudioSceneFocusKeyframe[];
+}
+
+export interface CineStudioShotVerification {
+  status: 'frame_verified' | 'srt_inferred' | 'unverified';
+  referenceIds?: string[];
+  note?: string;
+}
+
 export interface CineStudioSceneVisualShot {
   startSec: number;
   endSec: number;
+  sceneId?: string;
   camera: CineStudioCameraMode;
   framing?: CineStudioReframeMode;
   transition?: CineStudioTransition;
+  visualIntent?: string;
+  focus?: CineStudioSceneFocus;
+  playbackRate?: number;
+  isFlashforward?: boolean;
+  verification?: CineStudioShotVerification;
 }
 
 export interface CineStudioPartMeta {
@@ -121,12 +154,21 @@ export interface CineStudioPartMeta {
   targetDurationSec?: number;
   cliffhangerText?: string;
   cliffhangerMode?: CineStudioCliffhangerMode;
+  storyBeats?: Array<{
+    beatType: string;
+    summary: string;
+    segmentIds?: string[];
+  }>;
+  tiktokDescription?: string;
+  tiktokHashtags?: string[];
+  tiktokPinnedComment?: string;
 }
 
 export interface CineStudioErrorReportIssue {
   part: number;
   segmentId: string;
-  severity: 'error' | 'warning';
+  severity: 'error' | 'warning' | 'info';
+  timestamp?: string;
   code: string;
   message: string;
   availableDuration?: number;
@@ -138,27 +180,61 @@ export interface CineStudioPostRenderPartQc {
   partNumber: number;
   fileName: string;
   durationSec: number;
+  sizeBytes?: number;
+  fileSizeBytes?: number;
   width: number;
   height: number;
+  videoCodec?: string;
+  audioCodec?: string;
+  fps?: number;
+  sar?: string;
   hasAudio: boolean;
   blackFrameDetected: boolean;
+  freezeDetected?: boolean;
   silenceDetected: boolean;
   targetLufs: number;
+  measuredLufs?: number;
+  measuredTruePeakDb?: number;
+  lufsWithinTolerance?: boolean;
+  truePeakWithinLimit?: boolean;
   passed: boolean;
   notes: string[];
 }
 
 export interface CineStudioErrorReport {
-  reportVersion: '1.0';
+  reportVersion: '1.0' | '3.0';
   movie: string;
-  schemaVersion: '1.0' | '2.0';
+  schemaVersion: '1.0' | '2.0' | '3.0';
   status: 'ok' | 'warnings' | 'needs_correction';
   generatedAt: string;
+  srtOnlyLimitedMode?: boolean;
+  semanticDisclaimer?: string;
+  reframingMetrics?: {
+    totalShots: number;
+    explicitFocusCount: number;
+    geometricMotionFallbackCount: number;
+    hybridFallbackCount: number;
+    blurredFallbackCount: number;
+    lowConfidenceCount: number;
+    averageImageOccupancyRatio: number;
+    cropDetectAppliedCount: number;
+  };
+  storyCoverage?: {
+    semanticVerification: 'external_ai_declared_only';
+    declaredBeatsCount: number;
+    declaredBeatTypes: string[];
+    hasPremise: boolean;
+    hasConflict: boolean;
+    hasClimax: boolean;
+    hasResolutionInLastPart: boolean;
+    note: string;
+  };
   summary: {
     totalParts: number;
     totalSegments: number;
     errorsCount: number;
     warningsCount: number;
+    infoCount?: number;
   };
   issues: CineStudioErrorReportIssue[];
   postRenderQc?: CineStudioPostRenderPartQc[];
@@ -207,6 +283,11 @@ export interface CineStudioSceneClip {
   emphasisWords?: string[];
   visuals?: CineStudioSceneVisualShot[];
   framingOverride?: CineStudioReframeMode;
+  focus?: CineStudioSceneFocus;
+  sceneRefId?: string;
+  isFlashforward?: boolean;
+  verification?: CineStudioShotVerification;
+  captionTimingSource?: 'tts_exact' | 'estimated';
   lightingNote?: string;
   dialogueLine?: string;
   sceneIdeas?: string[];
@@ -386,7 +467,62 @@ export interface CineStudioProject {
   mysteryNoTitleMode?: boolean;
   globalGeoHashtagsMode?: boolean;
   coldOpenNoSubsSec?: number;
-  schemaVersion?: '1.0' | '2.0';
+  schemaVersion?: '1.0' | '2.0' | '3.0';
+  exportQualityProfile?: 'light' | 'balanced' | 'high';
+  maxPartSizeMb?: number;
+  targetFps?: 24 | 25 | 30;
+  srtOffsetMs?: number;
+  srtDriftRatio?: number;
+  srtOnlyLimitedMode?: boolean;
+  captionsConfig?: {
+    style?: string;
+    fontFamily?: string;
+    fontWeight?: number;
+    fontSize?: number;
+    maxWordsPerBlock?: number;
+    maxLines?: number;
+    primaryColor?: string;
+    activeColor?: string;
+    strokeColor?: string;
+    strokeWidth?: number;
+    position?: 'lower_middle' | 'center' | 'bottom_safe' | 'upper_middle';
+    animation?: 'word_pop' | 'karaoke_sweep' | 'fade' | 'none';
+    avoidFaces?: boolean;
+    respectSafeZone?: boolean;
+    safeZone?: 'tiktok' | 'reels' | 'shorts' | 'universal';
+  };
+  audioMixConfig?: {
+    narratorVolume?: number;
+    originalDuringNarration?: number;
+    originalDuringClips?: number;
+    duckingAttackMs?: number;
+    duckingReleaseMs?: number;
+    lufsTolerance?: number;
+  };
+  voiceFitConfig?: {
+    fitMode?: 'adaptive' | 'strict';
+    minAdaptRatio?: number;
+    maxAdaptRatio?: number;
+  };
+  referencePackInfo?: {
+    packVersion: '3.0';
+    profile: 'light' | 'detailed';
+    videoHash: string;
+    generatedAt: string;
+    totalSizeBytes: number;
+    scenesCount: number;
+    framesCount: number;
+    sheetsCount: number;
+    files: string[];
+    splitVolumes: Array<{
+      volumeNumber: number;
+      totalVolumes: number;
+      fileName: string;
+      startMs: number;
+      endMs: number;
+      sizeBytes: number;
+    }>;
+  };
   showMovieTitle?: boolean;
   showPartNumber?: boolean;
   showProgressBar?: boolean;
@@ -397,6 +533,7 @@ export interface CineStudioProject {
   truePeakDb?: number;
   originalScriptJson?: string;
   optimizedScriptV2?: Record<string, unknown>;
+  optimizedScriptV3?: Record<string, unknown>;
   errorReport?: CineStudioErrorReport;
   partMeta?: CineStudioPartMeta[];
   status: CineStudioProjectStatus;
@@ -462,6 +599,12 @@ export interface AnalyzeCineStudioInput {
   optimizeRepeatedCamera?: boolean;
   separateParts?: boolean;
   combinedVideo?: boolean;
+  exportQualityProfile?: 'light' | 'balanced' | 'high';
+  maxPartSizeMb?: number;
+  targetFps?: 24 | 25 | 30;
+  srtOffsetMs?: number;
+  srtDriftRatio?: number;
+  customSrtText?: string;
   movidyUrl?: string;
   gnulaUrl?: string;
   vestUrl?: string;

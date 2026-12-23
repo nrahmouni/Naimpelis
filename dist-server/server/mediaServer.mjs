@@ -30154,7 +30154,8 @@ function runFfmpegClipRender(args, timeoutMs = 75e3, opts) {
       stdio: ["ignore", "ignore", "pipe"],
       env: {
         ...process.env,
-        ...resolveFontconfigEnv()
+        ...resolveFontconfigEnv(),
+        ...opts?.extraEnv || {}
       }
     });
     applyLowCpuPriority(child.pid, 5);

@@ -1,0 +1,157 @@
+{
+  "schemaVersion": "3.0",
+  "movie": "Ejemplo Película",
+  "year": 2024,
+  "language": "es-ES",
+  "sourceReference": {
+    "videoId": "demo_video_001",
+    "durationMs": 120000,
+    "fps": 24,
+    "srtOffsetMs": 0,
+    "mode": "visual_pack"
+  },
+  "style": {
+    "aspectRatio": "9:16",
+    "resolution": "720x1280",
+    "framing": "smart_crop",
+    "colorGrade": "topaz_4k_crisp",
+    "safeZone": "tiktok"
+  },
+  "captions": {
+    "style": "dynamic_karaoke",
+    "fontFamily": "Montserrat",
+    "fontWeight": 800,
+    "fontSize": 48,
+    "maxWordsPerBlock": 3,
+    "maxLines": 2,
+    "primaryColor": "#FFFFFF",
+    "activeColor": "#FFD600",
+    "strokeColor": "#000000",
+    "strokeWidth": 3,
+    "position": "lower_middle",
+    "animation": "word_pop",
+    "avoidFaces": true,
+    "respectSafeZone": true
+  },
+  "voice": {
+    "voiceId": "es-ES-AlvaroNeural",
+    "style": "storytelling",
+    "speed": 1.06,
+    "fitMode": "adaptive",
+    "minAdaptRatio": 0.95,
+    "maxAdaptRatio": 1.12
+  },
+  "audio": {
+    "normalizeLUFS": -14,
+    "truePeakDb": -1.0,
+    "lufsTolerance": 1.0,
+    "originalDuringNarration": 0.16,
+    "originalDuringClips": 1.0,
+    "narratorVolume": 1.0
+  },
+  "export": {
+    "resolution": "720x1280",
+    "qualityProfile": "light",
+    "crf": 24,
+    "audioBitrateKbps": 128,
+    "fps": 24,
+    "separateParts": true,
+    "includeCombinedVideo": false,
+    "generateZip": true,
+    "includeQaReportInZip": true,
+    "showPartNumber": true,
+    "showMovieTitle": false,
+    "cliffhangerMode": "metadata"
+  },
+  "parts": [
+    {
+      "part": 1,
+      "hookTitle": "Cada segundo cuenta",
+      "targetDuration": 22,
+      "storyBeats": [
+        {
+          "beatType": "premise",
+          "summary": "Presentación del conflicto principal y cuenta atrás",
+          "segmentIds": ["p1_s1", "p1_s2"]
+        },
+        {
+          "beatType": "resolution",
+          "summary": "Decisión final que cierra el arco de prueba",
+          "segmentIds": ["p1_s3"]
+        }
+      ],
+      "segments": [
+        {
+          "id": "p1_s1",
+          "type": "narrator",
+          "text": "Cuando el reloj llega a cero, ya no queda margen para el error.",
+          "emotion": "intrigue",
+          "emphasisWords": ["reloj", "cero"],
+          "visuals": [
+            {
+              "start": "00:00:02.000",
+              "end": "00:00:06.500",
+              "sceneId": "scene_001",
+              "camera": "slow_zoom_in",
+              "framing": "smart_crop",
+              "transition": "cut",
+              "visualIntent": "Plano inicial con el sujeto a la izquierda",
+              "focus": { "type": "person", "position": "left", "x": 0.28, "y": 0.45 },
+              "playbackRate": 1.0,
+              "verification": { "status": "unverified", "referenceIds": [] }
+            }
+          ]
+        },
+        {
+          "id": "p1_s2",
+          "type": "clip",
+          "start": "00:00:10.000",
+          "end": "00:00:14.000",
+          "sceneId": "scene_002",
+          "dialogue": "No podemos detenernos ahora.",
+          "reason": "Diálogo clave con tensión real",
+          "camera": "static",
+          "framing": "cinematic_hybrid",
+          "audioMode": "original",
+          "focus": { "type": "two_subjects", "position": "center", "x": 0.5, "y": 0.45 },
+          "verification": { "status": "unverified", "referenceIds": [] }
+        },
+        {
+          "id": "p1_s3",
+          "type": "narrator",
+          "text": "Al cruzar la puerta, comprende que el precio era más alto de lo imaginado.",
+          "emotion": "dramatic",
+          "emphasisWords": ["puerta", "precio"],
+          "visuals": [
+            {
+              "start": "00:00:20.000",
+              "end": "00:00:25.000",
+              "sceneId": "scene_003",
+              "camera": "pan_right",
+              "framing": "smart_crop",
+              "transition": "cut",
+              "focus": {
+                "type": "person",
+                "position": "custom",
+                "x": 0.35,
+                "y": 0.5,
+                "keyframes": [
+                  { "timeOffsetSec": 0, "x": 0.3, "y": 0.5, "zoom": 1.0 },
+                  { "timeOffsetSec": 4.5, "x": 0.72, "y": 0.5, "zoom": 1.06 }
+                ]
+              },
+              "playbackRate": 1.0,
+              "verification": { "status": "unverified", "referenceIds": [] }
+            }
+          ]
+        }
+      ],
+      "cliffhanger": "",
+      "tiktok": {
+        "description": "En esta historia cada segundo decide el destino. ¿Qué habrías hecho tú en ese último minuto?",
+        "hashtags": ["#Cine", "#ResumenDePeliculas", "#CineEnEspanol", "#Peliculas", "#Thriller"],
+        "pinnedComment": "¿Conocías esta película? Cuéntanos en comentarios qué te pareció el final."
+      }
+    }
+  ]
+}

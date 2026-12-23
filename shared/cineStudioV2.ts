@@ -20,6 +20,100 @@ import type {
 
 export const CINESTUDIO_V2_SCHEMA_VERSION = '2.0' as const;
 
+export type CineStudioV2Framing =
+  | 'cinematic_hybrid'
+  | 'smart_crop'
+  | 'full_vertical'
+  | 'blurred_background'
+  | 'original_cinema';
+
+export interface CineStudioV2VisualShot {
+  start: string;
+  end: string;
+  camera?: string;
+  framing?: CineStudioV2Framing | string;
+  transition?: string;
+  visualIntent?: string;
+}
+
+export interface CineStudioV2ClipSegment {
+  id?: string;
+  type: 'clip';
+  start: string;
+  end: string;
+  dialogue?: string;
+  reason?: string;
+  emotion?: string;
+  camera?: string;
+  framing?: CineStudioV2Framing | string;
+  transition?: string;
+  audioMode?: string;
+}
+
+export interface CineStudioV2NarratorSegment {
+  id?: string;
+  type: 'narrator';
+  start?: string;
+  end?: string;
+  text?: string;
+  emotion?: CineStudioEmotion;
+  emphasisWords?: string[];
+  camera?: string;
+  framing?: CineStudioV2Framing | string;
+  transition?: string;
+  visuals?: CineStudioV2VisualShot[];
+}
+
+export type CineStudioV2Segment = CineStudioV2ClipSegment | CineStudioV2NarratorSegment;
+
+export interface CineStudioV2Script {
+  schemaVersion?: '1.0' | '2.0';
+  movie?: string;
+  year?: string | number;
+  language?: string;
+  style?: {
+    aspectRatio?: '16:9' | '9:16' | '1:1';
+    resolution?: string | { width?: number; height?: number };
+    framing?: CineStudioV2Framing | string;
+    captions?: string;
+    colorGrade?: CineStudioColorGrade;
+    safeZone?: string;
+  };
+  voice?: {
+    language?: string;
+    voiceId?: string;
+    style?: string;
+    speed?: number;
+    fitMode?: 'adaptive' | 'strict';
+  };
+  audio?: {
+    narratorVolume?: number;
+    originalDuringNarration?: number;
+    originalDuringClips?: number;
+    normalizeLUFS?: number;
+  };
+  export?: {
+    separateParts?: boolean;
+    includeCombinedVideo?: boolean;
+    generateZip?: boolean;
+    showPartNumber?: boolean;
+    showMovieTitle?: boolean;
+    cliffhangerMode?: string;
+  };
+  parts?: Array<{
+    part?: number;
+    hookTitle?: string;
+    targetDuration?: number;
+    segments?: CineStudioV2Segment[];
+    cliffhanger?: string | { text?: string; mode?: string };
+    tiktok?: {
+      description?: string;
+      hashtags?: string[];
+      pinnedComment?: string;
+    };
+  }>;
+}
+
 export const ALLOWED_EMOTIONS: readonly CineStudioEmotion[] = [
   'neutral',
   'intrigue',
@@ -293,7 +387,7 @@ export function normalizeTransitionV2(raw: unknown): CineStudioTransition {
 
 export function normalizeCliffhangerMode(raw: unknown): CineStudioCliffhangerMode {
   const s = String(raw || '').trim().toLowerCase();
-  if (s === 'overlay' || s === 'narrator' || s === 'none' || s === 'metadata') {
+  if (s === 'overlay' || s === 'on_screen' || s === 'narrator' || s === 'none' || s === 'metadata') {
     return s;
   }
   return 'metadata';
@@ -462,7 +556,7 @@ export function buildCineStudioV2ExampleJson(opts: {
  */
 export function buildScriptValidationReport(opts: {
   movie: string;
-  schemaVersion: '1.0' | '2.0';
+  schemaVersion: '1.0' | '2.0' | '3.0';
   sourceDurationSec: number;
   scenes: readonly CineStudioSceneClip[];
   unknownFields?: readonly string[];

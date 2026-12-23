@@ -430,7 +430,7 @@ export async function probeClipVideoSpec(filePath: string): Promise<ClipVideoSpe
 export function runFfmpegClipRender(
   args: string[],
   timeoutMs = 75_000,
-  opts?: { signal?: AbortSignal }
+  opts?: { signal?: AbortSignal; extraEnv?: Record<string, string> }
 ): Promise<void> {
   if (opts?.signal?.aborted) {
     return Promise.reject(new Error('FFmpeg render cancelled'));
@@ -442,6 +442,7 @@ export function runFfmpegClipRender(
       env: {
         ...process.env,
         ...resolveFontconfigEnv(),
+        ...(opts?.extraEnv || {}),
       },
     });
     applyLowCpuPriority(child.pid, 5);

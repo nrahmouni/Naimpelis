@@ -1,5 +1,7 @@
 import fs from 'fs';
+import path from 'path';
 import express from 'express';
+import { ROOT_DIR } from '../config/env.ts';
 import { createSlidingWindowRateLimiter, asyncHandler } from '../middleware/errorHandler.ts';
 import { logger } from '../utils/logger.ts';
 import {
@@ -11,18 +13,24 @@ import { synthesizeEdgeNeuralMp3 } from '../services/neuralEdgeTts.ts';
 import {
   analyzeAndCreateCineStudioProject,
   buildCineStudioReferencePack,
+  buildProjectRepairPrompt,
+  cancelProjectReferencePackV3,
   createCineStudioProjectZipStream,
   cancelCineStudioRender,
   deleteCineStudioProject,
+  generateProjectReferencePackV3,
   generateScenePreviewClip,
   getCineStudioProject,
+  getProjectReferencePackStatus,
   isAllowedCineStudioFileKey,
   isValidCineStudioProjectId,
   listCineStudioProjects,
   patchCineStudioProject,
+  previewProjectSrtOffset,
   regenerateSceneSpeech,
   reimportCorrectedScriptJson,
   resolveSafeProjectFilePath,
+  resolveSafeProjectRefPackFile,
   runCineStudioAiAssistAction,
   runCineStudioCopilot,
   startCineStudioAnalyzeJob,
@@ -33,6 +41,10 @@ import {
   CINESTUDIO_V2_JSON_SCHEMA,
   buildScriptValidationReport,
 } from '../../shared/cineStudioV2.ts';
+import {
+  buildCineStudioV3MinimalExample,
+  type CineStudioV3RefPackProfile,
+} from '../../shared/cineStudioV3.ts';
 import {
   analyzeLocalMediaBeats,
   detectOpenSourceRenderCapabilities,
@@ -65,8 +77,11 @@ function resolveContentTypeForFileKey(fileKey: string): string {
   if (low.endsWith('.mp3')) return 'audio/mpeg';
   if (low.endsWith('.wav')) return 'audio/wav';
   if (low.endsWith('.jpg') || low.endsWith('.jpeg')) return 'image/jpeg';
+  if (low.endsWith('.png')) return 'image/png';
+  if (low.endsWith('.zip')) return 'application/zip';
+  if (low.endsWith('.md')) return 'text/markdown; charset=utf-8';
   if (low.endsWith('.srt')) return 'application/x-subrip; charset=utf-8';
-  if (low.endsWith('.ass')) return 'text/plain; charset=utf-8';
+  if (low.endsWith('.ass') || low.endsWith('.txt')) return 'text/plain; charset=utf-8';
   if (low.endsWith('.json')) return 'application/json; charset=utf-8';
   return 'application/octet-stream';
 }
@@ -363,7 +378,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
           : 1.25;
 
       // Try real media files belonging to this project (strictly confined)
-      const candidateFileKeys: string[] = ['master.mp4', 'part_1.mp4'];
+      const candidateFileKeys: string[] = ['master.mp4', 'part-1.mp4'];
       for (const sc of project.scenes) {
         if (sc.narrationAudioFile && isAllowedCineStudioFileKey(sc.narrationAudioFile)) {
           candidateFileKeys.push(sc.narrationAudioFile);
@@ -514,8 +529,17 @@ export function registerCineStudioRoutes(app: express.Application): void {
         res.status(400).json({ ok: false, error: 'ID inválido' });
         return;
       }
+      const rawPartNum = req.body?.partNumber;
+      const partNumber =
+        typeof rawPartNum === 'number' && Number.isFinite(rawPartNum) && rawPartNum >= 1 && rawPartNum <= 6
+          ? Math.round(rawPartNum)
+          : undefined;
+      const ignoreBlockingErrors = req.body?.ignoreBlockingErrors === true;
       try {
-        const project = await startCineStudioProjectRender(id);
+        const project = await startCineStudioProjectRender(id, {
+          partNumber,
+          ignoreBlockingErrors,
+        });
         if (!project) {
           res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
           return;
@@ -722,6 +746,67 @@ export function registerCineStudioRoutes(app: express.Application): void {
   });
 
   app.get(
+    '/api/cinestudio/schema-v3.json',
+    asyncHandler(async (req, res) => {
+      const schemaPath = path.resolve(ROOT_DIR, 'schema', 'cinestudio-v3.schema.json');
+      if (!fs.existsSync(schemaPath)) {
+        res.status(404).json({ ok: false, error: 'Esquema V3 no encontrado' });
+        return;
+      }
+      const raw = await fs.promises.readFile(schemaPath, 'utf8');
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      if (req.query.download === '1') {
+        res.setHeader('Content-Disposition', 'attachment; filename="JSON_V3_SCHEMA.json"');
+      }
+      res.send(raw);
+    })
+  );
+
+  app.get('/api/cinestudio/example-v3.json', (req, res) => {
+    const title = typeof req.query.title === 'string' ? req.query.title.slice(0, 80) : undefined;
+    const year = typeof req.query.year === 'string' ? req.query.year.slice(0, 8) : undefined;
+    const lang = req.query.lang === 'EN' ? 'EN' : 'ES';
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    if (req.query.download === '1') {
+      res.setHeader('Content-Disposition', 'attachment; filename="example_v3.json"');
+    }
+    res.json(buildCineStudioV3MinimalExample({ title, year, lang }));
+  });
+
+  app.post(
+    '/api/cinestudio/srt-offset-preview',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const srtText = typeof req.body?.srtText === 'string' ? req.body.srtText : '';
+      if (!srtText.trim()) {
+        res.status(400).json({ ok: false, error: 'Contenido SRT vacío' });
+        return;
+      }
+      if (srtText.length > 2 * 1024 * 1024) {
+        res.status(413).json({ ok: false, error: 'El archivo SRT excede el límite de 2 MB' });
+        return;
+      }
+      const offsetMs = Number.isFinite(Number(req.body?.offsetMs))
+        ? Math.max(-600_000, Math.min(600_000, Math.round(Number(req.body.offsetMs))))
+        : 0;
+      const driftRatio = Number.isFinite(Number(req.body?.driftRatio))
+        ? Math.max(0.95, Math.min(1.05, Number(req.body.driftRatio)))
+        : 1.0;
+      const videoDurationMs =
+        Number.isFinite(Number(req.body?.videoDurationMs)) && Number(req.body.videoDurationMs) > 0
+          ? Number(req.body.videoDurationMs)
+          : undefined;
+      const preview = previewProjectSrtOffset({
+        srtText,
+        offsetMs,
+        driftRatio,
+        videoDurationMs,
+      });
+      res.json({ ok: true, success: true, preview });
+    })
+  );
+
+  app.get(
     '/api/cinestudio/projects/:id/report',
     asyncHandler(async (req, res) => {
       const id = String(req.params.id || '').trim();
@@ -738,7 +823,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
         project.errorReport ||
         buildScriptValidationReport({
           movie: project.title,
-          schemaVersion: project.schemaVersion || '2.0',
+          schemaVersion: project.schemaVersion || '3.0',
           sourceDurationSec: project.analysis?.sourceDurationSec || 5400,
           scenes: project.scenes,
         });
@@ -747,10 +832,37 @@ export function registerCineStudioRoutes(app: express.Application): void {
         const safeBase = project.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'proyecto';
         res.setHeader(
           'Content-Disposition',
-          `attachment; filename="CineStudio_ErrorReport_${safeBase}.json"`
+          `attachment; filename="CineStudio_QA_Report_${safeBase}.json"`
         );
       }
       res.json(report);
+    })
+  );
+
+  app.get(
+    '/api/cinestudio/projects/:id/repair-prompt',
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      if (!isValidCineStudioProjectId(id)) {
+        res.status(400).json({ ok: false, error: 'ID inválido' });
+        return;
+      }
+      const built = await buildProjectRepairPrompt(id);
+      if (!built) {
+        res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      if (req.query.download === '1') {
+        res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="PROMPT_REPARACION_${id.slice(0, 20)}.md"`
+        );
+        res.send(built.prompt);
+        return;
+      }
+      res.json({ ok: true, success: true, prompt: built.prompt, report: built.report });
     })
   );
 
@@ -766,6 +878,10 @@ export function registerCineStudioRoutes(app: express.Application): void {
       const rawJson = String(req.body?.externalScriptJson || req.body?.json || '').trim();
       if (!rawJson) {
         res.status(400).json({ ok: false, error: 'El JSON corregido está vacío' });
+        return;
+      }
+      if (rawJson.length > 2 * 1024 * 1024) {
+        res.status(413).json({ ok: false, error: 'El JSON excede el límite de 2 MB' });
         return;
       }
       try {
@@ -785,6 +901,136 @@ export function registerCineStudioRoutes(app: express.Application): void {
     })
   );
 
+  app.post(
+    '/api/cinestudio/projects/:id/reference-pack',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      if (!isValidCineStudioProjectId(id)) {
+        res.status(400).json({ ok: false, error: 'ID inválido' });
+        return;
+      }
+      const profile: CineStudioV3RefPackProfile =
+        req.body?.profile === 'detailed' ? 'detailed' : 'light';
+      const budgetMb =
+        Number.isFinite(Number(req.body?.budgetMb)) && Number(req.body.budgetMb) > 0
+          ? Math.max(1, Math.min(200, Number(req.body.budgetMb)))
+          : undefined;
+      const srtText =
+        typeof req.body?.srtText === 'string' && req.body.srtText.length <= 2 * 1024 * 1024
+          ? req.body.srtText
+          : undefined;
+      const srtOffsetMs = Number.isFinite(Number(req.body?.srtOffsetMs))
+        ? Math.max(-600_000, Math.min(600_000, Math.round(Number(req.body.srtOffsetMs))))
+        : undefined;
+      const srtDriftRatio = Number.isFinite(Number(req.body?.srtDriftRatio))
+        ? Math.max(0.95, Math.min(1.05, Number(req.body.srtDriftRatio)))
+        : undefined;
+      const rangeStartSec =
+        Number.isFinite(Number(req.body?.rangeStartSec)) && Number(req.body.rangeStartSec) >= 0
+          ? Number(req.body.rangeStartSec)
+          : undefined;
+      const rangeEndSec =
+        Number.isFinite(Number(req.body?.rangeEndSec)) && Number(req.body.rangeEndSec) > 0
+          ? Number(req.body.rangeEndSec)
+          : undefined;
+      const refineStartSec =
+        Number.isFinite(Number(req.body?.refineStartSec)) && Number(req.body.refineStartSec) >= 0
+          ? Number(req.body.refineStartSec)
+          : undefined;
+      const refineEndSec =
+        Number.isFinite(Number(req.body?.refineEndSec)) && Number(req.body.refineEndSec) > 0
+          ? Number(req.body.refineEndSec)
+          : undefined;
+
+      req.setTimeout(150_000);
+      res.setTimeout(150_000);
+      try {
+        const result = await generateProjectReferencePackV3(id, {
+          profile,
+          budgetMb,
+          srtText,
+          srtOffsetMs,
+          srtDriftRatio,
+          rangeStartSec,
+          rangeEndSec,
+          refineStartSec,
+          refineEndSec,
+        });
+        if (!result) {
+          res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+          return;
+        }
+        const encodedId = encodeURIComponent(id);
+        const fileUrl = (f: string) =>
+          `/api/cinestudio/projects/${encodedId}/reference-pack/file?file=${encodeURIComponent(f)}&download=1`;
+        res.json({
+          ok: true,
+          success: true,
+          manifest: result.manifest,
+          primaryZipUrl: fileUrl(path.basename(result.primaryZipPath)),
+          volumes: result.manifest.splitVolumes.map((v) => ({
+            ...v,
+            downloadUrl: fileUrl(v.fileName),
+          })),
+          individualFiles: result.manifest.files.map((f) => ({
+            file: f,
+            downloadUrl: fileUrl(f),
+          })),
+        });
+      } catch (err) {
+        const msg = (err as Error)?.message || 'No se pudo generar el paquete visual V3';
+        res.status(/cancelad/i.test(msg) ? 499 : 502).json({ ok: false, error: msg });
+      }
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/projects/:id/reference-pack/cancel',
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      if (!isValidCineStudioProjectId(id)) {
+        res.status(400).json({ ok: false, error: 'ID inválido' });
+        return;
+      }
+      const cancelled = cancelProjectReferencePackV3(id);
+      res.json({ ok: true, success: true, cancelled });
+    })
+  );
+
+  app.get(
+    '/api/cinestudio/projects/:id/reference-pack/status',
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      if (!isValidCineStudioProjectId(id)) {
+        res.status(400).json({ ok: false, error: 'ID inválido' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      const status = getProjectReferencePackStatus(id);
+      res.json({ ok: true, success: true, ...status });
+    })
+  );
+
+  app.get(
+    '/api/cinestudio/projects/:id/reference-pack/file',
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      const relFile = String(req.query.file || '').trim();
+      if (!isValidCineStudioProjectId(id) || !relFile || relFile.length > 200) {
+        res.status(400).json({ ok: false, error: 'Parámetros de archivo inválidos' });
+        return;
+      }
+      const safePath = resolveSafeProjectRefPackFile(id, relFile);
+      if (!safePath) {
+        res.status(403).json({ ok: false, error: 'Ruta de archivo denegada o inexistente' });
+        return;
+      }
+      const baseName = path.basename(safePath);
+      streamCineStudioFileWithRanges(safePath, baseName, baseName, req, res);
+    })
+  );
+
   app.get(
     '/api/cinestudio/projects/:id/reference-pack',
     asyncHandler(async (req, res) => {
@@ -793,9 +1039,44 @@ export function registerCineStudioRoutes(app: express.Application): void {
         res.status(400).json({ ok: false, error: 'ID inválido' });
         return;
       }
+      req.setTimeout(120_000);
+      res.setTimeout(120_000);
+
+      // Prefer already-generated V3 primary ZIP if requested without legacy intervalSec override
+      const wantLegacy = req.query.legacy === '1';
+      if (!wantLegacy) {
+        const project = await getCineStudioProject(id);
+        if (!project) {
+          res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+          return;
+        }
+        const primaryVol = project.referencePackInfo?.splitVolumes?.[0]?.fileName;
+        const existingZip = primaryVol ? resolveSafeProjectRefPackFile(id, primaryVol) : null;
+        if (existingZip) {
+          streamCineStudioFileWithRanges(existingZip, path.basename(existingZip), path.basename(existingZip), req, res);
+          return;
+        }
+        try {
+          const profile: CineStudioV3RefPackProfile =
+            req.query.profile === 'detailed' ? 'detailed' : 'light';
+          const generated = await generateProjectReferencePackV3(id, { profile });
+          if (!generated || !fs.existsSync(generated.primaryZipPath)) {
+            res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+            return;
+          }
+          const zipName = path.basename(generated.primaryZipPath);
+          streamCineStudioFileWithRanges(generated.primaryZipPath, zipName, zipName, req, res);
+          return;
+        } catch (err) {
+          res.status(502).json({
+            ok: false,
+            error: (err as Error)?.message || 'No se pudo generar el paquete de referencia V3',
+          });
+          return;
+        }
+      }
+
       const intervalSec = Number(req.query.intervalSec || 5);
-      req.setTimeout(90_000);
-      res.setTimeout(90_000);
       try {
         const pack = await buildCineStudioReferencePack(id, intervalSec);
         if (!pack) {

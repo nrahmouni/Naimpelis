@@ -354,8 +354,13 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     activeWorld === 'mas';
 
   React.useEffect(() => {
+    if (c.authLoading) return;
     if (!isOwnerUser && isOwnerOnlyWorld) enterWorld('entry');
-  }, [isOwnerUser, isOwnerOnlyWorld, enterWorld]);
+  }, [c.authLoading, isOwnerUser, isOwnerOnlyWorld, enterWorld]);
+
+  if (c.authLoading && isOwnerOnlyWorld) {
+    return null;
+  }
 
   if (activeWorld === 'entry' || (!isOwnerUser && isOwnerOnlyWorld)) {
     return (
