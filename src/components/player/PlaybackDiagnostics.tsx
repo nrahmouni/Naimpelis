@@ -216,14 +216,14 @@ export function PlaybackDiagnostics({
       open && typeof document !== 'undefined'
         ? createPortal(
             <div
-              className="fixed top-0 left-0 z-[140] w-[100dvw] max-w-[100vw] h-[100dvh] overflow-x-hidden bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 box-border"
+              className="fixed inset-0 z-[140] w-full max-w-full overflow-x-hidden bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center px-2.5 pb-2.5 pt-4 sm:p-4 box-border"
               onClick={() => setOpen(false)}
             >
               <div
                 role="dialog"
                 aria-modal="true"
                 aria-label={titleLabel}
-                className="w-full max-w-[100vw] sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-white/15 bg-[#101118] text-left shadow-2xl flex flex-col max-h-[82dvh] overflow-hidden box-border"
+                className="w-full max-w-full sm:max-w-md rounded-2xl border border-white/15 bg-[#101118] text-left shadow-2xl flex flex-col max-h-[82dvh] overflow-hidden box-border"
                 onClick={(e) => e.stopPropagation()}
               >
                 <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 shrink-0 min-w-0">

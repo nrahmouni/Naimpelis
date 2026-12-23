@@ -4,8 +4,9 @@ export function normalizeFailureTrackUrl(rawUrl?: string): string {
   const s = String(rawUrl || '').trim();
   if (!s) return '';
   return s
-    .replace(/([?&])(?:remux|transcode)=1(?:&|$)/gi, '$1')
-    .replace(/([?&])(?:remux|transcode)=1(?:&|$)/gi, '$1')
+    .replace(/([?&])(?:remux|transcode|lite)=1(?:&|$)/gi, '$1')
+    .replace(/([?&])(?:remux|transcode|lite)=1(?:&|$)/gi, '$1')
+    .replace(/([?&])(?:remux|transcode|lite)=1(?:&|$)/gi, '$1')
     .replace(/[?&]$/, '');
 }
 

@@ -2367,12 +2367,20 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     } else if (videoState.mode === 'direct') {
       const isMatroskaOrAvi = /\.(?:mkv|avi)(?:$|[?#])/i.test(playbackUrl);
       const isProviderDirectUrl = /\/api\/providers\/(?:vod|series-stream)\//i.test(playbackUrl);
+      const directNetProfile = computeNetworkAdaptationProfile();
+      const isConstrainedMobileLink =
+        directNetProfile.tier === 'congested' || directNetProfile.tier === 'saver';
+      // Always stream provider VOD (.mkv/.mp4/.avi) through the single-connection micro-fragmented pipe (?remux=1)
+      // when on 1-connection Xtream providers or constrained mobile/VPN links so Chrome never stalls downloading
+      // multi-megabyte moov headers or opening 2 parallel Range sockets.
       const shouldStartWithRemux =
-        isProviderDirectUrl && isMatroskaOrAvi && !/[?&]remux=1\b/i.test(playbackUrl);
+        isProviderDirectUrl &&
+        (isMatroskaOrAvi || isConstrainedMobileLink || targetResumeSec > 3) &&
+        !/[?&]remux=1\b/i.test(playbackUrl);
       const initialDirectUrl = shouldStartWithRemux
         ? `${playbackUrl}${playbackUrl.includes('?') ? '&' : '?'}remux=1${
-            targetResumeSec > 3 ? `&t=${targetResumeSec}` : ''
-          }`
+            isConstrainedMobileLink ? '&transcode=1&lite=1' : ''
+          }${targetResumeSec > 3 ? `&t=${targetResumeSec}` : ''}`
         : playbackUrl;
       const canUpgradeToRemux =
         isProviderDirectUrl && !/[?&]remux=1\b/i.test(initialDirectUrl);
@@ -2382,6 +2390,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let directFailInFlight = false;
       const stallMs =
         shouldStartWithRemux && targetResumeSec > 3
+          ? 18_000
+          : isConstrainedMobileLink
           ? 16_000
           : isMatroskaOrAvi
           ? 13_000
@@ -2389,11 +2399,16 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           ? 9_000
           : 7_000;
       let directStalledTimer: ReturnType<typeof setTimeout> | null = null;
+      let zeroWidthCheckTimer: ReturnType<typeof setTimeout> | null = null;
 
       const clearDirectTimer = () => {
         if (directStalledTimer) {
           clearTimeout(directStalledTimer);
           directStalledTimer = null;
+        }
+        if (zeroWidthCheckTimer) {
+          clearTimeout(zeroWidthCheckTimer);
+          zeroWidthCheckTimer = null;
         }
       };
 
@@ -2493,7 +2508,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           setStreamRefreshPhase('recovering');
           setIsBuffering(true);
           directFailInFlight = false;
-          armDirectStallTimer(12_000, 'direct_remux_stall');
+          armDirectStallTimer(13_000, 'direct_remux_stall');
           try {
             video.src = activeDirectSrcUrl;
             video.load();
@@ -2508,19 +2523,23 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           isProviderDirectUrl &&
           isRemuxStream &&
           !transcodeRetryAttempted &&
-          (video.videoWidth === 0 || reason === 'direct_remux_stall' || reason === 'direct_initial_stall') &&
+          (video.videoWidth === 0 ||
+            reason === 'direct_remux_stall' ||
+            reason === 'direct_initial_stall' ||
+            reason === 'direct_mkv_stall') &&
           resolvedFailure.kind !== 'signed_url_expired'
         ) {
           transcodeRetryAttempted = true;
           const sep = videoState.url.includes('?') ? '&' : '?';
           const resume = atFailure > 0 ? atFailure : lastKnownVodTimeSec;
           const seekParam = !videoState.isLive && resume > 0 ? `&t=${Math.floor(resume)}` : '';
-          activeDirectSrcUrl = `${videoState.url}${sep}remux=1&transcode=1${seekParam}`;
+          const liteParam = isConstrainedMobileLink ? '&lite=1' : '';
+          activeDirectSrcUrl = `${videoState.url}${sep}remux=1&transcode=1${liteParam}${seekParam}`;
           setStreamError(null);
           setStreamRefreshPhase('recovering');
           setIsBuffering(true);
           directFailInFlight = false;
-          armDirectStallTimer(14_000, 'direct_transcode_stall');
+          armDirectStallTimer(16_000, 'direct_transcode_stall');
           try {
             video.src = activeDirectSrcUrl;
             video.load();
@@ -2552,7 +2571,23 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       armDirectStallTimer(stallMs, isMatroskaOrAvi ? 'direct_mkv_stall' : 'direct_mp4_stall');
       const onDirectLoaded = () => {
         // Metadata and canplay are not proof that the media clock advances.
-        startPlaybackSafely();
+        void startPlaybackSafely();
+        // Fast HEVC / 10-bit H.264 escalation: if remux metadata loaded with 0x0 video dimensions,
+        // escalate to server H.264 transcoding in 1.2s instead of waiting the full 13-18s stall timeout.
+        if (
+          isProviderDirectUrl &&
+          /[?&]remux=1\b/i.test(activeDirectSrcUrl) &&
+          !transcodeRetryAttempted &&
+          video.videoWidth === 0
+        ) {
+          if (zeroWidthCheckTimer) clearTimeout(zeroWidthCheckTimer);
+          zeroWidthCheckTimer = setTimeout(() => {
+            zeroWidthCheckTimer = null;
+            if (!cancelled && !pendingSwitch && video.videoWidth === 0 && !transcodeRetryAttempted) {
+              void handleDirectFailure('direct_remux_stall');
+            }
+          }, 1_200);
+        }
       };
       const onDirectWaiting = () => {
         if (cancelled || pendingSwitch || directFailInFlight || directStalledTimer ||
@@ -2592,6 +2627,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       video.addEventListener('seeking', onDirectSeeking);
       video.addEventListener('error', onDirectError);
       video.src = initialDirectUrl;
+      try {
+        video.load();
+      } catch {
+        // ignore
+      }
+      if (latestVideoStateRef.current.isPlaying && video.dataset.riffanUserPaused !== '1') {
+        void startPlaybackSafely();
+      }
     }
 
     return () => {

@@ -17219,12 +17219,13 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
   const probeCacheKey = `${providerId}:${kind}:${streamId}.${ext}`;
   const forceRemux = req.query.remux === "1";
   const forceTranscode = req.query.transcode === "1";
+  const forceLite = req.query.lite === "1";
   const rawSeekParam = Number(req.query.t);
   const requestedSeekSec = Number.isFinite(rawSeekParam) && rawSeekParam > 0 && rawSeekParam <= 43200 ? Math.floor(rawSeekParam) : 0;
   let cachedProbe = vodCodecProbeCache.get(probeCacheKey) || null;
   let didFreshProbe = false;
-  let strategy = forceTranscode ? "ffmpeg_transcode_h264" : decideVodPlaybackStrategy(ext, cachedProbe);
-  if (req.method !== "HEAD" && req.query.raw !== "1" && !forceTranscode && (ext === "mp4" || ext === "mkv" || ext === "avi" || ext === "ts" || ext === "flv") && !cachedProbe) {
+  let strategy = forceTranscode ? "ffmpeg_transcode_h264" : forceRemux ? cachedProbe && decideVodPlaybackStrategy(ext, cachedProbe) === "ffmpeg_transcode_h264" ? "ffmpeg_transcode_h264" : "ffmpeg_remux_aac" : decideVodPlaybackStrategy(ext, cachedProbe);
+  if (req.method !== "HEAD" && req.query.raw !== "1" && !forceRemux && !forceTranscode && (ext === "mp4" || ext === "mkv" || ext === "avi" || ext === "ts" || ext === "flv") && !cachedProbe) {
     const firstAcc = getRotatedAccountOrder(provider)[0];
     if (firstAcc) {
       const probeTarget = `${cleanOrigin}/${kind}/${encodeURIComponent(
@@ -17246,7 +17247,7 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
     }
   }
   const isActuallyDirectMp4 = Boolean(cachedProbe?.compatibleDirect) && /\b(?:mp4|mov|m4a)\b/i.test(String(cachedProbe?.formatName || "")) && !/\bmatroska\b/i.test(String(cachedProbe?.formatName || ""));
-  if (forceRemux && strategy === "direct_range" && (!isActuallyDirectMp4 || requestedSeekSec > 0)) {
+  if (forceRemux && strategy === "direct_range") {
     strategy = "ffmpeg_remux_aac";
   }
   if (strategy !== "direct_range" && req.method !== "HEAD" && req.query.raw !== "1") {
@@ -17283,12 +17284,20 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
         await prevAcctKill();
       }
       const videoArgs = strategy === "ffmpeg_transcode_h264" ? [
+        "-vf",
+        forceLite ? "scale=-2:min(540\\,ih)" : "scale=-2:min(720\\,ih)",
         "-c:v",
         "libx264",
         "-preset",
         "ultrafast",
         "-crf",
-        "23",
+        forceLite ? "26" : "24",
+        "-maxrate",
+        forceLite ? "750k" : "1500k",
+        "-bufsize",
+        forceLite ? "1300k" : "2600k",
+        "-g",
+        "24",
         "-profile:v",
         "main",
         "-level",
@@ -17299,7 +17308,8 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
         "2",
         "-tag:v",
         "avc1"
-      ] : ["-c:v", "copy", ...cachedProbe?.videoCodec === "h264" ? ["-tag:v", "avc1"] : []];
+      ] : ["-c:v", "copy", "-tag:v", "avc1"];
+      const audioBitrate = forceLite ? "96k" : "128k";
       const outcome = await new Promise((resolve) => {
         const ffArgs = [
           "-hide_banner",
@@ -17318,6 +17328,10 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
           "1",
           "-reconnect_delay_max",
           "4",
+          "-probesize",
+          "750000",
+          "-analyzeduration",
+          "1000000",
           "-fflags",
           "+genpts",
           ...seekSec > 0 ? ["-ss", String(seekSec)] : [],
@@ -17341,13 +17355,15 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
           "-ac",
           "2",
           "-b:a",
-          "160k",
+          audioBitrate,
           "-max_muxing_queue_size",
           "1024",
           "-avoid_negative_ts",
           "make_zero",
           "-movflags",
-          "frag_keyframe+empty_moov+default_base_moof",
+          "empty_moov+default_base_moof",
+          "-frag_duration",
+          "400000",
           "-f",
           "mp4",
           "pipe:1"

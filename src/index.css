@@ -6,6 +6,7 @@ body,
 #root {
   height: 100%;
   width: 100%;
+  max-width: 100%;
   margin: 0;
   padding: 0;
   background-color: var(--bg-obsidian, #000000);
@@ -13,8 +14,16 @@ body,
   font-family: var(--font-sans, "Plus Jakarta Sans", system-ui, sans-serif);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  scrollbar-gutter: stable;
   color-scheme: dark;
+}
+html,
+body {
+  overflow-x: clip;
+}
+@media (min-width: 768px) {
+  html {
+    scrollbar-gutter: stable;
+  }
 }
 :root[data-theme="light"], :root[data-theme="daylight"] { color-scheme: light; }
 :root[data-theme="light"] body, :root[data-theme="daylight"] body { color-scheme: light;
