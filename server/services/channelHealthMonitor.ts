@@ -660,13 +660,15 @@ export class ChannelHealthMonitor {
       const recordProbeOutcome = (key: string, previous: TrackHealthInfo | undefined, rawResult: TrackHealthInfo) => {
         const isFirstTransientTimeoutOnHealthy =
           !options?.fetchImpl &&
-          previous?.status === 'up' &&
           rawResult.status === 'down' &&
           (rawResult.failCount || 1) === 1 &&
-          !rawResult.statusCode &&
-          (rawResult.failureReason === 'timeout' ||
-            rawResult.failureReason === 'probe_wall_timeout' ||
-            rawResult.failureReason === 'seg_timeout');
+          ((previous?.status === 'up' &&
+            !rawResult.statusCode &&
+            (rawResult.failureReason === 'timeout' ||
+              rawResult.failureReason === 'probe_wall_timeout' ||
+              rawResult.failureReason === 'seg_timeout')) ||
+            ((previous?.status === 'up' || previous?.status === 'degraded') &&
+              rawResult.failureReason === 'belix_manifest_unavailable'));
         const result: TrackHealthInfo = isFirstTransientTimeoutOnHealthy
           ? {
               ...rawResult,

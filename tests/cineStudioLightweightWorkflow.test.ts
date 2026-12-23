@@ -11,6 +11,7 @@ import {
 } from '../shared/cineStudioV3';
 import { parseExternalRecapScriptJson } from '../shared/studioChatPrompt';
 import {
+  buildLightweightScriptPackMarkdown,
   buildLightweightScriptPackZip,
   extractSelectiveSegmentPreviews,
   probeLightweightMovieMetadata,
@@ -211,5 +212,55 @@ describe('CineStudio Pro 3.0 — Simplified Lightweight Workflow', () => {
     }
     const producedFiles = fs.readdirSync(outDir);
     expect(producedFiles).toHaveLength(2);
+  });
+
+  it('generates a single self-contained Markdown pack (.MD) with all sections, sourceVideoUrl, aligned SRT and safe fences', () => {
+    const srtWithMultipleCues = Array.from({ length: 12 }, (_, idx) => {
+      const startSec = idx * 10 + 1;
+      const endSec = startSec + 3;
+      const fmt = (sec: number) => `00:${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')},000`;
+      return `${idx + 1}\n${fmt(startSec)} --> ${fmt(endSec)}\nLine ${idx + 1} with dialogue content.`;
+    }).join('\n\n');
+
+    const mdPack = buildLightweightScriptPackMarkdown({
+      title: 'La Haine',
+      year: '1995',
+      lang: 'ES',
+      partCount: 3,
+      targetPartDurationSec: 75,
+      resolution: '720x1280',
+      durationMs: 5_880_000,
+      fps: 24,
+      srtText: srtWithMultipleCues,
+      srtFileName: 'La_Haine_1995_ES.srt',
+      srtOffsetMs: 500,
+      sourceVideoUrl: 'https://example.com/movies/la-haine.mp4',
+    });
+
+    expect(mdPack.fileName).toBe('CineStudio_LightPack_La_Haine_1995.md');
+    expect(mdPack.manifest.packType).toBe('lightweight_research');
+    expect(mdPack.manifest.workflow.requiresVisualPack).toBe(false);
+    expect(mdPack.manifest.totalSizeBytes).toBe(Buffer.byteLength(mdPack.markdown, 'utf8'));
+
+    expect(mdPack.markdown).toContain('## README.md');
+    expect(mdPack.markdown).toContain('## PROMPT_MAESTRO.md');
+    expect(mdPack.markdown).toContain('## movie_metadata.json');
+    expect(mdPack.markdown).toContain('## JSON_V3_SCHEMA.json');
+    expect(mdPack.markdown).toContain('## example_v3.json');
+    expect(mdPack.markdown).toContain('## subtitles.srt');
+    expect(mdPack.markdown).toContain('## subtitles_aligned.srt');
+    expect(mdPack.markdown).toContain('https://example.com/movies/la-haine.mp4');
+    expect(mdPack.markdown).toContain('subtitleTimelineSummary');
+    expect(mdPack.markdown).toContain('````markdown');
+
+    const mdEn = buildLightweightScriptPackMarkdown({
+      title: 'Inception',
+      year: '2010',
+      lang: 'EN',
+      partCount: 3,
+      srtText: SAMPLE_SRT,
+    });
+    expect(mdEn.markdown).toContain('All-in-One Lightweight Pack');
+    expect(mdEn.markdown).not.toContain('## subtitles_aligned.srt');
   });
 });

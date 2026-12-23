@@ -305,7 +305,8 @@ export async function probeChannelTrack(
     try {
       const res = await resolveBelixManifest(streamId, '', 'health_probe', '', {
         allowDvbTranscode: false,
-        maxBudgetMs: Math.min(3_200, options?.timeoutMs ?? 3_200),
+        maxBudgetMs: Math.min(5_500, Math.max(4_500, options?.timeoutMs ?? 5_500)),
+        isBackgroundProbe: true,
       });
       const probeLat = Math.max(1, Date.now() - probeStart);
       if (res && res.length > 20) {
@@ -320,6 +321,11 @@ export async function probeChannelTrack(
       }
     } catch {
       // stream unavailable
+    }
+    if (isProviderViewerActive('belix')) {
+      return options?.previous
+        ? { ...options.previous }
+        : { status: 'unknown', checkedAt: now, failCount: prevFails };
     }
     return {
       status: 'down',

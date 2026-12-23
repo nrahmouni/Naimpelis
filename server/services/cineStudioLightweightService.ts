@@ -155,6 +155,12 @@ export interface LightweightPackResult {
   manifest: LightweightPackManifest;
 }
 
+export interface LightweightPackMarkdownResult {
+  markdown: string;
+  fileName: string;
+  manifest: LightweightPackManifest;
+}
+
 export interface SelectivePreviewSegmentRequest {
   sceneId: string;
   startSec: number;
@@ -536,12 +542,19 @@ function buildLightweightReadme(opts: {
   return lines.join('\n') + '\n';
 }
 
-/**
- * Instantly packages a Lightweight Script Pack (.ZIP) with zero video downloads and zero frame extraction.
- */
-export async function buildLightweightScriptPackZip(
-  opts: BuildLightweightPackOptions
-): Promise<LightweightPackResult> {
+function safeMarkdownFence(content: string): string {
+  const matches = content.match(/`+/g);
+  const longest = matches ? Math.max(...matches.map((m) => m.length)) : 0;
+  return '`'.repeat(Math.max(4, longest + 1));
+}
+
+function formatMarkdownSection(heading: string, lang: string, body: string): string {
+  const normalized = body.replace(/\r\n/g, '\n').trimEnd();
+  const fence = safeMarkdownFence(normalized);
+  return [`## ${heading}`, '', `${fence}${lang}`, normalized, fence, ''].join('\n');
+}
+
+function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
   const title = String(opts.title || 'Película').trim() || 'Película';
   const year = opts.year ? String(opts.year).trim() : undefined;
   const mediaType: 'movie' | 'tv' = opts.mediaType === 'tv' ? 'tv' : 'movie';
@@ -723,29 +736,9 @@ export async function buildLightweightScriptPackZip(
     fps: opts.fps,
   });
 
-  const zip = new JSZip();
-  zip.file('README.md', readmeText);
-  zip.file('PROMPT_MAESTRO.md', masterPrompt);
-  zip.file('movie_metadata.json', JSON.stringify(movieMetadata, null, 2));
-  zip.file('JSON_V3_SCHEMA.json', schemaText);
-  zip.file('example_v3.json', JSON.stringify(exampleJson, null, 2));
-  if (rawSrt) {
-    zip.file(srtZipFileName, rawSrt);
-  }
-  if (needsAlignedSrt && alignedSrt) {
-    zip.file('subtitles_aligned.srt', alignedSrt);
-  }
-
-  const zipBuffer = await zip.generateAsync({
-    type: 'nodebuffer',
-    compression: 'DEFLATE',
-    compressionOptions: { level: 6 },
-  });
-
   const safeBase = slugifySafeFileBase(year ? `${title}_${year}` : title);
-  const fileName = `CineStudio_LightPack_${safeBase}.zip`;
 
-  const manifest: LightweightPackManifest = {
+  const buildManifest = (totalSizeBytes: number): LightweightPackManifest => ({
     packType: 'lightweight_research',
     schemaVersion: '3.0',
     generatedAt,
@@ -780,10 +773,113 @@ export async function buildLightweightScriptPackZip(
       selectiveVerificationSupported: true,
     },
     files,
-    totalSizeBytes: zipBuffer.length,
-  };
+    totalSizeBytes,
+  });
 
-  return { zipBuffer, fileName, manifest };
+  return {
+    title,
+    year,
+    lang: opts.lang,
+    safeBase,
+    readmeText,
+    masterPrompt,
+    movieMetadataText: JSON.stringify(movieMetadata, null, 2),
+    schemaText,
+    exampleJsonText: JSON.stringify(exampleJson, null, 2),
+    rawSrt,
+    alignedSrt,
+    needsAlignedSrt,
+    srtZipFileName,
+    files,
+    buildManifest,
+  };
+}
+
+/**
+ * Instantly packages a Lightweight Script Pack (.ZIP) with zero video downloads and zero frame extraction.
+ */
+export async function buildLightweightScriptPackZip(
+  opts: BuildLightweightPackOptions
+): Promise<LightweightPackResult> {
+  const contents = buildLightweightPackContents(opts);
+
+  const zip = new JSZip();
+  zip.file('README.md', contents.readmeText);
+  zip.file('PROMPT_MAESTRO.md', contents.masterPrompt);
+  zip.file('movie_metadata.json', contents.movieMetadataText);
+  zip.file('JSON_V3_SCHEMA.json', contents.schemaText);
+  zip.file('example_v3.json', contents.exampleJsonText);
+  if (contents.rawSrt) {
+    zip.file(contents.srtZipFileName, contents.rawSrt);
+  }
+  if (contents.needsAlignedSrt && contents.alignedSrt) {
+    zip.file('subtitles_aligned.srt', contents.alignedSrt);
+  }
+
+  const zipBuffer = await zip.generateAsync({
+    type: 'nodebuffer',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  });
+
+  const fileName = `CineStudio_LightPack_${contents.safeBase}.zip`;
+  return { zipBuffer, fileName, manifest: contents.buildManifest(zipBuffer.length) };
+}
+
+/**
+ * Generates a single self-contained Markdown file (.MD) with every file from the Lightweight Pack,
+ * ready to attach directly to external AI chats without uploading or unzipping a .ZIP.
+ */
+export function buildLightweightScriptPackMarkdown(
+  opts: BuildLightweightPackOptions
+): LightweightPackMarkdownResult {
+  const contents = buildLightweightPackContents(opts);
+  const displayTitle = contents.year ? `${contents.title} (${contents.year})` : contents.title;
+  const isEn = contents.lang === 'EN';
+
+  const headerLines = isEn
+    ? [
+        `# CineStudio Pro 3.0 — All-in-One Lightweight Pack (${displayTitle})`,
+        '',
+        '> Attach this single `.md` file directly to your external AI chat (no `.zip` needed).',
+        '> Read every section below (`PROMPT_MAESTRO.md`, `movie_metadata.json`, `JSON_V3_SCHEMA.json`, `example_v3.json`, and subtitles), follow every strict rule, and respond with **only** the final valid JSON V3.',
+        '',
+        `**Included sections:** ${contents.files.map((f) => `\`${f}\``).join(' · ')}`,
+        '',
+      ]
+    : [
+        `# CineStudio Pro 3.0 — Paquete Ligero Todo-en-Uno (${displayTitle})`,
+        '',
+        '> Este único archivo `.md` sustituye al `.zip` para subirlo directamente al chat de tu IA externa.',
+        '> Lee todas las secciones (`PROMPT_MAESTRO.md`, `movie_metadata.json`, `JSON_V3_SCHEMA.json`, `example_v3.json` y los subtítulos), cumple todas las reglas estrictas y responde **únicamente** con el JSON V3 final válido.',
+        '',
+        `**Secciones incluidas:** ${contents.files.map((f) => `\`${f}\``).join(' · ')}`,
+        '',
+      ];
+
+  const sections = [
+    headerLines.join('\n'),
+    formatMarkdownSection('README.md', 'markdown', contents.readmeText),
+    formatMarkdownSection('PROMPT_MAESTRO.md', 'markdown', contents.masterPrompt),
+    formatMarkdownSection('movie_metadata.json', 'json', contents.movieMetadataText),
+    formatMarkdownSection('JSON_V3_SCHEMA.json', 'json', contents.schemaText),
+    formatMarkdownSection('example_v3.json', 'json', contents.exampleJsonText),
+  ];
+
+  if (contents.rawSrt) {
+    sections.push(formatMarkdownSection(contents.srtZipFileName, 'srt', contents.rawSrt));
+  }
+  if (contents.needsAlignedSrt && contents.alignedSrt) {
+    sections.push(formatMarkdownSection('subtitles_aligned.srt', 'srt', contents.alignedSrt));
+  }
+
+  const markdown = sections.join('\n');
+  const fileName = `CineStudio_LightPack_${contents.safeBase}.md`;
+  return {
+    markdown,
+    fileName,
+    manifest: contents.buildManifest(Buffer.byteLength(markdown, 'utf8')),
+  };
 }
 
 /**

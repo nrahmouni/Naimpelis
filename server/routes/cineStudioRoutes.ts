@@ -45,7 +45,10 @@ import {
   switchCineStudioProjectSource,
   updateProjectSceneSelectiveVerification,
 } from '../services/cineStudioProjectService.ts';
-import { buildLightweightScriptPackZip } from '../services/cineStudioLightweightService.ts';
+import {
+  buildLightweightScriptPackMarkdown,
+  buildLightweightScriptPackZip,
+} from '../services/cineStudioLightweightService.ts';
 import {
   CINESTUDIO_V2_JSON_SCHEMA,
   buildScriptValidationReport,
@@ -1328,13 +1331,13 @@ export function registerCineStudioRoutes(app: express.Application): void {
       const resolution: '720x1280' | '1080x1920' =
         req.body?.resolution === '1080x1920' ? '1080x1920' : '720x1280';
 
-      const pack = await buildLightweightScriptPackZip({
+      const packOptions = {
         title,
         year:
           typeof req.body?.year === 'string' || typeof req.body?.year === 'number'
             ? String(req.body.year)
             : undefined,
-        mediaType: req.body?.mediaType === 'tv' ? 'tv' : 'movie',
+        mediaType: req.body?.mediaType === 'tv' ? ('tv' as const) : ('movie' as const),
         season: typeof req.body?.season === 'number' ? req.body.season : undefined,
         episode: typeof req.body?.episode === 'number' ? req.body.episode : undefined,
         lang,
@@ -1357,7 +1360,26 @@ export function registerCineStudioRoutes(app: express.Application): void {
         provider: typeof req.body?.provider === 'string' ? req.body.provider : undefined,
         sourceVideoUrl:
           typeof req.body?.sourceVideoUrl === 'string' ? req.body.sourceVideoUrl : undefined,
-      });
+      };
+
+      const requestedFormat = req.body?.format === 'md' ? 'md' : 'zip';
+      if (requestedFormat === 'md') {
+        const pack = buildLightweightScriptPackMarkdown(packOptions);
+        const safeAscii = pack.fileName.replace(/[^\x20-\x7E]/g, '_');
+        const bodyBuffer = Buffer.from(pack.markdown, 'utf8');
+        res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="${safeAscii}"; filename*=UTF-8''${encodeURIComponent(pack.fileName)}`
+        );
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Length', String(bodyBuffer.length));
+        res.send(bodyBuffer);
+        return;
+      }
+
+      const pack = await buildLightweightScriptPackZip(packOptions);
 
       const safeAscii = pack.fileName.replace(/[^\x20-\x7E]/g, '_');
       res.setHeader('Content-Type', 'application/zip');

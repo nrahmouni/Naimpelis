@@ -1163,7 +1163,7 @@ export async function resolveBelixManifest(
   originPrefix = '',
   sessionKey = DEFAULT_BELIX_SESSION_KEY,
   channelNameHint = '',
-  options?: { allowDvbTranscode?: boolean; maxBudgetMs?: number }
+  options?: { allowDvbTranscode?: boolean; maxBudgetMs?: number; isBackgroundProbe?: boolean }
 ): Promise<string | null> {
   const allowDvb = options?.allowDvbTranscode !== false;
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
@@ -1229,7 +1229,7 @@ async function resolveBelixManifestInternal(
   originPrefix: string,
   sessionKey: string,
   channelNameHint: string,
-  options?: { allowDvbTranscode?: boolean; maxBudgetMs?: number }
+  options?: { allowDvbTranscode?: boolean; maxBudgetMs?: number; isBackgroundProbe?: boolean }
 ): Promise<string | null> {
   const startedAt = Date.now();
   const totalBudgetMs = Math.max(
@@ -1308,9 +1308,14 @@ async function resolveBelixManifestInternal(
         await new Promise((r) => setTimeout(r, 120));
       }
       const candidateId = candidateIds[i];
+      const remainingForAttempt = resolveDeadline - Date.now();
+      const reserveForSibling = i === 0 && candidateIds.length > 1 && totalBudgetMs <= 6_000;
       const perAttemptBudget = Math.max(
         2_400,
-        Math.min(i === 0 ? 6_200 : 3_800, resolveDeadline - Date.now())
+        Math.min(
+          i === 0 ? (reserveForSibling ? 3_100 : 6_200) : 3_800,
+          remainingForAttempt
+        )
       );
       const primaryRes = await resolveBelixManifestDetailedForSession(
         primaryCreds,
@@ -1319,6 +1324,7 @@ async function resolveBelixManifestInternal(
         {
           allowDvbTranscode: options?.allowDvbTranscode,
           maxBudgetMs: perAttemptBudget,
+          isBackgroundProbe: options?.isBackgroundProbe,
         }
       ).catch(() => ({ manifest: null, status: 0 }));
       if (primaryRes.manifest) {
@@ -1349,6 +1355,7 @@ async function resolveBelixManifestInternal(
           {
             allowDvbTranscode: options?.allowDvbTranscode,
             maxBudgetMs: Math.max(2_200, resolveDeadline - Date.now()),
+            isBackgroundProbe: options?.isBackgroundProbe,
           }
         ).catch(() => ({ manifest: null, status: 0 }));
         if (retried.manifest) {
@@ -1380,6 +1387,7 @@ async function resolveBelixManifestInternal(
         {
           allowDvbTranscode: options?.allowDvbTranscode,
           maxBudgetMs: Math.max(2_200, Math.min(4_500, resolveDeadline - Date.now())),
+          isBackgroundProbe: options?.isBackgroundProbe,
         }
       ).catch(() => ({ manifest: null, status: 0 }));
       if (altRes.manifest) return altRes.manifest;
@@ -1401,6 +1409,7 @@ async function resolveBelixManifestInternal(
       {
         allowDvbTranscode: options?.allowDvbTranscode,
         maxBudgetMs: Math.max(2_200, Math.min(4_500, resolveDeadline - Date.now())),
+        isBackgroundProbe: options?.isBackgroundProbe,
       }
     ).catch(() => ({ manifest: null, status: 0 }));
     if (backupRes.manifest) return backupRes.manifest;

@@ -237,14 +237,16 @@ export async function fetchBelixPlaylistResult(
   }
 
   // Avoid compounding multi-second waits after a hard upstream timeout
-  if (timedOut || skipCurlRetry) {
+  const remainingForCurlMs = timeoutMs - (Date.now() - startedAt);
+  if (timedOut || skipCurlRetry || remainingForCurlMs < 1_600) {
     return { ok: false, status: lastStatus, text: '', baseUrl: targetUrl, timedOut };
   }
 
+  const curlTimeoutSec = Math.max(2, Math.min(4, Math.floor(remainingForCurlMs / 1000)));
   const fb = await curlGetText(
     targetUrl,
     { ...baseHeaders, 'User-Agent': 'IPTVSmartersPlayer' },
-    4,
+    curlTimeoutSec,
     false,
     true
   ).catch(() => ({
@@ -273,10 +275,11 @@ export async function resolveBelixManifestDetailedForSession(
   session: BelixSessionCredentials | null,
   streamId: string,
   originPrefix = '',
-  options?: { allowDvbTranscode?: boolean; maxBudgetMs?: number }
-): Promise<{ manifest: string | null; status: number }> {
+  options?: { allowDvbTranscode?: boolean; maxBudgetMs?: number; isBackgroundProbe?: boolean }
+): Promise<{ manifest: string | null; status: number; timedOut?: boolean }> {
   if (!session) return { manifest: null, status: 0 };
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
+  const isBackgroundProbe = options?.isBackgroundProbe === true;
   const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
   if (!/^[a-zA-Z0-9_-]{1,24}$/.test(cleanId)) return { manifest: null, status: 400 };
   const belixKey = `belix:${cleanId}`;
@@ -315,14 +318,14 @@ export async function resolveBelixManifestDetailedForSession(
   // Prefer direct upstream HLS .m3u8 first (0.3-2.5s startup, zero VPS CPU burn).
   // Fall back to FFmpeg .ts relay only when .m3u8 fails and enough budget remains.
   const targetUrl = `${session.origin}/live/${u}/${p}/${idEnc}.m3u8`;
-  const fetchBudgetMs = Math.max(1_200, Math.min(3_400, deadline - Date.now()));
-  const skipCurlRetry = deadline - Date.now() < 4_800;
+  const fetchBudgetMs = Math.max(1_200, Math.min(3_800, deadline - Date.now()));
+  const skipCurlRetry = deadline - Date.now() < 2_600;
   const loaded = await fetchBelixPlaylistResult(
     targetUrl,
     referer,
     fetchBudgetMs,
     skipCurlRetry
-  ).catch(() => ({ ok: false, status: 0, text: '', baseUrl: targetUrl }));
+  ).catch(() => ({ ok: false, status: 0, text: '', baseUrl: targetUrl, timedOut: false }));
   if (loaded.ok) {
     if (PROMO_TRAP_MANIFEST_RE.test(`${loaded.baseUrl}\n${loaded.text}`)) {
       quarantinePromoTrapStream(belixKey, 'manifest_1001_promo_trap', {
@@ -365,21 +368,25 @@ export async function resolveBelixManifestDetailedForSession(
     }
   }
   const failedStatus = loaded.status || 0;
+  const wasTimedOut = Boolean(loaded.timedOut);
+  // Only poison the shared 30s playback cooldown on real HTTP rejections from non-probe traffic.
+  // Background probes and transient status-0 timeouts must never block real viewer playback.
   if (
-    failedStatus === 400 ||
-    failedStatus === 403 ||
-    failedStatus === 404 ||
-    failedStatus === 410 ||
-    failedStatus === 424 ||
-    failedStatus === 503 ||
-    failedStatus === 0
+    !isBackgroundProbe &&
+    !wasTimedOut &&
+    (failedStatus === 400 ||
+      failedStatus === 403 ||
+      failedStatus === 404 ||
+      failedStatus === 410 ||
+      failedStatus === 424 ||
+      failedStatus === 503)
   ) {
     belixFailedStreamCooldown.set(cooldownKey, {
-      status: failedStatus || 503,
-      reason: failedStatus ? `http_${failedStatus}` : 'timeout',
+      status: failedStatus,
+      reason: `http_${failedStatus}`,
     });
   }
-  return { manifest: null, status: failedStatus };
+  return { manifest: null, status: failedStatus, timedOut: wasTimedOut };
 }
 
 export async function resolveBelixManifestForSession(

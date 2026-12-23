@@ -16495,13 +16495,15 @@ async function fetchBelixPlaylistResult(targetUrl, referer, timeoutMs = 2400, sk
     const msg = err instanceof Error ? err.message : String(err);
     timedOut = /timeout|aborted/i.test(msg);
   }
-  if (timedOut || skipCurlRetry) {
+  const remainingForCurlMs = timeoutMs - (Date.now() - startedAt);
+  if (timedOut || skipCurlRetry || remainingForCurlMs < 1600) {
     return { ok: false, status: lastStatus, text: "", baseUrl: targetUrl, timedOut };
   }
+  const curlTimeoutSec = Math.max(2, Math.min(4, Math.floor(remainingForCurlMs / 1e3)));
   const fb = await curlGetText(
     targetUrl,
     { ...baseHeaders, "User-Agent": "IPTVSmartersPlayer" },
-    4,
+    curlTimeoutSec,
     false,
     true
   ).catch(() => ({
@@ -16522,6 +16524,7 @@ async function fetchBelixPlaylistText(targetUrl, referer, timeoutMs = 2400, skip
 async function resolveBelixManifestDetailedForSession(session, streamId, originPrefix = "", options) {
   if (!session) return { manifest: null, status: 0 };
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
+  const isBackgroundProbe = options?.isBackgroundProbe === true;
   const cleanId = String(streamId || "").replace(/\.m3u8$/i, "").trim();
   if (!/^[a-zA-Z0-9_-]{1,24}$/.test(cleanId)) return { manifest: null, status: 400 };
   const belixKey = `belix:${cleanId}`;
@@ -16551,14 +16554,14 @@ async function resolveBelixManifestDetailedForSession(session, streamId, originP
     if (warmManifest) return { manifest: warmManifest, status: 200 };
   }
   const targetUrl = `${session.origin}/live/${u}/${p}/${idEnc}.m3u8`;
-  const fetchBudgetMs = Math.max(1200, Math.min(3400, deadline - Date.now()));
-  const skipCurlRetry = deadline - Date.now() < 4800;
+  const fetchBudgetMs = Math.max(1200, Math.min(3800, deadline - Date.now()));
+  const skipCurlRetry = deadline - Date.now() < 2600;
   const loaded = await fetchBelixPlaylistResult(
     targetUrl,
     referer,
     fetchBudgetMs,
     skipCurlRetry
-  ).catch(() => ({ ok: false, status: 0, text: "", baseUrl: targetUrl }));
+  ).catch(() => ({ ok: false, status: 0, text: "", baseUrl: targetUrl, timedOut: false }));
   if (loaded.ok) {
     if (PROMO_TRAP_MANIFEST_RE.test(`${loaded.baseUrl}
 ${loaded.text}`)) {
@@ -16594,13 +16597,14 @@ ${loaded.text}`)) {
     }
   }
   const failedStatus = loaded.status || 0;
-  if (failedStatus === 400 || failedStatus === 403 || failedStatus === 404 || failedStatus === 410 || failedStatus === 424 || failedStatus === 503 || failedStatus === 0) {
+  const wasTimedOut = Boolean(loaded.timedOut);
+  if (!isBackgroundProbe && !wasTimedOut && (failedStatus === 400 || failedStatus === 403 || failedStatus === 404 || failedStatus === 410 || failedStatus === 424 || failedStatus === 503)) {
     belixFailedStreamCooldown.set(cooldownKey, {
-      status: failedStatus || 503,
-      reason: failedStatus ? `http_${failedStatus}` : "timeout"
+      status: failedStatus,
+      reason: `http_${failedStatus}`
     });
   }
-  return { manifest: null, status: failedStatus };
+  return { manifest: null, status: failedStatus, timedOut: wasTimedOut };
 }
 async function resolveBelixSubPlaylist(tokenWithExt, originPrefix = "") {
   const token2 = String(tokenWithExt || "").replace(/\.m3u8$/i, "").trim();
@@ -26973,9 +26977,14 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
         await new Promise((r) => setTimeout(r, 120));
       }
       const candidateId = candidateIds[i];
+      const remainingForAttempt = resolveDeadline - Date.now();
+      const reserveForSibling = i === 0 && candidateIds.length > 1 && totalBudgetMs <= 6e3;
       const perAttemptBudget = Math.max(
         2400,
-        Math.min(i === 0 ? 6200 : 3800, resolveDeadline - Date.now())
+        Math.min(
+          i === 0 ? reserveForSibling ? 3100 : 6200 : 3800,
+          remainingForAttempt
+        )
       );
       const primaryRes = await resolveBelixManifestDetailedForSession(
         primaryCreds,
@@ -26983,7 +26992,8 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
         originPrefix,
         {
           allowDvbTranscode: options?.allowDvbTranscode,
-          maxBudgetMs: perAttemptBudget
+          maxBudgetMs: perAttemptBudget,
+          isBackgroundProbe: options?.isBackgroundProbe
         }
       ).catch(() => ({ manifest: null, status: 0 }));
       if (primaryRes.manifest) {
@@ -27011,7 +27021,8 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
           originPrefix,
           {
             allowDvbTranscode: options?.allowDvbTranscode,
-            maxBudgetMs: Math.max(2200, resolveDeadline - Date.now())
+            maxBudgetMs: Math.max(2200, resolveDeadline - Date.now()),
+            isBackgroundProbe: options?.isBackgroundProbe
           }
         ).catch(() => ({ manifest: null, status: 0 }));
         if (retried.manifest) {
@@ -27036,7 +27047,8 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
         originPrefix,
         {
           allowDvbTranscode: options?.allowDvbTranscode,
-          maxBudgetMs: Math.max(2200, Math.min(4500, resolveDeadline - Date.now()))
+          maxBudgetMs: Math.max(2200, Math.min(4500, resolveDeadline - Date.now())),
+          isBackgroundProbe: options?.isBackgroundProbe
         }
       ).catch(() => ({ manifest: null, status: 0 }));
       if (altRes.manifest) return altRes.manifest;
@@ -27056,7 +27068,8 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
       originPrefix,
       {
         allowDvbTranscode: options?.allowDvbTranscode,
-        maxBudgetMs: Math.max(2200, Math.min(4500, resolveDeadline - Date.now()))
+        maxBudgetMs: Math.max(2200, Math.min(4500, resolveDeadline - Date.now())),
+        isBackgroundProbe: options?.isBackgroundProbe
       }
     ).catch(() => ({ manifest: null, status: 0 }));
     if (backupRes.manifest) return backupRes.manifest;
@@ -28589,7 +28602,8 @@ async function probeChannelTrack(track, options) {
     try {
       const res = await resolveBelixManifest(streamId, "", "health_probe", "", {
         allowDvbTranscode: false,
-        maxBudgetMs: Math.min(3200, options?.timeoutMs ?? 3200)
+        maxBudgetMs: Math.min(5500, Math.max(4500, options?.timeoutMs ?? 5500)),
+        isBackgroundProbe: true
       });
       const probeLat = Math.max(1, Date.now() - probeStart);
       if (res && res.length > 20) {
@@ -28603,6 +28617,9 @@ async function probeChannelTrack(track, options) {
         };
       }
     } catch {
+    }
+    if (isProviderViewerActive("belix")) {
+      return options?.previous ? { ...options.previous } : { status: "unknown", checkedAt: now, failCount: prevFails };
     }
     return {
       status: "down",
@@ -29713,7 +29730,7 @@ var init_channelHealthMonitor = __esm({
             this.normalSweepCursor = (startOffset + MAX_NORMAL_PROBES_PER_SWEEP) % normalQueue.length;
           }
           const recordProbeOutcome = (key, previous, rawResult) => {
-            const isFirstTransientTimeoutOnHealthy = !options?.fetchImpl && previous?.status === "up" && rawResult.status === "down" && (rawResult.failCount || 1) === 1 && !rawResult.statusCode && (rawResult.failureReason === "timeout" || rawResult.failureReason === "probe_wall_timeout" || rawResult.failureReason === "seg_timeout");
+            const isFirstTransientTimeoutOnHealthy = !options?.fetchImpl && rawResult.status === "down" && (rawResult.failCount || 1) === 1 && (previous?.status === "up" && !rawResult.statusCode && (rawResult.failureReason === "timeout" || rawResult.failureReason === "probe_wall_timeout" || rawResult.failureReason === "seg_timeout") || (previous?.status === "up" || previous?.status === "degraded") && rawResult.failureReason === "belix_manifest_unavailable");
             const result = isFirstTransientTimeoutOnHealthy ? {
               ...rawResult,
               status: "degraded"
@@ -37464,7 +37481,17 @@ function buildLightweightReadme(opts) {
   ];
   return lines.join("\n") + "\n";
 }
-async function buildLightweightScriptPackZip(opts) {
+function safeMarkdownFence(content) {
+  const matches = content.match(/`+/g);
+  const longest = matches ? Math.max(...matches.map((m) => m.length)) : 0;
+  return "`".repeat(Math.max(4, longest + 1));
+}
+function formatMarkdownSection(heading, lang, body) {
+  const normalized = body.replace(/\r\n/g, "\n").trimEnd();
+  const fence = safeMarkdownFence(normalized);
+  return [`## ${heading}`, "", `${fence}${lang}`, normalized, fence, ""].join("\n");
+}
+function buildLightweightPackContents(opts) {
   const title = String(opts.title || "Pel\xEDcula").trim() || "Pel\xEDcula";
   const year = opts.year ? String(opts.year).trim() : void 0;
   const mediaType = opts.mediaType === "tv" ? "tv" : "movie";
@@ -37599,26 +37626,8 @@ async function buildLightweightScriptPackZip(opts) {
     durationFormatted,
     fps: opts.fps
   });
-  const zip = new JSZip2();
-  zip.file("README.md", readmeText);
-  zip.file("PROMPT_MAESTRO.md", masterPrompt);
-  zip.file("movie_metadata.json", JSON.stringify(movieMetadata, null, 2));
-  zip.file("JSON_V3_SCHEMA.json", schemaText);
-  zip.file("example_v3.json", JSON.stringify(exampleJson, null, 2));
-  if (rawSrt) {
-    zip.file(srtZipFileName, rawSrt);
-  }
-  if (needsAlignedSrt && alignedSrt) {
-    zip.file("subtitles_aligned.srt", alignedSrt);
-  }
-  const zipBuffer = await zip.generateAsync({
-    type: "nodebuffer",
-    compression: "DEFLATE",
-    compressionOptions: { level: 6 }
-  });
   const safeBase = slugifySafeFileBase(year ? `${title}_${year}` : title);
-  const fileName = `CineStudio_LightPack_${safeBase}.zip`;
-  const manifest = {
+  const buildManifest = (totalSizeBytes) => ({
     packType: "lightweight_research",
     schemaVersion: "3.0",
     generatedAt,
@@ -37653,9 +37662,90 @@ async function buildLightweightScriptPackZip(opts) {
       selectiveVerificationSupported: true
     },
     files,
-    totalSizeBytes: zipBuffer.length
+    totalSizeBytes
+  });
+  return {
+    title,
+    year,
+    lang: opts.lang,
+    safeBase,
+    readmeText,
+    masterPrompt,
+    movieMetadataText: JSON.stringify(movieMetadata, null, 2),
+    schemaText,
+    exampleJsonText: JSON.stringify(exampleJson, null, 2),
+    rawSrt,
+    alignedSrt,
+    needsAlignedSrt,
+    srtZipFileName,
+    files,
+    buildManifest
   };
-  return { zipBuffer, fileName, manifest };
+}
+async function buildLightweightScriptPackZip(opts) {
+  const contents = buildLightweightPackContents(opts);
+  const zip = new JSZip2();
+  zip.file("README.md", contents.readmeText);
+  zip.file("PROMPT_MAESTRO.md", contents.masterPrompt);
+  zip.file("movie_metadata.json", contents.movieMetadataText);
+  zip.file("JSON_V3_SCHEMA.json", contents.schemaText);
+  zip.file("example_v3.json", contents.exampleJsonText);
+  if (contents.rawSrt) {
+    zip.file(contents.srtZipFileName, contents.rawSrt);
+  }
+  if (contents.needsAlignedSrt && contents.alignedSrt) {
+    zip.file("subtitles_aligned.srt", contents.alignedSrt);
+  }
+  const zipBuffer = await zip.generateAsync({
+    type: "nodebuffer",
+    compression: "DEFLATE",
+    compressionOptions: { level: 6 }
+  });
+  const fileName = `CineStudio_LightPack_${contents.safeBase}.zip`;
+  return { zipBuffer, fileName, manifest: contents.buildManifest(zipBuffer.length) };
+}
+function buildLightweightScriptPackMarkdown(opts) {
+  const contents = buildLightweightPackContents(opts);
+  const displayTitle = contents.year ? `${contents.title} (${contents.year})` : contents.title;
+  const isEn = contents.lang === "EN";
+  const headerLines = isEn ? [
+    `# CineStudio Pro 3.0 \u2014 All-in-One Lightweight Pack (${displayTitle})`,
+    "",
+    "> Attach this single `.md` file directly to your external AI chat (no `.zip` needed).",
+    "> Read every section below (`PROMPT_MAESTRO.md`, `movie_metadata.json`, `JSON_V3_SCHEMA.json`, `example_v3.json`, and subtitles), follow every strict rule, and respond with **only** the final valid JSON V3.",
+    "",
+    `**Included sections:** ${contents.files.map((f) => `\`${f}\``).join(" \xB7 ")}`,
+    ""
+  ] : [
+    `# CineStudio Pro 3.0 \u2014 Paquete Ligero Todo-en-Uno (${displayTitle})`,
+    "",
+    "> Este \xFAnico archivo `.md` sustituye al `.zip` para subirlo directamente al chat de tu IA externa.",
+    "> Lee todas las secciones (`PROMPT_MAESTRO.md`, `movie_metadata.json`, `JSON_V3_SCHEMA.json`, `example_v3.json` y los subt\xEDtulos), cumple todas las reglas estrictas y responde **\xFAnicamente** con el JSON V3 final v\xE1lido.",
+    "",
+    `**Secciones incluidas:** ${contents.files.map((f) => `\`${f}\``).join(" \xB7 ")}`,
+    ""
+  ];
+  const sections = [
+    headerLines.join("\n"),
+    formatMarkdownSection("README.md", "markdown", contents.readmeText),
+    formatMarkdownSection("PROMPT_MAESTRO.md", "markdown", contents.masterPrompt),
+    formatMarkdownSection("movie_metadata.json", "json", contents.movieMetadataText),
+    formatMarkdownSection("JSON_V3_SCHEMA.json", "json", contents.schemaText),
+    formatMarkdownSection("example_v3.json", "json", contents.exampleJsonText)
+  ];
+  if (contents.rawSrt) {
+    sections.push(formatMarkdownSection(contents.srtZipFileName, "srt", contents.rawSrt));
+  }
+  if (contents.needsAlignedSrt && contents.alignedSrt) {
+    sections.push(formatMarkdownSection("subtitles_aligned.srt", "srt", contents.alignedSrt));
+  }
+  const markdown = sections.join("\n");
+  const fileName = `CineStudio_LightPack_${contents.safeBase}.md`;
+  return {
+    markdown,
+    fileName,
+    manifest: contents.buildManifest(Buffer.byteLength(markdown, "utf8"))
+  };
 }
 async function extractSelectiveSegmentPreviews(opts) {
   const startedAt = Date.now();
@@ -46030,6 +46120,12 @@ async function resolveWorkingSourceCandidate(opts) {
     const existing = availableSourcesMap.get(opt.streamUrl);
     if (!existing) {
       availableSourcesMap.set(opt.streamUrl, opt);
+    } else if (existing.id === "direct_selected" && opt.id !== "direct_selected") {
+      availableSourcesMap.set(opt.streamUrl, {
+        ...existing,
+        ...opt,
+        healthy: opt.healthy ?? existing.healthy
+      });
     } else if (opt.healthy !== void 0) {
       availableSourcesMap.set(opt.streamUrl, { ...existing, ...opt });
     }
@@ -46100,7 +46196,7 @@ async function resolveWorkingSourceCandidate(opts) {
     }
     return excluded?.size ? detailed.candidates.filter((c) => !excluded.has(c.streamUrl)) : detailed.candidates;
   };
-  if (candidates.length === 0) {
+  if (candidates.length === 0 || opts.includeAllSources) {
     const resolvedList = await fetchCandidatesDetailed(Boolean(opts.forceAllMirrors));
     for (const c of resolvedList) {
       if (!candidates.some((ex) => ex.streamUrl === c.streamUrl)) {
@@ -49925,7 +50021,10 @@ async function probeLightweightMovieMetaFromCatalogInput(input) {
   let triedLanguages;
   let triedServersCount;
   try {
-    const resolved = await resolveWorkingSourceCandidate({ project: probeProject });
+    const resolved = await resolveWorkingSourceCandidate({
+      project: probeProject,
+      includeAllSources: true
+    });
     availableSources = resolved.availableSources;
     failureCode = resolved.failureCode;
     failureReason = resolved.failureReason;
@@ -99362,7 +99461,8 @@ async function probeSingleTrackForBenchmark(track) {
     try {
       const manifest = await resolveBelixManifest(belixId, "", "benchmark_probe", "", {
         allowDvbTranscode: false,
-        maxBudgetMs: 3800
+        maxBudgetMs: 5200,
+        isBackgroundProbe: true
       });
       const manifestMs = Math.max(1, Date.now() - t02);
       if (!manifest || !manifest.includes("#EXTM3U")) {
@@ -140271,7 +140371,7 @@ data: ${JSON.stringify(proj)}
       const langRaw = String(req.body?.lang || req.body?.preferLang || "ES").toUpperCase();
       const lang = langRaw === "EN" ? "EN" : langRaw === "LAT" ? "LAT" : langRaw === "VOSE" ? "VOSE" : "ES";
       const resolution = req.body?.resolution === "1080x1920" ? "1080x1920" : "720x1280";
-      const pack = await buildLightweightScriptPackZip({
+      const packOptions = {
         title,
         year: typeof req.body?.year === "string" || typeof req.body?.year === "number" ? String(req.body.year) : void 0,
         mediaType: req.body?.mediaType === "tv" ? "tv" : "movie",
@@ -140293,7 +140393,24 @@ data: ${JSON.stringify(proj)}
         videoId: typeof req.body?.videoId === "string" ? req.body.videoId : void 0,
         provider: typeof req.body?.provider === "string" ? req.body.provider : void 0,
         sourceVideoUrl: typeof req.body?.sourceVideoUrl === "string" ? req.body.sourceVideoUrl : void 0
-      });
+      };
+      const requestedFormat = req.body?.format === "md" ? "md" : "zip";
+      if (requestedFormat === "md") {
+        const pack2 = buildLightweightScriptPackMarkdown(packOptions);
+        const safeAscii2 = pack2.fileName.replace(/[^\x20-\x7E]/g, "_");
+        const bodyBuffer = Buffer.from(pack2.markdown, "utf8");
+        res.setHeader("Content-Type", "text/markdown; charset=utf-8");
+        res.setHeader("X-Content-Type-Options", "nosniff");
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${safeAscii2}"; filename*=UTF-8''${encodeURIComponent(pack2.fileName)}`
+        );
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("Content-Length", String(bodyBuffer.length));
+        res.send(bodyBuffer);
+        return;
+      }
+      const pack = await buildLightweightScriptPackZip(packOptions);
       const safeAscii = pack.fileName.replace(/[^\x20-\x7E]/g, "_");
       res.setHeader("Content-Type", "application/zip");
       res.setHeader("X-Content-Type-Options", "nosniff");

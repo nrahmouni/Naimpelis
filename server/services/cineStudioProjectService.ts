@@ -603,6 +603,7 @@ export async function resolveWorkingSourceCandidate(opts: {
   ignoreInternalLocalPath?: boolean;
   forceAllMirrors?: boolean;
   singleLanguageOnly?: boolean;
+  includeAllSources?: boolean;
   excludeUrls?: Set<string>;
 }): Promise<ResolvedWorkingSourceResult> {
   const localPath = opts.ignoreInternalLocalPath
@@ -660,6 +661,12 @@ export async function resolveWorkingSourceCandidate(opts: {
     const existing = availableSourcesMap.get(opt.streamUrl);
     if (!existing) {
       availableSourcesMap.set(opt.streamUrl, opt);
+    } else if (existing.id === 'direct_selected' && opt.id !== 'direct_selected') {
+      availableSourcesMap.set(opt.streamUrl, {
+        ...existing,
+        ...opt,
+        healthy: opt.healthy ?? existing.healthy,
+      });
     } else if (opt.healthy !== undefined) {
       availableSourcesMap.set(opt.streamUrl, { ...existing, ...opt });
     }
@@ -737,7 +744,7 @@ export async function resolveWorkingSourceCandidate(opts: {
       : detailed.candidates;
   };
 
-  if (candidates.length === 0) {
+  if (candidates.length === 0 || opts.includeAllSources) {
     const resolvedList = await fetchCandidatesDetailed(Boolean(opts.forceAllMirrors));
     for (const c of resolvedList) {
       if (!candidates.some((ex) => ex.streamUrl === c.streamUrl)) {
@@ -5704,7 +5711,10 @@ export async function probeLightweightMovieMetaFromCatalogInput(input: {
   let triedServersCount: number | undefined;
 
   try {
-    const resolved = await resolveWorkingSourceCandidate({ project: probeProject });
+    const resolved = await resolveWorkingSourceCandidate({
+      project: probeProject,
+      includeAllSources: true,
+    });
     availableSources = resolved.availableSources;
     failureCode = resolved.failureCode;
     failureReason = resolved.failureReason;

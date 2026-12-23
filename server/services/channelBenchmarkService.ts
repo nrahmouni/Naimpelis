@@ -328,7 +328,8 @@ async function probeSingleTrackForBenchmark(
     try {
       const manifest = await resolveBelixManifest(belixId, '', 'benchmark_probe', '', {
         allowDvbTranscode: false,
-        maxBudgetMs: 3800,
+        maxBudgetMs: 5200,
+        isBackgroundProbe: true,
       });
       const manifestMs = Math.max(1, Date.now() - t0);
       if (!manifest || !manifest.includes('#EXTM3U')) {

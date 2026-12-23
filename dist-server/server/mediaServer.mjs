@@ -10444,13 +10444,15 @@ async function fetchBelixPlaylistResult(targetUrl, referer, timeoutMs = 2400, sk
     const msg = err instanceof Error ? err.message : String(err);
     timedOut = /timeout|aborted/i.test(msg);
   }
-  if (timedOut || skipCurlRetry) {
+  const remainingForCurlMs = timeoutMs - (Date.now() - startedAt);
+  if (timedOut || skipCurlRetry || remainingForCurlMs < 1600) {
     return { ok: false, status: lastStatus, text: "", baseUrl: targetUrl, timedOut };
   }
+  const curlTimeoutSec = Math.max(2, Math.min(4, Math.floor(remainingForCurlMs / 1e3)));
   const fb = await curlGetText(
     targetUrl,
     { ...baseHeaders, "User-Agent": "IPTVSmartersPlayer" },
-    4,
+    curlTimeoutSec,
     false,
     true
   ).catch(() => ({
@@ -10467,6 +10469,7 @@ async function fetchBelixPlaylistResult(targetUrl, referer, timeoutMs = 2400, sk
 async function resolveBelixManifestDetailedForSession(session, streamId, originPrefix = "", options) {
   if (!session) return { manifest: null, status: 0 };
   const allowDvbTranscode = options?.allowDvbTranscode !== false;
+  const isBackgroundProbe = options?.isBackgroundProbe === true;
   const cleanId = String(streamId || "").replace(/\.m3u8$/i, "").trim();
   if (!/^[a-zA-Z0-9_-]{1,24}$/.test(cleanId)) return { manifest: null, status: 400 };
   const belixKey = `belix:${cleanId}`;
@@ -10496,14 +10499,14 @@ async function resolveBelixManifestDetailedForSession(session, streamId, originP
     if (warmManifest) return { manifest: warmManifest, status: 200 };
   }
   const targetUrl = `${session.origin}/live/${u}/${p}/${idEnc}.m3u8`;
-  const fetchBudgetMs = Math.max(1200, Math.min(3400, deadline - Date.now()));
-  const skipCurlRetry = deadline - Date.now() < 4800;
+  const fetchBudgetMs = Math.max(1200, Math.min(3800, deadline - Date.now()));
+  const skipCurlRetry = deadline - Date.now() < 2600;
   const loaded = await fetchBelixPlaylistResult(
     targetUrl,
     referer,
     fetchBudgetMs,
     skipCurlRetry
-  ).catch(() => ({ ok: false, status: 0, text: "", baseUrl: targetUrl }));
+  ).catch(() => ({ ok: false, status: 0, text: "", baseUrl: targetUrl, timedOut: false }));
   if (loaded.ok) {
     if (PROMO_TRAP_MANIFEST_RE2.test(`${loaded.baseUrl}
 ${loaded.text}`)) {
@@ -10539,13 +10542,14 @@ ${loaded.text}`)) {
     }
   }
   const failedStatus = loaded.status || 0;
-  if (failedStatus === 400 || failedStatus === 403 || failedStatus === 404 || failedStatus === 410 || failedStatus === 424 || failedStatus === 503 || failedStatus === 0) {
+  const wasTimedOut = Boolean(loaded.timedOut);
+  if (!isBackgroundProbe && !wasTimedOut && (failedStatus === 400 || failedStatus === 403 || failedStatus === 404 || failedStatus === 410 || failedStatus === 424 || failedStatus === 503)) {
     belixFailedStreamCooldown.set(cooldownKey, {
-      status: failedStatus || 503,
-      reason: failedStatus ? `http_${failedStatus}` : "timeout"
+      status: failedStatus,
+      reason: `http_${failedStatus}`
     });
   }
-  return { manifest: null, status: failedStatus };
+  return { manifest: null, status: failedStatus, timedOut: wasTimedOut };
 }
 var PROMO_TRAP_MANIFEST_RE2, BELIX_SEG_MAX_ENTRIES, BELIX_SEG_MAX_SINGLE_BYTES, BELIX_SEG_MAX_TOTAL_BYTES, opaqueSubPlaylistCache, opaqueSegmentCache, belixLiveManifestCache, belixFailedStreamCooldown, belixLiveSegmentBufferCache;
 var init_belixProxyHelpers = __esm({
@@ -18478,9 +18482,14 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
         await new Promise((r) => setTimeout(r, 120));
       }
       const candidateId = candidateIds[i];
+      const remainingForAttempt = resolveDeadline - Date.now();
+      const reserveForSibling = i === 0 && candidateIds.length > 1 && totalBudgetMs <= 6e3;
       const perAttemptBudget = Math.max(
         2400,
-        Math.min(i === 0 ? 6200 : 3800, resolveDeadline - Date.now())
+        Math.min(
+          i === 0 ? reserveForSibling ? 3100 : 6200 : 3800,
+          remainingForAttempt
+        )
       );
       const primaryRes = await resolveBelixManifestDetailedForSession(
         primaryCreds,
@@ -18488,7 +18497,8 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
         originPrefix,
         {
           allowDvbTranscode: options?.allowDvbTranscode,
-          maxBudgetMs: perAttemptBudget
+          maxBudgetMs: perAttemptBudget,
+          isBackgroundProbe: options?.isBackgroundProbe
         }
       ).catch(() => ({ manifest: null, status: 0 }));
       if (primaryRes.manifest) {
@@ -18516,7 +18526,8 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
           originPrefix,
           {
             allowDvbTranscode: options?.allowDvbTranscode,
-            maxBudgetMs: Math.max(2200, resolveDeadline - Date.now())
+            maxBudgetMs: Math.max(2200, resolveDeadline - Date.now()),
+            isBackgroundProbe: options?.isBackgroundProbe
           }
         ).catch(() => ({ manifest: null, status: 0 }));
         if (retried.manifest) {
@@ -18541,7 +18552,8 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
         originPrefix,
         {
           allowDvbTranscode: options?.allowDvbTranscode,
-          maxBudgetMs: Math.max(2200, Math.min(4500, resolveDeadline - Date.now()))
+          maxBudgetMs: Math.max(2200, Math.min(4500, resolveDeadline - Date.now())),
+          isBackgroundProbe: options?.isBackgroundProbe
         }
       ).catch(() => ({ manifest: null, status: 0 }));
       if (altRes.manifest) return altRes.manifest;
@@ -18561,7 +18573,8 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
       originPrefix,
       {
         allowDvbTranscode: options?.allowDvbTranscode,
-        maxBudgetMs: Math.max(2200, Math.min(4500, resolveDeadline - Date.now()))
+        maxBudgetMs: Math.max(2200, Math.min(4500, resolveDeadline - Date.now())),
+        isBackgroundProbe: options?.isBackgroundProbe
       }
     ).catch(() => ({ manifest: null, status: 0 }));
     if (backupRes.manifest) return backupRes.manifest;
@@ -20017,7 +20030,8 @@ async function probeChannelTrack(track, options) {
     try {
       const res = await resolveBelixManifest(streamId, "", "health_probe", "", {
         allowDvbTranscode: false,
-        maxBudgetMs: Math.min(3200, options?.timeoutMs ?? 3200)
+        maxBudgetMs: Math.min(5500, Math.max(4500, options?.timeoutMs ?? 5500)),
+        isBackgroundProbe: true
       });
       const probeLat = Math.max(1, Date.now() - probeStart);
       if (res && res.length > 20) {
@@ -20031,6 +20045,9 @@ async function probeChannelTrack(track, options) {
         };
       }
     } catch {
+    }
+    if (isProviderViewerActive("belix")) {
+      return options?.previous ? { ...options.previous } : { status: "unknown", checkedAt: now, failCount: prevFails };
     }
     return {
       status: "down",
@@ -21141,7 +21158,7 @@ var init_channelHealthMonitor = __esm({
             this.normalSweepCursor = (startOffset + MAX_NORMAL_PROBES_PER_SWEEP) % normalQueue.length;
           }
           const recordProbeOutcome = (key, previous, rawResult) => {
-            const isFirstTransientTimeoutOnHealthy = !options?.fetchImpl && previous?.status === "up" && rawResult.status === "down" && (rawResult.failCount || 1) === 1 && !rawResult.statusCode && (rawResult.failureReason === "timeout" || rawResult.failureReason === "probe_wall_timeout" || rawResult.failureReason === "seg_timeout");
+            const isFirstTransientTimeoutOnHealthy = !options?.fetchImpl && rawResult.status === "down" && (rawResult.failCount || 1) === 1 && (previous?.status === "up" && !rawResult.statusCode && (rawResult.failureReason === "timeout" || rawResult.failureReason === "probe_wall_timeout" || rawResult.failureReason === "seg_timeout") || (previous?.status === "up" || previous?.status === "degraded") && rawResult.failureReason === "belix_manifest_unavailable");
             const result = isFirstTransientTimeoutOnHealthy ? {
               ...rawResult,
               status: "degraded"
