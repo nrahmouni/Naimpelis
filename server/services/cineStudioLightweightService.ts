@@ -16,7 +16,7 @@ import {
   buildCineStudioV3MasterPrompt,
   buildCineStudioV3MinimalExample,
   formatMsToTimestamp,
-  resolvePublicSourceVideoUrl,
+  resolveExternalSourceVideoUrl,
 } from '../../shared/cineStudioV3';
 import type {
   CineStudioSourceFailureCode,
@@ -58,6 +58,8 @@ export interface LightweightMovieMetadata {
     lang: string;
     quality?: string;
     streamUrl: string;
+    sourceUrl?: string;
+    pageUrl?: string;
   };
   availableSources?: CineStudioSourceOption[];
   failureCode?: CineStudioSourceFailureCode;
@@ -110,6 +112,11 @@ export interface BuildLightweightPackOptions {
   videoId?: string;
   provider?: string;
   sourceVideoUrl?: string | null;
+  pageUrl?: string | null;
+  sourcePageUrl?: string | null;
+  movidyUrl?: string | null;
+  gnulaUrl?: string | null;
+  vestUrl?: string | null;
   publicBaseUrl?: string | null;
 }
 
@@ -608,10 +615,14 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
   if (rawSrt) files.push(srtZipFileName);
   if (needsAlignedSrt && alignedSrt) files.push('subtitles_aligned.srt');
 
-  const publicSourceVideoUrl = resolvePublicSourceVideoUrl(
-    opts.sourceVideoUrl,
-    opts.publicBaseUrl || ENV.publicBaseUrl
-  );
+  const publicSourceVideoUrl = resolveExternalSourceVideoUrl(opts.sourceVideoUrl, {
+    pageUrl: opts.pageUrl,
+    sourceUrl: opts.sourcePageUrl,
+    movidyUrl: opts.movidyUrl,
+    gnulaUrl: opts.gnulaUrl,
+    vestUrl: opts.vestUrl,
+    publicOrigin: opts.publicBaseUrl || ENV.publicBaseUrl,
+  });
 
   const masterPrompt = buildCineStudioV3MasterPrompt({
     title,

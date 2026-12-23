@@ -1189,6 +1189,8 @@ export async function handleCatalogMediaExtract(
       ghostflixSubtitles: [],
       extraSubtitles: [...montepinarSubtitles, ...authorizedVod.subtitles],
       resolvedTmdbId,
+      movidyUrl: resolvedMovidyUrl || undefined,
+      gnulaUrl: resolvedGnulaUrl || undefined,
       subtitlesPromise,
     });
     if (authorizedVod.expiresAt > 0) result.expiresAt = Math.min(result.expiresAt, authorizedVod.expiresAt);

@@ -66,7 +66,7 @@ import {
   buildCineStudioV3MinimalExample,
   CINESTUDIO_V3_EXPORT_PROFILES,
   formatMsToTimestamp,
-  resolvePublicSourceVideoUrl,
+  resolveExternalSourceVideoUrl,
   type CineStudioV3ExportQualityProfile,
 } from '../../../shared/cineStudioV3';
 import {
@@ -259,6 +259,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       lang: string;
       quality?: string;
       streamUrl: string;
+      sourceUrl?: string;
+      pageUrl?: string;
     };
     availableSources?: CineStudioSourceOption[];
     failureCode?: string;
@@ -704,9 +706,27 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       durationMs: activeProbedMeta?.durationMs,
       fps: activeProbedMeta?.fps,
       srtOffsetMs: newSrtOffsetMs,
-      sourceVideoUrl: resolvePublicSourceVideoUrl(
+      sourceVideoUrl: resolveExternalSourceVideoUrl(
         selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || null,
-        typeof window !== 'undefined' ? window.location.origin : null
+        (() => {
+          const targetUrl =
+            selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || '';
+          const matched = activeProbedMeta?.availableSources?.find(
+            (s) => s.streamUrl === targetUrl
+          );
+          const activeMatch =
+            activeProbedMeta?.activeSource?.streamUrl === targetUrl
+              ? activeProbedMeta?.activeSource
+              : undefined;
+          return {
+            pageUrl: matched?.pageUrl || activeMatch?.pageUrl,
+            sourceUrl: matched?.sourceUrl || activeMatch?.sourceUrl,
+            movidyUrl: chosenMovie.movidyUrl,
+            gnulaUrl: chosenMovie.gnulaUrl,
+            vestUrl: chosenMovie.vestUrl,
+            publicOrigin: typeof window !== 'undefined' ? window.location.origin : null,
+          };
+        })()
       ),
       hasVisualReferencePack: false,
       srtFileName:
@@ -744,6 +764,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     movieKey: string
   ): {
     streamUrl: string;
+    sourceUrl?: string;
+    pageUrl?: string;
     label?: string;
     providerName?: string;
     lang?: string;
@@ -755,6 +777,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       if (!raw) return null;
       const parsed = JSON.parse(raw) as {
         streamUrl?: unknown;
+        sourceUrl?: unknown;
+        pageUrl?: unknown;
         label?: unknown;
         providerName?: unknown;
         lang?: unknown;
@@ -763,6 +787,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       if (typeof parsed.streamUrl !== 'string' || !parsed.streamUrl.trim()) return null;
       return {
         streamUrl: parsed.streamUrl.trim(),
+        sourceUrl: typeof parsed.sourceUrl === 'string' ? parsed.sourceUrl : undefined,
+        pageUrl: typeof parsed.pageUrl === 'string' ? parsed.pageUrl : undefined,
         label: typeof parsed.label === 'string' ? parsed.label : undefined,
         providerName: typeof parsed.providerName === 'string' ? parsed.providerName : undefined,
         lang: typeof parsed.lang === 'string' ? parsed.lang : undefined,
@@ -777,6 +803,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     movieKey: string,
     src: {
       streamUrl: string;
+      sourceUrl?: string;
+      pageUrl?: string;
       label?: string;
       providerName?: string;
       lang?: string;
@@ -789,6 +817,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         `cinestudio_selected_source_v1:${movieKey}`,
         JSON.stringify({
           streamUrl: src.streamUrl,
+          sourceUrl: src.sourceUrl,
+          pageUrl: src.pageUrl,
           label: src.label,
           providerName: src.providerName,
           lang: src.lang,
@@ -814,11 +844,28 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       if (!existing) {
         map.set(item.streamUrl, item);
       } else if (existing.id === 'direct_selected' && item.id !== 'direct_selected') {
-        map.set(item.streamUrl, { ...existing, ...item, healthy: item.healthy ?? existing.healthy });
+        map.set(item.streamUrl, {
+          ...existing,
+          ...item,
+          sourceUrl: item.sourceUrl ?? existing.sourceUrl,
+          pageUrl: item.pageUrl ?? existing.pageUrl,
+          healthy: item.healthy ?? existing.healthy,
+        });
       } else if (item.id === 'direct_selected' && existing.id !== 'direct_selected') {
-        map.set(item.streamUrl, { ...existing, healthy: item.healthy ?? existing.healthy });
+        map.set(item.streamUrl, {
+          ...existing,
+          sourceUrl: existing.sourceUrl ?? item.sourceUrl,
+          pageUrl: existing.pageUrl ?? item.pageUrl,
+          healthy: item.healthy ?? existing.healthy,
+        });
       } else {
-        map.set(item.streamUrl, { ...existing, ...item, healthy: item.healthy ?? existing.healthy });
+        map.set(item.streamUrl, {
+          ...existing,
+          ...item,
+          sourceUrl: item.sourceUrl ?? existing.sourceUrl,
+          pageUrl: item.pageUrl ?? existing.pageUrl,
+          healthy: item.healthy ?? existing.healthy,
+        });
       }
     }
     return Array.from(map.values());
@@ -837,6 +884,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         lang: activeProbedMeta.activeSource.lang,
         quality: activeProbedMeta.activeSource.quality,
         streamUrl: activeProbedMeta.activeSource.streamUrl,
+        sourceUrl: activeProbedMeta.activeSource.sourceUrl,
+        pageUrl: activeProbedMeta.activeSource.pageUrl,
       };
     }
     const saved = readSavedStep1Source(storyMovieKey);
@@ -848,6 +897,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         lang: saved.lang || newPreferLang,
         quality: saved.quality,
         streamUrl: saved.streamUrl,
+        sourceUrl: saved.sourceUrl,
+        pageUrl: saved.pageUrl,
       };
     }
     return null;
@@ -858,6 +909,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     setSelectedStep1SourceUrl(src.streamUrl);
     saveStep1Source(storyMovieKey, {
       streamUrl: src.streamUrl,
+      sourceUrl: src.sourceUrl,
+      pageUrl: src.pageUrl,
       label: src.label,
       providerName: src.providerName || src.providerId,
       lang: src.lang,
@@ -925,6 +978,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             lang: string;
             quality?: string;
             streamUrl: string;
+            sourceUrl?: string;
+            pageUrl?: string;
           };
           availableSources?: CineStudioSourceOption[];
           failureCode?: string;
@@ -968,8 +1023,18 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           meta.availableSources?.find((s) => s.streamUrl === resolvedUrl) ||
           (meta.activeSource?.streamUrl === resolvedUrl ? meta.activeSource : undefined);
         if (matched) {
+          const matchedSourceUrl =
+            'sourceUrl' in matched && typeof matched.sourceUrl === 'string'
+              ? matched.sourceUrl
+              : undefined;
+          const matchedPageUrl =
+            'pageUrl' in matched && typeof matched.pageUrl === 'string'
+              ? matched.pageUrl
+              : undefined;
           saveStep1Source(targetMovieKey, {
             streamUrl: resolvedUrl,
+            sourceUrl: matchedSourceUrl,
+            pageUrl: matchedPageUrl,
             label: matched.label,
             providerName: matched.providerName,
             lang: matched.lang,
@@ -1047,10 +1112,22 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           srtDriftRatio: newSrtDriftRatio,
           videoId: chosenMovie.tmdbId || chosenMovie.id,
           sourceVideoUrl:
-            resolvePublicSourceVideoUrl(
+            resolveExternalSourceVideoUrl(
               selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || undefined,
-              typeof window !== 'undefined' ? window.location.origin : null
+              {
+                pageUrl: selectedStep1SourceOption?.pageUrl,
+                sourceUrl: selectedStep1SourceOption?.sourceUrl,
+                movidyUrl: chosenMovie.movidyUrl,
+                gnulaUrl: chosenMovie.gnulaUrl,
+                vestUrl: chosenMovie.vestUrl,
+                publicOrigin: typeof window !== 'undefined' ? window.location.origin : null,
+              }
             ) || undefined,
+          pageUrl: selectedStep1SourceOption?.pageUrl || undefined,
+          sourcePageUrl: selectedStep1SourceOption?.sourceUrl || undefined,
+          movidyUrl: chosenMovie.movidyUrl || undefined,
+          gnulaUrl: chosenMovie.gnulaUrl || undefined,
+          vestUrl: chosenMovie.vestUrl || undefined,
           publicBaseUrl:
             typeof window !== 'undefined' ? window.location.origin : undefined,
         }),
@@ -1210,9 +1287,16 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           durationMs: activeProbedMeta?.durationMs,
           fps: activeProbedMeta?.fps,
           srtOffsetMs: newSrtOffsetMs,
-          sourceVideoUrl: resolvePublicSourceVideoUrl(
+          sourceVideoUrl: resolveExternalSourceVideoUrl(
             selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || null,
-            typeof window !== 'undefined' ? window.location.origin : null
+            {
+              pageUrl: selectedStep1SourceOption?.pageUrl,
+              sourceUrl: selectedStep1SourceOption?.sourceUrl,
+              movidyUrl: chosenMovie.movidyUrl,
+              gnulaUrl: chosenMovie.gnulaUrl,
+              vestUrl: chosenMovie.vestUrl,
+              publicOrigin: typeof window !== 'undefined' ? window.location.origin : null,
+            }
           ),
           hasVisualReferencePack: false,
           srtFileName: customFileName,
@@ -2412,6 +2496,33 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         Pulsa «Actualizar fuentes» para listar y elegir un servidor.
                       </p>
                     )}
+
+                    {(() => {
+                      const extUrl = resolveExternalSourceVideoUrl(
+                        selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || null,
+                        {
+                          pageUrl: selectedStep1SourceOption?.pageUrl,
+                          sourceUrl: selectedStep1SourceOption?.sourceUrl,
+                          movidyUrl: chosenMovie.movidyUrl,
+                          gnulaUrl: chosenMovie.gnulaUrl,
+                          vestUrl: chosenMovie.vestUrl,
+                          publicOrigin: typeof window !== 'undefined' ? window.location.origin : null,
+                        }
+                      );
+                      if (!extUrl) return null;
+                      let hostLabel = extUrl;
+                      try {
+                        hostLabel = new URL(extUrl).hostname.replace(/^www\./i, '');
+                      } catch {
+                        hostLabel = extUrl;
+                      }
+                      return (
+                        <p className="text-[11px] text-zinc-400 truncate pt-0.5">
+                          Enlace IA:{' '}
+                          <span className="text-zinc-200 font-medium">{hostLabel}</span>
+                        </p>
+                      );
+                    })()}
                   </div>
 
                   {activeProbedMeta &&

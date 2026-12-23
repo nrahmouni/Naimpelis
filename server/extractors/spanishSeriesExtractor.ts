@@ -520,6 +520,7 @@ export async function extractSeriesMetroTracks(opts: {
               lang: opt.lang,
               quality: '1080p HLS',
               sourceUrl: innerUrl,
+              pageUrl: epData.epUrl,
               resolvedStreamUrl: unpacked.proxyUrl,
               referer: `${origin}/`,
               resolverType: 'direct_hls',
@@ -533,6 +534,7 @@ export async function extractSeriesMetroTracks(opts: {
           lang: opt.lang,
           quality: '1080p',
           sourceUrl: innerUrl,
+          pageUrl: epData.epUrl,
           referer: `${origin}/`,
           resolverType,
         };

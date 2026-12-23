@@ -28,6 +28,7 @@ export interface TrackRecord {
   lang: string;
   quality?: string;
   sourceUrl: string;
+  pageUrl?: string;
   referer?: string;
   resolverType:
     | 'movidy_embed'
@@ -72,6 +73,8 @@ export interface ExtractedStreamResult {
   poster?: string;
   backdrop?: string;
   tracks?: TrackRecord[];
+  movidyUrl?: string;
+  gnulaUrl?: string;
   subtitles?: SubtitleTrackOutput[];
   requestedLang?: string;
   resolvedLang?: string;

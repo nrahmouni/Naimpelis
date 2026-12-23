@@ -16,6 +16,7 @@ export interface CineStudioSourceOption {
   quality?: string;
   streamUrl: string;
   sourceUrl?: string;
+  pageUrl?: string;
   resolverType?: string;
   headers?: Record<string, string>;
   healthy?: boolean;

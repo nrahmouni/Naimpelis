@@ -122,6 +122,7 @@ import {
 } from './cineStudioEngine.ts';
 import {
   buildStreamCandidateFromUrl,
+  getLocalOrigin,
   type HlsMovieTimeline,
   parseHlsMovieTimeline,
   probeRecapStreamCandidateHealth,
@@ -581,6 +582,35 @@ function isHlsCandidateUrl(url: string): boolean {
   return /\.m3u8(\?|$)|\/api\/hls-proxy/i.test(url);
 }
 
+export function isTrustedAppApiStreamUrl(rawUrl: string): boolean {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return false;
+  if (clean.startsWith('/api/')) return true;
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (!parsed.pathname.startsWith('/api/')) return false;
+    const localOrigin = getLocalOrigin();
+    if (localOrigin && parsed.origin === localOrigin) return true;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (host === '127.0.0.1' || host === 'localhost' || host === '::1') {
+      const expectedPort = new URL(localOrigin).port || '3000';
+      const actualPort = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+      return actualPort === expectedPort;
+    }
+    if (ENV.publicBaseUrl) {
+      try {
+        if (parsed.origin === new URL(ENV.publicBaseUrl).origin) return true;
+      } catch {
+        // ignore invalid configured publicBaseUrl
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export async function resolveWorkingSourceCandidate(opts: {
   project: Pick<
     CineStudioProject,
@@ -665,17 +695,30 @@ export async function resolveWorkingSourceCandidate(opts: {
       availableSourcesMap.set(opt.streamUrl, {
         ...existing,
         ...opt,
+        sourceUrl: opt.sourceUrl ?? existing.sourceUrl,
+        pageUrl: opt.pageUrl ?? existing.pageUrl,
         healthy: opt.healthy ?? existing.healthy,
       });
     } else if (opt.healthy !== undefined) {
-      availableSourcesMap.set(opt.streamUrl, { ...existing, ...opt });
+      availableSourcesMap.set(opt.streamUrl, {
+        ...existing,
+        ...opt,
+        sourceUrl: opt.sourceUrl ?? existing.sourceUrl,
+        pageUrl: opt.pageUrl ?? existing.pageUrl,
+      });
+    } else if ((!existing.pageUrl && opt.pageUrl) || (!existing.sourceUrl && opt.sourceUrl)) {
+      availableSourcesMap.set(opt.streamUrl, {
+        ...existing,
+        sourceUrl: existing.sourceUrl ?? opt.sourceUrl,
+        pageUrl: existing.pageUrl ?? opt.pageUrl,
+      });
     }
   };
 
   if (opts.project.directUrl) {
     const clean = opts.project.directUrl.trim();
     if (!excluded?.has(clean)) {
-      let allowDirect = clean.startsWith('/api/');
+      let allowDirect = isTrustedAppApiStreamUrl(clean);
       if (!allowDirect && /^https?:\/\//i.test(clean)) {
         const check = await validateSafeOutboundUrl(clean).catch(() => ({ safe: false as const }));
         if (check.safe) allowDirect = true;
@@ -772,6 +815,7 @@ export async function resolveWorkingSourceCandidate(opts: {
       quality: cand.quality,
       streamUrl: cand.streamUrl,
       sourceUrl: cand.sourceUrl,
+      pageUrl: cand.pageUrl,
       resolverType: cand.resolverType,
       healthy: true,
     });
@@ -5112,7 +5156,7 @@ export async function generateProjectReferencePackV3(
     let effectiveHeadersArgs: string[] = [];
     if (typeof opts?.alternateSourceUrl === 'string' && opts.alternateSourceUrl.trim()) {
       const altClean = opts.alternateSourceUrl.trim();
-      if (altClean.startsWith('/api/')) {
+      if (isTrustedAppApiStreamUrl(altClean)) {
         effectiveSourceUrl = altClean;
       } else if (/^https?:\/\//i.test(altClean)) {
         const ssrf = await validateSafeOutboundUrl(altClean).catch(() => ({ safe: false as const }));
@@ -5546,16 +5590,22 @@ export async function switchCineStudioProjectSource(
   const requestedDirectUrl = typeof opts.directUrl === 'string' ? opts.directUrl.trim() : '';
   const hasExplicitDirect = requestedDirectUrl.length > 0;
 
-  // Validate explicit URL safety before probing
-  if (hasExplicitDirect && !requestedDirectUrl.startsWith('/api/')) {
+  // Allow the app's own /api/ stream URLs (relative, local loopback, or configured public origin);
+  // validate external URLs against SSRF before probing.
+  if (hasExplicitDirect && !isTrustedAppApiStreamUrl(requestedDirectUrl)) {
     if (!/^https?:\/\//i.test(requestedDirectUrl)) {
       throw new Error('La URL del servidor seleccionado no es válida.');
     }
     const check = await validateSafeOutboundUrl(requestedDirectUrl).catch(() => ({
       safe: false as const,
+      reason: 'validation_failed',
     }));
     if (!check.safe) {
-      throw new Error('La URL del servidor seleccionado no está permitida por seguridad.');
+      throw new Error(
+        'status' in check && check.status === 502
+          ? 'No se pudo resolver el dominio del servidor seleccionado.'
+          : 'La URL del servidor seleccionado no está permitida por seguridad.'
+      );
     }
   }
 
@@ -5736,6 +5786,8 @@ export async function probeLightweightMovieMetaFromCatalogInput(input: {
         lang: resolved.candidate.resolvedLang,
         quality: resolved.candidate.quality,
         streamUrl: resolved.candidate.streamUrl,
+        ...(resolved.candidate.sourceUrl ? { sourceUrl: resolved.candidate.sourceUrl } : {}),
+        ...(resolved.candidate.pageUrl ? { pageUrl: resolved.candidate.pageUrl } : {}),
       };
     }
     const verifiedSec =

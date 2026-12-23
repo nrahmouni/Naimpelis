@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   buildCineStudioV3MasterPrompt,
   buildCineStudioV3MinimalExample,
+  resolveExternalSourceVideoUrl,
   resolvePublicSourceVideoUrl,
   validateCineStudioV3Script,
 } from '../shared/cineStudioV3';
@@ -17,6 +18,7 @@ import {
   extractSelectiveSegmentPreviews,
   probeLightweightMovieMetadata,
 } from '../server/services/cineStudioLightweightService';
+import { isTrustedAppApiStreamUrl } from '../server/services/cineStudioProjectService';
 import { FFMPEG_BIN } from '../server/routes/proxies/proxyUtils';
 
 const SAMPLE_SRT = `1
@@ -299,5 +301,88 @@ describe('CineStudio Pro 3.0 — Simplified Lightweight Workflow', () => {
     });
     expect(omittedPack.markdown).not.toContain('127.0.0.1:3000');
     expect(omittedPack.markdown).not.toContain('"sourceVideoUrl"');
+  });
+
+  it('prefers external web source links (Movidy/Gnula/Vest) and unwraps hls-proxy URLs while blocking Xtream credentials', () => {
+    const wrappedHls =
+      'https://riffantv.duckdns.org/api/hls-proxy/stream.m3u8?url=https%3A%2F%2Fsj2.ibra.lat%2Fs%3DOK719tateef&referer=https%3A%2F%2Fnupload.my%2F';
+
+    // Prefer clean catalog pageUrl (Movidy/Gnula/SeriesMetro) over embed sourceUrl (e.g. nupload.my)
+    expect(
+      resolveExternalSourceVideoUrl(wrappedHls, {
+        pageUrl: 'https://movidy.work/ver/in-time-2011',
+        sourceUrl: 'https://nupload.my/embed/abc',
+        gnulaUrl: 'https://gnula.example/in-time',
+        publicOrigin: 'https://riffantv.duckdns.org',
+      })
+    ).toBe('https://movidy.work/ver/in-time-2011');
+
+    // Fall back to catalog Movidy/Gnula/Vest URL over embed sourceUrl and wrapped proxy URL
+    expect(
+      resolveExternalSourceVideoUrl(wrappedHls, {
+        sourceUrl: 'https://nupload.my/embed/abc',
+        movidyUrl: 'https://movidy.example/in-time',
+        publicOrigin: 'https://riffantv.duckdns.org',
+      })
+    ).toBe('https://movidy.example/in-time');
+
+    // Use embed sourceUrl when no clean catalog pageUrl or catalog URL exists
+    expect(
+      resolveExternalSourceVideoUrl(wrappedHls, {
+        sourceUrl: 'https://seriesmetro.example/in-time-2011',
+        publicOrigin: 'https://riffantv.duckdns.org',
+      })
+    ).toBe('https://seriesmetro.example/in-time-2011');
+
+    // Unwrap hls-proxy URL when no external page URL is present
+    expect(
+      resolveExternalSourceVideoUrl(wrappedHls, {
+        publicOrigin: 'https://riffantv.duckdns.org',
+      })
+    ).toBe('https://sj2.ibra.lat/s=OK719tateef');
+
+    // Master prompt itself must unwrap hls-proxy URLs when called directly
+    const directPrompt = buildCineStudioV3MasterPrompt({
+      title: 'In Time',
+      year: '2011',
+      partCount: 3,
+      targetPartDurationSec: 75,
+      lang: 'ES',
+      sourceVideoUrl: wrappedHls,
+      hasVisualRefPack: false,
+    });
+    expect(directPrompt).toContain('https://sj2.ibra.lat/s=OK719tateef');
+    expect(directPrompt).not.toContain('api/hls-proxy/stream.m3u8');
+
+    // Never leak Xtream credentials
+    const credUrl = 'http://portal.example:8080/movie/myuser/mypass/12345.mp4';
+    expect(
+      resolveExternalSourceVideoUrl(credUrl, {
+        publicOrigin: 'https://riffantv.duckdns.org',
+      })
+    ).toBeNull();
+
+    const mdPack = buildLightweightScriptPackMarkdown({
+      title: 'In Time',
+      year: '2011',
+      lang: 'ES',
+      partCount: 4,
+      sourceVideoUrl: wrappedHls,
+      pageUrl: 'https://movidy.work/ver/in-time-2011',
+      sourcePageUrl: 'https://nupload.my/embed/abc',
+      publicBaseUrl: 'https://riffantv.duckdns.org',
+    });
+    expect(mdPack.markdown).toContain('https://movidy.work/ver/in-time-2011');
+    expect(mdPack.markdown).not.toContain('api/hls-proxy/stream.m3u8');
+  });
+
+  it('allows internal app /api/ stream URLs (relative and local loopback) while blocking metadata or non-api hosts', () => {
+    expect(isTrustedAppApiStreamUrl('/api/hls-proxy/stream.m3u8?url=https%3A%2F%2Fcdn.example%2Fa.m3u8')).toBe(true);
+    expect(isTrustedAppApiStreamUrl('http://127.0.0.1:3000/api/hls-proxy/stream.m3u8?url=https%3A%2F%2Fcdn.example%2Fa.m3u8')).toBe(true);
+    expect(isTrustedAppApiStreamUrl('http://localhost:3000/api/belix/vod/534822.mkv?raw=1')).toBe(true);
+    expect(isTrustedAppApiStreamUrl('http://[::1]:3000/api/providers/vod/123.mp4')).toBe(true);
+    expect(isTrustedAppApiStreamUrl('http://169.254.169.254/latest/meta-data/')).toBe(false);
+    expect(isTrustedAppApiStreamUrl('http://127.0.0.1:5432/api/test')).toBe(false);
+    expect(isTrustedAppApiStreamUrl('http://127.0.0.1:3000/admin/secret')).toBe(false);
   });
 });

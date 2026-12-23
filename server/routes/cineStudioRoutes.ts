@@ -1375,6 +1375,12 @@ export function registerCineStudioRoutes(app: express.Application): void {
         provider: typeof req.body?.provider === 'string' ? req.body.provider : undefined,
         sourceVideoUrl:
           typeof req.body?.sourceVideoUrl === 'string' ? req.body.sourceVideoUrl : undefined,
+        pageUrl: typeof req.body?.pageUrl === 'string' ? req.body.pageUrl : undefined,
+        sourcePageUrl:
+          typeof req.body?.sourcePageUrl === 'string' ? req.body.sourcePageUrl : undefined,
+        movidyUrl: typeof req.body?.movidyUrl === 'string' ? req.body.movidyUrl : undefined,
+        gnulaUrl: typeof req.body?.gnulaUrl === 'string' ? req.body.gnulaUrl : undefined,
+        vestUrl: typeof req.body?.vestUrl === 'string' ? req.body.vestUrl : undefined,
         publicBaseUrl,
       };
 

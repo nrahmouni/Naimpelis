@@ -2887,6 +2887,86 @@ export function resolvePublicSourceVideoUrl(
   }
 }
 
+export interface ExternalSourceVideoUrlOptions {
+  pageUrl?: string | null;
+  sourceUrl?: string | null;
+  movidyUrl?: string | null;
+  gnulaUrl?: string | null;
+  vestUrl?: string | null;
+  publicOrigin?: string | null;
+}
+
+const CREDENTIALED_STREAM_RE =
+  /(?:\/(?:live|movie|series)\/[^/?#]+\/[^/?#]+\/|[?&](?:username|password)=)/i;
+const PROXY_PATH_RE =
+  /^\/api\/(?:hls-proxy|mp4-proxy|stream-proxy|providers|belix|xtream|iptv|dvb-live)\b/i;
+const UNWRAPPABLE_PROXY_PATH_RE =
+  /^\/api\/(?:hls-proxy|mp4-proxy|stream-proxy)\b/i;
+
+function sanitizeDirectExternalUrl(raw?: string | null): string | null {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (isLoopbackHost(parsed.hostname)) return null;
+    if (PROXY_PATH_RE.test(parsed.pathname)) return null;
+    if (CREDENTIALED_STREAM_RE.test(`${parsed.pathname}${parsed.search}`)) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+function unwrapProxyStreamUrl(raw?: string | null): string | null {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = trimmed.startsWith('/')
+      ? new URL(trimmed, 'http://placeholder.invalid')
+      : new URL(trimmed);
+    if (!UNWRAPPABLE_PROXY_PATH_RE.test(parsed.pathname)) return null;
+    const inner = parsed.searchParams.get('url') || parsed.searchParams.get('target');
+    return sanitizeDirectExternalUrl(inner);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolves the best external video link to share with an external AI:
+ * 1) Selected source's clean catalog page (`pageUrl`: Movidy, Gnula, SeriesMetro, Vest, etc.)
+ * 2) Movie catalog external URLs (`movidyUrl`, `gnulaUrl`, `vestUrl`)
+ * 3) Selected source's embed/hoster `sourceUrl`
+ * 4) Unwrapped direct stream URL from `/api/hls-proxy|mp4-proxy|stream-proxy?url=...`
+ * 5) Non-loopback, non-credentialed public URL fallback.
+ * Never returns `127.0.0.1`/`localhost` or Xtream username/password URLs.
+ */
+export function resolveExternalSourceVideoUrl(
+  rawUrl?: string | null,
+  opts?: ExternalSourceVideoUrlOptions
+): string | null {
+  const preferredCandidates = [
+    opts?.pageUrl,
+    opts?.movidyUrl,
+    opts?.gnulaUrl,
+    opts?.vestUrl,
+    opts?.sourceUrl,
+  ];
+  for (const cand of preferredCandidates) {
+    const safe = sanitizeDirectExternalUrl(cand);
+    if (safe) return safe;
+  }
+
+  const unwrapped = unwrapProxyStreamUrl(rawUrl);
+  if (unwrapped) return unwrapped;
+
+  const publicUrl = resolvePublicSourceVideoUrl(rawUrl, opts?.publicOrigin);
+  if (!publicUrl) return null;
+  if (CREDENTIALED_STREAM_RE.test(publicUrl)) return null;
+  return publicUrl;
+}
+
 /**
  * Deterministic template interpolation for the external AI Master Prompt V3.
  * Default workflow: Lightweight Package (metadata + SRT + exhaustive online visual/plot research, ZERO full movie download).
@@ -3005,8 +3085,8 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
     `Idioma objetivo: ${targetLangCode} | Voz neuronal: ${targetVoiceId} (estilo storytelling, velocidad base 1.06).`,
     `Salida por defecto: 9:16 vertical, ${resolution}, perfil ligero H.264/AAC, -14 LUFS integrados / -1 dBTP.`,
     `Metadatos reales del vídeo: duración=${durationLabel}, fps=${opts.fps ?? 24}, srtOffsetMs=${opts.srtOffsetMs ?? 0}${opts.videoId ? `, videoId=${opts.videoId}` : ''}${opts.videoHash ? `, videoHash=${opts.videoHash}` : ''}.`,
-    resolvePublicSourceVideoUrl(opts.sourceVideoUrl)
-      ? `Link de la fuente de vídeo (revísalo si puedes acceder): ${resolvePublicSourceVideoUrl(opts.sourceVideoUrl)} — Si tu entorno puede abrir o analizar este enlace, míralo para identificar las escenas clave, planos, gestos y diálogos reales y devolver un resumen en JSON V3 mucho más preciso. Si no puedes acceder al vídeo, apóyate en investigación online + el .SRT adjunto sin inventar verificaciones "frame_verified".`
+    resolveExternalSourceVideoUrl(opts.sourceVideoUrl)
+      ? `Link de la fuente de vídeo (revísalo si puedes acceder): ${resolveExternalSourceVideoUrl(opts.sourceVideoUrl)} — Si tu entorno puede abrir o analizar este enlace, míralo para identificar las escenas clave, planos, gestos y diálogos reales y devolver un resumen en JSON V3 mucho más preciso. Si no puedes acceder al vídeo, apóyate en investigación online + el .SRT adjunto sin inventar verificaciones "frame_verified".`
       : '',
     ``,
     `## ARCHIVOS DEL PAQUETE ADJUNTO`,

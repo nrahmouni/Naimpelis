@@ -155,7 +155,7 @@ export async function resolveMovidyTracksForCatalog(opts: {
         verifiedLangs: mvTracks.map((t) => String(t.lang || '')).filter(Boolean),
       });
     }
-    return mvTracks;
+    return mvTracks.map((t) => (t.pageUrl ? t : { ...t, pageUrl: mvUrl }));
   } catch {
     return [];
   }
@@ -208,7 +208,7 @@ export async function resolveGnulaTracksForCatalog(opts: {
         verifiedLangs: gnTracks.map((t) => String(t.lang || '')).filter(Boolean),
       });
     }
-    return gnTracks;
+    return gnTracks.map((t) => (t.pageUrl ? t : { ...t, pageUrl: gnUrl }));
   } catch {
     return [];
   }
@@ -589,6 +589,8 @@ export async function buildResolvedCatalogStreamResult(opts: {
   ghostflixSubtitles: SubtitleCandidateRecord[];
   extraSubtitles?: SubtitleCandidateRecord[];
   resolvedTmdbId: string | number | null;
+  movidyUrl?: string;
+  gnulaUrl?: string;
   subtitlesPromise: Promise<SubtitleCandidateRecord[]>;
 }): Promise<ExtractedStreamResult> {
   const { primaryStreamUrl, primaryMode, resolvedTrack, validTracks } = opts.resolvedSelection;
@@ -666,6 +668,8 @@ export async function buildResolvedCatalogStreamResult(opts: {
       ? `/api/img-proxy?url=${encodeURIComponent(opts.vestDetailMeta.coverHorizontalUrl)}`
       : undefined,
     tracks: validTracks,
+    ...(opts.movidyUrl ? { movidyUrl: opts.movidyUrl } : {}),
+    ...(opts.gnulaUrl ? { gnulaUrl: opts.gnulaUrl } : {}),
     subtitles: combinedSubtitles.length > 0 ? combinedSubtitles : undefined,
     requestedLang: opts.preferLang,
     resolvedLang,

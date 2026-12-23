@@ -415,6 +415,7 @@ export interface ResolvedRecapStreamCandidate {
   quality?: string;
   resolverType?: string;
   sourceUrl?: string;
+  pageUrl?: string;
   rawHeaders?: Record<string, string>;
 }
 
@@ -435,7 +436,7 @@ export function buildStreamCandidateFromUrl(
   meta?: Partial<
     Pick<
       ResolvedRecapStreamCandidate,
-      'trackId' | 'label' | 'providerId' | 'providerName' | 'quality' | 'resolverType' | 'sourceUrl'
+      'trackId' | 'label' | 'providerId' | 'providerName' | 'quality' | 'resolverType' | 'sourceUrl' | 'pageUrl'
     >
   >
 ): ResolvedRecapStreamCandidate | null {
@@ -449,6 +450,7 @@ export function buildStreamCandidateFromUrl(
     ...(meta?.quality ? { quality: meta.quality } : {}),
     ...(meta?.resolverType ? { resolverType: meta.resolverType } : {}),
     ...(meta?.sourceUrl ? { sourceUrl: meta.sourceUrl } : {}),
+    ...(meta?.pageUrl ? { pageUrl: meta.pageUrl } : {}),
     ...(explicitHeaders && Object.keys(explicitHeaders).length > 0
       ? { rawHeaders: explicitHeaders }
       : {}),
@@ -595,6 +597,7 @@ interface CinemaExtractTrackPayload {
   url?: string;
   streamUrl?: string;
   sourceUrl?: string;
+  pageUrl?: string;
   resolvedStreamUrl?: string;
   headers?: Record<string, string>;
 }
@@ -608,6 +611,8 @@ interface CinemaExtractResponsePayload {
   resolvedLang?: string;
   providerId?: string;
   providerName?: string;
+  movidyUrl?: string;
+  gnulaUrl?: string;
   headers?: Record<string, string>;
   tracks?: CinemaExtractTrackPayload[];
 }
@@ -669,6 +674,7 @@ export async function resolveMovieStreamCandidatesDetailed(
         quality: c.quality,
         streamUrl: c.streamUrl,
         sourceUrl: c.sourceUrl,
+        pageUrl: c.pageUrl,
         resolverType: c.resolverType,
         headers: c.rawHeaders,
       });
@@ -727,6 +733,19 @@ export async function resolveMovieStreamCandidatesDetailed(
     if (!extracted.success && extracted.error && !upstreamError) {
       upstreamError = extracted.error;
     }
+    const inferCatalogPageUrl = (
+      tr?: CinemaExtractTrackPayload
+    ): string | undefined => {
+      if (tr?.pageUrl) return tr.pageUrl;
+      const hint = `${tr?.label || ''} ${tr?.id || ''} ${tr?.resolverType || ''}`.toLowerCase();
+      if (extracted.movidyUrl && (hint.includes('movidy') || tr?.resolverType === 'movidy_embed')) {
+        return extracted.movidyUrl;
+      }
+      if (extracted.gnulaUrl && hint.includes('gnula')) {
+        return extracted.gnulaUrl;
+      }
+      return undefined;
+    };
     if (extracted.streamUrl) {
       const matchingTrack = Array.isArray(extracted.tracks)
         ? extracted.tracks.find(
@@ -748,7 +767,8 @@ export async function resolveMovieStreamCandidatesDetailed(
             providerName: matchingTrack?.providerName || extracted.providerName,
             quality: matchingTrack?.quality,
             resolverType: matchingTrack?.resolverType,
-            sourceUrl: matchingTrack?.sourceUrl,
+            sourceUrl: matchingTrack?.sourceUrl || matchingTrack?.url,
+            pageUrl: inferCatalogPageUrl(matchingTrack),
           }
         )
       );
@@ -770,6 +790,7 @@ export async function resolveMovieStreamCandidatesDetailed(
               quality: tr.quality,
               resolverType: tr.resolverType,
               sourceUrl: tr.sourceUrl || tr.url,
+              pageUrl: inferCatalogPageUrl(tr),
             })
           );
         } else if (tr.sourceUrl || tr.url) {
@@ -861,6 +882,7 @@ export async function resolveMovieStreamCandidatesDetailed(
               quality: entry.track.quality,
               resolverType: entry.track.resolverType,
               sourceUrl: trackSourceUrl,
+              pageUrl: entry.track.pageUrl,
             }
           )
         );
