@@ -953,6 +953,12 @@ export function registerCineStudioRoutes(app: express.Application): void {
           ? Math.max(0.5, Math.min(1.0, Number(req.body.refineStepSec)))
           : undefined;
 
+      const resumeFromCheckpoint = req.body?.resumeFromCheckpoint !== false;
+      const alternateSourceUrl =
+        typeof req.body?.alternateSourceUrl === 'string' && req.body.alternateSourceUrl.trim()
+          ? req.body.alternateSourceUrl.trim().slice(0, 2000)
+          : undefined;
+
       const runAsync = req.body?.async === true;
       if (runAsync) {
         const started = await startProjectReferencePackV3Job(id, {
@@ -966,6 +972,8 @@ export function registerCineStudioRoutes(app: express.Application): void {
           refineStartSec,
           refineEndSec,
           refineStepSec,
+          resumeFromCheckpoint,
+          alternateSourceUrl,
         });
         if (!started) {
           res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
@@ -994,6 +1002,8 @@ export function registerCineStudioRoutes(app: express.Application): void {
           refineStartSec,
           refineEndSec,
           refineStepSec,
+          resumeFromCheckpoint,
+          alternateSourceUrl,
         });
         if (!result) {
           res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
@@ -1002,9 +1012,25 @@ export function registerCineStudioRoutes(app: express.Application): void {
         const encodedId = encodeURIComponent(id);
         const fileUrl = (f: string) =>
           `/api/cinestudio/projects/${encodedId}/reference-pack/file?file=${encodeURIComponent(f)}&download=1`;
+        if (!result.qualityGate.passed) {
+          res.status(409).json({
+            ok: false,
+            success: false,
+            status: result.qualityGate.status,
+            qualityGatePassed: false,
+            qualityGateReasons: result.qualityGate.reasons,
+            error: `Paquete visual bloqueado por Quality Gate: ${result.qualityGate.reasons[0] || 'cobertura insuficiente'}.`,
+            diagnosticZipUrl: result.diagnosticZipPath
+              ? fileUrl(path.basename(result.diagnosticZipPath))
+              : undefined,
+            manifest: result.manifest,
+          });
+          return;
+        }
         res.json({
           ok: true,
           success: true,
+          qualityGatePassed: true,
           manifest: result.manifest,
           primaryZipUrl: fileUrl(path.basename(result.primaryZipPath)),
           volumes: result.manifest.splitVolumes.map((v) => ({
@@ -1018,7 +1044,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
         });
       } catch (err) {
         const msg = (err as Error)?.message || 'No se pudo generar el paquete visual V3';
-        const statusCode = /cancelad/i.test(msg) ? 499 : /inválid|rango/i.test(msg) ? 400 : 502;
+        const statusCode = /cancelad/i.test(msg) ? 499 : /inválid|rango|SSRF/i.test(msg) ? 400 : 502;
         res.status(statusCode).json({ ok: false, error: msg });
       }
     })
@@ -1083,10 +1109,26 @@ export function registerCineStudioRoutes(app: express.Application): void {
 
       // Prefer already-generated V3 primary ZIP if requested without legacy intervalSec override
       const wantLegacy = req.query.legacy === '1';
+      const allowDiagnostic = req.query.diagnostic === '1';
       if (!wantLegacy) {
         const project = await getCineStudioProject(id);
         if (!project) {
           res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+          return;
+        }
+        if (project.referencePackInfo?.qualityGatePassed === false) {
+          if (allowDiagnostic && project.referencePackInfo.diagnosticZipFileName) {
+            const diagZip = resolveSafeProjectRefPackFile(id, project.referencePackInfo.diagnosticZipFileName);
+            if (diagZip) {
+              streamCineStudioFileWithRanges(diagZip, path.basename(diagZip), path.basename(diagZip), req, res);
+              return;
+            }
+          }
+          res.status(409).json({
+            ok: false,
+            error: `Descarga bloqueada: el paquete no superó el Quality Gate (${project.referencePackInfo.qualityGateReasons?.[0] || 'cobertura insuficiente'}). Reanuda la generación o descarga el diagnóstico explícito.`,
+            qualityGateReasons: project.referencePackInfo.qualityGateReasons || [],
+          });
           return;
         }
         const primaryVol = project.referencePackInfo?.splitVolumes?.[0]?.fileName;
@@ -1100,6 +1142,14 @@ export function registerCineStudioRoutes(app: express.Application): void {
           const generated = await generateProjectReferencePackV3(id, { profile });
           if (!generated || !fs.existsSync(generated.primaryZipPath)) {
             res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+            return;
+          }
+          if (!generated.qualityGate.passed && !allowDiagnostic) {
+            res.status(409).json({
+              ok: false,
+              error: `Paquete bloqueado por Quality Gate: ${generated.qualityGate.reasons[0] || 'cobertura insuficiente'}.`,
+              qualityGateReasons: generated.qualityGate.reasons,
+            });
             return;
           }
           const zipName = path.basename(generated.primaryZipPath);

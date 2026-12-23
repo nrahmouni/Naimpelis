@@ -1,0 +1,30 @@
+{
+  "jobId": "job_my07ghpy_c81081bf",
+  "projectId": "qtest_my07ghpx",
+  "idempotencyKey": "qtest_my07ghpx:55f1a88e149f98c2",
+  "kind": "refpack_v3",
+  "status": "running",
+  "phase": "queued",
+  "progressPct": 1,
+  "message": "Trabajo en cola esperando turno del motor multimedia…",
+  "createdAt": 1798034736310,
+  "updatedAt": 1798034736313,
+  "elapsedMs": 0,
+  "processedUpToMs": 0,
+  "totalDurationMs": 0,
+  "validFramesCount": 0,
+  "provisionalCoveragePct": 0,
+  "failedBlocksCount": 0,
+  "speedX": null,
+  "etaSec": null,
+  "cacheStatus": "unknown",
+  "phaseTimingsMs": {},
+  "cancelRequested": false,
+  "payload": {
+    "profile": "balanced"
+  },
+  "startedAt": 1798034736311,
+  "leaseOwner": "localhost-18088-100603",
+  "leaseExpiresAt": 1798034731313,
+  "heartbeatAt": 1798034736311
+}

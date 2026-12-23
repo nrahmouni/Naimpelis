@@ -77,7 +77,7 @@
             "vibrant_hdr",
             "retro_vhs"
           ],
-          "default": "topaz_4k_crisp"
+          "default": "none"
         },
         "safeZone": {
           "type": "string",

@@ -453,6 +453,7 @@ export interface CineStudioV3RefPackVolume {
   startMs: number;
   endMs: number;
   sheetFiles: string[];
+  sheets?: string[];
   sizeBytes: number;
 }
 
@@ -486,7 +487,14 @@ export interface CineStudioV3RefPackManifest {
     refinedRangeStartMs?: number;
     refinedRangeEndMs?: number;
     refineStepSec?: number;
-    extractionMode?: 'sequential_batch' | 'seek_fallback';
+    extractionMode?:
+      | 'sequential_batch'
+      | 'seek_fallback'
+      | 'local_range_recovery'
+      | 'sequential_single_pass'
+      | 'sequential_chunked'
+      | 'cache_hit';
+    detailedExtractionMode?: string;
   };
   budgetMb: number;
   /** Exact compressed ZIP sum (written in external sidecar manifest.json, omitted inside ZIP to avoid self-reference). */
@@ -507,6 +515,7 @@ export interface CineStudioV3RefPackManifest {
     dialogueLines: number;
     silentScenes: number;
     insufficientReferenceScenes: number;
+    subtitleCues?: number;
     blackFrames?: number;
     duplicateFrames?: number;
     creditCandidates?: number;
@@ -2459,25 +2468,53 @@ export function buildCineStudioV3MinimalExample(opts?: {
   year?: string | number;
   lang?: 'ES' | 'LAT' | 'VOSE' | 'EN';
   durationMs?: number;
+  fps?: number;
+  videoId?: string;
+  videoHash?: string;
+  srtOffsetMs?: number;
+  sampleStartMs?: number;
+  sampleSceneId?: string;
+  sampleFrameId?: string;
 }): CineStudioV3Script {
   const isEn = opts?.lang === 'EN';
+  const durationMs =
+    typeof opts?.durationMs === 'number' && Number.isFinite(opts.durationMs) && opts.durationMs >= 1000
+      ? Math.round(opts.durationMs)
+      : 5400000;
+  const durationSec = durationMs / 1000;
+  const realFps =
+    typeof opts?.fps === 'number' && Number.isFinite(opts.fps) && opts.fps >= 12 && opts.fps <= 120
+      ? Number(opts.fps.toFixed(3))
+      : 24;
+  const safeStartSec =
+    typeof opts?.sampleStartMs === 'number' && Number.isFinite(opts.sampleStartMs)
+      ? Math.max(0, Math.min(Math.max(0, durationSec - 10), opts.sampleStartMs / 1000))
+      : Math.min(Math.max(0, durationSec * 0.05), Math.max(0, durationSec - 10));
+  const shot1Start = safeStartSec;
+  const shot1End = Math.min(durationSec - 0.5, shot1Start + Math.min(4, Math.max(1.5, durationSec * 0.25)));
+  const shot2Start = Math.min(durationSec - 1.5, shot1End + 0.5);
+  const shot2End = Math.min(durationSec - 0.2, shot2Start + Math.min(4.5, Math.max(1.2, durationSec * 0.25)));
+  const scene1 = opts?.sampleSceneId || 'scene_001';
+  const sampleFrameId = opts?.sampleFrameId?.trim() || '';
+
   return {
     schemaVersion: '3.0',
-    movie: opts?.title || (isEn ? 'Sample Movie' : 'Película de Ejemplo'),
+    movie: opts?.title || (isEn ? 'Untitled Movie' : 'Película'),
     year: opts?.year || 2024,
     language: isEn ? 'en-US' : opts?.lang === 'LAT' ? 'es-LAT' : 'es-ES',
     sourceReference: {
-      videoId: 'sample_video_001',
-      durationMs: opts?.durationMs || 5400000,
-      fps: 24,
-      srtOffsetMs: 0,
+      ...(opts?.videoId ? { videoId: opts.videoId } : {}),
+      ...(opts?.videoHash ? { videoHash: opts.videoHash } : {}),
+      durationMs,
+      fps: realFps,
+      srtOffsetMs: typeof opts?.srtOffsetMs === 'number' ? Math.round(opts.srtOffsetMs) : 0,
       mode: 'visual_pack',
     },
     style: {
       aspectRatio: '9:16',
       resolution: '720x1280',
       framing: 'smart_crop',
-      colorGrade: 'topaz_4k_crisp',
+      colorGrade: 'none',
       safeZone: 'tiktok',
     },
     captions: { ...DEFAULT_CINESTUDIO_V3_CAPTIONS },
@@ -2536,25 +2573,27 @@ export function buildCineStudioV3MinimalExample(opts?: {
             emphasisWords: isEn ? ['countdown', 'mistake'] : ['cuenta', 'vida'],
             visuals: [
               {
-                start: '00:04:29.000',
-                end: '00:04:33.000',
-                sceneId: 'scene_001',
+                start: formatSecToTimestamp(shot1Start),
+                end: formatSecToTimestamp(Math.max(shot1Start + 0.5, shot1End)),
+                sceneId: scene1,
                 camera: 'smart_follow',
                 framing: 'smart_crop',
                 transition: 'cut',
                 visualIntent: isEn ? 'Subject entering frame' : 'Sujeto principal entrando en plano',
                 focus: { type: 'person', position: 'center', x: 0.5, y: 0.45 },
                 playbackRate: 1.0,
-                verification: { status: 'unverified', referenceIds: [] },
+                verification: sampleFrameId
+                  ? { status: 'frame_verified', referenceIds: [sampleFrameId] }
+                  : { status: 'unverified', referenceIds: [] },
               },
             ],
           },
           {
             id: 'p1_s2',
             type: 'clip',
-            start: '00:04:35.000',
-            end: '00:04:40.000',
-            sceneId: 'scene_002',
+            start: formatSecToTimestamp(shot2Start),
+            end: formatSecToTimestamp(Math.max(shot2Start + 0.5, shot2End)),
+            sceneId: scene1,
             dialogue: isEn ? 'We are out of time.' : 'Se nos acaba el tiempo.',
             reason: isEn ? 'Key original dialogue line' : 'Frase clave con audio original',
             camera: 'static',
@@ -2625,12 +2664,12 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       : 'es-ES-AlvaroNeural';
   const resolution = opts.resolution || '720x1280';
   const partCount = Math.max(1, Math.min(6, opts.partCount || 3));
-  const computedTargetPartSec =
-    opts.targetPartDurationSec ||
-    (typeof opts.targetDurationMin === 'number' && opts.targetDurationMin > 0
-      ? Math.round((opts.targetDurationMin * 60) / partCount)
-      : 75);
-  const partDurSec = Math.max(45, Math.min(120, computedTargetPartSec));
+  // Target ~75s per part cleanly inside 60–90s (never emit contradictory 100s vs 60–90s!)
+  const rawPartSec =
+    typeof opts.targetPartDurationSec === 'number' && Number.isFinite(opts.targetPartDurationSec)
+      ? opts.targetPartDurationSec
+      : 75;
+  const partDurSec = Math.max(60, Math.min(90, Math.round(rawPartSec)));
   const hasRefPack = Boolean(opts.hasVisualRefPack ?? opts.hasVisualReferencePack);
   const workLabel =
     opts.mediaType === 'tv' && opts.season && opts.episode
@@ -2640,7 +2679,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
   const filesList = opts.manifestSummary?.files?.length
     ? opts.manifestSummary.files.map((f) => `  - ${f}`).join('\n')
     : hasRefPack
-      ? '  - manifest.json\n  - movie_metadata.json\n  - scene_index.json\n  - frame_index.json\n  - coverage_report.json\n  - subtitles.srt\n  - contact_sheets/sheet_001.jpg (+)\n  - JSON_V3_SCHEMA.json\n  - example_v3.json'
+      ? '  - README.md\n  - manifest.json\n  - movie_metadata.json\n  - scene_index.json\n  - frame_index.json\n  - coverage_report.json\n  - subtitles.srt\n  - contact_sheets/sheet_001.jpg (+)\n  - JSON_V3_SCHEMA.json\n  - example_v3.json'
       : `  - ${opts.srtFileName || 'subtitles.srt'} (MODO LIMITADO SIN CONTACT SHEETS)`;
 
   const minimalJson = JSON.stringify(
@@ -2649,6 +2688,10 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       year: opts.year,
       lang: opts.lang,
       durationMs: opts.durationMs,
+      fps: opts.fps,
+      videoId: opts.videoId,
+      videoHash: opts.videoHash,
+      srtOffsetMs: opts.srtOffsetMs,
     }),
     null,
     2

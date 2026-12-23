@@ -720,15 +720,24 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  logger.error({ err }, 'fatal_start_server_error');
-});
+if (String(process.env.CINESTUDIO_ROLE || 'web').trim().toLowerCase() === 'worker') {
+  import('./server/services/cineStudioWorkerRunner.ts')
+    .then(({ runCineStudioWorkerLoop }) => runCineStudioWorkerLoop())
+    .catch((err) => {
+      logger.error({ err }, 'fatal_cinestudio_worker_error');
+      process.exitCode = 1;
+    });
+} else {
+  startServer().catch((err) => {
+    logger.error({ err }, 'fatal_start_server_error');
+  });
 
-installServerProcessLifecycle({
-  httpServer,
-  wss,
-  getWarmupHandle: () => warmupHandle,
-  clearWarmupHandle: () => {
-    warmupHandle = null;
-  },
-});
+  installServerProcessLifecycle({
+    httpServer,
+    wss,
+    getWarmupHandle: () => warmupHandle,
+    clearWarmupHandle: () => {
+      warmupHandle = null;
+    },
+  });
+}

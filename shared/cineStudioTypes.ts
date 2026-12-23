@@ -518,6 +518,12 @@ export interface CineStudioProject {
     maxGapSec?: number;
     srtOriginalSha256?: string;
     warningsCount?: number;
+    qualityGatePassed?: boolean;
+    qualityGateStatus?: 'ready' | 'incomplete' | 'failed';
+    qualityGateReasons?: string[];
+    diagnosticZipFileName?: string;
+    sceneDetectionMode?: 'shot_cut_detected' | 'uniform_segmentation';
+    extractionMode?: string;
     files: string[];
     splitVolumes: Array<{
       volumeNumber: number;

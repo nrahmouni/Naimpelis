@@ -211,6 +211,73 @@ interface GeneratedRefPackPayload {
   individualFiles: Array<{ file: string; downloadUrl: string }>;
 }
 
+function formatClockFromMs(ms: number): string {
+  const safeSec = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(safeSec / 3600);
+  const m = Math.floor((safeSec % 3600) / 60);
+  const s = safeSec % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatDurationShort(sec: number): string {
+  const safe = Math.max(0, Math.round(sec));
+  if (safe < 60) return `${safe}s`;
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  return s > 0 ? `${m}m ${s}s` : `${m}m`;
+}
+
+function getRefPackPhaseLabel(phase?: string): string {
+  switch (phase) {
+    case 'queued':
+      return 'En cola';
+    case 'validation':
+      return 'Validando fuente';
+    case 'ingestion':
+      return 'Caché local';
+    case 'extraction':
+      return 'Extrayendo frames';
+    case 'sheets':
+      return 'Mosaicos';
+    case 'qa':
+      return 'Control QA';
+    case 'packaging':
+      return 'Empaquetando ZIP';
+    case 'done':
+      return 'Finalizado';
+    default:
+      return 'Procesando';
+  }
+}
+
+function getCacheBadgeLabel(cacheStatus?: string): string | null {
+  if (cacheStatus === 'frames_hit') return 'Caché frames';
+  if (cacheStatus === 'media_hit') return 'Caché vídeo';
+  if (cacheStatus === 'cold') return 'Descarga inicial';
+  return null;
+}
+
+interface RefPackLiveMetrics {
+  phase?: string;
+  elapsedMs?: number;
+  processedUpToMs?: number;
+  totalDurationMs?: number;
+  validFramesCount?: number;
+  provisionalCoveragePct?: number;
+  failedBlocksCount?: number;
+  speedX?: number | null;
+  etaSec?: number | null;
+  cacheStatus?: 'cold' | 'media_hit' | 'frames_hit' | 'unknown';
+}
+
+interface RefPackGateState {
+  passed: boolean;
+  status: 'passed' | 'incomplete' | 'failed';
+  reasons: string[];
+  diagnosticZipUrl?: string;
+  hasResumableCheckpoint: boolean;
+}
+
 export function CineStudioReferencePackV3Panel(props: {
   project: CineStudioProject;
   liveSrtText?: string;
@@ -236,9 +303,12 @@ export function CineStudioReferencePackV3Panel(props: {
   const [refineStartSec, setRefineStartSec] = useState<string>('');
   const [refineEndSec, setRefineEndSec] = useState<string>('');
   const [refineStepSec, setRefineStepSec] = useState<number>(0.75);
+  const [alternateSourceUrl, setAlternateSourceUrl] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [progressMsg, setProgressMsg] = useState('');
+  const [liveMetrics, setLiveMetrics] = useState<RefPackLiveMetrics>({});
+  const [gateState, setGateState] = useState<RefPackGateState | null>(null);
   const [generated, setGenerated] = useState<GeneratedRefPackPayload | null>(null);
   const [showIndividualFiles, setShowIndividualFiles] = useState(false);
   const pollTimerRef = useRef<number | null>(null);
@@ -257,14 +327,113 @@ export function CineStudioReferencePackV3Panel(props: {
     `/api/cinestudio/projects/${encodedId}/reference-pack/file?file=${encodeURIComponent(file)}&download=1`;
 
   type RefPackStatusResponse = {
-    status?: 'idle' | 'generating' | 'completed' | 'failed' | 'cancelled';
+    status?: 'idle' | 'queued' | 'generating' | 'completed' | 'incomplete' | 'failed' | 'cancelled';
+    phase?: string;
     progressPct?: number;
     message?: string;
     error?: string;
+    elapsedMs?: number;
+    processedUpToMs?: number;
+    totalDurationMs?: number;
+    validFramesCount?: number;
+    provisionalCoveragePct?: number;
+    failedBlocksCount?: number;
+    speedX?: number | null;
+    etaSec?: number | null;
+    cacheStatus?: 'cold' | 'media_hit' | 'frames_hit' | 'unknown';
+    qualityGatePassed?: boolean;
+    qualityGateStatus?: 'passed' | 'incomplete' | 'failed';
+    qualityGateReasons?: string[];
+    diagnosticZipUrl?: string;
+    hasResumableCheckpoint?: boolean;
     manifest?: GeneratedRefPackPayload['manifest'];
     primaryZipUrl?: string;
     volumes?: GeneratedRefPackPayload['volumes'];
     individualFiles?: GeneratedRefPackPayload['individualFiles'];
+  };
+
+  const applyStatusResponse = (d: RefPackStatusResponse, notifyOnFinish: boolean) => {
+    if (typeof d.progressPct === 'number') setProgressPct(d.progressPct);
+    if (d.message) setProgressMsg(d.message);
+    setLiveMetrics({
+      phase: d.phase,
+      elapsedMs: d.elapsedMs,
+      processedUpToMs: d.processedUpToMs,
+      totalDurationMs: d.totalDurationMs,
+      validFramesCount: d.validFramesCount,
+      provisionalCoveragePct: d.provisionalCoveragePct,
+      failedBlocksCount: d.failedBlocksCount,
+      speedX: d.speedX,
+      etaSec: d.etaSec,
+      cacheStatus: d.cacheStatus,
+    });
+
+    if (
+      d.status === 'completed' &&
+      d.qualityGatePassed !== false &&
+      d.manifest &&
+      d.primaryZipUrl
+    ) {
+      stopPolling();
+      setGenerated({
+        manifest: d.manifest,
+        primaryZipUrl: d.primaryZipUrl,
+        volumes: d.volumes || [],
+        individualFiles: d.individualFiles || [],
+      });
+      setGateState({
+        passed: true,
+        status: 'passed',
+        reasons: [],
+        hasResumableCheckpoint: Boolean(d.hasResumableCheckpoint),
+      });
+      setProgressPct(100);
+      setProgressMsg(
+        `Paquete V3 verificado: ${d.manifest.counts.frames} frames · ${d.manifest.counts.sheets} contact sheets (${(d.manifest.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB)`
+      );
+      setBusy(false);
+      if (notifyOnFinish) {
+        notify('Paquete Visual de Referencia V3 verificado y listo para descargar.');
+      }
+    } else if (
+      d.status === 'incomplete' ||
+      d.status === 'failed' ||
+      d.qualityGatePassed === false
+    ) {
+      stopPolling();
+      setBusy(false);
+      setGenerated(null);
+      const reasons =
+        Array.isArray(d.qualityGateReasons) && d.qualityGateReasons.length > 0
+          ? d.qualityGateReasons
+          : [d.error || d.message || 'El paquete no superó el control de calidad.'];
+      setGateState({
+        passed: false,
+        status: d.status === 'incomplete' || d.qualityGateStatus === 'incomplete' ? 'incomplete' : 'failed',
+        reasons,
+        diagnosticZipUrl: d.diagnosticZipUrl,
+        hasResumableCheckpoint: Boolean(d.hasResumableCheckpoint),
+      });
+      if (notifyOnFinish) {
+        notify(`Paquete bloqueado por Quality Gate: ${reasons[0]}`);
+      }
+    } else if (d.status === 'cancelled') {
+      stopPolling();
+      setBusy(false);
+      setProgressMsg('Generación cancelada.');
+      setGateState((prev) =>
+        prev
+          ? { ...prev, hasResumableCheckpoint: Boolean(d.hasResumableCheckpoint) }
+          : d.hasResumableCheckpoint
+            ? {
+                passed: false,
+                status: 'incomplete',
+                reasons: ['Generación cancelada antes de completarse. Puedes reanudar desde el checkpoint.'],
+                hasResumableCheckpoint: true,
+              }
+            : null
+      );
+    }
   };
 
   const attachStatusPolling = (notifyOnComplete: boolean) => {
@@ -276,36 +445,7 @@ export function CineStudioReferencePackV3Panel(props: {
         .then((r) => (r.ok ? r.json() : null))
         .then((d: RefPackStatusResponse | null) => {
           if (!d) return;
-          if (typeof d.progressPct === 'number') setProgressPct(d.progressPct);
-          if (d.message) setProgressMsg(d.message);
-
-          if (d.status === 'completed' && d.manifest && d.primaryZipUrl) {
-            stopPolling();
-            setGenerated({
-              manifest: d.manifest,
-              primaryZipUrl: d.primaryZipUrl,
-              volumes: d.volumes || [],
-              individualFiles: d.individualFiles || [],
-            });
-            setProgressPct(100);
-            setProgressMsg(
-              `Paquete V3 listo: ${d.manifest.counts.frames} frames · ${d.manifest.counts.sheets} contact sheets (${(d.manifest.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB)`
-            );
-            setBusy(false);
-            if (notifyOnComplete) {
-              notify(
-                'Paquete Visual de Referencia V3 listo para descargar y adjuntar a tu IA externa.'
-              );
-            }
-          } else if (d.status === 'failed') {
-            stopPolling();
-            setBusy(false);
-            notify(d.error || d.message || 'No se pudo generar el Paquete Visual V3.');
-          } else if (d.status === 'cancelled') {
-            stopPolling();
-            setBusy(false);
-            setProgressMsg('Generación cancelada.');
-          }
+          applyStatusResponse(d, notifyOnComplete);
         })
         .catch(() => {});
     }, 1000);
@@ -315,6 +455,8 @@ export function CineStudioReferencePackV3Panel(props: {
     genAbortRef.current?.abort();
     stopPolling();
     setGenerated(null);
+    setGateState(null);
+    setLiveMetrics({});
     setBusy(false);
     setProgressPct(0);
     setProgressMsg('');
@@ -327,17 +469,23 @@ export function CineStudioReferencePackV3Panel(props: {
       .then((r) => (r.ok ? r.json() : null))
       .then((d: RefPackStatusResponse | null) => {
         if (!active || !d) return;
-        if (d.status === 'generating') {
+        if (d.status === 'generating' || d.status === 'queued') {
           setBusy(true);
-          setProgressPct(typeof d.progressPct === 'number' ? d.progressPct : 10);
-          setProgressMsg(d.message || 'Generando paquete visual de referencia V3...');
+          applyStatusResponse(d, false);
           attachStatusPolling(true);
-        } else if (d.status === 'completed' && d.manifest && d.primaryZipUrl) {
-          setGenerated({
-            manifest: d.manifest,
-            primaryZipUrl: d.primaryZipUrl,
-            volumes: d.volumes || [],
-            individualFiles: d.individualFiles || [],
+        } else if (
+          d.status === 'completed' ||
+          d.status === 'incomplete' ||
+          d.status === 'failed' ||
+          d.qualityGatePassed === false
+        ) {
+          applyStatusResponse(d, false);
+        } else if (d.hasResumableCheckpoint) {
+          setGateState({
+            passed: false,
+            status: 'incomplete',
+            reasons: ['Existe un progreso parcial guardado en disco listo para reanudar.'],
+            hasResumableCheckpoint: true,
           });
         }
       })
@@ -356,21 +504,38 @@ export function CineStudioReferencePackV3Panel(props: {
     };
   }, []);
 
-  const volumes =
-    generated?.volumes ||
-    (existingInfo?.splitVolumes || []).map((v) => ({
-      ...v,
-      downloadUrl: buildFileUrl(v.fileName),
-    }));
+  const isExistingBlocked = existingInfo?.qualityGatePassed === false;
+  const effectiveGateBlocked =
+    gateState !== null ? !gateState.passed : isExistingBlocked;
+  const effectiveGateReasons =
+    gateState && !gateState.passed
+      ? gateState.reasons
+      : isExistingBlocked && existingInfo?.qualityGateReasons?.length
+        ? existingInfo.qualityGateReasons
+        : [];
+  const effectiveDiagnosticUrl =
+    gateState?.diagnosticZipUrl ||
+    (isExistingBlocked && existingInfo?.diagnosticZipFileName
+      ? buildFileUrl(existingInfo.diagnosticZipFileName)
+      : undefined);
 
-  const individualFiles =
-    generated?.individualFiles ||
-    (existingInfo?.files || []).map((f) => ({
-      file: f,
-      downloadUrl: buildFileUrl(f),
-    }));
+  const volumes = effectiveGateBlocked
+    ? []
+    : generated?.volumes ||
+      (existingInfo?.splitVolumes || []).map((v) => ({
+        ...v,
+        downloadUrl: buildFileUrl(v.fileName),
+      }));
 
-  const handleGenerate = async () => {
+  const individualFiles = effectiveGateBlocked
+    ? []
+    : generated?.individualFiles ||
+      (existingInfo?.files || []).map((f) => ({
+        file: f,
+        downloadUrl: buildFileUrl(f),
+      }));
+
+  const handleGenerate = async (opts?: { resumeFromCheckpoint?: boolean }) => {
     if (busy) return;
     const startNum = rangeStartSec.trim() ? Number(rangeStartSec) : undefined;
     const endNum = rangeEndSec.trim() ? Number(rangeEndSec) : undefined;
@@ -406,8 +571,14 @@ export function CineStudioReferencePackV3Panel(props: {
     const ctrl = new AbortController();
     genAbortRef.current = ctrl;
     setBusy(true);
-    setProgressPct(4);
-    setProgressMsg('Iniciando paquete visual de referencia V3...');
+    setGateState(null);
+    setLiveMetrics({ phase: 'queued' });
+    setProgressPct(2);
+    setProgressMsg(
+      opts?.resumeFromCheckpoint
+        ? 'Reanudando paquete visual desde el último checkpoint verificado…'
+        : 'Iniciando paquete visual de referencia V3…'
+    );
 
     try {
       const effectiveOffsetMs =
@@ -425,6 +596,8 @@ export function CineStudioReferencePackV3Panel(props: {
           async: true,
           profile,
           budgetMb,
+          resumeFromCheckpoint: opts?.resumeFromCheckpoint ?? true,
+          ...(alternateSourceUrl.trim() ? { alternateSourceUrl: alternateSourceUrl.trim() } : {}),
           ...(liveSrtText && liveSrtText.trim() ? { srtText: liveSrtText } : {}),
           srtOffsetMs: effectiveOffsetMs,
           srtDriftRatio: effectiveDriftRatio,
@@ -451,10 +624,22 @@ export function CineStudioReferencePackV3Panel(props: {
       const data = (await res.json().catch(() => ({}))) as Partial<GeneratedRefPackPayload> & {
         accepted?: boolean;
         error?: string;
+        qualityGatePassed?: boolean;
+        qualityGateReasons?: string[];
+        diagnosticZipUrl?: string;
       };
       if (!res.ok) {
         stopPolling();
         setBusy(false);
+        if (data.qualityGatePassed === false) {
+          setGateState({
+            passed: false,
+            status: 'incomplete',
+            reasons: data.qualityGateReasons || [data.error || 'Paquete bloqueado por Quality Gate.'],
+            diagnosticZipUrl: data.diagnosticZipUrl,
+            hasResumableCheckpoint: true,
+          });
+        }
         notify(data.error || 'No se pudo iniciar el Paquete Visual V3.');
         return;
       }
@@ -469,6 +654,7 @@ export function CineStudioReferencePackV3Panel(props: {
           volumes: data.volumes || [],
           individualFiles: data.individualFiles || [],
         });
+        setGateState({ passed: true, status: 'passed', reasons: [], hasResumableCheckpoint: false });
         setProgressPct(100);
         setProgressMsg(
           `Paquete V3 listo: ${data.manifest.counts.frames} frames · ${data.manifest.counts.sheets} contact sheets (${(data.manifest.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB)`
@@ -500,6 +686,7 @@ export function CineStudioReferencePackV3Panel(props: {
 
   const priorityFiles = individualFiles.filter((f) =>
     [
+      'README.md',
       'PROMPT_MAESTRO.md',
       'subtitles.srt',
       'subtitles_aligned.srt',
@@ -512,6 +699,7 @@ export function CineStudioReferencePackV3Panel(props: {
     ].includes(f.file)
   );
   const sheetFiles = individualFiles.filter((f) => f.file.startsWith('contact_sheets/'));
+  const cacheBadge = getCacheBadgeLabel(liveMetrics.cacheStatus);
 
   return (
     <div className="pt-3 border-t border-white/[0.08] space-y-3">
@@ -520,13 +708,13 @@ export function CineStudioReferencePackV3Panel(props: {
           Paquete para IA externa (CineStudio V3)
         </span>
         <span className="text-[11px] text-zinc-300 block">
-          Adjunta el paquete descargado a tu IA externa y descarga el JSON que te devuelva.
+          Extrae referencias visuales completas de toda la película en caché local y empaqueta el ZIP verificado para tu IA externa.
         </span>
       </div>
 
       <details className="rounded-xl bg-[#07080D]/70 border border-white/[0.08] px-3 py-2">
         <summary className="text-[11px] font-semibold text-zinc-300 hover:text-white cursor-pointer">
-          Opciones avanzadas del paquete (perfil, presupuesto, rangos y refinamiento)
+          Opciones avanzadas del paquete (perfil, presupuesto, rangos, refinamiento y fuente alternativa)
         </summary>
         <div className="space-y-2.5 pt-2.5">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
@@ -545,7 +733,7 @@ export function CineStudioReferencePackV3Panel(props: {
                 className="w-full min-h-9 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] text-white"
               >
                 <option value="compact">Compacto (10–20 MB)</option>
-                <option value="balanced">Equilibrado (recomendado · 20–40 MB)</option>
+                <option value="balanced">Equilibrado (recomendado · 30 MB)</option>
                 <option value="detailed">Detallado (40–80 MB)</option>
               </select>
             </div>
@@ -640,23 +828,50 @@ export function CineStudioReferencePackV3Panel(props: {
               />
             </div>
           </div>
+
+          <div className="pt-1 border-t border-white/[0.06]">
+            <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-alt-source">
+              Fuente alternativa autorizada (URL opcional si el servidor principal falla)
+            </label>
+            <input
+              id="refpack-alt-source"
+              type="url"
+              placeholder="https://... (opcional)"
+              value={alternateSourceUrl}
+              onChange={(e) => setAlternateSourceUrl(e.target.value)}
+              className="w-full min-h-9 px-2.5 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white placeholder:text-zinc-600"
+            />
+          </div>
         </div>
       </details>
 
       <div className="flex flex-wrap items-center gap-2">
         {!busy ? (
-          <button
-            type="button"
-            onClick={() => void handleGenerate()}
-            className="min-h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            <FileArchive className="w-4 h-4" />
-            <span>
-              {volumes.length > 0
-                ? 'Regenerar paquete para IA externa'
-                : 'Generar paquete para IA externa'}
-            </span>
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => void handleGenerate({ resumeFromCheckpoint: true })}
+              className="min-h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <FileArchive className="w-4 h-4" />
+              <span>
+                {gateState?.hasResumableCheckpoint && effectiveGateBlocked
+                  ? 'Reanudar desde checkpoint'
+                  : volumes.length > 0
+                    ? 'Regenerar paquete para IA externa'
+                    : 'Generar paquete para IA externa'}
+              </span>
+            </button>
+            {gateState?.hasResumableCheckpoint && effectiveGateBlocked && (
+              <button
+                type="button"
+                onClick={() => void handleGenerate({ resumeFromCheckpoint: false })}
+                className="min-h-10 px-3 rounded-xl bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-semibold text-zinc-200 cursor-pointer"
+              >
+                Reintentar desde cero
+              </button>
+            )}
+          </>
         ) : (
           <button
             type="button"
@@ -668,31 +883,32 @@ export function CineStudioReferencePackV3Panel(props: {
           </button>
         )}
 
-        {volumes.map((v) => (
-          <button
-            key={v.fileName}
-            type="button"
-            disabled={downloadingKey === `refvol-${v.volumeNumber}`}
-            onClick={() =>
-              void onVerifiedDownload(v.downloadUrl, v.fileName, `refvol-${v.volumeNumber}`)
-            }
-            className="min-h-9 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            {downloadingKey === `refvol-${v.volumeNumber}` ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Download className="w-3.5 h-3.5 text-emerald-400" />
-            )}
-            <span>
-              {v.totalVolumes > 1
-                ? `ZIP Vol. ${v.volumeNumber}/${v.totalVolumes}`
-                : 'Descargar Pack .ZIP'}{' '}
-              ({(v.sizeBytes / (1024 * 1024)).toFixed(1)} MB)
-            </span>
-          </button>
-        ))}
+        {!effectiveGateBlocked &&
+          volumes.map((v) => (
+            <button
+              key={v.fileName}
+              type="button"
+              disabled={downloadingKey === `refvol-${v.volumeNumber}`}
+              onClick={() =>
+                void onVerifiedDownload(v.downloadUrl, v.fileName, `refvol-${v.volumeNumber}`)
+              }
+              className="min-h-9 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {downloadingKey === `refvol-${v.volumeNumber}` ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5 text-emerald-400" />
+              )}
+              <span>
+                {v.totalVolumes > 1
+                  ? `ZIP Vol. ${v.volumeNumber}/${v.totalVolumes}`
+                  : 'Descargar Pack .ZIP'}{' '}
+                ({(v.sizeBytes / (1024 * 1024)).toFixed(1)} MB)
+              </span>
+            </button>
+          ))}
 
-        {individualFiles.length > 0 && (
+        {!effectiveGateBlocked && individualFiles.length > 0 && (
           <button
             type="button"
             onClick={() => setShowIndividualFiles((v) => !v)}
@@ -709,23 +925,133 @@ export function CineStudioReferencePackV3Panel(props: {
       </div>
 
       {busy && (
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px] text-zinc-300">
-            <span className="truncate">{progressMsg}</span>
-            <span className="font-mono text-emerald-300 shrink-0">{progressPct}%</span>
+        <div
+          className="rounded-xl bg-black/40 border border-emerald-500/25 p-3 space-y-2"
+          data-testid="refpack-live-progress"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Loader2 className="w-3.5 h-3.5 text-emerald-400 animate-spin shrink-0" />
+              <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/30 font-mono text-[10px] font-bold text-emerald-200 shrink-0">
+                {getRefPackPhaseLabel(liveMetrics.phase)}
+              </span>
+              {cacheBadge && (
+                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-400/30 font-mono text-[10px] text-sky-200 shrink-0">
+                  {cacheBadge}
+                </span>
+              )}
+            </div>
+            <span className="font-mono text-emerald-300 font-bold tabular-nums shrink-0">
+              {progressPct}%
+            </span>
           </div>
+
+          <p className="text-[11px] text-zinc-200 leading-snug">{progressMsg}</p>
+
           <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
             <div
               style={{ width: `${Math.min(100, Math.max(0, progressPct))}%` }}
               className="h-full bg-emerald-400 transition-all duration-300"
             />
           </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-0.5 text-[10px] font-mono text-zinc-300 tabular-nums">
+            <div className="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.06]">
+              <span className="text-zinc-500 block">Tiempo vídeo</span>
+              <span>
+                {typeof liveMetrics.processedUpToMs === 'number'
+                  ? formatClockFromMs(liveMetrics.processedUpToMs)
+                  : '00:00:00'}
+                {typeof liveMetrics.totalDurationMs === 'number' && liveMetrics.totalDurationMs > 0
+                  ? ` / ${formatClockFromMs(liveMetrics.totalDurationMs)}`
+                  : ''}
+              </span>
+            </div>
+            <div className="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.06]">
+              <span className="text-zinc-500 block">Fotogramas</span>
+              <span>
+                {typeof liveMetrics.validFramesCount === 'number' ? liveMetrics.validFramesCount : 0}
+                {typeof liveMetrics.failedBlocksCount === 'number' && liveMetrics.failedBlocksCount > 0
+                  ? ` · ${liveMetrics.failedBlocksCount} err`
+                  : ''}
+              </span>
+            </div>
+            <div className="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.06]">
+              <span className="text-zinc-500 block">Cobertura</span>
+              <span>
+                {typeof liveMetrics.provisionalCoveragePct === 'number'
+                  ? `${liveMetrics.provisionalCoveragePct.toFixed(1)}%`
+                  : '—'}
+              </span>
+            </div>
+            <div className="px-2 py-1 rounded bg-white/[0.03] border border-white/[0.06]">
+              <span className="text-zinc-500 block">Ritmo / ETA</span>
+              <span>
+                {typeof liveMetrics.elapsedMs === 'number'
+                  ? formatDurationShort(liveMetrics.elapsedMs / 1000)
+                  : '0s'}
+                {typeof liveMetrics.speedX === 'number' && liveMetrics.speedX > 0
+                  ? ` · ${liveMetrics.speedX.toFixed(1)}×`
+                  : ''}
+                {typeof liveMetrics.etaSec === 'number' && liveMetrics.etaSec >= 0
+                  ? ` · ~${formatDurationShort(liveMetrics.etaSec)}`
+                  : ''}
+              </span>
+            </div>
+          </div>
         </div>
       )}
 
-      {!busy && existingInfo && (
+      {!busy && effectiveGateBlocked && effectiveGateReasons.length > 0 && (
+        <div
+          className="rounded-xl bg-rose-950/35 border border-rose-500/40 p-3 space-y-2"
+          data-testid="refpack-quality-gate-blocked"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <div className="space-y-1 min-w-0">
+              <p className="text-xs font-bold text-rose-100">
+                Paquete bloqueado por Quality Gate (no apto para IA externa)
+              </p>
+              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-rose-200">
+                {effectiveGateReasons.slice(0, 5).map((reason, idx) => (
+                  <li key={idx}>{reason}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+          {effectiveDiagnosticUrl && (
+            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-rose-500/20">
+              <button
+                type="button"
+                disabled={downloadingKey === 'refpack-diagnostic'}
+                onClick={() =>
+                  void onVerifiedDownload(
+                    effectiveDiagnosticUrl,
+                    'reference_pack_v3_DIAGNOSTIC_INCOMPLETE.zip',
+                    'refpack-diagnostic'
+                  )
+                }
+                className="min-h-8 px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[11px] font-semibold text-amber-100 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {downloadingKey === 'refpack-diagnostic' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5 text-amber-300" />
+                )}
+                <span>Descargar diagnóstico incompleto (.ZIP)</span>
+              </button>
+              <span className="text-[10px] text-zinc-400">
+                Solo para depuración técnica; no adjuntar como paquete válido.
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!busy && existingInfo && !effectiveGateBlocked && (
         <p className="text-[11px] font-mono text-zinc-300">
-          Último pack V3 ({existingInfo.profile}): {existingInfo.scenesCount} escenas ·{' '}
+          Pack V3 verificado ({existingInfo.profile}): {existingInfo.scenesCount} escenas ·{' '}
           {existingInfo.framesCount} frames · {existingInfo.sheetsCount} mosaicos
           {typeof existingInfo.coveragePct === 'number' ? ` · cobertura ${existingInfo.coveragePct}%` : ''}
           {typeof existingInfo.maxGapSec === 'number' ? ` (brecha máx. ${existingInfo.maxGapSec}s)` : ''} ·{' '}
@@ -733,7 +1059,7 @@ export function CineStudioReferencePackV3Panel(props: {
         </p>
       )}
 
-      {showIndividualFiles && individualFiles.length > 0 && (
+      {!effectiveGateBlocked && showIndividualFiles && individualFiles.length > 0 && (
         <div className="p-2.5 rounded-xl bg-black/35 border border-white/[0.08] space-y-2">
           <div className="flex flex-wrap gap-1.5">
             {priorityFiles.map((f) => (

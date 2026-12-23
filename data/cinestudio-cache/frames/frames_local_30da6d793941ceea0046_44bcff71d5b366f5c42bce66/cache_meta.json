@@ -1,0 +1,65 @@
+{
+  "assetKey": "local_30da6d793941ceea0046",
+  "partialHash": "30da6d793941ceea0046",
+  "sceneDetectionMode": "uniform_segmentation",
+  "extractionMode": "sequential_single_pass",
+  "detectedShotCutsMs": [],
+  "frames": [
+    {
+      "fileName": "c000_f000001.jpg",
+      "timestampMs": 0,
+      "ptsTimeSec": 0,
+      "lumaMean": 52.08,
+      "lumaStd": 46.24,
+      "signature": [
+        35,
+        35,
+        110,
+        35,
+        184,
+        35,
+        35,
+        35,
+        35,
+        35,
+        35,
+        184,
+        35,
+        35,
+        35,
+        35
+      ],
+      "source": "sequential"
+    },
+    {
+      "fileName": "c000_f000002.jpg",
+      "timestampMs": 4500,
+      "ptsTimeSec": 4.5,
+      "lumaMean": 46.98,
+      "lumaStd": 37.85,
+      "signature": [
+        33,
+        33,
+        33,
+        94,
+        33,
+        33,
+        33,
+        33,
+        33,
+        33,
+        155,
+        33,
+        33,
+        33,
+        33,
+        33
+      ],
+      "source": "sequential"
+    }
+  ],
+  "cacheKey": "frames_local_30da6d793941ceea0046_44bcff71d5b366f5c42bce66",
+  "algoVersion": "v3.2-singlepass-pts",
+  "createdAt": 1798034072375,
+  "lastAccessedAt": 1798035624149
+}

@@ -24,6 +24,7 @@ import {
   resolveSafeRefPackArtifactPath,
   type GeneratedReferencePackV3Result,
 } from './cineStudioReferencePackService.ts';
+import { lookupCachedLocalMediaAsset } from './cineStudioMediaCacheService.ts';
 import { editorialCandidates, editorialClipDuration } from './cineStudioEditorialPlan.ts';
 import fs from 'fs';
 import os from 'os';
@@ -106,6 +107,17 @@ import {
   type ResolvedRecapStreamCandidate,
   resolveMovieStreamCandidatesForRecap,
 } from './movieRecapService.ts';
+import {
+  acquireJobLease,
+  cineStudioHeavyJobSemaphore,
+  enqueuePersistedRefPackJob,
+  readPersistedRefPackJobSync,
+  renewJobLease,
+  requestCancelPersistedRefPackJob,
+  savePersistedRefPackJob,
+  type PersistedRefPackJobRecord,
+} from './cineStudioJobQueueService.ts';
+import type { ReferencePackProgressDetails } from './cineStudioReferencePackService.ts';
 
 import { onPostgresReady } from '../db/postgresClient.ts';
 import {
@@ -155,11 +167,27 @@ interface QueuedCineRender {
 }
 
 interface RefPackJobState {
-  status: 'idle' | 'generating' | 'completed' | 'cancelled' | 'failed';
+  status: 'idle' | 'queued' | 'generating' | 'completed' | 'incomplete' | 'cancelled' | 'failed';
+  phase?: ReferencePackProgressDetails['phase'] | 'queued' | 'done';
   progressPct: number;
   message: string;
   controller?: AbortController;
   error?: string;
+  elapsedMs?: number;
+  processedUpToMs?: number;
+  totalDurationMs?: number;
+  validFramesCount?: number;
+  provisionalCoveragePct?: number;
+  failedBlocksCount?: number;
+  speedX?: number | null;
+  etaSec?: number | null;
+  cacheStatus?: 'cold' | 'warm' | 'unknown';
+  phaseTimingsMs?: Record<string, number>;
+  qualityGatePassed?: boolean;
+  qualityGateStatus?: 'ready' | 'incomplete' | 'failed';
+  qualityGateReasons?: string[];
+  diagnosticZipUrl?: string;
+  hasResumableCheckpoint?: boolean;
   updatedAt: number;
 }
 
@@ -2658,6 +2686,7 @@ async function executeRenderPipeline(
       ? project.scenes.filter((sc) => sc.partIndex === onlyPartIdx)
       : project.scenes;
 
+  let releaseCachedMediaPin: (() => void) | null = null;
   try {
     const resolved = await resolveWorkingSourceCandidate({ project });
     if (!resolved.candidate) {
@@ -2768,9 +2797,19 @@ async function executeRenderPipeline(
       }
     }
 
-    // Step 3: Render individual scene clips cleanly in parallel with HLS prefetch and synchronized mirror failover
+    // Step 3: Render individual scene clips cleanly in parallel; reuse warm local media cache if present
     let activeCand = resolved.candidate;
     let activeHls = resolved.hlsTimeline;
+    const warmCachedMedia = lookupCachedLocalMediaAsset(activeCand.streamUrl);
+    if (warmCachedMedia) {
+      releaseCachedMediaPin = warmCachedMedia.releaseLock;
+      activeCand = {
+        ...activeCand,
+        streamUrl: warmCachedMedia.localFilePath,
+        headersArgs: [],
+      };
+      activeHls = null;
+    }
     const failedSourceUrls = new Set<string>();
     const hlsSegmentCache: HlsSegmentCache = new Map();
     const sourceSpecCache: { value: ClipVideoSpec | null } = { value: null };
@@ -3482,6 +3521,7 @@ async function executeRenderPipeline(
     await persistProjectToDisk(project).catch(() => {});
     broadcastProjectUpdate(project);
   } finally {
+    releaseCachedMediaPin?.();
     await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -4197,8 +4237,16 @@ export async function buildProjectV3QaReport(opts: {
 }
 
 export interface ProjectRefPackCompletedPayload {
-  manifest: CineStudioV3RefPackManifest;
-  primaryZipUrl: string;
+  manifest: CineStudioV3RefPackManifest & {
+    qualityGatePassed?: boolean;
+    qualityGateStatus?: 'ready' | 'incomplete' | 'failed';
+    qualityGateReasons?: string[];
+  };
+  qualityGatePassed: boolean;
+  qualityGateStatus: 'ready' | 'incomplete' | 'failed';
+  qualityGateReasons: string[];
+  primaryZipUrl?: string;
+  diagnosticZipUrl?: string;
   volumes: Array<CineStudioV3RefPackVolume & { downloadUrl: string }>;
   individualFiles: Array<{ file: string; downloadUrl: string }>;
 }
@@ -4212,7 +4260,11 @@ export function readExistingProjectReferencePackPayload(
   if (!fs.existsSync(manifestPath)) return null;
   try {
     const raw = fs.readFileSync(manifestPath, 'utf8');
-    const manifest = JSON.parse(raw) as CineStudioV3RefPackManifest;
+    const manifest = JSON.parse(raw) as CineStudioV3RefPackManifest & {
+      qualityGatePassed?: boolean;
+      qualityGateStatus?: 'ready' | 'incomplete' | 'failed';
+      qualityGateReasons?: string[];
+    };
     if (!manifest || !Array.isArray(manifest.splitVolumes) || manifest.splitVolumes.length === 0) {
       return null;
     }
@@ -4222,13 +4274,31 @@ export function readExistingProjectReferencePackPayload(
     const encodedId = encodeURIComponent(projectId);
     const fileUrl = (f: string) =>
       `/api/cinestudio/projects/${encodedId}/reference-pack/file?file=${encodeURIComponent(f)}&download=1`;
+
+    // Fail-closed: if qualityGatePassed === false, DO NOT expose primaryZipUrl/volumes as a valid pack!
+    const gatePassed = manifest.qualityGatePassed !== false;
+    const gateStatus: 'ready' | 'incomplete' | 'failed' = gatePassed
+      ? 'ready'
+      : manifest.qualityGateStatus || 'incomplete';
+    const gateReasons = Array.isArray(manifest.qualityGateReasons) ? manifest.qualityGateReasons : [];
+
     return {
       manifest,
-      primaryZipUrl: fileUrl(primaryFileName),
-      volumes: manifest.splitVolumes.map((v) => ({
-        ...v,
-        downloadUrl: fileUrl(v.fileName),
-      })),
+      qualityGatePassed: gatePassed,
+      qualityGateStatus: gateStatus,
+      qualityGateReasons: gateReasons,
+      ...(gatePassed
+        ? {
+            primaryZipUrl: fileUrl(primaryFileName),
+            volumes: manifest.splitVolumes.map((v) => ({
+              ...v,
+              downloadUrl: fileUrl(v.fileName),
+            })),
+          }
+        : {
+            diagnosticZipUrl: fileUrl(primaryFileName),
+            volumes: [],
+          }),
       individualFiles: (manifest.files || []).map((f) => ({
         file: f,
         downloadUrl: fileUrl(f),
@@ -4239,51 +4309,162 @@ export function readExistingProjectReferencePackPayload(
   }
 }
 
+function hasProjectRefPackCheckpoint(projectId: string): boolean {
+  if (!isValidCineStudioProjectId(projectId)) return false;
+  const cpPath = path.join(getCineStudioProjectDir(projectId), 'refpack_checkpoint', 'refpack_checkpoint.json');
+  return fs.existsSync(cpPath);
+}
+
 export function getProjectReferencePackStatus(projectId: string): {
   status: RefPackJobState['status'];
+  phase?: RefPackJobState['phase'];
   progressPct: number;
   message: string;
   error?: string;
+  elapsedMs?: number;
+  processedUpToMs?: number;
+  totalDurationMs?: number;
+  validFramesCount?: number;
+  provisionalCoveragePct?: number;
+  failedBlocksCount?: number;
+  speedX?: number | null;
+  etaSec?: number | null;
+  cacheStatus?: 'cold' | 'warm' | 'unknown';
+  phaseTimingsMs?: Record<string, number>;
+  qualityGatePassed?: boolean;
+  qualityGateStatus?: 'ready' | 'incomplete' | 'failed';
+  qualityGateReasons?: string[];
+  diagnosticZipUrl?: string;
+  hasResumableCheckpoint?: boolean;
   updatedAt: number;
   manifest?: CineStudioV3RefPackManifest;
   primaryZipUrl?: string;
   volumes?: Array<CineStudioV3RefPackVolume & { downloadUrl: string }>;
   individualFiles?: Array<{ file: string; downloadUrl: string }>;
 } {
+  const hasCheckpoint = hasProjectRefPackCheckpoint(projectId);
   const job = refPackJobs.get(projectId);
-  if (!job) {
-    const existing = readExistingProjectReferencePackPayload(projectId);
-    if (existing) {
-      return {
-        status: 'completed',
-        progressPct: 100,
-        message: `Paquete visual V3 listo (${existing.manifest.counts.frames} frames · ${existing.manifest.counts.sheets} contact sheets).`,
-        updatedAt: Date.now(),
-        ...existing,
-      };
-    }
-    return { status: 'idle', progressPct: 0, message: '', updatedAt: 0 };
+  const persisted = readPersistedRefPackJobSync(projectId);
+
+  if (job) {
+    const completedPayload =
+      job.status === 'completed' || job.status === 'incomplete'
+        ? readExistingProjectReferencePackPayload(projectId)
+        : null;
+    return {
+      status: job.status,
+      phase: job.phase,
+      progressPct: job.progressPct,
+      message: job.message,
+      error: job.error,
+      elapsedMs: job.elapsedMs,
+      processedUpToMs: job.processedUpToMs,
+      totalDurationMs: job.totalDurationMs,
+      validFramesCount: job.validFramesCount,
+      provisionalCoveragePct: job.provisionalCoveragePct,
+      failedBlocksCount: job.failedBlocksCount,
+      speedX: job.speedX,
+      etaSec: job.etaSec,
+      cacheStatus: job.cacheStatus,
+      phaseTimingsMs: job.phaseTimingsMs,
+      qualityGatePassed: job.qualityGatePassed ?? completedPayload?.qualityGatePassed,
+      qualityGateStatus: job.qualityGateStatus ?? completedPayload?.qualityGateStatus,
+      qualityGateReasons: job.qualityGateReasons ?? completedPayload?.qualityGateReasons,
+      diagnosticZipUrl: job.diagnosticZipUrl ?? completedPayload?.diagnosticZipUrl,
+      hasResumableCheckpoint: hasCheckpoint,
+      updatedAt: job.updatedAt,
+      ...(completedPayload || {}),
+    };
   }
-  const completedPayload =
-    job.status === 'completed' ? readExistingProjectReferencePackPayload(projectId) : null;
+
+  // Hydrate status from persistent queue record (survives browser reloads & container restarts!)
+  if (persisted) {
+    const isStaleRunning =
+      persisted.status === 'running' &&
+      typeof persisted.leaseExpiresAt === 'number' &&
+      persisted.leaseExpiresAt < Date.now();
+    const mappedStatus: RefPackJobState['status'] = isStaleRunning
+      ? hasCheckpoint
+        ? 'incomplete'
+        : 'failed'
+      : persisted.status === 'running'
+        ? 'generating'
+        : persisted.status;
+    const payload =
+      mappedStatus === 'completed' || mappedStatus === 'incomplete'
+        ? readExistingProjectReferencePackPayload(projectId)
+        : null;
+    const encodedId = encodeURIComponent(projectId);
+    const diagUrl =
+      payload?.diagnosticZipUrl ||
+      (persisted.diagnosticZipFileName
+        ? `/api/cinestudio/projects/${encodedId}/reference-pack/file?file=${encodeURIComponent(persisted.diagnosticZipFileName)}&download=1`
+        : undefined);
+    return {
+      status: mappedStatus,
+      phase: persisted.phase,
+      progressPct: isStaleRunning ? Math.min(95, persisted.progressPct) : persisted.progressPct,
+      message: isStaleRunning
+        ? 'Proceso interrumpido tras reinicio del servidor. Puedes reanudar desde el último checkpoint verificado.'
+        : persisted.message,
+      error: isStaleRunning ? 'El worker se reinició antes de completar la extracción.' : persisted.error,
+      elapsedMs: persisted.elapsedMs,
+      processedUpToMs: persisted.processedUpToMs,
+      totalDurationMs: persisted.totalDurationMs,
+      validFramesCount: persisted.validFramesCount,
+      provisionalCoveragePct: persisted.provisionalCoveragePct,
+      failedBlocksCount: persisted.failedBlocksCount,
+      speedX: persisted.speedX,
+      etaSec: persisted.etaSec,
+      cacheStatus: persisted.cacheStatus,
+      phaseTimingsMs: persisted.phaseTimingsMs as Record<string, number>,
+      qualityGatePassed: persisted.qualityGatePassed ?? payload?.qualityGatePassed,
+      qualityGateStatus: persisted.qualityGateStatus ?? payload?.qualityGateStatus,
+      qualityGateReasons: persisted.qualityGateReasons ?? payload?.qualityGateReasons,
+      diagnosticZipUrl: diagUrl,
+      hasResumableCheckpoint: hasCheckpoint,
+      updatedAt: persisted.updatedAt,
+      ...(payload || {}),
+    };
+  }
+
+  const existing = readExistingProjectReferencePackPayload(projectId);
+  if (existing) {
+    return {
+      ...existing,
+      status: existing.qualityGatePassed ? 'completed' : 'incomplete',
+      phase: 'done',
+      progressPct: existing.qualityGatePassed ? 100 : 0,
+      message: existing.qualityGatePassed
+        ? `Paquete visual V3 listo (${existing.manifest.counts.frames} frames · ${existing.manifest.counts.sheets} contact sheets).`
+        : `Paquete anterior bloqueado por Quality Gate (${existing.qualityGateReasons[0] || 'cobertura insuficiente'}).`,
+      hasResumableCheckpoint: hasCheckpoint,
+      updatedAt: Date.now(),
+    };
+  }
+
   return {
-    status: job.status,
-    progressPct: job.progressPct,
-    message: job.message,
-    error: job.error,
-    updatedAt: job.updatedAt,
-    ...(completedPayload || {}),
+    status: 'idle',
+    progressPct: 0,
+    message: '',
+    hasResumableCheckpoint: hasCheckpoint,
+    updatedAt: 0,
   };
 }
 
 export function cancelProjectReferencePackV3(projectId: string): boolean {
+  let cancelled = false;
   const job = refPackJobs.get(projectId);
-  if (!job || job.status !== 'generating' || !job.controller) return false;
-  job.controller.abort();
-  job.status = 'cancelled';
-  job.message = 'Generación de paquete visual cancelada.';
-  job.updatedAt = Date.now();
-  return true;
+  if (job && (job.status === 'generating' || job.status === 'queued')) {
+    job.controller?.abort();
+    job.status = 'cancelled';
+    job.phase = 'done';
+    job.message = 'Generación de paquete visual cancelada.';
+    job.updatedAt = Date.now();
+    cancelled = true;
+  }
+  void requestCancelPersistedRefPackJob(projectId).catch(() => {});
+  return cancelled || Boolean(readPersistedRefPackJobSync(projectId)?.cancelRequested);
 }
 
 export function resolveSafeProjectRefPackFile(projectId: string, relativeFile: string): string | null {
@@ -4298,15 +4479,34 @@ export async function startProjectReferencePackV3Job(
 ): Promise<boolean> {
   const project = await getCineStudioProject(projectId);
   if (!project) return false;
+
+  const { record, deduplicated } = await enqueuePersistedRefPackJob({
+    projectId,
+    payload: (opts || {}) as Record<string, unknown>,
+  });
+  if (deduplicated) {
+    return true;
+  }
+
+  // If external worker mode is configured on the web container, let the private worker claim the lease
+  if (
+    String(process.env.CINESTUDIO_WORKER_MODE || 'inline').trim().toLowerCase() === 'external' &&
+    String(process.env.CINESTUDIO_ROLE || 'web').trim().toLowerCase() !== 'worker'
+  ) {
+    refPackJobs.delete(projectId);
+    return true;
+  }
+
   const prevJob = refPackJobs.get(projectId);
   if (prevJob?.controller) {
     prevJob.controller.abort();
   }
   const controller = new AbortController();
   refPackJobs.set(projectId, {
-    status: 'generating',
-    progressPct: 3,
-    message: 'Resolviendo vídeo de origen y preparando paquete visual V3…',
+    status: 'queued',
+    phase: 'queued',
+    progressPct: 1,
+    message: record.message,
     controller,
     updatedAt: Date.now(),
   });
@@ -4315,9 +4515,11 @@ export async function startProjectReferencePackV3Job(
     if (cur && cur.controller === controller) {
       if (controller.signal.aborted) {
         cur.status = 'cancelled';
+        cur.phase = 'done';
         cur.message = 'Generación de paquete visual cancelada.';
       } else {
         cur.status = 'failed';
+        cur.phase = 'done';
         cur.error = (err as Error)?.message || 'Error generando el paquete visual V3';
         cur.message = cur.error;
       }
@@ -4342,6 +4544,9 @@ export async function generateProjectReferencePackV3(
     refineEndSec?: number;
     refineStepSec?: number;
     maxFramesCap?: number;
+    resumeFromCheckpoint?: boolean;
+    alternateSourceUrl?: string;
+    cacheRootDir?: string;
   },
   preAllocatedController?: AbortController
 ): Promise<GeneratedReferencePackV3Result | null> {
@@ -4355,62 +4560,130 @@ export async function generateProjectReferencePackV3(
   }
   const controller = preAllocatedController || new AbortController();
   const state: RefPackJobState = {
-    status: 'generating',
-    progressPct: 4,
-    message: 'Iniciando análisis técnico local (ffprobe + cortes)...',
+    status: 'queued',
+    phase: 'queued',
+    progressPct: 2,
+    message: 'Esperando turno del motor multimedia (máx. 1 trabajo pesado concurrente)…',
     controller,
     updatedAt: Date.now(),
   };
   refPackJobs.set(projectId, state);
 
-  const resolved = await resolveWorkingSourceCandidate({ project });
-  if (!resolved.candidate) {
-    const errMsg = 'No se pudo resolver el vídeo de origen para generar el paquete visual de referencia.';
-    state.status = 'failed';
-    state.error = errMsg;
-    state.message = errMsg;
-    state.controller = undefined;
-    state.updatedAt = Date.now();
-    throw new Error(errMsg);
-  }
+  const existingQueueRec = readPersistedRefPackJobSync(projectId);
+  let persistedRec: PersistedRefPackJobRecord = existingQueueRec || {
+    jobId: `job_${Date.now().toString(36)}`,
+    projectId,
+    idempotencyKey: `${projectId}:${Date.now()}`,
+    kind: 'refpack_v3',
+    status: 'queued',
+    phase: 'queued',
+    progressPct: 2,
+    message: state.message,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    elapsedMs: 0,
+    processedUpToMs: 0,
+    totalDurationMs: 0,
+    validFramesCount: 0,
+    provisionalCoveragePct: 0,
+    failedBlocksCount: 0,
+    speedX: null,
+    etaSec: null,
+    cacheStatus: 'unknown',
+    phaseTimingsMs: {},
+    payload: (opts || {}) as Record<string, unknown>,
+  };
 
-  const refOutputDir = path.join(dir, 'refpack');
-  const tempWorkDir = path.join(dir, `refwork_${Date.now()}`);
-  await fs.promises.mkdir(tempWorkDir, { recursive: true });
-
-  const srtPath = path.join(dir, 'subtitles.srt');
-  const hasExplicitSrt = typeof opts?.srtText === 'string' && opts.srtText.trim().length > 0;
-  const srtText = hasExplicitSrt
-    ? opts.srtText
-    : fs.existsSync(srtPath)
-      ? await fs.promises.readFile(srtPath, 'utf8').catch(() => undefined)
-      : undefined;
-  if (hasExplicitSrt && srtText) {
-    await fs.promises.mkdir(dir, { recursive: true });
-    await fs.promises.writeFile(srtPath, srtText, 'utf8').catch(() => {});
-  }
-  const effectiveSrtOffsetMs =
-    typeof opts?.srtOffsetMs === 'number' && Number.isFinite(opts.srtOffsetMs)
-      ? Math.max(-600_000, Math.min(600_000, Math.round(opts.srtOffsetMs)))
-      : (project.srtOffsetMs ?? 0);
-  const effectiveSrtDriftRatio =
-    typeof opts?.srtDriftRatio === 'number' &&
-    Number.isFinite(opts.srtDriftRatio) &&
-    opts.srtDriftRatio >= 0.9 &&
-    opts.srtDriftRatio <= 1.1
-      ? Number(opts.srtDriftRatio.toFixed(6))
-      : (project.srtDriftRatio ?? 1.0);
-
-  const langNorm: 'ES' | 'LAT' | 'VOSE' | 'EN' =
-    project.preferLang === 'EN'
-      ? 'EN'
-      : project.preferLang === 'LAT'
-        ? 'LAT'
-        : project.preferLang === 'VOSE'
-          ? 'VOSE'
-          : 'ES';
+  let releaseSemaphore: (() => void) | null = null;
+  let leaseTimer: NodeJS.Timeout | null = null;
+  let tempWorkDir = '';
 
   try {
+    releaseSemaphore = await cineStudioHeavyJobSemaphore.acquire(controller.signal);
+    persistedRec = await acquireJobLease(persistedRec);
+
+    leaseTimer = setInterval(() => {
+      void renewJobLease(projectId)
+        .then((res) => {
+          if (res.cancelled && !controller.signal.aborted) {
+            controller.abort();
+          }
+        })
+        .catch(() => {});
+    }, 10_000);
+
+    state.status = 'generating';
+    state.phase = 'validation';
+    state.progressPct = 3;
+    state.message = 'Resolviendo fuente multimedia autorizada y preparando caché local…';
+    state.updatedAt = Date.now();
+
+    // Support explicit alternate authorized source URL when primary mirror is unstable
+    let effectiveSourceUrl = '';
+    let effectiveHeadersArgs: string[] = [];
+    if (typeof opts?.alternateSourceUrl === 'string' && opts.alternateSourceUrl.trim()) {
+      const altClean = opts.alternateSourceUrl.trim();
+      if (altClean.startsWith('/api/')) {
+        effectiveSourceUrl = altClean;
+      } else if (/^https?:\/\//i.test(altClean)) {
+        const ssrf = await validateSafeOutboundUrl(altClean).catch(() => ({ safe: false as const }));
+        if (!ssrf.safe) {
+          throw new Error('La fuente alternativa indicada fue bloqueada por seguridad SSRF.');
+        }
+        effectiveSourceUrl = altClean;
+      } else {
+        throw new Error('La fuente alternativa debe ser una URL HTTP(S) autorizada.');
+      }
+    } else {
+      const resolved = await resolveWorkingSourceCandidate({ project });
+      if (!resolved.candidate) {
+        throw new Error(
+          'No se pudo resolver el vídeo de origen para generar el paquete visual de referencia. Prueba a seleccionar otra fuente autorizada.'
+        );
+      }
+      effectiveSourceUrl = resolved.candidate.streamUrl;
+      effectiveHeadersArgs = resolved.sourceKind === 'synthetic' ? [] : resolved.candidate.headersArgs;
+    }
+
+    const refOutputDir = path.join(dir, 'refpack');
+    const checkpointDir = path.join(dir, 'refpack_checkpoint');
+    tempWorkDir = path.join(dir, `refwork_${Date.now()}`);
+    await fs.promises.mkdir(tempWorkDir, { recursive: true });
+
+    const srtPath = path.join(dir, 'subtitles.srt');
+    const hasExplicitSrt = typeof opts?.srtText === 'string' && opts.srtText.trim().length > 0;
+    const srtText = hasExplicitSrt
+      ? opts.srtText
+      : fs.existsSync(srtPath)
+        ? await fs.promises.readFile(srtPath, 'utf8').catch(() => undefined)
+        : undefined;
+    if (hasExplicitSrt && srtText) {
+      await fs.promises.mkdir(dir, { recursive: true });
+      await fs.promises.writeFile(srtPath, srtText, 'utf8').catch(() => {});
+    }
+    const effectiveSrtOffsetMs =
+      typeof opts?.srtOffsetMs === 'number' && Number.isFinite(opts.srtOffsetMs)
+        ? Math.max(-600_000, Math.min(600_000, Math.round(opts.srtOffsetMs)))
+        : (project.srtOffsetMs ?? 0);
+    const effectiveSrtDriftRatio =
+      typeof opts?.srtDriftRatio === 'number' &&
+      Number.isFinite(opts.srtDriftRatio) &&
+      opts.srtDriftRatio >= 0.9 &&
+      opts.srtDriftRatio <= 1.1
+        ? Number(opts.srtDriftRatio.toFixed(6))
+        : (project.srtDriftRatio ?? 1.0);
+
+    const langNorm: 'ES' | 'LAT' | 'VOSE' | 'EN' =
+      project.preferLang === 'EN'
+        ? 'EN'
+        : project.preferLang === 'LAT'
+          ? 'LAT'
+          : project.preferLang === 'VOSE'
+            ? 'VOSE'
+            : 'ES';
+
+    let lastDiskProgressPersistAt = 0;
+
     const result = await generateReferencePackV3({
       projectId,
       movieTitle: project.title,
@@ -4418,10 +4691,13 @@ export async function generateProjectReferencePackV3(
       language: langNorm,
       partCount: project.partCount || 3,
       resolution: project.resolution === '1080p' ? '1080x1920' : '720x1280',
-      sourceUrl: resolved.candidate.streamUrl,
-      headersArgs: resolved.sourceKind === 'synthetic' ? [] : resolved.candidate.headersArgs,
+      sourceUrl: effectiveSourceUrl,
+      headersArgs: effectiveHeadersArgs,
       workDir: tempWorkDir,
       outputDir: refOutputDir,
+      checkpointDir,
+      cacheRootDir: opts?.cacheRootDir,
+      resumeFromCheckpoint: opts?.resumeFromCheckpoint ?? true,
       srtText,
       srtOffsetMs: effectiveSrtOffsetMs,
       srtDriftRatio: effectiveSrtDriftRatio,
@@ -4434,12 +4710,53 @@ export async function generateProjectReferencePackV3(
       budgetMb: opts?.budgetMb,
       maxFramesCap: opts?.maxFramesCap,
       signal: controller.signal,
-      onProgress: (pct, msg) => {
-        state.progressPct = pct;
-        state.message = msg;
+      onDetailedProgress: (details) => {
+        state.phase = details.phase;
+        state.progressPct = details.progressPct;
+        state.message = details.message;
+        state.elapsedMs = details.elapsedMs;
+        state.processedUpToMs = details.processedUpToMs;
+        state.totalDurationMs = details.totalDurationMs;
+        state.validFramesCount = details.validFramesCount;
+        state.provisionalCoveragePct = details.provisionalCoveragePct;
+        state.failedBlocksCount = details.failedBlocksCount;
+        state.speedX = details.speedX;
+        state.etaSec = details.etaSec;
+        state.cacheStatus = details.cacheStatus;
+        state.phaseTimingsMs = details.phaseTimingsMs as Record<string, number>;
         state.updatedAt = Date.now();
+
+        const now = Date.now();
+        if (now - lastDiskProgressPersistAt >= 1200) {
+          lastDiskProgressPersistAt = now;
+          persistedRec = {
+            ...persistedRec,
+            status: 'running',
+            phase: details.phase,
+            progressPct: details.progressPct,
+            message: details.message,
+            elapsedMs: details.elapsedMs,
+            processedUpToMs: details.processedUpToMs,
+            totalDurationMs: details.totalDurationMs,
+            validFramesCount: details.validFramesCount,
+            provisionalCoveragePct: details.provisionalCoveragePct,
+            failedBlocksCount: details.failedBlocksCount,
+            speedX: details.speedX,
+            etaSec: details.etaSec,
+            cacheStatus: details.cacheStatus,
+            phaseTimingsMs: details.phaseTimingsMs,
+          };
+          void savePersistedRefPackJob(persistedRec).catch(() => {});
+        }
       },
     });
+
+    const gatePassed = result.qualityGate.passed;
+    const encodedId = encodeURIComponent(projectId);
+    const diagFileName = !gatePassed && result.diagnosticZipPath ? path.basename(result.diagnosticZipPath) : undefined;
+    const diagUrl = diagFileName
+      ? `/api/cinestudio/projects/${encodedId}/reference-pack/file?file=${encodeURIComponent(diagFileName)}&download=1`
+      : undefined;
 
     project.srtOffsetMs = effectiveSrtOffsetMs;
     project.srtDriftRatio = effectiveSrtDriftRatio;
@@ -4456,40 +4773,100 @@ export async function generateProjectReferencePackV3(
       maxGapSec: result.coverageReport.maxGapSec,
       srtOriginalSha256: result.coverageReport.srtOriginalSha256,
       warningsCount: result.coverageReport.warnings.length,
+      qualityGatePassed: gatePassed,
+      qualityGateStatus: result.qualityGate.status,
+      qualityGateReasons: result.qualityGate.reasons,
+      diagnosticZipFileName: diagFileName,
+      sceneDetectionMode: result.coverageReport.sceneDetectionMode,
+      extractionMode: result.coverageReport.extractionMode,
       files: result.manifest.files,
-      splitVolumes: result.manifest.splitVolumes,
+      splitVolumes: gatePassed ? result.manifest.splitVolumes : [],
     };
     project.outputs = {
       ...project.outputs,
       ...(hasExplicitSrt
         ? { srtUrl: `/api/cinestudio/projects/${encodeURIComponent(projectId)}/files/subtitles.srt` }
         : {}),
-      referencePackUrl: `/api/cinestudio/projects/${encodeURIComponent(projectId)}/reference-pack`,
+      ...(gatePassed
+        ? { referencePackUrl: `/api/cinestudio/projects/${encodeURIComponent(projectId)}/reference-pack` }
+        : {}),
     };
     project.updatedAt = Date.now();
     await persistProjectToDisk(project);
     broadcastProjectUpdate(project);
 
-    state.status = 'completed';
-    state.progressPct = 100;
-    state.message = `Paquete visual V3 listo (${result.manifest.counts.frames} frames · ${result.manifest.counts.sheets} contact sheets).`;
+    // Fail-closed: NEVER mark incomplete/failed packs as completed / 100% READY!
+    state.status = gatePassed ? 'completed' : result.qualityGate.status === 'incomplete' ? 'incomplete' : 'failed';
+    state.phase = 'done';
+    state.progressPct = gatePassed ? 100 : Math.min(95, Math.round(result.coverageReport.coveragePct));
+    state.message = gatePassed
+      ? `Paquete visual V3 verificado (${result.manifest.counts.frames} frames · ${result.manifest.counts.sheets} mosaicos · cobertura ${result.coverageReport.coveragePct}%).`
+      : `Paquete bloqueado por Quality Gate (${result.qualityGate.status}): ${result.qualityGate.reasons[0] || 'cobertura insuficiente'}`;
+    state.error = gatePassed ? undefined : result.qualityGate.reasons.join(' ');
+    state.qualityGatePassed = gatePassed;
+    state.qualityGateStatus = result.qualityGate.status;
+    state.qualityGateReasons = result.qualityGate.reasons;
+    state.diagnosticZipUrl = diagUrl;
+    state.processedUpToMs = result.coverageReport.processedUpToMs;
+    state.totalDurationMs = result.coverageReport.movieDurationMs;
+    state.validFramesCount = result.manifest.counts.frames;
+    state.provisionalCoveragePct = result.coverageReport.coveragePct;
+    state.phaseTimingsMs = result.coverageReport.phaseTimingsMs as unknown as Record<string, number>;
     state.controller = undefined;
     state.updatedAt = Date.now();
+
+    persistedRec = {
+      ...persistedRec,
+      status: gatePassed ? 'completed' : result.qualityGate.status === 'incomplete' ? 'incomplete' : 'failed',
+      phase: 'done',
+      progressPct: state.progressPct,
+      message: state.message,
+      error: state.error,
+      completedAt: Date.now(),
+      elapsedMs: result.coverageReport.phaseTimingsMs.totalMs,
+      processedUpToMs: result.coverageReport.processedUpToMs,
+      totalDurationMs: result.coverageReport.movieDurationMs,
+      validFramesCount: result.manifest.counts.frames,
+      provisionalCoveragePct: result.coverageReport.coveragePct,
+      failedBlocksCount: result.coverageReport.failedChunksCount,
+      phaseTimingsMs: result.coverageReport.phaseTimingsMs,
+      qualityGatePassed: gatePassed,
+      qualityGateStatus: result.qualityGate.status,
+      qualityGateReasons: result.qualityGate.reasons,
+      diagnosticZipFileName: diagFileName,
+      hasResumableCheckpoint: hasProjectRefPackCheckpoint(projectId),
+    };
+    await savePersistedRefPackJob(persistedRec).catch(() => {});
+
     return result;
   } catch (err) {
-    if (controller.signal.aborted) {
-      state.status = 'cancelled';
-      state.message = 'Generación de paquete visual cancelada.';
-    } else {
-      state.status = 'failed';
-      state.error = (err as Error)?.message || 'Error generando el paquete visual V3';
-      state.message = state.error;
-    }
+    const isCancelled = controller.signal.aborted;
+    state.status = isCancelled ? 'cancelled' : 'failed';
+    state.phase = 'done';
+    state.error = isCancelled ? undefined : (err as Error)?.message || 'Error generando el paquete visual V3';
+    state.message = isCancelled
+      ? 'Generación de paquete visual cancelada.'
+      : state.error || 'Error generando el paquete visual V3';
     state.controller = undefined;
     state.updatedAt = Date.now();
+
+    persistedRec = {
+      ...persistedRec,
+      status: state.status,
+      phase: 'done',
+      message: state.message,
+      error: state.error,
+      completedAt: Date.now(),
+      hasResumableCheckpoint: hasProjectRefPackCheckpoint(projectId),
+    };
+    await savePersistedRefPackJob(persistedRec).catch(() => {});
     throw err;
   } finally {
-    await fs.promises.rm(tempWorkDir, { recursive: true, force: true }).catch(() => {});
+    if (leaseTimer) clearInterval(leaseTimer);
+    releaseSemaphore?.();
+    if (tempWorkDir) {
+      await fs.promises.rm(tempWorkDir, { recursive: true, force: true }).catch(() => {});
+    }
   }
 }
 

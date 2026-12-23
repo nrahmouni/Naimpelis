@@ -1,0 +1,99 @@
+# ==============================================================================
+# RiffanTV + CineStudio Pro 3.0 — Arquitectura Web + Worker Multimedia (Dokploy)
+# Dimensionada para VPS de 4 vCPU / 8 GiB RAM (sin servicios externos de pago)
+# ==============================================================================
+# - riffantv-web: 2.0 vCPU / 3.5 GiB RAM (UI, API, IPTV/VOD/Deportes con baja latencia)
+# - cinestudio-worker: 2.0 vCPU / 3.0 GiB RAM (FFmpeg nativo, 1 trabajo pesado a la vez,
+#   NO expuesto a Internet, comparte volumen persistente /app/data con riffantv-web)
+# - ~1.5 GiB RAM libres para sistema operativo, Dokploy/Traefik, Postgres/Redis.
+# ==============================================================================
+
+services:
+  riffantv-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: riffantv-app:latest
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATA_DIR=/app/data
+      - CINESTUDIO_ROLE=web
+      - CINESTUDIO_WORKER_MODE=${CINESTUDIO_WORKER_MODE:-external}
+      - CINE_CACHE_DIR=/app/data/cinestudio-cache
+      - CINE_CACHE_MAX_GB=${CINE_CACHE_MAX_GB:-12}
+      - CINE_CACHE_TTL_HOURS=${CINE_CACHE_TTL_HOURS:-72}
+      - CINE_MIN_FREE_DISK_MB=${CINE_MIN_FREE_DISK_MB:-1024}
+      - CINE_MAX_CONCURRENT_RENDERS=1
+      - CINE_MAX_CONCURRENT_JOBS=1
+      - CINE_FFMPEG_THREADS=${CINE_FFMPEG_THREADS:-2}
+      - NODE_OPTIONS=--max-old-space-size=2048
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://riffantv.duckdns.org}
+    volumes:
+      - riffan_data:/app/data
+    cpus: "2.0"
+    mem_limit: 3584m
+    memswap_limit: 3584m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS --max-time 4 http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    networks:
+      - dokploy-network
+
+  cinestudio-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: riffantv-app:latest
+    restart: unless-stopped
+    # Worker 100% privado: SIN ports publicados ni exposición a Internet
+    command: ["nice", "-n", "10", "node", "dist-server/server.mjs"]
+    environment:
+      - NODE_ENV=production
+      - DATA_DIR=/app/data
+      - CINESTUDIO_ROLE=worker
+      - CINESTUDIO_WORKER_MODE=external
+      - CINESTUDIO_INTERNAL_WEB_ORIGIN=http://riffantv-web:3000
+      - CINE_CACHE_DIR=/app/data/cinestudio-cache
+      - CINE_CACHE_MAX_GB=${CINE_CACHE_MAX_GB:-12}
+      - CINE_CACHE_TTL_HOURS=${CINE_CACHE_TTL_HOURS:-72}
+      - CINE_MIN_FREE_DISK_MB=${CINE_MIN_FREE_DISK_MB:-1024}
+      - CINE_MAX_CONCURRENT_RENDERS=1
+      - CINE_MAX_CONCURRENT_JOBS=1
+      - CINE_FFMPEG_THREADS=${CINE_FFMPEG_THREADS:-2}
+      - FFMPEG_PATH=/usr/bin/ffmpeg
+      - FFPROBE_PATH=/usr/bin/ffprobe
+      - NODE_OPTIONS=--max-old-space-size=1536
+    volumes:
+      - riffan_data:/app/data
+    cpus: "2.0"
+    mem_limit: 3072m
+    memswap_limit: 3072m
+    depends_on:
+      riffantv-web:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "ffmpeg -version >/dev/null 2>&1 && node -e \"const fs=require('fs');const d=JSON.parse(fs.readFileSync('/app/data/cinestudio-queue/worker_heartbeat.json','utf8'));process.exit(Date.now()-d.updatedAt<45000?0:1)\""
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - dokploy-network
+
+volumes:
+  riffan_data:
+
+networks:
+  dokploy-network:
+    external: true

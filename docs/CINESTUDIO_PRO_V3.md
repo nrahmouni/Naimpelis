@@ -103,36 +103,63 @@ Measured on real FFmpeg 4.4.2 / FFprobe 4.4.2 execution (`npx vitest run tests/c
 
 ---
 
-## 8. Container Resources, Concurrency & Dockploy / VPS Deploy & Rollback
+## 8. Definitive Engine Architecture, Worker Separation & Dockploy / VPS Operations
 
-### Sandbox Container Measurements (verified in session)
-- CPU: **4 vCPU**
-- RAM: **4.0 GiB** (`1.9 GiB` available, `0 B` swap, cgroup limit `4294967296`)
-- Disk free: **755 GB**
-- Runtime: **Node v22.24.0**, **FFmpeg 4.4.2 / FFprobe 4.4.2** (note: `Dockerfile` builds on Debian Bookworm FFmpeg, typically 5.1.x; keep filter flags compatible with both 4.4 and 5.1+)
-- Default concurrency updated in `server/config/env.ts`: `CINE_MAX_CONCURRENT_RENDERS=1` (override explicitly via env on larger hosts).
+### Root Cause Resolved (Local Materialization + Single-Pass FFmpeg + Fail-Closed Gate)
+1. **Single-Copy Local Media Materialization (`server/services/cineStudioMediaCacheService.ts`)**:
+   - Remote HTTP(S)/HLS streams are downloaded **once** directly to disk (`.tmp` -> atomic `rename`) with singleflight deduplication, SSRF checks, free-disk/max-byte guards, idle/total timeouts, and URL credential redaction.
+   - Downstream frame extraction and 3-part rendering read exclusively from local disk (never remote HTTP `-ss` seeking).
+   - **Separated Caches**: `media/` stores materialized movies; `frames/` stores extracted visual frame sets keyed by asset hash + profile + step + range + algorithm version — completely independent of SRT edits/offsets.
+2. **Single-Pass Resumable Local Extraction (`server/services/cineStudioReferencePackService.ts`)**:
+   - Processes local media in 15-minute resumable chunks (`refpack_checkpoint.json`), scaling down early (`scale=320:-2:flags=fast_bilinear`), combining regular sampling (`~3s`) + conventional shot-cut detection (`gt(scene,0.38)`), capturing real fractional/VFR timestamps via `showinfo`, and piping `16x9` raw grayscale telemetry in the same pass (`split=2`) — eliminating thousands of per-frame FFmpeg spawns.
+3. **Fail-Closed Quality Gate (`server/services/cineStudioQualityGate.ts`)**:
+   - Verifies real on-disk coverage (`>= 95%` default), max unexcused gap, all 4 narrative quarters (`start`, `development`, `climax`, `ending`), JPEG SOI/EOI + FFprobe dimensions, ZIP load integrity (`JSZip.loadAsync`), canonical `JSON_V3_SCHEMA.json`, and real-metadata `example_v3.json`.
+   - Incomplete/defective packs return `status: "incomplete" | "failed"`, block `GET /reference-pack` with HTTP `409`, and expose an explicitly labeled `DIAGNOSTIC_INCOMPLETE.zip` only on opt-in.
 
-### Versioned Deploy (Host / Dockploy)
+### Dedicated Private Worker Architecture (4 vCPU / 8 GiB RAM VPS)
+Use `docker-compose.cinestudio-worker.yml` to isolate heavy FFmpeg jobs from RiffanTV web traffic without any paid external services:
+
+| Service | Role | Port | CPU / RAM Limits | Concurrency & Priority |
+|---|---|---|---|---|
+| `riffantv-web` | RiffanTV UI + IPTV/VOD + CineStudio API | `3000` | `2.0 vCPU` / `3.5 GiB` | `CINESTUDIO_WORKER_MODE=external` |
+| `cinestudio-worker` | Private FFmpeg extraction + queue worker | None (private) | `2.0 vCPU` / `3.0 GiB` | `CINESTUDIO_ROLE=worker`, `CINE_MAX_CONCURRENT_JOBS=1`, `CINE_FFMPEG_THREADS=2`, `nice -n 10` |
+
+Shared persistent volume: `/app/data` (holds `cinestudio-cache/`, `cinestudio-queue/`, and `cinestudio-projects/`).
+
+### Key Environment Variables (`.env.example`)
+- `CINESTUDIO_ROLE=web|worker`
+- `CINESTUDIO_WORKER_MODE=inline|external`
+- `CINE_CACHE_DIR=/app/data/cinestudio-cache`
+- `CINE_CACHE_TTL_HOURS=72`, `CINE_CACHE_MAX_GB=12`, `CINE_MIN_FREE_DISK_MB=1024`, `CINE_MEDIA_MAX_GB=8`
+- `CINE_MAX_CONCURRENT_JOBS=1`, `CINE_MAX_CONCURRENT_RENDERS=1`, `CINE_FFMPEG_THREADS=2`
+- `CINE_WORKER_NICE=10`, `CINE_WORKER_POLL_MS=2000`, `CINE_JOB_LEASE_MS=90000`
+
+### Versioned Deploy on VPS / Dockploy
 ```bash
-# 1. Tag current commit & image before deploying
-git tag -a cinestudio-v3-pre-$(date +%Y%m%d%H%M) -m "Pre-deploy backup"
+# 1. Backup data directory & tag rollback image
+tar -czf /tmp/riffantv-data-backup-$(date +%Y%m%d%H%M).tar.gz /path/to/app/data/cinestudio-projects
 docker tag riffantv:latest riffantv:rollback-$(date +%Y%m%d%H%M) 2>/dev/null || true
 
-# 2. Pull & rebuild with explicit schema verification
-git pull --ff-only
+# 2. Build image & verify FFmpeg + canonical JSON V3 schema inside container
 docker build -t riffantv:cinestudio-v3 .
 docker run --rm riffantv:cinestudio-v3 sh -c "test -s /app/schema/cinestudio-v3.schema.json && ffmpeg -version | head -n 1"
 
-# 3. Redeploy via Dockploy (UI/API) or docker compose with CINE_MAX_CONCURRENT_RENDERS=1
-CINE_MAX_CONCURRENT_RENDERS=1 docker compose up -d --force-recreate
+# 3. Deploy web + private worker stack (or point Dockploy Compose to docker-compose.cinestudio-worker.yml)
+docker compose -f docker-compose.cinestudio-worker.yml up -d --build --remove-orphans
+
+# 4. Verify web health, canonical schema & worker heartbeat
+curl -fsS http://127.0.0.1:3000/api/health
+curl -fsS http://127.0.0.1:3000/api/cinestudio/schema-v3.json | wc -c
+docker compose -f docker-compose.cinestudio-worker.yml exec -T cinestudio-worker cat /app/data/cinestudio-queue/worker_heartbeat.json
 ```
 
 ### Fast Rollback
 ```bash
-# Restore previous image tag and recreate container
+# Restore previous image tag and restart stack
 docker tag riffantv:rollback-<TIMESTAMP> riffantv:latest
-docker compose up -d --force-recreate
+docker compose -f docker-compose.cinestudio-worker.yml up -d --force-recreate
 # Verify health
-curl -fsS http://127.0.0.1:3000/api/cinestudio/schema-v3.json | wc -c
+curl -fsS http://127.0.0.1:3000/api/health
 ```
+
 
