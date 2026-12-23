@@ -92,6 +92,7 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   const onEnded = (e: React.SyntheticEvent<HTMLVideoElement>) => {
     const vid = e.currentTarget || p.videoRef.current;
     if (!vid?.ended || vid.error || vid.seeking || vid !== p.videoRef.current) return;
+    if (vid.dataset.riffanRemuxRecovering === '1') return;
     const domCurrentTime = vid && Number.isFinite(vid.currentTime) ? vid.currentTime : 0;
     const domDuration = vid && Number.isFinite(vid.duration) ? vid.duration : 0;
     if (p.videoState.url && domDuration >= 10 && domCurrentTime >= domDuration - 10) {

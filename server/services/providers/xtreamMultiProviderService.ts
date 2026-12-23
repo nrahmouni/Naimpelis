@@ -6365,10 +6365,12 @@ export async function streamProviderVodOrSeries(
           '-headers',
           `Referer: ${referer}\r\n`,
           '-rw_timeout',
-          '8000000',
+          '20000000',
           '-reconnect',
           '1',
           '-reconnect_streamed',
+          '1',
+          '-reconnect_on_network_error',
           '1',
           '-reconnect_delay_max',
           '4',
@@ -6499,7 +6501,7 @@ export async function streamProviderVodOrSeries(
               });
             }
             void killChild();
-          }, 25_000);
+          }, 45_000);
         };
 
         const startupBudgetMs =
@@ -6533,8 +6535,7 @@ export async function streamProviderVodOrSeries(
           if (activeVodFfmpegKills.get(accountStreamKey) === killChild) {
             activeVodFfmpegKills.delete(accountStreamKey);
           }
-          req.off('close', onClientClose);
-          res.off('close', onClientClose);
+          res.off('close', onResClose);
           res.off('drain', onResDrain);
         };
 
@@ -6548,14 +6549,21 @@ export async function streamProviderVodOrSeries(
           }
         };
 
+        const onResClose = () => {
+          // Only treat close as client disconnect if the response did not end cleanly.
+          // Avoid req.on('close'), which fires in Node 18+ once the GET body is consumed.
+          if (!res.writableEnded && !res.writableFinished) {
+            onClientClose();
+          }
+        };
+
         const onResDrain = () => {
           if (!ff.stdout.destroyed) {
             ff.stdout.resume();
           }
         };
 
-        req.on('close', onClientClose);
-        res.on('close', onClientClose);
+        res.on('close', onResClose);
         res.on('drain', onResDrain);
 
         ff.stdout.on('data', (chunk: Buffer) => {
@@ -6579,9 +6587,12 @@ export async function streamProviderVodOrSeries(
             activeAccountIndexMap.set(provider.id, index);
             recordAccountSuccessMeta(provider.id, account);
             applyProxyCorsHeaders(res, reqId);
+            req.setTimeout(0);
+            res.setTimeout(0);
             res.setHeader('Content-Type', 'video/mp4');
             res.setHeader('Accept-Ranges', 'none');
             res.setHeader('Cache-Control', 'no-store');
+            res.setHeader('X-Accel-Buffering', 'no');
             if (req.query.download === '1') {
               res.setHeader('Content-Disposition', `attachment; filename="movie_${encodeURIComponent(streamId)}.mp4"`);
             }

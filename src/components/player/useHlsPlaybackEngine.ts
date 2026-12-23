@@ -2388,6 +2388,19 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let transcodeRetryAttempted = /[?&]transcode=1\b/i.test(initialDirectUrl);
       let activeDirectSrcUrl = initialDirectUrl;
       let directFailInFlight = false;
+      let remuxEndedResumeAttempts = 0;
+      const parseRemuxSeekOffset = (url: string): number => {
+        const m = url.match(/[?&]t=(\d+)/i);
+        const n = m ? Number(m[1]) : 0;
+        return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+      };
+      const buildRemuxResumeUrl = (url: string, nextSeekSec: number): string => {
+        const cleaned = url.replace(/([?&])t=\d+(&?)/i, (_match, sep: string, trail: string) =>
+          trail ? sep : ''
+        );
+        const sep = cleaned.includes('?') ? '&' : '?';
+        return `${cleaned}${sep}t=${Math.max(1, Math.floor(nextSeekSec))}`;
+      };
       const activeDirectTrackForTrace = videoState.tracks?.[videoState.activeTrackIndex];
       ensureActivePlaybackTrace({
         channelId: videoState.channelId,
@@ -2634,9 +2647,47 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         }
         if (video.currentTime - directStallAnchor < 0.15) return;
         directClockAdvanced = true;
+        delete video.dataset.riffanRemuxRecovering;
+        if (video.currentTime >= 30) {
+          remuxEndedResumeAttempts = 0;
+        }
         clearDirectTimer();
         setStreamRefreshPhase('idle');
         setIsBuffering(false);
+      };
+      const onDirectEnded = () => {
+        if (cancelled || pendingSwitch || videoState.isLive || video.dataset.riffanUserPaused === '1') {
+          return;
+        }
+        const isRemuxVod =
+          isProviderDirectUrl && /[?&]remux=1\b/i.test(activeDirectSrcUrl);
+        if (!isRemuxVod) return;
+        const domDur = Number.isFinite(video.duration) ? video.duration : 0;
+        const domCur = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+        // Empty-moov fragmented MP4 pipes have no total movie duration header, so any
+        // mid-stream upstream/FFmpeg EOF looks like a clean "ended" event (e.g. 00:20 / 00:20).
+        if (domDur <= 0 || domDur >= 300 || domCur < 1) return;
+        video.dataset.riffanRemuxRecovering = '1';
+        if (remuxEndedResumeAttempts < 2) {
+          remuxEndedResumeAttempts += 1;
+          const nextSeekSec = parseRemuxSeekOffset(activeDirectSrcUrl) + Math.floor(domCur);
+          activeDirectSrcUrl = buildRemuxResumeUrl(activeDirectSrcUrl, nextSeekSec);
+          setStreamError(null);
+          setStreamRefreshPhase('recovering');
+          setIsBuffering(true);
+          armDirectStallTimer(16_000, 'direct_remux_stall');
+          try {
+            video.src = activeDirectSrcUrl;
+            video.load();
+            void startPlaybackSafely();
+          } catch {
+            delete video.dataset.riffanRemuxRecovering;
+            void handleDirectFailure('direct_remux_premature_eof');
+          }
+          return;
+        }
+        delete video.dataset.riffanRemuxRecovering;
+        void handleDirectFailure('direct_remux_premature_eof');
       };
       const onDirectError = () => {
         clearDirectTimer();
@@ -2650,6 +2701,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       const onDirectSeeking = () => { if (!directClockAdvanced) directStallAnchor = null; };
       cleanupDirectListeners = () => {
         clearDirectTimer();
+        delete video.dataset.riffanRemuxRecovering;
         video.removeEventListener('seeking', onDirectSeeking);
         video.removeEventListener('loadedmetadata', onDirectLoaded);
         video.removeEventListener('loadeddata', onDirectReadyAnchor);
@@ -2657,6 +2709,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         video.removeEventListener('waiting', onDirectWaiting);
         video.removeEventListener('stalled', onDirectWaiting);
         video.removeEventListener('timeupdate', onDirectProgress);
+        video.removeEventListener('ended', onDirectEnded);
         video.removeEventListener('error', onDirectError);
       };
       video.addEventListener('loadedmetadata', onDirectLoaded);
@@ -2666,6 +2719,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       video.addEventListener('stalled', onDirectWaiting);
       video.addEventListener('timeupdate', onDirectProgress);
       video.addEventListener('seeking', onDirectSeeking);
+      video.addEventListener('ended', onDirectEnded);
       video.addEventListener('error', onDirectError);
       video.src = initialDirectUrl;
       try {
