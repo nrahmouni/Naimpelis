@@ -1355,6 +1355,8 @@ export function registerCineStudioRoutes(app: express.Application): void {
         srtDriftRatio: typeof req.body?.srtDriftRatio === 'number' ? req.body.srtDriftRatio : 1.0,
         videoId: typeof req.body?.videoId === 'string' ? req.body.videoId : undefined,
         provider: typeof req.body?.provider === 'string' ? req.body.provider : undefined,
+        sourceVideoUrl:
+          typeof req.body?.sourceVideoUrl === 'string' ? req.body.sourceVideoUrl : undefined,
       });
 
       const safeAscii = pack.fileName.replace(/[^\x20-\x7E]/g, '_');

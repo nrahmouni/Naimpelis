@@ -3474,39 +3474,41 @@ async function executeRenderPipeline(
               )
             )
           : 0;
-      const rawSceneBase = item.scene.subtitleText || item.scene.narrationText;
-      const rawSceneCaption = project.tiktokCensorSubtitles
-        ? censorSubtitleForTikTok(rawSceneBase)
-        : rawSceneBase;
-      const effectiveWords =
-        item.scene.wordTimestamps && item.scene.wordTimestamps.length > 0
-          ? item.scene.wordTimestamps.map((w) => ({
-              ...w,
-              text: project.tiktokCensorSubtitles ? censorSubtitleForTikTok(w.text) : w.text,
-            }))
-          : estimateWordTimestampsProportional(
-              rawSceneCaption,
-              Math.max(2, item.durationSec - sceneNarDelaySec)
-            );
+      if (!item.scene.keepOriginalDialogue) {
+        const rawSceneBase = item.scene.subtitleText || item.scene.narrationText;
+        const rawSceneCaption = project.tiktokCensorSubtitles
+          ? censorSubtitleForTikTok(rawSceneBase)
+          : rawSceneBase;
+        const effectiveWords =
+          item.scene.wordTimestamps && item.scene.wordTimestamps.length > 0
+            ? item.scene.wordTimestamps.map((w) => ({
+                ...w,
+                text: project.tiktokCensorSubtitles ? censorSubtitleForTikTok(w.text) : w.text,
+              }))
+            : estimateWordTimestampsProportional(
+                rawSceneCaption,
+                Math.max(2, item.durationSec - sceneNarDelaySec)
+              );
 
-      if (effectiveWords.length > 0) {
-        const captionMaxWords =
-          project.subtitlePreset === 'single_word_flash'
-            ? 1
-            : Math.max(1, Math.min(8, project.captionsConfig?.maxWordsPerBlock || 4));
-        fullCues.push(
-          ...chunkWordsForDynamicCaptions(
-            effectiveWords,
-            scStart + sceneNarDelaySec + 0.08,
-            captionMaxWords
-          )
-        );
-      } else if (rawSceneCaption) {
-        fullCues.push({
-          startSec: scStart + Math.max(0.25, sceneNarDelaySec),
-          endSec: Math.max(scStart + sceneNarDelaySec + 1.5, scEnd - 0.25),
-          text: rawSceneCaption,
-        });
+        if (effectiveWords.length > 0) {
+          const captionMaxWords =
+            project.subtitlePreset === 'single_word_flash'
+              ? 1
+              : Math.max(1, Math.min(8, project.captionsConfig?.maxWordsPerBlock || 4));
+          fullCues.push(
+            ...chunkWordsForDynamicCaptions(
+              effectiveWords,
+              scStart + sceneNarDelaySec + 0.08,
+              captionMaxWords
+            )
+          );
+        } else if (rawSceneCaption) {
+          fullCues.push({
+            startSec: scStart + Math.max(0.25, sceneNarDelaySec),
+            endSec: Math.max(scStart + sceneNarDelaySec + 1.5, scEnd - 0.25),
+            text: rawSceneCaption,
+          });
+        }
       }
 
       const prevAct = actBounds.get(item.scene.partIndex);

@@ -108,6 +108,7 @@ export interface BuildLightweightPackOptions {
   srtDriftRatio?: number;
   videoId?: string;
   provider?: string;
+  sourceVideoUrl?: string | null;
 }
 
 export interface LightweightPackManifest {
@@ -607,6 +608,7 @@ export async function buildLightweightScriptPackZip(
     fps: opts.fps,
     srtOffsetMs,
     videoId: opts.videoId,
+    sourceVideoUrl: opts.sourceVideoUrl,
     srtFileName: rawSrt ? srtZipFileName : null,
     hasVisualRefPack: false,
   });
@@ -684,6 +686,9 @@ export async function buildLightweightScriptPackZip(
     ...(opts.width && opts.height ? { width: opts.width, height: opts.height } : {}),
     ...(opts.videoId ? { videoId: opts.videoId } : {}),
     ...(opts.provider ? { provider: opts.provider } : {}),
+    ...(opts.sourceVideoUrl && /^https?:\/\//i.test(opts.sourceVideoUrl.trim())
+      ? { sourceVideoUrl: opts.sourceVideoUrl.trim() }
+      : {}),
     subtitles: {
       included: Boolean(rawSrt),
       originalFileName: opts.srtFileName || (rawSrt ? srtZipFileName : undefined),

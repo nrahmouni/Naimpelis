@@ -44,7 +44,7 @@ describe('CineStudio Pro audio, voice, subtitle, framing, interleaving & addicti
     expect(graph).toContain('amix=inputs=2:duration=longest:dropout_transition=2:normalize=0');
     expect(graph).not.toContain('duration=first');
     expect(graph).toContain('volume=0.72');
-    expect(graph).toContain('afade=t=out:st=5.320:d=0.07');
+    expect(graph).toContain('afade=t=out:st=5.300:d=0.09');
   });
 
   it('boosts dialogue clarity on pure original movie clip blocks without narrator overlap', () => {
@@ -64,6 +64,7 @@ describe('CineStudio Pro audio, voice, subtitle, framing, interleaving & addicti
     });
 
     expect(graph).toContain('highpass=f=75,equalizer=f=2800');
+    expect(graph).toContain('acompressor=threshold=-18dB:ratio=3.2:attack=12:release=200:makeup=2.2dB');
     expect(graph).toContain('volume=1.00');
     expect(graph).toContain('apad=whole_dur=4.500,atrim=0:4.500,asetpts=PTS-STARTPTS[aout]');
     expect(graph).not.toContain('[1:a]');
@@ -112,6 +113,8 @@ describe('CineStudio Pro audio, voice, subtitle, framing, interleaving & addicti
     });
 
     expect(vf).toContain('[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2');
+    expect(vf).toContain('scale=1138:-2');
+    expect(vf).toContain('eq=brightness=-0.18:saturation=0.80');
     expect(vf).not.toContain('color=#05060A');
   });
 
@@ -265,5 +268,87 @@ describe('CineStudio Pro audio, voice, subtitle, framing, interleaving & addicti
     expect(meta.subtitleTimelineSummary?.[0]?.sampleLines.length).toBeGreaterThan(0);
     expect(meta.exportDefaults?.targetNarrationRatio).toBe(0.7);
     expect(meta.exportDefaults?.hookStyle).toBe('cold_open_montage');
+  });
+
+  it('includes strict chronology, clip sentence rules, sourceVideoUrl, and segment IDs on CHRONOLOGY_VIOLATION', async () => {
+    const testUrl = 'https://cdn.example.com/movies/odyssey/master.m3u8';
+    const promptEs = buildCineStudioV3MasterPrompt({
+      title: 'La Odisea',
+      year: '2026',
+      partCount: 3,
+      lang: 'ES',
+      durationMs: 6540000,
+      sourceVideoUrl: testUrl,
+    });
+    expect(promptEs).toContain(testUrl);
+    expect(promptEs).toContain('CRONOLOGÍA MONÓTONA ESTRICTA');
+    expect(promptEs).toContain('CHRONOLOGY_VIOLATION');
+    expect(promptEs).toContain('Frases COMPLETAS');
+    expect(promptEs).toContain('Autochequeo obligatorio');
+    expect(promptEs).toContain('smart_crop');
+
+    const promptEn = buildCineStudioV3MasterPrompt({
+      title: 'The Odyssey',
+      year: '2026',
+      partCount: 3,
+      lang: 'EN',
+      durationMs: 6540000,
+      sourceVideoUrl: testUrl,
+    });
+    expect(promptEn).toContain(testUrl);
+    expect(promptEn).toContain('STRICT MONOTONIC CHRONOLOGY');
+    expect(promptEn).toContain('Mandatory Pre-Output Self-Check');
+
+    const pack = await buildLightweightScriptPackZip({
+      title: 'La Odisea',
+      year: '2026',
+      lang: 'ES',
+      partCount: 3,
+      durationMs: 600_000,
+      sourceVideoUrl: testUrl,
+    });
+    const zip = await JSZip.loadAsync(pack.zipBuffer);
+    const metaRaw = await zip.file('movie_metadata.json')?.async('string');
+    const promptRaw = await zip.file('PROMPT_MAESTRO.md')?.async('string');
+    expect(JSON.parse(metaRaw || '{}').sourceVideoUrl).toBe(testUrl);
+    expect(promptRaw).toContain(testUrl);
+
+    const base = buildCineStudioV3MinimalExample({ title: 'La Odisea', lang: 'ES', durationMs: 600_000 });
+    const badChrono = {
+      ...base,
+      parts: [
+        {
+          ...base.parts[0],
+          segments: [
+            {
+              id: 'p1_s1',
+              type: 'narrator' as const,
+              text: 'Primera escena.',
+              visuals: [
+                {
+                  start: '00:05:00.000',
+                  end: '00:05:04.000',
+                  verification: { status: 'research_inferred' as const, referenceIds: [] },
+                },
+              ],
+            },
+            {
+              id: 'p1_s2',
+              type: 'clip' as const,
+              start: '00:03:10.000',
+              end: '00:03:14.000',
+              audioMode: 'original' as const,
+              dialogue: 'Retroceso ilegal.',
+              verification: { status: 'srt_inferred' as const, referenceIds: [] },
+            },
+          ],
+        },
+      ],
+    };
+    const qa = validateCineStudioV3Script(badChrono, { sourceDurationSec: 600 });
+    const chronoErr = qa.issues.find((i) => i.code === 'CHRONOLOGY_VIOLATION');
+    expect(chronoErr).toBeDefined();
+    expect(chronoErr?.message).toContain('p1_s2');
+    expect(chronoErr?.message).toContain('p1_s1');
   });
 });

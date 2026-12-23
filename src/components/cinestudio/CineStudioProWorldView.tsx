@@ -702,6 +702,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       durationMs: activeProbedMeta?.durationMs,
       fps: activeProbedMeta?.fps,
       srtOffsetMs: newSrtOffsetMs,
+      sourceVideoUrl: selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || null,
       hasVisualReferencePack: false,
       srtFileName:
         lastDownloadedSubName ||
@@ -727,6 +728,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     newSpoilerFree,
     newResolution,
     activeProbedMeta,
+    selectedStep1SourceUrl,
     newSrtOffsetMs,
     lastDownloadedSubName,
     currentSubName,
@@ -857,6 +859,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           srtOffsetMs: newSrtOffsetMs,
           srtDriftRatio: newSrtDriftRatio,
           videoId: chosenMovie.tmdbId || chosenMovie.id,
+          sourceVideoUrl:
+            selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || undefined,
         }),
         signal: ctrl.signal,
       });
@@ -1010,6 +1014,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           durationMs: activeProbedMeta?.durationMs,
           fps: activeProbedMeta?.fps,
           srtOffsetMs: newSrtOffsetMs,
+          sourceVideoUrl:
+            selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || null,
           hasVisualReferencePack: false,
           srtFileName: customFileName,
         })

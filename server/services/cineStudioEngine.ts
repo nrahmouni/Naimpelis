@@ -2144,8 +2144,8 @@ export function buildFramingVideoFilter(opts: {
   }
 
   if (aspectRatio === '9:16' && reframeMode === 'cinematic_hybrid') {
-    const hybridFgScaleW = Math.round((targetW * 1.26 * zoomFactor) / 2) * 2;
-    const hybridMaxH = Math.round((targetH * 0.64) / 2) * 2;
+    const hybridFgScaleW = Math.round((targetW * 1.58 * zoomFactor) / 2) * 2;
+    const hybridMaxH = Math.round((targetH * 0.68) / 2) * 2;
     const camFilter =
       opts.applyCamera && opts.camera && opts.camera !== 'static' && opts.camera !== 'auto'
         ? buildCameraMotionFilter({
@@ -2160,7 +2160,7 @@ export function buildFramingVideoFilter(opts: {
 
     return (
       `[0:v]${vPrep},split=2[bg][fg];` +
-      `[bg]scale=96:170:force_original_aspect_ratio=increase,crop=96:170,boxblur=6:1,eq=brightness=-0.36:saturation=0.55,scale=${targetW}:${targetH}:flags=fast_bilinear,setsar=1[bgblur];` +
+      `[bg]scale=96:170:force_original_aspect_ratio=increase,crop=96:170,boxblur=6:1,eq=brightness=-0.18:saturation=0.80,scale=${targetW}:${targetH}:flags=fast_bilinear,setsar=1[bgblur];` +
       fgPipeline +
       `[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`
     );
@@ -2192,7 +2192,7 @@ export function buildFramingVideoFilter(opts: {
       : '';
     return (
       `[0:v]${vPrep},split=2[bg][fg];` +
-      `[bg]scale=96:170:force_original_aspect_ratio=increase,crop=96:170,boxblur=6:1,eq=brightness=-0.28:saturation=0.72,scale=${targetW}:${targetH}:flags=fast_bilinear,setsar=1[bgblur];` +
+      `[bg]scale=96:170:force_original_aspect_ratio=increase,crop=96:170,boxblur=6:1,eq=brightness=-0.16:saturation=0.82,scale=${targetW}:${targetH}:flags=fast_bilinear,setsar=1[bgblur];` +
       `[fg]scale=${zoomW}:${zoomH}:force_original_aspect_ratio=decrease:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2${fgColorSuffix},setsar=1[fgsc];` +
       `[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`
     );
@@ -2452,8 +2452,8 @@ export interface SceneAudioFilterGraphOptions {
 
 export function buildSceneAudioFilterGraph(opts: SceneAudioFilterGraphOptions): string {
   const durStr = Math.max(0.5, opts.finalTargetDur).toFixed(3);
-  const fadeOutSt = Math.max(0.15, opts.finalTargetDur - 0.08).toFixed(3);
-  const cleanFadeChain = `afade=t=in:st=0:d=0.06,afade=t=out:st=${fadeOutSt}:d=0.07`;
+  const fadeOutSt = Math.max(0.15, opts.finalTargetDur - 0.1).toFixed(3);
+  const cleanFadeChain = `afade=t=in:st=0:d=0.05,afade=t=out:st=${fadeOutSt}:d=0.09`;
   const boundedAudioOut = `apad=whole_dur=${durStr},atrim=0:${durStr},asetpts=PTS-STARTPTS[aout]`;
 
   if (opts.useSrcAudio && opts.hasNarAudio) {
@@ -2466,25 +2466,26 @@ export function buildSceneAudioFilterGraph(opts: SceneAudioFilterGraphOptions): 
         `${paddedOrig};` +
         `[1:a]${opts.narPresenceChain},apad=whole_dur=${durStr},atrim=0:${durStr},asetpts=PTS-STARTPTS,asplit=2[nar][narsc];` +
         `[orig][narsc]sidechaincompress=threshold=0.016:ratio=6.0:attack=${opts.duckAttackMs}:release=${opts.duckReleaseMs}[ducked];` +
-        `[ducked][nar]amix=inputs=2:duration=longest:dropout_transition=2:normalize=0,acompressor=threshold=-15dB:ratio=2.4:attack=18:release=240:makeup=1.5dB,${cleanFadeChain},${boundedAudioOut}`
+        `[ducked][nar]amix=inputs=2:duration=longest:dropout_transition=2:normalize=0,acompressor=threshold=-16dB:ratio=2.8:attack=14:release=220:makeup=1.6dB,${cleanFadeChain},${boundedAudioOut}`
       );
     }
     return (
       `${paddedOrig};` +
       `[1:a]${opts.narPresenceChain},apad=whole_dur=${durStr},atrim=0:${durStr},asetpts=PTS-STARTPTS[nar];` +
-      `[orig][nar]amix=inputs=2:duration=longest:dropout_transition=2:normalize=0,acompressor=threshold=-15dB:ratio=2.4:attack=18:release=240:makeup=1.5dB,${cleanFadeChain},${boundedAudioOut}`
+      `[orig][nar]amix=inputs=2:duration=longest:dropout_transition=2:normalize=0,acompressor=threshold=-16dB:ratio=2.8:attack=14:release=220:makeup=1.6dB,${cleanFadeChain},${boundedAudioOut}`
     );
   }
 
   if (opts.hasNarAudio) {
-    return `[1:a]${opts.narPresenceChain},acompressor=threshold=-15dB:ratio=2.5:attack=18:release=240:makeup=1.5dB,${cleanFadeChain},${boundedAudioOut}`;
+    return `[1:a]${opts.narPresenceChain},acompressor=threshold=-16dB:ratio=2.6:attack=16:release=220:makeup=1.5dB,${cleanFadeChain},${boundedAudioOut}`;
   }
 
   if (opts.useSrcAudio) {
     const dialogueEq = opts.isPureOriginalMode
       ? ',highpass=f=75,equalizer=f=2800:t=q:w=1.2:g=2.2'
       : '';
-    return `[0:a]${opts.aPrep},aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo${opts.atempoChain}${dialogueEq},volume=${opts.origVol.toFixed(2)},acompressor=threshold=-15dB:ratio=2.5:attack=18:release=240:makeup=1.8dB,${cleanFadeChain},${boundedAudioOut}`;
+    // Stronger broadcast leveling on original movie clips keeps whispers audible and tames shouts (reduces LRA spikes)
+    return `[0:a]${opts.aPrep},aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo${opts.atempoChain}${dialogueEq},volume=${opts.origVol.toFixed(2)},acompressor=threshold=-18dB:ratio=3.2:attack=12:release=200:makeup=2.2dB,${cleanFadeChain},${boundedAudioOut}`;
   }
 
   return `anullsrc=r=48000:cl=stereo,atrim=duration=${durStr},asetpts=PTS-STARTPTS[aout]`;
@@ -2700,7 +2701,7 @@ export async function renderCineStudioSceneClip(opts: {
           localAvailableDur += matchingSegs[k].durationSec;
         }
         const bufs = [...(initBuf ? [initBuf] : []), ...contiguousSegs];
-        const neededLocalDur = Math.max(finalTargetDur * speed + 0.35, 2.5);
+        const neededLocalDur = Math.max(finalTargetDur * speed + 0.85, 3.0);
         if (contiguousSegs.length > 0 && bufs.length > 0 && localAvailableDur >= neededLocalDur) {
           await fs.promises.writeFile(rawInputPath, Buffer.concat(bufs));
           const rawSeek = Math.max(0, effectiveStart - matchingSegs[firstValidIdx].startSec);
@@ -2828,10 +2829,10 @@ export async function renderCineStudioSceneClip(opts: {
     );
   }
 
-  // Build ASS subtitle file for this scene (clean Noto Sans, emphasisWords pop, accurate beat sync)
+  // Build ASS subtitle file for narrator scenes only (omit original movie dialogue clip subtitles)
   const assPath = path.join(opts.workDir, `sub_${opts.scene.id}.ass`);
   let hasAss = false;
-  if (opts.project.subtitlePreset !== 'none') {
+  if (opts.project.subtitlePreset !== 'none' && !opts.scene.keepOriginalDialogue) {
     const rawUncensoredText = (
       opts.scene.subtitleText ||
       opts.scene.narrationText ||
@@ -2990,7 +2991,7 @@ export async function renderCineStudioSceneClip(opts: {
       extraChain.push(`setpts=${(1 / speed).toFixed(3)}*PTS`);
     }
     extraChain.push(
-      `tpad=stop_mode=clone:stop_duration=0.35`,
+      `tpad=stop_mode=clone:stop_duration=0.18`,
       `trim=duration=${finalTargetDur.toFixed(3)}`,
       'setpts=PTS-STARTPTS'
     );
@@ -3952,8 +3953,22 @@ export async function concatNormalizedClipsWithMusicAndChapters(opts: {
 
     const musicMixFilter = `[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[fg][fgsc];[1:a]aloop=loop=-1:size=2e9,aresample=48000,aformat=channel_layouts=stereo,volume=${mv.toFixed(2)}[bed];[bed][fgsc]sidechaincompress=threshold=0.02:ratio=3.5:attack=45:release=350[duckedbed];[fg][duckedbed]amix=inputs=2:duration=first:dropout_transition=2,volume=1.7,acompressor=threshold=-15dB:ratio=2.8:attack=20:release=250:makeup=2dB`;
 
-    // Two-pass EBU R128 loudness measurement so Pass 2 applies linear gain accurately
-    let loudnormFilter = `loudnorm=I=${targetLufs}:TP=${truePeakDb}:LRA=11`;
+    const effectiveLoudnormTp = Number(Math.max(-3.0, Math.min(-2.0, truePeakDb - 1.0)).toFixed(2));
+    // Measure combined clip duration so every exported part finishes with a clean audio fade-out
+    let totalPartDurSec = 0;
+    for (const clipPath of validClips) {
+      const spec = await probeClipVideoSpec(clipPath).catch(() => null);
+      if (spec?.durationSec && Number.isFinite(spec.durationSec)) {
+        totalPartDurSec += spec.durationSec;
+      }
+    }
+    const endFadeChain =
+      totalPartDurSec >= 2.0
+        ? `,afade=t=out:st=${Math.max(0.5, totalPartDurSec - 0.55).toFixed(3)}:d=0.55`
+        : '';
+
+    // Two-pass EBU R128 loudness measurement with AAC headroom (-2.0 dBTP + alimiter) so final AAC stays <= -1.0 dBTP
+    let loudnormFilter = `loudnorm=I=${targetLufs}:TP=${effectiveLoudnormTp}:LRA=7.5`;
     if (hasLoudnorm && !opts.signal?.aborted) {
       const pass1Args: string[] = [
         '-v',
@@ -4014,12 +4029,14 @@ export async function concatNormalizedClipsWithMusicAndChapters(opts: {
         });
       });
       if (measured) {
-        loudnormFilter = `loudnorm=I=${targetLufs}:TP=${truePeakDb}:LRA=11:measured_I=${measured.input_i.toFixed(2)}:measured_TP=${measured.input_tp.toFixed(2)}:measured_LRA=${measured.input_lra.toFixed(2)}:measured_thresh=${measured.input_thresh.toFixed(2)}:offset=${measured.target_offset.toFixed(2)}:linear=true`;
+        loudnormFilter = `loudnorm=I=${targetLufs}:TP=${effectiveLoudnormTp}:LRA=7.5:measured_I=${measured.input_i.toFixed(2)}:measured_TP=${measured.input_tp.toFixed(2)}:measured_LRA=${measured.input_lra.toFixed(2)}:measured_thresh=${measured.input_thresh.toFixed(2)}:offset=${measured.target_offset.toFixed(2)}:linear=true`;
       }
     }
 
+    const masterAudioTail = `${loudnormFilter},alimiter=limit=0.794:level=false${endFadeChain}`;
+
     if (hasMusic) {
-      const loudnormSuffix = hasLoudnorm ? `,${loudnormFilter}` : '';
+      const loudnormSuffix = hasLoudnorm ? `,${masterAudioTail}` : endFadeChain;
       args.push(
         '-filter_complex',
         `${musicMixFilter}${loudnormSuffix}[aout]`,
@@ -4047,7 +4064,7 @@ export async function concatNormalizedClipsWithMusicAndChapters(opts: {
         '-c:v',
         'copy',
         '-af',
-        loudnormFilter,
+        masterAudioTail,
         '-c:a',
         'aac',
         '-b:a',
