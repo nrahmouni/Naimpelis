@@ -17325,10 +17325,12 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
           `Referer: ${referer}\r
 `,
           "-rw_timeout",
-          "8000000",
+          "20000000",
           "-reconnect",
           "1",
           "-reconnect_streamed",
+          "1",
+          "-reconnect_on_network_error",
           "1",
           "-reconnect_delay_max",
           "4",
@@ -17449,7 +17451,7 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
               });
             }
             void killChild();
-          }, 25e3);
+          }, 45e3);
         };
         const startupBudgetMs = strategy === "ffmpeg_transcode_h264" ? seekSec > 0 ? 17e3 : 13e3 : seekSec > 0 ? 15e3 : 1e4;
         const startupTimer = setTimeout(() => {
@@ -17472,8 +17474,7 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
           if (activeVodFfmpegKills.get(accountStreamKey) === killChild) {
             activeVodFfmpegKills.delete(accountStreamKey);
           }
-          req.off("close", onClientClose);
-          res.off("close", onClientClose);
+          res.off("close", onResClose);
           res.off("drain", onResDrain);
         };
         const onClientClose = () => {
@@ -17485,13 +17486,17 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
             resolve("aborted");
           }
         };
+        const onResClose = () => {
+          if (!res.writableEnded && !res.writableFinished) {
+            onClientClose();
+          }
+        };
         const onResDrain = () => {
           if (!ff.stdout.destroyed) {
             ff.stdout.resume();
           }
         };
-        req.on("close", onClientClose);
-        res.on("close", onClientClose);
+        res.on("close", onResClose);
         res.on("drain", onResDrain);
         ff.stdout.on("data", (chunk) => {
           if (req.destroyed || res.writableEnded) {
@@ -17514,9 +17519,12 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
             activeAccountIndexMap.set(provider.id, index);
             recordAccountSuccessMeta(provider.id, account);
             applyProxyCorsHeaders(res, reqId);
+            req.setTimeout(0);
+            res.setTimeout(0);
             res.setHeader("Content-Type", "video/mp4");
             res.setHeader("Accept-Ranges", "none");
             res.setHeader("Cache-Control", "no-store");
+            res.setHeader("X-Accel-Buffering", "no");
             if (req.query.download === "1") {
               res.setHeader("Content-Disposition", `attachment; filename="movie_${encodeURIComponent(streamId)}.mp4"`);
             }
@@ -32261,6 +32269,7 @@ function buildStreamCandidateFromUrl(rawUrl, preferLang, explicitHeaders, meta) 
     ...meta?.quality ? { quality: meta.quality } : {},
     ...meta?.resolverType ? { resolverType: meta.resolverType } : {},
     ...meta?.sourceUrl ? { sourceUrl: meta.sourceUrl } : {},
+    ...meta?.pageUrl ? { pageUrl: meta.pageUrl } : {},
     ...explicitHeaders && Object.keys(explicitHeaders).length > 0 ? { rawHeaders: explicitHeaders } : {}
   };
   if (isLocalLoopbackApiUrl(finalUrl)) {
@@ -32416,6 +32425,7 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
         quality: c.quality,
         streamUrl: c.streamUrl,
         sourceUrl: c.sourceUrl,
+        pageUrl: c.pageUrl,
         resolverType: c.resolverType,
         headers: c.rawHeaders
       });
@@ -32464,6 +32474,17 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
     if (!extracted.success && extracted.error && !upstreamError) {
       upstreamError = extracted.error;
     }
+    const inferCatalogPageUrl = (tr) => {
+      if (tr?.pageUrl) return tr.pageUrl;
+      const hint = `${tr?.label || ""} ${tr?.id || ""} ${tr?.resolverType || ""}`.toLowerCase();
+      if (extracted.movidyUrl && (hint.includes("movidy") || tr?.resolverType === "movidy_embed")) {
+        return extracted.movidyUrl;
+      }
+      if (extracted.gnulaUrl && hint.includes("gnula")) {
+        return extracted.gnulaUrl;
+      }
+      return void 0;
+    };
     if (extracted.streamUrl) {
       const matchingTrack = Array.isArray(extracted.tracks) ? extracted.tracks.find(
         (tr) => tr.resolvedStreamUrl === extracted.streamUrl || tr.streamUrl === extracted.streamUrl || tr.url === extracted.streamUrl
@@ -32480,7 +32501,8 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
             providerName: matchingTrack?.providerName || extracted.providerName,
             quality: matchingTrack?.quality,
             resolverType: matchingTrack?.resolverType,
-            sourceUrl: matchingTrack?.sourceUrl
+            sourceUrl: matchingTrack?.sourceUrl || matchingTrack?.url,
+            pageUrl: inferCatalogPageUrl(matchingTrack)
           }
         )
       );
@@ -32498,7 +32520,8 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
               providerName: tr.providerName || extracted.providerName,
               quality: tr.quality,
               resolverType: tr.resolverType,
-              sourceUrl: tr.sourceUrl || tr.url
+              sourceUrl: tr.sourceUrl || tr.url,
+              pageUrl: inferCatalogPageUrl(tr)
             })
           );
         } else if (tr.sourceUrl || tr.url) {
@@ -32576,7 +32599,8 @@ async function resolveMovieStreamCandidatesDetailed(params, signal) {
               providerName: entry.track.providerName || resolvedTrack.data.providerName,
               quality: entry.track.quality,
               resolverType: entry.track.resolverType,
-              sourceUrl: trackSourceUrl
+              sourceUrl: trackSourceUrl,
+              pageUrl: entry.track.pageUrl
             }
           )
         );

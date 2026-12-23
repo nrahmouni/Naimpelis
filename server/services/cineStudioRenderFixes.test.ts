@@ -44,7 +44,7 @@ describe('CineStudio Pro audio, voice, subtitle, framing, interleaving & addicti
     expect(graph).toContain('amix=inputs=2:duration=longest:dropout_transition=2:normalize=0');
     expect(graph).not.toContain('duration=first');
     expect(graph).toContain('volume=0.72');
-    expect(graph).toContain('afade=t=out:st=5.300:d=0.09');
+    expect(graph).toContain('afade=t=out:st=5.260:d=0.12');
   });
 
   it('boosts dialogue clarity on pure original movie clip blocks without narrator overlap', () => {

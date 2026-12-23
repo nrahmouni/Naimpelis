@@ -285,32 +285,32 @@ export function emotionToProsody(
 
   switch (emotion) {
     case 'intrigue':
-      emotionRateDelta = 4;
-      pitchHz = -2;
+      emotionRateDelta = 2;
+      pitchHz = -3;
       break;
     case 'tension':
-      emotionRateDelta = 8;
-      pitchHz = -3;
-      break;
-    case 'urgency':
-      emotionRateDelta = 13;
-      pitchHz = 2;
-      break;
-    case 'surprise':
       emotionRateDelta = 10;
-      pitchHz = 4;
-      break;
-    case 'sadness':
-      emotionRateDelta = -4;
       pitchHz = -4;
       break;
+    case 'urgency':
+      emotionRateDelta = 15;
+      pitchHz = 3;
+      break;
+    case 'surprise':
+      emotionRateDelta = 12;
+      pitchHz = 5;
+      break;
+    case 'sadness':
+      emotionRateDelta = -6;
+      pitchHz = -5;
+      break;
     case 'emotional':
-      emotionRateDelta = 0;
-      pitchHz = -1;
+      emotionRateDelta = -2;
+      pitchHz = -2;
       break;
     case 'dramatic':
-      emotionRateDelta = 6;
-      pitchHz = -3;
+      emotionRateDelta = 4;
+      pitchHz = -4;
       break;
     case 'neutral':
     default:

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -76,6 +76,10 @@ import {
   CineStudioSelectivePreviewPanel,
   CineStudioSrtOffsetPanel,
 } from './CineStudioV3Panels';
+import {
+  ScreenplayContextPanel,
+  type ScreenplaySelectionState,
+} from './ScreenplayContextPanel';
 
 interface CineStudioProWorldViewProps {
   lang: AppLanguage;
@@ -244,6 +248,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [lastDownloadedSubName, setLastDownloadedSubName] = useState<string | null>(null);
   const [promptCopied, setPromptCopied] = useState(false);
   const [showPromptPreview, setShowPromptPreview] = useState(false);
+  const [includeScreenplayInPack, setIncludeScreenplayInPack] = useState(true);
+  const [includeVisualRefsInPack, setIncludeVisualRefsInPack] = useState(false);
+  const [screenplayState, setScreenplayState] = useState<ScreenplaySelectionState | null>(null);
+  const handleScreenplayStateChange = useCallback((next: ScreenplaySelectionState) => {
+    setScreenplayState(next);
+  }, []);
   const [lightweightProbeMeta, setLightweightProbeMeta] = useState<{
     movieKey: string;
     durationMs?: number;
@@ -728,7 +738,26 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           };
         })()
       ),
-      hasVisualReferencePack: false,
+      hasVisualReferencePack: includeVisualRefsInPack,
+      screenplayContext: screenplayState
+        ? {
+            mode: screenplayState.contextMode,
+            hasScreenplay: Boolean(
+              includeScreenplayInPack && screenplayState.doc && !screenplayState.doc.referenceOnly
+            ),
+            documentTypeLabel: screenplayState.doc?.documentTypeLabel,
+            language: screenplayState.doc?.language,
+            sceneCount: screenplayState.doc?.sceneCount,
+            alignmentPercent: screenplayState.alignment?.alignmentPercent,
+            deletedScenesCount: screenplayState.alignment?.deletedScenesCount,
+            modifiedDialoguesCount: screenplayState.alignment?.modifiedDialoguesCount,
+            reorderedScenesCount: screenplayState.alignment?.reorderedScenesCount,
+            addedSequencesCount: screenplayState.alignment?.addedSequencesCount,
+            relevanceScore: screenplayState.doc?.relevanceScore,
+            sourceUrl: screenplayState.doc?.sourceUrl,
+            referenceOnly: screenplayState.doc?.referenceOnly,
+          }
+        : undefined,
       srtFileName:
         lastDownloadedSubName ||
         currentSubName ||
@@ -758,6 +787,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     lastDownloadedSubName,
     currentSubName,
     preferredSubTrack,
+    includeScreenplayInPack,
+    includeVisualRefsInPack,
+    screenplayState,
   ]);
 
   const readSavedStep1Source = (
@@ -1093,7 +1125,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         body: JSON.stringify({
           format,
           title: chosenMovie.title,
+          originalTitle: chosenMovie.originalTitle || chosenMovie.altTitle || undefined,
           year: chosenMovie.year,
+          tmdbId: chosenMovie.tmdbId || undefined,
+          imdbId: chosenMovie.imdbId || undefined,
           mediaType: isChosenSeries ? 'tv' : 'movie',
           season: isChosenSeries ? seriesSeason : undefined,
           episode: isChosenSeries ? seriesEpisode : undefined,
@@ -1110,6 +1145,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           srtFileName: currentSubName || lastDownloadedSubName || null,
           srtOffsetMs: newSrtOffsetMs,
           srtDriftRatio: newSrtDriftRatio,
+          includeScreenplay: includeScreenplayInPack,
+          includeVisualRefs: includeVisualRefsInPack,
+          screenplayDocId: screenplayState?.doc?.docId || null,
           videoId: chosenMovie.tmdbId || chosenMovie.id,
           sourceVideoUrl:
             resolveExternalSourceVideoUrl(
@@ -1139,6 +1177,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         notify(errPayload.error || 'No se pudo generar el paquete ligero.');
         return;
       }
+      const modeHeader = res.headers.get('X-CineStudio-Context-Mode');
+      const tokenHeader = res.headers.get('X-CineStudio-Token-Estimate');
       const blob = await res.blob();
       if (ctrl.signal.aborted) return;
       const safeBase =
@@ -1156,10 +1196,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       link.click();
       document.body.removeChild(link);
       window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+      const metaSuffix = modeHeader
+        ? ` (Modo ${modeHeader}${tokenHeader ? ` · ~${Math.round(Number(tokenHeader) / 1000)}k tokens` : ''})`
+        : '';
       notify(
         format === 'md'
-          ? 'Archivo .MD descargado. Súbelo directamente a tu IA externa (sin descomprimir).'
-          : 'Paquete ligero (.ZIP) descargado. Sube el ZIP a tu IA externa.'
+          ? `Archivo .MD descargado${metaSuffix}. Súbelo directamente a tu IA externa.`
+          : `Paquete ligero (.ZIP) descargado${metaSuffix}. Sube el ZIP a tu IA externa.`
       );
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') {
@@ -1298,7 +1341,28 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               publicOrigin: typeof window !== 'undefined' ? window.location.origin : null,
             }
           ),
-          hasVisualReferencePack: false,
+          hasVisualReferencePack: includeVisualRefsInPack,
+          screenplayContext: screenplayState
+            ? {
+                mode: screenplayState.contextMode,
+                hasScreenplay: Boolean(
+                  includeScreenplayInPack &&
+                    screenplayState.doc &&
+                    !screenplayState.doc.referenceOnly
+                ),
+                documentTypeLabel: screenplayState.doc?.documentTypeLabel,
+                language: screenplayState.doc?.language,
+                sceneCount: screenplayState.doc?.sceneCount,
+                alignmentPercent: screenplayState.alignment?.alignmentPercent,
+                deletedScenesCount: screenplayState.alignment?.deletedScenesCount,
+                modifiedDialoguesCount: screenplayState.alignment?.modifiedDialoguesCount,
+                reorderedScenesCount: screenplayState.alignment?.reorderedScenesCount,
+                addedSequencesCount: screenplayState.alignment?.addedSequencesCount,
+                relevanceScore: screenplayState.doc?.relevanceScore,
+                sourceUrl: screenplayState.doc?.sourceUrl,
+                referenceOnly: screenplayState.doc?.referenceOnly,
+              }
+            : undefined,
           srtFileName: customFileName,
         })
       : chatPromptText;
@@ -3008,6 +3072,31 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Screenplay Intelligence Engine panel */}
+              <ScreenplayContextPanel
+                title={chosenMovie.title}
+                originalTitle={chosenMovie.originalTitle}
+                altTitle={chosenMovie.altTitle}
+                year={chosenMovie.year}
+                tmdbId={chosenMovie.tmdbId}
+                imdbId={chosenMovie.imdbId}
+                preferredLang={newPreferLang}
+                srtText={currentSubContent || ''}
+                srtFileName={currentSubName || lastDownloadedSubName || null}
+                durationMs={activeProbedMeta?.durationMs}
+                includeScreenplay={includeScreenplayInPack}
+                includeVisualRefs={includeVisualRefsInPack}
+                onChangeIncludeScreenplay={setIncludeScreenplayInPack}
+                onChangeIncludeVisualRefs={setIncludeVisualRefsInPack}
+                onStateChange={handleScreenplayStateChange}
+                onDownloadLightPack={(fmt) => void handleDownloadLightweightPack(fmt)}
+                downloadingLightFormat={downloadingLightFormat}
+                onCopyPrompt={() => void handleCopyChatPrompt()}
+                promptCopied={promptCopied}
+                onGoImportJson={() => setMobileStep('import')}
+                notify={notify}
+              />
 
               {/* Secondary prompt actions + individual file links */}
               <div className="rounded-xl bg-[#07080D] border border-white/[0.08] p-3.5 space-y-3">

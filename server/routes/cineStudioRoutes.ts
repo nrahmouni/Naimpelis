@@ -66,6 +66,7 @@ import {
   snapScenesToBeatGrid,
   type AudioBeatAnalysisResult,
 } from '../../shared/beatSyncEngine.ts';
+import { registerScreenplayRoutes } from './screenplayRoutes.ts';
 
 const ALLOWED_AI_ASSIST_ACTIONS = new Set<CineStudioAiAssistAction>([
   'generate_script',
@@ -192,6 +193,8 @@ function streamCineStudioFileWithRanges(
 }
 
 export function registerCineStudioRoutes(app: express.Application): void {
+  registerScreenplayRoutes(app);
+
   app.get(
     '/api/cinestudio/projects',
     asyncHandler(async (_req, res) => {
@@ -1348,9 +1351,29 @@ export function registerCineStudioRoutes(app: express.Application): void {
 
       const packOptions = {
         title,
+        originalTitle:
+          typeof req.body?.originalTitle === 'string' && req.body.originalTitle.trim()
+            ? req.body.originalTitle.trim().slice(0, 180)
+            : undefined,
         year:
           typeof req.body?.year === 'string' || typeof req.body?.year === 'number'
             ? String(req.body.year)
+            : undefined,
+        tmdbId:
+          typeof req.body?.tmdbId === 'string' || typeof req.body?.tmdbId === 'number'
+            ? String(req.body.tmdbId).trim().slice(0, 24)
+            : undefined,
+        imdbId:
+          typeof req.body?.imdbId === 'string' && req.body.imdbId.trim()
+            ? req.body.imdbId.trim().slice(0, 24)
+            : undefined,
+        director:
+          typeof req.body?.director === 'string' && req.body.director.trim()
+            ? req.body.director.trim().slice(0, 120)
+            : undefined,
+        writer:
+          typeof req.body?.writer === 'string' && req.body.writer.trim()
+            ? req.body.writer.trim().slice(0, 120)
             : undefined,
         mediaType: req.body?.mediaType === 'tv' ? ('tv' as const) : ('movie' as const),
         season: typeof req.body?.season === 'number' ? req.body.season : undefined,
@@ -1371,6 +1394,20 @@ export function registerCineStudioRoutes(app: express.Application): void {
         srtFileName: typeof req.body?.srtFileName === 'string' ? req.body.srtFileName : null,
         srtOffsetMs: typeof req.body?.srtOffsetMs === 'number' ? req.body.srtOffsetMs : 0,
         srtDriftRatio: typeof req.body?.srtDriftRatio === 'number' ? req.body.srtDriftRatio : 1.0,
+        bridgeSrtText:
+          typeof req.body?.bridgeSrtText === 'string' && req.body.bridgeSrtText.length <= 2 * 1024 * 1024
+            ? req.body.bridgeSrtText
+            : undefined,
+        includeScreenplay: req.body?.includeScreenplay !== false,
+        includeVisualRefs: req.body?.includeVisualRefs === true,
+        screenplayDocId:
+          typeof req.body?.screenplayDocId === 'string' && req.body.screenplayDocId.trim()
+            ? req.body.screenplayDocId.trim().slice(0, 64)
+            : null,
+        screenplayMovieKey:
+          typeof req.body?.screenplayMovieKey === 'string' && req.body.screenplayMovieKey.trim()
+            ? req.body.screenplayMovieKey.trim().slice(0, 120)
+            : undefined,
         videoId: typeof req.body?.videoId === 'string' ? req.body.videoId : undefined,
         provider: typeof req.body?.provider === 'string' ? req.body.provider : undefined,
         sourceVideoUrl:
@@ -1384,6 +1421,8 @@ export function registerCineStudioRoutes(app: express.Application): void {
         publicBaseUrl,
       };
 
+      const exposeHeaders =
+        'Content-Disposition, Content-Length, X-CineStudio-Context-Mode, X-CineStudio-Token-Estimate, X-CineStudio-Pack-Size';
       const requestedFormat = req.body?.format === 'md' ? 'md' : 'zip';
       if (requestedFormat === 'md') {
         const pack = buildLightweightScriptPackMarkdown(packOptions);
@@ -1391,6 +1430,10 @@ export function registerCineStudioRoutes(app: express.Application): void {
         const bodyBuffer = Buffer.from(pack.markdown, 'utf8');
         res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
         res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Access-Control-Expose-Headers', exposeHeaders);
+        res.setHeader('X-CineStudio-Context-Mode', pack.manifest.contextMode);
+        res.setHeader('X-CineStudio-Token-Estimate', String(pack.manifest.estimatedTokens));
+        res.setHeader('X-CineStudio-Pack-Size', String(bodyBuffer.length));
         res.setHeader(
           'Content-Disposition',
           `attachment; filename="${safeAscii}"; filename*=UTF-8''${encodeURIComponent(pack.fileName)}`
@@ -1406,6 +1449,10 @@ export function registerCineStudioRoutes(app: express.Application): void {
       const safeAscii = pack.fileName.replace(/[^\x20-\x7E]/g, '_');
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Access-Control-Expose-Headers', exposeHeaders);
+      res.setHeader('X-CineStudio-Context-Mode', pack.manifest.contextMode);
+      res.setHeader('X-CineStudio-Token-Estimate', String(pack.manifest.estimatedTokens));
+      res.setHeader('X-CineStudio-Pack-Size', String(pack.zipBuffer.length));
       res.setHeader(
         'Content-Disposition',
         `attachment; filename="${safeAscii}"; filename*=UTF-8''${encodeURIComponent(pack.fileName)}`

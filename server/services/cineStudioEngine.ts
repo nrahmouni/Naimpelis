@@ -2072,6 +2072,85 @@ export function buildFocusPanExpression(opts: {
   };
 }
 
+/**
+ * Snaps an original-dialogue clip window to full SRT cue boundaries with breathing room
+ * so actors are never cut mid-word or mid-sentence.
+ */
+export function snapClipWindowToSrtCues(opts: {
+  startSec: number;
+  endSec: number;
+  cues: ParsedSubtitleLine[];
+  preRollSec?: number;
+  postRollSec?: number;
+  maxExtendSec?: number;
+  sourceDurationSec?: number;
+}): { startSec: number; endSec: number; snapped: boolean } {
+  const preRoll = Math.max(0, opts.preRollSec ?? 0.14);
+  const postRoll = Math.max(0, opts.postRollSec ?? 0.2);
+  const maxExtend = Math.max(0.2, opts.maxExtendSec ?? 1.8);
+  const rawStart = Math.max(0, opts.startSec);
+  const rawEnd = Math.max(rawStart + 0.5, opts.endSec);
+  if (!opts.cues || opts.cues.length === 0) {
+    return { startSec: rawStart, endSec: rawEnd, snapped: false };
+  }
+  const overlapping = opts.cues.filter((c) => c.endSec > rawStart + 0.05 && c.startSec < rawEnd - 0.05);
+  if (overlapping.length === 0) {
+    return { startSec: rawStart, endSec: rawEnd, snapped: false };
+  }
+  const first = overlapping[0];
+  const last = overlapping[overlapping.length - 1];
+  let nextStart = rawStart;
+  let nextEnd = rawEnd;
+  let snapped = false;
+
+  if (first.startSec < rawStart && rawStart - first.startSec <= maxExtend) {
+    nextStart = Math.max(0, first.startSec - preRoll);
+    snapped = true;
+  }
+  if (last.endSec > rawEnd && last.endSec - rawEnd <= maxExtend) {
+    nextEnd = last.endSec + postRoll;
+    if (opts.sourceDurationSec && opts.sourceDurationSec > 1) {
+      nextEnd = Math.min(opts.sourceDurationSec, nextEnd);
+    }
+    snapped = true;
+  }
+  return {
+    startSec: Number(nextStart.toFixed(3)),
+    endSec: Number(Math.max(nextStart + 0.6, nextEnd).toFixed(3)),
+    snapped,
+  };
+}
+
+/**
+ * Prevents abrupt 16:9 blurred letterbox <-> 9:16 full-bleed ping-pong between consecutive clips.
+ */
+export function resolveConsistentFramingMode(opts: {
+  requested: CineStudioReframeMode;
+  projectDefault: CineStudioReframeMode;
+  focusType?: CineStudioSceneFocus['type'];
+  aspectRatio: CineStudioAspectRatio;
+}): CineStudioReframeMode {
+  if (opts.aspectRatio !== '9:16') return opts.requested;
+  if (opts.focusType === 'two_subjects' || opts.focusType === 'wide') {
+    return 'cinematic_hybrid';
+  }
+  // Keep vertical layout consistent unless user explicitly picked letterbox_black
+  if (opts.requested === 'letterbox_black') return 'letterbox_black';
+  if (
+    (opts.projectDefault === 'smart_pan' || opts.projectDefault === 'full_vertical') &&
+    opts.requested === 'letterbox_blur'
+  ) {
+    return opts.projectDefault;
+  }
+  if (
+    opts.projectDefault === 'cinematic_hybrid' &&
+    opts.requested === 'full_vertical'
+  ) {
+    return 'cinematic_hybrid';
+  }
+  return opts.requested;
+}
+
 export function buildFramingVideoFilter(opts: {
   aspectRatio: CineStudioAspectRatio;
   reframeMode: CineStudioReframeMode;
@@ -2452,8 +2531,8 @@ export interface SceneAudioFilterGraphOptions {
 
 export function buildSceneAudioFilterGraph(opts: SceneAudioFilterGraphOptions): string {
   const durStr = Math.max(0.5, opts.finalTargetDur).toFixed(3);
-  const fadeOutSt = Math.max(0.15, opts.finalTargetDur - 0.1).toFixed(3);
-  const cleanFadeChain = `afade=t=in:st=0:d=0.05,afade=t=out:st=${fadeOutSt}:d=0.09`;
+  const fadeOutSt = Math.max(0.15, opts.finalTargetDur - 0.14).toFixed(3);
+  const cleanFadeChain = `afade=t=in:st=0:d=0.07,afade=t=out:st=${fadeOutSt}:d=0.12`;
   const boundedAudioOut = `apad=whole_dur=${durStr},atrim=0:${durStr},asetpts=PTS-STARTPTS[aout]`;
 
   if (opts.useSrcAudio && opts.hasNarAudio) {
@@ -2950,8 +3029,14 @@ export async function renderCineStudioSceneClip(opts: {
         ? `asetpts=PTS-STARTPTS,atrim=start=${filterTrim.toFixed(2)},asetpts=PTS-STARTPTS`
         : 'asetpts=PTS-STARTPTS';
 
-    const effectiveReframe: CineStudioReframeMode =
+    const rawEffectiveReframe: CineStudioReframeMode =
       opts.scene.framingOverride || opts.project.reframeMode || 'cinematic_hybrid';
+    const effectiveReframe: CineStudioReframeMode = resolveConsistentFramingMode({
+      requested: rawEffectiveReframe,
+      projectDefault: opts.project.reframeMode || 'cinematic_hybrid',
+      focusType: opts.scene.focus?.type,
+      aspectRatio: opts.project.aspectRatio,
+    });
     const effectiveCamera: CineStudioCameraMode = normalizeCameraModeV2(opts.scene.cameraCue);
     const colorFilter =
       attempt.mode === 'full' ? buildVideoColorGradeFilter(opts.project.colorGrade) : '';

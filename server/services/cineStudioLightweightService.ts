@@ -31,6 +31,13 @@ import {
   sanitizeMediaUrlForLog,
 } from './cineStudioMediaCacheService';
 import { applySrtOffsetAndDrift, parseSrtToCuesMs } from './cineStudioReferencePackService';
+import {
+  estimateTextTokens,
+  type ScreenplayContextMode,
+  type ScreenplayLightPackBundle,
+} from '../../shared/screenplayTypes';
+import { buildCompactScreenplayMarkdownForSingleFile } from './screenplay/screenplayAligner';
+import { buildScreenplayLightPackBundle } from './screenplay/screenplayService';
 
 const MAX_SELECTIVE_SEGMENTS_PER_CALL = 24;
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
@@ -118,15 +125,33 @@ export interface BuildLightweightPackOptions {
   gnulaUrl?: string | null;
   vestUrl?: string | null;
   publicBaseUrl?: string | null;
+  includeScreenplay?: boolean;
+  includeVisualRefs?: boolean;
+  screenplayDocId?: string | null;
+  screenplayMovieKey?: string;
+  bridgeSrtText?: string;
+  screenplayBundle?: ScreenplayLightPackBundle | null;
+  visualRefNote?: string;
+  originalTitle?: string;
+  tmdbId?: string;
+  imdbId?: string;
+  director?: string;
+  writer?: string;
 }
 
 export interface LightweightPackManifest {
   packType: 'lightweight_research';
   schemaVersion: '3.0';
+  contextMode: ScreenplayContextMode;
+  contextModeLabel: string;
+  estimatedTokens: number;
   generatedAt: string;
   movie: {
     title: string;
+    originalTitle?: string;
     year?: string;
+    tmdbId?: string;
+    imdbId?: string;
     mediaType: 'movie' | 'tv';
     season?: number;
     episode?: number;
@@ -147,11 +172,22 @@ export interface LightweightPackManifest {
     srtOffsetMs: number;
     srtDriftRatio: number;
   };
+  screenplay: {
+    included: boolean;
+    docId?: string;
+    documentType?: string;
+    language?: string;
+    relevanceScore?: number;
+    sceneCount: number;
+    alignmentPercent?: number;
+    referenceOnly?: boolean;
+  };
   workflow: {
     partCount: number;
     targetPartDurationSec: number;
     resolution: '720x1280' | '1080x1920';
     requiresVisualPack: false;
+    includeVisualRefs: boolean;
     selectiveVerificationSupported: true;
   };
   files: string[];
@@ -604,16 +640,62 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
         .alignedSrtText
     : '';
 
+  const includeScreenplay = opts.includeScreenplay !== false;
+  const includeVisualRefs = Boolean(opts.includeVisualRefs);
+  const screenplayBundle =
+    opts.screenplayBundle !== undefined
+      ? opts.screenplayBundle
+      : buildScreenplayLightPackBundle({
+          docId: opts.screenplayDocId,
+          includeScreenplay,
+          srtText: rawSrt,
+          bridgeSrtText: opts.bridgeSrtText,
+          hasVisualRefs: includeVisualRefs,
+          hasResearchMetadata: true,
+          movieKey: opts.screenplayMovieKey,
+        });
+
+  const spDoc = includeScreenplay ? screenplayBundle?.doc || null : null;
+  const spAlign = includeScreenplay ? screenplayBundle?.alignment || null : null;
+  const hasScreenplayDoc = Boolean(spDoc);
+  const includeOriginalScreenplayText = Boolean(
+    spDoc && !spDoc.referenceOnly && spDoc.rawText && spDoc.downloadAllowed && (spDoc.redistributionAllowed || spDoc.providerId === 'manual')
+  );
+  const includeCleanScreenplay = Boolean(spDoc && !spDoc.referenceOnly && spDoc.cleanMarkdown);
+
   const srtZipFileName = 'subtitles.srt';
   const files: string[] = [
     'README.md',
     'PROMPT_MAESTRO.md',
+    'manifest.json',
     'movie_metadata.json',
     'JSON_V3_SCHEMA.json',
     'example_v3.json',
   ];
   if (rawSrt) files.push(srtZipFileName);
   if (needsAlignedSrt && alignedSrt) files.push('subtitles_aligned.srt');
+
+  if (includeOriginalScreenplayText) files.push('screenplay/screenplay_original.txt');
+  if (includeCleanScreenplay) files.push('screenplay/screenplay_clean.md');
+  if (hasScreenplayDoc) files.push('screenplay/screenplay_metadata.json');
+  if (screenplayBundle && (screenplayBundle.sourceReferences.length > 0 || hasScreenplayDoc)) {
+    files.push('screenplay/screenplay_sources.json');
+  }
+  if (spAlign) files.push('screenplay/screenplay_alignment.json');
+  if (screenplayBundle && screenplayBundle.sceneContext.length > 0) {
+    files.push('screenplay/scene_context.json');
+  }
+  if (screenplayBundle && screenplayBundle.characterIndex.length > 0) {
+    files.push('research/character_index.json');
+  }
+  if (screenplayBundle && screenplayBundle.sourceReferences.length > 0) {
+    files.push('research/source_references.json');
+  }
+  if (screenplayBundle && screenplayBundle.narrativeTimeline.length > 0) {
+    files.push('research/narrative_timeline.json');
+  }
+  if (spAlign) files.push('qa/alignment_report.json');
+  if (screenplayBundle) files.push('qa/source_quality_report.json');
 
   const publicSourceVideoUrl = resolveExternalSourceVideoUrl(opts.sourceVideoUrl, {
     pageUrl: opts.pageUrl,
@@ -623,6 +705,11 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     vestUrl: opts.vestUrl,
     publicOrigin: opts.publicBaseUrl || ENV.publicBaseUrl,
   });
+
+  const effectiveContextMode = screenplayBundle?.qualityReport.contextMode || (rawSrt ? 'C' : 'D');
+  const effectiveContextModeLabel =
+    screenplayBundle?.qualityReport.contextModeLabel ||
+    (rawSrt ? 'Modo C — Contexto ligero (SRT + investigación)' : 'Modo D — Contexto limitado (únicamente SRT)');
 
   const masterPrompt = buildCineStudioV3MasterPrompt({
     title,
@@ -641,7 +728,22 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     videoId: opts.videoId,
     sourceVideoUrl: publicSourceVideoUrl,
     srtFileName: rawSrt ? srtZipFileName : null,
-    hasVisualRefPack: false,
+    hasVisualRefPack: includeVisualRefs,
+    screenplayContext: {
+      mode: effectiveContextMode,
+      hasScreenplay: hasScreenplayDoc,
+      documentTypeLabel: spDoc?.documentTypeLabel,
+      language: spDoc?.language,
+      sceneCount: spDoc?.scenes.length ?? 0,
+      alignmentPercent: spAlign?.alignmentPercent ?? 0,
+      deletedScenesCount: spAlign?.deletedScenesCount ?? 0,
+      modifiedDialoguesCount: spAlign?.modifiedDialoguesCount ?? 0,
+      reorderedScenesCount: spAlign?.reorderedScenesCount ?? 0,
+      addedSequencesCount: spAlign?.addedSequencesCount ?? 0,
+      relevanceScore: spDoc?.relevanceScore,
+      sourceUrl: spDoc?.sourceUrl,
+      referenceOnly: spDoc?.referenceOnly,
+    },
   });
 
   const exampleJson = buildCineStudioV3MinimalExample({
@@ -652,7 +754,7 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     fps: opts.fps,
     videoId: opts.videoId,
     srtOffsetMs,
-    mode: 'lightweight_research',
+    mode: includeVisualRefs ? 'visual_pack' : 'lightweight_research',
   });
 
   const schemaText = loadSchemaJsonText();
@@ -754,13 +856,141 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
 
   const safeBase = slugifySafeFileBase(year ? `${title}_${year}` : title);
 
+  const screenplayMetadataJson = spDoc
+    ? JSON.stringify(
+        {
+          docId: spDoc.docId,
+          title: spDoc.title,
+          year: spDoc.year,
+          author: spDoc.author,
+          language: spDoc.language,
+          providerId: spDoc.providerId,
+          providerName: spDoc.providerName,
+          sourceUrl: spDoc.sourceUrl,
+          format: spDoc.format,
+          documentType: spDoc.documentType,
+          documentTypeLabel: spDoc.documentTypeLabel,
+          relevanceScore: spDoc.relevanceScore,
+          downloadAllowed: spDoc.downloadAllowed,
+          redistributionAllowed: spDoc.redistributionAllowed,
+          licenseNote: spDoc.licenseNote,
+          referenceOnly: Boolean(spDoc.referenceOnly),
+          sceneCount: spDoc.scenes.length,
+          dialogueCount: spDoc.quality.dialogueCount,
+          characterCount: spDoc.characters.length,
+          wordCount: spDoc.quality.wordCount,
+          quality: spDoc.quality,
+        },
+        null,
+        2
+      )
+    : null;
+
+  const extraZipFiles: Record<string, string> = {};
+  if (includeOriginalScreenplayText && spDoc) {
+    extraZipFiles['screenplay/screenplay_original.txt'] = spDoc.rawText;
+  }
+  if (includeCleanScreenplay && spDoc) {
+    extraZipFiles['screenplay/screenplay_clean.md'] = spDoc.cleanMarkdown;
+  }
+  if (screenplayMetadataJson) {
+    extraZipFiles['screenplay/screenplay_metadata.json'] = screenplayMetadataJson;
+  }
+  if (screenplayBundle && (screenplayBundle.sourceReferences.length > 0 || hasScreenplayDoc)) {
+    extraZipFiles['screenplay/screenplay_sources.json'] = JSON.stringify(
+      {
+        providersConsulted: screenplayBundle.providersConsulted || [],
+        sources: screenplayBundle.sourceReferences,
+      },
+      null,
+      2
+    );
+  }
+  if (spAlign) {
+    extraZipFiles['screenplay/screenplay_alignment.json'] = JSON.stringify(spAlign, null, 2);
+    extraZipFiles['qa/alignment_report.json'] = JSON.stringify(
+      {
+        docId: spAlign.docId,
+        alignedAt: spAlign.alignedAt,
+        scriptLanguage: spAlign.scriptLanguage,
+        srtLanguage: spAlign.srtLanguage,
+        usedBridgeSrt: spAlign.usedBridgeSrt,
+        totalScenes: spAlign.totalScenes,
+        alignedScenes: spAlign.alignedScenes,
+        alignmentPercent: spAlign.alignmentPercent,
+        averageConfidence: spAlign.averageConfidence,
+        matchedDialogues: spAlign.matchedDialogues,
+        totalScriptDialogues: spAlign.totalScriptDialogues,
+        deletedScenesCount: spAlign.deletedScenesCount,
+        modifiedDialoguesCount: spAlign.modifiedDialoguesCount,
+        reorderedScenesCount: spAlign.reorderedScenesCount,
+        addedSequencesCount: spAlign.addedSequencesCount,
+        diffs: spAlign.diffs,
+        warnings: spAlign.warnings,
+      },
+      null,
+      2
+    );
+  }
+  if (screenplayBundle && screenplayBundle.sceneContext.length > 0) {
+    extraZipFiles['screenplay/scene_context.json'] = JSON.stringify(
+      screenplayBundle.sceneContext,
+      null,
+      2
+    );
+  }
+  if (screenplayBundle && screenplayBundle.characterIndex.length > 0) {
+    extraZipFiles['research/character_index.json'] = JSON.stringify(
+      screenplayBundle.characterIndex,
+      null,
+      2
+    );
+  }
+  if (screenplayBundle && screenplayBundle.sourceReferences.length > 0) {
+    extraZipFiles['research/source_references.json'] = JSON.stringify(
+      screenplayBundle.sourceReferences,
+      null,
+      2
+    );
+  }
+  if (screenplayBundle && screenplayBundle.narrativeTimeline.length > 0) {
+    extraZipFiles['research/narrative_timeline.json'] = JSON.stringify(
+      screenplayBundle.narrativeTimeline,
+      null,
+      2
+    );
+  }
+  if (screenplayBundle) {
+    extraZipFiles['qa/source_quality_report.json'] = JSON.stringify(
+      screenplayBundle.qualityReport,
+      null,
+      2
+    );
+  }
+
+  const totalTextForTokens = [
+    masterPrompt,
+    JSON.stringify(movieMetadata),
+    rawSrt,
+    includeCleanScreenplay && spDoc
+      ? buildCompactScreenplayMarkdownForSingleFile(spDoc.scenes)
+      : '',
+  ].join('\n');
+  const estimatedTokens = estimateTextTokens(totalTextForTokens);
+
   const buildManifest = (totalSizeBytes: number): LightweightPackManifest => ({
     packType: 'lightweight_research',
     schemaVersion: '3.0',
+    contextMode: effectiveContextMode,
+    contextModeLabel: effectiveContextModeLabel,
+    estimatedTokens,
     generatedAt,
     movie: {
       title,
+      ...(opts.originalTitle ? { originalTitle: opts.originalTitle } : {}),
       year,
+      ...(opts.tmdbId ? { tmdbId: opts.tmdbId } : {}),
+      ...(opts.imdbId ? { imdbId: opts.imdbId } : {}),
       mediaType,
       season: opts.season,
       episode: opts.episode,
@@ -781,11 +1011,26 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
       srtOffsetMs,
       srtDriftRatio,
     },
+    screenplay: {
+      included: hasScreenplayDoc,
+      ...(spDoc
+        ? {
+            docId: spDoc.docId,
+            documentType: spDoc.documentType,
+            language: spDoc.language,
+            relevanceScore: spDoc.relevanceScore,
+            referenceOnly: Boolean(spDoc.referenceOnly),
+          }
+        : {}),
+      sceneCount: spDoc?.scenes.length ?? 0,
+      ...(spAlign ? { alignmentPercent: spAlign.alignmentPercent } : {}),
+    },
     workflow: {
       partCount,
       targetPartDurationSec,
       resolution,
       requiresVisualPack: false,
+      includeVisualRefs,
       selectiveVerificationSupported: true,
     },
     files,
@@ -806,6 +1051,14 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     alignedSrt,
     needsAlignedSrt,
     srtZipFileName,
+    extraZipFiles,
+    screenplayBundle,
+    spDoc,
+    spAlign,
+    includeCleanScreenplay,
+    effectiveContextMode,
+    effectiveContextModeLabel,
+    estimatedTokens,
     files,
     buildManifest,
   };
@@ -820,8 +1073,10 @@ export async function buildLightweightScriptPackZip(
   const contents = buildLightweightPackContents(opts);
 
   const zip = new JSZip();
+  const draftManifest = contents.buildManifest(0);
   zip.file('README.md', contents.readmeText);
   zip.file('PROMPT_MAESTRO.md', contents.masterPrompt);
+  zip.file('manifest.json', JSON.stringify(draftManifest, null, 2));
   zip.file('movie_metadata.json', contents.movieMetadataText);
   zip.file('JSON_V3_SCHEMA.json', contents.schemaText);
   zip.file('example_v3.json', contents.exampleJsonText);
@@ -830,6 +1085,9 @@ export async function buildLightweightScriptPackZip(
   }
   if (contents.needsAlignedSrt && contents.alignedSrt) {
     zip.file('subtitles_aligned.srt', contents.alignedSrt);
+  }
+  for (const [relPath, fileText] of Object.entries(contents.extraZipFiles)) {
+    zip.file(relPath, fileText);
   }
 
   const zipBuffer = await zip.generateAsync({
@@ -843,8 +1101,8 @@ export async function buildLightweightScriptPackZip(
 }
 
 /**
- * Generates a single self-contained Markdown file (.MD) with every file from the Lightweight Pack,
- * ready to attach directly to external AI chats without uploading or unzipping a .ZIP.
+ * Generates a single token-optimized Markdown file (.MD) with every essential file from the
+ * enriched Lightweight Pack, avoiding duplicate verbatim content to reduce token usage.
  */
 export function buildLightweightScriptPackMarkdown(
   opts: BuildLightweightPackOptions
@@ -857,8 +1115,9 @@ export function buildLightweightScriptPackMarkdown(
     ? [
         `# CineStudio Pro 3.0 — All-in-One Lightweight Pack (${displayTitle})`,
         '',
+        `> **Context Mode:** ${contents.effectiveContextModeLabel} | **Estimated tokens:** ~${contents.estimatedTokens.toLocaleString('en-US')}`,
         '> Attach this single `.md` file directly to your external AI chat (no `.zip` needed).',
-        '> Read every section below (`PROMPT_MAESTRO.md`, `movie_metadata.json`, `JSON_V3_SCHEMA.json`, `example_v3.json`, and subtitles), follow every strict rule, and respond with **only** the final valid JSON V3.',
+        '> Read every section below (`PROMPT_MAESTRO.md`, `movie_metadata.json`, `JSON_V3_SCHEMA.json`, `example_v3.json`, screenplay context if present, and subtitles), follow all 15 strict rules, and respond with **only** the final valid JSON V3.',
         '',
         `**Included sections:** ${contents.files.map((f) => `\`${f}\``).join(' · ')}`,
         '',
@@ -866,8 +1125,9 @@ export function buildLightweightScriptPackMarkdown(
     : [
         `# CineStudio Pro 3.0 — Paquete Ligero Todo-en-Uno (${displayTitle})`,
         '',
+        `> **Modo de contexto:** ${contents.effectiveContextModeLabel} | **Tokens estimados:** ~${contents.estimatedTokens.toLocaleString('es-ES')}`,
         '> Este único archivo `.md` sustituye al `.zip` para subirlo directamente al chat de tu IA externa.',
-        '> Lee todas las secciones (`PROMPT_MAESTRO.md`, `movie_metadata.json`, `JSON_V3_SCHEMA.json`, `example_v3.json` y los subtítulos), cumple todas las reglas estrictas y responde **únicamente** con el JSON V3 final válido.',
+        '> Lee todas las secciones (`PROMPT_MAESTRO.md`, `movie_metadata.json`, `JSON_V3_SCHEMA.json`, `example_v3.json`, guion/contexto si está disponible y los subtítulos), cumple las 15 reglas y responde **únicamente** con el JSON V3 final válido.',
         '',
         `**Secciones incluidas:** ${contents.files.map((f) => `\`${f}\``).join(' · ')}`,
         '',
@@ -881,6 +1141,52 @@ export function buildLightweightScriptPackMarkdown(
     formatMarkdownSection('JSON_V3_SCHEMA.json', 'json', contents.schemaText),
     formatMarkdownSection('example_v3.json', 'json', contents.exampleJsonText),
   ];
+
+  // Token-efficient screenplay & scene context sections (no verbatim duplication)
+  if (contents.spDoc && contents.includeCleanScreenplay) {
+    sections.push(
+      formatMarkdownSection(
+        'screenplay/screenplay_clean.md (compacto)',
+        'markdown',
+        buildCompactScreenplayMarkdownForSingleFile(contents.spDoc.scenes, 42_000)
+      )
+    );
+  } else if (contents.extraZipFiles['screenplay/screenplay_metadata.json']) {
+    sections.push(
+      formatMarkdownSection(
+        'screenplay/screenplay_metadata.json',
+        'json',
+        contents.extraZipFiles['screenplay/screenplay_metadata.json']
+      )
+    );
+  }
+  if (contents.extraZipFiles['qa/alignment_report.json']) {
+    sections.push(
+      formatMarkdownSection(
+        'qa/alignment_report.json',
+        'json',
+        contents.extraZipFiles['qa/alignment_report.json']
+      )
+    );
+  }
+  if (contents.extraZipFiles['research/character_index.json']) {
+    sections.push(
+      formatMarkdownSection(
+        'research/character_index.json',
+        'json',
+        contents.extraZipFiles['research/character_index.json']
+      )
+    );
+  }
+  if (contents.extraZipFiles['qa/source_quality_report.json']) {
+    sections.push(
+      formatMarkdownSection(
+        'qa/source_quality_report.json',
+        'json',
+        contents.extraZipFiles['qa/source_quality_report.json']
+      )
+    );
+  }
 
   if (contents.rawSrt) {
     sections.push(formatMarkdownSection(contents.srtZipFileName, 'srt', contents.rawSrt));
