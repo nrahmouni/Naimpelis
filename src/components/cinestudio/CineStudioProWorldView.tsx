@@ -197,7 +197,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [chosenMovie, setChosenMovie] = useState<CatalogMovie | null>(null);
 
   const [newPreferLang, setNewPreferLang] = useState<'ES' | 'LAT' | 'VOSE' | 'EN'>('ES');
-  const [newPartCount, setNewPartCount] = useState<2 | 3 | 4 | 5 | 6>(3);
+  const [newPartCount, setNewPartCount] = useState<1 | 2 | 3 | 4 | 5 | 6>(3);
   const [newDurationMin, setNewDurationMin] = useState<1 | 2 | 3 | 4 | 5 | 6 | 10>(5);
   const [newSpoilerFree, setNewSpoilerFree] = useState(true);
   const [selectedVoiceId, setSelectedVoiceId] = useState<string>(defaultVoiceForLang('ES'));
@@ -512,6 +512,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     setSubAutoLoadedLabel(null);
     setPromptCopied(false);
     setLastDownloadedSubName(null);
+    setNewSrtOffsetMs(0);
+    setNewSrtDriftRatio(1.0);
     if (!chosenMovie) {
       subSearchAbortRef.current?.abort();
       setSubTracks([]);
@@ -752,8 +754,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
   const handleLoadJsonFile = async (file: File | undefined) => {
     if (!file) return;
-    if (file.size > 220_000) {
-      notify('Archivo JSON demasiado grande (máximo 220 KB).');
+    if (file.size > 520_000) {
+      notify('Archivo JSON demasiado grande (máximo 520 KB).');
       return;
     }
     try {
@@ -1095,7 +1097,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       poster: movie.poster,
       preferLang: newPreferLang,
       partCount: usingJsonScript
-        ? (Math.max(2, Math.min(6, parsedExternalScriptState.parsed.parts.length)) as 2 | 3 | 4 | 5 | 6)
+        ? (Math.max(1, Math.min(6, parsedExternalScriptState.parsed.parts.length)) as 1 | 2 | 3 | 4 | 5 | 6)
         : newPartCount,
       targetDurationMin: newDurationMin,
       timedSubtitlesText: currentSubContent,
@@ -2050,6 +2052,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               {matchingStep1Project && matchingStep1Project.status !== 'analyzing' ? (
                 <CineStudioReferencePackV3Panel
                   project={matchingStep1Project}
+                  liveSrtText={currentSubContent}
+                  liveSrtOffsetMs={newSrtOffsetMs}
+                  liveSrtDriftRatio={newSrtDriftRatio}
                   notify={notify}
                   onVerifiedDownload={handleVerifiedDownload}
                   downloadingKey={downloadingKey}
@@ -3171,10 +3176,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   <select
                     value={activeProject.partCount}
                     onChange={(e) =>
-                      void patchProject({ partCount: Number(e.target.value) as 2 | 3 | 4 | 5 | 6 })
+                      void patchProject({ partCount: Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 })
                     }
                     className="w-full min-h-[42px] px-2.5 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs font-mono text-white"
                   >
+                    <option value={1}>1 Parte</option>
                     <option value={2}>2 Partes</option>
                     <option value={3}>3 Partes</option>
                     <option value={4}>4 Partes</option>

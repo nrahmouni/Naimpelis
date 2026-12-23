@@ -381,9 +381,9 @@ async function loadProjectsFromDiskOnce(): Promise<void> {
 }
 
 
-function normalizePartCount(raw: unknown): 2 | 3 | 4 | 5 | 6 {
+function normalizePartCount(raw: unknown): 1 | 2 | 3 | 4 | 5 | 6 {
   const n = Number(raw);
-  if (n === 2 || n === 3 || n === 4 || n === 5 || n === 6) return n;
+  if (n === 1 || n === 2 || n === 3 || n === 4 || n === 5 || n === 6) return n;
   return 5;
 }
 
@@ -1239,8 +1239,8 @@ async function executeAnalyzePipeline(
         const safePartCount = Math.max(
           1,
           Math.min(6, parsedScript.parts.length || project.partCount)
-        ) as 2 | 3 | 4 | 5 | 6;
-        project.partCount = Math.max(2, safePartCount) as 2 | 3 | 4 | 5 | 6;
+        ) as 1 | 2 | 3 | 4 | 5 | 6;
+        project.partCount = safePartCount;
         project.schemaVersion = parsedScript.schemaVersion;
         project.srtOnlyLimitedMode = parsedScript.srtOnlyLimitedMode;
         project.originalScriptJson = rawExternalJson;
@@ -1386,6 +1386,7 @@ async function executeAnalyzePipeline(
             focus: seg.focus,
             sceneRefId: seg.sceneRefId,
             isFlashforward: seg.isFlashforward,
+            allowReuse: seg.allowReuse,
             verification: seg.verification,
             visuals: seg.visuals,
           };
@@ -1875,6 +1876,9 @@ export async function patchCineStudioProject(
 ): Promise<CineStudioProject | null> {
   const project = await getCineStudioProject(projectId);
   if (!project) return null;
+  if (project.status === 'rendering') {
+    throw new Error('No se puede modificar el proyecto mientras se está renderizando.');
+  }
 
   if (typeof patch.title === 'string' && patch.title.trim()) {
     project.title = sanitizeClipText(patch.title, 80) || project.title;
@@ -2366,6 +2370,8 @@ export async function deleteCineStudioProject(projectId: string): Promise<boolea
     ctrl.abort();
     activeControllers.delete(projectId);
   }
+  cancelProjectReferencePackV3(projectId);
+  refPackJobs.delete(projectId);
   internalSourcePaths.delete(projectId);
   resolvedSourceCache.delete(projectId);
   const existed = projectsMap.delete(projectId);
@@ -2502,13 +2508,34 @@ export async function startCineStudioProjectRender(
   }
 
   if (project.editorialEvidence) {
-    const limit = project.analysis?.antiSpoilerMaxSec ?? project.analysis?.sourceDurationSec ?? 0;
-    const ordered = [...project.scenes].sort((a,b)=>a.sourceStartSec-b.sourceStartSec);
-    for (let i=0;i<ordered.length;i++) {
-      const sc=ordered[i];
-      if (sc.sourceDurationSec < 3 || !Number.isFinite(sc.sourceStartSec) || sc.sourceStartSec < 0 || !Number.isFinite(sc.sourceDurationSec) || sc.sourceStartSec + sc.sourceDurationSec > Math.min(limit,ordered[i+1]?.sourceStartSec ?? limit)+0.01) throw new Error('Revisa la línea de tiempo: hay tomas solapadas o fuera de la fuente verificada.');
+    const isExternalScript = Boolean(
+      project.originalScriptJson || project.schemaVersion === '2.0' || project.schemaVersion === '3.0'
+    );
+    const minSceneDur = isExternalScript ? 1.2 : 3;
+    const limit = isExternalScript
+      ? project.analysis?.sourceDurationSec ?? 0
+      : project.analysis?.antiSpoilerMaxSec ?? project.analysis?.sourceDurationSec ?? 0;
+    const ordered = [...project.scenes]
+      .filter((sc) => !(isExternalScript && (sc.isFlashforward || sc.allowReuse)))
+      .sort((a, b) => a.sourceStartSec - b.sourceStartSec);
+    for (let i = 0; i < ordered.length; i += 1) {
+      const sc = ordered[i];
+      const endLim = Math.min(limit, ordered[i + 1]?.sourceStartSec ?? limit) + 0.05;
+      if (
+        sc.sourceDurationSec < minSceneDur ||
+        !Number.isFinite(sc.sourceStartSec) ||
+        sc.sourceStartSec < 0 ||
+        !Number.isFinite(sc.sourceDurationSec) ||
+        sc.sourceStartSec + sc.sourceDurationSec > endLim
+      ) {
+        throw new Error('Revisa la línea de tiempo: hay tomas solapadas o fuera de la fuente verificada.');
+      }
     }
-    for (let p=0;p<project.partCount;p++) if (!project.scenes.some(sc=>sc.partIndex===p)) throw new Error('Todas las partes deben contener al menos una toma.');
+    for (let p = 0; p < project.partCount; p += 1) {
+      if (!project.scenes.some((sc) => sc.partIndex === p)) {
+        throw new Error('Todas las partes deben contener al menos una toma.');
+      }
+    }
   }
   const prevCtrl = activeControllers.get(projectId);
   if (prevCtrl) prevCtrl.abort();
@@ -3586,6 +3613,9 @@ export async function reimportCorrectedScriptJson(
 ): Promise<CineStudioProject | null> {
   const project = await getCineStudioProject(projectId);
   if (!project) return null;
+  if (project.status === 'rendering' || project.status === 'analyzing') {
+    throw new Error('No se puede reimportar el guion mientras el proyecto está analizando o renderizando.');
+  }
   const cleanJson = String(rawJson || '').trim();
   if (!cleanJson) {
     throw new Error('Pega o sube un JSON válido para reimportar.');
@@ -3619,7 +3649,13 @@ export async function reimportCorrectedScriptJson(
 
   const sourceDurationSec = project.analysis?.sourceDurationSec || 5400;
   const maxAllowedSec = Math.max(30, sourceDurationSec - 2.5);
-  const safePartCount = Math.max(2, Math.min(6, parsedScript.parts.length || project.partCount)) as 2 | 3 | 4 | 5 | 6;
+  const safePartCount = Math.max(1, Math.min(6, parsedScript.parts.length || project.partCount)) as
+    | 1
+    | 2
+    | 3
+    | 4
+    | 5
+    | 6;
   const defaultAmbienceVol = parsedScript.audioConfig?.originalDuringNarration ?? 0.16;
 
   project.partCount = safePartCount;
@@ -3725,6 +3761,7 @@ export async function reimportCorrectedScriptJson(
       focus: seg.focus,
       sceneRefId: seg.sceneRefId,
       isFlashforward: seg.isFlashforward,
+      allowReuse: seg.allowReuse,
       verification: seg.verification,
       visuals: seg.visuals,
     };
@@ -3790,11 +3827,21 @@ export async function reimportCorrectedScriptJson(
     unknownFields: parsedScript.unknownFields,
   });
 
+  // Clear stale rendered MP4s from previous script versions before writing new script outputs
+  const staleFiles = await fs.promises.readdir(dir).catch(() => []);
+  await Promise.all(
+    staleFiles
+      .filter((fname) => /^part-[1-6]\.mp4$/i.test(fname) || fname === 'master.mp4' || fname === 'vertical_9_16.mp4')
+      .map((fname) => fs.promises.rm(path.join(dir, fname), { force: true }).catch(() => {}))
+  );
+
   project.errorReport = report;
   const baseFiles = `/api/cinestudio/projects/${encodeURIComponent(project.id)}/files`;
   const isEnglishReimport = project.preferLang === 'EN';
   project.outputs = {
-    ...project.outputs,
+    ...(project.outputs.referencePackUrl ? { referencePackUrl: project.outputs.referencePackUrl } : {}),
+    ...(project.outputs.srtUrl ? { srtUrl: project.outputs.srtUrl } : {}),
+    parts: [],
     reportUrl: `${baseFiles}/qa_report.json`,
     originalJsonUrl: `${baseFiles}/original_script.json`,
     optimizedJsonUrl: parsedScript.optimizedScriptV3
@@ -3847,7 +3894,7 @@ export async function reimportCorrectedScriptJson(
   return project;
 }
 
-async function loadRefPackReferenceSets(projectDir: string): Promise<{
+export async function loadRefPackReferenceSets(projectDir: string): Promise<{
   validFrameIds?: Set<string>;
   validSceneIds?: Set<string>;
   expectedVideoHash?: string;
@@ -3858,23 +3905,26 @@ async function loadRefPackReferenceSets(projectDir: string): Promise<{
   if (!fs.existsSync(sceneIdxPath)) return {};
 
   try {
-    const rawScenes = JSON.parse(await fs.promises.readFile(sceneIdxPath, 'utf8')) as unknown;
+    const rawJson = JSON.parse(await fs.promises.readFile(sceneIdxPath, 'utf8')) as unknown;
+    const rawScenes = Array.isArray(rawJson)
+      ? rawJson
+      : rawJson && typeof rawJson === 'object' && Array.isArray((rawJson as Record<string, unknown>).scenes)
+        ? ((rawJson as Record<string, unknown>).scenes as unknown[])
+        : [];
     const validFrameIds = new Set<string>();
     const validSceneIds = new Set<string>();
-    if (Array.isArray(rawScenes)) {
-      for (const entry of rawScenes) {
-        if (!entry || typeof entry !== 'object') continue;
-        const e = entry as Record<string, unknown>;
-        if (typeof e.sceneId === 'string' && e.sceneId) validSceneIds.add(e.sceneId);
-        const frameEntries = Array.isArray(e.referenceFrames)
-          ? e.referenceFrames
-          : Array.isArray(e.frames)
-            ? e.frames
-            : [];
-        for (const fr of frameEntries) {
-          if (fr && typeof fr === 'object' && typeof (fr as Record<string, unknown>).frameId === 'string') {
-            validFrameIds.add(String((fr as Record<string, unknown>).frameId));
-          }
+    for (const entry of rawScenes) {
+      if (!entry || typeof entry !== 'object') continue;
+      const e = entry as Record<string, unknown>;
+      if (typeof e.sceneId === 'string' && e.sceneId) validSceneIds.add(e.sceneId);
+      const frameEntries = Array.isArray(e.referenceFrames)
+        ? e.referenceFrames
+        : Array.isArray(e.frames)
+          ? e.frames
+          : [];
+      for (const fr of frameEntries) {
+        if (fr && typeof fr === 'object' && typeof (fr as Record<string, unknown>).frameId === 'string') {
+          validFrameIds.add(String((fr as Record<string, unknown>).frameId));
         }
       }
     }
@@ -3884,6 +3934,13 @@ async function loadRefPackReferenceSets(projectDir: string): Promise<{
       if (typeof manifestRaw.videoHash === 'string' && manifestRaw.videoHash) {
         expectedVideoHash = manifestRaw.videoHash;
       }
+    } else if (
+      rawJson &&
+      typeof rawJson === 'object' &&
+      !Array.isArray(rawJson) &&
+      typeof (rawJson as Record<string, unknown>).videoHash === 'string'
+    ) {
+      expectedVideoHash = String((rawJson as Record<string, unknown>).videoHash);
     }
     return {
       validFrameIds: validFrameIds.size > 0 ? validFrameIds : undefined,
@@ -4171,12 +4228,27 @@ export async function generateProjectReferencePackV3(
   await fs.promises.mkdir(tempWorkDir, { recursive: true });
 
   const srtPath = path.join(dir, 'subtitles.srt');
-  const srtText =
-    typeof opts?.srtText === 'string' && opts.srtText.trim()
-      ? opts.srtText
-      : fs.existsSync(srtPath)
-        ? await fs.promises.readFile(srtPath, 'utf8').catch(() => undefined)
-        : undefined;
+  const hasExplicitSrt = typeof opts?.srtText === 'string' && opts.srtText.trim().length > 0;
+  const srtText = hasExplicitSrt
+    ? opts.srtText
+    : fs.existsSync(srtPath)
+      ? await fs.promises.readFile(srtPath, 'utf8').catch(() => undefined)
+      : undefined;
+  if (hasExplicitSrt && srtText) {
+    await fs.promises.mkdir(dir, { recursive: true });
+    await fs.promises.writeFile(srtPath, srtText, 'utf8').catch(() => {});
+  }
+  const effectiveSrtOffsetMs =
+    typeof opts?.srtOffsetMs === 'number' && Number.isFinite(opts.srtOffsetMs)
+      ? Math.max(-600_000, Math.min(600_000, Math.round(opts.srtOffsetMs)))
+      : (project.srtOffsetMs ?? 0);
+  const effectiveSrtDriftRatio =
+    typeof opts?.srtDriftRatio === 'number' &&
+    Number.isFinite(opts.srtDriftRatio) &&
+    opts.srtDriftRatio >= 0.9 &&
+    opts.srtDriftRatio <= 1.1
+      ? Number(opts.srtDriftRatio.toFixed(6))
+      : (project.srtDriftRatio ?? 1.0);
 
   const langNorm: 'ES' | 'LAT' | 'VOSE' | 'EN' =
     project.preferLang === 'EN'
@@ -4200,8 +4272,8 @@ export async function generateProjectReferencePackV3(
       workDir: tempWorkDir,
       outputDir: refOutputDir,
       srtText,
-      srtOffsetMs: opts?.srtOffsetMs ?? project.srtOffsetMs ?? 0,
-      srtDriftRatio: opts?.srtDriftRatio ?? project.srtDriftRatio ?? 1.0,
+      srtOffsetMs: effectiveSrtOffsetMs,
+      srtDriftRatio: effectiveSrtDriftRatio,
       profile: opts?.profile || 'light',
       rangeStartSec: opts?.rangeStartSec,
       rangeEndSec: opts?.rangeEndSec,
@@ -4217,6 +4289,8 @@ export async function generateProjectReferencePackV3(
       },
     });
 
+    project.srtOffsetMs = effectiveSrtOffsetMs;
+    project.srtDriftRatio = effectiveSrtDriftRatio;
     project.referencePackInfo = {
       packVersion: '3.0',
       profile: result.manifest.profile,
@@ -4231,6 +4305,9 @@ export async function generateProjectReferencePackV3(
     };
     project.outputs = {
       ...project.outputs,
+      ...(hasExplicitSrt
+        ? { srtUrl: `/api/cinestudio/projects/${encodeURIComponent(projectId)}/files/subtitles.srt` }
+        : {}),
       referencePackUrl: `/api/cinestudio/projects/${encodeURIComponent(projectId)}/reference-pack`,
     };
     project.updatedAt = Date.now();

@@ -30,7 +30,7 @@ CineStudio Pro 3.0 is a **deterministic local media preparation, validation, ref
    - 9:16 Safe Zone overlay (`Guías`) in preview for TikTok/Reels/Shorts + focus marker.
    - Default export profile: **720×1280 (9:16)**, H.264 (`libx264`, `yuv420p`, `SAR 1:1`, `+faststart`), CRF 24 (`light`, ~12–20 MB/min), AAC 128 kbps, two-pass EBU R128 `-14 LUFS` / `-1.0 dBTP` loudness normalization.
    - User-selected resolution always overrides JSON `export.resolution`.
-   - Supports **single-part re-render** (`POST /api/cinestudio/projects/:id/render` with `{ partNumber }`) leaving untouched parts and their QC intact.
+   - Supports **1 to 6 parts**, single-part re-render (`POST /api/cinestudio/projects/:id/render` with `{ partNumber }`) leaving untouched parts and their QC intact, and silent-video `visuals[]` fallback (`anullsrc`).
 7. **Post-Render Technical QC & Export ZIP**:
    - Runs real `ffprobe` + EBU R128 loudness measurement (`runTechnicalPartQc`) per rendered part.
    - Export ZIP bundles all rendered MP4 parts + `qa_report.json` + `optimized_script_v3.json` + `tiktok_seo.json`.

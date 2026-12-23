@@ -245,12 +245,17 @@ export function registerCineStudioRoutes(app: express.Application): void {
         res.status(400).json({ ok: false, error: 'ID inválido' });
         return;
       }
-      const updated = await patchCineStudioProject(id, req.body || {});
-      if (!updated) {
-        res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
-        return;
+      try {
+        const updated = await patchCineStudioProject(id, req.body || {});
+        if (!updated) {
+          res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+          return;
+        }
+        res.json({ ok: true, success: true, project: updated });
+      } catch (err) {
+        const msg = (err as Error)?.message || 'No se pudo actualizar el proyecto';
+        res.status(/renderiz/i.test(msg) ? 409 : 400).json({ ok: false, error: msg });
       }
-      res.json({ ok: true, success: true, project: updated });
     })
   );
 
@@ -980,7 +985,8 @@ export function registerCineStudioRoutes(app: express.Application): void {
         });
       } catch (err) {
         const msg = (err as Error)?.message || 'No se pudo generar el paquete visual V3';
-        res.status(/cancelad/i.test(msg) ? 499 : 502).json({ ok: false, error: msg });
+        const statusCode = /cancelad/i.test(msg) ? 499 : /inválid|rango/i.test(msg) ? 400 : 502;
+        res.status(statusCode).json({ ok: false, error: msg });
       }
     })
   );

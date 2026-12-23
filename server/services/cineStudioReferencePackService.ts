@@ -74,11 +74,12 @@ export interface GeneratedReferencePackV3Result {
   promptMarkdown: string;
 }
 
-const SRT_TS_RE = /(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})/;
+const SRT_TS_RE =
+  /(?:(\d{1,2}):)?(\d{1,2}):(\d{2})[,.](\d{1,3})\s*-->\s*(?:(\d{1,2}):)?(\d{1,2}):(\d{2})[,.](\d{1,3})/;
 
-function parseTsPartsToMs(h: string, m: string, s: string, ms: string): number {
+function parseTsPartsToMs(h: string | undefined, m: string, s: string, ms: string): number {
   return (
-    Number.parseInt(h, 10) * 3_600_000 +
+    (h ? Number.parseInt(h, 10) : 0) * 3_600_000 +
     Number.parseInt(m, 10) * 60_000 +
     Number.parseInt(s, 10) * 1_000 +
     Number.parseInt(ms.padEnd(3, '0'), 10)
@@ -122,6 +123,10 @@ export function parseSrtToCuesMs(srtText: string): ParsedSrtCueMs[] {
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean);
+    if (lines.length === 0) continue;
+    if (/^(?:WEBVTT(?:\s|$)|NOTE(?:\s|$)|STYLE$|REGION$)/i.test(lines[0])) {
+      continue;
+    }
     if (lines.length < 2) continue;
     const tsIdx = lines.findIndex((l) => SRT_TS_RE.test(l));
     if (tsIdx < 0) continue;
@@ -134,6 +139,7 @@ export function parseSrtToCuesMs(srtText: string): ParsedSrtCueMs[] {
       .slice(tsIdx + 1)
       .join(' ')
       .replace(/<[^>]+>/g, '')
+      .replace(/\{\\[^}]+\}/g, '')
       .replace(/\s+/g, ' ')
       .trim();
     if (!text) continue;
@@ -303,16 +309,26 @@ export async function probeVideoTechnicalMeta(
           const vStream = data.streams?.find((s) => s.codec_type === 'video');
           const aStream = data.streams?.find((s) => s.codec_type === 'audio');
           const durationSec = Number.parseFloat(String(data.format?.duration || '0'));
-          const rawRate = vStream?.avg_frame_rate || vStream?.r_frame_rate || '24/1';
-          const rateParts = rawRate.split('/');
-          const parsedFps =
-            rateParts.length === 2
-              ? Number.parseFloat(rateParts[0]) / Math.max(1, Number.parseFloat(rateParts[1]))
-              : Number.parseFloat(rawRate);
+          const parseFrameRateStr = (rawRate?: string): number | null => {
+            if (!rawRate || typeof rawRate !== 'string') return null;
+            const trimmed = rawRate.trim();
+            if (!trimmed || trimmed === '0/0') return null;
+            const parts = trimmed.split('/');
+            let val = 0;
+            if (parts.length === 2) {
+              const num = Number.parseFloat(parts[0]);
+              const den = Number.parseFloat(parts[1]);
+              if (!Number.isFinite(num) || !Number.isFinite(den) || den <= 0) return null;
+              val = num / den;
+            } else {
+              val = Number.parseFloat(trimmed);
+            }
+            return Number.isFinite(val) && val >= 10 && val <= 120 ? Number(val.toFixed(3)) : null;
+          };
           const safeFps =
-            Number.isFinite(parsedFps) && parsedFps >= 10 && parsedFps <= 120
-              ? Number(parsedFps.toFixed(3))
-              : 24;
+            parseFrameRateStr(vStream?.avg_frame_rate) ??
+            parseFrameRateStr(vStream?.r_frame_rate) ??
+            24;
 
           resolve({
             durationMs: Number.isFinite(durationSec) && durationSec > 0 ? Math.round(durationSec * 1000) : 0,
@@ -474,9 +490,35 @@ export async function generateReferencePackV3(
       ? opts.srtDriftRatio
       : 1.0;
 
+  if (
+    typeof opts.rangeStartSec === 'number' &&
+    typeof opts.rangeEndSec === 'number' &&
+    Number.isFinite(opts.rangeStartSec) &&
+    Number.isFinite(opts.rangeEndSec) &&
+    opts.rangeEndSec <= opts.rangeStartSec
+  ) {
+    throw new Error('El rango del paquete visual es inválido: el segundo final debe ser mayor que el inicial.');
+  }
+  if (
+    typeof opts.refineStartSec === 'number' &&
+    typeof opts.refineEndSec === 'number' &&
+    Number.isFinite(opts.refineStartSec) &&
+    Number.isFinite(opts.refineEndSec) &&
+    opts.refineEndSec <= opts.refineStartSec
+  ) {
+    throw new Error('El rango de refinamiento puntual es inválido: el fin debe ser mayor que el inicio.');
+  }
+
   await fs.promises.mkdir(opts.outputDir, { recursive: true });
   const sheetsDir = path.join(opts.outputDir, 'contact_sheets');
+  await fs.promises.rm(sheetsDir, { recursive: true, force: true }).catch(() => {});
   await fs.promises.mkdir(sheetsDir, { recursive: true });
+  const existingOutEntries = await fs.promises.readdir(opts.outputDir).catch(() => []);
+  await Promise.all(
+    existingOutEntries
+      .filter((name) => /^reference_pack_v3.*\.zip$/i.test(name) || name === 'subtitles_aligned.srt')
+      .map((name) => fs.promises.rm(path.join(opts.outputDir, name), { force: true }).catch(() => {}))
+  );
   const tempFramesDir = path.join(opts.workDir, `refpack_tmp_${Date.now()}`);
   await fs.promises.mkdir(tempFramesDir, { recursive: true });
 
@@ -599,6 +641,16 @@ export async function generateReferencePackV3(
           ...(cutScoreMap.has(sMs) ? { cutScore: cutScoreMap.get(sMs) } : {}),
         });
       }
+    }
+
+    if (rawShots.length === 0 && rangeEndMs > rangeStartMs) {
+      rawShots.push({
+        sceneId: 'scene_001',
+        shotIndex: 1,
+        startMs: rangeStartMs,
+        endMs: rangeEndMs,
+        cutDetected: false,
+      });
     }
 
     // Plan frame extraction timestamps: cut start/mid/end + periodic + optional refined interval

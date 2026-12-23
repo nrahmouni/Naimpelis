@@ -211,11 +211,22 @@ interface GeneratedRefPackPayload {
 
 export function CineStudioReferencePackV3Panel(props: {
   project: CineStudioProject;
+  liveSrtText?: string;
+  liveSrtOffsetMs?: number;
+  liveSrtDriftRatio?: number;
   notify: (msg: string) => void;
   onVerifiedDownload: (url: string, fileName: string, key: string) => Promise<void>;
   downloadingKey: string | null;
 }) {
-  const { project, notify, onVerifiedDownload, downloadingKey } = props;
+  const {
+    project,
+    liveSrtText,
+    liveSrtOffsetMs,
+    liveSrtDriftRatio,
+    notify,
+    onVerifiedDownload,
+    downloadingKey,
+  } = props;
   const [profile, setProfile] = useState<CineStudioV3RefPackProfile>('light');
   const [budgetMb, setBudgetMb] = useState<number>(20);
   const [rangeStartSec, setRangeStartSec] = useState<string>('');
@@ -236,6 +247,16 @@ export function CineStudioReferencePackV3Panel(props: {
       pollTimerRef.current = null;
     }
   };
+
+  useEffect(() => {
+    genAbortRef.current?.abort();
+    stopPolling();
+    setGenerated(null);
+    setBusy(false);
+    setProgressPct(0);
+    setProgressMsg('');
+    setShowIndividualFiles(false);
+  }, [project.id]);
 
   useEffect(() => {
     return () => {
@@ -265,6 +286,36 @@ export function CineStudioReferencePackV3Panel(props: {
 
   const handleGenerate = async () => {
     if (busy) return;
+    const startNum = rangeStartSec.trim() ? Number(rangeStartSec) : undefined;
+    const endNum = rangeEndSec.trim() ? Number(rangeEndSec) : undefined;
+    const refineStartNum = refineStartSec.trim() ? Number(refineStartSec) : undefined;
+    const refineEndNum = refineEndSec.trim() ? Number(refineEndSec) : undefined;
+
+    if (
+      startNum !== undefined &&
+      endNum !== undefined &&
+      Number.isFinite(startNum) &&
+      Number.isFinite(endNum) &&
+      endNum <= startNum
+    ) {
+      notify('El segundo final ("Hasta") debe ser mayor que el inicial ("Desde").');
+      return;
+    }
+    if ((refineStartNum !== undefined) !== (refineEndNum !== undefined)) {
+      notify('Indica tanto inicio como fin para el refinamiento puntual.');
+      return;
+    }
+    if (
+      refineStartNum !== undefined &&
+      refineEndNum !== undefined &&
+      Number.isFinite(refineStartNum) &&
+      Number.isFinite(refineEndNum) &&
+      refineEndNum <= refineStartNum
+    ) {
+      notify('El fin del refinamiento debe ser mayor que su inicio.');
+      return;
+    }
+
     genAbortRef.current?.abort();
     const ctrl = new AbortController();
     genAbortRef.current = ctrl;
@@ -285,18 +336,23 @@ export function CineStudioReferencePackV3Panel(props: {
     }, 1000);
 
     try {
-      const startNum = rangeStartSec.trim() ? Number(rangeStartSec) : undefined;
-      const endNum = rangeEndSec.trim() ? Number(rangeEndSec) : undefined;
-      const refineStartNum = refineStartSec.trim() ? Number(refineStartSec) : undefined;
-      const refineEndNum = refineEndSec.trim() ? Number(refineEndSec) : undefined;
+      const effectiveOffsetMs =
+        typeof liveSrtOffsetMs === 'number' && Number.isFinite(liveSrtOffsetMs)
+          ? liveSrtOffsetMs
+          : (project.srtOffsetMs ?? 0);
+      const effectiveDriftRatio =
+        typeof liveSrtDriftRatio === 'number' && Number.isFinite(liveSrtDriftRatio)
+          ? liveSrtDriftRatio
+          : (project.srtDriftRatio ?? 1.0);
       const res = await fetch(`/api/cinestudio/projects/${encodedId}/reference-pack`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           profile,
           budgetMb,
-          srtOffsetMs: project.srtOffsetMs ?? 0,
-          srtDriftRatio: project.srtDriftRatio ?? 1.0,
+          ...(liveSrtText && liveSrtText.trim() ? { srtText: liveSrtText } : {}),
+          srtOffsetMs: effectiveOffsetMs,
+          srtDriftRatio: effectiveDriftRatio,
           ...(typeof startNum === 'number' && Number.isFinite(startNum) && startNum >= 0
             ? { rangeStartSec: startNum }
             : {}),
@@ -622,7 +678,7 @@ export function CineStudioQaAndRepairV3Panel(props: {
   if (!report) return null;
 
   const detectedReimportVersion = (() => {
-    const trimmed = reimportText.trim();
+    const trimmed = reimportText.replace(/^\uFEFF/, '').trim();
     if (!trimmed) return null;
     try {
       const parsed = JSON.parse(trimmed) as unknown;
@@ -890,7 +946,11 @@ export function CineStudioQaAndRepairV3Panel(props: {
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) {
-                    void file.text().then((txt) => setReimportText(txt));
+                    if (file.size > 520_000) {
+                      notify('Archivo JSON demasiado grande (máximo 520 KB).');
+                    } else {
+                      void file.text().then((txt) => setReimportText(txt));
+                    }
                   }
                   e.target.value = '';
                 }}

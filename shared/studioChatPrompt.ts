@@ -82,6 +82,7 @@ export interface ParsedExternalRecapSegment {
   focus?: CineStudioSceneFocus;
   sceneRefId?: string;
   isFlashforward?: boolean;
+  allowReuse?: boolean;
   verification?: CineStudioShotVerification;
   visuals?: CineStudioSceneVisualShot[];
 }
@@ -502,6 +503,7 @@ export function parseTimestampToSeconds(raw: unknown): number | null {
 
 function extractFirstJsonObject(raw: string): string {
   const trimmed = raw
+    .replace(/^\uFEFF/, '')
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
@@ -845,9 +847,25 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
   const warnings: string[] = [];
   const parts: ParsedExternalRecapPart[] = [];
   const flatSegments: ParsedExternalRecapSegment[] = [];
+  const usedSegmentIds = new Set<string>();
   let narratorCount = 0;
   let clipCount = 0;
   let estimatedDurationSec = 0;
+
+  const allocUniqueSegId = (baseId: string): string => {
+    const clean = baseId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48) || 'seg';
+    if (!usedSegmentIds.has(clean)) {
+      usedSegmentIds.add(clean);
+      return clean;
+    }
+    let suffix = 2;
+    while (usedSegmentIds.has(`${clean.slice(0, 40)}_${suffix}`)) {
+      suffix += 1;
+    }
+    const deduped = `${clean.slice(0, 40)}_${suffix}`;
+    usedSegmentIds.add(deduped);
+    return deduped;
+  };
 
   const cappedParts = rawParts.slice(0, 6);
   if (rawParts.length > 6) {
@@ -885,7 +903,7 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
     let segCounter = 0;
 
     for (const rawSeg of rawSegs) {
-      if (flatSegments.length >= 96) {
+      if (flatSegments.length + builtPartSegments.length >= 96) {
         warnings.push('Límite de 96 segmentos alcanzado; el resto se omitió.');
         break;
       }
@@ -893,7 +911,7 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
       const seg = rawSeg as Record<string, unknown>;
       segCounter += 1;
 
-      const segId = cleanLine(seg.id, 48) || `p${pIdx + 1}_s${segCounter}`;
+      const segId = allocUniqueSegId(cleanLine(seg.id, 48) || `p${pIdx + 1}_s${segCounter}`);
       const emotion = normalizeEmotion(seg.emotion);
       const emphasisWords = Array.isArray(seg.emphasisWords)
         ? seg.emphasisWords
@@ -1061,7 +1079,6 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
             ...(segFraming ? { framing: segFraming } : {}),
           };
           builtPartSegments.push(item);
-          flatSegments.push(item);
           narratorCount += 1;
           estimatedDurationSec += cutDur;
         }
@@ -1082,6 +1099,13 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
           : parsedVisuals[0]?.sceneId;
       const segIsFlashforward =
         seg.isFlashforward === true || parsedVisuals.some((v) => v.isFlashforward === true);
+      const segAllowReuse =
+        seg.allowReuse === true ||
+        (Array.isArray(seg.visuals) &&
+          seg.visuals.some(
+            (entry) =>
+              Boolean(entry && typeof entry === 'object' && (entry as Record<string, unknown>).allowReuse === true)
+          ));
 
       const item: ParsedExternalRecapSegment = {
         id: segId,
@@ -1100,11 +1124,11 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         ...(segFocus ? { focus: segFocus } : {}),
         ...(segSceneRefId ? { sceneRefId: segSceneRefId } : {}),
         ...(segIsFlashforward ? { isFlashforward: true } : {}),
+        ...(segAllowReuse ? { allowReuse: true } : {}),
         ...(segVerification ? { verification: segVerification } : {}),
         ...(parsedVisuals.length > 0 ? { visuals: parsedVisuals } : {}),
       };
       builtPartSegments.push(item);
-      flatSegments.push(item);
       if (segType === 'narrator') narratorCount += 1;
       else clipCount += 1;
       estimatedDurationSec += clampedDur;
@@ -1151,8 +1175,13 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
       : undefined;
 
     if (builtPartSegments.length > 0) {
+      const assignedPartIndex = parts.length;
+      for (const segItem of builtPartSegments) {
+        segItem.partIndex = assignedPartIndex;
+        flatSegments.push(segItem);
+      }
       parts.push({
-        partNumber: pIdx + 1,
+        partNumber: assignedPartIndex + 1,
         hookTitle,
         targetDurationSec,
         cliffhanger,

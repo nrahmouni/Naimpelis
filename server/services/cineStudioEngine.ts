@@ -1413,7 +1413,7 @@ export async function analyzeMovieWithGeminiVisionAndScript(opts: {
   screenplayText?: string;
   tmdbTagline?: string;
   genres?: string[];
-  partCount: 2 | 3 | 4 | 5 | 6;
+  partCount: 1 | 2 | 3 | 4 | 5 | 6;
   targetDurationMin: number;
   narrativeStyle: CineStudioNarrativeStyle;
   spoilerFree: boolean;
@@ -2026,6 +2026,8 @@ export function buildFramingVideoFilter(opts: {
   fastCamera?: boolean;
   focus?: CineStudioSceneFocus;
   blackBarCrop?: string | null;
+  sourceWidth?: number;
+  sourceHeight?: number;
 }): string {
   const { aspectRatio, targetW, targetH, pan, dynamicZoom } = opts;
   const vPrep = opts.blackBarCrop ? `${opts.vPrep},${opts.blackBarCrop}` : opts.vPrep;
@@ -2033,6 +2035,12 @@ export function buildFramingVideoFilter(opts: {
   const zoomW = Math.round((targetW * zoomFactor) / 2) * 2;
   const zoomH = Math.round((targetH * zoomFactor) / 2) * 2;
   const fgColorSuffix = opts.fgColorFilter ? `,${opts.fgColorFilter}` : '';
+  const srcIsPortrait = Boolean(
+    opts.sourceWidth &&
+      opts.sourceHeight &&
+      opts.sourceWidth > 0 &&
+      opts.sourceHeight > opts.sourceWidth * 1.05
+  );
 
   // Auto-upgrade two_subjects or wide focus in smart_pan to cinematic_hybrid so faces aren't cut off
   const reframeMode: CineStudioReframeMode =
@@ -2048,7 +2056,7 @@ export function buildFramingVideoFilter(opts: {
     durationSec: opts.durationSec,
   });
 
-  if (aspectRatio === '9:16' && reframeMode === 'full_vertical') {
+  if (aspectRatio === '9:16' && (reframeMode === 'full_vertical' || (srcIsPortrait && reframeMode === 'cinematic_hybrid'))) {
     const camFilter = opts.applyCamera
       ? buildCameraMotionFilter({
           camera: opts.camera,
@@ -2058,7 +2066,7 @@ export function buildFramingVideoFilter(opts: {
           fastMode: opts.fastCamera,
         })
       : '';
-    return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${targetW}:${targetH}:max(0\\,min(iw-${targetW}\\,(iw-${targetW})*${focusPan.xFracExpr})):(ih-${targetH})/2,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
+    return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${targetW}:${targetH}:max(0\\,min(iw-${targetW}\\,(iw-${targetW})*${focusPan.xFracExpr})):(ih-${targetH})/2${fgColorSuffix},setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
   }
 
   if (aspectRatio === '9:16' && reframeMode === 'smart_pan') {
@@ -2110,7 +2118,7 @@ export function buildFramingVideoFilter(opts: {
           fastMode: opts.fastCamera,
         })
       : '';
-    return `[0:v]${vPrep},scale=${zoomW}:-2:force_original_aspect_ratio=decrease:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
+    return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=decrease:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2,pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
   }
 
   if (aspectRatio === '9:16') {
@@ -2127,7 +2135,7 @@ export function buildFramingVideoFilter(opts: {
     return (
       `[0:v]${vPrep},split=2[bg][fg];` +
       `[bg]scale=96:170:force_original_aspect_ratio=increase,crop=96:170,boxblur=6:1,eq=brightness=-0.28:saturation=0.72,scale=${targetW}:${targetH}:flags=fast_bilinear,setsar=1[bgblur];` +
-      `[fg]scale=${zoomW}:-2:force_original_aspect_ratio=decrease:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:0${fgColorSuffix},setsar=1[fgsc];` +
+      `[fg]scale=${zoomW}:${zoomH}:force_original_aspect_ratio=decrease:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2${fgColorSuffix},setsar=1[fgsc];` +
       `[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`
     );
   }
@@ -2153,6 +2161,7 @@ async function renderMultiVisualTrackIfPresent(opts: {
   workDir: string;
   ffmpegThreads?: number;
   hlsSegmentCache?: HlsSegmentCache;
+  sourceSpecCache?: { value: ClipVideoSpec | null };
   signal?: AbortSignal;
 }): Promise<string | null> {
   if (!opts.visuals || opts.visuals.length < 2) return null;
@@ -2214,8 +2223,9 @@ async function renderMultiVisualTrackIfPresent(opts: {
               )
             : null;
           const initBuf = sanitizeFetchedMediaSegment(rawInitBuf, true);
+          const segCap = Math.max(8, Math.ceil(sourceReadDur / 1.5) + 2);
           const downloaded = await Promise.all(
-            matchingSegs.slice(0, 6).map((s) =>
+            matchingSegs.slice(0, segCap).map((s) =>
               fetchCachedHlsBinary(s.url, opts.hlsTimeline!.headers, opts.hlsSegmentCache)
             )
           );
@@ -2235,6 +2245,15 @@ async function renderMultiVisualTrackIfPresent(opts: {
           }
         }
       }
+
+      let shotSpec = opts.sourceSpecCache?.value ?? null;
+      if (!shotSpec && shotIsLocal) {
+        shotSpec = await probeClipVideoSpec(shotInput).catch(() => null);
+        if (shotSpec && opts.sourceSpecCache && !opts.sourceSpecCache.value) {
+          opts.sourceSpecCache.value = shotSpec;
+        }
+      }
+      const shotHasAudio = shotSpec ? Boolean(shotSpec.hasAudio) : true;
 
       const vRateSuffix = Math.abs(shotRate - 1) > 0.02 ? `,setpts=${(1 / shotRate).toFixed(3)}*PTS` : '';
       const aRateSuffix = Math.abs(shotRate - 1) > 0.02 ? `,atempo=${shotRate.toFixed(3)}` : '';
@@ -2259,7 +2278,13 @@ async function renderMultiVisualTrackIfPresent(opts: {
         applyCamera: true,
         focus: v.focus,
         blackBarCrop: opts.blackBarCrop,
+        sourceWidth: shotSpec?.width,
+        sourceHeight: shotSpec?.height,
       });
+
+      const audioBranch = shotHasAudio
+        ? `[0:a]${aPrep},aformat=sample_rates=48000:channel_layouts=stereo,apad[aout]`
+        : `[1:a]atrim=duration=${shotDur.toFixed(2)},aformat=sample_rates=48000:channel_layouts=stereo[aout]`;
 
       const subArgs: string[] = [
         '-y',
@@ -2269,10 +2294,11 @@ async function renderMultiVisualTrackIfPresent(opts: {
         ...(shotSeek > 0.1 ? ['-ss', shotSeek.toFixed(2)] : []),
         '-i',
         shotInput,
+        ...(shotHasAudio ? [] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']),
         '-t',
         shotDur.toFixed(2),
         '-filter_complex',
-        `${vGraph};[vbase]fps=${targetFps}[vout];[0:a]${aPrep},aformat=sample_rates=48000:channel_layouts=stereo,apad[aout]`,
+        `${vGraph};[vbase]fps=${targetFps}[vout];${audioBranch}`,
         '-map',
         '[vout]',
         '-map',
@@ -2485,6 +2511,7 @@ export async function renderCineStudioSceneClip(opts: {
       workDir: opts.workDir,
       ffmpegThreads: effectiveThreads,
       hlsSegmentCache: opts.hlsSegmentCache,
+      sourceSpecCache: opts.sourceSpecCache,
       signal: opts.signal,
     });
   }
@@ -2827,6 +2854,8 @@ export async function renderCineStudioSceneClip(opts: {
           fgColorFilter: applyColorOnFg ? colorFilter : undefined,
           focus: opts.scene.focus,
           blackBarCrop: detectedBlackBarCrop,
+          sourceWidth: srcSpec?.width,
+          sourceHeight: srcSpec?.height,
         })
       );
     }
@@ -3660,7 +3689,6 @@ export async function renderIntroCardMp4(opts: {
     bold: false,
   });
 
-  const hasLogo = fs.existsSync(LOGO_MARK_PATH);
   const vf = `[0:v]fade=t=in:st=0:d=0.4,fade=t=out:st=1.9:d=0.4,${drawTitle},${drawSub}[vout]`;
   const maxRate = opts.resolution === '1080p' ? '2600k' : '1800k';
   const bufSize = opts.resolution === '1080p' ? '5200k' : '3600k';
@@ -3676,7 +3704,6 @@ export async function renderIntroCardMp4(opts: {
     'lavfi',
     '-i',
     'anullsrc=r=48000:cl=stereo',
-    ...(hasLogo ? ['-i', LOGO_MARK_PATH] : []),
     '-t',
     '2.4',
     '-filter_complex',

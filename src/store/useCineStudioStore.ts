@@ -221,6 +221,9 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       if (res.ok) {
         const json = (await res.json()) as { project?: CineStudioProject };
         if (json.project) applyProjectState(json.project);
+      } else {
+        const json = (await res.json().catch(() => ({}))) as { error?: string };
+        if (json.error) set({ error: json.error });
       }
     } finally {
       set({ savingPatch: false });

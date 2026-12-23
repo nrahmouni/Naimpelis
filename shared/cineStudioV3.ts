@@ -1541,6 +1541,8 @@ export function validateCineStudioV3Script(
   let hasResolutionInLastPart = false;
   const sanitizedParts: CineStudioV3Part[] = [];
 
+  const seenPartNumbers = new Set<number>();
+
   for (let pIdx = 0; pIdx < rawParts.length; pIdx += 1) {
     const rawPart = rawParts[pIdx];
     if (!rawPart || typeof rawPart !== 'object' || Array.isArray(rawPart)) {
@@ -1556,10 +1558,33 @@ export function validateCineStudioV3Script(
     }
 
     const pObj = rawPart as Record<string, unknown>;
-    const partNum =
-      typeof pObj.part === 'number' && Number.isInteger(pObj.part) && pObj.part >= 1 && pObj.part <= 6
-        ? pObj.part
-        : pIdx + 1;
+    const rawPartNum = pObj.part;
+    const hasValidPartNum =
+      typeof rawPartNum === 'number' &&
+      Number.isInteger(rawPartNum) &&
+      rawPartNum >= 1 &&
+      rawPartNum <= 6;
+    const partNum = hasValidPartNum ? (rawPartNum as number) : pIdx + 1;
+    if (!migratedFrom && rawPartNum !== undefined && !hasValidPartNum) {
+      issues.push({
+        severity: 'error',
+        part: partNum,
+        segmentId: `part_${partNum}`,
+        code: 'INVALID_PART_NUMBER',
+        message: `Número de parte inválido (${String(rawPartNum)}). Debe ser entero entre 1 y 6.`,
+        suggestedAction: 'Numera las partes secuencialmente (1, 2, 3...).',
+      });
+    } else if (!migratedFrom && seenPartNumbers.has(partNum)) {
+      issues.push({
+        severity: 'error',
+        part: partNum,
+        segmentId: `part_${partNum}`,
+        code: 'DUPLICATE_PART_NUMBER',
+        message: `Número de parte duplicado: part=${partNum}.`,
+        suggestedAction: 'Asigna números de parte únicos y consecutivos (1, 2, 3...).',
+      });
+    }
+    seenPartNumbers.add(partNum);
 
     if (!migratedFrom) {
       for (const k of Object.keys(pObj)) {

@@ -313,6 +313,62 @@ describe('studioChatPrompt helpers', () => {
     ]);
     expect(parsed.parts[0].tiktok?.pinnedComment).toContain('In Time (2011)');
   });
+
+  it('strips UTF-8 BOM, deduplicates colliding segment IDs, reindexes skipped empty parts, and preserves allowReuse', () => {
+    const rawWithBom =
+      '\uFEFF' +
+      JSON.stringify({
+        schemaVersion: '3.0',
+        movie: 'BOM Film',
+        year: 2024,
+        parts: [
+          {
+            part: 1,
+            hookTitle: 'Parte 1',
+            segments: [
+              {
+                id: 'dup_id',
+                type: 'clip',
+                start: '00:00:02.000',
+                end: '00:00:05.000',
+                allowReuse: true,
+                dialogue: 'Primera línea',
+              },
+              {
+                id: 'dup_id',
+                type: 'narrator',
+                text: 'Narración con ID colisionado',
+                visuals: [{ start: '00:00:06.000', end: '00:00:09.000' }],
+              },
+            ],
+          },
+          {
+            part: 2,
+            hookTitle: 'Parte vacía omitida',
+            segments: [],
+          },
+          {
+            part: 3,
+            hookTitle: 'Parte 3 reindexada',
+            segments: [
+              {
+                id: 'p3_s1',
+                type: 'clip',
+                start: '00:00:12.000',
+                end: '00:00:15.000',
+                dialogue: 'Tercera parte',
+              },
+            ],
+          },
+        ],
+      });
+
+    const parsed = parseExternalRecapScriptJson(rawWithBom);
+    expect(parsed.parts).toHaveLength(2);
+    expect(parsed.parts[0].segments[0].id).toBe('dup_id');
+    expect(parsed.parts[0].segments[1].id).not.toBe('dup_id');
+    expect(parsed.parts[0].segments[0].allowReuse).toBe(true);
+    expect(parsed.parts[1].partNumber).toBe(2);
+    expect(parsed.parts[1].segments[0].partIndex).toBe(1);
+  });
 });
-
-

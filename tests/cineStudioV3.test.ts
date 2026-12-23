@@ -20,6 +20,8 @@ import {
   buildProjectV3QaReport,
   deleteCineStudioProject,
   getCineStudioProject,
+  loadRefPackReferenceSets,
+  reimportCorrectedScriptJson,
   resolveSafeProjectFilePath,
   startCineStudioProjectRender,
 } from '../server/services/cineStudioProjectService';
@@ -1090,4 +1092,290 @@ describe('CineStudio Pro 3.0 — Schema, Reference Pack V3, QA Gate, Reframing &
       }
     }
   }, 150_000);
+
+  it('handles edge cases: hourless WebVTT/ASS tags, canonical scene_index validation, inverted range rejection, stale cleanup, portrait framing, silent multi-visuals, and 1-part + reimport', async () => {
+    // 1. Hourless WebVTT + NOTE/STYLE/REGION + ASS override tags
+    const vttInput = [
+      'WEBVTT',
+      '',
+      'NOTE comment ignored',
+      'ignore line',
+      '',
+      'STYLE',
+      '::cue { color: white; }',
+      '',
+      '00:12.500 --> 00:15.200 align:start line:85%',
+      '{\\pos(100,200)}<i>Hola</i> mundo',
+      '',
+    ].join('\n');
+    const cues = parseSrtToCuesMs(vttInput);
+    expect(cues).toHaveLength(1);
+    expect(cues[0].startMs).toBe(12_500);
+    expect(cues[0].endMs).toBe(15_200);
+    expect(cleanDialogueSubtitleText(cues[0].text)).toBe('Hola mundo');
+
+    // 2. Part number validation: INVALID_PART_NUMBER and DUPLICATE_PART_NUMBER
+    const badPartsRes = validateCineStudioV3Script(
+      {
+        schemaVersion: '3.0',
+        movie: 'Parts Edge',
+        parts: [
+          {
+            part: 2,
+            hookTitle: 'Dup A',
+            segments: [
+              { id: 'p2_a', type: 'clip', start: '00:00:01.000', end: '00:00:03.000', verification: { status: 'unverified', referenceIds: [] } },
+            ],
+          },
+          {
+            part: 2,
+            hookTitle: 'Dup B',
+            segments: [
+              { id: 'p2_b', type: 'clip', start: '00:00:04.000', end: '00:00:06.000', verification: { status: 'unverified', referenceIds: [] } },
+            ],
+          },
+          {
+            part: 9,
+            hookTitle: 'Bad num',
+            segments: [
+              { id: 'p9_a', type: 'clip', start: '00:00:07.000', end: '00:00:09.000', verification: { status: 'unverified', referenceIds: [] } },
+            ],
+          },
+        ],
+      },
+      { sourceDurationSec: 30 }
+    );
+    const partIssueCodes = new Set(badPartsRes.issues.map((i) => i.code));
+    expect(partIssueCodes.has('DUPLICATE_PART_NUMBER')).toBe(true);
+    expect(partIssueCodes.has('INVALID_PART_NUMBER')).toBe(true);
+
+    // 3. Canonical { videoHash, scenes: [...] } scene_index.json loading & QA detection
+    const canonicalProjDir = path.join(tmpRoot, 'canonical_qa_proj');
+    const canonicalRefDir = path.join(canonicalProjDir, 'refpack');
+    await fs.promises.mkdir(canonicalRefDir, { recursive: true });
+    await fs.promises.writeFile(
+      path.join(canonicalRefDir, 'manifest.json'),
+      JSON.stringify({ videoHash: 'hash_canon_v3' }),
+      'utf8'
+    );
+    await fs.promises.writeFile(
+      path.join(canonicalRefDir, 'scene_index.json'),
+      JSON.stringify({
+        videoHash: 'hash_canon_v3',
+        scenes: [
+          {
+            sceneId: 'scene_001',
+            referenceFrames: [{ frameId: 'F0001' }, { frameId: 'F0002' }],
+          },
+        ],
+      }),
+      'utf8'
+    );
+    const refSets = await loadRefPackReferenceSets(canonicalProjDir);
+    expect(refSets.expectedVideoHash).toBe('hash_canon_v3');
+    expect(refSets.validSceneIds?.has('scene_001')).toBe(true);
+    expect(refSets.validFrameIds?.has('F0001')).toBe(true);
+
+    // 4. Portrait video framing in cinematic_hybrid uses portrait branch cleanly
+    const portraitFilter = buildFramingVideoFilter({
+      aspectRatio: '9:16',
+      reframeMode: 'cinematic_hybrid',
+      targetW: 720,
+      targetH: 1280,
+      vPrep: 'fps=24',
+      pan: 0.5,
+      dynamicZoom: false,
+      durationSec: 3,
+      applyCamera: false,
+      sourceWidth: 720,
+      sourceHeight: 1280,
+    });
+    expect(portraitFilter).not.toContain('boxblur=');
+    expect(portraitFilter).toContain('force_original_aspect_ratio=increase');
+
+    // 5. Inverted range rejection & stale artifact cleanup in generateReferencePackV3
+    const staleOutDir = path.join(tmpRoot, 'stale_ref_out');
+    const staleSheetsDir = path.join(staleOutDir, 'contact_sheets');
+    await fs.promises.mkdir(staleSheetsDir, { recursive: true });
+    await fs.promises.writeFile(path.join(staleSheetsDir, 'sheet_999.jpg'), 'stale');
+    await fs.promises.writeFile(path.join(staleOutDir, 'reference_pack_v3_vol99.zip'), 'stale');
+
+    await expect(
+      generateReferencePackV3({
+        projectId: 'bad_range',
+        movieTitle: 'Bad Range',
+        sourceUrl: synthVideoPath,
+        workDir: path.join(tmpRoot, 'stale_ref_work'),
+        outputDir: staleOutDir,
+        rangeStartSec: 12,
+        rangeEndSec: 5,
+      })
+    ).rejects.toThrow(/rango/i);
+
+    const regenPack = await generateReferencePackV3({
+      projectId: 'clean_regen',
+      movieTitle: 'Clean Regen',
+      sourceUrl: synthVideoPath,
+      workDir: path.join(tmpRoot, 'clean_regen_work'),
+      outputDir: staleOutDir,
+      rangeStartSec: 0,
+      rangeEndSec: 6,
+      profile: 'light',
+    });
+    expect(regenPack.scenes.length).toBeGreaterThanOrEqual(1);
+    expect(fs.existsSync(path.join(staleSheetsDir, 'sheet_999.jpg'))).toBe(false);
+    expect(fs.existsSync(path.join(staleOutDir, 'reference_pack_v3_vol99.zip'))).toBe(false);
+
+    // 6. Multi-visuals scene render on silent input video (letterboxVideoPath has NO audio stream)
+    const silentVisualOut = path.join(tmpRoot, 'silent_multivisual.mp4');
+    const silentVisualWork = path.join(tmpRoot, 'silent_multivisual_work');
+    await fs.promises.mkdir(silentVisualWork, { recursive: true });
+    const silentRes = await renderCineStudioSceneClip({
+      sourceUrl: letterboxVideoPath,
+      headersArgs: [],
+      hlsTimeline: null,
+      scene: {
+        id: 'silent_mv_1',
+        partIndex: 0,
+        actTitle: 'Silent Multi Visual',
+        sourceStartSec: 0.2,
+        sourceDurationSec: 2.2,
+        trimInSec: 0,
+        trimOutSec: 0,
+        speed: 1,
+        transition: 'cut',
+        narrationText: '',
+        subtitleText: 'Sin audio fuente',
+        keepOriginalDialogue: true,
+        narrationDelaySec: 0,
+        originalVolume: 1,
+        focalPanRatio: 0.5,
+        audioPeakScore: 0.5,
+        sceneSummary: 'Silent multi visual test',
+        visuals: [
+          { startSec: 0.2, durationSec: 1.0, camera: 'static', panRatio: 0.5 },
+          { startSec: 1.4, durationSec: 1.1, camera: 'zoom_in', panRatio: 0.5 },
+        ],
+      },
+      project: {
+        id: 'csp_silent_mv',
+        title: 'Silent MV',
+        preferLang: 'ES',
+        partCount: 1,
+        targetDurationMin: 1,
+        aspectRatio: '9:16',
+        resolution: '720p',
+        narrativeStyle: 'viral_fast',
+        spoilerFree: false,
+        colorGrade: 'none',
+        subtitlePreset: 'viral_karaoke',
+        reframeMode: 'smart_pan',
+        introCardEnabled: false,
+        watermarkEnabled: false,
+        watermarkText: 'TEST',
+        musicMood: 'none',
+        musicVolume: 0,
+        duckingEnabled: true,
+        narrationEnabled: false,
+        voiceProvider: 'edge',
+        voiceId: 'es-ES-AlvaroNeural',
+        voiceRate: 1.0,
+        exportDualVertical: false,
+        status: 'ready',
+        progressPct: 100,
+        statusMessage: 'ok',
+        candidatePool: [],
+        scenes: [],
+        outputs: { parts: [] },
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+      workDir: silentVisualWork,
+      outputPath: silentVisualOut,
+    });
+    expect(silentRes.ok).toBe(true);
+    expect(fs.existsSync(silentVisualOut)).toBe(true);
+
+    // 7. Single-part V3 E2E (1 part + opening flashforward < 3s + short 1.8s clip) + reimport stale MP4 cleanup
+    const onePartScript: CineStudioV3Script = {
+      schemaVersion: '3.0',
+      movie: 'One Part E2E',
+      year: 2026,
+      export: {
+        resolution: '720x1280',
+        qualityProfile: 'light',
+        separateParts: true,
+        includeCombinedVideo: false,
+      },
+      parts: [
+        {
+          part: 1,
+          hookTitle: 'Gancho flashforward',
+          segments: [
+            {
+              id: 'p1_ff',
+              type: 'clip',
+              start: '00:00:20.000',
+              end: '00:00:21.800',
+              isFlashforward: true,
+              dialogue: 'Inicio en el futuro',
+              verification: { status: 'unverified', referenceIds: [] },
+            },
+            {
+              id: 'p1_s1',
+              type: 'clip',
+              start: '00:00:00.500',
+              end: '00:00:04.200',
+              dialogue: 'Escena uno cronológica',
+              verification: { status: 'unverified', referenceIds: [] },
+            },
+          ],
+        },
+      ],
+    };
+
+    let onePartId = '';
+    try {
+      const onePartProj = await analyzeAndCreateCineStudioProject(
+        {
+          title: 'One Part E2E',
+          preferLang: 'ES',
+          partCount: 1,
+          resolution: '720x1280',
+          aspectRatio: '9:16',
+          reframeMode: 'smart_pan',
+          exportQualityProfile: 'light',
+          narrationEnabled: false,
+          musicMood: 'none',
+          editorialEvidence: true,
+          externalScriptJson: JSON.stringify(onePartScript),
+        },
+        { internalLocalFilePath: synthVideoPath }
+      );
+      onePartId = onePartProj.id;
+      expect(onePartProj.partCount).toBe(1);
+      expect(onePartProj.scenes).toHaveLength(2);
+
+      await startCineStudioProjectRender(onePartId);
+      let doneOne = await getCineStudioProject(onePartId);
+      const limitAt = Date.now() + 60_000;
+      while (doneOne && doneOne.status === 'rendering' && Date.now() < limitAt) {
+        await new Promise((r) => setTimeout(r, 300));
+        doneOne = await getCineStudioProject(onePartId);
+      }
+      expect(doneOne?.status).toBe('completed');
+      expect(doneOne?.outputs.parts).toHaveLength(1);
+      const part1Mp4 = resolveSafeProjectFilePath(onePartId, 'part-1.mp4') ?? '';
+      expect(fs.existsSync(part1Mp4)).toBe(true);
+
+      // Reimporting JSON must remove stale part-1.mp4 and reset outputs.parts
+      const updatedReimport = await reimportCorrectedScriptJson(onePartId, JSON.stringify(onePartScript));
+      expect(updatedReimport?.outputs.parts).toHaveLength(0);
+      expect(fs.existsSync(part1Mp4)).toBe(false);
+    } finally {
+      if (onePartId) {
+        await deleteCineStudioProject(onePartId).catch(() => {});
+      }
+    }
+  }, 120_000);
 });

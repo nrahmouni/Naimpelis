@@ -286,6 +286,7 @@ export interface CineStudioSceneClip {
   focus?: CineStudioSceneFocus;
   sceneRefId?: string;
   isFlashforward?: boolean;
+  allowReuse?: boolean;
   verification?: CineStudioShotVerification;
   captionTimingSource?: 'tts_exact' | 'estimated';
   lightingNote?: string;
@@ -433,7 +434,7 @@ export interface CineStudioProject {
   gnulaUrl?: string;
   vestUrl?: string;
   directUrl?: string;
-  partCount: 2 | 3 | 4 | 5 | 6;
+  partCount: 1 | 2 | 3 | 4 | 5 | 6;
   targetDurationMin: 1 | 2 | 3 | 4 | 5 | 6 | 10;
   aspectRatio: CineStudioAspectRatio;
   resolution: CineStudioResolution;
@@ -566,7 +567,7 @@ export interface AnalyzeCineStudioInput {
   episode?: number;
   poster?: string;
   preferLang?: string;
-  partCount?: 2 | 3 | 4 | 5 | 6;
+  partCount?: 1 | 2 | 3 | 4 | 5 | 6;
   targetDurationMin?: 1 | 2 | 3 | 4 | 5 | 6 | 10;
   aspectRatio?: CineStudioAspectRatio;
   resolution?: CineStudioResolution;
