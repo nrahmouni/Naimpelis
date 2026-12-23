@@ -507,13 +507,17 @@ export interface CineStudioProject {
   };
   referencePackInfo?: {
     packVersion: '3.0';
-    profile: 'light' | 'detailed';
+    profile: 'compact' | 'balanced' | 'detailed' | 'light';
     videoHash: string;
     generatedAt: string;
     totalSizeBytes: number;
     scenesCount: number;
     framesCount: number;
     sheetsCount: number;
+    coveragePct?: number;
+    maxGapSec?: number;
+    srtOriginalSha256?: string;
+    warningsCount?: number;
     files: string[];
     splitVolumes: Array<{
       volumeNumber: number;

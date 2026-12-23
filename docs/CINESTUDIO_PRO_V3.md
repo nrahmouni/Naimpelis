@@ -88,12 +88,51 @@ CineStudio Pro 3.0 is a **deterministic local media preparation, validation, ref
 
 ## 7. Measured Verification Metrics (`tests/cineStudioV3.test.ts` + Full CineStudio Suite)
 
-Measured on real FFmpeg/FFprobe E2E execution (`npx vitest run tests/studioChatPrompt.test.ts tests/cineStudioV2.test.ts tests/cineStudioV3.test.ts tests/studioLocalEditing.test.ts tests/studioWorkspace.test.tsx` — 37/37 passed; 8/8 in `cineStudioV3.test.ts`):
+Measured on real FFmpeg 4.4.2 / FFprobe 4.4.2 execution (`npx vitest run tests/cineStudioV3.test.ts tests/cineStudioV2.test.ts tests/studioChatPrompt.test.ts tests/studioLocalEditing.test.ts tests/studioWorkspace.test.tsx` — **40/40 passed**, **10/10** in `cineStudioV3.test.ts`; `compile_applet` + `lint_applet` succeeded):
 
-- **Reference Pack V3 + Volume Splitting + Safe Paths**: Verified shot detection (`scdet` + uniform silent-scene coverage), annotated contact sheets (`contact_sheets/sheet_*.jpg`), SRT offset/drift alignment + HTML/SDH cleaning, tight-budget chronological volume splitting (`reference_pack_v3_vol*.zip` covering ending ≥ 20s), path-traversal rejection, and `AbortController` cancellation.
-- **Reframing, Focus Keyframes, Custom `captionsConfig` & Reference QA**: Verified `detectSafeBlackBarCrop` (including `cropApplied: true` in `renderCineStudioSceneClip`), clamped `keyframes[]` pan expressions, `two_subjects` → `cinematic_hybrid` upgrade, low-confidence fallback on text-only `focus.target`, real `scene_index.json` `referenceFrames` cross-checking against fake `referenceIds`, and UTF-8 ASS output (`¿Dónde`, `niña`, custom `primaryColor`/`activeColor`/`strokeColor`) with TikTok bottom safe margin ≥ 256px.
+- **Reference Pack V3 Benchmark (180s synthetic video, `balanced` profile, `refineStepSec=0.5`, sequential batched extraction)**:
+  - `frames=67` (exceeds old 48-frame artificial cap), `sheets=5`, `zip=350.3 KB`, `coverage=100%`, `maxGap=3s`, `mode=sequential_batch`, `elapsed=3436ms`.
+  - Verified `frame_index.json` (grid `row`/`col`/`x`/`y`/`width`/`height`, `isBlack`, `isDuplicate`, `isCreditCandidate`, `lumaMean`), `coverage_report.json` (SRT SHA-256 hash, gaps > 5s warnings, credit-candidate flagging without deleting dark scenes), canonical `JSON_V3_SCHEMA.json` (> 10 KB, no 96-byte stub), non-self-referential ZIP `manifest.json` (no misleading `totalSizeBytes: 0` inside ZIP; exact compressed size in sidecar `manifest.json`), and post-pack `JSZip.loadAsync` integrity verification.
+  - Verified severe video-vs-SRT duration mismatch blocking (e.g., 4.8 s video vs 23:47 SRT).
 - **3-Part Independent E2E Render (`720x1280`, `light` profile, CRF 24, two-pass EBU R128 `-14 LUFS`)**:
   - **Part 1 (`part-1.mp4`)**: `720x1280`, `h264/aac`, `6.96s`, `0.24 MB`, `-14.03 LUFS`, `-12.92 dBTP`
   - **Part 2 (`part-2.mp4`)**: `720x1280`, `h264/aac`, `7.06s`, `0.24 MB`, `-14.00 LUFS`, `-12.82 dBTP`
   - **Part 3 (`part-3.mp4`)**: `720x1280`, `h264/aac`, `6.74s`, `0.21 MB`, `-14.02 LUFS`, `-13.05 dBTP`
-- **ZIP Export & Single-Part Re-Render**: Verified `buildCineStudioProjectZip` includes all 3 MP4s plus `qa_report.json`, `tiktok_seo.json`, and `optimized_script_v3.json`, and verified re-rendering Part 2 leaves Parts 1 & 3 byte/mtime untouched.
+- **ZIP Export & Single-Part Re-Render**: Verified `buildCineStudioProjectZip` includes all 3 MP4s plus `qa_report.json`, `tiktok_seo.json`, and `optimized_script_v3.json`, and verified re-rendering Part 2 leaves Parts 1 & 3 untouched.
+- **4-Step Guided UX**: Streamlined into `1. Preparar película` → `2. Preparar guion` → `3. Importar guion` → `4. Generar y descargar`, with advanced Reference Pack controls (profile `compact`/`balanced`/`detailed`, budget, range, refinement step `0.5–1.0 s`) collapsed inside `<details>`.
+
+---
+
+## 8. Container Resources, Concurrency & Dockploy / VPS Deploy & Rollback
+
+### Sandbox Container Measurements (verified in session)
+- CPU: **4 vCPU**
+- RAM: **4.0 GiB** (`1.9 GiB` available, `0 B` swap, cgroup limit `4294967296`)
+- Disk free: **755 GB**
+- Runtime: **Node v22.24.0**, **FFmpeg 4.4.2 / FFprobe 4.4.2** (note: `Dockerfile` builds on Debian Bookworm FFmpeg, typically 5.1.x; keep filter flags compatible with both 4.4 and 5.1+)
+- Default concurrency updated in `server/config/env.ts`: `CINE_MAX_CONCURRENT_RENDERS=1` (override explicitly via env on larger hosts).
+
+### Versioned Deploy (Host / Dockploy)
+```bash
+# 1. Tag current commit & image before deploying
+git tag -a cinestudio-v3-pre-$(date +%Y%m%d%H%M) -m "Pre-deploy backup"
+docker tag riffantv:latest riffantv:rollback-$(date +%Y%m%d%H%M) 2>/dev/null || true
+
+# 2. Pull & rebuild with explicit schema verification
+git pull --ff-only
+docker build -t riffantv:cinestudio-v3 .
+docker run --rm riffantv:cinestudio-v3 sh -c "test -s /app/schema/cinestudio-v3.schema.json && ffmpeg -version | head -n 1"
+
+# 3. Redeploy via Dockploy (UI/API) or docker compose with CINE_MAX_CONCURRENT_RENDERS=1
+CINE_MAX_CONCURRENT_RENDERS=1 docker compose up -d --force-recreate
+```
+
+### Fast Rollback
+```bash
+# Restore previous image tag and recreate container
+docker tag riffantv:rollback-<TIMESTAMP> riffantv:latest
+docker compose up -d --force-recreate
+# Verify health
+curl -fsS http://127.0.0.1:3000/api/cinestudio/schema-v3.json | wc -c
+```
+

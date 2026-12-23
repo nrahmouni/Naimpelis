@@ -28,7 +28,11 @@ import {
 import {
   applySrtOffsetAndDrift,
   cleanDialogueSubtitleText,
+  computeSha256Hex,
+  detectVideoSrtDurationMismatch,
   generateReferencePackV3,
+  loadCanonicalSchemaV3Text,
+  normalizeReferenceSourceUrl,
   parseSrtToCuesMs,
   previewSrtAlignmentCheckpoints,
   probeVideoTechnicalMeta,
@@ -42,6 +46,7 @@ import {
   detectCineStudioJsonSchemaVersion,
   migrateV1ToV3,
   migrateV2ToV3,
+  normalizeRefPackProfile,
   validateCineStudioV3Script,
   type CineStudioV3Script,
 } from '../shared/cineStudioV3';
@@ -1376,6 +1381,176 @@ describe('CineStudio Pro 3.0 — Schema, Reference Pack V3, QA Gate, Reframing &
       if (onePartId) {
         await deleteCineStudioProject(onePartId).catch(() => {});
       }
+    }
+  }, 120_000);
+
+  it('fixes Pack 1 & Pack 2 root causes: profile aliases, URL raw normalization, mismatch blocking, schema integrity, >48 frames without cap, frame_index, coverage_report, and clean ZIP manifest', async () => {
+    // 1. Profile normalization & legacy 'light' alias
+    expect(normalizeRefPackProfile(undefined)).toBe('balanced');
+    expect(normalizeRefPackProfile('balanced')).toBe('balanced');
+    expect(normalizeRefPackProfile('compact')).toBe('compact');
+    expect(normalizeRefPackProfile('light')).toBe('compact');
+    expect(normalizeRefPackProfile('detailed')).toBe('detailed');
+
+    // 2. Local VOD proxy URL normalization strips fragmented remux=1
+    expect(
+      normalizeReferenceSourceUrl('http://127.0.0.1:3000/api/providers/vod/12345.mp4?remux=1&token=abc')
+    ).toBe('http://127.0.0.1:3000/api/providers/vod/12345.mp4?token=abc&raw=1');
+    expect(normalizeReferenceSourceUrl('https://cdn.example.com/movie.mp4?remux=1')).toBe(
+      'https://cdn.example.com/movie.mp4?remux=1'
+    );
+    expect(normalizeReferenceSourceUrl('/tmp/local.mp4')).toBe('/tmp/local.mp4');
+
+    // 3. Canonical schema is full Draft 2020-12 JSON, never a 96-byte stub
+    const schemaText = loadCanonicalSchemaV3Text();
+    expect(Buffer.byteLength(schemaText, 'utf8')).toBeGreaterThan(10_000);
+    expect(schemaText).toContain('properties');
+
+    // 4. Severe video-vs-SRT duration mismatch detection (Pack 1 incident: 4.8s vs 23:47)
+    const fakePack1Srt = Array.from({ length: 12 }, (_, idx) => {
+      const startSec = idx * 120;
+      const h = String(Math.floor(startSec / 3600)).padStart(2, '0');
+      const m = String(Math.floor((startSec % 3600) / 60)).padStart(2, '0');
+      const s = String(startSec % 60).padStart(2, '0');
+      return `${idx + 1}\n${h}:${m}:${s},000 --> ${h}:${m}:${String((startSec % 60) + 3).padStart(2, '0')},000\nLinea ${idx + 1}`;
+    }).join('\n\n');
+    const pack1Cues = parseSrtToCuesMs(fakePack1Srt);
+    const mismatch = detectVideoSrtDurationMismatch(4796, pack1Cues);
+    expect(mismatch.severe).toBe(true);
+    expect(mismatch.reason).toContain('truncado');
+    expect(detectVideoSrtDurationMismatch(180_000, parseSrtToCuesMs('1\n00:00:01,000 --> 00:00:04,000\nHola')).severe).toBe(
+      false
+    );
+
+    // 5. Generate a real 180s synthetic video to prove 48-frame cap is REMOVED (~60 frames at 3s interval + 0.5s refinement)
+    const longDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'cinestudio-v3-180s-'));
+    try {
+      const longVideo = path.join(longDir, 'synth_180s.mp4');
+      const longOut = path.join(longDir, 'out');
+      const longWork = path.join(longDir, 'work');
+      await execFileAsync(
+        FFMPEG_BIN,
+        [
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'testsrc=size=320x180:rate=2:duration=180',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:duration=180',
+          '-c:v',
+          'libx264',
+          '-preset',
+          'ultrafast',
+          '-pix_fmt',
+          'yuv420p',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '64k',
+          '-shortest',
+          longVideo,
+        ],
+        60_000
+      );
+
+      const matchingSrt = [
+        '1\n00:00:02,000 --> 00:00:06,000\nInicio de prueba de tres minutos.',
+        '2\n00:01:30,000 --> 00:01:35,000\nMitad de la secuencia sintética.',
+        '3\n00:02:50,000 --> 00:02:55,000\nCierre de la prueba.',
+      ].join('\n\n');
+      const expectedSrtHash = computeSha256Hex(matchingSrt);
+
+      const t0 = Date.now();
+      const res = await generateReferencePackV3({
+        projectId: 'proj_no_cap_180s',
+        movieTitle: 'Synthetic 180s Test',
+        movieYear: '2026',
+        language: 'ES',
+        sourceUrl: longVideo,
+        workDir: longWork,
+        outputDir: longOut,
+        srtText: matchingSrt,
+        profile: 'balanced',
+        refineStartSec: 10,
+        refineEndSec: 14,
+        refineStepSec: 0.5,
+        budgetMb: 30,
+      });
+      const elapsedMs = Date.now() - t0;
+      const zipStat = await fs.promises.stat(res.primaryZipPath);
+      console.log(
+        `[CineStudio V3 RefPack Benchmark] 180s balanced: frames=${res.manifest.counts.frames} sheets=${res.manifest.counts.sheets} zip=${(zipStat.size / 1024).toFixed(1)}KB coverage=${res.coverageReport.coveragePct}% maxGap=${res.coverageReport.maxGapSec}s mode=${res.manifest.sampling.extractionMode} elapsed=${elapsedMs}ms`
+      );
+
+      // Must exceed the old 48-frame artificial cap!
+      expect(res.manifest.counts.frames).toBeGreaterThan(55);
+      expect(res.manifest.profile).toBe('balanced');
+      expect(res.manifest.sampling.extractionMode).toBe('sequential_batch');
+      expect(res.manifest.sampling.refineStepSec).toBe(0.5);
+      expect(res.frameIndex.length).toBe(res.manifest.counts.frames);
+      expect(res.frameIndex.some((f) => f.role === 'refined')).toBe(true);
+      expect(res.frameIndex[0]).toMatchObject({ row: 0, col: 0, width: 320, height: 180 });
+      expect(typeof res.frameIndex[0].isBlack).toBe('boolean');
+      expect(typeof res.frameIndex[0].isDuplicate).toBe('boolean');
+      expect(typeof res.frameIndex[0].isCreditCandidate).toBe('boolean');
+      expect(typeof res.frameIndex[0].lumaMean).toBe('number');
+
+      expect(res.coverageReport.srtOriginalSha256).toBe(expectedSrtHash);
+      expect(res.coverageReport.coveragePct).toBeGreaterThan(95);
+      expect(res.coverageReport.durationMismatchSevere).toBe(false);
+
+      // External sidecar manifest MUST have real positive compressed ZIP size
+      expect(res.manifest.totalSizeBytes).toBe(zipStat.size);
+      const sidecarManifest = JSON.parse(await fs.promises.readFile(path.join(longOut, 'manifest.json'), 'utf8')) as {
+        totalSizeBytes: number;
+        splitVolumes: Array<{ sizeBytes: number }>;
+      };
+      expect(sidecarManifest.totalSizeBytes).toBe(zipStat.size);
+      expect(sidecarManifest.splitVolumes[0].sizeBytes).toBe(zipStat.size);
+
+      // Inside ZIP manifest MUST NOT contain misleading totalSizeBytes: 0 or sizeBytes: 0!
+      const zipBuf = await fs.promises.readFile(res.primaryZipPath);
+      const loadedZip = await JSZip.loadAsync(zipBuf);
+      const insideManifestRaw = await loadedZip.file('manifest.json')!.async('string');
+      const insideManifest = JSON.parse(insideManifestRaw) as Record<string, unknown>;
+      expect(insideManifest.totalSizeBytes).toBeUndefined();
+      expect((insideManifest.splitVolumes as Array<Record<string, unknown>>)[0].sizeBytes).toBeUndefined();
+      expect(typeof insideManifest.uncompressedContentBytes).toBe('number');
+      expect(loadedZip.file('frame_index.json')).toBeTruthy();
+      expect(loadedZip.file('coverage_report.json')).toBeTruthy();
+      expect((await loadedZip.file('JSON_V3_SCHEMA.json')!.async('nodebuffer')).length).toBeGreaterThan(10_000);
+
+      // 6. Verify Pack 1 mismatch actually throws inside generateReferencePackV3
+      const shortVideo = path.join(longDir, 'short_4s.mp4');
+      await execFileAsync(FFMPEG_BIN, [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=black:s=320x180:d=4.8:r=10',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-pix_fmt',
+        'yuv420p',
+        shortVideo,
+      ]);
+      await expect(
+        generateReferencePackV3({
+          projectId: 'proj_bad_pack1',
+          movieTitle: 'Truncated Test',
+          sourceUrl: shortVideo,
+          workDir: longWork,
+          outputDir: path.join(longDir, 'out_bad'),
+          srtText: fakePack1Srt,
+        })
+      ).rejects.toThrow(/truncado|supera/i);
+    } finally {
+      await fs.promises.rm(longDir, { recursive: true, force: true }).catch(() => {});
     }
   }, 120_000);
 });

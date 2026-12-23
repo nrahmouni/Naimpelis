@@ -9,6 +9,7 @@ import {
 import {
   buildCineStudioV3RepairPrompt,
   CINESTUDIO_V3_EXPORT_PROFILES,
+  normalizeRefPackProfile,
   resolveFocusCenterX,
   validateCineStudioV3Script,
   type CineStudioV3RefPackManifest,
@@ -4339,6 +4340,7 @@ export async function generateProjectReferencePackV3(
     rangeEndSec?: number;
     refineStartSec?: number;
     refineEndSec?: number;
+    refineStepSec?: number;
     maxFramesCap?: number;
   },
   preAllocatedController?: AbortController
@@ -4423,11 +4425,12 @@ export async function generateProjectReferencePackV3(
       srtText,
       srtOffsetMs: effectiveSrtOffsetMs,
       srtDriftRatio: effectiveSrtDriftRatio,
-      profile: opts?.profile || 'light',
+      profile: normalizeRefPackProfile(opts?.profile),
       rangeStartSec: opts?.rangeStartSec,
       rangeEndSec: opts?.rangeEndSec,
       refineStartSec: opts?.refineStartSec,
       refineEndSec: opts?.refineEndSec,
+      refineStepSec: opts?.refineStepSec,
       budgetMb: opts?.budgetMb,
       maxFramesCap: opts?.maxFramesCap,
       signal: controller.signal,
@@ -4449,6 +4452,10 @@ export async function generateProjectReferencePackV3(
       scenesCount: result.manifest.counts.scenes,
       framesCount: result.manifest.counts.frames,
       sheetsCount: result.manifest.counts.sheets,
+      coveragePct: result.coverageReport.coveragePct,
+      maxGapSec: result.coverageReport.maxGapSec,
+      srtOriginalSha256: result.coverageReport.srtOriginalSha256,
+      warningsCount: result.coverageReport.warnings.length,
       files: result.manifest.files,
       splitVolumes: result.manifest.splitVolumes,
     };

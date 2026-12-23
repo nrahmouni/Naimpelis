@@ -183,7 +183,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const connectDrive = useDriveStore((s) => s.connectDrive);
   const uploadUrlToDrive = useDriveStore((s) => s.uploadUrlToDrive);
 
-  const [mobileStep, setMobileStep] = useState<'create' | 'parts' | 'edit'>('create');
+  const [mobileStep, setMobileStep] = useState<'create' | 'pack' | 'import' | 'parts' | 'edit'>('create');
   const [activePartTab, setActivePartTab] = useState<number>(0);
   const [showAdvancedTimeline, setShowAdvancedTimeline] = useState(false);
   const [showRadarModalForSceneId, setShowRadarModalForSceneId] = useState<string | null>(null);
@@ -1520,20 +1520,65 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         </section>
       )}
 
-      {/* STEP 1: UNIFIED FAST CREATION */}
-      {(mobileStep === 'create' || !activeProject) && activeProject?.status !== 'analyzing' && (
-        <section className="rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-4 sm:p-6 space-y-5">
+      {/* STEPS 1–3: FOCUSED GUIDED CREATION FLOW */}
+      {(mobileStep === 'create' || mobileStep === 'pack' || mobileStep === 'import' || !activeProject) &&
+        activeProject?.status !== 'analyzing' &&
+        mobileStep !== 'parts' &&
+        mobileStep !== 'edit' && (
+        <section className="rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-4 sm:p-6 space-y-5 overflow-x-hidden">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="space-y-1">
+            <div className="space-y-1 min-w-0">
               <h3 className="font-display font-bold text-lg text-white flex items-center gap-2">
-                <Zap className="w-4 h-4 text-emerald-400" />
-                <span>Estudio Pro · Vertical 9:16 HD</span>
+                <Zap className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>
+                  {mobileStep === 'pack'
+                    ? 'Paso 2 · Preparar guion'
+                    : mobileStep === 'import'
+                      ? 'Paso 3 · Importar guion'
+                      : 'Paso 1 · Preparar película'}
+                </span>
               </h3>
-              <p className="text-xs sm:text-sm text-zinc-400">
-                Un solo modo rápido y fluido: audio original real, recorte vertical inteligente, subtítulos dinámicos y exportación MP4 con motor local FFmpeg.
+              <p className="text-xs text-zinc-400">
+                {mobileStep === 'pack'
+                  ? 'Adjunta el paquete descargado a tu IA externa y descarga el JSON que te devuelva.'
+                  : mobileStep === 'import'
+                    ? 'Sube o pega el JSON devuelto por tu IA externa para validarlo antes de crear los resúmenes.'
+                    : 'Selecciona la película, valida el .SRT y confirma la duración antes de preparar el paquete.'}
               </p>
             </div>
+            {(mobileStep === 'pack' || mobileStep === 'import') && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setMobileStep(mobileStep === 'import' ? 'pack' : 'create')}
+                  className="min-h-9 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-zinc-200 cursor-pointer"
+                >
+                  ← Anterior
+                </button>
+                {mobileStep === 'pack' && (
+                  <button
+                    type="button"
+                    onClick={() => setMobileStep('import')}
+                    className="min-h-9 px-3 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/35 text-xs font-semibold text-emerald-100 cursor-pointer"
+                  >
+                    Siguiente: Importar guion →
+                  </button>
+                )}
+              </div>
+            )}
           </div>
+          {(mobileStep === 'pack' || mobileStep === 'import') && !chosenMovie && (
+            <div className="rounded-xl bg-amber-500/10 border border-amber-400/30 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-100">
+              <span>Primero selecciona una película en el Paso 1 para preparar el paquete o validar tiempos.</span>
+              <button
+                type="button"
+                onClick={() => setMobileStep('create')}
+                className="min-h-9 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 font-semibold text-white cursor-pointer"
+              >
+                Ir a Paso 1
+              </button>
+            </div>
+          )}
 
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1948,8 +1993,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </button>
               </div>
 
-              <p className="text-[11px] text-zinc-400 leading-relaxed">
-                Descarga el .SRT real de {isChosenSeries ? `la serie (T${seriesSeason}E${seriesEpisode})` : 'la película'}, pégalo en tu chat de Gemini o ChatGPT con el prompt copiado y sube el JSON que te devuelva justo debajo.
+              <p className="text-[11px] text-zinc-300 leading-relaxed">
+                Adjunta el paquete descargado a tu IA externa y descarga el JSON que te devuelva.
               </p>
 
               {/* Quick 1-click actions */}
@@ -2363,11 +2408,17 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
             <button
               type="button"
-              onClick={() => void handleCreateStudioProject()}
+              onClick={() => {
+                if (mobileStep === 'create' && chosenMovie && !externalScriptJson.trim()) {
+                  setMobileStep('pack');
+                  return;
+                }
+                void handleCreateStudioProject();
+              }}
               disabled={
                 analyzing ||
                 !chosenMovie ||
-                !rightsConfirmed ||
+                (!((mobileStep === 'create') && !externalScriptJson.trim()) && !rightsConfirmed) ||
                 parsedExternalScriptState.kind === 'error'
               }
               className="min-h-[50px] px-6 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-lg"
@@ -2376,9 +2427,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               <span>
                 {analyzing
                   ? 'Preparando montaje…'
-                  : parsedExternalScriptState.kind === 'valid'
-                    ? 'Crear montaje desde JSON (voz humana + clips)'
-                    : `Crear ${newPartCount} partes (automático)`}
+                  : mobileStep === 'create' && !externalScriptJson.trim()
+                    ? 'Continuar a Preparar guion →'
+                    : parsedExternalScriptState.kind === 'valid'
+                      ? 'Crear resúmenes desde JSON'
+                      : `Crear ${newPartCount} partes (automático)`}
               </span>
             </button>
           </div>

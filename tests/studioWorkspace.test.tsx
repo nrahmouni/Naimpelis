@@ -36,7 +36,7 @@ describe('Creator Studio workspace', () => {
   const button = (name: string) =>
     Array.from(host.querySelectorAll('button')).find((b) => b.textContent?.includes(name))!;
 
-  it('disables review and editing until a project exists', () => {
+  it('renders the 4-step workflow and disables step 4 until a project exists', () => {
     act(() =>
       root.render(
         <StudioWorkspaceHeader
@@ -50,9 +50,10 @@ describe('Creator Studio workspace', () => {
         />
       )
     );
-    expect(button('Revisar').disabled).toBe(true);
-    expect(button('Editar').disabled).toBe(true);
-    expect(button('Crear').getAttribute('aria-current')).toBe('step');
+    expect(button('Preparar película').getAttribute('aria-current')).toBe('step');
+    expect(button('Preparar guion').disabled).toBe(false);
+    expect(button('Importar guion').disabled).toBe(false);
+    expect(button('Generar y descargar').disabled).toBe(true);
   });
 
   it('requires explicit deletion confirmation and keeps the selected workflow actionable', () => {
@@ -71,8 +72,8 @@ describe('Creator Studio workspace', () => {
         />
       )
     );
-    act(() => button('Editar').click());
-    expect(onStep).toHaveBeenCalledWith('edit');
+    act(() => button('Importar guion').click());
+    expect(onStep).toHaveBeenCalledWith('import');
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="Eliminar proyecto"]')!.click());
     expect(onDelete).not.toHaveBeenCalled();
     act(() => button('Cancelar').click());
@@ -83,7 +84,7 @@ describe('Creator Studio workspace', () => {
     expect(host.textContent).toContain('cambios sin renderizar');
   });
 
-  it('renders CineStudioReferencePackV3Panel with optional refineStartSec and refineEndSec inputs', () => {
+  it('renders CineStudioReferencePackV3Panel with compact/balanced/detailed profiles and refineStepSec input', () => {
     act(() =>
       root.render(
         <CineStudioReferencePackV3Panel
@@ -94,11 +95,12 @@ describe('Creator Studio workspace', () => {
         />
       )
     );
-    expect(host.querySelector('#refpack-profile')).toBeTruthy();
+    expect(host.querySelector<HTMLSelectElement>('#refpack-profile')?.value).toBe('balanced');
     expect(host.querySelector('#refpack-budget')).toBeTruthy();
     expect(host.querySelector('#refpack-refine-start')).toBeTruthy();
     expect(host.querySelector('#refpack-refine-end')).toBeTruthy();
-    expect(host.textContent).toContain('Generar Paquete Visual V3');
+    expect(host.querySelector('#refpack-refine-step')).toBeTruthy();
+    expect(host.textContent).toContain('Generar paquete para IA externa');
   });
 
   it('renders CineStudioProWorldView Step 1 with targetFps and maxPartSizeMb controls', () => {

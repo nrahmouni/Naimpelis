@@ -20,7 +20,68 @@ import type {
 export type CineStudioSchemaVersion = '1.0' | '2.0' | '3.0';
 
 export type CineStudioV3ExportQualityProfile = 'light' | 'balanced' | 'high';
-export type CineStudioV3RefPackProfile = 'light' | 'detailed';
+export type CineStudioV3RefPackProfile = 'compact' | 'balanced' | 'detailed' | 'light';
+export type CineStudioV3CanonicalRefPackProfile = 'compact' | 'balanced' | 'detailed';
+
+export function normalizeRefPackProfile(raw?: unknown): CineStudioV3CanonicalRefPackProfile {
+  const value = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (value === 'detailed') return 'detailed';
+  if (value === 'compact' || value === 'light') return 'compact';
+  return 'balanced';
+}
+
+export const CINESTUDIO_V3_REFPACK_PROFILES: Record<
+  CineStudioV3CanonicalRefPackProfile,
+  {
+    label: string;
+    defaultBudgetMb: number;
+    rangeLabel: string;
+    baseIntervalSec: number;
+    cutThreshold: number;
+    jpegQuality: number;
+    gridCols: number;
+    gridRows: number;
+    thumbWidthPx: number;
+    thumbHeightPx: number;
+  }
+> = {
+  compact: {
+    label: 'Compacto (10–20 MB)',
+    defaultBudgetMb: 18,
+    rangeLabel: '10–20 MB',
+    baseIntervalSec: 4.5,
+    cutThreshold: 0.3,
+    jpegQuality: 7,
+    gridCols: 5,
+    gridRows: 5,
+    thumbWidthPx: 320,
+    thumbHeightPx: 180,
+  },
+  balanced: {
+    label: 'Equilibrado (recomendado · 20–40 MB)',
+    defaultBudgetMb: 30,
+    rangeLabel: '20–40 MB',
+    baseIntervalSec: 3.0,
+    cutThreshold: 0.27,
+    jpegQuality: 6,
+    gridCols: 4,
+    gridRows: 4,
+    thumbWidthPx: 320,
+    thumbHeightPx: 180,
+  },
+  detailed: {
+    label: 'Detallado (40–80 MB)',
+    defaultBudgetMb: 60,
+    rangeLabel: '40–80 MB',
+    baseIntervalSec: 2.5,
+    cutThreshold: 0.24,
+    jpegQuality: 5,
+    gridCols: 4,
+    gridRows: 4,
+    thumbWidthPx: 320,
+    thumbHeightPx: 180,
+  },
+};
 export type CineStudioV3SafeZone = 'tiktok' | 'reels' | 'shorts' | 'universal';
 export type CineStudioV3CaptionPosition =
   | 'lower_middle'
@@ -334,6 +395,57 @@ export interface CineStudioV3SceneIndexEntry {
   syncDiscrepancyNote?: string;
 }
 
+export interface CineStudioV3FrameIndexEntry {
+  frameId: string;
+  sheetFile: string;
+  cellIndex: number;
+  row: number;
+  col: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  timestampMs: number;
+  timestampLabel: string;
+  sceneId: string;
+  role: CineStudioV3SceneIndexFrame['role'];
+  isBlack: boolean;
+  isDuplicate: boolean;
+  isCreditCandidate: boolean;
+  lumaMean: number;
+  byteSize: number;
+}
+
+export interface CineStudioV3CoverageGap {
+  startMs: number;
+  endMs: number;
+  gapSec: number;
+  reason: string;
+}
+
+export interface CineStudioV3CoverageReport {
+  packVersion: '3.0';
+  videoId: string;
+  videoDurationMs: number;
+  rangeStartMs: number;
+  rangeEndMs: number;
+  sampledFramesCount: number;
+  targetIntervalSec: number;
+  effectiveAvgGapSec: number;
+  maxGapSec: number;
+  coveragePct: number;
+  gapsOver5s: CineStudioV3CoverageGap[];
+  blackFramesCount: number;
+  duplicateFramesCount: number;
+  creditCandidateCount: number;
+  creditCandidateRanges: Array<{ startMs: number; endMs: number; frames: number }>;
+  srtOriginalSha256: string;
+  srtCuesCount: number;
+  srtLastEndMs: number;
+  durationMismatchSevere: boolean;
+  warnings: string[];
+}
+
 export interface CineStudioV3RefPackVolume {
   volumeNumber: number;
   totalVolumes: number;
@@ -359,11 +471,13 @@ export interface CineStudioV3RefPackManifest {
   timebase: string;
   srtOffsetMs: number;
   srtDriftRatio: number;
+  srtOriginalSha256?: string;
   profile: CineStudioV3RefPackProfile;
   sampling: {
     baseIntervalSec: number;
     cutThreshold: number;
     thumbWidthPx: number;
+    thumbHeightPx?: number;
     jpegQuality: number;
     gridCols: number;
     gridRows: number;
@@ -371,12 +485,20 @@ export interface CineStudioV3RefPackManifest {
     rangeEndMs: number;
     refinedRangeStartMs?: number;
     refinedRangeEndMs?: number;
+    refineStepSec?: number;
+    extractionMode?: 'sequential_batch' | 'seek_fallback';
   };
   budgetMb: number;
+  /** Exact compressed ZIP sum (written in external sidecar manifest.json, omitted inside ZIP to avoid self-reference). */
   totalSizeBytes: number;
+  uncompressedContentBytes?: number;
+  sheetBytesTotal?: number;
+  zipSizeNote?: string;
   splitVolumes: CineStudioV3RefPackVolume[];
   canonicalSceneIndexFile: 'scene_index.json';
   sceneIndexAliasFile?: 'scenes.json';
+  frameIndexFile?: 'frame_index.json';
+  coverageReportFile?: 'coverage_report.json';
   files: string[];
   counts: {
     scenes: number;
@@ -385,7 +507,12 @@ export interface CineStudioV3RefPackManifest {
     dialogueLines: number;
     silentScenes: number;
     insufficientReferenceScenes: number;
+    blackFrames?: number;
+    duplicateFrames?: number;
+    creditCandidates?: number;
   };
+  coveragePct?: number;
+  maxGapSec?: number;
   notices: string[];
 }
 
@@ -2513,7 +2640,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
   const filesList = opts.manifestSummary?.files?.length
     ? opts.manifestSummary.files.map((f) => `  - ${f}`).join('\n')
     : hasRefPack
-      ? '  - manifest.json\n  - movie_metadata.json\n  - scene_index.json\n  - subtitles.srt\n  - contact_sheets/sheet_001.jpg (+)\n  - JSON_V3_SCHEMA.json\n  - example_v3.json'
+      ? '  - manifest.json\n  - movie_metadata.json\n  - scene_index.json\n  - frame_index.json\n  - coverage_report.json\n  - subtitles.srt\n  - contact_sheets/sheet_001.jpg (+)\n  - JSON_V3_SCHEMA.json\n  - example_v3.json'
       : `  - ${opts.srtFileName || 'subtitles.srt'} (MODO LIMITADO SIN CONTACT SHEETS)`;
 
   const minimalJson = JSON.stringify(

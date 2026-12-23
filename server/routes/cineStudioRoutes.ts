@@ -44,6 +44,7 @@ import {
 } from '../../shared/cineStudioV2.ts';
 import {
   buildCineStudioV3MinimalExample,
+  normalizeRefPackProfile,
   type CineStudioV3RefPackProfile,
 } from '../../shared/cineStudioV3.ts';
 import {
@@ -916,8 +917,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
         res.status(400).json({ ok: false, error: 'ID inválido' });
         return;
       }
-      const profile: CineStudioV3RefPackProfile =
-        req.body?.profile === 'detailed' ? 'detailed' : 'light';
+      const profile: CineStudioV3RefPackProfile = normalizeRefPackProfile(req.body?.profile);
       const budgetMb =
         Number.isFinite(Number(req.body?.budgetMb)) && Number(req.body.budgetMb) > 0
           ? Math.max(1, Math.min(200, Number(req.body.budgetMb)))
@@ -948,6 +948,10 @@ export function registerCineStudioRoutes(app: express.Application): void {
         Number.isFinite(Number(req.body?.refineEndSec)) && Number(req.body.refineEndSec) > 0
           ? Number(req.body.refineEndSec)
           : undefined;
+      const refineStepSec =
+        Number.isFinite(Number(req.body?.refineStepSec)) && Number(req.body.refineStepSec) > 0
+          ? Math.max(0.5, Math.min(1.0, Number(req.body.refineStepSec)))
+          : undefined;
 
       const runAsync = req.body?.async === true;
       if (runAsync) {
@@ -961,6 +965,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
           rangeEndSec,
           refineStartSec,
           refineEndSec,
+          refineStepSec,
         });
         if (!started) {
           res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
@@ -988,6 +993,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
           rangeEndSec,
           refineStartSec,
           refineEndSec,
+          refineStepSec,
         });
         if (!result) {
           res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
@@ -1090,8 +1096,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
           return;
         }
         try {
-          const profile: CineStudioV3RefPackProfile =
-            req.query.profile === 'detailed' ? 'detailed' : 'light';
+          const profile: CineStudioV3RefPackProfile = normalizeRefPackProfile(req.query.profile);
           const generated = await generateProjectReferencePackV3(id, { profile });
           if (!generated || !fs.existsSync(generated.primaryZipPath)) {
             res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });

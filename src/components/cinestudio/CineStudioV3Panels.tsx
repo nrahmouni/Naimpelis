@@ -19,6 +19,8 @@ import type { CineStudioProject, CineStudioSceneClip } from '../../../shared/cin
 import {
   detectCineStudioJsonSchemaVersion,
   resolveFocusCenterX,
+  CINESTUDIO_V3_REFPACK_PROFILES,
+  normalizeRefPackProfile,
   type CineStudioV3RefPackManifest,
   type CineStudioV3RefPackProfile,
 } from '../../../shared/cineStudioV3';
@@ -227,12 +229,13 @@ export function CineStudioReferencePackV3Panel(props: {
     onVerifiedDownload,
     downloadingKey,
   } = props;
-  const [profile, setProfile] = useState<CineStudioV3RefPackProfile>('light');
-  const [budgetMb, setBudgetMb] = useState<number>(20);
+  const [profile, setProfile] = useState<CineStudioV3RefPackProfile>('balanced');
+  const [budgetMb, setBudgetMb] = useState<number>(30);
   const [rangeStartSec, setRangeStartSec] = useState<string>('');
   const [rangeEndSec, setRangeEndSec] = useState<string>('');
   const [refineStartSec, setRefineStartSec] = useState<string>('');
   const [refineEndSec, setRefineEndSec] = useState<string>('');
+  const [refineStepSec, setRefineStepSec] = useState<number>(0.75);
   const [busy, setBusy] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [progressMsg, setProgressMsg] = useState('');
@@ -441,6 +444,7 @@ export function CineStudioReferencePackV3Panel(props: {
           refineEndNum > 0
             ? { refineEndSec: refineEndNum }
             : {}),
+          refineStepSec,
         }),
         signal: ctrl.signal,
       });
@@ -500,6 +504,8 @@ export function CineStudioReferencePackV3Panel(props: {
       'subtitles.srt',
       'subtitles_aligned.srt',
       'scene_index.json',
+      'frame_index.json',
+      'coverage_report.json',
       'manifest.json',
       'JSON_V3_SCHEMA.json',
       'example_v3.json',
@@ -508,109 +514,131 @@ export function CineStudioReferencePackV3Panel(props: {
   const sheetFiles = individualFiles.filter((f) => f.file.startsWith('contact_sheets/'));
 
   return (
-    <div className="pt-3 border-t border-white/[0.08] space-y-2.5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="space-y-0.5">
-          <span className="text-xs font-bold text-white block">
-            Paquete Visual de Referencia V3 (para adjuntar a tu IA externa)
-          </span>
-          <span className="text-[11px] text-zinc-400 block">
-            Contact sheets etiquetadas + scene_index.json + SRT + PROMPT_MAESTRO.md + esquema V3
-          </span>
-        </div>
+    <div className="pt-3 border-t border-white/[0.08] space-y-3">
+      <div className="space-y-1">
+        <span className="text-xs font-bold text-white block">
+          Paquete para IA externa (CineStudio V3)
+        </span>
+        <span className="text-[11px] text-zinc-300 block">
+          Adjunta el paquete descargado a tu IA externa y descarga el JSON que te devuelva.
+        </span>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <div>
-          <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-profile">
-            Perfil
-          </label>
-          <select
-            id="refpack-profile"
-            value={profile}
-            onChange={(e) => setProfile(e.target.value as CineStudioV3RefPackProfile)}
-            className="w-full min-h-8 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] text-white"
-          >
-            <option value="light">Ligero (~12–20 MB)</option>
-            <option value="detailed">Detallado (más frames)</option>
-          </select>
-        </div>
-        <div>
-          <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-budget">
-            Límite por ZIP (MB)
-          </label>
-          <input
-            id="refpack-budget"
-            type="number"
-            min={2}
-            max={150}
-            value={budgetMb}
-            onChange={(e) => setBudgetMb(Math.max(2, Math.min(150, Number(e.target.value) || 20)))}
-            className="w-full min-h-8 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white"
-          />
-        </div>
-        <div>
-          <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-range-start">
-            Desde (s, opcional)
-          </label>
-          <input
-            id="refpack-range-start"
-            type="number"
-            min={0}
-            placeholder="0"
-            value={rangeStartSec}
-            onChange={(e) => setRangeStartSec(e.target.value)}
-            className="w-full min-h-8 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white placeholder:text-zinc-600"
-          />
-        </div>
-        <div>
-          <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-range-end">
-            Hasta (s, opcional)
-          </label>
-          <input
-            id="refpack-range-end"
-            type="number"
-            min={1}
-            placeholder="Final"
-            value={rangeEndSec}
-            onChange={(e) => setRangeEndSec(e.target.value)}
-            className="w-full min-h-8 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white placeholder:text-zinc-600"
-          />
-        </div>
-      </div>
-
-      <details className="rounded-lg bg-[#07080D]/60 border border-white/[0.06] px-2.5 py-1.5">
-        <summary className="text-[10px] font-semibold text-zinc-400 hover:text-zinc-200 cursor-pointer">
-          Refinamiento puntual adicional (s, opcional)
+      <details className="rounded-xl bg-[#07080D]/70 border border-white/[0.08] px-3 py-2">
+        <summary className="text-[11px] font-semibold text-zinc-300 hover:text-white cursor-pointer">
+          Opciones avanzadas del paquete (perfil, presupuesto, rangos y refinamiento)
         </summary>
-        <div className="grid grid-cols-2 gap-2 pt-2">
-          <div>
-            <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-refine-start">
-              Inicio refinamiento (s)
-            </label>
-            <input
-              id="refpack-refine-start"
-              type="number"
-              min={0}
-              placeholder="Ej: 120"
-              value={refineStartSec}
-              onChange={(e) => setRefineStartSec(e.target.value)}
-              className="w-full min-h-8 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white placeholder:text-zinc-600"
-            />
+        <div className="space-y-2.5 pt-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+            <div>
+              <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-profile">
+                Perfil
+              </label>
+              <select
+                id="refpack-profile"
+                value={normalizeRefPackProfile(profile)}
+                onChange={(e) => {
+                  const next = normalizeRefPackProfile(e.target.value);
+                  setProfile(next);
+                  setBudgetMb(CINESTUDIO_V3_REFPACK_PROFILES[next].defaultBudgetMb);
+                }}
+                className="w-full min-h-9 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] text-white"
+              >
+                <option value="compact">Compacto (10–20 MB)</option>
+                <option value="balanced">Equilibrado (recomendado · 20–40 MB)</option>
+                <option value="detailed">Detallado (40–80 MB)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-budget">
+                Límite por ZIP (MB)
+              </label>
+              <input
+                id="refpack-budget"
+                type="number"
+                min={2}
+                max={200}
+                value={budgetMb}
+                onChange={(e) => setBudgetMb(Math.max(2, Math.min(200, Number(e.target.value) || 30)))}
+                className="w-full min-h-9 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-range-start">
+                Desde (s, opcional)
+              </label>
+              <input
+                id="refpack-range-start"
+                type="number"
+                min={0}
+                placeholder="0"
+                value={rangeStartSec}
+                onChange={(e) => setRangeStartSec(e.target.value)}
+                className="w-full min-h-9 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white placeholder:text-zinc-600"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-range-end">
+                Hasta (s, opcional)
+              </label>
+              <input
+                id="refpack-range-end"
+                type="number"
+                min={1}
+                placeholder="Final"
+                value={rangeEndSec}
+                onChange={(e) => setRangeEndSec(e.target.value)}
+                className="w-full min-h-9 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white placeholder:text-zinc-600"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-refine-end">
-              Fin refinamiento (s)
-            </label>
-            <input
-              id="refpack-refine-end"
-              type="number"
-              min={1}
-              placeholder="Ej: 145"
-              value={refineEndSec}
-              onChange={(e) => setRefineEndSec(e.target.value)}
-              className="w-full min-h-8 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white placeholder:text-zinc-600"
-            />
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-white/[0.06]">
+            <div>
+              <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-refine-start">
+                Inicio refinamiento (s)
+              </label>
+              <input
+                id="refpack-refine-start"
+                type="number"
+                min={0}
+                placeholder="Ej: 120"
+                value={refineStartSec}
+                onChange={(e) => setRefineStartSec(e.target.value)}
+                className="w-full min-h-9 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white placeholder:text-zinc-600"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-refine-end">
+                Fin refinamiento (s)
+              </label>
+              <input
+                id="refpack-refine-end"
+                type="number"
+                min={1}
+                placeholder="Ej: 145"
+                value={refineEndSec}
+                onChange={(e) => setRefineEndSec(e.target.value)}
+                className="w-full min-h-9 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white placeholder:text-zinc-600"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="refpack-refine-step">
+                Paso refinamiento (s)
+              </label>
+              <input
+                id="refpack-refine-step"
+                type="number"
+                min={0.5}
+                max={1.0}
+                step={0.05}
+                value={refineStepSec}
+                onChange={(e) =>
+                  setRefineStepSec(Math.max(0.5, Math.min(1.0, Number(e.target.value) || 0.75)))
+                }
+                className="w-full min-h-9 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-[11px] font-mono text-white"
+              />
+            </div>
           </div>
         </div>
       </details>
@@ -620,11 +648,13 @@ export function CineStudioReferencePackV3Panel(props: {
           <button
             type="button"
             onClick={() => void handleGenerate()}
-            className="min-h-9 px-3.5 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/40 text-xs font-bold text-emerald-100 inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <FileArchive className="w-3.5 h-3.5 text-emerald-300" />
+            <FileArchive className="w-4 h-4" />
             <span>
-              {volumes.length > 0 ? 'Regenerar Paquete Visual V3' : 'Generar Paquete Visual V3'}
+              {volumes.length > 0
+                ? 'Regenerar paquete para IA externa'
+                : 'Generar paquete para IA externa'}
             </span>
           </button>
         ) : (
@@ -694,9 +724,11 @@ export function CineStudioReferencePackV3Panel(props: {
       )}
 
       {!busy && existingInfo && (
-        <p className="text-[11px] font-mono text-zinc-400">
+        <p className="text-[11px] font-mono text-zinc-300">
           Último pack V3 ({existingInfo.profile}): {existingInfo.scenesCount} escenas ·{' '}
-          {existingInfo.framesCount} frames · {existingInfo.sheetsCount} contact sheets ·{' '}
+          {existingInfo.framesCount} frames · {existingInfo.sheetsCount} mosaicos
+          {typeof existingInfo.coveragePct === 'number' ? ` · cobertura ${existingInfo.coveragePct}%` : ''}
+          {typeof existingInfo.maxGapSec === 'number' ? ` (brecha máx. ${existingInfo.maxGapSec}s)` : ''} ·{' '}
           {(existingInfo.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB
         </p>
       )}
