@@ -1331,6 +1331,21 @@ export function registerCineStudioRoutes(app: express.Application): void {
       const resolution: '720x1280' | '1080x1920' =
         req.body?.resolution === '1080x1920' ? '1080x1920' : '720x1280';
 
+      const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
+        .split(',')[0]
+        .trim();
+      const forwardedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+        .split(',')[0]
+        .trim();
+      const derivedReqOrigin =
+        forwardedHost && !/^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[?::1\]?)(?::\d+)?$/i.test(forwardedHost)
+          ? `${forwardedProto === 'http' || forwardedProto === 'https' ? forwardedProto : req.protocol || 'https'}://${forwardedHost}`
+          : '';
+      const publicBaseUrl =
+        (typeof req.body?.publicBaseUrl === 'string' && req.body.publicBaseUrl.trim()) ||
+        derivedReqOrigin ||
+        undefined;
+
       const packOptions = {
         title,
         year:
@@ -1360,6 +1375,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
         provider: typeof req.body?.provider === 'string' ? req.body.provider : undefined,
         sourceVideoUrl:
           typeof req.body?.sourceVideoUrl === 'string' ? req.body.sourceVideoUrl : undefined,
+        publicBaseUrl,
       };
 
       const requestedFormat = req.body?.format === 'md' ? 'md' : 'zip';

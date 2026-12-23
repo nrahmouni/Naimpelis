@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   buildCineStudioV3MasterPrompt,
   buildCineStudioV3MinimalExample,
+  resolvePublicSourceVideoUrl,
   validateCineStudioV3Script,
 } from '../shared/cineStudioV3';
 import { parseExternalRecapScriptJson } from '../shared/studioChatPrompt';
@@ -262,5 +263,41 @@ describe('CineStudio Pro 3.0 — Simplified Lightweight Workflow', () => {
     });
     expect(mdEn.markdown).toContain('All-in-One Lightweight Pack');
     expect(mdEn.markdown).not.toContain('## subtitles_aligned.srt');
+  });
+
+  it('never leaks 127.0.0.1:3000 into prompts or packs — rewrites to publicBaseUrl or omits', () => {
+    const localUrl = 'http://127.0.0.1:3000/api/providers/movie-stream/vod-4k/12345.mp4';
+    expect(resolvePublicSourceVideoUrl(localUrl, 'https://riffantv.duckdns.org')).toBe(
+      'https://riffantv.duckdns.org/api/providers/movie-stream/vod-4k/12345.mp4'
+    );
+    expect(resolvePublicSourceVideoUrl('/api/belix/stream/743023.m3u8', 'https://riffantv.duckdns.org')).toBe(
+      'https://riffantv.duckdns.org/api/belix/stream/743023.m3u8'
+    );
+    expect(resolvePublicSourceVideoUrl(localUrl, 'http://localhost:3000')).toBeNull();
+    expect(resolvePublicSourceVideoUrl(localUrl, '')).toBeNull();
+
+    const rewrittenPack = buildLightweightScriptPackMarkdown({
+      title: 'In Time',
+      year: '2011',
+      lang: 'ES',
+      partCount: 4,
+      sourceVideoUrl: localUrl,
+      publicBaseUrl: 'https://riffantv.duckdns.org',
+    });
+    expect(rewrittenPack.markdown).not.toContain('127.0.0.1:3000');
+    expect(rewrittenPack.markdown).toContain(
+      'https://riffantv.duckdns.org/api/providers/movie-stream/vod-4k/12345.mp4'
+    );
+
+    const omittedPack = buildLightweightScriptPackMarkdown({
+      title: 'In Time',
+      year: '2011',
+      lang: 'ES',
+      partCount: 4,
+      sourceVideoUrl: localUrl,
+      publicBaseUrl: 'http://127.0.0.1:3000',
+    });
+    expect(omittedPack.markdown).not.toContain('127.0.0.1:3000');
+    expect(omittedPack.markdown).not.toContain('"sourceVideoUrl"');
   });
 });

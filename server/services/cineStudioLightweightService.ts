@@ -16,12 +16,13 @@ import {
   buildCineStudioV3MasterPrompt,
   buildCineStudioV3MinimalExample,
   formatMsToTimestamp,
+  resolvePublicSourceVideoUrl,
 } from '../../shared/cineStudioV3';
 import type {
   CineStudioSourceFailureCode,
   CineStudioSourceOption,
 } from '../../shared/cineStudioSourceResolver';
-import { ROOT_DIR } from '../config/env';
+import { ENV, ROOT_DIR } from '../config/env';
 import { FFMPEG_BIN, FFPROBE_BIN } from '../routes/proxies/proxyUtils';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard';
 import {
@@ -109,6 +110,7 @@ export interface BuildLightweightPackOptions {
   videoId?: string;
   provider?: string;
   sourceVideoUrl?: string | null;
+  publicBaseUrl?: string | null;
 }
 
 export interface LightweightPackManifest {
@@ -606,6 +608,11 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
   if (rawSrt) files.push(srtZipFileName);
   if (needsAlignedSrt && alignedSrt) files.push('subtitles_aligned.srt');
 
+  const publicSourceVideoUrl = resolvePublicSourceVideoUrl(
+    opts.sourceVideoUrl,
+    opts.publicBaseUrl || ENV.publicBaseUrl
+  );
+
   const masterPrompt = buildCineStudioV3MasterPrompt({
     title,
     year,
@@ -621,7 +628,7 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     fps: opts.fps,
     srtOffsetMs,
     videoId: opts.videoId,
-    sourceVideoUrl: opts.sourceVideoUrl,
+    sourceVideoUrl: publicSourceVideoUrl,
     srtFileName: rawSrt ? srtZipFileName : null,
     hasVisualRefPack: false,
   });
@@ -699,9 +706,7 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     ...(opts.width && opts.height ? { width: opts.width, height: opts.height } : {}),
     ...(opts.videoId ? { videoId: opts.videoId } : {}),
     ...(opts.provider ? { provider: opts.provider } : {}),
-    ...(opts.sourceVideoUrl && /^https?:\/\//i.test(opts.sourceVideoUrl.trim())
-      ? { sourceVideoUrl: opts.sourceVideoUrl.trim() }
-      : {}),
+    ...(publicSourceVideoUrl ? { sourceVideoUrl: publicSourceVideoUrl } : {}),
     subtitles: {
       included: Boolean(rawSrt),
       originalFileName: opts.srtFileName || (rawSrt ? srtZipFileName : undefined),

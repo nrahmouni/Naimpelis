@@ -66,6 +66,7 @@ import {
   buildCineStudioV3MinimalExample,
   CINESTUDIO_V3_EXPORT_PROFILES,
   formatMsToTimestamp,
+  resolvePublicSourceVideoUrl,
   type CineStudioV3ExportQualityProfile,
 } from '../../../shared/cineStudioV3';
 import {
@@ -703,7 +704,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       durationMs: activeProbedMeta?.durationMs,
       fps: activeProbedMeta?.fps,
       srtOffsetMs: newSrtOffsetMs,
-      sourceVideoUrl: selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || null,
+      sourceVideoUrl: resolvePublicSourceVideoUrl(
+        selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || null,
+        typeof window !== 'undefined' ? window.location.origin : null
+      ),
       hasVisualReferencePack: false,
       srtFileName:
         lastDownloadedSubName ||
@@ -1043,7 +1047,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           srtDriftRatio: newSrtDriftRatio,
           videoId: chosenMovie.tmdbId || chosenMovie.id,
           sourceVideoUrl:
-            selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || undefined,
+            resolvePublicSourceVideoUrl(
+              selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || undefined,
+              typeof window !== 'undefined' ? window.location.origin : null
+            ) || undefined,
+          publicBaseUrl:
+            typeof window !== 'undefined' ? window.location.origin : undefined,
         }),
         signal: ctrl.signal,
       });
@@ -1201,8 +1210,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           durationMs: activeProbedMeta?.durationMs,
           fps: activeProbedMeta?.fps,
           srtOffsetMs: newSrtOffsetMs,
-          sourceVideoUrl:
+          sourceVideoUrl: resolvePublicSourceVideoUrl(
             selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || null,
+            typeof window !== 'undefined' ? window.location.origin : null
+          ),
           hasVisualReferencePack: false,
           srtFileName: customFileName,
         })

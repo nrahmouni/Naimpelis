@@ -2833,6 +2833,60 @@ export interface BuildV3MasterPromptOptions {
   };
 }
 
+function isLoopbackHost(hostname: string): boolean {
+  const clean = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  return (
+    clean === 'localhost' ||
+    clean === '127.0.0.1' ||
+    clean === '0.0.0.0' ||
+    clean === '::1' ||
+    clean.endsWith('.local')
+  );
+}
+
+/**
+ * Ensures a video link included in external AI prompts/packs uses a public reachable origin.
+ * Rewrites relative `/api/...` or loopback (`127.0.0.1`/`localhost`) URLs to `publicOrigin` when provided,
+ * and returns `null` rather than emitting an unreachable local-only URL.
+ */
+export function resolvePublicSourceVideoUrl(
+  rawUrl?: string | null,
+  publicOrigin?: string | null
+): string | null {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return null;
+
+  let cleanOrigin = '';
+  if (publicOrigin) {
+    try {
+      const originParsed = new URL(publicOrigin.trim());
+      if (
+        (originParsed.protocol === 'https:' || originParsed.protocol === 'http:') &&
+        !isLoopbackHost(originParsed.hostname)
+      ) {
+        cleanOrigin = originParsed.origin;
+      }
+    } catch {
+      cleanOrigin = '';
+    }
+  }
+
+  if (trimmed.startsWith('/')) {
+    return cleanOrigin ? `${cleanOrigin}${trimmed}` : null;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (isLoopbackHost(parsed.hostname)) {
+      return cleanOrigin ? `${cleanOrigin}${parsed.pathname}${parsed.search}` : null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Deterministic template interpolation for the external AI Master Prompt V3.
  * Default workflow: Lightweight Package (metadata + SRT + exhaustive online visual/plot research, ZERO full movie download).
@@ -2898,8 +2952,8 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       `Target language: ${targetLangCode} | Voice: ${targetVoiceId} (base speed 1.06, storytelling)`,
       `Default output format: 9:16 vertical, ${resolution}, lightweight H.264/AAC, -14 LUFS / -1 dBTP.`,
       `Video metadata: duration=${durationLabel}, fps=${opts.fps ?? 24}, srtOffsetMs=${opts.srtOffsetMs ?? 0}${opts.videoId ? `, videoId=${opts.videoId}` : ''}${opts.videoHash ? `, videoHash=${opts.videoHash}` : ''}.`,
-      opts.sourceVideoUrl && /^https?:\/\//i.test(opts.sourceVideoUrl.trim())
-        ? `Video source link (review if accessible): ${opts.sourceVideoUrl.trim()} — Inspect key scenes, framing, pacing, and actual spoken dialogue directly to produce a tighter, more accurate JSON V3 recap. If your tool cannot open or play this URL, rely on online research + the attached .SRT without inventing frame_verified IDs.`
+      resolvePublicSourceVideoUrl(opts.sourceVideoUrl)
+        ? `Video source link (review if accessible): ${resolvePublicSourceVideoUrl(opts.sourceVideoUrl)} — Inspect key scenes, framing, pacing, and actual spoken dialogue directly to produce a tighter, more accurate JSON V3 recap. If your tool cannot open or play this URL, rely on online research + the attached .SRT without inventing frame_verified IDs.`
         : '',
       ``,
       `## ATTACHED PACKAGE FILES`,
@@ -2951,8 +3005,8 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
     `Idioma objetivo: ${targetLangCode} | Voz neuronal: ${targetVoiceId} (estilo storytelling, velocidad base 1.06).`,
     `Salida por defecto: 9:16 vertical, ${resolution}, perfil ligero H.264/AAC, -14 LUFS integrados / -1 dBTP.`,
     `Metadatos reales del vídeo: duración=${durationLabel}, fps=${opts.fps ?? 24}, srtOffsetMs=${opts.srtOffsetMs ?? 0}${opts.videoId ? `, videoId=${opts.videoId}` : ''}${opts.videoHash ? `, videoHash=${opts.videoHash}` : ''}.`,
-    opts.sourceVideoUrl && /^https?:\/\//i.test(opts.sourceVideoUrl.trim())
-      ? `Link de la fuente de vídeo (revísalo si puedes acceder): ${opts.sourceVideoUrl.trim()} — Si tu entorno puede abrir o analizar este enlace, míralo para identificar las escenas clave, planos, gestos y diálogos reales y devolver un resumen en JSON V3 mucho más preciso. Si no puedes acceder al vídeo, apóyate en investigación online + el .SRT adjunto sin inventar verificaciones "frame_verified".`
+    resolvePublicSourceVideoUrl(opts.sourceVideoUrl)
+      ? `Link de la fuente de vídeo (revísalo si puedes acceder): ${resolvePublicSourceVideoUrl(opts.sourceVideoUrl)} — Si tu entorno puede abrir o analizar este enlace, míralo para identificar las escenas clave, planos, gestos y diálogos reales y devolver un resumen en JSON V3 mucho más preciso. Si no puedes acceder al vídeo, apóyate en investigación online + el .SRT adjunto sin inventar verificaciones "frame_verified".`
       : '',
     ``,
     `## ARCHIVOS DEL PAQUETE ADJUNTO`,
