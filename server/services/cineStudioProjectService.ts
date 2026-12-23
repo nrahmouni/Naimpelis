@@ -1751,6 +1751,7 @@ async function executeAnalyzePipeline(
           let doneTts = 0;
           // Concurrency cap of 2 + 120ms stagger keeps Edge Neural WS reliable with zero mid-video voice switches
           const TTS_BATCH = 2;
+          const failedIndices: number[] = [];
           for (let i = 0; i < narratorIndices.length; i += TTS_BATCH) {
             const batchIndices = narratorIndices.slice(i, i + TTS_BATCH);
             await Promise.all(
@@ -1766,6 +1767,7 @@ async function executeAnalyzePipeline(
                   preferLang: project.preferLang,
                   outputDir: projectDir,
                   fileStem: stem,
+                  strictVoiceLock: true,
                 }).catch(() => null);
                 if (tts?.ok && tts.audioPath) {
                   const fileName = path.basename(tts.audioPath);
@@ -1773,6 +1775,8 @@ async function executeAnalyzePipeline(
                   sc.narrationAudioUrl = `/api/cinestudio/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(fileName)}`;
                   sc.narrationDurationSec = tts.durationSec;
                   sc.wordTimestamps = tts.wordTimestamps;
+                } else {
+                  failedIndices.push(sceneIdx);
                 }
               })
             );
@@ -1782,7 +1786,34 @@ async function executeAnalyzePipeline(
             await persistProjectToDisk(project);
             broadcastProjectUpdate(project);
             if (i + TTS_BATCH < narratorIndices.length) {
-              await new Promise((r) => setTimeout(r, 120));
+              await new Promise((r) => setTimeout(r, 150));
+            }
+          }
+
+          if (failedIndices.length > 0) {
+            await new Promise((r) => setTimeout(r, 1200));
+            for (const sceneIdx of failedIndices) {
+              const sc = importedScenes[sceneIdx];
+              const stem = `tts_${sc.id}`;
+              const tts = await synthesizeNarrationWithTimestamps({
+                text: sc.narrationText,
+                voiceId: project.voiceId,
+                voiceProvider: project.voiceProvider,
+                voiceRate: project.voiceRate,
+                emotion: sc.emotion,
+                preferLang: project.preferLang,
+                outputDir: projectDir,
+                fileStem: stem,
+                strictVoiceLock: true,
+              }).catch(() => null);
+              if (tts?.ok && tts.audioPath) {
+                const fileName = path.basename(tts.audioPath);
+                sc.narrationAudioFile = tts.audioPath;
+                sc.narrationAudioUrl = `/api/cinestudio/projects/${encodeURIComponent(id)}/files/${encodeURIComponent(fileName)}`;
+                sc.narrationDurationSec = tts.durationSec;
+                sc.wordTimestamps = tts.wordTimestamps;
+              }
+              await new Promise((r) => setTimeout(r, 250));
             }
           }
         }

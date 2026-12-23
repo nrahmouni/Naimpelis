@@ -431,7 +431,7 @@ export function estimateWordTimestampsProportional(
 let edgeTtsCircuitBrokenUntil = 0;
 let edgeTtsConsecutiveFailures = 0;
 
-function getSecondaryNeuralVoice(primaryVoiceId: string, preferLang?: string): string {
+export function getSecondaryNeuralVoice(primaryVoiceId: string, preferLang?: string): string {
   const lang = String(preferLang || '').toUpperCase();
   if (lang === 'EN' || (primaryVoiceId.startsWith('en-') && !primaryVoiceId.includes('Multilingual'))) {
     return primaryVoiceId === 'en-US-ChristopherNeural'
@@ -443,8 +443,9 @@ function getSecondaryNeuralVoice(primaryVoiceId: string, preferLang?: string): s
       ? 'es-AR-TomasNeural'
       : 'es-MX-JorgeNeural';
   }
+  // Keep Castilian Spanish fallback strictly within es-ES (never cross-accent into en-US Multilingual)
   return primaryVoiceId === 'es-ES-AlvaroNeural'
-    ? 'en-US-AndrewMultilingualNeural'
+    ? 'es-ES-ElviraNeural'
     : 'es-ES-AlvaroNeural';
 }
 
@@ -527,6 +528,7 @@ export async function synthesizeNarrationWithTimestamps(opts: {
   preferLang?: string;
   outputDir: string;
   fileStem: string;
+  strictVoiceLock?: boolean;
   signal?: AbortSignal;
 }): Promise<SynthesizedSpeechResult> {
   const cleanText = String(opts.text || '').replace(/\s+/g, ' ').trim();
@@ -589,14 +591,22 @@ export async function synthesizeNarrationWithTimestamps(opts: {
     }
   };
 
+  const strictVoiceLock = opts.strictVoiceLock !== false;
+
   const tryEdgeTts = async (): Promise<SynthesizedSpeechResult | null> => {
     if (Date.now() < edgeTtsCircuitBrokenUntil || opts.signal?.aborted) {
       return null;
     }
-    const primary = await withHardTimeout(runEdgeWithVoice(resolvedVoiceId, 2), 26_000, null);
+    const primary = await withHardTimeout(runEdgeWithVoice(resolvedVoiceId, 3), 28_000, null);
     if (primary) return primary;
 
-    if (!opts.signal?.aborted && secondaryVoiceId !== resolvedVoiceId) {
+    if (strictVoiceLock) {
+      if (!opts.signal?.aborted) {
+        await new Promise((r) => setTimeout(r, 900));
+        const primaryRetry = await withHardTimeout(runEdgeWithVoice(resolvedVoiceId, 2), 22_000, null);
+        if (primaryRetry) return primaryRetry;
+      }
+    } else if (!opts.signal?.aborted && secondaryVoiceId !== resolvedVoiceId) {
       const secondary = await withHardTimeout(runEdgeWithVoice(secondaryVoiceId, 1), 16_000, null);
       if (secondary) return secondary;
     }
@@ -666,8 +676,10 @@ export async function synthesizeNarrationWithTimestamps(opts: {
   const edge = await tryEdgeTts();
   if (edge) return edge;
 
-  const httpTts = await tryGoogleHttpTts();
-  if (httpTts) return httpTts;
+  if (!strictVoiceLock || Date.now() < edgeTtsCircuitBrokenUntil) {
+    const httpTts = await tryGoogleHttpTts();
+    if (httpTts) return httpTts;
+  }
 
   return {
     ok: false,
@@ -723,19 +735,33 @@ function normalizeEmphasisToken(token: string): string {
 export function chunkWordsForDynamicCaptions(
   words: CineStudioWordTimestamp[],
   offsetBaseSec: number,
-  maxWordsPerChunk = 3
+  maxWordsPerChunk = 3,
+  maxCharsPerChunk = 28
 ): AssCueInput[] {
   const sorted = normalizeCaptionWords(words);
   const size = Math.max(1, Math.floor(maxWordsPerChunk) || 1);
+  const charCap = Math.max(12, Math.floor(maxCharsPerChunk) || 28);
   if (!sorted.length) return [];
   const minGroupDur = size === 1 ? 0.08 : 0.3;
   const chunks: AssCueInput[] = [];
-  for (let i = 0; i < sorted.length; i += size) {
-    const slice = sorted.slice(i, i + size);
+  let i = 0;
+  while (i < sorted.length) {
+    const slice: CineStudioWordTimestamp[] = [sorted[i]];
+    let curChars = sorted[i].text.length;
+    let nextIdx = i + 1;
+    while (nextIdx < sorted.length && slice.length < size) {
+      const candidate = sorted[nextIdx];
+      const nextChars = curChars + 1 + candidate.text.length;
+      if (size > 1 && nextChars > charCap) break;
+      slice.push(candidate);
+      curChars = nextChars;
+      nextIdx += 1;
+    }
     const startSec = offsetBaseSec + slice[0].startSec;
-    const nextStart = sorted[i + size]?.startSec ?? Infinity;
+    const nextStart = sorted[nextIdx]?.startSec ?? Infinity;
     const naturalEnd = Math.max(slice[slice.length - 1].endSec, slice[0].startSec + minGroupDur);
     const endSec = offsetBaseSec + Math.min(nextStart, naturalEnd);
+    i = nextIdx;
     if (endSec <= startSec) continue;
     chunks.push({
       startSec,
@@ -920,7 +946,7 @@ export function buildAssSubtitleDocument(opts: {
   const header = [
     '[Script Info]',
     'ScriptType: v4.00+',
-    'WrapStyle: 2',
+    'WrapStyle: 0',
     'ScaledBorderAndShadow: yes',
     `PlayResX: ${width}`,
     `PlayResY: ${height}`,
@@ -933,27 +959,46 @@ export function buildAssSubtitleDocument(opts: {
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ];
 
+  // Safe character budget per line inside (width - 2*marginLR) for bold Noto Sans + outline
+  const usableWidthPx = Math.max(220, width - marginLR * 2);
+  const maxCharsPerLine = Math.max(12, Math.floor(usableWidthPx / (baseFontSize * 0.62)));
+  const maxAllowedLines = captionsConfig?.maxLines === 1 ? 1 : 2;
+
   const isEmphasized = (wordText: string): boolean => {
     if (emphasisSet.size === 0) return false;
     const norm = normalizeEmphasisToken(wordText);
     return norm.length >= 2 && emphasisSet.has(norm);
   };
 
-  // Wrap lines cleanly using maxWordsPerBlock without dropping spoken words
+  // Width-aware line wrapping so long words/phrases never clip horizontally off the 720px frame
   const formatTokensWrapped = (rawText: string): { lines: string[] } => {
     const cleaned = cleanDialogueSubtitleText(rawText);
     if (!cleaned) return { lines: [] };
     const toks = cleaned.split(/\s+/).filter(Boolean);
-    if (!maxWordsPerBlock || toks.length <= maxWordsPerBlock) {
+    if (toks.length === 0) return { lines: [] };
+    if (maxAllowedLines === 1) {
       return { lines: [toks.join(' ')] };
     }
-    const maxLines = captionsConfig?.maxLines === 1 ? 1 : 2;
-    if (maxLines === 1) {
-      return { lines: [toks.join(' ')] };
+    const lines: string[] = [];
+    let currentWords: string[] = [];
+    let currentChars = 0;
+    for (const tok of toks) {
+      const nextChars = currentWords.length > 0 ? currentChars + 1 + tok.length : tok.length;
+      const exceedsWords = Boolean(maxWordsPerBlock && currentWords.length >= maxWordsPerBlock);
+      const exceedsChars = currentWords.length > 0 && nextChars > maxCharsPerLine;
+      if ((exceedsWords || exceedsChars) && lines.length < maxAllowedLines - 1) {
+        lines.push(currentWords.join(' '));
+        currentWords = [tok];
+        currentChars = tok.length;
+      } else {
+        currentWords.push(tok);
+        currentChars = nextChars;
+      }
     }
-    const line1 = toks.slice(0, maxWordsPerBlock).join(' ');
-    const line2 = toks.slice(maxWordsPerBlock).join(' ');
-    return { lines: line2 ? [line1, line2] : [line1] };
+    if (currentWords.length > 0) {
+      lines.push(currentWords.join(' '));
+    }
+    return { lines };
   };
 
   const events: string[] = [];
@@ -998,15 +1043,31 @@ export function buildAssSubtitleDocument(opts: {
         .filter((w) => Boolean(w.text));
       const karaokeWords = normalizeCaptionWords(cleanedWords);
       if (karaokeWords.length > 0) {
+        let curLineChars = 0;
+        let curLineWords = 0;
+        let lineBreaksUsed = 0;
         const kParts = karaokeWords.map((w, i) => {
           const cs = karaokeWordCentiseconds(karaokeWords, i);
           const safeW = escapeAssText(w.text);
-          const sep =
-            maxWordsPerBlock && i > 0 && i % maxWordsPerBlock === 0 && captionsConfig?.maxLines !== 1
-              ? '\\N'
-              : i > 0
-                ? ' '
-                : '';
+          const projectedChars = curLineWords > 0 ? curLineChars + 1 + w.text.length : w.text.length;
+          const needsWordBreak = Boolean(maxWordsPerBlock && curLineWords >= maxWordsPerBlock);
+          const needsWidthBreak = curLineWords > 0 && projectedChars > maxCharsPerLine;
+          let sep = '';
+          if (i > 0) {
+            if (maxAllowedLines > 1 && lineBreaksUsed < maxAllowedLines - 1 && (needsWordBreak || needsWidthBreak)) {
+              sep = '\\N';
+              curLineChars = w.text.length;
+              curLineWords = 1;
+              lineBreaksUsed += 1;
+            } else {
+              sep = ' ';
+              curLineChars = projectedChars;
+              curLineWords += 1;
+            }
+          } else {
+            curLineChars = w.text.length;
+            curLineWords = 1;
+          }
           if (isEmphasized(w.text)) {
             return `${sep}{\\kf${cs}\\fscx108\\fscy108}${safeW}{\\fscx100\\fscy100}`;
           }
@@ -2083,28 +2144,25 @@ export function buildFramingVideoFilter(opts: {
   }
 
   if (aspectRatio === '9:16' && reframeMode === 'cinematic_hybrid') {
-    // Frame cinema content cleanly up to ~64% vertical occupancy over a subtle dark blurred backdrop
     const hybridFgScaleW = Math.round((targetW * 1.26 * zoomFactor) / 2) * 2;
     const hybridMaxH = Math.round((targetH * 0.64) / 2) * 2;
-    const camFilter = opts.applyCamera
-      ? buildCameraMotionFilter({
-          camera: opts.camera,
-          targetW,
-          targetH: Math.round((targetH * 0.54) / 2) * 2,
-          durationSec: opts.durationSec,
-          fastMode: opts.fastCamera,
-        })
-      : '';
-    const fgPipeline =
-      camFilter && opts.camera && opts.camera !== 'static' && opts.camera !== 'auto'
-        ? `[fg]scale=${hybridFgScaleW}:-2:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${hybridMaxH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${hybridMaxH}))/2${fgColorSuffix},pad=${targetW}:${Math.round((targetH * 0.54) / 2) * 2}:(ow-iw)/2:(oh-ih)/2:color=#05060A,setsar=1,${camFilter}[fgsc];`
-        : `[fg]scale=${hybridFgScaleW}:-2:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${hybridMaxH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${hybridMaxH}))/2${fgColorSuffix},setsar=1[fgsc];`;
+    const camFilter =
+      opts.applyCamera && opts.camera && opts.camera !== 'static' && opts.camera !== 'auto'
+        ? buildCameraMotionFilter({
+            camera: opts.camera,
+            targetW,
+            targetH,
+            durationSec: opts.durationSec,
+            fastMode: opts.fastCamera,
+          })
+        : '';
+    const fgPipeline = `[fg]scale=${hybridFgScaleW}:-2:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${hybridMaxH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${hybridMaxH}))/2${fgColorSuffix},setsar=1[fgsc];`;
 
     return (
       `[0:v]${vPrep},split=2[bg][fg];` +
       `[bg]scale=96:170:force_original_aspect_ratio=increase,crop=96:170,boxblur=6:1,eq=brightness=-0.36:saturation=0.55,scale=${targetW}:${targetH}:flags=fast_bilinear,setsar=1[bgblur];` +
       fgPipeline +
-      `[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1[vbase]`
+      `[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`
     );
   }
 
@@ -2210,7 +2268,7 @@ async function renderMultiVisualTrackIfPresent(opts: {
       );
 
       if (opts.hlsTimeline && opts.hlsTimeline.segments.length > 0) {
-        const endT = v.startSec + sourceReadDur + 2;
+        const endT = v.startSec + sourceReadDur + 4;
         const matchingSegs = opts.hlsTimeline.segments.filter(
           (s) => s.startSec + s.durationSec > v.startSec && s.startSec < endT
         );
@@ -2223,7 +2281,7 @@ async function renderMultiVisualTrackIfPresent(opts: {
               )
             : null;
           const initBuf = sanitizeFetchedMediaSegment(rawInitBuf, true);
-          const segCap = Math.max(8, Math.ceil(sourceReadDur / 1.5) + 2);
+          const segCap = Math.max(10, Math.ceil((sourceReadDur + 4) / 1.5) + 3);
           const downloaded = await Promise.all(
             matchingSegs.slice(0, segCap).map((s) =>
               fetchCachedHlsBinary(s.url, opts.hlsTimeline!.headers, opts.hlsSegmentCache)
@@ -2232,7 +2290,15 @@ async function renderMultiVisualTrackIfPresent(opts: {
           const cleanSegs = downloaded
             .map((b) => sanitizeFetchedMediaSegment(b, Boolean(initBuf)))
             .filter((b): b is Buffer => Boolean(b));
-          if (cleanSegs.length > 0 && (!opts.hlsTimeline.initUrl || initBuf)) {
+          const coveredDur = matchingSegs
+            .slice(0, cleanSegs.length)
+            .reduce((acc, seg) => acc + seg.durationSec, 0);
+          const rawSeek = Math.max(0, v.startSec - matchingSegs[0].startSec);
+          if (
+            cleanSegs.length > 0 &&
+            (!opts.hlsTimeline.initUrl || initBuf) &&
+            coveredDur - rawSeek >= sourceReadDur - 0.15
+          ) {
             await fs.promises.writeFile(
               rawSubPath,
               Buffer.concat([...(initBuf ? [initBuf] : []), ...cleanSegs])
@@ -2241,7 +2307,7 @@ async function renderMultiVisualTrackIfPresent(opts: {
             shotInput = rawSubPath;
             shotIsLocal = true;
             shotSeek = 0;
-            shotFilterTrim = Math.max(0, v.startSec - matchingSegs[0].startSec);
+            shotFilterTrim = rawSeek;
           }
         }
       }
@@ -2282,9 +2348,10 @@ async function renderMultiVisualTrackIfPresent(opts: {
         sourceHeight: shotSpec?.height,
       });
 
+      const shotDurStr = shotDur.toFixed(3);
       const audioBranch = shotHasAudio
-        ? `[0:a]${aPrep},aformat=sample_rates=48000:channel_layouts=stereo,apad[aout]`
-        : `[1:a]atrim=duration=${shotDur.toFixed(2)},aformat=sample_rates=48000:channel_layouts=stereo[aout]`;
+        ? `[0:a]${aPrep},aformat=sample_rates=48000:channel_layouts=stereo,apad=whole_dur=${shotDurStr},atrim=0:${shotDurStr},asetpts=PTS-STARTPTS[aout]`
+        : `[1:a]atrim=duration=${shotDurStr},aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[aout]`;
 
       const subArgs: string[] = [
         '-y',
@@ -2296,9 +2363,9 @@ async function renderMultiVisualTrackIfPresent(opts: {
         shotInput,
         ...(shotHasAudio ? [] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']),
         '-t',
-        shotDur.toFixed(2),
+        shotDurStr,
         '-filter_complex',
-        `${vGraph};[vbase]fps=${targetFps}[vout];${audioBranch}`,
+        `${vGraph};[vbase]fps=${targetFps},trim=duration=${shotDurStr},setpts=PTS-STARTPTS[vout];${audioBranch}`,
         '-map',
         '[vout]',
         '-map',
@@ -2323,7 +2390,6 @@ async function renderMultiVisualTrackIfPresent(opts: {
         '48000',
         '-ac',
         '2',
-        '-shortest',
         shotOut,
       ];
 
@@ -2356,7 +2422,10 @@ async function renderMultiVisualTrackIfPresent(opts: {
       if (f !== mergedPath) await fs.promises.rm(f, { force: true }).catch(() => {});
     }
     if (fs.existsSync(mergedPath) && fs.statSync(mergedPath).size > 8192) {
-      return mergedPath;
+      const mergedDur = await probeClipDurationSec(mergedPath).catch(() => null);
+      if (mergedDur && mergedDur >= opts.finalTargetDur - 0.35) {
+        return mergedPath;
+      }
     }
     await fs.promises.rm(mergedPath, { force: true }).catch(() => {});
     return null;
@@ -2364,6 +2433,61 @@ async function renderMultiVisualTrackIfPresent(opts: {
     for (const f of tempFiles) await fs.promises.rm(f, { force: true }).catch(() => {});
     return null;
   }
+}
+
+export interface SceneAudioFilterGraphOptions {
+  useSrcAudio: boolean;
+  hasNarAudio: boolean;
+  duckingEnabled: boolean;
+  isInterleavedScene: boolean;
+  isPureOriginalMode: boolean;
+  aPrep: string;
+  atempoChain: string;
+  origVol: number;
+  narPresenceChain: string;
+  duckAttackMs: number;
+  duckReleaseMs: number;
+  finalTargetDur: number;
+}
+
+export function buildSceneAudioFilterGraph(opts: SceneAudioFilterGraphOptions): string {
+  const durStr = Math.max(0.5, opts.finalTargetDur).toFixed(3);
+  const fadeOutSt = Math.max(0.15, opts.finalTargetDur - 0.08).toFixed(3);
+  const cleanFadeChain = `afade=t=in:st=0:d=0.06,afade=t=out:st=${fadeOutSt}:d=0.07`;
+  const boundedAudioOut = `apad=whole_dur=${durStr},atrim=0:${durStr},asetpts=PTS-STARTPTS[aout]`;
+
+  if (opts.useSrcAudio && opts.hasNarAudio) {
+    const effectiveOrigVol = opts.duckingEnabled
+      ? Math.max(opts.origVol, opts.isInterleavedScene ? 0.72 : 0.45)
+      : opts.origVol;
+    const paddedOrig = `[0:a]${opts.aPrep},aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo${opts.atempoChain},volume=${effectiveOrigVol.toFixed(2)},apad=whole_dur=${durStr},atrim=0:${durStr},asetpts=PTS-STARTPTS[orig]`;
+    if (opts.duckingEnabled) {
+      return (
+        `${paddedOrig};` +
+        `[1:a]${opts.narPresenceChain},apad=whole_dur=${durStr},atrim=0:${durStr},asetpts=PTS-STARTPTS,asplit=2[nar][narsc];` +
+        `[orig][narsc]sidechaincompress=threshold=0.016:ratio=6.0:attack=${opts.duckAttackMs}:release=${opts.duckReleaseMs}[ducked];` +
+        `[ducked][nar]amix=inputs=2:duration=longest:dropout_transition=2:normalize=0,acompressor=threshold=-15dB:ratio=2.4:attack=18:release=240:makeup=1.5dB,${cleanFadeChain},${boundedAudioOut}`
+      );
+    }
+    return (
+      `${paddedOrig};` +
+      `[1:a]${opts.narPresenceChain},apad=whole_dur=${durStr},atrim=0:${durStr},asetpts=PTS-STARTPTS[nar];` +
+      `[orig][nar]amix=inputs=2:duration=longest:dropout_transition=2:normalize=0,acompressor=threshold=-15dB:ratio=2.4:attack=18:release=240:makeup=1.5dB,${cleanFadeChain},${boundedAudioOut}`
+    );
+  }
+
+  if (opts.hasNarAudio) {
+    return `[1:a]${opts.narPresenceChain},acompressor=threshold=-15dB:ratio=2.5:attack=18:release=240:makeup=1.5dB,${cleanFadeChain},${boundedAudioOut}`;
+  }
+
+  if (opts.useSrcAudio) {
+    const dialogueEq = opts.isPureOriginalMode
+      ? ',highpass=f=75,equalizer=f=2800:t=q:w=1.2:g=2.2'
+      : '';
+    return `[0:a]${opts.aPrep},aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo${opts.atempoChain}${dialogueEq},volume=${opts.origVol.toFixed(2)},acompressor=threshold=-15dB:ratio=2.5:attack=18:release=240:makeup=1.8dB,${cleanFadeChain},${boundedAudioOut}`;
+  }
+
+  return `anullsrc=r=48000:cl=stereo,atrim=duration=${durStr},asetpts=PTS-STARTPTS[aout]`;
 }
 
 export async function renderCineStudioSceneClip(opts: {
@@ -2419,7 +2543,7 @@ export async function renderCineStudioSceneClip(opts: {
       : effectiveAudioMode === 'interleaved_hybrid'
         ? Math.max(0, Math.min(8, opts.project.interleaveLeadInSec ?? 2.4))
         : 0;
-  const ttsPadSec = requestedNarDelaySec > 0.2 ? 0.9 : 0.22;
+  const ttsPadSec = requestedNarDelaySec > 0.2 ? 0.9 : 0.55;
 
   let narAudioPath: string | null = null;
   let narProbedDurSec = 0;
@@ -2526,9 +2650,9 @@ export async function renderCineStudioSceneClip(opts: {
   let localSeekOffsetSec = 0;
 
   if (!multiVisualMergedPath && opts.hlsTimeline && opts.hlsTimeline.segments.length > 0) {
-    const endTarget = effectiveStart + sourceExtractDur;
+    const endTarget = effectiveStart + sourceExtractDur + 4;
     const matchingSegs = opts.hlsTimeline.segments.filter(
-      (s) => s.startSec + s.durationSec > effectiveStart && s.startSec < endTarget + 2
+      (s) => s.startSec + s.durationSec > effectiveStart && s.startSec < endTarget
     );
     if (matchingSegs.length > 0) {
       const rawInitBuf = opts.hlsTimeline.initUrl
@@ -2576,11 +2700,12 @@ export async function renderCineStudioSceneClip(opts: {
           localAvailableDur += matchingSegs[k].durationSec;
         }
         const bufs = [...(initBuf ? [initBuf] : []), ...contiguousSegs];
-        if (contiguousSegs.length > 0 && bufs.length > 0 && localAvailableDur >= 2) {
+        const neededLocalDur = Math.max(finalTargetDur * speed + 0.35, 2.5);
+        if (contiguousSegs.length > 0 && bufs.length > 0 && localAvailableDur >= neededLocalDur) {
           await fs.promises.writeFile(rawInputPath, Buffer.concat(bufs));
           const rawSeek = Math.max(0, effectiveStart - matchingSegs[firstValidIdx].startSec);
-          const minRemainingNeeded = Math.min(localAvailableDur * 0.65, Math.max(2.5, Math.min(sourceExtractDur, 6)));
-          localSeekOffsetSec = Math.max(0, Math.min(rawSeek, Math.max(0, localAvailableDur - minRemainingNeeded)));
+          const maxSafeSeek = Math.max(0, localAvailableDur - neededLocalDur);
+          localSeekOffsetSec = Math.max(0, Math.min(rawSeek, maxSafeSeek));
           preparedLocal = fs.existsSync(rawInputPath) && fs.statSync(rawInputPath).size > 4096;
         }
       }
@@ -2643,14 +2768,14 @@ export async function renderCineStudioSceneClip(opts: {
   const srcHasAudio = srcSpec ? Boolean(srcSpec.hasAudio) : Boolean(opts.hlsTimeline || !isLocal);
 
   let detectedBlackBarCrop: string | null = null;
-  if (!multiVisualMergedPath && srcSpec && inputIsLocal) {
+  if (!multiVisualMergedPath && srcSpec) {
     if (opts.sourceCropCache?.checked) {
       detectedBlackBarCrop = opts.sourceCropCache.value;
     } else {
       detectedBlackBarCrop = await detectSafeBlackBarCrop({
         inputPath: inputForFilter,
         seekSec: preparedLocal ? localSeekOffsetSec : effectiveStart,
-        sampleDurSec: 1.5,
+        sampleDurSec: inputIsLocal ? 1.5 : 1.1,
         srcWidth: srcSpec.width,
         srcHeight: srcSpec.height,
         headersArgs: opts.headersArgs,
@@ -2864,6 +2989,11 @@ export async function renderCineStudioSceneClip(opts: {
     if (Math.abs(speed - 1) > 0.02) {
       extraChain.push(`setpts=${(1 / speed).toFixed(3)}*PTS`);
     }
+    extraChain.push(
+      `tpad=stop_mode=clone:stop_duration=0.35`,
+      `trim=duration=${finalTargetDur.toFixed(3)}`,
+      'setpts=PTS-STARTPTS'
+    );
     if (opts.project.antiCopyrightConfig?.horizontalFlip) {
       extraChain.push('hflip');
     }
@@ -3093,8 +3223,6 @@ export async function renderCineStudioSceneClip(opts: {
       Math.abs(speed - 1) > 0.02 ? `,atempo=${Math.max(0.5, Math.min(2.0, speed)).toFixed(2)}` : '';
     const narDelayMs = Math.round(narDelaySec * 1000);
     const narDelayFilter = narDelayMs > 40 ? `,adelay=${narDelayMs}|${narDelayMs}` : '';
-    const fadeOutSt = Math.max(0.15, finalTargetDur - 0.11).toFixed(2);
-    const cleanFadeChain = `afade=t=in:st=0:d=0.08,afade=t=out:st=${fadeOutSt}:d=0.10`;
     const narAtempoChain =
       Math.abs(narAtempoRatio - 1) > 0.005
         ? `,atempo=${Math.max(0.8, Math.min(1.3, narAtempoRatio)).toFixed(3)}`
@@ -3111,28 +3239,24 @@ export async function renderCineStudioSceneClip(opts: {
       50,
       Math.min(1000, Math.round(opts.project.audioMixConfig?.duckingReleaseMs ?? 280))
     );
-    // Broadcast voice clarity + leading MP3 silence trim so narration hits right on beat 0
     const narPresenceChain = `silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.04${narAtempoChain},highpass=f=85,equalizer=f=3200:t=q:w=1.2:g=2.8,aresample=48000,aformat=channel_layouts=stereo,volume=${narVolGain.toFixed(2)}${narDelayFilter}`;
 
     const useSrcAudio = attempt.includeSrcAudio;
-    const boundedAudioOut = `apad=whole_dur=${finalTargetDur.toFixed(2)},atrim=0:${finalTargetDur.toFixed(2)}[aout]`;
-    if (useSrcAudio && activeNarPath) {
-      const aChain = opts.project.duckingEnabled
-        ? `[0:a]${aPrep},aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo${atempoChain},volume=${origVol.toFixed(2)}[orig];` +
-          `[1:a]${narPresenceChain},apad=pad_dur=30,asplit=2[nar][narsc];` +
-          `[orig][narsc]sidechaincompress=threshold=0.018:ratio=5.5:attack=${duckAttackMs}:release=${duckReleaseMs}[ducked];` +
-          `[ducked][nar]amix=inputs=2:duration=first:dropout_transition=2,volume=1.55,acompressor=threshold=-16dB:ratio=2.5:attack=18:release=240:makeup=2dB,${cleanFadeChain},${boundedAudioOut}`
-        : `[0:a]${aPrep},aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo${atempoChain},volume=${origVol.toFixed(2)}[orig];` +
-          `[1:a]${narPresenceChain},apad=pad_dur=30[nar];` +
-          `[orig][nar]amix=inputs=2:duration=first:dropout_transition=2,volume=1.55,acompressor=threshold=-16dB:ratio=2.5:attack=18:release=240:makeup=2dB,${cleanFadeChain},${boundedAudioOut}`;
-      vfGraph += `;${aChain}`;
-    } else if (activeNarPath) {
-      vfGraph += `;[1:a]${narPresenceChain},acompressor=threshold=-16dB:ratio=2.6:attack=18:release=240:makeup=2dB,${cleanFadeChain},${boundedAudioOut}`;
-    } else if (useSrcAudio) {
-      vfGraph += `;[0:a]${aPrep},aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo${atempoChain},volume=${origVol.toFixed(2)},acompressor=threshold=-16dB:ratio=2.6:attack=18:release=240:makeup=2dB,${cleanFadeChain},${boundedAudioOut}`;
-    } else {
-      vfGraph += `;anullsrc=r=48000:cl=stereo,atrim=duration=${finalTargetDur.toFixed(2)}[aout]`;
-    }
+    const audioFilterGraph = buildSceneAudioFilterGraph({
+      useSrcAudio,
+      hasNarAudio: Boolean(activeNarPath),
+      duckingEnabled: opts.project.duckingEnabled,
+      isInterleavedScene,
+      isPureOriginalMode,
+      aPrep,
+      atempoChain,
+      origVol,
+      narPresenceChain,
+      duckAttackMs,
+      duckReleaseMs,
+      finalTargetDur,
+    });
+    vfGraph += `;${audioFilterGraph}`;
 
     const qProf = CINESTUDIO_V3_EXPORT_PROFILES[opts.project.exportQualityProfile || 'light'];
     const is1080 = opts.project.resolution === '1080p';
@@ -3157,7 +3281,7 @@ export async function renderCineStudioSceneClip(opts: {
 
     args.push(
       '-t',
-      finalTargetDur.toFixed(2),
+      finalTargetDur.toFixed(3),
       '-filter_complex',
       vfGraph,
       '-map',
@@ -3200,7 +3324,6 @@ export async function renderCineStudioSceneClip(opts: {
       '1024',
       '-movflags',
       '+faststart',
-      '-shortest',
       opts.outputPath
     );
     return args;
@@ -3254,7 +3377,11 @@ export async function renderCineStudioSceneClip(opts: {
       return false;
     }
 
-    const integrity = await verifyRenderedMp4Integrity(opts.outputPath, 1.5);
+    const minRequiredDur =
+      attempt.includeNarAudio && narAudioPath && adaptedNarDurSec > 0
+        ? Math.max(1.5, Math.min(finalTargetDur - 0.35, adaptedNarDurSec + narDelaySec - 0.15))
+        : 1.5;
+    const integrity = await verifyRenderedMp4Integrity(opts.outputPath, minRequiredDur);
     lastIntegrity = integrity;
     if (integrity.ok) {
       return true;

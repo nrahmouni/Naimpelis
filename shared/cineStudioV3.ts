@@ -191,6 +191,19 @@ export interface CineStudioV3ExportConfig {
   cliffhangerMode?: 'metadata' | 'on_screen';
 }
 
+export interface CineStudioV3KeySceneRef {
+  label: string;
+  timestamp: string;
+  whyItMatters?: string;
+}
+
+export interface CineStudioV3NarrativeThread {
+  centralQuestion?: string;
+  tone?: string;
+  hookStyle?: 'cold_open_montage' | 'in_medias_res' | 'iconic_quote' | 'mystery_question';
+  keyScenesMap?: CineStudioV3KeySceneRef[];
+}
+
 export interface CineStudioV3RetentionConfig {
   hookMaxSec?: number;
   targetNarrationRatio?: number;
@@ -293,6 +306,7 @@ export interface CineStudioV3TikTokMeta {
 export interface CineStudioV3Part {
   part: number;
   hookTitle: string;
+  threadBridge?: string;
   targetDuration?: number;
   storyBeats?: CineStudioV3StoryBeat[];
   segments: CineStudioV3Segment[];
@@ -305,6 +319,7 @@ export interface CineStudioV3Script {
   movie: string;
   year?: string | number;
   language?: 'es-ES' | 'es-LAT' | 'en-US' | 'en-GB' | 'es' | 'en';
+  narrativeThread?: CineStudioV3NarrativeThread;
   sourceReference?: CineStudioV3SourceReference;
   style?: CineStudioV3StyleConfig;
   captions?: CineStudioV3CaptionsConfig;
@@ -672,6 +687,7 @@ const ROOT_ALLOWED_KEYS = new Set<string>([
   'movie',
   'year',
   'language',
+  'narrativeThread',
   'sourceReference',
   'style',
   'captions',
@@ -686,6 +702,7 @@ const ROOT_ALLOWED_KEYS = new Set<string>([
 const PART_ALLOWED_KEYS = new Set<string>([
   'part',
   'hookTitle',
+  'threadBridge',
   'targetDuration',
   'storyBeats',
   'segments',
@@ -1684,7 +1701,7 @@ export function validateCineStudioV3Script(
       ? Math.max(0.5, Math.min(3.0, retentionObj.maxFlashforwardSec))
       : 3.0;
   const targetNarrationRatio =
-    typeof retentionObj.targetNarrationRatio === 'number' ? retentionObj.targetNarrationRatio : 0.85;
+    typeof retentionObj.targetNarrationRatio === 'number' ? retentionObj.targetNarrationRatio : 0.7;
 
   const qgObj =
     workingObj.qualityGate && typeof workingObj.qualityGate === 'object'
@@ -1971,7 +1988,8 @@ export function validateCineStudioV3Script(
       const segType = sObj.type;
       const isFlashforwardSeg = Boolean(sObj.isFlashforward);
       const allowReuseSeg = Boolean(sObj.allowReuse);
-      const isOpeningSlot = pIdx === 0 && sIdx === 0;
+      // Allow a 2-beat cold-open hook at the start of Part 1 (e.g. teaser montage + iconic quote)
+      const isOpeningSlot = pIdx === 0 && (sIdx === 0 || (sIdx === 1 && isFlashforwardSeg));
 
       const checkIntervalAndChronology = (
         startRaw: unknown,
@@ -2347,6 +2365,9 @@ export function validateCineStudioV3Script(
     sanitizedParts.push({
       part: partNum,
       hookTitle: hookTitle || `Parte ${partNum}`,
+      ...(typeof pObj.threadBridge === 'string' && pObj.threadBridge.trim()
+        ? { threadBridge: pObj.threadBridge.trim().slice(0, 240) }
+        : {}),
       targetDuration:
         typeof pObj.targetDuration === 'number' && Number.isFinite(pObj.targetDuration)
           ? pObj.targetDuration
@@ -2358,18 +2379,86 @@ export function validateCineStudioV3Script(
     });
   }
 
-  // Duration-based narrator/clip ratio check (NEVER by segment count)
+  // Duration-based narrator/clip ratio check + anti-boring pacing checks
   const totalEstDur = estimatedNarratorDurationSec + estimatedClipDurationSec;
   const narrationRatio = totalEstDur > 0 ? estimatedNarratorDurationSec / totalEstDur : 0;
   const clipRatio = totalEstDur > 0 ? estimatedClipDurationSec / totalEstDur : 0;
-  if (totalEstDur >= 20 && Math.abs(narrationRatio - targetNarrationRatio) > 0.2) {
+
+  if (narratorSegments > 0 && clipSegments === 0) {
     issues.push({
       severity: 'warning',
       part: 0,
       segmentId: 'balance',
-      code: 'NARRATION_CLIP_DURATION_RATIO',
-      message: `Proporción por duración: ${Math.round(narrationRatio * 100)}% narración / ${Math.round(clipRatio * 100)}% diálogo original (objetivo ~${Math.round(targetNarrationRatio * 100)}/${Math.round((1 - targetNarrationRatio) * 100)}).`,
-      suggestedAction: 'Equilibra la duración real de bloques narrados y clips originales.',
+      code: 'MISSING_ORIGINAL_DIALOGUE_CLIPS',
+      message:
+        'El guion tiene 0 bloques "clip" con diálogo original de la película (100% narrador).',
+      suggestedAction:
+        'Intercala al menos 2–4 bloques "clip" por parte (3–7 s cada uno, audioMode: "original", sin narrador encima) para alternar narrador y voces reales de la película (~70% / ~30%).',
+    });
+  } else {
+    for (const sp of sanitizedParts) {
+      const partNarr = sp.segments.filter((s) => s.type === 'narrator').length;
+      const partClips = sp.segments.filter((s) => s.type === 'clip').length;
+      if (partNarr >= 4 && partClips === 0) {
+        issues.push({
+          severity: 'warning',
+          part: sp.part,
+          segmentId: `part_${sp.part}`,
+          code: 'PART_MISSING_ORIGINAL_CLIPS',
+          message: `La parte ${sp.part} tiene ${partNarr} bloques narrados y 0 clips de diálogo original.`,
+          suggestedAction:
+            'Añade 2–3 bloques "clip" con diálogo real del SRT intercalados en esta parte.',
+        });
+      }
+      // Flag long unbroken walls of narration that feel monotonous
+      let run = 0;
+      let maxRun = 0;
+      for (const seg of sp.segments) {
+        if (seg.type === 'narrator') {
+          run += 1;
+          if (run > maxRun) maxRun = run;
+        } else {
+          run = 0;
+        }
+      }
+      if (maxRun >= 5) {
+        issues.push({
+          severity: 'warning',
+          part: sp.part,
+          segmentId: `part_${sp.part}`,
+          code: 'MONOTONOUS_NARRATOR_RUN',
+          message: `La parte ${sp.part} encadena ${maxRun} bloques seguidos de narrador sin ningún clip de diálogo real.`,
+          suggestedAction:
+            'Intercala un bloque "clip" original cada 2–3 narraciones para mantener ritmo y emoción.',
+        });
+      }
+    }
+    if (totalEstDur >= 20 && Math.abs(narrationRatio - targetNarrationRatio) > 0.2) {
+      issues.push({
+        severity: 'warning',
+        part: 0,
+        segmentId: 'balance',
+        code: 'NARRATION_CLIP_DURATION_RATIO',
+        message: `Proporción por duración: ${Math.round(narrationRatio * 100)}% narración / ${Math.round(clipRatio * 100)}% diálogo original (objetivo ~${Math.round(targetNarrationRatio * 100)}/${Math.round((1 - targetNarrationRatio) * 100)}).`,
+        suggestedAction: 'Equilibra la duración real de bloques narrados y clips originales (~70% / ~30%).',
+      });
+    }
+  }
+
+  const rawThread =
+    workingObj.narrativeThread && typeof workingObj.narrativeThread === 'object'
+      ? (workingObj.narrativeThread as CineStudioV3NarrativeThread)
+      : undefined;
+  if (!migratedFrom && sanitizedParts.length >= 2 && !rawThread?.centralQuestion) {
+    issues.push({
+      severity: 'info',
+      part: 0,
+      segmentId: 'narrativeThread',
+      code: 'MISSING_NARRATIVE_THREAD',
+      message:
+        'Falta "narrativeThread.centralQuestion" para fijar el hilo conductor entre todas las partes.',
+      suggestedAction:
+        'Define la pregunta central, tono y mapa de escenas clave ("keyScenesMap") para conectar el teaser inicial y las 3 partes.',
     });
   }
 
@@ -2436,6 +2525,7 @@ export function validateCineStudioV3Script(
     language: (typeof workingObj.language === 'string'
       ? workingObj.language
       : 'es-ES') as CineStudioV3Script['language'],
+    ...(rawThread ? { narrativeThread: rawThread } : {}),
     ...(sourceRef ? { sourceReference: sourceRef } : {}),
     ...(workingObj.style && typeof workingObj.style === 'object'
       ? { style: workingObj.style as CineStudioV3StyleConfig }
@@ -2486,8 +2576,8 @@ export function validateCineStudioV3Script(
     },
     retention: {
       hookMaxSec: 3.0,
-      targetNarrationRatio: 0.85,
-      targetClipRatio: 0.15,
+      targetNarrationRatio: 0.7,
+      targetClipRatio: 0.3,
       allowFlashforward: true,
       maxFlashforwardSec: 3.0,
       ...retentionObj,
@@ -2598,11 +2688,18 @@ export function buildCineStudioV3MinimalExample(opts?: {
       minAdaptRatio: 0.95,
       maxAdaptRatio: 1.12,
     },
+    retention: {
+      hookMaxSec: 3.0,
+      targetNarrationRatio: 0.7,
+      targetClipRatio: 0.3,
+      allowFlashforward: true,
+      maxFlashforwardSec: 3.0,
+    },
     audio: {
       normalizeLUFS: -14,
       truePeakDb: -1.0,
       lufsTolerance: 1.0,
-      originalDuringNarration: 0.16,
+      originalDuringNarration: 0.18,
       originalDuringClips: 1.0,
       narratorVolume: 1.0,
     },
@@ -2805,17 +2902,20 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
         : '',
       ``,
       `## MANDATORY STEPS BEFORE WRITING JSON`,
-      `1. **Exhaustive online research first**: Search reliable sources online for ${workLabel} — complete plot, exact character names, iconic visual scenes, cinematography/framing cues, key twists, and real ending. Cross-check every timing against the attached .SRT.`,
+      `1. **Exhaustive online research first**: Search reliable sources online for ${workLabel} — complete plot, exact character names, iconic visual scenes, cinematography/framing cues, key twists, and real ending. Cross-check every timing against the attached .SRT AND \`subtitleTimelineSummary\` inside \`movie_metadata.json\`.`,
       hasRefPack
         ? `2. **Cross-check SRT + Visual References**: Never invent timestamps, never cut outside the real duration (${durationLabel}), and ONLY mark "frame_verified" when citing real frameIds inspected in the attached contact sheets / scene_index.json.`
         : `2. **Honest verification without visual pack (NEVER invent verifications)**: Set "sourceReference": { "mode": "lightweight_research", "durationMs": ${opts.durationMs ?? 5400000}, "fps": ${opts.fps ?? 24}, "srtOffsetMs": ${opts.srtOffsetMs ?? 0} }. Mark every shot honestly as "research_inferred" (deduced from online visual research + SRT), "srt_inferred" (dialogue window from SRT), or "unverified", ALWAYS with "referenceIds": []. NEVER declare "frame_verified" and NEVER invent frameIds or sceneIds.`,
       `3. **Timestamp integrity**: Use HH:MM:SS.mmm aligned with the attached .SRT and never exceed the real duration (${durationLabel}). Avoid studio logos, intro credits, and end credits.`,
-      `4. **Plan the FULL narrative arc first**: Divide into ${partCount} chronological parts by real story beats (premise, inciting_incident, conflict, midpoint, twist, climax, resolution) — NEVER by rigid SRT percentages. Every part must move the story forward, and Part ${partCount} MUST include the real ending (never end mid-story).`,
-      `5. **Pacing & Retentive Editing**:`,
-      `   - Target ~${partDurSec}s per part (60–90s), ~14–22 blocks, ~85% narration / ~15% original dialogue clips measured BY DURATION (not segment count).`,
-      `   - First 0–3s of Part 1: immediate hook in action or tension. Optional initial flashforward allowed (<=3.0s) ONLY when explicitly flagged "isFlashforward": true on the opening segment/visual.`,
-      `   - Narration blocks: 1 natural conversational sentence spanning 1–5 shots (approx. 3–8s), zero filler greetings, zero studio logos/credits.`,
-      `   - Original clips: 3–8s with exact SRT dialogue, "audioMode": "original", zero narrator overlap.`,
+      `4. **BUILD AN ADDICTIVE NARRATIVE SPINE (\`narrativeThread\`) — NO BORING WIKIPEDIA RECAP**:`,
+      `   - Fill root \`narrativeThread\`: \`centralQuestion\` (one irresistible tension question pulling the viewer through all ${partCount} parts), \`tone\`, \`hookStyle: "cold_open_montage"\`, and \`keyScenesMap\` (6–12 pivotal scenes with exact timestamps + why each matters).`,
+      `   - Divide into ${partCount} chronological parts by real story beats (premise, inciting_incident, conflict, midpoint, twist, climax, resolution) — NEVER by rigid SRT percentages. Add \`threadBridge\` on Parts 2–${partCount} connecting straight from the previous cliffhanger. Part ${partCount} MUST deliver the real ending.`,
+      `   - Write with cause-and-effect momentum ("but", "because of that", "right when") — NEVER flat "then... after that..." lists.`,
+      `5. **Cold-Open Teaser Intro + Addictive Interleaving**:`,
+      `   - **Cold-Open Teaser Montage (Part 1, 0–6s)**: Open \`p1_s1\` with \`"isFlashforward": true\` and **2–4 rapid iconic shots** (1.0–2.5s each, each shot <= 3.0s) pulled from the film's biggest turning points + one punchy hook line. Optionally follow with \`p1_s2\` as a 2–3s iconic movie quote (\`"type": "clip", "isFlashforward": true\`) before jumping to the chronological start.`,
+      `   - **MANDATORY Interleaving (~70% narration / ~30% original movie dialogue BY DURATION)**: Alternate every 2–3 narrator blocks with 1 real original movie dialogue \`"clip"\` block (3–7s each, \`"audioMode": "original"\`, ZERO narrator overlap). Every part MUST include at least **2–4 \`"clip"\` blocks** and NEVER chain 5+ narrator blocks in a row.`,
+      `   - Narration blocks: 1 sharp conversational sentence spanning 1–4 shots (approx. 3.5–7s), zero filler greetings, zero studio logos/credits. Match word count (~2.5 words/s) so voice fits comfortably inside its visual window without rushing or getting cut.`,
+      `   - Vary \`emotion\` (\`intrigue → tension → action → emotional → twist → climax\`), \`camera\`, and \`transition\` across consecutive blocks so the edit feels alive.`,
       `   - Framing & focus: use "smart_crop", "full_vertical", "cinematic_hybrid" (for two subjects or wide action), "blurred_background", or "original_cinema". Use safe default center focus when unverified; the user can optionally inspect & refine individual segments via Selective Preview.`,
       `6. **TikTok SEO per part**: description <= 280 chars, 5–8 valid #hashtags, pinnedComment. NEVER claim "Part X is already posted/live" unless confirmed.`,
       `7. **Strict Output Format**: Return ONLY valid, complete CineStudio JSON V3 (no markdown fences, no commentary, or deliver as a downloadable .json file). Validate every field against JSON_V3_SCHEMA.json.`,
@@ -2830,7 +2930,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
   return [
     `# CINESTUDIO PRO 3.0 — PROMPT MAESTRO PARA IA EXTERNA (${hasRefPack ? 'MODO AVANZADO CON REFERENCIAS VISUALES' : 'FLUJO LIGERO: INVESTIGACIÓN ONLINE + SRT'})`,
     ``,
-    `Actúa como guionista y editor técnico senior de resúmenes verticales (9:16) de alto ritmo para TikTok/Reels/Shorts.`,
+    `Actúa como guionista viral y editor técnico senior de resúmenes cinematográficos verticales (9:16) ADICTIVOS para TikTok/Reels/Shorts.`,
     `Obra: ${workLabel}`,
     `Idioma objetivo: ${targetLangCode} | Voz neuronal: ${targetVoiceId} (estilo storytelling, velocidad base 1.06).`,
     `Salida por defecto: 9:16 vertical, ${resolution}, perfil ligero H.264/AAC, -14 LUFS integrados / -1 dBTP.`,
@@ -2843,20 +2943,26 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       : '',
     ``,
     `## REGLAS OBLIGATORIAS (LÉELAS ANTES DE ESCRIBIR EL JSON)`,
-    `1. **Investigación online exhaustiva obligatoria**: Investiga a fondo ${workLabel} en fuentes fiables online (trama completa, nombres exactos de personajes, escenas visualmente icónicas, puesta en escena/fotografía, giros clave y desenlace real). Busca toda la información visual disponible online y crúzala con los diálogos y tiempos exactos del .SRT adjunto.`,
+    `1. **Investigación online exhaustiva obligatoria**: Investiga a fondo ${workLabel} en fuentes fiables online (trama completa, nombres exactos de personajes, escenas visualmente icónicas, puesta en escena/fotografía, giros clave y desenlace real). Usa además el \`subtitleTimelineSummary\` dentro de \`movie_metadata.json\` (mapa cronológico de picos de diálogo) y crúzalo con los tiempos exactos del .SRT adjunto.`,
     hasRefPack
       ? `2. **Verificación visual honesta (con paquete visual opcional)**: Cita en verification.referenceIds únicamente frameIds reales visibles en los contact sheets / scene_index.json. NO marques "frame_verified" lo que no hayas inspeccionado.`
       : `2. **Verificación honesta sin paquete visual (NUNCA inventes verificaciones)**:\n   - Declara "sourceReference": { "mode": "lightweight_research", "durationMs": ${opts.durationMs ?? 5400000}, "fps": ${opts.fps ?? 24}, "srtOffsetMs": ${opts.srtOffsetMs ?? 0} }.\n   - Diferencia honestamente los planos no verificados: usa "verification": { "status": "research_inferred", "referenceIds": [], "note": "..." } (cuando combinas investigación visual online + SRT), "srt_inferred" (ventana exacta de diálogo del SRT) o "unverified".\n   - PROHIBIDO marcar "frame_verified" o inventar frameIds/sceneIds inexistentes; CineStudio rechazará cualquier verificación fabricada. Después de importar, el usuario podrá verificar selectivamente los segmentos elegidos si lo desea.`,
     `3. **Tiempos exactos dentro de la duración real**: Usa HH:MM:SS.mmm alineados al .SRT y nunca superes la duración real (${durationLabel}). Evita logos de productora, intros largas y créditos finales.`,
-    `4. **Planifica el ARCO COMPLETO antes de escribir segmentos**:`,
-    `   - Divide la película en ${partCount} partes cronológicas por acontecimientos reales (storyBeats: premise, inciting_incident, conflict, midpoint, twist, climax, resolution), NUNCA por porcentajes rígidos del .SRT.`,
-    `   - Cada parte debe aportar avance narrativo real. La Parte ${partCount} DEBE cerrar la historia con el desenlace real (sin cliffhanger artificial ni quedarse a mitad de trama).`,
-    `5. **Ritmo, retención y correspondencia voz-imagen**:`,
-    `   - Objetivo orientativo: ${partDurSec}s por parte (60–90 s), 14–22 bloques orientativos, 85% narración / 15% diálogo original MEDIDO POR DURACIÓN (no por número de segmentos).`,
-    `   - Primeros 0–3 s: acción o imagen potente + frase gancho inmediata, sin saludos ni intros lentas.`,
-    `   - Orden cronológico por defecto. Se permite un único flashforward inicial opcional (<= 3.0 s) SOLO en el primer segmento de Parte 1 marcado explícitamente con "isFlashforward": true.`,
-    `   - Bloques "narrator": una frase continua natural en ${opts.lang === 'LAT' ? 'español latino natural' : 'español de España natural'}, sin muletillas, sobre 1–5 planos (3–8 s orientativos). Calcula la longitud por palabras (~2.7 palabras/s) para que quepa en los planos. Añade "emphasisWords" coherentes.`,
-    `   - Bloques "clip": diálogo original exacto del .SRT (3–8 s habituales; si dura más, añade "durationExceptionReason"), "audioMode": "original", sin narrador encima.`,
+    `4. **HILO CONDUCTOR Y RESUMEN ADICTIVO (PROHIBIDO SONAR SOSO O TIPO WIKIPEDIA)**:`,
+    `   - Rellena en la raíz \`narrativeThread\`:`,
+    `     * \`centralQuestion\`: la pregunta/misterio adictivo que engancha en el segundo 0 y une las ${partCount} partes (ej. "¿Podrá volver a casa antes de que destruyan su reino?").`,
+    `     * \`tone\`: tono narrativo concreto (ej. "tenso, épico y vertiginoso").`,
+    `     * \`hookStyle\`: \`"cold_open_montage"\`.`,
+    `     * \`keyScenesMap\`: lista de 6–12 escenas clave reales con \`label\`, \`timestamp\` y \`whyItMatters\` para estructurar el montaje por escenas.`,
+    `   - Divide la película en ${partCount} partes cronológicas por acontecimientos reales (\`storyBeats\`), NUNCA por porcentajes rígidos del .SRT. Añade \`threadBridge\` en las Partes 2–${partCount} enlazando directamente con el cliffhanger anterior. La Parte ${partCount} DEBE cerrar la historia con el desenlace real.`,
+    `   - Escribe con **causa y efecto** ("pero", "por eso", "justo cuando", "lo que no sabía era...") — PROHIBIDO encadenar frases planas tipo "Luego...", "Después...", "Entonces...".`,
+    `5. **INTRO FRÍA (TEASER DE ESCENAS CLAVE) + INTERCALADO OBLIGATORIO**:`,
+    `   - **Intro fría adictiva (Parte 1, primeros 0–6 s)**: Empieza \`p1_s1\` con \`"isFlashforward": true\` y **2 a 4 planos rápidos icónicos** (1.0–2.5 s cada uno, cada plano <= 3.0 s) sacados de los momentos más potentes de toda la película + una frase gancho brutal que plantee la \`centralQuestion\`. Opcionalmente añade \`p1_s2\` como micro-clip de diálogo real icónico (\`"type": "clip", "isFlashforward": true\`, <= 3.0 s) y DESPUÉS arranca la historia cronológica.`,
+    `   - **Intercalado OBLIGATORIO narrador + voz real de la película (~70% / ~30% MEDIDO POR DURACIÓN)**: Objetivo ~${partDurSec}s por parte (60–90 s), ~12–18 bloques. Alterna cada 2–3 bloques \`"narrator"\` con **1 bloque \`"clip"\` de diálogo original real** (3–7 s, \`"audioMode": "original"\`, SIN narrador encima) para que se escuche la voz real de los actores.`,
+    `   - **CADA PARTE** debe incluir al menos **2 a 4 bloques \`"clip"\`** y NUNCA encadenar 5 o más narraciones seguidas sin un clip real.`,
+    `   - Bloques \`"narrator"\`: una frase ágil y con gancho en ${opts.lang === 'LAT' ? 'español latino natural' : 'español de España natural'}, sin muletillas, sobre 1–4 planos (3.5–7 s). Calcula ~2.5 palabras/s para que la locución quepa con holgura y nunca se corte. Añade \`emphasisWords\` potentes.`,
+    `   - Varía \`emotion\` (\`intrigue → tension → action → emotional → twist → climax\`), \`camera\` y \`transition\` (\`cut\`, \`zoom_cut\`, \`fast_dissolve\`) para mantener tensión visual constante.`,
+    `   - Bloques \`"clip"\`: diálogo original exacto del .SRT (3–7 s habituales; si dura más, añade \`durationExceptionReason\`), \`"audioMode": "original"\`, sin narrador encima.`,
     `6. **Reencuadre vertical explícito (sin IA visual interna en CineStudio)**:`,
     `   - Usa "framing": "smart_crop" | "full_vertical" | "cinematic_hybrid" (recomendado para 2 personajes o planos amplios) | "blurred_background" | "original_cinema".`,
     `   - Usa "camera": "static" | "slow_zoom_in" | "slow_zoom_out" | "pan_center" | "pan_left" | "pan_right" | "smart_follow" | "detail_focus" | "auto".`,

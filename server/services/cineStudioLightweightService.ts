@@ -625,6 +625,50 @@ export async function buildLightweightScriptPackZip(
   const schemaText = loadSchemaJsonText();
   const generatedAt = new Date().toISOString();
 
+  const subtitleTimelineSummary = (() => {
+    if (parsedCues.length < 4 || !effectiveDurationMs || effectiveDurationMs <= 0) return [];
+    const windowCount = Math.min(12, Math.max(4, Math.floor(parsedCues.length / 8)));
+    const spanMs = effectiveDurationMs / windowCount;
+    const windows: Array<{
+      windowIndex: number;
+      start: string;
+      end: string;
+      cueCount: number;
+      intensity: 'high' | 'medium' | 'low';
+      sampleLines: string[];
+    }> = [];
+    const counts: number[] = [];
+    for (let w = 0; w < windowCount; w += 1) {
+      const wStart = w * spanMs;
+      const wEnd = w === windowCount - 1 ? effectiveDurationMs : (w + 1) * spanMs;
+      const hits = parsedCues.filter((c) => c.startMs >= wStart && c.startMs < wEnd);
+      counts.push(hits.length);
+      const sampleLines = hits
+        .filter((h) => h.text && h.text.trim().length >= 8)
+        .filter((_, idx, arr) => idx === 0 || idx === Math.floor(arr.length / 2))
+        .slice(0, 2)
+        .map((h) => h.text.replace(/\s+/g, ' ').trim().slice(0, 90));
+      windows.push({
+        windowIndex: w + 1,
+        start: formatMsToTimestamp(wStart),
+        end: formatMsToTimestamp(wEnd),
+        cueCount: hits.length,
+        intensity: 'medium',
+        sampleLines,
+      });
+    }
+    const maxCount = Math.max(1, ...counts);
+    return windows.map((win) => ({
+      ...win,
+      intensity:
+        win.cueCount >= maxCount * 0.72
+          ? ('high' as const)
+          : win.cueCount >= maxCount * 0.36
+            ? ('medium' as const)
+            : ('low' as const),
+    }));
+  })();
+
   const movieMetadata = {
     packType: 'lightweight_research',
     schemaVersion: '3.0',
@@ -648,12 +692,16 @@ export async function buildLightweightScriptPackZip(
       srtOffsetMs,
       srtDriftRatio,
     },
+    ...(subtitleTimelineSummary.length > 0 ? { subtitleTimelineSummary } : {}),
     exportDefaults: {
       partCount,
       targetPartDurationSec,
       resolution,
       aspectRatio: '9:16',
       normalizeLUFS: -14,
+      targetNarrationRatio: 0.7,
+      targetClipRatio: 0.3,
+      hookStyle: 'cold_open_montage',
       audioProfile: 'neural_tts_and_dynamic_captions',
     },
   };

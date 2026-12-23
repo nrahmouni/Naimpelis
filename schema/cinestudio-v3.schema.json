@@ -24,6 +24,34 @@
       "enum": ["es-ES", "es-LAT", "en-US", "en-GB", "es", "en"],
       "default": "es-ES"
     },
+    "narrativeThread": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Overarching narrative spine that connects the cold-open teaser and all parts into one addictive arc.",
+      "properties": {
+        "centralQuestion": { "type": "string", "minLength": 5, "maxLength": 220 },
+        "tone": { "type": "string", "maxLength": 100 },
+        "hookStyle": {
+          "type": "string",
+          "enum": ["cold_open_montage", "in_medias_res", "iconic_quote", "mystery_question"],
+          "default": "cold_open_montage"
+        },
+        "keyScenesMap": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "timestamp"],
+            "properties": {
+              "label": { "type": "string", "minLength": 2, "maxLength": 120 },
+              "timestamp": { "$ref": "#/$defs/timestamp" },
+              "whyItMatters": { "type": "string", "maxLength": 180 }
+            }
+          }
+        }
+      }
+    },
     "sourceReference": {
       "type": "object",
       "additionalProperties": false,
@@ -195,9 +223,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "hookMaxSec": { "type": "number", "minimum": 1.0, "maximum": 5.0, "default": 3.0 },
-        "targetNarrationRatio": { "type": "number", "minimum": 0.5, "maximum": 0.98, "default": 0.85 },
-        "targetClipRatio": { "type": "number", "minimum": 0.02, "maximum": 0.5, "default": 0.15 },
+        "hookMaxSec": { "type": "number", "minimum": 1.0, "maximum": 8.0, "default": 3.0 },
+        "targetNarrationRatio": { "type": "number", "minimum": 0.4, "maximum": 0.98, "default": 0.7 },
+        "targetClipRatio": { "type": "number", "minimum": 0.02, "maximum": 0.6, "default": 0.3 },
         "allowFlashforward": { "type": "boolean", "default": true },
         "maxFlashforwardSec": { "type": "number", "minimum": 0.5, "maximum": 3.0, "default": 3.0 }
       }
@@ -460,6 +488,7 @@
       "properties": {
         "part": { "type": "integer", "minimum": 1, "maximum": 6 },
         "hookTitle": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "threadBridge": { "type": "string", "maxLength": 240 },
         "targetDuration": { "type": "number", "minimum": 15, "maximum": 180, "default": 75 },
         "storyBeats": {
           "type": "array",
