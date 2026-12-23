@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { singleSourceRetryMs, chooseRecoveryTrack, findSmallBufferGap, hasActualLiveStall, getFeedHealth, summarizeFeedHealth, mergeFeedHealth } from '../src/components/player/playbackRecoveryPolicy';
+import { singleSourceRetryMs, chooseRecoveryTrack, findSmallBufferGap, hasActualLiveStall, getFeedHealth, summarizeFeedHealth, mergeFeedHealth, shouldEscalateDirectVodToTranscode } from '../src/components/player/playbackRecoveryPolicy';
 import { pickBestCleanSatelliteTrackIndex } from '../src/components/player/hlsHealthWatchdog';
 import type { StreamTrack } from '../src/types';
 const now=1_800_000_000_000;
@@ -87,3 +87,72 @@ it('retries a transient manifest outage once only if no distinct backup exists',
     expect(pickBestCleanSatelliteTrackIndex(tracks, 0, new Set(), failedGroups)).toBe(1);
   });
 });
+
+describe('shouldEscalateDirectVodToTranscode', () => {
+  it('does not transcode an already-decoded H.264 remux stream on stall', () => {
+    expect(
+      shouldEscalateDirectVodToTranscode({
+        isProviderDirectUrl: true,
+        isRemuxStream: true,
+        transcodeRetryAttempted: false,
+        failureKind: 'network',
+        videoWidth: 1920,
+      })
+    ).toBe(false);
+  });
+
+  it('escalates when remux metadata has zero decoded width or MEDIA_ERR_DECODE', () => {
+    expect(
+      shouldEscalateDirectVodToTranscode({
+        isProviderDirectUrl: true,
+        isRemuxStream: true,
+        transcodeRetryAttempted: false,
+        failureKind: 'network',
+        videoWidth: 0,
+      })
+    ).toBe(true);
+    expect(
+      shouldEscalateDirectVodToTranscode({
+        isProviderDirectUrl: true,
+        isRemuxStream: true,
+        transcodeRetryAttempted: false,
+        failureKind: 'codec_unsupported',
+        videoWidth: 1920,
+        mediaErrorCode: 3,
+      })
+    ).toBe(true);
+  });
+
+  it('skips transcode when already attempted, non-remux, or expired/cors/range error', () => {
+    expect(
+      shouldEscalateDirectVodToTranscode({
+        isProviderDirectUrl: true,
+        isRemuxStream: true,
+        transcodeRetryAttempted: true,
+        failureKind: 'network',
+        videoWidth: 0,
+      })
+    ).toBe(false);
+    expect(
+      shouldEscalateDirectVodToTranscode({
+        isProviderDirectUrl: true,
+        isRemuxStream: false,
+        transcodeRetryAttempted: false,
+        failureKind: 'network',
+        videoWidth: 0,
+      })
+    ).toBe(false);
+    for (const failureKind of ['signed_url_expired', 'range_unsupported', 'cors_blocked']) {
+      expect(
+        shouldEscalateDirectVodToTranscode({
+          isProviderDirectUrl: true,
+          isRemuxStream: true,
+          transcodeRetryAttempted: false,
+          failureKind,
+          videoWidth: 0,
+        })
+      ).toBe(false);
+    }
+  });
+});
+

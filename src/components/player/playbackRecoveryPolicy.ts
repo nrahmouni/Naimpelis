@@ -109,3 +109,25 @@ export function playlistRecoveryAction(input: {
   if (status >= 400 && status < 500 && ![408, 424, 429].includes(status)) return 'normal';
   return 'resume';
 }
+
+export function shouldEscalateDirectVodToTranscode(input: {
+  isProviderDirectUrl: boolean;
+  isRemuxStream: boolean;
+  transcodeRetryAttempted: boolean;
+  failureKind: string;
+  videoWidth: number;
+  mediaErrorCode?: number;
+}): boolean {
+  if (!input.isProviderDirectUrl || !input.isRemuxStream || input.transcodeRetryAttempted) {
+    return false;
+  }
+  if (
+    input.failureKind === 'signed_url_expired' ||
+    input.failureKind === 'range_unsupported' ||
+    input.failureKind === 'cors_blocked'
+  ) {
+    return false;
+  }
+  return input.videoWidth <= 0 || input.mediaErrorCode === 3;
+}
+

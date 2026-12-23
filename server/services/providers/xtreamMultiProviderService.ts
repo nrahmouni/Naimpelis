@@ -6422,10 +6422,18 @@ export async function streamProviderVodOrSeries(
         let settled = false;
         let clientAborted = false;
         let vodBytesSent = 0;
+        let stderrTail = '';
         let forceKillTimer: ReturnType<typeof setTimeout> | null = null;
         let vodIdleTimer: ReturnType<typeof setTimeout> | null = null;
         let killPromise: Promise<void> | null = null;
         const vodSessionKey = `vod:${provider.id}:${streamId}`;
+
+        const onStderrData = (chunk: Buffer) => {
+          const text = chunk.toString('utf8');
+          if (!text) return;
+          stderrTail = (stderrTail + text).slice(-512);
+        };
+        ff.stderr.on('data', onStderrData);
 
         const isProcessAlive = () => ff.exitCode === null && ff.signalCode === null;
 
@@ -6623,8 +6631,16 @@ export async function streamProviderVodOrSeries(
               streamId,
               bytesDelivered: vodBytesSent,
               level: 'warn',
-              extraContext: { exitCode: code },
+              extraContext: {
+                exitCode: code,
+                ...(stderrTail ? { stderrTail: stderrTail.trim() } : {}),
+              },
             });
+          } else if (!headersSent && code !== 0 && code !== null && !clientAborted && stderrTail) {
+            logger.warn(
+              { reqId, kind, providerId: provider.id, streamId, ext, strategy, exitCode: code, stderrTail: stderrTail.trim() },
+              'provider_vod_ffmpeg_startup_error'
+            );
           }
           if (headersSent && !res.writableEnded) {
             res.end();
@@ -6650,6 +6666,12 @@ export async function streamProviderVodOrSeries(
       res.status(424).json({ success: false, error: 'Stream VOD no disponible temporalmente' });
     }
     return;
+  }
+
+  if (didFreshProbe && req.method !== 'HEAD') {
+    // Allow 1-connection Xtream panels (e.g. Shark Pro) to release the ffprobe TCP socket before direct_range connects.
+    await new Promise((r) => setTimeout(r, 160));
+    if (req.destroyed || res.writableEnded) return;
   }
 
   for (const { account, index } of getRotatedAccountOrder(provider)) {

@@ -1,7 +1,7 @@
 import { createPlaybackContinuity } from './playbackContinuity';
 import { observePlayback } from './observePlayback';
 import { manifestStartupWatchdogMs, manifestTimeoutMs } from '../../../shared/liveManifestTiming';
-import { computeBufferedAheadSeconds, playlistRecoveryAction, findSmallBufferGap, singleSourceRetryMs } from './playbackRecoveryPolicy';
+import { computeBufferedAheadSeconds, playlistRecoveryAction, findSmallBufferGap, singleSourceRetryMs, shouldEscalateDirectVodToTranscode } from './playbackRecoveryPolicy';
 import { noteLiveResult } from '../../hooks/playback/liveBackup';
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import type Hls from 'hls.js';
@@ -2388,6 +2388,24 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let transcodeRetryAttempted = /[?&]transcode=1\b/i.test(initialDirectUrl);
       let activeDirectSrcUrl = initialDirectUrl;
       let directFailInFlight = false;
+      const activeDirectTrackForTrace = videoState.tracks?.[videoState.activeTrackIndex];
+      ensureActivePlaybackTrace({
+        channelId: videoState.channelId,
+        title: videoState.title || 'Player',
+        contentType: videoState.isLive ? 'live' : 'vod',
+        trigger: 'direct_attach',
+        trackCount: videoState.tracks?.length || 1,
+        activeTrackIndex: videoState.activeTrackIndex || 0,
+        activeTrackLabel: activeDirectTrackForTrace?.label,
+        sourceUrl: initialDirectUrl,
+        isTvMode,
+      });
+      markPlaybackTraceEvent('engine_load_start', {
+        generation,
+        engine: 'direct',
+        remux: shouldStartWithRemux,
+        transcode: transcodeRetryAttempted,
+      });
       const stallMs =
         shouldStartWithRemux && targetResumeSec > 3
           ? 18_000
@@ -2451,6 +2469,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         });
 
         const isRemuxStream = /[?&]remux=1\b/i.test(activeDirectSrcUrl);
+        let probedHttpStatus: number | null = null;
         if (
           !isRemuxStream &&
           !(isProviderDirectUrl && mediaErr) &&
@@ -2466,6 +2485,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               headers: { Range: 'bytes=0-1' },
               signal: probeCtrl.signal,
             });
+            probedHttpStatus = probeRes.status;
             // Some origins ignore Range and send the entire film.
             void probeRes.body?.cancel().catch(() => {});
             const probed = classifyHttpOrMediaFailure({
@@ -2494,11 +2514,32 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           return;
         }
 
-        if (
+        const willUpgradeToRemux =
           canUpgradeToRemux &&
           !remuxRetryAttempted &&
-          resolvedFailure.kind !== 'signed_url_expired'
-        ) {
+          resolvedFailure.kind !== 'signed_url_expired';
+        const willEscalateToTranscode =
+          !willUpgradeToRemux &&
+          shouldEscalateDirectVodToTranscode({
+            isProviderDirectUrl,
+            isRemuxStream,
+            transcodeRetryAttempted,
+            failureKind: resolvedFailure.kind,
+            videoWidth: video.videoWidth || 0,
+            mediaErrorCode: mediaErr?.code,
+          });
+        markPlaybackTraceError(
+          reason,
+          {
+            ...(probedHttpStatus !== null && probedHttpStatus > 0 ? { status: probedHttpStatus } : {}),
+            ...(typeof mediaErr?.code === 'number' && mediaErr.code > 0 ? { code: mediaErr.code } : {}),
+            failureReason: resolvedFailure.kind,
+            details: `${resolvedFailure.kind}${mediaErr?.message ? `: ${mediaErr.message}` : ''}`.slice(0, 140),
+          },
+          !willUpgradeToRemux && !willEscalateToTranscode
+        );
+
+        if (willUpgradeToRemux) {
           remuxRetryAttempted = true;
           const sep = videoState.url.includes('?') ? '&' : '?';
           const resume = atFailure > 0 ? atFailure : lastKnownVodTimeSec;
@@ -2512,23 +2553,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           try {
             video.src = activeDirectSrcUrl;
             video.load();
-            video.play().catch(() => {});
+            void startPlaybackSafely();
           } catch {
             // ignore
           }
           return;
         }
 
-        if (
-          isProviderDirectUrl &&
-          isRemuxStream &&
-          !transcodeRetryAttempted &&
-          (video.videoWidth === 0 ||
-            reason === 'direct_remux_stall' ||
-            reason === 'direct_initial_stall' ||
-            reason === 'direct_mkv_stall') &&
-          resolvedFailure.kind !== 'signed_url_expired'
-        ) {
+        if (willEscalateToTranscode) {
           transcodeRetryAttempted = true;
           const sep = videoState.url.includes('?') ? '&' : '?';
           const resume = atFailure > 0 ? atFailure : lastKnownVodTimeSec;
@@ -2543,7 +2575,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           try {
             video.src = activeDirectSrcUrl;
             video.load();
-            video.play().catch(() => {});
+            void startPlaybackSafely();
           } catch {
             // ignore
           }
@@ -2610,17 +2642,26 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         clearDirectTimer();
         void handleDirectFailure(isMatroskaOrAvi ? 'direct_mkv_error' : 'direct_mp4_error');
       };
+      const onDirectReadyAnchor = () => {
+        if (video.readyState >= 2 && video.videoWidth > 0 && directStallAnchor === null) {
+          directStallAnchor = video.currentTime;
+        }
+      };
       const onDirectSeeking = () => { if (!directClockAdvanced) directStallAnchor = null; };
       cleanupDirectListeners = () => {
         clearDirectTimer();
         video.removeEventListener('seeking', onDirectSeeking);
         video.removeEventListener('loadedmetadata', onDirectLoaded);
+        video.removeEventListener('loadeddata', onDirectReadyAnchor);
+        video.removeEventListener('playing', onDirectReadyAnchor);
         video.removeEventListener('waiting', onDirectWaiting);
         video.removeEventListener('stalled', onDirectWaiting);
         video.removeEventListener('timeupdate', onDirectProgress);
         video.removeEventListener('error', onDirectError);
       };
       video.addEventListener('loadedmetadata', onDirectLoaded);
+      video.addEventListener('loadeddata', onDirectReadyAnchor);
+      video.addEventListener('playing', onDirectReadyAnchor);
       video.addEventListener('waiting', onDirectWaiting);
       video.addEventListener('stalled', onDirectWaiting);
       video.addEventListener('timeupdate', onDirectProgress);
