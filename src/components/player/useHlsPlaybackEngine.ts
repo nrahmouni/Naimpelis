@@ -183,6 +183,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
     const video = videoRef.current;
     if (!video) return;
 
+    delete video.dataset.riffanManifestError;
     if (hlsDvrBufferRef?.current) {
       hlsDvrBufferRef.current.dispose();
       hlsDvrBufferRef.current = null;
@@ -1187,6 +1188,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           levels: data.levels?.length || 0,
         });
         manifestParsed = true;
+        delete video.dataset.riffanManifestError;
         clearPreManifestTimer();
         playlistTracker.reset();
         ptsGuard.reset();
@@ -1794,7 +1796,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         const isHtmlManifestError =
           data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR ||
           /<!doctype|<html\b|manifestparsing/i.test(`${errMsg} ${String(data.details || '')}`);
-        // startLoad cannot acquire a missing manifest. Allow one fresh
+        // startLoad cannot acquire a missing manifest. Allow a fresh
         // request after HLS has exhausted its retries on a lone source.
         const missingManifest = !manifestParsed && data.fatal && (
           data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR ||
@@ -1825,9 +1827,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         const allowInitialProxyFallback = !errResponseCode && !didFallbackExternalToProxy &&
           /^https?:\/\//i.test(activeSourceUrl) && !activeSourceUrl.includes('/api/hls-proxy') &&
           data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR;
-        if (missingManifest && !fastFailLiveStream && !isHtmlManifestError && !allowInitialProxyFallback) {
+        if (missingManifest && !isHtmlManifestError && !allowInitialProxyFallback) {
           const delay = singleSourceRetryMs(errResponseCode || 408, singleSourceRetries,
-            videoState.tracks || [], videoState.backupStreamUrl);
+            videoState.tracks || [], videoState.backupStreamUrl, Boolean(videoState.isLive));
           if (delay !== null) {
             singleSourceRetries++;
             clearPreManifestTimer();
@@ -1838,7 +1840,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               networkRetryTimer = null;
               if (cancelled || pendingSwitch || manifestParsed || hlsRef.current !== hls) return;
               continuity.schedule('manifest_retry', () => {
-                if (!cancelled && !manifestParsed && hlsRef.current === hls) hls.loadSource(activeSourceUrl);
+                if (cancelled || pendingSwitch || manifestParsed || hlsRef.current !== hls ||
+                    latestVideoStateRef.current.url !== videoState.url) return;
+                if (videoState.isLive && !didFallbackExternalToProxy &&
+                    /^https?:\/\//i.test(activeSourceUrl) && !activeSourceUrl.includes('/api/hls-proxy')) {
+                  didFallbackExternalToProxy = true;
+                  activeSourceUrl = '/api/hls-proxy/stream.m3u8?url=' + encodeURIComponent(activeSourceUrl);
+                }
+                hls.loadSource(activeSourceUrl);
               });
             }, delay);
             return;
@@ -1853,6 +1862,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           });
           clearPreManifestTimer();
           const showUnavailableError = () => {
+            if (cancelled || hlsRef.current !== hls || latestVideoStateRef.current.url !== videoState.url) return;
+            video.dataset.riffanManifestError = (errResponseCode ? 'HTTP ' + errResponseCode + ' · ' : '') +
+              String(data.details || 'HLS').replace(/[^a-zA-Z0-9_]/g, '').slice(0, 48);
             clearBufferingIndicator();
             setStreamError(
               pickLang(lang, {

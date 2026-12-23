@@ -51,6 +51,10 @@ it('retries a transient manifest outage once only if no distinct backup exists',
   const ch = track('only');
   expect(singleSourceRetryMs(424,0,[ch,ch])).toBe(2200);
   expect(singleSourceRetryMs(503,1,[ch])).toBeNull();
+  expect(singleSourceRetryMs(503,1,[ch,ch],undefined,true)).toBe(5000);
+  expect(singleSourceRetryMs(503,2,[ch],undefined,true)).toBeNull();
+  expect(singleSourceRetryMs(403,0,[ch],undefined,true)).toBeNull();
+  expect(singleSourceRetryMs(502,0,[ch,track('other')],undefined,true)).toBeNull();
   expect(singleSourceRetryMs(503,0,[ch,track('other')])).toBeNull();
   expect(singleSourceRetryMs(503,0,[ch],track('other').sourceUrl)).toBeNull();
   for (const code of [401,403,404,410]) expect(singleSourceRetryMs(code,0,[ch])).toBeNull();

@@ -36,6 +36,7 @@ function readSnapshot(video: HTMLVideoElement | null): Snapshot {
 }
 
 interface Props {
+  playbackFailed?: boolean;
   lang: AppLanguage;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   track?: StreamTrack;
@@ -48,6 +49,7 @@ export function PlaybackDiagnostics({
   videoRef,
   track,
   className,
+  playbackFailed = false,
   presentation = 'inline',
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -125,7 +127,7 @@ export function PlaybackDiagnostics({
           {pickLang(lang, { es: 'Último error', ca: 'Últim error', en: 'Last error' })}
         </dt>
         <dd className="min-w-0 break-all text-right font-mono tabular-nums text-zinc-200">
-          {snapshot.errorCode ?? '—'}
+          {(playbackFailed && videoRef.current?.dataset.riffanManifestError) || snapshot.errorCode || (playbackFailed ? pickLang(lang, { es: 'Fallo de reproducción', ca: 'Error de reproducció', en: 'Playback failed' }) : '—')}
         </dd>
       </div>
       {track && (
@@ -147,7 +149,7 @@ export function PlaybackDiagnostics({
               {pickLang(lang, { es: 'Estado de la fuente', ca: 'Estat de la font', en: 'Source status' })}
             </dt>
             <dd className="text-right">
-              <SourceHealthLabel track={track} lang={lang} />
+              {playbackFailed ? <span className="text-rose-300">{pickLang(lang, { es: 'Sin reproducción', ca: 'Sense reproducció', en: 'Playback failed' })}</span> : <SourceHealthLabel track={track} lang={lang} />}
             </dd>
           </div>
         </>
