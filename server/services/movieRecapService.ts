@@ -21,6 +21,14 @@ import {
   sanitizeClipText,
 } from './clipFfmpegRenderer.ts';
 import { HAS_FFPROBE_BIN, probeMediaViaFfmpeg } from '../routes/proxies/proxyUtils.ts';
+import { VOD_CLIENT_SEARCH_TIMEOUT_MS } from '../../shared/playbackRequestTiming.ts';
+import {
+  buildCinemaExtractQueryParams,
+  extractSafeTmdbId,
+  getCompatibleFallbackLanguages,
+  normalizePreferLangCode,
+  type CineStudioSourceOption,
+} from '../../shared/cineStudioSourceResolver.ts';
 
 const STORAGE_ROOT = process.env.MOVIE_RECAP_STORAGE_DIR
   ? path.resolve(process.env.MOVIE_RECAP_STORAGE_DIR)
@@ -400,15 +408,51 @@ export interface ResolvedRecapStreamCandidate {
   streamUrl: string;
   headersArgs: string[];
   resolvedLang: string;
+  trackId?: string;
+  label?: string;
+  providerId?: string;
+  providerName?: string;
+  quality?: string;
+  resolverType?: string;
+  sourceUrl?: string;
+  rawHeaders?: Record<string, string>;
+}
+
+export interface DetailedStreamResolutionResult {
+  candidates: ResolvedRecapStreamCandidate[];
+  availableSources: CineStudioSourceOption[];
+  unreleased: boolean;
+  releaseDate?: string;
+  upstreamError?: string;
+  triedLanguages: string[];
+  timedOut: boolean;
 }
 
 export function buildStreamCandidateFromUrl(
   rawUrl: string,
   preferLang: string,
-  explicitHeaders?: Record<string, string>
+  explicitHeaders?: Record<string, string>,
+  meta?: Partial<
+    Pick<
+      ResolvedRecapStreamCandidate,
+      'trackId' | 'label' | 'providerId' | 'providerName' | 'quality' | 'resolverType' | 'sourceUrl'
+    >
+  >
 ): ResolvedRecapStreamCandidate | null {
   const finalUrl = normalizePlayableUrl(rawUrl);
   if (!finalUrl) return null;
+  const normalizedMeta = {
+    ...(meta?.trackId ? { trackId: meta.trackId } : {}),
+    ...(meta?.label ? { label: meta.label } : {}),
+    ...(meta?.providerId ? { providerId: meta.providerId } : {}),
+    ...(meta?.providerName ? { providerName: meta.providerName } : {}),
+    ...(meta?.quality ? { quality: meta.quality } : {}),
+    ...(meta?.resolverType ? { resolverType: meta.resolverType } : {}),
+    ...(meta?.sourceUrl ? { sourceUrl: meta.sourceUrl } : {}),
+    ...(explicitHeaders && Object.keys(explicitHeaders).length > 0
+      ? { rawHeaders: explicitHeaders }
+      : {}),
+  };
   if (isLocalLoopbackApiUrl(finalUrl)) {
     let effectiveLocalUrl = finalUrl;
     try {
@@ -430,6 +474,7 @@ export function buildStreamCandidateFromUrl(
       streamUrl: effectiveLocalUrl,
       headersArgs: ['-user_agent', CHROME_UA],
       resolvedLang: preferLang,
+      ...normalizedMeta,
     };
   }
   try {
@@ -452,6 +497,7 @@ export function buildStreamCandidateFromUrl(
       streamUrl: parsedFinal.href,
       headersArgs,
       resolvedLang: preferLang,
+      ...normalizedMeta,
     };
   } catch {
     return null;
@@ -538,109 +584,329 @@ export async function probeRecapStreamCandidateHealth(
   return { healthy: false, hlsTimeline: null, durationSec: null };
 }
 
-export async function resolveMovieStreamCandidatesForRecap(
-  params: StartMovieRecapParams & { forceAllMirrors?: boolean },
+interface CinemaExtractTrackPayload {
+  id?: string;
+  label?: string;
+  lang?: string;
+  quality?: string;
+  providerId?: string;
+  providerName?: string;
+  resolverType?: string;
+  url?: string;
+  streamUrl?: string;
+  sourceUrl?: string;
+  resolvedStreamUrl?: string;
+  headers?: Record<string, string>;
+}
+
+interface CinemaExtractResponsePayload {
+  success?: boolean;
+  unreleased?: boolean;
+  airDate?: string;
+  error?: string;
+  streamUrl?: string;
+  resolvedLang?: string;
+  providerId?: string;
+  providerName?: string;
+  headers?: Record<string, string>;
+  tracks?: CinemaExtractTrackPayload[];
+}
+
+function isDirectlyPlayableMediaUrl(rawUrl: string): boolean {
+  const clean = String(rawUrl || '').trim();
+  if (!clean) return false;
+  if (clean.startsWith('/api/') || isLocalLoopbackApiUrl(clean)) return true;
+  return /\.(?:m3u8|mp4|mkv|webm|mov|ts)(?:\?|$)/i.test(clean);
+}
+
+export async function resolveMovieStreamCandidatesDetailed(
+  params: StartMovieRecapParams & {
+    catalogId?: string;
+    forceAllMirrors?: boolean;
+    singleLanguageOnly?: boolean;
+    tryFallbackLanguages?: boolean;
+  },
   signal?: AbortSignal
-): Promise<ResolvedRecapStreamCandidate[]> {
-  if (signal?.aborted) return [];
+): Promise<DetailedStreamResolutionResult> {
+  const primaryLang = normalizePreferLangCode(params.preferLang);
+  if (signal?.aborted) {
+    return {
+      candidates: [],
+      availableSources: [],
+      unreleased: false,
+      triedLanguages: [primaryLang],
+      timedOut: false,
+    };
+  }
+
   const candidates: ResolvedRecapStreamCandidate[] = [];
+  const availableSources: CineStudioSourceOption[] = [];
   const seenUrls = new Set<string>();
+  const seenSourceKeys = new Set<string>();
+  const triedLanguages: string[] = [];
+  let unreleased = false;
+  let releaseDate: string | undefined;
+  let upstreamError: string | undefined;
+  let timedOut = false;
+
   const pushCandidate = (c: ResolvedRecapStreamCandidate | null) => {
     if (!c || seenUrls.has(c.streamUrl)) return;
     seenUrls.add(c.streamUrl);
     candidates.push(c);
+    const sourceKey = `${c.streamUrl}|${c.resolvedLang}`;
+    if (!seenSourceKeys.has(sourceKey)) {
+      seenSourceKeys.add(sourceKey);
+      availableSources.push({
+        id: c.trackId || `src_${availableSources.length + 1}`,
+        label:
+          c.label ||
+          [c.providerName || 'Servidor Cinema', c.resolvedLang, c.quality]
+            .filter(Boolean)
+            .join(' · '),
+        providerId: c.providerId,
+        providerName: c.providerName,
+        lang: c.resolvedLang,
+        quality: c.quality,
+        streamUrl: c.streamUrl,
+        sourceUrl: c.sourceUrl,
+        resolverType: c.resolverType,
+        headers: c.rawHeaders,
+      });
+    }
   };
 
   const rawDirect = String(params.directUrl || '').trim();
   if (rawDirect) {
-    pushCandidate(buildStreamCandidateFromUrl(rawDirect, params.preferLang || 'ES'));
+    pushCandidate(
+      buildStreamCandidateFromUrl(rawDirect, primaryLang, undefined, {
+        trackId: 'direct_catalog',
+        label: `Fuente directa (${primaryLang})`,
+      })
+    );
   }
 
-  const buildQuery = (useDirectOnly: boolean) => {
-    const isSeries = params.mediaType === 'tv';
-    const qs = new URLSearchParams({
-      mediaType: isSeries ? 'tv' : 'movie',
-      title: params.title,
-      preferLang: params.preferLang || 'ES',
-    });
-    if (isSeries) {
-      if (params.season && params.season > 0) qs.set('season', String(Math.floor(params.season)));
-      if (params.episode && params.episode > 0) qs.set('episode', String(Math.floor(params.episode)));
-    }
-    if (useDirectOnly) qs.set('directOnly', '1');
-    if (params.tmdbId && params.tmdbId > 0) qs.set('tmdbId', String(params.tmdbId));
-    if (params.origTitle) qs.set('origTitle', params.origTitle);
-    if (params.year) qs.set('year', params.year);
-    if (params.movidyUrl) qs.set('movidyUrl', params.movidyUrl);
-    if (params.gnulaUrl) qs.set('gnulaUrl', params.gnulaUrl);
-    if (params.vestUrl) qs.set('vestUrl', params.vestUrl);
-    if (params.directUrl) qs.set('directUrl', params.directUrl);
-    return qs;
-  };
+  const safeTmdbId = extractSafeTmdbId(params.tmdbId, params.catalogId);
+  const extractTimeoutMs = Math.max(VOD_CLIENT_SEARCH_TIMEOUT_MS, 22_000);
 
-  const tryExtract = async (query: URLSearchParams) => {
-    const timeoutSig = AbortSignal.timeout(22_000);
+  const tryExtract = async (
+    query: URLSearchParams
+  ): Promise<{ ok: boolean; status: number; data: CinemaExtractResponsePayload | null; timedOut: boolean }> => {
+    const timeoutSig = AbortSignal.timeout(extractTimeoutMs);
     const mergedSig = signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
-    const res = await fetch(`${getLocalOrigin()}/api/extract/stream?${query.toString()}`, {
-      headers: { 'User-Agent': CHROME_UA, Accept: 'application/json' },
-      signal: mergedSig,
-    });
-    if (!res.ok) return null;
-    return (await res.json().catch(() => null)) as {
-      success?: boolean;
-      streamUrl?: string;
-      resolvedLang?: string;
-      headers?: Record<string, string>;
-      tracks?: Array<{
-        url?: string;
-        streamUrl?: string;
-        resolvedStreamUrl?: string;
-        lang?: string;
-        headers?: Record<string, string>;
-      }>;
-    } | null;
+    try {
+      const res = await fetch(`${getLocalOrigin()}/api/extract/stream?${query.toString()}`, {
+        headers: { 'User-Agent': CHROME_UA, Accept: 'application/json' },
+        signal: mergedSig,
+      });
+      const data = (await res.json().catch(() => null)) as CinemaExtractResponsePayload | null;
+      return { ok: res.ok, status: res.status, data, timedOut: false };
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      return {
+        ok: false,
+        status: 0,
+        data: null,
+        timedOut: name === 'TimeoutError' || name === 'AbortError',
+      };
+    }
   };
 
-  const absorbExtractResult = (
-    extracted: Awaited<ReturnType<typeof tryExtract>>
+  const pendingUnresolvedTracks: Array<{ track: CinemaExtractTrackPayload; lang: string }> = [];
+
+  const absorbExtractPayload = (
+    extracted: CinemaExtractResponsePayload | null,
+    lang: string
   ) => {
     if (!extracted) return;
+    if (extracted.unreleased) {
+      unreleased = true;
+      if (extracted.airDate) releaseDate = extracted.airDate;
+      if (extracted.error) upstreamError = extracted.error;
+      return;
+    }
+    if (!extracted.success && extracted.error && !upstreamError) {
+      upstreamError = extracted.error;
+    }
     if (extracted.streamUrl) {
+      const matchingTrack = Array.isArray(extracted.tracks)
+        ? extracted.tracks.find(
+            (tr) =>
+              tr.resolvedStreamUrl === extracted.streamUrl ||
+              tr.streamUrl === extracted.streamUrl ||
+              tr.url === extracted.streamUrl
+          )
+        : undefined;
       pushCandidate(
         buildStreamCandidateFromUrl(
           extracted.streamUrl,
-          extracted.resolvedLang || params.preferLang || 'ES',
-          extracted.headers
+          extracted.resolvedLang || matchingTrack?.lang || lang,
+          matchingTrack?.headers || extracted.headers,
+          {
+            trackId: matchingTrack?.id,
+            label: matchingTrack?.label,
+            providerId: matchingTrack?.providerId || extracted.providerId,
+            providerName: matchingTrack?.providerName || extracted.providerName,
+            quality: matchingTrack?.quality,
+            resolverType: matchingTrack?.resolverType,
+            sourceUrl: matchingTrack?.sourceUrl,
+          }
         )
       );
     }
     if (Array.isArray(extracted.tracks)) {
-      for (const tr of extracted.tracks.slice(0, 12)) {
-        const trUrl = tr.resolvedStreamUrl || tr.url || tr.streamUrl;
-        if (trUrl) {
+      for (const tr of extracted.tracks.slice(0, 14)) {
+        const effectiveLang = tr.lang || extracted.resolvedLang || lang;
+        const directPlayable =
+          tr.resolvedStreamUrl ||
+          tr.streamUrl ||
+          (tr.url && isDirectlyPlayableMediaUrl(tr.url) ? tr.url : '');
+        if (directPlayable) {
           pushCandidate(
-            buildStreamCandidateFromUrl(
-              trUrl,
-              tr.lang || extracted.resolvedLang || params.preferLang || 'ES',
-              tr.headers || extracted.headers
-            )
+            buildStreamCandidateFromUrl(directPlayable, effectiveLang, tr.headers || extracted.headers, {
+              trackId: tr.id,
+              label: tr.label,
+              providerId: tr.providerId || extracted.providerId,
+              providerName: tr.providerName || extracted.providerName,
+              quality: tr.quality,
+              resolverType: tr.resolverType,
+              sourceUrl: tr.sourceUrl || tr.url,
+            })
           );
+        } else if (tr.sourceUrl || tr.url) {
+          pendingUnresolvedTracks.push({ track: tr, lang: effectiveLang });
         }
       }
     }
   };
 
-  if (!params.forceAllMirrors) {
-    const fastExtracted = await tryExtract(buildQuery(true)).catch(() => null);
-    absorbExtractResult(fastExtracted);
+  const queryLanguagePass = async (lang: 'ES' | 'LAT' | 'VOSE' | 'EN', forceFull: boolean) => {
+    if (!triedLanguages.includes(lang)) triedLanguages.push(lang);
+    const baseInput = {
+      title: params.title,
+      origTitle: params.origTitle,
+      year: params.year,
+      tmdbId: safeTmdbId,
+      catalogId: params.catalogId,
+      mediaType: params.mediaType,
+      season: params.season,
+      episode: params.episode,
+      preferLang: lang,
+      movidyUrl: params.movidyUrl,
+      gnulaUrl: params.gnulaUrl,
+      vestUrl: params.vestUrl,
+      directUrl: params.directUrl,
+    };
+
+    if (!forceFull) {
+      const fastRes = await tryExtract(
+        buildCinemaExtractQueryParams({ ...baseInput, directOnly: true })
+      );
+      if (fastRes.timedOut) timedOut = true;
+      absorbExtractPayload(fastRes.data, lang);
+      if (unreleased) return;
+    }
+
+    if ((forceFull || candidates.length === 0) && !signal?.aborted) {
+      const fullRes = await tryExtract(
+        buildCinemaExtractQueryParams({ ...baseInput, directOnly: false, force: forceFull })
+      );
+      if (fullRes.timedOut) timedOut = true;
+      absorbExtractPayload(fullRes.data, lang);
+    }
+  };
+
+  await queryLanguagePass(primaryLang, Boolean(params.forceAllMirrors));
+
+  // If Cinema returned alternate server tracks with unresolved sourceUrls (e.g. embed/mirror tracks),
+  // resolve up to 3 via Cinema's exact `/api/extract/stream?url=...&resolverType=...` flow.
+  if (
+    (candidates.length === 0 || params.forceAllMirrors) &&
+    !unreleased &&
+    pendingUnresolvedTracks.length > 0 &&
+    !signal?.aborted
+  ) {
+    const uniqueUnresolved = pendingUnresolvedTracks.filter(
+      (entry, idx, arr) =>
+        arr.findIndex((other) => (other.track.sourceUrl || other.track.url) === (entry.track.sourceUrl || entry.track.url)) === idx
+    );
+    for (const entry of uniqueUnresolved.slice(0, 3)) {
+      if (signal?.aborted) break;
+      const trackSourceUrl = String(entry.track.sourceUrl || entry.track.url || '').trim();
+      if (!trackSourceUrl) continue;
+      const qs = buildCinemaExtractQueryParams({
+        title: params.title,
+        origTitle: params.origTitle,
+        year: params.year,
+        tmdbId: safeTmdbId,
+        catalogId: params.catalogId,
+        mediaType: params.mediaType,
+        season: params.season,
+        episode: params.episode,
+        preferLang: entry.lang,
+        url: trackSourceUrl,
+        resolverType: entry.track.resolverType,
+      });
+      const resolvedTrack = await tryExtract(qs);
+      if (resolvedTrack.ok && resolvedTrack.data?.streamUrl) {
+        pushCandidate(
+          buildStreamCandidateFromUrl(
+            resolvedTrack.data.streamUrl,
+            resolvedTrack.data.resolvedLang || entry.lang,
+            resolvedTrack.data.headers || entry.track.headers,
+            {
+              trackId: entry.track.id,
+              label: entry.track.label,
+              providerId: entry.track.providerId || resolvedTrack.data.providerId,
+              providerName: entry.track.providerName || resolvedTrack.data.providerName,
+              quality: entry.track.quality,
+              resolverType: entry.track.resolverType,
+              sourceUrl: trackSourceUrl,
+            }
+          )
+        );
+      }
+    }
   }
 
-  if ((params.forceAllMirrors || candidates.length === 0) && !signal?.aborted) {
-    const fullExtracted = await tryExtract(buildQuery(false)).catch(() => null);
-    absorbExtractResult(fullExtracted);
+  // Automatically probe compatible fallback languages for the EXACT same movie when primary language
+  // had no playable streams (unless Cinema explicitly reported the movie is unreleased).
+  const shouldTryFallbackLangs =
+    !params.singleLanguageOnly &&
+    (params.tryFallbackLanguages !== false) &&
+    !unreleased &&
+    (candidates.length === 0 || params.forceAllMirrors);
+
+  if (shouldTryFallbackLangs && !signal?.aborted) {
+    const fallbackLangs = getCompatibleFallbackLanguages(primaryLang).filter(
+      (l) => l !== primaryLang
+    );
+    for (const altLang of fallbackLangs) {
+      if (signal?.aborted || unreleased) break;
+      const beforeCount = candidates.length;
+      await queryLanguagePass(altLang, true);
+      if (!params.forceAllMirrors && candidates.length > beforeCount) {
+        break;
+      }
+    }
   }
 
-  return candidates;
+  return {
+    candidates,
+    availableSources,
+    unreleased,
+    releaseDate,
+    upstreamError,
+    triedLanguages,
+    timedOut,
+  };
+}
+
+export async function resolveMovieStreamCandidatesForRecap(
+  params: StartMovieRecapParams & { forceAllMirrors?: boolean },
+  signal?: AbortSignal
+): Promise<ResolvedRecapStreamCandidate[]> {
+  const detailed = await resolveMovieStreamCandidatesDetailed(params, signal);
+  return detailed.candidates;
 }
 
 async function resolveMovieStreamForRecap(

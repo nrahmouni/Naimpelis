@@ -5,9 +5,11 @@ import type {
   CineStudioAiAssistAction,
   CineStudioAiAssistResult,
   CineStudioAiCapabilityManifest,
+  CineStudioErrorReportIssue,
   CineStudioProject,
   CineStudioSceneClip,
 } from '../../shared/cineStudioTypes';
+import type { CineStudioSourceOption } from '../../shared/cineStudioSourceResolver';
 
 interface CineStudioState {
   projects: CineStudioProject[];
@@ -23,6 +25,14 @@ interface CineStudioState {
   reimportingJson: boolean;
   savingPatch: boolean;
   hasUnrenderedChanges: boolean;
+  renderStarting: boolean;
+  renderRequestedPart: number | null;
+  renderError: string | null;
+  renderBlockedIssues: CineStudioErrorReportIssue[];
+  renderCanOverride: boolean;
+  sourcesLoading: boolean;
+  switchingSource: boolean;
+  sourceSwitchError: string | null;
   error: string | null;
   copilotSummary: string | null;
   historyPast: CineStudioProject[];
@@ -53,6 +63,17 @@ interface CineStudioState {
     opts?: { sceneId?: string; instruction?: string }
   ) => Promise<CineStudioAiAssistResult | null>;
   reimportScriptJson: (rawJson: string) => Promise<boolean>;
+  fetchProjectSources: (opts?: {
+    preferLang?: string;
+    forceRefresh?: boolean;
+  }) => Promise<CineStudioSourceOption[]>;
+  switchProjectSource: (opts: {
+    preferLang?: string;
+    directUrl?: string;
+    sourceLabel?: string;
+    sourceProvider?: string;
+    singleLanguageOnly?: boolean;
+  }) => Promise<{ ok: boolean; error?: string; label?: string }>;
   startRender: (opts?: { partNumber?: number; ignoreBlockingErrors?: boolean }) => Promise<void>;
   cancelRender: () => Promise<void>;
   deleteProject: (projectId: string) => Promise<boolean>;
@@ -99,6 +120,12 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           : isTargetActive && (project.status === 'rendering' || project.status === 'completed')
             ? null
             : state.error;
+      const nextRenderError =
+        isTargetActive && project.status === 'failed'
+          ? project.error || project.statusMessage || 'Error exportando el vídeo'
+          : isTargetActive && (project.status === 'rendering' || project.status === 'completed')
+            ? null
+            : state.renderError;
       return {
         projects: nextProjects,
         activeProject: isTargetActive ? project : state.activeProject,
@@ -111,6 +138,10 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
             ? false
             : state.hasUnrenderedChanges,
         error: nextError,
+        renderError: nextRenderError,
+        ...(isTargetActive && (project.status === 'rendering' || project.status === 'completed')
+          ? { renderBlockedIssues: [], renderCanOverride: false }
+          : {}),
       };
     });
   };
@@ -244,13 +275,21 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     reimportingJson: false,
     savingPatch: false,
     hasUnrenderedChanges: false,
+    renderStarting: false,
+    renderRequestedPart: null,
+    renderError: null,
+    renderBlockedIssues: [],
+    renderCanOverride: false,
+    sourcesLoading: false,
+    switchingSource: false,
+    sourceSwitchError: null,
     error: null,
     copilotSummary: null,
     historyPast: [],
     historyFuture: [],
 
     setSeedMovie: (movie) => set({ seedMovie: movie }),
-    setError: (err) => set({ error: err }),
+    setError: (err) => set({ error: err, ...(err === null ? { renderError: null, renderBlockedIssues: [], renderCanOverride: false } : {}) }),
     selectScene: (sceneId) => set({ selectedSceneId: sceneId }),
 
     loadAiCapabilities: async () => {
@@ -300,6 +339,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         historyFuture: [],
         hasUnrenderedChanges: false,
         error: null,
+        sourceSwitchError: null,
         copilotSummary: null,
       });
       const local = get().projects.find((p) => p.id === projectId);
@@ -712,28 +752,137 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       }
     },
 
+    fetchProjectSources: async (opts) => {
+      const proj = get().activeProject;
+      if (!proj) return [];
+      set({ sourcesLoading: true, sourceSwitchError: null });
+      try {
+        const qs = new URLSearchParams();
+        if (opts?.preferLang) qs.set('preferLang', opts.preferLang);
+        if (opts?.forceRefresh) qs.set('refresh', '1');
+        const res = await fetch(
+          `/api/cinestudio/projects/${encodeURIComponent(proj.id)}/sources${qs.toString() ? `?${qs.toString()}` : ''}`,
+          { cache: 'no-store' }
+        );
+        const json = (await res.json().catch(() => ({}))) as {
+          project?: CineStudioProject;
+          availableSources?: CineStudioSourceOption[];
+          failureReason?: string;
+          error?: string;
+        };
+        if (json.project) applyProjectState(json.project);
+        if (!res.ok) {
+          set({ sourceSwitchError: json.error || 'No se pudieron consultar los servidores disponibles.' });
+          return [];
+        }
+        const list = Array.isArray(json.availableSources) ? json.availableSources : [];
+        if (list.length === 0 && json.failureReason) {
+          set({ sourceSwitchError: json.failureReason });
+        }
+        return list;
+      } catch (err) {
+        set({
+          sourceSwitchError:
+            (err as Error)?.message || 'Error consultando servidores compatibles.',
+        });
+        return [];
+      } finally {
+        set({ sourcesLoading: false });
+      }
+    },
+
+    switchProjectSource: async (opts) => {
+      const proj = get().activeProject;
+      if (!proj || get().switchingSource) {
+        return { ok: false, error: 'Operación en curso.' };
+      }
+      set({ switchingSource: true, sourceSwitchError: null });
+      try {
+        const res = await fetch(
+          `/api/cinestudio/projects/${encodeURIComponent(proj.id)}/source`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(opts),
+          }
+        );
+        const json = (await res.json().catch(() => ({}))) as {
+          project?: CineStudioProject;
+          activeSource?: { label?: string };
+          error?: string;
+        };
+        if (!res.ok || !json.project) {
+          const msg = json.error || 'No se pudo cambiar la fuente de vídeo.';
+          set({ sourceSwitchError: msg });
+          return { ok: false, error: msg };
+        }
+        applyProjectState(json.project);
+        set({ sourceSwitchError: null });
+        return { ok: true, label: json.activeSource?.label };
+      } catch (err) {
+        const msg =
+          (err as Error)?.message || 'Error conectando para cambiar la fuente de vídeo.';
+        set({ sourceSwitchError: msg });
+        return { ok: false, error: msg };
+      } finally {
+        set({ switchingSource: false });
+      }
+    },
+
     startRender: async (opts) => {
       const proj = get().activeProject;
-      if (!proj) return;
-      set({ error: null });
-      const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(proj.id)}/render`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...(typeof opts?.partNumber === 'number' ? { partNumber: opts.partNumber } : {}),
-          ...(opts?.ignoreBlockingErrors ? { ignoreBlockingErrors: true } : {}),
-        }),
+      if (!proj || get().renderStarting) return;
+      const requestedPart = typeof opts?.partNumber === 'number' ? opts.partNumber : null;
+      set({
+        renderStarting: true,
+        renderRequestedPart: requestedPart,
+        renderError: null,
+        renderBlockedIssues: [],
+        renderCanOverride: false,
+        error: null,
       });
-      const json = (await res.json().catch(() => ({}))) as {
-        project?: CineStudioProject;
-        error?: string;
-      };
-      if (!res.ok || !json.project) {
-        set({ error: json.error || 'No se pudo iniciar el exportado MP4' });
-        return;
+      try {
+        const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(proj.id)}/render`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...(typeof opts?.partNumber === 'number' ? { partNumber: opts.partNumber } : {}),
+            ...(opts?.ignoreBlockingErrors ? { ignoreBlockingErrors: true } : {}),
+          }),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          project?: CineStudioProject;
+          error?: string;
+          blockingIssues?: CineStudioErrorReportIssue[];
+          canOverride?: boolean;
+        };
+        if (!res.ok || !json.project) {
+          const errMsg =
+            json.error ||
+            `No se pudo iniciar la exportación MP4 (HTTP ${res.status}).`;
+          set({
+            error: errMsg,
+            renderError: errMsg,
+            renderBlockedIssues: Array.isArray(json.blockingIssues) ? json.blockingIssues : [],
+            renderCanOverride: Boolean(json.canOverride),
+          });
+          return;
+        }
+        applyProjectState(json.project);
+        subscribeStream(json.project.id);
+      } catch (err) {
+        const errMsg =
+          (err as Error)?.message ||
+          'No se pudo conectar con el servidor para iniciar la exportación MP4.';
+        set({
+          error: errMsg,
+          renderError: errMsg,
+          renderBlockedIssues: [],
+          renderCanOverride: false,
+        });
+      } finally {
+        set({ renderStarting: false });
       }
-      applyProjectState(json.project);
-      subscribeStream(json.project.id);
     },
 
     cancelRender: async () => {

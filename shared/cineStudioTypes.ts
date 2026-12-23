@@ -1,4 +1,8 @@
 import type { StudioMotionLayer } from './studioMotionLayers';
+import type {
+  CineStudioSourceFailureCode,
+  CineStudioSourceOption,
+} from './cineStudioSourceResolver';
 export type CineStudioAspectRatio = '16:9' | '9:16' | '1:1';
 export type CineStudioResolution = '576p' | '720p' | '1080p';
 export type CineStudioNarrativeStyle =
@@ -427,12 +431,37 @@ export interface CineStudioOutputs {
   partSocialCopy?: CineStudioPartSocialCopy[];
 }
 
+export type CineStudioPartRenderStatus =
+  | 'pending'
+  | 'queued'
+  | 'rendering_scenes'
+  | 'assembling'
+  | 'completed'
+  | 'failed';
+
+export interface CineStudioPartRenderProgress {
+  partIndex: number;
+  partNumber: number;
+  status: CineStudioPartRenderStatus;
+  progressPct: number;
+  scenesCompleted: number;
+  scenesTotal: number;
+  message: string;
+  error?: string;
+}
+
 export interface CineStudioProject {
   id: string;
   title: string;
   origTitle?: string;
   year?: string;
   tmdbId?: number;
+  catalogId?: string;
+  imdbId?: string;
+  releaseDate?: string;
+  providerId?: string;
+  xtreamProviderId?: string;
+  platform?: string;
   mediaType?: 'movie' | 'tv';
   season?: number;
   episode?: number;
@@ -442,6 +471,12 @@ export interface CineStudioProject {
   gnulaUrl?: string;
   vestUrl?: string;
   directUrl?: string;
+  activeSourceLabel?: string;
+  activeSourceProvider?: string;
+  activeSourceLang?: string;
+  availableSources?: CineStudioSourceOption[];
+  sourceFailureCode?: CineStudioSourceFailureCode;
+  sourceDiagnostic?: string;
   partCount: 1 | 2 | 3 | 4 | 5 | 6;
   targetDurationMin: 1 | 2 | 3 | 4 | 5 | 6 | 10;
   aspectRatio: CineStudioAspectRatio;
@@ -559,6 +594,7 @@ export interface CineStudioProject {
   progressPct: number;
   statusMessage: string;
   error?: string;
+  partRenderProgress?: CineStudioPartRenderProgress[];
   analysis?: CineStudioAnalysisReport;
   synopsis?: string;
   sceneIdeas?: string[];
@@ -628,6 +664,14 @@ export interface AnalyzeCineStudioInput {
   gnulaUrl?: string;
   vestUrl?: string;
   directUrl?: string;
+  catalogId?: string;
+  imdbId?: string;
+  releaseDate?: string;
+  providerId?: string;
+  xtreamProviderId?: string;
+  platform?: string;
+  activeSourceLabel?: string;
+  activeSourceProvider?: string;
   runtimeMin?: number;
 }
 

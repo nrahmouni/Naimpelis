@@ -37,6 +37,10 @@ import {
   type CineStudioResolution,
   type CineStudioSubtitlePreset,
 } from '../../../shared/cineStudioTypes';
+import {
+  extractSafeTmdbId,
+  type CineStudioSourceOption,
+} from '../../../shared/cineStudioSourceResolver';
 import { useCineStudioStore } from '../../store/useCineStudioStore';
 import { useDriveStore } from '../../store/useDriveStore';
 import { castMediaUrlToPairedTv } from '../../utils/tvCastHelper';
@@ -156,6 +160,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const analyzing = useCineStudioStore((s) => s.analyzing);
   const copilotLoading = useCineStudioStore((s) => s.copilotLoading);
   const hasUnrenderedChanges = useCineStudioStore((s) => s.hasUnrenderedChanges);
+  const renderStarting = useCineStudioStore((s) => s.renderStarting);
+  const renderRequestedPart = useCineStudioStore((s) => s.renderRequestedPart);
+  const renderError = useCineStudioStore((s) => s.renderError);
+  const renderBlockedIssues = useCineStudioStore((s) => s.renderBlockedIssues);
+  const renderCanOverride = useCineStudioStore((s) => s.renderCanOverride);
+  const sourcesLoading = useCineStudioStore((s) => s.sourcesLoading);
+  const switchingSource = useCineStudioStore((s) => s.switchingSource);
+  const sourceSwitchError = useCineStudioStore((s) => s.sourceSwitchError);
   const storeError = useCineStudioStore((s) => s.error);
   const copilotSummary = useCineStudioStore((s) => s.copilotSummary);
   const historyPast = useCineStudioStore((s) => s.historyPast);
@@ -177,6 +189,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const runCopilotEdit = useCineStudioStore((s) => s.runCopilotEdit);
   const reimportScriptJson = useCineStudioStore((s) => s.reimportScriptJson);
   const reimportingJson = useCineStudioStore((s) => s.reimportingJson);
+  const fetchProjectSources = useCineStudioStore((s) => s.fetchProjectSources);
+  const switchProjectSource = useCineStudioStore((s) => s.switchProjectSource);
   const startRender = useCineStudioStore((s) => s.startRender);
   const cancelRender = useCineStudioStore((s) => s.cancelRender);
   const deleteProject = useCineStudioStore((s) => s.deleteProject);
@@ -238,7 +252,20 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     height?: number;
     probedFromVideo?: boolean;
     probeNotice?: string;
+    activeSource?: {
+      label: string;
+      providerName?: string;
+      lang: string;
+      quality?: string;
+      streamUrl: string;
+    };
+    availableSources?: CineStudioSourceOption[];
+    failureCode?: string;
+    unreleased?: boolean;
+    releaseDate?: string;
+    triedLanguages?: string[];
   } | null>(null);
+  const [selectedStep1SourceUrl, setSelectedStep1SourceUrl] = useState<string>('');
   const [probingLightweightMeta, setProbingLightweightMeta] = useState(false);
   const [downloadingLightPack, setDownloadingLightPack] = useState(false);
 
@@ -706,20 +733,32 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     preferredSubTrack,
   ]);
 
-  const handleProbeLightweightMetadata = async () => {
+  const handleProbeLightweightMetadata = async (overrideDirectUrl?: string) => {
     if (!chosenMovie || !storyMovieKey || probingLightweightMeta) return;
     lightweightProbeAbortRef.current?.abort();
     const ctrl = new AbortController();
     lightweightProbeAbortRef.current = ctrl;
     setProbingLightweightMeta(true);
     try {
+      const safeTmdbId = extractSafeTmdbId(chosenMovie.tmdbId, chosenMovie.id);
+      const effectiveDirectUrl =
+        overrideDirectUrl !== undefined
+          ? overrideDirectUrl
+          : selectedStep1SourceUrl || chosenMovie.directPlaybackUrl;
       const res = await fetch('/api/cinestudio/lightweight-probe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: chosenMovie.title,
+          origTitle: chosenMovie.originalTitle,
           year: chosenMovie.year,
-          tmdbId: chosenMovie.tmdbId || chosenMovie.id,
+          tmdbId: safeTmdbId,
+          catalogId: chosenMovie.id,
+          imdbId: chosenMovie.imdbId,
+          releaseDate: chosenMovie.releaseDate,
+          providerId: chosenMovie.providerId || chosenMovie.xtreamProviderId,
+          xtreamProviderId: chosenMovie.xtreamProviderId,
+          platform: chosenMovie.platform,
           mediaType: isChosenSeries ? 'tv' : 'movie',
           season: isChosenSeries ? seriesSeason : undefined,
           episode: isChosenSeries ? seriesEpisode : undefined,
@@ -727,6 +766,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           movidyUrl: chosenMovie.movidyUrl,
           gnulaUrl: chosenMovie.gnulaUrl,
           vestUrl: chosenMovie.vestUrl,
+          directUrl: effectiveDirectUrl || undefined,
         }),
         signal: ctrl.signal,
       });
@@ -740,6 +780,18 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           height?: number;
           probedFromVideo?: boolean;
           probeNotice?: string;
+          activeSource?: {
+            label: string;
+            providerName?: string;
+            lang: string;
+            quality?: string;
+            streamUrl: string;
+          };
+          availableSources?: CineStudioSourceOption[];
+          failureCode?: string;
+          unreleased?: boolean;
+          releaseDate?: string;
+          triedLanguages?: string[];
         };
         error?: string;
       };
@@ -752,18 +804,21 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         movieKey: storyMovieKey,
         ...data.metadata,
       });
+      if (data.metadata.activeSource?.streamUrl) {
+        setSelectedStep1SourceUrl(data.metadata.activeSource.streamUrl);
+      }
       if (data.metadata.probedFromVideo) {
         notify(
-          `Metadatos detectados: ${data.metadata.durationFormatted || 'duración OK'}${
-            data.metadata.fps ? ` · ${data.metadata.fps} fps` : ''
-          }.`
+          `Fuente verificada (${data.metadata.activeSource?.label || newPreferLang}): ${
+            data.metadata.durationFormatted || 'duración OK'
+          }${data.metadata.fps ? ` · ${data.metadata.fps} fps` : ''}.`
         );
       } else if (data.metadata.probeNotice) {
         notify(data.metadata.probeNotice);
       }
     } catch (e) {
       if ((e as Error)?.name !== 'AbortError') {
-        notify('No se pudo inspeccionar la cabecera del vídeo; puedes continuar con SRT.');
+        notify('No se pudo inspeccionar la fuente de vídeo; revisa el diagnóstico.');
       }
     } finally {
       if (!ctrl.signal.aborted) {
@@ -1104,6 +1159,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const handleCatalogSearch = (q: string) => {
     setMovieQuery(q);
     setChosenMovie(null);
+    setSelectedStep1SourceUrl('');
     setRightsConfirmed(false);
     if (searchDebounceRef.current !== null) {
       window.clearTimeout(searchDebounceRef.current);
@@ -1148,11 +1204,20 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     setRefPackStep1Busy(true);
     keepCreateStepRef.current = true;
     try {
+      const selectedStep1Option = activeProbedMeta?.availableSources?.find(
+        (s) => s.streamUrl === selectedStep1SourceUrl
+      );
       const created = await analyzeMovie({
         title: expectedStep1Title || chosenMovie.title,
         origTitle: chosenMovie.originalTitle || chosenMovie.title,
         year: chosenMovie.year,
-        tmdbId: chosenMovie.tmdbId,
+        tmdbId: extractSafeTmdbId(chosenMovie.tmdbId, chosenMovie.id),
+        catalogId: chosenMovie.id,
+        imdbId: chosenMovie.imdbId,
+        releaseDate: chosenMovie.releaseDate,
+        providerId: chosenMovie.providerId || chosenMovie.xtreamProviderId,
+        xtreamProviderId: chosenMovie.xtreamProviderId,
+        platform: chosenMovie.platform,
         mediaType: isChosenSeries ? 'tv' : 'movie',
         season: isChosenSeries ? seriesSeason : undefined,
         episode: isChosenSeries ? seriesEpisode : undefined,
@@ -1199,7 +1264,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         movidyUrl: chosenMovie.movidyUrl,
         gnulaUrl: chosenMovie.gnulaUrl,
         vestUrl: chosenMovie.vestUrl,
-        directUrl: chosenMovie.directPlaybackUrl,
+        directUrl: selectedStep1SourceUrl || chosenMovie.directPlaybackUrl,
+        activeSourceLabel:
+          selectedStep1Option?.label || activeProbedMeta?.activeSource?.label,
+        activeSourceProvider:
+          selectedStep1Option?.providerName || activeProbedMeta?.activeSource?.providerName,
       });
       if (created) {
         notify('Base del proyecto lista. Pulsa "Generar Paquete Visual V3" aquí arriba.');
@@ -1261,11 +1330,20 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       return;
     }
 
+    const selectedStep1Option = activeProbedMeta?.availableSources?.find(
+      (s) => s.streamUrl === selectedStep1SourceUrl
+    );
     const created = await analyzeMovie({
       title: isChosenSeries ? `${title} · T${seriesSeason}E${seriesEpisode}` : title,
       origTitle: movie.originalTitle || movie.title,
       year: movie.year,
-      tmdbId: movie.tmdbId,
+      tmdbId: extractSafeTmdbId(movie.tmdbId, movie.id),
+      catalogId: movie.id,
+      imdbId: movie.imdbId,
+      releaseDate: movie.releaseDate,
+      providerId: movie.providerId || movie.xtreamProviderId,
+      xtreamProviderId: movie.xtreamProviderId,
+      platform: movie.platform,
       mediaType: isChosenSeries ? 'tv' : 'movie',
       season: isChosenSeries ? seriesSeason : undefined,
       episode: isChosenSeries ? seriesEpisode : undefined,
@@ -1315,7 +1393,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       movidyUrl: movie.movidyUrl,
       gnulaUrl: movie.gnulaUrl,
       vestUrl: movie.vestUrl,
-      directUrl: movie.directPlaybackUrl,
+      directUrl: selectedStep1SourceUrl || movie.directPlaybackUrl,
+      activeSourceLabel:
+        selectedStep1Option?.label || activeProbedMeta?.activeSource?.label,
+      activeSourceProvider:
+        selectedStep1Option?.providerName || activeProbedMeta?.activeSource?.providerName,
     });
     if (created) {
       setSeedMovie(null);
@@ -1389,8 +1471,16 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           partScenes.reduce((acc, s) => acc + computeEffectiveSceneDuration(s, activeProject), 0)
         )
       );
+      const partProgress =
+        activeProject.partRenderProgress?.find((pr) => pr.partIndex === p) || null;
+      const isPartActivelyRendering =
+        activeProject.status === 'rendering' &&
+        partProgress !== null &&
+        (partProgress.status === 'queued' ||
+          partProgress.status === 'rendering_scenes' ||
+          partProgress.status === 'assembling');
       const renderedPart =
-        hasUnrenderedChanges || activeProject.status !== 'completed'
+        hasUnrenderedChanges || isPartActivelyRendering
           ? null
           : activeProject.outputs.parts.find((rp) => rp.partIndex === p) || null;
       const copyItem = activeProject.outputs.partSocialCopy?.find((pc) => pc.partIndex === p);
@@ -1414,6 +1504,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         scenes: partScenes,
         estimatedSec: estSec,
         renderedPart,
+        partProgress,
+        isPartActivelyRendering,
         hook,
         caption,
         hashtags,
@@ -1966,45 +2058,104 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           {mobileStep === 'create' && (
             <>
               {chosenMovie && (
-                <div className="rounded-xl bg-[#07080D] border border-white/[0.1] p-3.5 flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0 space-y-1">
-                    <p className="text-xs font-bold text-white truncate">
-                      {chosenMovie.title}
-                      {chosenMovie.year ? ` (${chosenMovie.year})` : ''}
-                    </p>
-                    <p className="text-[11px] text-zinc-400 font-mono">
-                      Duración:{' '}
-                      <span className="text-zinc-200">
-                        {activeProbedMeta?.durationFormatted ||
-                          (activeProbedMeta?.durationMs
-                            ? formatMsToTimestamp(activeProbedMeta.durationMs)
-                            : 'Sin detectar')}
-                      </span>{' '}
-                      · FPS:{' '}
-                      <span className="text-zinc-200">
-                        {activeProbedMeta?.fps ? `${activeProbedMeta.fps} fps` : '24 fps (ref)'}
-                      </span>{' '}
-                      · SRT:{' '}
-                      <span className={currentSubName ? 'text-emerald-300' : 'text-amber-200'}>
-                        {currentSubName ? 'Cargado' : 'Pendiente'}
+                <div className="rounded-xl bg-[#07080D] border border-white/[0.1] p-3.5 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-xs font-bold text-white truncate">
+                        {chosenMovie.title}
+                        {chosenMovie.year ? ` (${chosenMovie.year})` : ''}
+                      </p>
+                      <p className="text-[11px] text-zinc-400 font-mono">
+                        Duración:{' '}
+                        <span className={activeProbedMeta?.probedFromVideo ? 'text-emerald-300' : 'text-zinc-200'}>
+                          {activeProbedMeta?.durationFormatted ||
+                            (activeProbedMeta?.durationMs
+                              ? formatMsToTimestamp(activeProbedMeta.durationMs)
+                              : 'Sin detectar')}
+                        </span>{' '}
+                        · FPS:{' '}
+                        <span className="text-zinc-200">
+                          {activeProbedMeta?.fps ? `${activeProbedMeta.fps} fps` : '24 fps (ref)'}
+                        </span>{' '}
+                        · SRT:{' '}
+                        <span className={currentSubName ? 'text-emerald-300' : 'text-amber-200'}>
+                          {currentSubName ? 'Cargado' : 'Pendiente'}
+                        </span>
+                      </p>
+                      {activeProbedMeta?.activeSource && (
+                        <p className="text-[11px] text-emerald-300/90 truncate">
+                          Fuente Cinema: {activeProbedMeta.activeSource.label}
+                          {activeProbedMeta.activeSource.providerName
+                            ? ` · ${activeProbedMeta.activeSource.providerName}`
+                            : ''}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={probingLightweightMeta}
+                      onClick={() => void handleProbeLightweightMetadata('')}
+                      className="min-h-9 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] disabled:opacity-50 text-xs font-semibold text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {probingLightweightMeta ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                      ) : (
+                        <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
+                      )}
+                      <span>
+                        {probingLightweightMeta ? 'Comprobando fuente…' : 'Comprobar fuente y duración'}
                       </span>
-                    </p>
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    disabled={probingLightweightMeta}
-                    onClick={() => void handleProbeLightweightMetadata()}
-                    className="min-h-9 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] disabled:opacity-50 text-xs font-semibold text-zinc-100 inline-flex items-center gap-1.5 cursor-pointer"
-                  >
-                    {probingLightweightMeta ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
-                    ) : (
-                      <RefreshCw className="w-3.5 h-3.5 text-emerald-400" />
+
+                  {activeProbedMeta?.availableSources &&
+                    activeProbedMeta.availableSources.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-white/[0.06]">
+                        <label
+                          htmlFor="cinestudio-step1-server-select"
+                          className="text-[11px] font-semibold text-zinc-300 shrink-0"
+                        >
+                          Servidor Cinema ({activeProbedMeta.availableSources.length}):
+                        </label>
+                        <select
+                          id="cinestudio-step1-server-select"
+                          value={
+                            selectedStep1SourceUrl ||
+                            activeProbedMeta.activeSource?.streamUrl ||
+                            activeProbedMeta.availableSources[0]?.streamUrl ||
+                            ''
+                          }
+                          onChange={(e) => {
+                            const nextUrl = e.target.value;
+                            setSelectedStep1SourceUrl(nextUrl);
+                            if (nextUrl) {
+                              void handleProbeLightweightMetadata(nextUrl);
+                            }
+                          }}
+                          className="min-w-0 flex-1 min-h-8 px-2.5 rounded-lg bg-[#0B0D14] border border-white/[0.12] text-xs text-zinc-100"
+                        >
+                          {activeProbedMeta.availableSources.map((src) => (
+                            <option key={src.id + src.streamUrl} value={src.streamUrl}>
+                              {src.label}
+                              {src.providerName ? ` (${src.providerName})` : ''}
+                              {src.healthy === true ? ' · OK' : src.healthy === false ? ' · Sin respuesta' : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     )}
-                    <span>
-                      {probingLightweightMeta ? 'Detectando…' : 'Detectar duración y FPS'}
-                    </span>
-                  </button>
+
+                  {activeProbedMeta &&
+                    !activeProbedMeta.probedFromVideo &&
+                    activeProbedMeta.probeNotice && (
+                      <div
+                        role="alert"
+                        className="rounded-lg bg-amber-500/12 border border-amber-400/35 px-2.5 py-2 text-[11px] text-amber-100 flex items-start gap-2"
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                        <span className="leading-snug break-words">{activeProbedMeta.probeNotice}</span>
+                      </div>
+                    )}
                 </div>
               )}
 
@@ -2924,6 +3075,121 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </button>
               </div>
 
+              {/* Compact Cinema Source & Language Switcher (preserves JSON + TTS narrations) */}
+              <div className="rounded-xl bg-[#07080D] border border-white/[0.09] p-2.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-zinc-200 truncate">
+                      Fuente Cinema:{' '}
+                      <span className="text-emerald-300 font-normal">
+                        {activeProject.activeSourceLabel ||
+                          `${activeProject.activeSourceProvider || 'Automática'} (${activeProject.activeSourceLang || activeProject.preferLang})`}
+                      </span>
+                    </p>
+                    <p className="text-[10px] text-zinc-400">
+                      Cambiar servidor o idioma conserva el JSON y las locuciones.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={sourcesLoading || switchingSource || isRendering}
+                    onClick={async () => {
+                      const list = await fetchProjectSources({
+                        preferLang: activeProject.preferLang,
+                        forceRefresh: true,
+                      });
+                      if (list.length > 0) {
+                        notify(`${list.length} servidor${list.length === 1 ? '' : 'es'} compatible${list.length === 1 ? '' : 's'} encontrados.`);
+                      }
+                    }}
+                    className="min-h-8 px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] disabled:opacity-45 text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    {sourcesLoading ? (
+                      <Loader2 className="w-3 h-3 animate-spin text-emerald-400" />
+                    ) : (
+                      <RefreshCw className="w-3 h-3 text-emerald-400" />
+                    )}
+                    <span>Servidores</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  <select
+                    aria-label="Cambiar idioma de fuente de vídeo"
+                    value={activeProject.preferLang}
+                    disabled={switchingSource || isRendering}
+                    onChange={async (e) => {
+                      const nextLang = e.target.value;
+                      const res = await switchProjectSource({ preferLang: nextLang });
+                      if (res.ok) {
+                        notify(`Idioma de fuente cambiado a ${nextLang} (JSON y locuciones conservados).`);
+                      } else if (res.error) {
+                        notify(res.error);
+                      }
+                    }}
+                    className="min-h-8 px-2 rounded-lg bg-[#0B0D14] border border-white/[0.12] text-[11px] font-semibold text-zinc-100 disabled:opacity-50"
+                  >
+                    <option value="ES">Idioma vídeo: ES</option>
+                    <option value="LAT">Idioma vídeo: LAT</option>
+                    <option value="VOSE">Idioma vídeo: VOSE</option>
+                    <option value="EN">Idioma vídeo: EN</option>
+                  </select>
+
+                  {activeProject.availableSources && activeProject.availableSources.length > 0 && (
+                    <select
+                      aria-label="Cambiar servidor de vídeo"
+                      value={activeProject.directUrl || activeProject.availableSources[0]?.streamUrl || ''}
+                      disabled={switchingSource || isRendering}
+                      onChange={async (e) => {
+                        const targetUrl = e.target.value;
+                        const match = activeProject.availableSources?.find(
+                          (s) => s.streamUrl === targetUrl
+                        );
+                        if (!targetUrl) return;
+                        const res = await switchProjectSource({
+                          preferLang: match?.lang || activeProject.preferLang,
+                          directUrl: targetUrl,
+                          sourceLabel: match?.label,
+                          sourceProvider: match?.providerName || match?.providerId,
+                        });
+                        if (res.ok) {
+                          notify(`Servidor activo: ${res.label || match?.label || 'actualizado'} (JSON y locuciones conservados).`);
+                        } else if (res.error) {
+                          notify(res.error);
+                        }
+                      }}
+                      className="min-h-8 px-2 rounded-lg bg-[#0B0D14] border border-white/[0.12] text-[11px] text-zinc-100 disabled:opacity-50 truncate"
+                    >
+                      {activeProject.availableSources.map((src) => (
+                        <option key={src.id + src.streamUrl} value={src.streamUrl}>
+                          {src.label}
+                          {src.healthy === false ? ' · Sin respuesta' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                {switchingSource && (
+                  <p className="text-[11px] text-emerald-300 inline-flex items-center gap-1.5">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span>Validando nueva fuente en Cinema…</span>
+                  </p>
+                )}
+
+                {(sourceSwitchError || activeProject.sourceDiagnostic) && (
+                  <div
+                    role="alert"
+                    className="rounded-lg bg-amber-500/12 border border-amber-400/35 px-2.5 py-1.5 text-[11px] text-amber-100 flex items-start gap-1.5"
+                  >
+                    <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                    <span className="leading-snug break-words">
+                      {sourceSwitchError || activeProject.sourceDiagnostic}
+                    </span>
+                  </div>
+                )}
+              </div>
+
               {isRendering ? (
                 <div className="space-y-2 pt-1">
                   <div className="flex items-start justify-between gap-2 text-xs">
@@ -2951,25 +3217,59 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </div>
               ) : (
                 <div className="space-y-2 pt-1">
-                  {activeProject.status === 'failed' && (
+                  {(activeProject.status === 'failed' || renderError || storeError) && (
                     <div
                       role="alert"
                       className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-3 py-2.5 text-xs text-rose-100 flex items-start gap-2"
                     >
                       <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                      <div className="min-w-0 space-y-0.5">
-                        <p className="font-bold text-rose-200">Error al exportar</p>
-                        <p className="text-rose-100/90 leading-snug break-words">
-                          {activeProject.error ||
-                            activeProject.statusMessage ||
+                      <div className="min-w-0 space-y-1.5 flex-1">
+                        <p className="font-bold text-rose-200">Error al exportar MP4</p>
+                        <p className="text-rose-100/95 leading-snug break-words">
+                          {renderError ||
+                            (activeProject.status === 'failed'
+                              ? activeProject.error || activeProject.statusMessage
+                              : null) ||
+                            storeError ||
                             'El renderizado se detuvo inesperadamente. Pulsa reintentar.'}
                         </p>
+                        {renderBlockedIssues.length > 0 && (
+                          <ul className="space-y-1 pt-0.5 text-[11px] text-rose-200/90 list-disc pl-4">
+                            {renderBlockedIssues.slice(0, 3).map((issue, idx) => (
+                              <li key={`${issue.code}-${idx}`} className="break-words">
+                                <span className="font-mono font-bold">[{issue.code}]</span>{' '}
+                                {issue.part > 0 ? `Parte ${issue.part}: ` : ''}
+                                {issue.message}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {renderCanOverride && (
+                          <button
+                            type="button"
+                            disabled={renderStarting || isRendering}
+                            onClick={() =>
+                              void startRender({
+                                ...(renderRequestedPart ? { partNumber: renderRequestedPart } : {}),
+                                ignoreBlockingErrors: true,
+                              })
+                            }
+                            className="mt-1 min-h-[34px] px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-[11px] font-bold text-amber-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>
+                              {renderRequestedPart
+                                ? `Exportar Parte ${renderRequestedPart} igualmente`
+                                : `Exportar ${activeProject.partCount} partes igualmente`}
+                            </span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}
                   <button
                     type="button"
-                    disabled={!activeProject.scenes.length}
+                    disabled={!activeProject.scenes.length || renderStarting}
                     onClick={() => void startRender()}
                     className={`w-full min-h-[50px] px-4 rounded-xl text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shadow-lg transition-colors disabled:opacity-50 ${
                       hasUnrenderedChanges && activeProject.status === 'completed'
@@ -2977,15 +3277,23 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         : 'bg-rose-600 hover:bg-rose-500'
                     }`}
                   >
-                    <RefreshCw className="w-4 h-4 shrink-0" />
+                    {renderStarting ? (
+                      <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                    ) : (
+                      <RefreshCw className="w-4 h-4 shrink-0" />
+                    )}
                     <span>
-                      {activeProject.status === 'failed'
-                        ? `Reintentar exportación (${activeProject.partCount} partes MP4)`
-                        : activeProject.status === 'completed'
-                          ? hasUnrenderedChanges
-                            ? `Re-exportar ${activeProject.partCount} partes MP4`
-                            : `Actualizar ${activeProject.partCount} partes MP4`
-                          : `Exportar ${activeProject.partCount} partes MP4`}
+                      {renderStarting
+                        ? renderRequestedPart
+                          ? `Iniciando Parte ${renderRequestedPart}…`
+                          : `Iniciando exportación (${activeProject.partCount} partes)…`
+                        : activeProject.status === 'failed'
+                          ? `Reintentar exportación (${activeProject.partCount} partes MP4)`
+                          : activeProject.status === 'completed'
+                            ? hasUnrenderedChanges
+                              ? `Re-exportar ${activeProject.partCount} partes MP4`
+                              : `Actualizar ${activeProject.partCount} partes MP4`
+                            : `Exportar ${activeProject.partCount} partes MP4`}
                     </span>
                   </button>
                 </div>
@@ -3078,30 +3386,76 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             )}
                             <button
                               type="button"
-                              disabled={isRendering}
+                              disabled={isRendering || renderStarting}
                               onClick={() => void startRender({ partNumber: card.partNumber })}
                               title={`Re-renderizar solo la Parte ${card.partNumber}`}
                               className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] disabled:opacity-40 border border-white/[0.1] text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                             >
-                              <RefreshCw className="w-3 h-3 text-sky-400 shrink-0" />
+                              {card.isPartActivelyRendering ||
+                              (renderStarting && renderRequestedPart === card.partNumber) ? (
+                                <Loader2 className="w-3 h-3 text-sky-400 shrink-0 animate-spin" />
+                              ) : (
+                                <RefreshCw className="w-3 h-3 text-sky-400 shrink-0" />
+                              )}
                               <span>Re-render P{card.partNumber}</span>
                             </button>
                           </div>
                         </div>
 
+                        {card.isPartActivelyRendering && card.partProgress && (
+                          <div className="rounded-xl bg-white/[0.04] border border-sky-400/30 p-2.5 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="text-sky-100 truncate">
+                                {card.partProgress.message}
+                              </span>
+                              <span className="font-mono font-bold text-sky-300 tabular-nums shrink-0">
+                                {card.partProgress.progressPct}%
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                              <div
+                                style={{
+                                  width: `${Math.min(100, Math.max(2, card.partProgress.progressPct))}%`,
+                                }}
+                                className="h-full bg-gradient-to-r from-sky-400 via-[#9146FF] to-rose-400 transition-all duration-300"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {card.partProgress?.status === 'failed' && !card.isPartActivelyRendering && (
+                          <div
+                            role="alert"
+                            className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-2.5 py-2 text-[11px] text-rose-200 flex items-start gap-1.5"
+                          >
+                            <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                            <span className="break-words leading-snug">
+                              {card.partProgress.error || card.partProgress.message}
+                            </span>
+                          </div>
+                        )}
+
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
                           <button
                             type="button"
-                            disabled={isSharing || isRendering || !rendered}
+                            disabled={isSharing || card.isPartActivelyRendering || !rendered}
                             onClick={() => void handleSharePart(card)}
                             className="sm:col-span-6 min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
                           >
-                            {isSharing ? (
+                            {isSharing || card.isPartActivelyRendering ? (
                               <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                             ) : (
                               <Share2 className="w-4 h-4 shrink-0" />
                             )}
-                            <span>{rendered ? `Compartir parte ${card.partNumber}` : 'Exportación pendiente'}</span>
+                            <span>
+                              {rendered
+                                ? `Compartir parte ${card.partNumber}`
+                                : card.isPartActivelyRendering
+                                  ? `Renderizando P${card.partNumber} (${card.partProgress?.progressPct ?? 0}%)`
+                                  : card.partProgress?.status === 'failed'
+                                    ? `Error en parte ${card.partNumber}`
+                                    : 'Exportación pendiente'}
+                            </span>
                           </button>
 
                           <button

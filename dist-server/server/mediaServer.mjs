@@ -31917,6 +31917,97 @@ import fs15 from "fs";
 import os8 from "os";
 import path13 from "path";
 init_proxyUtils();
+
+// shared/playbackRequestTiming.ts
+var VOD_CLIENT_SEARCH_TIMEOUT_MS = 17e3;
+
+// shared/cineStudioSourceResolver.ts
+var NON_TMDB_CATALOG_PREFIX = /^(?:prov-|xtream-|shark-|belix-|m3u-|local-|iptv-)/i;
+function extractSafeTmdbId(rawTmdbId, rawCatalogId) {
+  const parseDirectNumeric = (val) => {
+    if (typeof val === "number" && Number.isInteger(val) && val > 0 && val < 1e8) {
+      return val;
+    }
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      if (/^\d{1,8}$/.test(trimmed)) {
+        const num = Number(trimmed);
+        return num > 0 ? num : void 0;
+      }
+    }
+    return void 0;
+  };
+  const fromTmdb = parseDirectNumeric(rawTmdbId);
+  if (fromTmdb) return fromTmdb;
+  const tryTaggedTmdbString = (val) => {
+    if (typeof val !== "string") return void 0;
+    const trimmed = val.trim();
+    if (!trimmed || NON_TMDB_CATALOG_PREFIX.test(trimmed)) return void 0;
+    const taggedMatch = trimmed.match(
+      /(?:^|[-_:])(?:tmdb|movie|tv)[-_:](\d{1,8})$/i
+    );
+    if (!taggedMatch) return void 0;
+    const num = Number(taggedMatch[1]);
+    return Number.isInteger(num) && num > 0 ? num : void 0;
+  };
+  return tryTaggedTmdbString(rawTmdbId) ?? tryTaggedTmdbString(rawCatalogId);
+}
+function normalizePreferLangCode(lang) {
+  const up = String(lang || "ES").trim().toUpperCase();
+  if (up === "LAT" || up === "LATINO" || up === "ES-MX") return "LAT";
+  if (up === "VOSE" || up === "SUB" || up === "SUBTITULADO") return "VOSE";
+  if (up === "EN" || up === "ENG" || up === "ENGLISH" || up === "VO") return "EN";
+  return "ES";
+}
+function getCompatibleFallbackLanguages(preferLang) {
+  const primary = normalizePreferLangCode(preferLang);
+  if (primary === "LAT") return ["LAT", "ES", "VOSE", "EN"];
+  if (primary === "VOSE") return ["VOSE", "ES", "LAT", "EN"];
+  if (primary === "EN") return ["EN", "VOSE", "ES", "LAT"];
+  return ["ES", "LAT", "VOSE", "EN"];
+}
+function buildCinemaExtractQueryParams(input) {
+  const isSeries = input.mediaType === "tv";
+  const qs = new URLSearchParams();
+  qs.set("mediaType", isSeries ? "tv" : "movie");
+  qs.set("preferLang", normalizePreferLangCode(input.preferLang));
+  const safeTmdbId = extractSafeTmdbId(input.tmdbId, input.catalogId);
+  if (safeTmdbId) {
+    qs.set("tmdbId", String(safeTmdbId));
+  }
+  const primaryUrl = String(
+    input.url || input.movidyUrl || input.gnulaUrl || input.vestUrl || ""
+  ).trim();
+  if (primaryUrl) qs.set("url", primaryUrl);
+  const directUrl = String(input.directUrl || "").trim();
+  if (directUrl) qs.set("directUrl", directUrl);
+  const movidyUrl = String(input.movidyUrl || "").trim();
+  if (movidyUrl) qs.set("movidyUrl", movidyUrl);
+  const gnulaUrl = String(input.gnulaUrl || "").trim();
+  if (gnulaUrl) qs.set("gnulaUrl", gnulaUrl);
+  const vestUrl = String(input.vestUrl || "").trim();
+  if (vestUrl) qs.set("vestUrl", vestUrl);
+  const title = String(input.title || "").trim();
+  if (title) qs.set("title", title);
+  const origTitle = String(input.origTitle || "").trim();
+  if (origTitle) qs.set("origTitle", origTitle);
+  const year = String(input.year || "").trim();
+  if (year) qs.set("year", year);
+  if (isSeries) {
+    if (typeof input.season === "number" && Number.isFinite(input.season) && input.season > 0) {
+      qs.set("season", String(Math.floor(input.season)));
+    }
+    if (typeof input.episode === "number" && Number.isFinite(input.episode) && input.episode > 0) {
+      qs.set("episode", String(Math.floor(input.episode)));
+    }
+  }
+  if (input.resolverType) qs.set("resolverType", input.resolverType);
+  if (input.directOnly) qs.set("directOnly", "1");
+  if (input.force) qs.set("force", "1");
+  return qs;
+}
+
+// server/services/movieRecapService.ts
 var STORAGE_ROOT2 = process.env.MOVIE_RECAP_STORAGE_DIR ? path13.resolve(process.env.MOVIE_RECAP_STORAGE_DIR) : path13.join(os8.tmpdir(), "riffantv-movie-recaps");
 var INDEX_FILE2 = path13.resolve(STORAGE_ROOT2, "index.json");
 var JOB_ID_RE = /^[a-zA-Z0-9_-]{4,80}$/;
@@ -32142,9 +32233,19 @@ function isLocalLoopbackApiUrl(rawUrl) {
     return false;
   }
 }
-function buildStreamCandidateFromUrl(rawUrl, preferLang, explicitHeaders) {
+function buildStreamCandidateFromUrl(rawUrl, preferLang, explicitHeaders, meta) {
   const finalUrl = normalizePlayableUrl(rawUrl);
   if (!finalUrl) return null;
+  const normalizedMeta = {
+    ...meta?.trackId ? { trackId: meta.trackId } : {},
+    ...meta?.label ? { label: meta.label } : {},
+    ...meta?.providerId ? { providerId: meta.providerId } : {},
+    ...meta?.providerName ? { providerName: meta.providerName } : {},
+    ...meta?.quality ? { quality: meta.quality } : {},
+    ...meta?.resolverType ? { resolverType: meta.resolverType } : {},
+    ...meta?.sourceUrl ? { sourceUrl: meta.sourceUrl } : {},
+    ...explicitHeaders && Object.keys(explicitHeaders).length > 0 ? { rawHeaders: explicitHeaders } : {}
+  };
   if (isLocalLoopbackApiUrl(finalUrl)) {
     let effectiveLocalUrl = finalUrl;
     try {
@@ -32160,7 +32261,8 @@ function buildStreamCandidateFromUrl(rawUrl, preferLang, explicitHeaders) {
     return {
       streamUrl: effectiveLocalUrl,
       headersArgs: ["-user_agent", CHROME_UA],
-      resolvedLang: preferLang
+      resolvedLang: preferLang,
+      ...normalizedMeta
     };
   }
   try {
@@ -32176,7 +32278,8 @@ function buildStreamCandidateFromUrl(rawUrl, preferLang, explicitHeaders) {
     return {
       streamUrl: parsedFinal.href,
       headersArgs,
-      resolvedLang: preferLang
+      resolvedLang: preferLang,
+      ...normalizedMeta
     };
   } catch {
     return null;
@@ -32254,85 +32357,242 @@ async function probeRecapStreamCandidateHealth(cand, signal) {
   }
   return { healthy: false, hlsTimeline: null, durationSec: null };
 }
-async function resolveMovieStreamCandidatesForRecap(params, signal) {
-  if (signal?.aborted) return [];
+function isDirectlyPlayableMediaUrl(rawUrl) {
+  const clean = String(rawUrl || "").trim();
+  if (!clean) return false;
+  if (clean.startsWith("/api/") || isLocalLoopbackApiUrl(clean)) return true;
+  return /\.(?:m3u8|mp4|mkv|webm|mov|ts)(?:\?|$)/i.test(clean);
+}
+async function resolveMovieStreamCandidatesDetailed(params, signal) {
+  const primaryLang = normalizePreferLangCode(params.preferLang);
+  if (signal?.aborted) {
+    return {
+      candidates: [],
+      availableSources: [],
+      unreleased: false,
+      triedLanguages: [primaryLang],
+      timedOut: false
+    };
+  }
   const candidates = [];
+  const availableSources = [];
   const seenUrls = /* @__PURE__ */ new Set();
+  const seenSourceKeys = /* @__PURE__ */ new Set();
+  const triedLanguages = [];
+  let unreleased = false;
+  let releaseDate;
+  let upstreamError;
+  let timedOut = false;
   const pushCandidate = (c) => {
     if (!c || seenUrls.has(c.streamUrl)) return;
     seenUrls.add(c.streamUrl);
     candidates.push(c);
+    const sourceKey = `${c.streamUrl}|${c.resolvedLang}`;
+    if (!seenSourceKeys.has(sourceKey)) {
+      seenSourceKeys.add(sourceKey);
+      availableSources.push({
+        id: c.trackId || `src_${availableSources.length + 1}`,
+        label: c.label || [c.providerName || "Servidor Cinema", c.resolvedLang, c.quality].filter(Boolean).join(" \xB7 "),
+        providerId: c.providerId,
+        providerName: c.providerName,
+        lang: c.resolvedLang,
+        quality: c.quality,
+        streamUrl: c.streamUrl,
+        sourceUrl: c.sourceUrl,
+        resolverType: c.resolverType,
+        headers: c.rawHeaders
+      });
+    }
   };
   const rawDirect = String(params.directUrl || "").trim();
   if (rawDirect) {
-    pushCandidate(buildStreamCandidateFromUrl(rawDirect, params.preferLang || "ES"));
+    pushCandidate(
+      buildStreamCandidateFromUrl(rawDirect, primaryLang, void 0, {
+        trackId: "direct_catalog",
+        label: `Fuente directa (${primaryLang})`
+      })
+    );
   }
-  const buildQuery = (useDirectOnly) => {
-    const isSeries = params.mediaType === "tv";
-    const qs = new URLSearchParams({
-      mediaType: isSeries ? "tv" : "movie",
-      title: params.title,
-      preferLang: params.preferLang || "ES"
-    });
-    if (isSeries) {
-      if (params.season && params.season > 0) qs.set("season", String(Math.floor(params.season)));
-      if (params.episode && params.episode > 0) qs.set("episode", String(Math.floor(params.episode)));
-    }
-    if (useDirectOnly) qs.set("directOnly", "1");
-    if (params.tmdbId && params.tmdbId > 0) qs.set("tmdbId", String(params.tmdbId));
-    if (params.origTitle) qs.set("origTitle", params.origTitle);
-    if (params.year) qs.set("year", params.year);
-    if (params.movidyUrl) qs.set("movidyUrl", params.movidyUrl);
-    if (params.gnulaUrl) qs.set("gnulaUrl", params.gnulaUrl);
-    if (params.vestUrl) qs.set("vestUrl", params.vestUrl);
-    if (params.directUrl) qs.set("directUrl", params.directUrl);
-    return qs;
-  };
+  const safeTmdbId = extractSafeTmdbId(params.tmdbId, params.catalogId);
+  const extractTimeoutMs = Math.max(VOD_CLIENT_SEARCH_TIMEOUT_MS, 22e3);
   const tryExtract = async (query) => {
-    const timeoutSig = AbortSignal.timeout(22e3);
+    const timeoutSig = AbortSignal.timeout(extractTimeoutMs);
     const mergedSig = signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
-    const res = await fetch(`${getLocalOrigin()}/api/extract/stream?${query.toString()}`, {
-      headers: { "User-Agent": CHROME_UA, Accept: "application/json" },
-      signal: mergedSig
-    });
-    if (!res.ok) return null;
-    return await res.json().catch(() => null);
+    try {
+      const res = await fetch(`${getLocalOrigin()}/api/extract/stream?${query.toString()}`, {
+        headers: { "User-Agent": CHROME_UA, Accept: "application/json" },
+        signal: mergedSig
+      });
+      const data = await res.json().catch(() => null);
+      return { ok: res.ok, status: res.status, data, timedOut: false };
+    } catch (err) {
+      const name = err instanceof Error ? err.name : "";
+      return {
+        ok: false,
+        status: 0,
+        data: null,
+        timedOut: name === "TimeoutError" || name === "AbortError"
+      };
+    }
   };
-  const absorbExtractResult = (extracted) => {
+  const pendingUnresolvedTracks = [];
+  const absorbExtractPayload = (extracted, lang) => {
     if (!extracted) return;
+    if (extracted.unreleased) {
+      unreleased = true;
+      if (extracted.airDate) releaseDate = extracted.airDate;
+      if (extracted.error) upstreamError = extracted.error;
+      return;
+    }
+    if (!extracted.success && extracted.error && !upstreamError) {
+      upstreamError = extracted.error;
+    }
     if (extracted.streamUrl) {
+      const matchingTrack = Array.isArray(extracted.tracks) ? extracted.tracks.find(
+        (tr) => tr.resolvedStreamUrl === extracted.streamUrl || tr.streamUrl === extracted.streamUrl || tr.url === extracted.streamUrl
+      ) : void 0;
       pushCandidate(
         buildStreamCandidateFromUrl(
           extracted.streamUrl,
-          extracted.resolvedLang || params.preferLang || "ES",
-          extracted.headers
+          extracted.resolvedLang || matchingTrack?.lang || lang,
+          matchingTrack?.headers || extracted.headers,
+          {
+            trackId: matchingTrack?.id,
+            label: matchingTrack?.label,
+            providerId: matchingTrack?.providerId || extracted.providerId,
+            providerName: matchingTrack?.providerName || extracted.providerName,
+            quality: matchingTrack?.quality,
+            resolverType: matchingTrack?.resolverType,
+            sourceUrl: matchingTrack?.sourceUrl
+          }
         )
       );
     }
     if (Array.isArray(extracted.tracks)) {
-      for (const tr of extracted.tracks.slice(0, 12)) {
-        const trUrl = tr.resolvedStreamUrl || tr.url || tr.streamUrl;
-        if (trUrl) {
+      for (const tr of extracted.tracks.slice(0, 14)) {
+        const effectiveLang = tr.lang || extracted.resolvedLang || lang;
+        const directPlayable = tr.resolvedStreamUrl || tr.streamUrl || (tr.url && isDirectlyPlayableMediaUrl(tr.url) ? tr.url : "");
+        if (directPlayable) {
           pushCandidate(
-            buildStreamCandidateFromUrl(
-              trUrl,
-              tr.lang || extracted.resolvedLang || params.preferLang || "ES",
-              tr.headers || extracted.headers
-            )
+            buildStreamCandidateFromUrl(directPlayable, effectiveLang, tr.headers || extracted.headers, {
+              trackId: tr.id,
+              label: tr.label,
+              providerId: tr.providerId || extracted.providerId,
+              providerName: tr.providerName || extracted.providerName,
+              quality: tr.quality,
+              resolverType: tr.resolverType,
+              sourceUrl: tr.sourceUrl || tr.url
+            })
           );
+        } else if (tr.sourceUrl || tr.url) {
+          pendingUnresolvedTracks.push({ track: tr, lang: effectiveLang });
         }
       }
     }
   };
-  if (!params.forceAllMirrors) {
-    const fastExtracted = await tryExtract(buildQuery(true)).catch(() => null);
-    absorbExtractResult(fastExtracted);
+  const queryLanguagePass = async (lang, forceFull) => {
+    if (!triedLanguages.includes(lang)) triedLanguages.push(lang);
+    const baseInput = {
+      title: params.title,
+      origTitle: params.origTitle,
+      year: params.year,
+      tmdbId: safeTmdbId,
+      catalogId: params.catalogId,
+      mediaType: params.mediaType,
+      season: params.season,
+      episode: params.episode,
+      preferLang: lang,
+      movidyUrl: params.movidyUrl,
+      gnulaUrl: params.gnulaUrl,
+      vestUrl: params.vestUrl,
+      directUrl: params.directUrl
+    };
+    if (!forceFull) {
+      const fastRes = await tryExtract(
+        buildCinemaExtractQueryParams({ ...baseInput, directOnly: true })
+      );
+      if (fastRes.timedOut) timedOut = true;
+      absorbExtractPayload(fastRes.data, lang);
+      if (unreleased) return;
+    }
+    if ((forceFull || candidates.length === 0) && !signal?.aborted) {
+      const fullRes = await tryExtract(
+        buildCinemaExtractQueryParams({ ...baseInput, directOnly: false, force: forceFull })
+      );
+      if (fullRes.timedOut) timedOut = true;
+      absorbExtractPayload(fullRes.data, lang);
+    }
+  };
+  await queryLanguagePass(primaryLang, Boolean(params.forceAllMirrors));
+  if ((candidates.length === 0 || params.forceAllMirrors) && !unreleased && pendingUnresolvedTracks.length > 0 && !signal?.aborted) {
+    const uniqueUnresolved = pendingUnresolvedTracks.filter(
+      (entry, idx, arr) => arr.findIndex((other) => (other.track.sourceUrl || other.track.url) === (entry.track.sourceUrl || entry.track.url)) === idx
+    );
+    for (const entry of uniqueUnresolved.slice(0, 3)) {
+      if (signal?.aborted) break;
+      const trackSourceUrl = String(entry.track.sourceUrl || entry.track.url || "").trim();
+      if (!trackSourceUrl) continue;
+      const qs = buildCinemaExtractQueryParams({
+        title: params.title,
+        origTitle: params.origTitle,
+        year: params.year,
+        tmdbId: safeTmdbId,
+        catalogId: params.catalogId,
+        mediaType: params.mediaType,
+        season: params.season,
+        episode: params.episode,
+        preferLang: entry.lang,
+        url: trackSourceUrl,
+        resolverType: entry.track.resolverType
+      });
+      const resolvedTrack = await tryExtract(qs);
+      if (resolvedTrack.ok && resolvedTrack.data?.streamUrl) {
+        pushCandidate(
+          buildStreamCandidateFromUrl(
+            resolvedTrack.data.streamUrl,
+            resolvedTrack.data.resolvedLang || entry.lang,
+            resolvedTrack.data.headers || entry.track.headers,
+            {
+              trackId: entry.track.id,
+              label: entry.track.label,
+              providerId: entry.track.providerId || resolvedTrack.data.providerId,
+              providerName: entry.track.providerName || resolvedTrack.data.providerName,
+              quality: entry.track.quality,
+              resolverType: entry.track.resolverType,
+              sourceUrl: trackSourceUrl
+            }
+          )
+        );
+      }
+    }
   }
-  if ((params.forceAllMirrors || candidates.length === 0) && !signal?.aborted) {
-    const fullExtracted = await tryExtract(buildQuery(false)).catch(() => null);
-    absorbExtractResult(fullExtracted);
+  const shouldTryFallbackLangs = !params.singleLanguageOnly && params.tryFallbackLanguages !== false && !unreleased && (candidates.length === 0 || params.forceAllMirrors);
+  if (shouldTryFallbackLangs && !signal?.aborted) {
+    const fallbackLangs = getCompatibleFallbackLanguages(primaryLang).filter(
+      (l) => l !== primaryLang
+    );
+    for (const altLang of fallbackLangs) {
+      if (signal?.aborted || unreleased) break;
+      const beforeCount = candidates.length;
+      await queryLanguagePass(altLang, true);
+      if (!params.forceAllMirrors && candidates.length > beforeCount) {
+        break;
+      }
+    }
   }
-  return candidates;
+  return {
+    candidates,
+    availableSources,
+    unreleased,
+    releaseDate,
+    upstreamError,
+    triedLanguages,
+    timedOut
+  };
+}
+async function resolveMovieStreamCandidatesForRecap(params, signal) {
+  const detailed = await resolveMovieStreamCandidatesDetailed(params, signal);
+  return detailed.candidates;
 }
 async function resolveMovieStreamForRecap(params, signal) {
   const candidates = await resolveMovieStreamCandidatesForRecap(params, signal);

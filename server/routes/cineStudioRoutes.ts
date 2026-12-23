@@ -17,6 +17,7 @@ import {
   cancelProjectReferencePackV3,
   createCineStudioProjectZipStream,
   cancelCineStudioRender,
+  CineStudioRenderBlockedError,
   deleteCineStudioProject,
   generateProjectReferencePackV3,
   generateProjectSelectivePreviews,
@@ -25,6 +26,7 @@ import {
   getProjectReferencePackStatus,
   isAllowedCineStudioFileKey,
   isValidCineStudioProjectId,
+  listCineStudioProjectSources,
   listCineStudioProjects,
   patchCineStudioProject,
   previewProjectSrtOffset,
@@ -40,6 +42,7 @@ import {
   startCineStudioProjectRender,
   startProjectReferencePackV3Job,
   subscribeCineStudioProject,
+  switchCineStudioProjectSource,
   updateProjectSceneSelectiveVerification,
 } from '../services/cineStudioProjectService.ts';
 import { buildLightweightScriptPackZip } from '../services/cineStudioLightweightService.ts';
@@ -262,6 +265,60 @@ export function registerCineStudioRoutes(app: express.Application): void {
       } catch (err) {
         const msg = (err as Error)?.message || 'No se pudo actualizar el proyecto';
         res.status(/renderiz/i.test(msg) ? 409 : 400).json({ ok: false, error: msg });
+      }
+    })
+  );
+
+  app.get(
+    '/api/cinestudio/projects/:id/sources',
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      if (!isValidCineStudioProjectId(id)) {
+        res.status(400).json({ ok: false, error: 'ID de proyecto inválido' });
+        return;
+      }
+      const preferLang =
+        typeof req.query.preferLang === 'string' && req.query.preferLang.trim()
+          ? req.query.preferLang.trim().toUpperCase()
+          : undefined;
+      const forceRefresh = req.query.refresh === '1';
+      const result = await listCineStudioProjectSources(id, { preferLang, forceRefresh });
+      if (!result) {
+        res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, success: true, ...result });
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/projects/:id/source',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      if (!isValidCineStudioProjectId(id)) {
+        res.status(400).json({ ok: false, error: 'ID de proyecto inválido' });
+        return;
+      }
+      try {
+        const result = await switchCineStudioProjectSource(id, {
+          preferLang: typeof req.body?.preferLang === 'string' ? req.body.preferLang : undefined,
+          directUrl: typeof req.body?.directUrl === 'string' ? req.body.directUrl : undefined,
+          sourceLabel: typeof req.body?.sourceLabel === 'string' ? req.body.sourceLabel : undefined,
+          sourceProvider:
+            typeof req.body?.sourceProvider === 'string' ? req.body.sourceProvider : undefined,
+          singleLanguageOnly: Boolean(req.body?.singleLanguageOnly),
+        });
+        if (!result) {
+          res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ ok: true, success: true, ...result });
+      } catch (err) {
+        const msg = (err as Error)?.message || 'No se pudo cambiar la fuente de vídeo';
+        res.status(/renderiz/i.test(msg) ? 409 : 422).json({ ok: false, success: false, error: msg });
       }
     })
   );
@@ -558,6 +615,17 @@ export function registerCineStudioRoutes(app: express.Application): void {
         }
         res.status(202).json({ ok: true, success: true, project });
       } catch (err) {
+        if (err instanceof CineStudioRenderBlockedError) {
+          res.status(err.statusCode).json({
+            ok: false,
+            success: false,
+            code: err.code,
+            error: err.message,
+            blockingIssues: err.blockingIssues,
+            canOverride: err.canOverride,
+          });
+          return;
+        }
         res.status(400).json({
           ok: false,
           success: false,
@@ -1216,6 +1284,13 @@ export function registerCineStudioRoutes(app: express.Application): void {
         tmdbId: typeof req.body?.tmdbId === 'string' || typeof req.body?.tmdbId === 'number'
           ? String(req.body.tmdbId)
           : undefined,
+        catalogId: typeof req.body?.catalogId === 'string' ? req.body.catalogId : undefined,
+        imdbId: typeof req.body?.imdbId === 'string' ? req.body.imdbId : undefined,
+        releaseDate: typeof req.body?.releaseDate === 'string' ? req.body.releaseDate : undefined,
+        providerId: typeof req.body?.providerId === 'string' ? req.body.providerId : undefined,
+        xtreamProviderId:
+          typeof req.body?.xtreamProviderId === 'string' ? req.body.xtreamProviderId : undefined,
+        platform: typeof req.body?.platform === 'string' ? req.body.platform : undefined,
         mediaType: req.body?.mediaType === 'tv' ? 'tv' : 'movie',
         season: typeof req.body?.season === 'number' ? req.body.season : undefined,
         episode: typeof req.body?.episode === 'number' ? req.body.episode : undefined,

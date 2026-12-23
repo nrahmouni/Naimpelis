@@ -17,6 +17,10 @@ import {
   buildCineStudioV3MinimalExample,
   formatMsToTimestamp,
 } from '../../shared/cineStudioV3';
+import type {
+  CineStudioSourceFailureCode,
+  CineStudioSourceOption,
+} from '../../shared/cineStudioSourceResolver';
 import { ROOT_DIR } from '../config/env';
 import { FFMPEG_BIN, FFPROBE_BIN } from '../routes/proxies/proxyUtils';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard';
@@ -47,6 +51,19 @@ export interface LightweightMovieMetadata {
   probedFromVideo: boolean;
   sourceKind: 'local_file' | 'remote_http' | 'remote_hls' | 'metadata_only';
   probeNotice?: string;
+  activeSource?: {
+    label: string;
+    providerName?: string;
+    lang: string;
+    quality?: string;
+    streamUrl: string;
+  };
+  availableSources?: CineStudioSourceOption[];
+  failureCode?: CineStudioSourceFailureCode;
+  unreleased?: boolean;
+  releaseDate?: string;
+  triedLanguages?: string[];
+  triedServersCount?: number;
 }
 
 export interface ProbeLightweightMovieOptions {
@@ -58,6 +75,15 @@ export interface ProbeLightweightMovieOptions {
   sourcePathOrUrl?: string;
   headersArgs?: string[];
   fallbackDurationMs?: number;
+  probedDurationAlreadyVerified?: boolean;
+  activeSource?: LightweightMovieMetadata['activeSource'];
+  availableSources?: CineStudioSourceOption[];
+  failureCode?: CineStudioSourceFailureCode;
+  failureReason?: string;
+  unreleased?: boolean;
+  releaseDate?: string;
+  triedLanguages?: string[];
+  triedServersCount?: number;
   timeoutMs?: number;
 }
 
@@ -320,6 +346,18 @@ function loadSchemaJsonText(): string {
 export async function probeLightweightMovieMetadata(
   opts: ProbeLightweightMovieOptions
 ): Promise<LightweightMovieMetadata> {
+  const sourceMetaFields: Partial<LightweightMovieMetadata> = {
+    ...(opts.activeSource ? { activeSource: opts.activeSource } : {}),
+    ...(opts.availableSources ? { availableSources: opts.availableSources } : {}),
+    ...(opts.failureCode ? { failureCode: opts.failureCode } : {}),
+    ...(opts.unreleased !== undefined ? { unreleased: opts.unreleased } : {}),
+    ...(opts.releaseDate ? { releaseDate: opts.releaseDate } : {}),
+    ...(opts.triedLanguages ? { triedLanguages: opts.triedLanguages } : {}),
+    ...(typeof opts.triedServersCount === 'number'
+      ? { triedServersCount: opts.triedServersCount }
+      : {}),
+  };
+
   const base: LightweightMovieMetadata = {
     title: String(opts.title || 'Película').trim() || 'Película',
     ...(opts.year ? { year: String(opts.year).trim() } : {}),
@@ -332,15 +370,22 @@ export async function probeLightweightMovieMetadata(
           durationFormatted: formatMsToTimestamp(Math.round(opts.fallbackDurationMs)),
         }
       : {}),
-    probedFromVideo: false,
+    probedFromVideo: Boolean(
+      opts.probedDurationAlreadyVerified &&
+        typeof opts.fallbackDurationMs === 'number' &&
+        opts.fallbackDurationMs > 0
+    ),
     sourceKind: 'metadata_only',
+    ...sourceMetaFields,
   };
 
   const src = String(opts.sourcePathOrUrl || '').trim();
   if (!src) {
     return {
       ...base,
-      probeNotice: 'Sin fuente de vídeo conectada; se utilizan metadatos y SRT.',
+      probeNotice:
+        opts.failureReason ||
+        'Sin fuente de vídeo conectada; se utilizan metadatos y SRT.',
     };
   }
 
@@ -349,7 +394,9 @@ export async function probeLightweightMovieMetadata(
   if (!local && !isRemoteHttp) {
     return {
       ...base,
-      probeNotice: 'Ruta de vídeo no accesible localmente; se utilizan metadatos y SRT.',
+      probeNotice:
+        opts.failureReason ||
+        'Ruta de vídeo no accesible localmente; se utilizan metadatos y SRT.',
     };
   }
 
@@ -425,14 +472,24 @@ export async function probeLightweightMovieMetadata(
       ...(audioStream?.codec_name ? { audioCodec: audioStream.codec_name } : {}),
       probedFromVideo: Boolean(probedDurationMs || fps || width),
       sourceKind,
+      ...(opts.failureCode ? { failureCode: undefined } : {}),
     };
   } catch (err) {
     const safeLabel = sanitizeMediaUrlForLog(src);
     const reason = err instanceof Error ? err.message.slice(0, 140) : 'timeout';
+    const hasVerifiedDuration = Boolean(opts.probedDurationAlreadyVerified && base.durationMs);
     return {
       ...base,
+      probedFromVideo: hasVerifiedDuration,
       sourceKind,
-      probeNotice: `No se pudo leer cabecera de ${safeLabel} (${reason}). Puedes continuar con SRT y metadatos.`,
+      ...(hasVerifiedDuration
+        ? {
+            probeNotice: `Duración real detectada desde el stream (${base.durationFormatted}); FPS estimado por timeout en cabecera (${safeLabel}).`,
+          }
+        : {
+            failureCode: opts.failureCode || 'duration_unreadable',
+            probeNotice: `No se pudo leer duración/cabecera de ${safeLabel} (${reason}). Puedes cambiar de servidor o idioma.`,
+          }),
     };
   }
 }
