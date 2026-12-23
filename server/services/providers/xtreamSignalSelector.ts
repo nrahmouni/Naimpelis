@@ -93,6 +93,7 @@ export interface ProbedVodCodec {
   compatibleDirect: boolean;
   pixFmt?: string;
   profile?: string;
+  formatName?: string;
 }
 
 export type VodPlaybackStrategy = 'direct_range' | 'ffmpeg_audio_aac' | 'ffmpeg_transcode_h264';
@@ -102,6 +103,11 @@ const DIRECT_COMPAT_VIDEO = new Set(['h264', 'avc1', 'vp8', 'vp9', 'av1', '']);
 const DIRECT_COMPAT_AUDIO = new Set(['aac', 'mp3', 'mp4a', 'opus', 'vorbis', '']);
 const INCOMPAT_PIX_FMT_RE = /(?:10le|10be|12le|12be|p010|p016|yuv422|yuv444|gbrp|rgb)/i;
 const INCOMPAT_PROFILE_RE = /(?:high\s*10|main\s*10|high\s*4:?2:?2|high\s*4:?4:?4|rext)/i;
+
+export function isBrowserCompatibleDirectContainer(formatName?: string): boolean {
+  const fmt = String(formatName || '').trim().toLowerCase();
+  return Boolean(fmt && /\b(?:mp4|mov|m4a)\b/.test(fmt) && !/\bmatroska\b/.test(fmt));
+}
 
 export function isBrowserCompatibleVideoStream(
   videoCodec?: string,
@@ -125,6 +131,12 @@ export function decideVodPlaybackStrategy(
   if (cleanExt === 'mkv' || cleanExt === 'avi' || cleanExt === 'ts' || cleanExt === 'flv') {
     if (probe && !isBrowserCompatibleVideoStream(probe.videoCodec, probe.pixFmt, probe.profile)) {
       return 'ffmpeg_transcode_h264';
+    }
+    if (probe && isBrowserCompatibleDirectContainer(probe.formatName)) {
+      const aCodec = String(probe.audioCodec || '').toLowerCase();
+      if (!aCodec || DIRECT_COMPAT_AUDIO.has(aCodec)) {
+        return 'direct_range';
+      }
     }
     return 'ffmpeg_audio_aac';
   }

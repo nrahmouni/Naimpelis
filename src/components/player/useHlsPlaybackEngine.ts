@@ -2380,7 +2380,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let transcodeRetryAttempted = /[?&]transcode=1\b/i.test(initialDirectUrl);
       let activeDirectSrcUrl = initialDirectUrl;
       let directFailInFlight = false;
-      const stallMs = isMatroskaOrAvi ? 11_000 : isProviderDirectUrl ? 9_000 : 7_000;
+      const stallMs =
+        shouldStartWithRemux && targetResumeSec > 3
+          ? 16_000
+          : isMatroskaOrAvi
+          ? 13_000
+          : isProviderDirectUrl
+          ? 9_000
+          : 7_000;
       let directStalledTimer: ReturnType<typeof setTimeout> | null = null;
 
       const clearDirectTimer = () => {

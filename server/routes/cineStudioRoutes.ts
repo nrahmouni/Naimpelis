@@ -35,6 +35,7 @@ import {
   runCineStudioCopilot,
   startCineStudioAnalyzeJob,
   startCineStudioProjectRender,
+  startProjectReferencePackV3Job,
   subscribeCineStudioProject,
 } from '../services/cineStudioProjectService.ts';
 import {
@@ -948,8 +949,34 @@ export function registerCineStudioRoutes(app: express.Application): void {
           ? Number(req.body.refineEndSec)
           : undefined;
 
-      req.setTimeout(150_000);
-      res.setTimeout(150_000);
+      const runAsync = req.body?.async === true;
+      if (runAsync) {
+        const started = await startProjectReferencePackV3Job(id, {
+          profile,
+          budgetMb,
+          srtText,
+          srtOffsetMs,
+          srtDriftRatio,
+          rangeStartSec,
+          rangeEndSec,
+          refineStartSec,
+          refineEndSec,
+        });
+        if (!started) {
+          res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+          return;
+        }
+        res.status(202).json({
+          ok: true,
+          success: true,
+          accepted: true,
+          status: 'generating',
+        });
+        return;
+      }
+
+      req.setTimeout(300_000);
+      res.setTimeout(300_000);
       try {
         const result = await generateProjectReferencePackV3(id, {
           profile,

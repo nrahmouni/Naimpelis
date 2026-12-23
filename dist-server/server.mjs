@@ -18518,6 +18518,10 @@ function rankProviderAccounts(providerId, accounts, metaMap, preferredIdx = 0, n
     return (bMeta?.lastSuccessAt || 0) - (aMeta?.lastSuccessAt || 0) || a.index - b.index;
   });
 }
+function isBrowserCompatibleDirectContainer(formatName) {
+  const fmt = String(formatName || "").trim().toLowerCase();
+  return Boolean(fmt && /\b(?:mp4|mov|m4a)\b/.test(fmt) && !/\bmatroska\b/.test(fmt));
+}
 function isBrowserCompatibleVideoStream(videoCodec, pixFmt, profile) {
   const vCodec = String(videoCodec || "").trim().toLowerCase();
   if (vCodec && !DIRECT_COMPAT_VIDEO.has(vCodec)) return false;
@@ -18532,6 +18536,12 @@ function decideVodPlaybackStrategy(ext, probe) {
   if (cleanExt === "mkv" || cleanExt === "avi" || cleanExt === "ts" || cleanExt === "flv") {
     if (probe && !isBrowserCompatibleVideoStream(probe.videoCodec, probe.pixFmt, probe.profile)) {
       return "ffmpeg_transcode_h264";
+    }
+    if (probe && isBrowserCompatibleDirectContainer(probe.formatName)) {
+      const aCodec2 = String(probe.audioCodec || "").toLowerCase();
+      if (!aCodec2 || DIRECT_COMPAT_AUDIO.has(aCodec2)) {
+        return "direct_range";
+      }
     }
     return "ffmpeg_audio_aac";
   }
@@ -24908,6 +24918,7 @@ async function probeVodCodecCached(cacheKey, targetUrl, referer) {
         "2000000",
         "-print_format",
         "json",
+        "-show_format",
         "-show_streams",
         "-user_agent",
         "IPTVSmartersPlayer",
@@ -24926,11 +24937,13 @@ async function probeVodCodecCached(cacheKey, targetUrl, referer) {
     const audioCodec = String(audioStream?.codec_name || "").toLowerCase();
     const pixFmt = String(videoStream?.pix_fmt || "").toLowerCase();
     const profile = String(videoStream?.profile || "");
+    const formatName = String(parsed?.format?.format_name || "").toLowerCase();
     const strategy = decideVodPlaybackStrategy("mp4", {
       videoCodec,
       audioCodec,
       pixFmt,
       profile,
+      formatName,
       compatibleDirect: false
     });
     const info = {
@@ -24938,6 +24951,7 @@ async function probeVodCodecCached(cacheKey, targetUrl, referer) {
       audioCodec,
       pixFmt,
       profile,
+      formatName,
       compatibleDirect: strategy === "direct_range"
     };
     vodCodecProbeCache.set(cacheKey, info);
@@ -24999,7 +25013,10 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
   const probeCacheKey = `${providerId}:${kind}:${streamId}.${ext}`;
   const forceRemux = req.query.remux === "1";
   const forceTranscode = req.query.transcode === "1";
+  const rawSeekParam = Number(req.query.t);
+  const requestedSeekSec = Number.isFinite(rawSeekParam) && rawSeekParam > 0 && rawSeekParam <= 43200 ? Math.floor(rawSeekParam) : 0;
   let cachedProbe = vodCodecProbeCache.get(probeCacheKey) || null;
+  let didFreshProbe = false;
   let strategy = forceTranscode ? "ffmpeg_transcode_h264" : decideVodPlaybackStrategy(ext, cachedProbe);
   if (req.method !== "HEAD" && req.query.raw !== "1" && !forceTranscode && (ext === "mp4" || ext === "mkv" || ext === "avi" || ext === "ts" || ext === "flv") && !cachedProbe) {
     const firstAcc = getRotatedAccountOrder(provider)[0];
@@ -25009,6 +25026,7 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
       )}/${encodeURIComponent(firstAcc.account.password)}/${encodeURIComponent(streamId)}.${ext}`;
       try {
         await assertSafeProxyUrl(probeTarget);
+        didFreshProbe = true;
         const probed = await Promise.race([
           probeVodCodecCached(probeCacheKey, probeTarget, referer),
           new Promise((resolve) => setTimeout(() => resolve(null), 4200))
@@ -25021,7 +25039,8 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
       }
     }
   }
-  if (forceRemux && strategy === "direct_range") {
+  const isActuallyDirectMp4 = Boolean(cachedProbe?.compatibleDirect) && /\b(?:mp4|mov|m4a)\b/i.test(String(cachedProbe?.formatName || "")) && !/\bmatroska\b/i.test(String(cachedProbe?.formatName || ""));
+  if (forceRemux && strategy === "direct_range" && (!isActuallyDirectMp4 || requestedSeekSec > 0)) {
     strategy = "ffmpeg_remux_aac";
   }
   if (strategy !== "direct_range" && req.method !== "HEAD" && req.query.raw !== "1") {
@@ -25031,14 +25050,15 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
       res.status(416).end();
       return;
     }
-    const rawSeek = Number(req.query.t);
-    const seekSec = Number.isFinite(rawSeek) && rawSeek > 0 && rawSeek <= 43200 ? Math.floor(rawSeek) : 0;
+    const seekSec = requestedSeekSec;
     const clientIp = String(req.headers["x-forwarded-for"] || req.ip || "local").split(",")[0].trim();
-    const clientStreamKey = `${provider.id}:${kind}:${streamId}:${clientIp}`;
-    const prevKill = activeVodFfmpegKills.get(clientStreamKey);
-    if (prevKill) {
+    const clientStreamKey = `client:${clientIp}`;
+    const prevClientKill = activeVodFfmpegKills.get(clientStreamKey);
+    if (prevClientKill) {
       activeVodFfmpegKills.delete(clientStreamKey);
-      prevKill();
+      await prevClientKill();
+    } else if (didFreshProbe) {
+      await new Promise((r) => setTimeout(r, 160));
     }
     for (const { account, index } of getRotatedAccountOrder(provider)) {
       if (req.destroyed || res.writableEnded) return;
@@ -25049,6 +25069,12 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
         await assertSafeProxyUrl(targetUrl);
       } catch {
         continue;
+      }
+      const accountStreamKey = `acct:${cleanOrigin}:${account.username}:${clientIp}`;
+      const prevAcctKill = activeVodFfmpegKills.get(accountStreamKey);
+      if (prevAcctKill) {
+        activeVodFfmpegKills.delete(accountStreamKey);
+        await prevAcctKill();
       }
       const videoArgs = strategy === "ffmpeg_transcode_h264" ? [
         "-c:v",
@@ -25097,6 +25123,10 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
           "0:a:0?",
           "-dn",
           "-sn",
+          "-map_chapters",
+          "-1",
+          "-map_metadata",
+          "-1",
           ...videoArgs,
           "-c:a",
           "aac",
@@ -25126,22 +25156,51 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
         let vodBytesSent = 0;
         let forceKillTimer = null;
         let vodIdleTimer = null;
+        let killPromise = null;
         const vodSessionKey = `vod:${provider.id}:${streamId}`;
+        const isProcessAlive = () => ff.exitCode === null && ff.signalCode === null;
         const killChild = () => {
-          try {
-            if (!ff.killed) ff.kill("SIGTERM");
-          } catch {
-          }
-          if (!forceKillTimer) {
-            forceKillTimer = setTimeout(() => {
-              try {
-                if (!ff.killed) ff.kill("SIGKILL");
-              } catch {
+          if (killPromise) return killPromise;
+          killPromise = new Promise((doneKill) => {
+            let resolvedKill = false;
+            const finishKill = () => {
+              if (!resolvedKill) {
+                resolvedKill = true;
+                doneKill();
               }
-            }, 500);
-          }
+            };
+            if (!isProcessAlive()) {
+              finishKill();
+              return;
+            }
+            ff.once("close", finishKill);
+            try {
+              ff.stdout.destroy();
+              ff.stderr.destroy();
+            } catch {
+            }
+            try {
+              ff.kill("SIGTERM");
+            } catch {
+            }
+            if (!forceKillTimer) {
+              forceKillTimer = setTimeout(() => {
+                try {
+                  if (isProcessAlive()) {
+                    ff.kill("SIGKILL");
+                  }
+                } catch {
+                }
+              }, 350);
+              forceKillTimer.unref?.();
+            }
+            const safetyCap = setTimeout(finishKill, 500);
+            safetyCap.unref?.();
+          });
+          return killPromise;
         };
         activeVodFfmpegKills.set(clientStreamKey, killChild);
+        activeVodFfmpegKills.set(accountStreamKey, killChild);
         const armVodIdleTimer = () => {
           if (vodIdleTimer) clearTimeout(vodIdleTimer);
           vodIdleTimer = setTimeout(() => {
@@ -25156,28 +25215,29 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
                 level: "warn"
               });
             }
-            killChild();
+            void killChild();
           }, 25e3);
         };
+        const startupBudgetMs = strategy === "ffmpeg_transcode_h264" ? seekSec > 0 ? 17e3 : 13e3 : seekSec > 0 ? 15e3 : 1e4;
         const startupTimer = setTimeout(() => {
           if (!headersSent && !settled) {
             settled = true;
-            killChild();
+            void killChild();
+            cleanupListeners();
             resolve("failed");
           }
-        }, strategy === "ffmpeg_transcode_h264" ? 12e3 : 9e3);
+        }, startupBudgetMs);
         const cleanupListeners = () => {
           clearTimeout(startupTimer);
           if (vodIdleTimer) {
             clearTimeout(vodIdleTimer);
             vodIdleTimer = null;
           }
-          if (forceKillTimer) {
-            clearTimeout(forceKillTimer);
-            forceKillTimer = null;
-          }
           if (activeVodFfmpegKills.get(clientStreamKey) === killChild) {
             activeVodFfmpegKills.delete(clientStreamKey);
+          }
+          if (activeVodFfmpegKills.get(accountStreamKey) === killChild) {
+            activeVodFfmpegKills.delete(accountStreamKey);
           }
           req.off("close", onClientClose);
           res.off("close", onClientClose);
@@ -25185,7 +25245,7 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
         };
         const onClientClose = () => {
           clientAborted = true;
-          killChild();
+          void killChild();
           if (!settled) {
             settled = true;
             cleanupListeners();
@@ -25193,7 +25253,9 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
           }
         };
         const onResDrain = () => {
-          ff.stdout.resume();
+          if (!ff.stdout.destroyed) {
+            ff.stdout.resume();
+          }
         };
         req.on("close", onClientClose);
         res.on("close", onClientClose);
@@ -25255,6 +25317,10 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
           }
         });
         ff.on("close", (code) => {
+          if (forceKillTimer) {
+            clearTimeout(forceKillTimer);
+            forceKillTimer = null;
+          }
           if (headersSent && code !== 0 && code !== null && !clientAborted) {
             reportStreamInterruption(vodSessionKey, {
               cutReason: "vod_ffmpeg_midstream_exit",
@@ -25346,7 +25412,7 @@ async function streamProviderVodOrSeries(req, res, kind, providerId, rawIdWithEx
       res.status(req.method === "HEAD" ? 200 : upstream.status);
       res.setHeader(
         "Content-Type",
-        upstream.headers.get("content-type") || contentTypeFallback
+        isActuallyDirectMp4 && req.query.raw !== "1" ? "video/mp4" : upstream.headers.get("content-type") || contentTypeFallback
       );
       const cl = upstream.headers.get("content-length");
       const normalizedRanges = normalizeVodRangeHeaders({
@@ -60172,7 +60238,7 @@ async function generateReferencePackV3(opts) {
     const gridRows = 4;
     const cellsPerSheet = gridCols * gridRows;
     const cutThreshold = profile === "detailed" ? 0.24 : 0.28;
-    const defaultMaxFrames = opts.maxFramesCap ?? (profile === "detailed" ? 240 : 128);
+    const defaultMaxFrames = opts.maxFramesCap ?? (isLocal ? profile === "detailed" ? 240 : 128 : profile === "detailed" ? 80 : 48);
     const idealInterval = profile === "detailed" ? 2 : 3;
     const adaptiveInterval = Math.max(
       idealInterval,
@@ -60320,6 +60386,7 @@ async function generateReferencePackV3(opts) {
     const extractedFramesByScene = /* @__PURE__ */ new Map();
     const sheetMetaList = [];
     let globalFrameNum = 0;
+    const totalPlannedFrames = Math.max(1, finalSamples.length);
     for (let sheetIdx = 0; sheetIdx < totalSheets; sheetIdx += 1) {
       if (opts.signal?.aborted) throw new Error("Cancelado por el usuario.");
       const slice = finalSamples.slice(sheetIdx * cellsPerSheet, (sheetIdx + 1) * cellsPerSheet);
@@ -60328,7 +60395,7 @@ async function generateReferencePackV3(opts) {
       const sheetFile = `contact_sheets/sheet_${String(sheetNum).padStart(3, "0")}.jpg`;
       const sheetAbsPath = path15.join(opts.outputDir, sheetFile);
       const sheetFramePaths = [];
-      const pctBase = 20 + Math.round(sheetIdx / totalSheets * 60);
+      const pctBase = 20 + Math.round(globalFrameNum / totalPlannedFrames * 63);
       opts.onProgress?.(
         pctBase,
         `Extrayendo mosaico ${sheetNum}/${totalSheets} (${slice.length} fotogramas)\u2026`
@@ -60337,6 +60404,11 @@ async function generateReferencePackV3(opts) {
         if (opts.signal?.aborted) throw new Error("Cancelado por el usuario.");
         const sample = slice[cellIdx];
         globalFrameNum += 1;
+        const framePct = Math.min(84, 20 + Math.round(globalFrameNum / totalPlannedFrames * 64));
+        opts.onProgress?.(
+          framePct,
+          `Extrayendo mosaico ${sheetNum}/${totalSheets} \xB7 fotograma ${cellIdx + 1}/${slice.length} (${globalFrameNum}/${totalPlannedFrames})\u2026`
+        );
         const frameId = `frame_${String(globalFrameNum).padStart(4, "0")}`;
         const tsLabel = formatMsToTimestamp(sample.timestampMs);
         const frameOutPath = path15.join(tempFramesDir, `${frameId}.jpg`);
@@ -60348,7 +60420,14 @@ async function generateReferencePackV3(opts) {
           "-y",
           "-threads",
           "1",
-          ...isLocal ? [] : headersArgs,
+          ...isLocal ? [] : [
+            ...headersArgs,
+            "-probesize",
+            "1000000",
+            "-analyzeduration",
+            "1000000",
+            "-noaccurate_seek"
+          ],
           "-ss",
           seekSec,
           "-i",
@@ -60360,7 +60439,7 @@ async function generateReferencePackV3(opts) {
         try {
           await runFfmpegClipRender(
             [...commonIn, "-vf", vfWithText, "-q:v", String(jpegQuality), frameOutPath],
-            12e3,
+            14e3,
             { signal: opts.signal, extraEnv: fontEnv }
           );
           ok = fs17.existsSync(frameOutPath) && fs17.statSync(frameOutPath).size > 200;
@@ -70230,17 +70309,61 @@ async function buildProjectV3QaReport(opts) {
     postRenderQc
   };
 }
+function readExistingProjectReferencePackPayload(projectId) {
+  if (!isValidCineStudioProjectId(projectId)) return null;
+  const refDir = path18.join(getCineStudioProjectDir(projectId), "refpack");
+  const manifestPath = path18.join(refDir, "manifest.json");
+  if (!fs20.existsSync(manifestPath)) return null;
+  try {
+    const raw = fs20.readFileSync(manifestPath, "utf8");
+    const manifest = JSON.parse(raw);
+    if (!manifest || !Array.isArray(manifest.splitVolumes) || manifest.splitVolumes.length === 0) {
+      return null;
+    }
+    const primaryFileName = manifest.splitVolumes[0].fileName || "reference_pack_v3.zip";
+    const primaryZipAbs = resolveSafeRefPackArtifactPath(refDir, primaryFileName);
+    if (!primaryZipAbs || !fs20.existsSync(primaryZipAbs)) return null;
+    const encodedId = encodeURIComponent(projectId);
+    const fileUrl = (f) => `/api/cinestudio/projects/${encodedId}/reference-pack/file?file=${encodeURIComponent(f)}&download=1`;
+    return {
+      manifest,
+      primaryZipUrl: fileUrl(primaryFileName),
+      volumes: manifest.splitVolumes.map((v) => ({
+        ...v,
+        downloadUrl: fileUrl(v.fileName)
+      })),
+      individualFiles: (manifest.files || []).map((f) => ({
+        file: f,
+        downloadUrl: fileUrl(f)
+      }))
+    };
+  } catch {
+    return null;
+  }
+}
 function getProjectReferencePackStatus(projectId) {
   const job = refPackJobs.get(projectId);
   if (!job) {
+    const existing = readExistingProjectReferencePackPayload(projectId);
+    if (existing) {
+      return {
+        status: "completed",
+        progressPct: 100,
+        message: `Paquete visual V3 listo (${existing.manifest.counts.frames} frames \xB7 ${existing.manifest.counts.sheets} contact sheets).`,
+        updatedAt: Date.now(),
+        ...existing
+      };
+    }
     return { status: "idle", progressPct: 0, message: "", updatedAt: 0 };
   }
+  const completedPayload = job.status === "completed" ? readExistingProjectReferencePackPayload(projectId) : null;
   return {
     status: job.status,
     progressPct: job.progressPct,
     message: job.message,
     error: job.error,
-    updatedAt: job.updatedAt
+    updatedAt: job.updatedAt,
+    ...completedPayload || {}
   };
 }
 function cancelProjectReferencePackV3(projectId) {
@@ -70257,19 +70380,47 @@ function resolveSafeProjectRefPackFile(projectId, relativeFile) {
   const refDir = path18.join(getCineStudioProjectDir(projectId), "refpack");
   return resolveSafeRefPackArtifactPath(refDir, relativeFile);
 }
-async function generateProjectReferencePackV3(projectId, opts) {
+async function startProjectReferencePackV3Job(projectId, opts) {
   const project = await getCineStudioProject(projectId);
-  if (!project) return null;
-  const dir = getCineStudioProjectDir(projectId);
-  const resolved = await resolveWorkingSourceCandidate({ project });
-  if (!resolved.candidate) {
-    throw new Error("No se pudo resolver el v\xEDdeo de origen para generar el paquete visual de referencia.");
-  }
+  if (!project) return false;
   const prevJob = refPackJobs.get(projectId);
   if (prevJob?.controller) {
     prevJob.controller.abort();
   }
   const controller = new AbortController();
+  refPackJobs.set(projectId, {
+    status: "generating",
+    progressPct: 3,
+    message: "Resolviendo v\xEDdeo de origen y preparando paquete visual V3\u2026",
+    controller,
+    updatedAt: Date.now()
+  });
+  void generateProjectReferencePackV3(projectId, opts, controller).catch((err) => {
+    const cur = refPackJobs.get(projectId);
+    if (cur && cur.controller === controller) {
+      if (controller.signal.aborted) {
+        cur.status = "cancelled";
+        cur.message = "Generaci\xF3n de paquete visual cancelada.";
+      } else {
+        cur.status = "failed";
+        cur.error = err?.message || "Error generando el paquete visual V3";
+        cur.message = cur.error;
+      }
+      cur.controller = void 0;
+      cur.updatedAt = Date.now();
+    }
+  });
+  return true;
+}
+async function generateProjectReferencePackV3(projectId, opts, preAllocatedController) {
+  const project = await getCineStudioProject(projectId);
+  if (!project) return null;
+  const dir = getCineStudioProjectDir(projectId);
+  const prevJob = refPackJobs.get(projectId);
+  if (prevJob?.controller && prevJob.controller !== preAllocatedController) {
+    prevJob.controller.abort();
+  }
+  const controller = preAllocatedController || new AbortController();
   const state2 = {
     status: "generating",
     progressPct: 4,
@@ -70278,6 +70429,16 @@ async function generateProjectReferencePackV3(projectId, opts) {
     updatedAt: Date.now()
   };
   refPackJobs.set(projectId, state2);
+  const resolved = await resolveWorkingSourceCandidate({ project });
+  if (!resolved.candidate) {
+    const errMsg = "No se pudo resolver el v\xEDdeo de origen para generar el paquete visual de referencia.";
+    state2.status = "failed";
+    state2.error = errMsg;
+    state2.message = errMsg;
+    state2.controller = void 0;
+    state2.updatedAt = Date.now();
+    throw new Error(errMsg);
+  }
   const refOutputDir = path18.join(dir, "refpack");
   const tempWorkDir = path18.join(dir, `refwork_${Date.now()}`);
   await fs20.promises.mkdir(tempWorkDir, { recursive: true });
@@ -134586,8 +134747,33 @@ data: ${JSON.stringify(proj)}
       const rangeEndSec = Number.isFinite(Number(req.body?.rangeEndSec)) && Number(req.body.rangeEndSec) > 0 ? Number(req.body.rangeEndSec) : void 0;
       const refineStartSec = Number.isFinite(Number(req.body?.refineStartSec)) && Number(req.body.refineStartSec) >= 0 ? Number(req.body.refineStartSec) : void 0;
       const refineEndSec = Number.isFinite(Number(req.body?.refineEndSec)) && Number(req.body.refineEndSec) > 0 ? Number(req.body.refineEndSec) : void 0;
-      req.setTimeout(15e4);
-      res.setTimeout(15e4);
+      const runAsync = req.body?.async === true;
+      if (runAsync) {
+        const started = await startProjectReferencePackV3Job(id, {
+          profile,
+          budgetMb,
+          srtText,
+          srtOffsetMs,
+          srtDriftRatio,
+          rangeStartSec,
+          rangeEndSec,
+          refineStartSec,
+          refineEndSec
+        });
+        if (!started) {
+          res.status(404).json({ ok: false, error: "Proyecto no encontrado" });
+          return;
+        }
+        res.status(202).json({
+          ok: true,
+          success: true,
+          accepted: true,
+          status: "generating"
+        });
+        return;
+      }
+      req.setTimeout(3e5);
+      res.setTimeout(3e5);
       try {
         const result = await generateProjectReferencePackV3(id, {
           profile,

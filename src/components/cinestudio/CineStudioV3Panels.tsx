@@ -248,6 +248,66 @@ export function CineStudioReferencePackV3Panel(props: {
     }
   };
 
+  const existingInfo = project.referencePackInfo;
+  const encodedId = encodeURIComponent(project.id);
+  const buildFileUrl = (file: string) =>
+    `/api/cinestudio/projects/${encodedId}/reference-pack/file?file=${encodeURIComponent(file)}&download=1`;
+
+  type RefPackStatusResponse = {
+    status?: 'idle' | 'generating' | 'completed' | 'failed' | 'cancelled';
+    progressPct?: number;
+    message?: string;
+    error?: string;
+    manifest?: GeneratedRefPackPayload['manifest'];
+    primaryZipUrl?: string;
+    volumes?: GeneratedRefPackPayload['volumes'];
+    individualFiles?: GeneratedRefPackPayload['individualFiles'];
+  };
+
+  const attachStatusPolling = (notifyOnComplete: boolean) => {
+    stopPolling();
+    pollTimerRef.current = window.setInterval(() => {
+      void fetch(`/api/cinestudio/projects/${encodedId}/reference-pack/status`, {
+        cache: 'no-store',
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d: RefPackStatusResponse | null) => {
+          if (!d) return;
+          if (typeof d.progressPct === 'number') setProgressPct(d.progressPct);
+          if (d.message) setProgressMsg(d.message);
+
+          if (d.status === 'completed' && d.manifest && d.primaryZipUrl) {
+            stopPolling();
+            setGenerated({
+              manifest: d.manifest,
+              primaryZipUrl: d.primaryZipUrl,
+              volumes: d.volumes || [],
+              individualFiles: d.individualFiles || [],
+            });
+            setProgressPct(100);
+            setProgressMsg(
+              `Paquete V3 listo: ${d.manifest.counts.frames} frames · ${d.manifest.counts.sheets} contact sheets (${(d.manifest.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB)`
+            );
+            setBusy(false);
+            if (notifyOnComplete) {
+              notify(
+                'Paquete Visual de Referencia V3 listo para descargar y adjuntar a tu IA externa.'
+              );
+            }
+          } else if (d.status === 'failed') {
+            stopPolling();
+            setBusy(false);
+            notify(d.error || d.message || 'No se pudo generar el Paquete Visual V3.');
+          } else if (d.status === 'cancelled') {
+            stopPolling();
+            setBusy(false);
+            setProgressMsg('Generación cancelada.');
+          }
+        })
+        .catch(() => {});
+    }, 1000);
+  };
+
   useEffect(() => {
     genAbortRef.current?.abort();
     stopPolling();
@@ -256,7 +316,35 @@ export function CineStudioReferencePackV3Panel(props: {
     setProgressPct(0);
     setProgressMsg('');
     setShowIndividualFiles(false);
-  }, [project.id]);
+
+    let active = true;
+    void fetch(`/api/cinestudio/projects/${encodedId}/reference-pack/status`, {
+      cache: 'no-store',
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: RefPackStatusResponse | null) => {
+        if (!active || !d) return;
+        if (d.status === 'generating') {
+          setBusy(true);
+          setProgressPct(typeof d.progressPct === 'number' ? d.progressPct : 10);
+          setProgressMsg(d.message || 'Generando paquete visual de referencia V3...');
+          attachStatusPolling(true);
+        } else if (d.status === 'completed' && d.manifest && d.primaryZipUrl) {
+          setGenerated({
+            manifest: d.manifest,
+            primaryZipUrl: d.primaryZipUrl,
+            volumes: d.volumes || [],
+            individualFiles: d.individualFiles || [],
+          });
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id, encodedId]);
 
   useEffect(() => {
     return () => {
@@ -264,11 +352,6 @@ export function CineStudioReferencePackV3Panel(props: {
       genAbortRef.current?.abort();
     };
   }, []);
-
-  const existingInfo = project.referencePackInfo;
-  const encodedId = encodeURIComponent(project.id);
-  const buildFileUrl = (file: string) =>
-    `/api/cinestudio/projects/${encodedId}/reference-pack/file?file=${encodeURIComponent(file)}&download=1`;
 
   const volumes =
     generated?.volumes ||
@@ -320,20 +403,8 @@ export function CineStudioReferencePackV3Panel(props: {
     const ctrl = new AbortController();
     genAbortRef.current = ctrl;
     setBusy(true);
-    setProgressPct(5);
-    setProgressMsg('Generando paquete visual de referencia V3...');
-
-    stopPolling();
-    pollTimerRef.current = window.setInterval(() => {
-      void fetch(`/api/cinestudio/projects/${encodedId}/reference-pack/status`, { cache: 'no-store' })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d: { progressPct?: number; message?: string } | null) => {
-          if (!d) return;
-          if (typeof d.progressPct === 'number') setProgressPct(d.progressPct);
-          if (d.message) setProgressMsg(d.message);
-        })
-        .catch(() => {});
-    }, 1000);
+    setProgressPct(4);
+    setProgressMsg('Iniciando paquete visual de referencia V3...');
 
     try {
       const effectiveOffsetMs =
@@ -348,6 +419,7 @@ export function CineStudioReferencePackV3Panel(props: {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          async: true,
           profile,
           budgetMb,
           ...(liveSrtText && liveSrtText.trim() ? { srtText: liveSrtText } : {}),
@@ -373,30 +445,41 @@ export function CineStudioReferencePackV3Panel(props: {
         signal: ctrl.signal,
       });
       const data = (await res.json().catch(() => ({}))) as Partial<GeneratedRefPackPayload> & {
+        accepted?: boolean;
         error?: string;
       };
-      if (!res.ok || !data.manifest || !data.primaryZipUrl) {
-        notify(data.error || 'No se pudo generar el Paquete Visual V3.');
+      if (!res.ok) {
+        stopPolling();
+        setBusy(false);
+        notify(data.error || 'No se pudo iniciar el Paquete Visual V3.');
         return;
       }
-      setGenerated({
-        manifest: data.manifest,
-        primaryZipUrl: data.primaryZipUrl,
-        volumes: data.volumes || [],
-        individualFiles: data.individualFiles || [],
-      });
-      setProgressPct(100);
-      setProgressMsg(
-        `Paquete V3 listo: ${data.manifest.counts.frames} frames · ${data.manifest.counts.sheets} contact sheets (${(data.manifest.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB)`
-      );
-      notify('Paquete Visual de Referencia V3 listo para descargar y adjuntar a tu IA externa.');
-    } catch (e) {
-      if ((e as Error)?.name !== 'AbortError') {
-        notify('Error generando el Paquete Visual V3.');
+      if (data.accepted) {
+        attachStatusPolling(true);
+        return;
       }
-    } finally {
+      if (data.manifest && data.primaryZipUrl) {
+        setGenerated({
+          manifest: data.manifest,
+          primaryZipUrl: data.primaryZipUrl,
+          volumes: data.volumes || [],
+          individualFiles: data.individualFiles || [],
+        });
+        setProgressPct(100);
+        setProgressMsg(
+          `Paquete V3 listo: ${data.manifest.counts.frames} frames · ${data.manifest.counts.sheets} contact sheets (${(data.manifest.totalSizeBytes / (1024 * 1024)).toFixed(1)} MB)`
+        );
+        setBusy(false);
+        notify('Paquete Visual de Referencia V3 listo para descargar y adjuntar a tu IA externa.');
+        return;
+      }
+      attachStatusPolling(true);
+    } catch (e) {
       stopPolling();
       setBusy(false);
+      if ((e as Error)?.name !== 'AbortError') {
+        notify('Error iniciando el Paquete Visual V3.');
+      }
     }
   };
 

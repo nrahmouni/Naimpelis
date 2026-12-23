@@ -562,7 +562,15 @@ export async function generateReferencePackV3(
     const cutThreshold = profile === 'detailed' ? 0.24 : 0.28;
 
     // Default 2-3s when budget allows; adaptively relax on feature-length movies to stay near budget
-    const defaultMaxFrames = opts.maxFramesCap ?? (profile === 'detailed' ? 240 : 128);
+    const defaultMaxFrames =
+      opts.maxFramesCap ??
+      (isLocal
+        ? profile === 'detailed'
+          ? 240
+          : 128
+        : profile === 'detailed'
+        ? 80
+        : 48);
     const idealInterval = profile === 'detailed' ? 2.0 : 3.0;
     const adaptiveInterval = Math.max(
       idealInterval,
@@ -757,6 +765,7 @@ export async function generateReferencePackV3(
     }> = [];
 
     let globalFrameNum = 0;
+    const totalPlannedFrames = Math.max(1, finalSamples.length);
     for (let sheetIdx = 0; sheetIdx < totalSheets; sheetIdx += 1) {
       if (opts.signal?.aborted) throw new Error('Cancelado por el usuario.');
       const slice = finalSamples.slice(sheetIdx * cellsPerSheet, (sheetIdx + 1) * cellsPerSheet);
@@ -767,7 +776,7 @@ export async function generateReferencePackV3(
       const sheetAbsPath = path.join(opts.outputDir, sheetFile);
       const sheetFramePaths: string[] = [];
 
-      const pctBase = 20 + Math.round((sheetIdx / totalSheets) * 60);
+      const pctBase = 20 + Math.round((globalFrameNum / totalPlannedFrames) * 63);
       opts.onProgress?.(
         pctBase,
         `Extrayendo mosaico ${sheetNum}/${totalSheets} (${slice.length} fotogramas)…`
@@ -777,6 +786,11 @@ export async function generateReferencePackV3(
         if (opts.signal?.aborted) throw new Error('Cancelado por el usuario.');
         const sample = slice[cellIdx];
         globalFrameNum += 1;
+        const framePct = Math.min(84, 20 + Math.round((globalFrameNum / totalPlannedFrames) * 64));
+        opts.onProgress?.(
+          framePct,
+          `Extrayendo mosaico ${sheetNum}/${totalSheets} · fotograma ${cellIdx + 1}/${slice.length} (${globalFrameNum}/${totalPlannedFrames})…`
+        );
         const frameId = `frame_${String(globalFrameNum).padStart(4, '0')}`;
         const tsLabel = formatMsToTimestamp(sample.timestampMs);
         const frameOutPath = path.join(tempFramesDir, `${frameId}.jpg`);
@@ -790,7 +804,16 @@ export async function generateReferencePackV3(
           '-y',
           '-threads',
           '1',
-          ...(isLocal ? [] : headersArgs),
+          ...(isLocal
+            ? []
+            : [
+                ...headersArgs,
+                '-probesize',
+                '1000000',
+                '-analyzeduration',
+                '1000000',
+                '-noaccurate_seek',
+              ]),
           '-ss',
           seekSec,
           '-i',
@@ -803,7 +826,7 @@ export async function generateReferencePackV3(
         try {
           await runFfmpegClipRender(
             [...commonIn, '-vf', vfWithText, '-q:v', String(jpegQuality), frameOutPath],
-            12_000,
+            14_000,
             { signal: opts.signal, extraEnv: fontEnv }
           );
           ok = fs.existsSync(frameOutPath) && fs.statSync(frameOutPath).size > 200;

@@ -11,7 +11,9 @@ import {
   CINESTUDIO_V3_EXPORT_PROFILES,
   resolveFocusCenterX,
   validateCineStudioV3Script,
+  type CineStudioV3RefPackManifest,
   type CineStudioV3RefPackProfile,
+  type CineStudioV3RefPackVolume,
 } from '../../shared/cineStudioV3.ts';
 import {
   applySrtOffsetAndDrift,
@@ -4193,23 +4195,83 @@ export async function buildProjectV3QaReport(opts: {
   };
 }
 
+export interface ProjectRefPackCompletedPayload {
+  manifest: CineStudioV3RefPackManifest;
+  primaryZipUrl: string;
+  volumes: Array<CineStudioV3RefPackVolume & { downloadUrl: string }>;
+  individualFiles: Array<{ file: string; downloadUrl: string }>;
+}
+
+export function readExistingProjectReferencePackPayload(
+  projectId: string
+): ProjectRefPackCompletedPayload | null {
+  if (!isValidCineStudioProjectId(projectId)) return null;
+  const refDir = path.join(getCineStudioProjectDir(projectId), 'refpack');
+  const manifestPath = path.join(refDir, 'manifest.json');
+  if (!fs.existsSync(manifestPath)) return null;
+  try {
+    const raw = fs.readFileSync(manifestPath, 'utf8');
+    const manifest = JSON.parse(raw) as CineStudioV3RefPackManifest;
+    if (!manifest || !Array.isArray(manifest.splitVolumes) || manifest.splitVolumes.length === 0) {
+      return null;
+    }
+    const primaryFileName = manifest.splitVolumes[0].fileName || 'reference_pack_v3.zip';
+    const primaryZipAbs = resolveSafeRefPackArtifactPath(refDir, primaryFileName);
+    if (!primaryZipAbs || !fs.existsSync(primaryZipAbs)) return null;
+    const encodedId = encodeURIComponent(projectId);
+    const fileUrl = (f: string) =>
+      `/api/cinestudio/projects/${encodedId}/reference-pack/file?file=${encodeURIComponent(f)}&download=1`;
+    return {
+      manifest,
+      primaryZipUrl: fileUrl(primaryFileName),
+      volumes: manifest.splitVolumes.map((v) => ({
+        ...v,
+        downloadUrl: fileUrl(v.fileName),
+      })),
+      individualFiles: (manifest.files || []).map((f) => ({
+        file: f,
+        downloadUrl: fileUrl(f),
+      })),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function getProjectReferencePackStatus(projectId: string): {
   status: RefPackJobState['status'];
   progressPct: number;
   message: string;
   error?: string;
   updatedAt: number;
+  manifest?: CineStudioV3RefPackManifest;
+  primaryZipUrl?: string;
+  volumes?: Array<CineStudioV3RefPackVolume & { downloadUrl: string }>;
+  individualFiles?: Array<{ file: string; downloadUrl: string }>;
 } {
   const job = refPackJobs.get(projectId);
   if (!job) {
+    const existing = readExistingProjectReferencePackPayload(projectId);
+    if (existing) {
+      return {
+        status: 'completed',
+        progressPct: 100,
+        message: `Paquete visual V3 listo (${existing.manifest.counts.frames} frames · ${existing.manifest.counts.sheets} contact sheets).`,
+        updatedAt: Date.now(),
+        ...existing,
+      };
+    }
     return { status: 'idle', progressPct: 0, message: '', updatedAt: 0 };
   }
+  const completedPayload =
+    job.status === 'completed' ? readExistingProjectReferencePackPayload(projectId) : null;
   return {
     status: job.status,
     progressPct: job.progressPct,
     message: job.message,
     error: job.error,
     updatedAt: job.updatedAt,
+    ...(completedPayload || {}),
   };
 }
 
@@ -4229,6 +4291,42 @@ export function resolveSafeProjectRefPackFile(projectId: string, relativeFile: s
   return resolveSafeRefPackArtifactPath(refDir, relativeFile);
 }
 
+export async function startProjectReferencePackV3Job(
+  projectId: string,
+  opts?: Parameters<typeof generateProjectReferencePackV3>[1]
+): Promise<boolean> {
+  const project = await getCineStudioProject(projectId);
+  if (!project) return false;
+  const prevJob = refPackJobs.get(projectId);
+  if (prevJob?.controller) {
+    prevJob.controller.abort();
+  }
+  const controller = new AbortController();
+  refPackJobs.set(projectId, {
+    status: 'generating',
+    progressPct: 3,
+    message: 'Resolviendo vídeo de origen y preparando paquete visual V3…',
+    controller,
+    updatedAt: Date.now(),
+  });
+  void generateProjectReferencePackV3(projectId, opts, controller).catch((err) => {
+    const cur = refPackJobs.get(projectId);
+    if (cur && cur.controller === controller) {
+      if (controller.signal.aborted) {
+        cur.status = 'cancelled';
+        cur.message = 'Generación de paquete visual cancelada.';
+      } else {
+        cur.status = 'failed';
+        cur.error = (err as Error)?.message || 'Error generando el paquete visual V3';
+        cur.message = cur.error;
+      }
+      cur.controller = undefined;
+      cur.updatedAt = Date.now();
+    }
+  });
+  return true;
+}
+
 export async function generateProjectReferencePackV3(
   projectId: string,
   opts?: {
@@ -4242,21 +4340,18 @@ export async function generateProjectReferencePackV3(
     refineStartSec?: number;
     refineEndSec?: number;
     maxFramesCap?: number;
-  }
+  },
+  preAllocatedController?: AbortController
 ): Promise<GeneratedReferencePackV3Result | null> {
   const project = await getCineStudioProject(projectId);
   if (!project) return null;
   const dir = getCineStudioProjectDir(projectId);
-  const resolved = await resolveWorkingSourceCandidate({ project });
-  if (!resolved.candidate) {
-    throw new Error('No se pudo resolver el vídeo de origen para generar el paquete visual de referencia.');
-  }
 
   const prevJob = refPackJobs.get(projectId);
-  if (prevJob?.controller) {
+  if (prevJob?.controller && prevJob.controller !== preAllocatedController) {
     prevJob.controller.abort();
   }
-  const controller = new AbortController();
+  const controller = preAllocatedController || new AbortController();
   const state: RefPackJobState = {
     status: 'generating',
     progressPct: 4,
@@ -4265,6 +4360,17 @@ export async function generateProjectReferencePackV3(
     updatedAt: Date.now(),
   };
   refPackJobs.set(projectId, state);
+
+  const resolved = await resolveWorkingSourceCandidate({ project });
+  if (!resolved.candidate) {
+    const errMsg = 'No se pudo resolver el vídeo de origen para generar el paquete visual de referencia.';
+    state.status = 'failed';
+    state.error = errMsg;
+    state.message = errMsg;
+    state.controller = undefined;
+    state.updatedAt = Date.now();
+    throw new Error(errMsg);
+  }
 
   const refOutputDir = path.join(dir, 'refpack');
   const tempWorkDir = path.join(dir, `refwork_${Date.now()}`);

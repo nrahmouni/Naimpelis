@@ -216,31 +216,31 @@ export function PlaybackDiagnostics({
       open && typeof document !== 'undefined'
         ? createPortal(
             <div
-              className="fixed inset-0 z-[140] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+              className="fixed top-0 left-0 z-[140] w-[100dvw] max-w-[100vw] h-[100dvh] overflow-x-hidden bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 box-border"
               onClick={() => setOpen(false)}
             >
               <div
                 role="dialog"
                 aria-modal="true"
                 aria-label={titleLabel}
-                className="w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-white/15 bg-[#101118] text-left shadow-2xl flex flex-col max-h-[82dvh] overflow-hidden"
+                className="w-full max-w-[100vw] sm:max-w-md rounded-t-2xl sm:rounded-2xl border border-white/15 bg-[#101118] text-left shadow-2xl flex flex-col max-h-[82dvh] overflow-hidden box-border"
                 onClick={(e) => e.stopPropagation()}
               >
-                <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 shrink-0">
-                  <div className="flex items-center gap-2 text-sm font-semibold text-white">
-                    <Activity size={16} aria-hidden="true" className="text-[#C5ACFF]" />
-                    <span>{titleLabel}</span>
+                <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-white/10 shrink-0 min-w-0">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-white min-w-0">
+                    <Activity size={16} aria-hidden="true" className="text-[#C5ACFF] shrink-0" />
+                    <span className="truncate">{titleLabel}</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setOpen(false)}
                     aria-label={closeLabel}
-                    className="min-h-9 min-w-9 rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 flex items-center justify-center cursor-pointer transition-colors"
+                    className="min-h-9 min-w-9 shrink-0 rounded-full bg-white/10 hover:bg-white/15 text-zinc-200 flex items-center justify-center cursor-pointer transition-colors"
                   >
                     <X size={16} aria-hidden="true" />
                   </button>
                 </div>
-                <div className="px-4 py-2 overflow-y-auto overscroll-contain">
+                <div className="px-4 py-2 overflow-y-auto overflow-x-hidden overscroll-contain min-w-0">
                   {diagnosticList}
                 </div>
               </div>

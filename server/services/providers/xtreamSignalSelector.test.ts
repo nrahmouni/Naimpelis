@@ -87,6 +87,17 @@ test('decideVodPlaybackStrategy routes incompatible codecs or mkv through FFmpeg
     }),
     'ffmpeg_transcode_h264'
   );
+  assert.equal(
+    decideVodPlaybackStrategy('mkv', {
+      videoCodec: 'h264',
+      audioCodec: 'aac',
+      pixFmt: 'yuv420p',
+      profile: 'High',
+      formatName: 'mov,mp4,m4a,3gp,3g2,mj2',
+      compatibleDirect: true,
+    }),
+    'direct_range'
+  );
   assert.equal(decideVodPlaybackStrategy('mp4', null), 'direct_range');
 });
 
