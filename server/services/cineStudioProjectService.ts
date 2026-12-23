@@ -1146,34 +1146,77 @@ async function executeAnalyzePipeline(
     let detectedSceneCutsSec: number[] = [];
     let peakMomentsSec: number[] = [];
 
+    let activeResolved = resolved;
+    const verifyCandidateDuration = async (
+      resCand: typeof activeResolved
+    ): Promise<boolean> => {
+      if (!resCand.candidate) return false;
+      const isLocal = resCand.sourceKind === 'synthetic';
+      const hasFastHlsDuration =
+        resCand.hlsTimeline && resCand.hlsTimeline.totalDurationSec > 20;
+
+      if (hasFastHlsDuration && resCand.hlsTimeline) {
+        sourceDurationSec = Math.round(resCand.hlsTimeline.totalDurationSec);
+        if (!project.editorialEvidence) {
+          detectedAudioStreams = [{ index: 1, lang: project.preferLang.toLowerCase(), codec: 'aac' }];
+        }
+        return true;
+      }
+
+      const probed = await inspectMediaSourceWithFfprobe(
+        resCand.candidate.streamUrl,
+        resCand.candidate.headersArgs,
+        isLocal
+      ).catch(() => null);
+
+      if (probed && probed.durationSec > 10) {
+        sourceDurationSec = Math.round(probed.durationSec);
+        sourceWidth = probed.width || undefined;
+        sourceHeight = probed.height || undefined;
+        detectedAudioStreams = probed.audioStreams;
+        detectedSubtitleTracks = probed.subtitleStreams;
+        return true;
+      }
+      if (resCand.probedDurationSec && resCand.probedDurationSec > 20) {
+        sourceDurationSec = Math.round(resCand.probedDurationSec);
+        return true;
+      }
+      return false;
+    };
+
+    if (activeResolved.candidate) {
+      durationVerified = await verifyCandidateDuration(activeResolved);
+      if (!durationVerified && activeResolved.sourceKind !== 'synthetic') {
+        const failedUrls = new Set<string>([activeResolved.candidate.streamUrl]);
+        if (project.directUrl?.trim()) failedUrls.add(project.directUrl.trim());
+        resolvedSourceCache.delete(project.id);
+        for (let mirrorAttempt = 0; mirrorAttempt < 2 && !durationVerified; mirrorAttempt += 1) {
+          const alt = await resolveWorkingSourceCandidate({
+            project,
+            forceAllMirrors: true,
+            excludeUrls: failedUrls,
+          }).catch(() => null);
+          if (!alt?.candidate) break;
+          activeResolved = alt;
+          durationVerified = await verifyCandidateDuration(activeResolved);
+          if (!durationVerified) {
+            failedUrls.add(alt.candidate.streamUrl);
+          }
+        }
+      }
+    }
+
+    if (activeResolved !== resolved) {
+      resolved.candidate = activeResolved.candidate;
+      resolved.hlsTimeline = activeResolved.hlsTimeline;
+      resolved.probedDurationSec = activeResolved.probedDurationSec;
+      resolved.sourceKind = activeResolved.sourceKind;
+    }
+
     if (resolved.candidate) {
       const isLocal = resolved.sourceKind === 'synthetic';
       const hasFastHlsDuration =
         resolved.hlsTimeline && resolved.hlsTimeline.totalDurationSec > 20;
-
-      if (hasFastHlsDuration && resolved.hlsTimeline) {
-        sourceDurationSec = Math.round(resolved.hlsTimeline.totalDurationSec);
-        durationVerified = true;
-        if (!project.editorialEvidence) detectedAudioStreams = [{ index: 1, lang: project.preferLang.toLowerCase(), codec: 'aac' }];
-      } else {
-        const probed = await inspectMediaSourceWithFfprobe(
-          resolved.candidate.streamUrl,
-          resolved.candidate.headersArgs,
-          isLocal
-        ).catch(() => null);
-
-        if (probed && probed.durationSec > 10) {
-          sourceDurationSec = Math.round(probed.durationSec);
-          durationVerified = true;
-          sourceWidth = probed.width || undefined;
-          sourceHeight = probed.height || undefined;
-          detectedAudioStreams = probed.audioStreams;
-          detectedSubtitleTracks = probed.subtitleStreams;
-        } else if (resolved.probedDurationSec && resolved.probedDurationSec > 20) {
-          sourceDurationSec = Math.round(resolved.probedDurationSec);
-          durationVerified = true;
-        }
-      }
 
       if (timedSubtitlesText && durationVerified) {
         const hasShift =

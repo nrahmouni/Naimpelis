@@ -77,7 +77,40 @@ test('decideVodPlaybackStrategy routes incompatible codecs or mkv through FFmpeg
     decideVodPlaybackStrategy('mkv', { videoCodec: 'h264', audioCodec: 'ac3', compatibleDirect: false }),
     'ffmpeg_audio_aac'
   );
+  assert.equal(
+    decideVodPlaybackStrategy('mkv', {
+      videoCodec: 'h264',
+      audioCodec: 'ac3',
+      pixFmt: 'yuv420p10le',
+      profile: 'High 10',
+      compatibleDirect: false,
+    }),
+    'ffmpeg_transcode_h264'
+  );
   assert.equal(decideVodPlaybackStrategy('mp4', null), 'direct_range');
+});
+
+test('isNonZeroByteRangeRequest and normalizeVodRangeHeaders handle Shark Pro 206 headers cleanly', async () => {
+  const { isNonZeroByteRangeRequest, normalizeVodRangeHeaders } = await import('./xtreamSignalSelector.ts');
+  assert.equal(isNonZeroByteRangeRequest(''), false);
+  assert.equal(isNonZeroByteRangeRequest('bytes=0-'), false);
+  assert.equal(isNonZeroByteRangeRequest('bytes=0-65535'), false);
+  assert.equal(isNonZeroByteRangeRequest('bytes=1024-'), true);
+  assert.equal(isNonZeroByteRangeRequest('bytes=500000-600000'), true);
+
+  assert.deepEqual(
+    normalizeVodRangeHeaders({
+      upstreamStatus: 206,
+      requestRangeHeader: 'bytes=0-65535',
+      upstreamAcceptRanges: '0-5384729343',
+      upstreamContentRange: null,
+      upstreamContentLength: '65536',
+    }),
+    {
+      acceptRanges: 'bytes',
+      contentRange: 'bytes 0-65535/5384729344',
+    }
+  );
 });
 
 test('matchPrioritySpanishChannelKey maps Antena 3, laSexta, La 1, DAZN and Movistar accurately', () => {

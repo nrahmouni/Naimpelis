@@ -67,8 +67,10 @@ import {
   decideVodPlaybackStrategy,
   getProviderReliabilityScore,
   isIndependentFallbackProvider,
+  isNonZeroByteRangeRequest,
   matchPrioritySpanishChannelKey,
   normalizeProviderOrigin,
+  normalizeVodRangeHeaders,
   raceHedgedCandidates,
   rankProviderAccounts,
   scorePriorityLiveTrack,
@@ -6051,6 +6053,8 @@ export async function fetchProviderOpaqueSegment(
   return null;
 }
 
+const activeVodFfmpegKills = new Map<string, () => void>();
+
 async function probeVodCodecCached(
   cacheKey: string,
   targetUrl: string,
@@ -6093,6 +6097,10 @@ async function probeVodCodecCached(
       [
         '-v',
         'quiet',
+        '-probesize',
+        '1000000',
+        '-analyzeduration',
+        '2000000',
         '-print_format',
         'json',
         '-show_streams',
@@ -6104,20 +6112,33 @@ async function probeVodCodecCached(
       ],
       { timeout: 4_500, maxBuffer: 256 * 1024 }
     );
-    const parsed = JSON.parse(stdout) as { streams?: Array<{ codec_type?: string; codec_name?: string }> };
+    const parsed = JSON.parse(stdout) as {
+      streams?: Array<{
+        codec_type?: string;
+        codec_name?: string;
+        pix_fmt?: string;
+        profile?: string;
+      }>;
+    };
     const streams = Array.isArray(parsed?.streams) ? parsed.streams : [];
     const videoStream = streams.find((s) => s.codec_type === 'video');
     const audioStream = streams.find((s) => s.codec_type === 'audio');
     const videoCodec = String(videoStream?.codec_name || '').toLowerCase();
     const audioCodec = String(audioStream?.codec_name || '').toLowerCase();
+    const pixFmt = String(videoStream?.pix_fmt || '').toLowerCase();
+    const profile = String(videoStream?.profile || '');
     const strategy = decideVodPlaybackStrategy('mp4', {
       videoCodec,
       audioCodec,
+      pixFmt,
+      profile,
       compatibleDirect: false,
     });
     const info: ProbedVodCodec = {
       videoCodec,
       audioCodec,
+      pixFmt,
+      profile,
       compatibleDirect: strategy === 'direct_range',
     };
     vodCodecProbeCache.set(cacheKey, info);
@@ -6197,16 +6218,21 @@ export async function streamProviderVodOrSeries(
 
   const probeCacheKey = `${providerId}:${kind}:${streamId}.${ext}`;
   const forceRemux = req.query.remux === '1';
-  let strategy = forceRemux
-    ? 'ffmpeg_remux_aac'
-    : decideVodPlaybackStrategy(ext, vodCodecProbeCache.get(probeCacheKey) || null);
+  const forceTranscode = req.query.transcode === '1';
+  let cachedProbe = vodCodecProbeCache.get(probeCacheKey) || null;
+  let strategy: 'direct_range' | 'ffmpeg_audio_aac' | 'ffmpeg_transcode_h264' | 'ffmpeg_remux_aac' =
+    forceTranscode
+      ? 'ffmpeg_transcode_h264'
+      : decideVodPlaybackStrategy(ext, cachedProbe);
 
+  // Always probe codecs on first playback (including when ?remux=1 is set by the player for MKV/AVI)
+  // so HEVC, 10-bit H.264, MPEG-4, or VC-1 streams transcode cleanly instead of showing a black screen.
   if (
     req.method !== 'HEAD' &&
     req.query.raw !== '1' &&
-    !forceRemux &&
-    (ext === 'mp4' || ext === 'mkv' || ext === 'avi') &&
-    !vodCodecProbeCache.get(probeCacheKey)
+    !forceTranscode &&
+    (ext === 'mp4' || ext === 'mkv' || ext === 'avi' || ext === 'ts' || ext === 'flv') &&
+    !cachedProbe
   ) {
     const firstAcc = getRotatedAccountOrder(provider)[0];
     if (firstAcc) {
@@ -6217,9 +6243,10 @@ export async function streamProviderVodOrSeries(
         await assertSafeProxyUrl(probeTarget);
         const probed = await Promise.race([
           probeVodCodecCached(probeCacheKey, probeTarget, referer),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2_800)),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_200)),
         ]);
         if (probed) {
+          cachedProbe = probed;
           strategy = decideVodPlaybackStrategy(ext, probed);
         }
       } catch {
@@ -6227,10 +6254,30 @@ export async function streamProviderVodOrSeries(
       }
     }
   }
+  if (forceRemux && strategy === 'direct_range') {
+    strategy = 'ffmpeg_remux_aac';
+  }
 
   if (strategy !== 'direct_range' && req.method !== 'HEAD' && req.query.raw !== '1') {
+    // Fragmented empty_moov MP4 pipes are sequential (seek via ?t=seconds, not HTTP byte Range).
+    // Rejecting non-zero Range probes prevents Chrome from opening a 2nd concurrent Xtream connection
+    // that triggers 1-connection kicks at ~20s.
+    if (isNonZeroByteRangeRequest(rangeHeader)) {
+      applyProxyCorsHeaders(res, reqId);
+      res.setHeader('Accept-Ranges', 'none');
+      res.status(416).end();
+      return;
+    }
+
     const rawSeek = Number(req.query.t);
     const seekSec = Number.isFinite(rawSeek) && rawSeek > 0 && rawSeek <= 43200 ? Math.floor(rawSeek) : 0;
+    const clientIp = String(req.headers['x-forwarded-for'] || req.ip || 'local').split(',')[0].trim();
+    const clientStreamKey = `${provider.id}:${kind}:${streamId}:${clientIp}`;
+    const prevKill = activeVodFfmpegKills.get(clientStreamKey);
+    if (prevKill) {
+      activeVodFfmpegKills.delete(clientStreamKey);
+      prevKill();
+    }
 
     // Avoid opening duplicate preflight sockets on 1-connection Xtream accounts: spawn FFmpeg directly on the rotated account.
     for (const { account, index } of getRotatedAccountOrder(provider)) {
@@ -6246,8 +6293,25 @@ export async function streamProviderVodOrSeries(
 
       const videoArgs =
         strategy === 'ffmpeg_transcode_h264'
-          ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p']
-          : ['-c:v', 'copy'];
+          ? [
+              '-c:v',
+              'libx264',
+              '-preset',
+              'ultrafast',
+              '-crf',
+              '23',
+              '-profile:v',
+              'main',
+              '-level',
+              '4.0',
+              '-pix_fmt',
+              'yuv420p',
+              '-threads',
+              '2',
+              '-tag:v',
+              'avc1',
+            ]
+          : ['-c:v', 'copy', ...(cachedProbe?.videoCodec === 'h264' ? ['-tag:v', 'avc1'] : [])];
 
       const outcome = await new Promise<'streamed' | 'failed' | 'aborted'>((resolve) => {
         const ffArgs: string[] = [
@@ -6259,7 +6323,7 @@ export async function streamProviderVodOrSeries(
           '-headers',
           `Referer: ${referer}\r\n`,
           '-rw_timeout',
-          '5000000',
+          '8000000',
           '-reconnect',
           '1',
           '-reconnect_streamed',
@@ -6286,6 +6350,8 @@ export async function streamProviderVodOrSeries(
           '2',
           '-b:a',
           '160k',
+          '-max_muxing_queue_size',
+          '1024',
           '-avoid_negative_ts',
           'make_zero',
           '-movflags',
@@ -6324,6 +6390,7 @@ export async function streamProviderVodOrSeries(
             }, 500);
           }
         };
+        activeVodFfmpegKills.set(clientStreamKey, killChild);
 
         const armVodIdleTimer = () => {
           if (vodIdleTimer) clearTimeout(vodIdleTimer);
@@ -6340,7 +6407,7 @@ export async function streamProviderVodOrSeries(
               });
             }
             killChild();
-          }, 22_000);
+          }, 25_000);
         };
 
         const startupTimer = setTimeout(() => {
@@ -6349,7 +6416,7 @@ export async function streamProviderVodOrSeries(
             killChild();
             resolve('failed');
           }
-        }, 8_000);
+        }, strategy === 'ffmpeg_transcode_h264' ? 12_000 : 9_000);
 
         const cleanupListeners = () => {
           clearTimeout(startupTimer);
@@ -6360,6 +6427,9 @@ export async function streamProviderVodOrSeries(
           if (forceKillTimer) {
             clearTimeout(forceKillTimer);
             forceKillTimer = null;
+          }
+          if (activeVodFfmpegKills.get(clientStreamKey) === killChild) {
+            activeVodFfmpegKills.delete(clientStreamKey);
           }
           req.off('close', onClientClose);
           res.off('close', onClientClose);
@@ -6406,6 +6476,7 @@ export async function streamProviderVodOrSeries(
             recordAccountSuccessMeta(provider.id, account);
             applyProxyCorsHeaders(res, reqId);
             res.setHeader('Content-Type', 'video/mp4');
+            res.setHeader('Accept-Ranges', 'none');
             res.setHeader('Cache-Control', 'no-store');
             if (req.query.download === '1') {
               res.setHeader('Content-Disposition', `attachment; filename="movie_${encodeURIComponent(streamId)}.mp4"`);
@@ -6551,11 +6622,19 @@ export async function streamProviderVodOrSeries(
         'Content-Type',
         upstream.headers.get('content-type') || contentTypeFallback
       );
-      res.setHeader('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');
       const cl = upstream.headers.get('content-length');
+      const normalizedRanges = normalizeVodRangeHeaders({
+        upstreamStatus: upstream.status,
+        requestRangeHeader: rangeHeader,
+        upstreamAcceptRanges: upstream.headers.get('accept-ranges'),
+        upstreamContentRange: upstream.headers.get('content-range'),
+        upstreamContentLength: cl,
+      });
+      res.setHeader('Accept-Ranges', normalizedRanges.acceptRanges);
       if (cl && req.method !== 'HEAD') res.setHeader('Content-Length', cl);
-      const cr = upstream.headers.get('content-range');
-      if (cr && req.method !== 'HEAD') res.setHeader('Content-Range', cr);
+      if (normalizedRanges.contentRange && req.method !== 'HEAD') {
+        res.setHeader('Content-Range', normalizedRanges.contentRange);
+      }
 
       if (req.method === 'HEAD' || !upstream.body) {
         void upstream.body?.cancel().catch(() => {});

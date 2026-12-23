@@ -231,7 +231,7 @@ export function registerDetailsAndSubtitlesRoutes(
                     titleHints: [lookupTitle, titleHint].filter(Boolean),
                     expectedMediaType: effectiveMediaType,
                   }),
-                  2600,
+                  1800,
                   ''
                 ),
             resolvedGnulaUrl
@@ -241,7 +241,7 @@ export function registerDetailsAndSubtitlesRoutes(
                     titleHints: [lookupTitle, titleHint].filter(Boolean),
                     expectedMediaType: effectiveMediaType,
                   }),
-                  2400,
+                  1800,
                   ''
                 ),
           ]);
@@ -258,10 +258,10 @@ export function registerDetailsAndSubtitlesRoutes(
         );
         const [fetchedMvMeta, fetchedGnMeta, availableLanguages] = await Promise.all([
           !movidyMeta && resolvedMovidyUrl
-            ? withDetailsTimeout(fetchMovidyPageMetadata(resolvedMovidyUrl), 2500, null)
+            ? withDetailsTimeout(fetchMovidyPageMetadata(resolvedMovidyUrl), 2000, null)
             : Promise.resolve(movidyMeta),
           !gnulaMeta && resolvedGnulaUrl
-            ? withDetailsTimeout(fetchGnulaPageMetadata(resolvedGnulaUrl), 2500, null)
+            ? withDetailsTimeout(fetchGnulaPageMetadata(resolvedGnulaUrl), 2000, null)
             : Promise.resolve(gnulaMeta),
           withDetailsTimeout(
             probeAvailableLanguages({
@@ -275,7 +275,7 @@ export function registerDetailsAndSubtitlesRoutes(
               yearHint: movidyMeta?.year || gnulaMeta?.year || explicitYearHint || undefined,
               force,
             }),
-            force ? 5200 : 4500,
+            force ? 4000 : 3200,
             [] as ('ES' | 'LAT' | 'VOSE' | 'EN')[]
           ),
         ]);

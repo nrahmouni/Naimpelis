@@ -91,6 +91,8 @@ export interface ProbedVodCodec {
   videoCodec: string;
   audioCodec: string;
   compatibleDirect: boolean;
+  pixFmt?: string;
+  profile?: string;
 }
 
 export type VodPlaybackStrategy = 'direct_range' | 'ffmpeg_audio_aac' | 'ffmpeg_transcode_h264';
@@ -98,6 +100,22 @@ export type VodPlaybackStrategy = 'direct_range' | 'ffmpeg_audio_aac' | 'ffmpeg_
 const DIRECT_COMPAT_CONTAINERS = new Set(['mp4', 'm4v', 'webm', 'mov']);
 const DIRECT_COMPAT_VIDEO = new Set(['h264', 'avc1', 'vp8', 'vp9', 'av1', '']);
 const DIRECT_COMPAT_AUDIO = new Set(['aac', 'mp3', 'mp4a', 'opus', 'vorbis', '']);
+const INCOMPAT_PIX_FMT_RE = /(?:10le|10be|12le|12be|p010|p016|yuv422|yuv444|gbrp|rgb)/i;
+const INCOMPAT_PROFILE_RE = /(?:high\s*10|main\s*10|high\s*4:?2:?2|high\s*4:?4:?4|rext)/i;
+
+export function isBrowserCompatibleVideoStream(
+  videoCodec?: string,
+  pixFmt?: string,
+  profile?: string
+): boolean {
+  const vCodec = String(videoCodec || '').trim().toLowerCase();
+  if (vCodec && !DIRECT_COMPAT_VIDEO.has(vCodec)) return false;
+  const pf = String(pixFmt || '').trim();
+  if (pf && INCOMPAT_PIX_FMT_RE.test(pf)) return false;
+  const pr = String(profile || '').trim();
+  if (pr && INCOMPAT_PROFILE_RE.test(pr)) return false;
+  return true;
+}
 
 export function decideVodPlaybackStrategy(
   ext: string,
@@ -105,8 +123,7 @@ export function decideVodPlaybackStrategy(
 ): VodPlaybackStrategy {
   const cleanExt = String(ext || 'mp4').trim().toLowerCase();
   if (cleanExt === 'mkv' || cleanExt === 'avi' || cleanExt === 'ts' || cleanExt === 'flv') {
-    const vCodec = String(probe?.videoCodec || '').toLowerCase();
-    if (vCodec && !DIRECT_COMPAT_VIDEO.has(vCodec)) {
+    if (probe && !isBrowserCompatibleVideoStream(probe.videoCodec, probe.pixFmt, probe.profile)) {
       return 'ffmpeg_transcode_h264';
     }
     return 'ffmpeg_audio_aac';
@@ -114,15 +131,58 @@ export function decideVodPlaybackStrategy(
   if (!probe) {
     return DIRECT_COMPAT_CONTAINERS.has(cleanExt) ? 'direct_range' : 'ffmpeg_audio_aac';
   }
-  const vCodec = String(probe.videoCodec || '').toLowerCase();
   const aCodec = String(probe.audioCodec || '').toLowerCase();
-  if (vCodec && !DIRECT_COMPAT_VIDEO.has(vCodec)) {
+  if (!isBrowserCompatibleVideoStream(probe.videoCodec, probe.pixFmt, probe.profile)) {
     return 'ffmpeg_transcode_h264';
   }
   if (aCodec && !DIRECT_COMPAT_AUDIO.has(aCodec)) {
     return 'ffmpeg_audio_aac';
   }
   return DIRECT_COMPAT_CONTAINERS.has(cleanExt) ? 'direct_range' : 'ffmpeg_audio_aac';
+}
+
+export function isNonZeroByteRangeRequest(rangeHeader: string): boolean {
+  const m = String(rangeHeader || '').trim().match(/^bytes=(\d+)-/i);
+  if (!m) return false;
+  const start = Number(m[1]);
+  return Number.isFinite(start) && start > 0;
+}
+
+export function normalizeVodRangeHeaders(params: {
+  upstreamStatus: number;
+  requestRangeHeader: string;
+  upstreamAcceptRanges: string | null;
+  upstreamContentRange: string | null;
+  upstreamContentLength: string | null;
+}): { acceptRanges: string; contentRange: string | null } {
+  const rawAr = String(params.upstreamAcceptRanges || '').trim();
+  const acceptRanges = rawAr.toLowerCase() === 'none' ? 'none' : 'bytes';
+  if (params.upstreamContentRange) {
+    return { acceptRanges, contentRange: params.upstreamContentRange };
+  }
+  if (params.upstreamStatus !== 206) {
+    return { acceptRanges, contentRange: null };
+  }
+  // Some Xtream panels (e.g. Shark Pro) return `206 Partial Content` with
+  // `Accept-Ranges: 0-5384729343` and omit `Content-Range`, which breaks ffprobe & browsers.
+  const arRangeMatch = rawAr.match(/^(\d+)-(\d+)$/);
+  const totalFromAr = arRangeMatch ? Number(arRangeMatch[2]) + 1 : 0;
+  const reqMatch = String(params.requestRangeHeader || '').trim().match(/^bytes=(\d+)-(\d*)/i);
+  const start = reqMatch ? Number(reqMatch[1]) : 0;
+  const cl = Number(params.upstreamContentLength || 0);
+  const reqEnd = reqMatch && reqMatch[2] ? Number(reqMatch[2]) : NaN;
+  const end = Number.isFinite(reqEnd)
+    ? reqEnd
+    : cl > 0
+      ? start + cl - 1
+      : totalFromAr > 0
+        ? totalFromAr - 1
+        : NaN;
+  const total = totalFromAr > 0 ? totalFromAr : Number.isFinite(end) ? end + 1 : 0;
+  if (Number.isFinite(start) && Number.isFinite(end) && end >= start && total > end) {
+    return { acceptRanges, contentRange: `bytes ${start}-${end}/${total}` };
+  }
+  return { acceptRanges, contentRange: null };
 }
 
 const FOREIGN_CHANNEL_PREFIX_RE =

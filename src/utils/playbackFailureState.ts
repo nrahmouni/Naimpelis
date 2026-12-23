@@ -3,7 +3,10 @@ import type { StreamTrack } from '../types';
 export function normalizeFailureTrackUrl(rawUrl?: string): string {
   const s = String(rawUrl || '').trim();
   if (!s) return '';
-  return s.replace(/([?&])remux=1(?:&|$)/gi, '$1').replace(/[?&]$/, '');
+  return s
+    .replace(/([?&])(?:remux|transcode)=1(?:&|$)/gi, '$1')
+    .replace(/([?&])(?:remux|transcode)=1(?:&|$)/gi, '$1')
+    .replace(/[?&]$/, '');
 }
 
 export function getFailureStreamKey(input: {

@@ -410,8 +410,24 @@ export function buildStreamCandidateFromUrl(
   const finalUrl = normalizePlayableUrl(rawUrl);
   if (!finalUrl) return null;
   if (isLocalLoopbackApiUrl(finalUrl)) {
+    let effectiveLocalUrl = finalUrl;
+    try {
+      const parsedLocal = new URL(finalUrl);
+      const isDirectProviderVod =
+        (/^\/api\/(?:providers\/(?:vod|series-stream)|belix\/vod)\//i.test(parsedLocal.pathname) &&
+          !/\.m3u8$/i.test(parsedLocal.pathname));
+      if (isDirectProviderVod) {
+        // Internal FFmpeg/ffprobe needs the seekable raw container (real duration + instant -ss),
+        // never the browser's empty_moov fragmented MP4 remux pipe (which reports ~4s duration).
+        parsedLocal.searchParams.delete('remux');
+        parsedLocal.searchParams.set('raw', '1');
+        effectiveLocalUrl = parsedLocal.href;
+      }
+    } catch {
+      // keep finalUrl
+    }
     return {
-      streamUrl: finalUrl,
+      streamUrl: effectiveLocalUrl,
       headersArgs: ['-user_agent', CHROME_UA],
       resolvedLang: preferLang,
     };
@@ -494,11 +510,27 @@ export async function probeRecapStreamCandidateHealth(
     if (r.ok || r.status === 206) {
       const ct = (r.headers.get('content-type') || '').toLowerCase();
       if (!ct.includes('text/html') && !ct.includes('application/json')) {
-        const ab = await r.arrayBuffer().catch(() => null);
-        if (ab && ab.byteLength >= 512) {
+        let receivedBytes = 0;
+        if (r.body) {
+          const reader = r.body.getReader();
+          try {
+            while (receivedBytes < 1024) {
+              const { done, value } = await reader.read();
+              if (done || !value) break;
+              receivedBytes += value.byteLength;
+            }
+          } finally {
+            void reader.cancel().catch(() => {});
+          }
+        }
+        if (receivedBytes >= 512) {
           return { healthy: true, hlsTimeline: null, durationSec: dur || null };
         }
+      } else {
+        void r.body?.cancel().catch(() => {});
       }
+    } else {
+      void r.body?.cancel().catch(() => {});
     }
   } catch {
     // unhealthy

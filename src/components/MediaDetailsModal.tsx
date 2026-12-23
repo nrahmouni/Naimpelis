@@ -320,6 +320,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       return;
     }
     const ctrl = new AbortController();
+    const detailsAbortTimer = window.setTimeout(() => {
+      ctrl.abort();
+    }, 8_500);
     setDetails(null);
     setLoading(true);
     setPlayTrailer(false);
@@ -358,10 +361,12 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
       })
       .catch(() => {})
       .finally(() => {
-        if (!ctrl.signal.aborted) setLoading(false);
+        window.clearTimeout(detailsAbortTimer);
+        setLoading(false);
       });
 
     return () => {
+      window.clearTimeout(detailsAbortTimer);
       ctrl.abort();
     };
   }, [item?.id, item?.tmdbId, item?.mediaType, item?.title, item?.movidyUrl, item?.gnulaUrl, item?.vestUrl, lang, defaultAudioLang]);
@@ -389,7 +394,13 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
     details?.title ||
     pickLang(lang, { es: 'Película', ca: 'Pel·lícula', en: 'Movie' });
   const year = (item.year && item.year !== 'HD' ? item.year : details?.year) || item.year || 'HD';
-  const rating = details?.rating || item.rating;
+  const rawRating = details?.rating || item.rating;
+  const parsedRatingNum = rawRating != null && String(rawRating).trim() !== ''
+    ? Number(String(rawRating).replace(',', '.'))
+    : NaN;
+  const rating = Number.isFinite(parsedRatingNum) && parsedRatingNum > 0
+    ? parsedRatingNum.toFixed(1)
+    : rawRating;
   const overview = details?.overview || item.overview;
   const rawBackdrop = details?.backdrop || item.backdrop || item.poster;
   const backdrop = upgradeTmdbArtwork(rawBackdrop, 'w1280');

@@ -2377,9 +2377,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       const canUpgradeToRemux =
         isProviderDirectUrl && !/[?&]remux=1\b/i.test(initialDirectUrl);
       let remuxRetryAttempted = shouldStartWithRemux;
+      let transcodeRetryAttempted = /[?&]transcode=1\b/i.test(initialDirectUrl);
       let activeDirectSrcUrl = initialDirectUrl;
       let directFailInFlight = false;
-      const stallMs = isMatroskaOrAvi ? 8_500 : isProviderDirectUrl ? 8_000 : 7_000;
+      const stallMs = isMatroskaOrAvi ? 11_000 : isProviderDirectUrl ? 9_000 : 7_000;
       let directStalledTimer: ReturnType<typeof setTimeout> | null = null;
 
       const clearDirectTimer = () => {
@@ -2466,7 +2467,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           }
         }
         if (cancelled || pendingSwitch || (!video.error && (video.seeking ||
-            video.dataset.riffanUserPaused === '1' || Math.abs(video.currentTime - atFailure) >= 0.15))) {
+            video.dataset.riffanUserPaused === '1' || (video.videoWidth > 0 && Math.abs(video.currentTime - atFailure) >= 0.15)))) {
           directFailInFlight = false;
           return;
         }
@@ -2485,7 +2486,34 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           setStreamRefreshPhase('recovering');
           setIsBuffering(true);
           directFailInFlight = false;
-          armDirectStallTimer(11_500, 'direct_remux_stall');
+          armDirectStallTimer(12_000, 'direct_remux_stall');
+          try {
+            video.src = activeDirectSrcUrl;
+            video.load();
+            video.play().catch(() => {});
+          } catch {
+            // ignore
+          }
+          return;
+        }
+
+        if (
+          isProviderDirectUrl &&
+          isRemuxStream &&
+          !transcodeRetryAttempted &&
+          (video.videoWidth === 0 || reason === 'direct_remux_stall' || reason === 'direct_initial_stall') &&
+          resolvedFailure.kind !== 'signed_url_expired'
+        ) {
+          transcodeRetryAttempted = true;
+          const sep = videoState.url.includes('?') ? '&' : '?';
+          const resume = atFailure > 0 ? atFailure : lastKnownVodTimeSec;
+          const seekParam = !videoState.isLive && resume > 0 ? `&t=${Math.floor(resume)}` : '';
+          activeDirectSrcUrl = `${videoState.url}${sep}remux=1&transcode=1${seekParam}`;
+          setStreamError(null);
+          setStreamRefreshPhase('recovering');
+          setIsBuffering(true);
+          directFailInFlight = false;
+          armDirectStallTimer(14_000, 'direct_transcode_stall');
           try {
             video.src = activeDirectSrcUrl;
             video.load();
