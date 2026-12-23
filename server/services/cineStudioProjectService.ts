@@ -25,6 +25,12 @@ import {
   type GeneratedReferencePackV3Result,
 } from './cineStudioReferencePackService.ts';
 import { lookupCachedLocalMediaAsset } from './cineStudioMediaCacheService.ts';
+import {
+  extractSelectiveSegmentPreviews,
+  probeLightweightMovieMetadata,
+  type LightweightMovieMetadata,
+  type SelectivePreviewSegmentResult,
+} from './cineStudioLightweightService.ts';
 import { editorialCandidates, editorialClipDuration } from './cineStudioEditorialPlan.ts';
 import fs from 'fs';
 import os from 'os';
@@ -4069,11 +4075,16 @@ export async function buildProjectV3QaReport(opts: {
   if (rawScriptJson && rawScriptJson.trim()) {
     try {
       const parsedRaw = JSON.parse(rawScriptJson) as unknown;
+      const hasVisualReferencePack = Boolean(
+        project.referencePackInfo?.qualityGatePassed ||
+          (refSets.validFrameIds && refSets.validFrameIds.size > 0)
+      );
       const v3Val = validateCineStudioV3Script(parsedRaw, {
         sourceDurationSec,
         validFrameIds: refSets.validFrameIds,
         validSceneIds: refSets.validSceneIds,
         expectedVideoHash: refSets.expectedVideoHash,
+        hasVisualReferencePack,
         strictUnknownProperties: true,
       });
       srtOnlyLimitedMode = v3Val.srtOnlyLimitedMode;
@@ -4948,3 +4959,248 @@ export async function buildCineStudioReferencePack(
     workDir: dir,
   });
 }
+
+const SAFE_SELECTIVE_PREVIEW_FILE_RE = /^sel_[a-zA-Z0-9_-]{1,64}\.jpg$/;
+
+export function resolveSafeSelectivePreviewPath(projectId: string, fileName: string): string | null {
+  if (!isValidCineStudioProjectId(projectId)) return null;
+  const clean = String(fileName || '').trim();
+  if (!SAFE_SELECTIVE_PREVIEW_FILE_RE.test(clean)) return null;
+  const dir = path.resolve(getCineStudioProjectDir(projectId), 'selective_previews');
+  const resolved = path.resolve(dir, clean);
+  if (!resolved.startsWith(dir + path.sep)) return null;
+  return fs.existsSync(resolved) ? resolved : null;
+}
+
+export async function probeLightweightMovieMetaFromCatalogInput(input: {
+  title: string;
+  origTitle?: string;
+  year?: string;
+  tmdbId?: string;
+  mediaType?: 'movie' | 'tv';
+  season?: number;
+  episode?: number;
+  preferLang?: 'ES' | 'LAT' | 'VOSE' | 'EN';
+  movidyUrl?: string;
+  gnulaUrl?: string;
+  vestUrl?: string;
+  directUrl?: string;
+  fallbackDurationMs?: number;
+}): Promise<LightweightMovieMetadata> {
+  const parsedTmdbId =
+    typeof input.tmdbId === 'number' && Number.isFinite(input.tmdbId)
+      ? input.tmdbId
+      : typeof input.tmdbId === 'string' && /^\d+$/.test(input.tmdbId.trim())
+        ? Number(input.tmdbId.trim())
+        : undefined;
+  const probeProject = {
+    id: `probe_${crypto.randomBytes(4).toString('hex')}`,
+    title: String(input.title || 'Película').trim() || 'Película',
+    origTitle: input.origTitle,
+    year: input.year,
+    tmdbId: parsedTmdbId,
+    mediaType: input.mediaType === 'tv' ? ('tv' as const) : ('movie' as const),
+    season: input.season,
+    episode: input.episode,
+    preferLang: input.preferLang || ('ES' as const),
+    movidyUrl: input.movidyUrl,
+    gnulaUrl: input.gnulaUrl,
+    vestUrl: input.vestUrl,
+    directUrl: input.directUrl,
+  };
+
+  let sourcePathOrUrl = '';
+  let headersArgs: string[] | undefined;
+  let fallbackDurationMs =
+    typeof input.fallbackDurationMs === 'number' && input.fallbackDurationMs > 0
+      ? input.fallbackDurationMs
+      : undefined;
+
+  try {
+    const resolved = await resolveWorkingSourceCandidate({ project: probeProject });
+    if (resolved.candidate?.streamUrl) {
+      sourcePathOrUrl = resolved.candidate.streamUrl;
+      headersArgs = resolved.candidate.headersArgs;
+    }
+    if (resolved.probedDurationSec && resolved.probedDurationSec > 1 && !fallbackDurationMs) {
+      fallbackDurationMs = Math.round(resolved.probedDurationSec * 1000);
+    }
+  } catch {
+    // Graceful fallback to metadata-only mode without failing probe
+  }
+
+  return probeLightweightMovieMetadata({
+    title: probeProject.title,
+    year: probeProject.year,
+    mediaType: probeProject.mediaType,
+    season: probeProject.season,
+    episode: probeProject.episode,
+    sourcePathOrUrl: sourcePathOrUrl || undefined,
+    headersArgs,
+    fallbackDurationMs,
+    timeoutMs: 10_000,
+  });
+}
+
+export async function generateProjectSelectivePreviews(
+  projectId: string,
+  sceneIds?: string[],
+  internalLocalFilePath?: string
+): Promise<{
+  project: CineStudioProject;
+  results: SelectivePreviewSegmentResult[];
+  elapsedMs: number;
+  succeededCount: number;
+  failedCount: number;
+} | null> {
+  const project = await getCineStudioProject(projectId);
+  if (!project) return null;
+
+  const projectDir = getCineStudioProjectDir(projectId);
+  const previewDir = path.join(projectDir, 'selective_previews');
+  const resolved = await resolveWorkingSourceCandidate({
+    project,
+    internalLocalFilePath,
+  });
+  if (!resolved.candidate?.streamUrl) {
+    throw new Error(
+      'No se pudo conectar con la fuente de vídeo para previsualizar segmentos. Puedes renderizar o volver a intentarlo.'
+    );
+  }
+
+  const warmCached = lookupCachedLocalMediaAsset(resolved.candidate.streamUrl);
+  const sourcePathOrUrl = warmCached?.localFilePath || resolved.candidate.streamUrl;
+  const isLocal = Boolean(warmCached?.localFilePath) || resolved.sourceKind === 'synthetic';
+  const headersArgs = warmCached?.localFilePath ? [] : resolved.candidate.headersArgs;
+
+  const requestedSet =
+    Array.isArray(sceneIds) && sceneIds.length > 0
+      ? new Set(sceneIds.map((id) => String(id || '').trim()).filter(Boolean))
+      : null;
+
+  const targetScenes = requestedSet
+    ? project.scenes.filter((sc) => requestedSet.has(sc.id))
+    : project.scenes.length <= 18
+      ? project.scenes
+      : project.scenes
+          .filter(
+            (sc) =>
+              sc.verification?.status !== 'frame_verified' &&
+              sc.verification?.status !== 'selective_verified'
+          )
+          .slice(0, 12);
+
+  const extracted = await extractSelectiveSegmentPreviews({
+    sourcePathOrUrl,
+    headersArgs,
+    isLocal,
+    outputDir: previewDir,
+    maxConcurrency: 2,
+    ffmpegThreads: Math.max(1, Math.min(2, Number(process.env.CINE_FFMPEG_THREADS) || 2)),
+    segments: targetScenes.map((sc) => ({
+      sceneId: sc.id,
+      startSec: sc.sourceStartSec,
+      durationSec: Math.max(0.5, sc.sourceDurationSec - sc.trimInSec - sc.trimOutSec),
+    })),
+  });
+
+  const resultMap = new Map<string, SelectivePreviewSegmentResult>();
+  for (const r of extracted.results) {
+    resultMap.set(r.sceneId, r);
+  }
+
+  for (const sc of project.scenes) {
+    const r = resultMap.get(sc.id);
+    if (!r || !r.ok || !r.fileName) continue;
+    const previewUrl = `/api/cinestudio/projects/${encodeURIComponent(project.id)}/selective-previews/${encodeURIComponent(r.fileName)}`;
+    sc.selectivePreviewFile = r.fileName;
+    sc.selectivePreviewUrl = previewUrl;
+    sc.thumbnailDataUrl = previewUrl;
+  }
+
+  project.updatedAt = Date.now();
+  await persistProjectToDisk(project);
+  broadcastProjectUpdate(project);
+
+  return {
+    project,
+    results: extracted.results,
+    elapsedMs: extracted.elapsedMs,
+    succeededCount: extracted.succeededCount,
+    failedCount: extracted.failedCount,
+  };
+}
+
+export async function updateProjectSceneSelectiveVerification(
+  projectId: string,
+  sceneId: string,
+  payload: {
+    verified: boolean;
+    note?: string;
+    sourceStartSec?: number;
+    sourceDurationSec?: number;
+    focalPanRatio?: number;
+  }
+): Promise<{ project: CineStudioProject; scene: CineStudioSceneClip } | null> {
+  const project = await getCineStudioProject(projectId);
+  if (!project) return null;
+  const scene = project.scenes.find((s) => s.id === sceneId);
+  if (!scene) return null;
+
+  const maxSourceSec = project.analysis?.sourceDurationSec || 18_000;
+  if (typeof payload.sourceStartSec === 'number' && Number.isFinite(payload.sourceStartSec)) {
+    scene.sourceStartSec = Math.max(0, Math.min(maxSourceSec - 0.5, Number(payload.sourceStartSec.toFixed(2))));
+    if (scene.visuals && scene.visuals.length > 0) {
+      const firstDur = Math.max(0.5, scene.visuals[0].endSec - scene.visuals[0].startSec);
+      scene.visuals[0].startSec = scene.sourceStartSec;
+      scene.visuals[0].endSec = Number((scene.sourceStartSec + firstDur).toFixed(2));
+    }
+  }
+  if (typeof payload.sourceDurationSec === 'number' && Number.isFinite(payload.sourceDurationSec)) {
+    scene.sourceDurationSec = Math.max(1.0, Math.min(30, Number(payload.sourceDurationSec.toFixed(2))));
+    if (scene.visuals && scene.visuals.length === 1) {
+      scene.visuals[0].endSec = Number((scene.visuals[0].startSec + scene.sourceDurationSec).toFixed(2));
+    }
+  }
+  if (typeof payload.focalPanRatio === 'number' && Number.isFinite(payload.focalPanRatio)) {
+    const clampedFocus = Math.max(0.05, Math.min(0.95, Number(payload.focalPanRatio.toFixed(2))));
+    scene.focalPanRatio = clampedFocus;
+    scene.focus = {
+      type: scene.focus?.type || 'person',
+      position: clampedFocus < 0.35 ? 'left' : clampedFocus > 0.65 ? 'right' : 'center',
+      x: clampedFocus,
+      y: scene.focus?.y ?? 0.45,
+    };
+    if (scene.visuals && scene.visuals.length > 0) {
+      scene.visuals[0].focus = { ...scene.focus };
+    }
+  }
+
+  const trimmedNote = typeof payload.note === 'string' ? payload.note.trim().slice(0, 240) : undefined;
+  if (payload.verified) {
+    const refId = scene.selectivePreviewFile || `selective:${scene.id}`;
+    scene.verification = {
+      status: 'selective_verified',
+      referenceIds: [refId],
+      ...(trimmedNote ? { note: trimmedNote } : { note: 'Verificado manualmente mediante previsualización selectiva.' }),
+    };
+    scene.selectiveVerifiedAt = Date.now();
+  } else {
+    scene.verification = {
+      status: 'unverified',
+      referenceIds: [],
+      ...(trimmedNote ? { note: trimmedNote } : {}),
+    };
+    scene.selectiveVerifiedAt = undefined;
+  }
+
+  if (scene.visuals && scene.visuals.length > 0) {
+    scene.visuals[0].verification = { ...scene.verification };
+  }
+
+  project.updatedAt = Date.now();
+  await persistProjectToDisk(project);
+  broadcastProjectUpdate(project);
+  return { project, scene };
+}
+

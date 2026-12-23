@@ -7,6 +7,7 @@ import {
   Copy,
   Crosshair,
   Download,
+  Eye,
   FileArchive,
   FileText,
   Loader2,
@@ -18,6 +19,7 @@ import {
 import type { CineStudioProject, CineStudioSceneClip } from '../../../shared/cineStudioTypes';
 import {
   detectCineStudioJsonSchemaVersion,
+  isVerifiedShotStatus,
   resolveFocusCenterX,
   CINESTUDIO_V3_REFPACK_PROFILES,
   normalizeRefPackProfile,
@@ -1465,3 +1467,297 @@ export function CineStudioSafeZoneOverlay(props: {
     </div>
   );
 }
+
+function formatSelectiveClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) {
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  }
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+export function CineStudioSelectivePreviewPanel(props: {
+  project: CineStudioProject;
+  activePartIndex?: number;
+  notify: (msg: string) => void;
+  onProjectUpdated: (project: CineStudioProject) => void;
+}) {
+  const { project, activePartIndex, notify, onProjectUpdated } = props;
+  const [expanded, setExpanded] = useState(false);
+  const [busyBatch, setBusyBatch] = useState(false);
+  const [busySceneId, setBusySceneId] = useState<string | null>(null);
+  const [verifyingSceneId, setVerifyingSceneId] = useState<string | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  const allScenes = project.scenes || [];
+  const visibleScenes =
+    typeof activePartIndex === 'number'
+      ? allScenes.filter((s) => s.partIndex === activePartIndex)
+      : allScenes;
+  const verifiedCount = allScenes.filter((s) => isVerifiedShotStatus(s.verification?.status)).length;
+  const unverifiedCount = Math.max(0, allScenes.length - verifiedCount);
+
+  const handleExtractPreviews = async (sceneIds?: string[]) => {
+    abortRef.current?.abort();
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    setErrMsg(null);
+    if (sceneIds && sceneIds.length === 1) {
+      setBusySceneId(sceneIds[0]);
+    } else {
+      setBusyBatch(true);
+    }
+
+    try {
+      const res = await fetch(
+        `/api/cinestudio/projects/${encodeURIComponent(project.id)}/selective-preview`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sceneIds }),
+          signal: ctrl.signal,
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        project?: CineStudioProject;
+        succeededCount?: number;
+        failedCount?: number;
+        error?: string;
+      };
+      if (!res.ok || !data.project) {
+        const msg = data.error || 'No se pudieron previsualizar los segmentos seleccionados.';
+        setErrMsg(msg);
+        notify(msg);
+        return;
+      }
+      onProjectUpdated(data.project);
+      setExpanded(true);
+      notify(
+        `Vista selectiva lista: ${data.succeededCount ?? 0} fotogramas extraídos sin analizar toda la película.`
+      );
+    } catch (e) {
+      if ((e as Error)?.name !== 'AbortError') {
+        setErrMsg('Error extrayendo fotogramas selectivos.');
+      }
+    } finally {
+      setBusyBatch(false);
+      setBusySceneId(null);
+    }
+  };
+
+  const handleVerifyScene = async (
+    scene: CineStudioSceneClip,
+    payload: { verified: boolean; focalPanRatio?: number }
+  ) => {
+    setVerifyingSceneId(scene.id);
+    setErrMsg(null);
+    try {
+      const res = await fetch(
+        `/api/cinestudio/projects/${encodeURIComponent(project.id)}/scenes/${encodeURIComponent(scene.id)}/verify`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }
+      );
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        project?: CineStudioProject;
+        error?: string;
+      };
+      if (!res.ok || !data.project) {
+        notify(data.error || 'No se pudo actualizar la verificación del segmento.');
+        return;
+      }
+      onProjectUpdated(data.project);
+    } catch {
+      notify('Error guardando la verificación selectiva.');
+    } finally {
+      setVerifyingSceneId(null);
+    }
+  };
+
+  const renderStatusLabel = (status?: string) => {
+    if (status === 'frame_verified') return { label: 'Frame verificado', cls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40' };
+    if (status === 'selective_verified') return { label: 'Verificado selectivo', cls: 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40' };
+    if (status === 'research_inferred') return { label: 'Investigación IA (sin verificar)', cls: 'bg-sky-500/15 text-sky-200 border-sky-400/35' };
+    if (status === 'srt_inferred') return { label: 'Basado en SRT (sin verificar)', cls: 'bg-amber-500/15 text-amber-200 border-amber-400/35' };
+    return { label: 'Sin verificar', cls: 'bg-zinc-500/15 text-zinc-300 border-white/15' };
+  };
+
+  return (
+    <div
+      className="rounded-xl bg-[#07080D] border border-white/[0.1] p-3.5 space-y-3"
+      data-testid="cinestudio-selective-preview-panel"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <Eye className="w-4 h-4 text-emerald-400 shrink-0" />
+            <h4 className="text-xs sm:text-sm font-bold text-white">
+              Previsualización y verificación selectiva (opcional)
+            </h4>
+          </div>
+          <p className="text-[11px] text-zinc-400 mt-0.5">
+            Inspecciona solo los segmentos que elijas sin descargar ni analizar toda la película.{' '}
+            <span className="text-emerald-300 font-semibold">{verifiedCount} verificados</span> ·{' '}
+            <span className="text-amber-200 font-semibold">{unverifiedCount} sin verificar</span>.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={busyBatch || visibleScenes.length === 0}
+            onClick={() => void handleExtractPreviews(visibleScenes.map((s) => s.id))}
+            className="min-h-9 px-3 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/40 disabled:opacity-45 text-xs font-bold text-emerald-100 inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            {busyBatch ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Eye className="w-3.5 h-3.5" />}
+            <span>
+              {busyBatch
+                ? 'Extrayendo fotogramas…'
+                : `Previsualizar ${visibleScenes.length} segmentos de esta parte`}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="min-h-9 px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+          >
+            <span>{expanded ? 'Ocultar lista' : 'Ver segmentos'}</span>
+            {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      </div>
+
+      {errMsg && (
+        <p className="px-3 py-2 rounded-lg bg-rose-500/12 border border-rose-400/35 text-xs text-rose-200">
+          {errMsg}
+        </p>
+      )}
+
+      {expanded && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          {visibleScenes.map((sc) => {
+            const isVerified = isVerifiedShotStatus(sc.verification?.status);
+            const badge = renderStatusLabel(sc.verification?.status);
+            const thumb = sc.selectivePreviewUrl || sc.thumbnailDataUrl;
+            const isBusyOne = busySceneId === sc.id;
+            const isVerifying = verifyingSceneId === sc.id;
+            return (
+              <div
+                key={sc.id}
+                className="rounded-xl bg-[#0D0F18] border border-white/[0.08] p-2.5 flex flex-col gap-2"
+              >
+                <div className="flex items-start gap-2.5">
+                  <div className="w-24 h-14 rounded-lg bg-black/60 border border-white/[0.08] overflow-hidden shrink-0 flex items-center justify-center">
+                    {thumb ? (
+                      <img
+                        src={thumb}
+                        alt={`Fotograma ${sc.id}`}
+                        loading="lazy"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-[10px] text-zinc-500 px-1 text-center">Sin vista previa</span>
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <span className="font-mono text-[11px] font-bold text-white">
+                        {formatSelectiveClock(sc.sourceStartSec)} · {sc.sourceDurationSec.toFixed(1)}s
+                      </span>
+                      <span className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold ${badge.cls}`}>
+                        {badge.label}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-zinc-300 line-clamp-2">
+                      {sc.narrationText || sc.subtitleText || sc.visuals?.[0]?.visualIntent || sc.id}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-white/[0.06]">
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { label: 'Izq', ratio: 0.25 },
+                        { label: 'Centro', ratio: 0.5 },
+                        { label: 'Der', ratio: 0.75 },
+                      ] as const
+                    ).map((pos) => {
+                      const activePos = Math.abs((sc.focalPanRatio ?? 0.5) - pos.ratio) < 0.14;
+                      return (
+                        <button
+                          key={pos.label}
+                          type="button"
+                          disabled={isVerifying}
+                          onClick={() =>
+                            void handleVerifyScene(sc, {
+                              verified: isVerified,
+                              focalPanRatio: pos.ratio,
+                            })
+                          }
+                          className={`min-h-7 px-2 rounded text-[10px] font-semibold cursor-pointer ${
+                            activePos
+                              ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                              : 'bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 border border-white/[0.08]'
+                          }`}
+                        >
+                          {pos.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isBusyOne || busyBatch}
+                      onClick={() => void handleExtractPreviews([sc.id])}
+                      className="min-h-7 px-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[10px] font-semibold text-zinc-200 inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      {isBusyOne ? <Loader2 className="w-3 h-3 animate-spin" /> : <Eye className="w-3 h-3" />}
+                      <span>Fotograma</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isVerifying}
+                      onClick={() => void handleVerifyScene(sc, { verified: !isVerified })}
+                      className={`min-h-7 px-2.5 rounded-lg border text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer ${
+                        isVerified
+                          ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                          : 'bg-white/[0.06] hover:bg-emerald-500/15 border-white/[0.12] text-zinc-100'
+                      }`}
+                    >
+                      {isVerifying ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Check className="w-3 h-3" />
+                      )}
+                      <span>{isVerified ? 'Verificado' : 'Marcar verificado'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+

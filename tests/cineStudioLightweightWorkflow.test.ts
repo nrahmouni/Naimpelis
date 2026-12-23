@@ -1,0 +1,215 @@
+import { execFileSync } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import JSZip from 'jszip';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  buildCineStudioV3MasterPrompt,
+  buildCineStudioV3MinimalExample,
+  validateCineStudioV3Script,
+} from '../shared/cineStudioV3';
+import { parseExternalRecapScriptJson } from '../shared/studioChatPrompt';
+import {
+  buildLightweightScriptPackZip,
+  extractSelectiveSegmentPreviews,
+  probeLightweightMovieMetadata,
+} from '../server/services/cineStudioLightweightService';
+import { FFMPEG_BIN } from '../server/routes/proxies/proxyUtils';
+
+const SAMPLE_SRT = `1
+00:00:01,000 --> 00:00:03,500
+Welcome to the opening sequence.
+
+2
+00:00:05,000 --> 00:00:08,500
+We are out of time.
+
+3
+00:00:10,000 --> 00:00:12,500
+The door just locked behind us.
+`;
+
+describe('CineStudio Pro 3.0 — Simplified Lightweight Workflow', () => {
+  let tmpDir = '';
+  let sampleVideoPath = '';
+
+  beforeAll(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cinestudio-lightweight-test-'));
+    sampleVideoPath = path.join(tmpDir, 'synthetic_movie.mp4');
+    execFileSync(
+      FFMPEG_BIN,
+      [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=size=640x360:rate=24:duration=14',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=14',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:a',
+        'aac',
+        '-shortest',
+        sampleVideoPath,
+      ],
+      { timeout: 20_000 }
+    );
+  });
+
+  afterAll(() => {
+    if (tmpDir && fs.existsSync(tmpDir)) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('probes movie metadata header-only (duration, FPS, resolution) quickly', async () => {
+    const meta = await probeLightweightMovieMetadata({
+      title: 'Test Movie',
+      year: '2024',
+      sourcePathOrUrl: sampleVideoPath,
+    });
+    expect(meta.probedFromVideo).toBe(true);
+    expect(meta.sourceKind).toBe('local_file');
+    expect(meta.durationMs).toBeGreaterThanOrEqual(13_000);
+    expect(meta.durationMs).toBeLessThanOrEqual(15_000);
+    expect(meta.fps).toBeCloseTo(24, 1);
+    expect(meta.width).toBe(640);
+    expect(meta.height).toBe(360);
+  });
+
+  it('generates an instant Lightweight Pack (.ZIP) with ZERO contact sheets and aligned SRT when offset is set', async () => {
+    const t0 = Date.now();
+    const pack = await buildLightweightScriptPackZip({
+      title: 'La Haine',
+      year: '1995',
+      lang: 'ES',
+      partCount: 3,
+      targetPartDurationSec: 75,
+      resolution: '720x1280',
+      durationMs: 5_880_000,
+      fps: 24,
+      srtText: SAMPLE_SRT,
+      srtFileName: 'La_Haine_1995_ES.srt',
+      srtOffsetMs: 500,
+    });
+    const elapsedMs = Date.now() - t0;
+    expect(elapsedMs).toBeLessThan(3_000);
+    expect(pack.fileName).toContain('CineStudio_LightPack_La_Haine_1995');
+    expect(pack.manifest.packType).toBe('lightweight_research');
+    expect(pack.manifest.workflow.requiresVisualPack).toBe(false);
+
+    const zip = await JSZip.loadAsync(pack.zipBuffer);
+    const names = Object.keys(zip.files).sort();
+    expect(names).toContain('README.md');
+    expect(names).toContain('PROMPT_MAESTRO.md');
+    expect(names).toContain('movie_metadata.json');
+    expect(names).toContain('JSON_V3_SCHEMA.json');
+    expect(names).toContain('example_v3.json');
+    expect(names).toContain('subtitles.srt');
+    expect(names).toContain('subtitles_aligned.srt');
+    // Strictly ZERO contact sheets or frames
+    expect(names.some((n) => n.includes('contact_sheets') || n.endsWith('.jpg'))).toBe(false);
+
+    const promptText = await zip.file('PROMPT_MAESTRO.md')?.async('string');
+    expect(promptText).toContain('lightweight_research');
+    expect(promptText).toContain('NUNCA');
+    expect(promptText).toContain('research_inferred');
+
+    const exampleText = await zip.file('example_v3.json')?.async('string');
+    expect(exampleText).toBeTruthy();
+    const parsedExample = JSON.parse(exampleText || '{}') as Record<string, unknown>;
+    const validation = validateCineStudioV3Script(parsedExample, {
+      sourceDurationSec: 5880,
+      hasVisualReferencePack: false,
+      strictUnknownProperties: true,
+    });
+    expect(validation.valid).toBe(true);
+    expect(validation.issues.filter((i) => i.severity === 'error')).toHaveLength(0);
+  });
+
+  it('rejects fabricated frame_verified claims when no visual reference pack exists', () => {
+    const fabricated = buildCineStudioV3MinimalExample({
+      title: 'Inception',
+      year: '2010',
+      lang: 'ES',
+      durationMs: 8_880_000,
+      mode: 'lightweight_research',
+    });
+    const firstSeg = fabricated.parts[0].segments[0];
+    if (firstSeg.type === 'narrator') {
+      firstSeg.visuals[0].verification = {
+        status: 'frame_verified',
+        referenceIds: ['f0001'],
+      };
+    }
+
+    const res = validateCineStudioV3Script(fabricated, {
+      sourceDurationSec: 8880,
+      hasVisualReferencePack: false,
+      strictUnknownProperties: true,
+    });
+    expect(res.valid).toBe(false);
+    expect(res.issues.some((i) => i.code === 'FABRICATED_VERIFICATION_CLAIM')).toBe(true);
+  });
+
+  it('differentiates verified vs unverified shots accurately when parsing external JSON V3', () => {
+    const script = buildCineStudioV3MinimalExample({
+      title: 'Interstellar',
+      year: '2014',
+      lang: 'ES',
+      durationMs: 10_140_000,
+      mode: 'lightweight_research',
+    });
+    const parsed = parseExternalRecapScriptJson(JSON.stringify(script));
+    expect(parsed.sourceReferenceMode).toBe('lightweight_research');
+    expect(parsed.verifiedShotsCount).toBe(0);
+    expect(parsed.unverifiedShotsCount).toBe(2);
+
+    const prompt = buildCineStudioV3MasterPrompt({
+      title: 'Interstellar',
+      year: '2014',
+      partCount: 3,
+      targetPartDurationSec: 75,
+      lang: 'ES',
+      hasVisualRefPack: false,
+    });
+    expect(prompt).toContain('60–90');
+    expect(prompt).toContain('720x1280');
+  });
+
+  it('extracts selective preview JPEGs ONLY for chosen segments without scanning the whole movie', async () => {
+    const outDir = path.join(tmpDir, 'selective_previews');
+    const extracted = await extractSelectiveSegmentPreviews({
+      sourcePathOrUrl: sampleVideoPath,
+      isLocal: true,
+      outputDir: outDir,
+      segments: [
+        { sceneId: 'p1_s1', startSec: 1.0, durationSec: 3.0 },
+        { sceneId: 'p1_s2', startSec: 9.0, durationSec: 3.0 },
+      ],
+    });
+
+    expect(extracted.succeededCount).toBe(2);
+    expect(extracted.failedCount).toBe(0);
+    expect(extracted.results).toHaveLength(2);
+    for (const item of extracted.results) {
+      expect(item.ok).toBe(true);
+      expect(item.fileName).toMatch(/^sel_p1_s[12]_[a-f0-9]{8}\.jpg$/);
+      expect(item.filePath && fs.existsSync(item.filePath)).toBe(true);
+      expect((item.byteSize || 0) > 256).toBe(true);
+    }
+    const producedFiles = fs.readdirSync(outDir);
+    expect(producedFiles).toHaveLength(2);
+  });
+});

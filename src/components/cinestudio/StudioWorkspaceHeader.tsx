@@ -14,10 +14,10 @@ interface Props {
   dirty: boolean;
 }
 const steps = [
-  {id:'create',icon:Film,title:'Preparar película',description:'Película, .SRT y validación'},
-  {id:'pack',icon:Package,title:'Preparar guion',description:'Paquete ZIP para IA externa'},
-  {id:'import',icon:FileJson,title:'Importar guion',description:'Validar y reparar JSON'},
-  {id:'parts',icon:PlayCircle,title:'Generar y descargar',description:'Crear resúmenes y QA'},
+  {id:'create',icon:Film,title:'Película y SRT',description:'Título, duración, FPS y .SRT'},
+  {id:'pack',icon:Package,title:'Paquete ligero IA',description:'ZIP ligero + Prompt Maestro'},
+  {id:'import',icon:FileJson,title:'Importar guion',description:'Validar JSON V3'},
+  {id:'parts',icon:PlayCircle,title:'Revisar y renderizar',description:'Vista selectiva y 3 partes'},
 ] as const;
 const clock=(value:number)=>{const sec=Math.max(0,Math.floor(value));return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');};
 
@@ -29,7 +29,7 @@ export function StudioWorkspaceHeader({projects,project,step,onStep,onProject,on
     <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
       <div className="min-w-0 space-y-1.5">
         <RiffanSubBrandLockup brand="cinestudio" size="md" />
-        <p className="text-sm text-[#B8BCCB]">Flujo guiado en 4 pasos · Cero IA interna · Exportación 9:16</p>
+        <p className="text-sm text-[#B8BCCB]">Flujo ligero en 4 pasos · Sin descarga previa · 9:16 · Cero IA interna</p>
       </div>
       {projects.length>0&&<div className="flex items-end gap-2 sm:min-w-[280px]">
         <label className="min-w-0 flex-1 text-xs font-medium text-[#A4A8B8]">Proyecto activo<select value={project?.id||''} onChange={e=>{setConfirmId(null);if(e.target.value)onProject(e.target.value);}} className="block w-full min-h-11 mt-1 rounded-xl bg-[#181824] px-3 text-sm text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"><option value="" disabled>Selecciona un proyecto</option>{projects.map(p=><option key={p.id} value={p.id}>{p.title} · {p.partCount} partes</option>)}</select></label>

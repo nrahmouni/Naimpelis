@@ -102,6 +102,9 @@ export interface ParsedExternalRecapScript {
   schemaVersion: '1.0' | '2.0' | '3.0';
   migratedFrom?: '1.0' | '2.0';
   srtOnlyLimitedMode?: boolean;
+  sourceReferenceMode?: 'lightweight_research' | 'visual_pack' | 'srt_only_limited';
+  verifiedShotsCount?: number;
+  unverifiedShotsCount?: number;
   movie: string;
   year: string;
   language?: string;
@@ -1292,9 +1295,10 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
     })),
   };
 
+  const sourceRefMode = v3Check.script?.sourceReference?.mode;
   if (v3Check.srtOnlyLimitedMode) {
     warnings.push(
-      'Modo limitado sin verificación visual: todos o varios planos están marcados como unverified.'
+      'Sin verificación visual previa: todos o varios planos están marcados como unverified. Puedes usar la previsualización selectiva opcional.'
     );
   }
   const mergedCaptionsConfig = captionsObj
@@ -1313,6 +1317,9 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
     schemaVersion,
     ...(v3Check.migratedFrom ? { migratedFrom: v3Check.migratedFrom } : {}),
     srtOnlyLimitedMode: v3Check.srtOnlyLimitedMode,
+    ...(sourceRefMode ? { sourceReferenceMode: sourceRefMode } : {}),
+    verifiedShotsCount: v3Check.stats.verifiedShotsCount,
+    unverifiedShotsCount: v3Check.stats.unverifiedShotsCount,
     movie,
     year,
     language,

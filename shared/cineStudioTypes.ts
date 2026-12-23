@@ -129,7 +129,12 @@ export interface CineStudioSceneFocus {
 }
 
 export interface CineStudioShotVerification {
-  status: 'frame_verified' | 'srt_inferred' | 'unverified';
+  status:
+    | 'frame_verified'
+    | 'selective_verified'
+    | 'research_inferred'
+    | 'srt_inferred'
+    | 'unverified';
   referenceIds?: string[];
   note?: string;
 }
@@ -288,6 +293,9 @@ export interface CineStudioSceneClip {
   isFlashforward?: boolean;
   allowReuse?: boolean;
   verification?: CineStudioShotVerification;
+  selectivePreviewFile?: string;
+  selectivePreviewUrl?: string;
+  selectiveVerifiedAt?: number;
   captionTimingSource?: 'tts_exact' | 'estimated';
   lightingNote?: string;
   dialogueLine?: string;

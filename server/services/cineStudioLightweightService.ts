@@ -1,0 +1,838 @@
+/**
+ * @module server/services/cineStudioLightweightService
+ * @description Fast, zero-full-download workflow engine for CineStudio Pro 3.0:
+ * 1. Header-only FFprobe metadata inspection (duration, FPS, resolution) without downloading the movie.
+ * 2. Instant Lightweight Script Pack (.ZIP) containing metadata, SRT, Master Prompt V3, JSON Schema V3, and example.
+ * 3. Optional selective segment preview extraction (fast FFmpeg input-seek for chosen segments only).
+ * ZERO internal generative AI.
+ */
+
+import { execFile } from 'child_process';
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import JSZip from 'jszip';
+import {
+  buildCineStudioV3MasterPrompt,
+  buildCineStudioV3MinimalExample,
+  formatMsToTimestamp,
+} from '../../shared/cineStudioV3';
+import { ROOT_DIR } from '../config/env';
+import { FFMPEG_BIN, FFPROBE_BIN } from '../routes/proxies/proxyUtils';
+import { validateSafeOutboundUrl } from '../utils/ssrfGuard';
+import {
+  isHlsMediaUrl,
+  isLocalFilesystemPath,
+  sanitizeMediaUrlForLog,
+} from './cineStudioMediaCacheService';
+import { applySrtOffsetAndDrift, parseSrtToCuesMs } from './cineStudioReferencePackService';
+
+const MAX_SELECTIVE_SEGMENTS_PER_CALL = 24;
+const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
+const DEFAULT_PREVIEW_TIMEOUT_MS = 14_000;
+
+export interface LightweightMovieMetadata {
+  title: string;
+  year?: string;
+  mediaType?: 'movie' | 'tv';
+  season?: number;
+  episode?: number;
+  durationMs?: number;
+  durationFormatted?: string;
+  fps?: number;
+  width?: number;
+  height?: number;
+  videoCodec?: string;
+  audioCodec?: string;
+  probedFromVideo: boolean;
+  sourceKind: 'local_file' | 'remote_http' | 'remote_hls' | 'metadata_only';
+  probeNotice?: string;
+}
+
+export interface ProbeLightweightMovieOptions {
+  title: string;
+  year?: string;
+  mediaType?: 'movie' | 'tv';
+  season?: number;
+  episode?: number;
+  sourcePathOrUrl?: string;
+  headersArgs?: string[];
+  fallbackDurationMs?: number;
+  timeoutMs?: number;
+}
+
+export interface BuildLightweightPackOptions {
+  title: string;
+  year?: string;
+  mediaType?: 'movie' | 'tv';
+  season?: number;
+  episode?: number;
+  lang: 'ES' | 'LAT' | 'VOSE' | 'EN';
+  partCount: number;
+  targetPartDurationSec?: number;
+  resolution?: '720x1280' | '1080x1920';
+  spoilerFree?: boolean;
+  durationMs?: number;
+  fps?: number;
+  width?: number;
+  height?: number;
+  srtText?: string;
+  srtFileName?: string | null;
+  srtOffsetMs?: number;
+  srtDriftRatio?: number;
+  videoId?: string;
+  provider?: string;
+}
+
+export interface LightweightPackManifest {
+  packType: 'lightweight_research';
+  schemaVersion: '3.0';
+  generatedAt: string;
+  movie: {
+    title: string;
+    year?: string;
+    mediaType: 'movie' | 'tv';
+    season?: number;
+    episode?: number;
+    durationMs?: number;
+    durationFormatted?: string;
+    fps?: number;
+    width?: number;
+    height?: number;
+    language: 'ES' | 'LAT' | 'VOSE' | 'EN';
+    videoId?: string;
+  };
+  subtitles: {
+    included: boolean;
+    fileName?: string;
+    alignedFileName?: string;
+    cueCount: number;
+    lastCueEndMs?: number;
+    srtOffsetMs: number;
+    srtDriftRatio: number;
+  };
+  workflow: {
+    partCount: number;
+    targetPartDurationSec: number;
+    resolution: '720x1280' | '1080x1920';
+    requiresVisualPack: false;
+    selectiveVerificationSupported: true;
+  };
+  files: string[];
+  totalSizeBytes: number;
+}
+
+export interface LightweightPackResult {
+  zipBuffer: Buffer;
+  fileName: string;
+  manifest: LightweightPackManifest;
+}
+
+export interface SelectivePreviewSegmentRequest {
+  sceneId: string;
+  startSec: number;
+  durationSec: number;
+}
+
+export interface SelectivePreviewSegmentResult {
+  sceneId: string;
+  ok: boolean;
+  timestampSec: number;
+  fileName?: string;
+  filePath?: string;
+  byteSize?: number;
+  error?: string;
+}
+
+export interface ExtractSelectivePreviewsOptions {
+  sourcePathOrUrl: string;
+  headersArgs?: string[];
+  isLocal?: boolean;
+  segments: SelectivePreviewSegmentRequest[];
+  outputDir: string;
+  maxConcurrency?: number;
+  ffmpegThreads?: number;
+  timeoutMs?: number;
+  signal?: AbortSignal;
+}
+
+export interface ExtractSelectivePreviewsResult {
+  results: SelectivePreviewSegmentResult[];
+  elapsedMs: number;
+  succeededCount: number;
+  failedCount: number;
+}
+
+interface FfprobeStream {
+  codec_type?: string;
+  codec_name?: string;
+  width?: number;
+  height?: number;
+  r_frame_rate?: string;
+  avg_frame_rate?: string;
+}
+
+interface FfprobeOutput {
+  format?: {
+    duration?: string;
+  };
+  streams?: FfprobeStream[];
+}
+
+function isLoopbackHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return (
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '::1'
+    );
+  } catch {
+    return false;
+  }
+}
+
+function parseFrameRateFraction(raw?: string): number | undefined {
+  if (!raw || typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === '0/0' || trimmed === 'N/A') return undefined;
+  if (trimmed.includes('/')) {
+    const [numStr, denStr] = trimmed.split('/');
+    const num = Number(numStr);
+    const den = Number(denStr);
+    if (Number.isFinite(num) && Number.isFinite(den) && den > 0 && num > 0) {
+      const val = num / den;
+      if (val >= 10 && val <= 120) return Number(val.toFixed(3));
+    }
+    return undefined;
+  }
+  const direct = Number(trimmed);
+  if (Number.isFinite(direct) && direct >= 10 && direct <= 120) {
+    return Number(direct.toFixed(3));
+  }
+  return undefined;
+}
+
+function slugifySafeFileBase(raw: string): string {
+  const cleaned = String(raw || 'pelicula')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48);
+  return cleaned || 'pelicula';
+}
+
+function isValidJpegFile(filePath: string): { ok: boolean; byteSize: number } {
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size < 256) return { ok: false, byteSize: stat.size };
+    const fd = fs.openSync(filePath, 'r');
+    try {
+      const head = Buffer.alloc(3);
+      const read = fs.readSync(fd, head, 0, 3, 0);
+      const validHeader = read >= 2 && head[0] === 0xff && head[1] === 0xd8;
+      return { ok: validHeader, byteSize: stat.size };
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return { ok: false, byteSize: 0 };
+  }
+}
+
+function runExecFileAsync(
+  bin: string,
+  args: string[],
+  timeoutMs: number,
+  signal?: AbortSignal
+): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('Operation aborted'));
+      return;
+    }
+    const child = execFile(
+      bin,
+      args,
+      {
+        timeout: timeoutMs,
+        maxBuffer: 4 * 1024 * 1024,
+        windowsHide: true,
+      },
+      (err, stdout, stderr) => {
+        if (signal) {
+          signal.removeEventListener('abort', onAbort);
+        }
+        if (err) {
+          const msg = stderr?.trim() || err.message || 'Process failed';
+          reject(new Error(msg));
+          return;
+        }
+        resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
+      }
+    );
+
+    const onAbort = () => {
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // Ignore kill race
+      }
+    };
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+}
+
+function loadSchemaJsonText(): string {
+  const candidates = [
+    path.join(ROOT_DIR, 'schema', 'cinestudio-v3.schema.json'),
+    path.resolve(process.cwd(), 'schema', 'cinestudio-v3.schema.json'),
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p)) {
+        const raw = fs.readFileSync(p, 'utf-8');
+        if (raw.trim().startsWith('{')) return raw;
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+  return JSON.stringify(
+    {
+      $schema: 'https://json-schema.org/draft/2020-12/schema',
+      title: 'CineStudio Pro V3 Script',
+      type: 'object',
+      required: ['schemaVersion', 'movie', 'parts'],
+    },
+    null,
+    2
+  );
+}
+
+/**
+ * Fast header-only FFprobe inspection (duration, FPS, resolution).
+ * Never downloads the full video; fails gracefully to metadata_only when remote source rejects probing.
+ */
+export async function probeLightweightMovieMetadata(
+  opts: ProbeLightweightMovieOptions
+): Promise<LightweightMovieMetadata> {
+  const base: LightweightMovieMetadata = {
+    title: String(opts.title || 'Película').trim() || 'Película',
+    ...(opts.year ? { year: String(opts.year).trim() } : {}),
+    mediaType: opts.mediaType === 'tv' ? 'tv' : 'movie',
+    ...(opts.season ? { season: opts.season } : {}),
+    ...(opts.episode ? { episode: opts.episode } : {}),
+    ...(typeof opts.fallbackDurationMs === 'number' && opts.fallbackDurationMs > 0
+      ? {
+          durationMs: Math.round(opts.fallbackDurationMs),
+          durationFormatted: formatMsToTimestamp(Math.round(opts.fallbackDurationMs)),
+        }
+      : {}),
+    probedFromVideo: false,
+    sourceKind: 'metadata_only',
+  };
+
+  const src = String(opts.sourcePathOrUrl || '').trim();
+  if (!src) {
+    return {
+      ...base,
+      probeNotice: 'Sin fuente de vídeo conectada; se utilizan metadatos y SRT.',
+    };
+  }
+
+  const local = isLocalFilesystemPath(src);
+  const isRemoteHttp = /^https?:\/\//i.test(src);
+  if (!local && !isRemoteHttp) {
+    return {
+      ...base,
+      probeNotice: 'Ruta de vídeo no accesible localmente; se utilizan metadatos y SRT.',
+    };
+  }
+
+  if (isRemoteHttp && !isLoopbackHttpUrl(src)) {
+    try {
+      await validateSafeOutboundUrl(src);
+    } catch (err) {
+      return {
+        ...base,
+        probeNotice: `Fuente remota bloqueada por seguridad: ${err instanceof Error ? err.message : 'URL no permitida'}`,
+      };
+    }
+  }
+
+  const sourceKind: LightweightMovieMetadata['sourceKind'] = local
+    ? 'local_file'
+    : isHlsMediaUrl(src)
+      ? 'remote_hls'
+      : 'remote_http';
+
+  const args: string[] = ['-v', 'error', '-hide_banner'];
+  if (!local) {
+    args.push('-analyzeduration', '3000000', '-probesize', '2000000');
+    if (opts.headersArgs?.length) {
+      args.push(...opts.headersArgs);
+    }
+  }
+  args.push(
+    '-show_entries',
+    'format=duration:stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate',
+    '-of',
+    'json',
+    src
+  );
+
+  const timeoutMs = Math.max(3_000, Math.min(20_000, opts.timeoutMs || DEFAULT_PROBE_TIMEOUT_MS));
+
+  try {
+    const { stdout } = await runExecFileAsync(FFPROBE_BIN, args, timeoutMs);
+    const parsed = JSON.parse(stdout) as FfprobeOutput;
+    const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
+    const videoStream = streams.find((s) => s.codec_type === 'video');
+    const audioStream = streams.find((s) => s.codec_type === 'audio');
+    const rawDurationSec = Number(parsed.format?.duration);
+    const probedDurationMs =
+      Number.isFinite(rawDurationSec) && rawDurationSec > 1
+        ? Math.round(rawDurationSec * 1000)
+        : base.durationMs;
+    const fps =
+      parseFrameRateFraction(videoStream?.avg_frame_rate) ||
+      parseFrameRateFraction(videoStream?.r_frame_rate);
+    const width =
+      typeof videoStream?.width === 'number' && videoStream.width > 0
+        ? videoStream.width
+        : undefined;
+    const height =
+      typeof videoStream?.height === 'number' && videoStream.height > 0
+        ? videoStream.height
+        : undefined;
+
+    return {
+      ...base,
+      ...(probedDurationMs
+        ? {
+            durationMs: probedDurationMs,
+            durationFormatted: formatMsToTimestamp(probedDurationMs),
+          }
+        : {}),
+      ...(fps ? { fps } : {}),
+      ...(width ? { width } : {}),
+      ...(height ? { height } : {}),
+      ...(videoStream?.codec_name ? { videoCodec: videoStream.codec_name } : {}),
+      ...(audioStream?.codec_name ? { audioCodec: audioStream.codec_name } : {}),
+      probedFromVideo: Boolean(probedDurationMs || fps || width),
+      sourceKind,
+    };
+  } catch (err) {
+    const safeLabel = sanitizeMediaUrlForLog(src);
+    const reason = err instanceof Error ? err.message.slice(0, 140) : 'timeout';
+    return {
+      ...base,
+      sourceKind,
+      probeNotice: `No se pudo leer cabecera de ${safeLabel} (${reason}). Puedes continuar con SRT y metadatos.`,
+    };
+  }
+}
+
+function buildLightweightReadme(opts: {
+  title: string;
+  year?: string;
+  partCount: number;
+  targetPartDurationSec: number;
+  hasSrt: boolean;
+  srtFileName: string;
+  hasAlignedSrt: boolean;
+  durationFormatted?: string;
+  fps?: number;
+}): string {
+  const lines = [
+    `# CineStudio Pro 3.0 — Paquete Ligero de Guion (${opts.title}${opts.year ? ` (${opts.year})` : ''})`,
+    '',
+    'Este paquete NO descarga la película completa ni incluye mosaicos de fotogramas.',
+    'Está diseñado para que una IA externa investigue exhaustivamente la película online, analice el archivo SRT y genere el guion técnico JSON V3.',
+    '',
+    '## Archivos incluidos',
+    '- `PROMPT_MAESTRO.md`: instrucciones exactas para la IA externa.',
+    '- `movie_metadata.json`: título, año, duración, FPS y parámetros de exportación.',
+    ...(opts.hasSrt ? [`- \`${opts.srtFileName}\`: subtítulos completos con timestamps.`] : []),
+    ...(opts.hasAlignedSrt
+      ? ['- `subtitles_aligned.srt`: subtítulos ajustados con offset/drift técnico.']
+      : []),
+    '- `JSON_V3_SCHEMA.json`: esquema oficial JSON V3.',
+    '- `example_v3.json`: ejemplo válido en modo `lightweight_research`.',
+    '',
+    '## Resumen técnico',
+    `- Película: ${opts.title}${opts.year ? ` (${opts.year})` : ''}`,
+    `- Duración conocida: ${opts.durationFormatted || 'no detectada (usar último cue SRT o datos oficiales)'}`,
+    `- FPS conocidos: ${opts.fps ? String(opts.fps) : '24 (referencia por defecto)'}`,
+    `- Formato objetivo: ${opts.partCount} partes de ~${opts.targetPartDurationSec}s (60–90s) · 720×1280 vertical · -14 LUFS`,
+    '',
+    '## Regla estricta de honestidad visual',
+    '- NO incluyas `verification.status = "frame_verified"` porque este paquete no contiene fotogramas extraídos.',
+    '- Usa `research_inferred`, `srt_inferred` o `unverified` con `referenceIds: []`.',
+    '- Una vez importado el JSON en CineStudio Pro, podrás hacer previsualización y verificación selectiva opcional solo de los segmentos que elijas.',
+  ];
+  return lines.join('\n') + '\n';
+}
+
+/**
+ * Instantly packages a Lightweight Script Pack (.ZIP) with zero video downloads and zero frame extraction.
+ */
+export async function buildLightweightScriptPackZip(
+  opts: BuildLightweightPackOptions
+): Promise<LightweightPackResult> {
+  const title = String(opts.title || 'Película').trim() || 'Película';
+  const year = opts.year ? String(opts.year).trim() : undefined;
+  const mediaType: 'movie' | 'tv' = opts.mediaType === 'tv' ? 'tv' : 'movie';
+  const partCount = Math.max(1, Math.min(6, Math.round(opts.partCount || 3)));
+  const targetPartDurationSec = Math.max(
+    60,
+    Math.min(90, Math.round(opts.targetPartDurationSec || 75))
+  );
+  const resolution: '720x1280' | '1080x1920' =
+    opts.resolution === '1080x1920' ? '1080x1920' : '720x1280';
+  const srtOffsetMs =
+    typeof opts.srtOffsetMs === 'number' && Number.isFinite(opts.srtOffsetMs)
+      ? Math.round(opts.srtOffsetMs)
+      : 0;
+  const srtDriftRatio =
+    typeof opts.srtDriftRatio === 'number' &&
+    Number.isFinite(opts.srtDriftRatio) &&
+    opts.srtDriftRatio >= 0.9 &&
+    opts.srtDriftRatio <= 1.1
+      ? opts.srtDriftRatio
+      : 1.0;
+
+  const rawSrt = String(opts.srtText || '').trim();
+  const parsedCues = rawSrt ? parseSrtToCuesMs(rawSrt) : [];
+  const lastCueEndMs = parsedCues.length ? parsedCues[parsedCues.length - 1].endMs : undefined;
+  const effectiveDurationMs =
+    typeof opts.durationMs === 'number' && Number.isFinite(opts.durationMs) && opts.durationMs > 1000
+      ? Math.round(opts.durationMs)
+      : lastCueEndMs;
+  const durationFormatted = effectiveDurationMs
+    ? formatMsToTimestamp(effectiveDurationMs)
+    : undefined;
+
+  const needsAlignedSrt =
+    parsedCues.length > 0 && (srtOffsetMs !== 0 || Math.abs(srtDriftRatio - 1.0) > 0.0001);
+  const alignedSrt = needsAlignedSrt
+    ? applySrtOffsetAndDrift(parsedCues, srtOffsetMs, srtDriftRatio, effectiveDurationMs)
+        .alignedSrtText
+    : '';
+
+  const srtZipFileName = 'subtitles.srt';
+  const files: string[] = [
+    'README.md',
+    'PROMPT_MAESTRO.md',
+    'movie_metadata.json',
+    'JSON_V3_SCHEMA.json',
+    'example_v3.json',
+  ];
+  if (rawSrt) files.push(srtZipFileName);
+  if (needsAlignedSrt && alignedSrt) files.push('subtitles_aligned.srt');
+
+  const masterPrompt = buildCineStudioV3MasterPrompt({
+    title,
+    year,
+    mediaType,
+    season: opts.season,
+    episode: opts.episode,
+    partCount,
+    targetPartDurationSec,
+    lang: opts.lang,
+    spoilerFree: opts.spoilerFree,
+    resolution,
+    durationMs: effectiveDurationMs,
+    fps: opts.fps,
+    srtOffsetMs,
+    videoId: opts.videoId,
+    srtFileName: rawSrt ? srtZipFileName : null,
+    hasVisualRefPack: false,
+  });
+
+  const exampleJson = buildCineStudioV3MinimalExample({
+    title,
+    year,
+    lang: opts.lang,
+    durationMs: effectiveDurationMs,
+    fps: opts.fps,
+    videoId: opts.videoId,
+    srtOffsetMs,
+    mode: 'lightweight_research',
+  });
+
+  const schemaText = loadSchemaJsonText();
+  const generatedAt = new Date().toISOString();
+
+  const movieMetadata = {
+    packType: 'lightweight_research',
+    schemaVersion: '3.0',
+    generatedAt,
+    title,
+    ...(year ? { year } : {}),
+    mediaType,
+    ...(opts.season ? { season: opts.season } : {}),
+    ...(opts.episode ? { episode: opts.episode } : {}),
+    language: opts.lang,
+    ...(effectiveDurationMs ? { durationMs: effectiveDurationMs, durationFormatted } : {}),
+    ...(opts.fps ? { fps: opts.fps } : {}),
+    ...(opts.width && opts.height ? { width: opts.width, height: opts.height } : {}),
+    ...(opts.videoId ? { videoId: opts.videoId } : {}),
+    ...(opts.provider ? { provider: opts.provider } : {}),
+    subtitles: {
+      included: Boolean(rawSrt),
+      originalFileName: opts.srtFileName || (rawSrt ? srtZipFileName : undefined),
+      cueCount: parsedCues.length,
+      ...(lastCueEndMs ? { lastCueEndMs, lastCueEndFormatted: formatMsToTimestamp(lastCueEndMs) } : {}),
+      srtOffsetMs,
+      srtDriftRatio,
+    },
+    exportDefaults: {
+      partCount,
+      targetPartDurationSec,
+      resolution,
+      aspectRatio: '9:16',
+      normalizeLUFS: -14,
+      audioProfile: 'neural_tts_and_dynamic_captions',
+    },
+  };
+
+  const readmeText = buildLightweightReadme({
+    title,
+    year,
+    partCount,
+    targetPartDurationSec,
+    hasSrt: Boolean(rawSrt),
+    srtFileName: srtZipFileName,
+    hasAlignedSrt: Boolean(needsAlignedSrt && alignedSrt),
+    durationFormatted,
+    fps: opts.fps,
+  });
+
+  const zip = new JSZip();
+  zip.file('README.md', readmeText);
+  zip.file('PROMPT_MAESTRO.md', masterPrompt);
+  zip.file('movie_metadata.json', JSON.stringify(movieMetadata, null, 2));
+  zip.file('JSON_V3_SCHEMA.json', schemaText);
+  zip.file('example_v3.json', JSON.stringify(exampleJson, null, 2));
+  if (rawSrt) {
+    zip.file(srtZipFileName, rawSrt);
+  }
+  if (needsAlignedSrt && alignedSrt) {
+    zip.file('subtitles_aligned.srt', alignedSrt);
+  }
+
+  const zipBuffer = await zip.generateAsync({
+    type: 'nodebuffer',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  });
+
+  const safeBase = slugifySafeFileBase(year ? `${title}_${year}` : title);
+  const fileName = `CineStudio_LightPack_${safeBase}.zip`;
+
+  const manifest: LightweightPackManifest = {
+    packType: 'lightweight_research',
+    schemaVersion: '3.0',
+    generatedAt,
+    movie: {
+      title,
+      year,
+      mediaType,
+      season: opts.season,
+      episode: opts.episode,
+      durationMs: effectiveDurationMs,
+      durationFormatted,
+      fps: opts.fps,
+      width: opts.width,
+      height: opts.height,
+      language: opts.lang,
+      videoId: opts.videoId,
+    },
+    subtitles: {
+      included: Boolean(rawSrt),
+      fileName: rawSrt ? srtZipFileName : undefined,
+      alignedFileName: needsAlignedSrt && alignedSrt ? 'subtitles_aligned.srt' : undefined,
+      cueCount: parsedCues.length,
+      lastCueEndMs,
+      srtOffsetMs,
+      srtDriftRatio,
+    },
+    workflow: {
+      partCount,
+      targetPartDurationSec,
+      resolution,
+      requiresVisualPack: false,
+      selectiveVerificationSupported: true,
+    },
+    files,
+    totalSizeBytes: zipBuffer.length,
+  };
+
+  return { zipBuffer, fileName, manifest };
+}
+
+/**
+ * Extracts keyframe JPEG previews ONLY for the specifically requested segments
+ * via fast FFmpeg input-seek (`-ss`), without downloading or scanning the entire movie.
+ */
+export async function extractSelectiveSegmentPreviews(
+  opts: ExtractSelectivePreviewsOptions
+): Promise<ExtractSelectivePreviewsResult> {
+  const startedAt = Date.now();
+  const src = String(opts.sourcePathOrUrl || '').trim();
+  if (!src) {
+    throw new Error('No video source available for selective preview');
+  }
+
+  const local = opts.isLocal ?? isLocalFilesystemPath(src);
+  const isRemoteHttp = /^https?:\/\//i.test(src);
+  if (!local && !isRemoteHttp) {
+    throw new Error('Selective preview requires a valid local file or HTTP(S) video source');
+  }
+
+  if (isRemoteHttp && !isLoopbackHttpUrl(src)) {
+    await validateSafeOutboundUrl(src);
+  }
+
+  const clampedSegments = (opts.segments || []).slice(0, MAX_SELECTIVE_SEGMENTS_PER_CALL);
+  if (clampedSegments.length === 0) {
+    return { results: [], elapsedMs: 0, succeededCount: 0, failedCount: 0 };
+  }
+
+  const resolvedOutDir = path.resolve(opts.outputDir);
+  fs.mkdirSync(resolvedOutDir, { recursive: true });
+
+  const maxConcurrency = Math.max(1, Math.min(3, Math.round(opts.maxConcurrency || 2)));
+  const ffmpegThreads = Math.max(1, Math.min(4, Math.round(opts.ffmpegThreads || 2)));
+  const timeoutMs = Math.max(4_000, Math.min(30_000, opts.timeoutMs || DEFAULT_PREVIEW_TIMEOUT_MS));
+
+  const results: SelectivePreviewSegmentResult[] = new Array(clampedSegments.length);
+  let cursor = 0;
+
+  const extractOne = async (
+    seg: SelectivePreviewSegmentRequest
+  ): Promise<SelectivePreviewSegmentResult> => {
+    const safeStart = Math.max(0, Number.isFinite(seg.startSec) ? seg.startSec : 0);
+    const safeDur = Math.max(0.4, Number.isFinite(seg.durationSec) ? seg.durationSec : 3);
+    const offsetInside = Math.min(safeDur * 0.4, Math.max(0.15, safeDur - 0.15));
+    const timestampSec = Number((safeStart + offsetInside).toFixed(2));
+    const safeSceneSlug = seg.sceneId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'seg';
+    const hash = crypto
+      .createHash('sha1')
+      .update(`${seg.sceneId}:${timestampSec}`)
+      .digest('hex')
+      .slice(0, 8);
+    const fileName = `sel_${safeSceneSlug}_${hash}.jpg`;
+    const filePath = path.resolve(resolvedOutDir, fileName);
+    if (!filePath.startsWith(resolvedOutDir + path.sep)) {
+      return {
+        sceneId: seg.sceneId,
+        ok: false,
+        timestampSec,
+        error: 'Invalid preview output path',
+      };
+    }
+
+    const args: string[] = [
+      '-y',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-threads',
+      String(ffmpegThreads),
+    ];
+    if (!local) {
+      args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '2');
+      if (opts.headersArgs?.length) {
+        args.push(...opts.headersArgs);
+      }
+    }
+    args.push(
+      '-ss',
+      timestampSec.toFixed(2),
+      '-i',
+      src,
+      '-frames:v',
+      '1',
+      '-vf',
+      'scale=480:-2:flags=fast_bilinear',
+      '-q:v',
+      '4',
+      filePath
+    );
+
+    try {
+      await runExecFileAsync(FFMPEG_BIN, args, timeoutMs, opts.signal);
+      const check = isValidJpegFile(filePath);
+      if (!check.ok) {
+        try {
+          if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+        } catch {
+          // Ignore cleanup error
+        }
+        return {
+          sceneId: seg.sceneId,
+          ok: false,
+          timestampSec,
+          error: 'No se pudo extraer un fotograma JPEG válido en ese timestamp.',
+        };
+      }
+      return {
+        sceneId: seg.sceneId,
+        ok: true,
+        timestampSec,
+        fileName,
+        filePath,
+        byteSize: check.byteSize,
+      };
+    } catch (err) {
+      try {
+        if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      } catch {
+        // Ignore cleanup error
+      }
+      return {
+        sceneId: seg.sceneId,
+        ok: false,
+        timestampSec,
+        error: err instanceof Error ? err.message.slice(0, 180) : 'FFmpeg preview failed',
+      };
+    }
+  };
+
+  const workers = Array.from(
+    { length: Math.min(maxConcurrency, clampedSegments.length) },
+    async () => {
+      while (cursor < clampedSegments.length) {
+        if (opts.signal?.aborted) break;
+        const idx = cursor++;
+        results[idx] = await extractOne(clampedSegments[idx]);
+      }
+    }
+  );
+
+  await Promise.all(workers);
+
+  const filledResults = results.map((r, idx) =>
+    r || {
+      sceneId: clampedSegments[idx].sceneId,
+      ok: false,
+      timestampSec: clampedSegments[idx].startSec,
+      error: 'Cancelled',
+    }
+  );
+  const succeededCount = filledResults.filter((r) => r.ok).length;
+  const failedCount = filledResults.length - succeededCount;
+
+  return {
+    results: filledResults,
+    elapsedMs: Date.now() - startedAt,
+    succeededCount,
+    failedCount,
+  };
+}

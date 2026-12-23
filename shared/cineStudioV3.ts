@@ -89,7 +89,17 @@ export type CineStudioV3CaptionPosition =
   | 'bottom_safe'
   | 'upper_middle';
 export type CineStudioV3CaptionAnimation = 'word_pop' | 'karaoke_sweep' | 'fade' | 'none';
-export type CineStudioV3VerificationStatus = 'frame_verified' | 'srt_inferred' | 'unverified';
+export type CineStudioV3VerificationStatus =
+  | 'frame_verified'
+  | 'selective_verified'
+  | 'research_inferred'
+  | 'srt_inferred'
+  | 'unverified';
+
+export function isVerifiedShotStatus(status?: string): boolean {
+  return status === 'frame_verified' || status === 'selective_verified';
+}
+
 export type CineStudioV3StoryBeatType =
   | 'premise'
   | 'inciting_incident'
@@ -107,7 +117,7 @@ export interface CineStudioV3SourceReference {
   srtOffsetMs?: number;
   srtDriftRatio?: number;
   referencePackVersion?: string;
-  mode?: 'visual_pack' | 'srt_only_limited';
+  mode?: 'lightweight_research' | 'visual_pack' | 'srt_only_limited';
 }
 
 export interface CineStudioV3StyleConfig {
@@ -628,7 +638,13 @@ const VALID_STORY_BEATS = new Set<string>([
   'climax',
   'resolution',
 ]);
-const VALID_VERIFICATION_STATUS = new Set<string>(['frame_verified', 'srt_inferred', 'unverified']);
+const VALID_VERIFICATION_STATUS = new Set<string>([
+  'frame_verified',
+  'selective_verified',
+  'research_inferred',
+  'srt_inferred',
+  'unverified',
+]);
 const VALID_FOCUS_TYPES = new Set<string>([
   'face',
   'person',
@@ -1205,6 +1221,7 @@ export interface ValidateCineStudioV3Context {
   sourceDurationSec?: number;
   validFrameIds?: ReadonlySet<string>;
   validSceneIds?: ReadonlySet<string>;
+  hasVisualReferencePack?: boolean;
   expectedVideoHash?: string;
   strictUnknownProperties?: boolean;
 }
@@ -1342,10 +1359,15 @@ function validateVerificationBlock(
   timestamp: string,
   ctx: ValidateCineStudioV3Context,
   requireVerifiedFrames: boolean,
+  sourceMode: CineStudioV3SourceReference['mode'] | undefined,
   issues: CineStudioV3QaIssue[]
 ): CineStudioV3Verification {
   const hasValidFrameSet = Boolean(ctx.validFrameIds && ctx.validFrameIds.size > 0);
   const hasValidSceneSet = Boolean(ctx.validSceneIds && ctx.validSceneIds.size > 0);
+  const noVisualPackDeclared =
+    sourceMode === 'lightweight_research' ||
+    sourceMode === 'srt_only_limited' ||
+    ctx.hasVisualReferencePack === false;
 
   if (sceneId && hasValidSceneSet && !ctx.validSceneIds!.has(sceneId)) {
     issues.push({
@@ -1368,7 +1390,7 @@ function validateVerificationBlock(
         timestamp,
         code: 'MISSING_VERIFICATION_BLOCK',
         message: 'Falta verification.status y qualityGate.requireVerifiedFrames está activo.',
-        suggestedAction: 'Añade verification: { status: "frame_verified", referenceIds: [...] }.',
+        suggestedAction: 'Añade verification: { status: "frame_verified", referenceIds: [...] } o usa previsualización selectiva.',
       });
     }
     return { status: 'unverified', referenceIds: [] };
@@ -1384,7 +1406,8 @@ function validateVerificationBlock(
       timestamp,
       code: 'INVALID_VERIFICATION_STATUS',
       message: `verification.status inválido: "${rawStatus}".`,
-      suggestedAction: 'Usa "frame_verified", "srt_inferred" o "unverified".',
+      suggestedAction:
+        'Usa "frame_verified", "selective_verified", "research_inferred", "srt_inferred" o "unverified".',
     });
   }
   const status = (
@@ -1395,7 +1418,19 @@ function validateVerificationBlock(
     : [];
 
   if (status === 'frame_verified') {
-    if (referenceIds.length === 0) {
+    if (noVisualPackDeclared && !hasValidFrameSet) {
+      issues.push({
+        severity: 'error',
+        part: partNum,
+        segmentId: segId,
+        timestamp,
+        code: 'FABRICATED_VERIFICATION_CLAIM',
+        message:
+          'No se puede declarar verification.status="frame_verified" sin un paquete de referencias visuales real.',
+        suggestedAction:
+          'Cambia verification.status a "research_inferred", "srt_inferred" o "unverified" con referenceIds: []. Nunca inventes verificaciones.',
+      });
+    } else if (referenceIds.length === 0) {
       issues.push({
         severity: 'error',
         part: partNum,
@@ -1416,20 +1451,36 @@ function validateVerificationBlock(
           code: 'FAKE_REFERENCE_ID',
           message: `Los referenceIds [${missingIds.join(', ')}] no existen en el paquete de referencia del vídeo.`,
           suggestedAction:
-            'Reemplaza los IDs falsos por frameIds reales de manifest.json/scene_index.json o solicita nuevas referencias.',
+            'Reemplaza los IDs falsos por frameIds reales de manifest.json/scene_index.json o marca "research_inferred"/"unverified".',
         });
       }
     }
-  } else if (requireVerifiedFrames) {
-    issues.push({
-      severity: 'error',
-      part: partNum,
-      segmentId: segId,
-      timestamp,
-      code: 'UNVERIFIED_SHOT_BLOCKED',
-      message: `Plano marcado como "${status}" con requireVerifiedFrames=true.`,
-      suggestedAction: 'Revisa los contact sheets, añade referenceIds reales y marca frame_verified.',
-    });
+  } else if (status === 'selective_verified') {
+    // Verified via on-demand selective preview in CineStudio
+  } else {
+    if (referenceIds.length > 0) {
+      issues.push({
+        severity: 'warning',
+        part: partNum,
+        segmentId: segId,
+        timestamp,
+        code: 'UNVERIFIED_WITH_REFERENCE_IDS',
+        message: `Plano "${status}" incluye referenceIds no verificados [${referenceIds.join(', ')}].`,
+        suggestedAction: 'Deja referenceIds: [] en planos no verificados visualmente.',
+      });
+    }
+    if (requireVerifiedFrames) {
+      issues.push({
+        severity: 'error',
+        part: partNum,
+        segmentId: segId,
+        timestamp,
+        code: 'UNVERIFIED_SHOT_BLOCKED',
+        message: `Plano marcado como "${status}" con requireVerifiedFrames=true.`,
+        suggestedAction:
+          'Desactiva requireVerifiedFrames para el flujo ligero o verifica el plano mediante previsualización selectiva.',
+      });
+    }
   }
 
   return {
@@ -2147,9 +2198,10 @@ export function validateCineStudioV3Script(
             tsLabel,
             ctx,
             requireVerifiedFrames,
+            sourceRef?.mode,
             issues
           );
-          if (verification.status === 'frame_verified') {
+          if (isVerifiedShotStatus(verification.status)) {
             verifiedShotsCount += 1;
           } else {
             unverifiedShotsCount += 1;
@@ -2247,9 +2299,10 @@ export function validateCineStudioV3Script(
           tsLabel,
           ctx,
           requireVerifiedFrames,
+          sourceRef?.mode,
           issues
         );
-        if (verification.status === 'frame_verified') {
+        if (isVerifiedShotStatus(verification.status)) {
           verifiedShotsCount += 1;
         } else {
           unverifiedShotsCount += 1;
@@ -2320,18 +2373,31 @@ export function validateCineStudioV3Script(
     });
   }
 
+  const isLightweightResearchMode = sourceRef?.mode === 'lightweight_research';
   const srtOnlyLimitedMode =
-    sourceRef?.mode === 'srt_only_limited' ||
-    (verifiedShotsCount === 0 && unverifiedShotsCount > 0);
-  if (srtOnlyLimitedMode && unverifiedShotsCount > 0) {
+    !isLightweightResearchMode &&
+    (sourceRef?.mode === 'srt_only_limited' ||
+      (verifiedShotsCount === 0 && unverifiedShotsCount > 0));
+
+  if (isLightweightResearchMode) {
+    issues.push({
+      severity: 'info',
+      part: 0,
+      segmentId: 'verification',
+      code: 'LIGHTWEIGHT_RESEARCH_MODE',
+      message: `Flujo ligero sin paquete visual completo: ${verifiedShotsCount} plano(s) verificado(s) y ${unverifiedShotsCount} plano(s) por investigación externa / SRT.`,
+      suggestedAction:
+        'Opcionalmente usa la previsualización selectiva de segmentos antes de renderizar para verificar los planos clave.',
+    });
+  } else if (srtOnlyLimitedMode && unverifiedShotsCount > 0) {
     issues.push({
       severity: 'warning',
       part: 0,
       segmentId: 'verification',
       code: 'SRT_ONLY_UNVERIFIED_MODE',
-      message: `${unverifiedShotsCount} plano(s) sin verificación visual (unverified / modo limitado SRT).`,
+      message: `${unverifiedShotsCount} plano(s) sin verificación visual (${verifiedShotsCount} verificado(s)).`,
       suggestedAction:
-        'Revisa el paquete visual (contact sheets) y cita referenceIds reales para verificación visual.',
+        'Puedes continuar directamente con el render selectivo o usar la previsualización selectiva opcional en los planos clave.',
     });
   }
 
@@ -2475,6 +2541,7 @@ export function buildCineStudioV3MinimalExample(opts?: {
   sampleStartMs?: number;
   sampleSceneId?: string;
   sampleFrameId?: string;
+  mode?: 'lightweight_research' | 'visual_pack' | 'srt_only_limited';
 }): CineStudioV3Script {
   const isEn = opts?.lang === 'EN';
   const durationMs =
@@ -2494,8 +2561,13 @@ export function buildCineStudioV3MinimalExample(opts?: {
   const shot1End = Math.min(durationSec - 0.5, shot1Start + Math.min(4, Math.max(1.5, durationSec * 0.25)));
   const shot2Start = Math.min(durationSec - 1.5, shot1End + 0.5);
   const shot2End = Math.min(durationSec - 0.2, shot2Start + Math.min(4.5, Math.max(1.2, durationSec * 0.25)));
-  const scene1 = opts?.sampleSceneId || 'scene_001';
   const sampleFrameId = opts?.sampleFrameId?.trim() || '';
+  const effectiveMode: 'lightweight_research' | 'visual_pack' | 'srt_only_limited' =
+    opts?.mode || (sampleFrameId ? 'visual_pack' : 'lightweight_research');
+  const scene1 =
+    effectiveMode === 'visual_pack' && opts?.sampleSceneId?.trim()
+      ? opts.sampleSceneId.trim()
+      : undefined;
 
   return {
     schemaVersion: '3.0',
@@ -2508,7 +2580,7 @@ export function buildCineStudioV3MinimalExample(opts?: {
       durationMs,
       fps: realFps,
       srtOffsetMs: typeof opts?.srtOffsetMs === 'number' ? Math.round(opts.srtOffsetMs) : 0,
-      mode: 'visual_pack',
+      mode: effectiveMode,
     },
     style: {
       aspectRatio: '9:16',
@@ -2575,16 +2647,22 @@ export function buildCineStudioV3MinimalExample(opts?: {
               {
                 start: formatSecToTimestamp(shot1Start),
                 end: formatSecToTimestamp(Math.max(shot1Start + 0.5, shot1End)),
-                sceneId: scene1,
+                ...(scene1 ? { sceneId: scene1 } : {}),
                 camera: 'smart_follow',
                 framing: 'smart_crop',
                 transition: 'cut',
-                visualIntent: isEn ? 'Subject entering frame' : 'Sujeto principal entrando en plano',
+                visualIntent: isEn ? 'Opening action inferred from research + SRT' : 'Acción inicial deducida de investigación y SRT',
                 focus: { type: 'person', position: 'center', x: 0.5, y: 0.45 },
                 playbackRate: 1.0,
                 verification: sampleFrameId
                   ? { status: 'frame_verified', referenceIds: [sampleFrameId] }
-                  : { status: 'unverified', referenceIds: [] },
+                  : {
+                      status: 'research_inferred',
+                      referenceIds: [],
+                      note: isEn
+                        ? 'Inferred from online research and SRT timestamps; not frame-inspected.'
+                        : 'Deducido de investigación online y SRT; pendiente de previsualización selectiva opcional.',
+                    },
               },
             ],
           },
@@ -2593,14 +2671,18 @@ export function buildCineStudioV3MinimalExample(opts?: {
             type: 'clip',
             start: formatSecToTimestamp(shot2Start),
             end: formatSecToTimestamp(Math.max(shot2Start + 0.5, shot2End)),
-            sceneId: scene1,
+            ...(scene1 ? { sceneId: scene1 } : {}),
             dialogue: isEn ? 'We are out of time.' : 'Se nos acaba el tiempo.',
-            reason: isEn ? 'Key original dialogue line' : 'Frase clave con audio original',
+            reason: isEn ? 'Key original dialogue line from SRT' : 'Frase clave con audio original del SRT',
             camera: 'static',
             framing: 'cinematic_hybrid',
             audioMode: 'original',
             focus: { type: 'two_subjects', position: 'center', x: 0.5, y: 0.45 },
-            verification: { status: 'unverified', referenceIds: [] },
+            verification: {
+              status: 'srt_inferred',
+              referenceIds: [],
+              note: isEn ? 'Exact SRT dialogue window without frame inspection.' : 'Ventana exacta del SRT sin fotograma inspeccionado.',
+            },
           },
         ],
         cliffhanger: isEn
@@ -2652,6 +2734,8 @@ export interface BuildV3MasterPromptOptions {
 
 /**
  * Deterministic template interpolation for the external AI Master Prompt V3.
+ * Default workflow: Lightweight Package (metadata + SRT + exhaustive online visual/plot research, ZERO full movie download).
+ * Optional advanced mode: Visual Reference Pack (contact sheets + scene_index.json).
  * Zero internal generative AI calls.
  */
 export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions): string {
@@ -2680,7 +2764,13 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
     ? opts.manifestSummary.files.map((f) => `  - ${f}`).join('\n')
     : hasRefPack
       ? '  - README.md\n  - manifest.json\n  - movie_metadata.json\n  - scene_index.json\n  - frame_index.json\n  - coverage_report.json\n  - subtitles.srt\n  - contact_sheets/sheet_001.jpg (+)\n  - JSON_V3_SCHEMA.json\n  - example_v3.json'
-      : `  - ${opts.srtFileName || 'subtitles.srt'} (MODO LIMITADO SIN CONTACT SHEETS)`;
+      : [
+          '  - README.md',
+          '  - movie_metadata.json (title, year, duration, FPS, SRT offset)',
+          `  - ${opts.srtFileName || 'subtitles.srt'} (complete timestamped subtitles)`,
+          '  - JSON_V3_SCHEMA.json',
+          '  - example_v3.json',
+        ].join('\n');
 
   const minimalJson = JSON.stringify(
     buildCineStudioV3MinimalExample({
@@ -2692,6 +2782,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       videoId: opts.videoId,
       videoHash: opts.videoHash,
       srtOffsetMs: opts.srtOffsetMs,
+      mode: hasRefPack ? 'visual_pack' : 'lightweight_research',
     }),
     null,
     2
@@ -2699,7 +2790,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
 
   if (isEn) {
     return [
-      `# CINESTUDIO PRO 3.0 — EXTERNAL AI MASTER PROMPT`,
+      `# CINESTUDIO PRO 3.0 — EXTERNAL AI MASTER PROMPT (${hasRefPack ? 'ADVANCED VISUAL PACK' : 'LIGHTWEIGHT RESEARCH + SRT'})`,
       ``,
       `Act as an expert vertical video recap screenwriter and technical editor.`,
       `Work: ${workLabel}`,
@@ -2707,24 +2798,26 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       `Default output format: 9:16 vertical, ${resolution}, lightweight H.264/AAC, -14 LUFS / -1 dBTP.`,
       `Video metadata: duration=${durationLabel}, fps=${opts.fps ?? 24}, srtOffsetMs=${opts.srtOffsetMs ?? 0}${opts.videoId ? `, videoId=${opts.videoId}` : ''}${opts.videoHash ? `, videoHash=${opts.videoHash}` : ''}.`,
       ``,
-      `## ATTACHED REFERENCE MATERIAL`,
+      `## ATTACHED PACKAGE FILES`,
       filesList,
       opts.manifestSummary
         ? `Available visual index: ${opts.manifestSummary.scenesCount} detected shots, ${opts.manifestSummary.framesCount} timestamped frames across ${opts.manifestSummary.sheetsCount} contact sheet(s).`
         : '',
       ``,
       `## MANDATORY STEPS BEFORE WRITING JSON`,
-      `1. **Online research first**: Research reliable sources for ${workLabel} (complete plot, character names, key twists, and real ending). Resolve any discrepancy against the SRT.`,
-      `2. **Cross-check SRT + Visual References**: Never invent timestamps, never cut outside the real duration (${durationLabel}), and never claim "frame_verified" unless you actually inspected a frameId from the attached contact sheets / scene_index.json. Do not equate a single still frame with full-interval proof. If essential visual references are missing or unreadable, ASK the user for additional interval references BEFORE delivering a supposedly verified script.`,
-      `3. **SRT-only limited mode**: If only the .srt is available (no contact sheets), set sourceReference.mode="srt_only_limited" and mark every shot verification.status="unverified" (or "srt_inferred") with empty referenceIds.`,
+      `1. **Exhaustive online research first**: Search reliable sources online for ${workLabel} — complete plot, exact character names, iconic visual scenes, cinematography/framing cues, key twists, and real ending. Cross-check every timing against the attached .SRT.`,
+      hasRefPack
+        ? `2. **Cross-check SRT + Visual References**: Never invent timestamps, never cut outside the real duration (${durationLabel}), and ONLY mark "frame_verified" when citing real frameIds inspected in the attached contact sheets / scene_index.json.`
+        : `2. **Honest verification without visual pack (NEVER invent verifications)**: Set "sourceReference": { "mode": "lightweight_research", "durationMs": ${opts.durationMs ?? 5400000}, "fps": ${opts.fps ?? 24}, "srtOffsetMs": ${opts.srtOffsetMs ?? 0} }. Mark every shot honestly as "research_inferred" (deduced from online visual research + SRT), "srt_inferred" (dialogue window from SRT), or "unverified", ALWAYS with "referenceIds": []. NEVER declare "frame_verified" and NEVER invent frameIds or sceneIds.`,
+      `3. **Timestamp integrity**: Use HH:MM:SS.mmm aligned with the attached .SRT and never exceed the real duration (${durationLabel}). Avoid studio logos, intro credits, and end credits.`,
       `4. **Plan the FULL narrative arc first**: Divide into ${partCount} chronological parts by real story beats (premise, inciting_incident, conflict, midpoint, twist, climax, resolution) — NEVER by rigid SRT percentages. Every part must move the story forward, and Part ${partCount} MUST include the real ending (never end mid-story).`,
       `5. **Pacing & Retentive Editing**:`,
       `   - Target ~${partDurSec}s per part (60–90s), ~14–22 blocks, ~85% narration / ~15% original dialogue clips measured BY DURATION (not segment count).`,
       `   - First 0–3s of Part 1: immediate hook in action or tension. Optional initial flashforward allowed (<=3.0s) ONLY when explicitly flagged "isFlashforward": true on the opening segment/visual.`,
-      `   - Narration blocks: 1 natural conversational sentence spanning 1–5 shots (approx. 3–8s), zero filler greetings, zero studio logos/credits. Real audio duration is synthesized first by the engine.`,
+      `   - Narration blocks: 1 natural conversational sentence spanning 1–5 shots (approx. 3–8s), zero filler greetings, zero studio logos/credits.`,
       `   - Original clips: 3–8s with exact SRT dialogue, "audioMode": "original", zero narrator overlap.`,
-      `   - Explicit framing & focus: use "smart_crop", "full_vertical", "cinematic_hybrid" (for two subjects or wide action), "blurred_background", or "original_cinema". Provide normalized focus.x/y (0..1) or keyframes whenever the subject is off-center; the engine has NO internal semantic vision AI.`,
-      `6. **TikTok SEO per part**: description <= 280 chars, 5–8 valid #hashtags (no invented popularity claims), pinnedComment. NEVER claim "Part X is already posted/live" unless confirmed.`,
+      `   - Framing & focus: use "smart_crop", "full_vertical", "cinematic_hybrid" (for two subjects or wide action), "blurred_background", or "original_cinema". Use safe default center focus when unverified; the user can optionally inspect & refine individual segments via Selective Preview.`,
+      `6. **TikTok SEO per part**: description <= 280 chars, 5–8 valid #hashtags, pinnedComment. NEVER claim "Part X is already posted/live" unless confirmed.`,
       `7. **Strict Output Format**: Return ONLY valid, complete CineStudio JSON V3 (no markdown fences, no commentary, or deliver as a downloadable .json file). Validate every field against JSON_V3_SCHEMA.json.`,
       ``,
       `## REFERENCE JSON V3 STRUCTURE`,
@@ -2735,7 +2828,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
   }
 
   return [
-    `# CINESTUDIO PRO 3.0 — PROMPT MAESTRO PARA IA EXTERNA`,
+    `# CINESTUDIO PRO 3.0 — PROMPT MAESTRO PARA IA EXTERNA (${hasRefPack ? 'MODO AVANZADO CON REFERENCIAS VISUALES' : 'FLUJO LIGERO: INVESTIGACIÓN ONLINE + SRT'})`,
     ``,
     `Actúa como guionista y editor técnico senior de resúmenes verticales (9:16) de alto ritmo para TikTok/Reels/Shorts.`,
     `Obra: ${workLabel}`,
@@ -2743,39 +2836,37 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
     `Salida por defecto: 9:16 vertical, ${resolution}, perfil ligero H.264/AAC, -14 LUFS integrados / -1 dBTP.`,
     `Metadatos reales del vídeo: duración=${durationLabel}, fps=${opts.fps ?? 24}, srtOffsetMs=${opts.srtOffsetMs ?? 0}${opts.videoId ? `, videoId=${opts.videoId}` : ''}${opts.videoHash ? `, videoHash=${opts.videoHash}` : ''}.`,
     ``,
-    `## ARCHIVOS DE REFERENCIA DISPONIBLES`,
+    `## ARCHIVOS DEL PAQUETE ADJUNTO`,
     filesList,
     opts.manifestSummary
-      ? `Índice visual real: ${opts.manifestSummary.scenesCount} planos detectados, ${opts.manifestSummary.framesCount} fotogramas con timestamp en ${opts.manifestSummary.sheetsCount} contact sheet(s).`
+      ? `Índice visual opcional: ${opts.manifestSummary.scenesCount} planos detectados, ${opts.manifestSummary.framesCount} fotogramas en ${opts.manifestSummary.sheetsCount} contact sheet(s).`
       : '',
     ``,
     `## REGLAS OBLIGATORIAS (LÉELAS ANTES DE ESCRIBIR EL JSON)`,
-    `1. **Investigación online obligatoria**: Investiga primero fuentes fiables sobre ${workLabel} (trama completa, nombres exactos de personajes, giros clave y desenlace real). Contrasta cualquier discrepancia con el archivo .SRT.`,
-    `2. **Cruce estricto entre investigación, SRT y referencias visuales**:`,
-    `   - Usa HH:MM:SS.mmm referidos al vídeo original y nunca excedas la duración real (${durationLabel}). Evita logos, intros de estudio y créditos finales.`,
-    `   - Cita en verification.referenceIds únicamente frameIds reales visibles en los contact sheets / scene_index.json.`,
-    `   - NO confundas un fotograma puntual con la verificación completa de todo un intervalo ni marques "frame_verified" lo que no hayas visto.`,
-    `   - Si no puedes abrir los archivos, no puedes investigar la obra o te faltan fotogramas clave de un tramo importante, PIDE al usuario las referencias faltantes antes de entregar un guion supuestamente verificado.`,
-    `   - Si solo dispones del .SRT (sin contact sheets), activa modo limitado explícito: "sourceReference": { "mode": "srt_only_limited" } y marca los planos como "verification": { "status": "unverified", "referenceIds": [] }.`,
-    `3. **Planifica el ARCO COMPLETO antes de escribir segmentos**:`,
+    `1. **Investigación online exhaustiva obligatoria**: Investiga a fondo ${workLabel} en fuentes fiables online (trama completa, nombres exactos de personajes, escenas visualmente icónicas, puesta en escena/fotografía, giros clave y desenlace real). Busca toda la información visual disponible online y crúzala con los diálogos y tiempos exactos del .SRT adjunto.`,
+    hasRefPack
+      ? `2. **Verificación visual honesta (con paquete visual opcional)**: Cita en verification.referenceIds únicamente frameIds reales visibles en los contact sheets / scene_index.json. NO marques "frame_verified" lo que no hayas inspeccionado.`
+      : `2. **Verificación honesta sin paquete visual (NUNCA inventes verificaciones)**:\n   - Declara "sourceReference": { "mode": "lightweight_research", "durationMs": ${opts.durationMs ?? 5400000}, "fps": ${opts.fps ?? 24}, "srtOffsetMs": ${opts.srtOffsetMs ?? 0} }.\n   - Diferencia honestamente los planos no verificados: usa "verification": { "status": "research_inferred", "referenceIds": [], "note": "..." } (cuando combinas investigación visual online + SRT), "srt_inferred" (ventana exacta de diálogo del SRT) o "unverified".\n   - PROHIBIDO marcar "frame_verified" o inventar frameIds/sceneIds inexistentes; CineStudio rechazará cualquier verificación fabricada. Después de importar, el usuario podrá verificar selectivamente los segmentos elegidos si lo desea.`,
+    `3. **Tiempos exactos dentro de la duración real**: Usa HH:MM:SS.mmm alineados al .SRT y nunca superes la duración real (${durationLabel}). Evita logos de productora, intros largas y créditos finales.`,
+    `4. **Planifica el ARCO COMPLETO antes de escribir segmentos**:`,
     `   - Divide la película en ${partCount} partes cronológicas por acontecimientos reales (storyBeats: premise, inciting_incident, conflict, midpoint, twist, climax, resolution), NUNCA por porcentajes rígidos del .SRT.`,
     `   - Cada parte debe aportar avance narrativo real. La Parte ${partCount} DEBE cerrar la historia con el desenlace real (sin cliffhanger artificial ni quedarse a mitad de trama).`,
-    `4. **Ritmo, retención y correspondencia voz-imagen**:`,
+    `5. **Ritmo, retención y correspondencia voz-imagen**:`,
     `   - Objetivo orientativo: ${partDurSec}s por parte (60–90 s), 14–22 bloques orientativos, 85% narración / 15% diálogo original MEDIDO POR DURACIÓN (no por número de segmentos).`,
     `   - Primeros 0–3 s: acción o imagen potente + frase gancho inmediata, sin saludos ni intros lentas.`,
     `   - Orden cronológico por defecto. Se permite un único flashforward inicial opcional (<= 3.0 s) SOLO en el primer segmento de Parte 1 marcado explícitamente con "isFlashforward": true.`,
     `   - Bloques "narrator": una frase continua natural en ${opts.lang === 'LAT' ? 'español latino natural' : 'español de España natural'}, sin muletillas, sobre 1–5 planos (3–8 s orientativos). Calcula la longitud por palabras (~2.7 palabras/s) para que quepa en los planos. Añade "emphasisWords" coherentes.`,
     `   - Bloques "clip": diálogo original exacto del .SRT (3–8 s habituales; si dura más, añade "durationExceptionReason"), "audioMode": "original", sin narrador encima.`,
-    `5. **Reencuadre vertical explícito (sin IA visual interna en CineStudio)**:`,
-    `   - Usa "framing": "smart_crop" | "full_vertical" | "cinematic_hybrid" (ideal para 2 personajes o planos amplios) | "blurred_background" | "original_cinema".`,
+    `6. **Reencuadre vertical explícito (sin IA visual interna en CineStudio)**:`,
+    `   - Usa "framing": "smart_crop" | "full_vertical" | "cinematic_hybrid" (recomendado para 2 personajes o planos amplios) | "blurred_background" | "original_cinema".`,
     `   - Usa "camera": "static" | "slow_zoom_in" | "slow_zoom_out" | "pan_center" | "pan_left" | "pan_right" | "smart_follow" | "detail_focus" | "auto".`,
-    `   - Cuando el sujeto esté desplazado a izquierda/derecha o se mueva, indica "focus": { "type", "position", "x", "y", "keyframes" } en coordenadas normalizadas 0..1. Un "target" textual sin x/y provocará fallback geométrico.`,
-    `6. **SEO de TikTok por parte**:`,
+    `   - Si no has visto el plano real, usa un encuadre seguro centrado ("position": "center", "x": 0.5, "y": 0.45) o "cinematic_hybrid"; el editor permite afinar el foco en la previsualización selectiva opcional.`,
+    `7. **SEO de TikTok por parte**:`,
     `   - "tiktok.description": máx. 280 caracteres.`,
     `   - "tiktok.hashtags": 5 a 8 hashtags válidos (#SinEspacios), sin afirmar popularidad no comprobada.`,
     `   - "tiktok.pinnedComment": pregunta o comentario fijado específico de esa parte.`,
     `   - NUNCA afirmes que la siguiente parte ya está publicada/subida si no lo sabes.`,
-    `7. **Formato de entrega estricto**:`,
+    `8. **Formato de entrega estricto**:`,
     `   - Devuelve ÚNICAMENTE el JSON V3 válido y completo (sin bloques markdown \`\`\`, sin explicaciones antes ni después, o como archivo .json descargable).`,
     `   - Valida contra JSON_V3_SCHEMA.json (sin propiedades desconocidas, IDs únicos p1_s1..., end > start, schemaVersion: "3.0").`,
     ``,

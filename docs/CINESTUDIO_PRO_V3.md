@@ -6,34 +6,28 @@ CineStudio Pro 3.0 is a **deterministic local media preparation, validation, ref
 
 - **Zero internal LLMs, zero vision/embedding/semantic ML models, and zero automatic external AI API calls**.
 - The **only** neural component kept is the pre-existing TTS synthesizer (`edge-tts-universal` via `server/services/neuralEdgeTts.ts`) used exclusively to voice the narrator text supplied in the user-imported JSON.
-- All creative scripting, scene understanding, and focus coordinate choices are performed **manually by the user in their external AI** using the downloadable **Visual Reference Package V3** and **Master Prompt V3**.
+- All creative scripting, online visual/plot research, and editorial decisions are performed **manually by the user in their external AI** using the instant downloadable **Lightweight Script Pack (.ZIP)** (`lightweight_research` mode). The legacy full-movie **Visual Reference Package V3** (contact sheets) remains available strictly as a collapsed optional advanced tool.
 
 ---
 
-## 2. End-to-End Manual Workflow
+## 2. Default Lightweight End-to-End Workflow (Zero Full-Movie Download)
 
-1. **Load Movie & Subtitles**: Load video source + `.srt` (uploaded or auto-extracted).
-2. **SRT Offset / Drift Alignment**: Verify alignment at 5 checkpoints (`POST /api/cinestudio/srt-offset-preview`) and adjust `srtOffsetMs` / `srtDriftRatio` before generating the reference pack.
-3. **Generate Visual Reference Package V3** (`POST /api/cinestudio/projects/:id/reference-pack`):
-   - Extracts technical metadata via `ffprobe` (duration, resolution, FPS, timebase, codecs).
-   - Detects shot cuts deterministically using FFmpeg `scdet` + uniform fallback coverage so **silent scenes with zero dialogue are never dropped**.
-   - Builds **annotated contact sheets** (`contact_sheets/sheet_001.jpg`…) stamping each tile with `frameId`, exact `HH:MM:SS.mmm`, and `sceneId`.
-   - Emits `PROMPT_MAESTRO.md`, `subtitles.srt`, `subtitles_aligned.srt`, `movie_metadata.json`, `manifest.json`, `scene_index.json`, `scenes.json`, `JSON_V3_SCHEMA.json`, and `example_v3.json`.
-   - When payload exceeds `budgetMb`, splits chronologically into `reference_pack_v3_vol1.zip`, `vol2.zip`, … while preserving the ending.
-   - Supports cancellation (`POST /api/cinestudio/projects/:id/reference-pack/cancel`) and safe individual file downloads (`GET /api/cinestudio/projects/:id/reference-pack/file?file=...`).
-4. **External AI Authoring**: User attaches the Reference Pack ZIP (or individual contact sheets + aligned SRT + Master Prompt) to their external AI and obtains a **JSON V3** (`schemaVersion: "3.0"`).
-5. **Import, Auto-Migration & Pre-Render Quality Gate**:
-   - Imports **V1**, **V2**, and **V3** JSON via explicit deterministic migrators (`migrateV1ToV3`, `migrateV2ToV3`, `parseExternalRecapScriptJson`).
-   - Validates against V3 rules (`validateCineStudioV3Script` + `buildProjectV3QaReport`) checking schema strictness, timestamp bounds, real `validFrameIds`/`validSceneIds` cross-checks, opening flashforward rule (≤ 3s allowed; mid-story chronology regression rejected), TikTok SEO limits (≤ 280 chars, no unverified "parte 2 ya está publicada" claims), and post-TTS narration overflow (`NARRATION_OVERFLOW_REQUIRES_EXTERNAL_REPAIR`).
-   - Blocks render when objective `error` issues exist (with optional explicit override or 1-click **Repair Prompt** export via `GET /api/cinestudio/projects/:id/repair-prompt`).
-6. **Framing Preview & Independent Part Rendering**:
-   - 9:16 Safe Zone overlay (`Guías`) in preview for TikTok/Reels/Shorts + focus marker.
-   - Default export profile: **720×1280 (9:16)**, H.264 (`libx264`, `yuv420p`, `SAR 1:1`, `+faststart`), CRF 24 (`light`, ~12–20 MB/min), AAC 128 kbps, two-pass EBU R128 `-14 LUFS` / `-1.0 dBTP` loudness normalization.
-   - User-selected resolution always overrides JSON `export.resolution`.
-   - Supports **1 to 6 parts**, single-part re-render (`POST /api/cinestudio/projects/:id/render` with `{ partNumber }`) leaving untouched parts and their QC intact, and silent-video `visuals[]` fallback (`anullsrc`).
-7. **Post-Render Technical QC & Export ZIP**:
-   - Runs real `ffprobe` + EBU R128 loudness measurement (`runTechnicalPartQc`) per rendered part.
-   - Export ZIP bundles all rendered MP4 parts + `qa_report.json` + `optimized_script_v3.json` + `tiktok_seo.json`.
+1. **Select Movie & Probe Metadata (`POST /api/cinestudio/lightweight-probe`)**:
+   - Select movie/series, run fast header-only `ffprobe` (duration, FPS, resolution — never downloads the full movie), and load/align `.srt` (`POST /api/cinestudio/srt-offset-preview`).
+2. **Download Instant Lightweight Pack (`POST /api/cinestudio/lightweight-pack`)**:
+   - Generates a `< 1s` `.zip` (`CineStudio_LightPack_<title>.zip`) containing: `README.md`, `PROMPT_MAESTRO.md`, `movie_metadata.json`, `subtitles.srt` (plus `subtitles_aligned.srt` when offset/drift is configured), `JSON_V3_SCHEMA.json`, and `example_v3.json`.
+   - Zero full-video downloads, zero mosaics, zero mass frame extraction.
+3. **External AI Authoring (`lightweight_research`)**:
+   - External AI researches the movie exhaustively online (scenes, visual info, cinematography), analyzes the SRT timestamps, and returns a technical **JSON V3** (`sourceReference.mode = "lightweight_research"`).
+   - Strict anti-fabrication rule: external AI MUST mark shots honestly (`research_inferred`, `srt_inferred`, or `unverified` with `referenceIds: []`) and MUST NEVER claim `frame_verified` without a visual reference pack (`FABRICATED_VERIFICATION_CLAIM` error).
+4. **Import & Validate JSON V3**:
+   - Imports **V1**, **V2**, and **V3** JSON via deterministic migrators (`migrateV1ToV3`, `migrateV2ToV3`, `parseExternalRecapScriptJson`) and clearly reports verified vs unverified shot counts.
+5. **Optional Selective Preview & Verification (`POST /api/cinestudio/projects/:id/selective-preview`, `POST /api/cinestudio/projects/:id/scenes/:sceneId/verify`)**:
+   - Extracts JPEG keyframes ONLY for chosen segments via fast FFmpeg input-seek (`-ss`), allowing optional visual check, focal adjustment (`Izq`/`Centro`/`Der`), and honest `selective_verified` marking without scanning the entire movie.
+6. **Selective Fragment Render (`720x1280`, 3 Parts × 60–90s)**:
+   - Renders ONLY the required fragments via FFmpeg (no mandatory full download), keeping neural narration, dynamic karaoke captions, and two-pass EBU R128 `-14 LUFS` / `-1.0 dBTP` loudness normalization, on the independent multimedia worker (`CINESTUDIO_ROLE=worker`).
+7. **Optional Advanced Tool — Full Visual Reference Pack V3**:
+   - Retained untouched under a collapsed `<details>` panel (`POST /api/cinestudio/projects/:id/reference-pack`) for users who explicitly want full-movie contact sheets + Quality Gate; never required.
 
 ---
 

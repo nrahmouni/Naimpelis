@@ -4,17 +4,16 @@
   "year": 2024,
   "language": "es-ES",
   "sourceReference": {
-    "videoId": "demo_video_001",
-    "durationMs": 120000,
+    "durationMs": 5400000,
     "fps": 24,
     "srtOffsetMs": 0,
-    "mode": "visual_pack"
+    "mode": "lightweight_research"
   },
   "style": {
     "aspectRatio": "9:16",
     "resolution": "720x1280",
     "framing": "smart_crop",
-    "colorGrade": "topaz_4k_crisp",
+    "colorGrade": "none",
     "safeZone": "tiktok"
   },
   "captions": {
@@ -67,7 +66,7 @@
     {
       "part": 1,
       "hookTitle": "Cada segundo cuenta",
-      "targetDuration": 22,
+      "targetDuration": 75,
       "storyBeats": [
         {
           "beatType": "premise",
@@ -76,7 +75,7 @@
         },
         {
           "beatType": "resolution",
-          "summary": "Decisión final que cierra el arco de prueba",
+          "summary": "Decisión final que cierra el arco de ejemplo",
           "segmentIds": ["p1_s3"]
         }
       ],
@@ -91,14 +90,17 @@
             {
               "start": "00:00:02.000",
               "end": "00:00:06.500",
-              "sceneId": "scene_001",
               "camera": "slow_zoom_in",
               "framing": "smart_crop",
               "transition": "cut",
-              "visualIntent": "Plano inicial con el sujeto a la izquierda",
-              "focus": { "type": "person", "position": "left", "x": 0.28, "y": 0.45 },
+              "visualIntent": "Plano inicial deducido del guion y SRT",
+              "focus": { "type": "person", "position": "center", "x": 0.5, "y": 0.45 },
               "playbackRate": 1.0,
-              "verification": { "status": "unverified", "referenceIds": [] }
+              "verification": {
+                "status": "research_inferred",
+                "referenceIds": [],
+                "note": "Basado en investigación online y subtítulos SRT; pendiente de previsualización selectiva opcional."
+              }
             }
           ]
         },
@@ -107,14 +109,17 @@
           "type": "clip",
           "start": "00:00:10.000",
           "end": "00:00:14.000",
-          "sceneId": "scene_002",
           "dialogue": "No podemos detenernos ahora.",
-          "reason": "Diálogo clave con tensión real",
+          "reason": "Diálogo clave del SRT con tensión real",
           "camera": "static",
           "framing": "cinematic_hybrid",
           "audioMode": "original",
           "focus": { "type": "two_subjects", "position": "center", "x": 0.5, "y": 0.45 },
-          "verification": { "status": "unverified", "referenceIds": [] }
+          "verification": {
+            "status": "srt_inferred",
+            "referenceIds": [],
+            "note": "Intervalo exacto del SRT sin fotograma inspeccionado."
+          }
         },
         {
           "id": "p1_s3",
@@ -126,20 +131,10 @@
             {
               "start": "00:00:20.000",
               "end": "00:00:25.000",
-              "sceneId": "scene_003",
               "camera": "pan_right",
               "framing": "smart_crop",
               "transition": "cut",
-              "focus": {
-                "type": "person",
-                "position": "custom",
-                "x": 0.35,
-                "y": 0.5,
-                "keyframes": [
-                  { "timeOffsetSec": 0, "x": 0.3, "y": 0.5, "zoom": 1.0 },
-                  { "timeOffsetSec": 4.5, "x": 0.72, "y": 0.5, "zoom": 1.06 }
-                ]
-              },
+              "focus": { "type": "person", "position": "center", "x": 0.5, "y": 0.45 },
               "playbackRate": 1.0,
               "verification": { "status": "unverified", "referenceIds": [] }
             }

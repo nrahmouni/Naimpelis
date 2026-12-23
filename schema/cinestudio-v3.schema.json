@@ -37,8 +37,9 @@
         "referencePackVersion": { "type": "string", "maxLength": 32 },
         "mode": {
           "type": "string",
-          "enum": ["visual_pack", "srt_only_limited"],
-          "default": "visual_pack"
+          "enum": ["lightweight_research", "visual_pack", "srt_only_limited"],
+          "default": "lightweight_research",
+          "description": "lightweight_research = metadata + SRT + online visual research (default, no full movie download); visual_pack = optional advanced contact sheets; srt_only_limited = SRT only."
         }
       }
     },
@@ -269,10 +270,17 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["status"],
+      "description": "Honest shot verification state. NEVER invent frame_verified or referenceIds without real extracted frames.",
       "properties": {
         "status": {
           "type": "string",
-          "enum": ["frame_verified", "srt_inferred", "unverified"],
+          "enum": [
+            "frame_verified",
+            "selective_verified",
+            "research_inferred",
+            "srt_inferred",
+            "unverified"
+          ],
           "default": "unverified"
         },
         "referenceIds": {

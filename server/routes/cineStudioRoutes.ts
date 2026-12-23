@@ -19,6 +19,7 @@ import {
   cancelCineStudioRender,
   deleteCineStudioProject,
   generateProjectReferencePackV3,
+  generateProjectSelectivePreviews,
   generateScenePreviewClip,
   getCineStudioProject,
   getProjectReferencePackStatus,
@@ -27,17 +28,21 @@ import {
   listCineStudioProjects,
   patchCineStudioProject,
   previewProjectSrtOffset,
+  probeLightweightMovieMetaFromCatalogInput,
   regenerateSceneSpeech,
   reimportCorrectedScriptJson,
   resolveSafeProjectFilePath,
   resolveSafeProjectRefPackFile,
+  resolveSafeSelectivePreviewPath,
   runCineStudioAiAssistAction,
   runCineStudioCopilot,
   startCineStudioAnalyzeJob,
   startCineStudioProjectRender,
   startProjectReferencePackV3Job,
   subscribeCineStudioProject,
+  updateProjectSceneSelectiveVerification,
 } from '../services/cineStudioProjectService.ts';
+import { buildLightweightScriptPackZip } from '../services/cineStudioLightweightService.ts';
 import {
   CINESTUDIO_V2_JSON_SCHEMA,
   buildScriptValidationReport,
@@ -1183,4 +1188,197 @@ export function registerCineStudioRoutes(app: express.Application): void {
       }
     })
   );
+
+  app.post(
+    '/api/cinestudio/lightweight-probe',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const title = String(req.body?.title || '').trim();
+      if (!title) {
+        res.status(400).json({ ok: false, error: 'El título de la película es obligatorio' });
+        return;
+      }
+      const preferLangRaw = String(req.body?.preferLang || 'ES').toUpperCase();
+      const preferLang: 'ES' | 'LAT' | 'VOSE' | 'EN' =
+        preferLangRaw === 'EN'
+          ? 'EN'
+          : preferLangRaw === 'LAT'
+            ? 'LAT'
+            : preferLangRaw === 'VOSE'
+              ? 'VOSE'
+              : 'ES';
+      const metadata = await probeLightweightMovieMetaFromCatalogInput({
+        title,
+        origTitle: typeof req.body?.origTitle === 'string' ? req.body.origTitle : undefined,
+        year: typeof req.body?.year === 'string' || typeof req.body?.year === 'number'
+          ? String(req.body.year)
+          : undefined,
+        tmdbId: typeof req.body?.tmdbId === 'string' || typeof req.body?.tmdbId === 'number'
+          ? String(req.body.tmdbId)
+          : undefined,
+        mediaType: req.body?.mediaType === 'tv' ? 'tv' : 'movie',
+        season: typeof req.body?.season === 'number' ? req.body.season : undefined,
+        episode: typeof req.body?.episode === 'number' ? req.body.episode : undefined,
+        preferLang,
+        movidyUrl: typeof req.body?.movidyUrl === 'string' ? req.body.movidyUrl : undefined,
+        gnulaUrl: typeof req.body?.gnulaUrl === 'string' ? req.body.gnulaUrl : undefined,
+        vestUrl: typeof req.body?.vestUrl === 'string' ? req.body.vestUrl : undefined,
+        directUrl: typeof req.body?.directUrl === 'string' ? req.body.directUrl : undefined,
+        fallbackDurationMs:
+          typeof req.body?.fallbackDurationMs === 'number' ? req.body.fallbackDurationMs : undefined,
+      });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, success: true, metadata });
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/lightweight-pack',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const title = String(req.body?.title || '').trim();
+      if (!title) {
+        res.status(400).json({ ok: false, error: 'El título de la película es obligatorio' });
+        return;
+      }
+      const langRaw = String(req.body?.lang || req.body?.preferLang || 'ES').toUpperCase();
+      const lang: 'ES' | 'LAT' | 'VOSE' | 'EN' =
+        langRaw === 'EN'
+          ? 'EN'
+          : langRaw === 'LAT'
+            ? 'LAT'
+            : langRaw === 'VOSE'
+              ? 'VOSE'
+              : 'ES';
+      const resolution: '720x1280' | '1080x1920' =
+        req.body?.resolution === '1080x1920' ? '1080x1920' : '720x1280';
+
+      const pack = await buildLightweightScriptPackZip({
+        title,
+        year:
+          typeof req.body?.year === 'string' || typeof req.body?.year === 'number'
+            ? String(req.body.year)
+            : undefined,
+        mediaType: req.body?.mediaType === 'tv' ? 'tv' : 'movie',
+        season: typeof req.body?.season === 'number' ? req.body.season : undefined,
+        episode: typeof req.body?.episode === 'number' ? req.body.episode : undefined,
+        lang,
+        partCount: typeof req.body?.partCount === 'number' ? req.body.partCount : 3,
+        targetPartDurationSec:
+          typeof req.body?.targetPartDurationSec === 'number'
+            ? req.body.targetPartDurationSec
+            : 75,
+        resolution,
+        spoilerFree: Boolean(req.body?.spoilerFree),
+        durationMs: typeof req.body?.durationMs === 'number' ? req.body.durationMs : undefined,
+        fps: typeof req.body?.fps === 'number' ? req.body.fps : undefined,
+        width: typeof req.body?.width === 'number' ? req.body.width : undefined,
+        height: typeof req.body?.height === 'number' ? req.body.height : undefined,
+        srtText: typeof req.body?.srtText === 'string' ? req.body.srtText : undefined,
+        srtFileName: typeof req.body?.srtFileName === 'string' ? req.body.srtFileName : null,
+        srtOffsetMs: typeof req.body?.srtOffsetMs === 'number' ? req.body.srtOffsetMs : 0,
+        srtDriftRatio: typeof req.body?.srtDriftRatio === 'number' ? req.body.srtDriftRatio : 1.0,
+        videoId: typeof req.body?.videoId === 'string' ? req.body.videoId : undefined,
+        provider: typeof req.body?.provider === 'string' ? req.body.provider : undefined,
+      });
+
+      const safeAscii = pack.fileName.replace(/[^\x20-\x7E]/g, '_');
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader(
+        'Content-Disposition',
+        `attachment; filename="${safeAscii}"; filename*=UTF-8''${encodeURIComponent(pack.fileName)}`
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Content-Length', String(pack.zipBuffer.length));
+      res.send(pack.zipBuffer);
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/projects/:id/selective-preview',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      if (!isValidCineStudioProjectId(id)) {
+        res.status(400).json({ ok: false, error: 'ID inválido' });
+        return;
+      }
+      const sceneIds = Array.isArray(req.body?.sceneIds)
+        ? req.body.sceneIds.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+        : undefined;
+      req.setTimeout(90_000);
+      res.setTimeout(90_000);
+      try {
+        const result = await generateProjectSelectivePreviews(id, sceneIds);
+        if (!result) {
+          res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({
+          ok: true,
+          success: true,
+          project: result.project,
+          results: result.results,
+          elapsedMs: result.elapsedMs,
+          succeededCount: result.succeededCount,
+          failedCount: result.failedCount,
+        });
+      } catch (err) {
+        res.status(502).json({
+          ok: false,
+          error: (err as Error)?.message || 'No se pudieron previsualizar los segmentos seleccionados',
+        });
+      }
+    })
+  );
+
+  app.get(
+    '/api/cinestudio/projects/:id/selective-previews/:fileName',
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      const fileName = String(req.params.fileName || '').trim();
+      if (!isValidCineStudioProjectId(id) || !fileName) {
+        res.status(400).json({ ok: false, error: 'Parámetros inválidos' });
+        return;
+      }
+      const safePath = resolveSafeSelectivePreviewPath(id, fileName);
+      if (!safePath) {
+        res.status(404).json({ ok: false, error: 'Previsualización no encontrada' });
+        return;
+      }
+      streamCineStudioFileWithRanges(safePath, fileName, fileName, req, res);
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/projects/:id/scenes/:sceneId/verify',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      const sceneId = String(req.params.sceneId || '').trim();
+      if (!isValidCineStudioProjectId(id) || !sceneId || sceneId.length > 80) {
+        res.status(400).json({ ok: false, error: 'Parámetros inválidos' });
+        return;
+      }
+      const updated = await updateProjectSceneSelectiveVerification(id, sceneId, {
+        verified: Boolean(req.body?.verified),
+        note: typeof req.body?.note === 'string' ? req.body.note : undefined,
+        sourceStartSec:
+          typeof req.body?.sourceStartSec === 'number' ? req.body.sourceStartSec : undefined,
+        sourceDurationSec:
+          typeof req.body?.sourceDurationSec === 'number' ? req.body.sourceDurationSec : undefined,
+        focalPanRatio:
+          typeof req.body?.focalPanRatio === 'number' ? req.body.focalPanRatio : undefined,
+      });
+      if (!updated) {
+        res.status(404).json({ ok: false, error: 'Proyecto o segmento no encontrado' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, success: true, project: updated.project, scene: updated.scene });
+    })
+  );
 }
+
