@@ -459,12 +459,22 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       }
       setActivePartTab(0);
       setClipPreviewLoading(false);
-      setActiveRenderedPartUrl(activeProject.outputs.parts[0]?.videoUrl || null);
-      setMonitorMode(
-        activeProject.status === 'completed' && activeProject.outputs.parts[0]?.videoUrl
-          ? 'rendered'
-          : 'storyboard'
-      );
+      const hasScenes = activeProject.scenes.length > 0;
+      const hasViralClips = (activeProject.viralClips?.length ?? 0) > 0;
+      const firstViralUrl = activeProject.outputs.viralClips?.find((vc) => Boolean(vc.videoUrl))?.videoUrl || null;
+      if (!hasScenes && hasViralClips) {
+        setStep4ExportTab('viral_clips');
+        setActiveRenderedPartUrl(firstViralUrl);
+        setMonitorMode(firstViralUrl ? 'rendered' : 'storyboard');
+      } else {
+        setStep4ExportTab('parts');
+        setActiveRenderedPartUrl(activeProject.outputs.parts[0]?.videoUrl || null);
+        setMonitorMode(
+          activeProject.status === 'completed' && activeProject.outputs.parts[0]?.videoUrl
+            ? 'rendered'
+            : 'storyboard'
+        );
+      }
       return;
     }
     if (activeProject) {
@@ -4140,7 +4150,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       {/* STEP 2: REVIEW, BEAT-SYNC & EXPORT */}
       {activeProject &&
         activeProject.status !== 'analyzing' &&
-        activeProject.scenes.length > 0 &&
+        (activeProject.scenes.length > 0 || (activeProject.viralClips?.length ?? 0) > 0) &&
         mobileStep === 'parts' && (
           <div className="rtv-studio-edit-grid grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             <div className="rtv-studio-preview lg:col-span-5 rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-3.5 space-y-3">
@@ -4772,12 +4782,15 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   <div className="space-y-1.5">
                     <button
                       type="button"
-                      disabled={!activeProject.scenes.length || renderStarting}
+                      disabled={
+                        (!activeProject.scenes.length && !(activeProject.viralClips?.length ?? 0)) ||
+                        renderStarting
+                      }
                       onClick={() =>
                         void startRender({
                           renderScope:
                             activeProject.viralClips && activeProject.viralClips.length > 0
-                              ? step4ExportTab === 'viral_clips'
+                              ? step4ExportTab === 'viral_clips' || !activeProject.scenes.length
                                 ? 'viral_clips'
                                 : 'all'
                               : 'parts',
@@ -4957,7 +4970,21 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
                 {step4ExportTab === 'parts' ? (
                   <div className="space-y-2.5" role="tabpanel" aria-labelledby="step4-tab-parts">
-                    {partCards.map((card) => {
+                    {activeProject.scenes.length === 0 && (activeProject.viralClips?.length ?? 0) > 0 ? (
+                      <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 space-y-3">
+                        <p className="text-xs sm:text-sm font-semibold text-amber-100">
+                          Este proyecto solo contiene {activeProject.viralClips?.length || 0} clips virales independientes (sin escenas de resumen por partes).
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setStep4ExportTab('viral_clips')}
+                          className="min-h-[40px] px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs font-bold text-white cursor-pointer transition-colors"
+                        >
+                          Ver y renderizar Clips Virales
+                        </button>
+                      </div>
+                    ) : null}
+                    {(activeProject.scenes.length > 0 ? partCards : []).map((card) => {
                       const pKey = `part-${card.partNumber}`;
                       const isCopied = copiedPartKey === pKey;
                       const isSharing = sharingPartKey === pKey;
@@ -5826,7 +5853,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       {/* STEP 3: STREAMLINED LOCAL EDITOR */}
       {activeProject &&
         activeProject.status !== 'analyzing' &&
-        activeProject.scenes.length > 0 &&
+        (activeProject.scenes.length > 0 || (activeProject.viralClips?.length ?? 0) > 0) &&
         mobileStep === 'edit' && (
           <div className="space-y-4">
             {activeProject.viralClips && activeProject.viralClips.length > 0 && (
