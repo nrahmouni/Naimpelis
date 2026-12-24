@@ -84,6 +84,8 @@ interface ServerPortalAppViewProps {
       year?: string;
       preferLang?: string;
       sourceLabel?: string;
+      sourceLang?: string;
+      sourceCategory?: string;
       providerId?: string;
       providerSeriesId?: string;
       totalSeasons?: number;
@@ -483,6 +485,8 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
         year: item.year,
         preferLang: 'ES',
         sourceLabel: item.providerName,
+        sourceLang: item.langTag,
+        sourceCategory: item.categoryName,
       });
     },
     [onPlayCustomUrl]
@@ -509,6 +513,8 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
         year: series.year,
         preferLang: 'ES',
         sourceLabel: series.providerName,
+        sourceLang: series.langTag,
+        sourceCategory: series.categoryName,
         providerId: series.providerId,
         providerSeriesId: series.seriesId,
         totalSeasons: info?.seasons.length || undefined,

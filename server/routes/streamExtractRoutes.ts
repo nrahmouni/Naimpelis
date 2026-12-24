@@ -171,6 +171,8 @@ export function registerStreamExtractRoute(
     const directPlaybackUrlParam = String(req.query.directUrl || '').trim();
     const resolverType = String(req.query.resolverType || '').trim();
     const preferLang = String(req.query.preferLang || req.query.lang || 'ES').toUpperCase();
+    const sourceLangParam = String(req.query.sourceLang || '').trim().toUpperCase();
+    const sourceCategoryParam = String(req.query.sourceCategory || '').trim();
     const titleHint = String(req.query.title || '').trim();
     const channelIdParam = String(req.query.channelId || '').trim();
     const expectedProgramParam = String(req.query.expectedProgram || '').trim();
@@ -209,7 +211,7 @@ export function registerStreamExtractRoute(
     }
 
     const vodConfig = crypto.createHash('sha256').update([process.env.AUTHORIZED_VOD_FEED_URL||'', process.env.AUTHORIZED_VOD_MEDIA_HOSTS||'', process.env.AUTHORIZED_VOD_FEED_TOKEN||''].join('\0')).digest('hex').slice(0,16);
-    const cacheKey = `v7|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}|${origTitleHint}`;
+    const cacheKey = `v8|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${sourceLangParam}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}|${origTitleHint}`;
     const canonicalTmdbCacheKey =
       tmdbIdParam && !rawInput && (mediaTypeParam === 'movie' || mediaTypeParam === 'tv')
         ? `v6-tmdb|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${seasonParam || ''}|${episodeParam || ''}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}`
@@ -326,6 +328,8 @@ export function registerStreamExtractRoute(
           directPlaybackUrlParam,
           resolverType,
           preferLang,
+          sourceLangParam,
+          sourceCategoryParam,
           titleHint,
           origTitleHint,
           yearParam,

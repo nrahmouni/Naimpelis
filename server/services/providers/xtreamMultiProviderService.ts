@@ -3143,8 +3143,9 @@ export async function findBestWarmProviderStreams(opts: {
             if (seasonEps.some((e) => e.episodeNum === episode)) {
               matchedCount += 1;
               if (matchedCount === 1 && !graceTimer) {
-                // Allow a brief grace window for faster Spanish/higher-ranked providers to join
-                graceTimer = setTimeout(finish, 450);
+                const firstLangMatchesPref = topSeries[idx]?.lang === preferredLang;
+                // Wait longer when the first responding provider is not the preferred language (e.g. LAT before ES).
+                graceTimer = setTimeout(finish, firstLangMatchesPref ? 450 : 1250);
               }
             }
           }
@@ -3172,10 +3173,11 @@ export async function findBestWarmProviderStreams(opts: {
     if (!ep) continue;
     const epQuality = inferProviderQualityMeta(`${cand.item.name} ${ep.title}`, cand.item.categoryName);
     const meta = scoreLangAndQuality(`${cand.item.name} ${ep.title}`, cand.item.categoryName, ep.ext);
+    const resolvedEpLang = meta.lang !== 'OTHER' ? meta.lang : cand.lang;
     episodeCandidates.push({
       ep,
       seriesItem: cand.item,
-      lang: cand.lang,
+      lang: resolvedEpLang,
       quality: epQuality.score >= cand.quality.score ? epQuality : cand.quality,
       score: cand.score + meta.bonus,
     });

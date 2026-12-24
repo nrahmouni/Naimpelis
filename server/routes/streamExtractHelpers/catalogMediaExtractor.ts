@@ -9,6 +9,7 @@ import {
   type TrackRecord,
 } from '../../extractors/httpHelpers.ts';
 import { extractEmbed69SpanishTracks } from '../../extractors/vidhideEmbed69.ts';
+import { inferProviderTrackLang } from '../../services/providers/xtreamMetadataHelpers.ts';
 import {
   extractBingetrixEnglishTracks,
   isMovidyVerUrl,
@@ -72,6 +73,8 @@ export interface CatalogMediaExtractParams {
   directPlaybackUrlParam?: string;
   resolverType: string;
   preferLang: string;
+  sourceLangParam?: string;
+  sourceCategoryParam?: string;
   titleHint: string;
   origTitleHint: string;
   yearParam: string;
@@ -106,6 +109,8 @@ export async function handleCatalogMediaExtract(
     directPlaybackUrlParam = '',
     resolverType,
     preferLang,
+    sourceLangParam = '',
+    sourceCategoryParam = '',
     titleHint,
     origTitleHint,
     yearParam,
@@ -602,19 +607,46 @@ export async function handleCatalogMediaExtract(
         (pt) =>
           pt.resolvedStreamUrl === directPlaybackUrlParam || pt.sourceUrl === directPlaybackUrlParam
       );
+    const normalizedSourceLang = String(sourceLangParam || '').trim().toUpperCase();
+    const inferredClickedLang =
+      normalizedSourceLang === 'ES' ||
+      normalizedSourceLang === 'LAT' ||
+      normalizedSourceLang === 'VOSE' ||
+      normalizedSourceLang === 'EN'
+        ? normalizedSourceLang
+        : sourceCategoryParam
+        ? inferProviderTrackLang(sourceCategoryParam, titleHint, { strictSpanish: true })
+        : 'OTHER';
     const clickedHasExplicitSpanishHint =
       /\b(?:castellano|españa|espana|espanol|español|dual\s*es|es\s*[|:\-])\b/i.test(titleHint);
+    const resolvedClickedLang =
+      inferredClickedLang === 'ES' ||
+      inferredClickedLang === 'LAT' ||
+      inferredClickedLang === 'VOSE' ||
+      inferredClickedLang === 'EN'
+        ? inferredClickedLang
+        : clickedHasExplicitSpanishHint
+        ? 'ES'
+        : 'OTHER';
+    const clickedLangLabel =
+      resolvedClickedLang === 'ES'
+        ? 'Castellano'
+        : resolvedClickedLang === 'LAT'
+        ? 'Latino'
+        : resolvedClickedLang === 'VOSE'
+        ? 'VOSE'
+        : resolvedClickedLang === 'EN'
+        ? 'EN'
+        : 'VO / Multi';
     const clickedProviderTracks: TrackRecord[] =
       !alreadyHasClickedProvider &&
       /^\/api\/providers\/(?:vod|series-stream)\//i.test(directPlaybackUrlParam) &&
       !FORBIDDEN_EMBED_OR_VID_RE.test(directPlaybackUrlParam)
         ? [
             {
-              id: `provider-clicked-${clickedHasExplicitSpanishHint ? 'es' : 'vo'}`,
-              label: clickedHasExplicitSpanishHint
-                ? 'Servidor Directo · Castellano'
-                : 'Servidor Directo · VO / Multi',
-              lang: clickedHasExplicitSpanishHint ? 'ES' : 'OTHER',
+              id: `provider-clicked-${resolvedClickedLang.toLowerCase()}`,
+              label: `Servidor Directo · ${clickedLangLabel}`,
+              lang: resolvedClickedLang,
               quality: /4k|2160/i.test(titleHint) ? '4K UHD' : '1080p FHD',
               sourceUrl: directPlaybackUrlParam,
               resolvedStreamUrl: directPlaybackUrlParam,
@@ -915,20 +947,31 @@ export async function handleCatalogMediaExtract(
     fallbackLang !== 'ES' &&
     fallbackLang !== 'LAT' &&
     fallbackLang !== 'VOSE';
+  const fallbackMissingPreferredSpanish =
+    Boolean(wave1FallbackSelection) &&
+    preferLang === 'ES' &&
+    fallbackLang !== 'ES';
+  const shouldWaitForPreferredUpgrade =
+    fallbackIsForeignForSpanish || fallbackMissingPreferredSpanish;
   const isPreferredUpgradeTrack = (tr: TrackRecord): boolean => {
-    if (!fallbackIsForeignForSpanish) return true;
     const l = String(tr.lang || '').toUpperCase();
+    if (fallbackMissingPreferredSpanish && !fallbackIsForeignForSpanish) {
+      return l === 'ES';
+    }
+    if (!fallbackIsForeignForSpanish) return true;
     return l === 'ES' || l === 'LAT' || l === 'VOSE' || l === 'EN';
   };
   const hardResolveStopAt =
-    extractStartedAt + (!wave1FallbackSelection ? 9_800 : fallbackIsForeignForSpanish ? 9_600 : 8_400);
+    extractStartedAt + (!wave1FallbackSelection ? 9_800 : shouldWaitForPreferredUpgrade ? 9_600 : 8_400);
   if (!resolvedSelection) {
-    const wave2WaitCeiling = !wave1FallbackSelection || fallbackIsForeignForSpanish ? 6_000 : 5_400;
+    const wave2WaitCeiling = !wave1FallbackSelection || shouldWaitForPreferredUpgrade ? 6_000 : 5_400;
     const wave2RemainingForWait = Math.max(200, wave2WaitCeiling - (Date.now() - extractStartedAt));
     const wave2WaitCap = !wave1FallbackSelection
       ? 2_800
       : fallbackIsForeignForSpanish
       ? 2_600
+      : fallbackMissingPreferredSpanish
+      ? 2_200
       : 900;
     const wave2WaitMs = Math.min(wave2WaitCap, wave2RemainingForWait);
     const wave2PreferredReady = discoveryGate(
@@ -947,7 +990,7 @@ export async function handleCatalogMediaExtract(
     await withExtractTimeout(wave2PreferredReady.early, wave2WaitMs, undefined);
     const snap2 = buildRankedSnapshot();
     orderedTracks = snap2.orderedTracks;
-    const wave2Candidates = fallbackIsForeignForSpanish
+    const wave2Candidates = shouldWaitForPreferredUpgrade
       ? snap2.orderedTracks.filter(isPreferredUpgradeTrack)
       : snap2.orderedTracks;
 
@@ -960,17 +1003,17 @@ export async function handleCatalogMediaExtract(
         getTrackHealthScore: snap2.getTrackHealthScore,
         isSandboxedFrame,
         directOnly: true,
-        maxResolveBudgetMs: Math.min(fallbackIsForeignForSpanish ? 3_800 : 3_200, wave2BudgetRemaining),
+        maxResolveBudgetMs: Math.min(shouldWaitForPreferredUpgrade ? 3_800 : 3_200, wave2BudgetRemaining),
         hardStopAt: hardResolveStopAt,
         deadUrls,
       });
     }
 
     // Late-arrival harvest: if Gnula / Movidy / SeriesMetro / Xtream settled while Wave 2 was resolving,
-    // harvest and resolve them strictly inside hardResolveStopAt before giving up or falling back to foreign audio!
+    // harvest and resolve them strictly inside hardResolveStopAt before giving up or falling back to LAT/foreign audio!
     if (
       !resolvedSelection &&
-      (!wave1FallbackSelection || fallbackIsForeignForSpanish) &&
+      (!wave1FallbackSelection || shouldWaitForPreferredUpgrade) &&
       hardResolveStopAt - Date.now() >= 900
     ) {
       if (!allDiscoverySettled) {
@@ -980,7 +1023,7 @@ export async function handleCatalogMediaExtract(
         }
       }
       const snapLate = buildRankedSnapshot();
-      const lateCandidates = fallbackIsForeignForSpanish
+      const lateCandidates = shouldWaitForPreferredUpgrade
         ? snapLate.orderedTracks.filter(isPreferredUpgradeTrack)
         : snapLate.orderedTracks;
       const hasUntriedLateTracks = lateCandidates.some((tr) => {

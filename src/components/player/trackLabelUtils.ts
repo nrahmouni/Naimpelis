@@ -108,9 +108,13 @@ export function sanitizeUserFacingSourceLabel(
   const cleaned = String(raw || '')
     .replace(/\s*\(\s*via[^)]*\)/gi, '')
     .replace(PROVIDER_STRIP_REGEX, '')
-    .replace(/\b(?:MKV|AVI|HLS|MP4|Remux|Embed\s*Web)\b/gi, '')
+    .replace(/\b(?:MKV|AVI|HLS|MP4|Remux|Embed\s*Web|HD)\b/gi, '')
+    .replace(/\(\s*[·|,:\-\s]*\)/g, '')
+    .replace(/\[\s*[·|,:\-\s]*\]/g, '')
+    .replace(/\s*[·|]\s*(?=[·|,\)]|$)/g, '')
     .replace(/^[·\-\s|:]+|[·\-\s|:]+$/g, '')
     .replace(/\s*[·|]\s*[·|]\s*/g, ' · ')
+    .replace(/:\s*[·|]\s*/g, ': ')
     .replace(/\s{2,}/g, ' ')
     .trim();
   return cleaned || fallback;
@@ -118,7 +122,7 @@ export function sanitizeUserFacingSourceLabel(
 
 /**
  * Returns a clean, distinguishing source/server label for VOD tracks
- * preserving recognized integrations (Movidy, GnulaHD, SeriesMetro, BingeTrix)
+ * preserving recognized integrations (Movidy, GnulaHD, SeriesMetro, BingeTrix, providers)
  * and server host names while falling back to a neutral `Fuente N` label.
  */
 export function extractDistinguishingTrackName(
@@ -137,6 +141,9 @@ export function extractDistinguishingTrackName(
   )}`;
 
   let integration = '';
+  const providerMatch = `${String(track.sourceUrl || '')} ${String(track.resolvedStreamUrl || '')}`.match(
+    /\/api\/providers\/(?:vod|series-stream|live)\/([^/]+)\//i
+  );
   if (/\bmovidy\b/i.test(inspectStr)) integration = 'Movidy';
   else if (/\bgnula(?:hd)?\b/i.test(inspectStr)) integration = 'GnulaHD';
   else if (/\bseriesmetro\b/i.test(inspectStr)) integration = 'SeriesMetro';
@@ -148,6 +155,12 @@ export function extractDistinguishingTrackName(
   } else if (/\bclipbox\b/i.test(inspectStr)) integration = 'ClipBox';
   else if (/\bembed69\b/i.test(inspectStr)) integration = 'Embed69';
   else if (/\barchive(?:\.org)?\b/i.test(inspectStr)) integration = 'Archive';
+  else if (providerMatch?.[1]) {
+    const slug = decodeURIComponent(providerMatch[1]).replace(/[-_]+/g, ' ').trim();
+    if (slug) {
+      integration = slug.replace(/\b\w/g, (ch) => ch.toUpperCase());
+    }
+  }
 
   let hostTag = '';
   if (/streamwish|hglink|hlswish|wishembed/i.test(inspectStr)) hostTag = 'StreamWish';
@@ -163,6 +176,8 @@ export function extractDistinguishingTrackName(
   else if (/ok\.ru|okru/i.test(inspectStr)) hostTag = 'OK.ru';
   else if (/dood|d000d/i.test(inspectStr)) hostTag = 'Dood';
   else if (/mixdrop/i.test(inspectStr)) hostTag = 'MixDrop';
+  else if (/\.mkv(?:$|[?&#])|\bmkv\b/i.test(inspectStr)) hostTag = 'MKV';
+  else if (/\.avi(?:$|[?&#])|\bavi\b/i.test(inspectStr)) hostTag = 'AVI';
 
   if (integration && hostTag) return `${integration} · ${hostTag}`;
   if (integration) return `${integration} · #${idx + 1}`;
@@ -179,11 +194,40 @@ export function extractDistinguishingTrackName(
   return `${prefix} ${idx + 1}`;
 }
 
+/** Appends a compact sequence suffix (#1, #2, ...) whenever multiple entries share the same label. */
+export function disambiguateTrackLabels(labels: readonly string[]): string[] {
+  const totals = new Map<string, number>();
+  for (const label of labels) {
+    totals.set(label, (totals.get(label) || 0) + 1);
+  }
+  const seen = new Map<string, number>();
+  return labels.map((label) => {
+    if ((totals.get(label) || 0) <= 1) return label;
+    const next = (seen.get(label) || 0) + 1;
+    seen.set(label, next);
+    return `${label} ${next}`;
+  });
+}
+
+/** Shortens "GnulaHD · Vidara" to "Vidara" on compact mobile pills while keeping standalone names intact. */
+export function compactTrackPillLabel(displayTitle: string): string {
+  const parts = String(displayTitle || '')
+    .split('·')
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    const tail = parts[parts.length - 1];
+    if (!/^#\d+$/.test(tail)) return tail;
+    return parts[0];
+  }
+  return parts[0] || '';
+}
+
 export function formatUniqueTrackChipLabels(
-  tracks: Array<{ label?: string; sourceUrl?: string; resolvedStreamUrl?: string; resolverType?: string }>,
+  tracks: Array<{ id?: string; label?: string; sourceUrl?: string; resolvedStreamUrl?: string; resolverType?: string }>,
   lang: AppLanguage
 ): string[] {
-  return tracks.map((tr, idx) => extractDistinguishingTrackName(tr, idx, lang));
+  return disambiguateTrackLabels(tracks.map((tr, idx) => extractDistinguishingTrackName(tr, idx, lang)));
 }
 
 export type CanonicalTrackLang = 'ES' | 'LAT' | 'VOSE' | 'EN' | 'CAT' | 'HK' | 'TW' | 'ZH' | 'OTHER';

@@ -630,6 +630,8 @@ export function createTrackAndQueuePlaybackHandlers(
       year?: string;
       preferLang?: string;
       sourceLabel?: string;
+      sourceLang?: string;
+      sourceCategory?: string;
       providerId?: string;
       providerSeriesId?: string;
       totalSeasons?: number;
@@ -705,6 +707,8 @@ export function createTrackAndQueuePlaybackHandlers(
             mediaType: meta?.mediaType || 'tv',
             title: meta?.title || '',
             preferLang: meta?.preferLang || 'ES',
+            ...(meta?.sourceLang ? { sourceLang: meta.sourceLang } : {}),
+            ...(meta?.sourceCategory ? { sourceCategory: meta.sourceCategory } : {}),
             ...(cleanTmdbId ? { tmdbId: cleanTmdbId } : {}),
             ...(meta?.year && /^\d{4}$/.test(meta.year) ? { year: meta.year } : {}),
             ...(meta?.mediaType === 'tv' && meta.season

@@ -147,7 +147,16 @@ export function PlaybackDiagnostics({
               {pickLang(lang, { es: 'Estado de la fuente', ca: 'Estat de la font', en: 'Source status' })}
             </dt>
             <dd className="text-right">
-              <SourceHealthLabel track={track} lang={lang} />
+              <SourceHealthLabel
+                track={track}
+                lang={lang}
+                activePlayback={Boolean(
+                  videoRef.current &&
+                    !videoRef.current.paused &&
+                    videoRef.current.readyState >= 3 &&
+                    videoRef.current.videoWidth > 0
+                )}
+              />
             </dd>
           </div>
         </>

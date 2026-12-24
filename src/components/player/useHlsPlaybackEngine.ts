@@ -1,7 +1,15 @@
 import { createPlaybackContinuity } from './playbackContinuity';
 import { observePlayback } from './observePlayback';
 import { manifestStartupWatchdogMs, manifestTimeoutMs } from '../../../shared/liveManifestTiming';
-import { computeBufferedAheadSeconds, playlistRecoveryAction, findSmallBufferGap, singleSourceRetryMs, shouldEscalateDirectVodToTranscode } from './playbackRecoveryPolicy';
+import {
+  computeBufferedAheadSeconds,
+  computeQuotaStepDownConfig,
+  computeVodBufferBudget,
+  playlistRecoveryAction,
+  findSmallBufferGap,
+  singleSourceRetryMs,
+  shouldEscalateDirectVodToTranscode,
+} from './playbackRecoveryPolicy';
 import { noteLiveResult } from '../../hooks/playback/liveBackup';
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import type Hls from 'hls.js';
@@ -784,9 +792,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       // PRO BUFFER BOOST for VOD (Gnula, Movidy, SeriesMetro, Xtream VOD):
       // Generous forward buffer cushion (120s on mobile/desktop, 45s on TV)
       // to absorb server rate-limiting and network jitter without micro-stutters.
-      const vodMaxBuf = isTvClient ? 45 : 120;
-      const vodMaxMaxBuf = isTvClient ? 90 : 240;
-      const vodMaxBufferSize = (isTvClient ? 64 : 160) * 1000 * 1000;
+      const isMobileClient =
+        !isTvClient && /android|iphone|ipad|ipod|mobile/i.test(uaNow);
+      const vodBudget = computeVodBufferBudget({ isTvClient, isMobileClient });
       const tvMaxBuf =
         videoState.isLive && liveDvrNow
           ? Math.max(30, netProfile.maxBufferLength)
@@ -794,12 +802,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           ? Math.max(isTvClient ? 35 : 100, netProfile.maxBufferLength)
           : isTvClient
           ? Math.min(netProfile.maxBufferLength, 10)
-          : Math.max(vodMaxBuf, netProfile.maxBufferLength);
+          : Math.min(vodBudget.maxBufferLength, Math.max(30, netProfile.maxBufferLength));
       const tvMaxMaxBuf = videoState.isLive && !useLowLatency && !liveDvrNow
         ? Math.max(tvMaxBuf, isTvClient ? 60 : 120)
         : isTvClient
         ? Math.min(netProfile.maxMaxBufferLength, 18)
-        : Math.max(vodMaxMaxBuf, netProfile.maxMaxBufferLength);
+        : Math.max(tvMaxBuf, vodBudget.maxMaxBufferLength);
       const hls = new Hls({
         enableWorker: !isTvClient,
         progressive: true,
@@ -824,7 +832,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           ? (isTvClient ? 180 : 600)
           : videoState.isLive
           ? (isTvClient ? 8 : netProfile.tier === 'saver' ? 15 : 30)
-          : (isTvClient ? 30 : 60),
+          : vodBudget.backBufferLength,
         maxBufferLength: tvMaxBuf,
         maxMaxBufferLength: tvMaxMaxBuf,
         ...(videoState.isLive && liveDvrNow
@@ -834,7 +842,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           : isTvClient && videoState.isLive
           ? { maxBufferSize: 32 * 1000 * 1000 }
           : !videoState.isLive
-          ? { maxBufferSize: vodMaxBufferSize }
+          ? { maxBufferSize: vodBudget.maxBufferSize }
           : {}),
         maxBufferHole: !videoState.isLive ? 0.75 : 0.5,
         maxFragLookUpTolerance: 0.25,
@@ -1531,7 +1539,17 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             if (cancelled || hlsRef.current !== hls || pendingSwitch || networkRetryTimer || !started) return;
             if (action === 'resume') {
               traceEngine('vod_clock_resume');
-              // Do not seek, detach MSE or overwrite manual quality/audio.
+              const vodGapJump = findSmallBufferGap(video.buffered, video.currentTime, 1.8);
+              if (vodGapJump !== null) {
+                try {
+                  video.currentTime = vodGapJump;
+                  void video.play().catch(() => {});
+                  return;
+                } catch {
+                  // fall through to loader restart
+                }
+              }
+              // Do not detach MSE or overwrite manual quality/audio.
               hls.startLoad(video.currentTime, true);
               return;
             }
@@ -1874,8 +1892,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           /QuotaExceededError/i.test(errMsg)
         ) {
           try {
-            hls.config.backBufferLength = 4;
-            hls.config.maxBufferLength = 8;
+            const stepped = computeQuotaStepDownConfig({
+              currentMaxBufferLength: hls.config.maxBufferLength,
+              currentBackBufferLength: hls.config.backBufferLength,
+            });
+            hls.config.backBufferLength = stepped.backBufferLength;
+            hls.config.maxBufferLength = stepped.maxBufferLength;
           } catch {
             // ignore config edge
           }
@@ -1887,8 +1909,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           data.details === Hls.ErrorDetails.BUFFER_SEEK_OVER_HOLE ||
           (data.type === Hls.ErrorTypes.MEDIA_ERROR && data.fatal)
         ) {
-          const gapJumpSec = videoState.isLive && !video.seeking && !video.paused && video.readyState < 3
-            ? findSmallBufferGap(video.buffered, video.currentTime, 0.5) : null;
+          const gapJumpSec = !video.seeking && !video.paused && video.readyState < 3
+            ? findSmallBufferGap(video.buffered, video.currentTime, videoState.isLive ? 0.5 : 1.0)
+            : null;
           const hasAltLevels =
             (hls.levels?.length || 0) > 1 &&
             hls.levels.some((_, idx) => !ptsGuard.isLevelBlacklisted(idx) && idx !== errFrag?.level);
@@ -1922,18 +1945,31 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
 
         if (!data.fatal) {
           if (
-            videoState.isLive &&
-            (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR ||
-              data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR ||
-              data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
-              data.details === Hls.ErrorDetails.LEVEL_LOAD_ERROR ||
-              data.details === Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT ||
-              data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR)
+            data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR ||
+            data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR ||
+            data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
+            data.details === Hls.ErrorDetails.LEVEL_LOAD_ERROR ||
+            data.details === Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT ||
+            data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR
           ) {
-            // The DOM stall timer owns gap jumps after a confirmed clock
-            // stop. A single HLS event can occur with playable media ahead.
             if (video.paused || video.seeking || video.ended || video.readyState >= 3) return;
             if (pendingSwitch) return;
+            if (!videoState.isLive) {
+              if (data.details === Hls.ErrorDetails.BUFFER_STALLED_ERROR) {
+                const vodGapJump = findSmallBufferGap(video.buffered, video.currentTime, 1.5);
+                if (vodGapJump !== null) {
+                  try {
+                    video.currentTime = vodGapJump;
+                    void video.play().catch(() => {});
+                    return;
+                  } catch {
+                    // fall through to buffering indicator
+                  }
+                }
+              }
+              setIsBuffering(true);
+              return;
+            }
             healthyClockSince = 0;
             liveNetworkStallBurst += 1;
             if (liveNetworkStallBurst >= 2 && video.readyState < 3) {

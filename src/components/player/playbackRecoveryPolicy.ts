@@ -131,3 +131,81 @@ export function shouldEscalateDirectVodToTranscode(input: {
   return input.videoWidth <= 0 || input.mediaErrorCode === 3;
 }
 
+export interface VodBufferBudget {
+  maxBufferLength: number;
+  maxMaxBufferLength: number;
+  maxBufferSize: number;
+  backBufferLength: number;
+}
+
+/** Balance forward cushion vs MSE SourceBuffer quota so mobile Chrome avoids QuotaExceededError loops. */
+export function computeVodBufferBudget(input: {
+  isTvClient: boolean;
+  isMobileClient: boolean;
+}): VodBufferBudget {
+  if (input.isTvClient) {
+    return {
+      maxBufferLength: 45,
+      maxMaxBufferLength: 90,
+      maxBufferSize: 64 * 1000 * 1000,
+      backBufferLength: 30,
+    };
+  }
+  if (input.isMobileClient) {
+    return {
+      maxBufferLength: 45,
+      maxMaxBufferLength: 90,
+      maxBufferSize: 64 * 1000 * 1000,
+      backBufferLength: 15,
+    };
+  }
+  return {
+    maxBufferLength: 90,
+    maxMaxBufferLength: 180,
+    maxBufferSize: 128 * 1000 * 1000,
+    backBufferLength: 45,
+  };
+}
+
+/** Trim back-buffer first and step forward buffer down smoothly instead of clamping straight to 8s. */
+export function computeQuotaStepDownConfig(input: {
+  currentMaxBufferLength: number;
+  currentBackBufferLength: number;
+}): { maxBufferLength: number; backBufferLength: number } {
+  const curBack = Number.isFinite(input.currentBackBufferLength) ? input.currentBackBufferLength : 15;
+  const curMax = Number.isFinite(input.currentMaxBufferLength) ? input.currentMaxBufferLength : 45;
+  const nextBack = curBack > 4 ? Math.max(4, Math.floor(curBack / 2)) : 2;
+  const nextMax =
+    curMax > 24
+      ? Math.max(20, Math.floor(curMax * 0.6))
+      : curMax > 14
+      ? 12
+      : Math.max(10, Math.floor(curMax));
+  return { maxBufferLength: nextMax, backBufferLength: nextBack };
+}
+
+/**
+ * Preserve the last valid VOD position when bouncing off a remuxed stream whose fragmented
+ * MP4 pipe lacks total duration metadata (e.g. 00:01 / 00:05) or a failed track stuck at < 3s.
+ */
+export function pickVodTrackSwitchResumeSec(input: {
+  currentTime: number;
+  duration?: number;
+  lastValidVodTimeSec: number;
+  isRemuxOrIncomplete?: boolean;
+}): number {
+  const cur = Number.isFinite(input.currentTime) && input.currentTime > 0 ? input.currentTime : 0;
+  const lastValid =
+    Number.isFinite(input.lastValidVodTimeSec) && input.lastValidVodTimeSec > 0
+      ? input.lastValidVodTimeSec
+      : 0;
+  const dur =
+    typeof input.duration === 'number' && Number.isFinite(input.duration) && input.duration > 0
+      ? input.duration
+      : 0;
+  const hasSuspiciousDuration = Boolean(input.isRemuxOrIncomplete) || (dur > 0 && dur < 30 && lastValid > 5);
+  if ((cur < 3 || hasSuspiciousDuration) && lastValid > 3 && cur < lastValid) {
+    return lastValid;
+  }
+  return cur;
+}

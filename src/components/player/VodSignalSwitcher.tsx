@@ -20,12 +20,14 @@ import {
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useFocusTrap } from '../../utils/useFocusTrap';
 import { SourceHealthLabel } from './SourceHealthLabel';
-import { getFeedHealth, summarizeFeedHealth } from './playbackRecoveryPolicy';
+import { getFeedHealth, pickVodTrackSwitchResumeSec, summarizeFeedHealth } from './playbackRecoveryPolicy';
 import type { AppLanguage, StreamTrack, SubtitleTrackItem } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
 import { FlagBadgeSvg, LANGUAGE_LABELS, type UnifiedLanguageCode } from '../ui/LanguageBadge';
 import {
+  compactTrackPillLabel,
+  disambiguateTrackLabels,
   extractDistinguishingTrackName,
   parseTrackQualityScore,
   resolveTrackLang,
@@ -38,6 +40,8 @@ interface VodSignalSwitcherProps {
   mediaTitle?: string;
   mediaSubtitle?: string;
   currentTime: number;
+  duration?: number;
+  activeTrackPlaying?: boolean;
   externalWinState?: 'idle' | 'open' | 'blocked' | 'closed';
   subtitleTracks?: SubtitleTrackItem[];
   activeSubId?: string;
@@ -67,15 +71,31 @@ interface VodFormatInfo {
 }
 
 function detectVodFormat(track: StreamTrack): VodFormatInfo {
-  const hay = `${track.sourceUrl || ''} ${track.resolvedStreamUrl || ''} ${track.label || ''}`.toLowerCase();
+  const resolved = String(track.resolvedStreamUrl || '').toLowerCase();
+  const hay = `${resolved} ${track.sourceUrl || ''} ${track.label || ''}`.toLowerCase();
+  if (resolved) {
+    if (/\.mkv(?:$|[?&#])|[?&]remux=1\b/i.test(resolved)) {
+      return { tag: 'MKV', label: 'MKV · Remux', isRemuxContainer: true };
+    }
+    if (/\.avi(?:$|[?&#])/i.test(resolved)) {
+      return { tag: 'AVI', label: 'AVI · Remux', isRemuxContainer: true };
+    }
+    if (/\.m3u8(?:$|[?&#])|\/api\/hls-proxy/i.test(resolved)) {
+      return { tag: 'HLS', label: 'HLS', isRemuxContainer: false };
+    }
+    if (/\.mp4(?:$|[?&#])|\.(?:m4s|webm)(?:$|[?&#])/i.test(resolved)) {
+      return { tag: 'MP4', label: 'MP4', isRemuxContainer: false };
+    }
+  }
+  if (track.resolverType === 'web_embed' || track.resolverType === 'youtube') {
+    return { tag: 'WEB', label: 'Embed Web', isRemuxContainer: false };
+  }
   if (
-    track.resolverType === 'web_embed' ||
     track.resolverType === 'movidy_embed' ||
     track.resolverType === 'bingetrix_en' ||
-    track.resolverType === 'embed_sniff' ||
-    track.resolverType === 'youtube'
+    track.resolverType === 'embed_sniff'
   ) {
-    return { tag: 'WEB', label: 'Embed Web', isRemuxContainer: false };
+    return { tag: 'HLS', label: 'HLS · Auto', isRemuxContainer: false };
   }
   if (/\.mkv(?:$|[?&#])|\bmkv\b/.test(hay)) {
     return { tag: 'MKV', label: 'MKV · Remux', isRemuxContainer: true };
@@ -113,6 +133,8 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
   mediaTitle,
   mediaSubtitle,
   currentTime,
+  duration,
+  activeTrackPlaying = false,
   externalWinState = 'idle',
   subtitleTracks = [],
   activeSubId = 'off',
@@ -125,11 +147,23 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [sourceGroupFilter, setSourceGroupFilter] = useState<'ALL' | 'DIRECT' | 'OTHER_FORMATS'>('ALL');
   const [langFilter, setLangFilter] = useState<string>('ALL');
+  const lastValidVodTimeRef = useRef<number>(0);
   useEffect(() => {
     setDrawerOpen(false);
     setSourceGroupFilter('ALL');
     setLangFilter('ALL');
+    lastValidVodTimeRef.current = 0;
   }, [mediaTitle]);
+  useEffect(() => {
+    const activeTr = tracks[activeTrackIndex];
+    const activeFmt = activeTr ? detectVodFormat(activeTr) : null;
+    const isSuspiciousRemux =
+      Boolean(activeFmt?.isRemuxContainer) ||
+      (typeof duration === 'number' && Number.isFinite(duration) && duration > 0 && duration < 30);
+    if (!isSuspiciousRemux && Number.isFinite(currentTime) && currentTime > 3) {
+      lastValidVodTimeRef.current = currentTime;
+    }
+  }, [currentTime, duration, tracks, activeTrackIndex]);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const drawerRef = useRef<HTMLDivElement | null>(null);
   useFocusTrap(drawerOpen, () => setDrawerOpen(false), drawerRef);
@@ -165,6 +199,10 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
       return 0;
     };
 
+    const uniqueLabels = disambiguateTrackLabels(
+      tracks.map((tr, idx) => cleanVodTrackTitle(tr, idx, lang))
+    );
+
     return tracks
       .map((tr, idx) => {
         const explicit = String(tr.lang || '').toUpperCase();
@@ -172,8 +210,8 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
         const qualityScore = parseTrackQualityScore(tr.quality, tr.label);
         const resLabel = getVodResolutionBadge(tr);
         const format = detectVodFormat(tr);
-        const displayTitle = cleanVodTrackTitle(tr, idx, lang);
-        const shortName = extractDistinguishingTrackName(tr, idx, lang);
+        const displayTitle = uniqueLabels[idx] || cleanVodTrackTitle(tr, idx, lang);
+        const shortName = compactTrackPillLabel(displayTitle) || displayTitle;
         return {
           tr,
           idx,
@@ -225,7 +263,20 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
     });
   }, [enriched, sourceGroupFilter, langFilter]);
 
-  const sourceHealth = summarizeFeedHealth(filteredServers.map(({tr}) => tr));
+  const sourceHealth = useMemo(() => {
+    const base = summarizeFeedHealth(filteredServers.map(({ tr }) => tr));
+    if (!activeTrackPlaying) return base;
+    const activeItem = filteredServers.find((item) => item.idx === activeTrackIndex);
+    if (activeItem && getFeedHealth(activeItem.tr) === 'unchecked') {
+      return {
+        ...base,
+        available: base.available + 1,
+        unchecked: Math.max(0, base.unchecked - 1),
+        checked: base.checked + 1,
+      };
+    }
+    return base;
+  }, [filteredServers, activeTrackPlaying, activeTrackIndex]);
   const activeEntry = useMemo(
     () => enriched.find((e) => e.idx === activeTrackIndex) || enriched[0],
     [enriched, activeTrackIndex]
@@ -242,13 +293,24 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
     vodLanguageInfo(activeEntry.langCode, lang);
 
   const activateTrack = (idx: number) => {
-    if (idx === activeTrackIndex && externalWinState !== 'open' &&
-        getFeedHealth(tracks[idx]) === 'available') return;
+    if (
+      idx === activeTrackIndex &&
+      externalWinState !== 'open' &&
+      (getFeedHealth(tracks[idx]) === 'available' || activeTrackPlaying)
+    ) {
+      return;
+    }
     triggerHaptic('medium');
     if (externalWinState === 'open' && onSelectExternalServer) {
       onSelectExternalServer(idx);
     } else {
-      onSelectTrack(idx, currentTime);
+      const resumeSec = pickVodTrackSwitchResumeSec({
+        currentTime,
+        duration,
+        lastValidVodTimeSec: lastValidVodTimeRef.current,
+        isRemuxOrIncomplete: activeEntry.format.isRemuxContainer,
+      });
+      onSelectTrack(idx, resumeSec);
     }
   };
 
@@ -270,8 +332,9 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
         }`}
       >
         <FlagBadgeSvg code={activeLangInfo.flag} className="w-3.5 h-2.5 shrink-0" />
-        <span className="truncate max-w-[140px] sm:max-w-[190px]">
-          {activeLangInfo.short} · {activeEntry.shortName}
+        <span className="truncate max-w-[165px] sm:max-w-[220px]">
+          <span className="sm:hidden">{activeLangInfo.short} · {activeEntry.shortName}</span>
+          <span className="hidden sm:inline">{activeLangInfo.short} · {activeEntry.displayTitle}</span>
         </span>
         <span
           className={`font-mono text-xs tabular-nums shrink-0 ${
@@ -476,7 +539,8 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                               </span>
                               <span aria-hidden="true">·</span>
                               <span>#{idx + 1}</span>
-                              <span aria-hidden="true">·</span><SourceHealthLabel track={tr} lang={lang}/>
+                              <span aria-hidden="true">·</span>
+                              <SourceHealthLabel track={tr} lang={lang} activePlayback={active && activeTrackPlaying} />
                             </div>
                           </div>
                         </div>

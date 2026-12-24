@@ -777,7 +777,10 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       {showBottomStrip && (
         <PlayerBottomControlStrip
           lang={lang} videoState={videoState} activeTrackLangCode={activeTrackLangCode}
-          currentTime={currentTime} externalWinState={externalWinState} isMobileExternal={isMobileExternal}
+          currentTime={currentTime}
+          duration={duration}
+          activeTrackPlaying={localPlaying && !isBuffering && !streamError}
+          externalWinState={externalWinState} isMobileExternal={isMobileExternal}
           participantCount={participantCount} floatingChatOpen={floatingChatOpen}
           unreadChatCount={unreadChatCount} hasConnectedSmartTv={hasConnectedSmartTv}
           batterySaverTvMode={batterySaverTvMode} isCastingToTv={isCastingToTv}

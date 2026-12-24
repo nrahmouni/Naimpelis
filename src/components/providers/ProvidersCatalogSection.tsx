@@ -59,6 +59,8 @@ interface ProvidersCatalogSectionProps {
       year?: string;
       preferLang?: string;
       sourceLabel?: string;
+      sourceLang?: string;
+      sourceCategory?: string;
       providerId?: string;
       providerSeriesId?: string;
       totalSeasons?: number;
@@ -499,6 +501,8 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         year: item.year,
         preferLang: 'ES',
         sourceLabel: item.providerName,
+        sourceLang: item.langTag,
+        sourceCategory: item.categoryName,
       });
     }
   };
@@ -524,6 +528,8 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         year: series.year,
         preferLang: 'ES',
         sourceLabel: series.providerName,
+        sourceLang: series.langTag,
+        sourceCategory: series.categoryName,
         providerId: series.providerId,
         providerSeriesId: series.seriesId,
         totalSeasons: info?.seasons.length || undefined,

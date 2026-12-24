@@ -158,15 +158,17 @@ export async function extractEmbed69SpanishTracks(opts: {
       : Promise.resolve([] as TrackRecord[]);
 
     const directTracks = await withSoftTimeout(directPromise, 3200);
-    const hasNativeDirect = directTracks.some((t) => t.resolverType !== 'web_embed');
+    const hasNativeSpanishDirect = directTracks.some(
+      (t) => t.resolverType !== 'web_embed' && String(t.lang || '').toUpperCase() === 'ES'
+    );
 
     let gnulaTracks: TrackRecord[] = [];
     let skTracks: TrackRecord[] = [];
     let animeTracks: TrackRecord[] = [];
 
-    // Only invoke slow secondary search scrapers (SeriesKao/GNULA/Anime) when direct IMDb
-    // lookup did not already yield native playable tracks, preventing host contention.
-    if (!hasNativeDirect) {
+    // Only skip secondary search scrapers (SeriesKao/GNULA/Anime) when direct IMDb
+    // lookup already yielded a native Castellano (ES) track.
+    if (!hasNativeSpanishDirect) {
       const gnulaPromise =
         !opts.skipGnula && hints.length > 0
           ? extractGnulaCastellanoTracks({

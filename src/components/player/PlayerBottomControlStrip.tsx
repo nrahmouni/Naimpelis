@@ -20,6 +20,8 @@ interface PlayerBottomControlStripProps {
   videoState: VideoState;
   activeTrackLangCode: string;
   currentTime: number;
+  duration?: number;
+  activeTrackPlaying?: boolean;
   externalWinState: 'idle' | 'open' | 'blocked' | 'closed';
   isMobileExternal: boolean;
   participantCount: number;
@@ -55,6 +57,8 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   videoState,
   activeTrackLangCode,
   currentTime,
+  duration,
+  activeTrackPlaying = false,
   externalWinState,
   isMobileExternal,
   participantCount,
@@ -146,6 +150,8 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               mediaTitle={videoState.title}
               mediaSubtitle={videoState.subtitle}
               currentTime={currentTime}
+              duration={duration}
+              activeTrackPlaying={activeTrackPlaying}
               externalWinState={externalWinState}
               subtitleTracks={subtitleTracks}
               activeSubId={activeSubId}
