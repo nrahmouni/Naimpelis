@@ -24,7 +24,7 @@ const imdbTitleCache = new LruTtlCache<string, CrossLanguageTitleResolution | nu
 const MOVIE_QIDS = new Set(['movie', 'tvmovie', 'video']);
 const TV_QIDS = new Set(['tvseries', 'tvminiseries']);
 const VOD_URL_PATTERN =
-  /(?:movidy\.(?:work|pw|tv|ws|cc)\/ver\/|(?:gnulahd\.(?:nu|click|bid|com)|gnula\.(?:life|nu|space))\/(?:ver\/|[a-z0-9-]+-\d+x\d+\/?)|bingetrix\.[a-z]+\/(?:watch|movie|tv)\/|(?:vidfast|vidlink|vidsrc|videm|vidrock|vidnest|vsembed|2embed|ghostflix|vidbolt)\.[a-z.]+\/)/i;
+  /(?:movidy\.(?:work|pw|tv|ws|cc)\/ver\/|(?:gnulahd\.(?:nu|click|bid|com)|gnula\.(?:life|nu|space))\/(?:ver\/|[a-z0-9-]+-\d+x\d+\/?)|(?:www\d*\.)?seriesmetro\.net\/|bingetrix\.[a-z]+\/(?:watch|movie|tv)\/|(?:vidfast|vidlink|vidsrc|videm|vidrock|vidnest|vsembed|2embed|ghostflix|vidbolt)\.[a-z.]+\/)/i;
 
 function isMatchingMediaQid(qid: string | undefined, mediaType: 'movie' | 'tv'): boolean {
   const normalized = String(qid || '').trim().toLowerCase();

@@ -88,6 +88,13 @@ test('shouldSkipExternalSportsFallback blocks VOD catalog & Gnula/Movidy URLs fr
   assert.equal(
     shouldSkipExternalSportsFallback({
       mediaTypeParam: '',
+      rawInput: 'https://www3.seriesmetro.net/episodio/true-detective-1x1/',
+    }),
+    true
+  );
+  assert.equal(
+    shouldSkipExternalSportsFallback({
+      mediaTypeParam: '',
       resolverType: 'sports_channel',
       rawInput: 'https://sports-mirror.example/match/123',
     }),

@@ -617,7 +617,19 @@ export function createTrackAndQueuePlaybackHandlers(
 
   const handlePlayCustomUrl = async (
     rawUrl: string,
-    meta?: { title?: string; subtitle?: string; poster?: string }
+    meta?: {
+      title?: string;
+      subtitle?: string;
+      poster?: string;
+      mediaType?: 'movie' | 'tv';
+      tmdbId?: string | number;
+      season?: number;
+      episode?: number;
+      episodeTitle?: string;
+      year?: string;
+      preferLang?: string;
+      sourceLabel?: string;
+    }
   ) => {
     if (!canChangeMedia) {
       showHostLockNotice(participants.find((p) => p.id === hostId)?.name);
@@ -632,8 +644,14 @@ export function createTrackAndQueuePlaybackHandlers(
     isExtractingRef.current = true;
     setLoadingItemId('custom-url');
     setExtractionError(null);
+    const isProviderVodOrSeries =
+      /^\/api\/providers\/(?:vod|series-stream)\//i.test(rawUrl) &&
+      Boolean(meta?.title) &&
+      (meta?.mediaType === 'tv' || meta?.mediaType === 'movie');
     setExtractionLabel(
-      meta?.title
+      isProviderVodOrSeries && meta?.title
+        ? `Cargando ${meta.title} y buscando espejos (Movidy, Gnula, SeriesMetro...)`
+        : meta?.title
         ? `Cargando ${meta.title}...`
         : 'Analizando enlace y extrayendo flujo limpio...'
     );
@@ -674,11 +692,30 @@ export function createTrackAndQueuePlaybackHandlers(
         return;
       }
 
-      const params = new URLSearchParams({
-        url: rawUrl,
-        ...(meta?.title ? { title: meta.title } : {}),
-        ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
-      });
+      const cleanTmdbId =
+        meta?.tmdbId !== undefined ? String(meta.tmdbId).replace(/\D/g, '') : '';
+      const params = isProviderVodOrSeries
+        ? new URLSearchParams({
+            directUrl: rawUrl,
+            mediaType: meta?.mediaType || 'tv',
+            title: meta?.title || '',
+            preferLang: meta?.preferLang || 'ES',
+            ...(cleanTmdbId ? { tmdbId: cleanTmdbId } : {}),
+            ...(meta?.year && /^\d{4}$/.test(meta.year) ? { year: meta.year } : {}),
+            ...(meta?.mediaType === 'tv' && meta.season
+              ? { season: String(meta.season) }
+              : {}),
+            ...(meta?.mediaType === 'tv' && meta.episode
+              ? { episode: String(meta.episode) }
+              : {}),
+            ...(meta?.episodeTitle ? { episodeTitle: meta.episodeTitle } : {}),
+            ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
+          })
+        : new URLSearchParams({
+            url: rawUrl,
+            ...(meta?.title ? { title: meta.title } : {}),
+            ...(isNestedSandboxFrame ? { sandboxed: '1' } : {}),
+          });
       const { ok: resOk, data } = await safeFetchJson<{
         success?: boolean;
         streamUrl?: string;
@@ -702,6 +739,20 @@ export function createTrackAndQueuePlaybackHandlers(
           socketService.startCloudBrowser(data.streamUrl, profileName);
           return;
         }
+        const seriesMeta: VideoState['seriesMeta'] =
+          meta?.mediaType === 'tv' && meta.season && meta.episode
+            ? {
+                tmdbId: cleanTmdbId ? Number(cleanTmdbId) : 0,
+                seriesTitle: meta.title || data.title || 'Serie',
+                season: meta.season,
+                episode: meta.episode,
+                episodeTitle: meta.episodeTitle || '',
+                totalEpisodesInSeason: 1,
+                totalSeasons: 1,
+                poster: meta.poster || data.poster || undefined,
+                backdrop: meta.poster || data.backdrop || undefined,
+              }
+            : undefined;
         const nextState: VideoState = {
           mode: data.mode || 'hls',
           url: data.streamUrl,
@@ -727,7 +778,44 @@ export function createTrackAndQueuePlaybackHandlers(
               : 0
           ),
           subtitles: Array.isArray(data.subtitles) ? data.subtitles : undefined,
-          seriesMeta: undefined,
+          seriesMeta,
+          lastUpdated: Date.now(),
+          updatedBy: profileName,
+        };
+        clearExtractionSnapshot();
+        videoStateUrlRef.current = nextState.url;
+        setVideoState(nextState);
+        commitVideoStateSync('change_url', nextState);
+        playCinemaSound('play');
+      } else if (isProviderVodOrSeries) {
+        // Never break direct Belix/Xtream episode playback if external mirror search times out.
+        const fallbackMode: VideoState['mode'] = /\.m3u8(\?|$)/i.test(rawUrl) ? 'hls' : 'direct';
+        const nextState: VideoState = {
+          mode: fallbackMode,
+          url: rawUrl,
+          rawSourceUrl: rawUrl,
+          title: meta?.title || 'Reproducción Directa HD',
+          subtitle: meta?.subtitle || meta?.sourceLabel || 'Servidor Directo',
+          poster: meta?.poster || undefined,
+          backdrop: meta?.poster || undefined,
+          currentTime: 0,
+          isPlaying: true,
+          isLive: false,
+          tracks: [],
+          activeTrackIndex: 0,
+          seriesMeta:
+            meta?.mediaType === 'tv' && meta.season && meta.episode
+              ? {
+                  tmdbId: cleanTmdbId ? Number(cleanTmdbId) : 0,
+                  seriesTitle: meta.title || 'Serie',
+                  season: meta.season,
+                  episode: meta.episode,
+                  episodeTitle: meta.episodeTitle || '',
+                  totalEpisodesInSeason: 1,
+                  totalSeasons: 1,
+                  poster: meta.poster || undefined,
+                }
+              : undefined,
           lastUpdated: Date.now(),
           updatedBy: profileName,
         };

@@ -46,7 +46,19 @@ interface ProvidersCatalogSectionProps {
   onPlayChannel: (channel: SpanishTdtChannel) => void;
   onPlayCustomUrl?: (
     rawUrl: string,
-    meta?: { title?: string; subtitle?: string; poster?: string }
+    meta?: {
+      title?: string;
+      subtitle?: string;
+      poster?: string;
+      mediaType?: 'movie' | 'tv';
+      tmdbId?: string | number;
+      season?: number;
+      episode?: number;
+      episodeTitle?: string;
+      year?: string;
+      preferLang?: string;
+      sourceLabel?: string;
+    }
   ) => void;
 }
 
@@ -477,6 +489,11 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         title: item.name,
         subtitle: `${item.providerName} · ${item.categoryName}`,
         poster: item.poster || undefined,
+        mediaType: 'movie',
+        tmdbId: item.tmdbId,
+        year: item.year,
+        preferLang: 'ES',
+        sourceLabel: item.providerName,
       });
     }
   };
@@ -492,6 +509,14 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         title: series.name,
         subtitle: `T${ep.season}·E${ep.episodeNum} · ${ep.title}`,
         poster: ep.poster || series.poster || undefined,
+        mediaType: 'tv',
+        tmdbId: series.tmdbId,
+        season: ep.season,
+        episode: ep.episodeNum,
+        episodeTitle: ep.title,
+        year: series.year,
+        preferLang: 'ES',
+        sourceLabel: series.providerName,
       });
     }
   };

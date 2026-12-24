@@ -58,7 +58,19 @@ interface GlobalVodModalsProps {
   onAddToQueue: (item: Omit<RoomQueueItem, 'id' | 'addedBy'>) => void;
   onPlayCustomUrl?: (
     rawUrl: string,
-    meta?: { title?: string; subtitle?: string; poster?: string }
+    meta?: {
+      title?: string;
+      subtitle?: string;
+      poster?: string;
+      mediaType?: 'movie' | 'tv';
+      tmdbId?: string | number;
+      season?: number;
+      episode?: number;
+      episodeTitle?: string;
+      year?: string;
+      preferLang?: string;
+      sourceLabel?: string;
+    }
   ) => void;
 }
 
@@ -637,6 +649,14 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
               title: series.name,
               subtitle: `T${ep.season}·E${ep.episodeNum} · ${ep.title}`,
               poster: ep.poster || series.poster || undefined,
+              mediaType: 'tv',
+              tmdbId: series.tmdbId,
+              season: ep.season,
+              episode: ep.episodeNum,
+              episodeTitle: ep.title,
+              year: series.year,
+              preferLang: 'ES',
+              sourceLabel: series.providerName,
             });
           }
         }}
