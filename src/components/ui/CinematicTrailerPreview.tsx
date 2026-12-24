@@ -96,8 +96,8 @@ export function CinematicTrailerPreview({ item, kind, lang, compact=false, onAct
       onError={stop} />}
     <div className={compact?'rtv-card-preview-control':'absolute top-3 right-3 z-20 flex max-w-[85%] flex-col items-end gap-1'}>
       <button ref={button} type="button" onClick={start} aria-pressed={active} aria-label={label+': '+item.title}
-        className="rtv-preview-button min-h-11 rounded-full bg-black/80 border border-white/30 px-3 text-white text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-black focus-visible:ring-2 focus-visible:ring-white">
-        {active ? <X size={15} aria-hidden="true" /> : <Film size={15} aria-hidden="true" />}
+        className="rtv-preview-button min-h-10 rounded-full bg-black/62 backdrop-blur-md border border-white/[0.15] px-3 text-zinc-100 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-black/82 hover:text-white hover:border-white/25 cursor-pointer transition-colors focus-visible:ring-2 focus-visible:ring-white">
+        {active ? <X size={14} aria-hidden="true" /> : <Film size={14} aria-hidden="true" />}
         {compact ? <span className="sr-only">{label}</span> : phase === 'loading' ? pickLang(lang, { es: 'Cargando…', ca: 'Carregant…', en: 'Loading…' }) : label}
       </button>
       {phase === 'unavailable' && <span role="status" className="rounded-lg bg-black/90 px-2 py-1 text-xs text-white">

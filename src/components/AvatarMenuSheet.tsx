@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { requestLocalAuthModal, type User as FirebaseUser } from '../firebase';
 import type { AppLanguage } from '../types';
 import { pickLang } from '../utils/i18n';
@@ -84,17 +84,17 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
   onLeaveRoom,
   onSignOut,
 }) => {
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [authUser?.photoURL]);
+
   const runAction = (fn: () => void) => {
     triggerHaptic('light');
     onClose();
     fn();
   };
-
-  const neutralBadge = (text: string) => (
-    <span className="px-2 py-0.5 rounded-md bg-white/[0.08] text-[#C2C6D4] text-xs font-medium">
-      {text}
-    </span>
-  );
 
   // T-16: 5 structured groups with uniform visual styling
   const groups: Array<{ id: string; title: string; items: MenuEntry[] }> = [
@@ -188,7 +188,6 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
                   en: 'Install app',
                 }),
                 onClick: onOpenInstallApp,
-                badge: neutralBadge('App'),
               },
             ]
           : []),
@@ -215,7 +214,6 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
                   en: 'My Drive & recaps',
                 }),
                 onClick: onOpenDrive,
-                badge: neutralBadge('Drive'),
               },
             ]
           : []),
@@ -230,7 +228,6 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
                   en: 'Admin console',
                 }),
                 onClick: onOpenAdminConsole,
-                badge: neutralBadge('Admin'),
               },
             ]
           : []),
@@ -262,10 +259,11 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
               className="w-12 h-12 rounded-xl flex items-center justify-center text-base font-bold text-white shrink-0 border border-white/15"
               style={{ backgroundColor: color || '#7C3AED' }}
             >
-              {authUser?.photoURL ? (
+              {authUser?.photoURL && !avatarFailed ? (
                 <img
                   src={authUser.photoURL}
                   alt={displayName}
+                  onError={() => setAvatarFailed(true)}
                   className="w-full h-full object-cover rounded-xl"
                 />
               ) : (
@@ -331,7 +329,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
                       key={item.id}
                       type="button"
                       onClick={() => runAction(item.onClick)}
-                      className="group w-full min-h-12 px-3.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-transparent hover:border-white/[0.08] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all duration-150"
+                      className="group w-full min-h-12 px-3.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-transparent hover:border-white/[0.08] flex items-center justify-between gap-3 text-left cursor-pointer transition-colors duration-150"
                     >
                       <span className="flex items-center gap-3 min-w-0">
                         {item.iconEl}
@@ -356,7 +354,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
               <button
                 type="button"
                 onClick={() => runAction(onUpgradeSoloToParty)}
-                className="w-full min-h-11 px-3.5 rounded-xl bg-[var(--brand-primary)]/18 hover:bg-[var(--brand-primary)]/28 border border-[#8B5CF6]/45 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all duration-150"
+                className="w-full min-h-11 px-3.5 rounded-xl bg-[var(--brand-primary)]/18 hover:bg-[var(--brand-primary)]/28 border border-[#8B5CF6]/45 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors duration-150"
               >
                 <span className="flex items-center gap-3 min-w-0">
                   <RiffanUsersIcon size={16} animate="hover" className="shrink-0" />
@@ -374,7 +372,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
               <button
                 type="button"
                 onClick={() => runAction(onLeaveRoom)}
-                className="w-full min-h-11 px-3.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition-all duration-150"
+                className="w-full min-h-11 px-3.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 flex items-center justify-between gap-3 text-left cursor-pointer transition-colors duration-150"
               >
                 <span className="flex items-center gap-3 min-w-0">
                   <RiffanLogoutIcon size={16} animate="hover" className="shrink-0" />
@@ -402,7 +400,7 @@ export const AvatarMenuSheet: React.FC<AvatarMenuSheetProps> = ({
                   onClose();
                   void onSignOut();
                 }}
-                className="w-full min-h-11 px-3.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] flex items-center gap-3 text-left cursor-pointer active:scale-[0.99] transition-all duration-150"
+                className="w-full min-h-11 px-3.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] flex items-center gap-3 text-left cursor-pointer transition-colors duration-150"
               >
                 <RiffanLogoutIcon size={16} animate="hover" className="shrink-0" />
                 <span className="text-sm font-semibold text-zinc-300 break-words">

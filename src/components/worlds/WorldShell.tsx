@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
-import { ArrowLeft, Download, Keyboard, Mic, MoreHorizontal, Share2, Users } from 'lucide-react';
+import { ArrowLeft, Download, Keyboard, MoreHorizontal, Share2, Users } from 'lucide-react';
 import { openKeyboardShortcutsModal } from '../ui/A11yUtilities';
 import type { AppLanguage } from '../../types';
 import { useAppStore, type WorldId } from '../../store/useAppStore';
@@ -65,8 +65,17 @@ export const WorldShell: React.FC<WorldShellProps> = ({
   const desktopSearchInputRef = useRef<HTMLInputElement>(null);
   const sharedHeaderSearch = world === 'cine' || world === 'tv' || world === 'futbol' || world === 'youtube';
   const mobileSearchInputRef = useRef<HTMLInputElement>(null);
+  const mobileFocusTimerRef = useRef<number | null>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const mobileMoreMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    return () => {
+      if (mobileFocusTimerRef.current !== null) {
+        window.clearTimeout(mobileFocusTimerRef.current);
+      }
+    };
+  }, []);
 
   const isSearchModeActive = Boolean(
     onSearchChange && (searchOpen || searchValue.trim().length > 0)
@@ -460,7 +469,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                 }`}
               >
                 <div aria-hidden="true"
-                  className={`rtv-world-title font-semibold text-2xl sm:text-3xl lg:text-[32px] text-[var(--text-primary)] tracking-tight break-words min-w-0 ${
+                  className={`rtv-world-title font-display font-bold text-2xl sm:text-3xl lg:text-[32px] text-[var(--text-primary)] tracking-tight break-words min-w-0 ${
                     isBottomNavWorld ? 'sr-only lg:not-sr-only' : ''
                   }`}
                 >
@@ -494,7 +503,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                               en: 'Search here...',
                             })
                           }
-                          className="w-full h-11 pl-9 pr-11 rounded-xl bg-[#0E0E14] text-xs sm:text-[13px] text-white placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-[#A78BFA] transition-colors"
+                          className="w-full h-11 pl-9 pr-11 rounded-xl bg-[#0E0E14] border border-white/[0.10] focus-visible:border-[#A78BFA]/70 text-xs sm:text-[13px] text-white placeholder:text-zinc-500 focus-visible:outline-2 focus-visible:outline-[#A78BFA] transition-colors"
                         />
                         {searchValue.trim().length > 0 && (
                           <button
@@ -514,14 +523,20 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                           setSearchOpen((prev) => {
                             const next = !prev;
                             if (next) {
-                              window.setTimeout(() => mobileSearchInputRef.current?.focus(), 40);
+                              if (mobileFocusTimerRef.current !== null) {
+                                window.clearTimeout(mobileFocusTimerRef.current);
+                              }
+                              mobileFocusTimerRef.current = window.setTimeout(() => {
+                                mobileFocusTimerRef.current = null;
+                                mobileSearchInputRef.current?.focus();
+                              }, 40);
                             }
                             return next;
                           });
                         }}
                         aria-expanded={isSearchModeActive}
                         aria-label={pickLang(lang, { es: 'Buscar', ca: 'Cercar', en: 'Search' })}
-                        className={`sm:hidden min-w-10 min-h-10 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
+                        className={`sm:hidden min-w-10 min-h-10 rounded-xl border border-white/[0.08] flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
                           isSearchModeActive
                             ? 'bg-white/12 text-white'
                             : 'bg-[#12121A] hover:bg-white/10 text-[var(--text-primary)]'
@@ -542,7 +557,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                         aria-expanded={moreMenuOpen}
                         aria-haspopup="menu"
                         aria-label={pickLang(lang, { es: 'Más opciones', ca: 'Més opcions', en: 'More options' })}
-                        className={`min-w-9 min-h-9 rounded-xl flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
+                        className={`min-w-10 min-h-10 rounded-xl border border-white/[0.08] flex items-center justify-center cursor-pointer active:scale-95 transition-colors ${
                           moreMenuOpen
                             ? 'bg-white/[0.16] text-white'
                             : 'bg-[#12121A] hover:bg-white/[0.12] text-zinc-200 hover:text-white'
@@ -584,7 +599,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
                         en: 'Search here...',
                       })
                     }
-                    className="w-full h-11 pl-10 pr-10 rounded-xl bg-[#13131A] text-sm text-white placeholder:text-[#9CA3B5] focus-visible:outline-2 focus-visible:outline-[#C4B5FD] transition-colors"
+                    className="w-full h-11 pl-10 pr-10 rounded-xl bg-[#13131A] border border-white/[0.10] focus-visible:border-[#A78BFA]/70 text-sm text-white placeholder:text-[#9CA3B5] focus-visible:outline-2 focus-visible:outline-[#C4B5FD] transition-colors"
                   />
                   <button
                     type="button"

@@ -16,6 +16,7 @@ import {
 } from '../types';
 import { triggerHaptic } from '../utils/haptics';
 import { pickLang } from '../utils/i18n';
+import { stripScraperBoilerplate } from '../utils/editorialText';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { extractSafeAmbientColor } from '../utils/imageUrl';
 import { useCineStore } from '../core/cine/useCineStore';
@@ -401,7 +402,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
   const rating = Number.isFinite(parsedRatingNum) && parsedRatingNum > 0
     ? parsedRatingNum.toFixed(1)
     : rawRating;
-  const overview = details?.overview || item.overview;
+  const overview = stripScraperBoilerplate(details?.overview || item.overview);
   const rawBackdrop = details?.backdrop || item.backdrop || item.poster;
   const backdrop = upgradeTmdbArtwork(rawBackdrop, 'w1280');
   const probedLanguages = Array.isArray(details?.availableLanguages) ? details.availableLanguages : [];
@@ -572,8 +573,8 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     <div className="flex flex-wrap gap-2">
                       {visibleAudioOptions.map(opt => (
                         <button key={opt.code} type="button" onClick={() => playAudio(opt.code)}
-                          className={'min-h-12 px-4 rounded-full text-sm font-bold inline-flex items-center gap-2 active:scale-95 transition-transform ' +
-                            (opt.code === selectedAudioLang ? 'bg-white text-black' : 'bg-white/10 text-white')}>
+                          className={'min-h-12 px-4 rounded-xl text-sm font-bold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-colors ' +
+                            (opt.code === selectedAudioLang ? 'bg-white hover:bg-zinc-200 text-black' : 'bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.10] text-white')}>
                           <Play size={16} fill="currentColor"/>
                           {pickLang(lang, { es: opt.labelEs, ca: opt.labelCa, en: opt.labelEn })}
                         </button>
@@ -627,9 +628,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                           disabled={releaseAlertBusy}
                           onClick={() => void handleToggleReleaseAlert(theatricalBtn.releaseDateIso)}
                           aria-pressed={releaseAlertActive}
-                          className={`min-h-[48px] px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-all border ${
+                          className={`min-h-[48px] px-4 rounded-xl text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition-colors border ${
                             releaseAlertActive
-                              ? 'bg-[#9146FF] border-[#9146FF] text-white'
+                              ? 'bg-white/[0.14] border-white/25 text-white hover:bg-white/[0.20]'
                               : 'bg-white text-black hover:bg-zinc-200 border-white'
                           }`}
                         >
@@ -714,7 +715,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                       setQueuedFeedback(false);
                     }, 1800);
                   }}
-                  className="min-h-[48px] px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] text-xs font-semibold text-zinc-100 flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-[48px] px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.08] text-xs font-semibold text-zinc-100 flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
                   <Plus className="w-4 h-4" />
                   <span>
@@ -740,10 +741,10 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                   onToggleBookmark(item);
                 }}
                 aria-pressed={isBookmarked}
-                className={`min-h-[48px] px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                className={`min-h-[48px] px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 cursor-pointer border transition-colors ${
                   isBookmarked
-                    ? 'bg-[#9146FF] text-white hover:bg-[#7C3AED]'
-                    : 'bg-white/[0.07] hover:bg-white/[0.13] text-zinc-100'
+                    ? 'bg-white/[0.14] border-white/25 text-white hover:bg-white/[0.20]'
+                    : 'bg-white/[0.07] border-white/[0.08] hover:bg-white/[0.13] text-zinc-100'
                 }`}
               >
                 <Bookmark
@@ -769,9 +770,9 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
                     title,
                   });
                 }}
-                className="min-h-[48px] px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] text-xs font-semibold text-zinc-100 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-colors"
+                className="min-h-[48px] px-4 rounded-xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.08] text-xs font-semibold text-zinc-100 flex items-center gap-1.5 cursor-pointer active:scale-95 transition-colors"
               >
-                <Share2 className="w-4 h-4 text-[#B48EFF]" />
+                <Share2 className="w-4 h-4 text-zinc-300" />
                 <span>
                   {pickLang(lang, { es: 'Compartir', ca: 'Compartir', en: 'Share' })}
                 </span>
@@ -794,7 +795,7 @@ export const MediaDetailsModal: React.FC<MediaDetailsModalProps> = ({
             <details
               open={subtitlesOpen}
               onToggle={(e) => setSubtitlesOpen(e.currentTarget.open)}
-              className="rtv-media-advanced group rounded-xl bg-[#121219] overflow-hidden"
+              className="rtv-media-advanced group rounded-xl bg-[#121219] border border-white/[0.08] overflow-hidden"
             >
               <summary className="px-4 py-3 flex items-center justify-between gap-2 text-[13px] sm:text-sm font-semibold text-zinc-200 hover:text-white cursor-pointer select-none">
                 <span>

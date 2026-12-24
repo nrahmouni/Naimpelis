@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 /* ==========================================================================
    RIFFANTV (RTV) — OBSIDIAN CINEMATIC DESIGN TOKENS (@theme)
@@ -21,8 +22,8 @@
   --color-world-games: #c084fc;
   --color-world-kids: #fbbf24;
 
-  /* Typography — Single unified family (Plus Jakarta Sans) across all sections including Games */
-  --font-display: "Plus Jakarta Sans", "Noto Sans SC", system-ui, sans-serif;
+  /* Typography — Editorial pairing: Manrope for display titles, Plus Jakarta Sans for UI/body, JetBrains Mono for timecodes/data */
+  --font-display: "Manrope", "Plus Jakarta Sans", "Noto Sans SC", system-ui, sans-serif;
   --font-sans: "Plus Jakarta Sans", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 

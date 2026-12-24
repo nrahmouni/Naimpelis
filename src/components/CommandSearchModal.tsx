@@ -78,10 +78,10 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
-    if (isOpen) {
-      setActiveIndex(0);
-      window.setTimeout(() => inputRef.current?.focus(), 40);
-    }
+    if (!isOpen) return;
+    setActiveIndex(0);
+    const focusTimer = window.setTimeout(() => inputRef.current?.focus(), 40);
+    return () => window.clearTimeout(focusTimer);
   }, [isOpen]);
 
   const recordQuery = (q: string) => {
@@ -239,7 +239,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     key={rq}
                     type="button"
                     onClick={() => setQuery(rq)}
-                    className="min-h-9 px-3.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-xs font-medium text-zinc-100 cursor-pointer transition-colors"
+                    className="min-h-9 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.06] text-xs font-medium text-zinc-100 cursor-pointer transition-colors"
                   >
                     {rq}
                   </button>
@@ -254,7 +254,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                       // ignore
                     }
                   }}
-                  className="min-h-9 px-2.5 rounded-full text-xs font-medium text-zinc-400 hover:text-white cursor-pointer transition-colors"
+                  className="min-h-9 px-2.5 rounded-lg text-xs font-medium text-zinc-400 hover:text-white cursor-pointer transition-colors"
                 >
                   {pickLang(lang, { es: 'Borrar', ca: 'Esborrar', en: 'Clear' })}
                 </button>
@@ -269,7 +269,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     key={sug}
                     type="button"
                     onClick={() => setQuery(sug)}
-                    className="min-h-9 px-3.5 rounded-full bg-white/[0.05] hover:bg-white/[0.11] text-xs font-medium text-zinc-200 cursor-pointer transition-colors"
+                    className="min-h-9 px-3 rounded-lg bg-white/[0.05] hover:bg-white/[0.11] border border-white/[0.06] text-xs font-medium text-zinc-200 cursor-pointer transition-colors"
                   >
                     {sug}
                   </button>
@@ -281,7 +281,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
 
         {loadingRemote && (
           <div className="space-y-2.5">
-            <div className="px-4 py-2 rounded-full bg-white/[0.04] border border-white/[0.08] flex items-center gap-2 text-xs text-zinc-300">
+            <div className="px-3.5 py-2.5 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center gap-2 text-xs text-zinc-300">
               <Loader2 className="w-3.5 h-3.5 animate-spin text-white shrink-0" />
               <span>
                 {pickLang(lang, {
@@ -329,7 +329,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                   onClose();
                   onSearchWithAi(cleanQ, 'all');
                 }}
-                className="min-h-11 px-5 rounded-full rtv-cta-primary text-xs font-bold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
+                className="min-h-11 px-5 rounded-xl rtv-cta-primary text-xs font-bold inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
               >
                 <Wand2 className="w-4 h-4 shrink-0" />
                 <span>
@@ -362,7 +362,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     const isFocused = idx === activeIndex;
                     return (
                       <motion.button
-                        key={item.id}
+                        key={`m-${item.id}-${idx}`}
                         type="button"
                         whileTap={{ scale: 0.985 }}
                         onMouseEnter={() => setActiveIndex(idx)}
@@ -379,7 +379,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                       >
                         <div className="w-14 shrink-0 rounded-lg overflow-hidden shadow-md">
                           <PosterImage
-                            src={item.poster || '/icon.svg'}
+                            src={item.poster}
                             alt={item.title}
                             fallbackTitle={item.title}
                             aspect="poster"
@@ -431,7 +431,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     const isFocused = idx === activeIndex;
                     return (
                       <motion.button
-                        key={item.id}
+                        key={`s-${item.id}-${idx}`}
                         type="button"
                         whileTap={{ scale: 0.985 }}
                         onMouseEnter={() => setActiveIndex(idx)}
@@ -448,7 +448,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                       >
                         <div className="w-14 shrink-0 rounded-lg overflow-hidden shadow-md">
                           <PosterImage
-                            src={item.poster || '/icon.svg'}
+                            src={item.poster}
                             alt={item.title}
                             fallbackTitle={item.title}
                             aspect="poster"
@@ -501,7 +501,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
                     const isFocused = idx === activeIndex;
                     return (
                       <motion.button
-                        key={ch.id}
+                        key={`c-${ch.id}-${idx}`}
                         type="button"
                         whileTap={{ scale: 0.985 }}
                         onMouseEnter={() => setActiveIndex(idx)}

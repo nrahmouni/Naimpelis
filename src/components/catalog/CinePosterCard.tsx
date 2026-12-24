@@ -15,6 +15,7 @@ import { computeCineCardTilt, MAX_CINE_TILT_DEG } from '../../core/cine/cineTilt
 import { buildCineProgressKey, useCineStore } from '../../core/cine/useCineStore';
 import { Info, Play } from 'lucide-react';
 import { WatchlistMorphIcon } from '../../design-system/primitives/WatchlistMorphIcon';
+import { sanitizeCatalogSynopsis } from '../../utils/editorialText';
 
 export interface CinePosterCardProps {
   item: CatalogMovie;
@@ -64,7 +65,7 @@ export const CinePosterCard: React.FC<CinePosterCardProps> = React.memo(({
   const theatrical = getTheatricalReleaseState(normalized, lang);
   const is4kCard = normalized.is4k === true;
   const ratingFormatted = formatRatingTen(normalized.rating);
-  const overview = normalized.overview?.trim();
+  const overview = sanitizeCatalogSynopsis(normalized.overview, '', 140);
   const [previewActive, setPreviewActive] = React.useState(false);
   const [previewMounted, setPreviewMounted] = React.useState(false);
   const previewTimerRef = React.useRef<number | null>(null);

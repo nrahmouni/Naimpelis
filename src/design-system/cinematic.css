@@ -4,11 +4,11 @@
 .rtv-home-hero:not([data-hero-kind=match]) .rtv-hero-content,.rtv-cine-feature-content {z-index:10}
 .rtv-cine-feature-content {padding-bottom:clamp(20px,3vw,44px)}
 .rtv-home-hero .rtv-cinematic-primary,.rtv-cine-feature .rtv-cinematic-primary {min-height:48px;box-shadow:0 6px 24px #0005}
-.rtv-home-hero .rtv-cinematic-secondary,.rtv-cine-feature .rtv-cinematic-secondary {border:1px solid #ffffff25}
-.rtv-home-hero .rtv-hero-carousel-controls,.rtv-cine-feature .rtv-cine-carousel {border:1px solid #ffffff20;background:#08080bc9}
+.rtv-home-hero .rtv-cinematic-secondary,.rtv-cine-feature .rtv-cinematic-secondary {border:1px solid rgba(255,255,255,0.16)}
+.rtv-home-hero .rtv-hero-carousel-controls,.rtv-cine-feature .rtv-cine-carousel {border:1px solid rgba(255,255,255,0.12);background:rgba(10,10,14,0.72)}
 @media (min-width:900px) {
- .rtv-cine-feature .rtv-cine-feature-copy h2 {font-size:clamp(2.4rem,4.6vw,4.6rem);letter-spacing:-.045em;line-height:1.04}
- .rtv-home-hero .rtv-hero-title {letter-spacing:-.045em}
+ .rtv-cine-feature .rtv-cine-feature-copy h2 {font-family:var(--font-display);font-size:clamp(2.15rem,3.9vw,3.65rem);letter-spacing:-.04em;line-height:1.04}
+ .rtv-home-hero .rtv-hero-title {font-family:var(--font-display);letter-spacing:-.04em}
 }
 @media(prefers-reduced-motion:no-preference) and (hover:hover) and (pointer:fine) {
  :root:not([data-lite=true]) [data-cinematic-active=true] .rtv-cinematic-true-art {animation:riffan-hero-drift 9s cubic-bezier(.2,.6,.35,1) both!important}
@@ -23,10 +23,10 @@
 .rtv-motion-poster .rtv-motion-poster-light {position:absolute;inset:0;pointer-events:none;opacity:0;background:linear-gradient(125deg,#fff1,transparent 45%,#a78bfa20);transition:opacity .28s ease}
 @media (prefers-reduced-motion:no-preference) and (hover:hover) and (pointer:fine) {
  :root:not([data-lite=true]) .rtv-motion-poster:hover .rtv-obsidian-poster-image {
-  transform:scale(1.095) translate(var(--rtv-poster-x,0px),var(--rtv-poster-y,0px));
-  transition:transform 180ms cubic-bezier(.2,.8,.2,1);
+  transform:scale(1.06) translate(var(--rtv-poster-x,0px),var(--rtv-poster-y,0px));
+  transition:transform 200ms cubic-bezier(.2,.8,.2,1);
  }
- :root:not([data-lite=true]) .rtv-motion-poster:focus-within .rtv-obsidian-poster-image {transform:scale(1.055)}
+ :root:not([data-lite=true]) .rtv-motion-poster:focus-within .rtv-obsidian-poster-image {transform:scale(1.04)}
  :root:not([data-lite=true]) .rtv-motion-poster:hover .rtv-motion-poster-light {opacity:1}
 }
 @media(prefers-reduced-motion:reduce) {
@@ -37,31 +37,24 @@
 
 /* Premium card quick actions, no rail resizing or nested clickable elements. */
 .rtv-motion-poster .rtv-poster-art {outline-offset:-1px}
-.rtv-motion-poster .rtv-obsidian-overlay {background:linear-gradient(180deg,transparent 8%,#08080b40 30%,#08080bf0 66%,#08080b 100%)}
+.rtv-motion-poster .rtv-obsidian-overlay {background:linear-gradient(180deg,transparent 14%,rgba(8,8,11,.36) 36%,rgba(8,8,11,.92) 70%,#08080b 100%)}
 .rtv-motion-poster .rtv-obsidian-card-panel {padding:10px;gap:6px}
-.rtv-motion-poster .rtv-obsidian-card-meta {font-size:11px}
-.rtv-motion-poster .rtv-obsidian-card-synopsis {font-size:11px;-webkit-line-clamp:3}
+.rtv-motion-poster .rtv-obsidian-card-meta {font-size:12px}
+.rtv-motion-poster .rtv-obsidian-card-synopsis {font-size:12px;-webkit-line-clamp:3}
 .rtv-card-preview-control {position:absolute;top:50px;left:6px;right:6px;z-index:18;display:flex;flex-direction:column;align-items:flex-start;gap:4px;opacity:0;pointer-events:none}
 .rtv-card-preview-control .rtv-preview-button {min-width:44px;min-height:44px;padding:0 10px}
-.rtv-card-preview-label {font-size:10px}
+.rtv-card-preview-label {font-size:11px}
 .rtv-card-preview-video {position:absolute;top:0;left:0;width:100%;height:auto;aspect-ratio:2/3;border:0;border-radius:12px;background:#08080b;z-index:15;pointer-events:none}
 .rtv-motion-poster:focus-within .rtv-card-preview-control,.rtv-motion-poster[data-preview-active=true] .rtv-card-preview-control {opacity:1;pointer-events:auto}
 .rtv-motion-poster[data-preview-active=true] .rtv-obsidian-overlay {opacity:0;visibility:hidden}
 .rtv-motion-poster[data-preview-active=true] .rtv-card-preview-control {top:6px}
 @media (hover:hover) and (pointer:fine) {
  .rtv-motion-poster:hover .rtv-card-preview-control {opacity:1;pointer-events:auto}
- .rtv-motion-poster:hover .rtv-poster-art {outline:1px solid #ffffff45;outline-offset:-1px}
+ .rtv-motion-poster:hover .rtv-poster-art {outline:1px solid rgba(255,255,255,0.28);outline-offset:-1px}
 }
 @media (max-width:600px),(hover:none) {
- .rtv-card-preview-control {top:6px;left:6px;right:auto}
- .rtv-card-preview-label {display:none}
- .rtv-card-preview-control .rtv-preview-button {padding:0 8px;min-width:44px}
+ /* Keep touch poster artwork clean; trailers stay one tap away inside Details & Hero */
+ .rtv-motion-poster:not([data-preview-active=true]) .rtv-card-preview-control {display:none}
  .rtv-motion-poster .rtv-obsidian-card-synopsis {-webkit-line-clamp:2}
-}
-
-/* Keep touch actions visible without hiding the 4K/release label at top left. */
-@media(hover:none) {
- .rtv-motion-poster .rtv-card-preview-control {opacity:1;pointer-events:auto;top:50px;left:6px;right:auto}
- .rtv-motion-poster[data-preview-active=true] .rtv-card-preview-control {top:6px}
 }
 .rtv-motion-poster .rtv-card-preview-control .rtv-preview-button {max-width:100%;overflow:hidden;white-space:nowrap}

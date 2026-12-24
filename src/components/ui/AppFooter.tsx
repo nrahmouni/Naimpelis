@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { useFocusTrap } from '../../utils/useFocusTrap';
 import { useBackInterceptor } from '../../lib/backInterceptor';
-import { HelpCircle, Keyboard, ShieldCheck, X } from 'lucide-react';
+import { HelpCircle, Keyboard, X } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { formatFooterVersionLabel } from '../../utils/versionSync';
@@ -92,7 +92,7 @@ export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
             <button
               type="button"
               onClick={() => setActiveDoc('help')}
-              className="min-h-11 inline-flex items-center gap-1.5 text-white font-medium hover:underline underline-offset-4 transition-colors cursor-pointer"
+              className="min-h-11 inline-flex items-center gap-1.5 text-[13px] text-zinc-400 hover:text-white font-medium transition-colors cursor-pointer"
             >
               <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{pickLang(lang, { es: 'Ayuda', ca: 'Ajuda', en: 'Help' })}</span>
@@ -100,43 +100,42 @@ export const AppFooter: React.FC<AppFooterProps> = React.memo(({ lang }) => {
             <button
               type="button"
               onClick={() => setActiveDoc('terms')}
-              className="min-h-11 text-white font-medium hover:underline underline-offset-4 transition-colors cursor-pointer"
+              className="min-h-11 text-[13px] text-zinc-400 hover:text-white font-medium transition-colors cursor-pointer"
             >
               {pickLang(lang, { es: 'Términos', ca: 'Termes', en: 'Terms' })}
             </button>
             <button
               type="button"
               onClick={() => setActiveDoc('privacy')}
-              className="min-h-11 text-white font-medium hover:underline underline-offset-4 transition-colors cursor-pointer"
+              className="min-h-11 text-[13px] text-zinc-400 hover:text-white font-medium transition-colors cursor-pointer"
             >
               {pickLang(lang, { es: 'Privacidad', ca: 'Privacitat', en: 'Privacy' })}
             </button>
             <button
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent('rtv:open-cookie-banner'))}
-              className="min-h-11 text-white font-medium hover:underline underline-offset-4 transition-colors cursor-pointer"
+              className="min-h-11 text-[13px] text-zinc-400 hover:text-white font-medium transition-colors cursor-pointer"
             >
               {pickLang(lang, { es: 'Cookies', ca: 'Cookies', en: 'Cookies' })}
             </button>
             <button
               type="button"
               onClick={() => setActiveDoc('contact')}
-              className="min-h-11 text-white font-medium hover:underline underline-offset-4 transition-colors cursor-pointer"
+              className="min-h-11 text-[13px] text-zinc-400 hover:text-white font-medium transition-colors cursor-pointer"
             >
               {pickLang(lang, { es: 'Contacto', ca: 'Contacte', en: 'Contact' })}
             </button>
             <button
               type="button"
               onClick={() => openKeyboardShortcutsModal()}
-              className="min-h-11 inline-flex items-center gap-1.5 text-white font-medium hover:underline underline-offset-4 transition-colors cursor-pointer"
+              className="min-h-11 inline-flex items-center gap-1.5 text-[13px] text-zinc-400 hover:text-white font-medium transition-colors cursor-pointer"
             >
               <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{pickLang(lang, { es: 'Atajos', ca: 'Dreceres', en: 'Shortcuts' })}</span>
             </button>
           </nav>
 
-          <div className="flex items-center gap-2 text-xs text-[#B5BACB] shrink-0">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#A78BFA]" aria-hidden="true" />
+          <div className="flex items-center gap-2 text-xs text-zinc-500 shrink-0">
             <span data-testid="app-footer-version" className="font-mono tabular-nums">
               {formatFooterVersionLabel()}
             </span>

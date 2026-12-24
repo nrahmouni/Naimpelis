@@ -17,12 +17,27 @@ function readCookieChoice(): CookieChoice | null {
 }
 
 export const CookieConsentBanner: React.FC<{ lang: AppLanguage }> = ({ lang }) => {
-  const [visible, setVisible] = useState<boolean>(() => readCookieChoice() === null);
+  const [visible, setVisible] = useState<boolean>(false);
 
   useEffect(() => {
     const onReopen = () => setVisible(true);
     window.addEventListener('rtv:open-cookie-banner', onReopen);
-    return () => window.removeEventListener('rtv:open-cookie-banner', onReopen);
+
+    if (readCookieChoice() !== null) {
+      return () => window.removeEventListener('rtv:open-cookie-banner', onReopen);
+    }
+
+    const onScroll = () => {
+      if (window.scrollY > 360 && readCookieChoice() === null) {
+        setVisible(true);
+        window.removeEventListener('scroll', onScroll);
+      }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('rtv:open-cookie-banner', onReopen);
+      window.removeEventListener('scroll', onScroll);
+    };
   }, []);
 
   if (!visible) return null;
@@ -41,7 +56,7 @@ export const CookieConsentBanner: React.FC<{ lang: AppLanguage }> = ({ lang }) =
     <aside
       role="dialog"
       aria-label={pickLang(lang, { es: 'Preferencias de cookies', ca: 'Preferències de cookies', en: 'Cookie preferences' })}
-      className="rtv-consent fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:bottom-5 left-3 right-3 md:left-auto md:right-5 md:max-w-md z-[130] rounded-2xl bg-[#101018]/[0.98] border border-white/[0.12] px-3.5 py-2.5 shadow-[0_14px_40px_rgba(0,0,0,0.9)] flex items-center justify-between gap-2.5"
+      className="rtv-consent fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom,0px))] md:bottom-5 left-3 right-3 md:left-auto md:right-5 md:max-w-md z-[130] rounded-2xl bg-[#0E0E15]/95 backdrop-blur-xl border border-white/[0.12] px-3.5 py-2.5 shadow-[0_14px_40px_rgba(0,0,0,0.88)] flex items-center justify-between gap-2.5"
     >
       <div className="flex items-center gap-2 min-w-0">
         <Cookie className="w-4 h-4 text-[#A78BFA] shrink-0" aria-hidden="true" />
@@ -74,7 +89,7 @@ export const CookieConsentBanner: React.FC<{ lang: AppLanguage }> = ({ lang }) =
           type="button"
           onClick={() => saveChoice('essential')}
           aria-label={pickLang(lang, { es: 'Cerrar', ca: 'Tancar', en: 'Close' })}
-          className="min-w-8 min-h-8 rounded-lg text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer"
+          className="min-w-9 min-h-9 rounded-lg text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
         >
           <X className="w-3.5 h-3.5" />
         </button>

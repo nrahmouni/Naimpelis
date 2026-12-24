@@ -20,7 +20,7 @@ import { resolveCanonicalMatchState } from '../../../shared/sportsMatchState';
 import { getTheatricalReleaseState } from '../../utils/theatricalRelease';
 import { triggerHaptic } from '../../utils/haptics';
 import { formatLocalKickoffTime } from '../../utils/localMatchTime';
-import { formatCleanSynopsis } from '../../utils/editorialText';
+import { sanitizeCatalogSynopsis } from '../../utils/editorialText';
 import {
   buildTmdbBackdropSrcSet,
   hasDistinctBackdrop,
@@ -141,13 +141,8 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       );
     };
 
-    const cleanHeroSynopsis = (raw: string | undefined, fallback: string): string => {
-      const txt = String(raw || '').trim();
-      if (!txt || /reproducci[oó]n\s+directa\s+hls|v[ií]a\s+(?:movidy|embed|stream)|embed69/i.test(txt)) {
-        return fallback;
-      }
-      return formatCleanSynopsis(txt, fallback, 115);
-    };
+    const cleanHeroSynopsis = (raw: string | undefined, fallback: string): string =>
+      sanitizeCatalogSynopsis(raw, fallback, 128);
 
     const scoreVodHeroCandidate = (v: CatalogMovie): number => {
       const upBg = upgradeHeroArtworkUrl(v.backdrop, 'backdrop');
@@ -156,7 +151,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       const hasRealSynopsis = Boolean(
         v.overview &&
           v.overview.trim().length > 40 &&
-          !/reproducci[oó]n\s+directa\s+hls|v[ií]a\s+(?:movidy|embed)|embed69/i.test(v.overview)
+          !/reproducci[oó]n\s+directa|v[ií]a\s+(?:movidy|gnulahd|seriesmetro|embed|stream)|embed69/i.test(v.overview)
       );
       return (
         (hasDistinctBackdrop ? 12 : upBg ? 3 : 0) +
@@ -168,7 +163,19 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       );
     };
 
-    const featuredMovies = [...movies]
+    const dedupeCatalog = (items: CatalogMovie[]): CatalogMovie[] => {
+      const seen = new Set<string>();
+      const unique: CatalogMovie[] = [];
+      for (const item of items) {
+        const key = String(item.tmdbId || item.id || '').trim();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        unique.push(item);
+      }
+      return unique;
+    };
+
+    const featuredMovies = dedupeCatalog(movies)
       .filter((m) => m.backdrop || m.poster)
       .sort((a, b) => scoreVodHeroCandidate(b) - scoreVodHeroCandidate(a))
       .slice(0, 3);
@@ -331,7 +338,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       }
     }
 
-    const featuredSeries = [...series]
+    const featuredSeries = dedupeCatalog(series)
       .filter((s) => s.backdrop || s.poster)
       .sort((a, b) => scoreVodHeroCandidate(b) - scoreVodHeroCandidate(a))
       .slice(0, 2);
@@ -468,11 +475,11 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
       style={{
         boxShadow: `0 24px 64px -18px rgba(0,0,0,0.92), 0 0 72px -26px ${formatAmbientRgba(dominant.rgb, 0.42)}`,
       }}
-      className="rtv-home-hero group relative w-full min-h-[430px] sm:min-h-[440px] lg:min-h-[500px] max-h-[68vh] sm:max-h-[62vh] rounded-[24px] sm:rounded-[28px] border border-white/[0.14] overflow-hidden bg-[#060609] flex items-stretch transition-shadow duration-700"
+      className="rtv-home-hero group relative w-full min-h-[320px] sm:min-h-[370px] lg:min-h-[410px] max-h-[54vh] sm:max-h-[470px] rounded-[20px] sm:rounded-[24px] border border-white/[0.11] overflow-hidden bg-[#060609] flex items-stretch transition-shadow duration-500"
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-px z-20 bg-gradient-to-r from-transparent via-white/30 to-transparent"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px z-20 bg-gradient-to-r from-transparent via-white/25 to-transparent"
       />
       {/* Absolute Background Artwork Layer */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -484,14 +491,39 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             }}
             aria-hidden="true"
           >
-            {activeSlide.homeLogo && <img onLoad={event => paintAmbient(event.currentTarget)} className="rtv-hero-match-crest rtv-hero-match-crest-home" src={activeSlide.homeLogo} alt={activeSlide.homeTeam} referrerPolicy="no-referrer" />}
-            {activeSlide.awayLogo && <img className="rtv-hero-match-crest rtv-hero-match-crest-away" src={activeSlide.awayLogo} alt={activeSlide.awayTeam} referrerPolicy="no-referrer" />}
+            {activeSlide.homeLogo && (
+              <img
+                onLoad={event => paintAmbient(event.currentTarget)}
+                onError={event => { event.currentTarget.hidden = true; }}
+                className="rtv-hero-match-crest rtv-hero-match-crest-home"
+                src={activeSlide.homeLogo}
+                alt={activeSlide.homeTeam}
+                referrerPolicy="no-referrer"
+              />
+            )}
+            {activeSlide.awayLogo && (
+              <img
+                onError={event => { event.currentTarget.hidden = true; }}
+                className="rtv-hero-match-crest rtv-hero-match-crest-away"
+                src={activeSlide.awayLogo}
+                alt={activeSlide.awayTeam}
+                referrerPolicy="no-referrer"
+              />
+            )}
           </div>
         ) : activeSlide.backdrop || activeSlide.poster ? (
           <>
             <img
               key={`mob-${activeSlide.id}`}
               onLoad={event => paintAmbient(event.currentTarget)}
+              onError={event => {
+                const image = event.currentTarget;
+                if (activeSlide.backdrop && image.getAttribute('src') !== activeSlide.backdrop) {
+                  image.src = activeSlide.backdrop;
+                } else {
+                  image.hidden = true;
+                }
+              }}
               fetchPriority="high"
               decoding="async"
               src={activeSlide.poster || activeSlide.backdrop}
@@ -539,19 +571,20 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
 
       {activeSlide.kind !== 'match' && <CinematicTrailerPreview key={activeSlide.id} item={activeSlide.item} kind={activeSlide.kind==='series'?'tv':'movie'} lang={lang} onActiveChange={setPreviewActive}/>}
       {/* Foreground Content */}
-      <div className="rtv-hero-content relative z-10 w-full p-5 sm:p-8 lg:p-10 flex items-end justify-between gap-6">
+      <div className="rtv-hero-content relative z-10 w-full p-5 sm:p-7 lg:p-9 flex items-end justify-between gap-6">
         {activeSlide.kind !== 'match' && !activeSlide.hasTrueBackdrop && activeSlide.poster && (
           <img
             src={activeSlide.poster}
             alt={activeSlide.title}
+            onError={event => { event.currentTarget.hidden = true; }}
             referrerPolicy="no-referrer"
-            className="hidden sm:block w-32 lg:w-40 aspect-[2/3] object-cover rounded-xl shadow-[0_20px_48px_rgba(0,0,0,0.85)] ring-1 ring-white/15 shrink-0"
+            className="hidden sm:block w-28 lg:w-36 aspect-[2/3] object-cover rounded-xl shadow-[0_20px_48px_rgba(0,0,0,0.85)] ring-1 ring-white/15 shrink-0"
           />
         )}
-        <div className="flex-1 min-w-0 flex flex-col justify-end gap-2.5 sm:gap-3 max-w-2xl">
+        <div className="flex-1 min-w-0 flex flex-col justify-end gap-2 sm:gap-2.5 max-w-2xl">
           {/* Clean Editorial Metadata Line */}
-          <div className="rtv-hero-meta flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-sm font-medium">
-            <span className="inline-flex items-center gap-1.5 text-[#D8B4FE] font-semibold text-xs">
+          <div className="rtv-hero-meta flex flex-wrap items-center gap-x-2 gap-y-1 text-xs sm:text-[13px] font-medium">
+            <span className="inline-flex items-center gap-1.5 text-[#D8B4FE] font-semibold">
               {activeSlide.kind === 'match' && <Radio className="w-3.5 h-3.5 shrink-0 text-[#E50914]" />}
               <span>{activeSlide.eyebrow}</span>
             </span>
@@ -559,54 +592,52 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
             {activeSlide.kind !== 'match' ? (
               <>
                 {activeSlide.year && (
-                  <span className="text-zinc-200 tabular-nums">
-                    <span className="hidden sm:inline" aria-hidden="true">· </span>
-                    {activeSlide.year}
-                  </span>
+                  <>
+                    <span className="hidden sm:inline text-white/55" aria-hidden="true">·</span>
+                    <span className="text-zinc-100 tabular-nums">{activeSlide.year}</span>
+                  </>
                 )}
                 {activeSlide.rating && (
-                  <span className="inline-flex items-center gap-1 text-amber-300 font-semibold tabular-nums">
-                    <span className={activeSlide.year ? '' : 'hidden sm:inline'} aria-hidden="true">·</span>
-                    <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                    {activeSlide.rating}
-                  </span>
+                  <>
+                    <span className="text-white/55" aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 text-amber-300 font-semibold tabular-nums">
+                      <Star className="w-3 h-3 fill-amber-400 text-amber-400" aria-hidden="true" />
+                      {activeSlide.rating}
+                    </span>
+                  </>
                 )}
                 {activeSlide.genres[0] && (
-                  <span className="text-zinc-200">
-                    <span className={activeSlide.year || activeSlide.rating ? '' : 'hidden sm:inline'} aria-hidden="true">· </span>
-                    {activeSlide.genres[0]}
-                  </span>
+                  <>
+                    <span className="text-white/55" aria-hidden="true">·</span>
+                    <span className="text-zinc-100">{activeSlide.genres[0]}</span>
+                  </>
                 )}
                 {activeSlide.extraMeta && (
-                  <span className="text-[var(--text-secondary)]">
-                    <span
-                      className={activeSlide.year || activeSlide.rating || activeSlide.genres[0] ? '' : 'hidden sm:inline'}
-                      aria-hidden="true"
-                    >
-                      ·{' '}
-                    </span>
-                    {activeSlide.extraMeta}
-                  </span>
+                  <>
+                    <span className="text-white/55" aria-hidden="true">·</span>
+                    <span className="text-[var(--text-secondary)]">{activeSlide.extraMeta}</span>
+                  </>
                 )}
               </>
             ) : (
               <>
-                <span className="text-zinc-200">
-                  <span className="hidden sm:inline" aria-hidden="true">· </span>
-                  {activeSlide.competition}
-                </span>
+                <span className="hidden sm:inline text-white/55" aria-hidden="true">·</span>
+                <span className="text-zinc-100">{activeSlide.competition}</span>
                 {activeSlide.timeLabel && (
-                  <span className="inline-flex items-center gap-1 text-zinc-200 tabular-nums">
-                    · <CalendarClock className="w-3.5 h-3.5 text-zinc-400" />
-                    {activeSlide.timeLabel}
-                  </span>
+                  <>
+                    <span className="text-white/55" aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1 text-zinc-100 tabular-nums">
+                      <CalendarClock className="w-3.5 h-3.5 text-zinc-300" aria-hidden="true" />
+                      {activeSlide.timeLabel}
+                    </span>
+                  </>
                 )}
               </>
             )}
           </div>
 
           {/* Editorial Display Title */}
-          <h2 key={activeSlide.id} data-cinematic-title="true" className="rtv-hero-title font-display font-extrabold text-[1.75rem] sm:text-4xl lg:text-[3.25rem] text-white leading-[1.06] tracking-[-0.03em] line-clamp-2 sm:line-clamp-3 text-balance">
+          <h2 key={`title-${activeSlide.id}`} data-cinematic-title="true" className="rtv-hero-title font-display font-extrabold text-[1.75rem] sm:text-4xl lg:text-[3.25rem] text-white leading-[1.06] tracking-[-0.03em] line-clamp-2 sm:line-clamp-3 text-balance">
             {activeSlide.kind === 'match' ? activeSlide.title : <FeatureTitle item={activeSlide.item} />}
           </h2>
 
@@ -674,7 +705,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
           )}
 
           {/* Concise synopsis */}
-          <p key={activeSlide.id} data-cinematic-copy="true" className="rtv-hero-synopsis text-sm sm:text-base text-zinc-300 line-clamp-3 max-w-xl leading-relaxed">
+          <p key={`synopsis-${activeSlide.id}`} data-cinematic-copy="true" className="rtv-hero-synopsis text-sm sm:text-base text-zinc-300 line-clamp-3 max-w-xl leading-relaxed">
             {activeSlide.synopsis}
           </p>
 
@@ -744,7 +775,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                       onOpenSeries(activeSlide.item);
                     }
                   }}
-                  className="rtv-cinematic-secondary min-h-11 px-4 rounded-2xl bg-white/[0.14] hover:bg-white/[0.22] border border-white/[0.18] backdrop-blur-xl text-sm font-semibold text-white inline-flex items-center justify-center gap-2 cursor-pointer active:scale-[0.96] transition-all whitespace-nowrap"
+                  className="rtv-cinematic-secondary min-h-11 px-4 rounded-xl bg-white/[0.12] hover:bg-white/[0.2] border border-white/[0.16] backdrop-blur-xl text-sm font-semibold text-white inline-flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
                 >
                   <Info size={16} aria-hidden="true" />
                   <span>{pickLang(lang, { es: 'Detalles', ca: 'Detalls', en: 'Details' })}</span>
@@ -782,7 +813,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                     const selected = idx === activeIdx;
                     return (
                       <button
-                        key={slide.id}
+                        key={`${slide.id}-${idx}`}
                         type="button"
                         role="tab"
                         aria-selected={selected}
@@ -840,6 +871,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                   <img
                     src={activeSlide.homeLogo}
                     alt={activeSlide.homeTeam}
+                    onError={(e) => { e.currentTarget.hidden = true; }}
                     referrerPolicy="no-referrer"
                     className="w-14 h-14 object-contain drop-shadow-md"
                   />
@@ -869,6 +901,7 @@ export const HomeHeroSpotlight: React.FC<HomeHeroSpotlightProps> = ({
                   <img
                     src={activeSlide.awayLogo}
                     alt={activeSlide.awayTeam}
+                    onError={(e) => { e.currentTarget.hidden = true; }}
                     referrerPolicy="no-referrer"
                     className="w-14 h-14 object-contain drop-shadow-md"
                   />

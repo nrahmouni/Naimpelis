@@ -178,6 +178,10 @@ var init_env = __esm({
       cineDeepQc: ["1", "true", "on"].includes(
         String(process.env.CINESTUDIO_DEEP_QC || "0").trim().toLowerCase()
       ),
+      cineFfmpegThreads: Math.max(
+        1,
+        Math.min(8, Number(process.env.CINESTUDIO_FFMPEG_THREADS) || Math.min(2, Math.max(1, Math.floor((os.cpus().length || 4) / 2))))
+      ),
       dockerSocketPath: String(process.env.DOCKER_SOCKET_PATH || "/var/run/docker.sock").trim() || "/var/run/docker.sock",
       trustProxySetting: (() => {
         const raw = String(process.env.TRUST_PROXY || "").trim();

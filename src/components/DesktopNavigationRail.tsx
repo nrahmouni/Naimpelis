@@ -101,8 +101,8 @@ export function DesktopNavigationRail({
       className="rtv-desktop-rail flex flex-col justify-between"
       aria-label={pickLang(lang, { es: 'Navegación lateral', ca: 'Navegació lateral', en: 'Side navigation' })}
     >
-      <div className="space-y-4">
-        <div className="rtv-rail-toggle-row">
+      <div className="space-y-5">
+        <div className="rtv-rail-toggle-row px-1">
           <p className="rtv-rail-heading mb-0">
             {pickLang(lang, { es: 'Explorar', ca: 'Explorar', en: 'Explore' })}
           </p>
@@ -123,14 +123,13 @@ export function DesktopNavigationRail({
                 : pickLang(lang, { es: 'Contraer menú lateral', ca: 'Contraure menú lateral', en: 'Collapse sidebar' })
             }
             aria-expanded={!collapsed}
-            className="rtv-rail-toggle min-h-11 rounded-lg inline-flex items-center justify-center gap-2 text-white cursor-pointer"
+            className="rtv-rail-toggle rounded-lg inline-flex items-center justify-center cursor-pointer transition-colors"
           >
             {collapsed ? (
-              <PanelLeftOpen className="w-5 h-5" aria-hidden="true" />
+              <PanelLeftOpen className="w-[18px] h-[18px]" aria-hidden="true" />
             ) : (
-              <PanelLeftClose className="w-5 h-5" aria-hidden="true" />
+              <PanelLeftClose className="w-[18px] h-[18px]" aria-hidden="true" />
             )}
-            {!collapsed&&<span className="rtv-rail-label">{pickLang(lang,{es:'Plegar',ca:'Plegar',en:'Collapse'})}</span>}
           </button>
         </div>
 
@@ -146,7 +145,7 @@ export function DesktopNavigationRail({
                 aria-current={selected ? 'page' : undefined}
                 onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();select(id);}}}
               >
-                <Icon aria-hidden="true" size={20} className="shrink-0" />
+                <Icon aria-hidden="true" size={18} className="shrink-0" />
                 <span className="rtv-rail-label">{text}</span>
               </a>
             );
@@ -164,7 +163,7 @@ export function DesktopNavigationRail({
             aria-current={activeTab === 'mi_lista' ? 'page' : undefined}
             onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();select('mi_lista');}}}
           >
-            <Bookmark size={20} aria-hidden="true" className="shrink-0" />
+            <Bookmark size={18} aria-hidden="true" className="shrink-0" />
             <span className="rtv-rail-label">{pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' })}</span>
           </a>
           <button
@@ -177,14 +176,14 @@ export function DesktopNavigationRail({
               onParty();
             }}
           >
-            <Users size={20} aria-hidden="true" className="shrink-0" />
+            <Users size={18} aria-hidden="true" className="shrink-0" />
             <span className="rtv-rail-label">{pickLang(lang, { es: 'Ver en compañía', ca: 'Veure en companyia', en: 'Watch together' })}</span>
           </button>
         </nav>
       </div>
 
-      {/* Bottom utility group (T-14): Ajustes, Atajos (?), Cuenta */}
-      <div className="rtv-rail-group pt-4 mt-4 border-t border-white/[0.06]">
+      {/* Bottom utility group (T-14): Ajustes, Atajos, Cuenta */}
+      <div className="rtv-rail-group pt-3 mt-4 border-t border-white/[0.06]">
         {onOpenSettings && (
           <button
             type="button"
@@ -195,7 +194,7 @@ export function DesktopNavigationRail({
               onOpenSettings();
             }}
           >
-            <Settings size={19} aria-hidden="true" className="shrink-0" />
+            <Settings size={18} aria-hidden="true" className="shrink-0" />
             <span className="rtv-rail-label">{pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' })}</span>
           </button>
         )}
@@ -208,8 +207,16 @@ export function DesktopNavigationRail({
             openKeyboardShortcutsModal();
           }}
         >
-          <Keyboard size={19} aria-hidden="true" className="shrink-0" />
-          <span className="rtv-rail-label">{pickLang(lang, { es: 'Atajos (?)', ca: 'Dreceres (?)', en: 'Shortcuts (?)' })}</span>
+          <Keyboard size={18} aria-hidden="true" className="shrink-0" />
+          <span className="rtv-rail-label flex-1">{pickLang(lang, { es: 'Atajos', ca: 'Dreceres', en: 'Shortcuts' })}</span>
+          {!collapsed && (
+            <kbd
+              aria-hidden="true"
+              className="rtv-rail-label text-[11px] font-mono text-zinc-500 px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08]"
+            >
+              ?
+            </kbd>
+          )}
         </button>
         {onOpenProfile && (
           <button
@@ -221,7 +228,7 @@ export function DesktopNavigationRail({
               onOpenProfile();
             }}
           >
-            <User size={19} aria-hidden="true" className="shrink-0" />
+            <User size={18} aria-hidden="true" className="shrink-0" />
             <span className="rtv-rail-label">{pickLang(lang, { es: 'Cuenta', ca: 'Compte', en: 'Account' })}</span>
           </button>
         )}

@@ -1129,7 +1129,7 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
   .rtv-rail-group :is(button,a) { display:flex; align-items:center; gap:12px; min-height:44px; padding:10px 12px; border-radius:12px; color:var(--text-secondary); text-align:left; font-size:14px; font-weight:500; cursor:pointer; transition:color .16s ease, background-color .16s ease; }
   .rtv-rail-group :is(button,a) svg { flex-shrink:0; }
   .rtv-rail-group :is(button,a):hover { color:var(--text-primary); background:var(--bg-elevated); }
-  .rtv-rail-group :is(button,a)[aria-current="page"] { background:var(--bg-elevated); color:var(--text-primary); font-weight:700; box-shadow:inset 3px 0 var(--brand-primary); }
+  .rtv-rail-group :is(button,a)[aria-current="page"] { background:rgba(255,255,255,.09); color:var(--text-primary); font-weight:600; box-shadow:inset 0 0 0 1px rgba(255,255,255,.08); }
   .rtv-rail-group :is(button,a):focus-visible { outline:2px solid var(--brand-glow); outline-offset:-2px; }
 }
 @media(min-width:1600px) { [data-desktop-rail="true"] .rtv-desktop-rail { flex-basis:248px; padding:28px 16px; } }
@@ -1170,7 +1170,7 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .rtv-settings-content section[hidden] { display:none !important; }
 .rtv-setting-row:hover { border-color:var(--border-strong); }
 .rtv-settings-nav button:focus-visible { outline:2px solid var(--brand-glow); outline-offset:-2px; }
-@media(min-width:640px) { .rtv-settings-layout { flex-direction:row; align-items:flex-start; } .rtv-settings-nav { flex:0 0 150px; flex-direction:column; } .rtv-settings-nav button[aria-pressed="true"] { box-shadow:inset 3px 0 var(--brand-glow); } }
+@media(min-width:640px) { .rtv-settings-layout { flex-direction:row; align-items:flex-start; } .rtv-settings-nav { flex:0 0 156px; flex-direction:column; } .rtv-settings-nav button[aria-pressed="true"] { background:rgba(255,255,255,.1); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.12); } }
 .rtv-party-workspace { min-height:0; }
 .rtv-settings-sheet { scrollbar-color:var(--border-strong) transparent; }
 
@@ -1202,9 +1202,9 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .rtv-studio-review-body { display:flex; flex-direction:column; gap:16px; padding:18px; }
 .rtv-studio-checks,.rtv-studio-beats { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; }
 .rtv-studio-checks article,.rtv-studio-beats article { display:flex; flex-direction:column; gap:6px; padding:12px; border:1px solid var(--border-subtle); border-radius:12px; background:var(--bg-elevated); }
-.rtv-studio-checks article { border-left:3px solid #f59e0b; }
-.rtv-studio-checks article[data-status="pass"] { border-left-color:#10b981; }
-.rtv-studio-checks article[data-status="fail"] { border-left-color:#f43f5e; }
+.rtv-studio-checks article { border-color: rgba(245,158,11,.35); }
+.rtv-studio-checks article[data-status="pass"] { border-color: rgba(16,185,129,.35); }
+.rtv-studio-checks article[data-status="fail"] { border-color: rgba(244,63,94,.4); }
 .rtv-studio-checks article strong,.rtv-studio-beats article strong { font-size:13px; }
 .rtv-studio-checks article span,.rtv-studio-beats article span { font-size:12px; line-height:1.45; color:var(--text-secondary); }
 .rtv-studio-portrait { height:min(440px,65vh); max-width:100%; }
@@ -1225,9 +1225,10 @@ button:hover .rtv-ico[data-anim="hover"] .rtv-k-bookmark,
 .rtv-premium-header,.rtv-premium-bottom-nav,.rtv-nav-drawer,.rtv-desktop-rail,.rtv-home-editorial,.rtv-cine-world,.rtv-media-details {
   font-family: var(--font-sans, system-ui), sans-serif;
 }
-.rtv-home-editorial h2,.rtv-cine-world h2,.rtv-media-details h2 { font-family:inherit; letter-spacing:-.025em; }
-.rtv-premium-header button:focus-visible,.rtv-premium-bottom-nav :is(button,a):focus-visible,.rtv-poster-tile button:focus-visible { outline:2px solid var(--text-primary); outline-offset:2px; }
-.rtv-premium-bottom-nav :is(button,a)[aria-current="page"] span[aria-hidden],.rtv-premium-header button[aria-current="page"] span[aria-hidden] { background:var(--text-primary); }
+.rtv-home-editorial h2,.rtv-cine-world h2,.rtv-media-details h2 { font-family:var(--font-display); letter-spacing:-.028em; }
+.rtv-premium-header button:focus-visible,.rtv-premium-bottom-nav :is(button,a):focus-visible,.rtv-poster-tile button:focus-visible { outline:2px solid var(--brand-glow,#c4b5fd); outline-offset:2px; }
+.rtv-premium-bottom-nav :is(button,a)[aria-current="page"] span[aria-hidden] { background:rgba(255,255,255,.13); }
+.rtv-premium-header button[aria-current="page"] span[aria-hidden] { background:var(--text-primary); }
 .rtv-home-editorial .rtv-home-poster-rail { scrollbar-width:thin; scroll-padding-inline:4px; padding:4px 4px 12px; }
 .rtv-home-hero { touch-action:pan-y; }
 .rtv-home-hero button:focus-visible { outline:2px solid white; outline-offset:3px; }
@@ -1738,32 +1739,48 @@ body,
 .rtv-music-home,
 .rtv-live-world,
 .rtv-cine-world {
-  font-family: var(--font-sans) !important;
+  font-family: var(--font-sans);
 }
 
-/* Global :focus-visible ring (T-45) */
+h1,
+h2,
+.font-display,
+.rtv-hero-title,
+.rtv-world-title {
+  font-family: var(--font-display);
+}
+
+/* Global :focus-visible ring (T-45) — respects each control's natural border-radius */
 :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
-  outline: 2px solid var(--brand-glow, #c4b5fd) !important;
-  outline-offset: 2px !important;
+  outline: 2px solid var(--brand-glow, #c4b5fd);
+  outline-offset: 2px;
 }
 
-/* Uniform poster metadata >= 13px and aligned 2-line titles (T-02, T-25) */
+/* Uniform poster metadata >= 12.5px and crisp primary titles (T-02, T-25) */
 .rtv-cine-rail .rtv-poster-caption h4,
 .rtv-home-poster-rail .rtv-poster-caption h4,
 .rtv-poster-tile h4 {
-  font-size: 14px !important;
-  line-height: 1.3 !important;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-primary);
   min-height: 2.6em;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.rtv-cine-rail .rtv-poster-caption p,
-.rtv-home-poster-rail .rtv-poster-caption p,
-.rtv-poster-caption p {
-  font-size: 13px !important;
-  color: var(--text-secondary) !important;
+.rtv-poster-caption p:first-child {
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.rtv-cine-rail .rtv-poster-caption p:not(:first-child),
+.rtv-home-poster-rail .rtv-poster-caption p:not(:first-child),
+.rtv-poster-caption p:not(:first-child) {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Hide native horizontal scrollbars on all carousels + add subtle right edge fade (T-24) */
@@ -1882,10 +1899,10 @@ body,
   background: var(--bg-elevated);
 }
 .rtv-rail-group :is(button,a)[aria-current="page"] {
-  background: var(--bg-elevated);
+  background: rgba(255, 255, 255, 0.09);
   color: var(--text-primary);
-  font-weight: 700;
-  box-shadow: inset 3px 0 var(--brand-primary);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
 }
 
 /* Clean view fade without ghost overlap on mobile navigation (T-08) */
@@ -1965,11 +1982,29 @@ a,
 /* UI audit: focus, selected filters, and accessible navigation. */
 .rtv-premium-bottom-nav a{color:inherit;text-decoration:none}.rtv-premium-bottom-nav a[aria-current=page]{color:#fff;font-weight:700}.rtv-premium-bottom-nav a:focus-visible,.rtv-home-account a:focus-visible{outline:2px solid #fff;outline-offset:-2px;border-radius:8px}.rtv-segmented [role=tab][aria-selected=true]{font-weight:700;box-shadow:inset 0 0 0 1px #fff}.rtv-segmented [role=tab]:focus-visible{outline:2px solid #c4b5fd;outline-offset:-2px}.rtv-home-account{min-width:0}.rtv-home-account a{flex-shrink:0}@media(max-width:480px){.rtv-home-account{font-size:12px;gap:4px}.rtv-home-account a{min-height:44px}.rtv-poster-quick-info{display:none}}
 
-/* Riffan UI polish: controls must be visible before hover. */
-.rtv-rail-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:4px}.rtv-rail-toggle{padding:0 10px;background:#20212a;border:1px solid #ffffff30;font-size:12px;font-weight:650;flex-shrink:0}.rtv-rail-toggle:hover{background:#333441}.rtv-desktop-rail[data-collapsed="true"] .rtv-rail-toggle-row{justify-content:center}.rtv-desktop-rail[data-collapsed="true"] .rtv-rail-label{display:none}.rtv-desktop-rail[data-collapsed="true"] .rtv-rail-toggle{width:44px;padding:0}.rtv-hero-position{font-size:13px;font-weight:700;color:white;white-space:nowrap;min-width:34px;text-align:center}.rtv-readable-footer{background:#101116;border-radius:12px}.rtv-readable-footer nav button{font-size:14px;color:#f5f5f5;text-decoration:underline;text-decoration-color:#ffffff55;text-underline-offset:4px}.rtv-shelf-progress{min-height:26px;padding:2px 6px}.rtv-poster-tile [title]{overflow-wrap:anywhere}
+/* Riffan UI polish: refined rail toggle, clean footer links, crisp focus. */
+.rtv-rail-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:4px}
+.rtv-rail-toggle{width:36px;height:36px;min-width:36px;min-height:36px;padding:0;background:transparent;border:1px solid transparent;border-radius:10px;color:#9ea3b4;flex-shrink:0}
+.rtv-rail-toggle:hover{background:rgba(255,255,255,.08);color:#fff}
+.rtv-desktop-rail[data-collapsed="true"] .rtv-rail-toggle-row{justify-content:center}
+.rtv-desktop-rail[data-collapsed="true"] .rtv-rail-label{display:none}
+.rtv-desktop-rail[data-collapsed="true"] .rtv-rail-toggle{width:40px;height:40px;padding:0}
+.rtv-hero-position{font-size:12px;font-weight:600;color:#d4d6e0;white-space:nowrap;min-width:30px;text-align:center;font-variant-numeric:tabular-nums}
+.rtv-readable-footer{background:transparent;border-radius:0}
+.rtv-readable-footer nav button{font-size:13px;color:#a1a6b8;text-decoration:none}
+.rtv-readable-footer nav button:hover{color:#f4f5f8}
+.rtv-shelf-progress{min-height:24px;padding:2px 6px}
+.rtv-poster-tile [title]{overflow-wrap:anywhere}
 
 /* Accessible, layout-stable interaction feedback. */
-:where(.rtv-home-editorial,.rtv-cine-world,.rtv-live-world,.rtv-desktop-rail,.rtv-premium-header,.rtv-premium-bottom-nav,.rtv-readable-footer) :is(a,button,input,select):focus-visible{outline:3px solid #fff!important;outline-offset:3px;box-shadow:0 0 0 2px #171721!important}.rtv-discover-pill[aria-pressed=true]{background:#fff;color:#111;font-weight:700;border-color:#fff}.rtv-discover-pill[aria-pressed=false]{color:#e4e4e7;background:#ffffff08}.rtv-party-discovery:hover{background:#ffffff0c}.rtv-poster-preview{max-height:75%;overflow:hidden}.rtv-poster-save[aria-pressed=true]{background:#fff!important;color:#16161b!important;outline:2px solid #fff;outline-offset:2px}@media(pointer:coarse){.rtv-poster-preview{display:none}}@media(prefers-reduced-motion:reduce){.rtv-poster-preview,.rtv-poster-save{transition:none!important}}
+:where(.rtv-home-editorial,.rtv-cine-world,.rtv-live-world,.rtv-desktop-rail,.rtv-premium-header,.rtv-premium-bottom-nav,.rtv-readable-footer) :is(a,button,input,select):focus-visible{outline:2px solid #c4b5fd;outline-offset:2px}
+.rtv-discover-pill[aria-pressed=true]{background:#fff;color:#111;font-weight:700;border-color:#fff}
+.rtv-discover-pill[aria-pressed=false]{color:#e4e4e7;background:#ffffff08}
+.rtv-party-discovery:hover{background:#ffffff0c}
+.rtv-poster-preview{max-height:75%;overflow:hidden}
+.rtv-poster-save[aria-pressed=true]{background:#fff!important;color:#16161b!important}
+@media(pointer:coarse){.rtv-poster-preview{display:none}}
+@media(prefers-reduced-motion:reduce){.rtv-poster-preview,.rtv-poster-save{transition:none!important}}
 
 /* ==========================================================================
    Cine Cutting-Edge Stack: Optical Liquid Glass, OKLCH Ambilight, tvOS Tilt,
@@ -2184,7 +2219,8 @@ a,
     max-width: 100%;
   }
   .rtv-cine-world .rtv-art-frame .rtv-cine-feature {
-    min-height: clamp(430px, 56vh, 620px);
+    min-height: clamp(360px, 46vh, 460px);
+    max-height: 480px;
   }
 }
 
@@ -2260,8 +2296,8 @@ a,
 }
 
 .rtv-readable-footer {
-  background: #050508 !important;
-  border-radius: 20px !important;
+  background: transparent !important;
+  border-radius: 0 !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2274,15 +2310,13 @@ a,
   }
 }
 
-
-
 /* ==========================================================================
    RiffanTV Polish Layer v2 — fluidez, microinteracciones y rendimiento
    Todo sobre negro OLED #000000. Respeta prefers-reduced-motion.
    ========================================================================== */
 html, body { background: #000000; -webkit-tap-highlight-color: transparent; }
 body { overscroll-behavior-y: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
-::selection { background: rgba(255, 255, 255, 0.22); color: #fff; }
+::selection { background: rgba(145, 70, 255, 0.34); color: #fff; }
 
 /* Scroll: snap suave y sin rebote lateral en carruseles */
 .scroll-snap-x { scroll-snap-type: x proximity; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
@@ -2293,38 +2327,15 @@ body { overscroll-behavior-y: none; text-rendering: optimizeLegibility; -webkit-
 .custom-scrollbar::-webkit-scrollbar { height: 6px; width: 6px; }
 .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 999px; }
 
-/* Rendimiento: no pintar secciones fuera de pantalla */
-.rtv-home-content > section, .rtv-cine-editorial > section { content-visibility: auto; contain-intrinsic-size: auto 320px; }
-
 /* Imágenes: aparición suave sin saltos de layout */
-.rtv-poster-art img { background: #0b0b10; transition: opacity 320ms ease, transform 500ms cubic-bezier(0.22, 1, 0.36, 1); }
-.rtv-poster-tile:active .rtv-poster-art { transform: scale(0.97); }
+.rtv-poster-art img { background: #0b0b10; transition: opacity 260ms ease, transform 420ms cubic-bezier(0.22, 1, 0.36, 1); }
 .rtv-poster-art { transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease; will-change: auto; }
 
-/* Feedback táctil limpio en todo control */
-button:not(:disabled), a[href], [role="tab"], [role="button"] { transition-property: transform, background-color, border-color, color, opacity; transition-duration: 160ms; transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
-button:not(:disabled):active, [role="tab"]:active { transform: scale(0.96); }
+/* Transiciones limpias sin jitter global de escala */
+button:not(:disabled), a[href], [role="tab"], [role="button"] { transition-property: background-color, border-color, color, opacity; transition-duration: 150ms; transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1); }
 
-/* Foco visible consistente (accesibilidad) */
-:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 10px; }
+/* Borde de seguridad bajo la barra flotante en móvil */
+@media (max-width: 767px) { .rtv-nav-content-padding { padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px)); } }
 
-/* Entrada escalonada tipo Apple para carruseles */
-@keyframes rtv-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
-.rtv-home-poster-rail > *, .rtv-cine-rail > * { animation: rtv-rise 420ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.rtv-home-poster-rail > *:nth-child(2), .rtv-cine-rail > *:nth-child(2) { animation-delay: 40ms; }
-.rtv-home-poster-rail > *:nth-child(3), .rtv-cine-rail > *:nth-child(3) { animation-delay: 80ms; }
-.rtv-home-poster-rail > *:nth-child(4), .rtv-cine-rail > *:nth-child(4) { animation-delay: 120ms; }
-.rtv-home-poster-rail > *:nth-child(5), .rtv-cine-rail > *:nth-child(5) { animation-delay: 160ms; }
-.rtv-home-poster-rail > *:nth-child(n+6), .rtv-cine-rail > *:nth-child(n+6) { animation-delay: 200ms; }
-
-/* Borde de seguridad bajo la barra flotante en escritorio estrecho */
-@media (max-width: 767px) { .rtv-nav-content-padding { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); } }
-
-/* Modo ahorro / baja potencia: sin blur ni animaciones de entrada */
-:root[data-lite="true"] .rtv-home-poster-rail > *, :root[data-lite="true"] .rtv-cine-rail > * { animation: none; }
+/* Modo ahorro / baja potencia */
 :root[data-lite="true"] .rtv-premium-header, :root[data-lite="true"] .rtv-premium-bottom-nav { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; background: #000 !important; }
-
-@media (prefers-reduced-motion: reduce) {
-  .rtv-home-poster-rail > *, .rtv-cine-rail > * { animation: none !important; }
-  button:not(:disabled):active, [role="tab"]:active, .rtv-poster-tile:active .rtv-poster-art { transform: none; }
-}

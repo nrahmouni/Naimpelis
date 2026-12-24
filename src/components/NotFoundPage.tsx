@@ -49,29 +49,29 @@ export const NotFoundPage: React.FC<NotFoundPageProps> = ({
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_20%,rgba(229,9,20,0.12),transparent_55%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_18%,rgba(145,70,255,0.16),transparent_56%)]"
       />
       <section className="relative z-10 w-full max-w-md rounded-2xl border border-white/10 bg-[#0D0E14]/90 backdrop-blur-xl p-8 text-center shadow-[0_24px_80px_rgba(0,0,0,0.75)]">
-        <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04] text-[#E50914]">
+        <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.05] text-[#A78BFA]">
           <Compass className="h-7 w-7" aria-hidden="true" />
         </div>
-        <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#9CA3AF]">
+        <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#9CA3AF]">
           Error 404
         </p>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-white">
+        <h1 className="font-display mt-2 text-2xl font-extrabold tracking-tight text-white">
           {title}
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-[#B4B9C7]">
           {description}
         </p>
-        <div className="mt-4 rounded-lg border border-white/8 bg-black/40 px-3 py-2 text-xs font-mono text-[#9CA3AF] break-all">
+        <div className="mt-4 rounded-xl border border-white/[0.08] bg-black/50 px-3 py-2 text-xs font-mono text-[#9CA3AF] break-all">
           {pathname || '/'}
         </div>
         <div className="mt-7 flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3">
           <button
             type="button"
             onClick={onGoHome}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#E50914] hover:bg-[#f6121d] active:scale-[0.99] px-5 py-3 text-sm font-semibold text-white transition"
+            className="min-h-11 inline-flex items-center justify-center gap-2 rounded-xl bg-white hover:bg-zinc-200 active:scale-[0.99] px-5 py-3 text-sm font-bold text-zinc-950 cursor-pointer transition-colors"
           >
             <Home className="h-4 w-4" aria-hidden="true" />
             <span>
@@ -86,7 +86,7 @@ export const NotFoundPage: React.FC<NotFoundPageProps> = ({
             <button
               type="button"
               onClick={onGoBack}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/[0.05] hover:bg-white/[0.1] px-5 py-3 text-sm font-medium text-[#E5E7EB] transition"
+              className="min-h-11 inline-flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/[0.06] hover:bg-white/[0.12] px-5 py-3 text-sm font-medium text-[#E5E7EB] cursor-pointer transition-colors"
             >
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               <span>

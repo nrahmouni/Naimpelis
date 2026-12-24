@@ -14,7 +14,7 @@ import { WatchlistMorphIcon } from '../../design-system/primitives/WatchlistMorp
 import type { AppLanguage, CatalogMovie } from '../../types';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
-import { formatCleanSynopsis } from '../../utils/editorialText';
+import { sanitizeCatalogSynopsis } from '../../utils/editorialText';
 import {
   buildTmdbBackdropSrcSet,
   hasDistinctBackdrop,
@@ -155,7 +155,7 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
   };
   const heroPosterSrc = upgradeTmdbArtwork(activeHeroSlide.poster, 'w780');
   const cleanOverview = activeHeroSlide.overview
-    ? formatCleanSynopsis(activeHeroSlide.overview, '', 155)
+    ? sanitizeCatalogSynopsis(activeHeroSlide.overview, '', 155)
     : '';
 
   return (
@@ -225,7 +225,8 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
             );
             useCineStore.getState().setAmbient(tokens, heroArtSrc || activeHeroSlide.id);
           }}
-          onError={() => {
+          onError={(event) => {
+            event.currentTarget.hidden = true;
             useCineStore.getState().setAmbient(
               fallbackAmbientFromSeed(activeHeroSlide.title || activeHeroSlide.id),
               heroArtSrc || activeHeroSlide.id
@@ -402,15 +403,15 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                 type="button"
                 aria-label={pickLang(lang, { es: 'Anterior', ca: 'Anterior', en: 'Previous' })}
                 onClick={() => onChangeHeroSlideIndex((prev) => (prev - 1 + heroSlides.length) % heroSlides.length)}
-                className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-colors"
+                className="w-9 h-9 rounded-full hover:bg-white/[0.14] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-colors"
               >
-                <ChevronLeft size={24} aria-hidden="true" />
+                <ChevronLeft size={18} aria-hidden="true" />
               </button>
               <span className="rtv-hero-position tabular-nums" aria-label={pickLang(lang,{es:'Destacado actual',ca:'Destacat actual',en:'Current highlight'})}>{activeHeroIdx+1}/{heroSlides.length}</span>
               <div className="rtv-hero-dots flex items-center gap-1 px-1" role="tablist" aria-label={pickLang(lang, { es: 'Destacados', ca: 'Destacats', en: 'Highlights' })}>
                 {heroSlides.map((slide, idx) => (
                   <button
-                    key={slide.id}
+                    key={`${slide.id}-${idx}`}
                     type="button"
                     role="tab"
                     aria-selected={idx === activeHeroIdx}
@@ -437,9 +438,9 @@ export const CineHeroSpotlight: React.FC<CineHeroSpotlightProps> = ({
                 type="button"
                 aria-label={pickLang(lang, { es: 'Siguiente', ca: 'Següent', en: 'Next' })}
                 onClick={() => onChangeHeroSlideIndex((prev) => (prev + 1) % heroSlides.length)}
-                className="w-11 h-11 rounded-full bg-white/10 hover:bg-white/15 flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-colors"
+                className="w-9 h-9 rounded-full hover:bg-white/[0.14] flex items-center justify-center text-zinc-200 hover:text-white cursor-pointer transition-colors"
               >
-                <ChevronRight size={24} aria-hidden="true" />
+                <ChevronRight size={18} aria-hidden="true" />
               </button>
             </LiquidSurface>
           )}

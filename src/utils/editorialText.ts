@@ -6,6 +6,36 @@
 
 const STRIP_HTML_RE = /<[^>]*>/g;
 const COLLAPSE_SPACE_RE = /\s+/g;
+const SCRAPER_BOILERPLATE_RE =
+  /(?:disponible en reproducci[oó]n directa(?:\s+(?:hd|full\s*hd|4k|hls|m3u8|en\s+vivo))?(?:\s*\([^)]*\))?(?:\s+(?:en\s+)?(?:castellano|espa[nñ]ol(?:\s+latino)?|vose|subtitulado|dual|latino|multiaudio))?(?:\s*(?:,|y)\s*(?:castellano|espa[nñ]ol(?:\s+latino)?|vose|subtitulado|latino))*(?:\s*(?:v[ií]a|por|en)\s+[a-z0-9._-]+)?\.?|(?:ver|reproducir)\s+online\s+(?:gratis\s+)?(?:en\s+)?(?:hd|full\s*hd|4k|castellano|latino|vose)[^.]*\.?|(?:series|pel[ií]culas)?\s*(?:en\s+)?castellano\s*,\s*(?:espa[nñ]ol\s+)?latino\s+y\s+vose(?:\s+v[ií]a\s+[a-z0-9._-]+)?\.?|(?:v[ií]a|desde|fuente:?)\s+(?:gnulahd|seriesmetro|movidy|embed69|bingetrix|cuevana\d*|pelisplus|pelispedia|verhdlink|vidsrc|superembed)\b[^.]*\.?|\b(?:gnulahd|seriesmetro|movidy|embed69|bingetrix|hls\s+directo)\b|\bhls\s*\(\s*[^)]*\)\.?)/gi;
+const ONLY_NOISE_SYNOPSIS_RE =
+  /^(?:disponible(?:\s+en)?\s+(?:castellano|latino|espa[nñ]ol|vose|hd|4k|hls|reproducci[oó]n\s+directa)|(?:series|pel[ií]culas)?\s*(?:en\s+)?(?:castellano|latino|espa[nñ]ol|vose)(?:[\s,/y·-]+(?:castellano|latino|espa[nñ]ol|vose|hd|4k|hls))*|hls(?:\s*\(\s*\))?|sin\s+sinopsis(?:\s+disponible)?|no\s+hay\s+sinopsis(?:\s+disponible)?|cat[aá]logo\s+(?:hd|4k|disponible))[\s.,·()-]*$/i;
+
+export function stripScraperBoilerplate(rawText: string | null | undefined): string {
+  const cleaned = (rawText ?? '')
+    .replace(STRIP_HTML_RE, ' ')
+    .replace(SCRAPER_BOILERPLATE_RE, ' ')
+    .replace(/\(\s*\)/g, ' ')
+    .replace(/\s+([.,;:!?])/g, '$1')
+    .replace(/^[.,;:\s·\-–—()]+/, '')
+    .replace(COLLAPSE_SPACE_RE, ' ')
+    .trim();
+
+  if (!cleaned || ONLY_NOISE_SYNOPSIS_RE.test(cleaned)) {
+    return '';
+  }
+
+  return cleaned;
+}
+
+export function sanitizeCatalogSynopsis(
+  rawText: string | null | undefined,
+  fallback: string,
+  maxChars = 160,
+): string {
+  const stripped = stripScraperBoilerplate(rawText);
+  return formatCleanSynopsis(stripped, fallback, maxChars);
+}
 
 export function formatCleanSynopsis(
   rawText: string | null | undefined,

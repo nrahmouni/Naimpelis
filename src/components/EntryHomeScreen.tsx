@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AmbientTopBackdrop } from './ui/AmbientTopBackdrop';
 import { useIsOwnerFullAccess } from '../hooks/useOwnerAccess';
 import type { AmbientRgb } from '../utils/ambientBackdrop';
-import { ChevronRight, Clock, Gamepad2, Music2, Play, Radio, Trophy, Tv } from 'lucide-react';
+import { Bookmark, ChevronRight, Clock, Gamepad2, Music2, Play, Radio, Trophy, Tv, Users } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import type {
   AppLanguage,
@@ -131,8 +131,8 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
   onSelectWorld,
   onOpenServerPortal,
   onPreloadWorld,
-  movies = [],
-  series = [],
+  movies: rawMovies = [],
+  series: rawSeries = [],
   tdtChannels = [],
   liveMatches = [],
   onOpenMovieDetails = () => {},
@@ -169,6 +169,21 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
       return { movies: [], series: [] };
     }
   });
+
+  const dedupeCatalogItems = (items: CatalogMovie[]): CatalogMovie[] => {
+    const seen = new Set<string>();
+    const out: CatalogMovie[] = [];
+    for (const item of items) {
+      const key = String(item.id || item.tmdbId || '').trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(item);
+    }
+    return out;
+  };
+
+  const movies = useMemo(() => dedupeCatalogItems(rawMovies), [rawMovies]);
+  const series = useMemo(() => dedupeCatalogItems(rawSeries), [rawSeries]);
 
   useEffect(() => {
     if (movies.length === 0 && series.length === 0) return;
@@ -311,8 +326,8 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
       data-app-version={formatAppVersionLabel()}
       className="rtv-home-editorial relative w-full bg-[var(--bg-obsidian)] overflow-x-clip"
     >
-      <AmbientTopBackdrop rgb={heroAmbientRgb} heightClass="h-[460px] sm:h-[520px]" intensity="vivid" />
-      <div className="rtv-home-content relative z-10 w-full max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-12 pt-2 sm:pt-5 pb-4 space-y-7 sm:space-y-12">
+      <AmbientTopBackdrop rgb={heroAmbientRgb} heightClass="h-[400px] sm:h-[460px]" intensity="vivid" />
+      <div className="rtv-home-content relative z-10 w-full max-w-[1600px] mx-auto px-3.5 sm:px-8 lg:px-10 pt-2 sm:pt-4 pb-4 space-y-6 sm:space-y-9">
         {!showHeroSkeleton && <h1 className="sr-only">{pickLang(lang,{es:'RiffanTV · Inicio',ca:'RiffanTV · Inici',en:'RiffanTV · Home'})}</h1>}
         {/* 1. HERO SPOTLIGHT */}
         {showHeroSkeleton ? (
@@ -354,8 +369,55 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           />
         )}
 
-        <div className="rtv-home-account flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-white/10 pb-3 text-sm text-zinc-300"><span><strong className="text-white">{isAuthenticated?pickLang(lang,{es:'Hola, ',ca:'Hola, ',en:'Hi, '})+displayName:pickLang(lang,{es:'Modo invitado',ca:'Mode convidat',en:'Guest mode'})}</strong><span className="mx-2 text-zinc-500" aria-hidden="true">·</span>{sessionMode==='party'?pickLang(lang,{es:`En compañía · ${roomParticipantsCount} participantes`,ca:`En companyia · ${roomParticipantsCount} participants`,en:`Watching together · ${roomParticipantsCount} participants`}):pickLang(lang,{es:'Sesión individual',ca:'Sessió individual',en:'Solo session'})}</span><a className="inline-flex min-h-11 items-center gap-1 font-semibold text-white underline-offset-4 hover:underline" href="/mi-lista" onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();handleWorldNavigate('mi_lista',e);}}}>{pickLang(lang,{es:'Mi lista',ca:'La meva llista',en:'My list'})} ({savedCount}) <ChevronRight size={16} aria-hidden="true"/></a></div>
-        <a href="/ver-en-compania" onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();handleWorldNavigate('sala',e);}}} className="rtv-party-discovery flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm"><span><strong className="block text-white">{pickLang(lang,{es:'Ver en compañía',ca:'Veure en companyia',en:'Watch together'})}</strong><span className="text-zinc-300">{pickLang(lang,{es:'Comparte una sesión de cine con tus amigos.',ca:'Comparteix una sessió de cinema amb els amics.',en:'Share a cinema session with friends.'})}</span></span><ChevronRight size={20} aria-hidden="true"/></a>
+        <div className="rtv-home-account flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-white/[0.08] pb-3 text-[13px] text-zinc-400">
+          <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+            <strong className="font-semibold text-white">
+              {isAuthenticated
+                ? pickLang(lang, { es: 'Hola, ', ca: 'Hola, ', en: 'Hi, ' }) + displayName
+                : pickLang(lang, { es: 'Modo invitado', ca: 'Mode convidat', en: 'Guest mode' })}
+            </strong>
+            <span className="text-zinc-600" aria-hidden="true">·</span>
+            <span>
+              {sessionMode === 'party'
+                ? pickLang(lang, {
+                    es: `En compañía · ${roomParticipantsCount} participantes`,
+                    ca: `En companyia · ${roomParticipantsCount} participants`,
+                    en: `Watching together · ${roomParticipantsCount} participants`,
+                  })
+                : pickLang(lang, { es: 'Sesión individual', ca: 'Sessió individual', en: 'Solo session' })}
+            </span>
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <a
+              href="/ver-en-compania"
+              onClick={e => {
+                if (shouldHandleNavigation(e)) {
+                  e.preventDefault();
+                  handleWorldNavigate('sala', e);
+                }
+              }}
+              className="rtv-party-discovery inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.04] hover:bg-white/[0.09] px-3 text-xs font-semibold text-zinc-100 hover:text-white transition-colors"
+            >
+              <Users size={14} className="text-[#C4B5FD] shrink-0" aria-hidden="true" />
+              <span>{pickLang(lang, { es: 'Ver en compañía', ca: 'Veure en companyia', en: 'Watch together' })}</span>
+            </a>
+            <a
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.04] hover:bg-white/[0.09] px-3 text-xs font-semibold text-zinc-100 hover:text-white transition-colors tabular-nums"
+              href="/mi-lista"
+              onClick={e => {
+                if (shouldHandleNavigation(e)) {
+                  e.preventDefault();
+                  handleWorldNavigate('mi_lista', e);
+                }
+              }}
+            >
+              <Bookmark size={14} className="text-zinc-300 shrink-0" aria-hidden="true" />
+              <span>
+                {pickLang(lang, { es: 'Mi lista', ca: 'La meva llista', en: 'My list' })} ({savedCount})
+              </span>
+            </a>
+          </div>
+        </div>
         <section
           className="rtv-home-worlds"
           aria-label={pickLang(lang, { es: 'Accesos rápidos', ca: 'Accessos ràpids', en: 'Quick highlights' })}
@@ -383,7 +445,16 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
               onPointerEnter={() => onPreloadWorld?.('cine')}
             >
               <span className="rtv-home-world-icon">
-                {(cover?.backdrop || cover?.poster) && <img className="rtv-shortcut-art" src={cover.backdrop || cover.poster} alt={cover.title} loading="lazy" referrerPolicy="no-referrer" />}
+                {(cover?.backdrop || cover?.poster) && (
+                  <img
+                    className="rtv-shortcut-art"
+                    src={cover.backdrop || cover.poster}
+                    alt={cover.title}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                  />
+                )}
                 <Clock size={20} aria-hidden="true" />
               </span>
               <span className="rtv-home-world-copy">
@@ -409,7 +480,16 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
             >
               <span className="rtv-home-world-icon">
                 <span className="rtv-shortcut-teams" aria-hidden="true">
-                  {[fixture?.homeLogo,fixture?.awayLogo].map((src,i) => src ? <img key={i} alt={i===0?fixture?.homeTeam||'':fixture?.awayTeam||''} loading="lazy" referrerPolicy="no-referrer" src={src} /> : null)}
+                  {[fixture?.homeLogo,fixture?.awayLogo].map((src,i) => src ? (
+                    <img
+                      key={i}
+                      alt={i===0?fixture?.homeTeam||'':fixture?.awayTeam||''}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      src={src}
+                      onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                    />
+                  ) : null)}
                 </span>
                 <Trophy size={20} aria-hidden="true" />
               </span>
@@ -632,12 +712,12 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
           <section key={kind} data-shelf={kind} className="space-y-3 min-w-0" aria-label={kind==='movies'?pickLang(lang,{es:'Imprescindibles de cine',ca:'Imprescindibles de cinema',en:'Featured cinema'}):pickLang(lang,{es:'Series del momento',ca:'Sèries del moment',en:'Trending series'})}>
             <div className="flex items-center justify-between gap-3">
               <h2 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-white">{kind==='movies'?pickLang(lang,{es:'Imprescindibles de cine',ca:'Imprescindibles de cinema',en:'Featured cinema'}):pickLang(lang,{es:'Series del momento',ca:'Sèries del moment',en:'Trending series'})}</h2>
-              <a href={kind==='movies'?'/cine':'/series'} onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();openCineSection(kind);}}} onPointerEnter={()=>onPreloadWorld?.('cine')} className="min-h-11 flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer">
-                {pickLang(lang,{es:'Ver todo',ca:'Veure tot',en:'See all'})}<ChevronRight size={17} aria-hidden="true"/>
+              <a href={kind==='movies'?'/cine':'/series'} onClick={e=>{if(shouldHandleNavigation(e)){e.preventDefault();openCineSection(kind);}}} onPointerEnter={()=>onPreloadWorld?.('cine')} className="min-h-10 flex items-center gap-1 text-[13px] font-medium text-zinc-400 hover:text-white transition-colors cursor-pointer">
+                {pickLang(lang,{es:'Ver todo',ca:'Veure tot',en:'See all'})}<ChevronRight size={16} aria-hidden="true"/>
               </a>
             </div>
-            <PosterRail lang={lang} className={`rtv-home-poster-rail scroll-snap-x flex flex-nowrap ${kind==='movies'?'gap-4 sm:gap-5':'gap-3'} overflow-x-auto custom-scrollbar pb-2`}>
-              {(kind==='movies'&&items.length>4&&heroLeadMovieId?items.filter(it=>it.id!==heroLeadMovieId):items).slice(0,kind==='movies'?10:14).map((item,idx)=><CinePosterCard lang={lang} key={kind+'-'+item.id} item={item} forcedKind={kind==='movies'?'movie':'tv'} variant={kind==='movies'?'ranked':'tall'} rankIndex={kind==='movies'?idx+1:undefined} onSelect={select} onPlay={kind==='movies'?onOpenMovieDetails:onOpenSeriesPage} isBookmarked={isBookmarked?.({...item,mediaType:kind==='movies'?'movie':'tv'})} onToggleBookmark={onToggleBookmark} className={kind==='movies'?'scroll-snap-item w-[150px] sm:w-[190px] shrink-0':'scroll-snap-item w-[150px] sm:w-[188px] shrink-0'}/>)}
+            <PosterRail lang={lang} className="rtv-home-poster-rail scroll-snap-x flex flex-nowrap gap-3 overflow-x-auto custom-scrollbar pb-2">
+              {(kind==='movies'&&items.length>4&&heroLeadMovieId?items.filter(it=>it.id!==heroLeadMovieId):items).slice(0,kind==='movies'?10:14).map((item,idx)=><CinePosterCard lang={lang} key={`${kind}-${item.id}-${idx}`} item={item} forcedKind={kind==='movies'?'movie':'tv'} variant={kind==='movies'?'ranked':'tall'} rankIndex={kind==='movies'?idx+1:undefined} onSelect={select} onPlay={kind==='movies'?onOpenMovieDetails:onOpenSeriesPage} isBookmarked={isBookmarked?.({...item,mediaType:kind==='movies'?'movie':'tv'})} onToggleBookmark={onToggleBookmark} className="rtv-home-poster-card scroll-snap-item shrink-0"/>)}
             </PosterRail>
           </section>
         ))}
