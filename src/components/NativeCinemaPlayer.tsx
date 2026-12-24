@@ -153,6 +153,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
 
   const [autoNextCountdown, setAutoNextCountdown] = useState<number | null>(null);
   const [autoNextCancelledForUrl, setAutoNextCancelledForUrl] = useState<string>('');
+  const [hasActiveVideoFrames, setHasActiveVideoFrames] = useState(false);
 
   latestCurrentTimeRef.current = currentTime;
 
@@ -162,6 +163,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     setDuration(0);
     setAutoNextCountdown(null);
     setStreamError(null);
+    setHasActiveVideoFrames(false);
     if (!videoState.url) {
       autoNextTriggeredUrlRef.current = '';
     }
@@ -485,6 +487,8 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
   const wrappedVideoCallbacks = {
     ...videoCallbacks,
     onPlaying: (e: React.SyntheticEvent<HTMLVideoElement>) => {
+      const v = e.currentTarget;
+      setHasActiveVideoFrames(!v.paused && v.readyState >= 3 && v.videoWidth > 0);
       videoCallbacks.onPlaying(e);
       if (localLangPopup?.type === 'connecting') {
         triggerLocalLanguagePopup({
@@ -502,6 +506,30 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           subtitle: confirmedSub,
         });
       }
+    },
+    onTimeUpdate: (e: React.SyntheticEvent<HTMLVideoElement>) => {
+      const v = e.currentTarget;
+      const readyNow = !v.paused && !v.seeking && v.readyState >= 3 && v.videoWidth > 0;
+      setHasActiveVideoFrames((prev) => (prev === readyNow ? prev : readyNow));
+      videoCallbacks.onTimeUpdate(e);
+    },
+    onPause: (e: React.SyntheticEvent<HTMLVideoElement>) => {
+      setHasActiveVideoFrames(false);
+      videoCallbacks.onPause(e);
+    },
+    onWaiting: () => {
+      const v = videoRef.current;
+      if (!v || v.readyState < 3) setHasActiveVideoFrames(false);
+      videoCallbacks.onWaiting();
+    },
+    onStalled: () => {
+      const v = videoRef.current;
+      if (!v || v.readyState < 3) setHasActiveVideoFrames(false);
+      videoCallbacks.onStalled();
+    },
+    onEnded: (e: React.SyntheticEvent<HTMLVideoElement>) => {
+      setHasActiveVideoFrames(false);
+      videoCallbacks.onEnded(e);
     },
   };
 
@@ -779,7 +807,7 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           lang={lang} videoState={videoState} activeTrackLangCode={activeTrackLangCode}
           currentTime={currentTime}
           duration={duration}
-          activeTrackPlaying={localPlaying && !isBuffering && !streamError}
+          activeTrackPlaying={localPlaying && !isBuffering && !streamError && hasActiveVideoFrames}
           externalWinState={externalWinState} isMobileExternal={isMobileExternal}
           participantCount={participantCount} floatingChatOpen={floatingChatOpen}
           unreadChatCount={unreadChatCount} hasConnectedSmartTv={hasConnectedSmartTv}

@@ -3,7 +3,10 @@ import test from 'node:test';
 import {
   computeQuotaStepDownConfig,
   computeVodBufferBudget,
+  isPlaybackActivelyAdvancing,
+  isVodStartupOrResumeFrozen,
   pickVodTrackSwitchResumeSec,
+  shouldForceVodDomSeek,
 } from './playbackRecoveryPolicy';
 import {
   compactTrackPillLabel,
@@ -43,6 +46,35 @@ test('extractDistinguishingTrackName labels Xtream provider tracks and container
       'es'
     ),
     'Belix Tv · MKV'
+  );
+});
+
+test('extractDistinguishingTrackName prefers real host URL over gnula-vidhide id family', () => {
+  assert.equal(
+    extractDistinguishingTrackName(
+      {
+        id: 'gnula-vidhide-523922-lat-1',
+        label: 'Español Latino HD · GnulaHD',
+        sourceUrl: 'https://vidara.to/e/iUDhr16x577g0',
+        resolverType: 'vidhide_hls',
+      },
+      3,
+      'es'
+    ),
+    'GnulaHD · Vidara'
+  );
+  assert.equal(
+    extractDistinguishingTrackName(
+      {
+        id: 'gnula-vidhide-523922-es-2',
+        label: 'Castellano HD · GnulaHD',
+        sourceUrl: 'https://bysevepoin.com/e/gap6rtee2n62',
+        resolverType: 'vidhide_hls',
+      },
+      1,
+      'es'
+    ),
+    'GnulaHD · Byse'
   );
 });
 
@@ -122,5 +154,116 @@ test('pickVodTrackSwitchResumeSec preserves last valid position when bouncing of
       isRemuxOrIncomplete: false,
     }),
     12
+  );
+});
+
+test('shouldForceVodDomSeek avoids double-seek race when hls.js owns startPosition', () => {
+  assert.equal(
+    shouldForceVodDomSeek({
+      currentTime: 0,
+      resumeSec: 105,
+      hlsOwnsStartPosition: true,
+      didShowInitialResumeToast: false,
+      hasBufferedOrFrag: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldForceVodDomSeek({
+      currentTime: 103,
+      resumeSec: 105,
+      hlsOwnsStartPosition: true,
+      didShowInitialResumeToast: false,
+      hasBufferedOrFrag: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldForceVodDomSeek({
+      currentTime: 0,
+      resumeSec: 105,
+      hlsOwnsStartPosition: true,
+      didShowInitialResumeToast: false,
+      hasBufferedOrFrag: true,
+    }),
+    true
+  );
+  assert.equal(
+    shouldForceVodDomSeek({
+      currentTime: 0,
+      resumeSec: 105,
+      hlsOwnsStartPosition: false,
+      didShowInitialResumeToast: false,
+      hasBufferedOrFrag: false,
+    }),
+    true
+  );
+});
+
+test('isVodStartupOrResumeFrozen detects frozen resumed keyframe with zero buffer', () => {
+  assert.equal(
+    isVodStartupOrResumeFrozen({
+      isLive: false,
+      paused: false,
+      seeking: false,
+      ended: false,
+      readyState: 2,
+      videoWidth: 1920,
+      currentTime: 105,
+      bufferedAheadSec: 0,
+      clockAdvanced: false,
+    }),
+    true
+  );
+  assert.equal(
+    isVodStartupOrResumeFrozen({
+      isLive: false,
+      paused: false,
+      seeking: false,
+      ended: false,
+      readyState: 3,
+      videoWidth: 1920,
+      currentTime: 105,
+      bufferedAheadSec: 4.5,
+      clockAdvanced: true,
+    }),
+    false
+  );
+  assert.equal(
+    isVodStartupOrResumeFrozen({
+      isLive: false,
+      paused: true,
+      seeking: false,
+      ended: false,
+      readyState: 2,
+      videoWidth: 1920,
+      currentTime: 105,
+      bufferedAheadSec: 0,
+      clockAdvanced: false,
+    }),
+    false
+  );
+});
+
+test('isPlaybackActivelyAdvancing requires readyState >= 3 and decoded video dimensions', () => {
+  assert.equal(
+    isPlaybackActivelyAdvancing({
+      isPlaying: true,
+      isBuffering: false,
+      hasError: false,
+      readyState: 2,
+      videoWidth: 1920,
+    }),
+    false
+  );
+  assert.equal(
+    isPlaybackActivelyAdvancing({
+      isPlaying: true,
+      isBuffering: false,
+      hasError: false,
+      readyState: 3,
+      videoWidth: 1920,
+    }),
+    true
   );
 });

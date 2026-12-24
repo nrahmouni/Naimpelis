@@ -264,7 +264,9 @@ export function buildTsProxyUrl(
   return `${originPrefix}/api/ts-proxy/${ext}?url=${encodeURIComponent(rawMediaUrl)}&referer=${encodeURIComponent(referer)}${needsAac ? '&aac=1' : ''}`;
 }
 
-const tlsFallbackHostsCache = new LruTtlCache<string, true>(500, 6 * 60 * 60 * 1000);
+const tlsFallbackHostsCache = new LruTtlCache<string, true>(500, 15 * 60 * 1000);
+const tlsFallbackFailureCounts = new LruTtlCache<string, number>(500, 60 * 1000);
+const TLS_FALLBACK_FAILURE_THRESHOLD = 2;
 
 const NEVER_CURL_BYPASS_HOST_RE = /(?:^|\.)fastream\.[a-z]+$/i;
 
@@ -309,13 +311,37 @@ export function shouldBypassNodeFetch(urlStr: string): boolean {
   }
 }
 
-export function markHostNeedsCurlFallback(urlStr: string): void {
+export function clearHostCurlFallbackFailure(urlStr: string): void {
+  try {
+    const host = new URL(urlStr).hostname.toLowerCase();
+    if (host) {
+      tlsFallbackFailureCounts.delete(host);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function markHostNeedsCurlFallback(
+  urlStr: string,
+  options?: { immediate?: boolean }
+): void {
   try {
     const u = new URL(urlStr);
     if (u.protocol !== 'https:') return;
     const host = u.hostname.toLowerCase();
-    if (host && !NEVER_CURL_BYPASS_HOST_RE.test(host)) {
+    if (!host || NEVER_CURL_BYPASS_HOST_RE.test(host)) return;
+    if (options?.immediate) {
+      tlsFallbackFailureCounts.delete(host);
       tlsFallbackHostsCache.set(host, true);
+      return;
+    }
+    const nextCount = (tlsFallbackFailureCounts.get(host) || 0) + 1;
+    if (nextCount >= TLS_FALLBACK_FAILURE_THRESHOLD) {
+      tlsFallbackFailureCounts.delete(host);
+      tlsFallbackHostsCache.set(host, true);
+    } else {
+      tlsFallbackFailureCounts.set(host, nextCount);
     }
   } catch {
     // ignore

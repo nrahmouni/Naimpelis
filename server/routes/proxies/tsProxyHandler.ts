@@ -6,6 +6,7 @@ import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { logger } from '../../utils/logger.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import {
+  clearHostCurlFallbackFailure,
   curlGetBuffer,
   getPreferredUpstreamUa,
   isCleanAacPublicCdnUrl,
@@ -378,12 +379,52 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     if (!isLiveSportsStreamHost && shouldBypassNodeFetch(targetUrl)) {
       throw new Error('Use fast curl/h2 fallback');
     }
-    let upstream = await streamingFetch(targetUrl, {
-      headers,
-      signal: hdrCtrl.signal,
-      timeoutMs: segHdrTimeoutMs,
-      stageHint: 'segment_http',
-    });
+    let upstream: Response;
+    try {
+      upstream = await streamingFetch(targetUrl, {
+        headers,
+        signal: hdrCtrl.signal,
+        timeoutMs: segHdrTimeoutMs,
+        stageHint: 'segment_http',
+      });
+    } catch (firstErr) {
+      const firstReason = classifyStreamErrorReason(firstErr);
+      const isTransientConnect =
+        !hdrCtrl.signal.aborted &&
+        !clientAborted &&
+        /timeout|reset|econn|socket|fetch_failed/i.test(firstReason);
+      if (!isTransientConnect) {
+        throw firstErr;
+      }
+      await new Promise<void>((resolve) => {
+        if (hdrCtrl.signal.aborted) {
+          resolve();
+          return;
+        }
+        const onAbort = () => {
+          clearTimeout(retryTimer);
+          resolve();
+        };
+        const retryTimer = setTimeout(() => {
+          hdrCtrl.signal.removeEventListener('abort', onAbort);
+          resolve();
+        }, 120);
+        retryTimer.unref?.();
+        hdrCtrl.signal.addEventListener('abort', onAbort, { once: true });
+      });
+      if (hdrCtrl.signal.aborted || clientAborted) {
+        throw firstErr;
+      }
+      upstream = await streamingFetch(targetUrl, {
+        headers,
+        signal: hdrCtrl.signal,
+        timeoutMs: segHdrTimeoutMs,
+        stageHint: 'segment_http',
+      });
+    }
+    if (upstream.ok) {
+      clearHostCurlFallbackFailure(targetUrl);
+    }
     if (
       (upstream.status === 400 ||
         upstream.status === 401 ||
@@ -713,16 +754,27 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     };
 
     let onDrainResume: (() => void) | null = null;
+    let isPausedForBackpressure = false;
     const clearDrainListener = () => {
       if (onDrainResume) {
         res.off('drain', onDrainResume);
         onDrainResume = null;
       }
+      isPausedForBackpressure = false;
+    };
+
+    const clearIdleTimer = () => {
+      if (streamIdleTimer) {
+        clearTimeout(streamIdleTimer);
+        streamIdleTimer = null;
+      }
     };
 
     const armIdleTimer = () => {
-      if (streamIdleTimer) clearTimeout(streamIdleTimer);
+      if (isPausedForBackpressure) return;
+      clearIdleTimer();
       streamIdleTimer = setTimeout(() => {
+        if (isPausedForBackpressure) return;
         streamTimedOut = true;
         if (!clientAborted) {
           reportStreamInterruption(tsSessionKey, {
@@ -849,11 +901,15 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         pushLiveCacheChunk(b);
         if (!res.write(b)) {
+          isPausedForBackpressure = true;
+          clearIdleTimer();
           nodeStream.pause();
           if (!onDrainResume) {
             onDrainResume = () => {
               onDrainResume = null;
+              isPausedForBackpressure = false;
               if (!nodeStream.destroyed && !res.writableEnded) {
+                armIdleTimer();
                 nodeStream.resume();
               }
             };

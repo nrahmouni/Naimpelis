@@ -70,7 +70,7 @@ interface VodFormatInfo {
   isRemuxContainer: boolean;
 }
 
-function detectVodFormat(track: StreamTrack): VodFormatInfo {
+export function detectVodFormat(track: StreamTrack): VodFormatInfo {
   const resolved = String(track.resolvedStreamUrl || '').toLowerCase();
   const hay = `${resolved} ${track.sourceUrl || ''} ${track.label || ''}`.toLowerCase();
   if (resolved) {
@@ -93,7 +93,9 @@ function detectVodFormat(track: StreamTrack): VodFormatInfo {
   if (
     track.resolverType === 'movidy_embed' ||
     track.resolverType === 'bingetrix_en' ||
-    track.resolverType === 'embed_sniff'
+    track.resolverType === 'embed_sniff' ||
+    track.resolverType === 'vidhide_hls' ||
+    track.resolverType === 'vest_hls'
   ) {
     return { tag: 'HLS', label: 'HLS · Auto', isRemuxContainer: false };
   }
@@ -332,7 +334,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
         }`}
       >
         <FlagBadgeSvg code={activeLangInfo.flag} className="w-3.5 h-2.5 shrink-0" />
-        <span className="truncate max-w-[165px] sm:max-w-[220px]">
+        <span className="truncate max-w-[190px] sm:max-w-[220px]">
           <span className="sm:hidden">{activeLangInfo.short} · {activeEntry.shortName}</span>
           <span className="hidden sm:inline">{activeLangInfo.short} · {activeEntry.displayTitle}</span>
         </span>

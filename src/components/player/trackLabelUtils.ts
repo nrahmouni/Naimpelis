@@ -136,9 +136,11 @@ export function extractDistinguishingTrackName(
   }
 
   const rawLabel = String(track.label || '').trim();
-  const inspectStr = `${String(track.id || '')} ${rawLabel} ${String(track.sourceUrl || '')} ${String(
+  const urlAndLabelStr = `${rawLabel} ${String(track.sourceUrl || '')} ${String(
     track.resolvedStreamUrl || ''
   )}`;
+  const idFallbackStr = String(track.id || '');
+  const inspectStr = `${idFallbackStr} ${urlAndLabelStr}`;
 
   let integration = '';
   const providerMatch = `${String(track.sourceUrl || '')} ${String(track.resolvedStreamUrl || '')}`.match(
@@ -162,22 +164,28 @@ export function extractDistinguishingTrackName(
     }
   }
 
-  let hostTag = '';
-  if (/streamwish|hglink|hlswish|wishembed/i.test(inspectStr)) hostTag = 'StreamWish';
-  else if (/vidhide|dhtpre|peymin|smoothpre|earnvids/i.test(inspectStr)) hostTag = 'VidHide';
-  else if (/fastream/i.test(inspectStr)) hostTag = 'Fastream';
-  else if (/filelions/i.test(inspectStr)) hostTag = 'FileLions';
-  else if (/filemoon/i.test(inspectStr)) hostTag = 'FileMoon';
-  else if (/voe\.sx|\bvoe\b/i.test(inspectStr)) hostTag = 'VOE';
-  else if (/byse|bysevepoin/i.test(inspectStr)) hostTag = 'Byse';
-  else if (/vidara/i.test(inspectStr)) hostTag = 'Vidara';
-  else if (/vidsrc\.buzz|vidbuzz/i.test(inspectStr)) hostTag = 'VidBuzz';
-  else if (/vidrock/i.test(inspectStr)) hostTag = 'VidRock';
-  else if (/ok\.ru|okru/i.test(inspectStr)) hostTag = 'OK.ru';
-  else if (/dood|d000d/i.test(inspectStr)) hostTag = 'Dood';
-  else if (/mixdrop/i.test(inspectStr)) hostTag = 'MixDrop';
-  else if (/\.mkv(?:$|[?&#])|\bmkv\b/i.test(inspectStr)) hostTag = 'MKV';
-  else if (/\.avi(?:$|[?&#])|\bavi\b/i.test(inspectStr)) hostTag = 'AVI';
+  const resolveHostTag = (text: string): string => {
+    if (/streamwish|hglink|hlswish|wishembed/i.test(text)) return 'StreamWish';
+    if (/vidara/i.test(text)) return 'Vidara';
+    if (/byse|bysevepoin/i.test(text)) return 'Byse';
+    if (/fastream/i.test(text)) return 'Fastream';
+    if (/filelions/i.test(text)) return 'FileLions';
+    if (/filemoon/i.test(text)) return 'FileMoon';
+    if (/voe\.sx|\bvoe\b/i.test(text)) return 'VOE';
+    if (/vidhide|dhtpre|peymin|smoothpre|earnvids/i.test(text)) return 'VidHide';
+    if (/vidsrc\.buzz|vidbuzz/i.test(text)) return 'VidBuzz';
+    if (/vidrock/i.test(text)) return 'VidRock';
+    if (/ok\.ru|okru/i.test(text)) return 'OK.ru';
+    if (/dood|d000d/i.test(text)) return 'Dood';
+    if (/mixdrop/i.test(text)) return 'MixDrop';
+    if (/\.mkv(?:$|[?&#])|\bmkv\b/i.test(text)) return 'MKV';
+    if (/\.avi(?:$|[?&#])|\bavi\b/i.test(text)) return 'AVI';
+    return '';
+  };
+
+  // Lazy Gnula tracks encode the extractor family in track.id (e.g. gnula-vidhide-...)
+  // even when sourceUrl points to vidara.to or bysevepoin.com; inspect label/URLs first.
+  const hostTag = resolveHostTag(urlAndLabelStr) || resolveHostTag(idFallbackStr);
 
   if (integration && hostTag) return `${integration} · ${hostTag}`;
   if (integration) return `${integration} · #${idx + 1}`;

@@ -209,3 +209,66 @@ export function pickVodTrackSwitchResumeSec(input: {
   }
   return cur;
 }
+
+/**
+ * Avoid aborting hls.js's initial startPosition download with an early DOM seek
+ * before metadata/fragments arrive. Native/direct playback still seeks immediately.
+ */
+export function shouldForceVodDomSeek(input: {
+  currentTime: number;
+  resumeSec: number;
+  hlsOwnsStartPosition: boolean;
+  didShowInitialResumeToast: boolean;
+  hasBufferedOrFrag: boolean;
+}): boolean {
+  const resumeSec = Number.isFinite(input.resumeSec) ? input.resumeSec : 0;
+  if (resumeSec <= 3) return false;
+  const curSec = Number.isFinite(input.currentTime) ? input.currentTime : 0;
+  if (input.hlsOwnsStartPosition && !input.didShowInitialResumeToast) {
+    if (!input.hasBufferedOrFrag) return false;
+    return Math.abs(curSec - resumeSec) > 4;
+  }
+  return input.didShowInitialResumeToast
+    ? Math.abs(curSec - resumeSec) > 2
+    : curSec < resumeSec - 2;
+}
+
+/**
+ * Detect a VOD stream stuck on its resumed keyframe (e.g. currentTime=105, videoWidth=1920,
+ * readyState=2, bufferedAhead=0) where startup checks keyed solely on currentTime<=0.1 stay blind.
+ */
+export function isVodStartupOrResumeFrozen(input: {
+  isLive: boolean;
+  paused: boolean;
+  seeking: boolean;
+  ended: boolean;
+  readyState: number;
+  videoWidth: number;
+  currentTime: number;
+  bufferedAheadSec: number;
+  clockAdvanced: boolean;
+}): boolean {
+  if (input.isLive || input.paused || input.seeking || input.ended) return false;
+  if (input.readyState < 2 || input.videoWidth === 0) return true;
+  if (!input.clockAdvanced && input.readyState <= 2 && input.bufferedAheadSec < 0.2) {
+    return true;
+  }
+  return false;
+}
+
+/** Confirm real media readiness before reporting a track as actively playing in UI badges. */
+export function isPlaybackActivelyAdvancing(input: {
+  isPlaying: boolean;
+  isBuffering: boolean;
+  hasError: boolean;
+  readyState: number;
+  videoWidth: number;
+}): boolean {
+  return (
+    input.isPlaying &&
+    !input.isBuffering &&
+    !input.hasError &&
+    input.readyState >= 3 &&
+    input.videoWidth > 0
+  );
+}
