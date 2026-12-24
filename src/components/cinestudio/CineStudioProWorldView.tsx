@@ -88,6 +88,16 @@ import {
   ScreenplayContextPanel,
   type ScreenplaySelectionState,
 } from './ScreenplayContextPanel';
+import { ViralStudioWorkspace } from './ViralStudioWorkspace';
+import {
+  CAPTION_STUDIO_PRESETS,
+  getViralEditingProfile,
+  VIRAL_EDITING_PROFILES,
+  type TrendingMovieOrSeriesItem,
+  type ViralEditingProfileId,
+  type ViralTrendRegion,
+} from '../../../shared/cineStudioViralStudio';
+import type { CineStudioEndingMode } from '../../../shared/cineStudioTypes';
 
 interface CineStudioProWorldViewProps {
   lang: AppLanguage;
@@ -109,10 +119,10 @@ const COLOR_GRADES: Array<{ id: CineStudioColorGrade; label: string }> = [
 ];
 
 const SUBTITLE_PRESETS: Array<{ id: CineStudioSubtitlePreset; label: string }> = [
-  { id: 'viral_karaoke', label: 'Karaoke Dinámico (2-3 palabras)' },
-  { id: 'cinematic_bold', label: 'Cinematic Bold' },
-  { id: 'single_word_flash', label: 'Palabra a Palabra (1 palabra)' },
-  { id: 'cinema_minimal', label: 'Minimal Clean' },
+  ...CAPTION_STUDIO_PRESETS.map((p) => ({
+    id: p.id,
+    label: `${p.name} (${p.shortTag})`,
+  })),
   { id: 'bold_yellow', label: 'Amarillo Alto Contraste' },
   { id: 'neon_pop', label: 'Cian Editorial' },
   { id: 'none', label: 'Sin subtítulos' },
@@ -276,8 +286,16 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [newDubbingVariant, setNewDubbingVariant] = useState<CineStudioDubbingVariant>('es-ES');
   const [newMusicMood, setNewMusicMood] = useState<CineStudioMusicMood>('none');
   const [newAvoidHardsubs, setNewAvoidHardsubs] = useState<boolean>(true);
-  const [exportProfile, setExportProfile] = useState<CineStudioExportProfile>('viral_growth_55s');
+  const [studioViewMode, setStudioViewMode] = useState<'wizard' | 'viral_studio'>('wizard');
+  const [trendRegion, setTrendRegion] = useState<ViralTrendRegion>('ES');
+  const [editingProfileId, setEditingProfileId] = useState<ViralEditingProfileId>('viral_fast');
+  const [endingMode, setEndingMode] = useState<CineStudioEndingMode>('cliffhanger_cut');
+  const [includeRecapParts, setIncludeRecapParts] = useState<boolean>(true);
   const [includeViralClips, setIncludeViralClips] = useState<boolean>(true);
+  const [viralClipCount, setViralClipCount] = useState<1 | 2 | 3 | 4 | 5>(3);
+  const [viralClipDurationSec, setViralClipDurationSec] = useState<25 | 35 | 45>(35);
+  const [includeViralContextInPack, setIncludeViralContextInPack] = useState<boolean>(true);
+  const [exportProfile, setExportProfile] = useState<CineStudioExportProfile>('viral_growth_55s');
   const [includeHookB, setIncludeHookB] = useState<boolean>(true);
   const [hideMovieTitleInSeo, setHideMovieTitleInSeo] = useState<boolean>(true);
   const [newPartCount, setNewPartCount] = useState<1 | 2 | 3 | 4 | 5 | 6>(4);
@@ -819,11 +837,16 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       mediaType: isChosenSeries ? 'tv' : 'movie',
       season: isChosenSeries ? seriesSeason : undefined,
       episode: isChosenSeries ? seriesEpisode : undefined,
-      partCount: newPartCount,
+      partCount: includeRecapParts ? newPartCount : 0,
+      includeRecapParts,
       exportProfile,
+      editingProfileId,
+      endingMode,
+      captionPreset: newSubtitlePreset,
       includeViralClips,
-      viralClipCount: includeViralClips ? 3 : 0,
-      includeHookB,
+      viralClipCount: includeViralClips ? viralClipCount : 0,
+      viralClipDurationSec,
+      includeHookB: includeRecapParts ? includeHookB : false,
       hideMovieTitleInSeo,
       framing: mapReframeToV3Framing(newReframeMode),
       targetPartDurationSec,
@@ -898,8 +921,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     seriesSeason,
     seriesEpisode,
     newPartCount,
+    includeRecapParts,
     exportProfile,
+    editingProfileId,
+    endingMode,
+    newSubtitlePreset,
     includeViralClips,
+    viralClipCount,
+    viralClipDurationSec,
     includeHookB,
     hideMovieTitleInSeo,
     newReframeMode,
@@ -1268,11 +1297,18 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           voiceId: selectedVoiceId,
           reframeMode: newReframeMode,
           exportProfile,
+          includeRecapParts,
           includeViralClips,
-          viralClipCount: includeViralClips ? 3 : 0,
-          includeHookB,
+          viralClipCount: includeViralClips ? viralClipCount : 0,
+          viralClipDurationSec,
+          editingProfileId,
+          endingMode,
+          captionPreset: newSubtitlePreset,
+          includeViralContext: includeViralContextInPack,
+          viralRegion: trendRegion,
+          includeHookB: includeRecapParts ? includeHookB : false,
           hideMovieTitleInSeo,
-          partCount: newPartCount,
+          partCount: includeRecapParts ? newPartCount : 0,
           targetPartDurationSec,
           resolution: newResolution === '1080p' ? '1080x1920' : '720x1280',
           spoilerFree: newSpoilerFree,
@@ -1481,11 +1517,16 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           mediaType: isChosenSeries ? 'tv' : 'movie',
           season: isChosenSeries ? seriesSeason : undefined,
           episode: isChosenSeries ? seriesEpisode : undefined,
-          partCount: newPartCount,
+          partCount: includeRecapParts ? newPartCount : 0,
+          includeRecapParts,
           exportProfile,
+          editingProfileId,
+          endingMode,
+          captionPreset: newSubtitlePreset,
           includeViralClips,
-          viralClipCount: includeViralClips ? 3 : 0,
-          includeHookB,
+          viralClipCount: includeViralClips ? viralClipCount : 0,
+          viralClipDurationSec,
+          includeHookB: includeRecapParts ? includeHookB : false,
           hideMovieTitleInSeo,
           framing: mapReframeToV3Framing(newReframeMode),
           targetPartDurationSec,
@@ -1777,7 +1818,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         showPartNumber: true,
         showProgressBar: exportProfile !== 'classic',
         exportProfile,
-        endingMode: exportProfile === 'classic' ? 'fade_black' : 'cliffhanger_cut',
+        endingMode,
         hideMovieTitleInSeo,
         sfxEnabled: false,
         optimizeRepeatedCamera: true,
@@ -1935,7 +1976,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       showPartNumber: true,
       showProgressBar: exportProfile !== 'classic',
       exportProfile,
-      endingMode: exportProfile === 'classic' ? 'fade_black' : 'cliffhanger_cut',
+      endingMode,
       hideMovieTitleInSeo,
       sfxEnabled: false,
       optimizeRepeatedCamera: true,
@@ -2264,17 +2305,64 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         projects={projects}
         project={activeProject}
         step={mobileStep}
+        viewMode={studioViewMode}
+        onViewMode={(mode) => {
+          triggerHaptic('light');
+          setStudioViewMode(mode);
+        }}
         onStep={(step) => {
           triggerHaptic('light');
+          setStudioViewMode('wizard');
           setMobileStep(step);
         }}
         onProject={(id) => {
           void selectProject(id);
+          setStudioViewMode('wizard');
           setMobileStep('parts');
         }}
         onDelete={(id) => void deleteProject(id)}
         dirty={hasUnrenderedChanges}
       />
+
+      {studioViewMode === 'viral_studio' && (
+        <ViralStudioWorkspace
+          activeProject={activeProject}
+          selectedEditingProfileId={editingProfileId}
+          selectedCaptionPreset={newSubtitlePreset}
+          selectedReframeMode={newReframeMode}
+          selectedResolution={newResolution}
+          selectedMusicMood={newMusicMood}
+          selectedEndingMode={endingMode}
+          hideMovieTitleInSeo={hideMovieTitleInSeo}
+          trendRegion={trendRegion}
+          onChangeTrendRegion={setTrendRegion}
+          onApplyEditingProfile={(profileId) => {
+            const prof = getViralEditingProfile(profileId);
+            setEditingProfileId(profileId);
+            setEndingMode(prof.recommendedEndingMode);
+            setNewSubtitlePreset(prof.recommendedCaptionPreset);
+            setNewDurationMin(prof.targetPartDurationSec <= 55 ? 4 : prof.targetPartDurationSec === 75 ? 5 : 10);
+            handleExportProfileChange(
+              prof.targetPartDurationSec <= 55
+                ? 'viral_growth_55s'
+                : profileId === 'documentary'
+                  ? 'classic'
+                  : 'viral_standard_75s'
+            );
+          }}
+          onApplyCaptionPreset={(preset) => setNewSubtitlePreset(preset)}
+          onApplyMusicMood={(mood) => setNewMusicMood(mood)}
+          onSelectTrendingMovie={(item: TrendingMovieOrSeriesItem) => {
+            setSearchMediaKind(item.mediaType);
+            setMovieQuery(item.title);
+            setStudioViewMode('wizard');
+            setMobileStep('create');
+            void runCatalogSearch(item.title, item.mediaType);
+            notify(`Buscando "${item.title}" en el catálogo para preparar el Paso 1.`);
+          }}
+          onNotify={notify}
+        />
+      )}
 
       {(storeError || toastMsg || copilotSummary) && (
         <div
@@ -2323,6 +2411,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       {activeProject &&
         activeProject.status !== 'analyzing' &&
         activeProject.scenes.length === 0 &&
+        !(activeProject.viralClips && activeProject.viralClips.length > 0) &&
         mobileStep !== 'create' && (
           <section role="alert" className="rounded-2xl bg-[#141018] border border-rose-500/30 p-4 space-y-3">
             <h3 className="font-bold text-white">No se completó el análisis de {activeProject.title}</h3>
@@ -2371,7 +2460,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       )}
 
       {/* STEPS 1–3: FOCUSED GUIDED CREATION FLOW */}
-      {(mobileStep === 'create' || mobileStep === 'pack' || mobileStep === 'import' || !activeProject) &&
+      {studioViewMode === 'wizard' &&
+        (mobileStep === 'create' || mobileStep === 'pack' || mobileStep === 'import' || !activeProject) &&
         activeProject?.status !== 'analyzing' &&
         mobileStep !== 'parts' &&
         mobileStep !== 'edit' && (
@@ -2861,7 +2951,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     })()}
                   </div>
 
-                  {activeProbedMeta &&
+                  {!probingLightweightMeta &&
+                    activeProbedMeta &&
                     !activeProbedMeta.probedFromVideo &&
                     activeProbedMeta.probeNotice && (
                       <div
@@ -2875,58 +2966,251 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-zinc-300 block mb-1.5">Partes</label>
-                  <select
-                    value={newPartCount}
-                    onChange={(e) => setNewPartCount(Number(e.target.value) as 2 | 3 | 4 | 5 | 6)}
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-sm font-semibold text-white font-mono tabular-nums"
-                  >
-                    <option value={2}>2 Partes</option>
-                    <option value={3}>3 Partes</option>
-                    <option value={4}>4 Partes (Recomendado)</option>
-                    <option value={5}>5 Partes</option>
-                    <option value={6}>6 Partes</option>
-                  </select>
+              {/* PLAN DE CONTENIDO TIKTOK UNIFICADO (Resumen por partes + Clips virales) */}
+              <div className="rounded-2xl bg-[#0E1018] border border-white/[0.09] p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-white">Plan de contenido TikTok</h4>
+                    <p className="text-xs text-zinc-400">
+                      Elige si quieres resumen por partes, clips virales sueltos o ambos. Todo se configura aquí una sola vez.
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold text-emerald-300 tabular-nums">
+                    {(includeRecapParts ? newPartCount : 0) + (includeViralClips ? viralClipCount : 0)} vídeos 9:16
+                  </span>
                 </div>
 
-                <div>
-                  <label className="text-xs font-semibold text-zinc-300 block mb-1.5">
-                    Duración por parte (50–90s)
-                  </label>
-                  <select
-                    value={newDurationMin}
-                    onChange={(e) =>
-                      setNewDurationMin(Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 | 10)
-                    }
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-sm font-semibold text-white font-mono tabular-nums"
-                  >
-                    <option value={4}>
-                      {exportProfile === 'viral_growth_55s'
-                        ? '~55s / parte (Recomendado)'
-                        : '~60s / parte'}
-                    </option>
-                    <option value={5}>~75s / parte</option>
-                    <option value={6}>~80s / parte</option>
-                    <option value={10}>~90s / parte</option>
-                  </select>
+                {/* Mode selector */}
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'both', label: 'Ambos', sub: 'Resumen + Clips' },
+                      { id: 'recap_only', label: 'Solo resumen', sub: 'Historia por partes' },
+                      { id: 'clips_only', label: 'Solo clips', sub: 'Escenas virales' },
+                    ] as const
+                  ).map((mode) => {
+                    const active =
+                      (mode.id === 'both' && includeRecapParts && includeViralClips) ||
+                      (mode.id === 'recap_only' && includeRecapParts && !includeViralClips) ||
+                      (mode.id === 'clips_only' && !includeRecapParts && includeViralClips);
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          if (mode.id === 'both') {
+                            setIncludeRecapParts(true);
+                            setIncludeViralClips(true);
+                          } else if (mode.id === 'recap_only') {
+                            setIncludeRecapParts(true);
+                            setIncludeViralClips(false);
+                          } else {
+                            setIncludeRecapParts(false);
+                            setIncludeViralClips(true);
+                          }
+                        }}
+                        className={`min-h-[52px] px-3 py-2 rounded-xl border text-left cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-emerald-500/15 border-emerald-400/55 text-white'
+                            : 'bg-[#08090F] border-white/[0.08] text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        <span className="block text-xs font-bold">{mode.label}</span>
+                        <span className="block text-[11px] opacity-75">{mode.sub}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
-                <div>
-                  <label className="text-xs font-semibold text-zinc-300 block mb-1.5">Idioma</label>
-                  <select
-                    value={newPreferLang}
-                    onChange={(e) =>
-                      handlePreferLangChange(e.target.value as 'ES' | 'LAT' | 'VOSE' | 'EN')
-                    }
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-sm font-semibold text-white"
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {includeRecapParts && (
+                    <div className="rounded-xl bg-[#08090F] border border-white/[0.08] p-3 grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-[11px] font-semibold text-zinc-400 block mb-1">
+                          Partes de resumen
+                        </label>
+                        <select
+                          value={newPartCount}
+                          onChange={(e) => setNewPartCount(Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6)}
+                          className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#10121C] border border-white/[0.1] text-xs font-semibold text-white tabular-nums"
+                        >
+                          {[1, 2, 3, 4, 5, 6].map((n) => (
+                            <option key={n} value={n}>
+                              {n} {n === 1 ? 'parte' : 'partes'}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-zinc-400 block mb-1">
+                          Duración / parte
+                        </label>
+                        <select
+                          value={newDurationMin}
+                          onChange={(e) => setNewDurationMin(Number(e.target.value) as 1 | 2 | 3 | 4 | 5 | 6 | 10)}
+                          className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#10121C] border border-white/[0.1] text-xs font-semibold text-white tabular-nums"
+                        >
+                          <option value={4}>~55 s (Viral)</option>
+                          <option value={5}>~75 s (Estándar)</option>
+                          <option value={6}>~80 s</option>
+                          <option value={10}>~90 s (Largo)</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+
+                  {includeViralClips && (
+                    <div className="rounded-xl bg-[#08090F] border border-white/[0.08] p-3 grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="text-[11px] font-semibold text-zinc-400 block mb-1">
+                          Clips virales cortos
+                        </label>
+                        <select
+                          value={viralClipCount}
+                          onChange={(e) => setViralClipCount(Number(e.target.value) as 1 | 2 | 3 | 4 | 5)}
+                          className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#10121C] border border-white/[0.1] text-xs font-semibold text-white tabular-nums"
+                        >
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <option key={n} value={n}>
+                              {n} {n === 1 ? 'clip viral' : 'clips virales'}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="text-[11px] font-semibold text-zinc-400 block mb-1">
+                          Duración / clip
+                        </label>
+                        <select
+                          value={viralClipDurationSec}
+                          onChange={(e) => setViralClipDurationSec(Number(e.target.value) as 25 | 35 | 45)}
+                          className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#10121C] border border-white/[0.1] text-xs font-semibold text-white tabular-nums"
+                        >
+                          <option value={25}>~25 s (Ultra rápido)</option>
+                          <option value={35}>~35 s (Óptimo)</option>
+                          <option value={45}>~45 s (Escena completa)</option>
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Editing profile + Language + Key toggles */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="text-[11px] font-semibold text-zinc-400 block mb-1">
+                      Ritmo / Perfil viral
+                    </label>
+                    <select
+                      value={editingProfileId}
+                      onChange={(e) => {
+                        const nextId = e.target.value as ViralEditingProfileId;
+                        const prof = getViralEditingProfile(nextId);
+                        setEditingProfileId(nextId);
+                        setEndingMode(prof.recommendedEndingMode);
+                        setNewSubtitlePreset(prof.recommendedCaptionPreset);
+                        setExportProfile(
+                          prof.targetPartDurationSec <= 55
+                            ? 'viral_growth_55s'
+                            : nextId === 'documentary'
+                              ? 'classic'
+                              : 'viral_standard_75s'
+                        );
+                      }}
+                      className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#08090F] border border-white/[0.1] text-xs font-semibold text-white"
+                    >
+                      {VIRAL_EDITING_PROFILES.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-zinc-400 block mb-1">
+                      Cierre del vídeo
+                    </label>
+                    <select
+                      value={endingMode}
+                      onChange={(e) => setEndingMode(e.target.value as CineStudioEndingMode)}
+                      className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#08090F] border border-white/[0.1] text-xs font-semibold text-white"
+                    >
+                      <option value="cliffhanger_cut">Corte en tensión (Cliffhanger)</option>
+                      <option value="seamless_loop">Loop continuo (Rewatch)</option>
+                      <option value="fade_black">Cierre limpio (Fade)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-zinc-400 block mb-1">Idioma</label>
+                    <select
+                      value={newPreferLang}
+                      onChange={(e) =>
+                        handlePreferLangChange(e.target.value as 'ES' | 'LAT' | 'VOSE' | 'EN')
+                      }
+                      className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#08090F] border border-white/[0.1] text-xs font-semibold text-white"
+                    >
+                      <option value="ES">Español (Castellano)</option>
+                      <option value="LAT">Español Latino</option>
+                      <option value="VOSE">VOSE (Subtítulos ES)</option>
+                      <option value="EN">English (US / UK)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={hideMovieTitleInSeo}
+                    onClick={() => setHideMovieTitleInSeo((v) => !v)}
+                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                      hideMovieTitleInSeo
+                        ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-100'
+                        : 'bg-[#08090F] border-white/[0.08] text-zinc-400'
+                    }`}
                   >
-                    <option value="ES">Español (Castellano)</option>
-                    <option value="LAT">Español Latino</option>
-                    <option value="VOSE">VOSE (Subtítulos ES)</option>
-                    <option value="EN">English (US / UK)</option>
-                  </select>
+                    Ocultar título en SEO: {hideMovieTitleInSeo ? 'Sí' : 'No'}
+                  </button>
+                  {includeRecapParts && (
+                    <button
+                      type="button"
+                      aria-pressed={includeHookB}
+                      onClick={() => setIncludeHookB((v) => !v)}
+                      className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                        includeHookB
+                          ? 'bg-sky-500/15 border-sky-400/45 text-sky-100'
+                          : 'bg-[#08090F] border-white/[0.08] text-zinc-400'
+                      }`}
+                    >
+                      Gancho A/B: {includeHookB ? 'Sí' : 'No'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-pressed={newSpoilerFree}
+                    onClick={() => setNewSpoilerFree((v) => !v)}
+                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                      newSpoilerFree
+                        ? 'bg-amber-500/15 border-amber-400/45 text-amber-100'
+                        : 'bg-[#08090F] border-white/[0.08] text-zinc-400'
+                    }`}
+                  >
+                    Sin spoilers: {newSpoilerFree ? 'Sí' : 'No'}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={includeViralContextInPack}
+                    onClick={() => setIncludeViralContextInPack((v) => !v)}
+                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                      includeViralContextInPack
+                        ? 'bg-rose-500/15 border-rose-400/45 text-rose-100'
+                        : 'bg-[#08090F] border-white/[0.08] text-zinc-400'
+                    }`}
+                  >
+                    Incluir datos Viral Studio: {includeViralContextInPack ? 'Sí' : 'No'}
+                  </button>
                 </div>
               </div>
 
@@ -3407,146 +3691,27 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </div>
               </div>
 
-              {/* Perfil Viral y Opciones del Paquete */}
-              <div className="rounded-xl bg-[#07080D] border border-white/[0.1] p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h4 className="text-sm font-bold text-white">
-                      Perfil Viral y Opciones del Paquete
-                    </h4>
-                    <p className="text-xs text-zinc-400">
-                      Define ritmo, duración objetivo y productos extra que pedirá el Prompt V3.
-                    </p>
-                  </div>
-                  <span className="text-[11px] font-mono text-emerald-300 tabular-nums">
-                    {newPartCount} partes · ~{targetPartDurationSec}s · {newResolution}
-                  </span>
+              {/* Resumen compacto del Plan configurado en Paso 1 */}
+              <div className="rounded-xl bg-[#07080D] border border-white/[0.08] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-xs font-bold text-white tabular-nums">
+                    {includeRecapParts ? `${newPartCount} partes (~${targetPartDurationSec}s)` : 'Sin resumen por partes'}
+                    {includeViralClips ? ` + ${viralClipCount} clips virales (~${viralClipDurationSec}s)` : ''}
+                    {' · '}Perfil {getViralEditingProfile(editingProfileId).name}
+                  </p>
+                  <p className="text-[11px] text-zinc-400">
+                    {includeViralContextInPack
+                      ? 'Incluye archivos de Viral Studio (tendencias reales, perfiles, retención, 10 subtítulos e histórico).'
+                      : 'Paquete estándar sin contexto adicional de Viral Studio.'}
+                  </p>
                 </div>
-
-                <div
-                  role="radiogroup"
-                  aria-label="Perfil viral de exportación"
-                  className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+                <button
+                  type="button"
+                  onClick={() => setMobileStep('create')}
+                  className="min-h-[38px] px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-zinc-200 cursor-pointer shrink-0"
                 >
-                  {(
-                    [
-                      {
-                        id: 'viral_growth_55s' as const,
-                        title: 'Viral Crecimiento',
-                        sub: '50–60 s · 4 partes · Recomendado',
-                      },
-                      {
-                        id: 'viral_standard_75s' as const,
-                        title: 'Viral Estándar',
-                        sub: '65–85 s · 3 partes',
-                      },
-                      {
-                        id: 'classic' as const,
-                        title: 'Clásico',
-                        sub: 'Ritmo tradicional',
-                      },
-                    ]
-                  ).map((prof) => {
-                    const selected = exportProfile === prof.id;
-                    return (
-                      <button
-                        key={prof.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        onClick={() => handleExportProfileChange(prof.id)}
-                        className={`min-h-[54px] px-3 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
-                          selected
-                            ? 'bg-emerald-500/15 border-emerald-400/55 text-white'
-                            : 'bg-[#0B0D14] border-white/[0.08] hover:bg-white/[0.06] text-zinc-300'
-                        }`}
-                      >
-                        <p className="text-xs font-bold truncate">{prof.title}</p>
-                        <p className="text-[11px] text-zinc-400 truncate mt-0.5 tabular-nums">
-                          {prof.sub}
-                        </p>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <button
-                    type="button"
-                    aria-pressed={includeViralClips}
-                    onClick={() => setIncludeViralClips((v) => !v)}
-                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                      includeViralClips
-                        ? 'bg-rose-500/15 border-rose-400/50 text-rose-100'
-                        : 'bg-[#0B0D14] border-white/[0.1] text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    <Flame className="w-3.5 h-3.5 shrink-0" />
-                    <span>Incluir Top 3 Escenas Virales</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-pressed={includeHookB}
-                    onClick={() => setIncludeHookB((v) => !v)}
-                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                      includeHookB
-                        ? 'bg-sky-500/15 border-sky-400/50 text-sky-100'
-                        : 'bg-[#0B0D14] border-white/[0.1] text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    <Split className="w-3.5 h-3.5 shrink-0" />
-                    <span>Incluir Gancho B (Test A/B)</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-pressed={hideMovieTitleInSeo}
-                    onClick={() => setHideMovieTitleInSeo((v) => !v)}
-                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                      hideMovieTitleInSeo
-                        ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-100'
-                        : 'bg-[#0B0D14] border-white/[0.1] text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                    <span>Ocultar título en SEO</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-pressed={newResolution === '1080p'}
-                    onClick={() =>
-                      setNewResolution((prev) => (prev === '1080p' ? '720p' : '1080p'))
-                    }
-                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                      newResolution === '1080p'
-                        ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-100'
-                        : 'bg-[#0B0D14] border-white/[0.1] text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    <Film className="w-3.5 h-3.5 shrink-0" />
-                    <span>Calidad 1080p HD</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-pressed={newAvoidHardsubs}
-                    onClick={() => setNewAvoidHardsubs((v) => !v)}
-                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
-                      newAvoidHardsubs
-                        ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-100'
-                        : 'bg-[#0B0D14] border-white/[0.1] text-zinc-400 hover:text-zinc-200'
-                    }`}
-                  >
-                    <Subtitles className="w-3.5 h-3.5 shrink-0" />
-                    <span>Evitar hardsubs</span>
-                  </button>
-                </div>
-
-                <p className="text-[11px] text-zinc-400">
-                  El LightPack incluye picos de diálogo del .SRT (dialoguePeaks) y pre-calibración automática de audio (&lt;9s).
-                </p>
+                  Editar plan
+                </button>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

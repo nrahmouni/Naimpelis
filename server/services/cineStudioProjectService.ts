@@ -3300,7 +3300,12 @@ export async function startCineStudioProjectRender(
   const renderScope: 'parts' | 'viral_clips' | 'all' =
     onlyPartNumber !== undefined
       ? 'parts'
-      : opts?.renderScope || (project.viralClips && project.viralClips.length > 0 ? 'all' : 'parts');
+      : opts?.renderScope ||
+        (project.scenes.length === 0 && project.viralClips && project.viralClips.length > 0
+          ? 'viral_clips'
+          : project.viralClips && project.viralClips.length > 0
+            ? 'all'
+            : 'parts');
 
   const validation = validateProjectForRender(project, { ...opts, renderScope });
   if (!validation.ok) {
@@ -3420,7 +3425,12 @@ async function executeRenderPipeline(
   const renderScope: 'parts' | 'viral_clips' | 'all' =
     onlyPartIdx !== null
       ? 'parts'
-      : opts?.renderScope || (project.viralClips && project.viralClips.length > 0 ? 'all' : 'parts');
+      : opts?.renderScope ||
+        (project.scenes.length === 0 && project.viralClips && project.viralClips.length > 0
+          ? 'viral_clips'
+          : project.viralClips && project.viralClips.length > 0
+            ? 'all'
+            : 'parts');
   const scenesToRender =
     renderScope === 'viral_clips'
       ? []

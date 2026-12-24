@@ -1079,15 +1079,21 @@ export function buildAssSubtitleDocument(opts: {
       ? Math.min(8, Math.floor(captionsConfig.maxWordsPerBlock))
       : null;
   const defaultFontSize = Math.round(
-    preset === 'single_word_flash'
-      ? Math.max(36, height * (isVertical ? 0.043 : 0.052))
-      : preset === 'cinematic_bold'
-        ? Math.max(34, height * (isVertical ? 0.041 : 0.05))
-        : preset === 'kinetic_glow_center'
-          ? Math.max(32, height * (isVertical ? 0.04 : 0.048))
-          : preset === 'viral_karaoke' || preset === 'neon_pop'
-            ? Math.max(34, height * (isVertical ? 0.039 : 0.048))
-            : Math.max(26, height * (isVertical ? 0.033 : 0.04))
+    preset === 'mrbeast_style'
+      ? Math.max(38, height * (isVertical ? 0.045 : 0.055))
+      : preset === 'single_word_flash' || preset === 'word_pop'
+        ? Math.max(36, height * (isVertical ? 0.043 : 0.052))
+        : preset === 'impact'
+          ? Math.max(36, height * (isVertical ? 0.042 : 0.051))
+          : preset === 'cinematic_bold'
+            ? Math.max(34, height * (isVertical ? 0.041 : 0.05))
+            : preset === 'kinetic_glow_center'
+              ? Math.max(32, height * (isVertical ? 0.04 : 0.048))
+              : preset === 'viral_karaoke' || preset === 'neon_pop' || preset === 'bounce' || preset === 'progressive_highlight'
+                ? Math.max(34, height * (isVertical ? 0.039 : 0.048))
+                : preset === 'clean_white' || preset === 'cinematic_storytelling'
+                  ? Math.max(30, height * (isVertical ? 0.035 : 0.043))
+                  : Math.max(26, height * (isVertical ? 0.033 : 0.04))
   );
   const baseFontSize =
     typeof captionsConfig?.fontSize === 'number' && Number.isFinite(captionsConfig.fontSize)
@@ -1125,7 +1131,87 @@ export function buildAssSubtitleDocument(opts: {
 
   // ASS colors are &HAABBGGRR
   const baseStyleConfig =
-    preset === 'kinetic_glow_center'
+    preset === 'mrbeast_style'
+      ? {
+          primary: '&H00FFFFFF',
+          secondary: '&H005EC522', // #22C55E green pop
+          outline: '&H00000000',
+          back: '&H95000000',
+          borderStyle: 1,
+          outlineW: 6.0,
+          shadow: 3.2,
+        }
+      : preset === 'word_pop'
+        ? {
+            primary: '&H00FFFFFF',
+            secondary: '&H00F8BD38', // #38BDF8 electric sky
+            outline: '&H00000000',
+            back: '&H88000000',
+            borderStyle: 1,
+            outlineW: 5.0,
+            shadow: 2.6,
+          }
+        : preset === 'progressive_highlight'
+          ? {
+              primary: '&H00FFFFFF',
+              secondary: '&H0047E0FD', // #FDE047 bright yellow
+              outline: '&H00000000',
+              back: '&H85000000',
+              borderStyle: 1,
+              outlineW: 4.0,
+              shadow: 2.2,
+            }
+          : preset === 'bounce'
+            ? {
+                primary: '&H00FFFFFF',
+                secondary: '&H008571FB', // #FB7185 coral rose
+                outline: '&H00000000',
+                back: '&H88000000',
+                borderStyle: 1,
+                outlineW: 4.6,
+                shadow: 2.5,
+              }
+            : preset === 'impact'
+              ? {
+                  primary: '&H00FFFFFF',
+                  secondary: '&H004444EF', // #EF4444 crisp crimson
+                  outline: '&H00000000',
+                  back: '&H98000000',
+                  borderStyle: 1,
+                  outlineW: 5.5,
+                  shadow: 3.0,
+                }
+              : preset === 'cinematic_storytelling'
+                ? {
+                    primary: '&H00EEF5F8',
+                    secondary: '&H0024BFFB', // #FBBF24 warm amber
+                    outline: '&H000B0909',
+                    back: '&H8509090B',
+                    borderStyle: 1,
+                    outlineW: 3.4,
+                    shadow: 2.4,
+                  }
+                : preset === 'clean_white'
+                  ? {
+                      primary: '&H00FFFFFF',
+                      secondary: '&H00FFFFFF',
+                      outline: '&H00000000',
+                      back: '&H80000000',
+                      borderStyle: 1,
+                      outlineW: 3.6,
+                      shadow: 2.0,
+                    }
+                  : preset === 'minimal_premium'
+                    ? {
+                        primary: '&H00FAF8F8',
+                        secondary: '&H00F8BD38',
+                        outline: '&H000A0605',
+                        back: '&HC40A0805',
+                        borderStyle: 3,
+                        outlineW: 2.6,
+                        shadow: 0,
+                      }
+                    : preset === 'kinetic_glow_center'
       ? {
           primary: '&H00FFFFFF',
           secondary: '&H0000D6FF',
@@ -1197,7 +1283,14 @@ export function buildAssSubtitleDocument(opts: {
                   };
 
   const usesDiscreteWordHighlight =
-    preset === 'viral_karaoke' || preset === 'neon_pop' || captionsConfig?.animation === 'word_pop';
+    preset === 'viral_karaoke' ||
+    preset === 'mrbeast_style' ||
+    preset === 'word_pop' ||
+    preset === 'progressive_highlight' ||
+    preset === 'bounce' ||
+    preset === 'impact' ||
+    preset === 'neon_pop' ||
+    captionsConfig?.animation === 'word_pop';
   const styleConfig = {
     ...baseStyleConfig,
     primary: hexColorToAss(captionsConfig?.primaryColor, baseStyleConfig.primary),
@@ -1208,8 +1301,11 @@ export function buildAssSubtitleDocument(opts: {
         ? Math.max(1, Math.min(10, Number(captionsConfig.strokeWidth.toFixed(1))))
         : baseStyleConfig.outlineW,
   };
-  const emphasisAssHex = hexColorToAss(captionsConfig?.activeColor, '&H0000D6FF'); // #FFD600 -> BGR
-  const resetPrimaryAssHex = hexColorToAss(captionsConfig?.primaryColor, '&H00FFFFFF');
+  const emphasisAssHex = hexColorToAss(captionsConfig?.activeColor, baseStyleConfig.secondary);
+  const resetPrimaryAssHex = hexColorToAss(captionsConfig?.primaryColor, baseStyleConfig.primary);
+  const dimmedAssHex = '&H00B8A394'; // muted slate for upcoming words in progressive_highlight
+  const forceUppercasePreset =
+    preset === 'mrbeast_style' || preset === 'word_pop' || preset === 'impact';
 
   const header = [
     '[Script Info]',
@@ -1329,10 +1425,20 @@ export function buildAssSubtitleDocument(opts: {
           if (wEnd <= wStart) continue;
 
           const parts = cleanedWords.map((w, idx) => {
-            const safeW = escapeAssText(w.text);
+            const rawW = forceUppercasePreset ? w.text.toUpperCase() : w.text;
+            const safeW = escapeAssText(rawW);
             const sep = idx === 0 ? '' : wordLineBreakAfter.has(idx - 1) ? '\\N' : ' ';
             if (idx === activeIdx) {
+              if (preset === 'mrbeast_style' || preset === 'bounce') {
+                return `${sep}{\\c${emphasisAssHex}&\\fscx116\\fscy116\\t(0,85,\\fscx100\\fscy100)}${safeW}{\\c${resetPrimaryAssHex}&}`;
+              }
+              if (preset === 'impact') {
+                return `${sep}{\\c${emphasisAssHex}&\\fscx112\\fscy112\\t(0,65,\\fscx102\\fscy102)}${safeW}{\\c${resetPrimaryAssHex}&}`;
+              }
               return `${sep}{\\c${emphasisAssHex}&\\fscx108\\fscy108\\t(0,60,\\fscx100\\fscy100)}${safeW}{\\c${resetPrimaryAssHex}&}`;
+            }
+            if (preset === 'progressive_highlight' && idx > activeIdx) {
+              return `${sep}{\\c${dimmedAssHex}&}${safeW}{\\c${resetPrimaryAssHex}&}`;
             }
             if (isEmphasized(w.text)) {
               return `${sep}{\\c${emphasisAssHex}&}${safeW}{\\c${resetPrimaryAssHex}&}`;
@@ -1351,11 +1457,12 @@ export function buildAssSubtitleDocument(opts: {
     const end = formatAssTime(cue.endSec);
     let bodyText = '';
 
-    if (preset === 'single_word_flash') {
-      const cleanWord = escapeAssText(sanitizedCueText).replace(/[.,;:!?¡¿]+$/g, '') || escapeAssText(sanitizedCueText);
-      const colorOverride = isEmphasized(cleanWord) ? `\\c${emphasisAssHex}&` : '';
+    if (preset === 'single_word_flash' || preset === 'word_pop') {
+      const baseWord = forceUppercasePreset ? sanitizedCueText.toUpperCase() : sanitizedCueText;
+      const cleanWord = escapeAssText(baseWord).replace(/[.,;:!?¡¿]+$/g, '') || escapeAssText(baseWord);
+      const colorOverride = isEmphasized(cleanWord) || preset === 'word_pop' ? `\\c${emphasisAssHex}&` : '';
       bodyText = `{${colorOverride}\\fscx94\\fscy94\\t(0,55,\\fscx105\\fscy105)}${cleanWord}`;
-    } else if (preset === 'cinematic_bold') {
+    } else if (preset === 'cinematic_bold' || preset === 'cinematic_storytelling') {
       const formattedLines = wrappedLines.map((ln) =>
         escapeAssText(ln)
           .split(/\s+/)
@@ -1378,7 +1485,10 @@ export function buildAssSubtitleDocument(opts: {
         bodyText = `{\\blur1.2\\fad(40,40)}{\\c${emphasisAssHex}&}${tokens.join(' ')}`;
       }
     } else {
-      bodyText = wrappedLines.map(escapeAssText).join('\\N');
+      const finalLines = forceUppercasePreset
+        ? wrappedLines.map((ln) => escapeAssText(ln.toUpperCase()))
+        : wrappedLines.map(escapeAssText);
+      bodyText = finalLines.join('\\N');
     }
 
     events.push(`Dialogue: 0,${start},${end},Main,,0,0,0,,${bodyText}`);

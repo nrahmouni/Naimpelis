@@ -1,5 +1,6 @@
 import {
   generateSpanishTitleHints,
+  normalizeTitleForMatch,
   type ExtractedStreamResult,
 } from '../../extractors/httpHelpers.ts';
 import {
@@ -27,6 +28,7 @@ import {
   extractLocalizedTmdbTitleHints,
   resolveTmdbIdByTitle,
 } from '../../services/tmdbCatalogHelpers.ts';
+import { resolveOriginalTitleAndImdbFallback } from '../../services/crossLanguageTitleResolver.ts';
 
 export interface ResolvedCatalogMetadata {
   effectiveMediaType: 'movie' | 'tv';
@@ -168,6 +170,7 @@ export async function resolveCatalogMediaMetadata(opts: {
   let extractedMovidyYear = '';
   let extractedGnulaMeta: GnulaPageMetadata | null = null;
   let extractedGnulaCleanTitle = '';
+  let extractedGnulaOrigTitle = '';
   let extractedGnulaYear = '';
   let extractedVestDetail: VestParsedDetail | null = null;
   let tmdbVerifiedYear = '';
@@ -183,7 +186,12 @@ export async function resolveCatalogMediaMetadata(opts: {
   let isUnreleasedMovie = false;
   const tmdbAltTitles: string[] = [];
 
-  const metaPreFetchBudgetMs = resolvedTmdbId || titleHint ? 2_200 : 4_800;
+  const metaPreFetchBudgetMs =
+    !resolvedTmdbId && (effectiveGnulaUrl || effectiveMovidyUrl)
+      ? 3_600
+      : resolvedTmdbId || titleHint
+        ? 2_200
+        : 4_800;
   const raceMetaFetch = <T>(p: Promise<T>, fallback: T): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const jobs: Promise<T>[] = [p.catch(() => fallback)];
@@ -221,6 +229,7 @@ export async function resolveCatalogMediaMetadata(opts: {
           effectiveMediaType = 'tv';
         }
         extractedGnulaCleanTitle = extractedGnulaMeta.cleanTitle;
+        extractedGnulaOrigTitle = extractedGnulaMeta.origTitle || '';
         extractedGnulaYear = extractedGnulaMeta.year;
       }
     })(),
@@ -245,11 +254,26 @@ export async function resolveCatalogMediaMetadata(opts: {
     })(),
   ]);
 
-  if (!resolvedTmdbId && (titleHint || origTitleHint)) {
-    const queryYear = extractedMovidyYear || extractedGnulaYear || yearParam || undefined;
-    const queries = [titleHint, origTitleHint].filter(Boolean);
+  const knownYearBeforeLookup = extractedMovidyYear || extractedGnulaYear || yearParam || undefined;
+  let imdbFallbackOrigTitle = '';
+  const primaryTitleForLookup =
+    titleHint || extractedGnulaCleanTitle || extractedMovidyCleanTitle || '';
+  const hasDistinctOrigTitleAlready = Boolean(
+    (origTitleHint &&
+      primaryTitleForLookup &&
+      normalizeTitleForMatch(origTitleHint) !== normalizeTitleForMatch(primaryTitleForLookup)) ||
+      (extractedGnulaOrigTitle &&
+        primaryTitleForLookup &&
+        normalizeTitleForMatch(extractedGnulaOrigTitle) !==
+          normalizeTitleForMatch(primaryTitleForLookup))
+  );
+
+  if (!resolvedTmdbId && (titleHint || origTitleHint || extractedGnulaOrigTitle)) {
+    const queries = Array.from(
+      new Set([titleHint, origTitleHint, extractedGnulaOrigTitle].filter(Boolean))
+    );
     const idCandidates = await Promise.all(
-      queries.map((qTitle) => resolveTmdbIdByTitle(qTitle, effectiveMediaType, queryYear))
+      queries.map((qTitle) => resolveTmdbIdByTitle(qTitle, effectiveMediaType, knownYearBeforeLookup))
     );
     resolvedTmdbId = idCandidates.find(Boolean) || null;
   }
@@ -271,6 +295,32 @@ export async function resolveCatalogMediaMetadata(opts: {
         .replace(/-/g, ' ') || '';
     if (slug) {
       resolvedTmdbId = await resolveTmdbIdByTitle(slug, effectiveMediaType, extractedMovidyYear);
+    }
+  }
+
+  // Zero-API-key cross-language original title & IMDb fallback (e.g. "Vértigo" 2022 -> "Fall", tt15325794)
+  if (!resolvedTmdbId && primaryTitleForLookup && !hasDistinctOrigTitleAlready) {
+    const fallbackMatch = await resolveOriginalTitleAndImdbFallback({
+      title: primaryTitleForLookup,
+      year: knownYearBeforeLookup,
+      mediaType: effectiveMediaType,
+      timeoutMs: 2_200,
+    });
+    if (fallbackMatch) {
+      imdbFallbackOrigTitle = fallbackMatch.originalTitle;
+      if (!tmdbImdbId) tmdbImdbId = fallbackMatch.imdbId;
+      if (opts.tmdbApiKey && fallbackMatch.imdbId) {
+        const findJson = await fetchTmdbJson<any>(
+          `/find/${encodeURIComponent(fallbackMatch.imdbId)}`,
+          { external_source: 'imdb_id' },
+          15 * 60 * 1000
+        ).catch(() => null);
+        const hit =
+          effectiveMediaType === 'tv'
+            ? findJson?.tv_results?.[0] || findJson?.movie_results?.[0]
+            : findJson?.movie_results?.[0] || findJson?.tv_results?.[0];
+        if (hit?.id) resolvedTmdbId = hit.id;
+      }
     }
   }
 
@@ -376,14 +426,17 @@ export async function resolveCatalogMediaMetadata(opts: {
   const rawHints = [
     titleHint,
     origTitleHint,
+    extractedGnulaOrigTitle,
+    imdbFallbackOrigTitle,
     ...tmdbAltTitles,
     extractedMovidyCleanTitle,
     extractedGnulaCleanTitle,
     tmdbResolvedTitle,
   ].filter(Boolean);
-  const expandedHints: string[] = [];
+  // Keep every distinct primary/original title at the front BEFORE accent/article variants so
+  // Movidy, Belix, and Gnula probe both localized Spanish and original titles in the first pass.
+  const expandedHints: string[] = [...rawHints];
   for (const h of rawHints) {
-    expandedHints.push(h);
     for (const v of generateSpanishTitleHints(h)) expandedHints.push(v);
   }
   const combinedTitleHints = Array.from(new Set(expandedHints));

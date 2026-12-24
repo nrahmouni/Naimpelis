@@ -601,6 +601,7 @@ export async function resolveTmdbIdByTitle(
   mediaType: 'movie' | 'tv',
   expectedYear?: string
 ): Promise<number | null> {
+  if (!ENV.tmdbApiKey) return null;
   try {
     const rawStr = String(title || '').trim();
     const clean = rawStr
@@ -646,12 +647,27 @@ export async function resolveTmdbIdByTitle(
     };
 
     const queryLang = async (lang: 'es-ES' | 'en-US'): Promise<number | null> => {
-      const res = await fetch(
-        `https://api.themoviedb.org/3/search/${mediaType}?api_key=${TMDB_API_KEY}&language=${lang}&query=${encodeURIComponent(clean)}&page=1&include_adult=false`,
-        { signal: AbortSignal.timeout(2200) }
+      const baseParams: Record<string, string | number | boolean | undefined> = {
+        language: lang,
+        query: clean,
+        page: 1,
+        include_adult: false,
+      };
+      if (yearHint) {
+        const yearKey = mediaType === 'tv' ? 'first_air_date_year' : 'year';
+        const withYearJson = await fetchTmdbJson<{ results?: any[] }>(
+          `/search/${mediaType}`,
+          { ...baseParams, [yearKey]: yearHint },
+          10 * 60 * 1000
+        ).catch(() => null);
+        const withYearHit = pickFromResults(Array.isArray(withYearJson?.results) ? withYearJson.results : []);
+        if (withYearHit) return withYearHit;
+      }
+      const json = await fetchTmdbJson<{ results?: any[] }>(
+        `/search/${mediaType}`,
+        baseParams,
+        10 * 60 * 1000
       ).catch(() => null);
-      if (!res?.ok) return null;
-      const json: any = await res.json().catch(() => null);
       const results: any[] = Array.isArray(json?.results) ? json.results : [];
       return pickFromResults(results);
     };

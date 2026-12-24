@@ -80,6 +80,15 @@ import {
   type AudioBeatAnalysisResult,
 } from '../../shared/beatSyncEngine.ts';
 import { registerScreenplayRoutes } from './screenplayRoutes.ts';
+import { registerViralStudioRoutes } from './viralStudioRoutes.ts';
+import type {
+  CineStudioEndingMode,
+  CineStudioSubtitlePreset,
+} from '../../shared/cineStudioTypes.ts';
+import type {
+  ViralEditingProfileId,
+  ViralTrendRegion,
+} from '../../shared/cineStudioViralStudio.ts';
 
 const ALLOWED_AI_ASSIST_ACTIONS = new Set<CineStudioAiAssistAction>([
   'generate_script',
@@ -1539,11 +1548,48 @@ export function registerCineStudioRoutes(app: express.Application): void {
             ? req.body.exportProfile
             : 'viral_growth_55s'
         ) as CineStudioExportProfile,
+        includeRecapParts: req.body?.includeRecapParts !== false,
         includeViralClips: req.body?.includeViralClips !== false,
         viralClipCount:
           typeof req.body?.viralClipCount === 'number' && Number.isFinite(req.body.viralClipCount)
-            ? Math.max(1, Math.min(3, Math.round(req.body.viralClipCount)))
+            ? Math.max(0, Math.min(5, Math.round(req.body.viralClipCount)))
             : 3,
+        viralClipDurationSec:
+          req.body?.viralClipDurationSec === 25 || req.body?.viralClipDurationSec === 45
+            ? (req.body.viralClipDurationSec as 25 | 45)
+            : (35 as const),
+        editingProfileId: (
+          req.body?.editingProfileId === 'viral_fast' ||
+          req.body?.editingProfileId === 'cinematic_storytelling' ||
+          req.body?.editingProfileId === 'suspense' ||
+          req.body?.editingProfileId === 'emotional' ||
+          req.body?.editingProfileId === 'action' ||
+          req.body?.editingProfileId === 'mystery' ||
+          req.body?.editingProfileId === 'documentary'
+            ? req.body.editingProfileId
+            : 'viral_fast'
+        ) as ViralEditingProfileId,
+        endingMode: (
+          req.body?.endingMode === 'seamless_loop' ||
+          req.body?.endingMode === 'cliffhanger_cut' ||
+          req.body?.endingMode === 'fade_black'
+            ? req.body.endingMode
+            : 'cliffhanger_cut'
+        ) as CineStudioEndingMode,
+        captionPreset:
+          typeof req.body?.captionPreset === 'string' && req.body.captionPreset.trim()
+            ? (req.body.captionPreset.trim() as CineStudioSubtitlePreset)
+            : 'viral_karaoke',
+        includeViralContext: req.body?.includeViralContext !== false,
+        viralRegion: (
+          req.body?.viralRegion === 'ES' ||
+          req.body?.viralRegion === 'MX' ||
+          req.body?.viralRegion === 'AR' ||
+          req.body?.viralRegion === 'CO' ||
+          req.body?.viralRegion === 'US'
+            ? req.body.viralRegion
+            : 'ES'
+        ) as ViralTrendRegion,
         includeHookB: req.body?.includeHookB !== false,
         hideMovieTitleInSeo: req.body?.hideMovieTitleInSeo !== false,
       };
@@ -1918,5 +1964,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
       }
     })
   );
+
+  registerViralStudioRoutes(app);
 }
 

@@ -27,8 +27,21 @@ import type {
   CineStudioDubbingVariant,
   CineStudioExportProfile,
   CineStudioReframeMode,
+  CineStudioSubtitlePreset,
 } from '../../shared/cineStudioTypes';
 import type { CineStudioV2Framing } from '../../shared/cineStudioV2';
+import {
+  buildCaptionPresetsPayload,
+  buildRetentionGuidelinesPayload,
+  getViralEditingProfile,
+  VIRAL_EDITING_PROFILES,
+  type CineStudioReferenceProfile,
+  type PerformanceInsightsReport,
+  type ViralEditingProfileId,
+  type ViralTrendRegion,
+  type ViralTrendSnapshot,
+} from '../../shared/cineStudioViralStudio';
+import type { CineStudioEndingMode } from '../../shared/cineStudioTypes';
 import { ENV, ROOT_DIR } from '../config/env';
 import { FFMPEG_BIN, FFPROBE_BIN } from '../routes/proxies/proxyUtils';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard';
@@ -50,6 +63,8 @@ import {
 } from '../../shared/screenplayTypes';
 import { buildCompactScreenplayMarkdownForSingleFile } from './screenplay/screenplayAligner';
 import { buildScreenplayLightPackBundle } from './screenplay/screenplayService';
+import { getPerformanceReport, listSavedEditingProfiles } from './viralPerformanceStore';
+import { getViralTrendSnapshot } from './viralTrendRadarService';
 
 const MAX_SELECTIVE_SEGMENTS_PER_CALL = 24;
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
@@ -155,8 +170,20 @@ export interface BuildLightweightPackOptions {
   targetNarrationRatio?: number;
   targetClipRatio?: number;
   exportProfile?: CineStudioExportProfile;
+  includeRecapParts?: boolean;
   includeViralClips?: boolean;
   viralClipCount?: number;
+  viralClipDurationSec?: 25 | 35 | 45;
+  editingProfileId?: ViralEditingProfileId;
+  endingMode?: CineStudioEndingMode;
+  captionPreset?: CineStudioSubtitlePreset;
+  includeViralContext?: boolean;
+  viralRegion?: ViralTrendRegion;
+  viralBundle?: {
+    trends?: ViralTrendSnapshot | null;
+    savedProfiles?: CineStudioReferenceProfile[];
+    performanceInsights?: PerformanceInsightsReport | null;
+  };
   includeHookB?: boolean;
   hideMovieTitleInSeo?: boolean;
   syncConfidence?: number;
@@ -649,14 +676,30 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     (typeof opts.targetPartDurationSec === 'number' && opts.targetPartDurationSec >= 65
       ? 'classic'
       : 'viral_growth_55s');
-  const includeViralClips = opts.includeViralClips !== false;
-  const viralClipCount = Math.max(1, Math.min(3, opts.viralClipCount ?? 3));
+  const includeRecapParts = opts.includeRecapParts !== false;
+  const includeViralClips =
+    opts.includeViralClips !== undefined ? Boolean(opts.includeViralClips) : true;
+  const effectiveIncludeRecap = includeRecapParts || !includeViralClips;
+  const effectiveIncludeViral = includeViralClips || !effectiveIncludeRecap;
+  const viralClipCount = effectiveIncludeViral
+    ? Math.max(1, Math.min(5, Math.round(opts.viralClipCount ?? 3)))
+    : 0;
+  const viralClipDurationSec: 25 | 35 | 45 =
+    opts.viralClipDurationSec === 25 || opts.viralClipDurationSec === 45
+      ? opts.viralClipDurationSec
+      : 35;
+  const editingProfileId: ViralEditingProfileId = opts.editingProfileId || 'viral_fast';
+  const endingMode: CineStudioEndingMode = opts.endingMode || 'cliffhanger_cut';
+  const captionPreset: CineStudioSubtitlePreset = opts.captionPreset || 'viral_karaoke';
+  const includeViralContext = opts.includeViralContext !== false;
   const includeHookB = opts.includeHookB !== false;
   const hideMovieTitleInSeo = opts.hideMovieTitleInSeo !== false;
-  const partCount = Math.max(
-    1,
-    Math.min(6, Math.round(opts.partCount || (exportProfile === 'viral_growth_55s' ? 4 : 3)))
-  );
+  const partCount = effectiveIncludeRecap
+    ? Math.max(
+        1,
+        Math.min(6, Math.round(opts.partCount || (exportProfile === 'viral_growth_55s' ? 4 : 3)))
+      )
+    : 0;
   const defaultPartDur =
     exportProfile === 'viral_growth_55s' ? 55 : exportProfile === 'viral_standard_75s' ? 75 : 75;
   const targetPartDurationSec = Math.max(
@@ -785,6 +828,21 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
       ? Math.max(0.05, Math.min(0.8, Number(opts.targetClipRatio.toFixed(2))))
       : Number((1 - targetNarRatio).toFixed(2));
 
+  const selectedProfile = getViralEditingProfile(editingProfileId);
+  const viralTrends = opts.viralBundle?.trends || null;
+  const savedProfiles = opts.viralBundle?.savedProfiles || [];
+  const performanceInsights = opts.viralBundle?.performanceInsights || null;
+
+  if (includeViralContext) {
+    files.push(
+      'viral/editing_profiles.json',
+      'viral/retention_guidelines.json',
+      'viral/caption_presets.json'
+    );
+    if (viralTrends) files.push('viral/viral_trends.json');
+    if (performanceInsights) files.push('viral/performance_insights.json');
+  }
+
   const masterPrompt = buildCineStudioV3MasterPrompt({
     title,
     year,
@@ -792,9 +850,14 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     season: opts.season,
     episode: opts.episode,
     partCount,
+    includeRecapParts: effectiveIncludeRecap,
     exportProfile,
-    includeViralClips,
+    includeViralClips: effectiveIncludeViral,
     viralClipCount,
+    viralClipDurationSec,
+    editingProfileId,
+    endingMode,
+    captionPreset,
     includeHookB,
     hideMovieTitleInSeo,
     dialoguePeaks,
@@ -816,6 +879,35 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     sourceVideoUrl: publicSourceVideoUrl,
     srtFileName: rawSrt ? srtZipFileName : null,
     hasVisualRefPack: includeVisualRefs,
+    ...(includeViralContext
+      ? {
+          viralContextFiles: files.filter((f) => f.startsWith('viral/')),
+          viralTrendsSummary: viralTrends
+            ? [
+                `Región ${viralTrends.region}`,
+                viralTrends.hashtags.length > 0
+                  ? `Hashtags: ${viralTrends.hashtags.slice(0, 6).map((h) => h.tag).join(' ')}`
+                  : '',
+                viralTrends.keywords.length > 0
+                  ? `Keywords: ${viralTrends.keywords.slice(0, 5).map((k) => k.keyword).join(', ')}`
+                  : '',
+                viralTrends.moviesAndSeries.length > 0
+                  ? `Títulos en auge: ${viralTrends.moviesAndSeries.slice(0, 4).map((m) => m.title).join(', ')}`
+                  : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : undefined,
+          performanceInsightsSummary:
+            performanceInsights && performanceInsights.status === 'ready'
+              ? performanceInsights.topWinningPatterns.join(' ')
+              : undefined,
+          customProfileSummary:
+            savedProfiles.length > 0
+              ? `${savedProfiles[0].name} (${savedProfiles[0].metrics.cutsPerMinute} cortes/min, plano medio ${savedProfiles[0].metrics.avgShotDurationSec}s, ${savedProfiles[0].metrics.first3SecCutCount} cortes en 0-3s)`
+              : `Perfil ${selectedProfile.name}: ${selectedProfile.cutsPerMinuteTarget} cortes/min, plano medio ${selectedProfile.avgShotDurationSec}s`,
+        }
+      : {}),
     screenplayContext: {
       mode: effectiveContextMode,
       hasScreenplay: hasScreenplayDoc,
@@ -932,8 +1024,13 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     ...(dialoguePeaks.length > 0 ? { dialoguePeaks } : {}),
     exportDefaults: {
       exportProfile,
-      includeViralClips,
+      includeRecapParts: effectiveIncludeRecap,
+      includeViralClips: effectiveIncludeViral,
       viralClipCount,
+      viralClipDurationSec,
+      editingProfileId,
+      endingMode,
+      captionPreset,
       includeHookB,
       hideMovieTitleInSeo,
       partCount,
@@ -1075,6 +1172,37 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
       null,
       2
     );
+  }
+  if (includeViralContext) {
+    extraZipFiles['viral/editing_profiles.json'] = JSON.stringify(
+      {
+        selectedProfileId: editingProfileId,
+        builtInProfiles: VIRAL_EDITING_PROFILES,
+        reverseEngineeredProfiles: savedProfiles,
+      },
+      null,
+      2
+    );
+    extraZipFiles['viral/retention_guidelines.json'] = JSON.stringify(
+      buildRetentionGuidelinesPayload(editingProfileId),
+      null,
+      2
+    );
+    extraZipFiles['viral/caption_presets.json'] = JSON.stringify(
+      buildCaptionPresetsPayload(),
+      null,
+      2
+    );
+    if (viralTrends) {
+      extraZipFiles['viral/viral_trends.json'] = JSON.stringify(viralTrends, null, 2);
+    }
+    if (performanceInsights) {
+      extraZipFiles['viral/performance_insights.json'] = JSON.stringify(
+        performanceInsights,
+        null,
+        2
+      );
+    }
   }
 
   const totalTextForTokens = [
@@ -1271,14 +1399,47 @@ export async function preCalibrateOptionsIfNeeded(
   return nextOpts;
 }
 
+async function enrichOptionsWithViralStudioBundle(
+  opts: BuildLightweightPackOptions
+): Promise<BuildLightweightPackOptions> {
+  if (opts.includeViralContext === false || opts.viralBundle) {
+    return opts;
+  }
+  const region: ViralTrendRegion = opts.viralRegion || 'ES';
+  try {
+    const [trends, savedProfiles, perfReport] = await Promise.all([
+      getViralTrendSnapshot({ region, forceRefresh: false }).catch(() => null),
+      Promise.resolve().then(() => listSavedEditingProfiles()),
+      Promise.resolve().then(() => getPerformanceReport()),
+    ]);
+    return {
+      ...opts,
+      viralBundle: {
+        trends,
+        savedProfiles,
+        performanceInsights: perfReport.insights,
+      },
+    };
+  } catch {
+    return opts;
+  }
+}
+
 /**
  * Instantly packages a Lightweight Script Pack (.ZIP) with zero video downloads and zero frame extraction.
  */
 export async function buildLightweightScriptPackZip(
   opts: BuildLightweightPackOptions
 ): Promise<LightweightPackResult> {
-  const calibratedOpts = await preCalibrateOptionsIfNeeded(opts);
-  const contents = buildLightweightPackContents(calibratedOpts);
+  const [calibratedOpts, viralEnriched] = await Promise.all([
+    preCalibrateOptionsIfNeeded(opts),
+    enrichOptionsWithViralStudioBundle(opts),
+  ]);
+  const mergedOpts: BuildLightweightPackOptions = {
+    ...calibratedOpts,
+    viralBundle: viralEnriched.viralBundle ?? calibratedOpts.viralBundle,
+  };
+  const contents = buildLightweightPackContents(mergedOpts);
 
   const zip = new JSZip();
   const draftManifest = contents.buildManifest(0);
@@ -1314,8 +1475,14 @@ export async function buildLightweightScriptPackZip(
 export async function buildLightweightScriptPackMarkdownAsync(
   opts: BuildLightweightPackOptions
 ): Promise<LightweightPackMarkdownResult> {
-  const calibratedOpts = await preCalibrateOptionsIfNeeded(opts);
-  return buildLightweightScriptPackMarkdown(calibratedOpts);
+  const [calibratedOpts, viralEnriched] = await Promise.all([
+    preCalibrateOptionsIfNeeded(opts),
+    enrichOptionsWithViralStudioBundle(opts),
+  ]);
+  return buildLightweightScriptPackMarkdown({
+    ...calibratedOpts,
+    viralBundle: viralEnriched.viralBundle ?? calibratedOpts.viralBundle,
+  });
 }
 
 /**
@@ -1404,6 +1571,18 @@ export function buildLightweightScriptPackMarkdown(
         contents.extraZipFiles['qa/source_quality_report.json']
       )
     );
+  }
+
+  for (const viralFile of [
+    'viral/viral_trends.json',
+    'viral/retention_guidelines.json',
+    'viral/editing_profiles.json',
+    'viral/caption_presets.json',
+    'viral/performance_insights.json',
+  ]) {
+    if (contents.extraZipFiles[viralFile]) {
+      sections.push(formatMarkdownSection(viralFile, 'json', contents.extraZipFiles[viralFile]));
+    }
   }
 
   if (contents.rawSrt) {

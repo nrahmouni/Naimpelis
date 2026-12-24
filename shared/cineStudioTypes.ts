@@ -20,7 +20,15 @@ export type CineStudioColorGrade =
   | 'topaz_4k_crisp';
 export type CineStudioSubtitlePreset =
   | 'viral_karaoke'
+  | 'mrbeast_style'
   | 'cinematic_bold'
+  | 'minimal_premium'
+  | 'word_pop'
+  | 'progressive_highlight'
+  | 'bounce'
+  | 'impact'
+  | 'cinematic_storytelling'
+  | 'clean_white'
   | 'cinema_minimal'
   | 'neon_pop'
   | 'bold_yellow'
@@ -189,7 +197,7 @@ export interface CineStudioViralClipCut {
 
 export interface CineStudioViralClip {
   id: string;
-  rank: 1 | 2 | 3;
+  rank: 1 | 2 | 3 | 4 | 5;
   title: string;
   viralAngle?: string;
   hookTitle: string;
@@ -479,7 +487,7 @@ export interface CineStudioRenderedPartOutput {
 
 export interface CineStudioRenderedViralClipOutput {
   id: string;
-  rank: 1 | 2 | 3;
+  rank: 1 | 2 | 3 | 4 | 5;
   title: string;
   viralAngle?: string;
   hookTitle: string;

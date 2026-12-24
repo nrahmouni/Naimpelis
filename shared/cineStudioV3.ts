@@ -137,8 +137,16 @@ export interface CineStudioV3CaptionsConfig {
   style?:
     | 'dynamic_karaoke'
     | 'viral_karaoke'
-    | 'single_word_flash'
+    | 'mrbeast_style'
     | 'cinematic_bold'
+    | 'minimal_premium'
+    | 'word_pop'
+    | 'progressive_highlight'
+    | 'bounce'
+    | 'impact'
+    | 'cinematic_storytelling'
+    | 'clean_white'
+    | 'single_word_flash'
     | 'kinetic_glow_center'
     | 'neon_pop'
     | 'bold_yellow'
@@ -347,7 +355,7 @@ export interface CineStudioV3ViralClipCut {
 
 export interface CineStudioV3ViralClip {
   id: string;
-  rank: 1 | 2 | 3;
+  rank: 1 | 2 | 3 | 4 | 5;
   title: string;
   viralAngle?: string;
   hookTitle: string;
@@ -815,12 +823,28 @@ export function formatSecToTimestamp(sec: number): string {
 }
 
 export function mapV3CaptionStyleToPreset(
-  style: CineStudioV3CaptionsConfig['style'] | undefined
+  style: CineStudioV3CaptionsConfig['style'] | string | undefined
 ): CineStudioSubtitlePreset {
   switch (style) {
     case 'dynamic_karaoke':
     case 'viral_karaoke':
       return 'viral_karaoke';
+    case 'mrbeast_style':
+      return 'mrbeast_style';
+    case 'minimal_premium':
+      return 'minimal_premium';
+    case 'word_pop':
+      return 'word_pop';
+    case 'progressive_highlight':
+      return 'progressive_highlight';
+    case 'bounce':
+      return 'bounce';
+    case 'impact':
+      return 'impact';
+    case 'cinematic_storytelling':
+      return 'cinematic_storytelling';
+    case 'clean_white':
+      return 'clean_white';
     case 'single_word_flash':
       return 'single_word_flash';
     case 'cinematic_bold':
@@ -1784,14 +1808,16 @@ export function validateCineStudioV3Script(
   const requireVerifiedFrames = Boolean(qgObj.requireVerifiedFrames);
 
   const rawParts = Array.isArray(workingObj.parts) ? workingObj.parts : [];
-  if (rawParts.length === 0 || rawParts.length > 6) {
+  const hasRawViralClips =
+    Array.isArray(workingObj.viralClips) && workingObj.viralClips.length > 0;
+  if ((rawParts.length === 0 && !hasRawViralClips) || rawParts.length > 6) {
     issues.push({
       severity: 'error',
       part: 0,
       segmentId: 'parts',
       code: 'INVALID_PARTS_COUNT',
-      message: `El guion debe tener entre 1 y 6 partes (recibido: ${rawParts.length}).`,
-      suggestedAction: 'Incluye entre 1 y 6 partes cronológicas (3 por defecto).',
+      message: `El guion debe tener entre 1 y 6 partes, o al menos 1 clip en viralClips[] (recibido: ${rawParts.length} partes).`,
+      suggestedAction: 'Incluye entre 1 y 6 partes cronológicas o clips virales independientes en viralClips[].',
     });
   }
 
@@ -2720,10 +2746,10 @@ export function validateCineStudioV3Script(
     }
   }
 
-  // Validate optional root viralClips[] (Top 3 standalone viral scenes)
+  // Validate optional root viralClips[] (up to 5 standalone viral scenes)
   const sanitizedViralClips: CineStudioV3ViralClip[] = [];
   if (Array.isArray(workingObj.viralClips)) {
-    const rawClips = workingObj.viralClips.slice(0, 3);
+    const rawClips = workingObj.viralClips.slice(0, 5);
     for (let vcIdx = 0; vcIdx < rawClips.length; vcIdx += 1) {
       const rawVc = rawClips[vcIdx];
       if (!rawVc || typeof rawVc !== 'object' || Array.isArray(rawVc)) continue;
@@ -2733,7 +2759,8 @@ export function validateCineStudioV3Script(
           ? vcObj.id.trim().slice(0, 64)
           : `viral_${vcIdx + 1}`;
       const rawRank = typeof vcObj.rank === 'number' ? Math.round(vcObj.rank) : vcIdx + 1;
-      const rank: 1 | 2 | 3 = rawRank === 1 || rawRank === 2 || rawRank === 3 ? rawRank : ((vcIdx + 1) as 1 | 2 | 3);
+      const clampedRank = Math.max(1, Math.min(5, rawRank)) as 1 | 2 | 3 | 4 | 5;
+      const rank: 1 | 2 | 3 | 4 | 5 = clampedRank;
       const vcTitle = typeof vcObj.title === 'string' ? vcObj.title.trim().slice(0, 120) : `Escena Viral ${rank}`;
       const vcHook = typeof vcObj.hookTitle === 'string' ? vcObj.hookTitle.trim().slice(0, 120) : vcTitle;
       const rawCuts = Array.isArray(vcObj.cuts) ? vcObj.cuts : [];
@@ -3369,11 +3396,20 @@ export interface BuildV3MasterPromptOptions {
   season?: number;
   episode?: number;
   partCount: number;
+  includeRecapParts?: boolean;
   exportProfile?: CineStudioExportProfile;
+  editingProfileId?: string;
+  endingMode?: CineStudioEndingMode;
+  captionPreset?: CineStudioSubtitlePreset;
   includeViralClips?: boolean;
   viralClipCount?: number;
+  viralClipDurationSec?: number;
   includeHookB?: boolean;
   hideMovieTitleInSeo?: boolean;
+  viralContextFiles?: string[];
+  viralTrendsSummary?: string;
+  performanceInsightsSummary?: string;
+  customProfileSummary?: string;
   dialoguePeaks?: Array<{
     start: string;
     end: string;
@@ -3577,24 +3613,33 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
     (typeof opts.targetPartDurationSec === 'number' && opts.targetPartDurationSec >= 65
       ? 'classic'
       : 'viral_growth_55s');
+  const includeRecapParts = opts.includeRecapParts !== false;
   const includeViralClips = opts.includeViralClips !== false;
-  const viralClipCount = Math.max(1, Math.min(3, opts.viralClipCount ?? 3));
-  const includeHookB = opts.includeHookB !== false;
-  const hideMovieTitleInSeo = opts.hideMovieTitleInSeo !== false;
-  const partCount = Math.max(
-    1,
-    Math.min(6, opts.partCount || (exportProfile === 'viral_growth_55s' ? 4 : 3))
+  const viralClipCount = includeViralClips
+    ? Math.max(1, Math.min(5, Math.round(opts.viralClipCount ?? 3)))
+    : 0;
+  const viralClipTargetSec = Math.max(
+    18,
+    Math.min(48, Math.round(opts.viralClipDurationSec ?? 35))
   );
+  const includeHookB = opts.includeHookB !== false && includeRecapParts;
+  const hideMovieTitleInSeo = opts.hideMovieTitleInSeo !== false;
+  const partCount = includeRecapParts
+    ? Math.max(
+        1,
+        Math.min(6, opts.partCount || (exportProfile === 'viral_growth_55s' ? 4 : 3))
+      )
+    : 0;
 
   const profileDefaults =
     exportProfile === 'viral_growth_55s'
       ? {
-          minPartSec: 50,
+          minPartSec: 45,
           maxPartSec: 60,
           defaultPartSec: 55,
           defaultNarRatio: 0.8,
           voiceSpeed: 1.1,
-          endingMode: 'cliffhanger_cut' as CineStudioEndingMode,
+          endingMode: (opts.endingMode || 'cliffhanger_cut') as CineStudioEndingMode,
         }
       : exportProfile === 'viral_standard_75s'
         ? {
@@ -3603,7 +3648,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
             defaultPartSec: 75,
             defaultNarRatio: 0.72,
             voiceSpeed: 1.07,
-            endingMode: 'cliffhanger_cut' as CineStudioEndingMode,
+            endingMode: (opts.endingMode || 'cliffhanger_cut') as CineStudioEndingMode,
           }
         : {
             minPartSec: 60,
@@ -3611,7 +3656,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
             defaultPartSec: 75,
             defaultNarRatio: 0.7,
             voiceSpeed: 1.06,
-            endingMode: 'fade_black' as CineStudioEndingMode,
+            endingMode: (opts.endingMode || 'fade_black') as CineStudioEndingMode,
           };
 
   const rawPartSec =
@@ -3619,8 +3664,8 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       ? opts.targetPartDurationSec
       : profileDefaults.defaultPartSec;
   const partDurSec = Math.max(
-    profileDefaults.minPartSec,
-    Math.min(profileDefaults.maxPartSec, Math.round(rawPartSec))
+    40,
+    Math.min(95, Math.round(rawPartSec))
   );
   const targetNarPct = Math.round((opts.targetNarrationRatio ?? profileDefaults.defaultNarRatio) * 100);
   const targetClipPct = 100 - targetNarPct;
@@ -3633,6 +3678,9 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
   const spCtx = opts.screenplayContext;
   const hasScreenplay = Boolean(spCtx?.hasScreenplay);
   const effectiveMode = spCtx?.mode || (hasRefPack ? (hasScreenplay ? 'A' : 'C') : hasScreenplay ? 'B' : 'C');
+  const viralFilesExtra = Array.isArray(opts.viralContextFiles) && opts.viralContextFiles.length > 0
+    ? opts.viralContextFiles.map((f) => `  - ${f}`)
+    : [];
   const filesList = opts.manifestSummary?.files?.length
     ? opts.manifestSummary.files.map((f) => `  - ${f}`).join('\n')
     : hasRefPack
@@ -3650,6 +3698,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
                 '  - qa/alignment_report.json & source_quality_report.json',
               ]
             : ['  - qa/source_quality_report.json']),
+          ...viralFilesExtra,
           '  - JSON_V3_SCHEMA.json',
           '  - example_v3.json',
         ].join('\n');
@@ -3720,20 +3769,63 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       ].join('\n')
     : '';
 
+  const viralStudioBlockEn =
+    opts.viralTrendsSummary || opts.performanceInsightsSummary || opts.customProfileSummary || opts.editingProfileId
+      ? [
+          `## VIRAL STUDIO REAL DATA CONTEXT (USE FOR HOOKS, PACING & SEO)`,
+          opts.editingProfileId ? `- Active Editing Profile: ${opts.editingProfileId} | Caption Preset: ${opts.captionPreset || 'viral_karaoke'} | Ending Mode: ${profileDefaults.endingMode}.` : '',
+          opts.customProfileSummary ? `- Analyzed Reference Profile: ${opts.customProfileSummary}` : '',
+          opts.viralTrendsSummary ? `- Live Real Trends: ${opts.viralTrendsSummary}` : '',
+          opts.performanceInsightsSummary ? `- Real Account Performance Winners: ${opts.performanceInsightsSummary}` : '',
+          viralFilesExtra.length > 0 ? `- Read attached Viral Studio JSON files (\`viral_trends.json\`, \`editing_profiles.json\`, \`retention_guidelines.json\`, \`caption_presets.json\`, \`performance_insights.json\`) and apply them directly to hooks, pacing, captions.style, and TikTok SEO.` : '',
+          ``,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : '';
+
+  const viralStudioBlockEs =
+    opts.viralTrendsSummary || opts.performanceInsightsSummary || opts.customProfileSummary || opts.editingProfileId
+      ? [
+          `## DATOS REALES DE VIRAL STUDIO (APLICAR EN GANCHOS, RITMO Y SEO)`,
+          opts.editingProfileId ? `- Perfil de edición activo: ${opts.editingProfileId} | Subtítulos: ${opts.captionPreset || 'viral_karaoke'} | Cierre: ${profileDefaults.endingMode}.` : '',
+          opts.customProfileSummary ? `- Perfil de referencia analizado: ${opts.customProfileSummary}` : '',
+          opts.viralTrendsSummary ? `- Tendencias reales detectadas: ${opts.viralTrendsSummary}` : '',
+          opts.performanceInsightsSummary ? `- Formatos ganadores reales de tu cuenta: ${opts.performanceInsightsSummary}` : '',
+          viralFilesExtra.length > 0 ? `- Consulta los archivos adjuntos de Viral Studio (\`viral_trends.json\`, \`editing_profiles.json\`, \`retention_guidelines.json\`, \`caption_presets.json\`, \`performance_insights.json\`) e incorpora sus patrones técnicos, tendencias y estilo de subtítulos en el JSON V3.` : '',
+          ``,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : '';
+
+  const deliverableSummaryEn = includeRecapParts && includeViralClips
+    ? `${partCount} recap parts (~${partDurSec}s each) + ${viralClipCount} standalone viral clips (~${viralClipTargetSec}s each)`
+    : includeRecapParts
+      ? `${partCount} recap parts (~${partDurSec}s each) ONLY (omit viralClips)`
+      : `${viralClipCount} standalone viral clips (~${viralClipTargetSec}s each) ONLY (set "parts": [])`;
+
+  const deliverableSummaryEs = includeRecapParts && includeViralClips
+    ? `${partCount} partes de resumen (~${partDurSec}s c/u) + ${viralClipCount} clips virales independientes (~${viralClipTargetSec}s c/u)`
+    : includeRecapParts
+      ? `SOLO ${partCount} partes de resumen (~${partDurSec}s c/u) (omite viralClips)`
+      : `SOLO ${viralClipCount} clips virales independientes (~${viralClipTargetSec}s c/u) (devuelve "parts": [] y completa "viralClips": [...])`;
+
   if (isEn) {
     return [
-      `# CINESTUDIO PRO 3.1 — EXTERNAL AI VIRAL ENGINE PROMPT (${hasRefPack ? 'VISUAL PACK' : 'LIGHTWEIGHT RESEARCH + SRT'} · PROFILE ${exportProfile.toUpperCase()} · MODE ${effectiveMode})`,
+      `# CINESTUDIO PRO 3.2 — EXTERNAL AI VIRAL ENGINE PROMPT (${hasRefPack ? 'VISUAL PACK' : 'LIGHTWEIGHT RESEARCH + SRT'} · PROFILE ${(opts.editingProfileId || exportProfile).toUpperCase()} · MODE ${effectiveMode})`,
       ``,
-      `Act as an elite TikTok/Reels viral retention writer and technical video editor.`,
+      `Act as an elite TikTok/Reels/Shorts viral retention writer and technical video editor.`,
       `Work: ${workLabel}`,
-      `Profile: ${exportProfile} | Target parts: ${partCount} (${profileDefaults.minPartSec}–${profileDefaults.maxPartSec}s each, target ~${partDurSec}s) | Ending mode: ${profileDefaults.endingMode}.`,
-      `Target language: ${targetLangCode} | Voice: ${targetVoiceId} (speed ${profileDefaults.voiceSpeed}, storytelling) | Framing: "${resolvedFraming}" ONLY.`,
+      `Deliverables requested: ${deliverableSummaryEn} | Ending mode: ${profileDefaults.endingMode}${opts.spoilerFree ? ' | Spoiler-free cutoff: ON' : ''}.`,
+      `Target language: ${targetLangCode} | Voice: ${targetVoiceId} (speed ${profileDefaults.voiceSpeed}, storytelling) | Captions style: "${opts.captionPreset || 'viral_karaoke'}" | Framing: "${resolvedFraming}" ONLY.`,
       `Video metadata: duration=${durationLabel}, fps=${opts.fps ?? 24}, srtOffsetMs=${opts.srtOffsetMs ?? 0}${opts.srtDriftRatio ? `, srtDriftRatio=${opts.srtDriftRatio}` : ''}${typeof opts.syncConfidence === 'number' ? `, syncConfidence=${opts.syncConfidence}` : ''}${opts.videoId ? `, videoId=${opts.videoId}` : ''}${opts.videoHash ? `, videoHash=${opts.videoHash}` : ''}.`,
       resolvePublicSourceVideoUrl(opts.sourceVideoUrl)
         ? `Video source link (review if accessible): ${resolvePublicSourceVideoUrl(opts.sourceVideoUrl)} — Inspect key scenes if accessible; otherwise use online research + screenplay + attached .SRT without inventing frame_verified IDs.`
         : '',
       ``,
       screenplayBlockEn,
+      viralStudioBlockEn,
       `## ATTACHED PACKAGE FILES`,
       filesList,
       peaksList ? `\n## AUTO-DETECTED HIGH-DENSITY DIALOGUE PEAKS (ANCHORS FOR HOOKS & VIRAL CLIPS)\n${peaksList}` : '',
@@ -3741,23 +3833,30 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       `## VIRAL PRODUCTION RULES (READ BEFORE WRITING JSON)`,
       `1. **Investigate the real plot & screenplay**: Confirm exact character names, key prices/timers/bets/stakes, twists, and real ending. Introduce every character on first mention.`,
       `2. **Strict Honest Verification**: ${hasRefPack ? 'Cite only inspected frameIds for "frame_verified".' : `Set "sourceReference.mode": "lightweight_research" and mark shots honestly as "research_inferred", "srt_inferred", or "unverified" with "referenceIds": []. NEVER invent frameIds or sceneIds.`}`,
-      `3. **EVERY PART NEEDS ITS OWN 2.5s VIRAL HOOK + DOUBLE VISUAL MOTION**:`,
-      `   - Part 1..${partCount} MUST open with a punchy, curiosity-gap cold hook (<= 2.5s spoken in \`pX_s1\`, **2 distinct visuals in \`pX_s1.visuals\`**) and a short uppercase \`hookTitle\` (<= 48 chars, triggers curiosity).`,
+      includeRecapParts
+        ? `3. **0–1.5s CLIMAX-FIRST HOOK + DOUBLE VISUAL MOTION ON EVERY PART**:\n   - Part 1..${partCount} MUST open with a punchy, curiosity-gap cold hook (<= 2.5s spoken in \`pX_s1\`, NEVER "In this movie...", NEVER studio logos/black frames, **2 distinct visuals in \`pX_s1.visuals\`**) and a short uppercase \`hookTitle\` (<= 48 chars).`
+        : `3. **CLIPS-ONLY MODE**: Set \`"parts": []\` and focus 100% of your output on \`viralClips[]\` (${viralClipCount} high-impact standalone scenes).`,
       includeHookB
-        ? `4. **MANDATORY A/B TEST HOOK (\`alternateHook\`)**: Every part MUST include \`alternateHook\` (\`hookTitle\`, \`text\` <= 2.8s, \`emotion\`, \`emphasisWords\`, \`visuals\`) offering a DIFFERENT psychological angle (e.g., if Hook A asks a question/number, Hook B opens with an ironic reveal or threat).`
+        ? `4. **MANDATORY A/B TEST HOOK (\`alternateHook\`)**: Every part MUST include \`alternateHook\` (\`hookTitle\`, \`text\` <= 2.8s, \`emotion\`, \`emphasisWords\`, \`visuals\`) offering a DIFFERENT psychological angle (e.g., curiosity mystery vs ironic threat/dilemma).`
         : '',
-      `5. **PACING (${targetNarPct}% narration / ${targetClipPct}% explosive original clips)**:`,
-      `   - Narrator sentences: short, active cause-and-effect ("but", "right when", "until"), zero Wikipedia filler. Every \`narrator\` visual shot stays 1.5–3.5s (visual cuts every 2–3s).`,
-      `   - Original \`"clip"\` blocks: 2–4 per part, explosive **2.5–4.5s** lines (complete SRT sentences with ~0.25s breathing room, NO slow silence). Never let a clip repeat what the narrator just said.`,
-      `6. **STRICT MONOTONIC CHRONOLOGY**: Never jump backward > 0.5s outside the opening teaser (\`p1_s1\`/\`p1_s2\` with \`isFlashforward: true\`, <= 3.0s).`,
-      `7. **RAZOR-SHARP CLIFFHANGERS & REAL ENDING**: End Parts 1..${Math.max(1, partCount - 1)} on an intense open cliffhanger; close Part ${partCount} with the real ending.`,
+      includeRecapParts
+        ? `5. **2–3s VISUAL RESET PACING (${targetNarPct}% narration / ${targetClipPct}% explosive original clips)**:\n   - Narrator sentences: short, active cause-and-effect ("but", "right when", "until"), zero Wikipedia filler. Every \`narrator\` visual shot stays 1.5–3.2s (visual reset every 2–3s).\n   - Original \`"clip"\` blocks: 2–4 per part, explosive **2.5–4.5s** lines (complete SRT sentences with ~0.25s breathing room, NO dead silence). Never let a clip repeat what the narrator just said.`
+        : '',
+      includeRecapParts
+        ? `6. **STRICT MONOTONIC CHRONOLOGY**: Never jump backward > 0.5s outside the opening teaser (\`p1_s1\`/\`p1_s2\` with \`isFlashforward: true\`, <= 3.0s).`
+        : '',
+      includeRecapParts
+        ? profileDefaults.endingMode === 'seamless_loop'
+          ? `7. **SEAMLESS REWATCH LOOP & CLIFFHANGERS**: Craft the closing narrator sentence of each part so it flows grammatically right back into the opening hook (driving rewatch loops), cutting on peak tension${opts.spoilerFree ? ' without spoiling the final twist' : ''}.`
+          : `7. **RAZOR-SHARP CLIFFHANGERS & ENDING**: End Parts 1..${Math.max(1, partCount - 1)} on an intense open cliffhanger; ${opts.spoilerFree ? `close Part ${partCount} on peak tension without spoiling the final ending.` : `close Part ${partCount} with the real ending.`}`
+        : '',
       includeViralClips
-        ? `8. **MANDATORY TOP ${viralClipCount} STANDALONE VIRAL CLIPS (\`viralClips[]\`)**: Extract the ${viralClipCount} most explosive/memetic/emotional scenes using the \`dialoguePeaks\` anchors above. Each clip is **18–45 seconds** (target 25–38s), works 100% WITHOUT watching the rest of the movie, uses a short \`hookTitle\` + optional <=2.5s \`introNarrator\` + crisp \`cuts[]\` (1.04x playback) + full TikTok SEO.`
+        ? `8. **MANDATORY TOP ${viralClipCount} STANDALONE VIRAL CLIPS (\`viralClips[]\`)**: Extract the ${viralClipCount} most explosive/memetic/emotional scenes using the \`dialoguePeaks\` anchors above. Each clip is **18–45 seconds** (target ~${viralClipTargetSec}s), works 100% WITHOUT watching the rest of the movie, uses a short \`hookTitle\` + optional <=2.5s \`introNarrator\` + crisp \`cuts[]\` (1.04x playback) + full TikTok SEO.`
         : '',
       hideMovieTitleInSeo
-        ? `9. **ANTI-SPOILER COMMENT-BAIT SEO**: Do NOT put the movie title inside \`tiktok.description\` or \`hookTitle\` when spoiler-hiding is enabled. Put a curiosity CTA in \`tiktok.pinnedComment\` (e.g. "Ask for the name below") and reveal the exact movie title inside \`tiktok.revealComment\`.`
-        : `9. **TIKTOK SEO**: Include \`tiktok.description\` (<=280 chars), 5–8 valid \`#hashtags\`, and an engaging \`pinnedComment\` on every part and viral clip.`,
-      `10. **CINEMATIC FRAMING WITH AMBIENT TOP/BOTTOM SPACE**: Use \`"${resolvedFraming}"\` in style and visuals so the full widescreen composition of the movie remains visible without aggressive side-cropping, leaving clean ambient space at the top and bottom. Return ONLY valid raw JSON V3 (no markdown fences).`,
+        ? `9. **ANTI-SPOILER COMMENT-BAIT SEO**: Do NOT put the movie title inside \`tiktok.description\` or \`hookTitle\`. Put a curiosity/debate CTA in \`tiktok.pinnedComment\` (e.g. "Ask for the name below") and reveal the exact movie title inside \`tiktok.revealComment\`.`
+        : `9. **TIKTOK SEARCH SEO**: Naturally include the movie title + genre hook in \`tiktok.description\` (<=280 chars), 5–8 valid \`#hashtags\`, and a debate-triggering \`pinnedComment\` on every part and viral clip.`,
+      `10. **SAFE-ZONE CAPTIONS & CINEMATIC FRAMING**: Set \`captions.style\` to \`"${opts.captionPreset || 'viral_karaoke'}"\` inside TikTok safe zone, and use \`"${resolvedFraming}"\` in style and visuals. Return ONLY valid raw JSON V3 (no markdown fences).`,
       ``,
       `## REFERENCE JSON V3 STRUCTURE`,
       minimalJson,
@@ -3767,18 +3866,19 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
   }
 
   return [
-    `# CINESTUDIO PRO 3.1 — PROMPT MAESTRO VIRAL (${hasRefPack ? 'MODO PACK VISUAL' : 'FLUJO LIGERO + SRT'} · PERFIL ${exportProfile.toUpperCase()} · MODO ${effectiveMode})`,
+    `# CINESTUDIO PRO 3.2 — PROMPT MAESTRO VIRAL (${hasRefPack ? 'MODO PACK VISUAL' : 'FLUJO LIGERO + SRT'} · PERFIL ${(opts.editingProfileId || exportProfile).toUpperCase()} · MODO ${effectiveMode})`,
     ``,
     `Actúa como guionista viral de élite para TikTok/Reels/Shorts y editor técnico senior.`,
     `Obra: ${workLabel}`,
-    `Perfil: ${exportProfile} | Partes: ${partCount} (${profileDefaults.minPartSec}–${profileDefaults.maxPartSec}s c/u, objetivo ~${partDurSec}s) | Cierre: ${profileDefaults.endingMode}.`,
-    `Idioma: ${targetLangCode} | Voz neuronal: ${targetVoiceId} (velocidad ${profileDefaults.voiceSpeed}, estilo storytelling) | Encuadre único: "${resolvedFraming}".`,
+    `Entregables solicitados: ${deliverableSummaryEs} | Cierre: ${profileDefaults.endingMode}${opts.spoilerFree ? ' | Sin spoilers: ACTIVADO' : ''}.`,
+    `Idioma: ${targetLangCode} | Voz neuronal: ${targetVoiceId} (velocidad ${profileDefaults.voiceSpeed}, estilo storytelling) | Subtítulos: "${opts.captionPreset || 'viral_karaoke'}" | Encuadre único: "${resolvedFraming}".`,
     `Metadatos reales del vídeo: duración=${durationLabel}, fps=${opts.fps ?? 24}, srtOffsetMs=${opts.srtOffsetMs ?? 0}${opts.srtDriftRatio ? `, srtDriftRatio=${opts.srtDriftRatio}` : ''}${typeof opts.syncConfidence === 'number' ? `, syncConfidence=${opts.syncConfidence}` : ''}${opts.videoId ? `, videoId=${opts.videoId}` : ''}${opts.videoHash ? `, videoHash=${opts.videoHash}` : ''}.`,
     resolveExternalSourceVideoUrl(opts.sourceVideoUrl)
       ? `Link de la fuente de vídeo (revísalo si puedes acceder): ${resolveExternalSourceVideoUrl(opts.sourceVideoUrl)} — Si tu entorno puede abrir este enlace, úsalo para verificar rostros, gestos y diálogos reales. Si no, apóyate en investigación online + guion + .SRT adjunto sin inventar verificaciones "frame_verified".`
       : '',
     ``,
     screenplayBlockEs,
+    viralStudioBlockEs,
     `## ARCHIVOS DEL PAQUETE ADJUNTO`,
     filesList,
     peaksList ? `\n## PICOS DE DIÁLOGO DETECTADOS EN EL SRT (ANCLAS PARA HOOKS Y CLIPS VIRALES)\n${peaksList}` : '',
@@ -3786,23 +3886,30 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
     `## REGLAS VIRALES DE PRODUCCIÓN (OBLIGATORIAS ANTES DE GENERAR EL JSON)`,
     `1. **Investigar trama real y guion**: Verifica nombres exactos de personajes, cifras/precios/cuentas atrás clave, giros y desenlace real. Presenta a cada personaje la primera vez que lo nombres.`,
     `2. **Verificación honesta**: ${hasRefPack ? 'Usa "frame_verified" SOLO citando frameIds reales de los contact sheets.' : `Declara "sourceReference.mode": "lightweight_research" y marca cada plano honestamente como "research_inferred", "srt_inferred" o "unverified" con "referenceIds": []. JAMÁS inventes frameIds ni sceneIds.`}`,
-    `3. **CADA PARTE DEBE TENER SU PROPIO GANCHO DE 2.5s Y DOBLE IMPACTO VISUAL**:`,
-    `   - TODAS las partes (1..${partCount}) deben abrir en \`pX_s1\` con una frase gancho directa de máximo 2.5 segundos (~7–10 palabras) y **2 planos visuales rápidos en \`visuals[]\`** (o un plano de impacto) + \`hookTitle\` breve en MAYÚSCULAS (<= 48 caracteres) que genere brecha de curiosidad.`,
+    includeRecapParts
+      ? `3. **GANCHO IN MEDIA RES EN 0–1.5s Y DOBLE IMPACTO VISUAL EN CADA PARTE**:\n   - TODAS las partes (1..${partCount}) deben abrir en \`pX_s1\` con una frase gancho directa de máximo 2.5 segundos (~7–10 palabras, JAMÁS "En esta película..." ni logos/pantallas negras) y **2 planos visuales rápidos en \`visuals[]\`** + \`hookTitle\` breve en MAYÚSCULAS (<= 48 caracteres) que genere brecha de curiosidad.`
+      : `3. **MODO SOLO CLIPS VIRALES**: Devuelve \`"parts": []\` y concéntrate al 100% en generar los ${viralClipCount} clips independientes en \`viralClips[]\`.`,
     includeHookB
       ? `4. **GANCHO B OBLIGATORIO PARA TEST A/B (\`alternateHook\`)**: Cada parte debe incluir \`alternateHook\` (\`hookTitle\`, \`text\` <= 2.8s, \`emotion\`, \`emphasisWords\`, \`visuals\`) con un **ángulo psicológico distinto** al Gancho A (ej. si A abre con cifra o dilema, B abre con amenaza, traición o frase irónica).`
       : '',
-    `5. **RITMO ADICTIVO (${targetNarPct}% narración / ${targetClipPct}% clips explosivos)**:`,
-    `   - Narración en causa y efecto ("pero", "justo cuando", "hasta que") — CERO estilo Wikipedia ("luego", "después"). Cambia de plano visual cada 1.5–3.2 s.`,
-    `   - Bloques \`"clip"\` originales: 2–4 por parte, explosivos de **2.5–4.5 s** (frases completas del SRT con ~0.25 s de aire, sin silencios muertos ni repeticiones literales de lo que acaba de decir el narrador).`,
-    `6. **CRONOLOGÍA MONÓTONA ESTRICTA**: PROHIBIDO saltar hacia atrás > 0.5 s fuera del flashforward inicial permitido (\`p1_s1\`/\`p1_s2\` con \`isFlashforward: true\`, <= 3.0 s).`,
-    `7. **CLIFFHANGERS EN SECO Y DESENLACE REAL**: Cierra las Partes 1..${Math.max(1, partCount - 1)} en el punto más tenso de la secuencia; cierra la Parte ${partCount} con el desenlace real.`,
+    includeRecapParts
+      ? `5. **RITMO ADICTIVO CON RESET VISUAL CADA 2–3s (${targetNarPct}% narración / ${targetClipPct}% clips explosivos)**:\n   - Narración en causa y efecto ("pero", "justo cuando", "hasta que") — CERO estilo Wikipedia ("luego", "después"). Cambia de plano visual cada 1.5–3.2 s.\n   - Bloques \`"clip"\` originales: 2–4 por parte, explosivos de **2.5–4.5 s** (frases completas del SRT con ~0.25 s de aire, sin silencios muertos ni repeticiones literales de lo que acaba de decir el narrador).`
+      : '',
+    includeRecapParts
+      ? `6. **CRONOLOGÍA MONÓTONA ESTRICTA**: PROHIBIDO saltar hacia atrás > 0.5 s fuera del flashforward inicial permitido (\`p1_s1\`/\`p1_s2\` con \`isFlashforward: true\`, <= 3.0 s).`
+      : '',
+    includeRecapParts
+      ? profileDefaults.endingMode === 'seamless_loop'
+        ? `7. **LOOP INFINITO DE RE-VISUALIZACIÓN Y TENSIÓN**: Diseña la última frase del narrador de cada parte para que enlace gramaticalmente con el inicio de la misma parte (efecto bucle continuo para subir retención >100%)${opts.spoilerFree ? ', sin arruinar el giro final' : ''}.`
+        : `7. **CLIFFHANGERS EN SECO Y DESENLACE**: Cierra las Partes 1..${Math.max(1, partCount - 1)} en el punto más tenso de la secuencia; ${opts.spoilerFree ? `cierra la Parte ${partCount} en el punto álgido sin revelar el final.` : `cierra la Parte ${partCount} con el desenlace real.`}`
+      : '',
     includeViralClips
-      ? `8. **TOP ${viralClipCount} ESCENAS VIRALES INDEPENDIENTES (\`viralClips[]\`) OBLIGATORIO**: Extrae los ${viralClipCount} momentos más virales/icónicos/tenso-emocionales apoyándote en los \`dialoguePeaks\` listados arriba. Cada clip dura **18–45 segundos** (óptimo 25–38 s), se entiende solo sin ver el resumen, lleva \`hookTitle\`, \`introNarrator\` breve opcional (<= 2.5 s), \`cuts[]\` ágiles (velocidad ~1.04x) y su SEO completo en \`tiktok\`.`
+      ? `8. **TOP ${viralClipCount} ESCENAS VIRALES INDEPENDIENTES (\`viralClips[]\`) OBLIGATORIO**: Extrae los ${viralClipCount} momentos más virales/icónicos/tenso-emocionales apoyándote en los \`dialoguePeaks\` listados arriba. Cada clip dura **18–45 segundos** (objetivo ~${viralClipTargetSec} s), se entiende solo sin ver el resumen, lleva \`hookTitle\`, \`introNarrator\` breve opcional (<= 2.5 s), \`cuts[]\` ágiles (velocidad ~1.04x) y su SEO completo en \`tiktok\`.`
       : '',
     hideMovieTitleInSeo
       ? `9. **SEO ESTRATÉGICO ANTI-SPOILER (OCULTAR TÍTULO EN DESCRIPCIÓN)**: NO reveles el título de la película en \`hookTitle\` ni en \`tiktok.description\`. Pon un comentario fijado en \`tiktok.pinnedComment\` que invite a comentar/guardar para saber el título, y coloca el nombre real de la obra en \`tiktok.revealComment\`.`
-      : `9. **SEO DE TIKTOK**: Incluye en cada parte y cada clip viral \`tiktok.description\` (<=280 chars), 5–8 \`#hashtags\` válidos y \`pinnedComment\` que incite a comentar.`,
-    `10. **ENCUADRE CINEMATOGRÁFICO CON ESPACIO AMBIENTAL SUPERIOR/INFERIOR**: Usa \`"${resolvedFraming}"\` en style y visuals para mantener visible toda la composición panorámica de la película sin recortes laterales excesivos, dejando espacio ambiental difuminado arriba y abajo para título y subtítulos. Devuelve ÚNICAMENTE el JSON V3 válido sin bloques Markdown.`,
+      : `9. **SEO DE BÚSQUEDA EN TIKTOK**: Incluye el título y género de forma natural en \`tiktok.description\` (<=280 chars), 5–8 \`#hashtags\` válidos (aprovechando tendencias reales si se adjuntan) y \`pinnedComment\` de debate que incite a comentar.`,
+    `10. **SUBTÍTULOS EN ZONA SEGURA Y ENCUADRE CINEMATOGRÁFICO**: Configura \`captions.style\` como \`"${opts.captionPreset || 'viral_karaoke'}"\` respetando zona segura de TikTok, y usa \`"${resolvedFraming}"\` en style y visuals. Devuelve ÚNICAMENTE el JSON V3 válido sin bloques Markdown.`,
     ``,
     `## ESTRUCTURA DE REFERENCIA JSON V3`,
     minimalJson,

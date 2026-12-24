@@ -1,7 +1,10 @@
 import type { CineStudioSubtitlePreset, CineStudioWordTimestamp } from './cineStudioTypes';
 
 export function captionGroupSize(preset:CineStudioSubtitlePreset):number{
- return preset==='single_word_flash'?1:preset==='viral_karaoke'||preset==='neon_pop'||preset==='bold_yellow'||preset==='cinematic_bold'||preset==='kinetic_glow_center'?3:4;
+ if(preset==='single_word_flash'||preset==='word_pop')return 1;
+ if(preset==='mrbeast_style'||preset==='impact')return 2;
+ if(preset==='viral_karaoke'||preset==='bounce'||preset==='neon_pop'||preset==='bold_yellow'||preset==='cinematic_bold'||preset==='kinetic_glow_center')return 3;
+ return 4;
 }
 
 const LEADING_PUNCT_RE = /^[¿¡(\["'«]+$/;

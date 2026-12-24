@@ -728,7 +728,7 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
   const captionStyle: CineStudioSubtitlePreset = captionsObj?.style
     ? mapV3CaptionStyleToPreset(captionsObj.style)
     : rawCaption
-      ? mapCaptionStyleToPreset(rawCaption)
+      ? mapV3CaptionStyleToPreset(rawCaption)
       : 'viral_karaoke';
   const colorPreset: CineStudioColorGrade = mapColorPresetToGrade(
     styleObj.colorGrade ?? styleObj.colorPreset
@@ -885,6 +885,7 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
           : true,
   };
 
+  const hasRawViralClips = Array.isArray(root.viralClips) && root.viralClips.length > 0;
   let rawParts: unknown[] = [];
   if (Array.isArray(root.parts) && root.parts.length > 0) {
     rawParts = root.parts;
@@ -892,8 +893,8 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
     rawParts = [{ part: 1, hookTitle: cleanLine(root.movie, 80), segments: root.segments }];
   } else if (Array.isArray(root.scenes) && root.scenes.length > 0) {
     rawParts = [{ part: 1, hookTitle: cleanLine(root.movie, 80), segments: root.scenes }];
-  } else {
-    throw new Error('Falta el array "parts" (o "segments") con los tramos del resumen.');
+  } else if (!hasRawViralClips) {
+    throw new Error('Falta el array "parts" (o "segments" / "viralClips") con los tramos del resumen.');
   }
 
   const warnings: string[] = [];
@@ -1303,7 +1304,7 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
     }
   });
 
-  if (flatSegments.length === 0) {
+  if (flatSegments.length === 0 && !hasRawViralClips) {
     throw new Error(
       'No se encontró ningún segmento válido con "start" y "end" en formato HH:MM:SS.'
     );
@@ -1420,10 +1421,10 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
       }
     : undefined;
 
-  // Parse standalone Top 3 viralClips[]
+  // Parse standalone Top 1-5 viralClips[]
   const parsedViralClips: CineStudioViralClip[] = Array.isArray(root.viralClips)
     ? root.viralClips
-        .slice(0, 3)
+        .slice(0, 5)
         .map((rawVc, idx): CineStudioViralClip | null => {
           if (!rawVc || typeof rawVc !== 'object' || Array.isArray(rawVc)) return null;
           const vc = rawVc as Record<string, unknown>;
@@ -1462,7 +1463,15 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
             .filter((x): x is NonNullable<typeof x> => x !== null);
           if (cuts.length === 0) return null;
           const rawRank = typeof vc.rank === 'number' ? Math.round(vc.rank) : idx + 1;
-          const rank: 1 | 2 | 3 = rawRank === 1 || rawRank === 2 || rawRank === 3 ? rawRank : ((idx + 1) as 1 | 2 | 3);
+          const clampedRank = Math.max(1, Math.min(5, rawRank));
+          const rank: 1 | 2 | 3 | 4 | 5 =
+            clampedRank === 1 ||
+            clampedRank === 2 ||
+            clampedRank === 3 ||
+            clampedRank === 4 ||
+            clampedRank === 5
+              ? clampedRank
+              : 1;
           const rawIntro =
             vc.introNarrator && typeof vc.introNarrator === 'object' && !Array.isArray(vc.introNarrator)
               ? (vc.introNarrator as Record<string, unknown>)
@@ -1522,6 +1531,12 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         })
         .filter((x): x is CineStudioViralClip => x !== null)
     : [];
+
+  if (flatSegments.length === 0 && parsedViralClips.length === 0) {
+    throw new Error(
+      'No se encontró ningún segmento válido ni clip viral con intervalos "start" y "end" en formato HH:MM:SS.'
+    );
+  }
 
   return {
     schemaVersion,

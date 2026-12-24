@@ -11,6 +11,7 @@ import {
   fetchTextWithStatusAndCurlFallback,
   generateSpanishTitleHints,
   isMetadataCompatibleForMedia,
+  normalizeTitleForMatch,
   parseDurationTextToMinutes,
 } from '../httpHelpers.ts';
 import { unpackVidhideToHls } from '../vidhideHelpers/directHostUnpackers.ts';
@@ -309,8 +310,10 @@ export async function fetchMovidyWithMirrorFailover(
   }
 }
 
-function buildMovidySlugCandidates(hints: string[], expectedYear?: string): string[] {
-  const slugs = new Set<string>();
+export function buildMovidySlugCandidates(hints: string[], expectedYear?: string): string[] {
+  const bareSlugs = new Set<string>();
+  const yearSlugs = new Set<string>();
+  const hasYear = Boolean(expectedYear && /^\d{4}$/.test(expectedYear));
   for (const h of hints) {
     const clean = String(h || '')
       .replace(/\s*\([^)]*\)/g, '')
@@ -321,13 +324,13 @@ function buildMovidySlugCandidates(hints: string[], expectedYear?: string): stri
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '');
     if (clean.length >= 2) {
-      slugs.add(clean);
-      if (expectedYear && /^\d{4}$/.test(expectedYear)) {
-        slugs.add(`${clean}-${expectedYear}`);
+      bareSlugs.add(clean);
+      if (hasYear) {
+        yearSlugs.add(`${clean}-${expectedYear}`);
       }
     }
   }
-  return Array.from(slugs).slice(0, 6);
+  return Array.from(new Set([...bareSlugs, ...yearSlugs])).slice(0, 6);
 }
 
 function extractNuploadPageIframe(html: string): string | null {
@@ -787,14 +790,14 @@ export async function findMovidyUrlByTitle(
     }
 
     const rawSearchPool = [
+      ...baseHints.map((t) => String(t || '').replace(/\s*\([^)]*\)/g, '').trim()),
       ...spanishHints.map((t) => String(t || '').replace(/\s*\([^)]*\)/g, '').trim()),
-      ...allHints.map((t) => String(t || '').replace(/\s*\([^)]*\)/g, '').trim()),
     ].filter((s) => s && s.length >= 2);
 
     const searchTerms: string[] = [];
     const seenTerms = new Set<string>();
     const pushTerm = (t: string) => {
-      const k = t.toLowerCase();
+      const k = normalizeTitleForMatch(t) || t.toLowerCase();
       if (t.length >= 2 && !seenTerms.has(k)) {
         seenTerms.add(k);
         searchTerms.push(t);
@@ -833,7 +836,7 @@ export async function findMovidyUrlByTitle(
     }
 
     const slugCandidates = buildMovidySlugCandidates(allHints, expectedYear)
-      .slice(0, 3)
+      .slice(0, 4)
       .map((slug) => `${MOVIDY_ORIGIN}/ver/${slug}/`);
 
     const verifyCandidateList = (urls: string[]): Promise<string | null> => {

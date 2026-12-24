@@ -519,7 +519,12 @@ export function parseGnulaHtmlMetadata(html: string, resolvedUrl = ''): GnulaPag
     .trim();
   const cleanTitle = decodeBasicHtmlEntities(h1Match?.[1] || '').trim() || tagClean;
 
-  const origMatch = html.match(/<div\s+class="gnrd-fi-orig">([^<]+)<\/div>/i);
+  const origMatch =
+    html.match(/<div\s+class="gnrd-fi-orig">([^<]+)<\/div>/i) ||
+    html.match(
+      /<span\s+class="gnrd-info-k">T[íi]tulo\s+original<\/span>\s*<span\s+class="gnrd-info-v">([^<]+)<\/span>/i
+    ) ||
+    html.match(/"alternateName"\s*:\s*"([^"]+)"/i);
   const origTitle = decodeBasicHtmlEntities(origMatch?.[1] || '').trim();
 
   const yearMatch =

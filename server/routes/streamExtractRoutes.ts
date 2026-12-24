@@ -23,6 +23,8 @@ import {
   quarantineVodSourceUrl,
 } from '../services/vodSourceMapService.ts';
 import { getCatalogRefreshStatus } from '../services/catalogRefreshService.ts';
+import { isVestMirrorUrl } from '../services/vestMirrorService.ts';
+import { shouldSkipExternalSportsFallback } from '../services/crossLanguageTitleResolver.ts';
 
 const extractionCache = new LruTtlCache<string, ExtractedStreamResult>(400, 15 * 60 * 1000);
 
@@ -207,7 +209,7 @@ export function registerStreamExtractRoute(
     }
 
     const vodConfig = crypto.createHash('sha256').update([process.env.AUTHORIZED_VOD_FEED_URL||'', process.env.AUTHORIZED_VOD_MEDIA_HOSTS||'', process.env.AUTHORIZED_VOD_FEED_TOKEN||''].join('\0')).digest('hex').slice(0,16);
-    const cacheKey = `v6|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}`;
+    const cacheKey = `v7|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}|${origTitleHint}`;
     const canonicalTmdbCacheKey =
       tmdbIdParam && !rawInput && (mediaTypeParam === 'movie' || mediaTypeParam === 'tv')
         ? `v6-tmdb|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${seasonParam || ''}|${episodeParam || ''}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}`
@@ -345,7 +347,19 @@ export function registerStreamExtractRoute(
         });
         if (outcome) return outcome;
 
-        if (rawInput) {
+        const skipSportsFallback = shouldSkipExternalSportsFallback({
+          mediaTypeParam,
+          tmdbIdParam,
+          resolverType,
+          rawInput,
+          movidyUrlParam,
+          gnulaUrlParam,
+          vestUrlParam,
+          directPlaybackUrlParam,
+          isVestUrl: isVestMirrorUrl(rawInput) || isVestMirrorUrl(vestUrlParam),
+        });
+
+        if (rawInput && !skipSportsFallback) {
           await handleExternalSportsExtract({
             rawInput,
             resolverType,
