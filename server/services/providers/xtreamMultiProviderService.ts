@@ -679,6 +679,14 @@ function extractYearFromRecord(r: Record<string, unknown>): string {
   return m ? m[1] : '';
 }
 
+function extractTmdbIdFromRecord(r: Record<string, unknown>): string | undefined {
+  const raw = String(r.tmdb_id ?? r.tmdb ?? r.tmdbId ?? '').trim();
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return undefined;
+  const num = Number(digits);
+  return Number.isSafeInteger(num) && num > 0 ? String(num) : undefined;
+}
+
 function normalizeVodStreams(
   provider: DefaultProviderConfig,
   raw: unknown,
@@ -697,6 +705,7 @@ function normalizeVodStreams(
     const ext = sanitizeExt(r.container_extension, 'mp4');
     const langTag = inferProviderTrackLang(categoryName, name, { strictSpanish: true });
     const qualityMeta = inferProviderQualityMeta(name, categoryName);
+    const tmdbId = extractTmdbIdFromRecord(r);
     out.push({
       id: `${provider.id}-vod-${streamId}`,
       streamId,
@@ -713,6 +722,7 @@ function normalizeVodStreams(
       langTag,
       qualityTag: qualityMeta.qualityLabel,
       qualityScore: qualityMeta.score,
+      ...(tmdbId ? { tmdbId } : {}),
     });
   }
   return out;
@@ -735,6 +745,7 @@ function normalizeSeriesList(
     const categoryName = catMap.get(categoryId) || 'Series';
     const langTag = inferProviderTrackLang(categoryName, name, { strictSpanish: true });
     const qualityMeta = inferProviderQualityMeta(name, categoryName);
+    const tmdbId = extractTmdbIdFromRecord(r);
     out.push({
       id: `${provider.id}-series-${seriesId}`,
       seriesId,
@@ -750,6 +761,7 @@ function normalizeSeriesList(
       langTag,
       qualityTag: qualityMeta.qualityLabel,
       qualityScore: qualityMeta.score,
+      ...(tmdbId ? { tmdbId } : {}),
     });
   }
   return out;

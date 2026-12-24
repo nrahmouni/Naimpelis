@@ -452,6 +452,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
                 rating: seriesItem.rating,
                 year: seriesItem.year,
                 plot: seriesItem.overview,
+                ...(seriesItem.tmdbId ? { tmdbId: String(seriesItem.tmdbId) } : {}),
               });
               return;
             }

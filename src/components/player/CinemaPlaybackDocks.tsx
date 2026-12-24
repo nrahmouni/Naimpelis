@@ -1,6 +1,10 @@
 import React from 'react';
 import { Play, Square } from 'lucide-react';
 import type { AppLanguage, VideoState } from '../../types';
+import type {
+  ProviderSeriesEpisodeItem,
+  ProviderSeriesInfoResult,
+} from '../../types/providers';
 import { pickLang } from '../../utils/i18n';
 import { resolveTrackLang } from './trackLabelUtils';
 import { triggerHaptic } from '../../utils/haptics';
@@ -43,6 +47,10 @@ export interface CinemaPlaybackDocksProps {
   onCloseMatchDock: () => void;
   onShowMatchDock: () => void;
   onSelectEpisode: (series: any, episode: any, preferLang?: string) => void;
+  onSelectProviderEpisode?: (
+    episode: ProviderSeriesEpisodeItem,
+    info: ProviderSeriesInfoResult
+  ) => void;
   onSelectMovie: (movieItem: any, preferLang?: string) => void;
   onSelectChannel: (channel: any, programHint?: string) => void;
   onReopenPlayer: () => void;
@@ -73,6 +81,7 @@ export const CinemaPlaybackDocks: React.FC<CinemaPlaybackDocksProps> = ({
   onCloseMatchDock,
   onShowMatchDock,
   onSelectEpisode,
+  onSelectProviderEpisode,
   onSelectMovie,
   onSelectChannel,
   onReopenPlayer,
@@ -176,6 +185,7 @@ export const CinemaPlaybackDocks: React.FC<CinemaPlaybackDocksProps> = ({
               onSelectEpisode={(series, episode, pLang) => {
                 onSelectEpisode(series, episode, pLang);
               }}
+              onSelectProviderEpisode={onSelectProviderEpisode}
             />
           </React.Suspense>
         )}

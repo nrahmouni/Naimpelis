@@ -581,6 +581,27 @@ export function App() {
                 onSelectEpisode={(series, episode, pLang) => {
                   void playback.handlePlaySeriesEpisode(series, episode, pLang || 'ES');
                 }}
+                onSelectProviderEpisode={(ep, info) => {
+                  const seasonEpisodes = info.episodesBySeason[String(ep.season)] || [];
+                  const currentMeta = effectiveVideoState.seriesMeta;
+                  void playback.handlePlayCustomUrl(ep.playbackUrl, {
+                    title: info.title || info.name || currentMeta?.seriesTitle || 'Serie',
+                    subtitle: `T${ep.season}·E${ep.episodeNum} · ${ep.title}`,
+                    poster: ep.poster || info.poster || currentMeta?.poster || undefined,
+                    mediaType: 'tv',
+                    tmdbId: currentMeta?.tmdbId || undefined,
+                    season: ep.season,
+                    episode: ep.episodeNum,
+                    episodeTitle: ep.title,
+                    year: currentMeta?.providerYear,
+                    preferLang: 'ES',
+                    sourceLabel: info.providerName || currentMeta?.providerName,
+                    providerId: info.providerId,
+                    providerSeriesId: info.seriesId,
+                    totalSeasons: info.seasons.length || undefined,
+                    totalEpisodesInSeason: seasonEpisodes.length || undefined,
+                  });
+                }}
                 onSelectMovie={(movieItem, pLang) => {
                   const normalizedLang: 'ES' | 'LAT' | 'VOSE' | 'EN' =
                     pLang === 'LAT' || pLang === 'VOSE' || pLang === 'EN' ? pLang : 'ES';

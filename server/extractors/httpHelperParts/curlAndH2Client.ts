@@ -73,6 +73,7 @@ export interface ExtractedStreamResult {
   poster?: string;
   backdrop?: string;
   tracks?: TrackRecord[];
+  tmdbId?: number;
   movidyUrl?: string;
   gnulaUrl?: string;
   subtitles?: SubtitleTrackOutput[];

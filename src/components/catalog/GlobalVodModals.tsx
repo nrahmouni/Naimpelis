@@ -70,6 +70,10 @@ interface GlobalVodModalsProps {
       year?: string;
       preferLang?: string;
       sourceLabel?: string;
+      providerId?: string;
+      providerSeriesId?: string;
+      totalSeasons?: number;
+      totalEpisodesInSeason?: number;
     }
   ) => void;
 }
@@ -642,9 +646,10 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
       <ProviderSeriesModal
         series={requestedProviderSeriesModal}
         onClose={() => setRequestedProviderSeriesModal(null)}
-        onPlayEpisode={(ep, series) => {
+        onPlayEpisode={(ep, series, info) => {
           setRequestedProviderSeriesModal(null);
           if (onPlayCustomUrl) {
+            const seasonEpisodes = info?.episodesBySeason[String(ep.season)] || [];
             onPlayCustomUrl(ep.playbackUrl, {
               title: series.name,
               subtitle: `T${ep.season}·E${ep.episodeNum} · ${ep.title}`,
@@ -657,6 +662,10 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
               year: series.year,
               preferLang: 'ES',
               sourceLabel: series.providerName,
+              providerId: series.providerId,
+              providerSeriesId: series.seriesId,
+              totalSeasons: info?.seasons.length || undefined,
+              totalEpisodesInSeason: seasonEpisodes.length || undefined,
             });
           }
         }}

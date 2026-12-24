@@ -21,6 +21,7 @@ import type {
   ProviderMediaTab,
   ProviderMovieItem,
   ProviderSeriesEpisodeItem,
+  ProviderSeriesInfoResult,
   ProviderSeriesItem,
 } from '../../types/providers';
 import { useXtreamProvidersCatalog } from '../../hooks/useXtreamProvidersCatalog';
@@ -58,6 +59,10 @@ interface ProvidersCatalogSectionProps {
       year?: string;
       preferLang?: string;
       sourceLabel?: string;
+      providerId?: string;
+      providerSeriesId?: string;
+      totalSeasons?: number;
+      totalEpisodesInSeason?: number;
     }
   ) => void;
 }
@@ -500,11 +505,13 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
 
   const handleEpisodePlay = (
     ep: ProviderSeriesEpisodeItem,
-    series: ProviderSeriesItem
+    series: ProviderSeriesItem,
+    info?: ProviderSeriesInfoResult
   ) => {
     triggerHaptic('medium');
     setActiveSeriesModal(null);
     if (onPlayCustomUrl) {
+      const seasonEpisodes = info?.episodesBySeason[String(ep.season)] || [];
       onPlayCustomUrl(ep.playbackUrl, {
         title: series.name,
         subtitle: `T${ep.season}·E${ep.episodeNum} · ${ep.title}`,
@@ -517,6 +524,10 @@ export const ProvidersCatalogSection: React.FC<ProvidersCatalogSectionProps> = (
         year: series.year,
         preferLang: 'ES',
         sourceLabel: series.providerName,
+        providerId: series.providerId,
+        providerSeriesId: series.seriesId,
+        totalSeasons: info?.seasons.length || undefined,
+        totalEpisodesInSeason: seasonEpisodes.length || undefined,
       });
     }
   };

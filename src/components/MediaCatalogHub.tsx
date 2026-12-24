@@ -307,6 +307,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
           : 'movie';
       if (resolvedKind === 'tv') {
         if (item.xtreamProviderId && item.xtreamSeriesId) {
+          const validTmdbId = extractValidTmdbId(item);
           store.setRequestedMovieModal(null);
           store.setRequestedSeriesModal(null);
           store.setRequestedProviderSeriesModal({
@@ -321,6 +322,7 @@ export const MediaCatalogHub: React.FC<MediaCatalogHubProps> = ({
             rating: item.rating,
             year: item.year,
             plot: item.overview,
+            ...(validTmdbId > 0 ? { tmdbId: String(validTmdbId) } : {}),
           });
           return;
         }

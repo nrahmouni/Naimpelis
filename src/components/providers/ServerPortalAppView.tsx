@@ -28,6 +28,7 @@ import type {
   ProviderLiveItem,
   ProviderMovieItem,
   ProviderSeriesEpisodeItem,
+  ProviderSeriesInfoResult,
   ProviderSeriesItem,
 } from '../../types/providers';
 import { pickLang } from '../../utils/i18n';
@@ -83,6 +84,10 @@ interface ServerPortalAppViewProps {
       year?: string;
       preferLang?: string;
       sourceLabel?: string;
+      providerId?: string;
+      providerSeriesId?: string;
+      totalSeasons?: number;
+      totalEpisodesInSeason?: number;
     }
   ) => void;
 }
@@ -484,9 +489,14 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
   );
 
   const handlePlaySeriesEpisode = useCallback(
-    (ep: ProviderSeriesEpisodeItem, series: ProviderSeriesItem) => {
+    (
+      ep: ProviderSeriesEpisodeItem,
+      series: ProviderSeriesItem,
+      info?: ProviderSeriesInfoResult
+    ) => {
       triggerHaptic('medium');
       setActiveSeriesModal(null);
+      const seasonEpisodes = info?.episodesBySeason[String(ep.season)] || [];
       onPlayCustomUrl?.(ep.playbackUrl, {
         title: series.name,
         subtitle: `T${ep.season}·E${ep.episodeNum} · ${ep.title}`,
@@ -499,6 +509,10 @@ export const ServerPortalAppView: React.FC<ServerPortalAppViewProps> = ({
         year: series.year,
         preferLang: 'ES',
         sourceLabel: series.providerName,
+        providerId: series.providerId,
+        providerSeriesId: series.seriesId,
+        totalSeasons: info?.seasons.length || undefined,
+        totalEpisodesInSeason: seasonEpisodes.length || undefined,
       });
     },
     [onPlayCustomUrl]

@@ -6,12 +6,18 @@ import type {
   TvEpisodeItem,
   TvSeriesDetails,
 } from '../types';
+import type {
+  ProviderSeriesEpisodeItem,
+  ProviderSeriesInfoResult,
+} from '../types/providers';
 import { pickLang } from '../utils/i18n';
 import { triggerHaptic } from '../utils/haptics';
 import {
+  buildTvSeriesDetailsFromProviderInfo,
   computeEpisodeRailScrollLeft,
   sortSeasonEpisodesAscending,
 } from '../utils/seriesDockHelpers';
+import { fetchProviderSeriesEpisodes } from '../services/xtreamProvidersService';
 import { readSeriesSeason, rememberSeriesSeason } from '../utils/seriesSeasonCache';
 import { safeFetchJson } from '../utils/safeFetchJson';
 import { PosterImage } from './ui/PosterImage';
@@ -26,6 +32,10 @@ interface SeriesEpisodesDockProps {
     episode: TvEpisodeItem,
     preferLang: 'ES' | 'LAT' | 'VOSE' | 'EN'
   ) => void;
+  onSelectProviderEpisode?: (
+    episode: ProviderSeriesEpisodeItem,
+    info: ProviderSeriesInfoResult
+  ) => void;
 }
 
 
@@ -35,45 +45,183 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
   preferLang,
   loadingItemId,
   onSelectEpisode,
+  onSelectProviderEpisode,
 }) => {
   const [selectedSeason, setSelectedSeason] = useState<number>(seriesMeta.season || 1);
-  const [seriesDetails, setSeriesDetails] = useState<TvSeriesDetails | null>(()=>readSeriesSeason(seriesMeta.tmdbId,seriesMeta.season||1,lang));
+  const [seriesDetails, setSeriesDetails] = useState<TvSeriesDetails | null>(() =>
+    seriesMeta.tmdbId > 0
+      ? readSeriesSeason(seriesMeta.tmdbId, seriesMeta.season || 1, lang)
+      : null
+  );
+  const [providerInfo, setProviderInfo] = useState<ProviderSeriesInfoResult | null>(null);
+  const [usingProviderFallback, setUsingProviderFallback] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
-  const [loadError,setLoadError]=useState(false);
-  const [retry,setRetry]=useState(0);
+  const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [collapsed, setCollapsed] = useState<boolean>(false);
   const railRef = useRef<HTMLDivElement | null>(null);
   const activeEpisodeRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     setSelectedSeason(seriesMeta.season || 1);
-  }, [seriesMeta.tmdbId, seriesMeta.season]);
+  }, [seriesMeta.tmdbId, seriesMeta.providerId, seriesMeta.providerSeriesId, seriesMeta.season]);
 
   useEffect(() => {
-    if (!seriesMeta.tmdbId) return;
-    const cached=readSeriesSeason(seriesMeta.tmdbId,selectedSeason,lang);
+    setProviderInfo(null);
+    setUsingProviderFallback(false);
+  }, [seriesMeta.providerId, seriesMeta.providerSeriesId]);
+
+  useEffect(() => {
+    const canUseProvider = Boolean(seriesMeta.providerId && seriesMeta.providerSeriesId);
+    const loadProviderFallback = (ctrl: AbortController) => {
+      if (!seriesMeta.providerId || !seriesMeta.providerSeriesId) {
+        setLoadError(true);
+        setLoading(false);
+        return;
+      }
+      if (
+        providerInfo &&
+        providerInfo.providerId === seriesMeta.providerId &&
+        providerInfo.seriesId === seriesMeta.providerSeriesId
+      ) {
+        const built = buildTvSeriesDetailsFromProviderInfo(providerInfo, selectedSeason, seriesMeta);
+        setSeriesDetails(built.details);
+        setUsingProviderFallback(true);
+        setLoadError(false);
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      void fetchProviderSeriesEpisodes(
+        seriesMeta.providerId,
+        seriesMeta.providerSeriesId,
+        ctrl.signal
+      )
+        .then((res) => {
+          if (ctrl.signal.aborted) return;
+          if (!res || res.seasons.length === 0) {
+            setUsingProviderFallback(false);
+            setLoadError(true);
+            return;
+          }
+          setProviderInfo(res);
+          const built = buildTvSeriesDetailsFromProviderInfo(res, selectedSeason, seriesMeta);
+          setSeriesDetails(built.details);
+          setUsingProviderFallback(true);
+          setLoadError(false);
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) setLoadError(true);
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setLoading(false);
+        });
+    };
+
+    if (!seriesMeta.tmdbId) {
+      if (!canUseProvider) {
+        setSeriesDetails(null);
+        setUsingProviderFallback(false);
+        setLoadError(false);
+        setLoading(false);
+        return;
+      }
+      const ctrl = new AbortController();
+      setLoadError(false);
+      loadProviderFallback(ctrl);
+      return () => ctrl.abort();
+    }
+
+    const cached = readSeriesSeason(seriesMeta.tmdbId, selectedSeason, lang);
     setSeriesDetails(cached);
+    setUsingProviderFallback(false);
     setLoadError(false);
-    if(cached){setLoading(false);return;}
-    const ctrl=new AbortController();
+    if (cached && cached.episodes.length > 0) {
+      setLoading(false);
+      return;
+    }
+    const ctrl = new AbortController();
     setLoading(true);
-    const apiLang=lang==='en'?'en':'es';
-    safeFetchJson<{details?:TvSeriesDetails}>(`/api/catalog/tv/${seriesMeta.tmdbId}?season=${selectedSeason}&lang=${apiLang}`,{signal:ctrl.signal,timeoutMs:12000,retries:1})
-      .then(({ok,data})=>{
-        if(ctrl.signal.aborted)return;
-        const details=data?.details;
-        if(ok&&details&&details.tmdbId===seriesMeta.tmdbId&&details.activeSeason===selectedSeason&&Array.isArray(details.episodes)){
-          rememberSeriesSeason(details,apiLang);setSeriesDetails(details);
-        }else setLoadError(true);
-      }).catch(()=>{if(!ctrl.signal.aborted)setLoadError(true);})
-      .finally(()=>{if(!ctrl.signal.aborted)setLoading(false);});
-    return ()=>ctrl.abort();
-  }, [seriesMeta.tmdbId, selectedSeason, lang,retry]);
+    const apiLang = lang === 'en' ? 'en' : 'es';
+    safeFetchJson<{ details?: TvSeriesDetails }>(
+      `/api/catalog/tv/${seriesMeta.tmdbId}?season=${selectedSeason}&lang=${apiLang}`,
+      { signal: ctrl.signal, timeoutMs: 12000, retries: 1 }
+    )
+      .then(({ ok, data }) => {
+        if (ctrl.signal.aborted) return;
+        const details = data?.details;
+        if (
+          ok &&
+          details &&
+          details.tmdbId === seriesMeta.tmdbId &&
+          details.activeSeason === selectedSeason &&
+          Array.isArray(details.episodes) &&
+          details.episodes.length > 0
+        ) {
+          rememberSeriesSeason(details, apiLang);
+          setSeriesDetails(details);
+          setUsingProviderFallback(false);
+          setLoading(false);
+        } else if (canUseProvider) {
+          loadProviderFallback(ctrl);
+        } else if (
+          ok &&
+          details &&
+          details.tmdbId === seriesMeta.tmdbId &&
+          details.activeSeason === selectedSeason &&
+          Array.isArray(details.episodes)
+        ) {
+          rememberSeriesSeason(details, apiLang);
+          setSeriesDetails(details);
+          setLoading(false);
+        } else {
+          setLoadError(true);
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (ctrl.signal.aborted) return;
+        if (canUseProvider) {
+          loadProviderFallback(ctrl);
+        } else {
+          setLoadError(true);
+          setLoading(false);
+        }
+      });
+    return () => ctrl.abort();
+  }, [
+    seriesMeta.tmdbId,
+    seriesMeta.providerId,
+    seriesMeta.providerSeriesId,
+    seriesMeta.seriesTitle,
+    seriesMeta.poster,
+    seriesMeta.backdrop,
+    seriesMeta.providerYear,
+    providerInfo,
+    selectedSeason,
+    lang,
+    retry,
+  ]);
+
+  const providerEpisodeLookup = useMemo(() => {
+    if (!usingProviderFallback || !providerInfo) {
+      return new Map<string, ProviderSeriesEpisodeItem>();
+    }
+    return buildTvSeriesDetailsFromProviderInfo(providerInfo, selectedSeason, seriesMeta)
+      .episodeLookup;
+  }, [usingProviderFallback, providerInfo, selectedSeason, seriesMeta]);
 
   // Keep chapters in natural ascending order (previous -> current -> upcoming)
   const orderedEpisodes = useMemo(
-    () => sortSeasonEpisodesAscending(seriesDetails?.tmdbId===seriesMeta.tmdbId&&seriesDetails.activeSeason===selectedSeason?seriesDetails.episodes:[]),
-    [seriesDetails,seriesMeta.tmdbId,selectedSeason]
+    () =>
+      sortSeasonEpisodesAscending(
+        seriesDetails &&
+          seriesDetails.activeSeason === selectedSeason &&
+          (usingProviderFallback || seriesDetails.tmdbId === seriesMeta.tmdbId)
+          ? seriesDetails.episodes
+          : []
+      ),
+    [seriesDetails, seriesMeta.tmdbId, selectedSeason, usingProviderFallback]
   );
 
   useEffect(() => {
@@ -250,6 +398,15 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
                     onClick={() => {
                       if (!seriesDetails) return;
                       triggerHaptic('medium');
+                      if (usingProviderFallback && providerInfo && onSelectProviderEpisode) {
+                        const providerEp = providerEpisodeLookup.get(
+                          `${ep.seasonNumber}x${ep.episodeNumber}`
+                        );
+                        if (providerEp) {
+                          onSelectProviderEpisode(providerEp, providerInfo);
+                          return;
+                        }
+                      }
                       onSelectEpisode(seriesDetails, ep, preferLang);
                     }}
                     aria-label={`${codeLabel} ${ep.title}`}

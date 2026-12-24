@@ -18,6 +18,10 @@ import type {
   TvSeriesDetails,
   VideoState,
 } from '../types';
+import type {
+  ProviderSeriesEpisodeItem,
+  ProviderSeriesInfoResult,
+} from '../types/providers';
 import type { ActiveSportsMatchMeta } from '../hooks/useLiveSportsMatchDetails';
 import type { GameVoiceChatState } from '../hooks/useGameVoiceChat';
 import type { ActiveMovieContext } from './MoviePlaybackDock';
@@ -129,6 +133,10 @@ interface PlayerStageContainerProps {
   onCloseMatchDock: () => void;
   onShowMatchDock: () => void;
   onSelectEpisode: (series: TvSeriesDetails, episode: TvEpisodeItem, pLang?: any) => void;
+  onSelectProviderEpisode?: (
+    episode: ProviderSeriesEpisodeItem,
+    info: ProviderSeriesInfoResult
+  ) => void;
   onSelectMovie: (movieItem: CatalogMovie, pLang?: any) => void;
   onSelectChannel: (ch: SpanishTdtChannel, progHint?: string) => void;
   onReopenPlayer: () => void;
@@ -226,6 +234,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
   onCloseMatchDock,
   onShowMatchDock,
   onSelectEpisode,
+  onSelectProviderEpisode,
   onSelectMovie,
   onSelectChannel,
   onReopenPlayer,
@@ -728,6 +737,7 @@ export const PlayerStageContainer: React.FC<PlayerStageContainerProps> = ({
         onCloseMatchDock={onCloseMatchDock}
         onShowMatchDock={onShowMatchDock}
         onSelectEpisode={onSelectEpisode}
+        onSelectProviderEpisode={onSelectProviderEpisode}
         onSelectMovie={onSelectMovie}
         onSelectChannel={onSelectChannel}
         onReopenPlayer={onReopenPlayer}

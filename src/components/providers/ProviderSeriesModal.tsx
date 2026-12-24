@@ -14,7 +14,8 @@ interface ProviderSeriesModalProps {
   onClose: () => void;
   onPlayEpisode: (
     episode: ProviderSeriesEpisodeItem,
-    series: ProviderSeriesItem
+    series: ProviderSeriesItem,
+    info?: ProviderSeriesInfoResult
   ) => void;
 }
 
@@ -159,7 +160,7 @@ export const ProviderSeriesModal: React.FC<ProviderSeriesModalProps> = ({
                   <button
                     key={ep.id}
                     type="button"
-                    onClick={() => onPlayEpisode(ep, series)}
+                    onClick={() => onPlayEpisode(ep, series, info)}
                     className="rounded-lg bg-black border border-white/[0.08] hover:border-[var(--brand-primary)]/60 p-3 flex items-center justify-between gap-3 text-left cursor-pointer group active:scale-[0.99] transition-all"
                   >
                     <div className="flex items-center gap-3 min-w-0">

@@ -126,6 +126,10 @@ export interface ActiveSeriesContext {
   totalSeasons?: number;
   poster?: string;
   backdrop?: string;
+  providerId?: string;
+  providerSeriesId?: string;
+  providerName?: string;
+  providerYear?: string;
 }
 
 export interface VideoState {

@@ -656,11 +656,15 @@ export async function buildResolvedCatalogStreamResult(opts: {
       : primaryMode === 'hls'
       ? 90 * 1000
       : 20 * 1000;
+  const numericTmdbId = opts.resolvedTmdbId
+    ? Number(String(opts.resolvedTmdbId).replace(/\D/g, ''))
+    : 0;
   return {
     success: true,
     mode: primaryMode,
     streamUrl: primaryStreamUrl,
     title: displayTitle,
+    ...(Number.isFinite(numericTmdbId) && numericTmdbId > 0 ? { tmdbId: numericTmdbId } : {}),
     poster: opts.vestDetailMeta?.coverVerticalUrl
       ? `/api/img-proxy?url=${encodeURIComponent(opts.vestDetailMeta.coverVerticalUrl)}`
       : undefined,
