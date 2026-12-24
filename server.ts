@@ -63,7 +63,6 @@ import { registerAtresplayerRoutes } from './server/routes/atresplayerRoutes.ts'
 import { registerMovistarDaznRoutes } from './server/routes/movistarDaznRoutes.ts';
 import { registerMusicRoutes } from './server/routes/musicRoutes.ts';
 import { registerVpnGatewayRoutes } from './server/routes/vpnGatewayRoutes.ts';
-import { registerEleccionesRoutes } from './server/routes/eleccionesRoutes.ts';
 import { registerCastRoutes } from './server/routes/castRoutes.ts';
 import { registerPushRoutes } from './server/routes/pushRoutes.ts';
 import { registerClipsRoutes } from './server/routes/clipsRoutes.ts';
@@ -475,7 +474,6 @@ registerAtresplayerRoutes(app);
 registerMovistarDaznRoutes(app);
 registerMusicRoutes(app);
 registerVpnGatewayRoutes(app);
-registerEleccionesRoutes(app);
 registerPushRoutes(app);
 registerClipsRoutes(app);
 registerCineStudioRoutes(app);

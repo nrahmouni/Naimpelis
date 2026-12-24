@@ -7,7 +7,6 @@ import {
   Clapperboard,
   Grid2x2,
   HardDrive,
-  Landmark,
   Menu,
   MoreHorizontal,
   Search,
@@ -45,6 +44,7 @@ export type ClipboxTabKey =
   | 'music'
   | 'trailers'
   | 'juegos'
+  | 'cinestudio'
   | 'servidores'
   | 'mi_lista'
   | 'sala';
@@ -63,6 +63,7 @@ export function resolveActiveClipboxTab(params: {
   if (activeWorld === 'music') return 'music';
   if (activeWorld === 'trailers') return 'trailers';
   if (activeWorld === 'juegos') return 'juegos';
+  if (activeWorld === 'cinestudio') return 'cinestudio';
   if (activeWorld === 'server') return 'servidores';
   if (activeWorld === 'mi_lista') return 'mi_lista';
   if (activeWorld === 'sala') return 'sala';
@@ -481,7 +482,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
       ? [
           {
             world: 'cinestudio' as const,
-            label: 'CineStudio',
+            label: 'CineStudio Pro',
             subtitle: pickLang(lang, { es: 'Edición y clips', ca: 'Edició i clips', en: 'Clips & studio' }),
             Icon: RiffanStudioIcon,
           },
@@ -496,7 +497,6 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
   }> = isOwner
     ? [
         { world: 'drive', label: pickLang(lang, { es: 'Mi Drive y resúmenes', ca: 'El meu Drive i resums', en: 'My Drive & recaps' }), Icon: HardDrive },
-        { world: 'elecciones29n', label: 'Especial 29N', Icon: Landmark },
       ]
     : [];
 
@@ -746,6 +746,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
 
   const isMoreSectionActive =
     moreOpen ||
+    activeTab === 'cinestudio' ||
     activeTab === 'music' ||
     activeTab === 'trailers' ||
     activeTab === 'juegos' ||
@@ -757,6 +758,20 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
     subtitle: string;
     Icon: React.FC<{ className?: string }>;
   }> = [
+    ...(isOwner
+      ? [
+          {
+            id: 'cinestudio' as const,
+            label: 'CineStudio Pro',
+            subtitle: pickLang(lang, {
+              es: 'Editor de pelis, clips virales y MP4 HD',
+              ca: 'Editor de pel·lícules, clips virals i MP4 HD',
+              en: 'Movie editor, viral clips & HD MP4',
+            }),
+            Icon: RiffanStudioIcon,
+          },
+        ]
+      : []),
     {
       id: 'music',
       label: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }),

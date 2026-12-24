@@ -178,8 +178,6 @@ export function useWorldNavigation({
       void import('../components/drive/DriveLibraryWorldView').catch(noop);
     } else if (world === 'cinestudio') {
       void import('../components/cinestudio/CineStudioProWorldView').catch(noop);
-    } else if (world === 'elecciones29n') {
-      void import('../components/elecciones/Elecciones29NWorldView').catch(noop);
     } else if (world === 'especial') {
       void import('../components/sports/SpecialMatchRoomWorldView').catch(noop);
     }
@@ -273,7 +271,6 @@ export function useWorldNavigation({
           nextWorld === 'mas' ||
           nextWorld === 'drive' ||
           nextWorld === 'cinestudio' ||
-          nextWorld === 'elecciones29n' ||
           nextWorld === 'especial')
       ) {
         if (nextWorld !== 'sala') preloadWorld(nextWorld);

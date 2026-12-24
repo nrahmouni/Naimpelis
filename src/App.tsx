@@ -190,6 +190,9 @@ export function App() {
         } else if (tab === 'juegos') {
           setShowWatchlistOnly(false);
           enterWorld('juegos');
+        } else if (tab === 'cinestudio') {
+          setShowWatchlistOnly(false);
+          enterWorld('cinestudio');
         } else if (tab === 'servidores') {
           setShowWatchlistOnly(false);
           useAppStore.getState().setActiveServerId('all');

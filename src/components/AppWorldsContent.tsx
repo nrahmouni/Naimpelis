@@ -61,11 +61,6 @@ const ServerPortalAppView = lazyWithRetry(() =>
     default: m.ServerPortalAppView,
   }))
 );
-const Elecciones29NWorldView = lazyWithRetry(() =>
-  import('./elecciones/Elecciones29NWorldView').then((m) => ({
-    default: m.Elecciones29NWorldView,
-  }))
-);
 const MasHubWorldView = lazyWithRetry(() =>
   import('./mas/MasHubWorldView').then((m) => ({
     default: m.MasHubWorldView,
@@ -320,13 +315,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           : getDynamicProviderSummaryById(activeServerId)?.name || activeServerId;
       target = { kind: 'world', world: 'server', serverId: activeServerId };
       title = `RiffanTV · ${serverName}`;
-    } else if (activeWorld === 'elecciones29n') {
-      const tab = store.eleccionesTab;
-      target = { kind: 'world', world: 'elecciones29n', eleccionesTab: tab };
-      title =
-        tab === 'pactometro'
-          ? 'Sumar Gobierno · Pactómetro 29N — RiffanTV'
-          : 'Especial 29N · Escrutinio, Mapa y Canales TV — RiffanTV';
     } else if (activeWorld === 'especial') {
       target = { kind: 'world', world: 'especial' };
       title = 'Especial Champions League · Directo y Señales — RiffanTV';
@@ -350,7 +338,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     activeWorld === 'cinestudio' ||
     activeWorld === 'drive' ||
     activeWorld === 'server' ||
-    activeWorld === 'elecciones29n' ||
     activeWorld === 'mas';
 
   React.useEffect(() => {
@@ -411,7 +398,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
                 world === 'music' ||
                 world === 'champions' ||
                 world === 'server' ||
-                world === 'elecciones29n' ||
                 world === 'especial',
               originRect,
             })
@@ -902,7 +888,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
 
   if (activeWorld === 'trailers') {
     return <React.Suspense fallback={<div role="status" className="p-8 text-center">…</div>}>
-      <TrailerFeed lang={lang} movies={quickPool.movies} watchlist={watchlist}
+      <TrailerFeed lang={lang} movies={quickPool.movies} series={quickPool.series} watchlist={watchlist}
         suspended={suppressHomeSearchOverlay || isPlayerActive}
         onPlay={item => { if (item.mediaType === 'tv') openSeriesFicha(item); else openMovieFicha(item); }}
         onDetails={item => { if (item.mediaType === 'tv') openSeriesFicha(item); else openMovieFicha(item); }}
@@ -1012,57 +998,6 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           }}
           onOpenChampionsHub={() => enterWorld('champions', { withPortal: true })}
           onOpenFootballHub={() => enterWorld('futbol', { withPortal: true })}
-        />
-      </WorldShell>
-    );
-  }
-
-  if (activeWorld === 'elecciones29n') {
-    return (
-      <WorldShell
-        world="elecciones29n"
-        title={pickLang(lang, {
-          es: 'Especial 29N · Escrutinio',
-          ca: 'Especial 29N · Escrutini',
-          en: '29N Election Special',
-        })}
-        lang={lang}
-        sessionMode={sessionMode}
-        onUpgradeSoloToParty={() =>
-          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
-        }
-        onShareWorld={handleShareActiveWorld}
-        onBack={goBackWorld}
-        onGoHome={goHome}
-        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
-        searchValue={worldSearchQuery}
-        onSearchChange={setWorldSearchQuery}
-        searchPlaceholder={pickLang(lang, {
-          es: 'Buscar provincia, CCAA o cadena TV (laSexta, La 1, Antena 3...)',
-          ca: 'Cercar província, CCAA o cadena TV...',
-          en: 'Search province, region or TV channel...',
-        })}
-        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
-      >
-        <Elecciones29NWorldView
-          lang={lang}
-          externalSearchQuery={worldSearchQuery}
-          activeVideoRawUrl={roomState.videoState.rawSourceUrl}
-          activeMultiUrls={activeMultiUrls}
-          activeMultiCount={activeMultiCount}
-          loadingItemId={playback.loadingItemId}
-          isChannelFavorited={isChannelFavorited}
-          onToggleChannelFavorite={socialActions.handleToggleChannelFavorite}
-          onPlayTdtChannel={(ch, idx, liveHint) => {
-            void playback.handlePlayTdtChannel(ch, idx, liveHint?.label);
-          }}
-          onPlaySecondaryChannel={(src) => {
-            void playback.handlePlaySecondaryChannel(src);
-          }}
-          onLaunchMultiMatchPreset={(sources) => {
-            void playback.handleLaunchMultiMatchPreset(sources);
-          }}
-          onCloseAllMultiScreens={playback.handleCloseAllSecondaryStreams}
         />
       </WorldShell>
     );

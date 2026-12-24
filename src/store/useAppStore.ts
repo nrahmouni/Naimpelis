@@ -46,12 +46,10 @@ export type PrimaryWorldId =
   | 'mas'
   | 'drive'
   | 'cinestudio'
-  | 'elecciones29n'
   | 'especial'
   | 'mi_lista';
 export type WorldId = 'entry' | PrimaryWorldId | 'youtube';
 export type ServerPortalTab = 'overview' | 'live' | 'movies' | 'series' | 'china_sport';
-export type EleccionesSubTab = 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
 export type CineSubTab = 'movies' | 'series';
 export type FutbolSubTab = 'matches' | 'standings' | 'uefa' | 'news' | 'channels' | 'rbtv' | 'globe';
 export type HomeSearchCategoryFilter =
@@ -122,7 +120,6 @@ const PRIMARY_WORLDS: PrimaryWorldId[] = [
   'mas',
   'drive',
   'cinestudio',
-  'elecciones29n',
   'especial',
   'mi_lista',
 ];
@@ -207,7 +204,6 @@ interface AppShellState {
   movistarDaznCategory: 'all' | 'futbol' | 'motor' | 'deportes' | 'entretenimiento' | 'series';
   activeServerId: string;
   serverTab: ServerPortalTab;
-  eleccionesTab: EleccionesSubTab;
   isFloatingRoomOpen: boolean;
   floatingBubbleSuppressCount: number;
   showDesignSystem: boolean;
@@ -301,7 +297,6 @@ interface AppShellState {
   ) => void;
   setActiveServerId: (serverId: string) => void;
   setServerTab: (tab: ServerPortalTab) => void;
-  setEleccionesTab: (tab: EleccionesSubTab) => void;
   setIsFloatingRoomOpen: (open: boolean) => void;
   pushBubbleSuppression: () => void;
   popBubbleSuppression: () => void;
@@ -435,7 +430,6 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   movistarDaznCategory: 'all',
   activeServerId: 'shark-pro',
   serverTab: 'overview',
-  eleccionesTab: 'escrutinio',
   isFloatingRoomOpen: false,
   floatingBubbleSuppressCount: 0,
   showDesignSystem:
@@ -757,10 +751,6 @@ export const useAppStore = create<AppShellState>((set, get) => ({
   setServerTab: (serverTab) => {
     if (get().serverTab === serverTab) return;
     set({ serverTab });
-  },
-  setEleccionesTab: (eleccionesTab) => {
-    if (get().eleccionesTab === eleccionesTab) return;
-    set({ eleccionesTab });
   },
   setIsFloatingRoomOpen: (isFloatingRoomOpen) => {
     if (get().isFloatingRoomOpen === isFloatingRoomOpen) return;

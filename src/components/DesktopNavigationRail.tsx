@@ -11,6 +11,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  Sparkles,
   Trophy,
   Tv,
   User,
@@ -87,7 +88,12 @@ export function DesktopNavigationRail({
     { id: 'futbol', icon: Trophy, text: pickLang(lang, { es: 'Deportes', ca: 'Esports', en: 'Sports' }) },
     { id: 'music', icon: Music, text: pickLang(lang, { es: 'Música', ca: 'Música', en: 'Music' }) },
     { id: 'trailers', icon: Clapperboard, text: pickLang(lang, { es: 'Tráilers', ca: 'Tràilers', en: 'Trailers' }) },
-    ...(isOwner ? [{ id: 'juegos' as const, icon: Gamepad2, text: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) }] : []),
+    ...(isOwner
+      ? [
+          { id: 'juegos' as const, icon: Gamepad2, text: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) },
+          { id: 'cinestudio' as const, icon: Sparkles, text: 'CineStudio Pro' },
+        ]
+      : []),
   ] as const;
 
   const select = (id: ClipboxTabKey) => {

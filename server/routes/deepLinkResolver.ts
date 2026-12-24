@@ -832,7 +832,6 @@ export async function resolveDeepLinkTarget(
         mas: 'Más Mundos, Salas, Música y Servidores',
         drive: 'Mi Google Drive — Goles, Resúmenes de Partidos y Películas 10 min',
         cinestudio: 'CineStudio Pro NLE — Editor Multipista de Resúmenes de Películas',
-        elecciones29n: 'Especial 29N — Escrutinio, Pactómetro 176 y TV en Directo',
         especial: 'Especial Champions League — Directo y Señales Verificadas',
         mi_lista: 'Mi lista — Películas, Series y Canales Guardados',
       };

@@ -34,6 +34,7 @@ import {
   saveReelsTasteProfile,
 } from './reelsTasteStore';
 import type { MovieReelItem, ReelsTasteProfile } from './reelsTypes';
+import { fetchClientFallbackTrailersPage } from './trailerFeedFallback';
 
 type FeedCategory = 'trending' | 'upcoming' | 'action' | 'thriller' | 'scifi' | 'comedy' | 'animation';
 type FeedMediaFilter = 'all' | 'movie' | 'tv';
@@ -70,6 +71,7 @@ interface TrailerFeedResponse {
 type Props = {
   lang: AppLanguage;
   movies: CatalogMovie[];
+  series?: CatalogMovie[];
   watchlist: CatalogMovie[];
   suspended: boolean;
   onPlay: (movie: CatalogMovie) => void;
@@ -145,6 +147,7 @@ function toEntry(item: TrailerApiItem): TrailerFeedEntry | null {
 export function TrailerFeed({
   lang,
   movies,
+  series = [],
   watchlist,
   suspended,
   onPlay,
@@ -193,13 +196,22 @@ export function TrailerFeed({
   );
 
   // Build quick fallback movie pool lookup in case a saved item carries local metadata.
+  const moviesRef = useRef(movies);
+  moviesRef.current = movies;
+  const seriesRef = useRef(series);
+  seriesRef.current = series;
   const fallbackPoolByTmdb = useMemo(() => {
     const map = new Map<number, CatalogMovie>();
     for (const m of movies) {
       if (Number(m.tmdbId) > 0) map.set(Number(m.tmdbId), m);
     }
+    for (const s of series) {
+      if (Number(s.tmdbId) > 0 && !map.has(Number(s.tmdbId))) map.set(Number(s.tmdbId), s);
+    }
     return map;
-  }, [movies]);
+  }, [movies, series]);
+  const fallbackPoolRef = useRef(fallbackPoolByTmdb);
+  fallbackPoolRef.current = fallbackPoolByTmdb;
 
   useEffect(() => {
     const onVis = () => setVisible(!document.hidden);
@@ -263,22 +275,51 @@ export function TrailerFeed({
           timeoutMs: 12000,
         });
         if (ctrl.signal.aborted) return;
-        if (!ok || !data?.success || !Array.isArray(data.items)) {
-          if (opts.replace) setError(true);
-          return;
-        }
 
         const profile = tasteRef.current;
         const mapped: TrailerFeedEntry[] = [];
-        for (const raw of data.items) {
-          const entry = toEntry(raw);
-          if (!entry) continue;
-          const poolItem = raw.tmdbId ? fallbackPoolByTmdb.get(raw.tmdbId) : undefined;
-          if (poolItem?.genres?.length && !entry.movie.genres?.length) {
-            entry.movie.genres = poolItem.genres;
+        let nextHasMore = Boolean(data?.hasMore);
+
+        if (ok && data?.success && Array.isArray(data.items) && data.items.length > 0) {
+          const poolMap = fallbackPoolRef.current;
+          for (const raw of data.items) {
+            const entry = toEntry(raw);
+            if (!entry) continue;
+            const poolItem = raw.tmdbId ? poolMap.get(raw.tmdbId) : undefined;
+            if (poolItem?.genres?.length && !entry.movie.genres?.length) {
+              entry.movie.genres = poolItem.genres;
+            }
+            if (profile.dislikedIds.includes(idOf(entry.movie))) continue;
+            mapped.push(entry);
           }
-          if (profile.dislikedIds.includes(idOf(entry.movie))) continue;
-          mapped.push(entry);
+        }
+
+        // Resilient fallback when backend feed returns empty (e.g. missing TMDB key or cold catalog)
+        if (mapped.length === 0) {
+          const fallbackRes = await fetchClientFallbackTrailersPage({
+            movies: moviesRef.current,
+            series: seriesRef.current,
+            category: effectiveCategory,
+            mediaFilter: opts.targetMedia,
+            page: opts.targetPage,
+            lang,
+            signal: ctrl.signal,
+          });
+          if (ctrl.signal.aborted) return;
+          nextHasMore = fallbackRes.hasMore;
+          for (const item of fallbackRes.items) {
+            if (profile.dislikedIds.includes(idOf(item.movie))) continue;
+            mapped.push({
+              movie: item.movie,
+              videoId: item.videoId,
+              backupVideoIds: item.backupVideoIds,
+            });
+          }
+        }
+
+        if (mapped.length === 0 && !ok && opts.replace) {
+          setError(true);
+          return;
         }
 
         // Light personalization inside the returned batch without starving fresh trailers.
@@ -291,7 +332,7 @@ export function TrailerFeed({
           return scoreOf(b) - scoreOf(a);
         });
 
-        setHasMore(Boolean(data.hasMore));
+        setHasMore(nextHasMore);
         setPage(opts.targetPage + 1);
         setError(false);
 
@@ -321,7 +362,7 @@ export function TrailerFeed({
         }
       }
     },
-    [lang, fallbackPoolByTmdb]
+    [lang]
   );
 
   // Initial load & filter change

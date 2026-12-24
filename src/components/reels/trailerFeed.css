@@ -156,6 +156,7 @@
   justify-content: center;
   gap: 16px;
   padding: 10px 16px 12px;
+  box-sizing: border-box;
   overflow: hidden;
 }
 
@@ -576,7 +577,7 @@
   }
 
   .rtv-reels-body {
-    padding: 0;
+    padding: 0 0 calc(68px + env(safe-area-inset-bottom, 0px));
   }
 
   .rtv-reels-scrollport {
@@ -585,8 +586,12 @@
     border: 0;
   }
 
+  .rtv-reels-card-head {
+    padding: 8px 12px 2px;
+  }
+
   .rtv-reels-player-slot {
-    padding: 0;
+    padding: 2px 0;
   }
 
   .rtv-reels-player-frame {
@@ -596,18 +601,48 @@
   }
 
   .rtv-reels-footer {
-    padding: 10px 10px 14px 14px;
-    grid-template-columns: minmax(0, 1fr) 54px;
+    padding: 8px 10px 12px 14px;
+    grid-template-columns: minmax(0, 1fr) 48px;
     gap: 8px;
   }
 
+  .rtv-reels-title {
+    font-size: 20px;
+  }
+
+  .rtv-reels-synopsis {
+    -webkit-line-clamp: 2;
+    margin-top: 4px;
+  }
+
+  .rtv-reels-cta-row {
+    margin-top: 8px;
+  }
+
+  .rtv-reels-cta-primary {
+    min-height: 38px;
+    padding: 0 14px;
+    font-size: 12px;
+  }
+
+  .rtv-reels-cta-icon {
+    width: 38px;
+    height: 38px;
+  }
+
   .rtv-reels-rail {
-    gap: 5px;
+    gap: 4px;
+  }
+
+  .rtv-reels-rail button {
+    min-width: 44px;
+    font-size: 9px;
+    gap: 2px;
   }
 
   .rtv-reels-rail-icon {
-    width: 40px;
-    height: 40px;
+    width: 36px;
+    height: 36px;
   }
 
   .rtv-reels-desktop-nav {

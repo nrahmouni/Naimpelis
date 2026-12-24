@@ -1,7 +1,7 @@
 import React, { useId } from 'react';
 import type { AppLanguage } from '../../types';
 
-export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'elecciones29n' | 'especial';
+export type WorldPortalKind = 'cine' | 'futbol' | 'champions' | 'tv' | 'juegos' | 'sala' | 'clipbox' | 'rbtv' | 'belix' | 'hktw' | 'china' | 'atresplayer' | 'movistardazn' | 'music' | 'server' | 'mas' | 'drive' | 'cinestudio' | 'especial';
 
 export interface WorldSpec {
   accent: string;
@@ -179,27 +179,6 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
       en: 'Multi-track movie recap editor · Export MP4 & ZIP',
       rif: 'Editor pro n isura · MP4 & ZIP',
       zh: '多轨电影解说剪辑 · 高清 MP4 导出',
-    },
-  },
-  elecciones29n: {
-    accent: '#F43F5E',
-    secondary: '#38BDF8',
-    glowRgb: '244,63,94',
-    ambient:
-      'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(244,63,94,0.24) 0%, rgba(56,189,248,0.12) 44%, rgba(6,7,12,0) 76%)',
-    title: {
-      es: 'Especial 29N',
-      ca: 'Especial 29N',
-      en: '29N Election Special',
-      rif: 'Especial 29N',
-      zh: '29N 特别直播',
-    },
-    subtitle: {
-      es: 'Escrutinio, Pactómetro 176 y Directo TV',
-      ca: 'Escrutini, Pactòmetre 176 i Directe TV',
-      en: 'Live count, coalitions & TV desk',
-      rif: 'Escrutinio d TV srid',
-      zh: '实时开票与电视直播',
     },
   },
   especial: {
@@ -1216,15 +1195,6 @@ export const WorldEmblemTile: React.FC<{
           <polygon points="52,33 68,33 88,68 74,68" fill="#FBBC05" fillOpacity="0.88" />
           <polygon points="32,68 48,37 58,54 44,82" fill="#34A853" fillOpacity="0.9" />
           <polygon points="44,82 54,67 86,67 76,82" fill="#4285F4" fillOpacity="0.92" />
-        </g>
-      )}
-
-      {kind === 'elecciones29n' && (
-        <g filter={`url(#${ids.drop})`}>
-          <path d="M 32 76 H 88 V 83 H 32 Z" fill={`url(#${ids.platinum})`} />
-          <path d="M 36 72 C 36 53 47 41 60 41 C 73 41 84 53 84 72" fill={`url(#${ids.accentSoft})`} stroke={`url(#${ids.accent})`} strokeWidth="2.4" />
-          <path d="M 44 72 C 44 59 51 50 60 50 C 69 50 76 59 76 72" fill="none" stroke={spec.secondary} strokeWidth="2" strokeDasharray="5 4" />
-          <circle cx="60" cy="33" r="4" fill={spec.accent} />
         </g>
       )}
 

@@ -757,10 +757,6 @@ export const DEDICATED_WORLD_ROUTES = new Set<string>([
   'mi-drive',
   'cinestudio',
   'resumen-pro',
-  'elecciones-29n',
-  'elecciones',
-  'especial-29n',
-  'pactometro',
   'especial-partido',
   'especial',
   'barca-city',
@@ -790,8 +786,6 @@ export const VALID_APP_ROUTE_PATTERNS = [
   '/mas',
   '/drive',
   '/cinestudio',
-  '/elecciones-29n',
-  '/pactometro',
   '/especial-partido',
   '/mi-lista',
   '/ver-en-compania',
@@ -961,7 +955,6 @@ export type DedicatedWorldId =
   | 'mas'
   | 'drive'
   | 'cinestudio'
-  | 'elecciones29n'
   | 'especial'
   | 'mi_lista'
   | 'sala';
@@ -1024,7 +1017,6 @@ export type ParsedAppRoute =
       cineCastellano?: boolean;
       futbolTab?: 'matches' | 'standings' | 'uefa' | 'news' | 'channels' | 'rbtv' | 'globe';
       serverId?: string;
-      eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
       musicTrackParam?: string;
       musicQuery?: string;
       roomId?: string;
@@ -1042,7 +1034,6 @@ export type CanonicalLinkInput =
       cineCategory?: string;
       futbolTab?: 'matches' | 'standings' | 'uefa' | 'news' | 'channels' | 'rbtv' | 'globe';
       serverId?: string;
-      eleccionesTab?: 'escrutinio' | 'pactometro' | 'provincias' | 'simulador' | 'canales';
     }
   | { kind: 'movie'; id?: string; tmdbId?: number; title?: string }
   | { kind: 'series'; id?: string; tmdbId?: number; title?: string; season?: number; episode?: number }
@@ -1398,14 +1389,6 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
   if (seg0 === 'cinestudio' || seg0 === 'resumen-pro') {
     return { kind: 'world', world: 'cinestudio', roomId: queryRoomId };
   }
-  if (seg0 === 'elecciones-29n' || seg0 === 'elecciones' || seg0 === 'especial-29n' || seg0 === 'pactometro') {
-    return {
-      kind: 'world',
-      world: 'elecciones29n',
-      eleccionesTab: seg0 === 'pactometro' || seg1 === 'pactometro' ? 'pactometro' : 'escrutinio',
-      roomId: queryRoomId,
-    };
-  }
   if (seg0 === 'especial-partido' || seg0 === 'especial' || seg0 === 'barca-city') {
     return { kind: 'world', world: 'especial', roomId: queryRoomId };
   }
@@ -1527,8 +1510,6 @@ export function buildCanonicalRoute(
         basePath = '/drive';
       } else if (input.world === 'cinestudio') {
         basePath = '/cinestudio';
-      } else if (input.world === 'elecciones29n') {
-        basePath = input.eleccionesTab === 'pactometro' ? '/pactometro' : '/elecciones-29n';
       } else if (input.world === 'especial') {
         basePath = '/especial-partido';
       }

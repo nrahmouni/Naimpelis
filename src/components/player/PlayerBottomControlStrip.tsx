@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Cast, Clapperboard, Globe, MessageCircle, MoreHorizontal, Play, Radio, Settings, Share2, Sparkles, Trophy, Tv, Users } from 'lucide-react';
+import { Cast, Globe, MessageCircle, MoreHorizontal, Play, Radio, Settings, Share2, Sparkles, Trophy, Tv, Users } from 'lucide-react';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useFocusTrap } from '../../utils/useFocusTrap';
 import { useAppStore } from '../../store/useAppStore';
-import { useDriveStore } from '../../store/useDriveStore';
 import { useCineStudioStore } from '../../store/useCineStudioStore';
 import { ImageEnhancerQuickControl } from './ImageEnhancerQuickControl';
 import { LiveSignalSwitcher } from './LiveSignalSwitcher';
@@ -133,28 +132,6 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
     !hasMatchContext &&
     videoState.mode !== 'youtube' &&
     Boolean(videoState.title);
-
-  const handleOpenMovieRecap = () => {
-    triggerHaptic('medium');
-    const activeTrack = videoState.tracks?.[videoState.activeTrackIndex];
-    const directPlay =
-      videoState.mode === 'hls' || videoState.mode === 'direct'
-        ? videoState.url || videoState.rawSourceUrl || activeTrack?.sourceUrl
-        : activeTrack?.sourceUrl;
-    useDriveStore.getState().openMovieRecapModal({
-      id: videoState.tmdbId ? `tmdb-${videoState.tmdbId}` : `playing-${Date.now()}`,
-      tmdbId: videoState.tmdbId,
-      mediaType: 'movie',
-      title: videoState.title || 'Película',
-      year: 'HD',
-      rating: '',
-      overview: videoState.subtitle || '',
-      poster: videoState.poster || '',
-      backdrop: videoState.backdrop || '',
-      languages: activeTrackLangCode ? [activeTrackLangCode] : ['ES'],
-      directPlaybackUrl: directPlay,
-    });
-  };
 
   return (
     <div className="rtv-player-control-dock bg-[#050508]/92 backdrop-blur-2xl border-t border-white/[0.08] px-2.5 sm:px-5 py-2">
@@ -398,27 +375,6 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                             es: 'Ver con amigos',
                             ca: 'Veure amb amics',
                             en: 'Watch party',
-                          })}
-                        </span>
-                      </button>
-                    )}
-
-                    {canSummarizeMovie && (
-                      <button
-                        type="button"
-                        
-                        onClick={() => {
-                          setMoreOpen(false);
-                          handleOpenMovieRecap();
-                        }}
-                        className="w-full min-h-11 px-3 rounded-xl hover:bg-white/[0.08] text-left text-sm font-medium text-[#E9D5FF] flex items-center gap-2.5 cursor-pointer transition-colors"
-                      >
-                        <Clapperboard className="w-4 h-4 text-zinc-300 shrink-0" />
-                        <span>
-                          {pickLang(lang, {
-                            es: 'Resumir película (10 min · Drive)',
-                            ca: 'Resumir pel·lícula (10 min · Drive)',
-                            en: 'Movie recap (10 min · Drive)',
                           })}
                         </span>
                       </button>

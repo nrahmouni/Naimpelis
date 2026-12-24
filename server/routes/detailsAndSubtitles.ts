@@ -22,6 +22,8 @@ import {
   type GnulaPageMetadata,
 } from '../extractors/gnulaHdExtractor.ts';
 import { fetchTmdbJson, fetchTmdbTitleLogo, resolveLocalizedTmdbTitle } from '../services/tmdbService.ts';
+import { getIndexedCatalogEntriesSnapshot } from '../services/catalogRefreshService.ts';
+import type { IndexedCatalogEntry } from '../services/catalogRefreshHelpers/catalogIndexAndScoring.ts';
 import { filterTmdbValidSeasons } from './catalog/tvDetailsHandler.ts';
 
 import {
@@ -893,6 +895,240 @@ export function registerDetailsAndSubtitlesRoutes(
     return keys;
   };
 
+  const YOUTUBE_TRAILER_REJECT_RE =
+    /\b(reaction|reaccion|reacción|review|reseña|critica|crítica|explained|explicado|ending explained|final explicado|resumen|recap|full movie|pelicula completa|película completa|gameplay|walkthrough|soundtrack|ost\b|album|parody|parodia|podcast|interview|entrevista|behind the scenes|detras de camaras|detrás de cámaras|making of|breakdown|easter eggs|pitch meeting|honest trailer|shorts|#shorts|edits?|amv|fan\s*made|concept trailer|fake trailer)\b/i;
+
+  const OFFICIAL_CHANNEL_RE =
+    /\b(marvel|warner|sony|universal|disney|netflix|hbo|max|prime video|amazon|paramount|a24|lionsgate|apple tv|20th century|pixar|dreamworks|focus features|searchlight|mgm|peacock|hulu|star\+|movistar|atresmedia|rtve|sensacine|rotten tomatoes|ign|trailers|pictures|studios|entertainment)\b/i;
+
+  const parseYtDurationSec = (raw: string): number => {
+    const parts = String(raw || '')
+      .trim()
+      .split(':')
+      .map((p) => Number.parseInt(p, 10))
+      .filter((n) => Number.isFinite(n) && n >= 0);
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    return 0;
+  };
+
+  const normalizeSearchToken = (value: string): string =>
+    String(value || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+  const scoreYoutubeTrailerCandidate = (
+    videoTitle: string,
+    queryTitle: string,
+    channel: string,
+    durationSec: number
+  ): number => {
+    if (YOUTUBE_TRAILER_REJECT_RE.test(videoTitle)) return -1;
+    if (durationSec > 0 && (durationSec < 20 || durationSec > 390)) return -1;
+    let score = 10;
+    const lowerTitle = videoTitle.toLowerCase();
+    if (/\b(official trailer|tráiler oficial|trailer oficial|final trailer)\b/i.test(lowerTitle)) {
+      score += 40;
+    } else if (/\b(trailer|tráiler)\b/i.test(lowerTitle)) {
+      score += 28;
+    } else if (/\b(teaser|avance|promo)\b/i.test(lowerTitle)) {
+      score += 18;
+    }
+    if (/\b(official|oficial|hd|4k)\b/i.test(lowerTitle)) score += 8;
+    if (OFFICIAL_CHANNEL_RE.test(channel)) score += 16;
+    if (durationSec >= 40 && durationSec <= 250) score += 10;
+
+    const queryTokens = normalizeSearchToken(queryTitle)
+      .split(' ')
+      .filter((tok) => tok.length >= 3);
+    if (queryTokens.length > 0) {
+      const normVid = normalizeSearchToken(videoTitle);
+      let matched = 0;
+      for (const tok of queryTokens) {
+        if (normVid.includes(tok)) matched += 1;
+      }
+      const ratio = matched / queryTokens.length;
+      if (ratio === 0) return -1;
+      score += Math.round(ratio * 25);
+    }
+    return score;
+  };
+
+  interface YtSearchRenderer {
+    videoRenderer?: {
+      videoId?: string;
+      title?: { runs?: Array<{ text?: string }> };
+      ownerText?: { runs?: Array<{ text?: string }> };
+      longBylineText?: { runs?: Array<{ text?: string }> };
+      lengthText?: { simpleText?: string };
+    };
+  }
+
+  interface YtSearchPayload {
+    contents?: {
+      twoColumnSearchResultsRenderer?: {
+        primaryContents?: {
+          sectionListRenderer?: {
+            contents?: Array<{
+              itemSectionRenderer?: {
+                contents?: YtSearchRenderer[];
+              };
+            }>;
+          };
+        };
+      };
+    };
+  }
+
+  const searchOfficialYoutubeTrailerKeys = async (opts: {
+    title: string;
+    originalTitle?: string;
+    year?: string;
+    mediaType: 'movie' | 'tv';
+    lang: string;
+  }): Promise<string[]> => {
+    const cleanTitle = String(opts.title || opts.originalTitle || '').trim();
+    if (!cleanTitle) return [];
+    const normKey = normalizeSearchToken(cleanTitle);
+    const cacheKey = `ytsearch:${opts.mediaType}:${normKey}:${opts.year || ''}:${opts.lang}`;
+    const cached = trailersVideoCache.get(cacheKey);
+    if (cached) return cached;
+
+    const yearHint = /^\d{4}$/.test(String(opts.year || '')) ? ` ${opts.year}` : '';
+    const mediaHint = opts.mediaType === 'tv' ? 'serie' : '';
+    const trailerWord = opts.lang === 'en' ? 'official trailer' : 'trailer oficial';
+    const query = `${cleanTitle}${yearHint} ${mediaHint} ${trailerWord}`.replace(/\s+/g, ' ').trim();
+
+    try {
+      const ytRes = await fetch(
+        `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&hl=${opts.lang === 'en' ? 'en' : 'es'}`,
+        {
+          headers: {
+            'User-Agent': CHROME_UA,
+            'Accept-Language': opts.lang === 'en' ? 'en-US,en;q=0.9' : 'es-ES,es;q=0.9,en;q=0.8',
+          },
+          signal: AbortSignal.timeout(4500),
+        }
+      );
+      if (!ytRes.ok) return [];
+      const html = await ytRes.text();
+      const initMatch = html.match(/var\s+ytInitialData\s*=\s*(\{[\s\S]+?\});<\/script>/);
+      if (!initMatch) return [];
+      const parsed = JSON.parse(initMatch[1]) as YtSearchPayload;
+      const sections =
+        parsed?.contents?.twoColumnSearchResultsRenderer?.primaryContents?.sectionListRenderer
+          ?.contents || [];
+
+      const scored: Array<{ id: string; score: number }> = [];
+      const seen = new Set<string>();
+      for (const sec of sections) {
+        const items = sec?.itemSectionRenderer?.contents || [];
+        for (const item of items) {
+          const vr = item?.videoRenderer;
+          const vid = String(vr?.videoId || '').trim();
+          if (!/^[a-zA-Z0-9_-]{11}$/.test(vid) || seen.has(vid)) continue;
+          seen.add(vid);
+          const vTitle = vr?.title?.runs?.map((r) => r.text || '').join('') || '';
+          const channel =
+            vr?.ownerText?.runs?.[0]?.text || vr?.longBylineText?.runs?.[0]?.text || '';
+          const durSec = parseYtDurationSec(vr?.lengthText?.simpleText || '');
+          const sc = scoreYoutubeTrailerCandidate(vTitle, cleanTitle, channel, durSec);
+          if (sc > 0) {
+            scored.push({ id: vid, score: sc });
+          }
+          if (scored.length >= 12) break;
+        }
+        if (scored.length >= 12) break;
+      }
+
+      scored.sort((a, b) => b.score - a.score);
+      const keys = scored.slice(0, 3).map((s) => s.id);
+      if (keys.length > 0) {
+        trailersVideoCache.set(cacheKey, keys);
+      }
+      return keys;
+    } catch {
+      return [];
+    }
+  };
+
+  const CATEGORY_GENRE_PATTERNS: Record<string, RegExp> = {
+    action: /\b(accion|action|aventura|adventure|belica|war|superhero)\b/i,
+    thriller: /\b(suspense|thriller|misterio|mystery|crimen|crime|terror|horror)\b/i,
+    scifi: /\b(ciencia\s*ficc|sci[\s-]*fi|fantas|science\s*fiction)\b/i,
+    comedy: /\b(comedia|comedy)\b/i,
+    animation: /\b(animaci|animation|anime|infantil)\b/i,
+    horror: /\b(terror|horror|suspense|thriller)\b/i,
+  };
+
+  const selectFallbackCatalogEntries = (
+    snapshot: IndexedCatalogEntry[],
+    opts: { category: string; mediaFilter: 'all' | 'movie' | 'tv'; page: number; pageSize: number }
+  ): { slice: IndexedCatalogEntry[]; hasMore: boolean } => {
+    const withArt = snapshot.filter(
+      (e) =>
+        e &&
+        Boolean(e.title) &&
+        Boolean(e.poster || e.backdrop) &&
+        (opts.mediaFilter === 'all' || e.mediaType === opts.mediaFilter)
+    );
+
+    const scoreEntry = (e: IndexedCatalogEntry): number => {
+      const ratingNum = Number.parseFloat(String(e.rating || '0')) || 0;
+      const yearNum = Number.parseInt(String(e.year || '0'), 10) || 0;
+      const pop = Number(e.popularity || 0);
+      return pop * 0.6 + ratingNum * 12 + (yearNum >= 2024 ? 15 : 0) + (e.backdrop ? 8 : 0);
+    };
+
+    let ordered: IndexedCatalogEntry[];
+    if (opts.category === 'upcoming') {
+      ordered = [...withArt].sort((a, b) => {
+        const ya = Number.parseInt(String(a.year || '0'), 10) || 0;
+        const yb = Number.parseInt(String(b.year || '0'), 10) || 0;
+        return yb - ya || scoreEntry(b) - scoreEntry(a);
+      });
+    } else if (opts.category in CATEGORY_GENRE_PATTERNS) {
+      const re = CATEGORY_GENRE_PATTERNS[opts.category];
+      const matched: IndexedCatalogEntry[] = [];
+      const rest: IndexedCatalogEntry[] = [];
+      for (const e of withArt) {
+        const genreText = normalizeSearchToken(
+          `${(e.genres || []).join(' ')} ${e.overview || ''}`
+        );
+        if (re.test(genreText)) {
+          matched.push(e);
+        } else {
+          rest.push(e);
+        }
+      }
+      matched.sort((a, b) => scoreEntry(b) - scoreEntry(a));
+      rest.sort((a, b) => scoreEntry(b) - scoreEntry(a));
+      ordered = matched.length >= opts.pageSize ? matched : [...matched, ...rest];
+    } else if (opts.mediaFilter === 'all') {
+      const movies = withArt.filter((e) => e.mediaType === 'movie').sort((a, b) => scoreEntry(b) - scoreEntry(a));
+      const series = withArt.filter((e) => e.mediaType === 'tv').sort((a, b) => scoreEntry(b) - scoreEntry(a));
+      ordered = [];
+      const maxLen = Math.max(movies.length, series.length);
+      for (let i = 0; i < maxLen; i += 1) {
+        if (movies[i]) ordered.push(movies[i]);
+        if (series[i]) ordered.push(series[i]);
+      }
+    } else {
+      ordered = [...withArt].sort((a, b) => scoreEntry(b) - scoreEntry(a));
+    }
+
+    const start = (opts.page - 1) * opts.pageSize;
+    const slice = ordered.slice(start, start + opts.pageSize);
+    return {
+      slice,
+      hasMore: start + opts.pageSize < ordered.length && opts.page < 15,
+    };
+  };
+
   app.get('/api/catalog/trailers-feed', async (req, res) => {
     try {
       const rawCategory = String(req.query.category || 'trending').toLowerCase();
@@ -1014,70 +1250,135 @@ export function registerDetailsAndSubtitlesRoutes(
 
       const items: Array<Record<string, unknown>> = [];
       const seenKeys = new Set<string>();
-      const chunkSize = 6;
-      for (let i = 0; i < filtered.length; i += chunkSize) {
-        const chunk = filtered.slice(i, i + chunkSize);
-        const resolved = await Promise.all(
-          chunk.map(async (entry) => {
-            const id = Number(entry.id);
-            const mt: 'movie' | 'tv' =
-              entry.media_type === 'tv' || mediaFilter === 'tv' ? 'tv' : 'movie';
-            const keys = await fetchYoutubeKeysForItem(mt, id, tmdbLang);
-            if (!keys.length) return null;
+      let computedHasMore = page < Math.min(totalPages, 15);
 
-            const genreDict =
-              tmdbLang === 'en-US'
-                ? TMDB_EN_GENRES
-                : mt === 'tv'
-                ? TMDB_TV_GENRES
-                : TMDB_MOVIE_GENRES;
-            const genres = (Array.isArray(entry.genre_ids) ? entry.genre_ids : [])
-              .map((gid) => genreDict[gid] || '')
-              .filter(Boolean)
-              .slice(0, 3);
-            const release = String(entry.release_date || entry.first_air_date || '').trim();
-            const year = release.split('-')[0] || '';
-            const title = decodeBasicHtmlEntities(
-              String(entry.title || entry.name || entry.original_title || entry.original_name || 'Título')
-            );
-            return {
-              id: `${mt}-${id}`,
-              tmdbId: id,
-              mediaType: mt,
-              title,
-              originalTitle: decodeBasicHtmlEntities(
-                String(entry.original_title || entry.original_name || '')
-              ),
-              year,
-              rating:
-                typeof entry.vote_average === 'number' && entry.vote_average > 0
-                  ? entry.vote_average.toFixed(1)
+      if (filtered.length > 0) {
+        const chunkSize = 6;
+        for (let i = 0; i < filtered.length; i += chunkSize) {
+          const chunk = filtered.slice(i, i + chunkSize);
+          const resolved = await Promise.all(
+            chunk.map(async (entry) => {
+              const id = Number(entry.id);
+              const mt: 'movie' | 'tv' =
+                entry.media_type === 'tv' || mediaFilter === 'tv' ? 'tv' : 'movie';
+              const title = decodeBasicHtmlEntities(
+                String(entry.title || entry.name || entry.original_title || entry.original_name || 'Título')
+              );
+              const release = String(entry.release_date || entry.first_air_date || '').trim();
+              const year = release.split('-')[0] || '';
+              let keys = await fetchYoutubeKeysForItem(mt, id, tmdbLang);
+              if (!keys.length) {
+                keys = await searchOfficialYoutubeTrailerKeys({
+                  title,
+                  originalTitle: String(entry.original_title || entry.original_name || ''),
+                  year,
+                  mediaType: mt,
+                  lang: rawLang,
+                });
+              }
+              if (!keys.length) return null;
+
+              const genreDict =
+                tmdbLang === 'en-US'
+                  ? TMDB_EN_GENRES
+                  : mt === 'tv'
+                  ? TMDB_TV_GENRES
+                  : TMDB_MOVIE_GENRES;
+              const genres = (Array.isArray(entry.genre_ids) ? entry.genre_ids : [])
+                .map((gid) => genreDict[gid] || '')
+                .filter(Boolean)
+                .slice(0, 3);
+              return {
+                id: `${mt}-${id}`,
+                tmdbId: id,
+                mediaType: mt,
+                title,
+                originalTitle: decodeBasicHtmlEntities(
+                  String(entry.original_title || entry.original_name || '')
+                ),
+                year,
+                rating:
+                  typeof entry.vote_average === 'number' && entry.vote_average > 0
+                    ? entry.vote_average.toFixed(1)
+                    : '',
+                overview: decodeBasicHtmlEntities(String(entry.overview || '')),
+                poster: entry.poster_path ? `https://image.tmdb.org/t/p/w500${entry.poster_path}` : '',
+                backdrop: entry.backdrop_path
+                  ? `https://image.tmdb.org/t/p/w1280${entry.backdrop_path}`
+                  : entry.poster_path
+                  ? `https://image.tmdb.org/t/p/w780${entry.poster_path}`
                   : '',
-              overview: decodeBasicHtmlEntities(String(entry.overview || '')),
-              poster: entry.poster_path ? `https://image.tmdb.org/t/p/w500${entry.poster_path}` : '',
-              backdrop: entry.backdrop_path
-                ? `https://image.tmdb.org/t/p/w1280${entry.backdrop_path}`
-                : entry.poster_path
-                ? `https://image.tmdb.org/t/p/w780${entry.poster_path}`
-                : '',
-              genres,
-              videoId: keys[0],
-              backupVideoIds: keys.slice(1),
-            };
-          })
-        );
-        for (const item of resolved) {
-          if (!item) continue;
-          const uid = String(item.id);
-          if (seenKeys.has(uid)) continue;
-          seenKeys.add(uid);
-          items.push(item);
+                genres,
+                videoId: keys[0],
+                backupVideoIds: keys.slice(1),
+              };
+            })
+          );
+          for (const item of resolved) {
+            if (!item) continue;
+            const uid = String(item.id);
+            if (seenKeys.has(uid)) continue;
+            seenKeys.add(uid);
+            items.push(item);
+          }
+        }
+      } else {
+        // Fallback when TMDB_API_KEY is unset or TMDB is unreachable: build live feed from RiffanTV's indexed catalog + official YouTube trailers
+        const snapshot = getIndexedCatalogEntriesSnapshot(600);
+        const { slice, hasMore } = selectFallbackCatalogEntries(snapshot, {
+          category: rawCategory,
+          mediaFilter,
+          page,
+          pageSize: 8,
+        });
+        computedHasMore = hasMore;
+
+        const chunkSize = 4;
+        for (let i = 0; i < slice.length; i += chunkSize) {
+          const chunk = slice.slice(i, i + chunkSize);
+          const resolved = await Promise.all(
+            chunk.map(async (entry) => {
+              const mt: 'movie' | 'tv' = entry.mediaType === 'tv' ? 'tv' : 'movie';
+              const keys = await searchOfficialYoutubeTrailerKeys({
+                title: entry.title,
+                originalTitle: entry.originalTitle,
+                year: entry.year,
+                mediaType: mt,
+                lang: rawLang,
+              });
+              if (!keys.length) return null;
+              const numericTmdb = Number(entry.tmdbId || 0);
+              const uid = numericTmdb > 0 ? `${mt}-${numericTmdb}` : String(entry.id || `${mt}-${normalizeSearchToken(entry.title)}`);
+              return {
+                id: uid,
+                tmdbId: numericTmdb,
+                mediaType: mt,
+                title: decodeBasicHtmlEntities(entry.title),
+                originalTitle: decodeBasicHtmlEntities(entry.originalTitle || ''),
+                year: entry.year || '',
+                rating: entry.rating || '',
+                overview: decodeBasicHtmlEntities(entry.overview || ''),
+                poster: entry.poster || '',
+                backdrop: entry.backdrop || entry.poster || '',
+                genres: Array.isArray(entry.genres) ? entry.genres.slice(0, 3) : [],
+                videoId: keys[0],
+                backupVideoIds: keys.slice(1),
+              };
+            })
+          );
+          for (const item of resolved) {
+            if (!item) continue;
+            const uid = String(item.id);
+            if (seenKeys.has(uid)) continue;
+            seenKeys.add(uid);
+            items.push(item);
+          }
         }
       }
 
       const payload = {
         items,
-        hasMore: page < Math.min(totalPages, 15) && items.length > 0,
+        hasMore: computedHasMore && items.length > 0,
         page,
       };
       if (items.length > 0) {

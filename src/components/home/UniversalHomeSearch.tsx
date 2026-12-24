@@ -1,6 +1,6 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ArrowLeft, Clock, Film, Landmark, Loader2, Music2, Scale, Search, Sparkles, Tv, X } from 'lucide-react';
+import { ArrowLeft, Clock, Film, Loader2, Music2, Search, Sparkles, Tv, X } from 'lucide-react';
 import type {
   AppLanguage,
   CatalogMovie,
@@ -997,67 +997,6 @@ export const UniversalHomeSearch: React.FC<UniversalHomeSearchProps> = ({
                       </div>
                     </div>
                   )}
-
-                  {(() => {
-                    const qNorm = norm(cleanQuery);
-                    const matchesElection =
-                      qNorm.includes('29n') ||
-                      qNorm.includes('eleccion') ||
-                      qNorm.includes('escrutinio') ||
-                      qNorm.includes('pactometro') ||
-                      qNorm.includes('pacto') ||
-                      qNorm.includes('sumar') ||
-                      qNorm.includes('gobierno') ||
-                      qNorm.includes('congreso') ||
-                      qNorm.includes('dhondt');
-                    if (!matchesElection) return null;
-                    return (
-                      <div className="p-3.5 rounded-2xl bg-gradient-to-r from-[#1A0C15] to-[#0D1320] border border-rose-500/35 flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <span className="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-300 shrink-0">
-                            <Landmark className="w-5 h-5" />
-                          </span>
-                          <div className="min-w-0">
-                            <p className="text-sm font-bold text-white truncate">
-                              Especial 29N · Escrutinio, Mapa de España y Sumar Gobierno
-                            </p>
-                            <p className="text-xs text-zinc-400 truncate">
-                              laSexta, Antena 3, La 1, 24h y calculadora interactiva de mayorías (176)
-                            </p>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              triggerHaptic('medium');
-                              const store = useAppStore.getState();
-                              store.setEleccionesTab('pactometro');
-                              store.setActiveWorld('elecciones29n');
-                              dismissSearchOverlay();
-                            }}
-                            className="min-h-9 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                          >
-                            <Scale className="w-3.5 h-3.5" />
-                            <span>Sumar Gobierno</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              triggerHaptic('medium');
-                              const store = useAppStore.getState();
-                              store.setEleccionesTab('escrutinio');
-                              store.setActiveWorld('elecciones29n');
-                              dismissSearchOverlay();
-                            }}
-                            className="min-h-9 px-3 rounded-xl bg-white/[0.1] hover:bg-white/[0.18] text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                          >
-                            Abrir Escrutinio
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })()}
 
                   <UniversalSearchResultsList
                     lang={lang}

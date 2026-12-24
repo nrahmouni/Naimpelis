@@ -206,9 +206,6 @@ export function useDeepLinkRouter({
         if (target.cineTab) store.setCineTab(target.cineTab);
         if (typeof target.cineCastellano === 'boolean') store.setCineCastellano(target.cineCastellano);
         if (target.futbolTab) store.setFutbolTab(target.futbolTab);
-        if (target.world === 'elecciones29n' && target.eleccionesTab) {
-          store.setEleccionesTab(target.eleccionesTab);
-        }
         if (target.world === 'server' && target.serverId) {
           store.setActiveServerId(target.serverId);
           store.setServerTab('overview');
@@ -594,12 +591,6 @@ export function useDeepLinkRouter({
       nextRoute = '/mas';
     } else if (activeWorld === 'cinestudio') {
       nextRoute = '/cinestudio';
-    } else if (activeWorld === 'elecciones29n') {
-      nextRoute = buildCanonicalRoute({
-        kind: 'world',
-        world: 'elecciones29n',
-        eleccionesTab: useAppStore.getState().eleccionesTab,
-      });
     } else if (activeWorld === 'especial') {
       nextRoute = '/especial-partido';
     } else if (activeWorld === 'server') {
@@ -726,7 +717,6 @@ export function useDeepLinkRouter({
       mas: 'RiffanTV · Más secciones',
       drive: 'RiffanTV · Mi Drive y Resúmenes',
       cinestudio: 'RiffanTV · Estudio',
-      elecciones29n: 'RiffanTV · Especial 29N',
       especial: 'RiffanTV · Especial Champions League',
       youtube: 'RiffanTV · YouTube',
     };

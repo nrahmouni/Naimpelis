@@ -207,7 +207,7 @@ export const TrailerVideo = forwardRef<TrailerVideoHandle, Props>(function Trail
               }
               autoplayTimer = window.setTimeout(() => {
                 if (!cancelled && !reachedVideo) setPhase('ready');
-              }, 4500);
+              }, 2800);
             },
             onStateChange: ({ data, target }) => {
               if (cancelled) return;

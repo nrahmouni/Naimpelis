@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import type { AppLanguage } from '../../types';
 import type { PrimaryWorldId, WorldId } from '../../store/useAppStore';
-import { useDriveStore } from '../../store/useDriveStore';
 import { useCineStudioStore } from '../../store/useCineStudioStore';
 import { pickLang } from '../../utils/i18n';
 import { triggerHaptic } from '../../utils/haptics';
@@ -216,21 +215,6 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
         useCineStudioStore.getState().setSeedMovie(null);
         onSelectWorld('cinestudio');
       },
-    },
-    {
-      id: 'movie-recap-studio',
-      title: pickLang(lang, {
-        es: 'Resumen de Película (10 min)',
-        ca: 'Resum de Pel·lícula (10 min)',
-        en: '10-Min Movie Recap Studio',
-      }),
-      subtitle: pickLang(lang, {
-        es: 'Elige cualquier peli y créala por partes para Drive o TV',
-        ca: 'Tria qualsevol pel·lícula i crea-la per parts per a Drive o TV',
-        en: 'Pick any movie & split into parts for Drive or TV',
-      }),
-      icon: <Clapperboard className="w-5 h-5 text-[#C4B5FD]" />,
-      onClick: () => useDriveStore.getState().openMovieRecapModal(null),
     },
     {
       id: 'smarttv',
