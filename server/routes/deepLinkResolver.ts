@@ -38,6 +38,7 @@ import {
   buildCanonicalRoute,
   GAME_TITLES,
   isDedicatedAppPath,
+  isExternalReservedPath,
   parseAppRoute,
   PUBLIC_PRODUCTION_ORIGIN,
   slugify,
@@ -958,6 +959,17 @@ export async function resolveDeepLinkTarget(
         },
       };
       break;
+    case 'notFound':
+      result = {
+        found: false,
+        kind: 'home',
+        route: '/',
+        og: {
+          ...DEFAULT_OG_META,
+          url: `${cleanOrigin}/`,
+        },
+      };
+      break;
     default:
       result = {
         found: true,
@@ -979,6 +991,7 @@ export async function resolveDeepLinkTarget(
 export function shouldInjectDeepLinkOg(pathname: string): boolean {
   const cleanPath = String(pathname || '/').split('?')[0];
   if (
+    isExternalReservedPath(cleanPath) ||
     cleanPath.startsWith('/api/') ||
     cleanPath.startsWith('/assets/') ||
     cleanPath.startsWith('/src/') ||

@@ -180,7 +180,10 @@
         "originalDuringClips": { "type": "number", "minimum": 0.5, "maximum": 1.3, "default": 1.0 },
         "narratorVolume": { "type": "number", "minimum": 0.5, "maximum": 1.5, "default": 1.0 },
         "duckingAttackMs": { "type": "integer", "minimum": 5, "maximum": 200, "default": 25 },
-        "duckingReleaseMs": { "type": "integer", "minimum": 50, "maximum": 1000, "default": 280 }
+        "duckingReleaseMs": { "type": "integer", "minimum": 50, "maximum": 1000, "default": 280 },
+        "clipPlaybackRate": { "type": "number", "minimum": 0.95, "maximum": 1.15, "default": 1.04 },
+        "sfxEnabled": { "type": "boolean", "default": true },
+        "sfxVolume": { "type": "number", "minimum": 0, "maximum": 1.2, "default": 0.72 }
       }
     },
     "export": {
@@ -216,7 +219,19 @@
           "type": "string",
           "enum": ["metadata", "on_screen"],
           "default": "metadata"
-        }
+        },
+        "exportProfile": {
+          "type": "string",
+          "enum": ["viral_growth_55s", "viral_standard_75s", "classic"],
+          "default": "viral_growth_55s"
+        },
+        "endingMode": {
+          "type": "string",
+          "enum": ["cliffhanger_cut", "seamless_loop", "fade_black"],
+          "default": "cliffhanger_cut"
+        },
+        "showProgressBar": { "type": "boolean", "default": true },
+        "hideMovieTitleInSeo": { "type": "boolean", "default": true }
       }
     },
     "retention": {
@@ -248,6 +263,14 @@
       "maxItems": 6,
       "items": {
         "$ref": "#/$defs/part"
+      }
+    },
+    "viralClips": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 3,
+      "items": {
+        "$ref": "#/$defs/viralClip"
       }
     }
   },
@@ -478,7 +501,121 @@
           "maxItems": 8,
           "items": { "type": "string", "pattern": "^#[^\\s#]{2,40}$" }
         },
-        "pinnedComment": { "type": "string", "minLength": 3, "maxLength": 220 }
+        "pinnedComment": { "type": "string", "minLength": 3, "maxLength": 220 },
+        "revealComment": { "type": "string", "minLength": 2, "maxLength": 220 }
+      }
+    },
+    "alternateHook": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hookTitle", "text", "visuals"],
+      "properties": {
+        "hookTitle": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "text": { "type": "string", "minLength": 2, "maxLength": 260 },
+        "emotion": {
+          "type": "string",
+          "enum": ["neutral", "intrigue", "tension", "action", "dramatic", "emotional", "twist", "climax"],
+          "default": "intrigue"
+        },
+        "emphasisWords": {
+          "type": "array",
+          "maxItems": 6,
+          "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+        },
+        "visuals": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "items": { "$ref": "#/$defs/visualShot" }
+        }
+      }
+    },
+    "viralClipCut": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": {
+        "start": { "$ref": "#/$defs/timestamp" },
+        "end": { "$ref": "#/$defs/timestamp" },
+        "sceneId": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "camera": {
+          "type": "string",
+          "enum": [
+            "static",
+            "slow_zoom_in",
+            "slow_zoom_out",
+            "pan_center",
+            "pan_left",
+            "pan_right",
+            "smart_follow",
+            "detail_focus",
+            "auto"
+          ],
+          "default": "smart_follow"
+        },
+        "framing": {
+          "type": "string",
+          "enum": [
+            "smart_crop",
+            "full_vertical",
+            "cinematic_hybrid",
+            "blurred_background",
+            "original_cinema"
+          ],
+          "default": "smart_crop"
+        },
+        "transition": {
+          "type": "string",
+          "enum": ["cut", "fast_dissolve", "zoom_cut", "fade_black"],
+          "default": "cut"
+        },
+        "focus": { "$ref": "#/$defs/focus" },
+        "playbackRate": { "type": "number", "minimum": 0.75, "maximum": 1.35, "default": 1.04 },
+        "dialogue": { "type": "string", "maxLength": 360 },
+        "verification": { "$ref": "#/$defs/verification" }
+      }
+    },
+    "viralClip": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "rank", "title", "hookTitle", "cuts", "tiktok"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "rank": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "viralAngle": { "type": "string", "maxLength": 220 },
+        "hookTitle": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "introNarrator": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["text"],
+          "properties": {
+            "text": { "type": "string", "minLength": 2, "maxLength": 220 },
+            "emotion": {
+              "type": "string",
+              "enum": ["neutral", "intrigue", "tension", "action", "dramatic", "emotional", "twist", "climax"],
+              "default": "tension"
+            },
+            "emphasisWords": {
+              "type": "array",
+              "maxItems": 6,
+              "items": { "type": "string", "minLength": 1, "maxLength": 40 }
+            }
+          }
+        },
+        "cuts": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": { "$ref": "#/$defs/viralClipCut" }
+        },
+        "dialogueSummary": { "type": "string", "maxLength": 320 },
+        "endingMode": {
+          "type": "string",
+          "enum": ["peak_cut", "cliffhanger_cut", "fade_black"],
+          "default": "peak_cut"
+        },
+        "tiktok": { "$ref": "#/$defs/tiktok" }
       }
     },
     "part": {
@@ -488,8 +625,9 @@
       "properties": {
         "part": { "type": "integer", "minimum": 1, "maximum": 6 },
         "hookTitle": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "alternateHook": { "$ref": "#/$defs/alternateHook" },
         "threadBridge": { "type": "string", "maxLength": 240 },
-        "targetDuration": { "type": "number", "minimum": 15, "maximum": 180, "default": 75 },
+        "targetDuration": { "type": "number", "minimum": 15, "maximum": 180, "default": 55 },
         "storyBeats": {
           "type": "array",
           "minItems": 1,

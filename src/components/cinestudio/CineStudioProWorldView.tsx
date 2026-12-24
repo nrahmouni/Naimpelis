@@ -12,12 +12,15 @@ import {
   FileArchive,
   FileText,
   Film,
+  Flame,
+  Image as ImageIcon,
   Loader2,
   Play,
   RefreshCw,
   Search,
   Share2,
   ShieldCheck,
+  Split,
   Square,
   Subtitles,
   Tv,
@@ -30,7 +33,11 @@ import {
   CINE_STUDIO_VOICES,
   defaultVoiceForLang,
   isVoiceCompatibleWithLang,
+  normalizeDubbingVariant,
   type CineStudioColorGrade,
+  type CineStudioDubbingVariant,
+  type CineStudioExportProfile,
+  type CineStudioMusicMood,
   type CineStudioPartBannerStyle,
   type CineStudioProject,
   type CineStudioReframeMode,
@@ -125,6 +132,20 @@ const PART_BANNER_STYLES: Array<{ id: CineStudioPartBannerStyle; label: string }
   { id: 'none', label: 'Sin cabecera (Limpio)' },
 ];
 
+const DUBBING_VARIANTS: Array<{ id: CineStudioDubbingVariant; label: string }> = [
+  { id: 'es-ES', label: 'Español (España / Castellano)' },
+  { id: 'es-LAT', label: 'Español (Latinoamérica)' },
+  { id: 'en-US', label: 'English (US)' },
+  { id: 'en-GB', label: 'English (UK)' },
+];
+
+const MUSIC_MOODS: Array<{ id: CineStudioMusicMood; label: string }> = [
+  { id: 'none', label: 'Sin música de fondo' },
+  { id: 'epic_tension', label: 'Tensión Épica' },
+  { id: 'dark_thriller', label: 'Thriller Oscuro' },
+  { id: 'emotional_drama', label: 'Drama Emocional' },
+];
+
 const MULTI_VOICES = CINE_STUDIO_VOICES.filter((v) => v.lang === 'MULTI');
 const EN_VOICES = CINE_STUDIO_VOICES.filter((v) => v.lang === 'EN');
 const ES_VOICES = CINE_STUDIO_VOICES.filter((v) => v.lang === 'ES' || v.lang === 'LAT');
@@ -151,6 +172,24 @@ function formatSecClock(sec: number): string {
   const m = Math.floor(s / 60);
   const r = s % 60;
   return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function mapReframeToV3Framing(
+  mode: CineStudioReframeMode
+): 'smart_crop' | 'full_vertical' | 'cinematic_hybrid' | 'blurred_background' | 'original_cinema' {
+  switch (mode) {
+    case 'smart_pan':
+      return 'smart_crop';
+    case 'letterbox_blur':
+      return 'blurred_background';
+    case 'letterbox_black':
+      return 'original_cinema';
+    case 'full_vertical':
+      return 'full_vertical';
+    case 'cinematic_hybrid':
+    default:
+      return 'cinematic_hybrid';
+  }
 }
 
 export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
@@ -196,6 +235,20 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const reimportingJson = useCineStudioStore((s) => s.reimportingJson);
   const fetchProjectSources = useCineStudioStore((s) => s.fetchProjectSources);
   const switchProjectSource = useCineStudioStore((s) => s.switchProjectSource);
+  const checkSyncTwoPoint = useCineStudioStore((s) => s.checkSyncTwoPoint);
+  const clearSyncCheckResult = useCineStudioStore((s) => s.clearSyncCheckResult);
+  const syncCheckLoading = useCineStudioStore((s) => s.syncCheckLoading);
+  const syncCheckResult = useCineStudioStore((s) => s.syncCheckResult);
+  const normalizeFraming = useCineStudioStore((s) => s.normalizeFraming);
+  const normalizingFraming = useCineStudioStore((s) => s.normalizingFraming);
+  const adaptVoiceAccent = useCineStudioStore((s) => s.adaptVoiceAccent);
+  const adaptingVoiceAccent = useCineStudioStore((s) => s.adaptingVoiceAccent);
+  const hookBRenderingPart = useCineStudioStore((s) => s.hookBRenderingPart);
+  const coverExportingPart = useCineStudioStore((s) => s.coverExportingPart);
+  const renderingViralClipId = useCineStudioStore((s) => s.renderingViralClipId);
+  const renderPartHookB = useCineStudioStore((s) => s.renderPartHookB);
+  const exportPartCoverPng = useCineStudioStore((s) => s.exportPartCoverPng);
+  const renderViralClip = useCineStudioStore((s) => s.renderViralClip);
   const startRender = useCineStudioStore((s) => s.startRender);
   const cancelRender = useCineStudioStore((s) => s.cancelRender);
   const deleteProject = useCineStudioStore((s) => s.deleteProject);
@@ -205,6 +258,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const uploadUrlToDrive = useDriveStore((s) => s.uploadUrlToDrive);
 
   const [mobileStep, setMobileStep] = useState<'create' | 'pack' | 'import' | 'parts' | 'edit'>('create');
+  const [step4ExportTab, setStep4ExportTab] = useState<'parts' | 'viral_clips'>('parts');
   const [activePartTab, setActivePartTab] = useState<number>(0);
   const [showAdvancedTimeline, setShowAdvancedTimeline] = useState(false);
   const [showRadarModalForSceneId, setShowRadarModalForSceneId] = useState<string | null>(null);
@@ -218,10 +272,17 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [chosenMovie, setChosenMovie] = useState<CatalogMovie | null>(null);
 
   const [newPreferLang, setNewPreferLang] = useState<'ES' | 'LAT' | 'VOSE' | 'EN'>('ES');
-  const [newPartCount, setNewPartCount] = useState<1 | 2 | 3 | 4 | 5 | 6>(3);
-  const [newDurationMin, setNewDurationMin] = useState<1 | 2 | 3 | 4 | 5 | 6 | 10>(5);
+  const [newDubbingVariant, setNewDubbingVariant] = useState<CineStudioDubbingVariant>('es-ES');
+  const [newMusicMood, setNewMusicMood] = useState<CineStudioMusicMood>('none');
+  const [newAvoidHardsubs, setNewAvoidHardsubs] = useState<boolean>(true);
+  const [exportProfile, setExportProfile] = useState<CineStudioExportProfile>('viral_growth_55s');
+  const [includeViralClips, setIncludeViralClips] = useState<boolean>(true);
+  const [includeHookB, setIncludeHookB] = useState<boolean>(true);
+  const [hideMovieTitleInSeo, setHideMovieTitleInSeo] = useState<boolean>(true);
+  const [newPartCount, setNewPartCount] = useState<1 | 2 | 3 | 4 | 5 | 6>(4);
+  const [newDurationMin, setNewDurationMin] = useState<1 | 2 | 3 | 4 | 5 | 6 | 10>(4);
   const [newSpoilerFree, setNewSpoilerFree] = useState(true);
-  const [selectedVoiceId, setSelectedVoiceId] = useState<string>(defaultVoiceForLang('ES'));
+  const [selectedVoiceId, setSelectedVoiceId] = useState<string>(defaultVoiceForLang('ES', 'es-ES'));
   const [voicePreviewBusy, setVoicePreviewBusy] = useState(false);
   const [newReframeMode, setNewReframeMode] = useState<CineStudioReframeMode>('cinematic_hybrid');
   const [newSubtitlePreset, setNewSubtitlePreset] = useState<CineStudioSubtitlePreset>('viral_karaoke');
@@ -232,6 +293,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [refPackStep1Busy, setRefPackStep1Busy] = useState(false);
   const [newSrtOffsetMs, setNewSrtOffsetMs] = useState<number>(0);
   const [newSrtDriftRatio, setNewSrtDriftRatio] = useState<number>(1.0);
+  const [newSyncConfidence, setNewSyncConfidence] = useState<number | undefined>(undefined);
   const [showSafeZoneGuides, setShowSafeZoneGuides] = useState<boolean>(false);
   const [externalScriptJson, setExternalScriptJson] = useState('');
   const [rightsConfirmed, setRightsConfirmed] = useState(false);
@@ -573,6 +635,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     setLastDownloadedSubName(null);
     setNewSrtOffsetMs(0);
     setNewSrtDriftRatio(1.0);
+    setNewSyncConfidence(undefined);
     if (!chosenMovie) {
       subSearchAbortRef.current?.abort();
       setSubTracks([]);
@@ -641,8 +704,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
   const handlePreferLangChange = (nextLang: 'ES' | 'LAT' | 'VOSE' | 'EN') => {
     setNewPreferLang(nextLang);
+    const nextVariant = normalizeDubbingVariant(undefined, nextLang);
+    setNewDubbingVariant(nextVariant);
     if (!isVoiceCompatibleWithLang(selectedVoiceId, nextLang)) {
-      setSelectedVoiceId(defaultVoiceForLang(nextLang));
+      setSelectedVoiceId(defaultVoiceForLang(nextLang, nextVariant));
     }
     if (subTracks.length > 0 && chosenMovie && storyMovieKey) {
       const desired =
@@ -693,11 +758,26 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       : null;
 
   const targetPartDurationSec = useMemo(() => {
+    if (exportProfile === 'viral_growth_55s' && newDurationMin <= 4) return 55;
     if (newDurationMin <= 4) return 60;
     if (newDurationMin === 5) return 75;
     if (newDurationMin === 6) return 80;
     return 90;
-  }, [newDurationMin]);
+  }, [exportProfile, newDurationMin]);
+
+  const handleExportProfileChange = (nextProfile: CineStudioExportProfile) => {
+    setExportProfile(nextProfile);
+    if (nextProfile === 'viral_growth_55s') {
+      setNewPartCount(4);
+      setNewDurationMin(4);
+    } else if (nextProfile === 'viral_standard_75s') {
+      setNewPartCount(3);
+      setNewDurationMin(5);
+    } else {
+      setNewPartCount(3);
+      setNewDurationMin(5);
+    }
+  };
 
   const chatPromptText = useMemo(() => {
     if (!chosenMovie) return '';
@@ -708,14 +788,24 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       season: isChosenSeries ? seriesSeason : undefined,
       episode: isChosenSeries ? seriesEpisode : undefined,
       partCount: newPartCount,
+      exportProfile,
+      includeViralClips,
+      viralClipCount: includeViralClips ? 3 : 0,
+      includeHookB,
+      hideMovieTitleInSeo,
+      framing: mapReframeToV3Framing(newReframeMode),
       targetPartDurationSec,
       targetDurationMin: newDurationMin,
       lang: newPreferLang,
+      dubbingVariant: newDubbingVariant,
+      voiceId: selectedVoiceId,
       spoilerFree: newSpoilerFree,
       resolution: newResolution === '1080p' ? '1080x1920' : '720x1280',
       durationMs: activeProbedMeta?.durationMs,
       fps: activeProbedMeta?.fps,
       srtOffsetMs: newSrtOffsetMs,
+      srtDriftRatio: newSrtDriftRatio,
+      syncConfidence: newSyncConfidence,
       sourceVideoUrl: resolveExternalSourceVideoUrl(
         selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || null,
         (() => {
@@ -776,14 +866,23 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     seriesSeason,
     seriesEpisode,
     newPartCount,
+    exportProfile,
+    includeViralClips,
+    includeHookB,
+    hideMovieTitleInSeo,
+    newReframeMode,
     targetPartDurationSec,
     newDurationMin,
     newPreferLang,
+    newDubbingVariant,
+    selectedVoiceId,
     newSpoilerFree,
     newResolution,
     activeProbedMeta,
     selectedStep1SourceUrl,
     newSrtOffsetMs,
+    newSrtDriftRatio,
+    newSyncConfidence,
     lastDownloadedSubName,
     currentSubName,
     preferredSubTrack,
@@ -1133,6 +1232,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           season: isChosenSeries ? seriesSeason : undefined,
           episode: isChosenSeries ? seriesEpisode : undefined,
           lang: newPreferLang,
+          dubbingVariant: newDubbingVariant,
+          voiceId: selectedVoiceId,
+          reframeMode: newReframeMode,
+          exportProfile,
+          includeViralClips,
+          viralClipCount: includeViralClips ? 3 : 0,
+          includeHookB,
+          hideMovieTitleInSeo,
           partCount: newPartCount,
           targetPartDurationSec,
           resolution: newResolution === '1080p' ? '1080x1920' : '720x1280',
@@ -1322,14 +1429,24 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           season: isChosenSeries ? seriesSeason : undefined,
           episode: isChosenSeries ? seriesEpisode : undefined,
           partCount: newPartCount,
+          exportProfile,
+          includeViralClips,
+          viralClipCount: includeViralClips ? 3 : 0,
+          includeHookB,
+          hideMovieTitleInSeo,
+          framing: mapReframeToV3Framing(newReframeMode),
           targetPartDurationSec,
           targetDurationMin: newDurationMin,
           lang: newPreferLang,
+          dubbingVariant: newDubbingVariant,
+          voiceId: selectedVoiceId,
           spoilerFree: newSpoilerFree,
           resolution: newResolution === '1080p' ? '1080x1920' : '720x1280',
           durationMs: activeProbedMeta?.durationMs,
           fps: activeProbedMeta?.fps,
           srtOffsetMs: newSrtOffsetMs,
+          srtDriftRatio: newSrtDriftRatio,
+          syncConfidence: newSyncConfidence,
           sourceVideoUrl: resolveExternalSourceVideoUrl(
             selectedStep1SourceUrl || activeProbedMeta?.activeSource?.streamUrl || null,
             {
@@ -1575,6 +1692,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         episode: isChosenSeries ? seriesEpisode : undefined,
         poster: chosenMovie.poster,
         preferLang: newPreferLang,
+        dubbingVariant: newDubbingVariant,
+        avoidHardsubs: newAvoidHardsubs,
+        musicMood: newMusicMood,
         partCount: newPartCount,
         targetDurationMin: newDurationMin,
         timedSubtitlesText: currentSubContent,
@@ -1585,6 +1705,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         targetFps: newTargetFps,
         srtOffsetMs: newSrtOffsetMs,
         srtDriftRatio: newSrtDriftRatio,
+        syncConfidence: newSyncConfidence,
         reframeMode: newReframeMode,
         narrativeStyle: 'no_narrator',
         narrationEnabled: false,
@@ -1600,7 +1721,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         cliffhangerOutroBadge: false,
         showMovieTitle: false,
         showPartNumber: true,
-        showProgressBar: false,
+        showProgressBar: exportProfile !== 'classic',
+        exportProfile,
+        endingMode: exportProfile === 'classic' ? 'fade_black' : 'cliffhanger_cut',
+        hideMovieTitleInSeo,
+        sfxEnabled: true,
         optimizeRepeatedCamera: true,
         separateParts: true,
         combinedVideo: false,
@@ -1681,9 +1806,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           targetFps: newTargetFps,
           srtOffsetMs: newSrtOffsetMs,
           srtDriftRatio: newSrtDriftRatio,
+          syncConfidence: newSyncConfidence,
           reframeMode: newReframeMode,
           subtitlePreset: newSubtitlePreset,
           voiceId: selectedVoiceId,
+          dubbingVariant: newDubbingVariant,
+          avoidHardsubs: newAvoidHardsubs,
+          musicMood: newMusicMood,
         },
         false
       );
@@ -1718,6 +1847,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       episode: isChosenSeries ? seriesEpisode : undefined,
       poster: movie.poster,
       preferLang: newPreferLang,
+      dubbingVariant: newDubbingVariant,
+      avoidHardsubs: newAvoidHardsubs,
+      musicMood: newMusicMood,
       partCount: usingJsonScript
         ? (Math.max(1, Math.min(6, parsedExternalScriptState.parsed.parts.length)) as 1 | 2 | 3 | 4 | 5 | 6)
         : newPartCount,
@@ -1731,6 +1863,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       targetFps: newTargetFps,
       srtOffsetMs: newSrtOffsetMs,
       srtDriftRatio: newSrtDriftRatio,
+      syncConfidence: newSyncConfidence,
       reframeMode: newReframeMode,
       narrativeStyle: usingJsonScript ? 'viral_fast' : 'no_narrator',
       narrationEnabled: usingJsonScript ? parsedExternalScriptState.parsed.narratorCount > 0 : false,
@@ -1746,7 +1879,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       cliffhangerOutroBadge: false,
       showMovieTitle: false,
       showPartNumber: true,
-      showProgressBar: false,
+      showProgressBar: exportProfile !== 'classic',
+      exportProfile,
+      endingMode: exportProfile === 'classic' ? 'fade_black' : 'cliffhanger_cut',
+      hideMovieTitleInSeo,
+      sfxEnabled: true,
       optimizeRepeatedCamera: true,
       separateParts: true,
       combinedVideo: false,
@@ -1853,18 +1990,33 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           ? null
           : activeProject.outputs.parts.find((rp) => rp.partIndex === p) || null;
       const copyItem = activeProject.outputs.partSocialCopy?.find((pc) => pc.partIndex === p);
+      const partMetaItem = activeProject.partMeta?.find((pm) => pm.partNumber === p + 1);
       const hook =
         renderedPart?.tiktokHook ||
         copyItem?.tiktokHook ||
+        partMetaItem?.hookTitle ||
         `${activeProject.title} · Parte ${p + 1}/${totalParts}`;
+      const hookBTitle =
+        partMetaItem?.alternateHook?.hookTitle || copyItem?.hookBText || '';
       const caption =
         renderedPart?.tiktokCaption ||
         copyItem?.tiktokCaption ||
+        partMetaItem?.tiktokDescription ||
         `${activeProject.title} — Parte ${p + 1} de ${totalParts}.`;
-      const hashtags = renderedPart?.tiktokHashtags ||
-        copyItem?.tiktokHashtags || ['#cine', '#peliculas', `#parte${p + 1}`];
+      const hashtags =
+        renderedPart?.tiktokHashtags ||
+        copyItem?.tiktokHashtags ||
+        partMetaItem?.tiktokHashtags || ['#cine', '#peliculas', `#parte${p + 1}`];
       const pinnedComment =
-        renderedPart?.pinnedSearchComment || copyItem?.pinnedSearchComment || '';
+        renderedPart?.pinnedSearchComment ||
+        copyItem?.pinnedSearchComment ||
+        partMetaItem?.tiktokPinnedComment ||
+        '';
+      const revealComment =
+        renderedPart?.revealComment ||
+        copyItem?.revealComment ||
+        partMetaItem?.tiktokRevealComment ||
+        '';
       return {
         partIndex: p,
         partNumber: p + 1,
@@ -1876,9 +2028,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         partProgress,
         isPartActivelyRendering,
         hook,
+        hookBTitle,
+        alternateHook: partMetaItem?.alternateHook,
         caption,
         hashtags,
         pinnedComment,
+        revealComment,
       };
     });
   }, [activeProject, hasUnrenderedChanges]);
@@ -2447,10 +2602,35 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         <span className="text-zinc-200">
                           {activeProbedMeta?.fps ? `${activeProbedMeta.fps} fps` : '24 fps (ref)'}
                         </span>{' '}
+                        · Calidad:{' '}
+                        <span className="text-zinc-200">{newResolution}</span>{' '}
                         · SRT:{' '}
                         <span className={currentSubName ? 'text-emerald-300 font-semibold' : 'text-amber-200'}>
                           {currentSubName ? 'Cargado' : 'Pendiente'}
                         </span>
+                        {(typeof newSyncConfidence === 'number' ||
+                          (matchingStep1Project?.analysis?.detectedAudioStreams?.length ?? 0) > 0) && (
+                          <>
+                            {typeof newSyncConfidence === 'number' && (
+                              <>
+                                {' '}
+                                · Sync:{' '}
+                                <span className="text-emerald-300 font-semibold">
+                                  {Math.round(newSyncConfidence * 100)}%
+                                </span>
+                              </>
+                            )}
+                            {(matchingStep1Project?.analysis?.detectedAudioStreams?.length ?? 0) > 0 && (
+                              <>
+                                {' '}
+                                ·{' '}
+                                <span className="text-zinc-300">
+                                  {matchingStep1Project?.analysis?.detectedAudioStreams.length} pistas audio
+                                </span>
+                              </>
+                            )}
+                          </>
+                        )}
                       </p>
                     </div>
                     <button
@@ -2612,8 +2792,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     className="w-full min-h-[44px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-sm font-semibold text-white font-mono tabular-nums"
                   >
                     <option value={2}>2 Partes</option>
-                    <option value={3}>3 Partes (Recomendado)</option>
-                    <option value={4}>4 Partes</option>
+                    <option value={3}>3 Partes</option>
+                    <option value={4}>4 Partes (Recomendado)</option>
                     <option value={5}>5 Partes</option>
                     <option value={6}>6 Partes</option>
                   </select>
@@ -2621,7 +2801,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
                 <div>
                   <label className="text-xs font-semibold text-zinc-300 block mb-1.5">
-                    Duración por parte (60–90s)
+                    Duración por parte (50–90s)
                   </label>
                   <select
                     value={newDurationMin}
@@ -2630,8 +2810,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     }
                     className="w-full min-h-[44px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-sm font-semibold text-white font-mono tabular-nums"
                   >
-                    <option value={4}>~60s / parte</option>
-                    <option value={5}>~75s / parte (Recomendado)</option>
+                    <option value={4}>
+                      {exportProfile === 'viral_growth_55s'
+                        ? '~55s / parte (Recomendado)'
+                        : '~60s / parte'}
+                    </option>
+                    <option value={5}>~75s / parte</option>
                     <option value={6}>~80s / parte</option>
                     <option value={10}>~90s / parte</option>
                   </select>
@@ -2651,6 +2835,64 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     <option value="VOSE">VOSE (Subtítulos ES)</option>
                     <option value="EN">English (US / UK)</option>
                   </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-zinc-300 block mb-1.5" htmlFor="step1-dubbing-variant">
+                    Variante de doblaje / acento
+                  </label>
+                  <select
+                    id="step1-dubbing-variant"
+                    value={newDubbingVariant}
+                    onChange={(e) => {
+                      const nextVar = e.target.value as CineStudioDubbingVariant;
+                      setNewDubbingVariant(nextVar);
+                      setSelectedVoiceId(defaultVoiceForLang(newPreferLang, nextVar));
+                    }}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs sm:text-sm font-semibold text-white"
+                  >
+                    {DUBBING_VARIANTS.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-semibold text-zinc-300 block mb-1.5" htmlFor="step1-music-mood">
+                    Música de fondo (Ducking)
+                  </label>
+                  <select
+                    id="step1-music-mood"
+                    value={newMusicMood}
+                    onChange={(e) => setNewMusicMood(e.target.value as CineStudioMusicMood)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs sm:text-sm font-semibold text-white"
+                  >
+                    {MUSIC_MOODS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex items-end">
+                  <button
+                    type="button"
+                    onClick={() => setNewAvoidHardsubs((v) => !v)}
+                    aria-pressed={newAvoidHardsubs}
+                    className={`w-full min-h-[44px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                      newAvoidHardsubs
+                        ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                        : 'bg-[#07080D] border-white/[0.12] text-zinc-400'
+                    }`}
+                  >
+                    <Subtitles className="w-4 h-4 shrink-0" />
+                    <span>{newAvoidHardsubs ? 'Evitar hardsubs: Sí' : 'Evitar hardsubs: No'}</span>
+                  </button>
                 </div>
               </div>
 
@@ -2954,6 +3196,20 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         onChangeOffsetMs={setNewSrtOffsetMs}
                         onChangeDriftRatio={setNewSrtDriftRatio}
                         videoDurationMs={activeProbedMeta?.durationMs}
+                        syncConfidence={newSyncConfidence}
+                        projectId={matchingStep1Project?.id}
+                        sourceUrl={
+                          selectedStep1SourceUrl ||
+                          activeProbedMeta?.activeSource?.streamUrl ||
+                          undefined
+                        }
+                        preferLang={newPreferLang}
+                        onAutoCalibrateResult={(res) => {
+                          setNewSyncConfidence(res.syncConfidence);
+                          notify(
+                            `SRT auto-calibrado (${res.srtOffsetMs >= 0 ? `+${res.srtOffsetMs}` : res.srtOffsetMs} ms · deriva ${res.srtDriftRatio.toFixed(4)} · confianza ${Math.round(res.syncConfidence * 100)}%).`
+                          );
+                        }}
                       />
                     </div>
                   )}
@@ -3005,6 +3261,148 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           {/* STEP 2 ONLY: Instant Lightweight Script Pack (.MD todo-en-uno + .ZIP) + Optional Collapsed Visual Pack */}
           {mobileStep === 'pack' && chosenMovie && (
             <div className="space-y-4">
+              {/* Perfil Viral y Opciones del Paquete */}
+              <div className="rounded-xl bg-[#07080D] border border-white/[0.1] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-white">
+                      Perfil Viral y Opciones del Paquete
+                    </h4>
+                    <p className="text-xs text-zinc-400">
+                      Define ritmo, duración objetivo y productos extra que pedirá el Prompt V3.
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-mono text-emerald-300 tabular-nums">
+                    {newPartCount} partes · ~{targetPartDurationSec}s · {newResolution}
+                  </span>
+                </div>
+
+                <div
+                  role="radiogroup"
+                  aria-label="Perfil viral de exportación"
+                  className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+                >
+                  {(
+                    [
+                      {
+                        id: 'viral_growth_55s' as const,
+                        title: 'Viral Crecimiento',
+                        sub: '50–60 s · 4 partes · Recomendado',
+                      },
+                      {
+                        id: 'viral_standard_75s' as const,
+                        title: 'Viral Estándar',
+                        sub: '65–85 s · 3 partes',
+                      },
+                      {
+                        id: 'classic' as const,
+                        title: 'Clásico',
+                        sub: 'Ritmo tradicional',
+                      },
+                    ]
+                  ).map((prof) => {
+                    const selected = exportProfile === prof.id;
+                    return (
+                      <button
+                        key={prof.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => handleExportProfileChange(prof.id)}
+                        className={`min-h-[54px] px-3 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-emerald-500/15 border-emerald-400/55 text-white'
+                            : 'bg-[#0B0D14] border-white/[0.08] hover:bg-white/[0.06] text-zinc-300'
+                        }`}
+                      >
+                        <p className="text-xs font-bold truncate">{prof.title}</p>
+                        <p className="text-[11px] text-zinc-400 truncate mt-0.5 tabular-nums">
+                          {prof.sub}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="button"
+                    aria-pressed={includeViralClips}
+                    onClick={() => setIncludeViralClips((v) => !v)}
+                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                      includeViralClips
+                        ? 'bg-rose-500/15 border-rose-400/50 text-rose-100'
+                        : 'bg-[#0B0D14] border-white/[0.1] text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <Flame className="w-3.5 h-3.5 shrink-0" />
+                    <span>Incluir Top 3 Escenas Virales</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={includeHookB}
+                    onClick={() => setIncludeHookB((v) => !v)}
+                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                      includeHookB
+                        ? 'bg-sky-500/15 border-sky-400/50 text-sky-100'
+                        : 'bg-[#0B0D14] border-white/[0.1] text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <Split className="w-3.5 h-3.5 shrink-0" />
+                    <span>Incluir Gancho B (Test A/B)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={hideMovieTitleInSeo}
+                    onClick={() => setHideMovieTitleInSeo((v) => !v)}
+                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                      hideMovieTitleInSeo
+                        ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-100'
+                        : 'bg-[#0B0D14] border-white/[0.1] text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>Ocultar título en SEO</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={newResolution === '1080p'}
+                    onClick={() =>
+                      setNewResolution((prev) => (prev === '1080p' ? '720p' : '1080p'))
+                    }
+                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                      newResolution === '1080p'
+                        ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-100'
+                        : 'bg-[#0B0D14] border-white/[0.1] text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <Film className="w-3.5 h-3.5 shrink-0" />
+                    <span>Calidad 1080p HD</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={newAvoidHardsubs}
+                    onClick={() => setNewAvoidHardsubs((v) => !v)}
+                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors ${
+                      newAvoidHardsubs
+                        ? 'bg-emerald-500/15 border-emerald-400/50 text-emerald-100'
+                        : 'bg-[#0B0D14] border-white/[0.1] text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <Subtitles className="w-3.5 h-3.5 shrink-0" />
+                    <span>Evitar hardsubs</span>
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-zinc-400">
+                  El LightPack incluye picos de diálogo del .SRT (dialoguePeaks) y pre-calibración automática de audio (&lt;9s).
+                </p>
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {/* Primary Recommended: single .MD file */}
                 <div className="rounded-xl bg-[#070C0B] border border-emerald-400/35 p-4 flex flex-col justify-between gap-4">
@@ -3284,37 +3682,52 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   className="w-full rounded-xl bg-black/50 border border-white/[0.12] focus:border-emerald-400/60 p-3.5 text-xs font-mono text-zinc-100 placeholder:text-zinc-500 focus:outline-none leading-relaxed"
                 />
 
-                {parsedExternalScriptState.kind === 'valid' && (
-                  <div className="px-4 py-3 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-xs text-emerald-100 space-y-1">
-                    <p className="font-semibold text-emerald-200">
-                      ✓ Guion válido ·{' '}
-                      {parsedExternalScriptState.parsed.migratedFrom
-                        ? `V${parsedExternalScriptState.parsed.migratedFrom} → V3`
-                        : `JSON V${parsedExternalScriptState.parsed.schemaVersion}`}{' '}
-                      · {parsedExternalScriptState.parsed.parts.length}{' '}
-                      {parsedExternalScriptState.parsed.parts.length === 1 ? 'parte' : 'partes'} ·{' '}
-                      {parsedExternalScriptState.parsed.narratorCount} narraciones +{' '}
-                      {parsedExternalScriptState.parsed.clipCount} clips (~
-                      {formatSecClock(parsedExternalScriptState.parsed.estimatedDurationSec)})
-                    </p>
-                    <p className="text-xs text-zinc-300">
-                      Planos verificados:{' '}
-                      <strong className="text-emerald-300 tabular-nums">
-                        {parsedExternalScriptState.parsed.verifiedShotsCount ?? 0}
-                      </strong>{' '}
-                      · Sin verificar:{' '}
-                      <strong className="text-amber-200 tabular-nums">
-                        {parsedExternalScriptState.parsed.unverifiedShotsCount ?? 0}
-                      </strong>
-                      . En el paso siguiente podrás previsualizarlos antes de exportar.
-                    </p>
-                    {parsedExternalScriptState.parsed.warnings.length > 0 && (
-                      <p className="text-xs text-amber-200 pt-0.5">
-                        {parsedExternalScriptState.parsed.warnings[0]}
+                {parsedExternalScriptState.kind === 'valid' && (() => {
+                  const pData = parsedExternalScriptState.parsed;
+                  const hookBCount = pData.parts.filter((p) => Boolean(p.alternateHook)).length;
+                  const viralClipCount = pData.viralClips?.length ?? 0;
+                  const effectiveProfile = pData.exportProfile || exportProfile;
+                  const qaErrors = (pData.v3Issues || []).filter((i) => i.severity === 'error').length;
+                  const qaWarnings = (pData.v3Issues || []).filter((i) => i.severity === 'warning').length;
+                  return (
+                    <div className="px-4 py-3 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-xs text-emerald-100 space-y-1">
+                      <p className="font-semibold text-emerald-200 tabular-nums">
+                        ✓ Guion válido ·{' '}
+                        {pData.migratedFrom
+                          ? `V${pData.migratedFrom} → V3`
+                          : `JSON V${pData.schemaVersion}`}{' '}
+                        · {pData.parts.length}{' '}
+                        {pData.parts.length === 1 ? 'parte' : 'partes'} ·{' '}
+                        {pData.narratorCount} narraciones + {pData.clipCount} clips (~
+                        {formatSecClock(pData.estimatedDurationSec)})
                       </p>
-                    )}
-                  </div>
-                )}
+                      <p className="text-xs text-zinc-300 tabular-nums">
+                        Perfil:{' '}
+                        <strong className="text-white">{effectiveProfile}</strong> · Gancho B (A/B):{' '}
+                        <strong className="text-sky-300">{hookBCount}</strong> · Clips virales:{' '}
+                        <strong className="text-rose-300">{viralClipCount}</strong> · Planos verificados:{' '}
+                        <strong className="text-emerald-300">
+                          {pData.verifiedShotsCount ?? 0}
+                        </strong>{' '}
+                        · Sin verificar:{' '}
+                        <strong className="text-amber-200">
+                          {pData.unverifiedShotsCount ?? 0}
+                        </strong>
+                      </p>
+                      {(qaErrors > 0 || qaWarnings > 0) && (
+                        <p className="text-xs text-amber-200 tabular-nums">
+                          QA V3: {qaErrors} {qaErrors === 1 ? 'error' : 'errores'} · {qaWarnings}{' '}
+                          {qaWarnings === 1 ? 'aviso' : 'avisos'}
+                        </p>
+                      )}
+                      {pData.warnings.length > 0 && (
+                        <p className="text-xs text-amber-200 pt-0.5">
+                          {pData.warnings[0]}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {parsedExternalScriptState.kind === 'error' && (
                   <p className="px-4 py-3 rounded-xl bg-rose-500/12 border border-rose-400/35 text-xs text-rose-200 leading-relaxed">
@@ -3674,6 +4087,162 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   )}
                 </div>
 
+                {activeProject.analysis?.detectedAudioStreams &&
+                  activeProject.analysis.detectedAudioStreams.length > 1 && (
+                    <div className="pt-1 border-t border-white/[0.06]">
+                      <label
+                        className="text-[10px] font-semibold text-zinc-400 block mb-1"
+                        htmlFor="step4-audio-stream"
+                      >
+                        Pista de audio del vídeo ({activeProject.analysis.detectedAudioStreams.length} detectadas)
+                      </label>
+                      <select
+                        id="step4-audio-stream"
+                        value={
+                          activeProject.selectedAudioStreamIndex ??
+                          activeProject.analysis.detectedAudioStreams[0].index
+                        }
+                        disabled={isRendering}
+                        onChange={(e) => {
+                          const idx = Number(e.target.value);
+                          if (Number.isFinite(idx)) {
+                            void patchProject({ selectedAudioStreamIndex: idx }, false);
+                            notify(`Pista de audio #${idx} seleccionada.`);
+                          }
+                        }}
+                        className="w-full min-h-8 px-2 rounded-lg bg-[#0B0D14] border border-white/[0.12] text-[11px] font-semibold text-zinc-100 disabled:opacity-50"
+                      >
+                        {activeProject.analysis.detectedAudioStreams.map((stream) => (
+                          <option key={stream.index} value={stream.index}>
+                            Pista #{stream.index} · {stream.lang.toUpperCase()} ({stream.codec})
+                            {'title' in stream && typeof (stream as { title?: string }).title === 'string' && (stream as { title?: string }).title
+                              ? ` — ${(stream as { title?: string }).title}`
+                              : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                <div className="pt-1.5 border-t border-white/[0.06] space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[10px] text-zinc-400 font-mono">
+                      SRT: {(activeProject.srtOffsetMs ?? 0) >= 0 ? `+${activeProject.srtOffsetMs ?? 0}` : activeProject.srtOffsetMs} ms · deriva {(activeProject.srtDriftRatio ?? 1).toFixed(4)}
+                      {typeof activeProject.syncConfidence === 'number'
+                        ? ` · conf ${Math.round(activeProject.syncConfidence * 100)}%`
+                        : ''}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={syncCheckLoading || isRendering}
+                      onClick={() =>
+                        void checkSyncTwoPoint().then((r) => {
+                          if (!r.ok && r.error) notify(r.error);
+                        })
+                      }
+                      className="min-h-8 px-2.5 rounded-lg bg-sky-600/25 hover:bg-sky-600/35 border border-sky-400/40 text-[11px] font-bold text-sky-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      {syncCheckLoading ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Play className="w-3 h-3" />
+                      )}
+                      <span>{syncCheckLoading ? 'Generando 2 puntos…' : 'Comprobar sync (2 puntos)'}</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div>
+                      <label className="block text-[10px] text-zinc-500 mb-0.5" htmlFor="step4-srt-offset">
+                        Offset SRT (ms)
+                      </label>
+                      <input
+                        id="step4-srt-offset"
+                        type="number"
+                        step={100}
+                        min={-600000}
+                        max={600000}
+                        value={activeProject.srtOffsetMs ?? 0}
+                        disabled={isRendering}
+                        onChange={(e) => {
+                          const v = Math.round(Number(e.target.value) || 0);
+                          void patchProject({ srtOffsetMs: v }, false);
+                        }}
+                        className="w-full min-h-7 px-2 rounded bg-[#0B0D14] border border-white/[0.1] text-[11px] font-mono text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-zinc-500 mb-0.5" htmlFor="step4-srt-drift">
+                        Deriva FPS
+                      </label>
+                      <input
+                        id="step4-srt-drift"
+                        type="number"
+                        step={0.0005}
+                        min={0.94}
+                        max={1.06}
+                        value={activeProject.srtDriftRatio ?? 1.0}
+                        disabled={isRendering}
+                        onChange={(e) => {
+                          const v = Number(e.target.value);
+                          if (Number.isFinite(v) && v > 0) {
+                            void patchProject({ srtDriftRatio: v }, false);
+                          }
+                        }}
+                        className="w-full min-h-7 px-2 rounded bg-[#0B0D14] border border-white/[0.1] text-[11px] font-mono text-white"
+                      />
+                    </div>
+                  </div>
+
+                  {syncCheckResult && (
+                    <div
+                      className="rounded-lg bg-black/45 border border-sky-400/35 p-2 space-y-2"
+                      data-testid="sync-check-2pt-panel"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold text-sky-200 uppercase">
+                          Verificación audiovisual (Inicio + Final)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={clearSyncCheckResult}
+                          className="text-[10px] text-zinc-400 hover:text-white cursor-pointer"
+                        >
+                          Cerrar
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <p className="text-[10px] font-mono text-zinc-300 truncate">
+                            Punto 1 ({formatSecClock(syncCheckResult.earlySec)}): {syncCheckResult.earlyLine}
+                          </p>
+                          <video
+                            key={syncCheckResult.earlyUrl}
+                            src={syncCheckResult.earlyUrl}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="w-full rounded-lg bg-black aspect-[9/16] max-h-48 object-contain"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <p className="text-[10px] font-mono text-zinc-300 truncate">
+                            Punto 2 ({formatSecClock(syncCheckResult.lateSec)}): {syncCheckResult.lateLine}
+                          </p>
+                          <video
+                            key={syncCheckResult.lateUrl}
+                            src={syncCheckResult.lateUrl}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="w-full rounded-lg bg-black aspect-[9/16] max-h-48 object-contain"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 {switchingSource && (
                   <p className="text-[11px] text-emerald-300 inline-flex items-center gap-1.5">
                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -3808,8 +4377,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               <div className="rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="font-display font-bold text-base text-white">
-                      {activeProject.partCount} partes listas · 9:16
+                    <h3 className="font-display font-bold text-base text-white tabular-nums">
+                      {step4ExportTab === 'parts'
+                        ? `${activeProject.partCount} partes listas · 9:16`
+                        : `Top ${activeProject.viralClips?.length || 0} clips virales · 9:16`}
                     </h3>
                     <p className="text-xs text-zinc-400">
                       Audio original preservado · Motor local FFmpeg + PCM Beat Sync
@@ -3826,7 +4397,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           'zip'
                         )
                       }
-                      className="min-h-[42px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                      className="min-h-[42px] px-3.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-bold text-white inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       {downloadingKey === 'zip' ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -3838,246 +4409,701 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   )}
                 </div>
 
-                <div className="space-y-2.5">
-                  {partCards.map((card) => {
-                    const pKey = `part-${card.partNumber}`;
-                    const isCopied = copiedPartKey === pKey;
-                    const isSharing = sharingPartKey === pKey;
-                    const rendered = card.renderedPart;
-                    const durationSec = rendered?.durationSec || card.estimatedSec;
+                {/* Accessible Step 4 Product Tabs */}
+                <div
+                  role="tablist"
+                  aria-label="Productos exportables de CineStudio Pro"
+                  className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#07080D] border border-white/[0.08]"
+                >
+                  <button
+                    id="step4-tab-parts"
+                    type="button"
+                    role="tab"
+                    aria-selected={step4ExportTab === 'parts'}
+                    onClick={() => setStep4ExportTab('parts')}
+                    className={`min-h-[40px] px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+                      step4ExportTab === 'parts'
+                        ? 'bg-rose-600 text-white'
+                        : 'text-zinc-300 hover:text-white hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <Film className="w-3.5 h-3.5 shrink-0" />
+                    <span className="tabular-nums">
+                      Partes del Resumen ({activeProject.partCount})
+                    </span>
+                  </button>
+                  <button
+                    id="step4-tab-viral-clips"
+                    type="button"
+                    role="tab"
+                    aria-selected={step4ExportTab === 'viral_clips'}
+                    onClick={() => setStep4ExportTab('viral_clips')}
+                    className={`min-h-[40px] px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
+                      step4ExportTab === 'viral_clips'
+                        ? 'bg-rose-600 text-white'
+                        : 'text-zinc-300 hover:text-white hover:bg-white/[0.05]'
+                    }`}
+                  >
+                    <Flame className="w-3.5 h-3.5 shrink-0" />
+                    <span className="tabular-nums">
+                      Top 3 Clips Virales ({activeProject.viralClips?.length || 0})
+                    </span>
+                  </button>
+                </div>
 
-                    return (
-                      <div
-                        key={pKey}
-                        className={`rounded-2xl border p-3.5 space-y-2.5 transition-colors ${
-                          card.partIndex === activePartTab
-                            ? 'bg-[#0E101A] border-rose-500/45'
-                            : 'bg-[#07080D] border-white/[0.08]'
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
-                            <span className="font-mono text-xs sm:text-sm font-black text-rose-400 whitespace-nowrap">
-                              PARTE {card.partNumber}/{card.totalParts}
-                            </span>
-                            <span className="text-zinc-600" aria-hidden="true">·</span>
-                            <span className="font-mono text-xs text-emerald-300 font-semibold tabular-nums whitespace-nowrap">
-                              {rendered ? '' : '~'}
-                              {formatSecClock(durationSec)}
-                            </span>
-                            {rendered && (
-                              <span className="font-mono text-xs text-zinc-400 tabular-nums whitespace-nowrap">
-                                · {(rendered.sizeBytes / (1024 * 1024)).toFixed(1)} MB
+                {step4ExportTab === 'parts' ? (
+                  <div className="space-y-2.5" role="tabpanel" aria-labelledby="step4-tab-parts">
+                    {partCards.map((card) => {
+                      const pKey = `part-${card.partNumber}`;
+                      const isCopied = copiedPartKey === pKey;
+                      const isSharing = sharingPartKey === pKey;
+                      const rendered = card.renderedPart;
+                      const durationSec = rendered?.durationSec || card.estimatedSec;
+                      const isHookBBusy = hookBRenderingPart === card.partNumber;
+                      const isCoverBusy = coverExportingPart === card.partNumber;
+
+                      return (
+                        <div
+                          key={pKey}
+                          className={`rounded-2xl border p-3.5 space-y-2.5 transition-colors ${
+                            card.partIndex === activePartTab
+                              ? 'bg-[#0E101A] border-rose-500/45'
+                              : 'bg-[#07080D] border-white/[0.08]'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                              <span className="font-mono text-xs sm:text-sm font-black text-rose-400 whitespace-nowrap">
+                                PARTE {card.partNumber}/{card.totalParts}
                               </span>
+                              <span className="text-zinc-600" aria-hidden="true">·</span>
+                              <span className="font-mono text-xs text-emerald-300 font-semibold tabular-nums whitespace-nowrap">
+                                {rendered ? '' : '~'}
+                                {formatSecClock(durationSec)}
+                              </span>
+                              {rendered && (
+                                <span className="font-mono text-xs text-zinc-400 tabular-nums whitespace-nowrap">
+                                  · {(rendered.sizeBytes / (1024 * 1024)).toFixed(1)} MB
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              {rendered ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActivePartTab(card.partIndex);
+                                    setActiveRenderedPartUrl(rendered.videoUrl);
+                                    setMonitorMode('rendered');
+                                  }}
+                                  className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <Play className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                                  <span>Ver</span>
+                                </button>
+                              ) : (
+                                <span className="text-[11px] text-zinc-400 whitespace-nowrap tabular-nums">
+                                  {card.sceneCount} tomas
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                disabled={isRendering || renderStarting}
+                                onClick={() => void startRender({ partNumber: card.partNumber })}
+                                title={`Re-renderizar solo la Parte ${card.partNumber}`}
+                                className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] disabled:opacity-40 border border-white/[0.1] text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                {card.isPartActivelyRendering ||
+                                (renderStarting && renderRequestedPart === card.partNumber) ? (
+                                  <Loader2 className="w-3 h-3 text-sky-400 shrink-0 animate-spin" />
+                                ) : (
+                                  <RefreshCw className="w-3 h-3 text-sky-400 shrink-0" />
+                                )}
+                                <span>Re-render P{card.partNumber}</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Hook A & Hook B summary */}
+                          <div className="space-y-0.5 text-xs">
+                            <p className="text-white font-semibold leading-snug">
+                              Gancho A: {card.hook}
+                            </p>
+                            {card.hookBTitle && (
+                              <p className="text-sky-200/90 text-[11px] leading-snug">
+                                Gancho B (A/B): {card.hookBTitle}
+                              </p>
                             )}
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
+
+                          {/* Hook B fast render & PNG Cover controls */}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={hookBRenderingPart !== null || isRendering}
+                              onClick={() =>
+                                void renderPartHookB(card.partNumber).then((res) => {
+                                  if (!res.ok) {
+                                    notify(res.error || 'No se pudo generar Hook B.');
+                                    return;
+                                  }
+                                  notify(
+                                    res.usedCachedTail
+                                      ? 'Hook B listo en segundos (reutilizó cola en caché).'
+                                      : 'Hook B generado.'
+                                  );
+                                })
+                              }
+                              className="min-h-[34px] px-2.5 rounded-lg bg-sky-500/12 hover:bg-sky-500/20 disabled:opacity-40 border border-sky-400/30 text-[11px] font-semibold text-sky-100 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              {isHookBBusy ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                              ) : (
+                                <Split className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                              )}
+                              <span>
+                                {isHookBBusy ? 'Generando Hook B…' : 'Renderizar Hook B (rápido)'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={coverExportingPart !== null || isRendering}
+                              onClick={() =>
+                                void exportPartCoverPng(card.partNumber).then((res) => {
+                                  if (!res.ok) {
+                                    notify(res.error || 'No se pudo exportar la portada PNG.');
+                                    return;
+                                  }
+                                  notify(`Portada PNG lista para Parte ${card.partNumber}.`);
+                                })
+                              }
+                              className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] disabled:opacity-40 border border-white/[0.1] text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              {isCoverBusy ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                              ) : (
+                                <ImageIcon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                              )}
+                              <span>
+                                {isCoverBusy ? 'Exportando PNG…' : 'Exportar portada PNG'}
+                              </span>
+                            </button>
+
+                            {rendered?.hookBVideoUrl && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActivePartTab(card.partIndex);
+                                    setActiveRenderedPartUrl(rendered.hookBVideoUrl || null);
+                                    setMonitorMode('rendered');
+                                  }}
+                                  className="min-h-[34px] px-2.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/30 border border-sky-400/40 text-[11px] font-semibold text-sky-100 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <Play className="w-3 h-3 shrink-0" />
+                                  <span>Ver B</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={downloadingKey === `${pKey}-hookb`}
+                                  onClick={() =>
+                                    void handleVerifiedDownload(
+                                      rendered.hookBVideoUrl || '',
+                                      rendered.hookBFileName || `Parte_${card.partNumber}_HookB.mp4`,
+                                      `${pKey}-hookb`
+                                    )
+                                  }
+                                  className="min-h-[34px] px-2.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-400/40 text-[11px] font-semibold text-emerald-100 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <Download className="w-3 h-3 shrink-0" />
+                                  <span>MP4 Hook B</span>
+                                </button>
+                              </>
+                            )}
+
+                            {rendered?.coverPngUrl && (
+                              <button
+                                type="button"
+                                disabled={downloadingKey === `${pKey}-cover`}
+                                onClick={() =>
+                                  void handleVerifiedDownload(
+                                    rendered.coverPngUrl || '',
+                                    rendered.coverPngFileName || `Portada_${card.partNumber}.png`,
+                                    `${pKey}-cover`
+                                  )
+                                }
+                                className="min-h-[34px] px-2.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-[11px] font-semibold text-amber-100 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                <Download className="w-3 h-3 shrink-0" />
+                                <span>Portada PNG</span>
+                              </button>
+                            )}
+                          </div>
+
+                          {rendered?.coverPngUrl && (
+                            <div className="flex items-center gap-3 rounded-lg bg-black/35 border border-white/[0.06] p-2">
+                              <img
+                                src={rendered.coverPngUrl}
+                                alt={`Portada Parte ${card.partNumber}`}
+                                className="w-11 h-20 object-cover rounded border border-white/10 shrink-0 bg-black"
+                              />
+                              <div className="min-w-0 text-[11px] text-zinc-300 space-y-0.5">
+                                <p className="font-semibold text-white truncate">
+                                  {rendered.coverPngFileName || `Portada_${card.partNumber}.png`}
+                                </p>
+                                <p className="text-zinc-400">
+                                  Miniatura vertical 9:16 con banner lista para TikTok / Reels.
+                                </p>
+                              </div>
+                            </div>
+                          )}
+
+                          {card.isPartActivelyRendering && card.partProgress && (
+                            <div className="rounded-xl bg-white/[0.04] border border-sky-400/30 p-2.5 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2 text-[11px]">
+                                <span className="text-sky-100 truncate">
+                                  {card.partProgress.message}
+                                </span>
+                                <span className="font-mono font-bold text-sky-300 tabular-nums shrink-0">
+                                  {card.partProgress.progressPct}%
+                                </span>
+                              </div>
+                              <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                                <div
+                                  style={{
+                                    width: `${Math.min(100, Math.max(2, card.partProgress.progressPct))}%`,
+                                  }}
+                                  className="h-full bg-gradient-to-r from-sky-400 via-[#9146FF] to-rose-400 transition-all duration-300"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {card.partProgress?.status === 'failed' && !card.isPartActivelyRendering && (
+                            <div
+                              role="alert"
+                              className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-2.5 py-2 text-[11px] text-rose-200 flex items-start gap-1.5"
+                            >
+                              <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
+                              <span className="break-words leading-snug">
+                                {card.partProgress.error || card.partProgress.message}
+                              </span>
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                            <button
+                              type="button"
+                              disabled={isSharing || card.isPartActivelyRendering || !rendered}
+                              onClick={() => void handleSharePart(card)}
+                              className="sm:col-span-6 min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                            >
+                              {isSharing || card.isPartActivelyRendering ? (
+                                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                              ) : (
+                                <Share2 className="w-4 h-4 shrink-0" />
+                              )}
+                              <span>
+                                {rendered
+                                  ? `Compartir parte ${card.partNumber}`
+                                  : card.isPartActivelyRendering
+                                    ? `Renderizando P${card.partNumber} (${card.partProgress?.progressPct ?? 0}%)`
+                                    : card.partProgress?.status === 'failed'
+                                      ? `Error en parte ${card.partNumber}`
+                                      : 'Exportación pendiente'}
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleCopyPartText(pKey, card.hook, card.caption, card.hashtags)
+                              }
+                              className={`sm:col-span-3 min-h-[44px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                                isCopied
+                                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                                  : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.1] text-zinc-200'
+                              }`}
+                            >
+                              {isCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                              <span>{isCopied ? 'Copiado' : 'Copiar TikTok'}</span>
+                            </button>
+
                             {rendered ? (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setActivePartTab(card.partIndex);
-                                  setActiveRenderedPartUrl(rendered.videoUrl);
-                                  setMonitorMode('rendered');
-                                }}
-                                className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                disabled={downloadingKey === pKey}
+                                onClick={() =>
+                                  void handleVerifiedDownload(rendered.videoUrl, rendered.fileName, pKey)
+                                }
+                                className="sm:col-span-3 min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                               >
-                                <Play className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                                <span>Ver</span>
+                                {downloadingKey === pKey ? (
+                                  <Loader2 className="w-4 h-4 animate-spin" />
+                                ) : (
+                                  <Download className="w-4 h-4" />
+                                )}
+                                <span>MP4</span>
                               </button>
                             ) : (
-                              <span className="text-[11px] text-zinc-400 whitespace-nowrap">{card.sceneCount} tomas</span>
+                              <button
+                                type="button"
+                                onClick={() => setMobileStep('edit')}
+                                className="sm:col-span-3 min-h-[44px] px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-zinc-200 text-xs font-semibold cursor-pointer"
+                              >
+                                Editar
+                              </button>
                             )}
-                            <button
-                              type="button"
-                              disabled={isRendering || renderStarting}
-                              onClick={() => void startRender({ partNumber: card.partNumber })}
-                              title={`Re-renderizar solo la Parte ${card.partNumber}`}
-                              className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] disabled:opacity-40 border border-white/[0.1] text-[11px] font-semibold text-zinc-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                            >
-                              {card.isPartActivelyRendering ||
-                              (renderStarting && renderRequestedPart === card.partNumber) ? (
-                                <Loader2 className="w-3 h-3 text-sky-400 shrink-0 animate-spin" />
-                              ) : (
-                                <RefreshCw className="w-3 h-3 text-sky-400 shrink-0" />
-                              )}
-                              <span>Re-render P{card.partNumber}</span>
-                            </button>
                           </div>
-                        </div>
 
-                        {card.isPartActivelyRendering && card.partProgress && (
-                          <div className="rounded-xl bg-white/[0.04] border border-sky-400/30 p-2.5 space-y-1.5">
-                            <div className="flex items-center justify-between gap-2 text-[11px]">
-                              <span className="text-sky-100 truncate">
-                                {card.partProgress.message}
+                          <div className="rounded-xl bg-black/35 border border-white/[0.06] p-2.5 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                                SEO TikTok · Listo para pegar
                               </span>
-                              <span className="font-mono font-bold text-sky-300 tabular-nums shrink-0">
-                                {card.partProgress.progressPct}%
-                              </span>
-                            </div>
-                            <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
-                              <div
-                                style={{
-                                  width: `${Math.min(100, Math.max(2, card.partProgress.progressPct))}%`,
-                                }}
-                                className="h-full bg-gradient-to-r from-sky-400 via-[#9146FF] to-rose-400 transition-all duration-300"
-                              />
-                            </div>
-                          </div>
-                        )}
-
-                        {card.partProgress?.status === 'failed' && !card.isPartActivelyRendering && (
-                          <div
-                            role="alert"
-                            className="rounded-xl bg-rose-500/15 border border-rose-500/40 px-2.5 py-2 text-[11px] text-rose-200 flex items-start gap-1.5"
-                          >
-                            <AlertTriangle className="w-3.5 h-3.5 text-rose-400 shrink-0 mt-0.5" />
-                            <span className="break-words leading-snug">
-                              {card.partProgress.error || card.partProgress.message}
-                            </span>
-                          </div>
-                        )}
-
-                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                          <button
-                            type="button"
-                            disabled={isSharing || card.isPartActivelyRendering || !rendered}
-                            onClick={() => void handleSharePart(card)}
-                            className="sm:col-span-6 min-h-[44px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
-                          >
-                            {isSharing || card.isPartActivelyRendering ? (
-                              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                            ) : (
-                              <Share2 className="w-4 h-4 shrink-0" />
-                            )}
-                            <span>
-                              {rendered
-                                ? `Compartir parte ${card.partNumber}`
-                                : card.isPartActivelyRendering
-                                  ? `Renderizando P${card.partNumber} (${card.partProgress?.progressPct ?? 0}%)`
-                                  : card.partProgress?.status === 'failed'
-                                    ? `Error en parte ${card.partNumber}`
-                                    : 'Exportación pendiente'}
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleCopyPartText(pKey, card.hook, card.caption, card.hashtags)
-                            }
-                            className={`sm:col-span-3 min-h-[44px] px-3 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                              isCopied
-                                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                                : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.1] text-zinc-200'
-                            }`}
-                          >
-                            {isCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                            <span>{isCopied ? 'Copiado' : 'Copiar TikTok'}</span>
-                          </button>
-
-                          {rendered ? (
-                            <button
-                              type="button"
-                              disabled={downloadingKey === pKey}
-                              onClick={() =>
-                                void handleVerifiedDownload(rendered.videoUrl, rendered.fileName, pKey)
-                              }
-                              className="sm:col-span-3 min-h-[44px] px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                            >
-                              {downloadingKey === pKey ? (
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                              ) : (
-                                <Download className="w-4 h-4" />
-                              )}
-                              <span>MP4</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => setMobileStep('edit')}
-                              className="sm:col-span-3 min-h-[44px] px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.1] text-zinc-200 text-xs font-semibold cursor-pointer"
-                            >
-                              Editar
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="rounded-xl bg-black/35 border border-white/[0.06] p-2.5 space-y-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                              SEO TikTok · Listo para pegar
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleCopyRawText(
-                                  `${pKey}-tags`,
-                                  card.hashtags.join(' '),
-                                  'Hashtags copiados.'
-                                )
-                              }
-                              className={`px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer border ${
-                                copiedPartKey === `${pKey}-tags`
-                                  ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
-                                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300'
-                              }`}
-                            >
-                              {copiedPartKey === `${pKey}-tags` ? (
-                                <Check className="w-3 h-3" />
-                              ) : (
-                                <Copy className="w-3 h-3" />
-                              )}
-                              <span>{copiedPartKey === `${pKey}-tags` ? 'Copiado' : 'Hashtags'}</span>
-                            </button>
-                          </div>
-
-                          <p className="text-xs text-zinc-200 leading-relaxed whitespace-pre-line">
-                            {card.caption}
-                          </p>
-
-                          {card.hashtags.length > 0 && (
-                            <p className="text-[11px] font-medium text-sky-300/90 leading-relaxed break-words">
-                              {card.hashtags.join(' ')}
-                            </p>
-                          )}
-
-                          {card.pinnedComment && (
-                            <div className="pt-1.5 border-t border-white/[0.06] flex items-start justify-between gap-2">
-                              <p className="text-[11px] text-amber-200/90 leading-snug min-w-0">
-                                <span className="font-bold text-amber-300">Lupa / Comentario fijado: </span>
-                                {card.pinnedComment}
-                              </p>
                               <button
                                 type="button"
                                 onClick={() =>
                                   void handleCopyRawText(
-                                    `${pKey}-pin`,
-                                    card.pinnedComment,
-                                    'Comentario fijado copiado.'
+                                    `${pKey}-tags`,
+                                    card.hashtags.join(' '),
+                                    'Hashtags copiados.'
                                   )
                                 }
-                                className={`shrink-0 px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer border ${
-                                  copiedPartKey === `${pKey}-pin`
+                                className={`px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer border ${
+                                  copiedPartKey === `${pKey}-tags`
                                     ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
-                                    : 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-400/25 text-amber-200'
+                                    : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300'
                                 }`}
                               >
-                                {copiedPartKey === `${pKey}-pin` ? (
+                                {copiedPartKey === `${pKey}-tags` ? (
                                   <Check className="w-3 h-3" />
                                 ) : (
                                   <Copy className="w-3 h-3" />
                                 )}
-                                <span>{copiedPartKey === `${pKey}-pin` ? 'Copiado' : 'Copiar'}</span>
+                                <span>{copiedPartKey === `${pKey}-tags` ? 'Copiado' : 'Hashtags'}</span>
                               </button>
                             </div>
-                          )}
+
+                            <p className="text-xs text-zinc-200 leading-relaxed whitespace-pre-line">
+                              {card.caption}
+                            </p>
+
+                            {card.hashtags.length > 0 && (
+                              <p className="text-[11px] font-medium text-sky-300/90 leading-relaxed break-words">
+                                {card.hashtags.join(' ')}
+                              </p>
+                            )}
+
+                            {card.pinnedComment && (
+                              <div className="pt-1.5 border-t border-white/[0.06] flex items-start justify-between gap-2">
+                                <p className="text-[11px] text-amber-200/90 leading-snug min-w-0">
+                                  <span className="font-bold text-amber-300">Lupa / Comentario fijado: </span>
+                                  {card.pinnedComment}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleCopyRawText(
+                                      `${pKey}-pin`,
+                                      card.pinnedComment,
+                                      'Comentario fijado copiado.'
+                                    )
+                                  }
+                                  className={`shrink-0 px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer border ${
+                                    copiedPartKey === `${pKey}-pin`
+                                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                                      : 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-400/25 text-amber-200'
+                                  }`}
+                                >
+                                  {copiedPartKey === `${pKey}-pin` ? (
+                                    <Check className="w-3 h-3" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" />
+                                  )}
+                                  <span>{copiedPartKey === `${pKey}-pin` ? 'Copiado' : 'Copiar'}</span>
+                                </button>
+                              </div>
+                            )}
+
+                            {card.revealComment && (
+                              <div className="pt-1.5 border-t border-white/[0.06] flex items-start justify-between gap-2">
+                                <p className="text-[11px] text-emerald-200/90 leading-snug min-w-0">
+                                  <span className="font-bold text-emerald-300">Comentario revelación: </span>
+                                  {card.revealComment}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleCopyRawText(
+                                      `${pKey}-reveal`,
+                                      card.revealComment,
+                                      'Comentario revelación copiado.'
+                                    )
+                                  }
+                                  className={`shrink-0 px-2 py-1 rounded-md text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer border ${
+                                    copiedPartKey === `${pKey}-reveal`
+                                      ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                                      : 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-400/25 text-emerald-200'
+                                  }`}
+                                >
+                                  {copiedPartKey === `${pKey}-reveal` ? (
+                                    <Check className="w-3 h-3" />
+                                  ) : (
+                                    <Copy className="w-3 h-3" />
+                                  )}
+                                  <span>{copiedPartKey === `${pKey}-reveal` ? 'Copiado' : 'Copiar'}</span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="space-y-3" role="tabpanel" aria-labelledby="step4-tab-viral-clips">
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#07080D] border border-white/[0.08] p-3">
+                      <p className="text-xs text-zinc-300">
+                        Escenas explosivas independientes (18–45 s) con audio original, micro-gancho y subtítulos.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={
+                          !activeProject.viralClips?.length ||
+                          renderingViralClipId !== null ||
+                          isRendering
+                        }
+                        onClick={() =>
+                          void renderViralClip('all').then((res) => {
+                            if (!res.ok) {
+                              notify(res.error || 'No se pudieron renderizar los clips virales.');
+                              return;
+                            }
+                            notify(`${res.renderedCount || 3} clips virales renderizados.`);
+                          })
+                        }
+                        className="min-h-[38px] px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        {renderingViralClipId === 'all' ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        ) : (
+                          <Flame className="w-3.5 h-3.5 shrink-0" />
+                        )}
+                        <span>
+                          {renderingViralClipId === 'all'
+                            ? 'Renderizando los 3 clips…'
+                            : 'Renderizar los 3 clips'}
+                        </span>
+                      </button>
+                    </div>
+
+                    {!activeProject.viralClips || activeProject.viralClips.length === 0 ? (
+                      <div className="rounded-xl bg-[#07080D] border border-white/[0.08] p-4 space-y-3">
+                        <p className="text-xs text-zinc-300 leading-relaxed">
+                          Este proyecto aún no contiene bloques <span className="font-mono text-white">viralClips[]</span> en su JSON V3. Genera un LightPack con «Incluir Top 3 Escenas Virales» activado e importa el JSON actualizado.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setMobileStep('import')}
+                            className="min-h-[36px] px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-semibold text-white cursor-pointer"
+                          >
+                            Paso 3 · Importar JSON
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setMobileStep('pack')}
+                            className="min-h-[36px] px-3 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-semibold text-zinc-300 cursor-pointer"
+                          >
+                            Paso 2 · Paquete ligero
+                          </button>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {activeProject.viralClips.map((clip) => {
+                          const vcOut = activeProject.outputs.viralClips?.find(
+                            (o) => o.id === clip.id || o.rank === clip.rank
+                          );
+                          const estSec = Math.max(
+                            1,
+                            Math.round(
+                              clip.cuts.reduce(
+                                (sum, cut) => sum + Math.max(0.5, cut.endSec - cut.startSec),
+                                0
+                              ) / (activeProject.clipPlaybackRate || 1.04)
+                            )
+                          );
+                          const durationSec = vcOut?.durationSec || estSec;
+                          const isClipBusy =
+                            renderingViralClipId === clip.id || renderingViralClipId === 'all';
+                          const descText =
+                            vcOut?.tiktokDescription || clip.tiktok?.description || clip.dialogueSummary || '';
+                          const tags = vcOut?.tiktokHashtags || clip.tiktok?.hashtags || [];
+                          const pinText = vcOut?.pinnedComment || clip.tiktok?.pinnedComment || '';
+                          const revText = vcOut?.revealComment || clip.tiktok?.revealComment || '';
+                          const vcKey = `vc-${clip.id}`;
+
+                          return (
+                            <div
+                              key={clip.id}
+                              className="rounded-2xl border border-white/[0.08] bg-[#07080D] p-3.5 space-y-2.5"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div className="min-w-0 space-y-0.5">
+                                  <p className="font-mono text-xs font-black text-rose-400 tabular-nums">
+                                    #{clip.rank} · {clip.title}
+                                  </p>
+                                  <p className="text-xs font-semibold text-white">
+                                    Hook: {clip.hookTitle}
+                                  </p>
+                                  <p className="text-[11px] text-zinc-400 tabular-nums">
+                                    {clip.viralAngle ? `${clip.viralAngle} · ` : ''}
+                                    {clip.cuts.length} cortes · {vcOut ? '' : '~'}
+                                    {formatSecClock(durationSec)}
+                                    {vcOut
+                                      ? ` · ${(vcOut.sizeBytes / (1024 * 1024)).toFixed(1)} MB`
+                                      : ''}
+                                  </p>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                  {vcOut?.videoUrl && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setActiveRenderedPartUrl(vcOut.videoUrl);
+                                          setMonitorMode('rendered');
+                                        }}
+                                        className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-white inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                      >
+                                        <Play className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                                        <span>Ver</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={downloadingKey === vcKey}
+                                        onClick={() =>
+                                          void handleVerifiedDownload(
+                                            vcOut.videoUrl,
+                                            vcOut.fileName,
+                                            vcKey
+                                          )
+                                        }
+                                        className="min-h-[34px] px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-xs font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                      >
+                                        {downloadingKey === vcKey ? (
+                                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                        ) : (
+                                          <Download className="w-3.5 h-3.5 shrink-0" />
+                                        )}
+                                        <span>Descargar MP4</span>
+                                      </button>
+                                    </>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={renderingViralClipId !== null || isRendering}
+                                    onClick={() =>
+                                      void renderViralClip(clip.id).then((res) => {
+                                        if (!res.ok) {
+                                          notify(res.error || 'No se pudo renderizar el clip.');
+                                          return;
+                                        }
+                                        notify(`Clip viral #${clip.rank} listo.`);
+                                      })
+                                    }
+                                    className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] disabled:opacity-40 border border-white/[0.1] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                  >
+                                    {isClipBusy ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin text-rose-400 shrink-0" />
+                                    ) : (
+                                      <RefreshCw className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                                    )}
+                                    <span>{vcOut ? 'Re-renderizar' : 'Renderizar Clip'}</span>
+                                  </button>
+                                </div>
+                              </div>
+
+                              {(descText || tags.length > 0 || pinText || revText) && (
+                                <div className="rounded-xl bg-black/35 border border-white/[0.06] p-2.5 space-y-1.5 text-[11px]">
+                                  {descText && <p className="text-zinc-200">{descText}</p>}
+                                  {tags.length > 0 && (
+                                    <p className="text-sky-300/90 break-words">{tags.join(' ')}</p>
+                                  )}
+                                  <div className="flex flex-wrap gap-1.5 pt-1">
+                                    {(descText || tags.length > 0) && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleCopyRawText(
+                                            `${vcKey}-desc`,
+                                            [descText, tags.join(' ')].filter(Boolean).join('\n\n'),
+                                            'Descripción y hashtags copiados.'
+                                          )
+                                        }
+                                        className="px-2 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-zinc-200 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Copy className="w-3 h-3" />
+                                        <span>
+                                          {copiedPartKey === `${vcKey}-desc`
+                                            ? 'Copiado'
+                                            : 'Descripción + Hashtags'}
+                                        </span>
+                                      </button>
+                                    )}
+                                    {pinText && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleCopyRawText(
+                                            `${vcKey}-pin`,
+                                            pinText,
+                                            'Comentario fijado copiado.'
+                                          )
+                                        }
+                                        className="px-2 py-1 rounded-md bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/25 text-amber-200 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Copy className="w-3 h-3" />
+                                        <span>
+                                          {copiedPartKey === `${vcKey}-pin`
+                                            ? 'Copiado'
+                                            : 'Comentario fijado'}
+                                        </span>
+                                      </button>
+                                    )}
+                                    {revText && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleCopyRawText(
+                                            `${vcKey}-rev`,
+                                            revText,
+                                            'Comentario revelación copiado.'
+                                          )
+                                        }
+                                        className="px-2 py-1 rounded-md bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-400/25 text-emerald-200 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                                      >
+                                        <Copy className="w-3 h-3" />
+                                        <span>
+                                          {copiedPartKey === `${vcKey}-rev`
+                                            ? 'Copiado'
+                                            : 'Comentario revelación'}
+                                        </span>
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {activeProject.status === 'completed' && activeProject.outputs.masterUrl && (
                   <div className="pt-3 border-t border-white/[0.08] flex flex-wrap items-center gap-2">
@@ -4257,6 +5283,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 onReimportJson={reimportScriptJson}
                 onCopyText={copyTextToClipboard}
                 onVerifiedDownload={handleVerifiedDownload}
+                onNormalizeFraming={normalizeFraming}
+                onAdaptVoiceAccent={adaptVoiceAccent}
+                normalizingFraming={normalizingFraming}
+                adaptingVoiceAccent={adaptingVoiceAccent}
                 notify={notify}
               />
             </div>
@@ -4407,6 +5437,23 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     ))}
                   </select>
                 </div>
+
+                <div>
+                  <label className="text-xs text-zinc-400 block mb-1">Música de fondo</label>
+                  <select
+                    value={activeProject.musicMood}
+                    onChange={(e) =>
+                      void patchProject({ musicMood: e.target.value as CineStudioMusicMood })
+                    }
+                    className="w-full min-h-[42px] px-2.5 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs text-white"
+                  >
+                    {MUSIC_MOODS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -4437,6 +5484,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       patch: {
                         optimizeRepeatedCamera: activeProject.optimizeRepeatedCamera === false,
                       },
+                    },
+                    {
+                      key: 'avoidHardsubs',
+                      label: 'Evitar hardsubs',
+                      active: activeProject.avoidHardsubs !== false,
+                      patch: { avoidHardsubs: activeProject.avoidHardsubs === false },
                     },
                     {
                       key: 'combinedVideo',

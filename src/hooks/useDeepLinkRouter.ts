@@ -37,6 +37,9 @@ interface UseDeepLinkRouterOptions {
   setIsSamsungPage?: (open: boolean) => void;
   isWebOsPage?: boolean;
   setIsWebOsPage?: (open: boolean) => void;
+  isNotFoundPage?: boolean;
+  setIsNotFoundPage?: (open: boolean) => void;
+  setNotFoundState?: (next: { pathname: string; reason: 'external_reserved' | 'unknown_route' }) => void;
   enterWorld: (world: WorldId) => void;
   setForcedOpenGame: React.Dispatch<
     React.SetStateAction<{ gameType: RoomGameInviteType; seq: number } | null>
@@ -70,6 +73,9 @@ export function useDeepLinkRouter({
   setIsSamsungPage,
   isWebOsPage = false,
   setIsWebOsPage,
+  isNotFoundPage = false,
+  setIsNotFoundPage,
+  setNotFoundState,
   enterWorld,
   setForcedOpenGame,
   setIsInActiveGame,
@@ -99,6 +105,12 @@ export function useDeepLinkRouter({
   isWebOsPageRef.current = isWebOsPage;
   const setIsWebOsPageRef = useRef(setIsWebOsPage);
   setIsWebOsPageRef.current = setIsWebOsPage;
+  const isNotFoundPageRef = useRef(isNotFoundPage);
+  isNotFoundPageRef.current = isNotFoundPage;
+  const setIsNotFoundPageRef = useRef(setIsNotFoundPage);
+  setIsNotFoundPageRef.current = setIsNotFoundPage;
+  const setNotFoundStateRef = useRef(setNotFoundState);
+  setNotFoundStateRef.current = setNotFoundState;
   const setForcedOpenGameRef = useRef(setForcedOpenGame);
   setForcedOpenGameRef.current = setForcedOpenGame;
   const setIsInActiveGameRef = useRef(setIsInActiveGame);
@@ -133,6 +145,17 @@ export function useDeepLinkRouter({
       lastResolvedRouteKeyRef.current = routeKey;
 
       const target: AppRouteTarget = parseAppRoute(pathname, search);
+      if (target.kind === 'notFound') {
+        setIsAdminPageRef.current?.(false);
+        setIsSamsungPageRef.current?.(false);
+        setIsWebOsPageRef.current?.(false);
+        setNotFoundStateRef.current?.({ pathname: target.pathname, reason: target.reason });
+        setIsNotFoundPageRef.current?.(true);
+        return;
+      }
+      if (isNotFoundPageRef.current) {
+        setIsNotFoundPageRef.current?.(false);
+      }
       const tSec = parseTimestampParam(search);
       if (tSec) {
         useAppStore.getState().setPendingDeepLinkStartSec(tSec);
@@ -494,7 +517,7 @@ export function useDeepLinkRouter({
     if (typeof window === 'undefined') return;
     if (!initialRouteSettled) return;
     if (sessionMode !== 'solo' || !hasEnteredApp) return;
-    if (isTvMode || isTvPairLobby || isAdsPageOpen || isAdminPage || isSamsungPage || isWebOsPage || deepLinkResolving) return;
+    if (isNotFoundPage || isTvMode || isTvPairLobby || isAdsPageOpen || isAdminPage || isSamsungPage || isWebOsPage || deepLinkResolving) return;
     if (requestedMovieModal || requestedSeriesModal || requestedMatchSlug || requestedSharedGoalId) return;
 
     let nextRoute = '/';
@@ -614,6 +637,7 @@ export function useDeepLinkRouter({
   }, [
     sessionMode,
     hasEnteredApp,
+    isNotFoundPage,
     isTvMode,
     isTvPairLobby,
     isAdsPageOpen,
@@ -643,6 +667,10 @@ export function useDeepLinkRouter({
   // Keep PWA manifest, iOS Safari apple-touch-icon, and browser theme synced with Riffan Music vs RiffanTV
   useEffect(() => {
     if (typeof document === 'undefined' || isTvMode || isTvPairLobby) return;
+    if (isNotFoundPage) {
+      document.title = '404 · RiffanTV';
+      return;
+    }
     const isMusic = activeWorld === 'music';
 
     const manifestLink = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
@@ -704,7 +732,7 @@ export function useDeepLinkRouter({
     };
 
     document.title = WORLD_TITLES[activeWorld] || 'RiffanTV';
-  }, [activeWorld, isTvMode, isTvPairLobby]);
+  }, [activeWorld, isNotFoundPage, isTvMode, isTvPairLobby]);
 
   return {
     deepLinkResolving,

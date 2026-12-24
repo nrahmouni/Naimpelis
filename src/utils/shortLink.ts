@@ -1,6 +1,7 @@
 import {
   ALL_RESERVED_SLUGS,
   buildCanonicalShareUrl,
+  isExternalReservedPath,
   parseAppRoute,
   PUBLIC_PRODUCTION_DOMAIN,
   resolveConfiguredPublicOrigin,
@@ -11,7 +12,7 @@ const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
 
 /**
  * Generates a compact, readable 4-character room code (e.g. "k8x4")
- * so invite links on tvriffan.ai.studio are ultra-short and never collide
+ * so invite links on riffantv.duckdns.org/room/k8x4 are clean and never collide
  * with reserved dedicated routes.
  */
 export function generateShortRoomCode(length = 4): string {
@@ -67,6 +68,8 @@ export function parseRoomFromWindow(): {
   motionCamPairCode?: string;
   isAuthBridgePage?: boolean;
   authBridgeSessionId?: string;
+  isNotFound?: boolean;
+  notFoundReason?: 'external_reserved' | 'unknown_route';
   gameType?: string;
   routeTarget: AppRouteTarget;
   isDedicatedEntry: boolean;
@@ -84,6 +87,7 @@ export function parseRoomFromWindow(): {
       isCastPage: false,
       isMotionCamPage: false,
       isAuthBridgePage: false,
+      isNotFound: false,
       routeTarget: { kind: 'home' },
       isDedicatedEntry: false,
     };
@@ -229,12 +233,26 @@ export function parseRoomFromWindow(): {
     };
   }
 
+  if (target.kind === 'notFound') {
+    return {
+      roomId: '',
+      isTvMode: false,
+      isTvPairLobby: false,
+      isAdsPage: false,
+      isNotFound: true,
+      notFoundReason: target.reason,
+      routeTarget: target,
+      isDedicatedEntry: false,
+    };
+  }
+
   if (target.kind === 'room') {
     return {
       roomId: target.roomId,
       isTvMode: Boolean(target.isTvMode),
       isTvPairLobby: false,
       isAdsPage: false,
+      isNotFound: false,
       gameType: target.gameType,
       routeTarget: target,
       isDedicatedEntry: false,
@@ -249,6 +267,7 @@ export function parseRoomFromWindow(): {
     isTvMode: Boolean(attachedRoom && isTvMode),
     isTvPairLobby: false,
     isAdsPage: false,
+    isNotFound: false,
     gameType,
     routeTarget: target,
     isDedicatedEntry: isDedicated,
@@ -256,16 +275,24 @@ export function parseRoomFromWindow(): {
 }
 
 /**
- * Parses either a raw code ("k8x4", "#k8x4") or a pasted full invite URL
- * ("https://tvriffan.ai.studio/k8x4").
+ * Parses either a raw code ("k8x4", "#k8x4"), relative room path ("/room/k8x4"),
+ * or a pasted full invite URL ("https://riffantv.duckdns.org/room/k8x4").
  */
 export function extractRoomCodeFromInput(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) return '';
 
   try {
+    if (trimmed.startsWith('/')) {
+      const url = new URL(trimmed, 'https://riffantv.duckdns.org');
+      if (isExternalReservedPath(url.pathname)) return '';
+      const parsed = parseAppRoute(url.pathname, url.search);
+      return parsed.kind === 'room' ? parsed.roomId : '';
+    }
+
     if (
       /^https?:\/\//i.test(trimmed) ||
+      trimmed.includes('/') ||
       trimmed.includes('tvriffan.') ||
       trimmed.includes('riffan.') ||
       trimmed.includes('riffantv.') ||
@@ -273,12 +300,14 @@ export function extractRoomCodeFromInput(raw: string): string {
     ) {
       const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
       const url = new URL(normalized);
+      if (isExternalReservedPath(url.pathname)) return '';
+      const parsed = parseAppRoute(url.pathname, url.search);
+      if (parsed.kind === 'notFound') return '';
       const qRoom = url.searchParams.get('room');
       if (qRoom) {
         const cleanQueryRoom = qRoom.trim().toLowerCase().replace(/[^a-z0-9-_]/g, '');
         return ALL_RESERVED_SLUGS.has(cleanQueryRoom) ? '' : cleanQueryRoom;
       }
-      const parsed = parseAppRoute(url.pathname, url.search);
       return parsed.kind === 'room' ? parsed.roomId : '';
     }
   } catch {
@@ -319,7 +348,7 @@ export function resolvePublicLinkOrigin(): string {
 }
 
 /**
- * Builds a clean, ultra-short invite URL (e.g. https://tvriffan.ai.studio/k8x4)
+ * Builds a clean, canonical room invite URL (e.g. https://riffantv.duckdns.org/room/k8x4)
  */
 export function buildShortInviteUrl(roomId: string, tvMode = false): string {
   if (!roomId?.trim()) {

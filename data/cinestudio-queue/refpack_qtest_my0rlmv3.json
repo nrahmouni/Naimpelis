@@ -1,0 +1,30 @@
+{
+  "jobId": "job_my0rlmv3_cabae071",
+  "projectId": "qtest_my0rlmv3",
+  "idempotencyKey": "qtest_my0rlmv3:4395b9ce9cd0bd06",
+  "kind": "refpack_v3",
+  "status": "running",
+  "phase": "queued",
+  "progressPct": 1,
+  "message": "Cancelando extracción y limpiando temporales…",
+  "createdAt": 1798068568575,
+  "updatedAt": 1798068568581,
+  "elapsedMs": 0,
+  "processedUpToMs": 0,
+  "totalDurationMs": 0,
+  "validFramesCount": 0,
+  "provisionalCoveragePct": 0,
+  "failedBlocksCount": 0,
+  "speedX": null,
+  "etaSec": null,
+  "cacheStatus": "unknown",
+  "phaseTimingsMs": {},
+  "cancelRequested": true,
+  "payload": {
+    "profile": "balanced"
+  },
+  "startedAt": 1798068568576,
+  "leaseOwner": "localhost-32257-0ab8d8",
+  "leaseExpiresAt": 1798068563577,
+  "heartbeatAt": 1798068568576
+}

@@ -1,12 +1,17 @@
-import type {
-  CineStudioAspectRatio,
-  CineStudioCameraMode,
-  CineStudioColorGrade,
-  CineStudioReframeMode,
-  CineStudioSceneFocus,
-  CineStudioSceneFocusKeyframe,
-  CineStudioSubtitlePreset,
-  CineStudioTransitionMode,
+import {
+  defaultVoiceForLang,
+  isVoiceVariantCompatible,
+  type CineStudioAspectRatio,
+  type CineStudioCameraMode,
+  type CineStudioColorGrade,
+  type CineStudioDubbingVariant,
+  type CineStudioEndingMode,
+  type CineStudioExportProfile,
+  type CineStudioReframeMode,
+  type CineStudioSceneFocus,
+  type CineStudioSceneFocusKeyframe,
+  type CineStudioSubtitlePreset,
+  type CineStudioTransitionMode,
 } from './cineStudioTypes.ts';
 import type {
   CineStudioV2ClipSegment,
@@ -172,10 +177,15 @@ export interface CineStudioV3AudioConfig {
   narratorVolume?: number;
   duckingAttackMs?: number;
   duckingReleaseMs?: number;
+  clipPlaybackRate?: number;
+  sfxEnabled?: boolean;
+  sfxVolume?: number;
 }
 
 export interface CineStudioV3ExportConfig {
   resolution?: '720x1280' | '1080x1920';
+  exportProfile?: CineStudioExportProfile;
+  endingMode?: CineStudioEndingMode;
   qualityProfile?: CineStudioV3ExportQualityProfile;
   crf?: number;
   audioBitrateKbps?: 96 | 128 | 160 | 192;
@@ -187,6 +197,8 @@ export interface CineStudioV3ExportConfig {
   includeQaReportInZip?: boolean;
   showPartNumber?: boolean;
   showMovieTitle?: boolean;
+  showProgressBar?: boolean;
+  hideMovieTitleInSeo?: boolean;
   partBadgePosition?: 'top_minimal' | 'top_center' | 'none';
   cliffhangerMode?: 'metadata' | 'on_screen';
 }
@@ -301,11 +313,67 @@ export interface CineStudioV3TikTokMeta {
   description: string;
   hashtags: string[];
   pinnedComment: string;
+  revealComment?: string;
+}
+
+export interface CineStudioV3AlternateHook {
+  hookTitle: string;
+  text: string;
+  emotion?:
+    | 'neutral'
+    | 'intrigue'
+    | 'tension'
+    | 'action'
+    | 'dramatic'
+    | 'emotional'
+    | 'twist'
+    | 'climax';
+  emphasisWords?: string[];
+  visuals: CineStudioV3VisualShot[];
+}
+
+export interface CineStudioV3ViralClipCut {
+  start: string;
+  end: string;
+  sceneId?: string;
+  camera?: CineStudioCameraMode;
+  framing?: CineStudioV2Framing;
+  transition?: CineStudioTransitionMode;
+  focus?: CineStudioSceneFocus;
+  playbackRate?: number;
+  dialogue?: string;
+  verification?: CineStudioV3Verification;
+}
+
+export interface CineStudioV3ViralClip {
+  id: string;
+  rank: 1 | 2 | 3;
+  title: string;
+  viralAngle?: string;
+  hookTitle: string;
+  introNarrator?: {
+    text: string;
+    emotion?:
+      | 'neutral'
+      | 'intrigue'
+      | 'tension'
+      | 'action'
+      | 'dramatic'
+      | 'emotional'
+      | 'twist'
+      | 'climax';
+    emphasisWords?: string[];
+  };
+  cuts: CineStudioV3ViralClipCut[];
+  dialogueSummary?: string;
+  endingMode?: 'peak_cut' | 'cliffhanger_cut' | 'fade_black';
+  tiktok?: CineStudioV3TikTokMeta;
 }
 
 export interface CineStudioV3Part {
   part: number;
   hookTitle: string;
+  alternateHook?: CineStudioV3AlternateHook;
   threadBridge?: string;
   targetDuration?: number;
   storyBeats?: CineStudioV3StoryBeat[];
@@ -329,6 +397,7 @@ export interface CineStudioV3Script {
   retention?: CineStudioV3RetentionConfig;
   qualityGate?: CineStudioV3QualityGateConfig;
   parts: CineStudioV3Part[];
+  viralClips?: CineStudioV3ViralClip[];
 }
 
 export type CineStudioQaSeverity = 'error' | 'warning' | 'info';
@@ -553,14 +622,14 @@ export interface CineStudioV3RefPackManifest {
 export const DEFAULT_CINESTUDIO_V3_CAPTIONS: Required<CineStudioV3CaptionsConfig> = {
   style: 'dynamic_karaoke',
   fontFamily: 'Montserrat',
-  fontWeight: 800,
+  fontWeight: 900,
   fontSize: 48,
-  maxWordsPerBlock: 3,
+  maxWordsPerBlock: 2,
   maxLines: 2,
   primaryColor: '#FFFFFF',
   activeColor: '#FFD600',
   strokeColor: '#000000',
-  strokeWidth: 3,
+  strokeWidth: 4,
   position: 'lower_middle',
   animation: 'word_pop',
   avoidFaces: true,
@@ -697,11 +766,13 @@ const ROOT_ALLOWED_KEYS = new Set<string>([
   'retention',
   'qualityGate',
   'parts',
+  'viralClips',
 ]);
 
 const PART_ALLOWED_KEYS = new Set<string>([
   'part',
   'hookTitle',
+  'alternateHook',
   'threadBridge',
   'targetDuration',
   'storyBeats',
@@ -1112,7 +1183,7 @@ export function migrateV2ToV3(v2: CineStudioV2Script): CineStudioV3Script {
       originalDuringNarration:
         typeof v2.audio?.originalDuringNarration === 'number'
           ? v2.audio.originalDuringNarration
-          : 0.16,
+          : 0.06,
       originalDuringClips:
         typeof v2.audio?.originalDuringClips === 'number' ? v2.audio.originalDuringClips : 1.0,
       narratorVolume:
@@ -1137,8 +1208,8 @@ export function migrateV2ToV3(v2: CineStudioV2Script): CineStudioV3Script {
     },
     retention: {
       hookMaxSec: 3.0,
-      targetNarrationRatio: 0.85,
-      targetClipRatio: 0.15,
+      targetNarrationRatio: 0.70,
+      targetClipRatio: 0.30,
       allowFlashforward: true,
       maxFlashforwardSec: 3.0,
     },
@@ -1241,6 +1312,8 @@ export interface ValidateCineStudioV3Context {
   hasVisualReferencePack?: boolean;
   expectedVideoHash?: string;
   strictUnknownProperties?: boolean;
+  expectedDubbingVariant?: CineStudioDubbingVariant;
+  expectedFraming?: CineStudioV2Framing;
 }
 
 function validateFocusBlock(
@@ -1878,6 +1951,7 @@ export function validateCineStudioV3Script(
         const tk = pObj.tiktok as Record<string, unknown>;
         const desc = typeof tk.description === 'string' ? tk.description.trim() : '';
         const pinned = typeof tk.pinnedComment === 'string' ? tk.pinnedComment.trim() : '';
+        const reveal = typeof tk.revealComment === 'string' ? tk.revealComment.trim() : '';
         const tags = Array.isArray(tk.hashtags)
           ? tk.hashtags.map((t) => String(t || '').trim()).filter(Boolean)
           : [];
@@ -1926,6 +2000,7 @@ export function validateCineStudioV3Script(
           description: desc.slice(0, 280),
           hashtags: tags.slice(0, 8),
           pinnedComment: pinned.slice(0, 220),
+          ...(reveal ? { revealComment: reveal.slice(0, 220) } : {}),
         };
       }
     }
@@ -2365,16 +2440,84 @@ export function validateCineStudioV3Script(
       }
     }
 
+    // Optional alternateHook (Hook B for A/B testing)
+    let validAlternateHook: CineStudioV3AlternateHook | undefined;
+    if (pObj.alternateHook && typeof pObj.alternateHook === 'object' && !Array.isArray(pObj.alternateHook)) {
+      const ah = pObj.alternateHook as Record<string, unknown>;
+      const ahTitle = typeof ah.hookTitle === 'string' ? ah.hookTitle.trim().slice(0, 140) : '';
+      const ahText = typeof ah.text === 'string' ? ah.text.trim().slice(0, 420) : '';
+      const ahRawVisuals = Array.isArray(ah.visuals) ? ah.visuals : [];
+      const ahVisuals: CineStudioV3VisualShot[] = [];
+      for (const rawV of ahRawVisuals.slice(0, 3)) {
+        if (!rawV || typeof rawV !== 'object' || Array.isArray(rawV)) continue;
+        const vObj = rawV as Record<string, unknown>;
+        const vs = parseV3TimestampToSec(vObj.start);
+        const ve = parseV3TimestampToSec(vObj.end);
+        if (vs === null || ve === null || ve <= vs) continue;
+        if (typeof ctx.sourceDurationSec === 'number' && ctx.sourceDurationSec > 0 && ve > ctx.sourceDurationSec + 0.5) {
+          issues.push({
+            severity: 'warning',
+            part: partNum,
+            segmentId: `part_${partNum}_hookB`,
+            timestamp: formatSecToTimestamp(vs),
+            code: 'HOOK_B_OUT_OF_RANGE',
+            message: `Gancho B de la parte ${partNum} supera la duración real del vídeo.`,
+            suggestedAction: 'Ajusta el timestamp de alternateHook.visuals dentro del vídeo.',
+          });
+        }
+        const focus = validateFocusBlock(vObj.focus, partNum, `part_${partNum}_hookB`, formatSecToTimestamp(vs), issues);
+        ahVisuals.push({
+          start: formatSecToTimestamp(vs),
+          end: formatSecToTimestamp(Math.max(vs + 0.4, ve)),
+          ...(typeof vObj.sceneId === 'string' && vObj.sceneId.trim() ? { sceneId: vObj.sceneId.trim() } : {}),
+          camera: normalizeCameraV3(vObj.camera),
+          framing: normalizeFramingV3(vObj.framing),
+          transition: normalizeTransitionV3(vObj.transition),
+          ...(typeof vObj.visualIntent === 'string' && vObj.visualIntent.trim()
+            ? { visualIntent: vObj.visualIntent.trim().slice(0, 200) }
+            : {}),
+          ...(focus ? { focus } : {}),
+          playbackRate:
+            typeof vObj.playbackRate === 'number' && Number.isFinite(vObj.playbackRate)
+              ? Math.max(0.75, Math.min(1.35, vObj.playbackRate))
+              : 1.0,
+          verification: validateVerificationBlock(
+            vObj.verification,
+            typeof vObj.sceneId === 'string' ? vObj.sceneId.trim() : undefined,
+            partNum,
+            `part_${partNum}_hookB`,
+            formatSecToTimestamp(vs),
+            ctx,
+            false,
+            sourceRef?.mode,
+            issues
+          ),
+        });
+      }
+      if (ahTitle && ahText && ahVisuals.length > 0) {
+        validAlternateHook = {
+          hookTitle: ahTitle,
+          text: ahText,
+          emotion: normalizeEmotionV3(ah.emotion),
+          ...(Array.isArray(ah.emphasisWords) && ah.emphasisWords.length > 0
+            ? { emphasisWords: ah.emphasisWords.map((w) => String(w || '').trim()).filter(Boolean).slice(0, 6) }
+            : {}),
+          visuals: ahVisuals,
+        };
+      }
+    }
+
     sanitizedParts.push({
       part: partNum,
       hookTitle: hookTitle || `Parte ${partNum}`,
+      ...(validAlternateHook ? { alternateHook: validAlternateHook } : {}),
       ...(typeof pObj.threadBridge === 'string' && pObj.threadBridge.trim()
         ? { threadBridge: pObj.threadBridge.trim().slice(0, 240) }
         : {}),
       targetDuration:
         typeof pObj.targetDuration === 'number' && Number.isFinite(pObj.targetDuration)
           ? pObj.targetDuration
-          : 75,
+          : 55,
       ...(partBeats.length > 0 ? { storyBeats: partBeats } : {}),
       segments: sanitizedSegments,
       ...(typeof pObj.cliffhanger === 'string' ? { cliffhanger: pObj.cliffhanger.trim().slice(0, 240) } : {}),
@@ -2520,6 +2663,262 @@ export function validateCineStudioV3Script(
     });
   }
 
+  // Block 2 & Block 4 QA warnings: detect mixed framing modes & voice accent mismatch
+  const detectedFramingModes = new Set<string>();
+  const globalFramingRaw =
+    workingObj.style && typeof workingObj.style === 'object'
+      ? (workingObj.style as CineStudioV3StyleConfig).framing
+      : undefined;
+  for (const sp of sanitizedParts) {
+    for (const seg of sp.segments) {
+      if (seg.type === 'clip') {
+        if (seg.framing) detectedFramingModes.add(seg.framing);
+      } else if (seg.type === 'narrator') {
+        for (const v of seg.visuals) {
+          if (v.framing) detectedFramingModes.add(v.framing);
+        }
+      }
+    }
+  }
+  if (detectedFramingModes.size > 1) {
+    issues.push({
+      severity: 'warning',
+      part: 0,
+      segmentId: 'style.framing',
+      code: 'MIXED_FRAMING_MODES',
+      message: `El guion mezcla múltiples modos de encuadre (${Array.from(detectedFramingModes).join(', ')}). Esto provoca cambios visuales bruscos entre 9:16 y barras difuminadas.`,
+      suggestedAction:
+        `Usa "Normalizar encuadre global (${globalFramingRaw || ctx.expectedFraming || 'smart_crop'})" en un clic antes de renderizar.`,
+    });
+  }
+
+  const effectiveScriptVoiceId =
+    typeof voiceObj.voiceId === 'string' && voiceObj.voiceId.trim()
+      ? voiceObj.voiceId.trim()
+      : 'es-ES-AlvaroNeural';
+  const expectedVariant =
+    ctx.expectedDubbingVariant ||
+    (typeof workingObj.language === 'string' &&
+    (workingObj.language === 'es-ES' ||
+      workingObj.language === 'es-LAT' ||
+      workingObj.language === 'en-US' ||
+      workingObj.language === 'en-GB')
+      ? (workingObj.language as CineStudioDubbingVariant)
+      : undefined);
+  if (expectedVariant) {
+    const compat = isVoiceVariantCompatible(effectiveScriptVoiceId, expectedVariant);
+    if (!compat.compatible) {
+      issues.push({
+        severity: 'warning',
+        part: 0,
+        segmentId: 'voice.voiceId',
+        code: 'VOICE_ACCENT_MISMATCH',
+        message: `La voz del narrador (${effectiveScriptVoiceId}, ${compat.actualVariant}) no coincide con el idioma/acento configurado (${compat.expectedVariant}).`,
+        suggestedAction:
+          `Pulsa "Adaptar voz del narrador al acento de la película" para usar ${defaultVoiceForLang('ES', compat.expectedVariant)}.`,
+      });
+    }
+  }
+
+  // Validate optional root viralClips[] (Top 3 standalone viral scenes)
+  const sanitizedViralClips: CineStudioV3ViralClip[] = [];
+  if (Array.isArray(workingObj.viralClips)) {
+    const rawClips = workingObj.viralClips.slice(0, 3);
+    for (let vcIdx = 0; vcIdx < rawClips.length; vcIdx += 1) {
+      const rawVc = rawClips[vcIdx];
+      if (!rawVc || typeof rawVc !== 'object' || Array.isArray(rawVc)) continue;
+      const vcObj = rawVc as Record<string, unknown>;
+      const vcId =
+        typeof vcObj.id === 'string' && vcObj.id.trim()
+          ? vcObj.id.trim().slice(0, 64)
+          : `viral_${vcIdx + 1}`;
+      const rawRank = typeof vcObj.rank === 'number' ? Math.round(vcObj.rank) : vcIdx + 1;
+      const rank: 1 | 2 | 3 = rawRank === 1 || rawRank === 2 || rawRank === 3 ? rawRank : ((vcIdx + 1) as 1 | 2 | 3);
+      const vcTitle = typeof vcObj.title === 'string' ? vcObj.title.trim().slice(0, 120) : `Escena Viral ${rank}`;
+      const vcHook = typeof vcObj.hookTitle === 'string' ? vcObj.hookTitle.trim().slice(0, 120) : vcTitle;
+      const rawCuts = Array.isArray(vcObj.cuts) ? vcObj.cuts : [];
+      const cleanCuts: CineStudioV3ViralClipCut[] = [];
+      let totalCutDurSec = 0;
+      let prevCutStart = -1;
+
+      for (const rawCut of rawCuts.slice(0, 12)) {
+        if (!rawCut || typeof rawCut !== 'object' || Array.isArray(rawCut)) continue;
+        const cObj = rawCut as Record<string, unknown>;
+        const cs = parseV3TimestampToSec(cObj.start);
+        const ce = parseV3TimestampToSec(cObj.end);
+        if (cs === null || ce === null || ce <= cs) {
+          issues.push({
+            severity: 'error',
+            part: 0,
+            segmentId: vcId,
+            code: 'INVALID_VIRAL_CLIP_CUT',
+            message: `Corte inválido en "${vcId}" (start/end).`,
+            suggestedAction: 'Define start y end válidos con end > start en cada corte de viralClips.',
+          });
+          continue;
+        }
+        if (
+          typeof ctx.sourceDurationSec === 'number' &&
+          ctx.sourceDurationSec > 0 &&
+          (cs >= ctx.sourceDurationSec || ce > ctx.sourceDurationSec + 0.5)
+        ) {
+          issues.push({
+            severity: 'error',
+            part: 0,
+            segmentId: vcId,
+            timestamp: formatSecToTimestamp(cs),
+            code: 'VIRAL_CLIP_OUT_OF_RANGE',
+            message: `El corte de "${vcId}" supera la duración real del vídeo.`,
+            suggestedAction: 'Ajusta el timestamp del clip viral dentro de la película.',
+          });
+        }
+        if (prevCutStart >= 0 && cs + 0.5 < prevCutStart) {
+          issues.push({
+            severity: 'warning',
+            part: 0,
+            segmentId: vcId,
+            timestamp: formatSecToTimestamp(cs),
+            code: 'VIRAL_CLIP_NON_CHRONOLOGICAL_CUT',
+            message: `Los cortes dentro de "${vcId}" retroceden en el tiempo.`,
+            suggestedAction: 'Ordena los cortes cronológicamente dentro de cada escena viral.',
+          });
+        }
+        prevCutStart = cs;
+        const rate =
+          typeof cObj.playbackRate === 'number' && Number.isFinite(cObj.playbackRate)
+            ? Math.max(0.85, Math.min(1.25, cObj.playbackRate))
+            : 1.04;
+        totalCutDurSec += (ce - cs) / rate;
+        const cutSceneId = typeof cObj.sceneId === 'string' && cObj.sceneId.trim() ? cObj.sceneId.trim() : undefined;
+        cleanCuts.push({
+          start: formatSecToTimestamp(cs),
+          end: formatSecToTimestamp(ce),
+          ...(cutSceneId ? { sceneId: cutSceneId } : {}),
+          camera: normalizeCameraV3(cObj.camera),
+          framing: normalizeFramingV3(cObj.framing),
+          transition: normalizeTransitionV3(cObj.transition),
+          ...(cObj.focus ? { focus: validateFocusBlock(cObj.focus, 0, vcId, formatSecToTimestamp(cs), issues) } : {}),
+          playbackRate: rate,
+          ...(typeof cObj.dialogue === 'string' && cObj.dialogue.trim()
+            ? { dialogue: cObj.dialogue.trim().slice(0, 320) }
+            : {}),
+          verification: validateVerificationBlock(
+            cObj.verification,
+            cutSceneId,
+            0,
+            vcId,
+            formatSecToTimestamp(cs),
+            ctx,
+            false,
+            sourceRef?.mode,
+            issues
+          ),
+        });
+      }
+
+      if (cleanCuts.length === 0) {
+        issues.push({
+          severity: 'error',
+          part: 0,
+          segmentId: vcId,
+          code: 'VIRAL_CLIP_EMPTY_CUTS',
+          message: `El clip viral "${vcId}" no tiene cortes válidos.`,
+          suggestedAction: 'Añade al menos 1 corte válido en cuts[].',
+        });
+      } else if (totalCutDurSec < 15 || totalCutDurSec > 50) {
+        issues.push({
+          severity: 'warning',
+          part: 0,
+          segmentId: vcId,
+          code: 'VIRAL_CLIP_DURATION_OUTLIER',
+          message: `El clip viral "${vcId}" dura ~${totalCutDurSec.toFixed(1)}s (óptimo viral: 18–45 s).`,
+          suggestedAction: 'Ajusta los cortes para lograr un clip autónomo de 18–45 s.',
+        });
+      }
+
+      const rawIntro =
+        vcObj.introNarrator && typeof vcObj.introNarrator === 'object' && !Array.isArray(vcObj.introNarrator)
+          ? (vcObj.introNarrator as Record<string, unknown>)
+          : undefined;
+      const introText = typeof rawIntro?.text === 'string' ? rawIntro.text.trim().slice(0, 180) : '';
+      const rawVcTk =
+        vcObj.tiktok && typeof vcObj.tiktok === 'object' && !Array.isArray(vcObj.tiktok)
+          ? (vcObj.tiktok as Record<string, unknown>)
+          : undefined;
+      const vcTkDesc = typeof rawVcTk?.description === 'string' ? rawVcTk.description.trim().slice(0, 280) : '';
+      const vcTkTags = Array.isArray(rawVcTk?.hashtags)
+        ? rawVcTk.hashtags.map((h) => String(h || '').trim()).filter((h) => HASHTAG_RE.test(h)).slice(0, 8)
+        : [];
+      const vcTkPinned = typeof rawVcTk?.pinnedComment === 'string' ? rawVcTk.pinnedComment.trim().slice(0, 220) : '';
+      const vcTkReveal = typeof rawVcTk?.revealComment === 'string' ? rawVcTk.revealComment.trim().slice(0, 220) : '';
+
+      sanitizedViralClips.push({
+        id: vcId,
+        rank,
+        title: vcTitle,
+        ...(typeof vcObj.viralAngle === 'string' && vcObj.viralAngle.trim()
+          ? { viralAngle: vcObj.viralAngle.trim().slice(0, 180) }
+          : {}),
+        hookTitle: vcHook,
+        ...(introText
+          ? {
+              introNarrator: {
+                text: introText,
+                emotion: normalizeEmotionV3(rawIntro?.emotion),
+                ...(Array.isArray(rawIntro?.emphasisWords)
+                  ? {
+                      emphasisWords: rawIntro.emphasisWords
+                        .map((w) => String(w || '').trim())
+                        .filter(Boolean)
+                        .slice(0, 5),
+                    }
+                  : {}),
+              },
+            }
+          : {}),
+        cuts: cleanCuts,
+        ...(typeof vcObj.dialogueSummary === 'string' && vcObj.dialogueSummary.trim()
+          ? { dialogueSummary: vcObj.dialogueSummary.trim().slice(0, 320) }
+          : {}),
+        endingMode:
+          vcObj.endingMode === 'cliffhanger_cut' || vcObj.endingMode === 'fade_black'
+            ? vcObj.endingMode
+            : 'peak_cut',
+        ...(rawVcTk && (vcTkDesc || vcTkTags.length > 0 || vcTkPinned)
+          ? {
+              tiktok: {
+                description: vcTkDesc || vcTitle,
+                hashtags: vcTkTags,
+                pinnedComment: vcTkPinned || '¿Qué harías tú en esta escena?',
+                ...(vcTkReveal ? { revealComment: vcTkReveal } : {}),
+              },
+            }
+          : {}),
+      });
+    }
+  }
+
+  const rawExportObj =
+    workingObj.export && typeof workingObj.export === 'object'
+      ? (workingObj.export as CineStudioV3ExportConfig)
+      : {};
+  const rawAudioObj =
+    workingObj.audio && typeof workingObj.audio === 'object'
+      ? (workingObj.audio as CineStudioV3AudioConfig)
+      : {};
+  const resolvedExportProfile: CineStudioExportProfile =
+    rawExportObj.exportProfile === 'classic' ||
+    rawExportObj.exportProfile === 'viral_standard_75s' ||
+    rawExportObj.exportProfile === 'viral_growth_55s'
+      ? rawExportObj.exportProfile
+      : 'viral_growth_55s';
+  const resolvedEndingMode: CineStudioEndingMode =
+    rawExportObj.endingMode === 'fade_black' ||
+    rawExportObj.endingMode === 'seamless_loop' ||
+    rawExportObj.endingMode === 'cliffhanger_cut'
+      ? rawExportObj.endingMode
+      : 'cliffhanger_cut';
+
   const hasErrors = issues.some((i) => i.severity === 'error');
   const assembledScript: CineStudioV3Script = {
     schemaVersion: '3.0',
@@ -2550,17 +2949,20 @@ export function validateCineStudioV3Script(
       normalizeLUFS: -14,
       truePeakDb: -1.0,
       lufsTolerance: 1.0,
-      originalDuringNarration: 0.16,
+      originalDuringNarration: 0.06,
       originalDuringClips: 1.0,
       narratorVolume: 1.0,
       duckingAttackMs: 25,
       duckingReleaseMs: 280,
-      ...(workingObj.audio && typeof workingObj.audio === 'object'
-        ? (workingObj.audio as CineStudioV3AudioConfig)
-        : {}),
+      clipPlaybackRate: 1.04,
+      sfxEnabled: true,
+      sfxVolume: 0.72,
+      ...rawAudioObj,
     },
     export: {
       resolution: '720x1280',
+      exportProfile: resolvedExportProfile,
+      endingMode: resolvedEndingMode,
       qualityProfile: 'light',
       crf: 24,
       audioBitrateKbps: 128,
@@ -2571,11 +2973,11 @@ export function validateCineStudioV3Script(
       includeQaReportInZip: true,
       showPartNumber: true,
       showMovieTitle: false,
+      showProgressBar: true,
+      hideMovieTitleInSeo: true,
       partBadgePosition: 'top_minimal',
       cliffhangerMode: 'metadata',
-      ...(workingObj.export && typeof workingObj.export === 'object'
-        ? (workingObj.export as CineStudioV3ExportConfig)
-        : {}),
+      ...rawExportObj,
     },
     retention: {
       hookMaxSec: 3.0,
@@ -2595,6 +2997,7 @@ export function validateCineStudioV3Script(
       ...qgObj,
     },
     parts: sanitizedParts,
+    ...(sanitizedViralClips.length > 0 ? { viralClips: sanitizedViralClips } : {}),
   };
 
   return {
@@ -2626,17 +3029,62 @@ export function buildCineStudioV3MinimalExample(opts?: {
   title?: string;
   year?: string | number;
   lang?: 'ES' | 'LAT' | 'VOSE' | 'EN';
+  dubbingVariant?: CineStudioDubbingVariant;
+  voiceId?: string;
+  framing?: CineStudioV2Framing;
+  resolution?: '720x1280' | '1080x1920';
+  exportProfile?: CineStudioExportProfile;
+  endingMode?: CineStudioEndingMode;
+  includeViralClips?: boolean;
+  includeHookB?: boolean;
+  hideMovieTitleInSeo?: boolean;
+  targetPartDurationSec?: number;
+  targetNarrationRatio?: number;
+  targetClipRatio?: number;
   durationMs?: number;
   fps?: number;
+  srtOffsetMs?: number;
+  srtDriftRatio?: number;
   videoId?: string;
   videoHash?: string;
-  srtOffsetMs?: number;
   sampleStartMs?: number;
   sampleSceneId?: string;
   sampleFrameId?: string;
   mode?: 'lightweight_research' | 'visual_pack' | 'srt_only_limited';
 }): CineStudioV3Script {
-  const isEn = opts?.lang === 'EN';
+  const effectiveVariant: CineStudioDubbingVariant = opts?.dubbingVariant
+    || (opts?.lang === 'EN' ? 'en-US' : opts?.lang === 'LAT' ? 'es-LAT' : 'es-ES');
+  const isEn = effectiveVariant.startsWith('en');
+  const resolvedVoiceId =
+    opts?.voiceId?.trim() || defaultVoiceForLang(opts?.lang || 'ES', effectiveVariant);
+  const resolvedFraming: CineStudioV2Framing = opts?.framing || 'smart_crop';
+  const resolvedRes = opts?.resolution || '720x1280';
+  const exportProfile: CineStudioExportProfile =
+    opts?.exportProfile ||
+    (typeof opts?.targetPartDurationSec === 'number' && opts.targetPartDurationSec >= 65
+      ? 'classic'
+      : 'viral_growth_55s');
+  const endingMode: CineStudioEndingMode =
+    opts?.endingMode || (exportProfile === 'classic' ? 'fade_black' : 'cliffhanger_cut');
+  const includeViralClips = opts?.includeViralClips !== false;
+  const includeHookB = opts?.includeHookB !== false;
+  const hideMovieTitleInSeo = opts?.hideMovieTitleInSeo !== false;
+  const defaultPartDur =
+    exportProfile === 'viral_growth_55s' ? 55 : exportProfile === 'viral_standard_75s' ? 75 : 75;
+  const targetPartDur =
+    typeof opts?.targetPartDurationSec === 'number' && Number.isFinite(opts.targetPartDurationSec)
+      ? Math.max(40, Math.min(120, Math.round(opts.targetPartDurationSec)))
+      : defaultPartDur;
+  const narRatio =
+    typeof opts?.targetNarrationRatio === 'number' && Number.isFinite(opts.targetNarrationRatio)
+      ? Number(opts.targetNarrationRatio.toFixed(2))
+      : exportProfile === 'viral_growth_55s'
+        ? 0.8
+        : 0.7;
+  const clipRatio =
+    typeof opts?.targetClipRatio === 'number' && Number.isFinite(opts.targetClipRatio)
+      ? Number(opts.targetClipRatio.toFixed(2))
+      : Number((1 - narRatio).toFixed(2));
   const durationMs =
     typeof opts?.durationMs === 'number' && Number.isFinite(opts.durationMs) && opts.durationMs >= 1000
       ? Math.round(opts.durationMs)
@@ -2651,9 +3099,12 @@ export function buildCineStudioV3MinimalExample(opts?: {
       ? Math.max(0, Math.min(Math.max(0, durationSec - 10), opts.sampleStartMs / 1000))
       : Math.min(Math.max(0, durationSec * 0.05), Math.max(0, durationSec - 10));
   const shot1Start = safeStartSec;
-  const shot1End = Math.min(durationSec - 0.5, shot1Start + Math.min(4, Math.max(1.5, durationSec * 0.25)));
+  const shot1End = Math.min(durationSec - 0.5, shot1Start + Math.min(3.0, Math.max(1.4, durationSec * 0.2)));
   const shot2Start = Math.min(durationSec - 1.5, shot1End + 0.5);
-  const shot2End = Math.min(durationSec - 0.2, shot2Start + Math.min(4.5, Math.max(1.2, durationSec * 0.25)));
+  const shot2End = Math.min(durationSec - 0.2, shot2Start + Math.min(4.0, Math.max(1.2, durationSec * 0.2)));
+  const viralStart = Math.min(Math.max(20, durationSec * 0.42), Math.max(22, durationSec - 26));
+  const viralMid = Math.min(durationSec - 14, viralStart + 10);
+  const viralEnd = Math.min(durationSec - 1, viralMid + 14);
   const sampleFrameId = opts?.sampleFrameId?.trim() || '';
   const effectiveMode: 'lightweight_research' | 'visual_pack' | 'srt_only_limited' =
     opts?.mode || (sampleFrameId ? 'visual_pack' : 'lightweight_research');
@@ -2666,35 +3117,36 @@ export function buildCineStudioV3MinimalExample(opts?: {
     schemaVersion: '3.0',
     movie: opts?.title || (isEn ? 'Untitled Movie' : 'Película'),
     year: opts?.year || 2024,
-    language: isEn ? 'en-US' : opts?.lang === 'LAT' ? 'es-LAT' : 'es-ES',
+    language: effectiveVariant,
     sourceReference: {
       ...(opts?.videoId ? { videoId: opts.videoId } : {}),
       ...(opts?.videoHash ? { videoHash: opts.videoHash } : {}),
       durationMs,
       fps: realFps,
       srtOffsetMs: typeof opts?.srtOffsetMs === 'number' ? Math.round(opts.srtOffsetMs) : 0,
+      ...(typeof opts?.srtDriftRatio === 'number' ? { srtDriftRatio: Number(opts.srtDriftRatio.toFixed(6)) } : {}),
       mode: effectiveMode,
     },
     style: {
       aspectRatio: '9:16',
-      resolution: '720x1280',
-      framing: 'smart_crop',
+      resolution: resolvedRes,
+      framing: resolvedFraming,
       colorGrade: 'none',
       safeZone: 'tiktok',
     },
     captions: { ...DEFAULT_CINESTUDIO_V3_CAPTIONS },
     voice: {
-      voiceId: isEn ? 'en-US-AndrewMultilingualNeural' : 'es-ES-AlvaroNeural',
+      voiceId: resolvedVoiceId,
       style: 'storytelling',
-      speed: 1.06,
+      speed: exportProfile === 'viral_growth_55s' ? 1.1 : 1.06,
       fitMode: 'adaptive',
       minAdaptRatio: 0.95,
       maxAdaptRatio: 1.12,
     },
     retention: {
-      hookMaxSec: 3.0,
-      targetNarrationRatio: 0.7,
-      targetClipRatio: 0.3,
+      hookMaxSec: 2.5,
+      targetNarrationRatio: narRatio,
+      targetClipRatio: clipRatio,
       allowFlashforward: true,
       maxFlashforwardSec: 3.0,
     },
@@ -2702,12 +3154,19 @@ export function buildCineStudioV3MinimalExample(opts?: {
       normalizeLUFS: -14,
       truePeakDb: -1.0,
       lufsTolerance: 1.0,
-      originalDuringNarration: 0.18,
+      originalDuringNarration: 0.06,
       originalDuringClips: 1.0,
       narratorVolume: 1.0,
+      duckingAttackMs: 25,
+      duckingReleaseMs: 280,
+      clipPlaybackRate: 1.04,
+      sfxEnabled: true,
+      sfxVolume: 0.72,
     },
     export: {
-      resolution: '720x1280',
+      resolution: resolvedRes,
+      exportProfile,
+      endingMode,
       qualityProfile: 'light',
       crf: 24,
       audioBitrateKbps: 128,
@@ -2718,13 +3177,42 @@ export function buildCineStudioV3MinimalExample(opts?: {
       includeQaReportInZip: true,
       showPartNumber: true,
       showMovieTitle: false,
+      showProgressBar: true,
+      hideMovieTitleInSeo,
       cliffhangerMode: 'metadata',
     },
     parts: [
       {
         part: 1,
-        hookTitle: isEn ? 'Every second decides everything' : 'Cada segundo decide su destino',
-        targetDuration: 75,
+        hookTitle: isEn ? '30 SECONDS BEFORE THE TRAP SHUTS' : '30 SEGUNDOS ANTES DE CAER EN LA TRAMPA',
+        ...(includeHookB
+          ? {
+              alternateHook: {
+                hookTitle: isEn ? 'HE NEVER CHECKED THE LOCK' : 'JAMÁS MIRÓ QUIÉN CERRÓ LA PUERTA',
+                text: isEn
+                  ? 'He thought it was an easy paycheck until the vault door sealed from outside.'
+                  : 'Creyó que sería un trabajo fácil, hasta que la bóveda se selló desde fuera.',
+                emotion: 'tension',
+                emphasisWords: isEn ? ['sealed'] : ['selló'],
+                visuals: [
+                  {
+                    start: formatSecToTimestamp(shot1Start),
+                    end: formatSecToTimestamp(Math.max(shot1Start + 1.4, shot1End)),
+                    camera: 'slow_zoom_in',
+                    framing: resolvedFraming,
+                    transition: 'cut',
+                    focus: { type: 'face', position: 'center', x: 0.5, y: 0.42 },
+                    playbackRate: 1.0,
+                    verification: {
+                      status: 'research_inferred',
+                      referenceIds: [],
+                    },
+                  },
+                ],
+              },
+            }
+          : {}),
+        targetDuration: targetPartDur,
         storyBeats: [
           {
             beatType: 'premise',
@@ -2739,17 +3227,17 @@ export function buildCineStudioV3MinimalExample(opts?: {
             id: 'p1_s1',
             type: 'narrator',
             text: isEn
-              ? 'When the countdown starts, one mistake costs everything.'
-              : 'Cuando la cuenta atrás empieza, un solo error cuesta la vida.',
+              ? 'When the countdown hits zero, one mistake costs every life inside.'
+              : 'Cuando la cuenta atrás llega a cero, un solo error le cuesta la vida a todos.',
             emotion: 'intrigue',
-            emphasisWords: isEn ? ['countdown', 'mistake'] : ['cuenta', 'vida'],
+            emphasisWords: isEn ? ['zero', 'mistake'] : ['cero', 'error'],
             visuals: [
               {
                 start: formatSecToTimestamp(shot1Start),
                 end: formatSecToTimestamp(Math.max(shot1Start + 0.5, shot1End)),
                 ...(scene1 ? { sceneId: scene1 } : {}),
                 camera: 'smart_follow',
-                framing: 'smart_crop',
+                framing: resolvedFraming,
                 transition: 'cut',
                 visualIntent: isEn ? 'Opening action inferred from research + SRT' : 'Acción inicial deducida de investigación y SRT',
                 focus: { type: 'person', position: 'center', x: 0.5, y: 0.45 },
@@ -2775,7 +3263,7 @@ export function buildCineStudioV3MinimalExample(opts?: {
             dialogue: isEn ? 'We are out of time.' : 'Se nos acaba el tiempo.',
             reason: isEn ? 'Key original dialogue line from SRT' : 'Frase clave con audio original del SRT',
             camera: 'static',
-            framing: 'cinematic_hybrid',
+            framing: resolvedFraming,
             audioMode: 'original',
             focus: { type: 'two_subjects', position: 'center', x: 0.5, y: 0.45 },
             verification: {
@@ -2786,21 +3274,91 @@ export function buildCineStudioV3MinimalExample(opts?: {
           },
         ],
         cliffhanger: isEn
-          ? 'But the door behind them just locked.'
-          : 'Pero la puerta detrás de ellos acaba de cerrarse.',
+          ? 'And then the hidden alarm started ringing.'
+          : 'Y justo entonces saltó la alarma oculta.',
         tiktok: {
           description: isEn
-            ? 'Part 1: one countdown changes everything. What would you do?'
-            : 'Parte 1: una cuenta atrás imposible que lo cambia todo. ¿Qué harías tú?',
+            ? 'One countdown decides who walks out alive. What would you do?'
+            : 'Una cuenta atrás imposible que lo cambia todo. ¿Qué harías tú en su lugar?',
           hashtags: isEn
-            ? ['#Movies', '#MovieRecap', '#Thriller', '#Cinema', '#FilmClips']
-            : ['#Cine', '#ResumenDePeliculas', '#Thriller', '#Peliculas', '#CineEnEspanol'],
+            ? ['#Movies', '#MovieRecap', '#Thriller', '#Cinema', '#FilmTok']
+            : ['#Cine', '#Peliculas', '#Thriller', '#EscenasDeCine', '#ParaTi'],
           pinnedComment: isEn
-            ? 'Have you watched this movie? Drop your rating below.'
-            : '¿Ya viste esta película? Déjame tu nota del 1 al 10 abajo.',
+            ? 'Comment if you want the movie title!'
+            : '¿Adivinas qué película es? Escribe "NOMBRE" y te la dejo fijada abajo.',
+          ...(hideMovieTitleInSeo
+            ? {
+                revealComment: isEn
+                  ? `Movie: ${opts?.title || 'Untitled Movie'}`
+                  : `Película: ${opts?.title || 'Película'}`,
+              }
+            : {}),
         },
       },
     ],
+    ...(includeViralClips
+      ? {
+          viralClips: [
+            {
+              id: 'viral_1',
+              rank: 1,
+              title: isEn ? 'The Ultimatum Scene' : 'El ultimátum frente a frente',
+              viralAngle: isEn
+                ? 'Explosive confrontation with an instant reveal.'
+                : 'Confrontación directa sin contexto previo necesario.',
+              hookTitle: isEn ? 'HE ONLY HAD ONE CHANCE' : 'SOLO TENÍA UNA OPORTUNIDAD',
+              introNarrator: {
+                text: isEn
+                  ? 'Three seconds before losing everything, he played his last card.'
+                  : 'Tres segundos antes de perderlo todo, jugó su última carta.',
+                emotion: 'tension',
+                emphasisWords: isEn ? ['last'] : ['última'],
+              },
+              cuts: [
+                {
+                  start: formatSecToTimestamp(viralStart),
+                  end: formatSecToTimestamp(Math.max(viralStart + 6, viralMid)),
+                  camera: 'smart_follow',
+                  framing: resolvedFraming,
+                  transition: 'cut',
+                  playbackRate: 1.04,
+                  focus: { type: 'face', position: 'center', x: 0.5, y: 0.42 },
+                  verification: { status: 'srt_inferred', referenceIds: [] },
+                },
+                {
+                  start: formatSecToTimestamp(viralMid),
+                  end: formatSecToTimestamp(Math.max(viralMid + 8, viralEnd)),
+                  camera: 'slow_zoom_in',
+                  framing: resolvedFraming,
+                  transition: 'zoom_cut',
+                  playbackRate: 1.04,
+                  focus: { type: 'two_subjects', position: 'center', x: 0.5, y: 0.45 },
+                  verification: { status: 'srt_inferred', referenceIds: [] },
+                },
+              ],
+              endingMode: 'peak_cut',
+              tiktok: {
+                description: isEn
+                  ? 'This dialogue gave everyone chills. Wait until the last line.'
+                  : 'Esta escena heló a todo el cine. Espera a la última frase.',
+                hashtags: isEn
+                  ? ['#FilmClips', '#Thriller', '#MovieScene', '#Cinema', '#ForYou']
+                  : ['#EscenasDePeliculas', '#Cine', '#Thriller', '#Peliculas', '#Viral'],
+                pinnedComment: isEn
+                  ? 'Would you have reacted the same way?'
+                  : '¿Tú habrías reaccionado igual?',
+                ...(hideMovieTitleInSeo
+                  ? {
+                      revealComment: isEn
+                        ? `Movie: ${opts?.title || 'Untitled Movie'}`
+                        : `Película: ${opts?.title || 'Película'}`,
+                    }
+                  : {}),
+              },
+            },
+          ],
+        }
+      : {}),
   };
 }
 
@@ -2811,14 +3369,32 @@ export interface BuildV3MasterPromptOptions {
   season?: number;
   episode?: number;
   partCount: number;
+  exportProfile?: CineStudioExportProfile;
+  includeViralClips?: boolean;
+  viralClipCount?: number;
+  includeHookB?: boolean;
+  hideMovieTitleInSeo?: boolean;
+  dialoguePeaks?: Array<{
+    start: string;
+    end: string;
+    cueCount: number;
+    sampleLines: string[];
+  }>;
   targetPartDurationSec?: number;
   targetDurationMin?: number;
   lang: 'ES' | 'LAT' | 'VOSE' | 'EN';
+  dubbingVariant?: CineStudioDubbingVariant;
+  voiceId?: string;
+  framing?: CineStudioV2Framing;
+  targetNarrationRatio?: number;
+  targetClipRatio?: number;
   spoilerFree?: boolean;
   resolution?: '720x1280' | '1080x1920';
   durationMs?: number;
   fps?: number;
   srtOffsetMs?: number;
+  srtDriftRatio?: number;
+  syncConfidence?: number;
   videoId?: string;
   videoHash?: string;
   sourceVideoUrl?: string | null;
@@ -2983,27 +3559,71 @@ export function resolveExternalSourceVideoUrl(
 }
 
 /**
- * Deterministic template interpolation for the external AI Master Prompt V3.
- * Default workflow: Lightweight Package (metadata + SRT + exhaustive online visual/plot research, ZERO full movie download).
- * Optional advanced mode: Visual Reference Pack (contact sheets + scene_index.json).
+ * Deterministic template interpolation for the external AI Master Prompt V3.1.
+ * Generates both: (1) high-retention viral recap parts (with Hook A & Hook B), and
+ * (2) Top 3 standalone viral scene clips anchored to real SRT dialogue peaks.
  * Zero internal generative AI calls.
  */
 export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions): string {
-  const isEn = opts.lang === 'EN';
-  const targetLangCode = isEn ? 'en-US' : opts.lang === 'LAT' ? 'es-LAT' : 'es-ES';
-  const targetVoiceId = isEn
-    ? 'en-US-AndrewMultilingualNeural'
-    : opts.lang === 'LAT'
-      ? 'es-MX-JorgeNeural'
-      : 'es-ES-AlvaroNeural';
+  const targetLangCode: CineStudioDubbingVariant = opts.dubbingVariant
+    || (opts.lang === 'EN' ? 'en-US' : opts.lang === 'LAT' ? 'es-LAT' : 'es-ES');
+  const isEn = targetLangCode.startsWith('en');
+  const targetVoiceId =
+    opts.voiceId?.trim() || defaultVoiceForLang(opts.lang, targetLangCode);
+  const resolvedFraming: CineStudioV2Framing = opts.framing || 'smart_crop';
   const resolution = opts.resolution || '720x1280';
-  const partCount = Math.max(1, Math.min(6, opts.partCount || 3));
-  // Target ~75s per part cleanly inside 60–90s (never emit contradictory 100s vs 60–90s!)
+  const exportProfile: CineStudioExportProfile =
+    opts.exportProfile ||
+    (typeof opts.targetPartDurationSec === 'number' && opts.targetPartDurationSec >= 65
+      ? 'classic'
+      : 'viral_growth_55s');
+  const includeViralClips = opts.includeViralClips !== false;
+  const viralClipCount = Math.max(1, Math.min(3, opts.viralClipCount ?? 3));
+  const includeHookB = opts.includeHookB !== false;
+  const hideMovieTitleInSeo = opts.hideMovieTitleInSeo !== false;
+  const partCount = Math.max(
+    1,
+    Math.min(6, opts.partCount || (exportProfile === 'viral_growth_55s' ? 4 : 3))
+  );
+
+  const profileDefaults =
+    exportProfile === 'viral_growth_55s'
+      ? {
+          minPartSec: 50,
+          maxPartSec: 60,
+          defaultPartSec: 55,
+          defaultNarRatio: 0.8,
+          voiceSpeed: 1.1,
+          endingMode: 'cliffhanger_cut' as CineStudioEndingMode,
+        }
+      : exportProfile === 'viral_standard_75s'
+        ? {
+            minPartSec: 65,
+            maxPartSec: 85,
+            defaultPartSec: 75,
+            defaultNarRatio: 0.72,
+            voiceSpeed: 1.07,
+            endingMode: 'cliffhanger_cut' as CineStudioEndingMode,
+          }
+        : {
+            minPartSec: 60,
+            maxPartSec: 90,
+            defaultPartSec: 75,
+            defaultNarRatio: 0.7,
+            voiceSpeed: 1.06,
+            endingMode: 'fade_black' as CineStudioEndingMode,
+          };
+
   const rawPartSec =
     typeof opts.targetPartDurationSec === 'number' && Number.isFinite(opts.targetPartDurationSec)
       ? opts.targetPartDurationSec
-      : 75;
-  const partDurSec = Math.max(60, Math.min(90, Math.round(rawPartSec)));
+      : profileDefaults.defaultPartSec;
+  const partDurSec = Math.max(
+    profileDefaults.minPartSec,
+    Math.min(profileDefaults.maxPartSec, Math.round(rawPartSec))
+  );
+  const targetNarPct = Math.round((opts.targetNarrationRatio ?? profileDefaults.defaultNarRatio) * 100);
+  const targetClipPct = 100 - targetNarPct;
   const hasRefPack = Boolean(opts.hasVisualRefPack ?? opts.hasVisualReferencePack);
   const workLabel =
     opts.mediaType === 'tv' && opts.season && opts.episode
@@ -3020,7 +3640,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       : [
           '  - README.md',
           '  - manifest.json',
-          '  - movie_metadata.json (title, year, duration, FPS, SRT offset)',
+          '  - movie_metadata.json (title, year, duration, FPS, SRT offset, dialoguePeaks[])',
           `  - ${opts.srtFileName || 'subtitles.srt'} (complete timestamped subtitles)`,
           ...(hasScreenplay
             ? [
@@ -3034,16 +3654,40 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
           '  - example_v3.json',
         ].join('\n');
 
+  const peaksList =
+    Array.isArray(opts.dialoguePeaks) && opts.dialoguePeaks.length > 0
+      ? opts.dialoguePeaks
+          .slice(0, 12)
+          .map(
+            (pk, idx) =>
+              `  ${idx + 1}. [${pk.start} -> ${pk.end}] (${pk.cueCount} cues): ${pk.sampleLines.slice(0, 2).join(' / ')}`
+          )
+          .join('\n')
+      : '';
+
   const minimalJson = JSON.stringify(
     buildCineStudioV3MinimalExample({
       title: opts.title,
       year: opts.year,
       lang: opts.lang,
+      dubbingVariant: targetLangCode,
+      voiceId: targetVoiceId,
+      framing: resolvedFraming,
+      resolution,
+      exportProfile,
+      endingMode: profileDefaults.endingMode,
+      includeViralClips,
+      includeHookB,
+      hideMovieTitleInSeo,
+      targetPartDurationSec: partDurSec,
+      targetNarrationRatio: targetNarPct / 100,
+      targetClipRatio: targetClipPct / 100,
       durationMs: opts.durationMs,
       fps: opts.fps,
+      srtOffsetMs: opts.srtOffsetMs,
+      srtDriftRatio: opts.srtDriftRatio,
       videoId: opts.videoId,
       videoHash: opts.videoHash,
-      srtOffsetMs: opts.srtOffsetMs,
       mode: hasRefPack ? 'visual_pack' : 'lightweight_research',
     }),
     null,
@@ -3078,48 +3722,42 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
 
   if (isEn) {
     return [
-      `# CINESTUDIO PRO 3.0 — EXTERNAL AI MASTER PROMPT (${hasRefPack ? 'ADVANCED VISUAL PACK' : 'LIGHTWEIGHT RESEARCH + SRT'} · MODE ${effectiveMode})`,
+      `# CINESTUDIO PRO 3.1 — EXTERNAL AI VIRAL ENGINE PROMPT (${hasRefPack ? 'VISUAL PACK' : 'LIGHTWEIGHT RESEARCH + SRT'} · PROFILE ${exportProfile.toUpperCase()} · MODE ${effectiveMode})`,
       ``,
-      `Act as an expert vertical video recap screenwriter and technical editor.`,
+      `Act as an elite TikTok/Reels viral retention writer and technical video editor.`,
       `Work: ${workLabel}`,
-      `Target language: ${targetLangCode} | Voice: ${targetVoiceId} (base speed 1.06, storytelling)`,
-      `Default output format: 9:16 vertical, ${resolution}, lightweight H.264/AAC, -14 LUFS / -1 dBTP.`,
-      `Video metadata: duration=${durationLabel}, fps=${opts.fps ?? 24}, srtOffsetMs=${opts.srtOffsetMs ?? 0}${opts.videoId ? `, videoId=${opts.videoId}` : ''}${opts.videoHash ? `, videoHash=${opts.videoHash}` : ''}.`,
+      `Profile: ${exportProfile} | Target parts: ${partCount} (${profileDefaults.minPartSec}–${profileDefaults.maxPartSec}s each, target ~${partDurSec}s) | Ending mode: ${profileDefaults.endingMode}.`,
+      `Target language: ${targetLangCode} | Voice: ${targetVoiceId} (speed ${profileDefaults.voiceSpeed}, storytelling) | Framing: "${resolvedFraming}" ONLY.`,
+      `Video metadata: duration=${durationLabel}, fps=${opts.fps ?? 24}, srtOffsetMs=${opts.srtOffsetMs ?? 0}${opts.srtDriftRatio ? `, srtDriftRatio=${opts.srtDriftRatio}` : ''}${typeof opts.syncConfidence === 'number' ? `, syncConfidence=${opts.syncConfidence}` : ''}${opts.videoId ? `, videoId=${opts.videoId}` : ''}${opts.videoHash ? `, videoHash=${opts.videoHash}` : ''}.`,
       resolvePublicSourceVideoUrl(opts.sourceVideoUrl)
-        ? `Video source link (review if accessible): ${resolvePublicSourceVideoUrl(opts.sourceVideoUrl)} — Inspect key scenes, framing, pacing, and actual spoken dialogue directly if accessible. If your tool cannot open or play this URL, rely on online research + screenplay + attached .SRT without inventing frame_verified IDs.`
+        ? `Video source link (review if accessible): ${resolvePublicSourceVideoUrl(opts.sourceVideoUrl)} — Inspect key scenes if accessible; otherwise use online research + screenplay + attached .SRT without inventing frame_verified IDs.`
         : '',
       ``,
       screenplayBlockEn,
       `## ATTACHED PACKAGE FILES`,
       filesList,
-      opts.manifestSummary
-        ? `Available visual index: ${opts.manifestSummary.scenesCount} detected shots, ${opts.manifestSummary.framesCount} timestamped frames across ${opts.manifestSummary.sheetsCount} contact sheet(s).`
-        : '',
+      peaksList ? `\n## AUTO-DETECTED HIGH-DENSITY DIALOGUE PEAKS (ANCHORS FOR HOOKS & VIRAL CLIPS)\n${peaksList}` : '',
       ``,
-      `## 15 MANDATORY RULES BEFORE WRITING JSON`,
-      `1. **Investigate the film in reliable sources**: Search complete plot, exact character names, iconic visual scenes, concrete stakes/numbers, key twists, and real ending.`,
-      `2. **Read the available screenplay** (\`screenplay/screenplay_clean.md\` or summary) to understand silent scenes, action beats, locations, and emotional subtext.`,
-      `3. **Identify characters, actions, and events**: Introduce every named character on first mention (never drop names out of nowhere) and preserve ironic cause-and-effect twists.`,
-      `4. **Analyze the full subtitles (.SRT)** AND \`subtitleTimelineSummary\` inside \`movie_metadata.json\` as the primary timing reference.`,
-      `5. **Cross-reference screenplay with \`scene_context.json\` & \`screenplay_alignment.json\`** (treating screenplay timestamps strictly as estimated, never as visually verified).`,
-      `6. **Detect differences between screenplay and final cut**: Skip deleted scenes, adapt modified lines, respect reordered/added scenes present in the real movie/SRT.`,
-      hasRefPack
-        ? `   - ONLY mark "frame_verified" when citing real frameIds inspected in the attached contact sheets / scene_index.json.`
-        : `   - Set "sourceReference": { "mode": "lightweight_research", "durationMs": ${opts.durationMs ?? 5400000}, "fps": ${opts.fps ?? 24}, "srtOffsetMs": ${opts.srtOffsetMs ?? 0} }. Mark every shot honestly as "research_inferred", "srt_inferred", or "unverified", ALWAYS with "referenceIds": []. NEVER declare "frame_verified" or invent frameIds/sceneIds.`,
-      `7. **Build a viral cause-and-effect narrative (NO flat Wikipedia summary)**:`,
-      `   - Fill \`narrativeThread\` (\`centralQuestion\`, \`tone\`, \`hookStyle: "cold_open_montage"\`, \`keyScenesMap\` with 6–12 real pivotal scenes).`,
-      `   - Include **concrete numbers, prices, countdowns, bets, and stakes** — never leave out the specific figures that drive tension.`,
-      `   - Write with cause-and-effect ("but", "because of that", "right when") — never flat "then... after that..." lists.`,
-      `   - NEVER spoil a major death in second 0 and NEVER recycle the exact cold-open footage later in the story.`,
-      `   - End every non-final part with a sharp **clean cliffhanger** (never mid-word or flat). Add \`threadBridge\` on Parts 2–${partCount}.`,
-      `8. **Match clips emotionally and narratively to the voiceover**: Never show dark/unrelated footage, opening credits, green screensaver smoke, or calm shots during frantic action/deaths. Match tone strictly.`,
-      `9. **Alternate narrator and original movie dialogue**: Never chain 5+ narrator blocks in a row. Never let a \`"clip"\` repeat verbatim what the narrator just said.`,
-      `10. **STRICT MONOTONIC CHRONOLOGY** (except allowed cold-open teaser \`p1_s1\` / optional \`p1_s2\` with \`"isFlashforward": true\`, each shot <= 3.0s). NEVER jump backward > 0.5s outside the teaser (triggers \`CHRONOLOGY_VIOLATION\`).`,
-      `11. **Generate ${partCount} connected parts of 60–90 seconds** (target ~${partDurSec}s each, connected by real story beats, never rigid SRT splits).`,
-      `12. **Target ~70% narration / ~30% original movie audio BY DURATION**: 2–4 \`"clip"\` blocks per part (3–7s each, \`"audioMode": "original"\`, full SRT sentences with ~0.25s breathing room so actors are NEVER cut mid-word).`,
-      `13. **Close the story with the real ending** on Part ${partCount} (resolved line, no mid-scream cutoff).`,
-      `14. **Validate against JSON_V3_SCHEMA.json (Mandatory Pre-Output Self-Check)**: Keep one consistent vertical framing style across consecutive clips (prefer \`"smart_crop"\` so faces fill 9:16 without ping-ponging between 16:9 blur and full-bleed 9:16). Include TikTok SEO (description <= 280 chars, 5–8 valid #hashtags, pinnedComment).`,
-      `15. **Return ONLY the final importable JSON V3** (no markdown fences, no commentary).`,
+      `## VIRAL PRODUCTION RULES (READ BEFORE WRITING JSON)`,
+      `1. **Investigate the real plot & screenplay**: Confirm exact character names, key prices/timers/bets/stakes, twists, and real ending. Introduce every character on first mention.`,
+      `2. **Strict Honest Verification**: ${hasRefPack ? 'Cite only inspected frameIds for "frame_verified".' : `Set "sourceReference.mode": "lightweight_research" and mark shots honestly as "research_inferred", "srt_inferred", or "unverified" with "referenceIds": []. NEVER invent frameIds or sceneIds.`}`,
+      `3. **EVERY PART NEEDS ITS OWN 2.5s VIRAL HOOK + DOUBLE VISUAL MOTION**:`,
+      `   - Part 1..${partCount} MUST open with a punchy, curiosity-gap cold hook (<= 2.5s spoken in \`pX_s1\`, **2 distinct visuals in \`pX_s1.visuals\`**) and a short uppercase \`hookTitle\` (<= 48 chars, triggers curiosity).`,
+      includeHookB
+        ? `4. **MANDATORY A/B TEST HOOK (\`alternateHook\`)**: Every part MUST include \`alternateHook\` (\`hookTitle\`, \`text\` <= 2.8s, \`emotion\`, \`emphasisWords\`, \`visuals\`) offering a DIFFERENT psychological angle (e.g., if Hook A asks a question/number, Hook B opens with an ironic reveal or threat).`
+        : '',
+      `5. **PACING (${targetNarPct}% narration / ${targetClipPct}% explosive original clips)**:`,
+      `   - Narrator sentences: short, active cause-and-effect ("but", "right when", "until"), zero Wikipedia filler. Every \`narrator\` visual shot stays 1.5–3.5s (visual cuts every 2–3s).`,
+      `   - Original \`"clip"\` blocks: 2–4 per part, explosive **2.5–4.5s** lines (complete SRT sentences with ~0.25s breathing room, NO slow silence). Never let a clip repeat what the narrator just said.`,
+      `6. **STRICT MONOTONIC CHRONOLOGY**: Never jump backward > 0.5s outside the opening teaser (\`p1_s1\`/\`p1_s2\` with \`isFlashforward: true\`, <= 3.0s).`,
+      `7. **RAZOR-SHARP CLIFFHANGERS & REAL ENDING**: End Parts 1..${Math.max(1, partCount - 1)} on an intense open cliffhanger; close Part ${partCount} with the real ending.`,
+      includeViralClips
+        ? `8. **MANDATORY TOP ${viralClipCount} STANDALONE VIRAL CLIPS (\`viralClips[]\`)**: Extract the ${viralClipCount} most explosive/memetic/emotional scenes using the \`dialoguePeaks\` anchors above. Each clip is **18–45 seconds** (target 25–38s), works 100% WITHOUT watching the rest of the movie, uses a short \`hookTitle\` + optional <=2.5s \`introNarrator\` + crisp \`cuts[]\` (1.04x playback) + full TikTok SEO.`
+        : '',
+      hideMovieTitleInSeo
+        ? `9. **ANTI-SPOILER COMMENT-BAIT SEO**: Do NOT put the movie title inside \`tiktok.description\` or \`hookTitle\` when spoiler-hiding is enabled. Put a curiosity CTA in \`tiktok.pinnedComment\` (e.g. "Ask for the name below") and reveal the exact movie title inside \`tiktok.revealComment\`.`
+        : `9. **TIKTOK SEO**: Include \`tiktok.description\` (<=280 chars), 5–8 valid \`#hashtags\`, and an engaging \`pinnedComment\` on every part and viral clip.`,
+      `10. **ONE CONSISTENT FRAMING**: Use \`"${resolvedFraming}"\` everywhere (never switch to blurred bars). Return ONLY valid raw JSON V3 (no markdown fences).`,
       ``,
       `## REFERENCE JSON V3 STRUCTURE`,
       minimalJson,
@@ -3129,48 +3767,42 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
   }
 
   return [
-    `# CINESTUDIO PRO 3.0 — PROMPT MAESTRO PARA IA EXTERNA (${hasRefPack ? 'MODO AVANZADO CON REFERENCIAS VISUALES' : 'FLUJO LIGERO: INVESTIGACIÓN ONLINE + SRT'} · MODO ${effectiveMode})`,
+    `# CINESTUDIO PRO 3.1 — PROMPT MAESTRO VIRAL (${hasRefPack ? 'MODO PACK VISUAL' : 'FLUJO LIGERO + SRT'} · PERFIL ${exportProfile.toUpperCase()} · MODO ${effectiveMode})`,
     ``,
-    `Actúa como guionista viral y editor técnico senior de resúmenes cinematográficos verticales (9:16) ADICTIVOS para TikTok/Reels/Shorts.`,
+    `Actúa como guionista viral de élite para TikTok/Reels/Shorts y editor técnico senior.`,
     `Obra: ${workLabel}`,
-    `Idioma objetivo: ${targetLangCode} | Voz neuronal: ${targetVoiceId} (estilo storytelling, velocidad base 1.06).`,
-    `Salida por defecto: 9:16 vertical, ${resolution}, perfil ligero H.264/AAC, -14 LUFS integrados / -1 dBTP.`,
-    `Metadatos reales del vídeo: duración=${durationLabel}, fps=${opts.fps ?? 24}, srtOffsetMs=${opts.srtOffsetMs ?? 0}${opts.videoId ? `, videoId=${opts.videoId}` : ''}${opts.videoHash ? `, videoHash=${opts.videoHash}` : ''}.`,
+    `Perfil: ${exportProfile} | Partes: ${partCount} (${profileDefaults.minPartSec}–${profileDefaults.maxPartSec}s c/u, objetivo ~${partDurSec}s) | Cierre: ${profileDefaults.endingMode}.`,
+    `Idioma: ${targetLangCode} | Voz neuronal: ${targetVoiceId} (velocidad ${profileDefaults.voiceSpeed}, estilo storytelling) | Encuadre único: "${resolvedFraming}".`,
+    `Metadatos reales del vídeo: duración=${durationLabel}, fps=${opts.fps ?? 24}, srtOffsetMs=${opts.srtOffsetMs ?? 0}${opts.srtDriftRatio ? `, srtDriftRatio=${opts.srtDriftRatio}` : ''}${typeof opts.syncConfidence === 'number' ? `, syncConfidence=${opts.syncConfidence}` : ''}${opts.videoId ? `, videoId=${opts.videoId}` : ''}${opts.videoHash ? `, videoHash=${opts.videoHash}` : ''}.`,
     resolveExternalSourceVideoUrl(opts.sourceVideoUrl)
-      ? `Link de la fuente de vídeo (revísalo si puedes acceder): ${resolveExternalSourceVideoUrl(opts.sourceVideoUrl)} — Si tu entorno puede abrir o analizar este enlace, míralo para identificar escenas, gestos y diálogos reales. Si no puedes acceder al vídeo, apóyate en investigación online + guion + el .SRT adjunto sin inventar verificaciones "frame_verified".`
+      ? `Link de la fuente de vídeo (revísalo si puedes acceder): ${resolveExternalSourceVideoUrl(opts.sourceVideoUrl)} — Si tu entorno puede abrir este enlace, úsalo para verificar rostros, gestos y diálogos reales. Si no, apóyate en investigación online + guion + .SRT adjunto sin inventar verificaciones "frame_verified".`
       : '',
     ``,
     screenplayBlockEs,
     `## ARCHIVOS DEL PAQUETE ADJUNTO`,
     filesList,
-    opts.manifestSummary
-      ? `Índice visual opcional: ${opts.manifestSummary.scenesCount} planos detectados, ${opts.manifestSummary.framesCount} fotogramas en ${opts.manifestSummary.sheetsCount} contact sheet(s).`
-      : '',
+    peaksList ? `\n## PICOS DE DIÁLOGO DETECTADOS EN EL SRT (ANCLAS PARA HOOKS Y CLIPS VIRALES)\n${peaksList}` : '',
     ``,
-    `## 15 REGLAS OBLIGATORIAS (LÉELAS ANTES DE ESCRIBIR EL JSON)`,
-    `1. **Investigar la película en fuentes fiables**: Investiga a fondo ${workLabel} (trama completa, nombres exactos, escenas visualmente icónicas, cifras clave, giros y desenlace real).`,
-    `2. **Leer el guion cinematográfico disponible**: Si se adjunta en \`screenplay/\`, úsalo para comprender escenas mudas, localizaciones, subtexto emocional y acciones no dichas en voz alta.`,
-    `3. **Identificar personajes, acciones y acontecimientos**: Presenta SIEMPRE a cada personaje la primera vez que lo nombres (nunca sueltes nombres de golpe) y destaca la causa irónica de los giros importantes.`,
-    `4. **Analizar los subtítulos completos (.SRT)** y \`subtitleTimelineSummary\` dentro de \`movie_metadata.json\` como referencia temporal principal.`,
-    `5. **Cruzar el guion con el índice de escenas (\`scene_context.json\`) y la alineación temporal (\`screenplay_alignment.json\`)**: Los timestamps del guion son siempre estimados, nunca visualmente verificados.`,
-    `6. **Detectar diferencias entre el guion y la película definitiva**: Omite escenas eliminadas, adapta diálogos modificados y respeta secuencias reordenadas o añadidas presentes en el SRT/montaje final.`,
-    hasRefPack
-      ? `   - Cita en verification.referenceIds únicamente frameIds reales visibles en los contact sheets / scene_index.json. NO marques "frame_verified" lo que no hayas inspeccionado.`
-      : `   - Declara "sourceReference": { "mode": "lightweight_research", "durationMs": ${opts.durationMs ?? 5400000}, "fps": ${opts.fps ?? 24}, "srtOffsetMs": ${opts.srtOffsetMs ?? 0} }. Usa "research_inferred", "srt_inferred" o "unverified" con "referenceIds": []. NUNCA inventes verificaciones "frame_verified" ni frameIds/sceneIds inexistentes.`,
-    `7. **Construir una narración viral con causa y efecto (PROHIBIDO SONAR A WIKIPEDIA)**:`,
-    `   - Rellena \`narrativeThread\` (\`centralQuestion\`, \`tone\`, \`hookStyle: "cold_open_montage"\`, \`keyScenesMap\` con 6–12 escenas clave reales).`,
-    `   - Incluye **cifras, precios, apuestas, cuentas atrás y plazos exactos** (son el combustible de la retención).`,
-    `   - Conecta frases con causa y efecto ("pero", "por eso", "justo cuando") — prohibido encadenar "Luego...", "Después...".`,
-    `   - **PROHIBIDO spoilear muertes clave en el segundo 0** y **PROHIBIDO reciclar el plano exacto del gancho** más adelante.`,
-    `   - Cierra **cada parte intermedia con un cliffhanger limpio y tenso**. Añade \`threadBridge\` en las Partes 2–${partCount}.`,
-    `8. **Seleccionar clips que correspondan emocional y narrativamente con la locución**: Evita créditos iniciales, fondos abstractos, planos casi negros o escenas tranquilas mientras narras un atraco/muerte/rescate.`,
-    `9. **Alternar narrador y audio original**: NUNCA encadenes 5+ bloques narrados seguidos. Un \`"clip"\` jamás debe repetir literalmente lo que acaba de decir el narrador: debe rematar o avanzar la escena.`,
-    `10. **CRONOLOGÍA MONÓTONA ESTRICTA**, salvo el teaser inicial permitido (\`p1_s1\` y opcional \`p1_s2\` con \`"isFlashforward": true\`, cada plano <= 3.0 s). PROHIBIDO saltar hacia atrás > 0.5 s fuera del teaser (provoca \`CHRONOLOGY_VIOLATION\`).`,
-    `11. **Generar ${partCount} partes conectadas de 60–90 segundos** (objetivo ~${partDurSec}s por parte, divididas por beats narrativos reales).`,
-    `12. **Utilizar aproximadamente ~70% / ~30% (narración / audio original) MEDIDO POR DURACIÓN**: Incluye **2 a 4 bloques \`"clip"\`** por parte (3–7 s, \`"audioMode": "original"\`). Ajusta \`start\`/\`end\` a **Frases COMPLETAS** del .SRT con ~0.25 s de margen antes y después para no cortar palabras a la mitad.`,
-    `13. **Cerrar la historia con el desenlace real** en la Parte ${partCount} (sin cortes bruscos ni frases a medias).`,
-    `14. **Validar el resultado contra el JSON V3 (Autochequeo obligatorio)**: Mantén un **único estilo de encuadre 9:16 consistente** (prioriza \`"smart_crop"\` con foco seguro para no alternar bruscamente entre 16:9 difuminado y 9:16 recortado). Incluye SEO de TikTok por parte (descripción <= 280 chars, 5–8 #hashtags válidos, pinnedComment) sin afirmar que otras partes ya están publicadas. Redacta en español natural y gramaticalmente limpio.`,
-    `15. **Devolver únicamente el JSON final importable** (sin bloques markdown ni explicaciones).`,
+    `## REGLAS VIRALES DE PRODUCCIÓN (OBLIGATORIAS ANTES DE GENERAR EL JSON)`,
+    `1. **Investigar trama real y guion**: Verifica nombres exactos de personajes, cifras/precios/cuentas atrás clave, giros y desenlace real. Presenta a cada personaje la primera vez que lo nombres.`,
+    `2. **Verificación honesta**: ${hasRefPack ? 'Usa "frame_verified" SOLO citando frameIds reales de los contact sheets.' : `Declara "sourceReference.mode": "lightweight_research" y marca cada plano honestamente como "research_inferred", "srt_inferred" o "unverified" con "referenceIds": []. JAMÁS inventes frameIds ni sceneIds.`}`,
+    `3. **CADA PARTE DEBE TENER SU PROPIO GANCHO DE 2.5s Y DOBLE IMPACTO VISUAL**:`,
+    `   - TODAS las partes (1..${partCount}) deben abrir en \`pX_s1\` con una frase gancho directa de máximo 2.5 segundos (~7–10 palabras) y **2 planos visuales rápidos en \`visuals[]\`** (o un plano de impacto) + \`hookTitle\` breve en MAYÚSCULAS (<= 48 caracteres) que genere brecha de curiosidad.`,
+    includeHookB
+      ? `4. **GANCHO B OBLIGATORIO PARA TEST A/B (\`alternateHook\`)**: Cada parte debe incluir \`alternateHook\` (\`hookTitle\`, \`text\` <= 2.8s, \`emotion\`, \`emphasisWords\`, \`visuals\`) con un **ángulo psicológico distinto** al Gancho A (ej. si A abre con cifra o dilema, B abre con amenaza, traición o frase irónica).`
+      : '',
+    `5. **RITMO ADICTIVO (${targetNarPct}% narración / ${targetClipPct}% clips explosivos)**:`,
+    `   - Narración en causa y efecto ("pero", "justo cuando", "hasta que") — CERO estilo Wikipedia ("luego", "después"). Cambia de plano visual cada 1.5–3.2 s.`,
+    `   - Bloques \`"clip"\` originales: 2–4 por parte, explosivos de **2.5–4.5 s** (frases completas del SRT con ~0.25 s de aire, sin silencios muertos ni repeticiones literales de lo que acaba de decir el narrador).`,
+    `6. **CRONOLOGÍA MONÓTONA ESTRICTA**: PROHIBIDO saltar hacia atrás > 0.5 s fuera del flashforward inicial permitido (\`p1_s1\`/\`p1_s2\` con \`isFlashforward: true\`, <= 3.0 s).`,
+    `7. **CLIFFHANGERS EN SECO Y DESENLACE REAL**: Cierra las Partes 1..${Math.max(1, partCount - 1)} en el punto más tenso de la secuencia; cierra la Parte ${partCount} con el desenlace real.`,
+    includeViralClips
+      ? `8. **TOP ${viralClipCount} ESCENAS VIRALES INDEPENDIENTES (\`viralClips[]\`) OBLIGATORIO**: Extrae los ${viralClipCount} momentos más virales/icónicos/tenso-emocionales apoyándote en los \`dialoguePeaks\` listados arriba. Cada clip dura **18–45 segundos** (óptimo 25–38 s), se entiende solo sin ver el resumen, lleva \`hookTitle\`, \`introNarrator\` breve opcional (<= 2.5 s), \`cuts[]\` ágiles (velocidad ~1.04x) y su SEO completo en \`tiktok\`.`
+      : '',
+    hideMovieTitleInSeo
+      ? `9. **SEO ESTRATÉGICO ANTI-SPOILER (OCULTAR TÍTULO EN DESCRIPCIÓN)**: NO reveles el título de la película en \`hookTitle\` ni en \`tiktok.description\`. Pon un comentario fijado en \`tiktok.pinnedComment\` que invite a comentar/guardar para saber el título, y coloca el nombre real de la obra en \`tiktok.revealComment\`.`
+      : `9. **SEO DE TIKTOK**: Incluye en cada parte y cada clip viral \`tiktok.description\` (<=280 chars), 5–8 \`#hashtags\` válidos y \`pinnedComment\` que incite a comentar.`,
+    `10. **ENCUADRE ÚNICO Y JSON PURO**: Usa \`"${resolvedFraming}"\` en TODOS los planos y clips sin alternar a barras difuminadas. Devuelve ÚNICAMENTE el JSON V3 válido sin bloques Markdown.`,
     ``,
     `## ESTRUCTURA DE REFERENCIA JSON V3`,
     minimalJson,

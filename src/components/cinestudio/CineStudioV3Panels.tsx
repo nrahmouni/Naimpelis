@@ -16,7 +16,12 @@ import {
   Upload,
   Wrench,
 } from 'lucide-react';
-import type { CineStudioProject, CineStudioSceneClip } from '../../../shared/cineStudioTypes';
+import type {
+  CineStudioDubbingVariant,
+  CineStudioProject,
+  CineStudioReframeMode,
+  CineStudioSceneClip,
+} from '../../../shared/cineStudioTypes';
 import {
   detectCineStudioJsonSchemaVersion,
   isVerifiedShotStatus,
@@ -43,6 +48,13 @@ interface SrtOffsetPreviewResult {
   checkpoints: SrtPreviewCheckpoint[];
 }
 
+const FPS_DRIFT_PRESETS = [
+  { label: '1.000 (Exacto)', ratio: 1.0 },
+  { label: '23.976→24 (1.001)', ratio: 1.001 },
+  { label: '24→23.976 (0.999)', ratio: 0.998999 },
+  { label: '23.976→25 (0.959)', ratio: 0.95904 },
+] as const;
+
 export function CineStudioSrtOffsetPanel(props: {
   srtText?: string;
   offsetMs: number;
@@ -50,22 +62,128 @@ export function CineStudioSrtOffsetPanel(props: {
   onChangeOffsetMs: (val: number) => void;
   onChangeDriftRatio: (val: number) => void;
   videoDurationMs?: number;
+  syncConfidence?: number;
+  projectId?: string;
+  sourceUrl?: string;
+  preferLang?: string;
+  audioStreamIndex?: number;
+  onAutoCalibrateResult?: (result: {
+    srtOffsetMs: number;
+    srtDriftRatio: number;
+    syncConfidence: number;
+    warning?: string;
+  }) => void;
 }) {
-  const { srtText, offsetMs, driftRatio, onChangeOffsetMs, onChangeDriftRatio, videoDurationMs } =
-    props;
+  const {
+    srtText,
+    offsetMs,
+    driftRatio,
+    onChangeOffsetMs,
+    onChangeDriftRatio,
+    videoDurationMs,
+    syncConfidence,
+    projectId,
+    sourceUrl,
+    preferLang,
+    audioStreamIndex,
+    onAutoCalibrateResult,
+  } = props;
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [autoBusy, setAutoBusy] = useState(false);
   const [preview, setPreview] = useState<SrtOffsetPreviewResult | null>(null);
+  const [autoStatus, setAutoStatus] = useState<{
+    confidence: number;
+    earlyOffsetMs: number;
+    lateOffsetMs: number;
+    warning?: string;
+  } | null>(null);
   const [errMsg, setErrMsg] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const autoAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     return () => {
       abortRef.current?.abort();
+      autoAbortRef.current?.abort();
     };
   }, []);
 
   if (!srtText || !srtText.trim()) return null;
+
+  const effectiveConfidence =
+    typeof autoStatus?.confidence === 'number'
+      ? autoStatus.confidence
+      : typeof syncConfidence === 'number'
+        ? syncConfidence
+        : undefined;
+
+  const handleAutoCalibrate = async () => {
+    if (autoBusy) return;
+    if (!projectId && !sourceUrl) {
+      setErrMsg('Selecciona o verifica primero una fuente de vídeo para calibrar en 2 puntos.');
+      return;
+    }
+    autoAbortRef.current?.abort();
+    const ctrl = new AbortController();
+    autoAbortRef.current = ctrl;
+    setAutoBusy(true);
+    setErrMsg(null);
+    try {
+      const res = await fetch('/api/cinestudio/srt-auto-calibrate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(projectId ? { projectId } : {}),
+          srtText,
+          ...(sourceUrl ? { directUrl: sourceUrl, sourceUrl } : {}),
+          ...(preferLang ? { preferLang } : {}),
+          ...(typeof audioStreamIndex === 'number' ? { audioStreamIndex } : {}),
+          ...(videoDurationMs && videoDurationMs > 0
+            ? { videoDurationSec: Math.round(videoDurationMs / 1000) }
+            : {}),
+        }),
+        signal: ctrl.signal,
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        srtOffsetMs?: number;
+        srtDriftRatio?: number;
+        syncConfidence?: number;
+        earlyOffsetMs?: number;
+        lateOffsetMs?: number;
+        warning?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || typeof data.srtOffsetMs !== 'number') {
+        setErrMsg(data.error || 'No se pudo auto-calibrar la sincronía contra el audio.');
+        return;
+      }
+      const nextOffset = Math.round(data.srtOffsetMs);
+      const nextDrift = typeof data.srtDriftRatio === 'number' ? data.srtDriftRatio : 1.0;
+      const nextConf = typeof data.syncConfidence === 'number' ? data.syncConfidence : 0.5;
+      onChangeOffsetMs(nextOffset);
+      onChangeDriftRatio(nextDrift);
+      setAutoStatus({
+        confidence: nextConf,
+        earlyOffsetMs: data.earlyOffsetMs ?? nextOffset,
+        lateOffsetMs: data.lateOffsetMs ?? nextOffset,
+        warning: data.warning,
+      });
+      onAutoCalibrateResult?.({
+        srtOffsetMs: nextOffset,
+        srtDriftRatio: nextDrift,
+        syncConfidence: nextConf,
+        warning: data.warning,
+      });
+    } catch (e) {
+      if ((e as Error)?.name !== 'AbortError') {
+        setErrMsg('Error conectando con la calibración automática de 2 puntos.');
+      }
+    } finally {
+      setAutoBusy(false);
+    }
+  };
 
   const handlePreview = async () => {
     abortRef.current?.abort();
@@ -110,15 +228,62 @@ export function CineStudioSrtOffsetPanel(props: {
         onClick={() => setOpen((v) => !v)}
         className="w-full flex items-center justify-between gap-2 text-left text-[11px] font-semibold text-zinc-300 hover:text-white cursor-pointer"
       >
-        <span className="inline-flex items-center gap-1.5">
-          <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" />
-          <span>Alineación SRT (Offset: {offsetMs >= 0 ? `+${offsetMs}` : offsetMs} ms)</span>
+        <span className="inline-flex items-center gap-1.5 flex-wrap">
+          <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+          <span>
+            Alineación SRT (Offset: {offsetMs >= 0 ? `+${offsetMs}` : offsetMs} ms · Deriva:{' '}
+            {driftRatio.toFixed(4)})
+          </span>
+          {typeof effectiveConfidence === 'number' && (
+            <span
+              className={`px-1.5 py-0.5 rounded font-mono text-[10px] border ${
+                effectiveConfidence >= 0.7
+                  ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                  : effectiveConfidence >= 0.4
+                    ? 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                    : 'bg-rose-500/20 border-rose-400/40 text-rose-200'
+              }`}
+            >
+              Confianza {Math.round(effectiveConfidence * 100)}%
+            </span>
+          )}
         </span>
-        {open ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+        {open ? <ChevronUp className="w-3.5 h-3.5 shrink-0" /> : <ChevronDown className="w-3.5 h-3.5 shrink-0" />}
       </button>
 
       {open && (
-        <div className="space-y-2 pt-1 border-t border-white/[0.06]">
+        <div className="space-y-2.5 pt-1.5 border-t border-white/[0.06]">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={autoBusy || (!projectId && !sourceUrl)}
+              onClick={() => void handleAutoCalibrate()}
+              className="min-h-8 px-3 rounded-lg bg-emerald-600/25 hover:bg-emerald-600/35 border border-emerald-400/40 text-emerald-100 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+            >
+              {autoBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{autoBusy ? 'Calibrando 2 puntos…' : 'Auto-calibrar SRT (2 puntos)'}</span>
+            </button>
+            <div className="flex flex-wrap items-center gap-1">
+              {FPS_DRIFT_PRESETS.map((preset) => {
+                const isActive = Math.abs(driftRatio - preset.ratio) < 0.0002;
+                return (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => onChangeDriftRatio(preset.ratio)}
+                    className={`min-h-7 px-2 rounded-md border text-[10px] font-mono cursor-pointer ${
+                      isActive
+                        ? 'bg-sky-500/25 border-sky-400/50 text-sky-100 font-bold'
+                        : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-zinc-300'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
               <label className="block text-[10px] text-zinc-400 mb-1" htmlFor="srt-offset-ms">
@@ -143,8 +308,8 @@ export function CineStudioSrtOffsetPanel(props: {
                 id="srt-drift-ratio"
                 type="number"
                 step={0.0005}
-                min={0.95}
-                max={1.05}
+                min={0.94}
+                max={1.06}
                 value={driftRatio}
                 onChange={(e) => {
                   const val = Number(e.target.value);
@@ -165,6 +330,14 @@ export function CineStudioSrtOffsetPanel(props: {
               </button>
             </div>
           </div>
+
+          {autoStatus && (
+            <p className="text-[11px] text-emerald-200 bg-emerald-950/35 border border-emerald-500/30 rounded-lg px-2.5 py-1.5">
+              Calibrado: inicio {autoStatus.earlyOffsetMs >= 0 ? `+${autoStatus.earlyOffsetMs}` : autoStatus.earlyOffsetMs} ms · final{' '}
+              {autoStatus.lateOffsetMs >= 0 ? `+${autoStatus.lateOffsetMs}` : autoStatus.lateOffsetMs} ms · confianza{' '}
+              {Math.round(autoStatus.confidence * 100)}%{autoStatus.warning ? ` · ${autoStatus.warning}` : ''}
+            </p>
+          )}
 
           {errMsg && <p className="text-[11px] text-rose-300">{errMsg}</p>}
 
@@ -1106,10 +1279,24 @@ export function CineStudioQaAndRepairV3Panel(props: {
   onReimportJson: (rawJson: string) => Promise<boolean>;
   onCopyText: (text: string) => Promise<boolean>;
   onVerifiedDownload: (url: string, fileName: string, key: string) => Promise<void>;
+  onNormalizeFraming?: (framingMode?: CineStudioReframeMode) => Promise<{ ok: boolean; error?: string }>;
+  onAdaptVoiceAccent?: (targetVariant?: CineStudioDubbingVariant) => Promise<{ ok: boolean; error?: string }>;
+  normalizingFraming?: boolean;
+  adaptingVoiceAccent?: boolean;
   notify: (msg: string) => void;
 }) {
-  const { project, reimportingJson, onReimportJson, onCopyText, onVerifiedDownload, notify } =
-    props;
+  const {
+    project,
+    reimportingJson,
+    onReimportJson,
+    onCopyText,
+    onVerifiedDownload,
+    onNormalizeFraming,
+    onAdaptVoiceAccent,
+    normalizingFraming,
+    adaptingVoiceAccent,
+    notify,
+  } = props;
   const report = project.errorReport;
   const [showDetails, setShowDetails] = useState(false);
   const [showReimport, setShowReimport] = useState(false);
@@ -1119,6 +1306,11 @@ export function CineStudioQaAndRepairV3Panel(props: {
   const [repairBusy, setRepairBusy] = useState(false);
 
   if (!report) return null;
+
+  const blockingIssues = report.issues.filter((i) => i.severity === 'error');
+  const advisoryIssues = report.issues.filter((i) => i.severity !== 'error');
+  const hasVoiceMismatch = report.issues.some((i) => i.code === 'VOICE_ACCENT_MISMATCH');
+  const hasMixedFraming = report.issues.some((i) => i.code === 'MIXED_FRAMING_MODES');
 
   const detectedReimportVersion = (() => {
     const trimmed = reimportText.replace(/^\uFEFF/, '').trim();
@@ -1332,6 +1524,40 @@ export function CineStudioQaAndRepairV3Panel(props: {
           <span>Reimportar JSON</span>
         </button>
 
+        {hasVoiceMismatch && onAdaptVoiceAccent && (
+          <button
+            type="button"
+            disabled={adaptingVoiceAccent}
+            onClick={() =>
+              void onAdaptVoiceAccent(project.dubbingVariant).then((res) => {
+                if (res.ok) notify('Voz adaptada al acento y locuciones actualizadas.');
+                else if (res.error) notify(res.error);
+              })
+            }
+            className="min-h-9 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-xs font-bold text-amber-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            {adaptingVoiceAccent && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            <span>Adaptar voz al acento</span>
+          </button>
+        )}
+
+        {hasMixedFraming && onNormalizeFraming && (
+          <button
+            type="button"
+            disabled={normalizingFraming}
+            onClick={() =>
+              void onNormalizeFraming(project.reframeMode).then((res) => {
+                if (res.ok) notify('Encuadre global normalizado en todas las escenas.');
+                else if (res.error) notify(res.error);
+              })
+            }
+            className="min-h-9 px-3 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/45 text-xs font-bold text-amber-100 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+          >
+            {normalizingFraming && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            <span>Normalizar encuadre global</span>
+          </button>
+        )}
+
         {report.issues.length > 0 && (
           <button
             type="button"
@@ -1344,27 +1570,88 @@ export function CineStudioQaAndRepairV3Panel(props: {
         )}
       </div>
 
-      {showDetails && report.issues.length > 0 && (
-        <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
-          {report.issues.map((issue, idx) => (
-            <div
-              key={`${issue.segmentId}-${issue.code}-${idx}`}
-              className={`p-2.5 rounded-lg border text-[11px] space-y-0.5 ${
-                issue.severity === 'error'
-                  ? 'bg-rose-950/35 border-rose-500/35 text-rose-100'
-                  : issue.severity === 'warning'
+      {blockingIssues.length > 0 && (
+        <div
+          className="rounded-xl bg-rose-950/35 border border-rose-500/40 p-3 space-y-2"
+          data-testid="qa-blocking-errors"
+        >
+          <p className="text-[11px] font-bold uppercase tracking-wider text-rose-200">
+            Errores bloqueantes ({blockingIssues.length}) — impiden exportar hasta corregirse
+          </p>
+          <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+            {blockingIssues.map((issue, idx) => (
+              <div
+                key={`block-${issue.segmentId}-${issue.code}-${idx}`}
+                className="p-2 rounded-lg bg-black/35 border border-rose-500/35 text-[11px] text-rose-100 space-y-0.5"
+              >
+                <p className="font-mono font-bold">
+                  P{issue.part} · {issue.segmentId} · {issue.code}
+                  {issue.timestamp ? ` · ${issue.timestamp}` : ''}
+                </p>
+                <p>{issue.message}</p>
+                <p className="text-rose-200/80">Sugerencia: {issue.suggestedAction}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {showDetails && advisoryIssues.length > 0 && (
+        <div className="space-y-1.5" data-testid="qa-advisory-warnings">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+            Avisos y recomendaciones ({advisoryIssues.length}) — no bloquean exportación
+          </p>
+          <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+            {advisoryIssues.map((issue, idx) => (
+              <div
+                key={`adv-${issue.segmentId}-${issue.code}-${idx}`}
+                className={`p-2.5 rounded-lg border text-[11px] space-y-0.5 ${
+                  issue.severity === 'warning'
                     ? 'bg-amber-950/25 border-amber-500/30 text-amber-100'
                     : 'bg-sky-950/25 border-sky-500/30 text-sky-100'
-              }`}
-            >
-              <p className="font-mono font-bold">
-                P{issue.part} · {issue.segmentId} · {issue.code}
-                {issue.timestamp ? ` · ${issue.timestamp}` : ''}
-              </p>
-              <p>{issue.message}</p>
-              <p className="text-zinc-300">Sugerencia: {issue.suggestedAction}</p>
-            </div>
-          ))}
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-mono font-bold">
+                    P{issue.part} · {issue.segmentId} · {issue.code}
+                    {issue.timestamp ? ` · ${issue.timestamp}` : ''}
+                  </p>
+                  {issue.code === 'VOICE_ACCENT_MISMATCH' && onAdaptVoiceAccent && (
+                    <button
+                      type="button"
+                      disabled={adaptingVoiceAccent}
+                      onClick={() =>
+                        void onAdaptVoiceAccent(project.dubbingVariant).then((res) => {
+                          if (res.ok) notify('Voz adaptada al acento.');
+                          else if (res.error) notify(res.error);
+                        })
+                      }
+                      className="min-h-7 px-2 rounded bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/45 text-[10px] font-bold text-amber-100 cursor-pointer"
+                    >
+                      Adaptar voz al acento
+                    </button>
+                  )}
+                  {issue.code === 'MIXED_FRAMING_MODES' && onNormalizeFraming && (
+                    <button
+                      type="button"
+                      disabled={normalizingFraming}
+                      onClick={() =>
+                        void onNormalizeFraming(project.reframeMode).then((res) => {
+                          if (res.ok) notify('Encuadre global normalizado.');
+                          else if (res.error) notify(res.error);
+                        })
+                      }
+                      className="min-h-7 px-2 rounded bg-amber-500/25 hover:bg-amber-500/35 border border-amber-400/45 text-[10px] font-bold text-amber-100 cursor-pointer"
+                    >
+                      Normalizar encuadre global
+                    </button>
+                  )}
+                </div>
+                <p>{issue.message}</p>
+                <p className="text-zinc-300">Sugerencia: {issue.suggestedAction}</p>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

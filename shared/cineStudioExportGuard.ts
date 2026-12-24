@@ -71,9 +71,25 @@ export function isExternalCineStudioScript(project: Pick<CineStudioProject, 'ori
  */
 export function validateProjectForRender(
   project: CineStudioProject,
-  opts?: { partNumber?: number; ignoreBlockingErrors?: boolean }
+  opts?: { partNumber?: number; ignoreBlockingErrors?: boolean; renderScope?: 'parts' | 'viral_clips' | 'all' }
 ): CineStudioExportValidationResult {
+  const scope = opts?.renderScope || 'all';
+  if (scope === 'viral_clips') {
+    if (!project.viralClips || project.viralClips.length === 0) {
+      return {
+        ok: false,
+        code: 'NO_SCENES',
+        error: 'El proyecto no tiene clips virales configurados.',
+        blockingIssues: [],
+        canOverride: false,
+      };
+    }
+    return { ok: true, blockingIssues: [], canOverride: false };
+  }
   if (!project.scenes || project.scenes.length === 0) {
+    if (project.viralClips && project.viralClips.length > 0 && scope === 'all') {
+      return { ok: true, blockingIssues: [], canOverride: false };
+    }
     return {
       ok: false,
       code: 'NO_SCENES',

@@ -5,11 +5,22 @@ import type {
   CineStudioAiAssistAction,
   CineStudioAiAssistResult,
   CineStudioAiCapabilityManifest,
+  CineStudioDubbingVariant,
   CineStudioErrorReportIssue,
   CineStudioProject,
+  CineStudioReframeMode,
   CineStudioSceneClip,
 } from '../../shared/cineStudioTypes';
 import type { CineStudioSourceOption } from '../../shared/cineStudioSourceResolver';
+
+export interface CineStudioSyncCheckResult {
+  earlyUrl: string;
+  lateUrl: string;
+  earlySec: number;
+  lateSec: number;
+  earlyLine: string;
+  lateLine: string;
+}
 
 interface CineStudioState {
   projects: CineStudioProject[];
@@ -33,6 +44,14 @@ interface CineStudioState {
   sourcesLoading: boolean;
   switchingSource: boolean;
   sourceSwitchError: string | null;
+  calibratingSrt: boolean;
+  syncCheckLoading: boolean;
+  syncCheckResult: CineStudioSyncCheckResult | null;
+  normalizingFraming: boolean;
+  adaptingVoiceAccent: boolean;
+  hookBRenderingPart: number | null;
+  coverExportingPart: number | null;
+  renderingViralClipId: string | null;
   error: string | null;
   copilotSummary: string | null;
   historyPast: CineStudioProject[];
@@ -74,7 +93,43 @@ interface CineStudioState {
     sourceProvider?: string;
     singleLanguageOnly?: boolean;
   }) => Promise<{ ok: boolean; error?: string; label?: string }>;
-  startRender: (opts?: { partNumber?: number; ignoreBlockingErrors?: boolean }) => Promise<void>;
+  autoCalibrateSrt: (opts: {
+    projectId?: string;
+    srtText?: string;
+    sourceUrl?: string;
+    directUrl?: string;
+    preferLang?: string;
+    audioStreamIndex?: number;
+    videoDurationSec?: number;
+  }) => Promise<{
+    ok: boolean;
+    srtOffsetMs?: number;
+    srtDriftRatio?: number;
+    syncConfidence?: number;
+    earlyOffsetMs?: number;
+    lateOffsetMs?: number;
+    warning?: string;
+    error?: string;
+  }>;
+  checkSyncTwoPoint: (srtText?: string) => Promise<{ ok: boolean; error?: string }>;
+  clearSyncCheckResult: () => void;
+  normalizeFraming: (framingMode?: CineStudioReframeMode) => Promise<{ ok: boolean; error?: string }>;
+  adaptVoiceAccent: (targetVariant?: CineStudioDubbingVariant) => Promise<{ ok: boolean; error?: string }>;
+  renderPartHookB: (
+    partNumber: number,
+    override?: { hookTitle?: string; text?: string; emotion?: string }
+  ) => Promise<{ ok: boolean; usedCachedTail?: boolean; error?: string }>;
+  exportPartCoverPng: (
+    partNumber: number
+  ) => Promise<{ ok: boolean; coverPngUrl?: string; coverPngFileName?: string; error?: string }>;
+  renderViralClip: (
+    clipId: string
+  ) => Promise<{ ok: boolean; renderedCount?: number; error?: string }>;
+  startRender: (opts?: {
+    partNumber?: number;
+    renderScope?: 'parts' | 'viral_clips' | 'all';
+    ignoreBlockingErrors?: boolean;
+  }) => Promise<void>;
   cancelRender: () => Promise<void>;
   deleteProject: (projectId: string) => Promise<boolean>;
 }
@@ -283,6 +338,14 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     sourcesLoading: false,
     switchingSource: false,
     sourceSwitchError: null,
+    calibratingSrt: false,
+    syncCheckLoading: false,
+    syncCheckResult: null,
+    normalizingFraming: false,
+    adaptingVoiceAccent: false,
+    hookBRenderingPart: null,
+    coverExportingPart: null,
+    renderingViralClipId: null,
     error: null,
     copilotSummary: null,
     historyPast: [],
@@ -340,6 +403,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         hasUnrenderedChanges: false,
         error: null,
         sourceSwitchError: null,
+        syncCheckResult: null,
         copilotSummary: null,
       });
       const local = get().projects.find((p) => p.id === projectId);
@@ -374,6 +438,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
         analyzing: true,
         hasUnrenderedChanges: false,
         error: null,
+        syncCheckResult: null,
         copilotSummary: null,
         historyPast: [],
         historyFuture: [],
@@ -829,6 +894,275 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       }
     },
 
+    autoCalibrateSrt: async (opts) => {
+      if (get().calibratingSrt) {
+        return { ok: false, error: 'Calibración en curso.' };
+      }
+      set({ calibratingSrt: true });
+      try {
+        const res = await fetch('/api/cinestudio/srt-auto-calibrate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(opts),
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          srtOffsetMs?: number;
+          srtDriftRatio?: number;
+          syncConfidence?: number;
+          earlyOffsetMs?: number;
+          lateOffsetMs?: number;
+          warning?: string;
+          project?: CineStudioProject;
+          error?: string;
+        };
+        if (!res.ok || !json.ok) {
+          return {
+            ok: false,
+            error: json.error || 'No se pudo auto-calibrar el archivo .SRT.',
+          };
+        }
+        if (json.project) applyProjectState(json.project);
+        return {
+          ok: true,
+          srtOffsetMs: json.srtOffsetMs,
+          srtDriftRatio: json.srtDriftRatio,
+          syncConfidence: json.syncConfidence,
+          earlyOffsetMs: json.earlyOffsetMs,
+          lateOffsetMs: json.lateOffsetMs,
+          warning: json.warning,
+        };
+      } catch (err) {
+        return {
+          ok: false,
+          error: (err as Error)?.message || 'Error conectando para calibrar SRT.',
+        };
+      } finally {
+        set({ calibratingSrt: false });
+      }
+    },
+
+    checkSyncTwoPoint: async (srtText) => {
+      const proj = get().activeProject;
+      if (!proj || get().syncCheckLoading) {
+        return { ok: false, error: 'Operación en curso.' };
+      }
+      set({ syncCheckLoading: true });
+      try {
+        const res = await fetch(
+          `/api/cinestudio/projects/${encodeURIComponent(proj.id)}/check-sync-2pt`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(srtText ? { srtText } : {}),
+          }
+        );
+        const json = (await res.json().catch(() => ({}))) as Partial<CineStudioSyncCheckResult> & {
+          ok?: boolean;
+          error?: string;
+        };
+        if (!res.ok || !json.ok || !json.earlyUrl || !json.lateUrl) {
+          return {
+            ok: false,
+            error: json.error || 'No se pudieron generar los clips de comprobación de sincronía.',
+          };
+        }
+        set({
+          syncCheckResult: {
+            earlyUrl: json.earlyUrl,
+            lateUrl: json.lateUrl,
+            earlySec: Number(json.earlySec || 0),
+            lateSec: Number(json.lateSec || 0),
+            earlyLine: String(json.earlyLine || ''),
+            lateLine: String(json.lateLine || ''),
+          },
+        });
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: (err as Error)?.message || 'Error generando comprobación de sincronía.',
+        };
+      } finally {
+        set({ syncCheckLoading: false });
+      }
+    },
+
+    clearSyncCheckResult: () => set({ syncCheckResult: null }),
+
+    normalizeFraming: async (framingMode) => {
+      const proj = get().activeProject;
+      if (!proj || get().normalizingFraming) {
+        return { ok: false, error: 'Operación en curso.' };
+      }
+      set({ normalizingFraming: true });
+      try {
+        const res = await fetch(
+          `/api/cinestudio/projects/${encodeURIComponent(proj.id)}/normalize-framing`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(framingMode ? { framingMode } : {}),
+          }
+        );
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          project?: CineStudioProject;
+          error?: string;
+        };
+        if (!res.ok || !json.ok || !json.project) {
+          return { ok: false, error: json.error || 'No se pudo unificar el encuadre.' };
+        }
+        applyProjectState(json.project);
+        set({ hasUnrenderedChanges: json.project.status === 'completed' ? true : get().hasUnrenderedChanges });
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: (err as Error)?.message || 'Error unificando el encuadre.' };
+      } finally {
+        set({ normalizingFraming: false });
+      }
+    },
+
+    adaptVoiceAccent: async (targetVariant) => {
+      const proj = get().activeProject;
+      if (!proj || get().adaptingVoiceAccent) {
+        return { ok: false, error: 'Operación en curso.' };
+      }
+      set({ adaptingVoiceAccent: true });
+      try {
+        const res = await fetch(
+          `/api/cinestudio/projects/${encodeURIComponent(proj.id)}/adapt-voice-accent`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(targetVariant ? { targetVariant } : {}),
+          }
+        );
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          project?: CineStudioProject;
+          error?: string;
+        };
+        if (!res.ok || !json.ok || !json.project) {
+          return { ok: false, error: json.error || 'No se pudo adaptar la voz al acento.' };
+        }
+        applyProjectState(json.project);
+        set({ hasUnrenderedChanges: json.project.status === 'completed' ? true : get().hasUnrenderedChanges });
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: (err as Error)?.message || 'Error adaptando la voz.' };
+      } finally {
+        set({ adaptingVoiceAccent: false });
+      }
+    },
+
+    renderPartHookB: async (partNumber, override) => {
+      const proj = get().activeProject;
+      if (!proj || get().hookBRenderingPart !== null) {
+        return { ok: false, error: 'Renderizado de Gancho B en curso.' };
+      }
+      set({ hookBRenderingPart: partNumber, error: null });
+      try {
+        const res = await fetch(
+          `/api/cinestudio/projects/${encodeURIComponent(proj.id)}/parts/${partNumber}/render-hook-b`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(override || {}),
+          }
+        );
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          project?: CineStudioProject;
+          usedCachedTail?: boolean;
+          error?: string;
+        };
+        if (!res.ok || !json.ok || !json.project) {
+          return { ok: false, error: json.error || 'No se pudo generar el MP4 con Gancho B.' };
+        }
+        applyProjectState(json.project);
+        return { ok: true, usedCachedTail: Boolean(json.usedCachedTail) };
+      } catch (err) {
+        return { ok: false, error: (err as Error)?.message || 'Error generando Gancho B.' };
+      } finally {
+        set({ hookBRenderingPart: null });
+      }
+    },
+
+    exportPartCoverPng: async (partNumber) => {
+      const proj = get().activeProject;
+      if (!proj || get().coverExportingPart !== null) {
+        return { ok: false, error: 'Exportación de portada en curso.' };
+      }
+      set({ coverExportingPart: partNumber, error: null });
+      try {
+        const res = await fetch(
+          `/api/cinestudio/projects/${encodeURIComponent(proj.id)}/parts/${partNumber}/cover-png`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          }
+        );
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          project?: CineStudioProject;
+          coverPngUrl?: string;
+          coverPngFileName?: string;
+          error?: string;
+        };
+        if (!res.ok || !json.ok || !json.project) {
+          return { ok: false, error: json.error || 'No se pudo exportar la portada PNG.' };
+        }
+        applyProjectState(json.project);
+        return {
+          ok: true,
+          coverPngUrl: json.coverPngUrl,
+          coverPngFileName: json.coverPngFileName,
+        };
+      } catch (err) {
+        return { ok: false, error: (err as Error)?.message || 'Error generando portada PNG.' };
+      } finally {
+        set({ coverExportingPart: null });
+      }
+    },
+
+    renderViralClip: async (clipId) => {
+      const proj = get().activeProject;
+      if (!proj || get().renderingViralClipId !== null) {
+        return { ok: false, error: 'Renderizado de clip viral en curso.' };
+      }
+      set({ renderingViralClipId: clipId, error: null });
+      try {
+        const res = await fetch(
+          `/api/cinestudio/projects/${encodeURIComponent(proj.id)}/viral-clips/${encodeURIComponent(clipId)}/render`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          }
+        );
+        const json = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          project?: CineStudioProject;
+          rendered?: unknown[];
+          error?: string;
+        };
+        if (!res.ok || !json.ok || !json.project) {
+          return { ok: false, error: json.error || 'No se pudo renderizar el clip viral.' };
+        }
+        applyProjectState(json.project);
+        return {
+          ok: true,
+          renderedCount: Array.isArray(json.rendered) ? json.rendered.length : 1,
+        };
+      } catch (err) {
+        return { ok: false, error: (err as Error)?.message || 'Error renderizando el clip viral.' };
+      } finally {
+        set({ renderingViralClipId: null });
+      }
+    },
+
     startRender: async (opts) => {
       const proj = get().activeProject;
       if (!proj || get().renderStarting) return;
@@ -847,6 +1181,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             ...(typeof opts?.partNumber === 'number' ? { partNumber: opts.partNumber } : {}),
+            ...(opts?.renderScope ? { renderScope: opts.renderScope } : {}),
             ...(opts?.ignoreBlockingErrors ? { ignoreBlockingErrors: true } : {}),
           }),
         });

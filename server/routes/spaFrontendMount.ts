@@ -3,6 +3,7 @@ import path from 'path';
 import type http from 'http';
 import express from 'express';
 import { logger } from '../utils/logger.ts';
+import { isExternalReservedPath } from '../../src/shared/dedicatedRoutes.ts';
 import {
   injectDynamicOgMeta,
   injectMusicPwaMeta,
@@ -10,6 +11,21 @@ import {
   resolveOpenGraphMetaForRequest,
   shouldInjectDeepLinkOg,
 } from './deepLinkResolver.ts';
+
+export function sendExternalReservedNotFoundIfMatched(
+  req: express.Request,
+  res: express.Response
+): boolean {
+  if (!isExternalReservedPath(req.path)) return false;
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  const lower = String(req.path || '/').toLowerCase();
+  if (lower === '/api' || lower.startsWith('/api/')) {
+    res.status(404).json({ success: false, error: 'Endpoint API no encontrado' });
+    return true;
+  }
+  res.status(404).type('text/plain').send('Not Found');
+  return true;
+}
 
 export interface SpaFrontendMountDeps {
   rootDir: string;
@@ -57,8 +73,7 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
     });
 
     app.use(async (req, res, next) => {
-      if (req.path.startsWith('/api')) {
-        res.status(404).json({ success: false, error: 'Endpoint API no encontrado' });
+      if (sendExternalReservedNotFoundIfMatched(req, res)) {
         return;
       }
       if (!viteMiddleware && !viteInitError) {
@@ -214,9 +229,16 @@ export function mountSpaFrontend(app: express.Express, deps: SpaFrontendMountDep
     app.use(express.static(publicDir, staticCacheOptions));
   }
 
+  app.use((req, res, next) => {
+    if (sendExternalReservedNotFoundIfMatched(req, res)) {
+      return;
+    }
+    next();
+  });
+
   app.get('*', async (req, res) => {
-    if (req.path.startsWith('/api')) {
-      return res.status(404).json({ success: false, error: 'Endpoint API no encontrado' });
+    if (sendExternalReservedNotFoundIfMatched(req, res)) {
+      return;
     }
     if (
       req.path === '/tv' ||

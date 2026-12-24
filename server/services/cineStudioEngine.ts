@@ -4,10 +4,11 @@ import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import JSZip from 'jszip';
-import { ENV } from '../config/env.ts';
+import { ENV, ROOT_DIR } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
 import { emotionToProsody, synthesizeEdgeNeuralMp3 } from './neuralEdgeTts.ts';
-import { karaokeWordCentiseconds, normalizeCaptionWords, captionGroupSize } from '../../shared/studioCaptionMotion.ts';
+import { normalizeTextForTts } from './ttsPronunciation.ts';
+import { captionGroupSize, formatTokensWrapped as wrapCaptionTokens, normalizeCaptionWords } from '../../shared/studioCaptionMotion.ts';
 import { buildMotionLayerAss } from '../../shared/studioMotionLayers.ts';
 import type { MoviePlotContext } from './studioMovieContext.ts';
 import {
@@ -38,6 +39,7 @@ import {
   type CineStudioCameraMode,
   type CineStudioColorGrade,
   type CineStudioEmotion,
+  type CineStudioEndingMode,
   type CineStudioMusicMood,
   type CineStudioNarrativeStyle,
   type CineStudioPartSocialCopy,
@@ -51,6 +53,7 @@ import {
   type CineStudioSceneVisualShot,
   type CineStudioSubtitlePreset,
   type CineStudioViralAudioMode,
+  type CineStudioViralClip,
   type CineStudioVoiceProvider,
   type CineStudioWordTimestamp,
 } from '../../shared/cineStudioTypes.ts';
@@ -208,11 +211,30 @@ export function prefetchHlsSegmentsForScene(opts: {
 
 export interface ProbedMediaStreamInfo {
   durationSec: number;
+  startTimeSec: number;
+  fps: number;
   width: number;
   height: number;
   videoCodec: string;
-  audioStreams: Array<{ index: number; lang: string; codec: string }>;
+  colorTransfer?: string;
+  isHdr?: boolean;
+  audioStreams: Array<{ index: number; lang: string; codec: string; title?: string }>;
   subtitleStreams: Array<{ index: number; lang: string; codec: string }>;
+}
+
+function parseFrameRateExpr(raw?: string): number {
+  const s = String(raw || '').trim();
+  if (!s) return 0;
+  if (s.includes('/')) {
+    const [numStr, denStr] = s.split('/');
+    const num = Number(numStr);
+    const den = Number(denStr);
+    if (Number.isFinite(num) && Number.isFinite(den) && den > 0) {
+      return Number((num / den).toFixed(3));
+    }
+  }
+  const n = Number(s);
+  return Number.isFinite(n) && n > 0 ? Number(n.toFixed(3)) : 0;
 }
 
 export async function inspectMediaSourceWithFfprobe(
@@ -228,6 +250,8 @@ export async function inspectMediaSourceWithFfprobe(
     if (!info.probed) return null;
     return {
       durationSec: info.durationSec,
+      startTimeSec: 0,
+      fps: 24,
       width: info.video?.width || 0,
       height: info.video?.height || 0,
       videoCodec: info.video?.codec || '',
@@ -266,13 +290,17 @@ export async function inspectMediaSourceWithFfprobe(
       }
       try {
         const parsed = JSON.parse(String(stdout || '{}')) as {
-          format?: { duration?: string };
+          format?: { duration?: string; start_time?: string };
           streams?: Array<{
             index?: number;
             codec_type?: string;
             codec_name?: string;
             width?: number;
             height?: number;
+            start_time?: string;
+            avg_frame_rate?: string;
+            r_frame_rate?: string;
+            color_transfer?: string;
             tags?: { language?: string; title?: string };
           }>;
         };
@@ -284,6 +312,7 @@ export async function inspectMediaSourceWithFfprobe(
             index: Number(s.index ?? 0),
             lang: String(s.tags?.language || s.tags?.title || 'und').toLowerCase(),
             codec: String(s.codec_name || 'aac').toLowerCase(),
+            ...(s.tags?.title ? { title: String(s.tags.title) } : {}),
           }));
         const subtitleStreams = streams
           .filter((s) => s.codec_type === 'subtitle')
@@ -294,11 +323,20 @@ export async function inspectMediaSourceWithFfprobe(
           }));
 
         const dur = Number.parseFloat(String(parsed.format?.duration || '0'));
+        const fmtStart = Number.parseFloat(String(parsed.format?.start_time || v?.start_time || '0'));
+        const startTimeSec = Number.isFinite(fmtStart) && fmtStart > 0 && fmtStart < 3600 ? Number(fmtStart.toFixed(3)) : 0;
+        const fps = parseFrameRateExpr(v?.avg_frame_rate) || parseFrameRateExpr(v?.r_frame_rate) || 24;
+        const transfer = String(v?.color_transfer || '').toLowerCase();
+        const isHdr = transfer === 'smpte2084' || transfer === 'arib-std-b67';
         resolve({
           durationSec: Number.isFinite(dur) && dur > 0 ? dur : 0,
+          startTimeSec,
+          fps,
           width: Number(v?.width || 0),
           height: Number(v?.height || 0),
           videoCodec: String(v?.codec_name || '').toLowerCase(),
+          ...(transfer ? { colorTransfer: transfer } : {}),
+          ...(isHdr ? { isHdr } : {}),
           audioStreams,
           subtitleStreams,
         });
@@ -438,10 +476,16 @@ export function getSecondaryNeuralVoice(primaryVoiceId: string, preferLang?: str
       ? 'en-GB-RyanNeural'
       : 'en-US-ChristopherNeural';
   }
-  if (lang === 'LAT' || primaryVoiceId.startsWith('es-MX') || primaryVoiceId.startsWith('es-AR')) {
-    return primaryVoiceId === 'es-MX-JorgeNeural'
-      ? 'es-AR-TomasNeural'
-      : 'es-MX-JorgeNeural';
+  if (
+    lang === 'LAT' ||
+    primaryVoiceId.startsWith('es-MX') ||
+    primaryVoiceId.startsWith('es-US') ||
+    primaryVoiceId.startsWith('es-CO') ||
+    primaryVoiceId.startsWith('es-AR')
+  ) {
+    return primaryVoiceId === 'es-US-AlonsoNeural'
+      ? 'es-MX-JorgeNeural'
+      : 'es-US-AlonsoNeural';
   }
   // Keep Castilian Spanish fallback strictly within es-ES (never cross-accent into en-US Multilingual)
   return primaryVoiceId === 'es-ES-AlvaroNeural'
@@ -519,6 +563,38 @@ export interface SynthesizedSpeechResult {
   error?: string;
 }
 
+function alignWordTimestampsToDisplayText(
+  ttsWords: CineStudioWordTimestamp[],
+  displayText: string
+): CineStudioWordTimestamp[] {
+  const displayTokens = displayText.trim().split(/\s+/).filter(Boolean);
+  if (ttsWords.length === 0 || displayTokens.length === 0) return ttsWords;
+  if (ttsWords.length === displayTokens.length) {
+    return ttsWords.map((w, idx) => ({
+      ...w,
+      text: displayTokens[idx],
+    }));
+  }
+  // If phonetic normalization changed word count (e.g. "CIA" -> "C I A"), map timing evenly across display tokens
+  const totalStart = ttsWords[0].startSec;
+  const totalEnd = ttsWords[ttsWords.length - 1].endSec;
+  const totalDur = Math.max(0.4, totalEnd - totalStart);
+  const weights = displayTokens.map((t) => Math.max(2, t.length));
+  const sumW = weights.reduce((a, b) => a + b, 0) || 1;
+  let cursor = totalStart;
+  return displayTokens.map((tok, idx) => {
+    const sliceDur = (weights[idx] / sumW) * totalDur;
+    const end = idx === displayTokens.length - 1 ? totalEnd : Math.min(totalEnd, cursor + sliceDur);
+    const out: CineStudioWordTimestamp = {
+      text: tok,
+      startSec: Number(cursor.toFixed(3)),
+      endSec: Number(Math.max(cursor + 0.04, end).toFixed(3)),
+    };
+    cursor = out.endSec;
+    return out;
+  });
+}
+
 export async function synthesizeNarrationWithTimestamps(opts: {
   text: string;
   voiceId: string;
@@ -526,6 +602,7 @@ export async function synthesizeNarrationWithTimestamps(opts: {
   voiceRate?: number;
   emotion?: CineStudioEmotion;
   preferLang?: string;
+  customPronunciationDict?: Record<string, string>;
   outputDir: string;
   fileStem: string;
   strictVoiceLock?: boolean;
@@ -547,6 +624,13 @@ export async function synthesizeNarrationWithTimestamps(opts: {
       ? opts.voiceId
       : defaultVoiceForLang(opts.preferLang || 'ES');
   const secondaryVoiceId = getSecondaryNeuralVoice(resolvedVoiceId, opts.preferLang);
+  // Apply phonetic normalization ONLY to the text fed to TTS; ASS subtitles always display cleanText spelling
+  const ttsText =
+    normalizeTextForTts(cleanText, {
+      language: opts.preferLang,
+      voiceId: resolvedVoiceId,
+      customDict: opts.customPronunciationDict,
+    }) || cleanText;
 
   const runEdgeWithVoice = async (
     targetVoice: string,
@@ -555,7 +639,7 @@ export async function synthesizeNarrationWithTimestamps(opts: {
     try {
       const mp3Path = path.join(opts.outputDir, `${opts.fileStem}.mp3`);
       const synth = await synthesizeEdgeNeuralMp3({
-        text: cleanText,
+        text: ttsText,
         voiceId: targetVoice,
         rateStr,
         pitchStr,
@@ -565,20 +649,69 @@ export async function synthesizeNarrationWithTimestamps(opts: {
       });
       if (!synth.audioBuffer.length) return null;
       await fs.promises.writeFile(mp3Path, synth.audioBuffer);
-      const probed =
+      const rawProbedDur =
         (await probeClipDurationSec(mp3Path)) ||
         (synth.wordTimestamps.length > 0
           ? synth.wordTimestamps[synth.wordTimestamps.length - 1].endSec + 0.2
           : 4);
+
+      // Trim leading/internal dead TTS pauses (>0.22s below -42dB) before measuring duration
+      const trimmedMp3Path = `${mp3Path}.trim.mp3`;
+      let finalDur = rawProbedDur;
+      try {
+        await runFfmpegClipRender(
+          [
+            '-y',
+            '-threads',
+            '1',
+            '-i',
+            mp3Path,
+            '-af',
+            'silenceremove=start_periods=1:start_duration=0.04:start_threshold=-42dB:stop_periods=-1:stop_duration=0.22:stop_threshold=-42dB',
+            '-c:a',
+            'libmp3lame',
+            '-b:a',
+            '128k',
+            trimmedMp3Path,
+          ],
+          10_000,
+          { signal: opts.signal }
+        );
+        if (fs.existsSync(trimmedMp3Path) && fs.statSync(trimmedMp3Path).size > 512) {
+          const trimmedDur = await probeClipDurationSec(trimmedMp3Path);
+          if (trimmedDur && trimmedDur > 0.35 && trimmedDur <= rawProbedDur + 0.15) {
+            await moveFileCrossDeviceSafe(trimmedMp3Path, mp3Path);
+            finalDur = trimmedDur;
+          } else {
+            await fs.promises.rm(trimmedMp3Path, { force: true }).catch(() => {});
+          }
+        }
+      } catch {
+        await fs.promises.rm(trimmedMp3Path, { force: true }).catch(() => {});
+      }
+
       edgeTtsConsecutiveFailures = 0;
+      const rawAlignedWords =
+        synth.wordTimestamps.length > 0
+          ? alignWordTimestampsToDisplayText(synth.wordTimestamps, cleanText)
+          : estimateWordTimestampsProportional(cleanText, finalDur);
+      const shrinkScale =
+        rawProbedDur > 0.4 && finalDur < rawProbedDur - 0.06
+          ? Math.max(0.55, Math.min(1, finalDur / rawProbedDur))
+          : 1;
+      const alignedWords =
+        shrinkScale < 0.995
+          ? rawAlignedWords.map((w) => ({
+              ...w,
+              startSec: Number(Math.max(0, Math.min(finalDur - 0.05, w.startSec * shrinkScale)).toFixed(3)),
+              endSec: Number(Math.max(0.04, Math.min(finalDur, w.endSec * shrinkScale)).toFixed(3)),
+            }))
+          : rawAlignedWords;
       return {
         ok: true,
         audioPath: mp3Path,
-        durationSec: Number(probed.toFixed(2)),
-        wordTimestamps:
-          synth.wordTimestamps.length > 0
-            ? synth.wordTimestamps
-            : estimateWordTimestampsProportional(cleanText, probed),
+        durationSec: Number(finalDur.toFixed(2)),
+        wordTimestamps: alignedWords,
         providerUsed: 'edge',
         voiceUsed: targetVoice,
       };
@@ -622,7 +755,7 @@ export async function synthesizeNarrationWithTimestamps(opts: {
   const tryGoogleHttpTts = async (): Promise<SynthesizedSpeechResult | null> => {
     if (opts.signal?.aborted) return null;
     try {
-      const clauses = splitTextForShortTts(cleanText, 175);
+      const clauses = splitTextForShortTts(ttsText, 175);
       if (clauses.length === 0) return null;
       const prefLang = String(opts.preferLang || '').toUpperCase();
       const isNativeEnglishVoice =
@@ -630,7 +763,7 @@ export async function synthesizeNarrationWithTimestamps(opts: {
       const tl =
         prefLang === 'EN' || (!prefLang && isNativeEnglishVoice)
           ? 'en'
-          : prefLang === 'LAT' || resolvedVoiceId.startsWith('es-MX') || resolvedVoiceId.startsWith('es-AR')
+          : prefLang === 'LAT' || resolvedVoiceId.startsWith('es-MX') || resolvedVoiceId.startsWith('es-AR') || resolvedVoiceId.startsWith('es-US') || resolvedVoiceId.startsWith('es-CO')
             ? 'es-419'
             : 'es-ES';
       const segBuffers = await Promise.all(
@@ -695,6 +828,7 @@ export interface AssCueInput {
   endSec: number;
   text: string;
   words?: CineStudioWordTimestamp[];
+  isClipDialogue?: boolean;
 }
 
 function formatAssTime(sec: number): string {
@@ -757,6 +891,14 @@ export function chunkWordsForDynamicCaptions(
       curChars = nextChars;
       nextIdx += 1;
     }
+    // Pull trailing short (<=3 char) orphan word into current chunk if only 1 word remains
+    if (size >= 2 && nextIdx === sorted.length - 1 && slice.length < 4) {
+      const tailAlnum = sorted[nextIdx].text.replace(/[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]/g, '');
+      if (tailAlnum.length <= 3) {
+        slice.push(sorted[nextIdx]);
+        nextIdx += 1;
+      }
+    }
     const startSec = offsetBaseSec + slice[0].startSec;
     const nextStart = sorted[nextIdx]?.startSec ?? Infinity;
     const naturalEnd = Math.max(slice[slice.length - 1].endSec, slice[0].startSec + minGroupDur);
@@ -794,6 +936,7 @@ export function buildAssSubtitleDocument(opts: {
   height: number;
   emphasisWords?: string[];
   captionsConfig?: CineStudioProject['captionsConfig'];
+  isClipDialogue?: boolean;
 }): string {
   const { cues, preset, width, height, captionsConfig } = opts;
   if (preset === 'none' || cues.length === 0) return '';
@@ -830,26 +973,28 @@ export function buildAssSubtitleDocument(opts: {
           )
         )
       : defaultFontSize;
+  const clipFontSize = Math.max(22, Math.round(40 * (isVertical ? height / 1280 : height / 720)));
   const rawFont = String(captionsConfig?.fontFamily || '').replace(/[,\r\n]/g, '').trim();
-  const fontName = rawFont ? rawFont.slice(0, 48) : 'Noto Sans';
-  // TikTok / Reels / Shorts safe zone: keep captions comfortably above bottom UI controls
+  const fontName = rawFont ? rawFont.slice(0, 48) : 'Montserrat';
+  // TikTok / Reels / Shorts Safe Zone (64%-72% height on 9:16 -> MarginV=0.30*H, MarginL=0.088*W, MarginR=0.152*W)
   const safeZone = captionsConfig?.safeZone || 'tiktok';
   const respectSafeZone = captionsConfig?.respectSafeZone !== false;
   const pos = captionsConfig?.position || 'lower_middle';
   const minSafeMarginV = isVertical
-    ? Math.round(height * (safeZone === 'tiktok' ? 0.21 : safeZone === 'reels' ? 0.19 : 0.17))
+    ? Math.round(height * (safeZone === 'tiktok' ? 0.30 : safeZone === 'reels' ? 0.25 : 0.22))
     : Math.round(height * 0.08);
   const rawMarginV =
     preset === 'kinetic_glow_center' || pos === 'center'
-      ? Math.round(height * (isVertical ? 0.36 : 0.24))
+      ? Math.round(height * (isVertical ? 0.38 : 0.24))
       : pos === 'upper_middle'
         ? Math.round(height * (isVertical ? 0.62 : 0.65))
         : pos === 'bottom_safe'
-          ? Math.round(height * (isVertical ? 0.22 : 0.08))
-          : Math.round(height * (isVertical ? 0.21 : 0.08));
+          ? Math.round(height * (isVertical ? 0.24 : 0.08))
+          : Math.round(height * (isVertical ? 0.30 : 0.08));
   const marginV = respectSafeZone ? Math.max(minSafeMarginV, rawMarginV) : rawMarginV;
-  const marginLR = Math.round(width * 0.075);
-  const italicFlag = 0; // Clean modern cinema typography (never slanted cursive)
+  const marginL = isVertical && respectSafeZone ? Math.round(width * 0.088) : Math.round(width * 0.075);
+  const marginR = isVertical && respectSafeZone ? Math.round(width * 0.152) : Math.round(width * 0.075);
+  const italicFlag = 0; // Clean modern cinema typography for narrator
   const spacingVal = preset === 'kinetic_glow_center' ? 2.0 : 0.5;
 
   // ASS colors are &HAABBGGRR
@@ -857,7 +1002,7 @@ export function buildAssSubtitleDocument(opts: {
     preset === 'kinetic_glow_center'
       ? {
           primary: '&H00FFFFFF',
-          secondary: '&H0000EAFF',
+          secondary: '&H0000D6FF',
           outline: '&H00000000',
           back: '&H80000000',
           borderStyle: 1,
@@ -867,7 +1012,7 @@ export function buildAssSubtitleDocument(opts: {
       : preset === 'cinematic_bold'
         ? {
             primary: '&H00FFFFFF',
-            secondary: '&H0000EAFF',
+            secondary: '&H0000D6FF',
             outline: '&H00000000',
             back: '&H90000000',
             borderStyle: 1,
@@ -877,7 +1022,7 @@ export function buildAssSubtitleDocument(opts: {
         : preset === 'single_word_flash'
           ? {
               primary: '&H00FFFFFF',
-              secondary: '&H0000EAFF',
+              secondary: '&H0000D6FF',
               outline: '&H00000000',
               back: '&H85000000',
               borderStyle: 1,
@@ -886,8 +1031,8 @@ export function buildAssSubtitleDocument(opts: {
             }
           : preset === 'viral_karaoke'
             ? {
-                primary: '&H0000EAFF', // vibrant yellow active highlight (#FFEA00 -> BGR)
-                secondary: '&H00FFFFFF', // clean white before highlight sweep
+                primary: '&H00FFFFFF', // crisp white base; active word highlighted discretely via inline override
+                secondary: '&H0000D6FF',
                 outline: '&H00000000',
                 back: '&H85000000',
                 borderStyle: 1,
@@ -896,8 +1041,8 @@ export function buildAssSubtitleDocument(opts: {
               }
             : preset === 'neon_pop'
               ? {
-                  primary: '&H00F8BD38',
-                  secondary: '&H00FFFFFF',
+                  primary: '&H00FFFFFF',
+                  secondary: '&H0000D6FF',
                   outline: '&H000A0A14',
                   back: '&H90080812',
                   borderStyle: 1,
@@ -906,8 +1051,8 @@ export function buildAssSubtitleDocument(opts: {
                 }
               : preset === 'bold_yellow'
                 ? {
-                    primary: '&H0000EAFF',
-                    secondary: '&H0000EAFF',
+                    primary: '&H0000D6FF',
+                    secondary: '&H0000D6FF',
                     outline: '&H00000000',
                     back: '&H90000000',
                     borderStyle: 1,
@@ -925,22 +1070,19 @@ export function buildAssSubtitleDocument(opts: {
                     shadow: 0,
                   };
 
-  const usesKaraokeSweep = preset === 'viral_karaoke' || preset === 'neon_pop';
+  const usesDiscreteWordHighlight =
+    preset === 'viral_karaoke' || preset === 'neon_pop' || captionsConfig?.animation === 'word_pop';
   const styleConfig = {
     ...baseStyleConfig,
-    primary: usesKaraokeSweep
-      ? hexColorToAss(captionsConfig?.activeColor, baseStyleConfig.primary)
-      : hexColorToAss(captionsConfig?.primaryColor, baseStyleConfig.primary),
-    secondary: usesKaraokeSweep
-      ? hexColorToAss(captionsConfig?.primaryColor, baseStyleConfig.secondary)
-      : hexColorToAss(captionsConfig?.activeColor, baseStyleConfig.secondary),
+    primary: hexColorToAss(captionsConfig?.primaryColor, baseStyleConfig.primary),
+    secondary: hexColorToAss(captionsConfig?.activeColor, baseStyleConfig.secondary),
     outline: hexColorToAss(captionsConfig?.strokeColor, baseStyleConfig.outline),
     outlineW:
       typeof captionsConfig?.strokeWidth === 'number' && Number.isFinite(captionsConfig.strokeWidth)
         ? Math.max(1, Math.min(10, Number(captionsConfig.strokeWidth.toFixed(1))))
         : baseStyleConfig.outlineW,
   };
-  const emphasisAssHex = hexColorToAss(captionsConfig?.activeColor, '&H0000EAFF');
+  const emphasisAssHex = hexColorToAss(captionsConfig?.activeColor, '&H0000D6FF'); // #FFD600 -> BGR
   const resetPrimaryAssHex = hexColorToAss(captionsConfig?.primaryColor, '&H00FFFFFF');
 
   const header = [
@@ -953,14 +1095,15 @@ export function buildAssSubtitleDocument(opts: {
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Main,${fontName},${baseFontSize},${styleConfig.primary},${styleConfig.secondary},${styleConfig.outline},${styleConfig.back},-1,${italicFlag},0,0,100,100,${spacingVal},0,${styleConfig.borderStyle},${styleConfig.outlineW},${styleConfig.shadow},2,${marginLR},${marginLR},${marginV},1`,
+    `Style: Main,${fontName},${baseFontSize},${styleConfig.primary},${styleConfig.secondary},${styleConfig.outline},${styleConfig.back},-1,${italicFlag},0,0,100,100,${spacingVal},0,${styleConfig.borderStyle},${styleConfig.outlineW},${styleConfig.shadow},2,${marginL},${marginR},${marginV},1`,
+    `Style: ClipDialogue,${fontName},${clipFontSize},&H00F2F2F2,&H00F2F2F2,&H00000000,&H75000000,0,-1,0,0,100,100,0.4,0,1,3.2,1.6,2,${marginL},${marginR},${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ];
 
-  // Safe character budget per line inside (width - 2*marginLR) for bold Noto Sans + outline
-  const usableWidthPx = Math.max(220, width - marginLR * 2);
+  // Safe character budget per line inside (width - marginL - marginR)
+  const usableWidthPx = Math.max(220, width - marginL - marginR);
   const maxCharsPerLine = Math.max(12, Math.floor(usableWidthPx / (baseFontSize * 0.62)));
   const maxAllowedLines = captionsConfig?.maxLines === 1 ? 1 : 2;
 
@@ -970,14 +1113,15 @@ export function buildAssSubtitleDocument(opts: {
     return norm.length >= 2 && emphasisSet.has(norm);
   };
 
-  // Width-aware line wrapping so long words/phrases never clip horizontally off the 720px frame
-  const formatTokensWrapped = (rawText: string): { lines: string[] } => {
+  // Width-aware line wrapping preventing 1-3 char orphans on line 2
+  const wrapTextLines = (rawText: string, charLimit = maxCharsPerLine): string[] => {
     const cleaned = cleanDialogueSubtitleText(rawText);
-    if (!cleaned) return { lines: [] };
+    if (!cleaned) return [];
     const toks = cleaned.split(/\s+/).filter(Boolean);
-    if (toks.length === 0) return { lines: [] };
-    if (maxAllowedLines === 1) {
-      return { lines: [toks.join(' ')] };
+    if (toks.length === 0) return [];
+    if (maxAllowedLines === 1) return [toks.join(' ')];
+    if (toks.length <= 4 && toks.join(' ').length <= charLimit * 1.45) {
+      return wrapCaptionTokens(toks, 2).split('\\N');
     }
     const lines: string[] = [];
     let currentWords: string[] = [];
@@ -985,7 +1129,7 @@ export function buildAssSubtitleDocument(opts: {
     for (const tok of toks) {
       const nextChars = currentWords.length > 0 ? currentChars + 1 + tok.length : tok.length;
       const exceedsWords = Boolean(maxWordsPerBlock && currentWords.length >= maxWordsPerBlock);
-      const exceedsChars = currentWords.length > 0 && nextChars > maxCharsPerLine;
+      const exceedsChars = currentWords.length > 0 && nextChars > charLimit;
       if ((exceedsWords || exceedsChars) && lines.length < maxAllowedLines - 1) {
         lines.push(currentWords.join(' '));
         currentWords = [tok];
@@ -995,18 +1139,88 @@ export function buildAssSubtitleDocument(opts: {
         currentChars = nextChars;
       }
     }
-    if (currentWords.length > 0) {
-      lines.push(currentWords.join(' '));
+    if (currentWords.length > 0) lines.push(currentWords.join(' '));
+    // Re-balance if line 2 ended with a 1-3 char single-word orphan
+    if (lines.length === 2) {
+      const w1 = lines[0].split(/\s+/);
+      const w2 = lines[1].split(/\s+/);
+      if (w2.length === 1 && w2[0].replace(/[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]/g, '').length <= 3 && w1.length >= 2) {
+        w2.unshift(w1.pop()!);
+        return [w1.join(' '), w2.join(' ')];
+      }
     }
-    return { lines };
+    return lines;
   };
 
   const events: string[] = [];
   for (const cue of cues) {
     if (cue.endSec <= cue.startSec) continue;
-    const wrapped = formatTokensWrapped(cue.text);
-    const sanitizedCueText = wrapped.lines.join(' ');
+
+    // Secondary style for original movie dialogue inside "clip" segments
+    if (cue.isClipDialogue || opts.isClipDialogue) {
+      const clipLines = wrapTextLines(cue.text, Math.max(16, Math.floor(usableWidthPx / (clipFontSize * 0.54))));
+      if (clipLines.length === 0) continue;
+      const start = formatAssTime(cue.startSec);
+      const end = formatAssTime(cue.endSec);
+      const body = `{\\fad(45,45)}${clipLines.map(escapeAssText).join('\\N')}`;
+      events.push(`Dialogue: 0,${start},${end},ClipDialogue,,0,0,0,,${body}`);
+      continue;
+    }
+
+    const wrappedLines = wrapTextLines(cue.text);
+    const sanitizedCueText = wrappedLines.join(' ');
     if (!sanitizedCueText) continue;
+
+    // Discrete full-word highlight + word_pop driven by Edge-TTS WordBoundary (NO \kf character sweep!)
+    if (usesDiscreteWordHighlight && cue.words && cue.words.length > 0) {
+      const cleanedWords = normalizeCaptionWords(
+        cue.words
+          .map((w) => {
+            const rawToken =
+              typeof w.text === 'string'
+                ? w.text
+                : String((w as { word?: unknown }).word ?? '');
+            return { ...w, text: cleanDialogueSubtitleText(rawToken) };
+          })
+          .filter((w) => Boolean(w.text))
+      );
+      if (cleanedWords.length > 0) {
+        const displayTokens = cleanedWords.map((w) => escapeAssText(w.text));
+        const wrappedStr = maxAllowedLines === 1 ? displayTokens.join(' ') : wrapCaptionTokens(displayTokens, 2);
+        // Determine line break indices from wrappedStr
+        const wrappedLinesSplit = wrappedStr.split('\\N').map((l) => l.split(' ').filter(Boolean));
+        const wordLineBreakAfter = new Set<number>();
+        if (wrappedLinesSplit.length > 1) {
+          wordLineBreakAfter.add(wrappedLinesSplit[0].length - 1);
+        }
+
+        for (let activeIdx = 0; activeIdx < cleanedWords.length; activeIdx += 1) {
+          const wStart = activeIdx === 0 ? Math.min(cue.startSec, cleanedWords[0].startSec) : cleanedWords[activeIdx].startSec;
+          const wEnd =
+            activeIdx === cleanedWords.length - 1
+              ? Math.max(cue.endSec, cleanedWords[activeIdx].endSec)
+              : Math.max(wStart + 0.04, cleanedWords[activeIdx + 1].startSec);
+          if (wEnd <= wStart) continue;
+
+          const parts = cleanedWords.map((w, idx) => {
+            const safeW = escapeAssText(w.text);
+            const sep = idx === 0 ? '' : wordLineBreakAfter.has(idx - 1) ? '\\N' : ' ';
+            if (idx === activeIdx) {
+              return `${sep}{\\c${emphasisAssHex}&\\fscx108\\fscy108\\t(0,60,\\fscx100\\fscy100)}${safeW}{\\c${resetPrimaryAssHex}&}`;
+            }
+            if (isEmphasized(w.text)) {
+              return `${sep}{\\c${emphasisAssHex}&}${safeW}{\\c${resetPrimaryAssHex}&}`;
+            }
+            return `${sep}{\\c${resetPrimaryAssHex}&}${safeW}`;
+          });
+          events.push(
+            `Dialogue: 0,${formatAssTime(wStart)},${formatAssTime(wEnd)},Main,,0,0,0,,${parts.join('')}`
+          );
+        }
+        continue;
+      }
+    }
+
     const start = formatAssTime(cue.startSec);
     const end = formatAssTime(cue.endSec);
     let bodyText = '';
@@ -1016,7 +1230,7 @@ export function buildAssSubtitleDocument(opts: {
       const colorOverride = isEmphasized(cleanWord) ? `\\c${emphasisAssHex}&` : '';
       bodyText = `{${colorOverride}\\fscx94\\fscy94\\t(0,55,\\fscx105\\fscy105)}${cleanWord}`;
     } else if (preset === 'cinematic_bold') {
-      const formattedLines = wrapped.lines.map((ln) =>
+      const formattedLines = wrappedLines.map((ln) =>
         escapeAssText(ln)
           .split(/\s+/)
           .filter(Boolean)
@@ -1037,48 +1251,8 @@ export function buildAssSubtitleDocument(opts: {
       } else {
         bodyText = `{\\blur1.2\\fad(40,40)}{\\c${emphasisAssHex}&}${tokens.join(' ')}`;
       }
-    } else if (usesKaraokeSweep && cue.words && cue.words.length > 0) {
-      const cleanedWords = cue.words
-        .map((w) => ({ ...w, text: cleanDialogueSubtitleText(w.text) }))
-        .filter((w) => Boolean(w.text));
-      const karaokeWords = normalizeCaptionWords(cleanedWords);
-      if (karaokeWords.length > 0) {
-        let curLineChars = 0;
-        let curLineWords = 0;
-        let lineBreaksUsed = 0;
-        const kParts = karaokeWords.map((w, i) => {
-          const cs = karaokeWordCentiseconds(karaokeWords, i);
-          const safeW = escapeAssText(w.text);
-          const projectedChars = curLineWords > 0 ? curLineChars + 1 + w.text.length : w.text.length;
-          const needsWordBreak = Boolean(maxWordsPerBlock && curLineWords >= maxWordsPerBlock);
-          const needsWidthBreak = curLineWords > 0 && projectedChars > maxCharsPerLine;
-          let sep = '';
-          if (i > 0) {
-            if (maxAllowedLines > 1 && lineBreaksUsed < maxAllowedLines - 1 && (needsWordBreak || needsWidthBreak)) {
-              sep = '\\N';
-              curLineChars = w.text.length;
-              curLineWords = 1;
-              lineBreaksUsed += 1;
-            } else {
-              sep = ' ';
-              curLineChars = projectedChars;
-              curLineWords += 1;
-            }
-          } else {
-            curLineChars = w.text.length;
-            curLineWords = 1;
-          }
-          if (isEmphasized(w.text)) {
-            return `${sep}{\\kf${cs}\\fscx108\\fscy108}${safeW}{\\fscx100\\fscy100}`;
-          }
-          return `${sep}{\\kf${cs}}${safeW}`;
-        });
-        bodyText = `{\\fscx97\\fscy97\\t(0,70,\\fscx102\\fscy102)}${kParts.join('')}`;
-      } else {
-        bodyText = wrapped.lines.map(escapeAssText).join('\\N');
-      }
     } else {
-      bodyText = wrapped.lines.map(escapeAssText).join('\\N');
+      bodyText = wrappedLines.map(escapeAssText).join('\\N');
     }
 
     events.push(`Dialogue: 0,${start},${end},Main,,0,0,0,,${bodyText}`);
@@ -1121,14 +1295,61 @@ export async function generateAdaptiveMusicBed(opts: {
   const dur = Math.max(2, Math.min(900, opts.durationSec));
   const fadeOutStart = Math.max(0.5, dur - 2.2);
 
-  // Subtle ambient harmonic chords tuned per mood (zero clipping, cinema-friendly low frequencies)
+  // Prefer curated local instrumental loops under /assets/music/
+  const staticAssetName =
+    opts.mood === 'dark_thriller' || opts.mood === 'dark_tension'
+      ? 'dark_thriller.mp3'
+      : opts.mood === 'emotional_drama' || opts.mood === 'emotional_piano'
+        ? 'emotional_drama.mp3'
+        : 'epic_tension.mp3';
+  const staticAssetPath = path.join(ROOT_DIR, 'assets', 'music', staticAssetName);
+
+  if (fs.existsSync(staticAssetPath)) {
+    try {
+      await runFfmpegClipRender(
+        [
+          '-y',
+          '-threads',
+          '1',
+          '-stream_loop',
+          '-1',
+          '-i',
+          staticAssetPath,
+          '-t',
+          dur.toFixed(2),
+          '-af',
+          `aformat=sample_rates=48000:channel_layouts=stereo,afade=t=in:st=0:d=1.2,afade=t=out:st=${fadeOutStart.toFixed(2)}:d=2.0`,
+          '-c:a',
+          'aac',
+          '-b:a',
+          '128k',
+          opts.outputPath,
+        ],
+        25_000,
+        { signal: opts.signal }
+      );
+      if (fs.existsSync(opts.outputPath) && fs.statSync(opts.outputPath).size > 1024) {
+        return true;
+      }
+    } catch {
+      // Fall back to synthesized chord bed below
+    }
+  }
+
+  // Fallback harmonic chords tuned per mood
   const exprMap: Record<Exclude<CineStudioMusicMood, 'none'>, string> = {
+    epic_tension:
+      '0.14*sin(2*PI*110*t)+0.10*sin(2*PI*164.81*t)+0.08*sin(2*PI*220*t)+0.05*sin(2*PI*277.18*t)*(0.5+0.5*sin(2*PI*0.25*t))',
     epic_orchestral:
       '0.14*sin(2*PI*110*t)+0.10*sin(2*PI*164.81*t)+0.08*sin(2*PI*220*t)+0.05*sin(2*PI*277.18*t)*(0.5+0.5*sin(2*PI*0.25*t))',
+    dark_thriller:
+      '0.16*sin(2*PI*73.42*t)+0.11*sin(2*PI*110*t)+0.06*sin(2*PI*116.54*t)*(0.5+0.5*sin(2*PI*0.35*t))',
     dark_tension:
       '0.16*sin(2*PI*73.42*t)+0.11*sin(2*PI*110*t)+0.06*sin(2*PI*116.54*t)*(0.5+0.5*sin(2*PI*0.35*t))',
     action_synth:
       '0.14*sin(2*PI*98*t)*(0.55+0.45*sin(2*PI*2.2*t))+0.10*sin(2*PI*196*t)+0.06*sin(2*PI*293.66*t)',
+    emotional_drama:
+      '0.13*sin(2*PI*261.63*t)*exp(-mod(t,4)*0.6)+0.11*sin(2*PI*329.63*t)*exp(-mod(t,4)*0.55)+0.09*sin(2*PI*392*t)',
     emotional_piano:
       '0.13*sin(2*PI*261.63*t)*exp(-mod(t,4)*0.6)+0.11*sin(2*PI*329.63*t)*exp(-mod(t,4)*0.55)+0.09*sin(2*PI*392*t)',
   };
@@ -1143,7 +1364,7 @@ export async function generateAdaptiveMusicBed(opts: {
         '-f',
         'lavfi',
         '-i',
-        `aevalsrc=${expr}:s=44100:d=${dur.toFixed(2)}`,
+        `aevalsrc=${expr}:s=48000:d=${dur.toFixed(2)}`,
         '-af',
         `aformat=channel_layouts=stereo,lowpass=f=1800,afade=t=in:st=0:d=1.2,afade=t=out:st=${fadeOutStart.toFixed(2)}:d=2.0,volume=0.32`,
         '-c:a',
@@ -1159,6 +1380,87 @@ export async function generateAdaptiveMusicBed(opts: {
   } catch {
     return false;
   }
+}
+
+export interface CineStudioSfxAssets {
+  hookBoomPath: string;
+  whooshPath: string;
+  riserPath: string;
+}
+
+let sfxGenerationPromise: Promise<CineStudioSfxAssets> | null = null;
+
+/**
+ * Generates deterministic WAV SFX assets under `/assets/sfx/` on first use (idempotent).
+ * Zero external downloads or generative AI.
+ */
+export async function ensureCineStudioSfxAssets(): Promise<CineStudioSfxAssets> {
+  const sfxDir = path.join(ROOT_DIR, 'assets', 'sfx');
+  const hookBoomPath = path.join(sfxDir, 'hook_boom.wav');
+  const whooshPath = path.join(sfxDir, 'whoosh.wav');
+  const riserPath = path.join(sfxDir, 'riser.wav');
+
+  const isValidWav = (p: string): boolean => {
+    try {
+      return fs.existsSync(p) && fs.statSync(p).size > 4096;
+    } catch {
+      return false;
+    }
+  };
+
+  if (isValidWav(hookBoomPath) && isValidWav(whooshPath) && isValidWav(riserPath)) {
+    return { hookBoomPath, whooshPath, riserPath };
+  }
+
+  if (sfxGenerationPromise) return sfxGenerationPromise;
+
+  sfxGenerationPromise = (async (): Promise<CineStudioSfxAssets> => {
+    await fs.promises.mkdir(sfxDir, { recursive: true });
+    const specs: Array<{ outPath: string; filter: string }> = [
+      {
+        outPath: hookBoomPath,
+        filter:
+          'aevalsrc=0.65*sin(2*PI*(95*exp(-3.2*t)+34)*t)*exp(-3.4*t):s=48000:d=0.90,aformat=sample_rates=48000:channel_layouts=stereo',
+      },
+      {
+        outPath: whooshPath,
+        filter:
+          'anoisesrc=d=0.45:c=pink:r=48000,bandpass=f=850:width_type=h:w=900,afade=t=in:st=0:d=0.14,afade=t=out:st=0.20:d=0.25,volume=0.80,aformat=sample_rates=48000:channel_layouts=stereo',
+      },
+      {
+        outPath: riserPath,
+        filter:
+          'aevalsrc=(0.24*sin(2*PI*(110+340*pow(t/1.2\\,1.6))*t)+0.12*sin(2*PI*(220+680*pow(t/1.2\\,1.6))*t))*(t/1.2):s=48000:d=1.20,aformat=sample_rates=48000:channel_layouts=stereo,afade=t=out:st=1.06:d=0.14',
+      },
+    ];
+    for (const spec of specs) {
+      if (isValidWav(spec.outPath)) continue;
+      await runFfmpegClipRender(
+        [
+          '-y',
+          '-threads',
+          '1',
+          '-f',
+          'lavfi',
+          '-i',
+          spec.filter,
+          '-c:a',
+          'pcm_s16le',
+          '-ar',
+          '48000',
+          '-ac',
+          '2',
+          spec.outPath,
+        ],
+        8_000
+      ).catch(() => {});
+    }
+    return { hookBoomPath, whooshPath, riserPath };
+  })().finally(() => {
+    sfxGenerationPromise = null;
+  });
+
+  return sfxGenerationPromise;
 }
 
 export async function detectSceneBoundariesAndSampleFrames(opts: {
@@ -2123,6 +2425,7 @@ export function snapClipWindowToSrtCues(opts: {
 
 /**
  * Prevents abrupt 16:9 blurred letterbox <-> 9:16 full-bleed ping-pong between consecutive clips.
+ * Never silently overrides full vertical framing into blurred horizontal bars.
  */
 export function resolveConsistentFramingMode(opts: {
   requested: CineStudioReframeMode;
@@ -2131,14 +2434,11 @@ export function resolveConsistentFramingMode(opts: {
   aspectRatio: CineStudioAspectRatio;
 }): CineStudioReframeMode {
   if (opts.aspectRatio !== '9:16') return opts.requested;
-  if (opts.focusType === 'two_subjects' || opts.focusType === 'wide') {
-    return 'cinematic_hybrid';
-  }
   // Keep vertical layout consistent unless user explicitly picked letterbox_black
   if (opts.requested === 'letterbox_black') return 'letterbox_black';
   if (
     (opts.projectDefault === 'smart_pan' || opts.projectDefault === 'full_vertical') &&
-    opts.requested === 'letterbox_blur'
+    (opts.requested === 'letterbox_blur' || opts.requested === 'cinematic_hybrid')
   ) {
     return opts.projectDefault;
   }
@@ -2166,11 +2466,17 @@ export function buildFramingVideoFilter(opts: {
   fastCamera?: boolean;
   focus?: CineStudioSceneFocus;
   blackBarCrop?: string | null;
+  avoidHardsubs?: boolean;
+  isHdr?: boolean;
   sourceWidth?: number;
   sourceHeight?: number;
 }): string {
   const { aspectRatio, targetW, targetH, pan, dynamicZoom } = opts;
-  const vPrep = opts.blackBarCrop ? `${opts.vPrep},${opts.blackBarCrop}` : opts.vPrep;
+  const hdrPrefix = opts.isHdr
+    ? ',zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p'
+    : '';
+  const hardsubPreCrop = opts.avoidHardsubs ? ',crop=iw:trunc(ih*0.88/2)*2:0:0' : '';
+  const vPrep = `${opts.vPrep}${hdrPrefix}${opts.blackBarCrop ? `,${opts.blackBarCrop}` : ''}${hardsubPreCrop}`;
   const zoomFactor = dynamicZoom ? 1.05 : 1.0;
   const zoomW = Math.round((targetW * zoomFactor) / 2) * 2;
   const zoomH = Math.round((targetH * zoomFactor) / 2) * 2;
@@ -2182,13 +2488,8 @@ export function buildFramingVideoFilter(opts: {
       opts.sourceHeight > opts.sourceWidth * 1.05
   );
 
-  // Auto-upgrade two_subjects or wide focus in smart_pan to cinematic_hybrid so faces aren't cut off
-  const reframeMode: CineStudioReframeMode =
-    aspectRatio === '9:16' &&
-    opts.reframeMode === 'smart_pan' &&
-    (opts.focus?.type === 'two_subjects' || opts.focus?.type === 'wide')
-      ? 'cinematic_hybrid'
-      : opts.reframeMode;
+  // Respect explicit reframeMode consistently without auto-switching smart_pan to blurred bars
+  const reframeMode: CineStudioReframeMode = opts.reframeMode;
 
   const focusPan = buildFocusPanExpression({
     focus: opts.focus,
@@ -2219,7 +2520,7 @@ export function buildFramingVideoFilter(opts: {
           fastMode: opts.fastCamera,
         })
       : '';
-    return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${targetW}:${targetH}:max(0\\,min(iw-${targetW}\\,(iw-${targetW})*${focusPan.xFracExpr})):(ih-${targetH})/2,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
+    return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${targetW}:${targetH}:max(0\\,min(iw-${targetW}\\,(iw-${targetW})*${focusPan.xFracExpr})):(ih-${targetH})/2${fgColorSuffix},setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
   }
 
   if (aspectRatio === '9:16' && reframeMode === 'cinematic_hybrid') {
@@ -2305,7 +2606,7 @@ async function renderMultiVisualTrackIfPresent(opts: {
   const effectiveThreads =
     typeof opts.ffmpegThreads === 'number' && opts.ffmpegThreads > 0
       ? Math.min(8, Math.floor(opts.ffmpegThreads))
-      : 0;
+      : ENV.cineFfmpegThreads;
   const targetFps =
     opts.project.targetFps === 25 || opts.project.targetFps === 30 ? opts.project.targetFps : 24;
   const isLocal = !opts.sourceUrl.startsWith('http://') && !opts.sourceUrl.startsWith('https://');
@@ -2341,6 +2642,7 @@ async function renderMultiVisualTrackIfPresent(opts: {
       let shotIsLocal = isLocal;
       let shotSeek = Math.max(0, v.startSec);
       let shotFilterTrim = 0;
+      let usedPreparedSlice = false;
       const rawSubPath = path.join(
         opts.workDir,
         opts.hlsTimeline?.initUrl ? `mv_raw_${opts.sceneId}_${i}.mp4` : `mv_raw_${opts.sceneId}_${i}.ts`
@@ -2387,6 +2689,7 @@ async function renderMultiVisualTrackIfPresent(opts: {
             shotIsLocal = true;
             shotSeek = 0;
             shotFilterTrim = rawSeek;
+            usedPreparedSlice = true;
           }
         }
       }
@@ -2400,15 +2703,24 @@ async function renderMultiVisualTrackIfPresent(opts: {
       }
       const shotHasAudio = shotSpec ? Boolean(shotSpec.hasAudio) : true;
 
+      // 2-phase hybrid seek on remote files to guarantee IDR frame accuracy
+      let preInputSeek = shotSeek;
+      let extraRemoteTrim = 0;
+      if (!shotIsLocal && shotSeek > 4.5) {
+        preInputSeek = Math.max(0, shotSeek - 4);
+        extraRemoteTrim = shotSeek - preInputSeek;
+      }
+      const totalFilterTrim = shotFilterTrim + extraRemoteTrim;
+
       const vRateSuffix = Math.abs(shotRate - 1) > 0.02 ? `,setpts=${(1 / shotRate).toFixed(3)}*PTS` : '';
       const aRateSuffix = Math.abs(shotRate - 1) > 0.02 ? `,atempo=${shotRate.toFixed(3)}` : '';
       const vPrep =
-        shotFilterTrim > 0.2
-          ? `setpts=PTS-STARTPTS,trim=start=${shotFilterTrim.toFixed(2)},setpts=PTS-STARTPTS${vRateSuffix}`
+        totalFilterTrim > 0.2
+          ? `setpts=PTS-STARTPTS,trim=start=${totalFilterTrim.toFixed(2)},setpts=PTS-STARTPTS${vRateSuffix}`
           : `setpts=PTS-STARTPTS${vRateSuffix}`;
       const aPrep =
-        shotFilterTrim > 0.2
-          ? `asetpts=PTS-STARTPTS,atrim=start=${shotFilterTrim.toFixed(2)},asetpts=PTS-STARTPTS${aRateSuffix}`
+        totalFilterTrim > 0.2
+          ? `asetpts=PTS-STARTPTS,atrim=start=${totalFilterTrim.toFixed(2)},asetpts=PTS-STARTPTS${aRateSuffix}`
           : `asetpts=PTS-STARTPTS${aRateSuffix}`;
       const vGraph = buildFramingVideoFilter({
         aspectRatio: opts.project.aspectRatio,
@@ -2423,13 +2735,22 @@ async function renderMultiVisualTrackIfPresent(opts: {
         applyCamera: true,
         focus: v.focus,
         blackBarCrop: opts.blackBarCrop,
+        avoidHardsubs: Boolean(opts.project.avoidHardsubs),
+        isHdr: Boolean(opts.project.analysis?.isHdr),
         sourceWidth: shotSpec?.width,
         sourceHeight: shotSpec?.height,
       });
 
+      const shotAudioTag =
+        !usedPreparedSlice &&
+        typeof opts.project.selectedAudioStreamIndex === 'number' &&
+        opts.project.selectedAudioStreamIndex >= 0
+          ? `0:${opts.project.selectedAudioStreamIndex}`
+          : '0:a';
+
       const shotDurStr = shotDur.toFixed(3);
       const audioBranch = shotHasAudio
-        ? `[0:a]${aPrep},aformat=sample_rates=48000:channel_layouts=stereo,apad=whole_dur=${shotDurStr},atrim=0:${shotDurStr},asetpts=PTS-STARTPTS[aout]`
+        ? `[${shotAudioTag}]${aPrep},aformat=sample_rates=48000:channel_layouts=stereo,apad=whole_dur=${shotDurStr},atrim=0:${shotDurStr},asetpts=PTS-STARTPTS[aout]`
         : `[1:a]atrim=duration=${shotDurStr},aformat=sample_rates=48000:channel_layouts=stereo,asetpts=PTS-STARTPTS[aout]`;
 
       const subArgs: string[] = [
@@ -2437,7 +2758,7 @@ async function renderMultiVisualTrackIfPresent(opts: {
         '-threads',
         String(effectiveThreads),
         ...(shotIsLocal ? [] : [...opts.headersArgs, '-rw_timeout', '12000000']),
-        ...(shotSeek > 0.1 ? ['-ss', shotSeek.toFixed(2)] : []),
+        ...(preInputSeek > 0.1 ? ['-ss', preInputSeek.toFixed(2)] : []),
         '-i',
         shotInput,
         ...(shotHasAudio ? [] : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']),
@@ -2457,10 +2778,18 @@ async function renderMultiVisualTrackIfPresent(opts: {
         '21',
         '-pix_fmt',
         'yuv420p',
+        '-vsync',
+        'cfr',
         '-r',
         String(targetFps),
         '-g',
         String(targetFps * 2),
+        '-colorspace',
+        'bt709',
+        '-color_primaries',
+        'bt709',
+        '-color_trc',
+        'bt709',
         '-c:a',
         'aac',
         '-b:a',
@@ -2527,24 +2856,43 @@ export interface SceneAudioFilterGraphOptions {
   duckAttackMs: number;
   duckReleaseMs: number;
   finalTargetDur: number;
+  narDelaySec?: number;
+  nextSegmentIsNarrator?: boolean;
+  audioInputTag?: string;
+  skipEndFade?: boolean;
 }
 
 export function buildSceneAudioFilterGraph(opts: SceneAudioFilterGraphOptions): string {
   const durStr = Math.max(0.5, opts.finalTargetDur).toFixed(3);
-  const fadeOutSt = Math.max(0.15, opts.finalTargetDur - 0.14).toFixed(3);
-  const cleanFadeChain = `afade=t=in:st=0:d=0.07,afade=t=out:st=${fadeOutSt}:d=0.12`;
+  const fadeOutSt = Math.max(0.15, opts.finalTargetDur - 0.10).toFixed(3);
+  const cleanFadeChain = opts.skipEndFade
+    ? 'afade=t=in:st=0:d=0.04'
+    : `afade=t=in:st=0:d=0.08,afade=t=out:st=${fadeOutSt}:d=0.09`;
   const boundedAudioOut = `apad=whole_dur=${durStr},atrim=0:${durStr},asetpts=PTS-STARTPTS[aout]`;
+  const srcTag = opts.audioInputTag || '0:a';
 
   if (opts.useSrcAudio && opts.hasNarAudio) {
-    const effectiveOrigVol = opts.duckingEnabled
-      ? Math.max(opts.origVol, opts.isInterleavedScene ? 0.72 : 0.45)
-      : opts.origVol;
-    const paddedOrig = `[0:a]${opts.aPrep},aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo${opts.atempoChain},volume=${effectiveOrigVol.toFixed(2)},apad=whole_dur=${durStr},atrim=0:${durStr},asetpts=PTS-STARTPTS[orig]`;
+    // Strictly keep original movie audio whisper-quiet (0.04..0.08) during active narration & carve vocal mids (1.2kHz)
+    const effectiveOrigVol = Math.max(0.03, Math.min(0.12, opts.origVol));
+    const narDelay = Math.max(0, opts.narDelaySec || 0);
+    const hasLeadInEnvelope = opts.isInterleavedScene && narDelay > 0.25;
+    const rampEnd = narDelay.toFixed(3);
+    const rampStart = Math.max(0.02, narDelay - 0.18).toFixed(3);
+    const rampSpan = Math.max(0.05, narDelay - Math.max(0.02, narDelay - 0.18)).toFixed(3);
+    const volFilter = hasLeadInEnvelope
+      ? `volume='if(lt(t,${rampStart}),0.88,if(lt(t,${rampEnd}),0.88-((0.88-${effectiveOrigVol.toFixed(3)})*(t-${rampStart})/${rampSpan}),${effectiveOrigVol.toFixed(3)}))':eval=frame`
+      : `volume=${effectiveOrigVol.toFixed(3)}`;
+    const freqDuckChain = 'highpass=f=60,equalizer=f=1200:t=q:w=1.2:g=-10';
+    const paddedOrig = `[${srcTag}]${opts.aPrep},aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo${opts.atempoChain},${freqDuckChain},${volFilter},apad=whole_dur=${durStr},atrim=0:${durStr},asetpts=PTS-STARTPTS[orig]`;
+    const effectiveReleaseMs = opts.nextSegmentIsNarrator
+      ? Math.max(opts.duckReleaseMs, 750)
+      : opts.duckReleaseMs;
+
     if (opts.duckingEnabled) {
       return (
         `${paddedOrig};` +
         `[1:a]${opts.narPresenceChain},apad=whole_dur=${durStr},atrim=0:${durStr},asetpts=PTS-STARTPTS,asplit=2[nar][narsc];` +
-        `[orig][narsc]sidechaincompress=threshold=0.016:ratio=6.0:attack=${opts.duckAttackMs}:release=${opts.duckReleaseMs}[ducked];` +
+        `[orig][narsc]sidechaincompress=threshold=0.014:ratio=8.0:attack=${opts.duckAttackMs}:release=${effectiveReleaseMs}[ducked];` +
         `[ducked][nar]amix=inputs=2:duration=longest:dropout_transition=2:normalize=0,acompressor=threshold=-16dB:ratio=2.8:attack=14:release=220:makeup=1.6dB,${cleanFadeChain},${boundedAudioOut}`
       );
     }
@@ -2563,11 +2911,59 @@ export function buildSceneAudioFilterGraph(opts: SceneAudioFilterGraphOptions): 
     const dialogueEq = opts.isPureOriginalMode
       ? ',highpass=f=75,equalizer=f=2800:t=q:w=1.2:g=2.2'
       : '';
-    // Stronger broadcast leveling on original movie clips keeps whispers audible and tames shouts (reduces LRA spikes)
-    return `[0:a]${opts.aPrep},aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo${opts.atempoChain}${dialogueEq},volume=${opts.origVol.toFixed(2)},acompressor=threshold=-18dB:ratio=3.2:attack=12:release=200:makeup=2.2dB,${cleanFadeChain},${boundedAudioOut}`;
+    // Normalize original dialogue clips cleanly to -16 LUFS so clips never drop below narrator level
+    return `[${srcTag}]${opts.aPrep},aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo${opts.atempoChain}${dialogueEq},volume=${opts.origVol.toFixed(2)},acompressor=threshold=-18dB:ratio=3.2:attack=12:release=200:makeup=2.2dB,loudnorm=I=-16:TP=-2.0:LRA=9,${cleanFadeChain},${boundedAudioOut}`;
   }
 
   return `anullsrc=r=48000:cl=stereo,atrim=duration=${durStr},asetpts=PTS-STARTPTS[aout]`;
+}
+
+export async function probeSceneFrameHealth(
+  inputPath: string,
+  seekSec: number
+): Promise<{ yavg: number | null; ydif: number | null }> {
+  return new Promise((resolve) => {
+    const args = [
+      '-v',
+      'info',
+      ...(seekSec > 0.1 ? ['-ss', seekSec.toFixed(2)] : []),
+      '-i',
+      inputPath,
+      '-vframes',
+      '6',
+      '-vf',
+      'scale=160:-2:flags=fast_bilinear,signalstats,metadata=mode=print',
+      '-an',
+      '-f',
+      'null',
+      '-',
+    ];
+    execFile(FFMPEG_BIN, args, { timeout: 3_500, maxBuffer: 512 * 1024 }, (_err, _stdout, stderr) => {
+      const log = String(stderr || '');
+      const yavgMatches = [...log.matchAll(/lavfi\.signalstats\.YAVG=([0-9.]+)/g)];
+      const ydifMatches = [...log.matchAll(/lavfi\.signalstats\.YDIF=([0-9.]+)/g)];
+      const avg =
+        yavgMatches.length > 0
+          ? yavgMatches.reduce((acc, m) => acc + Number(m[1] || 0), 0) / yavgMatches.length
+          : null;
+      const dif =
+        ydifMatches.length > 0
+          ? ydifMatches.reduce((acc, m) => acc + Number(m[1] || 0), 0) / ydifMatches.length
+          : null;
+      resolve({
+        yavg: avg !== null && Number.isFinite(avg) ? avg : null,
+        ydif: dif !== null && Number.isFinite(dif) ? dif : null,
+      });
+    });
+  });
+}
+
+async function probeAverageLumaAtScene(
+  inputPath: string,
+  seekSec: number
+): Promise<number | null> {
+  const health = await probeSceneFrameHealth(inputPath, seekSec);
+  return health.yavg;
 }
 
 export async function renderCineStudioSceneClip(opts: {
@@ -2579,6 +2975,10 @@ export async function renderCineStudioSceneClip(opts: {
   workDir: string;
   outputPath: string;
   ffmpegThreads?: number;
+  nextSegmentIsNarrator?: boolean;
+  dialogueCues?: ParsedSubtitleLine[];
+  hookTitleOverride?: string;
+  skipHookCard?: boolean;
   hlsSegmentCache?: HlsSegmentCache;
   sourceSpecCache?: { value: ClipVideoSpec | null };
   sourceCropCache?: { checked: boolean; value: string | null };
@@ -2594,7 +2994,7 @@ export async function renderCineStudioSceneClip(opts: {
   const effectiveThreads =
     typeof opts.ffmpegThreads === 'number' && opts.ffmpegThreads > 0
       ? Math.min(8, Math.floor(opts.ffmpegThreads))
-      : 0;
+      : ENV.cineFfmpegThreads;
   const { width: outW, height: outH } = resolveHighlightsDimensions(
     opts.project.aspectRatio === '1:1' ? '16:9' : opts.project.aspectRatio,
     opts.project.resolution
@@ -2607,10 +3007,21 @@ export async function renderCineStudioSceneClip(opts: {
   let effectiveStart = Math.max(0, opts.scene.sourceStartSec + opts.scene.trimInSec);
   const rawClipDur = Math.max(2.2, opts.scene.sourceDurationSec - opts.scene.trimInSec - opts.scene.trimOutSec);
   const baseSpeed = Math.max(0.5, Math.min(2.0, opts.scene.speed || 1));
+  const configuredExportProfile = opts.project.exportProfile || 'viral_growth_55s';
+  const configuredClipRate =
+    typeof opts.project.clipPlaybackRate === 'number' && Number.isFinite(opts.project.clipPlaybackRate)
+      ? Math.max(0.9, Math.min(1.25, opts.project.clipPlaybackRate))
+      : configuredExportProfile !== 'classic'
+        ? 1.04
+        : 1.0;
   const speed =
-    opts.project.antiCopyrightConfig?.subtleSpeedBoost && Math.abs(baseSpeed - 1) < 0.02
-      ? 1.03
-      : baseSpeed;
+    Math.abs(baseSpeed - 1) >= 0.02
+      ? baseSpeed
+      : opts.scene.keepOriginalDialogue && configuredClipRate > 1.005
+        ? configuredClipRate
+        : opts.project.antiCopyrightConfig?.subtleSpeedBoost
+          ? 1.03
+          : baseSpeed;
   const scaledVideoDur = rawClipDur / speed;
   const effectiveAudioMode: CineStudioViralAudioMode =
     opts.project.viralAudioMode ||
@@ -2623,7 +3034,7 @@ export async function renderCineStudioSceneClip(opts: {
       : effectiveAudioMode === 'interleaved_hybrid'
         ? Math.max(0, Math.min(8, opts.project.interleaveLeadInSec ?? 2.4))
         : 0;
-  const ttsPadSec = requestedNarDelaySec > 0.2 ? 0.9 : 0.55;
+  const ttsPadSec = requestedNarDelaySec > 0.2 ? 0.18 : 0.15;
 
   let narAudioPath: string | null = null;
   let narProbedDurSec = 0;
@@ -2681,8 +3092,12 @@ export async function renderCineStudioSceneClip(opts: {
   const adaptedNarDurSec = rawNarDurForFit > 0 ? rawNarDurForFit / narAtempoRatio : 0;
   const ttsDur =
     narAudioPath && adaptedNarDurSec > 0 ? adaptedNarDurSec + requestedNarDelaySec + ttsPadSec : 0;
-  const finalTargetDur = Math.max(2.2, Math.min(90, Math.max(scaledVideoDur, ttsDur)));
-  const sourceExtractDur = Math.max(3, Math.ceil(finalTargetDur * speed) + 1);
+  // When narration is active, trim visual duration cleanly to match speech + tiny breath pad (no dead tail)
+  const finalTargetDur =
+    narAudioPath && ttsDur > 0 && !opts.scene.keepOriginalDialogue
+      ? Math.max(2.2, Math.min(90, ttsDur))
+      : Math.max(2.2, Math.min(90, Math.max(scaledVideoDur, ttsDur)));
+  const sourceExtractDur = Math.max(3, Math.ceil(finalTargetDur * speed) + 2);
   if (
     opts.hlsTimeline &&
     opts.hlsTimeline.totalDurationSec > 4 &&
@@ -2694,18 +3109,62 @@ export async function renderCineStudioSceneClip(opts: {
     );
   }
 
-  // 0) Multi-visual shots support (V2/V3 JSON `visuals[]`): pre-assemble 2+ short visual shots under one narration
-  let multiVisualMergedPath: string | null = null;
+  const partSceneIndices = opts.project.scenes
+    .map((s, idx) => (s.partIndex === opts.scene.partIndex ? idx : -1))
+    .filter((idx) => idx >= 0);
+  const currentSceneIdx = opts.project.scenes.findIndex((s) => s.id === opts.scene.id);
+  const partLocalIdx = Math.max(0, partSceneIndices.indexOf(currentSceneIdx));
+  const isOpeningSceneOfPart =
+    partSceneIndices.length > 0 ? partSceneIndices[0] === currentSceneIdx : opts.scene.id.endsWith('_s1');
+  const isClosingSceneOfPart =
+    partSceneIndices.length === 0 || partSceneIndices[partSceneIndices.length - 1] === currentSceneIdx;
+
+  // Double Hook Motion: automatically split single-shot opening hook (>= 2.2s) into 2 rapid alternating shots
+  let effectiveVisuals: CineStudioSceneVisualShot[] | undefined =
+    Array.isArray(opts.scene.visuals) && opts.scene.visuals.length >= 2
+      ? opts.scene.visuals
+      : undefined;
   if (
+    !effectiveVisuals &&
+    isOpeningSceneOfPart &&
     !opts.scene.keepOriginalDialogue &&
-    Array.isArray(opts.scene.visuals) &&
-    opts.scene.visuals.length >= 2
+    configuredExportProfile !== 'classic' &&
+    finalTargetDur >= 2.2
   ) {
+    const halfDur = Math.max(1.0, Number((finalTargetDur * 0.5).toFixed(2)));
+    const baseFocus = opts.scene.focus;
+    const altX = Math.min(0.88, Math.max(0.12, (baseFocus?.x ?? 0.5) + 0.05));
+    effectiveVisuals = [
+      {
+        startSec: effectiveStart,
+        endSec: Number((effectiveStart + halfDur).toFixed(2)),
+        camera: opts.scene.cameraCue && opts.scene.cameraCue !== 'static' ? opts.scene.cameraCue : 'slow_zoom_in',
+        focus: baseFocus,
+        framing: opts.scene.framingOverride || opts.project.reframeMode,
+      },
+      {
+        startSec: Number((effectiveStart + halfDur + 0.35).toFixed(2)),
+        endSec: Number((effectiveStart + finalTargetDur + 0.35).toFixed(2)),
+        camera: 'detail_focus',
+        focus: {
+          type: baseFocus?.type || 'person',
+          target: baseFocus?.target || 'subject',
+          x: altX,
+          y: baseFocus?.y ?? 0.45,
+        },
+        framing: opts.scene.framingOverride || opts.project.reframeMode,
+      },
+    ];
+  }
+
+  // 0) Multi-visual shots support (V2/V3 JSON `visuals[]` or Double Hook Motion): pre-assemble 2+ short visual shots under one narration
+  let multiVisualMergedPath: string | null = null;
+  if (!opts.scene.keepOriginalDialogue && effectiveVisuals && effectiveVisuals.length >= 2) {
     multiVisualMergedPath = await renderMultiVisualTrackIfPresent({
       sourceUrl: opts.sourceUrl,
       headersArgs: opts.headersArgs,
       hlsTimeline: opts.hlsTimeline,
-      visuals: opts.scene.visuals,
+      visuals: effectiveVisuals,
       sceneId: opts.scene.id,
       project: opts.project,
       targetW,
@@ -2870,14 +3329,6 @@ export async function renderCineStudioSceneClip(opts: {
     detectedBlackBarCrop = opts.sourceCropCache.value;
   }
 
-  const partSceneIndices = opts.project.scenes
-    .map((s, idx) => (s.partIndex === opts.scene.partIndex ? idx : -1))
-    .filter((idx) => idx >= 0);
-  const currentSceneIdx = opts.project.scenes.findIndex((s) => s.id === opts.scene.id);
-  const partLocalIdx = Math.max(0, partSceneIndices.indexOf(currentSceneIdx));
-  const isOpeningSceneOfPart = partSceneIndices.length > 0 && partSceneIndices[0] === currentSceneIdx;
-  const isClosingSceneOfPart =
-    partSceneIndices.length === 0 || partSceneIndices[partSceneIndices.length - 1] === currentSceneIdx;
   const configuredColdOpen =
     typeof opts.project.coldOpenNoSubsSec === 'number'
       ? opts.project.coldOpenNoSubsSec
@@ -2900,6 +3351,38 @@ export async function renderCineStudioSceneClip(opts: {
         )
       : 0;
 
+  // Frame 0 Dead Detector: advance opening shot up to +1.5s if frame 0 is black (YAVG < 28) or static fade (YDIF < 1.8)
+  if (isOpeningSceneOfPart && inputIsLocal && !opts.scene.keepOriginalDialogue) {
+    const baseSeekCheck = preparedLocal ? localSeekOffsetSec : effectiveStart;
+    for (let step = 0; step <= 4; step += 1) {
+      const candidateSeek = baseSeekCheck + step * 0.35;
+      const health = await probeSceneFrameHealth(inputForFilter, candidateSeek).catch(() => ({
+        yavg: null,
+        ydif: null,
+      }));
+      const isDead =
+        (health.yavg !== null && health.yavg < 28) ||
+        (health.ydif !== null && health.ydif < 1.8);
+      if (!isDead || health.yavg === null) {
+        if (step > 0) {
+          if (preparedLocal) {
+            localSeekOffsetSec = candidateSeek;
+          } else {
+            effectiveStart = candidateSeek;
+          }
+        }
+        break;
+      }
+      if (step === 4) {
+        if (preparedLocal) {
+          localSeekOffsetSec = candidateSeek;
+        } else {
+          effectiveStart = candidateSeek;
+        }
+      }
+    }
+  }
+
   // For original dialogue clips, detect actual speech onset on local input so dialogue captions align with actor voice
   let clipSpeechOnsetSec = 0;
   if (opts.scene.keepOriginalDialogue && inputIsLocal && srcHasAudio) {
@@ -2908,92 +3391,139 @@ export async function renderCineStudioSceneClip(opts: {
     );
   }
 
-  // Build ASS subtitle file for narrator scenes only (omit original movie dialogue clip subtitles)
+  // Probe average scene luminance on local input so dark night scenes receive a subtle shadow lift
+  const avgSceneLuma = inputIsLocal
+    ? await probeAverageLumaAtScene(inputForFilter, preparedLocal ? localSeekOffsetSec : effectiveStart).catch(
+        () => null
+      )
+    : null;
+  const needsNightShadowLift = avgSceneLuma !== null && avgSceneLuma < 55;
+
+  // Build ASS subtitle file for BOTH narrator scenes and original movie dialogue clips (using ClipDialogue style for clips)
   const assPath = path.join(opts.workDir, `sub_${opts.scene.id}.ass`);
   let hasAss = false;
-  if (opts.project.subtitlePreset !== 'none' && !opts.scene.keepOriginalDialogue) {
-    const rawUncensoredText = (
-      opts.scene.subtitleText ||
-      opts.scene.narrationText ||
-      (opts.project.editorialEvidence ? '' : opts.scene.actTitle) ||
-      ''
-    ).trim();
+  if (opts.project.subtitlePreset !== 'none') {
+    const isClipDlg = Boolean(opts.scene.keepOriginalDialogue);
     const shouldCensor = Boolean(
       opts.project.tiktokCensorSubtitles || opts.project.viralTemplate === 'sigma_bio_funnel'
     );
-    const rawCaptionText = shouldCensor
-      ? censorSubtitleForTikTok(rawUncensoredText)
-      : rawUncensoredText;
 
-    const subLeadOffsetSec = narAudioPath
-      ? Math.max(coldOpenOffsetSec, narDelaySec)
-      : Math.max(coldOpenOffsetSec, clipSpeechOnsetSec);
-
-    const hasRealWordTimestamps = Boolean(
-      opts.scene.wordTimestamps && opts.scene.wordTimestamps.length > 0 && narAudioPath
-    );
-    const baseWords = hasRealWordTimestamps
-      ? opts.scene.wordTimestamps!.map((w) => ({
-          startSec: Number((w.startSec / narAtempoRatio).toFixed(3)),
-          endSec: Number((w.endSec / narAtempoRatio).toFixed(3)),
-          text: shouldCensor ? censorSubtitleForTikTok(w.text) : w.text,
-        }))
-      : rawCaptionText
-        ? estimateWordTimestampsProportional(
-            rawCaptionText,
-            Math.max(1.2, finalTargetDur - subLeadOffsetSec - 0.25)
-          )
+    // Match calibrated SRT cues directly inside original-dialogue clips when available
+    const clipEndSourceSec = effectiveStart + finalTargetDur * speed;
+    const matchedSrtCues =
+      isClipDlg && Array.isArray(opts.dialogueCues) && opts.dialogueCues.length > 0
+        ? opts.dialogueCues
+            .filter((c) => c.endSec > effectiveStart + 0.08 && c.startSec < clipEndSourceSec - 0.08)
+            .map((c): AssCueInput => {
+              const relStart = Math.max(0.05, (c.startSec - effectiveStart) / speed);
+              const relEnd = Math.min(finalTargetDur - 0.08, (c.endSec - effectiveStart) / speed);
+              const text = shouldCensor ? censorSubtitleForTikTok(c.text) : c.text;
+              return {
+                startSec: Number(relStart.toFixed(3)),
+                endSec: Number(Math.max(relStart + 0.35, relEnd).toFixed(3)),
+                text,
+                isClipDialogue: true,
+              };
+            })
+            .filter((c) => c.endSec > c.startSec && c.text.trim().length > 0)
         : [];
 
-    const activeWords =
-      subLeadOffsetSec > 0 && baseWords.length > 0
-        ? baseWords.map((w) => {
-            if (narAudioPath) {
+    const rawUncensoredText = (
+      (isClipDlg
+        ? opts.scene.subtitleText || opts.scene.dialogueLine || ''
+        : opts.scene.subtitleText ||
+          opts.scene.narrationText ||
+          (opts.project.editorialEvidence ? '' : opts.scene.actTitle)) || ''
+    ).trim();
+
+    if (matchedSrtCues.length > 0 || rawUncensoredText) {
+      const rawCaptionText = shouldCensor
+        ? censorSubtitleForTikTok(rawUncensoredText)
+        : rawUncensoredText;
+
+      const subLeadOffsetSec = isClipDlg
+        ? Math.max(0, clipSpeechOnsetSec)
+        : narAudioPath
+          ? Math.max(coldOpenOffsetSec, narDelaySec)
+          : Math.max(coldOpenOffsetSec, clipSpeechOnsetSec);
+
+      const hasRealWordTimestamps = Boolean(
+        !isClipDlg && opts.scene.wordTimestamps && opts.scene.wordTimestamps.length > 0 && narAudioPath
+      );
+      const baseWords = hasRealWordTimestamps
+        ? opts.scene.wordTimestamps!.map((w) => ({
+            startSec: Number((w.startSec / narAtempoRatio).toFixed(3)),
+            endSec: Number((w.endSec / narAtempoRatio).toFixed(3)),
+            text: shouldCensor ? censorSubtitleForTikTok(w.text) : w.text,
+          }))
+        : rawCaptionText
+          ? estimateWordTimestampsProportional(
+              rawCaptionText,
+              Math.max(1.2, finalTargetDur - subLeadOffsetSec - 0.18)
+            )
+          : [];
+
+      const activeWords =
+        subLeadOffsetSec > 0 && baseWords.length > 0
+          ? baseWords.map((w) => {
+              if (narAudioPath && !isClipDlg) {
+                return {
+                  text: w.text,
+                  startSec: Number(Math.min(finalTargetDur - 0.12, subLeadOffsetSec + w.startSec).toFixed(3)),
+                  endSec: Number(Math.min(finalTargetDur - 0.04, subLeadOffsetSec + w.endSec).toFixed(3)),
+                };
+              }
+              const totalBaseDur = Math.max(0.8, baseWords[baseWords.length - 1].endSec);
+              const availDur = Math.max(1.0, finalTargetDur - subLeadOffsetSec - 0.15);
+              const scale = availDur / totalBaseDur;
               return {
                 text: w.text,
-                startSec: Number(Math.min(finalTargetDur - 0.12, subLeadOffsetSec + w.startSec).toFixed(3)),
-                endSec: Number(Math.min(finalTargetDur - 0.04, subLeadOffsetSec + w.endSec).toFixed(3)),
+                startSec: Number((subLeadOffsetSec + w.startSec * scale).toFixed(3)),
+                endSec: Number((subLeadOffsetSec + w.endSec * scale).toFixed(3)),
               };
-            }
-            const totalBaseDur = Math.max(0.8, baseWords[baseWords.length - 1].endSec);
-            const availDur = Math.max(1.2, finalTargetDur - subLeadOffsetSec - 0.2);
-            const scale = availDur / totalBaseDur;
-            return {
-              text: w.text,
-              startSec: Number((subLeadOffsetSec + w.startSec * scale).toFixed(3)),
-              endSec: Number((subLeadOffsetSec + w.endSec * scale).toFixed(3)),
-            };
-          })
-        : baseWords;
+            })
+          : baseWords;
 
-    const chunkSize =
-      opts.project.subtitlePreset === 'single_word_flash'
-        ? 1
-        : opts.project.captionsConfig?.maxWordsPerBlock ||
-          captionGroupSize(opts.project.subtitlePreset);
-    // Zero artificial drift offset when using real WordBoundary timestamps (silenceremove trims MP3 lead-in!)
-    const baseOffsetSec = hasRealWordTimestamps ? 0.0 : 0.03;
-    const cues: AssCueInput[] =
-      activeWords.length > 0
-        ? chunkWordsForDynamicCaptions(activeWords, baseOffsetSec, chunkSize)
-        : [
-            {
-              startSec: Math.max(0.1, subLeadOffsetSec),
-              endSec: Math.max(subLeadOffsetSec + 1.2, finalTargetDur - 0.15),
-              text: rawCaptionText,
-            },
-          ];
-    const assDoc = buildAssSubtitleDocument({
-      cues,
-      preset: opts.project.subtitlePreset,
-      width: targetW,
-      height: targetH,
-      emphasisWords: opts.scene.emphasisWords,
-      captionsConfig: opts.project.captionsConfig,
-    });
-    if (assDoc) {
-      await fs.promises.writeFile(assPath, assDoc, 'utf8');
-      hasAss = fs.existsSync(assPath);
+      const chunkSize = isClipDlg
+        ? 5
+        : opts.project.subtitlePreset === 'single_word_flash'
+          ? 1
+          : opts.project.captionsConfig?.maxWordsPerBlock ||
+            (configuredExportProfile !== 'classic' ? 2 : captionGroupSize(opts.project.subtitlePreset));
+      const baseOffsetSec = hasRealWordTimestamps ? 0.0 : 0.03;
+      const cues: AssCueInput[] = isClipDlg
+        ? matchedSrtCues.length > 0
+          ? matchedSrtCues
+          : [
+              {
+                startSec: Math.max(0.05, subLeadOffsetSec),
+                endSec: Math.max(subLeadOffsetSec + 1.0, finalTargetDur - 0.1),
+                text: rawCaptionText,
+                isClipDialogue: true,
+              },
+            ]
+        : activeWords.length > 0
+          ? chunkWordsForDynamicCaptions(activeWords, baseOffsetSec, chunkSize)
+          : [
+              {
+                startSec: Math.max(0.1, subLeadOffsetSec),
+                endSec: Math.max(subLeadOffsetSec + 1.2, finalTargetDur - 0.15),
+                text: rawCaptionText,
+              },
+            ];
+      const assDoc = buildAssSubtitleDocument({
+        cues,
+        preset: opts.project.subtitlePreset,
+        width: targetW,
+        height: targetH,
+        emphasisWords: isClipDlg ? undefined : opts.scene.emphasisWords,
+        captionsConfig: opts.project.captionsConfig,
+        isClipDialogue: isClipDlg,
+      });
+      if (assDoc) {
+        await fs.promises.writeFile(assPath, assDoc, 'utf8');
+        hasAss = fs.existsSync(assPath);
+      }
     }
   }
 
@@ -3019,7 +3549,12 @@ export async function renderCineStudioSceneClip(opts: {
 
   const buildRenderArgs = (attempt: RenderAttemptConfig): string[] => {
     const pan = Math.max(0.14, Math.min(0.86, opts.scene.focalPanRatio || 0.5));
-    const filterTrim = Math.max(0, attempt.filterTrimStartSec || 0);
+    // 2-phase hybrid seek on direct remote streams: pre-seek -4s before -i, then exact filter trim
+    const rawSeek = Math.max(0, attempt.seekSec);
+    const useHybridRemoteSeek = !attempt.isLocalInput && rawSeek > 4.5;
+    const preInputSeekSec = useHybridRemoteSeek ? Math.max(0, rawSeek - 4) : rawSeek;
+    const remoteDeltaTrim = useHybridRemoteSeek ? rawSeek - preInputSeekSec : 0;
+    const filterTrim = Math.max(0, (attempt.filterTrimStartSec || 0) + remoteDeltaTrim);
     const vPrep =
       filterTrim > 0.2
         ? `setpts=PTS-STARTPTS,trim=start=${filterTrim.toFixed(2)},setpts=PTS-STARTPTS`
@@ -3065,6 +3600,8 @@ export async function renderCineStudioSceneClip(opts: {
           fgColorFilter: applyColorOnFg ? colorFilter : undefined,
           focus: opts.scene.focus,
           blackBarCrop: detectedBlackBarCrop,
+          avoidHardsubs: Boolean(opts.project.avoidHardsubs),
+          isHdr: Boolean(opts.project.analysis?.isHdr),
           sourceWidth: srcSpec?.width,
           sourceHeight: srcSpec?.height,
         })
@@ -3085,6 +3622,9 @@ export async function renderCineStudioSceneClip(opts: {
     }
 
     if (attempt.mode === 'full') {
+      if (needsNightShadowLift) {
+        extraChain.push('eq=gamma=1.18:brightness=0.03:contrast=1.05');
+      }
       if (colorFilter && !applyColorOnFg) extraChain.push(colorFilter);
       if (hasAss) {
         const escapedAss = escapeFfmpegFilterPath(assPath);
@@ -3098,19 +3638,71 @@ export async function renderCineStudioSceneClip(opts: {
 
       const showPartNumber = opts.project.showPartNumber !== false;
       const showMovieTitle = opts.project.showMovieTitle === true;
-      const showProgressBar = opts.project.showProgressBar === true;
+      const showProgressBar =
+        typeof opts.project.showProgressBar === 'boolean'
+          ? opts.project.showProgressBar
+          : configuredExportProfile !== 'classic';
       const bannerStyle = opts.project.partBannerStyle || 'none';
 
-      // Clean Visual Identity (V2): NO permanent red horizontal line, NO cluttered default headers
+      // Bottom 4px #FFD600 progress bar (avoids colliding with top PARTE badge or TikTok header)
       if (showProgressBar && partSceneIndices.length > 0) {
         const barStartFrac = partLocalIdx / Math.max(1, partSceneIndices.length);
         const barEndFrac = (partLocalIdx + 1) / Math.max(1, partSceneIndices.length);
         const safeDurExpr = Math.max(1, finalTargetDur).toFixed(2);
         const barWExpr = `max(8,iw*(${barStartFrac.toFixed(4)}+${(barEndFrac - barStartFrac).toFixed(4)}*min(1,t/${safeDurExpr})))`;
         extraChain.push(
-          `drawbox=x=0:y=0:w=iw:h=5:color=white@0.18:t=fill`,
-          `drawbox=x=0:y=0:w='${barWExpr}':h=5:color=#FFEA00@0.92:t=fill`
+          `drawbox=x=0:y=ih-4:w=iw:h=4:color=white@0.20:t=fill`,
+          `drawbox=x=0:y=ih-4:w='${barWExpr}':h=4:color=#FFD600@0.96:t=fill`
         );
+      }
+
+      // Hook Card on opening scene (<= 2.3s at Y ≈ 0.20*H, bold uppercase on dark translucent box)
+      if (isOpeningSceneOfPart && !opts.skipHookCard && finalTargetDur >= 1.8) {
+        const partMetaRow = (opts.project.partMeta || []).find(
+          (m) => m.partNumber - 1 === opts.scene.partIndex
+        );
+        const rawHookTitle =
+          opts.hookTitleOverride ||
+          partMetaRow?.tiktokHook ||
+          (opts.scene.partIndex === 0 ? opts.project.socialCopy?.hookTitle : '') ||
+          '';
+        const cleanHook = sanitizeClipText(rawHookTitle.toUpperCase(), 54);
+        if (cleanHook) {
+          const words = cleanHook.split(/\s+/).filter(Boolean);
+          const line1Words: string[] = [];
+          const line2Words: string[] = [];
+          for (const w of words) {
+            const cur1 = line1Words.join(' ');
+            if (line2Words.length === 0 && (!cur1 || cur1.length + 1 + w.length <= 24)) {
+              line1Words.push(w);
+            } else if (line2Words.join(' ').length + 1 + w.length <= 26) {
+              line2Words.push(w);
+            }
+          }
+          const hookLines = [line1Words.join(' '), line2Words.join(' ')].filter(Boolean);
+          const hookDurStr = Math.min(2.3, Math.max(1.4, finalTargetDur - 0.15)).toFixed(2);
+          const hookFontPx = targetH >= 1080 ? 31 : 21;
+          const hookBaseY = Math.round(targetH * 0.20);
+          hookLines.forEach((hLine, lIdx) => {
+            extraChain.push(
+              buildDrawtextFilter({
+                text: hLine,
+                x: '(w-text_w)/2',
+                y: hookBaseY + lIdx * Math.round(hookFontPx * 1.48),
+                fontsize: hookFontPx,
+                fontcolor: 'white@0.98',
+                bold: true,
+                box: true,
+                boxcolor: 'black@0.82',
+                boxborderw: targetH >= 1080 ? 12 : 8,
+                shadowcolor: 'black@0.9',
+                shadowx: 1,
+                shadowy: 1,
+                enableExpr: `lte(t,${hookDurStr})`,
+              })
+            );
+          });
+        }
       }
 
       if (bannerStyle === 'center_bio_cta') {
@@ -3190,7 +3782,7 @@ export async function renderCineStudioSceneClip(opts: {
             buildDrawtextFilter({
               text: pillParts.join(' · '),
               x: '(w-text_w)/2',
-              y: targetH >= 1080 ? 52 : 34,
+              y: Math.round(targetH * 0.06),
               fontsize: targetH >= 1080 ? 25 : 18,
               fontcolor: 'white@0.96',
               bold: true,
@@ -3253,10 +3845,27 @@ export async function renderCineStudioSceneClip(opts: {
       }
     }
 
+    const effectiveEndingMode: CineStudioEndingMode =
+      opts.project.endingMode || (configuredExportProfile === 'classic' ? 'fade_black' : 'cliffhanger_cut');
     if (layerAss) extraChain.push(`ass='${escapeFfmpegFilterPath(layerAssPath)}'`);
+    // ZERO black fade-in on frame 0 in viral modes (instant hook impact!)
+    if (
+      attempt.mode === 'full' &&
+      configuredExportProfile === 'classic' &&
+      (opts.scene.transition === 'fade_black' || isOpeningSceneOfPart)
+    ) {
+      extraChain.push('fade=t=in:st=0:d=0.35');
+    }
+    if (
+      attempt.mode === 'full' &&
+      effectiveEndingMode === 'fade_black' &&
+      isClosingSceneOfPart &&
+      finalTargetDur > 1.8
+    ) {
+      extraChain.push(`fade=t=out:st=${Math.max(0.2, finalTargetDur - 0.45).toFixed(2)}:d=0.45`);
+    }
     let vfGraph = `${vFilters.join(';')};[vbase]${extraChain.join(',')}[vout]`;
 
-    const safeSeek = Math.max(0, attempt.seekSec);
     const args: string[] = [
       '-y',
       '-threads',
@@ -3276,7 +3885,7 @@ export async function renderCineStudioSceneClip(opts: {
             '-reconnect_delay_max',
             '3',
           ]),
-      ...(safeSeek > 0.1 ? ['-ss', String(safeSeek.toFixed(2))] : []),
+      ...(preInputSeekSec > 0.1 ? ['-ss', String(preInputSeekSec.toFixed(2))] : []),
       '-i',
       attempt.inputPath,
     ];
@@ -3288,22 +3897,32 @@ export async function renderCineStudioSceneClip(opts: {
     const isPureOriginalMode =
       !activeNarPath || effectiveAudioMode === 'original_only' || !opts.project.narrationEnabled;
     const isInterleavedScene = Boolean(activeNarPath && effectiveAudioMode === 'interleaved_hybrid');
-    const defaultVol = isPureOriginalMode
-      ? 1.0
-      : opts.scene.keepOriginalDialogue || isInterleavedScene
-        ? 0.94
-        : 0.18;
+    const configuredNarBedVol = Math.max(
+      0.04,
+      Math.min(0.08, opts.project.audioMixConfig?.originalDuringNarration ?? 0.06)
+    );
     const rawUserVol =
       typeof opts.scene.originalVolume === 'number' && Number.isFinite(opts.scene.originalVolume)
         ? opts.scene.originalVolume
-        : defaultVol;
+        : isPureOriginalMode
+          ? 1.0
+          : opts.scene.keepOriginalDialogue
+            ? 0.94
+            : configuredNarBedVol;
     const origVol = isPureOriginalMode
       ? Math.max(0.85, Math.min(1.25, rawUserVol >= 0.8 ? rawUserVol : 1.0))
-      : isInterleavedScene && opts.project.duckingEnabled && narDelaySec > 0.3
-        ? Math.max(0.85, Math.min(1.1, rawUserVol >= 0.7 ? rawUserVol : 0.94))
-        : opts.scene.keepOriginalDialogue
-          ? Math.max(0.75, Math.min(1.2, rawUserVol))
-          : Math.max(0.10, Math.min(0.92, rawUserVol));
+      : opts.scene.keepOriginalDialogue
+        ? Math.max(0.75, Math.min(1.2, rawUserVol))
+        : configuredNarBedVol;
+
+    const audioInputTag =
+      !preparedLocal &&
+      !attempt.isPreFramedMultiVisual &&
+      attempt.mode === 'full' &&
+      typeof opts.project.selectedAudioStreamIndex === 'number' &&
+      opts.project.selectedAudioStreamIndex >= 0
+        ? `0:${opts.project.selectedAudioStreamIndex}`
+        : '0:a';
 
     const atempoChain =
       Math.abs(speed - 1) > 0.02 ? `,atempo=${Math.max(0.5, Math.min(2.0, speed)).toFixed(2)}` : '';
@@ -3328,6 +3947,8 @@ export async function renderCineStudioSceneClip(opts: {
     const narPresenceChain = `silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.04${narAtempoChain},highpass=f=85,equalizer=f=3200:t=q:w=1.2:g=2.8,aresample=48000,aformat=channel_layouts=stereo,volume=${narVolGain.toFixed(2)}${narDelayFilter}`;
 
     const useSrcAudio = attempt.includeSrcAudio;
+    const effectiveEndingForAudio: CineStudioEndingMode =
+      opts.project.endingMode || (configuredExportProfile === 'classic' ? 'fade_black' : 'cliffhanger_cut');
     const audioFilterGraph = buildSceneAudioFilterGraph({
       useSrcAudio,
       hasNarAudio: Boolean(activeNarPath),
@@ -3341,6 +3962,10 @@ export async function renderCineStudioSceneClip(opts: {
       duckAttackMs,
       duckReleaseMs,
       finalTargetDur,
+      narDelaySec,
+      nextSegmentIsNarrator: opts.nextSegmentIsNarrator,
+      audioInputTag,
+      skipEndFade: isClosingSceneOfPart && effectiveEndingForAudio === 'cliffhanger_cut',
     });
     vfGraph += `;${audioFilterGraph}`;
 
@@ -3392,10 +4017,18 @@ export async function renderCineStudioSceneClip(opts: {
       bufSize,
       '-pix_fmt',
       'yuv420p',
+      '-vsync',
+      'cfr',
       '-r',
       String(targetFps),
       '-g',
       String(targetFps * 2),
+      '-colorspace',
+      'bt709',
+      '-color_primaries',
+      'bt709',
+      '-color_trc',
+      'bt709',
       '-video_track_timescale',
       '12288',
       '-c:a',
@@ -3970,6 +4603,12 @@ export async function renderIntroCardMp4(opts: {
   }
 }
 
+export interface CineStudioConcatSfxEvent {
+  kind: 'hook_boom' | 'whoosh' | 'riser';
+  atSec: number;
+  volume?: number;
+}
+
 export async function concatNormalizedClipsWithMusicAndChapters(opts: {
   clipPaths: string[];
   outputPath: string;
@@ -3979,6 +4618,10 @@ export async function concatNormalizedClipsWithMusicAndChapters(opts: {
   chapters?: Array<{ title: string; startSec: number; endSec: number }>;
   normalizeLoudness?: { targetLufs: number; truePeakDb: number } | false;
   audioBitrateKbps?: number;
+  endingMode?: CineStudioEndingMode;
+  sfxEvents?: CineStudioConcatSfxEvent[];
+  sfxVolume?: number;
+  clipRangesSec?: Array<{ startSec: number; endSec: number; isClipDialogue: boolean }>;
   signal?: AbortSignal;
 }): Promise<void> {
   const validClips = opts.clipPaths.filter((p) => fs.existsSync(p));
@@ -3998,6 +4641,7 @@ export async function concatNormalizedClipsWithMusicAndChapters(opts: {
       : -1;
   const mv = Math.max(0.08, Math.min(0.65, opts.musicVolume ?? 0.22));
   const audioBitrateStr = `${Math.max(96, Math.min(256, opts.audioBitrateKbps || 128))}k`;
+  const effectiveEndingMode: CineStudioEndingMode = opts.endingMode || 'cliffhanger_cut';
 
   const listFile = validClips.length > 1 ? path.join(opts.workDir, `concat_${runTag}.txt`) : null;
   const metaPath = hasChapters ? path.join(opts.workDir, `chapters_${runTag}.txt`) : null;
@@ -4024,22 +4668,7 @@ export async function concatNormalizedClipsWithMusicAndChapters(opts: {
       await fs.promises.writeFile(metaPath, lines.join('\n') + '\n', 'utf8');
     }
 
-    const baseInputArgs = listFile
-      ? ['-f', 'concat', '-safe', '0', '-i', listFile]
-      : ['-i', validClips[0]];
-    const metaInputIdx = hasMusic ? 2 : 1;
-    const args: string[] = [
-      '-y',
-      ...(hasMusic || hasLoudnorm ? ['-threads', '2'] : []),
-      ...baseInputArgs,
-      ...(hasMusic ? ['-i', opts.musicBedPath!] : []),
-      ...(metaPath ? ['-i', metaPath] : []),
-    ];
-
-    const musicMixFilter = `[0:a]aformat=sample_rates=48000:channel_layouts=stereo,asplit=2[fg][fgsc];[1:a]aloop=loop=-1:size=2e9,aresample=48000,aformat=channel_layouts=stereo,volume=${mv.toFixed(2)}[bed];[bed][fgsc]sidechaincompress=threshold=0.02:ratio=3.5:attack=45:release=350[duckedbed];[fg][duckedbed]amix=inputs=2:duration=first:dropout_transition=2,volume=1.7,acompressor=threshold=-15dB:ratio=2.8:attack=20:release=250:makeup=2dB`;
-
-    const effectiveLoudnormTp = Number(Math.max(-3.0, Math.min(-2.0, truePeakDb - 1.0)).toFixed(2));
-    // Measure combined clip duration so every exported part finishes with a clean audio fade-out
+    // Measure combined clip duration so ending fades & SFX offsets align accurately
     let totalPartDurSec = 0;
     for (const clipPath of validClips) {
       const spec = await probeClipVideoSpec(clipPath).catch(() => null);
@@ -4047,9 +4676,86 @@ export async function concatNormalizedClipsWithMusicAndChapters(opts: {
         totalPartDurSec += spec.durationSec;
       }
     }
+
+    // Resolve optional SFX files (up to 4 deterministic transitions)
+    const activeSfx: Array<{ path: string; delayMs: number; vol: number }> = [];
+    if (Array.isArray(opts.sfxEvents) && opts.sfxEvents.length > 0 && !opts.signal?.aborted) {
+      const sfxAssets = await ensureCineStudioSfxAssets().catch(() => null);
+      if (sfxAssets) {
+        const defaultSfxVol = Math.max(0.05, Math.min(0.65, opts.sfxVolume ?? 0.30));
+        for (const ev of opts.sfxEvents.slice(0, 4)) {
+          const p =
+            ev.kind === 'hook_boom'
+              ? sfxAssets.hookBoomPath
+              : ev.kind === 'riser'
+                ? sfxAssets.riserPath
+                : sfxAssets.whooshPath;
+          if (!fs.existsSync(p)) continue;
+          const clampedAt = Math.max(0, Math.min(Math.max(0.1, totalPartDurSec - 0.3), ev.atSec));
+          activeSfx.push({
+            path: p,
+            delayMs: Math.round(clampedAt * 1000),
+            vol: Math.max(0.05, Math.min(0.65, ev.volume ?? defaultSfxVol)),
+          });
+        }
+      }
+    }
+
+    const baseInputArgs = listFile
+      ? ['-f', 'concat', '-safe', '0', '-i', listFile]
+      : ['-i', validClips[0]];
+    const musicInputIdx = hasMusic ? 1 : -1;
+    const sfxStartIdx = hasMusic ? 2 : 1;
+    const metaInputIdx = sfxStartIdx + activeSfx.length;
+    const concatThreads = Math.max(1, Math.min(4, ENV.cineFfmpegThreads));
+    const args: string[] = [
+      '-y',
+      ...(hasMusic || hasLoudnorm || activeSfx.length > 0 ? ['-threads', String(concatThreads)] : []),
+      ...baseInputArgs,
+      ...(hasMusic ? ['-i', opts.musicBedPath!] : []),
+      ...activeSfx.flatMap((s) => ['-i', s.path]),
+      ...(metaPath ? ['-i', metaPath] : []),
+    ];
+
+    // Keep music bed ~-23 LUFS under narration and ~-31 LUFS (-8 dB) under original movie dialogue clips
+    const bedGain = Math.max(0.06, Math.min(0.42, mv * 0.65));
+    const clipRanges = (opts.clipRangesSec || []).filter(
+      (r) => r.isClipDialogue && r.endSec > r.startSec
+    );
+    const clipDuckExpr =
+      clipRanges.length > 0
+        ? `,volume='if(${clipRanges
+            .map((r) => `between(t\\,${r.startSec.toFixed(2)}\\,${r.endSec.toFixed(2)})`)
+            .join('+')},0.40,1.0)':eval=frame`
+        : '';
+
+    const sfxBranches: string[] = [];
+    const sfxTags: string[] = [];
+    activeSfx.forEach((s, idx) => {
+      const tag = `sfx_${idx}`;
+      const inIdx = sfxStartIdx + idx;
+      const delayFilter = s.delayMs > 10 ? `,adelay=${s.delayMs}|${s.delayMs}` : '';
+      sfxBranches.push(
+        `[${inIdx}:a]aresample=48000,aformat=sample_rates=48000:channel_layouts=stereo,volume=${s.vol.toFixed(2)}${delayFilter}[${tag}]`
+      );
+      sfxTags.push(`[${tag}]`);
+    });
+
+    const fgPreFilter =
+      activeSfx.length > 0
+        ? `[0:a]aformat=sample_rates=48000:channel_layouts=stereo[fgbase];${sfxBranches.join(';')};[fgbase]${sfxTags.join('')}amix=inputs=${1 + activeSfx.length}:duration=first:dropout_transition=0:normalize=0`
+        : `[0:a]aformat=sample_rates=48000:channel_layouts=stereo`;
+
+    const hasComplexAudioMix = hasMusic || activeSfx.length > 0;
+    const musicMixFilter = hasMusic
+      ? `${fgPreFilter},asplit=2[fg][fgsc];[${musicInputIdx}:a]aloop=loop=-1:size=2e9,aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-23:TP=-2.0:LRA=8,volume=${bedGain.toFixed(3)}${clipDuckExpr}[bed];[bed][fgsc]sidechaincompress=threshold=0.015:ratio=4.5:attack=35:release=320[duckedbed];[fg][duckedbed]amix=inputs=2:duration=first:dropout_transition=2,volume=1.55,acompressor=threshold=-15dB:ratio=2.8:attack=20:release=250:makeup=1.8dB`
+      : `${fgPreFilter}`;
+
+    const effectiveLoudnormTp = Number(Math.max(-3.0, Math.min(-2.0, truePeakDb - 1.0)).toFixed(2));
+    // Only apply trailing audio fade-out in fade_black mode (cliffhanger_cut ends razor-sharp after last speech)
     const endFadeChain =
-      totalPartDurSec >= 2.0
-        ? `,afade=t=out:st=${Math.max(0.5, totalPartDurSec - 0.55).toFixed(3)}:d=0.55`
+      effectiveEndingMode === 'fade_black' && totalPartDurSec >= 2.0
+        ? `,afade=t=out:st=${Math.max(0.5, totalPartDurSec - 0.60).toFixed(3)}:d=0.60`
         : '';
 
     // Two-pass EBU R128 loudness measurement with AAC headroom (-2.0 dBTP + alimiter) so final AAC stays <= -1.0 dBTP
@@ -4059,10 +4765,11 @@ export async function concatNormalizedClipsWithMusicAndChapters(opts: {
         '-v',
         'info',
         '-threads',
-        '2',
+        String(concatThreads),
         ...baseInputArgs,
         ...(hasMusic ? ['-i', opts.musicBedPath!] : []),
-        ...(hasMusic
+        ...activeSfx.flatMap((s) => ['-i', s.path]),
+        ...(hasComplexAudioMix
           ? [
               '-filter_complex',
               `${musicMixFilter},${loudnormFilter}:print_format=json[a1]`,
@@ -4120,7 +4827,7 @@ export async function concatNormalizedClipsWithMusicAndChapters(opts: {
 
     const masterAudioTail = `${loudnormFilter},alimiter=limit=0.794:level=false${endFadeChain}`;
 
-    if (hasMusic) {
+    if (hasComplexAudioMix) {
       const loudnormSuffix = hasLoudnorm ? `,${masterAudioTail}` : endFadeChain;
       args.push(
         '-filter_complex',
@@ -4659,6 +5366,8 @@ export function createCineStudioZipStream(opts: {
   const safeBase =
     opts.project.title.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 32) || 'pelicula';
   const folder = zip.folder(`RiffanCineStudio_${safeBase}`) || zip;
+  const resumenFolder = folder.folder('resumen') || folder;
+  const viralClipsFolder = folder.folder('clips_virales') || folder;
   let hasAnyFile = false;
 
   const masterPath = path.join(opts.projectDir, 'master.mp4');
@@ -4681,7 +5390,32 @@ export function createCineStudioZipStream(opts: {
     const pFile = path.join(opts.projectDir, `${part.partKey}.mp4`);
     if (fs.existsSync(pFile)) {
       hasAnyFile = true;
-      folder.file(part.fileName, fs.createReadStream(pFile));
+      resumenFolder.file(part.fileName, fs.createReadStream(pFile));
+    }
+    const partNum = part.partIndex + 1;
+    const hookBFile = path.join(opts.projectDir, `${part.partKey}-hookb.mp4`);
+    if (fs.existsSync(hookBFile)) {
+      hasAnyFile = true;
+      const hookBName =
+        part.hookBFileName ||
+        `${safeBase}_Parte_${String(partNum).padStart(2, '0')}_HookB.mp4`;
+      resumenFolder.file(hookBName, fs.createReadStream(hookBFile));
+    }
+    const coverPngFile = path.join(opts.projectDir, `cover-part-${partNum}.png`);
+    if (fs.existsSync(coverPngFile)) {
+      hasAnyFile = true;
+      const coverName =
+        part.coverPngFileName ||
+        `${safeBase}_Portada_${String(partNum).padStart(2, '0')}.png`;
+      resumenFolder.file(coverName, fs.createReadStream(coverPngFile));
+    }
+  }
+  for (const vc of opts.project.outputs.viralClips || []) {
+    const vcKey = vc.fileKey || `viral-clip-${vc.rank}.mp4`;
+    const vcPath = path.join(opts.projectDir, vcKey);
+    if (fs.existsSync(vcPath)) {
+      hasAnyFile = true;
+      viralClipsFolder.file(vc.fileName, fs.createReadStream(vcPath));
     }
   }
   for (const extra of [
@@ -4700,14 +5434,23 @@ export function createCineStudioZipStream(opts: {
       folder.file(extra, fs.createReadStream(ePath));
     }
   }
-  if (Array.isArray(opts.project.outputs.partSocialCopy) && opts.project.outputs.partSocialCopy.length > 0) {
+  const hasPartCopy = Array.isArray(opts.project.outputs.partSocialCopy) && opts.project.outputs.partSocialCopy.length > 0;
+  const hasViralClipsCopy = Array.isArray(opts.project.viralClips) && opts.project.viralClips.length > 0;
+  if (hasPartCopy || hasViralClipsCopy) {
     folder.file(
       'tiktok_seo.json',
       JSON.stringify(
         {
           movie: opts.project.title,
           year: opts.project.year || '',
-          parts: opts.project.outputs.partSocialCopy,
+          hideMovieTitleInSeo: opts.project.hideMovieTitleInSeo !== false,
+          parts: opts.project.outputs.partSocialCopy || [],
+          viralClips: (opts.project.viralClips || []).map((vc) => ({
+            id: vc.id,
+            title: vc.title,
+            hookTitle: vc.hookTitle,
+            tiktok: vc.tiktok || null,
+          })),
         },
         null,
         2
@@ -4715,18 +5458,35 @@ export function createCineStudioZipStream(opts: {
     );
   }
 
-  const partCopySection =
-    Array.isArray(opts.project.outputs.partSocialCopy) && opts.project.outputs.partSocialCopy.length > 0
-      ? '\n\n=== COPY VIRAL TIKTOK POR PARTE ===\n' +
-        opts.project.outputs.partSocialCopy
-          .map(
-            (pc) =>
-              `--- PARTE ${pc.partIndex + 1} ---\nHook: ${pc.tiktokHook}\nCaption: ${pc.tiktokCaption}${
-                pc.mysteryCaption ? `\nModo Misterio: ${pc.mysteryCaption}` : ''
-              }${pc.pinnedSearchComment ? `\nLupa SEO: ${pc.pinnedSearchComment}` : ''}\nHashtags: ${pc.tiktokHashtags.join(' ')}\n`
-          )
-          .join('\n')
-      : '';
+  const partCopySection = hasPartCopy
+    ? '\n\n=== COPY VIRAL TIKTOK POR PARTE ===\n' +
+      (opts.project.outputs.partSocialCopy || [])
+        .map(
+          (pc) =>
+            `--- PARTE ${pc.partIndex + 1} ---\nHook A: ${pc.tiktokHook}${
+              pc.hookBText ? `\nHook B: ${pc.hookBText}` : ''
+            }\nCaption: ${pc.tiktokCaption}${
+              pc.mysteryCaption ? `\nModo Misterio: ${pc.mysteryCaption}` : ''
+            }${pc.pinnedSearchComment ? `\nComentario fijado: ${pc.pinnedSearchComment}` : ''}${
+              pc.revealComment ? `\nComentario revelación: ${pc.revealComment}` : ''
+            }\nHashtags: ${pc.tiktokHashtags.join(' ')}\n`
+        )
+        .join('\n')
+    : '';
+
+  const viralClipsCopySection = hasViralClipsCopy
+    ? '\n\n=== TOP CLIPS VIRALES INDEPENDIENTES ===\n' +
+      (opts.project.viralClips || [])
+        .map(
+          (vc, i) =>
+            `--- VIRAL #${i + 1}: ${vc.title} ---\nHook: ${vc.hookTitle}\nDescripción: ${
+              vc.tiktok?.description || ''
+            }\nComentario fijado: ${vc.tiktok?.pinnedComment || ''}${
+              vc.tiktok?.revealComment ? `\nComentario revelación: ${vc.tiktok.revealComment}` : ''
+            }\nHashtags: ${(vc.tiktok?.hashtags || []).join(' ')}\n`
+        )
+        .join('\n')
+    : '';
 
   const scriptTxt =
     opts.project.scenes
@@ -4734,7 +5494,9 @@ export function createCineStudioZipStream(opts: {
         (s, i) =>
           `[${i + 1}] PARTE ${s.partIndex + 1} · ${s.actTitle} (${s.sourceStartSec}s)\nSubtítulo: ${s.subtitleText}\nNarración: ${s.narrationText}\n`
       )
-      .join('\n') + partCopySection;
+      .join('\n') +
+    partCopySection +
+    viralClipsCopySection;
   folder.file('guion_y_copy.txt', scriptTxt);
 
   if (!hasAnyFile) return null;
@@ -4752,6 +5514,8 @@ export async function buildCineStudioZipBuffer(opts: {
   const zip = new JSZip();
   const safeBase = opts.project.title.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'pelicula';
   const folder = zip.folder(`RiffanCineStudio_${safeBase}`) || zip;
+  const resumenFolder = folder.folder('resumen') || folder;
+  const viralClipsFolder = folder.folder('clips_virales') || folder;
 
   const masterPath = path.join(opts.projectDir, 'master.mp4');
   if (fs.existsSync(masterPath)) {
@@ -4770,7 +5534,29 @@ export async function buildCineStudioZipBuffer(opts: {
   for (const part of opts.project.outputs.parts) {
     const pFile = path.join(opts.projectDir, `${part.partKey}.mp4`);
     if (fs.existsSync(pFile)) {
-      folder.file(part.fileName, await fs.promises.readFile(pFile));
+      resumenFolder.file(part.fileName, await fs.promises.readFile(pFile));
+    }
+    const partNum = part.partIndex + 1;
+    const hookBFile = path.join(opts.projectDir, `${part.partKey}-hookb.mp4`);
+    if (fs.existsSync(hookBFile)) {
+      const hookBName =
+        part.hookBFileName ||
+        `${safeBase}_Parte_${String(partNum).padStart(2, '0')}_HookB.mp4`;
+      resumenFolder.file(hookBName, await fs.promises.readFile(hookBFile));
+    }
+    const coverPngFile = path.join(opts.projectDir, `cover-part-${partNum}.png`);
+    if (fs.existsSync(coverPngFile)) {
+      const coverName =
+        part.coverPngFileName ||
+        `${safeBase}_Portada_${String(partNum).padStart(2, '0')}.png`;
+      resumenFolder.file(coverName, await fs.promises.readFile(coverPngFile));
+    }
+  }
+  for (const vc of opts.project.outputs.viralClips || []) {
+    const vcKey = vc.fileKey || `viral-clip-${vc.rank}.mp4`;
+    const vcPath = path.join(opts.projectDir, vcKey);
+    if (fs.existsSync(vcPath)) {
+      viralClipsFolder.file(vc.fileName, await fs.promises.readFile(vcPath));
     }
   }
   for (const extra of [
@@ -4788,14 +5574,23 @@ export async function buildCineStudioZipBuffer(opts: {
       folder.file(extra, await fs.promises.readFile(ePath));
     }
   }
-  if (Array.isArray(opts.project.outputs.partSocialCopy) && opts.project.outputs.partSocialCopy.length > 0) {
+  const hasPartCopy = Array.isArray(opts.project.outputs.partSocialCopy) && opts.project.outputs.partSocialCopy.length > 0;
+  const hasViralClipsCopy = Array.isArray(opts.project.viralClips) && opts.project.viralClips.length > 0;
+  if (hasPartCopy || hasViralClipsCopy) {
     folder.file(
       'tiktok_seo.json',
       JSON.stringify(
         {
           movie: opts.project.title,
           year: opts.project.year || '',
-          parts: opts.project.outputs.partSocialCopy,
+          hideMovieTitleInSeo: opts.project.hideMovieTitleInSeo !== false,
+          parts: opts.project.outputs.partSocialCopy || [],
+          viralClips: (opts.project.viralClips || []).map((vc) => ({
+            id: vc.id,
+            title: vc.title,
+            hookTitle: vc.hookTitle,
+            tiktok: vc.tiktok || null,
+          })),
         },
         null,
         2
@@ -4803,18 +5598,35 @@ export async function buildCineStudioZipBuffer(opts: {
     );
   }
 
-  const partCopySection =
-    Array.isArray(opts.project.outputs.partSocialCopy) && opts.project.outputs.partSocialCopy.length > 0
-      ? '\n\n=== COPY VIRAL TIKTOK POR PARTE ===\n' +
-        opts.project.outputs.partSocialCopy
-          .map(
-            (pc) =>
-              `--- PARTE ${pc.partIndex + 1} ---\nHook: ${pc.tiktokHook}\nCaption: ${pc.tiktokCaption}${
-                pc.mysteryCaption ? `\nModo Misterio: ${pc.mysteryCaption}` : ''
-              }${pc.pinnedSearchComment ? `\nLupa SEO: ${pc.pinnedSearchComment}` : ''}\nHashtags: ${pc.tiktokHashtags.join(' ')}\n`
-          )
-          .join('\n')
-      : '';
+  const partCopySection = hasPartCopy
+    ? '\n\n=== COPY VIRAL TIKTOK POR PARTE ===\n' +
+      (opts.project.outputs.partSocialCopy || [])
+        .map(
+          (pc) =>
+            `--- PARTE ${pc.partIndex + 1} ---\nHook A: ${pc.tiktokHook}${
+              pc.hookBText ? `\nHook B: ${pc.hookBText}` : ''
+            }\nCaption: ${pc.tiktokCaption}${
+              pc.mysteryCaption ? `\nModo Misterio: ${pc.mysteryCaption}` : ''
+            }${pc.pinnedSearchComment ? `\nComentario fijado: ${pc.pinnedSearchComment}` : ''}${
+              pc.revealComment ? `\nComentario revelación: ${pc.revealComment}` : ''
+            }\nHashtags: ${pc.tiktokHashtags.join(' ')}\n`
+        )
+        .join('\n')
+    : '';
+
+  const viralClipsCopySection = hasViralClipsCopy
+    ? '\n\n=== TOP CLIPS VIRALES INDEPENDIENTES ===\n' +
+      (opts.project.viralClips || [])
+        .map(
+          (vc, i) =>
+            `--- VIRAL #${i + 1}: ${vc.title} ---\nHook: ${vc.hookTitle}\nDescripción: ${
+              vc.tiktok?.description || ''
+            }\nComentario fijado: ${vc.tiktok?.pinnedComment || ''}${
+              vc.tiktok?.revealComment ? `\nComentario revelación: ${vc.tiktok.revealComment}` : ''
+            }\nHashtags: ${(vc.tiktok?.hashtags || []).join(' ')}\n`
+        )
+        .join('\n')
+    : '';
 
   const scriptTxt =
     opts.project.scenes
@@ -4822,7 +5634,9 @@ export async function buildCineStudioZipBuffer(opts: {
         (s, i) =>
           `[${i + 1}] PARTE ${s.partIndex + 1} · ${s.actTitle} (${s.sourceStartSec}s)\nSubtítulo: ${s.subtitleText}\nNarración: ${s.narrationText}\n`
       )
-      .join('\n') + partCopySection;
+      .join('\n') +
+    partCopySection +
+    viralClipsCopySection;
   folder.file('guion_y_copy.txt', scriptTxt);
 
   return zip.generateAsync({ type: 'nodebuffer', compression: 'STORE' });
@@ -4835,7 +5649,20 @@ export async function generateThumbnailFromMp4(opts: {
   signal?: AbortSignal;
 }): Promise<boolean> {
   const dur = (await probeClipDurationSec(opts.mp4Path)) || 12;
-  const seekAt = Math.max(1.5, Math.min(18, dur * 0.28));
+  const defaultSeekAt = Math.max(1.5, Math.min(18, dur * 0.28));
+  const candidates = Array.from(
+    new Set([defaultSeekAt, Math.max(0.5, dur * 0.45), Math.min(dur * 0.65, 25), 1.2, 0.25])
+  ).map((t) => Number(Math.max(0.2, Math.min(Math.max(0.3, dur - 0.3), t)).toFixed(2)));
+
+  let seekAt = defaultSeekAt;
+  for (const cand of candidates) {
+    const yavg = await probeAverageLumaAtScene(opts.mp4Path, cand).catch(() => null);
+    if (yavg !== null && yavg >= 12) {
+      seekAt = cand;
+      break;
+    }
+  }
+
   const titleDraw = buildDrawtextFilter({
     text: sanitizeClipText(opts.titleText, 34) || 'Resumen Pro',
     x: 28,
@@ -4855,7 +5682,7 @@ export async function generateThumbnailFromMp4(opts: {
       [
         '-y',
         '-ss',
-        seekAt.toFixed(1),
+        seekAt.toFixed(2),
         '-i',
         opts.mp4Path,
         '-vframes',
@@ -4870,6 +5697,389 @@ export async function generateThumbnailFromMp4(opts: {
       { signal: opts.signal }
     );
     return fs.existsSync(opts.outputJpgPath) && fs.statSync(opts.outputJpgPath).size > 2048;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Renders one standalone Top 3 viral clip (`18-45 s`) with Hook Card, optional micro-intro TTS,
+ * speed-boosted original dialogue cuts with synced SRT subtitles, music/SFX, and -14 LUFS loudness.
+ */
+export async function renderViralClipStandalone(opts: {
+  clip: CineStudioViralClip;
+  project: CineStudioProject;
+  sourceUrl: string;
+  headersArgs: string[];
+  hlsTimeline: HlsMovieTimeline | null;
+  dialogueCues: ParsedSubtitleLine[];
+  workDir: string;
+  outputPath: string;
+  ffmpegThreads?: number;
+  hlsSegmentCache?: HlsSegmentCache;
+  sourceSpecCache?: { value: ClipVideoSpec | null };
+  sourceCropCache?: { checked: boolean; value: string | null };
+  signal?: AbortSignal;
+}): Promise<{
+  ok: boolean;
+  durationSec: number;
+  sizeBytes: number;
+  width: number;
+  height: number;
+  errorReason?: string;
+}> {
+  const safeId = String(opts.clip.id || 'vc1').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const clipWorkDir = path.join(opts.workDir, `vc_work_${safeId}`);
+  await fs.promises.mkdir(clipWorkDir, { recursive: true });
+
+  const virtualProject: CineStudioProject = {
+    ...opts.project,
+    aspectRatio: '9:16',
+    reframeMode:
+      opts.project.reframeMode === 'full_vertical' || opts.project.reframeMode === 'smart_pan'
+        ? opts.project.reframeMode
+        : 'smart_pan',
+    exportProfile: opts.project.exportProfile || 'viral_growth_55s',
+    endingMode: 'cliffhanger_cut',
+    showMovieTitle: false,
+    showPartNumber: false,
+    partBannerStyle: 'none',
+    partMeta: [],
+    scenes: [],
+  };
+
+  const renderedSegments: string[] = [];
+  const clipRangesSec: Array<{ startSec: number; endSec: number; isClipDialogue: boolean }> = [];
+  let timelineCursorSec = 0;
+
+  try {
+    const firstCut = opts.clip.cuts[0];
+    if (!firstCut) {
+      return { ok: false, durationSec: 0, sizeBytes: 0, width: 0, height: 0, errorReason: 'missing_cuts' };
+    }
+
+    // Optional <=2.6s narrator micro-intro before the first dialogue cut
+    let hasRenderedIntro = false;
+    if (opts.clip.introNarrator?.text?.trim() && opts.project.narrationEnabled !== false) {
+      const rawIntroEmotion = opts.clip.introNarrator.emotion;
+      const introEmotion: CineStudioEmotion =
+        rawIntroEmotion === 'action' || rawIntroEmotion === 'twist' || rawIntroEmotion === 'climax'
+          ? 'urgency'
+          : rawIntroEmotion || 'intrigue';
+      const tts = await synthesizeNarrationWithTimestamps({
+        text: opts.clip.introNarrator.text.trim(),
+        voiceId: opts.project.voiceId,
+        voiceProvider: opts.project.voiceProvider,
+        voiceRate: opts.project.voiceRate || 1.1,
+        emotion: introEmotion,
+        preferLang: opts.project.preferLang,
+        customPronunciationDict: opts.project.customPronunciationDict,
+        outputDir: clipWorkDir,
+        fileStem: `${safeId}_intro_tts`,
+        signal: opts.signal,
+      }).catch(() => null);
+
+      if (tts?.ok && tts.audioPath) {
+        const introDur = Math.max(1.8, Math.min(3.5, tts.durationSec + 0.15));
+        const introScene: CineStudioSceneClip = {
+          id: `${safeId}_s1`,
+          partIndex: 0,
+          actTitle: opts.clip.title || 'Viral Intro',
+          sourceStartSec: Math.max(0, firstCut.startSec),
+          sourceDurationSec: introDur,
+          trimInSec: 0,
+          trimOutSec: 0,
+          speed: 1.0,
+          transition: 'cut',
+          narrationText: opts.clip.introNarrator.text.trim(),
+          narrationAudioFile: tts.audioPath,
+          narrationDurationSec: tts.durationSec,
+          narrationDelaySec: 0,
+          wordTimestamps: tts.wordTimestamps,
+          subtitleText: opts.clip.introNarrator.text.trim(),
+          keepOriginalDialogue: false,
+          originalVolume: 0.05,
+          focalPanRatio: 0.5,
+          audioPeakScore: 0.8,
+          sceneSummary: opts.clip.hookTitle || opts.clip.title,
+          cameraCue: 'slow_zoom_in',
+          focus: firstCut.focus,
+        };
+        const introOut = path.join(clipWorkDir, `${safeId}_intro.mp4`);
+        const introRes = await renderCineStudioSceneClip({
+          sourceUrl: opts.sourceUrl,
+          headersArgs: opts.headersArgs,
+          hlsTimeline: opts.hlsTimeline,
+          scene: introScene,
+          project: { ...virtualProject, scenes: [introScene] },
+          workDir: clipWorkDir,
+          outputPath: introOut,
+          ffmpegThreads: opts.ffmpegThreads,
+          hookTitleOverride: opts.clip.hookTitle,
+          hlsSegmentCache: opts.hlsSegmentCache,
+          sourceSpecCache: opts.sourceSpecCache,
+          sourceCropCache: opts.sourceCropCache,
+          signal: opts.signal,
+        });
+        if (introRes.ok && fs.existsSync(introOut)) {
+          renderedSegments.push(introOut);
+          clipRangesSec.push({
+            startSec: timelineCursorSec,
+            endSec: timelineCursorSec + introRes.durationSec,
+            isClipDialogue: false,
+          });
+          timelineCursorSec += introRes.durationSec;
+          hasRenderedIntro = true;
+        }
+      }
+    }
+
+    // Render each explosive cut with synced SRT dialogue & smart crop
+    for (let idx = 0; idx < opts.clip.cuts.length; idx += 1) {
+      if (opts.signal?.aborted) break;
+      const cut = opts.clip.cuts[idx];
+      const snapped = snapClipWindowToSrtCues({
+        startSec: cut.startSec,
+        endSec: cut.endSec,
+        cues: opts.dialogueCues,
+        sourceDurationSec: opts.project.analysis?.sourceDurationSec,
+      });
+      const cutDur = Math.max(2.2, Math.min(45, snapped.endSec - snapped.startSec));
+      const cutSceneId = hasRenderedIntro ? `${safeId}_cut_${idx + 2}` : `${safeId}_s${idx + 1}`;
+      const cutDialogue = cut.dialogue || opts.clip.dialogueSummary || '';
+      const cutScene: CineStudioSceneClip = {
+        id: cutSceneId,
+        partIndex: 0,
+        actTitle: opts.clip.title || `Clip ${idx + 1}`,
+        sourceStartSec: snapped.startSec,
+        sourceDurationSec: cutDur,
+        trimInSec: 0,
+        trimOutSec: 0,
+        speed: cut.playbackRate || opts.project.clipPlaybackRate || 1.04,
+        transition: 'cut',
+        narrationText: '',
+        subtitleText: cutDialogue,
+        dialogueLine: cutDialogue,
+        wordTimestamps: [],
+        keepOriginalDialogue: true,
+        originalVolume: 1.0,
+        focalPanRatio: cut.focus?.x ?? 0.5,
+        audioPeakScore: 0.85,
+        sceneSummary: cutDialogue || opts.clip.title,
+        cameraCue: cut.camera || 'static',
+        focus: cut.focus,
+      };
+      const cutOut = path.join(clipWorkDir, `${safeId}_cut_${idx}.mp4`);
+      const res = await renderCineStudioSceneClip({
+        sourceUrl: opts.sourceUrl,
+        headersArgs: opts.headersArgs,
+        hlsTimeline: opts.hlsTimeline,
+        scene: cutScene,
+        project: { ...virtualProject, scenes: [cutScene] },
+        workDir: clipWorkDir,
+        outputPath: cutOut,
+        ffmpegThreads: opts.ffmpegThreads,
+        dialogueCues: opts.dialogueCues,
+        hookTitleOverride: !hasRenderedIntro && idx === 0 ? opts.clip.hookTitle : undefined,
+        skipHookCard: hasRenderedIntro || idx > 0,
+        hlsSegmentCache: opts.hlsSegmentCache,
+        sourceSpecCache: opts.sourceSpecCache,
+        sourceCropCache: opts.sourceCropCache,
+        signal: opts.signal,
+      });
+      if (res.ok && fs.existsSync(cutOut)) {
+        renderedSegments.push(cutOut);
+        clipRangesSec.push({
+          startSec: timelineCursorSec,
+          endSec: timelineCursorSec + res.durationSec,
+          isClipDialogue: true,
+        });
+        timelineCursorSec += res.durationSec;
+      }
+    }
+
+    if (renderedSegments.length === 0) {
+      return {
+        ok: false,
+        durationSec: 0,
+        sizeBytes: 0,
+        width: 0,
+        height: 0,
+        errorReason: 'no_rendered_cuts',
+      };
+    }
+
+    // Generate adaptive music bed & mix with SFX and -14 LUFS loudness normalization
+    let musicBedPath: string | null = null;
+    if (opts.project.musicMood && opts.project.musicMood !== 'none' && timelineCursorSec >= 2) {
+      const candidateMusic = path.join(clipWorkDir, `${safeId}_music.m4a`);
+      const musicOk = await generateAdaptiveMusicBed({
+        mood: opts.project.musicMood,
+        durationSec: Math.max(4, timelineCursorSec + 2),
+        outputPath: candidateMusic,
+        signal: opts.signal,
+      }).catch(() => false);
+      if (musicOk) musicBedPath = candidateMusic;
+    }
+
+    const sfxEvents: CineStudioConcatSfxEvent[] =
+      opts.project.sfxEnabled === false
+        ? []
+        : [
+            { kind: 'hook_boom', atSec: 0 },
+            ...(timelineCursorSec >= 10
+              ? [{ kind: 'whoosh' as const, atSec: Number((timelineCursorSec * 0.48).toFixed(2)) }]
+              : []),
+            ...(timelineCursorSec >= 8
+              ? [{ kind: 'riser' as const, atSec: Math.max(2, Number((timelineCursorSec - 1.3).toFixed(2))) }]
+              : []),
+          ];
+
+    const qProf = CINESTUDIO_V3_EXPORT_PROFILES[opts.project.exportQualityProfile || 'light'];
+    await concatNormalizedClipsWithMusicAndChapters({
+      clipPaths: renderedSegments,
+      outputPath: opts.outputPath,
+      workDir: clipWorkDir,
+      musicBedPath,
+      musicVolume: opts.project.musicVolume ?? 0.22,
+      normalizeLoudness: { targetLufs: -14, truePeakDb: -1.0 },
+      audioBitrateKbps: qProf.audioBitrateKbps,
+      endingMode: 'cliffhanger_cut',
+      sfxEvents,
+      sfxVolume: opts.project.sfxVolume ?? 0.30,
+      clipRangesSec,
+      signal: opts.signal,
+    });
+
+    const integrity = await verifyRenderedMp4Integrity(opts.outputPath, 1.5);
+    return {
+      ok: integrity.ok,
+      durationSec: integrity.durationSec,
+      sizeBytes: integrity.sizeBytes,
+      width: integrity.spec?.width || 720,
+      height: integrity.spec?.height || 1280,
+      ...(integrity.reason ? { errorReason: integrity.reason } : {}),
+    };
+  } finally {
+    await fs.promises.rm(clipWorkDir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/**
+ * Extracts the sharpest bright frame from a rendered part MP4 and burns a crisp 9:16 TikTok cover PNG
+ * with the part Hook Title + PARTE X / N badge.
+ */
+export async function extractCoverFrameWithBannerPng(opts: {
+  mp4Path: string;
+  outputPngPath: string;
+  hookTitle: string;
+  partNumber: number;
+  totalParts: number;
+  preferLang?: string;
+  signal?: AbortSignal;
+}): Promise<boolean> {
+  if (!fs.existsSync(opts.mp4Path)) return false;
+  const dur = (await probeClipDurationSec(opts.mp4Path).catch(() => null)) || 12;
+  const spec = await probeClipVideoSpec(opts.mp4Path).catch(() => null);
+  const w = spec?.width || 720;
+  const h = spec?.height || 1280;
+
+  const candidates = [0.45, 1.1, 1.9, Math.min(dur * 0.25, 6), Math.min(dur * 0.45, 12)]
+    .map((t) => Number(Math.max(0.15, Math.min(Math.max(0.3, dur - 0.3), t)).toFixed(2)));
+  let bestSeek = candidates[0];
+  let bestScore = -1;
+  for (const cand of candidates) {
+    const health = await probeSceneFrameHealth(opts.mp4Path, cand).catch(() => ({
+      yavg: null,
+      ydif: null,
+    }));
+    const yavg = health.yavg ?? 0;
+    if (yavg >= 42) {
+      bestSeek = cand;
+      break;
+    }
+    if (yavg > bestScore) {
+      bestScore = yavg;
+      bestSeek = cand;
+    }
+  }
+
+  const isEn = String(opts.preferLang || '').toUpperCase() === 'EN';
+  const badgeText = isEn
+    ? `PART ${opts.partNumber} / ${opts.totalParts}`
+    : `PARTE ${opts.partNumber} / ${opts.totalParts}`;
+  const cleanHook = sanitizeClipText((opts.hookTitle || badgeText).toUpperCase(), 54);
+  const words = cleanHook.split(/\s+/).filter(Boolean);
+  const line1: string[] = [];
+  const line2: string[] = [];
+  for (const word of words) {
+    if (line2.length === 0 && (line1.length === 0 || line1.join(' ').length + 1 + word.length <= 22)) {
+      line1.push(word);
+    } else if (line2.join(' ').length + 1 + word.length <= 24) {
+      line2.push(word);
+    }
+  }
+  const hookLines = [line1.join(' '), line2.join(' ')].filter(Boolean);
+
+  const fontPx = h >= 1080 ? 38 : 26;
+  const badgeFontPx = h >= 1080 ? 28 : 20;
+  const drawFilters: string[] = [
+    `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1`,
+    buildDrawtextFilter({
+      text: badgeText,
+      x: '(w-text_w)/2',
+      y: Math.round(h * 0.08),
+      fontsize: badgeFontPx,
+      fontcolor: '#FFD600@0.98',
+      bold: true,
+      box: true,
+      boxcolor: 'black@0.82',
+      boxborderw: h >= 1080 ? 14 : 9,
+      shadowcolor: 'black@0.9',
+      shadowx: 1,
+      shadowy: 1,
+    }),
+  ];
+  const baseHookY = Math.round(h * 0.22);
+  hookLines.forEach((ln, idx) => {
+    drawFilters.push(
+      buildDrawtextFilter({
+        text: ln,
+        x: '(w-text_w)/2',
+        y: baseHookY + idx * Math.round(fontPx * 1.48),
+        fontsize: fontPx,
+        fontcolor: 'white@0.99',
+        bold: true,
+        box: true,
+        boxcolor: 'black@0.84',
+        boxborderw: h >= 1080 ? 16 : 10,
+        shadowcolor: 'black@0.92',
+        shadowx: 2,
+        shadowy: 2,
+      })
+    );
+  });
+
+  try {
+    await runFfmpegClipRenderWithTextFallback(
+      [
+        '-y',
+        '-ss',
+        bestSeek.toFixed(2),
+        '-i',
+        opts.mp4Path,
+        '-vframes',
+        '1',
+        '-vf',
+        drawFilters.join(','),
+        '-f',
+        'image2',
+        opts.outputPngPath,
+      ],
+      10_000,
+      { signal: opts.signal }
+    );
+    return fs.existsSync(opts.outputPngPath) && fs.statSync(opts.outputPngPath).size > 2048;
   } catch {
     return false;
   }

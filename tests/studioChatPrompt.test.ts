@@ -134,7 +134,7 @@ describe('studioChatPrompt helpers', () => {
   it('selects and validates bilingual voices cleanly', () => {
     expect(defaultVoiceForLang('EN')).toBe('en-US-ChristopherNeural');
     expect(defaultVoiceForLang('ES')).toBe('es-ES-AlvaroNeural');
-    expect(defaultVoiceForLang('LAT')).toBe('es-MX-JorgeNeural');
+    expect(defaultVoiceForLang('LAT')).toBe('es-US-AlonsoNeural');
     expect(isVoiceCompatibleWithLang('en-US-AndrewMultilingualNeural', 'EN')).toBe(true);
     expect(isVoiceCompatibleWithLang('en-US-AndrewMultilingualNeural', 'ES')).toBe(true);
     expect(isVoiceCompatibleWithLang('en-US-ChristopherNeural', 'EN')).toBe(true);

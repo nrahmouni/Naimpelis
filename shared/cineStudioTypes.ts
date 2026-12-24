@@ -56,10 +56,14 @@ export type CineStudioCameraMode =
 export type CineStudioCliffhangerMode = 'metadata' | 'overlay' | 'on_screen' | 'narrator' | 'none';
 export type CineStudioMusicMood =
   | 'none'
+  | 'epic_tension'
+  | 'dark_thriller'
+  | 'emotional_drama'
   | 'epic_orchestral'
   | 'dark_tension'
   | 'action_synth'
   | 'emotional_piano';
+export type CineStudioDubbingVariant = 'es-ES' | 'es-LAT' | 'en-US' | 'en-GB';
 export type CineStudioTransition = 'cut' | 'crossfade' | 'fade_black';
 export type CineStudioVoiceProvider = 'auto' | 'edge' | 'gemini';
 export type CineStudioProjectStatus =
@@ -95,12 +99,17 @@ export interface CineStudioAntiCopyrightConfig {
   horizontalFlip: boolean;
 }
 
+export type CineStudioExportProfile = 'viral_growth_55s' | 'viral_standard_75s' | 'classic';
+export type CineStudioEndingMode = 'cliffhanger_cut' | 'seamless_loop' | 'fade_black';
+
 export interface CineStudioPartSocialCopy {
   partIndex: number;
   tiktokHook: string;
+  hookBText?: string;
   tiktokCaption: string;
   mysteryCaption?: string;
   pinnedSearchComment?: string;
+  revealComment?: string;
   tiktokHashtags: string[];
   globalGeoHashtags?: string[];
 }
@@ -157,9 +166,64 @@ export interface CineStudioSceneVisualShot {
   verification?: CineStudioShotVerification;
 }
 
+export interface CineStudioAlternateHook {
+  hookTitle: string;
+  text: string;
+  emotion?: CineStudioEmotion | 'action' | 'twist' | 'climax';
+  emphasisWords?: string[];
+  visuals: CineStudioSceneVisualShot[];
+}
+
+export interface CineStudioViralClipCut {
+  startSec: number;
+  endSec: number;
+  sceneId?: string;
+  camera?: CineStudioCameraMode;
+  framing?: CineStudioReframeMode;
+  transition?: CineStudioTransition;
+  focus?: CineStudioSceneFocus;
+  playbackRate?: number;
+  dialogue?: string;
+  verification?: CineStudioShotVerification;
+}
+
+export interface CineStudioViralClip {
+  id: string;
+  rank: 1 | 2 | 3;
+  title: string;
+  viralAngle?: string;
+  hookTitle: string;
+  introNarrator?: {
+    text: string;
+    emotion?: CineStudioEmotion | 'action' | 'twist' | 'climax';
+    emphasisWords?: string[];
+  };
+  cuts: CineStudioViralClipCut[];
+  dialogueSummary?: string;
+  endingMode?: 'peak_cut' | 'cliffhanger_cut' | 'fade_black';
+  tiktok?: {
+    description: string;
+    hashtags: string[];
+    pinnedComment?: string;
+    revealComment?: string;
+  };
+}
+
+export interface CineStudioDialoguePeak {
+  peakIndex: number;
+  start: string;
+  end: string;
+  startSec: number;
+  endSec: number;
+  score: number;
+  cueCount: number;
+  sampleLines: string[];
+}
+
 export interface CineStudioPartMeta {
   partNumber: number;
   hookTitle: string;
+  alternateHook?: CineStudioAlternateHook;
   targetDurationSec?: number;
   cliffhangerText?: string;
   cliffhangerMode?: CineStudioCliffhangerMode;
@@ -171,6 +235,7 @@ export interface CineStudioPartMeta {
   tiktokDescription?: string;
   tiktokHashtags?: string[];
   tiktokPinnedComment?: string;
+  tiktokRevealComment?: string;
 }
 
 export interface CineStudioErrorReportIssue {
@@ -320,6 +385,8 @@ export interface CineStudioAnalysisReport {
   peakMomentsSec: number[];
   visualSamplesAnalyzed: number;
   antiSpoilerMaxSec: number | null;
+  streamStartTimeSec?: number;
+  isHdr?: boolean;
   strategyUsed:
     | 'multimodal_vision_subtitles'
     | 'vision_scene_detect'
@@ -395,10 +462,34 @@ export interface CineStudioRenderedPartOutput {
   sizeBytes: number;
   fileName: string;
   videoUrl: string;
+  hookBVideoUrl?: string;
+  hookBFileName?: string;
+  hookBDurationSec?: number;
+  hookBSizeBytes?: number;
+  coverPngUrl?: string;
+  coverPngFileName?: string;
   tiktokHook?: string;
   tiktokCaption?: string;
   tiktokHashtags?: string[];
   pinnedSearchComment?: string;
+  revealComment?: string;
+}
+
+export interface CineStudioRenderedViralClipOutput {
+  id: string;
+  rank: 1 | 2 | 3;
+  title: string;
+  viralAngle?: string;
+  hookTitle: string;
+  durationSec: number;
+  sizeBytes: number;
+  fileKey?: string;
+  fileName: string;
+  videoUrl: string;
+  tiktokDescription?: string;
+  tiktokHashtags?: string[];
+  pinnedComment?: string;
+  revealComment?: string;
 }
 
 export interface CineStudioSocialCopy {
@@ -427,6 +518,7 @@ export interface CineStudioOutputs {
   optimizedJsonUrl?: string;
   referencePackUrl?: string;
   parts: CineStudioRenderedPartOutput[];
+  viralClips?: CineStudioRenderedViralClipOutput[];
   socialCopy?: CineStudioSocialCopy;
   partSocialCopy?: CineStudioPartSocialCopy[];
 }
@@ -517,6 +609,11 @@ export interface CineStudioProject {
   targetFps?: 24 | 25 | 30;
   srtOffsetMs?: number;
   srtDriftRatio?: number;
+  syncConfidence?: number;
+  dubbingVariant?: CineStudioDubbingVariant;
+  avoidHardsubs?: boolean;
+  selectedAudioStreamIndex?: number;
+  customPronunciationDict?: Record<string, string>;
   srtOnlyLimitedMode?: boolean;
   captionsConfig?: {
     style?: string;
@@ -585,6 +682,13 @@ export interface CineStudioProject {
   combinedVideo?: boolean;
   targetLufs?: number;
   truePeakDb?: number;
+  exportProfile?: CineStudioExportProfile;
+  endingMode?: CineStudioEndingMode;
+  hideMovieTitleInSeo?: boolean;
+  clipPlaybackRate?: number;
+  sfxEnabled?: boolean;
+  sfxVolume?: number;
+  viralClips?: CineStudioViralClip[];
   originalScriptJson?: string;
   optimizedScriptV2?: Record<string, unknown>;
   optimizedScriptV3?: Record<string, unknown>;
@@ -654,11 +758,22 @@ export interface AnalyzeCineStudioInput {
   optimizeRepeatedCamera?: boolean;
   separateParts?: boolean;
   combinedVideo?: boolean;
+  exportProfile?: CineStudioExportProfile;
+  endingMode?: CineStudioEndingMode;
+  hideMovieTitleInSeo?: boolean;
+  clipPlaybackRate?: number;
+  sfxEnabled?: boolean;
+  sfxVolume?: number;
   exportQualityProfile?: 'light' | 'balanced' | 'high';
   maxPartSizeMb?: number;
   targetFps?: 24 | 25 | 30;
   srtOffsetMs?: number;
   srtDriftRatio?: number;
+  syncConfidence?: number;
+  dubbingVariant?: CineStudioDubbingVariant;
+  avoidHardsubs?: boolean;
+  selectedAudioStreamIndex?: number;
+  customPronunciationDict?: Record<string, string>;
   customSrtText?: string;
   movidyUrl?: string;
   gnulaUrl?: string;
@@ -676,27 +791,73 @@ export interface AnalyzeCineStudioInput {
 }
 
 export const CINE_STUDIO_VOICES = [
-  { id: 'es-ES-AlvaroNeural', label: 'Álvaro (España · Narrador Cine · Recomendado)', lang: 'ES', provider: 'edge' },
-  { id: 'es-ES-XimenaNeural', label: 'Ximena (España · Clara y Dinámica)', lang: 'ES', provider: 'edge' },
-  { id: 'es-MX-JorgeNeural', label: 'Jorge (Latino · Épico Recap)', lang: 'LAT', provider: 'edge' },
-  { id: 'es-MX-DaliaNeural', label: 'Dalia (Latino · Dinámica Viral)', lang: 'LAT', provider: 'edge' },
-  { id: 'es-AR-TomasNeural', label: 'Tomás (Rioplatense · Narrador)', lang: 'LAT', provider: 'edge' },
-  { id: 'en-US-ChristopherNeural', label: 'Christopher (English US · Movie Narrator)', lang: 'EN', provider: 'edge' },
-  { id: 'en-US-AriaNeural', label: 'Aria (English US · Dynamic Storyteller)', lang: 'EN', provider: 'edge' },
-  { id: 'en-GB-RyanNeural', label: 'Ryan (English UK · Cinema Narrator)', lang: 'EN', provider: 'edge' },
-  { id: 'en-GB-SoniaNeural', label: 'Sonia (English UK · Clear Narrative)', lang: 'EN', provider: 'edge' },
-  { id: 'en-US-AndrewMultilingualNeural', label: 'Andrew (Multilingüe ES + EN · Cine/Recap)', lang: 'MULTI', provider: 'edge' },
-  { id: 'en-US-BrianMultilingualNeural', label: 'Brian (Multilingüe ES + EN · Documental)', lang: 'MULTI', provider: 'edge' },
-  { id: 'en-US-EmmaMultilingualNeural', label: 'Emma (Multilingüe ES + EN · Narrativa)', lang: 'MULTI', provider: 'edge' },
+  { id: 'es-ES-AlvaroNeural', label: 'Álvaro (España · Narrador Cine · Recomendado)', lang: 'ES', variant: 'es-ES', provider: 'edge' },
+  { id: 'es-ES-XimenaNeural', label: 'Ximena (España · Clara y Dinámica)', lang: 'ES', variant: 'es-ES', provider: 'edge' },
+  { id: 'es-MX-JorgeNeural', label: 'Jorge (Latino MX · Épico Recap)', lang: 'LAT', variant: 'es-LAT', provider: 'edge' },
+  { id: 'es-MX-DaliaNeural', label: 'Dalia (Latino MX · Dinámica Viral)', lang: 'LAT', variant: 'es-LAT', provider: 'edge' },
+  { id: 'es-US-AlonsoNeural', label: 'Alonso (Latino Neutro US · Narrador)', lang: 'LAT', variant: 'es-LAT', provider: 'edge' },
+  { id: 'es-CO-GonzaloNeural', label: 'Gonzalo (Latino CO · Documental)', lang: 'LAT', variant: 'es-LAT', provider: 'edge' },
+  { id: 'es-AR-TomasNeural', label: 'Tomás (Rioplatense · Narrador)', lang: 'LAT', variant: 'es-LAT', provider: 'edge' },
+  { id: 'en-US-ChristopherNeural', label: 'Christopher (English US · Movie Narrator)', lang: 'EN', variant: 'en-US', provider: 'edge' },
+  { id: 'en-US-AriaNeural', label: 'Aria (English US · Dynamic Storyteller)', lang: 'EN', variant: 'en-US', provider: 'edge' },
+  { id: 'en-GB-RyanNeural', label: 'Ryan (English UK · Cinema Narrator)', lang: 'EN', variant: 'en-GB', provider: 'edge' },
+  { id: 'en-GB-SoniaNeural', label: 'Sonia (English UK · Clear Narrative)', lang: 'EN', variant: 'en-GB', provider: 'edge' },
+  { id: 'en-US-AndrewMultilingualNeural', label: 'Andrew (Multilingüe ES + EN · Cine/Recap)', lang: 'MULTI', variant: 'MULTI', provider: 'edge' },
+  { id: 'en-US-BrianMultilingualNeural', label: 'Brian (Multilingüe ES + EN · Documental)', lang: 'MULTI', variant: 'MULTI', provider: 'edge' },
+  { id: 'en-US-EmmaMultilingualNeural', label: 'Emma (Multilingüe ES + EN · Narrativa)', lang: 'MULTI', variant: 'MULTI', provider: 'edge' },
 ] as const;
 
 export type CineStudioVoiceEntry = (typeof CINE_STUDIO_VOICES)[number];
 
-export function defaultVoiceForLang(preferLang: string): string {
+export function normalizeDubbingVariant(
+  dubbingVariant?: string,
+  preferLang?: string
+): CineStudioDubbingVariant {
+  const raw = String(dubbingVariant || '').trim();
+  if (raw === 'es-ES' || raw === 'es-LAT' || raw === 'en-US' || raw === 'en-GB') {
+    return raw;
+  }
   const up = String(preferLang || 'ES').trim().toUpperCase();
-  if (up === 'EN') return 'en-US-ChristopherNeural';
-  if (up === 'LAT') return 'es-MX-JorgeNeural';
+  if (up === 'LAT') return 'es-LAT';
+  if (up === 'EN' || up === 'EN-US') return 'en-US';
+  if (up === 'EN-GB' || up === 'UK') return 'en-GB';
+  return 'es-ES';
+}
+
+export function defaultVoiceForLang(preferLang: string, dubbingVariant?: string): string {
+  const variant = normalizeDubbingVariant(dubbingVariant, preferLang);
+  if (variant === 'en-US') return 'en-US-ChristopherNeural';
+  if (variant === 'en-GB') return 'en-GB-RyanNeural';
+  if (variant === 'es-LAT') return 'es-US-AlonsoNeural';
   return 'es-ES-AlvaroNeural';
+}
+
+export function resolveVoiceVariant(voiceId: string): string {
+  const entry = CINE_STUDIO_VOICES.find((v) => v.id === voiceId);
+  if (entry) return entry.variant;
+  const lower = String(voiceId || '').toLowerCase();
+  if (lower.startsWith('es-es')) return 'es-ES';
+  if (lower.startsWith('es-')) return 'es-LAT';
+  if (lower.startsWith('en-gb')) return 'en-GB';
+  if (lower.startsWith('en-')) return 'en-US';
+  return 'MULTI';
+}
+
+export function isVoiceVariantCompatible(
+  voiceId: string,
+  dubbingVariant?: string,
+  preferLang?: string
+): { compatible: boolean; expectedVariant: CineStudioDubbingVariant; actualVariant: string } {
+  const expectedVariant = normalizeDubbingVariant(dubbingVariant, preferLang);
+  const actualVariant = resolveVoiceVariant(voiceId);
+  if (actualVariant === 'MULTI') {
+    return { compatible: true, expectedVariant, actualVariant };
+  }
+  return {
+    compatible: actualVariant === expectedVariant,
+    expectedVariant,
+    actualVariant,
+  };
 }
 
 export function isVoiceCompatibleWithLang(voiceId: string, preferLang: string): boolean {

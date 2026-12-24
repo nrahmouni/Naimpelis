@@ -40,6 +40,7 @@ import {
   type QualityGateFrameSample,
   type ReferencePackQualityGateResult,
 } from './cineStudioQualityGate';
+import { cleanSubtitleCueText, decodeSrtBufferSafe } from './srtAutoCalibrationService';
 
 const MIN_SCHEMA_BYTES = 1000;
 const CHUNK_DURATION_SEC = 900; // 15-minute sequential local chunks for resumable checkpoints
@@ -406,19 +407,13 @@ export function loadCanonicalSchemaV3Text(): string {
 }
 
 export function cleanDialogueSubtitleText(raw: string): string {
-  return String(raw || '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\{\\[^}]+\}/g, ' ')
-    .replace(/\[[^\]]*\]/g, ' ')
-    .replace(/\([^)]*\)/g, ' ')
-    .replace(/[♪♫]+/g, ' ')
-    .replace(/^\s*[-—–]+\s*/gm, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return cleanSubtitleCueText(raw);
 }
 
-export function parseSrtToCuesMs(srtText: string): SrtCueMs[] {
-  const normalized = String(srtText || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+export function parseSrtToCuesMs(srtText: string | Buffer): SrtCueMs[] {
+  const normalized = (Buffer.isBuffer(srtText) ? decodeSrtBufferSafe(srtText) : String(srtText || ''))
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n/g, '\n');
   const blocks = normalized.split(/\n{2,}/);
   const cues: SrtCueMs[] = [];
   const timeRe =

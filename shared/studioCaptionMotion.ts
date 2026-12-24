@@ -1,24 +1,95 @@
 import type { CineStudioSubtitlePreset, CineStudioWordTimestamp } from './cineStudioTypes';
 
 export function captionGroupSize(preset:CineStudioSubtitlePreset):number{
- return preset==='single_word_flash'?1:preset==='viral_karaoke'||preset==='cinematic_bold'||preset==='kinetic_glow_center'?3:4;
+ return preset==='single_word_flash'?1:preset==='viral_karaoke'||preset==='neon_pop'||preset==='bold_yellow'||preset==='cinematic_bold'||preset==='kinetic_glow_center'?3:4;
 }
+
+const LEADING_PUNCT_RE = /^[¿¡(\["'«]+$/;
+const TRAILING_PUNCT_RE = /^[.,!?;:…)\]"'»]+$/;
+
+/**
+ * Normalizes word timestamps and attaches stray leading/trailing punctuation (¿ ¡ , . …)
+ * so punctuation never renders detached on a separate token or line.
+ */
 export function normalizeCaptionWords(input:readonly CineStudioWordTimestamp[],duration=Infinity):CineStudioWordTimestamp[]{
  const cap=Number.isFinite(duration)?Math.max(0,duration):Infinity;
- return input.filter(w=>typeof w.text==='string'&&w.text.trim()&&Number.isFinite(w.startSec)&&Number.isFinite(w.endSec)&&w.endSec>w.startSec&&w.endSec>0&&w.startSec<cap)
+ const raw=input.filter(w=>typeof w.text==='string'&&w.text.trim()&&Number.isFinite(w.startSec)&&Number.isFinite(w.endSec)&&w.endSec>w.startSec&&w.endSec>0&&w.startSec<cap)
   .map(w=>({text:w.text.trim(),startSec:Math.max(0,w.startSec),endSec:Math.min(cap,w.endSec)}))
   .sort((a,b)=>a.startSec-b.startSec)
   .filter(w=>w.endSec>w.startSec);
+
+ const merged:CineStudioWordTimestamp[]=[];
+ let pendingPrefix='';
+ for(const item of raw){
+  if(LEADING_PUNCT_RE.test(item.text)){
+   pendingPrefix+=item.text;
+   continue;
+  }
+  if(TRAILING_PUNCT_RE.test(item.text)&&merged.length>0){
+   const prev=merged[merged.length-1];
+   prev.text=`${prev.text}${item.text}`;
+   prev.endSec=Math.max(prev.endSec,item.endSec);
+   continue;
+  }
+  const text=pendingPrefix?`${pendingPrefix}${item.text}`:item.text;
+  pendingPrefix='';
+  merged.push({text,startSec:item.startSec,endSec:item.endSec});
+ }
+ if(pendingPrefix&&merged.length>0){
+  merged[merged.length-1].text=`${merged[merged.length-1].text}${pendingPrefix}`;
+ }
+ return merged;
 }
+
+/**
+ * Formats a short array of word tokens onto at most `maxLines` (default 2) ASS lines,
+ * preventing 1-3 character orphan words from hanging alone on the second line.
+ */
+export function formatTokensWrapped(tokens:readonly string[],maxLines=2):string{
+ const clean=tokens.map(t=>t.trim()).filter(Boolean);
+ if(clean.length<=1||maxLines<=1)return clean.join(' ');
+ const joined=clean.join(' ');
+ // 2-3 short words fit cleanly on a single line if total <= 19 chars
+ if(clean.length<=2||(clean.length===3&&joined.length<=19)){
+  return joined;
+ }
+ // Find the most balanced split point across 2 lines without leaving a <=3 char orphan on line 2
+ let bestIdx=Math.ceil(clean.length/2);
+ let bestPenalty=Infinity;
+ for(let split=1;split<clean.length;split+=1){
+  const l1=clean.slice(0,split).join(' ');
+  const l2=clean.slice(split).join(' ');
+  const lastWordLen=clean[clean.length-1].replace(/[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]/g,'').length;
+  const isOrphanL2=split===clean.length-1&&lastWordLen<=3;
+  const balanceDiff=Math.abs(l1.length-l2.length);
+  const penalty=balanceDiff+(isOrphanL2?40:0);
+  if(penalty<bestPenalty){
+   bestPenalty=penalty;
+   bestIdx=split;
+  }
+ }
+ return `${clean.slice(0,bestIdx).join(' ')}\\N${clean.slice(bestIdx).join(' ')}`;
+}
+
 export function buildCaptionGroups(words:readonly CineStudioWordTimestamp[],preset:CineStudioSubtitlePreset){
  const sorted=normalizeCaptionWords(words);
  const size=captionGroupSize(preset);
  const minGroupDur=size===1?0.08:0.35;
  const groups:{startSec:number;endSec:number;words:CineStudioWordTimestamp[]}[]=[];
  for(let i=0;i<sorted.length;i+=size){
-  const slice=sorted.slice(i,i+size);
+  let slice=sorted.slice(i,i+size);
+  // Avoid leaving a 1-word (<=3 chars) orphan block right at the tail
+  if(size>=2&&i+size===sorted.length-1){
+   const tailWord=sorted[sorted.length-1];
+   const tailAlnum=tailWord.text.replace(/[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]/g,'');
+   if(tailAlnum.length<=3&&slice.length<4){
+    slice=sorted.slice(i);
+    i=sorted.length; // consume tail cleanly
+   }
+  }
   const startSec=slice[0].startSec;
-  const endSec=Math.min(sorted[i+size]?.startSec??Infinity,Math.max(slice[slice.length-1].endSec,startSec+minGroupDur));
+  const nextIdx=i+slice.length;
+  const endSec=Math.min(sorted[nextIdx]?.startSec??Infinity,Math.max(slice[slice.length-1].endSec,startSec+minGroupDur));
   if(endSec>startSec)groups.push({startSec,endSec,words:slice});
  }
  return groups;

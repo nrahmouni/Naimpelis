@@ -725,11 +725,14 @@ export const GAME_TITLES: Record<RoomGameInviteType, { es: string; ca: string; e
 
 export const DEDICATED_WORLD_ROUTES = new Set<string>([
   'cine',
+  'cinema',
   'series',
   'television',
   'directo',
   'canales',
   'futbol',
+  'deportes',
+  'sports',
   'juegos',
   'youtube',
   'clipbox',
@@ -763,8 +766,82 @@ export const DEDICATED_WORLD_ROUTES = new Set<string>([
   'barca-city',
 ]);
 
+export const EXTERNAL_RESERVED_PREFIXES = ['/postiz', '/api', '/auth', '/_next'] as const;
+
+export const VALID_APP_ROUTE_PATTERNS = [
+  '/',
+  '/cine',
+  '/cinema',
+  '/series',
+  '/television',
+  '/directo',
+  '/canales',
+  '/tv',
+  '/deportes',
+  '/futbol',
+  '/sports',
+  '/champions',
+  '/juegos',
+  '/youtube',
+  '/musica',
+  '/music',
+  '/trailers',
+  '/servidor/:id',
+  '/mas',
+  '/drive',
+  '/cinestudio',
+  '/elecciones-29n',
+  '/pactometro',
+  '/especial-partido',
+  '/mi-lista',
+  '/ver-en-compania',
+  '/pelicula/:slug',
+  '/serie/:slug',
+  '/canal/:slug',
+  '/pack/:slug',
+  '/partido/:slug',
+  '/gol/:id',
+  '/room/:code',
+  '/watch/:code',
+  '/admin',
+  '/ads',
+  '/auth-bridge',
+  '/design-system',
+  '/samsung',
+  '/webos',
+  '/volante',
+  '/proyectar',
+  '/motioncam',
+] as const;
+
+function normalizePathForPrefixCheck(pathname: string): string {
+  const withoutQuery = String(pathname || '/').split('?')[0].split('#')[0].trim().toLowerCase();
+  if (!withoutQuery) return '/';
+  const collapsed = (`/${withoutQuery}`).replace(/\/+/g, '/');
+  return collapsed.length > 1 ? collapsed.replace(/\/+$/, '') : collapsed;
+}
+
+export function isExternalReservedPath(pathname: string): boolean {
+  const normalized = normalizePathForPrefixCheck(pathname);
+  const { strippedPathname } = extractUrlLocalePrefix(normalized);
+  const strippedNormalized = normalizePathForPrefixCheck(strippedPathname);
+
+  return EXTERNAL_RESERVED_PREFIXES.some(
+    (prefix) =>
+      normalized === prefix ||
+      normalized.startsWith(`${prefix}/`) ||
+      strippedNormalized === prefix ||
+      strippedNormalized.startsWith(`${prefix}/`)
+  );
+}
+
 export const SYSTEM_RESERVED_SLUGS = new Set<string>([
   'api',
+  'auth',
+  'postiz',
+  '_next',
+  'room',
+  'watch',
   'assets',
   'src',
   'public',
@@ -951,7 +1028,8 @@ export type ParsedAppRoute =
       musicTrackParam?: string;
       musicQuery?: string;
       roomId?: string;
-    };
+    }
+  | { kind: 'notFound'; pathname: string; reason: 'external_reserved' | 'unknown_route' };
 
 export type AppRouteTarget = ParsedAppRoute;
 
@@ -1024,6 +1102,14 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
   const musicQuery = params.get('musicq')?.trim() || undefined;
 
   const { strippedPathname } = extractUrlLocalePrefix(pathname);
+  if (isExternalReservedPath(pathname) || isExternalReservedPath(strippedPathname)) {
+    return {
+      kind: 'notFound',
+      pathname: String(pathname || '/'),
+      reason: 'external_reserved',
+    };
+  }
+
   const segments = String(strippedPathname || '/')
     .split('/')
     .map((s) => decodeURIComponent(s).trim())
@@ -1110,15 +1196,25 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
     return { kind: 'home' };
   }
 
-  if (segments.length === 2 && (seg0 === 's' || seg0 === 'r' || seg0 === 'sala')) {
-    if (!seg1.includes('.') && /^[a-z0-9-_]{2,32}$/.test(seg1) && !ALL_RESERVED_SLUGS.has(seg1)) {
-      return { kind: 'room', roomId: seg1, gameType: queryGameType, isTvMode };
+  if (seg0 === 'room' || seg0 === 'watch') {
+    if (segments.length === 2) {
+      if (!seg1.includes('.') && /^[a-z0-9-_]{2,32}$/.test(seg1) && !ALL_RESERVED_SLUGS.has(seg1)) {
+        return { kind: 'room', roomId: seg1, gameType: queryGameType, isTvMode };
+      }
+      return {
+        kind: 'notFound',
+        pathname: String(pathname || '/'),
+        reason: 'unknown_route',
+      };
     }
-  }
-  if (segments.length === 1 && seg0 === 'sala') {
-    if (queryRoomId) {
+    if (segments.length === 1 && queryRoomId) {
       return { kind: 'room', roomId: queryRoomId, gameType: queryGameType, isTvMode };
     }
+    return {
+      kind: 'notFound',
+      pathname: String(pathname || '/'),
+      reason: 'unknown_route',
+    };
   }
 
   if (seg0 === 'pelicula' && segments[1]) {
@@ -1185,7 +1281,7 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
     };
   }
 
-  if (seg0 === 'futbol' || seg0 === 'deportes') {
+  if (seg0 === 'futbol' || seg0 === 'deportes' || seg0 === 'sports') {
     if (seg1) {
       const seg1Slug = slugify(seg1);
       if (seg1Slug === 'rbtv' || seg1Slug === 'en-directo') {
@@ -1235,7 +1331,7 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
     return { kind: 'world', world: 'juegos', roomId: queryRoomId };
   }
 
-  if (seg0 === 'cine') {
+  if (seg0 === 'cine' || seg0 === 'cinema') {
     return {
       kind: 'world',
       world: 'cine',
@@ -1345,15 +1441,13 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
         roomId: queryRoomId,
       };
     }
-    if (!seg0.includes('.') && !ALL_RESERVED_SLUGS.has(seg0) && /^[a-z0-9-_]{2,32}$/.test(seg0)) {
-      return { kind: 'room', roomId: seg0, gameType: queryGameType, isTvMode };
-    }
   }
 
-  if (queryRoomId) {
-    return { kind: 'room', roomId: queryRoomId, gameType: queryGameType, isTvMode };
-  }
-  return { kind: 'home' };
+  return {
+    kind: 'notFound',
+    pathname: String(pathname || '/'),
+    reason: 'unknown_route',
+  };
 }
 
 export interface CanonicalRouteOptions {
@@ -1526,7 +1620,7 @@ export function buildCanonicalRoute(
       if (input.tvMode) q.set('tv', '1');
       if (input.gameType) q.set('game', input.gameType.trim().toLowerCase());
       const qs = q.toString();
-      return qs ? `/${cleanRoom}?${qs}` : `/${cleanRoom}`;
+      return qs ? `/room/${cleanRoom}?${qs}` : `/room/${cleanRoom}`;
     }
   }
 
@@ -1569,5 +1663,5 @@ export function buildCanonicalShareUrl(
 
 export function isDedicatedAppPath(pathname: string): boolean {
   const parsed = parseAppRoute(pathname);
-  return parsed.kind !== 'home' && parsed.kind !== 'room';
+  return parsed.kind !== 'home' && parsed.kind !== 'room' && parsed.kind !== 'notFound';
 }

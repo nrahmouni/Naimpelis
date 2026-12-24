@@ -50,6 +50,7 @@ export function useCloudSyncSubscriptions(params: {
   hasEnteredAppRef: React.MutableRefObject<boolean>;
   manualLobbyStayRef: React.MutableRefObject<boolean>;
   isTvPairLobbyRef: React.MutableRefObject<boolean>;
+  isNotFoundPageRef?: React.MutableRefObject<boolean>;
   setAuthUser: (user: User | null) => void;
   setAuthLoading: (loading: boolean) => void;
   setSavedRooms: (rooms: CloudSavedRoom[]) => void;
@@ -76,6 +77,7 @@ export function useCloudSyncSubscriptions(params: {
     hasEnteredAppRef,
     manualLobbyStayRef,
     isTvPairLobbyRef,
+    isNotFoundPageRef,
     setAuthUser,
     setAuthLoading,
     setSavedRooms,
@@ -180,6 +182,7 @@ export function useCloudSyncSubscriptions(params: {
         !inRoomRef.current &&
         !manualLobbyStayRef.current &&
         !isTvPairLobbyRef.current &&
+        !isNotFoundPageRef?.current &&
         !isOnDedicatedPath
       ) {
         const cachedCloudRooms = loadCachedSavedRooms();

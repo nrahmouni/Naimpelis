@@ -358,8 +358,8 @@ export function useRoomSocketEvents(opts: UseRoomSocketEventsOptions) {
         }
       } else {
         const shortPath = isTvMode
-          ? `/${encodeURIComponent(roomId)}?tv=1`
-          : `/${encodeURIComponent(roomId)}`;
+          ? `/room/${encodeURIComponent(roomId)}?tv=1`
+          : `/room/${encodeURIComponent(roomId)}`;
         window.history.replaceState(
           window.history.state || { __riffanGuard: 'layer' },
           '',

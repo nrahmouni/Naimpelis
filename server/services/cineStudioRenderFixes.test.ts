@@ -43,8 +43,8 @@ describe('CineStudio Pro audio, voice, subtitle, framing, interleaving & addicti
     expect(graph).toContain('apad=whole_dur=5.400,atrim=0:5.400,asetpts=PTS-STARTPTS[orig]');
     expect(graph).toContain('amix=inputs=2:duration=longest:dropout_transition=2:normalize=0');
     expect(graph).not.toContain('duration=first');
-    expect(graph).toContain('volume=0.72');
-    expect(graph).toContain('afade=t=out:st=5.260:d=0.12');
+    expect(graph).toContain('volume=0.120');
+    expect(graph).toContain('afade=t=out:st=5.300:d=0.09');
   });
 
   it('boosts dialogue clarity on pure original movie clip blocks without narrator overlap', () => {
@@ -126,18 +126,24 @@ describe('CineStudio Pro audio, voice, subtitle, framing, interleaving & addicti
       lang: 'ES',
       durationMs: 6540000,
     });
-    expect(promptEs).toContain('~70% / ~30%');
-    expect(promptEs).toContain('narrativeThread');
-    expect(promptEs).toContain('centralQuestion');
-    expect(promptEs).toContain('keyScenesMap');
-    expect(promptEs).toContain('cold_open_montage');
-    expect(promptEs).toContain('2 a 4 bloques');
-    expect(promptEs).toContain('subtitleTimelineSummary');
+    expect(promptEs).toContain('80% narración / 20% clips explosivos');
+    expect(promptEs).toContain('viralClips[]');
+    expect(promptEs).toContain('alternateHook');
+    expect(promptEs).toContain('dialoguePeaks');
+    expect(promptEs).toContain('2–4 por parte');
+    expect(promptEs).toContain('revealComment');
 
     const example = buildCineStudioV3MinimalExample({ title: 'La Odisea', lang: 'ES' });
-    expect(example.retention?.targetNarrationRatio).toBe(0.7);
+    expect(example.retention?.targetNarrationRatio).toBe(0.8);
     expect(example.parts[0].segments[0].type).toBe('narrator');
     expect(example.parts[0].segments.some((s) => s.type === 'clip')).toBe(true);
+
+    const classicExample = buildCineStudioV3MinimalExample({
+      title: 'La Odisea',
+      lang: 'ES',
+      exportProfile: 'classic',
+    });
+    expect(classicExample.retention?.targetNarrationRatio).toBe(0.7);
 
     const narratorOnlyScript = {
       ...example,
@@ -266,7 +272,7 @@ describe('CineStudio Pro audio, voice, subtitle, framing, interleaving & addicti
     expect(Array.isArray(meta.subtitleTimelineSummary)).toBe(true);
     expect((meta.subtitleTimelineSummary || []).length).toBeGreaterThanOrEqual(4);
     expect(meta.subtitleTimelineSummary?.[0]?.sampleLines.length).toBeGreaterThan(0);
-    expect(meta.exportDefaults?.targetNarrationRatio).toBe(0.7);
+    expect(meta.exportDefaults?.targetNarrationRatio).toBe(0.8);
     expect(meta.exportDefaults?.hookStyle).toBe('cold_open_montage');
   });
 
@@ -282,9 +288,8 @@ describe('CineStudio Pro audio, voice, subtitle, framing, interleaving & addicti
     });
     expect(promptEs).toContain(testUrl);
     expect(promptEs).toContain('CRONOLOGÍA MONÓTONA ESTRICTA');
-    expect(promptEs).toContain('CHRONOLOGY_VIOLATION');
-    expect(promptEs).toContain('Frases COMPLETAS');
-    expect(promptEs).toContain('Autochequeo obligatorio');
+    expect(promptEs).toContain('ENCUADRE ÚNICO Y JSON PURO');
+    expect(promptEs).toContain('frases completas del SRT');
     expect(promptEs).toContain('smart_crop');
 
     const promptEn = buildCineStudioV3MasterPrompt({
@@ -297,7 +302,7 @@ describe('CineStudio Pro audio, voice, subtitle, framing, interleaving & addicti
     });
     expect(promptEn).toContain(testUrl);
     expect(promptEn).toContain('STRICT MONOTONIC CHRONOLOGY');
-    expect(promptEn).toContain('Mandatory Pre-Output Self-Check');
+    expect(promptEn).toContain('ONE CONSISTENT FRAMING');
 
     const pack = await buildLightweightScriptPackZip({
       title: 'La Odisea',

@@ -6,12 +6,18 @@ import { createSlidingWindowRateLimiter, asyncHandler } from '../middleware/erro
 import { logger } from '../utils/logger.ts';
 import {
   CINE_STUDIO_VOICES,
+  normalizeDubbingVariant,
   type CineStudioAiAssistAction,
+  type CineStudioDubbingVariant,
+  type CineStudioExportProfile,
+  type CineStudioReframeMode,
 } from '../../shared/cineStudioTypes.ts';
 import { getCineStudioAiCapabilitiesManifest } from '../services/cineStudioDeterministicHelpers.ts';
 import { synthesizeEdgeNeuralMp3 } from '../services/neuralEdgeTts.ts';
 import {
+  adaptProjectVoiceToAccent,
   analyzeAndCreateCineStudioProject,
+  autoCalibrateProjectSrt,
   buildCineStudioReferencePack,
   buildProjectRepairPrompt,
   cancelProjectReferencePackV3,
@@ -19,20 +25,25 @@ import {
   cancelCineStudioRender,
   CineStudioRenderBlockedError,
   deleteCineStudioProject,
+  exportProjectPartCoverPng,
   generateProjectReferencePackV3,
   generateProjectSelectivePreviews,
   generateScenePreviewClip,
+  generateTwoPointSyncCheckClips,
   getCineStudioProject,
   getProjectReferencePackStatus,
   isAllowedCineStudioFileKey,
   isValidCineStudioProjectId,
   listCineStudioProjectSources,
   listCineStudioProjects,
+  normalizeProjectFraming,
   patchCineStudioProject,
   previewProjectSrtOffset,
   probeLightweightMovieMetaFromCatalogInput,
   regenerateSceneSpeech,
   reimportCorrectedScriptJson,
+  renderProjectPartHookB,
+  renderProjectViralClips,
   resolveSafeProjectFilePath,
   resolveSafeProjectRefPackFile,
   resolveSafeSelectivePreviewPath,
@@ -46,7 +57,7 @@ import {
   updateProjectSceneSelectiveVerification,
 } from '../services/cineStudioProjectService.ts';
 import {
-  buildLightweightScriptPackMarkdown,
+  buildLightweightScriptPackMarkdownAsync,
   buildLightweightScriptPackZip,
 } from '../services/cineStudioLightweightService.ts';
 import {
@@ -609,10 +620,16 @@ export function registerCineStudioRoutes(app: express.Application): void {
         typeof rawPartNum === 'number' && Number.isFinite(rawPartNum) && rawPartNum >= 1 && rawPartNum <= 6
           ? Math.round(rawPartNum)
           : undefined;
+      const rawScope = req.body?.renderScope;
+      const renderScope: 'parts' | 'viral_clips' | 'all' | undefined =
+        rawScope === 'parts' || rawScope === 'viral_clips' || rawScope === 'all'
+          ? rawScope
+          : undefined;
       const ignoreBlockingErrors = req.body?.ignoreBlockingErrors === true;
       try {
         const project = await startCineStudioProjectRender(id, {
           partNumber,
+          renderScope,
           ignoreBlockingErrors,
         });
         if (!project) {
@@ -742,7 +759,28 @@ export function registerCineStudioRoutes(app: express.Application): void {
           downloadName = project.outputs.verticalFileName;
         } else {
           const part = project.outputs.parts.find((p) => `${p.partKey}.mp4` === fileKey);
-          if (part?.fileName) downloadName = part.fileName;
+          if (part?.fileName) {
+            downloadName = part.fileName;
+          } else {
+            const hookBPart = project.outputs.parts.find((p) => `${p.partKey}-hookb.mp4` === fileKey);
+            if (hookBPart?.hookBFileName) {
+              downloadName = hookBPart.hookBFileName;
+            } else {
+              const coverPart = project.outputs.parts.find(
+                (p) => `cover-part-${p.partIndex + 1}.png` === fileKey
+              );
+              if (coverPart?.coverPngFileName) {
+                downloadName = coverPart.coverPngFileName;
+              } else {
+                const vcOut = project.outputs.viralClips?.find(
+                  (vc) => (vc.fileKey || `viral-clip-${vc.rank}.mp4`) === fileKey
+                );
+                if (vcOut?.fileName) {
+                  downloadName = vcOut.fileName;
+                }
+              }
+            }
+          }
         }
       }
 
@@ -1379,6 +1417,24 @@ export function registerCineStudioRoutes(app: express.Application): void {
         season: typeof req.body?.season === 'number' ? req.body.season : undefined,
         episode: typeof req.body?.episode === 'number' ? req.body.episode : undefined,
         lang,
+        dubbingVariant: normalizeDubbingVariant(req.body?.dubbingVariant, lang),
+        voiceId:
+          typeof req.body?.voiceId === 'string' && req.body.voiceId.trim()
+            ? req.body.voiceId.trim().slice(0, 80)
+            : undefined,
+        reframeMode: (
+          req.body?.reframeMode === 'smart_pan' ||
+          req.body?.reframeMode === 'full_vertical' ||
+          req.body?.reframeMode === 'letterbox_blur' ||
+          req.body?.reframeMode === 'letterbox_black' ||
+          req.body?.reframeMode === 'cinematic_hybrid'
+            ? req.body.reframeMode
+            : undefined
+        ) as CineStudioReframeMode | undefined,
+        targetNarrationRatio:
+          typeof req.body?.targetNarrationRatio === 'number' ? req.body.targetNarrationRatio : undefined,
+        targetClipRatio:
+          typeof req.body?.targetClipRatio === 'number' ? req.body.targetClipRatio : undefined,
         partCount: typeof req.body?.partCount === 'number' ? req.body.partCount : 3,
         targetPartDurationSec:
           typeof req.body?.targetPartDurationSec === 'number'
@@ -1419,13 +1475,27 @@ export function registerCineStudioRoutes(app: express.Application): void {
         gnulaUrl: typeof req.body?.gnulaUrl === 'string' ? req.body.gnulaUrl : undefined,
         vestUrl: typeof req.body?.vestUrl === 'string' ? req.body.vestUrl : undefined,
         publicBaseUrl,
+        exportProfile: (
+          req.body?.exportProfile === 'viral_growth_55s' ||
+          req.body?.exportProfile === 'viral_standard_75s' ||
+          req.body?.exportProfile === 'classic'
+            ? req.body.exportProfile
+            : 'viral_growth_55s'
+        ) as CineStudioExportProfile,
+        includeViralClips: req.body?.includeViralClips !== false,
+        viralClipCount:
+          typeof req.body?.viralClipCount === 'number' && Number.isFinite(req.body.viralClipCount)
+            ? Math.max(1, Math.min(3, Math.round(req.body.viralClipCount)))
+            : 3,
+        includeHookB: req.body?.includeHookB !== false,
+        hideMovieTitleInSeo: req.body?.hideMovieTitleInSeo !== false,
       };
 
       const exposeHeaders =
         'Content-Disposition, Content-Length, X-CineStudio-Context-Mode, X-CineStudio-Token-Estimate, X-CineStudio-Pack-Size';
       const requestedFormat = req.body?.format === 'md' ? 'md' : 'zip';
       if (requestedFormat === 'md') {
-        const pack = buildLightweightScriptPackMarkdown(packOptions);
+        const pack = await buildLightweightScriptPackMarkdownAsync(packOptions);
         const safeAscii = pack.fileName.replace(/[^\x20-\x7E]/g, '_');
         const bodyBuffer = Buffer.from(pack.markdown, 'utf8');
         res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
@@ -1546,6 +1616,249 @@ export function registerCineStudioRoutes(app: express.Application): void {
       }
       res.setHeader('Cache-Control', 'no-store');
       res.json({ ok: true, success: true, project: updated.project, scene: updated.scene });
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/srt-auto-calibrate',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const projectId =
+        typeof req.body?.projectId === 'string' && req.body.projectId.trim()
+          ? req.body.projectId.trim()
+          : undefined;
+      if (projectId && !isValidCineStudioProjectId(projectId)) {
+        res.status(400).json({ ok: false, error: 'ID de proyecto inválido' });
+        return;
+      }
+      const srtText =
+        typeof req.body?.srtText === 'string' && req.body.srtText.length <= 4 * 1024 * 1024
+          ? req.body.srtText
+          : undefined;
+      const srtBase64 =
+        typeof req.body?.srtBase64 === 'string' && req.body.srtBase64.length <= 6 * 1024 * 1024
+          ? req.body.srtBase64
+          : undefined;
+      if (!srtText && !srtBase64) {
+        res.status(400).json({ ok: false, error: 'Falta el contenido del archivo .SRT para calibrar.' });
+        return;
+      }
+      req.setTimeout(120_000);
+      res.setTimeout(120_000);
+      try {
+        const result = await autoCalibrateProjectSrt({
+          projectId,
+          srtText,
+          srtBase64,
+          sourceUrl: typeof req.body?.sourceUrl === 'string' ? req.body.sourceUrl.trim() : undefined,
+          directUrl: typeof req.body?.directUrl === 'string' ? req.body.directUrl.trim() : undefined,
+          preferLang: typeof req.body?.preferLang === 'string' ? req.body.preferLang.trim() : undefined,
+          audioStreamIndex:
+            typeof req.body?.audioStreamIndex === 'number' && Number.isFinite(req.body.audioStreamIndex)
+              ? req.body.audioStreamIndex
+              : undefined,
+          videoDurationSec:
+            typeof req.body?.videoDurationSec === 'number' && Number.isFinite(req.body.videoDurationSec)
+              ? req.body.videoDurationSec
+              : undefined,
+        });
+        res.setHeader('Cache-Control', 'no-store');
+        res.json(result);
+      } catch (err) {
+        res.status(422).json({
+          ok: false,
+          error: (err as Error)?.message || 'No se pudo auto-calibrar la sincronía del SRT',
+        });
+      }
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/projects/:id/check-sync-2pt',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      if (!isValidCineStudioProjectId(id)) {
+        res.status(400).json({ ok: false, error: 'ID inválido' });
+        return;
+      }
+      req.setTimeout(120_000);
+      res.setTimeout(120_000);
+      try {
+        const srtText =
+          typeof req.body?.srtText === 'string' && req.body.srtText.length <= 4 * 1024 * 1024
+            ? req.body.srtText
+            : undefined;
+        const result = await generateTwoPointSyncCheckClips(id, srtText);
+        if (!result) {
+          res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        res.status(502).json({
+          ok: false,
+          error: (err as Error)?.message || 'No se pudieron generar los clips de comprobación de sincronía',
+        });
+      }
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/projects/:id/normalize-framing',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      if (!isValidCineStudioProjectId(id)) {
+        res.status(400).json({ ok: false, error: 'ID inválido' });
+        return;
+      }
+      const rawFraming = typeof req.body?.framingMode === 'string' ? req.body.framingMode.trim() : '';
+      const validFraming: CineStudioReframeMode | undefined =
+        rawFraming === 'smart_pan' ||
+        rawFraming === 'full_vertical' ||
+        rawFraming === 'letterbox_blur' ||
+        rawFraming === 'letterbox_black' ||
+        rawFraming === 'cinematic_hybrid'
+          ? rawFraming
+          : undefined;
+      try {
+        const project = await normalizeProjectFraming(id, validFraming);
+        if (!project) {
+          res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ ok: true, project });
+      } catch (err) {
+        res.status(409).json({
+          ok: false,
+          error: (err as Error)?.message || 'No se pudo unificar el encuadre del proyecto',
+        });
+      }
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/projects/:id/adapt-voice-accent',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      if (!isValidCineStudioProjectId(id)) {
+        res.status(400).json({ ok: false, error: 'ID inválido' });
+        return;
+      }
+      const rawVariant = typeof req.body?.targetVariant === 'string' ? req.body.targetVariant.trim() : '';
+      const targetVariant: CineStudioDubbingVariant | undefined =
+        rawVariant === 'es-ES' || rawVariant === 'es-LAT' || rawVariant === 'en-US' || rawVariant === 'en-GB'
+          ? rawVariant
+          : undefined;
+      req.setTimeout(120_000);
+      res.setTimeout(120_000);
+      try {
+        const project = await adaptProjectVoiceToAccent(id, targetVariant);
+        if (!project) {
+          res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ ok: true, project });
+      } catch (err) {
+        res.status(409).json({
+          ok: false,
+          error: (err as Error)?.message || 'No se pudo adaptar la voz al acento seleccionado',
+        });
+      }
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/projects/:id/parts/:partNumber/render-hook-b',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      const partNumber = Number(req.params.partNumber);
+      if (!isValidCineStudioProjectId(id) || !Number.isFinite(partNumber) || partNumber < 1 || partNumber > 6) {
+        res.status(400).json({ ok: false, error: 'Parámetros de parte inválidos' });
+        return;
+      }
+      req.setTimeout(120_000);
+      res.setTimeout(120_000);
+      try {
+        const result = await renderProjectPartHookB(id, Math.round(partNumber), {
+          hookTitle: typeof req.body?.hookTitle === 'string' ? req.body.hookTitle : undefined,
+          text: typeof req.body?.text === 'string' ? req.body.text : undefined,
+          emotion: typeof req.body?.emotion === 'string' ? req.body.emotion : undefined,
+        });
+        if (!result) {
+          res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ ok: true, success: true, ...result });
+      } catch (err) {
+        res.status(409).json({
+          ok: false,
+          error: (err as Error)?.message || 'No se pudo renderizar el Hook B',
+        });
+      }
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/projects/:id/parts/:partNumber/cover-png',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      const partNumber = Number(req.params.partNumber);
+      if (!isValidCineStudioProjectId(id) || !Number.isFinite(partNumber) || partNumber < 1 || partNumber > 6) {
+        res.status(400).json({ ok: false, error: 'Parámetros de parte inválidos' });
+        return;
+      }
+      try {
+        const result = await exportProjectPartCoverPng(id, Math.round(partNumber));
+        if (!result) {
+          res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ ok: true, success: true, ...result });
+      } catch (err) {
+        res.status(409).json({
+          ok: false,
+          error: (err as Error)?.message || 'No se pudo generar la portada PNG',
+        });
+      }
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/projects/:id/viral-clips/:clipId/render',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      const clipId = String(req.params.clipId || '').trim();
+      if (!isValidCineStudioProjectId(id) || !clipId || clipId.length > 64) {
+        res.status(400).json({ ok: false, error: 'Parámetros de clip viral inválidos' });
+        return;
+      }
+      req.setTimeout(180_000);
+      res.setTimeout(180_000);
+      try {
+        const result = await renderProjectViralClips(id, clipId === 'all' ? undefined : clipId);
+        if (!result) {
+          res.status(404).json({ ok: false, error: 'Proyecto no encontrado' });
+          return;
+        }
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ ok: true, success: true, ...result });
+      } catch (err) {
+        res.status(409).json({
+          ok: false,
+          error: (err as Error)?.message || 'No se pudo renderizar el clip viral',
+        });
+      }
     })
   );
 }

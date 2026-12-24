@@ -127,7 +127,7 @@ describe('CineStudio Pro 3.0 — Simplified Lightweight Workflow', () => {
 
     const promptText = await zip.file('PROMPT_MAESTRO.md')?.async('string');
     expect(promptText).toContain('lightweight_research');
-    expect(promptText).toContain('NUNCA');
+    expect(promptText).toContain('JAMÁS');
     expect(promptText).toContain('research_inferred');
 
     const exampleText = await zip.file('example_v3.json')?.async('string');

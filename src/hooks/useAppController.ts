@@ -126,6 +126,7 @@ export function useAppController() {
     } catch {
       // ignore
     }
+    if (isNotFoundPageRef.current) return;
     const { locale: pathLocale } = extractUrlLocalePrefix(window.location.pathname);
     if (lang !== 'es' && pathLocale !== lang) {
       const currentFull = `${window.location.pathname}${window.location.search}`;
@@ -184,7 +185,18 @@ export function useAppController() {
     Boolean(initialRoute.isMotionCamPage)
   );
   const motionCamPairCode = initialRoute.motionCamPairCode || '';
+  const [isNotFoundPage, setIsNotFoundPage] = useState<boolean>(Boolean(initialRoute.isNotFound));
+  const [notFoundState, setNotFoundState] = useState<{
+    pathname: string;
+    reason: 'external_reserved' | 'unknown_route';
+  }>(() => ({
+    pathname: typeof window !== 'undefined' ? window.location.pathname : '/',
+    reason: initialRoute.notFoundReason || 'unknown_route',
+  }));
+  const isNotFoundPageRef = useRef<boolean>(isNotFoundPage);
+  isNotFoundPageRef.current = isNotFoundPage;
   const initialDeepLinkGame =
+    !initialRoute.isNotFound &&
     !initialRoute.isTvMode &&
     !initialRoute.isTvPairLobby &&
     !initialRoute.isAdsPage &&
@@ -300,6 +312,7 @@ export function useAppController() {
     typeof window !== 'undefined' &&
     isTizenTvRuntime() &&
     !effectiveInitialRoom &&
+    !initialRoute.isNotFound &&
     !initialRoute.isTvPairLobby &&
     !initialRoute.isAdsPage &&
     !initialRoute.isAdminPage &&
@@ -514,6 +527,7 @@ export function useAppController() {
     hasEnteredAppRef,
     manualLobbyStayRef: roomState.manualLobbyStayRef,
     isTvPairLobbyRef: roomState.isTvPairLobbyRef,
+    isNotFoundPageRef,
     setAuthUser,
     setAuthLoading,
     setSavedRooms,
@@ -941,6 +955,9 @@ export function useAppController() {
     setIsSamsungPage,
     isWebOsPage,
     setIsWebOsPage,
+    isNotFoundPage,
+    setIsNotFoundPage,
+    setNotFoundState,
     enterWorld,
     setForcedOpenGame: roomState.setForcedOpenGame,
     setIsInActiveGame: roomState.setIsInActiveGame,
@@ -1106,8 +1123,28 @@ export function useAppController() {
     }
   }, [inRoom, sessionMode, lifecycle]);
 
+  const handleGoHomeFromNotFound = useCallback(() => {
+    setIsNotFoundPage(false);
+    setNotFoundState({ pathname: '/', reason: 'unknown_route' });
+    roomState.manualLobbyStayRef.current = false;
+    setInRoom(false);
+    setRoomId('');
+    setRoomName('');
+    setIsTvMode(false);
+    setIsTvPairLobby(false);
+    setActiveWorld('entry');
+    roomState.setCatalogSection('home');
+    roomState.setMobileTab('home');
+    setSessionMode('solo');
+    setHasEnteredApp(true);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ __riffanGuard: 'root', __depth: 0 }, '', '/');
+    }
+  }, [roomState, setActiveWorld, setSessionMode, setHasEnteredApp]);
+
   const { exitToastVisible, triggerBackStep } = useAppNavigationHistory({
     enabled:
+      !isNotFoundPage &&
       !isTvMode &&
       !isTvPairLobby &&
       !isAdsPageOpen &&
@@ -1160,6 +1197,7 @@ export function useAppController() {
     isSamsungPage, setIsSamsungPage, isWebOsPage, setIsWebOsPage, isControllerPage, setIsControllerPage, controllerPairCode,
     isCastPage, setIsCastPage, castPairCode,
     isMotionCamPage, setIsMotionCamPage, motionCamPairCode,
+    isNotFoundPage, notFoundState, handleGoHomeFromNotFound,
     setTvAuthToken, savedRooms,
     pinPromptState, tvClaimStatus, smartTvModalOpen, setSmartTvModalOpen, showIntro, setShowIntro,
     introWithSound, setIntroWithSound, showWatchlistOnly, setShowWatchlistOnly, showVoiceAssistant,

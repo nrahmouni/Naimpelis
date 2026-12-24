@@ -63,7 +63,7 @@ export function App() {
     authUser, authLoading,
     isTvMode, isTvPairLobby, isAdsPageOpen,
     isAdminPage, isSamsungPage, isWebOsPage,
-    isControllerPage, isCastPage, isMotionCamPage,
+    isControllerPage, isCastPage, isMotionCamPage, isNotFoundPage,
     tvClaimStatus, setSmartTvModalOpen,
     quickPool, liveScores, reducedMotion, activeWorld,
     cineTab, setCineTab,
@@ -256,7 +256,7 @@ export function App() {
   }, [friendNoticeTimerRef, setFriendAddedNotice]);
 
   const isEarlyRoute =
-    isMotionCamPage || isCastPage || isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
+    isNotFoundPage || isMotionCamPage || isCastPage || isControllerPage || isSamsungPage || isWebOsPage || isAdminPage || showDesignSystem || isAdsPageOpen || isTvPairLobby || (!inRoom && !hasEnteredApp) || isTvMode;
 
   const isStadiumOverlayOpen = Boolean(
     !isEarlyRoute &&

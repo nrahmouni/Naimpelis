@@ -19,6 +19,7 @@ export function resolveInitialRoomSetup(
   const initialUrlRoom = initialRoute.roomId;
   const initialAutoRoom =
     !initialUrlRoom &&
+    !initialRoute.isNotFound &&
     isGoogleTvApp &&
     !initialRoute.isTvPairLobby &&
     !initialRoute.isAdsPage

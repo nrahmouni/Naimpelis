@@ -129,7 +129,7 @@ export function useRoomLifecycleActions(p: UseRoomLifecycleActionsParams) {
         window.history.replaceState(
           { ...(window.history.state || {}), naimInRoom: true },
           '',
-          `/${encodeURIComponent(targetRoomId)}`
+          `/room/${encodeURIComponent(targetRoomId)}`
         );
       } else if (deepLinkGame) {
         try {

@@ -584,10 +584,10 @@ describe('Screenplay Intelligence Engine — In Time (2011)', () => {
         relevanceScore: 88,
       },
     });
-    expect(prompt).toContain('15.');
-    expect(prompt).toContain('frame_verified');
-    expect(prompt).toContain('~70% / ~30%');
-    expect(prompt).toContain('subtitleTimelineSummary');
+    expect(prompt).toContain('10.');
+    expect(prompt).toContain('research_inferred');
+    expect(prompt).toContain('70% narración / 30% clips explosivos');
+    expect(prompt).toContain('dialoguePeaks');
 
     const example = buildCineStudioV3MinimalExample({ title: 'In Time', year: '2011', lang: 'ES' });
     const validation = validateCineStudioV3Script(example);

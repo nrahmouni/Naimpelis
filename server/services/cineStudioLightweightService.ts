@@ -22,6 +22,13 @@ import type {
   CineStudioSourceFailureCode,
   CineStudioSourceOption,
 } from '../../shared/cineStudioSourceResolver';
+import type {
+  CineStudioDialoguePeak,
+  CineStudioDubbingVariant,
+  CineStudioExportProfile,
+  CineStudioReframeMode,
+} from '../../shared/cineStudioTypes';
+import type { CineStudioV2Framing } from '../../shared/cineStudioV2';
 import { ENV, ROOT_DIR } from '../config/env';
 import { FFMPEG_BIN, FFPROBE_BIN } from '../routes/proxies/proxyUtils';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard';
@@ -31,6 +38,11 @@ import {
   sanitizeMediaUrlForLog,
 } from './cineStudioMediaCacheService';
 import { applySrtOffsetAndDrift, parseSrtToCuesMs } from './cineStudioReferencePackService';
+import {
+  calibrateSrtAgainstVideoAudio,
+  extractSrtDialoguePeaks,
+  parseSrtCuesRobust,
+} from './srtAutoCalibrationService';
 import {
   estimateTextTokens,
   type ScreenplayContextMode,
@@ -137,6 +149,28 @@ export interface BuildLightweightPackOptions {
   imdbId?: string;
   director?: string;
   writer?: string;
+  voiceId?: string;
+  dubbingVariant?: CineStudioDubbingVariant;
+  reframeMode?: CineStudioReframeMode;
+  targetNarrationRatio?: number;
+  targetClipRatio?: number;
+  exportProfile?: CineStudioExportProfile;
+  includeViralClips?: boolean;
+  viralClipCount?: number;
+  includeHookB?: boolean;
+  hideMovieTitleInSeo?: boolean;
+  syncConfidence?: number;
+  sourceHeadersArgs?: string[];
+  audioStreamIndex?: number;
+  autoPreCalibrate?: boolean;
+}
+
+function mapReframeModeToV2Framing(mode?: CineStudioReframeMode): CineStudioV2Framing {
+  if (mode === 'full_vertical') return 'full_vertical';
+  if (mode === 'cinematic_hybrid') return 'cinematic_hybrid';
+  if (mode === 'letterbox_blur') return 'blurred_background';
+  if (mode === 'letterbox_black') return 'original_cinema';
+  return 'smart_crop';
 }
 
 export interface LightweightPackManifest {
@@ -603,10 +637,24 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
   const title = String(opts.title || 'Película').trim() || 'Película';
   const year = opts.year ? String(opts.year).trim() : undefined;
   const mediaType: 'movie' | 'tv' = opts.mediaType === 'tv' ? 'tv' : 'movie';
-  const partCount = Math.max(1, Math.min(6, Math.round(opts.partCount || 3)));
+  const exportProfile: CineStudioExportProfile =
+    opts.exportProfile ||
+    (typeof opts.targetPartDurationSec === 'number' && opts.targetPartDurationSec >= 65
+      ? 'classic'
+      : 'viral_growth_55s');
+  const includeViralClips = opts.includeViralClips !== false;
+  const viralClipCount = Math.max(1, Math.min(3, opts.viralClipCount ?? 3));
+  const includeHookB = opts.includeHookB !== false;
+  const hideMovieTitleInSeo = opts.hideMovieTitleInSeo !== false;
+  const partCount = Math.max(
+    1,
+    Math.min(6, Math.round(opts.partCount || (exportProfile === 'viral_growth_55s' ? 4 : 3)))
+  );
+  const defaultPartDur =
+    exportProfile === 'viral_growth_55s' ? 55 : exportProfile === 'viral_standard_75s' ? 75 : 75;
   const targetPartDurationSec = Math.max(
-    60,
-    Math.min(90, Math.round(opts.targetPartDurationSec || 75))
+    40,
+    Math.min(120, Math.round(opts.targetPartDurationSec || defaultPartDur))
   );
   const resolution: '720x1280' | '1080x1920' =
     opts.resolution === '1080x1920' ? '1080x1920' : '720x1280';
@@ -624,6 +672,7 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
 
   const rawSrt = String(opts.srtText || '').trim();
   const parsedCues = rawSrt ? parseSrtToCuesMs(rawSrt) : [];
+  const robustCues = rawSrt ? parseSrtCuesRobust(rawSrt) : [];
   const lastCueEndMs = parsedCues.length ? parsedCues[parsedCues.length - 1].endMs : undefined;
   const effectiveDurationMs =
     typeof opts.durationMs === 'number' && Number.isFinite(opts.durationMs) && opts.durationMs > 1000
@@ -632,6 +681,13 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
   const durationFormatted = effectiveDurationMs
     ? formatMsToTimestamp(effectiveDurationMs)
     : undefined;
+  const dialoguePeaks: CineStudioDialoguePeak[] =
+    robustCues.length >= 4
+      ? extractSrtDialoguePeaks(robustCues, {
+          durationSec: effectiveDurationMs ? effectiveDurationMs / 1000 : undefined,
+          maxPeaks: 12,
+        })
+      : [];
 
   const needsAlignedSrt =
     parsedCues.length > 0 && (srtOffsetMs !== 0 || Math.abs(srtDriftRatio - 1.0) > 0.0001);
@@ -711,6 +767,17 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     screenplayBundle?.qualityReport.contextModeLabel ||
     (rawSrt ? 'Modo C — Contexto ligero (SRT + investigación)' : 'Modo D — Contexto limitado (únicamente SRT)');
 
+  const effectiveFraming = mapReframeModeToV2Framing(opts.reframeMode);
+  const defaultNarRatio = exportProfile === 'viral_growth_55s' ? 0.8 : 0.7;
+  const targetNarRatio =
+    typeof opts.targetNarrationRatio === 'number' && Number.isFinite(opts.targetNarrationRatio)
+      ? Math.max(0.2, Math.min(0.95, Number(opts.targetNarrationRatio.toFixed(2))))
+      : defaultNarRatio;
+  const targetClipRatio =
+    typeof opts.targetClipRatio === 'number' && Number.isFinite(opts.targetClipRatio)
+      ? Math.max(0.05, Math.min(0.8, Number(opts.targetClipRatio.toFixed(2))))
+      : Number((1 - targetNarRatio).toFixed(2));
+
   const masterPrompt = buildCineStudioV3MasterPrompt({
     title,
     year,
@@ -718,13 +785,26 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     season: opts.season,
     episode: opts.episode,
     partCount,
+    exportProfile,
+    includeViralClips,
+    viralClipCount,
+    includeHookB,
+    hideMovieTitleInSeo,
+    dialoguePeaks,
     targetPartDurationSec,
     lang: opts.lang,
+    dubbingVariant: opts.dubbingVariant,
+    voiceId: opts.voiceId,
+    framing: effectiveFraming,
+    targetNarrationRatio: targetNarRatio,
+    targetClipRatio,
     spoilerFree: opts.spoilerFree,
     resolution,
     durationMs: effectiveDurationMs,
     fps: opts.fps,
     srtOffsetMs,
+    srtDriftRatio,
+    syncConfidence: opts.syncConfidence,
     videoId: opts.videoId,
     sourceVideoUrl: publicSourceVideoUrl,
     srtFileName: rawSrt ? srtZipFileName : null,
@@ -750,10 +830,22 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     title,
     year,
     lang: opts.lang,
+    dubbingVariant: opts.dubbingVariant,
+    voiceId: opts.voiceId,
+    framing: effectiveFraming,
+    resolution,
+    exportProfile,
+    includeViralClips,
+    includeHookB,
+    hideMovieTitleInSeo,
+    targetPartDurationSec,
+    targetNarrationRatio: targetNarRatio,
+    targetClipRatio,
     durationMs: effectiveDurationMs,
     fps: opts.fps,
     videoId: opts.videoId,
     srtOffsetMs,
+    srtDriftRatio,
     mode: includeVisualRefs ? 'visual_pack' : 'lightweight_research',
   });
 
@@ -827,16 +919,26 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
       ...(lastCueEndMs ? { lastCueEndMs, lastCueEndFormatted: formatMsToTimestamp(lastCueEndMs) } : {}),
       srtOffsetMs,
       srtDriftRatio,
+      ...(typeof opts.syncConfidence === 'number' ? { syncConfidence: opts.syncConfidence } : {}),
     },
     ...(subtitleTimelineSummary.length > 0 ? { subtitleTimelineSummary } : {}),
+    ...(dialoguePeaks.length > 0 ? { dialoguePeaks } : {}),
     exportDefaults: {
+      exportProfile,
+      includeViralClips,
+      viralClipCount,
+      includeHookB,
+      hideMovieTitleInSeo,
       partCount,
       targetPartDurationSec,
       resolution,
       aspectRatio: '9:16',
+      framing: effectiveFraming,
+      ...(opts.dubbingVariant ? { dubbingVariant: opts.dubbingVariant } : {}),
+      ...(opts.voiceId ? { voiceId: opts.voiceId } : {}),
       normalizeLUFS: -14,
-      targetNarrationRatio: 0.7,
-      targetClipRatio: 0.3,
+      targetNarrationRatio: targetNarRatio,
+      targetClipRatio,
       hookStyle: 'cold_open_montage',
       audioProfile: 'neural_tts_and_dynamic_captions',
     },
@@ -1064,13 +1166,106 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
   };
 }
 
+function parseHeaderArgsToRecord(headerArgs?: string[]): Record<string, string> | undefined {
+  if (!headerArgs?.length) return undefined;
+  const out: Record<string, string> = {};
+  for (let i = 0; i < headerArgs.length - 1; i += 1) {
+    if (headerArgs[i] === '-headers') {
+      const lines = headerArgs[i + 1].split(/\r?\n/);
+      for (const line of lines) {
+        const idx = line.indexOf(':');
+        if (idx > 0) {
+          out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+        }
+      }
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * Runs a bounded (<9.5s) header FFprobe + 2-point VAD SRT cross-correlation when
+ * the caller didn't supply calibration metadata yet. Fails silently on timeout/error.
+ */
+export async function preCalibrateOptionsIfNeeded(
+  opts: BuildLightweightPackOptions
+): Promise<BuildLightweightPackOptions> {
+  if (opts.autoPreCalibrate === false) return opts;
+  const src = String(opts.sourceVideoUrl || '').trim();
+  const hasCalibration =
+    (typeof opts.srtOffsetMs === 'number' && opts.srtOffsetMs !== 0) ||
+    (typeof opts.syncConfidence === 'number' && opts.syncConfidence > 0);
+  if (!src || hasCalibration) return opts;
+
+  const isLocal = isLocalFilesystemPath(src);
+  const isHttp = /^https?:\/\//i.test(src);
+  if (!isLocal && !isHttp) return opts;
+  if (isHttp && !isLoopbackHttpUrl(src)) {
+    try {
+      await validateSafeOutboundUrl(src);
+    } catch {
+      return opts;
+    }
+  }
+
+  let nextOpts: BuildLightweightPackOptions = { ...opts };
+  const deadlineMs = 9_200;
+  const startedAt = Date.now();
+
+  try {
+    if (!nextOpts.durationMs || !nextOpts.fps) {
+      const probed = await probeLightweightMovieMetadata({
+        title: opts.title,
+        year: opts.year,
+        sourcePathOrUrl: src,
+        headersArgs: opts.sourceHeadersArgs,
+        timeoutMs: 4_000,
+      });
+      if (probed.durationMs && !nextOpts.durationMs) nextOpts.durationMs = probed.durationMs;
+      if (probed.fps && !nextOpts.fps) nextOpts.fps = probed.fps;
+      if (probed.width && !nextOpts.width) nextOpts.width = probed.width;
+      if (probed.height && !nextOpts.height) nextOpts.height = probed.height;
+    }
+
+    const rawSrt = String(opts.srtText || '').trim();
+    const cues = rawSrt ? parseSrtCuesRobust(rawSrt) : [];
+    const durSec = (nextOpts.durationMs || 0) / 1000;
+    const remainingMs = deadlineMs - (Date.now() - startedAt);
+    if (cues.length >= 12 && durSec >= 180 && remainingMs >= 2_500) {
+      const calPromise = calibrateSrtAgainstVideoAudio({
+        videoUrl: src,
+        cues,
+        videoDurationSec: durSec,
+        audioStreamIndex: opts.audioStreamIndex,
+        headers: parseHeaderArgsToRecord(opts.sourceHeadersArgs),
+      });
+      const timeoutPromise = new Promise<null>((resolve) =>
+        setTimeout(() => resolve(null), remainingMs)
+      );
+      const cal = await Promise.race([calPromise, timeoutPromise]);
+      if (cal && cal.syncConfidence >= 0.2) {
+        nextOpts = {
+          ...nextOpts,
+          srtOffsetMs: cal.srtOffsetMs,
+          srtDriftRatio: cal.srtDriftRatio,
+          syncConfidence: cal.syncConfidence,
+        };
+      }
+    }
+  } catch {
+    // Never block LightPack export on remote stream probing failures
+  }
+  return nextOpts;
+}
+
 /**
  * Instantly packages a Lightweight Script Pack (.ZIP) with zero video downloads and zero frame extraction.
  */
 export async function buildLightweightScriptPackZip(
   opts: BuildLightweightPackOptions
 ): Promise<LightweightPackResult> {
-  const contents = buildLightweightPackContents(opts);
+  const calibratedOpts = await preCalibrateOptionsIfNeeded(opts);
+  const contents = buildLightweightPackContents(calibratedOpts);
 
   const zip = new JSZip();
   const draftManifest = contents.buildManifest(0);
@@ -1098,6 +1293,16 @@ export async function buildLightweightScriptPackZip(
 
   const fileName = `CineStudio_LightPack_${contents.safeBase}.zip`;
   return { zipBuffer, fileName, manifest: contents.buildManifest(zipBuffer.length) };
+}
+
+/**
+ * Async Markdown LightPack builder that pre-calibrates SRT offset/drift (<9.5s) before generating PROMPT_MAESTRO.md.
+ */
+export async function buildLightweightScriptPackMarkdownAsync(
+  opts: BuildLightweightPackOptions
+): Promise<LightweightPackMarkdownResult> {
+  const calibratedOpts = await preCalibrateOptionsIfNeeded(opts);
+  return buildLightweightScriptPackMarkdown(calibratedOpts);
 }
 
 /**

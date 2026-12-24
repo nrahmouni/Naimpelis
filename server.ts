@@ -68,6 +68,7 @@ import { registerCastRoutes } from './server/routes/castRoutes.ts';
 import { registerPushRoutes } from './server/routes/pushRoutes.ts';
 import { registerClipsRoutes } from './server/routes/clipsRoutes.ts';
 import { registerCineStudioRoutes } from './server/routes/cineStudioRoutes.ts';
+import { cleanupOrphanCineStudioTempDirs } from './server/services/cineStudioProjectService.ts';
 import { registerMarketingRoutes } from './server/routes/marketingRoutes.ts';
 import { registerDriveStreamRoutes } from './server/routes/driveStreamRoutes.ts';
 import { SPANISH_TDT_CHANNELS } from './server/data/tdtChannels.ts';
@@ -716,6 +717,7 @@ async function startServer() {
     nodeEnv: ENV.nodeEnv,
     onStarted: (handle) => {
       warmupHandle = handle;
+      void cleanupOrphanCineStudioTempDirs().catch(() => {});
     },
   });
 }

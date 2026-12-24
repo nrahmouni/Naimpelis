@@ -51,9 +51,9 @@ describe('Creator Studio workspace', () => {
       )
     );
     expect(button('Película y SRT').getAttribute('aria-current')).toBe('step');
-    expect(button('Paquete ligero IA').disabled).toBe(false);
+    expect(button('Paquete IA').disabled).toBe(false);
     expect(button('Importar guion').disabled).toBe(false);
-    expect(button('Revisar y renderizar').disabled).toBe(true);
+    expect(button('Revisar y exportar').disabled).toBe(true);
   });
 
   it('requires explicit deletion confirmation and keeps the selected workflow actionable', () => {
@@ -109,7 +109,7 @@ describe('Creator Studio workspace', () => {
     });
     expect(host.querySelector('#cinestudio-target-fps')).toBeTruthy();
     expect(host.querySelector('#cinestudio-max-part-mb')).toBeTruthy();
-    expect(host.textContent).toContain('Cero IA interna');
+    expect(host.textContent).toContain('.MD o .ZIP ligero');
   });
 });
 

@@ -20,6 +20,7 @@ import { NaimcineIntro } from './NaimcineIntro';
 import { LobbyScreen } from './LobbyScreen';
 import { RoomPinPromptModal } from './RoomPinPromptModal';
 import { OfflineIndicator } from './PWAInstallPrompt';
+import { NotFoundPage } from './NotFoundPage';
 import { socketService } from '../services/socket';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 
@@ -72,6 +73,9 @@ interface AppEarlyRouteViewProps {
   castPairCode?: string;
   isMotionCamPage: boolean;
   motionCamPairCode?: string;
+  isNotFoundPage: boolean;
+  notFoundState: { pathname: string; reason: 'external_reserved' | 'unknown_route' };
+  onGoHomeFromNotFound: () => void;
   isTvPairLobby: boolean;
   inRoom: boolean;
   hasEnteredApp: boolean;
@@ -162,6 +166,9 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
   castPairCode,
   isMotionCamPage,
   motionCamPairCode,
+  isNotFoundPage,
+  notFoundState,
+  onGoHomeFromNotFound,
   isTvPairLobby,
   inRoom,
   hasEnteredApp,
@@ -265,7 +272,7 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
           onExit={() => {
             setIsMotionCamPage(false);
             if (typeof window !== 'undefined') {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
+              window.history.replaceState({}, '', inRoom && roomId ? `/room/${encodeURIComponent(roomId)}` : '/');
             }
           }}
         />
@@ -282,7 +289,7 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
           onExit={() => {
             setIsCastPage(false);
             if (typeof window !== 'undefined') {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
+              window.history.replaceState({}, '', inRoom && roomId ? `/room/${encodeURIComponent(roomId)}` : '/');
             }
           }}
         />
@@ -303,7 +310,7 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
           onExit={() => {
             setIsControllerPage(false);
             if (typeof window !== 'undefined') {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
+              window.history.replaceState({}, '', inRoom && roomId ? `/room/${encodeURIComponent(roomId)}` : '/');
             }
           }}
         />
@@ -322,7 +329,7 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
               (window.location.pathname.toLowerCase().startsWith('/samsung') ||
                 window.location.search.includes('samsung=1'))
             ) {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
+              window.history.replaceState({}, '', inRoom && roomId ? `/room/${encodeURIComponent(roomId)}` : '/');
             }
           }}
           onOpenTvReceiver={() => {
@@ -346,7 +353,7 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
               (/^\/(webos|lg)\b/i.test(window.location.pathname) ||
                 window.location.search.includes('webos=1'))
             ) {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
+              window.history.replaceState({}, '', inRoom && roomId ? `/room/${encodeURIComponent(roomId)}` : '/');
             }
           }}
           onOpenTvReceiver={() => {
@@ -371,7 +378,7 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
               typeof window !== 'undefined' &&
               window.location.pathname.toLowerCase().startsWith('/admin')
             ) {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
+              window.history.replaceState({}, '', inRoom && roomId ? `/room/${encodeURIComponent(roomId)}` : '/');
             }
           }}
         />
@@ -389,7 +396,7 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
               typeof window !== 'undefined' &&
               window.location.pathname.toLowerCase().includes('/design-system')
             ) {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
+              window.history.replaceState({}, '', inRoom && roomId ? `/room/${encodeURIComponent(roomId)}` : '/');
             }
           }}
         />
@@ -408,7 +415,7 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
               (/^\/(ads|naimcine-ads)\b/i.test(window.location.pathname) ||
                 window.location.search.includes('ads=1'))
             ) {
-              window.history.replaceState({}, '', inRoom && roomId ? `/${roomId}` : '/');
+              window.history.replaceState({}, '', inRoom && roomId ? `/room/${encodeURIComponent(roomId)}` : '/');
             }
           }}
         />
@@ -437,6 +444,19 @@ export const AppEarlyRouteView: React.FC<AppEarlyRouteViewProps> = ({
             }}
           />
         </React.Suspense>
+      </MotionConfig>
+    );
+  }
+
+  if (isNotFoundPage) {
+    return (
+      <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
+        <NotFoundPage
+          lang={lang}
+          pathname={notFoundState.pathname}
+          isExternalReserved={notFoundState.reason === 'external_reserved'}
+          onGoHome={onGoHomeFromNotFound}
+        />
       </MotionConfig>
     );
   }

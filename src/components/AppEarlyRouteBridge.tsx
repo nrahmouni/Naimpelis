@@ -22,6 +22,9 @@ export const AppEarlyRouteBridge: React.FC<{
     castPairCode,
     isMotionCamPage,
     motionCamPairCode,
+    isNotFoundPage,
+    notFoundState,
+    handleGoHomeFromNotFound,
     isTvPairLobby,
     inRoom,
     hasEnteredApp,
@@ -90,6 +93,9 @@ export const AppEarlyRouteBridge: React.FC<{
       castPairCode={castPairCode}
       isMotionCamPage={isMotionCamPage}
       motionCamPairCode={motionCamPairCode}
+      isNotFoundPage={isNotFoundPage}
+      notFoundState={notFoundState}
+      onGoHomeFromNotFound={handleGoHomeFromNotFound}
       isTvPairLobby={isTvPairLobby}
       inRoom={inRoom}
       hasEnteredApp={hasEnteredApp}

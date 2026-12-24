@@ -586,7 +586,7 @@ describe('CineStudio Pro 3.0 — Schema, Reference Pack V3, QA Gate, Reframing &
       applyCamera: false,
       focus: { type: 'two_subjects', x: 0.5 },
     });
-    expect(twoSubjFilter).toContain('boxblur=');
+    expect(twoSubjFilter).not.toContain('boxblur=');
     expect(twoSubjFilter).toContain('[vbase]');
 
     // Test all 5 framing modes generate valid [vbase] graph
