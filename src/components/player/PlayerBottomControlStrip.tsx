@@ -321,7 +321,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
                         className="w-full min-h-11 px-3 rounded-xl hover:bg-[#9146FF]/15 text-left text-sm font-medium text-zinc-100 flex items-center gap-2.5 cursor-pointer transition-colors"
                       >
                         <Sparkles className="w-4 h-4 text-zinc-300 shrink-0" />
-                        <span>CineStudio Pro NLE</span>
+                        <span>CineStudio Pro</span>
                       </button>
                     )}
 

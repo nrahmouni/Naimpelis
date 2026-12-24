@@ -2523,9 +2523,7 @@ export function buildFramingVideoFilter(opts: {
     return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=${targetW}:${targetH}:max(0\\,min(iw-${targetW}\\,(iw-${targetW})*${focusPan.xFracExpr})):(ih-${targetH})/2${fgColorSuffix},setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
   }
 
-  if (aspectRatio === '9:16' && reframeMode === 'cinematic_hybrid') {
-    const hybridFgScaleW = Math.round((targetW * 1.58 * zoomFactor) / 2) * 2;
-    const hybridMaxH = Math.round((targetH * 0.68) / 2) * 2;
+  if (aspectRatio === '9:16' && (reframeMode === 'cinematic_hybrid' || reframeMode === 'letterbox_blur')) {
     const camFilter =
       opts.applyCamera && opts.camera && opts.camera !== 'static' && opts.camera !== 'auto'
         ? buildCameraMotionFilter({
@@ -2536,11 +2534,11 @@ export function buildFramingVideoFilter(opts: {
             fastMode: opts.fastCamera,
           })
         : '';
-    const fgPipeline = `[fg]scale=${hybridFgScaleW}:-2:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${hybridMaxH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${hybridMaxH}))/2${fgColorSuffix},setsar=1[fgsc];`;
+    const fgPipeline = `[fg]scale=${zoomW}:${zoomH}:force_original_aspect_ratio=decrease:flags=fast_bilinear,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2${fgColorSuffix},setsar=1[fgsc];`;
 
     return (
       `[0:v]${vPrep},split=2[bg][fg];` +
-      `[bg]scale=96:170:force_original_aspect_ratio=increase,crop=96:170,boxblur=6:1,eq=brightness=-0.18:saturation=0.80,scale=${targetW}:${targetH}:flags=fast_bilinear,setsar=1[bgblur];` +
+      `[bg]scale=96:170:force_original_aspect_ratio=increase,crop=96:170,boxblur=6:1,eq=brightness=-0.16:saturation=0.82,scale=${targetW}:${targetH}:flags=fast_bilinear,setsar=1[bgblur];` +
       fgPipeline +
       `[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`
     );
@@ -3138,7 +3136,7 @@ export async function renderCineStudioSceneClip(opts: {
       {
         startSec: effectiveStart,
         endSec: Number((effectiveStart + halfDur).toFixed(2)),
-        camera: opts.scene.cameraCue && opts.scene.cameraCue !== 'static' ? opts.scene.cameraCue : 'slow_zoom_in',
+        camera: opts.scene.cameraCue && opts.scene.cameraCue !== 'static' ? normalizeCameraModeV2(opts.scene.cameraCue) : 'slow_zoom_in',
         focus: baseFocus,
         framing: opts.scene.framingOverride || opts.project.reframeMode,
       },
@@ -3663,8 +3661,8 @@ export async function renderCineStudioSceneClip(opts: {
         );
         const rawHookTitle =
           opts.hookTitleOverride ||
-          partMetaRow?.tiktokHook ||
-          (opts.scene.partIndex === 0 ? opts.project.socialCopy?.hookTitle : '') ||
+          partMetaRow?.hookTitle ||
+          (opts.scene.partIndex === 0 ? opts.project.povHeaderText : '') ||
           '';
         const cleanHook = sanitizeClipText(rawHookTitle.toUpperCase(), 54);
         if (cleanHook) {
@@ -4671,9 +4669,9 @@ export async function concatNormalizedClipsWithMusicAndChapters(opts: {
     // Measure combined clip duration so ending fades & SFX offsets align accurately
     let totalPartDurSec = 0;
     for (const clipPath of validClips) {
-      const spec = await probeClipVideoSpec(clipPath).catch(() => null);
-      if (spec?.durationSec && Number.isFinite(spec.durationSec)) {
-        totalPartDurSec += spec.durationSec;
+      const dur = await probeClipDurationSec(clipPath).catch(() => null);
+      if (dur && Number.isFinite(dur)) {
+        totalPartDurSec += dur;
       }
     }
 
@@ -5922,18 +5920,8 @@ export async function renderViralClipStandalone(opts: {
       if (musicOk) musicBedPath = candidateMusic;
     }
 
-    const sfxEvents: CineStudioConcatSfxEvent[] =
-      opts.project.sfxEnabled === false
-        ? []
-        : [
-            { kind: 'hook_boom', atSec: 0 },
-            ...(timelineCursorSec >= 10
-              ? [{ kind: 'whoosh' as const, atSec: Number((timelineCursorSec * 0.48).toFixed(2)) }]
-              : []),
-            ...(timelineCursorSec >= 8
-              ? [{ kind: 'riser' as const, atSec: Math.max(2, Number((timelineCursorSec - 1.3).toFixed(2))) }]
-              : []),
-          ];
+    // Do not inject artificial SFX (hook_boom, whooshes, risers) per user instruction
+    const sfxEvents: CineStudioConcatSfxEvent[] = [];
 
     const qProf = CINESTUDIO_V3_EXPORT_PROFILES[opts.project.exportQualityProfile || 'light'];
     await concatNormalizedClipsWithMusicAndChapters({
@@ -6100,7 +6088,7 @@ export async function applyAiCopilotEditToProject(opts: {
   // Local editing commands
   if (/tiktok|reels|shorts|vertical|9:16|9\/16|90\s*s|f[aá]brica|viral/i.test(low)) {
     next.aspectRatio = '9:16';
-    next.reframeMode = 'smart_pan';
+    next.reframeMode = 'letterbox_blur';
     next.subtitlePreset = 'viral_karaoke';
     next.viralFactoryMode = true;
     next.partBannerStyle = 'top_bar_part_badge';

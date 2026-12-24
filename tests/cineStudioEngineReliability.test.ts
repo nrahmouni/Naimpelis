@@ -120,7 +120,7 @@ describe('CineStudio Pro 3.0 — Definitive Engine Reliability, Quality Gate & >
       partCount: 3,
       lang: 'ES',
     });
-    expect(prompt).toContain('60–90 s');
+    expect(prompt).toContain('50–60s');
     expect(prompt).not.toContain('~100 s');
     expect(prompt).toContain('720x1280');
 

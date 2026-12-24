@@ -113,8 +113,8 @@ describe('CineStudio Pro audio, voice, subtitle, framing, interleaving & addicti
     });
 
     expect(vf).toContain('[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2');
-    expect(vf).toContain('scale=1138:-2');
-    expect(vf).toContain('eq=brightness=-0.18:saturation=0.80');
+    expect(vf).toContain('force_original_aspect_ratio=decrease');
+    expect(vf).toContain('boxblur=6:1');
     expect(vf).not.toContain('color=#05060A');
   });
 
@@ -288,9 +288,9 @@ describe('CineStudio Pro audio, voice, subtitle, framing, interleaving & addicti
     });
     expect(promptEs).toContain(testUrl);
     expect(promptEs).toContain('CRONOLOGÍA MONÓTONA ESTRICTA');
-    expect(promptEs).toContain('ENCUADRE ÚNICO Y JSON PURO');
+    expect(promptEs).toContain('ENCUADRE CINEMATOGRÁFICO');
     expect(promptEs).toContain('frases completas del SRT');
-    expect(promptEs).toContain('smart_crop');
+    expect(promptEs).toContain('blurred_background');
 
     const promptEn = buildCineStudioV3MasterPrompt({
       title: 'The Odyssey',
@@ -301,8 +301,8 @@ describe('CineStudio Pro audio, voice, subtitle, framing, interleaving & addicti
       sourceVideoUrl: testUrl,
     });
     expect(promptEn).toContain(testUrl);
-    expect(promptEn).toContain('STRICT MONOTONIC CHRONOLOGY');
-    expect(promptEn).toContain('ONE CONSISTENT FRAMING');
+    expect(promptEn).toContain('CINEMATIC FRAMING');
+    expect(promptEn).toContain('blurred_background');
 
     const pack = await buildLightweightScriptPackZip({
       title: 'La Odisea',

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   AlertTriangle,
+  ArrowRight,
   Check,
   ChevronDown,
   ChevronUp,
@@ -118,11 +119,11 @@ const SUBTITLE_PRESETS: Array<{ id: CineStudioSubtitlePreset; label: string }> =
 ];
 
 const REFRAME_MODES: Array<{ id: CineStudioReframeMode; label: string }> = [
-  { id: 'cinematic_hybrid', label: 'Cinematic Hybrid (Recomendado)' },
-  { id: 'smart_pan', label: 'Smart Crop (Seguimiento)' },
-  { id: 'full_vertical', label: 'Full Vertical 9:16' },
-  { id: 'letterbox_blur', label: 'Blurred Background' },
+  { id: 'letterbox_blur', label: 'Cine Panorámico + Fondo Difuminado (Recomendado TikTok)' },
+  { id: 'cinematic_hybrid', label: 'Cinematic Hybrid (Espacio arriba y abajo)' },
   { id: 'letterbox_black', label: 'Original Cinema (Barras negras)' },
+  { id: 'smart_pan', label: 'Smart Pan (Recorte vertical)' },
+  { id: 'full_vertical', label: 'Full Vertical 9:16' },
 ];
 
 const PART_BANNER_STYLES: Array<{ id: CineStudioPartBannerStyle; label: string }> = [
@@ -284,7 +285,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [newSpoilerFree, setNewSpoilerFree] = useState(true);
   const [selectedVoiceId, setSelectedVoiceId] = useState<string>(defaultVoiceForLang('ES', 'es-ES'));
   const [voicePreviewBusy, setVoicePreviewBusy] = useState(false);
-  const [newReframeMode, setNewReframeMode] = useState<CineStudioReframeMode>('cinematic_hybrid');
+  const [newReframeMode, setNewReframeMode] = useState<CineStudioReframeMode>('letterbox_blur');
   const [newSubtitlePreset, setNewSubtitlePreset] = useState<CineStudioSubtitlePreset>('viral_karaoke');
   const [newResolution, setNewResolution] = useState<CineStudioResolution>('720p');
   const [newQualityProfile, setNewQualityProfile] = useState<CineStudioV3ExportQualityProfile>('light');
@@ -1414,8 +1415,29 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     try {
       const txt = await file.text();
       setExternalScriptJson(txt);
+      setRightsConfirmed(true);
     } catch {
       notify('No se pudo leer el archivo JSON.');
+    }
+  };
+
+  const handlePasteFromClipboard = async () => {
+    try {
+      if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) {
+        notify('La API del portapapeles no está disponible en este navegador. Pega el JSON en el cuadro de texto.');
+        return;
+      }
+      const text = await navigator.clipboard.readText();
+      if (!text || !text.trim()) {
+        notify('El portapapeles está vacío.');
+        return;
+      }
+      setExternalScriptJson(text.trim());
+      setRightsConfirmed(true);
+      triggerHaptic('light');
+      notify('Guion JSON pegado desde el portapapeles.');
+    } catch {
+      notify('No se pudo acceder al portapapeles. Pega el texto con Ctrl+V o pulsa "Subir .json".');
     }
   };
 
@@ -1725,7 +1747,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         exportProfile,
         endingMode: exportProfile === 'classic' ? 'fade_black' : 'cliffhanger_cut',
         hideMovieTitleInSeo,
-        sfxEnabled: true,
+        sfxEnabled: false,
         optimizeRepeatedCamera: true,
         separateParts: true,
         combinedVideo: false,
@@ -1883,7 +1905,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       exportProfile,
       endingMode: exportProfile === 'classic' ? 'fade_black' : 'cliffhanger_cut',
       hideMovieTitleInSeo,
-      sfxEnabled: true,
+      sfxEnabled: false,
       optimizeRepeatedCamera: true,
       separateParts: true,
       combinedVideo: false,
@@ -2037,6 +2059,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       };
     });
   }, [activeProject, hasUnrenderedChanges]);
+
+  const renderedViralClipsCount = useMemo(() => {
+    if (!activeProject?.outputs?.viralClips) return 0;
+    return activeProject.outputs.viralClips.filter((vc) => Boolean(vc.videoUrl)).length;
+  }, [activeProject?.outputs?.viralClips]);
 
   const handleCopyRawText = async (copyKey: string, text: string, successMsg: string) => {
     const clean = text.trim();
@@ -2478,6 +2505,29 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               )}
             </div>
 
+            {!chosenMovie && !movieQuery.trim() && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-[11px] text-zinc-500 font-medium mr-1">Populares:</span>
+                {(searchMediaKind === 'tv'
+                  ? ['Breaking Bad', 'Stranger Things', 'La Casa de Papel', 'The Last of Us']
+                  : ['In Time', 'Matrix', 'Dune', 'Oppenheimer', 'Interstellar', 'Batman']
+                ).map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setMovieQuery(tag);
+                      void runCatalogSearch(tag, searchMediaKind);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs text-zinc-300 hover:text-white cursor-pointer transition-colors"
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {chosenMovie && (
               <div className="p-2.5 rounded-xl bg-rose-500/12 border border-rose-500/35 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -2526,10 +2576,20 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      triggerHaptic('light');
+                      setMobileStep('pack');
+                    }}
+                    className="min-h-[40px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
+                  >
+                    <span>Paso 2: Generar Paquete →</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
                       setChosenMovie(null);
                       setMovieQuery('');
                     }}
-                    className="min-h-9 px-3 rounded-lg bg-white/[0.08] text-xs font-semibold text-zinc-200 cursor-pointer shrink-0"
+                    className="min-h-[40px] px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-xs font-semibold text-zinc-300 cursor-pointer shrink-0 transition-colors"
                   >
                     Cambiar
                   </button>
@@ -3261,6 +3321,60 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           {/* STEP 2 ONLY: Instant Lightweight Script Pack (.MD todo-en-uno + .ZIP) + Optional Collapsed Visual Pack */}
           {mobileStep === 'pack' && chosenMovie && (
             <div className="space-y-4">
+              {/* Accion Rapida: 1-Clic para Copiar Prompt o Descargar .MD */}
+              <div className="rounded-2xl bg-gradient-to-r from-emerald-950/40 via-[#0B0D14] to-purple-950/30 border border-emerald-400/35 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xl">
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 font-bold text-[11px] uppercase tracking-wide">
+                      Flujo Ágil · 1-Clic
+                    </span>
+                    <h3 className="text-base font-bold text-white">
+                      Lleva el Paquete a tu IA (ChatGPT / Claude / DeepSeek)
+                    </h3>
+                  </div>
+                  <p className="text-xs text-zinc-300 max-w-xl">
+                    Copia el Prompt Maestro o descarga el archivo <code className="text-emerald-300 font-mono">.MD</code> todo-en-uno y envíaselo a tu IA. Te responderá con el guion JSON V3 listo para pegar en el Paso 3.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyChatPrompt()}
+                    className={`min-h-[46px] px-5 rounded-xl border text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md ${
+                      promptCopied
+                        ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                        : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white hover:scale-[1.02]'
+                    }`}
+                  >
+                    {promptCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                    <span>{promptCopied ? '¡Prompt Maestro Copiado!' : '1-Clic: Copiar Prompt'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={downloadingLightFormat !== null}
+                    onClick={() => void handleDownloadLightweightPack('md')}
+                    className="min-h-[46px] px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    {downloadingLightFormat === 'md' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <FileText className="w-4 h-4 text-emerald-400" />
+                    )}
+                    <span>Descargar .MD</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setMobileStep('import');
+                    }}
+                    className="min-h-[46px] px-4 rounded-xl bg-purple-600/80 hover:bg-purple-500 border border-purple-400/40 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <span>Ir a Paso 3: Importar →</span>
+                  </button>
+                </div>
+              </div>
+
               {/* Perfil Viral y Opciones del Paquete */}
               <div className="rounded-xl bg-[#07080D] border border-white/[0.1] p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3628,13 +3742,23 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </div>
               </details>
 
-              <div className="flex justify-end">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() => setMobileStep('import')}
-                  className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  onClick={() => setMobileStep('create')}
+                  className="min-h-[46px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-semibold text-zinc-300 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
-                  <span>Ya tengo el JSON → Importar guion</span>
+                  <span>← Volver a Película y SRT</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic('light');
+                    setMobileStep('import');
+                  }}
+                  className="w-full sm:w-auto min-h-[48px] px-6 rounded-xl bg-purple-600 hover:bg-purple-500 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-lg"
+                >
+                  <span>Siguiente: Importar guion JSON →</span>
                 </button>
               </div>
             </div>
@@ -3645,10 +3769,28 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <div className="space-y-4">
               <div className="rounded-xl bg-[#07080D] border border-white/[0.1] p-4 space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <h4 className="text-sm font-bold text-white">
-                    Guion JSON V3 de tu IA externa
-                  </h4>
-                  <div className="flex items-center gap-2">
+                  <div className="space-y-0.5">
+                    <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                      <span>Guion JSON V3 de tu IA externa</span>
+                      {parsedExternalScriptState.kind === 'valid' && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-bold">
+                          ✓ Válido
+                        </span>
+                      )}
+                    </h4>
+                    <p className="text-xs text-zinc-400">
+                      Pega la respuesta con el JSON V3 o sube el archivo .json.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handlePasteFromClipboard()}
+                      className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 border border-emerald-400/40 text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors shadow-md"
+                    >
+                      <Copy className="w-4 h-4" />
+                      <span>1-Clic: Pegar portapapeles</span>
+                    </button>
                     <label className="min-h-[44px] px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] text-xs font-semibold text-white inline-flex items-center gap-2 cursor-pointer transition-colors whitespace-nowrap">
                       <Upload className="w-4 h-4" />
                       <span>Subir .json</span>
@@ -3690,30 +3832,43 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   const qaErrors = (pData.v3Issues || []).filter((i) => i.severity === 'error').length;
                   const qaWarnings = (pData.v3Issues || []).filter((i) => i.severity === 'warning').length;
                   return (
-                    <div className="px-4 py-3 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-xs text-emerald-100 space-y-1">
-                      <p className="font-semibold text-emerald-200 tabular-nums">
-                        ✓ Guion válido ·{' '}
-                        {pData.migratedFrom
-                          ? `V${pData.migratedFrom} → V3`
-                          : `JSON V${pData.schemaVersion}`}{' '}
-                        · {pData.parts.length}{' '}
-                        {pData.parts.length === 1 ? 'parte' : 'partes'} ·{' '}
-                        {pData.narratorCount} narraciones + {pData.clipCount} clips (~
-                        {formatSecClock(pData.estimatedDurationSec)})
-                      </p>
-                      <p className="text-xs text-zinc-300 tabular-nums">
-                        Perfil:{' '}
-                        <strong className="text-white">{effectiveProfile}</strong> · Gancho B (A/B):{' '}
-                        <strong className="text-sky-300">{hookBCount}</strong> · Clips virales:{' '}
-                        <strong className="text-rose-300">{viralClipCount}</strong> · Planos verificados:{' '}
-                        <strong className="text-emerald-300">
-                          {pData.verifiedShotsCount ?? 0}
-                        </strong>{' '}
-                        · Sin verificar:{' '}
-                        <strong className="text-amber-200">
-                          {pData.unverifiedShotsCount ?? 0}
-                        </strong>
-                      </p>
+                    <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-950/40 via-[#0C1210] to-[#0A0E18] border border-emerald-400/40 text-xs text-emerald-100 space-y-3 shadow-lg">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="w-5 h-5 rounded-full bg-emerald-500 text-black flex items-center justify-center font-bold text-xs shrink-0">✓</span>
+                          <span className="font-bold text-white text-sm">
+                            Guion JSON {pData.migratedFrom ? `V${pData.migratedFrom} → V3` : `V${pData.schemaVersion}`} Válido y Verificado
+                          </span>
+                        </div>
+                        <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold">
+                          Perfil: {effectiveProfile}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                        <div className="p-2.5 rounded-lg bg-black/40 border border-white/[0.08] text-center">
+                          <p className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">Partes</p>
+                          <p className="text-base font-extrabold text-white mt-0.5">{pData.parts.length}</p>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-black/40 border border-white/[0.08] text-center">
+                          <p className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">Duración Total</p>
+                          <p className="text-base font-extrabold text-emerald-300 font-mono mt-0.5">~{formatSecClock(pData.estimatedDurationSec)}</p>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-black/40 border border-white/[0.08] text-center">
+                          <p className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">Clips Virales</p>
+                          <p className="text-base font-extrabold text-amber-300 mt-0.5">{viralClipCount}</p>
+                        </div>
+                        <div className="p-2.5 rounded-lg bg-black/40 border border-white/[0.08] text-center">
+                          <p className="text-[10px] text-zinc-400 uppercase tracking-wider font-semibold">Gancho A/B</p>
+                          <p className="text-base font-extrabold text-sky-300 mt-0.5">{hookBCount}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 pt-1 border-t border-white/[0.06]">
+                        <span>{pData.narratorCount} narraciones · {pData.clipCount} clips de película</span>
+                        <span>Planos verificados: <strong className="text-emerald-300">{pData.verifiedShotsCount ?? 0}</strong></span>
+                      </div>
+
                       {(qaErrors > 0 || qaWarnings > 0) && (
                         <p className="text-xs text-amber-200 tabular-nums">
                           QA V3: {qaErrors} {qaErrors === 1 ? 'error' : 'errores'} · {qaWarnings}{' '}
@@ -3746,7 +3901,15 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 <span>Confirmo que tengo autorización para editar y publicar este material.</span>
               </label>
 
-              <div className="flex justify-end">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setMobileStep('pack')}
+                  className="min-h-[48px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.1] text-xs font-semibold text-zinc-300 inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <span>← Volver al Paquete / Prompt</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => void handleCreateStudioProject()}
@@ -3756,18 +3919,18 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     !rightsConfirmed ||
                     parsedExternalScriptState.kind === 'error'
                   }
-                  className="min-h-[50px] px-6 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-45 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-lg"
+                  className="min-h-[50px] px-7 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-sm font-bold inline-flex items-center justify-center gap-2.5 cursor-pointer transition-all shadow-lg hover:scale-[1.01]"
                 >
                   {analyzing ? (
                     <Loader2 className="w-5 h-5 animate-spin" />
                   ) : (
-                    <Zap className="w-5 h-5" />
+                    <Zap className="w-5 h-5 fill-white" />
                   )}
                   <span>
                     {analyzing
                       ? 'Preparando montaje…'
                       : parsedExternalScriptState.kind === 'valid'
-                        ? 'Importar guion y pasar a Revisar / Renderizar'
+                        ? `🚀 Importar y Pasar a Renderizar (${parsedExternalScriptState.parsed.parts.length} partes${parsedExternalScriptState.parsed.viralClips?.length ? ` + ${parsedExternalScriptState.parsed.viralClips.length} clips virales` : ''})`
                         : `Crear ${newPartCount} partes (automático)`}
                   </span>
                 </button>
@@ -3786,9 +3949,22 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <div className="rtv-studio-preview lg:col-span-5 rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-3.5 space-y-3">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-white truncate">
-                    Vista previa 9:16 · {activeProject.title}
-                  </span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerHaptic('light');
+                        setMobileStep('import');
+                      }}
+                      title="Volver a importar o ajustar el guion JSON"
+                      className="min-h-[28px] px-2.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-[11px] font-semibold text-zinc-300 shrink-0 cursor-pointer transition-colors"
+                    >
+                      ← Guion
+                    </button>
+                    <span className="text-xs font-bold text-white truncate">
+                      Vista previa 9:16 · {activeProject.title}
+                    </span>
+                  </div>
                   <span className="font-mono text-xs text-emerald-300 tabular-nums shrink-0">
                     {activePartCard
                       ? `${activePartCard.renderedPart ? '' : '~'}${formatSecClock(
@@ -3800,16 +3976,19 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
                   {partCards.map((c) => {
-                    const isCurrent = c.partIndex === activePartTab;
+                    const isCurrent = step4ExportTab === 'parts' && c.partIndex === activePartTab;
                     return (
                       <button
                         key={`tab-part-${c.partNumber}`}
                         type="button"
                         aria-pressed={isCurrent}
-                        onClick={() => handleSelectPartTab(c.partIndex)}
+                        onClick={() => {
+                          setStep4ExportTab('parts');
+                          handleSelectPartTab(c.partIndex);
+                        }}
                         className={`min-h-10 px-3 rounded-lg font-mono text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                           isCurrent
-                            ? 'bg-rose-600 text-white'
+                            ? 'bg-rose-600 text-white shadow'
                             : 'bg-[#07080D] border border-white/[0.1] text-zinc-300 hover:text-white'
                         }`}
                       >
@@ -3817,6 +3996,59 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       </button>
                     );
                   })}
+                  {activeProject.viralClips && activeProject.viralClips.length > 0 && (
+                    <>
+                      <span className="text-zinc-600 px-1 font-mono text-xs select-none" aria-hidden="true">|</span>
+                      {activeProject.viralClips.map((clip) => {
+                        const vcOut = activeProject.outputs.viralClips?.find(
+                          (o) => o.id === clip.id || o.rank === clip.rank
+                        );
+                        const isCurrent =
+                          step4ExportTab === 'viral_clips' &&
+                          Boolean(vcOut?.videoUrl) &&
+                          activeRenderedPartUrl === vcOut?.videoUrl;
+                        const cutsDur = clip.cuts.reduce(
+                          (sum, c) => sum + Math.max(0.5, c.endSec - c.startSec),
+                          0
+                        );
+                        const estSec = Math.max(
+                          1,
+                          Math.round(cutsDur / (activeProject.clipPlaybackRate || 1.04))
+                        );
+                        return (
+                          <button
+                            key={`tab-clip-${clip.id}`}
+                            type="button"
+                            aria-pressed={isCurrent}
+                            onClick={() => {
+                              setStep4ExportTab('viral_clips');
+                              if (vcOut?.videoUrl) {
+                                setActiveRenderedPartUrl(vcOut.videoUrl);
+                                setMonitorMode('rendered');
+                              }
+                            }}
+                            className={`min-h-10 px-3 rounded-lg font-mono text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
+                              isCurrent
+                                ? 'bg-amber-600 text-white shadow-md'
+                                : 'bg-[#07080D] border border-amber-500/35 text-amber-300 hover:text-white hover:border-amber-400'
+                            }`}
+                          >
+                            <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                            <span>Clip #{clip.rank}</span>
+                            {vcOut ? (
+                              <span className="text-[10px] text-emerald-300 font-normal">
+                                ({formatSecClock(vcOut.durationSec)})
+                              </span>
+                            ) : (
+                              <span className="text-[10px] opacity-70 font-normal">
+                                (~{estSec}s)
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -4340,35 +4572,105 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       </div>
                     </div>
                   )}
-                  <button
-                    type="button"
-                    disabled={!activeProject.scenes.length || renderStarting}
-                    onClick={() => void startRender()}
-                    className={`w-full min-h-[50px] px-4 rounded-xl text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shadow-lg transition-colors disabled:opacity-50 ${
-                      hasUnrenderedChanges && activeProject.status === 'completed'
-                        ? 'bg-amber-600 hover:bg-amber-500'
-                        : 'bg-rose-600 hover:bg-rose-500'
-                    }`}
-                  >
-                    {renderStarting ? (
-                      <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
-                    ) : (
-                      <RefreshCw className="w-4 h-4 shrink-0" />
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      disabled={!activeProject.scenes.length || renderStarting}
+                      onClick={() =>
+                        void startRender({
+                          renderScope:
+                            activeProject.viralClips && activeProject.viralClips.length > 0
+                              ? step4ExportTab === 'viral_clips'
+                                ? 'viral_clips'
+                                : 'all'
+                              : 'parts',
+                        })
+                      }
+                      className={`w-full min-h-[50px] px-4 rounded-xl text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer shadow-lg transition-colors disabled:opacity-50 ${
+                        step4ExportTab === 'viral_clips' && activeProject.viralClips && activeProject.viralClips.length > 0
+                          ? 'bg-amber-600 hover:bg-amber-500'
+                          : hasUnrenderedChanges && activeProject.status === 'completed'
+                            ? 'bg-amber-600 hover:bg-amber-500'
+                            : 'bg-rose-600 hover:bg-rose-500'
+                      }`}
+                    >
+                      {renderStarting ? (
+                        <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+                      ) : step4ExportTab === 'viral_clips' && activeProject.viralClips && activeProject.viralClips.length > 0 ? (
+                        <Flame className="w-4 h-4 shrink-0 text-amber-300" />
+                      ) : (
+                        <RefreshCw className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>
+                        {renderStarting
+                          ? renderRequestedPart
+                            ? `Iniciando Parte ${renderRequestedPart}…`
+                            : step4ExportTab === 'viral_clips' && activeProject.viralClips?.length
+                              ? `Iniciando ${activeProject.viralClips.length} clips virales…`
+                              : activeProject.viralClips && activeProject.viralClips.length > 0
+                                ? `Iniciando exportación (${activeProject.partCount} partes + ${activeProject.viralClips.length} clips)…`
+                                : `Iniciando exportación (${activeProject.partCount} partes)…`
+                          : step4ExportTab === 'viral_clips' && activeProject.viralClips && activeProject.viralClips.length > 0
+                            ? `Renderizar los ${activeProject.viralClips.length} Clips Virales MP4`
+                            : activeProject.status === 'failed'
+                              ? activeProject.viralClips && activeProject.viralClips.length > 0
+                                ? `Reintentar exportación (Partes + Clips Virales)`
+                                : `Reintentar exportación (${activeProject.partCount} partes MP4)`
+                              : activeProject.status === 'completed'
+                                ? hasUnrenderedChanges
+                                  ? activeProject.viralClips && activeProject.viralClips.length > 0
+                                    ? `Re-exportar Todo (${activeProject.partCount} partes + ${activeProject.viralClips.length} clips)`
+                                    : `Re-exportar ${activeProject.partCount} partes MP4`
+                                  : activeProject.viralClips && activeProject.viralClips.length > 0
+                                    ? `Actualizar Todo (${activeProject.partCount} partes + ${activeProject.viralClips.length} clips)`
+                                    : `Actualizar ${activeProject.partCount} partes MP4`
+                                : activeProject.viralClips && activeProject.viralClips.length > 0
+                                  ? `Exportar Todo (${activeProject.partCount} partes + ${activeProject.viralClips.length} clips virales)`
+                                  : `Exportar ${activeProject.partCount} partes MP4`}
+                      </span>
+                    </button>
+
+                    {activeProject.viralClips && activeProject.viralClips.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 px-1 pt-0.5 text-[11px]">
+                        {step4ExportTab === 'viral_clips' ? (
+                          <button
+                            type="button"
+                            disabled={!activeProject.scenes.length || renderStarting || isRendering}
+                            onClick={() => void startRender({ renderScope: 'all' })}
+                            className="text-zinc-400 hover:text-white underline cursor-pointer"
+                          >
+                            Exportar Todo (Partes + Clips)
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={!activeProject.scenes.length || renderStarting || isRendering}
+                            onClick={() => void startRender({ renderScope: 'parts' })}
+                            className="text-zinc-400 hover:text-white underline cursor-pointer"
+                          >
+                            Exportar solo las {activeProject.partCount} partes
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setStep4ExportTab((curr) => (curr === 'parts' ? 'viral_clips' : 'parts'))}
+                          className="text-amber-400 hover:text-amber-300 font-medium inline-flex items-center gap-1 cursor-pointer ml-auto"
+                        >
+                          {step4ExportTab === 'parts' ? (
+                            <>
+                              <Flame className="w-3 h-3" />
+                              <span>Ver Top 3 Clips Virales ({renderedViralClipsCount}/{activeProject.viralClips.length})</span>
+                            </>
+                          ) : (
+                            <>
+                              <Film className="w-3 h-3" />
+                              <span>Ver Partes del Resumen ({activeProject.partCount})</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     )}
-                    <span>
-                      {renderStarting
-                        ? renderRequestedPart
-                          ? `Iniciando Parte ${renderRequestedPart}…`
-                          : `Iniciando exportación (${activeProject.partCount} partes)…`
-                        : activeProject.status === 'failed'
-                          ? `Reintentar exportación (${activeProject.partCount} partes MP4)`
-                          : activeProject.status === 'completed'
-                            ? hasUnrenderedChanges
-                              ? `Re-exportar ${activeProject.partCount} partes MP4`
-                              : `Actualizar ${activeProject.partCount} partes MP4`
-                            : `Exportar ${activeProject.partCount} partes MP4`}
-                    </span>
-                  </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -4440,14 +4742,19 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     onClick={() => setStep4ExportTab('viral_clips')}
                     className={`min-h-[40px] px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer ${
                       step4ExportTab === 'viral_clips'
-                        ? 'bg-rose-600 text-white'
-                        : 'text-zinc-300 hover:text-white hover:bg-white/[0.05]'
+                        ? 'bg-amber-600 text-white shadow'
+                        : activeProject.viralClips && activeProject.viralClips.length > 0
+                          ? 'text-amber-300 hover:text-white hover:bg-amber-500/10 border border-amber-500/30'
+                          : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
                     }`}
                   >
-                    <Flame className="w-3.5 h-3.5 shrink-0" />
+                    <Flame className={`w-3.5 h-3.5 shrink-0 ${activeProject.viralClips?.length ? 'text-amber-400' : ''}`} />
                     <span className="tabular-nums">
-                      Top 3 Clips Virales ({activeProject.viralClips?.length || 0})
+                      Top 3 Clips Virales ({activeProject.viralClips?.length ? `${renderedViralClipsCount}/${activeProject.viralClips.length}` : '0'})
                     </span>
+                    {activeProject.viralClips && activeProject.viralClips.length > 0 && renderedViralClipsCount === activeProject.viralClips.length && (
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" title="Todos los clips listos" />
+                    )}
                   </button>
                 </div>
 
@@ -4923,6 +5230,32 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       </div>
                     ) : (
                       <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/25">
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-amber-200 inline-flex items-center gap-1.5">
+                              <Flame className="w-3.5 h-3.5 text-amber-400" />
+                              <span>Top {activeProject.viralClips.length} Clips Virales Independientes</span>
+                            </p>
+                            <p className="text-[11px] text-zinc-400">
+                              Formato 9:16 vertical con micro-ganchos de 2.5s y cortes dinámicos listos para TikTok.
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={isRendering || renderStarting || renderingViralClipId !== null}
+                              onClick={() => void startRender({ renderScope: 'viral_clips' })}
+                              className="min-h-[36px] px-3.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-45 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer shadow transition-colors"
+                            >
+                              {isRendering || renderingViralClipId !== null ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <RefreshCw className="w-3.5 h-3.5" />
+                              )}
+                              <span>Renderizar todos los clips ({activeProject.viralClips.length})</span>
+                            </button>
+                          </div>
+                        </div>
                         {activeProject.viralClips.map((clip) => {
                           const vcOut = activeProject.outputs.viralClips?.find(
                             (o) => o.id === clip.id || o.rank === clip.rank
@@ -5299,6 +5632,34 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         activeProject.scenes.length > 0 &&
         mobileStep === 'edit' && (
           <div className="space-y-4">
+            {activeProject.viralClips && activeProject.viralClips.length > 0 && (
+              <div className="rounded-2xl bg-gradient-to-r from-amber-500/15 via-rose-500/10 to-transparent border border-amber-500/35 p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0">
+                    <Flame className="w-4 h-4 text-amber-400" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-amber-200">
+                      Top {activeProject.viralClips.length} Clips Virales Independientes incluidos en este proyecto
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      Escenas independientes con gancho y audio dinámico. Puedes verlos y renderizarlos en el Paso 4.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStep4ExportTab('viral_clips');
+                    setMobileStep('parts');
+                  }}
+                  className="min-h-[34px] px-3 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow transition-colors ml-auto"
+                >
+                  <span>Ver clips en Exportación</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
             <section className="rounded-2xl bg-[#0B0C13] border border-white/[0.08] p-4 space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <div>
@@ -5496,6 +5857,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       label: 'Exportar vídeo combinado',
                       active: Boolean(activeProject.combinedVideo),
                       patch: { combinedVideo: !activeProject.combinedVideo },
+                    },
+                    {
+                      key: 'sfxEnabled',
+                      label: 'Sonidos artificiales (SFX)',
+                      active: Boolean(activeProject.sfxEnabled),
+                      patch: { sfxEnabled: !activeProject.sfxEnabled },
                     },
                   ] as const
                 ).map((item) => (

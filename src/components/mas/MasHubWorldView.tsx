@@ -172,7 +172,7 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
     },
     {
       id: 'cinestudio',
-      title: 'CineStudio Pro NLE',
+      title: 'CineStudio Pro',
       subtitle: pickLang(lang, {
         es: 'Analiza películas, edita escenas y exporta MP4 + ZIP',
         ca: 'Analitza pel·lícules, edita escenes i exporta MP4 + ZIP',
@@ -205,7 +205,7 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
   const deviceAndSystemActions = [
     {
       id: 'cinestudio-pro-launch',
-      title: 'CineStudio Pro NLE · Nuevo Montaje',
+      title: 'CineStudio Pro · Nuevo Montaje',
       subtitle: pickLang(lang, {
         es: 'Timeline multipista, voz neural, karaoke .ass y descarga HD',
         ca: 'Timeline multipista, veu neural, karaoke .ass i descàrrega HD',

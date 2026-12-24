@@ -147,7 +147,7 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
     },
     {
       id: 'cinestudio',
-      label: 'CineStudio Pro NLE',
+      label: 'CineStudio Pro',
       icon: Clapperboard,
     },
     {

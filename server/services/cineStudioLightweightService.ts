@@ -170,7 +170,8 @@ function mapReframeModeToV2Framing(mode?: CineStudioReframeMode): CineStudioV2Fr
   if (mode === 'cinematic_hybrid') return 'cinematic_hybrid';
   if (mode === 'letterbox_blur') return 'blurred_background';
   if (mode === 'letterbox_black') return 'original_cinema';
-  return 'smart_crop';
+  if (mode === 'smart_pan') return 'blurred_background';
+  return 'blurred_background';
 }
 
 export interface LightweightPackManifest {

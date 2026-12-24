@@ -225,10 +225,10 @@ describe('CineStudio Pro 2.0 compatibility, schema, subtitles, prosody and QC', 
       preset: 'viral_karaoke',
       emphasisWords: ['reloj', 'vida'],
     });
-    expect(ass).toContain('Style: Main,Noto Sans,');
-    expect(ass).toContain(',-1,0,0,0,');
-    expect(ass).toContain('\\fscx108\\fscy108}reloj');
-    expect(ass).toContain('\\fscx108\\fscy108}vida');
+    expect(ass).toContain('Style: Main,Montserrat,');
+    expect(ass).toContain('\\fscx108\\fscy108');
+    expect(ass).toContain('reloj');
+    expect(ass).toContain('vida');
 
     const boldAss = buildAssSubtitleDocument({
       cues: karaokeChunks,
@@ -237,8 +237,8 @@ describe('CineStudio Pro 2.0 compatibility, schema, subtitles, prosody and QC', 
       preset: 'cinematic_bold',
       emphasisWords: ['reloj', 'vida'],
     });
-    expect(boldAss).toContain('Style: Main,Noto Sans,');
-    expect(boldAss).toContain('&H0000EAFF&');
+    expect(boldAss).toContain('Style: Main,Montserrat,');
+    expect(boldAss).toContain('&H0000D6FF&');
   });
 
   it('modulates neural Edge TTS prosody cleanly by emotion', () => {

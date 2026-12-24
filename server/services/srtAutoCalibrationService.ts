@@ -221,7 +221,7 @@ async function extractMono8kPcmWindow(
   );
 
   return new Promise<Buffer>((resolve, reject) => {
-    const proc = spawn(ENV.ffmpegPath || 'ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const proc = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
     const chunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     const timeout = setTimeout(() => {

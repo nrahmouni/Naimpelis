@@ -331,7 +331,7 @@ export const DriveLibraryWorldView: React.FC<DriveLibraryWorldViewProps> = ({
             </span>
             <div className="min-w-0">
               <h3 className="text-sm font-extrabold text-white truncate">
-                CineStudio Pro NLE · Editor de Pelis y Resúmenes
+                CineStudio Pro · Editor de Pelis y Resúmenes
               </h3>
               <p className="text-xs text-zinc-300 truncate">
                 Timeline multipista, locución neural, karaoke .ass y descarga MP4/ZIP

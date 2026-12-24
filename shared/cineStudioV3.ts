@@ -845,7 +845,7 @@ export function mapV3FramingToReframeMode(
 ): CineStudioReframeMode {
   switch (framing) {
     case 'smart_crop':
-      return 'smart_pan';
+      return 'letterbox_blur';
     case 'full_vertical':
       return 'full_vertical';
     case 'cinematic_hybrid':
@@ -855,7 +855,7 @@ export function mapV3FramingToReframeMode(
     case 'original_cinema':
       return 'letterbox_black';
     default:
-      return 'smart_pan';
+      return 'letterbox_blur';
   }
 }
 
@@ -946,7 +946,7 @@ function normalizeCameraV3(cam: unknown): CineStudioCameraMode {
   return 'static';
 }
 
-function normalizeFramingV3(framing: unknown, fallback: CineStudioV2Framing = 'smart_crop'): CineStudioV2Framing {
+function normalizeFramingV3(framing: unknown, fallback: CineStudioV2Framing = 'blurred_background'): CineStudioV2Framing {
   if (typeof framing === 'string' && VALID_FRAMINGS.has(framing)) {
     return framing as CineStudioV2Framing;
   }
@@ -1007,7 +1007,7 @@ function normalizeV2VisualToV3(
  * without silently mutating legacy semantics or pretending unverified shots are verified.
  */
 export function migrateV2ToV3(v2: CineStudioV2Script): CineStudioV3Script {
-  const defaultFraming = normalizeFramingV3(v2.style?.framing, 'smart_crop');
+  const defaultFraming = normalizeFramingV3(v2.style?.framing, 'blurred_background');
   const v2CaptionStyle = v2.style?.captions;
   const mappedCaptionStyle: CineStudioV3CaptionsConfig['style'] =
     v2CaptionStyle === 'single_word_flash' ||
@@ -2931,7 +2931,7 @@ export function validateCineStudioV3Script(
     ...(sourceRef ? { sourceReference: sourceRef } : {}),
     ...(workingObj.style && typeof workingObj.style === 'object'
       ? { style: workingObj.style as CineStudioV3StyleConfig }
-      : { style: { aspectRatio: '9:16', resolution: '720x1280', framing: 'smart_crop', safeZone: 'tiktok' } }),
+      : { style: { aspectRatio: '9:16', resolution: '720x1280', framing: 'blurred_background', safeZone: 'tiktok' } }),
     captions: {
       ...DEFAULT_CINESTUDIO_V3_CAPTIONS,
       ...(captionsObj ? (captionsObj as CineStudioV3CaptionsConfig) : {}),
@@ -2955,7 +2955,7 @@ export function validateCineStudioV3Script(
       duckingAttackMs: 25,
       duckingReleaseMs: 280,
       clipPlaybackRate: 1.04,
-      sfxEnabled: true,
+      sfxEnabled: false,
       sfxVolume: 0.72,
       ...rawAudioObj,
     },
@@ -3057,7 +3057,7 @@ export function buildCineStudioV3MinimalExample(opts?: {
   const isEn = effectiveVariant.startsWith('en');
   const resolvedVoiceId =
     opts?.voiceId?.trim() || defaultVoiceForLang(opts?.lang || 'ES', effectiveVariant);
-  const resolvedFraming: CineStudioV2Framing = opts?.framing || 'smart_crop';
+  const resolvedFraming: CineStudioV2Framing = opts?.framing || 'blurred_background';
   const resolvedRes = opts?.resolution || '720x1280';
   const exportProfile: CineStudioExportProfile =
     opts?.exportProfile ||
@@ -3160,7 +3160,7 @@ export function buildCineStudioV3MinimalExample(opts?: {
       duckingAttackMs: 25,
       duckingReleaseMs: 280,
       clipPlaybackRate: 1.04,
-      sfxEnabled: true,
+      sfxEnabled: false,
       sfxVolume: 0.72,
     },
     export: {
@@ -3570,7 +3570,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
   const isEn = targetLangCode.startsWith('en');
   const targetVoiceId =
     opts.voiceId?.trim() || defaultVoiceForLang(opts.lang, targetLangCode);
-  const resolvedFraming: CineStudioV2Framing = opts.framing || 'smart_crop';
+  const resolvedFraming: CineStudioV2Framing = opts.framing || 'blurred_background';
   const resolution = opts.resolution || '720x1280';
   const exportProfile: CineStudioExportProfile =
     opts.exportProfile ||
@@ -3757,7 +3757,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       hideMovieTitleInSeo
         ? `9. **ANTI-SPOILER COMMENT-BAIT SEO**: Do NOT put the movie title inside \`tiktok.description\` or \`hookTitle\` when spoiler-hiding is enabled. Put a curiosity CTA in \`tiktok.pinnedComment\` (e.g. "Ask for the name below") and reveal the exact movie title inside \`tiktok.revealComment\`.`
         : `9. **TIKTOK SEO**: Include \`tiktok.description\` (<=280 chars), 5–8 valid \`#hashtags\`, and an engaging \`pinnedComment\` on every part and viral clip.`,
-      `10. **ONE CONSISTENT FRAMING**: Use \`"${resolvedFraming}"\` everywhere (never switch to blurred bars). Return ONLY valid raw JSON V3 (no markdown fences).`,
+      `10. **CINEMATIC FRAMING WITH AMBIENT TOP/BOTTOM SPACE**: Use \`"${resolvedFraming}"\` in style and visuals so the full widescreen composition of the movie remains visible without aggressive side-cropping, leaving clean ambient space at the top and bottom. Return ONLY valid raw JSON V3 (no markdown fences).`,
       ``,
       `## REFERENCE JSON V3 STRUCTURE`,
       minimalJson,
@@ -3802,7 +3802,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
     hideMovieTitleInSeo
       ? `9. **SEO ESTRATÉGICO ANTI-SPOILER (OCULTAR TÍTULO EN DESCRIPCIÓN)**: NO reveles el título de la película en \`hookTitle\` ni en \`tiktok.description\`. Pon un comentario fijado en \`tiktok.pinnedComment\` que invite a comentar/guardar para saber el título, y coloca el nombre real de la obra en \`tiktok.revealComment\`.`
       : `9. **SEO DE TIKTOK**: Incluye en cada parte y cada clip viral \`tiktok.description\` (<=280 chars), 5–8 \`#hashtags\` válidos y \`pinnedComment\` que incite a comentar.`,
-    `10. **ENCUADRE ÚNICO Y JSON PURO**: Usa \`"${resolvedFraming}"\` en TODOS los planos y clips sin alternar a barras difuminadas. Devuelve ÚNICAMENTE el JSON V3 válido sin bloques Markdown.`,
+    `10. **ENCUADRE CINEMATOGRÁFICO CON ESPACIO AMBIENTAL SUPERIOR/INFERIOR**: Usa \`"${resolvedFraming}"\` en style y visuals para mantener visible toda la composición panorámica de la película sin recortes laterales excesivos, dejando espacio ambiental difuminado arriba y abajo para título y subtítulos. Devuelve ÚNICAMENTE el JSON V3 válido sin bloques Markdown.`,
     ``,
     `## ESTRUCTURA DE REFERENCIA JSON V3`,
     minimalJson,

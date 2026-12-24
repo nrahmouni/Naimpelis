@@ -709,8 +709,8 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
       ? mapV3FramingToReframeMode(rawLayout as 'smart_crop' | 'full_vertical' | 'cinematic_hybrid' | 'blurred_background' | 'original_cinema')
       : mapAspectLayoutToReframeMode(rawLayout)
     : schemaVersion === '3.0'
-      ? 'smart_pan'
-      : 'cinematic_hybrid';
+      ? 'letterbox_blur'
+      : 'letterbox_blur';
   const aspectLayout: ParsedExternalRecapScript['aspectLayout'] =
     reframeMode === 'smart_pan'
       ? '9:16_smart_pan'
@@ -833,7 +833,7 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
           typeof audioObj.clipPlaybackRate === 'number' && Number.isFinite(audioObj.clipPlaybackRate)
             ? Math.max(0.95, Math.min(1.15, audioObj.clipPlaybackRate))
             : 1.04,
-        sfxEnabled: typeof audioObj.sfxEnabled === 'boolean' ? audioObj.sfxEnabled : true,
+        sfxEnabled: typeof audioObj.sfxEnabled === 'boolean' ? audioObj.sfxEnabled : false,
         sfxVolume:
           typeof audioObj.sfxVolume === 'number' && Number.isFinite(audioObj.sfxVolume)
             ? Math.max(0, Math.min(1.2, audioObj.sfxVolume))

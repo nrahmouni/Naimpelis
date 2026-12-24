@@ -1162,7 +1162,8 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     return (
       <WorldShell
         world="cinestudio"
-        title="CineStudio Pro NLE"
+        title="CineStudio Pro"
+        hideHeader
         lang={lang}
         sessionMode={sessionMode}
         onUpgradeSoloToParty={() =>

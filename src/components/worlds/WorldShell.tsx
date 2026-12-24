@@ -35,6 +35,7 @@ interface WorldShellProps {
   onShareWorld?: () => void;
   fullHeight?: boolean;
   className?: string;
+  hideHeader?: boolean;
   children: React.ReactNode;
 }
 
@@ -55,6 +56,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
   onShareWorld,
   fullHeight = false,
   className = '',
+  hideHeader = false,
   children,
 }) => {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -398,7 +400,7 @@ export const WorldShell: React.FC<WorldShellProps> = ({
       )}
 
       {/* Mobile More-Options Dropdown anchored cleanly below header trigger (no wasted row) */}
-      {!isMusicWorld && hasSecondaryActions && moreMenuOpen && (
+      {!isMusicWorld && world !== 'cinestudio' && !hideHeader && hasSecondaryActions && moreMenuOpen && (
         <div
           ref={mobileMoreMenuRef}
           className="lg:hidden fixed top-13 right-3 z-50"
@@ -431,6 +433,10 @@ export const WorldShell: React.FC<WorldShellProps> = ({
 
           // Eliminate empty black strip above bottom-nav worlds on mobile (< lg):
           // secondary actions (...) live cleanly in ClipboxTopBar on mobile.
+          if (hideHeader || world === 'cinestudio') {
+            return <h1 className="sr-only">{title}</h1>;
+          }
+
           const hideRowOnMobile =
             isBottomNavWorld && !hasInlineSearchTrigger && !quickActions;
 

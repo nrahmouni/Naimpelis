@@ -167,9 +167,9 @@ export const WORLD_SPECS: Record<WorldPortalKind, WorldSpec> = {
     ambient:
       'radial-gradient(ellipse 68% 54% at 50% 47%, rgba(145,70,255,0.26) 0%, rgba(56,189,248,0.14) 44%, rgba(6,7,12,0) 76%)',
     title: {
-      es: 'CineStudio Pro NLE',
-      ca: 'CineStudio Pro NLE',
-      en: 'CineStudio Pro NLE',
+      es: 'CineStudio Pro',
+      ca: 'CineStudio Pro',
+      en: 'CineStudio Pro',
       rif: 'CineStudio Pro',
       zh: 'CineStudio 专业剪辑',
     },

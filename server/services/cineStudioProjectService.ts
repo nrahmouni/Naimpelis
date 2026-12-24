@@ -576,12 +576,12 @@ function normalizeSubtitlePreset(raw: unknown): CineStudioSubtitlePreset {
 }
 
 function normalizeReframeMode(raw: unknown): CineStudioReframeMode {
-  if (raw === 'cinematic_hybrid') return 'cinematic_hybrid';
-  if (raw === 'full_vertical') return 'full_vertical';
-  if (raw === 'smart_pan') return 'smart_pan';
   if (raw === 'letterbox_blur') return 'letterbox_blur';
+  if (raw === 'cinematic_hybrid') return 'cinematic_hybrid';
   if (raw === 'letterbox_black') return 'letterbox_black';
-  return 'cinematic_hybrid';
+  if (raw === 'full_vertical') return 'full_vertical';
+  if (raw === 'smart_pan') return 'letterbox_blur';
+  return 'letterbox_blur';
 }
 
 function normalizeMusicMood(raw: unknown): CineStudioMusicMood {
@@ -1400,7 +1400,7 @@ async function buildInitialAnalyzingProject(
       typeof input.clipPlaybackRate === 'number' && Number.isFinite(input.clipPlaybackRate)
         ? Math.max(0.9, Math.min(1.25, input.clipPlaybackRate))
         : 1.04,
-    sfxEnabled: input.sfxEnabled !== false,
+    sfxEnabled: input.sfxEnabled === true,
     sfxVolume:
       typeof input.sfxVolume === 'number' && Number.isFinite(input.sfxVolume)
         ? Math.max(0.05, Math.min(0.65, input.sfxVolume))
@@ -4037,18 +4037,8 @@ async function executeRenderPipeline(
             });
             partCursorSec += d;
           }
-          const sfxEvents: CineStudioConcatSfxEvent[] =
-            project.sfxEnabled === false
-              ? []
-              : [
-                  { kind: 'hook_boom', atSec: 0 },
-                  ...(partCursorSec >= 12
-                    ? [{ kind: 'whoosh' as const, atSec: Number((partCursorSec * 0.5).toFixed(2)) }]
-                    : []),
-                  ...(partCursorSec >= 8
-                    ? [{ kind: 'riser' as const, atSec: Math.max(2, Number((partCursorSec - 1.3).toFixed(2))) }]
-                    : []),
-                ];
+          // Do not inject artificial SFX (hook_boom, whooshes, risers) per user instruction
+          const sfxEvents: CineStudioConcatSfxEvent[] = [];
 
           await concatNormalizedClipsWithMusicAndChapters({
             clipPaths: partScenes.map((s) => s.mp4Path),
@@ -4253,7 +4243,9 @@ async function executeRenderPipeline(
     const postRenderQcList: CineStudioPostRenderPartQc[] =
       !shouldRenderParts || onlyPartIdx !== null
         ? [
-            ...(project.errorReport?.postRenderQc || []).filter((q) => !shouldRenderParts || q.partNumber !== onlyPartIdx + 1),
+            ...(project.errorReport?.postRenderQc || []).filter(
+              (q) => !shouldRenderParts || q.partNumber !== (onlyPartIdx !== null ? onlyPartIdx + 1 : -1)
+            ),
             ...newlyMeasuredQc,
           ].sort((a, b) => a.partNumber - b.partNumber)
         : newlyMeasuredQc;
@@ -6991,15 +6983,8 @@ export async function renderProjectPartHookB(
     const hookBKey = `part-${pNum}-hookb.mp4`;
     const hookBOutPath = path.join(dir, hookBKey);
     const qProf = CINESTUDIO_V3_EXPORT_PROFILES[project.exportQualityProfile || 'light'];
-    const sfxEvents: CineStudioConcatSfxEvent[] =
-      project.sfxEnabled === false
-        ? []
-        : [
-            { kind: 'hook_boom', atSec: 0 },
-            ...(totalDurEst >= 8
-              ? [{ kind: 'riser' as const, atSec: Math.max(2, Number((totalDurEst - 1.3).toFixed(2))) }]
-              : []),
-          ];
+    // Do not inject artificial SFX (hook_boom, risers) per user instruction
+    const sfxEvents: CineStudioConcatSfxEvent[] = [];
 
     await concatNormalizedClipsWithMusicAndChapters({
       clipPaths: concatClips,
