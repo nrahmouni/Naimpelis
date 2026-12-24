@@ -378,6 +378,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const prevProjectStatusRef = useRef<string | null>(null);
   const keepCreateStepRef = useRef<boolean>(false);
   const autoProbedMovieKeyRef = useRef<string>('');
+  const manualSrtMovieKeyRef = useRef<string | null>(null);
+  const subFetchSeqRef = useRef<number>(0);
 
   const isChosenSeries = Boolean(chosenMovie && (chosenMovie.mediaType === 'tv' || searchMediaKind === 'tv'));
   const storyMovieKey = chosenMovie
@@ -424,6 +426,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       if (promptCopiedTimerRef.current !== null) {
         window.clearTimeout(promptCopiedTimerRef.current);
       }
+      useCineStudioStore.getState().cleanup();
     };
   }, [loadProjects]);
 
@@ -482,19 +485,24 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     );
   }, [activeProject, selectedSceneId, activePartTab]);
 
+  const MAX_STUDIO_SRT_BYTES = 2 * 1024 * 1024;
+
   const loadSubtitleFile = async (file: File | undefined) => {
     if (!file || !storyMovieKey) return;
-    if (file.size > 250_000) {
-      notify('Archivo demasiado grande. Máximo 250 KB.');
+    if (file.size > MAX_STUDIO_SRT_BYTES) {
+      notify('Archivo demasiado grande. Máximo 2 MB.');
       return;
     }
     try {
       const value = await file.text();
-      if (value.length > 250_000) {
-        notify('Archivo demasiado grande.');
+      if (value.length > MAX_STUDIO_SRT_BYTES) {
+        notify('Archivo demasiado grande. Máximo 2 MB.');
         return;
       }
+      subAutoLoadAbortRef.current?.abort();
+      manualSrtMovieKeyRef.current = storyMovieKey;
       setSubtitleFile({ movieKey: storyMovieKey, content: value, name: file.name });
+      setSubAutoLoadedLabel(null);
       setLastDownloadedSubName(file.name);
     } catch {
       notify('No se pudo leer el archivo de subtítulos.');
@@ -520,6 +528,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     subAutoLoadAbortRef.current?.abort();
     const ctrl = new AbortController();
     subSearchAbortRef.current = ctrl;
+    const mySeq = ++subFetchSeqRef.current;
     setSubSearchStatus('loading');
     setSubAutoLoadedLabel(null);
     setSubTracks([]);
@@ -542,13 +551,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       const res = await fetch(`/api/subtitles/search?${qs.toString()}`, {
         signal: ctrl.signal,
       });
-      if (ctrl.signal.aborted) return;
+      if (ctrl.signal.aborted || mySeq !== subFetchSeqRef.current) return;
       if (!res.ok) {
         setSubSearchStatus('error');
         return;
       }
       const json = (await res.json()) as { tracks?: unknown };
-      if (ctrl.signal.aborted) return;
+      if (ctrl.signal.aborted || mySeq !== subFetchSeqRef.current) return;
 
       const parsed: RemoteSubtitleTrack[] = Array.isArray(json.tracks)
         ? json.tracks
@@ -574,8 +583,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       setSubTracks(parsed);
       setSubSearchStatus('done');
 
-      // Automatically load the best available .SRT into Studio Pro in the background.
-      if (parsed.length > 0) {
+      // Automatically load the best available .SRT into Studio Pro in the background
+      // unless the user already uploaded a manual .SRT for this movie.
+      if (parsed.length > 0 && manualSrtMovieKeyRef.current !== targetMovieKey) {
         const autoCtrl = new AbortController();
         subAutoLoadAbortRef.current = autoCtrl;
         const langOrder =
@@ -590,14 +600,28 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
         });
         for (const cand of ranked.slice(0, 3)) {
-          if (autoCtrl.signal.aborted) break;
+          if (
+            autoCtrl.signal.aborted ||
+            mySeq !== subFetchSeqRef.current ||
+            manualSrtMovieKeyRef.current === targetMovieKey
+          ) {
+            break;
+          }
           try {
             const subRes = await fetch(cand.url, { signal: autoCtrl.signal });
-            if (autoCtrl.signal.aborted || !subRes.ok) continue;
+            if (autoCtrl.signal.aborted || mySeq !== subFetchSeqRef.current || !subRes.ok) continue;
             const rawText = await subRes.text();
-            if (autoCtrl.signal.aborted) break;
+            if (
+              autoCtrl.signal.aborted ||
+              mySeq !== subFetchSeqRef.current ||
+              manualSrtMovieKeyRef.current === targetMovieKey
+            ) {
+              break;
+            }
             const srtContent = convertSubtitleToSrt(rawText);
-            if (!srtContent || srtContent.length < 40) continue;
+            if (!srtContent || srtContent.length < 40 || srtContent.length > MAX_STUDIO_SRT_BYTES) {
+              continue;
+            }
             const autoFileName = suggestSrtFileName(
               movie.title,
               movie.year,
@@ -605,11 +629,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               isSeries ? { season: effSeason, episode: effEpisode } : undefined
             );
             setSubtitleFile((prev) =>
-              prev.movieKey === targetMovieKey && prev.content
+              (prev.movieKey === targetMovieKey && prev.content) ||
+              manualSrtMovieKeyRef.current === targetMovieKey
                 ? prev
                 : {
                     movieKey: targetMovieKey,
-                    content: srtContent.slice(0, 250_000),
+                    content: srtContent,
                     name: autoFileName,
                   }
             );
@@ -621,7 +646,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         }
       }
     } catch {
-      if (!ctrl.signal.aborted) {
+      if (!ctrl.signal.aborted && mySeq === subFetchSeqRef.current) {
         setSubSearchStatus('error');
       }
     }
@@ -630,6 +655,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   useEffect(() => {
     subAutoLoadAbortRef.current?.abort();
     subDownloadAbortRef.current?.abort();
+    manualSrtMovieKeyRef.current = null;
     setSubBusyId(null);
     setSubAutoLoadedLabel(null);
     setPromptCopied(false);
@@ -730,9 +756,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             const subRes = await fetch(bestMatch.url, { signal: ctrl.signal });
             if (ctrl.signal.aborted || !subRes.ok) return;
             const rawText = await subRes.text();
-            if (ctrl.signal.aborted) return;
+            if (
+              ctrl.signal.aborted ||
+              manualSrtMovieKeyRef.current === storyMovieKey
+            ) {
+              return;
+            }
             const srtContent = convertSubtitleToSrt(rawText);
-            if (!srtContent || srtContent.length < 40) return;
+            if (!srtContent || srtContent.length < 40 || srtContent.length > MAX_STUDIO_SRT_BYTES) return;
             const autoFileName = suggestSrtFileName(
               chosenMovie.title,
               chosenMovie.year,
@@ -741,7 +772,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             );
             setSubtitleFile({
               movieKey: storyMovieKey,
-              content: srtContent.slice(0, 250_000),
+              content: srtContent,
               name: autoFileName,
             });
             setSubAutoLoadedLabel(`${bestMatch.label} (${autoFileName})`);
@@ -1559,8 +1590,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       }
       setLastDownloadedSubName(fileName);
 
-      const loadedInStudio = srtContent.length <= 250_000;
+      const loadedInStudio = srtContent.length <= MAX_STUDIO_SRT_BYTES;
       if (loadedInStudio) {
+        manualSrtMovieKeyRef.current = storyMovieKey;
         setSubtitleFile({ movieKey: storyMovieKey, content: srtContent, name: fileName });
       }
 
@@ -1569,19 +1601,19 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         notify(
           loadedInStudio
             ? `Descargado ${fileName}, cargado en Studio y prompt copiado.`
-            : `Descargado ${fileName} y prompt copiado (supera 250 KB para precarga interna).`
+            : `Descargado ${fileName} y prompt copiado (supera 2 MB para precarga interna).`
         );
       } else if (options.saveFile) {
         notify(
           loadedInStudio
             ? `Descargado ${fileName} y cargado para el montaje.`
-            : `Descargado ${fileName} listo para adjuntar al chat (supera 250 KB para precarga interna).`
+            : `Descargado ${fileName} listo para adjuntar al chat (supera 2 MB para precarga interna).`
         );
       } else {
         notify(
           loadedInStudio
             ? `Subtítulo ${fileName} cargado para el montaje.`
-            : 'Este subtítulo supera los 250 KB para precarga interna; puedes descargarlo para el chat.'
+            : 'Este subtítulo supera los 2 MB para precarga interna; puedes descargarlo para el chat.'
         );
       }
     } catch {

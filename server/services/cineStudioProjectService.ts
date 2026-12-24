@@ -19,8 +19,10 @@ import {
 } from '../../shared/cineStudioV3.ts';
 import {
   buildInitialPartRenderProgress,
+  buildInitialViralClipRenderProgress,
   classifyNarrationOverflow,
   updatePartProgressEntry,
+  updateViralClipProgressEntry,
   validateProjectForRender,
   type CineStudioExportBlockCode,
 } from '../../shared/cineStudioExportGuard.ts';
@@ -40,7 +42,7 @@ import {
   resolveSafeRefPackArtifactPath,
   type GeneratedReferencePackV3Result,
 } from './cineStudioReferencePackService.ts';
-import { lookupCachedLocalMediaAsset } from './cineStudioMediaCacheService.ts';
+import { isLocalFilesystemPath, lookupCachedLocalMediaAsset } from './cineStudioMediaCacheService.ts';
 import {
   extractSelectiveSegmentPreviews,
   probeLightweightMovieMetadata,
@@ -201,6 +203,8 @@ export interface ResolvedWorkingSourceResult {
   triedServersCount: number;
 }
 
+const MAX_RESOLVED_SOURCE_CACHE_ENTRIES = 200;
+
 const resolvedSourceCache = new Map<
   string,
   {
@@ -208,6 +212,29 @@ const resolvedSourceCache = new Map<
     value: ResolvedWorkingSourceResult;
   }
 >();
+
+function setResolvedSourceCache(
+  key: string,
+  entry: { expiresAt: number; value: ResolvedWorkingSourceResult }
+): void {
+  const now = Date.now();
+  if (resolvedSourceCache.has(key)) {
+    resolvedSourceCache.delete(key);
+  }
+  resolvedSourceCache.set(key, entry);
+  if (resolvedSourceCache.size > MAX_RESOLVED_SOURCE_CACHE_ENTRIES) {
+    for (const [k, v] of resolvedSourceCache.entries()) {
+      if (v.expiresAt <= now) {
+        resolvedSourceCache.delete(k);
+      }
+    }
+    while (resolvedSourceCache.size > MAX_RESOLVED_SOURCE_CACHE_ENTRIES) {
+      const oldestKey = resolvedSourceCache.keys().next().value;
+      if (!oldestKey) break;
+      resolvedSourceCache.delete(oldestKey);
+    }
+  }
+}
 
 interface QueuedCineRender {
   projectId: string;
@@ -270,10 +297,10 @@ export function isAllowedCineStudioFileKey(fileKey: string): boolean {
   const clean = String(fileKey || '').trim();
   if (!clean) return false;
   if (ALLOWLIST_EXACT_FILES.has(clean)) return true;
-  if (/^part-[1-6]\.mp4$/.test(clean)) return true;
-  if (/^part-[1-6]-hookb\.mp4$/.test(clean)) return true;
-  if (/^viral-clip-[1-3]\.mp4$/.test(clean)) return true;
-  if (/^cover-part-[1-6]\.png$/.test(clean)) return true;
+  if (/^part-([1-9]|1\d|20)\.mp4$/.test(clean)) return true;
+  if (/^part-([1-9]|1\d|20)-hookb\.mp4$/.test(clean)) return true;
+  if (/^viral-clip-([1-9]|1\d|20)\.mp4$/.test(clean)) return true;
+  if (/^cover-part-([1-9]|1\d|20)\.png$/.test(clean)) return true;
   if (/^tts_[a-zA-Z0-9_-]{1,64}\.(mp3|wav)$/.test(clean)) return true;
   return false;
 }
@@ -580,7 +607,7 @@ function normalizeReframeMode(raw: unknown): CineStudioReframeMode {
   if (raw === 'cinematic_hybrid') return 'cinematic_hybrid';
   if (raw === 'letterbox_black') return 'letterbox_black';
   if (raw === 'full_vertical') return 'full_vertical';
-  if (raw === 'smart_pan') return 'letterbox_blur';
+  if (raw === 'smart_pan') return 'smart_pan';
   return 'letterbox_blur';
 }
 
@@ -896,7 +923,7 @@ export async function resolveWorkingSourceCandidate(opts: {
   const healthyMatch = await probeList(candidates);
   if (healthyMatch) {
     if (canUseCache) {
-      resolvedSourceCache.set(cacheKey, {
+      setResolvedSourceCache(cacheKey, {
         expiresAt: Date.now() + RESOLVED_SOURCE_CACHE_TTL_MS,
         value: healthyMatch,
       });
@@ -915,7 +942,7 @@ export async function resolveWorkingSourceCandidate(opts: {
       const fallbackMatch = await probeList(unseenFallback);
       if (fallbackMatch) {
         if (canUseCache) {
-          resolvedSourceCache.set(cacheKey, {
+          setResolvedSourceCache(cacheKey, {
             expiresAt: Date.now() + RESOLVED_SOURCE_CACHE_TTL_MS,
             value: fallbackMatch,
           });
@@ -934,7 +961,7 @@ export async function resolveWorkingSourceCandidate(opts: {
       if (tl && tl.segments.length >= 4) {
         const result = buildSuccessResult(cand, tl, tl.totalDurationSec, 'hls');
         if (canUseCache) {
-          resolvedSourceCache.set(cacheKey, {
+          setResolvedSourceCache(cacheKey, {
             expiresAt: Date.now() + RESOLVED_SOURCE_CACHE_TTL_MS,
             value: result,
           });
@@ -1188,7 +1215,18 @@ function reconcileProjectOutputsOnDisk(project: CineStudioProject): void {
       Array.from({ length: project.partCount }, (_, idx) => path.join(dir, `part-${idx + 1}.mp4`)).some(
         (partPath) => fs.existsSync(partPath) && fs.statSync(partPath).size >= 4096
       );
-    if (!hasMaster && !hasAnyPartOnDisk) {
+    const validViralClips = (project.outputs.viralClips || []).filter((vc) => {
+      const key = vc.fileKey || `viral-clip-${vc.rank}.mp4`;
+      const vcPath = path.join(dir, key);
+      return fs.existsSync(vcPath) && fs.statSync(vcPath).size >= 4096;
+    });
+    const hasAnyViralClipOnDisk =
+      validViralClips.length > 0 ||
+      (project.viralClips || []).some((vc, idx) => {
+        const vcPath = path.join(dir, `viral-clip-${vc.rank || idx + 1}.mp4`);
+        return fs.existsSync(vcPath) && fs.statSync(vcPath).size >= 4096;
+      });
+    if (!hasMaster && !hasAnyPartOnDisk && !hasAnyViralClipOnDisk) {
       project.status = 'ready';
       project.statusMessage =
         'El MP4 temporal ya no está en el servidor. Pulsa Renderizar para generarlo de nuevo.';
@@ -1196,12 +1234,18 @@ function reconcileProjectOutputsOnDisk(project: CineStudioProject): void {
         ...project.outputs,
         socialCopy: project.outputs.socialCopy,
         parts: [],
+        viralClips: [],
       };
-    } else if (validParts.length !== (project.outputs.parts || []).length) {
-      project.outputs = {
-        ...project.outputs,
-        parts: validParts,
-      };
+    } else {
+      const partsChanged = validParts.length !== (project.outputs.parts || []).length;
+      const viralsChanged = validViralClips.length !== (project.outputs.viralClips || []).length;
+      if (partsChanged || viralsChanged) {
+        project.outputs = {
+          ...project.outputs,
+          ...(partsChanged ? { parts: validParts } : {}),
+          ...(viralsChanged ? { viralClips: validViralClips } : {}),
+        };
+      }
     }
   } catch {
     // ignore path check errors
@@ -3281,6 +3325,10 @@ export async function startCineStudioProjectRender(
     renderScope === 'viral_clips'
       ? project.partRenderProgress
       : buildInitialPartRenderProgress(project, onlyPartNumber);
+  project.viralClipRenderProgress =
+    renderScope !== 'parts' && Array.isArray(project.viralClips) && project.viralClips.length > 0
+      ? buildInitialViralClipRenderProgress(project)
+      : project.viralClipRenderProgress;
   const partLabel =
     renderScope === 'viral_clips'
       ? `${project.viralClips?.length || 0} clips virales`
@@ -3479,6 +3527,8 @@ async function executeRenderPipeline(
       mp4Path: string;
       durationSec: number;
       cropApplied?: boolean;
+      degradedFallback?: boolean;
+      fallbackStage?: string;
     }> = [];
     let introMp4Path: string | null = null;
     let introDurationSec = 0;
@@ -3578,6 +3628,8 @@ async function executeRenderPipeline(
       mp4Path: string;
       durationSec: number;
       cropApplied?: boolean;
+      degradedFallback?: boolean;
+      fallbackStage?: string;
     } | null> = new Array(scenesToRender.length).fill(null);
 
     if (activeHls && activeHls.segments.length > 0) {
@@ -3778,6 +3830,8 @@ async function executeRenderPipeline(
           mp4Path: outPath,
           durationSec: result.durationSec,
           cropApplied: Boolean(result.cropApplied),
+          degradedFallback: 'degradedFallback' in result && Boolean(result.degradedFallback),
+          fallbackStage: 'fallbackStage' in result ? result.fallbackStage : undefined,
         };
         completedScenes += 1;
         const nextPartDone = (partSceneDone.get(sc.partIndex) || 0) + 1;
@@ -3979,7 +4033,14 @@ async function executeRenderPipeline(
 
     const nonEmptyParts: Array<{
       p: number;
-      partScenes: Array<{ scene: CineStudioSceneClip; mp4Path: string; durationSec: number }>;
+      partScenes: Array<{
+        scene: CineStudioSceneClip;
+        mp4Path: string;
+        durationSec: number;
+        cropApplied?: boolean;
+        degradedFallback?: boolean;
+        fallbackStage?: string;
+      }>;
     }> = [];
     if (shouldRenderParts) {
       for (let p = 0; p < project.partCount; p += 1) {
@@ -4040,7 +4101,7 @@ async function executeRenderPipeline(
           // Do not inject artificial SFX (hook_boom, whooshes, risers) per user instruction
           const sfxEvents: CineStudioConcatSfxEvent[] = [];
 
-          await concatNormalizedClipsWithMusicAndChapters({
+          const concatResult = await concatNormalizedClipsWithMusicAndChapters({
             clipPaths: partScenes.map((s) => s.mp4Path),
             outputPath: partPath,
             workDir,
@@ -4107,6 +4168,7 @@ async function executeRenderPipeline(
             throw new Error(errMsg);
           }
 
+          const sceneDegradedCount = partScenes.filter((ps) => ps.degradedFallback).length;
           const qc = await runTechnicalPartQc({
             partNumber: p + 1,
             fileName: partFileName,
@@ -4118,6 +4180,9 @@ async function executeRenderPipeline(
             lufsTolerance: project.audioMixConfig?.lufsTolerance ?? 1.5,
             maxPartSizeMb: project.maxPartSizeMb,
             precomputedIntegrity: pCheck,
+            concatDegradedFallback: Boolean(concatResult?.degradedFallback),
+            concatFallbackReason: concatResult?.fallbackReason,
+            sceneDegradedCount,
           });
           partQcSlots[slotIdx] = qc;
 
@@ -4266,17 +4331,21 @@ async function executeRenderPipeline(
       }
     }
 
-    // Step 5b: Render Top 3 standalone viral clips if present
+    // Step 5b: Render standalone viral clips if present (with per-clip progress tracking)
     let renderedViralOutputs: CineStudioRenderedViralClipOutput[] = project.outputs.viralClips || [];
     if (shouldRenderViralClips && project.viralClips) {
-      const targetClips = project.viralClips.slice(0, 3);
+      const targetClips = project.viralClips.slice(0, 10);
+      if (!project.viralClipRenderProgress || project.viralClipRenderProgress.length === 0) {
+        project.viralClipRenderProgress = buildInitialViralClipRenderProgress(project);
+      }
       project.progressPct = shouldRenderParts ? 86 : 30;
-      project.statusMessage = `Renderizando Top ${targetClips.length} clips virales independientes...`;
+      project.statusMessage = `Renderizando ${targetClips.length} clips virales independientes...`;
       await persistProjectToDisk(project).catch(() => {});
       broadcastProjectUpdate(project);
 
       const viralSlots: Array<CineStudioRenderedViralClipOutput | null> = new Array(targetClips.length).fill(null);
       let nextVcIdx = 0;
+      let finishedVirals = 0;
       const vcConcurrency = Math.max(1, Math.min(2, targetClips.length));
       const runViralWorker = async () => {
         while (!signal.aborted) {
@@ -4288,6 +4357,19 @@ async function executeRenderPipeline(
           const fileKey = `viral-clip-${vcRank}.mp4`;
           const outPath = path.join(dir, fileKey);
           const vcFileName = `${safeBase}_Viral_${String(vcRank).padStart(2, '0')}.mp4`;
+
+          project.viralClipRenderProgress = updateViralClipProgressEntry(
+            project.viralClipRenderProgress,
+            vc.id,
+            {
+              status: 'rendering_scenes',
+              progressPct: 35,
+              message: `Renderizando Clip Viral #${vcRank} (${vc.title.slice(0, 28)})…`,
+            }
+          );
+          project.updatedAt = Date.now();
+          broadcastProjectUpdate(project);
+
           const res = await renderViralClipStandalone({
             clip: vc,
             project,
@@ -4302,7 +4384,15 @@ async function executeRenderPipeline(
             sourceSpecCache,
             sourceCropCache,
             signal,
-          }).catch(() => ({ ok: false, durationSec: 0, sizeBytes: 0, width: 720, height: 1280 }));
+          }).catch((e) => ({
+            ok: false,
+            durationSec: 0,
+            sizeBytes: 0,
+            width: 720,
+            height: 1280,
+            errorReason: (e as Error)?.message || 'error FFmpeg',
+          }));
+          finishedVirals += 1;
           if (res.ok && fs.existsSync(outPath)) {
             const outItem: CineStudioRenderedViralClipOutput = {
               id: vc.id,
@@ -4325,8 +4415,37 @@ async function executeRenderPipeline(
               ...project.outputs,
               viralClips: viralSlots.filter((x): x is CineStudioRenderedViralClipOutput => Boolean(x)),
             };
+            project.viralClipRenderProgress = updateViralClipProgressEntry(
+              project.viralClipRenderProgress,
+              vc.id,
+              {
+                status: 'completed',
+                progressPct: 100,
+                scenesCompleted: Array.isArray(vc.cuts) ? vc.cuts.length : 1,
+                message: `Clip viral listo (${res.durationSec.toFixed(1)}s · ${(res.sizeBytes / (1024 * 1024)).toFixed(1)} MB)`,
+              }
+            );
+            if (!shouldRenderParts) {
+              project.progressPct = Math.min(
+                95,
+                30 + Math.round((finishedVirals / Math.max(1, targetClips.length)) * 65)
+              );
+            }
             project.updatedAt = Date.now();
             await persistProjectToDisk(project).catch(() => {});
+            broadcastProjectUpdate(project);
+          } else {
+            const failMsg = ('errorReason' in res && res.errorReason) || 'No se pudo renderizar el clip viral';
+            project.viralClipRenderProgress = updateViralClipProgressEntry(
+              project.viralClipRenderProgress,
+              vc.id,
+              {
+                status: 'failed',
+                error: failMsg,
+                message: failMsg,
+              }
+            );
+            project.updatedAt = Date.now();
             broadcastProjectUpdate(project);
           }
         }
@@ -4402,19 +4521,50 @@ async function executeRenderPipeline(
       await persistProjectToDisk(project);
       broadcastProjectUpdate(project);
 
+      // When master.mp4 was skipped and multiple parts exist, concat all parts so 9:16 covers the full project
+      let dualVerticalInputPath = thumbSourcePath;
+      if (!fs.existsSync(masterPath) && partOutputs.length > 1) {
+        const partPaths = partOutputs
+          .map((p) => path.join(dir, `${p.partKey}.mp4`))
+          .filter((p) => fs.existsSync(p));
+        if (partPaths.length > 1) {
+          const allPartsList = path.join(workDir, 'dual_vertical_parts.txt');
+          const allPartsMerged = path.join(workDir, 'dual_vertical_full_src.mp4');
+          await fs.promises
+            .writeFile(
+              allPartsList,
+              partPaths.map((cp) => `file '${cp.replace(/'/g, "'\\''")}'`).join('\n'),
+              'utf8'
+            )
+            .catch(() => {});
+          const mergedOk = await runFfmpegClipRender(
+            ['-y', '-f', 'concat', '-safe', '0', '-i', allPartsList, '-c', 'copy', allPartsMerged],
+            60_000,
+            { signal }
+          )
+            .then(() => fs.existsSync(allPartsMerged))
+            .catch(() => false);
+          if (mergedOk) {
+            dualVerticalInputPath = allPartsMerged;
+          }
+        }
+      }
+
       const vertMasterPath = path.join(dir, 'vertical_9_16.mp4');
       const vf =
-        project.reframeMode === 'smart_pan'
-          ? `[0:v]scale=720:1280:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=720:1280:(iw-720)*0.5:(ih-1280)/2,setsar=1[vout]`
-          : `[0:v]split=2[bg][fg];[bg]scale=96:170:force_original_aspect_ratio=increase,crop=96:170,boxblur=6:1,eq=brightness=-0.34,scale=720:1280:flags=fast_bilinear,setsar=1[bgblur];[fg]scale=720:-2:force_original_aspect_ratio=decrease:flags=fast_bilinear,setsar=1[fgsc];[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1[vout]`;
+        project.reframeMode === 'smart_pan' || project.reframeMode === 'full_vertical'
+          ? `[0:v]scale=720:1280:force_original_aspect_ratio=increase:flags=bicubic,crop=720:1280:(iw-720)*0.5:(ih-1280)/2,setsar=1[vout]`
+          : project.reframeMode === 'letterbox_black'
+            ? `[0:v]scale=720:1280:force_original_aspect_ratio=decrease:flags=bicubic,pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[vout]`
+            : `[0:v]split=2[bg][fg];[bg]scale=270:480:force_original_aspect_ratio=increase:flags=bilinear,crop=270:480,gblur=sigma=18,eq=brightness=-0.30,scale=720:1280:flags=bilinear,setsar=1[bgblur];[fg]scale=720:-2:force_original_aspect_ratio=decrease:flags=bicubic,setsar=1[fgsc];[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1[vout]`;
 
       await runFfmpegClipRender(
         [
           '-y',
           '-threads',
-          '0',
+          String(ffmpegThreads),
           '-i',
-          thumbSourcePath,
+          dualVerticalInputPath,
           '-filter_complex',
           vf,
           '-map',
@@ -4424,7 +4574,7 @@ async function executeRenderPipeline(
           '-c:v',
           'libx264',
           '-preset',
-          'ultrafast',
+          'veryfast',
           '-crf',
           '21',
           '-pix_fmt',
@@ -5671,7 +5821,11 @@ export async function generateProjectReferencePackV3(
 
   try {
     releaseSemaphore = await cineStudioHeavyJobSemaphore.acquire(controller.signal);
-    persistedRec = await acquireJobLease(persistedRec);
+    const leasedRec = await acquireJobLease(persistedRec);
+    if (!leasedRec) {
+      throw new Error('El trabajo de paquete visual ya está siendo procesado o alcanzó el máximo de reintentos.');
+    }
+    persistedRec = leasedRec;
 
     leaseTimer = setInterval(() => {
       void renewJobLease(projectId)
@@ -6222,7 +6376,7 @@ export async function switchCineStudioProjectSource(
   project.statusMessage = `Fuente cambiada a ${chosenLabel} (JSON y locuciones conservados).`;
   project.updatedAt = Date.now();
 
-  resolvedSourceCache.set(project.id, {
+  setResolvedSourceCache(project.id, {
     expiresAt: Date.now() + RESOLVED_SOURCE_CACHE_TTL_MS,
     value: resolved,
   });
@@ -6413,19 +6567,24 @@ export async function generateProjectSelectivePreviews(
           )
           .slice(0, 12);
 
-  const extracted = await extractSelectiveSegmentPreviews({
-    sourcePathOrUrl,
-    headersArgs,
-    isLocal,
-    outputDir: previewDir,
-    maxConcurrency: 2,
-    ffmpegThreads: Math.max(1, Math.min(2, Number(process.env.CINE_FFMPEG_THREADS) || 2)),
-    segments: targetScenes.map((sc) => ({
-      sceneId: sc.id,
-      startSec: sc.sourceStartSec,
-      durationSec: Math.max(0.5, sc.sourceDurationSec - sc.trimInSec - sc.trimOutSec),
-    })),
-  });
+  let extracted: Awaited<ReturnType<typeof extractSelectiveSegmentPreviews>>;
+  try {
+    extracted = await extractSelectiveSegmentPreviews({
+      sourcePathOrUrl,
+      headersArgs,
+      isLocal,
+      outputDir: previewDir,
+      maxConcurrency: 2,
+      ffmpegThreads: Math.max(1, Math.min(2, Number(process.env.CINE_FFMPEG_THREADS) || 2)),
+      segments: targetScenes.map((sc) => ({
+        sceneId: sc.id,
+        startSec: sc.sourceStartSec,
+        durationSec: Math.max(0.5, sc.sourceDurationSec - sc.trimInSec - sc.trimOutSec),
+      })),
+    });
+  } finally {
+    warmCached?.releaseLock();
+  }
 
   const resultMap = new Map<string, SelectivePreviewSegmentResult>();
   for (const r of extracted.results) {
@@ -6571,91 +6730,101 @@ export async function autoCalibrateProjectSrt(opts: {
     project = await getCineStudioProject(opts.projectId);
   }
 
-  if (project) {
-    const resolved = await resolveWorkingSourceCandidate({ project });
-    if (!resolved.candidate?.streamUrl) {
-      throw new Error('No se encontró una fuente de vídeo activa para calibrar los subtítulos.');
-    }
-    const warmCached = lookupCachedLocalMediaAsset(resolved.candidate.streamUrl);
-    videoUrl = warmCached?.localFilePath || resolved.candidate.streamUrl;
-    if (!warmCached?.localFilePath && resolved.candidate.headersArgs?.length) {
-      const parsed: Record<string, string> = {};
-      for (let h = 0; h < resolved.candidate.headersArgs.length - 1; h += 2) {
-        const flag = resolved.candidate.headersArgs[h];
-        const val = resolved.candidate.headersArgs[h + 1];
-        if (!val) continue;
-        if (flag === '-user_agent') parsed['User-Agent'] = val;
-        else if (flag === '-referer') parsed['Referer'] = val;
-        else if (flag === '-headers') {
-          for (const line of val.split(/\r?\n/)) {
-            const idx = line.indexOf(':');
-            if (idx > 0) {
-              const k = line.slice(0, idx).trim();
-              const v = line.slice(idx + 1).trim();
-              if (k && v) parsed[k] = v;
+  let releaseWarmCachedPin: (() => void) | null = null;
+  try {
+    if (project) {
+      const resolved = await resolveWorkingSourceCandidate({ project });
+      if (!resolved.candidate?.streamUrl) {
+        throw new Error('No se encontró una fuente de vídeo activa para calibrar los subtítulos.');
+      }
+      const warmCached = lookupCachedLocalMediaAsset(resolved.candidate.streamUrl);
+      if (warmCached) releaseWarmCachedPin = warmCached.releaseLock;
+      videoUrl = warmCached?.localFilePath || resolved.candidate.streamUrl;
+      if (!warmCached?.localFilePath && resolved.candidate.headersArgs?.length) {
+        const parsed: Record<string, string> = {};
+        for (let h = 0; h < resolved.candidate.headersArgs.length - 1; h += 2) {
+          const flag = resolved.candidate.headersArgs[h];
+          const val = resolved.candidate.headersArgs[h + 1];
+          if (!val) continue;
+          if (flag === '-user_agent') parsed['User-Agent'] = val;
+          else if (flag === '-referer') parsed['Referer'] = val;
+          else if (flag === '-headers') {
+            for (const line of val.split(/\r?\n/)) {
+              const idx = line.indexOf(':');
+              if (idx > 0) {
+                const k = line.slice(0, idx).trim();
+                const v = line.slice(idx + 1).trim();
+                if (k && v) parsed[k] = v;
+              }
             }
           }
         }
+        if (Object.keys(parsed).length > 0) headers = parsed;
       }
-      if (Object.keys(parsed).length > 0) headers = parsed;
-    }
-    if (!videoDurationSec) {
-      videoDurationSec =
-        project.analysis?.sourceDurationSec ||
-        resolved.probedDurationSec ||
-        resolved.hlsTimeline?.totalDurationSec ||
-        0;
-    }
-    audioStreamIndex = audioStreamIndex ?? project.selectedAudioStreamIndex;
-  } else {
-    const candidateRaw = (opts.directUrl || opts.sourceUrl || '').trim();
-    if (!candidateRaw) {
-      throw new Error('Se requiere un projectId o sourceUrl/directUrl para calibrar contra el audio.');
-    }
-    if (fs.existsSync(candidateRaw)) {
-      videoUrl = candidateRaw;
+      if (!videoDurationSec) {
+        videoDurationSec =
+          project.analysis?.sourceDurationSec ||
+          resolved.probedDurationSec ||
+          resolved.hlsTimeline?.totalDurationSec ||
+          0;
+      }
+      audioStreamIndex = audioStreamIndex ?? project.selectedAudioStreamIndex;
     } else {
-      const ssrf = await validateSafeOutboundUrl(candidateRaw).catch(() => ({ safe: false as const }));
-      if (!ssrf.safe && !isTrustedAppApiStreamUrl(candidateRaw)) {
-        throw new Error('URL de vídeo bloqueada por seguridad.');
+      const candidateRaw = (opts.directUrl || opts.sourceUrl || '').trim();
+      if (!candidateRaw) {
+        throw new Error('Se requiere un projectId o sourceUrl/directUrl para calibrar contra el audio.');
       }
-      videoUrl = candidateRaw;
+      if (isLocalFilesystemPath(candidateRaw)) {
+        videoUrl = candidateRaw;
+      } else {
+        const ssrf = await validateSafeOutboundUrl(candidateRaw).catch(() => ({ safe: false as const }));
+        if (!ssrf.safe && !isTrustedAppApiStreamUrl(candidateRaw)) {
+          throw new Error('URL de vídeo bloqueada por seguridad.');
+        }
+        videoUrl = candidateRaw;
+      }
+      if (!videoDurationSec) {
+        const probed = await inspectMediaSourceWithFfprobe(
+          videoUrl,
+          [],
+          isLocalFilesystemPath(videoUrl)
+        ).catch(() => null);
+        videoDurationSec = probed?.durationSec || 0;
+      }
     }
-    if (!videoDurationSec) {
-      const probed = await inspectMediaSourceWithFfprobe(videoUrl, [], fs.existsSync(videoUrl)).catch(() => null);
-      videoDurationSec = probed?.durationSec || 0;
+
+    if (!videoDurationSec || videoDurationSec < 180) {
+      throw new Error('No se pudo determinar una duración suficiente de vídeo (>= 3 min) para calibrar en 2 puntos.');
     }
+
+    const cal = await calibrateSrtAgainstVideoAudio({
+      videoUrl,
+      cues,
+      videoDurationSec,
+      audioStreamIndex,
+      headers,
+    });
+
+    if (project) {
+      project.srtOffsetMs = cal.srtOffsetMs;
+      project.srtDriftRatio = cal.srtDriftRatio;
+      project.syncConfidence = cal.syncConfidence;
+      project.updatedAt = Date.now();
+      const dir = getCineStudioProjectDir(project.id);
+      await fs.promises.mkdir(dir, { recursive: true });
+      await fs.promises.writeFile(path.join(dir, 'subtitles.srt'), decodedSrt, 'utf8').catch(() => {});
+      await persistProjectToDisk(project);
+      broadcastProjectUpdate(project);
+    }
+
+    return {
+      ok: true,
+      ...cal,
+      ...(project ? { project } : {}),
+    };
+  } finally {
+    releaseWarmCachedPin?.();
   }
-
-  if (!videoDurationSec || videoDurationSec < 180) {
-    throw new Error('No se pudo determinar una duración suficiente de vídeo (>= 3 min) para calibrar en 2 puntos.');
-  }
-
-  const cal = await calibrateSrtAgainstVideoAudio({
-    videoUrl,
-    cues,
-    videoDurationSec,
-    audioStreamIndex,
-    headers,
-  });
-
-  if (project) {
-    project.srtOffsetMs = cal.srtOffsetMs;
-    project.srtDriftRatio = cal.srtDriftRatio;
-    project.syncConfidence = cal.syncConfidence;
-    project.updatedAt = Date.now();
-    const dir = getCineStudioProjectDir(project.id);
-    await fs.promises.mkdir(dir, { recursive: true });
-    await fs.promises.writeFile(path.join(dir, 'subtitles.srt'), decodedSrt, 'utf8').catch(() => {});
-    await persistProjectToDisk(project);
-    broadcastProjectUpdate(project);
-  }
-
-  return {
-    ok: true,
-    ...cal,
-    ...(project ? { project } : {}),
-  };
 }
 
 export async function generateTwoPointSyncCheckClips(
@@ -6792,6 +6961,7 @@ export async function generateTwoPointSyncCheckClips(
       lateLine: latePick.text,
     };
   } finally {
+    warmCached?.releaseLock();
     await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -6833,12 +7003,14 @@ export async function renderProjectPartHookB(
   const workDir = await resolveCineStudioWorkDir(dir, project.id);
   await fs.promises.mkdir(workDir, { recursive: true });
 
+  let releaseWarmCachedHookB: (() => void) | null = null;
   try {
     const resolved = await resolveWorkingSourceCandidate({ project });
     if (!resolved.candidate) {
       throw new Error('La fuente de vídeo no está disponible para renderizar el Hook B.');
     }
     const warmCached = lookupCachedLocalMediaAsset(resolved.candidate.streamUrl);
+    if (warmCached) releaseWarmCachedHookB = warmCached.releaseLock;
     const activeUrl = warmCached?.localFilePath || resolved.candidate.streamUrl;
     const activeHeaders = warmCached?.localFilePath ? [] : resolved.candidate.headersArgs;
     const activeHls = warmCached?.localFilePath ? null : resolved.hlsTimeline;
@@ -7053,6 +7225,7 @@ export async function renderProjectPartHookB(
 
     return { project, part: updatedPart, usedCachedTail };
   } finally {
+    releaseWarmCachedHookB?.();
     await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 }
@@ -7134,7 +7307,7 @@ export async function renderProjectViralClips(
 } | null> {
   const project = await getCineStudioProject(projectId);
   if (!project) return null;
-  if (project.status === 'rendering') {
+  if (project.status === 'rendering' || activeControllers.has(projectId)) {
     throw new Error('Espera a que finalice el render actual antes de renderizar clips virales.');
   }
   const allClips = project.viralClips || [];
@@ -7143,21 +7316,69 @@ export async function renderProjectViralClips(
   }
   const targetClips = singleClipId
     ? allClips.filter((vc) => vc.id === singleClipId)
-    : allClips.slice(0, 3);
+    : allClips.slice(0, 10);
   if (targetClips.length === 0) {
     throw new Error(`No se encontró el clip viral "${singleClipId}".`);
   }
+
+  const validation = validateProjectForRender(project, { renderScope: 'viral_clips' });
+  if (!validation.ok) {
+    throw new CineStudioRenderBlockedError({
+      message: validation.error || 'Los clips virales contienen cortes inválidos.',
+      code: validation.code || 'TIMELINE_INVALID',
+      blockingIssues: validation.blockingIssues,
+      canOverride: validation.canOverride,
+    });
+  }
+
+  const prevStatus = project.status;
+  const controller = new AbortController();
+  activeControllers.set(projectId, controller);
 
   const dir = getCineStudioProjectDir(project.id);
   const workDir = await resolveCineStudioWorkDir(dir, project.id);
   await fs.promises.mkdir(workDir, { recursive: true });
 
+  let lockHandle: DistributedLockHandle | null = null;
+  let lockHeartbeat: NodeJS.Timeout | null = null;
+  let releaseWarmCachedPin: (() => void) | null = null;
+
   try {
+    project.status = 'rendering';
+    project.progressPct = 5;
+    project.error = undefined;
+    project.viralClipRenderProgress = buildInitialViralClipRenderProgress(project, singleClipId);
+    project.statusMessage =
+      targetClips.length === 1
+        ? `Preparando render del clip viral "${targetClips[0].title}"…`
+        : `Preparando render de ${targetClips.length} clips virales…`;
+    project.updatedAt = Date.now();
+    await persistProjectToDisk(project);
+    broadcastProjectUpdate(project);
+
+    lockHandle = await acquireCineRenderDistributedLock(controller.signal, () => {
+      project.statusMessage = 'Esperando turno en el motor de renderizado para clips virales…';
+      project.updatedAt = Date.now();
+      broadcastProjectUpdate(project);
+    });
+    if (controller.signal.aborted) {
+      throw new Error('Render de clips virales cancelado.');
+    }
+    if (lockHandle) {
+      lockHeartbeat = setInterval(() => {
+        if (lockHandle) {
+          void redisExtendLock(lockHandle, CINE_RENDER_LOCK_TTL_MS).catch(() => {});
+        }
+      }, 30_000);
+      lockHeartbeat.unref();
+    }
+
     const resolved = await resolveWorkingSourceCandidate({ project });
     if (!resolved.candidate) {
       throw new Error('La fuente de vídeo no está disponible para renderizar clips virales.');
     }
     const warmCached = lookupCachedLocalMediaAsset(resolved.candidate.streamUrl);
+    if (warmCached) releaseWarmCachedPin = warmCached.releaseLock;
     const activeUrl = warmCached?.localFilePath || resolved.candidate.streamUrl;
     const activeHeaders = warmCached?.localFilePath ? [] : resolved.candidate.headersArgs;
     const activeHls = warmCached?.localFilePath ? null : resolved.hlsTimeline;
@@ -7170,11 +7391,29 @@ export async function renderProjectViralClips(
 
     const rendered: CineStudioRenderedViralClipOutput[] = [];
     for (let idx = 0; idx < targetClips.length; idx += 1) {
+      if (controller.signal.aborted) {
+        throw new Error('Render de clips virales cancelado.');
+      }
       const vc = targetClips[idx];
       const rank = (vc.rank === 1 || vc.rank === 2 || vc.rank === 3 ? vc.rank : idx + 1) as 1 | 2 | 3;
       const fileKey = `viral-clip-${rank}.mp4`;
       const outPath = path.join(dir, fileKey);
       const vcFileName = `${safeBase}_Viral_${String(rank).padStart(2, '0')}.mp4`;
+
+      project.viralClipRenderProgress = updateViralClipProgressEntry(
+        project.viralClipRenderProgress,
+        vc.id,
+        {
+          status: 'rendering_scenes',
+          progressPct: 30,
+          message: `Renderizando Clip Viral #${rank} (${vc.title.slice(0, 32)})…`,
+        }
+      );
+      project.progressPct = 10 + Math.round((idx / Math.max(1, targetClips.length)) * 80);
+      project.statusMessage = `Renderizando Clip Viral #${rank}/${targetClips.length} (${vc.title})…`;
+      project.updatedAt = Date.now();
+      broadcastProjectUpdate(project);
+
       const res = await renderViralClipStandalone({
         clip: vc,
         project,
@@ -7187,11 +7426,18 @@ export async function renderProjectViralClips(
         hlsSegmentCache,
         sourceSpecCache,
         sourceCropCache,
+        signal: controller.signal,
       });
       if (!res.ok || !fs.existsSync(outPath)) {
-        throw new Error(`No se pudo renderizar el Clip Viral #${rank} (${res.errorReason || 'error FFmpeg'}).`);
+        const failReason = res.errorReason || 'error FFmpeg';
+        project.viralClipRenderProgress = updateViralClipProgressEntry(
+          project.viralClipRenderProgress,
+          vc.id,
+          { status: 'failed', error: failReason, message: failReason }
+        );
+        throw new Error(`No se pudo renderizar el Clip Viral #${rank} (${failReason}).`);
       }
-      rendered.push({
+      const item: CineStudioRenderedViralClipOutput = {
         id: vc.id,
         rank,
         title: vc.title,
@@ -7206,7 +7452,20 @@ export async function renderProjectViralClips(
         ...(vc.tiktok?.hashtags ? { tiktokHashtags: vc.tiktok.hashtags } : {}),
         ...(vc.tiktok?.pinnedComment ? { pinnedComment: vc.tiktok.pinnedComment } : {}),
         ...(vc.tiktok?.revealComment ? { revealComment: vc.tiktok.revealComment } : {}),
-      });
+      };
+      rendered.push(item);
+      project.viralClipRenderProgress = updateViralClipProgressEntry(
+        project.viralClipRenderProgress,
+        vc.id,
+        {
+          status: 'completed',
+          progressPct: 100,
+          scenesCompleted: Array.isArray(vc.cuts) ? vc.cuts.length : 1,
+          message: `Clip viral listo (${res.durationSec.toFixed(1)}s · ${(res.sizeBytes / (1024 * 1024)).toFixed(1)} MB)`,
+        }
+      );
+      project.updatedAt = Date.now();
+      broadcastProjectUpdate(project);
     }
 
     const renderedIds = new Set(rendered.map((r) => r.id));
@@ -7217,6 +7476,8 @@ export async function renderProjectViralClips(
         ...rendered,
       ].sort((a, b) => a.rank - b.rank),
     };
+    project.status = 'completed';
+    project.progressPct = 100;
     project.statusMessage =
       rendered.length === 1
         ? `Clip viral "${rendered[0].title}" renderizado (${rendered[0].durationSec.toFixed(1)}s).`
@@ -7226,7 +7487,26 @@ export async function renderProjectViralClips(
     broadcastProjectUpdate(project);
 
     return { project, rendered };
+  } catch (err) {
+    if (controller.signal.aborted) {
+      project.status = prevStatus === 'completed' ? 'completed' : 'cancelled';
+      project.statusMessage = 'Render de clips virales cancelado.';
+    } else {
+      project.status = prevStatus === 'completed' ? 'completed' : 'failed';
+      project.error = (err as Error)?.message || 'Error renderizando clips virales';
+      project.statusMessage = project.error;
+    }
+    project.updatedAt = Date.now();
+    await persistProjectToDisk(project).catch(() => {});
+    broadcastProjectUpdate(project);
+    throw err;
   } finally {
+    releaseWarmCachedPin?.();
+    if (lockHeartbeat) clearInterval(lockHeartbeat);
+    if (lockHandle) await redisReleaseLock(lockHandle).catch(() => {});
+    if (activeControllers.get(projectId) === controller) {
+      activeControllers.delete(projectId);
+    }
     await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
 }

@@ -10,6 +10,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import http from 'http';
 import https from 'https';
+import os from 'os';
 import path from 'path';
 import { ENV } from '../config/env';
 import { FFMPEG_BIN, FFPROBE_BIN } from '../routes/proxies/proxyUtils';
@@ -87,7 +88,13 @@ interface CacheIndexEntry {
   meta?: ProbedAssetMeta;
 }
 
-const activeSingleflight = new Map<string, Promise<MaterializedSourceResult>>();
+interface SingleflightEntry {
+  promise: Promise<MaterializedSourceResult>;
+  internalController: AbortController;
+  activeCallers: number;
+}
+
+const activeSingleflight = new Map<string, SingleflightEntry>();
 const activeAssetPins = new Map<string, number>();
 
 export function getDefaultCineStudioCacheConfig(overrideRoot?: string): MediaCacheConfig {
@@ -127,12 +134,62 @@ export function sanitizeMediaUrlForLog(rawUrl: string): string {
   }
 }
 
+function getAllowedLocalMediaRoots(): string[] {
+  const roots: string[] = [
+    path.resolve(ENV.dataDir),
+    path.resolve(os.tmpdir(), 'cinestudio'),
+    path.resolve(os.tmpdir(), 'riffantv-cinestudio'),
+  ];
+  if (process.env.CINE_CACHE_DIR) {
+    roots.push(path.resolve(process.env.CINE_CACHE_DIR));
+  }
+  if (process.env.CINE_LOCAL_MEDIA_ALLOWED_DIRS) {
+    for (const dir of process.env.CINE_LOCAL_MEDIA_ALLOWED_DIRS.split(',')) {
+      const cleaned = dir.trim();
+      if (cleaned) roots.push(path.resolve(cleaned));
+    }
+  }
+  return Array.from(new Set(roots));
+}
+
+function isPathInsideAllowedRoots(candidatePath: string, allowedRoots: string[]): boolean {
+  const normalizedTarget = path.resolve(candidatePath);
+  for (const root of allowedRoots) {
+    const resolvedRoot = fs.existsSync(root)
+      ? (() => {
+          try {
+            return fs.realpathSync(root);
+          } catch {
+            return path.resolve(root);
+          }
+        })()
+      : path.resolve(root);
+    if (
+      normalizedTarget === resolvedRoot ||
+      normalizedTarget.startsWith(resolvedRoot + path.sep)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function isLocalFilesystemPath(source: string): boolean {
   const trimmed = String(source || '').trim();
   if (!trimmed) return false;
   if (/^https?:\/\//i.test(trimmed)) return false;
   if (trimmed.startsWith('/api/')) return false;
-  return fs.existsSync(trimmed);
+  if (!path.isAbsolute(trimmed)) return false;
+  try {
+    if (!fs.existsSync(trimmed)) return false;
+    const realTarget = fs.realpathSync(trimmed);
+    const stat = fs.statSync(realTarget);
+    if (!stat.isFile()) return false;
+    const allowedRoots = getAllowedLocalMediaRoots();
+    return isPathInsideAllowedRoots(realTarget, allowedRoots);
+  } catch {
+    return false;
+  }
 }
 
 export function isHlsMediaUrl(url: string): boolean {
@@ -400,8 +457,66 @@ function parseHeadersFromFfmpegArgs(headersArgs?: string[]): Record<string, stri
   return out;
 }
 
+const VOLATILE_SIGNED_QUERY_PARAMS = new Set([
+  'token',
+  'sig',
+  'signature',
+  'exp',
+  'expires',
+  'expire',
+  'hdnts',
+  'hdnea',
+  'auth',
+  'key',
+  'hash',
+  't',
+  'ts',
+  'e',
+  'st',
+  'md5',
+  'policy',
+  'key-pair-id',
+  'verify',
+  'nonce',
+  'hmac',
+  's',
+  'h',
+]);
+
+function normalizeUrlForMediaCacheKey(rawUrl: string): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!/^https?:\/\//i.test(trimmed)) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    const stableParams: Array<[string, string]> = [];
+    for (const [k, v] of parsed.searchParams.entries()) {
+      const lower = k.toLowerCase();
+      if (
+        VOLATILE_SIGNED_QUERY_PARAMS.has(lower) ||
+        lower.startsWith('x-amz-') ||
+        lower.startsWith('x-goog-') ||
+        lower.startsWith('cf-') ||
+        lower.endsWith('_token') ||
+        lower.endsWith('_sig') ||
+        lower.endsWith('_exp')
+      ) {
+        continue;
+      }
+      stableParams.push([k, v]);
+    }
+    stableParams.sort((a, b) => (a[0] === b[0] ? a[1].localeCompare(b[1]) : a[0].localeCompare(b[0])));
+    const canonicalSearch = stableParams.length
+      ? `?${stableParams.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')}`
+      : '';
+    const portPart = parsed.port ? `:${parsed.port}` : '';
+    return `${parsed.protocol.toLowerCase()}//${parsed.hostname.toLowerCase()}${portPart}${parsed.pathname}${canonicalSearch}`;
+  } catch {
+    return trimmed;
+  }
+}
+
 export function buildMediaAssetCacheKey(sourceUrl: string): string {
-  const normalized = String(sourceUrl || '').trim();
+  const normalized = normalizeUrlForMediaCacheKey(sourceUrl);
   const digest = crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 24);
   return `asset_${digest}`;
 }
@@ -739,6 +854,7 @@ async function materializeHlsToLocalFile(opts: {
   sourceUrl: string;
   headersArgs: string[];
   destTmpPath: string;
+  maxBytes: number;
   timeoutMs: number;
   signal?: AbortSignal;
   onProgress?: (message: string) => void;
@@ -773,20 +889,58 @@ async function materializeHlsToLocalFile(opts: {
     const child = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
     let settled = false;
+    let statInFlight = false;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      clearInterval(sizePollTimer);
+      opts.signal?.removeEventListener('abort', onAbort);
+    };
+
+    const fail = (err: Error, killChild = false) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (killChild) {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+      }
+      reject(err);
+    };
 
     const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      child.kill('SIGKILL');
-      reject(new Error(`Timeout remuxeando stream HLS (${Math.round(opts.timeoutMs / 1000)}s).`));
+      fail(new Error(`Timeout remuxeando stream HLS (${Math.round(opts.timeoutMs / 1000)}s).`), true);
     }, opts.timeoutMs);
 
+    const sizePollTimer = setInterval(() => {
+      if (settled || statInFlight) return;
+      statInFlight = true;
+      void fs.promises
+        .stat(opts.destTmpPath)
+        .then((st) => {
+          if (settled) return;
+          if (st.size > opts.maxBytes) {
+            fail(
+              new Error(
+                `El stream HLS excedió el límite de seguridad (${(opts.maxBytes / (1024 * 1024 * 1024)).toFixed(2)} GB).`
+              ),
+              true
+            );
+          }
+        })
+        .catch(() => {
+          // File may not exist yet during initial HLS probe
+        })
+        .finally(() => {
+          statInFlight = false;
+        });
+    }, 2000);
+
     const onAbort = () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      child.kill('SIGKILL');
-      reject(new Error('Materialización HLS cancelada por el usuario.'));
+      fail(new Error('Materialización HLS cancelada por el usuario.'), true);
     };
     if (opts.signal?.aborted) {
       onAbort();
@@ -799,23 +953,26 @@ async function materializeHlsToLocalFile(opts: {
     });
 
     child.on('error', (err) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      opts.signal?.removeEventListener('abort', onAbort);
-      reject(new Error(`No se pudo iniciar FFmpeg para HLS: ${err.message}`));
+      fail(new Error(`No se pudo iniciar FFmpeg para HLS: ${err.message}`));
     });
 
     child.on('close', (code) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      opts.signal?.removeEventListener('abort', onAbort);
+      cleanup();
       if (code !== 0 || !fs.existsSync(opts.destTmpPath)) {
         reject(new Error(`FFmpeg HLS falló (code=${code}): ${stderr.slice(-260)}`));
         return;
       }
       const size = fs.statSync(opts.destTmpPath).size;
+      if (size > opts.maxBytes) {
+        reject(
+          new Error(
+            `El stream HLS materializado (${(size / (1024 * 1024 * 1024)).toFixed(2)} GB) excedió el límite de seguridad (${(opts.maxBytes / (1024 * 1024 * 1024)).toFixed(2)} GB).`
+          )
+        );
+        return;
+      }
       if (size < 4096) {
         reject(new Error(`Archivo HLS materializado demasiado pequeño (${size} bytes).`));
         return;
@@ -888,17 +1045,61 @@ export async function materializeMediaAssetForCineStudio(
   const assetKey = buildMediaAssetCacheKey(resolvedUrl);
   const singleflightKey = `${config.rootDir}::${assetKey}`;
 
-  // Singleflight deduplication: concurrent callers share the exact same download/probe promise!
+  const attachCallerToFlight = (
+    entry: SingleflightEntry,
+    isJoiner: boolean
+  ): Promise<MaterializedSourceResult> => {
+    if (opts.signal?.aborted) {
+      return Promise.reject(new Error('Ingesta multimedia cancelada por el usuario.'));
+    }
+    entry.activeCallers += 1;
+    let releasedCaller = false;
+    const detachCaller = (triggerAbortIfEmpty: boolean) => {
+      if (releasedCaller) return;
+      releasedCaller = true;
+      entry.activeCallers = Math.max(0, entry.activeCallers - 1);
+      if (triggerAbortIfEmpty && entry.activeCallers === 0) {
+        entry.internalController.abort();
+      }
+    };
+
+    return new Promise<MaterializedSourceResult>((resolve, reject) => {
+      const onCallerAbort = () => {
+        detachCaller(true);
+        reject(new Error('Ingesta multimedia cancelada por el usuario.'));
+      };
+      opts.signal?.addEventListener('abort', onCallerAbort, { once: true });
+
+      entry.promise.then(
+        (shared) => {
+          opts.signal?.removeEventListener('abort', onCallerAbort);
+          if (releasedCaller) return;
+          detachCaller(false);
+          const releaseLock = pinAsset(assetKey);
+          resolve({
+            ...shared,
+            cacheHit: isJoiner ? true : shared.cacheHit,
+            releaseLock,
+          });
+        },
+        (err) => {
+          opts.signal?.removeEventListener('abort', onCallerAbort);
+          if (releasedCaller) return;
+          detachCaller(false);
+          reject(err);
+        }
+      );
+    });
+  };
+
+  // Singleflight deduplication with ref-counted cancellation: one caller aborting does not cancel peers!
   const existingFlight = activeSingleflight.get(singleflightKey);
   if (existingFlight) {
-    const shared = await existingFlight;
-    const releaseLock = pinAsset(assetKey);
-    return {
-      ...shared,
-      cacheHit: true,
-      releaseLock,
-    };
+    return attachCallerToFlight(existingFlight, true);
   }
+
+  const internalController = new AbortController();
+  const sharedSignal = internalController.signal;
 
   const runMaterialize = async (): Promise<MaterializedSourceResult> => {
     const releaseInternal = pinAsset(assetKey);
@@ -933,7 +1134,7 @@ export async function materializeMediaAssetForCineStudio(
               downloadMs: 0,
               probeMs: Date.now() - probeStart,
               meta: verifiedMeta,
-              releaseLock: releaseInternal,
+              releaseLock: () => {},
             };
           }
         } catch {
@@ -965,7 +1166,7 @@ export async function materializeMediaAssetForCineStudio(
       const dlStart = Date.now();
 
       for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
-        if (opts.signal?.aborted) {
+        if (sharedSignal.aborted) {
           throw new Error('Ingesta multimedia cancelada por el usuario.');
         }
         await fs.promises.rm(tmpPath, { force: true }).catch(() => {});
@@ -982,8 +1183,9 @@ export async function materializeMediaAssetForCineStudio(
               sourceUrl: resolvedUrl,
               headersArgs: opts.headersArgs || [],
               destTmpPath: tmpPath,
+              maxBytes,
               timeoutMs: downloadTimeoutMs,
-              signal: opts.signal,
+              signal: sharedSignal,
               onProgress: (message) =>
                 opts.onProgress?.({
                   phase: 'ingestion',
@@ -1009,7 +1211,7 @@ export async function materializeMediaAssetForCineStudio(
               maxBytes,
               downloadTimeoutMs,
               idleTimeoutMs,
-              signal: opts.signal,
+              signal: sharedSignal,
               onProgress: (dl, tot, bps) => {
                 const mb = (dl / (1024 * 1024)).toFixed(1);
                 const totMb = tot ? ` / ${(tot / (1024 * 1024)).toFixed(1)} MB` : ' MB';
@@ -1030,7 +1232,7 @@ export async function materializeMediaAssetForCineStudio(
         } catch (err) {
           lastErr = err instanceof Error ? err : new Error(String(err));
           await fs.promises.rm(tmpPath, { force: true }).catch(() => {});
-          if (opts.signal?.aborted || /SSRF|límite|espacio en disco|cancelad/i.test(lastErr.message)) {
+          if (sharedSignal.aborted || /SSRF|límite|espacio en disco|cancelad/i.test(lastErr.message)) {
             throw lastErr;
           }
           if (attempt < maxRetries) {
@@ -1100,23 +1302,33 @@ export async function materializeMediaAssetForCineStudio(
         downloadMs,
         probeMs,
         meta,
-        releaseLock: releaseInternal,
+        releaseLock: () => {},
       };
-    } catch (err) {
-      releaseInternal();
-      throw err;
+    } finally {
+      // Release internal flight pin after microtasks let awaiting callers acquire their own pins
+      setImmediate(releaseInternal);
     }
   };
 
   const flightPromise = runMaterialize();
-  activeSingleflight.set(singleflightKey, flightPromise);
-  try {
-    return await flightPromise;
-  } finally {
-    if (activeSingleflight.get(singleflightKey) === flightPromise) {
-      activeSingleflight.delete(singleflightKey);
-    }
-  }
+  const entry: SingleflightEntry = {
+    promise: flightPromise,
+    internalController,
+    activeCallers: 0,
+  };
+  activeSingleflight.set(singleflightKey, entry);
+
+  flightPromise
+    .catch(() => {
+      // Handled by attached callers
+    })
+    .finally(() => {
+      if (activeSingleflight.get(singleflightKey) === entry) {
+        activeSingleflight.delete(singleflightKey);
+      }
+    });
+
+  return attachCallerToFlight(entry, false);
 }
 
 export interface CachedFrameSetEntry {
@@ -1165,14 +1377,23 @@ export function lookupCachedLocalMediaAsset(
   const releaseLock = pinAsset(assetKey);
   try {
     const stat = fs.statSync(cachedFilePath);
-    const metaRaw = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as {
-      createdAt?: number;
-      sizeBytes?: number;
-    };
-    const ageMs = Date.now() - (metaRaw.createdAt || stat.mtimeMs);
+    const metaRaw = JSON.parse(fs.readFileSync(metaPath, 'utf8')) as CacheIndexEntry;
+    const now = Date.now();
+    const ageMs = now - (metaRaw.createdAt || stat.mtimeMs);
     if (stat.size < 4096 || ageMs > config.ttlMs) {
       releaseLock();
       return null;
+    }
+    try {
+      const updatedMeta: CacheIndexEntry = {
+        ...metaRaw,
+        lastAccessedAt: now,
+      };
+      const tmpMetaPath = `${metaPath}.touch.${process.pid}.${crypto.randomBytes(3).toString('hex')}`;
+      fs.writeFileSync(tmpMetaPath, JSON.stringify(updatedMeta, null, 2), 'utf8');
+      fs.renameSync(tmpMetaPath, metaPath);
+    } catch {
+      // Non-fatal: cache hit remains valid even if metadata touch fails
     }
     return { localFilePath: cachedFilePath, assetKey, releaseLock };
   } catch {

@@ -293,10 +293,16 @@ export function CineStudioSrtOffsetPanel(props: {
                 id="srt-offset-ms"
                 type="number"
                 step={100}
-                min={-600000}
-                max={600000}
+                min={-300000}
+                max={300000}
                 value={offsetMs}
-                onChange={(e) => onChangeOffsetMs(Math.round(Number(e.target.value) || 0))}
+                onChange={(e) => {
+                  const raw = Number(e.target.value);
+                  const clamped = Number.isFinite(raw)
+                    ? Math.max(-300000, Math.min(300000, Math.round(raw)))
+                    : 0;
+                  onChangeOffsetMs(clamped);
+                }}
                 className="w-full min-h-8 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-xs font-mono text-white"
               />
             </div>
@@ -308,12 +314,16 @@ export function CineStudioSrtOffsetPanel(props: {
                 id="srt-drift-ratio"
                 type="number"
                 step={0.0005}
-                min={0.94}
-                max={1.06}
+                min={0.95}
+                max={1.05}
                 value={driftRatio}
                 onChange={(e) => {
                   const val = Number(e.target.value);
-                  onChangeDriftRatio(Number.isFinite(val) && val > 0 ? val : 1.0);
+                  const clamped =
+                    Number.isFinite(val) && val > 0
+                      ? Math.max(0.95, Math.min(1.05, val))
+                      : 1.0;
+                  onChangeDriftRatio(clamped);
                 }}
                 className="w-full min-h-8 px-2 rounded-lg bg-[#07080D] border border-white/[0.12] text-xs font-mono text-white"
               />
@@ -487,6 +497,8 @@ export function CineStudioReferencePackV3Panel(props: {
   const [generated, setGenerated] = useState<GeneratedRefPackPayload | null>(null);
   const [showIndividualFiles, setShowIndividualFiles] = useState(false);
   const pollTimerRef = useRef<number | null>(null);
+  const pollInFlightRef = useRef<boolean>(false);
+  const pollAbortRef = useRef<AbortController | null>(null);
   const genAbortRef = useRef<AbortController | null>(null);
 
   const stopPolling = () => {
@@ -494,6 +506,9 @@ export function CineStudioReferencePackV3Panel(props: {
       window.clearInterval(pollTimerRef.current);
       pollTimerRef.current = null;
     }
+    pollAbortRef.current?.abort();
+    pollAbortRef.current = null;
+    pollInFlightRef.current = false;
   };
 
   const existingInfo = project.referencePackInfo;
@@ -614,15 +629,26 @@ export function CineStudioReferencePackV3Panel(props: {
   const attachStatusPolling = (notifyOnComplete: boolean) => {
     stopPolling();
     pollTimerRef.current = window.setInterval(() => {
+      if (pollInFlightRef.current) return;
+      pollInFlightRef.current = true;
+      const ctrl = new AbortController();
+      pollAbortRef.current = ctrl;
       void fetch(`/api/cinestudio/projects/${encodedId}/reference-pack/status`, {
         cache: 'no-store',
+        signal: ctrl.signal,
       })
         .then((r) => (r.ok ? r.json() : null))
         .then((d: RefPackStatusResponse | null) => {
-          if (!d) return;
+          if (ctrl.signal.aborted || !d) return;
           applyStatusResponse(d, notifyOnComplete);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          if (pollAbortRef.current === ctrl) {
+            pollAbortRef.current = null;
+          }
+          pollInFlightRef.current = false;
+        });
     }, 1000);
   };
 
@@ -638,12 +664,14 @@ export function CineStudioReferencePackV3Panel(props: {
     setShowIndividualFiles(false);
 
     let active = true;
+    const initAbort = new AbortController();
     void fetch(`/api/cinestudio/projects/${encodedId}/reference-pack/status`, {
       cache: 'no-store',
+      signal: initAbort.signal,
     })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: RefPackStatusResponse | null) => {
-        if (!active || !d) return;
+        if (!active || initAbort.signal.aborted || !d) return;
         if (d.status === 'generating' || d.status === 'queued') {
           setBusy(true);
           applyStatusResponse(d, false);
@@ -668,6 +696,8 @@ export function CineStudioReferencePackV3Panel(props: {
 
     return () => {
       active = false;
+      initAbort.abort();
+      stopPolling();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project.id, encodedId]);

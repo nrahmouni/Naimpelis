@@ -489,7 +489,13 @@ export async function probeLightweightMovieMetadata(
 
   if (isRemoteHttp && !isLoopbackHttpUrl(src)) {
     try {
-      await validateSafeOutboundUrl(src);
+      const safetyCheck = await validateSafeOutboundUrl(src);
+      if (!safetyCheck.safe) {
+        return {
+          ...base,
+          probeNotice: `Fuente remota bloqueada por seguridad: ${safetyCheck.reason || 'URL no permitida'}`,
+        };
+      }
     } catch (err) {
       return {
         ...base,
@@ -1167,7 +1173,7 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
   };
 }
 
-function parseHeaderArgsToRecord(headerArgs?: string[]): Record<string, string> | undefined {
+export function parseHeaderArgsToRecord(headerArgs?: string[]): Record<string, string> | undefined {
   if (!headerArgs?.length) return undefined;
   const out: Record<string, string> = {};
   for (let i = 0; i < headerArgs.length - 1; i += 1) {
@@ -1179,6 +1185,8 @@ function parseHeaderArgsToRecord(headerArgs?: string[]): Record<string, string> 
           out[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
         }
       }
+    } else if (headerArgs[i] === '-user_agent' && headerArgs[i + 1]?.trim()) {
+      out['User-Agent'] = headerArgs[i + 1].trim();
     }
   }
   return Object.keys(out).length > 0 ? out : undefined;
@@ -1203,7 +1211,8 @@ export async function preCalibrateOptionsIfNeeded(
   if (!isLocal && !isHttp) return opts;
   if (isHttp && !isLoopbackHttpUrl(src)) {
     try {
-      await validateSafeOutboundUrl(src);
+      const safetyCheck = await validateSafeOutboundUrl(src);
+      if (!safetyCheck.safe) return opts;
     } catch {
       return opts;
     }
@@ -1233,24 +1242,27 @@ export async function preCalibrateOptionsIfNeeded(
     const durSec = (nextOpts.durationMs || 0) / 1000;
     const remainingMs = deadlineMs - (Date.now() - startedAt);
     if (cues.length >= 12 && durSec >= 180 && remainingMs >= 2_500) {
-      const calPromise = calibrateSrtAgainstVideoAudio({
-        videoUrl: src,
-        cues,
-        videoDurationSec: durSec,
-        audioStreamIndex: opts.audioStreamIndex,
-        headers: parseHeaderArgsToRecord(opts.sourceHeadersArgs),
-      });
-      const timeoutPromise = new Promise<null>((resolve) =>
-        setTimeout(() => resolve(null), remainingMs)
-      );
-      const cal = await Promise.race([calPromise, timeoutPromise]);
-      if (cal && cal.syncConfidence >= 0.2) {
-        nextOpts = {
-          ...nextOpts,
-          srtOffsetMs: cal.srtOffsetMs,
-          srtDriftRatio: cal.srtDriftRatio,
-          syncConfidence: cal.syncConfidence,
-        };
+      const calAbort = new AbortController();
+      const timeoutHandle = setTimeout(() => calAbort.abort(), remainingMs);
+      try {
+        const cal = await calibrateSrtAgainstVideoAudio({
+          videoUrl: src,
+          cues,
+          videoDurationSec: durSec,
+          audioStreamIndex: opts.audioStreamIndex,
+          headers: parseHeaderArgsToRecord(opts.sourceHeadersArgs),
+          signal: calAbort.signal,
+        });
+        if (cal && cal.syncConfidence >= 0.2) {
+          nextOpts = {
+            ...nextOpts,
+            srtOffsetMs: cal.srtOffsetMs,
+            srtDriftRatio: cal.srtDriftRatio,
+            syncConfidence: cal.syncConfidence,
+          };
+        }
+      } finally {
+        clearTimeout(timeoutHandle);
       }
     }
   } catch {

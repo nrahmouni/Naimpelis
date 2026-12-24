@@ -8,7 +8,9 @@
 import {
   acquireJobLease,
   listQueuedOrStaleRefPackJobs,
+  readPersistedRefPackJobSync,
   renewJobLease,
+  savePersistedRefPackJob,
   writeWorkerHeartbeatFile,
 } from './cineStudioJobQueueService';
 import { generateProjectReferencePackV3 } from './cineStudioProjectService';
@@ -43,6 +45,10 @@ export async function runCineStudioWorkerLoop(): Promise<void> {
 
       const next = pending[0];
       const leased = await acquireJobLease(next);
+      if (!leased) {
+        await new Promise((r) => setTimeout(r, 500));
+        continue;
+      }
       activeJobId = leased.jobId;
       const controller = new AbortController();
       activeController = controller;
@@ -66,8 +72,24 @@ export async function runCineStudioWorkerLoop(): Promise<void> {
           },
           controller
         );
-      } catch {
-        // Error state and checkpoint are already persisted by generateProjectReferencePackV3
+      } catch (err) {
+        // Ensure the persisted job transitions out of running/queued so it cannot loop indefinitely
+        const current = readPersistedRefPackJobSync(leased.projectId);
+        if (current && (current.status === 'running' || current.status === 'queued')) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          await savePersistedRefPackJob({
+            ...current,
+            status: controller.signal.aborted ? 'cancelled' : 'failed',
+            phase: 'done',
+            error: controller.signal.aborted ? undefined : errMsg,
+            message: controller.signal.aborted
+              ? 'Trabajo cancelado durante la ejecución del worker.'
+              : `Error del worker: ${errMsg.slice(0, 260)}`,
+            completedAt: Date.now(),
+            updatedAt: Date.now(),
+            leaseExpiresAt: undefined,
+          }).catch(() => {});
+        }
       } finally {
         clearInterval(leaseRenewTimer);
         activeController = null;

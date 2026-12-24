@@ -64,6 +64,103 @@ export function isExternalCineStudioScript(project: Pick<CineStudioProject, 'ori
   );
 }
 
+function validateViralClipsForRender(
+  project: CineStudioProject,
+  sourceLimit: number
+): CineStudioExportValidationResult | null {
+  const clips = project.viralClips || [];
+  const minCutDur = 0.35;
+  for (let cIdx = 0; cIdx < clips.length; cIdx += 1) {
+    const clip = clips[cIdx];
+    const clipLabel = `Clip Viral #${clip.rank || cIdx + 1} (${clip.id || cIdx + 1})`;
+    if (!Array.isArray(clip.cuts) || clip.cuts.length === 0) {
+      return {
+        ok: false,
+        code: 'TIMELINE_INVALID',
+        error: `${clipLabel} no contiene cortes de vídeo válidos.`,
+        blockingIssues: [],
+        canOverride: false,
+      };
+    }
+    let totalDur = 0;
+    for (let k = 0; k < clip.cuts.length; k += 1) {
+      const cut = clip.cuts[k];
+      if (
+        !Number.isFinite(cut.startSec) ||
+        !Number.isFinite(cut.endSec) ||
+        cut.startSec < 0 ||
+        cut.endSec - cut.startSec < minCutDur
+      ) {
+        return {
+          ok: false,
+          code: 'TIMELINE_INVALID',
+          error: `Corte #${k + 1} inválido en ${clipLabel} (inicio/fin o duración < ${minCutDur}s).`,
+          blockingIssues: [],
+          canOverride: false,
+        };
+      }
+      if (sourceLimit > 0 && (cut.startSec >= sourceLimit || cut.endSec > sourceLimit + 0.5)) {
+        return {
+          ok: false,
+          code: 'TIMELINE_INVALID',
+          error: `El corte #${k + 1} de ${clipLabel} supera la duración real de la película (${Math.round(sourceLimit)}s).`,
+          blockingIssues: [],
+          canOverride: false,
+        };
+      }
+      totalDur += cut.endSec - cut.startSec;
+    }
+    if (totalDur < 1.0 || totalDur > 300) {
+      return {
+        ok: false,
+        code: 'TIMELINE_INVALID',
+        error: `La duración total de ${clipLabel} (${totalDur.toFixed(1)}s) está fuera del rango permitido (1s–300s).`,
+        blockingIssues: [],
+        canOverride: false,
+      };
+    }
+  }
+  return null;
+}
+
+function validateSceneTrimAndSpeed(
+  sc: CineStudioProject['scenes'][number]
+): CineStudioExportValidationResult | null {
+  const partLabel = `Parte ${sc.partIndex + 1}`;
+  if (!Number.isFinite(sc.speed) || sc.speed < 0.5 || sc.speed > 2.0) {
+    return {
+      ok: false,
+      code: 'TIMELINE_INVALID',
+      error: `Velocidad inválida (${String(sc.speed)}x) en ${partLabel} (${sc.id}). Debe estar entre 0.5x y 2.0x.`,
+      blockingIssues: [],
+      canOverride: false,
+    };
+  }
+  if (!Number.isFinite(sc.trimInSec) || sc.trimInSec < 0 || !Number.isFinite(sc.trimOutSec) || sc.trimOutSec < 0) {
+    return {
+      ok: false,
+      code: 'TIMELINE_INVALID',
+      error: `Recortes trimIn/trimOut inválidos en ${partLabel} (${sc.id}). Deben ser >= 0.`,
+      blockingIssues: [],
+      canOverride: false,
+    };
+  }
+  const hasMultiVisuals = Array.isArray(sc.visuals) && sc.visuals.length > 0;
+  if (!hasMultiVisuals) {
+    const netDur = sc.sourceDurationSec - sc.trimInSec - sc.trimOutSec;
+    if (!Number.isFinite(netDur) || netDur < 0.35) {
+      return {
+        ok: false,
+        code: 'TIMELINE_INVALID',
+        error: `El recorte en ${partLabel} (${sc.id}) deja una duración efectiva menor a 0.35s.`,
+        blockingIssues: [],
+        canOverride: false,
+      };
+    }
+  }
+  return null;
+}
+
 /**
  * Validates whether a project (or a single requested part) can start MP4 rendering.
  * Keeps real structural and source-bound validations active while preventing
@@ -74,8 +171,16 @@ export function validateProjectForRender(
   opts?: { partNumber?: number; ignoreBlockingErrors?: boolean; renderScope?: 'parts' | 'viral_clips' | 'all' }
 ): CineStudioExportValidationResult {
   const scope = opts?.renderScope || 'all';
+  const hasViralClips = Array.isArray(project.viralClips) && project.viralClips.length > 0;
+  const hasScenes = Array.isArray(project.scenes) && project.scenes.length > 0;
+  const isExternalScript = isExternalCineStudioScript(project);
+  const sourceLimit = isExternalScript
+    ? project.analysis?.sourceDurationSec ?? 0
+    : project.analysis?.antiSpoilerMaxSec ?? project.analysis?.sourceDurationSec ?? 0;
+  const hasVisualRefPack = Boolean(project.referencePackInfo?.qualityGatePassed);
+
   if (scope === 'viral_clips') {
-    if (!project.viralClips || project.viralClips.length === 0) {
+    if (!hasViralClips) {
       return {
         ok: false,
         code: 'NO_SCENES',
@@ -84,10 +189,34 @@ export function validateProjectForRender(
         canOverride: false,
       };
     }
+    if (!opts?.ignoreBlockingErrors && project.errorReport?.reportVersion === '3.0') {
+      const globalBlocking = project.errorReport.issues.filter(
+        (issue) =>
+          issue.severity === 'error' &&
+          issue.part === 0 &&
+          (hasVisualRefPack || !LIGHTWEIGHT_NON_BLOCKING_CODES.has(issue.code))
+      );
+      if (globalBlocking.length > 0) {
+        const sample = globalBlocking[0];
+        const hasHardStructural = globalBlocking.some((i) => HARD_STRUCTURAL_ERROR_CODES.has(i.code));
+        return {
+          ok: false,
+          code: 'QUALITY_GATE_BLOCKED',
+          error: `Quality Gate bloqueó los clips virales (${globalBlocking.length} error${globalBlocking.length > 1 ? 'es' : ''}): [${sample.code}] ${sample.message}.`,
+          blockingIssues: globalBlocking.slice(0, 10),
+          canOverride: !hasHardStructural,
+        };
+      }
+    }
+    const viralErr = validateViralClipsForRender(project, sourceLimit);
+    if (viralErr) return viralErr;
     return { ok: true, blockingIssues: [], canOverride: false };
   }
-  if (!project.scenes || project.scenes.length === 0) {
-    if (project.viralClips && project.viralClips.length > 0 && scope === 'all') {
+
+  if (!hasScenes) {
+    if (hasViralClips && scope === 'all') {
+      const viralErr = validateViralClipsForRender(project, sourceLimit);
+      if (viralErr) return viralErr;
       return { ok: true, blockingIssues: [], canOverride: false };
     }
     return {
@@ -140,8 +269,6 @@ export function validateProjectForRender(
     };
   }
 
-  const hasVisualRefPack = Boolean(project.referencePackInfo?.qualityGatePassed);
-
   // 1. Pre-render Quality Gate on V3 QA report
   if (!opts?.ignoreBlockingErrors && project.errorReport?.reportVersion === '3.0') {
     const blockingErrors = project.errorReport.issues.filter((issue) => {
@@ -166,12 +293,13 @@ export function validateProjectForRender(
     }
   }
 
-  // 2. Timeline & source bounds validation
-  const isExternalScript = isExternalCineStudioScript(project);
-  const sourceLimit = isExternalScript
-    ? project.analysis?.sourceDurationSec ?? 0
-    : project.analysis?.antiSpoilerMaxSec ?? project.analysis?.sourceDurationSec ?? 0;
+  // 2. Scene trimInSec / trimOutSec / speed sanity validation for all workflows
+  for (const sc of targetScenes) {
+    const trimErr = validateSceneTrimAndSpeed(sc);
+    if (trimErr) return trimErr;
+  }
 
+  // 3. Timeline & source bounds validation
   if (isExternalScript) {
     // External JSON V2/V3: validate real bounds on each scene and multi-visual shot,
     // WITHOUT falsely blocking overlapping source shots (overlap is a non-blocking QA warning).
@@ -292,6 +420,12 @@ export function validateProjectForRender(
     }
   }
 
+  // 4. Validate viral clips whenever renderScope === 'all' includes them
+  if (scope === 'all' && onlyPartNumber === undefined && hasViralClips) {
+    const viralErr = validateViralClipsForRender(project, sourceLimit);
+    if (viralErr) return viralErr;
+  }
+
   return { ok: true, blockingIssues: [], canOverride: false };
 }
 
@@ -331,6 +465,7 @@ export function buildInitialPartRenderProgress(
     if (!isTarget) {
       const alreadyDone = existingMap.has(partIndex);
       return {
+        kind: 'part',
         partIndex,
         partNumber,
         status: alreadyDone ? 'completed' : 'pending',
@@ -341,6 +476,7 @@ export function buildInitialPartRenderProgress(
       };
     }
     return {
+      kind: 'part',
       partIndex,
       partNumber,
       status: 'queued',
@@ -348,6 +484,44 @@ export function buildInitialPartRenderProgress(
       scenesCompleted: 0,
       scenesTotal: partScenesCount,
       message: 'En cola de renderizado…',
+    };
+  });
+}
+
+export function buildInitialViralClipRenderProgress(
+  project: Pick<CineStudioProject, 'viralClips' | 'outputs'>,
+  singleClipId?: string
+): CineStudioPartRenderProgress[] {
+  const clips = project.viralClips || [];
+  const existingIds = new Set((project.outputs?.viralClips || []).map((c) => c.id));
+  return clips.map((vc, idx) => {
+    const rankNum = vc.rank || idx + 1;
+    const cutsTotal = Array.isArray(vc.cuts) ? vc.cuts.length : 0;
+    const isTarget = !singleClipId || vc.id === singleClipId;
+    if (!isTarget) {
+      const done = existingIds.has(vc.id);
+      return {
+        kind: 'viral_clip',
+        clipId: vc.id,
+        partIndex: idx,
+        partNumber: rankNum,
+        status: done ? 'completed' : 'pending',
+        progressPct: done ? 100 : 0,
+        scenesCompleted: done ? cutsTotal : 0,
+        scenesTotal: cutsTotal,
+        message: done ? 'Clip viral listo para descargar' : 'Renderizado pendiente',
+      };
+    }
+    return {
+      kind: 'viral_clip',
+      clipId: vc.id,
+      partIndex: idx,
+      partNumber: rankNum,
+      status: 'queued',
+      progressPct: 2,
+      scenesCompleted: 0,
+      scenesTotal: cutsTotal,
+      message: `Clip Viral #${rankNum} en cola…`,
     };
   });
 }
@@ -360,5 +534,16 @@ export function updatePartProgressEntry(
   if (!entries || entries.length === 0) return [];
   return entries.map((entry) =>
     entry.partIndex === partIndex ? { ...entry, ...patch } : entry
+  );
+}
+
+export function updateViralClipProgressEntry(
+  entries: CineStudioPartRenderProgress[] | undefined,
+  clipId: string,
+  patch: Partial<CineStudioPartRenderProgress>
+): CineStudioPartRenderProgress[] {
+  if (!entries || entries.length === 0) return [];
+  return entries.map((entry) =>
+    entry.clipId === clipId ? { ...entry, ...patch } : entry
   );
 }

@@ -55,6 +55,8 @@ export interface PersistedRefPackJobRecord {
   leaseOwner?: string;
   leaseExpiresAt?: number;
   heartbeatAt?: number;
+  attempts?: number;
+  maxAttempts?: number;
   payload: Record<string, unknown>;
 }
 
@@ -85,13 +87,34 @@ async function writeJsonAtomic(filePath: string, data: unknown): Promise<void> {
   await fs.promises.rename(tmp, filePath);
 }
 
+const DEFAULT_MAX_JOB_ATTEMPTS = 3;
+const STALE_LEASE_LOCK_MS = 15_000;
+
+export function canonicalJsonStringify(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    return JSON.stringify(value);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => (item === undefined ? 'null' : canonicalJsonStringify(item))).join(',')}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj).sort();
+  const entries: string[] = [];
+  for (const key of keys) {
+    const val = obj[key];
+    if (val === undefined) continue;
+    entries.push(`${JSON.stringify(key)}:${canonicalJsonStringify(val)}`);
+  }
+  return `{${entries.join(',')}}`;
+}
+
 export function computeRefPackIdempotencyKey(
   projectId: string,
   payload: Record<string, unknown>
 ): string {
   const digest = crypto
     .createHash('sha256')
-    .update(JSON.stringify({ projectId, payload }))
+    .update(canonicalJsonStringify({ projectId, payload }))
     .digest('hex')
     .slice(0, 16);
   return `${projectId}:${digest}`;
@@ -166,6 +189,8 @@ export async function enqueuePersistedRefPackJob(opts: {
     cacheStatus: 'unknown',
     phaseTimingsMs: {},
     cancelRequested: false,
+    attempts: 0,
+    maxAttempts: DEFAULT_MAX_JOB_ATTEMPTS,
     payload: opts.payload,
   };
 
@@ -210,6 +235,9 @@ export async function listQueuedOrStaleRefPackJobs(
         await fs.promises.readFile(path.join(dir, name), 'utf8')
       ) as PersistedRefPackJobRecord;
       if (parsed.cancelRequested) continue;
+      const attempts = parsed.attempts ?? 0;
+      const maxAttempts = parsed.maxAttempts ?? DEFAULT_MAX_JOB_ATTEMPTS;
+      if (attempts >= maxAttempts) continue;
       const isQueued = parsed.status === 'queued';
       const isStaleRunning =
         parsed.status === 'running' &&
@@ -226,23 +254,100 @@ export async function listQueuedOrStaleRefPackJobs(
   return out;
 }
 
+function getLeaseLockFilePath(projectId: string, overrideRoot?: string): string {
+  const dir = getCineStudioQueueDir(overrideRoot);
+  const safeId = projectId.replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!safeId || safeId !== projectId) {
+    throw new Error('Invalid CineStudio projectId for lease lock');
+  }
+  const target = path.resolve(dir, `.lease_${safeId}.lock`);
+  if (!target.startsWith(dir + path.sep)) {
+    throw new Error('Queue lock path traversal blocked');
+  }
+  return target;
+}
+
+async function acquireAtomicFileLock(lockPath: string): Promise<boolean> {
+  await fs.promises.mkdir(path.dirname(lockPath), { recursive: true });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const fh = await fs.promises.open(lockPath, 'wx');
+      try {
+        await fh.writeFile(
+          JSON.stringify({ owner: WORKER_INSTANCE_ID, pid: process.pid, acquiredAt: Date.now() }),
+          'utf8'
+        );
+      } finally {
+        await fh.close();
+      }
+      return true;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'EEXIST') return false;
+      const st = await fs.promises.stat(lockPath).catch(() => null);
+      if (st && Date.now() - st.mtimeMs > STALE_LEASE_LOCK_MS && attempt === 0) {
+        await fs.promises.rm(lockPath, { force: true }).catch(() => {});
+        continue;
+      }
+      return false;
+    }
+  }
+  return false;
+}
+
 export async function acquireJobLease(
   record: PersistedRefPackJobRecord,
   leaseMs = DEFAULT_LEASE_MS,
   overrideRoot?: string
-): Promise<PersistedRefPackJobRecord> {
-  const now = Date.now();
-  const updated: PersistedRefPackJobRecord = {
-    ...record,
-    status: 'running',
-    startedAt: record.startedAt || now,
-    updatedAt: now,
-    leaseOwner: WORKER_INSTANCE_ID,
-    leaseExpiresAt: now + leaseMs,
-    heartbeatAt: now,
-  };
-  await savePersistedRefPackJob(updated, overrideRoot);
-  return updated;
+): Promise<PersistedRefPackJobRecord | null> {
+  const lockPath = getLeaseLockFilePath(record.projectId, overrideRoot);
+  const locked = await acquireAtomicFileLock(lockPath);
+  if (!locked) return null;
+
+  try {
+    const now = Date.now();
+    const latest = readPersistedRefPackJobSync(record.projectId, overrideRoot) || record;
+    if (latest.cancelRequested) return null;
+
+    const isClaimable =
+      latest.status === 'queued' ||
+      (latest.status === 'running' &&
+        (!latest.leaseExpiresAt || latest.leaseExpiresAt < now || latest.leaseOwner === WORKER_INSTANCE_ID));
+    if (!isClaimable) return null;
+
+    const maxAttempts = latest.maxAttempts ?? DEFAULT_MAX_JOB_ATTEMPTS;
+    const nextAttempts = (latest.attempts ?? 0) + 1;
+    if (nextAttempts > maxAttempts) {
+      const exhausted: PersistedRefPackJobRecord = {
+        ...latest,
+        status: 'failed',
+        phase: 'done',
+        error: `Trabajo detenido tras alcanzar el límite de ${maxAttempts} intentos.`,
+        message: `Trabajo fallido tras ${maxAttempts} intentos sin completarse.`,
+        completedAt: now,
+        updatedAt: now,
+        leaseExpiresAt: undefined,
+      };
+      await savePersistedRefPackJob(exhausted, overrideRoot);
+      return null;
+    }
+
+    const updated: PersistedRefPackJobRecord = {
+      ...latest,
+      status: 'running',
+      startedAt: latest.startedAt || now,
+      updatedAt: now,
+      leaseOwner: WORKER_INSTANCE_ID,
+      leaseExpiresAt: now + leaseMs,
+      heartbeatAt: now,
+      attempts: nextAttempts,
+      maxAttempts,
+    };
+    await savePersistedRefPackJob(updated, overrideRoot);
+    return updated;
+  } finally {
+    await fs.promises.rm(lockPath, { force: true }).catch(() => {});
+  }
 }
 
 export async function renewJobLease(

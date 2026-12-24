@@ -31,6 +31,7 @@ import {
   generateScenePreviewClip,
   generateTwoPointSyncCheckClips,
   getCineStudioProject,
+  getCineStudioProjectDir,
   getProjectReferencePackStatus,
   isAllowedCineStudioFileKey,
   isValidCineStudioProjectId,
@@ -56,6 +57,7 @@ import {
   switchCineStudioProjectSource,
   updateProjectSceneSelectiveVerification,
 } from '../services/cineStudioProjectService.ts';
+import { hasCineStudioZipOutputs } from '../services/cineStudioEngine.ts';
 import {
   buildLightweightScriptPackMarkdownAsync,
   buildLightweightScriptPackZip,
@@ -364,7 +366,29 @@ export function registerCineStudioRoutes(app: express.Application): void {
     })
   );
 
+  const MAX_VOICE_PREVIEW_CACHE_ENTRIES = 64;
   const voicePreviewCache = new Map<string, { buf: Buffer; expiresAt: number }>();
+
+  const putVoicePreviewCache = (key: string, buf: Buffer) => {
+    const now = Date.now();
+    if (voicePreviewCache.has(key)) {
+      voicePreviewCache.delete(key);
+    }
+    voicePreviewCache.set(key, {
+      buf,
+      expiresAt: now + 30 * 60 * 1000,
+    });
+    if (voicePreviewCache.size > MAX_VOICE_PREVIEW_CACHE_ENTRIES) {
+      for (const [k, v] of voicePreviewCache.entries()) {
+        if (v.expiresAt <= now) voicePreviewCache.delete(k);
+      }
+      while (voicePreviewCache.size > MAX_VOICE_PREVIEW_CACHE_ENTRIES) {
+        const oldestKey = voicePreviewCache.keys().next().value;
+        if (!oldestKey) break;
+        voicePreviewCache.delete(oldestKey);
+      }
+    }
+  };
 
   app.post(
     '/api/cinestudio/voice-preview',
@@ -389,10 +413,15 @@ export function registerCineStudioRoutes(app: express.Application): void {
       const cacheKey = `${allowedVoice.id}:${sampleLang}`;
       const cached = voicePreviewCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
+        voicePreviewCache.delete(cacheKey);
+        voicePreviewCache.set(cacheKey, cached);
         res.setHeader('Content-Type', 'audio/mpeg');
         res.setHeader('Cache-Control', 'public, max-age=3600');
         res.send(cached.buf);
         return;
+      }
+      if (cached) {
+        voicePreviewCache.delete(cacheKey);
       }
 
       try {
@@ -402,10 +431,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
           rateStr: '+4%',
           timeoutMs: 9_000,
         });
-        voicePreviewCache.set(cacheKey, {
-          buf: synth.audioBuffer,
-          expiresAt: Date.now() + 30 * 60 * 1000,
-        });
+        putVoicePreviewCache(cacheKey, synth.audioBuffer);
         res.setHeader('Content-Type', 'audio/mpeg');
         res.setHeader('Cache-Control', 'public, max-age=3600');
         res.send(synth.audioBuffer);
@@ -486,37 +512,14 @@ export function registerCineStudioRoutes(app: express.Application): void {
       }
 
       if (!analysis) {
-        // Build honest scene-peak fallback from measured project analysis peaks (never claim librosa)
-        const peaks = Array.isArray(project.analysis?.peakMomentsSec)
-          ? project.analysis.peakMomentsSec.filter((n) => Number.isFinite(n) && n >= 0)
-          : [];
-        const totalEst = Math.max(
-          16,
-          project.scenes.reduce((acc, s) => acc + Math.max(3, s.sourceDurationSec - s.trimInSec - s.trimOutSec), 0)
-        );
-        const bpm = 120;
-        const beatIntervalSec = 0.5;
-        const beatsSec: number[] = [];
-        const downbeatsSec: number[] = [];
-        let idx = 0;
-        for (let t = 0; t <= totalEst; t += beatIntervalSec) {
-          const rounded = Math.round(t * 1000) / 1000;
-          beatsSec.push(rounded);
-          if (idx % 4 === 0) downbeatsSec.push(rounded);
-          idx += 1;
-        }
-        analysis = {
-          engine: 'scene_peak_fallback',
-          durationSec: Math.round(totalEst * 1000) / 1000,
-          sampleRate: 22050,
-          bpm,
-          beatIntervalSec,
-          confidence: peaks.length >= 3 ? 0.62 : 0.4,
-          beatsSec,
-          downbeatsSec,
-          onsetPeaksSec: peaks.slice(0, 80),
-          energyCurve: [],
-        };
+        res.status(400).json({
+          ok: false,
+          success: false,
+          code: 'NO_RENDERED_AUDIO_FOR_BEAT_SYNC',
+          error:
+            'Beat-sync requiere al menos un MP4 renderizado o pistas de audio reales en el proyecto. Renderiza primero una parte antes de sincronizar cortes al ritmo.',
+        });
+        return;
       }
 
       const plan = snapScenesToBeatGrid(project.scenes, analysis, {
@@ -617,7 +620,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
       }
       const rawPartNum = req.body?.partNumber;
       const partNumber =
-        typeof rawPartNum === 'number' && Number.isFinite(rawPartNum) && rawPartNum >= 1 && rawPartNum <= 6
+        typeof rawPartNum === 'number' && Number.isFinite(rawPartNum) && rawPartNum >= 1 && rawPartNum <= 20
           ? Math.round(rawPartNum)
           : undefined;
       const rawScope = req.body?.renderScope;
@@ -707,16 +710,50 @@ export function registerCineStudioRoutes(app: express.Application): void {
       res.setHeader('Connection', 'keep-alive');
       res.flushHeaders?.();
 
-      const sendEvent = (proj: typeof initial) => {
+      let lastSentStatus = initial.status;
+      const computeOutputsSig = (p: typeof initial) =>
+        `${p.outputs?.parts?.length || 0}:${p.outputs?.viralClips?.length || 0}:${p.outputs?.masterUrl || ''}:${p.outputs?.verticalMasterUrl || ''}:${p.scenes.length}`;
+      let lastOutputsSig = computeOutputsSig(initial);
+
+      const sendFullEvent = (proj: typeof initial) => {
         try {
+          lastSentStatus = proj.status;
+          lastOutputsSig = computeOutputsSig(proj);
           res.write(`event: project\ndata: ${JSON.stringify(proj)}\n\n`);
         } catch {
           // ignore write after close
         }
       };
 
-      sendEvent(initial);
-      const unsub = subscribeCineStudioProject(id, sendEvent);
+      const sendUpdateEvent = (proj: typeof initial) => {
+        const nextSig = computeOutputsSig(proj);
+        const isIntermediateTick =
+          proj.status === 'rendering' &&
+          lastSentStatus === 'rendering' &&
+          nextSig === lastOutputsSig;
+        if (isIntermediateTick) {
+          try {
+            const deltaPayload = {
+              delta: true,
+              id: proj.id,
+              status: proj.status,
+              progressPct: proj.progressPct,
+              statusMessage: proj.statusMessage,
+              partRenderProgress: proj.partRenderProgress,
+              viralClipRenderProgress: proj.viralClipRenderProgress,
+              updatedAt: proj.updatedAt,
+            };
+            res.write(`event: project\ndata: ${JSON.stringify(deltaPayload)}\n\n`);
+          } catch {
+            // ignore write after close
+          }
+          return;
+        }
+        sendFullEvent(proj);
+      };
+
+      sendFullEvent(initial);
+      const unsub = subscribeCineStudioProject(id, sendUpdateEvent);
       const keepAlive = setInterval(() => {
         try {
           res.write(': ping\n\n');
@@ -827,8 +864,13 @@ export function registerCineStudioRoutes(app: express.Application): void {
         project.title.replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 32) || 'pelicula';
       const fileName = `RiffanCineStudio_${safeBase}.zip`;
 
-      // Fast lightweight HEAD check: verify ready without allocating zip in memory
+      // Fast lightweight HEAD check: verify real rendered outputs exist on disk without allocating zip
       if (req.method === 'HEAD') {
+        const projectDir = getCineStudioProjectDir(project.id);
+        if (!hasCineStudioZipOutputs(project, projectDir)) {
+          res.status(404).end();
+          return;
+        }
         res.setHeader('Content-Type', 'application/zip');
         res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
         res.setHeader('Cache-Control', 'no-store');
@@ -853,10 +895,25 @@ export function registerCineStudioRoutes(app: express.Application): void {
       res.setHeader('Content-Type', 'application/zip');
       res.setHeader('Content-Disposition', `attachment; filename="${zipStreamResult.fileName}"`);
       res.setHeader('Cache-Control', 'no-store');
+      const onClientClose = () => {
+        if (!res.writableEnded) {
+          const s = zipStreamResult.stream as NodeJS.ReadableStream & { destroy?: () => void };
+          if (typeof s.destroy === 'function') {
+            s.destroy();
+          }
+        }
+      };
+      req.on('close', onClientClose);
+      res.on('finish', () => {
+        req.off('close', onClientClose);
+      });
       zipStreamResult.stream.on('error', (err) => {
+        req.off('close', onClientClose);
         logger.warn({ err: (err as Error)?.message }, 'cinestudio_zip_stream_error');
         if (!res.headersSent) {
           res.status(500).json({ ok: false, error: 'Error generando el paquete ZIP' });
+        } else if (!res.writableEnded) {
+          res.end();
         }
       });
       zipStreamResult.stream.pipe(res);
@@ -1779,7 +1836,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
     asyncHandler(async (req, res) => {
       const id = String(req.params.id || '').trim();
       const partNumber = Number(req.params.partNumber);
-      if (!isValidCineStudioProjectId(id) || !Number.isFinite(partNumber) || partNumber < 1 || partNumber > 6) {
+      if (!isValidCineStudioProjectId(id) || !Number.isFinite(partNumber) || partNumber < 1 || partNumber > 20) {
         res.status(400).json({ ok: false, error: 'Parámetros de parte inválidos' });
         return;
       }
@@ -1812,7 +1869,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
     asyncHandler(async (req, res) => {
       const id = String(req.params.id || '').trim();
       const partNumber = Number(req.params.partNumber);
-      if (!isValidCineStudioProjectId(id) || !Number.isFinite(partNumber) || partNumber < 1 || partNumber > 6) {
+      if (!isValidCineStudioProjectId(id) || !Number.isFinite(partNumber) || partNumber < 1 || partNumber > 20) {
         res.status(400).json({ ok: false, error: 'Parámetros de parte inválidos' });
         return;
       }

@@ -272,6 +272,8 @@ export interface CineStudioPostRenderPartQc {
   lufsWithinTolerance?: boolean;
   truePeakWithinLimit?: boolean;
   passed: boolean;
+  qcStatus?: 'passed' | 'passed_with_warnings' | 'failed';
+  fallbackDegraded?: boolean;
   notes: string[];
 }
 
@@ -534,6 +536,8 @@ export type CineStudioPartRenderStatus =
 export interface CineStudioPartRenderProgress {
   partIndex: number;
   partNumber: number;
+  kind?: 'part' | 'viral_clip';
+  clipId?: string;
   status: CineStudioPartRenderStatus;
   progressPct: number;
   scenesCompleted: number;
@@ -603,6 +607,8 @@ export interface CineStudioProject {
   mysteryNoTitleMode?: boolean;
   globalGeoHashtagsMode?: boolean;
   coldOpenNoSubsSec?: number;
+  doubleHookMotionEnabled?: boolean;
+  viralClipRenderProgress?: CineStudioPartRenderProgress[];
   schemaVersion?: '1.0' | '2.0' | '3.0';
   exportQualityProfile?: 'light' | 'balanced' | 'high';
   maxPartSizeMb?: number;

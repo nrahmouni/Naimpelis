@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { formatSecToTimestamp } from '../../shared/cineStudioV3.js';
 import type { CineStudioDialoguePeak } from '../../shared/cineStudioTypes.js';
 import { ENV } from '../config/env.js';
+import { FFMPEG_BIN } from '../routes/proxies/proxyUtils.js';
 
 export interface ParsedSrtCue {
   index: number;
@@ -187,7 +188,11 @@ async function extractMono8kPcmWindow(
   durationSec: number,
   audioStreamIndex?: number,
   headers?: Record<string, string>,
+  signal?: AbortSignal,
 ): Promise<Buffer> {
+  if (signal?.aborted) {
+    throw new Error('Audio calibration aborted');
+  }
   const args: string[] = [
     '-hide_banner',
     '-loglevel', 'error',
@@ -196,10 +201,17 @@ async function extractMono8kPcmWindow(
   if (/^https?:\/\//i.test(videoUrl)) {
     args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '4');
     if (headers && Object.keys(headers).length > 0) {
-      const headerLines = Object.entries(headers)
-        .map(([k, v]) => `${k}: ${v}`)
-        .join('\r\n');
-      args.push('-headers', `${headerLines}\r\n`);
+      const uaEntry = Object.entries(headers).find(([k]) => k.toLowerCase() === 'user-agent');
+      if (uaEntry && uaEntry[1]) {
+        args.push('-user_agent', uaEntry[1]);
+      }
+      const remainingHeaders = Object.entries(headers).filter(
+        ([k, v]) => k.toLowerCase() !== 'user-agent' && Boolean(v)
+      );
+      if (remainingHeaders.length > 0) {
+        const headerLines = remainingHeaders.map(([k, v]) => `${k}: ${v}`).join('\r\n');
+        args.push('-headers', `${headerLines}\r\n`);
+      }
     }
   }
 
@@ -221,22 +233,62 @@ async function extractMono8kPcmWindow(
   );
 
   return new Promise<Buffer>((resolve, reject) => {
-    const proc = spawn('ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const proc = spawn(FFMPEG_BIN, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     const chunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
+    let settled = false;
+
+    const cleanup = () => {
+      clearTimeout(timeout);
+      if (signal) {
+        signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        proc.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      reject(new Error('Audio calibration aborted'));
+    };
+
+    if (signal) {
+      if (signal.aborted) {
+        onAbort();
+        return;
+      }
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
     const timeout = setTimeout(() => {
-      proc.kill('SIGKILL');
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        proc.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
       reject(new Error('Audio calibration extract timeout'));
     }, 25_000);
 
     proc.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
     proc.stderr.on('data', (chunk: Buffer) => stderrChunks.push(chunk));
     proc.on('error', (err) => {
-      clearTimeout(timeout);
+      if (settled) return;
+      settled = true;
+      cleanup();
       reject(err);
     });
     proc.on('close', (code) => {
-      clearTimeout(timeout);
+      if (settled) return;
+      settled = true;
+      cleanup();
       const out = Buffer.concat(chunks);
       if (code === 0 && out.length >= 1600) {
         resolve(out);
@@ -359,8 +411,9 @@ export async function calibrateSrtAgainstVideoAudio(params: {
   videoDurationSec: number;
   audioStreamIndex?: number;
   headers?: Record<string, string>;
+  signal?: AbortSignal;
 }): Promise<SrtAutoCalibrationResult> {
-  const { videoUrl, cues, videoDurationSec, audioStreamIndex, headers } = params;
+  const { videoUrl, cues, videoDurationSec, audioStreamIndex, headers, signal } = params;
   if (cues.length < 10 || !Number.isFinite(videoDurationSec) || videoDurationSec < 180) {
     return {
       srtOffsetMs: 0,
@@ -392,8 +445,8 @@ export async function calibrateSrtAgainstVideoAudio(params: {
   const lateStart = Math.max(earlyStart + 60, lateCenter - windowDur / 2);
 
   const [earlyPcm, latePcm] = await Promise.all([
-    extractMono8kPcmWindow(videoUrl, earlyStart, windowDur, audioStreamIndex, headers),
-    extractMono8kPcmWindow(videoUrl, lateStart, windowDur, audioStreamIndex, headers),
+    extractMono8kPcmWindow(videoUrl, earlyStart, windowDur, audioStreamIndex, headers, signal),
+    extractMono8kPcmWindow(videoUrl, lateStart, windowDur, audioStreamIndex, headers, signal),
   ]);
 
   const earlyEnv = computeRmsEnvelope50ms(earlyPcm);
@@ -444,17 +497,44 @@ export async function calibrateSrtAgainstVideoAudio(params: {
  * Snaps a target clip boundary timestamp (±300ms search window) to the lowest RMS silence valley
  * so original dialogue clips never get chopped mid-syllable.
  */
+export function pickWeightedSilenceValleyFrame(
+  rmsValues: number[],
+  centerIdx: number,
+  proximityPenaltyWeight = 0.65
+): { index: number; rms: number } {
+  if (rmsValues.length === 0) return { index: 0, rms: 0 };
+  const clampedCenter = Math.max(0, Math.min(rmsValues.length - 1, centerIdx));
+  const maxDist = Math.max(1, rmsValues.length - 1);
+  let bestScore = Infinity;
+  let bestIdx = clampedCenter;
+  for (let f = 0; f < rmsValues.length; f += 1) {
+    const rms = rmsValues[f];
+    const normDist = Math.abs(f - clampedCenter) / maxDist;
+    // Penalize moving far from the requested cut point so closer low-energy valleys win over distant pauses
+    const score = (rms + 0.002) * (1 + proximityPenaltyWeight * normDist);
+    if (score < bestScore) {
+      bestScore = score;
+      bestIdx = f;
+    }
+  }
+  return { index: bestIdx, rms: rmsValues[bestIdx] };
+}
+
 export async function snapClipBoundaryToSilenceValley(params: {
   videoUrl: string;
   targetSec: number;
   audioStreamIndex?: number;
   headers?: Record<string, string>;
   searchRadiusSec?: number;
+  signal?: AbortSignal;
 }): Promise<SilenceValleySnapResult> {
   const radius = Math.min(0.45, Math.max(0.15, params.searchRadiusSec ?? 0.3));
   const originalSec = Math.max(0, params.targetSec);
   const windowStart = Math.max(0, originalSec - radius);
   const windowDur = radius * 2;
+  if (params.signal?.aborted) {
+    return { snappedSec: originalSec, originalSec, deltaMs: 0, valleyEnergy: 0 };
+  }
 
   try {
     const pcm = await extractMono8kPcmWindow(
@@ -463,6 +543,7 @@ export async function snapClipBoundaryToSilenceValley(params: {
       windowDur,
       params.audioStreamIndex,
       params.headers,
+      params.signal,
     );
     const frameSamples = 160; // 20ms at 8000 Hz
     const totalFrames = Math.floor(pcm.length / 2 / frameSamples);
@@ -470,8 +551,7 @@ export async function snapClipBoundaryToSilenceValley(params: {
       return { snappedSec: originalSec, originalSec, deltaMs: 0, valleyEnergy: 0 };
     }
 
-    let minRms = Infinity;
-    let minIdx = Math.floor(totalFrames / 2);
+    const rmsValues: number[] = new Array(totalFrames);
     for (let f = 0; f < totalFrames; f += 1) {
       let sumSq = 0;
       const base = f * frameSamples;
@@ -479,19 +559,20 @@ export async function snapClipBoundaryToSilenceValley(params: {
         const sample = pcm.readInt16LE((base + s) * 2) / 32768;
         sumSq += sample * sample;
       }
-      const rms = Math.sqrt(sumSq / frameSamples);
-      if (rms < minRms) {
-        minRms = rms;
-        minIdx = f;
-      }
+      rmsValues[f] = Math.sqrt(sumSq / frameSamples);
     }
 
-    const snappedSec = Number((windowStart + (minIdx + 0.5) * 0.02).toFixed(3));
+    const targetCenterIdx = Math.max(
+      0,
+      Math.min(totalFrames - 1, Math.round((originalSec - windowStart) / 0.02))
+    );
+    const chosen = pickWeightedSilenceValleyFrame(rmsValues, targetCenterIdx);
+    const snappedSec = Number((windowStart + (chosen.index + 0.5) * 0.02).toFixed(3));
     return {
       snappedSec,
       originalSec,
       deltaMs: Math.round((snappedSec - originalSec) * 1000),
-      valleyEnergy: Number(minRms.toFixed(5)),
+      valleyEnergy: Number(chosen.rms.toFixed(5)),
     };
   } catch {
     return { snappedSec: originalSec, originalSec, deltaMs: 0, valleyEnergy: 0 };

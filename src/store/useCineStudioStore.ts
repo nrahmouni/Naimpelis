@@ -12,6 +12,15 @@ import type {
   CineStudioSceneClip,
 } from '../../shared/cineStudioTypes';
 import type { CineStudioSourceOption } from '../../shared/cineStudioSourceResolver';
+import {
+  applyDuplicateScene,
+  applySplitScene,
+  applySwapSceneCandidate,
+  extractEditorialUndoPatch,
+  generateUniqueSceneId,
+  mergeProjectWithEditorialSnapshot,
+  mergeSsePayloadIntoProject,
+} from './cineStudioStoreHelpers';
 
 export interface CineStudioSyncCheckResult {
   earlyUrl: string;
@@ -132,12 +141,17 @@ interface CineStudioState {
   }) => Promise<void>;
   cancelRender: () => Promise<void>;
   deleteProject: (projectId: string) => Promise<boolean>;
+  cleanup: () => void;
 }
 
 let activeEventSource: EventSource | null = null;
 let pollFallbackTimer: number | null = null;
 let watchdogTimer: number | null = null;
 let visibilityHandler: (() => void) | null = null;
+let activeSelectAbort: AbortController | null = null;
+let selectProjectSeq = 0;
+const patchQueueByProject = new Map<string, Promise<void>>();
+const patchSeqByProject = new Map<string, number>();
 
 function stopProjectStream() {
   if (activeEventSource) {
@@ -263,11 +277,16 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
 
     const handleProjectPayload = (raw: string) => {
       try {
-        const parsed = JSON.parse(raw) as CineStudioProject;
-        if (parsed && parsed.id === projectId) {
+        const parsed = JSON.parse(raw) as unknown;
+        const currentProj =
+          get().activeProject?.id === projectId
+            ? get().activeProject
+            : get().projects.find((p) => p.id === projectId) || null;
+        const merged = mergeSsePayloadIntoProject(currentProj, parsed);
+        if (merged && merged.id === projectId) {
           lastEventAt = Date.now();
-          applyProjectState(parsed);
-          if (isTerminal(parsed.status)) {
+          applyProjectState(merged);
+          if (isTerminal(merged.status)) {
             stopProjectStream();
           }
         }
@@ -297,23 +316,43 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
   };
 
   const syncPatchToServer = async (projectId: string, patch: Partial<CineStudioProject>) => {
-    set({ savingPatch: true });
-    try {
-      const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
+    const seq = (patchSeqByProject.get(projectId) || 0) + 1;
+    patchSeqByProject.set(projectId, seq);
+
+    const prevChain = patchQueueByProject.get(projectId) || Promise.resolve();
+    const runTask = prevChain
+      .catch(() => {})
+      .then(async () => {
+        set({ savingPatch: true });
+        try {
+          const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(patch),
+          });
+          if (res.ok) {
+            const json = (await res.json()) as { project?: CineStudioProject };
+            // Ignore stale PATCH responses if a newer local edit has already been queued
+            if (json.project && patchSeqByProject.get(projectId) === seq) {
+              applyProjectState(json.project);
+            }
+          } else {
+            const json = (await res.json().catch(() => ({}))) as { error?: string };
+            set({ error: json.error || `No se pudieron guardar los cambios (HTTP ${res.status}).` });
+          }
+        } catch (err) {
+          set({
+            error: (err as Error)?.message || 'Error de red guardando los cambios del proyecto.',
+          });
+        } finally {
+          if (patchSeqByProject.get(projectId) === seq) {
+            set({ savingPatch: false });
+          }
+        }
       });
-      if (res.ok) {
-        const json = (await res.json()) as { project?: CineStudioProject };
-        if (json.project) applyProjectState(json.project);
-      } else {
-        const json = (await res.json().catch(() => ({}))) as { error?: string };
-        if (json.error) set({ error: json.error });
-      }
-    } finally {
-      set({ savingPatch: false });
-    }
+
+    patchQueueByProject.set(projectId, runTask);
+    await runTask;
   };
 
   return {
@@ -371,7 +410,10 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     loadProjects: async () => {
       try {
         const res = await fetch('/api/cinestudio/projects');
-        if (!res.ok) return;
+        if (!res.ok) {
+          set({ error: `No se pudo cargar la lista de proyectos (HTTP ${res.status}).` });
+          return;
+        }
         const json = (await res.json()) as { projects?: CineStudioProject[] };
         const list = Array.isArray(json.projects) ? json.projects : [];
         set((state) => {
@@ -390,13 +432,20 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
             selectedSceneId: sceneId,
           };
         });
-      } catch {
-        // ignore load failures
+      } catch (err) {
+        set({
+          error: (err as Error)?.message || 'Error cargando los proyectos de CineStudio Pro.',
+        });
       }
     },
 
     selectProject: async (projectId) => {
       stopProjectStream();
+      activeSelectAbort?.abort();
+      const ctrl = new AbortController();
+      activeSelectAbort = ctrl;
+      const mySeq = ++selectProjectSeq;
+
       set({
         historyPast: [],
         historyFuture: [],
@@ -417,18 +466,24 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       try {
         const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`, {
           cache: 'no-store',
+          signal: ctrl.signal,
         });
+        if (ctrl.signal.aborted || mySeq !== selectProjectSeq) return;
         if (res.ok) {
           const json = (await res.json()) as { project?: CineStudioProject };
+          if (ctrl.signal.aborted || mySeq !== selectProjectSeq) return;
           if (json.project) {
             applyProjectState(json.project);
             if (json.project.status === 'rendering' || json.project.status === 'analyzing') {
               subscribeStream(json.project.id, json.project.status === 'analyzing');
             }
           }
+        } else {
+          set({ error: `No se pudo abrir el proyecto (HTTP ${res.status}).` });
         }
-      } catch {
-        // ignore
+      } catch (err) {
+        if (ctrl.signal.aborted || mySeq !== selectProjectSeq) return;
+        set({ error: (err as Error)?.message || 'Error abriendo el proyecto seleccionado.' });
       }
     },
 
@@ -498,29 +553,33 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     undo: async () => {
       const { historyPast, activeProject, historyFuture } = get();
       if (historyPast.length === 0 || !activeProject) return;
-      const previous = historyPast[historyPast.length - 1];
+      const previousSnapshot = historyPast[historyPast.length - 1];
+      const editorialPatch = extractEditorialUndoPatch(previousSnapshot);
+      const restored = mergeProjectWithEditorialSnapshot(activeProject, previousSnapshot);
       set({
-        activeProject: previous,
-        projects: get().projects.map((p) => (p.id === previous.id ? previous : p)),
+        activeProject: restored,
+        projects: get().projects.map((p) => (p.id === restored.id ? restored : p)),
         hasUnrenderedChanges: get().hasUnrenderedChanges || activeProject.status === 'completed',
         historyPast: historyPast.slice(0, -1),
         historyFuture: [activeProject, ...historyFuture.slice(0, 24)],
       });
-      await syncPatchToServer(previous.id, previous);
+      await syncPatchToServer(restored.id, editorialPatch);
     },
 
     redo: async () => {
       const { historyFuture, activeProject, historyPast } = get();
       if (historyFuture.length === 0 || !activeProject) return;
-      const next = historyFuture[0];
+      const nextSnapshot = historyFuture[0];
+      const editorialPatch = extractEditorialUndoPatch(nextSnapshot);
+      const restored = mergeProjectWithEditorialSnapshot(activeProject, nextSnapshot);
       set({
-        activeProject: next,
-        projects: get().projects.map((p) => (p.id === next.id ? next : p)),
+        activeProject: restored,
+        projects: get().projects.map((p) => (p.id === restored.id ? restored : p)),
         hasUnrenderedChanges: get().hasUnrenderedChanges || activeProject.status === 'completed',
         historyPast: [...historyPast.slice(-24), activeProject],
         historyFuture: historyFuture.slice(1),
       });
-      await syncPatchToServer(next.id, next);
+      await syncPatchToServer(restored.id, editorialPatch);
     },
 
     swapSceneCandidate: async (sceneId, candidateId) => {
@@ -528,20 +587,7 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       if (!proj) return;
       const cand = proj.candidatePool.find((c) => c.id === candidateId);
       if (!cand) return;
-      const updatedScenes = proj.scenes.map((sc) =>
-        sc.id === sceneId
-          ? {
-              ...sc,
-              sourceStartSec: cand.startSec,
-              sourceDurationSec: Math.max(sc.sourceDurationSec, cand.durationSec),
-              focalPanRatio: cand.focalPanRatio,
-              thumbnailDataUrl: cand.thumbnailDataUrl || sc.thumbnailDataUrl,
-              audioPeakScore: cand.audioPeakScore,
-              trimInSec: 0,
-              trimOutSec: 0,
-            }
-          : sc
-      );
+      const updatedScenes = applySwapSceneCandidate(proj.scenes, sceneId, cand);
       await get().patchProject({ scenes: updatedScenes }, true);
     },
 
@@ -561,76 +607,32 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
     duplicateScene: async (sceneId) => {
       const proj = get().activeProject;
       if (!proj) return;
-      const idx = proj.scenes.findIndex((s) => s.id === sceneId);
-      if (idx < 0) return;
-      const orig = proj.scenes[idx];
-      if (proj.editorialEvidence) {
-        const nextUnused = proj.candidatePool.find(
-          (cand) => !proj.scenes.some((sc) => Math.abs(sc.sourceStartSec - cand.startSec) < 3)
-        );
-        if (nextUnused) {
-          const clone: CineStudioSceneClip = {
-            ...orig,
-            id: `sc_${Date.now().toString(36)}`,
-            actTitle: `${orig.actTitle} (Copia)`,
-            sourceStartSec: nextUnused.startSec,
-            sourceDurationSec: Math.min(orig.sourceDurationSec, nextUnused.durationSec),
-            trimInSec: 0,
-            trimOutSec: 0,
-            thumbnailDataUrl: nextUnused.thumbnailDataUrl || orig.thumbnailDataUrl,
-            focalPanRatio: nextUnused.focalPanRatio,
-            audioPeakScore: nextUnused.audioPeakScore,
-          };
-          const next = [...proj.scenes];
-          next.splice(idx + 1, 0, clone);
-          next.sort((a, b) => a.sourceStartSec - b.sourceStartSec);
-          set({ selectedSceneId: clone.id });
-          await get().patchProject({ scenes: next }, true);
-          return;
+      const newId = generateUniqueSceneId('sc');
+      const dupResult = applyDuplicateScene(
+        proj.scenes,
+        sceneId,
+        newId,
+        proj.candidatePool,
+        Boolean(proj.editorialEvidence)
+      );
+      if (!dupResult) {
+        if (proj.editorialEvidence) {
+          await get().splitScene(sceneId);
         }
-        await get().splitScene(sceneId);
         return;
       }
-      const clone: CineStudioSceneClip = {
-        ...orig,
-        id: `sc_${Date.now().toString(36)}`,
-        actTitle: `${orig.actTitle} (Copia)`,
-      };
-      const next = [...proj.scenes];
-      next.splice(idx + 1, 0, clone);
-      set({ selectedSceneId: clone.id });
-      await get().patchProject({ scenes: next }, true);
+      set({ selectedSceneId: dupResult.clonedId });
+      await get().patchProject({ scenes: dupResult.scenes }, true);
     },
 
     splitScene: async (sceneId) => {
       const proj = get().activeProject;
       if (!proj) return;
-      const idx = proj.scenes.findIndex((s) => s.id === sceneId);
-      if (idx < 0) return;
-      const orig = proj.scenes[idx];
-      const usableDur = Math.max(6, orig.sourceDurationSec - orig.trimInSec - orig.trimOutSec);
-      const half = Math.max(3, Math.round(usableDur / 2));
-      const first: CineStudioSceneClip = {
-        ...orig,
-        sourceDurationSec: half,
-        trimInSec: 0,
-        trimOutSec: 0,
-      };
-      const second: CineStudioSceneClip = {
-        ...orig,
-        id: `sc_${Date.now().toString(36)}_b`,
-        sourceStartSec: orig.sourceStartSec + orig.trimInSec + half,
-        sourceDurationSec: Math.max(3, usableDur - half),
-        trimInSec: 0,
-        trimOutSec: 0,
-        narrationText: '',
-        subtitleText: orig.subtitleText,
-        narrationAudioFile: undefined,
-        narrationAudioUrl: undefined,
-        wordTimestamps: [],
-      };
-      const next = [...proj.scenes];
-      next.splice(idx, 1, first, second);
+      const next = applySplitScene(proj.scenes, sceneId, generateUniqueSceneId('sc'));
+      if (!next) {
+        set({ error: 'Esta escena es demasiado corta para dividirse en dos tomas válidas.' });
+        return;
+      }
       await get().patchProject({ scenes: next }, true);
     },
 
@@ -1224,32 +1226,61 @@ export const useCineStudioStore = create<CineStudioState>((set, get) => {
       const proj = get().activeProject;
       if (!proj) return;
       stopProjectStream();
-      const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(proj.id)}/cancel`, {
-        method: 'POST',
-      });
-      const json = (await res.json().catch(() => ({}))) as { project?: CineStudioProject };
-      if (json.project) applyProjectState(json.project);
+      try {
+        const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(proj.id)}/cancel`, {
+          method: 'POST',
+        });
+        const json = (await res.json().catch(() => ({}))) as {
+          project?: CineStudioProject;
+          error?: string;
+        };
+        if (!res.ok) {
+          set({ error: json.error || `No se pudo cancelar el render (HTTP ${res.status}).` });
+          return;
+        }
+        if (json.project) applyProjectState(json.project);
+      } catch (err) {
+        set({ error: (err as Error)?.message || 'Error conectando para cancelar el renderizado.' });
+      }
     },
 
     deleteProject: async (projectId) => {
       if (get().activeProject?.id === projectId) {
         stopProjectStream();
       }
-      const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`, {
-        method: 'DELETE',
-      });
-      if (!res.ok) return false;
-      set((state) => {
-        const remaining = state.projects.filter((p) => p.id !== projectId);
-        const nextActive =
-          state.activeProject?.id === projectId ? remaining[0] || null : state.activeProject;
-        return {
-          projects: remaining,
-          activeProject: nextActive,
-          selectedSceneId: nextActive?.scenes[0]?.id || null,
-        };
-      });
-      return true;
+      try {
+        const res = await fetch(`/api/cinestudio/projects/${encodeURIComponent(projectId)}`, {
+          method: 'DELETE',
+        });
+        if (!res.ok) {
+          const json = (await res.json().catch(() => ({}))) as { error?: string };
+          set({ error: json.error || `No se pudo eliminar el proyecto (HTTP ${res.status}).` });
+          return false;
+        }
+        patchQueueByProject.delete(projectId);
+        patchSeqByProject.delete(projectId);
+        set((state) => {
+          const remaining = state.projects.filter((p) => p.id !== projectId);
+          const nextActive =
+            state.activeProject?.id === projectId ? remaining[0] || null : state.activeProject;
+          return {
+            projects: remaining,
+            activeProject: nextActive,
+            selectedSceneId: nextActive?.scenes[0]?.id || null,
+          };
+        });
+        return true;
+      } catch (err) {
+        set({ error: (err as Error)?.message || 'Error eliminando el proyecto.' });
+        return false;
+      }
+    },
+
+    cleanup: () => {
+      stopProjectStream();
+      activeSelectAbort?.abort();
+      activeSelectAbort = null;
+      selectProjectSeq += 1;
     },
   };
 });
