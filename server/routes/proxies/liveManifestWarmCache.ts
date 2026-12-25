@@ -49,11 +49,14 @@ interface InternalWarmSegmentRecord {
   expiresAt: number;
 }
 
-export const MAX_PREFETCH_SEGMENT_BYTES = 4 * 1024 * 1024;
-export const MAX_WARM_SEGMENT_CACHE_TOTAL_BYTES = 32 * 1024 * 1024;
-export const MAX_WARM_SEGMENT_CACHE_ENTRIES = 16;
+export const MAX_PREFETCH_SEGMENT_BYTES = 8 * 1024 * 1024;
+export const MAX_WARM_SEGMENT_CACHE_TOTAL_BYTES = 96 * 1024 * 1024;
+export const MAX_WARM_SEGMENT_CACHE_ENTRIES = 36;
 export const WARM_SEGMENT_CACHE_TTL_MS = 5_000;
-export const VOD_WARM_SEGMENT_CACHE_TTL_MS = 45_000;
+export const VOD_WARM_SEGMENT_CACHE_TTL_MS = 120_000;
+const MAX_CONCURRENT_VOD_LOOKAHEAD = 8;
+const MAX_VOD_SEQUENCE_INDEX_ENTRIES = 15_000;
+const VOD_SEQUENCE_INDEX_TTL_MS = 30 * 60 * 1000;
 
 const warmRawManifestCache = new LruTtlCache<string, WarmManifestEntry>(64, 4_500);
 const warmVodRawManifestCache = new LruTtlCache<string, WarmManifestEntry>(96, 60_000);
@@ -62,8 +65,13 @@ let warmSegmentTotalBytes = 0;
 let warmSegmentHits = 0;
 let warmSegmentMisses = 0;
 let lastWarmPruneAt = 0;
+let activeVodLookaheadCount = 0;
 const inFlightSegmentPrefetch = new Map<string, Promise<void>>();
 const inFlightVodPipelinePrewarm = new Map<string, Promise<void>>();
+const vodSegmentNextMap = new Map<
+  string,
+  { next: string[]; referer: string; expiresAt: number }
+>();
 
 function deleteWarmSegmentEntry(targetUrl: string): boolean {
   const existing = warmSegmentEntries.get(targetUrl);
@@ -202,33 +210,133 @@ export function getWarmSegmentCacheStats(): WarmSegmentCacheStats {
   };
 }
 
+export function registerVodPlaylistSegments(segmentUrls: string[], referer: string): void {
+  if (!Array.isArray(segmentUrls) || segmentUrls.length < 2) return;
+  const now = Date.now();
+  const expiresAt = now + VOD_SEQUENCE_INDEX_TTL_MS;
+  if (vodSegmentNextMap.size + segmentUrls.length > MAX_VOD_SEQUENCE_INDEX_ENTRIES) {
+    for (const [k, v] of vodSegmentNextMap.entries()) {
+      if (now >= v.expiresAt || vodSegmentNextMap.size > MAX_VOD_SEQUENCE_INDEX_ENTRIES * 0.7) {
+        vodSegmentNextMap.delete(k);
+        if (vodSegmentNextMap.size <= MAX_VOD_SEQUENCE_INDEX_ENTRIES * 0.7) break;
+      }
+    }
+  }
+  for (let i = 0; i < segmentUrls.length - 1; i++) {
+    const cur = segmentUrls[i];
+    if (!cur) continue;
+    const next: string[] = [];
+    for (let j = 1; j <= 4 && i + j < segmentUrls.length; j++) {
+      if (segmentUrls[i + j]) next.push(segmentUrls[i + j]);
+    }
+    if (next.length > 0) {
+      vodSegmentNextMap.set(cur, { next, referer, expiresAt });
+    }
+  }
+}
+
+export function scheduleVodLookaheadPrefetch(
+  currentSegmentUrl: string,
+  fallbackReferer = '',
+  lookaheadCount = 4
+): void {
+  if (!currentSegmentUrl) return;
+  const rec = vodSegmentNextMap.get(currentSegmentUrl);
+  if (!rec) return;
+  if (Date.now() >= rec.expiresAt) {
+    vodSegmentNextMap.delete(currentSegmentUrl);
+    return;
+  }
+  const ref = rec.referer || fallbackReferer;
+  const targets = rec.next.slice(0, Math.max(1, Math.min(4, lookaheadCount)));
+  for (const nextUrl of targets) {
+    if (!nextUrl || hasFreshWarmSegment(nextUrl) || inFlightSegmentPrefetch.has(nextUrl)) {
+      continue;
+    }
+    if (activeVodLookaheadCount >= MAX_CONCURRENT_VOD_LOOKAHEAD) {
+      break;
+    }
+    void prefetchSegmentToWarmCache(nextUrl, ref, {
+      ttlMs: VOD_WARM_SEGMENT_CACHE_TTL_MS,
+      timeoutMs: 28_000,
+      allowConcurrentVodPrefetch: true,
+    }).catch(() => {});
+  }
+}
+
+export async function waitForInFlightWarmSegment(
+  targetUrl: string,
+  signal?: AbortSignal
+): Promise<WarmSegmentEntry | null> {
+  if (!targetUrl) return null;
+  const immediate = getWarmPrefetchedSegment(targetUrl);
+  if (immediate) return immediate;
+  const inFlight = inFlightSegmentPrefetch.get(targetUrl);
+  if (!inFlight) return null;
+  if (signal?.aborted) return null;
+  try {
+    if (signal) {
+      await Promise.race([
+        inFlight,
+        new Promise<void>((resolve) => {
+          if (signal.aborted) {
+            resolve();
+            return;
+          }
+          signal.addEventListener('abort', () => resolve(), { once: true });
+        }),
+      ]);
+    } else {
+      await inFlight;
+    }
+  } catch {
+    return null;
+  }
+  if (signal?.aborted) return null;
+  return getWarmPrefetchedSegment(targetUrl);
+}
+
 export async function prefetchSegmentToWarmCache(
   targetUrl: string,
   referer: string,
-  options?: { signal?: AbortSignal; ttlMs?: number; timeoutMs?: number }
+  options?: {
+    signal?: AbortSignal;
+    ttlMs?: number;
+    timeoutMs?: number;
+    allowConcurrentVodPrefetch?: boolean;
+  }
 ): Promise<void> {
   if (!targetUrl || options?.signal?.aborted || hasFreshWarmSegment(targetUrl)) return;
   const existing = inFlightSegmentPrefetch.get(targetUrl);
   if (existing) return existing;
   const entryTtlMs = options?.ttlMs ?? WARM_SEGMENT_CACHE_TTL_MS;
   const segTimeoutMs = options?.timeoutMs ?? 3_500;
+  const isConcurrentVod = Boolean(options?.allowConcurrentVodPrefetch);
+  if (isConcurrentVod && activeVodLookaheadCount >= MAX_CONCURRENT_VOD_LOOKAHEAD) {
+    return;
+  }
 
   const task = (async () => {
     let releaseSlot: (() => void) | null = null;
+    if (isConcurrentVod) {
+      activeVodLookaheadCount += 1;
+    }
     try {
       await assertSafeProxyUrl(targetUrl);
       if (options?.signal?.aborted) return;
 
-      // Avoid contending with an active interactive request to a strict single-slot origin
-      if (hasActiveInteractiveHostTraffic(targetUrl)) {
-        return;
-      }
+      if (!isConcurrentVod) {
+        // Avoid contending with an active interactive request to a strict single-slot origin
+        if (hasActiveInteractiveHostTraffic(targetUrl)) {
+          return;
+        }
 
-      releaseSlot = await acquireHostTrafficSlot(targetUrl, {
-        priority: 'prefetch',
-        signal: options?.signal,
-      });
-      if (options?.signal?.aborted) return;
+        releaseSlot = await acquireHostTrafficSlot(targetUrl, {
+          priority: 'prefetch',
+          signal: options?.signal,
+        });
+        if (options?.signal?.aborted) return;
+      }
 
       const profile = resolveDomainHeaderProfile(
         targetUrl,
@@ -249,7 +357,7 @@ export async function prefetchSegmentToWarmCache(
       try {
         const res = await streamingFetch(targetUrl, {
           headers,
-          timeoutMs: segTimeoutMs,
+          timeoutMs: Math.min(12_000, segTimeoutMs),
           signal: prefetchCtrl.signal,
           stageHint: 'segment_http',
         }).catch(() => null);
@@ -316,6 +424,7 @@ export async function prefetchSegmentToWarmCache(
       }
 
       if (
+        isConcurrentVod ||
         exceededSizeCap ||
         options?.signal?.aborted ||
         prefetchCtrl.signal.aborted ||
@@ -348,6 +457,9 @@ export async function prefetchSegmentToWarmCache(
     } catch {
       // Non-fatal background warm-up
     } finally {
+      if (isConcurrentVod) {
+        activeVodLookaheadCount = Math.max(0, activeVodLookaheadCount - 1);
+      }
       releaseSlot?.();
       inFlightSegmentPrefetch.delete(targetUrl);
     }

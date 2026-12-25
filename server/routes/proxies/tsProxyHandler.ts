@@ -26,7 +26,11 @@ import { remuxDvbTsToAac } from './dvbTranscoder.ts';
 import { runtimeMetrics } from '../../services/runtimeMetricsCollector.ts';
 import { processBudgetGuard } from '../../services/processBudgetGuard.ts';
 import { observability } from '../../services/observabilityService.ts';
-import { getWarmPrefetchedSegment } from './liveManifestWarmCache.ts';
+import {
+  getWarmPrefetchedSegment,
+  scheduleVodLookaheadPrefetch,
+  waitForInFlightWarmSegment,
+} from './liveManifestWarmCache.ts';
 import {
   getCachedLiveTsSegment,
   MAX_LIVE_TS_SEGMENT_BYTES,
@@ -277,6 +281,10 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
   const rangeMatch = rawRange.match(/^bytes=(\d+)-(\d*)$/i);
 
   if (!effectiveForceAac && !isUrlSubtitle && !isUrlMp4) {
+    // Fire-and-forget 4x parallel lookahead prefetch for the next 4 VOD segments so
+    // per-connection throttled CDNs (e.g. Vidaraa ~250 KB/s) aggregate to ~1 MB/s in RAM.
+    scheduleVodLookaheadPrefetch(targetUrl, referer, 4);
+
     const serveCachedTsBuffer = (rawBuf: Buffer, contentType = 'video/mp2t'): boolean => {
       if (!rawBuf || rawBuf.length === 0) return false;
       const stripOffset = findDisguisedTsOffset(rawBuf);
@@ -325,6 +333,31 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       if (serveCachedTsBuffer(cleanWarm, 'video/mp2t')) {
         return;
       }
+    }
+
+    // If our lookahead prefetcher is ALREADY downloading this exact segment in RAM,
+    // wait for it to finish instead of starting a redundant slow download from 0%.
+    const waitCtrl = new AbortController();
+    const onWaitClose = () => {
+      if (!res.writableEnded) waitCtrl.abort();
+    };
+    req.once('close', onWaitClose);
+    try {
+      const coalescedWarm = await waitForInFlightWarmSegment(targetUrl, waitCtrl.signal);
+      if (waitCtrl.signal.aborted || res.writableEnded) return;
+      if (coalescedWarm && coalescedWarm.buffer.length > 0) {
+        const stripOffset = findDisguisedTsOffset(coalescedWarm.buffer);
+        const cleanWarm =
+          stripOffset > 0 ? coalescedWarm.buffer.subarray(stripOffset) : coalescedWarm.buffer;
+        if (cleanWarm.length > 0 && cleanWarm.length <= MAX_LIVE_TS_SEGMENT_BYTES) {
+          setCachedLiveTsSegment(targetUrl, cleanWarm, 'video/mp2t');
+        }
+        if (serveCachedTsBuffer(cleanWarm, 'video/mp2t')) {
+          return;
+        }
+      }
+    } finally {
+      req.off('close', onWaitClose);
     }
   }
 

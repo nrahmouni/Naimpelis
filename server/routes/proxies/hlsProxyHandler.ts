@@ -39,6 +39,7 @@ import { observability } from '../../services/observabilityService.ts';
 import { evaluateDirectPlayEligibility } from '../../services/mediaPlaneRouter.ts';
 import {
   consumeWarmRawManifest,
+  registerVodPlaylistSegments,
 } from './liveManifestWarmCache.ts';
 import {
   getStreamStabilitySnapshot,
@@ -886,6 +887,9 @@ export function createHlsProxyHandler(getPublicOrigin: (req: express.Request) =>
         manifestText.includes('#EXT-X-ENDLIST') ||
         /#EXT-X-PLAYLIST-TYPE:\s*VOD/i.test(manifestText) ||
         (!manifestText.includes('#EXT-X-MEDIA-SEQUENCE') && targetUrl.includes('ibra.lat'));
+      if (isStaticVodManifest && discoveredTsUrls.length >= 2) {
+        registerVodPlaylistSegments(discoveredTsUrls, referer);
+      }
       if (!isStaticVodManifest && !usedRollingDvbWindow && req.method !== 'HEAD' && discoveredTsUrls.length > 0) {
         const stabilizedLines = stabilizeLivePlaylistSequence(
           `proxy:${targetUrl}`,
