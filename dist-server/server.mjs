@@ -53159,6 +53159,52 @@ async function probeAverageLumaAtScene(inputPath, seekSec) {
   const health = await probeSceneFrameHealth(inputPath, seekSec);
   return health.yavg;
 }
+async function detectLeadingBlackDurationSec(inputPath, seekSec, signal) {
+  if (!inputPath || /^https?:\/\//i.test(inputPath) || !fs28.existsSync(inputPath)) return 0;
+  return new Promise((resolve) => {
+    const args = [
+      "-v",
+      "info",
+      "-ss",
+      Math.max(0, seekSec).toFixed(3),
+      "-t",
+      "1.4",
+      "-i",
+      inputPath,
+      "-an",
+      "-vf",
+      "blackdetect=d=0.20:pix_th=0.10",
+      "-f",
+      "null",
+      "-"
+    ];
+    const child = execFile11(
+      FFMPEG_BIN,
+      args,
+      { timeout: 4500, maxBuffer: 512 * 1024 },
+      (_err, _stdout, stderr) => {
+        const text3 = String(stderr || "");
+        const m = /black_start:([0-9.]+)\s+black_end:([0-9.]+)/.exec(text3);
+        if (!m) {
+          resolve(0);
+          return;
+        }
+        const bStart = Number.parseFloat(m[1]);
+        const bEnd = Number.parseFloat(m[2]);
+        if (Number.isFinite(bStart) && Number.isFinite(bEnd) && bStart <= 0.08 && bEnd > 0.18) {
+          resolve(Math.min(1.2, bEnd + 0.08));
+          return;
+        }
+        resolve(0);
+      }
+    );
+    if (signal) {
+      const onAbort = () => child.kill("SIGKILL");
+      signal.addEventListener("abort", onAbort, { once: true });
+      child.on("close", () => signal.removeEventListener("abort", onAbort));
+    }
+  });
+}
 async function renderCineStudioSceneClip(opts) {
   const effectiveThreads = typeof opts.ffmpegThreads === "number" && opts.ffmpegThreads > 0 ? Math.min(8, Math.floor(opts.ffmpegThreads)) : ENV.cineFfmpegThreads;
   const { width: outW, height: outH } = resolveHighlightsDimensions(
@@ -53169,6 +53215,13 @@ async function renderCineStudioSceneClip(opts) {
   const targetH = outH;
   const targetFps = opts.project.targetFps === 25 || opts.project.targetFps === 30 ? opts.project.targetFps : 24;
   let effectiveStart = Math.max(0, opts.scene.sourceStartSec + opts.scene.trimInSec);
+  const isFirstInPart = opts.project.scenes.findIndex((s) => s.partIndex === opts.scene.partIndex) === opts.project.scenes.findIndex((s) => s.id === opts.scene.id);
+  if (isFirstInPart && !opts.scene.keepOriginalDialogue && !opts.signal?.aborted) {
+    const blackSkip = await detectLeadingBlackDurationSec(opts.sourceUrl, effectiveStart, opts.signal);
+    if (blackSkip > 0) {
+      effectiveStart = Number((effectiveStart + blackSkip).toFixed(3));
+    }
+  }
   const rawClipDur = Math.max(2.2, opts.scene.sourceDurationSec - opts.scene.trimInSec - opts.scene.trimOutSec);
   const baseSpeed = Math.max(0.5, Math.min(2, opts.scene.speed || 1));
   const configuredExportProfile = opts.project.exportProfile || "viral_growth_55s";
@@ -62305,6 +62358,33 @@ async function cleanupOrphanCineStudioTempDirs(maxAgeMs = 2 * 60 * 60 * 1e3) {
   }
   return removedCount;
 }
+async function purgeStaleCineStudioCaches(maxAgeMs = 48 * 60 * 60 * 1e3) {
+  const tempDirsRemoved = await cleanupOrphanCineStudioTempDirs(Math.min(maxAgeMs, 6 * 60 * 60 * 1e3));
+  const cutoff = Date.now() - Math.max(6e4, maxAgeMs);
+  let cacheFilesRemoved = 0;
+  const cacheDirs = [
+    path28.join(ENV.dataDir, "tts-cache"),
+    path28.join(ENV.dataDir, "whisper-cache")
+  ];
+  for (const dir of cacheDirs) {
+    if (!fs30.existsSync(dir)) continue;
+    const files = await fs30.promises.readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const f of files) {
+      if (!f.isFile()) continue;
+      const fullPath = path28.join(dir, f.name);
+      const st = await fs30.promises.stat(fullPath).catch(() => null);
+      if (st && st.mtimeMs <= cutoff) {
+        await fs30.promises.unlink(fullPath).catch(() => {
+        });
+        cacheFilesRemoved += 1;
+      }
+    }
+  }
+  if (cacheFilesRemoved > 0) {
+    logger.info({ cacheFilesRemoved }, "cinestudio_stale_cache_files_purged");
+  }
+  return { tempDirsRemoved, cacheFilesRemoved };
+}
 var CINE_STUDIO_ROOT, MAX_PROJECTS, CINE_RENDER_LOCK_KEY, CINE_RENDER_QUEUE_STATE_KEY, CINE_RENDER_LOCK_TTL_MS, projectsMap, activeControllers2, internalSourcePaths, streamSubscribers, RESOLVED_SOURCE_CACHE_TTL_MS, MAX_RESOLVED_SOURCE_CACHE_ENTRIES, resolvedSourceCache, pendingRenderQueue, refPackJobs, activeRenderCount, lastRenderLockBackend, postgresProjectsHydrated, ALLOWLIST_EXACT_FILES, CineStudioRenderBlockedError, inFlightScenePreviews, SAFE_SELECTIVE_PREVIEW_FILE_RE;
 var init_cineStudioProjectService = __esm({
   "server/services/cineStudioProjectService.ts"() {
@@ -62387,6 +62467,18 @@ var init_cineStudioProjectService = __esm({
     };
     inFlightScenePreviews = /* @__PURE__ */ new Map();
     SAFE_SELECTIVE_PREVIEW_FILE_RE = /^sel_[a-zA-Z0-9_-]{1,64}\.jpg$/;
+    if (!process.env.VITEST && process.env.NODE_ENV !== "test") {
+      const initialTimer = setTimeout(() => {
+        void purgeStaleCineStudioCaches().catch(() => {
+        });
+      }, 3 * 60 * 1e3);
+      initialTimer.unref();
+      const periodicTimer2 = setInterval(() => {
+        void purgeStaleCineStudioCaches().catch(() => {
+        });
+      }, 6 * 60 * 60 * 1e3);
+      periodicTimer2.unref();
+    }
   }
 });
 

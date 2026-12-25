@@ -3306,6 +3306,57 @@ async function probeAverageLumaAtScene(
   return health.yavg;
 }
 
+async function detectLeadingBlackDurationSec(
+  inputPath: string,
+  seekSec: number,
+  signal?: AbortSignal
+): Promise<number> {
+  if (!inputPath || /^https?:\/\//i.test(inputPath) || !fs.existsSync(inputPath)) return 0;
+  return new Promise((resolve) => {
+    const args = [
+      '-v',
+      'info',
+      '-ss',
+      Math.max(0, seekSec).toFixed(3),
+      '-t',
+      '1.4',
+      '-i',
+      inputPath,
+      '-an',
+      '-vf',
+      'blackdetect=d=0.20:pix_th=0.10',
+      '-f',
+      'null',
+      '-',
+    ];
+    const child = execFile(
+      FFMPEG_BIN,
+      args,
+      { timeout: 4500, maxBuffer: 512 * 1024 },
+      (_err, _stdout, stderr) => {
+        const text = String(stderr || '');
+        const m = /black_start:([0-9.]+)\s+black_end:([0-9.]+)/.exec(text);
+        if (!m) {
+          resolve(0);
+          return;
+        }
+        const bStart = Number.parseFloat(m[1]);
+        const bEnd = Number.parseFloat(m[2]);
+        if (Number.isFinite(bStart) && Number.isFinite(bEnd) && bStart <= 0.08 && bEnd > 0.18) {
+          resolve(Math.min(1.2, bEnd + 0.08));
+          return;
+        }
+        resolve(0);
+      }
+    );
+    if (signal) {
+      const onAbort = () => child.kill('SIGKILL');
+      signal.addEventListener('abort', onAbort, { once: true });
+      child.on('close', () => signal.removeEventListener('abort', onAbort));
+    }
+  });
+}
+
 export async function renderCineStudioSceneClip(opts: {
   sourceUrl: string;
   headersArgs: string[];
@@ -3348,6 +3399,15 @@ export async function renderCineStudioSceneClip(opts: {
     opts.project.targetFps === 25 || opts.project.targetFps === 30 ? opts.project.targetFps : 24;
 
   let effectiveStart = Math.max(0, opts.scene.sourceStartSec + opts.scene.trimInSec);
+  const isFirstInPart =
+    opts.project.scenes.findIndex((s) => s.partIndex === opts.scene.partIndex) ===
+    opts.project.scenes.findIndex((s) => s.id === opts.scene.id);
+  if (isFirstInPart && !opts.scene.keepOriginalDialogue && !opts.signal?.aborted) {
+    const blackSkip = await detectLeadingBlackDurationSec(opts.sourceUrl, effectiveStart, opts.signal);
+    if (blackSkip > 0) {
+      effectiveStart = Number((effectiveStart + blackSkip).toFixed(3));
+    }
+  }
   const rawClipDur = Math.max(2.2, opts.scene.sourceDurationSec - opts.scene.trimInSec - opts.scene.trimOutSec);
   const baseSpeed = Math.max(0.5, Math.min(2.0, opts.scene.speed || 1));
   const configuredExportProfile = opts.project.exportProfile || 'viral_growth_55s';

@@ -8108,3 +8108,44 @@ export async function cleanupOrphanCineStudioTempDirs(
   return removedCount;
 }
 
+export async function purgeStaleCineStudioCaches(
+  maxAgeMs = 48 * 60 * 60 * 1000
+): Promise<{ tempDirsRemoved: number; cacheFilesRemoved: number }> {
+  const tempDirsRemoved = await cleanupOrphanCineStudioTempDirs(Math.min(maxAgeMs, 6 * 60 * 60 * 1000));
+  const cutoff = Date.now() - Math.max(60_000, maxAgeMs);
+  let cacheFilesRemoved = 0;
+  const cacheDirs = [
+    path.join(ENV.dataDir, 'tts-cache'),
+    path.join(ENV.dataDir, 'whisper-cache'),
+  ];
+  for (const dir of cacheDirs) {
+    if (!fs.existsSync(dir)) continue;
+    const files = await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => []);
+    for (const f of files) {
+      if (!f.isFile()) continue;
+      const fullPath = path.join(dir, f.name);
+      const st = await fs.promises.stat(fullPath).catch(() => null);
+      if (st && st.mtimeMs <= cutoff) {
+        await fs.promises.unlink(fullPath).catch(() => {});
+        cacheFilesRemoved += 1;
+      }
+    }
+  }
+  if (cacheFilesRemoved > 0) {
+    logger.info({ cacheFilesRemoved }, 'cinestudio_stale_cache_files_purged');
+  }
+  return { tempDirsRemoved, cacheFilesRemoved };
+}
+
+if (!process.env.VITEST && process.env.NODE_ENV !== 'test') {
+  const initialTimer = setTimeout(() => {
+    void purgeStaleCineStudioCaches().catch(() => {});
+  }, 3 * 60 * 1000);
+  initialTimer.unref();
+  const periodicTimer = setInterval(() => {
+    void purgeStaleCineStudioCaches().catch(() => {});
+  }, 6 * 60 * 60 * 1000);
+  periodicTimer.unref();
+}
+
+
