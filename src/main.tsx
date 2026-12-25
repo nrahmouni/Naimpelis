@@ -8,6 +8,7 @@ import './index.css';
 import './design-system/apex.css';
 import './design-system/oled.css';
 import './design-system/cinematic.css';
+import './design-system/prestige.css';
 
 declare global {
   interface Window {
