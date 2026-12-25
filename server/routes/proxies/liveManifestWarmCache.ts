@@ -457,8 +457,11 @@ export async function prefetchSegmentToWarmCache(
       await assertSafeProxyUrl(targetUrl);
       if (options?.signal?.aborted) return;
 
-      // Avoid contending with active interactive traffic on strict single-origin/firewall-sensitive hosts
-      if ((!isConcurrentVod || isStrictVodEdgeHost) && hasActiveInteractiveHostTraffic(targetUrl)) {
+      // Non-VOD prefetches yield completely to interactive traffic.
+      // VOD lookahead keeps at most 1 prefetch per strict edge host (enforced by hostMaxLookahead
+      // and acquireHostTrafficSlot's maxConcurrent=2 cap) so seg N+1 overlaps seg N without
+      // bursting connections or starving high-bitrate 1080p/960p streams on per-connection limits.
+      if (!isConcurrentVod && hasActiveInteractiveHostTraffic(targetUrl)) {
         return;
       }
 

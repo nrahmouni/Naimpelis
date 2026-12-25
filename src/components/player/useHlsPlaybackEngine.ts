@@ -2414,12 +2414,12 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                   if (hasDistinctHostBackup) {
                     const stallBucket = ((hls as any).__riffanVodStallTimes ||= []) as number[];
                     const lastStallTs = stallBucket[stallBucket.length - 1] || 0;
-                    if (nowMs - lastStallTs >= 8_000) {
+                    if (nowMs - lastStallTs >= 6_000) {
                       stallBucket.push(nowMs);
                       while (stallBucket.length > 0 && nowMs - stallBucket[0] > 60_000) {
                         stallBucket.shift();
                       }
-                      if (stallBucket.length >= 4) {
+                      if (stallBucket.length >= 3) {
                         stallBucket.length = 0;
                         reportQoeLiveFailover('vod_chronic_rebuffer');
                         if (triggerBackupSwitch('vod_chronic_rebuffer', () => {})) {
