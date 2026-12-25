@@ -14,6 +14,11 @@ import { shouldShowSeriesEpisodesDock } from '../../hooks/appControllerHelpers';
 const LiveMatchCenter = lazyWithRetry(() =>
   import('../LiveMatchCenter').then((m) => ({ default: m.LiveMatchCenter }))
 );
+const MatchGoalsVaultDrawer = lazyWithRetry(() =>
+  import('../liveMatch/MatchGoalsVaultDrawer').then((m) => ({
+    default: m.MatchGoalsVaultDrawer,
+  }))
+);
 const SeriesEpisodesDock = lazyWithRetry(() =>
   import('../SeriesEpisodesDock').then((m) => ({ default: m.SeriesEpisodesDock }))
 );
@@ -166,6 +171,31 @@ export const CinemaPlaybackDocks: React.FC<CinemaPlaybackDocksProps> = ({
             </button>
           </div>
         ))}
+
+      {/* 1b. HIDDEN RECORDED GOALS VAULT DRAWER (collapsed by default, zero impact on live playback) */}
+      {videoState.mode !== 'idle' &&
+        !isPlayerClosedLocally &&
+        !isPlayerMinimized &&
+        !isAutoImmersiveLandscape &&
+        activeSportsMatch && (
+          <React.Suspense fallback={null}>
+            <MatchGoalsVaultDrawer
+              lang={lang}
+              homeTeam={activeMatchDetails?.homeTeam || activeSportsMatch.homeTeam}
+              awayTeam={activeMatchDetails?.awayTeam || activeSportsMatch.awayTeam}
+              eventId={activeSportsMatch.eventId}
+              fotmobMatchId={activeSportsMatch.fotmobMatchId}
+              leagueSlug={activeSportsMatch.leagueSlug}
+              statusState={activeMatchDetails?.statusState || activeSportsMatch.statusState}
+              homeScore={activeMatchDetails?.homeScore ?? activeSportsMatch.homeScore}
+              awayScore={activeMatchDetails?.awayScore ?? activeSportsMatch.awayScore}
+              minuteLabel={activeMatchDetails?.statusLabel || activeSportsMatch.statusLabel}
+              streamUrl={
+                videoState.tracks?.[videoState.activeTrackIndex]?.url || videoState.url || undefined
+              }
+            />
+          </React.Suspense>
+        )}
 
       {/* 2. SERIES EPISODES GUIDE DOCK */}
       {isSeriesDockVisible && videoState.seriesMeta && (

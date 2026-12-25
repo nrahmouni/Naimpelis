@@ -11,6 +11,7 @@ import { roomPubSubBridge } from '../services/roomPubSubBridge.ts';
 import { destroyAllLiveDvbSessions } from '../routes/proxies/dvbTranscoder.ts';
 import { shutdownAllMatchEventWatchers } from '../services/liveGoalStreamService.ts';
 import { stopTeamAutoGoalDvrService } from '../services/teamAutoGoalDvrService.ts';
+import { shutdownAllGoalVaultWatchers } from '../services/matchGoalVaultService.ts';
 import { closeTelemetryStore } from '../services/telemetryStore.ts';
 import { closeAllActiveStreams } from '../utils/activeStreamRegistry.ts';
 import {
@@ -99,6 +100,7 @@ export function installServerProcessLifecycle(params: {
         destroyAllLiveDvbSessions();
         shutdownAllMatchEventWatchers();
         stopTeamAutoGoalDvrService();
+        shutdownAllGoalVaultWatchers();
       },
       () => closeTelemetryStore(),
     ],
