@@ -89,6 +89,7 @@ import {
   type ScreenplaySelectionState,
 } from './ScreenplayContextPanel';
 import { StudioTranscriberStatusCard } from './StudioTranscriberStatusCard';
+import { StudioSubtitleWorkbench } from './StudioSubtitleWorkbench';
 import { ViralStudioWorkspace } from './ViralStudioWorkspace';
 import {
   CAPTION_STUDIO_PRESETS,
@@ -188,6 +189,8 @@ function formatSecClock(sec: number): string {
 
 function formatCaptionSourceLabel(src: string): string {
   switch (src) {
+    case 'whisper_http':
+      return 'Whisper HTTP';
     case 'whisper_cpp':
       return 'Whisper.cpp';
     case 'ffmpeg_whisper':
@@ -2700,6 +2703,19 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   </button>
                 ))}
               </div>
+
+              <StudioSubtitleWorkbench
+                project={activeProject}
+                selectedScene={selectedScene}
+                onPatchProject={patchProject}
+                onProjectReplaced={(nextProj) => {
+                  useCineStudioStore.setState((s) => ({
+                    activeProject: nextProj,
+                    projects: s.projects.map((p) => (p.id === nextProj.id ? nextProj : p)),
+                  }));
+                }}
+                notify={notify}
+              />
             )}
 
             {chosenMovie && (

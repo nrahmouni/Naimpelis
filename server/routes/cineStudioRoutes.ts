@@ -42,6 +42,8 @@ import {
   previewProjectSrtOffset,
   probeLightweightMovieMetaFromCatalogInput,
   regenerateSceneSpeech,
+  regenerateProjectSubtitles,
+  updateProjectSceneWords,
   reimportCorrectedScriptJson,
   renderProjectPartHookB,
   renderProjectViralClips,
@@ -65,6 +67,7 @@ import {
   WhisperDiskSpaceError,
   WhisperDownloadConflictError,
 } from '../services/cineStudioWhisperService.ts';
+import { getWhisperQueueSnapshot } from '../services/whisperHttpService.ts';
 import {
   buildLightweightScriptPackMarkdownAsync,
   buildLightweightScriptPackZip,
@@ -1974,10 +1977,104 @@ export function registerCineStudioRoutes(app: express.Application): void {
 
   app.get(
     '/api/cinestudio/transcriber/status',
+    asyncHandler(async (req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+      const status = await getTranscriberStatus({ forceRefresh });
+      res.json({ ok: true, success: true, ...status });
+    })
+  );
+
+  app.get(
+    '/api/cinestudio/transcriber/jobs',
     asyncHandler(async (_req, res) => {
       res.setHeader('Cache-Control', 'no-store');
-      const status = await getTranscriberStatus();
-      res.json({ ok: true, success: true, ...status });
+      res.json({ ok: true, success: true, ...getWhisperQueueSnapshot() });
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/projects/:id/subtitles/regenerate',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      if (!isValidCineStudioProjectId(id)) {
+        res.status(400).json({ ok: false, error: 'ID de proyecto inválido' });
+        return;
+      }
+      const bodyObj =
+        req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+          ? (req.body as {
+              sceneId?: unknown;
+              mode?: unknown;
+              language?: unknown;
+              skipCache?: unknown;
+            })
+          : {};
+      const sceneId =
+        typeof bodyObj.sceneId === 'string' && bodyObj.sceneId.trim()
+          ? bodyObj.sceneId.trim().slice(0, 80)
+          : undefined;
+      const mode: 'whisper' | 'srt' | 'hybrid' | undefined =
+        bodyObj.mode === 'whisper' || bodyObj.mode === 'srt' || bodyObj.mode === 'hybrid'
+          ? bodyObj.mode
+          : undefined;
+      const language =
+        typeof bodyObj.language === 'string' && bodyObj.language.trim()
+          ? bodyObj.language.trim().slice(0, 12)
+          : undefined;
+      const skipCache = bodyObj.skipCache === true;
+
+      req.setTimeout(310_000);
+      res.setTimeout(310_000);
+
+      const result = await regenerateProjectSubtitles(id, {
+        sceneId,
+        mode,
+        language,
+        skipCache,
+      });
+      if (!result) {
+        res.status(404).json({ ok: false, error: 'Proyecto o escena no encontrados' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, success: true, ...result });
+    })
+  );
+
+  app.patch(
+    '/api/cinestudio/projects/:id/scenes/:sceneId/words',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const id = String(req.params.id || '').trim();
+      const sceneId = String(req.params.sceneId || '').trim();
+      if (!isValidCineStudioProjectId(id) || !sceneId || sceneId.length > 80) {
+        res.status(400).json({ ok: false, error: 'Parámetros inválidos' });
+        return;
+      }
+      const rawWords = (req.body as { words?: unknown } | undefined)?.words;
+      if (!Array.isArray(rawWords) || rawWords.length > 600) {
+        res.status(400).json({ ok: false, error: 'Lista de palabras inválida (máximo 600).' });
+        return;
+      }
+      const sanitized = rawWords
+        .filter((w): w is Record<string, unknown> => Boolean(w && typeof w === 'object' && !Array.isArray(w)))
+        .map((w) => ({
+          text: String(w.text ?? ''),
+          startSec: Number(w.startSec),
+          endSec: Number(w.endSec),
+          ...(typeof w.probability === 'number' ? { probability: w.probability } : {}),
+          ...(w.lowConfidence === true ? { lowConfidence: true } : {}),
+        }));
+
+      const result = await updateProjectSceneWords(id, sceneId, sanitized);
+      if (!result) {
+        res.status(404).json({ ok: false, error: 'Proyecto o escena no encontrados' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, success: true, ...result });
     })
   );
 

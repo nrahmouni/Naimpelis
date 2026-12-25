@@ -1,4 +1,9 @@
 import crypto from 'crypto';
+import {
+  resolveClipDialogueCaptionCues,
+  transcribeNarrationAudioWithWhisper,
+} from './cineStudioWhisperService.ts';
+import { isMeaningfulSubtitleText, normalizeWhisperLanguageCode, secToMs } from './whisperHttpService.ts';
 import { normalizeMotionLayers } from '../../shared/studioMotionLayers.ts';
 import { parseExternalRecapScriptJson } from '../../shared/studioChatPrompt.ts';
 import {
@@ -3053,6 +3058,249 @@ export async function regenerateSceneSpeech(
   await persistProjectToDisk(project);
   broadcastProjectUpdate(project);
   return { project, scene };
+}
+
+export async function updateProjectSceneWords(
+  projectId: string,
+  sceneId: string,
+  rawWords: ReadonlyArray<{ text: string; startSec: number; endSec: number; probability?: number; lowConfidence?: boolean }>
+): Promise<{ project: CineStudioProject; scene: CineStudioSceneClip } | null> {
+  const project = await getCineStudioProject(projectId);
+  if (!project) return null;
+  const idx = project.scenes.findIndex((s) => s.id === sceneId);
+  if (idx < 0) return null;
+
+  const cleaned = rawWords
+    .map((w) => {
+      const text = String(w.text || '').trim().slice(0, 80);
+      const startSec = Number.isFinite(w.startSec) ? Math.max(0, Number(w.startSec.toFixed(3))) : 0;
+      const endSec = Number.isFinite(w.endSec)
+        ? Math.max(startSec + 0.05, Number(w.endSec.toFixed(3)))
+        : startSec + 0.2;
+      const prob =
+        typeof w.probability === 'number' && Number.isFinite(w.probability)
+          ? Math.max(0, Math.min(1, Number(w.probability.toFixed(4))))
+          : undefined;
+      return {
+        text,
+        startSec,
+        endSec,
+        startMs: secToMs(startSec),
+        endMs: secToMs(endSec),
+        ...(prob !== undefined ? { probability: prob } : {}),
+        ...(w.lowConfidence ? { lowConfidence: true } : {}),
+      };
+    })
+    .filter((w) => w.text.length > 0 && isMeaningfulSubtitleText(w.text))
+    .sort((a, b) => a.startSec - b.startSec);
+
+  const scene = { ...project.scenes[idx] };
+  scene.wordTimestamps = cleaned;
+  scene.subtitleText = cleaned.map((w) => w.text).join(' ').slice(0, 1200);
+  scene.captionSource = 'manual_edit';
+  scene.captionFallbackUsed = false;
+
+  project.scenes[idx] = scene;
+  project.updatedAt = Date.now();
+  await persistProjectToDisk(project);
+  broadcastProjectUpdate(project);
+  return { project, scene };
+}
+
+export async function regenerateProjectSubtitles(
+  projectId: string,
+  opts: {
+    sceneId?: string;
+    mode?: 'whisper' | 'srt' | 'hybrid';
+    language?: string;
+    skipCache?: boolean;
+  } = {}
+): Promise<{
+  project: CineStudioProject;
+  updatedCount: number;
+  fallbackCount: number;
+  scenes: Array<{
+    sceneId: string;
+    captionSource: string;
+    wordCount: number;
+    fallbackUsed: boolean;
+    fallbackReason?: string;
+    warnings?: string[];
+  }>;
+} | null> {
+  const project = await getCineStudioProject(projectId);
+  if (!project) return null;
+
+  const mode = opts.mode || project.whisperMode || 'hybrid';
+  const language = normalizeWhisperLanguageCode(opts.language || project.whisperLanguage || project.preferLang);
+  project.whisperMode = mode;
+  project.whisperLanguage = language;
+
+  const targetIndices = opts.sceneId
+    ? project.scenes
+        .map((s, i) => (s.id === opts.sceneId ? i : -1))
+        .filter((i) => i >= 0)
+    : project.scenes.map((_, i) => i);
+
+  if (targetIndices.length === 0) {
+    return null;
+  }
+
+  const workDir = path.join(getCineStudioProjectDir(projectId), 'whisper_regen_tmp');
+  await fs.promises.mkdir(workDir, { recursive: true });
+  const results: Array<{
+    sceneId: string;
+    captionSource: string;
+    wordCount: number;
+    fallbackUsed: boolean;
+    fallbackReason?: string;
+    warnings?: string[];
+  }> = [];
+
+  let updatedCount = 0;
+  let fallbackCount = 0;
+
+  try {
+    for (const idx of targetIndices) {
+      const scene = { ...project.scenes[idx] };
+      const clipDurSec = Math.max(1, scene.sourceDurationSec || 5);
+      const speed = Number.isFinite(scene.speed) && scene.speed > 0.25 ? scene.speed : 1.0;
+
+      // Narration scene with existing audio file -> transcribe narration directly via Whisper HTTP
+      if (!scene.keepOriginalDialogue && scene.narrationAudioFile && fs.existsSync(scene.narrationAudioFile)) {
+        if (mode === 'srt') {
+          scene.captionSource = 'tts_word_boundary';
+          scene.captionTimingSource = 'tts_exact';
+          scene.captionFallbackUsed = false;
+          scene.captionFallbackReason = undefined;
+          results.push({
+            sceneId: scene.id,
+            captionSource: 'tts_word_boundary',
+            wordCount: scene.wordTimestamps.length,
+            fallbackUsed: false,
+          });
+          project.scenes[idx] = scene;
+          updatedCount += 1;
+          continue;
+        }
+        const narRes = await transcribeNarrationAudioWithWhisper({
+          audioPath: scene.narrationAudioFile,
+          referenceText: scene.narrationText || scene.subtitleText,
+          language,
+          playbackRate: 1.0,
+          workDir,
+          fileStem: scene.id,
+        });
+        if (narRes.ok && narRes.words.length > 0) {
+          scene.wordTimestamps = narRes.words;
+          scene.subtitleText = narRes.text || scene.subtitleText;
+          scene.captionSource = narRes.captionSource;
+          scene.captionTimingSource = 'whisper_http';
+          scene.captionFallbackUsed = false;
+          scene.captionFallbackReason = undefined;
+          scene.captionWarnings = narRes.warnings;
+          scene.detectedLanguage = narRes.detectedLanguage;
+          scene.detectedLanguageProbability = narRes.detectedLanguageProbability;
+        } else {
+          scene.captionFallbackUsed = narRes.fallbackUsed;
+          scene.captionFallbackReason = narRes.fallbackReason;
+          scene.captionWarnings = narRes.warnings;
+          if (narRes.fallbackUsed) fallbackCount += 1;
+        }
+        project.scenes[idx] = scene;
+        updatedCount += 1;
+        results.push({
+          sceneId: scene.id,
+          captionSource: scene.captionSource || narRes.captionSource,
+          wordCount: scene.wordTimestamps.length,
+          fallbackUsed: Boolean(scene.captionFallbackUsed),
+          fallbackReason: scene.captionFallbackReason,
+          warnings: scene.captionWarnings,
+        });
+        continue;
+      }
+
+      // Dialogue / preview clip -> use selective preview file or local rendered source if present
+      const candidateAudioPath =
+        scene.selectivePreviewFile && fs.existsSync(scene.selectivePreviewFile)
+          ? scene.selectivePreviewFile
+          : project.directUrl && fs.existsSync(project.directUrl)
+            ? project.directUrl
+            : '';
+
+      const fallbackCues =
+        isMeaningfulSubtitleText(scene.subtitleText || scene.dialogueLine || '')
+          ? [
+              {
+                startSec: 0.05,
+                endSec: Math.max(0.5, clipDurSec / speed - 0.05),
+                text: (scene.subtitleText || scene.dialogueLine || '').trim(),
+                isClipDialogue: true,
+              },
+            ]
+          : [];
+
+      const resolved = await resolveClipDialogueCaptionCues({
+        inputPath: candidateAudioPath,
+        isLocalInput: Boolean(candidateAudioPath),
+        srcHasAudio: Boolean(candidateAudioPath),
+        seekSec: candidateAudioPath === scene.selectivePreviewFile ? 0 : Math.max(0, scene.sourceStartSec),
+        sourceDurSec: clipDurSec,
+        finalTargetDurSec: Math.max(0.8, clipDurSec / speed),
+        playbackRate: speed,
+        audioLang: language,
+        whisperMode: mode,
+        audioStreamIndex:
+          typeof project.selectedAudioStreamIndex === 'number'
+            ? project.selectedAudioStreamIndex
+            : null,
+        skipCache: opts.skipCache,
+        workDir,
+        fileStem: scene.id,
+        matchedSrtCues: fallbackCues,
+        fallbackText: scene.subtitleText || scene.dialogueLine || '',
+        maxWordsPerChunk: Math.max(2, Math.min(4, project.captionsConfig?.maxWordsPerBlock || 2)),
+      });
+
+      if (resolved.words.length > 0) {
+        scene.wordTimestamps = resolved.words;
+        scene.subtitleText = resolved.words.map((w) => w.text).join(' ').slice(0, 1200);
+      }
+      scene.captionSource = resolved.captionSource;
+      scene.captionTimingSource =
+        resolved.captionSource === 'whisper_http'
+          ? 'whisper_http'
+          : resolved.captionSource === 'whisper_cpp'
+            ? 'whisper_cpp'
+            : resolved.captionSource === 'ffmpeg_whisper'
+              ? 'ffmpeg_whisper'
+              : 'srt_aligned';
+      scene.captionFallbackUsed = Boolean(resolved.fallbackUsed);
+      scene.captionFallbackReason = resolved.fallbackReason;
+      scene.captionWarnings = resolved.warnings;
+      scene.detectedLanguage = resolved.detectedLanguage;
+      scene.detectedLanguageProbability = resolved.detectedLanguageProbability;
+      if (scene.captionFallbackUsed) fallbackCount += 1;
+
+      project.scenes[idx] = scene;
+      updatedCount += 1;
+      results.push({
+        sceneId: scene.id,
+        captionSource: resolved.captionSource,
+        wordCount: scene.wordTimestamps.length,
+        fallbackUsed: Boolean(resolved.fallbackUsed),
+        fallbackReason: resolved.fallbackReason,
+        warnings: resolved.warnings,
+      });
+    }
+  } finally {
+    await fs.promises.rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+
+  project.updatedAt = Date.now();
+  await persistProjectToDisk(project);
+  broadcastProjectUpdate(project);
+  return { project, updatedCount, fallbackCount, scenes: results };
 }
 
 export async function runCineStudioCopilot(

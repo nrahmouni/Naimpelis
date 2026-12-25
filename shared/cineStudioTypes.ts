@@ -122,10 +122,16 @@ export interface CineStudioPartSocialCopy {
   globalGeoHashtags?: string[];
 }
 
+export type CineStudioWhisperMode = 'whisper' | 'srt' | 'hybrid';
+
 export interface CineStudioWordTimestamp {
   text: string;
   startSec: number;
   endSec: number;
+  startMs?: number;
+  endMs?: number;
+  probability?: number;
+  lowConfidence?: boolean;
 }
 
 export type CineStudioTransitionMode = 'cut' | 'fast_dissolve' | 'zoom_cut' | 'fade_black';
@@ -375,7 +381,13 @@ export interface CineStudioSceneClip {
   selectivePreviewFile?: string;
   selectivePreviewUrl?: string;
   selectiveVerifiedAt?: number;
-  captionTimingSource?: 'tts_exact' | 'estimated';
+  captionTimingSource?: 'tts_exact' | 'estimated' | 'whisper_http' | 'whisper_cpp' | 'ffmpeg_whisper' | 'srt_aligned';
+  captionSource?: string;
+  captionFallbackUsed?: boolean;
+  captionFallbackReason?: string;
+  captionWarnings?: string[];
+  detectedLanguage?: string;
+  detectedLanguageProbability?: number;
   lightingNote?: string;
   dialogueLine?: string;
   sceneIdeas?: string[];
@@ -629,6 +641,8 @@ export interface CineStudioProject {
   dubbingVariant?: CineStudioDubbingVariant;
   avoidHardsubs?: boolean;
   selectedAudioStreamIndex?: number;
+  whisperMode?: CineStudioWhisperMode;
+  whisperLanguage?: string;
   customPronunciationDict?: Record<string, string>;
   srtOnlyLimitedMode?: boolean;
   captionsConfig?: {

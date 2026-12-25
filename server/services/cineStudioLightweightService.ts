@@ -192,6 +192,8 @@ export interface BuildLightweightPackOptions {
   audioStreamIndex?: number;
   autoPreCalibrate?: boolean;
   transcriberReady?: boolean;
+  transcriberEngine?: 'whisper_http' | 'whisper_cpp' | 'ffmpeg_whisper' | 'audio_aligner_only';
+  transcriberModel?: string | null;
 }
 
 function mapReframeModeToV2Framing(mode?: CineStudioReframeMode): CineStudioV2Framing {
@@ -970,6 +972,8 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     srtFileName: rawSrt ? srtZipFileName : null,
     hasVisualRefPack: includeVisualRefs,
     transcriberReady: opts.transcriberReady,
+    transcriberEngine: opts.transcriberEngine,
+    transcriberModel: opts.transcriberModel,
     ...(combinedSrtWarning ? { srtDialectWarning: combinedSrtWarning } : {}),
     ...(includeViralContext
       ? {
@@ -1546,6 +1550,8 @@ export async function buildLightweightScriptPackZip(
     ...calibratedOpts,
     viralBundle: viralEnriched.viralBundle ?? calibratedOpts.viralBundle,
     transcriberReady: opts.transcriberReady ?? (transcriberStatus ? transcriberStatus.available : undefined),
+    transcriberEngine: opts.transcriberEngine ?? transcriberStatus?.engine,
+    transcriberModel: opts.transcriberModel ?? transcriberStatus?.modelName ?? null,
   };
   const contents = buildLightweightPackContents(mergedOpts);
 
@@ -1592,6 +1598,8 @@ export async function buildLightweightScriptPackMarkdownAsync(
     ...calibratedOpts,
     viralBundle: viralEnriched.viralBundle ?? calibratedOpts.viralBundle,
     transcriberReady: opts.transcriberReady ?? (transcriberStatus ? transcriberStatus.available : undefined),
+    transcriberEngine: opts.transcriberEngine ?? transcriberStatus?.engine,
+    transcriberModel: opts.transcriberModel ?? transcriberStatus?.modelName ?? null,
   });
 }
 

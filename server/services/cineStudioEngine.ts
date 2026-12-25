@@ -15,6 +15,7 @@ import {
   resolveClipDialogueCaptionCues,
   type CineStudioCaptionSource,
 } from './cineStudioWhisperService.ts';
+import { isMeaningfulSubtitleText } from './whisperHttpService.ts';
 import {
   buildDrawtextFilter,
   detectAudioPeakEnvelope,
@@ -3749,10 +3750,11 @@ export async function renderCineStudioSceneClip(opts: {
               .filter((c) => c.endSec > c.startSec && c.text.trim().length > 0)
           : [];
 
-      const fallbackClipText = String(opts.scene.subtitleText || opts.scene.dialogueLine || '').trim();
+      const rawFallbackClipText = String(opts.scene.subtitleText || opts.scene.dialogueLine || '').trim();
+      const fallbackClipText = isMeaningfulSubtitleText(rawFallbackClipText) ? rawFallbackClipText : '';
       const maxDlgWords = Math.max(
         2,
-        Math.min(4, opts.project.captionsConfig?.maxWordsPerBlock || 3)
+        Math.min(4, opts.project.captionsConfig?.maxWordsPerBlock || 2)
       );
       const resolvedDlg = await resolveClipDialogueCaptionCues({
         inputPath: inputForFilter,
@@ -3763,7 +3765,12 @@ export async function renderCineStudioSceneClip(opts: {
         sourceDurSec: finalTargetDur * speed,
         finalTargetDurSec: finalTargetDur,
         playbackRate: speed,
-        audioLang: 'auto',
+        audioLang: opts.project.whisperLanguage || opts.project.preferLang || 'auto',
+        whisperMode: opts.project.whisperMode || 'hybrid',
+        audioStreamIndex:
+          typeof opts.project.selectedAudioStreamIndex === 'number'
+            ? opts.project.selectedAudioStreamIndex
+            : null,
         workDir: opts.workDir,
         fileStem: String(opts.scene.id),
         matchedSrtCues,
@@ -6146,9 +6153,59 @@ export async function generateThumbnailFromMp4(opts: {
   }
 }
 
+export function mergeContiguousViralCuts<
+  T extends {
+    startSec: number;
+    endSec: number;
+    dialogue?: string;
+    playbackRate?: number;
+    focus?: CineStudioProject['scenes'][number]['focus'];
+    camera?: CineStudioProject['scenes'][number]['cameraCue'];
+  }
+>(cuts: readonly T[], opts?: { maxGapSec?: number; maxMergedDurSec?: number }): T[] {
+  const maxGapSec = opts?.maxGapSec ?? 1.5;
+  const maxMergedDurSec = opts?.maxMergedDurSec ?? 45;
+  if (cuts.length <= 1) return [...cuts];
+
+  const merged: T[] = [];
+  for (const rawCut of cuts) {
+    const startSec = Number.isFinite(rawCut.startSec) ? Math.max(0, rawCut.startSec) : 0;
+    const endSec =
+      Number.isFinite(rawCut.endSec) && rawCut.endSec > startSec + 0.3
+        ? rawCut.endSec
+        : startSec + 4;
+    const cleanDlg =
+      rawCut.dialogue && isMeaningfulSubtitleText(rawCut.dialogue) ? rawCut.dialogue.trim() : '';
+    const prev = merged[merged.length - 1];
+    if (
+      prev &&
+      startSec >= prev.startSec &&
+      startSec - prev.endSec <= maxGapSec &&
+      endSec - prev.startSec <= maxMergedDurSec
+    ) {
+      prev.endSec = Math.max(prev.endSec, endSec);
+      const prevDlg =
+        prev.dialogue && isMeaningfulSubtitleText(prev.dialogue) ? prev.dialogue.trim() : '';
+      if (cleanDlg && prevDlg && !prevDlg.includes(cleanDlg)) {
+        prev.dialogue = `${prevDlg} ${cleanDlg}`;
+      } else if (cleanDlg && !prevDlg) {
+        prev.dialogue = cleanDlg;
+      }
+      continue;
+    }
+    merged.push({
+      ...rawCut,
+      startSec,
+      endSec,
+      dialogue: cleanDlg,
+    });
+  }
+  return merged;
+}
+
 /**
- * Renders one standalone Top 3 viral clip (`18-45 s`) with Hook Card, optional micro-intro TTS,
- * speed-boosted original dialogue cuts with synced SRT subtitles, music/SFX, and -14 LUFS loudness.
+ * Renders one standalone Top 3 viral clip (`18-45 s`) with continuous-scene cut merging,
+ * Hook Card, optional micro-intro TTS, Whisper HTTP / SRT karaoke subtitles, music/SFX, and -14 LUFS loudness.
  */
 export async function renderViralClipStandalone(opts: {
   clip: CineStudioViralClip;
@@ -6182,11 +6239,12 @@ export async function renderViralClipStandalone(opts: {
   const virtualProject: CineStudioProject = {
     ...opts.project,
     aspectRatio: '9:16',
-    reframeMode: opts.project.reframeMode || 'letterbox_blur',
+    reframeMode: opts.project.reframeMode || 'cinematic_hybrid',
     exportProfile: opts.project.exportProfile || 'viral_growth_55s',
     endingMode: 'cliffhanger_cut',
     showMovieTitle: false,
     showPartNumber: false,
+    showProgressBar: false,
     partBannerStyle: 'none',
     partMeta: [],
     scenes: [],
@@ -6198,7 +6256,11 @@ export async function renderViralClipStandalone(opts: {
   let timelineCursorSec = 0;
 
   try {
-    const firstCut = opts.clip.cuts[0];
+    const mergedCuts = mergeContiguousViralCuts(opts.clip.cuts, {
+      maxGapSec: 1.5,
+      maxMergedDurSec: 45,
+    });
+    const firstCut = mergedCuts[0];
     if (!firstCut) {
       return { ok: false, durationSec: 0, sizeBytes: 0, width: 0, height: 0, errorReason: 'missing_cuts' };
     }
@@ -6279,13 +6341,13 @@ export async function renderViralClipStandalone(opts: {
       }
     }
 
-    // Render each explosive cut with 3-tier direct audio subtitling & smart crop
+    // Render merged continuous cuts with Whisper HTTP / SRT karaoke alignment
     let hookCardRendered = hasRenderedIntro;
     let skippedCutsCount = 0;
     const warnings: string[] = [];
-    for (let idx = 0; idx < opts.clip.cuts.length; idx += 1) {
+    for (let idx = 0; idx < mergedCuts.length; idx += 1) {
       if (opts.signal?.aborted) break;
-      const cut = opts.clip.cuts[idx];
+      const cut = mergedCuts[idx];
       const safeRawStart = Number.isFinite(cut.startSec) ? Math.max(0, cut.startSec) : 0;
       const safeRawEnd =
         Number.isFinite(cut.endSec) && cut.endSec > safeRawStart + 1.0
@@ -6299,7 +6361,8 @@ export async function renderViralClipStandalone(opts: {
       });
       const cutDur = Math.max(2.2, Math.min(45, snapped.endSec - snapped.startSec));
       const cutSceneId = hasRenderedIntro ? `${safeId}_cut_${idx + 2}` : `${safeId}_s${idx + 1}`;
-      const cutDialogue = cut.dialogue || opts.clip.dialogueSummary || '';
+      const rawDlg = cut.dialogue || '';
+      const cutDialogue = isMeaningfulSubtitleText(rawDlg) ? rawDlg.trim() : '';
       const rawRate = cut.playbackRate ?? opts.project.clipPlaybackRate ?? 1.04;
       const safeCutSpeed = Number.isFinite(rawRate) ? Math.max(0.75, Math.min(1.5, rawRate)) : 1.04;
       const wantsHookCard = !hookCardRendered;

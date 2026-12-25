@@ -7,9 +7,23 @@ import type { IncomingMessage } from 'http';
 import { ENV } from '../config/env.ts';
 import { FFMPEG_BIN } from '../routes/proxies/proxyUtils.ts';
 import { logger } from '../utils/logger.ts';
-import type { CineStudioWordTimestamp } from '../../shared/cineStudioTypes.ts';
+import type { CineStudioWhisperMode, CineStudioWordTimestamp } from '../../shared/cineStudioTypes.ts';
+import {
+  extractWavPcm16kMonoForWhisper,
+  getWhisperHttpConfig,
+  getWhisperQueueSnapshot,
+  isMeaningfulSubtitleText,
+  markWhisperJobFallbackSrt,
+  normalizeWhisperLanguageCode,
+  probeWhisperHttpAvailability,
+  selectBestVoiceAudioStreamIndex,
+  transcribeWavViaWhisperHttp,
+  type WhisperHttpHealthStatus,
+  type WhisperQueueSnapshot,
+} from './whisperHttpService.ts';
 
 export type CineStudioCaptionSource =
+  | 'whisper_http'
   | 'whisper_cpp'
   | 'ffmpeg_whisper'
   | 'srt_aligned'
@@ -776,7 +790,7 @@ function findInstalledWhisperModel(): { modelPath: string; modelName: string } |
 
 export interface TranscriberStatus {
   available: boolean;
-  engine: 'whisper_cpp' | 'ffmpeg_whisper' | 'audio_aligner_only';
+  engine: 'whisper_http' | 'whisper_cpp' | 'ffmpeg_whisper' | 'audio_aligner_only';
   binaryFound: boolean;
   binaryPath: string | null;
   modelFound: boolean;
@@ -786,15 +800,52 @@ export interface TranscriberStatus {
   modelsDir: string;
   allowlistedModels: readonly WhisperModelOption[];
   installHint: string | null;
+  provider?: 'http' | 'local' | 'auto';
+  configuredLanguage?: string;
+  fallbackPolicy?: 'srt' | 'none';
+  httpStatus?: WhisperHttpHealthStatus;
+  queue?: WhisperQueueSnapshot;
 }
 
-export async function getTranscriberStatus(): Promise<TranscriberStatus> {
+export async function getTranscriberStatus(opts?: {
+  forceRefresh?: boolean;
+}): Promise<TranscriberStatus> {
+  const httpCfg = getWhisperHttpConfig();
+  const queue = getWhisperQueueSnapshot();
+  const modelsDir = getWhisperModelsDir();
+
+  let httpStatus: WhisperHttpHealthStatus | undefined;
+  if (httpCfg.enabled && httpCfg.provider !== 'local') {
+    httpStatus = await probeWhisperHttpAvailability({ forceRefresh: opts?.forceRefresh });
+    if (httpStatus.reachable) {
+      return {
+        available: true,
+        engine: 'whisper_http',
+        binaryFound: false,
+        binaryPath: null,
+        modelFound: true,
+        modelPath: null,
+        modelName: httpStatus.model,
+        ffmpegWhisperSupported: false,
+        modelsDir,
+        allowlistedModels: WHISPER_MODELS_ALLOWLIST,
+        installHint: null,
+        provider: httpCfg.provider,
+        configuredLanguage: httpCfg.language,
+        fallbackPolicy: httpCfg.fallback,
+        httpStatus,
+        queue,
+      };
+    }
+  } else {
+    httpStatus = await probeWhisperHttpAvailability({ forceRefresh: false });
+  }
+
   const binaryPath = findWhisperCppBinary();
   const model = findInstalledWhisperModel();
   const ffmpegWhisperSupported = await checkFfmpegWhisperFilterSupport();
-  const modelsDir = getWhisperModelsDir();
 
-  if (binaryPath && model) {
+  if (binaryPath && model && httpCfg.provider !== 'http') {
     return {
       available: true,
       engine: 'whisper_cpp',
@@ -807,10 +858,15 @@ export async function getTranscriberStatus(): Promise<TranscriberStatus> {
       modelsDir,
       allowlistedModels: WHISPER_MODELS_ALLOWLIST,
       installHint: null,
+      provider: httpCfg.provider,
+      configuredLanguage: httpCfg.language,
+      fallbackPolicy: httpCfg.fallback,
+      httpStatus,
+      queue,
     };
   }
 
-  if (ffmpegWhisperSupported && model) {
+  if (ffmpegWhisperSupported && model && httpCfg.provider !== 'http') {
     return {
       available: true,
       engine: 'ffmpeg_whisper',
@@ -823,12 +879,20 @@ export async function getTranscriberStatus(): Promise<TranscriberStatus> {
       modelsDir,
       allowlistedModels: WHISPER_MODELS_ALLOWLIST,
       installHint: null,
+      provider: httpCfg.provider,
+      configuredLanguage: httpCfg.language,
+      fallbackPolicy: httpCfg.fallback,
+      httpStatus,
+      queue,
     };
   }
 
-  const installHint = !binaryPath && !ffmpegWhisperSupported
-    ? 'Alineador de audio FFmpeg activo ahora mismo. Para transcripción directa palabra a palabra instala whisper-cli en el contenedor o define WHISPER_CPP_BIN y WHISPER_MODEL_PATH.'
-    : 'Motor detectado pero falta descargar un modelo ggml (usa el botón de descarga).';
+  const installHint =
+    httpCfg.enabled && httpStatus && !httpStatus.reachable
+      ? `Servicio Whisper HTTP no accesible (${httpStatus.errorReason || 'sin conexión'}). Se usa fallback automático a ${httpCfg.fallback === 'srt' ? 'SRT calibrado' : 'sin fallback'}.`
+      : !binaryPath && !ffmpegWhisperSupported
+        ? 'Whisper HTTP no está activado o no responde en este entorno. Define WHISPER_ENABLED=true y WHISPER_BASE_URL=http://cinestudio-whisper:8080 en Dokploy.'
+        : 'Motor local detectado pero falta un modelo ggml.';
 
   return {
     available: false,
@@ -837,11 +901,16 @@ export async function getTranscriberStatus(): Promise<TranscriberStatus> {
     binaryPath,
     modelFound: Boolean(model),
     modelPath: model?.modelPath ?? null,
-    modelName: model?.modelName ?? null,
+    modelName: httpCfg.enabled ? httpCfg.model : (model?.modelName ?? null),
     ffmpegWhisperSupported,
     modelsDir,
     allowlistedModels: WHISPER_MODELS_ALLOWLIST,
     installHint,
+    provider: httpCfg.provider,
+    configuredLanguage: httpCfg.language,
+    fallbackPolicy: httpCfg.fallback,
+    httpStatus,
+    queue,
   };
 }
 
@@ -1270,8 +1339,97 @@ async function runFfmpegWhisperFilter(opts: {
 }
 
 /**
- * 3-tier clip dialogue caption resolver:
- * 1. Direct audio transcription via whisper.cpp (`-ojf`) or FFmpeg `whisper` filter.
+ * Transcribes a narration audio file via Whisper HTTP (reconciling wording with original narration text
+ * while preserving Whisper's exact word timestamps).
+ */
+export async function transcribeNarrationAudioWithWhisper(opts: {
+  audioPath: string;
+  referenceText?: string;
+  language?: string;
+  playbackRate?: number;
+  workDir: string;
+  fileStem: string;
+  signal?: AbortSignal;
+}): Promise<{
+  ok: boolean;
+  words: CineStudioWordTimestamp[];
+  text: string;
+  captionSource: CineStudioCaptionSource;
+  detectedLanguage?: string;
+  detectedLanguageProbability?: number;
+  warnings: string[];
+  fallbackUsed: boolean;
+  fallbackReason?: string;
+}> {
+  const httpCfg = getWhisperHttpConfig();
+  if (!httpCfg.enabled) {
+    return {
+      ok: false,
+      words: [],
+      text: opts.referenceText || '',
+      captionSource: 'tts_word_boundary',
+      warnings: [],
+      fallbackUsed: false,
+    };
+  }
+  const safeStem = opts.fileStem.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const wavPath = path.join(opts.workDir, `${safeStem}_nar_16k.wav`);
+  try {
+    const wavOk = await extractWavPcm16kMonoForWhisper({
+      inputPath: opts.audioPath,
+      wavOutPath: wavPath,
+      signal: opts.signal,
+    });
+    if (!wavOk) {
+      return {
+        ok: false,
+        words: [],
+        text: opts.referenceText || '',
+        captionSource: 'tts_word_boundary',
+        warnings: ['No se pudo convertir la narración a WAV 16kHz mono.'],
+        fallbackUsed: true,
+        fallbackReason: 'wav_extract_failed',
+      };
+    }
+    const res = await transcribeWavViaWhisperHttp({
+      wavPath,
+      label: `Narración ${opts.fileStem}`,
+      language: normalizeWhisperLanguageCode(opts.language || httpCfg.language),
+      playbackRate: opts.playbackRate ?? 1.0,
+      referenceText: opts.referenceText,
+      signal: opts.signal,
+    });
+    if (!res.ok || res.words.length === 0) {
+      markWhisperJobFallbackSrt(res.jobId, res.errorReason || 'Sin palabras detectadas');
+      return {
+        ok: false,
+        words: [],
+        text: opts.referenceText || '',
+        captionSource: 'tts_word_boundary',
+        warnings: res.warnings,
+        fallbackUsed: true,
+        fallbackReason: res.errorReason || 'whisper_empty_result',
+      };
+    }
+    return {
+      ok: true,
+      words: res.words,
+      text: res.text,
+      captionSource: 'whisper_http',
+      detectedLanguage: res.detectedLanguage,
+      detectedLanguageProbability: res.detectedLanguageProbability,
+      warnings: res.warnings,
+      fallbackUsed: false,
+    };
+  } finally {
+    await fs.promises.rm(wavPath, { force: true }).catch(() => {});
+  }
+}
+
+/**
+ * 4-tier clip dialogue caption resolver:
+ * 0. External Whisper.cpp HTTP microservice (`cinestudio-whisper`) with queue + SHA-256 cache.
+ * 1. Local whisper.cpp (`-ojf`) or FFmpeg `whisper` filter (when configured).
  * 2. Calibrated SRT cues refined against real `silencedetect` speech windows + word-level karaoke chunks.
  * 3. Fallback dialogue text aligned strictly onto real active speech windows from the audio track.
  */
@@ -1285,6 +1443,10 @@ export async function resolveClipDialogueCaptionCues(opts: {
   finalTargetDurSec: number;
   playbackRate: number;
   audioLang?: string;
+  whisperMode?: CineStudioWhisperMode;
+  audioStreamIndex?: number | null;
+  referenceText?: string;
+  skipCache?: boolean;
   workDir: string;
   fileStem: string;
   matchedSrtCues: readonly ClipDialogueAssCue[];
@@ -1299,12 +1461,22 @@ export async function resolveClipDialogueCaptionCues(opts: {
   captionSource: CineStudioCaptionSource;
   speechWindows: AudioSpeechWindow[];
   onsetSec: number;
+  fallbackUsed?: boolean;
+  fallbackReason?: string;
+  detectedLanguage?: string;
+  detectedLanguageProbability?: number;
+  warnings?: string[];
 }> {
   const censor = opts.censorFn ?? ((t: string) => t);
   const safeDur = Math.max(0.8, opts.finalTargetDurSec);
-  const maxWords = opts.maxWordsPerChunk ?? 3;
+  const maxWords = opts.maxWordsPerChunk ?? 2;
   const accurateSeek = Boolean(opts.accurateSeek);
   const rate = opts.playbackRate > 0.25 ? opts.playbackRate : 1.0;
+  const whisperMode: CineStudioWhisperMode = opts.whisperMode || 'hybrid';
+  const httpCfg = getWhisperHttpConfig();
+  let fallbackUsed = false;
+  let fallbackReason: string | undefined;
+  const warnings: string[] = [];
 
   let speechWindows: AudioSpeechWindow[] = [{ startSec: 0, endSec: safeDur }];
   if (opts.isLocalInput && opts.srcHasAudio) {
@@ -1329,20 +1501,88 @@ export async function resolveClipDialogueCaptionCues(opts: {
       ? speechWindows[0].startSec
       : 0;
 
-  // Tier 1: Direct audio-to-word-timestamps via whisper.cpp or FFmpeg whisper filter
+  // Tier 0/1: Whisper HTTP microservice first, then local whisper.cpp / FFmpeg whisper filter
   if (
+    whisperMode !== 'srt' &&
     opts.isLocalInput &&
     opts.srcHasAudio &&
-    totalDetectedSpeechSec >= 0.25 &&
+    totalDetectedSpeechSec >= 0.2 &&
     !opts.signal?.aborted
   ) {
     const status = await getTranscriberStatus().catch(() => null);
-    if (status?.available && status.modelPath) {
-      const safeStem = opts.fileStem.replace(/[^a-zA-Z0-9_-]/g, '_');
-      const wavPath = path.join(opts.workDir, `${safeStem}_whisper.wav`);
-      const outPrefix = path.join(opts.workDir, `${safeStem}_whisper_out`);
-      const srtOutPath = `${outPrefix}.srt`;
+    const safeStem = opts.fileStem.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const wavPath = path.join(opts.workDir, `${safeStem}_whisper.wav`);
+    const outPrefix = path.join(opts.workDir, `${safeStem}_whisper_out`);
+    const srtOutPath = `${outPrefix}.srt`;
 
+    if (status?.engine === 'whisper_http' && status.available) {
+      try {
+        const chosenStreamIdx =
+          typeof opts.audioStreamIndex === 'number' && opts.audioStreamIndex >= 0
+            ? opts.audioStreamIndex
+            : await selectBestVoiceAudioStreamIndex(opts.inputPath, opts.audioLang).catch(() => null);
+        const wavOk = await extractWavPcm16kMonoForWhisper({
+          inputPath: opts.inputPath,
+          seekSec: opts.seekSec,
+          sourceDurSec: opts.sourceDurSec,
+          accurateSeek,
+          wavOutPath: wavPath,
+          audioStreamIndex: chosenStreamIdx,
+          preferSpeechBandpass: true,
+          signal: opts.signal,
+        });
+        if (wavOk) {
+          const langCode = normalizeWhisperLanguageCode(opts.audioLang || httpCfg.language);
+          const httpRes = await transcribeWavViaWhisperHttp({
+            wavPath,
+            label: opts.fileStem,
+            language: langCode,
+            playbackRate: rate,
+            clipDurSec: safeDur,
+            referenceText: opts.referenceText,
+            skipCache: opts.skipCache,
+            signal: opts.signal,
+          });
+          if (httpRes.warnings.length > 0) warnings.push(...httpRes.warnings);
+
+          if (httpRes.ok && httpRes.words.length > 0) {
+            const censoredWords = httpRes.words.map((w) => ({
+              ...w,
+              text: censor(w.text),
+            }));
+            const cues = buildDialogueCuesFromWords(censoredWords, {
+              maxWordsPerChunk: maxWords,
+              maxCharsPerChunk: 24,
+            });
+            if (cues.length > 0) {
+              return {
+                cues,
+                words: censoredWords,
+                captionSource: 'whisper_http',
+                speechWindows,
+                onsetSec,
+                fallbackUsed: false,
+                detectedLanguage: httpRes.detectedLanguage,
+                detectedLanguageProbability: httpRes.detectedLanguageProbability,
+                ...(warnings.length > 0 ? { warnings } : {}),
+              };
+            }
+          }
+          fallbackUsed = true;
+          fallbackReason = httpRes.errorReason || 'Whisper HTTP no devolvió palabras utilizables';
+          markWhisperJobFallbackSrt(httpRes.jobId, fallbackReason);
+        } else {
+          fallbackUsed = true;
+          fallbackReason = 'No se pudo extraer pista WAV PCM mono 16kHz';
+        }
+      } catch (err) {
+        fallbackUsed = true;
+        fallbackReason = (err as Error)?.message || 'Error en Whisper HTTP';
+        logger.warn({ err: fallbackReason, fileStem: opts.fileStem }, 'cinestudio_whisper_http_fallback');
+      } finally {
+        await fs.promises.rm(wavPath, { force: true }).catch(() => {});
+      }
+    } else if (status?.available && status.modelPath) {
       try {
         const wavOk = await extractMonoWavForWhisper({
           inputPath: opts.inputPath,
@@ -1390,7 +1630,7 @@ export async function resolveClipDialogueCaptionCues(opts: {
             }));
             const cues = buildDialogueCuesFromWords(censoredWords, {
               maxWordsPerChunk: maxWords,
-              maxCharsPerChunk: 26,
+              maxCharsPerChunk: 24,
             });
             if (cues.length > 0) {
               return {
@@ -1399,25 +1639,48 @@ export async function resolveClipDialogueCaptionCues(opts: {
                 captionSource: usedEngine,
                 speechWindows,
                 onsetSec,
+                fallbackUsed: false,
               };
             }
           }
         }
       } catch (err) {
-        logger.warn({ err: (err as Error)?.message, fileStem: opts.fileStem }, 'cinestudio_whisper_tier1_fallback');
+        fallbackUsed = true;
+        fallbackReason = (err as Error)?.message || 'Error en Whisper local';
+        logger.warn({ err: fallbackReason, fileStem: opts.fileStem }, 'cinestudio_whisper_tier1_fallback');
       } finally {
         await fs.promises.rm(wavPath, { force: true }).catch(() => {});
         await fs.promises.rm(`${outPrefix}.json`, { force: true }).catch(() => {});
         await fs.promises.rm(srtOutPath, { force: true }).catch(() => {});
       }
+    } else if (httpCfg.enabled) {
+      fallbackUsed = true;
+      fallbackReason = status?.httpStatus?.errorReason || 'Whisper HTTP no disponible';
+      warnings.push(`Fallback SRT aplicado: ${fallbackReason}`);
     }
   }
 
+  // Strict whisper-only mode with fallback disabled never invents or burns SRT cues
+  if (whisperMode === 'whisper' && httpCfg.fallback === 'none') {
+    return {
+      cues: [],
+      words: [],
+      captionSource: 'whisper_http',
+      speechWindows,
+      onsetSec,
+      fallbackUsed: false,
+      fallbackReason: fallbackReason || 'Whisper no disponible y WHISPER_FALLBACK=none',
+      warnings,
+    };
+  }
+
   // Tier 2: Calibrated SRT cues refined against real audio speech windows -> dynamic karaoke words
-  if (opts.matchedSrtCues.length > 0) {
+  const meaningfulSrtCues = opts.matchedSrtCues.filter((c) => isMeaningfulSubtitleText(c.text));
+  if (meaningfulSrtCues.length > 0) {
     const allWords: CineStudioWordTimestamp[] = [];
-    for (const cue of opts.matchedSrtCues) {
+    for (const cue of meaningfulSrtCues) {
       const cleanedText = sanitizeCaptionTokenText(censor(cue.text));
+      if (!isMeaningfulSubtitleText(cleanedText)) continue;
       const cueWords = cleanedText.split(/\s+/).filter(Boolean);
       if (cueWords.length === 0) continue;
 
@@ -1430,7 +1693,6 @@ export async function resolveClipDialogueCaptionCues(opts: {
         .filter((w) => w.endSec - w.startSec >= 0.08);
       const overlapDur = overlapping.reduce((s, w) => s + (w.endSec - w.startSec), 0);
 
-      // Only snap onto speech windows when overlap covers >=35% of the SRT cue (prevents pushing whispers onto distant SFX)
       if (overlapping.length > 0 && overlapDur >= cueSpan * 0.35) {
         const mapped = alignWordsToSpeechWindows(cleanedText, overlapping, safeDur);
         allWords.push(...mapped);
@@ -1439,11 +1701,14 @@ export async function resolveClipDialogueCaptionCues(opts: {
       }
     }
 
-    const monotonic = enforceMonotonicWordTimes(mergePunctuationIntoWords(allWords), safeDur);
+    const monotonic = enforceMonotonicWordTimes(
+      mergePunctuationIntoWords(allWords).filter((w) => isMeaningfulSubtitleText(w.text)),
+      safeDur
+    );
     if (monotonic.length > 0) {
       const cues = buildDialogueCuesFromWords(monotonic, {
         maxWordsPerChunk: maxWords,
-        maxCharsPerChunk: 26,
+        maxCharsPerChunk: 24,
       });
       if (cues.length > 0) {
         return {
@@ -1452,34 +1717,45 @@ export async function resolveClipDialogueCaptionCues(opts: {
           captionSource: 'srt_aligned',
           speechWindows,
           onsetSec,
+          fallbackUsed: fallbackUsed || whisperMode === 'hybrid',
+          ...(fallbackReason ? { fallbackReason } : {}),
+          ...(warnings.length > 0 ? { warnings } : {}),
         };
       }
     }
 
     return {
-      cues: opts.matchedSrtCues.map((c) => ({ ...c, isClipDialogue: true })),
+      cues: meaningfulSrtCues.map((c) => ({ ...c, isClipDialogue: true })),
       words: [],
       captionSource: 'srt_aligned',
       speechWindows,
       onsetSec,
+      fallbackUsed: fallbackUsed || whisperMode === 'hybrid',
+      ...(fallbackReason ? { fallbackReason } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
   }
 
   // Tier 3: Fallback dialogue line aligned strictly across detected active speech intervals
   const cleanFallback = sanitizeCaptionTokenText(censor(opts.fallbackText.trim()));
-  if (!cleanFallback) {
+  if (!cleanFallback || !isMeaningfulSubtitleText(cleanFallback)) {
     return {
       cues: [],
       words: [],
       captionSource: 'audio_onset_fallback',
       speechWindows,
       onsetSec,
+      fallbackUsed,
+      ...(fallbackReason ? { fallbackReason } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
   }
-  const fallbackWords = alignWordsToSpeechWindows(cleanFallback, speechWindows, safeDur);
+  const fallbackWords = alignWordsToSpeechWindows(cleanFallback, speechWindows, safeDur).filter((w) =>
+    isMeaningfulSubtitleText(w.text)
+  );
   const cues = buildDialogueCuesFromWords(fallbackWords, {
     maxWordsPerChunk: maxWords,
-    maxCharsPerChunk: 26,
+    maxCharsPerChunk: 24,
   });
 
   return {
@@ -1498,5 +1774,8 @@ export async function resolveClipDialogueCaptionCues(opts: {
     captionSource: 'audio_onset_fallback',
     speechWindows,
     onsetSec,
+    fallbackUsed,
+    ...(fallbackReason ? { fallbackReason } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
