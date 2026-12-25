@@ -1630,7 +1630,7 @@ export function buildLightweightScriptPackMarkdown(
         '',
         `> **Modo de contexto:** ${contents.effectiveContextModeLabel} | **Tokens estimados:** ~${contents.estimatedTokens.toLocaleString('es-ES')}`,
         '> Este único archivo `.md` sustituye al `.zip` para subirlo directamente al chat de tu IA externa.',
-        '> Lee todas las secciones (`PROMPT_MAESTRO.md`, `movie_metadata.json`, `JSON_V3_SCHEMA.json`, `example_v3.json`, guion/contexto si está disponible y los subtítulos), cumple todas las reglas de `PROMPT_MAESTRO.md` y responde **únicamente** con el JSON V3 final válido.',
+        '> Lee todas las secciones (`PROMPT_MAESTRO.md`, `movie_metadata.json`, `JSON_V3_SCHEMA.json`, `example_v3.json`, guion/contexto si está disponible y los subtítulos), cumple todas las reglas de `PROMPT_MAESTRO.md` y **genera y entrega SIEMPRE el resultado como un archivo `.json` descargable** (NO pegues el JSON gigante en el chat salvo que tu plataforma no soporte archivos descargables).',
         '',
         `**Secciones incluidas:** ${contents.files.map((f) => `\`${f}\``).join(' · ')}`,
         '',
