@@ -210,6 +210,8 @@ export async function probeAvailableLanguages(opts: {
       expectedTitleHints: cleanId ? hints : undefined,
       expectedDirector: opts.mediaType === 'movie' ? opts.directorHint : undefined,
       expectedRuntimeMin: opts.mediaType === 'movie' ? opts.runtimeMinHint : undefined,
+      season: opts.mediaType === 'tv' ? season : undefined,
+      episode: opts.mediaType === 'tv' ? episode : undefined,
     });
     if (mvTracks.length > 0 && cleanId) {
       rememberVodIdentity({

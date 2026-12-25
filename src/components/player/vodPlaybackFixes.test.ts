@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  computeEffectiveHlsBufferLimits,
   computeQuotaStepDownConfig,
   computeVodBufferBudget,
   isPlaybackActivelyAdvancing,
   isVodStartupOrResumeFrozen,
   pickVodTrackSwitchResumeSec,
   shouldForceVodDomSeek,
+  shouldReleaseVodInitialPrebuffer,
 } from './playbackRecoveryPolicy';
 import {
   compactTrackPillLabel,
@@ -105,10 +107,106 @@ test('compactTrackPillLabel shortens provider/host labels for mobile pills', () 
 test('computeVodBufferBudget caps mobile VOD quota below desktop MSE pressure', () => {
   const mobile = computeVodBufferBudget({ isTvClient: false, isMobileClient: true });
   const desktop = computeVodBufferBudget({ isTvClient: false, isMobileClient: false });
-  assert.equal(mobile.maxBufferLength, 45);
-  assert.equal(mobile.maxBufferSize, 64_000_000);
+  assert.equal(mobile.maxBufferLength, 60);
+  assert.equal(mobile.maxMaxBufferLength, 120);
+  assert.equal(mobile.maxBufferSize, 75_000_000);
   assert.equal(mobile.backBufferLength, 15);
+  assert.equal(desktop.maxBufferLength, 120);
+  assert.equal(desktop.maxMaxBufferLength, 240);
   assert.ok(desktop.maxBufferLength > mobile.maxBufferLength);
+});
+
+test('computeEffectiveHlsBufferLimits gives VOD full cushion without Chrome 36s netProfile clamp', () => {
+  const mobileBudget = computeVodBufferBudget({ isTvClient: false, isMobileClient: true });
+  const desktopBudget = computeVodBufferBudget({ isTvClient: false, isMobileClient: false });
+  const tvBudget = computeVodBufferBudget({ isTvClient: true, isMobileClient: false });
+
+  const mobileVod = computeEffectiveHlsBufferLimits({
+    isLive: false,
+    liveDvrEnabled: false,
+    useLowLatency: false,
+    isTvClient: false,
+    saveData: false,
+    netMaxBufferLength: 36,
+    netMaxMaxBufferLength: 75,
+    vodBudget: mobileBudget,
+  });
+  assert.deepEqual(mobileVod, { maxBufferLength: 60, maxMaxBufferLength: 120 });
+
+  const desktopVod = computeEffectiveHlsBufferLimits({
+    isLive: false,
+    liveDvrEnabled: false,
+    useLowLatency: false,
+    isTvClient: false,
+    saveData: false,
+    netMaxBufferLength: 36,
+    netMaxMaxBufferLength: 75,
+    vodBudget: desktopBudget,
+  });
+  assert.deepEqual(desktopVod, { maxBufferLength: 120, maxMaxBufferLength: 240 });
+
+  const tvVod = computeEffectiveHlsBufferLimits({
+    isLive: false,
+    liveDvrEnabled: false,
+    useLowLatency: false,
+    isTvClient: true,
+    saveData: false,
+    netMaxBufferLength: 36,
+    netMaxMaxBufferLength: 75,
+    vodBudget: tvBudget,
+  });
+  assert.deepEqual(tvVod, { maxBufferLength: 45, maxMaxBufferLength: 90 });
+
+  const saverVod = computeEffectiveHlsBufferLimits({
+    isLive: false,
+    liveDvrEnabled: false,
+    useLowLatency: false,
+    isTvClient: false,
+    saveData: true,
+    netMaxBufferLength: 18,
+    netMaxMaxBufferLength: 36,
+    vodBudget: mobileBudget,
+  });
+  assert.deepEqual(saverVod, { maxBufferLength: 30, maxMaxBufferLength: 60 });
+});
+
+test('shouldReleaseVodInitialPrebuffer holds 1-segment startup and releases on 2-segment cushion or bounded timeout', () => {
+  assert.equal(
+    shouldReleaseVodInitialPrebuffer({
+      bufferedAheadSec: 5.0,
+      currentPosSec: 0,
+      durationSec: 2700,
+      elapsedSinceFirstFragMs: 400,
+    }),
+    false
+  );
+  assert.equal(
+    shouldReleaseVodInitialPrebuffer({
+      bufferedAheadSec: 10.0,
+      currentPosSec: 0,
+      durationSec: 2700,
+      elapsedSinceFirstFragMs: 900,
+    }),
+    true
+  );
+  assert.equal(
+    shouldReleaseVodInitialPrebuffer({
+      bufferedAheadSec: 5.0,
+      currentPosSec: 0,
+      durationSec: 2700,
+      elapsedSinceFirstFragMs: 3_500,
+    }),
+    true
+  );
+  assert.equal(
+    shouldReleaseVodInitialPrebuffer({
+      bufferedAheadSec: 4.0,
+      currentPosSec: 2695,
+      durationSec: 2700,
+      elapsedSinceFirstFragMs: 100,
+    }),
+    true
+  );
 });
 
 test('computeQuotaStepDownConfig shrinks backBuffer first and steps down smoothly', () => {

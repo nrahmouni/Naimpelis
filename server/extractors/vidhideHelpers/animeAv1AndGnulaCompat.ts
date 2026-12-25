@@ -164,11 +164,11 @@ export function parseGnulaPlayerPayload(pJson: any): TrackRecord[] {
     const embedBackupTracks: TrackRecord[] = [];
 
     const getVidhideHostPriority = (hostLow: string): number => {
-      if (/byse|bysevepoin/i.test(hostLow)) return 0;
-      if (/vidhide|smoothpre|earnvids|morencius/i.test(hostLow)) return 1;
-      if (/streamwish|hglink|hlswish|wishembed/i.test(hostLow)) return 2;
-      if (/filelions/i.test(hostLow)) return 3;
-      if (/vidaraa?\.[a-z]+/i.test(hostLow)) return 4;
+      if (/vidhide|smoothpre|earnvids|morencius/i.test(hostLow)) return 0;
+      if (/filelions/i.test(hostLow)) return 1;
+      if (/streamwish|hglink|hlswish|wishembed|fastream/i.test(hostLow)) return 2;
+      if (/vidaraa?\.[a-z]+/i.test(hostLow)) return 3;
+      if (/byse|bysevepoin/i.test(hostLow)) return 4;
       if (/voe\.[a-z]+/i.test(hostLow)) return 5;
       return 6;
     };
@@ -313,6 +313,51 @@ async function resolveGnulaSlug(opts: {
       GNULA_ORIGIN = picked.origin;
       gnulaSlugCache.set(cacheKey, picked.slug);
       return picked.slug;
+    }
+  }
+
+  // Direct /ver/<slug>/ fallback for titles where Gnula's search API returns empty (e.g. "12 12 12")
+  const directSlugs = Array.from(
+    new Set(
+      uniqueHints
+        .slice(0, 2)
+        .map((h) =>
+          h
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, '-')
+            .replace(/^-+|-+$/g, '')
+        )
+        .filter((s) => s.length >= 2)
+    )
+  );
+  for (const origin of orderedOrigins.slice(0, 2)) {
+    for (const slug of directSlugs) {
+      const candUrl = withGnmParam(`${origin}/ver/${slug}/`);
+      const candHtml = await fetchTextWithCurlFallback(
+        candUrl,
+        { 'User-Agent': CHROME_UA, Referer: `${origin}/?gnm=1` },
+        3200
+      ).catch(() => '');
+      if (!candHtml || /<title>[^<]*(?:404|p[áa]gina no encontrada|not found)/i.test(candHtml.slice(0, 1400))) {
+        continue;
+      }
+      const meta = parseGnulaPageMetadata(candHtml);
+      const isTvPage = /-\d+x\d+\/?["']|gnrd-eplist/i.test(candHtml);
+      if (opts.mediaType === 'tv' && !isTvPage) continue;
+      if (opts.mediaType === 'movie' && isTvPage) continue;
+      if (meta.title && areTitlesStrictlyEqual(meta.title, uniqueHints)) {
+        const expectedYearNum =
+          opts.yearHint && /^\d{4}$/.test(opts.yearHint.trim()) ? Number(opts.yearHint.trim()) : 0;
+        const candYearNum = meta.year && /^\d{4}$/.test(meta.year) ? Number(meta.year) : 0;
+        if (expectedYearNum && candYearNum && Math.abs(candYearNum - expectedYearNum) > 1) {
+          continue;
+        }
+        GNULA_ORIGIN = origin;
+        gnulaSlugCache.set(cacheKey, slug);
+        return slug;
+      }
     }
   }
 

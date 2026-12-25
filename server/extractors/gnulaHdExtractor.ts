@@ -11,17 +11,18 @@ import {
   verifyGnulaMetaMatch,
 } from './gnulaHelpers/gnulaMirrorsAndParser.ts';
 import { recordSignalOutcome, rememberVodIdentity } from '../services/signalLearningEngine.ts';
+import { isVodHostInCooldown } from '../services/vodHostCircuitBreaker.ts';
 
 export * from './gnulaHelpers/gnulaMirrorsAndParser.ts';
 export * from './gnulaHelpers/gnulaSearchAndCatalog.ts';
 
-function getGnulaHostPriority(rawUrl: string): number {
+export function getGnulaHostPriority(rawUrl: string): number {
   const low = rawUrl.toLowerCase();
-  if (/byse|bysevepoin/i.test(low)) return 0;
-  if (/vidhide|smoothpre|earnvids|morencius/i.test(low)) return 1;
-  if (/filelions/i.test(low)) return 2;
-  if (/streamwish|hglink|hlswish|wishembed/i.test(low)) return 3;
-  if (/vidaraa?\.[a-z]+/i.test(low)) return 4;
+  if (/vidhide|smoothpre|earnvids|morencius/i.test(low)) return 0;
+  if (/filelions/i.test(low)) return 1;
+  if (/streamwish|hglink|hlswish|wishembed|fastream/i.test(low)) return 2;
+  if (/vidaraa?\.[a-z]+/i.test(low)) return 3;
+  if (/byse|bysevepoin/i.test(low)) return 4;
   if (/voe\.[a-z]+/i.test(low)) return 5;
   return 6;
 }
@@ -257,7 +258,10 @@ export async function extractGnulaHdTracks(
         : unpackableJobs[0]?.lang || jobs[0]?.lang || 'ES';
 
     const eagerLangHasTopHost = unpackableJobs.some(
-      (j) => j.lang === targetEagerLang && j.hostPriority <= 2
+      (j) =>
+        j.lang === targetEagerLang &&
+        j.hostPriority <= 2 &&
+        !isVodHostInCooldown(j.srcUrl)
     );
 
     const resolvedItems = await Promise.all(
@@ -268,9 +272,11 @@ export async function extractGnulaHdTracks(
         const hostLabel = resolveGnulaServerHostLabel(srvTitle, srcUrl);
 
         if (/byse|bysevepoin|vidaraa?\.[a-z]+|morencius|vidhide|smoothpre|earnvids|streamwish|filelions|hglink|hlswish|wishembed|fastream/i.test(low)) {
-          // Only eagerly unpack the preferred language's top 2 hosts (Byse/Vidara/VidHide); other languages unpack on demand if selected
+          // Only eagerly unpack the preferred language's top healthy hosts; other languages unpack on demand if selected
+          const inCooldown = isVodHostInCooldown(srcUrl);
           const shouldEagerUnpack =
             !opts?.skipUnpack &&
+            !inCooldown &&
             lang === targetEagerLang &&
             (hostPriority <= 2 || !eagerLangHasTopHost);
           let directHls: Awaited<ReturnType<typeof unpackVidhideToHls>> = null;
@@ -300,9 +306,11 @@ export async function extractGnulaHdTracks(
               },
             };
           }
-          // Keep vidhide_hls resolver so primary playback / track switching unpacks on demand cleanly
+          // Keep vidhide_hls resolver so primary playback / track switching unpacks on demand cleanly,
+          // but demote hosts that are in cooldown or already failed eager unpack below working mirrors.
+          const effectivePriority = inCooldown || shouldEagerUnpack ? hostPriority + 10 : hostPriority;
           return {
-            hostPriority,
+            hostPriority: effectivePriority,
             track: {
               id: `gnula-vidhide-${metaPid}-${lang.toLowerCase()}-${sIdx + 1}`,
               label: `${langDisplay(lang)} HD · GnulaHD (${hostLabel})`,

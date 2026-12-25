@@ -153,18 +153,94 @@ export function computeVodBufferBudget(input: {
   }
   if (input.isMobileClient) {
     return {
-      maxBufferLength: 45,
-      maxMaxBufferLength: 90,
-      maxBufferSize: 64 * 1000 * 1000,
+      maxBufferLength: 60,
+      maxMaxBufferLength: 120,
+      maxBufferSize: 75 * 1000 * 1000,
       backBufferLength: 15,
     };
   }
   return {
-    maxBufferLength: 90,
-    maxMaxBufferLength: 180,
-    maxBufferSize: 128 * 1000 * 1000,
+    maxBufferLength: 120,
+    maxMaxBufferLength: 240,
+    maxBufferSize: 150 * 1000 * 1000,
     backBufferLength: 45,
   };
+}
+
+/**
+ * Resolve effective HLS.js maxBufferLength / maxMaxBufferLength without letting
+ * Chrome's 10 Mbps navigator.connection.downlink cap (netMaxBufferLength=36) or
+ * the low-latency TV live branch clamp VOD forward buffering.
+ */
+export function computeEffectiveHlsBufferLimits(input: {
+  isLive: boolean;
+  liveDvrEnabled: boolean;
+  useLowLatency: boolean;
+  isTvClient: boolean;
+  saveData: boolean;
+  netMaxBufferLength: number;
+  netMaxMaxBufferLength: number;
+  vodBudget: VodBufferBudget;
+}): { maxBufferLength: number; maxMaxBufferLength: number } {
+  if (!input.isLive) {
+    const maxBufferLength = input.saveData
+      ? Math.min(input.vodBudget.maxBufferLength, 30)
+      : input.vodBudget.maxBufferLength;
+    const rawMaxMax = input.saveData
+      ? Math.min(input.vodBudget.maxMaxBufferLength, 60)
+      : input.vodBudget.maxMaxBufferLength;
+    return {
+      maxBufferLength,
+      maxMaxBufferLength: Math.max(maxBufferLength, rawMaxMax),
+    };
+  }
+  const maxBufferLength = input.liveDvrEnabled
+    ? Math.max(30, input.netMaxBufferLength)
+    : !input.useLowLatency
+    ? Math.max(input.isTvClient ? 35 : 100, input.netMaxBufferLength)
+    : input.isTvClient
+    ? Math.min(input.netMaxBufferLength, 10)
+    : Math.min(input.vodBudget.maxBufferLength, Math.max(30, input.netMaxBufferLength));
+  const maxMaxBufferLength = !input.useLowLatency && !input.liveDvrEnabled
+    ? Math.max(maxBufferLength, input.isTvClient ? 60 : 120)
+    : input.isTvClient
+    ? Math.min(input.netMaxMaxBufferLength, 18)
+    : Math.max(maxBufferLength, input.vodBudget.maxMaxBufferLength);
+  return { maxBufferLength, maxMaxBufferLength };
+}
+
+/**
+ * Release the initial VOD pre-buffer hold once a healthy multi-segment cushion is ready,
+ * near the end of the stream, or once the bounded post-first-fragment wait expires.
+ */
+export function shouldReleaseVodInitialPrebuffer(input: {
+  bufferedAheadSec: number;
+  currentPosSec: number;
+  durationSec: number;
+  elapsedSinceFirstFragMs: number;
+  targetBufferSec?: number;
+  maxWaitAfterFirstFragMs?: number;
+}): boolean {
+  const targetSec = input.targetBufferSec ?? 8.0;
+  const maxWaitMs = input.maxWaitAfterFirstFragMs ?? 3_500;
+  const ahead = Number.isFinite(input.bufferedAheadSec) ? Math.max(0, input.bufferedAheadSec) : 0;
+  if (ahead >= targetSec) return true;
+  if (
+    Number.isFinite(input.durationSec) &&
+    input.durationSec > 0 &&
+    Number.isFinite(input.currentPosSec) &&
+    input.currentPosSec + ahead >= input.durationSec - 1.5
+  ) {
+    return true;
+  }
+  if (
+    ahead >= 0.5 &&
+    Number.isFinite(input.elapsedSinceFirstFragMs) &&
+    input.elapsedSinceFirstFragMs >= maxWaitMs
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /** Trim back-buffer first and step forward buffer down smoothly instead of clamping straight to 8s. */

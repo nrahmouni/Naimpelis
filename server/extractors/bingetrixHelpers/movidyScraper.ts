@@ -579,22 +579,42 @@ function isolateMovidyEpisodeHtml(
     workingHtml = seasonSlice;
   }
 
-  const epNumPatterns = [
-    new RegExp(
-      `<(?:li|div)[^>]*\\bdata-(?:num|ep|episode)\\s*=\\s*["']0*${episode}["'][^>]*>([\\s\\S]*?)(?=<(?:li|div)[^>]*\\bdata-(?:num|ep|episode)|<\\/ul>|$)`,
-      'i'
-    ),
-    new RegExp(
-      `(?:>${season}x0*${episode}\\b|Episodio\\s+0*${episode}\\b|Cap(?:[ií]tulo)?\\s*0*${episode}\\b)[\\s\\S]{0,1800}`,
-      'i'
-    ),
-  ];
+  const explicitAttrPat = new RegExp(
+    `<(?:li|div)[^>]*\\bdata-(?:num|ep|episode)\\s*=\\s*["']0*${episode}["'][^>]*>([\\s\\S]*?)(?=<(?:li|div)[^>]*\\bdata-(?:num|ep|episode)|<\\/ul>|$)`,
+    'i'
+  );
+  const explicitAttrMatch = workingHtml.match(explicitAttrPat);
+  if (explicitAttrMatch?.[0] && /play-url|data-(?:url|embed)/i.test(explicitAttrMatch[0])) {
+    return explicitAttrMatch[0];
+  }
 
-  for (const pat of epNumPatterns) {
-    const epMatch = workingHtml.match(pat);
-    if (epMatch?.[0] && /play-url/i.test(epMatch[0])) {
-      return epMatch[0];
+  // Movidy renders episodes as ordered <li> items inside <div class="eps-list" data-temp="S">
+  // with alt="Episodio N" or episode titles in <h3>...</h3> (which often omit "Episodio N").
+  const liItems = [...workingHtml.matchAll(/<li\b[^>]*>[\s\S]*?<\/li>/gi)].map((m) => m[0]);
+  if (liItems.length > 0) {
+    const labelRe = new RegExp(
+      `(?:\\b${season}x0*${episode}\\b|\\bEpisodio\\s+0*${episode}\\b|\\bCap(?:[ií]tulo)?\\.?\\s*0*${episode}\\b)`,
+      'i'
+    );
+    const labeledLi = liItems.find((li) => labelRe.test(li) && /play-url|data-(?:url|embed)/i.test(li));
+    if (labeledLi) {
+      return labeledLi;
     }
+    if (seasonSlice && episode >= 1 && episode <= liItems.length) {
+      const positionalLi = liItems[episode - 1];
+      if (positionalLi && /play-url|data-(?:url|embed)/i.test(positionalLi)) {
+        return positionalLi;
+      }
+    }
+  }
+
+  const fallbackLabelPat = new RegExp(
+    `(?:>${season}x0*${episode}\\b|Episodio\\s+0*${episode}\\b|Cap(?:[ií]tulo)?\\s*0*${episode}\\b)[\\s\\S]{0,600}?(?=<\\/li>|$)`,
+    'i'
+  );
+  const fallbackMatch = workingHtml.match(fallbackLabelPat);
+  if (fallbackMatch?.[0] && /play-url/i.test(fallbackMatch[0])) {
+    return fallbackMatch[0];
   }
 
   // Never offer another episode's mirrors when this episode cannot be identified.

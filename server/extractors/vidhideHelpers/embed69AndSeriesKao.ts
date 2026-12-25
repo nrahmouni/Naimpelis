@@ -281,18 +281,18 @@ export function parseEmbed69OrMoeTracks(html: string, tagId: string): TrackRecor
               const low = dec.toLowerCase();
               if (/1fichier|uptobox|mega\.nz|mediafire/i.test(low)) continue;
 
-              if (/byse|bysevepoin/i.test(low)) {
-                decodedCandList.push({ url: dec, srv: srv || 'byse', resolverType: 'vidhide_hls', priority: 0 });
-              } else if (/vidaraa?\./i.test(low)) {
-                decodedCandList.push({ url: dec, srv: srv || 'vidara', resolverType: 'vidhide_hls', priority: 1 });
-              } else if (/filelions|smoothpre|earnvids|vidhide/i.test(low) && !/morencius/i.test(low)) {
-                decodedCandList.push({ url: dec, srv: srv || 'vidhide', resolverType: 'vidhide_hls', priority: 2 });
+              if (/filelions|smoothpre|earnvids|vidhide/i.test(low) && !/morencius/i.test(low)) {
+                decodedCandList.push({ url: dec, srv: srv || 'vidhide', resolverType: 'vidhide_hls', priority: 0 });
               } else if (/morencius/i.test(low)) {
-                decodedCandList.push({ url: dec, srv: srv || 'vidhide', resolverType: 'vidhide_hls', priority: 3 });
+                decodedCandList.push({ url: dec, srv: srv || 'vidhide', resolverType: 'vidhide_hls', priority: 1 });
+              } else if (/vidaraa?\./i.test(low)) {
+                decodedCandList.push({ url: dec, srv: srv || 'vidara', resolverType: 'vidhide_hls', priority: 2 });
+              } else if (/voe\./i.test(low) || srv === 'voe') {
+                decodedCandList.push({ url: dec, srv: 'voe', resolverType: 'embed_sniff', priority: 3 });
+              } else if (/byse|bysevepoin/i.test(low)) {
+                decodedCandList.push({ url: dec, srv: srv || 'byse', resolverType: 'vidhide_hls', priority: 4 });
               } else if (/streamwish|hglink|hlswish|wishembed/i.test(low) || srv === 'streamwish') {
                 decodedCandList.push({ url: dec, srv: 'streamwish', resolverType: 'web_embed', priority: 5 });
-              } else if (/voe\./i.test(low) || srv === 'voe') {
-                decodedCandList.push({ url: dec, srv: 'voe', resolverType: 'embed_sniff', priority: 4 });
               }
             }
 
@@ -496,19 +496,62 @@ export async function resolveSeriesKaoVidurlTracks(opts: {
 
     if (!matchedShowUrl) return [];
 
-    const pageUrl =
-      opts.mediaType === 'tv'
-        ? `${matchedShowUrl}/temporada/${opts.season || 1}/capitulo/${opts.episode || 1}`
-        : matchedShowUrl;
+    let pageUrl = matchedShowUrl;
+    let pHtml = '';
 
-    const pHtml = await fetchTextWithCurlFallback(
-      pageUrl,
-      {
-        'User-Agent': CHROME_UA,
-        Referer: 'https://serieskao.top/',
-      },
-      4200
-    );
+    if (opts.mediaType === 'tv') {
+      const season = Math.max(1, Number(opts.season) || 1);
+      const episode = Math.max(1, Number(opts.episode) || 1);
+      const slugMatch = matchedShowUrl.match(/\/serie\/([^/?#]+)/i);
+      const seriesSlug = slugMatch?.[1] || '';
+
+      if (seriesSlug) {
+        const epApiUrl = `https://serieskao.top/api/episodio/serie/${encodeURIComponent(
+          seriesSlug
+        )}/${season}/${episode}`;
+        const apiText = await fetchTextWithCurlFallback(
+          epApiUrl,
+          {
+            'User-Agent': CHROME_UA,
+            Accept: 'application/json',
+            Referer: matchedShowUrl,
+          },
+          4200
+        );
+        if (apiText && apiText.trimStart().startsWith('{')) {
+          try {
+            const parsed = JSON.parse(apiText) as { success?: boolean; html?: unknown };
+            if (typeof parsed?.html === 'string' && parsed.html.trim().length > 0) {
+              pHtml = parsed.html;
+              pageUrl = `${matchedShowUrl}#s${season}-e${episode}`;
+            }
+          } catch {
+            // fall through to legacy URL below
+          }
+        }
+      }
+
+      if (!pHtml) {
+        pageUrl = `${matchedShowUrl}/temporada/${season}/capitulo/${episode}`;
+        pHtml = await fetchTextWithCurlFallback(
+          pageUrl,
+          {
+            'User-Agent': CHROME_UA,
+            Referer: 'https://serieskao.top/',
+          },
+          4200
+        );
+      }
+    } else {
+      pHtml = await fetchTextWithCurlFallback(
+        pageUrl,
+        {
+          'User-Agent': CHROME_UA,
+          Referer: 'https://serieskao.top/',
+        },
+        4200
+      );
+    }
     if (!pHtml) return [];
 
     let imdbVerified = false;
@@ -553,9 +596,9 @@ export async function resolveSeriesKaoVidurlTracks(opts: {
       }
     }
 
-    const vidurlMatch = pHtml.match(
-      /data-url="((?:https?:\/\/serieskao\.top)?\/vidurl\/[^"]+)"/i
-    );
+    const vidurlMatch =
+      pHtml.match(/data-url=["']((?:https?:\/\/serieskao\.top)?\/vidurl\/[^"']+)["']/i) ||
+      pHtml.match(/<iframe[^>]+src=["']((?:https?:\/\/serieskao\.top)?\/vidurl\/[^"']+)["']/i);
     if (!vidurlMatch) return [];
 
     const rawVidurl = vidurlMatch[1];
@@ -567,7 +610,7 @@ export async function resolveSeriesKaoVidurlTracks(opts: {
       fullVidurl,
       {
         'User-Agent': CHROME_UA,
-        Referer: pageUrl,
+        Referer: matchedShowUrl,
       },
       4500
     );
