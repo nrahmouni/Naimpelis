@@ -54,6 +54,11 @@ import {
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { getSpainProxyUrlForTarget } from '../../services/spainVpnGatewayService.ts';
 import { recordServerProxySpan } from '../../services/playbackDiagnosticLog.ts';
+import {
+  getRecommendedVodLookahead,
+  recordVodHostOutcome,
+  recordVodHostThroughput,
+} from '../../services/vodHostCircuitBreaker.ts';
 
 const TS_CURL_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
 const tsUrlFailureCooldown = new LruTtlCache<string, { status: number; reason: string }>(400, 15_000);
@@ -281,9 +286,9 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
   const rangeMatch = rawRange.match(/^bytes=(\d+)-(\d*)$/i);
 
   if (!effectiveForceAac && !isUrlSubtitle && !isUrlMp4) {
-    // Fire-and-forget 4x parallel lookahead prefetch for the next 4 VOD segments so
-    // per-connection throttled CDNs (e.g. Vidaraa ~250 KB/s) aggregate to ~1 MB/s in RAM.
-    scheduleVodLookaheadPrefetch(targetUrl, referer, 4);
+    // Adaptive parallel lookahead prefetch: automatically scales up to 6x in RAM for
+    // any CDN whose measured throughput drops below realtime (e.g. Vidaraa ~250 KB/s).
+    scheduleVodLookaheadPrefetch(targetUrl, referer, getRecommendedVodLookahead(targetUrl));
 
     const serveCachedTsBuffer = (rawBuf: Buffer, contentType = 'video/mp2t'): boolean => {
       if (!rawBuf || rawBuf.length === 0) return false;
@@ -818,6 +823,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
             bytesDelivered: bytesSent,
             level: 'warn',
           });
+          recordVodHostOutcome(targetUrl, false, Math.max(1, Date.now() - reqStartedMs));
         }
         nodeStream.destroy();
       }, 30_000);
@@ -851,6 +857,9 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           level: 'warn',
           extraContext: { expectedBytes: expectedCl },
         });
+        recordVodHostOutcome(targetUrl, false, Math.max(1, Date.now() - reqStartedMs));
+      } else if (!clientAborted && !streamTimedOut && !streamErrored && bytesSent >= 128 * 1024) {
+        recordVodHostThroughput(targetUrl, bytesSent, Math.max(1, Date.now() - reqStartedMs));
       }
       if (!shouldSniffImageHeader) {
         commitLiveCacheIfClean();
@@ -876,6 +885,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           bytesDelivered: bytesSent,
           level: 'warn',
         });
+        recordVodHostOutcome(targetUrl, false, Math.max(1, Date.now() - reqStartedMs));
       }
       if (!res.headersSent) res.status(424);
       if (!res.writableEnded) res.end();

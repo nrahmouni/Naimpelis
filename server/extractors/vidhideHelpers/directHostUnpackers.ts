@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { ENV } from '../../config/env.ts';
 import { logger } from '../../utils/logger.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
+import { isVodHostInCooldown, recordVodHostOutcome } from '../../services/vodHostCircuitBreaker.ts';
 import {
   CHROME_UA,
   buildHlsProxyUrl,
@@ -102,10 +103,17 @@ export async function unpackVidhideToHls(
   customReferer?: string
 ): Promise<{ rawM3u8: string; proxyUrl: string } | null> {
   try {
+    if (isVodHostInCooldown(embedUrl)) {
+      return null;
+    }
+
     // 0. Byse (bysevepoin / filemoon fast native HLS AES-256-GCM unpacker)
     if (/byse|bysevepoin/i.test(embedUrl)) {
+      const byseT0 = Date.now();
       const byseResult = await unpackByseToHls(embedUrl);
+      recordVodHostOutcome(embedUrl, Boolean(byseResult), Date.now() - byseT0);
       if (byseResult) return byseResult;
+      return null;
     }
 
     // 1. Fast Vidaraa / Vidara JSON Stream Unpacker

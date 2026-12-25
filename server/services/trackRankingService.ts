@@ -1,6 +1,11 @@
 import type { TrackRecord } from '../extractors/httpHelpers.ts';
 import type { TrackHealthInfo } from '../services/channelHealthMonitor.ts';
-import { extractVodHostKey, getVodHostPenaltyScore, isVodHostInCooldown } from './vodHostCircuitBreaker.ts';
+import {
+  extractVodHostKey,
+  getVodHostPenaltyScore,
+  isVodHostInCooldown,
+  isVodHostThrottled,
+} from './vodHostCircuitBreaker.ts';
 import { getLearnedEntityPenalty } from './signalLearningEngine.ts';
 
 export type TrackHealthMapInput =
@@ -219,6 +224,9 @@ export function rankCandidateTracks({
   };
 
   const isThrottledVodHost = (tr: TrackRecord): boolean => {
+    if (isVodHostThrottled(tr.resolvedStreamUrl) || isVodHostThrottled(tr.sourceUrl)) {
+      return true;
+    }
     const raw = `${tr.resolvedStreamUrl || ''} ${tr.sourceUrl || ''} ${tr.label || ''}`.toLowerCase();
     return /vidaraa?\.[a-z]+|97bf1\.com|\bvidara\b/i.test(raw);
   };

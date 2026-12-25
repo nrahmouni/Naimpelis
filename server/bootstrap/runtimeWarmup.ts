@@ -77,6 +77,10 @@ import {
   pruneOldSignalLearningEvents,
   stopSignalLearningEngine,
 } from '../services/signalLearningEngine.ts';
+import {
+  startSelfHealingSupervisor,
+  stopSelfHealingSupervisor,
+} from '../services/selfHealingSupervisor.ts';
 
 export interface WarmupSchedulerHandle {
   stop: () => void;
@@ -109,7 +113,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
       void prewarmTopTdtLiveChannels()
         .catch((err) => logger.warn({ err }, 'prewarm_top_tdt_interval_failed'))
         .finally(() => {
-          scheduleNextTopTdtWarmup(8 * 60 * 1000, 45_000);
+          scheduleNextTopTdtWarmup(3 * 60 * 1000, 20_000);
         });
     }, delayMs);
     topTdtWarmupTimer.unref?.();
@@ -238,9 +242,8 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
           );
         });
 
-        // Phase 4 (65s-115s): Flagship live signals, VOD catalog refresh scheduler, direct-CDN health sweeps.
-        // Staggered well past boot hydration so live probes never hit false probe_wall_timeout under startup CPU load.
-        scheduleOnce(65_000, () => {
+        // Phase 4 (12s-115s): Flagship live signals, Self-Healing Supervisor, VOD catalog refresh, health sweeps.
+        scheduleOnce(12_000, () => {
           void channelHealthMonitor
             .prewarmFlagshipSignals(
               [
@@ -252,7 +255,12 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
             .catch((err) => logger.warn({ err }, 'prewarm_flagship_signals_failed'));
         });
 
-        scheduleNextTopTdtWarmup(75_000, 5_000);
+        scheduleNextTopTdtWarmup(25_000, 3_000);
+
+        scheduleOnce(6_000, () => {
+          if (!shouldRunBackgroundWorkerTasks()) return;
+          startSelfHealingSupervisor();
+        });
 
         scheduleOnce(8_000, () => {
           if (!shouldRunBackgroundWorkerTasks()) return;
@@ -303,6 +311,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
         clearInterval(pgPruneInterval);
         pgPruneInterval = null;
       }
+      stopSelfHealingSupervisor();
       stopMasterCatalogSyncScheduler();
       stopSyntheticHealthMonitor();
       stopPlaybackDiagnosticReportScheduler();

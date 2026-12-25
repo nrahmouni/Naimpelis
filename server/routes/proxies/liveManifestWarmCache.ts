@@ -19,6 +19,7 @@ import {
   acquireHostTrafficSlot,
   hasActiveInteractiveHostTraffic,
 } from '../../services/hostTrafficController.ts';
+import { recordVodHostThroughput } from '../../services/vodHostCircuitBreaker.ts';
 
 export interface WarmManifestEntry {
   text: string;
@@ -50,11 +51,11 @@ interface InternalWarmSegmentRecord {
 }
 
 export const MAX_PREFETCH_SEGMENT_BYTES = 8 * 1024 * 1024;
-export const MAX_WARM_SEGMENT_CACHE_TOTAL_BYTES = 96 * 1024 * 1024;
-export const MAX_WARM_SEGMENT_CACHE_ENTRIES = 36;
+export const MAX_WARM_SEGMENT_CACHE_TOTAL_BYTES = 128 * 1024 * 1024;
+export const MAX_WARM_SEGMENT_CACHE_ENTRIES = 48;
 export const WARM_SEGMENT_CACHE_TTL_MS = 5_000;
-export const VOD_WARM_SEGMENT_CACHE_TTL_MS = 120_000;
-const MAX_CONCURRENT_VOD_LOOKAHEAD = 8;
+export const VOD_WARM_SEGMENT_CACHE_TTL_MS = 150_000;
+const MAX_CONCURRENT_VOD_LOOKAHEAD = 12;
 const MAX_VOD_SEQUENCE_INDEX_ENTRIES = 15_000;
 const VOD_SEQUENCE_INDEX_TTL_MS = 30 * 60 * 1000;
 
@@ -210,6 +211,17 @@ export function getWarmSegmentCacheStats(): WarmSegmentCacheStats {
   };
 }
 
+export function trimWarmSegmentCacheForMemoryRelief(targetMaxBytes = 32 * 1024 * 1024): number {
+  const before = warmSegmentTotalBytes;
+  pruneExpiredWarmSegments(Date.now());
+  while (warmSegmentEntries.size > 0 && warmSegmentTotalBytes > targetMaxBytes) {
+    const oldestKey = warmSegmentEntries.keys().next().value;
+    if (oldestKey === undefined) break;
+    deleteWarmSegmentEntry(oldestKey);
+  }
+  return Math.max(0, before - warmSegmentTotalBytes);
+}
+
 export function registerVodPlaylistSegments(segmentUrls: string[], referer: string): void {
   if (!Array.isArray(segmentUrls) || segmentUrls.length < 2) return;
   const now = Date.now();
@@ -226,12 +238,34 @@ export function registerVodPlaylistSegments(segmentUrls: string[], referer: stri
     const cur = segmentUrls[i];
     if (!cur) continue;
     const next: string[] = [];
-    for (let j = 1; j <= 4 && i + j < segmentUrls.length; j++) {
+    for (let j = 1; j <= 6 && i + j < segmentUrls.length; j++) {
       if (segmentUrls[i + j]) next.push(segmentUrls[i + j]);
     }
     if (next.length > 0) {
       vodSegmentNextMap.set(cur, { next, referer, expiresAt });
     }
+  }
+}
+
+export function prewarmVodInitialSegments(
+  segmentUrls: string[],
+  referer: string,
+  count = 4
+): void {
+  if (!Array.isArray(segmentUrls) || segmentUrls.length === 0) return;
+  const targets = segmentUrls.slice(0, Math.max(1, Math.min(6, count)));
+  for (const segUrl of targets) {
+    if (!segUrl || hasFreshWarmSegment(segUrl) || inFlightSegmentPrefetch.has(segUrl)) {
+      continue;
+    }
+    if (activeVodLookaheadCount >= MAX_CONCURRENT_VOD_LOOKAHEAD) {
+      break;
+    }
+    void prefetchSegmentToWarmCache(segUrl, referer, {
+      ttlMs: VOD_WARM_SEGMENT_CACHE_TTL_MS,
+      timeoutMs: 28_000,
+      allowConcurrentVodPrefetch: true,
+    }).catch(() => {});
   }
 }
 
@@ -248,7 +282,7 @@ export function scheduleVodLookaheadPrefetch(
     return;
   }
   const ref = rec.referer || fallbackReferer;
-  const targets = rec.next.slice(0, Math.max(1, Math.min(4, lookaheadCount)));
+  const targets = rec.next.slice(0, Math.max(1, Math.min(6, lookaheadCount)));
   for (const nextUrl of targets) {
     if (!nextUrl || hasFreshWarmSegment(nextUrl) || inFlightSegmentPrefetch.has(nextUrl)) {
       continue;
@@ -354,6 +388,7 @@ export async function prefetchSegmentToWarmCache(
       options?.signal?.addEventListener('abort', onParentAbort, { once: true });
 
       let exceededSizeCap = false;
+      const dlStartedAt = Date.now();
       try {
         const res = await streamingFetch(targetUrl, {
           headers,
@@ -404,6 +439,7 @@ export async function prefetchSegmentToWarmCache(
             totalBytes <= MAX_PREFETCH_SEGMENT_BYTES &&
             (cl === 0 || cl === totalBytes)
           ) {
+            recordVodHostThroughput(targetUrl, totalBytes, Math.max(1, Date.now() - dlStartedAt));
             storeWarmSegmentEntry(
               targetUrl,
               {

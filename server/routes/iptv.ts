@@ -358,12 +358,15 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
     const st = h?.status === 'healthy' ? 'up' : h?.status;
     return st === 'up' && (h?.failCount ?? 0) === 0 && (h?.qoeFailures ?? 0) === 0;
   });
+  const isDeadHeadendUrl = (u: string): boolean => /90\.163\.85\.113(?:%3a|:)8093/i.test(u);
   const isFastDirectTdtTrack = (tr: T): boolean => {
     const u = String(tr.sourceUrl || '');
     return (
-      u.includes('90.163.85.113:8093') ||
       u.startsWith('/api/dvb-live') ||
-      (tr.resolverType === 'tdt_hls' && !u.startsWith('/api/providers/') && !u.startsWith('/api/belix/'))
+      (tr.resolverType === 'tdt_hls' &&
+        !isDeadHeadendUrl(u) &&
+        !u.startsWith('/api/providers/') &&
+        !u.startsWith('/api/belix/'))
     );
   };
   const hasFastVerifiedNativeTdt =
@@ -380,7 +383,7 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
         !isAudioOnly &&
         typeof h?.latencyMs === 'number' &&
         h.latencyMs > 0 &&
-        h.latencyMs <= 600
+        h.latencyMs <= 800
       );
     });
   return activeTracks.sort((a, b) => {
@@ -441,8 +444,13 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
           : 0;
       const verifiedUpBonus =
         healthStatus === 'up' && recentFailCount === 0 ? 4_000 + upBonus : 0;
-      if (isManualPriorityChannelTrack(channelId, src)) {
-        return 250_000 + upBonus + degradedPenalty + latencyPenalty + rebufferPenalty;
+      if (
+        isManualPriorityChannelTrack(channelId, src) &&
+        healthStatus !== 'degraded' &&
+        recentFailCount === 0 &&
+        !isDeadHeadendUrl(src)
+      ) {
+        return 250_000 + upBonus + latencyPenalty + rebufferPenalty;
       }
       const isHevcTrack =
         /\b(?:hevc|h\.?265|x265|4k|uhd|2160)\b/i.test(`${cleanQ} ${strippedLbl}`) ||
@@ -542,9 +550,9 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
       const isProviderFeed = src.startsWith('/api/providers/');
       const isNativeTdt =
         isBelix ||
-        src.includes('90.163.85.113:8093') ||
         src.startsWith('/api/dvb-live') ||
         (tr.resolverType === 'tdt_hls' &&
+          !isDeadHeadendUrl(src) &&
           /(?:rtvelivestream\.rtve\.es|otteravision\.com|ottera\.tv|lovetv\.es|samsung\.wurl\.tv|plex\.tv|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net|atresmedia|mediaset|dvb-live)/i.test(
             src
           ));

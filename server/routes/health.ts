@@ -27,6 +27,10 @@ import {
   getSyntheticHealthSnapshot,
   runSyntheticHealthProbe,
 } from '../services/syntheticHealthMonitor.ts';
+import {
+  getSelfHealingSnapshot,
+  runSelfHealingCycle,
+} from '../services/selfHealingSupervisor.ts';
 import { getTvBuildSignature } from '../utils/tvBuildSignature.ts';
 import {
   formatPlaybackDiagnosticsMarkdown,
@@ -240,6 +244,14 @@ export function registerOperationalRoutes(
     }
     const snapshot = getSyntheticHealthSnapshot();
     res.json({ ok: true, ...snapshot, ts: Date.now() });
+  });
+
+  app.get('/api/health/self-healing', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (String(req.query.run || '') === '1') {
+      await runSelfHealingCycle({ force: true }).catch(() => {});
+    }
+    res.json({ ok: true, ...getSelfHealingSnapshot(), ts: Date.now() });
   });
 
   app.get('/api/channels/health', (_req, res) => {
