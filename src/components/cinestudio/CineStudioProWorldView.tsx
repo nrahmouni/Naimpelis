@@ -2703,19 +2703,6 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   </button>
                 ))}
               </div>
-
-              <StudioSubtitleWorkbench
-                project={activeProject}
-                selectedScene={selectedScene}
-                onPatchProject={patchProject}
-                onProjectReplaced={(nextProj) => {
-                  useCineStudioStore.setState((s) => ({
-                    activeProject: nextProj,
-                    projects: s.projects.map((p) => (p.id === nextProj.id ? nextProj : p)),
-                  }));
-                }}
-                notify={notify}
-              />
             )}
 
             {chosenMovie && (
@@ -6308,6 +6295,19 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   </div>
                 ))}
               </div>
+
+              <StudioSubtitleWorkbench
+                project={activeProject}
+                selectedScene={selectedScene}
+                onPatchProject={patchProject}
+                onProjectReplaced={(nextProj) => {
+                  useCineStudioStore.setState((s) => ({
+                    activeProject: nextProj,
+                    projects: s.projects.map((p) => (p.id === nextProj.id ? nextProj : p)),
+                  }));
+                }}
+                notify={notify}
+              />
 
               <div className="pt-2 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
                 <button

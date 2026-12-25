@@ -182,6 +182,25 @@ var init_env = __esm({
         1,
         Math.min(8, Number(process.env.CINESTUDIO_FFMPEG_THREADS) || Math.min(2, Math.max(1, Math.floor((os.cpus().length || 4) / 2))))
       ),
+      whisperEnabled: ["1", "true", "yes", "on"].includes(
+        String(process.env.WHISPER_ENABLED || "false").trim().toLowerCase()
+      ),
+      whisperProvider: (() => {
+        const raw = String(process.env.WHISPER_PROVIDER || "http").trim().toLowerCase();
+        if (raw === "local" || raw === "auto") return raw;
+        return "http";
+      })(),
+      whisperBaseUrl: String(process.env.WHISPER_BASE_URL || "").trim().replace(/\/+$/, ""),
+      whisperEndpoint: (() => {
+        const raw = String(process.env.WHISPER_ENDPOINT || "/inference").trim();
+        return raw.startsWith("/") ? raw : `/${raw}`;
+      })(),
+      whisperModel: String(process.env.WHISPER_MODEL || "small").trim() || "small",
+      whisperLanguage: String(process.env.WHISPER_LANGUAGE || "es").trim().toLowerCase() || "es",
+      whisperTimeoutMs: Math.max(5e3, Math.min(6e5, Number(process.env.WHISPER_TIMEOUT_MS) || 3e5)),
+      whisperMaxConcurrent: Math.max(1, Math.min(4, Number(process.env.WHISPER_MAX_CONCURRENT) || 1)),
+      whisperResponseFormat: String(process.env.WHISPER_RESPONSE_FORMAT || "verbose_json").trim() || "verbose_json",
+      whisperFallback: String(process.env.WHISPER_FALLBACK || "srt").trim().toLowerCase() === "none" ? "none" : "srt",
       dockerSocketPath: String(process.env.DOCKER_SOCKET_PATH || "/var/run/docker.sock").trim() || "/var/run/docker.sock",
       trustProxySetting: (() => {
         const raw = String(process.env.TRUST_PROXY || "").trim();
@@ -30156,12 +30175,28 @@ var LOGO_MARK_PATH = path8.resolve(ROOT_DIR, "public", "logo-mark.png");
 var BUNDLED_FONT_DIR = path8.resolve(ROOT_DIR, "server", "assets", "fonts");
 var BUNDLED_FONTCONFIG_PATH = path8.resolve(BUNDLED_FONT_DIR, "fonts.conf");
 var FONT_CANDIDATES_REGULAR = [
+  "/usr/share/fonts/truetype/montserrat/Montserrat-Bold.ttf",
+  "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Bold.ttf",
+  "/usr/share/fonts/truetype/roboto/Roboto-Bold.ttf",
+  "/usr/share/fonts/truetype/lato/Lato-Bold.ttf",
+  "/usr/share/fonts/truetype/open-sans/OpenSans-Bold.ttf",
   path8.resolve(BUNDLED_FONT_DIR, "DejaVuSans.ttf"),
   "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
   "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
   "/usr/share/fonts/TTF/DejaVuSans.ttf"
 ];
 var FONT_CANDIDATES_BOLD = [
+  "/usr/share/fonts/truetype/montserrat/Montserrat-Black.ttf",
+  "/usr/share/fonts/truetype/montserrat/Montserrat-ExtraBold.ttf",
+  "/usr/share/fonts/truetype/montserrat/Montserrat-Bold.ttf",
+  "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Black.ttf",
+  "/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Bold.ttf",
+  "/usr/share/fonts/truetype/roboto/Roboto-Black.ttf",
+  "/usr/share/fonts/truetype/roboto/Roboto-Bold.ttf",
+  "/usr/share/fonts/truetype/lato/Lato-Black.ttf",
+  "/usr/share/fonts/truetype/lato/Lato-Bold.ttf",
+  "/usr/share/fonts/truetype/open-sans/OpenSans-ExtraBold.ttf",
+  "/usr/share/fonts/truetype/open-sans/OpenSans-Bold.ttf",
   path8.resolve(BUNDLED_FONT_DIR, "DejaVuSans-Bold.ttf"),
   "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
   "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
@@ -32329,6 +32364,10 @@ async function persistJobsAndPrune() {
   await fs15.promises.rename(tmpFile, INDEX_FILE2);
 }
 function getLocalOrigin() {
+  const configured = String(process.env.CINESTUDIO_INTERNAL_WEB_ORIGIN || "").trim().replace(/\/+$/, "");
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return configured;
+  }
   return `http://127.0.0.1:${Number(ENV.port) || 3e3}`;
 }
 function normalizePlayableUrl(rawUrl) {
@@ -32342,7 +32381,10 @@ function normalizePlayableUrl(rawUrl) {
 function isLocalLoopbackApiUrl(rawUrl) {
   try {
     const u = new URL(rawUrl);
-    return u.protocol === "http:" && u.hostname === "127.0.0.1" && Number(u.port || 80) === (Number(ENV.port) || 3e3) && u.pathname.startsWith("/api/");
+    if (!u.pathname.startsWith("/api/")) return false;
+    const configuredOrigin = getLocalOrigin();
+    if (u.origin === configuredOrigin) return true;
+    return u.protocol === "http:" && u.hostname === "127.0.0.1" && Number(u.port || 80) === (Number(ENV.port) || 3e3);
   } catch {
     return false;
   }

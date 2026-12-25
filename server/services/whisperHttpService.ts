@@ -44,6 +44,7 @@ export interface WhisperHttpSegmentRaw {
   start?: number;
   end?: number;
   text?: string;
+  no_speech_prob?: number;
   words?: WhisperHttpWordRaw[];
 }
 
@@ -159,20 +160,33 @@ function parseBooleanEnv(raw: string | undefined, fallback: boolean): boolean {
   return ['1', 'true', 'yes', 'on'].includes(raw.trim().toLowerCase());
 }
 
+const DEFAULT_INTERNAL_WHISPER_URL = 'http://cinestudio-whisper:8080';
+
 /**
  * Reads Whisper HTTP configuration strictly from server-side environment variables.
  * Never accepts arbitrary user-supplied URLs to prevent outbound request abuse.
+ * In non-test runtimes, if neither WHISPER_ENABLED nor WHISPER_BASE_URL is explicitly set,
+ * auto-probes the private Docker network default (http://cinestudio-whisper:8080).
  */
 export function getWhisperHttpConfig(): WhisperHttpConfig {
-  const enabled = parseBooleanEnv(process.env.WHISPER_ENABLED, ENV.whisperEnabled);
+  const isTestRuntime = Boolean(process.env.VITEST) || process.env.NODE_ENV === 'test';
+  const explicitEnabledRaw = process.env.WHISPER_ENABLED;
+  const rawBaseUrlEnv = String(process.env.WHISPER_BASE_URL ?? ENV.whisperBaseUrl ?? '')
+    .trim()
+    .replace(/\/+$/, '');
+  const autoDiscoverDefault =
+    !isTestRuntime &&
+    (explicitEnabledRaw === undefined || explicitEnabledRaw.trim() === '') &&
+    !rawBaseUrlEnv;
+  const enabled = autoDiscoverDefault
+    ? true
+    : parseBooleanEnv(explicitEnabledRaw, ENV.whisperEnabled);
   const rawProvider = String(process.env.WHISPER_PROVIDER || ENV.whisperProvider || 'http')
     .trim()
     .toLowerCase();
   const provider: 'http' | 'local' | 'auto' =
     rawProvider === 'local' || rawProvider === 'auto' ? rawProvider : 'http';
-  const rawBaseUrl = String(process.env.WHISPER_BASE_URL ?? ENV.whisperBaseUrl ?? '')
-    .trim()
-    .replace(/\/+$/, '');
+  const rawBaseUrl = rawBaseUrlEnv || (autoDiscoverDefault ? DEFAULT_INTERNAL_WHISPER_URL : '');
   const rawEndpoint = String(process.env.WHISPER_ENDPOINT || ENV.whisperEndpoint || '/inference').trim();
   const endpoint = rawEndpoint.startsWith('/') ? rawEndpoint : `/${rawEndpoint}`;
   const model = String(process.env.WHISPER_MODEL || ENV.whisperModel || 'small').trim() || 'small';
@@ -240,7 +254,7 @@ function sanitizeWhisperTokenText(raw: string): string {
   return raw
     .replace(/<[^>]{1,64}>/g, '')
     .replace(/\{\\[^}]{1,48}\}/g, '')
-    .replace(/\[_?(?:TT|BEG|EOT|BLANK_AUDIO|MUSIC|SILENCE|APPLAUSE|M[UÚ]SICA|RISAS|LAUGHTER)[^\]]*\]/gi, '')
+    .replace(/[\[(]_?(?:TT|BEG|EOT|BLANK_AUDIO|MUSIC|SILENCE|APPLAUSE|M[UÚ]SICA|RISAS|APLAUSOS|SILENCIO|LAUGHTER|SOUND|SFX)[^\]\)]*[\])]/gi, '')
     .replace(/[♪♫]+/g, '')
     .replace(/\r?\n+/g, ' ')
     .trim();
@@ -390,7 +404,12 @@ export function parseWhisperHttpVerboseJson(
 
   for (const seg of segments) {
     if (!seg || typeof seg !== 'object') continue;
+    const noSpeechProb =
+      typeof seg.no_speech_prob === 'number' && Number.isFinite(seg.no_speech_prob)
+        ? seg.no_speech_prob
+        : 0;
     const segTextClean = sanitizeWhisperTokenText(String(seg.text || ''));
+    if (noSpeechProb >= 0.82 && (!segTextClean || segTextClean.split(/\s+/).length <= 3)) continue;
     if (!segTextClean || !isMeaningfulSubtitleText(segTextClean)) continue;
 
     const segWords = Array.isArray(seg.words) ? seg.words : [];
@@ -450,13 +469,14 @@ export function parseWhisperHttpVerboseJson(
         const rawTok = String(tok.word ?? tok.text ?? '');
         if (!rawTok) continue;
         const cleanedNoLeadSpace = rawTok.replace(/[♪♫]+/g, '').replace(/\r?\n+/g, ' ');
-        if (!cleanedNoLeadSpace.trim()) continue;
+        const trimmedTok = cleanedNoLeadSpace.trim();
+        if (!trimmedTok || /^(?:\.{2,}|…+)$/.test(trimmedTok)) continue;
 
         const prob =
           typeof tok.probability === 'number' && Number.isFinite(tok.probability)
             ? Math.max(0, Math.min(1, tok.probability))
             : null;
-        if (prob !== null && prob < DROP_PROBABILITY_THRESHOLD && !/^[.,!?;:…]$/.test(cleanedNoLeadSpace.trim())) {
+        if (prob !== null && prob < DROP_PROBABILITY_THRESHOLD && !/^[.,!?;:…]$/.test(trimmedTok)) {
           lowConfidenceCount += 1;
           continue;
         }
@@ -779,7 +799,8 @@ export function buildWhisperCacheKey(audioSha256: string, language: string, mode
 }
 
 function getCacheDir(): string {
-  return path.join(ENV.dataDir, 'whisper-cache');
+  const custom = String(process.env.WHISPER_CACHE_DIR || '').trim();
+  return custom ? path.resolve(custom) : path.join(ENV.dataDir, 'whisper-cache');
 }
 
 function resolveSafeCachePath(cacheKey: string): string | null {
@@ -1140,13 +1161,16 @@ export async function transcribeWavViaWhisperHttp(opts: {
   try {
     const targetUrl = new URL(cfg.endpoint, `${cfg.baseUrl}/`).toString();
     const form = new FormData();
-    form.append('file', new Blob([wavBuffer], { type: 'audio/wav' }), 'clip_16k_mono.wav');
+    form.append('file', new Blob([new Uint8Array(wavBuffer)], { type: 'audio/wav' }), 'clip_16k_mono.wav');
     if (reqLang && reqLang !== 'auto') {
       form.append('language', reqLang);
     } else {
       form.append('language', 'auto');
     }
     form.append('response_format', cfg.responseFormat);
+    form.append('temperature', '0.0');
+    form.append('temperature_inc', '0.0');
+    form.append('split_on_word', 'true');
 
     const res = await fetch(targetUrl, {
       method: 'POST',

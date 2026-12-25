@@ -1034,9 +1034,16 @@ export async function materializeMediaAssetForCineStudio(
     };
   }
 
-  // Normalize relative local /api/ URLs to loopback
+  // Normalize relative local /api/ URLs to internal web origin or loopback
+  const internalOrigin = String(process.env.CINESTUDIO_INTERNAL_WEB_ORIGIN || '')
+    .trim()
+    .replace(/\/+$/, '');
+  const resolvedBaseOrigin =
+    internalOrigin && /^https?:\/\//i.test(internalOrigin)
+      ? internalOrigin
+      : `http://127.0.0.1:${ENV.port}`;
   const resolvedUrl = rawSource.startsWith('/api/')
-    ? `http://127.0.0.1:${ENV.port}${rawSource}`
+    ? `${resolvedBaseOrigin}${rawSource}`
     : rawSource;
   if (!/^https?:\/\//i.test(resolvedUrl)) {
     throw new Error(`Esquema de origen no soportado: ${sanitizeMediaUrlForLog(rawSource)}`);

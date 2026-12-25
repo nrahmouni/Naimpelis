@@ -219,6 +219,7 @@ test('HTTP Whisper client posts multipart/form-data, enforces maxConcurrent=1, c
     process.env.WHISPER_MAX_CONCURRENT = '1';
     process.env.WHISPER_RESPONSE_FORMAT = 'verbose_json';
     process.env.WHISPER_TIMEOUT_MS = '15000';
+    process.env.WHISPER_CACHE_DIR = path.join(tmpDir, 'whisper-cache');
 
     const health = await probeWhisperHttpAvailability({ forceRefresh: true });
     assert.equal(health.reachable, true);
@@ -235,6 +236,8 @@ test('HTTP Whisper client posts multipart/form-data, enforces maxConcurrent=1, c
     assert.match(lastContentType, /multipart\/form-data/i);
     assert.match(lastBodyText, /name="response_format"[\s\S]*verbose_json/);
     assert.match(lastBodyText, /name="language"[\s\S]*es/);
+    assert.match(lastBodyText, /name="temperature"[\s\S]*0\.0/);
+    assert.match(lastBodyText, /name="split_on_word"[\s\S]*true/);
     assert.equal(requestCount, 2);
 
     // Repeating wav1 hits cache (does NOT issue HTTP request #3)
@@ -256,6 +259,42 @@ test('HTTP Whisper client posts multipart/form-data, enforces maxConcurrent=1, c
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await fs.promises.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
   }
+});
+
+test('parseWhisperHttpVerboseJson suppresses high no_speech_prob hallucinations and strips bracket/paren sound tags', () => {
+  const parsed = parseWhisperHttpVerboseJson({
+    segments: [
+      {
+        id: 0,
+        start: 0,
+        end: 2.0,
+        no_speech_prob: 0.91,
+        text: 'Gracias por ver',
+        words: [
+          { word: ' Gracias', start: 0.2, end: 0.8, probability: 0.7 },
+          { word: ' por', start: 0.8, end: 1.1, probability: 0.7 },
+          { word: ' ver', start: 1.1, end: 1.6, probability: 0.7 },
+        ],
+      },
+      {
+        id: 1,
+        start: 2.0,
+        end: 4.5,
+        no_speech_prob: 0.12,
+        text: '(música) [APLAUSOS] Corre ahora',
+        words: [
+          { word: ' (música)', start: 2.1, end: 2.5, probability: 0.9 },
+          { word: ' [APLAUSOS]', start: 2.6, end: 2.9, probability: 0.9 },
+          { word: ' Corre', start: 3.0, end: 3.4, probability: 0.95 },
+          { word: ' ahora', start: 3.5, end: 4.0, probability: 0.96 },
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(
+    parsed.words.map((w) => w.text),
+    ['Corre', 'ahora']
+  );
 });
 
 test('PROMPT_MAESTRO reflects confirmed Whisper HTTP availability accurately', () => {

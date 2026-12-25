@@ -24,6 +24,11 @@ const BUNDLED_FONT_DIR = path.resolve(ROOT_DIR, 'server', 'assets', 'fonts');
 const BUNDLED_FONTCONFIG_PATH = path.resolve(BUNDLED_FONT_DIR, 'fonts.conf');
 
 const FONT_CANDIDATES_REGULAR = [
+  '/usr/share/fonts/truetype/montserrat/Montserrat-Bold.ttf',
+  '/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Bold.ttf',
+  '/usr/share/fonts/truetype/roboto/Roboto-Bold.ttf',
+  '/usr/share/fonts/truetype/lato/Lato-Bold.ttf',
+  '/usr/share/fonts/truetype/open-sans/OpenSans-Bold.ttf',
   path.resolve(BUNDLED_FONT_DIR, 'DejaVuSans.ttf'),
   '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
   '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
@@ -31,6 +36,17 @@ const FONT_CANDIDATES_REGULAR = [
 ];
 
 const FONT_CANDIDATES_BOLD = [
+  '/usr/share/fonts/truetype/montserrat/Montserrat-Black.ttf',
+  '/usr/share/fonts/truetype/montserrat/Montserrat-ExtraBold.ttf',
+  '/usr/share/fonts/truetype/montserrat/Montserrat-Bold.ttf',
+  '/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Black.ttf',
+  '/usr/share/fonts/truetype/roboto/unhinted/RobotoTTF/Roboto-Bold.ttf',
+  '/usr/share/fonts/truetype/roboto/Roboto-Black.ttf',
+  '/usr/share/fonts/truetype/roboto/Roboto-Bold.ttf',
+  '/usr/share/fonts/truetype/lato/Lato-Black.ttf',
+  '/usr/share/fonts/truetype/lato/Lato-Bold.ttf',
+  '/usr/share/fonts/truetype/open-sans/OpenSans-ExtraBold.ttf',
+  '/usr/share/fonts/truetype/open-sans/OpenSans-Bold.ttf',
   path.resolve(BUNDLED_FONT_DIR, 'DejaVuSans-Bold.ttf'),
   '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
   '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',

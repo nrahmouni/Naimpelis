@@ -16,6 +16,7 @@ import {
   type CineStudioCaptionSource,
 } from './cineStudioWhisperService.ts';
 import { isMeaningfulSubtitleText } from './whisperHttpService.ts';
+import { snapClipBoundaryToSilenceValley } from './srtAutoCalibrationService.ts';
 import {
   buildDrawtextFilter,
   detectAudioPeakEnvelope,
@@ -970,18 +971,24 @@ export function chunkWordsForDynamicCaptions(
     let curChars = sorted[i].text.length;
     let nextIdx = i + 1;
     while (nextIdx < sorted.length && slice.length < size) {
+      const prev = slice[slice.length - 1];
       const candidate = sorted[nextIdx];
+      // Respect natural speech pauses and sentence endings so karaoke blocks lock cleanly to cadence
+      if (candidate.startSec - prev.endSec >= 0.30) break;
+      if (/[.?!…]$/.test(prev.text)) break;
       const nextChars = curChars + 1 + candidate.text.length;
       if (size > 1 && nextChars > charCap) break;
       slice.push(candidate);
       curChars = nextChars;
       nextIdx += 1;
     }
-    // Pull trailing short (<=3 char) orphan word into current chunk if only 1 word remains
+    // Pull trailing short (<=3 char) orphan word into current chunk if only 1 word remains without pause/sentence break
     if (size >= 2 && nextIdx === sorted.length - 1 && slice.length < 4) {
-      const tailAlnum = sorted[nextIdx].text.replace(/[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]/g, '');
-      if (tailAlnum.length <= 3) {
-        slice.push(sorted[nextIdx]);
+      const prev = slice[slice.length - 1];
+      const tail = sorted[nextIdx];
+      const tailAlnum = tail.text.replace(/[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]/g, '');
+      if (tailAlnum.length <= 3 && tail.startSec - prev.endSec < 0.30 && !/[.?!…]$/.test(prev.text)) {
+        slice.push(tail);
         nextIdx += 1;
       }
     }
@@ -1048,13 +1055,22 @@ export function resolveAvailableAssFont(requestedFont: string): {
   const reqMatch = cachedInstalledFontsLower.get(cleanReq.toLowerCase());
   if (reqMatch) {
     const isWide = /dejavu|ubuntu|verdana/i.test(reqMatch);
-    return { fontName: reqMatch, charWidthFactor: isWide ? 0.68 : 0.62 };
+    return { fontName: reqMatch, charWidthFactor: isWide ? 0.68 : 0.61 };
   }
-  for (const fallback of ['Montserrat', 'Inter', 'Roboto', 'Noto Sans', 'Liberation Sans', 'DejaVu Sans']) {
+  for (const fallback of [
+    'Montserrat',
+    'Roboto',
+    'Lato',
+    'Open Sans',
+    'Inter',
+    'Noto Sans',
+    'Liberation Sans',
+    'DejaVu Sans',
+  ]) {
     const found = cachedInstalledFontsLower.get(fallback.toLowerCase());
     if (found) {
       const isWide = /dejavu|ubuntu|verdana/i.test(found);
-      return { fontName: found, charWidthFactor: isWide ? 0.68 : 0.62 };
+      return { fontName: found, charWidthFactor: isWide ? 0.68 : 0.61 };
     }
   }
   return { fontName: 'DejaVu Sans', charWidthFactor: 0.68 };
@@ -1110,15 +1126,15 @@ export function buildAssSubtitleDocument(opts: {
           )
         )
       : defaultFontSize;
-  const clipFontSize = Math.max(24, Math.round(46 * (isVertical ? height / 1280 : height / 720)));
+  const clipFontSize = Math.max(28, Math.round(54 * (isVertical ? height / 1280 : height / 720)));
   const rawFont = String(captionsConfig?.fontFamily || '').replace(/[,\r\n]/g, '').trim();
   const { fontName, charWidthFactor } = resolveAvailableAssFont(rawFont ? rawFont.slice(0, 48) : 'Montserrat');
-  // TikTok / Reels / Shorts Safe Zone (64%-72% height on 9:16 -> MarginV=0.30*H, MarginL=0.088*W, MarginR=0.152*W)
+  // TikTok / Reels / Shorts Safe Zone (~73.5% height on 9:16 -> MarginV=0.265*H, MarginL=0.088*W, MarginR=0.152*W)
   const safeZone = captionsConfig?.safeZone || 'tiktok';
   const respectSafeZone = captionsConfig?.respectSafeZone !== false;
   const pos = captionsConfig?.position || 'lower_middle';
   const minSafeMarginV = isVertical
-    ? Math.round(height * (safeZone === 'tiktok' ? 0.30 : safeZone === 'reels' ? 0.25 : 0.22))
+    ? Math.round(height * (safeZone === 'tiktok' ? 0.265 : safeZone === 'reels' ? 0.24 : 0.22))
     : Math.round(height * 0.08);
   const rawMarginV =
     preset === 'kinetic_glow_center' || pos === 'center'
@@ -1127,7 +1143,7 @@ export function buildAssSubtitleDocument(opts: {
         ? Math.round(height * (isVertical ? 0.62 : 0.65))
         : pos === 'bottom_safe'
           ? Math.round(height * (isVertical ? 0.24 : 0.08))
-          : Math.round(height * (isVertical ? 0.30 : 0.08));
+          : Math.round(height * (isVertical ? 0.265 : 0.08));
   const marginV = respectSafeZone ? Math.max(minSafeMarginV, rawMarginV) : rawMarginV;
   const marginL = isVertical && respectSafeZone ? Math.round(width * 0.088) : Math.round(width * 0.075);
   const marginR = isVertical && respectSafeZone ? Math.round(width * 0.152) : Math.round(width * 0.075);
@@ -1324,7 +1340,7 @@ export function buildAssSubtitleDocument(opts: {
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Main,${fontName},${baseFontSize},${styleConfig.primary},${styleConfig.secondary},${styleConfig.outline},${styleConfig.back},-1,${italicFlag},0,0,100,100,${spacingVal},0,${styleConfig.borderStyle},${styleConfig.outlineW},${styleConfig.shadow},2,${marginL},${marginR},${marginV},1`,
-    `Style: ClipDialogue,${fontName},${clipFontSize},${clipPrimaryAssHex},${emphasisAssHex},&H00000000,&H80000000,-1,0,0,0,100,100,0.4,0,1,4.6,2.4,2,${marginL},${marginR},${marginV},1`,
+    `Style: ClipDialogue,${fontName},${clipFontSize},${clipPrimaryAssHex},${emphasisAssHex},&H00000000,&H88000000,-1,0,0,0,100,100,0.4,0,1,5.2,2.8,2,${marginL},${marginR},${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -1385,9 +1401,9 @@ export function buildAssSubtitleDocument(opts: {
     if (cue.endSec <= cue.startSec) continue;
 
     // Secondary style for original movie dialogue inside "clip" segments:
-    // Use crisp wrapped word-level karaoke highlighting without bold-weight jitter.
+    // Use crisp wrapped word-level karaoke highlighting with subtle TikTok spring pop.
     if (cue.isClipDialogue || opts.isClipDialogue) {
-      const clipCharLimit = Math.max(16, Math.floor(usableWidthPx / (clipFontSize * 0.54)));
+      const clipCharLimit = Math.max(15, Math.floor(usableWidthPx / (clipFontSize * charWidthFactor)));
       if (cue.words && cue.words.length > 0 && usesDiscreteWordHighlight) {
         const cleanClipWords = cue.words
           .map((w) => ({ ...w, text: w.text.trim() }))
@@ -1415,10 +1431,11 @@ export function buildAssSubtitleDocument(opts: {
             if (wEnd <= wStart + 0.02) continue;
             const renderedWords = cleanClipWords
               .map((w, idx) => {
-                const safeTok = escapeAssText(w.text);
+                const displayTok = forceUppercasePreset ? w.text.toUpperCase() : w.text;
+                const safeTok = escapeAssText(displayTok);
                 const sep = idx === 0 ? '' : clipLineBreaks.has(idx - 1) ? '\\N' : ' ';
                 if (idx === wi) {
-                  return `${sep}{\\c${emphasisAssHex}&\\fscx105\\fscy105\\t(0,65,\\fscx100\\fscy100)}${safeTok}{\\c${clipPrimaryAssHex}&}`;
+                  return `${sep}{\\c${emphasisAssHex}&\\fscx116\\fscy116\\t(0,80,\\fscx100\\fscy100)}${safeTok}{\\c${clipPrimaryAssHex}&}`;
                 }
                 return `${sep}{\\c${clipPrimaryAssHex}&}${safeTok}`;
               })
@@ -1430,7 +1447,10 @@ export function buildAssSubtitleDocument(opts: {
           continue;
         }
       }
-      const clipLines = wrapTextLines(cue.text, clipCharLimit);
+      const clipLines = wrapTextLines(
+        forceUppercasePreset ? cue.text.toUpperCase() : cue.text,
+        clipCharLimit
+      );
       if (clipLines.length === 0) continue;
       const start = formatAssTime(cue.startSec);
       const end = formatAssTime(cue.endSec);
@@ -2839,19 +2859,19 @@ export function buildFramingVideoFilter(opts: {
     return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=bicubic,crop=${targetW}:${targetH}:max(0\\,min(iw-${targetW}\\,(iw-${targetW})*${focusPan.xFracExpr})):(ih-${targetH})/2${fgColorSuffix},setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
   }
 
-  // 3) cinematic_hybrid: taller 1.22x cinema window preserving wide scene context with subtle top/bottom blurred framing
+  // 3) cinematic_hybrid: immersive 65%-height 1.24x cinema window preserving wide scene context with atmospheric top/bottom blurred framing
   if (aspectRatio === '9:16' && reframeMode === 'cinematic_hybrid') {
     const camFilter =
       opts.applyCamera && opts.camera && opts.camera !== 'static' && opts.camera !== 'auto'
         ? buildCam()
         : '';
-    const hybridH = Math.round((targetH * 0.56) / 2) * 2;
+    const hybridH = Math.round((targetH * 0.65) / 2) * 2;
     const fgPipeline =
-      `[fg]scale=${Math.round((targetW * 1.22) / 2) * 2}:${hybridH}:force_original_aspect_ratio=increase:flags=bicubic,` +
+      `[fg]scale=${Math.round((targetW * 1.24) / 2) * 2}:${hybridH}:force_original_aspect_ratio=increase:flags=bicubic,` +
       `crop=${targetW}:min(ih\\,${hybridH}):max(0\\,min(iw-${targetW}\\,(iw-${targetW})*${focusPan.xFracExpr})):(ih-min(ih\\,${hybridH}))/2${fgColorSuffix},setsar=1[fgsc];`;
     return (
       `[0:v]${vPrep},split=2[bg][fg];` +
-      `[bg]scale=270:480:force_original_aspect_ratio=increase:flags=bilinear,crop=270:480,gblur=sigma=18,colorlevels=romax=0.46:gomax=0.46:bomax=0.46,eq=saturation=0.76,scale=${targetW}:${targetH}:flags=bilinear,setsar=1[bgblur];` +
+      `[bg]scale=270:480:force_original_aspect_ratio=increase:flags=bilinear,crop=270:480,gblur=sigma=22,colorlevels=romax=0.46:gomax=0.46:bomax=0.46,eq=saturation=0.72,scale=${targetW}:${targetH}:flags=bilinear,setsar=1[bgblur];` +
       fgPipeline +
       `[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`
     );
@@ -6359,18 +6379,50 @@ export async function renderViralClipStandalone(opts: {
         cues: opts.dialogueCues,
         sourceDurationSec: opts.project.analysis?.sourceDurationSec,
       });
-      const cutDur = Math.max(2.2, Math.min(45, snapped.endSec - snapped.startSec));
+      let cutStartSec = snapped.startSec;
+      let cutEndSec = snapped.endSec;
+      const isLocalSourceFile =
+        Boolean(opts.sourceUrl) &&
+        !/^https?:\/\//i.test(opts.sourceUrl) &&
+        fs.existsSync(opts.sourceUrl);
+      if (isLocalSourceFile && !opts.signal?.aborted) {
+        const [startValley, endValley] = await Promise.all([
+          snapClipBoundaryToSilenceValley({
+            videoUrl: opts.sourceUrl,
+            targetSec: cutStartSec,
+            searchRadiusSec: 0.28,
+            signal: opts.signal,
+          }),
+          snapClipBoundaryToSilenceValley({
+            videoUrl: opts.sourceUrl,
+            targetSec: cutEndSec,
+            searchRadiusSec: 0.28,
+            signal: opts.signal,
+          }),
+        ]);
+        if (endValley.snappedSec > startValley.snappedSec + 1.8) {
+          cutStartSec = startValley.snappedSec;
+          cutEndSec = endValley.snappedSec;
+        }
+      }
+      const cutDur = Math.max(2.2, Math.min(45, cutEndSec - cutStartSec));
       const cutSceneId = hasRenderedIntro ? `${safeId}_cut_${idx + 2}` : `${safeId}_s${idx + 1}`;
       const rawDlg = cut.dialogue || '';
       const cutDialogue = isMeaningfulSubtitleText(rawDlg) ? rawDlg.trim() : '';
       const rawRate = cut.playbackRate ?? opts.project.clipPlaybackRate ?? 1.04;
       const safeCutSpeed = Number.isFinite(rawRate) ? Math.max(0.75, Math.min(1.5, rawRate)) : 1.04;
       const wantsHookCard = !hookCardRendered;
+      const effectiveCameraCue =
+        cut.camera && cut.camera !== 'static'
+          ? cut.camera
+          : cutDur >= 4.0
+            ? 'slow_zoom_in'
+            : 'static';
       const cutScene: CineStudioSceneClip = {
         id: cutSceneId,
         partIndex: 0,
         actTitle: opts.clip.title || `Clip ${idx + 1}`,
-        sourceStartSec: snapped.startSec,
+        sourceStartSec: cutStartSec,
         sourceDurationSec: cutDur,
         trimInSec: 0,
         trimOutSec: 0,
@@ -6385,7 +6437,7 @@ export async function renderViralClipStandalone(opts: {
         focalPanRatio: cut.focus?.x ?? 0.5,
         audioPeakScore: 0.85,
         sceneSummary: cutDialogue || opts.clip.title,
-        cameraCue: cut.camera || 'static',
+        cameraCue: effectiveCameraCue,
         focus: cut.focus,
       };
       const cutOut = path.join(clipWorkDir, `${safeId}_cut_${idx}.mp4`);

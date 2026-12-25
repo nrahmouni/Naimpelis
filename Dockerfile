@@ -25,7 +25,11 @@ RUN node --input-type=module -e "import React from 'react'; import { renderToSta
 FROM node:22-bookworm-slim AS runner
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ffmpeg curl ca-certificates tini \
+  && apt-get install -y --no-install-recommends \
+       ffmpeg curl ca-certificates tini fontconfig \
+       fonts-roboto fonts-lato fonts-open-sans fonts-dejavu-core \
+  && (apt-get install -y --no-install-recommends fonts-montserrat fonts-bebas-neue fonts-inter || true) \
+  && fc-cache -f \
   && apt-get clean \
   && rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 

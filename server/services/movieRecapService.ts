@@ -378,6 +378,12 @@ async function persistJobsAndPrune(): Promise<void> {
 }
 
 export function getLocalOrigin(): string {
+  const configured = String(process.env.CINESTUDIO_INTERNAL_WEB_ORIGIN || '')
+    .trim()
+    .replace(/\/+$/, '');
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return configured;
+  }
   return `http://127.0.0.1:${Number(ENV.port) || 3000}`;
 }
 
@@ -393,11 +399,13 @@ function normalizePlayableUrl(rawUrl: string): string {
 function isLocalLoopbackApiUrl(rawUrl: string): boolean {
   try {
     const u = new URL(rawUrl);
+    if (!u.pathname.startsWith('/api/')) return false;
+    const configuredOrigin = getLocalOrigin();
+    if (u.origin === configuredOrigin) return true;
     return (
       u.protocol === 'http:' &&
       u.hostname === '127.0.0.1' &&
-      Number(u.port || 80) === (Number(ENV.port) || 3000) &&
-      u.pathname.startsWith('/api/')
+      Number(u.port || 80) === (Number(ENV.port) || 3000)
     );
   } catch {
     return false;

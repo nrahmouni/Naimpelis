@@ -1831,6 +1831,25 @@ var ENV = {
     1,
     Math.min(8, Number(process.env.CINESTUDIO_FFMPEG_THREADS) || Math.min(2, Math.max(1, Math.floor((os.cpus().length || 4) / 2))))
   ),
+  whisperEnabled: ["1", "true", "yes", "on"].includes(
+    String(process.env.WHISPER_ENABLED || "false").trim().toLowerCase()
+  ),
+  whisperProvider: (() => {
+    const raw = String(process.env.WHISPER_PROVIDER || "http").trim().toLowerCase();
+    if (raw === "local" || raw === "auto") return raw;
+    return "http";
+  })(),
+  whisperBaseUrl: String(process.env.WHISPER_BASE_URL || "").trim().replace(/\/+$/, ""),
+  whisperEndpoint: (() => {
+    const raw = String(process.env.WHISPER_ENDPOINT || "/inference").trim();
+    return raw.startsWith("/") ? raw : `/${raw}`;
+  })(),
+  whisperModel: String(process.env.WHISPER_MODEL || "small").trim() || "small",
+  whisperLanguage: String(process.env.WHISPER_LANGUAGE || "es").trim().toLowerCase() || "es",
+  whisperTimeoutMs: Math.max(5e3, Math.min(6e5, Number(process.env.WHISPER_TIMEOUT_MS) || 3e5)),
+  whisperMaxConcurrent: Math.max(1, Math.min(4, Number(process.env.WHISPER_MAX_CONCURRENT) || 1)),
+  whisperResponseFormat: String(process.env.WHISPER_RESPONSE_FORMAT || "verbose_json").trim() || "verbose_json",
+  whisperFallback: String(process.env.WHISPER_FALLBACK || "srt").trim().toLowerCase() === "none" ? "none" : "srt",
   dockerSocketPath: String(process.env.DOCKER_SOCKET_PATH || "/var/run/docker.sock").trim() || "/var/run/docker.sock",
   trustProxySetting: (() => {
     const raw = String(process.env.TRUST_PROXY || "").trim();
