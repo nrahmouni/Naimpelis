@@ -1109,7 +1109,7 @@ export function buildAssSubtitleDocument(opts: {
           )
         )
       : defaultFontSize;
-  const clipFontSize = Math.max(22, Math.round(40 * (isVertical ? height / 1280 : height / 720)));
+  const clipFontSize = Math.max(24, Math.round(46 * (isVertical ? height / 1280 : height / 720)));
   const rawFont = String(captionsConfig?.fontFamily || '').replace(/[,\r\n]/g, '').trim();
   const { fontName, charWidthFactor } = resolveAvailableAssFont(rawFont ? rawFont.slice(0, 48) : 'Montserrat');
   // TikTok / Reels / Shorts Safe Zone (64%-72% height on 9:16 -> MarginV=0.30*H, MarginL=0.088*W, MarginR=0.152*W)
@@ -1323,7 +1323,7 @@ export function buildAssSubtitleDocument(opts: {
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Main,${fontName},${baseFontSize},${styleConfig.primary},${styleConfig.secondary},${styleConfig.outline},${styleConfig.back},-1,${italicFlag},0,0,100,100,${spacingVal},0,${styleConfig.borderStyle},${styleConfig.outlineW},${styleConfig.shadow},2,${marginL},${marginR},${marginV},1`,
-    `Style: ClipDialogue,${fontName},${clipFontSize},${clipPrimaryAssHex},${emphasisAssHex},&H00000000,&H75000000,0,-1,0,0,100,100,0.4,0,1,3.2,1.6,2,${marginL},${marginR},${marginV},1`,
+    `Style: ClipDialogue,${fontName},${clipFontSize},${clipPrimaryAssHex},${emphasisAssHex},&H00000000,&H80000000,-1,0,0,0,100,100,0.4,0,1,4.6,2.4,2,${marginL},${marginR},${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -2850,7 +2850,7 @@ export function buildFramingVideoFilter(opts: {
       `crop=${targetW}:min(ih\\,${hybridH}):max(0\\,min(iw-${targetW}\\,(iw-${targetW})*${focusPan.xFracExpr})):(ih-min(ih\\,${hybridH}))/2${fgColorSuffix},setsar=1[fgsc];`;
     return (
       `[0:v]${vPrep},split=2[bg][fg];` +
-      `[bg]scale=270:480:force_original_aspect_ratio=increase:flags=bilinear,crop=270:480,gblur=sigma=18,eq=brightness=-0.20:saturation=0.78,scale=${targetW}:${targetH}:flags=bilinear,setsar=1[bgblur];` +
+      `[bg]scale=270:480:force_original_aspect_ratio=increase:flags=bilinear,crop=270:480,gblur=sigma=18,colorlevels=romax=0.46:gomax=0.46:bomax=0.46,eq=saturation=0.76,scale=${targetW}:${targetH}:flags=bilinear,setsar=1[bgblur];` +
       fgPipeline +
       `[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`
     );
@@ -2867,7 +2867,7 @@ export function buildFramingVideoFilter(opts: {
     const camFilter = buildCam();
     return (
       `[0:v]${vPrep},split=2[bg][fg];` +
-      `[bg]scale=270:480:force_original_aspect_ratio=increase:flags=bilinear,crop=270:480,gblur=sigma=18,eq=brightness=-0.16:saturation=0.82,scale=${targetW}:${targetH}:flags=bilinear,setsar=1[bgblur];` +
+      `[bg]scale=270:480:force_original_aspect_ratio=increase:flags=bilinear,crop=270:480,gblur=sigma=18,colorlevels=romax=0.52:gomax=0.52:bomax=0.52,eq=saturation=0.80,scale=${targetW}:${targetH}:flags=bilinear,setsar=1[bgblur];` +
       `[fg]scale=${zoomW}:${zoomH}:force_original_aspect_ratio=decrease:flags=bicubic,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2${fgColorSuffix},setsar=1[fgsc];` +
       `[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`
     );
@@ -4014,10 +4014,11 @@ export async function renderCineStudioSceneClip(opts: {
         );
         const safeDurExpr = Math.max(1, finalTargetDur).toFixed(2);
         const barWExpr = `max(8,iw*(${barStartFrac.toFixed(4)}+${(barEndFrac - barStartFrac).toFixed(4)}*min(1,t/${safeDurExpr})))`;
-        const barY = isVerticalOut ? Math.round(targetH * 0.082) : targetH - 4;
+        const barY = isVerticalOut ? Math.round(targetH * 0.082) : targetH - 3;
+        const barH = targetH >= 1080 ? 3 : 2;
         extraChain.push(
-          `drawbox=x=0:y=${barY}:w=iw:h=4:color=white@0.22:t=fill`,
-          `drawbox=x=0:y=${barY}:w='${barWExpr}':h=4:color=#FFD600@0.96:t=fill`
+          `drawbox=x=0:y=${barY}:w=iw:h=${barH}:color=white@0.18:t=fill`,
+          `drawbox=x=0:y=${barY}:w='${barWExpr}':h=${barH}:color=#FFD600@0.90:t=fill`
         );
       }
 

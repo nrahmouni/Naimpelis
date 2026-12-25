@@ -4533,13 +4533,32 @@ function shouldBypassNodeFetch(urlStr) {
     return false;
   }
 }
-function markHostNeedsCurlFallback(urlStr) {
+function clearHostCurlFallbackFailure(urlStr) {
+  try {
+    const host = new URL(urlStr).hostname.toLowerCase();
+    if (host) {
+      tlsFallbackFailureCounts.delete(host);
+    }
+  } catch {
+  }
+}
+function markHostNeedsCurlFallback(urlStr, options) {
   try {
     const u = new URL(urlStr);
     if (u.protocol !== "https:") return;
     const host = u.hostname.toLowerCase();
-    if (host && !NEVER_CURL_BYPASS_HOST_RE.test(host)) {
+    if (!host || NEVER_CURL_BYPASS_HOST_RE.test(host)) return;
+    if (options?.immediate) {
+      tlsFallbackFailureCounts.delete(host);
       tlsFallbackHostsCache.set(host, true);
+      return;
+    }
+    const nextCount = (tlsFallbackFailureCounts.get(host) || 0) + 1;
+    if (nextCount >= TLS_FALLBACK_FAILURE_THRESHOLD) {
+      tlsFallbackFailureCounts.delete(host);
+      tlsFallbackHostsCache.set(host, true);
+    } else {
+      tlsFallbackFailureCounts.set(host, nextCount);
     }
   } catch {
   }
@@ -4905,7 +4924,7 @@ async function curlPostJsonText(url, payload, headers, maxTimeSec = 5) {
     })
   );
 }
-var MAX_H2_RESPONSE_BYTES, CURL_SAFE_PROTO_ARGS, gunzipAsync, inflateAsync, brotliDecompressAsync, CHROME_UA, TDT_DVB_UA, CN_IPTV_UA, CLEAN_AAC_PUBLIC_CDN_RE, easyBroadcastTokenCache, tlsFallbackHostsCache, NEVER_CURL_BYPASS_HOST_RE, MAX_CONCURRENT_CURL_SPAWNS, activeCurlSpawns, curlSpawnQueue;
+var MAX_H2_RESPONSE_BYTES, CURL_SAFE_PROTO_ARGS, gunzipAsync, inflateAsync, brotliDecompressAsync, CHROME_UA, TDT_DVB_UA, CN_IPTV_UA, CLEAN_AAC_PUBLIC_CDN_RE, easyBroadcastTokenCache, tlsFallbackHostsCache, tlsFallbackFailureCounts, TLS_FALLBACK_FAILURE_THRESHOLD, NEVER_CURL_BYPASS_HOST_RE, MAX_CONCURRENT_CURL_SPAWNS, activeCurlSpawns, curlSpawnQueue;
 var init_curlAndH2Client = __esm({
   "server/extractors/httpHelperParts/curlAndH2Client.ts"() {
     init_tlsFetch();
@@ -4922,7 +4941,9 @@ var init_curlAndH2Client = __esm({
     CN_IPTV_UA = "okhttp/4.12.0";
     CLEAN_AAC_PUBLIC_CDN_RE = /(?:^|[./])(otteravision\.com|ottera\.tv|rtvelivestream\.rtve\.es|3catdirectes\.cat|eitb\.eus|rmtv\.akamaized\.net|lovetv\.es|samsung\.wurl\.tv|samsungtvplus|pluto\.tv|amagi\.tv|plex\.tv)(?:[/:?&#]|$)/i;
     easyBroadcastTokenCache = new LruTtlCache(60, 25e3);
-    tlsFallbackHostsCache = new LruTtlCache(500, 6 * 60 * 60 * 1e3);
+    tlsFallbackHostsCache = new LruTtlCache(500, 15 * 60 * 1e3);
+    tlsFallbackFailureCounts = new LruTtlCache(500, 60 * 1e3);
+    TLS_FALLBACK_FAILURE_THRESHOLD = 2;
     NEVER_CURL_BYPASS_HOST_RE = /(?:^|\.)fastream\.[a-z]+$/i;
     MAX_CONCURRENT_CURL_SPAWNS = 3;
     activeCurlSpawns = 0;
@@ -11652,7 +11673,7 @@ function inferProviderTrackLang(categoryName, itemName, options) {
   }
   const foreignPrefixOrCatRe = /^\s*(?:\|?4k\|?\s*)?(?:\[(?!es\b|esp\b)[a-z]{2,4}\]|\|?(?:se|sw|swe|sh|ch|dk|no|fi|nl|be|pl|ru|rus|gr|tr|ro|bg|hu|cz|sk|hr|rs|al|mk|ba|si|me|mne|bih|ua|th|in|pk|af|ir|at|car|dz|my|sg|lt|lv|ee|sp|au|nz|ie|ca|za)\|?[\s:|\-])/i;
   const foreignCatRe = /\b(?:nordic|scandi|scandinavia|swedish|svenska|sverige|norway|norsk|danish|dansk|finnish|suomi|dutch|nederland|holland|polish|polska|poland|turkish|turkiye|türkiye|greek|greece|russian|russia|romanian|romania|bulgaria|bulgarian|hungarian|czech|slovak|austria|suisse|swiss|switzerland|sunrise|caribbean|balkan|ex-yu|montenegro|bosnia|serbia|croatia|ukraine|hindi|indian|punjabi|go3\s*sport|malaysia|astro|brazil|brasil|australia|zealand|dstv|south\s*africa)\b/i;
-  const hasExplicitSpanish = /\b(?:esp|españa|espana|espanol|español|castellano|spain|spanish|cine\s*es|series\s*es|dual\s*es|أسبانيا|espagne|tivify|zapi)\b|(?:^|[\s|\[])(?:es|esp|p-es|es-z|es\s+ti)(?:[\s|:\-\]])/i.test(
+  const hasExplicitSpanish = /\b(?:esp|cast|españa|espana|espanol|español|castellano|spain|spanish|cine\s*es|series\s*es|dual\s*es|movistar\+?|filmin|atresplayer|antena\s*3|telecinco|rtve|أسبانيا|espagne|tivify|zapi)\b|🇪🇸|(?:^|[\s|\[])(?:es|esp|p-es|es-z|es\s+ti)(?:[\s|:\-\]_])/i.test(
     hay
   );
   const hasForeignItemMarker = foreignPrefixOrCatRe.test(itemName) || foreignCatRe.test(hay);
@@ -12932,6 +12953,13 @@ function extractYearFromRecord(r) {
   const m = candidate.match(/\b(19\d{2}|20\d{2})\b/);
   return m ? m[1] : "";
 }
+function extractTmdbIdFromRecord(r) {
+  const raw = String(r.tmdb_id ?? r.tmdb ?? r.tmdbId ?? "").trim();
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return void 0;
+  const num = Number(digits);
+  return Number.isSafeInteger(num) && num > 0 ? String(num) : void 0;
+}
 function normalizeVodStreams(provider, raw, catMap) {
   if (!Array.isArray(raw)) return [];
   const out = [];
@@ -12946,6 +12974,7 @@ function normalizeVodStreams(provider, raw, catMap) {
     const ext = sanitizeExt(r.container_extension, "mp4");
     const langTag = inferProviderTrackLang(categoryName, name, { strictSpanish: true });
     const qualityMeta = inferProviderQualityMeta(name, categoryName);
+    const tmdbId = extractTmdbIdFromRecord(r);
     out.push({
       id: `${provider.id}-vod-${streamId}`,
       streamId,
@@ -12961,7 +12990,8 @@ function normalizeVodStreams(provider, raw, catMap) {
       playbackUrl: `/api/providers/vod/${encodeURIComponent(provider.id)}/${encodeURIComponent(streamId)}.${ext}`,
       langTag,
       qualityTag: qualityMeta.qualityLabel,
-      qualityScore: qualityMeta.score
+      qualityScore: qualityMeta.score,
+      ...tmdbId ? { tmdbId } : {}
     });
   }
   return out;
@@ -12979,6 +13009,7 @@ function normalizeSeriesList(provider, raw, catMap) {
     const categoryName = catMap.get(categoryId) || "Series";
     const langTag = inferProviderTrackLang(categoryName, name, { strictSpanish: true });
     const qualityMeta = inferProviderQualityMeta(name, categoryName);
+    const tmdbId = extractTmdbIdFromRecord(r);
     out.push({
       id: `${provider.id}-series-${seriesId}`,
       seriesId,
@@ -12993,7 +13024,8 @@ function normalizeSeriesList(provider, raw, catMap) {
       plot: String(r.plot ?? "").trim().slice(0, 280),
       langTag,
       qualityTag: qualityMeta.qualityLabel,
-      qualityScore: qualityMeta.score
+      qualityScore: qualityMeta.score,
+      ...tmdbId ? { tmdbId } : {}
     });
   }
   return out;
@@ -14760,7 +14792,8 @@ async function findBestWarmProviderStreams(opts) {
             if (seasonEps.some((e) => e.episodeNum === episode)) {
               matchedCount += 1;
               if (matchedCount === 1 && !graceTimer) {
-                graceTimer = setTimeout(finish, 450);
+                const firstLangMatchesPref = topSeries[idx]?.lang === preferredLang;
+                graceTimer = setTimeout(finish, firstLangMatchesPref ? 450 : 1250);
               }
             }
           }
@@ -14780,10 +14813,11 @@ async function findBestWarmProviderStreams(opts) {
     if (!ep) continue;
     const epQuality = inferProviderQualityMeta(`${cand.item.name} ${ep.title}`, cand.item.categoryName);
     const meta = scoreLangAndQuality(`${cand.item.name} ${ep.title}`, cand.item.categoryName, ep.ext);
+    const resolvedEpLang = meta.lang !== "OTHER" ? meta.lang : cand.lang;
     episodeCandidates.push({
       ep,
       seriesItem: cand.item,
-      lang: cand.lang,
+      lang: resolvedEpLang,
       quality: epQuality.score >= cand.quality.score ? epQuality : cand.quality,
       score: cand.score + meta.bonus
     });
@@ -29199,12 +29233,49 @@ async function handleTsProxy(req, res) {
     if (!isLiveSportsStreamHost && shouldBypassNodeFetch(targetUrl)) {
       throw new Error("Use fast curl/h2 fallback");
     }
-    let upstream = await streamingFetch(targetUrl, {
-      headers,
-      signal: hdrCtrl.signal,
-      timeoutMs: segHdrTimeoutMs,
-      stageHint: "segment_http"
-    });
+    let upstream;
+    try {
+      upstream = await streamingFetch(targetUrl, {
+        headers,
+        signal: hdrCtrl.signal,
+        timeoutMs: segHdrTimeoutMs,
+        stageHint: "segment_http"
+      });
+    } catch (firstErr) {
+      const firstReason = classifyStreamErrorReason(firstErr);
+      const isTransientConnect = !hdrCtrl.signal.aborted && !clientAborted && /timeout|reset|econn|socket|fetch_failed/i.test(firstReason);
+      if (!isTransientConnect) {
+        throw firstErr;
+      }
+      await new Promise((resolve) => {
+        if (hdrCtrl.signal.aborted) {
+          resolve();
+          return;
+        }
+        const onAbort = () => {
+          clearTimeout(retryTimer);
+          resolve();
+        };
+        const retryTimer = setTimeout(() => {
+          hdrCtrl.signal.removeEventListener("abort", onAbort);
+          resolve();
+        }, 120);
+        retryTimer.unref?.();
+        hdrCtrl.signal.addEventListener("abort", onAbort, { once: true });
+      });
+      if (hdrCtrl.signal.aborted || clientAborted) {
+        throw firstErr;
+      }
+      upstream = await streamingFetch(targetUrl, {
+        headers,
+        signal: hdrCtrl.signal,
+        timeoutMs: segHdrTimeoutMs,
+        stageHint: "segment_http"
+      });
+    }
+    if (upstream.ok) {
+      clearHostCurlFallbackFailure(targetUrl);
+    }
     if ((upstream.status === 400 || upstream.status === 401 || upstream.status === 403 || upstream.status === 406 || upstream.status === 416) && (headers["Origin"] || headers["Referer"] || headers["Range"])) {
       void upstream.body?.cancel?.().catch(() => {
       });
@@ -29458,15 +29529,25 @@ async function handleTsProxy(req, res) {
       }
     };
     let onDrainResume = null;
+    let isPausedForBackpressure = false;
     const clearDrainListener = () => {
       if (onDrainResume) {
         res.off("drain", onDrainResume);
         onDrainResume = null;
       }
+      isPausedForBackpressure = false;
+    };
+    const clearIdleTimer = () => {
+      if (streamIdleTimer) {
+        clearTimeout(streamIdleTimer);
+        streamIdleTimer = null;
+      }
     };
     const armIdleTimer = () => {
-      if (streamIdleTimer) clearTimeout(streamIdleTimer);
+      if (isPausedForBackpressure) return;
+      clearIdleTimer();
       streamIdleTimer = setTimeout(() => {
+        if (isPausedForBackpressure) return;
         streamTimedOut = true;
         if (!clientAborted) {
           reportStreamInterruption(tsSessionKey, {
@@ -29583,11 +29664,15 @@ async function handleTsProxy(req, res) {
         const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         pushLiveCacheChunk(b);
         if (!res.write(b)) {
+          isPausedForBackpressure = true;
+          clearIdleTimer();
           nodeStream.pause();
           if (!onDrainResume) {
             onDrainResume = () => {
               onDrainResume = null;
+              isPausedForBackpressure = false;
               if (!nodeStream.destroyed && !res.writableEnded) {
+                armIdleTimer();
                 nodeStream.resume();
               }
             };

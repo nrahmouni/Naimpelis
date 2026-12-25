@@ -584,6 +584,15 @@ export async function snapClipBoundaryToSilenceValley(params: {
  * using a 30s sliding window so external AIs can anchor hooks and Top 3 viralClips[]
  * without scanning thousands of raw lines manually.
  */
+const SUBTITLE_CREDIT_NOISE_RE =
+  /\b(subtitulaje|subtitulos|subtítulos|traducci[oó]n\s*(?:de|por)|central\s*enter|opensubtitles|subscene|addic7ed|sincronizad[oa]\s*por|correcci[oó]n\s*de|latin\s*american\s*spanish|castilian\s*spanish|sync\s*(?:&|and)\s*corrections|www\.|\.com\b|\.org\b|\.net\b)\b/i;
+
+const DRAMATIC_TENSION_RE =
+  /\b(corre|corres|corran|huye|huyan|run|run away|muere|morir|matar|mata|matarte|asesin\w*|kill|die|dead|murder|peligro|trampa|danger|trap|secreto|mentira|mentiste|secret|lie|liar|truth|verdad|nunca|jam[aá]s|never|basta|para|detente|stop|wait|espera|cuidado|watch out|no puedes|you can't|no te atrevas|don't|polic[ií]a|sangre|arma|pistola|cuchillo|dispara|explosi[oó]n|blood|gun|knife|shoot|bomb|grita|ayuda|socorro|help|scream|perd[oó]n|traici[oó]n|traidor|betray|error|culpa|fault|monstruo|demonio|venganza|vengeance|monster|ahora|now|mira|look|quieto|freeze|su[eé]ltame|let go)\b/i;
+
+const FLAT_EXPOSITION_RE =
+  /\b(hola|buenos d[ií]as|buenas tardes|buenas noches|c[oó]mo est[aá]s|soy\s+[a-záéíóúñ]+|mucho gusto|encantado|gracias|de nada|reuni[oó]n|informe|oficina|correo|departamento|proyecto|presupuesto|revisar el|meeting|report|office|department|budget|hello|how are you|nice to meet)\b/i;
+
 export function extractSrtDialoguePeaks(
   cues: ParsedSrtCue[],
   opts?: {
@@ -594,11 +603,17 @@ export function extractSrtDialoguePeaks(
   },
 ): CineStudioDialoguePeak[] {
   if (!Array.isArray(cues) || cues.length < 4) return [];
+  const filteredCues = cues.filter((c) => {
+    const t = String(c.text || '').trim();
+    return t.length >= 2 && !SUBTITLE_CREDIT_NOISE_RE.test(t);
+  });
+  if (filteredCues.length < 4) return [];
+
   const windowSec = Math.max(18, Math.min(45, opts?.windowSec ?? 30));
   const stepSec = Math.max(5, Math.min(20, opts?.stepSec ?? 10));
   const maxPeaks = Math.max(3, Math.min(18, opts?.maxPeaks ?? 12));
 
-  const lastCueEnd = cues[cues.length - 1]?.endSec ?? 0;
+  const lastCueEnd = filteredCues[filteredCues.length - 1]?.endSec ?? 0;
   const totalDur =
     typeof opts?.durationSec === 'number' && Number.isFinite(opts.durationSec) && opts.durationSec > 60
       ? opts.durationSec
@@ -606,7 +621,7 @@ export function extractSrtDialoguePeaks(
   if (totalDur <= 60) return [];
 
   const minStart = 20;
-  const maxEnd = totalDur * 0.95;
+  const maxEnd = totalDur * 0.94;
   if (maxEnd - minStart <= windowSec) return [];
 
   interface CandidatePeak {
@@ -614,6 +629,7 @@ export function extractSrtDialoguePeaks(
     endSec: number;
     score: number;
     cueCount: number;
+    act: 0 | 1 | 2;
     sampleLines: string[];
   }
 
@@ -621,55 +637,97 @@ export function extractSrtDialoguePeaks(
   for (let wStart = minStart; wStart <= maxEnd - windowSec; wStart += stepSec) {
     const wEnd = wStart + windowSec;
     const hits: ParsedSrtCue[] = [];
-    for (const cue of cues) {
+    for (const cue of filteredCues) {
       if (cue.endSec < wStart) continue;
       if (cue.startSec > wEnd) break;
       if (Math.min(wEnd, cue.endSec) - Math.max(wStart, cue.startSec) > 0.15) {
         hits.push(cue);
       }
     }
-    if (hits.length < 3) continue;
+    if (hits.length < 2) continue;
 
     let rapidExchanges = 0;
     let emotionalMarks = 0;
+    let dramaticHits = 0;
+    let punchyLines = 0;
+    let flatExpositionHits = 0;
     let totalWords = 0;
     for (let i = 0; i < hits.length; i += 1) {
-      const txt = hits[i].text;
-      totalWords += txt.split(/\s+/).filter(Boolean).length;
+      const txt = hits[i].text.trim();
+      const words = txt.split(/\s+/).filter(Boolean).length;
+      totalWords += words;
       const exMatches = txt.match(/[!?¡¿]/g);
       if (exMatches) emotionalMarks += exMatches.length;
+      const tensionMatch = txt.match(new RegExp(DRAMATIC_TENSION_RE.source, 'gi'));
+      if (tensionMatch) dramaticHits += Math.min(2, tensionMatch.length);
+      if (words >= 2 && words <= 9 && /[!?¡¿]/.test(txt)) {
+        punchyLines += 1;
+      }
+      if (!tensionMatch && !exMatches && FLAT_EXPOSITION_RE.test(txt)) {
+        flatExpositionHits += 1;
+      }
       if (i > 0 && hits[i].startSec - hits[i - 1].endSec <= 1.2) {
         rapidExchanges += 1;
       }
     }
 
-    const densityScore = hits.length * 1.4;
-    const paceScore = rapidExchanges * 1.8;
-    const emotionScore = Math.min(12, emotionalMarks * 1.5);
-    const wordFactor = totalWords >= 25 && totalWords <= 135 ? 3 : 0.5;
-    const score = Number((densityScore + paceScore + emotionScore + wordFactor).toFixed(2));
+    // Weight dramatic tension, exclamations, and punchy dialogue above raw cue volume.
+    const tensionScore = Math.min(24, dramaticHits * 4.2);
+    const emotionScore = Math.min(18, emotionalMarks * 2.2 + punchyLines * 2.4);
+    const paceScore = Math.min(10, rapidExchanges * 1.3);
+    const densityScore = Math.min(8, hits.length * 0.75);
+    const wordFactor = totalWords >= 18 && totalWords <= 115 ? 2.5 : 0;
+    const expositionPenalty = Math.min(12, flatExpositionHits * 3.0);
+    const score = Number(
+      Math.max(0.1, tensionScore + emotionScore + paceScore + densityScore + wordFactor - expositionPenalty).toFixed(2)
+    );
 
-    const sampleLines = hits
-      .filter((h) => h.text.length >= 6)
+    const relPos = wStart / totalDur;
+    const act: 0 | 1 | 2 = relPos < 0.34 ? 0 : relPos < 0.72 ? 1 : 2;
+    const rankedLines = [...hits]
+      .filter((h) => h.text.trim().length >= 6)
+      .sort((a, b) => {
+        const aScore = (/[!?]/.test(a.text) ? 2 : 0) + (DRAMATIC_TENSION_RE.test(a.text) ? 3 : 0);
+        const bScore = (/[!?]/.test(b.text) ? 2 : 0) + (DRAMATIC_TENSION_RE.test(b.text) ? 3 : 0);
+        return bScore - aScore;
+      })
       .slice(0, 3)
-      .map((h) => h.text.slice(0, 90));
+      .map((h) => h.text.replace(/\s+/g, ' ').trim().slice(0, 90));
 
     candidates.push({
       startSec: Number(hits[0].startSec.toFixed(2)),
       endSec: Number(Math.min(wEnd, hits[hits.length - 1].endSec + 0.35).toFixed(2)),
       score,
       cueCount: hits.length,
-      sampleLines,
+      act,
+      sampleLines: rankedLines,
     });
   }
 
   candidates.sort((a, b) => b.score - a.score);
   const picked: CandidatePeak[] = [];
-  for (const cand of candidates) {
-    const overlaps = picked.some((p) => Math.abs(p.startSec - cand.startSec) < 45);
-    if (overlaps) continue;
+  const tryPick = (cand: CandidatePeak): boolean => {
+    const overlaps = picked.some((p) => Math.abs(p.startSec - cand.startSec) < 55);
+    if (overlaps) return false;
     picked.push(cand);
+    return true;
+  };
+
+  // Guarantee spread across Act I, II, and III before filling remaining highest-scoring slots.
+  const perActTarget = maxPeaks >= 6 ? 2 : 1;
+  for (const actIdx of [0, 1, 2] as const) {
+    let added = 0;
+    for (const cand of candidates) {
+      if (cand.act !== actIdx) continue;
+      if (tryPick(cand)) {
+        added += 1;
+        if (added >= perActTarget || picked.length >= maxPeaks) break;
+      }
+    }
+  }
+  for (const cand of candidates) {
     if (picked.length >= maxPeaks) break;
+    tryPick(cand);
   }
 
   picked.sort((a, b) => a.startSec - b.startSec);

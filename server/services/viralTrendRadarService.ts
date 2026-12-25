@@ -63,8 +63,23 @@ const REGION_META: Record<ViralTrendRegion, { tmdbLang: string; appleCountry: st
   US: { tmdbLang: 'en-US', appleCountry: 'us', ccLang: 'en' },
 };
 
-const CINEMA_KEYWORD_RE =
-  /\b(pel[ií]cula|serie|estreno|netflix|prime\s*video|hbo|max|disney|cinema|cine|tr[aá]iler|temporada|episodio|actor|actriz|oscar|goya|marvel|anime|film|movie|season)\b/i;
+const STRONG_CINEMA_KEYWORD_RE =
+  /\b(pel[ií]cula(?:s)?|estreno\s+de\s+(?:cine|pel[ií]cula|serie)|tr[aá]iler\s+oficial|nuevo\s+tr[aá]iler|en\s+cines|cartelera|taquilla|box\s+office|netflix|prime\s+video|hbo\s+max|disney\s*\+|apple\s+tv\+|movistar\s+plus|premios?\s+oscar|premios?\s+goya|festival\s+de\s+(?:cannes|venecia|san\s+sebasti[aá]n|sitges)|nueva\s+temporada|segunda\s+temporada|tercera\s+temporada|temporada\s+\d+|season\s+\d+|official\s+trailer|movie\s+review|film\s+festival|anime\s+(?:movie|serie|temporada)|biopic)\b/i;
+
+const NON_CINEMA_NOISE_RE =
+  /\b(elecciones|congreso|senado|psoe|vox|sumar|podemos|alcald(?:e|esa)|colau|s[aá]nchez|feij[oó]o|ayuso|trump|biden|parlamento|gobierno|huelga|navidad|abeto|lote(?:r[ií]a)|el\s+gordo|tiempo\s+hoy|borrasca|lluvia|roblox|fortnite|minecraft|ps5|xbox|nintendo|champions|laliga|real\s+madrid|bar[cç]a|atleti|f[uú]tbol|baloncesto|tenis|f1|motogp|concierto|gira\s+mundial|nuevo\s+disco|eurovisi[oó]n|podcast)\b/i;
+
+export function isCinemaRelevantTrendKeyword(keyword: string, newsTitles = ''): boolean {
+  const kw = String(keyword || '').trim();
+  const ctx = String(newsTitles || '').trim();
+  if (!kw || kw.length < 2) return false;
+  if (NON_CINEMA_NOISE_RE.test(kw) || NON_CINEMA_NOISE_RE.test(ctx)) {
+    // Allow explicit film/trailer announcements only if keyword itself is not pure noise.
+    if (NON_CINEMA_NOISE_RE.test(kw)) return false;
+    return /\b(pel[ií]cula|tr[aá]iler|en\s+cines|box\s+office|official\s+trailer)\b/i.test(ctx);
+  }
+  return STRONG_CINEMA_KEYWORD_RE.test(kw) || STRONG_CINEMA_KEYWORD_RE.test(ctx);
+}
 
 const memoryCache = new Map<ViralTrendRegion, { expiresAt: number; snapshot: ViralTrendSnapshot }>();
 
@@ -233,7 +248,7 @@ export function parseGoogleTrendsRssXml(xml: string): TrendingKeywordItem[] {
       .join(' ');
     const keyword = titleMatch ? decodeXmlEntities(titleMatch[1] || '') : '';
     if (!keyword || keyword.length < 2) continue;
-    const isCinema = CINEMA_KEYWORD_RE.test(`${keyword} ${newsTitles}`);
+    const isCinema = isCinemaRelevantTrendKeyword(keyword, newsTitles);
     items.push({
       keyword,
       trafficLabel: trafficMatch ? decodeXmlEntities(trafficMatch[1] || '') : undefined,

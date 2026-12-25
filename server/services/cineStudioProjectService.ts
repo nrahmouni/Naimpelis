@@ -4610,7 +4610,7 @@ async function executeRenderPipeline(
           ? `[0:v]scale=720:1280:force_original_aspect_ratio=increase:flags=bicubic,crop=720:1280:(iw-720)*0.5:(ih-1280)/2,setsar=1[vout]`
           : project.reframeMode === 'letterbox_black'
             ? `[0:v]scale=720:1280:force_original_aspect_ratio=decrease:flags=bicubic,pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1[vout]`
-            : `[0:v]split=2[bg][fg];[bg]scale=270:480:force_original_aspect_ratio=increase:flags=bilinear,crop=270:480,gblur=sigma=18,eq=brightness=-0.30,scale=720:1280:flags=bilinear,setsar=1[bgblur];[fg]scale=720:-2:force_original_aspect_ratio=decrease:flags=bicubic,setsar=1[fgsc];[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1[vout]`;
+            : `[0:v]split=2[bg][fg];[bg]scale=270:480:force_original_aspect_ratio=increase:flags=bilinear,crop=270:480,gblur=sigma=18,colorlevels=romax=0.45:gomax=0.45:bomax=0.45,eq=saturation=0.78,scale=720:1280:flags=bilinear,setsar=1[bgblur];[fg]scale=720:-2:force_original_aspect_ratio=decrease:flags=bicubic,setsar=1[fgsc];[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1[vout]`;
 
       await runFfmpegClipRender(
         [

@@ -616,17 +616,92 @@ export async function probeLightweightMovieMetadata(
   }
 }
 
+export interface SrtDialectReport {
+  detectedVariant: 'es-ES' | 'es-LAT' | 'en' | 'unknown';
+  expectedVariant: 'es-ES' | 'es-LAT' | 'en-US' | 'en-GB';
+  mismatch: boolean;
+  evidence: string[];
+  warning?: string;
+}
+
+const SRT_LAT_HEADER_RE = /\b(latin\s*american\s*spanish|espa[ñn]ol\s*latino|central\s*enter\s*m[eé]xico|doblaje\s*latino)\b/i;
+const SRT_ES_HEADER_RE = /\b(castilian\s*spanish|espa[ñn]ol\s*de\s*espa[ñn]a|castellano\s*de\s*espa[ñn]a)\b/i;
+const SRT_LAT_LEXEME_RE = /\b(carajo|chamarra|computadora|celular|platicar|ahorita|nom[aá]s|chingar|pendej[oa]|pinche|hotdog|departamento|estacionamiento|carro)\b/gi;
+const SRT_ES_LEXEME_RE = /\b(vosotros|vosotras|m[oó]vil|ordenador|coche|conducir|chaval|t[ií]o|t[ií]a|hostia|joder|gilipollas|mogoll[oó]n|guay|currar|vale)\b/gi;
+
+export function detectSrtDialectMismatch(
+  srtText: string,
+  expectedLang: 'ES' | 'LAT' | 'VOSE' | 'EN',
+  dubbingVariant?: string
+): SrtDialectReport {
+  const expectedVariant: SrtDialectReport['expectedVariant'] =
+    dubbingVariant === 'es-ES' || dubbingVariant === 'es-LAT' || dubbingVariant === 'en-US' || dubbingVariant === 'en-GB'
+      ? dubbingVariant
+      : expectedLang === 'LAT'
+        ? 'es-LAT'
+        : expectedLang === 'EN'
+          ? 'en-US'
+          : 'es-ES';
+
+  const text = String(srtText || '').trim();
+  if (!text) {
+    return { detectedVariant: 'unknown', expectedVariant, mismatch: false, evidence: [] };
+  }
+
+  const evidence: string[] = [];
+  let detectedVariant: SrtDialectReport['detectedVariant'] = 'unknown';
+
+  const latHeaderMatch = text.match(SRT_LAT_HEADER_RE);
+  const esHeaderMatch = text.match(SRT_ES_HEADER_RE);
+  const latLexMatches = text.match(SRT_LAT_LEXEME_RE) || [];
+  const esLexMatches = text.match(SRT_ES_LEXEME_RE) || [];
+
+  if (latHeaderMatch) {
+    detectedVariant = 'es-LAT';
+    evidence.push(`marca "${latHeaderMatch[0]}"`);
+  } else if (esHeaderMatch) {
+    detectedVariant = 'es-ES';
+    evidence.push(`marca "${esHeaderMatch[0]}"`);
+  } else if (latLexMatches.length >= 3 && latLexMatches.length >= esLexMatches.length * 2) {
+    detectedVariant = 'es-LAT';
+    evidence.push(`${latLexMatches.length} modismos LAT`);
+  } else if (esLexMatches.length >= 3 && esLexMatches.length >= latLexMatches.length * 2) {
+    detectedVariant = 'es-ES';
+    evidence.push(`${esLexMatches.length} modismos es-ES`);
+  }
+
+  const mismatch =
+    (expectedVariant === 'es-ES' && detectedVariant === 'es-LAT') ||
+    (expectedVariant === 'es-LAT' && detectedVariant === 'es-ES');
+
+  const warning = mismatch
+    ? `El SRT adjunto parece ${detectedVariant} (${evidence.join(', ')}), pero el idioma/doblaje objetivo es ${expectedVariant}. Verifica que coincida con el audio real del vídeo antes de quemar subtítulos.`
+    : undefined;
+
+  return { detectedVariant, expectedVariant, mismatch, evidence, warning };
+}
+
 function buildLightweightReadme(opts: {
   title: string;
   year?: string;
   partCount: number;
   targetPartDurationSec: number;
+  includeRecapParts: boolean;
+  includeViralClips: boolean;
+  viralClipCount: number;
+  viralClipDurationSec: number;
   hasSrt: boolean;
   srtFileName: string;
   hasAlignedSrt: boolean;
   durationFormatted?: string;
   fps?: number;
+  srtWarning?: string;
 }): string {
+  const formatLine = opts.includeRecapParts && opts.includeViralClips
+    ? `${opts.partCount} partes de ~${opts.targetPartDurationSec}s + ${opts.viralClipCount} clips virales (~${opts.viralClipDurationSec}s c/u) · 720×1280 vertical · -14 LUFS`
+    : opts.includeRecapParts
+      ? `${opts.partCount} partes de ~${opts.targetPartDurationSec}s · 720×1280 vertical · -14 LUFS`
+      : `${opts.viralClipCount} clips virales independientes (~${opts.viralClipDurationSec}s c/u) · 720×1280 vertical · -14 LUFS`;
   const lines = [
     `# CineStudio Pro 3.0 — Paquete Ligero de Guion (${opts.title}${opts.year ? ` (${opts.year})` : ''})`,
     '',
@@ -647,7 +722,8 @@ function buildLightweightReadme(opts: {
     `- Película: ${opts.title}${opts.year ? ` (${opts.year})` : ''}`,
     `- Duración conocida: ${opts.durationFormatted || 'no detectada (usar último cue SRT o datos oficiales)'}`,
     `- FPS conocidos: ${opts.fps ? String(opts.fps) : '24 (referencia por defecto)'}`,
-    `- Formato objetivo: ${opts.partCount} partes de ~${opts.targetPartDurationSec}s (60–90s) · 720×1280 vertical · -14 LUFS`,
+    `- Formato objetivo: ${formatLine}`,
+    ...(opts.srtWarning ? [`- **Alerta SRT:** ${opts.srtWarning}`] : []),
     '',
     '## Regla estricta de honestidad visual',
     '- NO incluyas `verification.status = "frame_verified"` porque este paquete no contiene fotogramas extraídos.',
@@ -845,6 +921,18 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     if (performanceInsights) files.push('viral/performance_insights.json');
   }
 
+  const srtDialectReport = detectSrtDialectMismatch(rawSrt, opts.lang, opts.dubbingVariant);
+  const uncalibratedSyncWarning =
+    rawSrt && (typeof opts.syncConfidence !== 'number' || opts.syncConfidence < 0.2) && srtOffsetMs === 0
+      ? 'Subtítulos sin calibración de audio confirmada (syncConfidence no disponible o <0.2): podrían tener desfase frente al montaje real.'
+      : undefined;
+  const combinedSrtWarning = [srtDialectReport.warning, uncalibratedSyncWarning]
+    .filter((w): w is string => Boolean(w))
+    .join(' ');
+  const cinemaTrendKeywords = viralTrends
+    ? viralTrends.keywords.filter((k) => k.category === 'cinema').slice(0, 5)
+    : [];
+
   const masterPrompt = buildCineStudioV3MasterPrompt({
     title,
     year,
@@ -882,6 +970,7 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     srtFileName: rawSrt ? srtZipFileName : null,
     hasVisualRefPack: includeVisualRefs,
     transcriberReady: opts.transcriberReady,
+    ...(combinedSrtWarning ? { srtDialectWarning: combinedSrtWarning } : {}),
     ...(includeViralContext
       ? {
           viralContextFiles: files.filter((f) => f.startsWith('viral/')),
@@ -891,8 +980,8 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
                 viralTrends.hashtags.length > 0
                   ? `Hashtags: ${viralTrends.hashtags.slice(0, 6).map((h) => h.tag).join(' ')}`
                   : '',
-                viralTrends.keywords.length > 0
-                  ? `Keywords: ${viralTrends.keywords.slice(0, 5).map((k) => k.keyword).join(', ')}`
+                cinemaTrendKeywords.length > 0
+                  ? `Keywords cine: ${cinemaTrendKeywords.map((k) => k.keyword).join(', ')}`
                   : '',
                 viralTrends.moviesAndSeries.length > 0
                   ? `Títulos en auge: ${viralTrends.moviesAndSeries.slice(0, 4).map((m) => m.title).join(', ')}`
@@ -937,7 +1026,9 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     framing: effectiveFraming,
     resolution,
     exportProfile,
-    includeViralClips,
+    includeRecapParts: effectiveIncludeRecap,
+    includeViralClips: effectiveIncludeViral,
+    captionPreset,
     includeHookB,
     hideMovieTitleInSeo,
     targetPartDurationSec,
@@ -1022,6 +1113,13 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
       srtOffsetMs,
       srtDriftRatio,
       ...(typeof opts.syncConfidence === 'number' ? { syncConfidence: opts.syncConfidence } : {}),
+      ...(rawSrt
+        ? {
+            dialectDetected: srtDialectReport.detectedVariant,
+            dialectMismatch: srtDialectReport.mismatch,
+            ...(combinedSrtWarning ? { warning: combinedSrtWarning } : {}),
+          }
+        : {}),
     },
     ...(subtitleTimelineSummary.length > 0 ? { subtitleTimelineSummary } : {}),
     ...(dialoguePeaks.length > 0 ? { dialoguePeaks } : {}),
@@ -1056,11 +1154,16 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     year,
     partCount,
     targetPartDurationSec,
+    includeRecapParts: effectiveIncludeRecap,
+    includeViralClips: effectiveIncludeViral,
+    viralClipCount,
+    viralClipDurationSec,
     hasSrt: Boolean(rawSrt),
     srtFileName: srtZipFileName,
     hasAlignedSrt: Boolean(needsAlignedSrt && alignedSrt),
     durationFormatted,
     fps: opts.fps,
+    ...(combinedSrtWarning ? { srtWarning: combinedSrtWarning } : {}),
   });
 
   const safeBase = slugifySafeFileBase(year ? `${title}_${year}` : title);
@@ -1509,7 +1612,7 @@ export function buildLightweightScriptPackMarkdown(
         '',
         `> **Context Mode:** ${contents.effectiveContextModeLabel} | **Estimated tokens:** ~${contents.estimatedTokens.toLocaleString('en-US')}`,
         '> Attach this single `.md` file directly to your external AI chat (no `.zip` needed).',
-        '> Read every section below (`PROMPT_MAESTRO.md`, `movie_metadata.json`, `JSON_V3_SCHEMA.json`, `example_v3.json`, screenplay context if present, and subtitles), follow all 15 strict rules, and respond with **only** the final valid JSON V3.',
+        '> Read every section below (`PROMPT_MAESTRO.md`, `movie_metadata.json`, `JSON_V3_SCHEMA.json`, `example_v3.json`, screenplay context if present, and subtitles), follow every rule below, and respond with **only** the final valid JSON V3.',
         '',
         `**Included sections:** ${contents.files.map((f) => `\`${f}\``).join(' · ')}`,
         '',
@@ -1519,7 +1622,7 @@ export function buildLightweightScriptPackMarkdown(
         '',
         `> **Modo de contexto:** ${contents.effectiveContextModeLabel} | **Tokens estimados:** ~${contents.estimatedTokens.toLocaleString('es-ES')}`,
         '> Este único archivo `.md` sustituye al `.zip` para subirlo directamente al chat de tu IA externa.',
-        '> Lee todas las secciones (`PROMPT_MAESTRO.md`, `movie_metadata.json`, `JSON_V3_SCHEMA.json`, `example_v3.json`, guion/contexto si está disponible y los subtítulos), cumple las 15 reglas y responde **únicamente** con el JSON V3 final válido.',
+        '> Lee todas las secciones (`PROMPT_MAESTRO.md`, `movie_metadata.json`, `JSON_V3_SCHEMA.json`, `example_v3.json`, guion/contexto si está disponible y los subtítulos), cumple todas las reglas de `PROMPT_MAESTRO.md` y responde **únicamente** con el JSON V3 final válido.',
         '',
         `**Secciones incluidas:** ${contents.files.map((f) => `\`${f}\``).join(' · ')}`,
         '',
