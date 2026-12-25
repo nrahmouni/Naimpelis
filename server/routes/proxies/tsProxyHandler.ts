@@ -787,7 +787,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           });
         }
         nodeStream.destroy();
-      }, 20_000);
+      }, 30_000);
       streamIdleTimer.unref?.();
     };
     armIdleTimer();

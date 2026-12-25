@@ -10455,60 +10455,79 @@ async function fetchBelixPlaylistResult(targetUrl, referer, timeoutMs = 2400, sk
   let timedOut = false;
   let lastStatus = 0;
   const startedAt = Date.now();
+  const controller = new AbortController();
+  const hardTimeoutMs = Math.max(600, timeoutMs);
+  const abortTimer = setTimeout(() => {
+    controller.abort(new DOMException(`Belix playlist timeout (${hardTimeoutMs}ms)`, "TimeoutError"));
+  }, hardTimeoutMs);
   try {
-    let res = await streamingFetch(targetUrl, {
-      headers: { ...baseHeaders, "User-Agent": "IPTVSmartersPlayer" },
-      timeoutMs
-    });
-    lastStatus = res.status;
-    if (res.status === 403 && Date.now() - startedAt < timeoutMs - 900) {
-      void res.body?.cancel().catch(() => {
-      });
-      res = await streamingFetch(targetUrl, {
-        headers: { Accept: "*/*", "User-Agent": "Lavf/60.16.100" },
-        timeoutMs: Math.max(900, timeoutMs - (Date.now() - startedAt))
+    try {
+      let res = await streamingFetch(targetUrl, {
+        headers: { ...baseHeaders, "User-Agent": "IPTVSmartersPlayer" },
+        timeoutMs: hardTimeoutMs,
+        signal: controller.signal
       });
       lastStatus = res.status;
-    }
-    if (res.ok) {
-      const text2 = await res.text();
-      if (inspectHlsPlaylistStructure(text2).valid && !/nosignal|<!doctype|<html/i.test(text2)) {
-        const finalUrl = res.url || targetUrl;
-        await assertSafeProxyUrl(finalUrl);
-        return { ok: true, status: res.status, text: text2, baseUrl: finalUrl };
+      if (res.status === 403 && Date.now() - startedAt < hardTimeoutMs - 900) {
+        void res.body?.cancel().catch(() => {
+        });
+        const retryRemaining = Math.max(700, hardTimeoutMs - (Date.now() - startedAt));
+        res = await streamingFetch(targetUrl, {
+          headers: { Accept: "*/*", "User-Agent": "Lavf/60.16.100" },
+          timeoutMs: retryRemaining,
+          signal: controller.signal
+        });
+        lastStatus = res.status;
       }
-      return { ok: false, status: 424, text: "", baseUrl: targetUrl };
+      if (res.ok) {
+        const text2 = await res.text();
+        if (inspectHlsPlaylistStructure(text2).valid && !/nosignal|<!doctype|<html/i.test(text2)) {
+          const finalUrl = res.url || targetUrl;
+          await assertSafeProxyUrl(finalUrl);
+          return { ok: true, status: res.status, text: text2, baseUrl: finalUrl };
+        }
+        return { ok: false, status: 424, text: "", baseUrl: targetUrl };
+      }
+      void res.body?.cancel().catch(() => {
+      });
+      if (res.status === 404 || res.status === 410 || res.status === 401) {
+        return { ok: false, status: res.status, text: "", baseUrl: targetUrl };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      timedOut = controller.signal.aborted || /timeout|aborted/i.test(msg);
     }
-    void res.body?.cancel().catch(() => {
-    });
-    if (res.status === 404 || res.status === 410 || res.status === 401) {
-      return { ok: false, status: res.status, text: "", baseUrl: targetUrl };
+    const remainingForCurlMs = hardTimeoutMs - (Date.now() - startedAt);
+    if (controller.signal.aborted || timedOut || skipCurlRetry || remainingForCurlMs < 1200) {
+      return { ok: false, status: lastStatus, text: "", baseUrl: targetUrl, timedOut };
     }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    timedOut = /timeout|aborted/i.test(msg);
+    const curlTimeoutSec = Math.max(1, Math.min(3, Math.floor(remainingForCurlMs / 1e3)));
+    const fb = await curlGetText(
+      targetUrl,
+      { ...baseHeaders, "User-Agent": "IPTVSmartersPlayer" },
+      curlTimeoutSec,
+      false,
+      true,
+      controller.signal
+    ).catch(() => ({
+      text: "",
+      effectiveUrl: targetUrl
+    }));
+    if (fb.text && inspectHlsPlaylistStructure(fb.text).valid && !/nosignal|<!doctype|<html/i.test(fb.text)) {
+      const finalUrl = fb.effectiveUrl || targetUrl;
+      await assertSafeProxyUrl(finalUrl);
+      return { ok: true, status: 200, text: fb.text, baseUrl: finalUrl };
+    }
+    return {
+      ok: false,
+      status: lastStatus,
+      text: "",
+      baseUrl: targetUrl,
+      timedOut: timedOut || controller.signal.aborted
+    };
+  } finally {
+    clearTimeout(abortTimer);
   }
-  const remainingForCurlMs = timeoutMs - (Date.now() - startedAt);
-  if (timedOut || skipCurlRetry || remainingForCurlMs < 1600) {
-    return { ok: false, status: lastStatus, text: "", baseUrl: targetUrl, timedOut };
-  }
-  const curlTimeoutSec = Math.max(2, Math.min(4, Math.floor(remainingForCurlMs / 1e3)));
-  const fb = await curlGetText(
-    targetUrl,
-    { ...baseHeaders, "User-Agent": "IPTVSmartersPlayer" },
-    curlTimeoutSec,
-    false,
-    true
-  ).catch(() => ({
-    text: "",
-    effectiveUrl: targetUrl
-  }));
-  if (fb.text && inspectHlsPlaylistStructure(fb.text).valid && !/nosignal|<!doctype|<html/i.test(fb.text)) {
-    const finalUrl = fb.effectiveUrl || targetUrl;
-    await assertSafeProxyUrl(finalUrl);
-    return { ok: true, status: 200, text: fb.text, baseUrl: finalUrl };
-  }
-  return { ok: false, status: lastStatus, text: "", baseUrl: targetUrl, timedOut };
 }
 async function resolveBelixManifestDetailedForSession(session, streamId, originPrefix = "", options) {
   if (!session) return { manifest: null, status: 0 };
@@ -10528,7 +10547,7 @@ async function resolveBelixManifestDetailedForSession(session, streamId, originP
   if (cachedManifest) {
     return { manifest: cachedManifest, status: 200 };
   }
-  const deadline = Date.now() + Math.max(2500, Math.min(10500, options?.maxBudgetMs ?? 8500));
+  const deadline = Date.now() + Math.max(1e3, Math.min(9500, options?.maxBudgetMs ?? 6500));
   const u = encodeURIComponent(session.username);
   const p = encodeURIComponent(session.password);
   const idEnc = encodeURIComponent(cleanId);
@@ -10543,8 +10562,12 @@ async function resolveBelixManifestDetailedForSession(session, streamId, originP
     if (warmManifest) return { manifest: warmManifest, status: 200 };
   }
   const targetUrl = `${session.origin}/live/${u}/${p}/${idEnc}.m3u8`;
-  const fetchBudgetMs = Math.max(1200, Math.min(3800, deadline - Date.now()));
-  const skipCurlRetry = deadline - Date.now() < 2600;
+  const remainingFetchMs = deadline - Date.now();
+  if (remainingFetchMs < 600) {
+    return { manifest: null, status: 0, timedOut: true };
+  }
+  const fetchBudgetMs = Math.min(3600, remainingFetchMs);
+  const skipCurlRetry = remainingFetchMs < 2200;
   const loaded = await fetchBelixPlaylistResult(
     targetUrl,
     referer,
@@ -10572,8 +10595,8 @@ ${loaded.text}`)) {
     return { manifest: rewritten, status: 200 };
   }
   const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
-  const remainingForDvbMs = deadline - Date.now();
-  if (!isTestEnv2 && allowDvbTranscode && loaded.status !== 404 && loaded.status !== 410 && loaded.status !== 401 && remainingForDvbMs >= 3800) {
+  const remainingForDvbMs = deadline - Date.now() - 200;
+  if (!isTestEnv2 && allowDvbTranscode && loaded.status !== 404 && loaded.status !== 410 && loaded.status !== 401 && remainingForDvbMs >= 3400) {
     const dvbPath = await ensureLiveDvbCleanHlsSession(
       tsUrl,
       "hd",
@@ -10620,6 +10643,20 @@ var init_belixProxyHelpers = __esm({
       BELIX_SEG_MAX_ENTRIES,
       2e4
     );
+  }
+});
+
+// shared/liveManifestTiming.ts
+function remainingManifestBudgetMs(deadlineMs, now = Date.now(), minUsableMs = 1e3, capMs) {
+  const remaining = deadlineMs - now;
+  if (!Number.isFinite(remaining) || remaining < minUsableMs) return 0;
+  return typeof capMs === "number" && capMs > 0 ? Math.min(capMs, remaining) : remaining;
+}
+var liveBudgetsMs, liveServerHardDeadlineGraceMs;
+var init_liveManifestTiming = __esm({
+  "shared/liveManifestTiming.ts"() {
+    liveBudgetsMs = { probe: 3800, automatic: 6500, manual: 7500 };
+    liveServerHardDeadlineGraceMs = 450;
   }
 });
 
@@ -15798,11 +15835,19 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
     if (!allowFailoverMirrors) {
       return null;
     }
+    const replDeadline = Date.now() + maxBudgetMs;
     for (const repl of replacementTargets) {
+      const replBudgetMs = remainingManifestBudgetMs(
+        replDeadline,
+        Date.now(),
+        1200,
+        allowDvbTranscode ? maxBudgetMs : Math.min(maxBudgetMs, 4800)
+      );
+      if (replBudgetMs <= 0) break;
       const replManifest = await resolveProviderLiveManifest(repl.providerId, repl.streamId, originPrefix, {
         ...options,
         skipReplacements: true,
-        maxBudgetMs: Math.min(maxBudgetMs, allowDvbTranscode ? 9e3 : 4800)
+        maxBudgetMs: replBudgetMs
       }).catch(() => null);
       if (replManifest) {
         return replManifest;
@@ -15932,21 +15977,29 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
     if (allowFailoverMirrors && !isTestEnv2 && !skipReplacements && !manualSelection) {
       const stickyMirror = activeLiveMirrorOverrideCache.get(streamKey);
       if (stickyMirror) {
-        const stickyManifest = await resolveProviderLiveManifest(
-          stickyMirror.providerId,
-          stickyMirror.streamId,
-          originPrefix,
-          {
-            ...options,
-            skipReplacements: true,
-            maxBudgetMs: Math.min(maxBudgetMs, 4500)
+        const stickyBudgetMs = remainingManifestBudgetMs(
+          resolveDeadline,
+          Date.now(),
+          1200,
+          Math.min(4500, Math.floor(maxBudgetMs * 0.65))
+        );
+        if (stickyBudgetMs > 0) {
+          const stickyManifest = await resolveProviderLiveManifest(
+            stickyMirror.providerId,
+            stickyMirror.streamId,
+            originPrefix,
+            {
+              ...options,
+              skipReplacements: true,
+              maxBudgetMs: stickyBudgetMs
+            }
+          ).catch(() => null);
+          if (stickyManifest) {
+            liveManifestResponseCache.set(cacheKey, stickyManifest, playlistTtlMs(stickyManifest));
+            return recordSuccess(stickyManifest, stickyMirror.providerId);
           }
-        ).catch(() => null);
-        if (stickyManifest) {
-          liveManifestResponseCache.set(cacheKey, stickyManifest, playlistTtlMs(stickyManifest));
-          return recordSuccess(stickyManifest, stickyMirror.providerId);
+          activeLiveMirrorOverrideCache.delete(streamKey);
         }
-        activeLiveMirrorOverrideCache.delete(streamKey);
       }
     }
     let skippedForActiveViewer = false;
@@ -15990,10 +16043,11 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
       }
       const totalBudgetSpanMs = Math.max(0, resolveDeadline - startedAt);
       const hedgeReserveMs = reserveForCrossProviderFallback && totalBudgetSpanMs >= 1e4 ? 4500 : reserveForCrossProviderFallback && totalBudgetSpanMs >= 5e3 ? Math.min(2300, Math.floor(totalBudgetSpanMs * 0.35)) : 250;
-      const hedgeTotalTimeoutMs = Math.max(1800, resolveDeadline - hedgeReserveMs - Date.now());
+      const hedgeDeadline = resolveDeadline - hedgeReserveMs;
+      const hedgeTotalTimeoutMs = remainingManifestBudgetMs(hedgeDeadline, Date.now(), 900);
       const perAttemptCapMs = Math.min(3900, hedgeTotalTimeoutMs);
       const promoManifestRe = /(?:1001tv|canal_?1001|promo[_-]?1001|channel[_-]?1001|app[_-]?1001|1001[_-]?app|\/1001\/|\/1001\.(?:ts|m3u8)\b)/i;
-      const raceResult = await raceHedgedCandidates(
+      const raceResult = hedgeTotalTimeoutMs > 0 ? await raceHedgedCandidates(
         distinctHedgeCandidates.length,
         async (candIdx, signal) => {
           const cand = distinctHedgeCandidates[candIdx];
@@ -16008,7 +16062,11 @@ async function resolveProviderLiveManifest(providerId, streamId, originPrefix = 
           const p = encodeURIComponent(account.password);
           const tsUrl = `${cleanOrigin}/live/${u}/${p}/${idEnc}.ts`;
           const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
-          const remainingForAttempt = Math.max(900, Math.min(perAttemptCapMs, resolveDeadline - hedgeReserveMs - Date.now()));
+          const remainingForAttempt = remainingManifestBudgetMs(hedgeDeadline, Date.now(), 600, perAttemptCapMs);
+          if (remainingForAttempt <= 0) {
+            lastFailureReason = "budget_timeout";
+            return null;
+          }
           const loaded = await fetchProviderPlaylistText(
             m3u8Url,
             referer,
@@ -16083,12 +16141,12 @@ ${loaded.text}`)) {
           maxConcurrent: Math.min(3, distinctHedgeCandidates.length),
           totalTimeoutMs: hedgeTotalTimeoutMs
         }
-      );
+      ) : { winner: null, winnerIndex: -1 };
       if (raceResult.winner) {
         const { candidate: winCand, text: winText, baseUrl: winBaseUrl, tsUrl: winTsUrl, referer: winReferer } = raceResult.winner;
         const isMasterManifest = winText.includes("#EXT-X-STREAM-INF");
-        if (preferAac && baseIncompatibleCodec && !isMasterManifest && Date.now() <= resolveDeadline - 3500) {
-          const dvbBudgetMs = Math.max(3500, resolveDeadline - Date.now() - 400);
+        const dvbBudgetMs = remainingManifestBudgetMs(resolveDeadline - 350, Date.now(), 3200);
+        if (preferAac && baseIncompatibleCodec && !isMasterManifest && dvbBudgetMs > 0) {
           const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(
             winTsUrl,
             "hd",
@@ -16133,11 +16191,12 @@ ${loaded.text}`)) {
           const u = encodeURIComponent(primaryCand.account.username);
           const p = encodeURIComponent(primaryCand.account.password);
           const freshM3u8Url = `${cleanOrigin}/live/${u}/${p}/${encodeURIComponent(freshStreamId)}.m3u8`;
-          const retried = await fetchProviderPlaylistText(
+          const retryBudgetMs = remainingManifestBudgetMs(resolveDeadline, Date.now(), 800, 2400);
+          const retried = retryBudgetMs > 0 ? await fetchProviderPlaylistText(
             freshM3u8Url,
             `${cleanOrigin}/`,
-            Math.max(900, Math.min(2400, resolveDeadline - Date.now()))
-          ).catch(() => null);
+            retryBudgetMs
+          ).catch(() => null) : null;
           if (retried?.text) {
             activeAccountIndexMap.set(primaryCand.targetProvider.id, primaryCand.index);
             recordAccountSuccessMeta(primaryCand.targetProvider.id, primaryCand.account);
@@ -16218,15 +16277,17 @@ ${loaded.text}`)) {
       const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
       const allowSegmentPrefetch = false;
       if (forceTranscode && allowDvbTranscode && !isTestEnv2) {
-        const dvbBudgetMs = Math.max(3500, resolveDeadline - Date.now() - 400);
-        const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, "hd", referer, 0, dvbBudgetMs).catch(() => null);
-        if (dvbPath) {
-          const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
-          if (tsManifest) {
-            activeAccountIndexMap.set(targetProvider.id, index);
-            recordAccountSuccessMeta(targetProvider.id, account);
-            providerLiveProtoPreference.set(targetProvider.id, "ts");
-            return recordSuccess(tsManifest, targetProvider.id);
+        const dvbBudgetMs = remainingManifestBudgetMs(resolveDeadline - 350, Date.now(), 3200);
+        if (dvbBudgetMs > 0) {
+          const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, "hd", referer, 0, dvbBudgetMs).catch(() => null);
+          if (dvbPath) {
+            const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
+            if (tsManifest) {
+              activeAccountIndexMap.set(targetProvider.id, index);
+              recordAccountSuccessMeta(targetProvider.id, account);
+              providerLiveProtoPreference.set(targetProvider.id, "ts");
+              return recordSuccess(tsManifest, targetProvider.id);
+            }
           }
         }
       }
@@ -16255,9 +16316,9 @@ ${loaded.text}`)) {
           continue;
         }
         const isMasterManifest = loaded.text.includes("#EXT-X-STREAM-INF");
-        if (preferAac && baseIncompatibleCodec && allowDvbTranscode && !isTestEnv2 && !isMasterManifest && Date.now() <= resolveDeadline - 3500) {
-          const dvbBudgetMs = Math.max(3500, resolveDeadline - Date.now() - 400);
-          const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(tsUrl, "hd", referer, 0, dvbBudgetMs).catch(() => null);
+        const inlineDvbBudgetMs = remainingManifestBudgetMs(resolveDeadline - 350, Date.now(), 3200);
+        if (preferAac && baseIncompatibleCodec && allowDvbTranscode && !isTestEnv2 && !isMasterManifest && inlineDvbBudgetMs > 0) {
+          const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(tsUrl, "hd", referer, 0, inlineDvbBudgetMs).catch(() => null);
           if (dvbM3u8Path) {
             const cleanM3u8Manifest = readLiveDvbPlaylistForIptv(dvbM3u8Path, originPrefix);
             if (cleanM3u8Manifest) {
@@ -16308,11 +16369,12 @@ ${loaded.text}`)) {
           ).catch(() => null);
           if (freshStreamId && freshStreamId !== cleanId) {
             const freshM3u8Url = `${cleanOrigin}/live/${u}/${p}/${encodeURIComponent(freshStreamId)}.m3u8`;
-            const retried = await fetchProviderPlaylistText(
+            const retryBudgetMs = remainingManifestBudgetMs(resolveDeadline, Date.now(), 800, 2600);
+            const retried = retryBudgetMs > 0 ? await fetchProviderPlaylistText(
               freshM3u8Url,
               referer,
-              Math.max(900, Math.min(2600, resolveDeadline - Date.now()))
-            ).catch(() => null);
+              retryBudgetMs
+            ).catch(() => null) : null;
             if (retried?.text) {
               const isMasterManifest = retried.text.includes("#EXT-X-STREAM-INF");
               activeAccountIndexMap.set(targetProvider.id, index);
@@ -16363,9 +16425,9 @@ ${loaded.text}`)) {
         targetProvider.id,
         providerLiveProtoPreference.get(targetProvider.id)
       );
-      if ((isLastCandidate || chosenProto === "ts") && allowDvbTranscode && !isTestEnv2 && !sawGlobalProvider512 && lastFailureReason !== "timeout" && Date.now() <= resolveDeadline - 3500) {
-        const dvbBudgetMs = Math.max(3500, resolveDeadline - Date.now() - 400);
-        const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, "hd", referer, 0, dvbBudgetMs).catch(() => null);
+      const fallbackDvbBudgetMs = remainingManifestBudgetMs(resolveDeadline - 350, Date.now(), 3200);
+      if ((isLastCandidate || chosenProto === "ts") && allowDvbTranscode && !isTestEnv2 && !sawGlobalProvider512 && lastFailureReason !== "timeout" && fallbackDvbBudgetMs > 0) {
+        const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, "hd", referer, 0, fallbackDvbBudgetMs).catch(() => null);
         if (dvbPath) {
           const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
           if (tsManifest) {
@@ -16381,12 +16443,13 @@ ${loaded.text}`)) {
       return null;
     }
     if (replacementTargets && replacementTargets.length > 0) {
-      const remainingBudget = Math.max(4500, resolveDeadline - Date.now());
       for (const repl of replacementTargets) {
+        const replBudgetMs = remainingManifestBudgetMs(resolveDeadline, Date.now(), 1200, 4500);
+        if (replBudgetMs <= 0) break;
         const replManifest = await resolveProviderLiveManifest(repl.providerId, repl.streamId, originPrefix, {
           ...options,
           skipReplacements: true,
-          maxBudgetMs: Math.min(remainingBudget, 8e3)
+          maxBudgetMs: replBudgetMs
         }).catch(() => null);
         if (replManifest) {
           return recordSuccess(replManifest, repl.providerId);
@@ -16463,8 +16526,8 @@ ${loaded.text}`)) {
         }
         dynamicMirrors.sort((a, b) => b.score - a.score);
         for (const mirror of dynamicMirrors.slice(0, 3)) {
-          const perMirrorBudget = Math.min(4500, Math.max(1200, resolveDeadline - Date.now()));
-          if (perMirrorBudget < 1100) break;
+          const perMirrorBudget = remainingManifestBudgetMs(resolveDeadline, Date.now(), 1200, 4500);
+          if (perMirrorBudget <= 0) break;
           const mirrorManifest = await resolveProviderLiveManifest(
             mirror.providerId,
             mirror.streamId,
@@ -16566,12 +16629,23 @@ ${loaded.text}`)) {
     }
     return null;
   })();
-  inFlightLiveManifestMap.set(cacheKey, task);
-  try {
-    return await task;
-  } finally {
-    inFlightLiveManifestMap.delete(cacheKey);
-  }
+  let hardDeadlineTimer = null;
+  const boundedTask = Promise.race([
+    task,
+    new Promise((resolve) => {
+      hardDeadlineTimer = setTimeout(() => resolve(null), maxBudgetMs + liveServerHardDeadlineGraceMs);
+    })
+  ]).finally(() => {
+    if (hardDeadlineTimer) {
+      clearTimeout(hardDeadlineTimer);
+      hardDeadlineTimer = null;
+    }
+    if (inFlightLiveManifestMap.get(cacheKey) === boundedTask) {
+      inFlightLiveManifestMap.delete(cacheKey);
+    }
+  });
+  inFlightLiveManifestMap.set(cacheKey, boundedTask);
+  return boundedTask;
 }
 async function resolveProviderSubPlaylist(tokenWithExt, originPrefix = "", options) {
   const token = String(tokenWithExt || "").replace(/\.m3u8$/i, "").trim();
@@ -18068,6 +18142,7 @@ var init_xtreamMultiProviderService = __esm({
     init_xtreamSignalSelector();
     init_xtreamArtworkSeal();
     init_livePlaylistSequence();
+    init_liveManifestTiming();
     init_xtreamMetadataHelpers();
     init_xtreamWarmDiskCache();
     init_streamStabilityTracker();
@@ -18398,7 +18473,7 @@ function isAnyBelixConnected(sessionKey = DEFAULT_BELIX_SESSION_KEY) {
 function normalizeChannelLookupName(val) {
   return String(val || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(f?hd|uhd|4k|1080p|720p|es|esp|vip|backup|raw|hevc)\b/gi, " ").replace(/[^a-z0-9]+/g, " ").trim();
 }
-async function resolveBackupStreamIdByName(backup, channelNameHint) {
+async function resolveBackupStreamIdByName(backup, channelNameHint, timeoutMs = 2400) {
   const cleanHint = normalizeChannelLookupName(channelNameHint);
   if (!cleanHint) return null;
   if (Date.now() - backup.streamsFetchedAt > 30 * 60 * 1e3 || backup.nameToStreamId.size === 0) {
@@ -18406,7 +18481,7 @@ async function resolveBackupStreamIdByName(backup, channelNameHint) {
     const apiUrl = `${backup.origin}/player_api.php?username=${encodeURIComponent(
       backup.username
     )}&password=${encodeURIComponent(backup.password)}&action=get_live_streams`;
-    const res = await fetchXtreamJsonWithFallback(apiUrl, 9e3).catch(() => ({
+    const res = await fetchXtreamJsonWithFallback(apiUrl, Math.max(800, timeoutMs)).catch(() => ({
       ok: false,
       status: 0,
       data: null
@@ -18461,13 +18536,34 @@ async function resolveBelixManifest(streamId, originPrefix = "", sessionKey = DE
   if (existingInflight) {
     return existingInflight;
   }
-  const task = resolveBelixManifestInternal(
+  const totalBudgetMs = Math.max(
+    2e3,
+    Math.min(
+      9500,
+      options?.maxBudgetMs ?? (allowDvb ? liveBudgetsMs.automatic : liveBudgetsMs.probe)
+    )
+  );
+  let hardDeadlineTimer = null;
+  const innerTask = resolveBelixManifestInternal(
     cleanId,
     originPrefix,
     sessionKey,
     channelNameHint,
-    options
-  ).finally(() => {
+    { ...options, maxBudgetMs: totalBudgetMs }
+  );
+  const task = Promise.race([
+    innerTask,
+    new Promise((resolve) => {
+      hardDeadlineTimer = setTimeout(
+        () => resolve(null),
+        totalBudgetMs + liveServerHardDeadlineGraceMs
+      );
+    })
+  ]).finally(() => {
+    if (hardDeadlineTimer) {
+      clearTimeout(hardDeadlineTimer);
+      hardDeadlineTimer = null;
+    }
     if (inflightBelixManifestResolves.get(dedupeKey) === task) {
       inflightBelixManifestResolves.delete(dedupeKey);
     }
@@ -18475,7 +18571,7 @@ async function resolveBelixManifest(streamId, originPrefix = "", sessionKey = DE
   inflightBelixManifestResolves.set(dedupeKey, task);
   return task;
 }
-async function reResolveBelixStreamIdByName(creds, channelNameHint, excludeStreamId) {
+async function reResolveBelixStreamIdByName(creds, channelNameHint, excludeStreamId, timeoutMs = 2200) {
   const cleanHint = normalizeChannelLookupName(channelNameHint);
   if (!cleanHint) return null;
   const lookupKey = `${creds.origin}|${creds.username}`;
@@ -18484,7 +18580,7 @@ async function reResolveBelixStreamIdByName(creds, channelNameHint, excludeStrea
   const apiUrl = `${creds.origin}/player_api.php?username=${encodeURIComponent(
     creds.username
   )}&password=${encodeURIComponent(creds.password)}&action=get_live_streams`;
-  const res = await fetchXtreamJsonWithFallback(apiUrl, 7500).catch(() => ({
+  const res = await fetchXtreamJsonWithFallback(apiUrl, Math.max(800, timeoutMs)).catch(() => ({
     ok: false,
     status: 0,
     data: null
@@ -18505,8 +18601,11 @@ async function reResolveBelixStreamIdByName(creds, channelNameHint, excludeStrea
 async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, channelNameHint, options) {
   const startedAt = Date.now();
   const totalBudgetMs = Math.max(
-    4e3,
-    Math.min(11e3, options?.maxBudgetMs ?? (options?.allowDvbTranscode === false ? 4500 : 8800))
+    2e3,
+    Math.min(
+      9500,
+      options?.maxBudgetMs ?? (options?.allowDvbTranscode === false ? liveBudgetsMs.probe : liveBudgetsMs.automatic)
+    )
   );
   const resolveDeadline = startedAt + totalBudgetMs;
   let primaryCreds = getActiveSession(sessionKey) || null;
@@ -18541,21 +18640,15 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
     ].filter((id, idx, arr) => Boolean(id) && arr.indexOf(id) === idx);
     let sawFailure = false;
     for (let i = 0; i < candidateIds.length; i++) {
-      const remainingMs = resolveDeadline - Date.now();
-      if (i > 0 && remainingMs < 2200) break;
+      if (i > 0 && remainingManifestBudgetMs(resolveDeadline, Date.now(), 1400) <= 0) break;
       if (i > 0 && process.env.NODE_ENV !== "test" && !process.env.VITEST) {
         await new Promise((r) => setTimeout(r, 120));
       }
       const candidateId = candidateIds[i];
-      const remainingForAttempt = resolveDeadline - Date.now();
-      const reserveForSibling = i === 0 && candidateIds.length > 1 && totalBudgetMs <= 6e3;
-      const perAttemptBudget = Math.max(
-        2400,
-        Math.min(
-          i === 0 ? reserveForSibling ? 3100 : 6200 : 3800,
-          remainingForAttempt
-        )
-      );
+      const reserveForSibling = i === 0 && candidateIds.length > 1;
+      const attemptCap = i === 0 ? reserveForSibling ? Math.min(3600, Math.floor(totalBudgetMs * 0.6)) : Math.min(5200, totalBudgetMs) : 2800;
+      const perAttemptBudget = remainingManifestBudgetMs(resolveDeadline, Date.now(), 1200, attemptCap);
+      if (perAttemptBudget <= 0) break;
       const primaryRes = await resolveBelixManifestDetailedForSession(
         primaryCreds,
         candidateId,
@@ -18577,21 +18670,24 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
         belixResolvedAliasCache.delete(aliasKey);
       }
     }
-    if (sawFailure && knownChannelName && resolveDeadline - Date.now() >= 2400) {
+    const lookupBudgetMs = remainingManifestBudgetMs(resolveDeadline - 1400, Date.now(), 900, 2200);
+    if (sawFailure && knownChannelName && lookupBudgetMs > 0) {
       belixResolvedAliasCache.delete(aliasKey);
       const freshId = await reResolveBelixStreamIdByName(
         primaryCreds,
         knownChannelName,
-        cleanId
+        cleanId,
+        lookupBudgetMs
       ).catch(() => null);
-      if (freshId && !candidateIds.includes(freshId)) {
+      const retryBudgetMs = remainingManifestBudgetMs(resolveDeadline, Date.now(), 1200, 3500);
+      if (freshId && !candidateIds.includes(freshId) && retryBudgetMs > 0) {
         const retried = await resolveBelixManifestDetailedForSession(
           primaryCreds,
           freshId,
           originPrefix,
           {
             allowDvbTranscode: options?.allowDvbTranscode,
-            maxBudgetMs: Math.max(2200, resolveDeadline - Date.now()),
+            maxBudgetMs: retryBudgetMs,
             isBackgroundProbe: options?.isBackgroundProbe
           }
         ).catch(() => ({ manifest: null, status: 0 }));
@@ -18609,7 +18705,8 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
       if (primaryCreds && acc.username === primaryCreds.username && belixCfg.baseUrl.replace(/\/+$/, "") === primaryCreds.origin) {
         continue;
       }
-      if (resolveDeadline - Date.now() < 2200) break;
+      const altBudgetMs = remainingManifestBudgetMs(resolveDeadline, Date.now(), 1200, 3500);
+      if (altBudgetMs <= 0) break;
       const altOrigin = belixCfg.baseUrl.replace(/\/+$/, "");
       const altRes = await resolveBelixManifestDetailedForSession(
         { origin: altOrigin, username: acc.username, password: acc.password },
@@ -18617,7 +18714,7 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
         originPrefix,
         {
           allowDvbTranscode: options?.allowDvbTranscode,
-          maxBudgetMs: Math.max(2200, Math.min(4500, resolveDeadline - Date.now())),
+          maxBudgetMs: altBudgetMs,
           isBackgroundProbe: options?.isBackgroundProbe
         }
       ).catch(() => ({ manifest: null, status: 0 }));
@@ -18625,27 +18722,35 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
     }
   }
   for (const backup of belixBackupPortals) {
-    const remainingMs = resolveDeadline - Date.now();
-    if (remainingMs < 2200) break;
+    if (remainingManifestBudgetMs(resolveDeadline, Date.now(), 1400) <= 0) break;
     let targetStreamId = streamId;
     if (knownChannelName) {
-      const matchedId = await resolveBackupStreamIdByName(backup, knownChannelName).catch(() => null);
-      if (matchedId) targetStreamId = matchedId;
+      const nameLookupBudgetMs = remainingManifestBudgetMs(resolveDeadline - 1200, Date.now(), 800, 2e3);
+      if (nameLookupBudgetMs > 0) {
+        const matchedId = await resolveBackupStreamIdByName(
+          backup,
+          knownChannelName,
+          nameLookupBudgetMs
+        ).catch(() => null);
+        if (matchedId) targetStreamId = matchedId;
+      }
     }
+    const backupBudgetMs = remainingManifestBudgetMs(resolveDeadline, Date.now(), 1200, 3500);
+    if (backupBudgetMs <= 0) break;
     const backupRes = await resolveBelixManifestDetailedForSession(
       { origin: backup.origin, username: backup.username, password: backup.password },
       targetStreamId,
       originPrefix,
       {
         allowDvbTranscode: options?.allowDvbTranscode,
-        maxBudgetMs: Math.max(2200, Math.min(4500, resolveDeadline - Date.now())),
+        maxBudgetMs: backupBudgetMs,
         isBackgroundProbe: options?.isBackgroundProbe
       }
     ).catch(() => ({ manifest: null, status: 0 }));
     if (backupRes.manifest) return backupRes.manifest;
   }
   const isTestEnv2 = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
-  if (options?.allowDvbTranscode !== false && !isTestEnv2 && resolveDeadline - Date.now() >= 1600) {
+  if (options?.allowDvbTranscode !== false && !isTestEnv2 && remainingManifestBudgetMs(resolveDeadline, Date.now(), 1500) > 0) {
     const cleanId = String(streamId || "").replace(/\.m3u8$/i, "").trim();
     const BELIX_CROSS_PROVIDER_FALLBACK = {
       "531071": [{ providerId: "shark-pro", streamId: "743023" }, { providerId: "vod-4k", streamId: "397599" }],
@@ -18664,8 +18769,8 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
     if (crossTargets.length > 0) {
       const { resolveProviderLiveManifest: resolveProviderLiveManifest2 } = await Promise.resolve().then(() => (init_xtreamMultiProviderService(), xtreamMultiProviderService_exports));
       for (const target of crossTargets) {
-        const remainingForFallback = resolveDeadline - Date.now();
-        if (remainingForFallback < 1500) break;
+        const fallbackBudgetMs = remainingManifestBudgetMs(resolveDeadline, Date.now(), 1500, 4500);
+        if (fallbackBudgetMs <= 0) break;
         const fallbackManifest = await resolveProviderLiveManifest2(
           target.providerId,
           target.streamId,
@@ -18673,7 +18778,7 @@ async function resolveBelixManifestInternal(streamId, originPrefix, sessionKey, 
           {
             allowDvbTranscode: true,
             skipReplacements: true,
-            maxBudgetMs: Math.max(3200, Math.min(6500, remainingForFallback))
+            maxBudgetMs: fallbackBudgetMs
           }
         ).catch(() => null);
         if (fallbackManifest) return fallbackManifest;
@@ -18694,6 +18799,7 @@ var init_belixXtreamClient = __esm({
     init_dvbTranscoder();
     init_belixProxyHelpers();
     init_hostTrafficController();
+    init_liveManifestTiming();
     DEFAULT_BELIX_SESSION_KEY = "default";
     BELIX_SESSION_TTL_MS = 6 * 60 * 60 * 1e3;
     belixSessionSlots = /* @__PURE__ */ new Map();
@@ -29579,7 +29685,7 @@ async function handleTsProxy(req, res) {
           });
         }
         nodeStream.destroy();
-      }, 2e4);
+      }, 3e4);
       streamIdleTimer.unref?.();
     };
     armIdleTimer();
