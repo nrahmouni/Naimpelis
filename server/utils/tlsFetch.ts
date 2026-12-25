@@ -133,7 +133,7 @@ const sharedKeepAliveDispatcher = new UndiciAgent({
   pipelining: 1,
   connect: {
     lookup: cachedDnsLookup as never,
-    timeout: 8_000,
+    timeout: 4_500,
   },
 });
 

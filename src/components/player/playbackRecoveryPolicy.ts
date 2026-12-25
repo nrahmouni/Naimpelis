@@ -221,8 +221,8 @@ export function shouldReleaseVodInitialPrebuffer(input: {
   targetBufferSec?: number;
   maxWaitAfterFirstFragMs?: number;
 }): boolean {
-  const targetSec = input.targetBufferSec ?? 8.0;
-  const maxWaitMs = input.maxWaitAfterFirstFragMs ?? 3_500;
+  const targetSec = input.targetBufferSec ?? 3.5;
+  const maxWaitMs = input.maxWaitAfterFirstFragMs ?? 1_800;
   const ahead = Number.isFinite(input.bufferedAheadSec) ? Math.max(0, input.bufferedAheadSec) : 0;
   if (ahead >= targetSec) return true;
   if (
@@ -256,8 +256,8 @@ export function shouldReleaseVodSeekPrebuffer(input: {
   targetBufferSec?: number;
   maxWaitAfterFirstFragMs?: number;
 }): boolean {
-  const targetSec = input.targetBufferSec ?? 5.5;
-  const maxWaitMs = input.maxWaitAfterFirstFragMs ?? 2_800;
+  const targetSec = input.targetBufferSec ?? 3.5;
+  const maxWaitMs = input.maxWaitAfterFirstFragMs ?? 1_600;
   const ahead = Number.isFinite(input.bufferedAheadSec) ? Math.max(0, input.bufferedAheadSec) : 0;
   if (ahead >= targetSec) return true;
   if (

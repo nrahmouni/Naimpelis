@@ -97,9 +97,13 @@ function getHostKey(rawUrl: string): string {
   }
 }
 
+const KNOWN_RANGE_UNSAFE_HOST_RE = /(?:^|\.)97bf1\.com$|(?:^|\.)vidaraa?\.[a-z]+$/i;
+
 export function isHostMarkedRangeUnsupported(rawUrl: string): boolean {
   const host = getHostKey(rawUrl);
-  return Boolean(host && rangeUnsupportedHosts.get(host));
+  if (!host) return false;
+  if (KNOWN_RANGE_UNSAFE_HOST_RE.test(host)) return true;
+  return Boolean(rangeUnsupportedHosts.get(host));
 }
 
 export function clearRangeUnsupportedHostsForTest(): void {

@@ -846,8 +846,9 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       return;
     }
 
+    const isUnexpectedPartialOnPlainGet = !req.headers.range && upstream.status === 206;
     const writeCommonHeaders = (clAdjust = 0) => {
-      res.status(upstream.status);
+      res.status(isUnexpectedPartialOnPlainGet ? 200 : upstream.status);
       applyProxyCorsHeaders(res, reqId);
       res.setHeader(
         'Content-Type',
@@ -865,7 +866,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           res.setHeader('Content-Length', String(numCl - clAdjust));
         }
       }
-      if (cr) res.setHeader('Content-Range', cr);
+      if (cr && !isUnexpectedPartialOnPlainGet) res.setHeader('Content-Range', cr);
       if (ar) res.setHeader('Accept-Ranges', ar);
     };
 

@@ -955,7 +955,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           return true;
         }
         if (vodFirstFragBufferedAtMs > 0 && !vodPrebufferTimer) {
-          const remainingMs = Math.max(50, 3_500 - elapsedMs);
+          const remainingMs = Math.max(50, 1_800 - elapsedMs);
           vodPrebufferTimer = setTimeout(() => {
             vodPrebufferTimer = null;
             releaseVodPrebuffer();
@@ -1034,7 +1034,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           return true;
         }
         if (vodSeekFirstFragAtMs > 0 && !vodSeekReleaseTimer) {
-          const remainingMs = Math.max(50, 2_800 - elapsedMs);
+          const remainingMs = Math.max(50, 1_600 - elapsedMs);
           vodSeekReleaseTimer = setTimeout(() => {
             vodSeekReleaseTimer = null;
             releaseVodSeekPrebuffer(true);
@@ -1153,6 +1153,15 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           networkRetryTimer
         ) return;
         if (video.readyState < 2 || video.videoWidth === 0) {
+          markPlaybackTraceError(
+            'manifest_startup_timeout',
+            {
+              elapsedMs: Date.now() - streamLoadStartRef.current,
+              manifestMs,
+              readyState: video.readyState,
+            },
+            true
+          );
           reportQoeLiveFailover('manifest_startup_timeout');
           if (!triggerBackupSwitch('manifest_startup_timeout', () => {
             clearBufferingIndicator();

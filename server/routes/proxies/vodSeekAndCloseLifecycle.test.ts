@@ -4,7 +4,7 @@ import {
   resolveKnownUpstreamReferer,
   shouldBypassNodeFetch,
 } from '../../extractors/httpHelperParts/curlAndH2Client.ts';
-import { resolveDomainHeaderProfile } from './domainHeaderProfiles.ts';
+import { enforceRangePolicy, resolveDomainHeaderProfile } from './domainHeaderProfiles.ts';
 import {
   notifyVodPlaybackPosition,
   registerVodPlaylistSegments,
@@ -15,6 +15,7 @@ import {
   recordVodHostThroughput,
   resetVodHostCircuitBreakerForTest,
 } from '../../services/vodHostCircuitBreaker.ts';
+import { isHostMarkedRangeUnsupported } from './rangeAcceleratedFetch.ts';
 
 test('Movidy ibra.lat uses native Node keep-alive instead of curl subprocess and resolves canonical Referer/Origin', () => {
   const segUrl =
@@ -39,12 +40,21 @@ test('Movidy ibra.lat uses native Node keep-alive instead of curl subprocess and
   assert.equal(vimeosProfile.headers.Origin, 'https://vimeos.net');
 });
 
-test('vodHostCircuitBreaker does not hardcode Vidara 97bf1.com as throttled and measures empirical throughput including fast <250ms segments', () => {
+test('vodHostCircuitBreaker does not hardcode Vidara 97bf1.com as throttled and rangeAcceleratedFetch permanently blocks Range on 97bf1.com', () => {
   resetVodHostCircuitBreakerForTest();
   const vidaraSeg = 'https://s14-s1001604.97bf1.com/hls/abc/seg_1920x960_000.css?token=xyz';
 
-  // Must not be hardcoded as throttled (plain GET delivers 2-4 MB/s and Range poisons cold edge cache)
+  // Must not be hardcoded as throttled and must NEVER receive synthetic or client Range headers
   assert.equal(isVodHostThrottled(vidaraSeg), false);
+  assert.equal(isHostMarkedRangeUnsupported(vidaraSeg), true);
+  assert.equal(
+    enforceRangePolicy(vidaraSeg, { Range: 'bytes=0-524287', Referer: 'https://vidaraa.cc/' }).Range,
+    undefined
+  );
+  assert.equal(
+    enforceRangePolicy('https://vidaraa.cc/hls/seg_0.ts', { Range: 'bytes=0-4095' }).Range,
+    undefined
+  );
 
   // Fast segment (<250ms, e.g. 1.28 MB in 80ms) must be recorded instead of dropped
   recordVodHostThroughput(vidaraSeg, 1_280_000, 80);

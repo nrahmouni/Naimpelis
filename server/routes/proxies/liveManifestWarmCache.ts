@@ -424,16 +424,22 @@ export async function prefetchSegmentToWarmCache(
   const segTimeoutMs = options?.timeoutMs ?? 3_500;
   const isConcurrentVod = Boolean(options?.allowConcurrentVodPrefetch);
   let targetHost = '';
+  try {
+    targetHost = new URL(targetUrl).hostname.toLowerCase();
+  } catch {
+    targetHost = '';
+  }
+  const isStrictVodEdgeHost =
+    Boolean(targetHost) &&
+    /(?:^|\.)97bf1\.com$|(?:^|\.)vidaraa?\.[a-z]+$|(?:^|\.)ibra\.lat$|(?:^|\.)vimeos\.net$/i.test(
+      targetHost
+    );
+  const hostMaxLookahead = isStrictVodEdgeHost ? 1 : MAX_LOOKAHEAD_PER_HOST;
   if (isConcurrentVod) {
-    try {
-      targetHost = new URL(targetUrl).hostname.toLowerCase();
-    } catch {
-      targetHost = '';
-    }
     const hostCount = targetHost ? activeLookaheadByHost.get(targetHost) ?? 0 : 0;
     if (
       activeVodLookaheadCount >= MAX_CONCURRENT_VOD_LOOKAHEAD ||
-      (targetHost && hostCount >= MAX_LOOKAHEAD_PER_HOST)
+      (targetHost && hostCount >= hostMaxLookahead)
     ) {
       return;
     }
@@ -451,18 +457,18 @@ export async function prefetchSegmentToWarmCache(
       await assertSafeProxyUrl(targetUrl);
       if (options?.signal?.aborted) return;
 
-      if (!isConcurrentVod) {
-        // Avoid contending with an active interactive request to a strict single-slot origin
-        if (hasActiveInteractiveHostTraffic(targetUrl)) {
-          return;
-        }
-
-        releaseSlot = await acquireHostTrafficSlot(targetUrl, {
-          priority: 'prefetch',
-          signal: options?.signal,
-        });
-        if (options?.signal?.aborted) return;
+      // Avoid contending with active interactive traffic on strict single-origin/firewall-sensitive hosts
+      if ((!isConcurrentVod || isStrictVodEdgeHost) && hasActiveInteractiveHostTraffic(targetUrl)) {
+        return;
       }
+
+      // Always acquire a per-host prefetch slot so lookahead + interactive requests NEVER burst
+      // past the host concurrency cap and trigger upstream SYN/conn-rate firewall bans.
+      releaseSlot = await acquireHostTrafficSlot(targetUrl, {
+        priority: 'prefetch',
+        signal: options?.signal,
+      });
+      if (options?.signal?.aborted) return;
 
       const profile = resolveDomainHeaderProfile(
         targetUrl,
@@ -814,11 +820,11 @@ export function prewarmVodHlsPipeline(
       if(!manifestCacheTtlMs(mediaBaseUrl,mediaBaseUrl,mediaText))return;
       const isLiveRolling =
         !mediaText.includes('#EXT-X-ENDLIST') && /#EXT-X-MEDIA-SEQUENCE:/i.test(mediaText);
-      const allSegments = extractFirstMediaSegments(mediaText, mediaBaseUrl, isLiveRolling ? 64 : 2);
-      const targetSegments = isLiveRolling ? allSegments.slice(-2) : allSegments.slice(0, 2);
+      const allSegments = extractFirstMediaSegments(mediaText, mediaBaseUrl, isLiveRolling ? 64 : 1);
+      const targetSegments = isLiveRolling ? allSegments.slice(-2) : allSegments.slice(0, 1);
       if (targetSegments.length === 0) return;
 
-      // Warm segment #0 immediately for VOD (or live edge for live), then next segment in parallel
+      // Warm only segment #0 for VOD (single connection, zero SYN burst against strict edge firewalls)
       await Promise.allSettled(
         targetSegments.map((segUrl) =>
           prefetchSegmentToWarmCache(segUrl, referer, {

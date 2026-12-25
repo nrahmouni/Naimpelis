@@ -180,10 +180,10 @@ test('computeEffectiveHlsBufferLimits gives VOD full cushion without Chrome 36s 
   assert.deepEqual(saverVod, { maxBufferLength: 30, maxMaxBufferLength: 60 });
 });
 
-test('shouldReleaseVodInitialPrebuffer holds 1-segment startup and releases on 2-segment cushion or bounded timeout', () => {
+test('shouldReleaseVodInitialPrebuffer holds tiny initial fragments and releases on >=3.5s cushion or bounded 1.8s timeout', () => {
   assert.equal(
     shouldReleaseVodInitialPrebuffer({
-      bufferedAheadSec: 5.0,
+      bufferedAheadSec: 1.5,
       currentPosSec: 0,
       durationSec: 2700,
       elapsedSinceFirstFragMs: 400,
@@ -192,26 +192,26 @@ test('shouldReleaseVodInitialPrebuffer holds 1-segment startup and releases on 2
   );
   assert.equal(
     shouldReleaseVodInitialPrebuffer({
-      bufferedAheadSec: 10.0,
-      currentPosSec: 0,
-      durationSec: 2700,
-      elapsedSinceFirstFragMs: 900,
-    }),
-    true
-  );
-  assert.equal(
-    shouldReleaseVodInitialPrebuffer({
       bufferedAheadSec: 5.0,
       currentPosSec: 0,
       durationSec: 2700,
-      elapsedSinceFirstFragMs: 3_500,
+      elapsedSinceFirstFragMs: 250,
     }),
     true
   );
   assert.equal(
     shouldReleaseVodInitialPrebuffer({
-      bufferedAheadSec: 4.0,
-      currentPosSec: 2695,
+      bufferedAheadSec: 1.5,
+      currentPosSec: 0,
+      durationSec: 2700,
+      elapsedSinceFirstFragMs: 1_850,
+    }),
+    true
+  );
+  assert.equal(
+    shouldReleaseVodInitialPrebuffer({
+      bufferedAheadSec: 1.5,
+      currentPosSec: 2697.5,
       durationSec: 2700,
       elapsedSinceFirstFragMs: 100,
     }),

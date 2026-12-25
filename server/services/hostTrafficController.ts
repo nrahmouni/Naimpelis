@@ -91,7 +91,7 @@ export function isHostInteractiveActive(urlOrHost: string): boolean {
 
 function getHostLimit(host: string): number {
   if (
-    /90\.163\.85\.113|sharkpro|vod4k|octopustv|2m2h|dana4kpro|activecdns|24tv|xurvani/i.test(
+    /90\.163\.85\.113|sharkpro|vod4k|octopustv|2m2h|dana4kpro|activecdns|24tv|xurvani|97bf1\.com|vidaraa?\.[a-z]+|ibra\.lat|vimeos\.net/i.test(
       host
     )
   ) {
