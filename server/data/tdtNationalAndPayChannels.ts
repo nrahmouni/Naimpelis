@@ -192,19 +192,19 @@ export const TDT_NATIONAL_AND_PAY_CHANNELS: SpanishTdtChannelDef[] = [
         resolverType: 'tdt_hls',
       },
       {
-        id: 'a3-octopus-fhd',
-        label: 'Octopus TV · 1080p FHD (Antena 3)',
-        lang: 'ES',
-        quality: '1080p FHD',
-        sourceUrl: '/api/providers/live/octopus-tv/743023.m3u8',
-        resolverType: 'tdt_hls',
-      },
-      {
         id: 'a3-shark-fhd',
         label: 'Shark Pro · 1080p FHD (Antena 3)',
         lang: 'ES',
         quality: '1080p FHD',
         sourceUrl: '/api/providers/live/shark-pro/743023.m3u8',
+        resolverType: 'tdt_hls',
+      },
+      {
+        id: 'a3-octopus-fhd',
+        label: 'Octopus TV · 1080p FHD (Antena 3)',
+        lang: 'ES',
+        quality: '1080p FHD',
+        sourceUrl: '/api/providers/live/octopus-tv/743023.m3u8',
         resolverType: 'tdt_hls',
       },
       {
