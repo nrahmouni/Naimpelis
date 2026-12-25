@@ -71,10 +71,15 @@ import {
   type PlaybackStartupStage,
 } from './turboPlaybackRecovery';
 
-function requestPolicy(timeout: number, maxNumRetry: number, retryDelayMs: number) {
+function requestPolicy(
+  timeout: number,
+  maxNumRetry: number,
+  retryDelayMs: number,
+  maxTtfbMs = timeout
+) {
   const retry = { maxNumRetry, retryDelayMs, maxRetryDelayMs: 3000 };
   return { default: {
-    maxTimeToFirstByteMs: timeout, maxLoadTimeMs: timeout,
+    maxTimeToFirstByteMs: maxTtfbMs, maxLoadTimeMs: timeout,
     timeoutRetry: { ...retry }, errorRetry: { ...retry },
   } };
 }
@@ -890,7 +895,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         abrBandWidthUpFactor: fastAbr.abrBandWidthUpFactor,
         manifestLoadPolicy: requestPolicy(manifestMs, manifestMaxRetries, manifestRetryDelayMs),
         playlistLoadPolicy: videoState.isLive ? requestPolicy(10000, 3, 500) : requestPolicy(9000, 3, 300),
-        fragLoadPolicy: videoState.isLive ? requestPolicy(14000, 4, 500) : requestPolicy(35000, 4, 300),
+        fragLoadPolicy: videoState.isLive
+          ? requestPolicy(14000, 4, 500, 9000)
+          : requestPolicy(35000, 4, 300, 12000),
       });
       hlsRef.current = hls;
       const traceEngine = (phase: string) => {
