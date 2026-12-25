@@ -105,6 +105,8 @@ import {
 } from './cineStudioDeterministicHelpers.ts';
 import { ENV } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
+import { emotionToProsody, synthesizeEdgeNeuralMp3 } from './neuralEdgeTts.ts';
+import { normalizeTextForTts } from './ttsPronunciation.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
 import {fetchMoviePlotContext,boundedImportedText} from './studioMovieContext.ts';
 import {
@@ -3936,6 +3938,50 @@ async function executeRenderPipeline(
     const partSceneDone = new Map<number, number>();
     for (const sc of scenesToRender) {
       partSceneTotals.set(sc.partIndex, (partSceneTotals.get(sc.partIndex) || 0) + 1);
+    }
+
+    // Pre-warm narrator Edge-TTS lines in parallel (concurrency 4) into SHA-256 cache before FFmpeg loop
+    if (project.narrationEnabled && !sceneAbort.signal.aborted) {
+      const narScenes = scenesToRender.filter(
+        (s) => !s.keepOriginalDialogue && Boolean(s.narrationText?.trim())
+      );
+      if (narScenes.length > 1) {
+        project.statusMessage = `Sintetizando ${narScenes.length} locuciones en paralelo…`;
+        project.updatedAt = Date.now();
+        broadcastProjectUpdate(project);
+        let ttsIdx = 0;
+        const ttsWorkers = Array.from({ length: Math.min(4, narScenes.length) }, async () => {
+          while (!sceneAbort.signal.aborted) {
+            const cur = ttsIdx;
+            ttsIdx += 1;
+            if (cur >= narScenes.length) return;
+            const sc = narScenes[cur];
+            const resolvedVoiceId =
+              project.voiceId && !project.voiceId.startsWith('gemini:')
+                ? project.voiceId
+                : 'es-ES-AlvaroNeural';
+            const cleanRaw = sc.narrationText.replace(/\s+/g, ' ').trim();
+            if (!cleanRaw) continue;
+            const cleanTts =
+              normalizeTextForTts(cleanRaw, {
+                language: project.preferLang,
+                voiceId: resolvedVoiceId,
+              }) || cleanRaw;
+            const rateNum = Number.isFinite(project.voiceRate)
+              ? Math.max(0.8, Math.min(1.35, Number(project.voiceRate)))
+              : 1.0;
+            const { rateStr, pitchStr } = emotionToProsody(sc.emotion || 'neutral', rateNum);
+            await synthesizeEdgeNeuralMp3({
+              text: cleanTts,
+              voiceId: resolvedVoiceId,
+              rateStr,
+              pitchStr,
+              signal: sceneAbort.signal,
+            }).catch(() => {});
+          }
+        });
+        await Promise.all(ttsWorkers);
+      }
     }
 
     const runSceneWorker = async () => {

@@ -47956,90 +47956,6 @@ var init_cineStudioDeterministicHelpers = __esm({
   }
 });
 
-// server/services/studioMovieContext.ts
-async function getJson(url, signal) {
-  const response = await fetch(url, { headers, signal, redirect: "error" });
-  if (!response.ok) throw new Error("Context HTTP " + response.status);
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("Missing context body");
-  const chunks = [];
-  let size = 0;
-  try {
-    for (; ; ) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.length;
-      if (size > 15e5) {
-        await reader.cancel();
-        throw new Error("Context too large");
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-}
-function cleanPlotHtml(html) {
-  return html.replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, "").replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<\/p>/gi, "\n\n").replace(/<[^>]+>/g, " ").replace(/&(?:nbsp|amp|quot|apos|lt|gt|#39);/g, (x) => ({ "&nbsp;": " ", "&amp;": "&", "&quot;": '"', "&apos;": "'", "&#39;": "'", "&lt;": "<", "&gt;": ">" })[x] || " ").replace(/\[\d+\]/g, "").replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 12e3);
-}
-function pickPlotArticle(rows, lang) {
-  if (!Array.isArray(rows)) return null;
-  const matches = rows.filter((r) => typeof r?.item?.value === "string" && /^https?:\/\/www\.wikidata\.org\/entity\/Q\d+$/.test(r.item.value));
-  if (new Set(matches.map((r) => r.item.value)).size !== 1) return null;
-  for (const language of [lang, lang === "es" ? "en" : "es"]) {
-    const values = [...new Set(matches.map((r) => r[language]?.value).filter((v) => typeof v === "string" && v.length > 0 && v.length <= 250))];
-    if (values.length === 1) return { language, title: values[0] };
-  }
-  return null;
-}
-async function loadPlot(id, lang) {
-  const signal = AbortSignal.timeout(10500);
-  const query = new URL("https://query.wikidata.org/sparql");
-  query.searchParams.set("format", "json");
-  query.searchParams.set("query", 'SELECT DISTINCT ?item ?es ?en WHERE { ?item wdt:P4947 "' + id + '". OPTIONAL { ?a schema:about ?item; schema:isPartOf <https://es.wikipedia.org/>; schema:name ?es. } OPTIONAL { ?b schema:about ?item; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?en. } } LIMIT 10');
-  const rows = (await getJson(query, signal))?.results?.bindings;
-  const article = pickPlotArticle(rows, lang);
-  if (!article) return null;
-  const api = new URL("https://" + article.language + ".wikipedia.org/w/api.php");
-  api.search = new URLSearchParams({ action: "parse", page: article.title, prop: "sections|revid", redirects: "1", format: "json", formatversion: "2" }).toString();
-  const sections = (await getJson(api, signal))?.parse;
-  const section = sections?.sections?.find((s) => /^(plot|argumento|trama|sinopsis)$/i.test(String(s.line || "").trim()) && /^\d+$/.test(String(s.index)));
-  if (!section || !Number.isSafeInteger(sections?.revid)) return null;
-  api.search = new URLSearchParams({ action: "parse", oldid: String(sections.revid), section: String(section.index), prop: "text", format: "json", formatversion: "2" }).toString();
-  const data = (await getJson(api, signal))?.parse;
-  if (typeof data?.text !== "string") return null;
-  const text3 = cleanPlotHtml(data.text);
-  return text3.length >= 180 ? { text: text3, sourceUrl: "https://" + article.language + ".wikipedia.org/w/index.php?oldid=" + sections.revid, revision: sections.revid, language: article.language } : null;
-}
-async function fetchMoviePlotContext(id, lang) {
-  if (!id || !Number.isSafeInteger(id) || id < 1) return null;
-  const key = id + ":" + lang, hit = cache.get(key);
-  if (hit && hit.expires > Date.now()) return hit.value;
-  const ongoing = inflight.get(key);
-  if (ongoing) return ongoing;
-  if (inflight.size >= 4) return null;
-  const promise = loadPlot(id, lang).catch(() => null).then((value) => {
-    if (cache.size >= 100) cache.delete(cache.keys().next().value);
-    cache.set(key, { value, expires: Date.now() + (value ? 24 * 36e5 : 5 * 6e4) });
-    return value;
-  }).finally(() => inflight.delete(key));
-  inflight.set(key, promise);
-  return promise;
-}
-function boundedImportedText(value, max) {
-  return typeof value === "string" && value.length <= max ? value.trim() : "";
-}
-var cache, inflight, headers, stop;
-var init_studioMovieContext = __esm({
-  "server/services/studioMovieContext.ts"() {
-    cache = /* @__PURE__ */ new Map();
-    inflight = /* @__PURE__ */ new Map();
-    headers = { "User-Agent": "RiffanTV/1.0 (personal film editorial context; https://github.com/nrahmouni/Naimpelis)", "Accept": "application/json" };
-    stop = new Set("the and that this with from have will were been they them then when into your what there about would could their para como pero esta este esto esos esas cuando donde quien porque sobre tiene tienen todo todos entre hacia desde ella ellos nosotros usted unas unos est\xE1 estan pel\xEDcula movie film".split(" "));
-  }
-});
-
 // server/services/neuralEdgeTts.ts
 import crypto23 from "crypto";
 import fs26 from "fs";
@@ -48478,6 +48394,90 @@ var init_ttsPronunciation = __esm({
       [/\bMrs\.\s+/g, "Missus "],
       [/\bDr\.\s+/g, "Doctor "]
     ];
+  }
+});
+
+// server/services/studioMovieContext.ts
+async function getJson(url, signal) {
+  const response = await fetch(url, { headers, signal, redirect: "error" });
+  if (!response.ok) throw new Error("Context HTTP " + response.status);
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error("Missing context body");
+  const chunks = [];
+  let size = 0;
+  try {
+    for (; ; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > 15e5) {
+        await reader.cancel();
+        throw new Error("Context too large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+function cleanPlotHtml(html) {
+  return html.replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, "").replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "").replace(/<\/p>/gi, "\n\n").replace(/<[^>]+>/g, " ").replace(/&(?:nbsp|amp|quot|apos|lt|gt|#39);/g, (x) => ({ "&nbsp;": " ", "&amp;": "&", "&quot;": '"', "&apos;": "'", "&#39;": "'", "&lt;": "<", "&gt;": ">" })[x] || " ").replace(/\[\d+\]/g, "").replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n").trim().slice(0, 12e3);
+}
+function pickPlotArticle(rows, lang) {
+  if (!Array.isArray(rows)) return null;
+  const matches = rows.filter((r) => typeof r?.item?.value === "string" && /^https?:\/\/www\.wikidata\.org\/entity\/Q\d+$/.test(r.item.value));
+  if (new Set(matches.map((r) => r.item.value)).size !== 1) return null;
+  for (const language of [lang, lang === "es" ? "en" : "es"]) {
+    const values = [...new Set(matches.map((r) => r[language]?.value).filter((v) => typeof v === "string" && v.length > 0 && v.length <= 250))];
+    if (values.length === 1) return { language, title: values[0] };
+  }
+  return null;
+}
+async function loadPlot(id, lang) {
+  const signal = AbortSignal.timeout(10500);
+  const query = new URL("https://query.wikidata.org/sparql");
+  query.searchParams.set("format", "json");
+  query.searchParams.set("query", 'SELECT DISTINCT ?item ?es ?en WHERE { ?item wdt:P4947 "' + id + '". OPTIONAL { ?a schema:about ?item; schema:isPartOf <https://es.wikipedia.org/>; schema:name ?es. } OPTIONAL { ?b schema:about ?item; schema:isPartOf <https://en.wikipedia.org/>; schema:name ?en. } } LIMIT 10');
+  const rows = (await getJson(query, signal))?.results?.bindings;
+  const article = pickPlotArticle(rows, lang);
+  if (!article) return null;
+  const api = new URL("https://" + article.language + ".wikipedia.org/w/api.php");
+  api.search = new URLSearchParams({ action: "parse", page: article.title, prop: "sections|revid", redirects: "1", format: "json", formatversion: "2" }).toString();
+  const sections = (await getJson(api, signal))?.parse;
+  const section = sections?.sections?.find((s) => /^(plot|argumento|trama|sinopsis)$/i.test(String(s.line || "").trim()) && /^\d+$/.test(String(s.index)));
+  if (!section || !Number.isSafeInteger(sections?.revid)) return null;
+  api.search = new URLSearchParams({ action: "parse", oldid: String(sections.revid), section: String(section.index), prop: "text", format: "json", formatversion: "2" }).toString();
+  const data = (await getJson(api, signal))?.parse;
+  if (typeof data?.text !== "string") return null;
+  const text3 = cleanPlotHtml(data.text);
+  return text3.length >= 180 ? { text: text3, sourceUrl: "https://" + article.language + ".wikipedia.org/w/index.php?oldid=" + sections.revid, revision: sections.revid, language: article.language } : null;
+}
+async function fetchMoviePlotContext(id, lang) {
+  if (!id || !Number.isSafeInteger(id) || id < 1) return null;
+  const key = id + ":" + lang, hit = cache.get(key);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const ongoing = inflight.get(key);
+  if (ongoing) return ongoing;
+  if (inflight.size >= 4) return null;
+  const promise = loadPlot(id, lang).catch(() => null).then((value) => {
+    if (cache.size >= 100) cache.delete(cache.keys().next().value);
+    cache.set(key, { value, expires: Date.now() + (value ? 24 * 36e5 : 5 * 6e4) });
+    return value;
+  }).finally(() => inflight.delete(key));
+  inflight.set(key, promise);
+  return promise;
+}
+function boundedImportedText(value, max) {
+  return typeof value === "string" && value.length <= max ? value.trim() : "";
+}
+var cache, inflight, headers, stop;
+var init_studioMovieContext = __esm({
+  "server/services/studioMovieContext.ts"() {
+    cache = /* @__PURE__ */ new Map();
+    inflight = /* @__PURE__ */ new Map();
+    headers = { "User-Agent": "RiffanTV/1.0 (personal film editorial context; https://github.com/nrahmouni/Naimpelis)", "Accept": "application/json" };
+    stop = new Set("the and that this with from have will were been they them then when into your what there about would could their para como pero esta este esto esos esas cuando donde quien porque sobre tiene tienen todo todos entre hacia desde ella ellos nosotros usted unas unos est\xE1 estan pel\xEDcula movie film".split(" "));
   }
 });
 
@@ -59095,6 +59095,43 @@ async function executeRenderPipeline(project, signal, opts) {
     for (const sc of scenesToRender) {
       partSceneTotals.set(sc.partIndex, (partSceneTotals.get(sc.partIndex) || 0) + 1);
     }
+    if (project.narrationEnabled && !sceneAbort.signal.aborted) {
+      const narScenes = scenesToRender.filter(
+        (s) => !s.keepOriginalDialogue && Boolean(s.narrationText?.trim())
+      );
+      if (narScenes.length > 1) {
+        project.statusMessage = `Sintetizando ${narScenes.length} locuciones en paralelo\u2026`;
+        project.updatedAt = Date.now();
+        broadcastProjectUpdate(project);
+        let ttsIdx = 0;
+        const ttsWorkers = Array.from({ length: Math.min(4, narScenes.length) }, async () => {
+          while (!sceneAbort.signal.aborted) {
+            const cur = ttsIdx;
+            ttsIdx += 1;
+            if (cur >= narScenes.length) return;
+            const sc = narScenes[cur];
+            const resolvedVoiceId = project.voiceId && !project.voiceId.startsWith("gemini:") ? project.voiceId : "es-ES-AlvaroNeural";
+            const cleanRaw = sc.narrationText.replace(/\s+/g, " ").trim();
+            if (!cleanRaw) continue;
+            const cleanTts = normalizeTextForTts(cleanRaw, {
+              language: project.preferLang,
+              voiceId: resolvedVoiceId
+            }) || cleanRaw;
+            const rateNum = Number.isFinite(project.voiceRate) ? Math.max(0.8, Math.min(1.35, Number(project.voiceRate))) : 1;
+            const { rateStr, pitchStr } = emotionToProsody(sc.emotion || "neutral", rateNum);
+            await synthesizeEdgeNeuralMp3({
+              text: cleanTts,
+              voiceId: resolvedVoiceId,
+              rateStr,
+              pitchStr,
+              signal: sceneAbort.signal
+            }).catch(() => {
+            });
+          }
+        });
+        await Promise.all(ttsWorkers);
+      }
+    }
     const runSceneWorker = async () => {
       while (!sceneAbort.signal.aborted) {
         const i = nextSceneIdx;
@@ -62288,6 +62325,8 @@ var init_cineStudioProjectService = __esm({
     init_cineStudioDeterministicHelpers();
     init_env();
     init_logger();
+    init_neuralEdgeTts();
+    init_ttsPronunciation();
     init_ssrfGuard();
     init_studioMovieContext();
     init_clipFfmpegRenderer();

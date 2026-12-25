@@ -1,10 +1,10 @@
-/* CineStudio Pro — Editorial Obsidian Studio Design System */
+/* CineStudio Pro — True Mobile-First Editorial Studio Design System */
 
 .cs-studio {
   --cs-bg: #09090b;
   --cs-surface: #121216;
-  --cs-surface-2: #18181d;
-  --cs-surface-hover: #1f1f26;
+  --cs-surface-2: #19191f;
+  --cs-surface-hover: #22222a;
   --cs-border: rgba(255, 255, 255, 0.08);
   --cs-border-strong: rgba(255, 255, 255, 0.16);
   --cs-text: #fafafa;
@@ -14,39 +14,70 @@
   --cs-ok: #10b981;
   --cs-danger: #ef4444;
   --cs-radius: 16px;
-  --cs-radius-sm: 11px;
+  --cs-radius-sm: 12px;
 
   color: var(--cs-text);
-  max-width: 1220px;
+  width: 100%;
+  max-width: 1240px;
   margin: 0 auto;
-  padding: 0 0 48px;
+  padding: 0 0 calc(96px + env(safe-area-inset-bottom, 0px));
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-tap-highlight-color: transparent;
 }
 
-/* Top Navigation Bar */
+@media (min-width: 960px) {
+  .cs-studio {
+    padding-bottom: 48px;
+  }
+}
+
+.cs-studio button,
+.cs-studio a {
+  touch-action: manipulation;
+}
+
+/* Mobile-First Top Bar: Row 1 Brand + Whisper + Projects, Row 2 Full-Width 3-Step Bar */
 .cs-topbar {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
   background: var(--cs-surface);
   border: 1px solid var(--cs-border);
   border-radius: var(--cs-radius);
-  margin-bottom: 20px;
+  margin-bottom: 14px;
+}
+
+.cs-topbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+@media (min-width: 960px) {
+  .cs-topbar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    margin-bottom: 20px;
+  }
+  .cs-topbar-row {
+    display: contents;
+  }
 }
 
 .cs-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
 .cs-brand-mark {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: 9px;
   background: #fafafa;
   color: #09090b;
@@ -56,25 +87,26 @@
 }
 
 .cs-brand-title {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--cs-text);
-  line-height: 1.1;
+  white-space: nowrap;
 }
 
 .cs-whisper-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   font-size: 11px;
   font-weight: 600;
-  padding: 4px 10px;
+  padding: 4px 9px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid var(--cs-border);
   color: var(--cs-text-muted);
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .cs-whisper-dot {
@@ -82,6 +114,7 @@
   height: 7px;
   border-radius: 999px;
   background: var(--cs-text-dim);
+  flex-shrink: 0;
 }
 
 .cs-whisper-dot.is-live {
@@ -93,33 +126,54 @@
   background: var(--cs-accent);
 }
 
-/* 3-Step Segmented Stepper */
+/* 3-Step Segmented Stepper (Full width on mobile, auto on desktop) */
 .cs-stepper {
-  display: inline-flex;
-  align-items: center;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   padding: 4px;
   border-radius: 12px;
   background: var(--cs-bg);
   border: 1px solid var(--cs-border);
+  width: 100%;
+}
+
+.cs-stepper-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: auto;
+}
+
+@media (min-width: 960px) {
+  .cs-stepper {
+    display: inline-flex;
+    width: auto;
+  }
 }
 
 .cs-step-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 0 14px;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 10px;
   border-radius: 9px;
   border: none;
   background: transparent;
   color: var(--cs-text-muted);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
   cursor: pointer;
   transition: background 140ms ease, color 140ms ease;
   white-space: nowrap;
+}
+
+@media (min-width: 960px) {
+  .cs-step-btn {
+    padding: 0 14px;
+    font-size: 13px;
+  }
 }
 
 .cs-step-btn:hover:not(:disabled) {
@@ -133,7 +187,7 @@
 }
 
 .cs-step-btn:disabled {
-  opacity: 0.38;
+  opacity: 0.35;
   cursor: not-allowed;
 }
 
@@ -146,6 +200,7 @@
   display: grid;
   place-items: center;
   background: rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
 }
 
 .cs-step-btn.is-active .cs-step-num {
@@ -153,26 +208,33 @@
   color: #09090b;
 }
 
-/* Surfaces & Cards */
+/* Surfaces & Panels */
 .cs-panel {
   background: var(--cs-surface);
   border: 1px solid var(--cs-border);
   border-radius: var(--cs-radius);
-  padding: 24px;
+  padding: 16px;
 }
 
-@media (max-width: 640px) {
+@media (min-width: 640px) {
   .cs-panel {
-    padding: 16px;
+    padding: 22px;
   }
 }
 
 .cs-heading {
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.025em;
   color: var(--cs-text);
   margin: 0;
+  line-height: 1.2;
+}
+
+@media (min-width: 640px) {
+  .cs-heading {
+    font-size: 20px;
+  }
 }
 
 .cs-sub {
@@ -182,14 +244,14 @@
   line-height: 1.45;
 }
 
-/* Buttons */
+/* Buttons (44px+ touch targets on mobile) */
 .cs-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   min-height: 44px;
-  padding: 0 18px;
+  padding: 0 16px;
   border-radius: var(--cs-radius-sm);
   font-size: 13px;
   font-weight: 600;
@@ -198,8 +260,9 @@
   background: var(--cs-surface-2);
   color: var(--cs-text);
   cursor: pointer;
-  transition: background 140ms ease, border-color 140ms ease, transform 100ms ease, opacity 140ms ease;
+  transition: background 120ms ease, border-color 120ms ease, transform 90ms ease, opacity 120ms ease;
   white-space: nowrap;
+  text-decoration: none;
 }
 
 .cs-btn:hover:not(:disabled) {
@@ -208,11 +271,11 @@
 }
 
 .cs-btn:active:not(:disabled) {
-  transform: scale(0.985);
+  transform: scale(0.975);
 }
 
 .cs-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
@@ -247,13 +310,13 @@
 }
 
 .cs-btn-sm {
-  min-height: 36px;
+  min-height: 38px;
   padding: 0 12px;
   font-size: 12px;
-  border-radius: 9px;
+  border-radius: 10px;
 }
 
-/* Inputs & Selects */
+/* Inputs & Selects — 16px on mobile prevents iOS Safari auto-zoom on focus */
 .cs-input,
 .cs-select,
 .cs-textarea {
@@ -262,10 +325,18 @@
   border: 1px solid var(--cs-border-strong);
   border-radius: var(--cs-radius-sm);
   color: var(--cs-text);
-  font-size: 14px;
-  padding: 10px 14px;
+  font-size: 16px;
+  padding: 11px 14px;
   outline: none;
   transition: border-color 140ms ease;
+}
+
+@media (min-width: 768px) {
+  .cs-input,
+  .cs-select {
+    font-size: 14px;
+    padding: 10px 14px;
+  }
 }
 
 .cs-input:focus,
@@ -276,85 +347,149 @@
 
 .cs-textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 1.45;
   resize: vertical;
 }
 
-/* Preset Cards */
-.cs-preset-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+/* Horizontal Snap Poster Rail on Mobile -> 6-Column Grid on Desktop */
+.cs-poster-rail {
+  display: flex;
   gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 4px;
 }
 
-@media (max-width: 720px) {
+.cs-poster-rail::-webkit-scrollbar {
+  display: none;
+}
+
+.cs-movie-tile {
+  flex: 0 0 118px;
+  scroll-snap-align: start;
+  text-align: left;
+  padding: 0;
+  border: 1px solid var(--cs-border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--cs-bg);
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 120ms ease;
+}
+
+.cs-movie-tile:active {
+  transform: scale(0.97);
+}
+
+@media (min-width: 768px) {
+  .cs-poster-rail {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
+    overflow-x: visible;
+  }
+  .cs-movie-tile {
+    flex: initial;
+  }
+  .cs-movie-tile:hover {
+    transform: translateY(-2px);
+    border-color: var(--cs-border-strong);
+  }
+}
+
+.cs-movie-poster {
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  display: block;
+  background: var(--cs-surface-2);
+}
+
+/* Preset Cards: 2x2 on mobile, 4x1 on desktop */
+.cs-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 720px) {
   .cs-preset-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
   }
 }
 
 .cs-preset-card {
   text-align: left;
-  padding: 14px;
+  padding: 12px;
   border-radius: 12px;
   background: var(--cs-bg);
   border: 1px solid var(--cs-border);
   cursor: pointer;
-  transition: border-color 140ms ease, background 140ms ease;
-}
-
-.cs-preset-card:hover {
-  border-color: var(--cs-border-strong);
-  background: var(--cs-surface-2);
+  transition: border-color 120ms ease, background 120ms ease;
 }
 
 .cs-preset-card.is-selected {
   border-color: #fafafa;
-  background: rgba(250, 250, 250, 0.06);
+  background: rgba(250, 250, 250, 0.07);
 }
 
-/* Split Layouts */
+/* Step 2 Split: Stacked compact on mobile, 2-col on desktop */
 .cs-split-2 {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  gap: 20px;
+  grid-template-columns: 1fr;
+  gap: 14px;
   align-items: start;
 }
 
-@media (max-width: 900px) {
+@media (min-width: 900px) {
   .cs-split-2 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.18fr);
+    gap: 20px;
   }
 }
 
+/* Step 3 Layout: Mobile puts Controls/Tabs FIRST, Desktop puts Sticky 9:16 Monitor Left */
 .cs-studio-grid {
-  display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
-@media (max-width: 960px) {
+@media (min-width: 960px) {
   .cs-studio-grid {
-    grid-template-columns: 1fr;
+    display: grid;
+    grid-template-columns: 310px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
   }
 }
 
-/* 9:16 Cinema Monitor */
+/* 9:16 Cinema Monitor — capped height on mobile so controls stay visible */
 .cs-monitor-frame {
   position: relative;
   width: 100%;
-  max-width: 320px;
+  max-width: 240px;
+  max-height: 48vh;
   margin: 0 auto;
   aspect-ratio: 9 / 16;
-  border-radius: 18px;
+  border-radius: 16px;
   overflow: hidden;
   background: #050507;
   border: 1px solid var(--cs-border-strong);
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+@media (min-width: 960px) {
+  .cs-monitor-frame {
+    max-width: 310px;
+    max-height: none;
+    border-radius: 18px;
+  }
 }
 
 .cs-monitor-frame video {
@@ -364,12 +499,50 @@
   background: #000;
 }
 
+/* Horizontal Pill Switcher for Parts & Clips on Step 3 */
+.cs-pill-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+
+.cs-pill-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.cs-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--cs-surface);
+  border: 1px solid var(--cs-border);
+  color: var(--cs-text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.cs-pill.is-active {
+  background: #fafafa;
+  color: #09090b;
+  border-color: #fafafa;
+}
+
 /* Output Cards */
 .cs-output-card {
-  background: var(--cs-bg);
+  background: var(--cs-surface);
   border: 1px solid var(--cs-border);
   border-radius: 14px;
-  padding: 16px;
+  padding: 14px;
   transition: border-color 140ms ease;
 }
 
@@ -398,12 +571,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 16px;
+  gap: 10px;
+  padding: 11px 14px;
   border-radius: 12px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
   background: var(--cs-surface-2);
   border: 1px solid var(--cs-border-strong);
   color: var(--cs-text);
@@ -415,50 +588,78 @@
   color: #fecaca;
 }
 
-/* Search Result Row */
-.cs-search-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 12px;
-}
-
-.cs-movie-tile {
-  text-align: left;
-  padding: 0;
-  border: 1px solid var(--cs-border);
-  border-radius: 12px;
-  overflow: hidden;
-  background: var(--cs-bg);
-  cursor: pointer;
-  transition: transform 140ms ease, border-color 140ms ease;
-}
-
-.cs-movie-tile:hover {
-  transform: translateY(-2px);
-  border-color: var(--cs-border-strong);
-}
-
-.cs-movie-poster {
-  width: 100%;
-  aspect-ratio: 2 / 3;
-  object-fit: cover;
-  display: block;
-  background: var(--cs-surface-2);
-}
-
 /* Dropzone */
 .cs-dropzone {
   border: 1.5px dashed var(--cs-border-strong);
   border-radius: 12px;
-  padding: 16px;
+  padding: 16px 12px;
   text-align: center;
   cursor: pointer;
   transition: border-color 140ms ease, background 140ms ease;
-  background: rgba(255, 255, 255, 0.015);
+  background: rgba(255, 255, 255, 0.02);
 }
 
 .cs-dropzone:hover,
 .cs-dropzone.is-drag {
   border-color: #fafafa;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+/* Sticky Mobile Thumb Dock (visible < 960px only) */
+.cs-mobile-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 45;
+  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+  background: rgba(9, 9, 11, 0.88);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-top: 1px solid var(--cs-border-strong);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (min-width: 960px) {
+  .cs-mobile-dock {
+    display: none;
+  }
+}
+
+/* Mobile Bottom Sheet for Saved Projects */
+.cs-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+@media (min-width: 768px) {
+  .cs-sheet-backdrop {
+    align-items: center;
+    padding: 16px;
+  }
+}
+
+.cs-sheet {
+  width: 100%;
+  max-width: 440px;
+  max-height: 78vh;
+  overflow-y: auto;
+  background: var(--cs-surface);
+  border: 1px solid var(--cs-border-strong);
+  border-radius: 20px 20px 0 0;
+  padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 768px) {
+  .cs-sheet {
+    border-radius: 18px;
+    padding: 18px;
+  }
 }

@@ -231,6 +231,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     startRender,
     cancelRender,
     renderViralClip,
+    moveScene,
+    deleteScene,
     deleteProject,
     cleanup,
   } = useCineStudioStore();
@@ -1002,34 +1004,42 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
   return (
     <div className="cs-studio">
-      {/* TOP BAR */}
+      {/* TOP BAR (Mobile-First 2-row -> Desktop 1-row) */}
       <header className="cs-topbar">
-        <div className="cs-brand">
-          <div className="cs-brand-mark" aria-hidden="true">
-            <Film className="w-4 h-4" />
+        <div className="cs-topbar-row">
+          <div className="cs-brand">
+            <div className="cs-brand-mark" aria-hidden="true">
+              <Film className="w-4 h-4" />
+            </div>
+            <div className="cs-brand-title">CineStudio</div>
+            <button
+              type="button"
+              onClick={() => void fetchWhisperStatus(true)}
+              title="Comprobar estado del servidor Whisper"
+              className="cs-whisper-pill"
+            >
+              <span
+                className={`cs-whisper-dot ${
+                  whisperStatus?.available ? 'is-live' : whisperStatus ? 'is-fallback' : ''
+                }`}
+              />
+              <span>
+                {whisperChecking
+                  ? '…'
+                  : whisperStatus?.available
+                    ? 'Whisper'
+                    : 'SRT'}
+              </span>
+            </button>
           </div>
-          <div>
-            <div className="cs-brand-title">CineStudio Pro</div>
-          </div>
+
           <button
             type="button"
-            onClick={() => void fetchWhisperStatus(true)}
-            title="Comprobar estado del servidor Whisper"
-            className="cs-whisper-pill"
-            style={{ cursor: 'pointer' }}
+            className="cs-btn cs-btn-sm"
+            onClick={() => setProjectsOpen(true)}
           >
-            <span
-              className={`cs-whisper-dot ${
-                whisperStatus?.available ? 'is-live' : whisperStatus ? 'is-fallback' : ''
-              }`}
-            />
-            <span>
-              {whisperChecking
-                ? 'Comprobando…'
-                : whisperStatus?.available
-                  ? 'Whisper activo'
-                  : 'Modo SRT'}
-            </span>
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span>Proyectos ({projects.length})</span>
           </button>
         </div>
 
@@ -1061,90 +1071,84 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <span>Vídeos</span>
           </button>
         </nav>
+      </header>
 
-        <div className="relative flex items-center gap-2">
-          <button
-            type="button"
-            className="cs-btn cs-btn-sm"
-            onClick={() => setProjectsOpen((v) => !v)}
-          >
-            <FolderOpen className="w-3.5 h-3.5" />
-            <span>Proyectos ({projects.length})</span>
-            <ChevronDown className="w-3.5 h-3.5 opacity-70" />
-          </button>
-
-          {projectsOpen && (
-            <div
-              className="absolute right-0 top-11 z-40 w-80 max-w-[90vw] rounded-2xl border p-2 shadow-2xl space-y-1"
-              style={{
-                background: 'var(--cs-surface)',
-                borderColor: 'var(--cs-border-strong)',
-              }}
-            >
+      {/* PROJECTS BOTTOM SHEET (Mobile) / MODAL (Desktop) */}
+      {projectsOpen && (
+        <div className="cs-sheet-backdrop" onClick={() => setProjectsOpen(false)}>
+          <div className="cs-sheet space-y-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white">Tus proyectos ({projects.length})</h3>
               <button
                 type="button"
-                className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs font-semibold text-white hover:bg-white/[0.06] cursor-pointer"
-                onClick={() => {
-                  setProjectsOpen(false);
-                  setChosenMovie(null);
-                  setQuery('');
-                  setScriptJson('');
-                  setStep('movie');
-                }}
+                onClick={() => setProjectsOpen(false)}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Nuevo proyecto</span>
+                <X className="w-4 h-4" />
               </button>
-              <div className="h-px bg-white/[0.07] my-1" />
-              {projects.length === 0 ? (
-                <p className="px-3 py-4 text-xs text-zinc-500 text-center">
-                  Aún no tienes proyectos guardados.
-                </p>
-              ) : (
-                <div className="max-h-72 overflow-y-auto space-y-1">
-                  {projects.map((p: CineStudioProject) => {
-                    const isActive = activeProject?.id === p.id;
-                    return (
-                      <div
-                        key={p.id}
-                        className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl ${
-                          isActive ? 'bg-white/[0.08]' : 'hover:bg-white/[0.04]'
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          className="flex-1 min-w-0 text-left cursor-pointer"
-                          onClick={() => {
-                            setProjectsOpen(false);
-                            void selectProject(p.id);
-                            setStep('videos');
-                          }}
-                        >
-                          <div className="text-xs font-semibold text-white truncate">
-                            {p.title}
-                          </div>
-                          <div className="text-[11px] text-zinc-400">
-                            {p.outputs.parts.length} partes · {p.outputs.viralClips?.length || 0}{' '}
-                            clips · {p.status === 'completed' ? 'Listo' : p.status}
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          title="Eliminar proyecto"
-                          onClick={() => void deleteProject(p.id)}
-                          className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-white/[0.05] cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
             </div>
-          )}
+            <button
+              type="button"
+              className="cs-btn cs-btn-primary w-full"
+              onClick={() => {
+                setProjectsOpen(false);
+                setChosenMovie(null);
+                setQuery('');
+                setScriptJson('');
+                setStep('movie');
+              }}
+            >
+              <Plus className="w-4 h-4" />
+              <span>Nuevo proyecto</span>
+            </button>
+            {projects.length === 0 ? (
+              <p className="py-6 text-xs text-zinc-500 text-center">
+                Aún no tienes proyectos guardados.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {projects.map((p: CineStudioProject) => {
+                  const isActive = activeProject?.id === p.id;
+                  return (
+                    <div
+                      key={p.id}
+                      className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border ${
+                        isActive
+                          ? 'bg-white/[0.08] border-white/20'
+                          : 'bg-white/[0.02] border-white/[0.06]'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                        onClick={() => {
+                          setProjectsOpen(false);
+                          void selectProject(p.id);
+                          setStep('videos');
+                        }}
+                      >
+                        <div className="text-sm font-semibold text-white truncate">{p.title}</div>
+                        <div className="text-xs text-zinc-400">
+                          {p.outputs.parts.length} partes · {p.outputs.viralClips?.length || 0}{' '}
+                          clips · {p.status === 'completed' ? 'Listo' : p.status}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        title="Eliminar proyecto"
+                        onClick={() => void deleteProject(p.id)}
+                        className="p-2 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-white/[0.06] cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
-      </header>
+      )}
 
       {/* TOAST / ERROR */}
       {(toast || storeError) && (
@@ -1178,7 +1182,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 Detectamos automáticamente la fuente de vídeo y los subtítulos para tu IA externa.
               </p>
             </div>
-            <div className="cs-stepper">
+            <div className="cs-stepper cs-stepper-2">
               <button
                 type="button"
                 className={`cs-step-btn ${mediaKind === 'movie' ? 'is-active' : ''}`}
@@ -1230,10 +1234,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <div className="space-y-2.5">
               {hits.length === 0 && (
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
-                  Populares ahora · 1 clic para empezar
+                  Populares ahora · desliza o toca para empezar
                 </p>
               )}
-              <div className="cs-search-grid">
+              <div className="cs-poster-rail">
                 {(hits.length > 0 ? hits : trendingHits).map((m) => (
                   <button
                     key={`${m.id}-${m.title}`}
@@ -2313,6 +2317,139 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               </div>
             )}
 
+            {/* Editable Mini-Timeline (Step 3) */}
+            {activeProject.scenes.length > 0 && (
+              <details className="cs-panel">
+                <summary className="text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2">
+                    <Film className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Mini-timeline editable ({activeProject.scenes.length} escenas)</span>
+                  </span>
+                  <span className="text-[11px] text-zinc-500">Toca para ajustar texto o cortes</span>
+                </summary>
+                <div className="pt-4 space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
+                  {activeProject.scenes.map((sc, sIdx) => {
+                    const isClip = Boolean(sc.keepOriginalDialogue && !sc.narrationText?.trim());
+                    return (
+                      <div
+                        key={sc.id}
+                        className="p-3 rounded-xl border space-y-2"
+                        style={{ background: 'var(--cs-bg)', borderColor: 'var(--cs-border)' }}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 text-[11px]">
+                            <span
+                              className={`px-2 py-0.5 rounded-full font-bold ${
+                                isClip
+                                  ? 'bg-amber-500/20 text-amber-300'
+                                  : 'bg-white/10 text-zinc-200'
+                              }`}
+                            >
+                              {isClip ? 'CLIP' : 'VOZ'} · #{sIdx + 1}
+                            </span>
+                            <span className="font-mono text-zinc-400 tabular-nums">
+                              {formatClock(sc.sourceStartSec)} ({sc.sourceDurationSec.toFixed(1)}s)
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              title="Adelantar inicio 0.5s"
+                              className="cs-btn cs-btn-sm"
+                              style={{ minHeight: 30, padding: '0 8px' }}
+                              onClick={() => {
+                                const updated = activeProject.scenes.map((item) =>
+                                  item.id === sc.id
+                                    ? {
+                                        ...item,
+                                        sourceStartSec: Math.max(0, Number((item.sourceStartSec - 0.5).toFixed(2))),
+                                      }
+                                    : item
+                                );
+                                void patchProject({ scenes: updated });
+                              }}
+                            >
+                              -0.5s
+                            </button>
+                            <button
+                              type="button"
+                              title="Retrasar inicio 0.5s"
+                              className="cs-btn cs-btn-sm"
+                              style={{ minHeight: 30, padding: '0 8px' }}
+                              onClick={() => {
+                                const updated = activeProject.scenes.map((item) =>
+                                  item.id === sc.id
+                                    ? {
+                                        ...item,
+                                        sourceStartSec: Number((item.sourceStartSec + 0.5).toFixed(2)),
+                                      }
+                                    : item
+                                );
+                                void patchProject({ scenes: updated });
+                              }}
+                            >
+                              +0.5s
+                            </button>
+                            <button
+                              type="button"
+                              title="Subir escena"
+                              disabled={sIdx === 0}
+                              className="cs-btn cs-btn-sm"
+                              style={{ minHeight: 30, padding: '0 8px' }}
+                              onClick={() => void moveScene(sc.id, 'left')}
+                            >
+                              ↑
+                            </button>
+                            <button
+                              type="button"
+                              title="Bajar escena"
+                              disabled={sIdx === activeProject.scenes.length - 1}
+                              className="cs-btn cs-btn-sm"
+                              style={{ minHeight: 30, padding: '0 8px' }}
+                              onClick={() => void moveScene(sc.id, 'right')}
+                            >
+                              ↓
+                            </button>
+                            <button
+                              type="button"
+                              title="Eliminar escena"
+                              className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 cursor-pointer"
+                              onClick={() => void deleteScene(sc.id)}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <input
+                          type="text"
+                          defaultValue={isClip ? sc.subtitleText || sc.dialogueLine || '' : sc.narrationText || ''}
+                          onBlur={(e) => {
+                            const nextVal = e.target.value.trim();
+                            const curVal = isClip
+                              ? (sc.subtitleText || sc.dialogueLine || '').trim()
+                              : (sc.narrationText || '').trim();
+                            if (nextVal === curVal) return;
+                            const updated = activeProject.scenes.map((item) =>
+                              item.id === sc.id
+                                ? isClip
+                                  ? { ...item, subtitleText: nextVal, dialogueLine: nextVal }
+                                  : { ...item, narrationText: nextVal, subtitleText: nextVal }
+                                : item
+                            );
+                            void patchProject({ scenes: updated });
+                            notify('Escena actualizada. Pulsa Re-render para aplicar.');
+                          }}
+                          placeholder={isClip ? 'Subtítulo de respaldo del clip…' : 'Texto del narrador…'}
+                          className="cs-input"
+                          style={{ padding: '7px 10px', fontSize: 13 }}
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </details>
+            )}
+
             {/* Optional Advanced Drawer: Visual Style & Whisper Subtitle Workbench */}
             <details className="cs-panel">
               <summary className="text-xs font-semibold text-zinc-300 hover:text-white cursor-pointer flex items-center gap-2">
@@ -2320,7 +2457,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 <span>Ajustes rápidos de estilo y banco de subtítulos Whisper</span>
               </summary>
               <div className="pt-4 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-zinc-400">Encuadre</label>
                     <select
@@ -2403,6 +2540,88 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           </div>
         </section>
       )}
+
+      {/* STICKY MOBILE THUMB DOCK (< 960px) */}
+      <div className="cs-mobile-dock">
+        {step === 'movie' && (
+          <button
+            type="button"
+            disabled={!chosenMovie}
+            className="cs-btn cs-btn-primary w-full"
+            onClick={() => {
+              triggerHaptic('light');
+              setStep('script');
+            }}
+          >
+            <span>{chosenMovie ? `Continuar con ${chosenMovie.title}` : 'Elige una película arriba'}</span>
+            {chosenMovie && <ArrowRight className="w-4 h-4 shrink-0" />}
+          </button>
+        )}
+        {step === 'script' && (
+          <>
+            <button
+              type="button"
+              disabled={!chosenMovie || downloadingPack !== null}
+              className="cs-btn shrink-0"
+              onClick={() => void handleDownloadPack('md')}
+            >
+              {downloadingPack === 'md' ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileText className="w-4 h-4" />
+              )}
+              <span>.MD</span>
+            </button>
+            <button
+              type="button"
+              disabled={parsedJsonState.kind !== 'valid' || importing || analyzing}
+              className="cs-btn cs-btn-primary flex-1"
+              onClick={() => void handleImportAndBuild()}
+            >
+              {importing || analyzing ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <FileJson className="w-4 h-4" />
+              )}
+              <span>{importing || analyzing ? 'Montando…' : 'Montar y Vídeos →'}</span>
+            </button>
+          </>
+        )}
+        {step === 'videos' && activeProject && (
+          isRendering ? (
+            <button
+              type="button"
+              className="cs-btn cs-btn-danger w-full"
+              onClick={() => void cancelRender()}
+            >
+              <Square className="w-3.5 h-3.5" />
+              <span>Cancelar ({Math.round(activeProject.progressPct || 0)}%)</span>
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                disabled={renderStarting}
+                className="cs-btn cs-btn-primary flex-1"
+                onClick={() => void startRender({ renderScope: 'all' })}
+              >
+                {renderStarting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Play className="w-4 h-4" />
+                )}
+                <span>Renderizar todo</span>
+              </button>
+              {activeProject.outputs.zipUrl && (
+                <a href={activeProject.outputs.zipUrl} download className="cs-btn shrink-0">
+                  <Download className="w-4 h-4" />
+                  <span>ZIP</span>
+                </a>
+              )}
+            </>
+          )
+        )}
+      </div>
 
       {/* QR Mobile Download Modal */}
       {qrModal && (
