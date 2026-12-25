@@ -19,6 +19,7 @@ export interface ProviderCircuitBucket {
   lastOutcomeAt: number;
   openUntil: number;
   halfOpenProbing: boolean;
+  halfOpenStartedAt?: number;
   lastError?: string;
 }
 
@@ -26,6 +27,7 @@ const DEFAULT_OPEN_COOLDOWN_MS = 5 * 60 * 1000;
 const MAX_OPEN_COOLDOWN_MS = 15 * 60 * 1000;
 const LIVE_OPEN_COOLDOWN_MS = 60 * 1000;
 const LIVE_MAX_OPEN_COOLDOWN_MS = 3 * 60 * 1000;
+const HALF_OPEN_LEASE_MS = 15_000;
 const FAILURE_THRESHOLD = 3;
 const EWMA_ALPHA = 0.25;
 
@@ -70,6 +72,7 @@ export function recordProviderOutcome(
     b.state = 'closed';
     b.openUntil = 0;
     b.halfOpenProbing = false;
+    b.halfOpenStartedAt = undefined;
     b.lastError = undefined;
     if (latencyMs > 0) {
       b.ewmaLatencyMs = Math.round(b.ewmaLatencyMs * (1 - EWMA_ALPHA) + latencyMs * EWMA_ALPHA);
@@ -104,6 +107,7 @@ export function recordProviderOutcome(
       b.state = 'open';
       b.openUntil = now + backoffMs;
       b.halfOpenProbing = false;
+      b.halfOpenStartedAt = undefined;
       if (previousState !== 'open') {
         emitStructuredLog({
           level: 'warn',
@@ -127,54 +131,47 @@ export function recordProviderOutcome(
   return { ...b };
 }
 
-export function isProviderCircuitOpen(bucketName: string, now = Date.now()): boolean {
-  const norm = String(bucketName || 'default').trim().toLowerCase();
-  const b = circuitStore.get(norm);
-  if (!b) return false;
+function tryAcquireHalfOpenProbe(b: ProviderCircuitBucket, now: number): boolean {
   if (b.state === 'open') {
-    if (now >= b.openUntil) {
-      b.state = 'half_open';
-      b.halfOpenProbing = false;
-      emitStructuredLog({
-        level: 'info',
-        component: 'stream',
-        message: 'provider_circuit_half_open_probe',
-        context: { bucket: b.bucket, lastError: b.lastError },
-      });
-      return false;
-    }
+    if (now < b.openUntil) return false;
+    b.state = 'half_open';
+    b.halfOpenProbing = true;
+    b.halfOpenStartedAt = now;
+    emitStructuredLog({
+      level: 'info',
+      component: 'stream',
+      message: 'provider_circuit_half_open_probe',
+      context: { bucket: b.bucket, lastError: b.lastError },
+    });
     return true;
   }
-  return false;
-}
-
-export function canAttemptProvider(bucketName: string, now = Date.now()): boolean {
-  const norm = String(bucketName || 'default').trim().toLowerCase();
-  const b = circuitStore.get(norm);
-  if (!b) return true;
-  if (b.state === 'closed') return true;
-  if (b.state === 'open') {
-    if (now >= b.openUntil) {
-      b.state = 'half_open';
-      b.halfOpenProbing = true;
-      emitStructuredLog({
-        level: 'info',
-        component: 'stream',
-        message: 'provider_circuit_half_open_probe',
-        context: { bucket: b.bucket, lastError: b.lastError },
-      });
-      return true;
-    }
-    return false;
-  }
   if (b.state === 'half_open') {
-    if (!b.halfOpenProbing) {
+    const leaseExpired =
+      b.halfOpenProbing &&
+      typeof b.halfOpenStartedAt === 'number' &&
+      now - b.halfOpenStartedAt >= HALF_OPEN_LEASE_MS;
+    if (!b.halfOpenProbing || leaseExpired) {
       b.halfOpenProbing = true;
+      b.halfOpenStartedAt = now;
       return true;
     }
     return false;
   }
   return true;
+}
+
+export function isProviderCircuitOpen(bucketName: string, now = Date.now()): boolean {
+  const norm = String(bucketName || 'default').trim().toLowerCase();
+  const b = circuitStore.get(norm);
+  if (!b || b.state === 'closed') return false;
+  return !tryAcquireHalfOpenProbe(b, now);
+}
+
+export function canAttemptProvider(bucketName: string, now = Date.now()): boolean {
+  const norm = String(bucketName || 'default').trim().toLowerCase();
+  const b = circuitStore.get(norm);
+  if (!b || b.state === 'closed') return true;
+  return tryAcquireHalfOpenProbe(b, now);
 }
 
 export function getProviderEwmaLatency(bucketName: string): number {

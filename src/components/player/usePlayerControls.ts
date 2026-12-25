@@ -403,7 +403,10 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
       return;
     }
     setCurrentTime(target);
-    onSyncAction('seek', { currentTime: target, isPlaying: !video.paused });
+    onSyncAction('seek', {
+      currentTime: target,
+      isPlaying: !video.paused || video.dataset.riffanVodSeekHold === '1',
+    });
   };
 
   const handleJumpToLive = (e?: React.MouseEvent) => {

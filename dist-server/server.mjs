@@ -9747,7 +9747,14 @@ function resolveDomainHeaderProfile(targetUrl, explicitHeaders) {
 }
 function enforceRangePolicy(targetUrl, headers2, opts) {
   const isM3u8 = opts?.isManifest || /\.m3u8(\?|$)/i.test(targetUrl);
-  const shouldStrip = Boolean(isM3u8 || opts?.stripRangeOnRetry);
+  let isRangeUnsafeHost = false;
+  try {
+    const hostname = new URL(targetUrl).hostname.toLowerCase();
+    isRangeUnsafeHost = /(?:^|\.)97bf1\.com$|(?:^|\.)vidaraa?\.[a-z]+$/i.test(hostname);
+  } catch {
+    isRangeUnsafeHost = false;
+  }
+  const shouldStrip = Boolean(isM3u8 || isRangeUnsafeHost || opts?.stripRangeOnRetry);
   const out = {};
   for (const [k, v] of Object.entries(headers2 || {})) {
     if (shouldStrip && k.toLowerCase() === "range") continue;
@@ -9834,7 +9841,7 @@ function isHostInteractiveActive(urlOrHost) {
   return state2 ? state2.activeInteractive > 0 : false;
 }
 function getHostLimit(host) {
-  if (/90\.163\.85\.113|sharkpro|vod4k|octopustv|2m2h|dana4kpro|activecdns|24tv|xurvani/i.test(
+  if (/90\.163\.85\.113|sharkpro|vod4k|octopustv|2m2h|dana4kpro|activecdns|24tv|xurvani|97bf1\.com|vidaraa?\.[a-z]+|ibra\.lat|vimeos\.net/i.test(
     host
   )) {
     return STRICT_PANEL_MAX_CONCURRENT;
@@ -11239,7 +11246,7 @@ var init_tlsFetch = __esm({
       pipelining: 1,
       connect: {
         lookup: cachedDnsLookup,
-        timeout: 8e3
+        timeout: 4500
       }
     });
     STREAMING_TLS_RELAX_PATTERNS = [
@@ -17063,6 +17070,7 @@ function recordProviderOutcome(bucketName, success, latencyMs = 150, errorReason
     b.state = "closed";
     b.openUntil = 0;
     b.halfOpenProbing = false;
+    b.halfOpenStartedAt = void 0;
     b.lastError = void 0;
     if (latencyMs > 0) {
       b.ewmaLatencyMs = Math.round(b.ewmaLatencyMs * (1 - EWMA_ALPHA) + latencyMs * EWMA_ALPHA);
@@ -17097,6 +17105,7 @@ function recordProviderOutcome(bucketName, success, latencyMs = 150, errorReason
       b.state = "open";
       b.openUntil = now + backoffMs;
       b.halfOpenProbing = false;
+      b.halfOpenStartedAt = void 0;
       if (previousState !== "open") {
         emitStructuredLog({
           level: "warn",
@@ -17118,25 +17127,42 @@ function recordProviderOutcome(bucketName, success, latencyMs = 150, errorReason
   }
   return { ...b };
 }
+function tryAcquireHalfOpenProbe(b, now) {
+  if (b.state === "open") {
+    if (now < b.openUntil) return false;
+    b.state = "half_open";
+    b.halfOpenProbing = true;
+    b.halfOpenStartedAt = now;
+    emitStructuredLog({
+      level: "info",
+      component: "stream",
+      message: "provider_circuit_half_open_probe",
+      context: { bucket: b.bucket, lastError: b.lastError }
+    });
+    return true;
+  }
+  if (b.state === "half_open") {
+    const leaseExpired = b.halfOpenProbing && typeof b.halfOpenStartedAt === "number" && now - b.halfOpenStartedAt >= HALF_OPEN_LEASE_MS;
+    if (!b.halfOpenProbing || leaseExpired) {
+      b.halfOpenProbing = true;
+      b.halfOpenStartedAt = now;
+      return true;
+    }
+    return false;
+  }
+  return true;
+}
 function isProviderCircuitOpen(bucketName, now = Date.now()) {
   const norm2 = String(bucketName || "default").trim().toLowerCase();
   const b = circuitStore.get(norm2);
-  if (!b) return false;
-  if (b.state === "open") {
-    if (now >= b.openUntil) {
-      b.state = "half_open";
-      b.halfOpenProbing = false;
-      emitStructuredLog({
-        level: "info",
-        component: "stream",
-        message: "provider_circuit_half_open_probe",
-        context: { bucket: b.bucket, lastError: b.lastError }
-      });
-      return false;
-    }
-    return true;
-  }
-  return false;
+  if (!b || b.state === "closed") return false;
+  return !tryAcquireHalfOpenProbe(b, now);
+}
+function canAttemptProvider(bucketName, now = Date.now()) {
+  const norm2 = String(bucketName || "default").trim().toLowerCase();
+  const b = circuitStore.get(norm2);
+  if (!b || b.state === "closed") return true;
+  return tryAcquireHalfOpenProbe(b, now);
 }
 function getThreeHourSlot(now = Date.now()) {
   return Math.floor(new Date(now).getUTCHours() / 3);
@@ -17192,7 +17218,7 @@ function listProviderHistoricalScores(now = Date.now()) {
     score: getProviderHistoricalScore(entry.providerId, entry.mode, now)
   }));
 }
-var DEFAULT_OPEN_COOLDOWN_MS, MAX_OPEN_COOLDOWN_MS, LIVE_OPEN_COOLDOWN_MS, LIVE_MAX_OPEN_COOLDOWN_MS, FAILURE_THRESHOLD, EWMA_ALPHA, circuitStore, historicalModeScores;
+var DEFAULT_OPEN_COOLDOWN_MS, MAX_OPEN_COOLDOWN_MS, LIVE_OPEN_COOLDOWN_MS, LIVE_MAX_OPEN_COOLDOWN_MS, HALF_OPEN_LEASE_MS, FAILURE_THRESHOLD, EWMA_ALPHA, circuitStore, historicalModeScores;
 var init_providerCircuitBreaker = __esm({
   "server/services/providerCircuitBreaker.ts"() {
     init_logger();
@@ -17200,6 +17226,7 @@ var init_providerCircuitBreaker = __esm({
     MAX_OPEN_COOLDOWN_MS = 15 * 60 * 1e3;
     LIVE_OPEN_COOLDOWN_MS = 60 * 1e3;
     LIVE_MAX_OPEN_COOLDOWN_MS = 3 * 60 * 1e3;
+    HALF_OPEN_LEASE_MS = 15e3;
     FAILURE_THRESHOLD = 3;
     EWMA_ALPHA = 0.25;
     circuitStore = /* @__PURE__ */ new Map();
@@ -29179,7 +29206,7 @@ async function probeChannelTrack(track, options) {
   let probeHostBucket = "";
   if (!options?.fetchImpl) {
     probeHostBucket = resolveProbeCircuitBucket(cleanUrl);
-    if (probeHostBucket && isProviderCircuitOpen(probeHostBucket)) {
+    if (probeHostBucket && !canAttemptProvider(probeHostBucket)) {
       return options?.previous ? { ...options.previous } : { status: "unknown", checkedAt: now, failCount: prevFails };
     }
   }
@@ -29302,10 +29329,11 @@ async function probeChannelTrack(track, options) {
             if (segUrl) {
               const segStepTimeout = Math.max(400, Math.min(1600, remainingMs()));
               const isTsSegment = /\.ts(\?|$)/i.test(segUrl);
-              const segHeaders = { ...headers2 };
+              const rawSegHeaders = { ...headers2 };
               if (!isTsSegment) {
-                segHeaders["Range"] = "bytes=0-4095";
+                rawSegHeaders["Range"] = "bytes=0-4095";
               }
+              const segHeaders = enforceRangePolicy(segUrl, rawSegHeaders);
               let segRes = await fetchFn(segUrl, {
                 method: "GET",
                 headers: segHeaders,
@@ -29425,6 +29453,7 @@ var init_channelHealthProbe = __esm({
     init_dvbTranscoder();
     init_proxyUtils();
     init_providerCircuitBreaker();
+    init_domainHeaderProfiles();
     init_futbolVivoService();
     init_streamStabilityTracker();
     DEFAULT_CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
@@ -71445,7 +71474,9 @@ function getHostKey(rawUrl) {
 }
 function isHostMarkedRangeUnsupported(rawUrl) {
   const host = getHostKey(rawUrl);
-  return Boolean(host && rangeUnsupportedHosts.get(host));
+  if (!host) return false;
+  if (KNOWN_RANGE_UNSAFE_HOST_RE.test(host)) return true;
+  return Boolean(rangeUnsupportedHosts.get(host));
 }
 function fetchSingleByteRange(targetUrl, headers2, start, end, timeoutMs, headerTimeoutMs, maxBytes, forceFreshSocket, signal) {
   return new Promise((resolve, reject) => {
@@ -71907,7 +71938,7 @@ async function fetchRangeAcceleratedBuffer(rawUrl, headers2, options = {}) {
     chunk0ElapsedMs: outcome.chunk0ElapsedMs
   };
 }
-var DEFAULT_MAX_BYTES2, DEFAULT_FIRST_CHUNK_BYTES, DEFAULT_ADDITIONAL_PARTS, DEFAULT_HEDGE_DELAY_MS, DEFAULT_CHUNK_TIMEOUT_MS, DEFAULT_HEADER_TIMEOUT_MS, rangeUnsupportedHosts, rangeVerifiedHosts, RangeUnsupportedError, rangeHttpAgent, rangeHttpsAgent;
+var DEFAULT_MAX_BYTES2, DEFAULT_FIRST_CHUNK_BYTES, DEFAULT_ADDITIONAL_PARTS, DEFAULT_HEDGE_DELAY_MS, DEFAULT_CHUNK_TIMEOUT_MS, DEFAULT_HEADER_TIMEOUT_MS, rangeUnsupportedHosts, rangeVerifiedHosts, RangeUnsupportedError, rangeHttpAgent, rangeHttpsAgent, KNOWN_RANGE_UNSAFE_HOST_RE;
 var init_rangeAcceleratedFetch = __esm({
   "server/routes/proxies/rangeAcceleratedFetch.ts"() {
     init_lruCache2();
@@ -71939,6 +71970,7 @@ var init_rangeAcceleratedFetch = __esm({
       maxFreeSockets: 12,
       rejectUnauthorized: false
     });
+    KNOWN_RANGE_UNSAFE_HOST_RE = /(?:^|\.)97bf1\.com$|(?:^|\.)vidaraa?\.[a-z]+$/i;
   }
 });
 
@@ -72164,14 +72196,18 @@ async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
   const segTimeoutMs = options?.timeoutMs ?? 3500;
   const isConcurrentVod = Boolean(options?.allowConcurrentVodPrefetch);
   let targetHost = "";
+  try {
+    targetHost = new URL(targetUrl).hostname.toLowerCase();
+  } catch {
+    targetHost = "";
+  }
+  const isStrictVodEdgeHost = Boolean(targetHost) && /(?:^|\.)97bf1\.com$|(?:^|\.)vidaraa?\.[a-z]+$|(?:^|\.)ibra\.lat$|(?:^|\.)vimeos\.net$/i.test(
+    targetHost
+  );
+  const hostMaxLookahead = isStrictVodEdgeHost ? 1 : MAX_LOOKAHEAD_PER_HOST;
   if (isConcurrentVod) {
-    try {
-      targetHost = new URL(targetUrl).hostname.toLowerCase();
-    } catch {
-      targetHost = "";
-    }
     const hostCount = targetHost ? activeLookaheadByHost.get(targetHost) ?? 0 : 0;
-    if (activeVodLookaheadCount >= MAX_CONCURRENT_VOD_LOOKAHEAD || targetHost && hostCount >= MAX_LOOKAHEAD_PER_HOST) {
+    if (activeVodLookaheadCount >= MAX_CONCURRENT_VOD_LOOKAHEAD || targetHost && hostCount >= hostMaxLookahead) {
       return;
     }
   }
@@ -72186,16 +72222,14 @@ async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
     try {
       await assertSafeProxyUrl(targetUrl);
       if (options?.signal?.aborted) return;
-      if (!isConcurrentVod) {
-        if (hasActiveInteractiveHostTraffic(targetUrl)) {
-          return;
-        }
-        releaseSlot = await acquireHostTrafficSlot(targetUrl, {
-          priority: "prefetch",
-          signal: options?.signal
-        });
-        if (options?.signal?.aborted) return;
+      if (!isConcurrentVod && hasActiveInteractiveHostTraffic(targetUrl)) {
+        return;
       }
+      releaseSlot = await acquireHostTrafficSlot(targetUrl, {
+        priority: "prefetch",
+        signal: options?.signal
+      });
+      if (options?.signal?.aborted) return;
       const profile = resolveDomainHeaderProfile(
         targetUrl,
         referer ? { Referer: referer } : void 0
@@ -72493,8 +72527,8 @@ function prewarmVodHlsPipeline(masterTargetUrl, masterText, masterBaseUrl, refer
       }
       if (!manifestCacheTtlMs(mediaBaseUrl, mediaBaseUrl, mediaText)) return;
       const isLiveRolling = !mediaText.includes("#EXT-X-ENDLIST") && /#EXT-X-MEDIA-SEQUENCE:/i.test(mediaText);
-      const allSegments = extractFirstMediaSegments(mediaText, mediaBaseUrl, isLiveRolling ? 64 : 2);
-      const targetSegments = isLiveRolling ? allSegments.slice(-2) : allSegments.slice(0, 2);
+      const allSegments = extractFirstMediaSegments(mediaText, mediaBaseUrl, isLiveRolling ? 64 : 1);
+      const targetSegments = isLiveRolling ? allSegments.slice(-2) : allSegments.slice(0, 1);
       if (targetSegments.length === 0) return;
       await Promise.allSettled(
         targetSegments.map(
@@ -81230,8 +81264,9 @@ async function handleTsProxy(req, res) {
       res.end(slice);
       return;
     }
+    const isUnexpectedPartialOnPlainGet = !req.headers.range && upstream.status === 206;
     const writeCommonHeaders = (clAdjust = 0) => {
-      res.status(upstream.status);
+      res.status(isUnexpectedPartialOnPlainGet ? 200 : upstream.status);
       applyProxyCorsHeaders(res, reqId);
       res.setHeader(
         "Content-Type",
@@ -81243,7 +81278,7 @@ async function handleTsProxy(req, res) {
           res.setHeader("Content-Length", String(numCl - clAdjust));
         }
       }
-      if (cr) res.setHeader("Content-Range", cr);
+      if (cr && !isUnexpectedPartialOnPlainGet) res.setHeader("Content-Range", cr);
       if (ar) res.setHeader("Accept-Ranges", ar);
     };
     const nodeStream = Readable4.fromWeb(upstream.body);

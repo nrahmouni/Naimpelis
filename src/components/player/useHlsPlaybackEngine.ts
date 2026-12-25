@@ -967,6 +967,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       let vodSeekFirstFragAtMs = 0;
       let vodSeekSpinnerTimer: ReturnType<typeof setTimeout> | null = null;
       let vodSeekReleaseTimer: ReturnType<typeof setTimeout> | null = null;
+      let vodSeekMaxHoldTimer: ReturnType<typeof setTimeout> | null = null;
       let vodSeekRescueTimer: ReturnType<typeof setTimeout> | null = null;
       let vodSeekRescueUsedForPos = -1;
 
@@ -978,6 +979,10 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         if (vodSeekReleaseTimer) {
           clearTimeout(vodSeekReleaseTimer);
           vodSeekReleaseTimer = null;
+        }
+        if (vodSeekMaxHoldTimer) {
+          clearTimeout(vodSeekMaxHoldTimer);
+          vodSeekMaxHoldTimer = null;
         }
         if (vodSeekRescueTimer) {
           clearTimeout(vodSeekRescueTimer);
@@ -1047,7 +1052,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         if (cancelled || videoState.isLive || hlsRef.current !== hls) return;
         const targetPos = Number.isFinite(video.currentTime) ? video.currentTime : 0;
         const ahead = computeBufferedAheadSeconds(video.buffered, targetPos, 0.25);
-        if (ahead >= 4.5 && video.readyState >= 3) {
+        if (ahead >= 3.5) {
           releaseVodSeekPrebuffer(false);
           return;
         }
@@ -1063,7 +1068,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         }, 220);
 
         // HLS.js #5887 post-seek cushion: briefly hold playback on unbuffered seeks so the
-        // player builds a 5.5s cushion (max 2.8s after first frame) instead of stuttering after 2s.
+        // player builds a 3.5s cushion (max 1.6s after first frag, max 3.0s absolute) without deadlocking.
         if (
           vodPrebufferReleased &&
           !video.ended &&
@@ -1079,10 +1084,34 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
               // ignore
             }
           }
+          // Absolute cap so riffanVodSeekHold can NEVER stay latched when bufferedAheadSec stays 0.0s,
+          // while keeping vodSeekRescueTimer armed in case the seek target still has zero data at 8.5s.
+          vodSeekMaxHoldTimer = setTimeout(() => {
+            vodSeekMaxHoldTimer = null;
+            if (vodSeekReleaseTimer) {
+              clearTimeout(vodSeekReleaseTimer);
+              vodSeekReleaseTimer = null;
+            }
+            const wasHeld = vodSeekPrebufferActive;
+            vodSeekPrebufferActive = false;
+            vodSeekFirstFragAtMs = 0;
+            delete video.dataset.riffanVodSeekHold;
+            if (
+              wasHeld &&
+              !cancelled &&
+              hlsRef.current === hls &&
+              video.dataset.riffanUserPaused !== '1' &&
+              latestVideoStateRef.current.isPlaying
+            ) {
+              if (video.paused) {
+                void startPlaybackSafely();
+              }
+            }
+          }, 3_000);
         }
 
-        // Bounded seek-stall rescue: if an unbuffered seek receives zero data after 8.5s,
-        // nudge hls.startLoad at the seek target once instead of hanging indefinitely.
+        // Bounded seek-stall rescue: if an unbuffered seek receives zero data after 8.5s and no
+        // main fragment is actively downloading, release hold and nudge hls.startLoad once.
         const seekPosBucket = Math.round(targetPos);
         vodSeekRescueTimer = setTimeout(() => {
           vodSeekRescueTimer = null;
@@ -1090,12 +1119,17 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
           if (video.dataset.riffanUserPaused === '1' || video.ended) return;
           const posNow = Number.isFinite(video.currentTime) ? video.currentTime : targetPos;
           const aheadNow = computeBufferedAheadSeconds(video.buffered, posNow, 0.25);
-          if (aheadNow < 0.5 && vodSeekRescueUsedForPos !== seekPosBucket) {
-            vodSeekRescueUsedForPos = seekPosBucket;
-            try {
-              hls.startLoad(posNow, true);
-            } catch {
-              // ignore
+          if (aheadNow < 0.5) {
+            releaseVodSeekPrebuffer(true);
+            const fragInFlight =
+              activeMainFragLoadStartMs > 0 && Date.now() - activeMainFragLoadStartMs < 7_000;
+            if (!fragInFlight && vodSeekRescueUsedForPos !== seekPosBucket) {
+              vodSeekRescueUsedForPos = seekPosBucket;
+              try {
+                hls.startLoad(posNow, true);
+              } catch {
+                // ignore
+              }
             }
           }
         }, 8_500);
@@ -2356,7 +2390,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR ||
             data.details === Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT
           ) {
-            if (video.paused || video.seeking || video.ended || video.readyState >= 3) return;
+            const pausedByUser = video.paused && video.dataset.riffanVodSeekHold !== '1';
+            if (pausedByUser || video.seeking || video.ended || video.readyState >= 3) return;
             if (pendingSwitch) return;
             if (!videoState.isLive) {
               const detailKey = String(data.details || 'unknown');

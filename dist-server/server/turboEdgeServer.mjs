@@ -3446,7 +3446,14 @@ function resolveDomainHeaderProfile(targetUrl, explicitHeaders) {
 }
 function enforceRangePolicy(targetUrl, headers, opts) {
   const isM3u8 = opts?.isManifest || /\.m3u8(\?|$)/i.test(targetUrl);
-  const shouldStrip = Boolean(isM3u8 || opts?.stripRangeOnRetry);
+  let isRangeUnsafeHost = false;
+  try {
+    const hostname = new URL(targetUrl).hostname.toLowerCase();
+    isRangeUnsafeHost = /(?:^|\.)97bf1\.com$|(?:^|\.)vidaraa?\.[a-z]+$/i.test(hostname);
+  } catch {
+    isRangeUnsafeHost = false;
+  }
+  const shouldStrip = Boolean(isM3u8 || isRangeUnsafeHost || opts?.stripRangeOnRetry);
   const out = {};
   for (const [k, v] of Object.entries(headers || {})) {
     if (shouldStrip && k.toLowerCase() === "range") continue;

@@ -12,7 +12,8 @@ import {
 export { isKnownDeadOrBrokenProviderStream, isProviderViewerActive, wasProviderSkippedActiveViewer };
 import { isDvbUpstreamCoolingDown } from '../routes/proxies/dvbTranscoder.ts';
 import { classifyStreamErrorReason } from '../routes/proxies/proxyUtils.ts';
-import { isProviderCircuitOpen, recordProviderOutcome } from './providerCircuitBreaker.ts';
+import { canAttemptProvider, isProviderCircuitOpen, recordProviderOutcome } from './providerCircuitBreaker.ts';
+import { enforceRangePolicy } from '../routes/proxies/domainHeaderProfiles.ts';
 import {
   fetchFutbolVivoSegment,
   resolveFutbolVivoManifest,
@@ -757,7 +758,7 @@ export async function probeChannelTrack(
   let probeHostBucket = '';
   if (!options?.fetchImpl) {
     probeHostBucket = resolveProbeCircuitBucket(cleanUrl);
-    if (probeHostBucket && isProviderCircuitOpen(probeHostBucket)) {
+    if (probeHostBucket && !canAttemptProvider(probeHostBucket)) {
       return options?.previous
         ? { ...options.previous }
         : { status: 'unknown', checkedAt: now, failCount: prevFails };
@@ -897,10 +898,11 @@ export async function probeChannelTrack(
             if (segUrl) {
               const segStepTimeout = Math.max(400, Math.min(1_600, remainingMs()));
               const isTsSegment = /\.ts(\?|$)/i.test(segUrl);
-              const segHeaders: Record<string, string> = { ...headers };
+              const rawSegHeaders: Record<string, string> = { ...headers };
               if (!isTsSegment) {
-                segHeaders['Range'] = 'bytes=0-4095';
+                rawSegHeaders['Range'] = 'bytes=0-4095';
               }
+              const segHeaders = enforceRangePolicy(segUrl, rawSegHeaders);
               let segRes = await fetchFn(segUrl, {
                 method: 'GET',
                 headers: segHeaders,
