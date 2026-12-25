@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildFfmpegHeadersArg,
   detectBarcaOrMadridMenFirstTeam,
   getGoalVaultLibrary,
   getGoalVaultMatchStatus,
   isValidGoalVaultClipId,
   listGoalVaultClips,
+  scoreRbtvChannelLabel,
   unwrapStreamUrlForGoalVault,
 } from './matchGoalVaultService.ts';
 
@@ -57,4 +59,22 @@ test('getGoalVaultMatchStatus, listGoalVaultClips, and getGoalVaultLibrary retur
   const lib = await getGoalVaultLibrary({ club: 'all' });
   assert.ok(lib.retentionHours >= 48, `Expected >=48h retention, got ${lib.retentionHours}h`);
   assert.equal(lib.autoTeams.length, 2);
+});
+
+test('buildFfmpegHeadersArg emits both Referer and Origin headers', () => {
+  const headers = buildFfmpegHeadersArg('https://zac21.superabbit77hd.xyz/embed/123');
+  assert.equal(
+    headers,
+    'Referer: https://zac21.superabbit77hd.xyz/embed/123\r\nOrigin: https://zac21.superabbit77hd.xyz\r\n'
+  );
+  assert.equal(buildFfmpegHeadersArg(''), null);
+  assert.equal(buildFfmpegHeadersArg('ftp://invalid.host'), null);
+});
+
+test('scoreRbtvChannelLabel ranks Movistar/DAZN Spanish feeds above generic feeds', () => {
+  const movistar2 = scoreRbtvChannelLabel('Movistar LaLiga 2 FHD');
+  const daznEs = scoreRbtvChannelLabel('DAZN LaLiga ES');
+  const generic = scoreRbtvChannelLabel('Stream 4 SD');
+  assert.ok(movistar2 > daznEs);
+  assert.ok(daznEs > generic);
 });

@@ -108,7 +108,10 @@ export function registerGoalVaultRoutes(app: express.Application): void {
         awayTeam: awayTeam || undefined,
       });
 
-    const status = getGoalVaultMatchStatus(matchKey);
+    const status = getGoalVaultMatchStatus(matchKey, {
+      homeTeam: homeTeam || undefined,
+      awayTeam: awayTeam || undefined,
+    });
     const clips = await listGoalVaultClips({
       matchKey,
       homeTeam: homeTeam || undefined,
