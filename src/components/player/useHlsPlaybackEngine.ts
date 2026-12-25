@@ -1457,7 +1457,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                   );
                 }
               }
-            }, videoState.isLive ? 4_500 : 5_000);
+            }, videoState.isLive ? 4_500 : fragLoadedCount === 0 ? 12_000 : 6_500);
           }
         }, videoState.isLive ? 7_500 : 6_500);
 
