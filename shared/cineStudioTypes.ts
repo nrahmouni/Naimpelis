@@ -500,6 +500,8 @@ export interface CineStudioRenderedViralClipOutput {
   tiktokHashtags?: string[];
   pinnedComment?: string;
   revealComment?: string;
+  captionSources?: string[];
+  skippedCutsCount?: number;
 }
 
 export interface CineStudioSocialCopy {

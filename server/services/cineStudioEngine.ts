@@ -12,6 +12,10 @@ import { captionGroupSize, formatTokensWrapped as wrapCaptionTokens, normalizeCa
 import { buildMotionLayerAss } from '../../shared/studioMotionLayers.ts';
 import type { MoviePlotContext } from './studioMovieContext.ts';
 import {
+  resolveClipDialogueCaptionCues,
+  type CineStudioCaptionSource,
+} from './cineStudioWhisperService.ts';
+import {
   buildDrawtextFilter,
   detectAudioPeakEnvelope,
   detectHorizontalActionPanRatio,
@@ -1303,6 +1307,7 @@ export function buildAssSubtitleDocument(opts: {
   };
   const emphasisAssHex = hexColorToAss(captionsConfig?.activeColor, baseStyleConfig.secondary);
   const resetPrimaryAssHex = hexColorToAss(captionsConfig?.primaryColor, baseStyleConfig.primary);
+  const clipPrimaryAssHex = hexColorToAss(captionsConfig?.primaryColor, '&H00F2F2F2');
   const dimmedAssHex = '&H00B8A394'; // muted slate for upcoming words in progressive_highlight
   const forceUppercasePreset =
     preset === 'mrbeast_style' || preset === 'word_pop' || preset === 'impact';
@@ -1318,7 +1323,7 @@ export function buildAssSubtitleDocument(opts: {
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Main,${fontName},${baseFontSize},${styleConfig.primary},${styleConfig.secondary},${styleConfig.outline},${styleConfig.back},-1,${italicFlag},0,0,100,100,${spacingVal},0,${styleConfig.borderStyle},${styleConfig.outlineW},${styleConfig.shadow},2,${marginL},${marginR},${marginV},1`,
-    `Style: ClipDialogue,${fontName},${clipFontSize},&H00F2F2F2,&H00F2F2F2,&H00000000,&H75000000,0,-1,0,0,100,100,0.4,0,1,3.2,1.6,2,${marginL},${marginR},${marginV},1`,
+    `Style: ClipDialogue,${fontName},${clipFontSize},${clipPrimaryAssHex},${emphasisAssHex},&H00000000,&H75000000,0,-1,0,0,100,100,0.4,0,1,3.2,1.6,2,${marginL},${marginR},${marginV},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -1378,9 +1383,53 @@ export function buildAssSubtitleDocument(opts: {
   for (const cue of cues) {
     if (cue.endSec <= cue.startSec) continue;
 
-    // Secondary style for original movie dialogue inside "clip" segments
+    // Secondary style for original movie dialogue inside "clip" segments:
+    // Use crisp wrapped word-level karaoke highlighting without bold-weight jitter.
     if (cue.isClipDialogue || opts.isClipDialogue) {
-      const clipLines = wrapTextLines(cue.text, Math.max(16, Math.floor(usableWidthPx / (clipFontSize * 0.54))));
+      const clipCharLimit = Math.max(16, Math.floor(usableWidthPx / (clipFontSize * 0.54)));
+      if (cue.words && cue.words.length > 0 && usesDiscreteWordHighlight) {
+        const cleanClipWords = cue.words
+          .map((w) => ({ ...w, text: w.text.trim() }))
+          .filter((w) => w.text.length > 0 && Number.isFinite(w.startSec) && Number.isFinite(w.endSec));
+        if (cleanClipWords.length > 0) {
+          const clipWrappedLines = wrapTextLines(
+            cleanClipWords.map((w) => w.text).join(' '),
+            clipCharLimit
+          );
+          const clipLineBreaks = new Set<number>();
+          if (clipWrappedLines.length > 1) {
+            let wordCursor = 0;
+            for (let li = 0; li < clipWrappedLines.length - 1; li += 1) {
+              const count = clipWrappedLines[li].split(/\s+/).filter(Boolean).length;
+              wordCursor += count;
+              if (wordCursor > 0) clipLineBreaks.add(wordCursor - 1);
+            }
+          }
+          for (let wi = 0; wi < cleanClipWords.length; wi += 1) {
+            const activeWord = cleanClipWords[wi];
+            const wStart = Math.max(cue.startSec, activeWord.startSec);
+            const nextWStart =
+              wi + 1 < cleanClipWords.length ? cleanClipWords[wi + 1].startSec : cue.endSec;
+            const wEnd = Math.min(cue.endSec, Math.max(activeWord.endSec, nextWStart));
+            if (wEnd <= wStart + 0.02) continue;
+            const renderedWords = cleanClipWords
+              .map((w, idx) => {
+                const safeTok = escapeAssText(w.text);
+                const sep = idx === 0 ? '' : clipLineBreaks.has(idx - 1) ? '\\N' : ' ';
+                if (idx === wi) {
+                  return `${sep}{\\c${emphasisAssHex}&\\fscx105\\fscy105\\t(0,65,\\fscx100\\fscy100)}${safeTok}{\\c${clipPrimaryAssHex}&}`;
+                }
+                return `${sep}{\\c${clipPrimaryAssHex}&}${safeTok}`;
+              })
+              .join('');
+            const start = formatAssTime(wStart);
+            const end = formatAssTime(wEnd);
+            events.push(`Dialogue: 0,${start},${end},ClipDialogue,,0,0,0,,${renderedWords}`);
+          }
+          continue;
+        }
+      }
+      const clipLines = wrapTextLines(cue.text, clipCharLimit);
       if (clipLines.length === 0) continue;
       const start = formatAssTime(cue.startSec);
       const end = formatAssTime(cue.endSec);
@@ -2633,17 +2682,43 @@ export function snapClipWindowToSrtCues(opts: {
   maxExtendSec?: number;
   sourceDurationSec?: number;
 }): { startSec: number; endSec: number; snapped: boolean } {
-  const preRoll = Math.max(0, opts.preRollSec ?? 0.14);
-  const postRoll = Math.max(0, opts.postRollSec ?? 0.2);
-  const maxExtend = Math.max(0.2, opts.maxExtendSec ?? 1.8);
-  const rawStart = Math.max(0, opts.startSec);
-  const rawEnd = Math.max(rawStart + 0.5, opts.endSec);
+  const preRoll = Math.max(0, Number.isFinite(opts.preRollSec) ? (opts.preRollSec ?? 0.14) : 0.14);
+  const postRoll = Math.max(0, Number.isFinite(opts.postRollSec) ? (opts.postRollSec ?? 0.2) : 0.2);
+  const maxExtend = Math.max(0.2, Number.isFinite(opts.maxExtendSec) ? (opts.maxExtendSec ?? 1.8) : 1.8);
+  const sourceDurationBound =
+    typeof opts.sourceDurationSec === 'number' &&
+    Number.isFinite(opts.sourceDurationSec) &&
+    opts.sourceDurationSec > 1
+      ? opts.sourceDurationSec
+      : undefined;
+  const maxAllowedEnd = sourceDurationBound ?? Number.POSITIVE_INFINITY;
+  const safeInputStart = Number.isFinite(opts.startSec) ? Math.max(0, opts.startSec) : 0;
+  const rawStart =
+    sourceDurationBound !== undefined
+      ? Math.min(safeInputStart, Math.max(0, maxAllowedEnd - 0.6))
+      : safeInputStart;
+  const safeInputEnd = Number.isFinite(opts.endSec) ? opts.endSec : rawStart + 0.6;
+  const rawEnd = Math.min(maxAllowedEnd, Math.max(rawStart + 0.5, safeInputEnd));
   if (!opts.cues || opts.cues.length === 0) {
-    return { startSec: rawStart, endSec: rawEnd, snapped: false };
+    return {
+      startSec: Number(rawStart.toFixed(3)),
+      endSec: Number(rawEnd.toFixed(3)),
+      snapped: false,
+    };
   }
-  const overlapping = opts.cues.filter((c) => c.endSec > rawStart + 0.05 && c.startSec < rawEnd - 0.05);
+  const overlapping = opts.cues.filter(
+    (c) =>
+      Number.isFinite(c.startSec) &&
+      Number.isFinite(c.endSec) &&
+      c.endSec > rawStart + 0.05 &&
+      c.startSec < rawEnd - 0.05
+  );
   if (overlapping.length === 0) {
-    return { startSec: rawStart, endSec: rawEnd, snapped: false };
+    return {
+      startSec: Number(rawStart.toFixed(3)),
+      endSec: Number(rawEnd.toFixed(3)),
+      snapped: false,
+    };
   }
   const first = overlapping[0];
   const last = overlapping[overlapping.length - 1];
@@ -2656,15 +2731,12 @@ export function snapClipWindowToSrtCues(opts: {
     snapped = true;
   }
   if (last.endSec > rawEnd && last.endSec - rawEnd <= maxExtend) {
-    nextEnd = last.endSec + postRoll;
-    if (opts.sourceDurationSec && opts.sourceDurationSec > 1) {
-      nextEnd = Math.min(opts.sourceDurationSec, nextEnd);
-    }
+    nextEnd = Math.min(maxAllowedEnd, last.endSec + postRoll);
     snapped = true;
   }
   return {
     startSec: Number(nextStart.toFixed(3)),
-    endSec: Number(Math.max(nextStart + 0.6, nextEnd).toFixed(3)),
+    endSec: Number(Math.min(maxAllowedEnd, Math.max(nextStart + 0.6, nextEnd)).toFixed(3)),
     snapped,
   };
 }
@@ -3214,6 +3286,7 @@ export async function renderCineStudioSceneClip(opts: {
   cropApplied?: boolean;
   degradedFallback?: boolean;
   fallbackStage?: string;
+  captionSource?: CineStudioCaptionSource;
   errorReason?: string;
 }> {
   const effectiveThreads =
@@ -3632,14 +3705,6 @@ export async function renderCineStudioSceneClip(opts: {
     }
   }
 
-  // For original dialogue clips, detect actual speech onset on local input so dialogue captions align with actor voice
-  let clipSpeechOnsetSec = 0;
-  if (opts.scene.keepOriginalDialogue && inputIsLocal && srcHasAudio) {
-    clipSpeechOnsetSec = await detectSpeechOnsetSec(inputForFilter, Math.min(2.2, finalTargetDur * 0.4)).catch(
-      () => 0
-    );
-  }
-
   // Probe average scene luminance on local input so dark night scenes receive a subtle shadow lift
   const avgSceneLuma = inputIsLocal
     ? await probeAverageLumaAtScene(inputForFilter, preparedLocal ? localSeekOffsetSec : effectiveStart).catch(
@@ -3648,130 +3713,174 @@ export async function renderCineStudioSceneClip(opts: {
     : null;
   const needsNightShadowLift = avgSceneLuma !== null && avgSceneLuma < 55;
 
-  // Build ASS subtitle file for BOTH narrator scenes and original movie dialogue clips (using ClipDialogue style for clips)
+  // Build ASS subtitle file for BOTH narrator scenes (TTS word boundaries) and original movie dialogue clips
+  // (3-tier direct audio subtitling: whisper.cpp / FFmpeg whisper -> silencedetect-refined SRT -> audio-onset alignment).
   const assPath = path.join(opts.workDir, `sub_${opts.scene.id}.ass`);
   let hasAss = false;
+  let clipSpeechOnsetSec = 0;
+  let resolvedCaptionSource: CineStudioCaptionSource | undefined = narAudioPath
+    ? 'tts_word_boundary'
+    : undefined;
+
   if (opts.project.subtitlePreset !== 'none') {
     const isClipDlg = Boolean(opts.scene.keepOriginalDialogue);
     const shouldCensor = Boolean(
       opts.project.tiktokCensorSubtitles || opts.project.viralTemplate === 'sigma_bio_funnel'
     );
 
-    // Match calibrated SRT cues directly inside original-dialogue clips when available
-    const clipEndSourceSec = effectiveStart + finalTargetDur * speed;
-    const matchedSrtCues =
-      isClipDlg && Array.isArray(opts.dialogueCues) && opts.dialogueCues.length > 0
-        ? opts.dialogueCues
-            .filter((c) => c.endSec > effectiveStart + 0.08 && c.startSec < clipEndSourceSec - 0.08)
-            .map((c): AssCueInput => {
-              const relStart = Math.max(0.05, (c.startSec - effectiveStart) / speed);
-              const relEnd = Math.min(finalTargetDur - 0.08, (c.endSec - effectiveStart) / speed);
-              const text = shouldCensor ? censorSubtitleForTikTok(c.text) : c.text;
-              return {
-                startSec: Number(relStart.toFixed(3)),
-                endSec: Number(Math.max(relStart + 0.35, relEnd).toFixed(3)),
-                text,
-                isClipDialogue: true,
-              };
-            })
-            .filter((c) => c.endSec > c.startSec && c.text.trim().length > 0)
-        : [];
+    if (isClipDlg) {
+      // Match calibrated SRT cues directly inside original-dialogue clips when available
+      const clipEndSourceSec = effectiveStart + finalTargetDur * speed;
+      const matchedSrtCues =
+        Array.isArray(opts.dialogueCues) && opts.dialogueCues.length > 0
+          ? opts.dialogueCues
+              .filter((c) => c.endSec > effectiveStart + 0.08 && c.startSec < clipEndSourceSec - 0.08)
+              .map((c): AssCueInput => {
+                const relStart = Math.max(0.05, (c.startSec - effectiveStart) / speed);
+                const relEnd = Math.min(finalTargetDur - 0.08, (c.endSec - effectiveStart) / speed);
+                const text = shouldCensor ? censorSubtitleForTikTok(c.text) : c.text;
+                return {
+                  startSec: Number(relStart.toFixed(3)),
+                  endSec: Number(Math.max(relStart + 0.35, relEnd).toFixed(3)),
+                  text,
+                  isClipDialogue: true,
+                };
+              })
+              .filter((c) => c.endSec > c.startSec && c.text.trim().length > 0)
+          : [];
 
-    const rawUncensoredText = (
-      (isClipDlg
-        ? opts.scene.subtitleText || opts.scene.dialogueLine || ''
-        : opts.scene.subtitleText ||
-          opts.scene.narrationText ||
-          (opts.project.editorialEvidence ? '' : opts.scene.actTitle)) || ''
-    ).trim();
+      const fallbackClipText = String(opts.scene.subtitleText || opts.scene.dialogueLine || '').trim();
+      const maxDlgWords = Math.max(
+        2,
+        Math.min(4, opts.project.captionsConfig?.maxWordsPerBlock || 3)
+      );
+      const resolvedDlg = await resolveClipDialogueCaptionCues({
+        inputPath: inputForFilter,
+        isLocalInput: inputIsLocal,
+        srcHasAudio,
+        seekSec: preparedLocal ? localSeekOffsetSec : effectiveStart,
+        accurateSeek: preparedLocal,
+        sourceDurSec: finalTargetDur * speed,
+        finalTargetDurSec: finalTargetDur,
+        playbackRate: speed,
+        audioLang: 'auto',
+        workDir: opts.workDir,
+        fileStem: String(opts.scene.id),
+        matchedSrtCues,
+        fallbackText: fallbackClipText,
+        maxWordsPerChunk: maxDlgWords,
+        censorFn: shouldCensor ? censorSubtitleForTikTok : undefined,
+        threads: effectiveThreads,
+        signal: opts.signal,
+      });
 
-    if (matchedSrtCues.length > 0 || rawUncensoredText) {
-      const rawCaptionText = shouldCensor
-        ? censorSubtitleForTikTok(rawUncensoredText)
-        : rawUncensoredText;
+      clipSpeechOnsetSec = resolvedDlg.onsetSec;
+      resolvedCaptionSource = resolvedDlg.captionSource;
 
-      const subLeadOffsetSec = isClipDlg
-        ? Math.max(0, clipSpeechOnsetSec)
-        : narAudioPath
+      if (resolvedDlg.cues.length > 0) {
+        const assDoc = buildAssSubtitleDocument({
+          cues: resolvedDlg.cues,
+          preset: opts.project.subtitlePreset,
+          width: targetW,
+          height: targetH,
+          captionsConfig: opts.project.captionsConfig,
+          isClipDialogue: true,
+        });
+        if (assDoc) {
+          await fs.promises.writeFile(assPath, assDoc, 'utf8');
+          hasAss = fs.existsSync(assPath);
+        }
+      }
+    } else {
+      const rawUncensoredText = (
+        opts.scene.subtitleText ||
+        opts.scene.narrationText ||
+        (opts.project.editorialEvidence ? '' : opts.scene.actTitle) ||
+        ''
+      ).trim();
+
+      if (rawUncensoredText) {
+        const rawCaptionText = shouldCensor
+          ? censorSubtitleForTikTok(rawUncensoredText)
+          : rawUncensoredText;
+
+        if (!narAudioPath && inputIsLocal && srcHasAudio) {
+          clipSpeechOnsetSec = await detectSpeechOnsetSec(
+            inputForFilter,
+            Math.min(2.2, finalTargetDur * 0.4)
+          ).catch(() => 0);
+        }
+
+        const subLeadOffsetSec = narAudioPath
           ? Math.max(coldOpenOffsetSec, narDelaySec)
           : Math.max(coldOpenOffsetSec, clipSpeechOnsetSec);
 
-      const hasRealWordTimestamps = Boolean(
-        !isClipDlg && opts.scene.wordTimestamps && opts.scene.wordTimestamps.length > 0 && narAudioPath
-      );
-      const baseWords = hasRealWordTimestamps
-        ? opts.scene.wordTimestamps!.map((w) => ({
-            startSec: Number((w.startSec / narAtempoRatio).toFixed(3)),
-            endSec: Number((w.endSec / narAtempoRatio).toFixed(3)),
-            text: shouldCensor ? censorSubtitleForTikTok(w.text) : w.text,
-          }))
-        : rawCaptionText
-          ? estimateWordTimestampsProportional(
-              rawCaptionText,
-              Math.max(1.2, finalTargetDur - subLeadOffsetSec - 0.18)
-            )
-          : [];
+        const hasRealWordTimestamps = Boolean(
+          opts.scene.wordTimestamps && opts.scene.wordTimestamps.length > 0 && narAudioPath
+        );
+        const baseWords = hasRealWordTimestamps
+          ? opts.scene.wordTimestamps!.map((w) => ({
+              startSec: Number((w.startSec / narAtempoRatio).toFixed(3)),
+              endSec: Number((w.endSec / narAtempoRatio).toFixed(3)),
+              text: shouldCensor ? censorSubtitleForTikTok(w.text) : w.text,
+            }))
+          : rawCaptionText
+            ? estimateWordTimestampsProportional(
+                rawCaptionText,
+                Math.max(1.2, finalTargetDur - subLeadOffsetSec - 0.18)
+              )
+            : [];
 
-      const activeWords =
-        subLeadOffsetSec > 0 && baseWords.length > 0
-          ? baseWords.map((w) => {
-              if (narAudioPath && !isClipDlg) {
+        const activeWords =
+          subLeadOffsetSec > 0 && baseWords.length > 0
+            ? baseWords.map((w) => {
+                if (narAudioPath) {
+                  return {
+                    text: w.text,
+                    startSec: Number(Math.min(finalTargetDur - 0.12, subLeadOffsetSec + w.startSec).toFixed(3)),
+                    endSec: Number(Math.min(finalTargetDur - 0.04, subLeadOffsetSec + w.endSec).toFixed(3)),
+                  };
+                }
+                const totalBaseDur = Math.max(0.8, baseWords[baseWords.length - 1].endSec);
+                const availDur = Math.max(1.0, finalTargetDur - subLeadOffsetSec - 0.15);
+                const scale = availDur / totalBaseDur;
                 return {
                   text: w.text,
-                  startSec: Number(Math.min(finalTargetDur - 0.12, subLeadOffsetSec + w.startSec).toFixed(3)),
-                  endSec: Number(Math.min(finalTargetDur - 0.04, subLeadOffsetSec + w.endSec).toFixed(3)),
+                  startSec: Number((subLeadOffsetSec + w.startSec * scale).toFixed(3)),
+                  endSec: Number((subLeadOffsetSec + w.endSec * scale).toFixed(3)),
                 };
-              }
-              const totalBaseDur = Math.max(0.8, baseWords[baseWords.length - 1].endSec);
-              const availDur = Math.max(1.0, finalTargetDur - subLeadOffsetSec - 0.15);
-              const scale = availDur / totalBaseDur;
-              return {
-                text: w.text,
-                startSec: Number((subLeadOffsetSec + w.startSec * scale).toFixed(3)),
-                endSec: Number((subLeadOffsetSec + w.endSec * scale).toFixed(3)),
-              };
-            })
-          : baseWords;
+              })
+            : baseWords;
 
-      const chunkSize = isClipDlg
-        ? 5
-        : opts.project.subtitlePreset === 'single_word_flash'
-          ? 1
-          : opts.project.captionsConfig?.maxWordsPerBlock ||
-            (configuredExportProfile !== 'classic' ? 2 : captionGroupSize(opts.project.subtitlePreset));
-      const baseOffsetSec = hasRealWordTimestamps ? 0.0 : 0.03;
-      const cues: AssCueInput[] = isClipDlg
-        ? matchedSrtCues.length > 0
-          ? matchedSrtCues
-          : [
-              {
-                startSec: Math.max(0.05, subLeadOffsetSec),
-                endSec: Math.max(subLeadOffsetSec + 1.0, finalTargetDur - 0.1),
-                text: rawCaptionText,
-                isClipDialogue: true,
-              },
-            ]
-        : activeWords.length > 0
-          ? chunkWordsForDynamicCaptions(activeWords, baseOffsetSec, chunkSize)
-          : [
-              {
-                startSec: Math.max(0.1, subLeadOffsetSec),
-                endSec: Math.max(subLeadOffsetSec + 1.2, finalTargetDur - 0.15),
-                text: rawCaptionText,
-              },
-            ];
-      const assDoc = buildAssSubtitleDocument({
-        cues,
-        preset: opts.project.subtitlePreset,
-        width: targetW,
-        height: targetH,
-        emphasisWords: isClipDlg ? undefined : opts.scene.emphasisWords,
-        captionsConfig: opts.project.captionsConfig,
-        isClipDialogue: isClipDlg,
-      });
-      if (assDoc) {
-        await fs.promises.writeFile(assPath, assDoc, 'utf8');
-        hasAss = fs.existsSync(assPath);
+        const chunkSize =
+          opts.project.subtitlePreset === 'single_word_flash'
+            ? 1
+            : opts.project.captionsConfig?.maxWordsPerBlock ||
+              (configuredExportProfile !== 'classic' ? 2 : captionGroupSize(opts.project.subtitlePreset));
+        const baseOffsetSec = hasRealWordTimestamps ? 0.0 : 0.03;
+        const cues: AssCueInput[] =
+          activeWords.length > 0
+            ? chunkWordsForDynamicCaptions(activeWords, baseOffsetSec, chunkSize)
+            : [
+                {
+                  startSec: Math.max(0.1, subLeadOffsetSec),
+                  endSec: Math.max(subLeadOffsetSec + 1.2, finalTargetDur - 0.15),
+                  text: rawCaptionText,
+                },
+              ];
+        const assDoc = buildAssSubtitleDocument({
+          cues,
+          preset: opts.project.subtitlePreset,
+          width: targetW,
+          height: targetH,
+          emphasisWords: opts.scene.emphasisWords,
+          captionsConfig: opts.project.captionsConfig,
+          isClipDialogue: false,
+        });
+        if (assDoc) {
+          await fs.promises.writeFile(assPath, assDoc, 'utf8');
+          hasAss = fs.existsSync(assPath);
+        }
       }
     }
   }
@@ -4559,6 +4668,7 @@ export async function renderCineStudioSceneClip(opts: {
         cropApplied: Boolean(detectedBlackBarCrop),
         degradedFallback: succeededDegraded,
         fallbackStage: succeededDegraded ? succeededStageLabel : undefined,
+        captionSource: resolvedCaptionSource,
       };
     }
   } finally {
@@ -4578,6 +4688,7 @@ export async function renderCineStudioSceneClip(opts: {
     cropApplied: Boolean(detectedBlackBarCrop),
     degradedFallback: succeededDegraded,
     fallbackStage: succeededDegraded ? succeededStageLabel : undefined,
+    captionSource: resolvedCaptionSource,
     errorReason: finalIntegrity.ok ? undefined : lastErrorReason || finalIntegrity.reason,
   };
 }
@@ -6058,6 +6169,9 @@ export async function renderViralClipStandalone(opts: {
   sizeBytes: number;
   width: number;
   height: number;
+  captionSources?: CineStudioCaptionSource[];
+  skippedCutsCount?: number;
+  warnings?: string[];
   errorReason?: string;
 }> {
   const safeId = String(opts.clip.id || 'vc1').replace(/[^a-zA-Z0-9_-]/g, '_');
@@ -6079,6 +6193,7 @@ export async function renderViralClipStandalone(opts: {
 
   const renderedSegments: string[] = [];
   const clipRangesSec: Array<{ startSec: number; endSec: number; isClipDialogue: boolean }> = [];
+  const captionSources = new Set<CineStudioCaptionSource>();
   let timelineCursorSec = 0;
 
   try {
@@ -6163,19 +6278,30 @@ export async function renderViralClipStandalone(opts: {
       }
     }
 
-    // Render each explosive cut with synced SRT dialogue & smart crop
+    // Render each explosive cut with 3-tier direct audio subtitling & smart crop
+    let hookCardRendered = hasRenderedIntro;
+    let skippedCutsCount = 0;
+    const warnings: string[] = [];
     for (let idx = 0; idx < opts.clip.cuts.length; idx += 1) {
       if (opts.signal?.aborted) break;
       const cut = opts.clip.cuts[idx];
+      const safeRawStart = Number.isFinite(cut.startSec) ? Math.max(0, cut.startSec) : 0;
+      const safeRawEnd =
+        Number.isFinite(cut.endSec) && cut.endSec > safeRawStart + 1.0
+          ? cut.endSec
+          : safeRawStart + 8.0;
       const snapped = snapClipWindowToSrtCues({
-        startSec: cut.startSec,
-        endSec: cut.endSec,
+        startSec: safeRawStart,
+        endSec: safeRawEnd,
         cues: opts.dialogueCues,
         sourceDurationSec: opts.project.analysis?.sourceDurationSec,
       });
       const cutDur = Math.max(2.2, Math.min(45, snapped.endSec - snapped.startSec));
       const cutSceneId = hasRenderedIntro ? `${safeId}_cut_${idx + 2}` : `${safeId}_s${idx + 1}`;
       const cutDialogue = cut.dialogue || opts.clip.dialogueSummary || '';
+      const rawRate = cut.playbackRate ?? opts.project.clipPlaybackRate ?? 1.04;
+      const safeCutSpeed = Number.isFinite(rawRate) ? Math.max(0.75, Math.min(1.5, rawRate)) : 1.04;
+      const wantsHookCard = !hookCardRendered;
       const cutScene: CineStudioSceneClip = {
         id: cutSceneId,
         partIndex: 0,
@@ -6184,7 +6310,7 @@ export async function renderViralClipStandalone(opts: {
         sourceDurationSec: cutDur,
         trimInSec: 0,
         trimOutSec: 0,
-        speed: cut.playbackRate || opts.project.clipPlaybackRate || 1.04,
+        speed: safeCutSpeed,
         transition: 'cut',
         narrationText: '',
         subtitleText: cutDialogue,
@@ -6199,31 +6325,51 @@ export async function renderViralClipStandalone(opts: {
         focus: cut.focus,
       };
       const cutOut = path.join(clipWorkDir, `${safeId}_cut_${idx}.mp4`);
-      const res = await renderCineStudioSceneClip({
-        sourceUrl: opts.sourceUrl,
-        headersArgs: opts.headersArgs,
-        hlsTimeline: opts.hlsTimeline,
-        scene: cutScene,
-        project: { ...virtualProject, scenes: [cutScene] },
-        workDir: clipWorkDir,
-        outputPath: cutOut,
-        ffmpegThreads: opts.ffmpegThreads,
-        dialogueCues: opts.dialogueCues,
-        hookTitleOverride: !hasRenderedIntro && idx === 0 ? opts.clip.hookTitle : undefined,
-        skipHookCard: hasRenderedIntro || idx > 0,
-        hlsSegmentCache: opts.hlsSegmentCache,
-        sourceSpecCache: opts.sourceSpecCache,
-        sourceCropCache: opts.sourceCropCache,
-        signal: opts.signal,
-      });
-      if (res.ok && fs.existsSync(cutOut)) {
-        renderedSegments.push(cutOut);
-        clipRangesSec.push({
-          startSec: timelineCursorSec,
-          endSec: timelineCursorSec + res.durationSec,
-          isClipDialogue: true,
+      try {
+        const res = await renderCineStudioSceneClip({
+          sourceUrl: opts.sourceUrl,
+          headersArgs: opts.headersArgs,
+          hlsTimeline: opts.hlsTimeline,
+          scene: cutScene,
+          project: { ...virtualProject, scenes: [cutScene] },
+          workDir: clipWorkDir,
+          outputPath: cutOut,
+          ffmpegThreads: opts.ffmpegThreads,
+          dialogueCues: opts.dialogueCues,
+          hookTitleOverride: wantsHookCard ? opts.clip.hookTitle : undefined,
+          skipHookCard: !wantsHookCard,
+          hlsSegmentCache: opts.hlsSegmentCache,
+          sourceSpecCache: opts.sourceSpecCache,
+          sourceCropCache: opts.sourceCropCache,
+          signal: opts.signal,
         });
-        timelineCursorSec += res.durationSec;
+        if (res.ok && fs.existsSync(cutOut)) {
+          renderedSegments.push(cutOut);
+          if (wantsHookCard) hookCardRendered = true;
+          if (res.captionSource) captionSources.add(res.captionSource);
+          clipRangesSec.push({
+            startSec: timelineCursorSec,
+            endSec: timelineCursorSec + res.durationSec,
+            isClipDialogue: true,
+          });
+          timelineCursorSec += res.durationSec;
+        } else {
+          skippedCutsCount += 1;
+          const reason = res.errorReason || 'cut_render_failed';
+          warnings.push(`Cut #${idx + 1} skipped (${reason})`);
+          logger.warn(
+            { clipId: safeId, cutIdx: idx, reason },
+            'cinestudio_viral_clip_cut_skipped'
+          );
+        }
+      } catch (cutErr) {
+        skippedCutsCount += 1;
+        const reason = (cutErr as Error)?.message || 'cut_render_error';
+        warnings.push(`Cut #${idx + 1} failed (${reason})`);
+        logger.warn(
+          { clipId: safeId, cutIdx: idx, err: reason },
+          'cinestudio_viral_clip_cut_failed'
+        );
       }
     }
 
@@ -6234,6 +6380,8 @@ export async function renderViralClipStandalone(opts: {
         sizeBytes: 0,
         width: 0,
         height: 0,
+        ...(skippedCutsCount > 0 ? { skippedCutsCount } : {}),
+        ...(warnings.length > 0 ? { warnings } : {}),
         errorReason: 'no_rendered_cuts',
       };
     }
@@ -6277,6 +6425,9 @@ export async function renderViralClipStandalone(opts: {
       sizeBytes: integrity.sizeBytes,
       width: integrity.spec?.width || 720,
       height: integrity.spec?.height || 1280,
+      ...(captionSources.size > 0 ? { captionSources: Array.from(captionSources) } : {}),
+      ...(skippedCutsCount > 0 ? { skippedCutsCount } : {}),
+      ...(warnings.length > 0 ? { warnings } : {}),
       ...(integrity.reason ? { errorReason: integrity.reason } : {}),
     };
   } finally {

@@ -59,6 +59,13 @@ import {
 } from '../services/cineStudioProjectService.ts';
 import { hasCineStudioZipOutputs } from '../services/cineStudioEngine.ts';
 import {
+  downloadAllowlistedWhisperModel,
+  getTranscriberStatus,
+  WHISPER_MODELS_ALLOWLIST,
+  WhisperDiskSpaceError,
+  WhisperDownloadConflictError,
+} from '../services/cineStudioWhisperService.ts';
+import {
   buildLightweightScriptPackMarkdownAsync,
   buildLightweightScriptPackZip,
 } from '../services/cineStudioLightweightService.ts';
@@ -1960,6 +1967,63 @@ export function registerCineStudioRoutes(app: express.Application): void {
         res.status(409).json({
           ok: false,
           error: (err as Error)?.message || 'No se pudo renderizar el clip viral',
+        });
+      }
+    })
+  );
+
+  app.get(
+    '/api/cinestudio/transcriber/status',
+    asyncHandler(async (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const status = await getTranscriberStatus();
+      res.json({ ok: true, success: true, ...status });
+    })
+  );
+
+  app.post(
+    '/api/cinestudio/transcriber/download-model',
+    cineStudioWriteLimiter,
+    asyncHandler(async (req, res) => {
+      const rawBody: unknown = req.body;
+      const bodyObj =
+        rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)
+          ? (rawBody as { modelId?: unknown })
+          : null;
+      const modelId = typeof bodyObj?.modelId === 'string' ? bodyObj.modelId.trim() : '';
+      const allowed = WHISPER_MODELS_ALLOWLIST.some((m) => m.id === modelId);
+      if (!allowed) {
+        res.status(400).json({
+          ok: false,
+          error: 'Modelo no permitido. Usa uno de los modelos oficiales listados.',
+        });
+        return;
+      }
+      req.setTimeout(210_000);
+      res.setTimeout(210_000);
+      const ac = new AbortController();
+      const onClose = (): void => {
+        if (!res.writableEnded) ac.abort();
+      };
+      req.on('close', onClose);
+      try {
+        const result = await downloadAllowlistedWhisperModel(modelId, ac.signal);
+        req.off('close', onClose);
+        const status = await getTranscriberStatus();
+        res.json({ ok: true, success: true, downloaded: result, status });
+      } catch (err) {
+        req.off('close', onClose);
+        if (err instanceof WhisperDownloadConflictError) {
+          res.status(409).json({ ok: false, error: err.message });
+          return;
+        }
+        if (err instanceof WhisperDiskSpaceError) {
+          res.status(507).json({ ok: false, error: err.message });
+          return;
+        }
+        res.status(502).json({
+          ok: false,
+          error: (err as Error)?.message || 'No se pudo descargar el modelo Whisper',
         });
       }
     })

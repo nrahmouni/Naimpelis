@@ -3437,6 +3437,7 @@ export interface BuildV3MasterPromptOptions {
   srtFileName?: string | null;
   hasVisualRefPack?: boolean;
   hasVisualReferencePack?: boolean;
+  transcriberReady?: boolean;
   manifestSummary?: {
     scenesCount: number;
     framesCount: number;
@@ -3856,7 +3857,13 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       hideMovieTitleInSeo
         ? `9. **ANTI-SPOILER COMMENT-BAIT SEO**: Do NOT put the movie title inside \`tiktok.description\` or \`hookTitle\`. Put a curiosity/debate CTA in \`tiktok.pinnedComment\` (e.g. "Ask for the name below") and reveal the exact movie title inside \`tiktok.revealComment\`.`
         : `9. **TIKTOK SEARCH SEO**: Naturally include the movie title + genre hook in \`tiktok.description\` (<=280 chars), 5–8 valid \`#hashtags\`, and a debate-triggering \`pinnedComment\` on every part and viral clip.`,
-      `10. **SAFE-ZONE CAPTIONS & CINEMATIC FRAMING**: Set \`captions.style\` to \`"${opts.captionPreset || 'viral_karaoke'}"\` inside TikTok safe zone, and use \`"${resolvedFraming}"\` in style and visuals. Return ONLY valid raw JSON V3 (no markdown fences).`,
+      `10. **SAFE-ZONE CAPTIONS & CINEMATIC FRAMING**: Set \`captions.style\` to \`"${opts.captionPreset || 'viral_karaoke'}"\` inside TikTok safe zone, and use \`"${resolvedFraming}"\` in style and visuals.`,
+      opts.transcriberReady === true
+        ? `11. **DIRECT AUDIO SUBTITLING ENGINE (WHISPER ACTIVE)**: CineStudio Pro has Whisper active on the server and will automatically transcribe original clip audio word-by-word. For \`"clip"\` blocks and \`viralClips[].cuts[]\`, prioritize **exact high-impact moment timestamps** (avoid black frames or dead silence); brief hints in \`dialogue\`/\`subtitleText\` are enough as fallback.`
+        : opts.transcriberReady === false
+          ? `11. **AUDIO-ALIGNED SUBTITLING (WHISPER NOT INSTALLED — PROVIDE DIALOGUE HINTS)**: Whisper is NOT currently active on this server, so original clip subtitles rely on calibrated SRT cues or concise \`dialogue\`/\`subtitleText\` lines aligned to detected speech windows. Include **accurate short \`dialogue\`/\`subtitleText\` lines** on every \`"clip"\` and \`viralClips[].cuts[]\` alongside exact timestamps.`
+          : `11. **DIRECT AUDIO SUBTITLING ENGINE (AUTO-SYNC)**: CineStudio Pro automatically transcribes original clip audio (when Whisper.cpp is active) or aligns word-by-word captions to calibrated SRT cues and real speech windows from the clip audio track. For \`"clip"\` blocks and \`viralClips[].cuts[]\`, prioritize **exact high-impact moment timestamps** and include concise accurate \`dialogue\`/\`subtitleText\` hints as backup.`,
+      `12. **FINAL PRE-FLIGHT CHECK (REQUIRED)**: Before answering, verify internally: (a) strict valid JSON V3 with \`"schemaVersion": "3.0"\`, (b) every \`startSec < endSec\` within real video duration, (c) zero invented \`frameId\`s, (d) strong 0–2.5s hook + open cliffhanger on every part, (e) every requested viral clip is standalone (18–45s). Output **ONLY raw JSON** — zero markdown fences or explanations.`,
       ``,
       `## REFERENCE JSON V3 STRUCTURE`,
       minimalJson,
@@ -3909,7 +3916,13 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
     hideMovieTitleInSeo
       ? `9. **SEO ESTRATÉGICO ANTI-SPOILER (OCULTAR TÍTULO EN DESCRIPCIÓN)**: NO reveles el título de la película en \`hookTitle\` ni en \`tiktok.description\`. Pon un comentario fijado en \`tiktok.pinnedComment\` que invite a comentar/guardar para saber el título, y coloca el nombre real de la obra en \`tiktok.revealComment\`.`
       : `9. **SEO DE BÚSQUEDA EN TIKTOK**: Incluye el título y género de forma natural en \`tiktok.description\` (<=280 chars), 5–8 \`#hashtags\` válidos (aprovechando tendencias reales si se adjuntan) y \`pinnedComment\` de debate que incite a comentar.`,
-    `10. **SUBTÍTULOS EN ZONA SEGURA Y ENCUADRE CINEMATOGRÁFICO**: Configura \`captions.style\` como \`"${opts.captionPreset || 'viral_karaoke'}"\` respetando zona segura de TikTok, y usa \`"${resolvedFraming}"\` en style y visuals. Devuelve ÚNICAMENTE el JSON V3 válido sin bloques Markdown.`,
+    `10. **SUBTÍTULOS EN ZONA SEGURA Y ENCUADRE CINEMATOGRÁFICO**: Configura \`captions.style\` como \`"${opts.captionPreset || 'viral_karaoke'}"\` respetando zona segura de TikTok, y usa \`"${resolvedFraming}"\` en style y visuals.`,
+    opts.transcriberReady === true
+      ? `11. **SUBTITULADO DIRECTO DESDE EL AUDIO (WHISPER ACTIVO)**: CineStudio Pro tiene Whisper activo en el servidor y transcribirá automáticamente el audio real del clip palabra a palabra. En los bloques \`"clip"\` y \`viralClips[].cuts[]\`, prioriza **timestamps exactos del momento de máximo impacto** (sin silencios ni pantallas negras); una pista breve en \`dialogue\`/\`subtitleText\` basta como respaldo.`
+      : opts.transcriberReady === false
+        ? `11. **SUBTITULADO ALINEADO AL AUDIO (WHISPER NO ACTIVO — INCLUYE DIÁLOGO)**: Whisper NO está instalado/activo ahora mismo en el servidor, así que los subtítulos de clips originales se apoyan en el SRT calibrado o en el texto de \`dialogue\`/\`subtitleText\` sincronizado con la voz detectada. Incluye **frases cortas y fieles en \`dialogue\`/\`subtitleText\`** en cada \`"clip"\` y \`viralClips[].cuts[]\` junto con timestamps exactos.`
+        : `11. **SUBTITULADO DIRECTO DESDE EL AUDIO (AUTO-SYNC)**: CineStudio Pro transcribe automáticamente el audio real del clip (cuando Whisper.cpp está activo) o alinea subtítulos dinámicos palabra a palabra con el SRT calibrado y las ventanas reales de voz. En los bloques \`"clip"\` y \`viralClips[].cuts[]\`, prioriza **timestamps exactos del momento de máximo impacto** e incluye una pista breve y fiel en \`dialogue\`/\`subtitleText\` como respaldo.`,
+    `12. **CHECKLIST PRO ANTES DE RESPONDER**: Verifica internamente: (a) JSON V3 válido con \`"schemaVersion": "3.0"\`, (b) todos los \`startSec < endSec\` dentro de la duración real, (c) cero \`frameId\` inventados, (d) gancho de 0–2.5s potente y cierre tenso en cada parte, (e) cada clip viral se entiende por sí solo (18–45s). Devuelve **ÚNICAMENTE el JSON V3 puro**, sin bloques Markdown ni texto extra.`,
     ``,
     `## ESTRUCTURA DE REFERENCIA JSON V3`,
     minimalJson,

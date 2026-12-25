@@ -65,6 +65,7 @@ import { buildCompactScreenplayMarkdownForSingleFile } from './screenplay/screen
 import { buildScreenplayLightPackBundle } from './screenplay/screenplayService';
 import { getPerformanceReport, listSavedEditingProfiles } from './viralPerformanceStore';
 import { getViralTrendSnapshot } from './viralTrendRadarService';
+import { getTranscriberStatus } from './cineStudioWhisperService';
 
 const MAX_SELECTIVE_SEGMENTS_PER_CALL = 24;
 const DEFAULT_PROBE_TIMEOUT_MS = 10_000;
@@ -190,6 +191,7 @@ export interface BuildLightweightPackOptions {
   sourceHeadersArgs?: string[];
   audioStreamIndex?: number;
   autoPreCalibrate?: boolean;
+  transcriberReady?: boolean;
 }
 
 function mapReframeModeToV2Framing(mode?: CineStudioReframeMode): CineStudioV2Framing {
@@ -879,6 +881,7 @@ function buildLightweightPackContents(opts: BuildLightweightPackOptions) {
     sourceVideoUrl: publicSourceVideoUrl,
     srtFileName: rawSrt ? srtZipFileName : null,
     hasVisualRefPack: includeVisualRefs,
+    transcriberReady: opts.transcriberReady,
     ...(includeViralContext
       ? {
           viralContextFiles: files.filter((f) => f.startsWith('viral/')),
@@ -1431,13 +1434,15 @@ async function enrichOptionsWithViralStudioBundle(
 export async function buildLightweightScriptPackZip(
   opts: BuildLightweightPackOptions
 ): Promise<LightweightPackResult> {
-  const [calibratedOpts, viralEnriched] = await Promise.all([
+  const [calibratedOpts, viralEnriched, transcriberStatus] = await Promise.all([
     preCalibrateOptionsIfNeeded(opts),
     enrichOptionsWithViralStudioBundle(opts),
+    opts.transcriberReady !== undefined ? Promise.resolve(null) : getTranscriberStatus().catch(() => null),
   ]);
   const mergedOpts: BuildLightweightPackOptions = {
     ...calibratedOpts,
     viralBundle: viralEnriched.viralBundle ?? calibratedOpts.viralBundle,
+    transcriberReady: opts.transcriberReady ?? (transcriberStatus ? transcriberStatus.available : undefined),
   };
   const contents = buildLightweightPackContents(mergedOpts);
 
@@ -1475,13 +1480,15 @@ export async function buildLightweightScriptPackZip(
 export async function buildLightweightScriptPackMarkdownAsync(
   opts: BuildLightweightPackOptions
 ): Promise<LightweightPackMarkdownResult> {
-  const [calibratedOpts, viralEnriched] = await Promise.all([
+  const [calibratedOpts, viralEnriched, transcriberStatus] = await Promise.all([
     preCalibrateOptionsIfNeeded(opts),
     enrichOptionsWithViralStudioBundle(opts),
+    opts.transcriberReady !== undefined ? Promise.resolve(null) : getTranscriberStatus().catch(() => null),
   ]);
   return buildLightweightScriptPackMarkdown({
     ...calibratedOpts,
     viralBundle: viralEnriched.viralBundle ?? calibratedOpts.viralBundle,
+    transcriberReady: opts.transcriberReady ?? (transcriberStatus ? transcriberStatus.available : undefined),
   });
 }
 

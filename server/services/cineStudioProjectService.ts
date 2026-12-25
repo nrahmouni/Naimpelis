@@ -305,6 +305,30 @@ export function isAllowedCineStudioFileKey(fileKey: string): boolean {
   return false;
 }
 
+function resolveUniqueViralClipSlot(
+  rawRank: unknown,
+  fallbackIdx: number,
+  usedSlots: Set<number>
+): { rank: 1 | 2 | 3 | 4 | 5; fileSlot: number } {
+  const numericRank =
+    typeof rawRank === 'number' && Number.isInteger(rawRank) && rawRank >= 1 && rawRank <= 5
+      ? rawRank
+      : Math.min(5, Math.max(1, fallbackIdx + 1));
+  const preferredSlot =
+    typeof rawRank === 'number' && Number.isInteger(rawRank) && rawRank >= 1 && rawRank <= 20
+      ? rawRank
+      : fallbackIdx + 1;
+  let fileSlot = preferredSlot;
+  while (usedSlots.has(fileSlot) && fileSlot < 20) {
+    fileSlot += 1;
+  }
+  usedSlots.add(fileSlot);
+  return {
+    rank: numericRank as 1 | 2 | 3 | 4 | 5,
+    fileSlot,
+  };
+}
+
 export function getCineStudioProjectDir(projectId: string): string {
   if (!isValidCineStudioProjectId(projectId)) {
     throw new Error('Invalid CineStudio project ID');
@@ -4354,6 +4378,7 @@ async function executeRenderPipeline(
       broadcastProjectUpdate(project);
 
       const viralSlots: Array<CineStudioRenderedViralClipOutput | null> = new Array(targetClips.length).fill(null);
+      const usedViralFileSlots = new Set<number>();
       let nextVcIdx = 0;
       let finishedVirals = 0;
       const vcConcurrency = Math.max(1, Math.min(2, targetClips.length));
@@ -4363,10 +4388,14 @@ async function executeRenderPipeline(
           nextVcIdx += 1;
           if (idx >= targetClips.length) return;
           const vc = targetClips[idx];
-          const vcRank = (vc.rank === 1 || vc.rank === 2 || vc.rank === 3 ? vc.rank : idx + 1) as 1 | 2 | 3;
-          const fileKey = `viral-clip-${vcRank}.mp4`;
+          const { rank: vcRank, fileSlot } = resolveUniqueViralClipSlot(
+            vc.rank,
+            idx,
+            usedViralFileSlots
+          );
+          const fileKey = `viral-clip-${fileSlot}.mp4`;
           const outPath = path.join(dir, fileKey);
-          const vcFileName = `${safeBase}_Viral_${String(vcRank).padStart(2, '0')}.mp4`;
+          const vcFileName = `${safeBase}_Viral_${String(fileSlot).padStart(2, '0')}.mp4`;
 
           project.viralClipRenderProgress = updateViralClipProgressEntry(
             project.viralClipRenderProgress,
@@ -4400,10 +4429,20 @@ async function executeRenderPipeline(
             sizeBytes: 0,
             width: 720,
             height: 1280,
+            captionSources: undefined,
+            skippedCutsCount: undefined,
             errorReason: (e as Error)?.message || 'error FFmpeg',
           }));
           finishedVirals += 1;
           if (res.ok && fs.existsSync(outPath)) {
+            const captionSources =
+              Array.isArray(res.captionSources) && res.captionSources.length > 0
+                ? res.captionSources
+                : undefined;
+            const skippedCutsCount =
+              typeof res.skippedCutsCount === 'number' && res.skippedCutsCount > 0
+                ? res.skippedCutsCount
+                : undefined;
             const outItem: CineStudioRenderedViralClipOutput = {
               id: vc.id,
               rank: vcRank,
@@ -4419,12 +4458,17 @@ async function executeRenderPipeline(
               ...(vc.tiktok?.hashtags ? { tiktokHashtags: vc.tiktok.hashtags } : {}),
               ...(vc.tiktok?.pinnedComment ? { pinnedComment: vc.tiktok.pinnedComment } : {}),
               ...(vc.tiktok?.revealComment ? { revealComment: vc.tiktok.revealComment } : {}),
+              ...(captionSources ? { captionSources } : {}),
+              ...(skippedCutsCount ? { skippedCutsCount } : {}),
             };
             viralSlots[idx] = outItem;
             project.outputs = {
               ...project.outputs,
               viralClips: viralSlots.filter((x): x is CineStudioRenderedViralClipOutput => Boolean(x)),
             };
+            const skippedNote = skippedCutsCount
+              ? ` · ${skippedCutsCount} corte(s) omitido(s)`
+              : '';
             project.viralClipRenderProgress = updateViralClipProgressEntry(
               project.viralClipRenderProgress,
               vc.id,
@@ -4432,7 +4476,7 @@ async function executeRenderPipeline(
                 status: 'completed',
                 progressPct: 100,
                 scenesCompleted: Array.isArray(vc.cuts) ? vc.cuts.length : 1,
-                message: `Clip viral listo (${res.durationSec.toFixed(1)}s · ${(res.sizeBytes / (1024 * 1024)).toFixed(1)} MB)`,
+                message: `Clip viral listo (${res.durationSec.toFixed(1)}s · ${(res.sizeBytes / (1024 * 1024)).toFixed(1)} MB${skippedNote})`,
               }
             );
             if (!shouldRenderParts) {
@@ -5126,7 +5170,7 @@ export async function reimportCorrectedScriptJson(
       .filter(
         (fname) =>
           /^part-[1-6](?:-hookb|_tail)?\.mp4$/i.test(fname) ||
-          /^viral-clip-[1-3]\.mp4$/i.test(fname) ||
+          /^viral-clip-(?:[1-9]|1\d|20)\.mp4$/i.test(fname) ||
           /^cover-part-[1-6]\.png$/i.test(fname) ||
           fname === 'master.mp4' ||
           fname === 'vertical_9_16.mp4'
@@ -7400,15 +7444,16 @@ export async function renderProjectViralClips(
     const hlsSegmentCache: HlsSegmentCache = new Map();
 
     const rendered: CineStudioRenderedViralClipOutput[] = [];
+    const usedViralFileSlots = new Set<number>();
     for (let idx = 0; idx < targetClips.length; idx += 1) {
       if (controller.signal.aborted) {
         throw new Error('Render de clips virales cancelado.');
       }
       const vc = targetClips[idx];
-      const rank = (vc.rank === 1 || vc.rank === 2 || vc.rank === 3 ? vc.rank : idx + 1) as 1 | 2 | 3;
-      const fileKey = `viral-clip-${rank}.mp4`;
+      const { rank, fileSlot } = resolveUniqueViralClipSlot(vc.rank, idx, usedViralFileSlots);
+      const fileKey = `viral-clip-${fileSlot}.mp4`;
       const outPath = path.join(dir, fileKey);
-      const vcFileName = `${safeBase}_Viral_${String(rank).padStart(2, '0')}.mp4`;
+      const vcFileName = `${safeBase}_Viral_${String(fileSlot).padStart(2, '0')}.mp4`;
 
       project.viralClipRenderProgress = updateViralClipProgressEntry(
         project.viralClipRenderProgress,
@@ -7447,6 +7492,14 @@ export async function renderProjectViralClips(
         );
         throw new Error(`No se pudo renderizar el Clip Viral #${rank} (${failReason}).`);
       }
+      const captionSources =
+        Array.isArray(res.captionSources) && res.captionSources.length > 0
+          ? res.captionSources
+          : undefined;
+      const skippedCutsCount =
+        typeof res.skippedCutsCount === 'number' && res.skippedCutsCount > 0
+          ? res.skippedCutsCount
+          : undefined;
       const item: CineStudioRenderedViralClipOutput = {
         id: vc.id,
         rank,
@@ -7462,8 +7515,11 @@ export async function renderProjectViralClips(
         ...(vc.tiktok?.hashtags ? { tiktokHashtags: vc.tiktok.hashtags } : {}),
         ...(vc.tiktok?.pinnedComment ? { pinnedComment: vc.tiktok.pinnedComment } : {}),
         ...(vc.tiktok?.revealComment ? { revealComment: vc.tiktok.revealComment } : {}),
+        ...(captionSources ? { captionSources } : {}),
+        ...(skippedCutsCount ? { skippedCutsCount } : {}),
       };
       rendered.push(item);
+      const skippedNote = skippedCutsCount ? ` · ${skippedCutsCount} corte(s) omitido(s)` : '';
       project.viralClipRenderProgress = updateViralClipProgressEntry(
         project.viralClipRenderProgress,
         vc.id,
@@ -7471,7 +7527,7 @@ export async function renderProjectViralClips(
           status: 'completed',
           progressPct: 100,
           scenesCompleted: Array.isArray(vc.cuts) ? vc.cuts.length : 1,
-          message: `Clip viral listo (${res.durationSec.toFixed(1)}s · ${(res.sizeBytes / (1024 * 1024)).toFixed(1)} MB)`,
+          message: `Clip viral listo (${res.durationSec.toFixed(1)}s · ${(res.sizeBytes / (1024 * 1024)).toFixed(1)} MB${skippedNote})`,
         }
       );
       project.updatedAt = Date.now();

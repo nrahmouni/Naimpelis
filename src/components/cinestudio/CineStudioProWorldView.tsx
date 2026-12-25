@@ -88,6 +88,7 @@ import {
   ScreenplayContextPanel,
   type ScreenplaySelectionState,
 } from './ScreenplayContextPanel';
+import { StudioTranscriberStatusCard } from './StudioTranscriberStatusCard';
 import { ViralStudioWorkspace } from './ViralStudioWorkspace';
 import {
   CAPTION_STUDIO_PRESETS,
@@ -179,10 +180,51 @@ function previewFilterForColorGrade(grade: CineStudioColorGrade): string {
 }
 
 function formatSecClock(sec: number): string {
-  const s = Math.max(0, Math.round(sec));
+  const s = Number.isFinite(sec) ? Math.max(0, Math.round(sec)) : 0;
   const m = Math.floor(s / 60);
   const r = s % 60;
   return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function formatCaptionSourceLabel(src: string): string {
+  switch (src) {
+    case 'whisper_cpp':
+      return 'Whisper.cpp';
+    case 'ffmpeg_whisper':
+      return 'FFmpeg Whisper';
+    case 'srt_aligned':
+      return 'SRT + voz';
+    case 'audio_onset_fallback':
+      return 'Auto-audio';
+    case 'tts_word_boundary':
+      return 'TTS';
+    default:
+      return src;
+  }
+}
+
+function findRenderedViralClipOutput<T extends { id: string; rank: number }>(
+  outputs: T[] | undefined,
+  clip: { id: string; rank: number }
+): T | undefined {
+  if (!outputs || outputs.length === 0) return undefined;
+  return outputs.find((o) => o.id === clip.id) ?? outputs.find((o) => o.rank === clip.rank);
+}
+
+function estimateViralClipDurationSec(
+  cuts: Array<{ startSec: number; endSec: number }>,
+  playbackRate: number | undefined
+): number {
+  const safeRate =
+    typeof playbackRate === 'number' && Number.isFinite(playbackRate) && playbackRate > 0
+      ? playbackRate
+      : 1.04;
+  const rawTotal = cuts.reduce((sum, cut) => {
+    const start = Number.isFinite(cut.startSec) ? cut.startSec : 0;
+    const end = Number.isFinite(cut.endSec) ? cut.endSec : start;
+    return sum + Math.max(0.5, end - start);
+  }, 0);
+  return Math.max(1, Math.round(rawTotal / safeRate));
 }
 
 function mapReframeToV3Framing(
@@ -3106,61 +3148,18 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   )}
                 </div>
 
-                {/* Editing profile + Language + Key toggles */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {/* Essential controls: Voice + Language */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[11px] font-semibold text-zinc-400 block mb-1">
-                      Ritmo / Perfil viral
+                    <label className="text-xs font-semibold text-zinc-300 block mb-1.5">
+                      Idioma del contenido
                     </label>
-                    <select
-                      value={editingProfileId}
-                      onChange={(e) => {
-                        const nextId = e.target.value as ViralEditingProfileId;
-                        const prof = getViralEditingProfile(nextId);
-                        setEditingProfileId(nextId);
-                        setEndingMode(prof.recommendedEndingMode);
-                        setNewSubtitlePreset(prof.recommendedCaptionPreset);
-                        setExportProfile(
-                          prof.targetPartDurationSec <= 55
-                            ? 'viral_growth_55s'
-                            : nextId === 'documentary'
-                              ? 'classic'
-                              : 'viral_standard_75s'
-                        );
-                      }}
-                      className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#08090F] border border-white/[0.1] text-xs font-semibold text-white"
-                    >
-                      {VIRAL_EDITING_PROFILES.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-semibold text-zinc-400 block mb-1">
-                      Cierre del vídeo
-                    </label>
-                    <select
-                      value={endingMode}
-                      onChange={(e) => setEndingMode(e.target.value as CineStudioEndingMode)}
-                      className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#08090F] border border-white/[0.1] text-xs font-semibold text-white"
-                    >
-                      <option value="cliffhanger_cut">Corte en tensión (Cliffhanger)</option>
-                      <option value="seamless_loop">Loop continuo (Rewatch)</option>
-                      <option value="fade_black">Cierre limpio (Fade)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="text-[11px] font-semibold text-zinc-400 block mb-1">Idioma</label>
                     <select
                       value={newPreferLang}
                       onChange={(e) =>
                         handlePreferLangChange(e.target.value as 'ES' | 'LAT' | 'VOSE' | 'EN')
                       }
-                      className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#08090F] border border-white/[0.1] text-xs font-semibold text-white"
+                      className="w-full min-h-[44px] px-3 rounded-xl bg-[#08090F] border border-white/[0.12] text-xs sm:text-sm font-semibold text-white"
                     >
                       <option value="ES">Español (Castellano)</option>
                       <option value="LAT">Español Latino</option>
@@ -3168,173 +3167,63 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       <option value="EN">English (US / UK)</option>
                     </select>
                   </div>
-                </div>
 
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    aria-pressed={hideMovieTitleInSeo}
-                    onClick={() => setHideMovieTitleInSeo((v) => !v)}
-                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
-                      hideMovieTitleInSeo
-                        ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-100'
-                        : 'bg-[#08090F] border-white/[0.08] text-zinc-400'
-                    }`}
-                  >
-                    Ocultar título en SEO: {hideMovieTitleInSeo ? 'Sí' : 'No'}
-                  </button>
-                  {includeRecapParts && (
-                    <button
-                      type="button"
-                      aria-pressed={includeHookB}
-                      onClick={() => setIncludeHookB((v) => !v)}
-                      className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
-                        includeHookB
-                          ? 'bg-sky-500/15 border-sky-400/45 text-sky-100'
-                          : 'bg-[#08090F] border-white/[0.08] text-zinc-400'
-                      }`}
-                    >
-                      Gancho A/B: {includeHookB ? 'Sí' : 'No'}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    aria-pressed={newSpoilerFree}
-                    onClick={() => setNewSpoilerFree((v) => !v)}
-                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
-                      newSpoilerFree
-                        ? 'bg-amber-500/15 border-amber-400/45 text-amber-100'
-                        : 'bg-[#08090F] border-white/[0.08] text-zinc-400'
-                    }`}
-                  >
-                    Sin spoilers: {newSpoilerFree ? 'Sí' : 'No'}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={includeViralContextInPack}
-                    onClick={() => setIncludeViralContextInPack((v) => !v)}
-                    className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
-                      includeViralContextInPack
-                        ? 'bg-rose-500/15 border-rose-400/45 text-rose-100'
-                        : 'bg-[#08090F] border-white/[0.08] text-zinc-400'
-                    }`}
-                  >
-                    Incluir datos Viral Studio: {includeViralContextInPack ? 'Sí' : 'No'}
-                  </button>
+                  <div>
+                    <label className="text-xs font-semibold text-zinc-300 block mb-1.5">
+                      Voz neuronal del narrador
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={selectedVoiceId}
+                        onChange={(e) => setSelectedVoiceId(e.target.value)}
+                        className="min-w-0 w-full flex-1 min-h-[44px] px-3 rounded-xl bg-[#08090F] border border-white/[0.12] text-xs sm:text-sm font-semibold text-white"
+                      >
+                        <optgroup label="Multilingüe (Español + English)">
+                          {MULTI_VOICES.map((voice) => (
+                            <option key={voice.id} value={voice.id}>
+                              {voice.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="English (US / UK)">
+                          {EN_VOICES.map((voice) => (
+                            <option key={voice.id} value={voice.id}>
+                              {voice.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                        <optgroup label="Español (España / Latino)">
+                          {ES_VOICES.map((voice) => (
+                            <option key={voice.id} value={voice.id}>
+                              {voice.label}
+                            </option>
+                          ))}
+                        </optgroup>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={voicePreviewBusy}
+                        onClick={() => void handlePreviewVoice()}
+                        className="min-h-[44px] px-3 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] disabled:opacity-50 border border-white/[0.12] text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                      >
+                        {voicePreviewBusy ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Volume2 className="w-4 h-4 text-emerald-400" />
+                        )}
+                        <span className="hidden sm:inline">Probar</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-zinc-300 block mb-1.5" htmlFor="step1-dubbing-variant">
-                    Variante de doblaje / acento
-                  </label>
-                  <select
-                    id="step1-dubbing-variant"
-                    value={newDubbingVariant}
-                    onChange={(e) => {
-                      const nextVar = e.target.value as CineStudioDubbingVariant;
-                      setNewDubbingVariant(nextVar);
-                      setSelectedVoiceId(defaultVoiceForLang(newPreferLang, nextVar));
-                    }}
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs sm:text-sm font-semibold text-white"
-                  >
-                    {DUBBING_VARIANTS.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-xs font-semibold text-zinc-300 block mb-1.5" htmlFor="step1-music-mood">
-                    Música de fondo (Ducking)
-                  </label>
-                  <select
-                    id="step1-music-mood"
-                    value={newMusicMood}
-                    onChange={(e) => setNewMusicMood(e.target.value as CineStudioMusicMood)}
-                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs sm:text-sm font-semibold text-white"
-                  >
-                    {MUSIC_MOODS.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="flex items-end">
-                  <button
-                    type="button"
-                    onClick={() => setNewAvoidHardsubs((v) => !v)}
-                    aria-pressed={newAvoidHardsubs}
-                    className={`w-full min-h-[44px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
-                      newAvoidHardsubs
-                        ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
-                        : 'bg-[#07080D] border-white/[0.12] text-zinc-400'
-                    }`}
-                  >
-                    <Subtitles className="w-4 h-4 shrink-0" />
-                    <span>{newAvoidHardsubs ? 'Evitar hardsubs: Sí' : 'Evitar hardsubs: No'}</span>
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-zinc-300 block mb-1.5">
-                  Voz neuronal del narrador
-                </label>
-                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                  <select
-                    value={selectedVoiceId}
-                    onChange={(e) => setSelectedVoiceId(e.target.value)}
-                    className="min-w-0 w-full flex-1 min-h-[44px] px-3 rounded-xl bg-[#07080D] border border-white/[0.12] text-xs sm:text-sm font-semibold text-white"
-                  >
-                    <optgroup label="Multilingüe (Español + English)">
-                      {MULTI_VOICES.map((voice) => (
-                        <option key={voice.id} value={voice.id}>
-                          {voice.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                    <optgroup label="English (US / UK)">
-                      {EN_VOICES.map((voice) => (
-                        <option key={voice.id} value={voice.id}>
-                          {voice.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                    <optgroup label="Español (España / Latino)">
-                      {ES_VOICES.map((voice) => (
-                        <option key={voice.id} value={voice.id}>
-                          {voice.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </select>
-                  <button
-                    type="button"
-                    disabled={voicePreviewBusy}
-                    onClick={() => void handlePreviewVoice()}
-                    className="min-h-[44px] px-3.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] disabled:opacity-50 border border-white/[0.12] text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
-                  >
-                    {voicePreviewBusy ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Volume2 className="w-4 h-4 text-emerald-400" />
-                    )}
-                    <span>Probar voz</span>
-                  </button>
-                </div>
-              </div>
-
-              <details className="rounded-xl bg-[#07080D] border border-white/[0.08] p-3">
-                <summary className="text-xs font-semibold text-zinc-300 cursor-pointer flex items-center justify-between gap-2">
+              {/* All fine-tuning knobs cleanly tucked inside ONE collapsible section */}
+              <details className="rounded-xl bg-[#07080D] border border-white/[0.08] p-3.5">
+                <summary className="text-xs font-semibold text-zinc-200 cursor-pointer flex items-center justify-between gap-2">
                   <span>
-                    Ajustes de exportación ({newResolution === '1080p' ? '1080×1920' : '720×1280'} ·{' '}
-                    {newTargetFps} fps · -14 LUFS)
+                    Ajustes Pro avanzados ({getViralEditingProfile(editingProfileId).name} ·{' '}
+                    {newResolution === '1080p' ? '1080×1920' : '720×1280'} · {newTargetFps} fps)
                   </span>
                   <span className="font-mono text-[11px] text-emerald-300">
                     ~
@@ -3345,6 +3234,149 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   </span>
                 </summary>
                 <div className="mt-3 space-y-3 pt-3 border-t border-white/[0.06]">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="text-[11px] font-semibold text-zinc-400 block mb-1">
+                        Ritmo / Perfil viral
+                      </label>
+                      <select
+                        value={editingProfileId}
+                        onChange={(e) => {
+                          const nextId = e.target.value as ViralEditingProfileId;
+                          const prof = getViralEditingProfile(nextId);
+                          setEditingProfileId(nextId);
+                          setEndingMode(prof.recommendedEndingMode);
+                          setNewSubtitlePreset(prof.recommendedCaptionPreset);
+                          setExportProfile(
+                            prof.targetPartDurationSec <= 55
+                              ? 'viral_growth_55s'
+                              : nextId === 'documentary'
+                                ? 'classic'
+                                : 'viral_standard_75s'
+                          );
+                        }}
+                        className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#0D0F18] border border-white/[0.1] text-xs font-semibold text-white"
+                      >
+                        {VIRAL_EDITING_PROFILES.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-zinc-400 block mb-1">
+                        Cierre del vídeo
+                      </label>
+                      <select
+                        value={endingMode}
+                        onChange={(e) => setEndingMode(e.target.value as CineStudioEndingMode)}
+                        className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#0D0F18] border border-white/[0.1] text-xs font-semibold text-white"
+                      >
+                        <option value="cliffhanger_cut">Corte en tensión (Cliffhanger)</option>
+                        <option value="seamless_loop">Loop continuo (Rewatch)</option>
+                        <option value="fade_black">Cierre limpio (Fade)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-semibold text-zinc-400 block mb-1" htmlFor="step1-dubbing-variant">
+                        Variante de doblaje / acento
+                      </label>
+                      <select
+                        id="step1-dubbing-variant"
+                        value={newDubbingVariant}
+                        onChange={(e) => {
+                          const nextVar = e.target.value as CineStudioDubbingVariant;
+                          setNewDubbingVariant(nextVar);
+                          setSelectedVoiceId(defaultVoiceForLang(newPreferLang, nextVar));
+                        }}
+                        className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#0D0F18] border border-white/[0.1] text-xs font-semibold text-white"
+                      >
+                        {DUBBING_VARIANTS.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-[11px] font-semibold text-zinc-400 block mb-1" htmlFor="step1-music-mood">
+                        Música de fondo (Ducking)
+                      </label>
+                      <select
+                        id="step1-music-mood"
+                        value={newMusicMood}
+                        onChange={(e) => setNewMusicMood(e.target.value as CineStudioMusicMood)}
+                        className="w-full min-h-[42px] px-2.5 rounded-lg bg-[#0D0F18] border border-white/[0.1] text-xs font-semibold text-white"
+                      >
+                        {MUSIC_MOODS.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex items-end">
+                      <button
+                        type="button"
+                        onClick={() => setNewAvoidHardsubs((v) => !v)}
+                        aria-pressed={newAvoidHardsubs}
+                        className={`w-full min-h-[42px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                          newAvoidHardsubs
+                            ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
+                            : 'bg-[#0D0F18] border-white/[0.1] text-zinc-400'
+                        }`}
+                      >
+                        <Subtitles className="w-4 h-4 shrink-0" />
+                        <span>{newAvoidHardsubs ? 'Evitar hardsubs: Sí' : 'Evitar hardsubs: No'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={hideMovieTitleInSeo}
+                      onClick={() => setHideMovieTitleInSeo((v) => !v)}
+                      className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                        hideMovieTitleInSeo
+                          ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-100'
+                          : 'bg-[#0D0F18] border-white/[0.08] text-zinc-400'
+                      }`}
+                    >
+                      Ocultar título en SEO: {hideMovieTitleInSeo ? 'Sí' : 'No'}
+                    </button>
+                    {includeRecapParts && (
+                      <button
+                        type="button"
+                        aria-pressed={includeHookB}
+                        onClick={() => setIncludeHookB((v) => !v)}
+                        className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                          includeHookB
+                            ? 'bg-sky-500/15 border-sky-400/45 text-sky-100'
+                            : 'bg-[#0D0F18] border-white/[0.08] text-zinc-400'
+                        }`}
+                      >
+                        Gancho A/B: {includeHookB ? 'Sí' : 'No'}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-pressed={includeViralContextInPack}
+                      onClick={() => setIncludeViralContextInPack((v) => !v)}
+                      className={`min-h-[38px] px-3 rounded-lg border text-xs font-semibold cursor-pointer ${
+                        includeViralContextInPack
+                          ? 'bg-rose-500/15 border-rose-400/45 text-rose-100'
+                          : 'bg-[#0D0F18] border-white/[0.08] text-zinc-400'
+                      }`}
+                    >
+                      Datos Viral Studio: {includeViralContextInPack ? 'Sí' : 'No'}
+                    </button>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="text-xs font-semibold text-zinc-300 block mb-1.5">
@@ -3462,7 +3494,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     <div className="flex items-center gap-2 min-w-0">
                       <Subtitles className="w-4 h-4 text-emerald-400 shrink-0" />
                       <h4 className="text-xs sm:text-sm font-bold text-white truncate">
-                        Subtítulos (.SRT) para el paquete ligero
+                        Referencia .SRT (opcional · los clips se alinean al audio real)
                       </h4>
                     </div>
                     <button
@@ -3644,106 +3676,29 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             </>
           )}
 
-          {/* STEP 2 ONLY: Instant Lightweight Script Pack (.MD todo-en-uno + .ZIP) + Optional Collapsed Visual Pack */}
+          {/* STEP 2 ONLY: ONE clean Pro action flow for External AI + Direct Audio Subtitle Engine status */}
           {mobileStep === 'pack' && chosenMovie && (
             <div className="space-y-4">
-              {/* Accion Rapida: 1-Clic para Copiar Prompt o Descargar .MD */}
-              <div className="rounded-2xl bg-gradient-to-r from-emerald-950/40 via-[#0B0D14] to-purple-950/30 border border-emerald-400/35 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xl">
+              {/* Dominant single-flow card */}
+              <div className="rounded-2xl bg-gradient-to-br from-emerald-950/45 via-[#0B0D14] to-[#0B0C14] border border-emerald-400/40 p-5 space-y-4 shadow-xl">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 font-bold text-[11px] uppercase tracking-wide">
-                      Flujo Ágil · 1-Clic
-                    </span>
-                    <h3 className="text-base font-bold text-white">
-                      Lleva el Paquete a tu IA (ChatGPT / Claude / DeepSeek)
-                    </h3>
-                  </div>
-                  <p className="text-xs text-zinc-300 max-w-xl">
-                    Copia el Prompt Maestro o descarga el archivo <code className="text-emerald-300 font-mono">.MD</code> todo-en-uno y envíaselo a tu IA. Te responderá con el guion JSON V3 listo para pegar en el Paso 3.
+                  <span className="inline-flex px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 font-bold text-[11px] uppercase tracking-wide">
+                    Paso único · Máxima calidad
+                  </span>
+                  <h3 className="text-base sm:text-lg font-bold text-white">
+                    Envía el Paquete Maestro a tu IA (ChatGPT / Claude / DeepSeek)
+                  </h3>
+                  <p className="text-xs text-zinc-300 max-w-2xl leading-relaxed">
+                    Descarga <code className="text-emerald-300 font-mono">.MD</code> todo-en-uno y súbelo al chat (o copia el prompt directo). Tu IA te devolverá un único JSON V3 listo para pegar en el Paso 3.
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyChatPrompt()}
-                    className={`min-h-[46px] px-5 rounded-xl border text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-all shadow-md ${
-                      promptCopied
-                        ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
-                        : 'bg-emerald-600 hover:bg-emerald-500 border-emerald-500 text-white hover:scale-[1.02]'
-                    }`}
-                  >
-                    {promptCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                    <span>{promptCopied ? '¡Prompt Maestro Copiado!' : '1-Clic: Copiar Prompt'}</span>
-                  </button>
+
+                <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
                     disabled={downloadingLightFormat !== null}
                     onClick={() => void handleDownloadLightweightPack('md')}
-                    className="min-h-[46px] px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                  >
-                    {downloadingLightFormat === 'md' ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <FileText className="w-4 h-4 text-emerald-400" />
-                    )}
-                    <span>Descargar .MD</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      triggerHaptic('light');
-                      setMobileStep('import');
-                    }}
-                    className="min-h-[46px] px-4 rounded-xl bg-purple-600/80 hover:bg-purple-500 border border-purple-400/40 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                  >
-                    <span>Ir a Paso 3: Importar →</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Resumen compacto del Plan configurado en Paso 1 */}
-              <div className="rounded-xl bg-[#07080D] border border-white/[0.08] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                <div className="space-y-0.5 min-w-0">
-                  <p className="text-xs font-bold text-white tabular-nums">
-                    {includeRecapParts ? `${newPartCount} partes (~${targetPartDurationSec}s)` : 'Sin resumen por partes'}
-                    {includeViralClips ? ` + ${viralClipCount} clips virales (~${viralClipDurationSec}s)` : ''}
-                    {' · '}Perfil {getViralEditingProfile(editingProfileId).name}
-                  </p>
-                  <p className="text-[11px] text-zinc-400">
-                    {includeViralContextInPack
-                      ? 'Incluye archivos de Viral Studio (tendencias reales, perfiles, retención, 10 subtítulos e histórico).'
-                      : 'Paquete estándar sin contexto adicional de Viral Studio.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setMobileStep('create')}
-                  className="min-h-[38px] px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-zinc-200 cursor-pointer shrink-0"
-                >
-                  Editar plan
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {/* Primary Recommended: single .MD file */}
-                <div className="rounded-xl bg-[#070C0B] border border-emerald-400/35 p-4 flex flex-col justify-between gap-4">
-                  <div className="space-y-1.5">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-                      Recomendado · 1 solo archivo
-                    </p>
-                    <h4 className="text-base font-bold text-white">
-                      Paquete todo-en-uno (.MD)
-                    </h4>
-                    <p className="text-xs text-zinc-300 leading-relaxed">
-                      Todo en un único archivo Markdown (prompt, metadatos, enlace del vídeo,
-                      esquema, ejemplo y SRT) listo para subir directo al chat sin descomprimir.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={downloadingLightFormat !== null}
-                    onClick={() => void handleDownloadLightweightPack('md')}
-                    className="w-full min-h-[48px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    className="min-h-[48px] px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 border border-emerald-400/40 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-md"
                   >
                     {downloadingLightFormat === 'md' ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
@@ -3753,98 +3708,91 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     <span>
                       {downloadingLightFormat === 'md'
                         ? 'Generando .MD…'
-                        : 'Descargar todo-en-uno (.MD)'}
+                        : '1. Descargar Paquete .MD'}
                     </span>
                   </button>
-                </div>
 
-                {/* Classic .ZIP */}
-                <div className="rounded-xl bg-[#07080D] border border-white/[0.1] p-4 flex flex-col justify-between gap-4">
-                  <div className="space-y-1.5">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                      Formato clásico · Archivos separados
-                    </p>
-                    <h4 className="text-base font-bold text-white">
-                      Paquete completo (.ZIP)
-                    </h4>
-                    <p className="text-xs text-zinc-400 leading-relaxed">
-                      El mismo contenido dividido en archivos independientes por si prefieres
-                      descomprimirlo o subir solo el SRT y el prompt.
-                    </p>
-                  </div>
                   <button
                     type="button"
-                    disabled={downloadingLightFormat !== null}
-                    onClick={() => void handleDownloadLightweightPack('zip')}
-                    className="w-full min-h-[48px] px-5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14] disabled:opacity-50 text-white text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                    onClick={() => void handleCopyChatPrompt()}
+                    className={`min-h-[48px] px-4 rounded-xl border text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                      promptCopied
+                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                        : 'bg-white/[0.08] hover:bg-white/[0.14] border-white/[0.14] text-white'
+                    }`}
                   >
-                    {downloadingLightFormat === 'zip' ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <FileArchive className="w-4 h-4" />
-                    )}
-                    <span>
-                      {downloadingLightFormat === 'zip'
-                        ? 'Generando .ZIP…'
-                        : 'Descargar paquete (.ZIP)'}
-                    </span>
+                    {promptCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                    <span>{promptCopied ? 'Prompt copiado' : 'Copiar Prompt'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setMobileStep('import');
+                    }}
+                    className="min-h-[48px] px-5 rounded-xl bg-purple-600/85 hover:bg-purple-500 border border-purple-400/40 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                  >
+                    <span>2. Ir a importar JSON →</span>
                   </button>
                 </div>
               </div>
 
-              {/* Screenplay Intelligence Engine panel */}
-              <ScreenplayContextPanel
-                title={chosenMovie.title}
-                originalTitle={chosenMovie.originalTitle}
-                altTitle={chosenMovie.altTitle}
-                year={chosenMovie.year}
-                tmdbId={chosenMovie.tmdbId}
-                imdbId={chosenMovie.imdbId}
-                preferredLang={newPreferLang}
-                srtText={currentSubContent || ''}
-                srtFileName={currentSubName || lastDownloadedSubName || null}
-                durationMs={activeProbedMeta?.durationMs}
-                includeScreenplay={includeScreenplayInPack}
-                includeVisualRefs={includeVisualRefsInPack}
-                onChangeIncludeScreenplay={setIncludeScreenplayInPack}
-                onChangeIncludeVisualRefs={setIncludeVisualRefsInPack}
-                onStateChange={handleScreenplayStateChange}
-                onDownloadLightPack={(fmt) => void handleDownloadLightweightPack(fmt)}
-                downloadingLightFormat={downloadingLightFormat}
-                onCopyPrompt={() => void handleCopyChatPrompt()}
-                promptCopied={promptCopied}
-                onGoImportJson={() => setMobileStep('import')}
-                notify={notify}
-              />
+              {/* Compact plan summary + live honest audio subtitling engine card */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                <div className="rounded-xl bg-[#07080D] border border-white/[0.08] px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-xs font-bold text-white tabular-nums">
+                      {includeRecapParts ? `${newPartCount} partes (~${targetPartDurationSec}s)` : 'Solo clips virales'}
+                      {includeViralClips ? ` + ${viralClipCount} clips (~${viralClipDurationSec}s)` : ''}
+                    </p>
+                    <p className="text-[11px] text-zinc-400 truncate">
+                      Perfil {getViralEditingProfile(editingProfileId).name} · {newPreferLang}
+                      {currentSubName ? ` · SRT activo` : ' · Sin SRT (auto-audio)'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMobileStep('create')}
+                    className="min-h-[38px] px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-zinc-200 cursor-pointer shrink-0"
+                  >
+                    Cambiar
+                  </button>
+                </div>
 
-              {/* Secondary prompt actions + individual file links */}
-              <div className="rounded-xl bg-[#07080D] border border-white/[0.08] p-3.5 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <StudioTranscriberStatusCard notify={notify} />
+              </div>
+
+              {/* Everything secondary neatly tucked away */}
+              <details className="rounded-xl bg-[#07080D] border border-white/[0.08] p-3.5 space-y-3">
+                <summary className="text-xs font-semibold text-zinc-300 hover:text-white cursor-pointer min-h-[28px] flex items-center">
+                  Más formatos, guion de cine y opciones avanzadas (.ZIP, prompt, esquema, mosaicos)
+                </summary>
+                <div className="mt-3 pt-3 border-t border-white/[0.06] space-y-4">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => void handleCopyChatPrompt()}
-                      className={`min-h-[44px] px-4 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors ${
-                        promptCopied
-                          ? 'bg-emerald-500/15 border-emerald-400/45 text-emerald-200'
-                          : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.12] text-white'
-                      }`}
+                      disabled={downloadingLightFormat !== null}
+                      onClick={() => void handleDownloadLightweightPack('zip')}
+                      className="min-h-[42px] px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer"
                     >
-                      {promptCopied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-                      <span>{promptCopied ? 'Prompt copiado' : 'Copiar Prompt'}</span>
+                      {downloadingLightFormat === 'zip' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <FileArchive className="w-4 h-4" />
+                      )}
+                      <span>Descargar paquete .ZIP</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => setShowPromptPreview((v) => !v)}
-                      className="min-h-[44px] px-3.5 rounded-xl border border-white/[0.1] bg-transparent hover:bg-white/[0.05] text-xs font-semibold text-zinc-300 inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+                      className="min-h-[42px] px-3.5 rounded-xl border border-white/[0.1] hover:bg-white/[0.06] text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <FileText className="w-3.5 h-3.5" />
                       <span>{showPromptPreview ? 'Ocultar prompt' : 'Ver prompt'}</span>
                     </button>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
                     <button
                       type="button"
                       onClick={() => {
@@ -3858,19 +3806,21 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         );
                         notify('PROMPT_MAESTRO.md descargado.');
                       }}
-                      className="min-h-[36px] inline-flex items-center gap-1 hover:text-white cursor-pointer transition-colors"
+                      className="min-h-[42px] px-3 rounded-xl border border-white/[0.08] hover:bg-white/[0.05] text-xs text-zinc-300 inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Prompt .md</span>
                     </button>
+
                     <a
                       href="/api/cinestudio/schema-v3.json?download=1"
                       download="JSON_V3_SCHEMA.json"
-                      className="min-h-[36px] inline-flex items-center gap-1 hover:text-white transition-colors"
+                      className="min-h-[42px] px-3 rounded-xl border border-white/[0.08] hover:bg-white/[0.05] text-xs text-zinc-300 inline-flex items-center gap-1.5"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Esquema V3</span>
                     </a>
+
                     <button
                       type="button"
                       onClick={() => {
@@ -3889,63 +3839,82 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         );
                         notify('Ejemplo JSON V3 descargado.');
                       }}
-                      className="min-h-[36px] inline-flex items-center gap-1 hover:text-white cursor-pointer transition-colors"
+                      className="min-h-[42px] px-3 rounded-xl border border-white/[0.08] hover:bg-white/[0.05] text-xs text-zinc-300 inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>Ejemplo .json</span>
                     </button>
                   </div>
-                </div>
 
-                {showPromptPreview && (
-                  <textarea
-                    readOnly
-                    value={chatPromptText}
-                    rows={8}
-                    aria-label="Prompt Maestro V3 para IA externa"
-                    className="w-full rounded-xl bg-black/50 border border-white/[0.1] p-3 text-xs font-mono text-zinc-200 leading-relaxed focus:outline-none focus:border-emerald-400/50"
-                  />
-                )}
-              </div>
-
-              {/* Optional advanced tool (never required!) */}
-              <details className="rounded-xl bg-[#07080D] border border-white/[0.08] p-3.5">
-                <summary className="text-xs font-semibold text-zinc-400 hover:text-zinc-200 cursor-pointer min-h-[28px] flex items-center">
-                  Avanzado (opcional): extraer paquete visual con mosaicos de toda la película
-                </summary>
-                <div className="mt-3 space-y-2.5 pt-3 border-t border-white/[0.06]">
-                  <p className="text-xs text-zinc-400">
-                    No es necesario para el flujo normal. Úsalo solo si quieres descargar el vídeo completo y extraer mosaicos de toda la película.
-                  </p>
-                  {matchingStep1Project && matchingStep1Project.status !== 'analyzing' ? (
-                    <CineStudioReferencePackV3Panel
-                      project={matchingStep1Project}
-                      liveSrtText={currentSubContent}
-                      liveSrtOffsetMs={newSrtOffsetMs}
-                      liveSrtDriftRatio={newSrtDriftRatio}
-                      notify={notify}
-                      onVerifiedDownload={handleVerifiedDownload}
-                      downloadingKey={downloadingKey}
+                  {showPromptPreview && (
+                    <textarea
+                      readOnly
+                      value={chatPromptText}
+                      rows={8}
+                      aria-label="Prompt Maestro V3 para IA externa"
+                      className="w-full rounded-xl bg-black/50 border border-white/[0.1] p-3 text-xs font-mono text-zinc-200 leading-relaxed focus:outline-none focus:border-emerald-400/50"
                     />
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={refPackStep1Busy || analyzing}
-                      onClick={() => void handlePrepareStep1RefPackProject()}
-                      className="min-h-[44px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] disabled:opacity-50 text-xs font-semibold text-zinc-200 inline-flex items-center gap-2 cursor-pointer transition-colors"
-                    >
-                      {refPackStep1Busy || matchingStep1Project?.status === 'analyzing' ? (
-                        <Loader2 className="w-4 h-4 animate-spin text-emerald-300" />
-                      ) : (
-                        <FileArchive className="w-4 h-4 text-zinc-300" />
-                      )}
-                      <span>
-                        {refPackStep1Busy || matchingStep1Project?.status === 'analyzing'
-                          ? 'Preparando fuente…'
-                          : 'Activar motor visual avanzado'}
-                      </span>
-                    </button>
                   )}
+
+                  <ScreenplayContextPanel
+                    title={chosenMovie.title}
+                    originalTitle={chosenMovie.originalTitle}
+                    altTitle={chosenMovie.altTitle}
+                    year={chosenMovie.year}
+                    tmdbId={chosenMovie.tmdbId}
+                    imdbId={chosenMovie.imdbId}
+                    preferredLang={newPreferLang}
+                    srtText={currentSubContent || ''}
+                    srtFileName={currentSubName || lastDownloadedSubName || null}
+                    durationMs={activeProbedMeta?.durationMs}
+                    includeScreenplay={includeScreenplayInPack}
+                    includeVisualRefs={includeVisualRefsInPack}
+                    onChangeIncludeScreenplay={setIncludeScreenplayInPack}
+                    onChangeIncludeVisualRefs={setIncludeVisualRefsInPack}
+                    onStateChange={handleScreenplayStateChange}
+                    onDownloadLightPack={(fmt) => void handleDownloadLightweightPack(fmt)}
+                    downloadingLightFormat={downloadingLightFormat}
+                    onCopyPrompt={() => void handleCopyChatPrompt()}
+                    promptCopied={promptCopied}
+                    onGoImportJson={() => setMobileStep('import')}
+                    hideFooterActions
+                    notify={notify}
+                  />
+
+                  <div className="pt-2 border-t border-white/[0.06] space-y-2">
+                    <p className="text-xs text-zinc-400">
+                      Motor visual avanzado (opcional): extrae mosaicos de fotogramas de la película completa si necesitas verificación visual `frame_verified`.
+                    </p>
+                    {matchingStep1Project && matchingStep1Project.status !== 'analyzing' ? (
+                      <CineStudioReferencePackV3Panel
+                        project={matchingStep1Project}
+                        liveSrtText={currentSubContent}
+                        liveSrtOffsetMs={newSrtOffsetMs}
+                        liveSrtDriftRatio={newSrtDriftRatio}
+                        notify={notify}
+                        onVerifiedDownload={handleVerifiedDownload}
+                        downloadingKey={downloadingKey}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={refPackStep1Busy || analyzing}
+                        onClick={() => void handlePrepareStep1RefPackProject()}
+                        className="min-h-[42px] px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] disabled:opacity-50 text-xs font-semibold text-zinc-200 inline-flex items-center gap-2 cursor-pointer transition-colors"
+                      >
+                        {refPackStep1Busy || matchingStep1Project?.status === 'analyzing' ? (
+                          <Loader2 className="w-4 h-4 animate-spin text-emerald-300" />
+                        ) : (
+                          <FileArchive className="w-4 h-4 text-zinc-300" />
+                        )}
+                        <span>
+                          {refPackStep1Busy || matchingStep1Project?.status === 'analyzing'
+                            ? 'Preparando fuente…'
+                            : 'Activar motor visual avanzado'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               </details>
 
@@ -3986,7 +3955,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       )}
                     </h4>
                     <p className="text-xs text-zinc-400">
-                      Pega la respuesta con el JSON V3 o sube el archivo .json.
+                      Pega la respuesta JSON V3 o sube el archivo .json. Los subtítulos de los clips se sincronizan con el audio real al renderizar.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -4207,20 +4176,17 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     <>
                       <span className="text-zinc-600 px-1 font-mono text-xs select-none" aria-hidden="true">|</span>
                       {activeProject.viralClips.map((clip) => {
-                        const vcOut = activeProject.outputs.viralClips?.find(
-                          (o) => o.id === clip.id || o.rank === clip.rank
+                        const vcOut = findRenderedViralClipOutput(
+                          activeProject.outputs.viralClips,
+                          clip
                         );
                         const isCurrent =
                           step4ExportTab === 'viral_clips' &&
                           Boolean(vcOut?.videoUrl) &&
                           activeRenderedPartUrl === vcOut?.videoUrl;
-                        const cutsDur = clip.cuts.reduce(
-                          (sum, c) => sum + Math.max(0.5, c.endSec - c.startSec),
-                          0
-                        );
-                        const estSec = Math.max(
-                          1,
-                          Math.round(cutsDur / (activeProject.clipPlaybackRate || 1.04))
+                        const estSec = estimateViralClipDurationSec(
+                          clip.cuts,
+                          activeProject.clipPlaybackRate
                         );
                         return (
                           <button
@@ -5481,17 +5447,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           </div>
                         </div>
                         {activeProject.viralClips.map((clip) => {
-                          const vcOut = activeProject.outputs.viralClips?.find(
-                            (o) => o.id === clip.id || o.rank === clip.rank
+                          const vcOut = findRenderedViralClipOutput(
+                            activeProject.outputs.viralClips,
+                            clip
                           );
-                          const estSec = Math.max(
-                            1,
-                            Math.round(
-                              clip.cuts.reduce(
-                                (sum, cut) => sum + Math.max(0.5, cut.endSec - cut.startSec),
-                                0
-                              ) / (activeProject.clipPlaybackRate || 1.04)
-                            )
+                          const estSec = estimateViralClipDurationSec(
+                            clip.cuts,
+                            activeProject.clipPlaybackRate
                           );
                           const durationSec = vcOut?.durationSec || estSec;
                           const isClipBusy =
@@ -5524,6 +5486,28 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                       ? ` · ${(vcOut.sizeBytes / (1024 * 1024)).toFixed(1)} MB`
                                       : ''}
                                   </p>
+                                  {(vcOut?.captionSources && vcOut.captionSources.length > 0) ||
+                                  (vcOut?.skippedCutsCount && vcOut.skippedCutsCount > 0) ? (
+                                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                      {vcOut?.captionSources?.map((src) => (
+                                        <span
+                                          key={src}
+                                          className="inline-flex items-center gap-1 rounded-md border border-emerald-400/25 bg-emerald-950/30 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200"
+                                        >
+                                          <Subtitles className="w-3 h-3 shrink-0" />
+                                          <span>{formatCaptionSourceLabel(src)}</span>
+                                        </span>
+                                      ))}
+                                      {vcOut?.skippedCutsCount && vcOut.skippedCutsCount > 0 ? (
+                                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/30 bg-amber-950/30 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200">
+                                          <AlertTriangle className="w-3 h-3 shrink-0" />
+                                          <span>
+                                            {vcOut.skippedCutsCount} corte(s) omitido(s)
+                                          </span>
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                  ) : null}
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                                   {vcOut?.videoUrl && (

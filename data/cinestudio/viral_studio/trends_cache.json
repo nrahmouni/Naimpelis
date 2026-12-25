@@ -1,10 +1,10 @@
 {
   "ES": {
-    "expiresAt": 1798151203065,
+    "expiresAt": 1798156940444,
     "snapshot": {
       "region": "ES",
       "language": "es-ES",
-      "fetchedAt": "2026-12-24T21:56:44.334Z",
+      "fetchedAt": "2026-12-24T23:32:21.756Z",
       "fromCache": false,
       "sources": [
         {
@@ -12,7 +12,7 @@
           "name": "TMDB Tendencias (Cine y Series)",
           "available": false,
           "mode": "unavailable",
-          "fetchedAt": "2026-12-24T21:56:43.065Z",
+          "fetchedAt": "2026-12-24T23:32:20.445Z",
           "itemCount": 0,
           "note": "TMDB_API_KEY no configurada en el servidor."
         },
@@ -21,7 +21,7 @@
           "name": "Google Trends (ES)",
           "available": true,
           "mode": "live",
-          "fetchedAt": "2026-12-24T21:56:43.065Z",
+          "fetchedAt": "2026-12-24T23:32:20.445Z",
           "itemCount": 10,
           "note": "Búsquedas reales en auge en ES (RSS oficial).",
           "officialUrl": "https://trends.google.es/trending?geo=ES"
@@ -31,7 +31,7 @@
           "name": "Charts Musicales (ES)",
           "available": true,
           "mode": "live",
-          "fetchedAt": "2026-12-24T21:56:43.142Z",
+          "fetchedAt": "2026-12-24T23:32:20.468Z",
           "itemCount": 15,
           "note": "Top canciones reales en ES vía Apple Music RSS oficial (referencia informativa sin descarga).",
           "officialUrl": "https://music.apple.com/"
@@ -41,7 +41,7 @@
           "name": "TikTok Creative Center",
           "available": false,
           "mode": "protected_portal",
-          "fetchedAt": "2026-12-24T21:56:43.144Z",
+          "fetchedAt": "2026-12-24T23:32:20.470Z",
           "itemCount": 0,
           "note": "TikTok Creative Center protege su API interna con firma dinámica (sin API pública abierta). Abre el portal oficial y pega tus hashtags/audios reales aquí sin inventar datos.",
           "officialUrl": "https://ads.tiktok.com/business/creativecenter/inspiration/popular/hashtag/pc/es"
@@ -50,15 +50,57 @@
       "moviesAndSeries": [],
       "keywords": [
         {
-          "keyword": "carlos sobera",
+          "keyword": "ursula andress",
+          "trafficLabel": "200+",
+          "source": "google_trends",
+          "category": "cinema",
+          "publishedAt": "Thu, 24 Dec 2026 14:20:00 -0800"
+        },
+        {
+          "keyword": "carlos areces",
+          "trafficLabel": "200+",
+          "source": "google_trends",
+          "category": "cinema",
+          "publishedAt": "Thu, 24 Dec 2026 13:50:00 -0800"
+        },
+        {
+          "keyword": "evaluna",
+          "trafficLabel": "500+",
+          "source": "google_trends",
+          "category": "general_entertainment",
+          "publishedAt": "Thu, 24 Dec 2026 14:50:00 -0800"
+        },
+        {
+          "keyword": "mariló montero",
           "trafficLabel": "100+",
+          "source": "google_trends",
+          "category": "general_entertainment",
+          "publishedAt": "Thu, 24 Dec 2026 14:50:00 -0800"
+        },
+        {
+          "keyword": "manuel carrasco",
+          "trafficLabel": "1000+",
+          "source": "google_trends",
+          "category": "general_entertainment",
+          "publishedAt": "Thu, 24 Dec 2026 14:30:00 -0800"
+        },
+        {
+          "keyword": "camilo",
+          "trafficLabel": "10000+",
+          "source": "google_trends",
+          "category": "general_entertainment",
+          "publishedAt": "Thu, 24 Dec 2026 13:50:00 -0800"
+        },
+        {
+          "keyword": "carlos sobera",
+          "trafficLabel": "200+",
           "source": "google_trends",
           "category": "general_entertainment",
           "publishedAt": "Thu, 24 Dec 2026 13:40:00 -0800"
         },
         {
           "keyword": "natalia figueroa",
-          "trafficLabel": "500+",
+          "trafficLabel": "1000+",
           "source": "google_trends",
           "category": "general_entertainment",
           "publishedAt": "Thu, 24 Dec 2026 13:30:00 -0800"
@@ -72,55 +114,24 @@
         },
         {
           "keyword": "julio iglesias",
-          "trafficLabel": "1000+",
+          "trafficLabel": "2000+",
           "source": "google_trends",
           "category": "general_entertainment",
           "publishedAt": "Thu, 24 Dec 2026 13:20:00 -0800"
-        },
-        {
-          "keyword": "sabrina carpenter",
-          "trafficLabel": "200+",
-          "source": "google_trends",
-          "category": "general_entertainment",
-          "publishedAt": "Thu, 24 Dec 2026 13:20:00 -0800"
-        },
-        {
-          "keyword": "ryan reynolds",
-          "trafficLabel": "100+",
-          "source": "google_trends",
-          "category": "general_entertainment",
-          "publishedAt": "Thu, 24 Dec 2026 13:20:00 -0800"
-        },
-        {
-          "keyword": "botola",
-          "trafficLabel": "100+",
-          "source": "google_trends",
-          "category": "general_entertainment",
-          "publishedAt": "Thu, 24 Dec 2026 13:10:00 -0800"
-        },
-        {
-          "keyword": "dua lipa",
-          "trafficLabel": "100+",
-          "source": "google_trends",
-          "category": "general_entertainment",
-          "publishedAt": "Thu, 24 Dec 2026 13:10:00 -0800"
-        },
-        {
-          "keyword": "justin bieber",
-          "trafficLabel": "100+",
-          "source": "google_trends",
-          "category": "general_entertainment",
-          "publishedAt": "Thu, 24 Dec 2026 13:10:00 -0800"
-        },
-        {
-          "keyword": "raphael",
-          "trafficLabel": "20000+",
-          "source": "google_trends",
-          "category": "general_entertainment",
-          "publishedAt": "Thu, 24 Dec 2026 13:00:00 -0800"
         }
       ],
-      "hashtags": [],
+      "hashtags": [
+        {
+          "tag": "#ursulaandress",
+          "source": "Google Trends ES",
+          "trafficLabel": "200+"
+        },
+        {
+          "tag": "#carlosareces",
+          "source": "Google Trends ES",
+          "trafficLabel": "200+"
+        }
+      ],
       "audios": [
         {
           "id": "202117984",
@@ -133,23 +144,23 @@
           "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
         },
         {
-          "id": "6817338561",
-          "title": "RETRICA",
-          "artist": "Lucho RK",
-          "rank": 2,
-          "genre": "Música",
-          "source": "apple_music_charts",
-          "url": "https://music.apple.com/es/album/retrica/6817338538?i=6817338561",
-          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
-        },
-        {
           "id": "585972803",
           "title": "All I Want for Christmas Is You",
           "artist": "Mariah Carey",
-          "rank": 3,
+          "rank": 2,
           "genre": "Música",
           "source": "apple_music_charts",
           "url": "https://music.apple.com/es/album/all-i-want-for-christmas-is-you/585972750?i=585972803",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "6817338561",
+          "title": "RETRICA",
+          "artist": "Lucho RK",
+          "rank": 3,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/retrica/6817338538?i=6817338561",
           "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
         },
         {
@@ -183,13 +194,13 @@
           "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
         },
         {
-          "id": "6839341154",
-          "title": "Sexo Nama (feat. De La Rose)",
-          "artist": "Anuel AA",
+          "id": "1771047743",
+          "title": "Palillos y Panderos",
+          "artist": "Niña Pastori",
           "rank": 7,
           "genre": "Música",
           "source": "apple_music_charts",
-          "url": "https://music.apple.com/es/album/sexo-nama-feat-de-la-rose/6839341139?i=6839341154",
+          "url": "https://music.apple.com/es/album/palillos-y-panderos/1771047604?i=1771047743",
           "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
         },
         {
@@ -203,20 +214,60 @@
           "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
         },
         {
+          "id": "6839341154",
+          "title": "Sexo Nama (feat. De La Rose)",
+          "artist": "Anuel AA",
+          "rank": 9,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/sexo-nama-feat-de-la-rose/6839341139?i=6839341154",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "1537216368",
+          "title": "Underneath the Tree",
+          "artist": "Kelly Clarkson",
+          "rank": 10,
+          "genre": "Festividades",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/underneath-the-tree/1537216364?i=1537216368",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
           "id": "6841396596",
           "title": "YES",
           "artist": "mvrk & Quevedo",
-          "rank": 9,
+          "rank": 11,
           "genre": "Música",
           "source": "apple_music_charts",
           "url": "https://music.apple.com/es/album/yes/6841396578?i=6841396596",
           "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
         },
         {
+          "id": "1358462132",
+          "title": "Jingle Bell Rock",
+          "artist": "Bobby Helms",
+          "rank": 12,
+          "genre": "Festividades",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/jingle-bell-rock/1358462130?i=1358462132",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "669854831",
+          "title": "It's Beginning To Look a Lot Like Christmas",
+          "artist": "Michael Bublé",
+          "rank": 13,
+          "genre": "Festividades",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/its-beginning-to-look-a-lot-like-christmas/669854820?i=669854831",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
           "id": "6832586470",
           "title": "SOY MEJOR 2.0",
           "artist": "Kristina, Quevedo & Came Beats",
-          "rank": 10,
+          "rank": 14,
           "genre": "Música",
           "source": "apple_music_charts",
           "url": "https://music.apple.com/es/album/soy-mejor-2-0/6832586454?i=6832586470",
@@ -226,50 +277,10 @@
           "id": "6817338657",
           "title": "RIGHT NOW",
           "artist": "Lucho RK",
-          "rank": 11,
-          "genre": "Música",
-          "source": "apple_music_charts",
-          "url": "https://music.apple.com/es/album/right-now/6817338538?i=6817338657",
-          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
-        },
-        {
-          "id": "1771047743",
-          "title": "Palillos y Panderos",
-          "artist": "Niña Pastori",
-          "rank": 12,
-          "genre": "Música",
-          "source": "apple_music_charts",
-          "url": "https://music.apple.com/es/album/palillos-y-panderos/1771047604?i=1771047743",
-          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
-        },
-        {
-          "id": "6841396592",
-          "title": "Otro Hotel",
-          "artist": "mvrk & Quevedo",
-          "rank": 13,
-          "genre": "Música",
-          "source": "apple_music_charts",
-          "url": "https://music.apple.com/es/album/otro-hotel/6841396578?i=6841396592",
-          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
-        },
-        {
-          "id": "1542103215",
-          "title": "LA NOCHE DE ANOCHE",
-          "artist": "Bad Bunny & ROSALÍA",
-          "rank": 14,
-          "genre": "Música",
-          "source": "apple_music_charts",
-          "url": "https://music.apple.com/es/album/la-noche-de-anoche/1542102907?i=1542103215",
-          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
-        },
-        {
-          "id": "6817338555",
-          "title": "SUMISA",
-          "artist": "Lucho RK",
           "rank": 15,
           "genre": "Música",
           "source": "apple_music_charts",
-          "url": "https://music.apple.com/es/album/sumisa/6817338538?i=6817338555",
+          "url": "https://music.apple.com/es/album/right-now/6817338538?i=6817338657",
           "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
         }
       ],

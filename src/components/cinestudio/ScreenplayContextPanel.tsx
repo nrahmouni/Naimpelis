@@ -73,6 +73,7 @@ interface ScreenplayContextPanelProps {
   onCopyPrompt: () => void;
   promptCopied: boolean;
   onGoImportJson: () => void;
+  hideFooterActions?: boolean;
   notify: (msg: string) => void;
 }
 
@@ -158,6 +159,7 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
   onCopyPrompt,
   promptCopied,
   onGoImportJson,
+  hideFooterActions = false,
   notify,
 }) => {
   const [searching, setSearching] = useState(false);
@@ -1069,53 +1071,55 @@ export const ScreenplayContextPanel: React.FC<ScreenplayContextPanelProps> = ({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={downloadingLightFormat !== null}
-            onClick={() => onDownloadLightPack('md')}
-            className="min-h-[40px] px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            {downloadingLightFormat === 'md' ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <FileText className="w-3.5 h-3.5" />
-            )}
-            <span>Descargar LightPack enriquecido (.MD)</span>
-          </button>
+        {!hideFooterActions && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={downloadingLightFormat !== null}
+              onClick={() => onDownloadLightPack('md')}
+              className="min-h-[40px] px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {downloadingLightFormat === 'md' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FileText className="w-3.5 h-3.5" />
+              )}
+              <span>Descargar LightPack enriquecido (.MD)</span>
+            </button>
 
-          <button
-            type="button"
-            disabled={downloadingLightFormat !== null}
-            onClick={() => onDownloadLightPack('zip')}
-            className="min-h-[40px] px-3.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            {downloadingLightFormat === 'zip' ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <FileArchive className="w-3.5 h-3.5" />
-            )}
-            <span>Descargar LightPack (.ZIP)</span>
-          </button>
+            <button
+              type="button"
+              disabled={downloadingLightFormat !== null}
+              onClick={() => onDownloadLightPack('zip')}
+              className="min-h-[40px] px-3.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {downloadingLightFormat === 'zip' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <FileArchive className="w-3.5 h-3.5" />
+              )}
+              <span>Descargar LightPack (.ZIP)</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onCopyPrompt}
-            className="min-h-[40px] px-3.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            {promptCopied ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{promptCopied ? 'Prompt copiado' : 'Copiar prompt para IA externa'}</span>
-          </button>
+            <button
+              type="button"
+              onClick={onCopyPrompt}
+              className="min-h-[40px] px-3.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.12] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {promptCopied ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{promptCopied ? 'Prompt copiado' : 'Copiar prompt para IA externa'}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={onGoImportJson}
-            className="min-h-[40px] px-3.5 rounded-lg bg-rose-600/85 hover:bg-rose-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <FileJson className="w-3.5 h-3.5" />
-            <span>Importar JSON V3</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={onGoImportJson}
+              className="min-h-[40px] px-3.5 rounded-lg bg-rose-600/85 hover:bg-rose-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileJson className="w-3.5 h-3.5" />
+              <span>Importar JSON V3</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Preview Modal */}
