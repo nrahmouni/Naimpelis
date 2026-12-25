@@ -30313,7 +30313,8 @@ function getWhisperHttpConfig() {
   const rawBaseUrl = rawBaseUrlEnv || (autoDiscoverDefault ? DEFAULT_INTERNAL_WHISPER_URL : "");
   const rawEndpoint = String(process.env.WHISPER_ENDPOINT || ENV.whisperEndpoint || "/inference").trim();
   const endpoint = rawEndpoint.startsWith("/") ? rawEndpoint : `/${rawEndpoint}`;
-  const model = String(process.env.WHISPER_MODEL || ENV.whisperModel || "small").trim() || "small";
+  const rawModelEnv = String(process.env.WHISPER_MODEL || ENV.whisperModel || "").trim();
+  const model = rawModelEnv || (autoDiscoverDefault ? "base-q5_1" : "small");
   const language = String(process.env.WHISPER_LANGUAGE || ENV.whisperLanguage || "es").trim().toLowerCase() || "es";
   const timeoutMs = Math.max(
     5e3,
@@ -55688,7 +55689,7 @@ async function applyAiCopilotEditToProject(opts) {
   const changes = [];
   if (/tiktok|reels|shorts|vertical|9:16|9\/16|90\s*s|f[aá]brica|viral/i.test(low)) {
     next.aspectRatio = "9:16";
-    next.reframeMode = "letterbox_blur";
+    next.reframeMode = "cinematic_hybrid";
     next.subtitlePreset = "viral_karaoke";
     next.viralFactoryMode = true;
     next.partBannerStyle = "top_bar_part_badge";

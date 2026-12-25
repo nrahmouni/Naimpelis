@@ -343,12 +343,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [exportProfile, setExportProfile] = useState<CineStudioExportProfile>('viral_growth_55s');
   const [includeHookB, setIncludeHookB] = useState<boolean>(true);
   const [hideMovieTitleInSeo, setHideMovieTitleInSeo] = useState<boolean>(true);
-  const [newPartCount, setNewPartCount] = useState<1 | 2 | 3 | 4 | 5 | 6>(4);
+  const [newPartCount, setNewPartCount] = useState<1 | 2 | 3 | 4 | 5 | 6>(3);
   const [newDurationMin, setNewDurationMin] = useState<1 | 2 | 3 | 4 | 5 | 6 | 10>(4);
   const [newSpoilerFree, setNewSpoilerFree] = useState(true);
   const [selectedVoiceId, setSelectedVoiceId] = useState<string>(defaultVoiceForLang('ES', 'es-ES'));
   const [voicePreviewBusy, setVoicePreviewBusy] = useState(false);
-  const [newReframeMode, setNewReframeMode] = useState<CineStudioReframeMode>('letterbox_blur');
+  const [newReframeMode, setNewReframeMode] = useState<CineStudioReframeMode>('cinematic_hybrid');
   const [newSubtitlePreset, setNewSubtitlePreset] = useState<CineStudioSubtitlePreset>('viral_karaoke');
   const [newResolution, setNewResolution] = useState<CineStudioResolution>('720p');
   const [newQualityProfile, setNewQualityProfile] = useState<CineStudioV3ExportQualityProfile>('light');
@@ -3036,16 +3036,25 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </div>
 
                 {/* Mode selector */}
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   {(
                     [
-                      { id: 'both', label: 'Ambos', sub: 'Resumen + Clips' },
+                      { id: 'both', label: 'Pack Viral', sub: '3 partes + 3 clips' },
+                      { id: 'clips_only', label: 'Solo clips', sub: 'Top 3 escenas' },
                       { id: 'recap_only', label: 'Solo resumen', sub: 'Historia por partes' },
-                      { id: 'clips_only', label: 'Solo clips', sub: 'Escenas virales' },
+                      { id: 'express', label: 'Express 1+1', sub: '1 parte + 1 clip' },
                     ] as const
                   ).map((mode) => {
                     const active =
-                      (mode.id === 'both' && includeRecapParts && includeViralClips) ||
+                      (mode.id === 'express' &&
+                        includeRecapParts &&
+                        includeViralClips &&
+                        newPartCount === 1 &&
+                        viralClipCount === 1) ||
+                      (mode.id === 'both' &&
+                        includeRecapParts &&
+                        includeViralClips &&
+                        !(newPartCount === 1 && viralClipCount === 1)) ||
                       (mode.id === 'recap_only' && includeRecapParts && !includeViralClips) ||
                       (mode.id === 'clips_only' && !includeRecapParts && includeViralClips);
                     return (
@@ -3057,12 +3066,22 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           if (mode.id === 'both') {
                             setIncludeRecapParts(true);
                             setIncludeViralClips(true);
+                            if (newPartCount === 1) setNewPartCount(3);
+                            if (viralClipCount === 1) setViralClipCount(3);
+                            setNewReframeMode('cinematic_hybrid');
+                          } else if (mode.id === 'express') {
+                            setIncludeRecapParts(true);
+                            setIncludeViralClips(true);
+                            setNewPartCount(1);
+                            setViralClipCount(1);
+                            setNewReframeMode('cinematic_hybrid');
                           } else if (mode.id === 'recap_only') {
                             setIncludeRecapParts(true);
                             setIncludeViralClips(false);
                           } else {
                             setIncludeRecapParts(false);
                             setIncludeViralClips(true);
+                            setNewReframeMode('cinematic_hybrid');
                           }
                         }}
                         className={`min-h-[52px] px-3 py-2 rounded-xl border text-left cursor-pointer transition-colors ${

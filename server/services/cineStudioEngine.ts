@@ -6686,7 +6686,7 @@ export async function applyAiCopilotEditToProject(opts: {
   // Local editing commands
   if (/tiktok|reels|shorts|vertical|9:16|9\/16|90\s*s|f[aá]brica|viral/i.test(low)) {
     next.aspectRatio = '9:16';
-    next.reframeMode = 'letterbox_blur';
+    next.reframeMode = 'cinematic_hybrid';
     next.subtitlePreset = 'viral_karaoke';
     next.viralFactoryMode = true;
     next.partBannerStyle = 'top_bar_part_badge';

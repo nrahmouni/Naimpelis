@@ -189,7 +189,8 @@ export function getWhisperHttpConfig(): WhisperHttpConfig {
   const rawBaseUrl = rawBaseUrlEnv || (autoDiscoverDefault ? DEFAULT_INTERNAL_WHISPER_URL : '');
   const rawEndpoint = String(process.env.WHISPER_ENDPOINT || ENV.whisperEndpoint || '/inference').trim();
   const endpoint = rawEndpoint.startsWith('/') ? rawEndpoint : `/${rawEndpoint}`;
-  const model = String(process.env.WHISPER_MODEL || ENV.whisperModel || 'small').trim() || 'small';
+  const rawModelEnv = String(process.env.WHISPER_MODEL || ENV.whisperModel || '').trim();
+  const model = rawModelEnv || (autoDiscoverDefault ? 'base-q5_1' : 'small');
   const language =
     String(process.env.WHISPER_LANGUAGE || ENV.whisperLanguage || 'es').trim().toLowerCase() || 'es';
   const timeoutMs = Math.max(
