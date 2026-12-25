@@ -151892,9 +151892,36 @@ function findWatcherByKeyOrTeams(matchKey, homeTeam, awayTeam) {
 }
 async function attemptRbtvFailover(watcher, reason) {
   if (watcher.stopped || watcher.failoverInFlight) return;
+  if (watcher.failoverAttempts >= 4 || watcher.consecutiveErrors >= 5) {
+    logger.warn(
+      {
+        matchKey: watcher.matchKey,
+        reason,
+        failoverAttempts: watcher.failoverAttempts,
+        consecutiveErrors: watcher.consecutiveErrors,
+        lastError: watcher.lastError
+      },
+      "goal_vault_circuit_breaker_tripped"
+    );
+    return;
+  }
   watcher.failoverInFlight = true;
+  watcher.failoverAttempts += 1;
+  const now = Date.now();
+  const minDelayMs = Math.max(
+    12e3,
+    Math.min(45e3, 12e3 * watcher.failoverAttempts)
+  );
+  const elapsedSinceLast = now - watcher.lastFailoverAtMs;
+  const waitBeforeTryMs = watcher.lastFailoverAtMs > 0 && elapsedSinceLast < minDelayMs ? minDelayMs - elapsedSinceLast : watcher.failoverAttempts > 1 ? 1e4 : 4e3;
   try {
-    streamFailureCooldown.set(watcher.upstreamUrl, Date.now() + 9e4);
+    streamFailureCooldown.set(watcher.upstreamUrl, now + 12e4);
+    await new Promise((resolve) => {
+      const t = setTimeout(resolve, waitBeforeTryMs);
+      t.unref?.();
+    });
+    if (watcher.stopped) return;
+    watcher.lastFailoverAtMs = Date.now();
     const fresh = await resolveBestRbtvStreamForMatch({
       rbtvMatchId: watcher.rbtvMatchId,
       rbtvSportType: watcher.rbtvSportType,
@@ -151909,17 +151936,20 @@ async function attemptRbtvFailover(watcher, reason) {
       watcher.signalLabel = fresh.label;
       watcher.rbtvMatchId = fresh.rbtvMatchId;
       watcher.rbtvSportType = fresh.rbtvSportType;
-      watcher.consecutiveErrors = 0;
-      watcher.lastError = null;
       logger.info(
-        { matchKey: watcher.matchKey, reason, newSignal: fresh.label },
+        {
+          matchKey: watcher.matchKey,
+          reason,
+          attempt: watcher.failoverAttempts,
+          newSignal: fresh.label
+        },
         "goal_vault_rbtv_failover_switched"
       );
       spawnRingRecorder(watcher);
       return;
     }
-    if (watcher.consecutiveErrors <= 6) {
-      const backoffMs = Math.min(25e3, 3e3 * Math.pow(2, Math.max(0, watcher.consecutiveErrors - 1)));
+    if (watcher.consecutiveErrors <= 3) {
+      const backoffMs = 2e4 * watcher.consecutiveErrors;
       watcher.reconnectTimer = setTimeout(() => {
         watcher.reconnectTimer = null;
         if (!watcher.stopped) spawnRingRecorder(watcher);
@@ -151945,6 +151975,10 @@ function spawnRingRecorder(watcher) {
     "-hide_banner",
     "-loglevel",
     "error",
+    "-allowed_extensions",
+    "ALL",
+    "-allowed_segment_extensions",
+    "ALL",
     "-reconnect",
     "1",
     "-reconnect_streamed",
@@ -152019,6 +152053,7 @@ function checkWatcherStallWatchdog(watcher) {
     if (newestMtime > watcher.lastSegmentMtimeMs) {
       watcher.lastSegmentMtimeMs = newestMtime;
       watcher.consecutiveErrors = 0;
+      watcher.failoverAttempts = 0;
     }
   }
   const refTs = Math.max(watcher.startedAtMs, watcher.lastSegmentMtimeMs);
@@ -152406,17 +152441,17 @@ async function armGoalVaultForMatch(input) {
       return getGoalVaultMatchStatus(existing.matchKey);
     }
     const unwrapped = unwrapStreamUrlForGoalVault(input.streamUrl, input.referer);
-    if (unwrapped && existing.upstreamUrl !== unwrapped.url) {
+    if (unwrapped && existing.upstreamUrl !== unwrapped.url && !existing.recording) {
       const ssrf = await validateSafeOutboundUrl(unwrapped.url);
       if (ssrf.safe) {
         existing.upstreamUrl = unwrapped.url;
         existing.referer = unwrapped.referer || existing.referer;
         existing.signalLabel = input.signalLabel || existing.signalLabel;
         existing.consecutiveErrors = 0;
+        existing.failoverAttempts = 0;
         spawnRingRecorder(existing);
       }
-    } else if (!existing.recording && !existing.reconnectTimer && !existing.failoverInFlight) {
-      existing.consecutiveErrors = 0;
+    } else if (!existing.recording && !existing.reconnectTimer && !existing.failoverInFlight && existing.failoverAttempts < 4) {
       spawnRingRecorder(existing);
     }
     return getGoalVaultMatchStatus(existing.matchKey);
@@ -152430,27 +152465,23 @@ async function armGoalVaultForMatch(input) {
   const inputLooksLikeRbtv = Boolean(
     unwrappedInput?.referer?.includes("superabbit") || input.signalLabel?.toLowerCase().includes("rbtv") || input.rbtvMatchId
   );
-  if (inputLooksLikeRbtv && unwrappedInput) {
+  const bestRbtv = await resolveBestRbtvStreamForMatch({
+    rbtvMatchId: input.rbtvMatchId,
+    rbtvSportType: input.rbtvSportType,
+    homeTeam,
+    awayTeam,
+    excludeUrl: unwrappedInput?.url
+  });
+  if (bestRbtv) {
+    chosenUrl = bestRbtv.url;
+    chosenReferer = bestRbtv.referer;
+    chosenLabel = bestRbtv.label;
+    chosenRbtvMatchId = bestRbtv.rbtvMatchId;
+    chosenRbtvSportType = bestRbtv.rbtvSportType;
+  } else if (unwrappedInput) {
     chosenUrl = unwrappedInput.url;
-    chosenReferer = unwrappedInput.referer || RBTV_DEFAULT_REFERER;
-    chosenLabel = input.signalLabel || "RBTV";
-  } else {
-    const bestRbtv = await resolveBestRbtvStreamForMatch({
-      rbtvMatchId: input.rbtvMatchId,
-      rbtvSportType: input.rbtvSportType,
-      homeTeam,
-      awayTeam
-    });
-    if (bestRbtv) {
-      chosenUrl = bestRbtv.url;
-      chosenReferer = bestRbtv.referer;
-      chosenLabel = bestRbtv.label;
-      chosenRbtvMatchId = bestRbtv.rbtvMatchId;
-      chosenRbtvSportType = bestRbtv.rbtvSportType;
-    } else if (unwrappedInput) {
-      chosenUrl = unwrappedInput.url;
-      chosenReferer = unwrappedInput.referer;
-    }
+    chosenReferer = unwrappedInput.referer || (inputLooksLikeRbtv ? RBTV_DEFAULT_REFERER : void 0);
+    chosenLabel = input.signalLabel || (inputLooksLikeRbtv ? "RBTV" : "Directo");
   }
   if (!chosenUrl) {
     throw new Error("URL de se\xF1al no v\xE1lida para Goal Vault");
@@ -152506,6 +152537,8 @@ async function armGoalVaultForMatch(input) {
     lastHeartbeatAt: Date.now(),
     finishedAtMs: null,
     consecutiveErrors: 0,
+    failoverAttempts: 0,
+    lastFailoverAtMs: 0,
     failoverInFlight: false,
     lastError: null,
     reconnectTimer: null,

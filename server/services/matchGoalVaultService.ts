@@ -106,6 +106,8 @@ interface ActiveVaultWatcher {
   lastHeartbeatAt: number;
   finishedAtMs: number | null;
   consecutiveErrors: number;
+  failoverAttempts: number;
+  lastFailoverAtMs: number;
   failoverInFlight: boolean;
   lastError: string | null;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
@@ -586,9 +588,46 @@ function findWatcherByKeyOrTeams(
 
 async function attemptRbtvFailover(watcher: ActiveVaultWatcher, reason: string): Promise<void> {
   if (watcher.stopped || watcher.failoverInFlight) return;
+
+  // Hard circuit breaker: NEVER spin in a failover loop or hammer RBTV CDN!
+  if (watcher.failoverAttempts >= 4 || watcher.consecutiveErrors >= 5) {
+    logger.warn(
+      {
+        matchKey: watcher.matchKey,
+        reason,
+        failoverAttempts: watcher.failoverAttempts,
+        consecutiveErrors: watcher.consecutiveErrors,
+        lastError: watcher.lastError,
+      },
+      'goal_vault_circuit_breaker_tripped'
+    );
+    return;
+  }
+
   watcher.failoverInFlight = true;
+  watcher.failoverAttempts += 1;
+  const now = Date.now();
+  const minDelayMs = Math.max(
+    12_000,
+    Math.min(45_000, 12_000 * watcher.failoverAttempts)
+  );
+  const elapsedSinceLast = now - watcher.lastFailoverAtMs;
+  const waitBeforeTryMs =
+    watcher.lastFailoverAtMs > 0 && elapsedSinceLast < minDelayMs
+      ? minDelayMs - elapsedSinceLast
+      : watcher.failoverAttempts > 1
+        ? 10_000
+        : 4_000;
+
   try {
-    streamFailureCooldown.set(watcher.upstreamUrl, Date.now() + 90_000);
+    streamFailureCooldown.set(watcher.upstreamUrl, now + 120_000);
+    await new Promise<void>((resolve) => {
+      const t = setTimeout(resolve, waitBeforeTryMs);
+      t.unref?.();
+    });
+    if (watcher.stopped) return;
+
+    watcher.lastFailoverAtMs = Date.now();
     const fresh = await resolveBestRbtvStreamForMatch({
       rbtvMatchId: watcher.rbtvMatchId,
       rbtvSportType: watcher.rbtvSportType,
@@ -604,19 +643,23 @@ async function attemptRbtvFailover(watcher: ActiveVaultWatcher, reason: string):
       watcher.signalLabel = fresh.label;
       watcher.rbtvMatchId = fresh.rbtvMatchId;
       watcher.rbtvSportType = fresh.rbtvSportType;
-      watcher.consecutiveErrors = 0;
-      watcher.lastError = null;
+      // Do NOT reset consecutiveErrors or failoverAttempts here — only reset when real .ts segments arrive!
       logger.info(
-        { matchKey: watcher.matchKey, reason, newSignal: fresh.label },
+        {
+          matchKey: watcher.matchKey,
+          reason,
+          attempt: watcher.failoverAttempts,
+          newSignal: fresh.label,
+        },
         'goal_vault_rbtv_failover_switched'
       );
       spawnRingRecorder(watcher);
       return;
     }
 
-    // If no alternate RBTV channel found, retry same stream with exponential backoff
-    if (watcher.consecutiveErrors <= 6) {
-      const backoffMs = Math.min(25_000, 3_000 * Math.pow(2, Math.max(0, watcher.consecutiveErrors - 1)));
+    // No alternate RBTV channel found — single delayed retry if under limit
+    if (watcher.consecutiveErrors <= 3) {
+      const backoffMs = 20_000 * watcher.consecutiveErrors;
       watcher.reconnectTimer = setTimeout(() => {
         watcher.reconnectTimer = null;
         if (!watcher.stopped) spawnRingRecorder(watcher);
@@ -646,6 +689,10 @@ function spawnRingRecorder(watcher: ActiveVaultWatcher): void {
     '-hide_banner',
     '-loglevel',
     'error',
+    '-allowed_extensions',
+    'ALL',
+    '-allowed_segment_extensions',
+    'ALL',
     '-reconnect',
     '1',
     '-reconnect_streamed',
@@ -712,7 +759,7 @@ function spawnRingRecorder(watcher: ActiveVaultWatcher): void {
     watcher.lastError =
       stderrBuf.trim() || `Stream detenido (code=${code ?? 'null'} signal=${signal ?? 'null'})`;
 
-    // Trigger self-healing RBTV failover (re-signs fresh tokens or rotates backup)
+    // Trigger rate-limited RBTV failover with circuit breaker
     void attemptRbtvFailover(watcher, `ffmpeg_exit_${code ?? signal ?? 'unknown'}`);
   });
 
@@ -730,7 +777,9 @@ function checkWatcherStallWatchdog(watcher: ActiveVaultWatcher): void {
     const newestMtime = segs[segs.length - 1].mtimeMs;
     if (newestMtime > watcher.lastSegmentMtimeMs) {
       watcher.lastSegmentMtimeMs = newestMtime;
+      // Only reset error/failover counters once REAL video segments are actively landing!
       watcher.consecutiveErrors = 0;
+      watcher.failoverAttempts = 0;
     }
   }
 
@@ -1188,17 +1237,22 @@ export async function armGoalVaultForMatch(
     }
 
     const unwrapped = unwrapStreamUrlForGoalVault(input.streamUrl, input.referer);
-    if (unwrapped && existing.upstreamUrl !== unwrapped.url) {
+    if (unwrapped && existing.upstreamUrl !== unwrapped.url && !existing.recording) {
       const ssrf = await validateSafeOutboundUrl(unwrapped.url);
       if (ssrf.safe) {
         existing.upstreamUrl = unwrapped.url;
         existing.referer = unwrapped.referer || existing.referer;
         existing.signalLabel = input.signalLabel || existing.signalLabel;
         existing.consecutiveErrors = 0;
+        existing.failoverAttempts = 0;
         spawnRingRecorder(existing);
       }
-    } else if (!existing.recording && !existing.reconnectTimer && !existing.failoverInFlight) {
-      existing.consecutiveErrors = 0;
+    } else if (
+      !existing.recording &&
+      !existing.reconnectTimer &&
+      !existing.failoverInFlight &&
+      existing.failoverAttempts < 4
+    ) {
       spawnRingRecorder(existing);
     }
     return getGoalVaultMatchStatus(existing.matchKey);
@@ -1218,28 +1272,26 @@ export async function armGoalVaultForMatch(
       input.rbtvMatchId
   );
 
-  if (inputLooksLikeRbtv && unwrappedInput) {
+  // Prefer a SEPARATE fresh RBTV signed token/mirror URL (excluding the user's exact active token)
+  // so Goal Vault NEVER contends with the user's live playback session on RBTV CDNs.
+  const bestRbtv = await resolveBestRbtvStreamForMatch({
+    rbtvMatchId: input.rbtvMatchId,
+    rbtvSportType: input.rbtvSportType,
+    homeTeam,
+    awayTeam,
+    excludeUrl: unwrappedInput?.url,
+  });
+  if (bestRbtv) {
+    chosenUrl = bestRbtv.url;
+    chosenReferer = bestRbtv.referer;
+    chosenLabel = bestRbtv.label;
+    chosenRbtvMatchId = bestRbtv.rbtvMatchId;
+    chosenRbtvSportType = bestRbtv.rbtvSportType;
+  } else if (unwrappedInput) {
     chosenUrl = unwrappedInput.url;
-    chosenReferer = unwrappedInput.referer || RBTV_DEFAULT_REFERER;
-    chosenLabel = input.signalLabel || 'RBTV';
-  } else {
-    // Try to upgrade any selected match to the best healthy RBTV feed first!
-    const bestRbtv = await resolveBestRbtvStreamForMatch({
-      rbtvMatchId: input.rbtvMatchId,
-      rbtvSportType: input.rbtvSportType,
-      homeTeam,
-      awayTeam,
-    });
-    if (bestRbtv) {
-      chosenUrl = bestRbtv.url;
-      chosenReferer = bestRbtv.referer;
-      chosenLabel = bestRbtv.label;
-      chosenRbtvMatchId = bestRbtv.rbtvMatchId;
-      chosenRbtvSportType = bestRbtv.rbtvSportType;
-    } else if (unwrappedInput) {
-      chosenUrl = unwrappedInput.url;
-      chosenReferer = unwrappedInput.referer;
-    }
+    chosenReferer =
+      unwrappedInput.referer || (inputLooksLikeRbtv ? RBTV_DEFAULT_REFERER : undefined);
+    chosenLabel = input.signalLabel || (inputLooksLikeRbtv ? 'RBTV' : 'Directo');
   }
 
   if (!chosenUrl) {
@@ -1301,6 +1353,8 @@ export async function armGoalVaultForMatch(
     lastHeartbeatAt: Date.now(),
     finishedAtMs: null,
     consecutiveErrors: 0,
+    failoverAttempts: 0,
+    lastFailoverAtMs: 0,
     failoverInFlight: false,
     lastError: null,
     reconnectTimer: null,
