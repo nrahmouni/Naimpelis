@@ -151534,16 +151534,16 @@ import fs48 from "fs";
 
 // server/services/matchGoalVaultService.ts
 init_httpHelpers();
-init_proxyUtils();
-init_logger();
-init_ssrfGuard();
-init_footballLiveService();
-init_liveGoalStreamService();
 import crypto48 from "crypto";
 import { spawn as spawn13 } from "child_process";
 import fs47 from "fs";
 import fsp from "fs/promises";
 import path45 from "path";
+init_proxyUtils();
+init_logger();
+init_ssrfGuard();
+init_footballLiveService();
+init_liveGoalStreamService();
 var VAULT_ROOT = process.env.GOAL_VAULT_DIR ? path45.resolve(process.env.GOAL_VAULT_DIR) : path45.resolve(process.cwd(), "data", "goal-vault");
 var CLIPS_DIR3 = path45.join(VAULT_ROOT, "clips");
 var RINGS_DIR = path45.join(VAULT_ROOT, "rings");
@@ -151559,10 +151559,26 @@ var GOAL_POST_BUFFER_WAIT_MS = 18e3;
 var GOAL_PRE_WINDOW_MS = 48e3;
 var GOAL_POST_WINDOW_MS = 24e3;
 var IDLE_DISARM_MS = 20 * 6e4;
-var FINISHED_GRACE_MS = 8 * 6e4;
-var CLIP_TTL_MS = 24 * 60 * 6e4;
-var MAX_STORED_CLIPS2 = 60;
+var FINISHED_GRACE_MS = 10 * 6e4;
+var CLIP_TTL_MS = 72 * 60 * 6e4;
+var MAX_STORED_CLIPS2 = 120;
+var AUTO_BOARD_SCAN_INTERVAL_MS = 45e3;
 var SAFE_CLIP_ID_RE = /^[a-zA-Z0-9_-]{6,80}$/;
+var DISQUALIFIED_MEN_FIRST_TEAM_RE = /\b(?:ecuador|guayaquil|barcelona\s*sc|ligapro|atletic|atl[eè]tic|barca\s*b|barcelona\s*b|castilla|real\s*madrid\s*[bc]|femenin[oa]?|femen[ií]|women|woman|femenil|u-?2[013]|u-?1[789]|juvenil|sub-?2[013]|sub-?1[789]|basket|baloncesto|futsal|handball|balonmano|hockey|leyendas|legends)\b/i;
+var BARCELONA_SPAIN_RE = /\b(?:fc\s*barcelona|barcelona|fc\s*bar[cç]a|bar[cç]a)\b/i;
+var REAL_MADRID_SPAIN_RE = /\breal\s+madrid\b/i;
+function detectBarcaOrMadridMenFirstTeam(match) {
+  const combined = `${match.homeTeam || ""} ${match.awayTeam || ""} ${match.leagueName || ""} ${match.groupTitle || ""}`;
+  if (DISQUALIFIED_MEN_FIRST_TEAM_RE.test(combined)) return null;
+  const teamsOnly = `${match.homeTeam || ""} ${match.awayTeam || ""}`;
+  if (BARCELONA_SPAIN_RE.test(teamsOnly)) return "barca";
+  if (REAL_MADRID_SPAIN_RE.test(teamsOnly)) return "madrid";
+  return null;
+}
+var autoBoardScanTimer = null;
+var autoBoardScanInFlight = false;
+var autoBoardFetcher = null;
+var autoChannelFailureCooldown = /* @__PURE__ */ new Map();
 var activeWatchers = /* @__PURE__ */ new Map();
 var clipIndex = [];
 var indexLoaded = false;
@@ -151898,6 +151914,7 @@ async function extractClipFromRing(watcher, opts) {
       teamName: opts.teamName || "",
       teamSide: opts.teamSide,
       source: opts.source,
+      clubTag: watcher.clubTag || detectBarcaOrMadridMenFirstTeam({ homeTeam: watcher.homeTeam, awayTeam: watcher.awayTeam }) || void 0,
       durationSec,
       sizeBytes: stat.size,
       fileName,
@@ -152042,13 +152059,13 @@ function stopWatcherInternal(watcher) {
 function evictIdleWatchers() {
   const now = Date.now();
   for (const [key, watcher] of activeWatchers.entries()) {
-    const idleExpired = now - watcher.lastHeartbeatAt > IDLE_DISARM_MS;
+    const idleExpired = !watcher.autoPinned && now - watcher.lastHeartbeatAt > IDLE_DISARM_MS;
     const finishedExpired = watcher.finishedAtMs !== null && now - watcher.finishedAtMs > FINISHED_GRACE_MS;
     if (idleExpired || finishedExpired) {
       stopWatcherInternal(watcher);
       activeWatchers.delete(key);
       logger.info(
-        { matchKey: key, reason: finishedExpired ? "match_finished" : "idle_timeout" },
+        { matchKey: key, reason: finishedExpired ? "match_finished" : "idle_timeout", autoPinned: watcher.autoPinned },
         "goal_vault_watcher_disarmed"
       );
     }
@@ -152061,6 +152078,8 @@ async function armGoalVaultForMatch(input) {
   if (!homeTeam || !awayTeam) {
     throw new Error("homeTeam y awayTeam son obligatorios");
   }
+  const detectedClub = input.clubTag || detectBarcaOrMadridMenFirstTeam({ homeTeam, awayTeam }) || void 0;
+  const autoPinned = Boolean(input.autoPinned);
   const matchKey = String(input.matchKey || "").trim() || buildCanonicalWatchMatchKey({
     fotmobMatchId: input.fotmobMatchId,
     eventId: input.eventId,
@@ -152078,6 +152097,8 @@ async function armGoalVaultForMatch(input) {
   const existing = activeWatchers.get(matchKey);
   if (existing && !existing.stopped) {
     existing.lastHeartbeatAt = Date.now();
+    if (autoPinned) existing.autoPinned = true;
+    if (detectedClub) existing.clubTag = detectedClub;
     if (existing.upstreamUrl !== unwrapped.url) {
       existing.upstreamUrl = unwrapped.url;
       existing.referer = unwrapped.referer;
@@ -152089,19 +152110,22 @@ async function armGoalVaultForMatch(input) {
     }
     return getGoalVaultMatchStatus(matchKey);
   }
-  if (activeWatchers.size >= MAX_ACTIVE_WATCHERS) {
-    let oldestKey = null;
-    let oldestTs = Infinity;
-    for (const [k, w] of activeWatchers.entries()) {
-      if (w.lastHeartbeatAt < oldestTs) {
-        oldestTs = w.lastHeartbeatAt;
-        oldestKey = k;
+  if (!autoPinned) {
+    const userWatchers = Array.from(activeWatchers.entries()).filter(([, w]) => !w.autoPinned);
+    if (userWatchers.length >= MAX_ACTIVE_WATCHERS) {
+      let oldestKey = null;
+      let oldestTs = Infinity;
+      for (const [k, w] of userWatchers) {
+        if (w.lastHeartbeatAt < oldestTs) {
+          oldestTs = w.lastHeartbeatAt;
+          oldestKey = k;
+        }
       }
-    }
-    if (oldestKey) {
-      const victim = activeWatchers.get(oldestKey);
-      if (victim) stopWatcherInternal(victim);
-      activeWatchers.delete(oldestKey);
+      if (oldestKey) {
+        const victim = activeWatchers.get(oldestKey);
+        if (victim) stopWatcherInternal(victim);
+        activeWatchers.delete(oldestKey);
+      }
     }
   }
   const safeDirName = `${sanitizeDirSlug(matchKey)}_${crypto48.randomBytes(3).toString("hex")}`;
@@ -152120,6 +152144,8 @@ async function armGoalVaultForMatch(input) {
     upstreamUrl: unwrapped.url,
     referer: unwrapped.referer,
     userAgent: input.userAgent || CHROME_UA,
+    autoPinned,
+    clubTag: detectedClub,
     ffmpegProc: null,
     recording: false,
     stopped: false,
@@ -152142,7 +152168,7 @@ async function armGoalVaultForMatch(input) {
   }, SCORE_POLL_INTERVAL_MS);
   watcher.scorePollTimer.unref?.();
   logger.info(
-    { matchKey, homeTeam, awayTeam, activeCount: activeWatchers.size },
+    { matchKey, homeTeam, awayTeam, autoPinned, clubTag: detectedClub, activeCount: activeWatchers.size },
     "goal_vault_watcher_armed"
   );
   return getGoalVaultMatchStatus(matchKey);
@@ -152213,6 +152239,8 @@ function getGoalVaultMatchStatus(matchKey) {
     matchKey,
     armed: true,
     recording: watcher.recording,
+    autoPinned: watcher.autoPinned,
+    clubTag: watcher.clubTag,
     bufferedSeconds: segs.length * SEGMENT_TIME_SEC,
     segmentCount: segs.length,
     lastError: watcher.lastError,
@@ -152220,6 +152248,212 @@ function getGoalVaultMatchStatus(matchKey) {
     homeTeam: watcher.homeTeam,
     awayTeam: watcher.awayTeam
   };
+}
+async function getGoalVaultLibrary(filter) {
+  await ensureStorageReady3();
+  const club = filter?.club || "all";
+  const filteredClips = clipIndex.filter((rec) => {
+    if (club === "all") return true;
+    const tag = rec.clubTag || detectBarcaOrMadridMenFirstTeam({ homeTeam: rec.homeTeam, awayTeam: rec.awayTeam });
+    return tag === club;
+  });
+  const groupsMap = /* @__PURE__ */ new Map();
+  for (const clip of filteredClips) {
+    const existing = groupsMap.get(clip.matchKey);
+    const detectedTag = clip.clubTag || detectBarcaOrMadridMenFirstTeam({ homeTeam: clip.homeTeam, awayTeam: clip.awayTeam }) || void 0;
+    if (!existing) {
+      const watcher = activeWatchers.get(clip.matchKey);
+      groupsMap.set(clip.matchKey, {
+        matchKey: clip.matchKey,
+        homeTeam: clip.homeTeam,
+        awayTeam: clip.awayTeam,
+        clubTag: detectedTag,
+        latestScoreLabel: clip.scoreLabel,
+        latestClipAt: clip.createdAt,
+        isRecordingNow: Boolean(watcher && !watcher.stopped && watcher.recording),
+        autoPinned: Boolean(watcher?.autoPinned || detectedTag),
+        clips: [clip]
+      });
+    } else {
+      existing.clips.push(clip);
+      if (clip.createdAt > existing.latestClipAt) {
+        existing.latestClipAt = clip.createdAt;
+        existing.latestScoreLabel = clip.scoreLabel;
+      }
+    }
+  }
+  const watcherStatuses = [];
+  for (const [key, watcher] of activeWatchers.entries()) {
+    if (watcher.stopped) continue;
+    const segs = getRingSegmentsSorted(watcher.ringDir);
+    const st = {
+      matchKey: key,
+      armed: true,
+      recording: watcher.recording,
+      autoPinned: watcher.autoPinned,
+      clubTag: watcher.clubTag,
+      bufferedSeconds: segs.length * SEGMENT_TIME_SEC,
+      segmentCount: segs.length,
+      lastError: watcher.lastError,
+      clipsCount: clipIndex.filter((c) => c.matchKey === key).length,
+      homeTeam: watcher.homeTeam,
+      awayTeam: watcher.awayTeam
+    };
+    watcherStatuses.push(st);
+    if ((club === "all" || watcher.clubTag === club) && !groupsMap.has(key)) {
+      groupsMap.set(key, {
+        matchKey: key,
+        homeTeam: watcher.homeTeam,
+        awayTeam: watcher.awayTeam,
+        clubTag: watcher.clubTag,
+        latestScoreLabel: watcher.prevSnapshot ? `${watcher.prevSnapshot.homeScore ?? "0"} - ${watcher.prevSnapshot.awayScore ?? "0"}` : "EN VIVO",
+        latestClipAt: Date.now(),
+        isRecordingNow: watcher.recording,
+        autoPinned: watcher.autoPinned,
+        clips: []
+      });
+    }
+  }
+  const matches = Array.from(groupsMap.values()).sort((a, b) => {
+    if (a.isRecordingNow !== b.isRecordingNow) return a.isRecordingNow ? -1 : 1;
+    return b.latestClipAt - a.latestClipAt;
+  });
+  return {
+    retentionHours: Math.round(CLIP_TTL_MS / (60 * 6e4)),
+    autoTeams: ["FC Barcelona (Masculino)", "Real Madrid (Masculino)"],
+    activeWatchers: watcherStatuses,
+    totalClips: filteredClips.length,
+    matches
+  };
+}
+function rankChannelForAutoCapture(ch) {
+  let score = 0;
+  const health = String(ch.health?.status || "").toLowerCase();
+  if (health === "up" || health === "ok" || health === "healthy") score += 50;
+  else if (health === "down" || health === "dead") score -= 40;
+  const lang = String(ch.lang || ch.label || "").toLowerCase();
+  if (/\b(?:es|esp|español|castellano|movistar|dazn|laliga)\b/i.test(lang)) score += 30;
+  const url = String(ch.sourceUrl || "");
+  if (/\.m3u8|\/api\/hls-proxy|\/api\/ts-proxy/i.test(url)) score += 20;
+  return score;
+}
+async function resolveChannelStreamForAutoCapture(sourceUrl) {
+  const unwrapped = unwrapStreamUrlForGoalVault(sourceUrl);
+  if (unwrapped && /\.(?:m3u8|ts)(?:\?|$)|\/hls\/|\/live\//i.test(unwrapped.url)) {
+    return unwrapped;
+  }
+  try {
+    const extracted = await extractLiveSportsHlsDirect(sourceUrl);
+    if (extracted?.streamUrl) {
+      return {
+        url: extracted.streamUrl,
+        referer: extracted.referer || sourceUrl
+      };
+    }
+  } catch {
+  }
+  return unwrapped;
+}
+async function runBarcaMadridAutoScanCycle() {
+  if (autoBoardScanInFlight || !autoBoardFetcher) return;
+  autoBoardScanInFlight = true;
+  try {
+    const board = await autoBoardFetcher();
+    const matches = Array.isArray(board?.matches) ? board.matches : [];
+    const now = Date.now();
+    for (const m of matches) {
+      if (!m || !m.homeTeam || !m.awayTeam) continue;
+      const clubTag = detectBarcaOrMadridMenFirstTeam({
+        homeTeam: m.homeTeam,
+        awayTeam: m.awayTeam,
+        leagueName: m.leagueName,
+        groupTitle: m.groupTitle
+      });
+      if (!clubTag) continue;
+      const statusState = String(m.statusState || "").toLowerCase();
+      const kickoffMs = typeof m.kickoffMs === "number" ? m.kickoffMs : void 0;
+      const isStartingSoon = statusState === "upcoming" && kickoffMs !== void 0 && kickoffMs - now <= 8 * 6e4 && now - kickoffMs <= 150 * 6e4;
+      const isLiveNow = statusState === "live";
+      if (!isLiveNow && !isStartingSoon) continue;
+      const matchKey = buildCanonicalWatchMatchKey({
+        fotmobMatchId: m.fotmobMatchId,
+        eventId: m.eventId,
+        homeTeam: m.homeTeam,
+        awayTeam: m.awayTeam
+      });
+      const existing = activeWatchers.get(matchKey);
+      if (existing && !existing.stopped && existing.recording) {
+        existing.autoPinned = true;
+        existing.clubTag = clubTag;
+        existing.lastHeartbeatAt = now;
+        continue;
+      }
+      const channels = Array.isArray(m.channels) ? m.channels : [];
+      if (channels.length === 0) continue;
+      const sortedChannels = [...channels].filter((c) => c && typeof c.sourceUrl === "string" && c.sourceUrl.trim().length > 0).sort((a, b) => rankChannelForAutoCapture(b) - rankChannelForAutoCapture(a));
+      for (const ch of sortedChannels.slice(0, 4)) {
+        const srcUrl = String(ch.sourceUrl || "").trim();
+        const cooldownUntil = autoChannelFailureCooldown.get(srcUrl) || 0;
+        if (cooldownUntil > now) continue;
+        const resolved = await resolveChannelStreamForAutoCapture(srcUrl);
+        if (!resolved) {
+          autoChannelFailureCooldown.set(srcUrl, now + 9e4);
+          continue;
+        }
+        try {
+          await armGoalVaultForMatch({
+            matchKey,
+            eventId: m.eventId ? String(m.eventId) : void 0,
+            fotmobMatchId: m.fotmobMatchId ? String(m.fotmobMatchId) : void 0,
+            leagueSlug: m.leagueSlug ? String(m.leagueSlug) : void 0,
+            homeTeam: String(m.homeTeam),
+            awayTeam: String(m.awayTeam),
+            streamUrl: resolved.url,
+            referer: resolved.referer,
+            autoPinned: true,
+            clubTag
+          });
+          logger.info(
+            { matchKey, clubTag, homeTeam: m.homeTeam, awayTeam: m.awayTeam, channel: ch.label },
+            "goal_vault_barca_madrid_auto_armed"
+          );
+          break;
+        } catch {
+          autoChannelFailureCooldown.set(srcUrl, now + 9e4);
+        }
+      }
+    }
+  } catch (err) {
+    logger.debug({ err: err?.message }, "goal_vault_barca_madrid_scan_failed");
+  } finally {
+    autoBoardScanInFlight = false;
+  }
+}
+function startBarcaMadridAutoGoalVaultScheduler(fetchBoard, intervalMs = AUTO_BOARD_SCAN_INTERVAL_MS) {
+  void ensureStorageReady3();
+  autoBoardFetcher = fetchBoard;
+  if (autoBoardScanTimer) {
+    clearInterval(autoBoardScanTimer);
+    autoBoardScanTimer = null;
+  }
+  setTimeout(() => {
+    void runBarcaMadridAutoScanCycle();
+  }, 15e3).unref?.();
+  autoBoardScanTimer = setInterval(() => {
+    void runBarcaMadridAutoScanCycle();
+  }, Math.max(25e3, intervalMs));
+  autoBoardScanTimer.unref?.();
+  logger.info(
+    { intervalMs: Math.max(25e3, intervalMs), retentionHours: Math.round(CLIP_TTL_MS / 36e5) },
+    "goal_vault_barca_madrid_auto_scheduler_started"
+  );
+}
+function stopBarcaMadridAutoGoalVaultScheduler() {
+  if (autoBoardScanTimer) {
+    clearInterval(autoBoardScanTimer);
+    autoBoardScanTimer = null;
+  }
+  autoBoardFetcher = null;
 }
 async function getGoalVaultClipFilePath(clipId) {
   if (!isValidGoalVaultClipId(clipId)) return null;
@@ -152277,6 +152511,7 @@ async function purgeExpiredGoalVaultClips(maxAgeMs = CLIP_TTL_MS) {
   return removedCount;
 }
 function shutdownAllGoalVaultWatchers() {
+  stopBarcaMadridAutoGoalVaultScheduler();
   if (cleanupTimer) {
     clearInterval(cleanupTimer);
     cleanupTimer = null;
@@ -152384,6 +152619,23 @@ function registerGoalVaultRoutes(app2) {
       matchKey,
       status,
       clips: clips.map(enrichClipRecord)
+    });
+  });
+  app2.get("/api/goal-vault/library", async (req, res) => {
+    const rawClub = String(req.query.club || "all").trim().toLowerCase();
+    const club = rawClub === "barca" || rawClub === "madrid" ? rawClub : "all";
+    const lib = await getGoalVaultLibrary({ club });
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      ok: true,
+      retentionHours: lib.retentionHours,
+      autoTeams: lib.autoTeams,
+      activeWatchers: lib.activeWatchers,
+      totalClips: lib.totalClips,
+      matches: lib.matches.map((m) => ({
+        ...m,
+        clips: m.clips.map(enrichClipRecord)
+      }))
     });
   });
   app2.get("/api/goal-vault/clips/:clipId/video.mp4", async (req, res) => {
@@ -177613,6 +177865,10 @@ function startRuntimeWarmupAndSchedulers() {
           if (!shouldRunBackgroundWorkerTasks()) return;
           startCatalogRefreshScheduler(15 * 60 * 1e3, 2e3);
         });
+        scheduleOnce(18e3, () => {
+          if (!shouldRunBackgroundWorkerTasks()) return;
+          startBarcaMadridAutoGoalVaultScheduler(() => getFootballBoardMatches(), 45e3);
+        });
         scheduleOnce(115e3, () => {
           if (!shouldRunBackgroundWorkerTasks()) return;
           channelHealthMonitor.startScheduler(
@@ -177656,6 +177912,7 @@ function startRuntimeWarmupAndSchedulers() {
       stopPlaybackDiagnosticReportScheduler();
       stopDeploySignalAuditScheduler();
       stopSignalLearningEngine();
+      stopBarcaMadridAutoGoalVaultScheduler();
     }
   };
 }

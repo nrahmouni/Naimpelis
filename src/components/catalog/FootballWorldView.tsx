@@ -36,6 +36,10 @@ const FootballGlobeView = lazyWithRetry(() =>
   import('../sports/FootballGlobeView').then((m) => ({ default: m.FootballGlobeView }))
 );
 
+const SavedGoalsLibraryView = lazyWithRetry(() =>
+  import('../sports/SavedGoalsLibraryView').then((m) => ({ default: m.SavedGoalsLibraryView }))
+);
+
 interface FootballWorldViewProps {
   lang: AppLanguage;
   shareRoomId?: string;
@@ -123,6 +127,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
   const sectionOptions: ReadonlyArray<{ id: FutbolSubTab; label: string }> = React.useMemo(
     () => [
       { id: 'rbtv', label: pickLang(lang, { es: 'En directo', ca: 'En directe', en: 'Live' }) },
+      { id: 'goals', label: pickLang(lang, { es: 'Goles guardados', ca: 'Gols gravats', en: 'Saved Goals' }) },
       { id: 'globe', label: pickLang(lang, { es: 'Globo 3D', ca: 'Globus 3D', en: '3D Globe' }) },
       { id: 'standings', label: pickLang(lang, { es: 'Clasificaciones', ca: 'Classificacions', en: 'Standings' }) },
       { id: 'uefa', label: 'UEFA Champions' },
@@ -157,6 +162,7 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
     (futbolFavOnly ? 1 : 0);
 
   const hasIntraFutbolState =
+    effectiveFutbolTab === 'goals' ||
     effectiveFutbolTab === 'standings' ||
     effectiveFutbolTab === 'uefa' ||
     effectiveFutbolTab === 'news' ||
@@ -459,6 +465,16 @@ export const FootballWorldView: React.FC<FootballWorldViewProps> = ({
             isChannelFavorited={isChannelFavorited}
             onToggleChannelFavorite={onToggleChannelFavorite}
           />
+      ) : effectiveFutbolTab === 'goals' ? (
+        <React.Suspense
+          fallback={
+            <div className="py-12 flex items-center justify-center">
+              <RiffanLoaderR size={36} />
+            </div>
+          }
+        >
+          <SavedGoalsLibraryView lang={lang} />
+        </React.Suspense>
       ) : effectiveFutbolTab === 'standings' ? (
         <SportsStandingsView
           lang={lang}

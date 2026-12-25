@@ -6,6 +6,7 @@ import {
   deleteGoalVaultClip,
   disarmGoalVaultForMatch,
   getGoalVaultClipFilePath,
+  getGoalVaultLibrary,
   getGoalVaultMatchStatus,
   getGoalVaultPosterFilePath,
   isValidGoalVaultClipId,
@@ -120,6 +121,25 @@ export function registerGoalVaultRoutes(app: express.Application): void {
       matchKey,
       status,
       clips: clips.map(enrichClipRecord),
+    });
+  });
+
+  app.get('/api/goal-vault/library', async (req, res) => {
+    const rawClub = String(req.query.club || 'all').trim().toLowerCase();
+    const club: 'all' | 'barca' | 'madrid' =
+      rawClub === 'barca' || rawClub === 'madrid' ? rawClub : 'all';
+    const lib = await getGoalVaultLibrary({ club });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: true,
+      retentionHours: lib.retentionHours,
+      autoTeams: lib.autoTeams,
+      activeWatchers: lib.activeWatchers,
+      totalClips: lib.totalClips,
+      matches: lib.matches.map((m) => ({
+        ...m,
+        clips: m.clips.map(enrichClipRecord),
+      })),
     });
   });
 

@@ -51,7 +51,7 @@ export type PrimaryWorldId =
 export type WorldId = 'entry' | PrimaryWorldId | 'youtube';
 export type ServerPortalTab = 'overview' | 'live' | 'movies' | 'series' | 'china_sport';
 export type CineSubTab = 'movies' | 'series';
-export type FutbolSubTab = 'matches' | 'standings' | 'uefa' | 'news' | 'channels' | 'rbtv' | 'globe';
+export type FutbolSubTab = 'matches' | 'standings' | 'uefa' | 'news' | 'channels' | 'rbtv' | 'globe' | 'goals';
 export type HomeSearchCategoryFilter =
   | 'all'
   | 'music'

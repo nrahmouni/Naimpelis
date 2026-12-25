@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  detectBarcaOrMadridMenFirstTeam,
+  getGoalVaultLibrary,
   getGoalVaultMatchStatus,
   isValidGoalVaultClipId,
   listGoalVaultClips,
@@ -33,7 +35,17 @@ test('isValidGoalVaultClipId rejects path traversal and accepts valid clip IDs',
   assert.equal(isValidGoalVaultClipId('short'), false);
 });
 
-test('getGoalVaultMatchStatus and listGoalVaultClips return clean defaults for unarmed match', async () => {
+test('detectBarcaOrMadridMenFirstTeam matches only Spain men first teams', () => {
+  assert.equal(detectBarcaOrMadridMenFirstTeam({ homeTeam: 'FC Barcelona', awayTeam: 'Sevilla', leagueName: 'LaLiga' }), 'barca');
+  assert.equal(detectBarcaOrMadridMenFirstTeam({ homeTeam: 'Arsenal', awayTeam: 'Real Madrid', leagueName: 'UEFA Champions League' }), 'madrid');
+  assert.equal(detectBarcaOrMadridMenFirstTeam({ homeTeam: 'Barcelona Femenino', awayTeam: 'Levante' }), null);
+  assert.equal(detectBarcaOrMadridMenFirstTeam({ homeTeam: 'Real Madrid Castilla', awayTeam: 'Ibiza' }), null);
+  assert.equal(detectBarcaOrMadridMenFirstTeam({ homeTeam: 'Barcelona SC', awayTeam: 'Emelec', leagueName: 'LigaPro Ecuador' }), null);
+  assert.equal(detectBarcaOrMadridMenFirstTeam({ homeTeam: 'Barça Atlètic', awayTeam: 'Nàstic' }), null);
+  assert.equal(detectBarcaOrMadridMenFirstTeam({ homeTeam: 'Real Madrid Baloncesto', awayTeam: 'Baskonia' }), null);
+});
+
+test('getGoalVaultMatchStatus, listGoalVaultClips, and getGoalVaultLibrary return clean defaults and >=48h retention', async () => {
   const status = getGoalVaultMatchStatus('teams:test_a__test_b');
   assert.equal(status.armed, false);
   assert.equal(status.recording, false);
@@ -41,4 +53,8 @@ test('getGoalVaultMatchStatus and listGoalVaultClips return clean defaults for u
 
   const clips = await listGoalVaultClips({ matchKey: 'teams:test_a__test_b' });
   assert.deepEqual(clips, []);
+
+  const lib = await getGoalVaultLibrary({ club: 'all' });
+  assert.ok(lib.retentionHours >= 48, `Expected >=48h retention, got ${lib.retentionHours}h`);
+  assert.equal(lib.autoTeams.length, 2);
 });

@@ -4,6 +4,7 @@ import fs from 'fs';
 import fsp from 'fs/promises';
 import path from 'path';
 import { CHROME_UA } from '../extractors/httpHelpers.ts';
+import { extractLiveSportsHlsDirect } from '../extractors/sportsExtractor.ts';
 import { FFMPEG_BIN } from '../routes/proxies/proxyUtils.ts';
 import { logger } from '../utils/logger.ts';
 import { validateSafeOutboundUrl } from '../utils/ssrfGuard.ts';
@@ -18,6 +19,8 @@ import {
 } from './liveGoalStreamService.ts';
 import type { FootballMatchDetails } from '../../src/types.ts';
 
+export type GoalVaultClubTag = 'barca' | 'madrid';
+
 export interface GoalVaultClipRecord {
   id: string;
   matchKey: string;
@@ -31,6 +34,7 @@ export interface GoalVaultClipRecord {
   teamName: string;
   teamSide: 'home' | 'away' | 'neutral';
   source: 'auto' | 'manual';
+  clubTag?: GoalVaultClubTag;
   isDisallowedVar?: boolean;
   durationSec: number;
   sizeBytes: number;
@@ -50,12 +54,16 @@ export interface ArmGoalVaultMatchInput {
   streamUrl: string;
   referer?: string;
   userAgent?: string;
+  autoPinned?: boolean;
+  clubTag?: GoalVaultClubTag;
 }
 
 export interface GoalVaultMatchStatus {
   matchKey: string;
   armed: boolean;
   recording: boolean;
+  autoPinned?: boolean;
+  clubTag?: GoalVaultClubTag;
   bufferedSeconds: number;
   segmentCount: number;
   lastError: string | null;
@@ -77,6 +85,8 @@ interface ActiveVaultWatcher {
   upstreamUrl: string;
   referer?: string;
   userAgent: string;
+  autoPinned: boolean;
+  clubTag?: GoalVaultClubTag;
   ffmpegProc: ChildProcess | null;
   recording: boolean;
   stopped: boolean;
@@ -109,11 +119,36 @@ const SCORE_POLL_INTERVAL_MS = 8_000;
 const GOAL_POST_BUFFER_WAIT_MS = 18_000; // wait 18s after goal API detection to include celebration + replay
 const GOAL_PRE_WINDOW_MS = 48_000;
 const GOAL_POST_WINDOW_MS = 24_000;
-const IDLE_DISARM_MS = 20 * 60_000; // 20 min without client heartbeat
-const FINISHED_GRACE_MS = 8 * 60_000; // 8 min after FT
-const CLIP_TTL_MS = 24 * 60 * 60_000; // 24 hours disk TTL
-const MAX_STORED_CLIPS = 60;
+const IDLE_DISARM_MS = 20 * 60_000; // 20 min without client heartbeat (user-armed matches only)
+const FINISHED_GRACE_MS = 10 * 60_000; // 10 min after FT
+const CLIP_TTL_MS = 72 * 60 * 60_000; // 72 hours (3 days >= 2 days minimum retention)
+const MAX_STORED_CLIPS = 120;
+const AUTO_BOARD_SCAN_INTERVAL_MS = 45_000;
 const SAFE_CLIP_ID_RE = /^[a-zA-Z0-9_-]{6,80}$/;
+
+const DISQUALIFIED_MEN_FIRST_TEAM_RE =
+  /\b(?:ecuador|guayaquil|barcelona\s*sc|ligapro|atletic|atl[eè]tic|barca\s*b|barcelona\s*b|castilla|real\s*madrid\s*[bc]|femenin[oa]?|femen[ií]|women|woman|femenil|u-?2[013]|u-?1[789]|juvenil|sub-?2[013]|sub-?1[789]|basket|baloncesto|futsal|handball|balonmano|hockey|leyendas|legends)\b/i;
+const BARCELONA_SPAIN_RE = /\b(?:fc\s*barcelona|barcelona|fc\s*bar[cç]a|bar[cç]a)\b/i;
+const REAL_MADRID_SPAIN_RE = /\breal\s+madrid\b/i;
+
+export function detectBarcaOrMadridMenFirstTeam(match: {
+  homeTeam?: string;
+  awayTeam?: string;
+  leagueName?: string;
+  groupTitle?: string;
+}): GoalVaultClubTag | null {
+  const combined = `${match.homeTeam || ''} ${match.awayTeam || ''} ${match.leagueName || ''} ${match.groupTitle || ''}`;
+  if (DISQUALIFIED_MEN_FIRST_TEAM_RE.test(combined)) return null;
+  const teamsOnly = `${match.homeTeam || ''} ${match.awayTeam || ''}`;
+  if (BARCELONA_SPAIN_RE.test(teamsOnly)) return 'barca';
+  if (REAL_MADRID_SPAIN_RE.test(teamsOnly)) return 'madrid';
+  return null;
+}
+
+let autoBoardScanTimer: ReturnType<typeof setInterval> | null = null;
+let autoBoardScanInFlight = false;
+let autoBoardFetcher: (() => Promise<{ matches?: any[] }>) | null = null;
+const autoChannelFailureCooldown = new Map<string, number>();
 
 const activeWatchers = new Map<string, ActiveVaultWatcher>();
 let clipIndex: GoalVaultClipRecord[] = [];
@@ -522,6 +557,7 @@ async function extractClipFromRing(
       teamName: opts.teamName || '',
       teamSide: opts.teamSide,
       source: opts.source,
+      clubTag: watcher.clubTag || detectBarcaOrMadridMenFirstTeam({ homeTeam: watcher.homeTeam, awayTeam: watcher.awayTeam }) || undefined,
       durationSec,
       sizeBytes: stat.size,
       fileName,
@@ -678,14 +714,14 @@ function stopWatcherInternal(watcher: ActiveVaultWatcher): void {
 function evictIdleWatchers(): void {
   const now = Date.now();
   for (const [key, watcher] of activeWatchers.entries()) {
-    const idleExpired = now - watcher.lastHeartbeatAt > IDLE_DISARM_MS;
+    const idleExpired = !watcher.autoPinned && now - watcher.lastHeartbeatAt > IDLE_DISARM_MS;
     const finishedExpired =
       watcher.finishedAtMs !== null && now - watcher.finishedAtMs > FINISHED_GRACE_MS;
     if (idleExpired || finishedExpired) {
       stopWatcherInternal(watcher);
       activeWatchers.delete(key);
       logger.info(
-        { matchKey: key, reason: finishedExpired ? 'match_finished' : 'idle_timeout' },
+        { matchKey: key, reason: finishedExpired ? 'match_finished' : 'idle_timeout', autoPinned: watcher.autoPinned },
         'goal_vault_watcher_disarmed'
       );
     }
@@ -702,6 +738,10 @@ export async function armGoalVaultForMatch(
   if (!homeTeam || !awayTeam) {
     throw new Error('homeTeam y awayTeam son obligatorios');
   }
+
+  const detectedClub =
+    input.clubTag || detectBarcaOrMadridMenFirstTeam({ homeTeam, awayTeam }) || undefined;
+  const autoPinned = Boolean(input.autoPinned);
 
   const matchKey =
     String(input.matchKey || '').trim() ||
@@ -725,6 +765,8 @@ export async function armGoalVaultForMatch(
   const existing = activeWatchers.get(matchKey);
   if (existing && !existing.stopped) {
     existing.lastHeartbeatAt = Date.now();
+    if (autoPinned) existing.autoPinned = true;
+    if (detectedClub) existing.clubTag = detectedClub;
     // If stream URL changed (user switched track to a working signal), restart recorder cleanly
     if (existing.upstreamUrl !== unwrapped.url) {
       existing.upstreamUrl = unwrapped.url;
@@ -738,20 +780,23 @@ export async function armGoalVaultForMatch(
     return getGoalVaultMatchStatus(matchKey);
   }
 
-  // Enforce hard concurrent match limit by evicting the least-recently-used watcher
-  if (activeWatchers.size >= MAX_ACTIVE_WATCHERS) {
-    let oldestKey: string | null = null;
-    let oldestTs = Infinity;
-    for (const [k, w] of activeWatchers.entries()) {
-      if (w.lastHeartbeatAt < oldestTs) {
-        oldestTs = w.lastHeartbeatAt;
-        oldestKey = k;
+  // Enforce hard concurrent limit for non-pinned user watchers (never evict autoPinned Barça/Madrid!)
+  if (!autoPinned) {
+    const userWatchers = Array.from(activeWatchers.entries()).filter(([, w]) => !w.autoPinned);
+    if (userWatchers.length >= MAX_ACTIVE_WATCHERS) {
+      let oldestKey: string | null = null;
+      let oldestTs = Infinity;
+      for (const [k, w] of userWatchers) {
+        if (w.lastHeartbeatAt < oldestTs) {
+          oldestTs = w.lastHeartbeatAt;
+          oldestKey = k;
+        }
       }
-    }
-    if (oldestKey) {
-      const victim = activeWatchers.get(oldestKey);
-      if (victim) stopWatcherInternal(victim);
-      activeWatchers.delete(oldestKey);
+      if (oldestKey) {
+        const victim = activeWatchers.get(oldestKey);
+        if (victim) stopWatcherInternal(victim);
+        activeWatchers.delete(oldestKey);
+      }
     }
   }
 
@@ -772,6 +817,8 @@ export async function armGoalVaultForMatch(
     upstreamUrl: unwrapped.url,
     referer: unwrapped.referer,
     userAgent: input.userAgent || CHROME_UA,
+    autoPinned,
+    clubTag: detectedClub,
     ffmpegProc: null,
     recording: false,
     stopped: false,
@@ -798,7 +845,7 @@ export async function armGoalVaultForMatch(
   watcher.scorePollTimer.unref?.();
 
   logger.info(
-    { matchKey, homeTeam, awayTeam, activeCount: activeWatchers.size },
+    { matchKey, homeTeam, awayTeam, autoPinned, clubTag: detectedClub, activeCount: activeWatchers.size },
     'goal_vault_watcher_armed'
   );
   return getGoalVaultMatchStatus(matchKey);
@@ -890,6 +937,8 @@ export function getGoalVaultMatchStatus(matchKey: string): GoalVaultMatchStatus 
     matchKey,
     armed: true,
     recording: watcher.recording,
+    autoPinned: watcher.autoPinned,
+    clubTag: watcher.clubTag,
     bufferedSeconds: segs.length * SEGMENT_TIME_SEC,
     segmentCount: segs.length,
     lastError: watcher.lastError,
@@ -897,6 +946,282 @@ export function getGoalVaultMatchStatus(matchKey: string): GoalVaultMatchStatus 
     homeTeam: watcher.homeTeam,
     awayTeam: watcher.awayTeam,
   };
+}
+
+export interface GoalVaultLibraryMatchGroup {
+  matchKey: string;
+  homeTeam: string;
+  awayTeam: string;
+  clubTag?: GoalVaultClubTag;
+  latestScoreLabel: string;
+  latestClipAt: number;
+  isRecordingNow: boolean;
+  autoPinned: boolean;
+  clips: GoalVaultClipRecord[];
+}
+
+export async function getGoalVaultLibrary(filter?: {
+  club?: 'all' | 'barca' | 'madrid';
+}): Promise<{
+  retentionHours: number;
+  autoTeams: string[];
+  activeWatchers: GoalVaultMatchStatus[];
+  totalClips: number;
+  matches: GoalVaultLibraryMatchGroup[];
+}> {
+  await ensureStorageReady();
+  const club = filter?.club || 'all';
+
+  const filteredClips = clipIndex.filter((rec) => {
+    if (club === 'all') return true;
+    const tag =
+      rec.clubTag ||
+      detectBarcaOrMadridMenFirstTeam({ homeTeam: rec.homeTeam, awayTeam: rec.awayTeam });
+    return tag === club;
+  });
+
+  const groupsMap = new Map<string, GoalVaultLibraryMatchGroup>();
+  for (const clip of filteredClips) {
+    const existing = groupsMap.get(clip.matchKey);
+    const detectedTag =
+      clip.clubTag ||
+      detectBarcaOrMadridMenFirstTeam({ homeTeam: clip.homeTeam, awayTeam: clip.awayTeam }) ||
+      undefined;
+    if (!existing) {
+      const watcher = activeWatchers.get(clip.matchKey);
+      groupsMap.set(clip.matchKey, {
+        matchKey: clip.matchKey,
+        homeTeam: clip.homeTeam,
+        awayTeam: clip.awayTeam,
+        clubTag: detectedTag,
+        latestScoreLabel: clip.scoreLabel,
+        latestClipAt: clip.createdAt,
+        isRecordingNow: Boolean(watcher && !watcher.stopped && watcher.recording),
+        autoPinned: Boolean(watcher?.autoPinned || detectedTag),
+        clips: [clip],
+      });
+    } else {
+      existing.clips.push(clip);
+      if (clip.createdAt > existing.latestClipAt) {
+        existing.latestClipAt = clip.createdAt;
+        existing.latestScoreLabel = clip.scoreLabel;
+      }
+    }
+  }
+
+  // Also include currently live auto-recording Barça/Madrid matches even if 0-0 (so user sees LIVE REC status)
+  const watcherStatuses: GoalVaultMatchStatus[] = [];
+  for (const [key, watcher] of activeWatchers.entries()) {
+    if (watcher.stopped) continue;
+    const segs = getRingSegmentsSorted(watcher.ringDir);
+    const st: GoalVaultMatchStatus = {
+      matchKey: key,
+      armed: true,
+      recording: watcher.recording,
+      autoPinned: watcher.autoPinned,
+      clubTag: watcher.clubTag,
+      bufferedSeconds: segs.length * SEGMENT_TIME_SEC,
+      segmentCount: segs.length,
+      lastError: watcher.lastError,
+      clipsCount: clipIndex.filter((c) => c.matchKey === key).length,
+      homeTeam: watcher.homeTeam,
+      awayTeam: watcher.awayTeam,
+    };
+    watcherStatuses.push(st);
+    if ((club === 'all' || watcher.clubTag === club) && !groupsMap.has(key)) {
+      groupsMap.set(key, {
+        matchKey: key,
+        homeTeam: watcher.homeTeam,
+        awayTeam: watcher.awayTeam,
+        clubTag: watcher.clubTag,
+        latestScoreLabel: watcher.prevSnapshot
+          ? `${watcher.prevSnapshot.homeScore ?? '0'} - ${watcher.prevSnapshot.awayScore ?? '0'}`
+          : 'EN VIVO',
+        latestClipAt: Date.now(),
+        isRecordingNow: watcher.recording,
+        autoPinned: watcher.autoPinned,
+        clips: [],
+      });
+    }
+  }
+
+  const matches = Array.from(groupsMap.values()).sort((a, b) => {
+    if (a.isRecordingNow !== b.isRecordingNow) return a.isRecordingNow ? -1 : 1;
+    return b.latestClipAt - a.latestClipAt;
+  });
+
+  return {
+    retentionHours: Math.round(CLIP_TTL_MS / (60 * 60_000)),
+    autoTeams: ['FC Barcelona (Masculino)', 'Real Madrid (Masculino)'],
+    activeWatchers: watcherStatuses,
+    totalClips: filteredClips.length,
+    matches,
+  };
+}
+
+function rankChannelForAutoCapture(ch: {
+  label?: string;
+  lang?: string;
+  sourceUrl?: string;
+  health?: { status?: string };
+}): number {
+  let score = 0;
+  const health = String(ch.health?.status || '').toLowerCase();
+  if (health === 'up' || health === 'ok' || health === 'healthy') score += 50;
+  else if (health === 'down' || health === 'dead') score -= 40;
+  const lang = String(ch.lang || ch.label || '').toLowerCase();
+  if (/\b(?:es|esp|español|castellano|movistar|dazn|laliga)\b/i.test(lang)) score += 30;
+  const url = String(ch.sourceUrl || '');
+  if (/\.m3u8|\/api\/hls-proxy|\/api\/ts-proxy/i.test(url)) score += 20;
+  return score;
+}
+
+async function resolveChannelStreamForAutoCapture(
+  sourceUrl: string
+): Promise<{ url: string; referer?: string } | null> {
+  const unwrapped = unwrapStreamUrlForGoalVault(sourceUrl);
+  if (unwrapped && /\.(?:m3u8|ts)(?:\?|$)|\/hls\/|\/live\//i.test(unwrapped.url)) {
+    return unwrapped;
+  }
+  try {
+    const extracted = await extractLiveSportsHlsDirect(sourceUrl);
+    if (extracted?.streamUrl) {
+      return {
+        url: extracted.streamUrl,
+        referer: extracted.referer || sourceUrl,
+      };
+    }
+  } catch {
+    // fallback to direct unwrapped if http(s)
+  }
+  return unwrapped;
+}
+
+async function runBarcaMadridAutoScanCycle(): Promise<void> {
+  if (autoBoardScanInFlight || !autoBoardFetcher) return;
+  autoBoardScanInFlight = true;
+  try {
+    const board = await autoBoardFetcher();
+    const matches = Array.isArray(board?.matches) ? board.matches : [];
+    const now = Date.now();
+
+    for (const m of matches) {
+      if (!m || !m.homeTeam || !m.awayTeam) continue;
+      const clubTag = detectBarcaOrMadridMenFirstTeam({
+        homeTeam: m.homeTeam,
+        awayTeam: m.awayTeam,
+        leagueName: m.leagueName,
+        groupTitle: m.groupTitle,
+      });
+      if (!clubTag) continue;
+
+      const statusState = String(m.statusState || '').toLowerCase();
+      const kickoffMs = typeof m.kickoffMs === 'number' ? m.kickoffMs : undefined;
+      const isStartingSoon =
+        statusState === 'upcoming' &&
+        kickoffMs !== undefined &&
+        kickoffMs - now <= 8 * 60_000 &&
+        now - kickoffMs <= 150 * 60_000;
+      const isLiveNow = statusState === 'live';
+      if (!isLiveNow && !isStartingSoon) continue;
+
+      const matchKey = buildCanonicalWatchMatchKey({
+        fotmobMatchId: m.fotmobMatchId,
+        eventId: m.eventId,
+        homeTeam: m.homeTeam,
+        awayTeam: m.awayTeam,
+      });
+
+      const existing = activeWatchers.get(matchKey);
+      if (existing && !existing.stopped && existing.recording) {
+        existing.autoPinned = true;
+        existing.clubTag = clubTag;
+        existing.lastHeartbeatAt = now;
+        continue;
+      }
+
+      const channels: Array<{
+        id?: string;
+        label?: string;
+        lang?: string;
+        sourceUrl?: string;
+        health?: { status?: string };
+      }> = Array.isArray(m.channels) ? m.channels : [];
+      if (channels.length === 0) continue;
+
+      const sortedChannels = [...channels]
+        .filter((c) => c && typeof c.sourceUrl === 'string' && c.sourceUrl.trim().length > 0)
+        .sort((a, b) => rankChannelForAutoCapture(b) - rankChannelForAutoCapture(a));
+
+      for (const ch of sortedChannels.slice(0, 4)) {
+        const srcUrl = String(ch.sourceUrl || '').trim();
+        const cooldownUntil = autoChannelFailureCooldown.get(srcUrl) || 0;
+        if (cooldownUntil > now) continue;
+
+        const resolved = await resolveChannelStreamForAutoCapture(srcUrl);
+        if (!resolved) {
+          autoChannelFailureCooldown.set(srcUrl, now + 90_000);
+          continue;
+        }
+        try {
+          await armGoalVaultForMatch({
+            matchKey,
+            eventId: m.eventId ? String(m.eventId) : undefined,
+            fotmobMatchId: m.fotmobMatchId ? String(m.fotmobMatchId) : undefined,
+            leagueSlug: m.leagueSlug ? String(m.leagueSlug) : undefined,
+            homeTeam: String(m.homeTeam),
+            awayTeam: String(m.awayTeam),
+            streamUrl: resolved.url,
+            referer: resolved.referer,
+            autoPinned: true,
+            clubTag,
+          });
+          logger.info(
+            { matchKey, clubTag, homeTeam: m.homeTeam, awayTeam: m.awayTeam, channel: ch.label },
+            'goal_vault_barca_madrid_auto_armed'
+          );
+          break;
+        } catch {
+          autoChannelFailureCooldown.set(srcUrl, now + 90_000);
+        }
+      }
+    }
+  } catch (err) {
+    logger.debug({ err: (err as Error)?.message }, 'goal_vault_barca_madrid_scan_failed');
+  } finally {
+    autoBoardScanInFlight = false;
+  }
+}
+
+export function startBarcaMadridAutoGoalVaultScheduler(
+  fetchBoard: () => Promise<{ matches?: any[] }>,
+  intervalMs = AUTO_BOARD_SCAN_INTERVAL_MS
+): void {
+  void ensureStorageReady();
+  autoBoardFetcher = fetchBoard;
+  if (autoBoardScanTimer) {
+    clearInterval(autoBoardScanTimer);
+    autoBoardScanTimer = null;
+  }
+  setTimeout(() => {
+    void runBarcaMadridAutoScanCycle();
+  }, 15_000).unref?.();
+  autoBoardScanTimer = setInterval(() => {
+    void runBarcaMadridAutoScanCycle();
+  }, Math.max(25_000, intervalMs));
+  autoBoardScanTimer.unref?.();
+  logger.info(
+    { intervalMs: Math.max(25_000, intervalMs), retentionHours: Math.round(CLIP_TTL_MS / 3_600_000) },
+    'goal_vault_barca_madrid_auto_scheduler_started'
+  );
+}
+
+export function stopBarcaMadridAutoGoalVaultScheduler(): void {
+  if (autoBoardScanTimer) {
+    clearInterval(autoBoardScanTimer);
+    autoBoardScanTimer = null;
+  }
+  autoBoardFetcher = null;
 }
 
 export async function getGoalVaultClipFilePath(clipId: string): Promise<string | null> {
@@ -955,6 +1280,7 @@ export async function purgeExpiredGoalVaultClips(maxAgeMs = CLIP_TTL_MS): Promis
 }
 
 export function shutdownAllGoalVaultWatchers(): void {
+  stopBarcaMadridAutoGoalVaultScheduler();
   if (cleanupTimer) {
     clearInterval(cleanupTimer);
     cleanupTimer = null;

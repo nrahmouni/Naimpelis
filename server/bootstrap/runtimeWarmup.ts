@@ -40,9 +40,14 @@ import { TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS } from '../data/tdtDaznSportsChan
 import { CATALA_LIVE_CHANNELS } from '../data/catalaRegistry.ts';
 import {
   getCachedSportsMatches,
+  getFootballBoardMatches,
   getPermanent247SportsMatches,
   prewarmTodayFootballBoard,
 } from '../routes/sports.ts';
+import {
+  startBarcaMadridAutoGoalVaultScheduler,
+  stopBarcaMadridAutoGoalVaultScheduler,
+} from '../services/matchGoalVaultService.ts';
 import { prewarmTopTdtLiveChannels } from '../routes/iptv.ts';
 import { getMovistarDaznHome } from '../services/movistarDaznCatalogService.ts';
 import { fetchFutbolVivoCatalog } from '../services/futbolVivoService.ts';
@@ -254,6 +259,11 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
           startCatalogRefreshScheduler(15 * 60 * 1000, 2_000);
         });
 
+        scheduleOnce(18_000, () => {
+          if (!shouldRunBackgroundWorkerTasks()) return;
+          startBarcaMadridAutoGoalVaultScheduler(() => getFootballBoardMatches(), 45_000);
+        });
+
         scheduleOnce(115_000, () => {
           if (!shouldRunBackgroundWorkerTasks()) return;
           channelHealthMonitor.startScheduler(
@@ -298,6 +308,7 @@ export function startRuntimeWarmupAndSchedulers(): WarmupSchedulerHandle {
       stopPlaybackDiagnosticReportScheduler();
       stopDeploySignalAuditScheduler();
       stopSignalLearningEngine();
+      stopBarcaMadridAutoGoalVaultScheduler();
     },
   };
 }
