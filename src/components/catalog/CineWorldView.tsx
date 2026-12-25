@@ -402,7 +402,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
       <CineSmoothScroll anchorRef={rootRef} disabled={cineFiltersOpen} />
       {/* Clean single-row Netflix/HBO navigation: Movies/Series + quick links + Filters */}
       <div className="rtv-discovery-toolbar rtv-cine-toolbar space-y-2.5">
-        <LiquidSurface variant="toolbar" className="px-2.5 sm:px-3.5 py-2 flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-2.5 py-0.5">
           <div className="flex items-center gap-3 sm:gap-5 min-w-0 flex-1">
             <SegmentedControl
               compact
@@ -567,7 +567,7 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
               )}
             </button>
           </div>
-        </LiquidSurface>
+        </div>
 
         {/* Removable active filter chips */}
         {activeFilterCount > 0 && (
