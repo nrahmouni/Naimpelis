@@ -599,6 +599,16 @@ function relaxedHttpsRequest(
           return;
         }
 
+        // Headers received: the header/connect deadline is satisfied. Do NOT let the
+        // 12s header wallTimer or header socket timeout kill an active video/MP4 body
+        // stream mid-transfer; rely on a 45s socket inactivity timeout + caller signal.
+        clearWallTimer();
+        try {
+          req?.setTimeout(45_000);
+        } catch {
+          // ignore
+        }
+
         const enc = String(res.headers['content-encoding'] || '').toLowerCase();
         const respHeaders = new Headers();
         for (const [k, v] of Object.entries(res.headers)) {
@@ -775,6 +785,28 @@ export interface StreamingFetchOptions extends RequestInit {
  * streaming responses immediately over IPv4 keep-alive Node HTTP/HTTPS, with
  * zombie keep-alive fresh-socket retry and `got-scraping` stealth escalation on 403/WAF.
  */
+function createCancellableHeaderTimeoutSignal(
+  callerSignal: AbortSignal | null | undefined,
+  timeoutMs: number
+): { signal: AbortSignal; clear: () => void } {
+  const timeoutCtrl = new AbortController();
+  const timer = setTimeout(() => {
+    timeoutCtrl.abort(
+      new DOMException(`Upstream headers timeout after ${timeoutMs}ms`, 'TimeoutError')
+    );
+  }, timeoutMs);
+  timer.unref?.();
+  const signal = callerSignal
+    ? typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([callerSignal, timeoutCtrl.signal])
+      : callerSignal
+    : timeoutCtrl.signal;
+  return {
+    signal,
+    clear: () => clearTimeout(timer),
+  };
+}
+
 export async function streamingFetch(
   rawUrl: string,
   init: StreamingFetchOptions = {}
@@ -783,12 +815,9 @@ export async function streamingFetch(
   const parsed = new URL(rawUrl);
   const timeoutMs = init.timeoutMs ?? 12_000;
   const connectTimeoutMs = init.connectTimeoutMs ?? Math.min(timeoutMs, 5_500);
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  const signal = init.signal
-    ? typeof AbortSignal.any === 'function'
-      ? AbortSignal.any([init.signal, timeoutSignal])
-      : init.signal
-    : timeoutSignal;
+  const headerTimeout = createCancellableHeaderTimeoutSignal(init.signal, timeoutMs);
+  const signal = headerTimeout.signal;
+  try {
   const stageHint: StreamStageName =
     init.stageHint ??
     (/\.m3u8(\?|$)/i.test(parsed.pathname) ? 'manifest_http' : 'segment_http');
@@ -827,13 +856,14 @@ export async function streamingFetch(
     if (spainDispatcher || init.signal?.aborted) return null;
     const fallbackDispatcher = getFallbackEgressProxyDispatcher(parsed.toString());
     if (!fallbackDispatcher) return null;
+    const remainingMs = Math.max(2_500, timeoutMs - (Date.now() - startedAt));
+    const proxyTimeout = createCancellableHeaderTimeoutSignal(init.signal, remainingMs);
     try {
-      const remainingMs = Math.max(2_500, timeoutMs - (Date.now() - startedAt));
       const proxyRes = await fetchFollowingSafeRedirects(parsed.toString(), {
         rawInit: init,
         headers: cleanHeaders,
         dispatcher: fallbackDispatcher,
-        signal: combineAbortSignalWithTimeout(init.signal, remainingMs),
+        signal: proxyTimeout.signal,
       });
       if (proxyRes.ok) {
         markHostNeedsProxyFallback(parsed.toString());
@@ -853,6 +883,8 @@ export async function streamingFetch(
         throw proxyErr;
       }
       return null;
+    } finally {
+      proxyTimeout.clear();
     }
   };
 
@@ -981,7 +1013,7 @@ export async function streamingFetch(
         throw err;
       }
       if (!init.signal?.aborted && !init.forceFreshSocket && isZombieKeepAliveError(err)) {
-        const retrySignal = combineAbortSignalWithTimeout(init.signal, timeoutMs);
+        const retryTimeout = createCancellableHeaderTimeoutSignal(init.signal, timeoutMs);
         try {
           const freshRes = await relaxedHttpsRequest(parsed, {
             method: init.method || 'GET',
@@ -989,7 +1021,7 @@ export async function streamingFetch(
             body: bodyPayload,
             timeoutMs,
             connectTimeoutMs,
-            signal: retrySignal,
+            signal: retryTimeout.signal,
             rejectUnauthorized,
             forceFreshSocket: true,
           });
@@ -1024,6 +1056,8 @@ export async function streamingFetch(
             latencyMs: Date.now() - startedAt,
           });
           throw retryErr;
+        } finally {
+          retryTimeout.clear();
         }
       }
       const proxied = await tryEgressProxyFallback();
@@ -1041,7 +1075,7 @@ export async function streamingFetch(
 
   // Fast path: skip undici fetch() completely for hosts known to stall undici HTTP/2 or IPv6
   if (shouldUseDirectIpv4Http(parsed.hostname, parsed.protocol)) {
-    return invokeDirectIpv4WithFreshRetry(
+    return await invokeDirectIpv4WithFreshRetry(
       parsed.protocol === 'https:' ? !shouldRelaxStreamingTls(parsed.hostname) : undefined
     );
   }
@@ -1089,7 +1123,7 @@ export async function streamingFetch(
     ) {
       DIRECT_IPV4_HTTPS_HOSTS.set(parsed.hostname.toLowerCase().replace(/\.$/, ''), true);
       logger.debug({ host: parsed.hostname, protocol: parsed.protocol }, 'streaming_tls_relaxed_fallback');
-      return invokeDirectIpv4WithFreshRetry(parsed.protocol === 'https:' ? false : undefined);
+      return await invokeDirectIpv4WithFreshRetry(parsed.protocol === 'https:' ? false : undefined);
     }
     const proxied = await tryEgressProxyFallback();
     if (proxied) return proxied;
@@ -1101,5 +1135,8 @@ export async function streamingFetch(
       latencyMs: Date.now() - startedAt,
     });
     throw err;
+  }
+  } finally {
+    headerTimeout.clear();
   }
 }

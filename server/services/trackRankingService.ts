@@ -218,6 +218,11 @@ export function rankCandidateTracks({
     return hostCooldownPenalty;
   };
 
+  const isThrottledVodHost = (tr: TrackRecord): boolean => {
+    const raw = `${tr.resolvedStreamUrl || ''} ${tr.sourceUrl || ''} ${tr.label || ''}`.toLowerCase();
+    return /vidaraa?\.[a-z]+|97bf1\.com|\bvidara\b/i.test(raw);
+  };
+
   const getTrackHealthScore = (tr: TrackRecord): number => {
     const key = String(tr.resolvedStreamUrl || tr.sourceUrl || '').trim();
     const info =
@@ -231,14 +236,15 @@ export function rankCandidateTracks({
     const learnedHostPenalty = hostKey
       ? getLearnedEntityPenalty('vod', 'vod_host', hostKey) * 1.5
       : 0;
-    if (!info) return 100 + hostPenalty + learnedHostPenalty;
+    const throttledPenalty = isThrottledVodHost(tr) ? 250 : 0;
+    if (!info) return 100 + hostPenalty + learnedHostPenalty + throttledPenalty;
     const statusBase = healthStatusRank(info.status) * 1000;
     const qoePenalty =
       (info.qoeFailures || 0) * 80 +
       (info.qoeRebuffers || 0) * 15 +
       (info.failCount || 0) * 50;
     const latencyScore = Math.min(400, Math.round((info.latencyMs || 150) / 10));
-    return statusBase + qoePenalty + latencyScore + hostPenalty + learnedHostPenalty;
+    return statusBase + qoePenalty + latencyScore + hostPenalty + learnedHostPenalty + throttledPenalty;
   };
 
   const orderedTracks: TrackRecord[] = [...allDiscovered].sort((a, b) => {
@@ -259,6 +265,8 @@ export function rankCandidateTracks({
     const sB = sourcePriority(b);
     const sDiff = sA - sB;
     if (sDiff !== 0) return sDiff;
+    const throttleDiff = (isThrottledVodHost(a) ? 1 : 0) - (isThrottledVodHost(b) ? 1 : 0);
+    if (throttleDiff !== 0) return throttleDiff;
     const qDiff = qualityRank(a.quality) - qualityRank(b.quality);
     if (qDiff !== 0) return qDiff;
     const hDiff = getTrackHealthScore(a) - getTrackHealthScore(b);
