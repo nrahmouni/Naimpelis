@@ -165,10 +165,10 @@ export function parseGnulaPlayerPayload(pJson: any): TrackRecord[] {
 
     const getVidhideHostPriority = (hostLow: string): number => {
       if (/byse|bysevepoin/i.test(hostLow)) return 0;
-      if (/vidaraa?\.[a-z]+/i.test(hostLow)) return 1;
-      if (/vidhide|smoothpre|earnvids/i.test(hostLow)) return 2;
-      if (/streamwish|hglink|hlswish|wishembed/i.test(hostLow)) return 3;
-      if (/filelions/i.test(hostLow)) return 4;
+      if (/vidhide|smoothpre|earnvids|morencius/i.test(hostLow)) return 1;
+      if (/streamwish|hglink|hlswish|wishembed/i.test(hostLow)) return 2;
+      if (/filelions/i.test(hostLow)) return 3;
+      if (/vidaraa?\.[a-z]+/i.test(hostLow)) return 4;
       if (/voe\.[a-z]+/i.test(hostLow)) return 5;
       return 6;
     };

@@ -73809,10 +73809,10 @@ function parseGnulaPlayerPayload(pJson) {
     const embedBackupTracks = [];
     const getVidhideHostPriority = (hostLow) => {
       if (/byse|bysevepoin/i.test(hostLow)) return 0;
-      if (/vidaraa?\.[a-z]+/i.test(hostLow)) return 1;
-      if (/vidhide|smoothpre|earnvids/i.test(hostLow)) return 2;
-      if (/streamwish|hglink|hlswish|wishembed/i.test(hostLow)) return 3;
-      if (/filelions/i.test(hostLow)) return 4;
+      if (/vidhide|smoothpre|earnvids|morencius/i.test(hostLow)) return 1;
+      if (/streamwish|hglink|hlswish|wishembed/i.test(hostLow)) return 2;
+      if (/filelions/i.test(hostLow)) return 3;
+      if (/vidaraa?\.[a-z]+/i.test(hostLow)) return 4;
       if (/voe\.[a-z]+/i.test(hostLow)) return 5;
       return 6;
     };
@@ -75494,10 +75494,10 @@ var init_gnulaSearchAndCatalog = __esm({
 function getGnulaHostPriority(rawUrl) {
   const low = rawUrl.toLowerCase();
   if (/byse|bysevepoin/i.test(low)) return 0;
-  if (/vidaraa?\.[a-z]+/i.test(low)) return 1;
-  if (/vidhide|smoothpre|earnvids|morencius/i.test(low)) return 2;
-  if (/filelions/i.test(low)) return 3;
-  if (/streamwish|hglink|hlswish|wishembed/i.test(low)) return 4;
+  if (/vidhide|smoothpre|earnvids|morencius/i.test(low)) return 1;
+  if (/filelions/i.test(low)) return 2;
+  if (/streamwish|hglink|hlswish|wishembed/i.test(low)) return 3;
+  if (/vidaraa?\.[a-z]+/i.test(low)) return 4;
   if (/voe\.[a-z]+/i.test(low)) return 5;
   return 6;
 }
@@ -75657,7 +75657,7 @@ async function extractGnulaHdTracks(pageUrl, opts) {
             directHls = await Promise.race([
               unpackVidhideToHls(srcUrl).catch(() => null),
               new Promise((r) => {
-                unpackTimer = setTimeout(() => r(null), 1800);
+                unpackTimer = setTimeout(() => r(null), 3200);
                 unpackTimer.unref?.();
               })
             ]).finally(() => {

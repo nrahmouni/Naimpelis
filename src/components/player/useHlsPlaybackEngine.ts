@@ -2086,6 +2086,23 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                     // fall through to buffering indicator
                   }
                 }
+                if (!video.seeking && !video.paused && videoState.tracks.length > 1) {
+                  const stallBucket = ((hls as any).__riffanVodStallTimes ||= []) as number[];
+                  const lastStallTs = stallBucket[stallBucket.length - 1] || 0;
+                  if (nowMs - lastStallTs >= 5_000) {
+                    stallBucket.push(nowMs);
+                    while (stallBucket.length > 0 && nowMs - stallBucket[0] > 45_000) {
+                      stallBucket.shift();
+                    }
+                    if (stallBucket.length >= 3) {
+                      stallBucket.length = 0;
+                      reportQoeLiveFailover('vod_chronic_rebuffer');
+                      if (triggerBackupSwitch('vod_chronic_rebuffer', () => {})) {
+                        return;
+                      }
+                    }
+                  }
+                }
               }
               setIsBuffering(true);
               return;
