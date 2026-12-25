@@ -745,7 +745,22 @@ export async function handleCatalogMediaExtract(
         }
         const archiveNorm = rawU.match(/archive\.org\/(?:\d+\/items|download)\/([^?#]+)/i)?.[1];
         const cleanRawUrl = rawU.split('#')[0];
-        const dedupeKey = archiveNorm ? `ia:${decodeURIComponent(archiveNorm).toLowerCase()}` : cleanRawUrl;
+        let normalizedAssetKey = cleanRawUrl;
+        if (cleanRawUrl.startsWith('/api/hls-proxy/')) {
+          try {
+            const outer = new URL(cleanRawUrl, 'http://localhost');
+            const inner = outer.searchParams.get('url');
+            if (inner && /^https?:\/\//i.test(inner)) {
+              const innerUrl = new URL(inner);
+              normalizedAssetKey = `hls:${innerUrl.host.toLowerCase()}${innerUrl.pathname}`;
+            }
+          } catch {
+            // keep cleanRawUrl fallback
+          }
+        }
+        const dedupeKey = archiveNorm
+          ? `ia:${decodeURIComponent(archiveNorm).toLowerCase()}`
+          : normalizedAssetKey;
         if (!dedupeKey) return true;
         const languageKey = `${dedupeKey}|${String(tr.lang || '').toUpperCase()}`;
         if (seenTrackKeys.has(languageKey)) return false;

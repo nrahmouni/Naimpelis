@@ -56,7 +56,8 @@ export const MAX_WARM_SEGMENT_CACHE_TOTAL_BYTES = 128 * 1024 * 1024;
 export const MAX_WARM_SEGMENT_CACHE_ENTRIES = 48;
 export const WARM_SEGMENT_CACHE_TTL_MS = 5_000;
 export const VOD_WARM_SEGMENT_CACHE_TTL_MS = 150_000;
-const MAX_CONCURRENT_VOD_LOOKAHEAD = 12;
+const MAX_CONCURRENT_VOD_LOOKAHEAD = 10;
+const MAX_LOOKAHEAD_PER_HOST = 3;
 const MAX_VOD_SEQUENCE_INDEX_ENTRIES = 15_000;
 const VOD_SEQUENCE_INDEX_TTL_MS = 30 * 60 * 1000;
 
@@ -68,6 +69,7 @@ let warmSegmentHits = 0;
 let warmSegmentMisses = 0;
 let lastWarmPruneAt = 0;
 let activeVodLookaheadCount = 0;
+const activeLookaheadByHost = new Map<string, number>();
 const inFlightSegmentPrefetch = new Map<string, Promise<void>>();
 const inFlightVodPipelinePrewarm = new Map<string, Promise<void>>();
 const vodSegmentNextMap = new Map<
@@ -352,14 +354,29 @@ export async function prefetchSegmentToWarmCache(
   const entryTtlMs = options?.ttlMs ?? WARM_SEGMENT_CACHE_TTL_MS;
   const segTimeoutMs = options?.timeoutMs ?? 3_500;
   const isConcurrentVod = Boolean(options?.allowConcurrentVodPrefetch);
-  if (isConcurrentVod && activeVodLookaheadCount >= MAX_CONCURRENT_VOD_LOOKAHEAD) {
-    return;
+  let targetHost = '';
+  if (isConcurrentVod) {
+    try {
+      targetHost = new URL(targetUrl).hostname.toLowerCase();
+    } catch {
+      targetHost = '';
+    }
+    const hostCount = targetHost ? activeLookaheadByHost.get(targetHost) ?? 0 : 0;
+    if (
+      activeVodLookaheadCount >= MAX_CONCURRENT_VOD_LOOKAHEAD ||
+      (targetHost && hostCount >= MAX_LOOKAHEAD_PER_HOST)
+    ) {
+      return;
+    }
   }
 
   const task = (async () => {
     let releaseSlot: (() => void) | null = null;
     if (isConcurrentVod) {
       activeVodLookaheadCount += 1;
+      if (targetHost) {
+        activeLookaheadByHost.set(targetHost, (activeLookaheadByHost.get(targetHost) ?? 0) + 1);
+      }
     }
     try {
       await assertSafeProxyUrl(targetUrl);
@@ -502,6 +519,14 @@ export async function prefetchSegmentToWarmCache(
     } finally {
       if (isConcurrentVod) {
         activeVodLookaheadCount = Math.max(0, activeVodLookaheadCount - 1);
+        if (targetHost) {
+          const prevHostCount = activeLookaheadByHost.get(targetHost) ?? 0;
+          if (prevHostCount <= 1) {
+            activeLookaheadByHost.delete(targetHost);
+          } else {
+            activeLookaheadByHost.set(targetHost, prevHostCount - 1);
+          }
+        }
       }
       releaseSlot?.();
       inFlightSegmentPrefetch.delete(targetUrl);

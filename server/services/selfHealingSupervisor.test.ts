@@ -38,7 +38,7 @@ describe('Autonomous Self-Healing Infrastructure', () => {
 
     expect(getVodHostThroughputKbps(slowUrl)).toBeLessThan(300);
     expect(isVodHostThrottled(slowUrl)).toBe(true);
-    expect(getRecommendedVodLookahead(slowUrl)).toBe(6);
+    expect(getRecommendedVodLookahead(slowUrl)).toBe(3);
     expect(getVodHostPenaltyScore(slowUrl)).toBeGreaterThanOrEqual(300);
 
     expect(getVodHostThroughputKbps(fastUrl)).toBeGreaterThan(2000);

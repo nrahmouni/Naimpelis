@@ -2087,18 +2087,43 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
                   }
                 }
                 if (!video.seeking && !video.paused && videoState.tracks.length > 1) {
-                  const stallBucket = ((hls as any).__riffanVodStallTimes ||= []) as number[];
-                  const lastStallTs = stallBucket[stallBucket.length - 1] || 0;
-                  if (nowMs - lastStallTs >= 5_000) {
-                    stallBucket.push(nowMs);
-                    while (stallBucket.length > 0 && nowMs - stallBucket[0] > 45_000) {
-                      stallBucket.shift();
+                  const extractEffectiveHost = (rawUrl?: string): string => {
+                    const s = String(rawUrl || '').trim();
+                    if (!s) return '';
+                    try {
+                      if (s.startsWith('/api/hls-proxy/')) {
+                        const inner = new URL(s, window.location.origin).searchParams.get('url');
+                        if (inner) return new URL(inner).hostname.toLowerCase();
+                      }
+                      return new URL(s, window.location.origin).hostname.toLowerCase();
+                    } catch {
+                      return '';
                     }
-                    if (stallBucket.length >= 3) {
-                      stallBucket.length = 0;
-                      reportQoeLiveFailover('vod_chronic_rebuffer');
-                      if (triggerBackupSwitch('vod_chronic_rebuffer', () => {})) {
-                        return;
+                  };
+                  const currentHost = extractEffectiveHost(videoState.url);
+                  const activeTrack = videoState.tracks[videoState.activeTrackIndex];
+                  const activeLang = String(activeTrack?.lang || '').toUpperCase();
+                  const hasDistinctHostBackup = videoState.tracks.some((tr, idx) => {
+                    if (idx === videoState.activeTrackIndex) return false;
+                    const trLang = String(tr?.lang || '').toUpperCase();
+                    if (activeLang && trLang && trLang !== activeLang) return false;
+                    const trHost = extractEffectiveHost(tr?.resolvedStreamUrl || tr?.sourceUrl);
+                    return Boolean(trHost && trHost !== currentHost);
+                  });
+                  if (hasDistinctHostBackup) {
+                    const stallBucket = ((hls as any).__riffanVodStallTimes ||= []) as number[];
+                    const lastStallTs = stallBucket[stallBucket.length - 1] || 0;
+                    if (nowMs - lastStallTs >= 8_000) {
+                      stallBucket.push(nowMs);
+                      while (stallBucket.length > 0 && nowMs - stallBucket[0] > 60_000) {
+                        stallBucket.shift();
+                      }
+                      if (stallBucket.length >= 4) {
+                        stallBucket.length = 0;
+                        reportQoeLiveFailover('vod_chronic_rebuffer');
+                        if (triggerBackupSwitch('vod_chronic_rebuffer', () => {})) {
+                          return;
+                        }
                       }
                     }
                   }

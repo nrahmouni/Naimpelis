@@ -220,10 +220,10 @@ export function isVodHostThrottled(rawUrl: string | undefined | null): boolean {
 }
 
 export function getRecommendedVodLookahead(rawUrl: string | undefined | null): number {
-  if (isVodHostThrottled(rawUrl)) return 6;
+  if (isVodHostThrottled(rawUrl)) return 3;
   const kbps = getVodHostThroughputKbps(rawUrl);
   if (kbps !== null && kbps >= FAST_KBPS_THRESHOLD) return 2;
-  return 4;
+  return 2;
 }
 
 export function isVodHostInCooldown(rawUrl: string | undefined | null): boolean {
