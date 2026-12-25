@@ -2,14 +2,51 @@
 export const liveBudgetsMs = { probe: 3800, automatic: 6500, manual: 7500 } as const;
 /** Extra client headroom for TLS, reverse-proxy, and mobile RTT over server resolution budgets. */
 export const liveProviderClientHeadroomMs = 3500;
+/** Upper safety margin above server budget before hard-aborting an in-flight manifest resolve. */
+export const liveServerHardDeadlineGraceMs = 450;
+
+const SERVER_RESOLVED_LIVE_RE = /\/api\/(?:providers\/live|belix\/stream|iptv\/live)\//i;
+const PROXIED_LIVE_MANIFEST_RE = /\/api\/(?:hls-proxy|turbostream\/media)\b/i;
+
+export function isServerResolvedLiveUrl(url: string): boolean {
+  return SERVER_RESOLVED_LIVE_RE.test(url);
+}
+
+/**
+ * Clamp a sub-attempt timeout strictly to the remaining deadline budget.
+ * Returns 0 when remaining time is below `minUsableMs` so callers stop immediately
+ * instead of inflating past the request deadline.
+ */
+export function remainingManifestBudgetMs(
+  deadlineMs: number,
+  now = Date.now(),
+  minUsableMs = 1_000,
+  capMs?: number
+): number {
+  const remaining = deadlineMs - now;
+  if (!Number.isFinite(remaining) || remaining < minUsableMs) return 0;
+  return typeof capMs === 'number' && capMs > 0 ? Math.min(capMs, remaining) : remaining;
+}
 
 export function manifestTimeoutMs(url: string, live: boolean, dvb: boolean) {
   if (!live) return 6500;
-  if (/\/api\/(?:providers\/live|belix\/stream|iptv\/live)\//i.test(url)) {
+  if (SERVER_RESOLVED_LIVE_RE.test(url)) {
     const manual = /[?&]manual=1(?:&|$)/.test(url);
     return (manual ? liveBudgetsMs.manual : liveBudgetsMs.automatic) + liveProviderClientHeadroomMs;
   }
-  return dvb ? 7500 : 4800;
+  if (dvb || PROXIED_LIVE_MANIFEST_RE.test(url)) return 7500;
+  return 4800;
+}
+
+/**
+ * Server-resolved live endpoints already hedge accounts and mirrors inside their budget.
+ * When alternative backup tracks exist, retrying a timed-out/424 manifest doubles wait time
+ * to 13-20s before failover; fail over immediately instead while keeping retries for lone sources.
+ */
+export function liveManifestMaxRetries(url: string, live: boolean, hasBackupSignals: boolean): number {
+  if (!live) return 2;
+  if (hasBackupSignals && SERVER_RESOLVED_LIVE_RE.test(url)) return 0;
+  return 1;
 }
 
 /**

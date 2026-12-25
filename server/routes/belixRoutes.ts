@@ -22,6 +22,7 @@ import {
 } from '../services/belixService.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
 import { runtimeMetrics } from '../services/runtimeMetricsCollector.ts';
+import { liveBudgetsMs } from '../../shared/liveManifestTiming.ts';
 
 function readCookieValue(req: Request, name: string): string {
   const raw = String(req.headers.cookie || '');
@@ -147,6 +148,8 @@ export function registerBelixRoutes(
       req.method === 'HEAD' ||
       req.query.probe === '1' ||
       req.headers['x-riffan-probe'] === '1';
+    const isManualReq =
+      !isProbeReq && (req.query.manual === '1' || req.query.direct === '1');
     const startedAt = Date.now();
     if (!isProbeReq) {
       runtimeMetrics.recordMediaRequest('belix');
@@ -155,7 +158,11 @@ export function registerBelixRoutes(
     try {
       const manifest = await resolveBelixManifest(streamId, originPrefix, sessionKey, channelHint, {
         allowDvbTranscode: !isProbeReq,
-        maxBudgetMs: isProbeReq ? 4_200 : 8_800,
+        maxBudgetMs: isProbeReq
+          ? liveBudgetsMs.probe
+          : isManualReq
+            ? liveBudgetsMs.manual
+            : liveBudgetsMs.automatic,
       });
       const trackKey = `/api/belix/stream/${encodeURIComponent(streamId)}.m3u8`;
       if (!manifest) {
@@ -165,6 +172,7 @@ export function registerBelixRoutes(
             startupMs: Math.max(1, Date.now() - startedAt),
           });
         }
+        res.setHeader('X-Riffan-Failure-Reason', 'belix_live_unavailable');
         return res.status(424).send('Belix live stream unavailable');
       }
       if (!isProbeReq) {

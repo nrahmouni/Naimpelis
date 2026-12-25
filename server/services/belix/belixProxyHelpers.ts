@@ -204,61 +204,81 @@ export async function fetchBelixPlaylistResult(
   let timedOut = false;
   let lastStatus = 0;
   const startedAt = Date.now();
+  const controller = new AbortController();
+  const hardTimeoutMs = Math.max(600, timeoutMs);
+  const abortTimer = setTimeout(() => {
+    controller.abort(new DOMException(`Belix playlist timeout (${hardTimeoutMs}ms)`, 'TimeoutError'));
+  }, hardTimeoutMs);
+
   try {
-    let res = await streamingFetch(targetUrl, {
-      headers: { ...baseHeaders, 'User-Agent': 'IPTVSmartersPlayer' },
-      timeoutMs,
-    });
-    lastStatus = res.status;
-    if (res.status === 403 && Date.now() - startedAt < timeoutMs - 900) {
-      void res.body?.cancel().catch(() => {});
-      res = await streamingFetch(targetUrl, {
-        headers: { Accept: '*/*', 'User-Agent': 'Lavf/60.16.100' },
-        timeoutMs: Math.max(900, timeoutMs - (Date.now() - startedAt)),
+    try {
+      let res = await streamingFetch(targetUrl, {
+        headers: { ...baseHeaders, 'User-Agent': 'IPTVSmartersPlayer' },
+        timeoutMs: hardTimeoutMs,
+        signal: controller.signal,
       });
       lastStatus = res.status;
-    }
-    if (res.ok) {
-      const text = await res.text();
-      if (inspectHlsPlaylistStructure(text).valid && !/nosignal|<!doctype|<html/i.test(text)) {
-        const finalUrl = res.url || targetUrl;
-        await assertSafeProxyUrl(finalUrl);
-        return { ok: true, status: res.status, text, baseUrl: finalUrl };
+      if (res.status === 403 && Date.now() - startedAt < hardTimeoutMs - 900) {
+        void res.body?.cancel().catch(() => {});
+        const retryRemaining = Math.max(700, hardTimeoutMs - (Date.now() - startedAt));
+        res = await streamingFetch(targetUrl, {
+          headers: { Accept: '*/*', 'User-Agent': 'Lavf/60.16.100' },
+          timeoutMs: retryRemaining,
+          signal: controller.signal,
+        });
+        lastStatus = res.status;
       }
-      return { ok: false, status: 424, text: '', baseUrl: targetUrl };
+      if (res.ok) {
+        const text = await res.text();
+        if (inspectHlsPlaylistStructure(text).valid && !/nosignal|<!doctype|<html/i.test(text)) {
+          const finalUrl = res.url || targetUrl;
+          await assertSafeProxyUrl(finalUrl);
+          return { ok: true, status: res.status, text, baseUrl: finalUrl };
+        }
+        return { ok: false, status: 424, text: '', baseUrl: targetUrl };
+      }
+      void res.body?.cancel().catch(() => {});
+      if (res.status === 404 || res.status === 410 || res.status === 401) {
+        return { ok: false, status: res.status, text: '', baseUrl: targetUrl };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      timedOut = controller.signal.aborted || /timeout|aborted/i.test(msg);
     }
-    void res.body?.cancel().catch(() => {});
-    if (res.status === 404 || res.status === 410 || res.status === 401) {
-      return { ok: false, status: res.status, text: '', baseUrl: targetUrl };
+
+    // Avoid compounding multi-second waits after a hard upstream timeout
+    const remainingForCurlMs = hardTimeoutMs - (Date.now() - startedAt);
+    if (controller.signal.aborted || timedOut || skipCurlRetry || remainingForCurlMs < 1_200) {
+      return { ok: false, status: lastStatus, text: '', baseUrl: targetUrl, timedOut };
     }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    timedOut = /timeout|aborted/i.test(msg);
-  }
 
-  // Avoid compounding multi-second waits after a hard upstream timeout
-  const remainingForCurlMs = timeoutMs - (Date.now() - startedAt);
-  if (timedOut || skipCurlRetry || remainingForCurlMs < 1_600) {
-    return { ok: false, status: lastStatus, text: '', baseUrl: targetUrl, timedOut };
+    const curlTimeoutSec = Math.max(1, Math.min(3, Math.floor(remainingForCurlMs / 1000)));
+    const fb = await curlGetText(
+      targetUrl,
+      { ...baseHeaders, 'User-Agent': 'IPTVSmartersPlayer' },
+      curlTimeoutSec,
+      false,
+      true,
+      controller.signal
+    ).catch(() => ({
+      text: '',
+      effectiveUrl: targetUrl,
+    }));
+    if (fb.text && inspectHlsPlaylistStructure(fb.text).valid && !/nosignal|<!doctype|<html/i.test(fb.text)) {
+      const finalUrl = fb.effectiveUrl || targetUrl;
+      await assertSafeProxyUrl(finalUrl);
+      return { ok: true, status: 200, text: fb.text, baseUrl: finalUrl };
+    }
+    return {
+      ok: false,
+      status: lastStatus,
+      text: '',
+      baseUrl: targetUrl,
+      timedOut: timedOut || controller.signal.aborted,
+    };
+  } finally {
+    clearTimeout(abortTimer);
   }
-
-  const curlTimeoutSec = Math.max(2, Math.min(4, Math.floor(remainingForCurlMs / 1000)));
-  const fb = await curlGetText(
-    targetUrl,
-    { ...baseHeaders, 'User-Agent': 'IPTVSmartersPlayer' },
-    curlTimeoutSec,
-    false,
-    true
-  ).catch(() => ({
-    text: '',
-    effectiveUrl: targetUrl,
-  }));
-  if (fb.text && inspectHlsPlaylistStructure(fb.text).valid && !/nosignal|<!doctype|<html/i.test(fb.text)) {
-    const finalUrl = fb.effectiveUrl || targetUrl;
-    await assertSafeProxyUrl(finalUrl);
-    return { ok: true, status: 200, text: fb.text, baseUrl: finalUrl };
-  }
-  return { ok: false, status: lastStatus, text: '', baseUrl: targetUrl, timedOut };
 }
 
 export async function fetchBelixPlaylistText(
@@ -297,7 +317,7 @@ export async function resolveBelixManifestDetailedForSession(
   }
 
   const deadline =
-    Date.now() + Math.max(2_500, Math.min(10_500, options?.maxBudgetMs ?? 8_500));
+    Date.now() + Math.max(1_000, Math.min(9_500, options?.maxBudgetMs ?? 6_500));
 
   const u = encodeURIComponent(session.username);
   const p = encodeURIComponent(session.password);
@@ -318,8 +338,12 @@ export async function resolveBelixManifestDetailedForSession(
   // Prefer direct upstream HLS .m3u8 first (0.3-2.5s startup, zero VPS CPU burn).
   // Fall back to FFmpeg .ts relay only when .m3u8 fails and enough budget remains.
   const targetUrl = `${session.origin}/live/${u}/${p}/${idEnc}.m3u8`;
-  const fetchBudgetMs = Math.max(1_200, Math.min(3_800, deadline - Date.now()));
-  const skipCurlRetry = deadline - Date.now() < 2_600;
+  const remainingFetchMs = deadline - Date.now();
+  if (remainingFetchMs < 600) {
+    return { manifest: null, status: 0, timedOut: true };
+  }
+  const fetchBudgetMs = Math.min(3_600, remainingFetchMs);
+  const skipCurlRetry = remainingFetchMs < 2_200;
   const loaded = await fetchBelixPlaylistResult(
     targetUrl,
     referer,
@@ -347,14 +371,14 @@ export async function resolveBelixManifestDetailedForSession(
   }
 
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-  const remainingForDvbMs = deadline - Date.now();
+  const remainingForDvbMs = deadline - Date.now() - 200;
   if (
     !isTestEnv &&
     allowDvbTranscode &&
     loaded.status !== 404 &&
     loaded.status !== 410 &&
     loaded.status !== 401 &&
-    remainingForDvbMs >= 3_800
+    remainingForDvbMs >= 3_400
   ) {
     const dvbPath = await ensureLiveDvbCleanHlsSession(
       tsUrl,

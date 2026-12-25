@@ -466,6 +466,7 @@ export function markPlaybackTracePlaying(info: {
     const dur = Math.max(0, Math.round(now - activeTrace.rebufferStartedAtPerfMs));
     activeTrace.totalRebufferMs += dur;
     activeTrace.rebufferStartedAtPerfMs = null;
+    activeTrace.failureReason = undefined;
     appendEvent(activeTrace, 'rebuffer_end', { durationMs: dur });
   }
 
@@ -482,6 +483,7 @@ export function markPlaybackTracePlaying(info: {
       activeTrace.ttffFromLoadMs = Math.max(0, Math.round(now - activeTrace.loadStartPerfMs));
     }
     activeTrace.outcome = 'playing';
+    activeTrace.failureReason = undefined;
     appendEvent(activeTrace, 'playing_first_time', {
       ttffFromClickMs: activeTrace.ttffFromClickMs,
       ...(activeTrace.ttffFromLoadMs !== null ? { ttffFromLoadMs: activeTrace.ttffFromLoadMs } : {}),
@@ -599,6 +601,12 @@ export function getActivePlaybackDiagnosticError(): string | null {
   if (!activeTrace) return null;
   for (let i = activeTrace.events.length - 1; i >= 0; i -= 1) {
     const ev = activeTrace.events[i];
+    if (ev.phase === 'playing_first_time' || ev.phase === 'rebuffer_end') {
+      return null;
+    }
+    if (ev.phase === 'track_failover') {
+      return activeTrace.outcome === 'playing' ? null : activeTrace.failureReason || null;
+    }
     if (ev.phase !== 'fatal_error' && ev.phase !== 'recoverable_error') continue;
     const d = ev.detail;
     const status =

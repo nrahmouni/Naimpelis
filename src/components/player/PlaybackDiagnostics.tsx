@@ -124,7 +124,7 @@ export function PlaybackDiagnostics({
         <dt className="text-[#A1A6B8] shrink-0">
           {pickLang(lang, { es: 'Último error', ca: 'Últim error', en: 'Last error' })}
         </dt>
-        <dd className="min-w-0 break-all text-right font-mono tabular-nums text-zinc-200">
+        <dd className="min-w-0 max-w-[68%] break-words text-right font-mono text-[11px] sm:text-xs tabular-nums text-zinc-200">
           {snapshot.errorCode ?? '—'}
         </dd>
       </div>

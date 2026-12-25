@@ -21,6 +21,11 @@ import {
   resolveBelixSubPlaylist,
 } from './belixProxyHelpers.ts';
 import { acquireHostTrafficSlot, isHostInteractiveActive } from '../hostTrafficController.ts';
+import {
+  liveBudgetsMs,
+  liveServerHardDeadlineGraceMs,
+  remainingManifestBudgetMs,
+} from '../../../shared/liveManifestTiming.ts';
 
 export interface BelixXtreamCategory {
   id: string;
@@ -1018,7 +1023,8 @@ export function clearBelixBackupPortals(): void {
 
 async function resolveBackupStreamIdByName(
   backup: BelixBackupPortalEntry,
-  channelNameHint: string
+  channelNameHint: string,
+  timeoutMs = 2_400
 ): Promise<string | null> {
   const cleanHint = normalizeChannelLookupName(channelNameHint);
   if (!cleanHint) return null;
@@ -1028,7 +1034,7 @@ async function resolveBackupStreamIdByName(
     const apiUrl = `${backup.origin}/player_api.php?username=${encodeURIComponent(
       backup.username
     )}&password=${encodeURIComponent(backup.password)}&action=get_live_streams`;
-    const res = await fetchXtreamJsonWithFallback(apiUrl, 9000).catch(() => ({
+    const res = await fetchXtreamJsonWithFallback(apiUrl, Math.max(800, timeoutMs)).catch(() => ({
       ok: false,
       status: 0,
       data: null,
@@ -1173,13 +1179,34 @@ export async function resolveBelixManifest(
     return existingInflight;
   }
 
-  const task = resolveBelixManifestInternal(
+  const totalBudgetMs = Math.max(
+    2_000,
+    Math.min(
+      9_500,
+      options?.maxBudgetMs ?? (allowDvb ? liveBudgetsMs.automatic : liveBudgetsMs.probe)
+    )
+  );
+  let hardDeadlineTimer: ReturnType<typeof setTimeout> | null = null;
+  const innerTask = resolveBelixManifestInternal(
     cleanId,
     originPrefix,
     sessionKey,
     channelNameHint,
-    options
-  ).finally(() => {
+    { ...options, maxBudgetMs: totalBudgetMs }
+  );
+  const task = Promise.race<string | null>([
+    innerTask,
+    new Promise<null>((resolve) => {
+      hardDeadlineTimer = setTimeout(
+        () => resolve(null),
+        totalBudgetMs + liveServerHardDeadlineGraceMs
+      );
+    }),
+  ]).finally(() => {
+    if (hardDeadlineTimer) {
+      clearTimeout(hardDeadlineTimer);
+      hardDeadlineTimer = null;
+    }
     if (inflightBelixManifestResolves.get(dedupeKey) === task) {
       inflightBelixManifestResolves.delete(dedupeKey);
     }
@@ -1193,7 +1220,8 @@ const belixLiveLookupCooldown = new LruTtlCache<string, number>(64, 15_000);
 async function reResolveBelixStreamIdByName(
   creds: { origin: string; username: string; password: string },
   channelNameHint: string,
-  excludeStreamId: string
+  excludeStreamId: string,
+  timeoutMs = 2_200
 ): Promise<string | null> {
   const cleanHint = normalizeChannelLookupName(channelNameHint);
   if (!cleanHint) return null;
@@ -1204,7 +1232,7 @@ async function reResolveBelixStreamIdByName(
   const apiUrl = `${creds.origin}/player_api.php?username=${encodeURIComponent(
     creds.username
   )}&password=${encodeURIComponent(creds.password)}&action=get_live_streams`;
-  const res = await fetchXtreamJsonWithFallback(apiUrl, 7_500).catch(() => ({
+  const res = await fetchXtreamJsonWithFallback(apiUrl, Math.max(800, timeoutMs)).catch(() => ({
     ok: false,
     status: 0,
     data: null,
@@ -1233,8 +1261,12 @@ async function resolveBelixManifestInternal(
 ): Promise<string | null> {
   const startedAt = Date.now();
   const totalBudgetMs = Math.max(
-    4_000,
-    Math.min(11_000, options?.maxBudgetMs ?? (options?.allowDvbTranscode === false ? 4_500 : 8_800))
+    2_000,
+    Math.min(
+      9_500,
+      options?.maxBudgetMs ??
+        (options?.allowDvbTranscode === false ? liveBudgetsMs.probe : liveBudgetsMs.automatic)
+    )
   );
   const resolveDeadline = startedAt + totalBudgetMs;
 
@@ -1302,21 +1334,20 @@ async function resolveBelixManifestInternal(
 
     let sawFailure = false;
     for (let i = 0; i < candidateIds.length; i++) {
-      const remainingMs = resolveDeadline - Date.now();
-      if (i > 0 && remainingMs < 2_200) break;
+      if (i > 0 && remainingManifestBudgetMs(resolveDeadline, Date.now(), 1_400) <= 0) break;
       if (i > 0 && process.env.NODE_ENV !== 'test' && !process.env.VITEST) {
         await new Promise((r) => setTimeout(r, 120));
       }
       const candidateId = candidateIds[i];
-      const remainingForAttempt = resolveDeadline - Date.now();
-      const reserveForSibling = i === 0 && candidateIds.length > 1 && totalBudgetMs <= 6_000;
-      const perAttemptBudget = Math.max(
-        2_400,
-        Math.min(
-          i === 0 ? (reserveForSibling ? 3_100 : 6_200) : 3_800,
-          remainingForAttempt
-        )
-      );
+      const reserveForSibling = i === 0 && candidateIds.length > 1;
+      const attemptCap =
+        i === 0
+          ? reserveForSibling
+            ? Math.min(3_600, Math.floor(totalBudgetMs * 0.6))
+            : Math.min(5_200, totalBudgetMs)
+          : 2_800;
+      const perAttemptBudget = remainingManifestBudgetMs(resolveDeadline, Date.now(), 1_200, attemptCap);
+      if (perAttemptBudget <= 0) break;
       const primaryRes = await resolveBelixManifestDetailedForSession(
         primaryCreds,
         candidateId,
@@ -1340,21 +1371,24 @@ async function resolveBelixManifestInternal(
     }
 
     // Re-resolve updated stream_id by channel name from live panel when upstream rejects or shifts IDs
-    if (sawFailure && knownChannelName && resolveDeadline - Date.now() >= 2_400) {
+    const lookupBudgetMs = remainingManifestBudgetMs(resolveDeadline - 1_400, Date.now(), 900, 2_200);
+    if (sawFailure && knownChannelName && lookupBudgetMs > 0) {
       belixResolvedAliasCache.delete(aliasKey);
       const freshId = await reResolveBelixStreamIdByName(
         primaryCreds,
         knownChannelName,
-        cleanId
+        cleanId,
+        lookupBudgetMs
       ).catch(() => null);
-      if (freshId && !candidateIds.includes(freshId)) {
+      const retryBudgetMs = remainingManifestBudgetMs(resolveDeadline, Date.now(), 1_200, 3_500);
+      if (freshId && !candidateIds.includes(freshId) && retryBudgetMs > 0) {
         const retried = await resolveBelixManifestDetailedForSession(
           primaryCreds,
           freshId,
           originPrefix,
           {
             allowDvbTranscode: options?.allowDvbTranscode,
-            maxBudgetMs: Math.max(2_200, resolveDeadline - Date.now()),
+            maxBudgetMs: retryBudgetMs,
             isBackgroundProbe: options?.isBackgroundProbe,
           }
         ).catch(() => ({ manifest: null, status: 0 }));
@@ -1378,7 +1412,8 @@ async function resolveBelixManifestInternal(
       ) {
         continue;
       }
-      if (resolveDeadline - Date.now() < 2_200) break;
+      const altBudgetMs = remainingManifestBudgetMs(resolveDeadline, Date.now(), 1_200, 3_500);
+      if (altBudgetMs <= 0) break;
       const altOrigin = belixCfg.baseUrl.replace(/\/+$/, '');
       const altRes = await resolveBelixManifestDetailedForSession(
         { origin: altOrigin, username: acc.username, password: acc.password },
@@ -1386,7 +1421,7 @@ async function resolveBelixManifestInternal(
         originPrefix,
         {
           allowDvbTranscode: options?.allowDvbTranscode,
-          maxBudgetMs: Math.max(2_200, Math.min(4_500, resolveDeadline - Date.now())),
+          maxBudgetMs: altBudgetMs,
           isBackgroundProbe: options?.isBackgroundProbe,
         }
       ).catch(() => ({ manifest: null, status: 0 }));
@@ -1395,20 +1430,28 @@ async function resolveBelixManifestInternal(
   }
 
   for (const backup of belixBackupPortals) {
-    const remainingMs = resolveDeadline - Date.now();
-    if (remainingMs < 2_200) break;
+    if (remainingManifestBudgetMs(resolveDeadline, Date.now(), 1_400) <= 0) break;
     let targetStreamId = streamId;
     if (knownChannelName) {
-      const matchedId = await resolveBackupStreamIdByName(backup, knownChannelName).catch(() => null);
-      if (matchedId) targetStreamId = matchedId;
+      const nameLookupBudgetMs = remainingManifestBudgetMs(resolveDeadline - 1_200, Date.now(), 800, 2_000);
+      if (nameLookupBudgetMs > 0) {
+        const matchedId = await resolveBackupStreamIdByName(
+          backup,
+          knownChannelName,
+          nameLookupBudgetMs
+        ).catch(() => null);
+        if (matchedId) targetStreamId = matchedId;
+      }
     }
+    const backupBudgetMs = remainingManifestBudgetMs(resolveDeadline, Date.now(), 1_200, 3_500);
+    if (backupBudgetMs <= 0) break;
     const backupRes = await resolveBelixManifestDetailedForSession(
       { origin: backup.origin, username: backup.username, password: backup.password },
       targetStreamId,
       originPrefix,
       {
         allowDvbTranscode: options?.allowDvbTranscode,
-        maxBudgetMs: Math.max(2_200, Math.min(4_500, resolveDeadline - Date.now())),
+        maxBudgetMs: backupBudgetMs,
         isBackgroundProbe: options?.isBackgroundProbe,
       }
     ).catch(() => ({ manifest: null, status: 0 }));
@@ -1416,7 +1459,7 @@ async function resolveBelixManifestInternal(
   }
 
   const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
-  if (options?.allowDvbTranscode !== false && !isTestEnv && resolveDeadline - Date.now() >= 1_600) {
+  if (options?.allowDvbTranscode !== false && !isTestEnv && remainingManifestBudgetMs(resolveDeadline, Date.now(), 1_500) > 0) {
     const cleanId = String(streamId || '').replace(/\.m3u8$/i, '').trim();
     const BELIX_CROSS_PROVIDER_FALLBACK: Record<string, Array<{ providerId: string; streamId: string }>> = {
       '531071': [{ providerId: 'shark-pro', streamId: '743023' }, { providerId: 'vod-4k', streamId: '397599' }],
@@ -1435,8 +1478,8 @@ async function resolveBelixManifestInternal(
     if (crossTargets.length > 0) {
       const { resolveProviderLiveManifest } = await import('../providers/xtreamMultiProviderService.ts');
       for (const target of crossTargets) {
-        const remainingForFallback = resolveDeadline - Date.now();
-        if (remainingForFallback < 1_500) break;
+        const fallbackBudgetMs = remainingManifestBudgetMs(resolveDeadline, Date.now(), 1_500, 4_500);
+        if (fallbackBudgetMs <= 0) break;
         const fallbackManifest = await resolveProviderLiveManifest(
           target.providerId,
           target.streamId,
@@ -1444,7 +1487,7 @@ async function resolveBelixManifestInternal(
           {
             allowDvbTranscode: true,
             skipReplacements: true,
-            maxBudgetMs: Math.max(3_200, Math.min(6_500, remainingForFallback)),
+            maxBudgetMs: fallbackBudgetMs,
           }
         ).catch(() => null);
         if (fallbackManifest) return fallbackManifest;

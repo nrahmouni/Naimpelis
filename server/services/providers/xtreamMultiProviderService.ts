@@ -89,6 +89,10 @@ import {
   stabilizeLivePlaylistSequence,
 } from './livePlaylistSequence.ts';
 import {
+  liveServerHardDeadlineGraceMs,
+  remainingManifestBudgetMs,
+} from '../../../shared/liveManifestTiming.ts';
+import {
   doesStrictTitleMatch,
   EXCLUDED_NON_ASIAN_NOW_RE,
   extractStrictNormalizedVariants,
@@ -4477,11 +4481,19 @@ export async function resolveProviderLiveManifest(
     if (!allowFailoverMirrors) {
       return null;
     }
+    const replDeadline = Date.now() + maxBudgetMs;
     for (const repl of replacementTargets) {
+      const replBudgetMs = remainingManifestBudgetMs(
+        replDeadline,
+        Date.now(),
+        1_200,
+        allowDvbTranscode ? maxBudgetMs : Math.min(maxBudgetMs, 4_800)
+      );
+      if (replBudgetMs <= 0) break;
       const replManifest = await resolveProviderLiveManifest(repl.providerId, repl.streamId, originPrefix, {
         ...options,
         skipReplacements: true,
-        maxBudgetMs: Math.min(maxBudgetMs, allowDvbTranscode ? 9_000 : 4_800),
+        maxBudgetMs: replBudgetMs,
       }).catch(() => null);
       if (replManifest) {
         return replManifest;
@@ -4660,21 +4672,29 @@ export async function resolveProviderLiveManifest(
     if (allowFailoverMirrors && !isTestEnv && !skipReplacements && !manualSelection) {
       const stickyMirror = activeLiveMirrorOverrideCache.get(streamKey);
       if (stickyMirror) {
-        const stickyManifest = await resolveProviderLiveManifest(
-          stickyMirror.providerId,
-          stickyMirror.streamId,
-          originPrefix,
-          {
-            ...options,
-            skipReplacements: true,
-            maxBudgetMs: Math.min(maxBudgetMs, 4_500),
+        const stickyBudgetMs = remainingManifestBudgetMs(
+          resolveDeadline,
+          Date.now(),
+          1_200,
+          Math.min(4_500, Math.floor(maxBudgetMs * 0.65))
+        );
+        if (stickyBudgetMs > 0) {
+          const stickyManifest = await resolveProviderLiveManifest(
+            stickyMirror.providerId,
+            stickyMirror.streamId,
+            originPrefix,
+            {
+              ...options,
+              skipReplacements: true,
+              maxBudgetMs: stickyBudgetMs,
+            }
+          ).catch(() => null);
+          if (stickyManifest) {
+            liveManifestResponseCache.set(cacheKey, stickyManifest, playlistTtlMs(stickyManifest));
+            return recordSuccess(stickyManifest, stickyMirror.providerId);
           }
-        ).catch(() => null);
-        if (stickyManifest) {
-          liveManifestResponseCache.set(cacheKey, stickyManifest, playlistTtlMs(stickyManifest));
-          return recordSuccess(stickyManifest, stickyMirror.providerId);
+          activeLiveMirrorOverrideCache.delete(streamKey);
         }
-        activeLiveMirrorOverrideCache.delete(streamKey);
       }
     }
 
@@ -4735,7 +4755,8 @@ export async function resolveProviderLiveManifest(
           : reserveForCrossProviderFallback && totalBudgetSpanMs >= 5_000
             ? Math.min(2_300, Math.floor(totalBudgetSpanMs * 0.35))
             : 250;
-      const hedgeTotalTimeoutMs = Math.max(1_800, resolveDeadline - hedgeReserveMs - Date.now());
+      const hedgeDeadline = resolveDeadline - hedgeReserveMs;
+      const hedgeTotalTimeoutMs = remainingManifestBudgetMs(hedgeDeadline, Date.now(), 900);
       const perAttemptCapMs = Math.min(3_900, hedgeTotalTimeoutMs);
       const promoManifestRe =
         /(?:1001tv|canal_?1001|promo[_-]?1001|channel[_-]?1001|app[_-]?1001|1001[_-]?app|\/1001\/|\/1001\.(?:ts|m3u8)\b)/i;
@@ -4748,7 +4769,8 @@ export async function resolveProviderLiveManifest(
         referer: string;
       }
 
-      const raceResult = await raceHedgedCandidates<HedgedWin>(
+      const raceResult = hedgeTotalTimeoutMs > 0
+        ? await raceHedgedCandidates<HedgedWin>(
         distinctHedgeCandidates.length,
         async (candIdx, signal) => {
           const cand = distinctHedgeCandidates[candIdx];
@@ -4763,7 +4785,11 @@ export async function resolveProviderLiveManifest(
           const p = encodeURIComponent(account.password);
           const tsUrl = `${cleanOrigin}/live/${u}/${p}/${idEnc}.ts`;
           const m3u8Url = `${cleanOrigin}/live/${u}/${p}/${idEnc}.m3u8`;
-          const remainingForAttempt = Math.max(900, Math.min(perAttemptCapMs, resolveDeadline - hedgeReserveMs - Date.now()));
+          const remainingForAttempt = remainingManifestBudgetMs(hedgeDeadline, Date.now(), 600, perAttemptCapMs);
+          if (remainingForAttempt <= 0) {
+            lastFailureReason = 'budget_timeout';
+            return null;
+          }
           const loaded = await fetchProviderPlaylistText(
             m3u8Url,
             referer,
@@ -4844,19 +4870,20 @@ export async function resolveProviderLiveManifest(
           maxConcurrent: Math.min(3, distinctHedgeCandidates.length),
           totalTimeoutMs: hedgeTotalTimeoutMs,
         }
-      );
+      )
+        : { winner: null, winnerIndex: -1 };
 
       if (raceResult.winner) {
         const { candidate: winCand, text: winText, baseUrl: winBaseUrl, tsUrl: winTsUrl, referer: winReferer } =
           raceResult.winner;
         const isMasterManifest = winText.includes('#EXT-X-STREAM-INF');
+        const dvbBudgetMs = remainingManifestBudgetMs(resolveDeadline - 350, Date.now(), 3_200);
         if (
           preferAac &&
           baseIncompatibleCodec &&
           !isMasterManifest &&
-          Date.now() <= resolveDeadline - 3_500
+          dvbBudgetMs > 0
         ) {
-          const dvbBudgetMs = Math.max(3_500, resolveDeadline - Date.now() - 400);
           const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(
             winTsUrl,
             'hd',
@@ -4904,11 +4931,14 @@ export async function resolveProviderLiveManifest(
           const u = encodeURIComponent(primaryCand.account.username);
           const p = encodeURIComponent(primaryCand.account.password);
           const freshM3u8Url = `${cleanOrigin}/live/${u}/${p}/${encodeURIComponent(freshStreamId)}.m3u8`;
-          const retried = await fetchProviderPlaylistText(
-            freshM3u8Url,
-            `${cleanOrigin}/`,
-            Math.max(900, Math.min(2_400, resolveDeadline - Date.now()))
-          ).catch(() => null);
+          const retryBudgetMs = remainingManifestBudgetMs(resolveDeadline, Date.now(), 800, 2_400);
+          const retried = retryBudgetMs > 0
+            ? await fetchProviderPlaylistText(
+                freshM3u8Url,
+                `${cleanOrigin}/`,
+                retryBudgetMs
+              ).catch(() => null)
+            : null;
           if (retried?.text) {
             activeAccountIndexMap.set(primaryCand.targetProvider.id, primaryCand.index);
             recordAccountSuccessMeta(primaryCand.targetProvider.id, primaryCand.account);
@@ -4998,15 +5028,17 @@ export async function resolveProviderLiveManifest(
 
       // Only run FFmpeg DVB relay BEFORE .m3u8 when explicitly requested via ?transcode=1 / ?aac=1
       if (forceTranscode && allowDvbTranscode && !isTestEnv) {
-        const dvbBudgetMs = Math.max(3_500, resolveDeadline - Date.now() - 400);
-        const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer, 0, dvbBudgetMs).catch(() => null);
-        if (dvbPath) {
-          const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
-          if (tsManifest) {
-            activeAccountIndexMap.set(targetProvider.id, index);
-            recordAccountSuccessMeta(targetProvider.id, account);
-            providerLiveProtoPreference.set(targetProvider.id, 'ts');
-            return recordSuccess(tsManifest, targetProvider.id);
+        const dvbBudgetMs = remainingManifestBudgetMs(resolveDeadline - 350, Date.now(), 3_200);
+        if (dvbBudgetMs > 0) {
+          const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer, 0, dvbBudgetMs).catch(() => null);
+          if (dvbPath) {
+            const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
+            if (tsManifest) {
+              activeAccountIndexMap.set(targetProvider.id, index);
+              recordAccountSuccessMeta(targetProvider.id, account);
+              providerLiveProtoPreference.set(targetProvider.id, 'ts');
+              return recordSuccess(tsManifest, targetProvider.id);
+            }
           }
         }
       }
@@ -5041,16 +5073,16 @@ export async function resolveProviderLiveManifest(
         const isMasterManifest = loaded.text.includes('#EXT-X-STREAM-INF');
         // On strict Smart TV / iOS Safari UAs, only attempt fast DVB remux if codec is ALREADY confirmed
         // incompatible and enough budget remains; if FFmpeg fails/times out, ALWAYS fall back to loaded.text!
+        const inlineDvbBudgetMs = remainingManifestBudgetMs(resolveDeadline - 350, Date.now(), 3_200);
         if (
           preferAac &&
           baseIncompatibleCodec &&
           allowDvbTranscode &&
           !isTestEnv &&
           !isMasterManifest &&
-          Date.now() <= resolveDeadline - 3_500
+          inlineDvbBudgetMs > 0
         ) {
-          const dvbBudgetMs = Math.max(3_500, resolveDeadline - Date.now() - 400);
-          const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer, 0, dvbBudgetMs).catch(() => null);
+          const dvbM3u8Path = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer, 0, inlineDvbBudgetMs).catch(() => null);
           if (dvbM3u8Path) {
             const cleanM3u8Manifest = readLiveDvbPlaylistForIptv(dvbM3u8Path, originPrefix);
             if (cleanM3u8Manifest) {
@@ -5104,11 +5136,14 @@ export async function resolveProviderLiveManifest(
           ).catch(() => null);
           if (freshStreamId && freshStreamId !== cleanId) {
             const freshM3u8Url = `${cleanOrigin}/live/${u}/${p}/${encodeURIComponent(freshStreamId)}.m3u8`;
-            const retried = await fetchProviderPlaylistText(
-              freshM3u8Url,
-              referer,
-              Math.max(900, Math.min(2_600, resolveDeadline - Date.now()))
-            ).catch(() => null);
+            const retryBudgetMs = remainingManifestBudgetMs(resolveDeadline, Date.now(), 800, 2_600);
+            const retried = retryBudgetMs > 0
+              ? await fetchProviderPlaylistText(
+                  freshM3u8Url,
+                  referer,
+                  retryBudgetMs
+                ).catch(() => null)
+              : null;
             if (retried?.text) {
               const isMasterManifest = retried.text.includes('#EXT-X-STREAM-INF');
               activeAccountIndexMap.set(targetProvider.id, index);
@@ -5165,16 +5200,16 @@ export async function resolveProviderLiveManifest(
         targetProvider.id,
         providerLiveProtoPreference.get(targetProvider.id)
       );
+      const fallbackDvbBudgetMs = remainingManifestBudgetMs(resolveDeadline - 350, Date.now(), 3_200);
       if (
         (isLastCandidate || chosenProto === 'ts') &&
         allowDvbTranscode &&
         !isTestEnv &&
         !sawGlobalProvider512 &&
         lastFailureReason !== 'timeout' &&
-        Date.now() <= resolveDeadline - 3_500
+        fallbackDvbBudgetMs > 0
       ) {
-        const dvbBudgetMs = Math.max(3_500, resolveDeadline - Date.now() - 400);
-        const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer, 0, dvbBudgetMs).catch(() => null);
+        const dvbPath = await ensureLiveDvbCleanHlsSession(tsUrl, 'hd', referer, 0, fallbackDvbBudgetMs).catch(() => null);
         if (dvbPath) {
           const tsManifest = readLiveDvbPlaylistForIptv(dvbPath, originPrefix);
           if (tsManifest) {
@@ -5192,12 +5227,13 @@ export async function resolveProviderLiveManifest(
     }
     // Seamless failover to live-verified replacement (e.g. 503 TNT Sports -> vod-4k, 404 24tv -> Belix shark-pro)
     if (replacementTargets && replacementTargets.length > 0) {
-      const remainingBudget = Math.max(4_500, resolveDeadline - Date.now());
       for (const repl of replacementTargets) {
+        const replBudgetMs = remainingManifestBudgetMs(resolveDeadline, Date.now(), 1_200, 4_500);
+        if (replBudgetMs <= 0) break;
         const replManifest = await resolveProviderLiveManifest(repl.providerId, repl.streamId, originPrefix, {
           ...options,
           skipReplacements: true,
-          maxBudgetMs: Math.min(remainingBudget, 8_000),
+          maxBudgetMs: replBudgetMs,
         }).catch(() => null);
         if (replManifest) {
           return recordSuccess(replManifest, repl.providerId);
@@ -5295,8 +5331,8 @@ export async function resolveProviderLiveManifest(
 
         dynamicMirrors.sort((a, b) => b.score - a.score);
         for (const mirror of dynamicMirrors.slice(0, 3)) {
-          const perMirrorBudget = Math.min(4_500, Math.max(1_200, resolveDeadline - Date.now()));
-          if (perMirrorBudget < 1_100) break;
+          const perMirrorBudget = remainingManifestBudgetMs(resolveDeadline, Date.now(), 1_200, 4_500);
+          if (perMirrorBudget <= 0) break;
           const mirrorManifest = await resolveProviderLiveManifest(
             mirror.providerId,
             mirror.streamId,
@@ -5407,12 +5443,24 @@ export async function resolveProviderLiveManifest(
     return null;
   })();
 
-  inFlightLiveManifestMap.set(cacheKey, task);
-  try {
-    return await task;
-  } finally {
-    inFlightLiveManifestMap.delete(cacheKey);
-  }
+  let hardDeadlineTimer: ReturnType<typeof setTimeout> | null = null;
+  const boundedTask = Promise.race<string | null>([
+    task,
+    new Promise<null>((resolve) => {
+      hardDeadlineTimer = setTimeout(() => resolve(null), maxBudgetMs + liveServerHardDeadlineGraceMs);
+    }),
+  ]).finally(() => {
+    if (hardDeadlineTimer) {
+      clearTimeout(hardDeadlineTimer);
+      hardDeadlineTimer = null;
+    }
+    if (inFlightLiveManifestMap.get(cacheKey) === boundedTask) {
+      inFlightLiveManifestMap.delete(cacheKey);
+    }
+  });
+
+  inFlightLiveManifestMap.set(cacheKey, boundedTask);
+  return boundedTask;
 }
 
 const subPlaylistWindow = new ProviderPlaylistWindow();

@@ -1,6 +1,10 @@
 import { createPlaybackContinuity } from './playbackContinuity';
 import { observePlayback } from './observePlayback';
-import { manifestStartupWatchdogMs, manifestTimeoutMs } from '../../../shared/liveManifestTiming';
+import {
+  liveManifestMaxRetries,
+  manifestStartupWatchdogMs,
+  manifestTimeoutMs,
+} from '../../../shared/liveManifestTiming';
 import {
   computeBufferedAheadSeconds,
   computeQuotaStepDownConfig,
@@ -503,6 +507,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         reason.startsWith('live_http_410') ||
         reason.startsWith('live_http_502') ||
         reason.startsWith('live_http_503') ||
+        reason === 'live_http_manifestLoadTimeOut' ||
+        reason === 'live_http_levelLoadTimeOut' ||
         reason === 'live_level_parsing_error';
       const minCooldown = isBlackScreen
         ? 400
@@ -788,8 +794,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       if (cancelled || generationRef.current !== generation || hlsRef.current) return false;
       if (!Hls.isSupported()) return false;
       const isDvbLiveUrl = /\/api\/(?:dvb-live|belix\/stream)\//i.test(playbackUrl);
+      const hasBackupTracks =
+        (videoState.tracks?.length || 0) > 1 || Boolean(videoState.backupStreamUrl);
       const manifestMs = manifestTimeoutMs(playbackUrl, Boolean(videoState.isLive), isDvbLiveUrl);
-      const manifestMaxRetries = videoState.isLive ? 1 : 2;
+      const manifestMaxRetries = liveManifestMaxRetries(
+        playbackUrl,
+        Boolean(videoState.isLive),
+        hasBackupTracks
+      );
       const manifestRetryDelayMs = 200;
       const uaNow = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
       const isTvClient = shouldUseLowMemoryTvBuffer(uaNow, isTvMode);
@@ -2040,7 +2052,8 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
             data.details === Hls.ErrorDetails.LEVEL_LOAD_ERROR ||
             data.details === Hls.ErrorDetails.LEVEL_LOAD_TIMEOUT ||
-            data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR
+            data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR ||
+            data.details === Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT
           ) {
             if (video.paused || video.seeking || video.ended || video.readyState >= 3) return;
             if (pendingSwitch) return;
