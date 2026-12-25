@@ -3632,7 +3632,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
     : 0;
   const viralClipTargetSec = Math.max(
     18,
-    Math.min(48, Math.round(opts.viralClipDurationSec ?? 35))
+    Math.min(65, Math.round(opts.viralClipDurationSec ?? 35))
   );
   const includeHookB = opts.includeHookB !== false && includeRecapParts;
   const hideMovieTitleInSeo = opts.hideMovieTitleInSeo !== false;

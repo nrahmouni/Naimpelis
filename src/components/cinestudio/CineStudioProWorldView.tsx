@@ -70,7 +70,15 @@ interface CineStudioProWorldViewProps {
 }
 
 type StudioStep = 'movie' | 'script' | 'videos';
-type ContentPresetId = 'express' | 'pack_viral' | 'clips_only' | 'recap_only';
+type ContentPresetId =
+  | 'express'
+  | 'pack_viral'
+  | 'clips_only'
+  | 'recap_only'
+  | 'recap_5_parts'
+  | 'marathon_5x90'
+  | 'creator_90_pack'
+  | 'clips_mega_5';
 
 interface ProbedMovieMeta {
   movieKey: string;
@@ -103,10 +111,14 @@ const PRESETS: Array<{
   id: ContentPresetId;
   label: string;
   desc: string;
+  badge?: string;
   includeRecap: boolean;
   includeClips: boolean;
   partCount: 1 | 2 | 3 | 4 | 5 | 6;
+  partDurationSec: number;
   clipCount: 1 | 2 | 3 | 4 | 5;
+  clipDurationSec: 25 | 35 | 45 | 60;
+  exportProfile: 'viral_growth_55s' | 'viral_standard_75s' | 'classic';
 }> = [
   {
     id: 'express',
@@ -115,16 +127,22 @@ const PRESETS: Array<{
     includeRecap: true,
     includeClips: true,
     partCount: 1,
+    partDurationSec: 55,
     clipCount: 1,
+    clipDurationSec: 35,
+    exportProfile: 'viral_growth_55s',
   },
   {
     id: 'pack_viral',
     label: 'Pack Viral',
-    desc: '3 partes + 3 clips virales',
+    desc: '3 partes (~55s) + 3 clips virales',
     includeRecap: true,
     includeClips: true,
     partCount: 3,
+    partDurationSec: 55,
     clipCount: 3,
+    clipDurationSec: 35,
+    exportProfile: 'viral_growth_55s',
   },
   {
     id: 'clips_only',
@@ -133,7 +151,10 @@ const PRESETS: Array<{
     includeRecap: false,
     includeClips: true,
     partCount: 1,
+    partDurationSec: 55,
     clipCount: 3,
+    clipDurationSec: 35,
+    exportProfile: 'viral_growth_55s',
   },
   {
     id: 'recap_only',
@@ -142,7 +163,62 @@ const PRESETS: Array<{
     includeRecap: true,
     includeClips: false,
     partCount: 3,
+    partDurationSec: 55,
     clipCount: 1,
+    clipDurationSec: 35,
+    exportProfile: 'viral_growth_55s',
+  },
+  {
+    id: 'recap_5_parts',
+    label: 'Resumen 5 Partes',
+    desc: '5 partes narradas (~65s c/u)',
+    badge: '+1 min',
+    includeRecap: true,
+    includeClips: false,
+    partCount: 5,
+    partDurationSec: 65,
+    clipCount: 1,
+    clipDurationSec: 35,
+    exportProfile: 'viral_standard_75s',
+  },
+  {
+    id: 'marathon_5x90',
+    label: 'Resumen 5×90s Pro',
+    desc: '5 partes largas (~90s c/u)',
+    badge: '90s · RPM',
+    includeRecap: true,
+    includeClips: false,
+    partCount: 5,
+    partDurationSec: 90,
+    clipCount: 1,
+    clipDurationSec: 45,
+    exportProfile: 'classic',
+  },
+  {
+    id: 'creator_90_pack',
+    label: 'Pack 90s + Clips',
+    desc: '3 partes (~90s) + 3 clips (~45s)',
+    badge: 'Creator',
+    includeRecap: true,
+    includeClips: true,
+    partCount: 3,
+    partDurationSec: 90,
+    clipCount: 3,
+    clipDurationSec: 45,
+    exportProfile: 'classic',
+  },
+  {
+    id: 'clips_mega_5',
+    label: 'Mega Clips 5×60s',
+    desc: '5 escenas virales largas (~60s)',
+    badge: '5 clips',
+    includeRecap: false,
+    includeClips: true,
+    partCount: 1,
+    partDurationSec: 65,
+    clipCount: 5,
+    clipDurationSec: 60,
+    exportProfile: 'viral_standard_75s',
   },
 ];
 
@@ -694,11 +770,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           dubbingVariant,
           voiceId,
           reframeMode,
-          exportProfile: 'viral_growth_55s',
+          exportProfile: activePreset.exportProfile,
           includeRecapParts: activePreset.includeRecap,
           includeViralClips: activePreset.includeClips,
           viralClipCount: activePreset.includeClips ? activePreset.clipCount : 0,
-          viralClipDurationSec: 35,
+          viralClipDurationSec: activePreset.clipDurationSec,
           editingProfileId: 'viral_fast',
           endingMode: 'cliffhanger_cut',
           captionPreset: subtitlePreset,
@@ -707,7 +783,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           includeHookB: activePreset.includeRecap,
           hideMovieTitleInSeo,
           partCount: activePreset.includeRecap ? activePreset.partCount : 0,
-          targetPartDurationSec: 55,
+          targetPartDurationSec: activePreset.partDurationSec,
           resolution: resolution === '1080p' ? '1080x1920' : '720x1280',
           spoilerFree,
           durationMs: currentMeta?.durationMs,
@@ -788,11 +864,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               ? 'smart_crop'
               : reframeMode,
       resolution: resolution === '1080p' ? '1080x1920' : '720x1280',
+      exportProfile: activePreset.exportProfile,
       partCount: activePreset.includeRecap ? activePreset.partCount : 0,
+      targetPartDurationSec: activePreset.partDurationSec,
       includeRecapParts: activePreset.includeRecap,
       includeViralClips: activePreset.includeClips,
       viralClipCount: activePreset.includeClips ? activePreset.clipCount : 0,
-      viralClipDurationSec: 35,
+      viralClipDurationSec: activePreset.clipDurationSec,
       captionPreset: subtitlePreset,
       hideMovieTitleInSeo,
       spoilerFree,
@@ -895,7 +973,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         showMovieTitle: false,
         showPartNumber: true,
         showProgressBar: true,
-        exportProfile: 'viral_growth_55s',
+        exportProfile: activePreset.exportProfile,
         endingMode: 'cliffhanger_cut',
         hideMovieTitleInSeo,
         sfxEnabled,
@@ -1451,7 +1529,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         setPresetId(p.id);
                       }}
                     >
-                      <div className="text-sm font-bold text-white">{p.label}</div>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="text-sm font-bold text-white leading-tight">{p.label}</div>
+                        {p.badge && (
+                          <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/30 shrink-0">
+                            {p.badge}
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-zinc-400 mt-1">{p.desc}</div>
                     </button>
                   ))}
@@ -1480,9 +1565,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       value={voiceId}
                       onChange={(e) => setVoiceId(e.target.value)}
                     >
-                      {CINE_STUDIO_VOICES.filter((v) =>
-                        preferLang === 'EN' ? v.lang.startsWith('en') : v.lang.startsWith('es')
-                      ).map((v) => (
+                      {CINE_STUDIO_VOICES.filter((v) => {
+                        if (v.lang === 'MULTI') return true;
+                        if (preferLang === 'EN') return v.lang === 'EN';
+                        return v.lang === 'ES' || v.lang === 'LAT';
+                      }).map((v) => (
                         <option key={v.id} value={v.id}>
                           {v.label}
                         </option>

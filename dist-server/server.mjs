@@ -35369,7 +35369,7 @@ function buildCineStudioV3MasterPrompt(opts) {
   const viralClipCount = includeViralClips ? Math.max(1, Math.min(5, Math.round(opts.viralClipCount ?? 3))) : 0;
   const viralClipTargetSec = Math.max(
     18,
-    Math.min(48, Math.round(opts.viralClipDurationSec ?? 35))
+    Math.min(65, Math.round(opts.viralClipDurationSec ?? 35))
   );
   const includeHookB = opts.includeHookB !== false && includeRecapParts;
   const hideMovieTitleInSeo = opts.hideMovieTitleInSeo !== false;
@@ -45583,7 +45583,7 @@ function buildLightweightPackContents(opts) {
   const effectiveIncludeRecap = includeRecapParts || !includeViralClips;
   const effectiveIncludeViral = includeViralClips || !effectiveIncludeRecap;
   const viralClipCount = effectiveIncludeViral ? Math.max(1, Math.min(5, Math.round(opts.viralClipCount ?? 3))) : 0;
-  const viralClipDurationSec = opts.viralClipDurationSec === 25 || opts.viralClipDurationSec === 45 ? opts.viralClipDurationSec : 35;
+  const viralClipDurationSec = opts.viralClipDurationSec === 25 || opts.viralClipDurationSec === 45 || opts.viralClipDurationSec === 60 ? opts.viralClipDurationSec : 35;
   const editingProfileId = opts.editingProfileId || "viral_fast";
   const endingMode = opts.endingMode || "cliffhanger_cut";
   const captionPreset = opts.captionPreset || "viral_karaoke";
@@ -154112,7 +154112,7 @@ data: ${JSON.stringify(deltaPayload)}
         includeRecapParts: req.body?.includeRecapParts !== false,
         includeViralClips: req.body?.includeViralClips !== false,
         viralClipCount: typeof req.body?.viralClipCount === "number" && Number.isFinite(req.body.viralClipCount) ? Math.max(0, Math.min(5, Math.round(req.body.viralClipCount))) : 3,
-        viralClipDurationSec: req.body?.viralClipDurationSec === 25 || req.body?.viralClipDurationSec === 45 ? req.body.viralClipDurationSec : 35,
+        viralClipDurationSec: req.body?.viralClipDurationSec === 25 || req.body?.viralClipDurationSec === 45 || req.body?.viralClipDurationSec === 60 ? req.body.viralClipDurationSec : 35,
         editingProfileId: req.body?.editingProfileId === "viral_fast" || req.body?.editingProfileId === "cinematic_storytelling" || req.body?.editingProfileId === "suspense" || req.body?.editingProfileId === "emotional" || req.body?.editingProfileId === "action" || req.body?.editingProfileId === "mystery" || req.body?.editingProfileId === "documentary" ? req.body.editingProfileId : "viral_fast",
         endingMode: req.body?.endingMode === "seamless_loop" || req.body?.endingMode === "cliffhanger_cut" || req.body?.endingMode === "fade_black" ? req.body.endingMode : "cliffhanger_cut",
         captionPreset: typeof req.body?.captionPreset === "string" && req.body.captionPreset.trim() ? req.body.captionPreset.trim() : "viral_karaoke",
