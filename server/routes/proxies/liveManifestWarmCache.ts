@@ -20,7 +20,14 @@ import {
   acquireHostTrafficSlot,
   hasActiveInteractiveHostTraffic,
 } from '../../services/hostTrafficController.ts';
-import { recordVodHostThroughput } from '../../services/vodHostCircuitBreaker.ts';
+import {
+  isVodHostThrottled,
+  recordVodHostThroughput,
+} from '../../services/vodHostCircuitBreaker.ts';
+import {
+  fetchRangeAcceleratedBuffer,
+  isHostMarkedRangeUnsupported,
+} from './rangeAcceleratedFetch.ts';
 
 export interface WarmManifestEntry {
   text: string;
@@ -413,6 +420,32 @@ export async function prefetchSegmentToWarmCache(
       let exceededSizeCap = false;
       const dlStartedAt = Date.now();
       try {
+        if (
+          isConcurrentVod &&
+          isVodHostThrottled(targetUrl) &&
+          !isHostMarkedRangeUnsupported(targetUrl)
+        ) {
+          const accel = await fetchRangeAcceleratedBuffer(targetUrl, headers, {
+            maxBytes: MAX_PREFETCH_SEGMENT_BYTES,
+            additionalParts: 3,
+            hedgeDelayMs: 2_200,
+            chunkTimeoutMs: 14_000,
+            signal: prefetchCtrl.signal,
+          }).catch(() => null);
+          if (accel && accel.buffer.byteLength > 0 && !prefetchCtrl.signal.aborted) {
+            storeWarmSegmentEntry(
+              targetUrl,
+              {
+                status: accel.status,
+                contentType: accel.contentType || 'video/mp2t',
+                buffer: accel.buffer,
+              },
+              entryTtlMs
+            );
+            return;
+          }
+        }
+
         const res = await streamingFetch(targetUrl, {
           headers,
           timeoutMs: Math.min(12_000, segTimeoutMs),

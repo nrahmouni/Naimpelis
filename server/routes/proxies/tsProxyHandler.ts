@@ -29,8 +29,14 @@ import { observability } from '../../services/observabilityService.ts';
 import {
   getWarmPrefetchedSegment,
   scheduleVodLookaheadPrefetch,
+  storeWarmSegmentEntry,
+  VOD_WARM_SEGMENT_CACHE_TTL_MS,
   waitForInFlightWarmSegment,
 } from './liveManifestWarmCache.ts';
+import {
+  fetchRangeAcceleratedBuffer,
+  isHostMarkedRangeUnsupported,
+} from './rangeAcceleratedFetch.ts';
 import {
   getCachedLiveTsSegment,
   MAX_LIVE_TS_SEGMENT_BYTES,
@@ -56,6 +62,7 @@ import { getSpainProxyUrlForTarget } from '../../services/spainVpnGatewayService
 import { recordServerProxySpan } from '../../services/playbackDiagnosticLog.ts';
 import {
   getRecommendedVodLookahead,
+  isVodHostThrottled,
   recordVodHostOutcome,
   recordVodHostThroughput,
 } from '../../services/vodHostCircuitBreaker.ts';
@@ -363,6 +370,48 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       }
     } finally {
       req.off('close', onWaitClose);
+    }
+
+    // IDM-style multi-range hedged accelerator for throttled VOD CDNs (5x faster single-segment download):
+    // Beats congested 130-250 KB/s edge workers by splitting into parallel 206 byte ranges + 2s hedged retry.
+    if (
+      !req.headers.range &&
+      isVodHostThrottled(targetUrl) &&
+      !isHostMarkedRangeUnsupported(targetUrl)
+    ) {
+      const accelCtrl = new AbortController();
+      const onAccelClose = () => {
+        if (!res.writableEnded) accelCtrl.abort();
+      };
+      req.once('close', onAccelClose);
+      try {
+        const accel = await fetchRangeAcceleratedBuffer(targetUrl, domainProfile.headers, {
+          additionalParts: 5,
+          hedgeDelayMs: 2_000,
+          chunkTimeoutMs: 14_000,
+          signal: accelCtrl.signal,
+        });
+        if (accelCtrl.signal.aborted || res.writableEnded) return;
+        if (accel && accel.buffer.byteLength > 0) {
+          const stripOffset = findDisguisedTsOffset(accel.buffer);
+          const cleanBuf = stripOffset > 0 ? accel.buffer.subarray(stripOffset) : accel.buffer;
+          if (cleanBuf.byteLength > 0) {
+            storeWarmSegmentEntry(
+              targetUrl,
+              { status: 200, contentType: 'video/mp2t', buffer: cleanBuf },
+              VOD_WARM_SEGMENT_CACHE_TTL_MS
+            );
+            if (cleanBuf.byteLength <= MAX_LIVE_TS_SEGMENT_BYTES) {
+              setCachedLiveTsSegment(targetUrl, cleanBuf, 'video/mp2t');
+            }
+            if (serveCachedTsBuffer(cleanBuf, 'video/mp2t')) {
+              return;
+            }
+          }
+        }
+      } finally {
+        req.off('close', onAccelClose);
+      }
     }
   }
 
