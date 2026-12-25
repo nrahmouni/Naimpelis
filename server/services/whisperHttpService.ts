@@ -1001,8 +1001,8 @@ export async function extractWavPcm16kMonoForWhisper(opts: {
     args.push('-map', `0:a:${opts.audioStreamIndex}`);
   }
   args.push('-vn');
-  if (opts.preferSpeechBandpass) {
-    args.push('-af', 'highpass=f=80,lowpass=f=7600');
+  if (opts.preferSpeechBandpass !== false) {
+    args.push('-af', 'highpass=f=100,lowpass=f=3800,dynaudnorm=f=150:g=15');
   }
   args.push('-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', opts.wavOutPath);
 
@@ -1040,6 +1040,7 @@ export async function transcribeWavViaWhisperHttp(opts: {
   timelineOffsetSec?: number;
   clipDurSec?: number;
   referenceText?: string;
+  initialPrompt?: string;
   skipCache?: boolean;
   signal?: AbortSignal;
 }): Promise<WhisperHttpTranscriptionResult> {
@@ -1172,6 +1173,13 @@ export async function transcribeWavViaWhisperHttp(opts: {
     form.append('temperature', '0.0');
     form.append('temperature_inc', '0.0');
     form.append('split_on_word', 'true');
+    const cleanPrompt = String(opts.initialPrompt || opts.referenceText || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 220);
+    if (cleanPrompt) {
+      form.append('prompt', cleanPrompt);
+    }
 
     const res = await fetch(targetUrl, {
       method: 'POST',

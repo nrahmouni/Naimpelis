@@ -982,20 +982,38 @@ export function chunkWordsForDynamicCaptions(
       curChars = nextChars;
       nextIdx += 1;
     }
-    // Pull trailing short (<=3 char) orphan word into current chunk if only 1 word remains without pause/sentence break
-    if (size >= 2 && nextIdx === sorted.length - 1 && slice.length < 4) {
+    // Pull trailing short (<=3 char) orphan word or avoid leaving a dangling connector/article at end of chunk
+    const DANGLING_CONNECTORS = new Set([
+      'de', 'del', 'el', 'la', 'los', 'las', 'un', 'una', 'que', 'y', 'o', 'en', 'a', 'al', 'por', 'con', 'su', 'sus', 'no', 'si',
+      'the', 'a', 'an', 'to', 'of', 'in', 'on', 'at', 'for', 'and', 'or', 'is', 'my',
+    ]);
+    if (size >= 2 && nextIdx < sorted.length && slice.length < 4) {
       const prev = slice[slice.length - 1];
-      const tail = sorted[nextIdx];
-      const tailAlnum = tail.text.replace(/[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]/g, '');
-      if (tailAlnum.length <= 3 && tail.startSec - prev.endSec < 0.30 && !/[.?!…]$/.test(prev.text)) {
-        slice.push(tail);
+      const nextWord = sorted[nextIdx];
+      const prevNorm = prev.text.toLowerCase().replace(/[^a-záéíóúüñ]/g, '');
+      const isLastOrphan =
+        nextIdx === sorted.length - 1 &&
+        nextWord.text.replace(/[^a-zA-Z0-9áéíóúüñÁÉÍÓÚÜÑ]/g, '').length <= 3;
+      const isDanglingConnector =
+        DANGLING_CONNECTORS.has(prevNorm) &&
+        curChars + 1 + nextWord.text.length <= charCap + 6;
+      if (
+        (isLastOrphan || isDanglingConnector) &&
+        nextWord.startSec - prev.endSec < 0.30 &&
+        !/[.?!…]$/.test(prev.text)
+      ) {
+        slice.push(nextWord);
         nextIdx += 1;
       }
     }
     const startSec = offsetBaseSec + slice[0].startSec;
     const nextStart = sorted[nextIdx]?.startSec ?? Infinity;
-    const naturalEnd = Math.max(slice[slice.length - 1].endSec, slice[0].startSec + minGroupDur);
-    const endSec = offsetBaseSec + Math.min(nextStart, naturalEnd);
+    const lastWordEnd = slice[slice.length - 1].endSec;
+    const naturalEnd = Math.max(lastWordEnd, slice[0].startSec + minGroupDur);
+    // Hide caption cleanly during long pauses (>0.75s) instead of lingering on screen
+    const cappedPauseEnd =
+      nextStart - lastWordEnd >= 0.75 ? Math.min(naturalEnd, lastWordEnd + 0.22) : naturalEnd;
+    const endSec = offsetBaseSec + Math.min(nextStart, cappedPauseEnd);
     i = nextIdx;
     if (endSec <= startSec) continue;
     chunks.push({
@@ -2472,8 +2490,14 @@ export function buildCameraMotionFilter(opts: {
   switch (cam) {
     case 'slow_zoom':
     case 'slow_zoom_in':
+      if (opts.fastMode && safeDur > 6.5) {
+        return `scale=${panW}:${panH}:flags=bicubic,crop=${w}:${h}:x='(iw-ow)/2':y='max(0,min(ih-oh,(ih-oh)*(0.52-0.14*min(1,t/${safeDurStr}))))'`;
+      }
       return `zoompan=z='min(1.09,1+${zoomStep}*in)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x${h}:fps=${fps}`;
     case 'slow_zoom_out':
+      if (opts.fastMode && safeDur > 6.5) {
+        return `scale=${panW}:${panH}:flags=bicubic,crop=${w}:${h}:x='(iw-ow)/2':y='max(0,min(ih-oh,(ih-oh)*(0.38+0.14*min(1,t/${safeDurStr}))))'`;
+      }
       return `zoompan=z='max(1.0,1.09-${zoomStep}*in)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x${h}:fps=${fps}`;
     case 'detail_focus':
       return `zoompan=z='min(1.14,1.03+${detailStep}*in)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x${h}:fps=${fps}`;
@@ -4011,8 +4035,14 @@ export async function renderCineStudioSceneClip(opts: {
     }
 
     if (attempt.mode === 'full') {
+      const isVerticalOut = opts.project.aspectRatio === '9:16';
       if (combinedFgColor && !applyColorOnFg) extraChain.push(combinedFgColor);
       if (hasAss) {
+        if (isVerticalOut && !attempt.skipDrawtextOverlays) {
+          extraChain.push(
+            `drawbox=x=0:y=${Math.round(targetH * 0.62)}:w=iw:h=${Math.round(targetH * 0.38)}:color=black@0.20:t=fill`
+          );
+        }
         const escapedAss = escapeFfmpegFilterPath(assPath);
         extraChain.push(`ass='${escapedAss}'`);
       }
@@ -4029,7 +4059,6 @@ export async function renderCineStudioSceneClip(opts: {
           ? opts.project.showProgressBar
           : configuredExportProfile !== 'classic';
       const bannerStyle = opts.project.partBannerStyle || 'none';
-      const isVerticalOut = opts.project.aspectRatio === '9:16';
 
       // Progress bar positioned in safe zone (top strip on 9:16 so TikTok/Reels bottom UI never hides it), proportional to real seconds
       if (showProgressBar && partSceneIndices.length > 0 && !attempt.skipDrawtextOverlays) {
@@ -4348,7 +4377,7 @@ export async function renderCineStudioSceneClip(opts: {
       Math.min(1000, Math.round(opts.project.audioMixConfig?.duckingReleaseMs ?? 280))
     );
     // Avoid duplicate silenceremove here (leading silence is already trimmed once in TTS synthesis) so karaoke timestamps stay synced and initial consonants are preserved
-    const narPresenceChain = `${narAtempoChain ? `${narAtempoChain.replace(/^,/, '')},` : ''}highpass=f=85,equalizer=f=3200:t=q:w=1.2:g=2.8,aresample=48000,aformat=channel_layouts=stereo,volume=${narVolGain.toFixed(2)}${narDelayFilter}`;
+    const narPresenceChain = `${narAtempoChain ? `${narAtempoChain.replace(/^,/, '')},` : ''}highpass=f=85,equalizer=f=180:t=q:w=1.2:g=1.4,equalizer=f=3200:t=q:w=1.2:g=2.6,equalizer=f=6500:t=q:w=1.8:g=-2.0,aresample=48000,aformat=channel_layouts=stereo,volume=${narVolGain.toFixed(2)}${narDelayFilter}`;
 
     const useSrcAudio = attempt.includeSrcAudio;
     const effectiveEndingForAudio: CineStudioEndingMode =

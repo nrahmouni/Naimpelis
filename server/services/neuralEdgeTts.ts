@@ -5,7 +5,10 @@
  * recovery, 96kbps studio MP3 output, and exact WordBoundary timestamps.
  */
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import WebSocket from 'ws';
+import { ENV } from '../config/env.ts';
 import type {
   CineStudioEmotion,
   CineStudioWordTimestamp,
@@ -343,10 +346,74 @@ function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+const ttsMemCache = new Map<string, EdgeNeuralSynthesisResult>();
+const TTS_MEM_CACHE_MAX = 120;
+
+function getTtsCacheDir(): string {
+  const custom = String(process.env.TTS_CACHE_DIR || '').trim();
+  return custom ? path.resolve(custom) : path.join(ENV.dataDir, 'tts-cache');
+}
+
+function buildTtsCacheKey(text: string, voiceId: string, rateStr: string, pitchStr: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(`${voiceId}|${rateStr}|${pitchStr}|${text}`)
+    .digest('hex');
+}
+
+async function readTtsCache(key: string): Promise<EdgeNeuralSynthesisResult | null> {
+  const mem = ttsMemCache.get(key);
+  if (mem) return mem;
+  if (process.env.VITEST || process.env.NODE_ENV === 'test') return null;
+  try {
+    const dir = getTtsCacheDir();
+    const mp3Path = path.join(dir, `${key}.mp3`);
+    const metaPath = path.join(dir, `${key}.json`);
+    if (!fs.existsSync(mp3Path) || !fs.existsSync(metaPath)) return null;
+    const [audioBuffer, metaRaw] = await Promise.all([
+      fs.promises.readFile(mp3Path),
+      fs.promises.readFile(metaPath, 'utf8'),
+    ]);
+    const parsed = JSON.parse(metaRaw) as { wordTimestamps?: CineStudioWordTimestamp[] };
+    if (audioBuffer.length < 256 || !Array.isArray(parsed.wordTimestamps)) return null;
+    const entry: EdgeNeuralSynthesisResult = {
+      audioBuffer,
+      wordTimestamps: parsed.wordTimestamps,
+    };
+    ttsMemCache.set(key, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+async function writeTtsCache(key: string, entry: EdgeNeuralSynthesisResult): Promise<void> {
+  ttsMemCache.set(key, entry);
+  if (ttsMemCache.size > TTS_MEM_CACHE_MAX) {
+    const firstKey = ttsMemCache.keys().next().value;
+    if (firstKey) ttsMemCache.delete(firstKey);
+  }
+  if (process.env.VITEST || process.env.NODE_ENV === 'test') return;
+  try {
+    const dir = getTtsCacheDir();
+    await fs.promises.mkdir(dir, { recursive: true });
+    await Promise.all([
+      fs.promises.writeFile(path.join(dir, `${key}.mp3`), entry.audioBuffer),
+      fs.promises.writeFile(
+        path.join(dir, `${key}.json`),
+        JSON.stringify({ wordTimestamps: entry.wordTimestamps }),
+        'utf8'
+      ),
+    ]);
+  } catch {
+    // non-fatal cache write failure
+  }
+}
+
 /**
  * Synthesizes natural neural speech via Microsoft Edge Read Aloud WebSocket.
  * Automatically retries on 403 clock-skew and up to 2 transient WS failures
- * with short exponential backoff to prevent sudden mid-video voice switches.
+ * with short exponential backoff, plus SHA-256 disk/memory caching for instant re-renders.
  */
 export async function synthesizeEdgeNeuralMp3(opts: {
   text: string;
@@ -371,6 +438,17 @@ export async function synthesizeEdgeNeuralMp3(opts: {
     signal: opts.signal,
   };
 
+  const cacheKey = buildTtsCacheKey(
+    runParams.text,
+    runParams.voiceId,
+    runParams.rateStr,
+    runParams.pitchStr
+  );
+  const cached = await readTtsCache(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const maxAttempts = Math.max(1, Math.min(4, (opts.maxRetries ?? 2) + 1));
   const backoffMs = [350, 900, 1600];
   let lastError: Error = new Error('EDGE_TTS_FAILED');
@@ -381,14 +459,20 @@ export async function synthesizeEdgeNeuralMp3(opts: {
     }
     try {
       const res = await runSingleEdgeSynthesis(runParams);
-      if (res.result) return res.result;
+      if (res.result) {
+        void writeTtsCache(cacheKey, res.result);
+        return res.result;
+      }
 
       if (res.retryWithClockDate) {
         const serverMs = Date.parse(res.retryWithClockDate);
         if (Number.isFinite(serverMs)) {
           clockSkewSec = (serverMs - Date.now()) / 1000;
           const synced = await runSingleEdgeSynthesis(runParams);
-          if (synced.result) return synced.result;
+          if (synced.result) {
+            void writeTtsCache(cacheKey, synced.result);
+            return synced.result;
+          }
         }
       }
       lastError = new Error('EDGE_TTS_EMPTY_RESPONSE');

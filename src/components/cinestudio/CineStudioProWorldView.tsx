@@ -5,6 +5,7 @@ import {
   ChevronDown,
   Copy,
   Download,
+  ExternalLink,
   FileArchive,
   FileJson,
   FileText,
@@ -14,13 +15,18 @@ import {
   Loader2,
   Play,
   Plus,
+  QrCode,
   RefreshCw,
   Search,
+  ShieldCheck,
   SlidersHorizontal,
   Square,
   Subtitles,
   Trash2,
   Upload,
+  Volume2,
+  Wand2,
+  X,
 } from 'lucide-react';
 import type { AppLanguage, CatalogMovie } from '../../types';
 import {
@@ -28,6 +34,7 @@ import {
   defaultVoiceForLang,
   type CineStudioColorGrade,
   type CineStudioDubbingVariant,
+  type CineStudioMusicMood,
   type CineStudioProject,
   type CineStudioReframeMode,
   type CineStudioResolution,
@@ -162,11 +169,45 @@ const COLOR_OPTIONS: Array<{ id: CineStudioColorGrade; label: string }> = [
   { id: 'dark_thriller', label: 'Thriller Oscuro' },
 ];
 
+const MUSIC_OPTIONS: Array<{ id: CineStudioMusicMood; label: string }> = [
+  { id: 'none', label: 'Sin música de fondo' },
+  { id: 'dark_tension', label: 'Tensión / Suspense' },
+  { id: 'dark_thriller', label: 'Thriller Oscuro' },
+  { id: 'epic_orchestral', label: 'Cine Épico' },
+  { id: 'emotional_drama', label: 'Emotiva / Drama' },
+];
+
 function formatClock(sec: number | undefined): string {
   const s = Math.max(0, Math.round(Number(sec) || 0));
   const m = Math.floor(s / 60);
   const r = s % 60;
   return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function formatMb(bytes: number | undefined): string {
+  if (!bytes || bytes <= 0) return '';
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function tryAutoRepairJson(raw: string): string {
+  let cleaned = raw.trim();
+  // Strip markdown code fences if the AI wrapped JSON
+  cleaned = cleaned.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  // Extract outermost JSON object
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+  }
+  // Replace curly quotes & trailing commas before } or ]
+  cleaned = cleaned
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/,\s*([}\]])/g, '$1');
+  try {
+    return JSON.stringify(JSON.parse(cleaned), null, 2);
+  } catch {
+    return cleaned;
+  }
 }
 
 export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
@@ -201,6 +242,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const [showSafeZone, setShowSafeZone] = useState(false);
+  const [qrModal, setQrModal] = useState<{ title: string; url: string } | null>(null);
+  const [voicePreviewing, setVoicePreviewing] = useState(false);
 
   // Whisper live status
   const [whisperStatus, setWhisperStatus] = useState<TranscriberStatusBrief | null>(null);
@@ -213,6 +257,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [hits, setHits] = useState<CatalogMovie[]>([]);
+  const [trendingHits, setTrendingHits] = useState<CatalogMovie[]>([]);
   const [chosenMovie, setChosenMovie] = useState<CatalogMovie | null>(null);
 
   const [presetId, setPresetId] = useState<ContentPresetId>('express');
@@ -220,6 +265,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [voiceId, setVoiceId] = useState<string>(() => defaultVoiceForLang('ES', 'es-ES'));
   const [reframeMode, setReframeMode] = useState<CineStudioReframeMode>('cinematic_hybrid');
   const [subtitlePreset, setSubtitlePreset] = useState<CineStudioSubtitlePreset>('viral_karaoke');
+  const [musicMood, setMusicMood] = useState<CineStudioMusicMood>('dark_tension');
+  const [sfxEnabled, setSfxEnabled] = useState(true);
   const [resolution, setResolution] = useState<CineStudioResolution>('720p');
   const [hideMovieTitleInSeo, setHideMovieTitleInSeo] = useState(true);
   const [spoilerFree, setSpoilerFree] = useState(false);
@@ -244,11 +291,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   >({ kind: 'part', partNumber: 1 });
 
   const searchAbortRef = useRef<AbortController | null>(null);
+  const searchDebounceRef = useRef<number | null>(null);
   const probeAbortRef = useRef<AbortController | null>(null);
   const subAbortRef = useRef<AbortController | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const jsonFileInputRef = useRef<HTMLInputElement | null>(null);
   const srtFileInputRef = useRef<HTMLInputElement | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
 
   const activePreset = useMemo(
     () => PRESETS.find((p) => p.id === presetId) || PRESETS[0],
@@ -473,6 +522,36 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     };
   }, [chosenMovie, movieKey, mediaKind, season, episode, preferLang]);
 
+  // Load trending suggestions when Step 1 has no search query yet
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const endpoint =
+          mediaKind === 'tv'
+            ? '/api/catalog/series?provider=all&category=trending&page=1'
+            : '/api/catalog/movies?provider=all&category=trending&page=1';
+        const res = await fetch(endpoint);
+        if (cancelled || !res.ok) return;
+        const json = (await res.json()) as {
+          movies?: CatalogMovie[];
+          series?: CatalogMovie[];
+          items?: CatalogMovie[];
+          results?: CatalogMovie[];
+        };
+        const list = json.movies || json.series || json.items || json.results || [];
+        if (!cancelled) {
+          setTrendingHits(list.map((m) => ({ ...m, mediaType: mediaKind })).slice(0, 6));
+        }
+      } catch {
+        // ignore
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [mediaKind]);
+
   // Catalog search
   const runSearch = useCallback(
     async (q: string, kindOverride?: 'movie' | 'tv') => {
@@ -511,6 +590,51 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     },
     [mediaKind]
   );
+
+  const scheduleSearch = useCallback(
+    (q: string) => {
+      if (searchDebounceRef.current !== null) window.clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = window.setTimeout(() => {
+        void runSearch(q);
+      }, 320);
+    },
+    [runSearch]
+  );
+
+  const handleVoicePreview = async () => {
+    if (voicePreviewing) return;
+    setVoicePreviewing(true);
+    try {
+      const res = await fetch('/api/cinestudio/voice-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          voiceId,
+          text:
+            preferLang === 'EN'
+              ? 'He thought his life was real, until he woke up inside a simulation.'
+              : 'Creía que su vida era real, hasta que despertó dentro de una simulación.',
+        }),
+      });
+      if (!res.ok) {
+        notify('No se pudo reproducir la muestra de voz.', true);
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      if (previewAudioRef.current) {
+        previewAudioRef.current.pause();
+      }
+      const audio = new Audio(url);
+      previewAudioRef.current = audio;
+      audio.onended = () => URL.revokeObjectURL(url);
+      await audio.play();
+    } catch {
+      notify('Error reproduciendo la muestra de voz.', true);
+    } finally {
+      setVoicePreviewing(false);
+    }
+  };
 
   // Live JSON validation for Step 2
   const parsedJsonState = useMemo(() => {
@@ -729,7 +853,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         preferLang,
         dubbingVariant,
         avoidHardsubs: true,
-        musicMood: 'none',
+        musicMood,
         partCount: Math.max(1, Math.min(6, parsed.parts.length || 1)) as 1 | 2 | 3 | 4 | 5 | 6,
         targetDurationMin: 4,
         timedSubtitlesText: currentSrt?.content,
@@ -757,7 +881,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         exportProfile: 'viral_growth_55s',
         endingMode: 'cliffhanger_cut',
         hideMovieTitleInSeo,
-        sfxEnabled: false,
+        sfxEnabled,
         optimizeRepeatedCamera: true,
         separateParts: true,
         combinedVideo: false,
@@ -1086,7 +1210,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
-                void runSearch(e.target.value);
+                scheduleSearch(e.target.value);
               }}
               placeholder={
                 mediaKind === 'tv'
@@ -1101,33 +1225,40 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             )}
           </div>
 
-          {/* Search results */}
-          {!chosenMovie && hits.length > 0 && (
-            <div className="cs-search-grid">
-              {hits.map((m) => (
-                <button
-                  key={`${m.id}-${m.title}`}
-                  type="button"
-                  className="cs-movie-tile"
-                  onClick={() => {
-                    triggerHaptic('light');
-                    setChosenMovie(m);
-                    setHits([]);
-                  }}
-                >
-                  {m.poster ? (
-                    <img src={m.poster} alt={m.title} className="cs-movie-poster" loading="lazy" />
-                  ) : (
-                    <div className="cs-movie-poster flex items-center justify-center text-zinc-600">
-                      <Film className="w-6 h-6" />
+          {/* Search results or trending suggestions */}
+          {!chosenMovie && (hits.length > 0 || (query.trim().length < 2 && trendingHits.length > 0)) && (
+            <div className="space-y-2.5">
+              {hits.length === 0 && (
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                  Populares ahora · 1 clic para empezar
+                </p>
+              )}
+              <div className="cs-search-grid">
+                {(hits.length > 0 ? hits : trendingHits).map((m) => (
+                  <button
+                    key={`${m.id}-${m.title}`}
+                    type="button"
+                    className="cs-movie-tile"
+                    onClick={() => {
+                      triggerHaptic('light');
+                      setChosenMovie(m);
+                      setHits([]);
+                    }}
+                  >
+                    {m.poster ? (
+                      <img src={m.poster} alt={m.title} className="cs-movie-poster" loading="lazy" />
+                    ) : (
+                      <div className="cs-movie-poster flex items-center justify-center text-zinc-600">
+                        <Film className="w-6 h-6" />
+                      </div>
+                    )}
+                    <div className="p-2.5">
+                      <div className="text-xs font-semibold text-white truncate">{m.title}</div>
+                      <div className="text-[11px] text-zinc-500">{m.year || '—'}</div>
                     </div>
-                  )}
-                  <div className="p-2.5">
-                    <div className="text-xs font-semibold text-white truncate">{m.title}</div>
-                    <div className="text-[11px] text-zinc-500">{m.year || '—'}</div>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -1286,19 +1417,35 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </div>
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-zinc-400">Voz del narrador</label>
-                  <select
-                    className="cs-select"
-                    value={voiceId}
-                    onChange={(e) => setVoiceId(e.target.value)}
-                  >
-                    {CINE_STUDIO_VOICES.filter((v) =>
-                      preferLang === 'EN' ? v.lang.startsWith('en') : v.lang.startsWith('es')
-                    ).map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.label}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="flex items-center gap-2">
+                    <select
+                      className="cs-select"
+                      value={voiceId}
+                      onChange={(e) => setVoiceId(e.target.value)}
+                    >
+                      {CINE_STUDIO_VOICES.filter((v) =>
+                        preferLang === 'EN' ? v.lang.startsWith('en') : v.lang.startsWith('es')
+                      ).map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      title="Escuchar muestra de voz"
+                      disabled={voicePreviewing}
+                      onClick={() => void handleVoicePreview()}
+                      className="cs-btn shrink-0"
+                      style={{ padding: '0 12px' }}
+                    >
+                      {voicePreviewing ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Volume2 className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1310,7 +1457,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   onClick={() => setShowAdvancedStep1((v) => !v)}
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>{showAdvancedStep1 ? 'Ocultar ajustes' : 'Ajustes de vídeo y fuente'}</span>
+                  <span>{showAdvancedStep1 ? 'Ocultar ajustes' : 'Ajustes de vídeo, música y fuente'}</span>
                 </button>
 
                 {showAdvancedStep1 && (
@@ -1365,6 +1512,20 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       </select>
                     </div>
                     <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-zinc-400">Música ambiental</label>
+                      <select
+                        className="cs-select"
+                        value={musicMood}
+                        onChange={(e) => setMusicMood(e.target.value as CineStudioMusicMood)}
+                      >
+                        {MUSIC_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
                       <label className="text-xs font-semibold text-zinc-400">Resolución</label>
                       <select
                         className="cs-select"
@@ -1375,7 +1536,15 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         <option value="1080p">1080×1920 (Full HD)</option>
                       </select>
                     </div>
-                    <div className="flex flex-col justify-end gap-2 pb-1">
+                    <div className="flex flex-col justify-end gap-2 pb-1 sm:col-span-2">
+                      <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={sfxEnabled}
+                          onChange={(e) => setSfxEnabled(e.target.checked)}
+                        />
+                        <span>Efectos de sonido (impactos y transiciones SFX)</span>
+                      </label>
                       <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
                         <input
                           type="checkbox"
@@ -1571,7 +1740,37 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               </div>
             )}
             {parsedJsonState.kind === 'error' && (
-              <div className="text-xs font-medium text-rose-400">{parsedJsonState.message}</div>
+              <div className="space-y-2">
+                <div className="text-xs font-medium text-rose-400">{parsedJsonState.message}</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    className="cs-btn cs-btn-sm"
+                    onClick={() => {
+                      const repaired = tryAutoRepairJson(scriptJson);
+                      setScriptJson(repaired);
+                      notify('Limpieza automática aplicada al JSON.');
+                    }}
+                  >
+                    <Wand2 className="w-3.5 h-3.5" />
+                    <span>Auto-reparar JSON</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="cs-btn cs-btn-sm"
+                    onClick={() =>
+                      void copyText(
+                        'fix-json',
+                        `El JSON V3 que generaste tiene este error al validarlo: "${parsedJsonState.message}". Corrígelo y entrégamelo de nuevo como archivo .json descargable válido.`,
+                        'Prompt de corrección copiado para tu IA.'
+                      )
+                    }
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copiar prompt de corrección</span>
+                  </button>
+                </div>
+              </div>
             )}
 
             <button
@@ -1621,22 +1820,99 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   </p>
                 </div>
               )}
+
+              {/* TikTok Safe Zone Overlay */}
+              {showSafeZone && (
+                <div className="pointer-events-none absolute inset-0 z-10">
+                  <div
+                    className="absolute inset-x-0 top-0 bg-rose-500/20 border-b border-dashed border-rose-400/70 flex items-end justify-center pb-1"
+                    style={{ height: '11%' }}
+                  >
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-rose-200">
+                      Barra superior TikTok
+                    </span>
+                  </div>
+                  <div
+                    className="absolute right-0 top-[11%] bottom-[24%] bg-rose-500/20 border-l border-dashed border-rose-400/70 flex items-center justify-center"
+                    style={{ width: '16%' }}
+                  >
+                    <span className="text-[9px] font-bold uppercase text-rose-200 -rotate-90 whitespace-nowrap">
+                      Iconos
+                    </span>
+                  </div>
+                  <div
+                    className="absolute inset-x-0 bottom-0 bg-rose-500/20 border-t border-dashed border-rose-400/70 flex items-start justify-center pt-1"
+                    style={{ height: '24%' }}
+                  >
+                    <span className="text-[9px] font-bold uppercase tracking-wider text-rose-200">
+                      Descripción TikTok
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                className={`cs-btn cs-btn-sm ${showSafeZone ? 'cs-btn-primary' : ''}`}
+                onClick={() => setShowSafeZone((v) => !v)}
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>Zona TikTok</span>
+              </button>
+              {activeMonitorVideo?.videoUrl ? (
+                <button
+                  type="button"
+                  className="cs-btn cs-btn-sm"
+                  onClick={() =>
+                    setQrModal({
+                      title: activeMonitorVideo.title,
+                      url: `${window.location.origin}${activeMonitorVideo.videoUrl}`,
+                    })
+                  }
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>QR móvil</span>
+                </button>
+              ) : (
+                <a
+                  href="https://www.tiktok.com/tiktokstudio/upload"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="cs-btn cs-btn-sm"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>TikTok Studio</span>
+                </a>
+              )}
             </div>
 
             {activeMonitorVideo?.videoUrl && (
-              <button
-                type="button"
-                className="cs-btn cs-btn-sm w-full"
-                onClick={() =>
-                  onPlayVideo(activeMonitorVideo.videoUrl!, {
-                    title: activeMonitorVideo.title,
-                    poster: activeProject.poster,
-                  })
-                }
-              >
-                <Play className="w-3.5 h-3.5" />
-                <span>Abrir en pantalla completa</span>
-              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  className="cs-btn cs-btn-sm"
+                  onClick={() =>
+                    onPlayVideo(activeMonitorVideo.videoUrl!, {
+                      title: activeMonitorVideo.title,
+                      poster: activeProject.poster,
+                    })
+                  }
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  <span>Pantalla llena</span>
+                </button>
+                <a
+                  href="https://www.tiktok.com/tiktokstudio/upload"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="cs-btn cs-btn-sm"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>TikTok Studio</span>
+                </a>
+              </div>
             )}
           </div>
 
@@ -1745,7 +2021,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             </span>
                             {item.rendered ? (
                               <span className="text-[11px] font-semibold text-emerald-400">
-                                Listo
+                                Listo{item.rendered.sizeBytes ? ` · ${formatMb(item.rendered.sizeBytes)}` : ''}
                               </span>
                             ) : (
                               <span className="text-[11px] text-zinc-500">Sin renderizar</span>
@@ -2097,6 +2373,22 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       ))}
                     </select>
                   </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-zinc-400">Música</label>
+                    <select
+                      className="cs-select"
+                      value={activeProject.musicMood || 'none'}
+                      onChange={(e) =>
+                        void patchProject({ musicMood: e.target.value as CineStudioMusicMood })
+                      }
+                    >
+                      {MUSIC_OPTIONS.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 <StudioSubtitleWorkbench
@@ -2110,6 +2402,56 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             </details>
           </div>
         </section>
+      )}
+
+      {/* QR Mobile Download Modal */}
+      {qrModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setQrModal(null)}
+        >
+          <div
+            className="cs-panel w-full max-w-sm space-y-4 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-white truncate">{qrModal.title}</h3>
+              <button
+                type="button"
+                onClick={() => setQrModal(null)}
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-white p-3 rounded-xl inline-block mx-auto">
+              <img
+                src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(qrModal.url)}`}
+                alt="Código QR para descargar en el móvil"
+                width={220}
+                height={220}
+                className="block"
+              />
+            </div>
+            <p className="text-xs text-zinc-400">
+              Escanea con la cámara de tu móvil para descargar el MP4 directamente y subirlo a TikTok.
+            </p>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                className="cs-btn cs-btn-sm"
+                onClick={() => void copyText('qr-link', qrModal.url, 'Enlace de descarga copiado.')}
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copiar enlace</span>
+              </button>
+              <a href={qrModal.url} download className="cs-btn cs-btn-primary cs-btn-sm">
+                <Download className="w-3.5 h-3.5" />
+                <span>Descargar</span>
+              </a>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
