@@ -1073,8 +1073,9 @@ export async function streamingFetch(
     }
   };
 
-  // Fast path: skip undici fetch() completely for hosts known to stall undici HTTP/2 or IPv6
-  if (shouldUseDirectIpv4Http(parsed.hostname, parsed.protocol)) {
+  // Fast path: skip undici fetch() (HTTP/2 single-connection multiplexing) when a caller
+  // explicitly requests a fresh independent TCP/TLS socket or for hosts known to stall undici.
+  if (init.forceFreshSocket || shouldUseDirectIpv4Http(parsed.hostname, parsed.protocol)) {
     return await invokeDirectIpv4WithFreshRetry(
       parsed.protocol === 'https:' ? !shouldRelaxStreamingTls(parsed.hostname) : undefined
     );

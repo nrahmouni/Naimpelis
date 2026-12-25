@@ -7,6 +7,7 @@
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import { manifestCacheKey, manifestCacheTtlMs } from './hlsManifestCachePolicy.ts';
 import { canReuseTsResponse } from './tsCacheIntegrity.ts';
+import { findDisguisedTsOffset } from './proxyUtils.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
 import { curlGetBufferWithStatus } from '../../extractors/httpHelpers.ts';
@@ -106,8 +107,13 @@ export function storeWarmSegmentEntry(
   entry: WarmSegmentEntry,
   ttlMs = WARM_SEGMENT_CACHE_TTL_MS
 ): void {
-  const bytes = entry.buffer.byteLength;
-  if (!targetUrl || bytes > MAX_PREFETCH_SEGMENT_BYTES || !canReuseTsResponse(entry.status,false,null,entry.buffer)) return;
+  const rawBuf = entry.buffer;
+  const stripOffset = rawBuf && rawBuf.byteLength > 0 ? findDisguisedTsOffset(rawBuf) : 0;
+  const cleanBuf = stripOffset > 0 ? rawBuf.subarray(stripOffset) : rawBuf;
+  const bytes = cleanBuf.byteLength;
+  if (!targetUrl || bytes > MAX_PREFETCH_SEGMENT_BYTES || !canReuseTsResponse(entry.status, false, null, cleanBuf)) return;
+  const normalizedEntry: WarmSegmentEntry =
+    stripOffset > 0 ? { ...entry, buffer: cleanBuf } : entry;
 
   const now = Date.now();
   if (
@@ -134,7 +140,7 @@ export function storeWarmSegmentEntry(
   }
 
   warmSegmentEntries.set(targetUrl, {
-    entry,
+    entry: normalizedEntry,
     bytes,
     expiresAt: now + Math.max(1_000, ttlMs),
   });
@@ -263,7 +269,7 @@ export function prewarmVodInitialSegments(
     }
     void prefetchSegmentToWarmCache(segUrl, referer, {
       ttlMs: VOD_WARM_SEGMENT_CACHE_TTL_MS,
-      timeoutMs: 28_000,
+      timeoutMs: 40_000,
       allowConcurrentVodPrefetch: true,
     }).catch(() => {});
   }
@@ -292,7 +298,7 @@ export function scheduleVodLookaheadPrefetch(
     }
     void prefetchSegmentToWarmCache(nextUrl, ref, {
       ttlMs: VOD_WARM_SEGMENT_CACHE_TTL_MS,
-      timeoutMs: 28_000,
+      timeoutMs: 40_000,
       allowConcurrentVodPrefetch: true,
     }).catch(() => {});
   }
@@ -395,6 +401,7 @@ export async function prefetchSegmentToWarmCache(
           timeoutMs: Math.min(12_000, segTimeoutMs),
           signal: prefetchCtrl.signal,
           stageHint: 'segment_http',
+          forceFreshSocket: isConcurrentVod,
         }).catch(() => null);
 
         if (res && res.status === 200 && !res.headers.get('content-range')) {
