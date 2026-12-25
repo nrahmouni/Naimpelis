@@ -317,6 +317,7 @@ export function usePlayerVideoCallbacks(p: UsePlayerVideoCallbacksParams) {
   };
 
   const onPause = (e: React.SyntheticEvent<HTMLVideoElement>) => {
+    if (e.currentTarget.dataset.riffanVodSeekHold === '1') return;
     quality.current.waitingSince = 0;
     p.clearBufferingIndicator();
     p.setLocalPlaying(false);

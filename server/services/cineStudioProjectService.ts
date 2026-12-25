@@ -4,6 +4,11 @@ import {
   transcribeNarrationAudioWithWhisper,
 } from './cineStudioWhisperService.ts';
 import { isMeaningfulSubtitleText, normalizeWhisperLanguageCode, secToMs } from './whisperHttpService.ts';
+import {
+  DEFAULT_HOOK_SOUND_ID,
+  isValidHookSoundId,
+  normalizeHookSoundId,
+} from '../../shared/cineStudioHookSounds.ts';
 import { normalizeMotionLayers } from '../../shared/studioMotionLayers.ts';
 import { parseExternalRecapScriptJson } from '../../shared/studioChatPrompt.ts';
 import {
@@ -1478,8 +1483,12 @@ async function buildInitialAnalyzingProject(
     sfxEnabled: input.sfxEnabled === true,
     sfxVolume:
       typeof input.sfxVolume === 'number' && Number.isFinite(input.sfxVolume)
-        ? Math.max(0.05, Math.min(0.65, input.sfxVolume))
-        : 0.3,
+        ? Math.max(0.05, Math.min(0.85, input.sfxVolume))
+        : 0.42,
+    hookSoundId: normalizeHookSoundId(
+      input.hookSoundId,
+      input.sfxEnabled === true ? DEFAULT_HOOK_SOUND_ID : 'none',
+    ),
     antiCopyrightConfig:
       input.antiCopyrightConfig !== undefined
         ? normalizeAntiCopyrightConfig(input.antiCopyrightConfig)
@@ -2817,7 +2826,13 @@ export async function patchCineStudioProject(
     project.sfxEnabled = Boolean(patch.sfxEnabled);
   }
   if (typeof patch.sfxVolume === 'number' && Number.isFinite(patch.sfxVolume)) {
-    project.sfxVolume = Math.max(0.05, Math.min(0.65, patch.sfxVolume));
+    project.sfxVolume = Math.max(0.05, Math.min(0.85, patch.sfxVolume));
+  }
+  if (patch.hookSoundId !== undefined && isValidHookSoundId(patch.hookSoundId)) {
+    project.hookSoundId = patch.hookSoundId;
+    if (patch.hookSoundId !== 'none' && patch.sfxEnabled === undefined) {
+      project.sfxEnabled = true;
+    }
   }
   if (typeof patch.targetLufs === 'number' && Number.isFinite(patch.targetLufs)) {
     project.targetLufs = Math.max(-24, Math.min(-9, patch.targetLufs));
@@ -4426,8 +4441,19 @@ async function executeRenderPipeline(
             });
             partCursorSec += d;
           }
-          // Do not inject artificial SFX (hook_boom, whooshes, risers) per user instruction
+          // Inject curated intro hook SFX at t=0 when enabled and selected
           const sfxEvents: CineStudioConcatSfxEvent[] = [];
+          if (project.sfxEnabled !== false) {
+            const resolvedHookId = normalizeHookSoundId(project.hookSoundId, DEFAULT_HOOK_SOUND_ID);
+            if (resolvedHookId !== 'none') {
+              sfxEvents.push({
+                kind: 'hook_sound',
+                hookSoundId: resolvedHookId,
+                atSec: 0,
+                volume: project.sfxVolume ?? 0.42,
+              });
+            }
+          }
 
           const concatResult = await concatNormalizedClipsWithMusicAndChapters({
             clipPaths: partScenes.map((s) => s.mp4Path),
@@ -4439,7 +4465,7 @@ async function executeRenderPipeline(
             audioBitrateKbps,
             endingMode: project.endingMode || 'cliffhanger_cut',
             sfxEvents,
-            sfxVolume: project.sfxVolume ?? 0.3,
+            sfxVolume: project.sfxVolume ?? 0.42,
             clipRangesSec,
             signal,
           });
@@ -7503,8 +7529,19 @@ export async function renderProjectPartHookB(
     const hookBKey = `part-${pNum}-hookb.mp4`;
     const hookBOutPath = path.join(dir, hookBKey);
     const qProf = CINESTUDIO_V3_EXPORT_PROFILES[project.exportQualityProfile || 'light'];
-    // Do not inject artificial SFX (hook_boom, risers) per user instruction
+    // Inject curated intro hook SFX at t=0 when enabled and selected
     const sfxEvents: CineStudioConcatSfxEvent[] = [];
+    if (project.sfxEnabled !== false) {
+      const resolvedHookId = normalizeHookSoundId(project.hookSoundId, DEFAULT_HOOK_SOUND_ID);
+      if (resolvedHookId !== 'none') {
+        sfxEvents.push({
+          kind: 'hook_sound',
+          hookSoundId: resolvedHookId,
+          atSec: 0,
+          volume: project.sfxVolume ?? 0.42,
+        });
+      }
+    }
 
     await concatNormalizedClipsWithMusicAndChapters({
       clipPaths: concatClips,
@@ -7519,7 +7556,7 @@ export async function renderProjectPartHookB(
       audioBitrateKbps: qProf.audioBitrateKbps,
       endingMode: project.endingMode || 'cliffhanger_cut',
       sfxEvents,
-      sfxVolume: project.sfxVolume ?? 0.3,
+      sfxVolume: project.sfxVolume ?? 0.42,
     });
 
     const integrity = await verifyRenderedMp4Integrity(hookBOutPath, 1.5);

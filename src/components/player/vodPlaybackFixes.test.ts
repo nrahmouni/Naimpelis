@@ -5,11 +5,21 @@ import {
   computeQuotaStepDownConfig,
   computeVodBufferBudget,
   isPlaybackActivelyAdvancing,
+  isTrackSessionVerified,
   isVodStartupOrResumeFrozen,
   pickVodTrackSwitchResumeSec,
   shouldForceVodDomSeek,
   shouldReleaseVodInitialPrebuffer,
+  shouldReleaseVodSeekPrebuffer,
 } from './playbackRecoveryPolicy';
+import { getAudioPresetLabel } from '../../utils/playerAudioPresets';
+import {
+  beginPlaybackTrace,
+  getActivePlaybackDiagnosticError,
+  markPlaybackTraceError,
+  markPlaybackTracePlaying,
+  resetPlaybackTracerForTests,
+} from '../../utils/playbackDiagnosticTracer';
 import {
   compactTrackPillLabel,
   disambiguateTrackLabels,
@@ -365,3 +375,104 @@ test('isPlaybackActivelyAdvancing requires readyState >= 3 and decoded video dim
     true
   );
 });
+
+test('shouldReleaseVodSeekPrebuffer builds post-seek cushion before releasing playback', () => {
+  assert.equal(
+    shouldReleaseVodSeekPrebuffer({
+      bufferedAheadSec: 1.4,
+      currentPosSec: 420,
+      durationSec: 2700,
+      elapsedSinceFirstSeekFragMs: 400,
+    }),
+    false
+  );
+  assert.equal(
+    shouldReleaseVodSeekPrebuffer({
+      bufferedAheadSec: 5.8,
+      currentPosSec: 420,
+      durationSec: 2700,
+      elapsedSinceFirstSeekFragMs: 600,
+    }),
+    true
+  );
+  assert.equal(
+    shouldReleaseVodSeekPrebuffer({
+      bufferedAheadSec: 2.1,
+      currentPosSec: 420,
+      durationSec: 2700,
+      elapsedSinceFirstSeekFragMs: 2_900,
+    }),
+    true
+  );
+  assert.equal(
+    shouldReleaseVodSeekPrebuffer({
+      bufferedAheadSec: 1.5,
+      currentPosSec: 2697.5,
+      durationSec: 2700,
+      elapsedSinceFirstSeekFragMs: 100,
+    }),
+    true
+  );
+});
+
+test('isTrackSessionVerified stays stable across transient rebuffers once frames were presented', () => {
+  assert.equal(
+    isTrackSessionVerified({
+      hasPresentedFramesInSession: true,
+      hasActiveVideoFrames: false,
+      isBuffering: true,
+      isPlaying: true,
+      hasError: false,
+    }),
+    true
+  );
+  assert.equal(
+    isTrackSessionVerified({
+      hasPresentedFramesInSession: false,
+      hasActiveVideoFrames: false,
+      isBuffering: true,
+      isPlaying: true,
+      hasError: false,
+    }),
+    false
+  );
+  assert.equal(
+    isTrackSessionVerified({
+      hasPresentedFramesInSession: true,
+      hasActiveVideoFrames: true,
+      isBuffering: false,
+      isPlaying: true,
+      hasError: true,
+    }),
+    false
+  );
+});
+
+test('getAudioPresetLabel localizes audio EQ presets cleanly in EN, ES, and CA', () => {
+  assert.equal(getAudioPresetLabel('flat', 'en'), 'Standard');
+  assert.equal(getAudioPresetLabel('cinema', 'en'), 'OLED Cinema');
+  assert.equal(getAudioPresetLabel('stadium', 'en'), 'Stadium Sports');
+  assert.equal(getAudioPresetLabel('vocal', 'en'), 'Clear Voice');
+  assert.equal(getAudioPresetLabel('spatial3d', 'en'), '3D Spatial');
+  assert.equal(getAudioPresetLabel('cinema', 'es'), 'Cine OLED');
+  assert.equal(getAudioPresetLabel('vocal', 'ca'), 'Veu Clara');
+});
+
+test('playbackDiagnosticTracer clears stale non-fatal bufferStalledError after playback resumes', () => {
+  resetPlaybackTracerForTests();
+  beginPlaybackTrace({
+    title: '12 12 12 · 1x01',
+    contentType: 'vod',
+    trigger: 'test',
+  });
+  markPlaybackTracePlaying({ readyState: 4, videoWidth: 1920, videoHeight: 960 });
+  assert.equal(getActivePlaybackDiagnosticError(), null);
+
+  markPlaybackTraceError('hls_nonfatal', { details: 'bufferStalledError' }, false);
+  assert.equal(getActivePlaybackDiagnosticError(), 'bufferStalledError');
+
+  markPlaybackTracePlaying({ readyState: 4, videoWidth: 1920, videoHeight: 960 });
+  assert.equal(getActivePlaybackDiagnosticError(), null);
+  resetPlaybackTracerForTests();
+});
+

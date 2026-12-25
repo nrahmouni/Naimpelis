@@ -3377,6 +3377,16 @@ function resolveDomainHeaderProfile(targetUrl, explicitHeaders) {
   } else if (host.includes("sharkpro.ink") || host.includes("vod4k") || host.includes("octopustv") || host.includes("2m2h") || host.includes("dana4kpro") || host.includes("activecdns") || host.includes("24tv")) {
     profileId = "xtream-panel";
     defaultUa = DEFAULT_XTREAM_UA;
+  } else if (host === "ibra.lat" || host.endsWith(".ibra.lat")) {
+    profileId = "movidy-ibra";
+    defaultUa = DEFAULT_BROWSER_UA;
+    defaultReferer = "https://nupload.me/";
+    defaultOrigin = "https://nupload.me";
+  } else if (host === "vimeos.net" || host.endsWith(".vimeos.net")) {
+    profileId = "vimeos";
+    defaultUa = DEFAULT_BROWSER_UA;
+    defaultReferer = "https://vimeos.net/";
+    defaultOrigin = "https://vimeos.net";
   } else if (host === "90.163.85.113" || /\/stream\/\d+\/index\.m3u8/i.test(targetUrl)) {
     profileId = "spanish-dvb-headend";
     defaultUa = DEFAULT_DVB_UA;

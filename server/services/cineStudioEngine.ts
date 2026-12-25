@@ -16,6 +16,12 @@ import {
   type CineStudioCaptionSource,
 } from './cineStudioWhisperService.ts';
 import { isMeaningfulSubtitleText } from './whisperHttpService.ts';
+import {
+  DEFAULT_HOOK_SOUND_ID,
+  normalizeHookSoundId,
+  type CineStudioHookSoundId,
+} from '../../shared/cineStudioHookSounds.ts';
+import { ensureHookSoundWavFile } from './cineStudioHookSfxService.ts';
 import { snapClipBoundaryToSilenceValley } from './srtAutoCalibrationService.ts';
 import {
   buildDrawtextFilter,
@@ -5113,7 +5119,8 @@ export async function renderIntroCardMp4(opts: {
 }
 
 export interface CineStudioConcatSfxEvent {
-  kind: 'hook_boom' | 'whoosh' | 'riser';
+  kind: 'hook_boom' | 'whoosh' | 'riser' | 'hook_sound';
+  hookSoundId?: CineStudioHookSoundId;
   atSec: number;
   volume?: number;
 }
@@ -5186,27 +5193,36 @@ export async function concatNormalizedClipsWithMusicAndChapters(opts: {
       }
     }
 
-    // Resolve optional SFX files (up to 4 deterministic transitions)
+    // Resolve optional SFX files (intro hook sound + up to 4 deterministic transitions)
     const activeSfx: Array<{ path: string; delayMs: number; vol: number }> = [];
     if (Array.isArray(opts.sfxEvents) && opts.sfxEvents.length > 0 && !opts.signal?.aborted) {
-      const sfxAssets = await ensureCineStudioSfxAssets().catch(() => null);
-      if (sfxAssets) {
-        const defaultSfxVol = Math.max(0.05, Math.min(0.65, opts.sfxVolume ?? 0.30));
-        for (const ev of opts.sfxEvents.slice(0, 4)) {
-          const p =
+      const needsLegacyAssets = opts.sfxEvents.some((ev) => ev.kind !== 'hook_sound');
+      const sfxAssets = needsLegacyAssets
+        ? await ensureCineStudioSfxAssets().catch(() => null)
+        : null;
+      const defaultSfxVol = Math.max(0.05, Math.min(0.85, opts.sfxVolume ?? 0.42));
+      for (const ev of opts.sfxEvents.slice(0, 4)) {
+        let p: string | null = null;
+        if (ev.kind === 'hook_sound') {
+          const resolvedId = normalizeHookSoundId(ev.hookSoundId, DEFAULT_HOOK_SOUND_ID);
+          if (resolvedId !== 'none') {
+            p = await ensureHookSoundWavFile(resolvedId).catch(() => null);
+          }
+        } else if (sfxAssets) {
+          p =
             ev.kind === 'hook_boom'
               ? sfxAssets.hookBoomPath
               : ev.kind === 'riser'
                 ? sfxAssets.riserPath
                 : sfxAssets.whooshPath;
-          if (!fs.existsSync(p)) continue;
-          const clampedAt = Math.max(0, Math.min(Math.max(0.1, totalPartDurSec - 0.3), ev.atSec));
-          activeSfx.push({
-            path: p,
-            delayMs: Math.round(clampedAt * 1000),
-            vol: Math.max(0.05, Math.min(0.65, ev.volume ?? defaultSfxVol)),
-          });
         }
+        if (!p || !fs.existsSync(p)) continue;
+        const clampedAt = Math.max(0, Math.min(Math.max(0.1, totalPartDurSec - 0.3), ev.atSec));
+        activeSfx.push({
+          path: p,
+          delayMs: Math.round(clampedAt * 1000),
+          vol: Math.max(0.05, Math.min(0.85, ev.volume ?? defaultSfxVol)),
+        });
       }
     }
 
@@ -6604,8 +6620,19 @@ export async function renderViralClipStandalone(opts: {
       if (musicOk) musicBedPath = candidateMusic;
     }
 
-    // Do not inject artificial SFX (hook_boom, whooshes, risers) per user instruction
+    // Inject curated intro hook SFX at t=0 when enabled and a hook sound is selected
     const sfxEvents: CineStudioConcatSfxEvent[] = [];
+    if (opts.project.sfxEnabled !== false) {
+      const resolvedHookId = normalizeHookSoundId(opts.project.hookSoundId, DEFAULT_HOOK_SOUND_ID);
+      if (resolvedHookId !== 'none') {
+        sfxEvents.push({
+          kind: 'hook_sound',
+          hookSoundId: resolvedHookId,
+          atSec: 0,
+          volume: opts.project.sfxVolume ?? 0.42,
+        });
+      }
+    }
 
     const qProf = CINESTUDIO_V3_EXPORT_PROFILES[opts.project.exportQualityProfile || 'light'];
     await concatNormalizedClipsWithMusicAndChapters({
@@ -6618,7 +6645,7 @@ export async function renderViralClipStandalone(opts: {
       audioBitrateKbps: qProf.audioBitrateKbps,
       endingMode: 'cliffhanger_cut',
       sfxEvents,
-      sfxVolume: opts.project.sfxVolume ?? 0.30,
+      sfxVolume: opts.project.sfxVolume ?? 0.42,
       clipRangesSec,
       signal: opts.signal,
     });

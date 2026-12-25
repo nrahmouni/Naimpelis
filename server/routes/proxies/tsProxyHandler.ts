@@ -28,14 +28,15 @@ import { processBudgetGuard } from '../../services/processBudgetGuard.ts';
 import { observability } from '../../services/observabilityService.ts';
 import {
   getWarmPrefetchedSegment,
+  notifyVodPlaybackPosition,
   scheduleVodLookaheadPrefetch,
   storeWarmSegmentEntry,
   VOD_WARM_SEGMENT_CACHE_TTL_MS,
   waitForInFlightWarmSegment,
 } from './liveManifestWarmCache.ts';
 import {
-  fetchRangeAcceleratedBuffer,
   isHostMarkedRangeUnsupported,
+  streamRangeAccelerated,
 } from './rangeAcceleratedFetch.ts';
 import {
   getCachedLiveTsSegment,
@@ -93,6 +94,28 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     res.status(403).end();
     return;
   }
+
+  // On modern Node.js (18/20/22+), `req` emits 'close' as soon as the GET request body
+  // finishes reading — long before `res` finishes! Always observe `res` close while
+  // `!res.writableEnded` so we only cancel upstream work on a real client disconnect.
+  const isResponseClosed = (): boolean => Boolean(res.destroyed || res.writableEnded);
+  const onClientDisconnect = (cb: () => void): (() => void) => {
+    let fired = false;
+    const handleClose = () => {
+      if (fired || res.writableEnded) return;
+      fired = true;
+      cb();
+    };
+    const handleFinish = () => {
+      res.off('close', handleClose);
+    };
+    res.once('close', handleClose);
+    res.once('finish', handleFinish);
+    return () => {
+      res.off('close', handleClose);
+      res.off('finish', handleFinish);
+    };
+  };
 
   const reqTraceId =
     typeof req.headers['x-riffan-trace-id'] === 'string'
@@ -173,7 +196,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     if (effectiveForceAac) {
       try {
         const remuxedBuf = await remuxDvbTsToAac(targetUrl, referer, true);
-        if (req.destroyed || res.writableEnded) return;
+        if (isResponseClosed()) return;
         if (!remuxedBuf || remuxedBuf.length < 564 || remuxedBuf[0] !== 0x47) {
           res.status(424).end();
           return;
@@ -196,10 +219,9 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       ? 'video/mp4'
       : 'video/mp2t';
     const headAbortCtrl = new AbortController();
-    const onHeadClose = () => {
-      if (!res.writableEnded) headAbortCtrl.abort();
-    };
-    req.once('close', onHeadClose);
+    const offHeadClose = onClientDisconnect(() => {
+      headAbortCtrl.abort();
+    });
     try {
       const upstream = await streamingFetch(targetUrl, {
         method: 'HEAD',
@@ -208,7 +230,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         signal: headAbortCtrl.signal,
         stageHint: 'segment_http',
       });
-      if (headAbortCtrl.signal.aborted || res.writableEnded) return;
+      if (headAbortCtrl.signal.aborted || isResponseClosed()) return;
       applyProxyCorsHeaders(res, reqId);
       res.status(upstream.status);
       res.setHeader('Content-Type', defaultHeadCt);
@@ -218,7 +240,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       res.end();
       return;
     } catch {
-      if (headAbortCtrl.signal.aborted || res.writableEnded) return;
+      if (headAbortCtrl.signal.aborted || isResponseClosed()) return;
       applyProxyCorsHeaders(res, reqId);
       res.status(200);
       res.setHeader('Content-Type', defaultHeadCt);
@@ -226,7 +248,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       res.end();
       return;
     } finally {
-      req.off('close', onHeadClose);
+      offHeadClose();
     }
   }
 
@@ -234,7 +256,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     const remuxStartedAt = Date.now();
     try {
       const remuxedBuf = await remuxDvbTsToAac(targetUrl, referer, true);
-      if (req.destroyed || res.writableEnded) return;
+      if (isResponseClosed()) return;
       if (!remuxedBuf || remuxedBuf.length < 564 || remuxedBuf[0] !== 0x47) {
         const target = sanitizeUrlForDiagnosticLog(targetUrl);
         logger.warn(
@@ -275,7 +297,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       res.end(remuxedBuf);
       return;
     } catch (remuxErr) {
-      if (req.destroyed || res.writableEnded) return;
+      if (isResponseClosed()) return;
       const target = sanitizeUrlForDiagnosticLog(targetUrl);
       const reason = classifyStreamErrorReason(remuxErr);
       logger.warn(
@@ -292,10 +314,16 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
   const rawRange = String(req.headers.range || '');
   const rangeMatch = rawRange.match(/^bytes=(\d+)-(\d*)$/i);
 
-  if (!effectiveForceAac && !isUrlSubtitle && !isUrlMp4) {
-    // Adaptive parallel lookahead prefetch: automatically scales up to 6x in RAM for
-    // any CDN whose measured throughput drops below realtime (e.g. Vidaraa ~250 KB/s).
+  let lookaheadScheduled = false;
+  const triggerVodLookaheadOnce = () => {
+    if (lookaheadScheduled || effectiveForceAac || isUrlSubtitle || isUrlMp4) return;
+    lookaheadScheduled = true;
     scheduleVodLookaheadPrefetch(targetUrl, referer, getRecommendedVodLookahead(targetUrl));
+  };
+
+  if (!effectiveForceAac && !isUrlSubtitle && !isUrlMp4) {
+    // Immediately abort any stale background prefetches from an earlier timeline position on seek
+    notifyVodPlaybackPosition(targetUrl);
 
     const serveCachedTsBuffer = (rawBuf: Buffer, contentType = 'video/mp2t'): boolean => {
       if (!rawBuf || rawBuf.length === 0) return false;
@@ -332,6 +360,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
 
     const cachedLiveSeg = getCachedLiveTsSegment(targetUrl);
     if (cachedLiveSeg && serveCachedTsBuffer(cachedLiveSeg.buf, cachedLiveSeg.contentType)) {
+      triggerVodLookaheadOnce();
       return;
     }
 
@@ -343,6 +372,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         setCachedLiveTsSegment(targetUrl, cleanWarm, 'video/mp2t');
       }
       if (serveCachedTsBuffer(cleanWarm, 'video/mp2t')) {
+        triggerVodLookaheadOnce();
         return;
       }
     }
@@ -350,13 +380,12 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     // If our lookahead prefetcher is ALREADY downloading this exact segment in RAM,
     // wait for it to finish instead of starting a redundant slow download from 0%.
     const waitCtrl = new AbortController();
-    const onWaitClose = () => {
-      if (!res.writableEnded) waitCtrl.abort();
-    };
-    req.once('close', onWaitClose);
+    const offWaitClose = onClientDisconnect(() => {
+      waitCtrl.abort();
+    });
     try {
       const coalescedWarm = await waitForInFlightWarmSegment(targetUrl, waitCtrl.signal);
-      if (waitCtrl.signal.aborted || res.writableEnded) return;
+      if (waitCtrl.signal.aborted || isResponseClosed()) return;
       if (coalescedWarm && coalescedWarm.buffer.length > 0) {
         const stripOffset = findDisguisedTsOffset(coalescedWarm.buffer);
         const cleanWarm =
@@ -365,52 +394,129 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           setCachedLiveTsSegment(targetUrl, cleanWarm, 'video/mp2t');
         }
         if (serveCachedTsBuffer(cleanWarm, 'video/mp2t')) {
+          triggerVodLookaheadOnce();
           return;
         }
       }
     } finally {
-      req.off('close', onWaitClose);
+      offWaitClose();
     }
 
-    // IDM-style multi-range hedged accelerator for throttled VOD CDNs (5x faster single-segment download):
-    // Beats congested 130-250 KB/s edge workers by splitting into parallel 206 byte ranges + 2s hedged retry.
+    // Progressive ordered multi-range accelerator for throttled VOD CDNs:
+    // Streams chunk 0 (192 KB) directly to `res` in <1s while parts 1..4 download in parallel
+    // on pooled keep-alive sockets with fresh-socket hedged tail retries.
     if (
       !req.headers.range &&
       isVodHostThrottled(targetUrl) &&
       !isHostMarkedRangeUnsupported(targetUrl)
     ) {
       const accelCtrl = new AbortController();
-      const onAccelClose = () => {
-        if (!res.writableEnded) accelCtrl.abort();
+      const offAccelClose = onClientDisconnect(() => {
+        accelCtrl.abort();
+      });
+      let releaseAccelSlot: (() => void) | null = null;
+      const writeChunkWithBackpressure = async (buf: Buffer): Promise<boolean> => {
+        if (accelCtrl.signal.aborted || isResponseClosed()) return false;
+        if (buf.byteLength === 0) return true;
+        runtimeMetrics.recordUpstreamTransport(false, buf.byteLength);
+        if (res.write(buf)) return true;
+        return new Promise<boolean>((resolve) => {
+          const cleanupWait = () => {
+            res.off('drain', onDrain);
+            res.off('close', onGone);
+            accelCtrl.signal.removeEventListener('abort', onGone);
+          };
+          const onDrain = () => {
+            cleanupWait();
+            resolve(!accelCtrl.signal.aborted && !isResponseClosed());
+          };
+          const onGone = () => {
+            cleanupWait();
+            resolve(false);
+          };
+          res.once('drain', onDrain);
+          res.once('close', onGone);
+          accelCtrl.signal.addEventListener('abort', onGone, { once: true });
+        });
       };
-      req.once('close', onAccelClose);
+
       try {
-        const accel = await fetchRangeAcceleratedBuffer(targetUrl, domainProfile.headers, {
-          additionalParts: 5,
-          hedgeDelayMs: 2_000,
-          chunkTimeoutMs: 14_000,
+        releaseAccelSlot = await acquireHostTrafficSlot(targetUrl, {
+          priority: 'interactive',
           signal: accelCtrl.signal,
         });
-        if (accelCtrl.signal.aborted || res.writableEnded) return;
-        if (accel && accel.buffer.byteLength > 0) {
-          const stripOffset = findDisguisedTsOffset(accel.buffer);
-          const cleanBuf = stripOffset > 0 ? accel.buffer.subarray(stripOffset) : accel.buffer;
-          if (cleanBuf.byteLength > 0) {
-            storeWarmSegmentEntry(
-              targetUrl,
-              { status: 200, contentType: 'video/mp2t', buffer: cleanBuf },
-              VOD_WARM_SEGMENT_CACHE_TTL_MS
-            );
-            if (cleanBuf.byteLength <= MAX_LIVE_TS_SEGMENT_BYTES) {
-              setCachedLiveTsSegment(targetUrl, cleanBuf, 'video/mp2t');
-            }
-            if (serveCachedTsBuffer(cleanBuf, 'video/mp2t')) {
-              return;
+        let stripOffset = 0;
+        const outcome = await streamRangeAccelerated(
+          targetUrl,
+          domainProfile.headers,
+          {
+            onHeaders: async (info) => {
+              if (accelCtrl.signal.aborted || isResponseClosed()) return false;
+              stripOffset = findDisguisedTsOffset(info.firstChunk);
+              const cleanFirst =
+                stripOffset > 0 ? info.firstChunk.subarray(stripOffset) : info.firstChunk;
+              const outTotalLen = Math.max(cleanFirst.byteLength, info.totalBytes - stripOffset);
+              applyProxyCorsHeaders(res, reqId);
+              res.status(200);
+              res.setHeader('Content-Type', 'video/mp2t');
+              res.setHeader('Accept-Ranges', 'bytes');
+              res.setHeader('Content-Length', String(outTotalLen));
+              const ok = await writeChunkWithBackpressure(cleanFirst);
+              if (ok) {
+                markStreamHealthy(`ts:${targetUrl}`, {
+                  component: 'hls-proxy',
+                  url: targetUrl,
+                  bytes: cleanFirst.byteLength,
+                });
+                // Schedule next segments only after the user's current segment has begun streaming
+                triggerVodLookaheadOnce();
+              }
+              return ok;
+            },
+            onPart: async (partBuf) => writeChunkWithBackpressure(partBuf),
+          },
+          {
+            additionalParts: 4,
+            hedgeDelayMs: 2_000,
+            chunkTimeoutMs: 12_000,
+            headerTimeoutMs: 5_500,
+            signal: accelCtrl.signal,
+          }
+        );
+
+        if (accelCtrl.signal.aborted || isResponseClosed()) return;
+        if (outcome && outcome.started) {
+          if (outcome.chunk0Bytes >= 128 * 1024 && outcome.chunk0ElapsedMs >= 100) {
+            recordVodHostThroughput(targetUrl, outcome.chunk0Bytes, outcome.chunk0ElapsedMs);
+          }
+          if (outcome.completed && outcome.fullBuffer && outcome.fullBuffer.byteLength > 0) {
+            const cleanFull =
+              stripOffset > 0 ? outcome.fullBuffer.subarray(stripOffset) : outcome.fullBuffer;
+            if (cleanFull.byteLength > 0) {
+              storeWarmSegmentEntry(
+                targetUrl,
+                { status: 200, contentType: 'video/mp2t', buffer: cleanFull },
+                VOD_WARM_SEGMENT_CACHE_TTL_MS
+              );
+              if (cleanFull.byteLength <= MAX_LIVE_TS_SEGMENT_BYTES) {
+                setCachedLiveTsSegment(targetUrl, cleanFull, 'video/mp2t');
+              }
             }
           }
+          if (!res.writableEnded) {
+            res.end();
+          }
+          return;
+        }
+      } catch {
+        if (res.headersSent) {
+          if (!res.writableEnded) res.end();
+          return;
         }
       } finally {
-        req.off('close', onAccelClose);
+        offAccelClose();
+        releaseAccelSlot?.();
+        releaseAccelSlot = null;
       }
     }
   }
@@ -438,14 +544,10 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
   const hdrTimer = setTimeout(() => hdrCtrl.abort(), segHdrTimeoutMs);
   hdrTimer.unref?.();
   let clientAborted = false;
-  const onHdrClose = () => {
-    if (!res.writableEnded) {
-      clientAborted = true;
-      hdrCtrl.abort();
-    }
-  };
-  req.once('close', onHdrClose);
-  res.once('finish', () => req.off('close', onHdrClose));
+  const offHdrClose = onClientDisconnect(() => {
+    clientAborted = true;
+    hdrCtrl.abort();
+  });
 
   let releaseSlot: (() => void) | null = null;
   const freeSlot = () => {
@@ -603,6 +705,10 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       }
     }
     clearTimeout(hdrTimer);
+    offHdrClose();
+    if (upstream.ok) {
+      triggerVodLookaheadOnce();
+    }
     const upstreamOpenMs = Date.now() - startedAt;
     recordStreamStageEvent({
       stage: 'segment_http',
@@ -939,18 +1045,17 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       if (!res.headersSent) res.status(424);
       if (!res.writableEnded) res.end();
     });
-    const onStreamClose = () => {
+    const offStreamClose = onClientDisconnect(() => {
       if (streamIdleTimer) clearTimeout(streamIdleTimer);
       clearDrainListener();
       releaseStreamMetric();
-      if (!res.writableEnded) clientAborted = true;
-      if (!res.writableEnded && !nodeStream.destroyed) nodeStream.destroy();
-    };
-    req.once('close', onStreamClose);
+      clientAborted = true;
+      if (!nodeStream.destroyed) nodeStream.destroy();
+    });
     res.once('close', clearDrainListener);
     res.once('finish', () => {
       clearDrainListener();
-      req.off('close', onStreamClose);
+      offStreamClose();
     });
 
     if (!shouldSniffImageHeader) {
@@ -1022,7 +1127,8 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     });
   } catch (err) {
     clearTimeout(hdrTimer);
-    if (req.destroyed || res.writableEnded) return;
+    offHdrClose();
+    if (clientAborted || isResponseClosed()) return;
     const errMsg = err instanceof Error ? err.message : String(err);
     const upstreamStatusMatch = errMsg.match(/^TS upstream (\d{3})$/);
     const upstreamStatus = upstreamStatusMatch ? Number.parseInt(upstreamStatusMatch[1], 10) : 0;
@@ -1053,10 +1159,12 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       return;
     }
     if (!rangeMatch) {
-      if (clientAborted || req.destroyed || res.writableEnded) return;
+      if (clientAborted || isResponseClosed()) return;
       const curlSlotCtrl = new AbortController();
-      const abortCurlSlot = () => curlSlotCtrl.abort();
-      req.once('close', abortCurlSlot);
+      const offCurlSlotClose = onClientDisconnect(() => {
+        clientAborted = true;
+        curlSlotCtrl.abort();
+      });
       let releaseCurlSlot: (() => void) | null = null;
       try {
         releaseCurlSlot = await processBudgetGuard.acquireSlot('curl', {
@@ -1066,7 +1174,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           timeoutMs: 8_000,
         });
       } catch {
-        req.off('close', abortCurlSlot);
+        offCurlSlotClose();
         if (!res.headersSent) {
           applyProxyCorsHeaders(res, reqId);
           res.setHeader('X-Riffan-Failure-Reason', 'curl_concurrency_saturated');
@@ -1075,9 +1183,9 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         if (!res.writableEnded) res.end();
         return;
       } finally {
-        req.off('close', abortCurlSlot);
+        offCurlSlotClose();
       }
-      if (clientAborted || req.destroyed || res.writableEnded) {
+      if (clientAborted || isResponseClosed()) {
         releaseCurlSlot();
         return;
       }
@@ -1096,9 +1204,9 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           '--max-redirs',
           '5',
           '--connect-timeout',
-          '5',
+          '6',
           '--max-time',
-          '12',
+          '25',
         ];
         const curlProxyUrl = getSpainProxyUrlForTarget(targetUrl);
         if (curlProxyUrl) {
@@ -1130,14 +1238,15 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           }
         };
 
+        let offCurlDisconnect: (() => void) | null = null;
         const cleanupCurl = () => {
           if (curlHardTimer) {
             clearTimeout(curlHardTimer);
             curlHardTimer = null;
           }
           clearCurlDrainListener();
-          req.off('close', onCurlClose);
-          res.off('close', onCurlClose);
+          offCurlDisconnect?.();
+          offCurlDisconnect = null;
           res.off('close', clearCurlDrainListener);
         };
 
@@ -1201,7 +1310,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         curlHardTimer = setTimeout(() => {
           curlHardTimer = null;
           finishEarly(424, 'curl_hard_timeout');
-        }, 14_000);
+        }, 28_000);
         curlHardTimer.unref?.();
 
         const flushHead = (ended: boolean) => {
@@ -1234,6 +1343,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           res.status(200);
           applyProxyCorsHeaders(res, reqId);
           res.setHeader('Content-Type', isCurlFmp4 ? 'video/mp4' : 'video/mp2t');
+          triggerVodLookaheadOnce();
           if (cleanHead.length > 0) {
             pushCurlCacheChunk(cleanHead);
             res.write(cleanHead);
@@ -1256,25 +1366,21 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         };
 
         let curlBytesSent = 0;
-        const onCurlClose = () => {
-          if (!res.writableEnded) {
-            clientAborted = true;
-            try {
-              child.stdout.destroy();
-              child.stderr.destroy();
-              child.kill('SIGKILL');
-            } catch {
-              // ignore
-            }
+        offCurlDisconnect = onClientDisconnect(() => {
+          clientAborted = true;
+          try {
+            child.stdout.destroy();
+            child.stderr.destroy();
+            child.kill('SIGKILL');
+          } catch {
+            // ignore
           }
           settleCurl();
-        };
-        req.once('close', onCurlClose);
-        res.once('close', onCurlClose);
+        });
         res.once('close', clearCurlDrainListener);
 
         child.stdout.on('data', (chunk: Buffer) => {
-          if (req.destroyed || res.writableEnded) return;
+          if (clientAborted || isResponseClosed()) return;
           const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
           curlBytesSent += b.length;
           if (!headerFlushed) {
@@ -1344,24 +1450,23 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     }
 
     try {
-      if (clientAborted || req.destroyed || res.writableEnded) return;
+      if (clientAborted || isResponseClosed()) return;
       const buf = await new Promise<Buffer>((resolve, reject) => {
         let settled = false;
         let hardTimer: ReturnType<typeof setTimeout> | null = null;
+        let offBufClose: (() => void) | null = null;
         const done = (fn: () => void) => {
           if (settled) return;
           settled = true;
           if (hardTimer) clearTimeout(hardTimer);
-          req.off('close', onBufAbort);
+          offBufClose?.();
+          offBufClose = null;
           fn();
         };
-        const onBufAbort = () => {
-          if (!res.writableEnded) {
-            clientAborted = true;
-            done(() => resolve(Buffer.alloc(0)));
-          }
-        };
-        req.once('close', onBufAbort);
+        offBufClose = onClientDisconnect(() => {
+          clientAborted = true;
+          done(() => resolve(Buffer.alloc(0)));
+        });
         hardTimer = setTimeout(() => {
           done(() => reject(new Error('curl_buffer_hard_timeout')));
         }, 12_000);
@@ -1370,7 +1475,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           .then((result) => done(() => resolve(result)))
           .catch((curlErr) => done(() => reject(curlErr)));
       });
-      if (clientAborted || req.destroyed || res.writableEnded) return;
+      if (clientAborted || isResponseClosed()) return;
       if (!buf || buf.length === 0 || buf.length > TS_CURL_MAX_BUFFER_BYTES) {
         const failReason =
           buf && buf.length > TS_CURL_MAX_BUFFER_BYTES

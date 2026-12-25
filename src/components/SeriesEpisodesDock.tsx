@@ -118,21 +118,25 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
         });
     };
 
+    const hasTitleHint = Boolean(seriesMeta.seriesTitle && seriesMeta.seriesTitle.trim());
     if (!seriesMeta.tmdbId) {
-      if (!canUseProvider) {
+      if (canUseProvider) {
+        const ctrl = new AbortController();
+        setLoadError(false);
+        loadProviderFallback(ctrl);
+        return () => ctrl.abort();
+      }
+      if (!hasTitleHint) {
         setSeriesDetails(null);
         setUsingProviderFallback(false);
         setLoadError(false);
         setLoading(false);
         return;
       }
-      const ctrl = new AbortController();
-      setLoadError(false);
-      loadProviderFallback(ctrl);
-      return () => ctrl.abort();
     }
 
-    const cached = readSeriesSeason(seriesMeta.tmdbId, selectedSeason, lang);
+    const cached =
+      seriesMeta.tmdbId > 0 ? readSeriesSeason(seriesMeta.tmdbId, selectedSeason, lang) : null;
     setSeriesDetails(cached);
     setUsingProviderFallback(false);
     setLoadError(false);
@@ -143,22 +147,37 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
     const ctrl = new AbortController();
     setLoading(true);
     const apiLang = lang === 'en' ? 'en' : 'es';
+    const query = new URLSearchParams({
+      season: String(selectedSeason),
+      lang: apiLang,
+    });
+    if (hasTitleHint) {
+      query.set('title', seriesMeta.seriesTitle.trim());
+    }
+    if (seriesMeta.providerYear) {
+      query.set('year', String(seriesMeta.providerYear));
+    }
     safeFetchJson<{ details?: TvSeriesDetails }>(
-      `/api/catalog/tv/${seriesMeta.tmdbId}?season=${selectedSeason}&lang=${apiLang}`,
+      `/api/catalog/tv/${seriesMeta.tmdbId || 0}?${query.toString()}`,
       { signal: ctrl.signal, timeoutMs: 12000, retries: 1 }
     )
       .then(({ ok, data }) => {
         if (ctrl.signal.aborted) return;
         const details = data?.details;
+        const matchesSeries =
+          Boolean(details) &&
+          (seriesMeta.tmdbId === 0 || details?.tmdbId === seriesMeta.tmdbId);
         if (
           ok &&
           details &&
-          details.tmdbId === seriesMeta.tmdbId &&
+          matchesSeries &&
           details.activeSeason === selectedSeason &&
           Array.isArray(details.episodes) &&
           details.episodes.length > 0
         ) {
-          rememberSeriesSeason(details, apiLang);
+          if (details.tmdbId > 0) {
+            rememberSeriesSeason(details, apiLang);
+          }
           setSeriesDetails(details);
           setUsingProviderFallback(false);
           setLoading(false);
@@ -167,11 +186,10 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
         } else if (
           ok &&
           details &&
-          details.tmdbId === seriesMeta.tmdbId &&
+          matchesSeries &&
           details.activeSeason === selectedSeason &&
           Array.isArray(details.episodes)
         ) {
-          rememberSeriesSeason(details, apiLang);
           setSeriesDetails(details);
           setLoading(false);
         } else {
@@ -217,7 +235,9 @@ export const SeriesEpisodesDock: React.FC<SeriesEpisodesDockProps> = ({
       sortSeasonEpisodesAscending(
         seriesDetails &&
           seriesDetails.activeSeason === selectedSeason &&
-          (usingProviderFallback || seriesDetails.tmdbId === seriesMeta.tmdbId)
+          (usingProviderFallback ||
+            seriesDetails.tmdbId === seriesMeta.tmdbId ||
+            (seriesMeta.tmdbId === 0 && seriesDetails.episodes.length > 0))
           ? seriesDetails.episodes
           : []
       ),

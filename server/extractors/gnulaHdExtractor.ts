@@ -89,30 +89,28 @@ export async function extractGnulaHdTracks(
 
     let meta: GnulaPageMetadata | null = null;
     if (isTvHint && slugFromVer) {
-      // GnulaHD episode slugs are almost always zero-padded (e.g. /from-4x02/, /gremlins-...-1x01/).
-      // Never block Promise.all on the unpadded 404 variant (-4x2/); only fall back to it below if padded misses.
+      // Probe the zero-padded episode URL directly first (single request, ~350ms) so we don't double-hit
+      // GnulaHD's WordPress rate-limiter; only fall back to the series hub if the direct URL misses.
       const directEpUrlPadded = `${activeOrigin}/${slugFromVer}-${sNum}x${epPadded}/`;
-      const [hubMeta, paddedMeta] = await Promise.all([
-        fetchGnulaPageMetadata(targetUrl).catch(() => null),
-        fetchGnulaPageMetadata(directEpUrlPadded).catch(() => null),
-      ]);
-      if (hubMeta && opts?.expectedTitleHints && opts.expectedTitleHints.length > 0 && hubMeta.cleanTitle) {
-        const check = verifyGnulaMetaMatch(hubMeta, {
-          titleHints: opts.expectedTitleHints,
-          expectedYear: opts.expectedYear,
-          expectedDirector: opts.expectedDirector,
-          expectedRuntimeMin: opts.expectedRuntimeMin,
-          expectedMediaType: opts.mediaType,
-        });
-        if (!check.ok && !(opts.expectedYear && hubMeta.year === opts.expectedYear)) {
-          return [];
-        }
-      }
+      const paddedMeta = await fetchGnulaPageMetadata(directEpUrlPadded).catch(() => null);
       const fastEp = paddedMeta?.pid && paddedMeta?.token ? paddedMeta : null;
       if (fastEp) {
         meta = fastEp;
         targetUrl = fastEp.resolvedUrl || directEpUrlPadded;
       } else {
+        const hubMeta = await fetchGnulaPageMetadata(targetUrl).catch(() => null);
+        if (hubMeta && opts?.expectedTitleHints && opts.expectedTitleHints.length > 0 && hubMeta.cleanTitle) {
+          const check = verifyGnulaMetaMatch(hubMeta, {
+            titleHints: opts.expectedTitleHints,
+            expectedYear: opts.expectedYear,
+            expectedDirector: opts.expectedDirector,
+            expectedRuntimeMin: opts.expectedRuntimeMin,
+            expectedMediaType: opts.mediaType,
+          });
+          if (!check.ok && !(opts.expectedYear && hubMeta.year === opts.expectedYear)) {
+            return [];
+          }
+        }
         meta = hubMeta;
       }
     } else {
@@ -171,11 +169,18 @@ export async function extractGnulaHdTracks(
     if (!meta.pid || !meta.token) return [];
 
     const metaPid = meta.pid;
+    let preferredOrigin = '';
+    try {
+      preferredOrigin = new URL(targetUrl).origin;
+    } catch {
+      preferredOrigin = activeOrigin;
+    }
     const playerPath = `/wp-json/gnrd/v1/player?id=${metaPid}&t=${encodeURIComponent(meta.token)}`;
     const playerRes = await fetchGnulaPathWithMirrorFailover(playerPath, {
       referer: targetUrl,
+      preferredOrigin,
       acceptJson: true,
-      timeoutMs: 3600,
+      timeoutMs: 6800,
     });
     if (!playerRes?.text) return [];
 
@@ -257,12 +262,12 @@ export async function extractGnulaHdTracks(
         ? 'LAT'
         : unpackableJobs[0]?.lang || jobs[0]?.lang || 'ES';
 
-    const eagerLangHasTopHost = unpackableJobs.some(
-      (j) =>
-        j.lang === targetEagerLang &&
-        j.hostPriority <= 2 &&
-        !isVodHostInCooldown(j.srcUrl)
-    );
+    const eagerTargetCandidates = unpackableJobs
+      .filter((j) => j.lang === targetEagerLang && !isVodHostInCooldown(j.srcUrl))
+      .sort((a, b) => a.hostPriority - b.hostPriority || a.sIdx - b.sIdx);
+    // Eagerly unpack only the single highest-priority healthy host for the preferred language
+    // (e.g. Vidara) so slow or WAF-blocked secondary hosts (e.g. Byse) never add 2-3s to Promise.all.
+    const primaryEagerSrcUrl = eagerTargetCandidates[0]?.srcUrl || '';
 
     const resolvedItems = await Promise.all(
       jobs.map(async (job): Promise<{ track: TrackRecord; hostPriority: number } | null> => {
@@ -272,13 +277,13 @@ export async function extractGnulaHdTracks(
         const hostLabel = resolveGnulaServerHostLabel(srvTitle, srcUrl);
 
         if (/byse|bysevepoin|vidaraa?\.[a-z]+|morencius|vidhide|smoothpre|earnvids|streamwish|filelions|hglink|hlswish|wishembed|fastream/i.test(low)) {
-          // Only eagerly unpack the preferred language's top healthy hosts; other languages unpack on demand if selected
+          // Only eagerly unpack the preferred language's single top healthy host; backups unpack on demand if selected
           const inCooldown = isVodHostInCooldown(srcUrl);
           const shouldEagerUnpack =
             !opts?.skipUnpack &&
             !inCooldown &&
-            lang === targetEagerLang &&
-            (hostPriority <= 2 || !eagerLangHasTopHost);
+            Boolean(primaryEagerSrcUrl) &&
+            srcUrl === primaryEagerSrcUrl;
           let directHls: Awaited<ReturnType<typeof unpackVidhideToHls>> = null;
           if (shouldEagerUnpack) {
             let unpackTimer: ReturnType<typeof setTimeout> | null = null;

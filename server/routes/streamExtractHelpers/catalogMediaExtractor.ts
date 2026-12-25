@@ -416,7 +416,7 @@ export async function handleCatalogMediaExtract(
         })
       : Promise.resolve();
 
-  const gnulaBudgetMs = getAdaptiveExtractorBudgetMs('gnula', 5600);
+  const gnulaBudgetMs = getAdaptiveExtractorBudgetMs('gnula', 8_500, 3_500, 9_500);
   const gnulaStartAt = Date.now();
   const gnulaExplicitP =
     resolvedGnulaUrl || combinedTitleHints.length > 0
@@ -979,14 +979,14 @@ export async function handleCatalogMediaExtract(
   const hardResolveStopAt =
     extractStartedAt + (!wave1FallbackSelection ? 9_800 : shouldWaitForPreferredUpgrade ? 9_600 : 8_400);
   if (!resolvedSelection) {
-    const wave2WaitCeiling = !wave1FallbackSelection || shouldWaitForPreferredUpgrade ? 6_000 : 5_400;
+    const wave2WaitCeiling = !wave1FallbackSelection || shouldWaitForPreferredUpgrade ? 7_500 : 5_400;
     const wave2RemainingForWait = Math.max(200, wave2WaitCeiling - (Date.now() - extractStartedAt));
     const wave2WaitCap = !wave1FallbackSelection
-      ? 2_800
+      ? 4_200
       : fallbackIsForeignForSpanish
-      ? 2_600
+      ? 3_600
       : fallbackMissingPreferredSpanish
-      ? 2_200
+      ? 3_000
       : 900;
     const wave2WaitMs = Math.min(wave2WaitCap, wave2RemainingForWait);
     const wave2PreferredReady = discoveryGate(

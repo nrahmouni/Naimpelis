@@ -63,8 +63,8 @@ export const MAX_WARM_SEGMENT_CACHE_TOTAL_BYTES = 128 * 1024 * 1024;
 export const MAX_WARM_SEGMENT_CACHE_ENTRIES = 48;
 export const WARM_SEGMENT_CACHE_TTL_MS = 5_000;
 export const VOD_WARM_SEGMENT_CACHE_TTL_MS = 150_000;
-const MAX_CONCURRENT_VOD_LOOKAHEAD = 10;
-const MAX_LOOKAHEAD_PER_HOST = 3;
+const MAX_CONCURRENT_VOD_LOOKAHEAD = 6;
+const MAX_LOOKAHEAD_PER_HOST = 2;
 const MAX_VOD_SEQUENCE_INDEX_ENTRIES = 15_000;
 const VOD_SEQUENCE_INDEX_TTL_MS = 30 * 60 * 1000;
 
@@ -76,12 +76,18 @@ let warmSegmentHits = 0;
 let warmSegmentMisses = 0;
 let lastWarmPruneAt = 0;
 let activeVodLookaheadCount = 0;
+let vodPlaylistSeq = 0;
 const activeLookaheadByHost = new Map<string, number>();
+const activeAccelPrefetchByHost = new Map<string, number>();
 const inFlightSegmentPrefetch = new Map<string, Promise<void>>();
+const inFlightVodPrefetchControllers = new Map<
+  string,
+  { playlistId: number; index: number; host: string; controller: AbortController }
+>();
 const inFlightVodPipelinePrewarm = new Map<string, Promise<void>>();
 const vodSegmentNextMap = new Map<
   string,
-  { next: string[]; referer: string; expiresAt: number }
+  { playlistId: number; index: number; next: string[]; referer: string; expiresAt: number }
 >();
 
 function deleteWarmSegmentEntry(targetUrl: string): boolean {
@@ -203,6 +209,13 @@ export function getWarmPrefetchedSegment(targetUrl: string): WarmSegmentEntry | 
 }
 
 export function clearWarmSegmentCache(): void {
+  for (const active of inFlightVodPrefetchControllers.values()) {
+    if (!active.controller.signal.aborted) {
+      active.controller.abort();
+    }
+  }
+  inFlightVodPrefetchControllers.clear();
+  vodSegmentNextMap.clear();
   warmSegmentEntries.clear();
   warmVodRawManifestCache.clear();
   warmRawManifestCache.clear();
@@ -241,6 +254,7 @@ export function registerVodPlaylistSegments(segmentUrls: string[], referer: stri
   if (!Array.isArray(segmentUrls) || segmentUrls.length < 2) return;
   const now = Date.now();
   const expiresAt = now + VOD_SEQUENCE_INDEX_TTL_MS;
+  const playlistId = ++vodPlaylistSeq;
   if (vodSegmentNextMap.size + segmentUrls.length > MAX_VOD_SEQUENCE_INDEX_ENTRIES) {
     for (const [k, v] of vodSegmentNextMap.entries()) {
       if (now >= v.expiresAt || vodSegmentNextMap.size > MAX_VOD_SEQUENCE_INDEX_ENTRIES * 0.7) {
@@ -249,26 +263,73 @@ export function registerVodPlaylistSegments(segmentUrls: string[], referer: stri
       }
     }
   }
-  for (let i = 0; i < segmentUrls.length - 1; i++) {
+  for (let i = 0; i < segmentUrls.length; i++) {
     const cur = segmentUrls[i];
     if (!cur) continue;
     const next: string[] = [];
     for (let j = 1; j <= 6 && i + j < segmentUrls.length; j++) {
       if (segmentUrls[i + j]) next.push(segmentUrls[i + j]);
     }
-    if (next.length > 0) {
-      vodSegmentNextMap.set(cur, { next, referer, expiresAt });
+    vodSegmentNextMap.set(cur, { playlistId, index: i, next, referer, expiresAt });
+  }
+}
+
+export function trackInFlightVodPrefetch(
+  segmentUrl: string,
+  controller: AbortController,
+  host = ''
+): () => void {
+  const seqMeta = vodSegmentNextMap.get(segmentUrl);
+  if (!seqMeta) return () => {};
+  inFlightVodPrefetchControllers.set(segmentUrl, {
+    playlistId: seqMeta.playlistId,
+    index: seqMeta.index,
+    host,
+    controller,
+  });
+  return () => {
+    const cur = inFlightVodPrefetchControllers.get(segmentUrl);
+    if (cur && cur.controller === controller) {
+      inFlightVodPrefetchControllers.delete(segmentUrl);
+    }
+  };
+}
+
+/**
+ * Called whenever the player requests a VOD segment. If the user seeked to a different
+ * timeline position, immediately aborts all stale in-flight lookahead prefetches belonging
+ * to the same playlist so freed sockets and per-host slots serve the new seek position.
+ */
+export function notifyVodPlaybackPosition(currentSegmentUrl: string): number {
+  if (!currentSegmentUrl) return 0;
+  const rec = vodSegmentNextMap.get(currentSegmentUrl);
+  if (!rec) return 0;
+  if (Date.now() >= rec.expiresAt) {
+    vodSegmentNextMap.delete(currentSegmentUrl);
+    return 0;
+  }
+  let cancelled = 0;
+  for (const [segUrl, active] of inFlightVodPrefetchControllers.entries()) {
+    if (segUrl === currentSegmentUrl) continue;
+    if (active.playlistId !== rec.playlistId) continue;
+    // Keep only segments immediately ahead of the current playback position [index, index + 6]
+    if (active.index < rec.index || active.index > rec.index + 6) {
+      if (!active.controller.signal.aborted) {
+        active.controller.abort();
+        cancelled += 1;
+      }
     }
   }
+  return cancelled;
 }
 
 export function prewarmVodInitialSegments(
   segmentUrls: string[],
   referer: string,
-  count = 4
+  count = 2
 ): void {
   if (!Array.isArray(segmentUrls) || segmentUrls.length === 0) return;
-  const targets = segmentUrls.slice(0, Math.max(1, Math.min(6, count)));
+  const targets = segmentUrls.slice(0, Math.max(1, Math.min(4, count)));
   for (const segUrl of targets) {
     if (!segUrl || hasFreshWarmSegment(segUrl) || inFlightSegmentPrefetch.has(segUrl)) {
       continue;
@@ -278,7 +339,7 @@ export function prewarmVodInitialSegments(
     }
     void prefetchSegmentToWarmCache(segUrl, referer, {
       ttlMs: VOD_WARM_SEGMENT_CACHE_TTL_MS,
-      timeoutMs: 40_000,
+      timeoutMs: 22_000,
       allowConcurrentVodPrefetch: true,
     }).catch(() => {});
   }
@@ -287,7 +348,7 @@ export function prewarmVodInitialSegments(
 export function scheduleVodLookaheadPrefetch(
   currentSegmentUrl: string,
   fallbackReferer = '',
-  lookaheadCount = 4
+  lookaheadCount = 2
 ): void {
   if (!currentSegmentUrl) return;
   const rec = vodSegmentNextMap.get(currentSegmentUrl);
@@ -296,8 +357,9 @@ export function scheduleVodLookaheadPrefetch(
     vodSegmentNextMap.delete(currentSegmentUrl);
     return;
   }
+  notifyVodPlaybackPosition(currentSegmentUrl);
   const ref = rec.referer || fallbackReferer;
-  const targets = rec.next.slice(0, Math.max(1, Math.min(6, lookaheadCount)));
+  const targets = rec.next.slice(0, Math.max(1, Math.min(4, lookaheadCount)));
   for (const nextUrl of targets) {
     if (!nextUrl || hasFreshWarmSegment(nextUrl) || inFlightSegmentPrefetch.has(nextUrl)) {
       continue;
@@ -307,7 +369,7 @@ export function scheduleVodLookaheadPrefetch(
     }
     void prefetchSegmentToWarmCache(nextUrl, ref, {
       ttlMs: VOD_WARM_SEGMENT_CACHE_TTL_MS,
-      timeoutMs: 40_000,
+      timeoutMs: 22_000,
       allowConcurrentVodPrefetch: true,
     }).catch(() => {});
   }
@@ -417,22 +479,43 @@ export async function prefetchSegmentToWarmCache(
       const onParentAbort = () => prefetchCtrl.abort();
       options?.signal?.addEventListener('abort', onParentAbort, { once: true });
 
+      const seqMeta = isConcurrentVod ? vodSegmentNextMap.get(targetUrl) : undefined;
+      if (isConcurrentVod && seqMeta) {
+        inFlightVodPrefetchControllers.set(targetUrl, {
+          playlistId: seqMeta.playlistId,
+          index: seqMeta.index,
+          host: targetHost,
+          controller: prefetchCtrl,
+        });
+      }
+
       let exceededSizeCap = false;
       const dlStartedAt = Date.now();
+      let acquiredAccelPrefetch = false;
       try {
-        if (
+        const activeAccelOnHost = targetHost ? activeAccelPrefetchByHost.get(targetHost) ?? 0 : 0;
+        const canUseAccelPrefetch =
           isConcurrentVod &&
+          Boolean(targetHost) &&
+          activeAccelOnHost < 1 &&
+          !hasActiveInteractiveHostTraffic(targetUrl) &&
           isVodHostThrottled(targetUrl) &&
-          !isHostMarkedRangeUnsupported(targetUrl)
-        ) {
+          !isHostMarkedRangeUnsupported(targetUrl);
+
+        if (canUseAccelPrefetch) {
+          acquiredAccelPrefetch = true;
+          activeAccelPrefetchByHost.set(targetHost, activeAccelOnHost + 1);
           const accel = await fetchRangeAcceleratedBuffer(targetUrl, headers, {
             maxBytes: MAX_PREFETCH_SEGMENT_BYTES,
-            additionalParts: 3,
-            hedgeDelayMs: 2_200,
-            chunkTimeoutMs: 14_000,
+            additionalParts: 2,
+            hedgeDelayMs: 2_500,
+            chunkTimeoutMs: 12_000,
             signal: prefetchCtrl.signal,
           }).catch(() => null);
           if (accel && accel.buffer.byteLength > 0 && !prefetchCtrl.signal.aborted) {
+            if (accel.chunk0Bytes && accel.chunk0ElapsedMs) {
+              recordVodHostThroughput(targetUrl, accel.chunk0Bytes, accel.chunk0ElapsedMs);
+            }
             storeWarmSegmentEntry(
               targetUrl,
               {
@@ -446,12 +529,14 @@ export async function prefetchSegmentToWarmCache(
           }
         }
 
+        if (prefetchCtrl.signal.aborted) return;
+
         const res = await streamingFetch(targetUrl, {
           headers,
           timeoutMs: Math.min(12_000, segTimeoutMs),
           signal: prefetchCtrl.signal,
           stageHint: 'segment_http',
-          forceFreshSocket: isConcurrentVod,
+          forceFreshSocket: false,
         }).catch(() => null);
 
         if (res && res.status === 200 && !res.headers.get('content-range')) {
@@ -514,6 +599,15 @@ export async function prefetchSegmentToWarmCache(
       } finally {
         clearTimeout(timeoutTimer);
         options?.signal?.removeEventListener('abort', onParentAbort);
+        if (acquiredAccelPrefetch && targetHost) {
+          const prevAccel = activeAccelPrefetchByHost.get(targetHost) ?? 0;
+          if (prevAccel <= 1) {
+            activeAccelPrefetchByHost.delete(targetHost);
+          } else {
+            activeAccelPrefetchByHost.set(targetHost, prevAccel - 1);
+          }
+        }
+        inFlightVodPrefetchControllers.delete(targetUrl);
       }
 
       if (

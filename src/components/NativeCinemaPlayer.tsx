@@ -33,6 +33,7 @@ import {
   usePlayerStageRefs,
 } from './player/playerStageLayout';
 import { UI_COPY } from '../utils/i18n';
+import { isTrackSessionVerified } from './player/playbackRecoveryPolicy';
 
 export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
   videoState, lang, isExtracting, extractionLabel, extractionError,
@@ -484,11 +485,21 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
     onProgressUpdate,
   });
 
+  const [hasPresentedFramesInSession, setHasPresentedFramesInSession] = useState(false);
+
+  useEffect(() => {
+    setHasPresentedFramesInSession(false);
+  }, [videoState.url, videoState.activeTrackIndex]);
+
   const wrappedVideoCallbacks = {
     ...videoCallbacks,
     onPlaying: (e: React.SyntheticEvent<HTMLVideoElement>) => {
       const v = e.currentTarget;
-      setHasActiveVideoFrames(!v.paused && v.readyState >= 3 && v.videoWidth > 0);
+      const ready = !v.paused && v.readyState >= 3 && v.videoWidth > 0;
+      setHasActiveVideoFrames(ready);
+      if (v.videoWidth > 0 && v.readyState >= 2) {
+        setHasPresentedFramesInSession(true);
+      }
       videoCallbacks.onPlaying(e);
       if (localLangPopup?.type === 'connecting') {
         triggerLocalLanguagePopup({
@@ -511,9 +522,13 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
       const v = e.currentTarget;
       const readyNow = !v.paused && !v.seeking && v.readyState >= 3 && v.videoWidth > 0;
       setHasActiveVideoFrames((prev) => (prev === readyNow ? prev : readyNow));
+      if (readyNow) {
+        setHasPresentedFramesInSession((prev) => (prev ? prev : true));
+      }
       videoCallbacks.onTimeUpdate(e);
     },
     onPause: (e: React.SyntheticEvent<HTMLVideoElement>) => {
+      if (e.currentTarget.dataset.riffanVodSeekHold === '1') return;
       setHasActiveVideoFrames(false);
       videoCallbacks.onPause(e);
     },
@@ -807,7 +822,13 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           lang={lang} videoState={videoState} activeTrackLangCode={activeTrackLangCode}
           currentTime={currentTime}
           duration={duration}
-          activeTrackPlaying={localPlaying && !isBuffering && !streamError && hasActiveVideoFrames}
+          activeTrackPlaying={isTrackSessionVerified({
+            isPlaying: localPlaying,
+            isBuffering,
+            hasError: Boolean(streamError),
+            hasActiveVideoFrames,
+            hasPresentedFramesInSession,
+          })}
           externalWinState={externalWinState} isMobileExternal={isMobileExternal}
           participantCount={participantCount} floatingChatOpen={floatingChatOpen}
           unreadChatCount={unreadChatCount} hasConnectedSmartTv={hasConnectedSmartTv}

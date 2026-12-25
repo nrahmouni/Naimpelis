@@ -40,6 +40,7 @@ import { FlagBadgeSvg, type FlagCode } from '../ui/LanguageBadge';
 import {
   PLAYER_AUDIO_PRESETS,
   applyPlayerAudioPreset,
+  getAudioPresetLabel,
   type PlayerAudioPresetId,
 } from '../../utils/playerAudioPresets';
 import { PlaybackDiagnostics } from './PlaybackDiagnostics';
@@ -892,7 +893,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                           : 'bg-[#09090b] hover:bg-white/10 text-zinc-200 border-white/10'
                       }`}
                     >
-                      {preset.label}
+                      {getAudioPresetLabel(preset.id, lang)}
                     </button>
                   );
                 })}
@@ -931,7 +932,9 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                   -2s
                 </button>
                 <div className="flex-1 text-center font-mono text-[10px] text-zinc-300">
-                  {audioDelaySec > 0 ? `+${audioDelaySec.toFixed(1)}s` : 'Sin delay'}
+                  {audioDelaySec > 0
+                    ? `+${audioDelaySec.toFixed(1)}s`
+                    : pickLang(lang, { es: 'Sin delay', ca: 'Sense retard', en: 'No delay' })}
                 </div>
                 <button
                   type="button"
@@ -973,7 +976,13 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                 <div className="flex items-center justify-between">
                   <div>
                     <span className="text-zinc-200 font-bold block">Live DVR (10 min)</span>
-                    <span className="text-zinc-400 text-[9px] block">Pausa, rebobina y usa -10s/+10s en directo</span>
+                    <span className="text-zinc-400 text-[9px] block">
+                      {pickLang(lang, {
+                        es: 'Pausa, rebobina y usa -10s/+10s en directo',
+                        ca: 'Pausa, rebobina i usa -10s/+10s en directe',
+                        en: 'Pause, rewind, and skip -10s/+10s live',
+                      })}
+                    </span>
                   </div>
                   <button
                     type="button"
@@ -997,8 +1006,20 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
 
                 <div className="flex items-center justify-between">
                   <div>
-                    <span className="text-zinc-200 font-bold block">Baja Latencia (Live)</span>
-                    <span className="text-zinc-400 text-[9px] block">Reduce retraso frente a TV real</span>
+                    <span className="text-zinc-200 font-bold block">
+                      {pickLang(lang, {
+                        es: 'Baja Latencia (Live)',
+                        ca: 'Baixa Latència (Live)',
+                        en: 'Low Latency (Live)',
+                      })}
+                    </span>
+                    <span className="text-zinc-400 text-[9px] block">
+                      {pickLang(lang, {
+                        es: 'Reduce retraso frente a TV real',
+                        ca: 'Redueix el retard respecte a la TV real',
+                        en: 'Reduces delay compared to live broadcast',
+                      })}
+                    </span>
                   </div>
                   <div className="flex items-center gap-1">
                     {onJumpToLive && (
@@ -1010,7 +1031,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                         }}
                         className="min-h-[32px] px-2 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-white cursor-pointer"
                       >
-                        Directo
+                        {pickLang(lang, { es: 'Directo', ca: 'Directe', en: 'Live' })}
                       </button>
                     )}
                     <button
@@ -1053,7 +1074,11 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                 className="min-h-[30px] px-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-[10px] font-bold text-sky-200 flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <Activity className="w-3 h-3 text-sky-400" />
-                <span>{diagLoading ? 'Chequeando...' : 'Test señal'}</span>
+                <span>
+                  {diagLoading
+                    ? pickLang(lang, { es: 'Chequeando...', ca: 'Comprovant...', en: 'Checking...' })
+                    : pickLang(lang, { es: 'Test señal', ca: 'Test senyal', en: 'Signal test' })}
+                </span>
               </button>
             </div>
 
@@ -1062,7 +1087,12 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                 diagResult.ok ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-200' : 'bg-rose-950/40 border-rose-500/30 text-rose-200'
               }`}>
                 <div className="flex items-center justify-between font-bold">
-                  <span>{diagResult.summary || (diagResult.ok ? 'Señal óptima' : 'Problema detectado')}</span>
+                  <span>
+                    {diagResult.summary ||
+                      (diagResult.ok
+                        ? pickLang(lang, { es: 'Señal óptima', ca: 'Senyal òptim', en: 'Optimal signal' })
+                        : pickLang(lang, { es: 'Problema detectado', ca: 'Problema detectat', en: 'Issue detected' }))}
+                  </span>
                   {typeof diagResult.latencyMs === 'number' && (
                     <span className="font-mono text-[9px]">{diagResult.latencyMs}ms</span>
                   )}
@@ -1138,8 +1168,8 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                   {(
                     [
                       { id: 'auto', short: 'Auto' },
-                      { id: 'cinema_hdr', short: 'Cine' },
-                      { id: 'sports_hdr', short: 'Fútbol' },
+                      { id: 'cinema_hdr', short: pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' }) },
+                      { id: 'sports_hdr', short: pickLang(lang, { es: 'Fútbol', ca: 'Futbol', en: 'Sports' }) },
                       { id: 'sd_rescue', short: 'SD+' },
                       { id: 'dehaze', short: getEnhancerProfileLabel('dehaze', lang) },
                       { id: 'cartoon', short: getEnhancerProfileLabel('cartoon', lang) },

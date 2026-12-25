@@ -3,6 +3,8 @@ import type {
   CineStudioSourceFailureCode,
   CineStudioSourceOption,
 } from './cineStudioSourceResolver';
+import type { CineStudioHookSoundId } from './cineStudioHookSounds';
+export type { CineStudioHookSoundId };
 export type CineStudioAspectRatio = '16:9' | '9:16' | '1:1';
 export type CineStudioResolution = '576p' | '720p' | '1080p';
 export type CineStudioNarrativeStyle =
@@ -718,6 +720,7 @@ export interface CineStudioProject {
   clipPlaybackRate?: number;
   sfxEnabled?: boolean;
   sfxVolume?: number;
+  hookSoundId?: CineStudioHookSoundId;
   viralClips?: CineStudioViralClip[];
   originalScriptJson?: string;
   optimizedScriptV2?: Record<string, unknown>;
@@ -794,6 +797,7 @@ export interface AnalyzeCineStudioInput {
   clipPlaybackRate?: number;
   sfxEnabled?: boolean;
   sfxVolume?: number;
+  hookSoundId?: CineStudioHookSoundId;
   exportQualityProfile?: 'light' | 'balanced' | 'high';
   maxPartSizeMb?: number;
   targetFps?: 24 | 25 | 30;

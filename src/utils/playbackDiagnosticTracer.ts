@@ -451,6 +451,22 @@ export function recordPlaybackTraceNetworkEvent(
   appendEvent(activeTrace, phase, detail);
 }
 
+function hasUnrecoveredNonFatalError(trace: ActivePlaybackTrace): boolean {
+  for (let i = trace.events.length - 1; i >= 0; i -= 1) {
+    const phase = trace.events[i].phase;
+    if (
+      phase === 'playing_first_time' ||
+      phase === 'rebuffer_end' ||
+      phase === 'playback_recovered'
+    ) {
+      return false;
+    }
+    if (phase === 'fatal_error') return false;
+    if (phase === 'recoverable_error') return true;
+  }
+  return false;
+}
+
 export function markPlaybackTracePlaying(info: {
   videoWidth?: number;
   videoHeight?: number;
@@ -468,6 +484,11 @@ export function markPlaybackTracePlaying(info: {
     activeTrace.rebufferStartedAtPerfMs = null;
     activeTrace.failureReason = undefined;
     appendEvent(activeTrace, 'rebuffer_end', { durationMs: dur });
+  } else if (!isFirstPlay && hasUnrecoveredNonFatalError(activeTrace)) {
+    activeTrace.failureReason = undefined;
+    appendEvent(activeTrace, 'playback_recovered', {
+      ...(typeof info.readyState === 'number' ? { readyState: info.readyState } : {}),
+    });
   }
 
   if (info.videoHeight && info.videoHeight > 0) {
@@ -601,7 +622,11 @@ export function getActivePlaybackDiagnosticError(): string | null {
   if (!activeTrace) return null;
   for (let i = activeTrace.events.length - 1; i >= 0; i -= 1) {
     const ev = activeTrace.events[i];
-    if (ev.phase === 'playing_first_time' || ev.phase === 'rebuffer_end') {
+    if (
+      ev.phase === 'playing_first_time' ||
+      ev.phase === 'rebuffer_end' ||
+      ev.phase === 'playback_recovered'
+    ) {
       return null;
     }
     if (ev.phase === 'track_failover') {

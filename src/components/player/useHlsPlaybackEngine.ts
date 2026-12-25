@@ -15,6 +15,7 @@ import {
   findSmallBufferGap,
   shouldForceVodDomSeek,
   shouldReleaseVodInitialPrebuffer,
+  shouldReleaseVodSeekPrebuffer,
   singleSourceRetryMs,
   shouldEscalateDirectVodToTranscode,
 } from './playbackRecoveryPolicy';
@@ -839,7 +840,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
       hlsOwnsStartPosition = hlsStartPosition > 3;
       const hls = new Hls({
         enableWorker: !isTvClient,
-        progressive: Boolean(videoState.isLive),
+        progressive: !isTvClient,
         lowLatencyMode: useLowLatency && !isDvbLiveUrl,
         startFragPrefetch: !videoState.isLive ? true : (!isTvClient && netProfile.allowPrefetch),
         testBandwidth: fastAbr.testBandwidth,
@@ -962,11 +963,172 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         }
         return false;
       };
+      let vodSeekPrebufferActive = false;
+      let vodSeekFirstFragAtMs = 0;
+      let vodSeekSpinnerTimer: ReturnType<typeof setTimeout> | null = null;
+      let vodSeekReleaseTimer: ReturnType<typeof setTimeout> | null = null;
+      let vodSeekRescueTimer: ReturnType<typeof setTimeout> | null = null;
+      let vodSeekRescueUsedForPos = -1;
+
+      const clearVodSeekTimers = () => {
+        if (vodSeekSpinnerTimer) {
+          clearTimeout(vodSeekSpinnerTimer);
+          vodSeekSpinnerTimer = null;
+        }
+        if (vodSeekReleaseTimer) {
+          clearTimeout(vodSeekReleaseTimer);
+          vodSeekReleaseTimer = null;
+        }
+        if (vodSeekRescueTimer) {
+          clearTimeout(vodSeekRescueTimer);
+          vodSeekRescueTimer = null;
+        }
+      };
+
+      const releaseVodSeekPrebuffer = (shouldResume: boolean) => {
+        clearVodSeekTimers();
+        const wasHeld = vodSeekPrebufferActive;
+        vodSeekPrebufferActive = false;
+        vodSeekFirstFragAtMs = 0;
+        delete video.dataset.riffanVodSeekHold;
+        if (
+          shouldResume &&
+          wasHeld &&
+          !cancelled &&
+          hlsRef.current === hls &&
+          video.dataset.riffanUserPaused !== '1' &&
+          latestVideoStateRef.current.isPlaying
+        ) {
+          clearBufferingIndicator();
+          if (video.paused) {
+            void startPlaybackSafely();
+          }
+        }
+      };
+
+      const checkVodSeekPrebuffer = (): boolean => {
+        if (!vodSeekPrebufferActive || videoState.isLive) return true;
+        if (video.dataset.riffanUserPaused === '1') {
+          releaseVodSeekPrebuffer(false);
+          return true;
+        }
+        const currentPos = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+        const bufferedAheadSec = computeBufferedAheadSeconds(video.buffered, currentPos, 0.25);
+        if (bufferedAheadSec >= 0.5 && vodSeekRescueTimer) {
+          clearTimeout(vodSeekRescueTimer);
+          vodSeekRescueTimer = null;
+        }
+        if (bufferedAheadSec >= 0.5 && !vodSeekFirstFragAtMs) {
+          vodSeekFirstFragAtMs = Date.now();
+        }
+        const elapsedMs = vodSeekFirstFragAtMs > 0 ? Date.now() - vodSeekFirstFragAtMs : 0;
+        if (
+          shouldReleaseVodSeekPrebuffer({
+            bufferedAheadSec,
+            currentPosSec: currentPos,
+            durationSec: video.duration,
+            elapsedSinceFirstSeekFragMs: elapsedMs,
+          })
+        ) {
+          releaseVodSeekPrebuffer(true);
+          return true;
+        }
+        if (vodSeekFirstFragAtMs > 0 && !vodSeekReleaseTimer) {
+          const remainingMs = Math.max(50, 2_800 - elapsedMs);
+          vodSeekReleaseTimer = setTimeout(() => {
+            vodSeekReleaseTimer = null;
+            releaseVodSeekPrebuffer(true);
+          }, remainingMs);
+        }
+        return false;
+      };
+
+      const onVodSeeking = () => {
+        if (cancelled || videoState.isLive || hlsRef.current !== hls) return;
+        const targetPos = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+        const ahead = computeBufferedAheadSeconds(video.buffered, targetPos, 0.25);
+        if (ahead >= 4.5 && video.readyState >= 3) {
+          releaseVodSeekPrebuffer(false);
+          return;
+        }
+        clearVodSeekTimers();
+        vodSeekFirstFragAtMs = 0;
+        // Show responsive loading state quickly on unbuffered seeks so the screen never looks frozen
+        vodSeekSpinnerTimer = setTimeout(() => {
+          vodSeekSpinnerTimer = null;
+          if (cancelled || hlsRef.current !== hls) return;
+          if (video.seeking || vodSeekPrebufferActive || video.readyState < 3) {
+            setIsBuffering(true);
+          }
+        }, 220);
+
+        // HLS.js #5887 post-seek cushion: briefly hold playback on unbuffered seeks so the
+        // player builds a 5.5s cushion (max 2.8s after first frame) instead of stuttering after 2s.
+        if (
+          vodPrebufferReleased &&
+          !video.ended &&
+          video.dataset.riffanUserPaused !== '1' &&
+          latestVideoStateRef.current.isPlaying
+        ) {
+          vodSeekPrebufferActive = true;
+          video.dataset.riffanVodSeekHold = '1';
+          if (!video.paused) {
+            try {
+              video.pause();
+            } catch {
+              // ignore
+            }
+          }
+        }
+
+        // Bounded seek-stall rescue: if an unbuffered seek receives zero data after 8.5s,
+        // nudge hls.startLoad at the seek target once instead of hanging indefinitely.
+        const seekPosBucket = Math.round(targetPos);
+        vodSeekRescueTimer = setTimeout(() => {
+          vodSeekRescueTimer = null;
+          if (cancelled || hlsRef.current !== hls || pendingSwitch) return;
+          if (video.dataset.riffanUserPaused === '1' || video.ended) return;
+          const posNow = Number.isFinite(video.currentTime) ? video.currentTime : targetPos;
+          const aheadNow = computeBufferedAheadSeconds(video.buffered, posNow, 0.25);
+          if (aheadNow < 0.5 && vodSeekRescueUsedForPos !== seekPosBucket) {
+            vodSeekRescueUsedForPos = seekPosBucket;
+            try {
+              hls.startLoad(posNow, true);
+            } catch {
+              // ignore
+            }
+          }
+        }, 8_500);
+      };
+
+      const onVodSeeked = () => {
+        if (cancelled || videoState.isLive || hlsRef.current !== hls) return;
+        if (vodSeekPrebufferActive) {
+          checkVodSeekPrebuffer();
+          return;
+        }
+        if (video.readyState >= 3) {
+          clearVodSeekTimers();
+          clearBufferingIndicator();
+        }
+      };
+
+      if (!videoState.isLive) {
+        video.addEventListener('seeking', onVodSeeking);
+        video.addEventListener('seeked', onVodSeeked);
+      }
+
       effectAbortCtrl.signal.addEventListener(
         'abort',
         () => {
           clearVodPrebufferTimer();
+          clearVodSeekTimers();
+          if (!videoState.isLive) {
+            video.removeEventListener('seeking', onVodSeeking);
+            video.removeEventListener('seeked', onVodSeeked);
+          }
           delete video.dataset.riffanVodPrebuffering;
+          delete video.dataset.riffanVodSeekHold;
         },
         { once: true }
       );
@@ -1850,6 +2012,14 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
             return;
           }
         }
+        if (!videoState.isLive && vodSeekPrebufferActive) {
+          if (!checkVodSeekPrebuffer()) {
+            if (hls.bandwidthEstimate > 0) {
+              saveAbrBw(hls.bandwidthEstimate);
+            }
+            return;
+          }
+        }
         if (video.readyState >= 2 && (videoState.isLive || video.videoWidth > 0)) {
           clearStartupBufferingTimer();
           clearBufferingIndicator();
@@ -1857,6 +2027,7 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         if (
           latestVideoStateRef.current.isPlaying &&
           video.dataset.riffanUserPaused !== '1' &&
+          video.dataset.riffanVodSeekHold !== '1' &&
           video.paused
         ) {
           void startPlaybackSafely();

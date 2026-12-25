@@ -243,6 +243,41 @@ export function shouldReleaseVodInitialPrebuffer(input: {
   return false;
 }
 
+/**
+ * Release the post-seek VOD buffer hold (HLS.js #5887 pattern) once enough buffer has
+ * accumulated ahead of the seek target to prevent immediate post-seek micro-stutters,
+ * or once the bounded post-first-fragment wait expires.
+ */
+export function shouldReleaseVodSeekPrebuffer(input: {
+  bufferedAheadSec: number;
+  currentPosSec: number;
+  durationSec: number;
+  elapsedSinceFirstSeekFragMs: number;
+  targetBufferSec?: number;
+  maxWaitAfterFirstFragMs?: number;
+}): boolean {
+  const targetSec = input.targetBufferSec ?? 5.5;
+  const maxWaitMs = input.maxWaitAfterFirstFragMs ?? 2_800;
+  const ahead = Number.isFinite(input.bufferedAheadSec) ? Math.max(0, input.bufferedAheadSec) : 0;
+  if (ahead >= targetSec) return true;
+  if (
+    Number.isFinite(input.durationSec) &&
+    input.durationSec > 0 &&
+    Number.isFinite(input.currentPosSec) &&
+    input.currentPosSec + ahead >= input.durationSec - 1.5
+  ) {
+    return true;
+  }
+  if (
+    ahead >= 0.8 &&
+    Number.isFinite(input.elapsedSinceFirstSeekFragMs) &&
+    input.elapsedSinceFirstSeekFragMs >= maxWaitMs
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /** Trim back-buffer first and step forward buffer down smoothly instead of clamping straight to 8s. */
 export function computeQuotaStepDownConfig(input: {
   currentMaxBufferLength: number;
@@ -347,4 +382,21 @@ export function isPlaybackActivelyAdvancing(input: {
     input.readyState >= 3 &&
     input.videoWidth > 0
   );
+}
+
+/**
+ * Keep the active track marked as verified once it has already presented decoded frames in
+ * the current playback session, so a transient mid-stream rebuffer never reverts its badge
+ * back to "Not recently checked".
+ */
+export function isTrackSessionVerified(input: {
+  isPlaying: boolean;
+  isBuffering: boolean;
+  hasError: boolean;
+  hasActiveVideoFrames: boolean;
+  hasPresentedFramesInSession: boolean;
+}): boolean {
+  if (input.hasError || !input.isPlaying) return false;
+  if (input.hasActiveVideoFrames && !input.isBuffering) return true;
+  return input.hasPresentedFramesInSession;
 }

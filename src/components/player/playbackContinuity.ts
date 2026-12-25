@@ -22,7 +22,8 @@ export function createPlaybackContinuity(video: HTMLVideoElement, generation: nu
     markPlaybackTraceEvent('continuity', { generation, phase, reason, ct: video.currentTime });
   }
   function suspended() {
-    return video.dataset.riffanUserPaused === '1' || video.seeking || video.ended ||
+    return video.dataset.riffanUserPaused === '1' || video.dataset.riffanVodSeekHold === '1' ||
+      video.seeking || video.ended ||
       document.visibilityState === 'hidden' || navigator.onLine === false;
   }
   function resetClock() {

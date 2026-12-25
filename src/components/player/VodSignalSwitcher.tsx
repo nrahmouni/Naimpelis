@@ -560,7 +560,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
                     <Subtitles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                     <span className="truncate">
                       {activeSubTrack
-                        ? `Subtítulos: ${activeSubTrack.label}`
+                        ? `${pickLang(lang, { es: 'Subtítulos', ca: 'Subtítols', en: 'Subtitles' })}: ${activeSubTrack.label}`
                         : subtitleTracks.length > 0
                         ? pickLang(lang, {
                             es: `Subtítulos disponibles (${subtitleTracks.length}) · OpenSubtitles / SRT`,

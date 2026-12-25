@@ -25,10 +25,10 @@ import {
 export const GNULA_DIRECTORY_URL = 'https://dominiosgnulahd.com/';
 
 export const GNULA_MIRRORS = [
-  'https://gnulahd.bid',
-  'https://gnulahd.nu',
-  'https://ww3.gnulahd.nu',
   'https://gnulahd.click',
+  'https://ww3.gnulahd.nu',
+  'https://gnulahd.nu',
+  'https://gnulahd.bid',
   'https://ww4.gnulahd.nu',
   'https://ww2.gnulahd.nu',
   'https://gnula.life',
@@ -254,11 +254,20 @@ export async function getOrderedGnulaMirrors(): Promise<string[]> {
 
 export async function fetchGnulaPathWithMirrorFailover(
   relativePathOrUrl: string,
-  opts?: { referer?: string; acceptJson?: boolean; timeoutMs?: number }
+  opts?: { referer?: string; acceptJson?: boolean; timeoutMs?: number; preferredOrigin?: string }
 ): Promise<{ text: string; origin: string; url: string } | null> {
   const allMirrors = await getOrderedGnulaMirrors();
   const healthyMirrors = allMirrors.filter((origin) => !isGnulaMirrorCoolingDown(origin));
-  const mirrors = (healthyMirrors.length > 0 ? healthyMirrors : allMirrors).slice(0, 4);
+  const baseMirrors = healthyMirrors.length > 0 ? healthyMirrors : allMirrors;
+  const preferredOrigin = String(opts?.preferredOrigin || '').trim();
+  const mirrors = Array.from(
+    new Set(
+      preferredOrigin && /^https?:\/\//i.test(preferredOrigin)
+        ? [preferredOrigin, ...baseMirrors]
+        : baseMirrors
+    )
+  ).slice(0, 3);
+
   let relPath = relativePathOrUrl.trim();
   if (/^https?:\/\//i.test(relPath)) {
     try {
@@ -271,71 +280,131 @@ export async function fetchGnulaPathWithMirrorFailover(
     relPath = `/${relPath}`;
   }
 
-  const timeoutMs = opts?.timeoutMs || 3200;
-  try {
-    return await Promise.any(
-      mirrors.map(async (origin) => {
-        const started = Date.now();
-        const fullUrl = `${origin}${relPath}`;
-        const { text: html, status } = await fetchTextWithStatusAndCurlFallback(
-          fullUrl,
-          {
-            'User-Agent': CHROME_UA,
-            Origin: origin,
-            Referer: opts?.referer ? normalizeGnulaUrl(opts.referer, origin) : `${origin}/`,
-            'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
-            ...(opts?.acceptJson
-              ? {
-                  Accept: 'application/json, text/plain, */*',
-                  'X-Gn-Scr': '1920x1080|1920x1040|1920x950|1|0|0|8|8|24|0|1|hw',
-                  'X-Gn-Dev': 'a1b2c3d4e5f6',
-                  'Sec-Fetch-Dest': 'empty',
-                  'Sec-Fetch-Mode': 'cors',
-                  'Sec-Fetch-Site': 'same-origin',
-                }
-              : {}),
-          },
-          timeoutMs
-        );
-        const latencyMs = Date.now() - started;
-        const snippet = String(html || '').slice(0, 1400);
-        const trimmedStart = String(html || '').trimStart();
-        const isValidJsonIfNeeded =
-          !opts?.acceptJson || trimmedStart.startsWith('{') || trimmedStart.startsWith('[');
-        const is404ErrorPage =
-          status === 404 ||
-          status === 410 ||
-          /<title>[^<]*(?:404|p[áa]gina no encontrada|page not found|nothing found)/i.test(snippet) ||
-          /<body[^>]+class=["'][^"']*error404/i.test(snippet);
-        if (is404ErrorPage) {
-          // A genuine GnulaHD 404 page means the mirror is alive and healthy; never poison its cooldown.
-          recordGnulaMirrorOutcome(origin, true, latencyMs, 404);
-          throw new Error('gnula_path_not_found');
-        }
-        if (
-          html &&
-          html.length > 20 &&
-          isValidJsonIfNeeded &&
-          !/^<\?xml|Access denied|Just a moment\.\.\./i.test(html.slice(0, 300))
-        ) {
-          recordGnulaMirrorOutcome(origin, true, latencyMs, status || 200);
-          activeGnulaOrigin = origin;
-          return { text: html, origin, url: fullUrl };
-        }
-        recordGnulaMirrorOutcome(
-          origin,
-          false,
-          latencyMs,
-          status || null,
-          !html ? 'timeout_or_empty' : 'blocked_or_invalid',
-          snippet
-        );
-        throw new Error('empty_or_blocked_gnula_mirror');
-      })
+  const timeoutMs = opts?.timeoutMs || (opts?.acceptJson ? 5200 : 3200);
+
+  const attemptOrigin = async (origin: string): Promise<{ text: string; origin: string; url: string }> => {
+    const started = Date.now();
+    const fullUrl = `${origin}${relPath}`;
+    const { text: html, status } = await fetchTextWithStatusAndCurlFallback(
+      fullUrl,
+      {
+        'User-Agent': CHROME_UA,
+        Origin: origin,
+        Referer: opts?.referer ? normalizeGnulaUrl(opts.referer, origin) : `${origin}/`,
+        'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+        ...(opts?.acceptJson
+          ? {
+              Accept: 'application/json, text/plain, */*',
+              'X-Gn-Scr': '1920x1080|1920x1040|1920x950|1|0|0|8|8|24|0|1|hw',
+              'X-Gn-Dev': 'a1b2c3d4e5f6',
+              'Sec-Fetch-Dest': 'empty',
+              'Sec-Fetch-Mode': 'cors',
+              'Sec-Fetch-Site': 'same-origin',
+            }
+          : {}),
+      },
+      timeoutMs
     );
-  } catch {
-    return null;
+    const latencyMs = Date.now() - started;
+    const snippet = String(html || '').slice(0, 1400);
+    const trimmedStart = String(html || '').trimStart();
+    const isValidJsonIfNeeded =
+      !opts?.acceptJson || trimmedStart.startsWith('{') || trimmedStart.startsWith('[');
+    const is404ErrorPage =
+      status === 404 ||
+      status === 410 ||
+      /<title>[^<]*(?:404|p[áa]gina no encontrada|page not found|nothing found)/i.test(snippet) ||
+      /<body[^>]+class=["'][^"']*error404/i.test(snippet);
+    if (is404ErrorPage) {
+      // A genuine GnulaHD 404 page means the mirror is alive and healthy; never poison its cooldown.
+      recordGnulaMirrorOutcome(origin, true, latencyMs, 404);
+      const err = new Error('gnula_path_not_found');
+      err.name = 'GnulaNotFoundError';
+      throw err;
+    }
+    if (
+      html &&
+      html.length > 20 &&
+      isValidJsonIfNeeded &&
+      !/^<\?xml|Access denied|Just a moment\.\.\./i.test(html.slice(0, 300))
+    ) {
+      recordGnulaMirrorOutcome(origin, true, latencyMs, status || 200);
+      activeGnulaOrigin = origin;
+      return { text: html, origin, url: fullUrl };
+    }
+    recordGnulaMirrorOutcome(
+      origin,
+      false,
+      latencyMs,
+      status || null,
+      !html ? 'timeout_or_empty' : 'blocked_or_invalid',
+      snippet
+    );
+    throw new Error('empty_or_blocked_gnula_mirror');
+  };
+
+  // Hedged failover: start ONLY the primary/preferred mirror at t=0 (zero flood on healthy mirrors).
+  // Only if mirror 0 stalls past hedgeDelayMs or fails, launch mirror 1 as a single backup.
+  if (mirrors.length === 0) return null;
+  const hedgeDelayMs = opts?.acceptJson ? 2_400 : 1_400;
+
+  const isNotFoundErr = (err: unknown): boolean =>
+    err instanceof Error && err.name === 'GnulaNotFoundError';
+
+  if (mirrors.length === 1) {
+    try {
+      return await attemptOrigin(mirrors[0]);
+    } catch {
+      return null;
+    }
   }
+
+  return await new Promise<{ text: string; origin: string; url: string } | null>((resolve) => {
+    let settled = false;
+    let startedCount = 0;
+    let failedCount = 0;
+    let hedgeTimer: ReturnType<typeof setTimeout> | null = null;
+    const totalMirrors = Math.min(3, mirrors.length);
+
+    const finish = (val: { text: string; origin: string; url: string } | null) => {
+      if (settled) return;
+      settled = true;
+      if (hedgeTimer) {
+        clearTimeout(hedgeTimer);
+        hedgeTimer = null;
+      }
+      resolve(val);
+    };
+
+    const launchMirror = (idx: number) => {
+      if (settled || idx >= totalMirrors || idx < startedCount) return;
+      startedCount = idx + 1;
+      attemptOrigin(mirrors[idx])
+        .then((res) => finish(res))
+        .catch((err) => {
+          if (settled) return;
+          if (isNotFoundErr(err)) {
+            finish(null);
+            return;
+          }
+          failedCount += 1;
+          if (startedCount < totalMirrors) {
+            launchMirror(startedCount);
+          } else if (failedCount >= totalMirrors) {
+            finish(null);
+          }
+        });
+    };
+
+    launchMirror(0);
+    hedgeTimer = setTimeout(() => {
+      hedgeTimer = null;
+      if (!settled && startedCount < 2 && totalMirrors >= 2) {
+        launchMirror(1);
+      }
+    }, hedgeDelayMs);
+    hedgeTimer.unref?.();
+  });
 }
 
 /**
@@ -617,8 +686,19 @@ export async function fetchGnulaPageMetadata(pageUrl: string): Promise<GnulaPage
   const cached = gnulaPageMetaCache.get(cleanUrl);
   if (cached) return cached;
 
+  let preferredOrigin = '';
+  try {
+    const parsedOrigin = new URL(cleanUrl).origin;
+    if (GNULA_MIRRORS.includes(parsedOrigin)) {
+      preferredOrigin = parsedOrigin;
+    }
+  } catch {
+    preferredOrigin = '';
+  }
+
   const res = await fetchGnulaPathWithMirrorFailover(cleanUrl, {
-    timeoutMs: 5000,
+    timeoutMs: 3200,
+    ...(preferredOrigin ? { preferredOrigin } : {}),
   });
   if (!res?.text) return null;
 

@@ -32,7 +32,6 @@ const STATS_TTL_MS = 30 * 60_000;
 const MAX_TRACKED_HOSTS = 250;
 const THROTTLED_KBPS_THRESHOLD = 550;
 const FAST_KBPS_THRESHOLD = 1200;
-const KNOWN_THROTTLED_HOST_RE = /vidaraa?\.[a-z]+|97bf1\.com/i;
 
 const hostStatsMap = new Map<string, HostStats>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -154,7 +153,7 @@ export function recordVodHostThroughput(
   durationMs: number
 ): void {
   if (!Number.isFinite(bytes) || !Number.isFinite(durationMs)) return;
-  if (bytes < 128 * 1024 || durationMs < 250) return;
+  if (bytes < 128 * 1024 || durationMs < 35) return;
   const host = extractVodHostKey(rawUrl);
   if (!host) return;
   const now = Date.now();
@@ -216,11 +215,11 @@ export function isVodHostThrottled(rawUrl: string | undefined | null): boolean {
       return false;
     }
   }
-  return KNOWN_THROTTLED_HOST_RE.test(host || raw);
+  return false;
 }
 
 export function getRecommendedVodLookahead(rawUrl: string | undefined | null): number {
-  if (isVodHostThrottled(rawUrl)) return 3;
+  if (isVodHostThrottled(rawUrl)) return 2;
   const kbps = getVodHostThroughputKbps(rawUrl);
   if (kbps !== null && kbps >= FAST_KBPS_THRESHOLD) return 2;
   return 2;
@@ -268,8 +267,9 @@ export function getVodHostHealthSnapshot(): {
     }
     const samples = stat.throughputSamples ?? 0;
     if (
-      (samples >= 2 && typeof stat.ewmaThroughputKbps === 'number' && stat.ewmaThroughputKbps < THROTTLED_KBPS_THRESHOLD) ||
-      KNOWN_THROTTLED_HOST_RE.test(host)
+      samples >= 2 &&
+      typeof stat.ewmaThroughputKbps === 'number' &&
+      stat.ewmaThroughputKbps < THROTTLED_KBPS_THRESHOLD
     ) {
       throttledHosts.push({
         host,

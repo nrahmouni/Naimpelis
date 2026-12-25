@@ -33,12 +33,15 @@ import {
 } from 'lucide-react';
 import type {
   CineStudioEndingMode,
+  CineStudioHookSoundId,
   CineStudioMusicMood,
   CineStudioProject,
   CineStudioReframeMode,
   CineStudioResolution,
   CineStudioSubtitlePreset,
 } from '../../../shared/cineStudioTypes';
+import { DEFAULT_HOOK_SOUND_ID } from '../../../shared/cineStudioHookSounds';
+import { StudioHookSoundPicker } from './StudioHookSoundPicker';
 import {
   AUDITED_REFERENCE_REPOS,
   buildSeoStudioPackage,
@@ -76,6 +79,8 @@ export interface ViralStudioWorkspaceProps {
   selectedReframeMode: CineStudioReframeMode;
   selectedResolution: CineStudioResolution;
   selectedMusicMood: CineStudioMusicMood;
+  selectedHookSoundId?: CineStudioHookSoundId;
+  selectedHookSoundVolume?: number;
   selectedEndingMode: CineStudioEndingMode;
   hideMovieTitleInSeo: boolean;
   trendRegion: ViralTrendRegion;
@@ -83,6 +88,8 @@ export interface ViralStudioWorkspaceProps {
   onApplyEditingProfile: (profileId: ViralEditingProfileId) => void;
   onApplyCaptionPreset: (preset: CineStudioSubtitlePreset) => void;
   onApplyMusicMood: (mood: CineStudioMusicMood) => void;
+  onApplyHookSound?: (hookSoundId: CineStudioHookSoundId) => void;
+  onApplyHookSoundVolume?: (volume: number) => void;
   onSelectTrendingMovie: (item: TrendingMovieOrSeriesItem) => void;
   onNotify: (msg: string) => void;
 }
@@ -120,6 +127,8 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
   selectedReframeMode,
   selectedResolution,
   selectedMusicMood,
+  selectedHookSoundId,
+  selectedHookSoundVolume,
   selectedEndingMode,
   hideMovieTitleInSeo,
   trendRegion,
@@ -127,10 +136,18 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
   onApplyEditingProfile,
   onApplyCaptionPreset,
   onApplyMusicMood,
+  onApplyHookSound,
+  onApplyHookSoundVolume,
   onSelectTrendingMovie,
   onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<ViralTabId>('trends');
+  const [localHookSoundId, setLocalHookSoundId] = useState<CineStudioHookSoundId>(
+    selectedHookSoundId ?? activeProject?.hookSoundId ?? DEFAULT_HOOK_SOUND_ID,
+  );
+  const [localHookVolume, setLocalHookVolume] = useState<number>(
+    selectedHookSoundVolume ?? activeProject?.sfxVolume ?? 0.42,
+  );
 
   // Trend Radar state
   const [trends, setTrends] = useState<ViralTrendSnapshot | null>(null);
@@ -1492,6 +1509,22 @@ export const ViralStudioWorkspace: React.FC<ViralStudioWorkspaceProps> = ({
                   </button>
                 ))}
               </div>
+            </div>
+            <div className="pt-2 border-t border-white/[0.06]">
+              <StudioHookSoundPicker
+                compact
+                value={selectedHookSoundId ?? localHookSoundId}
+                volume={selectedHookSoundVolume ?? localHookVolume}
+                onChange={(nextId) => {
+                  setLocalHookSoundId(nextId);
+                  onApplyHookSound?.(nextId);
+                }}
+                onVolumeChange={(nextVol) => {
+                  setLocalHookVolume(nextVol);
+                  onApplyHookSoundVolume?.(nextVol);
+                }}
+                onNotify={onNotify}
+              />
             </div>
           </div>
 

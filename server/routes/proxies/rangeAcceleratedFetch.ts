@@ -1,11 +1,13 @@
 /**
  * @module server/routes/proxies/rangeAcceleratedFetch
- * @description IDM-style multi-range parallel segment accelerator with hedged tail retries.
+ * @description IDM-style multi-range parallel segment accelerator with hedged tail retries
+ * and progressive ordered streaming.
  *
  * When a VOD CDN throttles individual TCP connections (e.g. 130-280 KB/s per socket on
  * congested edge workers) while supporting HTTP 206 Partial Content, splitting a single
- * 1-6 MB HLS segment into parallel byte ranges with a 2s hedged retry for slow workers
- * boosts single-segment throughput by 4x-6x (e.g. 25s -> 3.5-4.8s for a 3.3 MB 1080p TS).
+ * 1-6 MB HLS segment into parallel byte ranges with a hedged retry on a fresh socket
+ * boosts single-segment throughput by 4x-5x AND streams chunk 0 immediately to the client
+ * so seek TTFF drops from 10-14s to ~1s.
  */
 import http from 'http';
 import https from 'https';
@@ -18,6 +20,8 @@ export interface RangeAcceleratedResult {
   buffer: Buffer;
   partsUsed: number;
   elapsedMs: number;
+  chunk0Bytes?: number;
+  chunk0ElapsedMs?: number;
 }
 
 export interface RangeAcceleratedOptions {
@@ -26,16 +30,64 @@ export interface RangeAcceleratedOptions {
   additionalParts?: number;
   hedgeDelayMs?: number;
   chunkTimeoutMs?: number;
+  headerTimeoutMs?: number;
   signal?: AbortSignal;
 }
 
+export interface StreamRangeHeadersInfo {
+  status: number;
+  contentType: string;
+  totalBytes: number;
+  firstChunk: Buffer;
+  chunk0ElapsedMs: number;
+  isComplete: boolean;
+}
+
+export interface StreamRangeAcceleratedOutcome {
+  started: boolean;
+  completed: boolean;
+  contentType: string;
+  fullBuffer: Buffer | null;
+  partsUsed: number;
+  elapsedMs: number;
+  chunk0Bytes: number;
+  chunk0ElapsedMs: number;
+}
+
 const DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
-const DEFAULT_FIRST_CHUNK_BYTES = 512 * 1024;
-const DEFAULT_ADDITIONAL_PARTS = 5;
+const DEFAULT_FIRST_CHUNK_BYTES = 192 * 1024;
+const DEFAULT_ADDITIONAL_PARTS = 4;
 const DEFAULT_HEDGE_DELAY_MS = 2_000;
-const DEFAULT_CHUNK_TIMEOUT_MS = 14_000;
+const DEFAULT_CHUNK_TIMEOUT_MS = 12_000;
+const DEFAULT_HEADER_TIMEOUT_MS = 5_500;
 
 const rangeUnsupportedHosts = new LruTtlCache<string, true>(200, 30 * 60 * 1000);
+const rangeVerifiedHosts = new LruTtlCache<string, true>(200, 30 * 60 * 1000);
+
+class RangeUnsupportedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'RangeUnsupportedError';
+  }
+}
+
+// Keep-alive pooled agents eliminate cold TCP+TLS handshakes across sequential segments
+// and parallel chunks, while hedged retries opt into `forceFreshSocket: true` to land on
+// a different edge worker when a socket stalls.
+const rangeHttpAgent = new http.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15_000,
+  maxSockets: 24,
+  maxFreeSockets: 12,
+});
+
+const rangeHttpsAgent = new https.Agent({
+  keepAlive: true,
+  keepAliveMsecs: 15_000,
+  maxSockets: 24,
+  maxFreeSockets: 12,
+  rejectUnauthorized: false,
+});
 
 function getHostKey(rawUrl: string): string {
   try {
@@ -52,6 +104,7 @@ export function isHostMarkedRangeUnsupported(rawUrl: string): boolean {
 
 export function clearRangeUnsupportedHostsForTest(): void {
   rangeUnsupportedHosts.clear();
+  rangeVerifiedHosts.clear();
 }
 
 interface RawRangeResponse {
@@ -68,7 +121,9 @@ function fetchSingleByteRange(
   start: number,
   end: number,
   timeoutMs: number,
+  headerTimeoutMs: number,
   maxBytes: number,
+  forceFreshSocket: boolean,
   signal?: AbortSignal
 ): Promise<RawRangeResponse> {
   return new Promise((resolve, reject) => {
@@ -83,11 +138,16 @@ function fetchSingleByteRange(
     let req: http.ClientRequest | null = null;
     let activeRes: http.IncomingMessage | null = null;
     let wallTimer: ReturnType<typeof setTimeout> | null = null;
+    let hdrTimer: ReturnType<typeof setTimeout> | null = null;
 
     const cleanup = () => {
       if (wallTimer) {
         clearTimeout(wallTimer);
         wallTimer = null;
+      }
+      if (hdrTimer) {
+        clearTimeout(hdrTimer);
+        hdrTimer = null;
       }
       signal?.removeEventListener('abort', onAbort);
     };
@@ -109,6 +169,12 @@ function fetchSingleByteRange(
     }, timeoutMs);
     wallTimer.unref?.();
 
+    const effectiveHdrTimeout = Math.max(800, Math.min(timeoutMs, headerTimeoutMs));
+    hdrTimer = setTimeout(() => {
+      fail(new DOMException(`Range header timeout after ${effectiveHdrTimeout}ms`, 'TimeoutError'));
+    }, effectiveHdrTimeout);
+    hdrTimer.unref?.();
+
     const cleanHeaders: Record<string, string> = {
       ...stripProxyAndInternalHeaders(headers),
       Range: `bytes=${start}-${end}`,
@@ -120,11 +186,15 @@ function fetchSingleByteRange(
       {
         method: 'GET',
         headers: cleanHeaders,
-        agent: false,
+        agent: forceFreshSocket ? false : isHttps ? rangeHttpsAgent : rangeHttpAgent,
         family: 4,
         ...(isHttps ? { rejectUnauthorized: false } : {}),
       },
       (res) => {
+        if (hdrTimer) {
+          clearTimeout(hdrTimer);
+          hdrTimer = null;
+        }
         activeRes = res;
         const statusCode = res.statusCode || 502;
         const contentType = String(res.headers['content-type'] || 'video/mp2t');
@@ -165,6 +235,11 @@ function fetchSingleByteRange(
             buffer: Buffer.concat(chunks, received),
           });
         });
+        res.once('close', () => {
+          if (!settled && res.complete === false) {
+            fail(new Error('Range response closed prematurely'));
+          }
+        });
         res.once('error', fail);
       }
     );
@@ -183,6 +258,7 @@ function fetchHedgedChunk(
   options: {
     hedgeDelayMs: number;
     chunkTimeoutMs: number;
+    headerTimeoutMs: number;
     maxBytes: number;
     signal?: AbortSignal;
   }
@@ -222,7 +298,8 @@ function fetchHedgedChunk(
     };
     options.signal?.addEventListener('abort', onParentAbort, { once: true });
 
-    const launchAttempt = () => {
+    const hostKey = targetUrl.hostname.toLowerCase();
+    const launchAttempt = (forceFreshSocket: boolean) => {
       const ctrl = new AbortController();
       attemptControllers.push(ctrl);
       fetchSingleByteRange(
@@ -231,12 +308,28 @@ function fetchHedgedChunk(
         start,
         end,
         options.chunkTimeoutMs,
+        options.headerTimeoutMs,
         options.maxBytes,
+        forceFreshSocket,
         ctrl.signal
       )
         .then((res) => {
           if (settled) return;
-          if (res.statusCode !== 206 || res.buffer.byteLength !== expectedLen) {
+          if (res.statusCode !== 206) {
+            if (hostKey) rangeUnsupportedHosts.set(hostKey, true);
+            throw new RangeUnsupportedError(`Expected HTTP 206, got ${res.statusCode}`);
+          }
+          const cr = res.contentRange.match(/^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i);
+          const gotStart = cr ? parseInt(cr[1], 10) : -1;
+          const gotEnd = cr ? parseInt(cr[2], 10) : -1;
+          if (!cr || gotStart !== start || gotEnd !== end) {
+            // Broken CDN cache ignoring Range header (e.g. serving cached bytes 0-196607 for later ranges)
+            if (hostKey) rangeUnsupportedHosts.set(hostKey, true);
+            throw new RangeUnsupportedError(
+              `Mismatched Content-Range: got "${res.contentRange}" expected bytes ${start}-${end}`
+            );
+          }
+          if (res.buffer.byteLength !== expectedLen) {
             throw new Error(
               `Incomplete chunk: status=${res.statusCode} got=${res.buffer.byteLength} expected=${expectedLen}`
             );
@@ -248,6 +341,13 @@ function fetchHedgedChunk(
         })
         .catch((err) => {
           if (settled) return;
+          if (err instanceof RangeUnsupportedError) {
+            settled = true;
+            cleanup();
+            abortAllAttempts();
+            reject(err);
+            return;
+          }
           attemptsFailed += 1;
           if (attemptsFailed >= totalAttempts) {
             settled = true;
@@ -258,30 +358,63 @@ function fetchHedgedChunk(
         });
     };
 
-    launchAttempt();
+    // Primary attempt reuses pooled keep-alive connection; hedged retry forces a fresh socket
+    // to escape a congested/throttled edge worker.
+    launchAttempt(false);
 
     if (options.hedgeDelayMs > 0) {
       hedgeTimer = setTimeout(() => {
         hedgeTimer = null;
         if (settled || options.signal?.aborted) return;
         totalAttempts += 1;
-        launchAttempt();
+        launchAttempt(true);
       }, options.hedgeDelayMs);
       hedgeTimer.unref?.();
     }
   });
 }
 
+function buildRemainingRanges(
+  remainingStart: number,
+  totalBytes: number,
+  additionalParts: number
+): Array<{ start: number; end: number; len: number }> {
+  const remainingBytes = totalBytes - remainingStart;
+  const effectiveParts = Math.max(
+    1,
+    Math.min(additionalParts, Math.ceil(remainingBytes / (256 * 1024)))
+  );
+  const partSize = Math.ceil(remainingBytes / effectiveParts);
+  const ranges: Array<{ start: number; end: number; len: number }> = [];
+  for (let i = 0; i < effectiveParts; i++) {
+    const s = remainingStart + i * partSize;
+    const e = Math.min(totalBytes - 1, s + partSize - 1);
+    if (s <= e) {
+      ranges.push({ start: s, end: e, len: e - s + 1 });
+    }
+  }
+  return ranges;
+}
+
 /**
- * Downloads a complete segment using parallel HTTP 206 byte ranges + hedged tail retries.
- * Returns `null` if the host does not support Range requests, the segment is too large,
- * or any range fails — allowing the caller to fall back seamlessly to standard streamingFetch.
+ * Progressive ordered multi-range streamer:
+ * 1. Fetches chunk 0 (192 KB) to obtain total length and immediately deliver the initial keyframes.
+ * 2. Calls `onHeaders` immediately with chunk 0 so the HTTP proxy can begin streaming bytes to the
+ *    browser in <1s (enabling instant decode with `hls.js` progressive FetchLoader).
+ * 3. Downloads remaining byte ranges in parallel with hedged fresh-socket retries and invokes
+ *    `onPart` strictly in ascending byte order as each consecutive part finishes.
+ * 4. Returns `null` if aborted or if chunk 0 fails BEFORE `onHeaders` was called, so the caller
+ *    can fall back cleanly to standard `streamingFetch`.
  */
-export async function fetchRangeAcceleratedBuffer(
+export async function streamRangeAccelerated(
   rawUrl: string,
   headers: Record<string, string>,
+  callbacks: {
+    onHeaders: (info: StreamRangeHeadersInfo) => boolean | Promise<boolean>;
+    onPart: (chunk: Buffer) => boolean | Promise<boolean>;
+  },
   options: RangeAcceleratedOptions = {}
-): Promise<RangeAcceleratedResult | null> {
+): Promise<StreamRangeAcceleratedOutcome | null> {
   const host = getHostKey(rawUrl);
   if (!host || rangeUnsupportedHosts.get(host) || options.signal?.aborted) {
     return null;
@@ -300,113 +433,253 @@ export async function fetchRangeAcceleratedBuffer(
   const additionalParts = Math.max(1, Math.min(8, options.additionalParts ?? DEFAULT_ADDITIONAL_PARTS));
   const hedgeDelayMs = options.hedgeDelayMs ?? DEFAULT_HEDGE_DELAY_MS;
   const chunkTimeoutMs = options.chunkTimeoutMs ?? DEFAULT_CHUNK_TIMEOUT_MS;
+  const headerTimeoutMs = options.headerTimeoutMs ?? DEFAULT_HEADER_TIMEOUT_MS;
   const startedAt = Date.now();
 
+  let firstRes: RawRangeResponse;
   try {
-    // Request chunk 0 immediately: fetches the first 512 KB AND reveals total size via Content-Range
-    const firstEnd = firstChunkBytes - 1;
-    const firstRes = await fetchSingleByteRange(
+    firstRes = await fetchSingleByteRange(
       targetUrl,
       headers,
       0,
-      firstEnd,
-      Math.min(10_000, chunkTimeoutMs),
+      firstChunkBytes - 1,
+      Math.min(9_000, chunkTimeoutMs),
+      headerTimeoutMs,
       maxBytes,
+      false,
       options.signal
     );
-
-    if (options.signal?.aborted) return null;
-
-    // Host ignored Range and sent full 200 response
-    if (firstRes.statusCode === 200) {
-      rangeUnsupportedHosts.set(host, true);
-      if (
-        firstRes.buffer.byteLength > 0 &&
-        firstRes.buffer.byteLength <= maxBytes &&
-        (firstRes.contentLength === 0 || firstRes.buffer.byteLength === firstRes.contentLength)
-      ) {
-        return {
-          status: 200,
-          contentType: firstRes.contentType,
-          buffer: firstRes.buffer,
-          partsUsed: 1,
-          elapsedMs: Math.max(1, Date.now() - startedAt),
-        };
-      }
-      return null;
-    }
-
-    const crMatch = firstRes.contentRange.match(/^bytes\s+(\d+)-(\d+)\/(\d+)$/i);
-    if (!crMatch) {
-      rangeUnsupportedHosts.set(host, true);
-      return null;
-    }
-
-    const gotStart = parseInt(crMatch[1], 10);
-    const gotEnd = parseInt(crMatch[2], 10);
-    const totalBytes = parseInt(crMatch[3], 10);
-
-    if (gotStart !== 0 || !Number.isFinite(totalBytes) || totalBytes <= 0 || totalBytes > maxBytes) {
-      return null;
-    }
-    if (firstRes.buffer.byteLength !== gotEnd - gotStart + 1) {
-      return null;
-    }
-
-    // Small segment already completed in chunk 0!
-    if (gotEnd + 1 >= totalBytes) {
-      return {
-        status: 200,
-        contentType: firstRes.contentType,
-        buffer: firstRes.buffer,
-        partsUsed: 1,
-        elapsedMs: Math.max(1, Date.now() - startedAt),
-      };
-    }
-
-    const remainingStart = gotEnd + 1;
-    const remainingBytes = totalBytes - remainingStart;
-    const effectiveParts = Math.max(
-      1,
-      Math.min(additionalParts, Math.ceil(remainingBytes / (256 * 1024)))
-    );
-    const partSize = Math.ceil(remainingBytes / effectiveParts);
-
-    const ranges: Array<{ start: number; end: number; len: number }> = [];
-    for (let i = 0; i < effectiveParts; i++) {
-      const s = remainingStart + i * partSize;
-      const e = Math.min(totalBytes - 1, s + partSize - 1);
-      if (s <= e) {
-        ranges.push({ start: s, end: e, len: e - s + 1 });
-      }
-    }
-
-    const restBuffers = await Promise.all(
-      ranges.map((r) =>
-        fetchHedgedChunk(targetUrl, headers, r.start, r.end, r.len, {
-          hedgeDelayMs,
-          chunkTimeoutMs,
-          maxBytes,
-          signal: options.signal,
-        })
-      )
-    );
-
-    if (options.signal?.aborted) return null;
-
-    const fullBuffer = Buffer.concat([firstRes.buffer, ...restBuffers], totalBytes);
-    if (fullBuffer.byteLength !== totalBytes) {
-      return null;
-    }
-
-    return {
-      status: 200,
-      contentType: firstRes.contentType,
-      buffer: fullBuffer,
-      partsUsed: 1 + ranges.length,
-      elapsedMs: Math.max(1, Date.now() - startedAt),
-    };
   } catch {
     return null;
   }
+
+  const chunk0ElapsedMs = Math.max(1, Date.now() - startedAt);
+  if (options.signal?.aborted) return null;
+
+  // Host ignored Range and sent full 200 response
+  if (firstRes.statusCode === 200) {
+    rangeUnsupportedHosts.set(host, true);
+    if (
+      firstRes.buffer.byteLength > 0 &&
+      firstRes.buffer.byteLength <= maxBytes &&
+      (firstRes.contentLength === 0 || firstRes.buffer.byteLength === firstRes.contentLength)
+    ) {
+      const accepted = await callbacks.onHeaders({
+        status: 200,
+        contentType: firstRes.contentType,
+        totalBytes: firstRes.buffer.byteLength,
+        firstChunk: firstRes.buffer,
+        chunk0ElapsedMs,
+        isComplete: true,
+      });
+      return {
+        started: accepted,
+        completed: accepted,
+        contentType: firstRes.contentType,
+        fullBuffer: accepted ? firstRes.buffer : null,
+        partsUsed: 1,
+        elapsedMs: chunk0ElapsedMs,
+        chunk0Bytes: firstRes.buffer.byteLength,
+        chunk0ElapsedMs,
+      };
+    }
+    return null;
+  }
+
+  const crMatch = firstRes.contentRange.match(/^bytes\s+(\d+)-(\d+)\/(\d+)$/i);
+  if (!crMatch) {
+    rangeUnsupportedHosts.set(host, true);
+    return null;
+  }
+
+  const gotStart = parseInt(crMatch[1], 10);
+  const gotEnd = parseInt(crMatch[2], 10);
+  const totalBytes = parseInt(crMatch[3], 10);
+
+  if (gotStart !== 0 || !Number.isFinite(totalBytes) || totalBytes <= 0 || totalBytes > maxBytes) {
+    return null;
+  }
+  if (firstRes.buffer.byteLength !== gotEnd - gotStart + 1) {
+    return null;
+  }
+
+  // Small segment already completed in chunk 0
+  if (gotEnd + 1 >= totalBytes) {
+    const accepted = await callbacks.onHeaders({
+      status: 200,
+      contentType: firstRes.contentType,
+      totalBytes,
+      firstChunk: firstRes.buffer,
+      chunk0ElapsedMs,
+      isComplete: true,
+    });
+    return {
+      started: accepted,
+      completed: accepted,
+      contentType: firstRes.contentType,
+      fullBuffer: accepted ? firstRes.buffer : null,
+      partsUsed: 1,
+      elapsedMs: chunk0ElapsedMs,
+      chunk0Bytes: firstRes.buffer.byteLength,
+      chunk0ElapsedMs,
+    };
+  }
+
+  const ranges = buildRemainingRanges(gotEnd + 1, totalBytes, additionalParts);
+
+  // Launch remaining parallel parts BEFORE yielding to onHeaders so their requests are on the wire immediately
+  const partCtrl = new AbortController();
+  const onParentAbort = () => partCtrl.abort();
+  options.signal?.addEventListener('abort', onParentAbort, { once: true });
+
+  const partPromises = ranges.map((r) =>
+    fetchHedgedChunk(targetUrl, headers, r.start, r.end, r.len, {
+      hedgeDelayMs,
+      chunkTimeoutMs,
+      headerTimeoutMs,
+      maxBytes,
+      signal: partCtrl.signal,
+    })
+  );
+
+  // Attach error handlers immediately so Node never sees an unhandled rejection if we abort early
+  for (const p of partPromises) {
+    p.catch(() => {});
+  }
+
+  let headersAccepted = false;
+  try {
+    // For hosts not yet proven to honor non-zero byte ranges, verify part 1 BEFORE committing
+    // onHeaders so broken CDNs (which serve cached bytes 0-N for every Range) fall back cleanly
+    // to single-GET streaming instead of truncating an already-started HTTP 200 response.
+    let preVerifiedPart0: Buffer | null = null;
+    if (!rangeVerifiedHosts.get(host) && partPromises.length > 0) {
+      try {
+        preVerifiedPart0 = await partPromises[0];
+        rangeVerifiedHosts.set(host, true);
+      } catch {
+        partCtrl.abort();
+        return null;
+      }
+      if (options.signal?.aborted) {
+        partCtrl.abort();
+        return null;
+      }
+    }
+
+    headersAccepted = await callbacks.onHeaders({
+      status: 200,
+      contentType: firstRes.contentType,
+      totalBytes,
+      firstChunk: firstRes.buffer,
+      chunk0ElapsedMs,
+      isComplete: false,
+    });
+    if (!headersAccepted || options.signal?.aborted) {
+      partCtrl.abort();
+      return {
+        started: headersAccepted,
+        completed: false,
+        contentType: firstRes.contentType,
+        fullBuffer: null,
+        partsUsed: 1,
+        elapsedMs: Math.max(1, Date.now() - startedAt),
+        chunk0Bytes: firstRes.buffer.byteLength,
+        chunk0ElapsedMs,
+      };
+    }
+
+    const orderedParts: Buffer[] = [firstRes.buffer];
+    for (let i = 0; i < partPromises.length; i++) {
+      const partBuf = i === 0 && preVerifiedPart0 ? preVerifiedPart0 : await partPromises[i];
+      if (options.signal?.aborted) {
+        partCtrl.abort();
+        return {
+          started: true,
+          completed: false,
+          contentType: firstRes.contentType,
+          fullBuffer: null,
+          partsUsed: 1 + i,
+          elapsedMs: Math.max(1, Date.now() - startedAt),
+          chunk0Bytes: firstRes.buffer.byteLength,
+          chunk0ElapsedMs,
+        };
+      }
+      const keepGoing = await callbacks.onPart(partBuf);
+      if (!keepGoing) {
+        partCtrl.abort();
+        return {
+          started: true,
+          completed: false,
+          contentType: firstRes.contentType,
+          fullBuffer: null,
+          partsUsed: 1 + i + 1,
+          elapsedMs: Math.max(1, Date.now() - startedAt),
+          chunk0Bytes: firstRes.buffer.byteLength,
+          chunk0ElapsedMs,
+        };
+      }
+      orderedParts.push(partBuf);
+    }
+
+    const fullBuffer = Buffer.concat(orderedParts, totalBytes);
+    const completed = fullBuffer.byteLength === totalBytes;
+    return {
+      started: true,
+      completed,
+      contentType: firstRes.contentType,
+      fullBuffer: completed ? fullBuffer : null,
+      partsUsed: 1 + ranges.length,
+      elapsedMs: Math.max(1, Date.now() - startedAt),
+      chunk0Bytes: firstRes.buffer.byteLength,
+      chunk0ElapsedMs,
+    };
+  } catch {
+    partCtrl.abort();
+    return {
+      started: headersAccepted,
+      completed: false,
+      contentType: firstRes.contentType,
+      fullBuffer: null,
+      partsUsed: 1,
+      elapsedMs: Math.max(1, Date.now() - startedAt),
+      chunk0Bytes: firstRes.buffer.byteLength,
+      chunk0ElapsedMs,
+    };
+  } finally {
+    options.signal?.removeEventListener('abort', onParentAbort);
+  }
+}
+
+/**
+ * Downloads a complete segment using parallel HTTP 206 byte ranges + hedged tail retries.
+ * Returns `null` if the host does not support Range requests, the segment is too large,
+ * or any range fails — allowing the caller to fall back seamlessly to standard streamingFetch.
+ */
+export async function fetchRangeAcceleratedBuffer(
+  rawUrl: string,
+  headers: Record<string, string>,
+  options: RangeAcceleratedOptions = {}
+): Promise<RangeAcceleratedResult | null> {
+  const outcome = await streamRangeAccelerated(
+    rawUrl,
+    headers,
+    {
+      onHeaders: () => true,
+      onPart: () => true,
+    },
+    options
+  );
+  if (!outcome || !outcome.completed || !outcome.fullBuffer) {
+    return null;
+  }
+  return {
+    status: 200,
+    contentType: outcome.contentType,
+    buffer: outcome.fullBuffer,
+    partsUsed: outcome.partsUsed,
+    elapsedMs: outcome.elapsedMs,
+    chunk0Bytes: outcome.chunk0Bytes,
+    chunk0ElapsedMs: outcome.chunk0ElapsedMs,
+  };
 }

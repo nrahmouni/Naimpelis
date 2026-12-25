@@ -57,6 +57,11 @@ import {
   resolveExternalSourceVideoUrl,
 } from '../../../shared/cineStudioV3';
 import { StudioSubtitleWorkbench } from './StudioSubtitleWorkbench';
+import { StudioHookSoundPicker } from './StudioHookSoundPicker';
+import {
+  DEFAULT_HOOK_SOUND_ID,
+  type CineStudioHookSoundId,
+} from '../../../shared/cineStudioHookSounds';
 import './cineStudioRedesign.css';
 
 interface CineStudioProWorldViewProps {
@@ -351,6 +356,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [subtitlePreset, setSubtitlePreset] = useState<CineStudioSubtitlePreset>('viral_karaoke');
   const [musicMood, setMusicMood] = useState<CineStudioMusicMood>('dark_tension');
   const [sfxEnabled, setSfxEnabled] = useState(true);
+  const [hookSoundId, setHookSoundId] = useState<CineStudioHookSoundId>(DEFAULT_HOOK_SOUND_ID);
+  const [sfxVolume, setSfxVolume] = useState<number>(0.42);
   const [resolution, setResolution] = useState<CineStudioResolution>('720p');
   const [hideMovieTitleInSeo, setHideMovieTitleInSeo] = useState(true);
   const [spoilerFree, setSpoilerFree] = useState(false);
@@ -976,7 +983,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         exportProfile: activePreset.exportProfile,
         endingMode: 'cliffhanger_cut',
         hideMovieTitleInSeo,
-        sfxEnabled,
+        sfxEnabled: sfxEnabled && hookSoundId !== 'none',
+        sfxVolume,
+        hookSoundId: sfxEnabled ? hookSoundId : 'none',
         optimizeRepeatedCamera: true,
         separateParts: true,
         combinedVideo: false,
@@ -1717,6 +1726,18 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         />
                         <span>Sin spoilers del final</span>
                       </label>
+                    </div>
+                    <div className="sm:col-span-2 pt-1">
+                      <StudioHookSoundPicker
+                        value={sfxEnabled ? hookSoundId : 'none'}
+                        volume={sfxVolume}
+                        onChange={(nextId) => {
+                          setHookSoundId(nextId);
+                          setSfxEnabled(nextId !== 'none');
+                        }}
+                        onVolumeChange={setSfxVolume}
+                        onNotify={notify}
+                      />
                     </div>
                   </div>
                 )}
@@ -2739,6 +2760,19 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     </select>
                   </div>
                 </div>
+
+                <StudioHookSoundPicker
+                  value={activeProject.sfxEnabled === false ? 'none' : activeProject.hookSoundId}
+                  volume={activeProject.sfxVolume ?? 0.42}
+                  onChange={(nextId) =>
+                    void patchProject({
+                      hookSoundId: nextId,
+                      sfxEnabled: nextId !== 'none',
+                    })
+                  }
+                  onVolumeChange={(nextVolume) => void patchProject({ sfxVolume: nextVolume })}
+                  onNotify={notify}
+                />
 
                 <StudioSubtitleWorkbench
                   project={activeProject}

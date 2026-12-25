@@ -13,6 +13,15 @@ import {
   type CineStudioReframeMode,
 } from '../../shared/cineStudioTypes.ts';
 import { getCineStudioAiCapabilitiesManifest } from '../services/cineStudioDeterministicHelpers.ts';
+import {
+  CINE_STUDIO_HOOK_SOUNDS,
+  getHookSoundAudioUrl,
+  isActiveHookSoundId,
+} from '../../shared/cineStudioHookSounds.ts';
+import {
+  ensureAllHookSoundAssets,
+  ensureHookSoundWavFile,
+} from '../services/cineStudioHookSfxService.ts';
 import { synthesizeEdgeNeuralMp3 } from '../services/neuralEdgeTts.ts';
 import {
   adaptProjectVoiceToAccent,
@@ -2127,6 +2136,40 @@ export function registerCineStudioRoutes(app: express.Application): void {
       }
     })
   );
+
+  app.get(
+    '/api/cinestudio/hook-sounds',
+    asyncHandler(async (_req, res) => {
+      await ensureAllHookSoundAssets().catch((err) => {
+        logger.warn(`[CineStudio] Hook SFX warmup warning: ${(err as Error)?.message || err}`);
+      });
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json({
+        ok: true,
+        sounds: CINE_STUDIO_HOOK_SOUNDS.map((preset) => ({
+          ...preset,
+          previewUrl: getHookSoundAudioUrl(preset.id, false),
+          downloadUrl: getHookSoundAudioUrl(preset.id, true),
+        })),
+      });
+    })
+  );
+
+  const serveHookSoundFile = asyncHandler(async (req, res) => {
+    const rawParam = String(req.params.soundId || '').trim();
+    const cleanedId = rawParam.replace(/\.wav$/i, '');
+    if (!isActiveHookSoundId(cleanedId)) {
+      res.status(404).json({ ok: false, error: 'Sonido de hook no encontrado' });
+      return;
+    }
+    const wavPath = await ensureHookSoundWavFile(cleanedId);
+    const fileKey = `${cleanedId}.wav`;
+    const downloadName = `CineStudio_Hook_${cleanedId}.wav`;
+    streamCineStudioFileWithRanges(wavPath, fileKey, downloadName, req, res);
+  });
+
+  app.get('/api/cinestudio/hook-sounds/:soundId', serveHookSoundFile);
+  app.head('/api/cinestudio/hook-sounds/:soundId', serveHookSoundFile);
 
   registerViralStudioRoutes(app);
 }

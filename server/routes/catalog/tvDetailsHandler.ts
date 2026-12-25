@@ -394,6 +394,41 @@ export async function handleTvDetailsRequest(req: express.Request, res: express.
         lang,
         force,
       });
+      if (details && Array.isArray(details.episodes) && details.episodes.length > 0) {
+        return res.json({ success: true, details });
+      }
+      if (titleHint || gnulaUrlHint || movidyUrlHint || details?.title) {
+        const fallbackDetails = await resolveSeriesDetailsWithoutTmdb({
+          tmdbId: Number(cleanId),
+          title: titleHint || String(details?.title || ''),
+          originalTitle: origTitleHint || String(details?.originalTitle || ''),
+          year: yearHint || String(details?.year || ''),
+          gnulaUrl: gnulaUrlHint,
+          movidyUrl: movidyUrlHint,
+          season: requestedSeason,
+          en: lang === 'en',
+        });
+        if (
+          fallbackDetails &&
+          Array.isArray(fallbackDetails.episodes) &&
+          fallbackDetails.episodes.length > 0
+        ) {
+          return res.json({
+            success: true,
+            details: details
+              ? {
+                  ...details,
+                  seasons:
+                    Array.isArray(fallbackDetails.seasons) && fallbackDetails.seasons.length > 0
+                      ? fallbackDetails.seasons
+                      : details.seasons,
+                  episodes: fallbackDetails.episodes,
+                  episodeLoadFailed: false,
+                }
+              : fallbackDetails,
+          });
+        }
+      }
       if (details) return res.json({ success: true, details });
     } else if (cleanId !== '0') {
       return res.status(400).json({ success: false });

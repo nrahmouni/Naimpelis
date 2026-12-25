@@ -209,9 +209,10 @@ export async function resolveCatalogMediaMetadata(opts: {
     });
   };
 
+  const needScrapedPageMeta = !resolvedTmdbId || !titleHint || !mediaTypeParam;
   await Promise.all([
     (async () => {
-      if (!effectiveMovidyUrl) return;
+      if (!effectiveMovidyUrl || !needScrapedPageMeta) return;
       extractedMovidyMeta = await raceMetaFetch(fetchMovidyPageMetadata(effectiveMovidyUrl), null);
       if (extractedMovidyMeta) {
         if (!mediaTypeParam && extractedMovidyMeta.isTvShow) {
@@ -222,7 +223,7 @@ export async function resolveCatalogMediaMetadata(opts: {
       }
     })(),
     (async () => {
-      if (!effectiveGnulaUrl) return;
+      if (!effectiveGnulaUrl || !needScrapedPageMeta) return;
       extractedGnulaMeta = await raceMetaFetch(fetchGnulaPageMetadata(effectiveGnulaUrl), null);
       if (extractedGnulaMeta) {
         if (!mediaTypeParam && extractedGnulaMeta.isTvShow) {

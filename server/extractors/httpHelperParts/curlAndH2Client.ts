@@ -216,6 +216,8 @@ export function resolveKnownUpstreamReferer(urlStr: string, explicitReferer?: st
     if (/(\.|^)(elahmad\.(?:ru|store)|glwiz\.com|mangomolo\.com)$/i.test(u.hostname)) {
       return 'https://www.elahmad.ru/';
     }
+    if (/(\.|^)ibra\.lat$/i.test(u.hostname)) return 'https://nupload.me/';
+    if (/(\.|^)vimeos\.net$/i.test(u.hostname)) return 'https://vimeos.net/';
     if (
       /^fhlsport\d+\./i.test(u.hostname) ||
       /(\.|^)(cdq805neth|c6v3rich82xy8wdiscussion|4kjwn7originaltyd4e7consist)\.xyz$/i.test(u.hostname) ||
@@ -297,12 +299,8 @@ export function shouldBypassNodeFetch(urlStr: string): boolean {
     if (NEVER_CURL_BYPASS_HOST_RE.test(host)) return false;
     if (tlsFallbackHostsCache.has(host)) return true;
     // Only hosts verified to reject Node TLS fingerprint bypass directly;
-    // Movidy, GnulaHD, SeriesKao, Byse, Vidara, VidHide work natively via streamingFetch!
-    if (
-      host.endsWith('.ibra.lat') ||
-      host === 'ibra.lat' ||
-      /(?:^|\.)embed69\.org$/i.test(host)
-    ) {
+    // Movidy (ibra.lat), GnulaHD, SeriesMetro, Vimeos, Byse, Vidara, VidHide work natively via streamingFetch!
+    if (/(?:^|\.)embed69\.org$/i.test(host)) {
       return true;
     }
     return false;

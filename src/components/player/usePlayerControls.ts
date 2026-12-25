@@ -171,8 +171,10 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
     const video = videoRef.current;
     if (!video || (videoState.mode !== 'hls' && videoState.mode !== 'direct')) return;
 
-    if (video.paused || !localPlaying) {
+    const isSeekHolding = video.dataset.riffanVodSeekHold === '1';
+    if ((video.paused && !isSeekHolding) || !localPlaying) {
       delete video.dataset.riffanUserPaused;
+      delete video.dataset.riffanVodSeekHold;
       video.play().catch(() => {});
       setLocalPlaying(true);
       onSyncAction('play', {
@@ -180,6 +182,7 @@ export function usePlayerControls(opts: UsePlayerControlsOptions) {
         currentTime: video.currentTime || currentTime || 0,
       });
     } else {
+      delete video.dataset.riffanVodSeekHold;
       video.dataset.riffanUserPaused = '1';
       video.pause();
       setLocalPlaying(false);

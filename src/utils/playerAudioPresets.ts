@@ -4,6 +4,9 @@
  * Safely attaches once per HTMLMediaElement via WeakMap and cleans up resources on dispose.
  */
 
+import type { AppLanguage } from '../types';
+import { pickLang } from './i18n';
+
 export type PlayerAudioPresetId = 'flat' | 'cinema' | 'stadium' | 'vocal' | 'spatial3d';
 
 export interface AudioPresetDefinition {
@@ -81,6 +84,21 @@ const attachedGraphs = new WeakMap<HTMLMediaElement, AttachedAudioGraph>();
 
 export function getAudioPresetDefinition(presetId: PlayerAudioPresetId): AudioPresetDefinition {
   return PLAYER_AUDIO_PRESETS.find((p) => p.id === presetId) ?? PLAYER_AUDIO_PRESETS[0];
+}
+
+export function getAudioPresetLabel(presetId: PlayerAudioPresetId, lang: AppLanguage): string {
+  switch (presetId) {
+    case 'flat':
+      return pickLang(lang, { es: 'Estándar', ca: 'Estàndard', en: 'Standard' });
+    case 'cinema':
+      return pickLang(lang, { es: 'Cine OLED', ca: 'Cinema OLED', en: 'OLED Cinema' });
+    case 'stadium':
+      return pickLang(lang, { es: 'Estadio Fútbol', ca: 'Estadi Futbol', en: 'Stadium Sports' });
+    case 'vocal':
+      return pickLang(lang, { es: 'Voz Clara', ca: 'Veu Clara', en: 'Clear Voice' });
+    case 'spatial3d':
+      return pickLang(lang, { es: 'Espacial 3D', ca: 'Espacial 3D', en: '3D Spatial' });
+  }
 }
 
 function createAudioContext(): AudioContext | null {
