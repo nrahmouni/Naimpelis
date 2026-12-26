@@ -1,3 +1,4 @@
+import { buildTokenLabReviewState, reviewTokenLabScript } from '../services/cineStudioTokenLabReview.ts';
 import { requireLocalAuth, type AuthenticatedRequest } from './authRoutes.ts';
 import { isOwnerFullAccessEmail } from '../../src/shared/adminAccess.ts';
 import { CineStudioTokenLabJobs } from '../services/cineStudioTokenLabJobs.ts';
@@ -272,6 +273,38 @@ export function registerCineStudioRoutes(app: express.Application): void {
     }
     res.status(202).json({ ok: true, id, ...job });
   });
+
+  app.post('/api/cinestudio/ai/tokenlab-review', requireLocalAuth, tokenLabLimiter,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!tokenLabOwner(req, res)) return;
+      const script = typeof req.body?.script === 'string' ? req.body.script : '';
+      let state: ReturnType<typeof buildTokenLabReviewState>;
+      try {
+        state = buildTokenLabReviewState(script);
+      } catch {
+        res.status(400).json({ ok: false, error: 'Importa o genera primero un guion válido.' });
+        return;
+      }
+      const disconnect = new AbortController();
+      const cancel = () => disconnect.abort();
+      res.once('close', cancel);
+      const timeout = AbortSignal.timeout(16_000);
+      try {
+        const review = await reviewTokenLabScript(state, AbortSignal.any([disconnect.signal, timeout]));
+        res.json({ ok: true, review });
+      } catch (error) {
+        if (disconnect.signal.aborted) return;
+        res.status(timeout.aborted ? 504 : 502).json({
+          ok: false,
+          error: timeout.aborted ? 'AMD tardó demasiado en revisar el guion.'
+            : error instanceof Error && !(error instanceof TypeError) ? error.message
+            : 'No se pudo contactar con AMD para revisar el guion.',
+        });
+      } finally {
+        res.off('close', cancel);
+      }
+    })
+  );
 
   app.get(tokenLabPath + '/:id', requireLocalAuth, (req: AuthenticatedRequest, res) => {
     const owner = tokenLabOwner(req, res);

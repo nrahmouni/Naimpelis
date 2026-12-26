@@ -1,3 +1,4 @@
+import { StudioTokenLabReview } from './StudioTokenLabReview';
 import { buildTokenLabStudioPrompt } from '../../../shared/cineStudioTokenLabPrompt';
 import { requestTokenLabScript } from './requestTokenLabScript';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -1969,6 +1970,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </span>
               </div>
             )}
+            {parsedJsonState.kind === 'valid' && <StudioTokenLabReview script={scriptJson} />}
             {parsedJsonState.kind === 'error' && (
               <div className="space-y-2">
                 <div className="text-xs font-medium text-rose-400">{parsedJsonState.message}</div>

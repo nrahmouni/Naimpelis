@@ -88,3 +88,27 @@ it('cancels the upstream job explicitly and ignores late output', async () => {
   await Promise.resolve();
   expect(jobs.get('owner', 'id')).toEqual({ status: 'cancelled' });
 });
+
+it('reviews only an editorial extract and maps Clef probabilities to advisory levels', async () => {
+  const { buildTokenLabReviewState, reviewTokenLabScript } = await import('../server/services/cineStudioTokenLabReview');
+  const draft = buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' });
+  const state = buildTokenLabReviewState(JSON.stringify(draft));
+  expect(state.parts).toHaveLength(1);
+  expect(state.parts[0].narration.length).toBeLessThanOrEqual(420);
+  expect(state).not.toHaveProperty('sourceReference');
+  const answer = { confidence: 0.6, probabilities: { 0: 0.1, 1: 0.2, 2: 0.7 } };
+  const upstream = vi.fn(async () => Response.json({
+    answers: { hook: answer, clarity: answer, spoilers: answer },
+  }));
+  vi.stubGlobal('fetch', upstream);
+  vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'test-key');
+  expect(await reviewTokenLabScript(state, new AbortController().signal)).toEqual([
+    { id: 'hook', level: 'Alto', confidence: 0.6 },
+    { id: 'clarity', level: 'Alto', confidence: 0.6 },
+    { id: 'spoilers', level: 'Alto', confidence: 0.6 },
+  ]);
+  expect(upstream).toHaveBeenCalledWith(
+    'https://api.tokenlab.amd.com/v1/systemone',
+    expect.objectContaining({ method: 'POST' })
+  );
+});
