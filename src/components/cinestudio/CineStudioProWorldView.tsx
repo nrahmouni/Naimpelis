@@ -1,3 +1,4 @@
+import { buildAuthHeaders } from '../../firebase';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
@@ -378,6 +379,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   // Step 2: External AI Pack & JSON Import
   const [downloadingPack, setDownloadingPack] = useState<'md' | 'zip' | null>(null);
   const [scriptJson, setScriptJson] = useState('');
+  const latestScript = useRef(scriptJson);
+  latestScript.current = scriptJson;
+  const [generatingWithAmd, setGeneratingWithAmd] = useState(false);
+  const amdRequest = useRef<AbortController | null>(null);
   const [importing, setImporting] = useState(false);
 
   // Step 3: Monitor Selection
@@ -851,9 +856,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     }
   };
 
-  const handleCopyPrompt = async () => {
-    if (!chosenMovie) return;
-    const prompt = buildCineStudioV3MasterPrompt({
+  const buildCurrentMasterPrompt = () => {
+    if (!chosenMovie) return '';
+    return buildCineStudioV3MasterPrompt({
       title: chosenMovie.title,
       year: chosenMovie.year,
       mediaType: mediaKind,
@@ -888,7 +893,49 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         whisperStatus?.engine === 'whisper_http' ? 'whisper_http' : undefined,
       transcriberModel: whisperStatus?.modelName || undefined,
     });
+  };
+
+  const handleCopyPrompt = async () => {
+    const prompt = buildCurrentMasterPrompt();
+    if (!prompt) return;
     await copyText('prompt', prompt, 'Prompt Maestro copiado al portapapeles.');
+  };
+
+  useEffect(() => () => amdRequest.current?.abort(), [movieKey]);
+
+  const handleGenerateWithAmd = async () => {
+    const prompt = buildCurrentMasterPrompt();
+    if (!prompt || amdRequest.current) return;
+    const controller = new AbortController();
+    amdRequest.current = controller;
+    setGeneratingWithAmd(true);
+    try {
+      const subtitles = currentSrt?.content?.trim();
+      const context = subtitles ? '\n\nSubtítulos de referencia (fragmento)\n' + subtitles.slice(0, 40_000) : '';
+      const response = await fetch('/api/cinestudio/ai/tokenlab-script', {
+        method: 'POST',
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ prompt: prompt + context }),
+        signal: controller.signal,
+      });
+      const result = await response.json();
+      if (!response.ok || typeof result.script !== 'string') {
+        throw new Error(result.error || 'No se pudo generar el guion.');
+      }
+      if (!controller.signal.aborted) {
+        if (latestScript.current !== scriptJson) {
+          notify('Editaste el JSON durante la generación. Se conservó tu borrador.');
+          return;
+        }
+        setScriptJson(result.script);
+        notify('Guion AMD generado. Revisa el borrador antes de importarlo.');
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) notify(error instanceof Error ? error.message : 'Error de red con AMD.', true);
+    } finally {
+      amdRequest.current = null;
+      setGeneratingWithAmd(false);
+    }
   };
 
   // Import JSON & create/update project → jump straight to Step 3
@@ -897,7 +944,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       notify(
         parsedJsonState.kind === 'error'
           ? parsedJsonState.message
-          : 'Pega o sube primero el archivo .JSON de tu IA externa.',
+          : 'Genera, pega o sube primero un guion JSON.',
         true
       );
       return;
@@ -1773,12 +1820,20 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
                 Paso 2A
               </span>
-              <h2 className="cs-heading mt-1">Pásalo a tu IA externa</h2>
+              <h2 className="cs-heading mt-1">Genera tu guion</h2>
               <p className="cs-sub">
-                Descarga el archivo <strong>.MD</strong> y súbelo a ChatGPT, Claude o Gemini. No
-                conectamos ninguna IA interna.
+                Genera el JSON V3 aquí con AMD Token Lab y revísalo antes de importar. También puedes exportar el paquete.
               </p>
             </div>
+
+            <button type="button" className="cs-btn cs-btn-primary w-full"
+              disabled={!chosenMovie || generatingWithAmd || importing}
+              onClick={() => void handleGenerateWithAmd()}>
+              {generatingWithAmd && <Loader2 className="w-4 h-4 animate-spin" />}
+              {generatingWithAmd ? 'Generando guion con AMD…' : 'Generar guion con AMD'}
+            </button>
+            {generatingWithAmd && <button type="button" className="cs-btn w-full"
+              onClick={() => amdRequest.current?.abort()}>Cancelar generación</button>}
 
             {chosenMovie && (
               <div

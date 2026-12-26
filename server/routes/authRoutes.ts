@@ -60,7 +60,7 @@ const VodResumeBodySchema = z.object({
 const AUTH_COOKIE_NAME = 'riffan_auth_token';
 const COOKIE_MAX_AGE_SEC = 14 * 24 * 60 * 60;
 
-interface AuthenticatedRequest extends Request {
+export interface AuthenticatedRequest extends Request {
   authUser?: VerifiedLocalJwt;
   authViaCookie?: boolean;
 }
@@ -158,7 +158,7 @@ function isSameOriginMutationAllowed(req: Request): boolean {
   }
 }
 
-function requireLocalAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+export function requireLocalAuth(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
   const { token, viaCookie } = extractRequestToken(req);
   if (!token) {
     res.status(401).json({ ok: false, error: 'Autenticación requerida.' });
