@@ -53,6 +53,10 @@ export function extractTitleMatchVariants(raw: string): string[] {
   const variants = new Set<string>();
   if (full.length >= 2) variants.add(full);
   if (outside.length >= 2) variants.add(outside);
+  // Some catalogs omit the punctuation and spaces in wholly numeric titles.
+  // Limit this equivalence to numeric titles so words and unrelated IDs stay distinct.
+  if (/^\d+(?: \d+)+$/.test(outside)) variants.add(outside.replace(/ /g, ''));
+
   const parenRe = /\(([^)]+)\)/g;
   let pm: RegExpExecArray | null;
   while ((pm = parenRe.exec(str)) !== null) {

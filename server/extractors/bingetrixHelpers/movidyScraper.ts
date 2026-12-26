@@ -233,7 +233,14 @@ function recordMovidyMirrorOutcome(
 }
 
 export function isMovidyVerUrl(rawUrl: string): boolean {
-  return /movidy\.(?:work|pw|tv|ws|cc)\/ver\//i.test(String(rawUrl || '').trim());
+  try {
+    const url = new URL(String(rawUrl || '').trim());
+    return /^https?:$/.test(url.protocol) && !url.username && !url.password && !url.port &&
+      /^(?:www\.)?movidy\.(?:work|pw|tv|ws|cc)$/i.test(url.hostname) &&
+      /^\/ver\/[a-z0-9][a-z0-9_-]*\/?$/i.test(url.pathname);
+  } catch {
+    return false;
+  }
 }
 
 export function normalizeMovidyUrl(rawUrl: string): string {
@@ -263,7 +270,8 @@ export async function fetchMovidyWithMirrorFailover(
 
   const allMirrors = Array.from(new Set([activeMovidyOrigin, ...MOVIDY_MIRRORS]));
   const healthyMirrors = allMirrors.filter((origin) => !isMovidyMirrorCoolingDown(origin));
-  const mirrors = (healthyMirrors.length > 0 ? healthyMirrors : allMirrors).slice(0, 2);
+  const availableMirrors = healthyMirrors.length > 0 ? healthyMirrors : allMirrors;
+  const mirrors = availableMirrors.slice(0, acceptHtml ? 3 : 2);
   try {
     return await Promise.any(
       mirrors.map(async (origin) => {
@@ -314,11 +322,23 @@ export async function fetchMovidyWithMirrorFailover(
   }
 }
 
+function movidyNumericTitleVariants(title: string): string[] {
+  const clean = normalizeTitleForMatch(title.replace(/\s*\(\d{4}\)\s*$/, ''));
+  if (!/^\d+(?: \d+)*$/.test(clean)) return [];
+  const digits = clean.replace(/ /g, '');
+  const variants = new Set([digits]);
+  if (/^(?:\d{2}){2,4}$/.test(digits) && !/^(?:19|20)\d{2}$/.test(digits)) {
+    const groups = digits.match(/\d{2}/g);
+    if (groups) variants.add(groups.join(' '));
+  }
+  return [...variants];
+}
+
 export function buildMovidySlugCandidates(hints: string[], expectedYear?: string): string[] {
   const bareSlugs = new Set<string>();
   const yearSlugs = new Set<string>();
   const hasYear = Boolean(expectedYear && /^\d{4}$/.test(expectedYear));
-  for (const h of hints) {
+  for (const h of [...hints, ...hints.flatMap(movidyNumericTitleVariants)]) {
     const clean = String(h || '')
       .replace(/\s*\([^)]*\)/g, '')
       .toLowerCase()
@@ -483,11 +503,10 @@ export async function resolveMovidyEmbedTrack(
 }
 
 export function parseMovidyHtmlMetadata(html: string): MovidyPageMetadata {
-  const isTvShow = html.includes('id="eps"');
-  const h2Match = html.match(/<h2>\s*Ver\s+([\s\S]*?)\s+Movidy\s*<\/h2>/i);
-  const cleanTitle = h2Match?.[1]
-    ? decodeBasicHtmlEntities(h2Match[1].replace(/<[^>]+>/g, '')).trim()
-    : '';
+  const isTvShow = /\bid\s*=\s*["']eps["']|\bclass\s*=\s*["'][^"']*\beps-list\b/i.test(html);
+  const heading = html.match(/<h[12]\b[^>]*>\s*Ver\s+([\s\S]*?)\s+Movidy\s*<\/h[12]>/i)?.[1];
+  const pageTitle = html.match(/<title\b[^>]*>\s*Ver\s+([^<]+?)\s*(?:[-|–]\s*)Movidy\s*<\/title>/i)?.[1];
+  const cleanTitle = decodeBasicHtmlEntities((heading || pageTitle || '').replace(/<[^>]+>/g, '')).trim();
 
   const numbersBlock =
     html.match(/<div\s+class="numbers">([\s\S]*?)<\/div>\s*<div\s+class="links">/i)?.[1] ||
@@ -541,17 +560,11 @@ export async function fetchMovidyPageMetadata(
     const cached = movidyPageMetaCache.get(cleanUrl);
     if (cached) return cached;
 
-    const html = await fetchMovidyWithMirrorFailover(cleanUrl, '/pelis/', 5000);
-
+    const html = await fetchMovidyWithMirrorFailover(cleanUrl, '/pelis/', 5000, (candidate) =>
+      Boolean(parseMovidyHtmlMetadata(candidate).cleanTitle)
+    );
     if (!html) return null;
-    if (/<title>\s*404|p[áa]gina no encontrada|not found<\/title>/i.test(html.slice(0, 1500))) {
-      return null;
-    }
-
     const meta = parseMovidyHtmlMetadata(html);
-    if (!meta.cleanTitle && !meta.isTvShow && !html.includes('play-url')) {
-      return null;
-    }
     movidyPageMetaCache.set(cleanUrl, meta);
     return meta;
   } catch {
@@ -568,7 +581,7 @@ function isolateMovidyEpisodeHtml(
 
   let workingHtml = html;
   const seasonStartRe = new RegExp(
-    `<(?:ul|div)[^>]*\\bdata-temp\\s*=\\s*["']${season}["'][^>]*>`,
+    `<(?:ul|div)[^>]*\\bdata-(?:temp|season)\\s*=\\s*["']0*${season}["'][^>]*>`,
     'i'
   );
   const seasonStartMatch = seasonStartRe.exec(workingHtml);
@@ -576,11 +589,26 @@ function isolateMovidyEpisodeHtml(
   if (seasonStartMatch) {
     const startIdx = seasonStartMatch.index + seasonStartMatch[0].length;
     const afterStart = workingHtml.slice(startIdx);
-    const nextSeasonMatch = /<(?:ul|div)[^>]*\bdata-temp\s*=\s*["']\d+["'][^>]*>|<\/ul>|id=["']comments["']/i.exec(
+    const nextSeasonMatch = /<(?:ul|div)[^>]*\bdata-(?:temp|season)\s*=\s*["']\d+["'][^>]*>|<\/ul>|id=["']comments["']/i.exec(
       afterStart
     );
     seasonSlice = nextSeasonMatch ? afterStart.slice(0, nextSeasonMatch.index) : afterStart.slice(0, 28000);
     workingHtml = seasonSlice;
+  }
+
+  if (!seasonSlice && /<(?:ul|div)[^>]*\bdata-(?:temp|season)\s*=\s*["']\d+["']/i.test(html)) return '';
+  // Without season containers, only a fully qualified episode label can identify the season.
+  const unscopedEpisode = new RegExp(`\\b(?:${season}x0*${episode}|s0*${season}e0*${episode})\\b`, 'i');
+  if (!seasonSlice) {
+    return [...html.matchAll(/<li\b[^>]*>[\s\S]*?<\/li>/gi)]
+      .map(match => match[0])
+      .find(item => {
+        const openingTag = item.slice(0, item.indexOf('>') + 1);
+        const explicitSeason = openingTag.match(/\bdata-(?:temp|season)\s*=\s*["'](\d+)["']/i)?.[1];
+        const explicitEpisode = openingTag.match(/\bdata-(?:num|ep|episode)\s*=\s*["'](\d+)["']/i)?.[1];
+        const matches = unscopedEpisode.test(item) || (Number(explicitSeason) === season && Number(explicitEpisode) === episode);
+        return matches && /\b(?:play-url|data-(?:url|embed))\b/i.test(item);
+      }) || '';
   }
 
   const explicitAttrPat = new RegExp(
@@ -592,7 +620,7 @@ function isolateMovidyEpisodeHtml(
     return explicitAttrMatch[0];
   }
 
-  // Movidy renders episodes as ordered <li> items inside <div class="eps-list" data-temp="S">
+  // Movidy renders episodes as ordered <li> items inside <div class="eps-list" data-(?:temp|season)="S">
   // with alt="Episodio N" or episode titles in <h3>...</h3> (which often omit "Episodio N").
   const liItems = [...workingHtml.matchAll(/<li\b[^>]*>[\s\S]*?<\/li>/gi)].map((m) => m[0]);
   if (liItems.length > 0) {
@@ -632,7 +660,7 @@ export function extractMovidyTracksFromHtml(
 ): TrackRecord[] {
   const scopedHtml = isolateMovidyEpisodeHtml(html, opts?.season, opts?.episode);
   const trackRegex =
-    /<(li|span|button|div)\b([^>]*\b(?:play-url|data-url|data-embed)\b[^>]*)>([\s\S]*?)<\/\1>/gi;
+    /<(li|span|button|div|a)\b([^>]*\b(?:play-url|data-url|data-embed)\b[^>]*)>([\s\S]*?)<\/\1>/gi;
   const rawTracks: TrackRecord[] = [];
   const tracksByUrl = new Map<string, TrackRecord>();
   let match: RegExpExecArray | null;
@@ -642,19 +670,22 @@ export function extractMovidyTracksFromHtml(
     const rawInnerHtml = String(match[3] || '').trim();
     const isPlayUrlNode = /\bplay-url\b/i.test(attrs) || /\bdata-(?:url|embed)\s*=/i.test(attrs);
     if (!isPlayUrlNode) continue;
-    const urlAttrMatch = attrs.match(/\bdata-(?:url|embed|src|link)\s*=\s*["']([^"']+)["']/i);
-    const dataUrl = String(urlAttrMatch?.[1] || '').trim();
-    if (!dataUrl || dataUrl.toLowerCase() === 'array') continue;
-
-    let testUrl = dataUrl;
-    if (!testUrl.startsWith('http')) {
+    const candidates = [...attrs.matchAll(/\bdata-(?:url|embed|src|link)\s*=\s*["']([^"']+)["']/gi)];
+    const urls = candidates.flatMap(([, value]) => {
+      const source = decodeBasicHtmlEntities(value).trim();
+      if (!source || /^array$/i.test(source)) return [];
+      const decoded = /^https?:\/\//i.test(source) ? source : Buffer.from(source, 'base64').toString('utf8').trim();
       try {
-        testUrl = Buffer.from(testUrl, 'base64').toString('utf8').trim();
+        const url = new URL(decoded);
+        return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password
+          ? [{ source, resolved: url.href }] : [];
       } catch {
-        continue;
+        return [];
       }
-    }
-    if (!testUrl.startsWith('http')) continue;
+    });
+    const first = urls[0];
+    if (!first) continue;
+    const { source: dataUrl, resolved: testUrl } = first;
 
     const lang = detectVodAudioFromMarkup(attrs, rawInnerHtml) || 'OTHER';
     const previous = tracksByUrl.get(testUrl);
@@ -734,43 +765,46 @@ export async function extractMovidyPageTracks(
     const cleanUrl = normalizeMovidyUrl(movidyVerUrl);
     if (!isMovidyVerUrl(cleanUrl)) return [];
 
-    const meta = await fetchMovidyPageMetadata(cleanUrl);
-    if (!meta || !meta.html) return [];
-
-    if (opts?.requireMovieOnly && meta.isTvShow) {
-      return [];
-    }
-
-    if (
-      opts &&
-      (opts.expectedYear ||
-        (opts.expectedTitleHints && opts.expectedTitleHints.length > 0) ||
-        opts.expectedDirector ||
-        opts.expectedRuntimeMin)
-    ) {
+    const slug = new URL(cleanUrl).pathname.split('/ver/')[1]?.split('/')[0] || 'movidy';
+    const readTracks = (meta: MovidyPageMetadata): TrackRecord[] => {
+      if (opts?.requireMovieOnly && meta.isTvShow) return [];
       const check = verifyMovidyMetaMatch(meta, {
-        titleHints: opts.expectedTitleHints || [],
-        expectedYear: opts.expectedYear,
-        expectedDirector: opts.expectedDirector,
-        expectedRuntimeMin: opts.expectedRuntimeMin,
-        expectedMediaType: opts.requireMovieOnly ? 'movie' : undefined,
+        titleHints: opts?.expectedTitleHints || [],
+        expectedYear: opts?.expectedYear,
+        expectedDirector: opts?.expectedDirector,
+        expectedRuntimeMin: opts?.expectedRuntimeMin,
+        expectedMediaType: opts?.requireMovieOnly ? 'movie' : opts?.season && opts?.episode ? 'tv' : undefined,
       });
-      if (!check.ok) {
-        return [];
-      }
+      return check.ok ? extractMovidyTracksFromHtml(meta.html, slug, opts) : [];
+    };
+
+    let tracks: TrackRecord[] = [];
+    let sawPlaceholder = false;
+    const cached = movidyPageMetaCache.get(cleanUrl);
+    const inspect = (meta: MovidyPageMetadata) => {
+      const episodeHtml = isolateMovidyEpisodeHtml(meta.html, opts?.season, opts?.episode);
+      sawPlaceholder ||= /\bdata-url\s*=\s*["']Array["']/i.test(episodeHtml);
+      return readTracks(meta);
+    };
+    if (cached) {
+      tracks = inspect(cached);
+      if (tracks.length) return tracks;
     }
 
-    const slug =
-      cleanUrl
-        .split('/ver/')[1]
-        ?.replace(/\//g, '')
-        .replace(/[^a-zA-Z0-9_-]/g, '') || 'movidy';
-
-    return extractMovidyTracksFromHtml(meta.html, slug, {
-      season: opts?.season,
-      episode: opts?.episode,
-      preferLang: opts?.preferLang,
+    // Race mirrors on valid tracks for this episode, not on the first HTTP 200.
+    const html = await fetchMovidyWithMirrorFailover(cleanUrl, '/pelis/', 4500, candidate => {
+      const meta = parseMovidyHtmlMetadata(candidate);
+      return Boolean(meta.cleanTitle && inspect(meta).length);
     });
+    if (html) {
+      const meta = parseMovidyHtmlMetadata(html);
+      movidyPageMetaCache.set(cleanUrl, meta);
+      return readTracks(meta);
+    }
+    if (sawPlaceholder) {
+      logger.info({ slug, season: opts?.season, episode: opts?.episode }, 'movidy_episode_placeholders_without_tracks');
+    }
+    return [];
   } catch (err) {
     logger.warn({ err }, 'extractMovidyPageTracks error');
     return [];
@@ -795,7 +829,8 @@ export async function findMovidyUrlByTitle(
       new Set([rawClean, clean, ...(opts?.titleHints || [])].map((s) => String(s || '').trim()).filter(Boolean))
     );
     const spanishHints = baseHints.flatMap((h) => generateSpanishTitleHints(h));
-    const allHints = Array.from(new Set([...baseHints, ...spanishHints].filter(Boolean)));
+    const numericHints = baseHints.flatMap(movidyNumericTitleVariants);
+    const allHints = Array.from(new Set([...baseHints, ...numericHints, ...spanishHints].filter(Boolean)));
 
     if (!queryTerm || queryTerm.length < 2 || allHints.length === 0) {
       return null;
@@ -803,6 +838,7 @@ export async function findMovidyUrlByTitle(
 
     const rawSearchPool = [
       ...baseHints.map((t) => String(t || '').replace(/\s*\([^)]*\)/g, '').trim()),
+      ...numericHints,
       ...spanishHints.map((t) => String(t || '').replace(/\s*\([^)]*\)/g, '').trim()),
     ].filter((s) => s && s.length >= 2);
 
@@ -832,7 +868,7 @@ export async function findMovidyUrlByTitle(
       const cards = parseMovidyCardsFromHtml(html, activeMovidyOrigin);
       for (const card of cards) {
         if (!card.movidyUrl || exactMatches.includes(card.movidyUrl)) continue;
-        if (!strictOnly || areTitlesStrictlyEqual(card.title, allHints)) {
+        if (!strictOnly || [card.title, card.originalTitle, card.altTitle].some(t => t && areTitlesStrictlyEqual(t, allHints))) {
           exactMatches.push(card.movidyUrl);
         }
       }
@@ -904,7 +940,8 @@ export async function findMovidyUrlByTitle(
     const fastSlugPromise = verifyCandidateList(slugCandidates);
 
     const containsMatch = (html: string, origin: string) =>
-      parseMovidyCardsFromHtml(html, origin).some(card => areTitlesStrictlyEqual(card.title, allHints));
+      parseMovidyCardsFromHtml(html, origin).some(card =>
+        [card.title, card.originalTitle, card.altTitle].some(title => title && areTitlesStrictlyEqual(title, allHints)));
     const searchHtmlPromise = Promise.all(
       searchTerms
         .slice(0, 2)
@@ -913,44 +950,46 @@ export async function findMovidyUrlByTitle(
         )
     );
 
-    const fastSlugHit = await fastSlugPromise;
-    if (fastSlugHit) {
-      movidyUrlLookupCache.set(lookupKey, { url: fastSlugHit, ts: Date.now() });
-      return fastSlugHit;
-    }
-
-    const firstHtmls = await searchHtmlPromise;
-    for (const html of firstHtmls) {
-      collectHits(html, true);
-    }
-
-    if (exactMatches.length === 0 && searchTerms.length > 2) {
-      const extraHtmls = await Promise.all(
-        searchTerms
-          .slice(2, 4)
-          .map((term) =>
-            fetchMovidyWithMirrorFailover(`/?s=${encodeURIComponent(term)}&_=${Date.now()}`, '/', 3000, containsMatch)
-          )
-      );
-      for (const html of extraHtmls) {
+    const searchForVerifiedResult = async (): Promise<string | null> => {
+      const firstHtmls = await searchHtmlPromise;
+      for (const html of firstHtmls) {
         collectHits(html, true);
       }
-    }
 
-    if (exactMatches.length === 0) {
-      const prefix = queryTerm.split(/[:\-\u2013]/)[0]?.trim();
-      if (prefix && prefix.length >= 3 && !seenTerms.has(prefix.toLowerCase())) {
-        const html = await fetchMovidyWithMirrorFailover(
-          `/?s=${encodeURIComponent(prefix)}&_=${Date.now()}`,
-          '/',
-          2500
+      if (exactMatches.length === 0 && searchTerms.length > 2) {
+        const extraHtmls = await Promise.all(
+          searchTerms
+            .slice(2, 4)
+            .map((term) =>
+              fetchMovidyWithMirrorFailover(`/?s=${encodeURIComponent(term)}&_=${Date.now()}`, '/', 3000, containsMatch)
+            )
         );
-        collectHits(html, !expectedYear);
+        for (const html of extraHtmls) {
+          collectHits(html, true);
+        }
       }
-    }
 
-    const resolvedUrl =
-      exactMatches.length > 0 ? await verifyCandidateList(exactMatches.slice(0, 4)) : null;
+      if (exactMatches.length === 0) {
+        const prefix = queryTerm.split(/[:\-\u2013]/)[0]?.trim();
+        if (prefix && prefix.length >= 3 && !seenTerms.has(prefix.toLowerCase())) {
+          const html = await fetchMovidyWithMirrorFailover(
+            `/?s=${encodeURIComponent(prefix)}&_=${Date.now()}`,
+            '/',
+            2500
+          );
+          collectHits(html, !expectedYear);
+        }
+      }
+
+      return exactMatches.length ? verifyCandidateList(exactMatches.slice(0, 4)) : null;
+    };
+    const resolvedUrl = await Promise.any(
+      [fastSlugPromise, searchForVerifiedResult()].map(async job => {
+        const match = await job;
+        if (!match) throw new Error('movidy_title_not_found');
+        return match;
+      })
+    ).catch(() => null);
     // Never cache negative (null) lookups so transient upstream slowness cannot cause 3-minute false negatives
     if (resolvedUrl) {
       movidyUrlLookupCache.set(lookupKey, { url: resolvedUrl, ts: Date.now() });
