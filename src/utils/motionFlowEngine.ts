@@ -67,7 +67,6 @@ const REVEAL_SELECTOR = [
   '.rtv-world-tile',
   '.nc-game-card',
   '.rtv-track-row',
-  '.cs-panel',
   '.rtv-readable-footer',
 ].join(',');
 
@@ -162,6 +161,8 @@ export function initMotionFlowEngine(): () => void {
   let pointerRaf: number | null = null;
   let pendingPointer: { x: number; y: number; target: EventTarget | null } | null = null;
   let scrollRaf: number | null = null;
+  let lastScrollProgress = -1;
+  let pressStart: { x: number; y: number; scrolled: boolean } | null = null;
   const releaseTimers = new WeakMap<HTMLElement, number>();
   const observedSet = new WeakSet<Element>();
 
@@ -289,8 +290,20 @@ export function initMotionFlowEngine(): () => void {
     }
   };
 
+  const onPointerDown = (e: PointerEvent) => {
+    pressStart = { x: e.clientX, y: e.clientY, scrolled: false };
+  };
+
   const onPointerUp = (e: PointerEvent) => {
+    const start = pressStart;
+    pressStart = null;
     if (isMotionDisabled()) return;
+    if (start) {
+      if (start.scrolled) return;
+      const dx = e.clientX - start.x;
+      const dy = e.clientY - start.y;
+      if (dx * dx + dy * dy > 64) return;
+    }
     const target = e.target instanceof Element ? e.target.closest(RELEASE_SELECTOR) : null;
     if (!(target instanceof HTMLElement)) return;
     if (target.hasAttribute('disabled') || target.getAttribute('aria-disabled') === 'true') return;
@@ -308,6 +321,7 @@ export function initMotionFlowEngine(): () => void {
   };
 
   const onScrollCapture = (e: Event) => {
+    if (pressStart) pressStart.scrolled = true;
     if (scrollRaf !== null) return;
     const scroller = e.target;
     scrollRaf = window.requestAnimationFrame(() => {
@@ -333,18 +347,24 @@ export function initMotionFlowEngine(): () => void {
       } else {
         return;
       }
-      document.documentElement.style.setProperty('--mf-scroll-progress', String(progress));
+      if (Math.abs(progress - lastScrollProgress) < 0.002) return;
+      lastScrollProgress = progress;
+      const header = document.querySelector('.rtv-premium-header');
+      if (header instanceof HTMLElement) {
+        header.style.setProperty('--mf-scroll-progress', String(progress));
+      }
     });
   };
 
   const onResetAll = () => {
+    pressStart = null;
     resetMagnetic(activeMagneticEl);
     resetTilt(activeTiltEl);
     activeMagneticEl = null;
     activeTiltEl = null;
   };
 
-  document.documentElement.style.setProperty('--mf-scroll-progress', '0');
+  document.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
   document.addEventListener('pointermove', onPointerMove, { passive: true });
   document.addEventListener('pointerup', onPointerUp, { passive: true, capture: true });
   document.addEventListener('scroll', onScrollCapture, { passive: true, capture: true });
@@ -358,6 +378,7 @@ export function initMotionFlowEngine(): () => void {
     intersectionObserver?.disconnect();
     mutationObserver?.disconnect();
     onResetAll();
+    document.removeEventListener('pointerdown', onPointerDown, { capture: true });
     document.removeEventListener('pointermove', onPointerMove);
     document.removeEventListener('pointerup', onPointerUp, { capture: true });
     document.removeEventListener('scroll', onScrollCapture, { capture: true });

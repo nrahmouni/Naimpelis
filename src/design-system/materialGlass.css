@@ -528,6 +528,14 @@ header.rtv-premium-header[data-scrolled="true"] {
 }
 
 @media (max-width: 767px) {
+  :root,
+  :root[data-liquid-engine="svg-refract"] {
+    --mg-backdrop-chrome: blur(16px) saturate(180%) contrast(1.04);
+    --mg-backdrop-dock: blur(18px) saturate(185%) contrast(1.04);
+    --mg-backdrop-md: blur(16px) saturate(175%);
+    --mg-backdrop-sm: blur(12px) saturate(165%);
+  }
+
   .rtv-premium-bottom-nav,
   .rtv-premium-bottom-nav.rtv-floating-tabs,
   .rtv-premium-header,
@@ -542,8 +550,8 @@ header.rtv-premium-header[data-scrolled="true"] {
   .rtv-player-actions,
   .rtv-player-options-dialog,
   .rtv-consent {
-    -webkit-backdrop-filter: blur(22px) saturate(195%) contrast(1.05) !important;
-    backdrop-filter: blur(22px) saturate(195%) contrast(1.05) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(185%) contrast(1.04) !important;
+    backdrop-filter: blur(18px) saturate(185%) contrast(1.04) !important;
   }
 
   .rtv-premium-bottom-nav.rtv-floating-tabs {
@@ -1090,8 +1098,6 @@ header.rtv-premium-header[data-scrolled="true"] {
   background: var(--mg-fill-input) !important;
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.26), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
-  -webkit-backdrop-filter: blur(12px) saturate(160%);
-  backdrop-filter: blur(12px) saturate(160%);
 }
 
 :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), select, textarea):not(.bg-transparent):focus {
@@ -1295,10 +1301,30 @@ body > div[class*="fixed"] > div[class*="rounded-"][class*="border"][class*="bg-
   box-shadow: var(--mg-bevel-lg) !important;
 }
 
-/* ---------- 13. World Entry Animation ---------- */
+/* ---------- 13. World Entry Animation & Mobile Scroll Stability ---------- */
 @media (prefers-reduced-motion: no-preference) {
   :is(.rtv-home-editorial, .rtv-cine-world, .rtv-live-world, .rtv-broadcast-world, .rtv-music-home, .rtv-games-world, .rtv-more-hub, .cs-studio) {
-    animation: mg-glass-enter 280ms var(--mg-spring-calm) both;
+    animation: mg-glass-enter 280ms var(--mg-spring-calm) backwards;
+  }
+}
+
+/* Mobile Chromium GPU tile-stability: reserve live backdrop-filter for floating chrome/sheets/HUD, never giant scrolling body panels */
+@media (max-width: 767px) {
+  .cs-panel,
+  .cs-output-card,
+  .rtv-studio-review,
+  .rtv-studio-tool,
+  .rtv-studio-checks article,
+  .rtv-studio-beats article,
+  .rtv-home-world-card,
+  .rtv-match-card,
+  .nc-game-card,
+  .rtv-world-tile,
+  .rtv-more-hub section button,
+  [data-clean-vod-root="true"] section,
+  [data-clean-vod-root="true"] aside {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
   }
 }
 

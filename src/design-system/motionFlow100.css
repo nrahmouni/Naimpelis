@@ -248,36 +248,36 @@
 
   /* ---- 01–10 · Worlds, Views & Hero Flow ---- */
   :root:not([data-lite="true"]) .rtv-home-content {
-    animation: mf-01-world-fade-lift 340ms var(--mf-ease-silk) both;
+    animation: mf-01-world-fade-lift 340ms var(--mf-ease-silk) backwards;
   }
 
   :root:not([data-lite="true"]) .rtv-cine-world {
-    animation: mf-02-world-silk-glide 340ms var(--mf-ease-silk) both;
+    animation: mf-02-world-silk-glide 340ms var(--mf-ease-silk) backwards;
   }
 
   :root:not([data-lite="true"]) :is(.rtv-home-editorial, .rtv-live-world, .rtv-broadcast-world, .rtv-more-hub) {
-    animation: mf-03-world-depth-rise 360ms var(--mf-ease-silk) both;
+    animation: mf-03-world-depth-rise 360ms var(--mf-ease-silk) backwards;
   }
 
   :root:not([data-lite="true"]) .rtv-music-home {
-    animation: mf-04-world-zoom-settle 340ms var(--mf-ease-silk) both;
+    animation: mf-04-world-zoom-settle 340ms var(--mf-ease-silk) backwards;
   }
 
   :root:not([data-lite="true"]) .rtv-games-world {
-    animation: mf-05-world-iris-open 380ms var(--mf-ease-silk) both;
+    animation: mf-05-world-iris-open 380ms var(--mf-ease-silk) backwards;
   }
 
   :root:not([data-lite="true"]) :is(.rtv-trailer-stage, .rtv-readable-footer) {
-    animation: mf-06-world-curtain-up 340ms var(--mf-ease-silk) both;
+    animation: mf-06-world-curtain-up 340ms var(--mf-ease-silk) backwards;
   }
 
   :root:not([data-lite="true"]) .rtv-premium-header {
-    animation: mf-07-horizon-settle var(--mf-dur-md) var(--mf-ease-silk) both;
+    animation: mf-07-horizon-settle var(--mf-dur-md) var(--mf-ease-silk) backwards;
   }
 
   :root:not([data-lite="true"]) .rtv-home-hero > div:first-child > img,
   :root:not([data-lite="true"]) .rtv-cine-feature-art {
-    animation: mf-08-hero-drift 1.05s var(--mf-ease-silk) both;
+    animation: mf-08-hero-drift 1.05s var(--mf-ease-silk) backwards;
   }
 
   :root:not([data-lite="true"]) .rtv-hero-featured-poster:hover,
@@ -286,7 +286,7 @@
   }
 
   /* ---- 11–20 · Navigation & Chrome Micro-Motions ---- */
-  :root:not([data-lite="true"]) .rtv-premium-header[data-scrolled="true"] {
+  :root:not([data-lite="true"]) .rtv-premium-header:hover {
     background-size: 200% 100%;
     animation: mf-11-header-sheen 2.4s var(--mf-ease-silk) 1;
   }
@@ -635,11 +635,14 @@
   }
 
   /* ---- 91–100 · Ambient Glass, Loading, Studios & Cine Puro ---- */
-  :root:not([data-lite="true"]) .rtv-app-shell::before,
-  :root:not([data-lite="true"]) [data-clean-vod-root="true"]::before {
-    animation:
-      mf-91-caustic-drift 18s ease-in-out infinite,
-      mf-92-aurora-silk 12s ease-in-out infinite;
+  /* Keep fixed ambient backdrop static on mobile/touch to avoid backdrop-filter tile flicker during scroll */
+  @media (min-width: 768px) and (hover: hover) {
+    :root:not([data-lite="true"]) .rtv-app-shell::before,
+    :root:not([data-lite="true"]) [data-clean-vod-root="true"]::before {
+      animation:
+        mf-91-caustic-drift 18s ease-in-out infinite,
+        mf-92-aurora-silk 12s ease-in-out infinite;
+    }
   }
 
   body.rtv-video-playing .rtv-app-shell::before {
@@ -663,7 +666,7 @@
 
   :root:not([data-lite="true"]) .cs-studio,
   :root:not([data-lite="true"]) .cs-panel {
-    animation: mf-96-studio-beat 300ms var(--mf-ease-silk) both;
+    animation: mf-96-studio-beat 300ms var(--mf-ease-silk) backwards;
   }
 
   :root:not([data-lite="true"]) .cs-dropzone:hover {
@@ -678,11 +681,11 @@
 
   :root:not([data-lite="true"]) .cs-status-done,
   :root:not([data-lite="true"]) .rtv-success-spark {
-    animation: mf-99-success-spark 360ms var(--mf-spring-linear) both;
+    animation: mf-99-success-spark 360ms var(--mf-spring-linear) backwards;
   }
 
   :root:not([data-lite="true"]) [data-clean-vod-root="true"] {
-    animation: mf-100-ambient-settle 340ms var(--mf-ease-silk) both;
+    animation: mf-100-ambient-settle 340ms var(--mf-ease-silk) backwards;
   }
 }
 
