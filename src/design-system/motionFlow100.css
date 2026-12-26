@@ -1,0 +1,712 @@
+/* ==========================================================================
+   RIFFANTV × MOTIONFLOW 100 — COMPLETE APPLIED CHOREOGRAPHY SYSTEM
+   Grounded in open-source motion architecture:
+   - ibelick/motion-primitives (Magnetic, Tilt, InView, AnimatedGroup)
+   - imskyleen/animate-ui (Spring Hover, Tap Release, Drawers, Sheets)
+   - magicuidesign/magicui (Specular Beams, Bento Sheen, Border Glow)
+   - emilkowalski/skills & animations.dev (GPU composite-only, <300ms tactile
+     snappiness, CSS linear() physical springs, interruptible curves)
+
+   ALL 100 distinct keyframes (mf-01 through mf-100) are declared AND actively
+   wired onto live RiffanTV UI elements. Strictly honors prefers-reduced-motion,
+   data-reduced-motion="true", data-lite="true", and video playback performance.
+   ========================================================================== */
+
+:root {
+  --mf-ease-silk: cubic-bezier(0.22, 1, 0.36, 1);
+  --mf-ease-spring: cubic-bezier(0.34, 1.48, 0.64, 1);
+  --mf-ease-bounce: cubic-bezier(0.18, 1.62, 0.42, 1);
+  --mf-ease-flow: cubic-bezier(0.4, 0, 0.2, 1);
+  --mf-spring-linear: var(--mf-ease-spring);
+  --mf-spring-snappy: var(--mf-ease-spring);
+  --mf-spring-gentle: var(--mf-ease-silk);
+  --mf-dur-xs: 150ms;
+  --mf-dur-sm: 230ms;
+  --mf-dur-md: 340ms;
+  --mf-dur-lg: 520ms;
+  --mf-scroll-progress: 0;
+}
+
+@supports (animation-timing-function: linear(0, 1)) {
+  :root {
+    /* True underdamped physical spring curves (CSS linear() spring approximation) */
+    --mf-spring-linear: linear(
+      0, 0.009, 0.035 2.1%, 0.141, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%,
+      1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%,
+      1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%,
+      0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1
+    );
+    --mf-spring-snappy: linear(
+      0, 0.012, 0.049 2%, 0.194 4.3%, 0.802 11.4%, 1.015 15.6%, 1.091 19.3%,
+      1.102 22.8%, 1.073 27.6%, 1.012 35.1%, 0.986 42.1%, 0.993 52.8%,
+      1.002 66.2%, 1
+    );
+    --mf-spring-gentle: linear(
+      0, 0.006, 0.025 2.8%, 0.101 6.1%, 0.539 18.9%, 0.721 25.3%,
+      0.849 31.5%, 0.937 38.1%, 0.968 41.8%, 0.991 45.7%, 1.006 50.1%,
+      1.015 55%, 1.017 63.9%, 1.001 85.6%, 1
+    );
+  }
+}
+
+/* ==========================================================================
+   01–10 · World, View & Scroll-Reveal Flow Transitions
+   ========================================================================== */
+@keyframes mf-01-world-fade-lift { from { opacity: 0; transform: translate3d(0, 12px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes mf-02-world-silk-glide { from { opacity: 0; transform: translate3d(-10px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes mf-03-world-depth-rise { from { opacity: 0; transform: translate3d(0, 16px, 0) scale(0.988); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
+@keyframes mf-04-world-zoom-settle { from { opacity: 0; transform: scale(1.024); } to { opacity: 1; transform: scale(1); } }
+@keyframes mf-05-world-iris-open { from { opacity: 0; clip-path: inset(2% 2% 2% 2% round 22px); } to { opacity: 1; clip-path: inset(0 0 0 0 round 0); } }
+@keyframes mf-06-world-curtain-up { from { opacity: 0; clip-path: inset(8% 0 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
+@keyframes mf-07-horizon-settle { from { opacity: 0; transform: translate3d(0, -8px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes mf-08-hero-drift { from { transform: scale(1.04) translate3d(0, 4px, 0); } to { transform: scale(1) translate3d(0, 0, 0); } }
+@keyframes mf-09-parallax-breathe { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(0, -3px, 0) scale(1.012); } }
+@keyframes mf-10-section-stagger { from { opacity: 0; transform: translate3d(0, 14px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+
+/* ==========================================================================
+   11–20 · Navigation, Header, Rail, Drawer & Mobile Dock Micro-Motions
+   ========================================================================== */
+@keyframes mf-11-header-sheen { 0% { background-position: -120% 0; } 100% { background-position: 220% 0; } }
+@keyframes mf-12-rail-icon-nudge { 0% { transform: scale(1); } 45% { transform: scale(1.16) rotate(-4deg); } 100% { transform: scale(1) rotate(0); } }
+@keyframes mf-13-rail-toggle-turn { from { transform: rotate(-90deg) scale(0.86); } to { transform: rotate(0) scale(1); } }
+@keyframes mf-14-tab-pill-pop { from { opacity: 0.65; transform: scale(0.93); } to { opacity: 1; transform: scale(1); } }
+@keyframes mf-15-active-dot-pop { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes mf-16-drawer-glide { from { opacity: 0; transform: translate3d(-22px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes mf-17-dock-float-in { from { opacity: 0; transform: translate3d(0, 20px, 0) scale(0.96); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
+@keyframes mf-18-nav-icon-hop { 0% { transform: translateY(0); } 40% { transform: translateY(-3px) scale(1.1); } 100% { transform: translateY(0) scale(1); } }
+@keyframes mf-19-logo-glint { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.18) drop-shadow(0 0 8px rgba(167, 139, 250, 0.35)); } }
+@keyframes mf-20-badge-pop { 0% { transform: scale(0.65); opacity: 0; } 70% { transform: scale(1.14); } 100% { transform: scale(1); opacity: 1; } }
+
+/* ==========================================================================
+   21–30 · Buttons, CTAs, Magnetic Pull & PressSpring Rebound
+   ========================================================================== */
+@keyframes mf-21-specular-sweep { from { transform: translateX(-120%) skewX(-18deg); } to { transform: translateX(220%) skewX(-18deg); } }
+@keyframes mf-22-cta-aura { 0%, 100% { box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48), 0 0 16px rgba(255, 255, 255, 0.10); } 50% { box-shadow: 0 14px 36px rgba(0, 0, 0, 0.54), 0 0 26px rgba(196, 181, 253, 0.24); } }
+@keyframes mf-23-press-squash { 0% { transform: scale(1); } 100% { transform: scale(0.965); } }
+@keyframes mf-24-release-rebound { 0% { transform: scale(0.965); } 52% { transform: scale(1.028); } 100% { transform: scale(1); } }
+@keyframes mf-25-ripple-bloom { from { transform: translate(-50%, -50%) scale(0); opacity: 0.44; } to { transform: translate(-50%, -50%) scale(2.3); opacity: 0; } }
+@keyframes mf-26-focus-bloom { from { outline-offset: 6px; opacity: 0.72; } to { outline-offset: 2px; opacity: 1; } }
+@keyframes mf-27-icon-spin-soft { from { transform: rotate(0deg); } to { transform: rotate(180deg); } }
+@keyframes mf-28-arrow-glide { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(3px); } }
+@keyframes mf-29-btn-lift { from { transform: translateY(0); } to { transform: translateY(-2px); } }
+@keyframes mf-30-soft-shimmer { 0%, 100% { opacity: 0.78; } 50% { opacity: 1; } }
+
+/* ==========================================================================
+   31–40 · Long-Press & Liquid Lens Optical FX
+   ========================================================================== */
+@keyframes mf-31-caustic-ring { 0% { transform: translate(-50%, -50%) scale(0.28); opacity: 0; } 40% { opacity: 0.9; } 100% { transform: translate(-50%, -50%) scale(1.36); opacity: 0; } }
+@keyframes mf-32-lens-inflate { from { transform: scale(1); } to { transform: scale(1.032); } }
+@keyframes mf-33-prism-border { 0%, 100% { border-color: rgba(255, 255, 255, 0.36); } 33% { border-color: rgba(196, 181, 253, 0.56); } 66% { border-color: rgba(125, 211, 252, 0.52); } }
+@keyframes mf-34-hold-breathe { 0%, 100% { filter: brightness(1.06) saturate(1.1); } 50% { filter: brightness(1.14) saturate(1.2); } }
+@keyframes mf-35-jelly-settle { 0% { transform: scale(1.035, 0.968); } 45% { transform: scale(0.986, 1.018); } 100% { transform: scale(1, 1); } }
+@keyframes mf-36-crystal-glint { 0% { opacity: 0; transform: translateX(-80%); } 45% { opacity: 0.52; } 100% { opacity: 0; transform: translateX(120%); } }
+@keyframes mf-37-shockwave { from { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.28); } to { box-shadow: 0 0 0 16px rgba(255, 255, 255, 0); } }
+@keyframes mf-38-magnetic-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes mf-39-charge-pulse { from { opacity: 0.3; } to { opacity: 0.88; } }
+@keyframes mf-40-lens-dissolve { from { opacity: 0.65; transform: scale(1.03); } to { opacity: 0; transform: scale(1.16); } }
+
+/* ==========================================================================
+   41–50 · Cards, 3D Tilt, Posters & Editorial Rails
+   ========================================================================== */
+@keyframes mf-41-poster-rise { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, -4px, 0); } }
+@keyframes mf-42-poster-zoom { from { transform: scale(1); } to { transform: scale(1.052); } }
+@keyframes mf-43-card-sheen { from { transform: translateX(-140%) rotate(18deg); } to { transform: translateX(240%) rotate(18deg); } }
+@keyframes mf-44-heart-pop { 0% { transform: scale(1); } 40% { transform: scale(1.3); } 70% { transform: scale(0.92); } 100% { transform: scale(1); } }
+@keyframes mf-45-rank-glow { 0%, 100% { opacity: 0.9; filter: brightness(1); } 50% { opacity: 1; filter: brightness(1.14); } }
+@keyframes mf-46-card-enter { from { opacity: 0; transform: translate3d(0, 14px, 0) scale(0.982); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
+@keyframes mf-47-progress-glide { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes mf-48-overlay-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mf-49-caption-lift { from { opacity: 0.76; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes mf-50-rail-hint { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(4px); } }
+
+/* ==========================================================================
+   51–60 · Video Player HUD, Media Transport & Scrubber Flow
+   ========================================================================== */
+@keyframes mf-51-play-pop { 0% { transform: scale(0.88); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
+@keyframes mf-52-seek-halo { 0%, 100% { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.56), 0 0 0 0 rgba(255, 255, 255, 0.35); } 50% { box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6), 0 0 0 7px rgba(255, 255, 255, 0); } }
+@keyframes mf-53-osd-slide-down { from { opacity: 0; transform: translate3d(0, -10px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes mf-54-dock-slide-up { from { opacity: 0; transform: translate3d(0, 14px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes mf-55-title-pill-in { from { opacity: 0; transform: translate3d(-12px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes mf-56-buffer-spin { to { transform: rotate(360deg); } }
+@keyframes mf-57-live-heartbeat { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.26); opacity: 0.72; } }
+@keyframes mf-58-volume-wave { 0%, 100% { transform: scaleY(0.55); } 50% { transform: scaleY(1); } }
+@keyframes mf-59-lock-jiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
+@keyframes mf-60-tooltip-pop { from { opacity: 0; transform: translate3d(-50%, 6px, 0) scale(0.92); } to { opacity: 1; transform: translate3d(-50%, 0, 0) scale(1); } }
+
+/* ==========================================================================
+   61–70 · Music World, Audio-Reactive & Spotify Player Bar
+   ========================================================================== */
+@keyframes mf-61-eq-a { 0%, 100% { transform: scaleY(0.32); } 50% { transform: scaleY(1); } }
+@keyframes mf-62-eq-b { 0%, 100% { transform: scaleY(0.86); } 50% { transform: scaleY(0.28); } }
+@keyframes mf-63-eq-c { 0%, 100% { transform: scaleY(0.45); } 45% { transform: scaleY(0.96); } }
+@keyframes mf-64-eq-d { 0%, 100% { transform: scaleY(0.7); } 55% { transform: scaleY(0.25); } }
+@keyframes mf-65-vinyl-drift { to { transform: rotate(360deg); } }
+@keyframes mf-66-track-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes mf-67-play-ring { from { transform: scale(0.92); opacity: 0.72; } to { transform: scale(1.42); opacity: 0; } }
+@keyframes mf-68-note-float { 0% { transform: translateY(0); opacity: 0.85; } 100% { transform: translateY(-5px); opacity: 1; } }
+@keyframes mf-69-music-bar-rise { from { opacity: 0; transform: translate3d(0, 18px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes mf-70-radio-wave { 0%, 100% { opacity: 0.5; transform: scale(0.96); } 50% { opacity: 1; transform: scale(1.04); } }
+
+/* ==========================================================================
+   71–80 · Sports, Live TV, EPG & Broadcast Flow
+   ========================================================================== */
+@keyframes mf-71-score-pop { 0% { transform: scale(0.9); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
+@keyframes mf-72-match-sheen { from { transform: translateX(-120%); } to { transform: translateX(220%); } }
+@keyframes mf-73-live-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(229, 9, 20, 0.34); } 50% { box-shadow: 0 0 0 6px rgba(229, 9, 20, 0); } }
+@keyframes mf-74-now-line { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
+@keyframes mf-75-channel-active { 0%, 100% { border-color: rgba(248, 113, 113, 0.42); } 50% { border-color: rgba(248, 113, 113, 0.78); } }
+@keyframes mf-76-chip-bounce { 0% { transform: scale(0.95); } 60% { transform: scale(1.04); } 100% { transform: scale(1); } }
+@keyframes mf-77-goal-flare { 0% { opacity: 0; transform: scale(0.84); } 35% { opacity: 1; } 100% { opacity: 0; transform: scale(1.28); } }
+@keyframes mf-78-epg-glide { from { opacity: 0; transform: translate3d(8px, 0, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes mf-79-dial-turn { from { transform: rotate(-16deg); } to { transform: rotate(0); } }
+@keyframes mf-80-standby-breathe { 0%, 100% { opacity: 0.68; } 50% { opacity: 1; } }
+
+/* ==========================================================================
+   81–90 · Modals, Sheets, Command Search, Forms & Toasts
+   ========================================================================== */
+@keyframes mf-81-sheet-spring-up { from { opacity: 0; transform: translate3d(0, 28px, 0) scale(0.985); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
+@keyframes mf-82-modal-crystal-in { from { opacity: 0; transform: scale(0.94) translate3d(0, 10px, 0); } to { opacity: 1; transform: scale(1) translate3d(0, 0, 0); } }
+@keyframes mf-83-mist-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes mf-84-input-focus-glow { from { box-shadow: 0 0 0 0 rgba(167, 139, 250, 0.36); } to { box-shadow: 0 0 0 3px rgba(145, 70, 255, 0.18); } }
+@keyframes mf-85-switch-pop { 0% { transform: scale(0.92); } 60% { transform: scale(1.07); } 100% { transform: scale(1); } }
+@keyframes mf-86-check-pop { 0% { transform: scale(0.55); opacity: 0; } 70% { transform: scale(1.16); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes mf-87-result-cascade { from { opacity: 0; transform: translate3d(0, 8px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes mf-88-toast-slide { from { opacity: 0; transform: translate3d(16px, 0, 0) scale(0.95); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }
+@keyframes mf-89-tooltip-float { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes mf-90-error-shake { 0%, 100% { transform: translateX(0); } 22% { transform: translateX(-5px); } 55% { transform: translateX(5px); } 82% { transform: translateX(-2px); } }
+
+/* ==========================================================================
+   91–100 · Ambient Glass, Loading, Studios & Cine Puro Flow
+   ========================================================================== */
+@keyframes mf-91-caustic-drift { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(1.6%, -1.4%, 0) scale(1.03); } }
+@keyframes mf-92-aurora-silk { 0%, 100% { opacity: 0.74; } 50% { opacity: 0.96; } }
+@keyframes mf-93-specular-beam { 0% { transform: translateX(-140%); opacity: 0; } 45% { opacity: 0.28; } 100% { transform: translateX(180%); opacity: 0; } }
+@keyframes mf-94-skeleton-velvet { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+@keyframes mf-95-spinner-prism { to { transform: rotate(360deg); } }
+@keyframes mf-96-studio-beat { from { opacity: 0; transform: translate3d(0, 10px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes mf-97-dropzone-breathe { 0%, 100% { border-color: rgba(255, 255, 255, 0.16); } 50% { border-color: rgba(196, 181, 253, 0.44); } }
+@keyframes mf-98-liquid-progress { 0% { background-position: 0% 50%; } 100% { background-position: 200% 50%; } }
+@keyframes mf-99-success-spark { 0% { transform: scale(0.76); opacity: 0; } 55% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes mf-100-ambient-settle { from { opacity: 0; filter: saturate(0.92); } to { opacity: 1; filter: saturate(1); } }
+
+/* ==========================================================================
+   APPLIED CHOREOGRAPHY — ALL 100 ANIMATIONS + MOTIONFLOW ENGINE BINDINGS
+   ========================================================================== */
+@media (prefers-reduced-motion: no-preference) {
+  /* ---- MotionFlow Engine: Header Scroll-Progress Hairline ---- */
+  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) .rtv-premium-header::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 1.5px;
+    pointer-events: none;
+    background: linear-gradient(
+      90deg,
+      rgba(167, 139, 250, 0.18) 0%,
+      rgba(196, 181, 253, 0.82) 52%,
+      rgba(125, 211, 252, 0.92) 100%
+    );
+    transform-origin: left center;
+    transform: scaleX(var(--mf-scroll-progress, 0));
+    opacity: clamp(0, calc(var(--mf-scroll-progress, 0) * 18), 0.92);
+    transition: transform 90ms linear, opacity 180ms ease;
+  }
+
+  /* ---- MotionFlow Engine: InView Viewport Scroll-Reveal Choreography ---- */
+  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-inview="pending"] {
+    opacity: 0.01;
+    transform: translate3d(0, 14px, 0);
+  }
+
+  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-inview="true"] {
+    animation-name: mf-10-section-stagger;
+    animation-duration: 360ms;
+    animation-timing-function: var(--mf-spring-gentle);
+    animation-delay: calc(var(--mf-stagger, 0) * 42ms);
+    animation-fill-mode: backwards;
+  }
+
+  /* ---- MotionFlow Engine: Fine-Pointer Magnetic Micro-Pull & 3D Optical Tilt ---- */
+  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-magnetic-active="true"]:not([data-mg-pressing="true"]):not([data-mg-longpress="true"]):not(:disabled) {
+    translate: var(--mf-mx, 0px) var(--mf-my, 0px);
+    transition: translate 140ms var(--mf-ease-silk), transform 180ms var(--mf-ease-silk);
+    will-change: translate, transform;
+  }
+
+  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-tilt-active="true"]:not([data-mg-pressing="true"]):not([data-mg-longpress="true"]) {
+    transform: perspective(900px) rotateX(var(--mf-rx, 0deg)) rotateY(var(--mf-ry, 0deg)) translate3d(0, -2px, 0) !important;
+    transition: transform 150ms var(--mf-ease-silk);
+    will-change: transform;
+  }
+
+  /* ---- MotionFlow Engine: Tactile Spring Release Rebound (mf-24) ---- */
+  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-released="true"]:not(:disabled):not([data-mg-pressing="true"]):not([data-mg-longpress="true"]) {
+    animation: mf-24-release-rebound 280ms var(--mf-spring-snappy);
+  }
+
+  /* ---- 01–10 · Worlds, Views & Hero Flow ---- */
+  :root:not([data-lite="true"]) .rtv-home-content {
+    animation: mf-01-world-fade-lift 340ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-cine-world {
+    animation: mf-02-world-silk-glide 340ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) :is(.rtv-home-editorial, .rtv-live-world, .rtv-broadcast-world, .rtv-more-hub) {
+    animation: mf-03-world-depth-rise 360ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-music-home {
+    animation: mf-04-world-zoom-settle 340ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-games-world {
+    animation: mf-05-world-iris-open 380ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) :is(.rtv-trailer-stage, .rtv-readable-footer) {
+    animation: mf-06-world-curtain-up 340ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-premium-header {
+    animation: mf-07-horizon-settle var(--mf-dur-md) var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-home-hero > div:first-child > img,
+  :root:not([data-lite="true"]) .rtv-cine-feature-art {
+    animation: mf-08-hero-drift 1.05s var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-hero-featured-poster:hover,
+  :root:not([data-lite="true"]) .rtv-cine-feature-frame:hover {
+    animation: mf-09-parallax-breathe 3.8s ease-in-out infinite;
+  }
+
+  /* ---- 11–20 · Navigation & Chrome Micro-Motions ---- */
+  :root:not([data-lite="true"]) .rtv-premium-header[data-scrolled="true"] {
+    background-size: 200% 100%;
+    animation: mf-11-header-sheen 2.4s var(--mf-ease-silk) 1;
+  }
+
+  :root:not([data-lite="true"]) .rtv-rail-group :is(a, button):hover svg {
+    animation: mf-12-rail-icon-nudge 320ms var(--mf-spring-snappy);
+  }
+
+  :root:not([data-lite="true"]) .rtv-rail-toggle:active svg {
+    animation: mf-13-rail-toggle-turn 260ms var(--mf-spring-snappy);
+  }
+
+  :root:not([data-lite="true"]) .rtv-desktop-tabs a[aria-current="page"],
+  :root:not([data-lite="true"]) .rtv-segmented button[aria-pressed="true"],
+  :root:not([data-lite="true"]) .rtv-segmented button[aria-selected="true"] {
+    animation: mf-14-tab-pill-pop 240ms var(--mf-spring-snappy);
+  }
+
+  :root:not([data-lite="true"]) .rtv-nav-active-dot,
+  :root:not([data-lite="true"]) .rtv-rail-item[aria-current="page"]::before {
+    animation: mf-15-active-dot-pop 260ms var(--mf-spring-snappy) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-nav-drawer {
+    animation: mf-16-drawer-glide 280ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-premium-bottom-nav.rtv-floating-tabs {
+    animation: mf-17-dock-float-in 380ms var(--mf-spring-linear) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-premium-bottom-nav :is(button, a)[aria-current="page"] svg {
+    animation: mf-18-nav-icon-hop 360ms var(--mf-spring-snappy);
+  }
+
+  :root:not([data-lite="true"]) .rtv-premium-header .rtv-brand-word:hover {
+    animation: mf-19-logo-glint 1.1s ease-in-out;
+  }
+
+  :root:not([data-lite="true"]) :is(.rtv-unread-badge, .rtv-live-count-badge, .rtv-status-badge) {
+    animation: mf-20-badge-pop 280ms var(--mf-spring-linear) both;
+  }
+
+  /* ---- 21–30 · Buttons, CTAs & PressSpring Physics ---- */
+  :root:not([data-lite="true"]) .rtv-cta-primary:hover::after,
+  :root:not([data-lite="true"]) .cs-btn-primary:hover::after {
+    animation: mf-21-specular-sweep 680ms var(--mf-ease-silk);
+  }
+
+  :root:not([data-lite="true"]) .rtv-cta-primary:hover:not(:disabled) {
+    animation: mf-22-cta-aura 1.8s ease-in-out infinite;
+  }
+
+  :root:not([data-lite="true"]) [data-mg-pressing="true"]:not([data-mg-longpress="true"]):not(:disabled) {
+    animation: mf-23-press-squash 110ms var(--mf-ease-flow) forwards;
+  }
+
+  :root:not([data-lite="true"]) .rtv-cta-primary:active::before {
+    animation: mf-25-ripple-bloom 420ms var(--mf-ease-silk) forwards;
+  }
+
+  :root:not([data-lite="true"]) :is(button, a[href], [role="tab"]):focus-visible {
+    animation: mf-26-focus-bloom 200ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) :is(.rtv-refresh-btn, .rtv-sync-btn):active svg {
+    animation: mf-27-icon-spin-soft 360ms var(--mf-ease-silk);
+  }
+
+  :root:not([data-lite="true"]) .rtv-home-world-card:hover .rtv-home-world-arrow {
+    animation: mf-28-arrow-glide 700ms ease-in-out infinite;
+  }
+
+  :root:not([data-lite="true"]) .rtv-cta-secondary:hover:not(:disabled),
+  :root:not([data-lite="true"]) .cs-btn:hover:not(:disabled) {
+    animation: mf-29-btn-lift 180ms var(--mf-ease-silk) forwards;
+  }
+
+  :root:not([data-lite="true"]) .rtv-hero-eyebrow,
+  :root:not([data-lite="true"]) .rtv-section-kicker {
+    animation: mf-30-soft-shimmer 3.2s ease-in-out infinite;
+  }
+
+  /* ---- 31–40 · Long-Press & Liquid Lens Optical FX ---- */
+  :root:not([data-lite="true"]) [data-mg-longpress="true"]:not(:disabled)::after {
+    animation: mf-31-caustic-ring 680ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) [data-mg-longpress="true"]:not(:disabled) {
+    animation:
+      mf-32-lens-inflate 240ms var(--mf-spring-linear) forwards,
+      mf-33-prism-border 1.1s ease-in-out infinite,
+      mf-34-hold-breathe 920ms ease-in-out infinite;
+  }
+
+  :root:not([data-lite="true"]) .mg-glass-pill[data-mf-released="true"] {
+    animation: mf-35-jelly-settle 340ms var(--mf-spring-linear);
+  }
+
+  :root:not([data-lite="true"]) .rtv-premium-header:hover .rtv-brand-mark::after {
+    animation: mf-36-crystal-glint 760ms var(--mf-ease-silk);
+  }
+
+  :root:not([data-lite="true"]) .rtv-player-osd-actions > button[data-mg-longpress="true"],
+  :root:not([data-lite="true"]) .rtv-player-dock-actions > button[data-mg-longpress="true"] {
+    animation: mf-37-shockwave 540ms var(--mf-ease-silk);
+  }
+
+  :root:not([data-lite="true"]) .rtv-world-tile:hover {
+    animation: mf-38-magnetic-float 1.6s ease-in-out infinite;
+  }
+
+  :root:not([data-lite="true"]) [data-mg-pressing="true"]:not(:disabled)::before {
+    animation: mf-39-charge-pulse 320ms var(--mf-ease-flow) forwards;
+  }
+
+  :root:not([data-lite="true"]) .mg-lens-exit {
+    animation: mf-40-lens-dissolve 260ms var(--mf-ease-silk) forwards;
+  }
+
+  /* ---- 41–50 · Cards, Posters & Editorial Rails ---- */
+  :root:not([data-lite="true"]) .rtv-poster-tile:hover {
+    animation: mf-41-poster-rise 220ms var(--mf-ease-silk) forwards;
+  }
+
+  :root:not([data-lite="true"]) .rtv-poster-tile:hover .rtv-poster-art img {
+    animation: mf-42-poster-zoom 400ms var(--mf-ease-silk) forwards;
+  }
+
+  :root:not([data-lite="true"]) .rtv-home-world-card::before,
+  :root:not([data-lite="true"]) .rtv-match-card::before,
+  :root:not([data-lite="true"]) .nc-game-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.14) 50%, transparent 70%);
+    transform: translateX(-140%);
+    z-index: 1;
+  }
+
+  :root:not([data-lite="true"]) .rtv-home-world-card:hover::before,
+  :root:not([data-lite="true"]) .rtv-match-card:hover::before,
+  :root:not([data-lite="true"]) .nc-game-card:hover::before {
+    animation: mf-43-card-sheen 720ms var(--mf-ease-silk);
+  }
+
+  :root:not([data-lite="true"]) .rtv-poster-save[aria-pressed="true"] svg {
+    animation: mf-44-heart-pop 340ms var(--mf-ease-bounce);
+  }
+
+  :root:not([data-lite="true"]) .rtv-top10-rank,
+  :root:not([data-lite="true"]) .rtv-poster-rank {
+    animation: mf-45-rank-glow 2.8s ease-in-out infinite;
+  }
+
+  :root:not([data-lite="true"]) .rtv-home-world-card:nth-child(1) { animation: mf-46-card-enter 340ms 30ms var(--mf-ease-silk) backwards; }
+  :root:not([data-lite="true"]) .rtv-home-world-card:nth-child(2) { animation: mf-46-card-enter 340ms 80ms var(--mf-ease-silk) backwards; }
+  :root:not([data-lite="true"]) .rtv-home-world-card:nth-child(3) { animation: mf-46-card-enter 340ms 130ms var(--mf-ease-silk) backwards; }
+  :root:not([data-lite="true"]) .rtv-home-world-card:nth-child(4) { animation: mf-46-card-enter 340ms 180ms var(--mf-ease-silk) backwards; }
+
+  :root:not([data-lite="true"]) .rtv-continue-card .rtv-progress-bar-fill {
+    transform-origin: left center;
+    animation: mf-47-progress-glide 480ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-poster-tile:hover .rtv-poster-overlay {
+    animation: mf-48-overlay-fade 200ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-poster-tile:hover .rtv-poster-meta,
+  :root:not([data-lite="true"]) .rtv-home-world-card:hover .rtv-home-world-copy {
+    animation: mf-49-caption-lift 220ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .poster-shelf:hover .shelf-step.next svg,
+  :root:not([data-lite="true"]) .rtv-hero-carousel-controls > button:last-child:hover svg {
+    animation: mf-50-rail-hint 720ms ease-in-out infinite;
+  }
+
+  /* ---- 51–60 · Video Player & Media Transport Flow ---- */
+  :root:not([data-lite="true"]) .rtv-center-transport > button:active {
+    animation: mf-51-play-pop 260ms var(--mf-spring-snappy);
+  }
+
+  :root:not([data-lite="true"]) .rtv-seek-thumb:hover,
+  :root:not([data-lite="true"]) .rtv-transport-scrubber:active .rtv-seek-thumb {
+    animation: mf-52-seek-halo 1.2s ease-out infinite;
+  }
+
+  :root:not([data-lite="true"]) .rtv-player-osd-top {
+    animation: mf-53-osd-slide-down 260ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-player-control-dock {
+    animation: mf-54-dock-slide-up 280ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-player-osd-title-pill {
+    animation: mf-55-title-pill-in 300ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-player-buffering-ring,
+  :root:not([data-lite="true"]) .rtv-stream-loading-spinner {
+    animation: mf-56-buffer-spin 900ms linear infinite;
+  }
+
+  :root:not([data-lite="true"]) .rtv-player-live-dot,
+  :root:not([data-lite="true"]) .rtv-live-dot {
+    animation: mf-57-live-heartbeat 1.5s ease-in-out infinite;
+  }
+
+  :root:not([data-lite="true"]) .rtv-volume-meter-bar {
+    transform-origin: bottom center;
+    animation: mf-58-volume-wave 740ms ease-in-out infinite;
+  }
+
+  :root:not([data-lite="true"]) .rtv-player-lock-btn[aria-pressed="true"] svg {
+    animation: mf-59-lock-jiggle 360ms var(--mf-ease-silk);
+  }
+
+  :root:not([data-lite="true"]) .rtv-obsidian-seek-tooltip {
+    animation: mf-60-tooltip-pop 160ms var(--mf-spring-snappy) both;
+  }
+
+  /* ---- 61–70 · Music World & Audio-Reactive Micro-Motions ---- */
+  :root:not([data-lite="true"]) .rtv-eq-bar:nth-child(1) { transform-origin: bottom center; animation: mf-61-eq-a 680ms ease-in-out infinite; }
+  :root:not([data-lite="true"]) .rtv-eq-bar:nth-child(2) { transform-origin: bottom center; animation: mf-62-eq-b 620ms ease-in-out infinite; }
+  :root:not([data-lite="true"]) .rtv-eq-bar:nth-child(3) { transform-origin: bottom center; animation: mf-63-eq-c 740ms ease-in-out infinite; }
+  :root:not([data-lite="true"]) .rtv-eq-bar:nth-child(4) { transform-origin: bottom center; animation: mf-64-eq-d 660ms ease-in-out infinite; }
+
+  :root:not([data-lite="true"]) .rtv-music-vinyl[data-playing="true"] {
+    animation: mf-65-vinyl-drift 14s linear infinite;
+  }
+
+  :root:not([data-lite="true"]) .rtv-track-row[data-playing="true"]::after {
+    animation: mf-66-track-sweep 2.6s linear infinite;
+  }
+
+  :root:not([data-lite="true"]) .rtv-music-play-button[data-playing="true"]::after {
+    animation: mf-67-play-ring 1.6s ease-out infinite;
+  }
+
+  :root:not([data-lite="true"]) .rtv-music-note-badge {
+    animation: mf-68-note-float 1.1s ease-in-out infinite alternate;
+  }
+
+  :root:not([data-lite="true"]) .rtv-music-player-bar {
+    animation: mf-69-music-bar-rise 320ms var(--mf-spring-linear) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-radio-card[data-playing="true"] .rtv-radio-signal {
+    animation: mf-70-radio-wave 1.5s ease-in-out infinite;
+  }
+
+  /* ---- 71–80 · Sports, Live TV & Broadcast Flow ---- */
+  :root:not([data-lite="true"]) .rtv-match-scoreboard {
+    animation: mf-71-score-pop 340ms var(--mf-spring-snappy) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-match-card[data-live="true"]::after {
+    animation: mf-72-match-sheen 3.2s var(--mf-ease-silk) infinite;
+  }
+
+  :root:not([data-lite="true"]) .rtv-live-pill,
+  :root:not([data-lite="true"]) .rtv-match-live-badge {
+    animation: mf-73-live-glow 1.8s ease-out infinite;
+  }
+
+  :root:not([data-lite="true"]) .rtv-timeline-program.is-live,
+  :root:not([data-lite="true"]) .rtv-timeline-now {
+    animation: mf-74-now-line 1.8s ease-in-out infinite;
+  }
+
+  :root:not([data-lite="true"]) .rtv-channel-row[data-playing="true"] {
+    animation: mf-75-channel-active 2.2s ease-in-out infinite;
+  }
+
+  :root:not([data-lite="true"]) .rtv-fixture-competitions button[aria-pressed="true"] {
+    animation: mf-76-chip-bounce 260ms var(--mf-spring-snappy);
+  }
+
+  :root:not([data-lite="true"]) .rtv-goal-alert-flare {
+    animation: mf-77-goal-flare 900ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-epg-program-card {
+    animation: mf-78-epg-glide 260ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-channel-zapper-btn:active svg {
+    animation: mf-79-dial-turn 220ms var(--mf-spring-snappy);
+  }
+
+  :root:not([data-lite="true"]) .rtv-broadcast-standby {
+    animation: mf-80-standby-breathe 2.6s ease-in-out infinite;
+  }
+
+  /* ---- 81–90 · Modals, Sheets, Search, Forms & Toasts ---- */
+  :root:not([data-lite="true"]) .rtv-profile-hub,
+  :root:not([data-lite="true"]) .rtv-settings-sheet,
+  :root:not([data-lite="true"]) .rtv-series-sheet,
+  :root:not([data-lite="true"]) .rtv-source-sheet,
+  :root:not([data-lite="true"]) .cs-sheet {
+    animation: mf-81-sheet-spring-up 300ms var(--mf-spring-linear) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-player-actions,
+  :root:not([data-lite="true"]) .rtv-player-options-dialog,
+  :root:not([data-lite="true"]) [role="dialog"]:not(.rtv-game-stage):not(.rtv-command-search):not(.rtv-profile-hub):not(.rtv-settings-sheet):not(.rtv-series-sheet) {
+    animation: mf-82-modal-crystal-in 260ms var(--mf-spring-linear) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-command-search {
+    animation: mf-83-mist-fade 200ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) :is(input, textarea, select):focus-visible {
+    animation: mf-84-input-focus-glow 220ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) [role="switch"][aria-checked="true"]:not(.rtv-motion-switch-track) {
+    animation: mf-85-switch-pop 240ms var(--mf-spring-snappy);
+  }
+
+  :root:not([data-lite="true"]) [role="checkbox"][aria-checked="true"] svg,
+  :root:not([data-lite="true"]) .rtv-check-icon {
+    animation: mf-86-check-pop 260ms var(--mf-spring-linear) both;
+  }
+
+  :root:not([data-lite="true"]) .rtv-command-search [role="option"],
+  :root:not([data-lite="true"]) .rtv-search-result-row {
+    animation: mf-87-result-cascade 220ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) :is(.rtv-toast, [role="status"].rtv-share-toast, [data-toast="true"]) {
+    animation: mf-88-toast-slide 280ms var(--mf-spring-linear) both;
+  }
+
+  :root:not([data-lite="true"]) [role="tooltip"] {
+    animation: mf-89-tooltip-float 160ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) :is([aria-invalid="true"], .rtv-form-error-shake) {
+    animation: mf-90-error-shake 340ms var(--mf-ease-flow);
+  }
+
+  /* ---- 91–100 · Ambient Glass, Loading, Studios & Cine Puro ---- */
+  :root:not([data-lite="true"]) .rtv-app-shell::before,
+  :root:not([data-lite="true"]) [data-clean-vod-root="true"]::before {
+    animation:
+      mf-91-caustic-drift 18s ease-in-out infinite,
+      mf-92-aurora-silk 12s ease-in-out infinite;
+  }
+
+  body.rtv-video-playing .rtv-app-shell::before {
+    animation: none;
+  }
+
+  :root:not([data-lite="true"]) .cs-studio-banner::after,
+  :root:not([data-lite="true"]) .rtv-hero-specular-beam {
+    animation: mf-93-specular-beam 4.2s var(--mf-ease-silk) infinite;
+  }
+
+  :root:not([data-lite="true"]) .skeleton-shimmer {
+    background-size: 200% 100%;
+    animation: mf-94-skeleton-velvet 1.8s linear infinite;
+  }
+
+  :root:not([data-lite="true"]) .cs-spinner,
+  :root:not([data-lite="true"]) .rtv-prism-spinner {
+    animation: mf-95-spinner-prism 880ms linear infinite;
+  }
+
+  :root:not([data-lite="true"]) .cs-studio,
+  :root:not([data-lite="true"]) .cs-panel {
+    animation: mf-96-studio-beat 300ms var(--mf-ease-silk) both;
+  }
+
+  :root:not([data-lite="true"]) .cs-dropzone:hover {
+    animation: mf-97-dropzone-breathe 1.6s ease-in-out infinite;
+  }
+
+  :root:not([data-lite="true"]) .cs-progress-fill,
+  :root:not([data-lite="true"]) .rtv-continue-rail [role="progressbar"] > div {
+    background-size: 200% 100%;
+    animation: mf-98-liquid-progress 3s linear infinite;
+  }
+
+  :root:not([data-lite="true"]) .cs-status-done,
+  :root:not([data-lite="true"]) .rtv-success-spark {
+    animation: mf-99-success-spark 360ms var(--mf-spring-linear) both;
+  }
+
+  :root:not([data-lite="true"]) [data-clean-vod-root="true"] {
+    animation: mf-100-ambient-settle 340ms var(--mf-ease-silk) both;
+  }
+}
+
+/* ==========================================================================
+   ACCESSIBILITY, REDUCED MOTION & LITE MODE SAFEGUARDS
+   ========================================================================== */
+:root[data-lite="true"] [data-mf-inview="pending"],
+:root[data-reduced-motion="true"] [data-mf-inview="pending"] {
+  opacity: 1 !important;
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-mf-inview="pending"],
+  [data-mf-inview="true"] {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .rtv-app-shell::before,
+  .rtv-app-shell *,
+  [data-clean-vod-root="true"]::before,
+  [data-clean-vod-root="true"] * {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}

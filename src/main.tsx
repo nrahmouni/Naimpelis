@@ -10,6 +10,7 @@ import './design-system/oled.css';
 import './design-system/cinematic.css';
 import './design-system/prestige.css';
 import './design-system/materialGlass.css';
+import './design-system/motionFlow100.css';
 
 declare global {
   interface Window {

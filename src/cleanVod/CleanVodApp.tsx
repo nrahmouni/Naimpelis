@@ -9,6 +9,9 @@ import {
   Tv,
 } from 'lucide-react';
 import { CleanVodPlayer } from './CleanVodPlayer';
+import { LiquidGlassDefs } from '../components/visual/LiquidGlassDefs';
+import { initMaterialGlassPhysics } from '../utils/materialGlassPhysics';
+import { initMotionFlowEngine } from '../utils/motionFlowEngine';
 import type {
   CleanVodLogEntry,
   CleanVodSearchItem,
@@ -272,11 +275,18 @@ export function CleanVodApp() {
 
   useEffect(() => {
     document.title = 'Cine Puro — Motor VOD Independiente';
+    const cleanupGlass = initMaterialGlassPhysics();
+    const cleanupMotion = initMotionFlowEngine();
+    return () => {
+      cleanupGlass();
+      cleanupMotion();
+    };
   }, []);
 
   return (
-    <div className="min-h-[100dvh] bg-[#09090B] text-zinc-100">
-      <header className="sticky top-0 z-20 border-b border-zinc-800/80 bg-[#09090B]/95 backdrop-blur">
+    <div data-clean-vod-root="true" className="min-h-[100dvh] text-zinc-100">
+      <LiquidGlassDefs />
+      <header className="sticky top-0 z-20 border-b border-white/[0.14]">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400">

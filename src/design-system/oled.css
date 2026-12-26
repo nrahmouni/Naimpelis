@@ -260,7 +260,7 @@
 }
 
 /* Compact masthead. The mark remains in the drawer and launch surfaces. */
-header.rtv-premium-header { background: #000; border-color: rgba(255,255,255,0.07); }
+header.rtv-premium-header { border-color: rgba(255,255,255,0.12); }
 .rtv-premium-header .rtv-brand-word { display: block; width: auto; max-width: 112px; height: auto; }
 @media (max-width: 1023px) {
   header.rtv-premium-header > div { padding-inline: 5px 9px; gap: 4px; }
@@ -290,7 +290,7 @@ header.rtv-premium-header { background: #000; border-color: rgba(255,255,255,0.0
 .rtv-home-world-card:nth-child(4) .rtv-shortcut-lines { color: #77ded9; }
 .rtv-home-world-card::after {
   content: ""; position:absolute; inset:0; z-index:-1;
-  background:linear-gradient(90deg,#0d0d10 5%,#0d0d10d9 57%,#0d0d1050);
+  background:linear-gradient(90deg,rgba(10,12,20,0.82) 4%,rgba(10,12,20,0.52) 56%,rgba(10,12,20,0.14));
 }
 .rtv-home-content .rtv-home-world-copy > span { color:#cccbd2; line-height:1.35; }
 .rtv-home-content .rtv-home-world-copy strong { letter-spacing:-.02em; }
@@ -300,7 +300,7 @@ header.rtv-premium-header { background: #000; border-color: rgba(255,255,255,0.0
 .rtv-continue-rail > button > div:last-child { padding:12px; }
 :is(.rtv-home-editorial,.rtv-cine-world,.rtv-media-body) h2 { letter-spacing:-.035em; text-wrap:balance; }
 @media(max-width:767px) {
-  .rtv-home-world-card::after { background:linear-gradient(180deg,#0c0c100a,#0c0c10da 51%,#0c0c10 88%); }
+  .rtv-home-world-card::after { background:linear-gradient(180deg,rgba(10,12,20,0.06),rgba(10,12,20,0.56) 52%,rgba(10,12,20,0.82) 92%); }
   .rtv-home-content .rtv-home-world-card { justify-content:flex-end; gap:12px; min-height:128px; }
   .rtv-home-content .rtv-home-world-copy { flex:0 1 auto; margin-top:auto; }
   .rtv-home-content .rtv-home-world-copy strong { white-space:normal; }

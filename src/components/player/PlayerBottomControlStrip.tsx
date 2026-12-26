@@ -138,7 +138,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
     Boolean(videoState.title);
 
   return (
-    <div className="rtv-player-control-dock bg-[#050508]/92 backdrop-blur-2xl border-t border-white/[0.08] px-2.5 sm:px-5 py-2">
+    <div className="rtv-player-control-dock px-2.5 sm:px-5 py-2">
       <div className="rtv-player-dock-layout flex items-center justify-between gap-1.5 sm:gap-2 min-w-0">
         {/* Left: Compact single-line Signal/Server Dropdown Selector */}
         <div className="rtv-player-dock-source flex items-center min-w-0 flex-1">

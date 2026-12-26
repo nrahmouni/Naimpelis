@@ -25,7 +25,7 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   footer,
   maxWidthClass = 'max-w-lg',
-  glass = false,
+  glass = true,
 }) => {
   const modalRef = useRef<HTMLDivElement | null>(null);
   const titleId = useId();
@@ -40,7 +40,7 @@ export const Modal: React.FC<ModalProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15 }}
-          className="fixed inset-0 z-[240] bg-black/80 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[240] bg-black/68 backdrop-blur-md flex items-center justify-center p-4"
           onClick={onClose}
         >
           <motion.div
@@ -55,8 +55,8 @@ export const Modal: React.FC<ModalProps> = ({
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
             className={`w-full ${maxWidthClass} rounded-[var(--radius-xl)] ${
-              glass ? 'glass-panel' : 'bg-[var(--bg-surface)] border border-[var(--border-strong)]'
-            } shadow-[var(--shadow-elevation-3)] overflow-hidden outline-none flex flex-col max-h-[88dvh]`}
+              glass ? 'mg-glass-elevated' : 'bg-[var(--bg-surface)] border border-[var(--border-strong)]'
+            } overflow-hidden outline-none flex flex-col max-h-[88dvh]`}
           >
             {(title || subtitle) && (
               <div className="px-5 py-4 border-b border-[var(--border-subtle)] flex items-center justify-between gap-3">

@@ -104,6 +104,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
             inert={!showControls}
           >
             <div className={`min-w-0 flex-1 overflow-hidden ${shouldRotate90 ? 'pt-0' : 'pt-1'} transition-opacity ${isTouchLocked ? 'opacity-0' : 'opacity-100'}`}>
+              <div className="rtv-player-osd-title-pill">
               <h2
                 className={`rtv-obsidian-player-title font-display font-semibold text-white leading-tight drop-shadow ${
                   shouldRotate90 ? 'text-[13px] truncate' : 'text-[15px] sm:text-[17px] break-words line-clamp-2'
@@ -129,6 +130,7 @@ export const PlayerTopHudBar: React.FC<PlayerTopHudBarProps> = ({
                     ).toLocaleTimeString(lang === 'en' ? 'en-GB' : lang === 'ca' ? 'ca-ES' : 'es-ES', { hour: '2-digit', minute: '2-digit' })}
                   </span>
                 )}
+              </div>
               </div>
             </div>
 

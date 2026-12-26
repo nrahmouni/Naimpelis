@@ -180,11 +180,9 @@ export const ClipboxTopBar: React.FC<ClipboxTopBarProps> = React.memo(({
     <header ref={header}
       data-testid="app-main-header"
       data-scrolled={isScrolled ? 'true' : 'false'}
-      className={`rtv-premium-header relative shrink-0 z-40 h-12 md:h-14 transition-[background-color,border-color] duration-200 ${
-        isScrolled
-          ? 'bg-black/92 backdrop-blur-md border-b border-white/[0.08]'
-          : 'bg-black/45 backdrop-blur-sm border-b border-transparent'
-      } ${hiddenOnMobile ? 'hidden md:block' : ''}`}
+      className={`rtv-premium-header relative shrink-0 z-40 h-12 md:h-14 transition-[background-color,border-color,box-shadow] duration-200 ${
+        hiddenOnMobile ? 'hidden md:block' : ''
+      }`}
     >
       <canvas className="rtv-header-light" width="1" height="1" aria-hidden="true" />
       <div className="max-w-[1600px] mx-auto h-full px-2.5 sm:px-6 lg:px-8 flex items-center justify-between gap-4">
@@ -534,7 +532,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
             animate={{ x: 0 }}
             exit={reduceMotion ? undefined : { x: '-100%' }}
             transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 400, damping: 38 }}
-            className="relative z-10 w-[312px] max-w-[86vw] h-full bg-[#09090D]/95 backdrop-blur-2xl border-r border-white/[0.11] rtv-nav-drawer flex flex-col justify-between overflow-y-auto custom-scrollbar pt-safe pb-safe outline-none shadow-[16px_0_64px_rgba(0,0,0,0.92)]"
+            className="relative z-10 w-[312px] max-w-[86vw] h-full rtv-nav-drawer flex flex-col justify-between overflow-y-auto custom-scrollbar pt-safe pb-safe outline-none"
           >
         <div className="space-y-4">
           <div className="h-16 px-4 border-b border-white/[0.06] flex items-center justify-between gap-2">
@@ -649,7 +647,7 @@ export const ClipboxDrawer: React.FC<ClipboxDrawerProps> = ({
           )}
         </div>
 
-        <div className="p-3 border-t border-white/[0.06] space-y-3 bg-[#070709]">
+        <div className="p-3 border-t border-white/[0.12] space-y-3 bg-white/[0.03]">
           <div className="space-y-1.5">
             <p className="px-1 text-xs font-medium text-[var(--text-secondary)]">
               {pickLang(lang, { es: 'Idioma de la aplicación', ca: 'Idioma de l’aplicació', en: 'App language' })}
@@ -846,7 +844,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
             exit={reduceMotion ? undefined : { y: 48, opacity: 0 }}
             transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 36 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-t-[28px] bg-[#0B0B10]/94 backdrop-blur-2xl border-t border-white/[0.14] px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 shadow-[0_-24px_64px_rgba(0,0,0,0.9)]"
+            className="mg-glass-elevated w-full rounded-t-[28px] px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3"
           >
             <div className="mx-auto w-9 h-1 rounded-full bg-white/20 mb-1" aria-hidden="true" />
             <div className="flex items-center justify-between gap-2 pb-1">
@@ -914,7 +912,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
         aria-label={pickLang(lang, { es: 'Navegación principal', ca: 'Navegació principal', en: 'Main navigation' })}
         className="md:hidden fixed bottom-0 inset-x-0 z-30 pointer-events-none px-3 pb-[max(8px,env(safe-area-inset-bottom))] flex justify-center"
       >
-        <div className="rtv-premium-bottom-nav rtv-floating-tabs pointer-events-auto relative w-full max-w-[404px] h-[54px] p-1 rounded-full bg-[#0C0C12]/90 backdrop-blur-2xl border border-white/[0.12] shadow-[0_12px_32px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.08)] grid grid-cols-5 items-center">
+        <div className="rtv-premium-bottom-nav rtv-floating-tabs pointer-events-auto relative w-full max-w-[404px] h-[54px] p-1 rounded-full grid grid-cols-5 items-center">
           {items.map(({ id, label, Icon }) => {
             const isActive = !moreOpen && (activeTab === id || (id === 'peliculas' && activeTab === 'series'));
             return (

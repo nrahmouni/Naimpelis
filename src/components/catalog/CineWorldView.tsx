@@ -397,7 +397,6 @@ export const CineWorldView: React.FC<CineWorldViewProps> = ({
 
   return (
     <div ref={rootRef} className="rtv-cine-world max-w-[1600px] mx-auto space-y-5 sm:space-y-7 pb-4">
-      <LiquidGlassDefs />
       <AmbientBackdrop />
       <CineSmoothScroll anchorRef={rootRef} disabled={cineFiltersOpen} />
       {/* Clean single-row Netflix/HBO navigation: Movies/Series + quick links + Filters */}

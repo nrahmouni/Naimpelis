@@ -48,7 +48,7 @@ function detectLowEndDevice(): boolean {
   const nav = navigator as Navigator & { deviceMemory?: number };
   const mem = typeof nav.deviceMemory === 'number' ? nav.deviceMemory : 8;
   const cores = typeof nav.hardwareConcurrency === 'number' ? nav.hardwareConcurrency : 8;
-  return mem <= 4 || cores <= 4;
+  return mem <= 2 && cores <= 2;
 }
 
 function detectReducedMotion(): boolean {

@@ -32,7 +32,7 @@ export const Sheet: React.FC<SheetProps> = ({
   footer,
   maxWidth = 'sm:max-w-lg',
   lang = 'es',
-  glass = false,
+  glass = true,
 }) => {
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const titleId = useId();
@@ -51,7 +51,7 @@ export const Sheet: React.FC<SheetProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15, ease: 'easeOut' }}
-          className="fixed inset-0 z-[235] bg-black/80 flex items-end sm:items-center justify-center sm:p-4 overflow-x-clip"
+          className="fixed inset-0 z-[235] bg-black/68 backdrop-blur-md flex items-end sm:items-center justify-center sm:p-4 overflow-x-clip"
           onClick={onClose}
         >
           <motion.div
@@ -73,8 +73,8 @@ export const Sheet: React.FC<SheetProps> = ({
             exit={{ opacity: 0, y: 16 }}
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
             className={`w-full min-w-0 max-w-full ${maxWidth} rounded-t-[var(--radius-xl)] sm:rounded-[var(--radius-xl)] ${
-              glass ? 'glass-panel' : 'bg-[var(--bg-surface)] border-t sm:border border-[var(--border-strong)]'
-            } shadow-[var(--shadow-elevation-3)] overflow-hidden flex flex-col max-h-[88dvh] outline-none`}
+              glass ? 'mg-glass-elevated' : 'bg-[var(--bg-surface)] border-t sm:border border-[var(--border-strong)]'
+            } overflow-hidden flex flex-col max-h-[88dvh] outline-none`}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="pt-2.5 pb-1 flex justify-center sm:hidden touch-none shrink-0">

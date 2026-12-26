@@ -31,6 +31,9 @@ import { AppFooter } from './components/ui/AppFooter';
 import { AppPartySidebarBridge } from './components/party/AppPartySidebarBridge';
 import { useAppBootWarmup } from './hooks/useAppBootWarmup';
 import { runViewTransition } from './utils/viewTransition';
+import { LiquidGlassDefs } from './components/visual/LiquidGlassDefs';
+import { initMaterialGlassPhysics } from './utils/materialGlassPhysics';
+import { initMotionFlowEngine } from './utils/motionFlowEngine';
 
 // Temporarily disabled until the next Riffi development milestone.
 const RIFFI_ENABLED = false;
@@ -129,6 +132,15 @@ export function App() {
   }, [sessionMode, inRoom, lang, activeStadiumState?.enabled, activeStadiumState?.lighting]);
 
   useAppBootWarmup(lang);
+
+  useEffect(() => {
+    const cleanupGlass = initMaterialGlassPhysics();
+    const cleanupMotion = initMotionFlowEngine();
+    return () => {
+      cleanupGlass();
+      cleanupMotion();
+    };
+  }, []);
 
   useEffect(() => {
     const onGlobalShortcut = (e: KeyboardEvent) => {
@@ -331,6 +343,7 @@ export function App() {
 
   return (
     <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
+      <LiquidGlassDefs />
       {isEarlyRoute ? (
         renderEarlyRoute()
       ) : (

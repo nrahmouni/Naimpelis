@@ -35,10 +35,10 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
             {...props}
             className={`w-full min-h-12 ${icon ? 'pl-10' : 'pl-4'} ${
               rightElement ? 'pr-12' : 'pr-4'
-            } py-2.5 rounded-xl bg-[#050508] hover:bg-[#0B0B10] focus:bg-[#0B0B10] border ${
+            } py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.09] focus:bg-white/[0.11] border ${
               error
                 ? 'border-rose-500/70 focus:border-rose-400 focus:ring-2 focus:ring-rose-500/25'
-                : 'border-white/[0.1] focus:border-[#9146FF] focus:ring-2 focus:ring-[#9146FF]/25'
+                : 'border-white/[0.16] focus:border-[#A78BFA] focus:ring-2 focus:ring-[#9146FF]/25'
             } text-sm text-white placeholder:text-zinc-500 focus:outline-none transition-all duration-150 ${className}`}
           />
           {rightElement && (
@@ -92,10 +92,10 @@ export const Select: React.FC<SelectProps> = ({
         aria-invalid={error ? true : props['aria-invalid']}
         aria-describedby={error ? errorId : props['aria-describedby']}
         {...props}
-        className={`w-full min-h-12 px-3.5 py-2.5 rounded-xl bg-[#050508] hover:bg-[#0B0B10] focus:bg-[#0B0B10] border ${
+        className={`w-full min-h-12 px-3.5 py-2.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.09] focus:bg-white/[0.11] border ${
           error
             ? 'border-rose-500/70 focus:border-rose-400 focus:ring-2 focus:ring-rose-500/25'
-            : 'border-white/[0.1] focus:border-[#9146FF] focus:ring-2 focus:ring-[#9146FF]/25'
+            : 'border-white/[0.16] focus:border-[#A78BFA] focus:ring-2 focus:ring-[#9146FF]/25'
         } text-sm text-white focus:outline-none transition-all ${className}`}
       >
         {options.map((opt) => (
@@ -311,7 +311,7 @@ export const Switch: React.FC<{
     role="switch"
     aria-checked={checked}
     onClick={() => onChange(!checked)}
-    className="w-full flex items-center justify-between gap-3 p-3 rounded-xl bg-[#0A0A0E] border border-white/[0.08] hover:border-white/20 text-left cursor-pointer transition-colors"
+    className="mg-glass w-full flex items-center justify-between gap-3 p-3 rounded-xl hover:border-white/25 text-left cursor-pointer transition-colors"
   >
     <div className="min-w-0">
       <p className="text-xs font-semibold text-white">{label}</p>
@@ -458,7 +458,7 @@ export const Modal: React.FC<{
       <div
         role="dialog"
         aria-modal="true"
-        className="w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl bg-[#0A0A0E] border border-white/[0.1] shadow-2xl overflow-hidden flex flex-col max-h-[88dvh]"
+        className="mg-glass-elevated w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl overflow-hidden flex flex-col max-h-[88dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3.5 border-b border-white/[0.09] flex items-center justify-between gap-3">
@@ -529,7 +529,7 @@ export const CommandPalette: React.FC<{
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl bg-[#0B0B10] border border-white/[0.12] shadow-2xl overflow-hidden"
+        className="mg-glass-elevated w-full max-w-lg rounded-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="p-3 border-b border-white/[0.08] flex items-center gap-2.5">
@@ -576,12 +576,12 @@ function emitDesignToast(message: string, tone: 'success' | 'info' | 'warn') {
   if (typeof document === 'undefined') return;
   const el = document.createElement('div');
   el.textContent = message;
-  el.className = `fixed bottom-5 right-5 z-[9999] px-4 py-2.5 rounded-xl border text-xs font-semibold shadow-2xl pointer-events-none ${
+  el.className = `fixed bottom-5 right-5 z-[9999] px-4 py-2.5 rounded-2xl border text-xs font-semibold shadow-2xl backdrop-blur-xl pointer-events-none ${
     tone === 'success'
-      ? 'bg-emerald-950/95 border-emerald-400/40 text-emerald-100'
+      ? 'bg-emerald-950/75 border-emerald-400/45 text-emerald-100'
       : tone === 'warn'
-      ? 'bg-amber-950/95 border-amber-400/40 text-amber-100'
-      : 'bg-[#12121A]/95 border-white/20 text-white'
+      ? 'bg-amber-950/75 border-amber-400/45 text-amber-100'
+      : 'bg-[#121524]/72 border-white/25 text-white'
   }`;
   document.body.appendChild(el);
   window.setTimeout(() => {
