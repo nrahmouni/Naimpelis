@@ -9,8 +9,15 @@
  * - Respects prefers-reduced-motion and data-lite="true" mode.
  */
 
-const LONG_PRESS_MS = 340;
-const LONG_PRESS_RELEASE_MS = 260;
+import {
+  LONG_PRESS_MENU_EVENT,
+  isLongPressMenuEligible,
+  type LongPressMenuEventDetail,
+} from './longPressActions';
+
+const LONG_PRESS_MS = 360;
+const LONG_PRESS_RELEASE_MS = 240;
+const CLICK_SUPPRESS_MS = 520;
 const MOVE_CANCEL_PX = 10;
 
 const GLASS_TARGET_SELECTOR = [
@@ -92,6 +99,7 @@ export function initMaterialGlassPhysics(): () => void {
   let startX = 0;
   let startY = 0;
   let longPressTimer: number | null = null;
+  let suppressClickUntil = 0;
   let hoverEl: HTMLElement | null = null;
   let hoverRaf: number | null = null;
   let lastHoverEvent: { x: number; y: number } | null = null;
@@ -144,18 +152,24 @@ export function initMaterialGlassPhysics(): () => void {
     writePointerVars(target, e.clientX, e.clientY);
     target.setAttribute('data-mg-pressing', 'true');
 
-    if (prefersReducedMotion()) return;
-
     longPressTimer = window.setTimeout(() => {
       longPressTimer = null;
       if (activePressEl !== target) return;
       target.setAttribute('data-mg-longpress', 'true');
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         try {
-          navigator.vibrate(12);
+          navigator.vibrate(10);
         } catch {
           // Vibration may be blocked by browser policy
         }
+      }
+      if (isLongPressMenuEligible(target)) {
+        suppressClickUntil = Date.now() + CLICK_SUPPRESS_MS;
+        window.dispatchEvent(
+          new CustomEvent<LongPressMenuEventDetail>(LONG_PRESS_MENU_EVENT, {
+            detail: { target, clientX: startX, clientY: startY },
+          })
+        );
       }
     }, LONG_PRESS_MS);
   };
@@ -204,6 +218,21 @@ export function initMaterialGlassPhysics(): () => void {
     releaseActivePress(false);
   };
 
+  const onClickCapture = (e: MouseEvent) => {
+    if (Date.now() > suppressClickUntil) return;
+    const targetEl = e.target instanceof HTMLElement ? e.target : null;
+    if (targetEl?.closest('[data-longpress-menu="true"]')) return;
+    if (targetEl?.closest('[data-mg-bypass-suppress="true"]')) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const onContextMenu = (e: MouseEvent) => {
+    if (Date.now() <= suppressClickUntil) {
+      e.preventDefault();
+    }
+  };
+
   const onScrollCapture = () => {
     if (activePressEl) {
       releaseActivePress(false);
@@ -228,6 +257,8 @@ export function initMaterialGlassPhysics(): () => void {
   document.addEventListener('pointermove', onPointerMove, { passive: true });
   document.addEventListener('pointerup', onPointerUp, { passive: true, capture: true });
   document.addEventListener('pointercancel', onPointerCancel, { passive: true, capture: true });
+  document.addEventListener('click', onClickCapture, { capture: true });
+  document.addEventListener('contextmenu', onContextMenu);
   document.addEventListener('scroll', onScrollCapture, { passive: true, capture: true });
   window.addEventListener('blur', onWindowLeave);
   document.addEventListener('pointerleave', onWindowLeave);
@@ -248,6 +279,8 @@ export function initMaterialGlassPhysics(): () => void {
     document.removeEventListener('pointermove', onPointerMove);
     document.removeEventListener('pointerup', onPointerUp, { capture: true });
     document.removeEventListener('pointercancel', onPointerCancel, { capture: true });
+    document.removeEventListener('click', onClickCapture, { capture: true });
+    document.removeEventListener('contextmenu', onContextMenu);
     document.removeEventListener('scroll', onScrollCapture, { capture: true });
     window.removeEventListener('blur', onWindowLeave);
     document.removeEventListener('pointerleave', onWindowLeave);

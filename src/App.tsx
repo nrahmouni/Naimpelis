@@ -32,6 +32,7 @@ import { AppPartySidebarBridge } from './components/party/AppPartySidebarBridge'
 import { useAppBootWarmup } from './hooks/useAppBootWarmup';
 import { runViewTransition } from './utils/viewTransition';
 import { LiquidGlassDefs } from './components/visual/LiquidGlassDefs';
+import { LongPressActionMenu } from './components/ui/LongPressActionMenu';
 import { initMaterialGlassPhysics } from './utils/materialGlassPhysics';
 import { initMotionFlowEngine } from './utils/motionFlowEngine';
 
@@ -344,6 +345,7 @@ export function App() {
   return (
     <MotionConfig reducedMotion={reducedMotion ? 'always' : 'user'}>
       <LiquidGlassDefs />
+      <LongPressActionMenu />
       {isEarlyRoute ? (
         renderEarlyRoute()
       ) : (

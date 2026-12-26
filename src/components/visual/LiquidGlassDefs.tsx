@@ -75,11 +75,11 @@ export const LiquidGlassDefs: React.FC = () => {
             seed="7"
             result="noise"
           />
-          <feGaussianBlur in="noise" stdDeviation="2.6" result="softNoise" />
+          <feGaussianBlur in="noise" stdDeviation="2.8" result="softNoise" />
           <feDisplacementMap
             in="SourceGraphic"
             in2="softNoise"
-            scale="10"
+            scale="3"
             xChannelSelector="R"
             yChannelSelector="G"
           />
@@ -99,11 +99,11 @@ export const LiquidGlassDefs: React.FC = () => {
             seed="13"
             result="rimNoise"
           />
-          <feGaussianBlur in="rimNoise" stdDeviation="2.1" result="softRimNoise" />
+          <feGaussianBlur in="rimNoise" stdDeviation="2.4" result="softRimNoise" />
           <feDisplacementMap
             in="SourceGraphic"
             in2="softRimNoise"
-            scale="6"
+            scale="2"
             xChannelSelector="R"
             yChannelSelector="G"
           />

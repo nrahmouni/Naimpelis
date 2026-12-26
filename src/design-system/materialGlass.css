@@ -1,100 +1,90 @@
 /* ==========================================================================
-   RIFFANTV × MATERIALGLASS / LIQUIDGLASS OPTICAL SYSTEM v2.1
+   RIFFANTV × MATERIALGLASS / LIQUIDGLASS OPTICAL SYSTEM v2.2 (Subtle Craft)
    Grounded in rahkeen/MaterialGlass, nikdelvin/liquid-glass, reh8n/liquid-glass-ui:
-   - Subtle ambient obsidian-cinema caustic canvas so glass refracts real depth
-   - Live Chromium SVG displacement refraction on primary floating chrome
-   - Proportional Fresnel bevel rims & subtle chromatic dispersion edges
-   - Interactive pointer-tracking specular highlights (--mg-px, --mg-py)
-   - Expressive PressSpring corner-morphing + true long-press lens expansion
+   - Whisper-subtle obsidian-cinema frosted glass (no heavy milky borders)
+   - Restrained Chromium SVG refraction on primary floating chrome
+   - Delicate hairline Fresnel edges & calm specular depth
+   - Interactive pointer-tracking highlights (--mg-px, --mg-py)
+   - Expressive PressSpring feedback + tactile long-press contextual cue
    - Standard backdrop-filter ALWAYS declared AFTER -webkit-backdrop-filter
-   - Full coverage: shell, headers, rail, dock, all worlds, player, modals,
-     settings, search, studios, standalone portals, Drive, Admin, Cine Puro
    - Full parity: OLED Dark, Daylight/Light, High Contrast, Lite,
      prefers-reduced-transparency, prefers-reduced-motion, video playback mode
    ========================================================================== */
 
 :root {
-  --mg-blur-xs: 10px;
-  --mg-blur-sm: 14px;
-  --mg-blur-md: 20px;
-  --mg-blur-lg: 28px;
-  --mg-blur-xl: 36px;
-  --mg-saturate: 185%;
-  --mg-saturate-lg: 205%;
-  --mg-contrast: 1.05;
-  --mg-brightness: 1.05;
+  --mg-blur-xs: 8px;
+  --mg-blur-sm: 11px;
+  --mg-blur-md: 16px;
+  --mg-blur-lg: 22px;
+  --mg-blur-xl: 28px;
+  --mg-saturate: 132%;
+  --mg-saturate-lg: 144%;
+  --mg-contrast: 1.015;
+  --mg-brightness: 1.015;
 
-  --mg-fill-surface: rgba(16, 18, 28, 0.56);
-  --mg-fill-surface-soft: rgba(16, 18, 28, 0.44);
-  --mg-fill-elevated: rgba(22, 25, 38, 0.64);
-  --mg-fill-card: rgba(18, 20, 30, 0.56);
-  --mg-fill-card-hover: rgba(26, 29, 44, 0.68);
-  --mg-fill-pill: rgba(255, 255, 255, 0.085);
-  --mg-fill-dock: rgba(11, 13, 21, 0.60);
-  --mg-fill-header: rgba(9, 11, 18, 0.54);
-  --mg-fill-header-scrolled: rgba(10, 12, 20, 0.68);
-  --mg-fill-sheet: rgba(12, 14, 22, 0.74);
-  --mg-fill-input: rgba(255, 255, 255, 0.06);
-  --mg-fill-input-focus: rgba(255, 255, 255, 0.10);
+  --mg-fill-surface: rgba(14, 16, 24, 0.58);
+  --mg-fill-surface-soft: rgba(14, 16, 24, 0.46);
+  --mg-fill-elevated: rgba(18, 21, 31, 0.68);
+  --mg-fill-card: rgba(15, 17, 26, 0.58);
+  --mg-fill-card-hover: rgba(22, 25, 37, 0.70);
+  --mg-fill-pill: rgba(255, 255, 255, 0.055);
+  --mg-fill-dock: rgba(10, 12, 19, 0.66);
+  --mg-fill-header: rgba(9, 11, 17, 0.58);
+  --mg-fill-header-scrolled: rgba(10, 12, 19, 0.76);
+  --mg-fill-sheet: rgba(12, 14, 22, 0.80);
+  --mg-fill-input: rgba(255, 255, 255, 0.045);
+  --mg-fill-input-focus: rgba(255, 255, 255, 0.075);
 
-  --mg-rim-border: rgba(255, 255, 255, 0.16);
-  --mg-rim-border-strong: rgba(255, 255, 255, 0.28);
-  --mg-dispersion-cool: rgba(156, 208, 255, 0.14);
-  --mg-dispersion-warm: rgba(255, 210, 178, 0.07);
-  --mg-sheen-top: rgba(255, 255, 255, 0.28);
-  --mg-sheen-mid: rgba(255, 255, 255, 0.035);
+  --mg-rim-border: rgba(255, 255, 255, 0.085);
+  --mg-rim-border-strong: rgba(255, 255, 255, 0.145);
+  --mg-dispersion-cool: rgba(156, 208, 255, 0.045);
+  --mg-dispersion-warm: rgba(255, 210, 178, 0.025);
+  --mg-sheen-top: rgba(255, 255, 255, 0.105);
+  --mg-sheen-mid: rgba(255, 255, 255, 0.014);
 
   --mg-bevel-xs:
-    inset 0 1px 0 rgba(255, 255, 255, 0.20),
-    inset 0 -1px 0 rgba(156, 208, 255, 0.08),
-    0 4px 14px rgba(0, 0, 0, 0.34);
+    inset 0 1px 0 rgba(255, 255, 255, 0.075),
+    0 3px 10px rgba(0, 0, 0, 0.22);
   --mg-bevel-sm:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    inset 1px 0 0 rgba(255, 255, 255, 0.09),
+    inset 0 1px 0 rgba(255, 255, 255, 0.095),
     inset 0 -1px 0 var(--mg-dispersion-cool),
-    0 8px 24px rgba(0, 0, 0, 0.42);
+    0 6px 18px rgba(0, 0, 0, 0.28);
   --mg-bevel-md:
-    inset 0 1.25px 0 var(--mg-sheen-top),
-    inset 1px 0 0 rgba(255, 255, 255, 0.12),
+    inset 0 1px 0 var(--mg-sheen-top),
     inset 0 -1px 0 var(--mg-dispersion-cool),
-    inset -1px 0 0 var(--mg-dispersion-warm),
-    0 14px 36px rgba(0, 0, 0, 0.52);
+    0 10px 28px rgba(0, 0, 0, 0.36);
   --mg-bevel-lg:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.32),
-    inset 1.5px 0 0 rgba(255, 255, 255, 0.13),
-    inset 0 -1.5px 0 rgba(156, 208, 255, 0.16),
-    inset -1px 0 0 var(--mg-dispersion-warm),
-    0 24px 64px rgba(0, 0, 0, 0.68);
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    inset 0 -1px 0 rgba(156, 208, 255, 0.06),
+    0 18px 46px rgba(0, 0, 0, 0.50);
   --mg-bevel-longpress:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.52),
-    inset 0 -1.5px 0 rgba(156, 208, 255, 0.34),
-    inset 1.5px 0 0 rgba(202, 178, 255, 0.28),
-    inset -1.5px 0 0 rgba(255, 214, 176, 0.22),
-    0 0 0 1px rgba(255, 255, 255, 0.24),
-    0 18px 46px rgba(0, 0, 0, 0.62),
-    0 0 28px rgba(139, 92, 246, 0.24);
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(156, 208, 255, 0.12),
+    0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 12px 30px rgba(0, 0, 0, 0.46),
+    0 0 14px rgba(145, 70, 255, 0.14);
 
-  --mg-spring-spatial: cubic-bezier(0.34, 1.48, 0.64, 1);
-  --mg-spring-inflate: cubic-bezier(0.22, 1.32, 0.36, 1);
+  --mg-spring-spatial: cubic-bezier(0.34, 1.32, 0.64, 1);
+  --mg-spring-inflate: cubic-bezier(0.22, 1.18, 0.36, 1);
   --mg-spring-calm: cubic-bezier(0.22, 1, 0.36, 1);
   --mg-press-corner-sm: 13px;
 
   --mg-px: 50%;
   --mg-py: 18%;
 
-  --mg-backdrop-sm: blur(var(--mg-blur-sm)) saturate(var(--mg-saturate)) contrast(var(--mg-contrast));
-  --mg-backdrop-md: blur(var(--mg-blur-md)) saturate(var(--mg-saturate)) contrast(var(--mg-contrast)) brightness(var(--mg-brightness));
-  --mg-backdrop-lg: blur(var(--mg-blur-lg)) saturate(var(--mg-saturate-lg)) contrast(1.06) brightness(var(--mg-brightness));
+  --mg-backdrop-sm: blur(var(--mg-blur-sm)) saturate(var(--mg-saturate));
+  --mg-backdrop-md: blur(var(--mg-blur-md)) saturate(var(--mg-saturate)) contrast(var(--mg-contrast));
+  --mg-backdrop-lg: blur(var(--mg-blur-lg)) saturate(var(--mg-saturate-lg)) contrast(var(--mg-contrast)) brightness(var(--mg-brightness));
   --mg-backdrop-chrome: var(--mg-backdrop-md);
   --mg-backdrop-dock: var(--mg-backdrop-lg);
 }
 
 :root[data-liquid-engine="svg-refract"] {
-  --mg-backdrop-chrome: blur(var(--mg-blur-md)) saturate(var(--mg-saturate-lg)) contrast(1.06) brightness(var(--mg-brightness)) url(#rtv-liquid-rim-refract);
-  --mg-backdrop-dock: blur(var(--mg-blur-lg)) saturate(var(--mg-saturate-lg)) contrast(1.07) brightness(1.06) url(#rtv-cine-liquid-refract);
+  --mg-backdrop-chrome: blur(var(--mg-blur-md)) saturate(var(--mg-saturate)) contrast(var(--mg-contrast)) url(#rtv-liquid-rim-refract);
+  --mg-backdrop-dock: blur(var(--mg-blur-lg)) saturate(var(--mg-saturate-lg)) contrast(1.02) brightness(var(--mg-brightness)) url(#rtv-cine-liquid-refract);
 }
 
-/* ---------- 0. Ambient Obsidian-Cinema Caustic Canvas ---------- */
+/* ---------- 0. Ambient Obsidian-Cinema Atmospheric Canvas ---------- */
 html,
 body {
   background-color: #030408;
@@ -117,11 +107,10 @@ body {
   z-index: 0;
   pointer-events: none;
   background:
-    radial-gradient(52% 42% at 14% 8%, rgba(92, 68, 188, 0.28) 0%, rgba(44, 34, 96, 0.10) 44%, transparent 72%),
-    radial-gradient(46% 38% at 88% 12%, rgba(36, 122, 182, 0.22) 0%, rgba(20, 60, 98, 0.08) 48%, transparent 74%),
-    radial-gradient(56% 44% at 54% 96%, rgba(118, 66, 178, 0.20) 0%, rgba(38, 22, 68, 0.06) 52%, transparent 76%),
-    radial-gradient(38% 30% at 72% 52%, rgba(148, 174, 214, 0.10) 0%, transparent 66%),
-    linear-gradient(180deg, #070812 0%, #030408 46%, #04050a 100%);
+    radial-gradient(50% 40% at 14% 8%, rgba(92, 68, 188, 0.11) 0%, rgba(44, 34, 96, 0.04) 44%, transparent 72%),
+    radial-gradient(46% 36% at 88% 12%, rgba(36, 122, 182, 0.085) 0%, rgba(20, 60, 98, 0.03) 48%, transparent 74%),
+    radial-gradient(54% 42% at 54% 96%, rgba(118, 66, 178, 0.075) 0%, rgba(38, 22, 68, 0.025) 52%, transparent 76%),
+    linear-gradient(180deg, #060710 0%, #030408 46%, #040509 100%);
   transform: translateZ(0);
 }
 
@@ -155,14 +144,14 @@ body {
   z-index: -1;
   pointer-events: none;
   background:
-    radial-gradient(48% 40% at 18% 10%, rgba(92, 68, 184, 0.24) 0%, transparent 68%),
-    radial-gradient(44% 36% at 86% 18%, rgba(38, 122, 178, 0.20) 0%, transparent 66%),
-    radial-gradient(50% 40% at 52% 94%, rgba(112, 64, 170, 0.16) 0%, transparent 70%),
+    radial-gradient(48% 40% at 18% 10%, rgba(92, 68, 184, 0.10) 0%, transparent 68%),
+    radial-gradient(44% 36% at 86% 18%, rgba(38, 122, 178, 0.08) 0%, transparent 66%),
+    radial-gradient(50% 40% at 52% 94%, rgba(112, 64, 170, 0.06) 0%, transparent 70%),
     #030408;
 }
 
 body.rtv-video-playing .rtv-app-shell::before {
-  opacity: 0.16;
+  opacity: 0.08;
   transition: opacity 320ms ease;
 }
 
@@ -170,32 +159,27 @@ body.rtv-video-playing .rtv-app-shell::before {
 @keyframes mg-longpress-lens {
   0% {
     opacity: 0;
-    transform: translate(-50%, -50%) scale(0.32);
+    transform: translate(-50%, -50%) scale(0.42);
   }
-  38% {
-    opacity: 0.9;
-    transform: translate(-50%, -50%) scale(1.06);
+  42% {
+    opacity: 0.55;
+    transform: translate(-50%, -50%) scale(1.02);
   }
   100% {
-    opacity: 0.44;
-    transform: translate(-50%, -50%) scale(1.24);
+    opacity: 0.18;
+    transform: translate(-50%, -50%) scale(1.16);
   }
 }
 
 @keyframes mg-glass-enter {
   from {
     opacity: 0.01;
-    transform: translateY(8px) scale(0.986);
+    transform: translateY(6px) scale(0.992);
   }
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
-}
-
-@keyframes mg-specular-pulse {
-  0%, 100% { filter: brightness(1); }
-  50% { filter: brightness(1.09); }
 }
 
 :is(
@@ -220,12 +204,12 @@ body.rtv-video-playing .rtv-app-shell::before {
 )[data-mg-hover="true"] {
   background-image:
     radial-gradient(
-      240px circle at var(--mg-px) var(--mg-py),
-      rgba(255, 255, 255, 0.16) 0%,
-      rgba(168, 210, 255, 0.07) 34%,
+      220px circle at var(--mg-px) var(--mg-py),
+      rgba(255, 255, 255, 0.075) 0%,
+      rgba(168, 210, 255, 0.03) 34%,
       transparent 72%
     ),
-    linear-gradient(155deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.015) 52%, rgba(156, 208, 255, 0.03) 100%) !important;
+    linear-gradient(155deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.008) 54%, transparent 100%) !important;
 }
 
 :is(
@@ -250,7 +234,7 @@ body.rtv-video-playing .rtv-app-shell::before {
   .cs-output-card
 ):not(:disabled) {
   transition-property: transform, border-radius, background-color, border-color, box-shadow, opacity, color, filter;
-  transition-duration: 240ms, 220ms, 170ms, 170ms, 220ms, 180ms, 150ms, 180ms;
+  transition-duration: 210ms, 200ms, 160ms, 160ms, 200ms, 160ms, 140ms, 160ms;
   transition-timing-function:
     var(--mg-spring-spatial),
     var(--mg-spring-spatial),
@@ -276,11 +260,10 @@ body.rtv-video-playing .rtv-app-shell::before {
   .cs-pill,
   .cs-step-btn
 )[data-mg-pressing="true"]:not(:disabled) {
-  transform: scale(0.965);
+  transform: scale(0.972);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.36),
-    inset 0 -1px 0 rgba(156, 208, 255, 0.22),
-    0 10px 26px rgba(0, 0, 0, 0.46) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 6px 16px rgba(0, 0, 0, 0.30) !important;
 }
 
 :is(
@@ -296,18 +279,17 @@ body.rtv-video-playing .rtv-app-shell::before {
   .cs-output-card,
   .rtv-continue-rail > button
 )[data-mg-pressing="true"]:not(:disabled) {
-  transform: scale(0.976);
+  transform: scale(0.982);
   border-color: var(--mg-rim-border-strong) !important;
-  box-shadow: var(--mg-bevel-md) !important;
+  box-shadow: var(--mg-bevel-sm) !important;
 }
 
 [data-mg-longpress="true"]:not(:disabled) {
   position: relative;
-  transform: scale(1.032) translateZ(0) !important;
-  border-color: rgba(255, 255, 255, 0.42) !important;
+  transform: scale(1.016) translateZ(0) !important;
+  border-color: rgba(255, 255, 255, 0.22) !important;
   box-shadow: var(--mg-bevel-longpress) !important;
-  filter: brightness(1.08) saturate(1.14);
-  animation: mg-specular-pulse 900ms ease-in-out infinite;
+  filter: brightness(1.035);
   z-index: 6;
 }
 
@@ -333,20 +315,19 @@ body.rtv-video-playing .rtv-app-shell::before {
   position: absolute;
   left: var(--mg-px, 50%);
   top: var(--mg-py, 50%);
-  width: 150%;
+  width: 130%;
   aspect-ratio: 1 / 1;
   border-radius: 50%;
   pointer-events: none;
   z-index: 2;
   background: radial-gradient(
     circle,
-    rgba(255, 255, 255, 0.36) 0%,
-    rgba(167, 139, 250, 0.18) 28%,
-    rgba(125, 211, 252, 0.09) 52%,
-    transparent 74%
+    rgba(255, 255, 255, 0.18) 0%,
+    rgba(167, 139, 250, 0.08) 32%,
+    transparent 70%
   );
   mix-blend-mode: screen;
-  animation: mg-longpress-lens 520ms var(--mg-spring-inflate) both;
+  animation: mg-longpress-lens 420ms var(--mg-spring-inflate) both;
 }
 
 :is(
@@ -367,7 +348,7 @@ body.rtv-video-playing .rtv-app-shell::before {
 /* ---------- 2. Reusable MaterialGlass Primitives ---------- */
 .mg-glass {
   background:
-    linear-gradient(155deg, rgba(255, 255, 255, 0.105) 0%, var(--mg-sheen-mid) 46%, rgba(156, 208, 255, 0.038) 100%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.045) 0%, var(--mg-sheen-mid) 46%, rgba(156, 208, 255, 0.015) 100%),
     var(--mg-fill-surface);
   -webkit-backdrop-filter: var(--mg-backdrop-md);
   backdrop-filter: var(--mg-backdrop-md);
@@ -377,7 +358,7 @@ body.rtv-video-playing .rtv-app-shell::before {
 
 .mg-glass-elevated {
   background:
-    linear-gradient(155deg, rgba(255, 255, 255, 0.13) 0%, var(--mg-sheen-mid) 48%, rgba(156, 208, 255, 0.05) 100%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.055) 0%, var(--mg-sheen-mid) 48%, rgba(156, 208, 255, 0.02) 100%),
     var(--mg-fill-elevated);
   -webkit-backdrop-filter: var(--mg-backdrop-lg);
   backdrop-filter: var(--mg-backdrop-lg);
@@ -387,18 +368,18 @@ body.rtv-video-playing .rtv-app-shell::before {
 
 .mg-glass-pill {
   background:
-    linear-gradient(165deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 55%, rgba(156, 208, 255, 0.06) 100%),
+    linear-gradient(165deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.015) 55%, transparent 100%),
     var(--mg-fill-pill);
   -webkit-backdrop-filter: var(--mg-backdrop-sm);
   backdrop-filter: var(--mg-backdrop-sm);
   border: 1px solid var(--mg-rim-border);
-  box-shadow: var(--mg-bevel-sm);
+  box-shadow: var(--mg-bevel-xs);
   border-radius: 9999px;
 }
 
 .mg-glass-pill:active:not(:disabled) {
   border-radius: var(--mg-press-corner-sm);
-  transform: scale(1.04);
+  transform: scale(1.025);
   border-color: var(--mg-rim-border-strong);
 }
 
@@ -406,22 +387,21 @@ body.rtv-video-playing .rtv-app-shell::before {
 header.rtv-premium-header,
 .rtv-premium-header {
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.018) 60%, rgba(156, 208, 255, 0.025) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.038) 0%, rgba(255, 255, 255, 0.008) 65%, transparent 100%),
     var(--mg-fill-header) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-chrome) !important;
   backdrop-filter: var(--mg-backdrop-chrome) !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.075) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    inset 0 -1px 0 rgba(156, 208, 255, 0.11),
-    0 10px 34px rgba(0, 0, 0, 0.44) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 6px 22px rgba(0, 0, 0, 0.28) !important;
 }
 
 header.rtv-premium-header[data-scrolled="true"] {
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 60%, rgba(156, 208, 255, 0.03) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.01) 65%, transparent 100%),
     var(--mg-fill-header-scrolled) !important;
-  border-bottom-color: rgba(255, 255, 255, 0.20) !important;
+  border-bottom-color: rgba(255, 255, 255, 0.11) !important;
 }
 
 .rtv-premium-header button:not(.rtv-cta-primary) {
@@ -429,8 +409,8 @@ header.rtv-premium-header[data-scrolled="true"] {
 }
 
 .rtv-premium-header button:hover:not(:disabled):not(.rtv-cta-primary) {
-  background: rgba(255, 255, 255, 0.12) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 4px 12px rgba(0, 0, 0, 0.28);
+  background: rgba(255, 255, 255, 0.08) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 3px 10px rgba(0, 0, 0, 0.20);
 }
 
 .rtv-desktop-tabs a {
@@ -439,43 +419,42 @@ header.rtv-premium-header[data-scrolled="true"] {
 }
 
 .rtv-desktop-tabs a:hover {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
 .rtv-desktop-tabs a[aria-current="page"] {
   background:
-    linear-gradient(170deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.08) 100%) !important;
-  border-color: rgba(255, 255, 255, 0.26) !important;
+    linear-gradient(170deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.04) 100%) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.36),
-    inset 0 -1px 0 rgba(156, 208, 255, 0.15),
-    0 4px 16px rgba(0, 0, 0, 0.36) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 3px 10px rgba(0, 0, 0, 0.24) !important;
   color: #ffffff !important;
 }
 
 .rtv-desktop-rail {
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.012) 52%, rgba(156, 208, 255, 0.025) 100%),
-    rgba(10, 12, 20, 0.54) !important;
+    linear-gradient(180deg, rgba(255, 255, 255, 0.032) 0%, rgba(255, 255, 255, 0.006) 55%, transparent 100%),
+    rgba(10, 12, 19, 0.62) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-md) !important;
   backdrop-filter: var(--mg-backdrop-md) !important;
-  border-right: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.075) !important;
   box-shadow:
-    inset -1px 0 0 rgba(255, 255, 255, 0.09),
-    12px 0 36px rgba(0, 0, 0, 0.34) !important;
+    inset -1px 0 0 rgba(255, 255, 255, 0.04),
+    8px 0 24px rgba(0, 0, 0, 0.24) !important;
 }
 
 .rtv-rail-toggle {
-  background: rgba(255, 255, 255, 0.08) !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  background: rgba(255, 255, 255, 0.05) !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
   box-shadow: var(--mg-bevel-xs) !important;
   border-radius: 12px !important;
 }
 
 .rtv-rail-toggle:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.15) !important;
-  border-color: rgba(255, 255, 255, 0.28) !important;
+  background: rgba(255, 255, 255, 0.09) !important;
+  border-color: rgba(255, 255, 255, 0.15) !important;
 }
 
 .rtv-rail-group :is(a, button) {
@@ -484,43 +463,41 @@ header.rtv-premium-header[data-scrolled="true"] {
 }
 
 .rtv-rail-group :is(a, button):hover {
-  background: rgba(255, 255, 255, 0.09) !important;
-  border-color: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06) !important;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .rtv-rail-group :is(a, button)[aria-current="page"] {
   background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.20) 0%, rgba(167, 139, 250, 0.10) 55%, rgba(255, 255, 255, 0.06) 100%) !important;
-  border-color: rgba(255, 255, 255, 0.26) !important;
+    linear-gradient(160deg, rgba(255, 255, 255, 0.10) 0%, rgba(167, 139, 250, 0.06) 55%, rgba(255, 255, 255, 0.03) 100%) !important;
+  border-color: rgba(255, 255, 255, 0.13) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.36),
-    inset 0 -1px 0 rgba(156, 208, 255, 0.16),
-    0 6px 18px rgba(0, 0, 0, 0.38) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 4px 12px rgba(0, 0, 0, 0.24) !important;
   color: #ffffff !important;
 }
 
 .rtv-rail-group :is(a, button):active:not(:disabled) {
   border-radius: var(--mg-press-corner-sm) !important;
-  transform: scale(0.968);
+  transform: scale(0.975);
 }
 
 .rtv-premium-bottom-nav,
 .rtv-mobile-navigation {
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.025) 48%, rgba(156, 208, 255, 0.045) 100%),
-    rgba(10, 12, 20, 0.78) !important;
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.01) 52%, transparent 100%),
+    rgba(11, 13, 21, 0.80) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-dock) !important;
   backdrop-filter: var(--mg-backdrop-dock) !important;
-  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border: 1px solid rgba(255, 255, 255, 0.11) !important;
   box-shadow:
-    inset 0 1.25px 0 rgba(255, 255, 255, 0.34),
-    inset 0 -1px 0 rgba(156, 208, 255, 0.15),
-    0 18px 46px rgba(0, 0, 0, 0.68) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    0 12px 32px rgba(0, 0, 0, 0.50) !important;
 }
 
 .rtv-premium-bottom-nav :is(button, a) {
-  color: rgba(226, 232, 248, 0.80);
+  color: rgba(226, 232, 248, 0.78);
 }
 
 .rtv-premium-bottom-nav :is(button, a):is([aria-current="page"], [data-selected="true"]) {
@@ -530,10 +507,10 @@ header.rtv-premium-header[data-scrolled="true"] {
 @media (max-width: 767px) {
   :root,
   :root[data-liquid-engine="svg-refract"] {
-    --mg-backdrop-chrome: blur(16px) saturate(180%) contrast(1.04);
-    --mg-backdrop-dock: blur(18px) saturate(185%) contrast(1.04);
-    --mg-backdrop-md: blur(16px) saturate(175%);
-    --mg-backdrop-sm: blur(12px) saturate(165%);
+    --mg-backdrop-chrome: blur(12px) saturate(132%);
+    --mg-backdrop-dock: blur(14px) saturate(138%);
+    --mg-backdrop-md: blur(12px) saturate(130%);
+    --mg-backdrop-sm: blur(9px) saturate(125%);
   }
 
   .rtv-premium-bottom-nav,
@@ -546,84 +523,81 @@ header.rtv-premium-header[data-scrolled="true"] {
   .rtv-nav-drawer,
   .rtv-series-sheet,
   .rtv-settings-sheet:not(.rtv-settings-inline),
+  .rtv-longpress-menu,
   .rtv-profile-hub,
   .rtv-player-actions,
   .rtv-player-options-dialog,
   .rtv-consent {
-    -webkit-backdrop-filter: blur(18px) saturate(185%) contrast(1.04) !important;
-    backdrop-filter: blur(18px) saturate(185%) contrast(1.04) !important;
+    -webkit-backdrop-filter: blur(14px) saturate(136%) !important;
+    backdrop-filter: blur(14px) saturate(136%) !important;
   }
 
   .rtv-premium-bottom-nav.rtv-floating-tabs {
-    border-radius: 30px !important;
-    border: 1px solid rgba(255, 255, 255, 0.24) !important;
+    border-radius: 28px !important;
+    border: 1px solid rgba(255, 255, 255, 0.115) !important;
     box-shadow:
-      inset 0 1.5px 0 rgba(255, 255, 255, 0.36),
-      inset 1px 0 0 rgba(255, 255, 255, 0.12),
-      inset 0 -1.5px 0 rgba(156, 208, 255, 0.16),
-      0 18px 44px rgba(0, 0, 0, 0.72) !important;
+      inset 0 1px 0 rgba(255, 255, 255, 0.14),
+      0 12px 30px rgba(0, 0, 0, 0.54) !important;
   }
 }
 
 .rtv-premium-bottom-nav :is(button, a) > span[aria-hidden="true"] {
   transition:
-    transform 260ms var(--mg-spring-spatial),
-    border-radius 220ms var(--mg-spring-spatial),
-    background-color 180ms ease,
-    box-shadow 220ms var(--mg-spring-calm) !important;
+    transform 240ms var(--mg-spring-spatial),
+    border-radius 200ms var(--mg-spring-spatial),
+    background-color 160ms ease,
+    box-shadow 200ms var(--mg-spring-calm) !important;
 }
 
 .rtv-premium-bottom-nav :is(button, a):is([aria-current="page"], [data-selected="true"]) > span[aria-hidden="true"] {
   background:
-    linear-gradient(165deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.08) 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.32) !important;
+    linear-gradient(165deg, rgba(255, 255, 255, 0.13) 0%, rgba(255, 255, 255, 0.04) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.44),
-    inset 0 -1px 0 rgba(156, 208, 255, 0.18),
-    0 6px 18px rgba(0, 0, 0, 0.36) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 4px 12px rgba(0, 0, 0, 0.24) !important;
 }
 
 .rtv-premium-bottom-nav :is(button, a):active > span[aria-hidden="true"] {
   border-radius: var(--mg-press-corner-sm) !important;
-  transform: scale(1.09);
+  transform: scale(1.05);
 }
 
 .rtv-nav-drawer {
   background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.015) 45%, rgba(156, 208, 255, 0.03) 100%),
-    rgba(11, 13, 21, 0.76) !important;
+    linear-gradient(160deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.008) 45%, transparent 100%),
+    rgba(11, 13, 21, 0.84) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-lg) !important;
   backdrop-filter: var(--mg-backdrop-lg) !important;
-  border-right: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.095) !important;
   box-shadow: var(--mg-bevel-lg) !important;
 }
 
 .rtv-nav-drawer :is(button, a)[aria-current="page"] {
   background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.07) 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.24);
+    linear-gradient(160deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.035) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.13);
   box-shadow: var(--mg-bevel-xs);
 }
 
 .rtv-readable-footer {
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, transparent 100%) !important;
-  border-top: 1px solid rgba(255, 255, 255, 0.10) !important;
+    linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, transparent 100%) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.07) !important;
   border-radius: 0 !important;
 }
 
 /* ---------- 4. Unified Concentric Segmented Controls & Primary CTAs ---------- */
 .rtv-segmented {
   background:
-    linear-gradient(165deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.02) 100%),
-    rgba(16, 18, 28, 0.56) !important;
+    linear-gradient(165deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.01) 100%),
+    rgba(14, 16, 25, 0.62) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-chrome) !important;
   backdrop-filter: var(--mg-backdrop-chrome) !important;
-  border: 1px solid rgba(255, 255, 255, 0.17) !important;
+  border: 1px solid rgba(255, 255, 255, 0.095) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -1px 0 rgba(156, 208, 255, 0.09),
-    0 8px 24px rgba(0, 0, 0, 0.38) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 5px 16px rgba(0, 0, 0, 0.24) !important;
   border-radius: 9999px !important;
   padding: 4px !important;
 }
@@ -632,7 +606,7 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-segmented [role="tab"] {
   border-radius: 9999px !important;
   border: 1px solid transparent;
-  color: rgba(228, 233, 248, 0.82) !important;
+  color: rgba(226, 232, 246, 0.78) !important;
 }
 
 .rtv-segmented button:hover:not(:disabled),
@@ -640,17 +614,16 @@ header.rtv-premium-header[data-scrolled="true"] {
   color: #ffffff !important;
 }
 
-/* Sliding motion.span indicator inside SegmentedControl — true frosted liquid glass (never opaque white behind white text) */
+/* Sliding motion.span indicator inside SegmentedControl — subtle tinted glass */
 .rtv-segmented :is(button, [role="tab"]) > span[aria-hidden="true"] {
   background:
-    linear-gradient(168deg, rgba(167, 139, 250, 0.34) 0%, rgba(255, 255, 255, 0.16) 52%, rgba(125, 211, 252, 0.14) 100%),
-    rgba(24, 20, 44, 0.74) !important;
-  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+    linear-gradient(168deg, rgba(167, 139, 250, 0.24) 0%, rgba(255, 255, 255, 0.08) 58%, rgba(125, 211, 252, 0.07) 100%),
+    rgba(24, 22, 42, 0.78) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
   border-radius: 9999px !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.44),
-    inset 0 -1px 0 rgba(156, 208, 255, 0.18),
-    0 4px 14px rgba(0, 0, 0, 0.38) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    0 3px 10px rgba(0, 0, 0, 0.26) !important;
 }
 
 .rtv-segmented button[aria-pressed="true"],
@@ -663,41 +636,38 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-segmented button[aria-selected="true"]:not(:has(> span[aria-hidden="true"])),
 .rtv-segmented [role="tab"][aria-selected="true"]:not(:has(> span[aria-hidden="true"])) {
   background:
-    linear-gradient(168deg, rgba(167, 139, 250, 0.34) 0%, rgba(255, 255, 255, 0.16) 52%, rgba(125, 211, 252, 0.14) 100%),
-    rgba(24, 20, 44, 0.74) !important;
-  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+    linear-gradient(168deg, rgba(167, 139, 250, 0.24) 0%, rgba(255, 255, 255, 0.08) 58%, rgba(125, 211, 252, 0.07) 100%),
+    rgba(24, 22, 42, 0.78) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.44),
-    inset 0 -1px 0 rgba(156, 208, 255, 0.18),
-    0 4px 14px rgba(0, 0, 0, 0.38) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.20),
+    0 3px 10px rgba(0, 0, 0, 0.26) !important;
 }
 
 .rtv-segmented button:active:not(:disabled),
 .rtv-segmented [role="tab"]:active:not(:disabled) {
   border-radius: var(--mg-press-corner-sm) !important;
-  transform: scale(1.035);
+  transform: scale(1.02);
 }
 
 .rtv-cta-primary {
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(232, 238, 250, 0.92) 100%) !important;
+    linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(236, 240, 250, 0.94) 100%) !important;
   color: #07080d !important;
-  border: 1px solid rgba(255, 255, 255, 0.58) !important;
+  border: 1px solid rgba(255, 255, 255, 0.42) !important;
   box-shadow:
-    inset 0 1.5px 0 #ffffff,
-    inset 0 -1.5px 0 rgba(132, 168, 232, 0.28),
-    0 12px 30px rgba(0, 0, 0, 0.48),
-    0 0 22px rgba(255, 255, 255, 0.14) !important;
+    inset 0 1px 0 #ffffff,
+    0 8px 22px rgba(0, 0, 0, 0.36) !important;
 }
 
 .rtv-cta-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, #ffffff 0%, #eef2fb 100%) !important;
+  background: linear-gradient(180deg, #ffffff 0%, #eff2fa 100%) !important;
   transform: translateY(-1px);
 }
 
 .rtv-cta-primary:active:not(:disabled) {
   border-radius: var(--mg-press-corner-sm) !important;
-  transform: scale(1.03) !important;
+  transform: scale(1.02) !important;
 }
 
 /* ---------- 5. Home & Cine Surfaces ---------- */
@@ -705,19 +675,18 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-cine-feature,
 .rtv-home-fallback {
   border-radius: clamp(20px, 3vw, 28px) !important;
-  border: 1px solid rgba(255, 255, 255, 0.19) !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.30),
-    inset 0 -1px 0 rgba(156, 208, 255, 0.13),
-    0 24px 60px rgba(0, 0, 0, 0.62) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 18px 46px rgba(0, 0, 0, 0.48) !important;
 }
 
 .rtv-home-fallback {
   background:
-    radial-gradient(64% 80% at 18% 12%, rgba(124, 92, 230, 0.26) 0%, transparent 62%),
-    radial-gradient(50% 68% at 88% 82%, rgba(56, 152, 214, 0.20) 0%, transparent 64%),
-    linear-gradient(155deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.02) 55%, rgba(156, 208, 255, 0.04) 100%),
-    rgba(16, 18, 28, 0.58) !important;
+    radial-gradient(64% 80% at 18% 12%, rgba(124, 92, 230, 0.14) 0%, transparent 62%),
+    radial-gradient(50% 68% at 88% 82%, rgba(56, 152, 214, 0.10) 0%, transparent 64%),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.01) 55%, transparent 100%),
+    rgba(14, 16, 25, 0.66) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-md);
   backdrop-filter: var(--mg-backdrop-md);
 }
@@ -726,21 +695,21 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-cine-carousel,
 .poster-shelf .shelf-step {
   background:
-    linear-gradient(165deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 60%, rgba(156, 208, 255, 0.06) 100%),
-    rgba(12, 14, 22, 0.52) !important;
+    linear-gradient(165deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.015) 60%, transparent 100%),
+    rgba(11, 13, 21, 0.56) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-chrome) !important;
   backdrop-filter: var(--mg-backdrop-chrome) !important;
-  border: 1px solid rgba(255, 255, 255, 0.22) !important;
-  box-shadow: var(--mg-bevel-sm) !important;
+  border: 1px solid rgba(255, 255, 255, 0.115) !important;
+  box-shadow: var(--mg-bevel-xs) !important;
   border-radius: 9999px !important;
 }
 
 .rtv-art-frame :is(.rtv-hero-cta-group, .rtv-cine-hero-buttons) > button:not(:first-child) {
   background:
-    linear-gradient(165deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.06) 100%) !important;
+    linear-gradient(165deg, rgba(255, 255, 255, 0.095) 0%, rgba(255, 255, 255, 0.03) 100%) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-sm);
   backdrop-filter: var(--mg-backdrop-sm);
-  border: 1px solid rgba(255, 255, 255, 0.26) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
   box-shadow: var(--mg-bevel-xs) !important;
   color: #ffffff !important;
 }
@@ -750,36 +719,35 @@ header.rtv-premium-header[data-scrolled="true"] {
   position: relative;
   overflow: hidden;
   background:
-    linear-gradient(155deg, rgba(255, 255, 255, 0.115) 0%, rgba(255, 255, 255, 0.024) 52%, rgba(156, 208, 255, 0.045) 100%),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.01) 54%, transparent 100%),
     var(--mg-fill-card) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-sm);
   backdrop-filter: var(--mg-backdrop-sm);
-  border: 1px solid rgba(255, 255, 255, 0.17) !important;
+  border: 1px solid rgba(255, 255, 255, 0.085) !important;
   border-radius: 20px !important;
-  box-shadow: var(--mg-bevel-sm) !important;
+  box-shadow: var(--mg-bevel-xs) !important;
 }
 
 .rtv-home-content .rtv-home-world-card:hover,
 .rtv-home-world-card:hover {
   background:
-    linear-gradient(155deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.03) 52%, rgba(156, 208, 255, 0.06) 100%),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.015) 54%, transparent 100%),
     var(--mg-fill-card-hover) !important;
   border-color: var(--mg-rim-border-strong) !important;
-  box-shadow: var(--mg-bevel-md) !important;
+  box-shadow: var(--mg-bevel-sm) !important;
   transform: translateY(-2px);
 }
 
 .rtv-home-content .rtv-home-world-icon,
 .rtv-home-world-icon {
   background:
-    linear-gradient(155deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.07) 100%) !important;
-  -webkit-backdrop-filter: blur(10px) saturate(180%);
-  backdrop-filter: blur(10px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.26) !important;
+    linear-gradient(155deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.035) 100%) !important;
+  -webkit-backdrop-filter: blur(8px) saturate(132%);
+  backdrop-filter: blur(8px) saturate(132%);
+  border: 1px solid rgba(255, 255, 255, 0.13) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.38),
-    inset 0 -1px 0 rgba(156, 208, 255, 0.15),
-    0 4px 14px rgba(0, 0, 0, 0.32) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 3px 10px rgba(0, 0, 0, 0.22) !important;
 }
 
 .rtv-continue-rail > button,
@@ -792,9 +760,9 @@ header.rtv-premium-header[data-scrolled="true"] {
 .dial-feature,
 .rtv-cine-toolbar > div:first-child button {
   background:
-    linear-gradient(155deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.02) 54%, rgba(156, 208, 255, 0.035) 100%),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.042) 0%, rgba(255, 255, 255, 0.008) 54%, transparent 100%),
     var(--mg-fill-surface-soft) !important;
-  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
   box-shadow: var(--mg-bevel-xs) !important;
 }
 
@@ -802,31 +770,31 @@ header.rtv-premium-header[data-scrolled="true"] {
   -webkit-backdrop-filter: var(--mg-backdrop-sm);
   backdrop-filter: var(--mg-backdrop-sm);
   border-radius: 9999px !important;
-  color: rgba(242, 245, 255, 0.92) !important;
+  color: rgba(242, 245, 255, 0.90) !important;
 }
 
 .rtv-cine-toolbar > div:first-child button:is([aria-pressed="true"], [aria-selected="true"], [class*="bg-white"]) {
   background:
-    linear-gradient(168deg, rgba(167, 139, 250, 0.34) 0%, rgba(255, 255, 255, 0.16) 55%, rgba(125, 211, 252, 0.14) 100%),
-    rgba(24, 20, 44, 0.74) !important;
-  border-color: rgba(255, 255, 255, 0.34) !important;
+    linear-gradient(168deg, rgba(167, 139, 250, 0.24) 0%, rgba(255, 255, 255, 0.08) 55%, rgba(125, 211, 252, 0.07) 100%),
+    rgba(24, 22, 42, 0.78) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
   color: #ffffff !important;
 }
 
 .rtv-poster-tile .rtv-poster-art,
 .rtv-poster-art {
   border-radius: 16px !important;
-  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 12px 28px rgba(0, 0, 0, 0.48) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 8px 22px rgba(0, 0, 0, 0.36) !important;
 }
 
 .rtv-poster-save {
-  background: rgba(12, 14, 22, 0.62) !important;
-  -webkit-backdrop-filter: blur(12px) saturate(185%);
-  backdrop-filter: blur(12px) saturate(185%);
-  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  background: rgba(11, 13, 20, 0.62) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(132%);
+  backdrop-filter: blur(10px) saturate(132%);
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
   box-shadow: var(--mg-bevel-xs);
 }
 
@@ -844,19 +812,19 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-fixture-empty,
 .rtv-timeline-scroll {
   background:
-    linear-gradient(158deg, rgba(255, 255, 255, 0.095) 0%, rgba(255, 255, 255, 0.018) 54%, rgba(156, 208, 255, 0.032) 100%),
+    linear-gradient(158deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.008) 54%, transparent 100%),
     var(--mg-fill-card) !important;
-  border: 1px solid rgba(255, 255, 255, 0.15) !important;
-  box-shadow: var(--mg-bevel-sm) !important;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  box-shadow: var(--mg-bevel-xs) !important;
   border-radius: 18px !important;
 }
 
 .rtv-live-world .rtv-channel-row[data-playing="false"],
 .rtv-channel-row {
   background:
-    linear-gradient(155deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.016) 58%, rgba(156, 208, 255, 0.03) 100%),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.038) 0%, rgba(255, 255, 255, 0.008) 58%, transparent 100%),
     var(--mg-fill-surface-soft) !important;
-  border: 1px solid rgba(255, 255, 255, 0.13) !important;
+  border: 1px solid rgba(255, 255, 255, 0.075) !important;
   box-shadow: var(--mg-bevel-xs) !important;
   border-radius: 18px !important;
 }
@@ -864,35 +832,35 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-live-world .rtv-channel-row[data-playing="true"],
 .rtv-channel-row[data-playing="true"] {
   background:
-    linear-gradient(150deg, rgba(229, 9, 20, 0.22) 0%, rgba(18, 20, 30, 0.64) 65%) !important;
-  border: 1px solid rgba(248, 113, 113, 0.44) !important;
+    linear-gradient(150deg, rgba(229, 9, 20, 0.16) 0%, rgba(18, 20, 30, 0.68) 65%) !important;
+  border: 1px solid rgba(248, 113, 113, 0.30) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 190, 190, 0.30),
-    0 10px 28px rgba(229, 9, 20, 0.18) !important;
+    inset 0 1px 0 rgba(255, 190, 190, 0.16),
+    0 6px 20px rgba(229, 9, 20, 0.12) !important;
 }
 
 .rtv-guide-header,
 .rtv-timeline-axis,
 .rtv-timeline-channel-label {
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 100%),
-    rgba(12, 14, 24, 0.66) !important;
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.01) 100%),
+    rgba(12, 14, 22, 0.72) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-sm);
   backdrop-filter: var(--mg-backdrop-sm);
-  border-color: rgba(255, 255, 255, 0.14) !important;
+  border-color: rgba(255, 255, 255, 0.08) !important;
 }
 
 .rtv-timeline-channel,
 .rtv-timeline-program {
-  background: rgba(255, 255, 255, 0.06) !important;
-  border: 1px solid rgba(255, 255, 255, 0.13) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.075) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
 }
 
 .rtv-timeline-program.is-live {
   background:
-    linear-gradient(160deg, rgba(145, 70, 255, 0.28) 0%, rgba(255, 255, 255, 0.08) 100%) !important;
-  border-color: rgba(196, 181, 253, 0.46) !important;
+    linear-gradient(160deg, rgba(145, 70, 255, 0.20) 0%, rgba(255, 255, 255, 0.04) 100%) !important;
+  border-color: rgba(196, 181, 253, 0.30) !important;
 }
 
 .rtv-timeline-control,
@@ -901,23 +869,23 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-fixture-date button,
 .rtv-match-tabs button {
   background:
-    linear-gradient(165deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.025) 100%),
-    rgba(16, 18, 28, 0.56) !important;
+    linear-gradient(165deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.01) 100%),
+    rgba(14, 16, 25, 0.62) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-sm);
   backdrop-filter: var(--mg-backdrop-sm);
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  border: 1px solid rgba(255, 255, 255, 0.09) !important;
   box-shadow: var(--mg-bevel-xs) !important;
   border-radius: 9999px !important;
-  color: rgba(236, 240, 252, 0.90) !important;
+  color: rgba(236, 240, 252, 0.88) !important;
 }
 
 .rtv-fixture-toolbar .rtv-fixture-competitions button:is([aria-pressed="true"], [aria-selected="true"], [class*="bg-white"]),
 .rtv-fixture-date button:is([aria-pressed="true"], [aria-selected="true"], [class*="bg-white"]),
 .rtv-match-tabs button:is([aria-selected="true"], [aria-pressed="true"], [class*="bg-white"]) {
   background:
-    linear-gradient(168deg, rgba(167, 139, 250, 0.34) 0%, rgba(255, 255, 255, 0.16) 55%, rgba(125, 211, 252, 0.14) 100%),
-    rgba(24, 20, 44, 0.74) !important;
-  border-color: rgba(255, 255, 255, 0.34) !important;
+    linear-gradient(168deg, rgba(167, 139, 250, 0.24) 0%, rgba(255, 255, 255, 0.08) 55%, rgba(125, 211, 252, 0.07) 100%),
+    rgba(24, 22, 42, 0.78) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
   color: #ffffff !important;
 }
 
@@ -925,12 +893,12 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-music-spotlight,
 .rtv-now-playing header > div:first-of-type {
   background:
-    linear-gradient(150deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.02) 52%, rgba(156, 208, 255, 0.045) 100%),
-    rgba(18, 20, 32, 0.56) !important;
+    linear-gradient(150deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.01) 52%, transparent 100%),
+    rgba(16, 18, 29, 0.62) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-md);
   backdrop-filter: var(--mg-backdrop-md);
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
-  box-shadow: var(--mg-bevel-md) !important;
+  border: 1px solid rgba(255, 255, 255, 0.095) !important;
+  box-shadow: var(--mg-bevel-sm) !important;
   border-radius: 24px !important;
 }
 
@@ -938,36 +906,36 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-music-action-grid button:not(.rtv-cta-primary):not(.rtv-music-play-button),
 .rtv-song-controls button:not(.rtv-cta-primary):not(.rtv-music-play-button) {
   background:
-    linear-gradient(155deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.015) 100%),
-    rgba(16, 18, 28, 0.48) !important;
-  border: 1px solid rgba(255, 255, 255, 0.13) !important;
+    linear-gradient(155deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.008) 100%),
+    rgba(15, 17, 26, 0.54) !important;
+  border: 1px solid rgba(255, 255, 255, 0.075) !important;
   box-shadow: var(--mg-bevel-xs);
   border-radius: 14px !important;
-  color: rgba(244, 246, 255, 0.94) !important;
+  color: rgba(244, 246, 255, 0.92) !important;
 }
 
 .rtv-music-player-bar {
   background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.025) 52%, rgba(156, 208, 255, 0.05) 100%),
-    rgba(11, 13, 21, 0.60) !important;
+    linear-gradient(160deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.01) 52%, transparent 100%),
+    rgba(11, 13, 21, 0.72) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-dock) !important;
   backdrop-filter: var(--mg-backdrop-dock) !important;
-  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border: 1px solid rgba(255, 255, 255, 0.11) !important;
   box-shadow: var(--mg-bevel-md) !important;
 }
 
 .rtv-music-transport-button {
-  background: rgba(255, 255, 255, 0.09) !important;
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  background: rgba(255, 255, 255, 0.055) !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
   box-shadow: var(--mg-bevel-xs);
   border-radius: 9999px !important;
 }
 
 .rtv-music-play-button {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(226, 232, 246, 0.92) 100%) !important;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(232, 236, 246, 0.92) 100%) !important;
   color: #090a10 !important;
-  border: 1px solid rgba(255, 255, 255, 0.58) !important;
-  box-shadow: inset 0 1px 0 #fff, 0 8px 20px rgba(0, 0, 0, 0.45) !important;
+  border: 1px solid rgba(255, 255, 255, 0.42) !important;
+  box-shadow: inset 0 1px 0 #fff, 0 6px 16px rgba(0, 0, 0, 0.34) !important;
 }
 
 /* ---------- 8. Games World & Reels / Trailers ---------- */
@@ -979,12 +947,12 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-original-overlay,
 .nc-specular-surface {
   background:
-    linear-gradient(155deg, rgba(255, 255, 255, 0.105) 0%, rgba(255, 255, 255, 0.02) 52%, rgba(156, 208, 255, 0.04) 100%),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.01) 52%, transparent 100%),
     var(--mg-fill-card) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-sm);
   backdrop-filter: var(--mg-backdrop-sm);
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
-  box-shadow: var(--mg-bevel-sm) !important;
+  border: 1px solid rgba(255, 255, 255, 0.085) !important;
+  box-shadow: var(--mg-bevel-xs) !important;
 }
 
 .rtv-trailer-nav button,
@@ -995,30 +963,31 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-trailer-video > button,
 .rtv-trailer-recovery button:not(.rtv-cta-primary) {
   background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.04) 100%),
-    rgba(12, 14, 22, 0.54) !important;
+    linear-gradient(160deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.02) 100%),
+    rgba(11, 13, 21, 0.58) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-chrome) !important;
   backdrop-filter: var(--mg-backdrop-chrome) !important;
-  border: 1px solid rgba(255, 255, 255, 0.24) !important;
-  box-shadow: var(--mg-bevel-sm) !important;
+  border: 1px solid rgba(255, 255, 255, 0.125) !important;
+  box-shadow: var(--mg-bevel-xs) !important;
   color: #ffffff !important;
 }
 
-/* ---------- 9. Más Hub, Perfil, Ajustes, Search, Sheets, Modals & Form Controls ---------- */
+/* ---------- 9. Más Hub, Perfil, Ajustes, Search, Sheets, Modals, Long-Press Menu & Form Controls ---------- */
 .rtv-more-hub section button,
 .rtv-world-tile {
   background:
-    linear-gradient(155deg, rgba(255, 255, 255, 0.105) 0%, rgba(255, 255, 255, 0.02) 52%, rgba(156, 208, 255, 0.035) 100%),
+    linear-gradient(155deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.01) 52%, transparent 100%),
     var(--mg-fill-card) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-sm);
   backdrop-filter: var(--mg-backdrop-sm);
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
-  box-shadow: var(--mg-bevel-sm) !important;
+  border: 1px solid rgba(255, 255, 255, 0.085) !important;
+  box-shadow: var(--mg-bevel-xs) !important;
   border-radius: 18px !important;
 }
 
 .rtv-profile-hub,
 .rtv-settings-sheet,
+.rtv-longpress-menu,
 .rtv-series-sheet,
 .rtv-source-sheet,
 .rtv-media-details .rtv-media-body,
@@ -1027,31 +996,30 @@ header.rtv-premium-header[data-scrolled="true"] {
 [role="menu"],
 .glass-panel {
   background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.105) 0%, rgba(255, 255, 255, 0.018) 46%, rgba(156, 208, 255, 0.032) 100%),
+    linear-gradient(160deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.008) 46%, rgba(156, 208, 255, 0.015) 100%),
     var(--mg-fill-sheet) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-lg) !important;
   backdrop-filter: var(--mg-backdrop-lg) !important;
-  border: 1px solid rgba(255, 255, 255, 0.19) !important;
+  border: 1px solid rgba(255, 255, 255, 0.105) !important;
   box-shadow: var(--mg-bevel-lg) !important;
 }
 
 .rtv-settings-sheet {
   background:
-    linear-gradient(162deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.02) 42%, rgba(145, 70, 255, 0.05) 100%),
-    rgba(11, 13, 22, 0.90) !important;
+    linear-gradient(164deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.008) 42%, rgba(145, 70, 255, 0.025) 100%),
+    rgba(11, 13, 21, 0.90) !important;
 }
 
 .rtv-settings-sheet.rtv-settings-inline {
   background:
-    linear-gradient(168deg, rgba(255, 255, 255, 0.115) 0%, rgba(255, 255, 255, 0.022) 38%, rgba(145, 70, 255, 0.06) 100%),
-    rgba(12, 14, 24, 0.94) !important;
+    linear-gradient(168deg, rgba(255, 255, 255, 0.042) 0%, rgba(255, 255, 255, 0.008) 40%, rgba(145, 70, 255, 0.022) 100%),
+    rgba(12, 14, 23, 0.92) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-md) !important;
   backdrop-filter: var(--mg-backdrop-md) !important;
-  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  border: 1px solid rgba(255, 255, 255, 0.095) !important;
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    inset 0 -1px 0 rgba(167, 139, 250, 0.12),
-    0 18px 44px rgba(0, 0, 0, 0.58) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    0 12px 30px rgba(0, 0, 0, 0.42) !important;
 }
 
 @media (max-width: 767px) {
@@ -1059,9 +1027,19 @@ header.rtv-premium-header[data-scrolled="true"] {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
     background:
-      linear-gradient(168deg, rgba(255, 255, 255, 0.105) 0%, rgba(255, 255, 255, 0.02) 40%, rgba(145, 70, 255, 0.055) 100%),
-      rgba(13, 15, 26, 0.96) !important;
+      linear-gradient(168deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.008) 42%, rgba(145, 70, 255, 0.02) 100%),
+      rgba(13, 15, 24, 0.95) !important;
   }
+}
+
+.rtv-longpress-menu {
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.01) 48%, rgba(145, 70, 255, 0.03) 100%),
+    rgba(12, 14, 23, 0.88) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    0 18px 44px rgba(0, 0, 0, 0.56) !important;
 }
 
 .rtv-settings-nav button,
@@ -1073,51 +1051,51 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-query-grid > button,
 .rtv-search-poster {
   background:
-    linear-gradient(155deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.016) 100%),
-    rgba(20, 22, 34, 0.52) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
-  box-shadow: var(--mg-bevel-xs) !important;
+    linear-gradient(155deg, rgba(255, 255, 255, 0.038) 0%, rgba(255, 255, 255, 0.006) 100%),
+    rgba(18, 20, 31, 0.58) !important;
+  border: 1px solid rgba(255, 255, 255, 0.075) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
 }
 
 .rtv-settings-nav button,
 .rtv-source-filters button,
 .rtv-source-list button,
 .rtv-query-grid > button {
-  color: rgba(238, 242, 254, 0.90) !important;
+  color: rgba(238, 242, 254, 0.88) !important;
 }
 
 .rtv-settings-nav button:is([aria-selected="true"], [aria-current="true"], [class*="bg-white"]),
 .rtv-source-filters button:is([aria-pressed="true"], [aria-selected="true"], [class*="bg-white"]),
 .rtv-source-list button:is([aria-pressed="true"], [aria-selected="true"], [class*="bg-white"]) {
   background:
-    linear-gradient(168deg, rgba(167, 139, 250, 0.34) 0%, rgba(255, 255, 255, 0.16) 55%, rgba(125, 211, 252, 0.14) 100%),
-    rgba(24, 20, 44, 0.74) !important;
-  border-color: rgba(255, 255, 255, 0.34) !important;
+    linear-gradient(168deg, rgba(167, 139, 250, 0.24) 0%, rgba(255, 255, 255, 0.08) 55%, rgba(125, 211, 252, 0.07) 100%),
+    rgba(24, 22, 42, 0.78) !important;
+  border-color: rgba(255, 255, 255, 0.18) !important;
   color: #ffffff !important;
 }
 
 .rtv-command-search {
-  background: rgba(5, 6, 12, 0.64) !important;
-  -webkit-backdrop-filter: blur(var(--mg-blur-xl)) saturate(190%) !important;
-  backdrop-filter: blur(var(--mg-blur-xl)) saturate(190%) !important;
+  background: rgba(5, 6, 12, 0.68) !important;
+  -webkit-backdrop-filter: blur(var(--mg-blur-xl)) saturate(138%) !important;
+  backdrop-filter: blur(var(--mg-blur-xl)) saturate(138%) !important;
 }
 
 .rtv-command-search [role="search"] > div,
 [data-testid="mobile-search-takeover"] {
   background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.025) 100%),
-    rgba(16, 18, 28, 0.66) !important;
+    linear-gradient(160deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.01) 100%),
+    rgba(14, 16, 25, 0.74) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-lg) !important;
   backdrop-filter: var(--mg-backdrop-lg) !important;
-  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border: 1px solid rgba(255, 255, 255, 0.115) !important;
   box-shadow: var(--mg-bevel-md) !important;
 }
 
 .rtv-episode-play {
-  background: rgba(14, 16, 26, 0.64) !important;
-  -webkit-backdrop-filter: blur(12px) saturate(185%);
-  backdrop-filter: blur(12px) saturate(185%);
-  border: 1px solid rgba(255, 255, 255, 0.38) !important;
+  background: rgba(12, 14, 23, 0.64) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(132%);
+  backdrop-filter: blur(10px) saturate(132%);
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
   box-shadow: var(--mg-bevel-xs);
 }
 
@@ -1125,39 +1103,38 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-episode-search,
 .rtv-context-search input {
   background: var(--mg-fill-input) !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.26), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.095) !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.20);
 }
 
 :is(input:not([type="range"]):not([type="checkbox"]):not([type="radio"]), select, textarea):not(.bg-transparent):focus {
   background: var(--mg-fill-input-focus) !important;
-  border-color: rgba(196, 181, 253, 0.56) !important;
-  box-shadow: 0 0 0 3px rgba(145, 70, 255, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  border-color: rgba(196, 181, 253, 0.42) !important;
+  box-shadow: 0 0 0 2px rgba(145, 70, 255, 0.16);
 }
 
 [role="switch"] {
-  background: rgba(18, 20, 32, 0.52) !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  background: rgba(18, 20, 32, 0.56) !important;
+  border: 1px solid rgba(255, 255, 255, 0.10) !important;
   box-shadow: var(--mg-bevel-xs);
 }
 
 [role="switch"][aria-checked="true"] {
-  background: linear-gradient(165deg, rgba(167, 139, 250, 0.85) 0%, rgba(124, 58, 237, 0.90) 100%) !important;
-  border-color: rgba(221, 214, 254, 0.55) !important;
+  background: linear-gradient(165deg, rgba(167, 139, 250, 0.80) 0%, rgba(124, 58, 237, 0.88) 100%) !important;
+  border-color: rgba(221, 214, 254, 0.36) !important;
 }
 
 /* ---------- 10. Full Video Player Optical Liquid-Glass Controls ---------- */
 .rtv-player-control-dock {
   background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.025) 52%, rgba(156, 208, 255, 0.05) 100%),
-    rgba(10, 12, 20, 0.56) !important;
+    linear-gradient(180deg, rgba(255, 255, 255, 0.042) 0%, rgba(255, 255, 255, 0.008) 55%, transparent 100%),
+    rgba(10, 12, 19, 0.70) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-dock) !important;
   backdrop-filter: var(--mg-backdrop-dock) !important;
-  border-top: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.095) !important;
   box-shadow:
-    inset 0 1.25px 0 rgba(255, 255, 255, 0.30),
-    inset 0 -1px 0 rgba(156, 208, 255, 0.12),
-    0 -14px 36px rgba(0, 0, 0, 0.56) !important;
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 -8px 24px rgba(0, 0, 0, 0.36) !important;
 }
 
 .rtv-player-osd-title-pill {
@@ -1166,12 +1143,12 @@ header.rtv-premium-header[data-scrolled="true"] {
   padding: 6px 13px;
   border-radius: 16px;
   background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.025) 100%),
-    rgba(10, 12, 20, 0.48);
-  -webkit-backdrop-filter: blur(18px) saturate(190%);
-  backdrop-filter: blur(18px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 0.20);
-  box-shadow: var(--mg-bevel-sm);
+    linear-gradient(160deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.012) 100%),
+    rgba(10, 12, 19, 0.50);
+  -webkit-backdrop-filter: blur(12px) saturate(135%);
+  backdrop-filter: blur(12px) saturate(135%);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: var(--mg-bevel-xs);
   max-width: 100%;
 }
 
@@ -1180,11 +1157,11 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-tuning-copy > button:not(.rtv-cta-primary),
 .rtv-recovery [role="alert"] button:not(.rtv-cta-primary) {
   background:
-    linear-gradient(165deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 100%),
-    rgba(12, 14, 24, 0.52) !important;
+    linear-gradient(165deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.015) 100%),
+    rgba(10, 12, 19, 0.52) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-chrome) !important;
   backdrop-filter: var(--mg-backdrop-chrome) !important;
-  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  border: 1px solid rgba(255, 255, 255, 0.125) !important;
   box-shadow: var(--mg-bevel-xs) !important;
   border-radius: 9999px !important;
   color: #ffffff !important;
@@ -1193,30 +1170,31 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-player-osd-actions > button:hover:not(:disabled),
 .rtv-player-dock-actions > button:hover:not(:disabled) {
   background:
-    linear-gradient(165deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.09) 100%) !important;
-  border-color: rgba(255, 255, 255, 0.36) !important;
+    linear-gradient(165deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.035) 100%),
+    rgba(16, 18, 28, 0.62) !important;
+  border-color: rgba(255, 255, 255, 0.20) !important;
 }
 
 .rtv-player-osd-actions > button:active:not(:disabled),
 .rtv-player-dock-actions > button:active:not(:disabled) {
   border-radius: var(--mg-press-corner-sm) !important;
-  transform: scale(1.06);
+  transform: scale(1.035);
 }
 
 .rtv-center-transport > button {
   background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.05) 58%, rgba(156, 208, 255, 0.08) 100%),
-    rgba(10, 12, 22, 0.44) !important;
+    linear-gradient(160deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 60%, transparent 100%),
+    rgba(10, 12, 19, 0.46) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-dock) !important;
   backdrop-filter: var(--mg-backdrop-dock) !important;
-  border: 1px solid rgba(255, 255, 255, 0.30) !important;
-  box-shadow: var(--mg-bevel-md) !important;
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  box-shadow: var(--mg-bevel-sm) !important;
   border-radius: 9999px !important;
 }
 
 .rtv-center-transport > button:active:not(:disabled) {
   border-radius: 36% !important;
-  transform: scale(1.09);
+  transform: scale(1.05);
 }
 
 .rtv-player-actions,
@@ -1224,18 +1202,18 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-buffer-note,
 .rtv-obsidian-seek-tooltip {
   background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.025) 54%, rgba(156, 208, 255, 0.05) 100%),
-    rgba(10, 12, 20, 0.72) !important;
+    linear-gradient(160deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.01) 54%, transparent 100%),
+    rgba(11, 13, 21, 0.80) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-lg) !important;
   backdrop-filter: var(--mg-backdrop-lg) !important;
-  border: 1px solid rgba(255, 255, 255, 0.22) !important;
-  box-shadow: var(--mg-bevel-lg) !important;
+  border: 1px solid rgba(255, 255, 255, 0.115) !important;
+  box-shadow: var(--mg-bevel-md) !important;
 }
 
 .rtv-seek-thumb {
-  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #dbe6ff 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.9);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.56), 0 0 12px rgba(255, 255, 255, 0.45) !important;
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #e4ecff 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.44), 0 0 8px rgba(255, 255, 255, 0.25) !important;
 }
 
 /* ---------- 11. Studios (CineStudio Pro & ReelsStudio) ---------- */
@@ -1253,17 +1231,17 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-creator-header,
 .rtv-creator-monitor {
   background:
-    linear-gradient(156deg, rgba(255, 255, 255, 0.105) 0%, rgba(255, 255, 255, 0.02) 52%, rgba(156, 208, 255, 0.035) 100%),
+    linear-gradient(156deg, rgba(255, 255, 255, 0.042) 0%, rgba(255, 255, 255, 0.008) 52%, transparent 100%),
     var(--mg-fill-surface) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-md) !important;
   backdrop-filter: var(--mg-backdrop-md) !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
-  box-shadow: var(--mg-bevel-md) !important;
+  border: 1px solid rgba(255, 255, 255, 0.085) !important;
+  box-shadow: var(--mg-bevel-sm) !important;
 }
 
 .cs-stepper {
-  background: rgba(12, 14, 24, 0.56) !important;
-  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  background: rgba(12, 14, 23, 0.62) !important;
+  border: 1px solid rgba(255, 255, 255, 0.085) !important;
   box-shadow: var(--mg-bevel-xs) !important;
   border-radius: 9999px !important;
 }
@@ -1273,10 +1251,10 @@ header.rtv-premium-header[data-scrolled="true"] {
 .cs-step-btn.is-active,
 .cs-pill.is-active,
 .cs-btn-primary {
-  background: linear-gradient(180deg, #ffffff 0%, #e5ecfa 100%) !important;
+  background: linear-gradient(180deg, #ffffff 0%, #eaedf8 100%) !important;
   color: #090a10 !important;
-  border-color: rgba(255, 255, 255, 0.65) !important;
-  box-shadow: inset 0 1px 0 #fff, 0 8px 22px rgba(0, 0, 0, 0.44) !important;
+  border-color: rgba(255, 255, 255, 0.45) !important;
+  box-shadow: inset 0 1px 0 #fff, 0 6px 16px rgba(0, 0, 0, 0.30) !important;
 }
 
 .cs-btn:not(.cs-btn-primary):not(.cs-btn-accent):not(.cs-btn-danger),
@@ -1285,9 +1263,9 @@ header.rtv-premium-header[data-scrolled="true"] {
 .cs-dropzone,
 .rtv-studio-workflow button {
   background:
-    linear-gradient(160deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.025) 100%),
-    rgba(18, 20, 32, 0.54) !important;
-  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+    linear-gradient(160deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.01) 100%),
+    rgba(16, 18, 28, 0.58) !important;
+  border: 1px solid rgba(255, 255, 255, 0.085) !important;
   box-shadow: var(--mg-bevel-xs) !important;
 }
 
@@ -1296,44 +1274,44 @@ header.rtv-premium-header[data-scrolled="true"] {
 [data-clean-vod-root="true"] section,
 [data-clean-vod-root="true"] aside {
   background:
-    linear-gradient(156deg, rgba(255, 255, 255, 0.095) 0%, rgba(255, 255, 255, 0.018) 52%, rgba(156, 208, 255, 0.03) 100%),
-    rgba(16, 18, 28, 0.56) !important;
+    linear-gradient(156deg, rgba(255, 255, 255, 0.042) 0%, rgba(255, 255, 255, 0.008) 52%, transparent 100%),
+    rgba(15, 17, 26, 0.62) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-md) !important;
   backdrop-filter: var(--mg-backdrop-md) !important;
-  border-color: rgba(255, 255, 255, 0.16) !important;
-  box-shadow: var(--mg-bevel-md) !important;
+  border-color: rgba(255, 255, 255, 0.085) !important;
+  box-shadow: var(--mg-bevel-sm) !important;
 }
 
 :is(.rtv-app-shell, [data-clean-vod-root="true"])
   :is(div, section, article, aside, nav, header, footer)[class*="border"][class*="bg-[#0"]:not(.rtv-home-hero):not(.rtv-cine-feature):not(.rtv-poster-art):not(video) {
-  background-color: rgba(14, 16, 26, 0.56) !important;
-  background-image: linear-gradient(155deg, rgba(255, 255, 255, 0.095) 0%, rgba(255, 255, 255, 0.016) 54%, rgba(156, 208, 255, 0.03) 100%) !important;
-  border-color: rgba(255, 255, 255, 0.15) !important;
-  box-shadow: var(--mg-bevel-sm);
+  background-color: rgba(14, 16, 25, 0.62) !important;
+  background-image: linear-gradient(158deg, rgba(255, 255, 255, 0.035) 0%, transparent 56%) !important;
+  border-color: rgba(255, 255, 255, 0.075) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055);
 }
 
 :is(.rtv-app-shell, [data-clean-vod-root="true"])
   button[class*="border"][class*="bg-[#0"] {
-  background-color: rgba(18, 20, 32, 0.56) !important;
-  background-image: linear-gradient(158deg, rgba(255, 255, 255, 0.115) 0%, rgba(255, 255, 255, 0.022) 60%, rgba(156, 208, 255, 0.035) 100%) !important;
-  border-color: rgba(255, 255, 255, 0.16) !important;
-  box-shadow: var(--mg-bevel-xs);
+  background-color: rgba(18, 20, 31, 0.62) !important;
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.045) 0%, transparent 60%) !important;
+  border-color: rgba(255, 255, 255, 0.085) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 body > div[class*="fixed"] > div[role="dialog"],
 body > div[class*="fixed"] > div[class*="rounded-"][class*="border"][class*="bg-[#0"] {
-  background-color: rgba(12, 14, 24, 0.72) !important;
-  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.115) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(156, 208, 255, 0.035) 100%) !important;
+  background-color: rgba(12, 14, 23, 0.80) !important;
+  background-image: linear-gradient(160deg, rgba(255, 255, 255, 0.05) 0%, transparent 50%) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-lg) !important;
   backdrop-filter: var(--mg-backdrop-lg) !important;
-  border-color: rgba(255, 255, 255, 0.19) !important;
+  border-color: rgba(255, 255, 255, 0.105) !important;
   box-shadow: var(--mg-bevel-lg) !important;
 }
 
 /* ---------- 13. World Entry Animation & Mobile Scroll Stability ---------- */
 @media (prefers-reduced-motion: no-preference) {
   :is(.rtv-home-editorial, .rtv-cine-world, .rtv-live-world, .rtv-broadcast-world, .rtv-music-home, .rtv-games-world, .rtv-more-hub, .cs-studio) {
-    animation: mg-glass-enter 280ms var(--mg-spring-calm) backwards;
+    animation: mg-glass-enter 260ms var(--mg-spring-calm) backwards;
   }
 }
 
@@ -1360,19 +1338,19 @@ body > div[class*="fixed"] > div[class*="rounded-"][class*="border"][class*="bg-
 /* ---------- 14. Daylight / Light Theme Optical Glass Parity ---------- */
 :root[data-theme="light"],
 :root[data-theme="daylight"] {
-  --mg-fill-surface: rgba(255, 255, 255, 0.68);
-  --mg-fill-surface-soft: rgba(255, 255, 255, 0.58);
-  --mg-fill-elevated: rgba(255, 255, 255, 0.78);
-  --mg-fill-card: rgba(255, 255, 255, 0.68);
-  --mg-fill-card-hover: rgba(255, 255, 255, 0.84);
-  --mg-fill-dock: rgba(255, 255, 255, 0.72);
-  --mg-fill-header: rgba(255, 255, 255, 0.70);
-  --mg-fill-header-scrolled: rgba(255, 255, 255, 0.82);
-  --mg-fill-sheet: rgba(255, 255, 255, 0.84);
-  --mg-fill-input: rgba(15, 17, 23, 0.045);
-  --mg-fill-input-focus: rgba(255, 255, 255, 0.90);
-  --mg-rim-border: rgba(15, 17, 23, 0.12);
-  --mg-rim-border-strong: rgba(15, 17, 23, 0.22);
+  --mg-fill-surface: rgba(255, 255, 255, 0.72);
+  --mg-fill-surface-soft: rgba(255, 255, 255, 0.62);
+  --mg-fill-elevated: rgba(255, 255, 255, 0.82);
+  --mg-fill-card: rgba(255, 255, 255, 0.72);
+  --mg-fill-card-hover: rgba(255, 255, 255, 0.86);
+  --mg-fill-dock: rgba(255, 255, 255, 0.76);
+  --mg-fill-header: rgba(255, 255, 255, 0.74);
+  --mg-fill-header-scrolled: rgba(255, 255, 255, 0.86);
+  --mg-fill-sheet: rgba(255, 255, 255, 0.88);
+  --mg-fill-input: rgba(15, 17, 23, 0.04);
+  --mg-fill-input-focus: rgba(255, 255, 255, 0.92);
+  --mg-rim-border: rgba(15, 17, 23, 0.09);
+  --mg-rim-border-strong: rgba(15, 17, 23, 0.16);
 }
 
 :root[data-theme="light"] .rtv-app-shell,
@@ -1383,16 +1361,16 @@ body > div[class*="fixed"] > div[class*="rounded-"][class*="border"][class*="bg-
 :root[data-theme="light"] .rtv-app-shell::before,
 :root[data-theme="daylight"] .rtv-app-shell::before {
   background:
-    radial-gradient(50% 42% at 14% 8%, rgba(124, 92, 230, 0.18) 0%, transparent 66%),
-    radial-gradient(46% 38% at 88% 12%, rgba(56, 152, 224, 0.16) 0%, transparent 68%),
-    radial-gradient(52% 40% at 52% 94%, rgba(167, 139, 250, 0.14) 0%, transparent 72%),
+    radial-gradient(50% 42% at 14% 8%, rgba(124, 92, 230, 0.09) 0%, transparent 66%),
+    radial-gradient(46% 38% at 88% 12%, rgba(56, 152, 224, 0.08) 0%, transparent 68%),
+    radial-gradient(52% 40% at 52% 94%, rgba(167, 139, 250, 0.07) 0%, transparent 72%),
     linear-gradient(180deg, #f6f7fc 0%, #eaedf6 100%);
 }
 
 :root[data-theme="light"] .rtv-segmented,
 :root[data-theme="daylight"] .rtv-segmented {
-  background: rgba(255, 255, 255, 0.72) !important;
-  border-color: rgba(15, 17, 23, 0.14) !important;
+  background: rgba(255, 255, 255, 0.76) !important;
+  border-color: rgba(15, 17, 23, 0.10) !important;
 }
 
 :root[data-theme="light"] .rtv-segmented :is(button, [role="tab"]),
@@ -1408,15 +1386,22 @@ body > div[class*="fixed"] > div[class*="rounded-"][class*="border"][class*="bg-
 :root[data-theme="light"] .rtv-segmented :is(button, [role="tab"]) > span[aria-hidden="true"],
 :root[data-theme="daylight"] .rtv-segmented :is(button, [role="tab"]) > span[aria-hidden="true"] {
   background: linear-gradient(180deg, #ffffff 0%, rgba(238, 241, 252, 0.96) 100%) !important;
-  border-color: rgba(15, 17, 23, 0.16) !important;
-  box-shadow: 0 4px 12px rgba(15, 17, 23, 0.10) !important;
+  border-color: rgba(15, 17, 23, 0.12) !important;
+  box-shadow: 0 3px 10px rgba(15, 17, 23, 0.08) !important;
+}
+
+:root[data-theme="light"] .rtv-longpress-menu,
+:root[data-theme="daylight"] .rtv-longpress-menu {
+  background: rgba(255, 255, 255, 0.90) !important;
+  border-color: rgba(15, 17, 23, 0.12) !important;
+  color: #0b0d15 !important;
 }
 
 /* ---------- 15. High Contrast, Reduced Transparency, Lite & Reduced Motion ---------- */
 @media (prefers-contrast: more) {
   :root {
-    --mg-rim-border: rgba(255, 255, 255, 0.42);
-    --mg-rim-border-strong: rgba(255, 255, 255, 0.68);
+    --mg-rim-border: rgba(255, 255, 255, 0.36);
+    --mg-rim-border-strong: rgba(255, 255, 255, 0.60);
   }
 }
 
@@ -1435,6 +1420,7 @@ body > div[class*="fixed"] > div[class*="rounded-"][class*="border"][class*="bg-
     .rtv-segmented,
     .rtv-series-sheet,
     .rtv-settings-sheet,
+    .rtv-longpress-menu,
     .rtv-profile-hub,
     .rtv-player-actions,
     .rtv-player-options-dialog
@@ -1463,6 +1449,7 @@ body > div[class*="fixed"] > div[class*="rounded-"][class*="border"][class*="bg-
   .rtv-series-sheet,
   .rtv-nav-drawer,
   .rtv-settings-sheet,
+  .rtv-longpress-menu,
   .rtv-profile-hub,
   .rtv-player-actions,
   .rtv-player-options-dialog,

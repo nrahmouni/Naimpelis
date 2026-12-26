@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { CleanVodPlayer } from './CleanVodPlayer';
 import { LiquidGlassDefs } from '../components/visual/LiquidGlassDefs';
+import { LongPressActionMenu } from '../components/ui/LongPressActionMenu';
 import { initMaterialGlassPhysics } from '../utils/materialGlassPhysics';
 import { initMotionFlowEngine } from '../utils/motionFlowEngine';
 import type {
@@ -286,6 +287,7 @@ export function CleanVodApp() {
   return (
     <div data-clean-vod-root="true" className="min-h-[100dvh] text-zinc-100">
       <LiquidGlassDefs />
+      <LongPressActionMenu />
       <header className="sticky top-0 z-20 border-b border-white/[0.14]">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-3">

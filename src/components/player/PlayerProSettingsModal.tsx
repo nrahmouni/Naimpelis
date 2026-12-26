@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   ChevronUp,
@@ -151,6 +151,8 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   const [activeAudioPreset, setActiveAudioPreset] = useState<PlayerAudioPresetId>('flat');
   const [inlineMounted, setInlineMounted] = useState<boolean>(isOpen && !inStageFullscreen);
   const [inlineExpanded, setInlineExpanded] = useState<boolean>(isOpen && !inStageFullscreen);
+  const [inlineMaxHeight, setInlineMaxHeight] = useState<number | null>(null);
+  const inlineScrollRef = useRef<HTMLDivElement | null>(null);
 
   const handleSelectAudioPreset = (presetId: PlayerAudioPresetId) => {
     setActiveAudioPreset(presetId);
@@ -344,6 +346,44 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   }, [isOpen, inStageFullscreen]);
 
   useEffect(() => {
+    if (inStageFullscreen || !inlineMounted) {
+      setInlineMaxHeight(null);
+      return;
+    }
+
+    const measure = () => {
+      const scrollEl = inlineScrollRef.current;
+      if (!scrollEl) return;
+      const rect = scrollEl.getBoundingClientRect();
+      if (rect.top <= 0 && rect.height <= 0) return;
+      const vvHeight = window.visualViewport?.height;
+      const viewportH =
+        typeof vvHeight === 'number' && vvHeight > 0
+          ? Math.min(window.innerHeight, vvHeight)
+          : window.innerHeight;
+      const bottomMargin = 20;
+      const available = Math.floor(viewportH - rect.top - bottomMargin);
+      const clamped = Math.max(150, Math.min(available, 520));
+      setInlineMaxHeight((prev) => (prev === clamped ? prev : clamped));
+    };
+
+    const rafId = window.requestAnimationFrame(measure);
+    const settleId = window.setTimeout(measure, 340);
+    window.addEventListener('resize', measure, { passive: true });
+    window.addEventListener('orientationchange', measure, { passive: true });
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', measure);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(settleId);
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('orientationchange', measure);
+      vv?.removeEventListener('resize', measure);
+    };
+  }, [inStageFullscreen, inlineMounted, inlineExpanded]);
+
+  useEffect(() => {
     if (!isOpen) return;
     if (!inStageFullscreen) {
       const handleKeyDown = (ev: KeyboardEvent) => {
@@ -430,11 +470,19 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
           </button>
         </div>
 
-        <div className={`p-3.5 sm:p-4 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar space-y-3.5 text-sm ${
-          inStageFullscreen
-            ? 'pb-[max(0.65rem,env(safe-area-inset-bottom))]'
-            : 'max-h-[min(64vh,540px)]'
-        }`}>
+        <div
+          ref={inlineScrollRef}
+          style={
+            !inStageFullscreen && inlineMaxHeight !== null
+              ? { maxHeight: `${inlineMaxHeight}px` }
+              : undefined
+          }
+          className={`p-3.5 sm:p-4 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar space-y-3.5 text-sm ${
+            inStageFullscreen
+              ? 'pb-[max(0.75rem,env(safe-area-inset-bottom))]'
+              : 'max-h-[calc(100dvh-56.25vw-184px)] sm:max-h-[min(52dvh,460px)] pb-[max(1.5rem,env(safe-area-inset-bottom))]'
+          }`}
+        >
           {(() => {
             const canClipMp4 =
               (videoState.mode === 'hls' || videoState.mode === 'direct') &&
