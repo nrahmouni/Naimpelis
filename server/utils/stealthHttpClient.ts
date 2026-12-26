@@ -6,6 +6,7 @@
  */
 import { gotScraping, type ExtendedOptionsOfBufferResponseBody } from 'got-scraping';
 import { logger } from './logger.ts';
+import { LruTtlCache } from './lruCache.ts';
 import { assertSafeProxyUrl, isSafePublicHttpUrl } from './ssrfGuard.ts';
 import {
   resolveDomainHeaderProfile,
@@ -85,7 +86,31 @@ const STEALTH_CDN_HOST_PATTERNS: RegExp[] = [
   /(?:^|\.)atresplayer\.com$/i,
   /(?:^|\.)atresmedia\.com$/i,
   /(?:^|\.)tv5monde\.com$/i,
+  // VOD movies & series CDNs (GnulaHD, Vidara, Movidy, VidHide, StreamWish, FileLions, Fastream, FileMoon, etc.)
+  /(?:^|\.)97bf1\.com$/i,
+  /(?:^|\.)vidaraa?\.[a-z]+$/i,
+  /(?:^|\.)fastream\.[a-z]+$/i,
+  /(?:^|\.)vidhide[a-z0-9]*\.[a-z]+$/i,
+  /(?:^|\.)smoothpre\.[a-z]+$/i,
+  /(?:^|\.)earnvids\.[a-z]+$/i,
+  /(?:^|\.)streamwish\.[a-z]+$/i,
+  /(?:^|\.)filelions\.[a-z]+$/i,
+  /(?:^|\.)filemoon\.[a-z]+$/i,
+  /(?:^|\.)hglink\.[a-z]+$/i,
+  /(?:^|\.)streamhg\.[a-z]+$/i,
+  /(?:^|\.)hlswish\.[a-z]+$/i,
+  /(?:^|\.)wishembed\.[a-z]+$/i,
+  /(?:^|\.)lulustream\.[a-z]+$/i,
+  /(?:^|\.)luluvdo\.[a-z]+$/i,
+  /(?:^|\.)goodstream\.[a-z]+$/i,
+  /(?:^|\.)vidmoly\.[a-z]+$/i,
+  /(?:^|\.)supervideo\.[a-z]+$/i,
+  /(?:^|\.)dropload\.[a-z]+$/i,
+  /(?:^|\.)ibra\.lat$/i,
+  /(?:^|\.)vimeos\.net$/i,
 ];
+
+const STEALTH_DYNAMIC_HOSTS = new LruTtlCache<string, true>(250, 30 * 60 * 1000);
 
 const STEALTH_BYPASS_HOSTS: RegExp[] = [
   /(?:^|\.)googleapis\.com$/i,
@@ -97,6 +122,22 @@ const STEALTH_BYPASS_HOSTS: RegExp[] = [
   /(?:^|\.)githubusercontent\.com$/i,
 ];
 
+export function markHostNeedsStealthTls(targetUrl: string): void {
+  try {
+    const parsed = new URL(targetUrl);
+    if (parsed.protocol !== 'https:') return;
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    if (!host || STEALTH_BYPASS_HOSTS.some((rx) => rx.test(host))) return;
+    STEALTH_DYNAMIC_HOSTS.set(host, true);
+  } catch {
+    // ignore invalid URLs
+  }
+}
+
+export function clearDynamicStealthHostsForTest(): void {
+  STEALTH_DYNAMIC_HOSTS.clear();
+}
+
 export function shouldEscalateToStealthTls(targetUrl: string, httpStatus?: number): boolean {
   let parsed: URL;
   try {
@@ -107,7 +148,10 @@ export function shouldEscalateToStealthTls(targetUrl: string, httpStatus?: numbe
   if (parsed.protocol !== 'https:') return false;
   const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
   if (STEALTH_BYPASS_HOSTS.some((rx) => rx.test(host))) return false;
-  if (httpStatus === 403 || httpStatus === 406) return true;
+  if (httpStatus === 403 || httpStatus === 406 || httpStatus === 429 || httpStatus === 503) {
+    return true;
+  }
+  if (STEALTH_DYNAMIC_HOSTS.get(host)) return true;
   return STEALTH_CDN_HOST_PATTERNS.some((rx) => rx.test(host));
 }
 

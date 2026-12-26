@@ -537,11 +537,17 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
     /footunder\.online|7odxv0l067ka\.net|futlivehd\.com|streamxhd\.(?:sbs|st)|tilinhd\.lol/i.test(
       targetUrl
     );
+  const allowSegmentStealth = !isUrlMp4 && !isInitialByteZeroRangeProbe;
   const segHdrTimeoutMs = !replayChannelId && !isLiveSportsStreamHost ? 14_000 : 10_000;
+  // Stealth HTTP/2 (got-scraping) buffers the full HLS segment before returning the Response;
+  // allow up to 28s on VOD segments so slow 1080p chunks aren't aborted mid-download while
+  // direct sockets still enforce segHdrTimeoutMs on headers internally in streamingFetch.
+  const segAbortBudgetMs =
+    allowSegmentStealth && !replayChannelId && !isLiveSportsStreamHost ? 28_000 : segHdrTimeoutMs;
 
   const startedAt = Date.now();
   const hdrCtrl = new AbortController();
-  const hdrTimer = setTimeout(() => hdrCtrl.abort(), segHdrTimeoutMs);
+  const hdrTimer = setTimeout(() => hdrCtrl.abort(), segAbortBudgetMs);
   hdrTimer.unref?.();
   let clientAborted = false;
   const offHdrClose = onClientDisconnect(() => {
@@ -575,6 +581,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         signal: hdrCtrl.signal,
         timeoutMs: segHdrTimeoutMs,
         stageHint: 'segment_http',
+        allowStealthFallback: allowSegmentStealth,
       });
     } catch (firstErr) {
       const firstReason = classifyStreamErrorReason(firstErr);
@@ -609,6 +616,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
         signal: hdrCtrl.signal,
         timeoutMs: segHdrTimeoutMs,
         stageHint: 'segment_http',
+        allowStealthFallback: allowSegmentStealth,
       });
     }
     if (upstream.ok) {
@@ -641,6 +649,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           signal: hdrCtrl.signal,
           timeoutMs: 7500,
           stageHint: 'segment_http',
+          allowStealthFallback: allowSegmentStealth,
         }).catch(() => null);
         if (retryResp && retryResp.ok && retryResp.body) {
           upstream = retryResp;
@@ -662,6 +671,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           signal: hdrCtrl.signal,
           timeoutMs: 6500,
           stageHint: 'segment_http',
+          allowStealthFallback: allowSegmentStealth,
         }).catch(() => null);
         if (retryClean && retryClean.ok && retryClean.body) {
           upstream = retryClean;
@@ -696,6 +706,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
           signal: hdrCtrl.signal,
           timeoutMs: 9000,
           stageHint: 'segment_http',
+          allowStealthFallback: allowSegmentStealth,
         }).catch(() => null);
         if (retryResp && retryResp.ok && retryResp.body) {
           upstream = retryResp;

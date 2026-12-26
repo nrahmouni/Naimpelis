@@ -18,6 +18,7 @@ import {
   stripProxyAndInternalHeaders,
 } from '../routes/proxies/domainHeaderProfiles.ts';
 import {
+  markHostNeedsStealthTls,
   stealthHttpFetch,
   shouldEscalateToStealthTls,
 } from './stealthHttpClient.ts';
@@ -888,21 +889,28 @@ export async function streamingFetch(
     }
   };
 
+  const stealthBodyTimeoutMs =
+    stageHint === 'segment_http' ? Math.max(timeoutMs, 30_000) : Math.max(timeoutMs, 14_000);
+
   const tryStealthEscalate = async (currentRes?: Response): Promise<Response | null> => {
     if (!allowStealthFallback) return null;
     try {
-      const remainingMs = Math.max(2_500, timeoutMs - (Date.now() - startedAt));
+      const remainingMs = Math.max(4_000, stealthBodyTimeoutMs - (Date.now() - startedAt));
       const stealthRes = await stealthHttpFetch(parsed.toString(), {
         method: init.method || 'GET',
         headers: cleanHeaders,
         body: bodyPayload,
         timeoutMs: remainingMs,
-        connectTimeoutMs,
-        signal: combineAbortSignalWithTimeout(init.signal, remainingMs),
+        connectTimeoutMs: Math.min(connectTimeoutMs, remainingMs),
+        readTimeoutMs: remainingMs,
+        signal: init.signal ?? undefined,
         rejectUnauthorized: !shouldRelaxStreamingTls(parsed.hostname),
         stageHint,
       });
       if (stealthRes.ok || !currentRes) {
+        if (stealthRes.ok) {
+          markHostNeedsStealthTls(parsed.toString());
+        }
         if (currentRes) {
           void currentRes.body?.cancel?.().catch(() => {});
         }
@@ -926,7 +934,13 @@ export async function streamingFetch(
         dispatcher: spainDispatcher,
         signal,
       });
-      if ((proxiedRes.status === 403 || proxiedRes.status === 406) && allowStealthFallback) {
+      if (
+        (proxiedRes.status === 403 ||
+          proxiedRes.status === 406 ||
+          proxiedRes.status === 429 ||
+          proxiedRes.status === 503) &&
+        allowStealthFallback
+      ) {
         const escalated = await tryStealthEscalate(proxiedRes);
         if (escalated) return escalated;
       }
@@ -961,9 +975,10 @@ export async function streamingFetch(
         method: init.method || 'GET',
         headers: cleanHeaders,
         body: bodyPayload,
-        timeoutMs,
+        timeoutMs: stealthBodyTimeoutMs,
         connectTimeoutMs,
-        signal,
+        readTimeoutMs: stealthBodyTimeoutMs,
+        signal: init.signal ?? undefined,
         rejectUnauthorized: !shouldRelaxStreamingTls(parsed.hostname),
         stageHint,
       });
@@ -991,7 +1006,10 @@ export async function streamingFetch(
         rejectUnauthorized,
         forceFreshSocket: init.forceFreshSocket,
       });
-      if ((res.status === 403 || res.status === 406) && allowStealthFallback) {
+      if (
+        (res.status === 403 || res.status === 406 || res.status === 429 || res.status === 503) &&
+        allowStealthFallback
+      ) {
         const escalated = await tryStealthEscalate(res);
         if (escalated) return escalated;
       }
@@ -1025,7 +1043,13 @@ export async function streamingFetch(
             rejectUnauthorized,
             forceFreshSocket: true,
           });
-          if ((freshRes.status === 403 || freshRes.status === 406) && allowStealthFallback) {
+          if (
+            (freshRes.status === 403 ||
+              freshRes.status === 406 ||
+              freshRes.status === 429 ||
+              freshRes.status === 503) &&
+            allowStealthFallback
+          ) {
             const escalated = await tryStealthEscalate(freshRes);
             if (escalated) return escalated;
           }
@@ -1087,7 +1111,10 @@ export async function streamingFetch(
       headers: cleanHeaders,
       signal,
     });
-    if ((res.status === 403 || res.status === 406) && allowStealthFallback) {
+    if (
+      (res.status === 403 || res.status === 406 || res.status === 429 || res.status === 503) &&
+      allowStealthFallback
+    ) {
       const escalated = await tryStealthEscalate(res);
       if (escalated) return escalated;
     }

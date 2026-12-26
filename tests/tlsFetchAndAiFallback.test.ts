@@ -2,6 +2,11 @@ import http from 'http';
 import { describe, expect, it, vi } from 'vitest';
 import { PassThrough } from 'stream';
 import zlib from 'zlib';
+import {
+  clearDynamicStealthHostsForTest,
+  markHostNeedsStealthTls,
+  shouldEscalateToStealthTls,
+} from '../server/utils/stealthHttpClient';
 import { createDecompressedWebStream, streamingFetch } from '../server/utils/tlsFetch';
 import { buildTelemetryMatchInsights } from '../server/routes/aiStudio/matchAnalyticsFallback';
 import {
@@ -90,6 +95,33 @@ describe('tlsFetch createDecompressedWebStream ERR_INVALID_STATE guard', () => {
       globalThis.fetch = origFetch;
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('stealthHttpClient VOD CDN escalation & dynamic learning', () => {
+  it('activates stealth TLS for known VOD movie/series CDNs and bypasses API hosts', () => {
+    clearDynamicStealthHostsForTest();
+    expect(shouldEscalateToStealthTls('https://s14-s1001604.97bf1.com/hls/seg1.ts')).toBe(true);
+    expect(shouldEscalateToStealthTls('https://cdn.vidaraa.com/master.m3u8')).toBe(true);
+    expect(shouldEscalateToStealthTls('https://node2.ibra.lat/hls/index.m3u8')).toBe(true);
+    expect(shouldEscalateToStealthTls('https://edge.filemoon.sx/hls/seg.ts')).toBe(true);
+    expect(shouldEscalateToStealthTls('https://edge.streamwish.to/hls/seg.ts')).toBe(true);
+    expect(shouldEscalateToStealthTls('https://api.themoviedb.org/3/movie/popular', 403)).toBe(false);
+    expect(shouldEscalateToStealthTls('http://s14-s1001604.97bf1.com/hls/seg1.ts')).toBe(false);
+  });
+
+  it('escalates on 403/406/429/503 and remembers newly learned VOD hosts via markHostNeedsStealthTls', () => {
+    clearDynamicStealthHostsForTest();
+    const unknownCdn = 'https://cdn42.new-vod-mirror.example/stream/seg01.ts';
+    expect(shouldEscalateToStealthTls(unknownCdn)).toBe(false);
+    expect(shouldEscalateToStealthTls(unknownCdn, 429)).toBe(true);
+    expect(shouldEscalateToStealthTls(unknownCdn, 503)).toBe(true);
+
+    markHostNeedsStealthTls(unknownCdn);
+    expect(shouldEscalateToStealthTls(unknownCdn)).toBe(true);
+
+    clearDynamicStealthHostsForTest();
+    expect(shouldEscalateToStealthTls(unknownCdn)).toBe(false);
   });
 });
 
