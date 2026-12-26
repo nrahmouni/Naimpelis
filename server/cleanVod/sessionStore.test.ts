@@ -37,3 +37,17 @@ test('evicts oldest session under maxSessions cap', () => {
   assert.ok(store.getSession(s2.id));
   assert.ok(store.getSession(s3.id));
 });
+
+test('tracks ordered VOD segment tokens and returns bounded next lookahead tokens', () => {
+  const store = new CleanVodSessionStore();
+  const s = store.createSession();
+  const t0 = store.registerResource(s.id, 'https://cdn.example/0.ts', 'seg')!;
+  const t1 = store.registerResource(s.id, 'https://cdn.example/1.ts', 'seg')!;
+  const t2 = store.registerResource(s.id, 'https://cdn.example/2.ts', 'seg')!;
+
+  store.recordPlaylistSequence(s.id, 'media-playlist', [t0, t1, t2]);
+  assert.deepEqual(store.getNextTokens(s.id, t0, 1), [t1]);
+  assert.deepEqual(store.getNextTokens(s.id, t0, 2), [t1, t2]);
+  assert.deepEqual(store.getNextTokens(s.id, t1, 5), [t2]);
+  assert.deepEqual(store.getNextTokens(s.id, t2, 2), []);
+});

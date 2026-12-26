@@ -16,6 +16,7 @@ import {
   assertSafeCleanVodUrl,
   extractHostnameLabel,
   inferMediaContentType,
+  isStrictSocketHost,
   isValidHttpUrl,
   sanitizeHeaderValue,
   unwrapLegacyProxyUrl,
@@ -83,6 +84,122 @@ const sessionRequestSchema = z.object({
 });
 
 const inFlightSegments = new Map<string, Promise<{ data: Buffer; contentType: string }>>();
+
+interface ActivePrefetchHandle {
+  url: string;
+  controller: AbortController;
+}
+
+// Track active lookahead prefetches per session so seeking aborts obsolete downloads immediately.
+const sessionPrefetches = new Map<string, Map<string, ActivePrefetchHandle>>();
+
+function getSessionPrefetchMap(sid: string): Map<string, ActivePrefetchHandle> {
+  let map = sessionPrefetches.get(sid);
+  if (!map) {
+    map = new Map();
+    sessionPrefetches.set(sid, map);
+  }
+  return map;
+}
+
+function runSegmentPrefetch(sid: string, token: string): void {
+  const entry = cleanVodSessionStore.resolveResource(sid, token, 'seg');
+  if (!entry) return;
+  const cacheKey = entry.url;
+  if (cleanSegmentCache.get(cacheKey) || inFlightSegments.has(cacheKey)) return;
+
+  const prefetchMap = getSessionPrefetchMap(sid);
+  if (prefetchMap.has(cacheKey)) return;
+
+  const controller = new AbortController();
+  prefetchMap.set(cacheKey, { url: cacheKey, controller });
+
+  const task = (async (): Promise<{ data: Buffer; contentType: string }> => {
+    let release: (() => void) | null = null;
+    try {
+      release = await acquireCleanHostSlot(entry.url, controller.signal);
+      const { response, finalUrl } = await fetchCleanUpstream({
+        url: entry.url,
+        headerHint: entry.headers,
+        isManifest: false,
+        signal: controller.signal,
+        timeoutMs: 28_000,
+      });
+      if (!response.ok || !response.body || response.status === 206) {
+        await response.body?.cancel().catch(() => {});
+        throw new Error(`Prefetch skipped (HTTP ${response.status})`);
+      }
+      const rawContentLen = Number(response.headers.get('content-length') || '0');
+      const hasValidLen = Number.isFinite(rawContentLen) && rawContentLen > 0;
+      if (hasValidLen && rawContentLen > 6 * 1024 * 1024) {
+        await response.body.cancel().catch(() => {});
+        throw new Error('Prefetch segment exceeds cache cap');
+      }
+      const contentType = inferMediaContentType(finalUrl, response.headers.get('content-type'));
+      const reader = response.body.getReader();
+      const chunks: Buffer[] = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (controller.signal.aborted) {
+          await reader.cancel().catch(() => {});
+          throw new Error('Prefetch aborted');
+        }
+        total += value.byteLength;
+        if (total > 6 * 1024 * 1024) {
+          await reader.cancel().catch(() => {});
+          throw new Error('Prefetch segment exceeds cache cap');
+        }
+        chunks.push(Buffer.from(value));
+      }
+      if (hasValidLen && total !== rawContentLen) {
+        throw new Error('Incomplete prefetch segment');
+      }
+      const data = Buffer.concat(chunks, total);
+      cleanSegmentCache.set(cacheKey, data, contentType);
+      return { data, contentType };
+    } finally {
+      release?.();
+      inFlightSegments.delete(cacheKey);
+      const map = sessionPrefetches.get(sid);
+      if (map) {
+        map.delete(cacheKey);
+        if (map.size === 0) sessionPrefetches.delete(sid);
+      }
+    }
+  })();
+
+  task.catch(() => {});
+  inFlightSegments.set(cacheKey, task);
+}
+
+function triggerLookahead(sid: string, currentToken: string, currentUrl: string): void {
+  const depth = isStrictSocketHost(currentUrl) ? 1 : 2;
+  const nextTokens = cleanVodSessionStore.getNextTokens(sid, currentToken, depth);
+  if (nextTokens.length === 0) return;
+
+  const desiredUrls = new Set<string>();
+  for (const tok of nextTokens) {
+    const e = cleanVodSessionStore.resolveResource(sid, tok, 'seg');
+    if (e) desiredUrls.add(e.url);
+  }
+
+  // Cancel any stale prefetch from an older playback position (e.g. after a seek).
+  const existingMap = sessionPrefetches.get(sid);
+  if (existingMap) {
+    for (const [url, handle] of existingMap.entries()) {
+      if (url !== currentUrl && !desiredUrls.has(url)) {
+        handle.controller.abort(new Error('Superseded by new seek/playback position'));
+        existingMap.delete(url);
+      }
+    }
+  }
+
+  for (const tok of nextTokens) {
+    runSegmentPrefetch(sid, tok);
+  }
+}
 
 function isProgressiveMediaUrl(rawUrl: string): boolean {
   try {
@@ -471,8 +588,12 @@ export function registerCleanVodRoutes(app: express.Express): void {
         for (let i = 0; i < payload.tracks.length; i++) {
           const tr = payload.tracks[i];
           if (!tr) continue;
-          const rawCandidate = tr.resolvedStreamUrl || (tr.sourceUrl && /\.m3u8|\.mp4/i.test(tr.sourceUrl) ? tr.sourceUrl : undefined);
+          if (tr.resolverType === 'web_embed' || tr.resolverType === 'cloud_browser') continue;
+          const rawCandidate =
+            tr.resolvedStreamUrl ||
+            (tr.sourceUrl && /\.m3u8|\.mp4/i.test(tr.sourceUrl) ? tr.sourceUrl : undefined);
           if (!rawCandidate) continue;
+          if (/^https?:\/\/(?:www\.)?voe\.sx\/(?:e\/)?[a-z0-9]+/i.test(rawCandidate)) continue;
           pushCandidate({
             id: tr.id || `track-${i}`,
             label: tr.label || `Servidor ${i + 1}`,
@@ -567,14 +688,22 @@ export function registerCleanVodRoutes(app: express.Express): void {
         return;
       }
 
+      const orderedSegTokens: string[] = [];
       const rewritten = rewriteHlsManifest({
         manifestText: fetched.text,
         baseUrl: fetched.finalUrl,
         registerUrl: (absUrl, kind) => {
           const childToken = cleanVodSessionStore.registerResource(sid, absUrl, kind, entry.headers);
+          if (childToken && kind === 'seg') {
+            orderedSegTokens.push(childToken);
+          }
           return childToken ? buildResourceUrl(kind, sid, childToken) : null;
         },
       });
+
+      if (rewritten.isVod && orderedSegTokens.length > 1) {
+        cleanVodSessionStore.recordPlaylistSequence(sid, token, orderedSegTokens);
+      }
 
       const elapsedMs = Date.now() - started;
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
@@ -601,6 +730,7 @@ export function registerCleanVodRoutes(app: express.Express): void {
     const cacheKey = `${entry.url}`;
     const cached = cleanSegmentCache.get(cacheKey);
     if (cached) {
+      triggerLookahead(sid, token, entry.url);
       res.setHeader('Content-Type', cached.contentType);
       res.setHeader('Content-Length', String(cached.data.byteLength));
       res.setHeader('Cache-Control', 'private, max-age=300');
@@ -613,6 +743,7 @@ export function registerCleanVodRoutes(app: express.Express): void {
 
     const existingInFlight = inFlightSegments.get(cacheKey);
     if (existingInFlight) {
+      triggerLookahead(sid, token, entry.url);
       try {
         const result = await existingInFlight;
         if (res.destroyed || res.writableEnded) return;
@@ -638,6 +769,8 @@ export function registerCleanVodRoutes(app: express.Express): void {
     let release: (() => void) | null = null;
     try {
       release = await acquireCleanHostSlot(entry.url, abortCtrl.signal);
+      // Acquire interactive Socket #1 first, then fill Socket #2 with overlapping lookahead.
+      triggerLookahead(sid, token, entry.url);
       const { response, finalUrl } = await fetchCleanUpstream({
         url: entry.url,
         headerHint: entry.headers,

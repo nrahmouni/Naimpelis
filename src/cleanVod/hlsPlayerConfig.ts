@@ -7,8 +7,8 @@ export function buildCleanHlsConfig(): Partial<HlsConfig> {
     lowLatencyMode: false,
     autoStartLoad: true,
     startPosition: -1,
-    maxBufferLength: 30,
-    maxMaxBufferLength: 60,
+    maxBufferLength: 60,
+    maxMaxBufferLength: 90,
     backBufferLength: 30,
     maxBufferHole: 0.5,
     highBufferWatchdogPeriod: 2,
@@ -34,8 +34,8 @@ export function buildCleanHlsConfig(): Partial<HlsConfig> {
     },
     fragLoadPolicy: {
       default: {
-        maxTimeToFirstByteMs: 12_000,
-        maxLoadTimeMs: 30_000,
+        maxTimeToFirstByteMs: 15_000,
+        maxLoadTimeMs: 35_000,
         timeoutRetry: { maxNumRetry: 4, retryDelayMs: 500, maxRetryDelayMs: 4_000 },
         errorRetry: { maxNumRetry: 4, retryDelayMs: 700, maxRetryDelayMs: 5_000 },
       },
@@ -83,4 +83,17 @@ export function computeBufferedAheadSec(video: HTMLVideoElement): number {
     }
   }
   return 0;
+}
+
+export function shouldFailoverOnStallBurst(
+  stallTimestampsMs: number[],
+  nowMs: number,
+  windowMs = 45_000,
+  threshold = 3
+): { shouldFailover: boolean; pruned: number[] } {
+  const pruned = stallTimestampsMs.filter((ts) => nowMs - ts <= windowMs);
+  return {
+    shouldFailover: pruned.length >= threshold,
+    pruned,
+  };
 }

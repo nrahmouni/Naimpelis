@@ -18,6 +18,8 @@ export interface CleanVodSession {
   defaultHeaders: CleanVodUpstreamHeaders;
   resources: Map<string, CleanVodResourceEntry>;
   urlToToken: Map<string, string>;
+  segmentSequences: Map<string, string[]>;
+  tokenLocation: Map<string, { seqId: string; index: number }>;
 }
 
 export interface CleanVodSessionStoreOptions {
@@ -60,6 +62,8 @@ export class CleanVodSessionStore {
       defaultHeaders: { ...defaultHeaders },
       resources: new Map(),
       urlToToken: new Map(),
+      segmentSequences: new Map(),
+      tokenLocation: new Map(),
     };
     this.sessions.set(id, session);
     return session;
@@ -143,6 +147,35 @@ export class CleanVodSessionStore {
     if (!entry) return null;
     if (expectedKind && entry.kind !== expectedKind) return null;
     return entry;
+  }
+
+  recordPlaylistSequence(sessionId: string, seqId: string, tokens: string[]): void {
+    const session = this.getSession(sessionId);
+    if (!session || tokens.length === 0) return;
+    if (session.segmentSequences.size >= 8 && !session.segmentSequences.has(seqId)) {
+      const oldestSeq = session.segmentSequences.keys().next().value;
+      if (oldestSeq) session.segmentSequences.delete(oldestSeq);
+    }
+    session.segmentSequences.set(seqId, tokens);
+    for (let i = 0; i < tokens.length; i++) {
+      session.tokenLocation.set(tokens[i], { seqId, index: i });
+    }
+  }
+
+  getNextTokens(sessionId: string, currentToken: string, count: number): string[] {
+    const session = this.getSession(sessionId);
+    if (!session || count <= 0) return [];
+    const loc = session.tokenLocation.get(currentToken);
+    if (!loc) return [];
+    const seq = session.segmentSequences.get(loc.seqId);
+    if (!seq) return [];
+    const next: string[] = [];
+    for (let offset = 1; offset <= count; offset++) {
+      const tok = seq[loc.index + offset];
+      if (!tok) break;
+      next.push(tok);
+    }
+    return next;
   }
 
   deleteSession(sessionId: string): boolean {

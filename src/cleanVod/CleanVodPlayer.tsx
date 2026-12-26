@@ -17,6 +17,7 @@ import {
   computeBufferedAheadSec,
   formatTimeSec,
   selectNextFailoverTrackIndex,
+  shouldFailoverOnStallBurst,
 } from './hlsPlayerConfig';
 import type {
   CleanVodLiveStats,
@@ -66,6 +67,7 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
   const startTimeRef = useRef<number>(Date.now());
   const firstFrameLoggedRef = useRef<boolean>(false);
   const mediaRecoveriesRef = useRef<number>(0);
+  const stallTimestampsRef = useRef<number[]>([]);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -117,6 +119,7 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
     startTimeRef.current = Date.now();
     firstFrameLoggedRef.current = false;
     mediaRecoveriesRef.current = 0;
+    stallTimestampsRef.current = [];
     setFatalError(null);
     setQualities([]);
     setActiveQuality(-1);
@@ -209,6 +212,21 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
               errorsCount: prev.errorsCount + 1,
               lastError: detail,
             }));
+            const now = Date.now();
+            const burst = shouldFailoverOnStallBurst([...stallTimestampsRef.current, now], now);
+            stallTimestampsRef.current = burst.pruned;
+            if (burst.shouldFailover) {
+              const hasBackup =
+                selectNextFailoverTrackIndex(
+                  tracks,
+                  activeTrackIndex,
+                  new Set([...failedIndicesRef.current, activeTrackIndex])
+                ) !== null;
+              if (hasBackup) {
+                stallTimestampsRef.current = [];
+                tryFailover('rebúfer crónico (3 cortes)');
+              }
+            }
           } else {
             onLog('warn', `Recuperando: ${detail}`);
             setStats((prev) => ({

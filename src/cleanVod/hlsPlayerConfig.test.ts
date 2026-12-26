@@ -4,6 +4,7 @@ import {
   buildCleanHlsConfig,
   formatTimeSec,
   selectNextFailoverTrackIndex,
+  shouldFailoverOnStallBurst,
 } from './hlsPlayerConfig';
 import type { CleanVodTrack } from './types';
 
@@ -30,6 +31,22 @@ test('selectNextFailoverTrackIndex prefers distinct CDN hosts and skips failed t
   assert.equal(selectNextFailoverTrackIndex(tracks, 0, new Set([0])), 2);
   assert.equal(selectNextFailoverTrackIndex(tracks, 0, new Set([0, 2])), 1);
   assert.equal(selectNextFailoverTrackIndex(tracks, 0, new Set([0, 1, 2])), null);
+});
+
+test('shouldFailoverOnStallBurst triggers only when 3 stalls occur within 45 seconds', () => {
+  assert.deepEqual(shouldFailoverOnStallBurst([10_000, 20_000], 30_000), {
+    shouldFailover: false,
+    pruned: [10_000, 20_000],
+  });
+  assert.deepEqual(shouldFailoverOnStallBurst([10_000, 20_000, 35_000], 40_000), {
+    shouldFailover: true,
+    pruned: [10_000, 20_000, 35_000],
+  });
+  // Old stall outside the 45s window is pruned.
+  assert.deepEqual(shouldFailoverOnStallBurst([1_000, 50_000, 60_000], 65_000), {
+    shouldFailover: false,
+    pruned: [50_000, 60_000],
+  });
 });
 
 test('formatTimeSec formats mm:ss and hh:mm:ss cleanly', () => {
