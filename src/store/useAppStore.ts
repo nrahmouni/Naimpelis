@@ -46,6 +46,7 @@ export type PrimaryWorldId =
   | 'mas'
   | 'drive'
   | 'cinestudio'
+  | 'reelsstudio'
   | 'especial'
   | 'mi_lista';
 export type WorldId = 'entry' | PrimaryWorldId | 'youtube';
@@ -120,6 +121,7 @@ const PRIMARY_WORLDS: PrimaryWorldId[] = [
   'mas',
   'drive',
   'cinestudio',
+  'reelsstudio',
   'especial',
   'mi_lista',
 ];

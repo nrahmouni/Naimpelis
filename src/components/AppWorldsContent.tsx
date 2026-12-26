@@ -76,6 +76,11 @@ const CineStudioProWorldView = lazyWithRetry(() =>
     default: m.CineStudioProWorldView,
   }))
 );
+const ReelsStudioWorldView = lazyWithRetry(() =>
+  import('./reelsstudio/ReelsStudioWorldView').then((m) => ({
+    default: m.ReelsStudioWorldView,
+  }))
+);
 const SpecialMatchRoomWorldView = lazyWithRetry(() =>
   import('./sports/SpecialMatchRoomWorldView').then((m) => ({
     default: m.SpecialMatchRoomWorldView,
@@ -327,6 +332,9 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
     } else if (activeWorld === 'cinestudio') {
       target = { kind: 'world', world: 'cinestudio' };
       title = 'RiffanTV · Estudio';
+    } else if (activeWorld === 'reelsstudio') {
+      target = { kind: 'world', world: 'reelsstudio' };
+      title = 'RiffanTV · ReelsStudio';
     }
 
     void shareDedicatedLink({ target, roomId: shareRoomId, title });
@@ -336,6 +344,7 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
   const isOwnerOnlyWorld =
     activeWorld === 'juegos' ||
     activeWorld === 'cinestudio' ||
+    activeWorld === 'reelsstudio' ||
     activeWorld === 'drive' ||
     activeWorld === 'server' ||
     activeWorld === 'mas';
@@ -1117,6 +1126,28 @@ export const AppWorldsContent: React.FC<AppWorldsContentProps> = ({
           hasConnectedSmartTv={hasConnectedSmartTv}
           onPlayVideo={(url, meta) => playback.handlePlayCustomUrl(url, meta)}
         />
+      </WorldShell>
+    );
+  }
+
+  if (activeWorld === 'reelsstudio') {
+    return (
+      <WorldShell
+        world="reelsstudio"
+        title="ReelsStudio"
+        hideHeader
+        lang={lang}
+        sessionMode={sessionMode}
+        onUpgradeSoloToParty={() =>
+          void lifecycle.upgradeSoloToPartyRoom({ keepDedicatedUrl: true })
+        }
+        onShareWorld={handleShareActiveWorld}
+        onBack={goBackWorld}
+        onGoHome={goHome}
+        onOpenVoiceAssistant={() => setShowVoiceAssistant(true)}
+        className={portalLandingActive ? 'rtv-world-touchdown' : ''}
+      >
+        <ReelsStudioWorldView />
       </WorldShell>
     );
   }

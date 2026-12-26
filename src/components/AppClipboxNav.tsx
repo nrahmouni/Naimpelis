@@ -45,6 +45,7 @@ export type ClipboxTabKey =
   | 'trailers'
   | 'juegos'
   | 'cinestudio'
+  | 'reelsstudio'
   | 'servidores'
   | 'mi_lista'
   | 'sala';
@@ -64,6 +65,7 @@ export function resolveActiveClipboxTab(params: {
   if (activeWorld === 'trailers') return 'trailers';
   if (activeWorld === 'juegos') return 'juegos';
   if (activeWorld === 'cinestudio') return 'cinestudio';
+  if (activeWorld === 'reelsstudio') return 'reelsstudio';
   if (activeWorld === 'server') return 'servidores';
   if (activeWorld === 'mi_lista') return 'mi_lista';
   if (activeWorld === 'sala') return 'sala';
@@ -747,6 +749,7 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
   const isMoreSectionActive =
     moreOpen ||
     activeTab === 'cinestudio' ||
+    activeTab === 'reelsstudio' ||
     activeTab === 'music' ||
     activeTab === 'trailers' ||
     activeTab === 'juegos' ||
@@ -769,6 +772,16 @@ export const ClipboxBottomNav: React.FC<ClipboxBottomNavProps> = React.memo(({
               en: 'Movie editor, viral clips & HD MP4',
             }),
             Icon: RiffanStudioIcon,
+          },
+          {
+            id: 'reelsstudio' as const,
+            label: 'ReelsStudio',
+            subtitle: pickLang(lang, {
+              es: 'Reels verticales 9:16 con HyperFrames, FFmpeg, Whisper y Edge TTS',
+              ca: 'Reels verticals 9:16 amb HyperFrames, FFmpeg, Whisper i Edge TTS',
+              en: 'Vertical 9:16 reels with HyperFrames, FFmpeg, Whisper & Edge TTS',
+            }),
+            Icon: Clapperboard,
           },
         ]
       : []),

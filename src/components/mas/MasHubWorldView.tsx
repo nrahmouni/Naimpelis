@@ -185,6 +185,21 @@ export const MasHubWorldView: React.FC<MasHubWorldViewProps> = ({
       accentBorder: 'hover:border-[#9146FF]/60',
     },
     {
+      id: 'reelsstudio',
+      title: 'ReelsStudio',
+      subtitle: pickLang(lang, {
+        es: 'Estudio 9:16 gratuito: HyperFrames, FFmpeg, Whisper y Edge TTS',
+        ca: 'Estudi 9:16 gratuït: HyperFrames, FFmpeg, Whisper i Edge TTS',
+        en: 'Free 9:16 studio: HyperFrames, FFmpeg, Whisper & Edge TTS',
+      }),
+      icon: (
+        <span className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-300 shrink-0">
+          <Clapperboard className="w-5 h-5" />
+        </span>
+      ),
+      accentBorder: 'hover:border-emerald-400/60',
+    },
+    {
       id: 'rbtv',
       title: 'RBTV+ Deportes',
       subtitle: pickLang(lang, {

@@ -151,6 +151,11 @@ export const ObsidianSidebarRail: React.FC<ObsidianSidebarRailProps> = ({
       icon: Clapperboard,
     },
     {
+      id: 'reelsstudio',
+      label: 'ReelsStudio',
+      icon: Clapperboard,
+    },
+    {
       id: 'china',
       label: pickLang(lang, { es: 'China · CCTV', ca: 'Xina · CCTV', en: 'China · CCTV', zh: '中国频道' }),
       icon: Layers,

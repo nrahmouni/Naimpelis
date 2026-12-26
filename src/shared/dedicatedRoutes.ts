@@ -756,6 +756,7 @@ export const DEDICATED_WORLD_ROUTES = new Set<string>([
   'drive',
   'mi-drive',
   'cinestudio',
+  'reelsstudio',
   'resumen-pro',
   'especial-partido',
   'especial',
@@ -786,6 +787,7 @@ export const VALID_APP_ROUTE_PATTERNS = [
   '/mas',
   '/drive',
   '/cinestudio',
+  '/reelsstudio',
   '/especial-partido',
   '/mi-lista',
   '/ver-en-compania',
@@ -955,6 +957,7 @@ export type DedicatedWorldId =
   | 'mas'
   | 'drive'
   | 'cinestudio'
+  | 'reelsstudio'
   | 'especial'
   | 'mi_lista'
   | 'sala';
@@ -1389,6 +1392,9 @@ export function parseAppRoute(pathname: string, search = ''): ParsedAppRoute {
   if (seg0 === 'cinestudio' || seg0 === 'resumen-pro') {
     return { kind: 'world', world: 'cinestudio', roomId: queryRoomId };
   }
+  if (seg0 === 'reelsstudio' || seg0 === 'reels-studio') {
+    return { kind: 'world', world: 'reelsstudio', roomId: queryRoomId };
+  }
   if (seg0 === 'especial-partido' || seg0 === 'especial' || seg0 === 'barca-city') {
     return { kind: 'world', world: 'especial', roomId: queryRoomId };
   }
@@ -1510,6 +1516,8 @@ export function buildCanonicalRoute(
         basePath = '/drive';
       } else if (input.world === 'cinestudio') {
         basePath = '/cinestudio';
+      } else if (input.world === 'reelsstudio') {
+        basePath = '/reelsstudio';
       } else if (input.world === 'especial') {
         basePath = '/especial-partido';
       }

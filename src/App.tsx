@@ -193,6 +193,9 @@ export function App() {
         } else if (tab === 'cinestudio') {
           setShowWatchlistOnly(false);
           enterWorld('cinestudio');
+        } else if (tab === 'reelsstudio') {
+          setShowWatchlistOnly(false);
+          enterWorld('reelsstudio');
         } else if (tab === 'servidores') {
           setShowWatchlistOnly(false);
           useAppStore.getState().setActiveServerId('all');

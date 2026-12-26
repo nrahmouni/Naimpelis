@@ -216,6 +216,21 @@ export const EntryHomeBentoGrid: React.FC<EntryHomeBentoGridProps> = React.memo(
       ),
       accentClass: 'hover:border-[#9146FF]/50',
     },
+    {
+      id: 'reelsstudio',
+      title: 'ReelsStudio',
+      subtitle: pickLang(lang, {
+        es: 'Reels 9:16 con HyperFrames + Whisper',
+        ca: 'Reels 9:16 amb HyperFrames + Whisper',
+        en: '9:16 reels with HyperFrames + Whisper',
+      }),
+      icon: (
+        <span className="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-300 flex items-center justify-center shrink-0">
+          <Clapperboard className="w-4 h-4" />
+        </span>
+      ),
+      accentClass: 'hover:border-emerald-400/50',
+    },
   ];
 
   const platformTiles: Array<{

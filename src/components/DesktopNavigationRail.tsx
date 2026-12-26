@@ -92,6 +92,7 @@ export function DesktopNavigationRail({
       ? [
           { id: 'juegos' as const, icon: Gamepad2, text: pickLang(lang, { es: 'Juegos', ca: 'Jocs', en: 'Games' }) },
           { id: 'cinestudio' as const, icon: Sparkles, text: 'CineStudio Pro' },
+          { id: 'reelsstudio' as const, icon: Clapperboard, text: 'ReelsStudio' },
         ]
       : []),
   ] as const;

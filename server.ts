@@ -69,6 +69,7 @@ import { registerPushRoutes } from './server/routes/pushRoutes.ts';
 import { registerClipsRoutes } from './server/routes/clipsRoutes.ts';
 import { registerGoalVaultRoutes } from './server/routes/goalVaultRoutes.ts';
 import { registerCineStudioRoutes } from './server/routes/cineStudioRoutes.ts';
+import { registerReelsStudioRoutes } from './server/routes/reelsStudioRoutes.ts';
 import { cleanupOrphanCineStudioTempDirs } from './server/services/cineStudioProjectService.ts';
 import { registerMarketingRoutes } from './server/routes/marketingRoutes.ts';
 import { registerDriveStreamRoutes } from './server/routes/driveStreamRoutes.ts';
@@ -224,6 +225,7 @@ app.use(
         p.startsWith('/api/drive/media/') ||
         p.startsWith('/api/clips/') ||
         p.startsWith('/api/cinestudio/') ||
+        p.startsWith('/api/reelsstudio/') ||
         p.startsWith('/api/sports/match-events/stream') ||
         p.startsWith('/api/v1/search/universal/stream') ||
         p.startsWith('/api/clean-vod')
@@ -244,6 +246,7 @@ app.use('/api', (req, res, next) => {
     req.path.startsWith('/drive') ||
     req.path.startsWith('/push') ||
     req.path.startsWith('/cinestudio') ||
+    req.path.startsWith('/reelsstudio') ||
     (Boolean(ENV.externalCatalogApiKey) &&
       (req.path.startsWith('/channel') || req.path.startsWith('/catalog/get_list')));
 
@@ -484,6 +487,7 @@ registerPushRoutes(app);
 registerClipsRoutes(app);
 registerGoalVaultRoutes(app);
 registerCineStudioRoutes(app);
+registerReelsStudioRoutes(app);
 registerMarketingRoutes(app);
 registerDriveStreamRoutes(app);
 registerVoiceAssistantRoutes(app, {
