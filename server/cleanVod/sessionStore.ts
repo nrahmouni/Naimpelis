@@ -8,6 +8,7 @@ export interface CleanVodResourceEntry {
   url: string;
   kind: CleanVodResourceKind;
   headers: CleanVodUpstreamHeaders;
+  sourceUrl?: string;
   registeredAt: number;
 }
 
@@ -88,7 +89,8 @@ export class CleanVodSessionStore {
     sessionId: string,
     rawUrl: string,
     kind: CleanVodResourceKind,
-    overrideHeaders?: CleanVodUpstreamHeaders
+    overrideHeaders?: CleanVodUpstreamHeaders,
+    sourceUrl?: string
   ): string | null {
     const session = this.getSession(sessionId);
     if (!session) return null;
@@ -104,6 +106,7 @@ export class CleanVodSessionStore {
       const existing = session.resources.get(existingToken);
       if (existing) {
         existing.headers = mergedHeaders;
+        if (sourceUrl) existing.sourceUrl = sourceUrl;
         existing.registeredAt = Date.now();
       }
       return existingToken;
@@ -129,6 +132,7 @@ export class CleanVodSessionStore {
       url: rawUrl,
       kind,
       headers: mergedHeaders,
+      ...(sourceUrl ? { sourceUrl } : {}),
       registeredAt: Date.now(),
     });
     session.urlToToken.set(cacheKey, token);
@@ -189,6 +193,9 @@ export class CleanVodSessionStore {
         const host = new URL(entry.url).hostname.toLowerCase();
         if (normalized.has(host)) {
           matched.add(entry.url);
+          if (entry.sourceUrl) {
+            matched.add(entry.sourceUrl);
+          }
         }
       } catch {
         // Ignore malformed entries

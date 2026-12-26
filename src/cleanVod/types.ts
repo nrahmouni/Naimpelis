@@ -6,6 +6,7 @@ export interface CleanVodTrack {
   host: string;
   kind: 'hls' | 'mp4';
   proxyUrl: string;
+  directProxyUrl?: string;
   isPrimary: boolean;
 }
 

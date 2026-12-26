@@ -72,6 +72,31 @@ test('rewrites VOD media playlist segments, keys, maps, and disguised extensions
   assert.ok(res.rewritten.includes('#EXT-X-ENDLIST'));
 });
 
+test('marks tag URIs separately so direct-segment mode keeps keys and maps proxied', () => {
+  const media = [
+    '#EXTM3U',
+    '#EXT-X-TARGETDURATION:4',
+    '#EXT-X-PLAYLIST-TYPE:VOD',
+    '#EXT-X-KEY:METHOD=AES-128,URI="/keys/k1.key"',
+    '#EXT-X-MAP:URI="init.mp4"',
+    '#EXTINF:4.000,',
+    'seg-001.ts',
+    '#EXT-X-ENDLIST',
+  ].join('\n');
+
+  const res = rewriteHlsManifest({
+    manifestText: media,
+    baseUrl: 'https://cdn.example.com/stream/playlist.m3u8',
+    registerUrl: (abs, kind, meta) => {
+      if (kind === 'seg' && !meta?.isTagUri) return abs;
+      return `/api/clean-vod/${kind}?proxied=1`;
+    },
+  });
+
+  assert.ok(res.rewritten.includes('URI="/api/clean-vod/seg?proxied=1"'));
+  assert.ok(res.rewritten.includes('\nhttps://cdn.example.com/stream/seg-001.ts'));
+});
+
 test('convertSrtToWebVtt converts timestamps and leaves WebVTT untouched', () => {
   const srt = '1\n00:00:01,250 --> 00:00:04,500\nHola mundo\n';
   const vtt = convertSrtToWebVtt(srt);

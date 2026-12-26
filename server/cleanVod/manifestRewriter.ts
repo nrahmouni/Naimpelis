@@ -4,7 +4,11 @@ import type { CleanVodResourceKind } from './sessionStore.ts';
 export interface RewriteManifestInput {
   manifestText: string;
   baseUrl: string;
-  registerUrl: (absoluteUrl: string, kind: CleanVodResourceKind) => string | null;
+  registerUrl: (
+    absoluteUrl: string,
+    kind: CleanVodResourceKind,
+    meta?: { isTagUri?: boolean }
+  ) => string | null;
 }
 
 export interface RewriteManifestResult {
@@ -35,7 +39,7 @@ function rewriteQuotedUriAttribute(
   return line.replace(/URI="([^"]+)"/i, (fullMatch, rawUri: string) => {
     const abs = resolveAbsoluteUri(rawUri, baseUrl);
     if (!abs) return fullMatch;
-    const proxied = registerUrl(abs, kind);
+    const proxied = registerUrl(abs, kind, { isTagUri: true });
     return proxied ? `URI="${proxied}"` : fullMatch;
   });
 }
@@ -134,11 +138,11 @@ export function rewriteHlsManifest(input: RewriteManifestInput): RewriteManifest
 
     if (treatAsPlaylist) {
       variantCount += 1;
-      const proxied = registerUrl(abs, 'm3u8');
+      const proxied = registerUrl(abs, 'm3u8', { isTagUri: false });
       out.push(proxied || rawLine);
     } else {
       segmentCount += 1;
-      const proxied = registerUrl(abs, 'seg');
+      const proxied = registerUrl(abs, 'seg', { isTagUri: false });
       out.push(proxied || rawLine);
     }
   }

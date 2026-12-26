@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { ENV } from '../config/env.ts';
 import { fetchTmdbJson } from '../services/tmdbService.ts';
 import { fetchTvSeriesDetailsPayload } from '../routes/catalog/tvDetailsHandler.ts';
+import { extractBingetrixEnglishTracks } from '../extractors/bingetrixHelpers/englishStreamExtractors.ts';
 import { logger } from '../utils/logger.ts';
 import { convertSrtToWebVtt, rewriteHlsManifest } from './manifestRewriter.ts';
 import { cleanVodSessionStore, type CleanVodResourceKind } from './sessionStore.ts';
@@ -55,6 +56,7 @@ export interface CleanVodTrackDto {
   host: string;
   kind: 'hls' | 'mp4';
   proxyUrl: string;
+  directProxyUrl?: string;
   isPrimary: boolean;
 }
 
@@ -535,13 +537,15 @@ export function registerCleanVodRoutes(app: express.Express): void {
         return;
       }
 
+      const proxyUrl = buildResourceUrl(kind, session.id, token);
       const track: CleanVodTrackDto = {
         id: 'direct-0',
         label: isMp4 ? 'Directo MP4' : 'Directo HLS',
         lang: body.preferLang || 'ES',
         host: extractHostnameLabel(unwrapped.url),
         kind: isMp4 ? 'mp4' : 'hls',
-        proxyUrl: buildResourceUrl(kind, session.id, token),
+        proxyUrl,
+        ...(!isMp4 ? { directProxyUrl: `${proxyUrl}&directSegs=1` } : {}),
         isPrimary: true,
       };
 
@@ -587,6 +591,22 @@ export function registerCleanVodRoutes(app: express.Express): void {
     };
     req.once('close', onReqClose);
 
+    // Fetch distinct BingeTrix HLS mirrors in parallel so slow single-host ES sessions always have instant backups.
+    const bingetrixMirrorsPromise = body.tmdbId
+      ? Promise.race([
+          extractBingetrixEnglishTracks({
+            tmdbId: body.tmdbId,
+            mediaType: body.mediaType === 'tv' ? 'tv' : 'movie',
+            season: body.mediaType === 'tv' ? body.season || 1 : undefined,
+            episode: body.mediaType === 'tv' ? body.episode || 1 : undefined,
+          }).catch(() => [] as LegacyTrackPayload[]),
+          new Promise<LegacyTrackPayload[]>((resolve) => {
+            const t = setTimeout(() => resolve([]), 5_500);
+            t.unref?.();
+          }),
+        ])
+      : Promise.resolve([] as LegacyTrackPayload[]);
+
     try {
       const session = cleanVodSessionStore.createSession({});
       const tracks: CleanVodTrackDto[] = [];
@@ -600,6 +620,7 @@ export function registerCleanVodRoutes(app: express.Express): void {
         lang: string;
         quality?: string;
         rawUrl?: string;
+        sourceUrl?: string;
         fallbackReferer?: string;
         isPrimary: boolean;
       }) => {
@@ -613,14 +634,21 @@ export function registerCleanVodRoutes(app: express.Express): void {
 
         const isMp4 = isProgressiveMediaUrl(unwrapped.url);
         const kind: CleanVodResourceKind = isMp4 ? 'mp4' : 'm3u8';
-        const token = cleanVodSessionStore.registerResource(session.id, unwrapped.url, kind, {
-          userAgent: unwrapped.userAgent,
-          referer: unwrapped.referer,
-          origin: unwrapped.origin,
-          cookie: unwrapped.cookie,
-        });
+        const token = cleanVodSessionStore.registerResource(
+          session.id,
+          unwrapped.url,
+          kind,
+          {
+            userAgent: unwrapped.userAgent,
+            referer: unwrapped.referer,
+            origin: unwrapped.origin,
+            cookie: unwrapped.cookie,
+          },
+          candidate.sourceUrl
+        );
         if (!token) return;
 
+        const proxyUrl = buildResourceUrl(kind, session.id, token);
         tracks.push({
           id: candidate.id,
           label: candidate.label,
@@ -628,9 +656,34 @@ export function registerCleanVodRoutes(app: express.Express): void {
           quality: candidate.quality,
           host: candidateHost,
           kind: isMp4 ? 'mp4' : 'hls',
-          proxyUrl: buildResourceUrl(kind, session.id, token),
+          proxyUrl,
+          ...(!isMp4 ? { directProxyUrl: `${proxyUrl}&directSegs=1` } : {}),
           isPrimary: candidate.isPrimary,
         });
+      };
+
+      const appendTrackList = (list: LegacyTrackPayload[] | undefined, fallbackLang: string, fallbackReferer?: string) => {
+        if (!Array.isArray(list)) return;
+        for (let i = 0; i < list.length; i++) {
+          const tr = list[i];
+          if (!tr) continue;
+          if (tr.resolverType === 'web_embed' || tr.resolverType === 'cloud_browser') continue;
+          const rawCandidate =
+            tr.resolvedStreamUrl ||
+            (tr.sourceUrl && /\.m3u8|\.mp4/i.test(tr.sourceUrl) ? tr.sourceUrl : undefined);
+          if (!rawCandidate) continue;
+          if (/^https?:\/\/(?:www\.)?voe\.sx\/(?:e\/)?[a-z0-9]+/i.test(rawCandidate)) continue;
+          pushCandidate({
+            id: tr.id || `track-${fallbackLang}-${i}`,
+            label: tr.label || `Servidor ${i + 1}`,
+            lang: tr.lang || fallbackLang,
+            quality: tr.quality,
+            rawUrl: rawCandidate,
+            sourceUrl: tr.sourceUrl,
+            fallbackReferer: tr.referer || fallbackReferer,
+            isPrimary: tracks.length === 0,
+          });
+        }
       };
 
       for (const attemptLang of langSequence) {
@@ -671,36 +724,23 @@ export function registerCleanVodRoutes(app: express.Express): void {
           lang: payload.tracks?.[0]?.lang || attemptLang,
           quality: payload.tracks?.[0]?.quality,
           rawUrl: payload.rawStreamUrl || payload.streamUrl,
+          sourceUrl: payload.tracks?.[0]?.sourceUrl,
           fallbackReferer: payload.referer,
           isPrimary: tracks.length === 0,
         });
 
-        if (Array.isArray(payload.tracks)) {
-          for (let i = 0; i < payload.tracks.length; i++) {
-            const tr = payload.tracks[i];
-            if (!tr) continue;
-            if (tr.resolverType === 'web_embed' || tr.resolverType === 'cloud_browser') continue;
-            const rawCandidate =
-              tr.resolvedStreamUrl ||
-              (tr.sourceUrl && /\.m3u8|\.mp4/i.test(tr.sourceUrl) ? tr.sourceUrl : undefined);
-            if (!rawCandidate) continue;
-            if (/^https?:\/\/(?:www\.)?voe\.sx\/(?:e\/)?[a-z0-9]+/i.test(rawCandidate)) continue;
-            pushCandidate({
-              id: tr.id || `track-${attemptLang}-${i}`,
-              label: tr.label || `Servidor ${i + 1}`,
-              lang: tr.lang || attemptLang,
-              quality: tr.quality,
-              rawUrl: rawCandidate,
-              fallbackReferer: tr.referer || payload.referer,
-              isPrimary: tracks.length === 0,
-            });
-          }
-        }
+        appendTrackList(payload.tracks, attemptLang, payload.referer);
 
         if (tracks.length > 0) break;
       }
 
-      if (!lastPayload || tracks.length === 0) {
+      // Always merge distinct-host BingeTrix mirrors that finished in parallel so backup failover is instant.
+      const bingetrixMirrors = await bingetrixMirrorsPromise;
+      if (bingetrixMirrors.length > 0) {
+        appendTrackList(bingetrixMirrors as LegacyTrackPayload[], 'EN', lastPayload?.referer);
+      }
+
+      if (tracks.length === 0) {
         cleanVodSessionStore.deleteSession(session.id);
         const statusCode =
           excludedHostSet.size > 0
@@ -718,7 +758,7 @@ export function registerCleanVodRoutes(app: express.Express): void {
         return;
       }
 
-      const payload = lastPayload;
+      const payload = lastPayload || {};
 
       const subtitles: CleanVodSubtitleDto[] = [];
       if (Array.isArray(payload.subtitles)) {
@@ -793,20 +833,28 @@ export function registerCleanVodRoutes(app: express.Express): void {
         return;
       }
 
+      const directSegs = String(req.query.directSegs || '') === '1';
       const orderedSegTokens: string[] = [];
       const rewritten = rewriteHlsManifest({
         manifestText: fetched.text,
         baseUrl: fetched.finalUrl,
-        registerUrl: (absUrl, kind) => {
+        registerUrl: (absUrl, kind, meta) => {
+          // Selective playlist-only rewriting: keep manifests, keys, maps, and subs proxied while
+          // letting the user's browser pull media segments straight from the CDN (zero server-IP bottleneck).
+          if (directSegs && kind === 'seg' && !meta?.isTagUri) {
+            return absUrl;
+          }
           const childToken = cleanVodSessionStore.registerResource(sid, absUrl, kind, entry.headers);
           if (childToken && kind === 'seg') {
             orderedSegTokens.push(childToken);
           }
-          return childToken ? buildResourceUrl(kind, sid, childToken) : null;
+          if (!childToken) return null;
+          const base = buildResourceUrl(kind, sid, childToken);
+          return directSegs && kind === 'm3u8' ? `${base}&directSegs=1` : base;
         },
       });
 
-      if (rewritten.isVod && orderedSegTokens.length > 1) {
+      if (!directSegs && rewritten.isVod && orderedSegTokens.length > 1) {
         cleanVodSessionStore.recordPlaylistSequence(sid, token, orderedSegTokens);
       }
 
@@ -814,6 +862,7 @@ export function registerCleanVodRoutes(app: express.Express): void {
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('X-CleanVod-Ms', String(elapsedMs));
+      res.setHeader('X-CleanVod-Mode', directSegs ? 'direct-segs' : 'proxy');
       res.setHeader('X-CleanVod-Segments', String(rewritten.segmentCount));
       res.setHeader('Cache-Control', rewritten.isVod ? 'private, max-age=60' : 'no-store');
       res.status(200).send(rewritten.rewritten);

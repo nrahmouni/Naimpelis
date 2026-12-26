@@ -52,16 +52,23 @@ test('tracks ordered VOD segment tokens and returns bounded next lookahead token
   assert.deepEqual(store.getNextTokens(s.id, t2, 2), []);
 });
 
-test('getTrackUrlsByHosts returns only playlist/media URLs matching excluded hosts', () => {
+test('getTrackUrlsByHosts returns only playlist/media URLs and sourceUrl matching excluded hosts', () => {
   const store = new CleanVodSessionStore();
   const s = store.createSession();
-  store.registerResource(s.id, 'https://s14.97bf1.com/master.m3u8', 'm3u8');
+  store.registerResource(
+    s.id,
+    'https://s14.97bf1.com/master.m3u8',
+    'm3u8',
+    {},
+    'https://vidaraa.cc/e/abc123'
+  );
   store.registerResource(s.id, 'https://s14.97bf1.com/seg0.ts', 'seg');
   store.registerResource(s.id, 'https://img1.fcxmb.com/video.m3u8', 'm3u8');
   store.registerResource(s.id, 'https://cdn.example/movie.mp4', 'mp4');
 
   assert.deepEqual(store.getTrackUrlsByHosts(s.id, ['S14.97BF1.COM']), [
     'https://s14.97bf1.com/master.m3u8',
+    'https://vidaraa.cc/e/abc123',
   ]);
   assert.deepEqual(store.getTrackUrlsByHosts(s.id, ['missing.example']), []);
 });

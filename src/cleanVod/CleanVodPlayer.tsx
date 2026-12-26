@@ -75,6 +75,8 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
   const stallTimestampsRef = useRef<number[]>([]);
   const timeoutTimestampsRef = useRef<number[]>([]);
   const altRequestedForHostRef = useRef<string | null>(null);
+  const resumeTimeRef = useRef<number>(0);
+  const directFailedIdsRef = useRef<Set<string>>(new Set());
   const onRequestAlternativesRef = useRef(onRequestAlternatives);
   useEffect(() => {
     onRequestAlternativesRef.current = onRequestAlternatives;
@@ -90,11 +92,23 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
   const [bufferedPercent, setBufferedPercent] = useState(0);
   const [stats, setStats] = useState<CleanVodLiveStats>(INITIAL_STATS);
   const [fatalError, setFatalError] = useState<string | null>(null);
+  const [transportMode, setTransportMode] = useState<'direct' | 'proxy'>('direct');
 
   const activeTrack = tracks[activeTrackIndex] || tracks[0] || null;
+  const usingDirectSegs =
+    Boolean(activeTrack?.kind === 'hls' && activeTrack.directProxyUrl) &&
+    transportMode === 'direct' &&
+    !directFailedIdsRef.current.has(activeTrack?.id || '');
+  const activePlaybackUrl =
+    usingDirectSegs && activeTrack?.directProxyUrl
+      ? activeTrack.directProxyUrl
+      : activeTrack?.proxyUrl || '';
 
   useEffect(() => {
     failedIndicesRef.current = new Set();
+    directFailedIdsRef.current = new Set();
+    resumeTimeRef.current = 0;
+    setTransportMode('direct');
   }, [tracks]);
 
   const tryFailover = useCallback(
@@ -141,7 +155,11 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
       state: 'loading',
     });
 
-    onLog('info', `Cargando ${activeTrack.label} (${activeTrack.kind.toUpperCase()} · ${activeTrack.host})`);
+    const modeLabel = usingDirectSegs ? 'DIRECTO' : 'PROXY';
+    onLog(
+      'info',
+      `Cargando ${activeTrack.label} (${activeTrack.kind.toUpperCase()} · ${modeLabel} · ${activeTrack.host})`
+    );
 
     const destroyCurrentHls = () => {
       if (hlsRef.current) {
@@ -179,6 +197,11 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
         }));
         setQualities(levels);
         setActiveQuality(-1);
+        if (resumeTimeRef.current > 1) {
+          const target = resumeTimeRef.current;
+          resumeTimeRef.current = 0;
+          video.currentTime = target;
+        }
         onLog('info', `Manifiesto listo (${levels.length} calidades). Iniciando reproducción.`);
         tryAutoPlay();
       });
@@ -189,13 +212,15 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
           loadStats && loadStats.loading.end >= loadStats.loading.start
             ? Math.round(loadStats.loading.end - loadStats.loading.start)
             : null;
-        let cacheTag = 'NET';
-        const resp = data.networkDetails as XMLHttpRequest | Response | undefined;
-        if (resp && typeof (resp as XMLHttpRequest).getResponseHeader === 'function') {
-          cacheTag = (resp as XMLHttpRequest).getResponseHeader('X-CleanVod-Cache') || 'MISS';
-          const warn = (resp as XMLHttpRequest).getResponseHeader('X-CleanVod-Warning');
-          if (warn) {
-            onLog('warn', `Aviso origen en segmento #${data.frag.sn}: ${warn}`);
+        let cacheTag = usingDirectSegs ? 'DIR' : 'NET';
+        if (!usingDirectSegs) {
+          const resp = data.networkDetails as XMLHttpRequest | Response | undefined;
+          if (resp && typeof (resp as XMLHttpRequest).getResponseHeader === 'function') {
+            cacheTag = (resp as XMLHttpRequest).getResponseHeader('X-CleanVod-Cache') || 'MISS';
+            const warn = (resp as XMLHttpRequest).getResponseHeader('X-CleanVod-Warning');
+            if (warn) {
+              onLog('warn', `Aviso origen en segmento #${data.frag.sn}: ${warn}`);
+            }
           }
         }
         setStats((prev) => ({
@@ -210,6 +235,21 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
         const detail = code ? `${data.details} (HTTP ${code})` : data.details;
 
         if (!data.fatal) {
+          if (
+            usingDirectSegs &&
+            (data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR ||
+              data.details === Hls.ErrorDetails.KEY_LOAD_ERROR) &&
+            (!code || code === 0 || code === 403)
+          ) {
+            directFailedIdsRef.current.add(activeTrack.id);
+            resumeTimeRef.current = video.currentTime || 0;
+            onLog(
+              'info',
+              `El host ${activeTrack.host} requiere cabeceras de origen (${detail}). Cambiando al instante a Proxy.`
+            );
+            setTransportMode('proxy');
+            return;
+          }
           if (
             data.details === Hls.ErrorDetails.BUFFER_SEEK_OVER_HOLE ||
             data.details === Hls.ErrorDetails.BUFFER_NUDGE_ON_STALL
@@ -300,11 +340,30 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
           return;
         }
 
+        if (
+          usingDirectSegs &&
+          data.type === Hls.ErrorTypes.NETWORK_ERROR &&
+          (data.details === Hls.ErrorDetails.FRAG_LOAD_ERROR ||
+            data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT ||
+            data.details === Hls.ErrorDetails.KEY_LOAD_ERROR ||
+            code === 0 ||
+            code === 403)
+        ) {
+          directFailedIdsRef.current.add(activeTrack.id);
+          resumeTimeRef.current = video.currentTime || 0;
+          onLog(
+            'warn',
+            `Segmentos directos bloqueados o lentos (${detail}) en ${activeTrack.host}. Pasando a Proxy sin cambiar de servidor.`
+          );
+          setTransportMode('proxy');
+          return;
+        }
+
         onLog('error', `Error fatal HLS: ${detail}`);
         tryFailover(detail);
       });
 
-      hls.loadSource(activeTrack.proxyUrl);
+      hls.loadSource(activePlaybackUrl);
       hls.attachMedia(video);
 
       return () => {
@@ -313,7 +372,7 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
     }
 
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = activeTrack.proxyUrl;
+      video.src = activePlaybackUrl;
       video.load();
       tryAutoPlay();
       return () => {
@@ -325,7 +384,7 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
     setFatalError('Este navegador no soporta reproducción HLS.');
     setStats((prev) => ({ ...prev, state: 'error', lastError: 'HLS unsupported' }));
     return undefined;
-  }, [activeTrack, activeTrackIndex, onLog, tracks, tryFailover]);
+  }, [activePlaybackUrl, activeTrack, activeTrackIndex, onLog, tracks, tryFailover, usingDirectSegs]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -683,6 +742,31 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
                   ))}
                 </select>
               </label>
+            )}
+
+            {activeTrack?.kind === 'hls' && activeTrack.directProxyUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  const v = videoRef.current;
+                  resumeTimeRef.current = v ? v.currentTime : 0;
+                  if (usingDirectSegs) {
+                    directFailedIdsRef.current.add(activeTrack.id);
+                    setTransportMode('proxy');
+                  } else {
+                    directFailedIdsRef.current.delete(activeTrack.id);
+                    setTransportMode('direct');
+                  }
+                }}
+                title="Directo descarga segmentos desde tu dispositivo; Proxy pasa por el servidor"
+                className={`flex h-9 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition ${
+                  usingDirectSegs
+                    ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25'
+                    : 'border-zinc-700 text-zinc-200 hover:bg-zinc-800'
+                }`}
+              >
+                <span>{usingDirectSegs ? 'Modo: Directo' : 'Modo: Proxy'}</span>
+              </button>
             )}
 
             {tracks.length > 1 && (

@@ -9,6 +9,7 @@ import {
 const cleanVodDispatcher = new Agent({
   connections: 12,
   pipelining: 1,
+  allowH2: true,
   keepAliveTimeout: 25_000,
   keepAliveMaxTimeout: 60_000,
   connectTimeout: 8_000,
