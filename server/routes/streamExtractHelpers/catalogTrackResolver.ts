@@ -121,6 +121,7 @@ export async function resolveMovidyTracksForCatalog(opts: {
   tmdbRuntimeMin?: number;
   season?: number;
   episode?: number;
+  preferLang?: string;
 }): Promise<TrackRecord[]> {
   try {
     let mvUrl = opts.effectiveMovidyUrl;
@@ -145,6 +146,7 @@ export async function resolveMovidyTracksForCatalog(opts: {
         opts.effectiveMediaType === 'movie' ? opts.tmdbRuntimeMin || undefined : undefined,
       season: opts.effectiveMediaType === 'tv' ? opts.season : undefined,
       episode: opts.effectiveMediaType === 'tv' ? opts.episode : undefined,
+      preferLang: opts.preferLang,
     });
     if (mvTracks.length > 0 && opts.resolvedTmdbId) {
       rememberVodIdentity({

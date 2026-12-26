@@ -221,8 +221,9 @@ export async function extractGnulaHdTracks(
 
     for (const langItem of langsPayload) {
       const flag = String(langItem.flag || '').trim().toUpperCase();
-      const trackLang = detectVodAudioLanguage(flag === 'US' ? 'VOSE' : flag,
-        String(langItem.label || langItem.name || '')) || 'OTHER';
+      const label = String(langItem.label || langItem.name || '');
+      const trackLang = detectVodAudioLanguage(flag === 'US' ? undefined : flag, label) ||
+        detectVodAudioLanguage(label) || (flag === 'US' ? 'VOSE' : 'OTHER');
 
       const servers = Array.isArray(langItem.servers) ? langItem.servers : [];
       servers.forEach((srv, sIdx) => {
@@ -245,16 +246,10 @@ export async function extractGnulaHdTracks(
         url.toLowerCase()
       );
     const unpackableJobs = jobs.filter((j) => isUnpackableHlsHost(j.srcUrl));
-    const prefLangUp = String(opts?.preferLang || 'ES').trim().toUpperCase();
-    const targetEagerLang: VodAudioLanguage | 'OTHER' =
-      (prefLangUp === 'LAT' || prefLangUp === 'VOSE' || prefLangUp === 'ES') &&
-      unpackableJobs.some((j) => j.lang === prefLangUp)
-        ? (prefLangUp as 'ES' | 'LAT' | 'VOSE')
-        : unpackableJobs.some((j) => j.lang === 'ES')
-        ? 'ES'
-        : unpackableJobs.some((j) => j.lang === 'LAT')
-        ? 'LAT'
-        : unpackableJobs[0]?.lang || jobs[0]?.lang || 'ES';
+    const prefLangUp = detectVodAudioLanguage(opts?.preferLang) || 'ES';
+    const targetEagerLang = [prefLangUp, 'ES', 'LAT', 'VOSE', 'EN']
+      .find(lang => unpackableJobs.some(job => job.lang === lang))
+      || unpackableJobs[0]?.lang;
 
     const eagerTargetCandidates = unpackableJobs
       .filter((j) => j.lang === targetEagerLang && !isVodHostInCooldown(j.srcUrl))
@@ -383,17 +378,18 @@ export async function extractGnulaHdTracks(
       })
     );
 
-    const langOrder: Record<string, number> = { ES: 1, LAT: 2, VOSE: 3 };
+    const fallbackLanguageOrder: Record<string, number> = { ES: 1, LAT: 2, VOSE: 3, EN: 4 };
+    const audioScore = (lang: string) => lang === prefLangUp ? 0 : (fallbackLanguageOrder[lang] ?? 9);
     const resolverRank = (rt: string) =>
       rt === 'direct_hls' ? 0 : rt === 'vidhide_hls' ? 1 : rt === 'embed_sniff' ? 2 : 3;
 
     const tracks = resolvedItems
       .filter((x): x is { track: TrackRecord; hostPriority: number } => Boolean(x))
       .sort((a, b) => {
+        const lDiff = audioScore(a.track.lang) - audioScore(b.track.lang);
+        if (lDiff !== 0) return lDiff;
         const rDiff = resolverRank(a.track.resolverType) - resolverRank(b.track.resolverType);
         if (rDiff !== 0) return rDiff;
-        const lDiff = (langOrder[a.track.lang] || 9) - (langOrder[b.track.lang] || 9);
-        if (lDiff !== 0) return lDiff;
         return a.hostPriority - b.hostPriority;
       })
       .map((x) => x.track);

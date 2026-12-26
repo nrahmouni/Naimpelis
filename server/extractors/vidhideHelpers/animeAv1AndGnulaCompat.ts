@@ -177,7 +177,8 @@ export function parseGnulaPlayerPayload(pJson: any): TrackRecord[] {
     langsPayload.forEach((grp, lIdx) => {
       const rawLangName = String(grp?.label || grp?.name || '');
       const flag = String(grp?.flag || '').toUpperCase();
-      const langCode = detectVodAudioLanguage(flag === 'US' ? 'VOSE' : flag, rawLangName) || 'OTHER';
+      const langCode = detectVodAudioLanguage(flag === 'US' ? undefined : flag, rawLangName) ||
+        detectVodAudioLanguage(rawLangName) || (flag === 'US' ? 'VOSE' : 'OTHER');
       const displayLang = getVodAudioLabel(langCode);
       const servers: any[] = Array.isArray(grp?.servers) ? grp.servers : [];
       servers.forEach((srv, sIdx) => {

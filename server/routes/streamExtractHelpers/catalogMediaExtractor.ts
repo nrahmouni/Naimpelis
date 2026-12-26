@@ -381,6 +381,7 @@ export async function handleCatalogMediaExtract(
         tmdbRuntimeMin,
         season: effectiveSeason,
         episode: effectiveEpisode,
+        preferLang,
       });
     })(),
     movidyBudgetMs,
@@ -463,6 +464,7 @@ export async function handleCatalogMediaExtract(
             mediaType: effectiveMediaType,
             season: effectiveSeason,
             episode: effectiveEpisode,
+            preferLang,
             titleHints: combinedTitleHints,
           }),
           seriesMetroBudgetMs,
@@ -1154,6 +1156,7 @@ export async function handleCatalogMediaExtract(
               tmdbRuntimeMin,
               season: effectiveSeason,
               episode: effectiveEpisode,
+              preferLang,
             }),
             2200,
             [] as TrackRecord[]

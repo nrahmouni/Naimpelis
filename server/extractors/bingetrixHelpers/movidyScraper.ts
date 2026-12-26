@@ -1,3 +1,4 @@
+import { detectVodAudioFromMarkup } from '../httpHelperParts/vodAudioMarkup.ts';
 import { detectVodAudioLanguage, getVodAudioLabel } from '../../../shared/vodAudioLanguage.ts';
 import { logger } from '../../utils/logger.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
@@ -245,7 +246,8 @@ export function normalizeMovidyUrl(rawUrl: string): string {
 export async function fetchMovidyWithMirrorFailover(
   relPathOrUrl: string,
   refererPath = '/',
-  timeoutMs = 5000
+  timeoutMs = 5000,
+  acceptHtml?: (html: string, origin: string) => boolean
 ): Promise<string> {
   let relPath = relPathOrUrl.trim();
   if (/^https?:\/\//i.test(relPath)) {
@@ -292,6 +294,7 @@ export async function fetchMovidyWithMirrorFailover(
           !/Access denied|Just a moment\.\.\.|Page cannot be displayed/i.test(html.slice(0, 350))
         ) {
           recordMovidyMirrorOutcome(origin, true, latencyMs, status || 200);
+          if (acceptHtml && !acceptHtml(html, origin)) throw new Error('movidy_no_matching_results');
           activeMovidyOrigin = origin;
           return html;
         }
@@ -625,13 +628,13 @@ function isolateMovidyEpisodeHtml(
 export function extractMovidyTracksFromHtml(
   html: string,
   slugHint = 'movidy',
-  opts?: { season?: number; episode?: number }
+  opts?: { season?: number; episode?: number; preferLang?: string }
 ): TrackRecord[] {
   const scopedHtml = isolateMovidyEpisodeHtml(html, opts?.season, opts?.episode);
   const trackRegex =
     /<(li|span|button|div)\b([^>]*\b(?:play-url|data-url|data-embed)\b[^>]*)>([\s\S]*?)<\/\1>/gi;
   const rawTracks: TrackRecord[] = [];
-  const seenDataUrls = new Set<string>();
+  const tracksByUrl = new Map<string, TrackRecord>();
   let match: RegExpExecArray | null;
 
   while ((match = trackRegex.exec(scopedHtml)) !== null) {
@@ -641,8 +644,7 @@ export function extractMovidyTracksFromHtml(
     if (!isPlayUrlNode) continue;
     const urlAttrMatch = attrs.match(/\bdata-(?:url|embed|src|link)\s*=\s*["']([^"']+)["']/i);
     const dataUrl = String(urlAttrMatch?.[1] || '').trim();
-    if (!dataUrl || dataUrl.toLowerCase() === 'array' || seenDataUrls.has(dataUrl)) continue;
-    seenDataUrls.add(dataUrl);
+    if (!dataUrl || dataUrl.toLowerCase() === 'array') continue;
 
     let testUrl = dataUrl;
     if (!testUrl.startsWith('http')) {
@@ -654,24 +656,32 @@ export function extractMovidyTracksFromHtml(
     }
     if (!testUrl.startsWith('http')) continue;
 
-    const rawLangText = decodeBasicHtmlEntities(rawInnerHtml.replace(/<[^>]+>/g, ' '));
-    const languageAttribute = attrs.match(/\b(?:data-lang(?:uage)?|lang)=["']([^"']+)["']/i)?.[1];
-    const imageLabel = rawInnerHtml.match(/<img[^>]+(?:alt|title)=["']([^"']+)["']/i)?.[1];
-    const lang = detectVodAudioLanguage(languageAttribute, [rawLangText, imageLabel].filter(Boolean).join(' ')) || 'OTHER';
+    const lang = detectVodAudioFromMarkup(attrs, rawInnerHtml) || 'OTHER';
+    const previous = tracksByUrl.get(testUrl);
+    if (previous) {
+      if (previous.lang === 'OTHER' && lang !== 'OTHER') {
+        previous.lang = lang;
+        previous.label = `${getVodAudioLabel(lang)} · Movidy`;
+      }
+      continue;
+    }
     const label = `${getVodAudioLabel(lang)} · Movidy`;
-
-    rawTracks.push({
+    const track: TrackRecord = {
       id: `movidy-${slugHint}-${lang.toLowerCase()}-${rawTracks.length + 1}`,
       label,
       lang,
       quality: 'HD HLS',
       sourceUrl: dataUrl,
       resolverType: 'movidy_embed',
-    });
+    };
+    tracksByUrl.set(testUrl, track);
+    rawTracks.push(track);
   }
 
-  const langOrder: Record<string, number> = { ES: 1, LAT: 2, VOSE: 3 };
-  return rawTracks.sort((a, b) => (langOrder[a.lang] || 9) - (langOrder[b.lang] || 9));
+  const preferred = detectVodAudioLanguage(opts?.preferLang) || 'ES';
+  const fallback: Record<string, number> = { ES: 1, LAT: 2, VOSE: 3, EN: 4 };
+  const score = (lang: string) => lang === preferred ? 0 : (fallback[lang] ?? 9);
+  return rawTracks.sort((a, b) => score(a.lang) - score(b.lang));
 }
 
 export function verifyMovidyMetaMatch(
@@ -717,6 +727,7 @@ export async function extractMovidyPageTracks(
     expectedRuntimeMin?: number;
     season?: number;
     episode?: number;
+    preferLang?: string;
   }
 ): Promise<TrackRecord[]> {
   try {
@@ -758,6 +769,7 @@ export async function extractMovidyPageTracks(
     return extractMovidyTracksFromHtml(meta.html, slug, {
       season: opts?.season,
       episode: opts?.episode,
+      preferLang: opts?.preferLang,
     });
   } catch (err) {
     logger.warn({ err }, 'extractMovidyPageTracks error');
@@ -891,11 +903,13 @@ export async function findMovidyUrlByTitle(
 
     const fastSlugPromise = verifyCandidateList(slugCandidates);
 
+    const containsMatch = (html: string, origin: string) =>
+      parseMovidyCardsFromHtml(html, origin).some(card => areTitlesStrictlyEqual(card.title, allHints));
     const searchHtmlPromise = Promise.all(
       searchTerms
         .slice(0, 2)
         .map((term) =>
-          fetchMovidyWithMirrorFailover(`/?s=${encodeURIComponent(term)}&_=${Date.now()}`, '/', 4600)
+          fetchMovidyWithMirrorFailover(`/?s=${encodeURIComponent(term)}&_=${Date.now()}`, '/', 4600, containsMatch)
         )
     );
 
@@ -915,7 +929,7 @@ export async function findMovidyUrlByTitle(
         searchTerms
           .slice(2, 4)
           .map((term) =>
-            fetchMovidyWithMirrorFailover(`/?s=${encodeURIComponent(term)}&_=${Date.now()}`, '/', 3000)
+            fetchMovidyWithMirrorFailover(`/?s=${encodeURIComponent(term)}&_=${Date.now()}`, '/', 3000, containsMatch)
           )
       );
       for (const html of extraHtmls) {

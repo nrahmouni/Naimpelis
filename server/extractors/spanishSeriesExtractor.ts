@@ -1,3 +1,4 @@
+import { detectVodAudioFromMarkup } from './httpHelperParts/vodAudioMarkup.ts';
 import { detectVodAudioLanguage, getVodAudioLabel, type VodAudioLanguage } from '../../shared/vodAudioLanguage.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import {
@@ -161,39 +162,26 @@ export function parseSeriesMetroEpisodeOptions(
     langLabel: string;
   }> = [];
 
-  const optionLabels = new Map<string, string>();
-  const tabListMatch = epHtml.match(/<ul[^>]*class=["'][^"']*aa-tbs-video[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i);
-  if (tabListMatch?.[1]) {
-    const tabRe = /<a[^>]*href=["']#(options-\d+)["'][^>]*>([\s\S]*?)<\/a>/gi;
-    let tm: RegExpExecArray | null;
-    while ((tm = tabRe.exec(tabListMatch[1])) !== null) {
-      const optId = tm[1];
-      const text = decodeBasicHtmlEntities(tm[2].replace(/<img[^>]+(?:alt|title)=["']([^"']+)["'][^>]*>/gi, ' $1 ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-      optionLabels.set(optId, text);
-    }
-  }
-  const tplayerNavMatch = epHtml.match(/<ul[^>]*class=["'][^"']*TPlayerNv[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i);
-  if (tplayerNavMatch?.[1]) {
-    const tTabRe = /<li[^>]*data-tplayernv=["']([^"']+)["'][^>]*>([\s\S]*?)<\/li>/gi;
-    let ttm: RegExpExecArray | null;
-    while ((ttm = tTabRe.exec(tplayerNavMatch[1])) !== null) {
-      const optId = ttm[1].trim();
-      const text = decodeBasicHtmlEntities(ttm[2].replace(/<img[^>]+(?:alt|title)=["']([^"']+)["'][^>]*>/gi, ' $1 ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-      if (optId) optionLabels.set(optId, text);
+  const optionLanguages = new Map<string, VodAudioLanguage>();
+  const navs = epHtml.matchAll(/<ul[^>]*class=["'][^"']*(?:aa-tbs-video|TPlayerNv)[^"']*["'][^>]*>([\s\S]*?)<\/ul>/gi);
+  for (const [, nav] of navs) {
+    for (const [, attrs, rawId, content] of nav.matchAll(/<(?:a|li)\b([^>]*?(?:href|data-tplayernv)=["']#?([^"']+)["'][^>]*)>([\s\S]*?)<\/(?:a|li)>/gi)) {
+      const language = detectVodAudioFromMarkup(attrs, content);
+      if (language) optionLanguages.set(rawId.trim().toLowerCase(), language);
     }
   }
 
   const panelRe =
-    /<div[^>]*id=["']((?:options-|Opt)(\d+))["'][^>]*>[\s\S]{0,600}?<iframe[^>]+(?:data-litespeed-src|data-lazy-src|data-src|src)=["']([^"']+)["']/gi;
+    /<div([^>]*id=["']((?:options-|Opt)(\d+))["'][^>]*)>(?:(?!<div[^>]*id=["'](?:options-|Opt)\d+["'])[\s\S]){0,600}?<iframe[^>]+(?:data-litespeed-src|data-lazy-src|data-src|src)=["']([^"']+)["']/gi;
   let pm: RegExpExecArray | null;
   while ((pm = panelRe.exec(epHtml)) !== null) {
-    const optId = pm[1];
-    const optIdx = parseInt(pm[2], 10) || 0;
-    const rawEmbed = decodeBasicHtmlEntities(pm[3]).trim();
+    const optId = pm[2].toLowerCase();
+    const optIdx = parseInt(pm[3], 10) || 0;
+    const rawEmbed = decodeBasicHtmlEntities(pm[4]).trim();
     if (!rawEmbed || (!rawEmbed.includes('trembed=') && !DIRECT_VIDEO_HOST_RE.test(rawEmbed))) {
       continue;
     }
-    const audioLang = detectVodAudioLanguage(undefined, optionLabels.get(optId)) || 'OTHER';
+    const audioLang = optionLanguages.get(optId) || detectVodAudioFromMarkup(pm[1], '') || 'OTHER';
     if (!results.some((r) => r.trembedUrl === rawEmbed)) {
       results.push({
         optionIndex: optIdx,
@@ -415,7 +403,7 @@ export async function extractSeriesMetroTracks(opts: {
   if (opts.mediaType !== 'tv' || !opts.titleHints?.length) return [];
   const season = Math.max(1, Number(opts.season) || 1);
   const episode = Math.max(1, Number(opts.episode) || 1);
-  const prefLang = String(opts.preferLang || 'ES').trim().toUpperCase();
+  const prefLang = detectVodAudioLanguage(opts.preferLang) || 'ES';
   const cacheKey = `${String(opts.tmdbId || opts.titleHints[0])}:${season}x${episode}:${prefLang}`;
   const cached = seriesMetroTrackCache.get(cacheKey);
   if (cached) return cached;
@@ -457,8 +445,14 @@ export async function extractSeriesMetroTracks(opts: {
       (a, b) => langScore(a.lang) - langScore(b.lang) || a.optionIndex - b.optionIndex
     );
 
+    const firstByLanguage = orderedOpts.filter((option, index) =>
+      orderedOpts.findIndex(candidate => candidate.lang === option.lang) === index
+    );
+    const optionsToResolve = [...firstByLanguage, ...orderedOpts.filter(option => !firstByLanguage.includes(option))]
+      .slice(0, 6)
+      .sort((a, b) => langScore(a.lang) - langScore(b.lang));
     const resolvedTracks = await Promise.all(
-      orderedOpts.slice(0, 6).map(async (opt, idx): Promise<TrackRecord | null> => {
+      optionsToResolve.map(async (opt, idx): Promise<TrackRecord | null> => {
         let innerUrl = '';
         if (DIRECT_VIDEO_HOST_RE.test(opt.trembedUrl) && !opt.trembedUrl.includes('trembed=')) {
           innerUrl = opt.trembedUrl;
@@ -530,9 +524,7 @@ export async function extractSeriesMetroTracks(opts: {
       .sort((a, b) => {
         const resRank = (rt?: string) =>
           rt === 'direct_hls' ? 0 : rt === 'vidhide_hls' ? 1 : rt === 'embed_sniff' ? 2 : 3;
-        const rDiff = resRank(a.resolverType) - resRank(b.resolverType);
-        if (rDiff !== 0) return rDiff;
-        return langScore(a.lang) - langScore(b.lang);
+        return langScore(a.lang) - langScore(b.lang) || resRank(a.resolverType) - resRank(b.resolverType);
       });
 
     if (tracks.length === 0) throw new Error('seriesmetro_no_tracks');
@@ -540,7 +532,24 @@ export async function extractSeriesMetroTracks(opts: {
   });
 
   try {
-    const winningTracks = await Promise.any(mirrorAttempts);
+    const firstTracks = await Promise.any(mirrorAttempts);
+    let winningTracks = firstTracks;
+    if (!firstTracks.some(track => track.lang === prefLang)) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const preferred = Promise.any(mirrorAttempts.map(async attempt => {
+          const tracks = await attempt;
+          if (!tracks.some(track => track.lang === prefLang)) throw new Error('seriesmetro_language_missing');
+          return tracks;
+        })).catch(() => firstTracks);
+        winningTracks = await Promise.race([
+          preferred,
+          new Promise<TrackRecord[]>(resolve => { timer = setTimeout(() => resolve(firstTracks), 650); }),
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
     if (winningTracks.length > 0) {
       seriesMetroTrackCache.set(cacheKey, winningTracks);
       return winningTracks;
@@ -679,6 +688,7 @@ export async function extractSpanishSeriesTracks(opts: {
   season?: number;
   episode?: number;
   titleHints: string[];
+  preferLang?: string;
 }): Promise<TrackRecord[]> {
   const [metroTracks, archiveTracks] = await Promise.all([
     extractSeriesMetroTracks(opts).catch(() => [] as TrackRecord[]),
