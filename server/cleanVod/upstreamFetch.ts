@@ -176,9 +176,10 @@ export async function fetchCleanUpstream(opts: {
   allowStealth?: boolean;
   preferStealth?: boolean;
 }): Promise<SafeUpstreamResponse> {
-  const timeoutMs = opts.timeoutMs ?? (opts.isManifest ? 12_000 : 28_000);
-  const allowStealth = opts.allowStealth ?? !opts.rangeHeader;
+  const timeoutMs = opts.timeoutMs ?? (opts.isManifest ? 12_000 : 16_000);
+  const allowStealth = opts.allowStealth ?? true;
   const stageHint = opts.isManifest ? 'manifest_http' : 'segment_http';
+  const bodyIdleTimeoutMs = opts.isManifest ? 8_000 : 9_500;
   const startedAt = Date.now();
 
   const safeInitial = await assertSafeCleanVodUrl(opts.url);
@@ -188,25 +189,18 @@ export async function fetchCleanUpstream(opts: {
     rangeHeader: opts.rangeHeader,
   });
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(new Error('Upstream timeout')), timeoutMs);
-  timeout.unref?.();
-
-  const onCallerAbort = () => controller.abort(opts.signal?.reason || new Error('Client aborted'));
-  if (opts.signal) {
-    if (opts.signal.aborted) {
-      clearTimeout(timeout);
-      throw opts.signal.reason || new Error('Client aborted');
-    }
-    opts.signal.addEventListener('abort', onCallerAbort, { once: true });
+  if (opts.signal?.aborted) {
+    throw opts.signal.reason || new Error('Client aborted');
   }
+
+  const callerSignal = opts.signal;
 
   const tryStealthRequest = async (
     urlStr: string,
     reqHeaders: Record<string, string>,
     overrideProxy?: string | null
   ): Promise<SafeUpstreamResponse | null> => {
-    if (!allowStealth || !urlStr.startsWith('https://') || controller.signal.aborted) {
+    if (!allowStealth || !urlStr.startsWith('https://') || callerSignal?.aborted) {
       return null;
     }
     const remainingMs = Math.max(3_000, timeoutMs - (Date.now() - startedAt));
@@ -215,13 +209,12 @@ export async function fetchCleanUpstream(opts: {
       const stealthRes = await stealthHttpFetch(urlStr, {
         method: 'GET',
         headers: reqHeaders,
-        http2: true,
         proxyUrl,
-        useHeaderGenerator: false,
         timeoutMs: remainingMs,
         connectTimeoutMs: Math.min(8_000, remainingMs),
         readTimeoutMs: remainingMs,
-        signal: controller.signal,
+        bodyIdleTimeoutMs,
+        signal: callerSignal,
         rejectUnauthorized: !shouldRelaxStreamingTls(new URL(urlStr).hostname),
         stageHint,
       });
@@ -236,7 +229,7 @@ export async function fetchCleanUpstream(opts: {
     urlStr: string,
     reqHeaders: Record<string, string>
   ): Promise<SafeUpstreamResponse | null> => {
-    if (opts.rangeHeader || controller.signal.aborted) return null;
+    if (opts.rangeHeader || callerSignal?.aborted) return null;
     const remainingSec = Math.max(4, Math.min(18, Math.ceil((timeoutMs - (Date.now() - startedAt)) / 1000)));
     try {
       const { buf, status } = await curlGetBufferWithStatus(urlStr, reqHeaders, remainingSec);
@@ -268,113 +261,106 @@ export async function fetchCleanUpstream(opts: {
     }
   };
 
-  try {
-    // Tier 0: Hosts previously learned to require native curl/HTTP2
-    if (!opts.rangeHeader && shouldBypassNodeFetch(targetUrl)) {
-      const curlDirect = await tryCurlFallback(targetUrl, headers);
-      if (curlDirect) return curlDirect;
-    }
+  // Tier 0: Hosts previously learned to require native curl/HTTP2
+  if (!opts.rangeHeader && shouldBypassNodeFetch(targetUrl)) {
+    const curlDirect = await tryCurlFallback(targetUrl, headers);
+    if (curlDirect) return curlDirect;
+  }
 
-    // Tier 1: Primary browser TLS/HTTP2 stealth path for strict/WAF HTTPS CDNs
-    if (allowStealth && (opts.preferStealth || preferStealthTls || shouldUseCleanVodStealth(targetUrl))) {
-      const stealthPrimary = await tryStealthRequest(targetUrl, headers);
-      if (stealthPrimary && (stealthPrimary.response.ok || stealthPrimary.response.status === 404)) {
-        clearHostCurlFallbackFailure(targetUrl);
-        recordVodHostOutcome(targetUrl, stealthPrimary.response.ok, Date.now() - startedAt);
-        return stealthPrimary;
-      }
-      if (stealthPrimary) {
-        if (stealthPrimary.response.status === 429 || stealthPrimary.response.status === 503) {
-          markHostRateLimitCooldown(targetUrl, 3_000);
-        }
-        await stealthPrimary.response.body?.cancel().catch(() => {});
-      }
-    }
-
-    // Tier 2: Hardened streamingFetch (cached IPv4 DNS, keep-alive, Spain VPN, egress proxy fallback, stealth escalation)
-    let response: Response;
-    try {
-      response = await streamingFetch(targetUrl, {
-        method: 'GET',
-        headers,
-        signal: controller.signal,
-        timeoutMs: Math.max(4_000, timeoutMs - (Date.now() - startedAt)),
-        connectTimeoutMs: Math.min(8_000, timeoutMs),
-        stageHint,
-        allowStealthFallback: allowStealth,
-      });
-    } catch (streamErr) {
-      recordStreamStageEvent({
-        stage: classifyTransportStageFromError(stageHint, streamErr),
-        ok: false,
-        targetOrHost: getCleanHostKey(targetUrl),
-        error: streamErr instanceof Error ? streamErr.message : String(streamErr),
-        latencyMs: Date.now() - startedAt,
-      });
-      if (!controller.signal.aborted) {
-        const stealthRescue = await tryStealthRequest(targetUrl, headers);
-        if (stealthRescue && stealthRescue.response.ok) {
-          markCleanVodHostNeedsStealth(targetUrl);
-          recordVodHostOutcome(targetUrl, true, Date.now() - startedAt);
-          return stealthRescue;
-        }
-        if (stealthRescue) {
-          await stealthRescue.response.body?.cancel().catch(() => {});
-        }
-        const curlRescue = await tryCurlFallback(targetUrl, headers);
-        if (curlRescue) return curlRescue;
-      }
-      recordVodHostOutcome(targetUrl, false, Date.now() - startedAt);
-      throw streamErr;
-    }
-
-    if (response.status === 429 || response.status === 503) {
-      markHostRateLimitCooldown(targetUrl, 3_000);
-    }
-
-    // Tier 3: On WAF/rate-limit rejections (403/406/429/503), escalate through stealth + egress proxy + curl
-    if (
-      response.status === 403 ||
-      response.status === 406 ||
-      response.status === 429 ||
-      response.status === 503
-    ) {
-      const egressFallbackProxy = getFallbackEgressProxyUrlForTarget(targetUrl);
-      const stealthEscalated = await tryStealthRequest(
-        targetUrl,
-        headers,
-        egressFallbackProxy ? normalizeProxyUrlForGot(egressFallbackProxy) : undefined
-      );
-      if (stealthEscalated && stealthEscalated.response.ok) {
-        await response.body?.cancel().catch(() => {});
-        markCleanVodHostNeedsStealth(targetUrl);
-        if (egressFallbackProxy) markHostNeedsProxyFallback(targetUrl);
-        recordVodHostOutcome(targetUrl, true, Date.now() - startedAt);
-        return stealthEscalated;
-      }
-      if (stealthEscalated) {
-        await stealthEscalated.response.body?.cancel().catch(() => {});
-      }
-
-      const curlEscalated = await tryCurlFallback(targetUrl, headers);
-      if (curlEscalated) {
-        await response.body?.cancel().catch(() => {});
-        return curlEscalated;
-      }
-    }
-
-    const finalUrl = response.url || targetUrl;
-    if (response.ok) {
+  // Tier 1: Primary browser TLS/HTTP2 stealth path for strict/WAF HTTPS CDNs
+  if (allowStealth && (opts.preferStealth || preferStealthTls || shouldUseCleanVodStealth(targetUrl))) {
+    const stealthPrimary = await tryStealthRequest(targetUrl, headers);
+    if (stealthPrimary && (stealthPrimary.response.ok || stealthPrimary.response.status === 404)) {
       clearHostCurlFallbackFailure(targetUrl);
+      recordVodHostOutcome(targetUrl, stealthPrimary.response.ok, Date.now() - startedAt);
+      return stealthPrimary;
     }
-    recordVodHostOutcome(targetUrl, response.ok, Date.now() - startedAt);
-    return { response, finalUrl, transport: 'streaming' };
-  } finally {
-    clearTimeout(timeout);
-    if (opts.signal) {
-      opts.signal.removeEventListener('abort', onCallerAbort);
+    if (stealthPrimary) {
+      if (stealthPrimary.response.status === 429 || stealthPrimary.response.status === 503) {
+        markHostRateLimitCooldown(targetUrl, 3_000);
+      }
+      await stealthPrimary.response.body?.cancel().catch(() => {});
     }
   }
+
+  // Tier 2: Hardened streamingFetch (cached IPv4 DNS, keep-alive, Spain VPN, egress proxy fallback, stealth escalation)
+  let response: Response;
+  try {
+    response = await streamingFetch(targetUrl, {
+      method: 'GET',
+      headers,
+      signal: callerSignal,
+      timeoutMs: Math.max(4_000, timeoutMs - (Date.now() - startedAt)),
+      connectTimeoutMs: Math.min(8_000, timeoutMs),
+      stageHint,
+      allowStealthFallback: allowStealth,
+    });
+  } catch (streamErr) {
+    recordStreamStageEvent({
+      stage: classifyTransportStageFromError(stageHint, streamErr),
+      ok: false,
+      targetOrHost: getCleanHostKey(targetUrl),
+      error: streamErr instanceof Error ? streamErr.message : String(streamErr),
+      latencyMs: Date.now() - startedAt,
+    });
+    if (!callerSignal?.aborted) {
+      const stealthRescue = await tryStealthRequest(targetUrl, headers);
+      if (stealthRescue && stealthRescue.response.ok) {
+        markCleanVodHostNeedsStealth(targetUrl);
+        recordVodHostOutcome(targetUrl, true, Date.now() - startedAt);
+        return stealthRescue;
+      }
+      if (stealthRescue) {
+        await stealthRescue.response.body?.cancel().catch(() => {});
+      }
+      const curlRescue = await tryCurlFallback(targetUrl, headers);
+      if (curlRescue) return curlRescue;
+    }
+    recordVodHostOutcome(targetUrl, false, Date.now() - startedAt);
+    throw streamErr;
+  }
+
+  if (response.status === 429 || response.status === 503) {
+    markHostRateLimitCooldown(targetUrl, 3_000);
+  }
+
+  // Tier 3: On WAF/rate-limit rejections (403/406/429/503), escalate through stealth + egress proxy + curl
+  if (
+    response.status === 403 ||
+    response.status === 406 ||
+    response.status === 429 ||
+    response.status === 503
+  ) {
+    const egressFallbackProxy = getFallbackEgressProxyUrlForTarget(targetUrl);
+    const stealthEscalated = await tryStealthRequest(
+      targetUrl,
+      headers,
+      egressFallbackProxy ? normalizeProxyUrlForGot(egressFallbackProxy) : undefined
+    );
+    if (stealthEscalated && stealthEscalated.response.ok) {
+      await response.body?.cancel().catch(() => {});
+      markCleanVodHostNeedsStealth(targetUrl);
+      if (egressFallbackProxy) markHostNeedsProxyFallback(targetUrl);
+      recordVodHostOutcome(targetUrl, true, Date.now() - startedAt);
+      return stealthEscalated;
+    }
+    if (stealthEscalated) {
+      await stealthEscalated.response.body?.cancel().catch(() => {});
+    }
+
+    const curlEscalated = await tryCurlFallback(targetUrl, headers);
+    if (curlEscalated) {
+      await response.body?.cancel().catch(() => {});
+      return curlEscalated;
+    }
+  }
+
+  const finalUrl = response.url || targetUrl;
+  if (response.ok) {
+    clearHostCurlFallbackFailure(targetUrl);
+  }
+  recordVodHostOutcome(targetUrl, response.ok, Date.now() - startedAt);
+  return { response, finalUrl, transport: 'streaming' };
 }
 
 export interface CachedSegmentEntry {

@@ -31,6 +31,25 @@ import {
 const DNS_TTL_MS = 60_000;
 const dnsLookupCache = new LruTtlCache<string, LookupAddress[]>(300, DNS_TTL_MS);
 
+type DnsLookupCallback = (
+  err: NodeJS.ErrnoException | null,
+  address: string | LookupAddress[],
+  family?: number
+) => void;
+
+interface PendingDnsWaiter {
+  wantAll: boolean;
+  reqFamily: number;
+  cb: DnsLookupCallback;
+}
+
+const dnsInflightLookups = new Map<string, PendingDnsWaiter[]>();
+
+export function clearDnsLookupCacheForTest(): void {
+  dnsLookupCache.clear();
+  dnsInflightLookups.clear();
+}
+
 function createPrivateIpDnsError(hostname: string): NodeJS.ErrnoException {
   const err = new Error(
     `DNS lookup for ${hostname} resolved exclusively to private or disallowed IP addresses`
@@ -40,10 +59,33 @@ function createPrivateIpDnsError(hostname: string): NodeJS.ErrnoException {
   return err;
 }
 
+function resolveDnsWaiters(
+  cacheKey: string,
+  err: NodeJS.ErrnoException | null,
+  addresses: LookupAddress[] | null
+): void {
+  const waiters = dnsInflightLookups.get(cacheKey);
+  dnsInflightLookups.delete(cacheKey);
+  if (!waiters || waiters.length === 0) return;
+  for (const waiter of waiters) {
+    try {
+      if (err || !addresses || addresses.length === 0) {
+        waiter.cb(err || new Error('DNS lookup failed'), waiter.wantAll ? [] : '', waiter.reqFamily);
+      } else if (waiter.wantAll) {
+        waiter.cb(null, addresses);
+      } else {
+        waiter.cb(null, addresses[0].address, addresses[0].family);
+      }
+    } catch {
+      // Isolate waiter callback exceptions so remaining coalesced callers still resolve
+    }
+  }
+}
+
 export function cachedDnsLookup(
   hostname: string,
-  options: number | LookupOneOptions | LookupAllOptions | ((err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void),
-  callback?: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void
+  options: number | LookupOneOptions | LookupAllOptions | DnsLookupCallback,
+  callback?: DnsLookupCallback
 ): void {
   const cb = typeof options === 'function' ? options : callback;
   if (!cb) return;
@@ -63,41 +105,41 @@ export function cachedDnsLookup(
     return;
   }
 
+  // Coalesce concurrent cold-host lookups (stealth-fetch dnsInflight pattern)
+  const existingWaiters = dnsInflightLookups.get(cacheKey);
+  if (existingWaiters) {
+    existingWaiters.push({ wantAll, reqFamily, cb });
+    return;
+  }
+  dnsInflightLookups.set(cacheKey, [{ wantAll, reqFamily, cb }]);
+
   dns.lookup(hostname, { ...opts, all: true, family: reqFamily }, (err, addresses) => {
     if (!err && Array.isArray(addresses) && addresses.length > 0) {
       const publicAddresses = addresses.filter((addr) => !isPrivateIpAddress(addr.address));
       if (publicAddresses.length === 0) {
-        cb(createPrivateIpDnsError(hostname), wantAll ? [] : '', reqFamily);
+        resolveDnsWaiters(cacheKey, createPrivateIpDnsError(hostname), null);
         return;
       }
       dnsLookupCache.set(cacheKey, publicAddresses);
-      if (wantAll) {
-        cb(null, publicAddresses);
-      } else {
-        cb(null, publicAddresses[0].address, publicAddresses[0].family);
-      }
+      resolveDnsWaiters(cacheKey, null, publicAddresses);
       return;
     }
     // Fallback to OS default lookup if family-specific lookup failed, still enforcing private IP block
     dns.lookup(hostname, { ...opts, all: true }, (fallbackErr, fallbackAddresses) => {
       if (fallbackErr || !Array.isArray(fallbackAddresses) || fallbackAddresses.length === 0) {
-        cb(
+        resolveDnsWaiters(
+          cacheKey,
           fallbackErr || new Error(`DNS lookup failed for ${hostname}`),
-          wantAll ? [] : '',
-          reqFamily
+          null
         );
         return;
       }
       const safeFallback = fallbackAddresses.filter((addr) => !isPrivateIpAddress(addr.address));
       if (safeFallback.length === 0) {
-        cb(createPrivateIpDnsError(hostname), wantAll ? [] : '', reqFamily);
+        resolveDnsWaiters(cacheKey, createPrivateIpDnsError(hostname), null);
         return;
       }
-      if (wantAll) {
-        cb(null, safeFallback);
-      } else {
-        cb(null, safeFallback[0].address, safeFallback[0].family);
-      }
+      resolveDnsWaiters(cacheKey, null, safeFallback);
     });
   });
 }
@@ -244,11 +286,11 @@ export function createDecompressedWebStream(
 ): ReadableStream<Uint8Array> {
   let decompressor: zlib.Gunzip | zlib.Inflate | zlib.BrotliDecompress | null = null;
   let stream: Readable = res;
-  if (contentEncoding === 'gzip') {
+  if (contentEncoding === 'gzip' || contentEncoding === 'x-gzip') {
     decompressor = zlib.createGunzip();
     res.pipe(decompressor);
     stream = decompressor;
-  } else if (contentEncoding === 'deflate') {
+  } else if (contentEncoding === 'deflate' || contentEncoding === 'x-deflate') {
     decompressor = zlib.createInflate();
     res.pipe(decompressor);
     stream = decompressor;
@@ -610,11 +652,24 @@ function relaxedHttpsRequest(
           // ignore
         }
 
-        const enc = String(res.headers['content-encoding'] || '').toLowerCase();
+        const enc = String(res.headers['content-encoding'] || '').trim().toLowerCase();
+        const isDecompressed =
+          enc === 'gzip' ||
+          enc === 'x-gzip' ||
+          enc === 'deflate' ||
+          enc === 'x-deflate' ||
+          enc === 'br';
+        const stripContentEncoding = isDecompressed || enc === 'identity';
         const respHeaders = new Headers();
         for (const [k, v] of Object.entries(res.headers)) {
           const lowerK = k.toLowerCase();
-          if (lowerK === 'content-encoding' || lowerK === 'transfer-encoding') continue;
+          if (
+            lowerK === 'transfer-encoding' ||
+            (stripContentEncoding && lowerK === 'content-encoding') ||
+            (isDecompressed && lowerK === 'content-length')
+          ) {
+            continue;
+          }
           if (Array.isArray(v)) respHeaders.set(k, v.join(', '));
           else if (typeof v === 'string') respHeaders.set(k, v);
         }
@@ -889,13 +944,13 @@ export async function streamingFetch(
     }
   };
 
-  const stealthBodyTimeoutMs =
-    stageHint === 'segment_http' ? Math.max(timeoutMs, 30_000) : Math.max(timeoutMs, 14_000);
+  const stealthHeaderTimeoutMs = Math.max(timeoutMs, 10_000);
+  const stealthBodyIdleTimeoutMs = stageHint === 'segment_http' ? 9_500 : 8_000;
 
   const tryStealthEscalate = async (currentRes?: Response): Promise<Response | null> => {
     if (!allowStealthFallback) return null;
     try {
-      const remainingMs = Math.max(4_000, stealthBodyTimeoutMs - (Date.now() - startedAt));
+      const remainingMs = Math.max(4_000, stealthHeaderTimeoutMs - (Date.now() - startedAt));
       const stealthRes = await stealthHttpFetch(parsed.toString(), {
         method: init.method || 'GET',
         headers: cleanHeaders,
@@ -903,6 +958,7 @@ export async function streamingFetch(
         timeoutMs: remainingMs,
         connectTimeoutMs: Math.min(connectTimeoutMs, remainingMs),
         readTimeoutMs: remainingMs,
+        bodyIdleTimeoutMs: stealthBodyIdleTimeoutMs,
         signal: init.signal ?? undefined,
         rejectUnauthorized: !shouldRelaxStreamingTls(parsed.hostname),
         stageHint,
@@ -975,9 +1031,10 @@ export async function streamingFetch(
         method: init.method || 'GET',
         headers: cleanHeaders,
         body: bodyPayload,
-        timeoutMs: stealthBodyTimeoutMs,
+        timeoutMs: stealthHeaderTimeoutMs,
         connectTimeoutMs,
-        readTimeoutMs: stealthBodyTimeoutMs,
+        readTimeoutMs: stealthHeaderTimeoutMs,
+        bodyIdleTimeoutMs: stealthBodyIdleTimeoutMs,
         signal: init.signal ?? undefined,
         rejectUnauthorized: !shouldRelaxStreamingTls(parsed.hostname),
         stageHint,
