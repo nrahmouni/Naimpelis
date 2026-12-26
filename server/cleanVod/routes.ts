@@ -1,0 +1,857 @@
+import { Readable } from 'node:stream';
+import type express from 'express';
+import { z } from 'zod';
+import { ENV } from '../config/env.ts';
+import { fetchTmdbJson } from '../services/tmdbService.ts';
+import { fetchTvSeriesDetailsPayload } from '../routes/catalog/tvDetailsHandler.ts';
+import { logger } from '../utils/logger.ts';
+import { convertSrtToWebVtt, rewriteHlsManifest } from './manifestRewriter.ts';
+import { cleanVodSessionStore, type CleanVodResourceKind } from './sessionStore.ts';
+import {
+  acquireCleanHostSlot,
+  cleanSegmentCache,
+  fetchCleanUpstream,
+} from './upstreamFetch.ts';
+import {
+  assertSafeCleanVodUrl,
+  extractHostnameLabel,
+  inferMediaContentType,
+  isValidHttpUrl,
+  sanitizeHeaderValue,
+  unwrapLegacyProxyUrl,
+} from './urlSafety.ts';
+
+interface LegacyTrackPayload {
+  id?: string;
+  label?: string;
+  lang?: string;
+  quality?: string;
+  sourceUrl?: string;
+  referer?: string;
+  resolverType?: string;
+  resolvedStreamUrl?: string;
+}
+
+interface LegacyExtractResponse {
+  success?: boolean;
+  mode?: string;
+  streamUrl?: string;
+  rawStreamUrl?: string;
+  referer?: string;
+  title?: string;
+  poster?: string;
+  backdrop?: string;
+  tracks?: LegacyTrackPayload[];
+  subtitles?: Array<{ id?: string; label?: string; lang?: string; url?: string }>;
+  error?: string;
+}
+
+export interface CleanVodTrackDto {
+  id: string;
+  label: string;
+  lang: string;
+  quality?: string;
+  host: string;
+  kind: 'hls' | 'mp4';
+  proxyUrl: string;
+  isPrimary: boolean;
+}
+
+export interface CleanVodSubtitleDto {
+  id: string;
+  label: string;
+  lang: string;
+  proxyUrl: string;
+}
+
+const sessionRequestSchema = z.object({
+  directUrl: z.string().trim().max(4096).optional(),
+  referer: z.string().trim().max(1024).optional(),
+  origin: z.string().trim().max(1024).optional(),
+  userAgent: z.string().trim().max(512).optional(),
+  cookie: z.string().trim().max(2048).optional(),
+  mediaType: z.enum(['movie', 'tv']).optional(),
+  tmdbId: z.string().trim().regex(/^\d{1,12}$/).optional(),
+  title: z.string().trim().max(300).optional(),
+  origTitle: z.string().trim().max(300).optional(),
+  year: z.string().trim().regex(/^(?:19|20)\d{2}$/).optional(),
+  season: z.number().int().min(1).max(100).optional(),
+  episode: z.number().int().min(1).max(2000).optional(),
+  preferLang: z.enum(['ES', 'LAT', 'VOSE', 'EN']).optional(),
+  excludeUrls: z.array(z.string().trim().max(4096)).max(12).optional(),
+  force: z.boolean().optional(),
+});
+
+const inFlightSegments = new Map<string, Promise<{ data: Buffer; contentType: string }>>();
+
+function isProgressiveMediaUrl(rawUrl: string): boolean {
+  try {
+    const pathname = new URL(rawUrl).pathname.toLowerCase();
+    return /\.(?:mp4|m4v|webm|mkv|mov)(?:$)/i.test(pathname);
+  } catch {
+    return /\.(?:mp4|m4v|webm|mkv|mov)(?:$|\?)/i.test(rawUrl);
+  }
+}
+
+function buildResourceUrl(kind: CleanVodResourceKind, sid: string, token: string): string {
+  const safeSid = encodeURIComponent(sid);
+  const safeTok = encodeURIComponent(token);
+  return `/api/clean-vod/${kind}?sid=${safeSid}&t=${safeTok}`;
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+async function fetchManifestWithRetry(opts: {
+  url: string;
+  headerHint: { userAgent?: string; referer?: string; origin?: string; cookie?: string };
+  signal?: AbortSignal;
+}): Promise<{ ok: true; finalUrl: string; text: string; status: number } | { ok: false; status: number; error: string }> {
+  let lastError = 'Manifest fetch failed';
+  let lastStatus = 502;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let release: (() => void) | null = null;
+    try {
+      release = await acquireCleanHostSlot(opts.url, opts.signal);
+      const { response, finalUrl } = await fetchCleanUpstream({
+        url: opts.url,
+        headerHint: opts.headerHint,
+        isManifest: true,
+        signal: opts.signal,
+        timeoutMs: 12_000,
+      });
+      if (!response.ok) {
+        const status = response.status;
+        await response.body?.cancel().catch(() => {});
+        lastStatus = status;
+        lastError = `Upstream HTTP ${status}`;
+        if (attempt === 0 && isRetryableStatus(status) && !opts.signal?.aborted) {
+          await new Promise((r) => setTimeout(r, 350));
+          continue;
+        }
+        return { ok: false, status: status === 404 ? 404 : 502, error: lastError };
+      }
+
+      const text = await response.text();
+      if (!text.includes('#EXTM3U')) {
+        const contentType = response.headers.get('content-type') || 'unknown';
+        return {
+          ok: false,
+          status: 502,
+          error: `Upstream did not return an HLS playlist (content-type: ${contentType})`,
+        };
+      }
+      return { ok: true, finalUrl, text, status: response.status };
+    } catch (err) {
+      if (opts.signal?.aborted) {
+        return { ok: false, status: 499, error: 'Client closed request' };
+      }
+      lastError = err instanceof Error ? err.message : String(err);
+      lastStatus = (err as { statusCode?: number })?.statusCode || 502;
+      if (attempt === 0 && lastStatus >= 500) {
+        await new Promise((r) => setTimeout(r, 350));
+        continue;
+      }
+      return { ok: false, status: lastStatus, error: lastError };
+    } finally {
+      release?.();
+    }
+  }
+  return { ok: false, status: lastStatus, error: lastError };
+}
+
+function setNoCacheMediaHeaders(res: express.Response): void {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+}
+
+export function registerCleanVodRoutes(app: express.Express): void {
+  app.get('/api/clean-vod/health', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      sessions: cleanVodSessionStore.getStats(),
+      cache: cleanSegmentCache.getStats(),
+      inFlightSegments: inFlightSegments.size,
+    });
+  });
+
+  app.get('/api/clean-vod/search', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const q = String(req.query.q || '').trim().slice(0, 120);
+    if (q.length < 2) {
+      res.status(400).json({ success: false, error: 'Introduce al menos 2 caracteres.' });
+      return;
+    }
+
+    interface TmdbMultiItem {
+      id?: number;
+      media_type?: string;
+      title?: string;
+      name?: string;
+      original_title?: string;
+      original_name?: string;
+      release_date?: string;
+      first_air_date?: string;
+      poster_path?: string | null;
+      backdrop_path?: string | null;
+      overview?: string;
+      vote_average?: number;
+    }
+    interface TmdbSearchRes {
+      results?: TmdbMultiItem[];
+    }
+
+    const data = await fetchTmdbJson<TmdbSearchRes>(
+      '/search/multi',
+      { query: q, language: 'es-ES', include_adult: 'false', page: '1' },
+      5 * 60 * 1000
+    );
+
+    let items = (data?.results || [])
+      .filter((item) => item && (item.media_type === 'movie' || item.media_type === 'tv') && item.id)
+      .slice(0, 18)
+      .map((item) => {
+        const isTv = item.media_type === 'tv';
+        const date = (isTv ? item.first_air_date : item.release_date) || '';
+        const year = /^\d{4}/.test(date) ? date.slice(0, 4) : '';
+        return {
+          tmdbId: String(item.id),
+          mediaType: isTv ? ('tv' as const) : ('movie' as const),
+          title: (isTv ? item.name : item.title) || (isTv ? item.original_name : item.original_title) || 'Sin título',
+          origTitle: (isTv ? item.original_name : item.original_title) || '',
+          year,
+          poster: item.poster_path ? `https://image.tmdb.org/t/p/w342${item.poster_path}` : null,
+          backdrop: item.backdrop_path ? `https://image.tmdb.org/t/p/w780${item.backdrop_path}` : null,
+          overview: item.overview || '',
+          rating: typeof item.vote_average === 'number' ? Number(item.vote_average.toFixed(1)) : null,
+        };
+      });
+
+    if (items.length === 0) {
+      interface LocalCatalogItem {
+        tmdbId?: number | string;
+        id?: string;
+        mediaType?: string;
+        title?: string;
+        originalTitle?: string;
+        year?: string;
+        rating?: string | number;
+        overview?: string;
+        poster?: string | null;
+        backdrop?: string | null;
+      }
+      const norm = (s: string) =>
+        s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+      const needle = norm(q);
+      const [moviesRes, seriesRes] = await Promise.all([
+        fetch(`http://127.0.0.1:${ENV.port}/api/catalog/movies`).then((r) => r.json()).catch(() => ({})),
+        fetch(`http://127.0.0.1:${ENV.port}/api/catalog/series`).then((r) => r.json()).catch(() => ({})),
+      ]);
+      const combined: Array<LocalCatalogItem & { fallbackType: 'movie' | 'tv' }> = [
+        ...(((moviesRes as { movies?: LocalCatalogItem[] }).movies || []).map((m) => ({
+          ...m,
+          fallbackType: 'movie' as const,
+        }))),
+        ...(((seriesRes as { series?: LocalCatalogItem[] }).series || []).map((s) => ({
+          ...s,
+          fallbackType: 'tv' as const,
+        }))),
+      ];
+      items = combined
+        .filter((entry) => {
+          const hay = norm(`${entry.title || ''} ${entry.originalTitle || ''}`);
+          return Boolean(entry.tmdbId) && hay.includes(needle);
+        })
+        .slice(0, 18)
+        .map((entry) => ({
+          tmdbId: String(entry.tmdbId),
+          mediaType: entry.mediaType === 'tv' ? ('tv' as const) : entry.fallbackType,
+          title: entry.title || entry.originalTitle || 'Sin título',
+          origTitle: entry.originalTitle || '',
+          year: entry.year ? String(entry.year) : '',
+          poster: entry.poster || null,
+          backdrop: entry.backdrop || null,
+          overview: entry.overview || '',
+          rating: entry.rating ? Number(Number(entry.rating).toFixed(1)) || null : null,
+        }));
+    }
+
+    res.json({ success: true, items });
+  });
+
+  app.get('/api/clean-vod/tv/:tmdbId', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const tmdbId = String(req.params.tmdbId || '').trim();
+    if (!/^[1-9]\d{0,9}$/.test(tmdbId)) {
+      res.status(400).json({ success: false, error: 'ID de serie inválido.' });
+      return;
+    }
+    const season = Math.max(1, parseInt(String(req.query.season || '1'), 10) || 1);
+    const details = await fetchTvSeriesDetailsPayload({
+      cleanId: tmdbId,
+      season,
+      lang: 'es',
+    });
+    if (!details) {
+      res.status(404).json({ success: false, error: 'No se encontraron detalles de la serie.' });
+      return;
+    }
+    res.json({ success: true, details });
+  });
+
+  app.post('/api/clean-vod/session', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const parsed = sessionRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ success: false, error: 'Parámetros de sesión inválidos.' });
+      return;
+    }
+
+    const body = parsed.data;
+    const baseHeaders = {
+      userAgent: sanitizeHeaderValue(body.userAgent),
+      referer: sanitizeHeaderValue(body.referer),
+      origin: sanitizeHeaderValue(body.origin),
+      cookie: sanitizeHeaderValue(body.cookie),
+    };
+
+    if (body.directUrl) {
+      const unwrapped = unwrapLegacyProxyUrl(body.directUrl, body.referer);
+      if (!unwrapped) {
+        res.status(400).json({ success: false, error: 'La URL directa no es válida.' });
+        return;
+      }
+      try {
+        await assertSafeCleanVodUrl(unwrapped.url);
+      } catch (err) {
+        const status = (err as { statusCode?: number })?.statusCode || 403;
+        res.status(status).json({
+          success: false,
+          error: err instanceof Error ? err.message : 'Origen bloqueado.',
+        });
+        return;
+      }
+
+      const headers = {
+        userAgent: baseHeaders.userAgent || unwrapped.userAgent,
+        referer: baseHeaders.referer || unwrapped.referer,
+        origin: baseHeaders.origin || unwrapped.origin,
+        cookie: baseHeaders.cookie || unwrapped.cookie,
+      };
+      const session = cleanVodSessionStore.createSession(headers);
+      const isMp4 = isProgressiveMediaUrl(unwrapped.url);
+      const kind: CleanVodResourceKind = isMp4 ? 'mp4' : 'm3u8';
+      const token = cleanVodSessionStore.registerResource(session.id, unwrapped.url, kind, headers);
+      if (!token) {
+        res.status(500).json({ success: false, error: 'No se pudo registrar la señal.' });
+        return;
+      }
+
+      const track: CleanVodTrackDto = {
+        id: 'direct-0',
+        label: isMp4 ? 'Directo MP4' : 'Directo HLS',
+        lang: body.preferLang || 'ES',
+        host: extractHostnameLabel(unwrapped.url),
+        kind: isMp4 ? 'mp4' : 'hls',
+        proxyUrl: buildResourceUrl(kind, session.id, token),
+        isPrimary: true,
+      };
+
+      res.json({
+        success: true,
+        sessionId: session.id,
+        title: body.title || extractHostnameLabel(unwrapped.url),
+        tracks: [track],
+        subtitles: [],
+      });
+      return;
+    }
+
+    if (!body.tmdbId && !body.title) {
+      res.status(400).json({ success: false, error: 'Indica una película, serie o URL directa.' });
+      return;
+    }
+
+    const extractParams = new URLSearchParams();
+    extractParams.set('mediaType', body.mediaType || 'movie');
+    if (body.tmdbId) extractParams.set('tmdbId', body.tmdbId);
+    if (body.title) extractParams.set('title', body.title);
+    if (body.origTitle) extractParams.set('origTitle', body.origTitle);
+    if (body.year) extractParams.set('year', body.year);
+    if (body.mediaType === 'tv') {
+      extractParams.set('season', String(body.season || 1));
+      extractParams.set('episode', String(body.episode || 1));
+    }
+    extractParams.set('preferLang', body.preferLang || 'ES');
+    extractParams.set('directOnly', '1');
+    if (body.force) extractParams.set('force', '1');
+    if (body.excludeUrls?.length) {
+      extractParams.set('excludeUrls', body.excludeUrls.join('|'));
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('Resolver timeout')), 55_000);
+    timer.unref?.();
+    const onReqClose = () => {
+      if (!res.writableEnded) controller.abort();
+    };
+    req.once('close', onReqClose);
+
+    try {
+      const internalExtractUrl = `http://127.0.0.1:${ENV.port}/api/extract/stream?${extractParams.toString()}`;
+      const extractRes = await fetch(internalExtractUrl, {
+        method: 'GET',
+        signal: controller.signal,
+      });
+      const payload = (await extractRes.json().catch(() => ({}))) as LegacyExtractResponse;
+
+      if (!extractRes.ok || !payload.success) {
+        res.status(extractRes.status >= 400 ? extractRes.status : 503).json({
+          success: false,
+          error: payload.error || 'No se encontraron fuentes activas para este título.',
+        });
+        return;
+      }
+
+      const session = cleanVodSessionStore.createSession({});
+      const tracks: CleanVodTrackDto[] = [];
+      const seenUrls = new Set<string>();
+
+      const pushCandidate = (candidate: {
+        id: string;
+        label: string;
+        lang: string;
+        quality?: string;
+        rawUrl?: string;
+        fallbackReferer?: string;
+        isPrimary: boolean;
+      }) => {
+        if (!candidate.rawUrl) return;
+        const unwrapped = unwrapLegacyProxyUrl(candidate.rawUrl, candidate.fallbackReferer);
+        if (!unwrapped || !isValidHttpUrl(unwrapped.url)) return;
+        if (seenUrls.has(unwrapped.url)) return;
+        seenUrls.add(unwrapped.url);
+
+        const isMp4 = isProgressiveMediaUrl(unwrapped.url);
+        const kind: CleanVodResourceKind = isMp4 ? 'mp4' : 'm3u8';
+        const token = cleanVodSessionStore.registerResource(session.id, unwrapped.url, kind, {
+          userAgent: unwrapped.userAgent,
+          referer: unwrapped.referer,
+          origin: unwrapped.origin,
+          cookie: unwrapped.cookie,
+        });
+        if (!token) return;
+
+        tracks.push({
+          id: candidate.id,
+          label: candidate.label,
+          lang: candidate.lang,
+          quality: candidate.quality,
+          host: extractHostnameLabel(unwrapped.url),
+          kind: isMp4 ? 'mp4' : 'hls',
+          proxyUrl: buildResourceUrl(kind, session.id, token),
+          isPrimary: candidate.isPrimary,
+        });
+      };
+
+      pushCandidate({
+        id: 'primary',
+        label: payload.tracks?.[0]?.label || 'Principal',
+        lang: payload.tracks?.[0]?.lang || body.preferLang || 'ES',
+        quality: payload.tracks?.[0]?.quality,
+        rawUrl: payload.rawStreamUrl || payload.streamUrl,
+        fallbackReferer: payload.referer,
+        isPrimary: true,
+      });
+
+      if (Array.isArray(payload.tracks)) {
+        for (let i = 0; i < payload.tracks.length; i++) {
+          const tr = payload.tracks[i];
+          if (!tr) continue;
+          const rawCandidate = tr.resolvedStreamUrl || (tr.sourceUrl && /\.m3u8|\.mp4/i.test(tr.sourceUrl) ? tr.sourceUrl : undefined);
+          if (!rawCandidate) continue;
+          pushCandidate({
+            id: tr.id || `track-${i}`,
+            label: tr.label || `Servidor ${i + 1}`,
+            lang: tr.lang || body.preferLang || 'ES',
+            quality: tr.quality,
+            rawUrl: rawCandidate,
+            fallbackReferer: tr.referer || payload.referer,
+            isPrimary: tracks.length === 0,
+          });
+        }
+      }
+
+      if (tracks.length === 0) {
+        cleanVodSessionStore.deleteSession(session.id);
+        res.status(503).json({
+          success: false,
+          error: 'Los proveedores devolvieron solo iframes externos sin stream HLS/MP4 directo.',
+        });
+        return;
+      }
+
+      const subtitles: CleanVodSubtitleDto[] = [];
+      if (Array.isArray(payload.subtitles)) {
+        for (let i = 0; i < payload.subtitles.length; i++) {
+          const sub = payload.subtitles[i];
+          if (!sub?.url) continue;
+          const unwrappedSub = unwrapLegacyProxyUrl(sub.url, payload.referer);
+          if (!unwrappedSub) continue;
+          const tok = cleanVodSessionStore.registerResource(session.id, unwrappedSub.url, 'sub', {
+            referer: unwrappedSub.referer,
+            userAgent: unwrappedSub.userAgent,
+          });
+          if (!tok) continue;
+          subtitles.push({
+            id: sub.id || `sub-${i}`,
+            label: sub.label || sub.lang || `Subtítulo ${i + 1}`,
+            lang: sub.lang || 'es',
+            proxyUrl: buildResourceUrl('sub', session.id, tok),
+          });
+        }
+      }
+
+      res.json({
+        success: true,
+        sessionId: session.id,
+        title: payload.title || body.title || 'Reproducción',
+        poster: payload.poster,
+        backdrop: payload.backdrop,
+        tracks,
+        subtitles,
+      });
+    } catch (err) {
+      if (controller.signal.aborted && res.writableEnded) return;
+      logger.warn({ err, tmdbId: body.tmdbId, title: body.title }, 'clean_vod_session_error');
+      res.status(504).json({
+        success: false,
+        error: 'La búsqueda de fuentes tardó demasiado. Reintenta en unos segundos.',
+      });
+    } finally {
+      clearTimeout(timer);
+      req.removeListener('close', onReqClose);
+    }
+  });
+
+  app.get('/api/clean-vod/m3u8', async (req, res) => {
+    const sid = String(req.query.sid || '').trim();
+    const token = String(req.query.t || '').trim();
+    const entry = cleanVodSessionStore.resolveResource(sid, token, 'm3u8');
+    if (!entry) {
+      res.status(404).type('text/plain').send('CleanVOD playlist token expired or invalid');
+      return;
+    }
+
+    const abortCtrl = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) abortCtrl.abort();
+    };
+    res.once('close', onClose);
+
+    try {
+      const started = Date.now();
+      const fetched = await fetchManifestWithRetry({
+        url: entry.url,
+        headerHint: entry.headers,
+        signal: abortCtrl.signal,
+      });
+      if (!fetched.ok) {
+        if (!res.headersSent) {
+          setNoCacheMediaHeaders(res);
+          res.status(fetched.status === 499 ? 499 : fetched.status).type('text/plain').send(fetched.error);
+        }
+        return;
+      }
+
+      const rewritten = rewriteHlsManifest({
+        manifestText: fetched.text,
+        baseUrl: fetched.finalUrl,
+        registerUrl: (absUrl, kind) => {
+          const childToken = cleanVodSessionStore.registerResource(sid, absUrl, kind, entry.headers);
+          return childToken ? buildResourceUrl(kind, sid, childToken) : null;
+        },
+      });
+
+      const elapsedMs = Date.now() - started;
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('X-CleanVod-Ms', String(elapsedMs));
+      res.setHeader('X-CleanVod-Segments', String(rewritten.segmentCount));
+      res.setHeader('Cache-Control', rewritten.isVod ? 'private, max-age=60' : 'no-store');
+      res.status(200).send(rewritten.rewritten);
+    } finally {
+      res.removeListener('close', onClose);
+    }
+  });
+
+  app.get('/api/clean-vod/seg', async (req, res) => {
+    const sid = String(req.query.sid || '').trim();
+    const token = String(req.query.t || '').trim();
+    const entry = cleanVodSessionStore.resolveResource(sid, token, 'seg');
+    if (!entry) {
+      res.status(404).type('text/plain').send('CleanVOD segment token expired or invalid');
+      return;
+    }
+
+    const started = Date.now();
+    const cacheKey = `${entry.url}`;
+    const cached = cleanSegmentCache.get(cacheKey);
+    if (cached) {
+      res.setHeader('Content-Type', cached.contentType);
+      res.setHeader('Content-Length', String(cached.data.byteLength));
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('X-CleanVod-Cache', 'HIT');
+      res.setHeader('X-CleanVod-Ms', String(Date.now() - started));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.status(200).end(cached.data);
+      return;
+    }
+
+    const existingInFlight = inFlightSegments.get(cacheKey);
+    if (existingInFlight) {
+      try {
+        const result = await existingInFlight;
+        if (res.destroyed || res.writableEnded) return;
+        res.setHeader('Content-Type', result.contentType);
+        res.setHeader('Content-Length', String(result.data.byteLength));
+        res.setHeader('Cache-Control', 'private, max-age=300');
+        res.setHeader('X-CleanVod-Cache', 'COALESCED');
+        res.setHeader('X-CleanVod-Ms', String(Date.now() - started));
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.status(200).end(result.data);
+        return;
+      } catch {
+        // Fall through to a fresh direct fetch if the leader failed or aborted.
+      }
+    }
+
+    const abortCtrl = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) abortCtrl.abort();
+    };
+    res.once('close', onClose);
+
+    let release: (() => void) | null = null;
+    try {
+      release = await acquireCleanHostSlot(entry.url, abortCtrl.signal);
+      const { response, finalUrl } = await fetchCleanUpstream({
+        url: entry.url,
+        headerHint: entry.headers,
+        isManifest: false,
+        signal: abortCtrl.signal,
+        timeoutMs: 28_000,
+      });
+
+      if (!response.ok || !response.body) {
+        await response.body?.cancel().catch(() => {});
+        if (!res.headersSent) {
+          setNoCacheMediaHeaders(res);
+          res.status(response.status === 404 ? 404 : 502).type('text/plain').send(`Upstream HTTP ${response.status}`);
+        }
+        return;
+      }
+
+      const isUnexpected206 = response.status === 206;
+      const contentType = inferMediaContentType(finalUrl, response.headers.get('content-type'));
+      const rawContentLen = Number(response.headers.get('content-length') || '0');
+      const hasValidLen = Number.isFinite(rawContentLen) && rawContentLen > 0;
+      const shouldCache = !isUnexpected206 && response.status === 200;
+
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('X-CleanVod-Cache', 'MISS');
+      res.setHeader('X-CleanVod-Ms', String(Date.now() - started));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', shouldCache ? 'private, max-age=300' : 'no-store');
+      if (isUnexpected206) {
+        res.setHeader('X-CleanVod-Warning', 'unexpected_206');
+      }
+      if (hasValidLen && !isUnexpected206) {
+        res.setHeader('Content-Length', String(rawContentLen));
+      }
+      res.status(200);
+
+      let resolveCoalesce: ((val: { data: Buffer; contentType: string }) => void) | null = null;
+      let rejectCoalesce: ((err: unknown) => void) | null = null;
+      if (shouldCache && (!hasValidLen || rawContentLen <= 6 * 1024 * 1024)) {
+        const p = new Promise<{ data: Buffer; contentType: string }>((resolve, reject) => {
+          resolveCoalesce = resolve;
+          rejectCoalesce = reject;
+        });
+        p.catch(() => {});
+        inFlightSegments.set(cacheKey, p);
+      }
+
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      let canBuffer = Boolean(resolveCoalesce);
+
+      const nodeStream = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream<Uint8Array>);
+      await new Promise<void>((resolve, reject) => {
+        const onStreamAbort = () => {
+          rejectCoalesce?.(new Error('Leader aborted'));
+          inFlightSegments.delete(cacheKey);
+          nodeStream.destroy();
+          resolve();
+        };
+        if (abortCtrl.signal.aborted) {
+          onStreamAbort();
+          return;
+        }
+        abortCtrl.signal.addEventListener('abort', onStreamAbort, { once: true });
+
+        const cleanupAbort = () => {
+          abortCtrl.signal.removeEventListener('abort', onStreamAbort);
+        };
+
+        nodeStream.on('data', (chunk: Buffer) => {
+          if (canBuffer) {
+            totalBytes += chunk.byteLength;
+            if (totalBytes <= 6 * 1024 * 1024) {
+              chunks.push(chunk);
+            } else {
+              canBuffer = false;
+              chunks.length = 0;
+              rejectCoalesce?.(new Error('Segment exceeded cache cap'));
+              inFlightSegments.delete(cacheKey);
+            }
+          } else {
+            totalBytes += chunk.byteLength;
+          }
+          if (!res.destroyed && !res.writableEnded) {
+            const ok = res.write(chunk);
+            if (!ok) {
+              nodeStream.pause();
+              res.once('drain', () => nodeStream.resume());
+            }
+          }
+        });
+        nodeStream.once('end', () => {
+          cleanupAbort();
+          if (!res.destroyed && !res.writableEnded) res.end();
+          if (canBuffer && chunks.length > 0 && (!hasValidLen || totalBytes === rawContentLen)) {
+            const data = Buffer.concat(chunks, totalBytes);
+            cleanSegmentCache.set(cacheKey, data, contentType);
+            resolveCoalesce?.({ data, contentType });
+          } else {
+            rejectCoalesce?.(new Error('Incomplete segment'));
+          }
+          inFlightSegments.delete(cacheKey);
+          resolve();
+        });
+        nodeStream.once('error', (err) => {
+          cleanupAbort();
+          rejectCoalesce?.(err);
+          inFlightSegments.delete(cacheKey);
+          if (!res.destroyed && !res.writableEnded) res.destroy();
+          reject(err);
+        });
+      });
+    } catch (err) {
+      inFlightSegments.delete(cacheKey);
+      if (!abortCtrl.signal.aborted && !res.headersSent) {
+        setNoCacheMediaHeaders(res);
+        res.status(502).type('text/plain').send(err instanceof Error ? err.message : 'Segment fetch error');
+      }
+    } finally {
+      release?.();
+      res.removeListener('close', onClose);
+    }
+  });
+
+  app.get('/api/clean-vod/mp4', async (req, res) => {
+    const sid = String(req.query.sid || '').trim();
+    const token = String(req.query.t || '').trim();
+    const entry = cleanVodSessionStore.resolveResource(sid, token, 'mp4');
+    if (!entry) {
+      res.status(404).type('text/plain').send('CleanVOD media token expired or invalid');
+      return;
+    }
+
+    const abortCtrl = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) abortCtrl.abort();
+    };
+    res.once('close', onClose);
+
+    try {
+      const rangeHeader = typeof req.headers.range === 'string' ? req.headers.range : undefined;
+      const { response, finalUrl } = await fetchCleanUpstream({
+        url: entry.url,
+        headerHint: entry.headers,
+        isManifest: false,
+        rangeHeader,
+        signal: abortCtrl.signal,
+        timeoutMs: 35_000,
+      });
+
+      if (!response.ok || !response.body) {
+        await response.body?.cancel().catch(() => {});
+        if (!res.headersSent) {
+          setNoCacheMediaHeaders(res);
+          res.status(response.status === 416 ? 416 : 502).type('text/plain').send(`Upstream HTTP ${response.status}`);
+        }
+        return;
+      }
+
+      const contentType = inferMediaContentType(finalUrl, response.headers.get('content-type'));
+      res.setHeader('Content-Type', contentType === 'application/octet-stream' ? 'video/mp4' : contentType);
+      res.setHeader('Accept-Ranges', 'bytes');
+      const contentLen = response.headers.get('content-length');
+      const contentRange = response.headers.get('content-range');
+      if (contentLen) res.setHeader('Content-Length', contentLen);
+      if (contentRange) res.setHeader('Content-Range', contentRange);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(response.status === 206 ? 206 : 200);
+
+      const nodeStream = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream<Uint8Array>);
+      nodeStream.on('error', () => {
+        if (!res.destroyed && !res.writableEnded) res.destroy();
+      });
+      nodeStream.pipe(res);
+    } catch (err) {
+      if (!abortCtrl.signal.aborted && !res.headersSent) {
+        setNoCacheMediaHeaders(res);
+        res.status(502).type('text/plain').send(err instanceof Error ? err.message : 'MP4 fetch error');
+      }
+    } finally {
+      res.removeListener('close', onClose);
+    }
+  });
+
+  app.get('/api/clean-vod/sub', async (req, res) => {
+    const sid = String(req.query.sid || '').trim();
+    const token = String(req.query.t || '').trim();
+    const entry = cleanVodSessionStore.resolveResource(sid, token, 'sub');
+    if (!entry) {
+      res.status(404).type('text/plain').send('CleanVOD subtitle token expired or invalid');
+      return;
+    }
+    try {
+      const { response } = await fetchCleanUpstream({
+        url: entry.url,
+        headerHint: entry.headers,
+        isManifest: true,
+        timeoutMs: 10_000,
+      });
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        res.status(502).type('text/plain').send(`Subtitle HTTP ${response.status}`);
+        return;
+      }
+      const text = await response.text();
+      res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
+      res.setHeader('Cache-Control', 'private, max-age=600');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.status(200).send(convertSrtToWebVtt(text));
+    } catch {
+      if (!res.headersSent) {
+        res.status(502).type('text/plain').send('Subtitle fetch error');
+      }
+    }
+  });
+}

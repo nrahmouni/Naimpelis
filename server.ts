@@ -25,6 +25,7 @@ import { registerOperationalRoutes } from './server/routes/health.ts';
 import { registerExpandedCatalogRoutes } from './server/routes/expandedCatalog.ts';
 import { registerReleaseAlertsRoutes } from './server/routes/releaseAlertsRoutes.ts';
 import { registerProxyRoutes } from './server/routes/proxies.ts';
+import { registerCleanVodRoutes } from './server/cleanVod/routes.ts';
 import { registerVoiceAssistantRoutes } from './server/routes/voiceAssistant.ts';
 import { registerAiMediaRoutes } from './server/routes/aiStudio/aiMediaRoutes.ts';
 import { setupGeminiLiveWebSocket } from './server/routes/geminiLive.ts';
@@ -224,7 +225,8 @@ app.use(
         p.startsWith('/api/clips/') ||
         p.startsWith('/api/cinestudio/') ||
         p.startsWith('/api/sports/match-events/stream') ||
-        p.startsWith('/api/v1/search/universal/stream')
+        p.startsWith('/api/v1/search/universal/stream') ||
+        p.startsWith('/api/clean-vod')
       ) {
         return false;
       }
@@ -333,7 +335,8 @@ app.use((req, res, next) => {
       req.path.startsWith('/api/dvb-live') ||
       req.path.startsWith('/api/providers/') ||
       req.path.startsWith('/api/belix/stream') ||
-      req.path.startsWith('/api/belix/seg');
+      req.path.startsWith('/api/belix/seg') ||
+      req.path.startsWith('/api/clean-vod/');
 
     if (res.statusCode >= 500) {
       emitStructuredLog({
@@ -442,6 +445,8 @@ registerUniversalSearchRoutes(app);
 registerExpandedCatalogRoutes(app);
 registerReleaseAlertsRoutes(app);
 registerProxyRoutes(app, { getPublicOrigin });
+app.use('/api/clean-vod/session', extractStreamRateLimit);
+registerCleanVodRoutes(app);
 registerSportsRoutes(app);
 registerDeepLinkRoutes(app, { getPublicOrigin });
 registerIptvAndTdtRoutes(app, { getPublicOrigin });

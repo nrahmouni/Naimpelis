@@ -218,11 +218,14 @@ class RootErrorBoundary extends React.Component<
 
 const SolidoExperience = React.lazy(() => import('./solido/SolidoExperience'));
 const VerticeExperience = React.lazy(() => import('./vertice/VerticeExperience'));
+const CleanVodApp = React.lazy(() => import('./cleanVod/CleanVodApp'));
 
 const isSolidoRoute =
   typeof window !== 'undefined' && /^\/solido(?:\/|$)/i.test(window.location.pathname);
 const isVerticeRoute =
   typeof window !== 'undefined' && /^\/vertice(?:\/|$)/i.test(window.location.pathname);
+const isCleanVodRoute =
+  typeof window !== 'undefined' && /^\/(?:puro|clean-vod)(?:\/|$)/i.test(window.location.pathname);
 
 const rootEl = document.getElementById('root');
 if (rootEl) {
@@ -230,7 +233,17 @@ if (rootEl) {
   ReactDOM.createRoot(rootEl).render(
     <React.StrictMode>
       <RootErrorBoundary>
-        {isVerticeRoute ? (
+        {isCleanVodRoute ? (
+          <React.Suspense
+            fallback={
+              <div className="flex min-h-screen items-center justify-center bg-[#09090B] font-mono text-xs tracking-wider text-zinc-200">
+                Cargando Cine Puro...
+              </div>
+            }
+          >
+            <CleanVodApp />
+          </React.Suspense>
+        ) : isVerticeRoute ? (
           <React.Suspense
             fallback={
               <div className="flex min-h-screen items-center justify-center bg-[#0B0B0C] font-mono text-xs tracking-wider text-[#EFECE6]">

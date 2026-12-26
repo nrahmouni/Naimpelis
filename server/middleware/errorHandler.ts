@@ -84,6 +84,7 @@ const STREAM_OR_LONG_POLL_API_PREFIXES = [
   '/api/admin/logs/stream',
   '/api/clips/',
   '/api/cinestudio/',
+  '/api/clean-vod',
 ];
 
 const HEAVY_API_PREFIXES = [

@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CleanVodSessionStore } from './sessionStore';
+
+test('isolates tokens strictly per session and rejects cross-session lookup', () => {
+  const store = new CleanVodSessionStore({ maxSessions: 10, sessionTtlMs: 60_000 });
+  const s1 = store.createSession({ referer: 'https://a.example/' });
+  const s2 = store.createSession({ referer: 'https://b.example/' });
+
+  const tok = store.registerResource(s1.id, 'https://cdn.example/video.m3u8', 'm3u8');
+  assert.ok(tok);
+
+  assert.equal(store.resolveResource(s1.id, tok, 'm3u8')?.url, 'https://cdn.example/video.m3u8');
+  assert.equal(store.resolveResource(s1.id, tok, 'seg'), null);
+  assert.equal(store.resolveResource(s2.id, tok, 'm3u8'), null);
+});
+
+test('deduplicates repeated URL registrations and rejects non-HTTP schemes', () => {
+  const store = new CleanVodSessionStore();
+  const s = store.createSession();
+
+  const t1 = store.registerResource(s.id, 'https://cdn.example/seg1.ts', 'seg');
+  const t2 = store.registerResource(s.id, 'https://cdn.example/seg1.ts', 'seg');
+  assert.equal(t1, t2);
+
+  assert.equal(store.registerResource(s.id, 'javascript:alert(1)', 'seg'), null);
+  assert.equal(store.registerResource(s.id, 'file:///etc/passwd', 'seg'), null);
+});
+
+test('evicts oldest session under maxSessions cap', () => {
+  const store = new CleanVodSessionStore({ maxSessions: 2 });
+  const s1 = store.createSession();
+  const s2 = store.createSession();
+  const s3 = store.createSession();
+
+  assert.equal(store.getSession(s1.id), null);
+  assert.ok(store.getSession(s2.id));
+  assert.ok(store.getSession(s3.id));
+});
