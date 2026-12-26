@@ -1,10 +1,54 @@
 import { Agent, fetch as undiciFetch, type Response as UndiciResponse } from 'undici';
 import {
+  shouldEscalateToStealthTls,
+  stealthHttpFetch,
+} from '../utils/stealthHttpClient.ts';
+import { LruTtlCache } from '../utils/lruCache.ts';
+import {
   assertSafeCleanVodUrl,
   buildUpstreamHeaders,
   isStrictSocketHost,
   type CleanVodUpstreamHeaders,
 } from './urlSafety.ts';
+
+const CLEAN_VOD_STEALTH_PREFER_HOST_RE =
+  /(?:^|\.)(?:97bf1\.com|vidaraa?\.[a-z]+|fastream\.[a-z]+|vidhide[a-z0-9]*\.[a-z]+|streamwish\.[a-z]+|filelions\.[a-z]+|hglink\.[a-z]+)$/i;
+
+const stealthEscalatedHosts = new LruTtlCache<string, true>(200, 30 * 60 * 1000);
+
+function getCleanHostKey(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase().replace(/\.$/, '');
+  } catch {
+    return '';
+  }
+}
+
+export function markCleanVodHostNeedsStealth(rawUrl: string): void {
+  const host = getCleanHostKey(rawUrl);
+  if (host) {
+    stealthEscalatedHosts.set(host, true);
+  }
+}
+
+export function shouldUseCleanVodStealth(rawUrl: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+  if (!host) return false;
+  if (stealthEscalatedHosts.get(host)) return true;
+  if (CLEAN_VOD_STEALTH_PREFER_HOST_RE.test(host)) return true;
+  return shouldEscalateToStealthTls(rawUrl);
+}
+
+export function clearCleanVodStealthHostsForTest(): void {
+  stealthEscalatedHosts.clear();
+}
 
 const cleanVodDispatcher = new Agent({
   connections: 12,
@@ -116,8 +160,9 @@ function stripCrossOriginHeaders(
 }
 
 export interface SafeUpstreamResponse {
-  response: UndiciResponse;
+  response: UndiciResponse | Response;
   finalUrl: string;
+  transport: 'stealth' | 'undici';
 }
 
 export async function fetchCleanUpstream(opts: {
@@ -128,9 +173,12 @@ export async function fetchCleanUpstream(opts: {
   signal?: AbortSignal;
   timeoutMs?: number;
   maxRedirects?: number;
+  allowStealth?: boolean;
+  preferStealth?: boolean;
 }): Promise<SafeUpstreamResponse> {
   const maxRedirects = opts.maxRedirects ?? 5;
   const timeoutMs = opts.timeoutMs ?? (opts.isManifest ? 12_000 : 28_000);
+  const allowStealth = opts.allowStealth ?? !opts.rangeHeader;
   let currentUrl = opts.url;
   let currentHeaders = buildUpstreamHeaders(currentUrl, opts.headerHint, {
     isManifest: opts.isManifest,
@@ -150,22 +198,75 @@ export async function fetchCleanUpstream(opts: {
     opts.signal.addEventListener('abort', onCallerAbort, { once: true });
   }
 
+  const startedAt = Date.now();
+  const tryStealthRequest = async (safeUrl: URL, headers: Record<string, string>): Promise<SafeUpstreamResponse | null> => {
+    if (!allowStealth || safeUrl.protocol !== 'https:' || controller.signal.aborted) {
+      return null;
+    }
+    const remainingMs = Math.max(3_000, timeoutMs - (Date.now() - startedAt));
+    try {
+      const stealthRes = await stealthHttpFetch(safeUrl.toString(), {
+        method: 'GET',
+        headers,
+        http2: true,
+        useHeaderGenerator: false,
+        timeoutMs: remainingMs,
+        connectTimeoutMs: Math.min(8_000, remainingMs),
+        readTimeoutMs: remainingMs,
+        signal: controller.signal,
+        rejectUnauthorized: false,
+        stageHint: opts.isManifest ? 'manifest_http' : 'segment_http',
+      });
+      const effectiveUrl = stealthRes.url || safeUrl.toString();
+      return { response: stealthRes, finalUrl: effectiveUrl, transport: 'stealth' };
+    } catch {
+      return null;
+    }
+  };
+
   try {
+    // Primary stealth path for HTTPS hosts that benefit from browser TLS/HTTP2 fingerprint
+    if (allowStealth && (opts.preferStealth || shouldUseCleanVodStealth(currentUrl))) {
+      const safeInitial = await assertSafeCleanVodUrl(currentUrl);
+      const stealthPrimary = await tryStealthRequest(safeInitial, currentHeaders);
+      if (stealthPrimary && (stealthPrimary.response.ok || stealthPrimary.response.status === 404)) {
+        return stealthPrimary;
+      }
+      if (stealthPrimary) {
+        await stealthPrimary.response.body?.cancel().catch(() => {});
+      }
+    }
+
     for (let hop = 0; hop <= maxRedirects; hop++) {
       const safeUrl = await assertSafeCleanVodUrl(currentUrl);
-      const response = await undiciFetch(safeUrl.toString(), {
-        method: 'GET',
-        headers: currentHeaders,
-        redirect: 'manual',
-        signal: controller.signal,
-        dispatcher: cleanVodDispatcher,
-      });
+      let response: UndiciResponse;
+      try {
+        response = await undiciFetch(safeUrl.toString(), {
+          method: 'GET',
+          headers: currentHeaders,
+          redirect: 'manual',
+          signal: controller.signal,
+          dispatcher: cleanVodDispatcher,
+        });
+      } catch (undiciErr) {
+        if (!controller.signal.aborted && allowStealth && safeUrl.protocol === 'https:') {
+          const stealthFallback = await tryStealthRequest(safeUrl, currentHeaders);
+          if (stealthFallback && stealthFallback.response.ok) {
+            markCleanVodHostNeedsStealth(safeUrl.toString());
+            return stealthFallback;
+          }
+          if (stealthFallback) {
+            await stealthFallback.response.body?.cancel().catch(() => {});
+          }
+        }
+        throw undiciErr;
+      }
 
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');
         await response.body?.cancel().catch(() => {});
         if (!location) {
-          return { response, finalUrl: safeUrl.toString() };
+          return { response, finalUrl: safeUrl.toString(), transport: 'undici' };
         }
         const nextUrl = new URL(location, safeUrl);
         currentHeaders = stripCrossOriginHeaders(currentHeaders, safeUrl, nextUrl);
@@ -173,7 +274,27 @@ export async function fetchCleanUpstream(opts: {
         continue;
       }
 
-      return { response, finalUrl: safeUrl.toString() };
+      // Auto-escalate to stealthHttpClient on WAF/fingerprint rejections (403/406/429/503)
+      if (
+        allowStealth &&
+        safeUrl.protocol === 'https:' &&
+        (response.status === 403 ||
+          response.status === 406 ||
+          response.status === 429 ||
+          response.status === 503)
+      ) {
+        const stealthEscalated = await tryStealthRequest(safeUrl, currentHeaders);
+        if (stealthEscalated && stealthEscalated.response.ok) {
+          await response.body?.cancel().catch(() => {});
+          markCleanVodHostNeedsStealth(safeUrl.toString());
+          return stealthEscalated;
+        }
+        if (stealthEscalated) {
+          await stealthEscalated.response.body?.cancel().catch(() => {});
+        }
+      }
+
+      return { response, finalUrl: safeUrl.toString(), transport: 'undici' };
     }
     const err = new Error('Too many redirects') as Error & { statusCode?: number };
     err.statusCode = 502;

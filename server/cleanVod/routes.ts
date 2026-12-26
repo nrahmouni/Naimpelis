@@ -12,6 +12,7 @@ import {
   acquireCleanHostSlot,
   cleanSegmentCache,
   fetchCleanUpstream,
+  markCleanVodHostNeedsStealth,
 } from './upstreamFetch.ts';
 import {
   assertSafeCleanVodUrl,
@@ -890,6 +891,7 @@ export function registerCleanVodRoutes(app: express.Express): void {
     exposeParts.add('X-CleanVod-Cache');
     exposeParts.add('X-CleanVod-Warning');
     exposeParts.add('X-CleanVod-Ms');
+    exposeParts.add('X-CleanVod-Transport');
     res.setHeader('Access-Control-Expose-Headers', Array.from(exposeParts).join(', '));
 
     const started = Date.now();
@@ -972,7 +974,7 @@ export function registerCleanVodRoutes(app: express.Express): void {
       } else {
         abortSessionPrefetches(sid);
       }
-      const { response, finalUrl } = await fetchCleanUpstream({
+      const { response, finalUrl, transport } = await fetchCleanUpstream({
         url: entry.url,
         headerHint: entry.headers,
         isManifest: false,
@@ -1000,6 +1002,7 @@ export function registerCleanVodRoutes(app: express.Express): void {
 
       res.setHeader('Content-Type', contentType);
       res.setHeader('X-CleanVod-Cache', 'MISS');
+      res.setHeader('X-CleanVod-Transport', transport);
       res.setHeader('X-CleanVod-Ms', String(Date.now() - started));
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', shouldCache ? 'private, max-age=300' : 'no-store');
@@ -1077,6 +1080,9 @@ export function registerCleanVodRoutes(app: express.Express): void {
           if (!res.destroyed && !res.writableEnded) res.end();
           if (Date.now() - started > SLOW_SEGMENT_THRESHOLD_MS) {
             pauseHostLookahead(entry.url);
+            if (transport === 'undici') {
+              markCleanVodHostNeedsStealth(entry.url);
+            }
           }
           if (canBuffer && chunks.length > 0 && (!hasValidLen || totalBytes === rawContentLen)) {
             const data = Buffer.concat(chunks, totalBytes);
@@ -1134,6 +1140,7 @@ export function registerCleanVodRoutes(app: express.Express): void {
         rangeHeader,
         signal: abortCtrl.signal,
         timeoutMs: 35_000,
+        allowStealth: false,
       });
 
       if (!response.ok || !response.body) {
