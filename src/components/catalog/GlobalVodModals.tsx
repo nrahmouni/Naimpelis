@@ -87,7 +87,6 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
   watchHistory,
   watchlist,
   worldSearchQuery,
-  effectiveCineCastellano,
   onToggleCatalogFavorite,
   onPlayMovie,
   onPlaySeriesEpisode,
@@ -105,9 +104,7 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
   const [selectedSeries, setSelectedSeries] = useState<TvSeriesDetails | null>(null);
   const [highlightedEpisodeNumber, setHighlightedEpisodeNumber] = useState<number | null>(null);
   const [initialSeriesScrollTop, setInitialSeriesScrollTop] = useState<number>(0);
-  const [seriesModalLang, setSeriesModalLang] = useState<string>(
-    effectiveCineCastellano ? 'ES' : 'VOSE'
-  );
+  const [seriesModalLang, setSeriesModalLang] = useState<string>('ES');
   const [forceSpanishSeriesActive, setForceSpanishSeriesActive] = useState(false);
   const [loadingSeriesDetails, setLoadingSeriesDetails] = useState(false);
   const [probingSeriesLangs, setProbingSeriesLangs] = useState(false);
@@ -163,7 +160,7 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
         setSeriesModalLang('ES');
         setForceSpanishSeriesActive(true);
       } else if (!isSameSeries(curr)) {
-        setSeriesModalLang(effectiveCineCastellano ? 'ES' : 'VOSE');
+        setSeriesModalLang('ES');
         setForceSpanishSeriesActive(false);
       }
 
@@ -176,10 +173,10 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
           setProbingSeriesLangs(false);
           const avail = warmSeason.availableLanguages;
           setSeriesModalLang((prev) =>
-            avail.includes('ES')
-              ? 'ES'
-              : avail.includes(prev as 'ES' | 'LAT' | 'VOSE' | 'EN')
+            avail.includes(prev as 'ES' | 'LAT' | 'VOSE' | 'EN')
               ? prev
+              : avail.includes('ES')
+              ? 'ES'
               : avail[0]
           );
           return;
@@ -260,10 +257,10 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
               setProbingSeriesLangs(false);
               const avail = nextSeries.availableLanguages;
               setSeriesModalLang((prev) =>
-                avail.includes('ES')
-                  ? 'ES'
-                  : avail.includes(prev as 'ES' | 'LAT' | 'VOSE' | 'EN')
+                avail.includes(prev as 'ES' | 'LAT' | 'VOSE' | 'EN')
                   ? prev
+                  : avail.includes('ES')
+                  ? 'ES'
                   : avail[0]
               );
             } else {
@@ -306,10 +303,10 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
                         ? avail.includes('ES')
                           ? 'ES'
                           : avail[0]
-                        : avail.includes('ES')
-                        ? 'ES'
                         : avail.includes(prev as 'ES' | 'LAT' | 'VOSE' | 'EN')
                         ? prev
+                        : avail.includes('ES')
+                        ? 'ES'
                         : avail[0]
                     );
                   }
@@ -333,7 +330,7 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
           }
         });
     },
-    [lang, effectiveCineCastellano]
+    [lang]
   );
 
   useEffect(() => {
@@ -528,7 +525,7 @@ export const GlobalVodModals: React.FC<GlobalVodModalsProps> = ({
         item={requestedMovieModal}
         lang={lang}
         shareRoomId={shareRoomId}
-        defaultAudioLang={effectiveCineCastellano ? 'ES' : 'VOSE'}
+        defaultAudioLang="ES"
         isBookmarked={requestedMovieModal ? isBookmarked(requestedMovieModal) : false}
         onClose={() => {
           setRequestedMovieModal(null);

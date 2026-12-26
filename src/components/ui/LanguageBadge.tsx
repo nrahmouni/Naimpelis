@@ -1,3 +1,4 @@
+import { detectVodAudioLanguage } from '../../../shared/vodAudioLanguage';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, Check } from 'lucide-react';
@@ -23,7 +24,8 @@ export function normalizeLangCode(raw?: string): UnifiedLanguageCode {
   if (up === 'TW' || up.includes('TAIW') || up.includes('ELTA') || up.includes('HAMI')) return 'TW';
   if (up === 'ZH' || up === 'CN' || up.includes('CHINA') || up.includes('MANDAR') || up.includes('中文')) return 'ZH';
   if (up === 'CAT' || up === 'CA' || up.includes('CATAL') || up.includes('VALENCI')) return 'CAT';
-  if (up === 'LAT' || up.includes('LATINO') || up.includes('LATIN')) return 'LAT';
+  const vodAudio = detectVodAudioLanguage(raw, raw);
+  if (vodAudio) return vodAudio;
   if (up === 'VOSE' || up.includes('SUB') || up.includes('ORIGINAL')) return 'VOSE';
   if (up === 'OTHER' || up === 'OTRO' || up.includes('OTRO IDIOMA')) return 'OTHER';
   if (up === 'EN' || up.includes('ENG') || up.includes('INGLES') || up.includes('INGLÉS')) return 'EN';

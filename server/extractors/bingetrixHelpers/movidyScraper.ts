@@ -1,3 +1,4 @@
+import { detectVodAudioLanguage, getVodAudioLabel } from '../../../shared/vodAudioLanguage.ts';
 import { logger } from '../../utils/logger.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import {
@@ -653,32 +654,11 @@ export function extractMovidyTracksFromHtml(
     }
     if (!testUrl.startsWith('http')) continue;
 
-    const spanTextMatch = rawInnerHtml.match(/<span>([^<]+)<\/span>/i);
-    const rawLangText = (spanTextMatch?.[1] || rawInnerHtml.replace(/<[^>]+>/g, '')).trim();
-    const precedingContext = scopedHtml
-      .slice(Math.max(0, match.index - 220), match.index)
-      .replace(/<[^>]+>/g, ' ');
-    const langSignal =
-      /castellano|espa[ñn]ol|espa[ñn]a|latino|subtitulado|vose|original/i.test(rawLangText)
-        ? rawLangText
-        : `${rawLangText} ${precedingContext}`;
-
-    let lang: 'ES' | 'LAT' | 'VOSE' = 'ES';
-    let label = 'Castellano HD (Movidy)';
-
-    if (/latino/i.test(langSignal)) {
-      lang = 'LAT';
-      label = 'Español Latino HD · Movidy';
-    } else if (/subtitulado|vose|original/i.test(langSignal)) {
-      lang = 'VOSE';
-      label = 'Subtitulado VOSE · Movidy';
-    } else if (/castellano|espa[ñn]ol|espa[ñn]a/i.test(langSignal)) {
-      lang = 'ES';
-      label = 'Castellano HD · Movidy';
-    } else {
-      lang = 'ES';
-      label = `${rawLangText || 'Castellano'} HD · Movidy`;
-    }
+    const rawLangText = decodeBasicHtmlEntities(rawInnerHtml.replace(/<[^>]+>/g, ' '));
+    const languageAttribute = attrs.match(/\b(?:data-lang(?:uage)?|lang)=["']([^"']+)["']/i)?.[1];
+    const imageLabel = rawInnerHtml.match(/<img[^>]+(?:alt|title)=["']([^"']+)["']/i)?.[1];
+    const lang = detectVodAudioLanguage(languageAttribute, [rawLangText, imageLabel].filter(Boolean).join(' ')) || 'OTHER';
+    const label = `${getVodAudioLabel(lang)} · Movidy`;
 
     rawTracks.push({
       id: `movidy-${slugHint}-${lang.toLowerCase()}-${rawTracks.length + 1}`,

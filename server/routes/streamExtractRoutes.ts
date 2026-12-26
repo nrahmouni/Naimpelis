@@ -1,3 +1,4 @@
+import { detectVodAudioLanguage } from '../../shared/vodAudioLanguage.ts';
 import crypto from 'crypto';
 import { VOD_SERVER_SEARCH_TIMEOUT_MS, DEFAULT_STREAM_SEARCH_TIMEOUT_MS, isVodSearch } from '../../shared/playbackRequestTiming.ts';
 import express from 'express';
@@ -19,7 +20,6 @@ import {
 import { registerPrePlaybackRoutes } from '../services/prePlaybackVerifier.ts';
 import {
   loadPersistedVodOptionTree,
-  normalizeVodLanguageCode,
   quarantineVodSourceUrl,
 } from '../services/vodSourceMapService.ts';
 import { getCatalogRefreshStatus } from '../services/catalogRefreshService.ts';
@@ -95,7 +95,7 @@ export function registerStreamExtractRoute(
     }
     const seasonParam = parseInt(String(req.query.season || '1'), 10) || 1;
     const episodeParam = parseInt(String(req.query.episode || '1'), 10) || 1;
-    const preferLang = normalizeVodLanguageCode(String(req.query.preferLang || req.query.lang || 'ES'));
+    const preferLang = detectVodAudioLanguage(String(req.query.preferLang || req.query.lang || 'ES')) || 'ES';
     const rawExclude = String(req.query.excludeUrls || '').trim();
     const excludeUrls = rawExclude
       ? rawExclude
@@ -170,7 +170,7 @@ export function registerStreamExtractRoute(
     const vestUrlParam = String(req.query.vestUrl || '').trim();
     const directPlaybackUrlParam = String(req.query.directUrl || '').trim();
     const resolverType = String(req.query.resolverType || '').trim();
-    const preferLang = String(req.query.preferLang || req.query.lang || 'ES').toUpperCase();
+    const preferLang = detectVodAudioLanguage(String(req.query.preferLang || req.query.lang || 'ES')) || 'ES';
     const sourceLangParam = String(req.query.sourceLang || '').trim().toUpperCase();
     const sourceCategoryParam = String(req.query.sourceCategory || '').trim();
     const titleHint = String(req.query.title || '').trim();
@@ -211,11 +211,11 @@ export function registerStreamExtractRoute(
     }
 
     const vodConfig = crypto.createHash('sha256').update([process.env.AUTHORIZED_VOD_FEED_URL||'', process.env.AUTHORIZED_VOD_MEDIA_HOSTS||'', process.env.AUTHORIZED_VOD_FEED_TOKEN||''].join('\0')).digest('hex').slice(0,16);
-    const seriesPriorityKey = mediaTypeParam === 'tv' ? 'series-priority-v1|' : '';
-    const cacheKey = `${seriesPriorityKey}v8|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${sourceLangParam}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}|${origTitleHint}`;
+    const vodAudioCacheVersion = 'vod-audio-v1|';
+    const cacheKey = `${vodAudioCacheVersion}v8|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${yearParam}|${seasonParam || ''}|${episodeParam || ''}|${resolverType}|${preferLang}|${sourceLangParam}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}|${rawInput}|${movidyUrlParam}|${gnulaUrlParam}|${vestUrlParam}|${directPlaybackUrlParam}|${titleHint}|${origTitleHint}`;
     const canonicalTmdbCacheKey =
       tmdbIdParam && !rawInput && (mediaTypeParam === 'movie' || mediaTypeParam === 'tv')
-        ? `${seriesPriorityKey}v6-tmdb|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${seasonParam || ''}|${episodeParam || ''}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}`
+        ? `${vodAudioCacheVersion}v6-tmdb|${vodConfig}|${mediaTypeParam}|${tmdbIdParam}|${seasonParam || ''}|${episodeParam || ''}|${preferLang}|${isSandboxedFrame ? 'sb1' : 'sb0'}|${directOnly ? 'do1' : 'do0'}`
         : '';
     if(req.query.pollId) res.set('Cache-Control','no-store');
     const cached = !effectiveForceExtract

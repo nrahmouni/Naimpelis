@@ -1,3 +1,4 @@
+import { detectVodAudioLanguage } from '../../shared/vodAudioLanguage.ts';
 import type { TrackRecord } from '../extractors/httpHelpers.ts';
 import type { TrackHealthInfo } from '../services/channelHealthMonitor.ts';
 import {
@@ -263,7 +264,10 @@ export function rankCandidateTracks({
     return statusBase + qoePenalty + latencyScore + hostPenalty + learnedHostPenalty + throttledPenalty;
   };
 
-  const orderedTracks: TrackRecord[] = [...allDiscovered].sort((a, b) => {
+  const orderedTracks: TrackRecord[] = allDiscovered.map((track) => {
+    const lang = detectVodAudioLanguage(track.lang, track.label);
+    return lang && lang !== track.lang ? { ...track, lang } : track;
+  }).sort((a, b) => {
     const lDiff = getLangScore(a.lang) - getLangScore(b.lang);
     if (lDiff !== 0) return lDiff;
     const aIsWeb = a.resolverType === 'web_embed' || a.resolverType === 'embed_sniff';

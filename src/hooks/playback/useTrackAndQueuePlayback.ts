@@ -1,3 +1,4 @@
+import { detectVodAudioLanguage } from '../../../shared/vodAudioLanguage';
 import { socketService } from '../../services/socket';
 import { playCinemaSound, triggerHaptic } from '../../utils/haptics';
 import { sanitizeItemKey } from '../../utils/storage';
@@ -212,6 +213,9 @@ export function createTrackAndQueuePlaybackHandlers(
           currentTime: resumeAt,
           isPlaying: true,
           activeTrackIndex: trackIndex,
+          seriesMeta: videoState.seriesMeta && !isAutoFailover
+            ? { ...videoState.seriesMeta, preferredAudioLang: detectVodAudioLanguage(targetTrack.lang, targetTrack.label) || videoState.seriesMeta.preferredAudioLang }
+            : videoState.seriesMeta,
           manualTrackSelectedAt: isAutoFailover ? undefined : Date.now(),
           lastUpdated: Date.now(),
           updatedBy: profileName,
@@ -293,6 +297,9 @@ export function createTrackAndQueuePlaybackHandlers(
         isPlaying: true,
         tracks: updatedTracks,
         activeTrackIndex: trackIndex,
+        seriesMeta: videoState.seriesMeta && !selectOpts?.isAutoFailover
+          ? { ...videoState.seriesMeta, preferredAudioLang: detectVodAudioLanguage(targetTrack.lang, targetTrack.label) || videoState.seriesMeta.preferredAudioLang }
+          : videoState.seriesMeta,
         manualTrackSelectedAt: selectOpts?.isAutoFailover ? undefined : Date.now(),
         lastUpdated: Date.now(),
         updatedBy: profileName,

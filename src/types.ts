@@ -1,3 +1,4 @@
+import type { VodAudioLanguage } from '../shared/vodAudioLanguage';
 import type {
   BoardClockMinutes,
   BoardCoord,
@@ -117,6 +118,7 @@ export type PlaybackEngineMode =
   | 'cloud';
 
 export interface ActiveSeriesContext {
+  preferredAudioLang?: VodAudioLanguage;
   tmdbId: number;
   seriesTitle: string;
   season: number;

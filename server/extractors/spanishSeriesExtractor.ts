@@ -1,3 +1,4 @@
+import { detectVodAudioLanguage, getVodAudioLabel, type VodAudioLanguage } from '../../shared/vodAudioLanguage.ts';
 import { LruTtlCache } from '../utils/lruCache.ts';
 import {
   areTitlesStrictlyEqual,
@@ -133,17 +134,6 @@ function toKebabSlug(title: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-function mapSeriesMetroOptionLang(labelText: string): { lang: 'ES' | 'LAT' | 'VOSE'; label: string } {
-  const low = normalizeTitleForMatch(labelText);
-  if (low.includes('latino') || low.includes('lat')) {
-    return { lang: 'LAT', label: 'Latino' };
-  }
-  if (low.includes('sub') || low.includes('vose') || low.includes('ingles')) {
-    return { lang: 'VOSE', label: 'Subtitulado' };
-  }
-  return { lang: 'ES', label: 'Castellano' };
-}
-
 function classifyEmbedResolver(embedUrl: string): TrackRecord['resolverType'] {
   const low = embedUrl.toLowerCase();
   if (
@@ -162,12 +152,12 @@ const DIRECT_VIDEO_HOST_RE =
 
 export function parseSeriesMetroEpisodeOptions(
   epHtml: string
-): Array<{ optionIndex: number; trembedUrl: string; lang: 'ES' | 'LAT' | 'VOSE'; langLabel: string }> {
+): Array<{ optionIndex: number; trembedUrl: string; lang: VodAudioLanguage | 'OTHER'; langLabel: string }> {
   if (!epHtml) return [];
   const results: Array<{
     optionIndex: number;
     trembedUrl: string;
-    lang: 'ES' | 'LAT' | 'VOSE';
+    lang: VodAudioLanguage | 'OTHER';
     langLabel: string;
   }> = [];
 
@@ -178,7 +168,7 @@ export function parseSeriesMetroEpisodeOptions(
     let tm: RegExpExecArray | null;
     while ((tm = tabRe.exec(tabListMatch[1])) !== null) {
       const optId = tm[1];
-      const text = decodeBasicHtmlEntities(tm[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+      const text = decodeBasicHtmlEntities(tm[2].replace(/<img[^>]+(?:alt|title)=["']([^"']+)["'][^>]*>/gi, ' $1 ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
       optionLabels.set(optId, text);
     }
   }
@@ -188,7 +178,7 @@ export function parseSeriesMetroEpisodeOptions(
     let ttm: RegExpExecArray | null;
     while ((ttm = tTabRe.exec(tplayerNavMatch[1])) !== null) {
       const optId = ttm[1].trim();
-      const text = decodeBasicHtmlEntities(ttm[2].replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+      const text = decodeBasicHtmlEntities(ttm[2].replace(/<img[^>]+(?:alt|title)=["']([^"']+)["'][^>]*>/gi, ' $1 ').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
       if (optId) optionLabels.set(optId, text);
     }
   }
@@ -203,14 +193,13 @@ export function parseSeriesMetroEpisodeOptions(
     if (!rawEmbed || (!rawEmbed.includes('trembed=') && !DIRECT_VIDEO_HOST_RE.test(rawEmbed))) {
       continue;
     }
-    const labelText = optionLabels.get(optId) || 'Castellano';
-    const mapped = mapSeriesMetroOptionLang(labelText);
+    const audioLang = detectVodAudioLanguage(undefined, optionLabels.get(optId)) || 'OTHER';
     if (!results.some((r) => r.trembedUrl === rawEmbed)) {
       results.push({
         optionIndex: optIdx,
         trembedUrl: rawEmbed,
-        lang: mapped.lang,
-        langLabel: mapped.label,
+        lang: audioLang,
+        langLabel: getVodAudioLabel(audioLang),
       });
     }
   }
@@ -225,8 +214,8 @@ export function parseSeriesMetroEpisodeOptions(
         results.push({
           optionIndex: idx++,
           trembedUrl: url,
-          lang: 'ES',
-          langLabel: 'Castellano',
+          lang: 'OTHER',
+          langLabel: getVodAudioLabel('OTHER'),
         });
       }
     }
@@ -242,8 +231,8 @@ export function parseSeriesMetroEpisodeOptions(
       results.push({
         optionIndex: idx++,
         trembedUrl: url,
-        lang: 'ES',
-        langLabel: 'Castellano',
+        lang: 'OTHER',
+        langLabel: getVodAudioLabel('OTHER'),
       });
     }
   }
@@ -494,12 +483,7 @@ export async function extractSeriesMetroTracks(opts: {
 
         const resolverType = classifyEmbedResolver(innerUrl);
         const hostTag = resolveSeriesMetroHostTag(innerUrl);
-        const langName =
-          opt.lang === 'ES'
-            ? 'Castellano'
-            : opt.lang === 'LAT'
-            ? 'Español Latino'
-            : 'Subtitulado VOSE';
+        const langName = getVodAudioLabel(opt.lang);
 
         // Eagerly unpack top 2 preferred-language options in parallel so failover is instant if host #0 is dead
         if (resolverType === 'vidhide_hls' && idx < 2) {

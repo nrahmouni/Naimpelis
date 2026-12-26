@@ -1,3 +1,4 @@
+import { detectVodAudioLanguage } from '../../../shared/vodAudioLanguage';
 import { SheetGrip } from '../../design-system/SheetGrip';
 /**
  * @module VodSignalSwitcher
@@ -133,7 +134,6 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
   tracks,
   activeTrackIndex,
   mediaTitle,
-  mediaSubtitle,
   currentTime,
   duration,
   activeTrackPlaying = false,
@@ -208,7 +208,10 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
     return tracks
       .map((tr, idx) => {
         const explicit = String(tr.lang || '').toUpperCase();
-        const langCode = tr.id?.startsWith('authorized-vod-') ? (explicit || 'OTHER') : resolveTrackLang(tr, { title: mediaTitle, subtitle: mediaSubtitle });
+        const audioLang = detectVodAudioLanguage(tr.lang, tr.label);
+        const langCode = audioLang || (['CAT', 'CA', 'HK', 'TW', 'ZH', 'CN'].includes(explicit)
+          ? resolveTrackLang(tr)
+          : 'OTHER');
         const qualityScore = parseTrackQualityScore(tr.quality, tr.label);
         const resLabel = getVodResolutionBadge(tr);
         const format = detectVodFormat(tr);
@@ -239,7 +242,7 @@ export const VodSignalSwitcher: React.FC<VodSignalSwitcherProps> = ({
         if (b.qualityScore !== a.qualityScore) return b.qualityScore - a.qualityScore;
         return a.idx - b.idx;
       });
-  }, [tracks, activeTrackIndex, mediaTitle, mediaSubtitle, lang]);
+  }, [tracks, activeTrackIndex, lang]);
 
 
   const availableLangs = useMemo(() => {

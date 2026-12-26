@@ -1,3 +1,4 @@
+import { detectVodAudioLanguage } from '../../../shared/vodAudioLanguage';
 import type { AppLanguage, StreamTrack } from '../../types';
 import { unwrapEmbedUrl } from './embedWindowUtils';
 
@@ -247,6 +248,8 @@ export function resolveTrackLang(
   const raw = String(tr?.lang || contextMeta?.fallbackLang || '').toUpperCase();
   if (!tr && !raw && !contextMeta?.subtitle && !contextMeta?.title) return 'ES';
   const trackLabelOnly = String(tr?.label || '');
+  const vodAudio = detectVodAudioLanguage(tr?.lang, trackLabelOnly);
+  if (vodAudio === 'LAT' || vodAudio === 'VOSE') return vodAudio;
   const label = `${trackLabelOnly} ${contextMeta?.subtitle || ''} ${contextMeta?.title || ''}`.toLowerCase();
 
   if (

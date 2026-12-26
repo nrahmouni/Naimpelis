@@ -116,7 +116,6 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
   quickPool,
   quickPoolLoading,
   loadQuickPool,
-  cineCastellano,
   swUpdate,
   applySwUpdateNow,
   deferredAppUpdateVersion,
@@ -391,7 +390,7 @@ export const AppDiscoveryModalsGroup: React.FC<AppDiscoveryModalsGroupProps> = (
                 await onPlaySeriesEpisode(
                   data.details as TvSeriesDetails,
                   targetEp,
-                  cineCastellano ? 'ES' : 'VOSE'
+                  'ES'
                 );
                 return;
               }

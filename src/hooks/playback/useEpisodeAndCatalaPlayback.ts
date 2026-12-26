@@ -92,12 +92,7 @@ export function useEpisodeAndCatalaPlayback(ctx: PlaybackCoreContext) {
       }
     }
 
-    const activeTrack = videoState.tracks[videoState.activeTrackIndex];
-    const rawActiveLang = String(activeTrack?.lang || '').toUpperCase();
-    const preferLang: 'ES' | 'LAT' | 'VOSE' | 'EN' =
-      rawActiveLang === 'LAT' || rawActiveLang === 'VOSE' || rawActiveLang === 'EN'
-        ? rawActiveLang
-        : 'ES';
+    const preferLang = meta.preferredAudioLang || 'ES';
 
     const epLoadId = sanitizeItemKey(
       `tv-${meta.tmdbId > 0 ? meta.tmdbId : meta.seriesTitle}-${targetSeason}-${targetEp}`

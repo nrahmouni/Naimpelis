@@ -1,3 +1,4 @@
+import { detectVodAudioLanguage, getVodAudioLabel, type VodAudioLanguage } from '../../shared/vodAudioLanguage.ts';
 import { CHROME_UA, buildTsProxyUrl, type TrackRecord } from './httpHelpers.ts';
 import { unpackVidhideToHls } from './vidhideHelpers/directHostUnpackers.ts';
 import { logger } from '../utils/logger.ts';
@@ -209,7 +210,7 @@ export async function extractGnulaHdTracks(
     if (langsPayload.length === 0) return [];
 
     interface CandidateServerJob {
-      lang: 'ES' | 'LAT' | 'VOSE';
+      lang: VodAudioLanguage | 'OTHER';
       srvTitle: string;
       srcUrl: string;
       sIdx: number;
@@ -219,15 +220,9 @@ export async function extractGnulaHdTracks(
     const jobs: CandidateServerJob[] = [];
 
     for (const langItem of langsPayload) {
-      const rawLang = String(langItem.label || langItem.name || '').toLowerCase();
-      let trackLang: 'ES' | 'LAT' | 'VOSE' = 'ES';
-      if (rawLang.includes('latino') || langItem.flag === 'MX') {
-        trackLang = 'LAT';
-      } else if (rawLang.includes('sub') || langItem.flag === 'US') {
-        trackLang = 'VOSE';
-      } else if (rawLang.includes('castellano') || rawLang.includes('espa') || langItem.flag === 'ES') {
-        trackLang = 'ES';
-      }
+      const flag = String(langItem.flag || '').trim().toUpperCase();
+      const trackLang = detectVodAudioLanguage(flag === 'US' ? 'VOSE' : flag,
+        String(langItem.label || langItem.name || '')) || 'OTHER';
 
       const servers = Array.isArray(langItem.servers) ? langItem.servers : [];
       servers.forEach((srv, sIdx) => {
@@ -243,8 +238,7 @@ export async function extractGnulaHdTracks(
       });
     }
 
-    const langDisplay = (lang: 'ES' | 'LAT' | 'VOSE') =>
-      lang === 'ES' ? 'Castellano' : lang === 'LAT' ? 'Español Latino' : 'Subtitulado VOSE';
+    const langDisplay = getVodAudioLabel;
 
     const isUnpackableHlsHost = (url: string): boolean =>
       /byse|bysevepoin|vidaraa?\.[a-z]+|morencius|vidhide|smoothpre|earnvids|streamwish|filelions|hglink|hlswish|wishembed|fastream/i.test(
@@ -252,7 +246,7 @@ export async function extractGnulaHdTracks(
       );
     const unpackableJobs = jobs.filter((j) => isUnpackableHlsHost(j.srcUrl));
     const prefLangUp = String(opts?.preferLang || 'ES').trim().toUpperCase();
-    const targetEagerLang: 'ES' | 'LAT' | 'VOSE' =
+    const targetEagerLang: VodAudioLanguage | 'OTHER' =
       (prefLangUp === 'LAT' || prefLangUp === 'VOSE' || prefLangUp === 'ES') &&
       unpackableJobs.some((j) => j.lang === prefLangUp)
         ? (prefLangUp as 'ES' | 'LAT' | 'VOSE')

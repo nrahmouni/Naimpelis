@@ -1,3 +1,4 @@
+import { detectVodAudioLanguage } from '../../../shared/vodAudioLanguage';
 import { movieRequest } from '../../utils/movieRequest';
 import { socketService } from '../../services/socket';
 import { playCinemaSound } from '../../utils/haptics';
@@ -37,16 +38,16 @@ function chooseVodSource(data: {
 }, requested: string) {
   const tracks = data.tracks || [];
   const targetMode = data.mode || 'hls';
-  const lang = requested.toUpperCase();
+  const lang = detectVodAudioLanguage(requested) || requested.toUpperCase();
   const index = tracks.findIndex(t => t.resolvedStreamUrl === data.streamUrl || t.sourceUrl === data.streamUrl);
-  const primaryLang = tracks[index]?.lang || data.resolvedLang;
+  const primaryLang = detectVodAudioLanguage(tracks[index]?.lang || data.resolvedLang, tracks[index]?.label || data.resolvedLabel);
   const primary = normalizeAndValidateVideoSource(data.streamUrl, targetMode);
   const buildPrimarySelection = (usedFallbackLang: boolean) => {
     if (!primary.valid) return null;
     if (index < 0 && tracks.length && (targetMode === 'hls' || targetMode === 'direct')) {
       const current: StreamTrack = {
         id: 'resolved-primary', label: data.resolvedLabel || data.resolvedLang || 'Principal',
-        lang: data.resolvedLang || '', sourceUrl: primary.normalizedUrl, resolvedStreamUrl: primary.normalizedUrl,
+        lang: primaryLang || data.resolvedLang || '', sourceUrl: primary.normalizedUrl, resolvedStreamUrl: primary.normalizedUrl,
         resolverType: targetMode === 'hls' ? 'direct_hls' : 'direct_mp4',
       };
       return {
@@ -73,7 +74,7 @@ function chooseVodSource(data: {
   }
   // An extractor page URL is not playable media. Only consider already resolved alternatives.
   for (const [activeIdx, t] of tracks.entries()) {
-    if (t.lang?.toUpperCase() !== lang || !t.resolvedStreamUrl || t.resolvedStreamUrl === data.streamUrl) continue;
+    if ((detectVodAudioLanguage(t.lang, t.label) || t.lang?.toUpperCase()) !== lang || !t.resolvedStreamUrl || t.resolvedStreamUrl === data.streamUrl) continue;
     const mode = resolvePlaybackModeFromTrack(t, targetMode);
     const check = normalizeAndValidateVideoSource(t.resolvedStreamUrl, mode);
     if (check.valid) {
@@ -83,7 +84,7 @@ function chooseVodSource(data: {
         resolvedUrl: check.normalizedUrl,
         activeIdx,
         usedFallbackLang: false,
-        resolvedLang: t.lang || lang,
+        resolvedLang: lang,
       };
     }
   }
@@ -342,6 +343,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
       seriesMeta: {
         tmdbId: series.tmdbId,
         seriesTitle: series.title,
+        preferredAudioLang: detectVodAudioLanguage(preferLang) || 'ES',
         season: episode.seasonNumber,
         episode: episode.episodeNumber,
         episodeTitle: episode.title,
@@ -466,6 +468,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
         seriesMeta: {
           tmdbId: series.tmdbId,
           seriesTitle: series.title,
+          preferredAudioLang: detectVodAudioLanguage(preferLang) || 'ES',
           season: episode.seasonNumber,
           episode: episode.episodeNumber,
           episodeTitle: episode.title,
@@ -632,6 +635,7 @@ export function useVodAndCatalaPlayback(ctx: PlaybackCoreContext) {
           seriesMeta: {
             tmdbId: item.tmdbId,
             seriesTitle: item.title,
+            preferredAudioLang: detectVodAudioLanguage(item.preferLang) || 'ES',
             season: item.season,
             episode: item.episode,
             episodeTitle: item.episodeTitle,

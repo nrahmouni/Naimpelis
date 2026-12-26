@@ -1,3 +1,4 @@
+import { detectVodAudioLanguage, getVodAudioLabel } from '../../../shared/vodAudioLanguage.ts';
 import { LruTtlCache } from '../../utils/lruCache.ts';
 import {
   CHROME_UA,
@@ -175,14 +176,9 @@ export function parseGnulaPlayerPayload(pJson: any): TrackRecord[] {
 
     langsPayload.forEach((grp, lIdx) => {
       const rawLangName = String(grp?.label || grp?.name || '');
-      const langCode: 'ES' | 'LAT' | 'VOSE' = /latino/i.test(rawLangName)
-        ? 'LAT'
-        : /castellano|espa[ñn]ol/i.test(rawLangName)
-        ? 'ES'
-        : 'VOSE';
-      const displayLang =
-        langCode === 'ES' ? 'Castellano' : langCode === 'LAT' ? 'Latino' : 'Subtitulado';
-
+      const flag = String(grp?.flag || '').toUpperCase();
+      const langCode = detectVodAudioLanguage(flag === 'US' ? 'VOSE' : flag, rawLangName) || 'OTHER';
+      const displayLang = getVodAudioLabel(langCode);
       const servers: any[] = Array.isArray(grp?.servers) ? grp.servers : [];
       servers.forEach((srv, sIdx) => {
         const rawSrc = String(srv?.src || '').trim();

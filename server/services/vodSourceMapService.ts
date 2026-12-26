@@ -1,3 +1,4 @@
+import { detectVodAudioLanguage } from '../../shared/vodAudioLanguage.ts';
 /**
  * @module server/services/vodSourceMapService
  * @description Direct Source Mapping service for Movies & Series Episodes.
@@ -91,54 +92,7 @@ export function normalizeVodLanguageCode(
   rawLang?: string | null,
   rawLabel?: string | null
 ): NormalizedVodLang {
-  const langUpper = String(rawLang || '').trim().toUpperCase();
-  const combined = `${langUpper} ${String(rawLabel || '').trim().toUpperCase()}`;
-
-  // Latino must be checked before generic ES/Spanish so Latino never collides with Castellano
-  if (
-    langUpper === 'LAT' ||
-    langUpper === 'LA' ||
-    langUpper === 'MX' ||
-    /\b(?:LATINO|LATINOAMERICA|LATINOAMÉRICA|ESPAÑOL\s+LATINO|ESPANOL\s+LATINO|ES-MX|ES-419|LAT)\b/.test(
-      combined
-    )
-  ) {
-    return 'LAT';
-  }
-
-  if (
-    langUpper === 'VOSE' ||
-    langUpper === 'SUB' ||
-    langUpper === 'SUBS' ||
-    /\b(?:VOSE|SUBTITULAD[OA]|SUB\s*ESPAÑOL|SUB\s*ESPANOL|SUB-ES|ES-SUB)\b/.test(combined)
-  ) {
-    return 'VOSE';
-  }
-
-  if (
-    langUpper === 'ES' ||
-    langUpper === 'ESP' ||
-    langUpper === 'SPA' ||
-    langUpper === 'CASTELLANO' ||
-    langUpper === 'ES-ES' ||
-    /\b(?:CASTELLANO|ESPAÑA|ESPANA|ES-ES|ESPAÑOL\s+DE\s+ESPAÑA|ESPANOL\s+DE\s+ESPAÑA|ESPANOL\s+DE\s+ESPANA)\b/.test(
-      combined
-    )
-  ) {
-    return 'ES';
-  }
-
-  if (
-    langUpper === 'EN' ||
-    langUpper === 'ENG' ||
-    langUpper === 'VO' ||
-    langUpper === 'ENGLISH' ||
-    /\b(?:ENGLISH|INGLÉS|INGLES|ORIGINAL|VO\b|EN\s+1080|EN\s+HD)\b/.test(combined)
-  ) {
-    return 'EN';
-  }
-
-  return 'EN';
+  return detectVodAudioLanguage(rawLang, rawLabel) || 'EN';
 }
 
 export function extractSourceHost(url: string): string {
@@ -604,7 +558,7 @@ export async function persistVodSourceMap(opts: {
 
   for (let i = 0; i < opts.tracks.length && records.length < 18; i += 1) {
     const tr = opts.tracks[i];
-    if (!tr) continue;
+    if (!tr || tr.lang === 'OTHER') continue;
     // Never persist short-lived signed authorized VOD tokens or iframe embeds
     if (
       String(tr.id || '').startsWith('authorized-vod-') ||
