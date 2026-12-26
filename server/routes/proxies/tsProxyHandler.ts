@@ -5,6 +5,7 @@ import { Readable } from 'stream';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { logger } from '../../utils/logger.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
+import { shouldEscalateToStealthTls } from '../../utils/stealthHttpClient.ts';
 import {
   clearHostCurlFallbackFailure,
   curlGetBuffer,
@@ -570,7 +571,7 @@ export async function handleTsProxy(req: express.Request, res: express.Response)
       priority: 'interactive',
       signal: hdrCtrl.signal,
     });
-    if (!isLiveSportsStreamHost && shouldBypassNodeFetch(targetUrl)) {
+    if (!isLiveSportsStreamHost && !shouldEscalateToStealthTls(targetUrl) && shouldBypassNodeFetch(targetUrl)) {
       throw new Error('Use fast curl/h2 fallback');
     }
     let upstream: Response;

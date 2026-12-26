@@ -894,7 +894,9 @@ export function useHlsPlaybackEngine(opts: UseHlsPlaybackEngineOptions) {
         abrBandWidthFactor: fastAbr.abrBandWidthFactor,
         abrBandWidthUpFactor: fastAbr.abrBandWidthUpFactor,
         manifestLoadPolicy: requestPolicy(manifestMs, manifestMaxRetries, manifestRetryDelayMs),
-        playlistLoadPolicy: videoState.isLive ? requestPolicy(10000, 3, 500) : requestPolicy(9000, 3, 300),
+        playlistLoadPolicy: videoState.isLive
+          ? requestPolicy(10000, 3, 500)
+          : requestPolicy(16000, 4, 400, 12000),
         fragLoadPolicy: videoState.isLive
           ? requestPolicy(14000, 4, 500, 9000)
           : requestPolicy(35000, 4, 300, 12000),

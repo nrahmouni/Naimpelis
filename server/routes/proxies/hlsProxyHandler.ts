@@ -3,6 +3,7 @@ import { tryTurboStream } from './turboStreamProxy.ts';
 import { logger } from '../../utils/logger.ts';
 import { assertSafeProxyUrl } from '../../utils/ssrfGuard.ts';
 import { streamingFetch } from '../../utils/tlsFetch.ts';
+import { shouldEscalateToStealthTls } from '../../utils/stealthHttpClient.ts';
 import { curlPlainGetText } from '../../services/vestMirrorService.ts';
 import {
   buildHlsProxyUrl,
@@ -161,7 +162,7 @@ async function fetchUpstreamHlsManifestWithFallback(
   }
 
   try {
-    if (shouldBypassNodeFetch(targetUrl)) {
+    if (!shouldEscalateToStealthTls(targetUrl) && shouldBypassNodeFetch(targetUrl)) {
       let fallback = await curlGetText(targetUrl, cleanHeaders, 5, false, true, requestSignal);
       if (requestSignal?.aborted) {
         return {
@@ -215,8 +216,9 @@ async function fetchUpstreamHlsManifestWithFallback(
       manifestText = fallback.text;
       runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
     } else {
+      const manifestFetchTimeoutMs = 9_000;
       const hdrCtrl = new AbortController();
-      const hdrTimer = setTimeout(() => hdrCtrl.abort(), 4_200);
+      const hdrTimer = setTimeout(() => hdrCtrl.abort(), manifestFetchTimeoutMs);
       hdrTimer.unref?.();
       const onExternalAbort = () => hdrCtrl.abort();
       requestSignal?.addEventListener('abort', onExternalAbort, { once: true });
@@ -225,7 +227,7 @@ async function fetchUpstreamHlsManifestWithFallback(
         let upstream = await streamingFetch(targetUrl, {
           headers: cleanHeaders,
           signal: hdrCtrl.signal,
-          timeoutMs: 4_200,
+          timeoutMs: manifestFetchTimeoutMs,
           stageHint: 'manifest_http',
         });
         if (
@@ -342,11 +344,11 @@ async function fetchUpstreamHlsManifestWithFallback(
           lastDiagnosticReason = classifyStreamErrorReason(err, lastUpstreamStatus);
         }
         if (
-          shouldTryCurlFallback ||
-          lastDiagnosticReason === 'tls_error' ||
-          lastDiagnosticReason === 'connection_reset' ||
-          lastDiagnosticReason === 'timeout' ||
-          lastDiagnosticReason === 'network_error'
+          !shouldEscalateToStealthTls(targetUrl) &&
+          (shouldTryCurlFallback ||
+            lastDiagnosticReason === 'tls_error' ||
+            lastDiagnosticReason === 'connection_reset' ||
+            lastDiagnosticReason === 'network_error')
         ) {
           if (lastUpstreamStatus !== 400 && lastUpstreamStatus !== 404 && lastUpstreamStatus !== 410) {
             markHostNeedsCurlFallback(targetUrl);
