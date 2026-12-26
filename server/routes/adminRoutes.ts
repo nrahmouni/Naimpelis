@@ -1,3 +1,4 @@
+import { summarizeAmdSourceFailures } from '../services/amdAdminInsights.ts';
 import type { Express, Request, Response } from 'express';
 import { z } from 'zod';
 import { ENV } from '../config/env.ts';
@@ -548,6 +549,17 @@ export function registerAdminRoutes(app: Express, deps: AdminRouteDeps): void {
     });
     res.json({ ok: true, updated, flags, descriptors });
   }));
+
+  app.post('/api/admin/observability/amd-summary', requireAdminRequest,
+    asyncHandler(async (_req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        res.json({ ok: true, ...(await summarizeAmdSourceFailures()) });
+      } catch {
+        res.status(502).json({ ok: false, error: 'AMD no pudo resumir los fallos ahora.' });
+      }
+    })
+  );
 
   app.get('/api/admin/observability/logs', requireAdminRequest, asyncHandler(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');

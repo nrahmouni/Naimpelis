@@ -1,7 +1,8 @@
+import { amdDecide, type AmdQuestion } from './amdTokenLab.ts';
 import { parseExternalRecapScriptJson } from '../../shared/studioChatPrompt.ts';
 
 const criteria = ['Bajo', 'Medio', 'Alto'];
-const questions = {
+const questions: Record<string, AmdQuestion> = {
   hook: { type: 'score', instructions: 'Evalúa la fuerza del gancho inicial de las partes y clips.', criteria },
   clarity: { type: 'score', instructions: 'Evalúa si las partes y clips se entienden por sí solos.', criteria },
   spoilers: { type: 'score', instructions: 'Evalúa el riesgo de que el borrador revele giros importantes. Si faltan datos sobre la obra, expresa incertidumbre.', criteria },
@@ -26,23 +27,9 @@ export function buildTokenLabReviewState(raw: string) {
 }
 
 export async function reviewTokenLabScript(state: ReturnType<typeof buildTokenLabReviewState>, signal: AbortSignal) {
-  const key = process.env.CINESTUDIO_TOKENLAB_API_KEY?.trim();
-  if (!key) throw new Error('AMD Token Lab todavía no está configurado.');
-  const response = await fetch('https://api.tokenlab.amd.com/v1/systemone', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    signal,
-    body: JSON.stringify({ model: 'Clef', state, questions }),
-  });
-  if (!response.ok) {
-    await response.body?.cancel().catch(() => {});
-    if (response.status === 429) throw new Error('AMD alcanzó su cuota de revisión. Inténtalo más tarde.');
-    if (response.status === 401 || response.status === 403) throw new Error('AMD rechazó la clave de revisión.');
-    throw new Error('AMD no está disponible para revisar el guion ahora.');
-  }
-  const result = await response.json() as { answers?: Record<string, { confidence?: number; probabilities?: Record<string, number> }> };
+  const answers = await amdDecide(state, questions, signal);
   return Object.keys(questions).map(id => {
-    const answer = result.answers?.[id];
+    const answer = answers[id];
     const probabilities = criteria.map((_, index) => answer?.probabilities?.[String(index)]);
     if (!probabilities.every(value => typeof value === 'number' && value >= 0 && value <= 1)) {
       throw new Error('AMD devolvió una revisión incompleta.');

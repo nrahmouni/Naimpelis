@@ -1,3 +1,4 @@
+import { buildAuthHeaders } from '../../firebase';
 import React, { useState } from 'react';
 import {
   AlertTriangle,
@@ -268,6 +269,23 @@ export function StudioEditorialReview({
   project: CineStudioProject;
   dirty: boolean;
 }) {
+  const [visionBusy, setVisionBusy] = useState(false);
+  const [visionReview, setVisionReview] = useState<{ id: string; updatedAt: number; text: string } | null>(null);
+  const reviewFrames = async () => {
+    setVisionBusy(true);
+    setVisionReview(null);
+    try {
+      const response = await fetch('/api/cinestudio/ai/tokenlab-frames', {
+        method: 'POST',
+        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ projectId: project.id }),
+      });
+      const data = await response.json();
+      setVisionReview({ id: project.id, updatedAt: project.updatedAt, text: response.ok ? data.review : data.error });
+    } catch {
+      setVisionReview({ id: project.id, updatedAt: project.updatedAt, text: 'No se pudo completar la revisión visual.' });
+    } finally { setVisionBusy(false); }
+  };
   const gate = evaluateExportReadiness(project, { hasUnrenderedChanges: dirty });
   const candidates = React.useMemo(
     () => filterVerifiedCandidates(project.candidatePool || []),
@@ -321,6 +339,13 @@ export function StudioEditorialReview({
               : 'Análisis multimodal'}
           </p>
         )}
+        {project.scenes.some(scene => scene.thumbnailDataUrl?.startsWith('data:image/')) && (
+          <button type="button" className="cs-btn cs-btn-sm" disabled={visionBusy || dirty} onClick={() => void reviewFrames()}>
+            {visionBusy ? 'Revisando tomas…' : 'Revisar encuadres con AMD'}
+          </button>
+        )}
+        {visionReview?.id === project.id && visionReview.updatedAt === project.updatedAt &&
+          <p role="status" className="whitespace-pre-wrap text-sm">{visionReview.text}</p>}
         <div className="rtv-studio-checks">
           {gate.checks.map((check) => (
             <article key={check.id} data-status={check.status}>

@@ -1,3 +1,4 @@
+import { amdChat, type AmdMessage } from '../services/amdTokenLab.ts';
 import { buildTokenLabReviewState, reviewTokenLabScript } from '../services/cineStudioTokenLabReview.ts';
 import { requireLocalAuth, type AuthenticatedRequest } from './authRoutes.ts';
 import { isOwnerFullAccessEmail } from '../../src/shared/adminAccess.ts';
@@ -303,6 +304,43 @@ export function registerCineStudioRoutes(app: express.Application): void {
       } finally {
         res.off('close', cancel);
       }
+    })
+  );
+
+  app.post('/api/cinestudio/ai/tokenlab-frames', requireLocalAuth, tokenLabLimiter,
+    asyncHandler(async (req: AuthenticatedRequest, res) => {
+      if (!tokenLabOwner(req, res)) return;
+      const id = typeof req.body?.projectId === 'string' ? req.body.projectId : '';
+      const project = isValidCineStudioProjectId(id) ? await getCineStudioProject(id) : null;
+      if (!project) return res.status(404).json({ ok: false, error: 'Proyecto no encontrado.' });
+      const frames = project.scenes.flatMap((scene, index) => {
+        const image = scene.thumbnailDataUrl;
+        if (!image || image.length > 300_000 || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)) return [];
+        return [{ image, number: index + 1, title: scene.actTitle.slice(0, 100), caption: scene.subtitleText?.slice(0, 160) }];
+      }).slice(0, 4);
+      if (!frames.length) return res.status(422).json({ ok: false, error: 'Este proyecto aún no tiene fotogramas de las tomas seleccionadas.' });
+      const content: Exclude<AmdMessage['content'], string> = [
+        { type: 'text', text: JSON.stringify({ aspectRatio: project.aspectRatio, parts: project.partMeta?.map(part => part.targetDurationSec) }) },
+      ];
+      for (const frame of frames) {
+        content.push({ type: 'text', text: JSON.stringify({ toma: frame.number, titulo: frame.title, subtitulo: frame.caption }) },
+          { type: 'image_url', image_url: { url: frame.image } });
+      }
+      const disconnect = new AbortController();
+      const cancel = () => disconnect.abort();
+      res.once('close', cancel);
+      try {
+        const result = await amdChat({
+          task: 'vision', timeoutMs: 20_000, maxTokens: 700, signal: disconnect.signal,
+          messages: [
+            { role: 'system', content: 'Revisa estos fotogramas autorizados del montaje. Identifica recortes de sujetos, barras, encuadres confusos y legibilidad para el formato solicitado. Numera las tomas que requieren cambios. No deduzcas movimiento ni hechos ausentes. Responde en español en cinco líneas como máximo.' },
+            { role: 'user', content },
+          ],
+        });
+        res.json({ ok: true, review: result.text, model: result.model, frames: frames.length });
+      } catch {
+        if (!disconnect.signal.aborted) res.status(502).json({ ok: false, error: 'AMD no pudo revisar los fotogramas en este momento.' });
+      } finally { res.off('close', cancel); }
     })
   );
 

@@ -229,6 +229,8 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
   const [movies, setMovies] = useState<MasterVodItem[]>([]);
   const [series, setSeries] = useState<MasterVodItem[]>([]);
   const [vodQuery, setVodQuery] = useState<string>('');
+  const [amdGroupBusy, setAmdGroupBusy] = useState<string | null>(null);
+  const [amdGroupReviews, setAmdGroupReviews] = useState<Record<string, string>>({});
   const [duplicates, setDuplicates] = useState<DuplicateGroupRow[]>([]);
   const [newVodForm, setNewVodForm] = useState({
     type: 'movie' as 'movie' | 'series',
@@ -494,6 +496,21 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
     } else {
       onActionFeedback(data?.error || 'Error guardando elemento VOD.');
     }
+  };
+
+  const reviewDuplicateGroup = async (group: DuplicateGroupRow) => {
+    const key = group.entityType + ':' + group.groupKey;
+    setAmdGroupBusy(key);
+    try {
+      const response = await fetch('/api/admin/catalog/duplicates/amd-review', {
+        method: 'POST', headers: authHeaders(),
+        body: JSON.stringify({ entityType: group.entityType, groupKey: group.groupKey }),
+      });
+      const data = await response.json();
+      setAmdGroupReviews(previous => ({ ...previous, [key]: response.ok ? data.review.verdict : data.error }));
+    } catch {
+      setAmdGroupReviews(previous => ({ ...previous, [key]: 'No se pudo revisar este grupo.' }));
+    } finally { setAmdGroupBusy(null); }
   };
 
   const handleMergeDuplicateGroup = async (group: DuplicateGroupRow) => {
@@ -941,7 +958,14 @@ export const AdminMasterCatalogPanel: React.FC<AdminMasterCatalogPanelProps> = (
                       <div className="text-[11px] font-mono text-zinc-400">
                         Ganador sugerido: {g.suggestedWinnerId} · IDs: {g.items.map((i) => i.id).join(', ')}
                       </div>
+                      {amdGroupReviews[`${g.entityType}:${g.groupKey}`] && (
+                        <p role="status" className="text-xs text-zinc-300">{amdGroupReviews[`${g.entityType}:${g.groupKey}`]}</p>
+                      )}
                     </div>
+                    <button type="button" disabled={amdGroupBusy !== null} onClick={() => void reviewDuplicateGroup(g)}
+                      className="px-3 py-1.5 rounded-lg border border-white/15 text-xs">
+                      {amdGroupBusy === `${g.entityType}:${g.groupKey}` ? 'Revisando…' : 'Revisar con AMD'}
+                    </button>
                     <button
                       type="button"
                       onClick={() => void handleMergeDuplicateGroup(g)}

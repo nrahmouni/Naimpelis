@@ -45,6 +45,20 @@ export const AdminObservabilityAndDataPanel: React.FC<AdminObservabilityAndDataP
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [autoRefreshLogs, setAutoRefreshLogs] = useState<boolean>(true);
   const [loadingLogs, setLoadingLogs] = useState<boolean>(false);
+  const [amdBusy, setAmdBusy] = useState(false);
+  const [amdSummary, setAmdSummary] = useState('');
+  const summarizeFailures = async () => {
+    setAmdBusy(true);
+    setAmdSummary('');
+    try {
+      const response = await fetch('/api/admin/observability/amd-summary', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + adminToken },
+      });
+      const data = await response.json();
+      setAmdSummary(response.ok ? data.text : data.error);
+    } catch { setAmdSummary('No se pudo completar el diagnóstico.'); }
+    finally { setAmdBusy(false); }
+  };
   const [confirmClearLogs, setConfirmClearLogs] = useState<boolean>(false);
 
   const [dataFiles, setDataFiles] = useState<ManagedDataFileItem[]>([]);
@@ -221,6 +235,12 @@ export const AdminObservabilityAndDataPanel: React.FC<AdminObservabilityAndDataP
 
   return (
     <div className="space-y-6">
+      <section className="space-y-2">
+        <button type="button" className="rounded-lg border border-white/15 px-3 py-2 text-sm" disabled={amdBusy} onClick={() => void summarizeFailures()}>
+          {amdBusy ? 'Resumiendo fallos…' : 'Resumir fallos de fuentes con AMD'}
+        </button>
+        {amdSummary && <p role="status" className="whitespace-pre-wrap text-sm text-zinc-300">{amdSummary}</p>}
+      </section>
       {/* Structured Observability Logs & Latency Explorer */}
       <div className="border border-white/10 rounded-lg bg-[var(--bg-surface)]">
         <div className="px-4 py-3 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">

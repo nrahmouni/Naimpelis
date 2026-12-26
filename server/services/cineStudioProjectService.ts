@@ -4508,8 +4508,19 @@ async function executeRenderPipeline(
           broadcastProjectUpdate(project);
 
           const pCheck = await verifyRenderedMp4Integrity(partPath, 1.5);
-          if (!pCheck.ok) {
-            const errMsg = `La Parte ${p + 1} no superó la verificación MP4 (${pCheck.reason || 'archivo vacío o corrupto'}).`;
+          const requestedSeconds = project.partMeta?.find(part => part.partNumber === p + 1)?.targetDurationSec;
+          const minimumSeconds = requestedSeconds ?? (
+            project.editorialEvidence && project.viralFactoryMode
+              ? resolveViralTargetSecPerPart(project.targetDurationMin)
+              : 0
+          );
+          const tooShort = pCheck.ok && minimumSeconds > 0 && pCheck.durationSec < minimumSeconds - 2;
+          if (!pCheck.ok || tooShort) {
+            const errMsg = tooShort
+              ? `La parte ${p + 1} dura ${pCheck.durationSec.toFixed(1)} s. El objetivo era ${minimumSeconds} s. Amplía las tomas o ajusta la duración objetivo.`
+              : `La Parte ${p + 1} no superó la verificación MP4 (${pCheck.reason || 'archivo vacío o corrupto'}).`;
+            await fs.promises.rm(partPath, { force: true }).catch(() => {});
+            if (project.outputs.parts) project.outputs.parts = project.outputs.parts.filter(part => part.partIndex !== p);
             project.partRenderProgress = updatePartProgressEntry(
               project.partRenderProgress,
               p,
@@ -4640,7 +4651,9 @@ async function executeRenderPipeline(
           broadcastProjectUpdate(project);
         }
       };
-      await Promise.all(Array.from({ length: partConcurrency }, () => runPartWorker()));
+      const workers = await Promise.allSettled(Array.from({ length: partConcurrency }, () => runPartWorker()));
+      const failedWorker = workers.find(worker => worker.status === 'rejected');
+      if (failedWorker?.status === 'rejected') throw failedWorker.reason;
     }
 
     const newlyRenderedParts: CineStudioRenderedPartOutput[] = partOutputSlots.filter(

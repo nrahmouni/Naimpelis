@@ -1,3 +1,4 @@
+import { reviewAmdCatalogGroup } from '../services/amdAdminInsights.ts';
 /**
  * @module server/routes/adminMasterCatalogRoutes
  * @description Protected `/api/admin/catalog/*` REST routes for centralized management of:
@@ -739,6 +740,23 @@ export function registerAdminMasterCatalogRoutes(app: Express): void {
       res.setHeader('Cache-Control', 'no-store');
       const groups = await findDuplicateCatalogGroups(50);
       res.json({ ok: true, count: groups.length, groups });
+    })
+  );
+
+  app.post('/api/admin/catalog/duplicates/amd-review', requireAdminRequest,
+    asyncHandler(async (req: Request, res: Response) => {
+      res.setHeader('Cache-Control', 'no-store');
+      const { entityType, groupKey } = req.body || {};
+      if ((entityType !== 'movie' && entityType !== 'series') || typeof groupKey !== 'string' || groupKey.length > 200) {
+        return res.status(400).json({ ok: false, error: 'Grupo inválido.' });
+      }
+      try {
+        const review = await reviewAmdCatalogGroup(entityType, groupKey);
+        if (!review) return res.status(404).json({ ok: false, error: 'El grupo ya no está disponible.' });
+        res.json({ ok: true, review });
+      } catch {
+        res.status(502).json({ ok: false, error: 'AMD no pudo revisar este grupo.' });
+      }
     })
   );
 
