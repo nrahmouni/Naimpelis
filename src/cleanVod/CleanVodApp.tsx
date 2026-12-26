@@ -45,9 +45,14 @@ export function CleanVodApp() {
   const [resolving, setResolving] = useState(false);
   const [resolveError, setResolveError] = useState<string | null>(null);
   const [activeTitle, setActiveTitle] = useState('');
+  const [sessionId, setSessionId] = useState<string | null>(null);
   const [tracks, setTracks] = useState<CleanVodTrack[]>([]);
   const [subtitles, setSubtitles] = useState<CleanVodSubtitle[]>([]);
   const [activeTrackIndex, setActiveTrackIndex] = useState(0);
+  const [loadingAlternatives, setLoadingAlternatives] = useState(false);
+
+  const lastSessionPayloadRef = useRef<Record<string, unknown> | null>(null);
+  const excludedHostsRef = useRef<Set<string>>(new Set());
 
   const [logs, setLogs] = useState<CleanVodLogEntry[]>([]);
   const [showLogs, setShowLogs] = useState(true);
@@ -65,6 +70,9 @@ export function CleanVodApp() {
 
   const startSession = useCallback(
     async (payload: Record<string, unknown>, label: string) => {
+      lastSessionPayloadRef.current = payload.directUrl ? null : payload;
+      excludedHostsRef.current = new Set();
+      setSessionId(null);
       setResolving(true);
       setResolveError(null);
       setTracks([]);
@@ -86,6 +94,7 @@ export function CleanVodApp() {
           appendLog('error', msg);
           return;
         }
+        setSessionId(data.sessionId || null);
         setActiveTitle(data.title || label);
         setTracks(data.tracks);
         setSubtitles(data.subtitles || []);
@@ -103,6 +112,53 @@ export function CleanVodApp() {
       }
     },
     [appendLog]
+  );
+
+  const requestAlternatives = useCallback(
+    async (excludeHost: string, reason: string) => {
+      const basePayload = lastSessionPayloadRef.current;
+      if (!basePayload || loadingAlternatives) return;
+      const normalizedHost = excludeHost.trim().toLowerCase();
+      if (normalizedHost) excludedHostsRef.current.add(normalizedHost);
+      setLoadingAlternatives(true);
+      appendLog('info', `Buscando alternativa distinta a ${excludeHost} (${reason})…`);
+      try {
+        const res = await fetch('/api/clean-vod/session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...basePayload,
+            force: true,
+            excludeSessionId: sessionId || undefined,
+            excludeHosts: Array.from(excludedHostsRef.current),
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as CleanVodSessionResponse;
+        if (!res.ok || !data.success || !data.tracks?.length) {
+          appendLog(
+            'warn',
+            data.error || `No hay otro servidor distinto disponible fuera de ${excludeHost}.`
+          );
+          return;
+        }
+        setSessionId(data.sessionId || null);
+        setTracks(data.tracks);
+        if (data.subtitles?.length) setSubtitles(data.subtitles);
+        setActiveTrackIndex(0);
+        appendLog(
+          'info',
+          `Alternativa encontrada: ${data.tracks[0].label} (${data.tracks[0].lang} · ${data.tracks[0].host}).`
+        );
+      } catch (err) {
+        appendLog(
+          'warn',
+          err instanceof Error ? err.message : 'Error buscando servidores alternativos.'
+        );
+      } finally {
+        setLoadingAlternatives(false);
+      }
+    },
+    [appendLog, loadingAlternatives, sessionId]
   );
 
   const handleSearch = useCallback(
@@ -330,6 +386,8 @@ export function CleanVodApp() {
                 subtitles={subtitles}
                 activeTrackIndex={activeTrackIndex}
                 onChangeTrack={setActiveTrackIndex}
+                onRequestAlternatives={lastSessionPayloadRef.current ? requestAlternatives : undefined}
+                loadingAlternatives={loadingAlternatives}
                 onLog={appendLog}
               />
             )}

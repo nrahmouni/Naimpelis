@@ -178,6 +178,25 @@ export class CleanVodSessionStore {
     return next;
   }
 
+  getTrackUrlsByHosts(sessionId: string, hosts: string[]): string[] {
+    const session = this.getSession(sessionId);
+    if (!session || hosts.length === 0) return [];
+    const normalized = new Set(hosts.map((h) => h.trim().toLowerCase()).filter(Boolean));
+    const matched = new Set<string>();
+    for (const entry of session.resources.values()) {
+      if (entry.kind !== 'm3u8' && entry.kind !== 'mp4') continue;
+      try {
+        const host = new URL(entry.url).hostname.toLowerCase();
+        if (normalized.has(host)) {
+          matched.add(entry.url);
+        }
+      } catch {
+        // Ignore malformed entries
+      }
+    }
+    return Array.from(matched);
+  }
+
   deleteSession(sessionId: string): boolean {
     return this.sessions.delete(sessionId);
   }

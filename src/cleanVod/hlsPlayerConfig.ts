@@ -34,8 +34,8 @@ export function buildCleanHlsConfig(): Partial<HlsConfig> {
     },
     fragLoadPolicy: {
       default: {
-        maxTimeToFirstByteMs: 15_000,
-        maxLoadTimeMs: 35_000,
+        maxTimeToFirstByteMs: 20_000,
+        maxLoadTimeMs: 45_000,
         timeoutRetry: { maxNumRetry: 4, retryDelayMs: 500, maxRetryDelayMs: 4_000 },
         errorRetry: { maxNumRetry: 4, retryDelayMs: 700, maxRetryDelayMs: 5_000 },
       },
@@ -92,6 +92,19 @@ export function shouldFailoverOnStallBurst(
   threshold = 3
 ): { shouldFailover: boolean; pruned: number[] } {
   const pruned = stallTimestampsMs.filter((ts) => nowMs - ts <= windowMs);
+  return {
+    shouldFailover: pruned.length >= threshold,
+    pruned,
+  };
+}
+
+export function shouldFailoverOnTimeoutBurst(
+  timeoutTimestampsMs: number[],
+  nowMs: number,
+  windowMs = 60_000,
+  threshold = 2
+): { shouldFailover: boolean; pruned: number[] } {
+  const pruned = timeoutTimestampsMs.filter((ts) => nowMs - ts <= windowMs);
   return {
     shouldFailover: pruned.length >= threshold,
     pruned,

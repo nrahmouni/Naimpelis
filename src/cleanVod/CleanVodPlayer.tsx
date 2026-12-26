@@ -18,6 +18,7 @@ import {
   formatTimeSec,
   selectNextFailoverTrackIndex,
   shouldFailoverOnStallBurst,
+  shouldFailoverOnTimeoutBurst,
 } from './hlsPlayerConfig';
 import type {
   CleanVodLiveStats,
@@ -36,6 +37,8 @@ interface CleanVodPlayerProps {
   subtitles: CleanVodSubtitle[];
   activeTrackIndex: number;
   onChangeTrack: (nextIndex: number) => void;
+  onRequestAlternatives?: (excludeHost: string, reason: string) => void;
+  loadingAlternatives?: boolean;
   onLog: (level: 'info' | 'warn' | 'error', message: string) => void;
 }
 
@@ -58,6 +61,8 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
   subtitles,
   activeTrackIndex,
   onChangeTrack,
+  onRequestAlternatives,
+  loadingAlternatives = false,
   onLog,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -68,6 +73,12 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
   const firstFrameLoggedRef = useRef<boolean>(false);
   const mediaRecoveriesRef = useRef<number>(0);
   const stallTimestampsRef = useRef<number[]>([]);
+  const timeoutTimestampsRef = useRef<number[]>([]);
+  const altRequestedForHostRef = useRef<string | null>(null);
+  const onRequestAlternativesRef = useRef(onRequestAlternatives);
+  useEffect(() => {
+    onRequestAlternativesRef.current = onRequestAlternatives;
+  }, [onRequestAlternatives]);
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -120,6 +131,8 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
     firstFrameLoggedRef.current = false;
     mediaRecoveriesRef.current = 0;
     stallTimestampsRef.current = [];
+    timeoutTimestampsRef.current = [];
+    altRequestedForHostRef.current = null;
     setFatalError(null);
     setQualities([]);
     setActiveQuality(-1);
@@ -225,6 +238,17 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
               if (hasBackup) {
                 stallTimestampsRef.current = [];
                 tryFailover('rebúfer crónico (3 cortes)');
+              } else if (
+                onRequestAlternativesRef.current &&
+                altRequestedForHostRef.current !== activeTrack.host
+              ) {
+                stallTimestampsRef.current = [];
+                altRequestedForHostRef.current = activeTrack.host;
+                onLog(
+                  'warn',
+                  `Rebúfer crónico en ${activeTrack.host}. Buscando otro servidor distinto…`
+                );
+                onRequestAlternativesRef.current(activeTrack.host, 'rebúfer crónico (3 cortes)');
               }
             }
           } else {
@@ -234,6 +258,37 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
               errorsCount: prev.errorsCount + 1,
               lastError: detail,
             }));
+            if (data.details === Hls.ErrorDetails.FRAG_LOAD_TIMEOUT) {
+              const now = Date.now();
+              const burst = shouldFailoverOnTimeoutBurst(
+                [...timeoutTimestampsRef.current, now],
+                now
+              );
+              timeoutTimestampsRef.current = burst.pruned;
+              if (burst.shouldFailover) {
+                const hasBackup =
+                  selectNextFailoverTrackIndex(
+                    tracks,
+                    activeTrackIndex,
+                    new Set([...failedIndicesRef.current, activeTrackIndex])
+                  ) !== null;
+                if (hasBackup) {
+                  timeoutTimestampsRef.current = [];
+                  tryFailover('tiempos agotados repetidos (fragLoadTimeOut)');
+                } else if (
+                  onRequestAlternativesRef.current &&
+                  altRequestedForHostRef.current !== activeTrack.host
+                ) {
+                  timeoutTimestampsRef.current = [];
+                  altRequestedForHostRef.current = activeTrack.host;
+                  onLog(
+                    'warn',
+                    `Tiempos agotados repetidos en ${activeTrack.host}. Buscando otro servidor distinto…`
+                  );
+                  onRequestAlternativesRef.current(activeTrack.host, 'fragLoadTimeOut repetido');
+                }
+              }
+            }
           }
           return;
         }
@@ -270,7 +325,7 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
     setFatalError('Este navegador no soporta reproducción HLS.');
     setStats((prev) => ({ ...prev, state: 'error', lastError: 'HLS unsupported' }));
     return undefined;
-  }, [activeTrack, onLog, tryFailover]);
+  }, [activeTrack, activeTrackIndex, onLog, tracks, tryFailover]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -638,6 +693,21 @@ export const CleanVodPlayer: React.FC<CleanVodPlayerProps> = ({
               >
                 <SkipForward className="h-3.5 w-3.5" />
                 <span>Siguiente servidor</span>
+              </button>
+            )}
+
+            {tracks.length <= 1 && onRequestAlternatives && activeTrack && (
+              <button
+                type="button"
+                disabled={loadingAlternatives}
+                onClick={() => {
+                  altRequestedForHostRef.current = activeTrack.host;
+                  onRequestAlternatives(activeTrack.host, 'búsqueda manual');
+                }}
+                className="flex h-9 items-center gap-1.5 rounded-lg border border-zinc-700 px-3 text-xs font-medium text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-50"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+                <span>{loadingAlternatives ? 'Buscando…' : 'Otro servidor'}</span>
               </button>
             )}
 

@@ -80,10 +80,56 @@ const sessionRequestSchema = z.object({
   episode: z.number().int().min(1).max(2000).optional(),
   preferLang: z.enum(['ES', 'LAT', 'VOSE', 'EN']).optional(),
   excludeUrls: z.array(z.string().trim().max(4096)).max(12).optional(),
+  excludeHosts: z.array(z.string().trim().max(255)).max(12).optional(),
+  excludeSessionId: z.string().trim().max(64).optional(),
   force: z.boolean().optional(),
 });
 
-const inFlightSegments = new Map<string, Promise<{ data: Buffer; contentType: string }>>();
+interface InFlightSegmentEntry {
+  promise: Promise<{ data: Buffer; contentType: string }>;
+  isPrefetch: boolean;
+  controller?: AbortController;
+}
+
+const inFlightSegments = new Map<string, InFlightSegmentEntry>();
+
+// Pause background lookahead on hosts that return 206 unexpectedly or serve slow segments (>4.5s).
+const HOST_LOOKAHEAD_PAUSE_MS = 5 * 60 * 1000;
+const SLOW_SEGMENT_THRESHOLD_MS = 4_500;
+const PREFETCH_COALESCE_WAIT_MS = 4_500;
+const pausedLookaheadHosts = new Map<string, number>();
+
+function getNormalizedHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase();
+  } catch {
+    return 'unknown';
+  }
+}
+
+function pauseHostLookahead(rawUrl: string): void {
+  const host = getNormalizedHost(rawUrl);
+  if (host === 'unknown') return;
+  pausedLookaheadHosts.set(host, Date.now() + HOST_LOOKAHEAD_PAUSE_MS);
+  if (pausedLookaheadHosts.size > 200) {
+    const now = Date.now();
+    for (const [k, until] of pausedLookaheadHosts.entries()) {
+      if (until <= now) pausedLookaheadHosts.delete(k);
+    }
+  }
+}
+
+export function isHostLookaheadAllowed(rawUrl: string): boolean {
+  if (isStrictSocketHost(rawUrl)) return false;
+  const host = getNormalizedHost(rawUrl);
+  const until = pausedLookaheadHosts.get(host);
+  if (!until) return true;
+  if (until <= Date.now()) {
+    pausedLookaheadHosts.delete(host);
+    return true;
+  }
+  return false;
+}
 
 interface ActivePrefetchHandle {
   url: string;
@@ -102,9 +148,21 @@ function getSessionPrefetchMap(sid: string): Map<string, ActivePrefetchHandle> {
   return map;
 }
 
+function abortSessionPrefetches(sid: string, keepUrl?: string, desiredUrls?: Set<string>): void {
+  const existingMap = sessionPrefetches.get(sid);
+  if (!existingMap) return;
+  for (const [url, handle] of existingMap.entries()) {
+    if (url === keepUrl) continue;
+    if (desiredUrls && desiredUrls.has(url)) continue;
+    handle.controller.abort(new Error('Superseded by new seek/playback position'));
+    existingMap.delete(url);
+  }
+  if (existingMap.size === 0) sessionPrefetches.delete(sid);
+}
+
 function runSegmentPrefetch(sid: string, token: string): void {
   const entry = cleanVodSessionStore.resolveResource(sid, token, 'seg');
-  if (!entry) return;
+  if (!entry || !isHostLookaheadAllowed(entry.url)) return;
   const cacheKey = entry.url;
   if (cleanSegmentCache.get(cacheKey) || inFlightSegments.has(cacheKey)) return;
 
@@ -114,6 +172,7 @@ function runSegmentPrefetch(sid: string, token: string): void {
   const controller = new AbortController();
   prefetchMap.set(cacheKey, { url: cacheKey, controller });
 
+  const startedAt = Date.now();
   const task = (async (): Promise<{ data: Buffer; contentType: string }> => {
     let release: (() => void) | null = null;
     try {
@@ -123,9 +182,12 @@ function runSegmentPrefetch(sid: string, token: string): void {
         headerHint: entry.headers,
         isManifest: false,
         signal: controller.signal,
-        timeoutMs: 28_000,
+        timeoutMs: 18_000,
       });
       if (!response.ok || !response.body || response.status === 206) {
+        if (response.status === 206) {
+          pauseHostLookahead(entry.url);
+        }
         await response.body?.cancel().catch(() => {});
         throw new Error(`Prefetch skipped (HTTP ${response.status})`);
       }
@@ -156,27 +218,42 @@ function runSegmentPrefetch(sid: string, token: string): void {
       if (hasValidLen && total !== rawContentLen) {
         throw new Error('Incomplete prefetch segment');
       }
+      const elapsed = Date.now() - startedAt;
+      if (elapsed > SLOW_SEGMENT_THRESHOLD_MS) {
+        pauseHostLookahead(entry.url);
+      }
       const data = Buffer.concat(chunks, total);
       cleanSegmentCache.set(cacheKey, data, contentType);
       return { data, contentType };
     } finally {
       release?.();
-      inFlightSegments.delete(cacheKey);
+      const current = inFlightSegments.get(cacheKey);
+      if (current && current.controller === controller) {
+        inFlightSegments.delete(cacheKey);
+      }
       const map = sessionPrefetches.get(sid);
       if (map) {
-        map.delete(cacheKey);
+        const handle = map.get(cacheKey);
+        if (handle && handle.controller === controller) {
+          map.delete(cacheKey);
+        }
         if (map.size === 0) sessionPrefetches.delete(sid);
       }
     }
   })();
 
   task.catch(() => {});
-  inFlightSegments.set(cacheKey, task);
+  inFlightSegments.set(cacheKey, { promise: task, isPrefetch: true, controller });
 }
 
 function triggerLookahead(sid: string, currentToken: string, currentUrl: string): void {
-  const depth = isStrictSocketHost(currentUrl) ? 1 : 2;
-  const nextTokens = cleanVodSessionStore.getNextTokens(sid, currentToken, depth);
+  // Never compete with the active socket on strict/throttled hosts (e.g. 97bf1.com / vidara).
+  if (!isHostLookaheadAllowed(currentUrl)) {
+    abortSessionPrefetches(sid);
+    return;
+  }
+
+  const nextTokens = cleanVodSessionStore.getNextTokens(sid, currentToken, 2);
   if (nextTokens.length === 0) return;
 
   const desiredUrls = new Set<string>();
@@ -185,16 +262,7 @@ function triggerLookahead(sid: string, currentToken: string, currentUrl: string)
     if (e) desiredUrls.add(e.url);
   }
 
-  // Cancel any stale prefetch from an older playback position (e.g. after a seek).
-  const existingMap = sessionPrefetches.get(sid);
-  if (existingMap) {
-    for (const [url, handle] of existingMap.entries()) {
-      if (url !== currentUrl && !desiredUrls.has(url)) {
-        handle.controller.abort(new Error('Superseded by new seek/playback position'));
-        existingMap.delete(url);
-      }
-    }
-  }
+  abortSessionPrefetches(sid, currentUrl, desiredUrls);
 
   for (const tok of nextTokens) {
     runSegmentPrefetch(sid, tok);
@@ -492,22 +560,24 @@ export function registerCleanVodRoutes(app: express.Express): void {
       return;
     }
 
-    const extractParams = new URLSearchParams();
-    extractParams.set('mediaType', body.mediaType || 'movie');
-    if (body.tmdbId) extractParams.set('tmdbId', body.tmdbId);
-    if (body.title) extractParams.set('title', body.title);
-    if (body.origTitle) extractParams.set('origTitle', body.origTitle);
-    if (body.year) extractParams.set('year', body.year);
-    if (body.mediaType === 'tv') {
-      extractParams.set('season', String(body.season || 1));
-      extractParams.set('episode', String(body.episode || 1));
+    const excludedHostSet = new Set(
+      (body.excludeHosts || []).map((h) => h.trim().toLowerCase()).filter(Boolean)
+    );
+    const derivedExcludeUrls = new Set<string>(body.excludeUrls || []);
+    if (body.excludeSessionId && excludedHostSet.size > 0) {
+      for (const matchedUrl of cleanVodSessionStore.getTrackUrlsByHosts(
+        body.excludeSessionId,
+        Array.from(excludedHostSet)
+      )) {
+        derivedExcludeUrls.add(matchedUrl);
+      }
     }
-    extractParams.set('preferLang', body.preferLang || 'ES');
-    extractParams.set('directOnly', '1');
-    if (body.force) extractParams.set('force', '1');
-    if (body.excludeUrls?.length) {
-      extractParams.set('excludeUrls', body.excludeUrls.join('|'));
-    }
+
+    const baseLang = body.preferLang || 'ES';
+    const langSequence: Array<'ES' | 'LAT' | 'VOSE' | 'EN'> =
+      excludedHostSet.size > 0
+        ? [baseLang, ...(['ES', 'LAT', 'VOSE', 'EN'] as const).filter((l) => l !== baseLang)]
+        : [baseLang];
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new Error('Resolver timeout')), 55_000);
@@ -518,24 +588,11 @@ export function registerCleanVodRoutes(app: express.Express): void {
     req.once('close', onReqClose);
 
     try {
-      const internalExtractUrl = `http://127.0.0.1:${ENV.port}/api/extract/stream?${extractParams.toString()}`;
-      const extractRes = await fetch(internalExtractUrl, {
-        method: 'GET',
-        signal: controller.signal,
-      });
-      const payload = (await extractRes.json().catch(() => ({}))) as LegacyExtractResponse;
-
-      if (!extractRes.ok || !payload.success) {
-        res.status(extractRes.status >= 400 ? extractRes.status : 503).json({
-          success: false,
-          error: payload.error || 'No se encontraron fuentes activas para este título.',
-        });
-        return;
-      }
-
       const session = cleanVodSessionStore.createSession({});
       const tracks: CleanVodTrackDto[] = [];
       const seenUrls = new Set<string>();
+      let lastPayload: LegacyExtractResponse | null = null;
+      let lastExtractStatus = 503;
 
       const pushCandidate = (candidate: {
         id: string;
@@ -549,6 +606,8 @@ export function registerCleanVodRoutes(app: express.Express): void {
         if (!candidate.rawUrl) return;
         const unwrapped = unwrapLegacyProxyUrl(candidate.rawUrl, candidate.fallbackReferer);
         if (!unwrapped || !isValidHttpUrl(unwrapped.url)) return;
+        const candidateHost = extractHostnameLabel(unwrapped.url);
+        if (excludedHostSet.has(candidateHost)) return;
         if (seenUrls.has(unwrapped.url)) return;
         seenUrls.add(unwrapped.url);
 
@@ -567,53 +626,99 @@ export function registerCleanVodRoutes(app: express.Express): void {
           label: candidate.label,
           lang: candidate.lang,
           quality: candidate.quality,
-          host: extractHostnameLabel(unwrapped.url),
+          host: candidateHost,
           kind: isMp4 ? 'mp4' : 'hls',
           proxyUrl: buildResourceUrl(kind, session.id, token),
           isPrimary: candidate.isPrimary,
         });
       };
 
-      pushCandidate({
-        id: 'primary',
-        label: payload.tracks?.[0]?.label || 'Principal',
-        lang: payload.tracks?.[0]?.lang || body.preferLang || 'ES',
-        quality: payload.tracks?.[0]?.quality,
-        rawUrl: payload.rawStreamUrl || payload.streamUrl,
-        fallbackReferer: payload.referer,
-        isPrimary: true,
-      });
-
-      if (Array.isArray(payload.tracks)) {
-        for (let i = 0; i < payload.tracks.length; i++) {
-          const tr = payload.tracks[i];
-          if (!tr) continue;
-          if (tr.resolverType === 'web_embed' || tr.resolverType === 'cloud_browser') continue;
-          const rawCandidate =
-            tr.resolvedStreamUrl ||
-            (tr.sourceUrl && /\.m3u8|\.mp4/i.test(tr.sourceUrl) ? tr.sourceUrl : undefined);
-          if (!rawCandidate) continue;
-          if (/^https?:\/\/(?:www\.)?voe\.sx\/(?:e\/)?[a-z0-9]+/i.test(rawCandidate)) continue;
-          pushCandidate({
-            id: tr.id || `track-${i}`,
-            label: tr.label || `Servidor ${i + 1}`,
-            lang: tr.lang || body.preferLang || 'ES',
-            quality: tr.quality,
-            rawUrl: rawCandidate,
-            fallbackReferer: tr.referer || payload.referer,
-            isPrimary: tracks.length === 0,
-          });
+      for (const attemptLang of langSequence) {
+        if (controller.signal.aborted) break;
+        const extractParams = new URLSearchParams();
+        extractParams.set('mediaType', body.mediaType || 'movie');
+        if (body.tmdbId) extractParams.set('tmdbId', body.tmdbId);
+        if (body.title) extractParams.set('title', body.title);
+        if (body.origTitle) extractParams.set('origTitle', body.origTitle);
+        if (body.year) extractParams.set('year', body.year);
+        if (body.mediaType === 'tv') {
+          extractParams.set('season', String(body.season || 1));
+          extractParams.set('episode', String(body.episode || 1));
         }
+        extractParams.set('preferLang', attemptLang);
+        extractParams.set('directOnly', '1');
+        if (body.force || excludedHostSet.size > 0) extractParams.set('force', '1');
+        if (derivedExcludeUrls.size > 0) {
+          extractParams.set('excludeUrls', Array.from(derivedExcludeUrls).slice(0, 10).join('|'));
+        }
+
+        const internalExtractUrl = `http://127.0.0.1:${ENV.port}/api/extract/stream?${extractParams.toString()}`;
+        const extractRes = await fetch(internalExtractUrl, {
+          method: 'GET',
+          signal: controller.signal,
+        });
+        lastExtractStatus = extractRes.status;
+        const payload = (await extractRes.json().catch(() => ({}))) as LegacyExtractResponse;
+        if (!extractRes.ok || !payload.success) {
+          if (!lastPayload) lastPayload = payload;
+          continue;
+        }
+        lastPayload = payload;
+
+        pushCandidate({
+          id: tracks.length === 0 ? 'primary' : `alt-${tracks.length}`,
+          label: payload.tracks?.[0]?.label || 'Principal',
+          lang: payload.tracks?.[0]?.lang || attemptLang,
+          quality: payload.tracks?.[0]?.quality,
+          rawUrl: payload.rawStreamUrl || payload.streamUrl,
+          fallbackReferer: payload.referer,
+          isPrimary: tracks.length === 0,
+        });
+
+        if (Array.isArray(payload.tracks)) {
+          for (let i = 0; i < payload.tracks.length; i++) {
+            const tr = payload.tracks[i];
+            if (!tr) continue;
+            if (tr.resolverType === 'web_embed' || tr.resolverType === 'cloud_browser') continue;
+            const rawCandidate =
+              tr.resolvedStreamUrl ||
+              (tr.sourceUrl && /\.m3u8|\.mp4/i.test(tr.sourceUrl) ? tr.sourceUrl : undefined);
+            if (!rawCandidate) continue;
+            if (/^https?:\/\/(?:www\.)?voe\.sx\/(?:e\/)?[a-z0-9]+/i.test(rawCandidate)) continue;
+            pushCandidate({
+              id: tr.id || `track-${attemptLang}-${i}`,
+              label: tr.label || `Servidor ${i + 1}`,
+              lang: tr.lang || attemptLang,
+              quality: tr.quality,
+              rawUrl: rawCandidate,
+              fallbackReferer: tr.referer || payload.referer,
+              isPrimary: tracks.length === 0,
+            });
+          }
+        }
+
+        if (tracks.length > 0) break;
       }
 
-      if (tracks.length === 0) {
+      if (!lastPayload || tracks.length === 0) {
         cleanVodSessionStore.deleteSession(session.id);
-        res.status(503).json({
+        const statusCode =
+          excludedHostSet.size > 0
+            ? 404
+            : lastExtractStatus >= 400
+              ? lastExtractStatus
+              : 503;
+        res.status(statusCode).json({
           success: false,
-          error: 'Los proveedores devolvieron solo iframes externos sin stream HLS/MP4 directo.',
+          error:
+            excludedHostSet.size > 0
+              ? 'No se encontraron otros servidores distintos para este título.'
+              : lastPayload?.error || 'Los proveedores devolvieron solo iframes externos sin stream HLS/MP4 directo.',
         });
         return;
       }
+
+      const payload = lastPayload;
 
       const subtitles: CleanVodSubtitleDto[] = [];
       if (Array.isArray(payload.subtitles)) {
@@ -726,6 +831,18 @@ export function registerCleanVodRoutes(app: express.Express): void {
       return;
     }
 
+    const exposeHeader = String(res.getHeader('Access-Control-Expose-Headers') || '');
+    const exposeParts = new Set(
+      exposeHeader
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
+    exposeParts.add('X-CleanVod-Cache');
+    exposeParts.add('X-CleanVod-Warning');
+    exposeParts.add('X-CleanVod-Ms');
+    res.setHeader('Access-Control-Expose-Headers', Array.from(exposeParts).join(', '));
+
     const started = Date.now();
     const cacheKey = `${entry.url}`;
     const cached = cleanSegmentCache.get(cacheKey);
@@ -741,11 +858,43 @@ export function registerCleanVodRoutes(app: express.Express): void {
       return;
     }
 
+    const abortCtrl = new AbortController();
+    const onClose = () => {
+      if (!res.writableEnded) abortCtrl.abort();
+    };
+    res.once('close', onClose);
+
     const existingInFlight = inFlightSegments.get(cacheKey);
     if (existingInFlight) {
-      triggerLookahead(sid, token, entry.url);
+      if (isHostLookaheadAllowed(entry.url)) {
+        triggerLookahead(sid, token, entry.url);
+      }
+      // Prevent silent TTFB deadlocks: bound wait on background prefetches and abort them if slow/disconnected.
+      let waitTimer: ReturnType<typeof setTimeout> | null = null;
+      const onInteractiveAbort = () => {
+        if (existingInFlight.isPrefetch && existingInFlight.controller) {
+          existingInFlight.controller.abort(new Error('Interactive caller aborted'));
+          if (inFlightSegments.get(cacheKey) === existingInFlight) {
+            inFlightSegments.delete(cacheKey);
+          }
+        }
+      };
+      abortCtrl.signal.addEventListener('abort', onInteractiveAbort, { once: true });
       try {
-        const result = await existingInFlight;
+        const result = await new Promise<{ data: Buffer; contentType: string }>((resolve, reject) => {
+          if (existingInFlight.isPrefetch) {
+            waitTimer = setTimeout(() => {
+              pauseHostLookahead(entry.url);
+              existingInFlight.controller?.abort(new Error('Prefetch wait timed out'));
+              if (inFlightSegments.get(cacheKey) === existingInFlight) {
+                inFlightSegments.delete(cacheKey);
+              }
+              reject(new Error('Prefetch wait exceeded limit'));
+            }, PREFETCH_COALESCE_WAIT_MS);
+            waitTimer.unref?.();
+          }
+          existingInFlight.promise.then(resolve, reject);
+        });
         if (res.destroyed || res.writableEnded) return;
         res.setHeader('Content-Type', result.contentType);
         res.setHeader('Content-Length', String(result.data.byteLength));
@@ -756,27 +905,30 @@ export function registerCleanVodRoutes(app: express.Express): void {
         res.status(200).end(result.data);
         return;
       } catch {
-        // Fall through to a fresh direct fetch if the leader failed or aborted.
+        if (abortCtrl.signal.aborted || res.destroyed || res.writableEnded) return;
+        // Fall through to a fresh direct streaming fetch emitting headers immediately.
+      } finally {
+        if (waitTimer) clearTimeout(waitTimer);
+        abortCtrl.signal.removeEventListener('abort', onInteractiveAbort);
       }
     }
 
-    const abortCtrl = new AbortController();
-    const onClose = () => {
-      if (!res.writableEnded) abortCtrl.abort();
-    };
-    res.once('close', onClose);
-
     let release: (() => void) | null = null;
+    let ownInFlightEntry: InFlightSegmentEntry | null = null;
     try {
       release = await acquireCleanHostSlot(entry.url, abortCtrl.signal);
-      // Acquire interactive Socket #1 first, then fill Socket #2 with overlapping lookahead.
-      triggerLookahead(sid, token, entry.url);
+      // Only fill Socket #2 on hosts confirmed to benefit from concurrent lookahead.
+      if (isHostLookaheadAllowed(entry.url)) {
+        triggerLookahead(sid, token, entry.url);
+      } else {
+        abortSessionPrefetches(sid);
+      }
       const { response, finalUrl } = await fetchCleanUpstream({
         url: entry.url,
         headerHint: entry.headers,
         isManifest: false,
         signal: abortCtrl.signal,
-        timeoutMs: 28_000,
+        timeoutMs: 32_000,
       });
 
       if (!response.ok || !response.body) {
@@ -789,6 +941,9 @@ export function registerCleanVodRoutes(app: express.Express): void {
       }
 
       const isUnexpected206 = response.status === 206;
+      if (isUnexpected206) {
+        pauseHostLookahead(entry.url);
+      }
       const contentType = inferMediaContentType(finalUrl, response.headers.get('content-type'));
       const rawContentLen = Number(response.headers.get('content-length') || '0');
       const hasValidLen = Number.isFinite(rawContentLen) && rawContentLen > 0;
@@ -815,7 +970,8 @@ export function registerCleanVodRoutes(app: express.Express): void {
           rejectCoalesce = reject;
         });
         p.catch(() => {});
-        inFlightSegments.set(cacheKey, p);
+        ownInFlightEntry = { promise: p, isPrefetch: false };
+        inFlightSegments.set(cacheKey, ownInFlightEntry);
       }
 
       const chunks: Buffer[] = [];
@@ -824,9 +980,14 @@ export function registerCleanVodRoutes(app: express.Express): void {
 
       const nodeStream = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream<Uint8Array>);
       await new Promise<void>((resolve, reject) => {
+        const removeOwnInFlight = () => {
+          if (ownInFlightEntry && inFlightSegments.get(cacheKey) === ownInFlightEntry) {
+            inFlightSegments.delete(cacheKey);
+          }
+        };
         const onStreamAbort = () => {
           rejectCoalesce?.(new Error('Leader aborted'));
-          inFlightSegments.delete(cacheKey);
+          removeOwnInFlight();
           nodeStream.destroy();
           resolve();
         };
@@ -849,7 +1010,7 @@ export function registerCleanVodRoutes(app: express.Express): void {
               canBuffer = false;
               chunks.length = 0;
               rejectCoalesce?.(new Error('Segment exceeded cache cap'));
-              inFlightSegments.delete(cacheKey);
+              removeOwnInFlight();
             }
           } else {
             totalBytes += chunk.byteLength;
@@ -865,6 +1026,9 @@ export function registerCleanVodRoutes(app: express.Express): void {
         nodeStream.once('end', () => {
           cleanupAbort();
           if (!res.destroyed && !res.writableEnded) res.end();
+          if (Date.now() - started > SLOW_SEGMENT_THRESHOLD_MS) {
+            pauseHostLookahead(entry.url);
+          }
           if (canBuffer && chunks.length > 0 && (!hasValidLen || totalBytes === rawContentLen)) {
             const data = Buffer.concat(chunks, totalBytes);
             cleanSegmentCache.set(cacheKey, data, contentType);
@@ -872,19 +1036,21 @@ export function registerCleanVodRoutes(app: express.Express): void {
           } else {
             rejectCoalesce?.(new Error('Incomplete segment'));
           }
-          inFlightSegments.delete(cacheKey);
+          removeOwnInFlight();
           resolve();
         });
         nodeStream.once('error', (err) => {
           cleanupAbort();
           rejectCoalesce?.(err);
-          inFlightSegments.delete(cacheKey);
+          removeOwnInFlight();
           if (!res.destroyed && !res.writableEnded) res.destroy();
           reject(err);
         });
       });
     } catch (err) {
-      inFlightSegments.delete(cacheKey);
+      if (ownInFlightEntry && inFlightSegments.get(cacheKey) === ownInFlightEntry) {
+        inFlightSegments.delete(cacheKey);
+      }
       if (!abortCtrl.signal.aborted && !res.headersSent) {
         setNoCacheMediaHeaders(res);
         res.status(502).type('text/plain').send(err instanceof Error ? err.message : 'Segment fetch error');

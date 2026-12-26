@@ -5,6 +5,7 @@ import {
   formatTimeSec,
   selectNextFailoverTrackIndex,
   shouldFailoverOnStallBurst,
+  shouldFailoverOnTimeoutBurst,
 } from './hlsPlayerConfig';
 import type { CleanVodTrack } from './types';
 
@@ -46,6 +47,21 @@ test('shouldFailoverOnStallBurst triggers only when 3 stalls occur within 45 sec
   assert.deepEqual(shouldFailoverOnStallBurst([1_000, 50_000, 60_000], 65_000), {
     shouldFailover: false,
     pruned: [50_000, 60_000],
+  });
+});
+
+test('shouldFailoverOnTimeoutBurst triggers after 2 timeouts within 60 seconds', () => {
+  assert.deepEqual(shouldFailoverOnTimeoutBurst([10_000], 20_000), {
+    shouldFailover: false,
+    pruned: [10_000],
+  });
+  assert.deepEqual(shouldFailoverOnTimeoutBurst([10_000, 30_000], 45_000), {
+    shouldFailover: true,
+    pruned: [10_000, 30_000],
+  });
+  assert.deepEqual(shouldFailoverOnTimeoutBurst([1_000, 80_000], 85_000), {
+    shouldFailover: false,
+    pruned: [80_000],
   });
 });
 
