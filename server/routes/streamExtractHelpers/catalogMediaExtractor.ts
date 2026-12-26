@@ -365,7 +365,7 @@ export async function handleCatalogMediaExtract(
         })
       : Promise.resolve();
 
-  const movidyBudgetMs = getAdaptiveExtractorBudgetMs('movidy', 4400);
+  const movidyBudgetMs = getAdaptiveExtractorBudgetMs('movidy', 6_500, 3_500, 8_000);
   const movidyStartAt = Date.now();
   const movidyP = withExtractTimeout(
     (async () => {
@@ -560,7 +560,7 @@ export async function handleCatalogMediaExtract(
     })
     .catch(() => {});
 
-  const bingetrixBudgetMs = getAdaptiveExtractorBudgetMs('bingetrix', 5200);
+  const bingetrixBudgetMs = getAdaptiveExtractorBudgetMs('bingetrix', 6_500, 3_500, 8_000);
   const bingetrixStartAt = Date.now();
   const bingetrixP = resolvedTmdbId
     ? withExtractTimeout(
@@ -883,6 +883,8 @@ export async function handleCatalogMediaExtract(
     const snap0 = buildRankedSnapshot();
     const hasPreferredPersistedReady = snap0.orderedTracks.some((tr) => {
       if (!tr.resolvedStreamUrl) return false;
+      const rawHost = `${tr.resolvedStreamUrl || ''} ${tr.sourceUrl || ''} ${tr.label || ''}`.toLowerCase();
+      if (/vidaraa?\.[a-z]+|97bf1\.com|\bvidara\b/i.test(rawHost)) return false;
       const trackLang = String(tr.lang || '').toUpperCase();
       return (
         trackLang === preferLang ||

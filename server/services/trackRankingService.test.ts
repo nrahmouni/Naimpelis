@@ -154,7 +154,7 @@ describe('trackRankingService Movidy & HLS priority', () => {
     });
 
     const ids = orderedTracks.map((t) => t.id);
-    assert.deepEqual(ids.slice(0, 4), ['movidy-1', 'seriesmetro-1', 'gnula-1', 'bingetrix-hls-1']);
+    assert.deepEqual(ids.slice(0, 4), ['movidy-1', 'bingetrix-hls-1', 'seriesmetro-1', 'gnula-1']);
     assert.equal(ids[4], 'provider-clicked-es');
     assert.equal(ids[5], 'provider-belix-mkv');
   });

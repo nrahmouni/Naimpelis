@@ -187,13 +187,12 @@ export function rankCandidateTracks({
 
   const sourcePriority = (tr: TrackRecord): number => {
     if (isVestLink && tr.resolverType === 'vest_hls') return 0;
-    if (!hasExplicitMovidyUrl && hasExplicitGnulaUrl && tr.id.startsWith('gnula-')) return 0;
-    if (hasExplicitMovidyUrl && (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed')) return 0;
-    if (isSeriesMetroTrack(tr)) return 1;
-    if (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed') return 1;
-    if (tr.id.startsWith('cm-lqsa-') && tr.resolverType === 'direct_mp4') return 1;
-    if (tr.id.startsWith('gnula-')) return 2;
-    if (isBingetrixTrack(tr) || tr.id.startsWith('vidrock-')) return 3;
+    if (tr.id.startsWith('movidy-') || tr.resolverType === 'movidy_embed') return 0;
+    if (isBingetrixTrack(tr) || tr.resolverType === 'bingetrix_en') return 1;
+    if (isSeriesMetroTrack(tr)) return 2;
+    if (tr.id.startsWith('cm-lqsa-') && tr.resolverType === 'direct_mp4') return 2;
+    if (tr.id.startsWith('gnula-')) return 3;
+    if (tr.id.startsWith('vidrock-')) return 3;
     if (tr.id.startsWith('ia-')) return 4;
     if (tr.id.startsWith('dm-')) return 4;
     if (tr.id.startsWith('provider-') || tr.id.startsWith('provider-clicked-')) return 6;
@@ -267,14 +266,14 @@ export function rankCandidateTracks({
     if (tierDiff !== 0) return tierDiff;
     const dDiff = getEffectiveDownPenalty(a) - getEffectiveDownPenalty(b);
     if (dDiff !== 0) return dDiff;
-    const rDiff = resolverPriority(a) - resolverPriority(b);
-    if (rDiff !== 0) return rDiff;
+    const throttleDiff = (isThrottledVodHost(a) ? 1 : 0) - (isThrottledVodHost(b) ? 1 : 0);
+    if (throttleDiff !== 0) return throttleDiff;
     const sA = sourcePriority(a);
     const sB = sourcePriority(b);
     const sDiff = sA - sB;
     if (sDiff !== 0) return sDiff;
-    const throttleDiff = (isThrottledVodHost(a) ? 1 : 0) - (isThrottledVodHost(b) ? 1 : 0);
-    if (throttleDiff !== 0) return throttleDiff;
+    const rDiff = resolverPriority(a) - resolverPriority(b);
+    if (rDiff !== 0) return rDiff;
     const qDiff = qualityRank(a.quality) - qualityRank(b.quality);
     if (qDiff !== 0) return qDiff;
     const hDiff = getTrackHealthScore(a) - getTrackHealthScore(b);
