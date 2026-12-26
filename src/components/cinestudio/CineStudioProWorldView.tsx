@@ -1,5 +1,5 @@
 import { buildTokenLabStudioPrompt } from '../../../shared/cineStudioTokenLabPrompt';
-import { buildAuthHeaders } from '../../firebase';
+import { requestTokenLabScript } from './requestTokenLabScript';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
@@ -919,22 +919,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     amdRequest.current = controller;
     setGeneratingWithAmd(true);
     try {
-      const response = await fetch('/api/cinestudio/ai/tokenlab-script', {
-        method: 'POST',
-        headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ prompt }),
-        signal: controller.signal,
-      });
-      const result = await response.json();
-      if (!response.ok || typeof result.script !== 'string') {
-        throw new Error(result.error || 'No se pudo generar el guion.');
-      }
+      const script = await requestTokenLabScript(prompt, controller.signal);
       if (!controller.signal.aborted) {
         if (latestScript.current !== scriptJson) {
           notify('Editaste el JSON durante la generación. Se conservó tu borrador.');
           return;
         }
-        setScriptJson(result.script);
+        setScriptJson(script);
         notify('Guion AMD generado. Revisa el borrador antes de importarlo.');
       }
     } catch (error) {

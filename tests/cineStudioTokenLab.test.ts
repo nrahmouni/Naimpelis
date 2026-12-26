@@ -58,3 +58,33 @@ it('samples subtitle context through the ending without sending the full transcr
   expect(prompt).not.toContain('cue-9-end');
   expect(prompt.length).toBeLessThan(14_000);
 });
+
+it('keeps a job alive across polling requests and prevents duplicate generation or cross-account reads', async () => {
+  const { CineStudioTokenLabJobs } = await import('../server/services/cineStudioTokenLabJobs');
+  let finish!: (script: string) => void;
+  const generate = vi.fn(() => new Promise<string>(resolve => { finish = resolve; }));
+  const jobs = new CineStudioTokenLabJobs(generate);
+  expect(jobs.start('owner-a', 'id', 'prompt')).toEqual({ status: 'pending' });
+  expect(jobs.start('owner-a', 'id', 'prompt')).toEqual({ status: 'pending' });
+  expect(jobs.get('owner-b', 'id')).toBeNull();
+  jobs.cancel('owner-b', 'id');
+  expect(jobs.get('owner-a', 'id')).toEqual({ status: 'pending' });
+  expect(generate).toHaveBeenCalledTimes(1);
+  finish('script');
+  await Promise.resolve();
+  expect(jobs.get('owner-a', 'id')).toEqual({ status: 'ready', script: 'script' });
+});
+
+it('cancels the upstream job explicitly and ignores late output', async () => {
+  const { CineStudioTokenLabJobs } = await import('../server/services/cineStudioTokenLabJobs');
+  let finish!: (script: string) => void;
+  const generate = vi.fn((_prompt: string, _signal: AbortSignal) =>
+    new Promise<string>(resolve => { finish = resolve; }));
+  const jobs = new CineStudioTokenLabJobs(generate);
+  jobs.start('owner', 'id', 'prompt');
+  jobs.cancel('owner', 'id');
+  expect(generate.mock.calls[0][1].aborted).toBe(true);
+  finish('late script');
+  await Promise.resolve();
+  expect(jobs.get('owner', 'id')).toEqual({ status: 'cancelled' });
+});

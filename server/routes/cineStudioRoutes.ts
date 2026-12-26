@@ -1,6 +1,7 @@
 import { requireLocalAuth, type AuthenticatedRequest } from './authRoutes.ts';
 import { isOwnerFullAccessEmail } from '../../src/shared/adminAccess.ts';
-import { generateTokenLabStudioScript, TOKEN_LAB_PROMPT_LIMIT } from '../services/cineStudioTokenLab.ts';
+import { CineStudioTokenLabJobs } from '../services/cineStudioTokenLabJobs.ts';
+import { TOKEN_LAB_PROMPT_LIMIT } from '../services/cineStudioTokenLab.ts';
 import fs from 'fs';
 import path from 'path';
 import express from 'express';
@@ -239,48 +240,56 @@ function streamCineStudioFileWithRanges(
 const tokenLabLimiter = createSlidingWindowRateLimiter({
   maxRequests: 4, windowMs: 60_000, keyPrefix: 'cinestudio-tokenlab',
 });
-let tokenLabGenerating = false;
+const tokenLabJobs = new CineStudioTokenLabJobs();
+const tokenLabPath = '/api/cinestudio/ai/tokenlab-script';
+
+function tokenLabOwner(req: AuthenticatedRequest, res: express.Response): string | null {
+  res.setHeader('Cache-Control', 'no-store');
+  const owner = req.authUser?.email?.trim().toLowerCase();
+  if (!owner || !isOwnerFullAccessEmail(owner)) {
+    res.status(403).json({ ok: false, error: 'Esta función está reservada a las cuentas propietarias.' });
+    return null;
+  }
+  return owner;
+}
 
 export function registerCineStudioRoutes(app: express.Application): void {
   registerScreenplayRoutes(app);
 
-  app.post('/api/cinestudio/ai/tokenlab-script', requireLocalAuth, tokenLabLimiter,
-    asyncHandler(async (req: AuthenticatedRequest, res) => {
-      res.setHeader('Cache-Control', 'no-store');
-      if (!isOwnerFullAccessEmail(req.authUser?.email)) {
-        res.status(403).json({ ok: false, error: 'Esta función está reservada a las cuentas propietarias.' });
-        return;
-      }
-      const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
-      if (!prompt || prompt.length > TOKEN_LAB_PROMPT_LIMIT) {
-        res.status(400).json({ ok: false, error: 'El guion necesita un prompt de hasta 14.000 caracteres.' });
-        return;
-      }
-      if (tokenLabGenerating) {
-        res.status(429).json({ ok: false, error: 'Ya hay un guion en generación. Espera a que termine.' });
-        return;
-      }
-      tokenLabGenerating = true;
-      const cancellation = new AbortController();
-      const abort = () => cancellation.abort();
-      res.once('close', abort);
-      const timeout = AbortSignal.timeout(105_000);
-      try {
-        const script = await generateTokenLabStudioScript(prompt, AbortSignal.any([cancellation.signal, timeout]));
-        res.json({ ok: true, script });
-      } catch (error) {
-        if (cancellation.signal.aborted) return;
-        res.status(timeout.aborted ? 504 : 502).json({
-          ok: false,
-          error: timeout.aborted ? 'AMD tardó demasiado. Prueba con un guion más corto.'
-            : error instanceof Error ? error.message : 'No se pudo generar el guion con AMD.',
-        });
-      } finally {
-        res.off('close', abort);
-        tokenLabGenerating = false;
-      }
-    })
-  );
+  app.post(tokenLabPath, requireLocalAuth, tokenLabLimiter, (req: AuthenticatedRequest, res) => {
+    const owner = tokenLabOwner(req, res);
+    if (!owner) return;
+    const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
+    const id = typeof req.body?.id === 'string' ? req.body.id : '';
+    if (!prompt || prompt.length > TOKEN_LAB_PROMPT_LIMIT || !/^[a-f0-9-]{36}$/i.test(id)) {
+      res.status(400).json({ ok: false, error: 'La solicitud del guion es inválida o el contexto supera 14.000 caracteres.' });
+      return;
+    }
+    const job = tokenLabJobs.start(owner, id, prompt);
+    if (!job) {
+      res.status(429).json({ ok: false, error: 'CineStudio está ocupado. Espera un momento y vuelve a intentarlo.' });
+      return;
+    }
+    res.status(202).json({ ok: true, id, ...job });
+  });
+
+  app.get(tokenLabPath + '/:id', requireLocalAuth, (req: AuthenticatedRequest, res) => {
+    const owner = tokenLabOwner(req, res);
+    if (!owner) return;
+    const job = tokenLabJobs.get(owner, String(req.params.id));
+    if (!job) {
+      res.status(404).json({ ok: false, error: 'La tarea ya no está disponible. Inicia una nueva generación.' });
+      return;
+    }
+    res.json({ ok: true, ...job });
+  });
+
+  app.delete(tokenLabPath + '/:id', requireLocalAuth, (req: AuthenticatedRequest, res) => {
+    const owner = tokenLabOwner(req, res);
+    if (!owner) return;
+    tokenLabJobs.cancel(owner, String(req.params.id));
+    res.status(204).end();
+  });
 
   app.get(
     '/api/cinestudio/projects',
