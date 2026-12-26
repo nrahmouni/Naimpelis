@@ -1578,6 +1578,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     <button
                       key={p.id}
                       type="button"
+                      aria-pressed={presetId === p.id}
                       className={`cs-preset-card ${presetId === p.id ? 'is-selected' : ''}`}
                       onClick={() => {
                         triggerHaptic('light');

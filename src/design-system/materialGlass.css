@@ -1219,7 +1219,7 @@ header.rtv-premium-header[data-scrolled="true"] {
 /* ---------- 11. Studios (CineStudio Pro & ReelsStudio) ---------- */
 .cs-topbar,
 .cs-panel,
-.cs-output-card,
+.cs-output-card:not(.is-selected),
 .cs-toast,
 .cs-sheet,
 .cs-mobile-dock,
@@ -1259,14 +1259,45 @@ header.rtv-premium-header[data-scrolled="true"] {
 
 .cs-btn:not(.cs-btn-primary):not(.cs-btn-accent):not(.cs-btn-danger),
 .cs-pill:not(.is-active),
-.cs-preset-card,
+.cs-preset-card:not(.is-selected),
 .cs-dropzone,
-.rtv-studio-workflow button {
+.rtv-studio-workflow button:not([aria-current="step"]) {
   background:
     linear-gradient(160deg, rgba(255, 255, 255, 0.045) 0%, rgba(255, 255, 255, 0.01) 100%),
     rgba(16, 18, 28, 0.58) !important;
   border: 1px solid rgba(255, 255, 255, 0.085) !important;
   box-shadow: var(--mg-bevel-xs) !important;
+}
+
+.cs-preset-card.is-selected {
+  background:
+    linear-gradient(158deg, rgba(167, 139, 250, 0.22) 0%, rgba(255, 255, 255, 0.08) 58%, rgba(125, 211, 252, 0.06) 100%),
+    rgba(24, 21, 42, 0.88) !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.86) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 0 0 1px rgba(167, 139, 250, 0.34),
+    0 8px 22px rgba(0, 0, 0, 0.38) !important;
+}
+
+.cs-output-card.is-selected {
+  background:
+    linear-gradient(158deg, rgba(167, 139, 250, 0.16) 0%, rgba(255, 255, 255, 0.05) 60%, transparent 100%),
+    rgba(22, 20, 38, 0.80) !important;
+  border: 1px solid rgba(255, 255, 255, 0.42) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 8px 24px rgba(0, 0, 0, 0.36) !important;
+}
+
+.rtv-studio-workflow button[aria-current="step"] {
+  background:
+    linear-gradient(160deg, rgba(251, 113, 133, 0.16) 0%, rgba(255, 255, 255, 0.04) 100%),
+    rgba(24, 18, 30, 0.78) !important;
+  border: 1px solid rgba(251, 113, 133, 0.65) !important;
+  box-shadow:
+    inset 0 -2px 0 rgba(251, 113, 133, 0.9),
+    0 6px 18px rgba(0, 0, 0, 0.32) !important;
 }
 
 /* ---------- 12. Cine Puro (/puro) & Universal Surface Coverage ---------- */
