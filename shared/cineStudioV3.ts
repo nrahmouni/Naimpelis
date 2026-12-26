@@ -21,6 +21,19 @@ import type {
   CineStudioV2Segment,
   CineStudioV2VisualShot,
 } from './cineStudioV2.ts';
+import {
+  computeCineStudioPartDurationBudget,
+  estimateCalibratedWordsPerSecond,
+  getRecommendedVoiceSpeedForProfile,
+  type CineStudioPartDurationBudget,
+} from './cineStudioDurationReconciler.ts';
+
+export {
+  computeCineStudioPartDurationBudget,
+  estimateCalibratedWordsPerSecond,
+  getRecommendedVoiceSpeedForProfile,
+  type CineStudioPartDurationBudget,
+};
 
 export type CineStudioSchemaVersion = '1.0' | '2.0' | '3.0';
 
@@ -652,40 +665,40 @@ export const CINESTUDIO_V3_EXPORT_PROFILES: Record<
     crf1080: number;
     maxRateKbps720: number;
     maxRateKbps1080: number;
-    audioBitrateKbps: 128 | 160;
+    audioBitrateKbps: 128 | 160 | 192;
     estimatedMbPerMin720: number;
     estimatedMbPerMin1080: number;
   }
 > = {
   light: {
-    label: 'Ligero (720×1280 · 12–18 MB/min)',
-    crf720: 25,
-    crf1080: 23,
-    maxRateKbps720: 1850,
-    maxRateKbps1080: 3600,
-    audioBitrateKbps: 128,
-    estimatedMbPerMin720: 14.5,
-    estimatedMbPerMin1080: 27,
-  },
-  balanced: {
-    label: 'Equilibrado (720×1280 · 16–22 MB/min)',
+    label: 'Ligero (720×1280 · 15–22 MB/min)',
     crf720: 23,
     crf1080: 21,
     maxRateKbps720: 2400,
-    maxRateKbps1080: 4600,
+    maxRateKbps1080: 4500,
     audioBitrateKbps: 128,
-    estimatedMbPerMin720: 18.5,
-    estimatedMbPerMin1080: 35,
+    estimatedMbPerMin720: 18,
+    estimatedMbPerMin1080: 33,
   },
-  high: {
-    label: 'Alta calidad (mayor peso)',
-    crf720: 20,
+  balanced: {
+    label: 'Equilibrado Pro (720×1280 · 22–30 MB/min · Recomendado)',
+    crf720: 21,
     crf1080: 19,
-    maxRateKbps720: 3400,
+    maxRateKbps720: 3200,
     maxRateKbps1080: 6000,
     audioBitrateKbps: 160,
-    estimatedMbPerMin720: 26,
-    estimatedMbPerMin1080: 46,
+    estimatedMbPerMin720: 24,
+    estimatedMbPerMin1080: 45,
+  },
+  high: {
+    label: 'Cine Máxima Calidad (mayor peso)',
+    crf720: 18,
+    crf1080: 17,
+    maxRateKbps720: 4800,
+    maxRateKbps1080: 8500,
+    audioBitrateKbps: 192,
+    estimatedMbPerMin720: 36,
+    estimatedMbPerMin1080: 64,
   },
 };
 
@@ -1217,10 +1230,10 @@ export function migrateV2ToV3(v2: CineStudioV2Script): CineStudioV3Script {
     },
     export: {
       resolution: resolvedRes === '1080x1920' ? '1080x1920' : '720x1280',
-      qualityProfile: 'light',
-      crf: 24,
-      audioBitrateKbps: 128,
-      fps: 24,
+      qualityProfile: 'balanced',
+      crf: 21,
+      audioBitrateKbps: 160,
+      fps: 30,
       separateParts: v2.export?.separateParts !== false,
       includeCombinedVideo: Boolean(v2.export?.includeCombinedVideo),
       generateZip: v2.export?.generateZip !== false,
@@ -1604,8 +1617,8 @@ function validateVerificationBlock(
   };
 }
 
-function estimateWordsPerSecond(speed: number): number {
-  return Math.max(1.8, Math.min(3.4, 2.55 * speed));
+function estimateWordsPerSecond(speed: number, language?: string): number {
+  return estimateCalibratedWordsPerSecond(speed, language);
 }
 
 export function validateCineStudioV3Script(
@@ -2044,6 +2057,22 @@ export function validateCineStudioV3Script(
     }
 
     const sanitizedSegments: CineStudioV3Segment[] = [];
+    let partEstNarratorSec = 0;
+    let partEstClipSec = 0;
+    let partNarratorWords = 0;
+    let partVisualsTotalSec = 0;
+    const audioHintObj =
+      workingObj.audio && typeof workingObj.audio === 'object'
+        ? (workingObj.audio as Record<string, unknown>)
+        : undefined;
+    const partClipPlaybackRate =
+      typeof audioHintObj?.clipPlaybackRate === 'number' &&
+      Number.isFinite(audioHintObj.clipPlaybackRate) &&
+      audioHintObj.clipPlaybackRate >= 0.85 &&
+      audioHintObj.clipPlaybackRate <= 1.25
+        ? audioHintObj.clipPlaybackRate
+        : 1.0;
+    const scriptLang = typeof workingObj.language === 'string' ? workingObj.language : 'es-ES';
 
     for (let sIdx = 0; sIdx < rawSegs.length; sIdx += 1) {
       const rawSeg = rawSegs[sIdx];
@@ -2347,11 +2376,14 @@ export function validateCineStudioV3Script(
           });
         }
 
-        // Estimate voice duration vs visual duration
+        // Estimate voice duration vs visual duration using calibrated Neural TTS speaking rate
         const wordCount = text.split(/\s+/).filter(Boolean).length;
-        const estVoiceSec = wordCount / estimateWordsPerSecond(voiceSpeed);
-        const effDur = Math.max(segVisualDuration, estVoiceSec);
+        const estVoiceSec = wordCount / estimateWordsPerSecond(voiceSpeed, scriptLang);
+        const effDur = Math.max(2.2, estVoiceSec + 0.15);
         estimatedNarratorDurationSec += effDur;
+        partEstNarratorSec += effDur;
+        partNarratorWords += wordCount;
+        partVisualsTotalSec += segVisualDuration;
         if (segVisualDuration > 0 && estVoiceSec > segVisualDuration * 1.35 + 1.2) {
           issues.push({
             severity: 'warning',
@@ -2395,7 +2427,9 @@ export function validateCineStudioV3Script(
           'clip'
         );
         const clipDur = checked.valid ? checked.endSec - checked.startSec : 0;
-        estimatedClipDurationSec += clipDur;
+        const effectiveClipDur = clipDur > 0 ? Math.max(2.2, clipDur / partClipPlaybackRate) : 0;
+        estimatedClipDurationSec += effectiveClipDur;
+        partEstClipSec += effectiveClipDur;
 
         if (clipDur > 10 && !sObj.durationExceptionReason) {
           issues.push({
@@ -2533,6 +2567,31 @@ export function validateCineStudioV3Script(
       }
     }
 
+    const partTargetDur =
+      typeof pObj.targetDuration === 'number' && Number.isFinite(pObj.targetDuration)
+        ? pObj.targetDuration
+        : 55;
+    const partEstTotalSec = partEstNarratorSec + partEstClipSec;
+    if (sanitizedSegments.length > 0 && partTargetDur >= 20 && partEstTotalSec < partTargetDur - 1.5) {
+      const partBudget = computeCineStudioPartDurationBudget({
+        targetDurationSec: partTargetDur,
+        targetNarrationRatio:
+          typeof retentionObj?.targetNarrationRatio === 'number'
+            ? retentionObj.targetNarrationRatio
+            : 0.78,
+        voiceSpeed,
+        language: scriptLang,
+      });
+      issues.push({
+        severity: 'warning',
+        part: partNum,
+        segmentId: `part_${partNum}`,
+        code: 'PART_DURATION_UNDER_TARGET',
+        message: `La parte ${partNum} estima ~${partEstTotalSec.toFixed(1)}s (${partNarratorWords} palabras + ${partEstClipSec.toFixed(1)}s clips, ${partVisualsTotalSec.toFixed(1)}s de planos), por debajo del mínimo pedido de ${partTargetDur}s.`,
+        suggestedAction: `Amplía la narración a ${partBudget.minWords}–${partBudget.maxWords} palabras y asegura que visuals[] + clips sumen al menos ${partTargetDur}s (CineStudio también intentará compensarlo automáticamente al montar).`,
+      });
+    }
+
     sanitizedParts.push({
       part: partNum,
       hookTitle: hookTitle || `Parte ${partNum}`,
@@ -2540,10 +2599,7 @@ export function validateCineStudioV3Script(
       ...(typeof pObj.threadBridge === 'string' && pObj.threadBridge.trim()
         ? { threadBridge: pObj.threadBridge.trim().slice(0, 240) }
         : {}),
-      targetDuration:
-        typeof pObj.targetDuration === 'number' && Number.isFinite(pObj.targetDuration)
-          ? pObj.targetDuration
-          : 55,
+      targetDuration: partTargetDur,
       ...(partBeats.length > 0 ? { storyBeats: partBeats } : {}),
       segments: sanitizedSegments,
       ...(typeof pObj.cliffhanger === 'string' ? { cliffhanger: pObj.cliffhanger.trim().slice(0, 240) } : {}),
@@ -2981,7 +3037,7 @@ export function validateCineStudioV3Script(
       narratorVolume: 1.0,
       duckingAttackMs: 25,
       duckingReleaseMs: 280,
-      clipPlaybackRate: 1.04,
+      clipPlaybackRate: 1.0,
       sfxEnabled: false,
       sfxVolume: 0.72,
       ...rawAudioObj,
@@ -2990,10 +3046,10 @@ export function validateCineStudioV3Script(
       resolution: '720x1280',
       exportProfile: resolvedExportProfile,
       endingMode: resolvedEndingMode,
-      qualityProfile: 'light',
-      crf: 24,
-      audioBitrateKbps: 128,
-      fps: 24,
+      qualityProfile: 'balanced',
+      crf: 21,
+      audioBitrateKbps: 160,
+      fps: 30,
       separateParts: true,
       includeCombinedVideo: false,
       generateZip: true,
@@ -3161,7 +3217,7 @@ export function buildCineStudioV3MinimalExample(opts?: {
       aspectRatio: '9:16',
       resolution: resolvedRes,
       framing: resolvedFraming,
-      colorGrade: 'none',
+      colorGrade: 'topaz_4k_crisp',
       safeZone: 'tiktok',
     },
     captions: {
@@ -3171,7 +3227,7 @@ export function buildCineStudioV3MinimalExample(opts?: {
     voice: {
       voiceId: resolvedVoiceId,
       style: 'storytelling',
-      speed: exportProfile === 'viral_growth_55s' ? 1.1 : 1.06,
+      speed: getRecommendedVoiceSpeedForProfile(exportProfile),
       fitMode: 'adaptive',
       minAdaptRatio: 0.95,
       maxAdaptRatio: 1.12,
@@ -3192,7 +3248,7 @@ export function buildCineStudioV3MinimalExample(opts?: {
       narratorVolume: 1.0,
       duckingAttackMs: 25,
       duckingReleaseMs: 280,
-      clipPlaybackRate: 1.04,
+      clipPlaybackRate: 1.0,
       sfxEnabled: false,
       sfxVolume: 0.72,
     },
@@ -3200,10 +3256,10 @@ export function buildCineStudioV3MinimalExample(opts?: {
       resolution: resolvedRes,
       exportProfile,
       endingMode,
-      qualityProfile: 'light',
-      crf: 24,
-      audioBitrateKbps: 128,
-      fps: 24,
+      qualityProfile: 'balanced',
+      crf: 21,
+      audioBitrateKbps: 160,
+      fps: 30,
       separateParts: true,
       includeCombinedVideo: false,
       generateZip: true,
@@ -3646,11 +3702,11 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
   const profileDefaults =
     exportProfile === 'viral_growth_55s'
       ? {
-          minPartSec: 45,
-          maxPartSec: 60,
+          minPartSec: 55,
+          maxPartSec: 63,
           defaultPartSec: 55,
           defaultNarRatio: 0.8,
-          voiceSpeed: 1.1,
+          voiceSpeed: getRecommendedVoiceSpeedForProfile('viral_growth_55s'),
           endingMode: (opts.endingMode || 'cliffhanger_cut') as CineStudioEndingMode,
         }
       : exportProfile === 'viral_standard_75s'
@@ -3659,15 +3715,15 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
             maxPartSec: 85,
             defaultPartSec: 75,
             defaultNarRatio: 0.72,
-            voiceSpeed: 1.07,
+            voiceSpeed: getRecommendedVoiceSpeedForProfile('viral_standard_75s'),
             endingMode: (opts.endingMode || 'cliffhanger_cut') as CineStudioEndingMode,
           }
         : {
             minPartSec: 60,
-            maxPartSec: 90,
+            maxPartSec: 95,
             defaultPartSec: 75,
             defaultNarRatio: 0.7,
-            voiceSpeed: 1.06,
+            voiceSpeed: getRecommendedVoiceSpeedForProfile('classic'),
             endingMode: (opts.endingMode || 'fade_black') as CineStudioEndingMode,
           };
 
@@ -3677,10 +3733,18 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       : profileDefaults.defaultPartSec;
   const partDurSec = Math.max(
     40,
-    Math.min(95, Math.round(rawPartSec))
+    Math.min(120, Math.round(rawPartSec))
   );
-  const targetNarPct = Math.round((opts.targetNarrationRatio ?? profileDefaults.defaultNarRatio) * 100);
+  const targetNarRatioVal = opts.targetNarrationRatio ?? profileDefaults.defaultNarRatio;
+  const targetNarPct = Math.round(targetNarRatioVal * 100);
   const targetClipPct = 100 - targetNarPct;
+  const partBudget = computeCineStudioPartDurationBudget({
+    targetDurationSec: partDurSec,
+    targetNarrationRatio: targetNarRatioVal,
+    voiceSpeed: profileDefaults.voiceSpeed,
+    language: targetLangCode,
+    exportProfile,
+  });
   const hasRefPack = Boolean(opts.hasVisualRefPack ?? opts.hasVisualReferencePack);
   const workLabel =
     opts.mediaType === 'tv' && opts.season && opts.episode
@@ -3814,15 +3878,15 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       : '';
 
   const deliverableSummaryEn = includeRecapParts && includeViralClips
-    ? `${partCount} recap parts (~${partDurSec}s each) + ${viralClipCount} standalone viral clips (~${viralClipTargetSec}s each)`
+    ? `${partCount} recap parts (MINIMUM ${partBudget.minDurationSec}s each · target ${partBudget.idealMinSec}–${partBudget.idealMaxSec}s) + ${viralClipCount} standalone viral clips (~${viralClipTargetSec}s each)`
     : includeRecapParts
-      ? `${partCount} recap parts (~${partDurSec}s each) ONLY (omit viralClips)`
+      ? `${partCount} recap parts (MINIMUM ${partBudget.minDurationSec}s each · target ${partBudget.idealMinSec}–${partBudget.idealMaxSec}s) ONLY (omit viralClips)`
       : `${viralClipCount} standalone viral clips (~${viralClipTargetSec}s each) ONLY (set "parts": [])`;
 
   const deliverableSummaryEs = includeRecapParts && includeViralClips
-    ? `${partCount} partes de resumen (~${partDurSec}s c/u) + ${viralClipCount} clips virales independientes (~${viralClipTargetSec}s c/u)`
+    ? `${partCount} partes de resumen (MÍNIMO ${partBudget.minDurationSec}s c/u · objetivo ${partBudget.idealMinSec}–${partBudget.idealMaxSec}s) + ${viralClipCount} clips virales independientes (~${viralClipTargetSec}s c/u)`
     : includeRecapParts
-      ? `SOLO ${partCount} partes de resumen (~${partDurSec}s c/u) (omite viralClips)`
+      ? `SOLO ${partCount} partes de resumen (MÍNIMO ${partBudget.minDurationSec}s c/u · objetivo ${partBudget.idealMinSec}–${partBudget.idealMaxSec}s) (omite viralClips)`
       : `SOLO ${viralClipCount} clips virales independientes (~${viralClipTargetSec}s c/u) (devuelve "parts": [] y completa "viralClips": [...])`;
 
   const numberRules = (rules: string[]): string[] => {
@@ -3844,7 +3908,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
         ? `**MANDATORY A/B TEST HOOK (\`alternateHook\`)**: Every part MUST include \`alternateHook\` (\`hookTitle\`, \`text\` <= 2.8s, \`emotion\`, \`emphasisWords\`, \`visuals\`) offering a DIFFERENT psychological angle (e.g., curiosity mystery vs ironic threat/dilemma).`
         : '',
       includeRecapParts
-        ? `**2–3s VISUAL RESET PACING (${targetNarPct}% narration / ${targetClipPct}% explosive original clips · WORD BUDGET ~${Math.round(partDurSec * 2.2)}–${Math.round(partDurSec * 2.5)} words/part)**:\n   - Narrator sentences: short, active cause-and-effect ("but", "right when", "until"), zero Wikipedia filler ("then", "afterwards") and ZERO AI clichés ("little did he know", "an unexpected twist", "nothing would ever be the same"). Every \`narrator\` visual shot stays 1.5–3.2s (visual reset every 2–3s).\n   - Original \`"clip"\` blocks: 2–4 per part, explosive **2.5–4.5s** lines anchored STRICTLY to real timestamps copied from the attached \`.srt\` (complete SRT sentences with ~0.25s lead-in and ~0.35s tail, NO dead silence). Never let a clip repeat what the narrator just said.`
+        ? `**STRICT MINIMUM DURATION (>= ${partBudget.minDurationSec}s/part · target ${partBudget.idealMinSec}–${partBudget.idealMaxSec}s) & 2–3s VISUAL RESET PACING (${targetNarPct}% narration / ${targetClipPct}% explosive original clips · WORD BUDGET ${partBudget.minWords}–${partBudget.maxWords} words/part at ~${partBudget.wordsPerSec} words/s)**:\n   - HARD FLOOR: Every part MUST render to AT LEAST **${partBudget.minDurationSec}s** (aim for **${partBudget.idealMinSec}–${partBudget.idealMaxSec}s**, NEVER under ${partBudget.minDurationSec}s). Write **${partBudget.minWords}–${partBudget.maxWords} spoken narrator words per part** (~${partBudget.narrationTargetSec}s narration) + **~${partBudget.clipTargetSec}s of original clips**.\n   - VISUAL COVERAGE RULE: For EVERY \`narrator\` segment, the sum of its \`visuals[]\` durations MUST be >= \`words / ${partBudget.wordsPerSec} + 0.4s\`, and total \`sum(visuals[]) + sum(clips)\` per part MUST be >= **${partBudget.minDurationSec}s** (otherwise the engine compresses audio or shortens the edit!). Keep each visual shot 1.8–3.4s.\n   - Narrator sentences: short, active cause-and-effect ("but", "right when", "until"), zero Wikipedia filler ("then", "afterwards") and ZERO AI clichés ("little did he know", "an unexpected twist", "nothing would ever be the same").\n   - Original \`"clip"\` blocks: 2–4 per part, explosive **3.0–5.0s** lines (at natural 1.0x \`clipPlaybackRate\`) anchored STRICTLY to real timestamps copied from the attached \`.srt\` (complete SRT sentences with ~0.25s lead-in and ~0.35s tail, NO dead silence). Never let a clip repeat what the narrator just said.`
         : '',
       includeRecapParts
         ? `**STRICT MONOTONIC CHRONOLOGY**: Never jump backward > 0.5s outside the opening teaser (\`p1_s1\`/\`p1_s2\` with \`isFlashforward: true\`, <= 3.0s).`
@@ -3855,7 +3919,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
           : `**RAZOR-SHARP CLIFFHANGERS & ENDING**: End Parts 1..${Math.max(1, partCount - 1)} on an intense open cliffhanger; ${opts.spoilerFree ? `close Part ${partCount} on peak tension without spoiling the final ending.` : `close Part ${partCount} with the real ending.`}`
         : '',
       includeViralClips
-        ? `**MANDATORY TOP ${viralClipCount} STANDALONE VIRAL CLIPS (\`viralClips[]\`)**: Extract the ${viralClipCount} most **iconic, high-tension, shocking, or emotional** scenes of the movie with a complete mini-arc (instant conflict -> escalation -> punchline/twist -> cut on peak impact). Use \`dialoguePeaks\` above as helpful anchors and copy exact timestamps from the \`.srt\` (adding ~0.25s lead-in and ~0.35s tail so zero words are cut) — **do NOT pick boring office meetings, pure music montages, or flat exposition**. Each clip is **18–45 seconds** (target ~${viralClipTargetSec}s), starts *in media res* (zero slow silence), includes a punchy uppercase \`hookTitle\` + a crisp **<=2.2s \`introNarrator\`** ONLY when instant context multiplies the payoff (otherwise keep it ultra-short) + tight \`cuts[]\` (1.04x playback) + full TikTok SEO.`
+        ? `**MANDATORY TOP ${viralClipCount} STANDALONE VIRAL CLIPS (\`viralClips[]\`)**: Extract the ${viralClipCount} most **iconic, high-tension, shocking, or emotional** scenes of the movie with a complete mini-arc (instant conflict -> escalation -> punchline/twist -> cut on peak impact). Use \`dialoguePeaks\` above as helpful anchors and copy exact timestamps from the \`.srt\` (adding ~0.25s lead-in and ~0.35s tail so zero words are cut) — **do NOT pick boring office meetings, pure music montages, or flat exposition**. Each clip is **18–45 seconds** (target ~${viralClipTargetSec}s), starts *in media res* (zero slow silence), includes a punchy uppercase \`hookTitle\` + a crisp **<=2.2s \`introNarrator\`** ONLY when instant context multiplies the payoff (otherwise keep it ultra-short) + tight \`cuts[]\` (natural 1.0x playback) + full TikTok SEO.`
         : '',
       hideMovieTitleInSeo
         ? `**ANTI-SPOILER COMMENT-BAIT SEO**: Do NOT put the movie title inside \`tiktok.description\` or \`hookTitle\`. Put a curiosity/debate CTA in \`tiktok.pinnedComment\` (e.g. "Ask for the name below") and reveal the exact movie title inside \`tiktok.revealComment\`.`
@@ -3868,7 +3932,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
         : opts.transcriberReady === false
           ? `**AUDIO-ALIGNED SUBTITLING (WHISPER OFFLINE — PROVIDE DIALOGUE HINTS)**: Whisper is NOT currently reachable on this server, so original clip subtitles fall back to calibrated SRT cues or concise \`dialogue\`/\`subtitleText\` lines aligned to detected speech windows. Include **accurate short \`dialogue\`/\`subtitleText\` lines** on every \`"clip"\` and \`viralClips[].cuts[]\` alongside exact timestamps (never use \`"..."\` placeholders).`
           : `**DIRECT AUDIO SUBTITLING ENGINE (AUTO-SYNC)**: CineStudio Pro automatically transcribes original clip audio (when Whisper HTTP is confirmed online) or aligns word-by-word captions to calibrated SRT cues and real speech windows. Prioritize **exact high-impact moment timestamps** from the \`.srt\` and concise \`dialogue\`/\`subtitleText\` hints as backup (never \`"..."\`).`,
-      `**FINAL PRE-FLIGHT CHECK & DOWNLOADABLE FILE OUTPUT (REQUIRED)**: Before answering, verify internally: (a) strict valid JSON V3 with \`"schemaVersion": "3.0"\`, (b) every \`startSec < endSec\` within real video duration and anchored to real \`.srt\` dialogue, (c) zero invented \`frameId\`s, (d) strong 0–2.2s hook + open cliffhanger on every part, (e) every requested viral clip is standalone (18–45s). **ALWAYS deliver the result as a downloadable \`.json\` file** (e.g. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) using your file/artifact/code-interpreter download tool — **DO NOT paste the entire raw JSON into the chat message** unless your platform cannot generate downloadable files (in which case provide a single clean \`\`\`json code block).`,
+      `**FINAL PRE-FLIGHT CHECK & DOWNLOADABLE FILE OUTPUT (REQUIRED)**: Before answering, verify internally: (a) strict valid JSON V3 with \`"schemaVersion": "3.0"\`, (b) every \`startSec < endSec\` within real video duration and anchored to real \`.srt\` dialogue, (c) zero invented \`frameId\`s, (d) strong 0–2.2s hook + open cliffhanger on every part, (e) **DURATION MATH CHECK**: every part has **${partBudget.minWords}–${partBudget.maxWords} narrator words** AND \`sum(visuals[]) + sum(clips) >= ${partBudget.minDurationSec}s\` so rendered duration is NEVER below ${partBudget.minDurationSec}s, (f) every requested viral clip is standalone (18–45s). **ALWAYS deliver the result as a downloadable \`.json\` file** (e.g. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) using your file/artifact/code-interpreter download tool — **DO NOT paste the entire raw JSON into the chat message** unless your platform cannot generate downloadable files (in which case provide a single clean \`\`\`json code block).`,
     ]);
     return [
       `# CINESTUDIO PRO 3.2 — EXTERNAL AI VIRAL ENGINE PROMPT (${hasRefPack ? 'VISUAL PACK' : 'LIGHTWEIGHT RESEARCH + SRT'} · PROFILE ${(opts.editingProfileId || exportProfile).toUpperCase()} · MODE ${effectiveMode})`,
@@ -3909,7 +3973,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       ? `**GANCHO B OBLIGATORIO PARA TEST A/B (\`alternateHook\`)**: Cada parte debe incluir \`alternateHook\` (\`hookTitle\`, \`text\` <= 2.8s, \`emotion\`, \`emphasisWords\`, \`visuals\`) con un **ángulo psicológico distinto** al Gancho A (ej. si A abre con cifra o dilema, B abre con amenaza, traición o frase irónica).`
       : '',
     includeRecapParts
-      ? `**RITMO ADICTIVO CON RESET VISUAL CADA 2–3s (${targetNarPct}% narración / ${targetClipPct}% clips explosivos · PRESUPUESTO ~${Math.round(partDurSec * 2.2)}–${Math.round(partDurSec * 2.5)} palabras/parte)**:\n   - Narración en causa y efecto ("pero", "justo cuando", "hasta que") — CERO estilo Wikipedia ("luego", "después", "más tarde") y PROHIBIDOS los clichés de IA ("pero lo que no sabía...", "un giro inesperado", "nada volvería a ser igual"). Cambia de plano visual cada 1.5–3.2 s.\n   - Bloques \`"clip"\` originales: 2–4 por parte, explosivos de **2.5–4.5 s**, con timestamps COPIADOS ESTRICTAMENTE del \`.srt\` adjunto (frases completas del SRT con ~0.25 s de margen al inicio y ~0.35 s al final, sin silencios muertos ni repeticiones literales de lo que acaba de decir el narrador).`
+      ? `**DURACIÓN MÍNIMA OBLIGATORIA (>= ${partBudget.minDurationSec}s/parte · objetivo ${partBudget.idealMinSec}–${partBudget.idealMaxSec}s) Y RITMO ADICTIVO CON RESET VISUAL CADA 2–3s (${targetNarPct}% narración / ${targetClipPct}% clips explosivos · PRESUPUESTO ${partBudget.minWords}–${partBudget.maxWords} palabras/parte a ~${partBudget.wordsPerSec} palabras/s)**:\n   - MÍNIMO ESTRICTO: TODA parte DEBE durar como MÍNIMO **${partBudget.minDurationSec} s** reales al renderizar (apunta a **${partBudget.idealMinSec}–${partBudget.idealMaxSec} s**, JAMÁS menos de ${partBudget.minDurationSec} s). Escribe **${partBudget.minWords}–${partBudget.maxWords} palabras narradas por parte** (~${partBudget.narrationTargetSec} s de voz) + **~${partBudget.clipTargetSec} s de clips originales**.\n   - COBERTURA VISUAL OBLIGATORIA: En CADA bloque \`narrator\`, la suma de sus \`visuals[]\` DEBE cubrir al menos \`palabras / ${partBudget.wordsPerSec} + 0.4 s\`, y la suma total \`visuals[] + clips\` de cada parte DEBE ser **>= ${partBudget.minDurationSec} s** (si los planos suman menos, el motor comprime la voz y recorta la duración). Mantén cada plano entre 1.8–3.4 s.\n   - Narración en causa y efecto ("pero", "justo cuando", "hasta que") — CERO estilo Wikipedia ("luego", "después", "más tarde") y PROHIBIDOS los clichés de IA ("pero lo que no sabía...", "un giro inesperado", "nada volvería a ser igual").\n   - Bloques \`"clip"\` originales: 2–4 por parte, explosivos de **3.0–5.0 s** (a velocidad natural 1.0x \`clipPlaybackRate\`), con timestamps COPIADOS ESTRICTAMENTE del \`.srt\` adjunto (frases completas del SRT con ~0.25 s de margen al inicio y ~0.35 s al final, sin silencios muertos ni repeticiones literales de lo que acaba de decir el narrador).`
       : '',
     includeRecapParts
       ? `**CRONOLOGÍA MONÓTONA ESTRICTA**: PROHIBIDO saltar hacia atrás > 0.5 s fuera del flashforward inicial permitido (\`p1_s1\`/\`p1_s2\` con \`isFlashforward: true\`, <= 3.0 s).`
@@ -3920,7 +3984,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
         : `**CLIFFHANGERS EN SECO Y DESENLACE**: Cierra las Partes 1..${Math.max(1, partCount - 1)} en el punto más tenso de la secuencia; ${opts.spoilerFree ? `cierra la Parte ${partCount} en el punto álgido sin revelar el final.` : `cierra la Parte ${partCount} con el desenlace real.`}`
       : '',
     includeViralClips
-      ? `**TOP ${viralClipCount} ESCENAS VIRALES INDEPENDIENTES (\`viralClips[]\`) OBLIGATORIO**: Extrae los ${viralClipCount} momentos más **icónicos, tensos, impactantes o emocionales** de la película con mini-arco completo (conflicto inmediato -> escalada -> golpe/revelación -> corte en seco en el pico). Usa los \`dialoguePeaks\` de arriba solo como **anclas orientativas** y copia timestamps EXACTOS del \`.srt\` (con ~0.25 s antes y ~0.35 s después para no cortar palabras) — **PROHIBIDO elegir reuniones aburridas, montajes solo con música o exposición plana**. Cada clip dura **18–45 segundos** (objetivo ~${viralClipTargetSec} s), arranca *in media res* (sin silencios lentos), lleva \`hookTitle\` breve en MAYÚSCULAS, un **\`introNarrator\` ultra-breve (<= 2.2 s)** solo si aporta contexto clave al instante, \`cuts[]\` dinámicos (velocidad ~1.04x) y su SEO completo en \`tiktok\`.`
+      ? `**TOP ${viralClipCount} ESCENAS VIRALES INDEPENDIENTES (\`viralClips[]\`) OBLIGATORIO**: Extrae los ${viralClipCount} momentos más **icónicos, tensos, impactantes o emocionales** de la película con mini-arco completo (conflicto inmediato -> escalada -> golpe/revelación -> corte en seco en el pico). Usa los \`dialoguePeaks\` de arriba solo como **anclas orientativas** y copia timestamps EXACTOS del \`.srt\` (con ~0.25 s antes y ~0.35 s después para no cortar palabras) — **PROHIBIDO elegir reuniones aburridas, montajes solo con música o exposición plana**. Cada clip dura **18–45 segundos** (objetivo ~${viralClipTargetSec} s), arranca *in media res* (sin silencios lentos), lleva \`hookTitle\` breve en MAYÚSCULAS, un **\`introNarrator\` ultra-breve (<= 2.2 s)** solo si aporta contexto clave al instante, \`cuts[]\` dinámicos (velocidad natural 1.0x) y su SEO completo en \`tiktok\`.`
       : '',
     hideMovieTitleInSeo
       ? `**SEO ESTRATÉGICO ANTI-SPOILER (OCULTAR TÍTULO EN DESCRIPCIÓN)**: NO reveles el título de la película en \`hookTitle\` ni en \`tiktok.description\`. Pon un comentario fijado en \`tiktok.pinnedComment\` que invite a comentar/guardar para saber el título, y coloca el nombre real de la obra en \`tiktok.revealComment\`.`
@@ -3933,7 +3997,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       : opts.transcriberReady === false
         ? `**SUBTITULADO ALINEADO AL AUDIO (WHISPER NO DISPONIBLE — INCLUYE DIÁLOGO)**: Whisper NO está accesible ahora mismo en el servidor, así que los subtítulos de clips originales se apoyan en el SRT calibrado o en el texto de \`dialogue\`/\`subtitleText\` sincronizado con la voz detectada. Incluye **frases cortas y fieles en \`dialogue\`/\`subtitleText\`** (NUNCA pongas \`"..."\`) junto con timestamps exactos.`
         : `**SUBTITULADO DIRECTO DESDE EL AUDIO (AUTO-SYNC)**: CineStudio Pro transcribe automáticamente el audio real del clip (cuando Whisper HTTP está disponible) o alinea subtítulos dinámicos palabra a palabra con el SRT calibrado y las ventanas reales de voz. Prioriza **timestamps exactos del momento de máximo impacto** copiados del \`.srt\` y pistas fieles en \`dialogue\`/\`subtitleText\` como respaldo (NUNCA pongas \`"..."\`).`,
-    `**CHECKLIST PRO Y ENTREGA EN ARCHIVO .JSON DESCARGABLE (OBLIGATORIO)**: Verifica internamente: (a) JSON V3 válido con \`"schemaVersion": "3.0"\`, (b) todos los \`startSec < endSec\` dentro de la duración real y anclados al \`.srt\`, (c) cero \`frameId\` inventados, (d) gancho de 0–2.2s potente y cierre tenso en cada parte, (e) cada clip viral tiene arco completo y se entiende solo (18–45s). **IMPORTANTE: Genera y entrega SIEMPRE el resultado como un archivo \`.json\` descargable** (ej. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) usando tu herramienta de archivos / Code Interpreter / Artifact — **NO pegues el JSON largo en el chat** salvo que tu plataforma no permita crear archivos descargables (en ese único caso, entrégalo dentro de un bloque \`\`\`json limpio).`,
+    `**CHECKLIST PRO Y ENTREGA EN ARCHIVO .JSON DESCARGABLE (OBLIGATORIO)**: Verifica internamente: (a) JSON V3 válido con \`"schemaVersion": "3.0"\`, (b) todos los \`startSec < endSec\` dentro de la duración real y anclados al \`.srt\`, (c) cero \`frameId\` inventados, (d) gancho de 0–2.2s potente y cierre tenso en cada parte, (e) **VERIFICACIÓN DE DURACIÓN**: cada parte tiene **${partBudget.minWords}–${partBudget.maxWords} palabras narradas** Y \`sum(visuals[]) + sum(clips) >= ${partBudget.minDurationSec} s\` para no bajar NUNCA de ${partBudget.minDurationSec} s reales, (f) cada clip viral tiene arco completo y se entiende solo (18–45s). **IMPORTANTE: Genera y entrega SIEMPRE el resultado como un archivo \`.json\` descargable** (ej. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) usando tu herramienta de archivos / Code Interpreter / Artifact — **NO pegues el JSON largo en el chat** salvo que tu plataforma no permita crear archivos descargables (en ese único caso, entrégalo dentro de un bloque \`\`\`json limpio).`,
   ]);
 
   return [

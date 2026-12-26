@@ -27,6 +27,7 @@ import {
   type CineStudioV3RefPackProfile,
   type CineStudioV3RefPackVolume,
 } from '../../shared/cineStudioV3.ts';
+import { reconcilePartDurationsToMinimum } from '../../shared/cineStudioDurationReconciler.ts';
 import {
   buildInitialPartRenderProgress,
   buildInitialViralClipRenderProgress,
@@ -1418,7 +1419,7 @@ async function buildInitialAnalyzingProject(
     voiceId: String(
       input.voiceId || defaultVoiceForLang(preferLang, normalizeDubbingVariant(input.dubbingVariant, preferLang))
     ),
-    voiceRate: 1.06,
+    voiceRate: 1.04,
     avoidHardsubs: Boolean(input.avoidHardsubs),
     ...(typeof input.selectedAudioStreamIndex === 'number' && Number.isFinite(input.selectedAudioStreamIndex)
       ? { selectedAudioStreamIndex: Math.max(0, Math.floor(input.selectedAudioStreamIndex)) }
@@ -1430,9 +1431,11 @@ async function buildInitialAnalyzingProject(
       ? { syncConfidence: Math.max(0, Math.min(1, Number(input.syncConfidence.toFixed(3)))) }
       : {}),
     exportQualityProfile:
-      input.exportQualityProfile === 'balanced' || input.exportQualityProfile === 'high'
+      input.exportQualityProfile === 'light' ||
+      input.exportQualityProfile === 'balanced' ||
+      input.exportQualityProfile === 'high'
         ? input.exportQualityProfile
-        : 'light',
+        : 'balanced',
     maxPartSizeMb:
       typeof input.maxPartSizeMb === 'number' &&
       Number.isFinite(input.maxPartSizeMb) &&
@@ -1440,7 +1443,10 @@ async function buildInitialAnalyzingProject(
       input.maxPartSizeMb <= 250
         ? Math.round(input.maxPartSizeMb)
         : undefined,
-    targetFps: input.targetFps === 25 || input.targetFps === 30 ? input.targetFps : 24,
+    targetFps:
+      input.targetFps === 24 || input.targetFps === 25 || input.targetFps === 30
+        ? input.targetFps
+        : 30,
     srtOffsetMs:
       typeof input.srtOffsetMs === 'number' && Number.isFinite(input.srtOffsetMs)
         ? Math.max(-600_000, Math.min(600_000, Math.round(input.srtOffsetMs)))
@@ -1825,14 +1831,17 @@ async function executeAnalyzePipeline(
           if (input.resolution === undefined && parsedScript.exportConfig.resolution === '720x1280') {
             project.resolution = '720p';
           }
-          if (parsedScript.exportConfig.qualityProfile) {
-            project.exportQualityProfile = parsedScript.exportConfig.qualityProfile;
+          if (input.exportQualityProfile === undefined && parsedScript.exportConfig.qualityProfile) {
+            project.exportQualityProfile =
+              parsedScript.exportConfig.qualityProfile === 'light'
+                ? 'balanced'
+                : parsedScript.exportConfig.qualityProfile;
           }
           if (typeof parsedScript.exportConfig.maxPartSizeMb === 'number') {
             project.maxPartSizeMb = parsedScript.exportConfig.maxPartSizeMb;
           }
-          if (parsedScript.exportConfig.fps) {
-            project.targetFps = parsedScript.exportConfig.fps;
+          if (input.targetFps === undefined && parsedScript.exportConfig.fps) {
+            project.targetFps = Math.max(25, parsedScript.exportConfig.fps) === 25 ? 25 : 30;
           }
           if (input.separateParts === undefined && parsedScript.exportConfig.separateParts !== undefined) {
             project.separateParts = parsedScript.exportConfig.separateParts;
@@ -2158,8 +2167,33 @@ async function executeAnalyzePipeline(
           }
         }
 
+        // Reconcile any part shorter than its requested targetDurationSec globally before QA & render
+        const reconciledImport = reconcilePartDurationsToMinimum({
+          scenes: importedScenes,
+          partMeta: project.partMeta,
+          defaultPartTargetSec:
+            project.exportProfile === 'viral_growth_55s'
+              ? 55
+              : project.exportProfile === 'viral_standard_75s'
+                ? 75
+                : undefined,
+          sourceDurationSec,
+          voiceRate: project.voiceRate,
+          clipPlaybackRate: project.clipPlaybackRate,
+          language: project.dubbingVariant || project.preferLang,
+          narrationEnabled: project.narrationEnabled,
+        });
+        if (reconciledImport.adjustments.length > 0) {
+          logger.info(
+            `[CineStudio] Reconciled short part durations on import (${id}): ` +
+              reconciledImport.adjustments
+                .map((a) => `P${a.partNumber}: ${a.beforeSec}s -> ${a.afterSec}s (min ${a.targetDurationSec}s, atempo=${a.voiceAtempoApplied})`)
+                .join(' | ')
+          );
+        }
+
         // Persist original JSON, optimized V2/V3 JSON, and structured V3 QA Report on disk
-        project.scenes = importedScenes;
+        project.scenes = reconciledImport.scenes;
         const validationReport = await buildProjectV3QaReport({
           project,
           projectDir,
@@ -3820,6 +3854,35 @@ async function executeRenderPipeline(
       }
     }
 
+    // Reconcile part durations globally after TTS synthesis so rendered MP4s respect minimum targetDurationSec
+    if (shouldRenderParts && project.scenes.length > 0) {
+      const reconciledRender = reconcilePartDurationsToMinimum({
+        scenes: project.scenes,
+        partMeta: project.partMeta,
+        defaultPartTargetSec:
+          project.exportProfile === 'viral_growth_55s'
+            ? 55
+            : project.exportProfile === 'viral_standard_75s'
+              ? 75
+              : undefined,
+        sourceDurationSec: project.analysis?.sourceDurationSec,
+        voiceRate: project.voiceRate,
+        clipPlaybackRate: project.clipPlaybackRate,
+        language: project.dubbingVariant || project.preferLang,
+        narrationEnabled: project.narrationEnabled,
+      });
+      project.scenes = reconciledRender.scenes;
+      if (reconciledRender.adjustments.length > 0) {
+        logger.info(
+          `[CineStudio] Reconciled short part durations pre-render (${project.id}): ` +
+            reconciledRender.adjustments
+              .map((a) => `P${a.partNumber}: ${a.beforeSec}s -> ${a.afterSec}s (min ${a.targetDurationSec}s, atempo=${a.voiceAtempoApplied})`)
+              .join(' | ')
+        );
+        await persistProjectToDisk(project);
+      }
+    }
+
     // Step 2: Optional Intro Card
     const renderedScenePaths: Array<{
       scene: CineStudioSceneClip;
@@ -4348,7 +4411,7 @@ async function executeRenderPipeline(
       targetLufs: project.targetLufs ?? -14,
       truePeakDb: project.truePeakDb ?? -1,
     };
-    const qualityProfile = CINESTUDIO_V3_EXPORT_PROFILES[project.exportQualityProfile || 'light'];
+    const qualityProfile = CINESTUDIO_V3_EXPORT_PROFILES[project.exportQualityProfile || 'balanced'];
     const audioBitrateKbps = qualityProfile.audioBitrateKbps;
 
     const safeBase =
@@ -5351,13 +5414,16 @@ export async function reimportCorrectedScriptJson(
     };
   }
   if (parsedScript.exportConfig) {
-    if (parsedScript.exportConfig.qualityProfile) {
+    if (
+      parsedScript.exportConfig.qualityProfile &&
+      parsedScript.exportConfig.qualityProfile !== 'light'
+    ) {
       project.exportQualityProfile = parsedScript.exportConfig.qualityProfile;
     }
     if (typeof parsedScript.exportConfig.maxPartSizeMb === 'number') {
       project.maxPartSizeMb = parsedScript.exportConfig.maxPartSizeMb;
     }
-    if (parsedScript.exportConfig.fps) {
+    if (parsedScript.exportConfig.fps && parsedScript.exportConfig.fps >= 25) {
       project.targetFps = parsedScript.exportConfig.fps;
     }
     if (parsedScript.exportConfig.exportProfile) {
@@ -5487,7 +5553,30 @@ export async function reimportCorrectedScriptJson(
     }
   }
 
-  project.scenes = rebuilt;
+  const reconciledReimport = reconcilePartDurationsToMinimum({
+    scenes: rebuilt,
+    partMeta: project.partMeta,
+    defaultPartTargetSec:
+      project.exportProfile === 'viral_growth_55s'
+        ? 55
+        : project.exportProfile === 'viral_standard_75s'
+          ? 75
+          : undefined,
+    sourceDurationSec,
+    voiceRate: project.voiceRate,
+    clipPlaybackRate: project.clipPlaybackRate,
+    language: project.dubbingVariant || project.preferLang,
+    narrationEnabled: project.narrationEnabled,
+  });
+  if (reconciledReimport.adjustments.length > 0) {
+    logger.info(
+      `[CineStudio] Reconciled short part durations on reimport (${project.id}): ` +
+        reconciledReimport.adjustments
+          .map((a) => `P${a.partNumber}: ${a.beforeSec}s -> ${a.afterSec}s (min ${a.targetDurationSec}s, atempo=${a.voiceAtempoApplied})`)
+          .join(' | ')
+    );
+  }
+  project.scenes = reconciledReimport.scenes;
   const report = await buildProjectV3QaReport({
     project,
     projectDir: dir,
@@ -7541,7 +7630,7 @@ export async function renderProjectPartHookB(
 
     const hookBKey = `part-${pNum}-hookb.mp4`;
     const hookBOutPath = path.join(dir, hookBKey);
-    const qProf = CINESTUDIO_V3_EXPORT_PROFILES[project.exportQualityProfile || 'light'];
+    const qProf = CINESTUDIO_V3_EXPORT_PROFILES[project.exportQualityProfile || 'balanced'];
     // Inject curated intro hook SFX at t=0 when enabled and selected
     const sfxEvents: CineStudioConcatSfxEvent[] = [];
     if (project.sfxEnabled !== false) {

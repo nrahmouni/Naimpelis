@@ -1601,7 +1601,7 @@ export function buildSrtDocument(cues: AssCueInput[]): string {
 export function buildVideoColorGradeFilter(grade: CineStudioColorGrade): string {
   switch (grade) {
     case 'topaz_4k_crisp':
-      return 'unsharp=3:3:0.65:3:3:0.0,eq=contrast=1.14:saturation=1.22:gamma_r=1.04:gamma_b=0.97';
+      return 'unsharp=5:5:0.55:3:3:0.0,eq=contrast=1.08:saturation=1.14:gamma_r=1.02:gamma_b=0.98';
     case 'teal_orange':
       return 'eq=contrast=1.08:saturation=1.18:gamma_r=1.03:gamma_b=0.98';
     case 'dark_thriller':
@@ -2880,13 +2880,13 @@ export function buildFramingVideoFilter(opts: {
   // 1) full_vertical: clean centered 9:16 full-bleed vertical crop (no auto-pan drift)
   if (aspectRatio === '9:16' && (reframeMode === 'full_vertical' || (srcIsPortrait && reframeMode === 'cinematic_hybrid'))) {
     const camFilter = buildCam();
-    return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=bicubic,crop=${targetW}:${targetH}:(iw-${targetW})/2:(ih-${targetH})/2${fgColorSuffix},setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
+    return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=lanczos,crop=${targetW}:${targetH}:(iw-${targetW})/2:(ih-${targetH})/2${fgColorSuffix},setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
   }
 
   // 2) smart_pan: dynamic subject-tracking 9:16 crop following focusPan / keyframes
   if (aspectRatio === '9:16' && reframeMode === 'smart_pan') {
     const camFilter = buildCam();
-    return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=bicubic,crop=${targetW}:${targetH}:max(0\\,min(iw-${targetW}\\,(iw-${targetW})*${focusPan.xFracExpr})):(ih-${targetH})/2${fgColorSuffix},setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
+    return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=lanczos,crop=${targetW}:${targetH}:max(0\\,min(iw-${targetW}\\,(iw-${targetW})*${focusPan.xFracExpr})):(ih-${targetH})/2${fgColorSuffix},setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
   }
 
   // 3) cinematic_hybrid: immersive 65%-height 1.24x cinema window preserving wide scene context with atmospheric top/bottom blurred framing
@@ -2897,7 +2897,7 @@ export function buildFramingVideoFilter(opts: {
         : '';
     const hybridH = Math.round((targetH * 0.65) / 2) * 2;
     const fgPipeline =
-      `[fg]scale=${Math.round((targetW * 1.24) / 2) * 2}:${hybridH}:force_original_aspect_ratio=increase:flags=bicubic,` +
+      `[fg]scale=${Math.round((targetW * 1.24) / 2) * 2}:${hybridH}:force_original_aspect_ratio=increase:flags=lanczos,` +
       `crop=${targetW}:min(ih\\,${hybridH}):max(0\\,min(iw-${targetW}\\,(iw-${targetW})*${focusPan.xFracExpr})):(ih-min(ih\\,${hybridH}))/2${fgColorSuffix},setsar=1[fgsc];`;
     return (
       `[0:v]${vPrep},split=2[bg][fg];` +
@@ -2910,7 +2910,7 @@ export function buildFramingVideoFilter(opts: {
   // 4) letterbox_black: full widescreen frame with color grading applied BEFORE pure #000000 black bars
   if (aspectRatio === '9:16' && reframeMode === 'letterbox_black') {
     const camFilter = buildCam();
-    return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=decrease:flags=bicubic,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2${fgColorSuffix},pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
+    return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=decrease:flags=lanczos,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2${fgColorSuffix},pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`;
   }
 
   // 5) letterbox_blur (and fallback for 9:16): full uncropped widescreen frame over smooth 270x480 blurred cinema backdrop
@@ -2919,16 +2919,16 @@ export function buildFramingVideoFilter(opts: {
     return (
       `[0:v]${vPrep},split=2[bg][fg];` +
       `[bg]scale=270:480:force_original_aspect_ratio=increase:flags=bilinear,crop=270:480,gblur=sigma=18,colorlevels=romax=0.52:gomax=0.52:bomax=0.52,eq=saturation=0.80,scale=${targetW}:${targetH}:flags=bilinear,setsar=1[bgblur];` +
-      `[fg]scale=${zoomW}:${zoomH}:force_original_aspect_ratio=decrease:flags=bicubic,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2${fgColorSuffix},setsar=1[fgsc];` +
+      `[fg]scale=${zoomW}:${zoomH}:force_original_aspect_ratio=decrease:flags=lanczos,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2${fgColorSuffix},setsar=1[fgsc];` +
       `[bgblur][fgsc]overlay=(W-w)/2:(H-h)/2,setsar=1${camFilter ? `,${camFilter}` : ''}[vbase]`
     );
   }
 
   if (aspectRatio === '1:1') {
-    return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=bicubic,crop=${targetW}:${targetH}:(iw-${targetW})/2:(ih-${targetH})/2${fgColorSuffix},setsar=1[vbase]`;
+    return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:force_original_aspect_ratio=increase:flags=lanczos,crop=${targetW}:${targetH}:(iw-${targetW})/2:(ih-${targetH})/2${fgColorSuffix},setsar=1[vbase]`;
   }
 
-  return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:flags=bicubic:force_original_aspect_ratio=decrease,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2${fgColorSuffix},pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:color=#05060A,setsar=1[vbase]`;
+  return `[0:v]${vPrep},scale=${zoomW}:${zoomH}:flags=lanczos:force_original_aspect_ratio=decrease,crop=min(iw\\,${targetW}):min(ih\\,${targetH}):(iw-min(iw\\,${targetW}))/2:(ih-min(ih\\,${targetH}))/2${fgColorSuffix},pad=${targetW}:${targetH}:(ow-iw)/2:(oh-ih)/2:color=#05060A,setsar=1[vbase]`;
 }
 
 async function renderMultiVisualTrackIfPresent(opts: {
@@ -2954,7 +2954,9 @@ async function renderMultiVisualTrackIfPresent(opts: {
       ? Math.min(8, Math.floor(opts.ffmpegThreads))
       : ENV.cineFfmpegThreads;
   const targetFps =
-    opts.project.targetFps === 25 || opts.project.targetFps === 30 ? opts.project.targetFps : 24;
+    opts.project.targetFps === 24 || opts.project.targetFps === 25 || opts.project.targetFps === 30
+      ? opts.project.targetFps
+      : 30;
   const isLocal = !opts.sourceUrl.startsWith('http://') && !opts.sourceUrl.startsWith('https://');
   const subClips: string[] = [];
   const tempFiles: string[] = [];
@@ -2966,7 +2968,7 @@ async function renderMultiVisualTrackIfPresent(opts: {
     return acc + Math.max(0.8, (v.endSec - v.startSec) / rate);
   }, 0);
   const scaleFactor =
-    totalRawVisualDur > 0 ? Math.max(0.65, Math.min(1.35, opts.finalTargetDur / totalRawVisualDur)) : 1;
+    totalRawVisualDur > 0 ? Math.max(0.65, Math.min(1.85, opts.finalTargetDur / totalRawVisualDur)) : 1;
 
   try {
     for (let i = 0; i < opts.visuals.length; i += 1) {
@@ -3119,9 +3121,9 @@ async function renderMultiVisualTrackIfPresent(opts: {
         '-c:v',
         'libx264',
         '-preset',
-        'ultrafast',
+        'veryfast',
         '-crf',
-        '21',
+        '18',
         '-pix_fmt',
         'yuv420p',
         '-vsync',
@@ -3139,7 +3141,7 @@ async function renderMultiVisualTrackIfPresent(opts: {
         '-c:a',
         'aac',
         '-b:a',
-        '160k',
+        '192k',
         '-ar',
         '48000',
         '-ac',
@@ -3402,7 +3404,9 @@ export async function renderCineStudioSceneClip(opts: {
   const targetW = opts.project.aspectRatio === '1:1' ? outH : outW;
   const targetH = outH;
   const targetFps =
-    opts.project.targetFps === 25 || opts.project.targetFps === 30 ? opts.project.targetFps : 24;
+    opts.project.targetFps === 24 || opts.project.targetFps === 25 || opts.project.targetFps === 30
+      ? opts.project.targetFps
+      : 30;
 
   let effectiveStart = Math.max(0, opts.scene.sourceStartSec + opts.scene.trimInSec);
   const isFirstInPart =
@@ -3420,9 +3424,7 @@ export async function renderCineStudioSceneClip(opts: {
   const configuredClipRate =
     typeof opts.project.clipPlaybackRate === 'number' && Number.isFinite(opts.project.clipPlaybackRate)
       ? Math.max(0.9, Math.min(1.25, opts.project.clipPlaybackRate))
-      : configuredExportProfile !== 'classic'
-        ? 1.04
-        : 1.0;
+      : 1.0;
   const speed =
     Math.abs(baseSpeed - 1) >= 0.02
       ? baseSpeed
@@ -3476,7 +3478,8 @@ export async function renderCineStudioSceneClip(opts: {
     }
   }
 
-  // Bounded voice tempo adaptation (voiceFitConfig): fit mild narration overrun into video window via atempo
+  // Bounded voice tempo adaptation: respect explicit reconciled pacing override (down to 0.88x)
+  // and avoid compressing narration when a scene carries a reconciled minimum duration floor.
   const voiceFitMode = opts.project.voiceFitConfig?.fitMode || 'adaptive';
   const voiceMaxAdaptRatio = Math.max(
     1.0,
@@ -3486,10 +3489,18 @@ export async function renderCineStudioSceneClip(opts: {
   const rawNarDurForFit =
     narProbedDurSec > 0 ? narProbedDurSec : opts.scene.narrationDurationSec || 0;
   if (
+    typeof opts.scene.voiceAtempoOverride === 'number' &&
+    Number.isFinite(opts.scene.voiceAtempoOverride)
+  ) {
+    narAtempoRatio = Number(
+      Math.max(0.88, Math.min(1.15, opts.scene.voiceAtempoOverride)).toFixed(3)
+    );
+  } else if (
     narAudioPath &&
     rawNarDurForFit > 0.2 &&
     voiceFitMode === 'adaptive' &&
-    voiceMaxAdaptRatio > 1.005
+    voiceMaxAdaptRatio > 1.005 &&
+    opts.scene.minRenderedDurationSec === undefined
   ) {
     const availVoiceWindowSec = Math.max(1.2, scaledVideoDur - requestedNarDelaySec - ttsPadSec);
     if (rawNarDurForFit > availVoiceWindowSec + 0.08) {
@@ -3507,11 +3518,16 @@ export async function renderCineStudioSceneClip(opts: {
   const boundedTtsDur = hasExplicitMultiVisuals
     ? ttsDur
     : Math.min(ttsDur, maxSafeSingleShotDur);
-  // When narration is active, trim visual duration cleanly to match speech + tiny breath pad (no dead tail)
+  const reconciledFloorDur =
+    typeof opts.scene.minRenderedDurationSec === 'number' &&
+    Number.isFinite(opts.scene.minRenderedDurationSec)
+      ? Math.max(0, Math.min(90, opts.scene.minRenderedDurationSec))
+      : 0;
+  // When narration is active, match speech + tiny breath pad unless duration reconciliation requires breathing room
   const finalTargetDur =
     narAudioPath && boundedTtsDur > 0 && !opts.scene.keepOriginalDialogue
-      ? Math.max(2.2, Math.min(90, boundedTtsDur))
-      : Math.max(2.2, Math.min(90, Math.max(scaledVideoDur, boundedTtsDur)));
+      ? Math.max(2.2, Math.min(90, Math.max(boundedTtsDur, reconciledFloorDur)))
+      : Math.max(2.2, Math.min(90, Math.max(scaledVideoDur, boundedTtsDur, reconciledFloorDur)));
   const sourceExtractDur = Math.max(3, Math.ceil(finalTargetDur * speed) + 2);
   if (
     opts.hlsTimeline &&
@@ -4468,7 +4484,7 @@ export async function renderCineStudioSceneClip(opts: {
     });
     vfGraph += `;${audioFilterGraph}`;
 
-    const qProf = CINESTUDIO_V3_EXPORT_PROFILES[opts.project.exportQualityProfile || 'light'];
+    const qProf = CINESTUDIO_V3_EXPORT_PROFILES[opts.project.exportQualityProfile || 'balanced'];
     const is1080 = opts.project.resolution === '1080p';
     const effectiveCrf = String(is1080 ? qProf.crf1080 : qProf.crf720);
     let maxRateKbps = is1080 ? qProf.maxRateKbps1080 : qProf.maxRateKbps720;
@@ -6634,7 +6650,7 @@ export async function renderViralClipStandalone(opts: {
       }
     }
 
-    const qProf = CINESTUDIO_V3_EXPORT_PROFILES[opts.project.exportQualityProfile || 'light'];
+    const qProf = CINESTUDIO_V3_EXPORT_PROFILES[opts.project.exportQualityProfile || 'balanced'];
     await concatNormalizedClipsWithMusicAndChapters({
       clipPaths: renderedSegments,
       outputPath: opts.outputPath,

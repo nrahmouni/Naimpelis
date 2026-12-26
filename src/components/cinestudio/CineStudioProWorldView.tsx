@@ -59,6 +59,7 @@ import {
   formatMsToTimestamp,
   resolveExternalSourceVideoUrl,
 } from '../../../shared/cineStudioV3';
+import { estimateSceneRenderedDurationSec } from '../../../shared/cineStudioDurationReconciler';
 import { StudioSubtitleWorkbench } from './StudioSubtitleWorkbench';
 import { StudioHookSoundPicker } from './StudioHookSoundPicker';
 import {
@@ -131,7 +132,7 @@ const PRESETS: Array<{
   {
     id: 'express',
     label: 'Express 1+1',
-    desc: '1 parte (~55s) + 1 clip viral',
+    desc: '1 parte (≥55s) + 1 clip viral',
     includeRecap: true,
     includeClips: true,
     partCount: 1,
@@ -143,7 +144,7 @@ const PRESETS: Array<{
   {
     id: 'pack_viral',
     label: 'Pack Viral',
-    desc: '3 partes (~55s) + 3 clips virales',
+    desc: '3 partes (≥55s) + 3 clips virales',
     includeRecap: true,
     includeClips: true,
     partCount: 3,
@@ -155,7 +156,7 @@ const PRESETS: Array<{
   {
     id: 'clips_only',
     label: 'Solo Clips',
-    desc: 'Top 3 escenas virales (~35s)',
+    desc: 'Top 3 escenas virales (≥35s)',
     includeRecap: false,
     includeClips: true,
     partCount: 1,
@@ -167,7 +168,7 @@ const PRESETS: Array<{
   {
     id: 'recap_only',
     label: 'Solo Resumen',
-    desc: '3 partes narradas (~55s)',
+    desc: '3 partes narradas (≥55s)',
     includeRecap: true,
     includeClips: false,
     partCount: 3,
@@ -179,7 +180,7 @@ const PRESETS: Array<{
   {
     id: 'recap_5_parts',
     label: 'Resumen 5 Partes',
-    desc: '5 partes narradas (~65s c/u)',
+    desc: '5 partes narradas (≥65s c/u)',
     badge: '+1 min',
     includeRecap: true,
     includeClips: false,
@@ -192,7 +193,7 @@ const PRESETS: Array<{
   {
     id: 'marathon_5x90',
     label: 'Resumen 5×90s Pro',
-    desc: '5 partes largas (~90s c/u)',
+    desc: '5 partes largas (≥90s c/u)',
     badge: '90s · RPM',
     includeRecap: true,
     includeClips: false,
@@ -205,7 +206,7 @@ const PRESETS: Array<{
   {
     id: 'creator_90_pack',
     label: 'Pack 90s + Clips',
-    desc: '3 partes (~90s) + 3 clips (~45s)',
+    desc: '3 partes (≥90s) + 3 clips (≥45s)',
     badge: 'Creator',
     includeRecap: true,
     includeClips: true,
@@ -218,7 +219,7 @@ const PRESETS: Array<{
   {
     id: 'clips_mega_5',
     label: 'Mega Clips 5×60s',
-    desc: '5 escenas virales largas (~60s)',
+    desc: '5 escenas virales largas (≥60s)',
     badge: '5 clips',
     includeRecap: false,
     includeClips: true,
@@ -1000,13 +1001,24 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         avoidHardsubs: true,
         musicMood,
         partCount: Math.max(1, Math.min(6, parsed.parts.length || 1)) as 1 | 2 | 3 | 4 | 5 | 6,
-        targetDurationMin: 4,
+        targetDurationMin: ((): 1 | 2 | 3 | 4 | 5 | 6 | 10 => {
+          const mins = Math.ceil(
+            (Math.max(1, parsed.parts.length || activePreset.partCount) * activePreset.partDurationSec) / 60
+          );
+          if (mins <= 1) return 1;
+          if (mins === 2) return 2;
+          if (mins === 3) return 3;
+          if (mins === 4) return 4;
+          if (mins === 5) return 5;
+          if (mins === 6) return 6;
+          return 10;
+        })(),
         timedSubtitlesText: currentSrt?.content,
         externalScriptJson: trimmedJson,
         aspectRatio: '9:16',
         resolution,
-        exportQualityProfile: 'light',
-        targetFps: 24,
+        exportQualityProfile: 'balanced',
+        targetFps: 30,
         srtOffsetMs,
         srtDriftRatio,
         syncConfidence,
@@ -1100,7 +1112,19 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       const rendered = activeProject.outputs.parts.find((p) => p.partIndex === idx);
       const social = activeProject.outputs.partSocialCopy?.find((c) => c.partIndex === idx);
       const scenes = activeProject.scenes.filter((s) => s.partIndex === idx);
-      const estSec = Math.round(scenes.reduce((acc, s) => acc + (s.sourceDurationSec || 4), 0));
+      const estSec = Math.round(
+        scenes.reduce(
+          (acc, s) =>
+            acc +
+            estimateSceneRenderedDurationSec(s, {
+              voiceRate: activeProject.voiceRate,
+              clipPlaybackRate: activeProject.clipPlaybackRate,
+              language: activeProject.dubbingVariant || activeProject.preferLang,
+              narrationEnabled: activeProject.narrationEnabled,
+            }),
+          0
+        )
+      );
       const hook = rendered?.tiktokHook || meta?.hookTitle || social?.tiktokHook || `Parte ${partNumber}`;
       const description = rendered?.tiktokCaption || social?.tiktokCaption || '';
       const hashtags = rendered?.tiktokHashtags || social?.tiktokHashtags || [];

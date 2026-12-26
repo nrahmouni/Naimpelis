@@ -1,4 +1,7 @@
-import { buildCineStudioV3MinimalExample } from './cineStudioV3.ts';
+import {
+  buildCineStudioV3MinimalExample,
+  computeCineStudioPartDurationBudget,
+} from './cineStudioV3.ts';
 
 type ExampleOptions = NonNullable<Parameters<typeof buildCineStudioV3MinimalExample>[0]>;
 
@@ -24,6 +27,13 @@ export function buildTokenLabStudioPrompt(
 ): string {
   const subtitles = sampleTimedSubtitles(srt);
   const example = buildCineStudioV3MinimalExample(options);
+  const targetPartSec = options.targetPartDurationSec ?? 55;
+  const budget = computeCineStudioPartDurationBudget({
+    targetDurationSec: targetPartSec,
+    targetNarrationRatio: options.targetNarrationRatio ?? 0.78,
+    exportProfile: options.exportProfile,
+    language: options.dubbingVariant || options.lang,
+  });
   const structure = {
     schemaVersion: example.schemaVersion,
     movie: example.movie,
@@ -31,12 +41,22 @@ export function buildTokenLabStudioPrompt(
     language: example.language,
     sourceReference: options.durationMs ? example.sourceReference : { mode: 'srt_only_limited' },
     style: example.style,
-    voice: { voiceId: example.voice?.voiceId },
+    voice: { voiceId: example.voice?.voiceId, speed: budget.recommendedVoiceSpeed },
     captions: { style: options.captionPreset },
-    export: { exportProfile: options.exportProfile, hideMovieTitleInSeo: options.hideMovieTitleInSeo },
+    export: {
+      exportProfile: options.exportProfile,
+      qualityProfile: 'balanced',
+      fps: 30,
+      hideMovieTitleInSeo: options.hideMovieTitleInSeo,
+    },
     parts: options.partCount ? [{
-      part: 1, hookTitle: 'Gancho', targetDuration: options.targetPartDurationSec,
-      segments: [{ id: 'p1_s1', type: 'narrator', text: 'Narración', visuals: [{ start: 'HH:MM:SS.mmm', end: 'HH:MM:SS.mmm' }] }],
+      part: 1,
+      hookTitle: 'Gancho',
+      targetDuration: targetPartSec,
+      segments: [
+        { id: 'p1_s1', type: 'narrator', text: 'Narración', visuals: [{ start: 'HH:MM:SS.mmm', end: 'HH:MM:SS.mmm' }] },
+        { id: 'p1_s2', type: 'clip', start: 'HH:MM:SS.mmm', end: 'HH:MM:SS.mmm', dialogue: 'Diálogo real' },
+      ],
       cliffhanger: 'Cierre',
     }] : [],
     ...(options.viralClipCount ? { viralClips: [{
@@ -46,10 +66,11 @@ export function buildTokenLabStudioPrompt(
   };
   return [
     'Crea un borrador CineStudio V3. El ejemplo define los campos y el estilo. Sustituye todo su contenido de muestra por contenido del título indicado.',
-    'Devuelve solo JSON válido y compacto, en una línea. Utiliza únicamente los campos del ejemplo. No añadas metadatos de cámara, verificación, SEO, subtítulos ni explicaciones. Usa como máximo dos segmentos de narración por parte y dos ventanas por cada clip. Escribe la narración completa, con una extensión proporcional a la duración solicitada.',
-    'Cada parte necesita un gancho inmediato, una progresión clara y un cierre. Los clips deben entenderse por separado. No inventes diálogos, identificadores de fotograma ni verificación visual.',
-    'Ancla los recortes a los tiempos disponibles en los subtítulos. Si falta evidencia, marca el recorte para revisión. Completa el guion sin agregar escenas fuera de la duración conocida.',
-    'Partes solicitadas: ' + options.partCount + '. Duración por parte: ' + options.targetPartDurationSec + ' s.',
+    'Devuelve solo JSON válido y compacto, en una línea. Utiliza únicamente los campos del ejemplo. No añadas metadatos de cámara, verificación, SEO ni explicaciones.',
+    `REGLA OBLIGATORIA DE DURACIÓN MÍNIMA: cada parte debe durar MÍNIMO ${budget.minDurationSec} s (objetivo ideal ${budget.idealMinSec}–${budget.idealMaxSec} s, NUNCA menos de ${budget.minDurationSec} s). Incluye entre 4 y 7 segmentos de narración (total ${budget.minWords}–${budget.maxWords} palabras por parte) intercalados con 2–3 bloques "clip" con diálogo original (3–5 s cada uno). La suma de todos los planos visuals[] + clips de cada parte DEBE ser >= ${budget.minDurationSec} s.`,
+    'Cada parte necesita un gancho inmediato (0–2 s), progresión en causa-efecto y un cierre tenso. Los clips virales deben entenderse por separado y sumar al menos la duración solicitada. No inventes diálogos, identificadores de fotograma ni verificación visual.',
+    'Ancla los recortes a los tiempos disponibles en los subtítulos. Completa el guion sin agregar escenas fuera de la duración conocida.',
+    'Partes solicitadas: ' + options.partCount + '. Duración MÍNIMA por parte: ' + budget.minDurationSec + ' s (' + budget.minWords + '–' + budget.maxWords + ' palabras/parte).',
     'Clips solicitados: ' + options.viralClipCount + '. Duración por clip: ' + options.viralClipDurationSec + ' s.',
     options.spoilerFree ? 'Evita spoilers importantes.' : '',
     'Ejemplo de estructura V3: ' + JSON.stringify(structure),

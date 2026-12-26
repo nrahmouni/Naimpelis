@@ -363,6 +363,8 @@ export interface CineStudioSceneClip {
   narrationAudioUrl?: string;
   narrationDurationSec?: number;
   narrationDelaySec?: number;
+  minRenderedDurationSec?: number;
+  voiceAtempoOverride?: number;
   keepOriginalDialogue: boolean;
   originalVolume: number;
   focalPanRatio: number;
