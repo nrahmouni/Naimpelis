@@ -30,3 +30,18 @@ it('rejects truncated output before it reaches the editor', async () => {
   await expect(generateTokenLabStudioScript('Genera un guion', new AbortController().signal))
     .rejects.toThrow('guion incompleto');
 });
+
+it('uses a bounded model fallback on a temporary upstream failure', async () => {
+  vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'test-key');
+  vi.stubEnv('CINESTUDIO_TOKENLAB_MODEL', '');
+  const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
+  const upstream = vi.fn()
+    .mockResolvedValueOnce(Response.json({}, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: script } }] }));
+  vi.stubGlobal('fetch', upstream);
+  expect(await generateTokenLabStudioScript('Genera un guion', new AbortController().signal)).toBe(script);
+  expect(upstream.mock.calls.map(([, options]) => JSON.parse(options.body))).toEqual([
+    expect.objectContaining({ model: 'Qwen3.8-27B', max_tokens: 6144 }),
+    expect.objectContaining({ model: 'Gemma-4-31B-IT', max_tokens: 6144 }),
+  ]);
+});
