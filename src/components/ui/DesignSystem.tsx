@@ -374,13 +374,13 @@ export function SegmentedControl<T extends string>({
               compact
                 ? 'flex-none min-h-11 px-3.5 py-2 rounded-lg text-[13px] sm:text-sm font-medium gap-1.5 whitespace-nowrap'
                 : 'flex-1 min-w-0 overflow-hidden min-h-11 px-2 sm:px-3.5 py-2 rounded-lg text-[12px] sm:text-sm font-medium gap-1 whitespace-nowrap'
-            } ${isActive ? 'text-zinc-950 !font-bold' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
+            } ${isActive ? 'text-white !font-bold' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}
           >
             {isActive && (
               <motion.span
                 layoutId={reduceMotion ? undefined : pillId}
                 transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 36, mass: 0.8 }}
-                className="absolute inset-0 rounded-lg bg-white pointer-events-none"
+                className="absolute inset-0 rounded-full bg-white/[0.16] border border-white/30 shadow-[inset_0_1px_0_rgba(255,255,255,0.36),0_4px_14px_rgba(0,0,0,0.32)] pointer-events-none"
                 aria-hidden="true"
               />
             )}
@@ -390,7 +390,7 @@ export function SegmentedControl<T extends string>({
               {option.badge !== undefined && option.badge !== 0 && option.badge !== '0' && (
                 <span
                   className={`text-[10px] font-mono font-bold leading-none tabular-nums shrink-0 ${
-                    isActive ? 'text-zinc-600' : 'text-zinc-500'
+                    isActive ? 'text-white/85' : 'text-zinc-400'
                   }`}
                 >
                   · {option.badge}

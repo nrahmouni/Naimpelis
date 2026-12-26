@@ -509,7 +509,7 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-mobile-navigation {
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.025) 48%, rgba(156, 208, 255, 0.045) 100%),
-    var(--mg-fill-dock) !important;
+    rgba(10, 12, 20, 0.78) !important;
   -webkit-backdrop-filter: var(--mg-backdrop-dock) !important;
   backdrop-filter: var(--mg-backdrop-dock) !important;
   border: 1px solid rgba(255, 255, 255, 0.22) !important;
@@ -517,6 +517,14 @@ header.rtv-premium-header[data-scrolled="true"] {
     inset 0 1.25px 0 rgba(255, 255, 255, 0.34),
     inset 0 -1px 0 rgba(156, 208, 255, 0.15),
     0 18px 46px rgba(0, 0, 0, 0.68) !important;
+}
+
+.rtv-premium-bottom-nav :is(button, a) {
+  color: rgba(226, 232, 248, 0.80);
+}
+
+.rtv-premium-bottom-nav :is(button, a):is([aria-current="page"], [data-selected="true"]) {
+  color: #ffffff !important;
 }
 
 @media (max-width: 767px) {
@@ -616,19 +624,44 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-segmented [role="tab"] {
   border-radius: 9999px !important;
   border: 1px solid transparent;
+  color: rgba(228, 233, 248, 0.82) !important;
+}
+
+.rtv-segmented button:hover:not(:disabled),
+.rtv-segmented [role="tab"]:hover:not(:disabled) {
+  color: #ffffff !important;
+}
+
+/* Sliding motion.span indicator inside SegmentedControl — true frosted liquid glass (never opaque white behind white text) */
+.rtv-segmented :is(button, [role="tab"]) > span[aria-hidden="true"] {
+  background:
+    linear-gradient(168deg, rgba(167, 139, 250, 0.34) 0%, rgba(255, 255, 255, 0.16) 52%, rgba(125, 211, 252, 0.14) 100%),
+    rgba(24, 20, 44, 0.74) !important;
+  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+  border-radius: 9999px !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.44),
+    inset 0 -1px 0 rgba(156, 208, 255, 0.18),
+    0 4px 14px rgba(0, 0, 0, 0.38) !important;
 }
 
 .rtv-segmented button[aria-pressed="true"],
 .rtv-segmented button[aria-selected="true"],
 .rtv-segmented [role="tab"][aria-selected="true"] {
-  background:
-    linear-gradient(170deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0.10) 100%) !important;
-  border: 1px solid rgba(255, 255, 255, 0.30) !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.40),
-    inset 0 -1px 0 rgba(156, 208, 255, 0.14),
-    0 4px 14px rgba(0, 0, 0, 0.36) !important;
   color: #ffffff !important;
+}
+
+.rtv-segmented button[aria-pressed="true"]:not(:has(> span[aria-hidden="true"])),
+.rtv-segmented button[aria-selected="true"]:not(:has(> span[aria-hidden="true"])),
+.rtv-segmented [role="tab"][aria-selected="true"]:not(:has(> span[aria-hidden="true"])) {
+  background:
+    linear-gradient(168deg, rgba(167, 139, 250, 0.34) 0%, rgba(255, 255, 255, 0.16) 52%, rgba(125, 211, 252, 0.14) 100%),
+    rgba(24, 20, 44, 0.74) !important;
+  border: 1px solid rgba(255, 255, 255, 0.34) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.44),
+    inset 0 -1px 0 rgba(156, 208, 255, 0.18),
+    0 4px 14px rgba(0, 0, 0, 0.38) !important;
 }
 
 .rtv-segmented button:active:not(:disabled),
@@ -701,6 +734,7 @@ header.rtv-premium-header[data-scrolled="true"] {
   backdrop-filter: var(--mg-backdrop-sm);
   border: 1px solid rgba(255, 255, 255, 0.26) !important;
   box-shadow: var(--mg-bevel-xs) !important;
+  color: #ffffff !important;
 }
 
 .rtv-home-content .rtv-home-world-card,
@@ -760,6 +794,15 @@ header.rtv-premium-header[data-scrolled="true"] {
   -webkit-backdrop-filter: var(--mg-backdrop-sm);
   backdrop-filter: var(--mg-backdrop-sm);
   border-radius: 9999px !important;
+  color: rgba(242, 245, 255, 0.92) !important;
+}
+
+.rtv-cine-toolbar > div:first-child button:is([aria-pressed="true"], [aria-selected="true"], [class*="bg-white"]) {
+  background:
+    linear-gradient(168deg, rgba(167, 139, 250, 0.34) 0%, rgba(255, 255, 255, 0.16) 55%, rgba(125, 211, 252, 0.14) 100%),
+    rgba(24, 20, 44, 0.74) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+  color: #ffffff !important;
 }
 
 .rtv-poster-tile .rtv-poster-art,
@@ -857,14 +900,16 @@ header.rtv-premium-header[data-scrolled="true"] {
   border: 1px solid rgba(255, 255, 255, 0.16) !important;
   box-shadow: var(--mg-bevel-xs) !important;
   border-radius: 9999px !important;
+  color: rgba(236, 240, 252, 0.90) !important;
 }
 
-.rtv-fixture-toolbar .rtv-fixture-competitions button[aria-pressed="true"],
-.rtv-match-tabs button[aria-selected="true"],
-.rtv-match-tabs button[aria-pressed="true"] {
+.rtv-fixture-toolbar .rtv-fixture-competitions button:is([aria-pressed="true"], [aria-selected="true"], [class*="bg-white"]),
+.rtv-fixture-date button:is([aria-pressed="true"], [aria-selected="true"], [class*="bg-white"]),
+.rtv-match-tabs button:is([aria-selected="true"], [aria-pressed="true"], [class*="bg-white"]) {
   background:
-    linear-gradient(170deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.10) 100%) !important;
-  border-color: rgba(255, 255, 255, 0.32) !important;
+    linear-gradient(168deg, rgba(167, 139, 250, 0.34) 0%, rgba(255, 255, 255, 0.16) 55%, rgba(125, 211, 252, 0.14) 100%),
+    rgba(24, 20, 44, 0.74) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
   color: #ffffff !important;
 }
 
@@ -882,14 +927,15 @@ header.rtv-premium-header[data-scrolled="true"] {
 }
 
 .rtv-track-row,
-.rtv-music-action-grid button,
-.rtv-song-controls button {
+.rtv-music-action-grid button:not(.rtv-cta-primary):not(.rtv-music-play-button),
+.rtv-song-controls button:not(.rtv-cta-primary):not(.rtv-music-play-button) {
   background:
     linear-gradient(155deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.015) 100%),
     rgba(16, 18, 28, 0.48) !important;
   border: 1px solid rgba(255, 255, 255, 0.13) !important;
   box-shadow: var(--mg-bevel-xs);
   border-radius: 14px !important;
+  color: rgba(244, 246, 255, 0.94) !important;
 }
 
 .rtv-music-player-bar {
@@ -937,9 +983,9 @@ header.rtv-premium-header[data-scrolled="true"] {
 .rtv-trailer-counter,
 .rtv-trailer-toast,
 .rtv-trailer-empty,
-.rtv-trailer-cta button,
+.rtv-trailer-cta button:not(.rtv-cta-primary),
 .rtv-trailer-video > button,
-.rtv-trailer-recovery button {
+.rtv-trailer-recovery button:not(.rtv-cta-primary) {
   background:
     linear-gradient(160deg, rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.04) 100%),
     rgba(12, 14, 22, 0.54) !important;
@@ -947,6 +993,7 @@ header.rtv-premium-header[data-scrolled="true"] {
   backdrop-filter: var(--mg-backdrop-chrome) !important;
   border: 1px solid rgba(255, 255, 255, 0.24) !important;
   box-shadow: var(--mg-bevel-sm) !important;
+  color: #ffffff !important;
 }
 
 /* ---------- 9. Más Hub, Perfil, Ajustes, Search, Sheets, Modals & Form Controls ---------- */
@@ -995,12 +1042,21 @@ header.rtv-premium-header[data-scrolled="true"] {
   box-shadow: var(--mg-bevel-xs) !important;
 }
 
-.rtv-settings-nav button[aria-selected="true"],
-.rtv-settings-nav button[aria-current="true"],
-.rtv-source-filters button[aria-pressed="true"] {
+.rtv-settings-nav button,
+.rtv-source-filters button,
+.rtv-source-list button,
+.rtv-query-grid > button {
+  color: rgba(238, 242, 254, 0.90) !important;
+}
+
+.rtv-settings-nav button:is([aria-selected="true"], [aria-current="true"], [class*="bg-white"]),
+.rtv-source-filters button:is([aria-pressed="true"], [aria-selected="true"], [class*="bg-white"]),
+.rtv-source-list button:is([aria-pressed="true"], [aria-selected="true"], [class*="bg-white"]) {
   background:
-    linear-gradient(165deg, rgba(255, 255, 255, 0.24) 0%, rgba(167, 139, 250, 0.12) 100%) !important;
-  border-color: rgba(255, 255, 255, 0.30) !important;
+    linear-gradient(168deg, rgba(167, 139, 250, 0.34) 0%, rgba(255, 255, 255, 0.16) 55%, rgba(125, 211, 252, 0.14) 100%),
+    rgba(24, 20, 44, 0.74) !important;
+  border-color: rgba(255, 255, 255, 0.34) !important;
+  color: #ffffff !important;
 }
 
 .rtv-command-search {
@@ -1046,8 +1102,13 @@ header.rtv-premium-header[data-scrolled="true"] {
 
 [role="switch"] {
   background: rgba(18, 20, 32, 0.52) !important;
-  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
   box-shadow: var(--mg-bevel-xs);
+}
+
+[role="switch"][aria-checked="true"] {
+  background: linear-gradient(165deg, rgba(167, 139, 250, 0.85) 0%, rgba(124, 58, 237, 0.90) 100%) !important;
+  border-color: rgba(221, 214, 254, 0.55) !important;
 }
 
 /* ---------- 10. Full Video Player Optical Liquid-Glass Controls ---------- */
@@ -1081,8 +1142,8 @@ header.rtv-premium-header[data-scrolled="true"] {
 
 .rtv-player-osd-actions > button,
 .rtv-player-dock-actions > button,
-.rtv-tuning-copy > button,
-.rtv-recovery [role="alert"] button {
+.rtv-tuning-copy > button:not(.rtv-cta-primary),
+.rtv-recovery [role="alert"] button:not(.rtv-cta-primary) {
   background:
     linear-gradient(165deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.04) 100%),
     rgba(12, 14, 24, 0.52) !important;
@@ -1091,6 +1152,7 @@ header.rtv-premium-header[data-scrolled="true"] {
   border: 1px solid rgba(255, 255, 255, 0.24) !important;
   box-shadow: var(--mg-bevel-xs) !important;
   border-radius: 9999px !important;
+  color: #ffffff !important;
 }
 
 .rtv-player-osd-actions > button:hover:not(:disabled),
@@ -1270,6 +1332,29 @@ body > div[class*="fixed"] > div[class*="rounded-"][class*="border"][class*="bg-
     radial-gradient(46% 38% at 88% 12%, rgba(56, 152, 224, 0.16) 0%, transparent 68%),
     radial-gradient(52% 40% at 52% 94%, rgba(167, 139, 250, 0.14) 0%, transparent 72%),
     linear-gradient(180deg, #f6f7fc 0%, #eaedf6 100%);
+}
+
+:root[data-theme="light"] .rtv-segmented,
+:root[data-theme="daylight"] .rtv-segmented {
+  background: rgba(255, 255, 255, 0.72) !important;
+  border-color: rgba(15, 17, 23, 0.14) !important;
+}
+
+:root[data-theme="light"] .rtv-segmented :is(button, [role="tab"]),
+:root[data-theme="daylight"] .rtv-segmented :is(button, [role="tab"]) {
+  color: rgba(17, 20, 32, 0.72) !important;
+}
+
+:root[data-theme="light"] .rtv-segmented :is(button, [role="tab"]):is([aria-pressed="true"], [aria-selected="true"]),
+:root[data-theme="daylight"] .rtv-segmented :is(button, [role="tab"]):is([aria-pressed="true"], [aria-selected="true"]) {
+  color: #0b0d15 !important;
+}
+
+:root[data-theme="light"] .rtv-segmented :is(button, [role="tab"]) > span[aria-hidden="true"],
+:root[data-theme="daylight"] .rtv-segmented :is(button, [role="tab"]) > span[aria-hidden="true"] {
+  background: linear-gradient(180deg, #ffffff 0%, rgba(238, 241, 252, 0.96) 100%) !important;
+  border-color: rgba(15, 17, 23, 0.16) !important;
+  box-shadow: 0 4px 12px rgba(15, 17, 23, 0.10) !important;
 }
 
 /* ---------- 15. High Contrast, Reduced Transparency, Lite & Reduced Motion ---------- */
