@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  ChevronUp,
   Globe,
   Moon,
   PictureInPicture2,
@@ -146,8 +147,10 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   hasMatchContext = false,
   videoRef,
 }) => {
-  useFocusTrap(isOpen, onClose, proMenuRef);
+  useFocusTrap(isOpen && inStageFullscreen, onClose, proMenuRef);
   const [activeAudioPreset, setActiveAudioPreset] = useState<PlayerAudioPresetId>('flat');
+  const [inlineMounted, setInlineMounted] = useState<boolean>(isOpen && !inStageFullscreen);
+  const [inlineExpanded, setInlineExpanded] = useState<boolean>(isOpen && !inStageFullscreen);
 
   const handleSelectAudioPreset = (presetId: PlayerAudioPresetId) => {
     setActiveAudioPreset(presetId);
@@ -315,7 +318,44 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
   };
 
   useEffect(() => {
+    if (inStageFullscreen) {
+      setInlineMounted(false);
+      setInlineExpanded(false);
+      return;
+    }
+    if (isOpen) {
+      setInlineMounted(true);
+      let raf2 = 0;
+      const raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(() => {
+          setInlineExpanded(true);
+        });
+      });
+      return () => {
+        window.cancelAnimationFrame(raf1);
+        if (raf2) window.cancelAnimationFrame(raf2);
+      };
+    }
+    setInlineExpanded(false);
+    const timer = window.setTimeout(() => {
+      setInlineMounted(false);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, inStageFullscreen]);
+
+  useEffect(() => {
     if (!isOpen) return;
+    if (!inStageFullscreen) {
+      const handleKeyDown = (ev: KeyboardEvent) => {
+        if (ev.key === 'Escape') {
+          onCloseRef.current();
+        }
+      };
+      document.addEventListener('keydown', handleKeyDown);
+      return () => {
+        document.removeEventListener('keydown', handleKeyDown);
+      };
+    }
     const handlePointerDownOutside = (ev: PointerEvent) => {
       const target = ev.target as HTMLElement | null;
       if (target?.closest?.('[data-pro-settings-trigger="true"]')) {
@@ -332,44 +372,33 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
       window.clearTimeout(id);
       document.removeEventListener('pointerdown', handlePointerDownOutside);
     };
-  }, [isOpen, proMenuRef]);
+  }, [isOpen, inStageFullscreen, proMenuRef]);
 
-  if (!isOpen) return null;
+  if (inStageFullscreen ? !isOpen : !inlineMounted) return null;
   const t = UI_COPY[lang];
 
-  return (
-    <div
-      onClick={(e) => {
-        e.stopPropagation();
-        onClose();
-      }}
-      className={`${
-        inStageFullscreen
-          ? 'absolute inset-0 z-[150] bg-black/50  flex items-end justify-end p-2.5 sm:p-4 pl-[max(0.65rem,env(safe-area-inset-left))] pr-[max(0.65rem,env(safe-area-inset-right))] pb-[max(0.65rem,env(safe-area-inset-bottom))]'
-          : 'fixed inset-0 z-[260] bg-black/35 flex items-end justify-end p-2.5 sm:p-4 pl-[max(0.65rem,env(safe-area-inset-left))] pr-[max(0.65rem,env(safe-area-inset-right))] pb-[max(0.65rem,env(safe-area-inset-bottom))]'
-      } pointer-events-auto animate-fade-in`}
-    >
+  const panelBody = (
       <div
         ref={proMenuRef}
-        role="dialog"
-        data-tv-modal="true"
-        aria-modal="true"
+        role={inStageFullscreen ? 'dialog' : 'region'}
+        data-tv-modal={inStageFullscreen ? 'true' : undefined}
+        aria-modal={inStageFullscreen ? 'true' : undefined}
         aria-labelledby="naim-player-pro-settings-title"
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-        className={`rtv-settings-sheet pointer-events-auto rounded-3xl bg-[#0B0B10]/98 backdrop-blur-2xl ring-1 ring-white/[0.08] shadow-[0_24px_64px_rgba(0,0,0,0.92)] overflow-hidden flex flex-col animate-sheet-up sm:animate-scale-in outline-none ${
+        tabIndex={inStageFullscreen ? -1 : undefined}
+        onClick={inStageFullscreen ? (e) => e.stopPropagation() : undefined}
+        className={`rtv-settings-sheet pointer-events-auto overflow-hidden flex flex-col outline-none ${
           inStageFullscreen
-            ? 'w-[min(420px,calc(100%-0.5rem))] max-h-[calc(100%-0.75rem)] sm:max-h-[86%]'
-            : 'w-[min(480px,calc(100vw-1.25rem))] max-h-[min(82vh,680px)]'
+            ? 'rounded-3xl bg-[#0B0B10]/98 backdrop-blur-2xl ring-1 ring-white/[0.08] shadow-[0_24px_64px_rgba(0,0,0,0.92)] animate-sheet-up sm:animate-scale-in w-[min(420px,calc(100%-0.5rem))] max-h-[calc(100%-0.75rem)] sm:max-h-[86%]'
+            : 'rtv-settings-inline w-full rounded-2xl sm:rounded-3xl bg-[#0D101B]/95 ring-1 ring-white/[0.14] shadow-[0_18px_46px_rgba(0,0,0,0.68)]'
         }`}
       >
-        <div className="px-4 py-3.5 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
+        <div className="px-4 py-3 border-b border-white/[0.08] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-xl bg-[#9146FF]/18 flex items-center justify-center text-[#C4B5FD] shrink-0">
+            <div className="w-7 h-7 rounded-xl bg-[#9146FF]/22 border border-[#A78BFA]/30 flex items-center justify-center text-[#C4B5FD] shrink-0">
               <SlidersHorizontal className="w-3.5 h-3.5" />
             </div>
             <div className="min-w-0">
-              <h3 id="naim-player-pro-settings-title" className="text-base font-display font-bold text-white tracking-tight leading-snug">
+              <h3 id="naim-player-pro-settings-title" className="text-sm sm:text-base font-display font-bold text-white tracking-tight leading-snug truncate">
                 {pickLang(lang, {
                   es: 'Ajustes rápidos',
                   ca: 'Ajustos ràpids',
@@ -383,15 +412,29 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
             type="button"
             data-tv-focusable="true"
             data-tv-close="true"
-            onClick={onClose}
-            className="min-w-10 min-h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] flex items-center justify-center text-zinc-300 hover:text-white cursor-pointer shrink-0 transition-colors tv-focus-ring"
-            aria-label={t.closeModal}
+            onClick={() => {
+              triggerHaptic('light');
+              onClose();
+            }}
+            className="min-h-9 px-2.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.12] flex items-center justify-center gap-1 text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer shrink-0 transition-colors tv-focus-ring"
+            aria-label={inStageFullscreen ? t.closeModal : pickLang(lang, { es: 'Replegar ajustes', ca: 'Replegar ajustos', en: 'Collapse settings' })}
           >
-            <X className="w-4 h-4" />
+            {inStageFullscreen ? (
+              <X className="w-4 h-4" />
+            ) : (
+              <>
+                <span className="hidden sm:inline">{pickLang(lang, { es: 'Replegar', ca: 'Replegar', en: 'Hide' })}</span>
+                <ChevronUp className="w-4 h-4" />
+              </>
+            )}
           </button>
         </div>
 
-        <div className="p-4 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar space-y-4 pb-[max(0.65rem,env(safe-area-inset-bottom))] text-sm">
+        <div className={`p-3.5 sm:p-4 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar space-y-3.5 text-sm ${
+          inStageFullscreen
+            ? 'pb-[max(0.65rem,env(safe-area-inset-bottom))]'
+            : 'max-h-[min(64vh,540px)]'
+        }`}>
           {(() => {
             const canClipMp4 =
               (videoState.mode === 'hls' || videoState.mode === 'direct') &&
@@ -409,13 +452,14 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
               (canClipMp4 ? 1 : 0) +
               (canSummarizeMovie || canMatchDrive ? 1 : 0);
             if (actionCount === 0) return null;
+            const spanLastOnMobile = actionCount === 3 ? 'col-span-2 sm:col-span-1' : '';
             return (
               <div
                 className={`grid gap-2 ${
                   actionCount >= 4
                     ? 'grid-cols-2'
                     : actionCount === 3
-                      ? 'grid-cols-3'
+                      ? 'grid-cols-2 sm:grid-cols-3'
                       : 'grid-cols-2'
                 }`}
               >
@@ -426,7 +470,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       triggerHaptic('light');
                       onToggleCinemaMode();
                     }}
-                    className={`min-h-11 px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
+                    className={`min-w-0 min-h-11 px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
                       isCinemaMode
                         ? 'bg-amber-400/20 ring-1 ring-amber-400/45 text-amber-200'
                         : 'bg-[#14141B] hover:bg-[#1C1C26] text-zinc-200'
@@ -437,7 +481,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                     ) : (
                       <Moon className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                     )}
-                    <span>{pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' })}</span>
+                    <span className="truncate">{pickLang(lang, { es: 'Cine', ca: 'Cinema', en: 'Cinema' })}</span>
                   </button>
                 )}
 
@@ -448,14 +492,14 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       onTogglePiP(e);
                       onClose();
                     }}
-                    className={`min-h-11 px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
+                    className={`min-w-0 min-h-11 px-3 py-2 rounded-xl flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
                       isInPiP
                         ? 'bg-[#1E1633] ring-1 ring-[#9146FF]/60 text-white'
                         : 'bg-[#14141B] hover:bg-[#1C1C26] text-zinc-200'
                     }`}
                   >
                     <PictureInPicture2 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                    <span>PiP</span>
+                    <span className="truncate">PiP</span>
                   </button>
                 )}
 
@@ -467,11 +511,13 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       onClose();
                       onOpenInstantClip();
                     }}
-                    className="min-h-11 px-3 py-2 rounded-xl bg-[#1C152E] hover:bg-[#271D40] text-white flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                    className={`min-w-0 min-h-11 px-3 py-2 rounded-xl bg-[#1C152E] hover:bg-[#271D40] text-white flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${
+                      !canSummarizeMovie && !canMatchDrive ? spanLastOnMobile : ''
+                    }`}
                     title="Crear Clip MP4 (Gol o momento favorito)"
                   >
                     <Scissors className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
-                    <span>{pickLang(lang, { es: 'Clip MP4', ca: 'Clip MP4', en: 'Clip MP4' })}</span>
+                    <span className="truncate">{pickLang(lang, { es: 'Clip MP4', ca: 'Clip MP4', en: 'Clip MP4' })}</span>
                   </button>
                 )}
 
@@ -501,11 +547,11 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       });
                       useAppStore.getState().setActiveWorld('cinestudio');
                     }}
-                    className="min-h-11 px-2 py-1 rounded-xl border bg-gradient-to-r from-[#9146FF]/25 to-[#38BDF8]/20 hover:from-[#9146FF]/40 hover:to-[#38BDF8]/35 border-[#A78BFA]/50 text-[#E9D5FF] flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                    className={`min-w-0 min-h-11 px-3 py-2 rounded-xl border bg-gradient-to-r from-[#9146FF]/25 to-[#38BDF8]/20 hover:from-[#9146FF]/40 hover:to-[#38BDF8]/35 border-[#A78BFA]/50 text-[#E9D5FF] flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${spanLastOnMobile}`}
                     title="Abrir esta película en CineStudio Pro"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-[#C4B5FD] shrink-0" />
-                    <span>CineStudio Pro</span>
+                    <span className="truncate">CineStudio Pro</span>
                   </button>
                 )}
 
@@ -517,11 +563,11 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       onClose();
                       useAppStore.getState().setActiveWorld('drive');
                     }}
-                    className="min-h-11 px-2 py-1 rounded-xl border bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-400/45 text-emerald-200 flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer whitespace-nowrap"
+                    className={`min-w-0 min-h-11 px-3 py-2 rounded-xl border bg-emerald-500/20 hover:bg-emerald-500/35 border-emerald-400/45 text-emerald-200 flex items-center justify-center gap-1.5 text-xs font-semibold transition-all active:scale-95 cursor-pointer ${spanLastOnMobile}`}
                     title="Abrir Mi Google Drive · Goles y Resúmenes de Partidos"
                   >
                     <Trophy className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                    <span>{pickLang(lang, { es: 'Mi Drive', ca: 'El meu Drive', en: 'My Drive' })}</span>
+                    <span className="truncate">{pickLang(lang, { es: 'Mi Drive', ca: 'El meu Drive', en: 'My Drive' })}</span>
                   </button>
                 )}
               </div>
@@ -567,7 +613,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                             type="button"
                             onClick={() => {
                               onQuickLanguageSwitch(lBtn.code);
-                              onClose();
+                              if (inStageFullscreen) onClose();
                             }}
                             className={`min-h-11 px-2 rounded-lg text-xs font-semibold cursor-pointer active:scale-95 transition-all border inline-flex items-center justify-center gap-1.5 ${
                               isCurrent
@@ -631,7 +677,7 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
                       });
                     }
                     onSelectTrack(nextIdx, currentTime);
-                    onClose();
+                    if (inStageFullscreen) onClose();
                   }}
                   className="w-full min-h-[36px] px-3 rounded-lg bg-[#26262C] border border-white/15 text-xs font-semibold text-white outline-none cursor-pointer"
                 >
@@ -1307,6 +1353,36 @@ export const PlayerProSettingsModal: React.FC<PlayerProSettingsModalProps> = ({
             )}
           </div>
         </div>
+      </div>
+  );
+
+  if (inStageFullscreen) {
+    return (
+      <div
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose();
+        }}
+        className="absolute inset-0 z-[150] bg-black/50 flex items-end justify-end p-2.5 sm:p-4 pl-[max(0.65rem,env(safe-area-inset-left))] pr-[max(0.65rem,env(safe-area-inset-right))] pb-[max(0.65rem,env(safe-area-inset-bottom))] pointer-events-auto animate-fade-in"
+      >
+        {panelBody}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      id="naim-player-pro-settings-panel"
+      aria-hidden={!isOpen}
+      data-settings-inline-open={inlineExpanded ? 'true' : 'false'}
+      className={`grid transition-[grid-template-rows,opacity,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        inlineExpanded
+          ? 'grid-rows-[1fr] opacity-100 mt-2.5 mb-2'
+          : 'grid-rows-[0fr] opacity-0 mt-0 mb-0 pointer-events-none'
+      }`}
+    >
+      <div className="overflow-hidden min-h-0 px-2.5 sm:px-5">
+        {panelBody}
       </div>
     </div>
   );

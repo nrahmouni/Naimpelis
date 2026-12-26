@@ -587,7 +587,7 @@
 
   /* ---- 81–90 · Modals, Sheets, Search, Forms & Toasts ---- */
   :root:not([data-lite="true"]) .rtv-profile-hub,
-  :root:not([data-lite="true"]) .rtv-settings-sheet,
+  :root:not([data-lite="true"]) .rtv-settings-sheet:not(.rtv-settings-inline),
   :root:not([data-lite="true"]) .rtv-series-sheet,
   :root:not([data-lite="true"]) .rtv-source-sheet,
   :root:not([data-lite="true"]) .cs-sheet {

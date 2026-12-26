@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Cast, Globe, MessageCircle, MoreHorizontal, Play, Radio, Settings, Share2, Sparkles, Trophy, Tv, Users } from 'lucide-react';
+import { Cast, ChevronDown, Globe, MessageCircle, MoreHorizontal, Play, Radio, Settings, Share2, Sparkles, Trophy, Tv, Users } from 'lucide-react';
 import { useBackInterceptor } from '../../lib/backInterceptor';
 import { useFocusTrap } from '../../utils/useFocusTrap';
 import { useAppStore } from '../../store/useAppStore';
@@ -46,6 +46,7 @@ interface PlayerBottomControlStripProps {
   onToggleFloatingChat?: () => void;
   onToggleBatterySaverTvMode: () => void;
   onDirectCastToTv: () => void;
+  proMenuOpen?: boolean;
   onOpenProMenu: () => void;
   onOpenInstantClip?: () => void;
   visualStatusByUrl?: Record<string, VisualStatusEntry>;
@@ -82,6 +83,7 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
   onToggleFloatingChat,
   onToggleBatterySaverTvMode,
   onDirectCastToTv,
+  proMenuOpen = false,
   onOpenProMenu,
   onOpenInstantClip,
   visualStatusByUrl,
@@ -159,7 +161,9 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
               subtitleFileInputRef={subtitleFileInputRef}
               onSelectTrack={onSelectTrack}
               onSelectExternalServer={onSelectExternalServer}
-              onOpenProMenu={onOpenProMenu}
+              onOpenProMenu={() => {
+                if (!proMenuOpen) onOpenProMenu();
+              }}
             />
           ) : videoState.isLive && videoState.tracks.length > 1 ? (
             <LiveSignalSwitcher
@@ -438,17 +442,31 @@ export const PlayerBottomControlStrip: React.FC<PlayerBottomControlStripProps> =
 
           <button
             type="button"
+            data-pro-settings-trigger="true"
             onClick={() => {
               triggerHaptic('medium');
               onOpenProMenu();
             }}
+            aria-expanded={proMenuOpen}
+            aria-controls="naim-player-pro-settings-panel"
             aria-label={pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' })}
-            className="min-h-10 px-3.5 rounded-xl bg-[#141418] hover:bg-[#1C1C22] text-xs font-semibold text-white flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-colors"
+            className={`min-h-10 px-3 sm:px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 transition-all border ${
+              proMenuOpen
+                ? 'bg-[#9146FF]/28 hover:bg-[#9146FF]/38 border-[#A78BFA]/55 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28)]'
+                : 'bg-[#141418] hover:bg-[#1C1C22] border-white/[0.1] text-white'
+            }`}
           >
-            <Settings size={17} aria-hidden="true"/>
+            <Settings size={16} aria-hidden="true" className={proMenuOpen ? 'text-[#DDD6FE]' : undefined} />
             <span className="hidden min-[380px]:inline">
               {pickLang(lang, { es: 'Ajustes', ca: 'Ajustos', en: 'Settings' })}
             </span>
+            <ChevronDown
+              size={14}
+              aria-hidden="true"
+              className={`transition-transform duration-300 ease-out shrink-0 ${
+                proMenuOpen ? 'rotate-180 text-[#DDD6FE]' : 'text-zinc-400'
+              }`}
+            />
           </button>
         </div>
       </div>

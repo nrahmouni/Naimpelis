@@ -610,14 +610,14 @@ export const EntryHomeScreen: React.FC<EntryHomeScreenProps> = ({
                     }}
                     className="scroll-snap-item w-[238px] sm:w-[292px] shrink-0 rounded-2xl bg-[#0D0D13] hover:bg-[#15151E] border border-white/[0.08] hover:border-white/[0.18] overflow-hidden text-left group active:scale-[0.96] transition-all cursor-pointer"
                   >
-                    <div className="relative aspect-video w-full bg-[#060609]">
+                    <div className="relative aspect-video w-full bg-[#060609] overflow-hidden">
                       <PosterImage
                         src={item.backdrop || item.poster}
                         alt={item.title}
                         aspect="video"
                         priority={index === 0}
                         fallbackTitle={item.title}
-                        imgClassName="sm:group-hover:scale-105 transition-transform duration-300"
+                        imgClassName="object-cover object-[center_20%] sm:group-hover:scale-105 transition-transform duration-300"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent" />
                       <span className="absolute inset-0 flex items-center justify-center opacity-85 group-hover:opacity-100 transition-opacity">

@@ -111,7 +111,9 @@ export const PosterImage: React.FC<PosterImageProps> = React.memo(({
             setStatus((prev) => (prev === 'loaded' ? prev : 'loaded'));
           }}
           onError={() => setStatus((prev) => (prev === 'error' ? prev : 'error'))}
-          className={`w-full h-full transition-opacity duration-300 ease-out ${imgClassName} ${
+          className={`w-full h-full ${
+            /\bobject-(contain|fill|none|scale-down|cover)\b/.test(imgClassName) ? '' : 'object-cover '
+          }transition-opacity duration-300 ease-out ${imgClassName} ${
             status === 'loaded' ? 'opacity-100' : 'opacity-0'
           }`}
         />

@@ -122,8 +122,8 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
   const [showProMenu, setShowProMenu] = useState<boolean>(false);
   const [dvrRange, setDvrRange] = useState<{ start: number; end: number } | null>(null);
   const proMenuRef = useRef<HTMLDivElement | null>(null);
-  useFocusTrap(showProMenu, () => setShowProMenu(false), proMenuRef);
   const isFullscreenLike = isFullscreen || isHorizontalFullscreen;
+  useFocusTrap(showProMenu && (isTvMode || isFullscreenLike), () => setShowProMenu(false), proMenuRef);
   const {
     batterySaverTvMode,
     setBatterySaverTvMode,
@@ -844,7 +844,9 @@ export const NativeCinemaPlayer: React.FC<NativeCinemaPlayerProps> = ({
           onOpenControlledExternalWindow={openControlledExternalWindow}
           onOpenInCloudBrowser={onOpenInCloudBrowser} onToggleFloatingChat={onToggleFloatingChat}
           onToggleBatterySaverTvMode={() => setBatterySaverTvMode((v) => !v)}
-          onDirectCastToTv={handleDirectCastToTv} onOpenProMenu={() => setShowProMenu(true)}
+          onDirectCastToTv={handleDirectCastToTv}
+          proMenuOpen={showProMenu}
+          onOpenProMenu={() => setShowProMenu((prev) => !prev)}
           visualStatusByUrl={visualStatusByUrl}
           hasMatchContext={Boolean(matchContext)}
         />
