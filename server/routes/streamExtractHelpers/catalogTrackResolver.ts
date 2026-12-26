@@ -29,7 +29,7 @@ import { quarantineVodSourceUrl } from '../../services/vodSourceMapService.ts';
 import { recordVodHostOutcome } from '../../services/vodHostCircuitBreaker.ts';
 import { resolveDomainHeaderProfile } from '../proxies/domainHeaderProfiles.ts';
 import { prewarmVodHlsPipeline, setWarmRawManifest } from '../proxies/liveManifestWarmCache.ts';
-import { getVodSourceTier } from '../../services/trackRankingService.ts';
+import { getSeriesProviderPriority, getVodSourceTier } from '../../services/trackRankingService.ts';
 import { rememberVodIdentity } from '../../services/signalLearningEngine.ts';
 
 export interface SubtitleCandidateRecord {
@@ -231,6 +231,7 @@ export async function resolveOrderedCandidateTracks(opts: {
   maxResolveBudgetMs?: number;
   hardStopAt?: number;
   deadUrls?: Set<string>;
+  preferSeriesProviders?: boolean;
 }): Promise<ResolvedCandidateTracksResult | null> {
   const {
     orderedTracks,
@@ -431,34 +432,46 @@ export async function resolveOrderedCandidateTracks(opts: {
     return null;
   };
 
-  /**
-   * Resolves a batch of candidates concurrently and returns the instant ANY candidate succeeds
-   * (no longer waits for slow dead mirrors in the same batch to time out).
-   */
+  // Keep the first playable fallback while higher-priority providers finish probing.
   const raceBatchForFirstWinner = (batchIndices: number[]): Promise<CandidateWin | null> => {
     if (batchIndices.length === 0) return Promise.resolve(null);
+    const priority = (idx: number) => opts.preferSeriesProviders
+      ? getSeriesProviderPriority(orderedTracks[idx])
+      : 0;
     return new Promise<CandidateWin | null>((resolve) => {
       let cursor = 0;
-      let active = 0;
       let settled = false;
+      let best: CandidateWin | null = null;
+      let graceTimer: ReturnType<typeof setTimeout> | undefined;
+      const active = new Set<number>();
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(graceTimer);
+        resolve(best);
+      };
       const pump = () => {
         if (settled) return;
-        while (active < 4 && cursor < batchIndices.length && Date.now() < deadlineAt) {
-          const idx = batchIndices[cursor++];
-          active++;
+        while (active.size < 4 && cursor < batchIndices.length && Date.now() < deadlineAt) {
+          const idx = batchIndices[cursor];
+          cursor++;
+          if (best && priority(idx) >= priority(best.idx)) continue;
+          active.add(idx);
           void resolveSingleCandidate(idx, orderedTracks[idx]).then(result => {
-            if (!settled && result?.streamUrl) {
-              settled = true;
-              resolve(result);
-            }
+            if (settled || !result?.streamUrl) return;
+            if (!best || priority(idx) < priority(best.idx)) best = result;
+            if (priority(best.idx) === 0) return finish();
+            graceTimer ??= setTimeout(finish, Math.max(0, Math.min(900, deadlineAt - Date.now())));
           }).catch(() => undefined).finally(() => {
-            active--;
+            active.delete(idx);
             pump();
           });
         }
-        if (!active && !settled) {
-          settled = true;
-          resolve(null);
+        if (best) {
+          const bestPriority = priority(best.idx);
+          if (![...active].some(idx => priority(idx) < bestPriority)) finish();
+        } else if (active.size === 0) {
+          finish();
         }
       };
       pump();
@@ -476,6 +489,15 @@ export async function resolveOrderedCandidateTracks(opts: {
     const groups = [0, 1, 2].map(tier => orderedTracks.flatMap((track, idx) =>
       getLangScore(track.lang) === tierScore && getVodSourceTier(track) === tier ? [idx] : []));
     const indices = [...groups.flatMap(group => group.slice(0, 1)), ...groups.flatMap(group => group.slice(1))];
+    if (opts.preferSeriesProviders) {
+      const providers = [0, 1, 2, 3].map(priority =>
+        indices.filter(idx => getSeriesProviderPriority(orderedTracks[idx]) === priority)
+      );
+      indices.splice(0, indices.length,
+        ...providers.flatMap(group => group.slice(0, 1)),
+        ...providers.flatMap(group => group.slice(1))
+      );
+    }
     const winner = await raceBatchForFirstWinner(indices);
     if (winner) {
       primaryStreamUrl = winner.streamUrl;
@@ -542,6 +564,12 @@ export async function resolveOrderedCandidateTracks(opts: {
       if (resolvedTrack) {
         if (a.tr.id === resolvedTrack.id && b.tr.id !== resolvedTrack.id) return -1;
         if (b.tr.id === resolvedTrack.id && a.tr.id !== resolvedTrack.id) return 1;
+      }
+      if (opts.preferSeriesProviders) {
+        const langDiff = getLangScore(a.tr.lang) - getLangScore(b.tr.lang);
+        if (langDiff !== 0) return langDiff;
+        const providerDiff = getSeriesProviderPriority(a.tr) - getSeriesProviderPriority(b.tr);
+        if (providerDiff !== 0) return providerDiff;
       }
       const tierDiff = getVodSourceTier(a.tr) - getVodSourceTier(b.tr);
       if (tierDiff !== 0) return tierDiff;

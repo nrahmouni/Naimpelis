@@ -56,6 +56,7 @@ import {
 import { isPostgresReady, pgQuery } from '../../db/postgresClient.ts';
 import {
   getVodSourceTier,
+  getSeriesProviderPriority,
   isCoreVodIntegrationTrack,
 } from '../../services/trackRankingService.ts';
 import {
@@ -452,7 +453,7 @@ export async function handleCatalogMediaExtract(
         })
       : Promise.resolve();
 
-  const seriesMetroBudgetMs = getAdaptiveExtractorBudgetMs('seriesmetro', 5200);
+  const seriesMetroBudgetMs = getAdaptiveExtractorBudgetMs('seriesmetro', 9_200, 9_000, 9_350);
   const seriesMetroStartAt = Date.now();
   const seriesMetroP =
     effectiveMediaType === 'tv' && combinedTitleHints.length > 0
@@ -879,7 +880,21 @@ export async function handleCatalogMediaExtract(
   // Wave 0 (Instant Persisted Source Fast-Path): reuse warm L1/Redis/PG verified tracks in <500ms
   // while still attaching live Movidy/Gnula/SeriesMetro/BingeTrix language mirrors if missing.
   await persistedSourceP;
-  if ((!forceExtract || excludedUrlSet.size > 0) && persistedSourceTracks.length > 0) {
+  const preferSeriesProviders = effectiveMediaType === 'tv' && !directOnly && !isVestLink;
+  const hasPreferredMovidy = (tracks: TrackRecord[]) => tracks.some(
+    (track) => track.lang === preferLang && getSeriesProviderPriority(track) === 0
+  );
+  if (preferSeriesProviders && !hasPreferredMovidy(buildRankedSnapshot().orderedTracks)) {
+    // Let SeriesMetro finish when Movidy is missing, even if Gnula responded first.
+    const preferredDiscovery = discoveryGate(
+      [movidyP, seriesMetroP],
+      () => hasPreferredMovidy(buildRankedSnapshot().orderedTracks)
+    );
+    const waitMs = Math.max(0, extractStartedAt + 9_350 - Date.now());
+    if (waitMs > 0) await withExtractTimeout(preferredDiscovery.early, waitMs, undefined);
+  }
+  const canTryPersistedFirst = !preferSeriesProviders || Date.now() - extractStartedAt < 8_000;
+  if (canTryPersistedFirst && (!forceExtract || excludedUrlSet.size > 0) && persistedSourceTracks.length > 0) {
     const snap0 = buildRankedSnapshot();
     const hasPreferredPersistedReady = snap0.orderedTracks.some((tr) => {
       if (!tr.resolvedStreamUrl) return false;
@@ -896,6 +911,7 @@ export async function handleCatalogMediaExtract(
         orderedTracks: snap0.orderedTracks,
         getLangScore: snap0.getLangScore,
         sourcePriority: snap0.sourcePriority,
+        preferSeriesProviders,
         getTrackHealthScore: snap0.getTrackHealthScore,
         isSandboxedFrame,
         directOnly: true,
@@ -916,11 +932,11 @@ export async function handleCatalogMediaExtract(
     }
   }
 
-  if (!resolvedSelection) {
+  if (!resolvedSelection && !preferSeriesProviders) {
     await withExtractTimeout(early, 2800, undefined);
   }
 
-  if (!resolvedSelection && !allDiscoverySettled) {
+  if (!resolvedSelection && !allDiscoverySettled && !preferSeriesProviders) {
     const snap1 = buildRankedSnapshot();
     const wave1HasCoreVod = snap1.orderedTracks.some(isCoreVodIntegrationTrack);
     const wave1HasUsefulLang = snap1.orderedTracks.some((tr) => {
@@ -934,6 +950,7 @@ export async function handleCatalogMediaExtract(
         orderedTracks: snap1.orderedTracks,
         getLangScore: snap1.getLangScore,
         sourcePriority: snap1.sourcePriority,
+        preferSeriesProviders,
         getTrackHealthScore: snap1.getTrackHealthScore,
         isSandboxedFrame,
         directOnly: true,
@@ -979,7 +996,7 @@ export async function handleCatalogMediaExtract(
     return l === 'ES' || l === 'LAT' || l === 'VOSE' || l === 'EN';
   };
   const hardResolveStopAt =
-    extractStartedAt + (!wave1FallbackSelection ? 9_800 : shouldWaitForPreferredUpgrade ? 9_600 : 8_400);
+    extractStartedAt + (preferSeriesProviders ? 11_300 : !wave1FallbackSelection ? 9_800 : shouldWaitForPreferredUpgrade ? 9_600 : 8_400);
   if (!resolvedSelection) {
     const wave2WaitCeiling = !wave1FallbackSelection || shouldWaitForPreferredUpgrade ? 7_500 : 5_400;
     const wave2RemainingForWait = Math.max(200, wave2WaitCeiling - (Date.now() - extractStartedAt));
@@ -1004,7 +1021,7 @@ export async function handleCatalogMediaExtract(
         });
       }
     );
-    await withExtractTimeout(wave2PreferredReady.early, wave2WaitMs, undefined);
+    if (!preferSeriesProviders) await withExtractTimeout(wave2PreferredReady.early, wave2WaitMs, undefined);
     const snap2 = buildRankedSnapshot();
     orderedTracks = snap2.orderedTracks;
     const wave2Candidates = shouldWaitForPreferredUpgrade
@@ -1017,6 +1034,7 @@ export async function handleCatalogMediaExtract(
         orderedTracks: wave2Candidates,
         getLangScore: snap2.getLangScore,
         sourcePriority: snap2.sourcePriority,
+        preferSeriesProviders,
         getTrackHealthScore: snap2.getTrackHealthScore,
         isSandboxedFrame,
         directOnly: true,
@@ -1054,6 +1072,7 @@ export async function handleCatalogMediaExtract(
           orderedTracks: lateCandidates,
           getLangScore: snapLate.getLangScore,
           sourcePriority: snapLate.sourcePriority,
+          preferSeriesProviders,
           getTrackHealthScore: snapLate.getTrackHealthScore,
           isSandboxedFrame,
           directOnly: true,
@@ -1158,6 +1177,7 @@ export async function handleCatalogMediaExtract(
             orderedTracks: snap3.orderedTracks,
             getLangScore: snap3.getLangScore,
             sourcePriority: snap3.sourcePriority,
+            preferSeriesProviders,
             getTrackHealthScore: snap3.getTrackHealthScore,
             isSandboxedFrame,
             directOnly: true,

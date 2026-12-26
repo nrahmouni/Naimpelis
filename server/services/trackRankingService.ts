@@ -76,6 +76,15 @@ export function getVodSourceTier(tr: TrackRecord | null | undefined): 0 | 1 | 2 
   return 1;
 }
 
+export function getSeriesProviderPriority(track: TrackRecord): number {
+  const id = String(track.id || '').toLowerCase();
+  const label = String(track.label || '');
+  if (id.startsWith('movidy-') || track.resolverType === 'movidy_embed' || /\bMovidy\b/i.test(label)) return 0;
+  if (id.startsWith('seriesmetro-') || id.startsWith('spanish-') || /\bSeriesMetro\b/i.test(label)) return 1;
+  if (id.startsWith('gnula-') || /\bGnula(?:HD)?\b/i.test(label)) return 2;
+  return 3;
+}
+
 function readHealthInfo(
   healthMap: TrackHealthMapInput,
   key: string
