@@ -12,7 +12,17 @@ import {
   mapTmdbGenreLabels,
   rankTmdbSearchResultsForQuery,
 } from '../services/tmdbCatalogHelpers.ts';
+import {
+  indexedCatalogCache,
+  searchIndexedCatalog,
+  type IndexedCatalogEntry,
+} from '../services/catalogRefreshHelpers/catalogIndexAndScoring.ts';
+import { isPostgresReady, pgQuery } from '../db/postgresClient.ts';
 import { fetchTvSeriesDetailsPayload } from './catalog/tvDetailsHandler.ts';
+import { resolveSeriesDetailsWithoutTmdb } from './catalog/indexedSeriesDetails.ts';
+import { fetchMovidyPageMetadata, findMovidyUrlByTitle } from '../extractors/bingetrixMovidy.ts';
+import { findGnulaHdUrlByTitle } from '../extractors/gnulaHdExtractor.ts';
+import { fetchGnulaPageMetadata } from '../extractors/gnulaHelpers/gnulaMirrorsAndParser.ts';
 import { getAllIptvChannels } from './iptvHelpers/iptvChannelRegistry.ts';
 import {
   orderBoardChannels,
@@ -120,11 +130,80 @@ function truncateDesc(raw: string, maxLen = 195): string {
   return `${clean.slice(0, maxLen - 1).trim()}…`;
 }
 
+function safeDecodeSlug(idOrSlug: string): string {
+  try {
+    return decodeURIComponent(String(idOrSlug || ''));
+  } catch {
+    return String(idOrSlug || '');
+  }
+}
+
+function rawQueryFromSlug(idOrSlug: string): string {
+  return safeDecodeSlug(idOrSlug).replace(/[-_]+/g, ' ').trim();
+}
+
 function queryFromSlug(idOrSlug: string): string {
-  return decodeURIComponent(String(idOrSlug || ''))
+  return safeDecodeSlug(idOrSlug)
     .replace(/^\d{1,10}-/, '')
     .replace(/[-_]+/g, ' ')
     .trim();
+}
+
+function candidateSlugQueries(idOrSlug: string): string[] {
+  const decoded = safeDecodeSlug(idOrSlug).trim();
+  const rawQ = rawQueryFromSlug(decoded);
+  const strippedQ = queryFromSlug(decoded);
+  const leadingNumMatch = /^(\d{1,10})-(.+)$/.exec(decoded);
+  const suffixStartsWithDigit = Boolean(leadingNumMatch && /^\d/.test(leadingNumMatch[2]));
+  const ordered = suffixStartsWithDigit ? [rawQ, strippedQ] : [strippedQ, rawQ];
+  const out: string[] = [];
+  for (const q of ordered) {
+    if (q.length >= 2 && !out.includes(q)) out.push(q);
+  }
+  return out;
+}
+
+function doesTitleMatchSlugSuffix(idOrSlug: string, ...titles: Array<string | undefined>): boolean {
+  const decoded = safeDecodeSlug(idOrSlug).trim();
+  const match = /^\d{1,10}-(.+)$/.exec(decoded);
+  if (!match) return true;
+  const suffixSlug = slugify(match[1]);
+  if (!suffixSlug) return true;
+  const suffixTokens = suffixSlug.split('-').filter((t) => t.length >= 2);
+  for (const rawTitle of titles) {
+    const tSlug = slugify(String(rawTitle || ''));
+    if (!tSlug) continue;
+    if (tSlug === suffixSlug || tSlug.includes(suffixSlug) || suffixSlug.includes(tSlug)) {
+      return true;
+    }
+    if (suffixTokens.length > 0 && suffixTokens.some((tok) => tSlug.includes(tok))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function buildMoviePayloadFromIndexed(entry: IndexedCatalogEntry) {
+  return {
+    id: entry.id || `es-all-movie-${entry.tmdbId || slugify(entry.title)}`,
+    tmdbId: entry.tmdbId && entry.tmdbId > 0 ? entry.tmdbId : undefined,
+    mediaType: 'movie' as const,
+    quality: 'HD',
+    title: entry.title || entry.originalTitle || 'Película',
+    originalTitle: entry.originalTitle || entry.title || '',
+    year: entry.year || 'HD',
+    rating: entry.rating || '',
+    overview:
+      entry.overview ||
+      'Disponible en reproducción directa HD sin anuncios (Castellano, Latino y VO Inglés 1080p) en RiffanTV.',
+    poster: entry.poster || '',
+    backdrop: entry.backdrop || entry.poster || '',
+    ...(entry.tmdbId && entry.tmdbId > 0 ? { bingetrixUrl: `https://bingetrix.sc/watch/${entry.tmdbId}` } : {}),
+    ...(entry.movidyUrl ? { movidyUrl: entry.movidyUrl } : {}),
+    ...(entry.gnulaUrl ? { gnulaUrl: entry.gnulaUrl } : {}),
+    languages: entry.languages?.length ? entry.languages : ['Castellano', 'Latino', 'VOSE', 'EN'],
+    genres: entry.genres || [],
+  };
 }
 
 function buildMoviePayload(m: any) {
@@ -153,19 +232,71 @@ async function resolveMovieTarget(
   explicitTmdbId: number | undefined,
   origin: string
 ): Promise<ResolvedDeepLinkResult> {
-  let tmdbMovie: any = null;
+  let movie: ReturnType<typeof buildMoviePayloadFromIndexed> | null = null;
 
   if (explicitTmdbId && explicitTmdbId > 0) {
-    tmdbMovie = await fetchTmdbJson<any>(
+    const tmdbMovie = await fetchTmdbJson<any>(
       `/movie/${explicitTmdbId}`,
       { language: 'es-ES' },
       15 * 60 * 1000
     ).catch(() => null);
+    if (tmdbMovie?.id && doesTitleMatchSlugSuffix(idOrSlug, tmdbMovie.title, tmdbMovie.original_title)) {
+      movie = buildMoviePayload(tmdbMovie);
+    }
+    if (!movie) {
+      const idxHit = indexedCatalogCache.get(`movie:${explicitTmdbId}`);
+      if (idxHit && doesTitleMatchSlugSuffix(idOrSlug, idxHit.title, idxHit.originalTitle)) {
+        movie = buildMoviePayloadFromIndexed(idxHit);
+      }
+    }
+    if (!movie && isPostgresReady()) {
+      const pgRes = await pgQuery<{
+        tmdb_id: number | null;
+        title: string;
+        original_title: string | null;
+        year: number | null;
+        overview: string | null;
+        poster_url: string | null;
+        backdrop_url: string | null;
+        movidy_url: string | null;
+        gnula_url: string | null;
+      }>(
+        `SELECT tmdb_id, title, original_title, year, overview, poster_url, backdrop_url,
+                metadata->>'movidyUrl' AS movidy_url, metadata->>'gnulaUrl' AS gnula_url
+           FROM movies WHERE tmdb_id = $1 AND is_active AND merged_into_id IS NULL
+           ORDER BY updated_at DESC LIMIT 1`,
+        [explicitTmdbId],
+        'deeplink_movie_by_tmdb'
+      ).catch(() => null);
+      const row = pgRes?.rows[0];
+      if (row && doesTitleMatchSlugSuffix(idOrSlug, row.title, row.original_title || undefined)) {
+        movie = {
+          id: `es-all-movie-${row.tmdb_id || slugify(row.title)}`,
+          tmdbId: row.tmdb_id && row.tmdb_id > 0 ? row.tmdb_id : undefined,
+          mediaType: 'movie',
+          quality: 'HD',
+          title: row.title,
+          originalTitle: row.original_title || row.title,
+          year: row.year ? String(row.year) : 'HD',
+          rating: '',
+          overview:
+            row.overview ||
+            'Disponible en reproducción directa HD sin anuncios (Castellano, Latino y VO Inglés 1080p) en RiffanTV.',
+          poster: row.poster_url || '',
+          backdrop: row.backdrop_url || row.poster_url || '',
+          ...(row.tmdb_id && row.tmdb_id > 0 ? { bingetrixUrl: `https://bingetrix.sc/watch/${row.tmdb_id}` } : {}),
+          ...(row.movidy_url ? { movidyUrl: row.movidy_url } : {}),
+          ...(row.gnula_url ? { gnulaUrl: row.gnula_url } : {}),
+          languages: ['Castellano', 'Latino', 'VOSE', 'EN'],
+          genres: [],
+        };
+      }
+    }
   }
 
-  if (!tmdbMovie) {
-    const q = queryFromSlug(idOrSlug);
-    if (q.length >= 2) {
+  const queries = candidateSlugQueries(idOrSlug);
+  if (!movie) {
+    for (const q of queries) {
       const searchRes = await fetchTmdbJson<any>(
         '/search/movie',
         { language: 'es-ES', query: q, page: 1, include_adult: false },
@@ -184,19 +315,130 @@ async function resolveMovieTarget(
         const ranked = rankTmdbSearchResultsForQuery(results, q, false);
         const top = ranked[0];
         if (top?.id) {
-          tmdbMovie =
+          const full =
             (await fetchTmdbJson<any>(
               `/movie/${top.id}`,
               { language: 'es-ES' },
               15 * 60 * 1000
             ).catch(() => null)) || top;
+          movie = buildMoviePayload(full);
+          break;
         }
       }
     }
   }
 
-  if (!tmdbMovie?.id) {
-    const fallbackRoute = buildCanonicalRoute({ kind: 'movie', id: idOrSlug, title: queryFromSlug(idOrSlug) });
+  // TMDB-less fallback #1: in-memory indexed catalog
+  if (!movie) {
+    for (const q of queries) {
+      const idxHits = searchIndexedCatalog(q, { mediaType: 'movie', limit: 6 });
+      if (idxHits.length > 0) {
+        movie = buildMoviePayloadFromIndexed(idxHits[0]);
+        break;
+      }
+    }
+  }
+
+  // TMDB-less fallback #2: Postgres master movies catalog
+  if (!movie && isPostgresReady()) {
+    for (const q of queries) {
+      const pgRes = await pgQuery<{
+        tmdb_id: number | null;
+        title: string;
+        original_title: string | null;
+        year: number | null;
+        overview: string | null;
+        poster_url: string | null;
+        backdrop_url: string | null;
+        movidy_url: string | null;
+        gnula_url: string | null;
+      }>(
+        `SELECT tmdb_id, title, original_title, year, overview, poster_url, backdrop_url,
+                metadata->>'movidyUrl' AS movidy_url, metadata->>'gnulaUrl' AS gnula_url
+           FROM movies
+          WHERE is_active AND merged_into_id IS NULL
+            AND (LOWER(title) = LOWER($1) OR LOWER(original_title) = LOWER($1)
+                 OR title ILIKE $2 OR original_title ILIKE $2)
+          ORDER BY (LOWER(title) = LOWER($1) OR LOWER(original_title) = LOWER($1)) DESC,
+                   updated_at DESC
+          LIMIT 1`,
+        [q, `%${q}%`],
+        'deeplink_movie_by_title'
+      ).catch(() => null);
+      const row = pgRes?.rows[0];
+      if (row) {
+        movie = {
+          id: `es-all-movie-${row.tmdb_id || slugify(row.title)}`,
+          tmdbId: row.tmdb_id && row.tmdb_id > 0 ? row.tmdb_id : undefined,
+          mediaType: 'movie',
+          quality: 'HD',
+          title: row.title,
+          originalTitle: row.original_title || row.title,
+          year: row.year ? String(row.year) : 'HD',
+          rating: '',
+          overview:
+            row.overview ||
+            'Disponible en reproducción directa HD sin anuncios (Castellano, Latino y VO Inglés 1080p) en RiffanTV.',
+          poster: row.poster_url || '',
+          backdrop: row.backdrop_url || row.poster_url || '',
+          ...(row.tmdb_id && row.tmdb_id > 0 ? { bingetrixUrl: `https://bingetrix.sc/watch/${row.tmdb_id}` } : {}),
+          ...(row.movidy_url ? { movidyUrl: row.movidy_url } : {}),
+          ...(row.gnula_url ? { gnulaUrl: row.gnula_url } : {}),
+          languages: ['Castellano', 'Latino', 'VOSE', 'EN'],
+          genres: [],
+        };
+        break;
+      }
+    }
+  }
+
+  // TMDB-less fallback #3: live Movidy / GnulaHD metadata discovery
+  if (!movie && queries.length > 0) {
+    const primaryQ = queries[0];
+    const [mvUrl, gnUrl] = await Promise.all([
+      findMovidyUrlByTitle(primaryQ, undefined, { titleHints: queries, expectedMediaType: 'movie' }).catch(() => ''),
+      findGnulaHdUrlByTitle(queries, undefined, { titleHints: queries, expectedMediaType: 'movie' }).catch(() => ''),
+    ]);
+    const [mvMeta, gnMeta] = await Promise.all([
+      mvUrl ? fetchMovidyPageMetadata(mvUrl).catch(() => null) : Promise.resolve(null),
+      gnUrl ? fetchGnulaPageMetadata(gnUrl).catch(() => null) : Promise.resolve(null),
+    ]);
+    if (mvMeta || gnMeta) {
+      const proxyImg = (raw?: string) => {
+        const u = String(raw || '').trim();
+        if (!u) return '';
+        return u.startsWith('/api/img-proxy') ? u : `/api/img-proxy?url=${encodeURIComponent(u)}`;
+      };
+      const resolvedTitle = mvMeta?.cleanTitle || gnMeta?.cleanTitle || primaryQ;
+      movie = {
+        id: `es-all-movie-${slugify(resolvedTitle) || 'pelicula'}`,
+        tmdbId: undefined,
+        mediaType: 'movie',
+        quality: 'HD',
+        title: resolvedTitle,
+        originalTitle: gnMeta?.origTitle || resolvedTitle,
+        year: mvMeta?.year || gnMeta?.year || 'HD',
+        rating: gnMeta?.rating || '',
+        overview:
+          mvMeta?.overview ||
+          gnMeta?.overview ||
+          'Disponible en reproducción directa HD sin anuncios (Castellano, Latino y VO Inglés 1080p) en RiffanTV.',
+        poster: proxyImg(gnMeta?.poster),
+        backdrop: proxyImg(gnMeta?.backdrop || gnMeta?.poster),
+        ...(mvUrl ? { movidyUrl: mvUrl } : {}),
+        ...(gnUrl ? { gnulaUrl: gnUrl } : {}),
+        languages: ['Castellano', 'Latino', 'VOSE', 'EN'],
+        genres: [],
+      };
+    }
+  }
+
+  if (!movie) {
+    const fallbackRoute = buildCanonicalRoute({
+      kind: 'movie',
+      id: idOrSlug,
+      title: queries[0] || rawQueryFromSlug(idOrSlug),
+    });
     return {
       found: false,
       kind: 'movie',
@@ -209,7 +451,6 @@ async function resolveMovieTarget(
     };
   }
 
-  const movie = buildMoviePayload(tmdbMovie);
   const route = buildCanonicalRoute({
     kind: 'movie',
     tmdbId: movie.tmdbId,
@@ -238,11 +479,25 @@ async function resolveSeriesTarget(
   episode: number | undefined,
   origin: string
 ): Promise<ResolvedDeepLinkResult> {
-  let targetTmdbId = explicitTmdbId && explicitTmdbId > 0 ? explicitTmdbId : undefined;
+  const targetSeason = season && season > 0 ? season : 1;
+  const queries = candidateSlugQueries(idOrSlug);
+  let details: any = null;
 
-  if (!targetTmdbId) {
-    const q = queryFromSlug(idOrSlug);
-    if (q.length >= 2) {
+  // 1. Try explicit TMDB ID when present, verifying title compatibility for hyphenated slugs
+  if (explicitTmdbId && explicitTmdbId > 0) {
+    const candidate = await fetchTvSeriesDetailsPayload({
+      cleanId: String(explicitTmdbId),
+      season: targetSeason,
+      lang: 'es',
+    }).catch(() => null);
+    if (candidate && doesTitleMatchSlugSuffix(idOrSlug, candidate.title, candidate.originalTitle)) {
+      details = candidate;
+    }
+  }
+
+  // 2. Try TMDB search (when TMDB_API_KEY is configured)
+  if (!details) {
+    for (const q of queries) {
       const searchEs = await fetchTmdbJson<any>(
         '/search/tv',
         { language: 'es-ES', query: q, page: 1, include_adult: false },
@@ -260,44 +515,120 @@ async function resolveSeriesTarget(
       if (results.length > 0) {
         const ranked = rankTmdbSearchResultsForQuery(results, q, true);
         if (ranked[0]?.id) {
-          targetTmdbId = Number(ranked[0].id);
+          details = await fetchTvSeriesDetailsPayload({
+            cleanId: String(ranked[0].id),
+            season: targetSeason,
+            lang: 'es',
+          }).catch(() => null);
+          if (details) break;
         }
       }
     }
   }
 
-  if (!targetTmdbId) {
-    const fallbackRoute = buildCanonicalRoute({
-      kind: 'series',
-      id: idOrSlug,
-      title: queryFromSlug(idOrSlug),
-      season,
-      episode,
-    });
-    return {
-      found: false,
-      kind: 'series',
-      route: fallbackRoute,
-      og: {
-        ...DEFAULT_OG_META,
-        title: `Serie en RiffanTV`,
-        url: `${origin}${fallbackRoute}`,
-      },
-    };
+  // 3. TMDB-less fallback #1: in-memory indexed catalog -> details / Movidy+Gnula
+  if (!details) {
+    for (const q of queries) {
+      const idxHits = searchIndexedCatalog(q, { mediaType: 'tv', limit: 6 });
+      const top = idxHits[0];
+      if (!top) continue;
+      if (top.tmdbId && top.tmdbId > 0) {
+        details = await fetchTvSeriesDetailsPayload({
+          cleanId: String(top.tmdbId),
+          season: targetSeason,
+          lang: 'es',
+        }).catch(() => null);
+      }
+      if (!details) {
+        details = await resolveSeriesDetailsWithoutTmdb({
+          tmdbId: top.tmdbId,
+          title: top.title,
+          originalTitle: top.originalTitle,
+          year: top.year,
+          gnulaUrl: top.gnulaUrl,
+          movidyUrl: top.movidyUrl,
+          season: targetSeason,
+          en: false,
+        }).catch(() => null);
+      }
+      if (details) break;
+    }
   }
 
-  const targetSeason = season && season > 0 ? season : 1;
-  const details = await fetchTvSeriesDetailsPayload({
-    cleanId: String(targetTmdbId),
-    season: targetSeason,
-    lang: 'es',
-  });
+  // 4. TMDB-less fallback #2: Postgres master series catalog
+  if (!details && isPostgresReady()) {
+    for (const q of queries) {
+      const pgRes = await pgQuery<{
+        tmdb_id: number | null;
+        title: string;
+        original_title: string | null;
+        year: number | null;
+        gnula_url: string | null;
+        movidy_url: string | null;
+      }>(
+        `SELECT tmdb_id, title, original_title, year,
+                metadata->>'gnulaUrl' AS gnula_url, metadata->>'movidyUrl' AS movidy_url
+           FROM series
+          WHERE is_active AND merged_into_id IS NULL
+            AND (LOWER(title) = LOWER($1) OR LOWER(original_title) = LOWER($1)
+                 OR title ILIKE $2 OR original_title ILIKE $2)
+          ORDER BY (LOWER(title) = LOWER($1) OR LOWER(original_title) = LOWER($1)) DESC,
+                   updated_at DESC
+          LIMIT 1`,
+        [q, `%${q}%`],
+        'deeplink_series_by_title'
+      ).catch(() => null);
+      const row = pgRes?.rows[0];
+      if (!row) continue;
+      if (row.tmdb_id && row.tmdb_id > 0) {
+        details = await fetchTvSeriesDetailsPayload({
+          cleanId: String(row.tmdb_id),
+          season: targetSeason,
+          lang: 'es',
+        }).catch(() => null);
+      }
+      if (!details) {
+        details = await resolveSeriesDetailsWithoutTmdb({
+          tmdbId: row.tmdb_id || undefined,
+          title: row.title,
+          originalTitle: row.original_title || undefined,
+          year: row.year ? String(row.year) : undefined,
+          gnulaUrl: row.gnula_url || undefined,
+          movidyUrl: row.movidy_url || undefined,
+          season: targetSeason,
+          en: false,
+        }).catch(() => null);
+      }
+      if (details) break;
+    }
+  }
+
+  // 5. TMDB-less fallback #3: direct Movidy / GnulaHD series discovery by slug title (e.g. "12 12 12")
+  if (!details) {
+    for (const q of queries) {
+      const candidate = await resolveSeriesDetailsWithoutTmdb({
+        title: q,
+        season: targetSeason,
+        en: false,
+      }).catch(() => null);
+      if (
+        candidate &&
+        (candidate.gnulaUrl ||
+          candidate.movidyUrl ||
+          (Number(candidate.tmdbId) > 0) ||
+          candidate.poster)
+      ) {
+        details = candidate;
+        break;
+      }
+    }
+  }
 
   if (!details) {
     const fallbackRoute = buildCanonicalRoute({
       kind: 'series',
-      tmdbId: targetTmdbId,
-      title: queryFromSlug(idOrSlug),
+      id: idOrSlug,
+      title: queries[0] || rawQueryFromSlug(idOrSlug),
       season,
       episode,
     });
@@ -318,9 +649,10 @@ async function resolveSeriesTarget(
       ? details.episodes.find((ep: any) => Number(ep.episodeNumber) === Number(episode))
       : undefined;
 
+  const resolvedTmdbId = Number(details.tmdbId) > 0 ? Number(details.tmdbId) : undefined;
   const route = buildCanonicalRoute({
     kind: 'series',
-    tmdbId: Number(details.tmdbId),
+    tmdbId: resolvedTmdbId,
     title: details.title,
     season,
     episode,
