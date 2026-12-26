@@ -27,13 +27,18 @@ import { applySyncedStreamsToChannels } from './iptvPlaylistService.ts';
 import { getLiveChannelsFromRegistry } from './liveChannelsRepository.ts';
 import { TDT_DAZN_AND_MOVISTAR_SPORTS_CHANNELS } from '../data/tdtDaznSportsChannels.ts';
 import { isServerUnderMediaLoad, shouldRunBackgroundWorkerTasks } from './backgroundLoadGuard.ts';
+import {
+  autoDiscoverLocalVpnSidecar,
+  getSpainGatewayPublicConfig,
+} from './spainVpnGatewayService.ts';
 
 export type SelfHealingCategory =
   | 'stale_pin_evicted'
   | 'tdt_channel_healed'
   | 'memory_relief'
   | 'disk_cleanup'
-  | 'vod_throttle_detected';
+  | 'vod_throttle_detected'
+  | 'spain_vpn_discovered';
 
 export interface SelfHealingAction {
   ts: number;
@@ -52,6 +57,7 @@ export interface SelfHealingSnapshot {
   recentActions: SelfHealingAction[];
   vodHosts: ReturnType<typeof getVodHostHealthSnapshot>;
   warmSegmentCache: ReturnType<typeof getWarmSegmentCacheStats>;
+  spainVpn: ReturnType<typeof getSpainGatewayPublicConfig>;
   memory: {
     rssMb: number;
     heapUsedMb: number;
@@ -295,6 +301,8 @@ function guardMemoryAndDisk(): void {
   }
 }
 
+let lastVpnDiscoverAt = 0;
+
 export async function runSelfHealingCycle(options?: {
   force?: boolean;
   includeNetworkProbes?: boolean;
@@ -306,6 +314,18 @@ export async function runSelfHealingCycle(options?: {
       await healStaleManualPins();
       const allowProbes =
         options?.includeNetworkProbes ?? (!process.env.VITEST && ENV.nodeEnv !== 'test');
+      if (allowProbes && !getSpainGatewayPublicConfig().enabled && Date.now() - lastVpnDiscoverAt > 5 * 60_000) {
+        lastVpnDiscoverAt = Date.now();
+        const disc = await autoDiscoverLocalVpnSidecar().catch(() => null);
+        if (disc?.discovered && disc.proxyUrl) {
+          recordHealingAction(
+            'spain_vpn_discovered',
+            'spain-vpn-gateway',
+            'sidecar_detected',
+            `Auto-activated local Spain VPN sidecar (${disc.label || disc.proxyUrl})`
+          );
+        }
+      }
       if (allowProbes && (options?.force || !isServerUnderMediaLoad())) {
         await healFlagshipTdtAndSportsChannels();
       }
@@ -328,6 +348,7 @@ export function getSelfHealingSnapshot(): SelfHealingSnapshot {
   const disk = getDiskStats();
   const vodHosts = getVodHostHealthSnapshot();
   const warmSegmentCache = getWarmSegmentCacheStats();
+  const spainVpn = getSpainGatewayPublicConfig();
   const channelHealthSummary = channelHealthMonitor.getSummary();
 
   const status: SelfHealingSnapshot['status'] =
@@ -346,6 +367,7 @@ export function getSelfHealingSnapshot(): SelfHealingSnapshot {
     recentActions: auditActions.slice(0, 30),
     vodHosts,
     warmSegmentCache,
+    spainVpn,
     memory: {
       rssMb,
       heapUsedMb,

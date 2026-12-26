@@ -33,6 +33,10 @@ import {
 import { isDirectMovistarM3uTrack } from '../services/movistarDirectM3uService.ts';
 import { assertSafeProxyUrl } from '../utils/ssrfGuard.ts';
 import { channelHealthMonitor } from '../services/channelHealthMonitor.ts';
+import {
+  getSpainGatewayPublicConfig,
+  shouldRouteThroughSpainProxy,
+} from '../services/spainVpnGatewayService.ts';
 import { normalizeTrackUrl } from '../services/channelHealthProbe.ts';
 import {
   getChannelTrackPriority,
@@ -587,6 +591,16 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
             : -320
           : 0;
       const dvrPenalty = /_dvr\.m3u8(?:\?|$)/i.test(src) ? -180 : 0;
+      const spainVpnActive = getSpainGatewayPublicConfig().enabled;
+      const spainVpnOfficialTdtBonus =
+        spainVpnActive &&
+        channelId.startsWith('tdt-') &&
+        isFastDirectTdtTrack(tr) &&
+        shouldRouteThroughSpainProxy(src) &&
+        healthStatus !== 'degraded' &&
+        recentFailCount === 0
+          ? 6_000
+          : 0;
       const ultraFastNativeTdtBonus =
         hasFastVerifiedNativeTdt &&
         isFastDirectTdtTrack(tr) &&
@@ -601,6 +615,7 @@ export function sortTdtTracksForProfile<T extends SpanishTdtChannel['channels'][
         trustBonus +
         metaScore +
         (isNativeTdt ? 140 : 0) +
+        spainVpnOfficialTdtBonus +
         ultraFastNativeTdtBonus +
         providerStabilityBonus +
         unverifiedPriorityTie +

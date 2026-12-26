@@ -18,11 +18,30 @@ import {
   assertSafeCleanVodUrl,
   extractHostnameLabel,
   inferMediaContentType,
+  isRangeUnsafeHost,
   isStrictSocketHost,
   isValidHttpUrl,
   sanitizeHeaderValue,
   unwrapLegacyProxyUrl,
 } from './urlSafety.ts';
+import { BoundedPrewarmController } from '../services/turboDirectEngine.ts';
+import {
+  detectClientDeviceClass,
+  detectStreamKind,
+} from '../services/turboTransportRouter.ts';
+import {
+  getRecommendedVodLookahead,
+  getVodHostHealthSnapshot,
+  isVodHostThrottled,
+  recordVodHostThroughput,
+} from '../services/vodHostCircuitBreaker.ts';
+import { getSpainGatewayPublicConfig } from '../services/spainVpnGatewayService.ts';
+import { getStreamStageTelemetrySnapshot } from '../services/hostTrafficController.ts';
+import {
+  fetchRangeAcceleratedBuffer,
+  isHostMarkedRangeUnsupported,
+} from '../routes/proxies/rangeAcceleratedFetch.ts';
+import { resolveDomainHeaderProfile } from '../routes/proxies/domainHeaderProfiles.ts';
 
 interface LegacyTrackPayload {
   id?: string;
@@ -163,6 +182,8 @@ function abortSessionPrefetches(sid: string, keepUrl?: string, desiredUrls?: Set
   if (existingMap.size === 0) sessionPrefetches.delete(sid);
 }
 
+const cleanPrewarmController = new BoundedPrewarmController(4);
+
 function runSegmentPrefetch(sid: string, token: string): void {
   const entry = cleanVodSessionStore.resolveResource(sid, token, 'seg');
   if (!entry || !isHostLookaheadAllowed(entry.url)) return;
@@ -176,11 +197,20 @@ function runSegmentPrefetch(sid: string, token: string): void {
   prefetchMap.set(cacheKey, { url: cacheKey, controller });
 
   const startedAt = Date.now();
-  const task = (async (): Promise<{ data: Buffer; contentType: string }> => {
+  let resolveTask!: (val: { data: Buffer; contentType: string }) => void;
+  let rejectTask!: (err: unknown) => void;
+  const task = new Promise<{ data: Buffer; contentType: string }>((resolve, reject) => {
+    resolveTask = resolve;
+    rejectTask = reject;
+  });
+  task.catch(() => {});
+  inFlightSegments.set(cacheKey, { promise: task, isPrefetch: true, controller });
+
+  const scheduled = cleanPrewarmController.schedule(async () => {
     let release: (() => void) | null = null;
     try {
-      release = await acquireCleanHostSlot(entry.url, controller.signal);
-      const { response, finalUrl } = await fetchCleanUpstream({
+      release = await acquireCleanHostSlot(entry.url, controller.signal, 'prefetch');
+      const { response, finalUrl, transport } = await fetchCleanUpstream({
         url: entry.url,
         headerHint: entry.headers,
         isManifest: false,
@@ -196,7 +226,7 @@ function runSegmentPrefetch(sid: string, token: string): void {
       }
       const rawContentLen = Number(response.headers.get('content-length') || '0');
       const hasValidLen = Number.isFinite(rawContentLen) && rawContentLen > 0;
-      if (hasValidLen && rawContentLen > 6 * 1024 * 1024) {
+      if (hasValidLen && rawContentLen > 8 * 1024 * 1024) {
         await response.body.cancel().catch(() => {});
         throw new Error('Prefetch segment exceeds cache cap');
       }
@@ -212,7 +242,7 @@ function runSegmentPrefetch(sid: string, token: string): void {
           throw new Error('Prefetch aborted');
         }
         total += value.byteLength;
-        if (total > 6 * 1024 * 1024) {
+        if (total > 8 * 1024 * 1024) {
           await reader.cancel().catch(() => {});
           throw new Error('Prefetch segment exceeds cache cap');
         }
@@ -221,13 +251,21 @@ function runSegmentPrefetch(sid: string, token: string): void {
       if (hasValidLen && total !== rawContentLen) {
         throw new Error('Incomplete prefetch segment');
       }
-      const elapsed = Date.now() - startedAt;
+      const elapsed = Math.max(1, Date.now() - startedAt);
+      if (total >= 128 * 1024) {
+        recordVodHostThroughput(entry.url, total, elapsed);
+      }
       if (elapsed > SLOW_SEGMENT_THRESHOLD_MS) {
         pauseHostLookahead(entry.url);
+        if (transport === 'streaming') {
+          markCleanVodHostNeedsStealth(entry.url);
+        }
       }
       const data = Buffer.concat(chunks, total);
       cleanSegmentCache.set(cacheKey, data, contentType);
-      return { data, contentType };
+      resolveTask?.({ data, contentType });
+    } catch (err) {
+      rejectTask?.(err);
     } finally {
       release?.();
       const current = inFlightSegments.get(cacheKey);
@@ -243,10 +281,15 @@ function runSegmentPrefetch(sid: string, token: string): void {
         if (map.size === 0) sessionPrefetches.delete(sid);
       }
     }
-  })();
+  }, inFlightSegments.size > 16);
 
-  task.catch(() => {});
-  inFlightSegments.set(cacheKey, { promise: task, isPrefetch: true, controller });
+  if (!scheduled) {
+    rejectTask?.(new Error('Prefetch skipped under backpressure'));
+    if (inFlightSegments.get(cacheKey)?.controller === controller) {
+      inFlightSegments.delete(cacheKey);
+    }
+    prefetchMap.delete(cacheKey);
+  }
 }
 
 function triggerLookahead(sid: string, currentToken: string, currentUrl: string): void {
@@ -256,7 +299,8 @@ function triggerLookahead(sid: string, currentToken: string, currentUrl: string)
     return;
   }
 
-  const nextTokens = cleanVodSessionStore.getNextTokens(sid, currentToken, 2);
+  const lookaheadDepth = Math.max(1, Math.min(3, getRecommendedVodLookahead(currentUrl)));
+  const nextTokens = cleanVodSessionStore.getNextTokens(sid, currentToken, lookaheadDepth);
   if (nextTokens.length === 0) return;
 
   const desiredUrls = new Set<string>();
@@ -356,12 +400,17 @@ function setNoCacheMediaHeaders(res: express.Response): void {
 }
 
 export function registerCleanVodRoutes(app: express.Express): void {
-  app.get('/api/clean-vod/health', (_req, res) => {
+  app.get('/api/clean-vod/health', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       success: true,
+      deviceClass: detectClientDeviceClass(String(req.headers['user-agent'] || '')),
       sessions: cleanVodSessionStore.getStats(),
       cache: cleanSegmentCache.getStats(),
+      prewarm: cleanPrewarmController.getStats(),
+      vodHosts: getVodHostHealthSnapshot(),
+      spainVpn: getSpainGatewayPublicConfig(),
+      stageTelemetry: getStreamStageTelemetrySnapshot(),
       inFlightSegments: inFlightSegments.size,
     });
   });
@@ -967,13 +1016,50 @@ export function registerCleanVodRoutes(app: express.Express): void {
     let release: (() => void) | null = null;
     let ownInFlightEntry: InFlightSegmentEntry | null = null;
     try {
-      release = await acquireCleanHostSlot(entry.url, abortCtrl.signal);
+      release = await acquireCleanHostSlot(entry.url, abortCtrl.signal, 'interactive');
       // Only fill Socket #2 on hosts confirmed to benefit from concurrent lookahead.
       if (isHostLookaheadAllowed(entry.url)) {
         triggerLookahead(sid, token, entry.url);
       } else {
         abortSessionPrefetches(sid);
       }
+
+      // Multi-range acceleration for throttled VOD CDNs that safely support HTTP 206 Range
+      if (
+        !isRangeUnsafeHost(entry.url) &&
+        !isHostMarkedRangeUnsupported(entry.url) &&
+        isVodHostThrottled(entry.url)
+      ) {
+        const accelProfile = resolveDomainHeaderProfile(
+          entry.url,
+          entry.headers.referer ? { Referer: entry.headers.referer } : undefined
+        );
+        const accel = await fetchRangeAcceleratedBuffer(entry.url, accelProfile.headers, {
+          maxBytes: 8 * 1024 * 1024,
+          additionalParts: 4,
+          hedgeDelayMs: 2_000,
+          chunkTimeoutMs: 12_000,
+          signal: abortCtrl.signal,
+        }).catch(() => null);
+        if (abortCtrl.signal.aborted || res.destroyed || res.writableEnded) return;
+        if (accel && accel.buffer.byteLength > 0) {
+          const accelCt = inferMediaContentType(entry.url, accel.contentType);
+          cleanSegmentCache.set(cacheKey, accel.buffer, accelCt);
+          if (accel.buffer.byteLength >= 128 * 1024) {
+            recordVodHostThroughput(entry.url, accel.buffer.byteLength, accel.elapsedMs);
+          }
+          res.setHeader('Content-Type', accelCt);
+          res.setHeader('Content-Length', String(accel.buffer.byteLength));
+          res.setHeader('Cache-Control', 'private, max-age=300');
+          res.setHeader('X-CleanVod-Cache', 'ACCEL');
+          res.setHeader('X-CleanVod-Transport', 'range_accel');
+          res.setHeader('X-CleanVod-Ms', String(Date.now() - started));
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.status(200).end(accel.buffer);
+          return;
+        }
+      }
+
       const { response, finalUrl, transport } = await fetchCleanUpstream({
         url: entry.url,
         headerHint: entry.headers,
@@ -1003,6 +1089,7 @@ export function registerCleanVodRoutes(app: express.Express): void {
       res.setHeader('Content-Type', contentType);
       res.setHeader('X-CleanVod-Cache', 'MISS');
       res.setHeader('X-CleanVod-Transport', transport);
+      res.setHeader('X-CleanVod-Kind', detectStreamKind(finalUrl, 'binary'));
       res.setHeader('X-CleanVod-Ms', String(Date.now() - started));
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', shouldCache ? 'private, max-age=300' : 'no-store');
@@ -1016,7 +1103,7 @@ export function registerCleanVodRoutes(app: express.Express): void {
 
       let resolveCoalesce: ((val: { data: Buffer; contentType: string }) => void) | null = null;
       let rejectCoalesce: ((err: unknown) => void) | null = null;
-      if (shouldCache && (!hasValidLen || rawContentLen <= 6 * 1024 * 1024)) {
+      if (shouldCache && (!hasValidLen || rawContentLen <= 8 * 1024 * 1024)) {
         const p = new Promise<{ data: Buffer; contentType: string }>((resolve, reject) => {
           resolveCoalesce = resolve;
           rejectCoalesce = reject;
@@ -1056,7 +1143,7 @@ export function registerCleanVodRoutes(app: express.Express): void {
         nodeStream.on('data', (chunk: Buffer) => {
           if (canBuffer) {
             totalBytes += chunk.byteLength;
-            if (totalBytes <= 6 * 1024 * 1024) {
+            if (totalBytes <= 8 * 1024 * 1024) {
               chunks.push(chunk);
             } else {
               canBuffer = false;
@@ -1078,9 +1165,13 @@ export function registerCleanVodRoutes(app: express.Express): void {
         nodeStream.once('end', () => {
           cleanupAbort();
           if (!res.destroyed && !res.writableEnded) res.end();
-          if (Date.now() - started > SLOW_SEGMENT_THRESHOLD_MS) {
+          const elapsed = Math.max(1, Date.now() - started);
+          if (totalBytes >= 128 * 1024) {
+            recordVodHostThroughput(entry.url, totalBytes, elapsed);
+          }
+          if (elapsed > SLOW_SEGMENT_THRESHOLD_MS) {
             pauseHostLookahead(entry.url);
-            if (transport === 'undici') {
+            if (transport === 'streaming') {
               markCleanVodHostNeedsStealth(entry.url);
             }
           }

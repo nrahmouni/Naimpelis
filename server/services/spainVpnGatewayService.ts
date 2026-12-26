@@ -86,10 +86,12 @@ export interface VerifiedSpanishChannelStatus {
 const SPANISH_GEO_ROUTING_PATTERNS: RegExp[] = [
   /(?:^|\.)atresplayer\.com$/i,
   /(?:^|\.)atresmedia\.com$/i,
+  /(?:^|\.)atresmedia\.es$/i,
   /(?:^|\.)atres\.com$/i,
   /(?:^|\.)a3player\.com$/i,
   /(?:^|\.)mediaset\.es$/i,
   /(?:^|\.)mitele\.es$/i,
+  /(?:^|\.)mitele\.com$/i,
   /(?:^|\.)telecinco\.es$/i,
   /(?:^|\.)cuatro\.com$/i,
   /(?:^|\.)rtve\.es$/i,
@@ -102,6 +104,15 @@ const SPANISH_GEO_ROUTING_PATTERNS: RegExp[] = [
   /(?:^|\.)tdtchannels\.com$/i,
   /(?:^|\.)otteravision\.com$/i,
   /(?:^|\.)ottera\.tv$/i,
+  /(?:^|\.)lovetv\.es$/i,
+  /(?:^|\.)rtpa\.es$/i,
+  /(?:^|\.)tvg\.gal$/i,
+  /(?:^|\.)aragontv\.es$/i,
+  /(?:^|\.)apuntmedia\.es$/i,
+  /(?:^|\.)ib3\.org$/i,
+  /(?:^|\.)rtvc\.es$/i,
+  /(?:^|\.)cmmplay\.es$/i,
+  /(?:^|\.)rmtv\.akamaized\.net$/i,
   /^90\.163\.85\.113$/i,
 ];
 
