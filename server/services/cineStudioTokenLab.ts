@@ -1,6 +1,6 @@
 import { parseExternalRecapScriptJson } from '../../shared/studioChatPrompt.ts';
 
-export const TOKEN_LAB_PROMPT_LIMIT = 90_000;
+export const TOKEN_LAB_PROMPT_LIMIT = 14_000;
 
 export async function generateTokenLabStudioScript(prompt: string, signal: AbortSignal): Promise<string> {
   const apiKey = process.env.CINESTUDIO_TOKENLAB_API_KEY?.trim();
@@ -19,7 +19,7 @@ export async function generateTokenLabStudioScript(prompt: string, signal: Abort
         { role: 'user', content: prompt },
       ],
       temperature: 0.3,
-      max_tokens: 6144,
+      max_tokens: 3200,
       stream: false,
     }),
   });

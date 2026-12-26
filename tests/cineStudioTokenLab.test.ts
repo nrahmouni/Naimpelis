@@ -41,7 +41,20 @@ it('uses a bounded model fallback on a temporary upstream failure', async () => 
   vi.stubGlobal('fetch', upstream);
   expect(await generateTokenLabStudioScript('Genera un guion', new AbortController().signal)).toBe(script);
   expect(upstream.mock.calls.map(([, options]) => JSON.parse(options.body))).toEqual([
-    expect.objectContaining({ model: 'Qwen3.8-27B', max_tokens: 6144 }),
-    expect.objectContaining({ model: 'Gemma-4-31B-IT', max_tokens: 6144 }),
+    expect.objectContaining({ model: 'Qwen3.8-27B', max_tokens: 3200 }),
+    expect.objectContaining({ model: 'Gemma-4-31B-IT', max_tokens: 3200 }),
   ]);
+});
+
+it('samples subtitle context through the ending without sending the full transcript', async () => {
+  const { buildTokenLabStudioPrompt } = await import('../shared/cineStudioTokenLabPrompt');
+  const subtitle = Array.from({ length: 60 }, (_, i) =>
+    (i + 1) + '\n00:00:00,000 --> 00:00:01,000\ncue-' + i + '-end').join('\n\n');
+  const prompt = buildTokenLabStudioPrompt({
+    title: 'Prueba', partCount: 1, viralClipCount: 1, viralClipDurationSec: 30, spoilerFree: true,
+  }, subtitle);
+  expect(prompt).toContain('cue-0-end');
+  expect(prompt).toContain('cue-59-end');
+  expect(prompt).not.toContain('cue-9-end');
+  expect(prompt.length).toBeLessThan(14_000);
 });

@@ -1,3 +1,4 @@
+import { buildTokenLabStudioPrompt } from '../../../shared/cineStudioTokenLabPrompt';
 import { buildAuthHeaders } from '../../firebase';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -856,9 +857,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     }
   };
 
-  const buildCurrentMasterPrompt = () => {
-    if (!chosenMovie) return '';
-    return buildCineStudioV3MasterPrompt({
+  const buildCurrentPromptOptions = (): Parameters<typeof buildCineStudioV3MasterPrompt>[0] | null => {
+    if (!chosenMovie) return null;
+    return {
       title: chosenMovie.title,
       year: chosenMovie.year,
       mediaType: mediaKind,
@@ -892,30 +893,36 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       transcriberEngine:
         whisperStatus?.engine === 'whisper_http' ? 'whisper_http' : undefined,
       transcriberModel: whisperStatus?.modelName || undefined,
-    });
+    };
   };
 
   const handleCopyPrompt = async () => {
-    const prompt = buildCurrentMasterPrompt();
-    if (!prompt) return;
+    const options = buildCurrentPromptOptions();
+    if (!options) return;
+    const prompt = buildCineStudioV3MasterPrompt(options);
     await copyText('prompt', prompt, 'Prompt Maestro copiado al portapapeles.');
   };
 
   useEffect(() => () => amdRequest.current?.abort(), [movieKey]);
 
   const handleGenerateWithAmd = async () => {
-    const prompt = buildCurrentMasterPrompt();
-    if (!prompt || amdRequest.current) return;
+    const options = buildCurrentPromptOptions();
+    if (!options || amdRequest.current) return;
+    const prompt = buildTokenLabStudioPrompt({
+      ...options,
+      partCount: options.partCount || 0,
+      viralClipCount: options.viralClipCount || 0,
+      viralClipDurationSec: options.viralClipDurationSec || 30,
+      spoilerFree: Boolean(options.spoilerFree),
+    }, currentSrt?.content || '');
     const controller = new AbortController();
     amdRequest.current = controller;
     setGeneratingWithAmd(true);
     try {
-      const subtitles = currentSrt?.content?.trim();
-      const context = subtitles ? '\n\nSubtítulos de referencia (fragmento)\n' + subtitles.slice(0, 40_000) : '';
       const response = await fetch('/api/cinestudio/ai/tokenlab-script', {
         method: 'POST',
         headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ prompt: prompt + context }),
+        body: JSON.stringify({ prompt }),
         signal: controller.signal,
       });
       const result = await response.json();

@@ -253,7 +253,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
       }
       const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
       if (!prompt || prompt.length > TOKEN_LAB_PROMPT_LIMIT) {
-        res.status(400).json({ ok: false, error: 'El guion necesita un prompt de hasta 90.000 caracteres.' });
+        res.status(400).json({ ok: false, error: 'El guion necesita un prompt de hasta 14.000 caracteres.' });
         return;
       }
       if (tokenLabGenerating) {
