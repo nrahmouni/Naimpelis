@@ -1,0 +1,364 @@
+/* ==========================================================================
+   RIFFANTV × MATERIALGLASS (inspired by rahkeen/materialglass)
+   Optical liquid glass crafted for RiffanTV's OLED Obsidian cinema identity:
+   - Proportional specular bevel rims & subtle chromatic edge refraction
+     (GlassAppearance.sizedFor / GlassShader)
+   - Expressive corner-morphing spring press physics (PressShape / PressSpring)
+   - Concentric floating glass toolbars & segmented pills (GlassFloatingToolbar)
+   - Optical liquid-glass media control docks (GlassMediaControls)
+   - Pure GPU-composited CSS, 0 runtime JS overhead, full Lite & Daylight parity.
+   ========================================================================== */
+
+:root {
+  /* Optical glass optics (GlassAppearance) */
+  --mg-blur-sm: 14px;
+  --mg-blur-md: 20px;
+  --mg-blur-lg: 26px;
+  --mg-saturate: 190%;
+  --mg-contrast: 1.05;
+  --mg-brightness: 1.04;
+
+  /* Translucent obsidian glass fills — preserve RiffanTV's dark cinema depth */
+  --mg-fill-surface: rgba(14, 15, 22, 0.64);
+  --mg-fill-elevated: rgba(20, 22, 32, 0.72);
+  --mg-fill-pill: rgba(255, 255, 255, 0.085);
+  --mg-fill-pill-active: rgba(255, 255, 255, 0.16);
+  --mg-fill-dock: rgba(10, 11, 16, 0.74);
+
+  /* Proportional optical bevel & subtle chromatic dispersion rim (GlassShader) */
+  --mg-rim-border: rgba(255, 255, 255, 0.14);
+  --mg-rim-border-strong: rgba(255, 255, 255, 0.24);
+  --mg-bevel-sm:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 1px 0 0 rgba(255, 255, 255, 0.09),
+    inset 0 -1px 0 rgba(168, 210, 255, 0.09),
+    0 6px 20px rgba(0, 0, 0, 0.44);
+  --mg-bevel-md:
+    inset 0 1.25px 0 rgba(255, 255, 255, 0.26),
+    inset 1px 0 0 rgba(255, 255, 255, 0.11),
+    inset 0 -1px 0 rgba(168, 210, 255, 0.12),
+    inset -1px 0 0 rgba(255, 214, 170, 0.05),
+    0 12px 34px rgba(0, 0, 0, 0.56);
+  --mg-bevel-lg:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.28),
+    inset 1.5px 0 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1.5px 0 rgba(168, 210, 255, 0.13),
+    inset -1px 0 0 rgba(255, 214, 170, 0.06),
+    0 20px 56px rgba(0, 0, 0, 0.72);
+
+  /* Expressive Material 3 / MaterialGlass spring curves (PressSpring) */
+  --mg-spring-spatial: cubic-bezier(0.34, 1.48, 0.64, 1);
+  --mg-spring-calm: cubic-bezier(0.22, 1.18, 0.36, 1);
+  --mg-press-corner-xs: 8px;
+  --mg-press-corner-sm: 12px;
+  --mg-press-corner-md: 16px;
+}
+
+/* ---------- 1. Reusable MaterialGlass Primitives ---------- */
+.mg-glass {
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 48%, rgba(168, 210, 255, 0.03) 100%),
+    var(--mg-fill-surface);
+  backdrop-filter: blur(var(--mg-blur-md)) saturate(var(--mg-saturate)) contrast(var(--mg-contrast)) brightness(var(--mg-brightness));
+  -webkit-backdrop-filter: blur(var(--mg-blur-md)) saturate(var(--mg-saturate)) contrast(var(--mg-contrast)) brightness(var(--mg-brightness));
+  border: 1px solid var(--mg-rim-border);
+  box-shadow: var(--mg-bevel-md);
+}
+
+.mg-glass-pill {
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.04) 55%, rgba(168, 210, 255, 0.05) 100%),
+    var(--mg-fill-pill);
+  backdrop-filter: blur(var(--mg-blur-sm)) saturate(var(--mg-saturate));
+  -webkit-backdrop-filter: blur(var(--mg-blur-sm)) saturate(var(--mg-saturate));
+  border: 1px solid var(--mg-rim-border);
+  box-shadow: var(--mg-bevel-sm);
+  border-radius: 9999px;
+  transition:
+    transform 240ms var(--mg-spring-spatial),
+    border-radius 220ms var(--mg-spring-spatial),
+    background-color 180ms ease,
+    border-color 180ms ease,
+    box-shadow 220ms var(--mg-spring-calm);
+}
+
+.mg-glass-pill:active:not(:disabled) {
+  border-radius: var(--mg-press-corner-sm);
+  transform: scale(1.045);
+  border-color: var(--mg-rim-border-strong);
+}
+
+/* ---------- 2. Concentric Liquid-Glass Header & Floating Bottom Dock ---------- */
+.rtv-premium-header {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.065) 0%, rgba(255, 255, 255, 0.01) 100%),
+    rgba(8, 9, 14, 0.68) !important;
+  backdrop-filter: blur(var(--mg-blur-md)) saturate(var(--mg-saturate)) contrast(var(--mg-contrast)) !important;
+  -webkit-backdrop-filter: blur(var(--mg-blur-md)) saturate(var(--mg-saturate)) contrast(var(--mg-contrast)) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow:
+    inset 0 -1px 0 rgba(168, 210, 255, 0.08),
+    0 10px 34px rgba(0, 0, 0, 0.46) !important;
+}
+
+.rtv-premium-bottom-nav,
+.rtv-mobile-navigation {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.015) 45%, rgba(168, 210, 255, 0.03) 100%),
+    var(--mg-fill-dock) !important;
+  backdrop-filter: blur(var(--mg-blur-lg)) saturate(200%) contrast(var(--mg-contrast)) !important;
+  -webkit-backdrop-filter: blur(var(--mg-blur-lg)) saturate(200%) contrast(var(--mg-contrast)) !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.16) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 2px 12px rgba(255, 255, 255, 0.04),
+    0 -14px 40px rgba(0, 0, 0, 0.62) !important;
+}
+
+/* Concentric active selection pill + MaterialGlass PressShape corner morph on tap */
+.rtv-premium-bottom-nav :is(button, a) > span[aria-hidden="true"] {
+  transition:
+    transform 240ms var(--mg-spring-spatial),
+    border-radius 220ms var(--mg-spring-spatial),
+    background-color 180ms ease,
+    box-shadow 220ms var(--mg-spring-calm) !important;
+}
+
+.rtv-premium-bottom-nav :is(button, a)[aria-current="page"] > span[aria-hidden="true"] {
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.08) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.26) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 0 rgba(168, 210, 255, 0.14),
+    0 4px 16px rgba(0, 0, 0, 0.36) !important;
+}
+
+.rtv-premium-bottom-nav :is(button, a):active > span[aria-hidden="true"] {
+  border-radius: var(--mg-press-corner-sm) !important;
+  transform: scale(1.08);
+}
+
+.rtv-desktop-rail {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.008) 100%),
+    rgba(9, 10, 15, 0.84) !important;
+  backdrop-filter: blur(var(--mg-blur-md)) saturate(175%);
+  -webkit-backdrop-filter: blur(var(--mg-blur-md)) saturate(175%);
+  border-right: 1px solid rgba(255, 255, 255, 0.11) !important;
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.05);
+}
+
+/* ---------- 3. Glass Media Controls (Player & Music Bar) ---------- */
+.rtv-player-control-dock,
+.rtv-music-player-bar {
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.025) 52%, rgba(168, 210, 255, 0.04) 100%),
+    rgba(10, 11, 17, 0.72) !important;
+  backdrop-filter: blur(var(--mg-blur-lg)) saturate(200%) contrast(1.06) !important;
+  -webkit-backdrop-filter: blur(var(--mg-blur-lg)) saturate(200%) contrast(1.06) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  box-shadow: var(--mg-bevel-md) !important;
+}
+
+.rtv-player-dock-actions > button {
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16) !important;
+  transition:
+    transform 220ms var(--mg-spring-spatial),
+    border-radius 200ms var(--mg-spring-spatial),
+    background-color 160ms ease,
+    border-color 160ms ease !important;
+}
+
+.rtv-player-dock-actions > button:hover:not(:disabled) {
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.rtv-player-dock-actions > button:active:not(:disabled) {
+  border-radius: var(--mg-press-corner-xs) !important;
+  transform: scale(1.05);
+}
+
+/* ---------- 4. Concentric Glass Segmented Controls & Primary CTAs ---------- */
+.rtv-segmented {
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.018) 100%),
+    rgba(14, 15, 22, 0.72) !important;
+  backdrop-filter: blur(var(--mg-blur-sm)) saturate(180%);
+  -webkit-backdrop-filter: blur(var(--mg-blur-sm)) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.13) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -1px 0 rgba(168, 210, 255, 0.07),
+    0 6px 20px rgba(0, 0, 0, 0.40) !important;
+  border-radius: 16px !important;
+  padding: 4px !important;
+}
+
+.rtv-segmented button {
+  border-radius: 12px !important;
+  transition:
+    transform 220ms var(--mg-spring-spatial),
+    border-radius 200ms var(--mg-spring-spatial),
+    background-color 160ms ease,
+    color 160ms ease,
+    box-shadow 180ms var(--mg-spring-calm) !important;
+}
+
+.rtv-segmented button[aria-pressed="true"],
+.rtv-segmented button[aria-selected="true"] {
+  background:
+    linear-gradient(170deg, rgba(255, 255, 255, 0.20) 0%, rgba(255, 255, 255, 0.08) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    0 3px 12px rgba(0, 0, 0, 0.38) !important;
+}
+
+.rtv-segmented button:active:not(:disabled) {
+  border-radius: var(--mg-press-corner-xs) !important;
+  transform: scale(1.03);
+}
+
+/* Primary Cinema CTA with MaterialGlass optical lip + PressShape squircle morph */
+.rtv-cta-primary {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(236, 240, 248, 0.94) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.42) !important;
+  box-shadow:
+    inset 0 1.5px 0 #ffffff,
+    inset 0 -1.5px 0 rgba(140, 175, 235, 0.22),
+    0 10px 28px rgba(0, 0, 0, 0.52) !important;
+  transition:
+    transform 240ms var(--mg-spring-spatial),
+    border-radius 220ms var(--mg-spring-spatial),
+    box-shadow 200ms var(--mg-spring-calm),
+    background 160ms ease !important;
+}
+
+.rtv-cta-primary:active:not(:disabled) {
+  border-radius: var(--mg-press-corner-sm) !important;
+  transform: scale(1.035) !important;
+}
+
+/* ---------- 5. Elevated Optical Glass Cards, Sheets & Drawers ---------- */
+.rtv-series-sheet,
+.rtv-nav-drawer,
+.rtv-studio-header,
+.rtv-studio-review {
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.075) 0%, rgba(255, 255, 255, 0.015) 45%, rgba(168, 210, 255, 0.025) 100%),
+    rgba(12, 13, 19, 0.84) !important;
+  backdrop-filter: blur(var(--mg-blur-lg)) saturate(185%);
+  -webkit-backdrop-filter: blur(var(--mg-blur-lg)) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: var(--mg-bevel-lg) !important;
+}
+
+.rtv-home-world-card,
+.rtv-match-card,
+.rtv-channel-row,
+.nc-specular-surface {
+  background:
+    linear-gradient(158deg, rgba(255, 255, 255, 0.068) 0%, rgba(255, 255, 255, 0.016) 52%, rgba(168, 210, 255, 0.024) 100%),
+    rgba(14, 15, 21, 0.82) !important;
+  border: 1px solid rgba(255, 255, 255, 0.11) !important;
+  box-shadow: var(--mg-bevel-sm) !important;
+}
+
+.rtv-home-world-card:hover,
+.rtv-match-card:hover,
+.rtv-channel-row:hover {
+  border-color: rgba(255, 255, 255, 0.22) !important;
+  box-shadow: var(--mg-bevel-md) !important;
+}
+
+.rtv-home-world-icon {
+  background:
+    linear-gradient(155deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.05) 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(168, 210, 255, 0.12);
+}
+
+.rtv-match-scoreboard {
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.02) 100%),
+    rgba(14, 16, 24, 0.78) !important;
+  border: 1px solid rgba(255, 255, 255, 0.15) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(168, 210, 255, 0.10) !important;
+}
+
+/* ---------- 6. Daylight / Light Theme Optical Glass Parity ---------- */
+:root[data-theme="light"],
+:root[data-theme="daylight"] {
+  --mg-fill-surface: rgba(255, 255, 255, 0.72);
+  --mg-fill-elevated: rgba(255, 255, 255, 0.82);
+  --mg-fill-dock: rgba(255, 255, 255, 0.78);
+  --mg-rim-border: rgba(15, 17, 23, 0.10);
+  --mg-rim-border-strong: rgba(15, 17, 23, 0.20);
+  --mg-bevel-sm:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(15, 17, 23, 0.06),
+    0 6px 20px rgba(15, 17, 23, 0.08);
+  --mg-bevel-md:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 0 rgba(15, 17, 23, 0.08),
+    0 12px 32px rgba(15, 17, 23, 0.10);
+  --mg-bevel-lg:
+    inset 0 1.5px 0 rgba(255, 255, 255, 1),
+    inset 0 -1.5px 0 rgba(15, 17, 23, 0.08),
+    0 20px 52px rgba(15, 17, 23, 0.14);
+}
+
+:root[data-theme="light"] .rtv-premium-header,
+:root[data-theme="daylight"] .rtv-premium-header,
+:root[data-theme="light"] .rtv-premium-bottom-nav,
+:root[data-theme="daylight"] .rtv-premium-bottom-nav,
+:root[data-theme="light"] .rtv-mobile-navigation,
+:root[data-theme="daylight"] .rtv-mobile-navigation,
+:root[data-theme="light"] .rtv-series-sheet,
+:root[data-theme="daylight"] .rtv-series-sheet {
+  background: var(--mg-fill-dock) !important;
+  border-color: var(--mg-rim-border) !important;
+}
+
+:root[data-theme="light"] .rtv-home-world-card,
+:root[data-theme="daylight"] .rtv-home-world-card,
+:root[data-theme="light"] .rtv-match-card,
+:root[data-theme="daylight"] .rtv-match-card,
+:root[data-theme="light"] .rtv-channel-row,
+:root[data-theme="daylight"] .rtv-channel-row {
+  background: var(--mg-fill-elevated) !important;
+  border-color: var(--mg-rim-border) !important;
+}
+
+/* ---------- 7. Lite Mode & Reduced Motion Performance Safeguards ---------- */
+:root[data-lite="true"] .mg-glass,
+:root[data-lite="true"] .mg-glass-pill,
+:root[data-lite="true"] .rtv-premium-header,
+:root[data-lite="true"] .rtv-premium-bottom-nav,
+:root[data-lite="true"] .rtv-mobile-navigation,
+:root[data-lite="true"] .rtv-desktop-rail,
+:root[data-lite="true"] .rtv-player-control-dock,
+:root[data-lite="true"] .rtv-music-player-bar,
+:root[data-lite="true"] .rtv-segmented,
+:root[data-lite="true"] .rtv-series-sheet,
+:root[data-lite="true"] .rtv-nav-drawer {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: #0b0b10 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mg-glass-pill:active:not(:disabled),
+  .rtv-premium-bottom-nav :is(button, a):active > span[aria-hidden="true"],
+  .rtv-player-dock-actions > button:active:not(:disabled),
+  .rtv-segmented button:active:not(:disabled),
+  .rtv-cta-primary:active:not(:disabled) {
+    transform: none !important;
+  }
+}
