@@ -6980,8 +6980,7 @@ export async function probeLightweightMovieMetaFromCatalogInput(input: {
   fallbackDurationMs?: number;
 }): Promise<LightweightMovieMetadata> {
   const parsedTmdbId = extractSafeTmdbId(input.tmdbId, input.catalogId);
-  const probeProject = {
-    id: `probe_${crypto.randomBytes(4).toString('hex')}`,
+  const probeInput = {
     title: String(input.title || 'Película').trim() || 'Película',
     origTitle: input.origTitle,
     year: input.year,
@@ -6995,6 +6994,11 @@ export async function probeLightweightMovieMetaFromCatalogInput(input: {
     gnulaUrl: input.gnulaUrl,
     vestUrl: input.vestUrl,
     directUrl: input.directUrl,
+  };
+  // Use a stable identity so repeated catalog probes reuse the resolver's short-lived cache.
+  const probeProject = {
+    id: `probe_${crypto.createHash('sha256').update(JSON.stringify(probeInput)).digest('hex')}`,
+    ...probeInput,
   };
 
   let sourcePathOrUrl = '';

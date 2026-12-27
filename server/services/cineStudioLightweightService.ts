@@ -457,6 +457,76 @@ function loadSchemaJsonText(): string {
   );
 }
 
+const LIGHTWEIGHT_PROBE_CACHE_TTL_MS = 5 * 60_000;
+const LIGHTWEIGHT_PROBE_CACHE_MAX_ENTRIES = 200;
+const lightweightProbeCache = new Map<string, { expiresAt: number; stdout: string }>();
+const lightweightProbeInFlight = new Map<string, Promise<string>>();
+
+async function runCachedLightweightProbe(
+  src: string,
+  local: boolean,
+  args: string[],
+  timeoutMs: number
+): Promise<string> {
+  let key: string;
+  try {
+    let fileVersion: Array<number | string> | undefined;
+    if (local) {
+      const st = await fs.promises.stat(src);
+      fileVersion = [fs.realpathSync(src), st.size, st.mtimeMs, st.ctimeMs, st.ino];
+    }
+    // Hash the request so signed URLs and request headers are not retained as cache keys.
+    key = crypto.createHash('sha256').update(JSON.stringify([args, fileVersion])).digest('hex');
+  } catch {
+    return (await runExecFileAsync(FFPROBE_BIN, args, timeoutMs)).stdout;
+  }
+
+  const cached = lightweightProbeCache.get(key);
+  if (cached) {
+    if (cached.expiresAt > Date.now()) {
+      lightweightProbeCache.delete(key);
+      lightweightProbeCache.set(key, cached);
+      return cached.stdout;
+    }
+    lightweightProbeCache.delete(key);
+  }
+
+  // Keep different timeout budgets independent.
+  const flightKey = `${key}:${timeoutMs}`;
+  const existing = lightweightProbeInFlight.get(flightKey);
+  if (existing) return existing;
+
+  const pending = (async () => {
+    const { stdout } = await runExecFileAsync(FFPROBE_BIN, args, timeoutMs);
+    try {
+      const parsed = JSON.parse(stdout) as FfprobeOutput;
+      const duration = Number(parsed.format?.duration);
+      const hasVideo = Array.isArray(parsed.streams) && parsed.streams.some((s) => s.codec_type === 'video');
+      if (hasVideo && Number.isFinite(duration) && duration > 1) {
+        lightweightProbeCache.delete(key);
+        lightweightProbeCache.set(key, {
+          expiresAt: Date.now() + LIGHTWEIGHT_PROBE_CACHE_TTL_MS,
+          stdout,
+        });
+        while (lightweightProbeCache.size > LIGHTWEIGHT_PROBE_CACHE_MAX_ENTRIES) {
+          const oldest = lightweightProbeCache.keys().next().value;
+          if (oldest === undefined) break;
+          lightweightProbeCache.delete(oldest);
+        }
+      }
+    } catch {
+      // Let the caller handle invalid probe output.
+    }
+    return stdout;
+  })();
+  lightweightProbeInFlight.set(flightKey, pending);
+  try {
+    return await pending;
+  } finally {
+    if (lightweightProbeInFlight.get(flightKey) === pending) lightweightProbeInFlight.delete(flightKey);
+  }
+}
+
 /**
  * Fast header-only FFprobe inspection (duration, FPS, resolution).
  * Never downloads the full video; fails gracefully to metadata_only when remote source rejects probing.
@@ -559,7 +629,7 @@ export async function probeLightweightMovieMetadata(
   const timeoutMs = Math.max(3_000, Math.min(20_000, opts.timeoutMs || DEFAULT_PROBE_TIMEOUT_MS));
 
   try {
-    const { stdout } = await runExecFileAsync(FFPROBE_BIN, args, timeoutMs);
+    const stdout = await runCachedLightweightProbe(src, local, args, timeoutMs);
     const parsed = JSON.parse(stdout) as FfprobeOutput;
     const streams = Array.isArray(parsed.streams) ? parsed.streams : [];
     const videoStream = streams.find((s) => s.codec_type === 'video');
