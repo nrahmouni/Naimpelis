@@ -1300,10 +1300,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       disabled={studioV4.pending || (!studioV4.running && srtStatus === 'loading')}>
       {studioV4.pending || (!studioV4.running && srtStatus === 'loading')
         ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 size={16} />}
-      {studioV4.running ? t('Ver progreso', 'View progress')
-        : studioV4.pending ? t('Procesando…', 'Working…')
-        : srtStatus === 'loading' ? t('Buscando subtítulos…', 'Finding subtitles…')
-        : t('Generar contenido con IA', 'Generate with AI')}
+      <span className="cs-btn-label">
+        {studioV4.running ? t('Ver progreso', 'View progress')
+          : studioV4.pending ? t('Procesando…', 'Working…')
+          : srtStatus === 'loading' ? t('Buscando subtítulos…', 'Finding subtitles…')
+          : t('Generar contenido con IA', 'Generate with AI')}
+      </span>
     </button>
   );
 
@@ -1392,10 +1394,30 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       ) : null
     ) : step === 'videos' && activeProject ? (
       isRendering ? (
-        <button type="button" className="cs-btn cs-btn-danger w-full" onClick={() => void cancelRender()}>
-          <Square className="w-3.5 h-3.5 shrink-0" />
-          <span className="truncate">{t('Cancelar render (' + Math.round(activeProject.progressPct || 0) + '%)', 'Cancel render (' + Math.round(activeProject.progressPct || 0) + '%)')}</span>
-        </button>
+        <div className="cs-mobile-dock-render">
+          <div className="cs-mobile-dock-progress">
+            <span className="cs-btn-label">
+              {t('Renderizando', 'Rendering')} · {Math.round(activeProject.progressPct || 0)}%
+            </span>
+            <div
+              className="cs-progress-track"
+              role="progressbar"
+              aria-label={t('Progreso del render', 'Render progress')}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.max(0, Math.min(100, Math.round(activeProject.progressPct || 0)))}
+            >
+              <div
+                className="cs-progress-fill"
+                style={{ width: Math.max(0, Math.min(100, activeProject.progressPct || 0)) + '%' }}
+              />
+            </div>
+          </div>
+          <button type="button" className="cs-btn cs-btn-danger" onClick={() => void cancelRender()}>
+            <Square className="w-3.5 h-3.5 shrink-0" />
+            <span>{t('Cancelar', 'Cancel')}</span>
+          </button>
+        </div>
       ) : activeProject.outputs.zipUrl ? (
         <a href={activeProject.outputs.zipUrl} download className="cs-btn cs-btn-primary w-full">
           <Download className="w-4 h-4 shrink-0" />
