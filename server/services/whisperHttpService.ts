@@ -495,8 +495,7 @@ export function parseWhisperHttpVerboseJson(
 
         const piece = cleanedNoLeadSpace.replace(/^\s+/, '');
         const isPureClosingPunct = /^[.,!?;:…)"'\]]+$/.test(piece);
-        const startsNewWord =
-          currentWord.length > 0 && (/^\s/.test(cleanedNoLeadSpace) || (isPureClosingPunct && false));
+        const startsNewWord = currentWord.length > 0 && /^\s/.test(cleanedNoLeadSpace);
 
         if (startsNewWord && !isPureClosingPunct) {
           flush();
@@ -619,7 +618,7 @@ export function reconcileWhisperWordsWithReferenceText(
 ): CineStudioWordTimestamp[] {
   const refTokens = sanitizeWhisperTokenText(referenceText)
     .split(/\s+/)
-    .filter((t) => t.length > 0 && !NON_MEANINGFUL_TEXT_RE.test(t));
+    .filter((t) => t.length > 0 && !NON_MEANINGFUL_TEXT_RE.test(t) && !/^[|—–]+$/.test(t));
   if (whisperWords.length === 0 || refTokens.length === 0) return [...whisperWords];
 
   const m = whisperWords.length;
@@ -1171,9 +1170,10 @@ export async function transcribeWavViaWhisperHttp(opts: {
     }
     form.append('response_format', cfg.responseFormat);
     form.append('temperature', '0.0');
-    form.append('temperature_inc', '0.0');
+    form.append('temperature_inc', '0.2');
     form.append('split_on_word', 'true');
     const cleanPrompt = String(opts.initialPrompt || opts.referenceText || '')
+      .replace(/[|—–]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim()
       .slice(0, 220);

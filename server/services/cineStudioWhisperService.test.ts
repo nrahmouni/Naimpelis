@@ -3,6 +3,7 @@ import {
   alignWordsToSpeechWindows,
   buildDialogueCuesFromWords,
   escapeFfmpegFilterGraphValue,
+  fillWhisperSpeechGapsWithSrtCues,
   filterRepetitiveWhisperHallucinations,
   isAllowedHuggingFaceRedirectHost,
   mergePunctuationIntoWords,
@@ -234,5 +235,40 @@ describe('cineStudioWhisperService pure helpers', () => {
     expect(words).toHaveLength(1);
     expect(words[0].text).toBe('hola');
     expect(words[0].endSec - words[0].startSec).toBeLessThanOrEqual(1.61);
+  });
+
+  it('recovers missing multi-second Whisper spans over active speech using overlapping SRT cues', () => {
+    const res = fillWhisperSpeechGapsWithSrtCues({
+      whisperWords: [
+        { text: 'informe', startSec: 2.0, endSec: 2.4 },
+        { text: 'especial.', startSec: 2.45, endSec: 2.95 },
+        { text: 'casos', startSec: 7.4, endSec: 7.8 },
+        { text: 'reconocidos,', startSec: 7.85, endSec: 8.5 },
+      ],
+      srtCues: [
+        { startSec: 3.3, endSec: 7.0, text: 'Desde 1973 una red secreta' },
+      ],
+      speechWindows: [
+        { startSec: 1.9, endSec: 3.0 },
+        { startSec: 3.4, endSec: 7.1 },
+        { startSec: 7.35, endSec: 8.6 },
+      ],
+      clipDurSec: 9.0,
+    });
+    expect(res.recoveredCount).toBe(5);
+    expect(res.words.map((w) => w.text)).toEqual([
+      'informe',
+      'especial.',
+      'Desde',
+      '1973',
+      'una',
+      'red',
+      'secreta',
+      'casos',
+      'reconocidos,',
+    ]);
+    for (let i = 1; i < res.words.length; i += 1) {
+      expect(res.words[i].startSec).toBeGreaterThanOrEqual(res.words[i - 1].endSec - 0.01);
+    }
   });
 });

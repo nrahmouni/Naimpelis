@@ -380,7 +380,7 @@ export function reconcilePartDurationsToMinimum(opts: {
       const clipScenes = partScenes.filter((s) => s.keepOriginalDialogue);
       if (clipScenes.length > 0) {
         const deficit = effectiveGoalSec - currentSec;
-        const perClipAdd = Math.min(2.2, deficit / clipScenes.length);
+        const perClipAdd = Math.min(3.5, deficit / clipScenes.length);
         for (const sc of clipScenes) {
           const currentEnd = sc.sourceStartSec + sc.sourceDurationSec;
           const headroom = Math.max(0, maxMovieSec - currentEnd);
@@ -393,15 +393,16 @@ export function reconcilePartDurationsToMinimum(opts: {
       }
     }
 
-    // Step 3: Distribute remaining deficit as cinematic visual breathing on non-hook narrator beats
+    // Step 3: Distribute only a brief cinematic breath (<=0.55s) on non-hook narrator beats
+    // so short scripts never produce dead trailing silence after spoken narration.
     currentSec = calcPartEst();
     if (currentSec < effectiveGoalSec - 0.15) {
-      // Keep the opening cold hook (index 0) razor-fast; breathe on scenes 1..N-1
+      // Keep the opening cold hook (index 0) razor-fast; breathe subtly on scenes 1..N-1
       const eligible = partScenes.filter((s, idx) => !s.keepOriginalDialogue && idx > 0);
       const targets = eligible.length > 0 ? eligible : partScenes.filter((s) => !s.keepOriginalDialogue);
       if (targets.length > 0) {
         const deficit = effectiveGoalSec - currentSec;
-        const perSceneAdd = Math.min(3.2, deficit / targets.length);
+        const perSceneAdd = Math.min(0.55, deficit / targets.length);
         for (const sc of targets) {
           const baseEst = estimateSceneRenderedDurationSec(sc, {
             voiceRate: opts.voiceRate,
@@ -409,12 +410,12 @@ export function reconcilePartDurationsToMinimum(opts: {
             language: opts.language,
             narrationEnabled: opts.narrationEnabled,
           });
-          // Small 0.20–0.55s lead-in on visual beats (never on opening hook) + moving reaction tail
+          // Cap lead-in delay tightly (<= 0.10s boost, <= 0.15s total) to eliminate dead silence before speech
           const isHook = partScenes[0]?.id === sc.id;
-          const leadInBoost = !isHook ? Math.min(0.55, perSceneAdd * 0.32) : 0;
-          if (leadInBoost > 0.05) {
+          const leadInBoost = !isHook ? Math.min(0.1, perSceneAdd * 0.15) : 0;
+          if (leadInBoost > 0.03) {
             sc.narrationDelaySec = Number(
-              Math.min(0.75, (sc.narrationDelaySec ?? 0) + leadInBoost).toFixed(3)
+              Math.min(0.15, (sc.narrationDelaySec ?? 0) + leadInBoost).toFixed(3)
             );
           }
           const targetSceneDur = Number((baseEst + perSceneAdd).toFixed(3));

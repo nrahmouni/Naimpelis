@@ -38,6 +38,7 @@ export interface BuildViralRetentionHudAssOptions {
   watermarkText?: string;
   watermarkEnabled?: boolean;
   isStandaloneClip?: boolean;
+  fontName?: string;
 }
 
 export function isPurpleCowHudStyle(style: CineStudioPartBannerStyle | undefined): boolean {
@@ -84,52 +85,57 @@ function wrapBalancedLines(text: string, maxCharsPerLine: number, maxLines = 2):
 }
 
 /**
- * Generates an ASS \p1 cubic-bezier rounded rectangle centered around (0, 0).
+ * Generates an ASS \p1 cubic-bezier rounded rectangle strictly in positive coordinates [0..widthPx, 0..heightPx].
+ * libass normalizes \p1 drawings to their positive bounding box, so positive coordinates paired with
+ * \an7\pos(cx - w/2, cy - h/2) keep pills, shadows, and centered \an5 text pixel-locked 1:1.
  */
 function buildAssRoundedRectVector(widthPx: number, heightPx: number, radiusPx: number): string {
-  const hw = Math.max(8, Math.round(widthPx / 2));
-  const hh = Math.max(8, Math.round(heightPx / 2));
-  const r = Math.max(2, Math.min(Math.round(radiusPx), hw - 2, hh - 2));
+  const w = Math.max(16, Math.round(widthPx));
+  const h = Math.max(16, Math.round(heightPx));
+  const r = Math.max(2, Math.min(Math.round(radiusPx), Math.floor(w / 2) - 2, Math.floor(h / 2) - 2));
   const c = Math.round(r * 0.552);
 
-  const l = -hw;
-  const ri = hw;
-  const t = -hh;
-  const b = hh;
-
   return [
-    `m ${l + r} ${t}`,
-    `l ${ri - r} ${t}`,
-    `b ${ri - r + c} ${t} ${ri} ${t + r - c} ${ri} ${t + r}`,
-    `l ${ri} ${b - r}`,
-    `b ${ri} ${b - r + c} ${ri - r + c} ${b} ${ri - r} ${b}`,
-    `l ${l + r} ${b}`,
-    `b ${l + r - c} ${b} ${l} ${b - r + c} ${l} ${b - r}`,
-    `l ${l} ${t + r}`,
-    `b ${l} ${t + r - c} ${l + r - c} ${t} ${l + r} ${t}`,
+    `m ${r} 0`,
+    `l ${w - r} 0`,
+    `b ${w - r + c} 0 ${w} ${r - c} ${w} ${r}`,
+    `l ${w} ${h - r}`,
+    `b ${w} ${h - r + c} ${w - r + c} ${h} ${w - r} ${h}`,
+    `l ${r} ${h}`,
+    `b ${r - c} ${h} 0 ${h - r + c} 0 ${h - r}`,
+    `l 0 ${r}`,
+    `b 0 ${r - c} ${r - c} 0 ${r} 0`,
   ].join(' ');
 }
 
 /**
- * Generates an ASS \p1 vector circle centered around (0, 0).
+ * Generates an ASS \p1 vector circle strictly in positive coordinates [0..2*r, 0..2*r].
  */
 function buildAssCircleVector(radiusPx: number): string {
   const r = Math.max(3, Math.round(radiusPx));
+  const d = r * 2;
   const c = Math.round(r * 0.552);
   return [
-    `m 0 ${-r}`,
-    `b ${c} ${-r} ${r} ${-c} ${r} 0`,
-    `b ${r} ${c} ${c} ${r} 0 ${r}`,
-    `b ${-c} ${r} ${-r} ${c} ${-r} 0`,
-    `b ${-r} ${-c} ${-c} ${-r} 0 ${-r}`,
+    `m ${r} 0`,
+    `b ${r + c} 0 ${d} ${r - c} ${d} ${r}`,
+    `b ${d} ${r + c} ${r + c} ${d} ${r} ${d}`,
+    `b ${r - c} ${d} 0 ${r + c} 0 ${r}`,
+    `b 0 ${r - c} ${r - c} 0 ${r} 0`,
   ].join(' ');
+}
+
+function placeCenteredRectTopLeftTag(cx: number, cy: number, widthPx: number, heightPx: number): string {
+  const x = Math.round(cx - Math.round(widthPx) / 2);
+  const y = Math.round(cy - Math.round(heightPx) / 2);
+  return `\\an7\\pos(${x},${y})`;
 }
 
 const GENERIC_ACT_TITLES_RE =
   /^(narraci[oó]n|escena\s+original|clip\s+original|escena\s*\d*|narration|original\s+scene|clip\s*\d*|parte\s*\d+|part\s*\d+)$/i;
 
 /**
- * Resolves a concise, non-generic 2-5 word chapter/beat label displayed under the live progress dots.
+ * Resolves a concise, non-generic 2-4 word chapter/beat label displayed under the live progress dots.
+ * Long descriptive sentences (e.g., seg.reason) are rejected so the top HUD stays punchy and never truncates.
  */
 export function resolveSceneBeatLabel(opts: {
   beatLabel?: string;
@@ -140,11 +146,12 @@ export function resolveSceneBeatLabel(opts: {
   isEnglish: boolean;
   isStandaloneClip?: boolean;
 }): string {
-  const explicit = sanitizeAssText(opts.beatLabel || '', 34);
+  const explicit = sanitizeAssText(opts.beatLabel || '', 28);
   if (explicit) return explicit;
 
-  const act = sanitizeAssText(opts.actTitle || '', 34);
-  if (act && !GENERIC_ACT_TITLES_RE.test(act)) {
+  const act = sanitizeAssText(opts.actTitle || '', 48);
+  const actWords = act ? act.split(/\s+/).filter(Boolean).length : 0;
+  if (act && act.length <= 24 && actWords <= 4 && !GENERIC_ACT_TITLES_RE.test(act)) {
     return act;
   }
 
@@ -197,9 +204,11 @@ export function extractViralCalloutChip(opts: {
 }): ViralCalloutChip | null {
   const dur = Number.isFinite(opts.durationSec) ? opts.durationSec : 0;
   if (dur < 2.1) return null;
+  // Never stack a second white callout pill on a short opening scene that already displays the hook card
+  if (opts.isOpeningScene && dur < 4.2) return null;
 
-  const minStart = opts.isOpeningScene ? Math.min(2.15, Math.max(0.4, dur * 0.48)) : 0.35;
-  const maxEnd = opts.isClosingScene ? Math.max(minStart + 0.9, dur - 1.65) : Math.max(minStart + 0.9, dur - 0.2);
+  const minStart = opts.isOpeningScene ? Math.max(2.25, dur * 0.46) : 0.35;
+  const maxEnd = opts.isClosingScene ? dur - 1.65 : Math.max(minStart + 0.9, dur - 0.2);
   if (maxEnd - minStart < 0.85) return null;
 
   const isTwistOrClimax =
@@ -289,7 +298,7 @@ export function extractViralCalloutChip(opts: {
 /**
  * Builds a single featherweight ASS v4+ vector HUD document inspired by top 10M+ retention edits:
  * - 0.0-2.1s clean white rounded-pill opening hook card (1.7s scroll stopper)
- * - Live story-beat progress dots (● ● ○ ○ ○) + clean eyebrow + bold beat title
+ * - Live story-beat progress dots (● ● ○ ○ ○) + clean eyebrow + bold beat title safely above cinema window
  * - Timed Purple-Cow micro-callout chip on numeric stakes / twists
  * - Closing Next-Part pill badge on Parts 1..N-1 cliffhangers
  */
@@ -299,6 +308,12 @@ export function buildViralRetentionHudAss(opts: BuildViralRetentionHudAssOptions
   const dur = Math.max(0.5, Number.isFinite(opts.durationSec) ? opts.durationSec : 3);
   const scale = h / 1280;
   const cx = Math.round(w / 2);
+
+  const hudFont =
+    String(opts.fontName || '')
+      .replace(/[,\r\n{}]/g, '')
+      .trim()
+      .slice(0, 48) || 'DejaVu Sans';
 
   const header = [
     '[Script Info]',
@@ -310,12 +325,12 @@ export function buildViralRetentionHudAss(opts: BuildViralRetentionHudAssOptions
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: HudVec,DejaVu Sans,20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1`,
-    `Style: HookDark,DejaVu Sans,${Math.round(31 * scale)},&H00181111,&H00181111,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1`,
-    `Style: Eyebrow,DejaVu Sans,${Math.round(20 * scale)},&H33FFFFFF,&H33FFFFFF,&H66000000,&H00000000,-1,0,0,0,100,100,1.2,0,1,1.2,1.5,5,0,0,0,1`,
-    `Style: BeatTitle,DejaVu Sans,${Math.round(33 * scale)},&H00FFFFFF,&H00FFFFFF,&H55000000,&H00000000,-1,0,0,0,100,100,0,0,1,1.8,2.2,5,0,0,0,1`,
-    `Style: ChipDark,DejaVu Sans,${Math.round(24 * scale)},&H00181111,&H00181111,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0.6,0,1,0,0,5,0,0,0,1`,
-    `Style: ChipLight,DejaVu Sans,${Math.round(24 * scale)},&H00FFFFFF,&H00FFFFFF,&H55000000,&H00000000,-1,0,0,0,100,100,0.8,0,1,0,0,5,0,0,0,1`,
+    `Style: HudVec,${hudFont},20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1`,
+    `Style: HookDark,${hudFont},${Math.round(28 * scale)},&H00181111,&H00181111,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1`,
+    `Style: Eyebrow,${hudFont},${Math.round(18 * scale)},&H26FFFFFF,&H26FFFFFF,&H55000000,&H00000000,-1,0,0,0,100,100,1.2,0,1,0.8,1.2,5,0,0,0,1`,
+    `Style: BeatTitle,${hudFont},${Math.round(26 * scale)},&H00FFFFFF,&H00FFFFFF,&H45000000,&H00000000,-1,0,0,0,100,100,0,0,1,0.9,1.4,5,0,0,0,1`,
+    `Style: ChipDark,${hudFont},${Math.round(22 * scale)},&H00181111,&H00181111,&H00FFFFFF,&H00000000,-1,0,0,0,100,100,0.4,0,1,0,0,5,0,0,0,1`,
+    `Style: ChipLight,${hudFont},${Math.round(22 * scale)},&H00FFFFFF,&H00FFFFFF,&H55000000,&H00000000,-1,0,0,0,100,100,0.6,0,1,0,0,5,0,0,0,1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -325,40 +340,45 @@ export function buildViralRetentionHudAss(opts: BuildViralRetentionHudAssOptions
   const startAll = formatAssTime(0);
   const endAll = formatAssTime(dur);
 
-  // 1. Opening 0.0-2.1s White Rounded-Pill Hook Card (clean thumb-stopper inside 1.7s window)
+  // 1. Opening White Rounded-Pill Hook Card (clean thumb-stopper inside top blurred band, y=0.124)
   const cleanHook = opts.isOpeningScene ? sanitizeAssText(opts.hookTitle || '', 54) : '';
-  const hasOpeningHookCard = Boolean(cleanHook && dur >= 1.7);
-  const hookEndSec = hasOpeningHookCard ? Math.min(2.15, Math.max(1.5, dur - 0.15)) : 0;
+  const hasOpeningHookCard = Boolean(cleanHook && dur >= 1.2);
+  const hookEndSec = hasOpeningHookCard
+    ? dur >= 2.3
+      ? 2.15
+      : Math.max(0.95, dur - 0.1)
+    : 0;
 
   if (hasOpeningHookCard) {
     const hookLines = wrapBalancedLines(cleanHook, 25, 2);
     const maxChars = Math.max(...hookLines.map((l) => l.length), 10);
-    const fontPx = Math.round(30 * scale);
-    const pillW = Math.min(Math.round(w * 0.86), Math.max(Math.round(240 * scale), Math.round(maxChars * fontPx * 0.62 + 54 * scale)));
-    const pillH = Math.round((hookLines.length > 1 ? 106 : 66) * scale);
-    const pillY = Math.round(h * (opts.isVertical ? 0.155 : 0.14));
-    const pillRadius = Math.round(20 * scale);
+    const fontPx = Math.round(27 * scale);
+    const pillW = Math.min(
+      Math.round(w * 0.88),
+      Math.max(Math.round(250 * scale), Math.round(maxChars * fontPx * 0.68 + 56 * scale))
+    );
+    const pillH = Math.round((hookLines.length > 1 ? 98 : 62) * scale);
+    const pillY = Math.round(h * (opts.isVertical ? 0.124 : 0.115));
+    const pillRadius = Math.round(18 * scale);
     const rectVec = buildAssRoundedRectVector(pillW, pillH, pillRadius);
     const hookEndStr = formatAssTime(hookEndSec);
-    const popTag = `\\fscx88\\fscy88\\t(0,130,\\fscx100\\fscy100)\\fad(60,180)`;
+    // Clean fade keeps \an7 pill, shadow, and \an5 centered text pixel-locked 1:1 on every frame
+    const fadeTag = '\\fad(70,140)';
 
-    // Soft drop shadow behind white pill
     events.push(
-      `Dialogue: 10,${startAll},${hookEndStr},HudVec,,0,0,0,,{\\an5\\pos(${cx},${pillY + Math.round(5 * scale)})\\1c&H000000&\\1a&H96&\\blur4\\bord0${popTag}\\p1}${rectVec}{\\p0}`
+      `Dialogue: 10,${startAll},${hookEndStr},HudVec,,0,0,0,,{${placeCenteredRectTopLeftTag(cx, pillY + Math.round(4 * scale), pillW, pillH)}\\1c&H000000&\\1a&H96&\\blur4\\bord0${fadeTag}\\p1}${rectVec}{\\p0}`
     );
-    // Crisp white rounded pill surface
     events.push(
-      `Dialogue: 11,${startAll},${hookEndStr},HudVec,,0,0,0,,{\\an5\\pos(${cx},${pillY})\\1c&HFFFFFF&\\1a&H0A&\\bord0${popTag}\\p1}${rectVec}{\\p0}`
+      `Dialogue: 11,${startAll},${hookEndStr},HudVec,,0,0,0,,{${placeCenteredRectTopLeftTag(cx, pillY, pillW, pillH)}\\1c&HFFFFFF&\\1a&H0A&\\bord0${fadeTag}\\p1}${rectVec}{\\p0}`
     );
-    // Bold dark typography inside pill
     events.push(
-      `Dialogue: 12,${startAll},${hookEndStr},HookDark,,0,0,0,,{\\an5\\pos(${cx},${pillY})\\fs${fontPx}${popTag}}${hookLines.join('\\N')}`
+      `Dialogue: 12,${startAll},${hookEndStr},HookDark,,0,0,0,,{\\an5\\pos(${cx},${pillY})\\fs${fontPx}${fadeTag}}${hookLines.join('\\N')}`
     );
   }
 
-  // 2. Live Progress Dots + Clean Eyebrow + Bold Chapter Title (starts after hook card on scene 0, or at t=0 on scenes 1..N)
-  const dotsStartSec = hasOpeningHookCard ? Math.min(hookEndSec + 0.04, dur - 0.4) : 0;
-  if (dur - dotsStartSec >= 0.45 && (opts.showPartNumber || opts.totalScenesInPart > 1 || opts.isStandaloneClip)) {
+  // 2. Live Progress Dots + Clean Eyebrow + Concise Beat Title (safely above y=17.5% cinema window edge)
+  const dotsStartSec = hasOpeningHookCard ? Math.min(hookEndSec + 0.04, dur - 0.35) : 0;
+  if (dur - dotsStartSec >= 0.4 && (opts.showPartNumber || opts.totalScenesInPart > 1 || opts.isStandaloneClip)) {
     const dotsStartStr = formatAssTime(dotsStartSec);
     const dotCount = opts.isStandaloneClip
       ? Math.max(3, Math.min(5, opts.totalScenesInPart || 3))
@@ -370,43 +390,41 @@ export function buildViralRetentionHudAss(opts: BuildViralRetentionHudAssOptions
             dotCount - 1,
             Math.max(0, Math.round((opts.sceneIndexInPart / Math.max(1, opts.totalScenesInPart - 1)) * (dotCount - 1)))
           );
-    const dotsY = Math.round(h * (opts.isVertical ? 0.112 : 0.085));
-    const dotRadius = Math.max(4, Math.round(6 * scale));
+    const dotsY = Math.round(h * (opts.isVertical ? 0.100 : 0.080));
+    const dotRadius = Math.max(4, Math.round(5 * scale));
+    const dotDiam = dotRadius * 2;
     const dotSpacing = Math.round(24 * scale);
     const rowStartX = cx - Math.round(((dotCount - 1) * dotSpacing) / 2);
     const circleVec = buildAssCircleVector(dotRadius);
-    const introFade = hasOpeningHookCard ? '\\fad(140,80)' : '\\fad(70,60)';
+    const introFade = hasOpeningHookCard ? '\\fad(120,80)' : '\\fad(60,60)';
 
     for (let i = 0; i < dotCount; i += 1) {
       const dx = rowStartX + i * dotSpacing;
       const isCurrent = i === activeDotIdx;
       const isPassed = i < activeDotIdx;
+      const posTag = placeCenteredRectTopLeftTag(dx, dotsY, dotDiam, dotDiam);
       if (isCurrent) {
-        // Active dot: solid crisp pure white + gentle glow
         events.push(
-          `Dialogue: 14,${dotsStartStr},${endAll},HudVec,,0,0,0,,{\\an5\\pos(${dx},${dotsY})\\1c&HFFFFFF&\\1a&H00&\\bord1.5\\3c&HFFFFFF&\\3a&H80&\\blur1${introFade}\\p1}${circleVec}{\\p0}`
+          `Dialogue: 14,${dotsStartStr},${endAll},HudVec,,0,0,0,,{${posTag}\\1c&HFFFFFF&\\1a&H00&\\bord1.2\\3c&HFFFFFF&\\3a&H80&\\blur1${introFade}\\p1}${circleVec}{\\p0}`
         );
       } else if (isPassed) {
-        // Completed beat: solid soft white
         events.push(
-          `Dialogue: 14,${dotsStartStr},${endAll},HudVec,,0,0,0,,{\\an5\\pos(${dx},${dotsY})\\1c&HFFFFFF&\\1a&H55&\\bord0${introFade}\\p1}${circleVec}{\\p0}`
+          `Dialogue: 14,${dotsStartStr},${endAll},HudVec,,0,0,0,,{${posTag}\\1c&HFFFFFF&\\1a&H55&\\bord0${introFade}\\p1}${circleVec}{\\p0}`
         );
       } else {
-        // Upcoming beat: crisp hollow white ring
         events.push(
-          `Dialogue: 14,${dotsStartStr},${endAll},HudVec,,0,0,0,,{\\an5\\pos(${dx},${dotsY})\\1c&H000000&\\1a&HD8&\\bord1.6\\3c&HFFFFFF&\\3a&H45&${introFade}\\p1}${circleVec}{\\p0}`
+          `Dialogue: 14,${dotsStartStr},${endAll},HudVec,,0,0,0,,{${posTag}\\1c&H000000&\\1a&HD8&\\bord1.4\\3c&HFFFFFF&\\3a&H45&${introFade}\\p1}${circleVec}{\\p0}`
         );
       }
     }
 
-    // Subtle eyebrow label
     const eyebrowParts: string[] = [];
     if (opts.showMovieTitle && opts.movieTitle) {
       eyebrowParts.push(sanitizeAssText(opts.movieTitle.toUpperCase(), 22));
     }
     if (opts.isStandaloneClip) {
       eyebrowParts.push(opts.isEnglish ? 'VIRAL CLIP' : 'CLIP VIRAL');
-    } else if (opts.showPartNumber) {
+    } else if (opts.showPartNumber && opts.totalParts > 1) {
       eyebrowParts.push(
         opts.isEnglish
           ? `PART ${opts.partNumber} / ${opts.totalParts}`
@@ -414,14 +432,13 @@ export function buildViralRetentionHudAss(opts: BuildViralRetentionHudAssOptions
       );
     }
     const eyebrowText = eyebrowParts.filter(Boolean).join(' · ');
-    const eyebrowY = dotsY + Math.round(26 * scale);
+    const eyebrowY = Math.round(h * (opts.isVertical ? 0.120 : 0.102));
     if (eyebrowText) {
       events.push(
         `Dialogue: 15,${dotsStartStr},${endAll},Eyebrow,,0,0,0,,{\\an5\\pos(${cx},${eyebrowY})${introFade}}${eyebrowText}`
       );
     }
 
-    // Bold clean beat title right underneath eyebrow (no black rectangle!)
     const beatTitle = resolveSceneBeatLabel({
       beatLabel: opts.beatLabel,
       actTitle: opts.actTitle,
@@ -431,7 +448,7 @@ export function buildViralRetentionHudAss(opts: BuildViralRetentionHudAssOptions
       isEnglish: opts.isEnglish,
       isStandaloneClip: opts.isStandaloneClip,
     });
-    const beatTitleY = eyebrowY + Math.round(32 * scale);
+    const beatTitleY = Math.round(h * (opts.isVertical ? 0.145 : 0.130));
     if (beatTitle) {
       events.push(
         `Dialogue: 16,${dotsStartStr},${endAll},BeatTitle,,0,0,0,,{\\an5\\pos(${cx},${beatTitleY})${introFade}}${beatTitle}`
@@ -439,7 +456,7 @@ export function buildViralRetentionHudAss(opts: BuildViralRetentionHudAssOptions
     }
   }
 
-  // 3. Timed Purple-Cow Micro-Callout Chip (upper safe band y ~ 22.8%, zero face/subtitle overlap)
+  // 3. Timed Purple-Cow Micro-Callout Chip (upper safe band y ~ 21.6%, generous pill padding)
   const chip = extractViralCalloutChip({
     explicitCalloutText: opts.explicitCalloutText,
     spokenText: opts.spokenText,
@@ -451,30 +468,33 @@ export function buildViralRetentionHudAss(opts: BuildViralRetentionHudAssOptions
     isEnglish: opts.isEnglish,
   });
   if (chip) {
-    const chipY = Math.round(h * (opts.isVertical ? 0.228 : 0.20));
-    const chipFontPx = Math.round(23 * scale);
-    const chipW = Math.min(Math.round(w * 0.72), Math.max(Math.round(145 * scale), Math.round(chip.text.length * chipFontPx * 0.64 + 44 * scale)));
-    const chipH = Math.round(48 * scale);
+    const chipY = Math.round(h * (opts.isVertical ? 0.216 : 0.195));
+    const chipFontPx = Math.round(22 * scale);
+    const chipW = Math.min(
+      Math.round(w * 0.78),
+      Math.max(Math.round(150 * scale), Math.round(chip.text.length * chipFontPx * 0.68 + 52 * scale))
+    );
+    const chipH = Math.round(46 * scale);
     const chipVec = buildAssRoundedRectVector(chipW, chipH, Math.round(16 * scale));
     const cStart = formatAssTime(chip.startSec);
     const cEnd = formatAssTime(chip.endSec);
-    const chipPop = '\\fscx84\\fscy84\\t(0,120,\\fscx100\\fscy100)\\fad(80,140)';
+    const chipFade = '\\fad(70,140)';
     // ASS BGR color for Purple Cow violet (#7C3AED -> &HED3A7C&) vs crisp white stat pill
     const bgColor = chip.kind === 'twist' ? '&HED3A7C&' : '&HFFFFFF&';
     const textStyle = chip.kind === 'twist' ? 'ChipLight' : 'ChipDark';
 
     events.push(
-      `Dialogue: 20,${cStart},${cEnd},HudVec,,0,0,0,,{\\an5\\pos(${cx},${chipY + Math.round(4 * scale)})\\1c&H000000&\\1a&H92&\\blur4\\bord0${chipPop}\\p1}${chipVec}{\\p0}`
+      `Dialogue: 20,${cStart},${cEnd},HudVec,,0,0,0,,{${placeCenteredRectTopLeftTag(cx, chipY + Math.round(4 * scale), chipW, chipH)}\\1c&H000000&\\1a&H92&\\blur4\\bord0${chipFade}\\p1}${chipVec}{\\p0}`
     );
     events.push(
-      `Dialogue: 21,${cStart},${cEnd},HudVec,,0,0,0,,{\\an5\\pos(${cx},${chipY})\\1c${bgColor}\\1a&H0C&\\bord0${chipPop}\\p1}${chipVec}{\\p0}`
+      `Dialogue: 21,${cStart},${cEnd},HudVec,,0,0,0,,{${placeCenteredRectTopLeftTag(cx, chipY, chipW, chipH)}\\1c${bgColor}\\1a&H0C&\\bord0${chipFade}\\p1}${chipVec}{\\p0}`
     );
     events.push(
-      `Dialogue: 22,${cStart},${cEnd},${textStyle},,0,0,0,,{\\an5\\pos(${cx},${chipY})\\fs${chipFontPx}${chipPop}}${chip.text}`
+      `Dialogue: 22,${cStart},${cEnd},${textStyle},,0,0,0,,{\\an5\\pos(${cx},${chipY})\\fs${chipFontPx}${chipFade}}${chip.text}`
     );
   }
 
-  // 4. Closing Next-Part / Follow Pill Card on Parts 1..N-1 cliffhanger (last 1.6s, inspired by Follow card at 1:42)
+  // 4. Closing Next-Part / Follow Pill Card on Parts 1..N-1 cliffhanger (last 1.65s)
   if (opts.isClosingScene && !opts.isStandaloneClip && opts.partNumber < opts.totalParts && dur >= 2.2) {
     const nextPartNum = opts.partNumber + 1;
     const handle = opts.watermarkEnabled && opts.watermarkText?.trim()
@@ -488,24 +508,88 @@ export function buildViralRetentionHudAss(opts: BuildViralRetentionHudAssOptions
         ? `▶ PARTE ${nextPartNum} · ${handle}`
         : `▶ SIGUE PARA LA PARTE ${nextPartNum}`;
     const ctaStart = formatAssTime(Math.max(0.4, dur - 1.65));
-    const ctaY = Math.round(h * (opts.isVertical ? 0.228 : 0.20));
-    const ctaFontPx = Math.round(22 * scale);
-    const ctaW = Math.min(Math.round(w * 0.80), Math.max(Math.round(200 * scale), Math.round(ctaText.length * ctaFontPx * 0.60 + 48 * scale)));
-    const ctaH = Math.round(50 * scale);
+    const ctaY = Math.round(h * (opts.isVertical ? 0.216 : 0.195));
+    const ctaFontPx = Math.round(21 * scale);
+    const ctaW = Math.min(
+      Math.round(w * 0.86),
+      Math.max(Math.round(220 * scale), Math.round(ctaText.length * ctaFontPx * 0.68 + 52 * scale))
+    );
+    const ctaH = Math.round(48 * scale);
     const ctaVec = buildAssRoundedRectVector(ctaW, ctaH, Math.round(18 * scale));
-    const ctaPop = '\\fscx85\\fscy85\\t(0,130,\\fscx100\\fscy100)\\fad(90,100)';
+    const ctaFade = '\\fad(80,100)';
 
     events.push(
-      `Dialogue: 24,${ctaStart},${endAll},HudVec,,0,0,0,,{\\an5\\pos(${cx},${ctaY + Math.round(4 * scale)})\\1c&H000000&\\1a&H90&\\blur4\\bord0${ctaPop}\\p1}${ctaVec}{\\p0}`
+      `Dialogue: 24,${ctaStart},${endAll},HudVec,,0,0,0,,{${placeCenteredRectTopLeftTag(cx, ctaY + Math.round(4 * scale), ctaW, ctaH)}\\1c&H000000&\\1a&H90&\\blur4\\bord0${ctaFade}\\p1}${ctaVec}{\\p0}`
     );
     events.push(
-      `Dialogue: 25,${ctaStart},${endAll},HudVec,,0,0,0,,{\\an5\\pos(${cx},${ctaY})\\1c&HFFFFFF&\\1a&H08&\\bord0${ctaPop}\\p1}${ctaVec}{\\p0}`
+      `Dialogue: 25,${ctaStart},${endAll},HudVec,,0,0,0,,{${placeCenteredRectTopLeftTag(cx, ctaY, ctaW, ctaH)}\\1c&HFFFFFF&\\1a&H08&\\bord0${ctaFade}\\p1}${ctaVec}{\\p0}`
     );
     events.push(
-      `Dialogue: 26,${ctaStart},${endAll},ChipDark,,0,0,0,,{\\an5\\pos(${cx},${ctaY})\\fs${ctaFontPx}${ctaPop}}${ctaText}`
+      `Dialogue: 26,${ctaStart},${endAll},ChipDark,,0,0,0,,{\\an5\\pos(${cx},${ctaY})\\fs${ctaFontPx}${ctaFade}}${ctaText}`
     );
   }
 
   if (events.length === 0) return '';
   return [...header, ...events, ''].join('\n');
+}
+
+export interface HudAssBoundsReport {
+  ok: boolean;
+  issues: string[];
+}
+
+/**
+ * Lightweight QA gate verifying that all ASS HUD \pos anchors and \p1 vector shapes
+ * remain strictly non-negative and within the [0..width, 0..height] canvas bounds.
+ */
+export function validateViralHudAssBounds(
+  assText: string,
+  width: number,
+  height: number
+): HudAssBoundsReport {
+  const issues: string[] = [];
+  const w = Math.max(1, Math.round(width));
+  const h = Math.max(1, Math.round(height));
+  const lines = String(assText || '').split(/\r?\n/);
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!line.startsWith('Dialogue:')) continue;
+
+    const posMatch = line.match(/\\pos\((-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)\)/);
+    let px = 0;
+    let py = 0;
+    if (posMatch) {
+      px = Number(posMatch[1]);
+      py = Number(posMatch[2]);
+      if (px < 0 || px > w || py < 0 || py > h) {
+        issues.push(`line ${i + 1}: pos(${px},${py}) outside ${w}x${h}`);
+      }
+    }
+
+    if (line.includes('\\p1}')) {
+      const drawingMatch = line.match(/\\p1\}([^\{]+)\{\\p0\}/);
+      if (!drawingMatch) {
+        issues.push(`line ${i + 1}: malformed \\p1 drawing`);
+        continue;
+      }
+      const nums = (drawingMatch[1].match(/-?\d+(?:\.\d+)?/g) || []).map(Number);
+      let maxX = 0;
+      let maxY = 0;
+      for (let j = 0; j < nums.length; j += 1) {
+        const val = nums[j];
+        if (val < 0) {
+          issues.push(`line ${i + 1}: negative vector coord ${val}`);
+          break;
+        }
+        if (j % 2 === 0 && val > maxX) maxX = val;
+        if (j % 2 === 1 && val > maxY) maxY = val;
+      }
+      if (posMatch && (px + maxX > w + 2 || py + maxY > h + 2)) {
+        issues.push(`line ${i + 1}: vector extent (${px + maxX},${py + maxY}) exceeds ${w}x${h}`);
+      }
+    }
+  }
+
+  return { ok: issues.length === 0, issues };
 }

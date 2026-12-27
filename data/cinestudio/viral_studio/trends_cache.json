@@ -1,10 +1,10 @@
 {
   "ES": {
-    "expiresAt": 1798328586281,
+    "expiresAt": 1798337141400,
     "snapshot": {
       "region": "ES",
       "language": "es-ES",
-      "fetchedAt": "2026-12-26T23:13:13.806Z",
+      "fetchedAt": "2026-12-27T01:35:43.171Z",
       "fromCache": false,
       "sources": [
         {
@@ -12,7 +12,7 @@
           "name": "TMDB Tendencias (Cine y Series)",
           "available": false,
           "mode": "unavailable",
-          "fetchedAt": "2026-12-26T23:13:06.282Z",
+          "fetchedAt": "2026-12-27T01:35:41.401Z",
           "itemCount": 0,
           "note": "TMDB_API_KEY no configurada en el servidor."
         },
@@ -21,7 +21,7 @@
           "name": "Google Trends (ES)",
           "available": true,
           "mode": "live",
-          "fetchedAt": "2026-12-26T23:13:06.282Z",
+          "fetchedAt": "2026-12-27T01:35:41.401Z",
           "itemCount": 10,
           "note": "Búsquedas reales en auge en ES (RSS oficial).",
           "officialUrl": "https://trends.google.es/trending?geo=ES"
@@ -29,104 +29,256 @@
         {
           "id": "apple_music",
           "name": "Charts Musicales (ES)",
-          "available": false,
-          "mode": "unavailable",
-          "fetchedAt": "2026-12-26T23:13:06.301Z",
-          "itemCount": 0,
-          "note": "No disponible temporalmente (This operation was aborted)."
+          "available": true,
+          "mode": "live",
+          "fetchedAt": "2026-12-27T01:35:41.480Z",
+          "itemCount": 15,
+          "note": "Top canciones reales en ES vía Apple Music RSS oficial (referencia informativa sin descarga).",
+          "officialUrl": "https://music.apple.com/"
         },
         {
           "id": "tiktok_creative_center",
           "name": "TikTok Creative Center",
           "available": false,
           "mode": "protected_portal",
-          "fetchedAt": "2026-12-26T23:13:06.304Z",
+          "fetchedAt": "2026-12-27T01:35:41.482Z",
           "itemCount": 0,
-          "note": "Portal oficial con acceso restringido por firma; usa el enlace directo o importa tu listado manual real.",
+          "note": "TikTok Creative Center protege su API interna con firma dinámica (sin API pública abierta). Abre el portal oficial y pega tus hashtags/audios reales aquí sin inventar datos.",
           "officialUrl": "https://ads.tiktok.com/business/creativecenter/inspiration/popular/hashtag/pc/es"
         }
       ],
       "moviesAndSeries": [],
       "keywords": [
         {
-          "keyword": "luis zahera",
-          "trafficLabel": "200+",
+          "keyword": "elizabeth holmes",
+          "trafficLabel": "100+",
           "source": "google_trends",
           "category": "cinema",
-          "publishedAt": "Sat, 26 Dec 2026 14:10:00 -0800"
+          "publishedAt": "Sat, 26 Dec 2026 16:30:00 -0800"
         },
         {
-          "keyword": "johnny galecki",
-          "trafficLabel": "100+",
-          "source": "google_trends",
-          "category": "general_entertainment",
-          "publishedAt": "Sat, 26 Dec 2026 14:40:00 -0800"
-        },
-        {
-          "keyword": "rihanna",
-          "trafficLabel": "100+",
-          "source": "google_trends",
-          "category": "general_entertainment",
-          "publishedAt": "Sat, 26 Dec 2026 14:40:00 -0800"
-        },
-        {
-          "keyword": "sorteo primitiva hoy",
+          "keyword": "ign",
           "trafficLabel": "200+",
           "source": "google_trends",
           "category": "general_entertainment",
-          "publishedAt": "Sat, 26 Dec 2026 14:20:00 -0800"
+          "publishedAt": "Sat, 26 Dec 2026 17:20:00 -0800"
         },
         {
-          "keyword": "pueblo salvaje",
+          "keyword": "terremoto granada",
+          "trafficLabel": "2000+",
+          "source": "google_trends",
+          "category": "general_entertainment",
+          "publishedAt": "Sat, 26 Dec 2026 17:00:00 -0800"
+        },
+        {
+          "keyword": "avion ruso polonia",
+          "trafficLabel": "10000+",
+          "source": "google_trends",
+          "category": "general_entertainment",
+          "publishedAt": "Sat, 26 Dec 2026 16:50:00 -0800"
+        },
+        {
+          "keyword": "alcaraz six kings slam",
           "trafficLabel": "100+",
           "source": "google_trends",
           "category": "general_entertainment",
-          "publishedAt": "Sat, 26 Dec 2026 14:20:00 -0800"
+          "publishedAt": "Sat, 26 Dec 2026 16:40:00 -0800"
         },
         {
-          "keyword": "figaro",
-          "trafficLabel": "500+",
-          "source": "google_trends",
-          "category": "general_entertainment",
-          "publishedAt": "Sat, 26 Dec 2026 14:10:00 -0800"
-        },
-        {
-          "keyword": "tod",
+          "keyword": "independentismo catalán",
           "trafficLabel": "200+",
           "source": "google_trends",
           "category": "general_entertainment",
-          "publishedAt": "Sat, 26 Dec 2026 14:10:00 -0800"
+          "publishedAt": "Sat, 26 Dec 2026 16:30:00 -0800"
         },
         {
-          "keyword": "laia sanz",
-          "trafficLabel": "500+",
-          "source": "google_trends",
-          "category": "general_entertainment",
-          "publishedAt": "Sat, 26 Dec 2026 14:10:00 -0800"
-        },
-        {
-          "keyword": "jazz - pacers",
-          "trafficLabel": "200+",
-          "source": "google_trends",
-          "category": "general_entertainment",
-          "publishedAt": "Sat, 26 Dec 2026 14:10:00 -0800"
-        },
-        {
-          "keyword": "donald trump cuba",
+          "keyword": "ertzaintza",
           "trafficLabel": "1000+",
           "source": "google_trends",
           "category": "general_entertainment",
-          "publishedAt": "Sat, 26 Dec 2026 14:00:00 -0800"
+          "publishedAt": "Sat, 26 Dec 2026 15:30:00 -0800"
+        },
+        {
+          "keyword": "nets - pelicans",
+          "trafficLabel": "200+",
+          "source": "google_trends",
+          "category": "general_entertainment",
+          "publishedAt": "Sat, 26 Dec 2026 15:20:00 -0800"
+        },
+        {
+          "keyword": "timberwolves contra oklahoma city thunder",
+          "trafficLabel": "2000+",
+          "source": "google_trends",
+          "category": "general_entertainment",
+          "publishedAt": "Sat, 26 Dec 2026 15:10:00 -0800"
+        },
+        {
+          "keyword": "dominic mclaughlin",
+          "trafficLabel": "1000+",
+          "source": "google_trends",
+          "category": "general_entertainment",
+          "publishedAt": "Sat, 26 Dec 2026 15:00:00 -0800"
         }
       ],
       "hashtags": [
         {
-          "tag": "#luiszahera",
+          "tag": "#elizabethholmes",
           "source": "Google Trends ES",
-          "trafficLabel": "200+"
+          "trafficLabel": "100+"
         }
       ],
-      "audios": [],
+      "audios": [
+        {
+          "id": "6817338561",
+          "title": "RETRICA",
+          "artist": "Lucho RK",
+          "rank": 1,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/retrica/6817338538?i=6817338561",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "6796864754",
+          "title": "BbY WOW",
+          "artist": "KAROL G, Judeline & rusowsky",
+          "rank": 2,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/bby-wow/6796864741?i=6796864754",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "202117984",
+          "title": "Last Christmas (Single Version)",
+          "artist": "Wham!",
+          "rank": 3,
+          "genre": "Festividades",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/last-christmas-single-version/202117886?i=202117984",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "1894272112",
+          "title": "LA GRACIOSA",
+          "artist": "Quevedo & Elvis Crespo",
+          "rank": 4,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/la-graciosa/1894271358?i=1894272112",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "585972803",
+          "title": "All I Want for Christmas Is You",
+          "artist": "Mariah Carey",
+          "rank": 5,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/all-i-want-for-christmas-is-you/585972750?i=585972803",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "6845602063",
+          "title": "Megan Foxxx",
+          "artist": "Cyril Kamer",
+          "rank": 6,
+          "genre": "Pop",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/megan-foxxx/6845601718?i=6845602063",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "6823686094",
+          "title": "Te Imagino",
+          "artist": "Myke Towers",
+          "rank": 7,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/te-imagino/6823686091?i=6823686094",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "6839341154",
+          "title": "Sexo Nama (feat. De La Rose)",
+          "artist": "Anuel AA",
+          "rank": 8,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/sexo-nama-feat-de-la-rose/6839341139?i=6839341154",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "6841396596",
+          "title": "YES",
+          "artist": "mvrk & Quevedo",
+          "rank": 9,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/yes/6841396578?i=6841396596",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "6817338657",
+          "title": "RIGHT NOW",
+          "artist": "Lucho RK",
+          "rank": 10,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/right-now/6817338538?i=6817338657",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "1542103215",
+          "title": "LA NOCHE DE ANOCHE",
+          "artist": "Bad Bunny & ROSALÍA",
+          "rank": 11,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/la-noche-de-anoche/1542102907?i=1542103215",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "1814146675",
+          "title": "SUPERESTRELLA",
+          "artist": "Aitana",
+          "rank": 12,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/superestrella/1814146266?i=1814146675",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "6832586470",
+          "title": "SOY MEJOR 2.0",
+          "artist": "Kristina, Quevedo & Came Beats",
+          "rank": 13,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/soy-mejor-2-0/6832586454?i=6832586470",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "1570323056",
+          "title": "Yonaguni",
+          "artist": "Bad Bunny",
+          "rank": 14,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/yonaguni/1570323047?i=1570323056",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        },
+        {
+          "id": "6841396592",
+          "title": "Otro Hotel",
+          "artist": "mvrk & Quevedo",
+          "rank": 15,
+          "genre": "Música",
+          "source": "apple_music_charts",
+          "url": "https://music.apple.com/es/album/otro-hotel/6841396578?i=6841396592",
+          "licenseNotice": "Solo referencia informativa de audio en tendencia. No se descarga música protegida; usa pistas autorizadas o biblioteca comercial de TikTok al publicar."
+        }
+      ],
       "cinemaThemes": []
     }
   }

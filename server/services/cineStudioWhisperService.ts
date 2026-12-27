@@ -705,6 +705,87 @@ export function buildDialogueCuesFromWords(
   return cues;
 }
 
+/**
+ * Recovers multi-second uncovered spans where real `silencedetect` speech is active
+ * but Whisper returned zero words (e.g. overlapping SFX/music or decoder skip).
+ * Strictly splices only SRT words whose window falls inside the missing active-speech gap.
+ */
+export function fillWhisperSpeechGapsWithSrtCues(opts: {
+  whisperWords: readonly CineStudioWordTimestamp[];
+  srtCues: readonly ClipDialogueAssCue[];
+  speechWindows: readonly AudioSpeechWindow[];
+  clipDurSec: number;
+  minGapSec?: number;
+  minActiveSpeechInGapSec?: number;
+  censorFn?: (text: string) => string;
+}): { words: CineStudioWordTimestamp[]; recoveredCount: number } {
+  const minGapSec = opts.minGapSec ?? 1.8;
+  const minActiveSpeechSec = opts.minActiveSpeechInGapSec ?? 1.0;
+  const censor = opts.censorFn ?? ((t: string) => t);
+  const safeDur = Math.max(0.5, opts.clipDurSec);
+  const meaningfulSrt = opts.srtCues.filter((c) => isMeaningfulSubtitleText(c.text));
+
+  if (meaningfulSrt.length === 0 || opts.speechWindows.length === 0) {
+    return { words: [...opts.whisperWords], recoveredCount: 0 };
+  }
+
+  // Build uncovered gaps inside [0, safeDur]
+  const gaps: Array<{ startSec: number; endSec: number }> = [];
+  let cursor = 0;
+  for (const w of opts.whisperWords) {
+    if (w.startSec - cursor >= minGapSec) {
+      gaps.push({ startSec: cursor, endSec: w.startSec });
+    }
+    cursor = Math.max(cursor, w.endSec);
+  }
+  if (safeDur - cursor >= minGapSec) {
+    gaps.push({ startSec: cursor, endSec: safeDur });
+  }
+  if (gaps.length === 0) {
+    return { words: [...opts.whisperWords], recoveredCount: 0 };
+  }
+
+  const recovered: CineStudioWordTimestamp[] = [];
+  for (const gap of gaps) {
+    const padStart = gap.startSec + 0.08;
+    const padEnd = gap.endSec - 0.08;
+    if (padEnd <= padStart + 0.4) continue;
+
+    const activeInside = opts.speechWindows
+      .map((sw) => ({
+        startSec: Math.max(padStart, sw.startSec),
+        endSec: Math.min(padEnd, sw.endSec),
+      }))
+      .filter((sw) => sw.endSec - sw.startSec >= 0.08);
+    const activeDur = activeInside.reduce((sum, sw) => sum + (sw.endSec - sw.startSec), 0);
+    if (activeDur < minActiveSpeechSec) continue;
+
+    const gapCues = meaningfulSrt.filter(
+      (c) => c.endSec > padStart + 0.12 && c.startSec < padEnd - 0.12
+    );
+    if (gapCues.length === 0) continue;
+
+    const combinedText = sanitizeCaptionTokenText(
+      gapCues.map((c) => censor(c.text)).join(' ')
+    );
+    if (!isMeaningfulSubtitleText(combinedText)) continue;
+
+    const aligned = alignWordsToSpeechWindows(combinedText, activeInside, safeDur)
+      .filter((w) => w.startSec >= padStart - 0.02 && w.endSec <= padEnd + 0.02 && isMeaningfulSubtitleText(w.text));
+    if (aligned.length > 0) {
+      recovered.push(...aligned);
+    }
+  }
+
+  if (recovered.length === 0) {
+    return { words: [...opts.whisperWords], recoveredCount: 0 };
+  }
+
+  const merged = [...opts.whisperWords, ...recovered].sort((a, b) => a.startSec - b.startSec);
+  const monotonic = enforceMonotonicWordTimes(mergePunctuationIntoWords(merged), safeDur);
+  return { words: monotonic, recoveredCount: recovered.length };
+}
+
 let cachedFfmpegWhisperSupport: boolean | null = null;
 let cachedFfmpegWhisperCheckedAt = 0;
 
@@ -1446,6 +1527,7 @@ export async function resolveClipDialogueCaptionCues(opts: {
   whisperMode?: CineStudioWhisperMode;
   audioStreamIndex?: number | null;
   referenceText?: string;
+  initialPrompt?: string;
   skipCache?: boolean;
   workDir: string;
   fileStem: string;
@@ -1539,17 +1621,31 @@ export async function resolveClipDialogueCaptionCues(opts: {
             language: langCode,
             playbackRate: rate,
             clipDurSec: safeDur,
-            referenceText: opts.referenceText,
+            ...(opts.referenceText ? { referenceText: opts.referenceText } : {}),
+            ...(opts.initialPrompt ? { initialPrompt: opts.initialPrompt } : {}),
             skipCache: opts.skipCache,
             signal: opts.signal,
           });
           if (httpRes.warnings.length > 0) warnings.push(...httpRes.warnings);
 
           if (httpRes.ok && httpRes.words.length > 0) {
-            const censoredWords = httpRes.words.map((w) => ({
+            const censoredBase = httpRes.words.map((w) => ({
               ...w,
               text: censor(w.text),
             }));
+            const gapFill = fillWhisperSpeechGapsWithSrtCues({
+              whisperWords: censoredBase,
+              srtCues: opts.matchedSrtCues,
+              speechWindows,
+              clipDurSec: safeDur,
+              censorFn: censor,
+            });
+            if (gapFill.recoveredCount > 0) {
+              warnings.push(
+                `${gapFill.recoveredCount} palabra(s) recuperada(s) desde SRT en hueco de voz activa sin salida de Whisper.`
+              );
+            }
+            const censoredWords = gapFill.words;
             const cues = buildDialogueCuesFromWords(censoredWords, {
               maxWordsPerChunk: maxWords,
               maxCharsPerChunk: 24,

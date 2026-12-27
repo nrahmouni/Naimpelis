@@ -2973,10 +2973,12 @@ var init_spainVpnGatewayService = __esm({
     SPANISH_GEO_ROUTING_PATTERNS = [
       /(?:^|\.)atresplayer\.com$/i,
       /(?:^|\.)atresmedia\.com$/i,
+      /(?:^|\.)atresmedia\.es$/i,
       /(?:^|\.)atres\.com$/i,
       /(?:^|\.)a3player\.com$/i,
       /(?:^|\.)mediaset\.es$/i,
       /(?:^|\.)mitele\.es$/i,
+      /(?:^|\.)mitele\.com$/i,
       /(?:^|\.)telecinco\.es$/i,
       /(?:^|\.)cuatro\.com$/i,
       /(?:^|\.)rtve\.es$/i,
@@ -2989,6 +2991,15 @@ var init_spainVpnGatewayService = __esm({
       /(?:^|\.)tdtchannels\.com$/i,
       /(?:^|\.)otteravision\.com$/i,
       /(?:^|\.)ottera\.tv$/i,
+      /(?:^|\.)lovetv\.es$/i,
+      /(?:^|\.)rtpa\.es$/i,
+      /(?:^|\.)tvg\.gal$/i,
+      /(?:^|\.)aragontv\.es$/i,
+      /(?:^|\.)apuntmedia\.es$/i,
+      /(?:^|\.)ib3\.org$/i,
+      /(?:^|\.)rtvc\.es$/i,
+      /(?:^|\.)cmmplay\.es$/i,
+      /(?:^|\.)rmtv\.akamaized\.net$/i,
       /^90\.163\.85\.113$/i
     ];
     METADATA_ALWAYS_BYPASS_PATTERNS = [
@@ -3302,8 +3313,1917 @@ var init_hostTrafficController = __esm({
   }
 });
 
+// server/services/redisCatalogCache.ts
+var REDIS_V1_PREFIX, REDIS_V1_TTL_SECONDS;
+var init_redisCatalogCache = __esm({
+  "server/services/redisCatalogCache.ts"() {
+    init_redisClient();
+    REDIS_V1_PREFIX = "riffantv:v1";
+    REDIS_V1_TTL_SECONDS = {
+      homePersonalized: 5 * 60,
+      // 5 min
+      moviesCatalog: 30 * 60,
+      // 30 min
+      seriesAndEpisodes: 30 * 60,
+      // 30 min
+      channelsOrdered: 2 * 60,
+      // 2 min
+      sportsSignals: 15,
+      // 15 s
+      providersStatus: 30,
+      // 30 s
+      sportsLiveMatches: 15,
+      // 15 s
+      sportsBoard: 15,
+      // 15 s
+      sportsStandings: 5 * 60,
+      // 5 min
+      sportsNews: 5 * 60,
+      // 5 min
+      sportsInsights: 2 * 60,
+      // 2 min
+      epgActive: 10 * 60,
+      // 10 min
+      signalScores: 30,
+      // 30 s
+      searchQuery: 60
+      // 60 s
+    };
+  }
+});
+
+// server/db/postgresClient.ts
+import pg from "pg";
+function isPostgresReady() {
+  return ready2 && sharedPool !== null;
+}
+function getPostgresPool() {
+  return isPostgresReady() ? sharedPool : null;
+}
+async function hasMissingCoreTable(pool) {
+  const regChecks = REQUIRED_CORE_TABLES.map((t) => `to_regclass('public.${t}') AS "${t}"`).join(", ");
+  const res = await pool.query(`SELECT ${regChecks}`);
+  const row = res.rows[0] || {};
+  return REQUIRED_CORE_TABLES.some((tableName) => !row[tableName]);
+}
+async function runMigrations(pool, forceVerifyTables = false) {
+  const client = await pool.connect();
+  let lockAcquired = false;
+  try {
+    await client.query("SELECT pg_advisory_lock(884210771)");
+    lockAcquired = true;
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS riffan_schema_migrations (
+        id TEXT PRIMARY KEY,
+        applied_at BIGINT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        id TEXT PRIMARY KEY,
+        applied_at BIGINT NOT NULL
+      );
+    `);
+    const appliedRes = await client.query("SELECT id FROM riffan_schema_migrations");
+    const appliedSet = new Set(appliedRes.rows.map((r) => r.id));
+    const missingCore = forceVerifyTables || await hasMissingCoreTable(pool).catch(() => true);
+    for (const migration of POSTGRES_MIGRATIONS) {
+      if (appliedSet.has(migration.id) && !missingCore) continue;
+      const appliedAt = Date.now();
+      await client.query(migration.sql);
+      await client.query(
+        "INSERT INTO riffan_schema_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+        [migration.id, appliedAt]
+      );
+      await client.query(
+        "INSERT INTO schema_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
+        [migration.id, appliedAt]
+      );
+      appliedSet.add(migration.id);
+    }
+    verifiedSchemaPools.add(pool);
+    lastMigrationAt = Date.now();
+    return appliedSet.size;
+  } finally {
+    if (lockAcquired) {
+      await client.query("SELECT pg_advisory_unlock(884210771)").catch(() => {
+      });
+    }
+    client.release();
+  }
+}
+async function ensurePostgresSchemaTables() {
+  const pool = getPostgresPool();
+  if (!pool) return false;
+  if (schemaRepairInFlight) return schemaRepairInFlight;
+  schemaRepairInFlight = (async () => {
+    try {
+      migrationsApplied = await runMigrations(pool, true);
+      emitStructuredLog({
+        level: "info",
+        component: "database",
+        message: "postgres_schema_tables_verified_and_repaired",
+        context: { migrationsApplied }
+      });
+      return true;
+    } catch (err) {
+      const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
+      lastError2 = safeErr;
+      emitStructuredLog({
+        level: "warn",
+        component: "database",
+        message: "postgres_schema_repair_failed",
+        context: { error: safeErr }
+      });
+      return false;
+    } finally {
+      schemaRepairInFlight = null;
+    }
+  })();
+  return schemaRepairInFlight;
+}
+function isUndefinedTableError(err) {
+  let cursor = err;
+  for (let depth = 0; depth < 4 && cursor && typeof cursor === "object"; depth += 1) {
+    const e = cursor;
+    if (e.code === "42P01" || e.code === "42703") {
+      return true;
+    }
+    if (typeof e.message === "string" && /relation\s+"[^"]+"\s+does\s+not\s+exist|column\s+"[^"]+"\s+of\s+relation\s+"[^"]+"\s+does\s+not\s+exist/i.test(
+      e.message
+    )) {
+      return true;
+    }
+    cursor = e.cause;
+  }
+  return false;
+}
+function recordPostgresOperationError(label, err) {
+  failedQueries += 1;
+  const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
+  lastError2 = safeErr;
+  emitStructuredLog({
+    level: "warn",
+    component: "database",
+    message: `postgres_operation_failed:${label}`,
+    context: { error: safeErr }
+  });
+}
+function isTransientPgConnectionError(err) {
+  const code = err && typeof err === "object" && "code" in err ? String(err.code || "") : "";
+  const msg = err instanceof Error ? err.message : String(err || "");
+  return code === "ECONNRESET" || code === "EPIPE" || code === "ETIMEDOUT" || code === "57P01" || /connection terminated|connection reset|timeout exceeded when trying to connect/i.test(msg);
+}
+async function pgQuery(sql, params = [], label = "query") {
+  const pool = getPostgresPool();
+  if (!pool) return null;
+  if (label !== "schema_repair" && !verifiedSchemaPools.has(pool)) {
+    await ensurePostgresSchemaTables();
+  }
+  const t0 = Date.now();
+  totalQueries += 1;
+  try {
+    const res = await pool.query(sql, params);
+    lastQueryLatencyMs = Date.now() - t0;
+    lastError2 = null;
+    return res;
+  } catch (err) {
+    if (isUndefinedTableError(err) && label !== "schema_repair") {
+      verifiedSchemaPools.delete(pool);
+      const repaired = await ensurePostgresSchemaTables();
+      if (repaired) {
+        try {
+          const retryRes = await pool.query(sql, params);
+          lastQueryLatencyMs = Date.now() - t0;
+          lastError2 = null;
+          return retryRes;
+        } catch (retryErr) {
+          err = retryErr;
+        }
+      }
+    } else if (isTransientPgConnectionError(err) && !closing) {
+      try {
+        const retryRes = await pool.query(sql, params);
+        lastQueryLatencyMs = Date.now() - t0;
+        lastError2 = null;
+        return retryRes;
+      } catch (retryErr) {
+        err = retryErr;
+      }
+    }
+    failedQueries += 1;
+    const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
+    lastError2 = safeErr;
+    emitStructuredLog({
+      level: "warn",
+      component: "database",
+      durationMs: Date.now() - t0,
+      message: `postgres_query_failed:${label}`,
+      context: {
+        error: safeErr,
+        poolTotal: pool.totalCount,
+        poolIdle: pool.idleCount,
+        poolWaiting: pool.waitingCount
+      }
+    });
+    return null;
+  }
+}
+async function pgExec(sql, params = [], label = "exec") {
+  const res = await pgQuery(sql, params, label);
+  return res !== null;
+}
+var POSTGRES_MIGRATIONS, sharedPool, ready2, closing, migrationsApplied, lastMigrationAt, lastError2, totalQueries, failedQueries, lastQueryLatencyMs, schemaRepairInFlight, verifiedSchemaPools, REQUIRED_CORE_TABLES;
+var init_postgresClient = __esm({
+  "server/db/postgresClient.ts"() {
+    init_env();
+    init_logger();
+    init_observabilityService();
+    POSTGRES_MIGRATIONS = [
+      {
+        id: "001_users_and_sync_state",
+        sql: `
+      CREATE TABLE IF NOT EXISTS app_users (
+        uid TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        display_name TEXT NOT NULL,
+        avatar TEXT NOT NULL DEFAULT '\u{1F37F}',
+        avatar_url TEXT,
+        color TEXT NOT NULL DEFAULT '#9146FF',
+        role TEXT NOT NULL DEFAULT 'user',
+        auth_provider TEXT NOT NULL DEFAULT 'local',
+        google_sub TEXT UNIQUE,
+        email_verified BOOLEAN NOT NULL DEFAULT TRUE,
+        password_salt TEXT NOT NULL DEFAULT '',
+        password_hash TEXT NOT NULL DEFAULT '',
+        preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        last_login_at BIGINT
+      );
+      CREATE INDEX IF NOT EXISTS idx_app_users_email ON app_users (email);
+      CREATE INDEX IF NOT EXISTS idx_app_users_google_sub ON app_users (google_sub);
+
+      CREATE TABLE IF NOT EXISTS user_sync_state (
+        uid TEXT PRIMARY KEY,
+        payload JSONB NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_sync_updated ON user_sync_state (updated_at DESC);
+    `
+      },
+      {
+        id: "002_cine_studio_projects_and_kv",
+        sql: `
+      CREATE TABLE IF NOT EXISTS cine_studio_projects (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        tmdb_id INTEGER,
+        status TEXT NOT NULL,
+        progress_pct INTEGER NOT NULL DEFAULT 0,
+        status_message TEXT NOT NULL DEFAULT '',
+        error TEXT,
+        aspect_ratio TEXT NOT NULL DEFAULT '9:16',
+        resolution TEXT NOT NULL DEFAULT '720p',
+        part_count INTEGER NOT NULL DEFAULT 1,
+        media_dir TEXT NOT NULL DEFAULT '',
+        output_master_path TEXT,
+        output_vertical_path TEXT,
+        payload JSONB NOT NULL,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_cine_studio_updated ON cine_studio_projects (updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS app_kv_state (
+        key TEXT PRIMARY KEY,
+        value JSONB NOT NULL,
+        expires_at BIGINT,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_app_kv_expires ON app_kv_state (expires_at);
+    `
+      },
+      {
+        id: "003_telemetry_metrics_and_interruptions",
+        sql: `
+      CREATE TABLE IF NOT EXISTS server_metrics_samples (
+        ts BIGINT PRIMARY KEY,
+        cpu_percent REAL NOT NULL DEFAULT 0,
+        system_cpu_percent REAL NOT NULL DEFAULT 0,
+        load_1m REAL NOT NULL DEFAULT 0,
+        load_5m REAL NOT NULL DEFAULT 0,
+        load_15m REAL NOT NULL DEFAULT 0,
+        rss_mb REAL NOT NULL DEFAULT 0,
+        heap_used_mb REAL NOT NULL DEFAULT 0,
+        heap_total_mb REAL NOT NULL DEFAULT 0,
+        system_used_mb REAL NOT NULL DEFAULT 0,
+        system_total_mb REAL NOT NULL DEFAULT 0,
+        system_used_pct REAL NOT NULL DEFAULT 0,
+        event_loop_p95_ms REAL NOT NULL DEFAULT 0,
+        http_avg_ms REAL NOT NULL DEFAULT 0,
+        pg_latency_ms REAL,
+        pg_pool_active INTEGER NOT NULL DEFAULT 0,
+        pg_pool_idle INTEGER NOT NULL DEFAULT 0,
+        active_streams INTEGER NOT NULL DEFAULT 0,
+        cine_rendering INTEGER NOT NULL DEFAULT 0,
+        quarantines_active INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS idx_server_metrics_ts ON server_metrics_samples (ts DESC);
+
+      CREATE TABLE IF NOT EXISTS stream_interruptions (
+        id BIGSERIAL PRIMARY KEY,
+        session_key TEXT NOT NULL,
+        channel_id TEXT,
+        channel_name TEXT,
+        stream_id TEXT,
+        provider_id TEXT,
+        cut_reason TEXT NOT NULL,
+        was_healthy BOOLEAN NOT NULL DEFAULT FALSE,
+        stable_duration_ms BIGINT NOT NULL DEFAULT 0,
+        http_status INTEGER,
+        created_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_stream_interruptions_created ON stream_interruptions (created_at DESC);
+    `
+      },
+      {
+        id: "004_xtream_providers_and_catalog",
+        sql: `
+      CREATE TABLE IF NOT EXISTS xtream_providers (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL DEFAULT 'xtream',
+        name TEXT NOT NULL,
+        base_url TEXT NOT NULL,
+        accent_color TEXT NOT NULL DEFAULT '#8B5CF6',
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        accounts JSONB NOT NULL DEFAULT '[]'::jsonb,
+        seed_version INTEGER NOT NULL DEFAULT 1,
+        manual_override BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_xtream_providers_enabled ON xtream_providers (enabled, kind);
+
+      CREATE TABLE IF NOT EXISTS xtream_catalog_cache (
+        provider_id TEXT PRIMARY KEY,
+        synced_at BIGINT NOT NULL,
+        expires_at BIGINT NOT NULL,
+        counts JSONB NOT NULL DEFAULT '{}'::jsonb,
+        payload JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_xtream_catalog_expires ON xtream_catalog_cache (expires_at);
+    `
+      },
+      {
+        id: "005_qoe_audit_health_and_catalog_tables",
+        sql: `
+      CREATE TABLE IF NOT EXISTS qoe_metrics (
+        id SERIAL PRIMARY KEY,
+        sample_id TEXT NOT NULL,
+        platform TEXT NOT NULL,
+        vertical TEXT NOT NULL DEFAULT 'tv',
+        startup_ms INTEGER NOT NULL,
+        rebuffer_count INTEGER NOT NULL DEFAULT 0,
+        rebuffer_ms INTEGER NOT NULL DEFAULT 0,
+        resolution TEXT,
+        stall_failover_used BOOLEAN NOT NULL DEFAULT FALSE,
+        failed BOOLEAN NOT NULL DEFAULT FALSE,
+        source_url TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_qoe_metrics_created_at ON qoe_metrics (created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_qoe_metrics_platform_created ON qoe_metrics (platform, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS channel_health_snapshots (
+        track_key TEXT PRIMARY KEY,
+        status TEXT NOT NULL,
+        latency_ms INTEGER,
+        fail_count INTEGER NOT NULL DEFAULT 0,
+        has_video BOOLEAN NOT NULL DEFAULT TRUE,
+        audio_only BOOLEAN NOT NULL DEFAULT FALSE,
+        video_codec TEXT,
+        audio_codec TEXT,
+        checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_channel_health_checked_at ON channel_health_snapshots (checked_at DESC);
+
+      CREATE TABLE IF NOT EXISTS catalog_index_entries (
+        entry_key TEXT PRIMARY KEY,
+        media_type TEXT NOT NULL,
+        title TEXT NOT NULL,
+        tmdb_id INTEGER,
+        year TEXT,
+        sources JSONB NOT NULL DEFAULT '[]'::jsonb,
+        indexed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_catalog_index_type ON catalog_index_entries (media_type, indexed_at DESC);
+
+      CREATE TABLE IF NOT EXISTS admin_audit_events (
+        id SERIAL PRIMARY KEY,
+        event_id TEXT NOT NULL,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target TEXT NOT NULL,
+        severity TEXT NOT NULL DEFAULT 'info',
+        details JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS idx_admin_audit_events_created_at ON admin_audit_events (created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_admin_audit_events_event_id ON admin_audit_events (event_id);
+    `
+      },
+      {
+        id: "006_ensure_server_metrics_and_audit_columns",
+        sql: `
+      ALTER TABLE IF EXISTS server_metrics_samples
+        ADD COLUMN IF NOT EXISTS system_cpu_percent REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS load_1m REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS load_5m REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS load_15m REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS rss_mb REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS heap_used_mb REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS heap_total_mb REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS system_used_mb REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS system_total_mb REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS system_used_pct REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS event_loop_p95_ms REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS http_avg_ms REAL NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS pg_latency_ms REAL,
+        ADD COLUMN IF NOT EXISTS pg_pool_active INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS pg_pool_idle INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS active_streams INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS cine_rendering INTEGER NOT NULL DEFAULT 0,
+        ADD COLUMN IF NOT EXISTS quarantines_active INTEGER NOT NULL DEFAULT 0;
+    `
+      },
+      {
+        id: "007_live_channels_registry",
+        sql: `
+      CREATE TABLE IF NOT EXISTS live_channels_registry (
+        id TEXT PRIMARY KEY,
+        dial INTEGER NOT NULL DEFAULT 999,
+        name TEXT NOT NULL,
+        short_mark TEXT NOT NULL DEFAULT 'TV',
+        brand_tone TEXT NOT NULL DEFAULT '#8B5CF6',
+        network TEXT NOT NULL DEFAULT 'RiffanTV',
+        category TEXT NOT NULL DEFAULT 'generalistas',
+        quality TEXT NOT NULL DEFAULT '1080p HD',
+        description TEXT NOT NULL DEFAULT '',
+        logo_url TEXT,
+        country_code TEXT,
+        source_hub TEXT,
+        tracks JSONB NOT NULL DEFAULT '[]'::jsonb,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        manual_override BOOLEAN NOT NULL DEFAULT FALSE,
+        seed_version INTEGER NOT NULL DEFAULT 1,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_live_channels_registry_active
+        ON live_channels_registry (enabled, category, dial);
+    `
+      },
+      {
+        id: "008_performance_indexes",
+        sql: `
+      CREATE INDEX IF NOT EXISTS idx_app_users_updated_at
+        ON app_users (updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_live_channels_registry_dial_id
+        ON live_channels_registry (dial ASC, id ASC);
+      CREATE INDEX IF NOT EXISTS idx_xtream_providers_created_at
+        ON xtream_providers (created_at ASC);
+      CREATE INDEX IF NOT EXISTS idx_app_kv_expires_not_null
+        ON app_kv_state (expires_at) WHERE expires_at IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_stream_interruptions_provider_created
+        ON stream_interruptions (provider_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_catalog_index_tmdb_id
+        ON catalog_index_entries (tmdb_id) WHERE tmdb_id IS NOT NULL;
+    `
+      },
+      {
+        id: "009_recent_channels_and_resume",
+        sql: `
+      CREATE TABLE IF NOT EXISTS user_recent_channels (
+        uid TEXT NOT NULL,
+        channel_id TEXT NOT NULL,
+        channel_name TEXT NOT NULL DEFAULT '',
+        source_url TEXT NOT NULL DEFAULT '',
+        dial INTEGER,
+        logo_url TEXT,
+        watched_at BIGINT NOT NULL,
+        PRIMARY KEY (uid, channel_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_recent_channels_uid_watched
+        ON user_recent_channels (uid, watched_at DESC);
+      CREATE TABLE IF NOT EXISTS user_vod_resume (
+        uid TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        media_type TEXT NOT NULL DEFAULT 'movie',
+        tmdb_id INTEGER,
+        title TEXT NOT NULL DEFAULT '',
+        poster TEXT,
+        backdrop TEXT,
+        season INTEGER,
+        episode INTEGER,
+        resume_time_sec INTEGER NOT NULL DEFAULT 0,
+        duration_sec INTEGER NOT NULL DEFAULT 0,
+        device_kind TEXT,
+        updated_at BIGINT NOT NULL,
+        PRIMARY KEY (uid, item_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_vod_resume_uid_updated
+        ON user_vod_resume (uid, updated_at DESC);
+    `
+      },
+      {
+        id: "010_master_catalog_and_intelligence",
+        sql: `
+      CREATE TABLE IF NOT EXISTS providers (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL DEFAULT 'xtream',
+        name TEXT NOT NULL,
+        base_url TEXT NOT NULL DEFAULT '',
+        accent_color TEXT NOT NULL DEFAULT '#8B5CF6',
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        max_concurrency INTEGER NOT NULL DEFAULT 6,
+        rate_limit_rpm INTEGER NOT NULL DEFAULT 120,
+        health_status TEXT NOT NULL DEFAULT 'unknown',
+        health_score REAL NOT NULL DEFAULT 75,
+        last_health_at BIGINT,
+        last_error TEXT,
+        credentials JSONB NOT NULL DEFAULT '{}'::jsonb,
+        manual_override BOOLEAN NOT NULL DEFAULT FALSE,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      ALTER TABLE IF EXISTS providers
+        ADD COLUMN IF NOT EXISTS max_concurrency INTEGER NOT NULL DEFAULT 6,
+        ADD COLUMN IF NOT EXISTS rate_limit_rpm INTEGER NOT NULL DEFAULT 120,
+        ADD COLUMN IF NOT EXISTS health_status TEXT NOT NULL DEFAULT 'unknown',
+        ADD COLUMN IF NOT EXISTS health_score REAL NOT NULL DEFAULT 75,
+        ADD COLUMN IF NOT EXISTS last_health_at BIGINT,
+        ADD COLUMN IF NOT EXISTS last_error TEXT,
+        ADD COLUMN IF NOT EXISTS credentials JSONB NOT NULL DEFAULT '{}'::jsonb;
+      CREATE INDEX IF NOT EXISTS idx_providers_enabled_health ON providers (enabled, health_score DESC);
+
+      CREATE TABLE IF NOT EXISTS channels (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        canonical_slug TEXT NOT NULL,
+        dedupe_hash TEXT NOT NULL,
+        dial INTEGER NOT NULL DEFAULT 999,
+        name TEXT NOT NULL,
+        short_mark TEXT NOT NULL DEFAULT 'TV',
+        brand_tone TEXT NOT NULL DEFAULT '#8B5CF6',
+        network TEXT NOT NULL DEFAULT 'RiffanTV',
+        category TEXT NOT NULL DEFAULT 'generalistas',
+        quality TEXT NOT NULL DEFAULT '1080p HD',
+        description TEXT NOT NULL DEFAULT '',
+        logo_url TEXT,
+        country_code TEXT,
+        source_hub TEXT,
+        priority_rank INTEGER NOT NULL DEFAULT 100,
+        priority_locked BOOLEAN NOT NULL DEFAULT FALSE,
+        manual_priority BOOLEAN NOT NULL DEFAULT FALSE,
+        enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      ALTER TABLE IF EXISTS channels
+        ADD COLUMN IF NOT EXISTS external_id TEXT,
+        ADD COLUMN IF NOT EXISTS canonical_slug TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS dedupe_hash TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS priority_rank INTEGER NOT NULL DEFAULT 100,
+        ADD COLUMN IF NOT EXISTS priority_locked BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS manual_priority BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb;
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_channels_canonical_slug ON channels (canonical_slug);
+      CREATE INDEX IF NOT EXISTS idx_channels_dial_enabled ON channels (enabled, priority_rank ASC, dial ASC);
+      CREATE INDEX IF NOT EXISTS idx_channels_category_dial ON channels (category, dial ASC);
+      CREATE INDEX IF NOT EXISTS idx_channels_dedupe_hash ON channels (dedupe_hash);
+
+      CREATE TABLE IF NOT EXISTS movies (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        tmdb_id INTEGER,
+        canonical_slug TEXT NOT NULL,
+        dedupe_hash TEXT NOT NULL,
+        title TEXT NOT NULL,
+        original_title TEXT,
+        normalized_title TEXT NOT NULL,
+        year INTEGER,
+        overview TEXT NOT NULL DEFAULT '',
+        poster_url TEXT,
+        backdrop_url TEXT,
+        popularity REAL NOT NULL DEFAULT 0,
+        rating REAL NOT NULL DEFAULT 0,
+        runtime_min INTEGER,
+        genres JSONB NOT NULL DEFAULT '[]'::jsonb,
+        languages JSONB NOT NULL DEFAULT '[]'::jsonb,
+        audio_tracks JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        merged_into_id TEXT,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      ALTER TABLE IF EXISTS movies
+        ADD COLUMN IF NOT EXISTS normalized_title TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS merged_into_id TEXT,
+        ADD COLUMN IF NOT EXISTS audio_tracks JSONB NOT NULL DEFAULT '[]'::jsonb;
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_movies_canonical_slug ON movies (canonical_slug);
+      CREATE INDEX IF NOT EXISTS idx_movies_tmdb_id ON movies (tmdb_id) WHERE tmdb_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_movies_dedupe_hash ON movies (dedupe_hash);
+      CREATE INDEX IF NOT EXISTS idx_movies_active_popularity ON movies (is_active, popularity DESC, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_movies_normalized_title ON movies (normalized_title);
+
+      CREATE TABLE IF NOT EXISTS series (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        tmdb_id INTEGER,
+        canonical_slug TEXT NOT NULL,
+        dedupe_hash TEXT NOT NULL,
+        title TEXT NOT NULL,
+        original_title TEXT,
+        normalized_title TEXT NOT NULL,
+        year INTEGER,
+        overview TEXT NOT NULL DEFAULT '',
+        poster_url TEXT,
+        backdrop_url TEXT,
+        popularity REAL NOT NULL DEFAULT 0,
+        rating REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'returning',
+        genres JSONB NOT NULL DEFAULT '[]'::jsonb,
+        languages JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        merged_into_id TEXT,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      ALTER TABLE IF EXISTS series
+        ADD COLUMN IF NOT EXISTS normalized_title TEXT NOT NULL DEFAULT '',
+        ADD COLUMN IF NOT EXISTS ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS merged_into_id TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_series_canonical_slug ON series (canonical_slug);
+      CREATE INDEX IF NOT EXISTS idx_series_tmdb_id ON series (tmdb_id) WHERE tmdb_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_series_dedupe_hash ON series (dedupe_hash);
+      CREATE INDEX IF NOT EXISTS idx_series_active_popularity ON series (is_active, popularity DESC, updated_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_series_normalized_title ON series (normalized_title);
+
+      CREATE TABLE IF NOT EXISTS seasons (
+        id TEXT PRIMARY KEY,
+        series_id TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+        season_number INTEGER NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        overview TEXT NOT NULL DEFAULT '',
+        poster_url TEXT,
+        air_date TEXT,
+        episode_count INTEGER NOT NULL DEFAULT 0,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        UNIQUE (series_id, season_number)
+      );
+      CREATE INDEX IF NOT EXISTS idx_seasons_series_num ON seasons (series_id, season_number ASC);
+
+      CREATE TABLE IF NOT EXISTS episodes (
+        id TEXT PRIMARY KEY,
+        series_id TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
+        season_id TEXT NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+        external_id TEXT,
+        season_number INTEGER NOT NULL,
+        episode_number INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        overview TEXT NOT NULL DEFAULT '',
+        still_url TEXT,
+        runtime_min INTEGER,
+        air_date TEXT,
+        languages JSONB NOT NULL DEFAULT '[]'::jsonb,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        UNIQUE (series_id, season_number, episode_number)
+      );
+      CREATE INDEX IF NOT EXISTS idx_episodes_series_season_ep ON episodes (series_id, season_number ASC, episode_number ASC);
+      CREATE INDEX IF NOT EXISTS idx_episodes_season_id ON episodes (season_id);
+
+      CREATE TABLE IF NOT EXISTS stream_sources (
+        id TEXT PRIMARY KEY,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        channel_id TEXT REFERENCES channels(id) ON DELETE CASCADE,
+        movie_id TEXT REFERENCES movies(id) ON DELETE CASCADE,
+        episode_id TEXT REFERENCES episodes(id) ON DELETE CASCADE,
+        provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
+        external_id TEXT,
+        source_hash TEXT NOT NULL,
+        protocol TEXT NOT NULL DEFAULT 'hls',
+        source_url TEXT NOT NULL,
+        label TEXT NOT NULL DEFAULT 'HD',
+        lang TEXT NOT NULL DEFAULT 'ES',
+        quality TEXT NOT NULL DEFAULT '1080p',
+        resolution_height INTEGER,
+        video_codec TEXT,
+        audio_codec TEXT,
+        drm_type TEXT NOT NULL DEFAULT 'none',
+        headers JSONB NOT NULL DEFAULT '{}'::jsonb,
+        token_ttl_sec INTEGER,
+        token_expires_at BIGINT,
+        priority_mode TEXT NOT NULL DEFAULT 'auto',
+        manual_priority INTEGER NOT NULL DEFAULT 100,
+        priority_locked BOOLEAN NOT NULL DEFAULT FALSE,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      ALTER TABLE IF EXISTS stream_sources
+        ADD COLUMN IF NOT EXISTS priority_mode TEXT NOT NULL DEFAULT 'auto',
+        ADD COLUMN IF NOT EXISTS manual_priority INTEGER NOT NULL DEFAULT 100,
+        ADD COLUMN IF NOT EXISTS priority_locked BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS token_ttl_sec INTEGER,
+        ADD COLUMN IF NOT EXISTS token_expires_at BIGINT;
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_stream_sources_entity_hash ON stream_sources (entity_type, entity_id, source_hash);
+      CREATE INDEX IF NOT EXISTS idx_stream_sources_entity_active ON stream_sources (entity_type, entity_id, is_active, manual_priority ASC);
+      CREATE INDEX IF NOT EXISTS idx_stream_sources_channel_active ON stream_sources (channel_id, is_active) WHERE channel_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_stream_sources_provider ON stream_sources (provider_id, is_active);
+
+      CREATE TABLE IF NOT EXISTS stream_health (
+        source_id TEXT PRIMARY KEY REFERENCES stream_sources(id) ON DELETE CASCADE,
+        status TEXT NOT NULL DEFAULT 'unknown',
+        health_score REAL NOT NULL DEFAULT 50,
+        ttff_ms INTEGER,
+        latency_ms INTEGER,
+        success_rate REAL NOT NULL DEFAULT 1,
+        success_count INTEGER NOT NULL DEFAULT 0,
+        fail_count INTEGER NOT NULL DEFAULT 0,
+        recent_errors INTEGER NOT NULL DEFAULT 0,
+        stability_score REAL NOT NULL DEFAULT 80,
+        resolution_width INTEGER,
+        resolution_height INTEGER,
+        video_codec TEXT,
+        audio_codec TEXT,
+        audio_only BOOLEAN NOT NULL DEFAULT FALSE,
+        device_compat JSONB NOT NULL DEFAULT '{"web":true,"apk":true,"tv-es5":true,"tizen":true,"lg":true}'::jsonb,
+        last_http_status INTEGER,
+        last_error TEXT,
+        checked_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_stream_health_score ON stream_health (status, health_score DESC, checked_at DESC);
+
+      CREATE TABLE IF NOT EXISTS sports_events (
+        id TEXT PRIMARY KEY,
+        external_id TEXT,
+        canonical_slug TEXT NOT NULL,
+        dedupe_hash TEXT NOT NULL,
+        sport TEXT NOT NULL DEFAULT 'football',
+        competition TEXT NOT NULL DEFAULT '',
+        competition_normalized TEXT NOT NULL DEFAULT '',
+        home_team TEXT NOT NULL DEFAULT '',
+        away_team TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'scheduled',
+        score_home INTEGER,
+        score_away INTEGER,
+        match_minute TEXT,
+        start_time BIGINT NOT NULL,
+        end_time BIGINT,
+        ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS uq_sports_events_slug ON sports_events (canonical_slug);
+      CREATE INDEX IF NOT EXISTS idx_sports_events_status_time ON sports_events (status, start_time ASC);
+      CREATE INDEX IF NOT EXISTS idx_sports_events_dedupe ON sports_events (dedupe_hash);
+
+      CREATE TABLE IF NOT EXISTS event_channels (
+        event_id TEXT NOT NULL REFERENCES sports_events(id) ON DELETE CASCADE,
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        priority_rank INTEGER NOT NULL DEFAULT 50,
+        manual_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+        confidence REAL NOT NULL DEFAULT 0.8,
+        match_reason TEXT NOT NULL DEFAULT '',
+        updated_at BIGINT NOT NULL,
+        PRIMARY KEY (event_id, channel_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_event_channels_event_prio ON event_channels (event_id, manual_pinned DESC, priority_rank ASC);
+      CREATE INDEX IF NOT EXISTS idx_event_channels_channel ON event_channels (channel_id);
+
+      CREATE TABLE IF NOT EXISTS epg_programs (
+        id TEXT PRIMARY KEY,
+        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+        external_id TEXT,
+        title TEXT NOT NULL,
+        subtitle TEXT,
+        description TEXT,
+        category TEXT,
+        icon_url TEXT,
+        is_live_sport BOOLEAN NOT NULL DEFAULT FALSE,
+        start_time BIGINT NOT NULL,
+        end_time BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_epg_programs_channel_window ON epg_programs (channel_id, start_time ASC, end_time ASC);
+      CREATE INDEX IF NOT EXISTS idx_epg_programs_end_time ON epg_programs (end_time DESC);
+
+      CREATE TABLE IF NOT EXISTS playback_history (
+        uid TEXT NOT NULL,
+        item_id TEXT NOT NULL,
+        media_type TEXT NOT NULL DEFAULT 'movie',
+        movie_id TEXT,
+        series_id TEXT,
+        episode_id TEXT,
+        channel_id TEXT,
+        tmdb_id INTEGER,
+        title TEXT NOT NULL DEFAULT '',
+        poster_url TEXT,
+        backdrop_url TEXT,
+        season_number INTEGER,
+        episode_number INTEGER,
+        resume_time_sec INTEGER NOT NULL DEFAULT 0,
+        duration_sec INTEGER NOT NULL DEFAULT 0,
+        progress_pct REAL NOT NULL DEFAULT 0,
+        device_kind TEXT,
+        watched_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL,
+        PRIMARY KEY (uid, item_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_playback_history_uid_updated ON playback_history (uid, updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS user_favorites (
+        uid TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_id TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        poster_url TEXT,
+        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+        created_at BIGINT NOT NULL,
+        PRIMARY KEY (uid, entity_type, entity_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_user_favorites_uid_created ON user_favorites (uid, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS playback_metrics (
+        id BIGSERIAL PRIMARY KEY,
+        sample_id TEXT NOT NULL,
+        uid TEXT,
+        platform TEXT NOT NULL DEFAULT 'web',
+        device_profile TEXT NOT NULL DEFAULT 'web',
+        vertical TEXT NOT NULL DEFAULT 'tv',
+        entity_type TEXT NOT NULL DEFAULT 'channel',
+        entity_id TEXT,
+        channel_id TEXT,
+        source_id TEXT,
+        source_url TEXT,
+        ttff_ms INTEGER NOT NULL DEFAULT 0,
+        startup_ms INTEGER NOT NULL DEFAULT 0,
+        rebuffer_count INTEGER NOT NULL DEFAULT 0,
+        rebuffer_ms INTEGER NOT NULL DEFAULT 0,
+        bitrate_kbps INTEGER,
+        resolution TEXT,
+        failover_used BOOLEAN NOT NULL DEFAULT FALSE,
+        failed BOOLEAN NOT NULL DEFAULT FALSE,
+        error_code TEXT,
+        created_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_playback_metrics_created ON playback_metrics (created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_playback_metrics_source_created ON playback_metrics (source_id, created_at DESC) WHERE source_id IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS idx_playback_metrics_platform_created ON playback_metrics (platform, created_at DESC);
+    `
+      },
+      {
+        id: "011_sports_editorial_standings_and_insights",
+        sql: `
+      CREATE TABLE IF NOT EXISTS sports_standings (
+        league_slug TEXT PRIMARY KEY,
+        league_name TEXT NOT NULL,
+        season TEXT NOT NULL DEFAULT '2025-26',
+        rows_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        legend_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_sports_standings_updated ON sports_standings (updated_at DESC);
+
+      CREATE TABLE IF NOT EXISTS sports_news (
+        id TEXT PRIMARY KEY,
+        slug TEXT NOT NULL UNIQUE,
+        category TEXT NOT NULL DEFAULT 'news',
+        league_slug TEXT NOT NULL DEFAULT 'all',
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        body TEXT NOT NULL DEFAULT '',
+        image_url TEXT,
+        source_name TEXT NOT NULL DEFAULT 'RiffanTV Deportes',
+        source_url TEXT,
+        tags JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
+        published_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_sports_news_league_pub ON sports_news (league_slug, published_at DESC);
+
+      CREATE TABLE IF NOT EXISTS sports_match_insights (
+        event_id TEXT PRIMARY KEY,
+        league_slug TEXT NOT NULL DEFAULT '',
+        home_team TEXT NOT NULL DEFAULT '',
+        away_team TEXT NOT NULL DEFAULT '',
+        h2h_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        form_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        lineups_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        stats_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        momentum_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        facts_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        updated_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_sports_match_insights_updated ON sports_match_insights (updated_at DESC);
+    `
+      },
+      {
+        id: "012_search_trgm_indexes",
+        sql: `
+      CREATE INDEX IF NOT EXISTS idx_movies_title_lower ON movies (lower(title));
+      CREATE INDEX IF NOT EXISTS idx_movies_orig_title_lower ON movies (lower(original_title));
+      CREATE INDEX IF NOT EXISTS idx_series_title_lower ON series (lower(title));
+      CREATE INDEX IF NOT EXISTS idx_series_orig_title_lower ON series (lower(original_title));
+      CREATE INDEX IF NOT EXISTS idx_channels_name_lower ON channels (lower(name));
+      CREATE INDEX IF NOT EXISTS idx_sports_events_teams_lower ON sports_events (lower(home_team), lower(away_team));
+      DO $$
+      BEGIN
+        CREATE EXTENSION IF NOT EXISTS pg_trgm;
+        CREATE INDEX IF NOT EXISTS idx_movies_title_trgm ON movies USING gin (title gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_movies_orig_title_trgm ON movies USING gin (original_title gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_series_title_trgm ON series USING gin (title gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_series_orig_title_trgm ON series USING gin (original_title gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_channels_name_trgm ON channels USING gin (name gin_trgm_ops);
+        CREATE INDEX IF NOT EXISTS idx_sports_events_title_trgm ON sports_events USING gin (title gin_trgm_ops);
+      EXCEPTION WHEN OTHERS THEN
+        NULL;
+      END
+      $$;
+    `
+      },
+      {
+        id: "013_compat_schema_migrations_and_metrics_indexes",
+        sql: `
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        id TEXT PRIMARY KEY,
+        applied_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_playback_metrics_sample_id ON playback_metrics (sample_id);
+      INSERT INTO schema_migrations (id, applied_at)
+      SELECT id, applied_at FROM riffan_schema_migrations
+      ON CONFLICT (id) DO NOTHING;
+    `
+      },
+      {
+        id: "014_playback_diagnostic_traces_and_reports",
+        sql: `
+      CREATE TABLE IF NOT EXISTS playback_diagnostic_traces (
+        trace_id TEXT PRIMARY KEY,
+        started_at_iso TEXT NOT NULL,
+        received_at_ms BIGINT NOT NULL,
+        session_stage TEXT NOT NULL DEFAULT 'final',
+        outcome TEXT NOT NULL DEFAULT 'playing',
+        content_type TEXT NOT NULL DEFAULT 'live',
+        trigger TEXT NOT NULL DEFAULT 'unknown',
+        channel_id TEXT,
+        title TEXT NOT NULL,
+        platform TEXT NOT NULL DEFAULT 'web',
+        route_mode TEXT,
+        turbo_edge BOOLEAN NOT NULL DEFAULT FALSE,
+        turbo_cache TEXT,
+        source_host TEXT,
+        ttff_from_click_ms INTEGER,
+        first_presented_frame_ms INTEGER,
+        manifest_load_ms INTEGER,
+        first_frag_load_ms INTEGER,
+        rebuffer_count INTEGER NOT NULL DEFAULT 0,
+        total_rebuffer_ms INTEGER NOT NULL DEFAULT 0,
+        failover_count INTEGER NOT NULL DEFAULT 0,
+        error_count INTEGER NOT NULL DEFAULT 0,
+        failure_reason TEXT,
+        resolution TEXT,
+        payload_json JSONB NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_pb_diag_traces_received ON playback_diagnostic_traces (received_at_ms DESC);
+      CREATE INDEX IF NOT EXISTS idx_pb_diag_traces_outcome ON playback_diagnostic_traces (outcome, received_at_ms DESC);
+      CREATE INDEX IF NOT EXISTS idx_pb_diag_traces_title ON playback_diagnostic_traces (lower(title), received_at_ms DESC);
+
+      CREATE TABLE IF NOT EXISTS playback_diagnostic_reports (
+        id TEXT PRIMARY KEY,
+        trigger_type TEXT NOT NULL DEFAULT 'auto-hourly',
+        window_hours INTEGER NOT NULL DEFAULT 24,
+        total_traces INTEGER NOT NULL DEFAULT 0,
+        playing_traces INTEGER NOT NULL DEFAULT 0,
+        failed_traces INTEGER NOT NULL DEFAULT 0,
+        p50_ttff_ms INTEGER,
+        p90_ttff_ms INTEGER,
+        p95_ttff_ms INTEGER,
+        p50_first_frame_ms INTEGER,
+        traces_with_failover INTEGER NOT NULL DEFAULT 0,
+        traces_with_rebuffer INTEGER NOT NULL DEFAULT 0,
+        summary_json JSONB NOT NULL,
+        markdown_report TEXT NOT NULL,
+        created_at_ms BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_pb_diag_reports_created ON playback_diagnostic_reports (created_at_ms DESC);
+    `
+      },
+      {
+        id: "015_deploy_signal_audits",
+        sql: `
+      CREATE TABLE IF NOT EXISTS deploy_signal_audits (
+        id TEXT PRIMARY KEY,
+        deploy_id TEXT NOT NULL,
+        trigger_type TEXT NOT NULL DEFAULT 'post-deploy',
+        scope TEXT NOT NULL DEFAULT 'tdt+football',
+        status TEXT NOT NULL DEFAULT 'completed',
+        started_at_ms BIGINT NOT NULL,
+        finished_at_ms BIGINT,
+        duration_ms INTEGER,
+        channels_total INTEGER NOT NULL DEFAULT 0,
+        channels_playable INTEGER NOT NULL DEFAULT 0,
+        channels_degraded INTEGER NOT NULL DEFAULT 0,
+        channels_down INTEGER NOT NULL DEFAULT 0,
+        tracks_total INTEGER NOT NULL DEFAULT 0,
+        tracks_up INTEGER NOT NULL DEFAULT 0,
+        tracks_degraded INTEGER NOT NULL DEFAULT 0,
+        tracks_down INTEGER NOT NULL DEFAULT 0,
+        p50_manifest_ms INTEGER,
+        p95_manifest_ms INTEGER,
+        p50_segment_ms INTEGER,
+        p95_segment_ms INTEGER,
+        better_alternatives INTEGER NOT NULL DEFAULT 0,
+        provider_summary_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        group_summary_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        diff_vs_prev_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+        user_correlation_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        markdown_report TEXT NOT NULL DEFAULT '',
+        created_at_ms BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_deploy_signal_audits_created ON deploy_signal_audits (created_at_ms DESC);
+      CREATE INDEX IF NOT EXISTS idx_deploy_signal_audits_deploy ON deploy_signal_audits (deploy_id, trigger_type, created_at_ms DESC);
+
+      CREATE TABLE IF NOT EXISTS deploy_signal_audit_tracks (
+        audit_id TEXT NOT NULL REFERENCES deploy_signal_audits(id) ON DELETE CASCADE,
+        channel_id TEXT NOT NULL,
+        channel_name TEXT NOT NULL,
+        channel_group TEXT NOT NULL,
+        provider_id TEXT NOT NULL,
+        track_label TEXT NOT NULL,
+        source_url TEXT NOT NULL,
+        is_current_primary BOOLEAN NOT NULL DEFAULT FALSE,
+        recommended_rank INTEGER NOT NULL DEFAULT 0,
+        score INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'unknown',
+        http_status INTEGER,
+        failure_stage TEXT NOT NULL DEFAULT 'none',
+        failure_reason TEXT,
+        manifest_ms INTEGER,
+        segment_ms INTEGER,
+        throughput_kbps INTEGER,
+        estimated_bitrate_kbps INTEGER,
+        buffer_margin_ratio REAL,
+        video_codec TEXT,
+        audio_codec TEXT,
+        needs_remux BOOLEAN NOT NULL DEFAULT FALSE,
+        container_valid BOOLEAN,
+        historical_cuts INTEGER NOT NULL DEFAULT 0,
+        measured_at_ms BIGINT NOT NULL,
+        PRIMARY KEY (audit_id, channel_id, source_url)
+      );
+      CREATE INDEX IF NOT EXISTS idx_deploy_audit_tracks_group_status ON deploy_signal_audit_tracks (audit_id, channel_group, status);
+      CREATE INDEX IF NOT EXISTS idx_deploy_audit_tracks_channel_time ON deploy_signal_audit_tracks (channel_id, measured_at_ms DESC);
+    `
+      },
+      {
+        id: "016_signal_learning_intelligence",
+        sql: `
+      CREATE TABLE IF NOT EXISTS signal_learning_state (
+        domain TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_key TEXT NOT NULL,
+        context_bucket TEXT NOT NULL DEFAULT 'global',
+        alpha_ok REAL NOT NULL DEFAULT 0,
+        beta_fail REAL NOT NULL DEFAULT 0,
+        ewma_fast_ms INTEGER NOT NULL DEFAULT 350,
+        ewma_slow_ms INTEGER NOT NULL DEFAULT 350,
+        p95_ms INTEGER NOT NULL DEFAULT 350,
+        consecutive_fails INTEGER NOT NULL DEFAULT 0,
+        total_ok INTEGER NOT NULL DEFAULT 0,
+        total_fail INTEGER NOT NULL DEFAULT 0,
+        cooldown_until_ms BIGINT NOT NULL DEFAULT 0,
+        backoff_level INTEGER NOT NULL DEFAULT 0,
+        last_error_class TEXT NOT NULL DEFAULT 'none',
+        last_success_at_ms BIGINT NOT NULL DEFAULT 0,
+        last_failure_at_ms BIGINT NOT NULL DEFAULT 0,
+        learned_score INTEGER NOT NULL DEFAULT 50,
+        updated_at_ms BIGINT NOT NULL,
+        PRIMARY KEY (domain, entity_type, entity_key, context_bucket)
+      );
+      CREATE INDEX IF NOT EXISTS idx_signal_learning_state_updated ON signal_learning_state (updated_at_ms DESC);
+      CREATE INDEX IF NOT EXISTS idx_signal_learning_state_score ON signal_learning_state (domain, entity_type, learned_score DESC);
+
+      CREATE TABLE IF NOT EXISTS signal_learning_events (
+        id BIGSERIAL PRIMARY KEY,
+        source TEXT NOT NULL DEFAULT 'runtime',
+        domain TEXT NOT NULL,
+        entity_type TEXT NOT NULL,
+        entity_key TEXT NOT NULL,
+        phase TEXT NOT NULL DEFAULT 'default',
+        ok BOOLEAN NOT NULL,
+        latency_ms INTEGER NOT NULL DEFAULT 0,
+        http_status INTEGER,
+        error_class TEXT NOT NULL DEFAULT 'none',
+        deploy_id TEXT NOT NULL DEFAULT 'runtime',
+        context_bucket TEXT NOT NULL DEFAULT 'global',
+        created_at_ms BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_signal_learning_events_created ON signal_learning_events (created_at_ms DESC);
+      CREATE INDEX IF NOT EXISTS idx_signal_learning_events_entity ON signal_learning_events (domain, entity_type, entity_key, created_at_ms DESC);
+
+      CREATE TABLE IF NOT EXISTS vod_identity_memory (
+        media_type TEXT NOT NULL,
+        tmdb_id TEXT NOT NULL,
+        source_family TEXT NOT NULL,
+        canonical_url TEXT NOT NULL,
+        slug TEXT NOT NULL DEFAULT '',
+        verified_langs JSONB NOT NULL DEFAULT '[]'::jsonb,
+        ok_count INTEGER NOT NULL DEFAULT 0,
+        fail_count INTEGER NOT NULL DEFAULT 0,
+        consecutive_fails INTEGER NOT NULL DEFAULT 0,
+        last_verified_at_ms BIGINT NOT NULL DEFAULT 0,
+        updated_at_ms BIGINT NOT NULL,
+        PRIMARY KEY (media_type, tmdb_id, source_family)
+      );
+      CREATE INDEX IF NOT EXISTS idx_vod_identity_memory_updated ON vod_identity_memory (updated_at_ms DESC);
+    `
+      }
+    ];
+    sharedPool = null;
+    ready2 = false;
+    closing = false;
+    migrationsApplied = 0;
+    lastMigrationAt = null;
+    lastError2 = null;
+    totalQueries = 0;
+    failedQueries = 0;
+    lastQueryLatencyMs = null;
+    schemaRepairInFlight = null;
+    verifiedSchemaPools = /* @__PURE__ */ new WeakSet();
+    REQUIRED_CORE_TABLES = [
+      "app_users",
+      "user_sync_state",
+      "cine_studio_projects",
+      "app_kv_state",
+      "server_metrics_samples",
+      "stream_interruptions",
+      "xtream_providers",
+      "xtream_catalog_cache",
+      "qoe_metrics",
+      "channel_health_snapshots",
+      "catalog_index_entries",
+      "admin_audit_events",
+      "live_channels_registry",
+      "providers",
+      "channels",
+      "movies",
+      "series",
+      "seasons",
+      "episodes",
+      "stream_sources",
+      "stream_health",
+      "sports_events",
+      "event_channels",
+      "epg_programs",
+      "playback_history",
+      "user_favorites",
+      "playback_metrics",
+      "sports_standings",
+      "sports_news",
+      "sports_match_insights"
+    ];
+  }
+});
+
+// server/services/signalLearningEngine.ts
+function isNonPenalizingErrorClass(errClass) {
+  return errClass === "none" || errClass === "item_not_found_404" || errClass === "viewer_active_slot_busy" || errClass === "client_abort";
+}
+function classifySignalError(opts) {
+  const msg = String(opts.errorMessage || "").toLowerCase();
+  const html = String(opts.htmlSnippet || "").slice(0, 1600).toLowerCase();
+  const status = typeof opts.httpStatus === "number" && Number.isFinite(opts.httpStatus) ? opts.httpStatus : 0;
+  if (/viewer_active|slot_busy|active_viewer/.test(msg)) {
+    return "viewer_active_slot_busy";
+  }
+  if (/client_abort|aborted_by_user|tab_background|offline/.test(msg)) {
+    return "client_abort";
+  }
+  if (/just a moment|cf-mitigated|challenges\.cloudflare\.com|turnstile|attention required|ddos-guard/.test(html) || /cloudflare|waf_challenge|turnstile/.test(msg)) {
+    return "waf_cloudflare_challenge";
+  }
+  if (status === 404 || /path_not_found|not_found|no_episode|page not found|página no encontrada|404 - movidy/.test(msg) || /<title>\s*404|p[áa]gina no encontrada|page not found/.test(html)) {
+    return "item_not_found_404";
+  }
+  if (/geo_blocked|geo_or_token|countries are not allowed|not available in your country/.test(msg + " " + html)) {
+    return "geo_blocked_403";
+  }
+  if (status === 401 || status === 403 || status === 512 || /http_401|http_403|http_512|forbidden|unauthorized/.test(msg)) {
+    return "http_401_403_slot";
+  }
+  if (/audio_only|no_video_track|hevc_unsupported/.test(msg)) {
+    return "codec_audio_only";
+  }
+  if (/decoder|mediasource|media_err_decode|mkv_remux/.test(msg)) {
+    return "client_decoder_error";
+  }
+  if (/unpack_failed|host_unpack|no_m3u8_found/.test(msg)) {
+    return "host_unpack_broken";
+  }
+  if (/invalid_manifest|not_extm3u|html_instead_of_m3u8|invalid_segment_html/.test(msg)) {
+    return "manifest_invalid";
+  }
+  if (status >= 500 || /http_50[0-9]|bad gateway|service unavailable/.test(msg)) {
+    return "upstream_5xx";
+  }
+  if (/timeout|timed out|abort|etimedout|deadline/.test(msg)) {
+    return "timeout";
+  }
+  if (msg || status >= 400) {
+    return "network_error";
+  }
+  return "none";
+}
+function computeDecayedBeta(alphaOk, betaFail, elapsedMs, halfLifeMs = FAST_DECAY_HALF_LIFE_MS) {
+  if (elapsedMs <= 0 || halfLifeMs <= 0) {
+    return { alphaOk: Math.max(0, alphaOk), betaFail: Math.max(0, betaFail) };
+  }
+  const decay = Math.pow(0.5, elapsedMs / halfLifeMs);
+  return {
+    alphaOk: Math.max(0, alphaOk * decay),
+    betaFail: Math.max(0, betaFail * decay)
+  };
+}
+function computeWilsonLowerBound(ok, total, z2 = 1.645) {
+  if (total <= 0) return 0.5;
+  const p = Math.max(0, Math.min(1, ok / total));
+  const z22 = z2 * z2;
+  const denom = 1 + z22 / total;
+  const center = p + z22 / (2 * total);
+  const spread = z2 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total);
+  return Math.max(0, Math.min(1, (center - spread) / denom));
+}
+function computeExponentialBackoffMs(backoffLevel) {
+  const idx = Math.max(0, Math.min(BACKOFF_STEPS_MS.length - 1, Math.trunc(backoffLevel)));
+  return BACKOFF_STEPS_MS[idx];
+}
+function computeLearnedScore(params) {
+  const total = params.alphaOk + params.betaFail;
+  const posteriorMean = (params.alphaOk + 1.5) / (total + 3);
+  const wilson = total >= 3 ? computeWilsonLowerBound(params.alphaOk, total) : posteriorMean * 0.9;
+  const reliabilityScore = (posteriorMean * 0.55 + wilson * 0.45) * 75;
+  const latRef = Math.max(50, params.ewmaFastMs || 500);
+  const latencyBonus = latRef <= 350 ? 25 : latRef <= 900 ? 22 : latRef <= 1800 ? 16 : latRef <= 3200 ? 10 : 4;
+  const congestionPenalty = params.ewmaSlowMs >= 150 && params.ewmaFastMs > params.ewmaSlowMs * 2.2 ? 12 : 0;
+  const streakPenalty = Math.min(45, params.consecutiveFails * 11);
+  const cooldownPenalty = params.cooldownActive ? 35 : 0;
+  return Math.max(
+    0,
+    Math.min(100, Math.round(reliabilityScore + latencyBonus - congestionPenalty - streakPenalty - cooldownPenalty))
+  );
+}
+function inferLiveContextBucket(nowMs = Date.now()) {
+  const d = new Date(nowMs);
+  const utcHour = d.getUTCHours();
+  const day = d.getUTCDay();
+  const isWeekendAfternoonOrEvening = (day === 0 || day === 6) && utcHour >= 12 && utcHour <= 22;
+  const isWeekdayFootballPrime = utcHour >= 17 && utcHour <= 22;
+  return isWeekendAfternoonOrEvening || isWeekdayFootballPrime ? "matchday_peak" : "off_peak";
+}
+function makeStateKey(domain, entityType, entityKey, contextBucket) {
+  return `${domain}|${entityType}|${entityKey.toLowerCase()}|${contextBucket}`;
+}
+function pushBoundedRing(map, key, value) {
+  let ring = map.get(key);
+  if (!ring) {
+    if (map.size >= MAX_ENTITY_STATES) {
+      const oldest = map.keys().next().value;
+      if (oldest) map.delete(oldest);
+    }
+    ring = [];
+    map.set(key, ring);
+  }
+  ring.push(value);
+  if (ring.length > LATENCY_WINDOW_SIZE) {
+    ring.shift();
+  }
+  return ring;
+}
+function computePercentile(values, p) {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor(sorted.length * p)));
+  return Math.round(sorted[idx]);
+}
+function isGlobalOutageFreezeActive(nowMs = Date.now()) {
+  const cutoff = nowMs - GLOBAL_OUTAGE_WINDOW_MS;
+  while (outageWindow.length > 0 && outageWindow[0].ts < cutoff) {
+    outageWindow.shift();
+  }
+  if (outageWindow.length < GLOBAL_OUTAGE_MIN_ENTITIES) return false;
+  const entityOutcome = /* @__PURE__ */ new Map();
+  for (const s of outageWindow) {
+    const prev = entityOutcome.get(s.entityKey);
+    entityOutcome.set(s.entityKey, Boolean(prev || s.ok));
+  }
+  if (entityOutcome.size < GLOBAL_OUTAGE_MIN_ENTITIES) return false;
+  let failedEntities = 0;
+  for (const ok of entityOutcome.values()) {
+    if (!ok) failedEntities += 1;
+  }
+  return failedEntities / entityOutcome.size >= GLOBAL_OUTAGE_FAIL_RATIO;
+}
+function scheduleFlush() {
+  if (process.env.NODE_ENV === "test" || process.env.VITEST) return;
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    void flushSignalLearningToPersistence().catch((err) => {
+      logger.debug({ err }, "signal_learning_flush_failed");
+    });
+  }, 6e3);
+  flushTimer.unref?.();
+}
+function recordSignalOutcome(input) {
+  const cleanKey = String(input.entityKey || "").trim().toLowerCase().slice(0, 240);
+  if (!cleanKey) return null;
+  const nowMs = input.nowMs ?? Date.now();
+  const contextBucket = input.contextBucket || "global";
+  const errClass = input.ok ? "none" : input.errorClass || classifySignalError({
+    httpStatus: input.httpStatus,
+    errorMessage: input.errorMessage,
+    htmlSnippet: input.htmlSnippet
+  });
+  const latencyMs = Math.max(
+    10,
+    Math.min(3e4, Math.round(Number.isFinite(input.latencyMs) ? Number(input.latencyMs) : 350))
+  );
+  const weight = Math.max(0.25, Math.min(4, Number.isFinite(input.weight) ? Number(input.weight) : 1));
+  if (input.domain === "vod" && input.ok && input.entityType === "vod_extractor") {
+    pushBoundedRing(vodFamilyLatencyRingMap, cleanKey, latencyMs);
+  }
+  if (input.ok || !isNonPenalizingErrorClass(errClass)) {
+    const outageKey = input.entityType === "vod_mirror" && cleanKey.includes(":") ? `${input.domain}:vod_mirror:${cleanKey.split(":")[0]}` : `${input.domain}:${input.entityType}:${cleanKey}`;
+    outageWindow.push({ entityKey: outageKey, ok: input.ok, ts: nowMs });
+    if (outageWindow.length > 400) outageWindow.shift();
+  }
+  const stateKey = makeStateKey(input.domain, input.entityType, cleanKey, contextBucket);
+  const prev = entityStateMap.get(stateKey);
+  if (!input.ok && isNonPenalizingErrorClass(errClass)) {
+    if (prev) return prev;
+    return null;
+  }
+  const decayed = prev ? computeDecayedBeta(prev.alphaOk, prev.betaFail, Math.max(0, nowMs - prev.updatedAtMs)) : { alphaOk: 0, betaFail: 0 };
+  const freezeActive = !input.ok && isGlobalOutageFreezeActive(nowMs);
+  let nextAlpha = decayed.alphaOk;
+  let nextBeta = decayed.betaFail;
+  let nextConsecutiveFails = prev?.consecutiveFails || 0;
+  let nextBackoffLevel = prev?.backoffLevel || 0;
+  let nextCooldownUntilMs = prev?.cooldownUntilMs || 0;
+  let nextTotalOk = prev?.totalOk || 0;
+  let nextTotalFail = prev?.totalFail || 0;
+  let nextLastSuccessAtMs = prev?.lastSuccessAtMs || 0;
+  let nextLastFailureAtMs = prev?.lastFailureAtMs || 0;
+  let nextEwmaFast = prev?.ewmaFastMs || latencyMs;
+  let nextEwmaSlow = prev?.ewmaSlowMs || latencyMs;
+  if (input.ok) {
+    nextAlpha += weight;
+    nextTotalOk += 1;
+    nextConsecutiveFails = 0;
+    nextBackoffLevel = Math.max(0, nextBackoffLevel - 1);
+    nextCooldownUntilMs = 0;
+    nextLastSuccessAtMs = nowMs;
+    nextEwmaFast = prev ? Math.round(prev.ewmaFastMs * 0.65 + latencyMs * 0.35) : latencyMs;
+    nextEwmaSlow = prev ? Math.round(prev.ewmaSlowMs * 0.92 + latencyMs * 0.08) : latencyMs;
+  } else {
+    nextTotalFail += 1;
+    const prevFailAtMs = prev?.lastFailureAtMs || 0;
+    const isSameBurstEpisode = (input.entityType === "vod_mirror" || input.entityType === "vod_host") && errClass !== "waf_cloudflare_challenge" && prevFailAtMs > 0 && nowMs >= prevFailAtMs && nowMs - prevFailAtMs < 800;
+    nextLastFailureAtMs = nowMs;
+    if (!freezeActive && !isSameBurstEpisode) {
+      const failMultiplier = errClass === "waf_cloudflare_challenge" || errClass === "host_unpack_broken" ? 1.6 : errClass === "http_401_403_slot" || errClass === "codec_audio_only" ? 1.4 : 1;
+      nextBeta += weight * failMultiplier;
+      nextConsecutiveFails += 1;
+      const tripThreshold = errClass === "waf_cloudflare_challenge" ? 2 : 3;
+      if (nextConsecutiveFails >= tripThreshold) {
+        const rawBackoffMs = computeExponentialBackoffMs(nextBackoffLevel);
+        const cappedBackoffMs = input.entityType === "vod_mirror" ? Math.min(
+          rawBackoffMs,
+          errClass === "waf_cloudflare_challenge" ? 10 * 6e4 : 3 * 6e4
+        ) : rawBackoffMs;
+        nextCooldownUntilMs = Math.max(nextCooldownUntilMs, nowMs + cappedBackoffMs);
+        nextBackoffLevel = Math.min(BACKOFF_STEPS_MS.length - 1, nextBackoffLevel + 1);
+      }
+    }
+  }
+  const ring = pushBoundedRing(entityLatencyRingMap, stateKey, latencyMs);
+  const p95Ms = computePercentile(ring, 0.95) ?? latencyMs;
+  const cooldownActive = nextCooldownUntilMs > nowMs;
+  const congested = nextEwmaSlow >= 150 && nextEwmaFast > nextEwmaSlow * 2.2;
+  const learnedScore = computeLearnedScore({
+    alphaOk: nextAlpha,
+    betaFail: nextBeta,
+    ewmaFastMs: nextEwmaFast,
+    ewmaSlowMs: nextEwmaSlow,
+    consecutiveFails: nextConsecutiveFails,
+    cooldownActive
+  });
+  if (!prev && entityStateMap.size >= MAX_ENTITY_STATES) {
+    const oldest = entityStateMap.keys().next().value;
+    if (oldest) entityStateMap.delete(oldest);
+  }
+  const nextState = {
+    domain: input.domain,
+    entityType: input.entityType,
+    entityKey: cleanKey,
+    contextBucket,
+    alphaOk: Number(nextAlpha.toFixed(3)),
+    betaFail: Number(nextBeta.toFixed(3)),
+    ewmaFastMs: nextEwmaFast,
+    ewmaSlowMs: nextEwmaSlow,
+    p95Ms,
+    consecutiveFails: nextConsecutiveFails,
+    totalOk: nextTotalOk,
+    totalFail: nextTotalFail,
+    cooldownUntilMs: nextCooldownUntilMs,
+    backoffLevel: nextBackoffLevel,
+    lastErrorClass: input.ok ? "none" : errClass,
+    lastSuccessAtMs: nextLastSuccessAtMs,
+    lastFailureAtMs: nextLastFailureAtMs,
+    learnedScore,
+    congested,
+    updatedAtMs: nowMs
+  };
+  entityStateMap.set(stateKey, nextState);
+  dirtyEntityKeys.add(stateKey);
+  if (pendingEvents.length < MAX_PENDING_EVENTS) {
+    pendingEvents.push({
+      source: input.source || "runtime",
+      domain: input.domain,
+      entityType: input.entityType,
+      entityKey: cleanKey,
+      phase: String(input.phase || "default").slice(0, 48),
+      ok: input.ok,
+      latencyMs,
+      httpStatus: typeof input.httpStatus === "number" ? input.httpStatus : null,
+      errorClass: errClass,
+      deployId: String(input.deployId || currentDeployId).slice(0, 64),
+      contextBucket,
+      createdAtMs: nowMs
+    });
+  }
+  scheduleFlush();
+  return nextState;
+}
+function getLearnedEntityState(domain, entityType, entityKey, contextBucket = "global") {
+  const cleanKey = String(entityKey || "").trim().toLowerCase();
+  if (!cleanKey) return null;
+  const exact = entityStateMap.get(makeStateKey(domain, entityType, cleanKey, contextBucket));
+  if (exact) return exact;
+  if (contextBucket !== "global") {
+    return entityStateMap.get(makeStateKey(domain, entityType, cleanKey, "global")) || null;
+  }
+  return null;
+}
+function getLearnedEntityPenalty(domain, entityType, entityKey, contextBucket = "global", nowMs = Date.now()) {
+  const state2 = getLearnedEntityState(domain, entityType, entityKey, contextBucket);
+  if (!state2) return 0;
+  if (nowMs - state2.updatedAtMs > 6 * 60 * 60 * 1e3) return 0;
+  if (state2.cooldownUntilMs > nowMs) return 2400;
+  const inverseScore = Math.max(0, 100 - state2.learnedScore);
+  const congestionBonus = state2.congested ? 160 : 0;
+  return Math.round(inverseScore * 4 + congestionBonus);
+}
+function isLearnedEntityInCooldown(domain, entityType, entityKey, contextBucket = "global", nowMs = Date.now()) {
+  const state2 = getLearnedEntityState(domain, entityType, entityKey, contextBucket);
+  return Boolean(state2 && state2.cooldownUntilMs > nowMs);
+}
+async function flushSignalLearningToPersistence() {
+  if (process.env.NODE_ENV === "test" || process.env.VITEST) return;
+  const statesToFlush = [];
+  for (const key of dirtyEntityKeys) {
+    const st = entityStateMap.get(key);
+    if (st) statesToFlush.push(st);
+  }
+  dirtyEntityKeys.clear();
+  const identitiesToFlush = [];
+  for (const key of dirtyIdentityKeys) {
+    const rec = vodIdentityMap.get(key);
+    if (rec) identitiesToFlush.push(rec);
+  }
+  dirtyIdentityKeys.clear();
+  const eventsBatch = pendingEvents.splice(0, 200);
+  if (statesToFlush.length > 0) {
+    void redisSetRawJson(
+      REDIS_LEARNING_STATE_KEY,
+      Array.from(entityStateMap.values()).slice(-800),
+      6 * 3600
+    ).catch(() => {
+    });
+  }
+  if (identitiesToFlush.length > 0) {
+    void redisSetRawJson(
+      REDIS_VOD_IDENTITY_KEY,
+      Array.from(vodIdentityMap.values()).slice(-800),
+      24 * 3600
+    ).catch(() => {
+    });
+  }
+  if (!isPostgresReady()) return;
+  for (const st of statesToFlush.slice(0, 120)) {
+    await pgExec(
+      `INSERT INTO signal_learning_state (
+         domain, entity_type, entity_key, context_bucket,
+         alpha_ok, beta_fail, ewma_fast_ms, ewma_slow_ms, p95_ms,
+         consecutive_fails, total_ok, total_fail, cooldown_until_ms,
+         backoff_level, last_error_class, last_success_at_ms,
+         last_failure_at_ms, learned_score, updated_at_ms
+       ) VALUES (
+         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19
+       )
+       ON CONFLICT (domain, entity_type, entity_key, context_bucket) DO UPDATE SET
+         alpha_ok = EXCLUDED.alpha_ok,
+         beta_fail = EXCLUDED.beta_fail,
+         ewma_fast_ms = EXCLUDED.ewma_fast_ms,
+         ewma_slow_ms = EXCLUDED.ewma_slow_ms,
+         p95_ms = EXCLUDED.p95_ms,
+         consecutive_fails = EXCLUDED.consecutive_fails,
+         total_ok = EXCLUDED.total_ok,
+         total_fail = EXCLUDED.total_fail,
+         cooldown_until_ms = EXCLUDED.cooldown_until_ms,
+         backoff_level = EXCLUDED.backoff_level,
+         last_error_class = EXCLUDED.last_error_class,
+         last_success_at_ms = EXCLUDED.last_success_at_ms,
+         last_failure_at_ms = EXCLUDED.last_failure_at_ms,
+         learned_score = EXCLUDED.learned_score,
+         updated_at_ms = EXCLUDED.updated_at_ms`,
+      [
+        st.domain,
+        st.entityType,
+        st.entityKey,
+        st.contextBucket,
+        st.alphaOk,
+        st.betaFail,
+        st.ewmaFastMs,
+        st.ewmaSlowMs,
+        st.p95Ms,
+        st.consecutiveFails,
+        st.totalOk,
+        st.totalFail,
+        st.cooldownUntilMs,
+        st.backoffLevel,
+        st.lastErrorClass,
+        st.lastSuccessAtMs,
+        st.lastFailureAtMs,
+        st.learnedScore,
+        st.updatedAtMs
+      ],
+      "signal_learning_upsert_state"
+    ).catch(() => {
+    });
+  }
+  for (const rec of identitiesToFlush.slice(0, 80)) {
+    await pgExec(
+      `INSERT INTO vod_identity_memory (
+         media_type, tmdb_id, source_family, canonical_url, slug, verified_langs,
+         ok_count, fail_count, consecutive_fails, last_verified_at_ms, updated_at_ms
+       ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11)
+       ON CONFLICT (media_type, tmdb_id, source_family) DO UPDATE SET
+         canonical_url = EXCLUDED.canonical_url,
+         slug = EXCLUDED.slug,
+         verified_langs = EXCLUDED.verified_langs,
+         ok_count = EXCLUDED.ok_count,
+         fail_count = EXCLUDED.fail_count,
+         consecutive_fails = EXCLUDED.consecutive_fails,
+         last_verified_at_ms = EXCLUDED.last_verified_at_ms,
+         updated_at_ms = EXCLUDED.updated_at_ms`,
+      [
+        rec.mediaType,
+        rec.tmdbId,
+        rec.sourceFamily,
+        rec.canonicalUrl,
+        rec.slug,
+        JSON.stringify(rec.verifiedLangs),
+        rec.okCount,
+        rec.failCount,
+        rec.consecutiveFails,
+        rec.lastVerifiedAtMs,
+        rec.updatedAtMs
+      ],
+      "signal_learning_upsert_vod_identity"
+    ).catch(() => {
+    });
+  }
+  for (const ev of eventsBatch.slice(0, 120)) {
+    await pgExec(
+      `INSERT INTO signal_learning_events (
+         source, domain, entity_type, entity_key, phase, ok,
+         latency_ms, http_status, error_class, deploy_id, context_bucket, created_at_ms
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [
+        ev.source,
+        ev.domain,
+        ev.entityType,
+        ev.entityKey,
+        ev.phase,
+        ev.ok,
+        ev.latencyMs,
+        ev.httpStatus,
+        ev.errorClass,
+        ev.deployId,
+        ev.contextBucket,
+        ev.createdAtMs
+      ],
+      "signal_learning_insert_event"
+    ).catch(() => {
+    });
+  }
+}
+var REDIS_LEARNING_STATE_KEY, REDIS_VOD_IDENTITY_KEY, MAX_ENTITY_STATES, MAX_PENDING_EVENTS, LATENCY_WINDOW_SIZE, FAST_DECAY_HALF_LIFE_MS, BACKOFF_STEPS_MS, GLOBAL_OUTAGE_WINDOW_MS, GLOBAL_OUTAGE_MIN_ENTITIES, GLOBAL_OUTAGE_FAIL_RATIO, entityStateMap, entityLatencyRingMap, vodFamilyLatencyRingMap, vodIdentityMap, dirtyEntityKeys, dirtyIdentityKeys, pendingEvents, outageWindow, flushTimer, currentDeployId;
+var init_signalLearningEngine = __esm({
+  "server/services/signalLearningEngine.ts"() {
+    init_postgresClient();
+    init_redisClient();
+    init_redisCatalogCache();
+    init_logger();
+    REDIS_LEARNING_STATE_KEY = `${REDIS_V1_PREFIX}:learn:state:v1`;
+    REDIS_VOD_IDENTITY_KEY = `${REDIS_V1_PREFIX}:learn:vod-identity:v1`;
+    MAX_ENTITY_STATES = 1500;
+    MAX_PENDING_EVENTS = 600;
+    LATENCY_WINDOW_SIZE = 40;
+    FAST_DECAY_HALF_LIFE_MS = 20 * 60 * 1e3;
+    BACKOFF_STEPS_MS = [2 * 6e4, 5 * 6e4, 15 * 6e4, 45 * 6e4];
+    GLOBAL_OUTAGE_WINDOW_MS = 6e4;
+    GLOBAL_OUTAGE_MIN_ENTITIES = 8;
+    GLOBAL_OUTAGE_FAIL_RATIO = 0.75;
+    entityStateMap = /* @__PURE__ */ new Map();
+    entityLatencyRingMap = /* @__PURE__ */ new Map();
+    vodFamilyLatencyRingMap = /* @__PURE__ */ new Map();
+    vodIdentityMap = /* @__PURE__ */ new Map();
+    dirtyEntityKeys = /* @__PURE__ */ new Set();
+    dirtyIdentityKeys = /* @__PURE__ */ new Set();
+    pendingEvents = [];
+    outageWindow = [];
+    flushTimer = null;
+    currentDeployId = String(process.env.RIFFAN_DEPLOY_ID || process.env.DOKPLOY_DEPLOY_ID || process.env.npm_package_version || "runtime").slice(0, 64);
+  }
+});
+
+// server/services/vodHostCircuitBreaker.ts
+function extractVodHostKey(rawUrl) {
+  const s = String(rawUrl || "").trim();
+  if (!s) return "";
+  try {
+    if (s.startsWith("/api/hls-proxy/") || s.startsWith("/api/ts-proxy")) {
+      const parsed = new URL(s, "http://localhost");
+      const inner = parsed.searchParams.get("url");
+      if (inner) return new URL(inner).hostname.toLowerCase();
+      return "";
+    }
+    if (!/^https?:\/\//i.test(s)) return "";
+    return new URL(s).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+function scheduleRedisFlush() {
+  if (process.env.NODE_ENV === "test" || process.env.VITEST) return;
+  if (flushTimer2) return;
+  flushTimer2 = setTimeout(() => {
+    flushTimer2 = null;
+    const now = Date.now();
+    const snapshot = {};
+    for (const [host, stat] of hostStatsMap.entries()) {
+      if (now - stat.updatedAt <= STATS_TTL_MS) {
+        snapshot[host] = stat;
+      } else {
+        hostStatsMap.delete(host);
+      }
+    }
+    void redisSetRawJson(REDIS_KEY, snapshot, 1800).catch(() => {
+    });
+  }, 4e3);
+  if (typeof flushTimer2.unref === "function") flushTimer2.unref();
+}
+function recordVodHostOutcome(rawUrl, ok, latencyMs = 400) {
+  const host = extractVodHostKey(rawUrl);
+  if (!host) return;
+  const now = Date.now();
+  const clampedLatency = Math.max(20, Math.min(12e3, Math.round(latencyMs || 400)));
+  const prev = hostStatsMap.get(host);
+  if (!prev && hostStatsMap.size >= MAX_TRACKED_HOSTS) {
+    const oldestKey = hostStatsMap.keys().next().value;
+    if (oldestKey) hostStatsMap.delete(oldestKey);
+  }
+  if (ok) {
+    const ewma = prev ? Math.round(prev.ewmaLatencyMs * 0.65 + clampedLatency * 0.35) : clampedLatency;
+    hostStatsMap.set(host, {
+      consecutiveFailures: 0,
+      totalSuccess: (prev?.totalSuccess || 0) + 1,
+      totalFailure: prev?.totalFailure || 0,
+      ewmaLatencyMs: ewma,
+      ewmaThroughputKbps: prev?.ewmaThroughputKbps,
+      throughputSamples: prev?.throughputSamples,
+      cooldownUntil: 0,
+      updatedAt: now
+    });
+  } else {
+    const nextFails = (prev?.consecutiveFailures || 0) + 1;
+    const tripped = nextFails >= FAILURE_THRESHOLD;
+    hostStatsMap.set(host, {
+      consecutiveFailures: nextFails,
+      totalSuccess: prev?.totalSuccess || 0,
+      totalFailure: (prev?.totalFailure || 0) + 1,
+      ewmaLatencyMs: prev?.ewmaLatencyMs || clampedLatency,
+      ewmaThroughputKbps: prev?.ewmaThroughputKbps,
+      throughputSamples: prev?.throughputSamples,
+      cooldownUntil: tripped ? now + COOLDOWN_MS : prev?.cooldownUntil || 0,
+      updatedAt: now
+    });
+  }
+  recordSignalOutcome({
+    domain: "vod",
+    entityType: "vod_host",
+    entityKey: host,
+    ok,
+    latencyMs: clampedLatency,
+    source: "runtime"
+  });
+  scheduleRedisFlush();
+}
+function recordVodHostThroughput(rawUrl, bytes, durationMs) {
+  if (!Number.isFinite(bytes) || !Number.isFinite(durationMs)) return;
+  if (bytes < 128 * 1024 || durationMs < 35) return;
+  const host = extractVodHostKey(rawUrl);
+  if (!host) return;
+  const now = Date.now();
+  const sampleKbps = Math.max(10, Math.min(5e4, Math.round(bytes / 1024 / (durationMs / 1e3))));
+  const prev = hostStatsMap.get(host);
+  if (!prev && hostStatsMap.size >= MAX_TRACKED_HOSTS) {
+    const oldestKey = hostStatsMap.keys().next().value;
+    if (oldestKey) hostStatsMap.delete(oldestKey);
+  }
+  const prevSamples = prev?.throughputSamples ?? 0;
+  const nextEwmaKbps = prev?.ewmaThroughputKbps && prevSamples > 0 ? Math.round(prev.ewmaThroughputKbps * 0.6 + sampleKbps * 0.4) : sampleKbps;
+  hostStatsMap.set(host, {
+    consecutiveFailures: 0,
+    totalSuccess: (prev?.totalSuccess || 0) + 1,
+    totalFailure: prev?.totalFailure || 0,
+    ewmaLatencyMs: prev?.ewmaLatencyMs || 400,
+    ewmaThroughputKbps: nextEwmaKbps,
+    throughputSamples: prevSamples + 1,
+    cooldownUntil: 0,
+    updatedAt: now
+  });
+  scheduleRedisFlush();
+}
+function getVodHostThroughputKbps(rawUrl) {
+  const host = extractVodHostKey(rawUrl);
+  if (!host) return null;
+  const stat = hostStatsMap.get(host);
+  if (!stat || typeof stat.ewmaThroughputKbps !== "number" || (stat.throughputSamples ?? 0) < 1) {
+    return null;
+  }
+  if (Date.now() - stat.updatedAt > STATS_TTL_MS) return null;
+  return stat.ewmaThroughputKbps;
+}
+function isVodHostThrottled(rawUrl) {
+  const host = extractVodHostKey(rawUrl);
+  const raw = String(rawUrl || "");
+  if (!host && !raw) return false;
+  const stat = host ? hostStatsMap.get(host) : void 0;
+  const now = Date.now();
+  if (stat && now - stat.updatedAt <= STATS_TTL_MS && typeof stat.ewmaThroughputKbps === "number") {
+    const samples = stat.throughputSamples ?? 0;
+    if (samples >= 2 && stat.ewmaThroughputKbps < THROTTLED_KBPS_THRESHOLD) {
+      return true;
+    }
+    if (samples >= 3 && stat.ewmaThroughputKbps >= 900) {
+      return false;
+    }
+  }
+  return false;
+}
+function getRecommendedVodLookahead(rawUrl) {
+  if (isVodHostThrottled(rawUrl)) return 2;
+  const kbps = getVodHostThroughputKbps(rawUrl);
+  if (kbps !== null && kbps >= FAST_KBPS_THRESHOLD) return 2;
+  return 2;
+}
+var REDIS_KEY, FAILURE_THRESHOLD, COOLDOWN_MS, STATS_TTL_MS, MAX_TRACKED_HOSTS, THROTTLED_KBPS_THRESHOLD, FAST_KBPS_THRESHOLD, hostStatsMap, flushTimer2;
+var init_vodHostCircuitBreaker = __esm({
+  "server/services/vodHostCircuitBreaker.ts"() {
+    init_redisClient();
+    init_redisCatalogCache();
+    init_signalLearningEngine();
+    REDIS_KEY = `${REDIS_V1_PREFIX}:vod:host-health`;
+    FAILURE_THRESHOLD = 3;
+    COOLDOWN_MS = 12e4;
+    STATS_TTL_MS = 30 * 6e4;
+    MAX_TRACKED_HOSTS = 250;
+    THROTTLED_KBPS_THRESHOLD = 550;
+    FAST_KBPS_THRESHOLD = 1200;
+    hostStatsMap = /* @__PURE__ */ new Map();
+    flushTimer2 = null;
+  }
+});
+
 // server/utils/stealthHttpClient.ts
-import { gotScraping } from "got-scraping";
+import http from "node:http";
+import https from "node:https";
+import {
+  gotScraping,
+  TransformHeadersAgent
+} from "got-scraping";
+function getStealthKeepAliveAgents(rejectUnauthorized) {
+  if (!cachedStealthHttpAgent) {
+    cachedStealthHttpAgent = new TransformHeadersAgent(
+      new http.Agent({
+        keepAlive: true,
+        keepAliveMsecs: 15e3,
+        maxSockets: 64,
+        maxFreeSockets: 16,
+        lookup: lazyDnsLookup
+      })
+    );
+  }
+  if (rejectUnauthorized) {
+    if (!cachedStealthStrictHttpsAgent) {
+      cachedStealthStrictHttpsAgent = new TransformHeadersAgent(
+        new https.Agent({
+          rejectUnauthorized: true,
+          keepAlive: true,
+          keepAliveMsecs: 15e3,
+          maxSockets: 64,
+          maxFreeSockets: 16,
+          lookup: lazyDnsLookup
+        })
+      );
+    }
+    return { http: cachedStealthHttpAgent, https: cachedStealthStrictHttpsAgent };
+  }
+  if (!cachedStealthRelaxedHttpsAgent) {
+    cachedStealthRelaxedHttpsAgent = new TransformHeadersAgent(
+      new https.Agent({
+        rejectUnauthorized: false,
+        keepAlive: true,
+        keepAliveMsecs: 15e3,
+        maxSockets: 64,
+        maxFreeSockets: 16,
+        lookup: lazyDnsLookup
+      })
+    );
+  }
+  return { http: cachedStealthHttpAgent, https: cachedStealthRelaxedHttpsAgent };
+}
+function normalizeHostname(targetUrl) {
+  try {
+    return new URL(targetUrl).hostname.toLowerCase().replace(/\.$/, "");
+  } catch {
+    return "";
+  }
+}
+function getOrCreateHostSessionToken(host) {
+  const existing = STEALTH_HOST_SESSIONS.get(host);
+  if (existing) return existing;
+  const fresh = {};
+  STEALTH_HOST_SESSIONS.set(host, fresh);
+  return fresh;
+}
+function resetHostSessionToken(host) {
+  if (!host) return;
+  STEALTH_HOST_SESSIONS.delete(host);
+}
+function markHostNeedsStealthTls(targetUrl) {
+  try {
+    const parsed = new URL(targetUrl);
+    if (parsed.protocol !== "https:") return;
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
+    if (!host || STEALTH_BYPASS_HOSTS.some((rx) => rx.test(host))) return;
+    STEALTH_DYNAMIC_HOSTS.set(host, true);
+  } catch {
+  }
+}
+function markStealthHostNeedsChromeHeaders(targetUrl) {
+  const host = normalizeHostname(targetUrl);
+  if (!host || STEALTH_BYPASS_HOSTS.some((rx) => rx.test(host))) return;
+  STEALTH_CHROME_HEADERS_HOSTS.set(host, true);
+}
 function shouldEscalateToStealthTls(targetUrl, httpStatus) {
   let parsed;
   try {
@@ -3314,13 +5234,80 @@ function shouldEscalateToStealthTls(targetUrl, httpStatus) {
   if (parsed.protocol !== "https:") return false;
   const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
   if (STEALTH_BYPASS_HOSTS.some((rx) => rx.test(host))) return false;
-  if (httpStatus === 403 || httpStatus === 406) return true;
+  if (httpStatus === 403 || httpStatus === 406 || httpStatus === 429 || httpStatus === 503) {
+    return true;
+  }
+  if (STEALTH_DYNAMIC_HOSTS.get(host)) return true;
   return STEALTH_CDN_HOST_PATTERNS.some((rx) => rx.test(host));
 }
 function normalizeProxyUrlForGot(proxyUrl) {
   const clean = String(proxyUrl || "").trim();
   if (!clean) return void 0;
   return clean.replace(/^socks5h:\/\//i, "socks5://");
+}
+function isHttp2ProtocolError(err) {
+  if (!err) return false;
+  const e = err;
+  const haystack = `${String(e.code || "")} ${String(e.message || "")} ${String(e.cause?.code || "")} ${String(e.cause?.message || "")}`;
+  return /ERR_HTTP2_|NGHTTP2_|GOAWAY|RST_STREAM|ENHANCE_YOUR_CALM|PROTOCOL_ERROR|HTTP2_SESSION|http2.*(?:closed|destroyed|refused|reset)/i.test(
+    haystack
+  );
+}
+function isRetryableTransportError(err) {
+  if (!err) return false;
+  const e = err;
+  if (e.name === "AbortError" || e.code === "ERR_ABORTED") return false;
+  if (e.code === "ERR_SSRF_PRIVATE_IP" || e.statusCode === 403) return false;
+  if (isHttp2ProtocolError(err)) return true;
+  const code = String(e.code || e.cause?.code || "");
+  if (/^(?:ECONNRESET|ETIMEDOUT|EPIPE|EAI_AGAIN|ECONNREFUSED|ENETUNREACH|EHOSTUNREACH|UND_ERR_CONNECT_TIMEOUT|UND_ERR_SOCKET|ERR_SOCKET_CLOSED)$/i.test(
+    code
+  )) {
+    return true;
+  }
+  const msg = `${String(e.message || "")} ${String(e.cause?.message || "")}`;
+  return /socket hang up|ECONNRESET|ETIMEDOUT|EPIPE|EAI_AGAIN|client network socket disconnected|other side closed/i.test(
+    msg
+  );
+}
+function parseRetryAfterMs(rawValue, maxCapMs = 2e3) {
+  const val = Array.isArray(rawValue) ? rawValue[0] : rawValue;
+  if (!val || typeof val !== "string") return null;
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  const asSeconds = Number(trimmed);
+  if (Number.isFinite(asSeconds) && asSeconds >= 0) {
+    return Math.min(maxCapMs, Math.max(50, Math.round(asSeconds * 1e3)));
+  }
+  const parsedDate = Date.parse(trimmed);
+  if (Number.isFinite(parsedDate)) {
+    const delta = parsedDate - Date.now();
+    if (delta <= 0) return 50;
+    return Math.min(maxCapMs, Math.max(50, delta));
+  }
+  return null;
+}
+function computeJitteredBackoffMs(attempt, baseMs = 250, maxMs = 1500) {
+  const exp = Math.min(maxMs, baseMs * Math.pow(2, Math.max(0, attempt)));
+  return Math.max(50, Math.round(exp * (0.5 + Math.random() * 0.5)));
+}
+function sleepAbortable2(ms, signal) {
+  if (ms <= 0) return Promise.resolve();
+  if (signal?.aborted) {
+    return Promise.reject(signal.reason || new DOMException("The operation was aborted.", "AbortError"));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason || new DOMException("The operation was aborted.", "AbortError"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 function coerceHeadersRecord(input) {
   const out = {};
@@ -3338,41 +5325,58 @@ function coerceHeadersRecord(input) {
   }
   return out;
 }
-async function defaultGotClient(options) {
-  const reqOpts = {
-    method: options.method,
-    headers: options.headers,
-    body: options.body,
-    http2: options.http2,
-    proxyUrl: options.proxyUrl,
-    useHeaderGenerator: options.useHeaderGenerator,
-    headerGeneratorOptions: options.headerGeneratorOptions,
-    retry: options.retry,
-    throwHttpErrors: options.throwHttpErrors,
-    responseType: "buffer",
-    followRedirect: options.followRedirect,
-    maxRedirects: options.maxRedirects,
-    https: options.https,
-    timeout: options.timeout,
-    signal: options.signal
-  };
-  const res = await gotScraping(options.url, reqOpts);
-  return {
-    statusCode: res.statusCode,
-    statusMessage: res.statusMessage,
-    headers: res.headers,
-    rawBody: res.rawBody,
-    body: res.body,
-    url: res.url
-  };
+function sanitizeOutboundStealthHeaders(targetUrl, headers) {
+  const baseCleaned = stripProxyAndInternalHeaders(headers);
+  const filtered = {};
+  for (const [k, v] of Object.entries(baseCleaned)) {
+    if (HOP_BY_HOP_OR_LEAK_HEADER_RE.test(k)) continue;
+    filtered[k] = v;
+  }
+  return enforceRangePolicy(targetUrl, filtered);
 }
-function sanitizeStealthRedirectHeaders(headers, prevUrl, nextUrl) {
+function sanitizeAcceptEncodingWithoutZstd(rawValue) {
+  if (!rawValue) return "gzip, deflate, br";
+  const parts = rawValue.split(",").map((p) => p.trim()).filter((p) => p.length > 0 && !/^zstd(?:\s*;|$)/i.test(p));
+  return parts.length > 0 ? parts.join(", ") : "gzip, deflate, br";
+}
+function prepareHeadersForChromeGenerator(targetUrl, headers) {
+  const out = {};
+  const host = normalizeHostname(targetUrl);
+  const isFastream = /(?:^|\.)fastream\.[a-z]+$/i.test(host);
+  let explicitAcceptEncoding;
+  for (const [k, v] of Object.entries(headers)) {
+    const lower = k.toLowerCase();
+    if (lower === "user-agent") {
+      if (!/Mozilla\/5\.0/i.test(v)) {
+        out[k] = v;
+      }
+      continue;
+    }
+    if (lower === "accept" && v.trim() === "*/*") {
+      continue;
+    }
+    if (lower === "accept-language" && !isFastream) {
+      continue;
+    }
+    if (lower === "accept-encoding") {
+      explicitAcceptEncoding = v;
+      continue;
+    }
+    out[k] = v;
+  }
+  out["Accept-Encoding"] = sanitizeAcceptEncodingWithoutZstd(explicitAcceptEncoding);
+  return enforceRangePolicy(targetUrl, out);
+}
+function sanitizeStealthRedirectHeaders(headers, prevUrl, nextUrl, dropEntityBodyHeaders = false) {
   const isSameOrigin = prevUrl.origin === nextUrl.origin;
   const isRawIpNext = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(nextUrl.hostname);
   const out = {};
   for (const [k, v] of Object.entries(headers)) {
     const lower = k.toLowerCase();
-    if (!isSameOrigin && (lower === "host" || lower === "authorization" || lower === "cookie" || lower === "origin")) {
+    if (dropEntityBodyHeaders && (lower === "content-type" || lower === "content-length" || lower === "content-encoding")) {
+      continue;
+    }
+    if (!isSameOrigin && (lower === "host" || lower === "authorization" || lower === "proxy-authorization" || lower === "cookie" || lower === "x-api-key" || lower === "x-auth-token" || lower === "origin")) {
       continue;
     }
     if (!isSameOrigin && lower === "referer" && isRawIpNext) {
@@ -3380,16 +5384,426 @@ function sanitizeStealthRedirectHeaders(headers, prevUrl, nextUrl) {
     }
     out[k] = v;
   }
-  return stripProxyAndInternalHeaders(out);
+  return sanitizeOutboundStealthHeaders(nextUrl.toString(), out);
+}
+function detectOriginalContentEncoding(res) {
+  if (Array.isArray(res.rawHeaders)) {
+    for (let i = 0; i < res.rawHeaders.length - 1; i += 2) {
+      if (String(res.rawHeaders[i] || "").toLowerCase() === "content-encoding") {
+        const val2 = String(res.rawHeaders[i + 1] || "").trim().toLowerCase();
+        if (val2) return val2;
+      }
+    }
+  }
+  const hdr = res.headers?.["content-encoding"] ?? res.headers?.["Content-Encoding"];
+  const val = (Array.isArray(hdr) ? hdr[0] : hdr || "").trim().toLowerCase();
+  return val;
+}
+function buildSanitizedResponseHeaders(rawRes, opts) {
+  const stripContentEncoding = opts.wasDecompressed || opts.originalEncoding === "identity";
+  const respHeaders = new Headers();
+  for (const [k, v] of Object.entries(rawRes.headers || {})) {
+    const lower = k.toLowerCase();
+    if (lower === "transfer-encoding" || lower.startsWith(":") || stripContentEncoding && lower === "content-encoding" || opts.wasDecompressed && lower === "content-length") {
+      continue;
+    }
+    if (Array.isArray(v)) {
+      respHeaders.set(k, v.join(", "));
+    } else if (typeof v === "string") {
+      respHeaders.set(k, v);
+    }
+  }
+  if (opts.wasDecompressed && typeof opts.exactBufferLength === "number" && opts.exactBufferLength > 0) {
+    respHeaders.set("content-length", String(opts.exactBufferLength));
+  }
+  return respHeaders;
+}
+function resolveAdaptiveHttp2(targetUrl, host, explicitHttp2, didH2Downgrade) {
+  if (explicitHttp2 === false || didH2Downgrade) return false;
+  if (!targetUrl.startsWith("https://")) return false;
+  if (STEALTH_PROTOCOL_CACHE.get(host) === "http/1.1") return false;
+  if (isVodHostThrottled(targetUrl)) return false;
+  return true;
+}
+function buildGotBaseOptions(options) {
+  const out = {
+    method: options.method,
+    headers: options.headers,
+    body: options.body,
+    http2: options.http2,
+    useHeaderGenerator: options.useHeaderGenerator,
+    headerGeneratorOptions: options.headerGeneratorOptions,
+    sessionToken: options.sessionToken,
+    decompress: options.decompress ?? true,
+    retry: options.retry,
+    throwHttpErrors: options.throwHttpErrors,
+    followRedirect: options.followRedirect,
+    maxRedirects: options.maxRedirects,
+    https: options.https,
+    timeout: options.timeout
+  };
+  if (options.proxyUrl) {
+    out.proxyUrl = options.proxyUrl;
+  } else {
+    if (options.dnsLookup) out.dnsLookup = options.dnsLookup;
+    if (options.dnsLookupIpVersion) out.dnsLookupIpVersion = options.dnsLookupIpVersion;
+    if (options.agent) out.agent = options.agent;
+  }
+  if (options.signal) {
+    out.signal = options.signal;
+  }
+  return out;
+}
+async function defaultGotClient(options) {
+  const reqOpts = {
+    ...buildGotBaseOptions(options),
+    responseType: "buffer"
+  };
+  const res = await gotScraping(options.url, reqOpts);
+  return {
+    statusCode: res.statusCode,
+    statusMessage: res.statusMessage,
+    headers: res.headers,
+    rawHeaders: res.rawHeaders,
+    rawBody: res.rawBody,
+    body: res.body,
+    url: res.url
+  };
+}
+function defaultGotStreamClient(options) {
+  const reqOpts = buildGotBaseOptions(options);
+  return gotScraping.stream(options.url, reqOpts);
+}
+function safelyDiscardNodeStream(stream, rawRes) {
+  if (stream.listenerCount("error") === 0) {
+    stream.on("error", () => {
+    });
+  }
+  try {
+    if (!stream.destroyed) {
+      stream.destroy();
+    }
+  } catch {
+  }
+  if (rawRes && rawRes !== stream && typeof rawRes.destroy === "function") {
+    try {
+      if (typeof rawRes.on === "function") {
+        rawRes.on("error", () => {
+        });
+      }
+      if (!rawRes.destroyed) {
+        rawRes.destroy();
+      }
+    } catch {
+    }
+  }
+}
+function createStealthWebStream(gotStream, rawRes, opts) {
+  const bodyIdleTimeoutMs = Math.max(0, opts.bodyIdleTimeoutMs);
+  const signal = opts.signal;
+  let settled = false;
+  let pausedForBackpressure = false;
+  let lastActivityAt = Date.now();
+  let stallTimer = null;
+  let onData = null;
+  let onEnd = null;
+  let onStreamClose = null;
+  let onRawResClose = null;
+  let onSignalAbort = null;
+  const clearStallTimer = () => {
+    if (stallTimer) {
+      clearTimeout(stallTimer);
+      stallTimer = null;
+    }
+  };
+  const detachDataListeners = () => {
+    clearStallTimer();
+    opts.detachPostResponseCapture?.();
+    if (onData) {
+      gotStream.off("data", onData);
+      onData = null;
+    }
+    if (onEnd) {
+      gotStream.off("end", onEnd);
+      onEnd = null;
+    }
+    if (onStreamClose) {
+      gotStream.off("close", onStreamClose);
+      onStreamClose = null;
+    }
+    if (onRawResClose && rawRes && rawRes !== gotStream && typeof rawRes.off === "function") {
+      rawRes.off("close", onRawResClose);
+      onRawResClose = null;
+    }
+    if (onSignalAbort && signal) {
+      signal.removeEventListener("abort", onSignalAbort);
+      onSignalAbort = null;
+    }
+  };
+  const destroyUpstream = () => {
+    safelyDiscardNodeStream(gotStream, rawRes);
+  };
+  let armStallTimerImpl = () => {
+  };
+  return new ReadableStream({
+    start(controller) {
+      const closeOnce = () => {
+        if (settled) return;
+        settled = true;
+        detachDataListeners();
+        try {
+          controller.close();
+        } catch {
+        }
+      };
+      const errorOnce = (err) => {
+        if (settled) return;
+        settled = true;
+        detachDataListeners();
+        destroyUpstream();
+        try {
+          controller.error(err);
+        } catch {
+        }
+      };
+      const armStallTimer = () => {
+        if (settled || pausedForBackpressure || bodyIdleTimeoutMs <= 0) return;
+        clearStallTimer();
+        const elapsed = Date.now() - lastActivityAt;
+        const waitMs = Math.max(50, bodyIdleTimeoutMs - elapsed);
+        stallTimer = setTimeout(() => {
+          stallTimer = null;
+          if (settled || pausedForBackpressure) return;
+          const idleFor = Date.now() - lastActivityAt;
+          if (idleFor < bodyIdleTimeoutMs - 25) {
+            armStallTimer();
+            return;
+          }
+          errorOnce(
+            new DOMException(
+              `Upstream stealth body stall timeout after ${bodyIdleTimeoutMs}ms`,
+              "TimeoutError"
+            )
+          );
+        }, waitMs);
+        stallTimer.unref?.();
+      };
+      armStallTimerImpl = armStallTimer;
+      gotStream.on("error", (err) => {
+        if (settled) return;
+        errorOnce(err);
+      });
+      if (rawRes && rawRes !== gotStream && typeof rawRes.on === "function") {
+        rawRes.on("error", (err) => {
+          if (settled) return;
+          errorOnce(err instanceof Error ? err : new Error(String(err)));
+        });
+      }
+      opts.detachPostResponseCapture?.();
+      const earlyErr = opts.postResponseState?.error ?? gotStream.errored ?? null;
+      if (earlyErr) {
+        errorOnce(earlyErr);
+        return;
+      }
+      if (signal) {
+        if (signal.aborted) {
+          errorOnce(signal.reason || new DOMException("The operation was aborted.", "AbortError"));
+          return;
+        }
+        onSignalAbort = () => {
+          errorOnce(signal.reason || new DOMException("The operation was aborted.", "AbortError"));
+        };
+        signal.addEventListener("abort", onSignalAbort, { once: true });
+      }
+      if ((opts.postResponseState?.closedPrematurely || gotStream.destroyed) && !gotStream.readableEnded) {
+        errorOnce(new Error("Upstream stealth stream closed prematurely"));
+        return;
+      }
+      onData = (chunk) => {
+        if (settled) return;
+        lastActivityAt = Date.now();
+        let view;
+        if (Buffer.isBuffer(chunk)) {
+          view = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+        } else if (chunk instanceof Uint8Array) {
+          view = chunk;
+        } else {
+          const buf = Buffer.from(chunk);
+          view = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+        }
+        if (view.byteLength === 0) return;
+        try {
+          controller.enqueue(view);
+          if (controller.desiredSize !== null && controller.desiredSize <= 0) {
+            pausedForBackpressure = true;
+            clearStallTimer();
+            gotStream.pause();
+          }
+        } catch {
+          settled = true;
+          detachDataListeners();
+          destroyUpstream();
+        }
+      };
+      onEnd = () => {
+        closeOnce();
+      };
+      onStreamClose = () => {
+        if (settled) return;
+        if (rawRes?.complete === false || !gotStream.readableEnded) {
+          errorOnce(new Error("Upstream stealth stream closed prematurely"));
+          return;
+        }
+        closeOnce();
+      };
+      if (rawRes && rawRes !== gotStream && typeof rawRes.once === "function") {
+        onRawResClose = () => {
+          if (!settled && rawRes.complete === false) {
+            errorOnce(new Error("Upstream stealth response closed prematurely"));
+          }
+        };
+        rawRes.once("close", onRawResClose);
+      }
+      gotStream.on("data", onData);
+      gotStream.once("end", onEnd);
+      gotStream.once("close", onStreamClose);
+      if (gotStream.readableEnded) {
+        closeOnce();
+      } else {
+        armStallTimer();
+      }
+    },
+    pull() {
+      if (settled) return;
+      if (pausedForBackpressure || gotStream.isPaused()) {
+        pausedForBackpressure = false;
+        lastActivityAt = Date.now();
+        armStallTimerImpl();
+        gotStream.resume();
+      }
+    },
+    cancel() {
+      if (settled) return;
+      settled = true;
+      detachDataListeners();
+      destroyUpstream();
+    }
+  });
+}
+async function openStreamingAttempt(streamFactory, reqOpts, headerDeadlineMs) {
+  return new Promise((resolve, reject) => {
+    if (reqOpts.signal?.aborted) {
+      reject(reqOpts.signal.reason || new DOMException("The operation was aborted.", "AbortError"));
+      return;
+    }
+    let gotStream;
+    try {
+      gotStream = streamFactory(reqOpts);
+    } catch (syncErr) {
+      reject(syncErr);
+      return;
+    }
+    let settled = false;
+    let headerTimer = null;
+    const cleanupPreHeader = () => {
+      if (headerTimer) {
+        clearTimeout(headerTimer);
+        headerTimer = null;
+      }
+      gotStream.off("response", onResponse);
+      gotStream.off("error", onPreHeaderError);
+      reqOpts.signal?.removeEventListener("abort", onExternalAbort);
+    };
+    const failOnce = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanupPreHeader();
+      safelyDiscardNodeStream(gotStream);
+      reject(err);
+    };
+    const onExternalAbort = () => {
+      failOnce(reqOpts.signal?.reason || new DOMException("The operation was aborted.", "AbortError"));
+    };
+    const onPreHeaderError = (err) => {
+      failOnce(err);
+    };
+    const onResponse = (rawRes) => {
+      if (settled) return;
+      settled = true;
+      cleanupPreHeader();
+      const postResponseState = {
+        error: null,
+        closedPrematurely: false
+      };
+      const onPostResponseError = (err) => {
+        if (postResponseState.error === null) {
+          postResponseState.error = err;
+        }
+      };
+      const onPostResponseClose = () => {
+        if (rawRes.complete === false || !gotStream.readableEnded) {
+          postResponseState.closedPrematurely = true;
+        }
+      };
+      const onPostRawResClose = () => {
+        if (rawRes.complete === false) {
+          postResponseState.closedPrematurely = true;
+        }
+      };
+      const noopErrorGuard = () => {
+      };
+      gotStream.on("error", noopErrorGuard);
+      gotStream.on("error", onPostResponseError);
+      gotStream.once("close", onPostResponseClose);
+      if (rawRes && rawRes !== gotStream && typeof rawRes.once === "function") {
+        rawRes.once("close", onPostRawResClose);
+      }
+      let detached = false;
+      const detachPostResponseCapture = () => {
+        if (detached) return;
+        detached = true;
+        gotStream.off("error", onPostResponseError);
+        gotStream.off("close", onPostResponseClose);
+        if (rawRes && rawRes !== gotStream && typeof rawRes.off === "function") {
+          rawRes.off("close", onPostRawResClose);
+        }
+      };
+      resolve({
+        stream: gotStream,
+        rawRes,
+        postResponseState,
+        detachPostResponseCapture
+      });
+    };
+    gotStream.on("error", onPreHeaderError);
+    gotStream.once("response", onResponse);
+    reqOpts.signal?.addEventListener("abort", onExternalAbort, { once: true });
+    headerTimer = setTimeout(() => {
+      headerTimer = null;
+      failOnce(
+        new DOMException(
+          `Upstream stealth headers timeout after ${headerDeadlineMs}ms`,
+          "TimeoutError"
+        )
+      );
+    }, Math.max(800, headerDeadlineMs));
+    headerTimer.unref?.();
+  });
 }
 async function stealthHttpFetch(rawUrl, options = {}) {
   const startedAt = Date.now();
   const parsed = new URL(rawUrl);
   const validateHopUrl = async (target) => {
-    if (options.gotClient) {
+    if (options.gotClient || options.gotStreamClient) {
       if (!isSafePublicHttpUrl(target)) {
-        const err = new Error("Forbidden private or invalid target URL");
-        err.statusCode = 403;
+        const err = new StealthTransportError("Forbidden private or invalid target URL", {
+          code: "ERR_SSRF_PRIVATE_IP",
+          statusCode: 403,
+          retryable: false,
+          phase: "ssrf",
+          url: target,
+          durationMs: Date.now() - startedAt
+        });
         throw err;
       }
       return new URL(target);
@@ -3400,123 +5814,310 @@ async function stealthHttpFetch(rawUrl, options = {}) {
   const stageHint = options.stageHint ?? (/\.m3u8(\?|$)/i.test(parsed.pathname) ? "manifest_http" : "segment_http");
   const rawHeaders = coerceHeadersRecord(options.headers);
   const profile = resolveDomainHeaderProfile(parsed.toString(), rawHeaders);
-  let currentHeaders = stripProxyAndInternalHeaders(profile.headers);
+  let currentHeaders = sanitizeOutboundStealthHeaders(currentUrl.toString(), profile.headers);
   const totalTimeoutMs = Math.max(1200, options.timeoutMs ?? 12e3);
   const connectTimeoutMs = Math.max(
     800,
     Math.min(totalTimeoutMs, options.connectTimeoutMs ?? 5500)
   );
   const readTimeoutMs = Math.max(1e3, options.readTimeoutMs ?? totalTimeoutMs);
+  const bodyIdleTimeoutMs = options.bodyIdleTimeoutMs ?? DEFAULT_BODY_IDLE_TIMEOUT_MS;
+  const maxRedirects = Math.max(0, options.maxRedirects ?? DEFAULT_MAX_REDIRECTS);
+  const maxRetries = Math.max(0, options.maxRetries ?? DEFAULT_MAX_RETRIES);
   const deadlineAt = startedAt + totalTimeoutMs;
-  const client = options.gotClient ?? defaultGotClient;
+  const useStreamMode = Boolean(options.gotStreamClient) || !options.bufferResponse && !options.gotClient;
+  const bufferedClient = options.gotClient ?? defaultGotClient;
+  const streamClient = options.gotStreamClient ?? defaultGotStreamClient;
   let currentMethod = (options.method || "GET").toUpperCase();
   let currentBody = options.body;
-  const MAX_REDIRECTS = 5;
+  const visitedUrls = /* @__PURE__ */ new Set([currentUrl.toString()]);
+  let totalRetriesUsed = 0;
+  let lastProtocol = "h2";
+  let lastUsedHeaderGen = false;
   try {
-    let gotRes = null;
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const remainingMs = Math.max(800, deadlineAt - Date.now());
-      const resolvedProxy = options.proxyUrl !== void 0 ? normalizeProxyUrlForGot(options.proxyUrl) : normalizeProxyUrlForGot(getSpainProxyUrlForTarget(currentUrl.toString()));
-      const hopRes = await client({
-        url: currentUrl.toString(),
-        method: currentMethod,
-        headers: currentHeaders,
-        body: currentMethod === "GET" || currentMethod === "HEAD" ? void 0 : currentBody,
-        http2: options.http2 ?? currentUrl.protocol === "https:",
-        ...resolvedProxy ? { proxyUrl: resolvedProxy } : {},
-        useHeaderGenerator: options.useHeaderGenerator ?? false,
-        retry: { limit: 0 },
-        throwHttpErrors: false,
-        responseType: "buffer",
-        followRedirect: false,
-        maxRedirects: 0,
-        https: {
-          rejectUnauthorized: options.rejectUnauthorized ?? true
-        },
-        timeout: {
-          lookup: Math.min(3500, connectTimeoutMs),
-          connect: Math.min(connectTimeoutMs, remainingMs),
-          secureConnect: Math.min(connectTimeoutMs, remainingMs),
-          response: Math.min(readTimeoutMs, remainingMs),
-          request: remainingMs
-        },
-        ...options.signal ? { signal: options.signal } : {}
-      });
-      const hopStatus = Number(hopRes.statusCode || 502);
-      const rawLocation = hopRes.headers?.location ?? hopRes.headers?.Location;
-      const locationStr = Array.isArray(rawLocation) ? String(rawLocation[0] || "").trim() : typeof rawLocation === "string" ? rawLocation.trim() : "";
-      if ([301, 302, 303, 307, 308].includes(hopStatus) && locationStr) {
-        if (hop >= MAX_REDIRECTS) {
-          const err = new Error("Too many redirects");
-          err.statusCode = 502;
-          throw err;
+    for (let hop = 0; hop <= maxRedirects; hop++) {
+      const currentUrlStr = currentUrl.toString();
+      const currentHost = currentUrl.hostname.toLowerCase().replace(/\.$/, "");
+      const isIdempotent = currentMethod === "GET" || currentMethod === "HEAD";
+      const rejectUnauthorized = options.rejectUnauthorized ?? true;
+      let didH2Downgrade = false;
+      let didChromeHeaderEscalation = false;
+      let hopTransientRetries = 0;
+      while (true) {
+        if (options.signal?.aborted) {
+          throw options.signal.reason || new DOMException("The operation was aborted.", "AbortError");
         }
-        let nextUrl;
+        const remainingMs = Math.max(800, deadlineAt - Date.now());
+        const resolvedProxy = options.proxyUrl !== void 0 ? normalizeProxyUrlForGot(options.proxyUrl) : normalizeProxyUrlForGot(getSpainProxyUrlForTarget(currentUrlStr));
+        const useHttp2 = resolveAdaptiveHttp2(
+          currentUrlStr,
+          currentHost,
+          options.http2,
+          didH2Downgrade
+        );
+        lastProtocol = useHttp2 ? "h2" : "http/1.1";
+        const useHeaderGenerator = didChromeHeaderEscalation || options.useHeaderGenerator === true || options.useHeaderGenerator === void 0 && Boolean(STEALTH_CHROME_HEADERS_HOSTS.get(currentHost));
+        lastUsedHeaderGen = useHeaderGenerator;
+        const attemptHeaders = useHeaderGenerator ? prepareHeadersForChromeGenerator(currentUrlStr, currentHeaders) : enforceRangePolicy(currentUrlStr, currentHeaders);
+        const reqOpts = {
+          url: currentUrlStr,
+          method: currentMethod,
+          headers: attemptHeaders,
+          body: currentMethod === "GET" || currentMethod === "HEAD" ? void 0 : currentBody,
+          http2: useHttp2,
+          ...resolvedProxy ? { proxyUrl: resolvedProxy } : {},
+          useHeaderGenerator,
+          ...useHeaderGenerator ? {
+            headerGeneratorOptions: options.headerGeneratorOptions ?? CHROME_DESKTOP_HEADER_GENERATOR_OPTIONS
+          } : {},
+          sessionToken: getOrCreateHostSessionToken(currentHost),
+          ...!resolvedProxy ? {
+            dnsLookup: lazyDnsLookup,
+            dnsLookupIpVersion: 4,
+            agent: getStealthKeepAliveAgents(rejectUnauthorized)
+          } : {},
+          decompress: true,
+          retry: { limit: 0 },
+          throwHttpErrors: false,
+          followRedirect: false,
+          maxRedirects: 0,
+          https: { rejectUnauthorized },
+          timeout: useStreamMode ? {
+            lookup: Math.min(3500, connectTimeoutMs),
+            connect: Math.min(connectTimeoutMs, remainingMs),
+            secureConnect: Math.min(connectTimeoutMs, remainingMs),
+            response: Math.min(readTimeoutMs, remainingMs),
+            // Explicitly override gotScraping.defaults.options.timeout.request (60s)
+            // so long progressive MP4 / large TS streams are never killed mid-body.
+            request: void 0
+          } : {
+            lookup: Math.min(3500, connectTimeoutMs),
+            connect: Math.min(connectTimeoutMs, remainingMs),
+            secureConnect: Math.min(connectTimeoutMs, remainingMs),
+            response: Math.min(readTimeoutMs, remainingMs),
+            request: remainingMs
+          },
+          ...options.signal ? { signal: options.signal } : {}
+        };
+        let status = 502;
+        let statusMessage = "";
+        let respRawMeta;
+        let activeStream = null;
+        let bufferedRes = null;
         try {
-          nextUrl = new URL(locationStr, currentUrl);
+          if (useStreamMode) {
+            activeStream = await openStreamingAttempt(streamClient, reqOpts, remainingMs);
+            status = Number(activeStream.rawRes.statusCode || 502);
+            statusMessage = activeStream.rawRes.statusMessage || "";
+            respRawMeta = activeStream.rawRes;
+          } else {
+            bufferedRes = await bufferedClient({ ...reqOpts, responseType: "buffer" });
+            status = Number(bufferedRes.statusCode || 502);
+            statusMessage = bufferedRes.statusMessage || "";
+            respRawMeta = bufferedRes;
+          }
+        } catch (attemptErr) {
+          if (options.signal?.aborted || attemptErr?.statusCode === 403 || attemptErr?.code === "ERR_SSRF_PRIVATE_IP") {
+            throw attemptErr;
+          }
+          if (useHttp2 && !didH2Downgrade && isIdempotent && isHttp2ProtocolError(attemptErr)) {
+            STEALTH_PROTOCOL_CACHE.set(currentHost, "http/1.1");
+            resetHostSessionToken(currentHost);
+            didH2Downgrade = true;
+            totalRetriesUsed += 1;
+            logger.debug(
+              { host: currentHost, err: attemptErr instanceof Error ? attemptErr.message : String(attemptErr) },
+              "stealth_http2_downgrade_to_http1"
+            );
+            continue;
+          }
+          const budgetLeftMs = deadlineAt - Date.now();
+          if (isIdempotent && hopTransientRetries < maxRetries && isRetryableTransportError(attemptErr) && budgetLeftMs >= 2e3) {
+            const delayMs = Math.min(
+              computeJitteredBackoffMs(hopTransientRetries, 250, 1500),
+              Math.floor(budgetLeftMs / 3)
+            );
+            hopTransientRetries += 1;
+            totalRetriesUsed += 1;
+            await sleepAbortable2(delayMs, options.signal);
+            continue;
+          }
+          throw attemptErr;
+        }
+        const rawLocation = respRawMeta.headers?.location ?? respRawMeta.headers?.Location;
+        const locationStr = Array.isArray(rawLocation) ? String(rawLocation[0] || "").trim() : typeof rawLocation === "string" ? rawLocation.trim() : "";
+        if (REDIRECT_STATUS_CODES.has(status) && locationStr) {
+          if (activeStream) {
+            activeStream.detachPostResponseCapture();
+            safelyDiscardNodeStream(activeStream.stream, activeStream.rawRes);
+          }
+          if (hop >= maxRedirects) {
+            throw new StealthTransportError("Too many redirects", {
+              statusCode: 502,
+              retryable: false,
+              phase: "redirect",
+              url: currentUrlStr,
+              durationMs: Date.now() - startedAt
+            });
+          }
+          let nextUrl;
+          try {
+            nextUrl = new URL(locationStr, currentUrl);
+          } catch {
+            throw new StealthTransportError("Invalid redirect Location URL", {
+              statusCode: 502,
+              retryable: false,
+              phase: "redirect",
+              url: currentUrlStr,
+              durationMs: Date.now() - startedAt
+            });
+          }
+          const nextUrlStr = nextUrl.toString();
+          if (visitedUrls.has(nextUrlStr)) {
+            throw new StealthTransportError("Redirect loop detected", {
+              statusCode: 502,
+              retryable: false,
+              phase: "redirect",
+              url: nextUrlStr,
+              durationMs: Date.now() - startedAt
+            });
+          }
+          const safeNextUrl = await validateHopUrl(nextUrlStr);
+          visitedUrls.add(safeNextUrl.toString());
+          const shouldDowngradeToGet = status === 303 && currentMethod !== "HEAD" || (status === 301 || status === 302) && currentMethod === "POST";
+          currentHeaders = sanitizeStealthRedirectHeaders(
+            currentHeaders,
+            currentUrl,
+            safeNextUrl,
+            shouldDowngradeToGet
+          );
+          if (shouldDowngradeToGet) {
+            currentMethod = "GET";
+            currentBody = void 0;
+          }
+          currentUrl = safeNextUrl;
+          break;
+        }
+        const budgetLeftForEsc = deadlineAt - Date.now();
+        if ((status === 403 || status === 406) && options.useHeaderGenerator !== false && !useHeaderGenerator && !didChromeHeaderEscalation && isIdempotent && budgetLeftForEsc >= 2e3) {
+          if (activeStream) {
+            activeStream.detachPostResponseCapture();
+            safelyDiscardNodeStream(activeStream.stream, activeStream.rawRes);
+          }
+          didChromeHeaderEscalation = true;
+          totalRetriesUsed += 1;
+          continue;
+        }
+        const budgetLeftForStatus = deadlineAt - Date.now();
+        if (RETRYABLE_STATUS_CODES.has(status) && isIdempotent && hopTransientRetries < maxRetries && budgetLeftForStatus >= 2e3) {
+          const retryAfterCap = Math.min(2e3, Math.floor(budgetLeftForStatus / 2));
+          const retryAfterHeader = respRawMeta.headers?.["retry-after"] ?? respRawMeta.headers?.["Retry-After"];
+          const delayMs = parseRetryAfterMs(retryAfterHeader, retryAfterCap) ?? Math.min(computeJitteredBackoffMs(hopTransientRetries, 300, 1500), retryAfterCap);
+          if (activeStream) {
+            activeStream.detachPostResponseCapture();
+            safelyDiscardNodeStream(activeStream.stream, activeStream.rawRes);
+          }
+          hopTransientRetries += 1;
+          totalRetriesUsed += 1;
+          await sleepAbortable2(delayMs, options.signal);
+          continue;
+        }
+        if (didChromeHeaderEscalation && status >= 200 && status < 300) {
+          markStealthHostNeedsChromeHeaders(currentUrlStr);
+        }
+        const effectiveUrl = respRawMeta.url || currentUrlStr;
+        if (effectiveUrl !== currentUrlStr) {
+          try {
+            await validateHopUrl(effectiveUrl);
+          } catch (ssrfErr) {
+            if (activeStream) {
+              activeStream.detachPostResponseCapture();
+              safelyDiscardNodeStream(activeStream.stream, activeStream.rawRes);
+            }
+            throw ssrfErr;
+          }
+        }
+        const headersMs = Date.now() - startedAt;
+        const originalEncoding = detectOriginalContentEncoding(respRawMeta);
+        const wasDecompressed = SUPPORTED_DECOMPRESS_ENCODINGS.has(originalEncoding);
+        const isNullBodyStatus = status === 204 || status === 205 || status === 304;
+        const isHeadOrNullBody = currentMethod === "HEAD" || isNullBodyStatus;
+        let response;
+        if (activeStream) {
+          const respHeaders = buildSanitizedResponseHeaders(activeStream.rawRes, {
+            originalEncoding,
+            wasDecompressed
+          });
+          if (isHeadOrNullBody) {
+            activeStream.detachPostResponseCapture();
+            safelyDiscardNodeStream(activeStream.stream, activeStream.rawRes);
+            response = new Response(null, {
+              status,
+              statusText: statusMessage,
+              headers: respHeaders
+            });
+          } else {
+            const webStream = createStealthWebStream(activeStream.stream, activeStream.rawRes, {
+              bodyIdleTimeoutMs,
+              signal: options.signal,
+              postResponseState: activeStream.postResponseState,
+              detachPostResponseCapture: activeStream.detachPostResponseCapture
+            });
+            response = new Response(webStream, {
+              status,
+              statusText: statusMessage,
+              headers: respHeaders
+            });
+          }
+        } else {
+          const bodyBuffer = Buffer.isBuffer(bufferedRes?.body) ? bufferedRes.body : typeof bufferedRes?.body === "string" ? Buffer.from(bufferedRes.body, "utf8") : Buffer.isBuffer(bufferedRes?.rawBody) ? bufferedRes.rawBody : Buffer.alloc(0);
+          const respHeaders = buildSanitizedResponseHeaders(respRawMeta, {
+            originalEncoding,
+            wasDecompressed,
+            exactBufferLength: isHeadOrNullBody ? void 0 : bodyBuffer.length
+          });
+          response = new Response(
+            isHeadOrNullBody || bodyBuffer.length === 0 ? null : new Uint8Array(bodyBuffer),
+            {
+              status,
+              statusText: statusMessage,
+              headers: respHeaders
+            }
+          );
+        }
+        try {
+          Object.defineProperty(response, "url", { value: effectiveUrl });
         } catch {
-          const err = new Error("Invalid redirect Location URL");
-          err.statusCode = 502;
-          throw err;
         }
-        const safeNextUrl = await validateHopUrl(nextUrl.toString());
-        currentHeaders = sanitizeStealthRedirectHeaders(currentHeaders, currentUrl, safeNextUrl);
-        if (hopStatus === 303 && currentMethod !== "HEAD") {
-          currentMethod = "GET";
-          currentBody = void 0;
-        }
-        currentUrl = safeNextUrl;
-        continue;
-      }
-      gotRes = hopRes;
-      break;
-    }
-    if (!gotRes) {
-      const err = new Error("Too many redirects");
-      err.statusCode = 502;
-      throw err;
-    }
-    const elapsedMs = Date.now() - startedAt;
-    const status = Number(gotRes.statusCode || 502);
-    const respHeaders = new Headers();
-    for (const [k, v] of Object.entries(gotRes.headers || {})) {
-      const lower = k.toLowerCase();
-      if (lower === "content-encoding" || lower === "transfer-encoding" || lower.startsWith(":")) {
-        continue;
-      }
-      if (Array.isArray(v)) {
-        respHeaders.set(k, v.join(", "));
-      } else if (typeof v === "string") {
-        respHeaders.set(k, v);
+        recordStreamStageEvent({
+          stage: stageHint,
+          ok: status >= 200 && status < 400,
+          targetOrHost: currentUrl.host,
+          statusCode: status,
+          error: status >= 400 ? `HTTP ${status}` : void 0,
+          latencyMs: headersMs
+        });
+        options.onTelemetry?.({
+          url: effectiveUrl,
+          host: currentUrl.host,
+          method: currentMethod,
+          statusCode: status,
+          headersMs,
+          protocol: lastProtocol,
+          retries: totalRetriesUsed,
+          usedHeaderGenerator: lastUsedHeaderGen,
+          usedStream: useStreamMode
+        });
+        return response;
       }
     }
-    const bodyBuffer = Buffer.isBuffer(gotRes.body) ? gotRes.body : typeof gotRes.body === "string" ? Buffer.from(gotRes.body, "utf8") : Buffer.isBuffer(gotRes.rawBody) ? gotRes.rawBody : Buffer.alloc(0);
-    recordStreamStageEvent({
-      stage: stageHint,
-      ok: status >= 200 && status < 400,
-      targetOrHost: currentUrl.host,
-      statusCode: status,
-      error: status >= 400 ? `HTTP ${status}` : void 0,
-      latencyMs: elapsedMs
+    throw new StealthTransportError("Too many redirects", {
+      statusCode: 502,
+      retryable: false,
+      phase: "redirect",
+      url: currentUrl.toString(),
+      durationMs: Date.now() - startedAt
     });
-    const isNullBodyStatus = status === 204 || status === 205 || status === 304;
-    const response = new Response(
-      currentMethod === "HEAD" || isNullBodyStatus || bodyBuffer.length === 0 ? null : new Uint8Array(bodyBuffer),
-      {
-        status,
-        statusText: gotRes.statusMessage || "",
-        headers: respHeaders
-      }
-    );
-    const effectiveUrl = gotRes.url || currentUrl.toString();
-    if (effectiveUrl !== currentUrl.toString()) {
-      await validateHopUrl(effectiveUrl);
-    }
-    try {
-      Object.defineProperty(response, "url", { value: effectiveUrl });
-    } catch {
-    }
-    return response;
   } catch (err) {
     const elapsedMs = Date.now() - startedAt;
     const errMsg = err instanceof Error ? err.message : String(err);
@@ -3528,6 +6129,17 @@ async function stealthHttpFetch(rawUrl, options = {}) {
       error: errMsg,
       latencyMs: elapsedMs
     });
+    options.onTelemetry?.({
+      url: currentUrl.toString(),
+      host: currentUrl.host,
+      method: currentMethod,
+      headersMs: elapsedMs,
+      protocol: lastProtocol,
+      retries: totalRetriesUsed,
+      usedHeaderGenerator: lastUsedHeaderGen,
+      usedStream: useStreamMode,
+      error: errMsg
+    });
     logger.debug(
       { host: currentUrl.host, stage: failedStage, elapsedMs, err: errMsg },
       "stealth_http_fetch_failed"
@@ -3535,14 +6147,47 @@ async function stealthHttpFetch(rawUrl, options = {}) {
     throw err;
   }
 }
-var STEALTH_CDN_HOST_PATTERNS, STEALTH_BYPASS_HOSTS;
+var StealthTransportError, DEFAULT_BODY_IDLE_TIMEOUT_MS, DEFAULT_MAX_RETRIES, DEFAULT_MAX_REDIRECTS, RETRYABLE_STATUS_CODES, REDIRECT_STATUS_CODES, CHROME_DESKTOP_HEADER_GENERATOR_OPTIONS, HOP_BY_HOP_OR_LEAK_HEADER_RE, STEALTH_CDN_HOST_PATTERNS, STEALTH_DYNAMIC_HOSTS, STEALTH_HOST_SESSIONS, STEALTH_PROTOCOL_CACHE, STEALTH_CHROME_HEADERS_HOSTS, STEALTH_BYPASS_HOSTS, cachedStealthHttpAgent, cachedStealthStrictHttpsAgent, cachedStealthRelaxedHttpsAgent, lazyDnsLookup, SUPPORTED_DECOMPRESS_ENCODINGS;
 var init_stealthHttpClient = __esm({
   "server/utils/stealthHttpClient.ts"() {
     init_logger();
+    init_lruCache2();
     init_ssrfGuard();
+    init_tlsFetch();
     init_domainHeaderProfiles();
     init_spainVpnGatewayService();
     init_hostTrafficController();
+    init_vodHostCircuitBreaker();
+    StealthTransportError = class extends Error {
+      code;
+      statusCode;
+      retryable;
+      phase;
+      url;
+      durationMs;
+      constructor(message, info) {
+        super(message, info.cause !== void 0 ? { cause: info.cause } : void 0);
+        this.name = "StealthTransportError";
+        this.code = info.code;
+        this.statusCode = info.statusCode;
+        this.retryable = Boolean(info.retryable);
+        this.phase = info.phase;
+        this.url = info.url;
+        this.durationMs = info.durationMs;
+      }
+    };
+    DEFAULT_BODY_IDLE_TIMEOUT_MS = 9e3;
+    DEFAULT_MAX_RETRIES = 1;
+    DEFAULT_MAX_REDIRECTS = 5;
+    RETRYABLE_STATUS_CODES = /* @__PURE__ */ new Set([408, 429, 502, 503, 504]);
+    REDIRECT_STATUS_CODES = /* @__PURE__ */ new Set([301, 302, 303, 307, 308]);
+    CHROME_DESKTOP_HEADER_GENERATOR_OPTIONS = {
+      browsers: [{ name: "chrome", minVersion: 120 }],
+      devices: ["desktop"],
+      operatingSystems: ["windows", "macos", "linux"],
+      locales: ["en-US", "es-ES"]
+    };
+    HOP_BY_HOP_OR_LEAK_HEADER_RE = /^(?:connection|keep-alive|transfer-encoding|upgrade|te|trailer|proxy-connection|proxy-authenticate|proxy-authorization|cdn-loop|cf-[a-z0-9-]+|x-forwarded-[a-z0-9-]+|forwarded|via|x-real-ip|true-client-ip)$/i;
     STEALTH_CDN_HOST_PATTERNS = [
       /(?:^|\.)easybroadcast\.io$/i,
       /(?:^|\.)amagi\.tv$/i,
@@ -3555,8 +6200,34 @@ var init_stealthHttpClient = __esm({
       /(?:^|\.)3cat\.cat$/i,
       /(?:^|\.)atresplayer\.com$/i,
       /(?:^|\.)atresmedia\.com$/i,
-      /(?:^|\.)tv5monde\.com$/i
+      /(?:^|\.)tv5monde\.com$/i,
+      // VOD movies & series CDNs (GnulaHD, Vidara, Movidy, VidHide, StreamWish, FileLions, Fastream, FileMoon, etc.)
+      /(?:^|\.)97bf1\.com$/i,
+      /(?:^|\.)vidaraa?\.[a-z]+$/i,
+      /(?:^|\.)fastream\.[a-z]+$/i,
+      /(?:^|\.)vidhide[a-z0-9]*\.[a-z]+$/i,
+      /(?:^|\.)smoothpre\.[a-z]+$/i,
+      /(?:^|\.)earnvids\.[a-z]+$/i,
+      /(?:^|\.)streamwish\.[a-z]+$/i,
+      /(?:^|\.)filelions\.[a-z]+$/i,
+      /(?:^|\.)filemoon\.[a-z]+$/i,
+      /(?:^|\.)hglink\.[a-z]+$/i,
+      /(?:^|\.)streamhg\.[a-z]+$/i,
+      /(?:^|\.)hlswish\.[a-z]+$/i,
+      /(?:^|\.)wishembed\.[a-z]+$/i,
+      /(?:^|\.)lulustream\.[a-z]+$/i,
+      /(?:^|\.)luluvdo\.[a-z]+$/i,
+      /(?:^|\.)goodstream\.[a-z]+$/i,
+      /(?:^|\.)vidmoly\.[a-z]+$/i,
+      /(?:^|\.)supervideo\.[a-z]+$/i,
+      /(?:^|\.)dropload\.[a-z]+$/i,
+      /(?:^|\.)ibra\.lat$/i,
+      /(?:^|\.)vimeos\.net$/i
     ];
+    STEALTH_DYNAMIC_HOSTS = new LruTtlCache(250, 30 * 60 * 1e3);
+    STEALTH_HOST_SESSIONS = new LruTtlCache(250, 30 * 60 * 1e3);
+    STEALTH_PROTOCOL_CACHE = new LruTtlCache(250, 10 * 60 * 1e3);
+    STEALTH_CHROME_HEADERS_HOSTS = new LruTtlCache(250, 30 * 60 * 1e3);
     STEALTH_BYPASS_HOSTS = [
       /(?:^|\.)googleapis\.com$/i,
       /(?:^|\.)google\.com$/i,
@@ -3566,13 +6237,20 @@ var init_stealthHttpClient = __esm({
       /(?:^|\.)github\.com$/i,
       /(?:^|\.)githubusercontent\.com$/i
     ];
+    cachedStealthHttpAgent = null;
+    cachedStealthStrictHttpsAgent = null;
+    cachedStealthRelaxedHttpsAgent = null;
+    lazyDnsLookup = (hostname, options, callback) => {
+      cachedDnsLookup(hostname, options, callback);
+    };
+    SUPPORTED_DECOMPRESS_ENCODINGS = /* @__PURE__ */ new Set(["gzip", "x-gzip", "deflate", "x-deflate", "br"]);
   }
 });
 
 // server/utils/tlsFetch.ts
 import dns3 from "dns";
-import http from "http";
-import https from "https";
+import http2 from "http";
+import https2 from "https";
 import zlib from "zlib";
 import { Agent as UndiciAgent, fetch as undiciFetch4 } from "undici";
 function createPrivateIpDnsError(hostname) {
@@ -3582,6 +6260,23 @@ function createPrivateIpDnsError(hostname) {
   err.code = "ERR_SSRF_PRIVATE_IP";
   err.statusCode = 403;
   return err;
+}
+function resolveDnsWaiters(cacheKey, err, addresses) {
+  const waiters = dnsInflightLookups.get(cacheKey);
+  dnsInflightLookups.delete(cacheKey);
+  if (!waiters || waiters.length === 0) return;
+  for (const waiter of waiters) {
+    try {
+      if (err || !addresses || addresses.length === 0) {
+        waiter.cb(err || new Error("DNS lookup failed"), waiter.wantAll ? [] : "", waiter.reqFamily);
+      } else if (waiter.wantAll) {
+        waiter.cb(null, addresses);
+      } else {
+        waiter.cb(null, addresses[0].address, addresses[0].family);
+      }
+    } catch {
+    }
+  }
 }
 function cachedDnsLookup(hostname, options, callback) {
   const cb = typeof options === "function" ? options : callback;
@@ -3601,40 +6296,38 @@ function cachedDnsLookup(hostname, options, callback) {
     });
     return;
   }
+  const existingWaiters = dnsInflightLookups.get(cacheKey);
+  if (existingWaiters) {
+    existingWaiters.push({ wantAll, reqFamily, cb });
+    return;
+  }
+  dnsInflightLookups.set(cacheKey, [{ wantAll, reqFamily, cb }]);
   dns3.lookup(hostname, { ...opts, all: true, family: reqFamily }, (err, addresses) => {
     if (!err && Array.isArray(addresses) && addresses.length > 0) {
       const publicAddresses = addresses.filter((addr) => !isPrivateIpAddress(addr.address));
       if (publicAddresses.length === 0) {
-        cb(createPrivateIpDnsError(hostname), wantAll ? [] : "", reqFamily);
+        resolveDnsWaiters(cacheKey, createPrivateIpDnsError(hostname), null);
         return;
       }
       dnsLookupCache.set(cacheKey, publicAddresses);
-      if (wantAll) {
-        cb(null, publicAddresses);
-      } else {
-        cb(null, publicAddresses[0].address, publicAddresses[0].family);
-      }
+      resolveDnsWaiters(cacheKey, null, publicAddresses);
       return;
     }
     dns3.lookup(hostname, { ...opts, all: true }, (fallbackErr, fallbackAddresses) => {
       if (fallbackErr || !Array.isArray(fallbackAddresses) || fallbackAddresses.length === 0) {
-        cb(
+        resolveDnsWaiters(
+          cacheKey,
           fallbackErr || new Error(`DNS lookup failed for ${hostname}`),
-          wantAll ? [] : "",
-          reqFamily
+          null
         );
         return;
       }
       const safeFallback = fallbackAddresses.filter((addr) => !isPrivateIpAddress(addr.address));
       if (safeFallback.length === 0) {
-        cb(createPrivateIpDnsError(hostname), wantAll ? [] : "", reqFamily);
+        resolveDnsWaiters(cacheKey, createPrivateIpDnsError(hostname), null);
         return;
       }
-      if (wantAll) {
-        cb(null, safeFallback);
-      } else {
-        cb(null, safeFallback[0].address, safeFallback[0].family);
-      }
+      resolveDnsWaiters(cacheKey, null, safeFallback);
     });
   });
 }
@@ -3669,11 +6362,11 @@ function isZombieKeepAliveError(err) {
 function createDecompressedWebStream(res, contentEncoding, onAbortCleanup, signal) {
   let decompressor = null;
   let stream = res;
-  if (contentEncoding === "gzip") {
+  if (contentEncoding === "gzip" || contentEncoding === "x-gzip") {
     decompressor = zlib.createGunzip();
     res.pipe(decompressor);
     stream = decompressor;
-  } else if (contentEncoding === "deflate") {
+  } else if (contentEncoding === "deflate" || contentEncoding === "x-deflate") {
     decompressor = zlib.createInflate();
     res.pipe(decompressor);
     stream = decompressor;
@@ -3851,7 +6544,7 @@ function relaxedHttpsRequest(targetUrl, options) {
       return;
     }
     const isHttps = targetUrl.protocol === "https:";
-    const mod = isHttps ? https : http;
+    const mod = isHttps ? https2 : http2;
     let settled = false;
     let req = null;
     let activeRes = null;
@@ -3967,11 +6660,15 @@ function relaxedHttpsRequest(targetUrl, options) {
           req?.setTimeout(45e3);
         } catch {
         }
-        const enc = String(res.headers["content-encoding"] || "").toLowerCase();
+        const enc = String(res.headers["content-encoding"] || "").trim().toLowerCase();
+        const isDecompressed = enc === "gzip" || enc === "x-gzip" || enc === "deflate" || enc === "x-deflate" || enc === "br";
+        const stripContentEncoding = isDecompressed || enc === "identity";
         const respHeaders = new Headers();
         for (const [k, v] of Object.entries(res.headers)) {
           const lowerK = k.toLowerCase();
-          if (lowerK === "content-encoding" || lowerK === "transfer-encoding") continue;
+          if (lowerK === "transfer-encoding" || stripContentEncoding && lowerK === "content-encoding" || isDecompressed && lowerK === "content-length") {
+            continue;
+          }
           if (Array.isArray(v)) respHeaders.set(k, v.join(", "));
           else if (typeof v === "string") respHeaders.set(k, v);
         }
@@ -4039,11 +6736,6 @@ function relaxedHttpsRequest(targetUrl, options) {
     if (options.body) req.write(options.body);
     req.end();
   });
-}
-function combineAbortSignalWithTimeout(externalSignal, ms) {
-  const timeoutSignal = AbortSignal.timeout(ms);
-  if (!externalSignal) return timeoutSignal;
-  return typeof AbortSignal.any === "function" ? AbortSignal.any([externalSignal, timeoutSignal]) : externalSignal;
 }
 function isSsrfRejectionError(err) {
   if (!err || typeof err !== "object") return false;
@@ -4175,21 +6867,28 @@ async function streamingFetch(rawUrl, init = {}) {
         proxyTimeout.clear();
       }
     };
+    const stealthHeaderTimeoutMs = Math.max(timeoutMs, 1e4);
+    const stealthBodyIdleTimeoutMs = stageHint === "segment_http" ? 9500 : 8e3;
     const tryStealthEscalate = async (currentRes) => {
       if (!allowStealthFallback) return null;
       try {
-        const remainingMs = Math.max(2500, timeoutMs - (Date.now() - startedAt));
+        const remainingMs = Math.max(4e3, stealthHeaderTimeoutMs - (Date.now() - startedAt));
         const stealthRes = await stealthHttpFetch(parsed.toString(), {
           method: init.method || "GET",
           headers: cleanHeaders,
           body: bodyPayload,
           timeoutMs: remainingMs,
-          connectTimeoutMs,
-          signal: combineAbortSignalWithTimeout(init.signal, remainingMs),
+          connectTimeoutMs: Math.min(connectTimeoutMs, remainingMs),
+          readTimeoutMs: remainingMs,
+          bodyIdleTimeoutMs: stealthBodyIdleTimeoutMs,
+          signal: init.signal ?? void 0,
           rejectUnauthorized: !shouldRelaxStreamingTls(parsed.hostname),
           stageHint
         });
         if (stealthRes.ok || !currentRes) {
+          if (stealthRes.ok) {
+            markHostNeedsStealthTls(parsed.toString());
+          }
           if (currentRes) {
             void currentRes.body?.cancel?.().catch(() => {
             });
@@ -4214,7 +6913,7 @@ async function streamingFetch(rawUrl, init = {}) {
           dispatcher: spainDispatcher,
           signal
         });
-        if ((proxiedRes.status === 403 || proxiedRes.status === 406) && allowStealthFallback) {
+        if ((proxiedRes.status === 403 || proxiedRes.status === 406 || proxiedRes.status === 429 || proxiedRes.status === 503) && allowStealthFallback) {
           const escalated = await tryStealthEscalate(proxiedRes);
           if (escalated) return escalated;
         }
@@ -4245,9 +6944,11 @@ async function streamingFetch(rawUrl, init = {}) {
           method: init.method || "GET",
           headers: cleanHeaders,
           body: bodyPayload,
-          timeoutMs,
+          timeoutMs: stealthHeaderTimeoutMs,
           connectTimeoutMs,
-          signal,
+          readTimeoutMs: stealthHeaderTimeoutMs,
+          bodyIdleTimeoutMs: stealthBodyIdleTimeoutMs,
+          signal: init.signal ?? void 0,
           rejectUnauthorized: !shouldRelaxStreamingTls(parsed.hostname),
           stageHint
         });
@@ -4274,7 +6975,7 @@ async function streamingFetch(rawUrl, init = {}) {
           rejectUnauthorized,
           forceFreshSocket: init.forceFreshSocket
         });
-        if ((res.status === 403 || res.status === 406) && allowStealthFallback) {
+        if ((res.status === 403 || res.status === 406 || res.status === 429 || res.status === 503) && allowStealthFallback) {
           const escalated = await tryStealthEscalate(res);
           if (escalated) return escalated;
         }
@@ -4308,7 +7009,7 @@ async function streamingFetch(rawUrl, init = {}) {
               rejectUnauthorized,
               forceFreshSocket: true
             });
-            if ((freshRes.status === 403 || freshRes.status === 406) && allowStealthFallback) {
+            if ((freshRes.status === 403 || freshRes.status === 406 || freshRes.status === 429 || freshRes.status === 503) && allowStealthFallback) {
               const escalated = await tryStealthEscalate(freshRes);
               if (escalated) return escalated;
             }
@@ -4366,7 +7067,7 @@ async function streamingFetch(rawUrl, init = {}) {
         headers: cleanHeaders,
         signal
       });
-      if ((res.status === 403 || res.status === 406) && allowStealthFallback) {
+      if ((res.status === 403 || res.status === 406 || res.status === 429 || res.status === 503) && allowStealthFallback) {
         const escalated = await tryStealthEscalate(res);
         if (escalated) return escalated;
       }
@@ -4414,7 +7115,7 @@ async function streamingFetch(rawUrl, init = {}) {
     headerTimeout.clear();
   }
 }
-var DNS_TTL_MS, dnsLookupCache, tlsRelaxedAgent, standardTlsAgent, plainHttpAgent, sharedKeepAliveDispatcher, STREAMING_TLS_RELAX_PATTERNS, DIRECT_IPV4_HTTPS_HOSTS, PROACTIVE_DIRECT_IPV4_PATTERNS, STRICT_TLS_ONLY_HOSTS;
+var DNS_TTL_MS, dnsLookupCache, dnsInflightLookups, tlsRelaxedAgent, standardTlsAgent, plainHttpAgent, sharedKeepAliveDispatcher, STREAMING_TLS_RELAX_PATTERNS, DIRECT_IPV4_HTTPS_HOSTS, PROACTIVE_DIRECT_IPV4_PATTERNS, STRICT_TLS_ONLY_HOSTS;
 var init_tlsFetch = __esm({
   "server/utils/tlsFetch.ts"() {
     init_logger();
@@ -4426,21 +7127,22 @@ var init_tlsFetch = __esm({
     init_hostTrafficController();
     DNS_TTL_MS = 6e4;
     dnsLookupCache = new LruTtlCache(300, DNS_TTL_MS);
-    tlsRelaxedAgent = new https.Agent({
+    dnsInflightLookups = /* @__PURE__ */ new Map();
+    tlsRelaxedAgent = new https2.Agent({
       rejectUnauthorized: false,
       keepAlive: true,
       keepAliveMsecs: 15e3,
       maxSockets: 64,
       lookup: cachedDnsLookup
     });
-    standardTlsAgent = new https.Agent({
+    standardTlsAgent = new https2.Agent({
       rejectUnauthorized: true,
       keepAlive: true,
       keepAliveMsecs: 15e3,
       maxSockets: 64,
       lookup: cachedDnsLookup
     });
-    plainHttpAgent = new http.Agent({
+    plainHttpAgent = new http2.Agent({
       keepAlive: true,
       keepAliveMsecs: 15e3,
       maxSockets: 64,
@@ -4513,7 +7215,7 @@ var init_tlsFetch = __esm({
 
 // server/extractors/httpHelperParts/curlAndH2Client.ts
 import { execFile } from "child_process";
-import http2 from "http2";
+import http22 from "http2";
 import { promisify } from "util";
 import zlib2 from "zlib";
 function isDvbHeadendStream(urlStr) {
@@ -4663,7 +7365,7 @@ function h2GetRaw(targetUrl, headers = {}, maxTimeSec = 6, redirectsLeft = 4, si
       })).then(resolve).catch(reject);
       return;
     }
-    const client = http2.connect(u.origin, { rejectUnauthorized: false });
+    const client = http22.connect(u.origin, { rejectUnauthorized: false });
     let settled = false;
     let overallTimer = null;
     const clearOverallTimer = () => {
@@ -8455,1677 +11157,6 @@ var singletonTag;
 var init_hlsPlaylistValidation = __esm({
   "server/routes/proxies/hlsPlaylistValidation.ts"() {
     singletonTag = /^#EXT-X-(TARGETDURATION|MEDIA-SEQUENCE|DISCONTINUITY-SEQUENCE|VERSION|SKIP|PLAYLIST-TYPE|SERVER-CONTROL|PART-INF|ENDLIST)(?::|$)/;
-  }
-});
-
-// server/services/redisCatalogCache.ts
-var REDIS_V1_PREFIX, REDIS_V1_TTL_SECONDS;
-var init_redisCatalogCache = __esm({
-  "server/services/redisCatalogCache.ts"() {
-    init_redisClient();
-    REDIS_V1_PREFIX = "riffantv:v1";
-    REDIS_V1_TTL_SECONDS = {
-      homePersonalized: 5 * 60,
-      // 5 min
-      moviesCatalog: 30 * 60,
-      // 30 min
-      seriesAndEpisodes: 30 * 60,
-      // 30 min
-      channelsOrdered: 2 * 60,
-      // 2 min
-      sportsSignals: 15,
-      // 15 s
-      providersStatus: 30,
-      // 30 s
-      sportsLiveMatches: 15,
-      // 15 s
-      sportsBoard: 15,
-      // 15 s
-      sportsStandings: 5 * 60,
-      // 5 min
-      sportsNews: 5 * 60,
-      // 5 min
-      sportsInsights: 2 * 60,
-      // 2 min
-      epgActive: 10 * 60,
-      // 10 min
-      signalScores: 30,
-      // 30 s
-      searchQuery: 60
-      // 60 s
-    };
-  }
-});
-
-// server/db/postgresClient.ts
-import pg from "pg";
-function isPostgresReady() {
-  return ready2 && sharedPool !== null;
-}
-function getPostgresPool() {
-  return isPostgresReady() ? sharedPool : null;
-}
-async function hasMissingCoreTable(pool) {
-  const regChecks = REQUIRED_CORE_TABLES.map((t) => `to_regclass('public.${t}') AS "${t}"`).join(", ");
-  const res = await pool.query(`SELECT ${regChecks}`);
-  const row = res.rows[0] || {};
-  return REQUIRED_CORE_TABLES.some((tableName) => !row[tableName]);
-}
-async function runMigrations(pool, forceVerifyTables = false) {
-  const client = await pool.connect();
-  let lockAcquired = false;
-  try {
-    await client.query("SELECT pg_advisory_lock(884210771)");
-    lockAcquired = true;
-    await client.query(`
-      CREATE TABLE IF NOT EXISTS riffan_schema_migrations (
-        id TEXT PRIMARY KEY,
-        applied_at BIGINT NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS schema_migrations (
-        id TEXT PRIMARY KEY,
-        applied_at BIGINT NOT NULL
-      );
-    `);
-    const appliedRes = await client.query("SELECT id FROM riffan_schema_migrations");
-    const appliedSet = new Set(appliedRes.rows.map((r) => r.id));
-    const missingCore = forceVerifyTables || await hasMissingCoreTable(pool).catch(() => true);
-    for (const migration of POSTGRES_MIGRATIONS) {
-      if (appliedSet.has(migration.id) && !missingCore) continue;
-      const appliedAt = Date.now();
-      await client.query(migration.sql);
-      await client.query(
-        "INSERT INTO riffan_schema_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
-        [migration.id, appliedAt]
-      );
-      await client.query(
-        "INSERT INTO schema_migrations (id, applied_at) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
-        [migration.id, appliedAt]
-      );
-      appliedSet.add(migration.id);
-    }
-    verifiedSchemaPools.add(pool);
-    lastMigrationAt = Date.now();
-    return appliedSet.size;
-  } finally {
-    if (lockAcquired) {
-      await client.query("SELECT pg_advisory_unlock(884210771)").catch(() => {
-      });
-    }
-    client.release();
-  }
-}
-async function ensurePostgresSchemaTables() {
-  const pool = getPostgresPool();
-  if (!pool) return false;
-  if (schemaRepairInFlight) return schemaRepairInFlight;
-  schemaRepairInFlight = (async () => {
-    try {
-      migrationsApplied = await runMigrations(pool, true);
-      emitStructuredLog({
-        level: "info",
-        component: "database",
-        message: "postgres_schema_tables_verified_and_repaired",
-        context: { migrationsApplied }
-      });
-      return true;
-    } catch (err) {
-      const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
-      lastError2 = safeErr;
-      emitStructuredLog({
-        level: "warn",
-        component: "database",
-        message: "postgres_schema_repair_failed",
-        context: { error: safeErr }
-      });
-      return false;
-    } finally {
-      schemaRepairInFlight = null;
-    }
-  })();
-  return schemaRepairInFlight;
-}
-function isUndefinedTableError(err) {
-  let cursor = err;
-  for (let depth = 0; depth < 4 && cursor && typeof cursor === "object"; depth += 1) {
-    const e = cursor;
-    if (e.code === "42P01" || e.code === "42703") {
-      return true;
-    }
-    if (typeof e.message === "string" && /relation\s+"[^"]+"\s+does\s+not\s+exist|column\s+"[^"]+"\s+of\s+relation\s+"[^"]+"\s+does\s+not\s+exist/i.test(
-      e.message
-    )) {
-      return true;
-    }
-    cursor = e.cause;
-  }
-  return false;
-}
-function recordPostgresOperationError(label, err) {
-  failedQueries += 1;
-  const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
-  lastError2 = safeErr;
-  emitStructuredLog({
-    level: "warn",
-    component: "database",
-    message: `postgres_operation_failed:${label}`,
-    context: { error: safeErr }
-  });
-}
-function isTransientPgConnectionError(err) {
-  const code = err && typeof err === "object" && "code" in err ? String(err.code || "") : "";
-  const msg = err instanceof Error ? err.message : String(err || "");
-  return code === "ECONNRESET" || code === "EPIPE" || code === "ETIMEDOUT" || code === "57P01" || /connection terminated|connection reset|timeout exceeded when trying to connect/i.test(msg);
-}
-async function pgQuery(sql, params = [], label = "query") {
-  const pool = getPostgresPool();
-  if (!pool) return null;
-  if (label !== "schema_repair" && !verifiedSchemaPools.has(pool)) {
-    await ensurePostgresSchemaTables();
-  }
-  const t0 = Date.now();
-  totalQueries += 1;
-  try {
-    const res = await pool.query(sql, params);
-    lastQueryLatencyMs = Date.now() - t0;
-    lastError2 = null;
-    return res;
-  } catch (err) {
-    if (isUndefinedTableError(err) && label !== "schema_repair") {
-      verifiedSchemaPools.delete(pool);
-      const repaired = await ensurePostgresSchemaTables();
-      if (repaired) {
-        try {
-          const retryRes = await pool.query(sql, params);
-          lastQueryLatencyMs = Date.now() - t0;
-          lastError2 = null;
-          return retryRes;
-        } catch (retryErr) {
-          err = retryErr;
-        }
-      }
-    } else if (isTransientPgConnectionError(err) && !closing) {
-      try {
-        const retryRes = await pool.query(sql, params);
-        lastQueryLatencyMs = Date.now() - t0;
-        lastError2 = null;
-        return retryRes;
-      } catch (retryErr) {
-        err = retryErr;
-      }
-    }
-    failedQueries += 1;
-    const safeErr = redactSensitiveText(err instanceof Error ? err.message : String(err));
-    lastError2 = safeErr;
-    emitStructuredLog({
-      level: "warn",
-      component: "database",
-      durationMs: Date.now() - t0,
-      message: `postgres_query_failed:${label}`,
-      context: {
-        error: safeErr,
-        poolTotal: pool.totalCount,
-        poolIdle: pool.idleCount,
-        poolWaiting: pool.waitingCount
-      }
-    });
-    return null;
-  }
-}
-async function pgExec(sql, params = [], label = "exec") {
-  const res = await pgQuery(sql, params, label);
-  return res !== null;
-}
-var POSTGRES_MIGRATIONS, sharedPool, ready2, closing, migrationsApplied, lastMigrationAt, lastError2, totalQueries, failedQueries, lastQueryLatencyMs, schemaRepairInFlight, verifiedSchemaPools, REQUIRED_CORE_TABLES;
-var init_postgresClient = __esm({
-  "server/db/postgresClient.ts"() {
-    init_env();
-    init_logger();
-    init_observabilityService();
-    POSTGRES_MIGRATIONS = [
-      {
-        id: "001_users_and_sync_state",
-        sql: `
-      CREATE TABLE IF NOT EXISTS app_users (
-        uid TEXT PRIMARY KEY,
-        email TEXT NOT NULL UNIQUE,
-        display_name TEXT NOT NULL,
-        avatar TEXT NOT NULL DEFAULT '\u{1F37F}',
-        avatar_url TEXT,
-        color TEXT NOT NULL DEFAULT '#9146FF',
-        role TEXT NOT NULL DEFAULT 'user',
-        auth_provider TEXT NOT NULL DEFAULT 'local',
-        google_sub TEXT UNIQUE,
-        email_verified BOOLEAN NOT NULL DEFAULT TRUE,
-        password_salt TEXT NOT NULL DEFAULT '',
-        password_hash TEXT NOT NULL DEFAULT '',
-        preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
-        created_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL,
-        last_login_at BIGINT
-      );
-      CREATE INDEX IF NOT EXISTS idx_app_users_email ON app_users (email);
-      CREATE INDEX IF NOT EXISTS idx_app_users_google_sub ON app_users (google_sub);
-
-      CREATE TABLE IF NOT EXISTS user_sync_state (
-        uid TEXT PRIMARY KEY,
-        payload JSONB NOT NULL,
-        updated_at BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_user_sync_updated ON user_sync_state (updated_at DESC);
-    `
-      },
-      {
-        id: "002_cine_studio_projects_and_kv",
-        sql: `
-      CREATE TABLE IF NOT EXISTS cine_studio_projects (
-        id TEXT PRIMARY KEY,
-        title TEXT NOT NULL,
-        tmdb_id INTEGER,
-        status TEXT NOT NULL,
-        progress_pct INTEGER NOT NULL DEFAULT 0,
-        status_message TEXT NOT NULL DEFAULT '',
-        error TEXT,
-        aspect_ratio TEXT NOT NULL DEFAULT '9:16',
-        resolution TEXT NOT NULL DEFAULT '720p',
-        part_count INTEGER NOT NULL DEFAULT 1,
-        media_dir TEXT NOT NULL DEFAULT '',
-        output_master_path TEXT,
-        output_vertical_path TEXT,
-        payload JSONB NOT NULL,
-        created_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_cine_studio_updated ON cine_studio_projects (updated_at DESC);
-
-      CREATE TABLE IF NOT EXISTS app_kv_state (
-        key TEXT PRIMARY KEY,
-        value JSONB NOT NULL,
-        expires_at BIGINT,
-        updated_at BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_app_kv_expires ON app_kv_state (expires_at);
-    `
-      },
-      {
-        id: "003_telemetry_metrics_and_interruptions",
-        sql: `
-      CREATE TABLE IF NOT EXISTS server_metrics_samples (
-        ts BIGINT PRIMARY KEY,
-        cpu_percent REAL NOT NULL DEFAULT 0,
-        system_cpu_percent REAL NOT NULL DEFAULT 0,
-        load_1m REAL NOT NULL DEFAULT 0,
-        load_5m REAL NOT NULL DEFAULT 0,
-        load_15m REAL NOT NULL DEFAULT 0,
-        rss_mb REAL NOT NULL DEFAULT 0,
-        heap_used_mb REAL NOT NULL DEFAULT 0,
-        heap_total_mb REAL NOT NULL DEFAULT 0,
-        system_used_mb REAL NOT NULL DEFAULT 0,
-        system_total_mb REAL NOT NULL DEFAULT 0,
-        system_used_pct REAL NOT NULL DEFAULT 0,
-        event_loop_p95_ms REAL NOT NULL DEFAULT 0,
-        http_avg_ms REAL NOT NULL DEFAULT 0,
-        pg_latency_ms REAL,
-        pg_pool_active INTEGER NOT NULL DEFAULT 0,
-        pg_pool_idle INTEGER NOT NULL DEFAULT 0,
-        active_streams INTEGER NOT NULL DEFAULT 0,
-        cine_rendering INTEGER NOT NULL DEFAULT 0,
-        quarantines_active INTEGER NOT NULL DEFAULT 0
-      );
-      CREATE INDEX IF NOT EXISTS idx_server_metrics_ts ON server_metrics_samples (ts DESC);
-
-      CREATE TABLE IF NOT EXISTS stream_interruptions (
-        id BIGSERIAL PRIMARY KEY,
-        session_key TEXT NOT NULL,
-        channel_id TEXT,
-        channel_name TEXT,
-        stream_id TEXT,
-        provider_id TEXT,
-        cut_reason TEXT NOT NULL,
-        was_healthy BOOLEAN NOT NULL DEFAULT FALSE,
-        stable_duration_ms BIGINT NOT NULL DEFAULT 0,
-        http_status INTEGER,
-        created_at BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_stream_interruptions_created ON stream_interruptions (created_at DESC);
-    `
-      },
-      {
-        id: "004_xtream_providers_and_catalog",
-        sql: `
-      CREATE TABLE IF NOT EXISTS xtream_providers (
-        id TEXT PRIMARY KEY,
-        kind TEXT NOT NULL DEFAULT 'xtream',
-        name TEXT NOT NULL,
-        base_url TEXT NOT NULL,
-        accent_color TEXT NOT NULL DEFAULT '#8B5CF6',
-        enabled BOOLEAN NOT NULL DEFAULT TRUE,
-        accounts JSONB NOT NULL DEFAULT '[]'::jsonb,
-        seed_version INTEGER NOT NULL DEFAULT 1,
-        manual_override BOOLEAN NOT NULL DEFAULT FALSE,
-        created_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_xtream_providers_enabled ON xtream_providers (enabled, kind);
-
-      CREATE TABLE IF NOT EXISTS xtream_catalog_cache (
-        provider_id TEXT PRIMARY KEY,
-        synced_at BIGINT NOT NULL,
-        expires_at BIGINT NOT NULL,
-        counts JSONB NOT NULL DEFAULT '{}'::jsonb,
-        payload JSONB NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_xtream_catalog_expires ON xtream_catalog_cache (expires_at);
-    `
-      },
-      {
-        id: "005_qoe_audit_health_and_catalog_tables",
-        sql: `
-      CREATE TABLE IF NOT EXISTS qoe_metrics (
-        id SERIAL PRIMARY KEY,
-        sample_id TEXT NOT NULL,
-        platform TEXT NOT NULL,
-        vertical TEXT NOT NULL DEFAULT 'tv',
-        startup_ms INTEGER NOT NULL,
-        rebuffer_count INTEGER NOT NULL DEFAULT 0,
-        rebuffer_ms INTEGER NOT NULL DEFAULT 0,
-        resolution TEXT,
-        stall_failover_used BOOLEAN NOT NULL DEFAULT FALSE,
-        failed BOOLEAN NOT NULL DEFAULT FALSE,
-        source_url TEXT,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-      CREATE INDEX IF NOT EXISTS idx_qoe_metrics_created_at ON qoe_metrics (created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_qoe_metrics_platform_created ON qoe_metrics (platform, created_at DESC);
-
-      CREATE TABLE IF NOT EXISTS channel_health_snapshots (
-        track_key TEXT PRIMARY KEY,
-        status TEXT NOT NULL,
-        latency_ms INTEGER,
-        fail_count INTEGER NOT NULL DEFAULT 0,
-        has_video BOOLEAN NOT NULL DEFAULT TRUE,
-        audio_only BOOLEAN NOT NULL DEFAULT FALSE,
-        video_codec TEXT,
-        audio_codec TEXT,
-        checked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-      CREATE INDEX IF NOT EXISTS idx_channel_health_checked_at ON channel_health_snapshots (checked_at DESC);
-
-      CREATE TABLE IF NOT EXISTS catalog_index_entries (
-        entry_key TEXT PRIMARY KEY,
-        media_type TEXT NOT NULL,
-        title TEXT NOT NULL,
-        tmdb_id INTEGER,
-        year TEXT,
-        sources JSONB NOT NULL DEFAULT '[]'::jsonb,
-        indexed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-      CREATE INDEX IF NOT EXISTS idx_catalog_index_type ON catalog_index_entries (media_type, indexed_at DESC);
-
-      CREATE TABLE IF NOT EXISTS admin_audit_events (
-        id SERIAL PRIMARY KEY,
-        event_id TEXT NOT NULL,
-        actor TEXT NOT NULL,
-        action TEXT NOT NULL,
-        target TEXT NOT NULL,
-        severity TEXT NOT NULL DEFAULT 'info',
-        details JSONB NOT NULL DEFAULT '{}'::jsonb,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-      CREATE INDEX IF NOT EXISTS idx_admin_audit_events_created_at ON admin_audit_events (created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_admin_audit_events_event_id ON admin_audit_events (event_id);
-    `
-      },
-      {
-        id: "006_ensure_server_metrics_and_audit_columns",
-        sql: `
-      ALTER TABLE IF EXISTS server_metrics_samples
-        ADD COLUMN IF NOT EXISTS system_cpu_percent REAL NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS load_1m REAL NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS load_5m REAL NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS load_15m REAL NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS rss_mb REAL NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS heap_used_mb REAL NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS heap_total_mb REAL NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS system_used_mb REAL NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS system_total_mb REAL NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS system_used_pct REAL NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS event_loop_p95_ms REAL NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS http_avg_ms REAL NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS pg_latency_ms REAL,
-        ADD COLUMN IF NOT EXISTS pg_pool_active INTEGER NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS pg_pool_idle INTEGER NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS active_streams INTEGER NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS cine_rendering INTEGER NOT NULL DEFAULT 0,
-        ADD COLUMN IF NOT EXISTS quarantines_active INTEGER NOT NULL DEFAULT 0;
-    `
-      },
-      {
-        id: "007_live_channels_registry",
-        sql: `
-      CREATE TABLE IF NOT EXISTS live_channels_registry (
-        id TEXT PRIMARY KEY,
-        dial INTEGER NOT NULL DEFAULT 999,
-        name TEXT NOT NULL,
-        short_mark TEXT NOT NULL DEFAULT 'TV',
-        brand_tone TEXT NOT NULL DEFAULT '#8B5CF6',
-        network TEXT NOT NULL DEFAULT 'RiffanTV',
-        category TEXT NOT NULL DEFAULT 'generalistas',
-        quality TEXT NOT NULL DEFAULT '1080p HD',
-        description TEXT NOT NULL DEFAULT '',
-        logo_url TEXT,
-        country_code TEXT,
-        source_hub TEXT,
-        tracks JSONB NOT NULL DEFAULT '[]'::jsonb,
-        enabled BOOLEAN NOT NULL DEFAULT TRUE,
-        manual_override BOOLEAN NOT NULL DEFAULT FALSE,
-        seed_version INTEGER NOT NULL DEFAULT 1,
-        created_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_live_channels_registry_active
-        ON live_channels_registry (enabled, category, dial);
-    `
-      },
-      {
-        id: "008_performance_indexes",
-        sql: `
-      CREATE INDEX IF NOT EXISTS idx_app_users_updated_at
-        ON app_users (updated_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_live_channels_registry_dial_id
-        ON live_channels_registry (dial ASC, id ASC);
-      CREATE INDEX IF NOT EXISTS idx_xtream_providers_created_at
-        ON xtream_providers (created_at ASC);
-      CREATE INDEX IF NOT EXISTS idx_app_kv_expires_not_null
-        ON app_kv_state (expires_at) WHERE expires_at IS NOT NULL;
-      CREATE INDEX IF NOT EXISTS idx_stream_interruptions_provider_created
-        ON stream_interruptions (provider_id, created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_catalog_index_tmdb_id
-        ON catalog_index_entries (tmdb_id) WHERE tmdb_id IS NOT NULL;
-    `
-      },
-      {
-        id: "009_recent_channels_and_resume",
-        sql: `
-      CREATE TABLE IF NOT EXISTS user_recent_channels (
-        uid TEXT NOT NULL,
-        channel_id TEXT NOT NULL,
-        channel_name TEXT NOT NULL DEFAULT '',
-        source_url TEXT NOT NULL DEFAULT '',
-        dial INTEGER,
-        logo_url TEXT,
-        watched_at BIGINT NOT NULL,
-        PRIMARY KEY (uid, channel_id)
-      );
-      CREATE INDEX IF NOT EXISTS idx_user_recent_channels_uid_watched
-        ON user_recent_channels (uid, watched_at DESC);
-      CREATE TABLE IF NOT EXISTS user_vod_resume (
-        uid TEXT NOT NULL,
-        item_id TEXT NOT NULL,
-        media_type TEXT NOT NULL DEFAULT 'movie',
-        tmdb_id INTEGER,
-        title TEXT NOT NULL DEFAULT '',
-        poster TEXT,
-        backdrop TEXT,
-        season INTEGER,
-        episode INTEGER,
-        resume_time_sec INTEGER NOT NULL DEFAULT 0,
-        duration_sec INTEGER NOT NULL DEFAULT 0,
-        device_kind TEXT,
-        updated_at BIGINT NOT NULL,
-        PRIMARY KEY (uid, item_id)
-      );
-      CREATE INDEX IF NOT EXISTS idx_user_vod_resume_uid_updated
-        ON user_vod_resume (uid, updated_at DESC);
-    `
-      },
-      {
-        id: "010_master_catalog_and_intelligence",
-        sql: `
-      CREATE TABLE IF NOT EXISTS providers (
-        id TEXT PRIMARY KEY,
-        kind TEXT NOT NULL DEFAULT 'xtream',
-        name TEXT NOT NULL,
-        base_url TEXT NOT NULL DEFAULT '',
-        accent_color TEXT NOT NULL DEFAULT '#8B5CF6',
-        enabled BOOLEAN NOT NULL DEFAULT TRUE,
-        max_concurrency INTEGER NOT NULL DEFAULT 6,
-        rate_limit_rpm INTEGER NOT NULL DEFAULT 120,
-        health_status TEXT NOT NULL DEFAULT 'unknown',
-        health_score REAL NOT NULL DEFAULT 75,
-        last_health_at BIGINT,
-        last_error TEXT,
-        credentials JSONB NOT NULL DEFAULT '{}'::jsonb,
-        manual_override BOOLEAN NOT NULL DEFAULT FALSE,
-        created_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL
-      );
-      ALTER TABLE IF EXISTS providers
-        ADD COLUMN IF NOT EXISTS max_concurrency INTEGER NOT NULL DEFAULT 6,
-        ADD COLUMN IF NOT EXISTS rate_limit_rpm INTEGER NOT NULL DEFAULT 120,
-        ADD COLUMN IF NOT EXISTS health_status TEXT NOT NULL DEFAULT 'unknown',
-        ADD COLUMN IF NOT EXISTS health_score REAL NOT NULL DEFAULT 75,
-        ADD COLUMN IF NOT EXISTS last_health_at BIGINT,
-        ADD COLUMN IF NOT EXISTS last_error TEXT,
-        ADD COLUMN IF NOT EXISTS credentials JSONB NOT NULL DEFAULT '{}'::jsonb;
-      CREATE INDEX IF NOT EXISTS idx_providers_enabled_health ON providers (enabled, health_score DESC);
-
-      CREATE TABLE IF NOT EXISTS channels (
-        id TEXT PRIMARY KEY,
-        external_id TEXT,
-        canonical_slug TEXT NOT NULL,
-        dedupe_hash TEXT NOT NULL,
-        dial INTEGER NOT NULL DEFAULT 999,
-        name TEXT NOT NULL,
-        short_mark TEXT NOT NULL DEFAULT 'TV',
-        brand_tone TEXT NOT NULL DEFAULT '#8B5CF6',
-        network TEXT NOT NULL DEFAULT 'RiffanTV',
-        category TEXT NOT NULL DEFAULT 'generalistas',
-        quality TEXT NOT NULL DEFAULT '1080p HD',
-        description TEXT NOT NULL DEFAULT '',
-        logo_url TEXT,
-        country_code TEXT,
-        source_hub TEXT,
-        priority_rank INTEGER NOT NULL DEFAULT 100,
-        priority_locked BOOLEAN NOT NULL DEFAULT FALSE,
-        manual_priority BOOLEAN NOT NULL DEFAULT FALSE,
-        enabled BOOLEAN NOT NULL DEFAULT TRUE,
-        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-        created_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL
-      );
-      ALTER TABLE IF EXISTS channels
-        ADD COLUMN IF NOT EXISTS external_id TEXT,
-        ADD COLUMN IF NOT EXISTS canonical_slug TEXT NOT NULL DEFAULT '',
-        ADD COLUMN IF NOT EXISTS dedupe_hash TEXT NOT NULL DEFAULT '',
-        ADD COLUMN IF NOT EXISTS priority_rank INTEGER NOT NULL DEFAULT 100,
-        ADD COLUMN IF NOT EXISTS priority_locked BOOLEAN NOT NULL DEFAULT FALSE,
-        ADD COLUMN IF NOT EXISTS manual_priority BOOLEAN NOT NULL DEFAULT FALSE,
-        ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb;
-      CREATE UNIQUE INDEX IF NOT EXISTS uq_channels_canonical_slug ON channels (canonical_slug);
-      CREATE INDEX IF NOT EXISTS idx_channels_dial_enabled ON channels (enabled, priority_rank ASC, dial ASC);
-      CREATE INDEX IF NOT EXISTS idx_channels_category_dial ON channels (category, dial ASC);
-      CREATE INDEX IF NOT EXISTS idx_channels_dedupe_hash ON channels (dedupe_hash);
-
-      CREATE TABLE IF NOT EXISTS movies (
-        id TEXT PRIMARY KEY,
-        external_id TEXT,
-        tmdb_id INTEGER,
-        canonical_slug TEXT NOT NULL,
-        dedupe_hash TEXT NOT NULL,
-        title TEXT NOT NULL,
-        original_title TEXT,
-        normalized_title TEXT NOT NULL,
-        year INTEGER,
-        overview TEXT NOT NULL DEFAULT '',
-        poster_url TEXT,
-        backdrop_url TEXT,
-        popularity REAL NOT NULL DEFAULT 0,
-        rating REAL NOT NULL DEFAULT 0,
-        runtime_min INTEGER,
-        genres JSONB NOT NULL DEFAULT '[]'::jsonb,
-        languages JSONB NOT NULL DEFAULT '[]'::jsonb,
-        audio_tracks JSONB NOT NULL DEFAULT '[]'::jsonb,
-        ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
-        is_active BOOLEAN NOT NULL DEFAULT TRUE,
-        merged_into_id TEXT,
-        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-        created_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL
-      );
-      ALTER TABLE IF EXISTS movies
-        ADD COLUMN IF NOT EXISTS normalized_title TEXT NOT NULL DEFAULT '',
-        ADD COLUMN IF NOT EXISTS ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
-        ADD COLUMN IF NOT EXISTS merged_into_id TEXT,
-        ADD COLUMN IF NOT EXISTS audio_tracks JSONB NOT NULL DEFAULT '[]'::jsonb;
-      CREATE UNIQUE INDEX IF NOT EXISTS uq_movies_canonical_slug ON movies (canonical_slug);
-      CREATE INDEX IF NOT EXISTS idx_movies_tmdb_id ON movies (tmdb_id) WHERE tmdb_id IS NOT NULL;
-      CREATE INDEX IF NOT EXISTS idx_movies_dedupe_hash ON movies (dedupe_hash);
-      CREATE INDEX IF NOT EXISTS idx_movies_active_popularity ON movies (is_active, popularity DESC, updated_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_movies_normalized_title ON movies (normalized_title);
-
-      CREATE TABLE IF NOT EXISTS series (
-        id TEXT PRIMARY KEY,
-        external_id TEXT,
-        tmdb_id INTEGER,
-        canonical_slug TEXT NOT NULL,
-        dedupe_hash TEXT NOT NULL,
-        title TEXT NOT NULL,
-        original_title TEXT,
-        normalized_title TEXT NOT NULL,
-        year INTEGER,
-        overview TEXT NOT NULL DEFAULT '',
-        poster_url TEXT,
-        backdrop_url TEXT,
-        popularity REAL NOT NULL DEFAULT 0,
-        rating REAL NOT NULL DEFAULT 0,
-        status TEXT NOT NULL DEFAULT 'returning',
-        genres JSONB NOT NULL DEFAULT '[]'::jsonb,
-        languages JSONB NOT NULL DEFAULT '[]'::jsonb,
-        ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
-        is_active BOOLEAN NOT NULL DEFAULT TRUE,
-        merged_into_id TEXT,
-        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-        created_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL
-      );
-      ALTER TABLE IF EXISTS series
-        ADD COLUMN IF NOT EXISTS normalized_title TEXT NOT NULL DEFAULT '',
-        ADD COLUMN IF NOT EXISTS ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
-        ADD COLUMN IF NOT EXISTS merged_into_id TEXT;
-      CREATE UNIQUE INDEX IF NOT EXISTS uq_series_canonical_slug ON series (canonical_slug);
-      CREATE INDEX IF NOT EXISTS idx_series_tmdb_id ON series (tmdb_id) WHERE tmdb_id IS NOT NULL;
-      CREATE INDEX IF NOT EXISTS idx_series_dedupe_hash ON series (dedupe_hash);
-      CREATE INDEX IF NOT EXISTS idx_series_active_popularity ON series (is_active, popularity DESC, updated_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_series_normalized_title ON series (normalized_title);
-
-      CREATE TABLE IF NOT EXISTS seasons (
-        id TEXT PRIMARY KEY,
-        series_id TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
-        season_number INTEGER NOT NULL,
-        title TEXT NOT NULL DEFAULT '',
-        overview TEXT NOT NULL DEFAULT '',
-        poster_url TEXT,
-        air_date TEXT,
-        episode_count INTEGER NOT NULL DEFAULT 0,
-        created_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL,
-        UNIQUE (series_id, season_number)
-      );
-      CREATE INDEX IF NOT EXISTS idx_seasons_series_num ON seasons (series_id, season_number ASC);
-
-      CREATE TABLE IF NOT EXISTS episodes (
-        id TEXT PRIMARY KEY,
-        series_id TEXT NOT NULL REFERENCES series(id) ON DELETE CASCADE,
-        season_id TEXT NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
-        external_id TEXT,
-        season_number INTEGER NOT NULL,
-        episode_number INTEGER NOT NULL,
-        title TEXT NOT NULL,
-        overview TEXT NOT NULL DEFAULT '',
-        still_url TEXT,
-        runtime_min INTEGER,
-        air_date TEXT,
-        languages JSONB NOT NULL DEFAULT '[]'::jsonb,
-        is_active BOOLEAN NOT NULL DEFAULT TRUE,
-        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-        created_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL,
-        UNIQUE (series_id, season_number, episode_number)
-      );
-      CREATE INDEX IF NOT EXISTS idx_episodes_series_season_ep ON episodes (series_id, season_number ASC, episode_number ASC);
-      CREATE INDEX IF NOT EXISTS idx_episodes_season_id ON episodes (season_id);
-
-      CREATE TABLE IF NOT EXISTS stream_sources (
-        id TEXT PRIMARY KEY,
-        entity_type TEXT NOT NULL,
-        entity_id TEXT NOT NULL,
-        channel_id TEXT REFERENCES channels(id) ON DELETE CASCADE,
-        movie_id TEXT REFERENCES movies(id) ON DELETE CASCADE,
-        episode_id TEXT REFERENCES episodes(id) ON DELETE CASCADE,
-        provider_id TEXT REFERENCES providers(id) ON DELETE SET NULL,
-        external_id TEXT,
-        source_hash TEXT NOT NULL,
-        protocol TEXT NOT NULL DEFAULT 'hls',
-        source_url TEXT NOT NULL,
-        label TEXT NOT NULL DEFAULT 'HD',
-        lang TEXT NOT NULL DEFAULT 'ES',
-        quality TEXT NOT NULL DEFAULT '1080p',
-        resolution_height INTEGER,
-        video_codec TEXT,
-        audio_codec TEXT,
-        drm_type TEXT NOT NULL DEFAULT 'none',
-        headers JSONB NOT NULL DEFAULT '{}'::jsonb,
-        token_ttl_sec INTEGER,
-        token_expires_at BIGINT,
-        priority_mode TEXT NOT NULL DEFAULT 'auto',
-        manual_priority INTEGER NOT NULL DEFAULT 100,
-        priority_locked BOOLEAN NOT NULL DEFAULT FALSE,
-        is_active BOOLEAN NOT NULL DEFAULT TRUE,
-        created_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL
-      );
-      ALTER TABLE IF EXISTS stream_sources
-        ADD COLUMN IF NOT EXISTS priority_mode TEXT NOT NULL DEFAULT 'auto',
-        ADD COLUMN IF NOT EXISTS manual_priority INTEGER NOT NULL DEFAULT 100,
-        ADD COLUMN IF NOT EXISTS priority_locked BOOLEAN NOT NULL DEFAULT FALSE,
-        ADD COLUMN IF NOT EXISTS token_ttl_sec INTEGER,
-        ADD COLUMN IF NOT EXISTS token_expires_at BIGINT;
-      CREATE UNIQUE INDEX IF NOT EXISTS uq_stream_sources_entity_hash ON stream_sources (entity_type, entity_id, source_hash);
-      CREATE INDEX IF NOT EXISTS idx_stream_sources_entity_active ON stream_sources (entity_type, entity_id, is_active, manual_priority ASC);
-      CREATE INDEX IF NOT EXISTS idx_stream_sources_channel_active ON stream_sources (channel_id, is_active) WHERE channel_id IS NOT NULL;
-      CREATE INDEX IF NOT EXISTS idx_stream_sources_provider ON stream_sources (provider_id, is_active);
-
-      CREATE TABLE IF NOT EXISTS stream_health (
-        source_id TEXT PRIMARY KEY REFERENCES stream_sources(id) ON DELETE CASCADE,
-        status TEXT NOT NULL DEFAULT 'unknown',
-        health_score REAL NOT NULL DEFAULT 50,
-        ttff_ms INTEGER,
-        latency_ms INTEGER,
-        success_rate REAL NOT NULL DEFAULT 1,
-        success_count INTEGER NOT NULL DEFAULT 0,
-        fail_count INTEGER NOT NULL DEFAULT 0,
-        recent_errors INTEGER NOT NULL DEFAULT 0,
-        stability_score REAL NOT NULL DEFAULT 80,
-        resolution_width INTEGER,
-        resolution_height INTEGER,
-        video_codec TEXT,
-        audio_codec TEXT,
-        audio_only BOOLEAN NOT NULL DEFAULT FALSE,
-        device_compat JSONB NOT NULL DEFAULT '{"web":true,"apk":true,"tv-es5":true,"tizen":true,"lg":true}'::jsonb,
-        last_http_status INTEGER,
-        last_error TEXT,
-        checked_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_stream_health_score ON stream_health (status, health_score DESC, checked_at DESC);
-
-      CREATE TABLE IF NOT EXISTS sports_events (
-        id TEXT PRIMARY KEY,
-        external_id TEXT,
-        canonical_slug TEXT NOT NULL,
-        dedupe_hash TEXT NOT NULL,
-        sport TEXT NOT NULL DEFAULT 'football',
-        competition TEXT NOT NULL DEFAULT '',
-        competition_normalized TEXT NOT NULL DEFAULT '',
-        home_team TEXT NOT NULL DEFAULT '',
-        away_team TEXT NOT NULL DEFAULT '',
-        title TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'scheduled',
-        score_home INTEGER,
-        score_away INTEGER,
-        match_minute TEXT,
-        start_time BIGINT NOT NULL,
-        end_time BIGINT,
-        ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
-        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-        created_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL
-      );
-      CREATE UNIQUE INDEX IF NOT EXISTS uq_sports_events_slug ON sports_events (canonical_slug);
-      CREATE INDEX IF NOT EXISTS idx_sports_events_status_time ON sports_events (status, start_time ASC);
-      CREATE INDEX IF NOT EXISTS idx_sports_events_dedupe ON sports_events (dedupe_hash);
-
-      CREATE TABLE IF NOT EXISTS event_channels (
-        event_id TEXT NOT NULL REFERENCES sports_events(id) ON DELETE CASCADE,
-        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
-        priority_rank INTEGER NOT NULL DEFAULT 50,
-        manual_pinned BOOLEAN NOT NULL DEFAULT FALSE,
-        confidence REAL NOT NULL DEFAULT 0.8,
-        match_reason TEXT NOT NULL DEFAULT '',
-        updated_at BIGINT NOT NULL,
-        PRIMARY KEY (event_id, channel_id)
-      );
-      CREATE INDEX IF NOT EXISTS idx_event_channels_event_prio ON event_channels (event_id, manual_pinned DESC, priority_rank ASC);
-      CREATE INDEX IF NOT EXISTS idx_event_channels_channel ON event_channels (channel_id);
-
-      CREATE TABLE IF NOT EXISTS epg_programs (
-        id TEXT PRIMARY KEY,
-        channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
-        external_id TEXT,
-        title TEXT NOT NULL,
-        subtitle TEXT,
-        description TEXT,
-        category TEXT,
-        icon_url TEXT,
-        is_live_sport BOOLEAN NOT NULL DEFAULT FALSE,
-        start_time BIGINT NOT NULL,
-        end_time BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_epg_programs_channel_window ON epg_programs (channel_id, start_time ASC, end_time ASC);
-      CREATE INDEX IF NOT EXISTS idx_epg_programs_end_time ON epg_programs (end_time DESC);
-
-      CREATE TABLE IF NOT EXISTS playback_history (
-        uid TEXT NOT NULL,
-        item_id TEXT NOT NULL,
-        media_type TEXT NOT NULL DEFAULT 'movie',
-        movie_id TEXT,
-        series_id TEXT,
-        episode_id TEXT,
-        channel_id TEXT,
-        tmdb_id INTEGER,
-        title TEXT NOT NULL DEFAULT '',
-        poster_url TEXT,
-        backdrop_url TEXT,
-        season_number INTEGER,
-        episode_number INTEGER,
-        resume_time_sec INTEGER NOT NULL DEFAULT 0,
-        duration_sec INTEGER NOT NULL DEFAULT 0,
-        progress_pct REAL NOT NULL DEFAULT 0,
-        device_kind TEXT,
-        watched_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL,
-        PRIMARY KEY (uid, item_id)
-      );
-      CREATE INDEX IF NOT EXISTS idx_playback_history_uid_updated ON playback_history (uid, updated_at DESC);
-
-      CREATE TABLE IF NOT EXISTS user_favorites (
-        uid TEXT NOT NULL,
-        entity_type TEXT NOT NULL,
-        entity_id TEXT NOT NULL,
-        title TEXT NOT NULL DEFAULT '',
-        poster_url TEXT,
-        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-        created_at BIGINT NOT NULL,
-        PRIMARY KEY (uid, entity_type, entity_id)
-      );
-      CREATE INDEX IF NOT EXISTS idx_user_favorites_uid_created ON user_favorites (uid, created_at DESC);
-
-      CREATE TABLE IF NOT EXISTS playback_metrics (
-        id BIGSERIAL PRIMARY KEY,
-        sample_id TEXT NOT NULL,
-        uid TEXT,
-        platform TEXT NOT NULL DEFAULT 'web',
-        device_profile TEXT NOT NULL DEFAULT 'web',
-        vertical TEXT NOT NULL DEFAULT 'tv',
-        entity_type TEXT NOT NULL DEFAULT 'channel',
-        entity_id TEXT,
-        channel_id TEXT,
-        source_id TEXT,
-        source_url TEXT,
-        ttff_ms INTEGER NOT NULL DEFAULT 0,
-        startup_ms INTEGER NOT NULL DEFAULT 0,
-        rebuffer_count INTEGER NOT NULL DEFAULT 0,
-        rebuffer_ms INTEGER NOT NULL DEFAULT 0,
-        bitrate_kbps INTEGER,
-        resolution TEXT,
-        failover_used BOOLEAN NOT NULL DEFAULT FALSE,
-        failed BOOLEAN NOT NULL DEFAULT FALSE,
-        error_code TEXT,
-        created_at BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_playback_metrics_created ON playback_metrics (created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_playback_metrics_source_created ON playback_metrics (source_id, created_at DESC) WHERE source_id IS NOT NULL;
-      CREATE INDEX IF NOT EXISTS idx_playback_metrics_platform_created ON playback_metrics (platform, created_at DESC);
-    `
-      },
-      {
-        id: "011_sports_editorial_standings_and_insights",
-        sql: `
-      CREATE TABLE IF NOT EXISTS sports_standings (
-        league_slug TEXT PRIMARY KEY,
-        league_name TEXT NOT NULL,
-        season TEXT NOT NULL DEFAULT '2025-26',
-        rows_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-        legend_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-        updated_at BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_sports_standings_updated ON sports_standings (updated_at DESC);
-
-      CREATE TABLE IF NOT EXISTS sports_news (
-        id TEXT PRIMARY KEY,
-        slug TEXT NOT NULL UNIQUE,
-        category TEXT NOT NULL DEFAULT 'news',
-        league_slug TEXT NOT NULL DEFAULT 'all',
-        title TEXT NOT NULL,
-        summary TEXT NOT NULL DEFAULT '',
-        body TEXT NOT NULL DEFAULT '',
-        image_url TEXT,
-        source_name TEXT NOT NULL DEFAULT 'RiffanTV Deportes',
-        source_url TEXT,
-        tags JSONB NOT NULL DEFAULT '[]'::jsonb,
-        ai_enriched BOOLEAN NOT NULL DEFAULT FALSE,
-        published_at BIGINT NOT NULL,
-        updated_at BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_sports_news_league_pub ON sports_news (league_slug, published_at DESC);
-
-      CREATE TABLE IF NOT EXISTS sports_match_insights (
-        event_id TEXT PRIMARY KEY,
-        league_slug TEXT NOT NULL DEFAULT '',
-        home_team TEXT NOT NULL DEFAULT '',
-        away_team TEXT NOT NULL DEFAULT '',
-        h2h_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-        form_json JSONB NOT NULL DEFAULT '{}'::jsonb,
-        lineups_json JSONB NOT NULL DEFAULT '{}'::jsonb,
-        stats_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-        momentum_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-        facts_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-        updated_at BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_sports_match_insights_updated ON sports_match_insights (updated_at DESC);
-    `
-      },
-      {
-        id: "012_search_trgm_indexes",
-        sql: `
-      CREATE INDEX IF NOT EXISTS idx_movies_title_lower ON movies (lower(title));
-      CREATE INDEX IF NOT EXISTS idx_movies_orig_title_lower ON movies (lower(original_title));
-      CREATE INDEX IF NOT EXISTS idx_series_title_lower ON series (lower(title));
-      CREATE INDEX IF NOT EXISTS idx_series_orig_title_lower ON series (lower(original_title));
-      CREATE INDEX IF NOT EXISTS idx_channels_name_lower ON channels (lower(name));
-      CREATE INDEX IF NOT EXISTS idx_sports_events_teams_lower ON sports_events (lower(home_team), lower(away_team));
-      DO $$
-      BEGIN
-        CREATE EXTENSION IF NOT EXISTS pg_trgm;
-        CREATE INDEX IF NOT EXISTS idx_movies_title_trgm ON movies USING gin (title gin_trgm_ops);
-        CREATE INDEX IF NOT EXISTS idx_movies_orig_title_trgm ON movies USING gin (original_title gin_trgm_ops);
-        CREATE INDEX IF NOT EXISTS idx_series_title_trgm ON series USING gin (title gin_trgm_ops);
-        CREATE INDEX IF NOT EXISTS idx_series_orig_title_trgm ON series USING gin (original_title gin_trgm_ops);
-        CREATE INDEX IF NOT EXISTS idx_channels_name_trgm ON channels USING gin (name gin_trgm_ops);
-        CREATE INDEX IF NOT EXISTS idx_sports_events_title_trgm ON sports_events USING gin (title gin_trgm_ops);
-      EXCEPTION WHEN OTHERS THEN
-        NULL;
-      END
-      $$;
-    `
-      },
-      {
-        id: "013_compat_schema_migrations_and_metrics_indexes",
-        sql: `
-      CREATE TABLE IF NOT EXISTS schema_migrations (
-        id TEXT PRIMARY KEY,
-        applied_at BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_playback_metrics_sample_id ON playback_metrics (sample_id);
-      INSERT INTO schema_migrations (id, applied_at)
-      SELECT id, applied_at FROM riffan_schema_migrations
-      ON CONFLICT (id) DO NOTHING;
-    `
-      },
-      {
-        id: "014_playback_diagnostic_traces_and_reports",
-        sql: `
-      CREATE TABLE IF NOT EXISTS playback_diagnostic_traces (
-        trace_id TEXT PRIMARY KEY,
-        started_at_iso TEXT NOT NULL,
-        received_at_ms BIGINT NOT NULL,
-        session_stage TEXT NOT NULL DEFAULT 'final',
-        outcome TEXT NOT NULL DEFAULT 'playing',
-        content_type TEXT NOT NULL DEFAULT 'live',
-        trigger TEXT NOT NULL DEFAULT 'unknown',
-        channel_id TEXT,
-        title TEXT NOT NULL,
-        platform TEXT NOT NULL DEFAULT 'web',
-        route_mode TEXT,
-        turbo_edge BOOLEAN NOT NULL DEFAULT FALSE,
-        turbo_cache TEXT,
-        source_host TEXT,
-        ttff_from_click_ms INTEGER,
-        first_presented_frame_ms INTEGER,
-        manifest_load_ms INTEGER,
-        first_frag_load_ms INTEGER,
-        rebuffer_count INTEGER NOT NULL DEFAULT 0,
-        total_rebuffer_ms INTEGER NOT NULL DEFAULT 0,
-        failover_count INTEGER NOT NULL DEFAULT 0,
-        error_count INTEGER NOT NULL DEFAULT 0,
-        failure_reason TEXT,
-        resolution TEXT,
-        payload_json JSONB NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_pb_diag_traces_received ON playback_diagnostic_traces (received_at_ms DESC);
-      CREATE INDEX IF NOT EXISTS idx_pb_diag_traces_outcome ON playback_diagnostic_traces (outcome, received_at_ms DESC);
-      CREATE INDEX IF NOT EXISTS idx_pb_diag_traces_title ON playback_diagnostic_traces (lower(title), received_at_ms DESC);
-
-      CREATE TABLE IF NOT EXISTS playback_diagnostic_reports (
-        id TEXT PRIMARY KEY,
-        trigger_type TEXT NOT NULL DEFAULT 'auto-hourly',
-        window_hours INTEGER NOT NULL DEFAULT 24,
-        total_traces INTEGER NOT NULL DEFAULT 0,
-        playing_traces INTEGER NOT NULL DEFAULT 0,
-        failed_traces INTEGER NOT NULL DEFAULT 0,
-        p50_ttff_ms INTEGER,
-        p90_ttff_ms INTEGER,
-        p95_ttff_ms INTEGER,
-        p50_first_frame_ms INTEGER,
-        traces_with_failover INTEGER NOT NULL DEFAULT 0,
-        traces_with_rebuffer INTEGER NOT NULL DEFAULT 0,
-        summary_json JSONB NOT NULL,
-        markdown_report TEXT NOT NULL,
-        created_at_ms BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_pb_diag_reports_created ON playback_diagnostic_reports (created_at_ms DESC);
-    `
-      },
-      {
-        id: "015_deploy_signal_audits",
-        sql: `
-      CREATE TABLE IF NOT EXISTS deploy_signal_audits (
-        id TEXT PRIMARY KEY,
-        deploy_id TEXT NOT NULL,
-        trigger_type TEXT NOT NULL DEFAULT 'post-deploy',
-        scope TEXT NOT NULL DEFAULT 'tdt+football',
-        status TEXT NOT NULL DEFAULT 'completed',
-        started_at_ms BIGINT NOT NULL,
-        finished_at_ms BIGINT,
-        duration_ms INTEGER,
-        channels_total INTEGER NOT NULL DEFAULT 0,
-        channels_playable INTEGER NOT NULL DEFAULT 0,
-        channels_degraded INTEGER NOT NULL DEFAULT 0,
-        channels_down INTEGER NOT NULL DEFAULT 0,
-        tracks_total INTEGER NOT NULL DEFAULT 0,
-        tracks_up INTEGER NOT NULL DEFAULT 0,
-        tracks_degraded INTEGER NOT NULL DEFAULT 0,
-        tracks_down INTEGER NOT NULL DEFAULT 0,
-        p50_manifest_ms INTEGER,
-        p95_manifest_ms INTEGER,
-        p50_segment_ms INTEGER,
-        p95_segment_ms INTEGER,
-        better_alternatives INTEGER NOT NULL DEFAULT 0,
-        provider_summary_json JSONB NOT NULL DEFAULT '{}'::jsonb,
-        group_summary_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-        diff_vs_prev_json JSONB NOT NULL DEFAULT '{}'::jsonb,
-        user_correlation_json JSONB NOT NULL DEFAULT '[]'::jsonb,
-        markdown_report TEXT NOT NULL DEFAULT '',
-        created_at_ms BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_deploy_signal_audits_created ON deploy_signal_audits (created_at_ms DESC);
-      CREATE INDEX IF NOT EXISTS idx_deploy_signal_audits_deploy ON deploy_signal_audits (deploy_id, trigger_type, created_at_ms DESC);
-
-      CREATE TABLE IF NOT EXISTS deploy_signal_audit_tracks (
-        audit_id TEXT NOT NULL REFERENCES deploy_signal_audits(id) ON DELETE CASCADE,
-        channel_id TEXT NOT NULL,
-        channel_name TEXT NOT NULL,
-        channel_group TEXT NOT NULL,
-        provider_id TEXT NOT NULL,
-        track_label TEXT NOT NULL,
-        source_url TEXT NOT NULL,
-        is_current_primary BOOLEAN NOT NULL DEFAULT FALSE,
-        recommended_rank INTEGER NOT NULL DEFAULT 0,
-        score INTEGER NOT NULL DEFAULT 0,
-        status TEXT NOT NULL DEFAULT 'unknown',
-        http_status INTEGER,
-        failure_stage TEXT NOT NULL DEFAULT 'none',
-        failure_reason TEXT,
-        manifest_ms INTEGER,
-        segment_ms INTEGER,
-        throughput_kbps INTEGER,
-        estimated_bitrate_kbps INTEGER,
-        buffer_margin_ratio REAL,
-        video_codec TEXT,
-        audio_codec TEXT,
-        needs_remux BOOLEAN NOT NULL DEFAULT FALSE,
-        container_valid BOOLEAN,
-        historical_cuts INTEGER NOT NULL DEFAULT 0,
-        measured_at_ms BIGINT NOT NULL,
-        PRIMARY KEY (audit_id, channel_id, source_url)
-      );
-      CREATE INDEX IF NOT EXISTS idx_deploy_audit_tracks_group_status ON deploy_signal_audit_tracks (audit_id, channel_group, status);
-      CREATE INDEX IF NOT EXISTS idx_deploy_audit_tracks_channel_time ON deploy_signal_audit_tracks (channel_id, measured_at_ms DESC);
-    `
-      },
-      {
-        id: "016_signal_learning_intelligence",
-        sql: `
-      CREATE TABLE IF NOT EXISTS signal_learning_state (
-        domain TEXT NOT NULL,
-        entity_type TEXT NOT NULL,
-        entity_key TEXT NOT NULL,
-        context_bucket TEXT NOT NULL DEFAULT 'global',
-        alpha_ok REAL NOT NULL DEFAULT 0,
-        beta_fail REAL NOT NULL DEFAULT 0,
-        ewma_fast_ms INTEGER NOT NULL DEFAULT 350,
-        ewma_slow_ms INTEGER NOT NULL DEFAULT 350,
-        p95_ms INTEGER NOT NULL DEFAULT 350,
-        consecutive_fails INTEGER NOT NULL DEFAULT 0,
-        total_ok INTEGER NOT NULL DEFAULT 0,
-        total_fail INTEGER NOT NULL DEFAULT 0,
-        cooldown_until_ms BIGINT NOT NULL DEFAULT 0,
-        backoff_level INTEGER NOT NULL DEFAULT 0,
-        last_error_class TEXT NOT NULL DEFAULT 'none',
-        last_success_at_ms BIGINT NOT NULL DEFAULT 0,
-        last_failure_at_ms BIGINT NOT NULL DEFAULT 0,
-        learned_score INTEGER NOT NULL DEFAULT 50,
-        updated_at_ms BIGINT NOT NULL,
-        PRIMARY KEY (domain, entity_type, entity_key, context_bucket)
-      );
-      CREATE INDEX IF NOT EXISTS idx_signal_learning_state_updated ON signal_learning_state (updated_at_ms DESC);
-      CREATE INDEX IF NOT EXISTS idx_signal_learning_state_score ON signal_learning_state (domain, entity_type, learned_score DESC);
-
-      CREATE TABLE IF NOT EXISTS signal_learning_events (
-        id BIGSERIAL PRIMARY KEY,
-        source TEXT NOT NULL DEFAULT 'runtime',
-        domain TEXT NOT NULL,
-        entity_type TEXT NOT NULL,
-        entity_key TEXT NOT NULL,
-        phase TEXT NOT NULL DEFAULT 'default',
-        ok BOOLEAN NOT NULL,
-        latency_ms INTEGER NOT NULL DEFAULT 0,
-        http_status INTEGER,
-        error_class TEXT NOT NULL DEFAULT 'none',
-        deploy_id TEXT NOT NULL DEFAULT 'runtime',
-        context_bucket TEXT NOT NULL DEFAULT 'global',
-        created_at_ms BIGINT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_signal_learning_events_created ON signal_learning_events (created_at_ms DESC);
-      CREATE INDEX IF NOT EXISTS idx_signal_learning_events_entity ON signal_learning_events (domain, entity_type, entity_key, created_at_ms DESC);
-
-      CREATE TABLE IF NOT EXISTS vod_identity_memory (
-        media_type TEXT NOT NULL,
-        tmdb_id TEXT NOT NULL,
-        source_family TEXT NOT NULL,
-        canonical_url TEXT NOT NULL,
-        slug TEXT NOT NULL DEFAULT '',
-        verified_langs JSONB NOT NULL DEFAULT '[]'::jsonb,
-        ok_count INTEGER NOT NULL DEFAULT 0,
-        fail_count INTEGER NOT NULL DEFAULT 0,
-        consecutive_fails INTEGER NOT NULL DEFAULT 0,
-        last_verified_at_ms BIGINT NOT NULL DEFAULT 0,
-        updated_at_ms BIGINT NOT NULL,
-        PRIMARY KEY (media_type, tmdb_id, source_family)
-      );
-      CREATE INDEX IF NOT EXISTS idx_vod_identity_memory_updated ON vod_identity_memory (updated_at_ms DESC);
-    `
-      }
-    ];
-    sharedPool = null;
-    ready2 = false;
-    closing = false;
-    migrationsApplied = 0;
-    lastMigrationAt = null;
-    lastError2 = null;
-    totalQueries = 0;
-    failedQueries = 0;
-    lastQueryLatencyMs = null;
-    schemaRepairInFlight = null;
-    verifiedSchemaPools = /* @__PURE__ */ new WeakSet();
-    REQUIRED_CORE_TABLES = [
-      "app_users",
-      "user_sync_state",
-      "cine_studio_projects",
-      "app_kv_state",
-      "server_metrics_samples",
-      "stream_interruptions",
-      "xtream_providers",
-      "xtream_catalog_cache",
-      "qoe_metrics",
-      "channel_health_snapshots",
-      "catalog_index_entries",
-      "admin_audit_events",
-      "live_channels_registry",
-      "providers",
-      "channels",
-      "movies",
-      "series",
-      "seasons",
-      "episodes",
-      "stream_sources",
-      "stream_health",
-      "sports_events",
-      "event_channels",
-      "epg_programs",
-      "playback_history",
-      "user_favorites",
-      "playback_metrics",
-      "sports_standings",
-      "sports_news",
-      "sports_match_insights"
-    ];
-  }
-});
-
-// server/services/signalLearningEngine.ts
-function isNonPenalizingErrorClass(errClass) {
-  return errClass === "none" || errClass === "item_not_found_404" || errClass === "viewer_active_slot_busy" || errClass === "client_abort";
-}
-function classifySignalError(opts) {
-  const msg = String(opts.errorMessage || "").toLowerCase();
-  const html = String(opts.htmlSnippet || "").slice(0, 1600).toLowerCase();
-  const status = typeof opts.httpStatus === "number" && Number.isFinite(opts.httpStatus) ? opts.httpStatus : 0;
-  if (/viewer_active|slot_busy|active_viewer/.test(msg)) {
-    return "viewer_active_slot_busy";
-  }
-  if (/client_abort|aborted_by_user|tab_background|offline/.test(msg)) {
-    return "client_abort";
-  }
-  if (/just a moment|cf-mitigated|challenges\.cloudflare\.com|turnstile|attention required|ddos-guard/.test(html) || /cloudflare|waf_challenge|turnstile/.test(msg)) {
-    return "waf_cloudflare_challenge";
-  }
-  if (status === 404 || /path_not_found|not_found|no_episode|page not found|página no encontrada|404 - movidy/.test(msg) || /<title>\s*404|p[áa]gina no encontrada|page not found/.test(html)) {
-    return "item_not_found_404";
-  }
-  if (/geo_blocked|geo_or_token|countries are not allowed|not available in your country/.test(msg + " " + html)) {
-    return "geo_blocked_403";
-  }
-  if (status === 401 || status === 403 || status === 512 || /http_401|http_403|http_512|forbidden|unauthorized/.test(msg)) {
-    return "http_401_403_slot";
-  }
-  if (/audio_only|no_video_track|hevc_unsupported/.test(msg)) {
-    return "codec_audio_only";
-  }
-  if (/decoder|mediasource|media_err_decode|mkv_remux/.test(msg)) {
-    return "client_decoder_error";
-  }
-  if (/unpack_failed|host_unpack|no_m3u8_found/.test(msg)) {
-    return "host_unpack_broken";
-  }
-  if (/invalid_manifest|not_extm3u|html_instead_of_m3u8|invalid_segment_html/.test(msg)) {
-    return "manifest_invalid";
-  }
-  if (status >= 500 || /http_50[0-9]|bad gateway|service unavailable/.test(msg)) {
-    return "upstream_5xx";
-  }
-  if (/timeout|timed out|abort|etimedout|deadline/.test(msg)) {
-    return "timeout";
-  }
-  if (msg || status >= 400) {
-    return "network_error";
-  }
-  return "none";
-}
-function computeDecayedBeta(alphaOk, betaFail, elapsedMs, halfLifeMs = FAST_DECAY_HALF_LIFE_MS) {
-  if (elapsedMs <= 0 || halfLifeMs <= 0) {
-    return { alphaOk: Math.max(0, alphaOk), betaFail: Math.max(0, betaFail) };
-  }
-  const decay = Math.pow(0.5, elapsedMs / halfLifeMs);
-  return {
-    alphaOk: Math.max(0, alphaOk * decay),
-    betaFail: Math.max(0, betaFail * decay)
-  };
-}
-function computeWilsonLowerBound(ok, total, z2 = 1.645) {
-  if (total <= 0) return 0.5;
-  const p = Math.max(0, Math.min(1, ok / total));
-  const z22 = z2 * z2;
-  const denom = 1 + z22 / total;
-  const center = p + z22 / (2 * total);
-  const spread = z2 * Math.sqrt((p * (1 - p) + z22 / (4 * total)) / total);
-  return Math.max(0, Math.min(1, (center - spread) / denom));
-}
-function computeExponentialBackoffMs(backoffLevel) {
-  const idx = Math.max(0, Math.min(BACKOFF_STEPS_MS.length - 1, Math.trunc(backoffLevel)));
-  return BACKOFF_STEPS_MS[idx];
-}
-function computeLearnedScore(params) {
-  const total = params.alphaOk + params.betaFail;
-  const posteriorMean = (params.alphaOk + 1.5) / (total + 3);
-  const wilson = total >= 3 ? computeWilsonLowerBound(params.alphaOk, total) : posteriorMean * 0.9;
-  const reliabilityScore = (posteriorMean * 0.55 + wilson * 0.45) * 75;
-  const latRef = Math.max(50, params.ewmaFastMs || 500);
-  const latencyBonus = latRef <= 350 ? 25 : latRef <= 900 ? 22 : latRef <= 1800 ? 16 : latRef <= 3200 ? 10 : 4;
-  const congestionPenalty = params.ewmaSlowMs >= 150 && params.ewmaFastMs > params.ewmaSlowMs * 2.2 ? 12 : 0;
-  const streakPenalty = Math.min(45, params.consecutiveFails * 11);
-  const cooldownPenalty = params.cooldownActive ? 35 : 0;
-  return Math.max(
-    0,
-    Math.min(100, Math.round(reliabilityScore + latencyBonus - congestionPenalty - streakPenalty - cooldownPenalty))
-  );
-}
-function inferLiveContextBucket(nowMs = Date.now()) {
-  const d = new Date(nowMs);
-  const utcHour = d.getUTCHours();
-  const day = d.getUTCDay();
-  const isWeekendAfternoonOrEvening = (day === 0 || day === 6) && utcHour >= 12 && utcHour <= 22;
-  const isWeekdayFootballPrime = utcHour >= 17 && utcHour <= 22;
-  return isWeekendAfternoonOrEvening || isWeekdayFootballPrime ? "matchday_peak" : "off_peak";
-}
-function makeStateKey(domain, entityType, entityKey, contextBucket) {
-  return `${domain}|${entityType}|${entityKey.toLowerCase()}|${contextBucket}`;
-}
-function pushBoundedRing(map, key, value) {
-  let ring = map.get(key);
-  if (!ring) {
-    if (map.size >= MAX_ENTITY_STATES) {
-      const oldest = map.keys().next().value;
-      if (oldest) map.delete(oldest);
-    }
-    ring = [];
-    map.set(key, ring);
-  }
-  ring.push(value);
-  if (ring.length > LATENCY_WINDOW_SIZE) {
-    ring.shift();
-  }
-  return ring;
-}
-function computePercentile(values, p) {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const idx = Math.min(sorted.length - 1, Math.max(0, Math.floor(sorted.length * p)));
-  return Math.round(sorted[idx]);
-}
-function isGlobalOutageFreezeActive(nowMs = Date.now()) {
-  const cutoff = nowMs - GLOBAL_OUTAGE_WINDOW_MS;
-  while (outageWindow.length > 0 && outageWindow[0].ts < cutoff) {
-    outageWindow.shift();
-  }
-  if (outageWindow.length < GLOBAL_OUTAGE_MIN_ENTITIES) return false;
-  const entityOutcome = /* @__PURE__ */ new Map();
-  for (const s of outageWindow) {
-    const prev = entityOutcome.get(s.entityKey);
-    entityOutcome.set(s.entityKey, Boolean(prev || s.ok));
-  }
-  if (entityOutcome.size < GLOBAL_OUTAGE_MIN_ENTITIES) return false;
-  let failedEntities = 0;
-  for (const ok of entityOutcome.values()) {
-    if (!ok) failedEntities += 1;
-  }
-  return failedEntities / entityOutcome.size >= GLOBAL_OUTAGE_FAIL_RATIO;
-}
-function scheduleFlush() {
-  if (process.env.NODE_ENV === "test" || process.env.VITEST) return;
-  if (flushTimer) return;
-  flushTimer = setTimeout(() => {
-    flushTimer = null;
-    void flushSignalLearningToPersistence().catch((err) => {
-      logger.debug({ err }, "signal_learning_flush_failed");
-    });
-  }, 6e3);
-  flushTimer.unref?.();
-}
-function recordSignalOutcome(input) {
-  const cleanKey = String(input.entityKey || "").trim().toLowerCase().slice(0, 240);
-  if (!cleanKey) return null;
-  const nowMs = input.nowMs ?? Date.now();
-  const contextBucket = input.contextBucket || "global";
-  const errClass = input.ok ? "none" : input.errorClass || classifySignalError({
-    httpStatus: input.httpStatus,
-    errorMessage: input.errorMessage,
-    htmlSnippet: input.htmlSnippet
-  });
-  const latencyMs = Math.max(
-    10,
-    Math.min(3e4, Math.round(Number.isFinite(input.latencyMs) ? Number(input.latencyMs) : 350))
-  );
-  const weight = Math.max(0.25, Math.min(4, Number.isFinite(input.weight) ? Number(input.weight) : 1));
-  if (input.domain === "vod" && input.ok && input.entityType === "vod_extractor") {
-    pushBoundedRing(vodFamilyLatencyRingMap, cleanKey, latencyMs);
-  }
-  if (input.ok || !isNonPenalizingErrorClass(errClass)) {
-    const outageKey = input.entityType === "vod_mirror" && cleanKey.includes(":") ? `${input.domain}:vod_mirror:${cleanKey.split(":")[0]}` : `${input.domain}:${input.entityType}:${cleanKey}`;
-    outageWindow.push({ entityKey: outageKey, ok: input.ok, ts: nowMs });
-    if (outageWindow.length > 400) outageWindow.shift();
-  }
-  const stateKey = makeStateKey(input.domain, input.entityType, cleanKey, contextBucket);
-  const prev = entityStateMap.get(stateKey);
-  if (!input.ok && isNonPenalizingErrorClass(errClass)) {
-    if (prev) return prev;
-    return null;
-  }
-  const decayed = prev ? computeDecayedBeta(prev.alphaOk, prev.betaFail, Math.max(0, nowMs - prev.updatedAtMs)) : { alphaOk: 0, betaFail: 0 };
-  const freezeActive = !input.ok && isGlobalOutageFreezeActive(nowMs);
-  let nextAlpha = decayed.alphaOk;
-  let nextBeta = decayed.betaFail;
-  let nextConsecutiveFails = prev?.consecutiveFails || 0;
-  let nextBackoffLevel = prev?.backoffLevel || 0;
-  let nextCooldownUntilMs = prev?.cooldownUntilMs || 0;
-  let nextTotalOk = prev?.totalOk || 0;
-  let nextTotalFail = prev?.totalFail || 0;
-  let nextLastSuccessAtMs = prev?.lastSuccessAtMs || 0;
-  let nextLastFailureAtMs = prev?.lastFailureAtMs || 0;
-  let nextEwmaFast = prev?.ewmaFastMs || latencyMs;
-  let nextEwmaSlow = prev?.ewmaSlowMs || latencyMs;
-  if (input.ok) {
-    nextAlpha += weight;
-    nextTotalOk += 1;
-    nextConsecutiveFails = 0;
-    nextBackoffLevel = Math.max(0, nextBackoffLevel - 1);
-    nextCooldownUntilMs = 0;
-    nextLastSuccessAtMs = nowMs;
-    nextEwmaFast = prev ? Math.round(prev.ewmaFastMs * 0.65 + latencyMs * 0.35) : latencyMs;
-    nextEwmaSlow = prev ? Math.round(prev.ewmaSlowMs * 0.92 + latencyMs * 0.08) : latencyMs;
-  } else {
-    nextTotalFail += 1;
-    const prevFailAtMs = prev?.lastFailureAtMs || 0;
-    const isSameBurstEpisode = (input.entityType === "vod_mirror" || input.entityType === "vod_host") && errClass !== "waf_cloudflare_challenge" && prevFailAtMs > 0 && nowMs >= prevFailAtMs && nowMs - prevFailAtMs < 800;
-    nextLastFailureAtMs = nowMs;
-    if (!freezeActive && !isSameBurstEpisode) {
-      const failMultiplier = errClass === "waf_cloudflare_challenge" || errClass === "host_unpack_broken" ? 1.6 : errClass === "http_401_403_slot" || errClass === "codec_audio_only" ? 1.4 : 1;
-      nextBeta += weight * failMultiplier;
-      nextConsecutiveFails += 1;
-      const tripThreshold = errClass === "waf_cloudflare_challenge" ? 2 : 3;
-      if (nextConsecutiveFails >= tripThreshold) {
-        const rawBackoffMs = computeExponentialBackoffMs(nextBackoffLevel);
-        const cappedBackoffMs = input.entityType === "vod_mirror" ? Math.min(
-          rawBackoffMs,
-          errClass === "waf_cloudflare_challenge" ? 10 * 6e4 : 3 * 6e4
-        ) : rawBackoffMs;
-        nextCooldownUntilMs = Math.max(nextCooldownUntilMs, nowMs + cappedBackoffMs);
-        nextBackoffLevel = Math.min(BACKOFF_STEPS_MS.length - 1, nextBackoffLevel + 1);
-      }
-    }
-  }
-  const ring = pushBoundedRing(entityLatencyRingMap, stateKey, latencyMs);
-  const p95Ms = computePercentile(ring, 0.95) ?? latencyMs;
-  const cooldownActive = nextCooldownUntilMs > nowMs;
-  const congested = nextEwmaSlow >= 150 && nextEwmaFast > nextEwmaSlow * 2.2;
-  const learnedScore = computeLearnedScore({
-    alphaOk: nextAlpha,
-    betaFail: nextBeta,
-    ewmaFastMs: nextEwmaFast,
-    ewmaSlowMs: nextEwmaSlow,
-    consecutiveFails: nextConsecutiveFails,
-    cooldownActive
-  });
-  if (!prev && entityStateMap.size >= MAX_ENTITY_STATES) {
-    const oldest = entityStateMap.keys().next().value;
-    if (oldest) entityStateMap.delete(oldest);
-  }
-  const nextState = {
-    domain: input.domain,
-    entityType: input.entityType,
-    entityKey: cleanKey,
-    contextBucket,
-    alphaOk: Number(nextAlpha.toFixed(3)),
-    betaFail: Number(nextBeta.toFixed(3)),
-    ewmaFastMs: nextEwmaFast,
-    ewmaSlowMs: nextEwmaSlow,
-    p95Ms,
-    consecutiveFails: nextConsecutiveFails,
-    totalOk: nextTotalOk,
-    totalFail: nextTotalFail,
-    cooldownUntilMs: nextCooldownUntilMs,
-    backoffLevel: nextBackoffLevel,
-    lastErrorClass: input.ok ? "none" : errClass,
-    lastSuccessAtMs: nextLastSuccessAtMs,
-    lastFailureAtMs: nextLastFailureAtMs,
-    learnedScore,
-    congested,
-    updatedAtMs: nowMs
-  };
-  entityStateMap.set(stateKey, nextState);
-  dirtyEntityKeys.add(stateKey);
-  if (pendingEvents.length < MAX_PENDING_EVENTS) {
-    pendingEvents.push({
-      source: input.source || "runtime",
-      domain: input.domain,
-      entityType: input.entityType,
-      entityKey: cleanKey,
-      phase: String(input.phase || "default").slice(0, 48),
-      ok: input.ok,
-      latencyMs,
-      httpStatus: typeof input.httpStatus === "number" ? input.httpStatus : null,
-      errorClass: errClass,
-      deployId: String(input.deployId || currentDeployId).slice(0, 64),
-      contextBucket,
-      createdAtMs: nowMs
-    });
-  }
-  scheduleFlush();
-  return nextState;
-}
-function getLearnedEntityState(domain, entityType, entityKey, contextBucket = "global") {
-  const cleanKey = String(entityKey || "").trim().toLowerCase();
-  if (!cleanKey) return null;
-  const exact = entityStateMap.get(makeStateKey(domain, entityType, cleanKey, contextBucket));
-  if (exact) return exact;
-  if (contextBucket !== "global") {
-    return entityStateMap.get(makeStateKey(domain, entityType, cleanKey, "global")) || null;
-  }
-  return null;
-}
-function getLearnedEntityPenalty(domain, entityType, entityKey, contextBucket = "global", nowMs = Date.now()) {
-  const state2 = getLearnedEntityState(domain, entityType, entityKey, contextBucket);
-  if (!state2) return 0;
-  if (nowMs - state2.updatedAtMs > 6 * 60 * 60 * 1e3) return 0;
-  if (state2.cooldownUntilMs > nowMs) return 2400;
-  const inverseScore = Math.max(0, 100 - state2.learnedScore);
-  const congestionBonus = state2.congested ? 160 : 0;
-  return Math.round(inverseScore * 4 + congestionBonus);
-}
-function isLearnedEntityInCooldown(domain, entityType, entityKey, contextBucket = "global", nowMs = Date.now()) {
-  const state2 = getLearnedEntityState(domain, entityType, entityKey, contextBucket);
-  return Boolean(state2 && state2.cooldownUntilMs > nowMs);
-}
-async function flushSignalLearningToPersistence() {
-  if (process.env.NODE_ENV === "test" || process.env.VITEST) return;
-  const statesToFlush = [];
-  for (const key of dirtyEntityKeys) {
-    const st = entityStateMap.get(key);
-    if (st) statesToFlush.push(st);
-  }
-  dirtyEntityKeys.clear();
-  const identitiesToFlush = [];
-  for (const key of dirtyIdentityKeys) {
-    const rec = vodIdentityMap.get(key);
-    if (rec) identitiesToFlush.push(rec);
-  }
-  dirtyIdentityKeys.clear();
-  const eventsBatch = pendingEvents.splice(0, 200);
-  if (statesToFlush.length > 0) {
-    void redisSetRawJson(
-      REDIS_LEARNING_STATE_KEY,
-      Array.from(entityStateMap.values()).slice(-800),
-      6 * 3600
-    ).catch(() => {
-    });
-  }
-  if (identitiesToFlush.length > 0) {
-    void redisSetRawJson(
-      REDIS_VOD_IDENTITY_KEY,
-      Array.from(vodIdentityMap.values()).slice(-800),
-      24 * 3600
-    ).catch(() => {
-    });
-  }
-  if (!isPostgresReady()) return;
-  for (const st of statesToFlush.slice(0, 120)) {
-    await pgExec(
-      `INSERT INTO signal_learning_state (
-         domain, entity_type, entity_key, context_bucket,
-         alpha_ok, beta_fail, ewma_fast_ms, ewma_slow_ms, p95_ms,
-         consecutive_fails, total_ok, total_fail, cooldown_until_ms,
-         backoff_level, last_error_class, last_success_at_ms,
-         last_failure_at_ms, learned_score, updated_at_ms
-       ) VALUES (
-         $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19
-       )
-       ON CONFLICT (domain, entity_type, entity_key, context_bucket) DO UPDATE SET
-         alpha_ok = EXCLUDED.alpha_ok,
-         beta_fail = EXCLUDED.beta_fail,
-         ewma_fast_ms = EXCLUDED.ewma_fast_ms,
-         ewma_slow_ms = EXCLUDED.ewma_slow_ms,
-         p95_ms = EXCLUDED.p95_ms,
-         consecutive_fails = EXCLUDED.consecutive_fails,
-         total_ok = EXCLUDED.total_ok,
-         total_fail = EXCLUDED.total_fail,
-         cooldown_until_ms = EXCLUDED.cooldown_until_ms,
-         backoff_level = EXCLUDED.backoff_level,
-         last_error_class = EXCLUDED.last_error_class,
-         last_success_at_ms = EXCLUDED.last_success_at_ms,
-         last_failure_at_ms = EXCLUDED.last_failure_at_ms,
-         learned_score = EXCLUDED.learned_score,
-         updated_at_ms = EXCLUDED.updated_at_ms`,
-      [
-        st.domain,
-        st.entityType,
-        st.entityKey,
-        st.contextBucket,
-        st.alphaOk,
-        st.betaFail,
-        st.ewmaFastMs,
-        st.ewmaSlowMs,
-        st.p95Ms,
-        st.consecutiveFails,
-        st.totalOk,
-        st.totalFail,
-        st.cooldownUntilMs,
-        st.backoffLevel,
-        st.lastErrorClass,
-        st.lastSuccessAtMs,
-        st.lastFailureAtMs,
-        st.learnedScore,
-        st.updatedAtMs
-      ],
-      "signal_learning_upsert_state"
-    ).catch(() => {
-    });
-  }
-  for (const rec of identitiesToFlush.slice(0, 80)) {
-    await pgExec(
-      `INSERT INTO vod_identity_memory (
-         media_type, tmdb_id, source_family, canonical_url, slug, verified_langs,
-         ok_count, fail_count, consecutive_fails, last_verified_at_ms, updated_at_ms
-       ) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,$10,$11)
-       ON CONFLICT (media_type, tmdb_id, source_family) DO UPDATE SET
-         canonical_url = EXCLUDED.canonical_url,
-         slug = EXCLUDED.slug,
-         verified_langs = EXCLUDED.verified_langs,
-         ok_count = EXCLUDED.ok_count,
-         fail_count = EXCLUDED.fail_count,
-         consecutive_fails = EXCLUDED.consecutive_fails,
-         last_verified_at_ms = EXCLUDED.last_verified_at_ms,
-         updated_at_ms = EXCLUDED.updated_at_ms`,
-      [
-        rec.mediaType,
-        rec.tmdbId,
-        rec.sourceFamily,
-        rec.canonicalUrl,
-        rec.slug,
-        JSON.stringify(rec.verifiedLangs),
-        rec.okCount,
-        rec.failCount,
-        rec.consecutiveFails,
-        rec.lastVerifiedAtMs,
-        rec.updatedAtMs
-      ],
-      "signal_learning_upsert_vod_identity"
-    ).catch(() => {
-    });
-  }
-  for (const ev of eventsBatch.slice(0, 120)) {
-    await pgExec(
-      `INSERT INTO signal_learning_events (
-         source, domain, entity_type, entity_key, phase, ok,
-         latency_ms, http_status, error_class, deploy_id, context_bucket, created_at_ms
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [
-        ev.source,
-        ev.domain,
-        ev.entityType,
-        ev.entityKey,
-        ev.phase,
-        ev.ok,
-        ev.latencyMs,
-        ev.httpStatus,
-        ev.errorClass,
-        ev.deployId,
-        ev.contextBucket,
-        ev.createdAtMs
-      ],
-      "signal_learning_insert_event"
-    ).catch(() => {
-    });
-  }
-}
-var REDIS_LEARNING_STATE_KEY, REDIS_VOD_IDENTITY_KEY, MAX_ENTITY_STATES, MAX_PENDING_EVENTS, LATENCY_WINDOW_SIZE, FAST_DECAY_HALF_LIFE_MS, BACKOFF_STEPS_MS, GLOBAL_OUTAGE_WINDOW_MS, GLOBAL_OUTAGE_MIN_ENTITIES, GLOBAL_OUTAGE_FAIL_RATIO, entityStateMap, entityLatencyRingMap, vodFamilyLatencyRingMap, vodIdentityMap, dirtyEntityKeys, dirtyIdentityKeys, pendingEvents, outageWindow, flushTimer, currentDeployId;
-var init_signalLearningEngine = __esm({
-  "server/services/signalLearningEngine.ts"() {
-    init_postgresClient();
-    init_redisClient();
-    init_redisCatalogCache();
-    init_logger();
-    REDIS_LEARNING_STATE_KEY = `${REDIS_V1_PREFIX}:learn:state:v1`;
-    REDIS_VOD_IDENTITY_KEY = `${REDIS_V1_PREFIX}:learn:vod-identity:v1`;
-    MAX_ENTITY_STATES = 1500;
-    MAX_PENDING_EVENTS = 600;
-    LATENCY_WINDOW_SIZE = 40;
-    FAST_DECAY_HALF_LIFE_MS = 20 * 60 * 1e3;
-    BACKOFF_STEPS_MS = [2 * 6e4, 5 * 6e4, 15 * 6e4, 45 * 6e4];
-    GLOBAL_OUTAGE_WINDOW_MS = 6e4;
-    GLOBAL_OUTAGE_MIN_ENTITIES = 8;
-    GLOBAL_OUTAGE_FAIL_RATIO = 0.75;
-    entityStateMap = /* @__PURE__ */ new Map();
-    entityLatencyRingMap = /* @__PURE__ */ new Map();
-    vodFamilyLatencyRingMap = /* @__PURE__ */ new Map();
-    vodIdentityMap = /* @__PURE__ */ new Map();
-    dirtyEntityKeys = /* @__PURE__ */ new Set();
-    dirtyIdentityKeys = /* @__PURE__ */ new Set();
-    pendingEvents = [];
-    outageWindow = [];
-    flushTimer = null;
-    currentDeployId = String(process.env.RIFFAN_DEPLOY_ID || process.env.DOKPLOY_DEPLOY_ID || process.env.npm_package_version || "runtime").slice(0, 64);
   }
 });
 
@@ -27958,6 +28989,7 @@ function registerEmbedProxyRoutes(app2) {
 init_logger();
 init_ssrfGuard();
 init_tlsFetch();
+init_stealthHttpClient();
 
 // server/services/vestMirrorService.ts
 init_httpHelpers();
@@ -28584,166 +29616,13 @@ init_tlsFetch();
 init_httpHelpers();
 init_domainHeaderProfiles();
 init_hostTrafficController();
-
-// server/services/vodHostCircuitBreaker.ts
-init_redisClient();
-init_redisCatalogCache();
-init_signalLearningEngine();
-var REDIS_KEY = `${REDIS_V1_PREFIX}:vod:host-health`;
-var FAILURE_THRESHOLD = 3;
-var COOLDOWN_MS = 12e4;
-var STATS_TTL_MS = 30 * 6e4;
-var MAX_TRACKED_HOSTS = 250;
-var THROTTLED_KBPS_THRESHOLD = 550;
-var FAST_KBPS_THRESHOLD = 1200;
-var hostStatsMap = /* @__PURE__ */ new Map();
-var flushTimer2 = null;
-function extractVodHostKey(rawUrl) {
-  const s = String(rawUrl || "").trim();
-  if (!s) return "";
-  try {
-    if (s.startsWith("/api/hls-proxy/") || s.startsWith("/api/ts-proxy")) {
-      const parsed = new URL(s, "http://localhost");
-      const inner = parsed.searchParams.get("url");
-      if (inner) return new URL(inner).hostname.toLowerCase();
-      return "";
-    }
-    if (!/^https?:\/\//i.test(s)) return "";
-    return new URL(s).hostname.toLowerCase();
-  } catch {
-    return "";
-  }
-}
-function scheduleRedisFlush() {
-  if (process.env.NODE_ENV === "test" || process.env.VITEST) return;
-  if (flushTimer2) return;
-  flushTimer2 = setTimeout(() => {
-    flushTimer2 = null;
-    const now = Date.now();
-    const snapshot = {};
-    for (const [host, stat] of hostStatsMap.entries()) {
-      if (now - stat.updatedAt <= STATS_TTL_MS) {
-        snapshot[host] = stat;
-      } else {
-        hostStatsMap.delete(host);
-      }
-    }
-    void redisSetRawJson(REDIS_KEY, snapshot, 1800).catch(() => {
-    });
-  }, 4e3);
-  if (typeof flushTimer2.unref === "function") flushTimer2.unref();
-}
-function recordVodHostOutcome(rawUrl, ok, latencyMs = 400) {
-  const host = extractVodHostKey(rawUrl);
-  if (!host) return;
-  const now = Date.now();
-  const clampedLatency = Math.max(20, Math.min(12e3, Math.round(latencyMs || 400)));
-  const prev = hostStatsMap.get(host);
-  if (!prev && hostStatsMap.size >= MAX_TRACKED_HOSTS) {
-    const oldestKey = hostStatsMap.keys().next().value;
-    if (oldestKey) hostStatsMap.delete(oldestKey);
-  }
-  if (ok) {
-    const ewma = prev ? Math.round(prev.ewmaLatencyMs * 0.65 + clampedLatency * 0.35) : clampedLatency;
-    hostStatsMap.set(host, {
-      consecutiveFailures: 0,
-      totalSuccess: (prev?.totalSuccess || 0) + 1,
-      totalFailure: prev?.totalFailure || 0,
-      ewmaLatencyMs: ewma,
-      ewmaThroughputKbps: prev?.ewmaThroughputKbps,
-      throughputSamples: prev?.throughputSamples,
-      cooldownUntil: 0,
-      updatedAt: now
-    });
-  } else {
-    const nextFails = (prev?.consecutiveFailures || 0) + 1;
-    const tripped = nextFails >= FAILURE_THRESHOLD;
-    hostStatsMap.set(host, {
-      consecutiveFailures: nextFails,
-      totalSuccess: prev?.totalSuccess || 0,
-      totalFailure: (prev?.totalFailure || 0) + 1,
-      ewmaLatencyMs: prev?.ewmaLatencyMs || clampedLatency,
-      ewmaThroughputKbps: prev?.ewmaThroughputKbps,
-      throughputSamples: prev?.throughputSamples,
-      cooldownUntil: tripped ? now + COOLDOWN_MS : prev?.cooldownUntil || 0,
-      updatedAt: now
-    });
-  }
-  recordSignalOutcome({
-    domain: "vod",
-    entityType: "vod_host",
-    entityKey: host,
-    ok,
-    latencyMs: clampedLatency,
-    source: "runtime"
-  });
-  scheduleRedisFlush();
-}
-function recordVodHostThroughput(rawUrl, bytes, durationMs) {
-  if (!Number.isFinite(bytes) || !Number.isFinite(durationMs)) return;
-  if (bytes < 128 * 1024 || durationMs < 35) return;
-  const host = extractVodHostKey(rawUrl);
-  if (!host) return;
-  const now = Date.now();
-  const sampleKbps = Math.max(10, Math.min(5e4, Math.round(bytes / 1024 / (durationMs / 1e3))));
-  const prev = hostStatsMap.get(host);
-  if (!prev && hostStatsMap.size >= MAX_TRACKED_HOSTS) {
-    const oldestKey = hostStatsMap.keys().next().value;
-    if (oldestKey) hostStatsMap.delete(oldestKey);
-  }
-  const prevSamples = prev?.throughputSamples ?? 0;
-  const nextEwmaKbps = prev?.ewmaThroughputKbps && prevSamples > 0 ? Math.round(prev.ewmaThroughputKbps * 0.6 + sampleKbps * 0.4) : sampleKbps;
-  hostStatsMap.set(host, {
-    consecutiveFailures: 0,
-    totalSuccess: (prev?.totalSuccess || 0) + 1,
-    totalFailure: prev?.totalFailure || 0,
-    ewmaLatencyMs: prev?.ewmaLatencyMs || 400,
-    ewmaThroughputKbps: nextEwmaKbps,
-    throughputSamples: prevSamples + 1,
-    cooldownUntil: 0,
-    updatedAt: now
-  });
-  scheduleRedisFlush();
-}
-function getVodHostThroughputKbps(rawUrl) {
-  const host = extractVodHostKey(rawUrl);
-  if (!host) return null;
-  const stat = hostStatsMap.get(host);
-  if (!stat || typeof stat.ewmaThroughputKbps !== "number" || (stat.throughputSamples ?? 0) < 1) {
-    return null;
-  }
-  if (Date.now() - stat.updatedAt > STATS_TTL_MS) return null;
-  return stat.ewmaThroughputKbps;
-}
-function isVodHostThrottled(rawUrl) {
-  const host = extractVodHostKey(rawUrl);
-  const raw = String(rawUrl || "");
-  if (!host && !raw) return false;
-  const stat = host ? hostStatsMap.get(host) : void 0;
-  const now = Date.now();
-  if (stat && now - stat.updatedAt <= STATS_TTL_MS && typeof stat.ewmaThroughputKbps === "number") {
-    const samples = stat.throughputSamples ?? 0;
-    if (samples >= 2 && stat.ewmaThroughputKbps < THROTTLED_KBPS_THRESHOLD) {
-      return true;
-    }
-    if (samples >= 3 && stat.ewmaThroughputKbps >= 900) {
-      return false;
-    }
-  }
-  return false;
-}
-function getRecommendedVodLookahead(rawUrl) {
-  if (isVodHostThrottled(rawUrl)) return 2;
-  const kbps = getVodHostThroughputKbps(rawUrl);
-  if (kbps !== null && kbps >= FAST_KBPS_THRESHOLD) return 2;
-  return 2;
-}
+init_vodHostCircuitBreaker();
 
 // server/routes/proxies/rangeAcceleratedFetch.ts
 init_lruCache2();
 init_domainHeaderProfiles();
 import http3 from "http";
-import https2 from "https";
+import https3 from "https";
 var DEFAULT_MAX_BYTES2 = 8 * 1024 * 1024;
 var DEFAULT_FIRST_CHUNK_BYTES = 192 * 1024;
 var DEFAULT_ADDITIONAL_PARTS = 4;
@@ -28764,7 +29643,7 @@ var rangeHttpAgent = new http3.Agent({
   maxSockets: 24,
   maxFreeSockets: 12
 });
-var rangeHttpsAgent = new https2.Agent({
+var rangeHttpsAgent = new https3.Agent({
   keepAlive: true,
   keepAliveMsecs: 15e3,
   maxSockets: 24,
@@ -28792,7 +29671,7 @@ function fetchSingleByteRange(targetUrl, headers, start, end, timeoutMs, headerT
       return;
     }
     const isHttps = targetUrl.protocol === "https:";
-    const mod = isHttps ? https2 : http3;
+    const mod = isHttps ? https3 : http3;
     let settled = false;
     let req = null;
     let activeRes = null;
@@ -29567,7 +30446,24 @@ async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
           const reader = res.body.getReader();
           const chunks = [];
           let totalBytes = 0;
+          const chunkIdleLimitMs = Math.min(1e4, segTimeoutMs);
+          let chunkStallTimer = null;
+          const clearChunkStallTimer = () => {
+            if (chunkStallTimer) {
+              clearTimeout(chunkStallTimer);
+              chunkStallTimer = null;
+            }
+          };
+          const armChunkStallTimer = () => {
+            clearChunkStallTimer();
+            chunkStallTimer = setTimeout(() => {
+              chunkStallTimer = null;
+              prefetchCtrl.abort();
+            }, chunkIdleLimitMs);
+            chunkStallTimer.unref?.();
+          };
           try {
+            armChunkStallTimer();
             while (true) {
               if (options?.signal?.aborted || prefetchCtrl.signal.aborted) {
                 await reader.cancel().catch(() => {
@@ -29576,6 +30472,7 @@ async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
               }
               const { done, value } = await reader.read();
               if (done) break;
+              armChunkStallTimer();
               if (!value || value.byteLength === 0) continue;
               totalBytes += value.byteLength;
               if (totalBytes > MAX_PREFETCH_SEGMENT_BYTES) {
@@ -29591,6 +30488,8 @@ async function prefetchSegmentToWarmCache(targetUrl, referer, options) {
             });
             chunks.length = 0;
             totalBytes = 0;
+          } finally {
+            clearChunkStallTimer();
           }
           if (!options?.signal?.aborted && !prefetchCtrl.signal.aborted && totalBytes > 0 && totalBytes <= MAX_PREFETCH_SEGMENT_BYTES && (cl === 0 || cl === totalBytes)) {
             recordVodHostThroughput(targetUrl, totalBytes, Math.max(1, Date.now() - dlStartedAt));
@@ -29728,7 +30627,7 @@ async function fetchUpstreamHlsManifestWithFallback(targetUrl, headers, requestS
     };
   }
   try {
-    if (shouldBypassNodeFetch(targetUrl)) {
+    if (!shouldEscalateToStealthTls(targetUrl) && shouldBypassNodeFetch(targetUrl)) {
       let fallback = await curlGetText(targetUrl, cleanHeaders, 5, false, true, requestSignal);
       if (requestSignal?.aborted) {
         return {
@@ -29777,8 +30676,9 @@ async function fetchUpstreamHlsManifestWithFallback(targetUrl, headers, requestS
       manifestText = fallback.text;
       runtimeMetrics.recordUpstreamTransport(true, Buffer.byteLength(manifestText));
     } else {
+      const manifestFetchTimeoutMs = 9e3;
       const hdrCtrl = new AbortController();
-      const hdrTimer = setTimeout(() => hdrCtrl.abort(), 4200);
+      const hdrTimer = setTimeout(() => hdrCtrl.abort(), manifestFetchTimeoutMs);
       hdrTimer.unref?.();
       const onExternalAbort = () => hdrCtrl.abort();
       requestSignal?.addEventListener("abort", onExternalAbort, { once: true });
@@ -29787,7 +30687,7 @@ async function fetchUpstreamHlsManifestWithFallback(targetUrl, headers, requestS
         let upstream = await streamingFetch(targetUrl, {
           headers: cleanHeaders,
           signal: hdrCtrl.signal,
-          timeoutMs: 4200,
+          timeoutMs: manifestFetchTimeoutMs,
           stageHint: "manifest_http"
         });
         if ((upstream.status === 403 || upstream.status === 401) && (cleanHeaders["Origin"] || cleanHeaders["Referer"] || cleanHeaders["Accept-Language"]) && !hdrCtrl.signal.aborted) {
@@ -29899,7 +30799,7 @@ async function fetchUpstreamHlsManifestWithFallback(targetUrl, headers, requestS
         if (lastDiagnosticReason === "upstream_hls_error") {
           lastDiagnosticReason = classifyStreamErrorReason(err, lastUpstreamStatus);
         }
-        if (shouldTryCurlFallback || lastDiagnosticReason === "tls_error" || lastDiagnosticReason === "connection_reset" || lastDiagnosticReason === "timeout" || lastDiagnosticReason === "network_error") {
+        if (!shouldEscalateToStealthTls(targetUrl) && (shouldTryCurlFallback || lastDiagnosticReason === "tls_error" || lastDiagnosticReason === "connection_reset" || lastDiagnosticReason === "network_error")) {
           if (lastUpstreamStatus !== 400 && lastUpstreamStatus !== 404 && lastUpstreamStatus !== 410) {
             markHostNeedsCurlFallback(targetUrl);
           }
@@ -30427,6 +31327,7 @@ import { spawn as spawn5 } from "child_process";
 init_ssrfGuard();
 init_logger();
 init_tlsFetch();
+init_stealthHttpClient();
 init_httpHelpers();
 init_proxyUtils();
 init_dvbTranscoder();
@@ -30628,6 +31529,7 @@ init_domainHeaderProfiles();
 init_hostTrafficController();
 init_lruCache2();
 init_spainVpnGatewayService();
+init_vodHostCircuitBreaker();
 var TS_CURL_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
 var tsUrlFailureCooldown = new LruTtlCache(400, 15e3);
 async function handleTsProxy(req, res) {
@@ -31020,10 +31922,12 @@ async function handleTsProxy(req, res) {
   const isLiveSportsStreamHost = /footunder\.online|7odxv0l067ka\.net|futlivehd\.com|streamxhd\.(?:sbs|st)|tilinhd\.lol/i.test(
     targetUrl
   );
+  const allowSegmentStealth = !isInitialByteZeroRangeProbe;
   const segHdrTimeoutMs = !replayChannelId && !isLiveSportsStreamHost ? 14e3 : 1e4;
+  const segAbortBudgetMs = segHdrTimeoutMs;
   const startedAt = Date.now();
   const hdrCtrl = new AbortController();
-  const hdrTimer = setTimeout(() => hdrCtrl.abort(), segHdrTimeoutMs);
+  const hdrTimer = setTimeout(() => hdrCtrl.abort(), segAbortBudgetMs);
   hdrTimer.unref?.();
   let clientAborted = false;
   const offHdrClose = onClientDisconnect(() => {
@@ -31045,7 +31949,7 @@ async function handleTsProxy(req, res) {
       priority: "interactive",
       signal: hdrCtrl.signal
     });
-    if (!isLiveSportsStreamHost && shouldBypassNodeFetch(targetUrl)) {
+    if (!isLiveSportsStreamHost && !shouldEscalateToStealthTls(targetUrl) && shouldBypassNodeFetch(targetUrl)) {
       throw new Error("Use fast curl/h2 fallback");
     }
     let upstream;
@@ -31054,7 +31958,8 @@ async function handleTsProxy(req, res) {
         headers,
         signal: hdrCtrl.signal,
         timeoutMs: segHdrTimeoutMs,
-        stageHint: "segment_http"
+        stageHint: "segment_http",
+        allowStealthFallback: allowSegmentStealth
       });
     } catch (firstErr) {
       const firstReason = classifyStreamErrorReason(firstErr);
@@ -31085,7 +31990,8 @@ async function handleTsProxy(req, res) {
         headers,
         signal: hdrCtrl.signal,
         timeoutMs: segHdrTimeoutMs,
-        stageHint: "segment_http"
+        stageHint: "segment_http",
+        allowStealthFallback: allowSegmentStealth
       });
     }
     if (upstream.ok) {
@@ -31107,7 +32013,8 @@ async function handleTsProxy(req, res) {
           headers: noOriginHeaders,
           signal: hdrCtrl.signal,
           timeoutMs: 7500,
-          stageHint: "segment_http"
+          stageHint: "segment_http",
+          allowStealthFallback: allowSegmentStealth
         }).catch(() => null);
         if (retryResp && retryResp.ok && retryResp.body) {
           upstream = retryResp;
@@ -31129,7 +32036,8 @@ async function handleTsProxy(req, res) {
           headers: cleanRetryHeaders,
           signal: hdrCtrl.signal,
           timeoutMs: 6500,
-          stageHint: "segment_http"
+          stageHint: "segment_http",
+          allowStealthFallback: allowSegmentStealth
         }).catch(() => null);
         if (retryClean && retryClean.ok && retryClean.body) {
           upstream = retryClean;
@@ -31165,7 +32073,8 @@ async function handleTsProxy(req, res) {
           headers,
           signal: hdrCtrl.signal,
           timeoutMs: 9e3,
-          stageHint: "segment_http"
+          stageHint: "segment_http",
+          allowStealthFallback: allowSegmentStealth
         }).catch(() => null);
         if (retryResp && retryResp.ok && retryResp.body) {
           upstream = retryResp;
@@ -31363,6 +32272,7 @@ async function handleTsProxy(req, res) {
         streamIdleTimer = null;
       }
     };
+    const idleReadLimitMs = isUrlMp4 ? 3e4 : 15e3;
     const armIdleTimer = () => {
       if (isPausedForBackpressure) return;
       clearIdleTimer();
@@ -31381,7 +32291,7 @@ async function handleTsProxy(req, res) {
           recordVodHostOutcome(targetUrl, false, Math.max(1, Date.now() - reqStartedMs));
         }
         nodeStream.destroy();
-      }, 3e4);
+      }, idleReadLimitMs);
       streamIdleTimer.unref?.();
     };
     armIdleTimer();

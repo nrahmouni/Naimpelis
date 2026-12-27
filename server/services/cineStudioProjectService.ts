@@ -1822,7 +1822,7 @@ async function executeAnalyzePipeline(
           }
           project.audioMixConfig = {
             narratorVolume: parsedScript.audioConfig.narratorVolume ?? 1.0,
-            originalDuringNarration: parsedScript.audioConfig.originalDuringNarration ?? 0.16,
+            originalDuringNarration: parsedScript.audioConfig.originalDuringNarration ?? 0.04,
             originalDuringClips: parsedScript.audioConfig.originalDuringClips ?? 1.0,
             duckingAttackMs: parsedScript.audioConfig.duckingAttackMs ?? 25,
             duckingReleaseMs: parsedScript.audioConfig.duckingReleaseMs ?? 280,
@@ -1987,6 +1987,7 @@ async function executeAnalyzePipeline(
               ).toFixed(3)
             );
             const isClip = seg.type === 'clip';
+            let didSrtSnap = false;
             if (isClip && dialogueCues.length > 0) {
               const srtSnapped = snapClipWindowToSrtCues({
                 startSec: clampedStart,
@@ -1998,6 +1999,7 @@ async function executeAnalyzePipeline(
                 sourceDurationSec,
               });
               if (srtSnapped.snapped && srtSnapped.endSec - srtSnapped.startSec >= 2.2) {
+                didSrtSnap = true;
                 clampedStart = Number(
                   Math.max(0, Math.min(maxAllowedSec - 2.2, srtSnapped.startSec)).toFixed(3)
                 );
@@ -2024,14 +2026,22 @@ async function executeAnalyzePipeline(
                   headers: candHeadersObj,
                 }).catch(() => null),
               ]);
-              if (snappedStart && snappedEnd && snappedEnd.snappedSec - snappedStart.snappedSec >= 2.2) {
-                clampedStart = Number(Math.max(0, Math.min(maxAllowedSec - 2.2, snappedStart.snappedSec)).toFixed(3));
-                clampedDur = Number(
-                  Math.max(
-                    2.2,
-                    Math.min(24, snappedEnd.snappedSec - clampedStart, sourceDurationSec - clampedStart - 0.5)
-                  ).toFixed(3)
-                );
+              if (snappedStart && snappedEnd) {
+                const safeStart = didSrtSnap
+                  ? Math.min(clampedStart + 0.04, snappedStart.snappedSec)
+                  : snappedStart.snappedSec;
+                const safeEnd = didSrtSnap
+                  ? Math.max(clampedStart + clampedDur - 0.04, snappedEnd.snappedSec)
+                  : snappedEnd.snappedSec;
+                if (safeEnd - safeStart >= 2.2) {
+                  clampedStart = Number(Math.max(0, Math.min(maxAllowedSec - 2.2, safeStart)).toFixed(3));
+                  clampedDur = Number(
+                    Math.max(
+                      2.2,
+                      Math.min(24, safeEnd - clampedStart, sourceDurationSec - clampedStart - 0.5)
+                    ).toFixed(3)
+                  );
+                }
               }
             }
             const matchedSrt =
@@ -2047,7 +2057,7 @@ async function executeAnalyzePipeline(
               isClip && finalSubText
                 ? estimateWordTimestampsProportional(finalSubText, clampedDur)
                 : [];
-            const defaultAmbienceVol = parsedScript.audioConfig?.originalDuringNarration ?? 0.06;
+            const defaultAmbienceVol = parsedScript.audioConfig?.originalDuringNarration ?? 0.04;
             const focusResolved = resolveFocusCenterX(seg.focus);
             return {
               id: seg.id || `sc_${idx + 1}`,
@@ -4551,7 +4561,7 @@ async function executeRenderPipeline(
           }
           // Inject curated intro hook SFX at t=0 when enabled and selected
           const sfxEvents: CineStudioConcatSfxEvent[] = [];
-          if (project.sfxEnabled !== false) {
+          if (project.sfxEnabled === true) {
             const resolvedHookId = normalizeHookSoundId(project.hookSoundId, DEFAULT_HOOK_SOUND_ID);
             if (resolvedHookId !== 'none') {
               sfxEvents.push({
@@ -5406,7 +5416,7 @@ export async function reimportCorrectedScriptJson(
     | 4
     | 5
     | 6;
-  const defaultAmbienceVol = parsedScript.audioConfig?.originalDuringNarration ?? 0.16;
+  const defaultAmbienceVol = parsedScript.audioConfig?.originalDuringNarration ?? 0.04;
 
   project.partCount = safePartCount;
   project.schemaVersion = parsedScript.schemaVersion;
@@ -5451,7 +5461,7 @@ export async function reimportCorrectedScriptJson(
     }
     project.audioMixConfig = {
       narratorVolume: parsedScript.audioConfig.narratorVolume ?? 1.0,
-      originalDuringNarration: parsedScript.audioConfig.originalDuringNarration ?? 0.16,
+      originalDuringNarration: parsedScript.audioConfig.originalDuringNarration ?? 0.04,
       originalDuringClips: parsedScript.audioConfig.originalDuringClips ?? 1.0,
       duckingAttackMs: parsedScript.audioConfig.duckingAttackMs ?? 25,
       duckingReleaseMs: parsedScript.audioConfig.duckingReleaseMs ?? 280,
@@ -7708,7 +7718,7 @@ export async function renderProjectPartHookB(
     const qProf = CINESTUDIO_V3_EXPORT_PROFILES[project.exportQualityProfile || 'balanced'];
     // Inject curated intro hook SFX at t=0 when enabled and selected
     const sfxEvents: CineStudioConcatSfxEvent[] = [];
-    if (project.sfxEnabled !== false) {
+    if (project.sfxEnabled === true) {
       const resolvedHookId = normalizeHookSoundId(project.hookSoundId, DEFAULT_HOOK_SOUND_ID);
       if (resolvedHookId !== 'none') {
         sfxEvents.push({
