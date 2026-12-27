@@ -1973,10 +1973,10 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
     >
       {/* Unified Single-Row Music Header: 3 primary tabs + Actions dropdown */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3 border-b border-white/[0.06]">
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 max-w-full">
           <nav
             aria-label="Secciones de Música"
-            className="flex items-center gap-1 overflow-x-auto no-scrollbar"
+            className="flex items-center gap-1 min-w-0 max-w-full overflow-x-auto no-scrollbar"
           >
             {[
               { id: 'home' as const, label: m.navHome, icon: Home },
@@ -1995,13 +1995,13 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
                     clearMusicDetailStack();
                     setNavTab(item.id);
                   }}
-                  className={`min-h-11 px-4 rounded-xl flex items-center gap-2 text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#C4B5FD] ${
+                  className={`min-h-11 px-2.5 sm:px-4 rounded-xl flex items-center gap-1.5 sm:gap-2 text-sm font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-[#C4B5FD] ${
                     active
                       ? 'bg-white text-black'
                       : 'text-[#C2C6D4] hover:text-white hover:bg-white/[0.06]'
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
+                  <Icon className="w-4 h-4 shrink-0 max-[359px]:hidden" />
                   <span>{item.label}</span>
                 </button>
               );

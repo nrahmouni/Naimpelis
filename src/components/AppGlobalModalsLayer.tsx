@@ -270,6 +270,7 @@ export const AppGlobalModalsLayer: React.FC<AppGlobalModalsLayerProps> = (p) => 
       <FriendsInviteModal
         isOpen={friendsModalOpen}
         onClose={() => setFriendsModalOpen(false)}
+        onCreateRoom={onUpgradeSoloToParty}
         lang={lang}
         roomId={roomId}
         roomName={roomName || `Sala ${roomId.toUpperCase()}`}

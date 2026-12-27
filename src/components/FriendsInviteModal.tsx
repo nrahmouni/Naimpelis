@@ -71,6 +71,7 @@ interface FriendsInviteModalProps {
     friendCode?: string;
   }) => void;
   onJoinFriendRoom?: (targetRoomId: string, targetRoomName?: string) => void;
+  onCreateRoom?: () => void;
 }
 
 export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
@@ -94,6 +95,7 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
   onRemoveFriend,
   onSendDirectRoomInvite,
   onJoinFriendRoom,
+  onCreateRoom,
 }) => {
   const [manualNameInput, setManualNameInput] = useState('');
   const [manualCodeInput, setManualCodeInput] = useState('');
@@ -315,6 +317,22 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
           </div>
         )}
 
+        {!roomId.trim() ? (
+          <div className="p-3.5 rounded-lg bg-[var(--brand-primary)]/10 border border-[var(--brand-primary)]/30 space-y-2.5">
+            <p className="text-sm text-zinc-300">
+              {pickLang(lang, {
+                es: 'Crea una sala para invitar a tus amigos a ver contenido contigo.',
+                ca: 'Crea una sala per convidar els teus amics a veure contingut amb tu.',
+                en: 'Create a room to invite your friends to watch with you.',
+              })}
+            </p>
+            {onCreateRoom && (
+              <PrimaryButton fullWidth onClick={onCreateRoom}>
+                {pickLang(lang, { es: 'Crear sala', ca: 'Crear sala', en: 'Create room' })}
+              </PrimaryButton>
+            )}
+          </div>
+        ) : (
         <FriendRoomLinkCard
           lang={lang}
           roomId={roomId}
@@ -325,6 +343,7 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
           onCopyRoomCode={() => void handleCopyRoomCode()}
           onCopyInviteLink={() => void handleCopyInviteLinkOnly()}
         />
+        )}
 
         {/* My code + Copy */}
         <div className="p-4 rounded-lg bg-[var(--bg-surface)] border border-white/[0.08] flex items-center justify-between gap-3">
@@ -577,17 +596,22 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
                 setManualCodeInput('');
               }
             }}
-            placeholder={pickLang(lang, {
+            aria-label={pickLang(lang, {
               es: 'Añadir amigo (nombre o #código)',
               ca: 'Afegir amic (nom o #codi)',
               en: 'Add friend (name or #code)',
             })}
-            className="flex-1 min-h-11 px-4 rounded-full bg-white/[0.04] border border-white/[0.1] focus:border-white/30 text-sm text-white placeholder:text-zinc-500 outline-none"
+            placeholder={pickLang(lang, {
+              es: 'Nombre o #código',
+              ca: 'Nom o #codi',
+              en: 'Name or #code',
+            })}
+            className="flex-1 w-full min-w-0 min-h-11 px-3 sm:px-4 rounded-full bg-white/[0.04] border border-white/[0.1] focus:border-white/30 text-sm text-white placeholder:text-zinc-500 outline-none"
           />
           <button
             type="submit"
             disabled={!manualNameInput.trim() && !manualCodeInput.trim()}
-            className="min-h-11 px-5 rounded-full rtv-cta-primary disabled:opacity-35 text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95 transition-all"
+            className="min-h-11 px-3 sm:px-5 rounded-full rtv-cta-primary disabled:opacity-35 text-sm font-bold flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95 transition-all"
           >
             <UserPlus className="w-4 h-4" />
             <span>{pickLang(lang, { es: 'Añadir', ca: 'Afegir', en: 'Add' })}</span>
@@ -605,7 +629,7 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
         />
 
         {/* Dual Share buttons */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        {roomId.trim() && <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <PrimaryButton fullWidth size="lg" onClick={handleShareOrCopyLink}>
             {copiedRoomLink ? (
               <>
@@ -642,7 +666,7 @@ export const FriendsInviteModal: React.FC<FriendsInviteModalProps> = ({
             <span>WhatsApp</span>
             <RiffanArrowRightIcon size={16} tone="current" />
           </a>
-        </div>
+        </div>}
       </div>
     </BottomSheet>
   );
