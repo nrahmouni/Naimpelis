@@ -1217,12 +1217,13 @@ header.rtv-premium-header[data-scrolled="true"] {
 }
 
 /* ---------- 11. Studios (CineStudio Pro & ReelsStudio) ---------- */
-.cs-topbar,
-.cs-panel,
-.cs-output-card:not(.is-selected),
-.cs-toast,
-.cs-sheet,
-.cs-mobile-dock,
+/* CineStudio (.cs-studio) uses its own redesign; keep glass only for Reels */
+.cs-topbar:not(.cs-studio .cs-topbar),
+.cs-panel:not(.cs-studio .cs-panel),
+.cs-output-card:not(.is-selected):not(.cs-studio .cs-output-card),
+.cs-toast:not(.cs-studio .cs-toast),
+.cs-sheet:not(.cs-studio .cs-sheet),
+.cs-mobile-dock:not(.cs-studio .cs-mobile-dock),
 .rtv-studio-header,
 .rtv-studio-review,
 .rtv-studio-tool,

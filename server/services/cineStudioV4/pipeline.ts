@@ -285,7 +285,7 @@ export async function produce(
         }
         next.hook = job.override?.hook || next.hook;
         next.voiceId = options.voiceId;
-        next.framing = attempt ? 'cinema' : options.framing;
+        next.framing = options.framing;
         next.musicMood = part ? resolvedMood : 'none';
         next.shots = segments.flatMap((s) => s.shots);
 
@@ -298,7 +298,7 @@ export async function produce(
           minMs,
           output,
           signal,
-          framing: attempt ? 'cinema' : options.framing,
+          framing: options.framing,
           musicPath,
         });
         if (!(report.durationMs >= minMs && report.durationMs <= minMs + (part ? 8100 : 10100))) {
