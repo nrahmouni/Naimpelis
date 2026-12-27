@@ -94,7 +94,7 @@ export class CineStudioTokenLabJobs {
   }
 
   private async run(job: Job, prompt: string, model: string): Promise<void> {
-    const timeout = AbortSignal.timeout(150_000);
+    const timeout = AbortSignal.timeout(180_000);
     try {
       const script = await this.generate(prompt, AbortSignal.any([job.controller.signal, timeout]), model);
       if (!job.controller.signal.aborted) job.result = { status: 'ready', script };

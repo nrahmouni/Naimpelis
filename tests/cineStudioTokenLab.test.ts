@@ -13,7 +13,34 @@ import { buildModelCascade, resolveFreeGeminiChatModel } from '../server/routes/
 import {
   assertFreeFallbackModel,
   getCineStudioFallbackAiConfig,
+  listFreeCascadeAttempts,
 } from '../server/services/cineStudioFallbackAi';
+
+const FREE_CASCADE_ENV_KEYS = [
+  'AMD_TOKENLAB_API_KEY',
+  'CINESTUDIO_TOKENLAB_API_KEY',
+  'OPENROUTER_API_KEY',
+  'OPENROUTER_AI_MODEL',
+  'CLOUDFLARE_ACCOUNT_ID',
+  'CLOUDFLARE_API_TOKEN',
+  'CLOUDFLARE_AI_MODEL',
+  'GROQ_API_KEY',
+  'GROQ_AI_MODEL',
+  'NVIDIA_NIM_API_KEY',
+  'NVIDIA_NIM_MODEL',
+  'SAMBANOVA_API_KEY',
+  'SAMBANOVA_AI_MODEL',
+  'ZAI_API_KEY',
+  'ZAI_AI_BASE_URL',
+  'ZAI_AI_MODEL',
+  'CINESTUDIO_FALLBACK_AI_BASE_URL',
+  'CINESTUDIO_FALLBACK_AI_API_KEY',
+  'CINESTUDIO_FALLBACK_AI_MODEL',
+];
+
+function clearFreeCascadeEnv() {
+  for (const key of FREE_CASCADE_ENV_KEYS) vi.stubEnv(key, '');
+}
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -21,6 +48,7 @@ afterEach(() => {
 });
 
 it('loads a usable V3 script via the server-side model adapter', async () => {
+  clearFreeCascadeEnv();
   const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
   const upstream = vi.fn(async () => Response.json({
     choices: [{ finish_reason: 'stop', message: { content: script } }],
@@ -41,6 +69,7 @@ it('loads a usable V3 script via the server-side model adapter', async () => {
 });
 
 it('rejects truncated output before it reaches the editor', async () => {
+  clearFreeCascadeEnv();
   vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'test-key');
   vi.stubGlobal('fetch', async () => Response.json({
     choices: [{ finish_reason: 'length', message: { content: '{' } }],
@@ -50,6 +79,7 @@ it('rejects truncated output before it reaches the editor', async () => {
 });
 
 it('uses a bounded model fallback on a temporary upstream failure', async () => {
+  clearFreeCascadeEnv();
   vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'test-key');
   vi.stubEnv('CINESTUDIO_TOKENLAB_MODEL', '');
   vi.stubEnv('AMD_TOKENLAB_TEXT_MODEL', '');
@@ -70,6 +100,7 @@ it('scales script max tokens with requested parts and viral clips', async () => 
   expect(computeTokenLabScriptMaxTokens(4, 2)).toBeGreaterThan(computeTokenLabScriptMaxTokens(1, 1));
   expect(computeTokenLabScriptMaxTokens(12, 12)).toBe(8000);
 
+  clearFreeCascadeEnv();
   vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'test-key');
   vi.stubEnv('CINESTUDIO_TOKENLAB_MODEL', '');
   const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
@@ -169,6 +200,7 @@ it('reviews only an editorial extract and maps Clef probabilities to advisory le
     answers: { hook: answer, clarity: answer, spoilers: answer },
   }));
   vi.stubGlobal('fetch', upstream);
+  clearFreeCascadeEnv();
   vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'test-key');
   expect(await reviewTokenLabScript(state, new AbortController().signal)).toEqual([
     { id: 'hook', level: 'Alto', confidence: 0.6 },
@@ -226,16 +258,23 @@ it('allowlists CineStudio AMD script models', () => {
 it('rejects paid OpenRouter fallback models that do not end with :free', () => {
   expect(() => assertFreeFallbackModel('https://openrouter.ai/api/v1', 'z-ai/glm-5.3')).toThrow(':free');
   expect(() => assertFreeFallbackModel('https://openrouter.ai/api/v1', 'z-ai/glm-5.3:free')).not.toThrow();
+  clearFreeCascadeEnv();
   vi.stubEnv('CINESTUDIO_FALLBACK_AI_BASE_URL', 'https://openrouter.ai/api/v1');
   vi.stubEnv('CINESTUDIO_FALLBACK_AI_API_KEY', 'test-key');
   vi.stubEnv('CINESTUDIO_FALLBACK_AI_MODEL', 'openai/gpt-4o');
   expect(() => getCineStudioFallbackAiConfig()).toThrow(':free');
+  vi.stubEnv('OPENROUTER_API_KEY', 'or-key');
+  vi.stubEnv('OPENROUTER_AI_MODEL', 'openai/gpt-4o');
+  expect(listFreeCascadeAttempts().some((attempt) => attempt.model === 'openai/gpt-4o')).toBe(false);
+  expect(listFreeCascadeAttempts().filter((attempt) => attempt.provider === 'openrouter').map((attempt) => attempt.model))
+    .toEqual(['google/gemma-4-31b-it:free']);
 });
 
 it('parses Retry-After on AMD 429 responses and treats a missing header as points exhaustion', async () => {
   expect(parseRetryAfterHeader('7')).toBe(7);
   expect(parseRetryAfterHeader(null)).toBeUndefined();
 
+  clearFreeCascadeEnv();
   vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'test-key');
   vi.stubGlobal('fetch', async () => new Response('', { status: 429 }));
   await expect(generateTokenLabStudioScript('Genera un guion', new AbortController().signal))
@@ -244,6 +283,7 @@ it('parses Retry-After on AMD 429 responses and treats a missing header as point
 
 it('falls back to a free OpenAI-compatible provider after AMD points exhaustion', async () => {
   const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
+  clearFreeCascadeEnv();
   vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'test-key');
   vi.stubEnv('CINESTUDIO_FALLBACK_AI_BASE_URL', 'https://openrouter.ai/api/v1');
   vi.stubEnv('CINESTUDIO_FALLBACK_AI_API_KEY', 'fallback-key');
@@ -256,6 +296,65 @@ it('falls back to a free OpenAI-compatible provider after AMD points exhaustion'
   expect(await generateTokenLabStudioScript('Genera un guion', new AbortController().signal)).toBe(script);
   expect(upstream.mock.calls.map(([url]) => url)).toEqual([
     'https://api.tokenlab.amd.com/v1/chat/completions',
+    'https://api.tokenlab.amd.com/v1/chat/completions',
     'https://openrouter.ai/api/v1/chat/completions',
+  ]);
+});
+
+it('lists only configured free providers in cascade order and skips missing keys', () => {
+  clearFreeCascadeEnv();
+  vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'amd-key');
+  vi.stubEnv('GROQ_API_KEY', 'groq-key');
+  vi.stubEnv('ZAI_API_KEY', 'zai-key');
+  expect(listFreeCascadeAttempts().map((attempt) => [attempt.provider, attempt.model])).toEqual([
+    ['amd', 'Gemma-4-31B-IT'],
+    ['amd', 'Qwen4-35B-A3B'],
+    ['groq', 'openai/gpt-oss-120b'],
+    ['zai', 'glm-4.7-flash'],
+  ]);
+});
+
+it('fails over across free providers on 401/429/5xx, invalid JSON, and truncated output', async () => {
+  const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
+  clearFreeCascadeEnv();
+  vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'amd-key');
+  vi.stubEnv('OPENROUTER_API_KEY', 'or-key');
+  vi.stubEnv('GROQ_API_KEY', 'groq-key');
+  const upstream = vi.fn(async (url: string) => {
+    const href = String(url);
+    if (href.includes('tokenlab.amd.com')) return new Response('', { status: 429 });
+    if (href.includes('openrouter.ai')) {
+      return Response.json({ choices: [{ finish_reason: 'stop', message: { content: 'not-json' } }] });
+    }
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: script } }] });
+  });
+  vi.stubGlobal('fetch', upstream);
+  expect(await generateTokenLabStudioScript('Genera un guion', new AbortController().signal)).toBe(script);
+  expect(upstream.mock.calls.map(([url]) => String(url))).toEqual([
+    'https://api.tokenlab.amd.com/v1/chat/completions',
+    'https://api.tokenlab.amd.com/v1/chat/completions',
+    'https://openrouter.ai/api/v1/chat/completions',
+    'https://openrouter.ai/api/v1/chat/completions',
+    'https://api.groq.com/openai/v1/chat/completions',
+  ]);
+});
+
+it('fails over truncated AMD output to the next free provider', async () => {
+  const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
+  clearFreeCascadeEnv();
+  vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'amd-key');
+  vi.stubEnv('SAMBANOVA_API_KEY', 'samba-key');
+  const upstream = vi.fn(async (url: string) => {
+    if (String(url).includes('tokenlab.amd.com')) {
+      return Response.json({ choices: [{ finish_reason: 'length', message: { content: '{' } }] });
+    }
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: script } }] });
+  });
+  vi.stubGlobal('fetch', upstream);
+  expect(await generateTokenLabStudioScript('Genera un guion', new AbortController().signal)).toBe(script);
+  expect(upstream.mock.calls.map(([url]) => String(url))).toEqual([
+    'https://api.tokenlab.amd.com/v1/chat/completions',
+    'https://api.tokenlab.amd.com/v1/chat/completions',
+    'https://api.sambanova.ai/v1/chat/completions',
   ]);
 });

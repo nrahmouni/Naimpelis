@@ -1,6 +1,6 @@
 export type MusicMood = 'auto' | 'dark_thriller' | 'emotional_drama' | 'epic_tension' | 'none';
 export type ResolvedMusicMood = Exclude<MusicMood, 'auto'>;
-export type LlmProvider = 'amd' | 'gemini';
+export type LlmProvider = 'amd' | 'gemini' | 'free';
 
 export interface PlotContext {
   overview?: string;

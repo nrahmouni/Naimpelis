@@ -1,14 +1,7 @@
 import { parseExternalRecapScriptJson } from '../../shared/studioChatPrompt.ts';
-import {
-  amdTokenLabScriptFallbackModel,
-  resolveAmdTokenLabScriptModel,
-} from '../../shared/amdTokenLabModels.ts';
-import { AmdTokenLabError, amdChat, type AmdMessage } from './amdTokenLab.ts';
-import {
-  cineStudioFallbackChat,
-  hasCineStudioFallbackAi,
-  isCineStudioFallbackEligibleStatus,
-} from './cineStudioFallbackAi.ts';
+import { resolveAmdTokenLabScriptModel } from '../../shared/amdTokenLabModels.ts';
+import type { AmdMessage } from './amdTokenLab.ts';
+import { cineStudioFreeCascadeChat } from './cineStudioFallbackAi.ts';
 
 export const TOKEN_LAB_PROMPT_LIMIT = 14_000;
 
@@ -38,11 +31,11 @@ export function resolveTokenLabScriptModel(requested?: string): string {
   return resolveAmdTokenLabScriptModel(fromEnv);
 }
 
-function shouldTryFallback(error: unknown): boolean {
-  if (error instanceof AmdTokenLabError) {
-    return isCineStudioFallbackEligibleStatus(error.status, error.retryAfterSec);
+function assertValidV3Script(text: string): void {
+  const parsed = parseExternalRecapScriptJson(text);
+  if (parsed.schemaVersion !== '3.0' || (!parsed.parts.length && !parsed.viralClips?.length)) {
+    throw new Error('AMD devolvió un guion sin partes o clips válidos en formato V3.');
   }
-  return false;
 }
 
 export async function generateTokenLabStudioScript(
@@ -57,37 +50,13 @@ export async function generateTokenLabStudioScript(
   const budget = parseTokenLabScriptBudget(prompt);
   const maxTokens = computeTokenLabScriptMaxTokens(budget.partCount, budget.viralClipCount);
   const timeoutMs = computeTokenLabScriptTimeoutMs(maxTokens);
-  const model = resolveTokenLabScriptModel(requestedModel);
-  const options = { messages, maxTokens, timeoutMs, signal, model };
-
-  const runAmd = async (nextModel: string, nextTimeoutMs: number) =>
-    amdChat({ ...options, model: nextModel, timeoutMs: nextTimeoutMs });
-
-  let result: { text: string; model: string };
-  try {
-    result = await runAmd(model, timeoutMs);
-  } catch (error: unknown) {
-    if (signal.aborted) throw error;
-    const canSwapModel = error instanceof AmdTokenLabError
-      && [503, 504].includes(error.status)
-      && !error.message.includes('configurado');
-    if (canSwapModel) {
-      try {
-        result = await runAmd(amdTokenLabScriptFallbackModel(model), Math.min(45_000, timeoutMs));
-      } catch (fallbackModelError: unknown) {
-        if (signal.aborted || !shouldTryFallback(fallbackModelError) || !hasCineStudioFallbackAi()) throw fallbackModelError;
-        result = await cineStudioFallbackChat({ messages, maxTokens, timeoutMs: Math.min(45_000, timeoutMs), signal });
-      }
-    } else if (shouldTryFallback(error) && hasCineStudioFallbackAi()) {
-      result = await cineStudioFallbackChat({ messages, maxTokens, timeoutMs: Math.min(45_000, timeoutMs), signal });
-    } else {
-      throw error;
-    }
-  }
-
-  const parsed = parseExternalRecapScriptJson(result.text);
-  if (parsed.schemaVersion !== '3.0' || (!parsed.parts.length && !parsed.viralClips?.length)) {
-    throw new Error('AMD devolvió un guion sin partes o clips válidos en formato V3.');
-  }
+  const result = await cineStudioFreeCascadeChat({
+    messages,
+    maxTokens,
+    timeoutMs,
+    signal,
+    amdModel: resolveTokenLabScriptModel(requestedModel),
+    validate: assertValidV3Script,
+  });
   return result.text;
 }

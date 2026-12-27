@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { amdChat, AmdTokenLabError, hasAmdTokenLab, parseAmdObject, type AmdMessage } from '../amdTokenLab.ts';
+import { cineStudioFreeCascadeChat, hasCineStudioFallbackAi } from '../cineStudioFallbackAi.ts';
 import type { Input, LlmProvider, MovieMemory, PlotContext, Scene } from './types.ts';
 
 const id = z.string().min(1).max(64);
@@ -124,14 +125,16 @@ export function director(input: Input, signal: AbortSignal, options: DirectorOpt
     const preferAmdOnly = process.env.CINESTUDIO_V4_LLM?.trim().toLowerCase() === 'amd';
     const canTryAmd = !preferGeminiOnly && hasAmdTokenLab();
     const canTryGemini = !preferAmdOnly && (Boolean(options.geminiCall) || hasGeminiKey());
+    const vision = encodedFrames.length > 0;
+    const canTryFree = !preferGeminiOnly && !vision && hasCineStudioFallbackAi();
 
-    if (!canTryAmd && !canTryGemini) {
-      throw new Error('Configura GEMINI_API_KEY o AMD_TOKENLAB_API_KEY para ejecutar CineStudio V4.');
+    if (!canTryAmd && !canTryGemini && !canTryFree) {
+      throw new Error('Configura GEMINI_API_KEY, AMD_TOKENLAB_API_KEY o un proveedor gratuito de CineStudio para ejecutar CineStudio V4.');
     }
 
-    const vision = encodedFrames.length > 0;
     const providerOrder: LlmProvider[] = [];
     if (canTryAmd) providerOrder.push('amd');
+    if (canTryFree) providerOrder.push('free');
     if (canTryGemini) providerOrder.push('gemini');
 
     let lastError: unknown;
@@ -162,6 +165,18 @@ export function director(input: Input, signal: AbortSignal, options: DirectorOpt
               ],
             });
             rawText = response.text;
+          } else if (provider === 'free') {
+            const response = await cineStudioFreeCascadeChat({
+              skipAmd: true,
+              signal,
+              timeoutMs: 35_000,
+              maxTokens: 2000,
+              messages: [
+                { role: 'system', content: system },
+                { role: 'user', content: payloadText },
+              ],
+            });
+            rawText = response.text;
           } else {
             rawText = await callGemini({ system, payloadText, encodedFrames, signal });
           }
@@ -177,6 +192,7 @@ export function director(input: Input, signal: AbortSignal, options: DirectorOpt
             e instanceof AmdTokenLabError &&
             ([401, 402, 403, 503].includes(e.status) || e.message.includes('configurado'));
           if (isAmdFatal) break;
+          if (provider === 'free') break; // cascade already tried each configured free provider once
           const amdRateLimited = provider === 'amd' && e instanceof AmdTokenLabError && e.status === 429;
           if (amdRateLimited && e instanceof AmdTokenLabError && e.retryAfterSec == null) break; // points exhausted: do not retry blindly
           if (attempt >= 2) break;
