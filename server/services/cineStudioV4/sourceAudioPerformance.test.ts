@@ -39,11 +39,12 @@ function calls(): Call[] {
 }
 
 let origin = '';
-let scenario: 'good' | 'bad' | 'empty' | 'wrong-language' | 'priority' | 'mirrors' | 'abort' = 'good';
+let scenario: 'good' | 'bad' | 'empty' | 'wrong-language' | 'priority' | 'mirrors' | 'abort' | 'slow-mirrors' = 'good';
 let requests: URLSearchParams[] = [];
 let mediaRequests: string[] = [];
 let uploads: Buffer[] = [];
 let controller = new AbortController();
+const SLOW_MIRROR_DELAY_MS = 900;
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || '/', 'http://127.0.0.1');
@@ -71,6 +72,20 @@ const server = http.createServer(async (req, res) => {
       }
       return;
     }
+    if (scenario === 'slow-mirrors') {
+      if (!forced) {
+        res.end(JSON.stringify({ success: true, tracks: [
+          { id: 'gnula-1', lang: 'ES', streamUrl: origin + '/api/media/slow-bad-1.mp4' },
+        ]}));
+        return;
+      }
+      res.end(JSON.stringify({ success: true, tracks: [
+        { id: 'bingetrix-1', lang: 'ES', streamUrl: origin + '/api/media/slow-bad-1.mp4', resolvedStreamUrl: origin + '/api/media/slow-bad-1.mp4' },
+        { id: 'bingetrix-2', lang: 'ES', streamUrl: origin + '/api/media/slow-bad-2.mp4', resolvedStreamUrl: origin + '/api/media/slow-bad-2.mp4' },
+        { id: 'movidy-1', lang: 'ES', streamUrl: origin + '/api/media/good.mp4', resolvedStreamUrl: origin + '/api/media/good.mp4' },
+      ]}));
+      return;
+    }
     if (scenario === 'priority') {
       res.end(JSON.stringify({success:true, tracks: [
         { id:'gnula-1',lang:'ES',streamUrl:origin+'/api/media/gnula.mp4' },
@@ -93,6 +108,12 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname.startsWith('/api/media/')) {
     mediaRequests.push(url.pathname);
+    if (url.pathname.includes('slow-bad')) {
+      await new Promise((resolve) => setTimeout(resolve, SLOW_MIRROR_DELAY_MS));
+      res.statusCode = 404;
+      res.end();
+      return;
+    }
     if (url.pathname.includes('bad')) {
       res.statusCode = 404;
       res.end();
@@ -181,7 +202,7 @@ globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters
   return originalFetch(input, init);
 }) as typeof fetch;
 
-const { prepareSource } = await import('./source.ts');
+const { prepareSource, clearSourceProbeCache, SOURCE_PROBE_RW_TIMEOUT_US } = await import('./source.ts');
 const { analyze } = await import('./memory.ts');
 const { transcribeNarrationAudioWithWhisper } = await import('../cineStudioWhisperService.ts');
 
@@ -201,6 +222,7 @@ function reset(next: typeof scenario = 'good') {
   requests = [];
   mediaRequests = [];
   controller = new AbortController();
+  clearSourceProbeCache();
   fs.writeFileSync(log, '');
   return fs.mkdtempSync(path.join(dir, 'work-'));
 }
@@ -227,6 +249,7 @@ test('V4 uses cache-friendly source resolution and bounds only the remote probe'
   const args = remoteProbes[0].args;
   assert.equal(args[args.indexOf('-analyzeduration') + 1], '5000000');
   assert.equal(args[args.indexOf('-probesize') + 1], '3000000');
+  assert.equal(args[args.indexOf('-rw_timeout') + 1], SOURCE_PROBE_RW_TIMEOUT_US);
   assert.ok(args.indexOf('-probesize') < args.indexOf('-i'));
   const downloads = calls().filter((c) => c.tool === 'ffmpeg' && c.args.some((a) => a.startsWith(origin)));
   assert.equal(downloads.length, 1);
@@ -282,6 +305,33 @@ test('V4 reuses scoped probe selection, rejecting a different user, language or 
  const source=await prepareSource(chosen,work,controller.signal,undefined,'owner');
  assert.equal(source.provider,'SeriesMetro');
  assert.equal(requests.length,0);
+});
+
+test('V4 probes slow mirrors concurrently and keeps provider priority', async () => {
+  const work = reset('slow-mirrors');
+  const started = Date.now();
+  const source = await prepareSource({ ...input, title: 'Slow Mirrors' }, work, controller.signal);
+  const elapsed = Date.now() - started;
+  assert.ok(fs.statSync(source.path).size > 0);
+  assert.equal(source.provider, 'Movidy');
+  assert.ok(mediaRequests.includes('/api/media/slow-bad-1.mp4'));
+  assert.ok(mediaRequests.includes('/api/media/slow-bad-2.mp4'));
+  assert.ok(mediaRequests.includes('/api/media/good.mp4'));
+  assert.ok(elapsed < SLOW_MIRROR_DELAY_MS * 2 + 900, 'elapsed ' + elapsed);
+});
+
+test('V4 reuses a recent successful audio/video probe', async () => {
+  const firstWork = reset('good');
+  await prepareSource({ ...input, title: 'Cached Probe' }, firstWork, controller.signal);
+  const firstRemoteProbes = calls().filter((c) => c.tool === 'ffprobe' && c.args.some((a) => a.startsWith(origin)));
+  assert.equal(firstRemoteProbes.length, 1);
+  const secondWork = fs.mkdtempSync(path.join(dir, 'work-'));
+  fs.writeFileSync(log, '');
+  requests = [];
+  mediaRequests = [];
+  await prepareSource({ ...input, title: 'Cached Probe Again' }, secondWork, controller.signal);
+  const secondRemoteProbes = calls().filter((c) => c.tool === 'ffprobe' && c.args.some((a) => a.startsWith(origin)));
+  assert.equal(secondRemoteProbes.length, 0);
 });
 
 test('V4 does not force another resolution after cancellation', async () => {
