@@ -23,7 +23,7 @@ async function assemble(input: RenderInput, dir: string) {
           signal,
         )
       : [];
-  let scale = 'scale=1080:810:force_original_aspect_ratio=decrease:force_divisible_by=2';
+  let scale = 'scale=1080:810:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos';
   if (zooms.some(Boolean)) {
     const { video } = await inspect(source.path, signal);
     if (video?.height && video.width) {

@@ -94,7 +94,7 @@ export function captions(hook: string, cues: Cue[], durationMs: number) {
     'ScaledBorderAndShadow: yes',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    'Style: Speech,DejaVu Sans,55,&H00FFFFFF,&H0048C8FF,&H00100806,&H60000000,-1,0,0,0,100,100,0,0,1,4,2,8,90,150,1290,1',
+    'Style: Speech,DejaVu Sans,58,&H00FFFFFF,&H0048C8FF,&H00100806,&H60000000,-1,0,0,0,100,100,0,0,1,6,3,8,120,170,1210,1',
     'Style: Hook,DejaVu Sans,60,&H005BD9FF,&H00FFFFFF,&H00100806,&H60000000,-1,0,0,0,100,100,0,0,1,4,2,2,90,150,1495,1',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
