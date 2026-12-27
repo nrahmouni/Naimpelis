@@ -9,21 +9,23 @@
   --cs-border-strong: rgba(255, 255, 255, 0.12);
   --cs-text: #f4f4f5;
   --cs-text-muted: #a1a1aa;
-  --cs-text-dim: #71717a;
+  --cs-text-dim: #a1a1aa;
   --cs-accent: #e4e4e7;
   --cs-ok: #22c55e;
   --cs-danger: #ef4444;
-  --cs-radius: 14px;
-  --cs-radius-sm: 10px;
+  --cs-radius: 16px;
+  --cs-radius-sm: 12px;
 
   color: var(--cs-text);
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: 0 0 calc(80px + env(safe-area-inset-bottom, 0px));
+  padding: 0 0 24px;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-tap-highlight-color: transparent;
-  background: radial-gradient(ellipse 80% 50% at 50% -10%, rgba(255,255,255,0.03), transparent);
+  background: none;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 @media (min-width: 960px) {
@@ -41,12 +43,13 @@
 .cs-topbar {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-  background: var(--cs-surface);
-  border: 1px solid var(--cs-border);
-  border-radius: var(--cs-radius);
-  margin-bottom: 14px;
+  gap: 12px;
+  padding: 0 0 16px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--cs-border);
 }
 
 .cs-topbar-row {
@@ -61,8 +64,8 @@
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    padding: 12px 16px;
-    margin-bottom: 20px;
+    padding: 0 0 16px;
+    margin-bottom: 32px;
   }
   .cs-topbar-row {
     display: contents;
@@ -80,12 +83,12 @@
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: linear-gradient(135deg, #f4f4f5, #d4d4d8);
+  background: var(--cs-text);
   color: #09090b;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  box-shadow: 0 1px 2px rgba(0,0,0,0.4);
+  box-shadow: none;
 }
 
 .cs-brand-title {
@@ -100,15 +103,16 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 4px 9px;
+  padding: 8px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid var(--cs-border);
+  background: transparent;
+  border: 0;
   color: var(--cs-text-muted);
   white-space: nowrap;
   cursor: pointer;
+  min-height: 36px;
 }
 
 .cs-whisper-dot {
@@ -157,13 +161,13 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 38px;
-  padding: 0 10px;
-  border-radius: 9px;
+  min-height: 44px;
+  padding: 0 8px;
+  border-radius: 12px;
   border: none;
   background: transparent;
   color: var(--cs-text-muted);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
   cursor: pointer;
@@ -173,7 +177,7 @@
 
 @media (min-width: 960px) {
   .cs-step-btn {
-    padding: 0 14px;
+    padding: 0 16px;
     font-size: 13px;
   }
 }
@@ -215,18 +219,19 @@
   background: var(--cs-surface);
   border: 1px solid var(--cs-border);
   border-radius: var(--cs-radius);
-  padding: 16px;
+  padding: 20px 16px;
+  min-width: 0;
 }
 
 @media (min-width: 640px) {
   .cs-panel {
-    padding: 22px;
+    padding: 32px;
   }
 }
 
 .cs-heading {
-  font-size: 18px;
-  font-weight: 700;
+  font-size: 22px;
+  font-weight: 650;
   letter-spacing: -0.025em;
   color: var(--cs-text);
   margin: 0;
@@ -235,15 +240,15 @@
 
 @media (min-width: 640px) {
   .cs-heading {
-    font-size: 20px;
+    font-size: 24px;
   }
 }
 
 .cs-sub {
-  font-size: 13px;
+  font-size: 14px;
   color: var(--cs-text-muted);
-  margin: 4px 0 0;
-  line-height: 1.45;
+  margin: 8px 0 0;
+  line-height: 1.5;
 }
 
 /* Buttons (44px+ touch targets on mobile) */
@@ -251,11 +256,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 8px;
   min-height: 44px;
   padding: 0 16px;
   border-radius: var(--cs-radius-sm);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.01em;
   border: 1px solid var(--cs-border-strong);
@@ -265,6 +270,7 @@
   transition: background 120ms ease, border-color 120ms ease, transform 90ms ease, opacity 120ms ease;
   white-space: nowrap;
   text-decoration: none;
+  max-width: 100%;
 }
 
 .cs-btn:hover:not(:disabled) {
@@ -312,10 +318,10 @@
 }
 
 .cs-btn-sm {
-  min-height: 38px;
+  min-height: 40px;
   padding: 0 12px;
-  font-size: 12px;
-  border-radius: 10px;
+  font-size: 13px;
+  border-radius: 12px;
 }
 
 /* Inputs & Selects — 16px on mobile prevents iOS Safari auto-zoom on focus */
@@ -357,7 +363,7 @@
 /* Horizontal Snap Poster Rail on Mobile -> 6-Column Grid on Desktop */
 .cs-poster-rail {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
@@ -425,12 +431,14 @@
 
 .cs-preset-card {
   text-align: left;
-  padding: 12px;
+  padding: 16px 12px;
   border-radius: 12px;
   background: var(--cs-bg);
   border: 1px solid var(--cs-border);
   cursor: pointer;
   transition: border-color 120ms ease, background 120ms ease;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .cs-preset-card.is-selected {
@@ -442,14 +450,14 @@
 .cs-split-2 {
   display: grid;
   grid-template-columns: 1fr;
-  gap: 14px;
+  gap: 16px;
   align-items: start;
 }
 
 @media (min-width: 900px) {
   .cs-split-2 {
     grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.18fr);
-    gap: 20px;
+    gap: 24px;
   }
 }
 
@@ -457,7 +465,7 @@
 .cs-studio-grid {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 @media (min-width: 960px) {
@@ -490,7 +498,7 @@
   .cs-monitor-frame {
     max-width: 310px;
     max-height: none;
-    border-radius: 18px;
+    border-radius: 16px;
   }
 }
 
@@ -543,9 +551,10 @@
 .cs-output-card {
   background: var(--cs-surface);
   border: 1px solid var(--cs-border);
-  border-radius: 14px;
-  padding: 14px;
+  border-radius: 16px;
+  padding: 16px;
   transition: border-color 140ms ease;
+  min-width: 0;
 }
 
 .cs-output-card.is-selected {
@@ -573,8 +582,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 11px 14px;
+  gap: 8px;
+  padding: 12px 16px;
   border-radius: 12px;
   font-size: 12.5px;
   font-weight: 500;
@@ -592,9 +601,9 @@
 
 /* Dropzone */
 .cs-dropzone {
-  border: 1.5px dashed var(--cs-border-strong);
+  border: 1px dashed var(--cs-border-strong);
   border-radius: 12px;
-  padding: 16px 12px;
+  padding: 16px;
   text-align: center;
   cursor: pointer;
   transition: border-color 140ms ease, background 140ms ease;
@@ -614,14 +623,15 @@
   right: 0;
   bottom: 0;
   z-index: 45;
-  padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
-  background: rgba(9, 9, 11, 0.88);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  border-top: 1px solid var(--cs-border-strong);
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--cs-bg);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-top: 1px solid var(--cs-border);
   display: flex;
   align-items: center;
   gap: 8px;
+  box-sizing: border-box;
 }
 
 @media (min-width: 960px) {
@@ -655,13 +665,269 @@
   overflow-y: auto;
   background: var(--cs-surface);
   border: 1px solid var(--cs-border-strong);
-  border-radius: 20px 20px 0 0;
-  padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+  border-radius: 16px 16px 0 0;
+  padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
 }
 
 @media (min-width: 768px) {
   .cs-sheet {
-    border-radius: 18px;
-    padding: 18px;
+    border-radius: 16px;
+    padding: 24px;
   }
+}
+
+/* P0: progressive disclosure and secondary actions */
+.cs-section-label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--cs-text);
+}
+
+.cs-preset-badge {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--cs-text-muted);
+}
+
+.cs-movie-summary,
+.cs-options,
+.cs-advanced {
+  border-color: var(--cs-border);
+}
+
+.cs-advanced {
+  border-top: 1px solid var(--cs-border);
+  padding-top: 16px;
+}
+
+.cs-advanced-content {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-top: 16px;
+}
+
+.cs-settings-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.cs-settings-group > legend {
+  padding: 0;
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--cs-text);
+}
+
+@media (min-width: 640px) {
+  .cs-settings-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.cs-disclosure {
+  min-width: 0;
+}
+
+.cs-disclosure > summary,
+.cs-disclosure-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--cs-text-muted);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  list-style: none;
+}
+
+.cs-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cs-disclosure > summary:hover,
+.cs-disclosure-button:hover {
+  color: var(--cs-text);
+}
+
+.cs-disclosure-note {
+  color: var(--cs-text);
+}
+
+.cs-disclosure-icon {
+  flex-shrink: 0;
+  transition: transform 140ms ease;
+}
+
+.cs-disclosure[open] > summary .cs-disclosure-icon,
+.cs-disclosure-icon.is-open {
+  transform: rotate(180deg);
+}
+
+.cs-btn.cs-btn-tertiary {
+  background: transparent;
+  border-color: transparent;
+  color: var(--cs-text-muted);
+}
+
+.cs-btn.cs-btn-tertiary:hover:not(:disabled) {
+  background: var(--cs-surface-hover);
+  border-color: transparent;
+  color: var(--cs-text);
+}
+
+.cs-btn.cs-btn-toggle {
+  background: var(--cs-surface-hover);
+  border-color: rgba(255, 255, 255, 0.32);
+  color: var(--cs-text);
+}
+
+.cs-stepper-2 .cs-step-btn.is-active {
+  background: var(--cs-surface-hover);
+  color: var(--cs-text);
+}
+
+.cs-output-card .cs-btn {
+  background: transparent;
+}
+
+.cs-output-card .cs-btn:hover:not(:disabled) {
+  background: var(--cs-surface-hover);
+}
+
+/* Keep downloads in the parallel V4 panel secondary to the current step action. */
+.cs-studio .cs-v4-panel article .cs-btn-primary,
+.cs-studio.cs-has-movie .cs-v4-panel .cs-btn-primary {
+  background: var(--cs-surface-2);
+  border-color: var(--cs-border-strong);
+  color: var(--cs-text);
+  font-weight: 600;
+}
+
+.cs-studio .cs-v4-panel article .cs-btn-primary:hover:not(:disabled),
+.cs-studio.cs-has-movie .cs-v4-panel .cs-btn-primary:hover:not(:disabled) {
+  background: var(--cs-surface-hover);
+}
+
+.cs-movie-actions {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (min-width: 640px) {
+  .cs-movie-actions {
+    width: auto;
+  }
+}
+
+.cs-movie-actions .cs-btn {
+  flex: 1 1 auto;
+  padding-inline: 12px;
+}
+
+@media (min-width: 640px) {
+  .cs-movie-actions .cs-btn {
+    flex: 0 0 auto;
+  }
+}
+
+.cs-timeline-controls {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (min-width: 640px) {
+  .cs-timeline-controls {
+    width: auto;
+  }
+}
+
+.cs-studio :is(button, a, summary):focus-visible {
+  outline: 2px solid var(--cs-text);
+  outline-offset: 2px;
+}
+
+.cs-mobile-dock > .cs-btn {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  max-width: 640px;
+  margin-inline: auto;
+  min-height: 48px;
+}
+
+.cs-mobile-dock > .cs-btn > svg {
+  flex-shrink: 0;
+}
+
+@media (max-width: 959.98px) {
+  .cs-studio.has-mobile-dock {
+    padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .cs-studio.has-mobile-dock .cs-desktop-action {
+    display: none;
+  }
+
+  .cs-timeline-controls .cs-btn {
+    min-height: 44px !important;
+    min-width: 44px;
+  }
+}
+
+@media (min-width: 960px) {
+  .cs-topbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .cs-topbar > .cs-brand {
+    grid-column: 1;
+    justify-self: start;
+  }
+
+  .cs-topbar > .cs-stepper {
+    grid-column: 2;
+  }
+
+  .cs-topbar > .cs-btn {
+    grid-column: 3;
+    justify-self: end;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-studio,
+  .cs-studio *,
+  .cs-studio *::before,
+  .cs-studio *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.cs-movie-actions,
+.cs-timeline-controls {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cs-movie-actions .cs-btn,
+.cs-timeline-controls .cs-btn {
+  flex-shrink: 0;
 }

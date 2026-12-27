@@ -1310,9 +1310,113 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const hasOutputs =
     Boolean(activeProject) && (partItems.length > 0 || viralClips.length > 0);
 
+  const renderPreset = (p: (typeof PRESETS)[number]) => (
+    <button
+      key={p.id}
+      type="button"
+      aria-pressed={presetId === p.id}
+      className={`cs-preset-card ${presetId === p.id ? 'is-selected' : ''}`}
+      onClick={() => {
+        triggerHaptic('light');
+        setPresetId(p.id);
+      }}
+    >
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="text-sm font-bold text-white leading-tight">
+          {isEn ? p.label.en : p.label.es}
+        </div>
+        {p.badge && (
+          <span className="cs-preset-badge">
+            {isEn ? p.badge.en : p.badge.es}
+          </span>
+        )}
+      </div>
+      <div className="text-xs text-zinc-400 mt-1">
+        {studioV4.enabled && p.includeClips
+          ? [
+              p.includeRecap && `${p.partCount} × ≥${p.partDurationSec} s`,
+              `${p.clipCount} ${p.clipCount === 1 ? 'clip' : 'clips'} · ${p.clipDurationSec} ±5 s`,
+            ].filter(Boolean).join(' + ')
+          : isEn ? p.desc.en : p.desc.es}
+      </div>
+    </button>
+  );
+
+  const essentialPresetIds: ContentPresetId[] = ['express', 'pack_viral', 'clips_only', 'recap_only'];
+  const selectedExtraPreset = !essentialPresetIds.includes(presetId);
+
+  const mobileDockAction =
+    step === 'movie' ? (
+      studioV4.enabled ? (
+        chosenMovie || studioV4.running ? v4Button : null
+      ) : chosenMovie ? (
+        <button
+          type="button"
+          className="cs-btn cs-btn-primary w-full"
+          title={t('Continuar con ' + chosenMovie.title, 'Continue with ' + chosenMovie.title)}
+          onClick={() => {
+            triggerHaptic('light');
+            setStep('script');
+          }}
+        >
+          <span className="truncate">{t('Continuar con ' + chosenMovie.title, 'Continue with ' + chosenMovie.title)}</span>
+          <ArrowRight className="w-4 h-4 shrink-0" />
+        </button>
+      ) : null
+    ) : step === 'script' ? (
+      parsedJsonState.kind === 'valid' ? (
+        <button
+          type="button"
+          disabled={importing || analyzing}
+          className="cs-btn cs-btn-primary w-full"
+          onClick={() => void handleImportAndBuild()}
+        >
+          {importing || analyzing ? <Loader2 className="w-4 h-4 shrink-0 animate-spin" /> : <FileJson className="w-4 h-4 shrink-0" />}
+          <span className="truncate">{importing || analyzing ? t('Montando…', 'Building…') : t('Crear vídeos', 'Create videos')}</span>
+        </button>
+      ) : generatingWithAmd ? (
+        <button type="button" className="cs-btn w-full" onClick={() => amdRequest.current?.abort()}>
+          <Loader2 className="w-4 h-4 shrink-0 animate-spin" />
+          <span className="truncate">{t('Cancelar generación', 'Cancel generation')}</span>
+        </button>
+      ) : chosenMovie ? (
+        <button
+          type="button"
+          disabled={importing}
+          className="cs-btn cs-btn-primary w-full"
+          onClick={() => void handleGenerateWithAmd()}
+        >
+          <Wand2 className="w-4 h-4 shrink-0" />
+          <span className="truncate">{t('Generar guion', 'Generate script')}</span>
+        </button>
+      ) : null
+    ) : step === 'videos' && activeProject ? (
+      isRendering ? (
+        <button type="button" className="cs-btn cs-btn-danger w-full" onClick={() => void cancelRender()}>
+          <Square className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">{t('Cancelar render (' + Math.round(activeProject.progressPct || 0) + '%)', 'Cancel render (' + Math.round(activeProject.progressPct || 0) + '%)')}</span>
+        </button>
+      ) : activeProject.outputs.zipUrl ? (
+        <a href={activeProject.outputs.zipUrl} download className="cs-btn cs-btn-primary w-full">
+          <Download className="w-4 h-4 shrink-0" />
+          <span className="truncate">{t('Descargar todos los vídeos', 'Download all videos')}</span>
+        </a>
+      ) : (
+        <button
+          type="button"
+          disabled={renderStarting}
+          className="cs-btn cs-btn-primary w-full"
+          onClick={() => void startRender({ renderScope: 'all' })}
+        >
+          {renderStarting ? <Loader2 className="w-4 h-4 shrink-0 animate-spin" /> : <Play className="w-4 h-4 shrink-0" />}
+          <span className="truncate">{t('Renderizar todo', 'Render all')}</span>
+        </button>
+      )
+    ) : null;
+
   return (
     <CineStudioLangProvider lang={lang}>
-    <div className="cs-studio">
+    <div className={['cs-studio', mobileDockAction ? 'has-mobile-dock' : '', chosenMovie ? 'cs-has-movie' : ''].filter(Boolean).join(' ')}>
       {/* TOP BAR (Mobile-First 2-row -> Desktop 1-row) */}
       <header className="cs-topbar">
         <div className="cs-topbar-row">
@@ -1488,7 +1592,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           STEP 1: PELÍCULA
       ============================================================ */}
       {step === 'movie' && studioV4.enabled && (
-        <div ref={v4Panel} className="scroll-mt-24">
+        <div ref={v4Panel} className="cs-v4-panel scroll-mt-24">
           <StudioV4Panel studio={studioV4} />
         </div>
       )}
@@ -1504,6 +1608,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 )}
               </p>
             </div>
+            {!chosenMovie && (
             <div className="cs-stepper cs-stepper-2">
               <button
                 type="button"
@@ -1526,9 +1631,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 {t('Series', 'Series')}
               </button>
             </div>
+            )}
           </div>
 
           {/* Search input */}
+          {!chosenMovie && (
           <div className="relative">
             <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -1551,6 +1658,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             )}
           </div>
 
+          )}
           {/* Search results or trending suggestions */}
           {!chosenMovie && (hits.length > 0 || (query.trim().length < 2 && trendingHits.length > 0)) && (
             <div className="space-y-2.5">
@@ -1593,8 +1701,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <div className="space-y-6 pt-2">
               {/* Movie summary strip */}
               <div
-                className="flex flex-wrap items-center gap-4 p-4 rounded-2xl border"
-                style={{ background: 'var(--cs-bg)', borderColor: 'var(--cs-border)' }}
+                className="cs-movie-summary flex flex-wrap items-center gap-4 pb-6 border-b"
               >
                 {chosenMovie.poster && (
                   <img
@@ -1674,7 +1781,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="cs-movie-actions flex flex-wrap items-center gap-2">
                   <input
                     ref={srtFileInputRef}
                     type="file"
@@ -1753,43 +1860,29 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               </div>
 
               {/* Format presets */}
-              <div className="space-y-2.5">
-                <label className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">
+              <div className="space-y-3">
+                <label className="cs-section-label">
                   {t('Formato TikTok', 'TikTok Format')}
                 </label>
                 <div className="cs-preset-grid">
-                  {PRESETS.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      aria-pressed={presetId === p.id}
-                      className={`cs-preset-card ${presetId === p.id ? 'is-selected' : ''}`}
-                      onClick={() => {
-                        triggerHaptic('light');
-                        setPresetId(p.id);
-                      }}
-                    >
-                      <div className="flex items-center justify-between gap-1.5">
-                        <div className="text-sm font-bold text-white leading-tight">
-                          {isEn ? p.label.en : p.label.es}
-                        </div>
-                        {p.badge && (
-                          <span className="text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-300 border border-amber-400/30 shrink-0">
-                            {isEn ? p.badge.en : p.badge.es}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-zinc-400 mt-1">
-                        {studioV4.enabled && p.includeClips
-                          ? [
-                              p.includeRecap && `${p.partCount} × ≥${p.partDurationSec} s`,
-                              `${p.clipCount} ${p.clipCount === 1 ? 'clip' : 'clips'} · ${p.clipDurationSec} ±5 s`,
-                            ].filter(Boolean).join(' + ')
-                          : isEn ? p.desc.en : p.desc.es}
-                      </div>
-                    </button>
-                  ))}
+                  {PRESETS.filter((p) => essentialPresetIds.includes(p.id)).map(renderPreset)}
                 </div>
+                <details className="cs-disclosure" open={selectedExtraPreset || undefined}>
+                  <summary>
+                    <span>
+                      {t('Más formatos', 'More formats')}
+                      {selectedExtraPreset && (
+                        <span className="cs-disclosure-note">
+                          {' · '}{t('Seleccionado', 'Selected')}: {isEn ? activePreset.label.en : activePreset.label.es}
+                        </span>
+                      )}
+                    </span>
+                    <ChevronDown className="cs-disclosure-icon" size={16} aria-hidden="true" />
+                  </summary>
+                  <div className="cs-preset-grid pt-3">
+                    {PRESETS.filter((p) => !essentialPresetIds.includes(p.id)).map(renderPreset)}
+                  </div>
+                </details>
               </div>
 
               {/* Language & Voice */}
@@ -1846,15 +1939,15 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               </div>
 
               {studioV4.enabled && (
-                <div className="space-y-3 rounded-xl border border-amber-400/20 bg-amber-400/5 p-4">
+                <div className="cs-options space-y-3 pt-6">
                   <div className="flex flex-wrap gap-2 items-center justify-between">
-                    <strong className="text-sm text-amber-300">CineStudio V4</strong>
+                    <strong className="cs-section-label">{t('Opciones de generación', 'Generation options')}</strong>
                     <span className="text-xs text-zinc-300">{smartCrop ? 'Smart Vertical' : 'Cinema Frame'} · 1080 × 1920</span>
                   </div>
-                  <p className="text-sm text-zinc-300">
+                  <p className="cs-sub">
                     {t(
-                      'Selección de fuente, guion con contexto TMDB, subtítulos karaoke y revisión automática (AMD + Gemini).',
-                      'Automatic source selection, TMDB-grounded script, karaoke captions and review (AMD + Gemini).'
+                      'CineStudio prepara el guion, los subtítulos y el montaje automáticamente.',
+                      'CineStudio automatically prepares the script, subtitles, and edit.'
                     )}
                   </p>
                   <label className="flex items-center gap-2 text-sm">
@@ -1898,28 +1991,42 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       {t('Sube un SRT del idioma seleccionado para mejorar la precisión del montaje.', 'Upload an SRT in your selected language to improve timing.')}
                     </p>
                   )}
-                  {v4Button}
+                  <div className="cs-desktop-action">{v4Button}</div>
                 </div>
               )}
 
               {/* Optional advanced drawer */}
-              <div>
+              <div className="cs-advanced">
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-white cursor-pointer"
+                  className="cs-disclosure-button"
+                  aria-expanded={showAdvancedStep1}
+                  aria-controls="cinestudio-advanced-settings"
                   onClick={() => setShowAdvancedStep1((v) => !v)}
                 >
-                  {studioV4.enabled && <span>V3 ·</span>}
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>
-                    {showAdvancedStep1
-                      ? t('Ocultar ajustes', 'Hide settings')
-                      : t('Ajustes de vídeo, música y fuente', 'Video, music & source settings')}
+                  <span className="inline-flex items-center gap-2">
+                    <SlidersHorizontal className="w-4 h-4" />
+                    <span>
+                      {showAdvancedStep1
+                        ? t('Ocultar ajustes', 'Hide settings')
+                        : t('Ajustes avanzados', 'Advanced settings')}
+                    </span>
                   </span>
+                  <ChevronDown className={showAdvancedStep1 ? 'cs-disclosure-icon is-open' : 'cs-disclosure-icon'} size={16} aria-hidden="true" />
                 </button>
 
                 {showAdvancedStep1 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4">
+                  <div id="cinestudio-advanced-settings" className="cs-advanced-content">
+                    {studioV4.enabled && (
+                      <p className="cs-sub">
+                        {t(
+                          'La fuente de vídeo se aplica a ambas opciones. Los ajustes de estilo, audio y publicación se usan al editar el guion manualmente.',
+                          'The video source applies to both options. Style, audio, and publishing settings are used when editing the script manually.'
+                        )}
+                      </p>
+                    )}
+                    <fieldset className="cs-settings-group">
+                      <legend>{t('Fuente de vídeo', 'Video source')}</legend>
                     {currentMeta?.availableSources && currentMeta.availableSources.length > 1 && (
                       <div className="space-y-1.5 sm:col-span-2">
                         <label className="text-xs font-semibold text-zinc-400">
@@ -1960,6 +2067,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         )}
                       />
                     </div>
+                    </fieldset>
+                    <fieldset className="cs-settings-group">
+                      <legend>{t('Vídeo y audio', 'Video and audio')}</legend>
                     <div className="space-y-1.5">
                       <label className="text-xs font-semibold text-zinc-400">{t('Encuadre 9:16', '9:16 Framing')}</label>
                       <select
@@ -2015,7 +2125,6 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         <option value="1080p">1080×1920 (Full HD)</option>
                       </select>
                     </div>
-                    <div className="flex flex-col justify-end gap-2 pb-1 sm:col-span-2">
                       <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
                         <input
                           type="checkbox"
@@ -2024,23 +2133,6 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         />
                         <span>{t('Efectos de sonido (impactos y transiciones SFX)', 'Sound effects (impacts & SFX transitions)')}</span>
                       </label>
-                      <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={hideMovieTitleInSeo}
-                          onChange={(e) => setHideMovieTitleInSeo(e.target.checked)}
-                        />
-                        <span>{t('Ocultar título en descripción (gancho comentarios)', 'Hide title in caption (comment hook)')}</span>
-                      </label>
-                      <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={spoilerFree}
-                          onChange={(e) => setSpoilerFree(e.target.checked)}
-                        />
-                        <span>{t('Sin spoilers del final', 'No ending spoilers')}</span>
-                      </label>
-                    </div>
                     <div className="sm:col-span-2 pt-1">
                       <StudioHookSoundPicker
                         value={sfxEnabled ? hookSoundId : 'none'}
@@ -2053,21 +2145,45 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         onNotify={notify}
                       />
                     </div>
+                    </fieldset>
+                    <fieldset className="cs-settings-group">
+                      <legend>{t('Publicación', 'Publishing')}</legend>
+                      <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={hideMovieTitleInSeo}
+                          onChange={(e) => setHideMovieTitleInSeo(e.target.checked)}
+                        />
+                        <span>{t('Ocultar título en descripción (gancho comentarios)', 'Hide title in caption (comment hook)')}</span>
+                      </label>
+                      {!studioV4.enabled && (
+                        <>
+                      <label className="inline-flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={spoilerFree}
+                          onChange={(e) => setSpoilerFree(e.target.checked)}
+                        />
+                        <span>{t('Sin spoilers del final', 'No ending spoilers')}</span>
+                      </label>
+                        </>
+                      )}
+                    </fieldset>
                   </div>
                 )}
               </div>
 
               {/* Primary CTA */}
-              <div className="flex justify-end pt-2">
+              <div className={studioV4.enabled ? 'flex justify-end pt-2' : 'flex justify-end pt-2 cs-desktop-action'}>
                 <button
                   type="button"
-                  className="cs-btn cs-btn-primary"
+                  className={studioV4.enabled ? 'cs-btn cs-btn-tertiary' : 'cs-btn cs-btn-primary'}
                   onClick={() => {
                     triggerHaptic('light');
                     setStep('script');
                   }}
                 >
-                  <span>{studioV4.enabled ? t('Editar guion manualmente · V3', 'Edit script manually · V3') : t('Continuar a Guion IA', 'Continue to AI Script')}</span>
+                  <span>{studioV4.enabled ? t('Editar guion manualmente', 'Edit script manually') : t('Continuar a Guion IA', 'Continue to AI Script')}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
@@ -2083,34 +2199,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         <section className="cs-split-2">
           {/* Left: Export to External AI */}
           <div className="cs-panel space-y-5">
-            <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
-                {t('Paso 2A', 'Step 2A')}
-              </span>
-              <h2 className="cs-heading mt-1">{t('Genera tu guion', 'Generate your script')}</h2>
-              <p className="cs-sub">
-                {t(
-                  'Genera el JSON V3 aquí con AMD Token Lab y revísalo antes de importar. También puedes exportar el paquete.',
-                  'Generate the V3 JSON here with AMD Token Lab and review it before importing. You can also export the pack.'
-                )}
-              </p>
-            </div>
-
-            <button type="button" className="cs-btn cs-btn-primary w-full"
-              disabled={!chosenMovie || generatingWithAmd || importing}
-              onClick={() => void handleGenerateWithAmd()}>
-              {generatingWithAmd && <Loader2 className="w-4 h-4 animate-spin" />}
-              {generatingWithAmd
-                ? t('Generando guion con AMD…', 'Generating script with AMD…')
-                : t('Generar guion con AMD', 'Generate script with AMD')}
-            </button>
-            {generatingWithAmd && <button type="button" className="cs-btn w-full"
-              onClick={() => amdRequest.current?.abort()}>{t('Cancelar generación', 'Cancel generation')}</button>}
-
             {chosenMovie && (
               <div
-                className="flex items-center gap-3 p-3 rounded-xl border"
-                style={{ background: 'var(--cs-bg)', borderColor: 'var(--cs-border)' }}
+                className="flex items-center gap-3 pb-4 border-b"
+                style={{ borderColor: 'var(--cs-border)' }}
               >
                 {chosenMovie.poster && (
                   <img
@@ -2119,79 +2211,108 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     className="w-10 h-14 object-cover rounded-md shrink-0"
                   />
                 )}
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="text-sm font-bold text-white truncate">{chosenMovie.title}</div>
                   <div className="text-xs text-zinc-400">
                     {isEn ? activePreset.label.en : activePreset.label.es} · {preferLang} ·{' '}
                     {currentSrt ? t('Con .SRT', 'With .SRT') : t('Sin .SRT', 'No .SRT')}
                   </div>
                 </div>
+                <button type="button" className="cs-btn cs-btn-sm cs-btn-tertiary" onClick={() => setStep('movie')}>
+                  {t('Cambiar', 'Change')}
+                </button>
               </div>
             )}
 
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                disabled={!chosenMovie || downloadingPack !== null}
-                onClick={() => void handleDownloadPack('md')}
-                className="cs-btn cs-btn-primary w-full"
-              >
-                {downloadingPack === 'md' ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <FileText className="w-4 h-4" />
+            <div>
+              <h2 className="cs-heading mt-1">{t('Genera tu guion', 'Generate your script')}</h2>
+              <p className="cs-sub">
+                {t(
+                  'Genera un borrador y revísalo antes de crear los vídeos.',
+                  'Generate a draft and review it before creating the videos.'
                 )}
-                <span>
-                  {downloadingPack === 'md'
-                    ? t('Generando paquete .MD…', 'Generating .MD pack…')
-                    : t('Descargar Paquete .MD (Recomendado)', 'Download .MD Pack (Recommended)')}
-                </span>
-              </button>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={!chosenMovie}
-                  onClick={() => void handleCopyPrompt()}
-                  className="cs-btn w-full"
-                >
-                  {copiedKey === 'prompt' ? (
-                    <Check className="w-4 h-4 text-emerald-400" />
-                  ) : (
-                    <Copy className="w-4 h-4" />
-                  )}
-                  <span>{copiedKey === 'prompt' ? t('Copiado', 'Copied') : t('Copiar Prompt', 'Copy Prompt')}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={!chosenMovie || downloadingPack !== null}
-                  onClick={() => void handleDownloadPack('zip')}
-                  className="cs-btn w-full"
-                >
-                  {downloadingPack === 'zip' ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <FileArchive className="w-4 h-4" />
-                  )}
-                  <span>{t('Descargar .ZIP', 'Download .ZIP')}</span>
-                </button>
-              </div>
+              </p>
             </div>
 
-            <ol className="text-xs text-zinc-400 space-y-1.5 list-decimal list-inside pt-1">
-              <li>{t('Sube el archivo .MD a tu IA y escribe “Ejecuta”.', 'Upload the .MD file to your AI and type “Run”.')}</li>
-              <li>{t('Copia el JSON V3 que te devuelva (o descárgalo como .json).', 'Copy the V3 JSON it returns (or download it as .json).')}</li>
-              <li>{t('Pégalo o arrástralo en el panel de la derecha.', 'Paste or drag it into the panel on the right.')}</li>
-            </ol>
+            <button type="button" className={parsedJsonState.kind === 'valid' ? 'cs-btn w-full' : 'cs-btn w-full cs-btn-primary cs-desktop-action'}
+              disabled={!chosenMovie || generatingWithAmd || importing}
+              onClick={() => void handleGenerateWithAmd()}>
+              {generatingWithAmd && <Loader2 className="w-4 h-4 animate-spin" />}
+              {generatingWithAmd
+                ? t('Generando guion con AMD…', 'Generating script with AMD…')
+                : t('Generar guion', 'Generate script')}
+            </button>
+            {generatingWithAmd && <button type="button" className={parsedJsonState.kind === 'valid' ? 'cs-btn w-full' : 'cs-btn w-full cs-desktop-action'}
+              onClick={() => amdRequest.current?.abort()}>{t('Cancelar generación', 'Cancel generation')}</button>}
+
+            <details className="cs-disclosure">
+              <summary>
+                <span>{t('Usar otra IA', 'Use another AI')}</span>
+                <ChevronDown className="cs-disclosure-icon" size={16} aria-hidden="true" />
+              </summary>
+              <div className="space-y-4 pt-3">
+                <div className="space-y-2.5">
+                  <button
+                    type="button"
+                    disabled={!chosenMovie || downloadingPack !== null}
+                    onClick={() => void handleDownloadPack('md')}
+                    className="cs-btn w-full"
+                  >
+                    {downloadingPack === 'md' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <FileText className="w-4 h-4" />
+                    )}
+                    <span>
+                      {downloadingPack === 'md'
+                        ? t('Generando paquete .MD…', 'Generating .MD pack…')
+                        : t('Descargar paquete .MD', 'Download .MD Pack')}
+                    </span>
+                  </button>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={!chosenMovie}
+                      onClick={() => void handleCopyPrompt()}
+                      className="cs-btn w-full"
+                    >
+                      {copiedKey === 'prompt' ? (
+                        <Check className="w-4 h-4 text-emerald-400" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
+                      <span>{copiedKey === 'prompt' ? t('Copiado', 'Copied') : t('Copiar Prompt', 'Copy Prompt')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!chosenMovie || downloadingPack !== null}
+                      onClick={() => void handleDownloadPack('zip')}
+                      className="cs-btn w-full"
+                    >
+                      {downloadingPack === 'zip' ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <FileArchive className="w-4 h-4" />
+                      )}
+                      <span>{t('Descargar .ZIP', 'Download .ZIP')}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <ol className="text-xs text-zinc-400 space-y-1.5 list-decimal list-inside pt-1">
+                  <li>{t('Sube el archivo .MD a tu IA y escribe “Ejecuta”.', 'Upload the .MD file to your AI and type “Run”.')}</li>
+                  <li>{t('Copia el JSON V3 que te devuelva (o descárgalo como .json).', 'Copy the V3 JSON it returns (or download it as .json).')}</li>
+                  <li>{t('Pégalo o súbelo en la sección de revisión.', 'Paste or upload it in the review section.')}</li>
+                </ol>
+              </div>
+            </details>
           </div>
 
           {/* Right: Import JSON from External AI */}
           <div className="cs-panel space-y-4">
             <div>
-              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
-                {t('Paso 2B', 'Step 2B')}
-              </span>
-              <h2 className="cs-heading mt-1">{t('Pega o sube el JSON V3', 'Paste or upload V3 JSON')}</h2>
+              <h2 className="cs-heading mt-1">{t('Revisa tu guion', 'Review your script')}</h2>
               <p className="cs-sub">
                 {t(
                   'CineStudio validará los tiempos, montará el proyecto y usará Whisper para sincronizar subtítulos.',
@@ -2292,7 +2413,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               type="button"
               disabled={parsedJsonState.kind !== 'valid' || importing || analyzing}
               onClick={() => void handleImportAndBuild()}
-              className="cs-btn cs-btn-primary w-full"
+              className={parsedJsonState.kind === 'valid' ? 'cs-btn cs-btn-primary w-full cs-desktop-action' : 'cs-btn w-full'}
             >
               {importing || analyzing ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -2373,7 +2494,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                className={`cs-btn cs-btn-sm ${showSafeZone ? 'cs-btn-primary' : ''}`}
+                className={`cs-btn cs-btn-sm ${showSafeZone ? 'cs-btn-toggle' : ''}`}
                 onClick={() => setShowSafeZone((v) => !v)}
               >
                 <ShieldCheck className="w-3.5 h-3.5" />
@@ -2457,7 +2578,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   {isRendering ? (
                     <button
                       type="button"
-                      className="cs-btn cs-btn-danger"
+                      className="cs-btn cs-btn-danger cs-desktop-action"
                       onClick={() => void cancelRender()}
                     >
                       <Square className="w-3.5 h-3.5" />
@@ -2467,7 +2588,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     <button
                       type="button"
                       disabled={renderStarting}
-                      className="cs-btn cs-btn-primary"
+                      className={activeProject.outputs.zipUrl ? 'cs-btn' : 'cs-btn cs-btn-primary cs-desktop-action'}
                       onClick={() => void startRender({ renderScope: 'all' })}
                     >
                       {renderStarting ? (
@@ -2483,7 +2604,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     <a
                       href={activeProject.outputs.zipUrl}
                       download
-                      className="cs-btn"
+                      className={isRendering ? 'cs-btn' : 'cs-btn cs-btn-primary cs-desktop-action'}
                     >
                       <Download className="w-4 h-4" />
                       <span>{t('ZIP completo', 'Full ZIP')}</span>
@@ -2588,7 +2709,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                               <a
                                 href={item.rendered.videoUrl}
                                 download={isEn ? `Part_${item.partNumber}.mp4` : `Parte_${item.partNumber}.mp4`}
-                                className="cs-btn cs-btn-primary cs-btn-sm"
+                                className="cs-btn cs-btn-sm"
                               >
                                 <Download className="w-3 h-3" />
                                 <span>MP4</span>
@@ -2621,7 +2742,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                                 <a
                                   href={item.rendered.hookBVideoUrl}
                                   download={isEn ? `Part_${item.partNumber}_HookB.mp4` : `Parte_${item.partNumber}_GanchoB.mp4`}
-                                  className="cs-btn cs-btn-accent cs-btn-sm"
+                                  className="cs-btn cs-btn-sm"
                                 >
                                   <Download className="w-3 h-3" />
                                   <span>MP4 B</span>
@@ -2809,7 +2930,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           <button
                             type="button"
                             disabled={isRendering || isThisBusy}
-                            className="cs-btn cs-btn-accent cs-btn-sm"
+                            className="cs-btn cs-btn-sm"
                             onClick={() => {
                               setMonitorSelection({ kind: 'clip', clipId: clip.id });
                               void renderViralClip(clip.id);
@@ -2826,7 +2947,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             <a
                               href={out.videoUrl}
                               download={isEn ? `Viral_Clip_${clip.rank}.mp4` : `Clip_Viral_${clip.rank}.mp4`}
-                              className="cs-btn cs-btn-primary cs-btn-sm"
+                              className="cs-btn cs-btn-sm"
                             >
                               <Download className="w-3 h-3" />
                               <span>MP4</span>
@@ -2946,7 +3067,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                               {formatClock(sc.sourceStartSec)} ({sc.sourceDurationSec.toFixed(1)}s)
                             </span>
                           </div>
-                          <div className="flex items-center gap-1">
+                          <div className="cs-timeline-controls flex flex-wrap items-center gap-1">
                             <button
                               type="button"
                               title={t('Adelantar inicio 0.5s', 'Shift start 0.5s earlier')}
@@ -3163,92 +3284,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         </section>
       )}
 
-      {/* STICKY MOBILE THUMB DOCK (< 960px) */}
-      <div className="cs-mobile-dock">
-        {step === 'movie' && studioV4.enabled && (chosenMovie || studioV4.running) && v4Button}
-        {step === 'movie' && (!studioV4.enabled || (!chosenMovie && !studioV4.running)) && (
-          <button
-            type="button"
-            disabled={!chosenMovie}
-            className="cs-btn cs-btn-primary w-full"
-            onClick={() => {
-              triggerHaptic('light');
-              setStep('script');
-            }}
-          >
-            <span>
-              {chosenMovie
-                ? t(`Continuar con ${chosenMovie.title}`, `Continue with ${chosenMovie.title}`)
-                : t('Elige una película arriba', 'Choose a movie above')}
-            </span>
-            {chosenMovie && <ArrowRight className="w-4 h-4 shrink-0" />}
-          </button>
-        )}
-        {step === 'script' && (
-          <>
-            <button
-              type="button"
-              disabled={!chosenMovie || downloadingPack !== null}
-              className="cs-btn shrink-0"
-              onClick={() => void handleDownloadPack('md')}
-            >
-              {downloadingPack === 'md' ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <FileText className="w-4 h-4" />
-              )}
-              <span>.MD</span>
-            </button>
-            <button
-              type="button"
-              disabled={parsedJsonState.kind !== 'valid' || importing || analyzing}
-              className="cs-btn cs-btn-primary flex-1"
-              onClick={() => void handleImportAndBuild()}
-            >
-              {importing || analyzing ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <FileJson className="w-4 h-4" />
-              )}
-              <span>{importing || analyzing ? t('Montando…', 'Building…') : t('Montar y Vídeos →', 'Build & Videos →')}</span>
-            </button>
-          </>
-        )}
-        {step === 'videos' && activeProject && (
-          isRendering ? (
-            <button
-              type="button"
-              className="cs-btn cs-btn-danger w-full"
-              onClick={() => void cancelRender()}
-            >
-              <Square className="w-3.5 h-3.5" />
-              <span>{t(`Cancelar (${Math.round(activeProject.progressPct || 0)}%)`, `Cancel (${Math.round(activeProject.progressPct || 0)}%)`)}</span>
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                disabled={renderStarting}
-                className="cs-btn cs-btn-primary flex-1"
-                onClick={() => void startRender({ renderScope: 'all' })}
-              >
-                {renderStarting ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Play className="w-4 h-4" />
-                )}
-                <span>{t('Renderizar todo', 'Render all')}</span>
-              </button>
-              {activeProject.outputs.zipUrl && (
-                <a href={activeProject.outputs.zipUrl} download className="cs-btn shrink-0">
-                  <Download className="w-4 h-4" />
-                  <span>ZIP</span>
-                </a>
-              )}
-            </>
-          )
-        )}
-      </div>
+      {/* STICKY MOBILE THUMB DOCK (< 960px only) */}
+      {mobileDockAction && (
+        <div className="cs-mobile-dock">
+          {mobileDockAction}
+        </div>
+      )}
 
       {/* QR Mobile Download Modal */}
       {qrModal && (

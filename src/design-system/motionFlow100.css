@@ -215,12 +215,12 @@
   }
 
   /* ---- MotionFlow Engine: InView Viewport Scroll-Reveal Choreography ---- */
-  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-inview="pending"] {
+  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-inview="pending"]:where(:not(.cs-studio, .cs-studio *)) {
     opacity: 0.01;
     transform: translate3d(0, 14px, 0);
   }
 
-  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-inview="true"] {
+  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-inview="true"]:where(:not(.cs-studio, .cs-studio *)) {
     animation-name: mf-10-section-stagger;
     animation-duration: 360ms;
     animation-timing-function: var(--mf-spring-gentle);
@@ -229,20 +229,20 @@
   }
 
   /* ---- MotionFlow Engine: Fine-Pointer Magnetic Micro-Pull & 3D Optical Tilt ---- */
-  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-magnetic-active="true"]:not([data-mg-pressing="true"]):not([data-mg-longpress="true"]):not(:disabled) {
+  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-magnetic-active="true"]:not([data-mg-pressing="true"]):not([data-mg-longpress="true"]):not(:disabled):where(:not(.cs-studio, .cs-studio *)) {
     translate: var(--mf-mx, 0px) var(--mf-my, 0px);
     transition: translate 140ms var(--mf-ease-silk), transform 180ms var(--mf-ease-silk);
     will-change: translate, transform;
   }
 
-  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-tilt-active="true"]:not([data-mg-pressing="true"]):not([data-mg-longpress="true"]) {
+  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-tilt-active="true"]:not([data-mg-pressing="true"]):not([data-mg-longpress="true"]):where(:not(.cs-studio, .cs-studio *)) {
     transform: perspective(900px) rotateX(var(--mf-rx, 0deg)) rotateY(var(--mf-ry, 0deg)) translate3d(0, -2px, 0) !important;
     transition: transform 150ms var(--mf-ease-silk);
     will-change: transform;
   }
 
   /* ---- MotionFlow Engine: Tactile Spring Release Rebound (mf-24) ---- */
-  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-released="true"]:not(:disabled):not([data-mg-pressing="true"]):not([data-mg-longpress="true"]) {
+  :root:not([data-lite="true"]):not([data-reduced-motion="true"]) [data-mf-released="true"]:not(:disabled):not([data-mg-pressing="true"]):not([data-mg-longpress="true"]):where(:not(.cs-studio, .cs-studio *)) {
     animation: mf-24-release-rebound 280ms var(--mf-spring-snappy);
   }
 
@@ -332,7 +332,7 @@
 
   /* ---- 21–30 · Buttons, CTAs & PressSpring Physics ---- */
   :root:not([data-lite="true"]) .rtv-cta-primary:hover::after,
-  :root:not([data-lite="true"]) .cs-btn-primary:hover::after {
+  :root:not([data-lite="true"]) .cs-btn-primary:hover:where(:not(.cs-studio, .cs-studio *))::after {
     animation: mf-21-specular-sweep 680ms var(--mf-ease-silk);
   }
 
@@ -340,7 +340,7 @@
     animation: mf-22-cta-aura 1.8s ease-in-out infinite;
   }
 
-  :root:not([data-lite="true"]) [data-mg-pressing="true"]:not([data-mg-longpress="true"]):not(:disabled) {
+  :root:not([data-lite="true"]) [data-mg-pressing="true"]:not([data-mg-longpress="true"]):not(:disabled):where(:not(.cs-studio, .cs-studio *)) {
     animation: mf-23-press-squash 110ms var(--mf-ease-flow) forwards;
   }
 
@@ -348,7 +348,7 @@
     animation: mf-25-ripple-bloom 420ms var(--mf-ease-silk) forwards;
   }
 
-  :root:not([data-lite="true"]) :is(button, a[href], [role="tab"]):focus-visible {
+  :root:not([data-lite="true"]) :is(button, a[href], [role="tab"]):focus-visible:where(:not(.cs-studio, .cs-studio *)) {
     animation: mf-26-focus-bloom 200ms var(--mf-ease-silk) both;
   }
 
@@ -361,7 +361,7 @@
   }
 
   :root:not([data-lite="true"]) .rtv-cta-secondary:hover:not(:disabled),
-  :root:not([data-lite="true"]) .cs-btn:hover:not(:disabled) {
+  :root:not([data-lite="true"]) .cs-btn:hover:not(:disabled):where(:not(.cs-studio, .cs-studio *)) {
     animation: mf-29-btn-lift 180ms var(--mf-ease-silk) forwards;
   }
 
@@ -371,18 +371,18 @@
   }
 
   /* ---- 31–40 · Long-Press & Liquid Lens Optical FX ---- */
-  :root:not([data-lite="true"]) [data-mg-longpress="true"]:not(:disabled)::after {
+  :root:not([data-lite="true"]) [data-mg-longpress="true"]:not(:disabled):where(:not(.cs-studio, .cs-studio *))::after {
     animation: mf-31-caustic-ring 680ms var(--mf-ease-silk) both;
   }
 
-  :root:not([data-lite="true"]) [data-mg-longpress="true"]:not(:disabled) {
+  :root:not([data-lite="true"]) [data-mg-longpress="true"]:not(:disabled):where(:not(.cs-studio, .cs-studio *)) {
     animation:
       mf-32-lens-inflate 240ms var(--mf-spring-linear) forwards,
       mf-33-prism-border 1.1s ease-in-out infinite,
       mf-34-hold-breathe 920ms ease-in-out infinite;
   }
 
-  :root:not([data-lite="true"]) .mg-glass-pill[data-mf-released="true"] {
+  :root:not([data-lite="true"]) .mg-glass-pill[data-mf-released="true"]:where(:not(.cs-studio, .cs-studio *)) {
     animation: mf-35-jelly-settle 340ms var(--mf-spring-linear);
   }
 
@@ -390,8 +390,8 @@
     animation: mf-36-crystal-glint 760ms var(--mf-ease-silk);
   }
 
-  :root:not([data-lite="true"]) .rtv-player-osd-actions > button[data-mg-longpress="true"],
-  :root:not([data-lite="true"]) .rtv-player-dock-actions > button[data-mg-longpress="true"] {
+  :root:not([data-lite="true"]) .rtv-player-osd-actions > button[data-mg-longpress="true"]:where(:not(.cs-studio, .cs-studio *)),
+  :root:not([data-lite="true"]) .rtv-player-dock-actions > button[data-mg-longpress="true"]:where(:not(.cs-studio, .cs-studio *)) {
     animation: mf-37-shockwave 540ms var(--mf-ease-silk);
   }
 
@@ -399,7 +399,7 @@
     animation: mf-38-magnetic-float 1.6s ease-in-out infinite;
   }
 
-  :root:not([data-lite="true"]) [data-mg-pressing="true"]:not(:disabled)::before {
+  :root:not([data-lite="true"]) [data-mg-pressing="true"]:not(:disabled):where(:not(.cs-studio, .cs-studio *))::before {
     animation: mf-39-charge-pulse 320ms var(--mf-ease-flow) forwards;
   }
 
@@ -590,13 +590,13 @@
   :root:not([data-lite="true"]) .rtv-settings-sheet:not(.rtv-settings-inline),
   :root:not([data-lite="true"]) .rtv-series-sheet,
   :root:not([data-lite="true"]) .rtv-source-sheet,
-  :root:not([data-lite="true"]) .cs-sheet {
+  :root:not([data-lite="true"]) .cs-sheet:where(:not(.cs-studio, .cs-studio *)) {
     animation: mf-81-sheet-spring-up 300ms var(--mf-spring-linear) both;
   }
 
   :root:not([data-lite="true"]) .rtv-player-actions,
   :root:not([data-lite="true"]) .rtv-player-options-dialog,
-  :root:not([data-lite="true"]) [role="dialog"]:not(.rtv-game-stage):not(.rtv-command-search):not(.rtv-profile-hub):not(.rtv-settings-sheet):not(.rtv-series-sheet) {
+  :root:not([data-lite="true"]) [role="dialog"]:not(.rtv-game-stage):not(.rtv-command-search):not(.rtv-profile-hub):not(.rtv-settings-sheet):not(.rtv-series-sheet):where(:not(.cs-studio, .cs-studio *)) {
     animation: mf-82-modal-crystal-in 260ms var(--mf-spring-linear) both;
   }
 
@@ -604,7 +604,7 @@
     animation: mf-83-mist-fade 200ms var(--mf-ease-silk) both;
   }
 
-  :root:not([data-lite="true"]) :is(input, textarea, select):focus-visible {
+  :root:not([data-lite="true"]) :is(input, textarea, select):focus-visible:where(:not(.cs-studio, .cs-studio *)) {
     animation: mf-84-input-focus-glow 220ms var(--mf-ease-silk) both;
   }
 
@@ -649,7 +649,7 @@
     animation: none;
   }
 
-  :root:not([data-lite="true"]) .cs-studio-banner::after,
+  :root:not([data-lite="true"]) .cs-studio-banner:where(:not(.cs-studio, .cs-studio *))::after,
   :root:not([data-lite="true"]) .rtv-hero-specular-beam {
     animation: mf-93-specular-beam 4.2s var(--mf-ease-silk) infinite;
   }
@@ -659,27 +659,27 @@
     animation: mf-94-skeleton-velvet 1.8s linear infinite;
   }
 
-  :root:not([data-lite="true"]) .cs-spinner,
+  :root:not([data-lite="true"]) .cs-spinner:where(:not(.cs-studio, .cs-studio *)),
   :root:not([data-lite="true"]) .rtv-prism-spinner {
     animation: mf-95-spinner-prism 880ms linear infinite;
   }
 
-  :root:not([data-lite="true"]) .cs-studio,
-  :root:not([data-lite="true"]) .cs-panel {
+  :root:not([data-lite="true"]) .cs-studio:where(:not(.cs-studio, .cs-studio *)),
+  :root:not([data-lite="true"]) .cs-panel:where(:not(.cs-studio, .cs-studio *)) {
     animation: mf-96-studio-beat 300ms var(--mf-ease-silk) backwards;
   }
 
-  :root:not([data-lite="true"]) .cs-dropzone:hover {
+  :root:not([data-lite="true"]) .cs-dropzone:hover:where(:not(.cs-studio, .cs-studio *)) {
     animation: mf-97-dropzone-breathe 1.6s ease-in-out infinite;
   }
 
-  :root:not([data-lite="true"]) .cs-progress-fill,
+  :root:not([data-lite="true"]) .cs-progress-fill:where(:not(.cs-studio, .cs-studio *)),
   :root:not([data-lite="true"]) .rtv-continue-rail [role="progressbar"] > div {
     background-size: 200% 100%;
     animation: mf-98-liquid-progress 3s linear infinite;
   }
 
-  :root:not([data-lite="true"]) .cs-status-done,
+  :root:not([data-lite="true"]) .cs-status-done:where(:not(.cs-studio, .cs-studio *)),
   :root:not([data-lite="true"]) .rtv-success-spark {
     animation: mf-99-success-spark 360ms var(--mf-spring-linear) backwards;
   }
