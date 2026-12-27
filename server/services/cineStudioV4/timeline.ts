@@ -77,14 +77,22 @@ export async function recap(input:Input,number:number,facts:Fact[],previous:stri
  const used:Shot[]=[];
  let length=0;
  try{
- for(const [index,beat] of script.beats.entries()){
+ const beats = script.beats;
+ const voices = await Promise.all(
+   beats.map((beat, idx) =>
+     idx < 3
+       ? tts(beat.narration, input.voiceId, dir, signal)
+       : Promise.resolve(null)
+   )
+ );
+ for(const [index, beat] of beats.entries()){
  const scenes=[...new Set(beat.ids)].map(id=>map.get(id)!);
- const voice=await tts(beat.narration,input.voiceId,dir,signal);
+ const voice = voices[index] ?? await tts(beat.narration, input.voiceId, dir, signal);
  const shots=fitShots(scenes,voice.durationMs,used);
  used.push(...shots);
  segments.push({shots,cues:voice.cues,voice});
  length+=voice.durationMs;
- if(index===1||index===script.beats.length-2){
+ if(index===1||index===beats.length-2){
  const last=scenes.at(-1)!; const point=Math.max(...shots.map(s=>s.startMs+s.durationMs));
  const cut=dialogue(memory,{...last,startMs:point,endMs:Math.min(duration,point+4800)},4100,1400,duration);
  if(cut&&cut.shots[0].startMs>=point&&cut.shots[0].startMs<last.endMs&&!used.some(s=>overlaps(s,cut.shots[0]))){segments.push(cut);used.push(...cut.shots);length+=cut.shots[0].durationMs}
