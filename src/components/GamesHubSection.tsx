@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useBackInterceptor } from '../lib/backInterceptor';
+import { setPremiumGameLink, usePremiumGameLink } from '../shared/premiumGameLinks';
 import {
   AlertCircle,
   ArrowLeft,
@@ -750,11 +751,32 @@ const PREMIUM_GAMES = [
   { id: 'glasswake', name: 'Glasswake', art: 'glasswake', genre: 'Acción 3D', desc: 'Oleadas de enemigos · Mejoras · Récords' },
 ] as const;
 export const GamesHubSection: React.FC<GamesHubSectionProps> = ({ lang }) => {
-  const [playing, setPlaying] = useState<(typeof PREMIUM_GAMES)[number] | null>(null);
+  const linkedGame = usePremiumGameLink((s) => s.gameId);
+  const linkedSeq = usePremiumGameLink((s) => s.seq);
+  const [playing, setPlaying] = useState<(typeof PREMIUM_GAMES)[number] | null>(
+    () => PREMIUM_GAMES.find((game) => game.id === linkedGame) ?? null
+  );
+  const previousLinkedSeq = useRef(linkedSeq);
+  useEffect(() => {
+    if (previousLinkedSeq.current === linkedSeq) return;
+    previousLinkedSeq.current = linkedSeq;
+    setPlaying(PREMIUM_GAMES.find((game) => game.id === linkedGame) ?? null);
+  }, [linkedGame, linkedSeq]);
+  const closeGame = () => {
+    setPlaying(null);
+    if (usePremiumGameLink.getState().gameId) {
+      setPremiumGameLink(null);
+      const url = new URL(window.location.href);
+      url.pathname = url.pathname.replace(/\/juegos\/[^/]+\/?$/i, '/juegos');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    }
+  };
+  const closeGameRef = useRef(closeGame);
+  closeGameRef.current = closeGame;
   const frame = useRef<HTMLIFrameElement>(null);
   const gameDialog = useRef<HTMLDialogElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
-  useBackInterceptor(Boolean(playing), 'riffan-premium-game', () => setPlaying(null), { priority: 200, lockScroll: true });
+  useBackInterceptor(Boolean(playing), 'riffan-premium-game', closeGame, { priority: 200, lockScroll: true });
   useEffect(() => {
     if (!playing) return;
     const dialog = gameDialog.current;
@@ -771,7 +793,7 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({ lang }) => {
   }, [playing]);
   useEffect(() => {
     const listener = (event: MessageEvent) => {
-      if (event.origin === window.location.origin && event.source === frame.current?.contentWindow && event.data?.type === 'riffan-racing-exit') setPlaying(null);
+      if (event.origin === window.location.origin && event.source === frame.current?.contentWindow && event.data?.type === 'riffan-racing-exit') closeGameRef.current();
     };
     window.addEventListener('message', listener);
     return () => window.removeEventListener('message', listener);
@@ -781,12 +803,12 @@ export const GamesHubSection: React.FC<GamesHubSectionProps> = ({ lang }) => {
   const gameOverlay = playing ? createPortal(
     <dialog ref={gameDialog} aria-modal="true" aria-label={playing.name}
       data-testid="premium-game-overlay"
-      onCancel={(event) => { event.preventDefault(); setPlaying(null); }}
+      onCancel={(event) => { event.preventDefault(); closeGame(); }}
       className="riffan-premium-game-overlay"
       style={{ position: 'fixed', inset: 0, margin: 0, padding: 0, border: 0, width: '100%', height: '100%', maxWidth: 'none', maxHeight: 'none', zIndex: 2147483647, background: '#101318', color: '#fff', overflow: 'hidden', boxSizing: 'border-box' }}>
       <div style={{ display: 'flex', flexDirection: 'column', width: '100%', height: '100%', minHeight: 0, overflow: 'hidden', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)', paddingLeft: 'env(safe-area-inset-left, 0px)', paddingRight: 'env(safe-area-inset-right, 0px)', boxSizing: 'border-box' }}>
         <div className="flex items-center shrink-0 gap-3 bg-[#101318] px-3" style={{ minHeight: 44 }}>
-          <button type="button" data-testid="premium-game-close" onClick={() => setPlaying(null)} className="min-h-11 px-2 text-white font-semibold shrink-0">← {copy('Salir','Sortir','Exit')}</button>
+          <button type="button" data-testid="premium-game-close" onClick={closeGame} className="min-h-11 px-2 text-white font-semibold shrink-0">← {copy('Salir','Sortir','Exit')}</button>
           <span className="truncate text-sm text-white/70">{playing.name}</span>
         </div>
         <iframe ref={frame} src={base + playing.id + '/index.html?embedded=1&v=mobile2'} title={playing.name} allow="autoplay; fullscreen; gamepad" allowFullScreen style={{ display: 'block', flex: '1 1 0%', minHeight: 0, width: '100%', border: 0 }} />

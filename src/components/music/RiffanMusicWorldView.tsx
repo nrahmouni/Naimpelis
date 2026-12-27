@@ -2033,7 +2033,7 @@ export const RiffanMusicWorldView: React.FC<RiffanMusicWorldViewProps> = ({
               <MoreHorizontal className="w-4 h-4 text-[#C4B5FD]" aria-hidden="true" />
               <span>Acciones</span>
             </summary>
-            <div className="mt-2 absolute right-0 top-full z-30 w-56 rounded-xl bg-[#12121A] border border-white/[0.1] shadow-2xl p-1.5 space-y-1">
+            <div className="mt-2 absolute left-0 sm:left-auto sm:right-0 top-full z-30 w-56 max-w-[calc(100vw-28px)] rounded-xl bg-[#12121A] border border-white/[0.1] shadow-2xl p-1.5 space-y-1">
               <button
                 type="button"
                 onClick={(e) => {

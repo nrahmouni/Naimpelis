@@ -85,6 +85,10 @@ import {
   normalizeCameraModeV2,
 } from '../../shared/cineStudioV2.ts';
 import { CINESTUDIO_V3_EXPORT_PROFILES, resolveFocusCenterX } from '../../shared/cineStudioV3.ts';
+import {
+  CAPTION_STUDIO_PRESETS,
+  DEFAULT_CINESTUDIO_CONTENT_PLAN,
+} from '../../shared/cineStudioViralStudio.ts';
 import { cleanDialogueSubtitleText } from './cineStudioReferencePackService.ts';
 import { buildMovieRecapChatPrompt } from '../../shared/studioChatPrompt.ts';
 import {
@@ -1135,6 +1139,8 @@ export function resolveAvailableAssFont(requestedFont: string): {
   return { fontName: 'DejaVu Sans', charWidthFactor: 0.68 };
 }
 
+const VIRAL_KARAOKE_CAPTIONS = CAPTION_STUDIO_PRESETS.find((preset) => preset.id === 'viral_karaoke')!;
+
 export function buildAssSubtitleDocument(opts: {
   cues: AssCueInput[];
   preset: CineStudioSubtitlePreset;
@@ -1169,7 +1175,15 @@ export function buildAssSubtitleDocument(opts: {
             ? Math.max(34, height * (isVertical ? 0.041 : 0.05))
             : preset === 'kinetic_glow_center'
               ? Math.max(32, height * (isVertical ? 0.04 : 0.048))
-              : preset === 'viral_karaoke' || preset === 'neon_pop' || preset === 'bounce' || preset === 'progressive_highlight'
+              : preset === 'viral_karaoke'
+                ? Math.max(
+                    34,
+                    height *
+                      (isVertical
+                        ? VIRAL_KARAOKE_CAPTIONS.fontSizePx / 1280
+                        : (0.048 * VIRAL_KARAOKE_CAPTIONS.fontSizePx) / 50)
+                  )
+              : preset === 'neon_pop' || preset === 'bounce' || preset === 'progressive_highlight'
                 ? Math.max(34, height * (isVertical ? 0.039 : 0.048))
                 : preset === 'clean_white' || preset === 'cinematic_storytelling'
                   ? Math.max(30, height * (isVertical ? 0.035 : 0.043))
@@ -1329,7 +1343,7 @@ export function buildAssSubtitleDocument(opts: {
                 outline: '&H00000000',
                 back: '&H85000000',
                 borderStyle: 1,
-                outlineW: 4.5,
+                outlineW: VIRAL_KARAOKE_CAPTIONS.strokeWidth,
                 shadow: 2.4,
               }
             : preset === 'neon_pop'
@@ -4335,7 +4349,7 @@ export async function renderCineStudioSceneClip(opts: {
       isVertical: opts.project.aspectRatio === '9:16',
       isEnglish: String(opts.project.preferLang || '').toUpperCase() === 'EN',
       partNumber: (opts.scene.partIndex || 0) + 1,
-      totalParts: opts.project.partCount || 3,
+      totalParts: opts.project.partCount || DEFAULT_CINESTUDIO_CONTENT_PLAN.partCount,
       sceneIndexInPart: Math.max(0, partLocalIdx),
       totalScenesInPart: Math.max(1, partSceneIndices.length),
       isOpeningScene: isOpeningSceneOfPart && !opts.skipHookCard,
@@ -4474,7 +4488,7 @@ export async function renderCineStudioSceneClip(opts: {
 
       const isEnglishProject = String(opts.project.preferLang || '').toUpperCase() === 'EN';
       const partNum = (opts.scene.partIndex || 0) + 1;
-      const totalParts = opts.project.partCount || 3;
+      const totalParts = opts.project.partCount || DEFAULT_CINESTUDIO_CONTENT_PLAN.partCount;
       const cleanMovieTitle = sanitizeClipText(opts.project.title.toUpperCase(), 26) || (isEnglishProject ? 'CINEMA' : 'CINE');
 
       const showPartNumber = opts.project.showPartNumber !== false;
@@ -6396,7 +6410,7 @@ export async function generateReferencePackZip(opts: {
       buildMovieRecapChatPrompt({
         title: opts.project.title,
         year: opts.project.year,
-        partCount: opts.project.partCount || 3,
+        partCount: opts.project.partCount || DEFAULT_CINESTUDIO_CONTENT_PLAN.partCount,
         targetDurationMin: opts.project.targetDurationMin || 5,
         lang: opts.project.preferLang === 'EN' ? 'EN' : 'ES',
         spoilerFree: opts.project.spoilerFree,
@@ -6509,7 +6523,7 @@ export function createCineStudioZipStream(opts: {
         {
           movie: opts.project.title,
           year: opts.project.year || '',
-          hideMovieTitleInSeo: opts.project.hideMovieTitleInSeo !== false,
+          hideMovieTitleInSeo: opts.project.hideMovieTitleInSeo ?? DEFAULT_CINESTUDIO_CONTENT_PLAN.hideMovieTitleInSeo,
           parts: opts.project.outputs.partSocialCopy || [],
           viralClips: (opts.project.viralClips || []).map((vc) => ({
             id: vc.id,

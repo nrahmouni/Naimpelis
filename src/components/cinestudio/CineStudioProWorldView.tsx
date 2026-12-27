@@ -1,3 +1,5 @@
+import { DEFAULT_CINESTUDIO_CONTENT_PLAN } from '../../../shared/cineStudioViralStudio';
+import { isCineStudioV3ViralIssue } from '../../../shared/cineStudioV3';
 import { StudioV4Panel } from './StudioV4Panel';
 import { useCineStudioV4 } from './useCineStudioV4';
 import type { MusicMood } from '../../../server/services/cineStudioV4/types';
@@ -153,7 +155,7 @@ const PRESETS: Array<{
     partCount: 1,
     partDurationSec: 55,
     clipCount: 1,
-    clipDurationSec: 35,
+    clipDurationSec: DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec,
     exportProfile: 'viral_growth_55s',
   },
   {
@@ -162,22 +164,25 @@ const PRESETS: Array<{
     desc: { es: '3 partes (≥55s) + 3 clips virales', en: '3 parts (≥55s) + 3 viral clips' },
     includeRecap: true,
     includeClips: true,
-    partCount: 3,
-    partDurationSec: 55,
+    partCount: DEFAULT_CINESTUDIO_CONTENT_PLAN.partCount,
+    partDurationSec: DEFAULT_CINESTUDIO_CONTENT_PLAN.targetPartDurationSec,
     clipCount: 3,
-    clipDurationSec: 35,
+    clipDurationSec: DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec,
     exportProfile: 'viral_growth_55s',
   },
   {
     id: 'clips_only',
     label: { es: 'Solo Clips', en: 'Clips Only' },
-    desc: { es: 'Top 3 escenas virales (≥35s)', en: 'Top 3 viral scenes (≥35s)' },
+    desc: {
+      es: 'Top 3 escenas virales (≥' + DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec + 's)',
+      en: 'Top 3 viral scenes (≥' + DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec + 's)',
+    },
     includeRecap: false,
     includeClips: true,
     partCount: 1,
     partDurationSec: 55,
     clipCount: 3,
-    clipDurationSec: 35,
+    clipDurationSec: DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec,
     exportProfile: 'viral_growth_55s',
   },
   {
@@ -189,7 +194,7 @@ const PRESETS: Array<{
     partCount: 3,
     partDurationSec: 55,
     clipCount: 1,
-    clipDurationSec: 35,
+    clipDurationSec: DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec,
     exportProfile: 'viral_growth_55s',
   },
   {
@@ -202,7 +207,7 @@ const PRESETS: Array<{
     partCount: 5,
     partDurationSec: 65,
     clipCount: 1,
-    clipDurationSec: 35,
+    clipDurationSec: DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec,
     exportProfile: 'viral_standard_75s',
   },
   {
@@ -385,7 +390,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [trendingHits, setTrendingHits] = useState<CatalogMovie[]>([]);
   const [chosenMovie, setChosenMovie] = useState<CatalogMovie | null>(null);
 
-  const [presetId, setPresetId] = useState<ContentPresetId>('express');
+  const [presetId, setPresetId] = useState<ContentPresetId>('pack_viral');
   const [preferLang, setPreferLang] = useState<'ES' | 'LAT' | 'EN'>(() =>
     lang === 'en' ? 'EN' : 'ES'
   );
@@ -400,7 +405,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [hookSoundId, setHookSoundId] = useState<CineStudioHookSoundId>(DEFAULT_HOOK_SOUND_ID);
   const [sfxVolume, setSfxVolume] = useState<number>(0.42);
   const [resolution, setResolution] = useState<CineStudioResolution>('720p');
-  const [hideMovieTitleInSeo, setHideMovieTitleInSeo] = useState(true);
+  const [hideMovieTitleInSeo, setHideMovieTitleInSeo] = useState(DEFAULT_CINESTUDIO_CONTENT_PLAN.hideMovieTitleInSeo);
   const [spoilerFree, setSpoilerFree] = useState(false);
 
   // Probed metadata & SRT
@@ -978,7 +983,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       ...options,
       partCount: options.partCount || 0,
       viralClipCount: options.viralClipCount || 0,
-      viralClipDurationSec: options.viralClipDurationSec || 30,
+      viralClipDurationSec: options.viralClipDurationSec || DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec,
       spoilerFree: Boolean(options.spoilerFree),
     }, currentSrt?.content || '');
     const controller = new AbortController();
@@ -1263,7 +1268,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     return {
       title: `Clip #${vc.rank} · ${vc.title}`,
       videoUrl: out?.videoUrl || null,
-      durationSec: out?.durationSec || 35,
+      durationSec: out?.durationSec || DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec,
     };
   }, [activeProject, monitorSelection, partItems, viralClips, t]);
 
@@ -2477,6 +2482,25 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </span>
               </div>
             )}
+            {parsedJsonState.kind === 'valid' && (() => {
+              const viralIssues = (parsedJsonState.parsed.v3Issues ?? []).filter(isCineStudioV3ViralIssue);
+              if (viralIssues.length === 0) return null;
+              return (
+                <div role="status" className="rounded-lg border border-amber-400/30 bg-amber-400/10 p-3 text-xs text-amber-200">
+                  <p className="font-semibold">
+                    {t(
+                      'Avisos de montaje viral (' + viralIssues.length + '): puedes importar el guion, pero revisa estas reglas.',
+                      'Viral editing warnings (' + viralIssues.length + '): you can import the script, but review these rules.'
+                    )}
+                  </p>
+                  <ul className="mt-2 max-h-48 list-disc space-y-1 overflow-y-auto pl-4">
+                    {viralIssues.map((issue, index) => (
+                      <li key={issue.code + '-' + index}>{issue.message}</li>
+                    ))}
+                  </ul>
+                </div>
+              );
+            })()}
             {parsedJsonState.kind === 'valid' && <StudioTokenLabReview script={scriptJson} />}
             {parsedJsonState.kind === 'error' && (
               <div className="space-y-2">
@@ -3125,7 +3149,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                               Clip #{clip.rank}
                             </span>
                             <span className="text-xs cs-muted tabular-nums">
-                              {formatClock(out?.durationSec || 35)}
+                              {formatClock(out?.durationSec || DEFAULT_CINESTUDIO_CONTENT_PLAN.viralClipDurationSec)}
                             </span>
                             {out ? (
                               <span className="text-xs font-semibold text-emerald-400">

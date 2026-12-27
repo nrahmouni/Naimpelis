@@ -490,6 +490,7 @@ export const ChampionsWorldView: React.FC<ChampionsWorldViewProps> = ({
       {/* SUB-TABS */}
       <SegmentedControl<ChampionsSubTab>
         layoutId="champions-world-tabs"
+        className="rtv-champions-tabs"
         value={activeTab === 'multipartido' ? 'multichampions' : activeTab}
         onChange={(tab) => {
           triggerHaptic('light');
