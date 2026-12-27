@@ -1,3 +1,5 @@
+import { recallProbe } from './sourceSelection.ts';
+import { transfer, type SourceProgress } from './sourceTransfer.ts';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { open, rename, rm, statfs } from 'node:fs/promises';
@@ -5,25 +7,14 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { detectVodAudioLanguage } from '../../../shared/vodAudioLanguage.ts';
 import { extractSafeTmdbId, isStrictTitleYearMatch } from '../../../shared/cineStudioSourceResolver.ts';
-import { FFPROBE_BIN, FFMPEG_BIN } from '../../routes/proxies/proxyUtils.ts';
+import { FFPROBE_BIN } from '../../routes/proxies/proxyUtils.ts';
 import { validateSafeOutboundUrl } from '../../utils/ssrfGuard.ts';
 import type { ResolvedRecapStreamCandidate as Candidate } from '../movieRecapService.ts';
 import { ffmpeg, inspect } from './renderProcess.ts';
 import type { Input, SourceManifest } from './types.ts';
 
 const run = promisify(execFile);
-const providers = ['BingeTrix', 'Movidy', 'GnulaHD', 'SeriesMetro', 'Cinema'];
-function priority(c: Candidate): number {
-  const hint = [c.providerId, c.providerName, c.trackId, c.label, c.resolverType, c.pageUrl]
-    .join(' ')
-    .toLowerCase()
-    .replace(/[-_ ]/g, '');
-  if (/bingetrix|bigntrx/.test(hint)) return 0;
-  if (hint.includes('movidy')) return 1;
-  if (hint.includes('gnula')) return 2;
-  if (hint.includes('seriesmetro')) return 3;
-  return 4;
-}
+import { priority, providers } from './sourcePriority.ts';
 
 export function eligibleCandidates(candidates: Candidate[], input: Input) {
   const res = (c: Candidate) => Number(c.quality?.match(/\d{3,4}/)?.[0] ?? 0);
@@ -126,7 +117,13 @@ async function sampleFingerprint(path: string, input: Input, durationMs: number,
   }
 }
 
-export async function prepareSource(input: Input, dir: string, signal: AbortSignal): Promise<SourceManifest> {
+export async function prepareSource(
+  input: Input,
+  dir: string,
+  signal: AbortSignal,
+  report: SourceProgress = () => {},
+  owner?: string,
+): Promise<SourceManifest> {
   const { getLocalOrigin, resolveMovieStreamCandidatesDetailed } = await import('../movieRecapService.ts');
   if (input.mediaType === 'tv' && (!input.season || !input.episode))
     throw new Error('Faltan temporada y episodio.');
@@ -148,24 +145,19 @@ export async function prepareSource(input: Input, dir: string, signal: AbortSign
       },
       signal,
     );
-  const result = await resolve(false);
-  signal.throwIfAborted();
-  const candidates = eligibleCandidates(result.candidates, input);
+  const saved = await recallProbe(owner, input).catch(() => ({
+    tracks: [] as Candidate[],
+    manual: undefined,
+  }));
+  const cached = eligibleCandidates(saved.tracks, input);
   const path = join(dir, 'source.mkv');
   const temp = join(dir, 'source.partial.mkv');
   let lowDisk = false;
   const attempted = new Set<string>();
-  async function* sourceCandidates(): AsyncGenerator<Candidate> {
-    for (const c of candidates) {
-      signal.throwIfAborted();
-      attempted.add(JSON.stringify([c.streamUrl, c.headersArgs]));
-      yield c;
-    }
-    // Refresh all mirrors only when the cache-friendly pass produced no usable source.
-    signal.throwIfAborted();
-    const refreshed = await resolve(true);
-    signal.throwIfAborted();
-    for (const c of eligibleCandidates(refreshed.candidates, input)) {
+  const language = input.preferLang.toUpperCase();
+  const failures: string[] = [];
+  async function* unique(list: Candidate[]) {
+    for (const c of list) {
       signal.throwIfAborted();
       const key = JSON.stringify([c.streamUrl, c.headersArgs]);
       if (attempted.has(key)) continue;
@@ -173,8 +165,23 @@ export async function prepareSource(input: Input, dir: string, signal: AbortSign
       yield c;
     }
   }
+  async function* sourceCandidates(): AsyncGenerator<Candidate> {
+    if (saved.manual && cached.includes(saved.manual)) yield* unique([saved.manual]);
+    report('Buscando fuentes · ' + language, 3);
+    const quick = cached.length ? cached : eligibleCandidates((await resolve(false)).candidates, input);
+    // Only the highest ranked provider can safely skip a full discovery pass.
+    yield* unique(quick.filter((c) => priority(c) === 0));
+    signal.throwIfAborted();
+    report('Comparando BingeTrix, Movidy, GnulaHD y SeriesMetro · ' + language, 3);
+    const refreshed = await resolve(true);
+    signal.throwIfAborted();
+    yield* unique(eligibleCandidates([...quick, ...refreshed.candidates], input));
+  }
   for await (const c of sourceCandidates()) {
     signal.throwIfAborted();
+    const provider = providers[priority(c)];
+    report(provider + ' · Comprobando vídeo y audio ' + language + ' · intento ' + attempted.size, 3);
+    let step = 'conexión';
     try {
       const url = new URL(c.streamUrl);
       const local = url.origin === new URL(getLocalOrigin()).origin && url.pathname.startsWith('/api/');
@@ -190,7 +197,19 @@ export async function prepareSource(input: Input, dir: string, signal: AbortSign
       ];
       const { stdout } = await run(
         FFPROBE_BIN,
-        ['-v', 'error', '-analyzeduration', '5000000', '-probesize', '3000000', ...args, '-show_streams', '-show_format', '-of', 'json'],
+        [
+          '-v',
+          'error',
+          '-analyzeduration',
+          '5000000',
+          '-probesize',
+          '3000000',
+          ...args,
+          '-show_streams',
+          '-show_format',
+          '-of',
+          'json',
+        ],
         { signal, timeout: 30_000, maxBuffer: 2 ** 21 },
       );
       const { streams, format } = JSON.parse(stdout) as Probe;
@@ -199,7 +218,10 @@ export async function prepareSource(input: Input, dir: string, signal: AbortSign
         .sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0];
       const audio = chooseAudio(streams, input.preferLang);
       const seconds = Number(format.duration);
-      if (!audio || !video || !Number.isFinite(seconds) || seconds < 30 || seconds > 8 * 3600) continue;
+      if (!audio || !video || !Number.isFinite(seconds) || seconds < 30 || seconds > 8 * 3600) {
+        failures.push(provider + (!audio ? ' sin audio ' + language : ' sin vídeo o duración válida'));
+        continue;
+      }
       if (
         input.mediaType === 'movie' &&
         format.tags?.title &&
@@ -214,18 +236,16 @@ export async function prepareSource(input: Input, dir: string, signal: AbortSign
       )
         continue;
       const { bavail, bsize } = await statfs(dir);
-      const allowance = Math.floor(bavail * bsize * 0.8) - 256 * 1024 ** 2;
+      // Keep at least 256 MiB or 20% free, whichever is greater.
+      const allowance = Math.floor(bavail * bsize - Math.max(bavail * bsize * 0.2, 256 * 1024 ** 2));
       if (allowance < (seconds * (Number(format.bit_rate) || 2_000_000)) / 8) {
         lowDisk = true;
         continue;
       }
-      await run(
-        FFMPEG_BIN,
+      step = 'descarga';
+      report(provider + ' · Preparando vídeo ' + language, 4);
+      await transfer(
         [
-          '-nostdin',
-          '-v',
-          'error',
-          '-y',
           ...args,
           '-map',
           '0:' + video.index,
@@ -237,10 +257,18 @@ export async function prepareSource(input: Input, dir: string, signal: AbortSign
           String(allowance),
           temp,
         ],
-        { signal, timeout: 3600_000, killSignal: 'SIGKILL' },
+        seconds,
+        provider,
+        signal,
+        report,
       );
+      step = 'verificación';
+      report(provider + ' · Verificando la copia local', 9);
       const { durationMs, video: v, audio: a } = await inspect(temp, signal);
-      if (!v || !a || !Number.isFinite(durationMs) || Math.abs(durationMs - seconds * 1000) > 2500) continue;
+      if (!v || !a || !Number.isFinite(durationMs) || Math.abs(durationMs - seconds * 1000) > 2500) {
+        failures.push(provider + ' copia incompleta');
+        continue;
+      }
       const fingerprint = await sampleFingerprint(temp, input, durationMs, signal);
       await rename(temp, path);
       return {
@@ -251,8 +279,13 @@ export async function prepareSource(input: Input, dir: string, signal: AbortSign
         language: input.preferLang,
         audioIndex: 1,
       };
-    } catch {
+    } catch (e) {
       signal.throwIfAborted();
+      failures.push(
+        provider +
+          ' ' +
+          (e instanceof Error && e.message === 'transfer_timeout' ? 'descarga detenida' : step + ' fallida'),
+      );
     } finally {
       await rm(temp, { force: true });
     }
@@ -260,6 +293,6 @@ export async function prepareSource(input: Input, dir: string, signal: AbortSign
   throw new Error(
     lowDisk
       ? 'Espacio insuficiente para preparar la fuente con margen seguro.'
-      : 'No hay una fuente verificable para este título y audio (' + input.preferLang.toUpperCase() + ').',
+      : 'Sin fuente verificada (' + language + '). ' + [...new Set(failures)].slice(0, 4).join(' · '),
   );
 }

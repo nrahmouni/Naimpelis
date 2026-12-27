@@ -150,10 +150,10 @@ export async function produce(
     try {
       source = JSON.parse(await readFile(manifest, 'utf8'));
     } catch {
-      source = await resolvedDeps.prepareSource(input, work, signal);
+      source = await resolvedDeps.prepareSource(input, work, signal, stage, job.owner);
     }
   } else {
-    source = await resolvedDeps.prepareSource(input, work, signal);
+    source = await resolvedDeps.prepareSource(input, work, signal, stage, job.owner);
   }
   await writeFile(manifest, JSON.stringify(source));
   if (job.fingerprint && job.fingerprint !== source.fingerprint && job.items.some((i) => i.file)) {

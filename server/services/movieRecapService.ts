@@ -1,3 +1,5 @@
+import {priority as studioPriority} from './cineStudioV4/sourcePriority.ts';
+import {detectVodAudioLanguage} from '../../shared/vodAudioLanguage.ts';
 import crypto from 'crypto';
 import { EventEmitter } from 'events';
 import { execFile } from 'child_process';
@@ -665,6 +667,7 @@ export async function resolveMovieStreamCandidatesDetailed(
 
   const pushCandidate = (c: ResolvedRecapStreamCandidate | null) => {
     if (!c || seenUrls.has(c.streamUrl)) return;
+    if (params.requireReportedLanguage && detectVodAudioLanguage(c.resolvedLang, c.label) !== primaryLang) return;
     seenUrls.add(c.streamUrl);
     candidates.push(c);
     const sourceKey = `${c.streamUrl}|${c.resolvedLang}`;
@@ -691,7 +694,7 @@ export async function resolveMovieStreamCandidatesDetailed(
   };
 
   const rawDirect = String(params.directUrl || '').trim();
-  if (rawDirect) {
+  if (rawDirect && !params.requireReportedLanguage) {
     pushCandidate(
       buildStreamCandidateFromUrl(rawDirect, primaryLang, undefined, {
         trackId: 'direct_catalog',
@@ -706,6 +709,7 @@ export async function resolveMovieStreamCandidatesDetailed(
   const tryExtract = async (
     query: URLSearchParams
   ): Promise<{ ok: boolean; status: number; data: CinemaExtractResponsePayload | null; timedOut: boolean }> => {
+    if (params.requireReportedLanguage) query.set('prefetch', '1');
     const timeoutSig = AbortSignal.timeout(extractTimeoutMs);
     const mergedSig = signal ? AbortSignal.any([signal, timeoutSig]) : timeoutSig;
     try {
@@ -767,7 +771,9 @@ export async function resolveMovieStreamCandidatesDetailed(
       pushCandidate(
         buildStreamCandidateFromUrl(
           extracted.streamUrl,
-          extracted.resolvedLang || matchingTrack?.lang || (params.requireReportedLanguage ? '' : lang),
+          params.requireReportedLanguage
+            ? matchingTrack?.lang || extracted.resolvedLang || ''
+            : extracted.resolvedLang || matchingTrack?.lang || lang,
           matchingTrack?.headers || extracted.headers,
           {
             trackId: matchingTrack?.id,
@@ -783,7 +789,7 @@ export async function resolveMovieStreamCandidatesDetailed(
       );
     }
     if (Array.isArray(extracted.tracks)) {
-      for (const tr of extracted.tracks.slice(0, 14)) {
+      for (const tr of extracted.tracks.slice(0, params.requireReportedLanguage ? 64 : 14)) {
         const effectiveLang = tr.lang || (params.requireReportedLanguage ? '' : extracted.resolvedLang || lang);
         const directPlayable =
           tr.resolvedStreamUrl ||
@@ -848,21 +854,35 @@ export async function resolveMovieStreamCandidatesDetailed(
   await queryLanguagePass(primaryLang, Boolean(params.forceAllMirrors));
 
   // If Cinema returned alternate server tracks with unresolved sourceUrls (e.g. embed/mirror tracks),
-  // resolve up to 3 via Cinema's exact `/api/extract/stream?url=...&resolverType=...` flow.
+  // resolve a bounded selection via Cinema's exact `/api/extract/stream?url=...&resolverType=...` flow.
   if (
     (candidates.length === 0 || params.forceAllMirrors) &&
     !unreleased &&
     pendingUnresolvedTracks.length > 0 &&
     !signal?.aborted
   ) {
-    const uniqueUnresolved = pendingUnresolvedTracks.filter(
+    // One mirror URL can be listed for several audio tracks. Filter before deduplication.
+    const eligible = params.requireReportedLanguage
+      ? pendingUnresolvedTracks.filter(({ track, lang }) => {
+          const known = detectVodAudioLanguage(lang, track.label);
+          return !known || known === primaryLang;
+        }).sort((a, b) => studioPriority(a.track) - studioPriority(b.track))
+      : pendingUnresolvedTracks;
+    const ranked = eligible.filter(
       (entry, idx, arr) =>
         arr.findIndex((other) => (other.track.sourceUrl || other.track.url) === (entry.track.sourceUrl || entry.track.url)) === idx
     );
-    for (const entry of uniqueUnresolved.slice(0, 3)) {
-      if (signal?.aborted) break;
+    // Cover each studio provider before spending the remaining budget on its other mirrors.
+    const distinct = params.requireReportedLanguage ? ranked.filter((v, i) =>
+      ranked.findIndex(x => studioPriority(x.track) === studioPriority(v.track)) === i
+    ) : [];
+    const selected = params.requireReportedLanguage
+      ? [...distinct, ...ranked.filter(x => !distinct.includes(x))].slice(0, 8)
+      : ranked.slice(0,3);
+    const resolveTrack = async (entry: typeof selected[number]) => {
+      if (signal?.aborted) return;
       const trackSourceUrl = String(entry.track.sourceUrl || entry.track.url || '').trim();
-      if (!trackSourceUrl) continue;
+      if (!trackSourceUrl) return;
       const qs = buildCinemaExtractQueryParams({
         title: params.title,
         origTitle: params.origTitle,
@@ -872,10 +892,12 @@ export async function resolveMovieStreamCandidatesDetailed(
         mediaType: params.mediaType,
         season: params.season,
         episode: params.episode,
-        preferLang: entry.lang,
+        preferLang: params.requireReportedLanguage ? primaryLang : entry.lang,
         url: trackSourceUrl,
         resolverType: entry.track.resolverType,
       });
+      const sourceLang = detectVodAudioLanguage(entry.lang, entry.track.label);
+      if (params.requireReportedLanguage && sourceLang) qs.set('sourceLang', sourceLang);
       const resolvedTrack = await tryExtract(qs);
       if (resolvedTrack.ok && resolvedTrack.data?.streamUrl) {
         pushCandidate(
@@ -896,6 +918,10 @@ export async function resolveMovieStreamCandidatesDetailed(
           )
         );
       }
+    };
+    const concurrency = params.requireReportedLanguage ? 3 : 1;
+    for (let i = 0; i < selected.length && !signal?.aborted; i += concurrency) {
+      await Promise.all(selected.slice(i, i + concurrency).map(resolveTrack));
     }
   }
 

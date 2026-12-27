@@ -1,3 +1,4 @@
+import { priority as studioPriority } from './cineStudioV4/sourcePriority.ts';
 import crypto from 'crypto';
 import { DEFAULT_CINESTUDIO_CONTENT_PLAN } from '../../shared/cineStudioViralStudio.ts';
 import {
@@ -736,6 +737,7 @@ export async function resolveWorkingSourceCandidate(opts: {
   ignoreInternalLocalPath?: boolean;
   forceAllMirrors?: boolean;
   singleLanguageOnly?: boolean;
+  requireReportedLanguage?: boolean;
   includeAllSources?: boolean;
   excludeUrls?: Set<string>;
 }): Promise<ResolvedWorkingSourceResult> {
@@ -771,7 +773,7 @@ export async function resolveWorkingSourceCandidate(opts: {
   const cacheKey = opts.project.id;
   const canUseCache =
     !opts.forceAllMirrors &&
-    !opts.singleLanguageOnly &&
+    (!opts.singleLanguageOnly || (opts.requireReportedLanguage && opts.project.id.startsWith('probe_'))) &&
     (!opts.excludeUrls || opts.excludeUrls.size === 0);
   if (canUseCache) {
     const cached = resolvedSourceCache.get(cacheKey);
@@ -818,7 +820,7 @@ export async function resolveWorkingSourceCandidate(opts: {
     }
   };
 
-  if (opts.project.directUrl) {
+  if (opts.project.directUrl && !opts.requireReportedLanguage) {
     const clean = opts.project.directUrl.trim();
     if (!excluded?.has(clean)) {
       let allowDirect = isTrustedAppApiStreamUrl(clean);
@@ -861,6 +863,7 @@ export async function resolveWorkingSourceCandidate(opts: {
       directUrl: opts.project.directUrl,
       forceAllMirrors: forceAll,
       singleLanguageOnly: opts.singleLanguageOnly,
+      requireReportedLanguage: opts.requireReportedLanguage,
       tryFallbackLanguages: !opts.singleLanguageOnly,
     }).catch(() => ({
       candidates: [] as ResolvedRecapStreamCandidate[],
@@ -881,6 +884,10 @@ export async function resolveWorkingSourceCandidate(opts: {
       upstreamError = detailed.upstreamError;
     }
     if (detailed.timedOut) timedOut = true;
+    if (opts.requireReportedLanguage) {
+      detailed.candidates.sort((a, b) => studioPriority(a) - studioPriority(b));
+      detailed.availableSources.sort((a, b) => studioPriority(a) - studioPriority(b));
+    }
     for (const src of detailed.availableSources) {
       registerSource(src);
     }
@@ -6960,6 +6967,7 @@ export async function switchCineStudioProjectSource(
 }
 
 export async function probeLightweightMovieMetaFromCatalogInput(input: {
+  strictLanguage?: boolean;
   title: string;
   origTitle?: string;
   year?: string;
@@ -6982,6 +6990,7 @@ export async function probeLightweightMovieMetaFromCatalogInput(input: {
 }): Promise<LightweightMovieMetadata> {
   const parsedTmdbId = extractSafeTmdbId(input.tmdbId, input.catalogId);
   const probeInput = {
+    strictLanguage: input.strictLanguage,
     title: String(input.title || 'Película').trim() || 'Película',
     origTitle: input.origTitle,
     year: input.year,
@@ -7021,6 +7030,8 @@ export async function probeLightweightMovieMetaFromCatalogInput(input: {
   try {
     const resolved = await resolveWorkingSourceCandidate({
       project: probeProject,
+      singleLanguageOnly: input.strictLanguage,
+      requireReportedLanguage: input.strictLanguage,
       includeAllSources: true,
     });
     availableSources = resolved.availableSources;

@@ -10,6 +10,8 @@ export interface PlotContext {
 }
 
 export interface Input {
+  sourceRef?: string;
+  sourceIndex?: number;
   framing?: 'cinema' | 'smart';
   musicMood?: MusicMood;
   title: string;

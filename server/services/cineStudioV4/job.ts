@@ -23,6 +23,8 @@ export const metrics = z.object({
 export const create = z
   .object({
     id: uuid,
+    sourceRef: uuid.optional(),
+    sourceIndex: z.number().int().min(0).max(63).optional(),
     title: z.string().trim().min(1).max(240),
     origTitle: z.string().max(240).optional(),
     year: z.coerce.number().int().min(1880).max(2200).optional(),
