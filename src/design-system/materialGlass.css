@@ -1216,8 +1216,8 @@ header.rtv-premium-header[data-scrolled="true"] {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.44), 0 0 8px rgba(255, 255, 255, 0.25) !important;
 }
 
-/* CineStudio (.cs-studio) uses its own redesign; keep glass only for Reels */
 /* ---------- 11. Studios (CineStudio Pro & ReelsStudio) ---------- */
+/* CineStudio (.cs-studio) uses its own redesign; keep glass only for Reels */
 .cs-topbar:where(:not(.cs-studio, .cs-studio *)),
 .cs-panel:where(:not(.cs-studio, .cs-studio *)),
 .cs-output-card:not(.is-selected):where(:not(.cs-studio, .cs-studio *)),
