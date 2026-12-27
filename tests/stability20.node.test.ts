@@ -25,6 +25,7 @@ import {
   buildContentSecurityPolicy,
   createSlidingWindowRateLimiter,
   resolveApiRouteDeadlineMs,
+  securityHeadersMiddleware,
 } from '../server/middleware/errorHandler.ts';
 import { createGracefulShutdownHandler } from '../server/utils/gracefulShutdown.ts';
 import { isServerUnderMediaLoad } from '../server/services/backgroundLoadGuard.ts';
@@ -132,6 +133,22 @@ test('CSP omits unsafe-eval in production unless explicitly enabled, and route d
   assert.equal(resolveApiRouteDeadlineMs('/api/events/stream'), null);
   assert.equal(resolveApiRouteDeadlineMs('/api/ai/recommend'), 90_000);
   assert.equal(resolveApiRouteDeadlineMs('/api/epg/live'), 30_000);
+});
+
+test('only the Micro Racer document allows WebAssembly compilation', () => {
+  const policyFor = (path: string) => {
+    const headers: Record<string, string> = {};
+    securityHeadersMiddleware(
+      { path, headers: {} } as never,
+      { setHeader: (name: string, value: string) => { headers[name] = value; } } as never,
+      () => undefined,
+    );
+    return headers['Content-Security-Policy'];
+  };
+  assert.ok(policyFor('/games/kids/arcade-microRacer/index.html').includes("'wasm-unsafe-eval'"));
+  assert.equal(policyFor('/games/kids/arcade-skyhop/index.html').includes("'wasm-unsafe-eval'"), false);
+  assert.equal(policyFor('/tv').includes("'wasm-unsafe-eval'"), false);
+  assert.equal(buildContentSecurityPolicy({ allowUnsafeEval: false, allowWasmEval: true }).includes("'unsafe-eval'"), false);
 });
 
 test('createSlidingWindowRateLimiter stays synchronous when Redis offline and returns 429 cleanly', () => {

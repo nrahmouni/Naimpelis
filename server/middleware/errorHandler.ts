@@ -9,6 +9,7 @@ export function buildContentSecurityPolicy(options?: {
   publicBaseUrl?: string;
   extraFrameAncestors?: string;
   allowUnsafeEval?: boolean;
+  allowWasmEval?: boolean;
 }): string {
   const isProd = options?.isProd ?? ENV.isProd;
   const publicBaseUrl = options?.publicBaseUrl ?? ENV.publicBaseUrl;
@@ -21,7 +22,11 @@ export function buildContentSecurityPolicy(options?: {
     .filter(Boolean)
     .join(' ');
 
-  const scriptTokens = ["'self'", 'https:', "'unsafe-inline'", ...(allowUnsafeEval ? ["'unsafe-eval'"] : [])];
+  const scriptTokens = [
+    "'self'", 'https:', "'unsafe-inline'",
+    ...(allowUnsafeEval ? ["'unsafe-eval'"] : []),
+    ...(options?.allowWasmEval ? ["'wasm-unsafe-eval'"] : []),
+  ];
 
   return [
     "default-src 'self' https:",
@@ -51,7 +56,11 @@ export function securityHeadersMiddleware(
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.setHeader('X-DNS-Prefetch-Control', 'on');
   res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
-  res.setHeader('Content-Security-Policy', buildContentSecurityPolicy());
+  // Only this game document needs to compile the locally served Box2D WASM.
+  // Leave JavaScript eval and the policy on every other page unchanged.
+  res.setHeader('Content-Security-Policy', buildContentSecurityPolicy({
+    allowWasmEval: req.path === '/games/kids/arcade-microRacer/index.html',
+  }));
   if (req.secure || req.headers['x-forwarded-proto'] === 'https') {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
