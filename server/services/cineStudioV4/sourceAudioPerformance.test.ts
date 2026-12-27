@@ -39,7 +39,7 @@ function calls(): Call[] {
 }
 
 let origin = '';
-let scenario: 'good' | 'bad' | 'empty' | 'wrong-language' | 'abort' = 'good';
+let scenario: 'good' | 'bad' | 'empty' | 'wrong-language' | 'priority' | 'mirrors' | 'abort' = 'good';
 let requests: URLSearchParams[] = [];
 let mediaRequests: string[] = [];
 let uploads: Buffer[] = [];
@@ -60,9 +60,32 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ success: false }));
       return;
     }
+    if (scenario === 'mirrors') {
+      const selected=url.searchParams.get('url');
+      if(selected){
+        const id=selected.split('/').pop();
+        res.end(JSON.stringify({success:true,streamUrl:origin+'/api/media/'+id+'.mp4',resolvedLang:'ES'}));
+      }else{
+        const ids=['gnula-1','gnula-2','gnula-3','gnula-4','seriesmetro-1','movidy-1','bingetrix-1','bingetrix-mx'];
+        res.end(JSON.stringify({success:true,tracks:[{id:'bingetrix-lat',sourceUrl:origin+'/track/bingetrix-1',lang:'LAT'}, ...ids.map(id=>({id,sourceUrl:origin+'/track/'+id,lang:id.endsWith('mx')?'LAT':'ES'}))]}));
+      }
+      return;
+    }
+    if (scenario === 'priority') {
+      res.end(JSON.stringify({success:true, tracks: [
+        { id:'gnula-1',lang:'ES',streamUrl:origin+'/api/media/gnula.mp4' },
+        ...(forced ? [
+          { id:'bingetrix-1',lang:'EN',streamUrl:origin+'/api/media/english.mp4' },
+          { id:'movidy-1',lang:'ES',streamUrl:origin+'/api/media/movidy.mp4' },
+          { id:'seriesmetro-1',lang:'ES',streamUrl:origin+'/api/media/seriesmetro.mp4' },
+        ] : []),
+      ]}));
+      return;
+    }
     const bad = !forced && scenario === 'bad';
     res.end(JSON.stringify({
       success: true,
+      providerName: 'BingeTrix',
       streamUrl: origin + (bad ? '/api/media/bad.mp4' : '/api/media/good.mp4'),
       resolvedLang: !forced && scenario === 'wrong-language' ? 'EN' : 'ES',
     }));
@@ -223,6 +246,43 @@ for (const mode of ['bad', 'empty', 'wrong-language'] as const) {
     }
   });
 }
+
+test('V4 resolves mirrors across providers even when the first three tracks belong to one provider',async()=>{
+ const work=reset('mirrors');
+ const source=await prepareSource(input,work,controller.signal);
+ assert.equal(source.provider,'BingeTrix');
+ const resolved=requests.map(q=>q.get('url')).filter(Boolean);
+ for(const id of ['gnula-1','seriesmetro-1','movidy-1','bingetrix-1'])
+   assert.ok(resolved.includes(origin+'/track/'+id));
+ assert.ok(!resolved.includes(origin+'/track/bingetrix-mx'));
+ assert.ok(mediaRequests.every(path=>path.endsWith('bingetrix-1.mp4')));
+});
+
+test('V4 compares the quick result with all providers before downloading in the chosen language',async()=>{
+ const work=reset('priority');
+ const stages:string[]=[];
+ const source=await prepareSource(input,work,controller.signal,msg=>stages.push(msg));
+ assert.equal(source.provider,'Movidy');
+ assert.ok(requests.some(q=>q.get('force')==='1'));
+ assert.ok(mediaRequests.length>0&&mediaRequests.every(p=>p.endsWith('/movidy.mp4')));
+ assert.ok(stages.some(m=>/Preparando vídeo [0-9]+ %/.test(m)));
+});
+
+test('V4 reuses scoped probe selection, rejecting a different user, language or episode',async()=>{
+ const work=reset('priority');
+ const {rememberProbe,recallProbe}=await import('./sourceSelection.ts');
+ const selection={...input,mediaType:'tv' as const,season:1,episode:2};
+ const sourceRef=await rememberProbe('owner',selection,{title:input.title,sourceKind:'remote_http',probedFromVideo:true,
+ availableSources:[{id:'seriesmetro-1',lang:'ES',label:'SeriesMetro',streamUrl:origin+'/api/media/seriesmetro.mp4'}]});
+ assert.ok(sourceRef);
+ const chosen={...selection,sourceRef,sourceIndex:0};
+ for(const v of [{...chosen,episode:3},{...chosen,preferLang:'en' as const}])
+ assert.equal((await recallProbe('owner',v)).tracks.length,0);
+ assert.equal((await recallProbe('another',chosen)).tracks.length,0);
+ const source=await prepareSource(chosen,work,controller.signal,undefined,'owner');
+ assert.equal(source.provider,'SeriesMetro');
+ assert.equal(requests.length,0);
+});
 
 test('V4 does not force another resolution after cancellation', async () => {
   const work = reset('abort');

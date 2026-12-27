@@ -1,3 +1,5 @@
+import { rememberProbe } from '../services/cineStudioV4/sourceSelection.ts';
+import { ownerKey } from '../services/cineStudioV4/queue.ts';
 import {registerV4} from './cineStudioV4Routes.ts';
 import { amdChat, type AmdMessage } from '../services/amdTokenLab.ts';
 import { buildTokenLabReviewState, reviewTokenLabScript } from '../services/cineStudioTokenLabReview.ts';
@@ -1527,6 +1529,7 @@ export function registerCineStudioRoutes(app: express.Application): void {
   app.post(
     '/api/cinestudio/lightweight-probe',
     cineStudioWriteLimiter,
+    (req, res, next) => req.headers['x-cinestudio-version'] === '4' ? requireLocalAuth(req, res, next) : next(),
     asyncHandler(async (req, res) => {
       const title = String(req.body?.title || '').trim();
       if (!title) {
@@ -1542,7 +1545,11 @@ export function registerCineStudioRoutes(app: express.Application): void {
             : preferLangRaw === 'VOSE'
               ? 'VOSE'
               : 'ES';
-      const metadata = await probeLightweightMovieMetaFromCatalogInput({
+      const v4 = req.headers['x-cinestudio-version'] === '4';
+      const owner = v4 ? tokenLabOwner(req as AuthenticatedRequest, res) : null;
+      if (v4 && !owner) return;
+      const probeInput: Parameters<typeof probeLightweightMovieMetaFromCatalogInput>[0] = {
+        strictLanguage: v4,
         title,
         origTitle: typeof req.body?.origTitle === 'string' ? req.body.origTitle : undefined,
         year: typeof req.body?.year === 'string' || typeof req.body?.year === 'number'
@@ -1568,9 +1575,16 @@ export function registerCineStudioRoutes(app: express.Application): void {
         directUrl: typeof req.body?.directUrl === 'string' ? req.body.directUrl : undefined,
         fallbackDurationMs:
           typeof req.body?.fallbackDurationMs === 'number' ? req.body.fallbackDurationMs : undefined,
-      });
+      };
+      const metadata = await probeLightweightMovieMetaFromCatalogInput(probeInput);
+      const sourceRef = owner ? await rememberProbe(owner, {
+        title, mediaType: probeInput.mediaType ?? 'movie', season: probeInput.season, episode: probeInput.episode,
+        catalogId: probeInput.catalogId, tmdbId: Number(probeInput.tmdbId) || undefined,
+        year: Number.parseInt(probeInput.year ?? '', 10) || undefined,
+        preferLang: preferLang.toLowerCase() as 'es'|'en'|'lat'|'vose',
+      }, metadata).catch(() => undefined) : undefined;
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ ok: true, success: true, metadata });
+      res.json({ ok: true, success: true, metadata: { ...metadata, sourceRef } });
     })
   );
 

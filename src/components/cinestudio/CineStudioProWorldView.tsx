@@ -1,3 +1,4 @@
+import { buildAuthHeaders } from '../../firebase';
 import { DEFAULT_CINESTUDIO_CONTENT_PLAN } from '../../../shared/cineStudioViralStudio';
 import { isCineStudioV3ViralIssue } from '../../../shared/cineStudioV3';
 import { StudioV4Panel } from './StudioV4Panel';
@@ -102,6 +103,7 @@ type ContentPresetId =
   | 'clips_mega_5';
 
 interface ProbedMovieMeta {
+  sourceRef?: string;
   movieKey: string;
   durationMs?: number;
   durationFormatted?: string;
@@ -411,6 +413,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   // Probed metadata & SRT
   const [probing, setProbing] = useState(false);
   const [probedMeta, setProbedMeta] = useState<ProbedMovieMeta | null>(null);
+  const [sourceIndex, setSourceIndex] = useState<number>();
   const [selectedSourceUrl, setSelectedSourceUrl] = useState('');
   const [customDirectUrl, setCustomDirectUrl] = useState('');
   const [srtStatus, setSrtStatus] = useState<'idle' | 'loading' | 'ready' | 'none'>('idle');
@@ -551,17 +554,21 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     setSrtOffsetMs(0);
     setSrtDriftRatio(1);
     setSyncConfidence(undefined);
-    setSrtFile(null);
     // 1) Probe video sources & duration
     probeAbortRef.current?.abort();
     const pCtrl = new AbortController();
     probeAbortRef.current = pCtrl;
+    setProbedMeta(null);
+    setSourceIndex(undefined);
+    setSelectedSourceUrl('');
     setProbing(true);
     void (async () => {
       try {
         const res = await fetch('/api/cinestudio/lightweight-probe', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: studioV4.enabled
+            ? buildAuthHeaders({ 'Content-Type': 'application/json', 'X-CineStudio-Version': '4' })
+            : { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             title: chosenMovie.title,
             origTitle: chosenMovie.originalTitle,
@@ -576,7 +583,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             mediaType: mediaKind,
             season: mediaKind === 'tv' ? season : undefined,
             episode: mediaKind === 'tv' ? episode : undefined,
-            preferLang,
+            preferLang: studioV4.enabled && vose && preferLang === 'ES' ? 'VOSE' : preferLang,
             movidyUrl: chosenMovie.movidyUrl,
             gnulaUrl: chosenMovie.gnulaUrl,
             vestUrl: chosenMovie.vestUrl,
@@ -601,6 +608,17 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       }
     })();
 
+    return () => {
+      cancelled = true;
+      pCtrl.abort();
+    };
+  }, [chosenMovie, movieKey, mediaKind, season, episode, preferLang, studioV4.enabled, vose]);
+
+  // VOSE changes the audio source, but must preserve a manually uploaded Spanish SRT.
+  useEffect(() => {
+    if (!chosenMovie || !movieKey) return;
+    let cancelled = false;
+    setSrtFile(null);
     // 2) Auto-fetch best SRT subtitle
     subAbortRef.current?.abort();
     const sCtrl = new AbortController();
@@ -676,6 +694,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
     return () => {
       cancelled = true;
+      sCtrl.abort();
     };
   }, [chosenMovie, movieKey, mediaKind, season, episode, preferLang]);
 
@@ -1296,6 +1315,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     triggerHaptic('medium');
     openV4();
     await studioV4.run({
+      sourceRef: currentMeta?.sourceRef,
+      sourceIndex: currentMeta?.sourceRef ? sourceIndex : undefined,
       title: chosenMovie.title,
       origTitle: chosenMovie.originalTitle,
       year: Number.parseInt(chosenMovie.year, 10) || undefined,
@@ -1819,7 +1840,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         ? t('Detectando vídeo…', 'Detecting video…')
                         : currentMeta?.durationMs
                           ? `${currentMeta.durationFormatted || formatMsToTimestamp(currentMeta.durationMs)} · ${currentMeta.fps || 24} fps`
-                          : t('Fuente pendiente', 'Source pending')}
+                          : studioV4.enabled
+                            ? t('Se comprobarán las fuentes al generar', 'Sources will be checked during generation')
+                            : t('Fuente pendiente', 'Source pending')}
                     </span>
                     <span className="opacity-30">•</span>
                     <span className="inline-flex items-center gap-1.5">
@@ -2122,9 +2145,15 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         </label>
                         <select
                           className="cs-select"
-                          value={selectedSourceUrl}
-                          onChange={(e) => setSelectedSourceUrl(e.target.value)}
+                          value={studioV4.enabled && sourceIndex === undefined ? '' : selectedSourceUrl}
+                          onChange={(e) => {
+                            const url = e.target.value;
+                            const index = currentMeta.availableSources?.findIndex(src => src.streamUrl === url);
+                            setSourceIndex(url && index !== undefined && index >= 0 ? index : undefined);
+                            setSelectedSourceUrl(url || currentMeta.activeSource?.streamUrl || '');
+                          }}
                         >
+                          {studioV4.enabled && <option value="">{t('Automática por idioma y proveedor', 'Automatic by language and provider')}</option>}
                           {currentMeta.availableSources.map((src, i) => (
                             <option key={`${src.streamUrl}-${i}`} value={src.streamUrl}>
                               {src.label || src.providerName || t(`Fuente ${i + 1}`, `Source ${i + 1}`)}{' '}
