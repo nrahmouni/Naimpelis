@@ -342,13 +342,21 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   } = useCineStudioStore();
 
   const studioV4 = useCineStudioV4();
-  const v4Panel = useRef<HTMLDivElement>(null);
   const [vose, setVose] = useState(false);
   const [smartCrop, setSmartCrop] = useState(false);
   const [v4MusicMood, setV4MusicMood] = useState<MusicMood>('auto');
 
   // Navigation & UI state
   const [step, setStep] = useState<StudioStep>('movie');
+  const [videosView, setVideosView] = useState<'auto' | 'manual' | null>(null);
+  const studioRoot = useRef<HTMLDivElement>(null);
+  const previousStep = useRef<StudioStep>('movie');
+
+  useEffect(() => {
+    if (previousStep.current === step) return;
+    previousStep.current = step;
+    studioRoot.current?.scrollIntoView?.({ block: 'start', behavior: 'auto' });
+  }, [step]);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [showAdvancedStep1, setShowAdvancedStep1] = useState(false);
   const [toast, setToast] = useState<{ text: string; isError?: boolean } | null>(null);
@@ -985,15 +993,15 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         setScriptJson(script);
         notify(
           t(
-            'Guion AMD generado. Revisa el borrador antes de importarlo.',
-            'AMD script generated. Review the draft before importing it.'
+            'Guion generado con IA. Revisa el borrador antes de importarlo.',
+            'AI script generated. Review the draft before importing it.'
           )
         );
       }
     } catch (error) {
       if (!controller.signal.aborted) {
         notify(
-          error instanceof Error ? error.message : t('Error de red con AMD.', 'Network error with AMD.'),
+          error instanceof Error ? error.message : t('Error de conexión al generar el guion.', 'Connection error while generating the script.'),
           true
         );
       }
@@ -1032,6 +1040,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       ) {
         const ok = await reimportScriptJson(trimmedJson);
         if (ok) {
+          setVideosView('manual');
           setStep('videos');
           notify(
             t(
@@ -1132,6 +1141,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         } else if (parsed.viralClips && parsed.viralClips.length > 0) {
           setMonitorSelection({ kind: 'clip', clipId: parsed.viralClips[0].id });
         }
+        setVideosView('manual');
         setStep('videos');
         notify(
           t(
@@ -1257,9 +1267,12 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const srtLang = currentSrt?.lang?.toUpperCase();
   const matchingSrt = !srtLang || (preferLang === 'EN' ? srtLang === 'EN' : ['ES', 'LAT'].includes(srtLang));
   const v4Srt = matchingSrt ? currentSrt?.content : undefined;
-  const showV4 = () => v4Panel.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const openV4 = () => {
+    setVideosView('auto');
+    setStep('videos');
+  };
   const startV4 = async () => {
-    if (studioV4.running) return showV4();
+    if (studioV4.running) return openV4();
     if (!chosenMovie || studioV4.pending) return;
     if (preferLang === 'ES' && vose && !v4Srt) {
       notify(t('Añade un SRT en español para VOSE.', 'Upload Spanish subtitles for VOSE.'), true);
@@ -1270,6 +1283,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       return;
     }
     triggerHaptic('medium');
+    openV4();
     await studioV4.run({
       title: chosenMovie.title,
       origTitle: chosenMovie.originalTitle,
@@ -1293,7 +1307,6 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       clipCount: activePreset.includeClips ? activePreset.clipCount : 0,
       clipDurationSec: activePreset.clipDurationSec,
     });
-    requestAnimationFrame(showV4);
   };
   const v4Button = (
     <button type="button" className="cs-btn cs-btn-primary w-full" onClick={() => void startV4()}
@@ -1327,11 +1340,6 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         <div className="text-sm font-bold text-white leading-tight">
           {isEn ? p.label.en : p.label.es}
         </div>
-        {p.badge && (
-          <span className="cs-preset-badge">
-            {isEn ? p.badge.en : p.badge.es}
-          </span>
-        )}
       </div>
       <div className="text-xs text-zinc-400 mt-1">
         {studioV4.enabled && p.includeClips
@@ -1346,6 +1354,21 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
   const essentialPresetIds: ContentPresetId[] = ['express', 'pack_viral', 'clips_only', 'recap_only'];
   const selectedExtraPreset = !essentialPresetIds.includes(presetId);
+
+  const hasV4View =
+    studioV4.enabled &&
+    Boolean(studioV4.project || studioV4.error || videosView === 'auto');
+  const showAutoVideos =
+    hasV4View && (videosView === 'auto' || !activeProject);
+
+  const outputTab: 'part' | 'clip' =
+    monitorSelection.kind === 'clip'
+      ? viralClips.length > 0 || partItems.length === 0
+        ? 'clip'
+        : 'part'
+      : partItems.length > 0 || viralClips.length === 0
+        ? 'part'
+        : 'clip';
 
   const mobileDockAction =
     step === 'movie' ? (
@@ -1390,6 +1413,23 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         >
           <Wand2 className="w-4 h-4 shrink-0" />
           <span className="truncate">{t('Generar guion', 'Generate script')}</span>
+        </button>
+      ) : null
+    ) : step === 'videos' && showAutoVideos ? (
+      studioV4.project?.zipUrl && !studioV4.running ? (
+        <a href={studioV4.project.zipUrl} download className="cs-btn cs-btn-primary w-full">
+          <Download className="w-4 h-4 shrink-0" />
+          <span className="truncate">{t('Descargar todos los vídeos', 'Download all videos')}</span>
+        </a>
+      ) : studioV4.running ? (
+        <button
+          type="button"
+          className="cs-btn cs-btn-danger w-full"
+          disabled={studioV4.pending}
+          onClick={() => void studioV4.update('cancel')}
+        >
+          <Square className="w-3.5 h-3.5 shrink-0" />
+          <span>{t('Cancelar generación', 'Cancel generation')}</span>
         </button>
       ) : null
     ) : step === 'videos' && activeProject ? (
@@ -1438,7 +1478,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
   return (
     <CineStudioLangProvider lang={lang}>
-    <div className={['cs-studio', mobileDockAction ? 'has-mobile-dock' : '', chosenMovie ? 'cs-has-movie' : ''].filter(Boolean).join(' ')}>
+    <div ref={studioRoot} className={['cs-studio', mobileDockAction ? 'has-mobile-dock' : '', chosenMovie ? 'cs-has-movie' : ''].filter(Boolean).join(' ')}>
       {/* TOP BAR (Mobile-First 2-row -> Desktop 1-row) */}
       <header className="cs-topbar">
         <div className="cs-topbar-row">
@@ -1450,7 +1490,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             <button
               type="button"
               onClick={() => void fetchWhisperStatus(true)}
-              title={t('Comprobar estado del servidor Whisper', 'Check Whisper server status')}
+              title={t('Comprobar el servicio de subtítulos', 'Check subtitle service')}
               className="cs-whisper-pill"
             >
               <span
@@ -1462,7 +1502,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 {whisperChecking
                   ? '…'
                   : whisperStatus?.available
-                    ? 'Whisper'
+                    ? t('Subtítulos', 'Subtitles')
                     : 'SRT'}
               </span>
             </button>
@@ -1470,7 +1510,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
           <button
             type="button"
-            className="cs-btn cs-btn-sm"
+            className="cs-btn cs-btn-sm cs-projects-btn"
             onClick={() => setProjectsOpen(true)}
           >
             <FolderOpen className="w-3.5 h-3.5" />
@@ -1482,24 +1522,27 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           <button
             type="button"
             className={`cs-step-btn ${step === 'movie' ? 'is-active' : ''}`}
+            aria-current={step === 'movie' ? 'step' : undefined}
             onClick={() => setStep('movie')}
           >
-            <span className="cs-step-num">1</span>
+            <span className="cs-step-num">{step !== 'movie' && Boolean(chosenMovie || activeProject || studioV4.project) ? <Check size={12} aria-hidden="true" /> : 1}</span>
             <span>{t('Película', 'Movie')}</span>
           </button>
           <button
             type="button"
             disabled={!chosenMovie && !activeProject}
             className={`cs-step-btn ${step === 'script' ? 'is-active' : ''}`}
+            aria-current={step === 'script' ? 'step' : undefined}
             onClick={() => setStep('script')}
           >
-            <span className="cs-step-num">2</span>
+            <span className="cs-step-num">{step === 'videos' && Boolean(activeProject || studioV4.project) ? <Check size={12} aria-hidden="true" /> : 2}</span>
             <span>{t('Guion IA', 'AI Script')}</span>
           </button>
           <button
             type="button"
-            disabled={!hasOutputs && !isRendering}
+            disabled={!hasOutputs && !isRendering && !hasV4View}
             className={`cs-step-btn ${step === 'videos' ? 'is-active' : ''}`}
+            aria-current={step === 'videos' ? 'step' : undefined}
             onClick={() => setStep('videos')}
           >
             <span className="cs-step-num">3</span>
@@ -1539,7 +1582,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               <span>{t('Nuevo proyecto', 'New project')}</span>
             </button>
             {projects.length === 0 ? (
-              <p className="py-6 text-xs text-zinc-500 text-center">
+              <p className="py-6 text-xs cs-muted text-center">
                 {t('Aún no tienes proyectos guardados.', 'You do not have any saved projects yet.')}
               </p>
             ) : (
@@ -1561,6 +1604,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         onClick={() => {
                           setProjectsOpen(false);
                           void selectProject(p.id);
+                          setVideosView('manual');
                           setStep('videos');
                         }}
                       >
@@ -1577,7 +1621,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         type="button"
                         title={t('Eliminar proyecto', 'Delete project')}
                         onClick={() => void deleteProject(p.id)}
-                        className="p-2 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-white/[0.06] cursor-pointer"
+                        className="p-2 rounded-lg cs-muted hover:text-rose-400 hover:bg-white/[0.06] cursor-pointer"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1613,11 +1657,6 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       {/* ============================================================
           STEP 1: PELÍCULA
       ============================================================ */}
-      {step === 'movie' && studioV4.enabled && (
-        <div ref={v4Panel} className="cs-v4-panel scroll-mt-24">
-          <StudioV4Panel studio={studioV4} />
-        </div>
-      )}
       {step === 'movie' && (
         <section className="cs-panel space-y-6" style={{ maxWidth: 880, margin: '0 auto' }}>
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1659,7 +1698,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           {/* Search input */}
           {!chosenMovie && (
           <div className="relative">
-            <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 cs-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={query}
@@ -1685,7 +1724,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           {!chosenMovie && (hits.length > 0 || (query.trim().length < 2 && trendingHits.length > 0)) && (
             <div className="space-y-2.5">
               {hits.length === 0 && (
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
+                <p className="text-xs font-semibold uppercase tracking-wider cs-muted">
                   {t('Populares ahora · desliza o toca para empezar', 'Trending now · swipe or tap to start')}
                 </p>
               )}
@@ -1704,13 +1743,13 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     {m.poster ? (
                       <img src={m.poster} alt={m.title} className="cs-movie-poster" loading="lazy" />
                     ) : (
-                      <div className="cs-movie-poster flex items-center justify-center text-zinc-600">
+                      <div className="cs-movie-poster flex items-center justify-center cs-muted">
                         <Film className="w-6 h-6" />
                       </div>
                     )}
                     <div className="p-2.5">
                       <div className="text-xs font-semibold text-white truncate">{m.title}</div>
-                      <div className="text-[11px] text-zinc-500">{m.year || '—'}</div>
+                      <div className="text-xs cs-muted">{m.year || '—'}</div>
                     </div>
                   </button>
                 ))}
@@ -1738,7 +1777,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       {chosenMovie.title}
                     </h2>
                     {chosenMovie.year && (
-                      <span className="text-xs text-zinc-500">{chosenMovie.year}</span>
+                      <span className="text-xs cs-muted">{chosenMovie.year}</span>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
@@ -1773,7 +1812,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         ? t('Buscando .SRT…', 'Searching .SRT…')
                         : currentSrt
                           ? t('Subtítulos .SRT listos', '.SRT subtitles ready')
-                          : t('Sin .SRT (usará Whisper)', 'No .SRT (will use Whisper)')}
+                          : t('Sin .SRT (subtítulos automáticos)', 'No .SRT (automatic subtitles)')}
                     </span>
                   </div>
 
@@ -1993,11 +2032,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       </span>
                       <select
                         className="cs-select"
-                        aria-label={t('Música de fondo V4', 'V4 background music')}
+                        aria-label={t('Música de fondo', 'Background music')}
                         value={v4MusicMood}
                         onChange={(event) => setV4MusicMood(event.target.value as MusicMood)}
                       >
-                        <option value="auto">{t('Automática (según género TMDB)', 'Auto (by TMDB genre)')}</option>
+                        <option value="auto">{t('Automática (según el género)', 'Auto (by genre)')}</option>
                         <option value="dark_thriller">{t('Thriller oscuro', 'Dark thriller')}</option>
                         <option value="emotional_drama">{t('Drama emocional', 'Emotional drama')}</option>
                         <option value="epic_tension">{t('Tensión épica', 'Epic tension')}</option>
@@ -2090,7 +2129,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       />
                     </div>
                     </fieldset>
-                    <fieldset className="cs-settings-group">
+                    <fieldset className="cs-settings-group cs-style-settings">
                       <legend>{t('Vídeo y audio', 'Video and audio')}</legend>
                     <div className="space-y-1.5">
                       <label className="text-xs font-semibold text-zinc-400">{t('Encuadre 9:16', '9:16 Framing')}</label>
@@ -2155,7 +2194,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         />
                         <span>{t('Efectos de sonido (impactos y transiciones SFX)', 'Sound effects (impacts & SFX transitions)')}</span>
                       </label>
-                    <div className="sm:col-span-2 pt-1">
+                    <div className="sm:col-span-2 pt-1 cs-settings-full">
                       <StudioHookSoundPicker
                         value={sfxEnabled ? hookSoundId : 'none'}
                         volume={sfxVolume}
@@ -2214,6 +2253,19 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
         </section>
       )}
 
+      {step === 'movie' && studioV4.enabled && (studioV4.project || studioV4.error) && (
+        <button type="button" className="cs-v4-recent" onClick={openV4}>
+          <Film size={16} aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">
+            {studioV4.project
+              ? (studioV4.running ? t('Generación en curso', 'Generation in progress') : t('Proyecto anterior', 'Previous project')) + ' · ' + studioV4.project.title
+              : t('Ver detalles de la última generación', 'View details of the last generation')}
+          </span>
+          <span className="cs-v4-recent-action">{t('Abrir', 'Open')}</span>
+          <ArrowRight size={16} aria-hidden="true" />
+        </button>
+      )}
+
       {/* ============================================================
           STEP 2: GUION IA (EXPORT .MD + IMPORT .JSON IN ONE SCREEN)
       ============================================================ */}
@@ -2261,7 +2313,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               onClick={() => void handleGenerateWithAmd()}>
               {generatingWithAmd && <Loader2 className="w-4 h-4 animate-spin" />}
               {generatingWithAmd
-                ? t('Generando guion con AMD…', 'Generating script with AMD…')
+                ? t('Generando guion con IA…', 'Generating script with AI…')
                 : t('Generar guion', 'Generate script')}
             </button>
             {generatingWithAmd && <button type="button" className={parsedJsonState.kind === 'valid' ? 'cs-btn w-full' : 'cs-btn w-full cs-desktop-action'}
@@ -2324,7 +2376,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
                 <ol className="text-xs text-zinc-400 space-y-1.5 list-decimal list-inside pt-1">
                   <li>{t('Sube el archivo .MD a tu IA y escribe “Ejecuta”.', 'Upload the .MD file to your AI and type “Run”.')}</li>
-                  <li>{t('Copia el JSON V3 que te devuelva (o descárgalo como .json).', 'Copy the V3 JSON it returns (or download it as .json).')}</li>
+                  <li>{t('Copia el guion que te devuelva (o descárgalo como archivo .json).', 'Copy the script it returns (or download it as a .json file).')}</li>
                   <li>{t('Pégalo o súbelo en la sección de revisión.', 'Paste or upload it in the review section.')}</li>
                 </ol>
               </div>
@@ -2337,8 +2389,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               <h2 className="cs-heading mt-1">{t('Revisa tu guion', 'Review your script')}</h2>
               <p className="cs-sub">
                 {t(
-                  'CineStudio validará los tiempos, montará el proyecto y usará Whisper para sincronizar subtítulos.',
-                  'CineStudio will validate timings, assemble the project, and use Whisper to sync subtitles.'
+                  'CineStudio validará los tiempos, montará el proyecto y sincronizará los subtítulos automáticamente.',
+                  'CineStudio will validate timings, assemble the project, and sync subtitles automatically.'
                 )}
               </p>
             </div>
@@ -2375,8 +2427,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               value={scriptJson}
               onChange={(e) => setScriptJson(e.target.value)}
               placeholder={t(
-                'Pega aquí el JSON V3 devuelto por tu IA (empieza por {"schemaVersion": "3.0"...})',
-                'Paste the V3 JSON returned by your AI here (starts with {"schemaVersion": "3.0"...})'
+                'Pega aquí el guion en formato JSON devuelto por tu IA (empieza por {"schemaVersion": "3.0"...})',
+                'Paste the JSON script returned by your AI here (starts with {"schemaVersion": "3.0"...})'
               )}
               className="cs-textarea"
             />
@@ -2417,8 +2469,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       void copyText(
                         'fix-json',
                         t(
-                          `El JSON V3 que generaste tiene este error al validarlo: "${parsedJsonState.message}". Corrígelo y entrégamelo de nuevo como archivo .json descargable válido.`,
-                          `The V3 JSON you generated failed validation with this error: "${parsedJsonState.message}". Fix it and return a valid downloadable .json file.`
+                          `El guion JSON que generaste tiene este error al validarlo: "${parsedJsonState.message}". Corrígelo y entrégamelo de nuevo como archivo .json descargable válido.`,
+                          `The JSON script you generated failed validation with this error: "${parsedJsonState.message}". Fix it and return a valid downloadable .json file.`
                         ),
                         t('Prompt de corrección copiado para tu IA.', 'Fix prompt copied for your AI.')
                       )
@@ -2455,10 +2507,55 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       {/* ============================================================
           STEP 3: VÍDEOS & TIKTOK
       ============================================================ */}
-      {step === 'videos' && activeProject && (
+      {step === 'videos' && hasV4View && activeProject && (
+        <div className="cs-pill-strip cs-video-source-switch" role="group" aria-label={t('Tipo de proyecto', 'Project type')}>
+          <button
+            type="button"
+            className={'cs-pill ' + (showAutoVideos ? 'is-active' : '')}
+            aria-pressed={showAutoVideos}
+            onClick={() => setVideosView('auto')}
+          >
+            {t('Generación automática', 'Automatic generation')}
+          </button>
+          <button
+            type="button"
+            className={'cs-pill ' + (!showAutoVideos ? 'is-active' : '')}
+            aria-pressed={!showAutoVideos}
+            onClick={() => setVideosView('manual')}
+          >
+            {t('Edición manual', 'Manual edit')}
+          </button>
+        </div>
+      )}
+      {step === 'videos' && showAutoVideos && (
+        <div className="cs-v4-panel scroll-mt-24">
+          {studioV4.pending && !studioV4.project ? (
+            <section className="cs-panel cs-v4-loading" role="status">
+              <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+              <span>{t('Preparando tus vídeos…', 'Preparing your videos…')}</span>
+            </section>
+          ) : (
+            <>
+              {studioV4.pending && studioV4.project && !studioV4.running && (
+                <p className="cs-v4-loading" role="status">
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  <span>{t('Procesando…', 'Working…')}</span>
+                </p>
+              )}
+              <StudioV4Panel studio={studioV4} defaultOpen hideDuplicateActions={Boolean(mobileDockAction)} />
+            </>
+          )}
+          {!studioV4.pending && !studioV4.project && (
+            <button type="button" className="cs-btn" onClick={() => setStep('movie')}>
+              {t('Volver a Película', 'Back to Movie')}
+            </button>
+          )}
+        </div>
+      )}
+      {step === 'videos' && activeProject && !showAutoVideos && (
         <section className="cs-studio-grid">
           {/* Left Sticky 9:16 Monitor */}
-          <div className="space-y-3 lg:sticky lg:top-4">
+          <div className="space-y-3 cs-monitor">
             <div className="cs-monitor-frame">
               {activeMonitorVideo?.videoUrl ? (
                 <video
@@ -2469,11 +2566,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 />
               ) : (
                 <div className="p-6 text-center space-y-2">
-                  <Film className="w-8 h-8 text-zinc-600 mx-auto" />
+                  <Film className="w-8 h-8 cs-muted mx-auto" />
                   <p className="text-xs font-semibold text-zinc-300">
                     {activeMonitorVideo?.title || activeProject.title}
                   </p>
-                  <p className="text-[11px] text-zinc-500">
+                  <p className="text-xs cs-muted">
                     {t(
                       'Pulsa “Renderizar” para generar este vídeo 9:16 con subtítulos karaoke.',
                       'Click “Render” to generate this 9:16 video with karaoke subtitles.'
@@ -2489,7 +2586,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     className="absolute inset-x-0 top-0 bg-rose-500/20 border-b border-dashed border-rose-400/70 flex items-end justify-center pb-1"
                     style={{ height: '11%' }}
                   >
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-rose-200">
+                    <span className="text-xs font-bold uppercase tracking-wider text-rose-200">
                       {t('Barra superior TikTok', 'TikTok top bar')}
                     </span>
                   </div>
@@ -2497,7 +2594,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     className="absolute right-0 top-[11%] bottom-[24%] bg-rose-500/20 border-l border-dashed border-rose-400/70 flex items-center justify-center"
                     style={{ width: '16%' }}
                   >
-                    <span className="text-[9px] font-bold uppercase text-rose-200 -rotate-90 whitespace-nowrap">
+                    <span className="text-xs font-bold uppercase text-rose-200 -rotate-90 whitespace-nowrap">
                       {t('Iconos', 'Icons')}
                     </span>
                   </div>
@@ -2505,7 +2602,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     className="absolute inset-x-0 bottom-0 bg-rose-500/20 border-t border-dashed border-rose-400/70 flex items-start justify-center pt-1"
                     style={{ height: '24%' }}
                   >
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-rose-200">
+                    <span className="text-xs font-bold uppercase tracking-wider text-rose-200">
                       {t('Descripción TikTok', 'TikTok caption')}
                     </span>
                   </div>
@@ -2641,8 +2738,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     <span className="text-zinc-300 truncate">
                       {activeProject.statusMessage ||
                         t(
-                          'Renderizando vídeo y sincronizando Whisper…',
-                          'Rendering video and syncing Whisper…'
+                          'Renderizando vídeo y sincronizando subtítulos…',
+                          'Rendering video and syncing subtitles…'
                         )}
                     </span>
                     <span className="font-mono font-bold text-white tabular-nums">
@@ -2661,9 +2758,42 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               )}
             </div>
 
+            {(partItems.length > 0 || viralClips.length > 0) && (
+              <div className="cs-pill-strip cs-output-tabs" role="group" aria-label={t('Tipo de vídeo', 'Video type')}>
+                <button
+                  type="button"
+                  className={'cs-pill ' + (outputTab === 'part' ? 'is-active' : '')}
+                  aria-pressed={outputTab === 'part'}
+                  aria-controls="cs-output-recap"
+                  disabled={partItems.length === 0}
+                  onClick={() => {
+                    if (outputTab !== 'part' || monitorSelection.kind !== 'part') {
+                      setMonitorSelection({ kind: 'part', partNumber: partItems[0].partNumber });
+                    }
+                  }}
+                >
+                  {t('Resumen', 'Recap')} <span className="cs-pill-count">{partItems.length}</span>
+                </button>
+                <button
+                  type="button"
+                  className={'cs-pill ' + (outputTab === 'clip' ? 'is-active' : '')}
+                  aria-pressed={outputTab === 'clip'}
+                  aria-controls="cs-output-clips"
+                  disabled={viralClips.length === 0}
+                  onClick={() => {
+                    if (outputTab !== 'clip' || monitorSelection.kind !== 'clip') {
+                      setMonitorSelection({ kind: 'clip', clipId: viralClips[0].id });
+                    }
+                  }}
+                >
+                  Clips <span className="cs-pill-count">{viralClips.length}</span>
+                </button>
+              </div>
+            )}
+
             {/* Recap Parts */}
-            {partItems.length > 0 && (
-              <div className="space-y-3">
+            {partItems.length > 0 && outputTab === 'part' && (
+              <div id="cs-output-recap" className="space-y-3">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
                   {t(`Partes del resumen (${partItems.length})`, `Recap parts (${partItems.length})`)}
                 </h3>
@@ -2679,29 +2809,28 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       key={`part-${item.partNumber}`}
                       className={`cs-output-card space-y-3 ${isSelected ? 'is-selected' : ''}`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="cs-output-main">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-bold text-white">
                               {t(`Parte ${item.partNumber}`, `Part ${item.partNumber}`)}
                             </span>
-                            <span className="text-xs text-zinc-500 tabular-nums">
+                            <span className="text-xs cs-muted tabular-nums">
                               {formatClock(item.rendered?.durationSec || item.estSec)}
                             </span>
                             {item.rendered ? (
-                              <span className="text-[11px] font-semibold text-emerald-400">
+                              <span className="text-xs font-semibold text-emerald-400">
                                 {t('Listo', 'Ready')}{item.rendered.sizeBytes ? ` · ${formatMb(item.rendered.sizeBytes)}` : ''}
                               </span>
                             ) : (
-                              <span className="text-[11px] text-zinc-500">{t('Sin renderizar', 'Not rendered')}</span>
+                              <span className="text-xs cs-muted">{t('Sin renderizar', 'Not rendered')}</span>
                             )}
                           </div>
                           <div className="text-sm font-semibold text-zinc-200 truncate mt-0.5">
                             {item.hook}
                           </div>
                         </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="cs-output-actions">
                           <button
                             type="button"
                             className="cs-btn cs-btn-sm"
@@ -2712,6 +2841,22 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             <Play className="w-3 h-3" />
                             <span>{t('Ver', 'Preview')}</span>
                           </button>
+                          {item.rendered?.videoUrl ? (
+                              <a
+                                href={item.rendered.videoUrl}
+                                download={isEn ? `Part_${item.partNumber}.mp4` : `Parte_${item.partNumber}.mp4`}
+                                className="cs-btn cs-btn-sm"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>MP4</span>
+                              </a>
+                          ) : (
+                            <button type="button" className="cs-btn cs-btn-sm" disabled>
+                              <Download className="w-3 h-3" />
+                              <span>MP4</span>
+                            </button>
+                          )}
+                          {!item.rendered && (
                           <button
                             type="button"
                             disabled={isRendering || renderStarting}
@@ -2726,165 +2871,190 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             <RefreshCw className="w-3 h-3" />
                             <span>{item.rendered ? t('Re-render', 'Re-render') : t('Renderizar', 'Render')}</span>
                           </button>
-                          {item.rendered?.videoUrl && (
-                            <>
-                              <a
-                                href={item.rendered.videoUrl}
-                                download={isEn ? `Part_${item.partNumber}.mp4` : `Parte_${item.partNumber}.mp4`}
-                                className="cs-btn cs-btn-sm"
-                              >
-                                <Download className="w-3 h-3" />
-                                <span>MP4</span>
-                              </a>
-                              <button
-                                type="button"
-                                disabled={isRendering || hookBRenderingPart === item.partNumber}
-                                className="cs-btn cs-btn-sm"
-                                title={t(
-                                  'Generar variante Gancho B (reutiliza el cuerpo renderizado en ~8s)',
-                                  'Generate Hook B variant (reuses rendered body in ~8s)'
-                                )}
-                                onClick={async () => {
-                                  const res = await renderPartHookB(item.partNumber);
-                                  if (res.ok) {
-                                    notify(t(`Gancho B de Parte ${item.partNumber} listo.`, `Part ${item.partNumber} Hook B ready.`));
-                                  } else {
-                                    notify(res.error || t('No se pudo generar Gancho B.', 'Could not generate Hook B.'), true);
-                                  }
-                                }}
-                              >
-                                {hookBRenderingPart === item.partNumber ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <Wand2 className="w-3 h-3" />
-                                )}
-                                <span>{t('Gancho B', 'Hook B')}</span>
-                              </button>
-                              {item.rendered.hookBVideoUrl && (
-                                <a
-                                  href={item.rendered.hookBVideoUrl}
-                                  download={isEn ? `Part_${item.partNumber}_HookB.mp4` : `Parte_${item.partNumber}_GanchoB.mp4`}
-                                  className="cs-btn cs-btn-sm"
-                                >
-                                  <Download className="w-3 h-3" />
-                                  <span>MP4 B</span>
-                                </a>
-                              )}
-                              <button
-                                type="button"
-                                disabled={coverExportingPart === item.partNumber}
-                                className="cs-btn cs-btn-sm"
-                                title={t('Exportar portada 9:16 PNG lista para TikTok', 'Export TikTok-ready 9:16 PNG cover')}
-                                onClick={async () => {
-                                  const res = await exportPartCoverPng(item.partNumber);
-                                  if (res.ok && res.coverPngUrl) {
-                                    const a = document.createElement('a');
-                                    a.href = res.coverPngUrl;
-                                    a.download =
-                                      res.coverPngFileName ||
-                                      (isEn ? `Cover_Part_${item.partNumber}.png` : `Portada_Parte_${item.partNumber}.png`);
-                                    document.body.appendChild(a);
-                                    a.click();
-                                    document.body.removeChild(a);
-                                    notify(
-                                      t(
-                                        `Portada PNG de Parte ${item.partNumber} descargada.`,
-                                        `Part ${item.partNumber} PNG cover downloaded.`
-                                      )
-                                    );
-                                  } else {
-                                    notify(
-                                      res.error || t('No se pudo generar la portada PNG.', 'Could not generate the PNG cover.'),
-                                      true
-                                    );
-                                  }
-                                }}
-                              >
-                                {coverExportingPart === item.partNumber ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <Download className="w-3 h-3" />
-                                )}
-                                <span>{t('Portada PNG', 'Cover PNG')}</span>
-                              </button>
-                            </>
                           )}
                         </div>
                       </div>
-
-                      {/* 1-Click TikTok SEO Copy Strip */}
-                      {(seoBody || item.pinnedComment || item.revealComment) && (
-                        <div className="pt-2.5 border-t border-white/[0.06] space-y-2">
-                          {item.description && (
-                            <p className="text-xs text-zinc-400 leading-relaxed">
-                              {item.description}{' '}
-                              <span className="text-zinc-500">{item.hashtags.join(' ')}</span>
-                            </p>
+                      <details
+                        className="cs-disclosure cs-output-details"
+                        onToggle={(event) => {
+                          if (event.currentTarget.open && !isSelected) setMonitorSelection({ kind: 'part', partNumber: item.partNumber });
+                        }}
+                      >
+                        <summary>
+                          <span className="inline-flex items-center gap-2">
+                            {(hookBRenderingPart === item.partNumber || coverExportingPart === item.partNumber) && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                            {t('Más opciones y publicación', 'More options and publishing')}
+                          </span>
+                          <ChevronDown className="cs-disclosure-icon" size={16} aria-hidden="true" />
+                        </summary>
+                        <div className="cs-output-secondary">
+                          {item.rendered && (
+                                                    <button
+                                                      type="button"
+                                                      disabled={isRendering || renderStarting}
+                                                      className="cs-btn cs-btn-sm"
+                                                      onClick={() =>
+                                                        void startRender({
+                                                          partNumber: item.partNumber,
+                                                          renderScope: 'parts',
+                                                        })
+                                                      }
+                                                    >
+                                                      <RefreshCw className="w-3 h-3" />
+                                                      <span>{item.rendered ? t('Re-render', 'Re-render') : t('Renderizar', 'Render')}</span>
+                                                    </button>
                           )}
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {seoBody && (
-                              <button
-                                type="button"
-                                className="cs-btn cs-btn-sm"
-                                onClick={() =>
-                                  void copyText(
-                                    `p-seo-${item.partNumber}`,
-                                    seoBody,
-                                    t('Descripción y hashtags copiados.', 'Caption and hashtags copied.')
-                                  )
-                                }
-                              >
-                                {copiedKey === `p-seo-${item.partNumber}` ? (
-                                  <Check className="w-3 h-3 text-emerald-400" />
-                                ) : (
-                                  <Copy className="w-3 h-3" />
-                                )}
-                                <span>{t('Copiar descripción + #', 'Copy caption + #')}</span>
-                              </button>
+                          {item.rendered?.videoUrl && (
+                          <>
+                          <button
+                            type="button"
+                            disabled={isRendering || hookBRenderingPart === item.partNumber}
+                            className="cs-btn cs-btn-sm"
+                            title={t(
+                              'Generar variante Gancho B (reutiliza el cuerpo renderizado en ~8s)',
+                              'Generate Hook B variant (reuses rendered body in ~8s)'
                             )}
-                            {item.pinnedComment && (
-                              <button
-                                type="button"
-                                className="cs-btn cs-btn-sm"
-                                onClick={() =>
-                                  void copyText(
-                                    `p-pin-${item.partNumber}`,
-                                    item.pinnedComment,
-                                    t('Comentario fijado copiado.', 'Pinned comment copied.')
-                                  )
-                                }
-                              >
-                                {copiedKey === `p-pin-${item.partNumber}` ? (
-                                  <Check className="w-3 h-3 text-emerald-400" />
-                                ) : (
-                                  <Copy className="w-3 h-3" />
-                                )}
-                                <span>{t('Comentario fijado', 'Pinned comment')}</span>
-                              </button>
+                            onClick={async () => {
+                              const res = await renderPartHookB(item.partNumber);
+                              if (res.ok) {
+                                notify(t(`Gancho B de Parte ${item.partNumber} listo.`, `Part ${item.partNumber} Hook B ready.`));
+                              } else {
+                                notify(res.error || t('No se pudo generar Gancho B.', 'Could not generate Hook B.'), true);
+                              }
+                            }}
+                          >
+                            {hookBRenderingPart === item.partNumber ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Wand2 className="w-3 h-3" />
                             )}
-                            {item.revealComment && (
-                              <button
-                                type="button"
-                                className="cs-btn cs-btn-sm"
-                                onClick={() =>
-                                  void copyText(
-                                    `p-rev-${item.partNumber}`,
-                                    item.revealComment,
-                                    t('Comentario revelación copiado.', 'Reveal comment copied.')
+                            <span>{t('Gancho B', 'Hook B')}</span>
+                          </button>
+                          {item.rendered.hookBVideoUrl && (
+                            <a
+                              href={item.rendered.hookBVideoUrl}
+                              download={isEn ? `Part_${item.partNumber}_HookB.mp4` : `Parte_${item.partNumber}_GanchoB.mp4`}
+                              className="cs-btn cs-btn-sm"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>MP4 B</span>
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            disabled={coverExportingPart === item.partNumber}
+                            className="cs-btn cs-btn-sm"
+                            title={t('Exportar portada 9:16 PNG lista para TikTok', 'Export TikTok-ready 9:16 PNG cover')}
+                            onClick={async () => {
+                              const res = await exportPartCoverPng(item.partNumber);
+                              if (res.ok && res.coverPngUrl) {
+                                const a = document.createElement('a');
+                                a.href = res.coverPngUrl;
+                                a.download =
+                                  res.coverPngFileName ||
+                                  (isEn ? `Cover_Part_${item.partNumber}.png` : `Portada_Parte_${item.partNumber}.png`);
+                                document.body.appendChild(a);
+                                a.click();
+                                document.body.removeChild(a);
+                                notify(
+                                  t(
+                                    `Portada PNG de Parte ${item.partNumber} descargada.`,
+                                    `Part ${item.partNumber} PNG cover downloaded.`
                                   )
-                                }
-                              >
-                                {copiedKey === `p-rev-${item.partNumber}` ? (
-                                  <Check className="w-3 h-3 text-emerald-400" />
-                                ) : (
-                                  <Copy className="w-3 h-3" />
-                                )}
-                                <span>{t('Revelar título', 'Reveal title')}</span>
-                              </button>
+                                );
+                              } else {
+                                notify(
+                                  res.error || t('No se pudo generar la portada PNG.', 'Could not generate the PNG cover.'),
+                                  true
+                                );
+                              }
+                            }}
+                          >
+                            {coverExportingPart === item.partNumber ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Download className="w-3 h-3" />
                             )}
-                          </div>
+                            <span>{t('Portada PNG', 'Cover PNG')}</span>
+                          </button>
+                          </>
+                          )}
                         </div>
-                      )}
+                        {isSelected && (
+                          (seoBody || item.pinnedComment || item.revealComment) && (
+                                                  <div className="pt-2.5 border-t border-white/[0.06] space-y-2">
+                                                    {item.description && (
+                                                      <p className="text-xs text-zinc-400 leading-relaxed">
+                                                        {item.description}{' '}
+                                                        <span className="cs-muted">{item.hashtags.join(' ')}</span>
+                                                      </p>
+                                                    )}
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                      {seoBody && (
+                                                        <button
+                                                          type="button"
+                                                          className="cs-btn cs-btn-sm"
+                                                          onClick={() =>
+                                                            void copyText(
+                                                              `p-seo-${item.partNumber}`,
+                                                              seoBody,
+                                                              t('Descripción y hashtags copiados.', 'Caption and hashtags copied.')
+                                                            )
+                                                          }
+                                                        >
+                                                          {copiedKey === `p-seo-${item.partNumber}` ? (
+                                                            <Check className="w-3 h-3 text-emerald-400" />
+                                                          ) : (
+                                                            <Copy className="w-3 h-3" />
+                                                          )}
+                                                          <span>{t('Copiar descripción + #', 'Copy caption + #')}</span>
+                                                        </button>
+                                                      )}
+                                                      {item.pinnedComment && (
+                                                        <button
+                                                          type="button"
+                                                          className="cs-btn cs-btn-sm"
+                                                          onClick={() =>
+                                                            void copyText(
+                                                              `p-pin-${item.partNumber}`,
+                                                              item.pinnedComment,
+                                                              t('Comentario fijado copiado.', 'Pinned comment copied.')
+                                                            )
+                                                          }
+                                                        >
+                                                          {copiedKey === `p-pin-${item.partNumber}` ? (
+                                                            <Check className="w-3 h-3 text-emerald-400" />
+                                                          ) : (
+                                                            <Copy className="w-3 h-3" />
+                                                          )}
+                                                          <span>{t('Comentario fijado', 'Pinned comment')}</span>
+                                                        </button>
+                                                      )}
+                                                      {item.revealComment && (
+                                                        <button
+                                                          type="button"
+                                                          className="cs-btn cs-btn-sm"
+                                                          onClick={() =>
+                                                            void copyText(
+                                                              `p-rev-${item.partNumber}`,
+                                                              item.revealComment,
+                                                              t('Comentario revelación copiado.', 'Reveal comment copied.')
+                                                            )
+                                                          }
+                                                        >
+                                                          {copiedKey === `p-rev-${item.partNumber}` ? (
+                                                            <Check className="w-3 h-3 text-emerald-400" />
+                                                          ) : (
+                                                            <Copy className="w-3 h-3" />
+                                                          )}
+                                                          <span>{t('Revelar título', 'Reveal title')}</span>
+                                                        </button>
+                                                      )}
+                                                    </div>
+                                                  </div>
+                                                )
+                        )}
+                      </details>
                     </div>
                   );
                 })}
@@ -2892,9 +3062,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             )}
 
             {/* Standalone Viral Clips */}
-            {viralClips.length > 0 && (
-              <div className="space-y-3">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-amber-400 px-1 flex items-center gap-1.5">
+            {viralClips.length > 0 && outputTab === 'clip' && (
+              <div id="cs-output-clips" className="space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider cs-muted px-1 flex items-center gap-1.5">
                   <Flame className="w-3.5 h-3.5" />
                   <span>{t(`Clips Virales Independientes (${viralClips.length})`, `Standalone Viral Clips (${viralClips.length})`)}</span>
                 </h3>
@@ -2916,29 +3086,28 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                       key={clip.id}
                       className={`cs-output-card space-y-3 ${isSelected ? 'is-selected' : ''}`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="cs-output-main">
                         <div className="min-w-0">
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-amber-400">
+                            <span className="text-xs font-bold text-white">
                               Clip #{clip.rank}
                             </span>
-                            <span className="text-xs text-zinc-500 tabular-nums">
+                            <span className="text-xs cs-muted tabular-nums">
                               {formatClock(out?.durationSec || 35)}
                             </span>
                             {out ? (
-                              <span className="text-[11px] font-semibold text-emerald-400">
+                              <span className="text-xs font-semibold text-emerald-400">
                                 {t('Listo', 'Ready')}
                               </span>
                             ) : (
-                              <span className="text-[11px] text-zinc-500">{t('Sin renderizar', 'Not rendered')}</span>
+                              <span className="text-xs cs-muted">{t('Sin renderizar', 'Not rendered')}</span>
                             )}
                           </div>
                           <div className="text-sm font-semibold text-zinc-100 truncate mt-0.5">
                             {clip.hookTitle || clip.title}
                           </div>
                         </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="cs-output-actions">
                           <button
                             type="button"
                             className="cs-btn cs-btn-sm"
@@ -2949,6 +3118,22 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             <Play className="w-3 h-3" />
                             <span>{t('Ver', 'Preview')}</span>
                           </button>
+                          {out?.videoUrl ? (
+                            <a
+                              href={out.videoUrl}
+                              download={isEn ? `Viral_Clip_${clip.rank}.mp4` : `Clip_Viral_${clip.rank}.mp4`}
+                              className="cs-btn cs-btn-sm"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>MP4</span>
+                            </a>
+                          ) : (
+                            <button type="button" className="cs-btn cs-btn-sm" disabled>
+                              <Download className="w-3 h-3" />
+                              <span>MP4</span>
+                            </button>
+                          )}
+                          {!out && (
                           <button
                             type="button"
                             disabled={isRendering || isThisBusy}
@@ -2965,90 +3150,116 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             )}
                             <span>{out ? t('Re-render', 'Re-render') : t('Renderizar', 'Render')}</span>
                           </button>
-                          {out?.videoUrl && (
-                            <a
-                              href={out.videoUrl}
-                              download={isEn ? `Viral_Clip_${clip.rank}.mp4` : `Clip_Viral_${clip.rank}.mp4`}
-                              className="cs-btn cs-btn-sm"
-                            >
-                              <Download className="w-3 h-3" />
-                              <span>MP4</span>
-                            </a>
                           )}
                         </div>
                       </div>
-
-                      {(seoBody || pin || rev) && (
-                        <div className="pt-2.5 border-t border-white/[0.06] space-y-2">
-                          {desc && (
-                            <p className="text-xs text-zinc-400 leading-relaxed">
-                              {desc} <span className="text-zinc-500">{tags.join(' ')}</span>
-                            </p>
+                      <details
+                        className="cs-disclosure cs-output-details"
+                        onToggle={(event) => {
+                          if (event.currentTarget.open && !isSelected) setMonitorSelection({ kind: 'clip', clipId: clip.id });
+                        }}
+                      >
+                        <summary>
+                          <span className="inline-flex items-center gap-2">
+                            {isThisBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
+                            {t('Más opciones y publicación', 'More options and publishing')}
+                          </span>
+                          <ChevronDown className="cs-disclosure-icon" size={16} aria-hidden="true" />
+                        </summary>
+                        <div className="cs-output-secondary">
+                          {out && (
+                                                    <button
+                                                      type="button"
+                                                      disabled={isRendering || isThisBusy}
+                                                      className="cs-btn cs-btn-sm"
+                                                      onClick={() => {
+                                                        setMonitorSelection({ kind: 'clip', clipId: clip.id });
+                                                        void renderViralClip(clip.id);
+                                                      }}
+                                                    >
+                                                      {isThisBusy ? (
+                                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                                      ) : (
+                                                        <Flame className="w-3 h-3" />
+                                                      )}
+                                                      <span>{out ? t('Re-render', 'Re-render') : t('Renderizar', 'Render')}</span>
+                                                    </button>
                           )}
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {seoBody && (
-                              <button
-                                type="button"
-                                className="cs-btn cs-btn-sm"
-                                onClick={() =>
-                                  void copyText(
-                                    `c-seo-${clip.id}`,
-                                    seoBody,
-                                    t('Descripción y hashtags del clip copiados.', 'Clip caption and hashtags copied.')
-                                  )
-                                }
-                              >
-                                {copiedKey === `c-seo-${clip.id}` ? (
-                                  <Check className="w-3 h-3 text-emerald-400" />
-                                ) : (
-                                  <Copy className="w-3 h-3" />
-                                )}
-                                <span>{t('Copiar descripción + #', 'Copy caption + #')}</span>
-                              </button>
-                            )}
-                            {pin && (
-                              <button
-                                type="button"
-                                className="cs-btn cs-btn-sm"
-                                onClick={() =>
-                                  void copyText(
-                                    `c-pin-${clip.id}`,
-                                    pin,
-                                    t('Comentario fijado copiado.', 'Pinned comment copied.')
-                                  )
-                                }
-                              >
-                                {copiedKey === `c-pin-${clip.id}` ? (
-                                  <Check className="w-3 h-3 text-emerald-400" />
-                                ) : (
-                                  <Copy className="w-3 h-3" />
-                                )}
-                                <span>{t('Comentario fijado', 'Pinned comment')}</span>
-                              </button>
-                            )}
-                            {rev && (
-                              <button
-                                type="button"
-                                className="cs-btn cs-btn-sm"
-                                onClick={() =>
-                                  void copyText(
-                                    `c-rev-${clip.id}`,
-                                    rev,
-                                    t('Comentario revelación copiado.', 'Reveal comment copied.')
-                                  )
-                                }
-                              >
-                                {copiedKey === `c-rev-${clip.id}` ? (
-                                  <Check className="w-3 h-3 text-emerald-400" />
-                                ) : (
-                                  <Copy className="w-3 h-3" />
-                                )}
-                                <span>{t('Revelar título', 'Reveal title')}</span>
-                              </button>
-                            )}
-                          </div>
                         </div>
-                      )}
+                        {isSelected && (
+                          (seoBody || pin || rev) && (
+                                                  <div className="pt-2.5 border-t border-white/[0.06] space-y-2">
+                                                    {desc && (
+                                                      <p className="text-xs text-zinc-400 leading-relaxed">
+                                                        {desc} <span className="cs-muted">{tags.join(' ')}</span>
+                                                      </p>
+                                                    )}
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                      {seoBody && (
+                                                        <button
+                                                          type="button"
+                                                          className="cs-btn cs-btn-sm"
+                                                          onClick={() =>
+                                                            void copyText(
+                                                              `c-seo-${clip.id}`,
+                                                              seoBody,
+                                                              t('Descripción y hashtags del clip copiados.', 'Clip caption and hashtags copied.')
+                                                            )
+                                                          }
+                                                        >
+                                                          {copiedKey === `c-seo-${clip.id}` ? (
+                                                            <Check className="w-3 h-3 text-emerald-400" />
+                                                          ) : (
+                                                            <Copy className="w-3 h-3" />
+                                                          )}
+                                                          <span>{t('Copiar descripción + #', 'Copy caption + #')}</span>
+                                                        </button>
+                                                      )}
+                                                      {pin && (
+                                                        <button
+                                                          type="button"
+                                                          className="cs-btn cs-btn-sm"
+                                                          onClick={() =>
+                                                            void copyText(
+                                                              `c-pin-${clip.id}`,
+                                                              pin,
+                                                              t('Comentario fijado copiado.', 'Pinned comment copied.')
+                                                            )
+                                                          }
+                                                        >
+                                                          {copiedKey === `c-pin-${clip.id}` ? (
+                                                            <Check className="w-3 h-3 text-emerald-400" />
+                                                          ) : (
+                                                            <Copy className="w-3 h-3" />
+                                                          )}
+                                                          <span>{t('Comentario fijado', 'Pinned comment')}</span>
+                                                        </button>
+                                                      )}
+                                                      {rev && (
+                                                        <button
+                                                          type="button"
+                                                          className="cs-btn cs-btn-sm"
+                                                          onClick={() =>
+                                                            void copyText(
+                                                              `c-rev-${clip.id}`,
+                                                              rev,
+                                                              t('Comentario revelación copiado.', 'Reveal comment copied.')
+                                                            )
+                                                          }
+                                                        >
+                                                          {copiedKey === `c-rev-${clip.id}` ? (
+                                                            <Check className="w-3 h-3 text-emerald-400" />
+                                                          ) : (
+                                                            <Copy className="w-3 h-3" />
+                                                          )}
+                                                          <span>{t('Revelar título', 'Reveal title')}</span>
+                                                        </button>
+                                                      )}
+                                                    </div>
+                                                  </div>
+                                                )
+                        )}
+                      </details>
                     </div>
                   );
                 })}
@@ -3060,10 +3271,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               <details className="cs-panel">
                 <summary className="text-xs font-semibold text-zinc-200 hover:text-white cursor-pointer flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-2">
-                    <Film className="w-3.5 h-3.5 text-amber-400" />
+                    <Film className="w-3.5 h-3.5 cs-muted" />
                     <span>{t(`Mini-timeline editable (${activeProject.scenes.length} escenas)`, `Editable mini-timeline (${activeProject.scenes.length} scenes)`)}</span>
                   </span>
-                  <span className="text-[11px] text-zinc-500">{t('Toca para ajustar texto o cortes', 'Tap to adjust text or cuts')}</span>
+                  <span className="text-xs cs-muted">{t('Toca para ajustar texto o cortes', 'Tap to adjust text or cuts')}</span>
                 </summary>
                 <div className="pt-4 space-y-2.5 max-h-[420px] overflow-y-auto pr-1">
                   {activeProject.scenes.map((sc, sIdx) => {
@@ -3075,11 +3286,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                         style={{ background: 'var(--cs-bg)', borderColor: 'var(--cs-border)' }}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 text-[11px]">
+                          <div className="flex items-center gap-2 text-xs">
                             <span
                               className={`px-2 py-0.5 rounded-full font-bold ${
                                 isClip
-                                  ? 'bg-amber-500/20 text-amber-300'
+                                  ? 'bg-white/10 text-zinc-200'
                                   : 'bg-white/10 text-zinc-200'
                               }`}
                             >
@@ -3151,7 +3362,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                             <button
                               type="button"
                               title={t('Eliminar escena', 'Delete scene')}
-                              className="p-1.5 rounded-lg text-zinc-500 hover:text-rose-400 cursor-pointer"
+                              className="p-1.5 rounded-lg cs-muted hover:text-rose-400 cursor-pointer"
                               onClick={() => void deleteScene(sc.id)}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -3203,15 +3414,15 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 <SlidersHorizontal className="w-3.5 h-3.5" />
                 <span>
                   {t(
-                    'Ajustes rápidos de estilo y banco de subtítulos Whisper',
-                    'Quick style settings & Whisper subtitle workbench'
+                    'Ajustes rápidos de estilo y subtítulos',
+                    'Quick style and subtitle settings'
                   )}
                 </span>
               </summary>
               <div className="pt-4 space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="cs-style-grid">
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-zinc-400">{t('Encuadre', 'Framing')}</label>
+                    <label className="text-xs font-semibold text-zinc-400">{t('Encuadre', 'Framing')}</label>
                     <select
                       className="cs-select"
                       value={activeProject.reframeMode}
@@ -3229,7 +3440,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-zinc-400">{t('Subtítulos', 'Subtitles')}</label>
+                    <label className="text-xs font-semibold text-zinc-400">{t('Subtítulos', 'Subtitles')}</label>
                     <select
                       className="cs-select"
                       value={activeProject.subtitlePreset}
@@ -3247,7 +3458,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-zinc-400">{t('Color', 'Color')}</label>
+                    <label className="text-xs font-semibold text-zinc-400">{t('Color', 'Color')}</label>
                     <select
                       className="cs-select"
                       value={activeProject.colorGrade}
@@ -3263,7 +3474,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     </select>
                   </div>
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-zinc-400">{t('Música', 'Music')}</label>
+                    <label className="text-xs font-semibold text-zinc-400">{t('Música', 'Music')}</label>
                     <select
                       className="cs-select"
                       value={activeProject.musicMood || 'none'}

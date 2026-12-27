@@ -264,10 +264,18 @@ function Output({ item, studio }: { item: StudioItem; studio: StudioController }
   );
 }
 
-export function StudioV4Panel({ studio }: { studio: StudioController }) {
+export function StudioV4Panel({
+  studio,
+  defaultOpen = false,
+  hideDuplicateActions = false,
+}: {
+  studio: StudioController;
+  defaultOpen?: boolean;
+  hideDuplicateActions?: boolean;
+}) {
   const { t } = useCineStudioLang();
   const { project, history, pending, running, error, offline, select, update } = studio;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   useEffect(() => {
     if (running || pending || error) setOpen(true);
   }, [running, pending, error]);
@@ -286,13 +294,13 @@ export function StudioV4Panel({ studio }: { studio: StudioController }) {
     project?.llmProvider === 'gemini'
       ? 'Gemini'
       : project?.llmProvider === 'amd'
-        ? 'AMD TokenLab'
+        ? t('IA', 'AI')
         : null;
   return (
-    <section className="cs-panel mx-auto max-w-[880px] mb-4 space-y-3">
+    <section className={"cs-panel mx-auto mb-4 space-y-3 " + (defaultOpen ? "max-w-none" : "max-w-[880px]")}>
       {error && (
         <p role="alert" className="text-red-300 text-sm break-words">
-          {error}
+          {error.replace(/CineStudio V[34]/g, 'CineStudio').replace(/\b(?:AMD TokenLab|TokenLab|AMD)\b/g, t('IA', 'AI'))}
         </p>
       )}
       {project && (
@@ -305,8 +313,8 @@ export function StudioV4Panel({ studio }: { studio: StudioController }) {
             onClick={() => setOpen(!open)}
           >
             <div className="grow min-w-0">
-              <div className="text-amber-400 font-semibold text-xs">
-                CineStudio V4 · {states[project.status]}
+              <div className="cs-muted font-semibold text-xs">
+                {t('Generación automática', 'Automatic generation')} · {states[project.status]}
               </div>
               <h2 className="cs-heading truncate">{project.title}</h2>
             </div>
@@ -321,7 +329,7 @@ export function StudioV4Panel({ studio }: { studio: StudioController }) {
           {expanded && (
             <>
               {running && (
-                <progress className="block h-2 w-full accent-amber-400" max={100} value={project.progress} />
+                <progress className="block h-2 w-full accent-zinc-100" max={100} value={project.progress} />
               )}
               <p className="text-sm text-zinc-300 break-words" role="status">
                 {offline
@@ -344,7 +352,7 @@ export function StudioV4Panel({ studio }: { studio: StudioController }) {
               {!running && history.length > 1 && (
                 <select
                   className="cs-select"
-                  aria-label={t('Proyectos V4', 'V4 projects')}
+                  aria-label={t('Proyectos anteriores', 'Previous projects')}
                   value={project.id}
                   disabled={pending}
                   onChange={(event) => void select(event.target.value)}
@@ -360,7 +368,7 @@ export function StudioV4Panel({ studio }: { studio: StudioController }) {
                 {running ? (
                   <button
                     type="button"
-                    className="cs-btn"
+                    className={'cs-btn' + (hideDuplicateActions ? ' cs-desktop-action' : '')}
                     disabled={pending}
                     onClick={() => void update('cancel')}
                   >
@@ -379,7 +387,7 @@ export function StudioV4Panel({ studio }: { studio: StudioController }) {
                   )
                 )}
                 {project.zipUrl && (
-                  <a className="cs-btn cs-btn-primary" href={project.zipUrl} download>
+                  <a className={'cs-btn cs-btn-primary' + (hideDuplicateActions ? ' cs-desktop-action' : '')} href={project.zipUrl} download>
                     <FileArchive size={16} /> {t('Descargar ZIP', 'Download ZIP')}
                   </a>
                 )}
