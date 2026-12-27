@@ -1,0 +1,142 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ffmpeg } from './renderProcess.ts';
+import { render } from './render.ts';
+import { validate } from './qa.ts';
+import { captions, groupWords } from './renderCaptions.ts';
+
+test('captions respect timing gaps and reject injected ASS', () => {
+  const groups = groupWords([
+    { startMs: 0, endMs: 200, text: 'Hola' },
+    { startMs: 205, endMs: 600, text: 'mundo' },
+    { startMs: 1500, endMs: 1750, text: '¡Adiós!' },
+  ]);
+  assert.deepEqual(
+    groups.map((c) => c.text),
+    ['Hola mundo', '¡Adiós!'],
+  );
+  const ass = captions('{\\pos(0,0)}', groups, 2000);
+  assert.ok(!ass.includes('\\pos'));
+  assert.ok(ass.includes('0:00:01.50,0:00:01.75'));
+});
+
+test(
+  'V4 renders and fully decodes a mixed vertical reel, rejects short exports',
+  { skip: process.env.CINESTUDIO_SMOKE !== '1' },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'v4-test-'));
+    try {
+      const path = join(dir, 'in.mp4');
+      const output = join(dir, 'out.mp4');
+      await ffmpeg([
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc2=s=640x360:r=24:d=6',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=240:d=6',
+        '-threads',
+        '2',
+        '-c:v',
+        'libx264',
+        '-c:a',
+        'aac',
+        path,
+      ]);
+      const voice = join(dir, 'voice.wav');
+      await ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=490:d=2.133', '-ar', '48000', voice]);
+      const cues = [{ startMs: 45, endMs: 1882, text: '¿Se ha visto antes?' }];
+      const result = await render({
+        source: { path, durationMs: 6000, language: 'es', fingerprint: 'test', provider: 'test' },
+        segments: [
+          {
+            shots: [
+              { startMs: 0, durationMs: 1055 },
+              { startMs: 3000, durationMs: 1078 },
+            ],
+            voice: { path: voice, durationMs: 2133, cues },
+            cues,
+          },
+          { shots: [{ startMs: 1900, durationMs: 2000 }], cues },
+        ],
+        hook: 'Una pregunta',
+        output,
+        minMs: 4100,
+        signal: new AbortController().signal,
+      });
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.ok((await stat(output + '.png')).size > 1000);
+      assert.deepEqual((await validate(output, 55000)).errors, ['too_short']);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+import { safeZoom } from './renderFraming.ts';
+test('smart framing only zooms stable, centered subjects', () => {
+  const centered = [0.47, 0.38, 0.16, 0.18];
+  assert.match(safeZoom([centered, centered, centered]), /^crop=/);
+  assert.equal(safeZoom([centered, centered, [0.99, 0.4, 0.3, 0.2]]), '');
+  assert.equal(safeZoom([]), '');
+});
+
+test(
+  '55 second pack minimum survives repeated cuts without A/V drift',
+  { skip: process.env.CINESTUDIO_LONG_SMOKE !== '1' },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'v4-long-'));
+    try {
+      const path = join(dir, 'input.mp4');
+      const output = join(dir, 'out.mp4');
+      await ffmpeg([
+        '-f',
+        'lavfi',
+        '-i',
+        'testsrc=s=480x270:r=24:d=56',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=250:d=56',
+        '-threads',
+        '2',
+        '-pix_fmt',
+        'yuv420p',
+        '-c:v',
+        'libx264',
+        '-c:a',
+        'aac',
+        path,
+      ]);
+      const segments = Array.from({ length: 10 }, (_, i) => ({
+        shots: [{ startMs: i * 5500, durationMs: 5500 }],
+        cues: [{ startMs: 550, endMs: 4100, text: 'Toma de prueba ' + (i + 1) }],
+      }));
+      const result = await render({
+        source: {
+          path,
+          durationMs: 56000,
+          language: 'es',
+          fingerprint: 'test',
+          provider: 'test',
+          audioIndex: 1,
+        },
+        segments,
+        hook: 'Prueba de montaje',
+        output,
+        minMs: 55000,
+        signal: new AbortController().signal,
+      });
+      assert.deepEqual(result.errors, []);
+      assert.equal(result.durationMs, 55000);
+      assert.equal(result.ok, true);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);

@@ -1,0 +1,72 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {randomUUID} from 'node:crypto';
+import {create,initial,present} from './job.ts';
+import {produce} from './pipeline.ts';
+import {dialogue,fitShots,recap,regions} from './timeline.ts';
+import {chronicle,score,type Ask} from './director.ts';
+import type {Input,MovieMemory,Scene} from './types.ts';
+const input:Input={title:'Prueba',mediaType:'movie',preferLang:'es',voiceId:'es-ES-AlvaroNeural',partCount:3,partDurationSec:55,clipCount:3,clipDurationSec:35};
+const scenes:Scene[]=Array.from({length:18},(_,i)=>({id:'s'+i,startMs:i*20000,endMs:(i+1)*20000,text:'Escena número '+i}));
+const memory:MovieMemory={scenes,cues:Array.from({length:180},(_,i)=>({startMs:i*2000+300,endMs:i*2000+1850,text:'Diálogo '+i+'.'}))};
+const facts=scenes.map(s=>({id:s.id,fact:s.text,importance:9}));
+const signal=new AbortController().signal;
+const ask:Ask=async(schema,task,data)=>{
+ const part=(data as {part:number}).part;
+ const ids=(data as {events:typeof facts}).events;
+ return schema.parse(task.includes('Audita')?{ok:true,reason:''}:task.includes('Extrae')?{events:facts.slice(0,10)}:
+ task.includes('Elige')?{clips:[1,4,7,9].map(n=>({id:'s'+n,title:'Momento '+n,hook:'Cómo pasó',copy:'Aquí empieza',scores:[10,9,8,7,9,9]}))}:
+ {title:'Capítulo '+part,copy:'Caso sin resolver',hook:'Qué sucedió',beats:ids.map(f=>({ids:[f.id],narration:'Un cambio '+f.id}))});
+};
+test('limits, idempotency key and target floor come from the request',()=>{
+ const id=randomUUID();
+ assert.equal(create.safeParse({...input,id}).success,true);
+ for(const values of [{partDurationSec:21},{partCount:0,clipCount:0},{id:'../file'},{mediaType:'tv'}])
+ assert.equal(create.safeParse({...input,id,...values}).success,false);
+});
+test('timeline respects subtitle boundaries and never reuses shots',()=>{
+ const segment=dialogue(memory,scenes[2],35000,5000,360000)!;
+ assert.ok(segment.shots[0].durationMs>=30000);
+ assert.ok(segment.cues.every(c=>c.startMs>=0&&c.endMs<=segment.shots[0].durationMs));
+ const shots=fitShots(scenes.slice(0,3),17068,[]);
+ assert.equal(shots.reduce((n,s)=>n+s.durationMs,0),17068);
+ assert.throws(()=>fitShots([scenes[0]],20000,shots));
+ assert.deepEqual(regions(facts,3).flat(),facts);
+ assert.equal(score({id:'',hook:'',title:'',copy:'',scores:[10,10,10,10,10,10]}),100);
+});
+test('invalid scene references discarded and short voice rejected after three generations',async()=>{
+ const verified=await chronicle({scenes:[scenes[0]],cues:[]},ask,(_,run)=>run());
+ assert.equal(verified.length,1);
+ let n=0;
+ await assert.rejects(recap(input,1,facts.slice(0,5),[],{scenes,cues:[]},360000,ask,'',signal,'',async()=>{n++;return {path:'',durationMs:4000,cues:[]}}),/duración/);
+ assert.equal(n,15);
+});
+test('three parts and three clips, partial failure, repair and preservation of old version',async()=>{
+ const dir=await mkdtemp(join(tmpdir(),'studio-job-'));
+ const job=initial(input,'owner',randomUUID());
+ let fail=true;
+ const deps:Parameters<typeof produce>[6]={
+ prepareSource:async()=>({path:'test',durationMs:360000,provider:'test',language:'es',fingerprint:'test'}),
+ analyze:async()=>memory,director:()=>ask,
+ recap:async(_,n)=>({segments:[{cues:[],shots:[{startMs:n*60000,durationMs:58000}]}],script:{title:'Parte '+n,hook:'Parte '+n,copy:'Test copy',beats:[]}}),
+ render:async({output,hook,minMs})=>{
+ if(fail&&hook==='Parte 2')return {ok:false,errors:['too_short'],durationMs:21000};
+ await Promise.all([writeFile(output,'dummy'),writeFile(output+'.png','dummy')]);
+ return {ok:true,errors:[],durationMs:minMs+500};
+ },review:async()=>{}
+ };
+ const run=()=>produce(job,input,dir,join(dir,'cache'),signal,()=>{},deps);
+ try{
+ await run();assert.equal(job.status,'incomplete');
+ assert.equal(present(job).items.filter(i=>i.videoUrl).length,5);
+ const file=job.items[0].file;
+ fail=false;await run();assert.equal(job.status,'completed');
+ assert.equal(job.items[0].file,file);
+ job.only='part-2';fail=true;await run();
+ assert.ok(present(job).items[1].previousVersion);
+ assert.equal(job.items[0].file,file);
+ }finally{await rm(dir,{recursive:true,force:true})}
+});

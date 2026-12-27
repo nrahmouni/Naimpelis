@@ -1,3 +1,4 @@
+import {registerV4} from './cineStudioV4Routes.ts';
 import { amdChat, type AmdMessage } from '../services/amdTokenLab.ts';
 import { buildTokenLabReviewState, reviewTokenLabScript } from '../services/cineStudioTokenLabReview.ts';
 import { requireLocalAuth, type AuthenticatedRequest } from './authRoutes.ts';
@@ -256,6 +257,7 @@ function tokenLabOwner(req: AuthenticatedRequest, res: express.Response): string
 }
 
 export function registerCineStudioRoutes(app: express.Application): void {
+  registerV4(app);
   registerScreenplayRoutes(app);
 
   app.post(tokenLabPath, requireLocalAuth, tokenLabLimiter, (req: AuthenticatedRequest, res) => {

@@ -1,0 +1,279 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { z } from 'zod';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, rename, rm, stat, writeFile, utimes } from 'node:fs/promises';
+import { join } from 'node:path';
+import {
+  calibrateSrtAgainstVideoAudio,
+  parseSrtCuesRobust,
+  srtTimeToVideoSec,
+} from '../srtAutoCalibrationService.ts';
+import { ffmpeg } from './renderProcess.ts';
+import type { Cue, Input, MovieMemory, Scene, SourceManifest } from './types.ts';
+
+export function timedCues(srt: string, durationMs: number, srtOffsetMs = 0, srtDriftRatio = 1): Cue[] {
+  const ms = (seconds: number) =>
+    Math.round(srtTimeToVideoSec(seconds, { srtOffsetMs, srtDriftRatio }) * 1000);
+  return parseSrtCuesRobust(srt)
+    .map((c) => ({
+      startMs: ms(c.startSec),
+      endMs: Math.min(durationMs, ms(c.endSec)),
+      text: c.text,
+    }))
+    .filter((c) => c.endMs > c.startMs)
+    .sort((a, b) => a.startMs - b.startMs);
+}
+
+async function subtitles(source: SourceManifest, input: Input, dir: string, signal: AbortSignal) {
+  const srt = input.timedSubtitlesText ?? '';
+  const parsed = parseSrtCuesRobust(srt);
+  if (parsed.length) {
+    const manual = Boolean(input.srtOffsetMs || (input.srtDriftRatio && input.srtDriftRatio !== 1));
+    const auto =
+      !manual && parsed.length >= 10 && source.durationMs >= 180000
+        ? await calibrateSrtAgainstVideoAudio({
+            videoUrl: source.path,
+            cues: parsed,
+            videoDurationSec: source.durationMs / 1000,
+            signal,
+          })
+        : null;
+    signal.throwIfAborted();
+    const timing = auto && auto.syncConfidence >= 0.28 && !auto.warning ? auto : input;
+    const cues = timedCues(srt, source.durationMs, timing.srtOffsetMs, timing.srtDriftRatio);
+    if (!cues.length || cues.length < parsed.length * 0.95)
+      throw new Error('Los tiempos del SRT no coinciden con esta edición.');
+    return cues;
+  }
+
+  if (input.preferLang === 'vose')
+    throw new Error('Para preservar los subtítulos VOSE se necesita el SRT traducido.');
+  const { buildDialogueCuesFromWords, transcribeNarrationAudioWithWhisper } = await import(
+    '../cineStudioWhisperService.ts'
+  );
+  const cues: Cue[] = [];
+  for (let offset = 0; offset < source.durationMs; offset += 180000) {
+    const audioPath = join(dir, 'speech.wav');
+    try {
+      await ffmpeg(
+        [
+          '-v',
+          'error',
+          '-ss',
+          String(offset / 1000),
+          '-i',
+          source.path,
+          '-t',
+          '180',
+          '-vn',
+          '-ar',
+          '16000',
+          '-ac',
+          '1',
+          audioPath,
+        ],
+        signal,
+      );
+      const result = await transcribeNarrationAudioWithWhisper({
+        audioPath,
+        language: input.preferLang === 'en' ? 'en' : 'es',
+        workDir: dir,
+        fileStem: 'speech' + offset,
+        signal,
+      });
+      signal.throwIfAborted();
+      if (!result.ok && !result.fallbackUsed) throw new Error('Añade un SRT o activa el servicio Whisper.');
+      for (const cue of buildDialogueCuesFromWords(result.words, {
+        maxWordsPerChunk: 5,
+        maxCharsPerChunk: 38,
+      })) {
+        const startMs = offset + Math.round(cue.startSec * 1000);
+        const endMs = Math.min(source.durationMs, offset + Math.round(cue.endSec * 1000));
+        if (endMs > startMs) cues.push({ startMs, endMs, text: cue.text });
+      }
+    } finally {
+      await rm(audioPath, { force: true });
+    }
+  }
+  if (!cues.length) throw new Error('No se detectó diálogo fiable. Adjunta subtítulos para esta edición.');
+  return cues;
+}
+
+// Group successive shots in chronological windows, preferring actual edits outside dialogue.
+// Partition by cue midpoint to avoid double-counting a line that crosses a cut.
+export function groupScenes(durationMs: number, cues: Cue[], cuts: number[]): Scene[] {
+  const result: Scene[] = [];
+  let from = 0,
+    cursor = 0,
+    cut = 0;
+  while (from < durationMs) {
+    let end = durationMs;
+    if (durationMs - from > 28000) {
+      end = from + 20000;
+      let best = Infinity;
+      while (cut < cuts.length && cuts[cut] < from + 12000) cut++;
+      for (let i = cut; i < cuts.length && cuts[i] <= from + 25000; i++) {
+        const t = cuts[i];
+        const split = cues.slice(cursor, cursor + 50).some((c) => c.startMs < t && c.endMs > t);
+        const cost = Math.abs(t - from - 20000) + (split ? 15000 : 0);
+        if (cost < best) {
+          best = cost;
+          end = t;
+        }
+      }
+    }
+    const lines: string[] = [];
+    while (cursor < cues.length && (cues[cursor].startMs + cues[cursor].endMs) / 2 < end)
+      lines.push(cues[cursor++].text);
+    result.push({ id: 's' + (result.length + 1), startMs: from, endMs: end, text: lines.join(' ') });
+    from = end;
+  }
+  return result;
+}
+
+export async function sceneFrame(source: SourceManifest, scene: Scene, dir: string, signal: AbortSignal) {
+  const path = join(dir, 'frame-' + scene.startMs + '.jpg');
+  const seek = (scene.startMs + scene.endMs) / 2000;
+  await ffmpeg(
+    [
+      '-v',
+      'error',
+      '-ss',
+      String(seek),
+      '-t',
+      String((scene.endMs - scene.startMs) / 2000),
+      '-i',
+      source.path,
+      '-an',
+      '-vf',
+      'scale=384:-2,blackframe=amount=0:threshold=28,metadata=mode=select:key=lavfi.blackframe.pblack:value=90:function=less',
+      '-frames:v',
+      '1',
+      '-q:v',
+      '4',
+      path,
+    ],
+    signal,
+  );
+  return (await stat(path).catch(() => null))?.size ? path : undefined;
+}
+
+async function pythonAnalysis(source: SourceManifest, input: Input, signal: AbortSignal) {
+  const interpreter = process.env.CINESTUDIO_V4_PYTHON;
+  if (!interpreter) return;
+  const script =
+    process.env.CINESTUDIO_V4_ANALYZER ||
+    join(process.cwd(), 'server/services/cineStudioV4/sourceAnalyzer.py');
+  const model =
+    input.timedSubtitlesText?.trim() || input.preferLang === 'vose'
+      ? ''
+      : process.env.CINESTUDIO_V4_WHISPER_MODEL || '';
+  const time = z.number().int().min(0).max(source.durationMs);
+  try {
+    const { stdout } = await promisify(execFile)(
+      interpreter,
+      [script, source.path, input.preferLang === 'en' ? 'en' : 'es', model],
+      {
+        signal,
+        timeout: 3600000,
+        killSignal: 'SIGKILL',
+        maxBuffer: 8 * 1024 ** 2,
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          OMP_NUM_THREADS: '2',
+          HF_HUB_OFFLINE: '1',
+        },
+      },
+    );
+    return z
+      .object({
+        cuts: z.array(time),
+        cues: z.array(
+          z
+            .object({ startMs: time, endMs: time, text: z.string().min(1) })
+            .refine((c) => c.startMs < c.endMs),
+        ),
+      })
+      .parse(JSON.parse(stdout));
+  } catch {
+    signal.throwIfAborted();
+    console.warn('[CineStudio V4] Optional analyzer unavailable, using FFmpeg.');
+    return;
+  }
+}
+
+async function shotBoundaries(source: SourceManifest, signal: AbortSignal) {
+  const { stdout } = await ffmpeg(
+    [
+      '-v',
+      'error',
+      '-i',
+      source.path,
+      '-an',
+      '-vf',
+      "fps=4,scale=160:-2,select='gt(scene,0.30)',metadata=mode=print:key=lavfi.scene_score:file=-",
+      '-f',
+      'null',
+      '-',
+    ],
+    signal,
+  );
+  return Array.from(stdout.matchAll(/pts_time:\s*([\d.]+)/g), (m) => Math.round(Number(m[1]) * 1000));
+}
+
+export async function analyze(
+  source: SourceManifest,
+  input: Input,
+  dir: string,
+  signal: AbortSignal,
+): Promise<MovieMemory> {
+  signal.throwIfAborted();
+  const key = createHash('sha256')
+    .update(
+      JSON.stringify([
+        'v4.1',
+        process.env.CINESTUDIO_V4_PYTHON,
+        process.env.CINESTUDIO_V4_WHISPER_MODEL,
+        source.fingerprint,
+        source.durationMs,
+        source.language,
+        input.timedSubtitlesText,
+        input.srtOffsetMs,
+        input.srtDriftRatio,
+      ]),
+    )
+    .digest('hex');
+  const folder = join(dir, 'analysis', key);
+  await mkdir(folder, { recursive: true });
+  const cache = join(folder, 'memory.json');
+  try {
+    const data = JSON.parse(await readFile(cache, 'utf8')) as MovieMemory;
+    if (
+      data.scenes.length &&
+      data.cues.length &&
+      (await Promise.all(data.scenes.filter((s) => s.framePath).map((s) => stat(s.framePath!)))).every(
+        (s) => s.size,
+      )
+    ) {
+      await utimes(folder, new Date(), new Date());
+      return data;
+    }
+  } catch {
+    /* Older, partial or expired analysis. */
+  }
+  const python = await pythonAnalysis(source, input, signal);
+  const cues = python?.cues.length ? python.cues : await subtitles(source, input, folder, signal);
+  const cuts = python?.cuts ?? (await shotBoundaries(source, signal));
+  const scenes = groupScenes(source.durationMs, cues, cuts);
+  const sampleCount = Math.min(24, scenes.length);
+  for (let i = 0; i < sampleCount; i++) {
+    const scene = scenes[Math.floor(((i + 0.5) * scenes.length) / sampleCount)];
+    scene.framePath = await sceneFrame(source, scene, folder, signal);
+  }
+  const data = { cues, scenes };
+  await writeFile(cache + '.tmp', JSON.stringify(data), { mode: 0o600 });
+  await rename(cache + '.tmp', cache);
+  return data;
+}

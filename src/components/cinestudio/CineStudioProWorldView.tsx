@@ -1,3 +1,5 @@
+import { StudioV4Panel } from './StudioV4Panel';
+import { useCineStudioV4 } from './useCineStudioV4';
 import { StudioTokenLabReview } from './StudioTokenLabReview';
 import { buildTokenLabStudioPrompt } from '../../../shared/cineStudioTokenLabPrompt';
 import { requestTokenLabScript } from './requestTokenLabScript';
@@ -338,6 +340,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     cleanup,
   } = useCineStudioStore();
 
+  const studioV4 = useCineStudioV4();
+  const v4Panel = useRef<HTMLDivElement>(null);
+  const [vose, setVose] = useState(false);
+  const [smartCrop, setSmartCrop] = useState(false);
+
   // Navigation & UI state
   const [step, setStep] = useState<StudioStep>('movie');
   const [projectsOpen, setProjectsOpen] = useState(false);
@@ -387,7 +394,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const [selectedSourceUrl, setSelectedSourceUrl] = useState('');
   const [customDirectUrl, setCustomDirectUrl] = useState('');
   const [srtStatus, setSrtStatus] = useState<'idle' | 'loading' | 'ready' | 'none'>('idle');
-  const [srtFile, setSrtFile] = useState<{ movieKey: string; name: string; content: string } | null>(
+  const [srtFile, setSrtFile] = useState<{ movieKey: string; name: string; content: string; lang?: string } | null>(
     null
   );
   const [srtOffsetMs, setSrtOffsetMs] = useState<number>(0);
@@ -520,6 +527,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     if (!chosenMovie || !movieKey) return;
     let cancelled = false;
 
+    setSrtOffsetMs(0);
+    setSrtDriftRatio(1);
+    setSyncConfidence(undefined);
+    setSrtFile(null);
     // 1) Probe video sources & duration
     probeAbortRef.current?.abort();
     const pCtrl = new AbortController();
@@ -590,8 +601,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           qs.set('episode', String(episode));
         }
         const res = await fetch(`/api/subtitles/search?${qs.toString()}`, { signal: sCtrl.signal });
-        if (cancelled || !res.ok) {
-          if (!cancelled) setSrtStatus('none');
+        if (cancelled || !res.ok || sCtrl.signal.aborted) {
+          if (!cancelled && !sCtrl.signal.aborted) setSrtStatus('none');
           return;
         }
         const data = (await res.json()) as { tracks?: RemoteSubtitleTrack[] };
@@ -599,7 +610,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           ? data.tracks.filter((t) => t && typeof t.url === 'string' && t.url.trim().length > 0)
           : [];
         if (tracks.length === 0) {
-          if (!cancelled) setSrtStatus('none');
+          if (!cancelled && !sCtrl.signal.aborted) setSrtStatus('none');
           return;
         }
         const order =
@@ -621,9 +632,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             const raw = await subRes.text();
             const converted = convertSubtitleToSrt(raw);
             if (converted && converted.includes('-->')) {
-              if (!cancelled) {
+              if (!cancelled && !sCtrl.signal.aborted) {
                 setSrtFile({
                   movieKey,
+                  lang: cand.lang,
                   name: `${chosenMovie.title}_${cand.lang || preferLang}.srt`,
                   content: converted,
                 });
@@ -635,9 +647,9 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
             // try next candidate
           }
         }
-        if (!cancelled) setSrtStatus('none');
+        if (!cancelled && !sCtrl.signal.aborted) setSrtStatus('none');
       } catch {
-        if (!cancelled) setSrtStatus('none');
+        if (!cancelled && !sCtrl.signal.aborted) setSrtStatus('none');
       }
     })();
 
@@ -1149,6 +1161,10 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     try {
       const raw = await file.text();
       const converted = convertSubtitleToSrt(raw) || raw;
+      subAbortRef.current?.abort();
+      setSrtOffsetMs(0);
+      setSrtDriftRatio(1);
+      setSyncConfidence(undefined);
       setSrtFile({ movieKey, name: file.name, content: converted });
       setSrtStatus('ready');
       notify(t(`Subtítulos "${file.name}" cargados.`, `Subtitles "${file.name}" loaded.`));
@@ -1235,6 +1251,58 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
   const isRendering =
     activeProject?.status === 'rendering' || activeProject?.status === 'analyzing';
+
+  const srtLang = currentSrt?.lang?.toUpperCase();
+  const matchingSrt = !srtLang || (preferLang === 'EN' ? srtLang === 'EN' : ['ES', 'LAT'].includes(srtLang));
+  const v4Srt = matchingSrt ? currentSrt?.content : undefined;
+  const showV4 = () => v4Panel.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  const startV4 = async () => {
+    if (studioV4.running) return showV4();
+    if (!chosenMovie || studioV4.pending) return;
+    if (preferLang === 'ES' && vose && !v4Srt) {
+      notify(t('Añade un SRT en español para VOSE.', 'Upload Spanish subtitles for VOSE.'), true);
+      return;
+    }
+    if (v4Srt && new Blob([v4Srt]).size > 1_000_000) {
+      notify(t('El archivo SRT supera el límite de 1 MB.', 'The SRT file exceeds the 1 MB limit.'), true);
+      return;
+    }
+    triggerHaptic('medium');
+    await studioV4.run({
+      title: chosenMovie.title,
+      origTitle: chosenMovie.originalTitle,
+      year: Number.parseInt(chosenMovie.year, 10) || undefined,
+      tmdbId: extractSafeTmdbId(chosenMovie.tmdbId, chosenMovie.id),
+      catalogId: chosenMovie.id,
+      imdbId: /^tt\d{6,10}$/.test(chosenMovie.imdbId || '') ? chosenMovie.imdbId : undefined,
+      mediaType: mediaKind,
+      season: mediaKind === 'tv' ? season : undefined,
+      episode: mediaKind === 'tv' ? episode : undefined,
+      preferLang: preferLang === 'EN' ? 'en' : preferLang === 'LAT' ? 'lat' : vose ? 'vose' : 'es',
+      voiceId,
+      timedSubtitlesText: v4Srt,
+      framing: smartCrop ? 'smart' : 'cinema',
+      srtOffsetMs,
+      srtDriftRatio,
+      spoilerFree,
+      partCount: activePreset.includeRecap ? activePreset.partCount : 0,
+      partDurationSec: activePreset.partDurationSec,
+      clipCount: activePreset.includeClips ? activePreset.clipCount : 0,
+      clipDurationSec: activePreset.clipDurationSec,
+    });
+    requestAnimationFrame(showV4);
+  };
+  const v4Button = (
+    <button type="button" className="cs-btn cs-btn-primary w-full" onClick={() => void startV4()}
+      disabled={studioV4.pending || (!studioV4.running && srtStatus === 'loading')}>
+      {studioV4.pending || (!studioV4.running && srtStatus === 'loading')
+        ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wand2 size={16} />}
+      {studioV4.running ? t('Ver progreso', 'View progress')
+        : studioV4.pending ? t('Procesando…', 'Working…')
+        : srtStatus === 'loading' ? t('Buscando subtítulos…', 'Finding subtitles…')
+        : t('Generar contenido con IA', 'Generate with AI')}
+    </button>
+  );
 
   const hasOutputs =
     Boolean(activeProject) && (partItems.length > 0 || viralClips.length > 0);
@@ -1416,6 +1484,11 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
       {/* ============================================================
           STEP 1: PELÍCULA
       ============================================================ */}
+      {step === 'movie' && studioV4.enabled && (
+        <div ref={v4Panel} className="scroll-mt-24">
+          <StudioV4Panel studio={studioV4} />
+        </div>
+      )}
       {step === 'movie' && (
         <section className="cs-panel space-y-6" style={{ maxWidth: 880, margin: '0 auto' }}>
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1423,8 +1496,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               <h1 className="cs-heading">{t('Elige una película o serie', 'Choose a movie or series')}</h1>
               <p className="cs-sub">
                 {t(
-                  'Detectamos automáticamente la fuente de vídeo y los subtítulos para tu IA externa.',
-                  'We automatically detect the video source and subtitles for your external AI.'
+                  'Buscamos la fuente de vídeo y los subtítulos para tu montaje.',
+                  'We find the video source and subtitles for your edit.'
                 )}
               </p>
             </div>
@@ -1703,7 +1776,14 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-zinc-400 mt-1">{isEn ? p.desc.en : p.desc.es}</div>
+                      <div className="text-xs text-zinc-400 mt-1">
+                        {studioV4.enabled && p.includeClips
+                          ? [
+                              p.includeRecap && `${p.partCount} × ≥${p.partDurationSec} s`,
+                              `${p.clipCount} ${p.clipCount === 1 ? 'clip' : 'clips'} · ${p.clipDurationSec} ±5 s`,
+                            ].filter(Boolean).join(' + ')
+                          : isEn ? p.desc.en : p.desc.es}
+                      </div>
                     </button>
                   ))}
                 </div>
@@ -1762,6 +1842,38 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                 </div>
               </div>
 
+              {studioV4.enabled && (
+                <div className="space-y-3 rounded-xl border border-amber-400/20 bg-amber-400/5 p-4">
+                  <div className="flex flex-wrap gap-2 items-center justify-between">
+                    <strong className="text-sm text-amber-300">CineStudio V4</strong>
+                    <span className="text-xs text-zinc-300">{smartCrop ? 'Smart Vertical' : 'Cinema Frame'} · 1080 × 1920</span>
+                  </div>
+                  <p className="text-sm text-zinc-300">
+                    {t('Selección de fuente, guion, montaje y revisión automática con AMD.', 'Automatic source selection, script, editing and review with AMD.')}
+                  </p>
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={smartCrop} onChange={event => setSmartCrop(event.target.checked)} />
+                    {t('Adaptar el encuadre al sujeto', 'Reframe around the subject')}
+                  </label>
+                  {preferLang === 'ES' && (
+                    <label className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" checked={vose} onChange={event => setVose(event.target.checked)} />
+                      {t('Audio original con subtítulos en español', 'Original audio with Spanish subtitles')}
+                    </label>
+                  )}
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={spoilerFree} onChange={event => setSpoilerFree(event.target.checked)} />
+                    {t('Sin spoilers del final', 'No ending spoilers')}
+                  </label>
+                  {!v4Srt && srtStatus !== 'loading' && (
+                    <p className="text-xs text-amber-200">
+                      {t('Sube un SRT del idioma seleccionado para mejorar la precisión del montaje.', 'Upload an SRT in your selected language to improve timing.')}
+                    </p>
+                  )}
+                  {v4Button}
+                </div>
+              )}
+
               {/* Optional advanced drawer */}
               <div>
                 <button
@@ -1769,6 +1881,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                   className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-white cursor-pointer"
                   onClick={() => setShowAdvancedStep1((v) => !v)}
                 >
+                  {studioV4.enabled && <span>V3 ·</span>}
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   <span>
                     {showAdvancedStep1
@@ -1926,7 +2039,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
                     setStep('script');
                   }}
                 >
-                  <span>{t('Continuar a Guion IA', 'Continue to AI Script')}</span>
+                  <span>{studioV4.enabled ? t('Editar guion manualmente · V3', 'Edit script manually · V3') : t('Continuar a Guion IA', 'Continue to AI Script')}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
@@ -3024,7 +3137,8 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
 
       {/* STICKY MOBILE THUMB DOCK (< 960px) */}
       <div className="cs-mobile-dock">
-        {step === 'movie' && (
+        {step === 'movie' && studioV4.enabled && (chosenMovie || studioV4.running) && v4Button}
+        {step === 'movie' && (!studioV4.enabled || (!chosenMovie && !studioV4.running)) && (
           <button
             type="button"
             disabled={!chosenMovie}
