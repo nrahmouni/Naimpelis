@@ -4,7 +4,11 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ffmpeg } from './renderProcess.ts';
-import { render } from './render.ts';
+import { bgmAudioGraph, render } from './render.ts';
+import { execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { FFPROBE_BIN } from '../../routes/proxies/proxyUtils.ts';
+import type { Segment } from './types.ts';
 import { validate } from './qa.ts';
 import { captions, groupWords } from './renderCaptions.ts';
 
@@ -52,7 +56,7 @@ test(
         path,
       ]);
       const voice = join(dir, 'voice.wav');
-      await ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=490:d=2.133', '-ar', '48000', voice]);
+      await ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=490:d=2.108', '-ar', '48000', voice]);
       const cues = groupWords([
         { startMs: 45, endMs: 420, text: '¿Se' },
         { startMs: 430, endMs: 820, text: 'ha' },
@@ -68,10 +72,10 @@ test(
               { startMs: 0, durationMs: 1055 },
               { startMs: 3000, durationMs: 1078 },
             ],
-            voice: { path: voice, durationMs: 2133, cues },
+            voice: { path: voice, durationMs: 2108, cues },
             cues,
           },
-          { shots: [{ startMs: 1900, durationMs: 2000 }], cues },
+          { shots: [{ startMs: 1900, durationMs: 1000 }, { startMs: 4000, durationMs: 1000 }], cues },
         ],
         hook: 'Una pregunta',
         musicPath,
@@ -86,6 +90,39 @@ test(
       assert.ok(typeof result.avDriftMs === 'number' && result.avDriftMs <= 50);
       assert.ok((await stat(output + '.png')).size > 1000);
       assert.deepEqual((await validate(output, 55000)).errors, ['too_short']);
+      assert.equal(result.durationMs, 4133);
+      assert.ok(typeof result.truePeakDb === 'number' && result.truePeakDb <= -1);
+      const probe = JSON.parse(
+        execFileSync(FFPROBE_BIN, ['-v', 'error', '-select_streams', 'v:0', '-show_streams', '-of', 'json', output], {
+          encoding: 'utf8',
+        }),
+      ) as { streams: Array<Record<string, unknown>> };
+      const video = probe.streams[0];
+      assert.equal(video.profile, 'High');
+      assert.equal(video.level, 41);
+      assert.equal(video.color_space, 'bt709');
+      assert.equal(video.color_primaries, 'bt709');
+      assert.equal(video.color_transfer, 'bt709');
+      assert.equal(video.color_range, 'tv');
+
+      const longVoice = join(dir, 'long-voice.wav');
+      await ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=490:d=1.025', '-ar', '48000', longVoice]);
+      const noMusic = join(dir, 'no-music.mp4');
+      const second = await render({
+        source: { path, durationMs: 6000, language: 'es', fingerprint: 'test', provider: 'test' },
+        segments: [
+          { shots: [{ startMs: 0, durationMs: 1000 }], voice: { path: longVoice, durationMs: 1025, cues: [] }, cues: [] },
+          { shots: [{ startMs: 1000, durationMs: 1000 }, { startMs: 3000, durationMs: 1000 }], cues: [] },
+        ],
+        hook: '',
+        output: noMusic,
+        minMs: 2900,
+        signal: new AbortController().signal,
+      });
+      assert.equal(second.ok, true, JSON.stringify(second));
+      assert.equal(second.durationMs, 3000);
+      assert.ok(typeof second.truePeakDb === 'number' && second.truePeakDb <= -1);
+      assert.ok(typeof second.avDriftMs === 'number' && second.avDriftMs <= 50);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
@@ -330,4 +367,87 @@ test('subtitles that fit keep their original single cue', () => {
   );
   assert.equal(events.length, 1);
   assert.equal(events[0].text.split(assBreak).length, 2);
+});
+
+test('background music is normalized and lowered smoothly during original dialogue', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'v4-bgm-'));
+  try {
+    const segments: Segment[] = [
+      { shots: [{ startMs: 0, durationMs: 1500 }], cues: [] },
+      {
+        shots: [{ startMs: 1500, durationMs: 2000 }],
+        cues: [],
+        voice: { path: 'voice.wav', durationMs: 2000, cues: [] },
+      },
+      { shots: [{ startMs: 3500, durationMs: 750 }], cues: [] },
+      { shots: [{ startMs: 4250, durationMs: 750 }], cues: [] },
+    ];
+    const graph = bgmAudioGraph(5000, 'anull', segments);
+    assert.ok(graph.includes('loudnorm=I=-20'));
+    assert.ok(graph.includes('sidechaincompress='));
+    assert.equal((graph.match(/eval=frame/g) ?? []).length, 1);
+    assert.ok(!bgmAudioGraph(5000, 'anull', [segments[1]]).includes('eval=frame'));
+
+    const levels: number[] = [];
+    for (const [i, amplitude] of [0.08, 0.8].entries()) {
+      const out = join(dir, 'mix-' + i + '.raw');
+      await ffmpeg([
+        '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo:d=5',
+        '-f', 'lavfi', '-i', 'aevalsrc=' + amplitude + '*sin(2*PI*440*t):s=48000:d=5',
+        '-filter_complex', graph,
+        '-map', '[aout]',
+        '-ac', '1',
+        '-ar', '48000',
+        '-f', 'f32le',
+        out,
+      ]);
+      const data = await readFile(out);
+      const rms = (from: number, to: number) => {
+        let sum = 0;
+        const first = Math.round(from * 48000);
+        const last = Math.round(to * 48000);
+        for (let n = first; n < last; n++) sum += data.readFloatLE(n * 4) ** 2;
+        return Math.sqrt(sum / (last - first));
+      };
+      const narrated = rms(2, 3);
+      assert.ok(narrated > 0.005, String(narrated));
+      const initial = rms(0.3, 1.2) / narrated;
+      const final = rms(3.8, 4.7) / narrated;
+      assert.ok(initial > 0.15 && initial < 0.4, 'initial dialogue ratio ' + initial);
+      assert.ok(final > 0.15 && final < 0.4, 'final dialogue ratio ' + final);
+      levels.push(narrated);
+    }
+    assert.ok(Math.abs(20 * Math.log10(levels[0] / levels[1])) < 2, JSON.stringify(levels));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('render configuration aligns voice audio, softens dialogue cuts and relaxes freeze detection', async () => {
+  const renderSource = await readFile(new URL('./render.ts', import.meta.url), 'utf8');
+  const qaSource = await readFile(new URL('./qa.ts', import.meta.url), 'utf8');
+  const pipelineSource = await readFile(new URL('./pipeline.ts', import.meta.url), 'utf8');
+  assert.ok(renderSource.includes('aresample=48000,highpass=f=80,apad,atrim=0:'));
+  assert.ok(renderSource.includes('afade=t=in:d=0.006,afade=t=out:st='));
+  assert.ok(renderSource.includes('alimiter=limit=-1.5dB:attack=5:release=50:level=disabled'));
+  assert.match(renderSource, /'-crf',\s*'12'/);
+  assert.ok(qaSource.includes('freezedetect=n=-55dB:d=3.5'));
+  assert.ok(pipelineSource.includes('scale=540:960'));
+
+  const dir = await mkdtemp(join(tmpdir(), 'v4-limiter-'));
+  try {
+    const out = join(dir, 'limited.raw');
+    await ffmpeg([
+      '-f', 'lavfi', '-i', 'aevalsrc=0.99*sin(2*PI*440*t):s=48000:d=1',
+      '-af', 'alimiter=limit=-1.5dB:attack=5:release=50:level=disabled:latency=1',
+      '-f', 'f32le', out,
+    ]);
+    const data = await readFile(out);
+    let peak = 0;
+    for (let n = 0; n + 4 <= data.length; n += 4) peak = Math.max(peak, Math.abs(data.readFloatLE(n)));
+    assert.equal(data.length / 4, 48000);
+    assert.ok(peak > 0.5 && peak <= 10 ** (-1.5 / 20) + 0.001, String(peak));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

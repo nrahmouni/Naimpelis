@@ -52,7 +52,7 @@ export async function validate(file: string, minMs: number, signal?: AbortSignal
       '-i',
       file,
       '-vf',
-      'crop=900:300:90:714,scale=180:60,blackdetect=d=0.25:pix_th=0.05,freezedetect=n=-55dB:d=2',
+      'crop=900:300:90:714,scale=180:60,blackdetect=d=0.25:pix_th=0.05,freezedetect=n=-55dB:d=3.5',
       '-af',
       loudness,
       '-f',

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import type { RenderInput, Cue, QualityReport } from './types.ts';
+import type { RenderInput, Cue, QualityReport, Segment } from './types.ts';
 import { smartZoom } from './renderFraming.ts';
 import { ffmpeg, inspect } from './renderProcess.ts';
 import { groupWords, captions } from './renderCaptions.ts';
@@ -72,8 +72,12 @@ async function assemble(input: RenderInput, dir: string) {
       );
       visuals.push(`[v${i}]`);
       if (!voice) {
+        const microFade =
+          shots.length > 1
+            ? `,afade=t=in:d=0.006,afade=t=out:st=${sec(Math.max(0, shot.durationMs - 6))}:d=0.006`
+            : '';
         filters.push(
-          `[${i}:${source.audioIndex ?? 'a:0'}]aresample=48000,atrim=duration=${sec(shot.durationMs)},asetpts=PTS-STARTPTS[a${i}]`,
+          `[${i}:${source.audioIndex ?? 'a:0'}]aresample=48000,atrim=duration=${sec(shot.durationMs)},asetpts=PTS-STARTPTS${microFade}[a${i}]`,
         );
         dialogue.push(`[a${i}]`);
       }
@@ -82,7 +86,7 @@ async function assemble(input: RenderInput, dir: string) {
     if (voice) {
       if (Math.abs(length - voice.durationMs) > 30) throw new Error('Montaje desajustado respecto a la voz');
       shotInputs.push('-i', voice.path);
-      filters.push(`[${shots.length}:a:0]aresample=48000[a]`);
+      filters.push(`[${shots.length}:a:0]aresample=48000,highpass=f=80,apad,atrim=0:${sec(length)},asetpts=PTS-STARTPTS[a]`);
     } else {
       filters.push(`${dialogue.join('')}concat=n=${dialogue.length}:v=0:a=1[a]`);
     }
@@ -118,7 +122,7 @@ async function assemble(input: RenderInput, dir: string) {
         '-preset',
         'veryfast',
         '-crf',
-        '14',
+        '12',
         '-bf',
         '0',
         '-ac',
@@ -136,10 +140,29 @@ async function assemble(input: RenderInput, dir: string) {
   return cursor;
 }
 
-function bgmAudioGraph(plannedMs: number, postFilter: string): string {
+export function bgmAudioGraph(plannedMs: number, postFilter: string, segments: Segment[] = []): string {
+  const dialogue: Array<{ start: number; end: number }> = [];
+  let cursor = 0;
+  for (const segment of segments) {
+    const end = cursor + segment.shots.reduce((sum, shot) => sum + shot.durationMs, 0);
+    if (!segment.voice) {
+      const previous = dialogue.at(-1);
+      if (previous && previous.end === cursor) previous.end = end;
+      else dialogue.push({ start: cursor, end });
+    }
+    cursor = end;
+  }
+  // Lower background music smoothly while the movie's original dialogue plays.
+  const envelope = dialogue
+    .map(
+      ({ start, end }) =>
+        `(1-0.75*clip(min((t-(${sec(start - 150)}))/0.15,((${sec(end + 150)})-t)/0.15),0,1))`,
+    )
+    .join('*');
+  const dialogueDuck = envelope ? ",volume='" + envelope + "':eval=frame" : '';
   return [
     '[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[afg][afgsc]',
-    '[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.14[bgm]',
+    `[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-20:TP=-2:LRA=11,aresample=48000,aformat=channel_layouts=stereo,asetnsamples=n=480:p=0,asetpts=N/SR/TB,volume=0.3${dialogueDuck}[bgm]`,
     '[bgm][afgsc]sidechaincompress=threshold=0.015:ratio=6:attack=25:release=320[ducked]',
     `[afg][ducked]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,atrim=0:${sec(plannedMs)},asetpts=PTS-STARTPTS,${postFilter}[aout]`,
   ].join(';');
@@ -166,7 +189,7 @@ export async function render(input: RenderInput): Promise<QualityReport> {
             ...bgmInputs,
             '-vn',
             '-filter_complex',
-            bgmAudioGraph(planned, loudness),
+            bgmAudioGraph(planned, loudness, input.segments),
             '-map',
             '[aout]',
             '-f',
@@ -180,12 +203,12 @@ export async function render(input: RenderInput): Promise<QualityReport> {
 
     const m = measurements(first.stderr);
     if (!Number.isFinite(Number(m.input_i))) throw new Error('Sin audio audible');
-    const mix = `${loudness}:measured_I=${m.input_i}:measured_LRA=${m.input_lra}:measured_TP=${m.input_tp}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true,aresample=48000`;
+    const mix = `${loudness}:measured_I=${m.input_i}:measured_LRA=${m.input_lra}:measured_TP=${m.input_tp}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true,aresample=48000,alimiter=limit=-1.5dB:attack=5:release=50:level=disabled:latency=1`;
 
     const videoGraph = [
       '[0:v]settb=1/30,setpts=N,split[fg][bg]',
       '[bg]scale=180:320:force_original_aspect_ratio=increase,crop=180:320,gblur=sigma=14,eq=brightness=-0.16:saturation=0.7,scale=1080:1920,setsar=1[blur]',
-      '[blur][fg]overlay=(W-w)/2:864-h/2,ass=titles.ass[out]',
+      '[blur][fg]overlay=(W-w)/2:864-h/2,ass=titles.ass,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv[out]',
     ].join(';');
 
     const renderArgs = resolvedMusicPath
@@ -193,7 +216,7 @@ export async function render(input: RenderInput): Promise<QualityReport> {
           ...concat,
           ...bgmInputs,
           '-filter_complex',
-          `${videoGraph};${bgmAudioGraph(planned, mix)}`,
+          `${videoGraph};${bgmAudioGraph(planned, mix, input.segments)}`,
           '-map',
           '[out]',
           '-map',
@@ -209,6 +232,24 @@ export async function render(input: RenderInput): Promise<QualityReport> {
         'veryfast',
         '-crf',
         '18',
+        '-profile:v',
+        'high',
+        '-level:v',
+        '4.1',
+        '-g',
+        '60',
+        '-maxrate',
+        '9M',
+        '-bufsize',
+        '18M',
+        '-colorspace',
+        'bt709',
+        '-color_primaries',
+        'bt709',
+        '-color_trc',
+        'bt709',
+        '-color_range',
+        'tv',
         '-r',
         '30',
         '-c:a',

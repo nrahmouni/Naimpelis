@@ -111,7 +111,7 @@ async function review(ask: Ask, output: string, report: QualityReport, item: Ite
   const frames: string[] = [];
   for (const p of [0.02, 0.5, 0.94]) {
     const path = output + p + '.jpg';
-    await ffmpeg(['-ss', String((p * report.durationMs) / 1000), '-i', output, '-vf', 'scale=360:640', '-frames:v', '1', path], signal);
+    await ffmpeg(['-ss', String((p * report.durationMs) / 1000), '-i', output, '-vf', 'scale=540:960', '-frames:v', '1', path], signal);
     frames.push(path);
   }
   const result = await ask(
