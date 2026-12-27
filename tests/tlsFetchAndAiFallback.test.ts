@@ -126,7 +126,7 @@ describe('stealthHttpClient VOD CDN escalation & dynamic learning', () => {
 });
 
 describe('AI Quota Resilience & Live Telemetry Match Fallback', () => {
-  it('cascades immediately from 429 quota-exhausted model to gemini-3.1-flash-lite', async () => {
+  it('cascades immediately from 429 quota-exhausted model to gemini-3.8-flash', async () => {
     clearAiModelCooldowns();
     const calls: string[] = [];
     const mockAi = {
@@ -148,7 +148,7 @@ describe('AI Quota Resilience & Live Telemetry Match Fallback', () => {
     });
 
     expect(result.text).toBe('{"ok":true}');
-    expect(calls).toEqual(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
+    expect(calls).toEqual(['gemini-4-hydrogen', 'gemini-3.8-flash']);
   });
 
   it('marks 429 / 503 / spending cap errors as eligible for non-blocking fallback engines', () => {

@@ -1,0 +1,159 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import {
+  assertFreeFallbackModel,
+  listFreeCascadeAttempts,
+  resetOvhAnonymousRateLimitForTests,
+} from '../server/services/cineStudioFallbackAi';
+import { generateTokenLabStudioScript } from '../server/services/cineStudioTokenLab';
+import { buildCineStudioV3MinimalExample } from '../shared/cineStudioV3';
+import {
+  freeTtsCacheKey,
+  listConfiguredFreeTtsProviders,
+  synthesizeFreeFallbackTts,
+} from '../server/services/cineStudioFreeTts';
+import {
+  listConfiguredFreeSttProviders,
+  transcribeWithFreeCloudStt,
+  wordsToSrt,
+} from '../server/services/cineStudioFreeStt';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const CASCADE_KEYS = [
+  'AMD_TOKENLAB_API_KEY',
+  'CINESTUDIO_TOKENLAB_API_KEY',
+  'REQUESTY_API_KEY',
+  'REQUESTY_AI_MODEL',
+  'CLOUDFLARE_ACCOUNT_ID',
+  'CLOUDFLARE_API_TOKEN',
+  'CLOUDFLARE_AI_MODEL',
+  'OPENROUTER_API_KEY',
+  'OPENROUTER_AI_MODEL',
+  'GROQ_API_KEY',
+  'GROQ_AI_MODEL',
+  'NVIDIA_NIM_API_KEY',
+  'NVIDIA_NIM_MODEL',
+  'SAMBANOVA_API_KEY',
+  'SAMBANOVA_AI_MODEL',
+  'ZAI_API_KEY',
+  'ZAI_AI_MODEL',
+  'KILO_API_KEY',
+  'KILO_FREE_ENABLED',
+  'KILO_AI_MODEL',
+  'VAAYA_API_KEY',
+  'VAAYA_BASE_URL',
+  'VAAYA_MODEL',
+  'OVHCLOUD_ANON_ENABLED',
+  'OVHCLOUD_AI_MODEL',
+  'CINESTUDIO_FALLBACK_AI_BASE_URL',
+  'CINESTUDIO_FALLBACK_AI_API_KEY',
+  'CINESTUDIO_FALLBACK_AI_MODEL',
+  'SPEECHIFY_API_KEY',
+  'DEEPGRAM_API_KEY',
+];
+
+function clearEnv() {
+  for (const key of CASCADE_KEYS) vi.stubEnv(key, '');
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  resetOvhAnonymousRateLimitForTests();
+});
+
+it('lists the expanded free cascade in the required order and skips missing keys', () => {
+  clearEnv();
+  vi.stubEnv('CINESTUDIO_TOKENLAB_API_KEY', 'amd');
+  vi.stubEnv('REQUESTY_API_KEY', 'rq');
+  vi.stubEnv('CLOUDFLARE_ACCOUNT_ID', 'acct');
+  vi.stubEnv('CLOUDFLARE_API_TOKEN', 'cf');
+  vi.stubEnv('OPENROUTER_API_KEY', 'or');
+  vi.stubEnv('GROQ_API_KEY', 'gq');
+  vi.stubEnv('KILO_FREE_ENABLED', 'true');
+  vi.stubEnv('VAAYA_API_KEY', 'vy');
+  vi.stubEnv('OVHCLOUD_ANON_ENABLED', 'true');
+  expect(listFreeCascadeAttempts().map((attempt) => attempt.provider)).toEqual([
+    'amd',
+    'amd',
+    'requesty',
+    'cloudflare',
+    'openrouter',
+    'openrouter',
+    'groq',
+    'kilo',
+    'vaaya',
+    'ovhcloud',
+  ]);
+});
+
+it('enforces Requesty, Kilo and Vaaya free-only model guards', () => {
+  expect(() => assertFreeFallbackModel('https://router.requesty.ai/v1', 'openai/gpt-4o')).toThrow(/Requesty/);
+  expect(() => assertFreeFallbackModel('https://router.requesty.ai/v1', 'google/gemma-4-31b-it')).not.toThrow();
+  expect(() => assertFreeFallbackModel('https://ai-gateway.kilo.ai/api/v1', 'kilo-auto/frontier')).toThrow(/Kilo/);
+  expect(() => assertFreeFallbackModel('https://ai-gateway.kilo.ai/api/v1', 'kilo-auto/free')).not.toThrow();
+  expect(() => assertFreeFallbackModel('https://ai-gateway.kilo.ai/api/v1', 'nvidia/nemotron-3.5-super-vl:free')).not.toThrow();
+  expect(() => assertFreeFallbackModel('https://vaaya.ai/api/llm/v1', 'paid-model')).toThrow(/Vaaya/);
+  expect(() => assertFreeFallbackModel('https://vaaya.ai/api/llm/v1', 'vaaya/free')).not.toThrow();
+});
+
+it('never sends an Authorization header to OVHcloud anonymous fallback', async () => {
+  const script = JSON.stringify(buildCineStudioV3MinimalExample({ title: 'Prueba', lang: 'ES' }));
+  clearEnv();
+  vi.stubEnv('OVHCLOUD_ANON_ENABLED', 'true');
+  const upstream = vi.fn(async (_url: string, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    expect(headers.has('Authorization')).toBe(false);
+    return Response.json({ choices: [{ finish_reason: 'stop', message: { content: script } }] });
+  });
+  vi.stubGlobal('fetch', upstream);
+  expect(await generateTokenLabStudioScript('Genera un guion', new AbortController().signal)).toBe(script);
+  expect(String(upstream.mock.calls[0][0])).toContain('oai.endpoints.kepler.ai.cloud.ovh.net');
+});
+
+it('fails over TTS providers on 402/429 and reuses the hash cache', async () => {
+  clearEnv();
+  vi.stubEnv('SPEECHIFY_API_KEY', 'sp');
+  vi.stubEnv('DEEPGRAM_API_KEY', 'dg');
+  expect(listConfiguredFreeTtsProviders()).toEqual(['speechify', 'deepgram']);
+  const audio = Buffer.alloc(512, 7);
+  const upstream = vi.fn(async (url: string) => {
+    if (String(url).includes('speechify.ai')) return new Response('', { status: 402 });
+    return new Response(audio, { status: 200, headers: { 'Content-Type': 'audio/mpeg' } });
+  });
+  vi.stubGlobal('fetch', upstream);
+  const phrase = 'Hola mundo ' + Date.now();
+  const first = await synthesizeFreeFallbackTts({ text: phrase, voiceId: 'es-ES-AlvaroNeural', speed: 1 });
+  expect(first?.provider).toBe('deepgram');
+  expect(upstream).toHaveBeenCalledTimes(2);
+  const second = await synthesizeFreeFallbackTts({ text: phrase, voiceId: 'es-ES-AlvaroNeural', speed: 1 });
+  expect(second?.provider).toBe('deepgram');
+  expect(upstream).toHaveBeenCalledTimes(2);
+  expect(freeTtsCacheKey('Hola mundo', 'es-ES-AlvaroNeural', 1, 'deepgram')).toHaveLength(64);
+});
+
+it('fails over cloud STT providers before local whisper and writes SRT from words', async () => {
+  clearEnv();
+  vi.stubEnv('DEEPGRAM_API_KEY', 'dg');
+  vi.stubEnv('GROQ_API_KEY', 'gq');
+  expect(listConfiguredFreeSttProviders()).toEqual(['deepgram', 'groq']);
+  const wavPath = path.join(os.tmpdir(), 'cinestudio-free-stt.wav');
+  fs.writeFileSync(wavPath, Buffer.alloc(4096, 1));
+  const upstream = vi.fn(async (url: string) => {
+    if (String(url).includes('deepgram.com')) return new Response('', { status: 429 });
+    return Response.json({
+      text: 'hola mundo',
+      words: [
+        { word: 'hola', start: 0, end: 0.4 },
+        { word: 'mundo', start: 0.4, end: 0.9 },
+      ],
+    });
+  });
+  vi.stubGlobal('fetch', upstream);
+  const result = await transcribeWithFreeCloudStt({ wavPath, language: 'es' });
+  expect(result?.provider).toBe('groq');
+  expect(result?.words).toHaveLength(2);
+  expect(wordsToSrt(result!.words)).toContain('hola mundo');
+  fs.rmSync(wavPath, { force: true });
+});

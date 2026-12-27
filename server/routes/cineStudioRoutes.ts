@@ -5,6 +5,7 @@ import { requireLocalAuth, type AuthenticatedRequest } from './authRoutes.ts';
 import { isOwnerFullAccessEmail } from '../../src/shared/adminAccess.ts';
 import { CineStudioTokenLabJobs } from '../services/cineStudioTokenLabJobs.ts';
 import { TOKEN_LAB_PROMPT_LIMIT } from '../services/cineStudioTokenLab.ts';
+import { isAmdTokenLabScriptModel } from '../../shared/amdTokenLabModels.ts';
 import { DEFAULT_CINESTUDIO_CONTENT_PLAN } from '../../shared/cineStudioViralStudio.ts';
 import fs from 'fs';
 import path from 'path';
@@ -266,11 +267,19 @@ export function registerCineStudioRoutes(app: express.Application): void {
     if (!owner) return;
     const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
     const id = typeof req.body?.id === 'string' ? req.body.id : '';
+    const requestedModel = req.body?.model;
     if (!prompt || prompt.length > TOKEN_LAB_PROMPT_LIMIT || !/^[a-f0-9-]{36}$/i.test(id)) {
       res.status(400).json({ ok: false, error: 'La solicitud del guion es inválida o el contexto supera 14.000 caracteres.' });
       return;
     }
-    const job = tokenLabJobs.start(owner, id, prompt);
+    if (requestedModel != null && requestedModel !== '' && !isAmdTokenLabScriptModel(requestedModel)) {
+      res.status(400).json({ ok: false, error: 'El modelo de AMD no está permitido.' });
+      return;
+    }
+    const job = tokenLabJobs.start(owner, id, prompt, {
+      model: typeof requestedModel === 'string' ? requestedModel : undefined,
+      force: req.body?.force === true,
+    });
     if (!job) {
       res.status(429).json({ ok: false, error: 'CineStudio está ocupado. Espera un momento y vuelve a intentarlo.' });
       return;

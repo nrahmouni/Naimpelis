@@ -557,7 +557,7 @@ describe('Live stream stall watchdog & AI match broadcast insights', () => {
     expect(matchCenterSrc).not.toContain('Claves IA');
   });
 
-  it('recovers from Gemini 503 high-demand spikes via retry + gemini-3.1-flash-lite fallback and exposes user-friendly 503 messages', async () => {
+  it('recovers from Gemini 503 high-demand spikes via retry + gemini-3.8-flash fallback and exposes user-friendly 503 messages', async () => {
     const err503 = {
       status: 503,
       message: '{"error":{"code":503,"message":"This model is currently experiencing high demand.","status":"UNAVAILABLE"}}',
@@ -586,7 +586,7 @@ describe('Live stream stall watchdog & AI match broadcast insights', () => {
       config: { thinkingConfig: { thinkingLevel: 'LOW' } } as never,
     });
     expect(res.text).toBe('{"ok":true}');
-    expect(calls).toEqual(['gemini-4-hydrogen', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
+    expect(calls).toEqual(['gemini-4-hydrogen', 'gemini-4-hydrogen', 'gemini-3.8-flash']);
   });
 
   it('removes Estadísticas IA cleanly, normalizes Spanish live statuses, and retires goal recording while preserving other clip rendering', () => {

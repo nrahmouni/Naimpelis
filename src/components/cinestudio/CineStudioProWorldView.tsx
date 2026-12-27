@@ -5,6 +5,11 @@ import { useCineStudioV4 } from './useCineStudioV4';
 import type { MusicMood } from '../../../server/services/cineStudioV4/types';
 import { StudioTokenLabReview } from './StudioTokenLabReview';
 import { buildTokenLabStudioPrompt } from '../../../shared/cineStudioTokenLabPrompt';
+import {
+  AMD_TOKENLAB_DEFAULT_SCRIPT_MODEL,
+  AMD_TOKENLAB_SCRIPT_MODELS,
+  type AmdTokenLabScriptModel,
+} from '../../../shared/amdTokenLabModels';
 import { requestTokenLabScript } from './requestTokenLabScript';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -422,6 +427,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
   const latestScript = useRef(scriptJson);
   latestScript.current = scriptJson;
   const [generatingWithAmd, setGeneratingWithAmd] = useState(false);
+  const [amdScriptModel, setAmdScriptModel] = useState<AmdTokenLabScriptModel>(AMD_TOKENLAB_DEFAULT_SCRIPT_MODEL);
   const amdRequest = useRef<AbortController | null>(null);
   const [importing, setImporting] = useState(false);
 
@@ -984,7 +990,7 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
     amdRequest.current = controller;
     setGeneratingWithAmd(true);
     try {
-      const script = await requestTokenLabScript(prompt, controller.signal, isEn);
+      const script = await requestTokenLabScript(prompt, controller.signal, isEn, amdScriptModel);
       if (!controller.signal.aborted) {
         if (latestScript.current !== scriptJson) {
           notify(
@@ -1410,15 +1416,28 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
           <span className="truncate">{t('Cancelar generación', 'Cancel generation')}</span>
         </button>
       ) : chosenMovie ? (
-        <button
-          type="button"
-          disabled={importing}
-          className="cs-btn cs-btn-primary w-full"
-          onClick={() => void handleGenerateWithAmd()}
-        >
-          <Wand2 className="w-4 h-4 shrink-0" />
-          <span className="truncate">{t('Generar guion', 'Generate script')}</span>
-        </button>
+        <div className="cs-amd-model-row">
+          <select
+            className="cs-select"
+            aria-label={t('Modelo AMD', 'AMD model')}
+            value={amdScriptModel}
+            disabled={importing}
+            onChange={(e) => setAmdScriptModel(e.target.value as AmdTokenLabScriptModel)}
+          >
+            {AMD_TOKENLAB_SCRIPT_MODELS.map((model) => (
+              <option key={model} value={model}>{model}</option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={importing}
+            className="cs-btn cs-btn-primary flex-1"
+            onClick={() => void handleGenerateWithAmd()}
+          >
+            <Wand2 className="w-4 h-4 shrink-0" />
+            <span className="truncate">{t('Generar guion', 'Generate script')}</span>
+          </button>
+        </div>
       ) : null
     ) : step === 'videos' && showAutoVideos ? (
       studioV4.project?.zipUrl && !studioV4.running ? (
@@ -2313,14 +2332,27 @@ export const CineStudioProWorldView: React.FC<CineStudioProWorldViewProps> = ({
               </p>
             </div>
 
-            <button type="button" className={parsedJsonState.kind === 'valid' ? 'cs-btn w-full' : 'cs-btn w-full cs-btn-primary cs-desktop-action'}
-              disabled={!chosenMovie || generatingWithAmd || importing}
-              onClick={() => void handleGenerateWithAmd()}>
-              {generatingWithAmd && <Loader2 className="w-4 h-4 animate-spin" />}
-              {generatingWithAmd
-                ? t('Generando guion con IA…', 'Generating script with AI…')
-                : t('Generar guion', 'Generate script')}
-            </button>
+            <div className="cs-amd-model-row">
+              <select
+                className="cs-select"
+                aria-label={t('Modelo AMD', 'AMD model')}
+                value={amdScriptModel}
+                disabled={!chosenMovie || generatingWithAmd || importing}
+                onChange={(e) => setAmdScriptModel(e.target.value as AmdTokenLabScriptModel)}
+              >
+                {AMD_TOKENLAB_SCRIPT_MODELS.map((model) => (
+                  <option key={model} value={model}>{model}</option>
+                ))}
+              </select>
+              <button type="button" className={parsedJsonState.kind === 'valid' ? 'cs-btn w-full' : 'cs-btn w-full cs-btn-primary cs-desktop-action'}
+                disabled={!chosenMovie || generatingWithAmd || importing}
+                onClick={() => void handleGenerateWithAmd()}>
+                {generatingWithAmd && <Loader2 className="w-4 h-4 animate-spin" />}
+                {generatingWithAmd
+                  ? t('Generando guion con IA…', 'Generating script with AI…')
+                  : t('Generar guion', 'Generate script')}
+              </button>
+            </div>
             {generatingWithAmd && <button type="button" className={parsedJsonState.kind === 'valid' ? 'cs-btn w-full' : 'cs-btn w-full cs-desktop-action'}
               onClick={() => amdRequest.current?.abort()}>{t('Cancelar generación', 'Cancel generation')}</button>}
 

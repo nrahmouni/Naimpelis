@@ -12,14 +12,26 @@ export async function synthesize(
   signal: AbortSignal,
 ): Promise<Voice> {
   const spoken = text.trim().replace(/\s+/gu, ' ');
-  const { audioBuffer, wordTimestamps } = await synthesizeEdgeNeuralMp3({
-    text: spoken,
-    voiceId,
-    signal,
-    rateStr: '+0%',
-    timeoutMs: 20_000,
-    maxRetries: 1,
-  });
+  let audioBuffer: Buffer;
+  let wordTimestamps: Array<{ text: string; startSec: number; endSec: number }> = [];
+  try {
+    const edge = await synthesizeEdgeNeuralMp3({
+      text: spoken,
+      voiceId,
+      signal,
+      rateStr: '+0%',
+      timeoutMs: 20_000,
+      maxRetries: 1,
+    });
+    audioBuffer = edge.audioBuffer;
+    wordTimestamps = edge.wordTimestamps;
+  } catch (error) {
+    signal.throwIfAborted();
+    const { synthesizeFreeFallbackTts } = await import('../cineStudioFreeTts.ts');
+    const free = await synthesizeFreeFallbackTts({ text: spoken, voiceId, speed: 1, signal });
+    if (!free) throw error;
+    audioBuffer = free.audioBuffer;
+  }
   const path = join(dir, randomUUID() + '.wav');
   const mp3 = path + '.mp3';
   await writeFile(mp3, audioBuffer);

@@ -28,7 +28,8 @@ export type CineStudioCaptionSource =
   | 'ffmpeg_whisper'
   | 'srt_aligned'
   | 'audio_onset_fallback'
-  | 'tts_word_boundary';
+  | 'tts_word_boundary'
+  | 'cloud_stt';
 
 export interface AudioSpeechWindow {
   startSec: number;
@@ -1445,16 +1446,6 @@ export async function transcribeNarrationAudioWithWhisper(opts: {
   fallbackReason?: string;
 }> {
   const httpCfg = getWhisperHttpConfig();
-  if (!httpCfg.enabled) {
-    return {
-      ok: false,
-      words: [],
-      text: opts.referenceText || '',
-      captionSource: 'tts_word_boundary',
-      warnings: [],
-      fallbackUsed: false,
-    };
-  }
   const safeStem = opts.fileStem.replace(/[^a-zA-Z0-9_-]/g, '_');
   const wavPath = opts.audioAlreadyPreparedForWhisper
     ? opts.audioPath
@@ -1479,6 +1470,32 @@ export async function transcribeNarrationAudioWithWhisper(opts: {
         warnings: ['No se pudo convertir la narración a WAV 16kHz mono.'],
         fallbackUsed: true,
         fallbackReason: 'wav_extract_failed',
+      };
+    }
+    const { transcribeWithFreeCloudStt } = await import('./cineStudioFreeStt.ts');
+    const cloud = await transcribeWithFreeCloudStt({
+      wavPath,
+      language: opts.language || httpCfg.language,
+      signal: opts.signal,
+    }).catch(() => null);
+    if (cloud?.ok && cloud.words.length > 0) {
+      return {
+        ok: true,
+        words: cloud.words,
+        text: cloud.text,
+        captionSource: 'cloud_stt',
+        warnings: [],
+        fallbackUsed: false,
+      };
+    }
+    if (!httpCfg.enabled) {
+      return {
+        ok: false,
+        words: [],
+        text: opts.referenceText || '',
+        captionSource: 'tts_word_boundary',
+        warnings: [],
+        fallbackUsed: false,
       };
     }
     const res = await transcribeWavViaWhisperHttp({

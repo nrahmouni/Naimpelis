@@ -11,7 +11,9 @@ interface TokenLabJobResponse {
 export async function requestTokenLabScript(
   prompt: string,
   signal: AbortSignal,
-  isEn = false
+  isEn = false,
+  model?: string,
+  force = false
 ): Promise<string> {
   const id = crypto.randomUUID();
   const url = endpoint + '/' + id;
@@ -19,7 +21,7 @@ export async function requestTokenLabScript(
     void fetch(url, { method: 'DELETE', headers: buildAuthHeaders(), keepalive: true }).catch(() => {});
   };
   signal.addEventListener('abort', cancel, { once: true });
-  const deadline = Date.now() + 140_000;
+  const deadline = Date.now() + 180_000;
   let accepted = false;
   try {
     while (Date.now() < deadline) {
@@ -32,7 +34,7 @@ export async function requestTokenLabScript(
           : await fetch(endpoint, {
             method: 'POST',
             headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify({ id, prompt }),
+            body: JSON.stringify({ id, prompt, model, force }),
             signal: requestSignal,
           });
       } catch {

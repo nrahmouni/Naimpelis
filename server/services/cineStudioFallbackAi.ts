@@ -1,0 +1,566 @@
+import { logger } from '../utils/logger.ts';
+import {
+  AMD_TOKENLAB_DEFAULT_SCRIPT_MODEL,
+  amdTokenLabScriptFallbackModel,
+} from '../../shared/amdTokenLabModels.ts';
+import { AmdTokenLabError, amdChat, hasAmdTokenLab, type AmdMessage } from './amdTokenLab.ts';
+
+export class CineStudioFallbackAiError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+export type FreeCascadeProviderId =
+  | 'amd'
+  | 'requesty'
+  | 'cloudflare'
+  | 'openrouter'
+  | 'groq'
+  | 'nvidia'
+  | 'sambanova'
+  | 'zai'
+  | 'kilo'
+  | 'vaaya'
+  | 'ovhcloud'
+  | 'custom';
+
+export interface FreeCascadeAttempt {
+  provider: FreeCascadeProviderId;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  anonymous?: boolean;
+}
+
+const OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
+const OPENROUTER_DEFAULT_MODEL = 'z-ai/glm-5.3:free';
+const OPENROUTER_SECONDARY_MODEL = 'google/gemma-4-31b-it:free';
+const GROQ_BASE_URL = 'https://api.groq.com/openai/v1';
+const GROQ_DEFAULT_MODEL = 'openai/gpt-oss-120b';
+const NVIDIA_BASE_URL = 'https://integrate.api.nvidia.com/v1';
+const NVIDIA_DEFAULT_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+const SAMBANOVA_BASE_URL = 'https://api.sambanova.ai/v1';
+const SAMBANOVA_DEFAULT_MODEL = 'gemma-4-31B-it';
+const ZAI_DEFAULT_BASE_URL = 'https://api.z.ai/api/paas/v4';
+const ZAI_DEFAULT_MODEL = 'glm-4.7-flash';
+const ZAI_FREE_MODELS = new Set(['glm-4.7-flash', 'glm-4.5-flash', 'glm-4.6v-flash']);
+const CLOUDFLARE_DEFAULT_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+const REQUESTY_BASE_URL = 'https://router.requesty.ai/v1';
+const REQUESTY_DEFAULT_MODEL = 'google/gemma-4-31b-it';
+const REQUESTY_FREE_MODELS = new Set([
+  'google/gemma-4-31b-it',
+  'gemma-4-31b-it',
+  'nvidia/nemotron-3-ultra-550b-a55b',
+  'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+]);
+const KILO_BASE_URL = 'https://ai-gateway.kilo.ai/api/v1';
+const KILO_DEFAULT_MODEL = 'kilo-auto/free';
+const VAAYA_DEFAULT_BASE_URL = 'https://vaaya.ai/api/llm/v1';
+const VAAYA_DEFAULT_MODEL = 'vaaya/free';
+const OVH_BASE_URL = 'https://oai.endpoints.kepler.ai.cloud.ovh.net/v1';
+const OVH_DEFAULT_MODEL = 'Qwen3.8-27B';
+const OVH_FREE_MODELS = new Set([
+  'gpt-oss-120b',
+  'gpt-oss-20b',
+  'Qwen3.8-27B',
+  'Qwen3.6-27B',
+  'qwen-3-8-27b',
+  'qwen-3-6-27b',
+]);
+const ovhRecentRequests: number[] = [];
+
+export function isOpenRouterFallbackUrl(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname.toLowerCase().endsWith('openrouter.ai');
+  } catch {
+    return /openrouter\.ai/i.test(baseUrl);
+  }
+}
+
+export function isZaiFallbackUrl(baseUrl: string): boolean {
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    return host === 'api.z.ai' || host.endsWith('.z.ai');
+  } catch {
+    return /api\.z\.ai/i.test(baseUrl);
+  }
+}
+
+export function isCloudflareFallbackUrl(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname.toLowerCase().endsWith('cloudflare.com');
+  } catch {
+    return /cloudflare\.com/i.test(baseUrl);
+  }
+}
+
+export function isRequestyFallbackUrl(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname.toLowerCase().endsWith('requesty.ai');
+  } catch {
+    return /requesty\.ai/i.test(baseUrl);
+  }
+}
+
+export function isKiloFallbackUrl(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname.toLowerCase().includes('kilo.ai');
+  } catch {
+    return /kilo\.ai/i.test(baseUrl);
+  }
+}
+
+export function isVaayaFallbackUrl(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname.toLowerCase().endsWith('vaaya.ai');
+  } catch {
+    return /vaaya\.ai/i.test(baseUrl);
+  }
+}
+
+export function isOvhFallbackUrl(baseUrl: string): boolean {
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase();
+    return host.includes('ovh.net') || host.includes('ovhcloud.com');
+  } catch {
+    return /ovh\.net|ovhcloud\.com/i.test(baseUrl);
+  }
+}
+
+export function isKiloFreeModel(model: string): boolean {
+  return model === 'kilo-auto/free' || model.endsWith(':free');
+}
+
+export function isVaayaFreeModel(model: string): boolean {
+  return model === 'vaaya/free' || model.endsWith(':free');
+}
+
+export function assertFreeFallbackModel(baseUrl: string, model: string): void {
+  if (isOpenRouterFallbackUrl(baseUrl) && !model.endsWith(':free')) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo de respaldo de OpenRouter debe terminar en :free para evitar uso de pago.'
+    );
+  }
+  if (isZaiFallbackUrl(baseUrl) && !ZAI_FREE_MODELS.has(model.toLowerCase())) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo de Z.ai debe ser un Flash gratuito (glm-4.7-flash, glm-4.5-flash o glm-4.6v-flash).'
+    );
+  }
+  if (isCloudflareFallbackUrl(baseUrl) && !model.startsWith('@cf/')) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo de Cloudflare Workers AI debe usar el prefijo @cf/ para permanecer en el cupo gratuito.'
+    );
+  }
+  if (isRequestyFallbackUrl(baseUrl) && !REQUESTY_FREE_MODELS.has(model)) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo de Requesty debe estar en la lista gratuita (google/gemma-4-31b-it y equivalentes $0).'
+    );
+  }
+  if (isKiloFallbackUrl(baseUrl) && !isKiloFreeModel(model)) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo de Kilo debe ser kilo-auto/free o terminar en :free.'
+    );
+  }
+  if (isVaayaFallbackUrl(baseUrl) && !isVaayaFreeModel(model)) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo de Vaaya debe ser vaaya/free o terminar en :free.'
+    );
+  }
+  if (isOvhFallbackUrl(baseUrl) && !OVH_FREE_MODELS.has(model)) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'El modelo anónimo de OVHcloud debe estar en la lista gratuita.'
+    );
+  }
+}
+
+export function ovhAnonymousRequestsAllowed(): boolean {
+  const now = Date.now();
+  while (ovhRecentRequests.length && ovhRecentRequests[0] <= now - 60_000) ovhRecentRequests.shift();
+  return ovhRecentRequests.length < 2;
+}
+
+export function noteOvhAnonymousRequest(): void {
+  ovhRecentRequests.push(Date.now());
+}
+
+export function resetOvhAnonymousRateLimitForTests(): void {
+  ovhRecentRequests.length = 0;
+}
+
+function trimSlash(value: string): string {
+  return value.replace(/\/+$/, '');
+}
+
+function env(name: string): string {
+  return process.env[name]?.trim() || '';
+}
+
+function pushAttempt(
+  attempts: FreeCascadeAttempt[],
+  attempt: FreeCascadeAttempt,
+): void {
+  try {
+    assertFreeFallbackModel(attempt.baseUrl, attempt.model);
+  } catch (error) {
+    logger.warn({
+      provider: attempt.provider,
+      model: attempt.model,
+      reason: error instanceof Error ? error.message : 'paid_model_blocked',
+    }, 'cinestudio_free_cascade_skipped_paid_model');
+    return;
+  }
+  if (attempts.some((row) => row.provider === attempt.provider && row.model === attempt.model)) return;
+  attempts.push(attempt);
+}
+
+export function listFreeCascadeAttempts(amdPrimary?: string): FreeCascadeAttempt[] {
+  const attempts: FreeCascadeAttempt[] = [];
+
+  if (hasAmdTokenLab()) {
+    const primary = amdPrimary?.trim() || AMD_TOKENLAB_DEFAULT_SCRIPT_MODEL;
+    const amdKey = env('AMD_TOKENLAB_API_KEY') || env('CINESTUDIO_TOKENLAB_API_KEY');
+    pushAttempt(attempts, {
+      provider: 'amd',
+      baseUrl: 'https://api.tokenlab.amd.com/v1',
+      apiKey: amdKey,
+      model: primary,
+    });
+    const secondary = amdTokenLabScriptFallbackModel(primary);
+    if (secondary !== primary) {
+      pushAttempt(attempts, {
+        provider: 'amd',
+        baseUrl: 'https://api.tokenlab.amd.com/v1',
+        apiKey: amdKey,
+        model: secondary,
+      });
+    }
+  }
+
+  const requestyKey = env('REQUESTY_API_KEY');
+  if (requestyKey) {
+    pushAttempt(attempts, {
+      provider: 'requesty',
+      baseUrl: REQUESTY_BASE_URL,
+      apiKey: requestyKey,
+      model: env('REQUESTY_AI_MODEL') || REQUESTY_DEFAULT_MODEL,
+    });
+  }
+
+  const cloudflareAccount = env('CLOUDFLARE_ACCOUNT_ID');
+  const cloudflareToken = env('CLOUDFLARE_API_TOKEN');
+  if (cloudflareAccount && cloudflareToken) {
+    pushAttempt(attempts, {
+      provider: 'cloudflare',
+      baseUrl: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cloudflareAccount)}/ai/v1`,
+      apiKey: cloudflareToken,
+      model: env('CLOUDFLARE_AI_MODEL') || CLOUDFLARE_DEFAULT_MODEL,
+    });
+  }
+
+  const openRouterKey = env('OPENROUTER_API_KEY');
+  if (openRouterKey) {
+    const primary = env('OPENROUTER_AI_MODEL') || OPENROUTER_DEFAULT_MODEL;
+    pushAttempt(attempts, {
+      provider: 'openrouter',
+      baseUrl: OPENROUTER_BASE_URL,
+      apiKey: openRouterKey,
+      model: primary,
+    });
+    pushAttempt(attempts, {
+      provider: 'openrouter',
+      baseUrl: OPENROUTER_BASE_URL,
+      apiKey: openRouterKey,
+      model: OPENROUTER_SECONDARY_MODEL,
+    });
+  }
+
+  const groqKey = env('GROQ_API_KEY');
+  if (groqKey) {
+    pushAttempt(attempts, {
+      provider: 'groq',
+      baseUrl: GROQ_BASE_URL,
+      apiKey: groqKey,
+      model: env('GROQ_AI_MODEL') || GROQ_DEFAULT_MODEL,
+    });
+  }
+
+  const nvidiaKey = env('NVIDIA_NIM_API_KEY');
+  if (nvidiaKey) {
+    pushAttempt(attempts, {
+      provider: 'nvidia',
+      baseUrl: NVIDIA_BASE_URL,
+      apiKey: nvidiaKey,
+      model: env('NVIDIA_NIM_MODEL') || NVIDIA_DEFAULT_MODEL,
+    });
+  }
+
+  const sambaKey = env('SAMBANOVA_API_KEY');
+  if (sambaKey) {
+    pushAttempt(attempts, {
+      provider: 'sambanova',
+      baseUrl: SAMBANOVA_BASE_URL,
+      apiKey: sambaKey,
+      model: env('SAMBANOVA_AI_MODEL') || SAMBANOVA_DEFAULT_MODEL,
+    });
+  }
+
+  const zaiKey = env('ZAI_API_KEY');
+  if (zaiKey) {
+    pushAttempt(attempts, {
+      provider: 'zai',
+      baseUrl: trimSlash(env('ZAI_AI_BASE_URL') || ZAI_DEFAULT_BASE_URL),
+      apiKey: zaiKey,
+      model: env('ZAI_AI_MODEL') || ZAI_DEFAULT_MODEL,
+    });
+  }
+
+  const kiloKey = env('KILO_API_KEY');
+  const kiloEnabled = Boolean(kiloKey) || /^(1|true|yes)$/i.test(env('KILO_FREE_ENABLED'));
+  if (kiloEnabled) {
+    pushAttempt(attempts, {
+      provider: 'kilo',
+      baseUrl: KILO_BASE_URL,
+      apiKey: kiloKey,
+      model: env('KILO_AI_MODEL') || KILO_DEFAULT_MODEL,
+      anonymous: !kiloKey,
+    });
+  }
+
+  const vaayaKey = env('VAAYA_API_KEY');
+  if (vaayaKey) {
+    pushAttempt(attempts, {
+      provider: 'vaaya',
+      baseUrl: trimSlash(env('VAAYA_BASE_URL') || VAAYA_DEFAULT_BASE_URL),
+      apiKey: vaayaKey,
+      model: env('VAAYA_MODEL') || VAAYA_DEFAULT_MODEL,
+    });
+  }
+
+  if (/^(1|true|yes)$/i.test(env('OVHCLOUD_ANON_ENABLED'))) {
+    pushAttempt(attempts, {
+      provider: 'ovhcloud',
+      baseUrl: OVH_BASE_URL,
+      apiKey: '',
+      model: env('OVHCLOUD_AI_MODEL') || OVH_DEFAULT_MODEL,
+      anonymous: true,
+    });
+  }
+
+  try {
+    const custom = getCineStudioFallbackAiConfig();
+    if (custom) {
+      pushAttempt(attempts, {
+        provider: 'custom',
+        baseUrl: custom.baseUrl,
+        apiKey: custom.apiKey,
+        model: custom.model,
+      });
+    }
+  } catch (error) {
+    logger.warn({
+      reason: error instanceof Error ? error.message : 'paid_custom_fallback_blocked',
+    }, 'cinestudio_free_cascade_skipped_paid_model');
+  }
+
+  return attempts;
+}
+
+export function getCineStudioFallbackAiConfig(): { baseUrl: string; apiKey: string; model: string } | null {
+  const baseUrl = env('CINESTUDIO_FALLBACK_AI_BASE_URL');
+  const apiKey = env('CINESTUDIO_FALLBACK_AI_API_KEY');
+  const model = env('CINESTUDIO_FALLBACK_AI_MODEL');
+  if (!baseUrl || !apiKey || !model) return null;
+  if (isOvhFallbackUrl(baseUrl)) {
+    throw new CineStudioFallbackAiError(
+      400,
+      'OVHcloud solo se usa en modo anónimo con OVHCLOUD_ANON_ENABLED=true, nunca con una clave de pago.'
+    );
+  }
+  assertFreeFallbackModel(baseUrl, model);
+  return { baseUrl: trimSlash(baseUrl), apiKey, model };
+}
+
+export function hasCineStudioFallbackAi(): boolean {
+  try {
+    return listFreeCascadeAttempts().some((attempt) => attempt.provider !== 'amd');
+  } catch {
+    return false;
+  }
+}
+
+export function hasAnyFreeCascadeProvider(): boolean {
+  return listFreeCascadeAttempts().length > 0;
+}
+
+function chatCompletionsUrl(baseUrl: string): string {
+  return /\/chat\/completions$/i.test(baseUrl) ? baseUrl : trimSlash(baseUrl) + '/chat/completions';
+}
+
+export function isCineStudioFallbackEligibleStatus(status: number, _retryAfterSec?: number): boolean {
+  if ([401, 402, 403, 404, 429].includes(status)) return true;
+  return status >= 500 && status <= 599;
+}
+
+function isFailoverError(error: unknown): boolean {
+  if (error instanceof AmdTokenLabError || error instanceof CineStudioFallbackAiError) {
+    return isCineStudioFallbackEligibleStatus(error.status) || error.status === 502;
+  }
+  if (error instanceof SyntaxError) return true;
+  if (error instanceof Error) {
+    return /JSON|incompleta|inválido|no válido|Unexpected token|guion sin partes|fetch failed|ECONNRESET|ETIMEDOUT/i.test(error.message);
+  }
+  return false;
+}
+
+async function openAiCompatibleChat(
+  attempt: FreeCascadeAttempt,
+  opts: {
+    messages: Array<{ role: 'system' | 'assistant' | 'user'; content: unknown }>;
+    maxTokens: number;
+    timeoutMs: number;
+    signal?: AbortSignal;
+  },
+): Promise<{ text: string; model: string; provider: FreeCascadeProviderId }> {
+  const started = Date.now();
+  const timeout = AbortSignal.timeout(opts.timeoutMs);
+  if (attempt.provider === 'ovhcloud') {
+    if (!ovhAnonymousRequestsAllowed()) {
+      throw new CineStudioFallbackAiError(429, 'OVHcloud anónimo alcanzó el límite de 2 solicitudes por minuto.');
+    }
+    noteOvhAnonymousRequest();
+  }
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (!attempt.anonymous && attempt.apiKey) {
+    headers.Authorization = 'Bearer ' + attempt.apiKey;
+  }
+  if (attempt.provider === 'openrouter' || attempt.provider === 'requesty') {
+    headers['HTTP-Referer'] = env('PUBLIC_BASE_URL') || 'https://riffantv.duckdns.org';
+    headers['X-Title'] = 'CineStudio';
+  }
+  const response = await fetch(chatCompletionsUrl(attempt.baseUrl), {
+    method: 'POST',
+    redirect: 'error',
+    headers,
+    body: JSON.stringify({
+      model: attempt.model,
+      messages: opts.messages,
+      max_tokens: opts.maxTokens,
+      temperature: 0.3,
+      stream: false,
+    }),
+    signal: opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout,
+  });
+  const status = response.status;
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    logger.info({
+      provider: attempt.provider,
+      model: attempt.model,
+      status,
+      elapsedMs: Date.now() - started,
+    }, 'cinestudio_free_cascade_request');
+    throw new CineStudioFallbackAiError(status, 'El proveedor gratuito no pudo procesar la solicitud.');
+  }
+  let data: {
+    choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
+    usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number };
+  };
+  try {
+    data = await response.json() as typeof data;
+  } catch {
+    throw new CineStudioFallbackAiError(502, 'El proveedor gratuito devolvió JSON inválido.');
+  }
+  logger.info({
+    provider: attempt.provider,
+    model: attempt.model,
+    status,
+    elapsedMs: Date.now() - started,
+    promptTokens: data.usage?.prompt_tokens,
+    completionTokens: data.usage?.completion_tokens,
+    cost: data.usage?.cost,
+  }, 'cinestudio_free_cascade_request');
+  const choice = data.choices?.[0];
+  const text = choice?.message?.content?.trim();
+  if (!text || choice?.finish_reason === 'length') {
+    throw new CineStudioFallbackAiError(502, 'El proveedor gratuito devolvió una respuesta incompleta.');
+  }
+  return { text, model: attempt.model, provider: attempt.provider };
+}
+
+export async function cineStudioFallbackChat(opts: {
+  messages: Array<{ role: 'system' | 'assistant' | 'user'; content: unknown }>;
+  maxTokens: number;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}): Promise<{ text: string; model: string }> {
+  const result = await cineStudioFreeCascadeChat({ ...opts, skipAmd: true });
+  return { text: result.text, model: result.model };
+}
+
+export async function cineStudioFreeCascadeChat(opts: {
+  messages: AmdMessage[] | Array<{ role: 'system' | 'assistant' | 'user'; content: unknown }>;
+  maxTokens: number;
+  timeoutMs: number;
+  signal?: AbortSignal;
+  amdModel?: string;
+  skipAmd?: boolean;
+  validate?: (text: string) => void;
+}): Promise<{ text: string; model: string; provider: FreeCascadeProviderId }> {
+  const attempts = listFreeCascadeAttempts(opts.amdModel).filter((attempt) => !(opts.skipAmd && attempt.provider === 'amd'));
+  if (!attempts.length) {
+    throw new CineStudioFallbackAiError(503, 'No hay ningún proveedor de IA gratuito configurado.');
+  }
+
+  let lastError: unknown;
+  for (let index = 0; index < attempts.length; index++) {
+    const attempt = attempts[index];
+    opts.signal?.throwIfAborted();
+    const timeoutMs = index === 0 ? opts.timeoutMs : Math.min(35_000, opts.timeoutMs);
+    try {
+      const result = attempt.provider === 'amd'
+        ? {
+          ...(await amdChat({
+            messages: opts.messages as AmdMessage[],
+            model: attempt.model,
+            maxTokens: opts.maxTokens,
+            timeoutMs,
+            signal: opts.signal,
+          })),
+          provider: 'amd' as const,
+        }
+        : await openAiCompatibleChat(attempt, { ...opts, timeoutMs });
+      opts.validate?.(result.text);
+      if (index > 0) {
+        logger.warn({
+          provider: attempt.provider,
+          model: attempt.model,
+          previous: attempts[index - 1]?.provider,
+        }, 'cinestudio_free_cascade_failover');
+      }
+      return result;
+    } catch (error) {
+      opts.signal?.throwIfAborted();
+      lastError = error;
+      if (!isFailoverError(error) || index === attempts.length - 1) throw error;
+      logger.warn({
+        provider: attempt.provider,
+        model: attempt.model,
+        next: attempts[index + 1]?.provider,
+        reason: error instanceof Error ? error.message : 'failover',
+      }, 'cinestudio_free_cascade_failover');
+    }
+  }
+
+  throw lastError instanceof Error ? lastError : new CineStudioFallbackAiError(502, 'Ningún proveedor gratuito devolvió un resultado válido.');
+}
