@@ -331,3 +331,48 @@ test('subtitles that fit keep their original single cue', () => {
   assert.equal(events.length, 1);
   assert.equal(events[0].text.split(assBreak).length, 2);
 });
+
+test('smart framing accepts partial detections and moderate subject movement', () => {
+  assert.match(safeZoom([[0.45, 0.4, 0.16, 0.18], [0.5, 0.42, 0.16, 0.18]]), /^crop=/);
+  assert.match(
+    safeZoom([
+      [0.36, 0.36, 0.16, 0.18],
+      [0.43, 0.4, 0.16, 0.18],
+      [0.5, 0.44, 0.16, 0.18],
+      [0.57, 0.48, 0.16, 0.18],
+      [0.64, 0.52, 0.16, 0.18],
+    ]),
+    /^crop=/,
+  );
+  assert.match(safeZoom([[0.5, 0.5, 0.52, 0.6], [0.5, 0.5, 0.52, 0.6]]), /^crop=/);
+});
+
+test('smart framing uses median consensus to ignore occasional outliers', () => {
+  const stable = [
+    [0.47, 0.4, 0.16, 0.18],
+    [0.48, 0.41, 0.16, 0.18],
+    [0.49, 0.42, 0.16, 0.18],
+  ];
+  assert.equal(safeZoom([...stable, [0.98, 0.4, 0.2, 0.2]]), safeZoom(stable));
+  assert.equal(safeZoom([...stable, [0.98, 0.4, 0.2, 0.2], [0.02, 0.9, 0.2, 0.2]]), safeZoom(stable));
+});
+
+test('smart framing still rejects insufficient, invalid and unsafe detections', () => {
+  assert.equal(safeZoom([]), '');
+  assert.equal(safeZoom([[0.5, 0.5, 0.16, 0.18]]), '');
+  assert.equal(safeZoom([[0.5, 0.5, 0.16, 0.18], [NaN, 0.5, 0.16, 0.18]]), '');
+  assert.equal(safeZoom([[0.5, 0.5, 0, 0.18], [0.5, 0.5, 0.16, 0.18]]), '');
+  assert.equal(safeZoom([[0.03, 0.4, 0.16, 0.18], [0.03, 0.4, 0.16, 0.18]]), '');
+  assert.equal(safeZoom([[0.5, 0.97, 0.16, 0.18], [0.5, 0.97, 0.16, 0.18]]), '');
+  assert.equal(safeZoom([[0.5, 0.5, 0.7, 0.7], [0.5, 0.5, 0.7, 0.7]]), '');
+  assert.equal(
+    safeZoom([
+      [0.2, 0.4, 0.16, 0.18],
+      [0.5, 0.4, 0.16, 0.18],
+      [0.8, 0.4, 0.16, 0.18],
+      [0.2, 0.8, 0.16, 0.18],
+      [0.8, 0.8, 0.16, 0.18],
+    ]),
+    '',
+  );
+});
