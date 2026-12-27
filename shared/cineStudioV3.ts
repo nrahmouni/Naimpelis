@@ -289,6 +289,8 @@ export interface CineStudioV3NarratorSegment {
     | 'twist'
     | 'climax';
   emphasisWords?: string[];
+  beatLabel?: string;
+  calloutText?: string;
   isFlashforward?: boolean;
   allowReuse?: boolean;
   visuals: CineStudioV3VisualShot[];
@@ -302,6 +304,8 @@ export interface CineStudioV3ClipSegment {
   sceneId?: string;
   dialogue?: string;
   reason?: string;
+  beatLabel?: string;
+  calloutText?: string;
   emotion?:
     | 'neutral'
     | 'intrigue'
@@ -2413,6 +2417,12 @@ export function validateCineStudioV3Script(
                   .slice(0, 8),
               }
             : {}),
+          ...(typeof sObj.beatLabel === 'string' && sObj.beatLabel.trim()
+            ? { beatLabel: sObj.beatLabel.trim().slice(0, 34) }
+            : {}),
+          ...(typeof sObj.calloutText === 'string' && sObj.calloutText.trim()
+            ? { calloutText: sObj.calloutText.trim().slice(0, 26) }
+            : {}),
           ...(isFlashforwardSeg ? { isFlashforward: true } : {}),
           ...(allowReuseSeg ? { allowReuse: true } : {}),
           visuals: cleanVisuals,
@@ -2472,6 +2482,12 @@ export function validateCineStudioV3Script(
           ...(sceneId ? { sceneId } : {}),
           ...(typeof sObj.dialogue === 'string' ? { dialogue: sObj.dialogue.trim().slice(0, 360) } : {}),
           ...(typeof sObj.reason === 'string' ? { reason: sObj.reason.trim().slice(0, 200) } : {}),
+          ...(typeof sObj.beatLabel === 'string' && sObj.beatLabel.trim()
+            ? { beatLabel: sObj.beatLabel.trim().slice(0, 34) }
+            : {}),
+          ...(typeof sObj.calloutText === 'string' && sObj.calloutText.trim()
+            ? { calloutText: sObj.calloutText.trim().slice(0, 26) }
+            : {}),
           emotion:
             typeof sObj.emotion === 'string' && VALID_EMOTIONS.has(sObj.emotion)
               ? (sObj.emotion as CineStudioV3ClipSegment['emotion'])
@@ -3322,6 +3338,8 @@ export function buildCineStudioV3MinimalExample(opts?: {
               : 'Cuando la cuenta atrás llega a cero, un solo error le cuesta la vida a todos.',
             emotion: 'intrigue',
             emphasisWords: isEn ? ['zero', 'mistake'] : ['cero', 'error'],
+            beatLabel: isEn ? 'The Trap' : 'La trampa',
+            calloutText: isEn ? '60 SECONDS' : '60 SEGUNDOS',
             visuals: [
               {
                 start: formatSecToTimestamp(shot1Start),
@@ -3899,16 +3917,16 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
 
   if (isEn) {
     const enRules = numberRules([
-      `**Investigate the real plot & screenplay**: Confirm exact character names, key prices/timers/bets/stakes, twists, and real ending. Introduce every character on first mention.`,
-      `**Strict Honest Verification**: ${hasRefPack ? 'Cite only inspected frameIds for "frame_verified".' : `Set "sourceReference.mode": "lightweight_research" and mark shots honestly as "research_inferred", "srt_inferred", or "unverified" with "referenceIds": []. NEVER invent frameIds or sceneIds.`}`,
+      `**PHASE 1 — MANDATORY INTERNET RESEARCH (IDENTIFY & INNOVATE VIRAL MOMENTS)**:\n   - Before writing a single JSON line, use web search (when available in your environment) to investigate ${workLabel}:\n     - **Real plot, twists & ending**: search \`"${opts.title}" plot summary ending explained\` to confirm exact character names, key prices/timers/bets/stakes, causal chain, and real ending. Introduce every character on first mention.\n     - **Identify & Innovate proven viral scenes**: search \`"${opts.title}" best scene TikTok\`, \`"${opts.title}" viral scene\`, and \`"${opts.title}" IMDb quotes\` (filter mentally for the **most viewed / most liked** clips and quotes) to pinpoint the exact 3–5 moments audiences actually replay and share — then **INNOVATE** with a sharper, contrarian Purple-Cow angle instead of copying generic recap openings.\n     - **Audience debate hook**: identify the #1 moral dilemma, fan theory, or shocking choice viewers argue about in comments, and turn it into your \`tiktok.pinnedComment\` debate CTA.`,
+      `**PHASE 2 — MILLIMETER .SRT CROSS-ANCHORING (ZERO CUT WORDS, ZERO MISMATCHED B-ROLL)**:\n   - Take every viral scene and key beat found in Phase 1 and locate its **EXACT spoken cue** inside the attached \`.srt\` (or \`subtitles_aligned.srt\` when present).\n   - Copy timestamps verbatim (\`HH:MM:SS.mmm\`) and add **+0.25s pre-roll BEFORE the first word** and **+0.35s post-roll AFTER the last word** on every \`"clip"\` and \`viralClips[].cuts[]\` so actors are NEVER cut mid-word or mid-sentence.\n   - Anchor EVERY narrator segment's \`visuals[]\` to the exact timestamp window in the \`.srt\` where that event happens (zero random B-roll, zero black fades, zero studio logos, zero credits). Populate \`narrativeThread.keyScenesMap[]\` with these verified anchor timestamps.\n   - **Strict Honest Verification**: ${hasRefPack ? 'Cite only inspected frameIds for "frame_verified".' : `Set "sourceReference.mode": "lightweight_research" and mark shots honestly as "research_inferred", "srt_inferred", or "unverified" with "referenceIds": []. NEVER invent frameIds or sceneIds.`}`,
       includeRecapParts
-        ? `**0–1.5s CLIMAX-FIRST HOOK + DOUBLE VISUAL MOTION ON EVERY PART**:\n   - Part 1..${partCount} MUST open with a punchy, curiosity-gap cold hook (<= 2.2s spoken, 6–9 words in \`pX_s1\`; BANNED clichés: "In this movie...", "Today we recap...", "Everything starts when...", studio logos, or black frames). Include **2 distinct visuals in \`pX_s1.visuals\`** + a short uppercase \`hookTitle\` (<= 48 chars).`
+        ? `**1.7-SECOND SCROLL RULE ("SHOW, DON'T TELL") + PURPLE COW OPEN LOOP**:\n   - Viewers scroll every **1.7 seconds** on TikTok/Reels: Part 1..${partCount} MUST drop straight into irreversible action, conflict, or a bizarre Purple-Cow dilemma at \`0.0s\` (\`pX_s1\` <= 2.2s spoken, 6–9 words, \`visuals[0]\` <= 1.7s; **SHOW, DON'T TELL** — BANNED clichés: "In this movie...", "Today we recap...", "Everything starts when...", announcing what you will do, studio logos, or black frames). Include **2 distinct visuals in \`pX_s1.visuals\`** + a crisp uppercase \`hookTitle\` (<= 48 chars).\n   - **WATCH-TIME OPEN LOOP (DELAYED PAYOFF)**: Open an unresolved curiosity question in \`0–1.7s\` and deliberately withhold the full answer until the final 20% of the part (or the Part 2 cliffhanger) so viewers stay watching to the end.\n   - **LIVE CHAPTER DOTS & MICRO-CALLOUT CHIPS**: Add a concise 2–4 word \`beatLabel\` (e.g. \`"The Impossible Bet"\`, \`"The Hidden Camera"\`, \`"The Twist"\`) on key segments for CineStudio's live progress dots HUD, and optional 1–3 word \`calloutText\` (e.g. \`"48 HOURS"\`, \`"$10 MILLION"\`, \`"100%"\`) ONLY on true numeric stakes or shock reversals.`
         : `**CLIPS-ONLY MODE**: Set \`"parts": []\` and focus 100% of your output on \`viralClips[]\` (${viralClipCount} high-impact standalone scenes).`,
       includeHookB
         ? `**MANDATORY A/B TEST HOOK (\`alternateHook\`)**: Every part MUST include \`alternateHook\` (\`hookTitle\`, \`text\` <= 2.8s, \`emotion\`, \`emphasisWords\`, \`visuals\`) offering a DIFFERENT psychological angle (e.g., curiosity mystery vs ironic threat/dilemma).`
         : '',
       includeRecapParts
-        ? `**STRICT MINIMUM DURATION (>= ${partBudget.minDurationSec}s/part · target ${partBudget.idealMinSec}–${partBudget.idealMaxSec}s) & 2–3s VISUAL RESET PACING (${targetNarPct}% narration / ${targetClipPct}% explosive original clips · WORD BUDGET ${partBudget.minWords}–${partBudget.maxWords} words/part at ~${partBudget.wordsPerSec} words/s)**:\n   - HARD FLOOR: Every part MUST render to AT LEAST **${partBudget.minDurationSec}s** (aim for **${partBudget.idealMinSec}–${partBudget.idealMaxSec}s**, NEVER under ${partBudget.minDurationSec}s). Write **${partBudget.minWords}–${partBudget.maxWords} spoken narrator words per part** (~${partBudget.narrationTargetSec}s narration) + **~${partBudget.clipTargetSec}s of original clips**.\n   - VISUAL COVERAGE RULE: For EVERY \`narrator\` segment, the sum of its \`visuals[]\` durations MUST be >= \`words / ${partBudget.wordsPerSec} + 0.4s\`, and total \`sum(visuals[]) + sum(clips)\` per part MUST be >= **${partBudget.minDurationSec}s** (otherwise the engine compresses audio or shortens the edit!). Keep each visual shot 1.8–3.4s.\n   - Narrator sentences: short, active cause-and-effect ("but", "right when", "until"), zero Wikipedia filler ("then", "afterwards") and ZERO AI clichés ("little did he know", "an unexpected twist", "nothing would ever be the same").\n   - Original \`"clip"\` blocks: 2–4 per part, explosive **3.0–5.0s** lines (at natural 1.0x \`clipPlaybackRate\`) anchored STRICTLY to real timestamps copied from the attached \`.srt\` (complete SRT sentences with ~0.25s lead-in and ~0.35s tail, NO dead silence). Never let a clip repeat what the narrator just said.`
+        ? `**STRICT MINIMUM DURATION (>= ${partBudget.minDurationSec}s/part · target ${partBudget.idealMinSec}–${partBudget.idealMaxSec}s) & 2–3s VISUAL RESET PACING (${targetNarPct}% narration / ${targetClipPct}% explosive original clips · WORD BUDGET ${partBudget.minWords}–${partBudget.maxWords} words/part at ~${partBudget.wordsPerSec} words/s)**:\n   - HARD FLOOR: Every part MUST render to AT LEAST **${partBudget.minDurationSec}s** (aim for **${partBudget.idealMinSec}–${partBudget.idealMaxSec}s**, NEVER under ${partBudget.minDurationSec}s). Write **${partBudget.minWords}–${partBudget.maxWords} spoken narrator words per part** (~${partBudget.narrationTargetSec}s narration) + **~${partBudget.clipTargetSec}s of original clips**.\n   - VISUAL COVERAGE RULE: For EVERY \`narrator\` segment, the sum of its \`visuals[]\` durations MUST be >= \`words / ${partBudget.wordsPerSec} + 0.4s\`, and total \`sum(visuals[]) + sum(clips)\` per part MUST be >= **${partBudget.minDurationSec}s** (otherwise the engine compresses audio or shortens the edit!). Keep each visual shot 1.8–3.2s for continuous pattern interrupts and escalate tension with a micro-payoff every 10–15s.\n   - Narrator sentences ("The Wizard, Not the Wand"): human storytelling voice in active cause-and-effect ("but", "right when", "until"), zero Wikipedia filler ("then", "afterwards") and ZERO AI clichés ("little did he know", "an unexpected twist", "nothing would ever be the same").\n   - Original \`"clip"\` blocks: 2–4 per part, explosive **3.0–5.0s** lines (at natural 1.0x \`clipPlaybackRate\`) anchored STRICTLY to real timestamps copied from the attached \`.srt\` (complete SRT sentences with ~0.25s lead-in and ~0.35s tail, NO dead silence). Narrator sets up the tension/irony and the actor delivers the punchline — NEVER let a clip repeat what the narrator just said.`
         : '',
       includeRecapParts
         ? `**STRICT MONOTONIC CHRONOLOGY**: Never jump backward > 0.5s outside the opening teaser (\`p1_s1\`/\`p1_s2\` with \`isFlashforward: true\`, <= 3.0s).`
@@ -3919,7 +3937,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
           : `**RAZOR-SHARP CLIFFHANGERS & ENDING**: End Parts 1..${Math.max(1, partCount - 1)} on an intense open cliffhanger; ${opts.spoilerFree ? `close Part ${partCount} on peak tension without spoiling the final ending.` : `close Part ${partCount} with the real ending.`}`
         : '',
       includeViralClips
-        ? `**MANDATORY TOP ${viralClipCount} STANDALONE VIRAL CLIPS (\`viralClips[]\`)**: Extract the ${viralClipCount} most **iconic, high-tension, shocking, or emotional** scenes of the movie with a complete mini-arc (instant conflict -> escalation -> punchline/twist -> cut on peak impact). Use \`dialoguePeaks\` above as helpful anchors and copy exact timestamps from the \`.srt\` (adding ~0.25s lead-in and ~0.35s tail so zero words are cut) — **do NOT pick boring office meetings, pure music montages, or flat exposition**. Each clip is **18–45 seconds** (target ~${viralClipTargetSec}s), starts *in media res* (zero slow silence), includes a punchy uppercase \`hookTitle\` + a crisp **<=2.2s \`introNarrator\`** ONLY when instant context multiplies the payoff (otherwise keep it ultra-short) + tight \`cuts[]\` (natural 1.0x playback) + full TikTok SEO.`
+        ? `**MANDATORY TOP ${viralClipCount} STANDALONE VIRAL CLIPS (\`viralClips[]\`)**: Prioritize the ${viralClipCount} most **internet-famous, iconic, shocking, high-tension, or emotional** scenes you uncovered in Phase 1 research, cross-anchored to exact \`.srt\` cues with a complete mini-arc (instant conflict -> escalation -> punchline/twist -> cut on peak impact). Use \`dialoguePeaks\` above as helpful anchors and copy exact timestamps from the \`.srt\` (adding ~0.25s lead-in and ~0.35s tail so zero words are cut) — **do NOT pick boring office meetings, pure music montages, or flat exposition**. Each clip is **18–45 seconds** (target ~${viralClipTargetSec}s), starts *in media res* (zero slow silence), includes a punchy uppercase \`hookTitle\` + a crisp **<=2.2s \`introNarrator\`** ONLY when instant context multiplies the payoff (otherwise keep it ultra-short) + tight \`cuts[]\` (natural 1.0x playback) + full TikTok SEO.`
         : '',
       hideMovieTitleInSeo
         ? `**ANTI-SPOILER COMMENT-BAIT SEO**: Do NOT put the movie title inside \`tiktok.description\` or \`hookTitle\`. Put a curiosity/debate CTA in \`tiktok.pinnedComment\` (e.g. "Ask for the name below") and reveal the exact movie title inside \`tiktok.revealComment\`.`
@@ -3927,17 +3945,17 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       `**SAFE-ZONE CAPTIONS & CINEMATIC FRAMING**: Set \`captions.style\` to \`"${opts.captionPreset || 'viral_karaoke'}"\` inside TikTok safe zone, and use \`"${resolvedFraming}"\` in style and visuals.`,
       opts.transcriberReady === true
         ? opts.transcriberEngine === 'whisper_http'
-          ? `**WHISPER HTTP ACTIVE (${opts.transcriberModel || 'small'}) — AUDIO SYNC HANDLED BY CINESTUDIO**: CineStudio Pro confirmed its Whisper.cpp HTTP microservice is online. Your role is to research the movie, craft the script, and select exact spoken scene cuts anchored to the \`.srt\` (avoid dead silence, pure music montages, or black frames). CineStudio Pro executes the edit and Whisper synchronizes voices and word-level karaoke subtitles automatically. Brief \`dialogue\`/\`subtitleText\` hints are optional backup.`
+          ? `**WHISPER HTTP ACTIVE (${opts.transcriberModel || 'small'}) — AUDIO SYNC HANDLED BY CINESTUDIO**: CineStudio Pro confirmed its Whisper.cpp HTTP microservice is online. Your role is to research the movie online, craft the script, and select exact spoken scene cuts anchored to the \`.srt\` (avoid dead silence, pure music montages, or black frames). CineStudio Pro executes the edit and Whisper synchronizes voices and word-level karaoke subtitles automatically. Brief \`dialogue\`/\`subtitleText\` hints are optional backup.`
           : `**DIRECT AUDIO SUBTITLING ENGINE (WHISPER ACTIVE)**: CineStudio Pro has Whisper active on the server and will automatically transcribe original clip audio word-by-word. For \`"clip"\` blocks and \`viralClips[].cuts[]\`, prioritize **exact high-impact moment timestamps** from the \`.srt\` (avoid black frames or dead silence); brief hints in \`dialogue\`/\`subtitleText\` are enough as fallback.`
         : opts.transcriberReady === false
           ? `**AUDIO-ALIGNED SUBTITLING (WHISPER OFFLINE — PROVIDE DIALOGUE HINTS)**: Whisper is NOT currently reachable on this server, so original clip subtitles fall back to calibrated SRT cues or concise \`dialogue\`/\`subtitleText\` lines aligned to detected speech windows. Include **accurate short \`dialogue\`/\`subtitleText\` lines** on every \`"clip"\` and \`viralClips[].cuts[]\` alongside exact timestamps (never use \`"..."\` placeholders).`
           : `**DIRECT AUDIO SUBTITLING ENGINE (AUTO-SYNC)**: CineStudio Pro automatically transcribes original clip audio (when Whisper HTTP is confirmed online) or aligns word-by-word captions to calibrated SRT cues and real speech windows. Prioritize **exact high-impact moment timestamps** from the \`.srt\` and concise \`dialogue\`/\`subtitleText\` hints as backup (never \`"..."\`).`,
-      `**FINAL PRE-FLIGHT CHECK & DOWNLOADABLE FILE OUTPUT (REQUIRED)**: Before answering, verify internally: (a) strict valid JSON V3 with \`"schemaVersion": "3.0"\`, (b) every \`startSec < endSec\` within real video duration and anchored to real \`.srt\` dialogue, (c) zero invented \`frameId\`s, (d) strong 0–2.2s hook + open cliffhanger on every part, (e) **DURATION MATH CHECK**: every part has **${partBudget.minWords}–${partBudget.maxWords} narrator words** AND \`sum(visuals[]) + sum(clips) >= ${partBudget.minDurationSec}s\` so rendered duration is NEVER below ${partBudget.minDurationSec}s, (f) every requested viral clip is standalone (18–45s). **ALWAYS deliver the result as a downloadable \`.json\` file** (e.g. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) using your file/artifact/code-interpreter download tool — **DO NOT paste the entire raw JSON into the chat message** unless your platform cannot generate downloadable files (in which case provide a single clean \`\`\`json code block).`,
+      `**FINAL PRE-FLIGHT CHECK & DOWNLOADABLE FILE OUTPUT (REQUIRED)**: Before answering, verify internally: (a) strict valid JSON V3 with \`"schemaVersion": "3.0"\`, (b) every \`startSec < endSec\` within real video duration and cross-anchored to real \`.srt\` dialogue (+0.25s pre-roll / +0.35s post-roll on clips), (c) zero invented \`frameId\`s, (d) strong 0–1.5s hook + micro-twists + open cliffhanger on every part, (e) **DURATION MATH CHECK**: every part has **${partBudget.minWords}–${partBudget.maxWords} narrator words** AND \`sum(visuals[]) + sum(clips) >= ${partBudget.minDurationSec}s\` so rendered duration is NEVER below ${partBudget.minDurationSec}s, (f) every requested viral clip is standalone (18–45s) and chosen from real iconic scenes. **ALWAYS deliver the result as a downloadable \`.json\` file** (e.g. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) using your file/artifact/code-interpreter download tool — **DO NOT paste the entire raw JSON into the chat message** unless your platform cannot generate downloadable files (in which case provide a single clean \`\`\`json code block).`,
     ]);
     return [
-      `# CINESTUDIO PRO 3.2 — EXTERNAL AI VIRAL ENGINE PROMPT (${hasRefPack ? 'VISUAL PACK' : 'LIGHTWEIGHT RESEARCH + SRT'} · PROFILE ${(opts.editingProfileId || exportProfile).toUpperCase()} · MODE ${effectiveMode})`,
+      `# CINESTUDIO PRO 3.3 — EXTERNAL AI VIRAL ENGINE PROMPT (${hasRefPack ? 'VISUAL PACK' : 'LIGHTWEIGHT RESEARCH + SRT'} · PROFILE ${(opts.editingProfileId || exportProfile).toUpperCase()} · MODE ${effectiveMode})`,
       ``,
-      `Act as an elite TikTok/Reels/Shorts viral retention writer and technical video editor.`,
+      `Act as an elite TikTok/Reels/Shorts viral retention writer, movie researcher, and technical video editor.`,
       `Work: ${workLabel}`,
       `Deliverables requested: ${deliverableSummaryEn} | Ending mode: ${profileDefaults.endingMode}${opts.spoilerFree ? ' | Spoiler-free cutoff: ON' : ''}.`,
       `Target language: ${targetLangCode} | Voice: ${targetVoiceId} (speed ${profileDefaults.voiceSpeed}, storytelling) | Captions style: "${opts.captionPreset || 'viral_karaoke'}" | Framing: "${resolvedFraming}" ONLY.`,
@@ -3951,9 +3969,9 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
       viralStudioBlockEn,
       `## ATTACHED PACKAGE FILES`,
       filesList,
-      peaksList ? `\n## AUTO-DETECTED DRAMATIC DIALOGUE PEAKS (ANCHORS ONLY — PRIORITIZE ICONIC SCENES)\n${peaksList}` : '',
+      peaksList ? `\n## AUTO-DETECTED DRAMATIC DIALOGUE PEAKS (ANCHORS ONLY — CROSS-CHECK WITH INTERNET VIRAL SCENES)\n${peaksList}` : '',
       ``,
-      `## VIRAL PRODUCTION RULES (READ BEFORE WRITING JSON)`,
+      `## VIRAL PRODUCTION RULES (INTERNET RESEARCH + MILLIMETER SRT ANCHORING)`,
       ...enRules,
       ``,
       `## REFERENCE JSON V3 STRUCTURE`,
@@ -3964,16 +3982,16 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
   }
 
   const esRules = numberRules([
-    `**Investigar trama real y guion**: Verifica nombres exactos de personajes, cifras/precios/cuentas atrás clave, giros y desenlace real. Presenta a cada personaje la primera vez que lo nombres.`,
-    `**Verificación honesta**: ${hasRefPack ? 'Usa "frame_verified" SOLO citando frameIds reales de los contact sheets.' : `Declara "sourceReference.mode": "lightweight_research" y marca cada plano honestamente como "research_inferred", "srt_inferred" o "unverified" con "referenceIds": []. JAMÁS inventes frameIds ni sceneIds.`}`,
+    `**FASE 1 — INVESTIGACIÓN OBLIGATORIA EN INTERNET (IDENTIFICAR E INNOVAR ESCENAS VIRALES)**:\n   - Antes de escribir una sola línea del JSON, usa búsqueda web (si tu entorno tiene internet) para investigar a fondo ${workLabel}:\n     - **Trama real, giros y final exacto**: busca \`"${opts.title}" resumen trama final explicado\` y \`"${opts.title}" plot ending explained\` para confirmar nombres exactos de personajes, cifras/precios/cuentas atrás/apuestas clave, cadena causal y desenlace real. Presenta a cada personaje la primera vez que lo nombres.\n     - **Identifica e innova sobre lo más viral**: busca \`"${opts.title}" escena viral TikTok\`, \`"${opts.title}" mejores escenas\`, \`"${opts.title}" best scene viral\` e \`"${opts.title}" IMDb quotes\` fijándote en los **clips más vistos y con más likes** para localizar los 3–5 momentos exactos que la audiencia realmente repite y comparte — y luego **INNOVA** con un ángulo contraintuitivo ("Vaca Púrpura") en lugar de copiar resúmenes genéricos.\n     - **Detonante de comentarios**: identifica el dilema moral, teoría o decisión polémica que divide al público en comentarios y úsalo en \`tiktok.pinnedComment\` para multiplicar comentarios y repeticiones.`,
+    `**FASE 2 — CUADRE MILIMÉTRICO CON EL .SRT (CERO PALABRAS CORTADAS, CERO PLANOS DESCUADRADOS)**:\n   - Toma cada momento viral y giro clave investigado en la Fase 1 y busca su **frase hablada EXACTA** dentro del \`.srt\` adjunto (o \`subtitles_aligned.srt\` si existe).\n   - Copia los timestamps literales (\`HH:MM:SS.mmm\`) añadiendo **+0.25 s de margen ANTES de la primera palabra** y **+0.35 s DESPUÉS de la última palabra** en cada \`"clip"\` y \`viralClips[].cuts[]\` para que NUNCA se corte a un actor a mitad de sílaba ni de frase.\n   - Alinea los \`visuals[]\` de CADA bloque \`narrator\` exactamente al tramo del \`.srt\` donde ocurre ese hecho (prohibido meter planos aleatorios que no corresponden a lo narrado, pantallas negras, logos de estudio o créditos). Registra esos hitos reales en \`narrativeThread.keyScenesMap[]\`.\n   - **Verificación honesta**: ${hasRefPack ? 'Usa "frame_verified" SOLO citando frameIds reales de los contact sheets.' : `Declara "sourceReference.mode": "lightweight_research" y marca cada plano honestamente como "research_inferred", "srt_inferred" o "unverified" con "referenceIds": []. JAMÁS inventes frameIds ni sceneIds.`}`,
     includeRecapParts
-      ? `**GANCHO IN MEDIA RES EN 0–1.5s Y DOBLE IMPACTO VISUAL EN CADA PARTE**:\n   - TODAS las partes (1..${partCount}) deben abrir en \`pX_s1\` con una frase gancho directa de máximo 2.2 segundos (~6–9 palabras con tensión, dilema imposible o consecuencia irreversible; PROHIBIDOS los clichés "En esta película...", "Hoy te resumo...", "Todo comienza cuando...", logos o pantallas negras) y **2 planos visuales rápidos en \`visuals[]\`** + \`hookTitle\` breve en MAYÚSCULAS (<= 48 caracteres) que abra una brecha de curiosidad.`
+      ? `**REGLA DE LOS 1.7 SEGUNDOS ("MUESTRA, NO EXPLIQUES") + BUCLE ABIERTO DE RETENCIÓN (VACA PÚRPURA)**:\n   - La gente hace scroll cada **1.7 segundos**: TODAS las partes (1..${partCount}) deben arrancar en \`0.0s\` dentro de la acción, conflicto o dilema más chocante (\`pX_s1\` <= 2.2 s, ~6–9 palabras, \`visuals[0]\` <= 1.7 s; **MUESTRA, NO EXPLIQUES** — PROHIBIDOS clichés como "En esta película...", "Hoy te resumo...", "Todo comienza cuando...", anunciar lo que vas a contar, logos o pantallas negras) con **2 planos rápidos en \`visuals[]\`** + \`hookTitle\` breve en MAYÚSCULAS (<= 48 caracteres).\n   - **WATCH TIME / BUCLE ABIERTO (OPEN LOOP)**: Abre una pregunta o tensión irresistible en \`0–1.7 s\` y retrasa deliberadamente la respuesta completa hasta el último 20% de la parte (o el cliffhanger de la Parte 2) para maximizar la retención.\n   - **PUNTOS DE PROGRESO Y CHIPS DE IMPACTO (\`beatLabel\` y \`calloutText\`)**: Incluye en los segmentos clave un \`beatLabel\` corto de 2–4 palabras (ej. \`"La apuesta imposible"\`, \`"La cámara oculta"\`, \`"El giro"\`) para los puntos de capítulo en vivo del HUD, y un \`calloutText\` opcional de 1–3 palabras (ej. \`"48 HORAS"\`, \`"$10 MILLONES"\`, \`"100%"\`) SOLO cuando haya una cifra, cuenta atrás o giro real.`
       : `**MODO SOLO CLIPS VIRALES**: Devuelve \`"parts": []\` y concéntrate al 100% en generar los ${viralClipCount} clips independientes en \`viralClips[]\`.`,
     includeHookB
       ? `**GANCHO B OBLIGATORIO PARA TEST A/B (\`alternateHook\`)**: Cada parte debe incluir \`alternateHook\` (\`hookTitle\`, \`text\` <= 2.8s, \`emotion\`, \`emphasisWords\`, \`visuals\`) con un **ángulo psicológico distinto** al Gancho A (ej. si A abre con cifra o dilema, B abre con amenaza, traición o frase irónica).`
       : '',
     includeRecapParts
-      ? `**DURACIÓN MÍNIMA OBLIGATORIA (>= ${partBudget.minDurationSec}s/parte · objetivo ${partBudget.idealMinSec}–${partBudget.idealMaxSec}s) Y RITMO ADICTIVO CON RESET VISUAL CADA 2–3s (${targetNarPct}% narración / ${targetClipPct}% clips explosivos · PRESUPUESTO ${partBudget.minWords}–${partBudget.maxWords} palabras/parte a ~${partBudget.wordsPerSec} palabras/s)**:\n   - MÍNIMO ESTRICTO: TODA parte DEBE durar como MÍNIMO **${partBudget.minDurationSec} s** reales al renderizar (apunta a **${partBudget.idealMinSec}–${partBudget.idealMaxSec} s**, JAMÁS menos de ${partBudget.minDurationSec} s). Escribe **${partBudget.minWords}–${partBudget.maxWords} palabras narradas por parte** (~${partBudget.narrationTargetSec} s de voz) + **~${partBudget.clipTargetSec} s de clips originales**.\n   - COBERTURA VISUAL OBLIGATORIA: En CADA bloque \`narrator\`, la suma de sus \`visuals[]\` DEBE cubrir al menos \`palabras / ${partBudget.wordsPerSec} + 0.4 s\`, y la suma total \`visuals[] + clips\` de cada parte DEBE ser **>= ${partBudget.minDurationSec} s** (si los planos suman menos, el motor comprime la voz y recorta la duración). Mantén cada plano entre 1.8–3.4 s.\n   - Narración en causa y efecto ("pero", "justo cuando", "hasta que") — CERO estilo Wikipedia ("luego", "después", "más tarde") y PROHIBIDOS los clichés de IA ("pero lo que no sabía...", "un giro inesperado", "nada volvería a ser igual").\n   - Bloques \`"clip"\` originales: 2–4 por parte, explosivos de **3.0–5.0 s** (a velocidad natural 1.0x \`clipPlaybackRate\`), con timestamps COPIADOS ESTRICTAMENTE del \`.srt\` adjunto (frases completas del SRT con ~0.25 s de margen al inicio y ~0.35 s al final, sin silencios muertos ni repeticiones literales de lo que acaba de decir el narrador).`
+      ? `**DURACIÓN MÍNIMA OBLIGATORIA (>= ${partBudget.minDurationSec}s/parte · objetivo ${partBudget.idealMinSec}–${partBudget.idealMaxSec}s) Y RITMO ADICTIVO CON RESET VISUAL CADA 2–3s (${targetNarPct}% narración / ${targetClipPct}% clips explosivos · PRESUPUESTO ${partBudget.minWords}–${partBudget.maxWords} palabras/parte a ~${partBudget.wordsPerSec} palabras/s)**:\n   - MÍNIMO ESTRICTO: TODA parte DEBE durar como MÍNIMO **${partBudget.minDurationSec} s** reales al renderizar (apunta a **${partBudget.idealMinSec}–${partBudget.idealMaxSec} s**, JAMÁS menos de ${partBudget.minDurationSec} s). Escribe **${partBudget.minWords}–${partBudget.maxWords} palabras narradas por parte** (~${partBudget.narrationTargetSec} s de voz) + **~${partBudget.clipTargetSec} s de clips originales**.\n   - COBERTURA VISUAL OBLIGATORIA: En CADA bloque \`narrator\`, la suma de sus \`visuals[]\` DEBE cubrir al menos \`palabras / ${partBudget.wordsPerSec} + 0.4 s\`, y la suma total \`visuals[] + clips\` de cada parte DEBE ser **>= ${partBudget.minDurationSec} s** (si los planos suman menos, el motor comprime la voz y recorta la duración). Mantén cada plano entre 1.8–3.2 s para mantener atención continua y mete un micro-giro o revelación cada 10–15 s.\n   - Narración con voz de narrador humano ("El Mago, no la Varita") en causa y efecto ("pero", "justo cuando", "hasta que") — CERO estilo Wikipedia ("luego", "después", "más tarde") y PROHIBIDOS los clichés de IA ("pero lo que no sabía...", "un giro inesperado", "nada volvería a ser igual").\n   - Bloques \`"clip"\` originales: 2–4 por parte, explosivos de **3.0–5.0 s** (a velocidad natural 1.0x \`clipPlaybackRate\`), con timestamps COPIADOS ESTRICTAMENTE del \`.srt\` adjunto (frases completas del SRT con ~0.25 s de margen al inicio y ~0.35 s al final, sin silencios muertos). El narrador prepara la tensión o ironía y el actor remata con la frase viral — NUNCA repitas literalmente lo que acaba de decir el narrador.`
       : '',
     includeRecapParts
       ? `**CRONOLOGÍA MONÓTONA ESTRICTA**: PROHIBIDO saltar hacia atrás > 0.5 s fuera del flashforward inicial permitido (\`p1_s1\`/\`p1_s2\` con \`isFlashforward: true\`, <= 3.0 s).`
@@ -3984,7 +4002,7 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
         : `**CLIFFHANGERS EN SECO Y DESENLACE**: Cierra las Partes 1..${Math.max(1, partCount - 1)} en el punto más tenso de la secuencia; ${opts.spoilerFree ? `cierra la Parte ${partCount} en el punto álgido sin revelar el final.` : `cierra la Parte ${partCount} con el desenlace real.`}`
       : '',
     includeViralClips
-      ? `**TOP ${viralClipCount} ESCENAS VIRALES INDEPENDIENTES (\`viralClips[]\`) OBLIGATORIO**: Extrae los ${viralClipCount} momentos más **icónicos, tensos, impactantes o emocionales** de la película con mini-arco completo (conflicto inmediato -> escalada -> golpe/revelación -> corte en seco en el pico). Usa los \`dialoguePeaks\` de arriba solo como **anclas orientativas** y copia timestamps EXACTOS del \`.srt\` (con ~0.25 s antes y ~0.35 s después para no cortar palabras) — **PROHIBIDO elegir reuniones aburridas, montajes solo con música o exposición plana**. Cada clip dura **18–45 segundos** (objetivo ~${viralClipTargetSec} s), arranca *in media res* (sin silencios lentos), lleva \`hookTitle\` breve en MAYÚSCULAS, un **\`introNarrator\` ultra-breve (<= 2.2 s)** solo si aporta contexto clave al instante, \`cuts[]\` dinámicos (velocidad natural 1.0x) y su SEO completo en \`tiktok\`.`
+      ? `**TOP ${viralClipCount} ESCENAS VIRALES INDEPENDIENTES (\`viralClips[]\`) OBLIGATORIO**: Prioriza los ${viralClipCount} momentos más **famosos en internet, icónicos, tensos, impactantes o emocionales** descubiertos en tu investigación de Fase 1, cuadrándolos al milímetro con el \`.srt\` y con mini-arco completo (conflicto inmediato -> escalada -> golpe/revelación -> corte en seco en el pico). Usa los \`dialoguePeaks\` de arriba solo como **anclas orientativas** y copia timestamps EXACTOS del \`.srt\` (con ~0.25 s antes y ~0.35 s después para no cortar palabras) — **PROHIBIDO elegir reuniones aburridas, montajes solo con música o exposición plana**. Cada clip dura **18–45 segundos** (objetivo ~${viralClipTargetSec} s), arranca *in media res* (sin silencios lentos), lleva \`hookTitle\` breve en MAYÚSCULAS, un **\`introNarrator\` ultra-breve (<= 2.2 s)** solo si aporta contexto clave al instante, \`cuts[]\` dinámicos (velocidad natural 1.0x) y su SEO completo en \`tiktok\`.`
       : '',
     hideMovieTitleInSeo
       ? `**SEO ESTRATÉGICO ANTI-SPOILER (OCULTAR TÍTULO EN DESCRIPCIÓN)**: NO reveles el título de la película en \`hookTitle\` ni en \`tiktok.description\`. Pon un comentario fijado en \`tiktok.pinnedComment\` que invite a comentar/guardar para saber el título, y coloca el nombre real de la obra en \`tiktok.revealComment\`.`
@@ -3992,18 +4010,18 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
     `**SUBTÍTULOS EN ZONA SEGURA Y ENCUADRE CINEMATOGRÁFICO**: Configura \`captions.style\` como \`"${opts.captionPreset || 'viral_karaoke'}"\` respetando zona segura de TikTok, y usa \`"${resolvedFraming}"\` en style y visuals.`,
     opts.transcriberReady === true
       ? opts.transcriberEngine === 'whisper_http'
-        ? `**WHISPER HTTP ACTIVO (${opts.transcriberModel || 'small'}) — SINCRONIZACIÓN AUTOMÁTICA**: CineStudio Pro ha confirmado que el microservicio Whisper.cpp HTTP está disponible en el servidor. Tu responsabilidad es investigar la película, construir el guion y elegir los cortes exactos con voz clara anclados al \`.srt\` (sin silencios, montajes solo musicales ni pantallas negras). CineStudio Pro ejecuta el montaje y Whisper sincroniza las voces y los subtítulos karaoke palabra a palabra. Las pistas breves en \`dialogue\`/\`subtitleText\` sirven solo como respaldo (JAMÁS pongas \`"..."\`).`
+        ? `**WHISPER HTTP ACTIVO (${opts.transcriberModel || 'small'}) — SINCRONIZACIÓN AUTOMÁTICA**: CineStudio Pro ha confirmado que el microservicio Whisper.cpp HTTP está disponible en el servidor. Tu responsabilidad es investigar la película online, construir el guion y elegir los cortes exactos con voz clara anclados al \`.srt\` (sin silencios, montajes solo musicales ni pantallas negras). CineStudio Pro ejecuta el montaje y Whisper sincroniza las voces y los subtítulos karaoke palabra a palabra. Las pistas breves en \`dialogue\`/\`subtitleText\` sirven solo como respaldo (JAMÁS pongas \`"..."\`).`
         : `**SUBTITULADO DIRECTO DESDE EL AUDIO (WHISPER ACTIVO)**: CineStudio Pro tiene Whisper activo en el servidor y transcribirá automáticamente el audio real del clip palabra a palabra. En los bloques \`"clip"\` y \`viralClips[].cuts[]\`, prioriza **timestamps exactos del momento de máximo impacto** copiados del \`.srt\` (sin silencios ni pantallas negras); una pista breve en \`dialogue\`/\`subtitleText\` basta como respaldo.`
       : opts.transcriberReady === false
         ? `**SUBTITULADO ALINEADO AL AUDIO (WHISPER NO DISPONIBLE — INCLUYE DIÁLOGO)**: Whisper NO está accesible ahora mismo en el servidor, así que los subtítulos de clips originales se apoyan en el SRT calibrado o en el texto de \`dialogue\`/\`subtitleText\` sincronizado con la voz detectada. Incluye **frases cortas y fieles en \`dialogue\`/\`subtitleText\`** (NUNCA pongas \`"..."\`) junto con timestamps exactos.`
         : `**SUBTITULADO DIRECTO DESDE EL AUDIO (AUTO-SYNC)**: CineStudio Pro transcribe automáticamente el audio real del clip (cuando Whisper HTTP está disponible) o alinea subtítulos dinámicos palabra a palabra con el SRT calibrado y las ventanas reales de voz. Prioriza **timestamps exactos del momento de máximo impacto** copiados del \`.srt\` y pistas fieles en \`dialogue\`/\`subtitleText\` como respaldo (NUNCA pongas \`"..."\`).`,
-    `**CHECKLIST PRO Y ENTREGA EN ARCHIVO .JSON DESCARGABLE (OBLIGATORIO)**: Verifica internamente: (a) JSON V3 válido con \`"schemaVersion": "3.0"\`, (b) todos los \`startSec < endSec\` dentro de la duración real y anclados al \`.srt\`, (c) cero \`frameId\` inventados, (d) gancho de 0–2.2s potente y cierre tenso en cada parte, (e) **VERIFICACIÓN DE DURACIÓN**: cada parte tiene **${partBudget.minWords}–${partBudget.maxWords} palabras narradas** Y \`sum(visuals[]) + sum(clips) >= ${partBudget.minDurationSec} s\` para no bajar NUNCA de ${partBudget.minDurationSec} s reales, (f) cada clip viral tiene arco completo y se entiende solo (18–45s). **IMPORTANTE: Genera y entrega SIEMPRE el resultado como un archivo \`.json\` descargable** (ej. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) usando tu herramienta de archivos / Code Interpreter / Artifact — **NO pegues el JSON largo en el chat** salvo que tu plataforma no permita crear archivos descargables (en ese único caso, entrégalo dentro de un bloque \`\`\`json limpio).`,
+    `**CHECKLIST PRO Y ENTREGA EN ARCHIVO .JSON DESCARGABLE (OBLIGATORIO)**: Verifica internamente: (a) JSON V3 válido con \`"schemaVersion": "3.0"\`, (b) todos los \`startSec < endSec\` dentro de la duración real y cuadradísimos con el \`.srt\` (+0.25 s antes y +0.35 s después en clips), (c) cero \`frameId\` inventados, (d) gancho de 0–1.5s potente + micro-giros + cierre tenso en cada parte, (e) **VERIFICACIÓN DE DURACIÓN**: cada parte tiene **${partBudget.minWords}–${partBudget.maxWords} palabras narradas** Y \`sum(visuals[]) + sum(clips) >= ${partBudget.minDurationSec} s\` para no bajar NUNCA de ${partBudget.minDurationSec} s reales, (f) cada clip viral viene de un momento realmente icónico, tiene arco completo y se entiende solo (18–45s). **IMPORTANTE: Genera y entrega SIEMPRE el resultado como un archivo \`.json\` descargable** (ej. \`CineStudio_${opts.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 32)}_V3.json\`) usando tu herramienta de archivos / Code Interpreter / Artifact — **NO pegues el JSON largo en el chat** salvo que tu plataforma no permita crear archivos descargables (en ese único caso, entrégalo dentro de un bloque \`\`\`json limpio).`,
   ]);
 
   return [
-    `# CINESTUDIO PRO 3.2 — PROMPT MAESTRO VIRAL (${hasRefPack ? 'MODO PACK VISUAL' : 'FLUJO LIGERO + SRT'} · PERFIL ${(opts.editingProfileId || exportProfile).toUpperCase()} · MODO ${effectiveMode})`,
+    `# CINESTUDIO PRO 3.3 — PROMPT MAESTRO VIRAL (${hasRefPack ? 'MODO PACK VISUAL' : 'FLUJO LIGERO + SRT'} · PERFIL ${(opts.editingProfileId || exportProfile).toUpperCase()} · MODO ${effectiveMode})`,
     ``,
-    `Actúa como guionista viral de élite para TikTok/Reels/Shorts y editor técnico senior.`,
+    `Actúa como guionista viral de élite para TikTok/Reels/Shorts, investigador cinematográfico y editor técnico senior.`,
     `Obra: ${workLabel}`,
     `Entregables solicitados: ${deliverableSummaryEs} | Cierre: ${profileDefaults.endingMode}${opts.spoilerFree ? ' | Sin spoilers: ACTIVADO' : ''}.`,
     `Idioma: ${targetLangCode} | Voz neuronal: ${targetVoiceId} (velocidad ${profileDefaults.voiceSpeed}, estilo storytelling) | Subtítulos: "${opts.captionPreset || 'viral_karaoke'}" | Encuadre único: "${resolvedFraming}".`,
@@ -4017,9 +4035,9 @@ export function buildCineStudioV3MasterPrompt(opts: BuildV3MasterPromptOptions):
     viralStudioBlockEs,
     `## ARCHIVOS DEL PAQUETE ADJUNTO`,
     filesList,
-    peaksList ? `\n## PICOS DRAMÁTICOS DETECTADOS EN EL SRT (ORIENTATIVOS — PRIORIZA ESCENAS ICÓNICAS)\n${peaksList}` : '',
+    peaksList ? `\n## PICOS DRAMÁTICOS DETECTADOS EN EL SRT (ORIENTATIVOS — CRÚZALOS CON ESCENAS VIRALES DE INTERNET)\n${peaksList}` : '',
     ``,
-    `## REGLAS VIRALES DE PRODUCCIÓN (OBLIGATORIAS ANTES DE GENERAR EL JSON)`,
+    `## REGLAS VIRALES DE PRODUCCIÓN (INVESTIGACIÓN EN INTERNET + CUADRE MILIMÉTRICO SRT)`,
     ...esRules,
     ``,
     `## ESTRUCTURA DE REFERENCIA JSON V3`,
@@ -4038,16 +4056,18 @@ export function buildCineStudioV3RepairPrompt(opts: {
   const isEn = opts.lang === 'EN';
   if (isEn) {
     return [
-      `# CINESTUDIO PRO 3.0 — TARGETED REPAIR PROMPT`,
+      `# CINESTUDIO PRO 3.3 — TARGETED REPAIR PROMPT`,
       ``,
       `Movie: "${opts.movieTitle}"`,
       `Your previous CineStudio V3 JSON failed one or more Quality Gate checks.`,
       ``,
       `## REPAIR RULES`,
-      `1. Fix ONLY the segments/fields reported in the QA report below (e.g. out-of-range timestamps, fake referenceIds, narration overflow, chronology violations, TikTok description length, or framing fallbacks).`,
-      `2. PRESERVE all valid segment IDs ("p1_s1", etc.) and untouched valid segments so existing synthesized voices and approved shots are reused.`,
-      `3. Never invent referenceIds. If a shot cannot be verified from the contact sheets, set verification.status="unverified" with referenceIds=[].`,
-      `4. Return ONLY the complete repaired CineStudio JSON V3 (schemaVersion: "3.0") with no markdown or extra text.`,
+      `1. Fix ONLY the segments/fields reported in the QA report below (out-of-range timestamps, PART_DURATION_UNDER_TARGET, SRT clip cuts chopping words, fake referenceIds, narration overflow, chronology violations, TikTok description length, or framing fallbacks).`,
+      `2. If any part is under its minimum targetDuration (PART_DURATION_UNDER_TARGET), expand its narration naturally with real movie stakes AND extend/add matching SRT-anchored visuals[] or explosive 3–5s original clips so sum(visuals[]) + sum(clips) >= targetDuration.`,
+      `3. For every repaired "clip" or viral clip cut, anchor start/end strictly to complete .srt cues (+0.25s pre-roll / +0.35s post-roll) so zero words are cut.`,
+      `4. PRESERVE all valid segment IDs ("p1_s1", etc.) and untouched valid segments so existing synthesized voices and approved shots are reused.`,
+      `5. Never invent referenceIds. If a shot cannot be verified from the contact sheets, set verification.status="unverified" with referenceIds=[].`,
+      `6. Return ONLY the complete repaired CineStudio JSON V3 (schemaVersion: "3.0") as a downloadable .json file (or clean JSON block if file output is unavailable).`,
       ``,
       `## QA REPORT`,
       opts.qaReportJson,
@@ -4058,16 +4078,18 @@ export function buildCineStudioV3RepairPrompt(opts: {
   }
 
   return [
-    `# CINESTUDIO PRO 3.0 — PROMPT DE REPARACIÓN DIRIGIDA`,
+    `# CINESTUDIO PRO 3.3 — PROMPT DE REPARACIÓN DIRIGIDA`,
     ``,
     `Película: "${opts.movieTitle}"`,
-    `El JSON V3 anterior presentó incidencias en el Quality Gate de CineStudio Pro 3.0.`,
+    `El JSON V3 anterior presentó incidencias en el Quality Gate de CineStudio Pro.`,
     ``,
     `## REGLAS DE REPARACIÓN`,
-    `1. Corrige ÚNICAMENTE los segmentos y campos afectados según el informe QA adjunto (tiempos fuera de rango, referenceIds inexistentes, exceso de duración de voz, saltos cronológicos, SEO > 280 caracteres, etc.).`,
-    `2. PRESERVA exactamente los IDs ("p1_s1", etc.) y el contenido de todos los segmentos que ya son correctos para reutilizar sus locuciones y montaje.`,
-    `3. No inventes referenceIds ni timestamps. Si un plano no se ha visto en contact sheets, usa verification.status="unverified" y referenceIds=[].`,
-    `4. Devuelve ÚNICAMENTE el JSON V3 completo y corregido (schemaVersion: "3.0"), sin Markdown ni texto adicional.`,
+    `1. Corrige ÚNICAMENTE los segmentos y campos afectados según el informe QA adjunto (tiempos fuera de rango, PART_DURATION_UNDER_TARGET, cortes de clip que cortan palabras del SRT, referenceIds inexistentes, exceso de duración de voz, saltos cronológicos, SEO > 280 caracteres, etc.).`,
+    `2. Si alguna parte queda por debajo de su targetDuration mínimo (PART_DURATION_UNDER_TARGET), amplía la narración con hechos reales de la película Y añade/extiende sus visuals[] anclados al .srt o clips explosivos de 3–5 s hasta que sum(visuals[]) + sum(clips) >= targetDuration.`,
+    `3. En cada bloque "clip" o corte viral reparado, cuadra start y end a frases completas del .srt (+0.25 s antes y +0.35 s después) para no cortar ninguna palabra.`,
+    `4. PRESERVA exactamente los IDs ("p1_s1", etc.) y el contenido de todos los segmentos que ya son correctos para reutilizar sus locuciones y montaje.`,
+    `5. No inventes referenceIds ni timestamps. Si un plano no se ha visto en contact sheets, usa verification.status="unverified" y referenceIds=[].`,
+    `6. Devuelve ÚNICAMENTE el JSON V3 completo y corregido (schemaVersion: "3.0") como archivo .json descargable (o un único bloque JSON limpio si tu plataforma no permite archivos).`,
     ``,
     `## INFORME QA DE INCIDENCIAS`,
     opts.qaReportJson,

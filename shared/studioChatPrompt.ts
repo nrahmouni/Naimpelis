@@ -82,6 +82,8 @@ export interface ParsedExternalRecapSegment {
   camera: CineStudioCameraMode;
   emotion: CineStudioEmotion;
   emphasisWords: string[];
+  beatLabel?: string;
+  calloutText?: string;
   framing?: CineStudioReframeMode;
   focus?: CineStudioSceneFocus;
   sceneRefId?: string;
@@ -972,6 +974,8 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
             .filter(Boolean)
             .slice(0, 8)
         : [];
+      const beatLabel = cleanLine(seg.beatLabel ?? seg.chapterTitle ?? seg.beatTitle, 34) || undefined;
+      const calloutText = cleanLine(seg.calloutText ?? seg.calloutBadge ?? seg.statCallout, 26) || undefined;
       const segFraming = seg.framing ? mapAspectLayoutToReframeMode(seg.framing) : undefined;
 
       // V2/V3 multi-visual shots attached to a single narration segment
@@ -1129,6 +1133,8 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
             camera: cutObj?.camera ?? camera,
             emotion,
             emphasisWords,
+            ...(beatLabel ? { beatLabel } : {}),
+            ...(calloutText && ci === 0 ? { calloutText } : {}),
             ...(segFraming ? { framing: segFraming } : {}),
           };
           builtPartSegments.push(item);
@@ -1173,6 +1179,8 @@ export function parseExternalRecapScriptJson(raw: string): ParsedExternalRecapSc
         camera,
         emotion,
         emphasisWords,
+        ...(beatLabel ? { beatLabel } : {}),
+        ...(calloutText ? { calloutText } : {}),
         ...(segFraming ? { framing: segFraming } : {}),
         ...(segFocus ? { focus: segFocus } : {}),
         ...(segSceneRefId ? { sceneRefId: segSceneRefId } : {}),

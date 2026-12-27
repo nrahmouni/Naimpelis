@@ -65,13 +65,13 @@ export function buildTokenLabStudioPrompt(
     }] } : {}),
   };
   return [
-    'Crea un borrador CineStudio V3. El ejemplo define los campos y el estilo. Sustituye todo su contenido de muestra por contenido del título indicado.',
+    'Crea un borrador CineStudio V3 de alto impacto viral para TikTok/Reels. El ejemplo define los campos y el estilo. Sustituye todo su contenido de muestra por contenido real del título indicado.',
     'Devuelve solo JSON válido y compacto, en una línea. Utiliza únicamente los campos del ejemplo. No añadas metadatos de cámara, verificación, SEO ni explicaciones.',
     `REGLA OBLIGATORIA DE DURACIÓN MÍNIMA: cada parte debe durar MÍNIMO ${budget.minDurationSec} s (objetivo ideal ${budget.idealMinSec}–${budget.idealMaxSec} s, NUNCA menos de ${budget.minDurationSec} s). Incluye entre 4 y 7 segmentos de narración (total ${budget.minWords}–${budget.maxWords} palabras por parte) intercalados con 2–3 bloques "clip" con diálogo original (3–5 s cada uno). La suma de todos los planos visuals[] + clips de cada parte DEBE ser >= ${budget.minDurationSec} s.`,
-    'Cada parte necesita un gancho inmediato (0–2 s), progresión en causa-efecto y un cierre tenso. Los clips virales deben entenderse por separado y sumar al menos la duración solicitada. No inventes diálogos, identificadores de fotograma ni verificación visual.',
-    'Ancla los recortes a los tiempos disponibles en los subtítulos. Completa el guion sin agregar escenas fuera de la duración conocida.',
+    'ARQUITECTURA VIRAL Y CUADRE AL MILÍMETRO (REGLA 1.7 s + VACA PÚRPURA + BUCLE ABIERTO): selecciona los momentos más icónicos, tensos, sorprendentes o emotivos de la obra y localiza sus frases exactas en los subtítulos adjuntos. La gente hace scroll cada 1.7 s: abre cada parte en 0–1.7 s mostrando acción o un dilema contraintuitivo ("muestra, no expliques"; cero clichés "En esta película..." o "Todo comienza cuando..."), mantén un bucle abierto de curiosidad (retrasa la respuesta final para disparar el Watch Time), avanza en causa-efecto ("pero", "justo cuando") con micro-giros cada 10–15 s y cierra en un cliffhanger tenso. Nunca repitas en el narrador lo que dice el clip.',
+    'CORTES LIMPIOS EN EL SRT: ancla cada "clip" y cada corte de viralClips[] a frases COMPLETAS de los subtítulos (+0.25 s antes del primer diálogo y +0.35 s después del último) para no cortar jamás palabras a medias ni incluir silencios muertos. No inventes diálogos, identificadores de fotograma ni verificación visual, ni agregues escenas fuera de la duración conocida.',
     'Partes solicitadas: ' + options.partCount + '. Duración MÍNIMA por parte: ' + budget.minDurationSec + ' s (' + budget.minWords + '–' + budget.maxWords + ' palabras/parte).',
-    'Clips solicitados: ' + options.viralClipCount + '. Duración por clip: ' + options.viralClipDurationSec + ' s.',
+    'Clips solicitados: ' + options.viralClipCount + '. Duración por clip: ' + options.viralClipDurationSec + ' s (cada clip viral debe tener conflicto -> escalada -> golpe final y entenderse solo).',
     options.spoilerFree ? 'Evita spoilers importantes.' : '',
     'Ejemplo de estructura V3: ' + JSON.stringify(structure),
     subtitles ? 'Muestra de subtítulos con tiempos, ordenada cronológicamente:\n' + subtitles : 'Sin subtítulos. Presenta ideas de edición y marca los tiempos como pendientes de revisión.',

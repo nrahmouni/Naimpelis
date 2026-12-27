@@ -111,3 +111,206 @@ export function karaokeWordCentiseconds(words:readonly CineStudioWordTimestamp[]
  const next=words[index+1];
  return Math.max(1,Math.round((Math.max(w.startSec+.01,next?next.startSec:w.endSec)-w.startSec)*100));
 }
+
+/**
+ * Safely shifts exact TTS word timestamps after leading-silence trimming without collapsing
+ * opening words to 0.000s when container/MP3 framing differences exceed the actual pre-speech lead.
+ */
+export function alignTrimmedWordTimestamps(
+ words: readonly CineStudioWordTimestamp[],
+ rawDurationSec: number,
+ trimmedDurationSec: number
+): CineStudioWordTimestamp[] {
+ if (!Array.isArray(words) || words.length === 0) return [];
+ const safeTrimmedDur = Number.isFinite(trimmedDurationSec) && trimmedDurationSec > 0.1 ? trimmedDurationSec : 0;
+ const safeRawDur = Number.isFinite(rawDurationSec) && rawDurationSec > 0 ? rawDurationSec : safeTrimmedDur;
+ const firstStart = Number.isFinite(words[0].startSec) ? Math.max(0, words[0].startSec) : 0;
+ const rawDelta = Math.max(0, safeRawDur - safeTrimmedDur);
+ // Never shift past the first word's real onset (preserve ~15ms headroom so opening word never crushes to 0)
+ const maxSafeShift = Math.max(0, Math.min(1.2, firstStart - 0.015));
+ const shiftSec = rawDelta > 0.015 ? Math.min(rawDelta, maxSafeShift) : 0;
+ const maxEnd = safeTrimmedDur > 0 ? Math.max(0.08, safeTrimmedDur - 0.01) : Number.POSITIVE_INFINITY;
+
+ const shifted: CineStudioWordTimestamp[] = [];
+ let cursor = 0;
+ for (let i = 0; i < words.length; i += 1) {
+  const w = words[i];
+  const rawS = Number.isFinite(w.startSec) ? Math.max(0, w.startSec - shiftSec) : cursor;
+  const rawE = Number.isFinite(w.endSec) ? Math.max(rawS + 0.04, w.endSec - shiftSec) : rawS + 0.08;
+  const s = Math.max(cursor, rawS);
+  const e = Math.max(s + 0.04, rawE);
+  shifted.push({ text: w.text, startSec: s, endSec: e });
+  cursor = s + 0.01;
+ }
+
+ const lastEnd = shifted[shifted.length - 1].endSec;
+ if (Number.isFinite(maxEnd) && lastEnd > maxEnd && lastEnd > 0.1) {
+  const scale = maxEnd / lastEnd;
+  let prevStart = 0;
+  return shifted.map((w) => {
+   const s = Math.min(Math.max(prevStart, w.startSec * scale), Math.max(0, maxEnd - 0.04));
+   const e = Math.min(maxEnd, Math.max(s + 0.04, w.endSec * scale));
+   prevStart = s + 0.005;
+   return {
+    text: w.text,
+    startSec: Number(s.toFixed(3)),
+    endSec: Number(e.toFixed(3)),
+   };
+  });
+ }
+
+ return shifted.map((w) => ({
+  text: w.text,
+  startSec: Number(w.startSec.toFixed(3)),
+  endSec: Number(Math.min(maxEnd, Math.max(w.startSec + 0.04, w.endSec)).toFixed(3)),
+ }));
+}
+
+/**
+ * Normalizes karaoke word timestamps for a rendered scene or exported part cue stream:
+ * applies exact voice atempo scaling, lead offset, strictly monotonic start < end ordering,
+ * and smooth proportional clamping so zero words drop, invert, or overflow past the cut.
+ */
+export function normalizeSceneKaraokeWordTimings(opts: {
+ words: readonly CineStudioWordTimestamp[];
+ finalTargetDur: number;
+ leadOffsetSec?: number;
+ atempoRatio?: number;
+ scaleToWindow?: boolean;
+}): CineStudioWordTimestamp[] {
+ if (!Array.isArray(opts.words) || opts.words.length === 0) return [];
+ const safeTarget = Number.isFinite(opts.finalTargetDur) && opts.finalTargetDur > 0.15 ? opts.finalTargetDur : 1;
+ const safeAtempo =
+  typeof opts.atempoRatio === 'number' && Number.isFinite(opts.atempoRatio) && opts.atempoRatio >= 0.5 && opts.atempoRatio <= 2.0
+   ? opts.atempoRatio
+   : 1.0;
+ const maxEnd = Math.max(0.12, safeTarget - 0.03);
+ const safeLead =
+  typeof opts.leadOffsetSec === 'number' && Number.isFinite(opts.leadOffsetSec) && opts.leadOffsetSec > 0
+   ? Math.min(opts.leadOffsetSec, Math.max(0, maxEnd - 0.12))
+   : 0;
+
+ const cleaned = opts.words
+  .filter((w) => typeof w.text === 'string' && w.text.trim().length > 0 && Number.isFinite(w.startSec) && Number.isFinite(w.endSec))
+  .map((w) => {
+   const s = Math.max(0, w.startSec / safeAtempo);
+   const e = Math.max(s + 0.04, w.endSec / safeAtempo);
+   return { text: w.text.trim(), startSec: s, endSec: e };
+  });
+ if (cleaned.length === 0) return [];
+
+ const totalSpan = Math.max(0.08, cleaned[cleaned.length - 1].endSec);
+ const availSpan = Math.max(0.1, maxEnd - safeLead);
+ const needsFit = Boolean(opts.scaleToWindow) || totalSpan > availSpan;
+ const spanScale = needsFit ? availSpan / totalSpan : 1.0;
+
+ const out: CineStudioWordTimestamp[] = [];
+ const minStep = Math.min(0.04, availSpan / Math.max(1, cleaned.length));
+ let prevStart = safeLead;
+ for (let i = 0; i < cleaned.length; i += 1) {
+  const w = cleaned[i];
+  const remaining = cleaned.length - 1 - i;
+  const maxAllowedStart = Math.max(safeLead, maxEnd - Math.max(0.04, remaining * minStep + 0.04));
+  const rawS = safeLead + w.startSec * spanScale;
+  const s = Math.min(maxAllowedStart, Math.max(i === 0 ? safeLead : prevStart + 0.005, rawS));
+  const rawE = safeLead + w.endSec * spanScale;
+  const e = Math.min(maxEnd, Math.max(s + Math.min(0.04, Math.max(0.01, maxEnd - s)), rawE));
+  out.push({
+   text: w.text,
+   startSec: Number(s.toFixed(3)),
+   endSec: Number(Math.max(s + 0.01, e).toFixed(3)),
+  });
+  prevStart = s;
+ }
+
+ // Prevent overlap between consecutive words while keeping >= 35ms visibility
+ for (let i = 0; i < out.length - 1; i += 1) {
+  const nextStart = out[i + 1].startSec;
+  if (out[i].endSec > nextStart) {
+   out[i].endSec = Number(Math.max(out[i].startSec + 0.01, nextStart).toFixed(3));
+  }
+ }
+ return out;
+}
+
+export interface WhisperClipSpeechTrimResult {
+ shouldTrim: boolean;
+ trimLeadSec: number;
+ trimTailSec: number;
+ trimmedDurationSec: number;
+}
+
+/**
+ * Computes conservative dead-air leading/trailing trims on an original movie clip
+ * using real Whisper word boundaries while strictly honoring minClipDurationSec.
+ */
+export function computeWhisperClipSpeechTrim(opts: {
+ words: readonly CineStudioWordTimestamp[];
+ clipDurationSec: number;
+ minClipDurationSec?: number;
+ leadPadSec?: number;
+ tailPadSec?: number;
+ minLeadSilenceToTrimSec?: number;
+ minTailSilenceToTrimSec?: number;
+ maxLeadTrimSec?: number;
+ maxTailTrimSec?: number;
+}): WhisperClipSpeechTrimResult {
+ const safeDur = Number.isFinite(opts.clipDurationSec) && opts.clipDurationSec > 0.5 ? opts.clipDurationSec : 0;
+ const noTrim: WhisperClipSpeechTrimResult = {
+  shouldTrim: false,
+  trimLeadSec: 0,
+  trimTailSec: 0,
+  trimmedDurationSec: Number(safeDur.toFixed(3)),
+ };
+ if (safeDur <= 2.2 || !Array.isArray(opts.words) || opts.words.length === 0) {
+  return noTrim;
+ }
+ const validWords = opts.words.filter(
+  (w) =>
+   typeof w.text === 'string' &&
+   w.text.trim().length > 0 &&
+   Number.isFinite(w.startSec) &&
+   Number.isFinite(w.endSec) &&
+   w.endSec > w.startSec
+ );
+ if (validWords.length === 0) return noTrim;
+
+ const minDur = Math.max(1.8, Number.isFinite(opts.minClipDurationSec) ? (opts.minClipDurationSec ?? 2.0) : 2.0);
+ if (safeDur <= minDur + 0.3) return noTrim;
+
+ const leadPad = Math.max(0.08, opts.leadPadSec ?? 0.18);
+ const tailPad = Math.max(0.12, opts.tailPadSec ?? 0.28);
+ const minLeadSilence = Math.max(leadPad + 0.2, opts.minLeadSilenceToTrimSec ?? 0.65);
+ const minTailSilence = Math.max(tailPad + 0.25, opts.minTailSilenceToTrimSec ?? 0.9);
+ const maxLeadTrim = Math.max(0, opts.maxLeadTrimSec ?? 1.4);
+ const maxTailTrim = Math.max(0, opts.maxTailTrimSec ?? 1.2);
+
+ const firstStart = Math.max(0, validWords[0].startSec);
+ const lastEnd = Math.min(safeDur, validWords[validWords.length - 1].endSec);
+ if (lastEnd <= firstStart) return noTrim;
+
+ let trimLeadSec =
+  firstStart >= minLeadSilence ? Math.min(maxLeadTrim, Math.max(0, firstStart - leadPad)) : 0;
+ const tailSilence = Math.max(0, safeDur - lastEnd);
+ let trimTailSec =
+  tailSilence >= minTailSilence ? Math.min(maxTailTrim, Math.max(0, tailSilence - tailPad)) : 0;
+
+ const maxTotalTrim = Math.max(0, safeDur - minDur);
+ if (trimLeadSec + trimTailSec > maxTotalTrim) {
+  // Prioritize trimming awkward leading silence first, then tail silence within remaining budget
+  trimLeadSec = Math.min(trimLeadSec, maxTotalTrim);
+  trimTailSec = Math.min(trimTailSec, Math.max(0, maxTotalTrim - trimLeadSec));
+ }
+
+ if (trimLeadSec < 0.2 && trimTailSec < 0.25) {
+  return noTrim;
+ }
+
+ const trimmedDurationSec = Number(Math.max(minDur, safeDur - trimLeadSec - trimTailSec).toFixed(3));
+ return {
+  shouldTrim: true,
+  trimLeadSec: Number(trimLeadSec.toFixed(3)),
+  trimTailSec: Number(trimTailSec.toFixed(3)),
+  trimmedDurationSec,
+ };
+}

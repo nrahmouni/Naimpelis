@@ -1,7 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   buildCineStudioV3MasterPrompt,
   buildCineStudioV3MinimalExample,
@@ -20,11 +18,113 @@ import { buildFramingVideoFilter } from '../server/services/cineStudioEngine.ts'
 import type { CineStudioPartMeta, CineStudioSceneClip } from '../shared/cineStudioTypes.ts';
 
 function loadHopeFixture(): CineStudioV3Script {
-  const fixturePath = path.resolve(
-    process.cwd(),
-    'public/assets/aistudio/CineStudio_Hope_V3_Final_2bb0fb64.json'
-  );
-  return JSON.parse(fs.readFileSync(fixturePath, 'utf8')) as CineStudioV3Script;
+  const base = buildCineStudioV3MinimalExample({
+    title: 'Hope',
+    year: '2026',
+    lang: 'ES',
+    targetPartDurationSec: 55,
+    exportProfile: 'viral_growth_55s',
+    durationMs: 9405_000,
+  });
+  return {
+    ...base,
+    parts: [
+      {
+        part: 1,
+        hookTitle: 'CREYERON QUE ERA UN TIGRE EN EL BOSQUE',
+        targetDuration: 55,
+        storyBeats: ['premise', 'inciting_incident', 'conflict'],
+        segments: [
+          {
+            id: 'p1_s1',
+            type: 'narrator',
+            text: 'Un pueblo pesquero cree cazar a un tigre, pero lo que acecha en la niebla no es un animal.',
+            emotion: 'intrigue',
+            visuals: [
+              { start: '00:01:02.000', end: '00:01:04.500', camera: 'slow_zoom_in', framing: 'blurred_background', transition: 'cut' },
+              { start: '00:01:10.000', end: '00:01:12.600', camera: 'pan_left', framing: 'blurred_background', transition: 'cut' },
+            ],
+          },
+          {
+            id: 'p1_s2',
+            type: 'narrator',
+            text: 'El oficial Beom-seok patrulla la frontera norte con su rifle, convencido de que es una falsa alarma.',
+            emotion: 'tension',
+            visuals: [
+              { start: '00:03:05.000', end: '00:03:08.000', camera: 'static', framing: 'blurred_background', transition: 'cut' },
+              { start: '00:03:18.000', end: '00:03:20.800', camera: 'slow_zoom_out', framing: 'blurred_background', transition: 'cut' },
+            ],
+          },
+          {
+            id: 'p1_s3',
+            type: 'clip',
+            start: '00:05:10.000',
+            end: '00:05:14.200',
+            dialogue: 'Eso que vimos entre los árboles no era ningún tigre.',
+            camera: 'static',
+            framing: 'blurred_background',
+            transition: 'cut',
+          },
+          {
+            id: 'p1_s4',
+            type: 'narrator',
+            text: 'Esa misma noche el ganado aparece destrozado en el puerto y nadie se atreve a salir de casa.',
+            emotion: 'dramatic',
+            visuals: [
+              { start: '00:08:20.000', end: '00:08:23.000', camera: 'pan_right', framing: 'blurred_background', transition: 'cut' },
+              { start: '00:08:40.000', end: '00:08:42.800', camera: 'slow_zoom_in', framing: 'blurred_background', transition: 'cut' },
+            ],
+          },
+          {
+            id: 'p1_s5',
+            type: 'clip',
+            start: '00:11:02.000',
+            end: '00:11:06.300',
+            dialogue: 'Cierren todas las puertas y no disparen hasta verlo.',
+            camera: 'static',
+            framing: 'blurred_background',
+            transition: 'cut',
+          },
+          {
+            id: 'p1_s6',
+            type: 'narrator',
+            text: 'Cuando el grupo entra al bosque con linternas, las huellas en el barro apuntan hacia una figura imposible.',
+            emotion: 'tension',
+            visuals: [
+              { start: '00:14:12.000', end: '00:14:15.200', camera: 'slow_zoom_in', framing: 'blurred_background', transition: 'cut' },
+              { start: '00:14:30.000', end: '00:14:33.000', camera: 'pan_center', framing: 'blurred_background', transition: 'cut' },
+            ],
+          },
+          {
+            id: 'p1_s7',
+            type: 'clip',
+            start: '00:16:40.000',
+            end: '00:16:44.400',
+            dialogue: 'Corre ahora mismo, tu arma no le hace nada.',
+            camera: 'static',
+            framing: 'blurred_background',
+            transition: 'cut',
+          },
+          {
+            id: 'p1_s8',
+            type: 'narrator',
+            text: 'Pero justo al cruzar el puente descubren que la criatura no está sola.',
+            emotion: 'climax',
+            visuals: [
+              { start: '00:19:05.000', end: '00:19:09.500', camera: 'slow_zoom_in', framing: 'blurred_background', transition: 'cut' },
+            ],
+          },
+        ],
+        cliffhanger: 'En la parte 2 la criatura entra en el pueblo.',
+        tiktok: {
+          description: 'Creyeron que cazaban un tigre pero era algo mucho peor.',
+          hashtags: ['#cine', '#peliculas', '#suspenso', '#terror', '#resumen'],
+          pinnedComment: '¿Habrías entrado en ese bosque?',
+          revealComment: 'Película: Hope (2026)',
+        },
+      },
+    ],
+  };
 }
 
 function hopePartToScenes(script: CineStudioV3Script): {

@@ -8,11 +8,20 @@ import { ENV, ROOT_DIR } from '../config/env.ts';
 import { logger } from '../utils/logger.ts';
 import { emotionToProsody, synthesizeEdgeNeuralMp3 } from './neuralEdgeTts.ts';
 import { normalizeTextForTts } from './ttsPronunciation.ts';
-import { captionGroupSize, formatTokensWrapped as wrapCaptionTokens, normalizeCaptionWords } from '../../shared/studioCaptionMotion.ts';
+import {
+  alignTrimmedWordTimestamps,
+  captionGroupSize,
+  computeWhisperClipSpeechTrim,
+  formatTokensWrapped as wrapCaptionTokens,
+  normalizeCaptionWords,
+  normalizeSceneKaraokeWordTimings,
+} from '../../shared/studioCaptionMotion.ts';
 import { buildMotionLayerAss } from '../../shared/studioMotionLayers.ts';
+import { buildViralRetentionHudAss, isPurpleCowHudStyle } from '../../shared/studioViralHud.ts';
 import type { MoviePlotContext } from './studioMovieContext.ts';
 import {
   resolveClipDialogueCaptionCues,
+  transcribeNarrationAudioWithWhisper,
   type CineStudioCaptionSource,
 } from './cineStudioWhisperService.ts';
 import { isMeaningfulSubtitleText } from './whisperHttpService.ts';
@@ -681,7 +690,6 @@ export async function synthesizeNarrationWithTimestamps(opts: {
       const hasExactWordBoundaries = synth.wordTimestamps.length > 0;
       const trimmedMp3Path = `${mp3Path}.trim.mp3`;
       let finalDur = rawProbedDur;
-      let leadTrimSec = 0;
       try {
         const silenceFilter = hasExactWordBoundaries
           ? 'silenceremove=start_periods=1:start_duration=0.04:start_threshold=-42dB'
@@ -708,9 +716,6 @@ export async function synthesizeNarrationWithTimestamps(opts: {
           const trimmedDur = await probeClipDurationSec(trimmedMp3Path);
           if (trimmedDur && trimmedDur > 0.35 && trimmedDur <= rawProbedDur + 0.15) {
             await moveFileCrossDeviceSafe(trimmedMp3Path, mp3Path);
-            if (hasExactWordBoundaries && trimmedDur < rawProbedDur) {
-              leadTrimSec = Math.max(0, Math.min(1.5, rawProbedDur - trimmedDur));
-            }
             finalDur = trimmedDur;
           } else {
             await fs.promises.rm(trimmedMp3Path, { force: true }).catch(() => {});
@@ -723,21 +728,32 @@ export async function synthesizeNarrationWithTimestamps(opts: {
       const voiceCircuit = getEdgeTtsVoiceCircuit(targetVoice);
       voiceCircuit.failures = 0;
       voiceCircuit.brokenUntil = 0;
-      const rawAlignedWords = hasExactWordBoundaries
-        ? alignWordTimestampsToDisplayText(synth.wordTimestamps, cleanText)
+      let alignedWords = hasExactWordBoundaries
+        ? alignTrimmedWordTimestamps(
+            alignWordTimestampsToDisplayText(synth.wordTimestamps, cleanText),
+            rawProbedDur,
+            finalDur
+          )
         : estimateWordTimestampsProportional(cleanText, finalDur);
-      const alignedWords =
-        hasExactWordBoundaries && leadTrimSec > 0.015
-          ? rawAlignedWords.map((w) => {
-              const s = Math.max(0, Math.min(finalDur - 0.05, w.startSec - leadTrimSec));
-              const e = Math.max(s + 0.04, Math.min(finalDur, w.endSec - leadTrimSec));
-              return {
-                ...w,
-                startSec: Number(s.toFixed(3)),
-                endSec: Number(e.toFixed(3)),
-              };
-            })
-          : rawAlignedWords;
+      if (!hasExactWordBoundaries && !opts.signal?.aborted) {
+        const whisperLang = String(opts.preferLang || targetVoice).toLowerCase().startsWith('en') ? 'en' : 'es';
+        const whisperNar = await withHardTimeout(
+          transcribeNarrationAudioWithWhisper({
+            audioPath: mp3Path,
+            referenceText: cleanText,
+            language: whisperLang,
+            playbackRate: 1.0,
+            workDir: opts.outputDir,
+            fileStem: `${opts.fileStem}_wfb`,
+            signal: opts.signal,
+          }).catch(() => null),
+          8_000,
+          null
+        );
+        if (whisperNar?.ok && whisperNar.words.length > 0) {
+          alignedWords = alignTrimmedWordTimestamps(whisperNar.words, finalDur, finalDur);
+        }
+      }
       return {
         ok: true,
         audioPath: mp3Path,
@@ -883,11 +899,30 @@ export async function synthesizeNarrationWithTimestamps(opts: {
         await fs.promises.rm(mp3Path, { force: true }).catch(() => {});
         return null;
       }
+      let httpWords = estimateWordTimestampsProportional(cleanText, probed);
+      if (!opts.signal?.aborted) {
+        const whisperNar = await withHardTimeout(
+          transcribeNarrationAudioWithWhisper({
+            audioPath: mp3Path,
+            referenceText: cleanText,
+            language: tl.startsWith('en') ? 'en' : 'es',
+            playbackRate: 1.0,
+            workDir: opts.outputDir,
+            fileStem: `${opts.fileStem}_http_wfb`,
+            signal: opts.signal,
+          }).catch(() => null),
+          8_000,
+          null
+        );
+        if (whisperNar?.ok && whisperNar.words.length > 0) {
+          httpWords = alignTrimmedWordTimestamps(whisperNar.words, probed, probed);
+        }
+      }
       return {
         ok: true,
         audioPath: mp3Path,
         durationSec: Number(probed.toFixed(2)),
-        wordTimestamps: estimateWordTimestampsProportional(cleanText, probed),
+        wordTimestamps: httpWords,
         providerUsed: 'edge',
         voiceUsed: `http-fallback:${tl}`,
       };
@@ -3121,7 +3156,7 @@ async function renderMultiVisualTrackIfPresent(opts: {
         '-c:v',
         'libx264',
         '-preset',
-        'veryfast',
+        'superfast',
         '-crf',
         '18',
         '-pix_fmt',
@@ -3149,7 +3184,7 @@ async function renderMultiVisualTrackIfPresent(opts: {
         shotOut,
       ];
 
-      await runFfmpegClipRender(subArgs, 25_000, { signal: opts.signal }).catch(() => {});
+      await runFfmpegClipRender(subArgs, 38_000, { signal: opts.signal }).catch(() => {});
       if (fs.existsSync(shotOut) && fs.statSync(shotOut).size > 4096) {
         subClips.push(shotOut);
       }
@@ -3524,7 +3559,7 @@ export async function renderCineStudioSceneClip(opts: {
       ? Math.max(0, Math.min(90, opts.scene.minRenderedDurationSec))
       : 0;
   // When narration is active, match speech + tiny breath pad unless duration reconciliation requires breathing room
-  const finalTargetDur =
+  let finalTargetDur =
     narAudioPath && boundedTtsDur > 0 && !opts.scene.keepOriginalDialogue
       ? Math.max(2.2, Math.min(90, Math.max(boundedTtsDur, reconciledFloorDur)))
       : Math.max(2.2, Math.min(90, Math.max(scaledVideoDur, boundedTtsDur, reconciledFloorDur)));
@@ -3792,24 +3827,25 @@ export async function renderCineStudioSceneClip(opts: {
         )
       : 0;
 
-  // Frame 0 Dead Detector: skip on pre-assembled multiVisualMergedPath (exact duration) and sync effectiveStart on local seek shift
+  // Frame 0 Dead/Black Detector: skip on pre-assembled multiVisualMergedPath (exact duration) and sync effectiveStart on local seek shift.
+  // Opening scenes also guard static/frozen frames (ydif < 1.8); mid-video narrator scenes guard genuine black fade-ins (yavg < 22).
   if (
-    isOpeningSceneOfPart &&
     inputIsLocal &&
     !multiVisualMergedPath &&
     !opts.scene.keepOriginalDialogue
   ) {
+    const maxDeadProbeSteps = isOpeningSceneOfPart ? 4 : 2;
     const baseSeekCheck = preparedLocal ? localSeekOffsetSec : effectiveStart;
-    for (let step = 0; step <= 4; step += 1) {
+    for (let step = 0; step <= maxDeadProbeSteps; step += 1) {
       const deltaSec = Number((step * 0.35).toFixed(2));
       const candidateSeek = baseSeekCheck + deltaSec;
       const health = await probeSceneFrameHealth(inputForFilter, candidateSeek).catch(() => ({
         yavg: null,
         ydif: null,
       }));
-      const isDead =
-        (health.yavg !== null && health.yavg < 28) ||
-        (health.ydif !== null && health.ydif < 1.8);
+      const isDead = isOpeningSceneOfPart
+        ? (health.yavg !== null && health.yavg < 28) || (health.ydif !== null && health.ydif < 1.8)
+        : health.yavg !== null && health.yavg < 22;
       if (!isDead || health.yavg === null) {
         if (step > 0) {
           if (preparedLocal) {
@@ -3821,7 +3857,7 @@ export async function renderCineStudioSceneClip(opts: {
         }
         break;
       }
-      if (step === 4) {
+      if (step === maxDeadProbeSteps) {
         if (preparedLocal) {
           localSeekOffsetSec = candidateSeek;
           effectiveStart = Number((effectiveStart + deltaSec).toFixed(2));
@@ -3845,6 +3881,9 @@ export async function renderCineStudioSceneClip(opts: {
   const assPath = path.join(opts.workDir, `sub_${opts.scene.id}.ass`);
   let hasAss = false;
   let clipSpeechOnsetSec = 0;
+  let hudWordTimestamps: CineStudioWordTimestamp[] = Array.isArray(opts.scene.wordTimestamps)
+    ? opts.scene.wordTimestamps
+    : [];
   let resolvedCaptionSource: CineStudioCaptionSource | undefined = narAudioPath
     ? 'tts_word_boundary'
     : undefined;
@@ -3910,9 +3949,72 @@ export async function renderCineStudioSceneClip(opts: {
       clipSpeechOnsetSec = resolvedDlg.onsetSec;
       resolvedCaptionSource = resolvedDlg.captionSource;
 
-      if (resolvedDlg.cues.length > 0) {
+      // When Whisper detected real speech boundaries inside a local clip, trim awkward leading/trailing dead air
+      // while respecting any reconciled minimum duration floor and shifting cues to stay millimeter-locked.
+      let finalClipCues = resolvedDlg.cues;
+      const isWhisperDirectSource =
+        resolvedDlg.captionSource === 'whisper_http' ||
+        resolvedDlg.captionSource === 'whisper_cpp' ||
+        resolvedDlg.captionSource === 'ffmpeg_whisper';
+      if (isWhisperDirectSource && resolvedDlg.words.length > 0 && inputIsLocal && !multiVisualMergedPath) {
+        const speechTrim = computeWhisperClipSpeechTrim({
+          words: resolvedDlg.words,
+          clipDurationSec: finalTargetDur,
+          minClipDurationSec: Math.max(2.0, reconciledFloorDur),
+        });
+        if (speechTrim.shouldTrim) {
+          const sourceLeadDelta = Number((speechTrim.trimLeadSec * speed).toFixed(3));
+          if (sourceLeadDelta > 0) {
+            if (preparedLocal) {
+              localSeekOffsetSec = Number((localSeekOffsetSec + sourceLeadDelta).toFixed(3));
+            }
+            effectiveStart = Number((effectiveStart + sourceLeadDelta).toFixed(3));
+          }
+          finalTargetDur = speechTrim.trimmedDurationSec;
+          const maxCueEnd = Math.max(0.2, finalTargetDur - 0.03);
+          finalClipCues = resolvedDlg.cues
+            .map((cue) => {
+              const s = Math.max(0.02, cue.startSec - speechTrim.trimLeadSec);
+              const e = Math.min(maxCueEnd, Math.max(s + 0.08, cue.endSec - speechTrim.trimLeadSec));
+              const shiftedWords = cue.words
+                ? cue.words
+                    .map((w) => {
+                      const ws = Math.max(0.02, w.startSec - speechTrim.trimLeadSec);
+                      const we = Math.min(maxCueEnd, Math.max(ws + 0.03, w.endSec - speechTrim.trimLeadSec));
+                      return {
+                        ...w,
+                        startSec: Number(ws.toFixed(3)),
+                        endSec: Number(we.toFixed(3)),
+                      };
+                    })
+                    .filter((w) => w.endSec > w.startSec)
+                : undefined;
+              return {
+                ...cue,
+                startSec: Number(s.toFixed(3)),
+                endSec: Number(e.toFixed(3)),
+                ...(shiftedWords && shiftedWords.length > 0 ? { words: shiftedWords } : {}),
+              };
+            })
+            .filter((cue) => cue.endSec > cue.startSec && cue.startSec < maxCueEnd);
+          clipSpeechOnsetSec = Math.max(0, Number((clipSpeechOnsetSec - speechTrim.trimLeadSec).toFixed(3)));
+        }
+      }
+
+      if (finalClipCues.length > 0) {
+        const clipWordsFlat: CineStudioWordTimestamp[] = [];
+        for (const cue of finalClipCues) {
+          if (Array.isArray(cue.words) && cue.words.length > 0) {
+            for (const w of cue.words) {
+              clipWordsFlat.push(w);
+            }
+          }
+        }
+        if (clipWordsFlat.length > 0) {
+          hudWordTimestamps = clipWordsFlat;
+        }
         const assDoc = buildAssSubtitleDocument({
-          cues: resolvedDlg.cues,
+          cues: finalClipCues,
           preset: opts.project.subtitlePreset,
           width: targetW,
           height: targetH,
@@ -3948,49 +4050,69 @@ export async function renderCineStudioSceneClip(opts: {
           ? Math.max(coldOpenOffsetSec, narDelaySec)
           : Math.max(coldOpenOffsetSec, clipSpeechOnsetSec);
 
+        let sceneWordTimestamps = opts.scene.wordTimestamps;
+        if (
+          narAudioPath &&
+          (!sceneWordTimestamps || sceneWordTimestamps.length === 0) &&
+          opts.project.whisperMode !== 'srt' &&
+          !opts.signal?.aborted
+        ) {
+          const narLang = String(opts.project.whisperLanguage || opts.project.preferLang || 'es')
+            .toLowerCase()
+            .startsWith('en')
+            ? 'en'
+            : 'es';
+          const whisperNarRes = await withHardTimeout(
+            transcribeNarrationAudioWithWhisper({
+              audioPath: narAudioPath,
+              referenceText: rawUncensoredText,
+              language: narLang,
+              playbackRate: 1.0,
+              workDir: opts.workDir,
+              fileStem: `nar_${opts.scene.id}`,
+              signal: opts.signal,
+            }).catch(() => null),
+            8_000,
+            null
+          );
+          if (whisperNarRes?.ok && whisperNarRes.words.length > 0) {
+            sceneWordTimestamps = whisperNarRes.words;
+            resolvedCaptionSource = whisperNarRes.captionSource;
+          }
+        }
+
         const hasRealWordTimestamps = Boolean(
-          opts.scene.wordTimestamps && opts.scene.wordTimestamps.length > 0 && narAudioPath
+          sceneWordTimestamps && sceneWordTimestamps.length > 0 && narAudioPath
         );
-        const baseWords = hasRealWordTimestamps
-          ? opts.scene.wordTimestamps!.map((w) => ({
-              startSec: Number((w.startSec / narAtempoRatio).toFixed(3)),
-              endSec: Number((w.endSec / narAtempoRatio).toFixed(3)),
+        const rawWordsForKaraoke = hasRealWordTimestamps
+          ? sceneWordTimestamps!.map((w) => ({
+              ...w,
               text: shouldCensor ? censorSubtitleForTikTok(w.text) : w.text,
             }))
           : rawCaptionText
             ? estimateWordTimestampsProportional(
                 rawCaptionText,
-                Math.max(1.2, finalTargetDur - subLeadOffsetSec - 0.18)
+                Math.max(1.2, finalTargetDur - subLeadOffsetSec - 0.12)
               )
             : [];
 
-        const activeWords =
-          subLeadOffsetSec > 0 && baseWords.length > 0
-            ? baseWords.map((w) => {
-                if (narAudioPath) {
-                  return {
-                    text: w.text,
-                    startSec: Number(Math.min(finalTargetDur - 0.12, subLeadOffsetSec + w.startSec).toFixed(3)),
-                    endSec: Number(Math.min(finalTargetDur - 0.04, subLeadOffsetSec + w.endSec).toFixed(3)),
-                  };
-                }
-                const totalBaseDur = Math.max(0.8, baseWords[baseWords.length - 1].endSec);
-                const availDur = Math.max(1.0, finalTargetDur - subLeadOffsetSec - 0.15);
-                const scale = availDur / totalBaseDur;
-                return {
-                  text: w.text,
-                  startSec: Number((subLeadOffsetSec + w.startSec * scale).toFixed(3)),
-                  endSec: Number((subLeadOffsetSec + w.endSec * scale).toFixed(3)),
-                };
-              })
-            : baseWords;
+        const activeWords = normalizeSceneKaraokeWordTimings({
+          words: rawWordsForKaraoke,
+          finalTargetDur,
+          leadOffsetSec: subLeadOffsetSec,
+          atempoRatio: hasRealWordTimestamps ? narAtempoRatio : 1.0,
+          scaleToWindow: !narAudioPath && subLeadOffsetSec > 0,
+        });
+        if (activeWords.length > 0) {
+          hudWordTimestamps = activeWords;
+        }
 
         const chunkSize =
           opts.project.subtitlePreset === 'single_word_flash'
             ? 1
             : opts.project.captionsConfig?.maxWordsPerBlock ||
               (configuredExportProfile !== 'classic' ? 2 : captionGroupSize(opts.project.subtitlePreset));
-        const baseOffsetSec = hasRealWordTimestamps ? 0.0 : 0.03;
+        const baseOffsetSec = hasRealWordTimestamps ? 0.0 : 0.02;
         const cues: AssCueInput[] =
           activeWords.length > 0
             ? chunkWordsForDynamicCaptions(activeWords, baseOffsetSec, chunkSize)
@@ -4018,18 +4140,70 @@ export async function renderCineStudioSceneClip(opts: {
     }
   }
 
-  const layerAssPath = path.join(opts.workDir, `layers_${String(opts.scene.id).replace(/[^a-zA-Z0-9_-]/g, '_')}.ass`);
+  const safeSceneFileTag = String(opts.scene.id).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const layerAssPath = path.join(opts.workDir, `layers_${safeSceneFileTag}.ass`);
   const layerAss = buildMotionLayerAss(opts.scene.motionLayers, targetW, targetH, finalTargetDur);
   if (layerAss) await fs.promises.writeFile(layerAssPath, layerAss, 'utf8');
 
-  const preset =
-    opts.project.resolution === '1080p' && process.env.CINESTUDIO_1080P_PRESET === 'superfast'
-      ? 'superfast'
-      : 'ultrafast';
+  const hudAssPath = path.join(opts.workDir, `hud_${safeSceneFileTag}.ass`);
+  const configuredBannerStyle = opts.project.partBannerStyle || 'none';
+  let hudAss = '';
+  if (isPurpleCowHudStyle(configuredBannerStyle)) {
+    const hudPartMeta = (opts.project.partMeta || []).find(
+      (m) => m.partNumber - 1 === opts.scene.partIndex
+    );
+    const hudHookTitle =
+      !opts.skipHookCard
+        ? opts.hookTitleOverride ||
+          hudPartMeta?.hookTitle ||
+          (opts.scene.partIndex === 0 ? opts.project.povHeaderText : '') ||
+          ''
+        : '';
+    hudAss = buildViralRetentionHudAss({
+      width: targetW,
+      height: targetH,
+      durationSec: finalTargetDur,
+      isVertical: opts.project.aspectRatio === '9:16',
+      isEnglish: String(opts.project.preferLang || '').toUpperCase() === 'EN',
+      partNumber: (opts.scene.partIndex || 0) + 1,
+      totalParts: opts.project.partCount || 3,
+      sceneIndexInPart: Math.max(0, partLocalIdx),
+      totalScenesInPart: Math.max(1, partSceneIndices.length),
+      isOpeningScene: isOpeningSceneOfPart && !opts.skipHookCard,
+      isClosingScene: isClosingSceneOfPart,
+      showPartNumber: opts.project.showPartNumber !== false,
+      showMovieTitle: opts.project.showMovieTitle === true,
+      movieTitle: opts.project.title,
+      hookTitle: hudHookTitle,
+      beatLabel: opts.scene.beatLabel,
+      actTitle: opts.scene.actTitle,
+      emotion: opts.scene.emotion,
+      spokenText: opts.scene.narrationText || opts.scene.subtitleText || opts.scene.dialogueLine,
+      explicitCalloutText: opts.scene.calloutText,
+      wordTimestamps: hudWordTimestamps,
+      watermarkText: opts.project.watermarkText,
+      watermarkEnabled: opts.project.watermarkEnabled,
+      isStandaloneClip: Boolean(opts.hookTitleOverride && partSceneIndices.length <= 1),
+    });
+    if (hudAss) {
+      await fs.promises.writeFile(hudAssPath, hudAss, 'utf8');
+    }
+  }
+
+  const envPresetCandidate = String(
+    process.env.CINESTUDIO_ENCODE_PRESET ||
+      (opts.project.resolution === '1080p' ? process.env.CINESTUDIO_1080P_PRESET || '' : '')
+  )
+    .trim()
+    .toLowerCase();
+  const allowedEncodePresets = new Set(['ultrafast', 'superfast', 'veryfast', 'faster', 'fast']);
+  const preset = allowedEncodePresets.has(envPresetCandidate) ? envPresetCandidate : 'superfast';
 
   interface RenderAttemptConfig {
     mode: 'full' | 'safe';
     skipDrawtextOverlays?: boolean;
+    disableCameraMotion?: boolean;
+    presetOverride?: string;
     inputPath: string;
     isLocalInput: boolean;
     seekSec: number;
@@ -4091,7 +4265,7 @@ export async function renderCineStudioSceneClip(opts: {
           camera: effectiveCamera,
           durationSec: finalTargetDur,
           targetFps,
-          applyCamera: attempt.mode === 'full',
+          applyCamera: attempt.mode === 'full' && !attempt.disableCameraMotion,
           fgColorFilter: applyColorOnFg ? combinedFgColor : undefined,
           focus: opts.scene.focus,
           blackBarCrop: detectedBlackBarCrop,
@@ -4161,13 +4335,17 @@ export async function renderCineStudioSceneClip(opts: {
       }
 
       if (!attempt.skipDrawtextOverlays) {
+        if (hudAss) {
+          extraChain.push(`ass='${escapeFfmpegFilterPath(hudAssPath)}'`);
+        }
+
         const topHeaderBottomY =
           bannerStyle === 'white_pov_header'
             ? (targetH >= 1080 ? 156 : 112)
             : Math.round(targetH * (isVerticalOut ? 0.145 : 0.11));
 
-        // Hook Card on opening scene (placed cleanly below top header/POV bar, never colliding)
-        if (isOpeningSceneOfPart && !opts.skipHookCard && finalTargetDur >= 1.8) {
+        // Hook Card on opening scene (skipped when Purple Cow ASS HUD already renders the white rounded-pill hook card)
+        if (isOpeningSceneOfPart && !opts.skipHookCard && finalTargetDur >= 1.8 && !hudAss) {
           const partMetaRow = (opts.project.partMeta || []).find(
             (m) => m.partNumber - 1 === opts.scene.partIndex
           );
@@ -4279,7 +4457,7 @@ export async function renderCineStudioSceneClip(opts: {
               bold: true,
             })
           );
-        } else {
+        } else if (!hudAss) {
           // Sleek cinema-grade minimal header placed safely below top TikTok/Reels HUD (10% H on 9:16)
           const pillParts: string[] = [];
           if (showMovieTitle) pillParts.push(cleanMovieTitle);
@@ -4523,7 +4701,7 @@ export async function renderCineStudioSceneClip(opts: {
       '-bf',
       '0',
       '-preset',
-      preset,
+      attempt.presetOverride || preset,
       '-crf',
       effectiveCrf,
       '-maxrate',
@@ -4565,11 +4743,12 @@ export async function renderCineStudioSceneClip(opts: {
 
   let lastErrorReason = '';
   let lastIntegrity: Awaited<ReturnType<typeof verifyRenderedMp4Integrity>> | null = null;
-  const sceneDeadline = Date.now() + 75_000;
+  const sceneDeadline = Date.now() + Math.max(115_000, Math.round(finalTargetDur * 11_000));
   const isRemoteSourceDeadError = (msg: string): boolean =>
     /403|404|410|424|429|4xx|failed dependency|50[0-4]|timeout|timed out|connection refused|connection reset|broken pipe|end of file|server returned|tls|invalid data found when processing input/i.test(
       msg
     );
+  const isFfmpegTimeoutError = (msg: string): boolean => /timeout|timed out/i.test(msg);
 
   const tryAttempt = async (label: string, attempt: RenderAttemptConfig): Promise<boolean> => {
     if (opts.signal?.aborted) return false;
@@ -4580,9 +4759,9 @@ export async function renderCineStudioSceneClip(opts: {
     }
     const perAttemptCapMs = attempt.isLocalInput
       ? attempt.mode === 'full'
-        ? 45_000
-        : 30_000
-      : 32_000;
+        ? Math.max(58_000, Math.round(finalTargetDur * 6_500))
+        : Math.max(38_000, Math.round(finalTargetDur * 4_500))
+      : Math.max(45_000, Math.round(finalTargetDur * 5_500));
     const effectiveTimeoutMs = Math.max(8_000, Math.min(perAttemptCapMs, remainingBudgetMs));
     if (label !== 'primary_full') {
       opts.onStage?.(
@@ -4659,11 +4838,29 @@ export async function renderCineStudioSceneClip(opts: {
       isPreFramedMultiVisual: Boolean(multiVisualMergedPath),
     });
 
+    // Stage 1a: If primary timed out on CPU (e.g. heavy zoompan + superfast), retry fast keeping ALL ASS subtitles & overlays
+    if (!ok && inputIsLocal && isFfmpegTimeoutError(lastErrorReason) && !opts.signal?.aborted && Date.now() < sceneDeadline - 12_000) {
+      ok = await tryAttemptTracked('full_fast_retry', {
+        mode: 'full',
+        disableCameraMotion: true,
+        presetOverride: 'ultrafast',
+        inputPath: inputForFilter,
+        isLocalInput: inputIsLocal,
+        seekSec: preparedLocal ? 0 : effectiveStart,
+        filterTrimStartSec: preparedLocal ? localSeekOffsetSec : 0,
+        includeSrcAudio: srcHasAudio,
+        includeNarAudio: Boolean(narAudioPath),
+        isPreFramedMultiVisual: Boolean(multiVisualMergedPath),
+      });
+    }
+
     // Stage 1b: If full mode failed (e.g. drawtext quoting/font error), retry keeping ASS subtitles + color grade while omitting drawtext overlays
     if (!ok && inputIsLocal && !opts.signal?.aborted && Date.now() < sceneDeadline - 12_000) {
       ok = await tryAttemptTracked('full_no_drawtext', {
         mode: 'full',
         skipDrawtextOverlays: true,
+        disableCameraMotion: isFfmpegTimeoutError(lastErrorReason),
+        presetOverride: 'ultrafast',
         inputPath: inputForFilter,
         isLocalInput: inputIsLocal,
         seekSec: preparedLocal ? 0 : effectiveStart,
@@ -4682,6 +4879,7 @@ export async function renderCineStudioSceneClip(opts: {
     if (!ok && preparedLocal && !opts.signal?.aborted) {
       ok = await tryAttemptTracked('safe_local', {
         mode: 'safe',
+        presetOverride: 'ultrafast',
         inputPath: rawInputPath,
         isLocalInput: true,
         seekSec: 0,
@@ -4691,6 +4889,7 @@ export async function renderCineStudioSceneClip(opts: {
       if (!ok && srcHasAudio && !opts.signal?.aborted) {
         ok = await tryAttemptTracked('safe_local_no_src_audio', {
           mode: 'safe',
+          presetOverride: 'ultrafast',
           inputPath: rawInputPath,
           isLocalInput: true,
           seekSec: 0,
@@ -4704,6 +4903,8 @@ export async function renderCineStudioSceneClip(opts: {
     if (!ok && preparedLocal && !isLocal && !opts.signal?.aborted && Date.now() < sceneDeadline - 6_000) {
       ok = await tryAttemptTracked('remote_full', {
         mode: 'full',
+        disableCameraMotion: true,
+        presetOverride: 'ultrafast',
         inputPath: opts.sourceUrl,
         isLocalInput: false,
         seekSec: effectiveStart,
@@ -4722,6 +4923,7 @@ export async function renderCineStudioSceneClip(opts: {
       if (!isLocal || !preparedLocal) {
         ok = await tryAttemptTracked('safe_direct', {
           mode: 'safe',
+          presetOverride: 'ultrafast',
           inputPath: safeInput,
           isLocalInput: safeIsLocal,
           seekSec: effectiveStart,
@@ -4814,6 +5016,7 @@ export async function renderCineStudioSceneClip(opts: {
     await fs.promises.rm(rawInputPath, { force: true }).catch(() => {});
     await fs.promises.rm(assPath, { force: true }).catch(() => {});
     await fs.promises.rm(layerAssPath, { force: true }).catch(() => {});
+    await fs.promises.rm(hudAssPath, { force: true }).catch(() => {});
     if (multiVisualMergedPath) {
       await fs.promises.rm(multiVisualMergedPath, { force: true }).catch(() => {});
     }
@@ -6386,7 +6589,7 @@ export async function renderViralClipStandalone(opts: {
     showMovieTitle: false,
     showPartNumber: false,
     showProgressBar: false,
-    partBannerStyle: 'none',
+    partBannerStyle: isPurpleCowHudStyle(opts.project.partBannerStyle) ? opts.project.partBannerStyle : 'none',
     partMeta: [],
     scenes: [],
   };

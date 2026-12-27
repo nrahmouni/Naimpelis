@@ -705,13 +705,15 @@ function buildLightweightReadme(opts: {
       ? `${opts.partCount} partes de ~${opts.targetPartDurationSec}s · 720×1280 vertical · -14 LUFS`
       : `${opts.viralClipCount} clips virales independientes (~${opts.viralClipDurationSec}s c/u) · 720×1280 vertical · -14 LUFS`;
   const lines = [
-    `# CineStudio Pro 3.0 — Paquete Ligero de Guion (${opts.title}${opts.year ? ` (${opts.year})` : ''})`,
+    `# CineStudio Pro 3.3 — Paquete Viral Ligero de Guion (${opts.title}${opts.year ? ` (${opts.year})` : ''})`,
     '',
     'Este paquete NO descarga la película completa ni incluye mosaicos de fotogramas.',
-    'Está diseñado para que una IA externa investigue exhaustivamente la película online, analice el archivo SRT y genere el guion técnico JSON V3.',
+    'Está diseñado para un flujo viral en 2 fases con tu IA externa (ChatGPT, Gemini, Claude o Perplexity con búsqueda web activa):',
+    '1. **Fase 1 (Investigación en Internet)**: la IA busca la trama real, los giros, las frases icónicas (IMDb Quotes) y las escenas más virales de la película en TikTok/YouTube/Reddit.',
+    '2. **Fase 2 (Cuadre milimétrico con el SRT)**: la IA cruza cada escena viral con su línea exacta del `.srt` (+0.25 s de entrada / +0.35 s de salida) y entrega un `.json` V3 descargable listo para importar en CineStudio Pro.',
     '',
     '## Archivos incluidos',
-    '- `PROMPT_MAESTRO.md`: instrucciones exactas para la IA externa.',
+    '- `PROMPT_MAESTRO.md`: instrucciones exactas (Fase 1 investigación viral + Fase 2 cuadre milimétrico SRT).',
     '- `movie_metadata.json`: título, año, duración, FPS y parámetros de exportación.',
     ...(opts.hasSrt ? [`- \`${opts.srtFileName}\`: subtítulos completos con timestamps.`] : []),
     ...(opts.hasAlignedSrt
@@ -727,10 +729,10 @@ function buildLightweightReadme(opts: {
     `- Formato objetivo: ${formatLine}`,
     ...(opts.srtWarning ? [`- **Alerta SRT:** ${opts.srtWarning}`] : []),
     '',
-    '## Regla estricta de honestidad visual',
+    '## Regla estricta de honestidad visual y sincronización',
     '- NO incluyas `verification.status = "frame_verified"` porque este paquete no contiene fotogramas extraídos.',
     '- Usa `research_inferred`, `srt_inferred` o `unverified` con `referenceIds: []`.',
-    '- Una vez importado el JSON en CineStudio Pro, podrás hacer previsualización y verificación selectiva opcional solo de los segmentos que elijas.',
+    '- Al importar el `.json` en CineStudio Pro, el motor ajusta automáticamente cortes de clips al `.srt`, sincroniza subtítulos karaoke al milisegundo y garantiza la duración mínima objetivo.',
   ];
   return lines.join('\n') + '\n';
 }

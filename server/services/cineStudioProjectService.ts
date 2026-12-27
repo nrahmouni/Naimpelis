@@ -10,6 +10,7 @@ import {
   normalizeHookSoundId,
 } from '../../shared/cineStudioHookSounds.ts';
 import { normalizeMotionLayers } from '../../shared/studioMotionLayers.ts';
+import { normalizeSceneKaraokeWordTimings } from '../../shared/studioCaptionMotion.ts';
 import { parseExternalRecapScriptJson } from '../../shared/studioChatPrompt.ts';
 import {
   buildScriptValidationReport,
@@ -150,6 +151,7 @@ import {
   renderIntroCardMp4,
   renderViralClipStandalone,
   runTechnicalPartQc,
+  snapClipWindowToSrtCues,
   synthesizeNarrationWithTimestamps,
   verifyRenderedMp4Integrity,
 } from './cineStudioEngine.ts';
@@ -554,6 +556,7 @@ function normalizePartBannerStyle(raw: unknown): CineStudioPartBannerStyle {
     raw === 'white_pov_header' ||
     raw === 'center_bio_cta' ||
     raw === 'floating_pill' ||
+    raw === 'purple_cow_dots' ||
     raw === 'none'
   ) {
     return raw;
@@ -1984,6 +1987,28 @@ async function executeAnalyzePipeline(
               ).toFixed(3)
             );
             const isClip = seg.type === 'clip';
+            if (isClip && dialogueCues.length > 0) {
+              const srtSnapped = snapClipWindowToSrtCues({
+                startSec: clampedStart,
+                endSec: clampedStart + clampedDur,
+                cues: dialogueCues,
+                preRollSec: 0.16,
+                postRollSec: 0.24,
+                maxExtendSec: 1.6,
+                sourceDurationSec,
+              });
+              if (srtSnapped.snapped && srtSnapped.endSec - srtSnapped.startSec >= 2.2) {
+                clampedStart = Number(
+                  Math.max(0, Math.min(maxAllowedSec - 2.2, srtSnapped.startSec)).toFixed(3)
+                );
+                clampedDur = Number(
+                  Math.max(
+                    2.2,
+                    Math.min(24, srtSnapped.endSec - clampedStart, sourceDurationSec - clampedStart - 0.5)
+                  ).toFixed(3)
+                );
+              }
+            }
             if (isClip && resolved.candidate?.streamUrl && resolved.sourceKind !== 'hls') {
               const [snappedStart, snappedEnd] = await Promise.all([
                 snapClipBoundaryToSilenceValley({
@@ -2046,6 +2071,8 @@ async function executeAnalyzePipeline(
               cameraCue: seg.camera,
               emotion: seg.emotion,
               emphasisWords: seg.emphasisWords,
+              ...(seg.beatLabel ? { beatLabel: seg.beatLabel } : {}),
+              ...(seg.calloutText ? { calloutText: seg.calloutText } : {}),
               framingOverride: seg.framing,
               focus: seg.focus,
               sceneRefId: seg.sceneRefId,
@@ -4315,7 +4342,18 @@ async function executeRenderPipeline(
         ? censorSubtitleForTikTok(rawSceneBase)
         : rawSceneBase;
       if (rawSceneCaption.trim()) {
-        const effectiveWords =
+        const hasExactWords = Boolean(
+          item.scene.wordTimestamps && item.scene.wordTimestamps.length > 0 && !isClipDialogue
+        );
+        const sceneAtempo =
+          hasExactWords &&
+          typeof item.scene.voiceAtempoOverride === 'number' &&
+          Number.isFinite(item.scene.voiceAtempoOverride) &&
+          item.scene.voiceAtempoOverride >= 0.5 &&
+          item.scene.voiceAtempoOverride <= 2.0
+            ? item.scene.voiceAtempoOverride
+            : 1.0;
+        const rawWords =
           item.scene.wordTimestamps && item.scene.wordTimestamps.length > 0
             ? item.scene.wordTimestamps.map((w) => ({
                 ...w,
@@ -4325,6 +4363,13 @@ async function executeRenderPipeline(
                 rawSceneCaption,
                 Math.max(isClipDialogue ? 1.5 : 2, item.durationSec - sceneNarDelaySec)
               );
+        const effectiveWords = normalizeSceneKaraokeWordTimings({
+          words: rawWords,
+          finalTargetDur: item.durationSec,
+          leadOffsetSec: sceneNarDelaySec,
+          atempoRatio: sceneAtempo,
+          scaleToWindow: !hasExactWords && sceneNarDelaySec > 0,
+        });
 
         if (effectiveWords.length > 0) {
           const captionMaxWords =
@@ -4333,7 +4378,7 @@ async function executeRenderPipeline(
               : Math.max(1, Math.min(8, project.captionsConfig?.maxWordsPerBlock || (isClipDialogue ? 6 : 3)));
           const chunked = chunkWordsForDynamicCaptions(
             effectiveWords,
-            scStart + sceneNarDelaySec + 0.08,
+            scStart + (hasExactWords ? 0 : 0.04),
             captionMaxWords
           ).map((c) => (isClipDialogue ? { ...c, isClipDialogue: true } : c));
           fullCues.push(...chunked);
@@ -5451,13 +5496,41 @@ export async function reimportCorrectedScriptJson(
   }));
   project.viralClips = parsedScript.viralClips;
 
+  const reimportDialogueCues: ParsedSubtitleLine[] = await loadCalibratedDialogueCuesForProject(project).catch(
+    (): ParsedSubtitleLine[] => []
+  );
   const rebuiltRaw: CineStudioSceneClip[] = parsedScript.flatSegments.map((seg, idx) => {
-    const clampedStart = Number(Math.max(0, Math.min(maxAllowedSec - 2.2, seg.startSec)).toFixed(3));
-    const clampedDur = Number(
+    let clampedStart = Number(Math.max(0, Math.min(maxAllowedSec - 2.2, seg.startSec)).toFixed(3));
+    let clampedDur = Number(
       Math.max(2.2, Math.min(24, seg.durationSec, sourceDurationSec - clampedStart - 0.5)).toFixed(3)
     );
     const isClip = seg.type === 'clip';
-    const finalSubText = isClip ? seg.dialogue : seg.text;
+    if (isClip && reimportDialogueCues.length > 0) {
+      const srtSnapped = snapClipWindowToSrtCues({
+        startSec: clampedStart,
+        endSec: clampedStart + clampedDur,
+        cues: reimportDialogueCues,
+        preRollSec: 0.16,
+        postRollSec: 0.24,
+        maxExtendSec: 1.6,
+        sourceDurationSec,
+      });
+      if (srtSnapped.snapped && srtSnapped.endSec - srtSnapped.startSec >= 2.2) {
+        clampedStart = Number(Math.max(0, Math.min(maxAllowedSec - 2.2, srtSnapped.startSec)).toFixed(3));
+        clampedDur = Number(
+          Math.max(2.2, Math.min(24, srtSnapped.endSec - clampedStart, sourceDurationSec - clampedStart - 0.5)).toFixed(3)
+        );
+      }
+    }
+    const matchedReimportSrt =
+      isClip && !seg.dialogue && reimportDialogueCues.length > 0
+        ? reimportDialogueCues
+            .filter((c) => c.startSec >= clampedStart - 0.5 && c.endSec <= clampedStart + clampedDur + 0.5)
+            .map((c) => c.text)
+            .join(' ')
+            .trim()
+        : '';
+    const finalSubText = isClip ? seg.dialogue || matchedReimportSrt : seg.text;
     const cacheKey = `${seg.text.trim()}|${seg.emotion || 'neutral'}`;
     const cached = !isClip ? ttsCache.get(cacheKey) : undefined;
     const focusResolved = resolveFocusCenterX(seg.focus);
@@ -5491,6 +5564,8 @@ export async function reimportCorrectedScriptJson(
       cameraCue: seg.camera,
       emotion: seg.emotion,
       emphasisWords: seg.emphasisWords,
+      ...(seg.beatLabel ? { beatLabel: seg.beatLabel } : {}),
+      ...(seg.calloutText ? { calloutText: seg.calloutText } : {}),
       framingOverride: seg.framing,
       focus: seg.focus,
       sceneRefId: seg.sceneRefId,

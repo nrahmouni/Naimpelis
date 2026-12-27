@@ -89,6 +89,7 @@ export type CineStudioPartBannerStyle =
   | 'white_pov_header'
   | 'center_bio_cta'
   | 'floating_pill'
+  | 'purple_cow_dots'
   | 'none';
 
 export type CineStudioViralTemplate =
@@ -375,6 +376,8 @@ export interface CineStudioSceneClip {
   cameraCue?: string;
   emotion?: CineStudioEmotion;
   emphasisWords?: string[];
+  beatLabel?: string;
+  calloutText?: string;
   visuals?: CineStudioSceneVisualShot[];
   framingOverride?: CineStudioReframeMode;
   focus?: CineStudioSceneFocus;
