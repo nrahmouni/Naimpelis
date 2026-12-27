@@ -32,7 +32,8 @@ async function assemble(input: RenderInput, dir: string) {
         'scale=' +
         2 * Math.round((ratio * video.width) / 2) +
         ':' +
-        2 * Math.round((ratio * video.height) / 2);
+        2 * Math.round((ratio * video.height) / 2) +
+        ':flags=lanczos';
     } else zooms.length = 0;
   }
   let shotIndex = 0;

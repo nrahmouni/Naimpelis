@@ -133,3 +133,33 @@ test('three parts and three clips, partial failure, repair, BGM routing, and aud
   assert.equal(job.items[0].file,file);
  }finally{await rm(dir,{recursive:true,force:true})}
 });
+
+test('render retries preserve the selected framing', async () => {
+ for (const framing of ['smart','cinema'] as const) {
+  const dir=await mkdtemp(join(tmpdir(),'studio-framing-'));
+  const selected:Input={...input,partCount:1,clipCount:0,framing,musicMood:'none'};
+  const job=initial(selected,'owner',randomUUID());
+  const attempts:Array<Input['framing']>=[];
+  const reviewed:Array<Input['framing']>=[];
+  try {
+   await produce(job,selected,dir,join(dir,'cache'),signal,()=>{},{
+    prepareSource:async()=>({path:'test',durationMs:360000,provider:'test',language:'es',fingerprint:'test'}),
+    analyze:async()=>memory,
+    fetchPlotContext:async()=>({overview:'Un thriller intenso',genres:['Thriller'],cast:[]}),
+    director:()=>ask,
+    recap:async(_,n)=>({segments:[{cues:[],shots:[{startMs:n*60000,durationMs:58000}]}],script:{title:'Parte '+n,hook:'Parte '+n,copy:'Test copy',beats:[{ids:['s0'],narration:'Narración '+n}]}}),
+    render:async({output,minMs,framing:actual})=>{
+     attempts.push(actual);
+     if(attempts.length===1)return {ok:false,errors:['too_short'],durationMs:21000};
+     await Promise.all([writeFile(output,'dummy'),writeFile(output+'.png','dummy')]);
+     return {ok:true,errors:[],durationMs:minMs+500};
+    },
+    review:async(_ask,_output,_report,item)=>{reviewed.push(item.framing);},
+   });
+   assert.equal(job.status,'completed');
+   assert.deepEqual(attempts,[framing,framing]);
+   assert.deepEqual(reviewed,[framing]);
+   assert.equal(job.items[0].framing,framing);
+  } finally {await rm(dir,{recursive:true,force:true});}
+ }
+});
