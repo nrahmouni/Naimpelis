@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { detectVodAudioLanguage } from '../../../shared/vodAudioLanguage.ts';
 import { extractSafeTmdbId, isStrictTitleYearMatch } from '../../../shared/cineStudioSourceResolver.ts';
 import { FFPROBE_BIN } from '../../routes/proxies/proxyUtils.ts';
+import { LruTtlCache } from '../../utils/lruCache.ts';
 import { validateSafeOutboundUrl } from '../../utils/ssrfGuard.ts';
 import type { ResolvedRecapStreamCandidate as Candidate } from '../movieRecapService.ts';
 import { ffmpeg, inspect } from './renderProcess.ts';
@@ -44,6 +45,17 @@ interface Stream {
 interface Probe {
   streams: Stream[];
   format: { duration?: string; bit_rate?: string; tags?: { title?: string; date?: string } };
+}
+
+/** Remote ffprobe budget: fail dead mirrors in seconds instead of the old 30s wait. */
+export const SOURCE_PROBE_TIMEOUT_MS = 12_000;
+export const SOURCE_PROBE_RW_TIMEOUT_US = '8000000';
+export const SOURCE_PROBE_CONCURRENCY = 3;
+const SOURCE_PROBE_CACHE_TTL_MS = 3 * 60_000;
+const sourceProbeCache = new LruTtlCache<string, Probe>(120, SOURCE_PROBE_CACHE_TTL_MS);
+
+export function clearSourceProbeCache() {
+  sourceProbeCache.clear();
 }
 
 export function chooseAudio(streams: Stream[], requested: Input['preferLang']) {
@@ -117,6 +129,177 @@ async function sampleFingerprint(path: string, input: Input, durationMs: number,
   }
 }
 
+function probeCacheKey(url: string, headersArgs: string[]) {
+  return createHash('sha256').update(JSON.stringify([url, headersArgs])).digest('hex');
+}
+
+function candidateInputArgs(url: string, headersArgs: string[]) {
+  return [
+    '-protocol_whitelist',
+    'http,https,tcp,tls,crypto',
+    '-rw_timeout',
+    SOURCE_PROBE_RW_TIMEOUT_US,
+    ...headersArgs,
+    '-i',
+    url,
+  ];
+}
+
+function pickVideoStream(streams: Stream[]) {
+  return streams
+    .filter((s) => s.codec_type === 'video' && !s.disposition?.attached_pic && s.width && s.height)
+    .sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0];
+}
+
+async function probeRemoteCandidate(
+  candidate: Candidate,
+  localOrigin: string,
+  signal: AbortSignal,
+): Promise<{ probe: Probe; video: Stream; args: string[] } | null> {
+  signal.throwIfAborted();
+  let url: URL;
+  try {
+    url = new URL(candidate.streamUrl);
+  } catch {
+    return null;
+  }
+  const local = url.origin === localOrigin && url.pathname.startsWith('/api/');
+  if (!local && !(await validateSafeOutboundUrl(url.href)).safe) return null;
+  const args = candidateInputArgs(url.href, candidate.headersArgs);
+  const cacheKey = probeCacheKey(url.href, candidate.headersArgs);
+  const cached = sourceProbeCache.get(cacheKey);
+  if (cached) {
+    const video = pickVideoStream(cached.streams);
+    return video ? { probe: cached, video, args } : null;
+  }
+  try {
+    const { stdout } = await run(
+      FFPROBE_BIN,
+      [
+        '-v',
+        'error',
+        '-analyzeduration',
+        '5000000',
+        '-probesize',
+        '3000000',
+        ...args,
+        '-show_streams',
+        '-show_format',
+        '-of',
+        'json',
+      ],
+      { signal, timeout: SOURCE_PROBE_TIMEOUT_MS, maxBuffer: 2 ** 21, killSignal: 'SIGKILL' },
+    );
+    const probe = JSON.parse(stdout) as Probe;
+    const video = pickVideoStream(probe.streams);
+    if (video && Number.isFinite(Number(probe.format?.duration))) {
+      sourceProbeCache.set(cacheKey, probe);
+    }
+    return video ? { probe, video, args } : null;
+  } catch {
+    signal.throwIfAborted();
+    return null;
+  }
+}
+
+function acceptProbedCandidate(probe: Probe, video: Stream, input: Input) {
+  const audio = chooseAudio(probe.streams, input.preferLang);
+  const seconds = Number(probe.format.duration);
+  if (!audio || !video || !Number.isFinite(seconds) || seconds < 30 || seconds > 8 * 3600) return null;
+  if (
+    input.mediaType === 'movie' &&
+    probe.format.tags?.title &&
+    probe.format.tags.date &&
+    !isStrictTitleYearMatch({
+      expectedTitle: input.title,
+      expectedOrigTitle: input.origTitle,
+      expectedYear: input.year,
+      candidateTitle: probe.format.tags.title,
+      candidateReleaseDate: probe.format.tags.date,
+    })
+  )
+    return null;
+  return { audio, seconds };
+}
+
+async function verifyCandidatesInPriorityOrder(
+  candidates: Candidate[],
+  input: Input,
+  localOrigin: string,
+  signal: AbortSignal,
+  failures: string[],
+) {
+  const verified: Array<{
+    candidate: Candidate;
+    probe: Probe;
+    video: Stream;
+    audio: Stream;
+    seconds: number;
+    args: string[];
+  } | null> = Array.from({ length: candidates.length }, () => null);
+  const settled = Array.from({ length: candidates.length }, () => false);
+  let nextIndex = 0;
+  const inFlight = new Map<number, Promise<void>>();
+  const batch = new AbortController();
+  const probeSignal = AbortSignal.any([signal, batch.signal]);
+  const language = input.preferLang.toUpperCase();
+
+  const launch = () => {
+    while (inFlight.size < SOURCE_PROBE_CONCURRENCY && nextIndex < candidates.length && !probeSignal.aborted) {
+      const index = nextIndex++;
+      const candidate = candidates[index];
+      const provider = providers[priority(candidate)];
+      const task = probeRemoteCandidate(candidate, localOrigin, probeSignal)
+        .then((result) => {
+          if (probeSignal.aborted) return;
+          if (!result) {
+            failures.push(provider + ' conexión fallida');
+            return;
+          }
+          const accepted = acceptProbedCandidate(result.probe, result.video, input);
+          if (!accepted) {
+            const audio = chooseAudio(result.probe.streams, input.preferLang);
+            failures.push(provider + (!audio ? ' sin audio ' + language : ' sin vídeo o duración válida'));
+            return;
+          }
+          verified[index] = {
+            candidate,
+            probe: result.probe,
+            video: result.video,
+            audio: accepted.audio,
+            seconds: accepted.seconds,
+            args: result.args,
+          };
+        })
+        .catch(() => {
+          signal.throwIfAborted();
+        })
+        .finally(() => {
+          settled[index] = true;
+          inFlight.delete(index);
+        });
+      inFlight.set(index, task);
+    }
+  };
+
+  try {
+    for (let cursor = 0; cursor < candidates.length; cursor++) {
+      signal.throwIfAborted();
+      launch();
+      while (!settled[cursor] && inFlight.size > 0) {
+        await Promise.race(inFlight.values());
+        signal.throwIfAborted();
+        launch();
+      }
+      if (verified[cursor]) return verified[cursor];
+    }
+    return null;
+  } finally {
+    batch.abort();
+    await Promise.allSettled(inFlight.values());
+  }
+}
+
 export async function prepareSource(
   input: Input,
   dir: string,
@@ -156,140 +339,112 @@ export async function prepareSource(
   const attempted = new Set<string>();
   const language = input.preferLang.toUpperCase();
   const failures: string[] = [];
-  async function* unique(list: Candidate[]) {
+  const localOrigin = new URL(getLocalOrigin()).origin;
+
+  const takeUnique = (list: Candidate[]) => {
+    const unique: Candidate[] = [];
     for (const c of list) {
       signal.throwIfAborted();
       const key = JSON.stringify([c.streamUrl, c.headersArgs]);
       if (attempted.has(key)) continue;
       attempted.add(key);
-      yield c;
+      unique.push(c);
     }
-  }
-  async function* sourceCandidates(): AsyncGenerator<Candidate> {
-    if (saved.manual && cached.includes(saved.manual)) yield* unique([saved.manual]);
-    report('Buscando fuentes · ' + language, 3);
-    const quick = cached.length ? cached : eligibleCandidates((await resolve(false)).candidates, input);
-    // Only the highest ranked provider can safely skip a full discovery pass.
-    yield* unique(quick.filter((c) => priority(c) === 0));
-    signal.throwIfAborted();
-    report('Comparando BingeTrix, Movidy, GnulaHD y SeriesMetro · ' + language, 3);
-    const refreshed = await resolve(true);
-    signal.throwIfAborted();
-    yield* unique(eligibleCandidates([...quick, ...refreshed.candidates], input));
-  }
-  for await (const c of sourceCandidates()) {
-    signal.throwIfAborted();
-    const provider = providers[priority(c)];
-    report(provider + ' · Comprobando vídeo y audio ' + language + ' · intento ' + attempted.size, 3);
-    let step = 'conexión';
-    try {
-      const url = new URL(c.streamUrl);
-      const local = url.origin === new URL(getLocalOrigin()).origin && url.pathname.startsWith('/api/');
-      if (!local && !(await validateSafeOutboundUrl(url.href)).safe) continue;
-      const args = [
-        '-protocol_whitelist',
-        'http,https,tcp,tls,crypto',
-        '-rw_timeout',
-        '15000000',
-        ...c.headersArgs,
-        '-i',
-        url.href,
-      ];
-      const { stdout } = await run(
-        FFPROBE_BIN,
-        [
-          '-v',
-          'error',
-          '-analyzeduration',
-          '5000000',
-          '-probesize',
-          '3000000',
-          ...args,
-          '-show_streams',
-          '-show_format',
-          '-of',
-          'json',
-        ],
-        { signal, timeout: 30_000, maxBuffer: 2 ** 21 },
-      );
-      const { streams, format } = JSON.parse(stdout) as Probe;
-      const video = streams
-        .filter((s) => s.codec_type === 'video' && !s.disposition?.attached_pic && s.width && s.height)
-        .sort((a, b) => (b.width ?? 0) - (a.width ?? 0))[0];
-      const audio = chooseAudio(streams, input.preferLang);
-      const seconds = Number(format.duration);
-      if (!audio || !video || !Number.isFinite(seconds) || seconds < 30 || seconds > 8 * 3600) {
-        failures.push(provider + (!audio ? ' sin audio ' + language : ' sin vídeo o duración válida'));
-        continue;
-      }
-      if (
-        input.mediaType === 'movie' &&
-        format.tags?.title &&
-        format.tags.date &&
-        !isStrictTitleYearMatch({
-          expectedTitle: input.title,
-          expectedOrigTitle: input.origTitle,
-          expectedYear: input.year,
-          candidateTitle: format.tags.title,
-          candidateReleaseDate: format.tags.date,
-        })
-      )
-        continue;
-      const { bavail, bsize } = await statfs(dir);
-      // Keep at least 256 MiB or 20% free, whichever is greater.
-      const allowance = Math.floor(bavail * bsize - Math.max(bavail * bsize * 0.2, 256 * 1024 ** 2));
-      if (allowance < (seconds * (Number(format.bit_rate) || 2_000_000)) / 8) {
-        lowDisk = true;
-        continue;
-      }
-      step = 'descarga';
-      report(provider + ' · Preparando vídeo ' + language, 4);
-      await transfer(
-        [
-          ...args,
-          '-map',
-          '0:' + video.index,
-          '-map',
-          '0:' + audio.index,
-          '-c',
-          'copy',
-          '-fs',
-          String(allowance),
-          temp,
-        ],
-        seconds,
-        provider,
-        signal,
-        report,
-      );
-      step = 'verificación';
-      report(provider + ' · Verificando la copia local', 9);
-      const { durationMs, video: v, audio: a } = await inspect(temp, signal);
-      if (!v || !a || !Number.isFinite(durationMs) || Math.abs(durationMs - seconds * 1000) > 2500) {
-        failures.push(provider + ' copia incompleta');
-        continue;
-      }
-      const fingerprint = await sampleFingerprint(temp, input, durationMs, signal);
-      await rename(temp, path);
-      return {
-        path,
-        fingerprint,
-        durationMs,
-        provider: providers[priority(c)],
-        language: input.preferLang,
-        audioIndex: 1,
-      };
-    } catch (e) {
+    return unique;
+  };
+
+  const prepareBatch = async (list: Candidate[]): Promise<SourceManifest | null> => {
+    let remaining = takeUnique(list);
+    while (remaining.length > 0) {
       signal.throwIfAborted();
-      failures.push(
-        provider +
-          ' ' +
-          (e instanceof Error && e.message === 'transfer_timeout' ? 'descarga detenida' : step + ' fallida'),
-      );
-    } finally {
-      await rm(temp, { force: true });
+      // Probe one provider tier at a time so a healthy Movidy mirror is not skipped,
+      // while dead mirrors of the same provider still overlap.
+      const tier = priority(remaining[0]);
+      const group = remaining.filter((c) => priority(c) === tier);
+      const verified = await verifyCandidatesInPriorityOrder(group, input, localOrigin, signal, failures);
+      if (!verified) {
+        remaining = remaining.filter((c) => priority(c) !== tier);
+        continue;
+      }
+      const c = verified.candidate;
+      const provider = providers[priority(c)];
+      remaining = remaining.slice(remaining.indexOf(c) + 1);
+      report(provider + ' · Comprobando vídeo y audio ' + language + ' · intento ' + attempted.size, 3);
+      let step = 'conexión';
+      try {
+        const { bavail, bsize } = await statfs(dir);
+        // Keep at least 256 MiB or 20% free, whichever is greater.
+        const allowance = Math.floor(bavail * bsize - Math.max(bavail * bsize * 0.2, 256 * 1024 ** 2));
+        if (allowance < (verified.seconds * (Number(verified.probe.format.bit_rate) || 2_000_000)) / 8) {
+          lowDisk = true;
+          continue;
+        }
+        step = 'descarga';
+        report(provider + ' · Preparando vídeo ' + language, 4);
+        await transfer(
+          [
+            ...verified.args,
+            '-map',
+            '0:' + verified.video.index,
+            '-map',
+            '0:' + verified.audio.index,
+            '-c',
+            'copy',
+            '-fs',
+            String(allowance),
+            temp,
+          ],
+          verified.seconds,
+          provider,
+          signal,
+          report,
+        );
+        step = 'verificación';
+        report(provider + ' · Verificando la copia local', 9);
+        const { durationMs, video: v, audio: a } = await inspect(temp, signal);
+        if (!v || !a || !Number.isFinite(durationMs) || Math.abs(durationMs - verified.seconds * 1000) > 2500) {
+          failures.push(provider + ' copia incompleta');
+          continue;
+        }
+        const fingerprint = await sampleFingerprint(temp, input, durationMs, signal);
+        await rename(temp, path);
+        return {
+          path,
+          fingerprint,
+          durationMs,
+          provider: providers[priority(c)],
+          language: input.preferLang,
+          audioIndex: 1,
+        };
+      } catch (e) {
+        signal.throwIfAborted();
+        failures.push(
+          provider +
+            ' ' +
+            (e instanceof Error && e.message === 'transfer_timeout' ? 'descarga detenida' : step + ' fallida'),
+        );
+      } finally {
+        await rm(temp, { force: true });
+      }
     }
+    return null;
+  };
+
+  if (saved.manual && cached.includes(saved.manual)) {
+    const manual = await prepareBatch([saved.manual]);
+    if (manual) return manual;
   }
+  report('Buscando fuentes · ' + language, 3);
+  const quick = cached.length ? cached : eligibleCandidates((await resolve(false)).candidates, input);
+  // Only the highest ranked provider can safely skip a full discovery pass.
+  const firstPass = await prepareBatch(quick.filter((c) => priority(c) === 0));
+  if (firstPass) return firstPass;
+  signal.throwIfAborted();
+  report('Comparando BingeTrix, Movidy, GnulaHD y SeriesMetro · ' + language, 3);
+  const refreshed = await resolve(true);
+  signal.throwIfAborted();
+  const fallback = await prepareBatch(eligibleCandidates([...quick, ...refreshed.candidates], input));
+  if (fallback) return fallback;
   throw new Error(
     lowDisk
       ? 'Espacio insuficiente para preparar la fuente con margen seguro.'

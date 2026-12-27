@@ -23,7 +23,7 @@ import {
   sanitizeClipText,
 } from './clipFfmpegRenderer.ts';
 import { HAS_FFPROBE_BIN, probeMediaViaFfmpeg } from '../routes/proxies/proxyUtils.ts';
-import { VOD_CLIENT_SEARCH_TIMEOUT_MS } from '../../shared/playbackRequestTiming.ts';
+import { VOD_SERVER_SEARCH_TIMEOUT_MS } from '../../shared/playbackRequestTiming.ts';
 import {
   buildCinemaExtractQueryParams,
   extractSafeTmdbId,
@@ -704,7 +704,8 @@ export async function resolveMovieStreamCandidatesDetailed(
   }
 
   const safeTmdbId = extractSafeTmdbId(params.tmdbId, params.catalogId);
-  const extractTimeoutMs = Math.max(VOD_CLIENT_SEARCH_TIMEOUT_MS, 22_000);
+  // Local extract already caps VOD search at VOD_SERVER_SEARCH_TIMEOUT_MS (12s).
+  const extractTimeoutMs = VOD_SERVER_SEARCH_TIMEOUT_MS + 2_000;
 
   const tryExtract = async (
     query: URLSearchParams
@@ -919,7 +920,7 @@ export async function resolveMovieStreamCandidatesDetailed(
         );
       }
     };
-    const concurrency = params.requireReportedLanguage ? 3 : 1;
+    const concurrency = 3;
     for (let i = 0; i < selected.length && !signal?.aborted; i += concurrency) {
       await Promise.all(selected.slice(i, i + concurrency).map(resolveTrack));
     }
